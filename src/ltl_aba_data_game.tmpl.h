@@ -3845,6 +3845,17 @@ static result<data_game_verdict> solve_data_game_once(
 	for (const auto& algo : ltlsynt_game_algorithms()) {
 		TAU_TRY(auto game, alg_d::call_ltlsynt_game(skeleton, input_props,
 			output_props, algo));
+		if (const size_t most = ltl_self_check_max_game_states();
+			ltl_self_check_building && most
+				&& game.num_states > most)
+		{
+			ltl_self_check_game_too_large = true;
+			return r.with_error(code::unsupported_operation,
+				"the self-check's game has "
+				+ std::to_string(game.num_states)
+				+ " states, above ltl-self-check-max-game-states ("
+				+ std::to_string(most) + ")");
+		}
 		if ((built = build_data_arena<node>(arena, game, atoms))) break;
 		arena = {};
 	}

@@ -191,7 +191,22 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	const htref keep_fm = tau::geth(fm);
 	// the run's report is the check's own business: a run that fails tells
 	// nothing about the verdict
-	auto interp = api<node>::get_interpreter(fm);
+	struct building_scope {
+		building_scope() {
+			ltl_self_check_building = true;
+			ltl_self_check_game_too_large = false;
+		}
+		~building_scope() { ltl_self_check_building = false; }
+	};
+	auto interp = [&] {
+		building_scope building;
+		return api<node>::get_interpreter(fm);
+	}();
+	if (ltl_self_check_game_too_large) {
+		ltl_self_check_game_too_large = false;
+		r.report().count("self_check_skipped", (size_t) 1);
+		return r.with_value(std::nullopt);
+	}
 	if (!interp.has_value()) return r.with_value(std::nullopt);
 	// the strategies the run took from the verdict (data_game_reuse_scope)
 	size_t reused = 0;

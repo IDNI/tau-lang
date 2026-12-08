@@ -392,6 +392,12 @@ void api<node>::set_ltl_self_check_steps(size_t n) {
 }
 
 template <NodeType node>
+void api<node>::set_ltl_self_check_max_game_states(size_t n) {
+	option_change_guard<node> guard;
+	ltl_self_check_max_game_states_param = api_count_param(n);
+}
+
+template <NodeType node>
 void api<node>::set_ltl_strategy_max_states(size_t n) {
 	option_change_guard<node> guard;
 	ltl_strategy_max_states_param = api_count_param(n);
@@ -675,6 +681,11 @@ size_t api<node>::get_ltl_self_check_steps() {
 }
 
 template <NodeType node>
+size_t api<node>::get_ltl_self_check_max_game_states() {
+	return ltl_self_check_max_game_states();
+}
+
+template <NodeType node>
 size_t api<node>::get_ltl_strategy_max_states() {
 	return ltl_strategy_max_states();
 }
@@ -813,6 +824,9 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_max_refinement_rounds },
 		{ "ltl_self_check_steps", &a::set_ltl_self_check_steps,
 			&a::get_ltl_self_check_steps },
+		{ "ltl_self_check_max_game_states",
+			&a::set_ltl_self_check_max_game_states,
+			&a::get_ltl_self_check_max_game_states },
 		{ "ltl_strategy_max_states", &a::set_ltl_strategy_max_states,
 			&a::get_ltl_strategy_max_states },
 		{ "ltl_fixed_step_split_max_bits",

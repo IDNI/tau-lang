@@ -1409,7 +1409,9 @@ ltl_to_safety_formula_full(tref fm,
 			game_source.atoms, game_source.input_props,
 			game_source.output_props, formulas, data_strategy);
 		if (!game.has_value()) {
-			rejected("the data game could not be built",
+			// the self-check gives up on its run: no other route is tried
+			if (ltl_self_check_game_too_large) r.merge(std::move(game));
+			else rejected("the data game could not be built",
 				std::move(game).report());
 			return false;
 		}
@@ -1426,6 +1428,7 @@ ltl_to_safety_formula_full(tref fm,
 		LOG_DEBUG << "The data game on codes gives the strategy to execute";
 		return nothing();
 	}
+	if (ltl_self_check_game_too_large) return std::move(r);
 	// The data game decides exactly: no strategy of the abstraction is
 	// executed once it has shown that none exists, and refining one can
 	// take minutes.

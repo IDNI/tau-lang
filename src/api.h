@@ -429,6 +429,12 @@ struct api {
 	 */
 	static void set_ltl_self_check_steps(size_t n);
 	/**
+	 * @brief States of the game above which the self-check of a realizable
+	 * verdict is skipped (`ltl_self_check_max_game_states_param`); the
+	 * verdict then stands. Default 1000, 0 = unlimited.
+	 */
+	static void set_ltl_self_check_max_game_states(size_t n);
+	/**
 	 * @brief Most states of a strategy of ltlsynt, after the minimisation
 	 * of `ltl-minimize-strategy` (`ltl_strategy_max_states_param`). Above
 	 * it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy
@@ -666,6 +672,8 @@ struct api {
 	static size_t get_ltl_data_fixpoint_rounds();
 	/// The steps of the self-check of a realizable verdict (default 64).
 	static size_t get_ltl_self_check_steps();
+	/// The game states above which the self-check is skipped (default 1000).
+	static size_t get_ltl_self_check_max_game_states();
 	/// The bound on the states of a strategy (default 0 = no bound).
 	static size_t get_ltl_strategy_max_states();
 	/// The widest bitvector a fixed step is split for (default 2).

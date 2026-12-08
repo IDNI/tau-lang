@@ -1,0 +1,23 @@
+# gr1_arbiter(<out> <k>): sets <out> to the k-client arbiter, without a
+# command keyword: no two grants at one step, and every request of client j
+# is granted at some later or the same step.
+function(gr1_arbiter out k)
+	set(_mx "")
+	foreach(a RANGE 1 ${k})
+		math(EXPR _b0 "${a} + 1")
+		if(_b0 GREATER k)
+			continue()
+		endif()
+		foreach(b RANGE ${_b0} ${k})
+			if(NOT _mx STREQUAL "")
+				string(APPEND _mx " && ")
+			endif()
+			string(APPEND _mx "!(o${a}[t]:bv[1] = 1 && o${b}[t]:bv[1] = 1)")
+		endforeach()
+	endforeach()
+	set(_spec "G (${_mx})")
+	foreach(j RANGE 1 ${k})
+		string(APPEND _spec " && G (i${j}[t]:bv[1] = 1 -> F o${j}[t]:bv[1] = 1)")
+	endforeach()
+	set(${out} "${_spec}" PARENT_SCOPE)
+endfunction()

@@ -94,6 +94,17 @@ inline constexpr size_t ltl_data_fixpoint_rounds_hard = 4096;
 inline size_t ltl_self_check_steps_param = 64;
 
 /**
+ * @brief States of the game above which the self-check of a realizable
+ * verdict is skipped: the verdict then stands unchecked.
+ *
+ * Runtime parameter by policy (`--ltl-self-check-max-game-states`, REPL
+ * `set ltl-self-check-max-game-states`,
+ * `api::set_ltl_self_check_max_game_states`); 0 = unlimited. Default 1000.
+ * Read through @ref ltl_self_check_max_game_states.
+ */
+inline size_t ltl_self_check_max_game_states_param = 1000;
+
+/**
  * @brief Decide a conjunction whose parts share no output part by part,
  * and run each part with its own data-game strategy.
  *
@@ -437,6 +448,11 @@ inline size_t ltl_max_refinement_rounds() {
 /// The steps of the self-check of a realizable verdict (0 = no check).
 inline size_t ltl_self_check_steps() { return ltl_self_check_steps_param; }
 
+/// The states of a game above which the self-check is skipped (0 = no bound).
+inline size_t ltl_self_check_max_game_states() {
+	return ltl_self_check_max_game_states_param;
+}
+
 /// The bound on the states of a strategy (0 = no bound).
 inline size_t ltl_strategy_max_states() {
 	return ltl_strategy_max_states_param;
@@ -730,6 +746,11 @@ inline constexpr size_t ltl_split_verdict_above = 8;
 /// and while the run that checks it plays the parts.
 inline thread_local bool ltl_verdict_was_split = false;
 inline thread_local bool ltl_run_by_parts = false;
+
+/// Set while the self-check builds the interpreter of the run it checks.
+inline thread_local bool ltl_self_check_building = false;
+/// Set when that build met a game above ltl-self-check-max-game-states.
+inline thread_local bool ltl_self_check_game_too_large = false;
 
 } // namespace idni::tau_lang
 

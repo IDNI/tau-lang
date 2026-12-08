@@ -179,6 +179,10 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_self_check_steps_param },
 		"steps of the run that checks a realizable verdict of the LTL "
 		"pipeline; a violated clause answers UNKNOWN (0 = no check)" },
+	{ "ltl-self-check-max-game-states", "ltl",
+		std::size_t{ ltl_self_check_max_game_states_param },
+		"states of the game above which the self-check of a realizable "
+		"verdict is skipped (0 = unlimited)" },
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
 		"decide and run the parts of a conjunction that share no output "
 		"each for itself (off by default)" },
@@ -399,6 +403,8 @@ result<void> bind_core_options(options_repository& repo) {
 		ltl_max_refinement_rounds_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-self-check-steps",
 		ltl_self_check_steps_param, hook));
+	TAU_TRY_VOID(repo.bind("ltl-self-check-max-game-states",
+		ltl_self_check_max_game_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-compositional", ltl_compositional_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("overflow-warnings", overflow_warnings_param,
