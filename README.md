@@ -1682,6 +1682,13 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   operator's value chosen by the system, and with it chosen by the
   environment. `realizable` answers when the bounds agree and UNKNOWN when
   they differ, so such a formula the system can win may stay UNKNOWN.
+  `run` and a generated program play the formula with the identities
+  applied when it reads no lookback. A formula that reads one, such as
+  `i1[t-1]`, starts a clause at that lookback, where the identities need
+  not hold, so the system chooses the operator's value as the run goes, and
+  `run` may refuse a formula that `realizable` answers T for. A revision
+  made after step 0 gets only the identities that hold at every step, as
+  its decision does.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
