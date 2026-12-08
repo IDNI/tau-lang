@@ -558,21 +558,21 @@ add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
 # 0 when they are conjoined (implicit clause starts): 8a8cfbe88 printed x
 # and y with x & y not 0, which `sat` rejects on the same binary (devel gave
 # UNKNOWN for the second). The solution is checked against the formula
-# before it is given, so the answer is UNKNOWN; so is a value below another
-# below such a clause.
-set(_sp_fail "x := |y := |no solution[\r\n]|Assert|Abort|Segmentation")
+# before it is given, so the answer is an internal error, a defect of the
+# solver, and not UNKNOWN; so is a value below another below such a clause.
+set(_sp_fail "UNKNOWN|x := |y := |no solution[\r\n]|Assert|Abort|Segmentation")
 foreach(_case "lookback@{G o1[t-1]:sbf = 1}:tau" "ending_at_step_0@{G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau")
 	string(REPLACE "@" ";" _parts "${_case}")
 	list(GET _parts 0 _name)
 	list(GET _parts 1 _clause)
 	add_repl_test(solver_cmd-tau_values_split_inside_a_clause_${_name}_are_checked
 		"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = ${_clause}"
-		"UNKNOWN: the solution the solver built does not satisfy the formula"
+		"The solution the solver built does not satisfy the formula"
 		FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
 endforeach()
 add_repl_test(solver_cmd-tau_value_below_a_value_below_a_lookback_clause_is_checked
 	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
-	"UNKNOWN: the solution the solver built does not satisfy the formula"
+	"The solution the solver built does not satisfy the formula"
 	FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
 # CONTROL: over infinite traces the split keeps its meaning (an always
 # guard), and the same command has a solution, which passes the check.
