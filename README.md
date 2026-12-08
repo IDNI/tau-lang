@@ -3877,7 +3877,15 @@ revision reads at step 2 again. What the revision then decides reads no step bef
 through a past operator, so it is decided and played from that step as a specification is from
 step 0, lookbacks or not, with the identities of past operators over future operands that hold
 at step 0 (see [Known LTL limitations](#known-ltl-limitations)). The run keeps one value per
-stream and step for this.
+stream and step for this. The step that writes the update to `u` does not decide it, since
+whether an update with a past operator has a program depends on those steps: decided from
+step 0, `G((o2[t] = 1) && O(i2[t] = 1))` has none, while after `i2[0] = 1` it asks
+`o2 = 1`. After `i2[0] = 1` and `i3[1] = 1`, the update
+`G((o2[t] = 1) <-> O((i2[t] = 1) && F(i3[t] = 1)))` written at step 2 asks `o2 = 1` from
+step 3 on; with `i3 = 0` at steps 0 to 2 instead, `o2` at step 3 would have to tell whether
+`i3` is ever 1, and the revision is refused as unsat. So inside a run a tau value with a past
+operator is 0 or 1 only when rewriting alone, with no step decided, makes it `F` or `T`, as it
+makes `x & x'`, and two such values are equal only when their difference rewrites to `F`.
 
 In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
 universal context is `χ`) before the update is played. An `E` in `update` is played as

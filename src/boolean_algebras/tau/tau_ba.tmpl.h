@@ -138,6 +138,36 @@ static bool has_input_term(const tau_ba<BAs...>& x) {
 		&& reads_input<BAs...>(element_term_tree(x));
 }
 
+// Whether @p x, inside a run (tau_ba_trace_scope), has a past operator
+// (`S`, `T`, and `O` and `H`, which the parser writes with them) in its
+// main formula or a recurrence relation. Such a value is the formula of an
+// update, or may become one: a revision installs it at a later step, and
+// its past operators read the steps the run played before that step
+// (interpreter::read_history). Whether it has a program depends on those
+// steps, which the element does not know, and deciding it from step 0
+// answers another question: after `i2[0] = 1`, `G(O(i2[t] = 1))` has a
+// program, though it has none from step 0. So inside a run such a value is
+// read by its normalization alone (run_normalizes_to): it is 0 or 1 when
+// that gives F or T, none of its paths is decided, and the revision decides
+// it with the run's steps.
+template <typename... BAs>
+static bool read_with_run(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (tau_ba_trace_depth == 0 || !x.nso_rr.main) return false;
+	auto has_past = [](tref fm) {
+		return fm && tau::get(fm).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger);
+		}) != nullptr;
+	};
+	if (has_past(x.nso_rr.main->get())) return true;
+	for (const auto& rel : x.nso_rr.rec_relations)
+		if (has_past(rel.second->get())) return true;
+	return false;
+}
+
 // The most complements one intersection of @p e holds, with the
 // complements of @p e pushed to its literals; nullopt when every
 // intersection is empty whatever the inputs (it holds `F` or `T'`). A
@@ -282,6 +312,12 @@ auto tau_ba<BAs...>::operator<=>(const tau_ba<BAs...>&) const = default;
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
+	// Inside a run a value with a past operator keeps the negation in
+	// place: its normalization, which reads it (read_with_run), then folds
+	// `x & x'` to F.
+	if (tau_ba_detail::read_with_run(*this))
+		return tau_ba<BAs...>(nso_rr.rec_relations,
+			tau::geth(tau::build_wff_neg(nso_rr.main->get())));
 	// Push the negation in at the end in order to keep normalized forms
 	// after double negation of formulas.
 	// The negation of the specification is not the complement of its set
@@ -719,6 +755,25 @@ static result<bool> term_is_zero(tref key) {
 	return r.with_value(cache.insert_or_assign(key, !*nonempty).first->second);
 }
 
+// The reading of a value read_with_run picks: whether its normalization
+// is T (@p one) or F. Nothing else is decided, so an expression of such
+// values is 0 only when it is a contradiction of its parts as written,
+// like `x & x'`.
+template <typename... BAs>
+static result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	using cache_t = subtree_unordered_map<node, bool>;
+	static cache_t& zero_cache = tau::template create_cache<cache_t>();
+	static cache_t& one_cache = tau::template create_cache<cache_t>();
+	return cached_tau_ba_predicate(x, one ? one_cache : zero_cache,
+		[one](tref normalized) -> result<bool> {
+			const auto& n = tau::get(normalized);
+			return result<bool>{}.with_value(
+				one ? n.equals_T() : n.equals_F());
+		});
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> tau_ba<BAs...>::is_zero() const {
@@ -746,6 +801,10 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 		BAs...>(nso_rr.main->get()))
 		return term_is_zero<BAs...>(tau_ba_detail::element_term(*this));
 	using cache_t = subtree_unordered_map<node, bool>;
+	// read by its normalization alone inside a run (read_with_run), where
+	// neither reading above applies
+	if (tau_ba_detail::read_with_run(*this))
+		return run_normalizes_to(*this, false);
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	return cached_tau_ba_predicate(*this, cache,
 		[](tref normalized) -> result<bool> {
@@ -776,6 +835,9 @@ result<bool> tau_ba<BAs...>::is_one() const {
 		return term_is_zero<BAs...>(tau_ba_detail::complement_term(*this));
 	if (negates_realizable(*this)) return result<bool>{}.with_value(false);
 	using cache_t = subtree_unordered_map<node, bool>;
+	// as in is_zero
+	if (tau_ba_detail::read_with_run(*this))
+		return run_normalizes_to(*this, true);
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	return cached_tau_ba_predicate(*this, cache,
 		[](tref normalized) -> result<bool> {
@@ -875,6 +937,14 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 			return tau_ba<BAs...>(tree<node>::geth(main));
 		return tau_ba<BAs...>(rewriter::rules{}, main, fm.term->get());
 	};
+	// Inside a run a value with a past operator is read by its
+	// normalization alone (read_with_run): none of its paths is decided,
+	// and the memo, whose rows are decided, is neither read nor written.
+	if (tau_ba_detail::read_with_run(fm)) {
+		result<tau_ba<BAs...>> r;
+		TAU_TRY(tref normalized, normalizer<node>(fm.nso_rr));
+		return r.with_value(with_term(normalized));
+	}
 	// The main tref identifies the constant only when it carries no rec
 	// relations, so only that case may use the memo.
 	bool memoize = fm.nso_rr.rec_relations.empty();
