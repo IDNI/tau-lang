@@ -25,7 +25,8 @@
  *   tau (/proc/PID/smaps_rollup);
  * - macOS: the physical footprint (task_info, proc_pid_rusage);
  * - Windows: the private bytes (GetProcessMemoryInfo);
- * - elsewhere (wasm): the accounted bytes alone.
+ * - wasm: the bytes allocated on the heap (mallinfo);
+ * - elsewhere: the accounted bytes alone.
  * On every platform the tables tau sizes itself (the BDDs, the tree store)
  * are accounted, and the measure is never below them
  * (@ref accounted_memory_bytes).
@@ -50,7 +51,7 @@
 #include "tau_diagnostics.h"
 
 #if defined(__EMSCRIPTEN__)
-// no process to measure: the accounted bytes alone
+#include <malloc.h>
 #elif defined(_WIN32) && !defined(__CYGWIN__)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -238,10 +239,11 @@ inline uint64_t windows_private_bytes(HANDLE h) {
 #endif
 
 /// The bytes the process holds by the measure of its platform; 0 where
-/// there is none (wasm).
+/// there is none.
 inline uint64_t process_memory_bytes() {
 #if defined(__EMSCRIPTEN__)
-	return 0;
+	// the heap of a 32-bit wasm memory: at most 4 GB
+	return (uint64_t)(uint32_t)::mallinfo().uordblks;
 #elif defined(_WIN32) && !defined(__CYGWIN__)
 	return windows_private_bytes(::GetCurrentProcess());
 #elif defined(__APPLE__)
@@ -356,6 +358,26 @@ inline bool limits_bound() {
 }
 
 /**
+ * @brief Stops the clock of the command while it waits for its user: the
+ * time between its opening and its closing does not count in the time
+ * limit.
+ */
+struct limits_pause {
+	limits_state::clock::time_point start = limits_state::clock::now();
+	limits_pause() = default;
+	limits_pause(const limits_pause&) = delete;
+	limits_pause& operator=(const limits_pause&) = delete;
+	~limits_pause() {
+		using clock = limits_state::clock;
+		auto& s = limits();
+		if (!s.depth || s.deadline == clock::time_point::max()) return;
+		const auto waited = clock::now() - start;
+		s.deadline = s.deadline > clock::time_point::max() - waited
+			? clock::time_point::max() : s.deadline + waited;
+	}
+};
+
+/**
  * @brief The limits of the command, taken on its thread for the watchdog of
  * a process it runs, which checks them on another thread.
  *
@@ -440,11 +462,19 @@ std::invoke_result_t<F> within_limits(F&& f) {
 	limits_scope here;
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
-	try { return f(); }
-	catch (const limit_reached& e) { return limit_result<R>(e.kind); }
-	catch (const std::bad_alloc&) {
-		return limit_result<R>(limit_kind::memory);
-	}
+	R r = [&]() -> R {
+		try { return f(); }
+		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
+		catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		}
+	}();
+	// an api call inside answered the limit, and what read its answer
+	// computed nothing to trust
+	if (const auto k = limits_scope::reached(); k != limit_kind::none)
+		return limit_result<R>(k);
+	return r;
 }
 
 } // namespace idni::tau_lang

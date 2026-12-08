@@ -789,6 +789,7 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 
 template <NodeType node>
 result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
+	// each step is a command under the limits, not the whole run
 	return with_budget<node>([&] {
 		result<bool> r;
 		auto ran = r.merge_take(i.run_loop(0, quit_on_idle));
@@ -797,7 +798,7 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
 		else r = true;
 		DBG(assert(r.is_well_formed());)
 		return r;
-	});
+	}, false);
 }
 
 template <NodeType node>

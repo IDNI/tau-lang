@@ -687,7 +687,8 @@ inline const bool bv_check_sat_child_registered =
  * `config_cvc5_solver(solver, true)`.
  * @param bounded Whether to run the check in a child process.
  * @param deadline When the child is killed; `time_point::max()` runs the
- * check in-process even when @p bounded.
+ * check in-process even when @p bounded, unless a limit bounds the command:
+ * the child then ends at the limit (run_bounded), and the check with it.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
  * @param quantifier_free Whether @p solver took
  * `config_cvc5_solver_quantifier_free` instead.
@@ -705,20 +706,21 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 			: bv_sat_status::unsat;
 	};
 	using namespace std::chrono;
-	if (!bounded || deadline == steady_clock::time_point::max())
-		return verdict();
-	const auto left = duration_cast<milliseconds>(
+	// cvc5 in the process stops at no limit of the command
+	const bool unbounded = deadline == steady_clock::time_point::max();
+	if (!bounded || (unbounded && !limits_bound())) return verdict();
+	const auto left = unbounded ? INT64_MAX : duration_cast<milliseconds>(
 		deadline - steady_clock::now()).count();
 	bounded_outcome out;
 	out.status = bounded_outcome::timed_out;
+	const uint64_t bound = unbounded ? no_bound_ms : (uint64_t)left;
 	if (left > 0 && bounded_calls_available())
-		out = run_bounded([&] { return (uint8_t)verdict(); },
-			(uint64_t)left);
+		out = run_bounded([&] { return (uint8_t)verdict(); }, bound);
 	else if (left > 0) {
 		auto request = bv_check_sat_request(question, alternating,
 			quantifier_free);
 		if (!request) return verdict();
-		out = run_bounded_child("bv-check-sat", *request, (uint64_t)left);
+		out = run_bounded_child("bv-check-sat", *request, bound);
 	}
 	if (out.status == bounded_outcome::done) {
 		if (out.value <= (uint8_t)bv_sat_status::unknown)
@@ -1019,7 +1021,8 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	// process boundary; only a satisfiable one is then solved here for its
 	// model.
 	if (const auto deadline = bv_question_deadline();
-		deadline != std::chrono::steady_clock::time_point::max()
+		(deadline != std::chrono::steady_clock::time_point::max()
+			|| limits_bound())
 		&& (shared_deadline().has_value() || bv_needs_bound(expr)))
 	{
 		cvc5_solver decider;

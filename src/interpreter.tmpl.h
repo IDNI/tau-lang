@@ -5913,9 +5913,11 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	LOG_INFO << "If no input is requested, press ENTER to continue to the next execution step, or type q(uit) to terminate |";
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------\n\n";
 
-	// Continuously perform execution step until user quits
+	// Continuously perform execution step until user quits. Each step is a
+	// command under the limits (global_limits.h), the wait for its input
+	// excepted.
 	while (true) {
-		auto step_r = intrprtr.step();
+		auto step_r = limited_step<node>([&] { return intrprtr.step(); });
 		if (!step_r.has_value()) {
 			// End of input is the normal exit. Every other failure
 			// must reach the caller, as in the REPL run loop -- merged
@@ -5954,6 +5956,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			std::string line;
 			term::enable_getline_mode();
 			if (idle_hook) idle_hook(true);
+			limits_pause waiting;
 			std::getline(std::cin, line);
 			if (idle_hook) idle_hook(false);
 			term::disable_getline_mode();
