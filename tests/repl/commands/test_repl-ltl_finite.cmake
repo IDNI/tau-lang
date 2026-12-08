@@ -35,6 +35,12 @@ ltl_semantics_pair(unrealizable_prediction
 	"unrealizable G(${_o} = i1[t+1]:bv[1])" T F)
 ltl_semantics_pair(realizable_bare_prediction
 	"realizable ${_o} = i1[t+1]:bv[1]" F T)
+# a later fixed step compared with step t under since reads its held copy
+# and, before its step, the value ahead, which delays the clause: on a
+# finite trace the system ends it at step 0, before i1[1] is given. Over
+# infinite traces i2[0] = 0 makes the since true at step 0.
+ltl_semantics_pair(realizable_fixed_step_under_since
+	"realizable G(!((o1[t]:bv[3] = i1[1]:bv[3]) S (i2[t]:bv[3] = {0}:bv[3])))" F T)
 # what the environment controls stays out of reach on a finite trace
 ltl_semantics_pair(realizable_input_safety
 	"realizable G(${_i} = 0)" F F)

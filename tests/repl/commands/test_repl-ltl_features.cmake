@@ -72,12 +72,33 @@ add_multiline_repl_test(ltl_features-forward_reference_after_fixed_step_run
 add_repl_test(ltl_features-forward_reference_under_until_realizable
 	"realizable (o1[t]:bv[1] = 0) U (o1[t+1]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
-add_repl_test(ltl_features-forward_reference_with_since_refused
+# A clause with S or T is delayed like any other, and each past operator
+# keeps to the steps it read: the steps the delay adds before them stand
+# for steps before 0, where S finds no witness and T asks nothing.
+add_repl_test(ltl_features-forward_reference_with_since_sat
 	"sat G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))"
-	"forward reference \\[t\\+k\\] in a clause with since or trigger" NO_FAIL_REGEX)
-add_repl_test(ltl_features-refusal_prints_the_forward_index
-	"sat G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))"
-	"value=.*o1\\[t\\+1\\]" NO_FAIL_REGEX)
+	": T" FAIL_REGEX "forward reference|UNKNOWN")
+# at step 0 the since needs its witness at step 0: no step before it
+# lends one
+add_repl_test(ltl_features-forward_reference_with_since_witness_at_zero_unsat
+	"sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
+	": F" FAIL_REGEX "forward reference|UNKNOWN")
+# the witness at step 0 holds the since while o1 is 1 from step 2 on: the
+# left operand at step 1 reads o1[2]
+add_repl_test(ltl_features-forward_reference_with_since_left_operand_sat
+	"sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 1) && (G([t > 0] -> o2[t]:bv[1] = 0))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN")
+add_repl_test(ltl_features-forward_reference_with_since_left_operand_unsat
+	"sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 1) && (G([t > 0] -> o2[t]:bv[1] = 0)) && (F([t = 2] && o1[t]:bv[1] = 0))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN")
+# a trigger asks its right operand at every step up to now, so at step 0
+# it reads o1[1]
+add_repl_test(ltl_features-forward_reference_with_trigger_unsat
+	"sat (G((o2[t]:bv[1] = 1) T (o1[t+1]:bv[1] = 1))) && (o1[1]:bv[1] = 0)"
+	": F" FAIL_REGEX "forward reference|UNKNOWN")
+add_repl_test(ltl_features-forward_reference_with_trigger_sat
+	"sat (G((o2[t]:bv[1] = 1) T (o1[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 0)"
+	": T" FAIL_REGEX "forward reference|UNKNOWN")
 
 # The unrealizable core keeps only what conflicts, and explain adds the
 # environment's counter-strategy for it, with the atom each prop stands for.
