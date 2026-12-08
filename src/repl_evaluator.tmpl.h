@@ -2046,6 +2046,9 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	} catch (const limit_reached& e) { stopped = e.kind, result = 0; }
 	catch (const std::bad_alloc&) {
 		stopped = limit_kind::memory, result = 0;
+	} catch (...) {
+		if (!handling_sat_solver_out_of_memory()) throw;
+		stopped = limit_kind::memory, result = 0;
 	}
 	if (stopped == limit_kind::none && limited)
 		stopped = limits_scope::reached();
