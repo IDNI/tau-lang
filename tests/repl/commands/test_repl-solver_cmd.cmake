@@ -530,21 +530,22 @@ add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
 # builds the rest of C as the conjunction C & ~S, whose always parts share the
 # start of the always part of C (step 1, implicit clause starts), so that
 # conjunction is C again and the value fails its own check. A solution exists,
-# so the answer is UNKNOWN, never no solution: 0fc5ba3f2 printed no solution.
+# so the answer is an internal error, a defect of the solver, never no
+# solution and never UNKNOWN: 0fc5ba3f2 printed no solution.
 # Once clause starts are no longer implicit, C & ~S keeps its meaning, and
 # these cases should then expect a solution.
-# The expected answer is an UNKNOWN report, which prints red, so the fail
+# The expected answer is an error report, which prints red, so the fail
 # pattern replaces the default one.
 # Each of these decides a tau value over finite traces through the synthesis
 # backend, so a build without ltlsynt (wasm) skips them.
 add_repl_test(solver_cmd-tau_value_below_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
-	"UNKNOWN: the value the solver built for a variable failed its own check"
-	FAIL_REGEX "no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
+	"The value the solver built for a variable failed its own check"
+	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && x != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
-	"UNKNOWN: the value the solver built for a variable failed its own check"
-	FAIL_REGEX "no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
+	"The value the solver built for a variable failed its own check"
+	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 # Control (passes before and after the fix): S, its stream renamed os1, is
 # nonzero, below C and not C, so both commands above have a solution.
 add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
