@@ -115,13 +115,15 @@ def test_tref_budget_refuses_a_call():
 # Two 128-bit outputs below 2^64 whose product is the prime 2^127 - 1: no
 # solver refutes this in a reasonable time, and the search grows by many
 # megabytes a second, so a call past 16 MB answers that limit. The next
-# call, under the same limit, answers as before.
+# call, under the same limit, answers as before. Streams of their own: the
+# type of a stream holds for every later call of the process, and SPEC's o1
+# is a tau stream.
 _W = "bv[128]"
 _HALF = "{18446744073709551616}:" + _W
-FACTORS = (f"always (o1[t]:{_W} * o2[t]:{_W} = "
+FACTORS = (f"always (o5[t]:{_W} * o6[t]:{_W} = "
 	f"{{170141183460469231731687303715884105727}}:{_W}"
-	f" && o1[t]:{_W} > {{1}}:{_W} && o2[t]:{_W} > {{1}}:{_W}"
-	f" && o1[t]:{_W} < {_HALF} && o2[t]:{_W} < {_HALF}).")
+	f" && o5[t]:{_W} > {{1}}:{_W} && o6[t]:{_W} > {{1}}:{_W}"
+	f" && o5[t]:{_W} < {_HALF} && o6[t]:{_W} < {_HALF}).")
 
 # A time limit too, so that a search that grew less than thought fails the
 # test at once instead of running on. The library on Windows starts no
