@@ -194,7 +194,9 @@ add_repl_test(ltl_decisions-positional_under_since_realizable
 	": T" FAIL_REGEX "past over future|UNKNOWN" REQUIRES ltlsynt)
 # a later fixed step compared with step t under since is split into its
 # values up to ltl-fixed-step-split-max-bits bits; past it, or with the
-# option at 0, the value ahead is a refused forward reference
+# option at 0, it reads its held copy and, before its step, the value
+# ahead, which delays the clause. Over infinite traces the verdict does not
+# depend on the option.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split
 	"realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
@@ -206,13 +208,44 @@ add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split_two_bits
 	": T" FAIL_REGEX "forward reference|UNKNOWN" ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_three_bits_default
 	"realizable (o1[t]:bv[3] = i1[1]:bv[3]) S (o2[t]:bv[3] = {1})"
-	"forward reference.*not supported" NO_FAIL_REGEX REQUIRES ltlsynt)
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_no_split
 	"set ltl-fixed-step-split-max-bits 0. realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
-	"forward reference.*not supported" NO_FAIL_REGEX REQUIRES ltlsynt)
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_too_wide
 	"realizable (o1[t]:bv[4] = i1[1]:bv[4]) S (o2[t]:bv[4] = {1})"
-	"forward reference.*not supported" NO_FAIL_REGEX REQUIRES ltlsynt)
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+# From step 1 on, o1 differs from i1[1]: the system reads i1[1] at step 1
+# and can, while it cannot read i1[2] then. The same verdicts with the
+# split (one bit, the default) and without it (one bit with the option at
+# 0, and three bits, past the default).
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_when_given
+	"realizable G((o1[t]:bv[1] != i1[1]:bv[1]) S ([t = 0]))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_when_given_no_split
+	"set ltl-fixed-step-split-max-bits 0. realizable G((o1[t]:bv[1] != i1[1]:bv[1]) S ([t = 0]))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_when_given_three_bits
+	"realizable G((o1[t]:bv[3] != i1[1]:bv[3]) S ([t = 0]))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early
+	"realizable G((o1[t]:bv[1] != i1[2]:bv[1]) S ([t = 0]))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_no_split
+	"set ltl-fixed-step-split-max-bits 0. realizable G((o1[t]:bv[1] != i1[2]:bv[1]) S ([t = 0]))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_three_bits
+	"realizable G((o1[t]:bv[3] != i1[2]:bv[3]) S ([t = 0]))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+# under trigger every step up to now must hold: at step 0 o1[0] must
+# differ from i1[2], which the environment then sets equal
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_trigger_three_bits
+	"realizable G((o2[t]:bv[3] = {1}:bv[3]) T (o1[t]:bv[3] != i1[2]:bv[3]))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+# the steps before 2 are excused, and from step 2 on the system knows i1[2]
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_trigger_three_bits_excused
+	"realizable G((o2[t]:bv[3] = {1}:bv[3]) T (o1[t]:bv[3] != i1[2]:bv[3] || [t < 2]))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 
 # A comparison of a fixed step with step t reads a hidden held copy of the
 # fixed step from its step on, and the value ahead before it.
