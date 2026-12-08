@@ -1712,9 +1712,9 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
   for `Y`). A next-step
   condition is a forward index, `o1[t+1]` (see [Grammar](#grammar)); a
-  forward index in a clause with `S` or `T` is refused, and so is one in a
-  clause with `E` in a formula that reads an input, since the path of `E` is
-  chosen before the input of the next step.
+  forward index in a clause with `E` in a formula that reads an input is
+  refused, since the path of `E` is chosen before the input of the next
+  step.
 - **Finite traces decide only**: `ltl-semantics finite` reads a specification
   over the finite traces of LTLf for `sat`, `unsat`, `valid`, `realizable` and
   `unrealizable`; `run`, `gen`, `gen --aiger` and CTL\* refuse it, and a

@@ -1608,7 +1608,16 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 				if (!reads_now_or_before<node>(st))
 					anchored[st] = anchor_at_now<node>(st,
 						body_of(st), true);
-			if (!anchored.empty())
+			// so does a disjunct outside every statement, such as a
+			// since or a trigger written bare: it starts at its own
+			// lookback, which the delay must move with it
+			for (tref d : get_dnf_wff_clauses<node>(c))
+				if (!tau::get(d).find_top(is_statement)
+					&& !reads_now_or_before<node>(d))
+					anchored[d] = anchor_at_now<node>(d, 0, false);
+			if (auto whole = anchored.find(c); whole != anchored.end())
+				c = whole->second;
+			else if (!anchored.empty())
 				c = rewriter::replace<node>(c, anchored);
 		}
 		// a since or a trigger keeps to the steps it read before
