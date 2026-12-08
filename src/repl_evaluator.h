@@ -447,11 +447,12 @@ private:
 	/// printed) when the spec does not build.
 	tref get_applied(tref arg, bool as_written = false) const;
 	/// @brief The argument @p n, or the history entry it names, applied by
-	/// get_applied() and, unless @p as_written, shifted by shift_now().
+	/// get_applied() and, when @p shift and not @p as_written, shifted by
+	/// shift_now().
 	/// @return Its node type (the grammar nonterminal, e.g. wff or bf) and
 	/// the applied tree, or nullopt on failure.
 	std::optional<std::pair<size_t, tref>> get_type_and_arg(
-		const tt& n, bool as_written = false) const;
+		const tt& n, bool as_written = false, bool shift = true) const;
 	/// @brief @p n when it is a @p nt node, or the history entry it names
 	/// when that is one.
 	/// @param suppress_error Do not print "wrong type".

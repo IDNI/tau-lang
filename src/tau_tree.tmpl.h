@@ -383,10 +383,12 @@ tref scope_bare_clauses(tref fm);
  * before: the steps the delay adds before them stand for steps before step
  * 0, where a since finds no witness and a trigger asks nothing. Run after
  * scope_bare_clauses. An error for a forward reference in the offsets of a
- * reference, for one in a clause with E over inputs, and over finite traces
- * (ltl_finite_reading) for one in a clause with since or trigger. For a
- * command line (defer_past_forward_shift) a formula with such a clause is
- * returned as written, for its command to shift.
+ * reference, for one in a clause with E over inputs, and for one in a clause
+ * with since or trigger over finite traces (ltl_finite_reading) or in the
+ * body of a definition. For a command line (defer_past_forward_shift) a
+ * formula with such a clause, a formula that calls a definition, and the
+ * body of a definition are returned as written, for the command that takes
+ * the formula to shift once its calls are expanded.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);

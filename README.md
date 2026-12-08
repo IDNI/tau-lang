@@ -891,9 +891,14 @@ steps before step 0, where `S` finds no witness and `T` asks nothing, so
 clause is refused, as before. The semantics are those in force when a
 command takes the formula, not when its line is read: a `set
 ltl-semantics` earlier on the same line applies, and a formula stored in
-the history or a definition is read under the semantics of the command
-that decides it. A forward reference in the offsets of a recurrence
-relation is refused.
+the history, or a definition, is read under the semantics of the command
+that decides it. A formula that calls a definition is read with the call
+expanded, so the clause and the definition move together. The result of
+a command that rewrites a formula, such as `normalize` or `dnf`, is the
+rewritten formula. In a specification read whole, such as a file or a
+string given to the API, a definition is read on its own, and one with
+such a clause is refused. A forward reference in the offsets of a
+recurrence relation is refused.
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide

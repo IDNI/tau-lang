@@ -390,7 +390,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::pair<size_t, tref>>
 	repl_evaluator<BAs...>::get_type_and_arg(const tt& n,
-		bool as_written) const
+		bool as_written, bool shift) const
 {
 	auto nt = n | tt::nt;
 	tref r = nullptr;
@@ -408,7 +408,7 @@ std::optional<std::pair<size_t, tref>>
 	r = get_applied(r, as_written);
 	if (!r) return {};
 	// get_spec_as_written shifts the tree read as written once it keeps it
-	if (!as_written && !(r = shift_now(r))) return {};
+	if (shift && !as_written && !(r = shift_now(r))) return {};
 	return { { tau::get(r).get_type(), r } };
 }
 
@@ -470,6 +470,8 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// First argument was not a bf so it must be a wff
 	if (!bf_in) in = get_wff(t.second());
 	if (!in) return invalid_argument();
+	// a formula the command line left as written is shifted now
+	if (!(in = shift_now(in))) return nullptr;
 
 	// one simultaneous substitution step: all of a group's pairs, laid out
 	// flat as match/replace successors in `pairs`, applied in a single
@@ -763,7 +765,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	tref arg = n[1].get();
-	auto check = get_type_and_arg(arg);
+	// the formula is stored as it was given, for a later command to shift
+	auto check = get_type_and_arg(arg, false, false);
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
 	const std::string& node_type = tau::get(value).get_type_name();
@@ -798,8 +801,12 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 	// Formula is the 3rd child when a count was given, else the 2nd.
 	tref value = nullptr;
-	if (auto fc = bounded ? (n | tt::third) : (n | tt::second))
+	if (auto fc = bounded ? (n | tt::third) : (n | tt::second)) {
 		value = get_spec_as_written(fc | tt::ref);
+		// a formula that does not build has its report printed; the
+		// stored session is not continued in its place
+		if (!value) return;
+	}
 
 	if (value) {
 		if (reject_unsupported_spec(value)) return;

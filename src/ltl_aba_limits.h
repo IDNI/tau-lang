@@ -521,8 +521,10 @@ inline bool ltl_finite_reading() {
 /// leaves as written a formula whose clause with since or trigger reads
 /// ahead: whether that clause is delayed or refused depends on the trace
 /// semantics, and a `set ltl-semantics` on the same line runs after the
-/// parse, as do the commands that decide a formula the line stores. The
-/// command that takes the formula shifts it.
+/// parse, as do the commands that decide a formula the line stores. It
+/// leaves a formula that calls a definition, and the body of a definition,
+/// as written too, as their since and trigger meet only once the calls are
+/// expanded. The command that takes the formula shifts it.
 inline thread_local bool defer_past_forward_shift = false;
 
 /// The extent of a shift that sets defer_past_forward_shift.
