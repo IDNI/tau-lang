@@ -3880,18 +3880,16 @@ static result<data_game_verdict> solve_data_game_once(
 	std::string missing;
 	// The won game solved again on `regions` with the moves recorded;
 	// nullopt when they do not fit, after saying what stopped them
-	// (`other` when no limit did). The build has an ltl-timeout of its
-	// own, and what runs out in it, a deadline or the budget of a question
-	// it asks, fails the strategy, not the verdict.
+	// (`other` when no limit did). The build has what is left of the
+	// verdict's deadline, not an ltl-timeout of its own, so asking for a
+	// strategy makes a game take no longer; what runs out in it, that
+	// deadline or the budget of a question it asks, fails the strategy,
+	// not the verdict.
 	auto build = [&](auto& regions, size_t rounds, auto&& other) {
 		const bool outer = ltl_data_game_timed_out;
 		ltl_data_game_timed_out = false;
-		std::optional<std::chrono::steady_clock::time_point> until;
-		if (const int seconds = ltl_timeout_sec(); seconds > 0)
-			until = std::chrono::steady_clock::now()
-				+ std::chrono::seconds(seconds);
 		time_budget_handled budget;
-		data_game_solver solver(regions, arena, rounds, true, until);
+		data_game_solver solver(regions, arena, rounds, true, deadline);
 		auto b = solver.solve_all();
 		std::string why;
 		if (budget.ran_out()) why = time_budget_exhausted();
