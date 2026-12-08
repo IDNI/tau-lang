@@ -221,8 +221,15 @@ add_repl_test(ltl_temporal-valid_past_invariant_output
 add_repl_test(ltl_temporal-valid_past_invariant_input
 	"valid (H(i1[t]:bv[1] = 0)) || (H(i1[t]:bv[1] = 1))" ": F"
 	REQUIRES ltlsynt bv)
+# `valid` asks sat of the negation, inputs read as outputs, which answers T,
+# so valid was F. The program of that T, as `run` makes it, cannot be built:
+# `run` finds the negation unrealizable. Tau contradicts itself, and the
+# self-check says so. An open bug: which reading of the lookback is right is
+# not settled.
 add_repl_test(ltl_temporal-valid_past_invariant_lookback
-	"valid (O(o1[t-1]:bv[1] = 0)) || (O(o1[t]:bv[1] = o1[t-1]:bv[1]))" ": F"
+	"valid (O(o1[t-1]:bv[1] = 0)) || (O(o1[t]:bv[1] = o1[t-1]:bv[1]))"
+	"Tau contradicts itself: [^\n]*could not be built: "
+	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-valid_past_invariant_implication
 	"valid (O(i1[t]:bv[1] = 1)) -> (H(i1[t]:bv[1] = 1))" ": F"

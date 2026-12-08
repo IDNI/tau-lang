@@ -735,8 +735,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// the parts share the end of the trace, which the system chooses once,
 	// so the conjunction is decided whole.
 	// Without the option a verdict is split all the same once the formula
-	// reads many stream positions: it is the same verdict, and only a run
-	// could pick other output values.
+	// reads many stream positions: it is the same verdict, and `run` plays
+	// the parts too when each has a data-game strategy (make_interpreter).
 	if (!ltl_compositional_part && !ltl_finite_decision
 		&& realizability_has_game_operators<node>(fm)
 		&& (ltl_compositional_param
@@ -769,10 +769,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			}
 			return r.with_value(false);
 		}
-		if (undecided.empty()) {
-			if (!ltl_compositional_param) ltl_verdict_was_split = true;
-			return r.with_value(true);
-		}
+		if (undecided.empty()) return r.with_value(true);
 		if (ltl_compositional_param) {
 			for (report& u : undecided) r.append(std::move(u));
 			return r;
@@ -2560,6 +2557,12 @@ bool has_semantic_negation(tref fm) {
 	}) != nullptr;
 }
 
+// The check of a realizable verdict on the program `run` makes
+// (ltl_self_check.h).
+template <NodeType node>
+result<bool> checked_realizable_verdict(tref program, tref fm,
+	result<bool>&& verdict);
+
 // Folds every `-ψ` to a constant. `-ψ` is a closed statement about ψ's own
 // game ("ψ has no winning system strategy"), decided by determinacy from ψ's
 // realizability verdict. Under a temporal operator or a path quantifier it
@@ -2578,8 +2581,15 @@ static result<tref> resolve_semantic_negations(tref fm) {
 	const auto& op = t[0];
 	auto nt = op.value.nt;
 	if (nt == tau::wff_semantic_neg) {
-		TAU_TRY(bool real, is_ctl_star_realizable<node>(
-			op.child(0), 0, false));
+		// A realizable ψ makes `-ψ` false: that T is checked as
+		// `realizable` checks its own, on a run of ψ's program, which
+		// plays the strategy of the verdict's data game.
+		std::optional<data_game_reuse_scope<node>> reuse;
+		if (ltl_self_check_steps() && !ltl_finite_semantics())
+			reuse.emplace();
+		TAU_TRY(bool real, checked_realizable_verdict<node>(op.child(0),
+			op.child(0), is_ctl_star_realizable<node>(
+				op.child(0), 0, false)));
 		return r.with_value(real ? tau::_F() : tau::_T());
 	}
 	// data quantifiers bind variables a folded body would lose

@@ -423,8 +423,8 @@ struct api {
 	 */
 	static void set_ltl_data_fixpoint_rounds(size_t n);
 	/**
-	 * @brief Steps of the run that checks a realizable verdict of the LTL
-	 * pipeline (`ltl_self_check_steps_param`); a clause the run violates,
+	 * @brief Steps of the run that checks a realizable or satisfiable
+	 * verdict (`ltl_self_check_steps_param`); a clause the run violates,
 	 * a run that stops before its last step, or a program that cannot be
 	 * built makes the answer an internal error (Tau contradicts itself); a
 	 * time or memory limit met during the check gives its own error.

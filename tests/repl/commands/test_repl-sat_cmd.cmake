@@ -350,9 +350,19 @@ add_repl_test(sat_cmd-warm_up_split_always_temporal_body_joint "sat ${_joint}" "
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body "sat ${_split}" ": T" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body_realizable "realizable ${_split}" ": T" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body_normalize "normalize ${_split}" "F o1\\[t\\]:tau != 0")
-add_repl_test(sat_cmd-warm_up_split_always_under_or "sat (G(o1[t] = 0)) && ((G(o2[t-1] = 1)) || (G(o3[t] = 1 && o1[t] = 1))) && (F(o1[t] != 0))" ": T")
+# The next two specifications are T only when their merged always part
+# starts one step in, at its deepest lookback, as the decision starts it.
+# The program of that T, as `run` makes it, reads the always parts from step
+# 0 and breaks one there, so Tau contradicts itself and the self-check says
+# so. The start-at-zero cutover starts every clause at step 0 and answers F
+# for both.
+add_repl_test(sat_cmd-warm_up_split_always_under_or "sat (G(o1[t] = 0)) && ((G(o2[t-1] = 1)) || (G(o3[t] = 1 && o1[t] = 1))) && (F(o1[t] != 0))"
+	"Tau contradicts itself: [^\n]*violates the specification when run"
+	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted")
 set(_absorbed "((G(o1[t] = 0)) || ((G(o1[t] = 0)) && (G(o2[t-1] = 1)))) && (G(o3[t] = 1 && o1[0] = 1))")
-add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}" ": T")
+add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}"
+	"Tau contradicts itself: [^\n]*violates the specification when run"
+	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted")
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed_normalize "normalize ${_absorbed}" "o2\\[t-1\\]")
 add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" ": F")

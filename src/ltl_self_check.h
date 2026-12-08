@@ -286,8 +286,17 @@ bool user_limit_met(const report& rep) {
 } // namespace self_check_detail
 
 /**
- * @brief Run @p fm for at most @p steps steps on generated inputs and read
- * each top-level clause on the trace.
+ * @brief Run the program `run` makes of @p program for at most @p steps
+ * steps on generated inputs and read each top-level clause of @p fm on the
+ * trace.
+ *
+ * The program is made as `run` makes it: from the specification as written
+ * (@p program; @p fm when null), through a `tau_spec` that keeps the
+ * warm-ups it is written with, and the same interpreter. So the check plays
+ * what `run` executes, part by part exactly when `run` plays the parts.
+ * A program set's compiled specification, which `run` is never given as
+ * such (it compiles the term of type tau itself), is run from the prepared
+ * formula through the formula overload of `get_interpreter`.
  *
  * Each input of a step takes `0` or `1` of its type (a qlt input the
  * point), drawn with a fixed seed, so a check is repeatable. A clause
@@ -297,7 +306,7 @@ bool user_limit_met(const report& rep) {
  * A run that stops before @p steps steps is a finding of its own: the
  * strategy the verdict promises could not be played on, so the verdict is
  * not confirmed. So is a program that cannot be built at all
- * (`get_interpreter` refuses @p fm): a check that cannot start proves
+ * (`get_interpreter` refuses @p program): a check that cannot start proves
  * nothing. A stopped run used to end the check with nothing found, which
  * let a realizable verdict through whose program `run` cannot execute.
  * The check finds nothing only when the run takes every step and violates
@@ -313,18 +322,41 @@ bool user_limit_met(const report& rep) {
  */
 template <NodeType node>
 result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
-	size_t steps)
+	size_t steps, tref program = nullptr)
 {
 	using tau = tree<node>;
 	using namespace self_check_detail;
 	result<std::optional<self_check_finding>> r;
 	const htref keep_fm = tau::geth(fm);
+	// What `run` reads: a spec, a formula, or a term of type tau. A parsed
+	// spec comes as `start`, which holds the spec.
+	tref written = program ? program : fm;
+	if (tau::get(written).is(tau::start)
+		&& tau::get(written).child_is(tau::spec))
+			written = tau::get(written).first();
+	if (!tau::get(written).is(tau::spec) && !tau::get(written).is(tau::wff)
+		&& !tau::get(written).is(tau::bf)) written = fm;
+	tau_spec<node> run_spec;
+	run_spec.add(written);
 	// the run's report is the check's own business. A program that cannot
-	// be made is a check that cannot start, which proves nothing either:
+	// be built is a check that cannot start, which proves nothing either:
 	// a stop before the first step.
 	// declared before the interpreter, which it outlives
 	memory_streams_scope<node> memory_only;
-	auto interp = api<node>::get_interpreter(fm, memory_only.options);
+	// A program set's compiled specification, with its hidden streams
+	// (w_ps..., compile_program_set), is no text `run` is given: `run`
+	// takes the term of type tau and compiles it itself (make_interpreter),
+	// and the tau_spec overload refuses the reserved prefix of the hidden
+	// streams. Such a specification is run as the check ran it before: the
+	// prepared formula through the formula overload.
+	const bool compiled_program_set = tau::get(written).find_top(
+		[](tref n) {
+			return is_io_var<node>(n)
+				&& is_program_set_stream(get_var_name<node>(n));
+		}) != nullptr;
+	auto interp = compiled_program_set
+		? api<node>::get_interpreter(fm, memory_only.options)
+		: api<node>::get_interpreter(run_spec, memory_only.options);
 	if (!interp.has_value()) {
 		// a user limit met while the program was built shows nothing
 		// against the verdict: the limit's own error is the answer
@@ -514,6 +546,59 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	if (!found) return r;
 	if (!*found) return r.with_value(std::nullopt);
 	return r.with_value((*found)->message());
+}
+
+/**
+ * @brief @p verdict, an answer to "is @p fm realizable?", checked when it is
+ * T: @ref ltl_self_check_finding runs the program `run` makes of
+ * @p program (the specification as written; @p fm when null) and reads
+ * @p fm's clauses on the trace. A violated clause, a run that stops before
+ * its last step, or a program that cannot be built turns T into an internal
+ * error: Tau contradicts itself (@ref self_check_finding::contradiction). A
+ * time or memory limit the user set, met during the check, gives that
+ * limit's own error.
+ *
+ * Every answer T to realizability passes here, whatever decided it:
+ * `realizable` on each of its routes, `sat`, and the folding of a semantic
+ * negation `-ψ`. So `sat` and `realizable` take the same check.
+ *
+ * Not checked: F, an error, `ltl-self-check-steps 0`, finite semantics
+ * (a run reads infinite traces), and a formula that reads no stream, which
+ * no program runs.
+ */
+template <NodeType node>
+result<bool> checked_realizable_verdict(tref program, tref fm,
+	result<bool>&& verdict)
+{
+	using tau = tree<node>;
+	if (!verdict.has_value() || !verdict.value() || !fm
+		|| !ltl_self_check_steps() || ltl_finite_semantics())
+			return std::move(verdict);
+	// a stream may also be read inside a definition
+	if (!tau::get(fm).find_top(is_child<node, tau::io_var>)
+		&& !tau::get(fm).find_top(is<node, tau::ref>))
+			return std::move(verdict);
+	result<bool> r;
+	r.merge(std::move(verdict));
+	// The scope closes before any return: a report leaving with r must
+	// hold no open scope.
+	auto sc = r.open("self-check");
+	auto found = r.merge_take(ltl_self_check_finding<node>(fm,
+		ltl_self_check_steps(), program));
+	sc.close();
+	// a user limit met in the check: its own error
+	if (!found) return r;
+	// A finding is Tau contradicting itself: the program the verdict
+	// promises breaks the specification, stops before the horizon, or
+	// cannot be built. There is no verdict to give, and the user is asked
+	// to report it.
+	if (*found && (*found)->stopped)
+		return r.with_error(code::internal_error,
+			(*found)->contradiction());
+	if (*found)
+		return r.with_error(code::internal_error,
+			(*found)->contradiction(), {{label::value, (*found)->text}});
+	return r.with_assert_check_value(true);
 }
 
 } // namespace idni::tau_lang
