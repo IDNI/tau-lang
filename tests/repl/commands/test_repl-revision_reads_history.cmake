@@ -161,3 +161,77 @@ add_multiline_repl_test(revision_reads_history-anchored_run_unchanged
 	"o2\\[0\\] := 0\n.*o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
 	STDIN "run 3 steps ${_once_i2}.\\n0\\n1\\n0\\nq\\n"
 	FAIL_REGEX "Error|not executable" REQUIRES ltlsynt bv)
+
+# The step that writes an update to `u` does not decide it. A value of `u`
+# with a past operator has a program or not only with the steps before the
+# step it takes effect at, which the revision reads; decided from step 0,
+# as a specification is, it was refused (u solved to 0) or, for a past
+# operator over a future operand, UNKNOWN. Each update below is written at
+# step 2 and takes effect at step 3. psi is `(i2 = 1) && F (i3 = 1)`.
+set(_u24 "${_u} && ${_o1} && ${_o4}")
+set(_psi "(i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)")
+set(_o2_is_1 "o2\\[3\\] := 1\n.*o2\\[4\\] := 1")
+set(_not_1 "o2\\[[0-9]+\\] := 0|no update was performed|UNKNOWN")
+
+# i2 is 1 at step 0 and i3 at step 1, so psi held at step 0, and `O psi`
+# holds at every later step: o2 is 1.
+revision_reads_history(once_over_future_settled
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> O(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_o2_is_1}" "${_not_1}")
+
+# the same on bv[2]
+revision_reads_history(once_over_future_settled_bv2
+	"${_u} && (G (o1[t]:bv[2] = i2[t]:bv[2])) && (G (o4[t]:bv[2] = i3[t]:bv[2]))" 5
+	"F.\\n3\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[2] = { 2 }:bv[2]) <-> O((i2[t]:bv[2] = { 3 }:bv[2]) && F(i3[t]:bv[2] = { 1 }:bv[2]))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"o2\\[3\\] := 2\n.*o2\\[4\\] := 2"
+	"o2\\[[0-9]+\\] := [013]|no update was performed|UNKNOWN")
+
+# i2 is 0 at step 1, so psi did not hold there, and `H psi` holds at no
+# later step: `!H psi` asks o2 = 1.
+revision_reads_history(historically_over_future_settled
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> !H(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_o2_is_1}" "${_not_1}")
+
+# `(i3 = 1) S psi` held at step 2: psi at step 0, i3 = 1 at steps 1 and 2.
+# From step 3 it holds while i3 stays 1, and when i3 is 0 it holds exactly
+# when psi does, which reads the inputs to come: no program meets the
+# update, and the run goes on without it.
+revision_reads_history(since_over_future_settled
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> ((i3[t]:bv[1] = 1) S (${_psi}))).\\n0\\n1\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"the updated specification is unsat; no update was performed.*Execution step: 4"
+	"o2\\[[0-9]+\\] :=|UNKNOWN")
+
+# i3 is 0 at steps 0 to 2, so whether psi held at step 0 waits for the
+# inputs to come. The revision is split on it; o2 = 1 meets both cases.
+# `O (i2 = 1)` is settled by step 0 and asks nothing more; from step 0
+# alone it could not hold, and the update was refused.
+revision_reads_history(once_over_future_left_open
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n0\\nG(((o2[t]:bv[1] = 1) || !O(${_psi})) && O(i2[t]:bv[1] = 1)).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_o2_is_1}" "${_not_1}")
+
+# The same history with `<->`: o2 at step 3 would have to tell whether i3
+# is ever 1, so no program meets the update.
+revision_reads_history(once_over_future_left_open_unrealizable
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n0\\nG((o2[t]:bv[1] = 1) <-> O(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"the updated specification is unsat; no update was performed.*Execution step: 4"
+	"o2\\[[0-9]+\\] :=|UNKNOWN")
+
+# A past operator over the present: `G ((o2 = 1) && O (i2 = 1))` has no
+# program from step 0, and after i2[0] = 1 it asks o2 = 1.
+revision_reads_history(once_settled_unrealizable_from_step_0
+	"${_u24}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n0\\nG((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1)).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_o2_is_1}" "${_not_1}")
+
+# The first case with `u` between i1 and i1, `u <= i1 && u >= i1`: solving
+# it asks whether `x & x'` is 0 for the update x, which the normalization of
+# x shows.
+revision_reads_history(once_over_future_settled_as_bounds
+	"(G (u[t] <= i1[t] && u[t] >= i1[t])) && ${_o1} && ${_o4}" 5
+	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> O(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
+	"${_o2_is_1}" "${_not_1}")
