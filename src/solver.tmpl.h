@@ -899,7 +899,8 @@ result<tref> atomless_bad_splitter(tref cte) {
 }
 
 // The nodes of `fm` with the trees its constants carry, for a Tau constant
-// its embedded spec: what `max_constant_size` bounds.
+// its embedded spec. Nothing bounds it: the tests measure with it that the
+// values the solver builds stay small.
 template <NodeType node>
 size_t generated_constant_size(tref fm) {
 	using tau = tree<node>;
@@ -916,16 +917,6 @@ size_t generated_constant_size(tref fm) {
 		}, tau::get(ba_const).get_ba_constant());
 	}
 	return n;
-}
-
-// True when a constant built from `a` and `b` may exceed
-// `max_constant_size`.
-template <NodeType node>
-bool exceeds_constant_size(tref a, tref b = nullptr) {
-	if (!max_constant_size) return false;
-	size_t n = generated_constant_size<node>(a);
-	if (b) n += generated_constant_size<node>(b);
-	return n > max_constant_size;
 }
 
 // Ledger-backed fast path for a per-coordinate exclusion system:
@@ -945,9 +936,8 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 {
 	using tau = tree<node>;
 	result<std::optional<tref>> r;
-	if (!options.ledger || options.ledger->exhausted.contains(type)
-		|| cofactors.empty())
-			return r.with_value(std::nullopt);
+	if (!options.ledger || cofactors.empty())
+		return r.with_value(std::nullopt);
 
 	auto red_and = [&](tref a, tref b) {
 		return bf_reduce_canonical<node>()(
@@ -985,8 +975,6 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 		? fresh->second->get() : nullptr;
 	if (!region) region = tau::_1(type);
 	for (tref v : external) {
-		if (exceeds_constant_size<node>(region, v))
-			return r.with_value(std::nullopt);
 		TAU_TRY(tref not_v, red_not(v));
 		TAU_TRY(region, red_and(region, not_v));
 	}
@@ -1061,9 +1049,10 @@ result<std::optional<solution<node>>> atomless_exclusion_system_ledger(
 // Registers a committed witness with the ledger and shrinks its fresh
 // region to exclude it: every later mint must stay disjoint from everything
 // ever committed, regardless of which solver sub-path produced the value.
-// Reducing the region decides the Tau constants in it, and that cost grows
-// with the region, so a region past `max_constant_size` is dropped and the
-// ledger marked exhausted.
+// The region is kept whatever its size: dropping it would let a bound
+// decide which values a run chooses. Reducing it decides the Tau constants
+// in it, and that cost grows with the region; the user's time and memory
+// limits bound it.
 //
 // Roots the new region as an htref (solver_types.h) so it survives GC
 // across interpreter steps -- the ledger is invisible to
@@ -1078,16 +1067,10 @@ result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 	// the region already excludes a value committed before
 	if (ledger.is_committed(value)) return r.with_value();
 	ledger.register_committed(value);
-	if (ledger.exhausted.contains(type)) return r.with_value();
 	auto fresh = ledger.fresh_regions.find(type);
 	tref region = fresh != ledger.fresh_regions.end()
 		? fresh->second->get() : nullptr;
 	if (!region) region = tau::_1(type);
-	if (exceeds_constant_size<node>(region, value)) {
-		ledger.exhausted.insert(type);
-		ledger.fresh_regions.erase(type);
-		return r.with_value();
-	}
 	TAU_TRY(tref next, bf_reduce_canonical<node>()(
 		(tau::get(region) & ~tau::get(value)).get()));
 	ledger.fresh_regions[type] = tau::geth(next);
@@ -1109,17 +1092,11 @@ result<std::optional<tref>> atomless_choose_value(
 	result<std::optional<tref>> r;
 	size_t type = find_ba_type<node>(var);
 
-	// Past `max_constant_size` an operation is not built: `oversized` is
-	// set, the operand stands in for the result, and the call answers no
-	// value at the next check, so a stand-in never reaches the caller.
-	// A failed reduction works the same way: its report goes into `r`,
-	// `failed` is set, and the call returns `r` at the next check.
-	bool oversized = false;
+	// A failed reduction leaves its report in `r` and sets `failed`; the
+	// operand stands in for the result until the call returns `r` at the
+	// next check, so a stand-in never reaches the caller. Values are built
+	// whatever their size; the user's time and memory limits bound them.
 	bool failed = false;
-	auto too_big = [&](tref a, tref b = nullptr) {
-		return oversized = oversized
-			|| exceeds_constant_size<node>(a, b);
-	};
 	auto reduce = [&](tref t) -> tref {
 		if (failed) return t;
 		auto reduced = r.merge_take(bf_reduce_canonical<node>()(t));
@@ -1127,15 +1104,12 @@ result<std::optional<tref>> atomless_choose_value(
 		return *reduced;
 	};
 	auto red_and = [&](tref a, tref b) {
-		if (too_big(a, b)) return a;
 		return reduce((tau::get(a) & tau::get(b)).get());
 	};
 	auto red_or = [&](tref a, tref b) {
-		if (too_big(a, b)) return a;
 		return reduce((tau::get(a) | tau::get(b)).get());
 	};
 	auto red_not = [&](tref a) {
-		if (too_big(a)) return a;
 		return reduce((~tau::get(a)).get());
 	};
 
@@ -1189,7 +1163,6 @@ result<std::optional<tref>> atomless_choose_value(
 
 	for (const auto& [c0, c1] : cofactors) {
 		if (failed) return r;
-		if (oversized) { ++constant_size_hits; return r.with_value(std::nullopt); }
 		bool c1_side = !tau::get(c1).equals_0();
 		tref b = c1_side ? c1 : c0;
 		if (tau::get(b).equals_0()) {
@@ -1291,7 +1264,6 @@ result<std::optional<tref>> atomless_choose_value(
 	}
 
 	if (failed) return r;
-	if (oversized) { ++constant_size_hits; return r.with_value(std::nullopt); }
 	tref x = tau::_0(type);
 	for (size_t i = 0; i < reps.size(); ++i)
 		if (is_c1_side[i]) x = red_or(x, reps[i]);
@@ -1304,7 +1276,6 @@ result<std::optional<tref>> atomless_choose_value(
 			return r.with_value(std::nullopt);
 	}
 	if (failed) return r;
-	if (oversized) { ++constant_size_hits; return r.with_value(std::nullopt); }
 	LOG_DEBUG << "Value for " << LOG_FM(var)
 		<< ", the join of the c1-side representatives: " << LOG_FM(x);
 	LOG_TRACE << "atomless_choose_value/x: " << LOG_FM(x);
@@ -1752,6 +1723,15 @@ bool is_ordering_atom(tref n) {
 	    || op == tau::bf_nlteq || op == tau::bf_ngteq;
 }
 
+/// @brief @p BA finds a model of a system over its own theory:
+/// `omcat_solve_inequality_system(sys, opts)`. Beside its fold, since it
+/// names the solver's types.
+template <typename Node, typename BA>
+concept ba_has_omcat_solve_inequality_system = ba_has_descriptor_v<Node, BA>
+	&& requires(const inequality_system<Node>& sys,
+		const solver_options& opts) {
+		ba_descriptor<BA, Node>::omcat_solve_inequality_system(sys, opts); };
+
 // omcat_solve_inequality_system dispatcher: asks the BA owning ba_type_id for
 // a model of sys. nullopt says no model exists; an owner without the
 // capability cannot decide, which is an error.
@@ -1763,16 +1743,52 @@ static result<std::optional<solution<Node>>> pack_omcat_solve(
 	using res_t = result<std::optional<solution<Node>>>;
 	auto s = pack_owner_apply<Node>(ba_type_id, [&]<typename BA>()
 		-> std::optional<res_t> {
-			if constexpr (requires { ba_descriptor<BA, Node>
-				::omcat_solve_inequality_system(sys, opts); })
+			if constexpr (ba_has_omcat_solve_inequality_system<Node, BA>)
 				return ba_descriptor<BA, Node>
 					::omcat_solve_inequality_system(sys, opts);
-			return std::nullopt;
+			else {
+				// checked for every BA of the pack as the solver compiles
+				static_assert(!ba_descriptor<BA, Node>::non_aba_omcat,
+					"a BA whose variables are points (non_aba_omcat) "
+					"must declare omcat_solve_inequality_system");
+				return std::nullopt;
+			}
 		});
 	if (s) return std::move(*s);
+	// Every BA whose variables are points has a point solver (the
+	// static_assert above), so an owner without one means a caller handed
+	// over a system whose variables are not points.
 	res_t r;
-	return r.with_error(code::solver_error, "UNKNOWN: the type has no "
-		"point solver");
+	return r.with_error(code::internal_error, "internal error: the point "
+		"solver was asked about a type whose variables are not points");
+}
+
+/**
+ * @brief Checks a point solver's model of @p sys against every atom.
+ *
+ * The point solver checks its model itself, so an atom it fails here is a
+ * defect of that solver, not a system the solver cannot decide.
+ * @return Nothing when every atom reduces to T under @p model; a
+ * `code::internal_error` naming the first atom that does not, or the report
+ * of a failed reduction.
+ */
+template <NodeType node>
+static result<void> check_point_model(const inequality_system<node>& sys,
+	const solution<node>& model)
+{
+	using tau = tree<node>;
+	result<void> r;
+	for (tref atom : sys) {
+		TAU_TRY(tref value, bf_reduce_canonical<node>()(
+			rewriter::replace<node>(atom, model)));
+		if (!tau::get(value).equals_T())
+			return r.with_error(code::internal_error,
+				"internal error: the point solver's model does "
+				"not satisfy an atom",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(atom))}});
+	}
+	return r.with_value();
 }
 
 // The owning BA's model of sys, checked against every atom.
@@ -1780,20 +1796,10 @@ template <NodeType node>
 static result<std::optional<solution<node>>> omcat_solve_verified(
 	const inequality_system<node>& sys, const solver_options& options)
 {
-	using tau = tree<node>;
 	result<std::optional<solution<node>>> r;
 	TAU_TRY(auto s, pack_omcat_solve<node>(options.type_id, sys, options));
 	if (!s) return r.with_value(std::nullopt);
-	for (tref atom : sys) {
-		TAU_TRY(tref value, bf_reduce_canonical<node>()(
-			rewriter::replace<node>(atom, s.value())));
-		if (!tau::get(value).equals_T())
-			return r.with_error(code::solver_error,
-				"UNKNOWN: the point solver's model does not "
-				"satisfy an atom",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(atom))}});
-	}
+	TAU_TRY_VOID(check_point_model<node>(sys, s.value()));
 	return r.with_value(std::move(s));
 }
 
@@ -2500,15 +2506,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 /** @internal @copydoc solve(tref, solver_options) @endinternal */
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
-	const size_t hits = constant_size_hits;
-	auto r = solve_form<node>(form, options);
-	if (r.has_value() || constant_size_hits == hits
-		|| !report_has_code(r.report(), code::unsat)) return r;
-	// a value was given up for its size: the system may have a solution
-	result<solution<node>> out;
-	out.merge(std::move(r));
-	return out.with_error(code::solver_error,
-		messages::generated_constant_too_large);
+	return solve_form<node>(form, options);
 }
 
 /** @internal @copydoc solve(const trefs&, solver_options) @endinternal */

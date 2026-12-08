@@ -504,7 +504,9 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 		CHECK( !x.value().has_value() );
 	}
 
-	TEST_CASE("a region past the constant size budget") {
+	// Not a decline: max_constant_size bounds nothing, so a region past it
+	// still gives a value, and the value is not {a}.
+	TEST_CASE("a region past max_constant_size still gives a value") {
 		fresh_element_ledger ledger;
 		const size_t sbf = sbf_type_id<node_t>();
 		tref a = constant_a();
@@ -516,7 +518,11 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 			ledger_options(ledger));
 		max_constant_size = saved;
 		REQUIRE( x.has_value() );
-		CHECK( !x.value().has_value() );
+		REQUIRE( x.value().has_value() );
+		tref v = x.value().value();
+		tref differs = reduced(((tau::get(v) & tau::get(na))
+			| (~tau::get(v) & tau::get(a))).get());
+		CHECK_FALSE( tau::get(differs).equals_0() );
 	}
 
 	TEST_CASE("exclusions that leave no fresh region") {

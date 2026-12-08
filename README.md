@@ -1428,7 +1428,7 @@ The limits of the engine:
 | `max-enum-steps` | 0 (unlimited) |
 | `max-probe-steps` | 10000 |
 | `max-rewrite-rounds` | 0 (unlimited) |
-| `max-constant-size` | 2000 |
+| `max-constant-size` | 2000 (no effect) |
 | `cache-bound` | 4096 (0 = unbounded) |
 | `bf-dependence-max-nodes` | 65536 |
 | `log-max-nodes` | 10000 |
@@ -3980,7 +3980,7 @@ over the variable:
 | -C, --tref-budget-soft        | percentage of `--tref-budget` at which a sweep is forced regardless of the gc growth trigger (default 75) |
 | -j, --max-consistency-subsets | cap k-ary consistency subset checks per atom group in LTL(ABA) synthesis (default 4096; 0 = unlimited) |
 | -n, --max-cover-products      | cap the ABA oracle's mixed-type coverage expansion (default 256; 0 = unlimited) |
-| -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 2000; 0 = unlimited) |
+| -u, --max-constant-size       | no effect: the values the solver builds are not bounded in size; kept so that scripts setting it still run |
 | -A, --cache-bound             | bound the string-keyed synthesis caches, FIFO eviction (default 4096; 0 = unbounded) |
 | -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call and each data game (default 60; 0 = no watchdog) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
@@ -4395,10 +4395,11 @@ REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN.
 * `max-cover-products`: cap on the mixed-type coverage expansion of the ABA
 oracle. 256 by default.
 
-* `max-constant-size`: largest region of fresh values, in tree nodes, that a
-run keeps across steps. Each value a run commits shrinks the region, which
-grows with it. Past the cap the run stops tracking it, and new values come
-from the general solver. 2000 by default, 0 = unlimited.
+* `max-constant-size`: no effect. The values the solver builds, and the
+region of fresh values a run keeps across steps, are not bounded in size:
+a bound there made `solve` and `run` give up on values that exist, and
+changed which values a run chooses. The option is kept so that scripts
+setting it still run.
 
 * `cache-bound`: bound on the string-keyed synthesis caches, with FIFO
 eviction. 4096 by default. 0 = unbounded.

@@ -22,13 +22,13 @@
 
 namespace idni::tau_lang {
 
-/// Largest region of fresh values, in tree nodes, that a
-/// `fresh_element_ledger` keeps: every committed value shrinks the region by
-/// its complement, so the region grows with each step of a run, and each
-/// shrink decides the Tau constants it holds. Past the budget the ledger
-/// stops tracking the region and values come from the general solver.
-/// Default 2000; 0 = unlimited; set via `api::set_max_constant_size`,
-/// `--max-constant-size` or the REPL option `maxconstantsize`. Declared here
+/// The former bound, in tree nodes, on the values the solver builds and on
+/// the region of fresh values a `fresh_element_ledger` keeps. It bounds
+/// nothing now: a bound there made the solver give up on values that exist
+/// and changed which values a run chooses, and only the user's time and
+/// memory limits bound a computation. Still set and read by
+/// `api::set_max_constant_size`, `--max-constant-size` and the REPL option
+/// `maxconstantsize`, so scripts that set it keep working. Declared here
 /// rather than in solver.h: the verdict fingerprint of satisfiability.tmpl.h
 /// reads it, and that header cannot include solver.h.
 inline size_t max_constant_size = 2000;
@@ -212,11 +212,6 @@ struct fresh_element_ledger {
 	// on every shrink: each new region structurally contains every prior
 	// value, so rooting only the latest is enough.
 	std::map<size_t, htref> fresh_regions;
-
-	// The types whose region outgrew `max_constant_size`: their region is
-	// no longer tracked, so no value of them counts as fresh and every
-	// choice goes to the general solver.
-	std::set<size_t> exhausted;
 };
 
 /**

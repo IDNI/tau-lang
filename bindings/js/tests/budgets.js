@@ -10,9 +10,10 @@
 // budget is also observed through what it changes: the tree-node budget
 // refuses a call, and the fixpoint-step cap makes a query that needs more
 // steps give up instead of answering. The give-up workload is the one of the
-// REPL test test_repl-limit_effect-max_fixpoint_steps_giveup; the constant size
-// budget's is the one of
-// test_repl-run_cmd-value_past_constant_size_budget.
+// REPL test test_repl-limit_effect-max_fixpoint_steps_giveup. The constant
+// size option bounds nothing, as the REPL test
+// test_repl-run_cmd-max_constant_size_does_not_stop_a_run checks: the growing
+// run below goes on under it.
 //
 // Needs no native binary.
 
@@ -180,8 +181,9 @@ function runMaxConstantSize(tau) {
 	tau.set_max_constant_size(1);
 	const capped = growingRun(tau, 3);
 	tau.set_max_constant_size(2000);
-	check(capped !== null && capped.includes('constant size budget'),
-		'set_max_constant_size(1) stops the growing run at the budget');
+	check(capped === null,
+		'set_max_constant_size(1) does not stop the growing run: '
+			+ capped);
 	check(growingRun(tau, 1) === null,
 		'set_max_constant_size(2000) runs its first step');
 	check(tau.get_max_constant_size() === 2000,

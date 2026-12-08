@@ -30,11 +30,6 @@ namespace idni::tau_lang {
 /// `--lgrs-max-vars` or the REPL option `lgrsmaxvars`.
 inline size_t lgrs_max_vars = 8;
 
-/// How many times a solver call gave up on a value because building it
-/// passed `max_constant_size`; `solve` reads it to tell that apart from a
-/// system without solutions.
-inline size_t constant_size_hits = 0;
-
 /**
  * @brief Finds a ground solution for the given equality.
  *
@@ -103,15 +98,15 @@ result<std::optional<solution<node>>> solve_inequality_system(
  * elimination instead of searching the product of per-inequality choices.
  * Called by `solve_inequality_system` when `pack_type_is_atomless` holds.
  * With `options.ledger` set, a single-variable exclusion system is first
- * answered from the ledger's fresh region. Building a value past
- * `max_constant_size` gives up on it and counts it in `constant_size_hits`.
+ * answered from the ledger's fresh region. A value is built whatever its
+ * size.
  *
  * @tparam node Tree node type.
  * @param system The inequality system to solve; an atom may be `l != r`.
  * @param options The solver options.
  * @return A solution (empty for an empty system); nullopt when some
- * inequality is identically zero, when no witness could be built, or when a
- * value was given up for its size; an error from a BA splitter.
+ * inequality is identically zero or no witness could be built; an error
+ * from a BA splitter.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_inequality_system_atomless(
@@ -147,9 +142,9 @@ result<std::optional<solution<node>>> solve_system(
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
  * @return A solution; nullopt when none is found, which with ordering atoms
- * means unsolved rather than unsat; a `code::solver_error` error when the
- * owner of a non-ABA omega-categorical type has no point solver or its model
- * fails an atom.
+ * means unsolved rather than unsat; a `code::internal_error` error when the
+ * point solver's model fails an atom (every BA whose variables are points
+ * has a point solver, which the solver checks as it compiles).
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,
@@ -205,15 +200,15 @@ tref var, tref term);
  * bitvector clause gets a ground zero of each equation (the least one in
  * `solver_mode::minimum`), so every value is a constant a caller can commit
  * as a model; `lgrs` returns the reproductive solution instead. Reads
- * `lgrs_max_vars` and `max_constant_size`, and `constant_size_hits` to tell
- * a value given up for its size from unsatisfiability.
+ * `lgrs_max_vars`; the values it builds are not bounded in size.
  * @tparam node Tree node type.
  * @param form The tau form to solve; `always`/`sometimes` wrappers of an
  * atom are accepted, the full-LTL operators are not.
  * @param options The solver options; `type_id` is set per partition.
  * @return The solution. Errors: `code::unsat` when no clause has a
- * solution; `code::solver_error` when a value was given up for its size or
- * a point solver cannot decide; `code::unsupported_operation` for a
+ * solution; `code::solver_error` when a point solver cannot decide;
+ * `code::internal_error` when a point solver's model fails an atom;
+ * `code::unsupported_operation` for a
  * full-LTL operator or a clause the solver cannot handle;
  * `code::invalid_argument` for a null @p form; `code::internal_error` when
  * normalization fails.

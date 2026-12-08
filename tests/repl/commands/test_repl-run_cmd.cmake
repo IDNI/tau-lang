@@ -678,11 +678,14 @@ add_repl_test(run_cmd-warm_up_tautology_sometimes
 add_repl_test(run_cmd-two_outputs_share_an_input_value
 	"i1:tau := in file(\\\"${TF}/tau-xyz_disjunction-length_1.in\\\"). o1:tau := out console. o2:tau := out console. run 1 steps (always (i1[t] = o2[t])) && (sometimes (i1[t] = o1[t]))."
 	"o1\\[0\\] := .*<:x>.*o2\\[0\\] := .*<:x>" REQUIRES ltlsynt hostfs)
-# The values of this run grow with every step; past maxconstantsize the solver
-# gives up with a message instead of overflowing the stack.
-add_repl_test(run_cmd-value_past_constant_size_budget
-	"i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
-	"o1\\[6\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
+# max-constant-size bounds nothing: set to 1, it stopped this run at step 1,
+# the solver giving up on a fresh value ("passed the constant size budget").
+add_repl_test(run_cmd-max_constant_size_does_not_stop_a_run
+	"set max-constant-size 1. o1:tau := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
+	"o1\\[2\\] := " FAIL_REGEX "rror|constant size budget|no solvable alternative")
+add_repl_test(run_cmd-max_constant_size_does_not_stop_a_run_sbf
+	"set max-constant-size 1. o1:sbf := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
+	"o1\\[2\\] := " FAIL_REGEX "rror|constant size budget|no solvable alternative")
 # Over inputs pinned to 0 the values of the same run stay small DNFs: each
 # complement and conjunction drops its repeated and absorbed disjuncts. Which
 # values the solver picks depends on the platform, so the budget is set

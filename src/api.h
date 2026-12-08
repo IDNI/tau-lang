@@ -344,9 +344,9 @@ struct api {
 	 * Default 256, 0 = unlimited.
 	 */
 	static void set_max_cover_products(size_t n);
-	/** @brief Set the largest region of fresh values, in tree nodes, the
-	 * solver keeps across the steps of a run; past it values come from the
-	 * general solver. Default 2000, 0 = unlimited. */
+	/** @brief Set the former size bound of the solver's values. It has no
+	 * effect: the values the solver builds are not bounded in size. Kept so
+	 * that callers setting it still run. */
 	static void set_max_constant_size(size_t n);
 	/**
 	 * @brief Wall-clock cap in seconds on each external Spot call
@@ -633,8 +633,8 @@ struct api {
 	/// The effective oracle's mixed-type coverage cap
 	/// (default 256, 0 = unlimited).
 	static size_t get_max_cover_products();
-	/// The effective fresh-value region cap, in tree nodes
-	/// (default 2000, 0 = unlimited).
+	/// The value last set by set_max_constant_size (default 2000); it
+	/// bounds nothing.
 	static size_t get_max_constant_size();
 	/// The effective ltlsynt watchdog in seconds
 	/// (default 60, 0 = off, at most 86400).

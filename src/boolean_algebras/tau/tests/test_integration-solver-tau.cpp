@@ -369,24 +369,77 @@ TEST_SUITE("solve_inequality_system") {
 		CHECK( check_atomless_solution(sys, solution.value()) );
 	}
 
-	// A region past max_constant_size stops the tracking of its own type
-	// only: a later commit of another type still starts a region.
-	TEST_CASE("ledger: exhausting one type leaves another type tracked") {
+	// max_constant_size bounds nothing: a region past it stays tracked, so
+	// the values of later steps do not depend on the option.
+	TEST_CASE("ledger: a region past max_constant_size stays tracked") {
 		max_constant_size_guard guard;
 		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
 		size_t sbf_id = sbf_type_id<node_t>();
 		fresh_element_ledger ledger;
 		max_constant_size = 1;
 		REQUIRE( ledger_commit_witness<node_t>(ledger,
-			tau_var_operand("{o5[t] = o6[t].}:tau"), type_id).has_value() );
-		REQUIRE( ledger.exhausted.contains(type_id) );
-		CHECK_FALSE( ledger.fresh_regions.contains(type_id) );
-		max_constant_size = guard.saved;
+			tau_var_operand("{G (o5[t] = o6[t]).}:tau"), type_id).has_value() );
+		CHECK( ledger.fresh_regions.contains(type_id) );
 		REQUIRE( ledger_commit_witness<node_t>(ledger, sbf_value("{a}"),
 			sbf_id).has_value() );
-		CHECK_FALSE( ledger.exhausted.contains(sbf_id) );
 		CHECK( ledger.fresh_regions.contains(sbf_id) );
-		CHECK( ledger.exhausted.contains(type_id) );
+		CHECK( ledger.fresh_regions.contains(type_id) );
+	}
+
+	// The fast path still mints a witness past max_constant_size, and it
+	// avoids the committed value.
+	TEST_CASE("ledger: fast path witness past max_constant_size") {
+		using tau = tree<node_t>;
+		max_constant_size_guard guard;
+		max_constant_size = 1;
+		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
+		fresh_element_ledger ledger;
+		tref committed = tau_var_operand("{G (o5[t] = o6[t]).}:tau");
+		REQUIRE( ledger_commit_witness<node_t>(ledger, committed, type_id).has_value() );
+		tref x = tau_var_operand("o1[t]:tau");
+		inequality_system<node_t> sys;
+		sys.insert(tau::build_bf_neq(x, tau::_1(type_id)));
+		sys.insert(tau::build_bf_neq(x, tau::_0(type_id)));
+		sys.insert(tau::build_bf_neq(x, committed));
+		solver_options options = {
+			.splitter_one = node_t::ba::splitter_one(tau_type<node_t>()),
+			.mode = solver_mode::general,
+			.type_id = type_id,
+			.ledger = &ledger
+		};
+		auto solution_r = solve_inequality_system_atomless<node_t>(sys, options);
+		REQUIRE( solution_r.has_value() );
+		auto solution = std::move(solution_r).value();
+		REQUIRE( solution.has_value() );
+		CHECK( check_atomless_solution(sys, solution.value()) );
+	}
+
+	// The general path builds a value past max_constant_size, which it gave
+	// up before, solve answering that no solution was found within the
+	// budget.
+	TEST_CASE("atomless witness past max_constant_size") {
+		using tau = tree<node_t>;
+		max_constant_size_guard guard;
+		max_constant_size = 1;
+		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
+		tref x = tau_var_operand("o1[t]:tau");
+		tref y = tau_var_operand("o2[t]:tau");
+		inequality_system<node_t> sys;
+		sys.insert(tau::build_bf_neq(x, tau::_0(type_id)));
+		sys.insert(tau::build_bf_neq(x, tau::_1(type_id)));
+		sys.insert(tau::build_bf_neq(x, y));
+		sys.insert(tau::build_bf_neq(y, tau_var_operand(
+			"{G (o5[t] = o6[t]).}:tau")));
+		solver_options options = {
+			.splitter_one = node_t::ba::splitter_one(tau_type<node_t>()),
+			.mode = solver_mode::general,
+			.type_id = type_id
+		};
+		auto solution_r = solve_inequality_system_atomless<node_t>(sys, options);
+		REQUIRE( solution_r.has_value() );
+		auto solution = std::move(solution_r).value();
+		REQUIRE( solution.has_value() );
+		CHECK( check_atomless_solution(sys, solution.value()) );
 	}
 
 	// Ledger contract: three successive calls sharing a ledger each exclude
