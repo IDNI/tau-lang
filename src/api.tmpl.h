@@ -2454,7 +2454,9 @@ result<subtree_map<node, tref>> api<node>::solve(
 		// that splits a clause with a lookback is lost in a conjunction,
 		// and the solver gave values that `sat` rejects. A solution with a
 		// value of type tau is checked against the formula, and one that
-		// fails the check, or cannot be checked, is not given (UNKNOWN).
+		// fails the check is not given: that is a defect of the solver
+		// (`code::internal_error`). A check that stops on an error of its
+		// own, such as a limit the user set, gives that error.
 		// The solution is put in for every occurrence of its variables, so
 		// a formula with a quantifier, whose bound variable may share a
 		// solved variable's name (`fall b (a | b)` beside `b = 1`), is not
@@ -2468,13 +2470,17 @@ result<subtree_map<node, tref>> api<node>::solve(
 		{
 			auto held = normalize_non_temp<node>(
 				rewriter::replace<node>(a, r.value()));
-			if (!held.has_value() || !held.value()
-				|| !tree<node>::get(held.value()).equals_T())
-			{
-				result<subtree_map<node, tref>> out;
-				return out.with_error(code::solver_error,
+			result<subtree_map<node, tref>> out;
+			if (!held.has_value()) {
+				out.merge(std::move(held));
+				if (out.has_error()) return out;
+				return out.with_error(code::internal_error,
 					messages::solution_failed_its_check);
 			}
+			if (!held.value()
+				|| !tree<node>::get(held.value()).equals_T())
+				return out.with_error(code::internal_error,
+					messages::solution_failed_its_check);
 		}
 		return r;
 	});
