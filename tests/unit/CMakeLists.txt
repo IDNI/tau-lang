@@ -86,6 +86,7 @@ set(TESTS
 	ocltl_runtime_witness
 	ocltl_types
 	rr
+	self_check_routes
 	product_ba
 	tau_bdd
 	tau_diagnostics
