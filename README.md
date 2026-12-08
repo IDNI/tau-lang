@@ -1336,13 +1336,13 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
-| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
+| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (`ltl-data-game-max-nodes`, `ltl-data-fixpoint-rounds`, a time limit) leaves the verdict as it is, the check does not run, and a warning says what stopped it. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
 | `ltl-window-max-paths` | 4096 | Strategy paths the multi-step window oracle examines per check (0 = unlimited). A hit cap gives UNKNOWN. |
 | `ltl-closed-regions-timeout` | 20 | Seconds the data game may spend on regions that keep their quantifiers, all their questions together, each question at most a quarter of it (0 = no such attempt). Past either bound that attempt is undecided. |
-| `ltl-data-game-max-nodes` | 8388608 (2^23) | Live nodes of the BDD a data game over codes builds (0 = unlimited). A full table leaves the game undecided. 2^23 nodes and their tables take about 1 GB. |
+| `ltl-data-game-max-nodes` | 8388608 (2^23) | Live nodes of the BDD a data game over codes builds (0 = unlimited). A full table leaves the game undecided; one that fills only while the strategy of a decided game is built leaves the verdict as it is. 2^23 nodes and their tables take about 1 GB. |
 | `ltl-data-game-max-memo` | 33554432 (2^25) | Operation memo entries of the same BDD (0 = unlimited). A memo that reaches the cap is emptied. This costs recomputation, never a verdict. |
 | `max-consistency-subsets` | 4096 | k-ary consistency subset checks per proposition group in LTL(ABA) synthesis (0 = unlimited). A fired cap keeps a REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN. |
 | `max-cover-products` | 256 | Literal products the ABA oracle's mixed-type coverage check may expand (0 = unlimited). Beyond it the syntactic verdict stands. |
@@ -4425,7 +4425,9 @@ of the LTL pipeline. The specification is run on generated inputs and each
 top-level clause is read on the trace: a violation, which no correct strategy
 produces, turns the verdict into UNKNOWN. A clause the trace leaves open (an
 `always` it does not break, a `sometimes` it does not meet) counts as kept.
-64 by default. 0 = no check.
+The strategy of a data game is built after the game's verdict, so building it
+changes no verdict; when that strategy does not fit, the check does not run
+and a warning says what stopped it. 64 by default. 0 = no check.
 
 * `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` may
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
@@ -4460,7 +4462,8 @@ that attempt is undecided, and the other routes continue to decide.
 
 * `ltl-data-game-max-nodes`: cap on the live nodes of the BDD a data game
 over codes builds. 8388608 (2^23) by default. 0 = unlimited. A full table
-leaves the game undecided.
+leaves the game undecided; one that fills only while the strategy of a
+decided game is built leaves the verdict as it is.
 
 * `ltl-data-game-max-memo`: cap on the operation memo entries of that BDD.
 33554432 (2^25) by default. 0 = unlimited. A memo that reaches the cap is
