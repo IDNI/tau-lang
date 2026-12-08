@@ -24,6 +24,27 @@ add_repl_test(ltl_compositional-many_responses_without_setting
 	"ltl_compositional_parts:[^\n]*10.*: T" FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt bv TIMEOUT 60)
 
+# The parts and the whole formula reach the same verdict, with or without
+# the setting and below or above 8 stream positions: what one way leaves
+# undecided the other decides. Under these caps the data game decides each
+# part but not the whole formula.
+set(_caps "set ltl-data-game-max-nodes 48. set ltl-data-fixpoint-rounds 1.")
+set(_flip1 "(G (F (o1[t]:bv[1] = i1[t-1]:bv[1] && o1[t-1]:bv[1] != i1[t-2]:bv[1])))")
+set(_flip2 "(G (F (o2[t]:bv[1] = i2[t-1]:bv[1] && o2[t-1]:bv[1] != i2[t-2]:bv[1])))")
+set(_flip3 "(G (F (o3[t]:bv[1] = i3[t-1]:bv[1])))")
+add_repl_test(ltl_compositional-undecided_whole_decided_by_parts
+	"${_caps} realizable ${_flip1} && ${_flip2}"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: T"
+	FAIL_REGEX "%[0-9]+: F|Error" REQUIRES ltlsynt bv TIMEOUT 120)
+add_repl_test(ltl_compositional-undecided_whole_with_setting
+	"${_caps} set ltl-compositional on. realizable ${_flip1} && ${_flip2}"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: T"
+	FAIL_REGEX "%[0-9]+: F|Error" REQUIRES ltlsynt bv TIMEOUT 120)
+add_repl_test(ltl_compositional-undecided_whole_above_8_positions
+	"${_caps} realizable ${_flip1} && ${_flip2} && ${_flip3}"
+	"ltl_compositional_parts:[^\n]*[^0-9]3[^0-9].*%[0-9]+: T"
+	FAIL_REGEX "%[0-9]+: F|Error" REQUIRES ltlsynt bv TIMEOUT 120)
+
 # parts that share a constant are decided together
 add_repl_test(ltl_compositional-shared_constant_keeps_parts_together
 	"realizable (G (o1[t]:qlt > {a}:qlt)) && (F (o1[t]:qlt < {b}:qlt)) && (G (o2[t]:qlt > {b}:qlt)) && (F (o2[t]:qlt < {a}:qlt))"
