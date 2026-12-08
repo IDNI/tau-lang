@@ -131,6 +131,19 @@ inline constexpr size_t overflow_warnings_max = 8;
 inline size_t ltl_window_max_paths_param = 4096;
 
 /**
+ * @brief Most value combinations the data game tabulates for one comparison
+ * its circuits do not encode (`tabulate`); past it the comparison has no
+ * code, and the game takes formula regions for it.
+ *
+ * A choice of method, not a limit: one normalization per combination is
+ * cheaper than the formula regions only for few combinations: the 2^24 of
+ * three 8-bit values would hold a command for hours, where the formula
+ * regions ask one question for the comparison. The default of the removed
+ * option `ltl-data-game-max-combinations`; no option sets it.
+ */
+inline constexpr size_t data_game_tabulate_max = 4096;
+
+/**
  * @brief A hook of the tests: most live nodes of the BDD of a data game over
  * codes, so few that the codes do not fit and the game is decided on
  * formulas. 0, the default, sizes the table from the memory limit of the
