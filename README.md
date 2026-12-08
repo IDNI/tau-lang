@@ -3856,6 +3856,29 @@ with `U`, `R`, `W`, `S` or `T` (`O` and `H` read as `S`), under `G` or not, alwa
 data game. When the game refutes every alternative of the revision, it plays `update` itself
 with the parts it does not touch.
 
+A specification starts at step 0, and an update holds from the step it takes effect at. A
+past operator in `update` (`O`, `H`, `S`, `T`) reads the steps the run played before that
+step, as a lookback such as `i1[t-1]` does, and a past operator of the running specification
+reads the steps since that specification started. The revision of the data game reads those
+steps into the formula: after `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))`
+written to `u` at step 1 asks `o2 = 1` from step 2 on, and a running clause
+`G((o2[t] = 1) || !O(i2[t] = 1))` asks the same once a revision keeps it. An equation or order
+comparison that reads a step before step 0, or a value the run did not keep (the input of a
+step whose strategy did not ask for it, or a stream new to the run), is false there, and its
+negation true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]` are false, and
+`i2[t-1] != 1` is true, as are `<=` and `>=` on bit vectors and rationals, which negate `>`
+and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). A time constraint reads
+the clock of its formula: an update's clock counts the step it takes effect at as 0, so
+`[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2. A past operator whose
+operand reads the future may be left open by the steps played: after `i2[0] = 1` and `i3 = 0`
+at steps 0 and 1, `O((i2[t] = 1) && G(i3[t] = 0))` holds from step 2 on exactly when
+`G(i3[t] = 0)` holds at step 2, and the revision is split on that formula, which a later
+revision reads at step 2 again. What the revision then decides reads no step before its own
+through a past operator, so it is decided and played from that step as a specification is from
+step 0, lookbacks or not, with the identities of past operators over future operands that hold
+at step 0 (see [Known LTL limitations](#known-ltl-limitations)). The run keeps one value per
+stream and step for this.
+
 In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
 universal context is `χ`) before the update is played. An `E` in `update` is played as
 written by a safety run. A run whose strategy comes from the data game plays the LTL

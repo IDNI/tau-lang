@@ -24,6 +24,8 @@
 #include <mutex>
 #include <set>
 #include <optional>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -51,6 +53,55 @@ using assignment = subtree_map<node, tref>;
 
 /** @brief System of equations to solve, keyed by BA type identifier. */
 using system = std::map<size_t, tref>;
+
+/**
+ * @brief The values a run played at every step from 0 on, the inputs read
+ * and the outputs chosen, one column per stream. A revision reads the run
+ * before it through its past operators (fold_run_history), while the
+ * interpreter's memory keeps only what a step can still read. Each value
+ * is kept once, by its handle, which the tree GC keeps without a walk; a
+ * column holds one index per step.
+ * @tparam node Tree node type.
+ */
+template <NodeType node>
+struct run_history {
+	/// The value of stream (name, type, input) at @p step, as memory held
+	/// it; nullptr when the run did not play the stream there.
+	tref value(const std::string& name, size_t tid, bool input, int_t step)
+		const
+	{
+		auto it = columns.find({ name, tid, input });
+		if (it == columns.end() || step < it->second.first) return nullptr;
+		const auto& at = it->second.at;
+		const size_t i = (size_t)(step - it->second.first);
+		if (i >= at.size() || !at[i]) return nullptr;
+		return values[at[i] - 1]->get();
+	}
+	/// Keeps @p v as the value of the stream at @p step.
+	void record(const std::string& name, size_t tid, bool input,
+		int_t step, tref v)
+	{
+		auto& c = columns[{ name, tid, input }];
+		if (c.at.empty()) c.first = step;
+		if (step < c.first) return;
+		const size_t i = (size_t)(step - c.first);
+		if (c.at.size() <= i) c.at.resize(i + 1, 0);
+		auto [it, added] = index.emplace(v, (uint32_t)values.size() + 1);
+		if (added) values.push_back(tree<node>::geth(v));
+		c.at[i] = it->second;
+	}
+	void clear() { columns.clear(); values.clear(); index.clear(); }
+private:
+	struct column {
+		/// the step of at[0]
+		int_t first = 0;
+		/// per step, 1 + the index of its value in `values`; 0 for none
+		std::vector<uint32_t> at;
+	};
+	std::map<std::tuple<std::string, size_t, bool>, column> columns;
+	std::vector<htref> values;
+	std::unordered_map<tref, uint32_t> index;
+};
 
 template <NodeType node>
 struct api;
@@ -615,6 +666,9 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
 	assignment<node> memory;
+	/// Every value committed, from step 0 on: the run a revision reads
+	/// (record_history, read_history).
+	run_history<node> history_;
 	/// The next step to execute.
 	int_t time_point = 0;
 	/// The input streams, per io var.
@@ -759,6 +813,8 @@ private:
 	/// plan_update, and the data game is solved again for the revised spec,
 	/// from the values of the steps already played when its game without
 	/// warm-up is won from them. A stream the run never had takes 0 there.
+	/// The update reads the run before this step in its past operators,
+	/// and a running part the run since it started (read_history).
 	/// A revision lost from those values is skipped. A revised spec the
 	/// game does not decide,
 	/// whose strategy another route gives as a safety formula of one
@@ -909,6 +965,17 @@ private:
 	/// @param completed_time_point Value of `time_point` for the step
 	///        that was just completed, before it was advanced.
 	void prune_memory(int_t completed_time_point);
+
+	/// @brief Keep in history_ the values memory holds for @p step, the
+	/// step just completed.
+	void record_history(int_t step);
+
+	/// @brief @p fm, read from the step at `time_point` on, with what the
+	/// run played since step @p anchor read into its past operators
+	/// (fold_run_history), its time constraints counting from step
+	/// @p clock; nullptr, with the reason in the report, when those steps
+	/// leave a value it reads unknown.
+	result<tref> read_history(tref fm, int_t anchor, int_t clock);
 
 	/// @brief The executable form (unbounded continuation) of a spec clause.
 	/// Solves the clause's uninterpreted constants and substitutes their

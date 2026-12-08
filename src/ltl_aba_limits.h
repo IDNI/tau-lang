@@ -604,6 +604,15 @@ inline thread_local bool ltl_past_testers_by_environment = false;
 inline thread_local bool ltl_past_over_future_rewrite = true;
 
 /**
+ * @brief Set while a revision made after step 0 decides formulas that read
+ * the run before it in their past operators (fold_run_history in
+ * interpreter.tmpl.h): no past operator of them reads a step before the
+ * revision's, so is_ltl_aba_realizable applies the identities of
+ * rewrite_past_over_future that hold at step 0 at the revision's step.
+ */
+inline thread_local bool ltl_past_from_start_time = false;
+
+/**
  * @brief Set when the last data game ran past `ltl-timeout`. The checks that
  * would follow it read the same steps with no bound, so the decision stops.
  */
