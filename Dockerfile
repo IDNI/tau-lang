@@ -312,10 +312,17 @@ ARG BUILD_JOBS=5
 ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
 ARG TESTS=yes
+# Another Python minor (3.15) the binding tests run again under, after the suite.
+ARG TAU_PYTHON_EXTRA=
 
-RUN if [ "$TESTS" = "yes" ]; then \
+RUN --mount=type=secret,id=gh_token \
+	if [ "$TESTS" = "yes" ]; then \
 	echo "(BUILD) -- Running tests: ${BUILD_PRESET}${PRESET_FAMILY}-all" && \
-	ctest --preset ${BUILD_PRESET}${PRESET_FAMILY}-all -j ${BUILD_JOBS} --output-on-failure; \
+	ctest --preset ${BUILD_PRESET}${PRESET_FAMILY}-all -j ${BUILD_JOBS} --output-on-failure && \
+	if [ -n "${TAU_PYTHON_EXTRA}" ]; then \
+		scripts/with-gh-token scripts/ci/binding-python-pass.sh \
+			${BUILD_PRESET}${PRESET_FAMILY}-all "${TAU_PYTHON_EXTRA}"; \
+	fi; \
 fi
 
 # Set the entrypoint to the tau executable
@@ -333,13 +340,23 @@ FROM build-compile AS build-measured
 ARG BUILD_JOBS=5
 ARG PRESET_FAMILY=
 ARG BUILD_PRESET=release
+# Another Python minor (3.15) the binding tests run again under. It runs after
+# the results are copied, so it measures nothing, and a failure of it fails
+# the verdict of a passing suite.
+ARG TAU_PYTHON_EXTRA=
 
-RUN mkdir -p /test-results && \
+RUN --mount=type=secret,id=gh_token \
+	mkdir -p /test-results && \
 	echo "(BUILD) -- Running the measured tests: ${BUILD_PRESET}${PRESET_FAMILY}-all" && \
 	{ ctest --preset ${BUILD_PRESET}${PRESET_FAMILY}-all -j ${BUILD_JOBS} --output-on-failure; \
 	  echo $? > /test-results/ctest-status; } && \
 	cp build/${BUILD_PRESET}${PRESET_FAMILY}/Testing/junit.xml /test-results/ && \
 	cp -r build/${BUILD_PRESET}${PRESET_FAMILY}/benchmarks build/${BUILD_PRESET}${PRESET_FAMILY}/measure /test-results/ && \
+	if [ -n "${TAU_PYTHON_EXTRA}" ]; then \
+		scripts/with-gh-token scripts/ci/binding-python-pass.sh \
+			${BUILD_PRESET}${PRESET_FAMILY}-all "${TAU_PYTHON_EXTRA}" \
+		|| { [ "$(cat /test-results/ctest-status)" != 0 ] || echo 1 > /test-results/ctest-status; }; \
+	fi && \
 	echo "(BUILD) -- ctest exit status: $(cat /test-results/ctest-status)"
 
 # Only the results, for an --output type=local export.
@@ -377,12 +394,17 @@ ARG BUILD_PRESET=release
 # The zip time of the wheel. An empty value takes the zip epoch. The name is
 # not SOURCE_DATE_EPOCH, which BuildKit also applies to the image.
 ARG TAU_WHEEL_EPOCH=
+# The Python minor the wheel binds (3.14 or 3.15). The deps stage holds the
+# 3.14 venv; another minor gets its venv here.
+ARG TAU_PYTHON_VERSION=3.14
 
 RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	--mount=type=secret,id=gh_token \
 	--mount=type=secret,id=store_publish \
-	SOURCE_DATE_EPOCH="${TAU_WHEEL_EPOCH}" \
+	py="$(./dev dep-python-venv -DTAU_PYTHON_VERSION=${TAU_PYTHON_VERSION} | tail -n 1)" && \
+	SOURCE_DATE_EPOCH="${TAU_WHEEL_EPOCH}" TAU_PYTHON="$py" \
 	scripts/with-gh-token ./dev preset ${BUILD_PRESET}${PRESET_FAMILY}-all --keep-cache --target tau_wheel \
+		-DTAU_PYTHON_VERSION=${TAU_PYTHON_VERSION} -DPython_EXECUTABLE="$py" \
 		-DTAU_BUILD_JOBS=${BUILD_JOBS} \
 		-DCMAKE_C_COMPILER_LAUNCHER=ccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=ccache && \
