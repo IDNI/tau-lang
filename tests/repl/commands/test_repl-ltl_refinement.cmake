@@ -159,8 +159,8 @@ if(NOT WIN32)
 	set(_odd_ltlfilt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_ltlf_translation_is_unknown
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"set ltl-semantics finite. realizable F(o1[t]:bv[1] = 1)\""
-		"ltlfilt printed no formula for an LTLf formula.*UNKNOWN"
-		FAIL_REGEX "%[0-9]+: [TF]|Aborted|core dumped" REQUIRES ltlsynt)
+		"ltlfilt printed no formula for an LTLf formula"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES ltlsynt)
 	# no constant output is proven, so Algorithm B decides
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_tautology_leaves_algorithm_b
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\" -S trace"
@@ -214,11 +214,11 @@ add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 	FAIL_REGEX "o1\\[0\\] :=" REQUIRES ltlsynt)
 
 # `ltl` of an invariant whose bitvector question passes its time budget
-# gives no verdict.
+# gives no verdict, and says that the budget is why.
 add_repl_test(ltl_refinement-ltl_invariant_past_its_budget_is_unknown
 	"ltl always ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16] && (i1[t]:bv[16] * o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))"
-	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*UNKNOWN: the synthesis backend failed or produced no verdict|UNKNOWN: the synthesis backend failed or produced no verdict.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
-	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]" TIMEOUT 120)
+	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*a bitvector question passed its time budget|a bitvector question passed its time budget.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
+	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed" TIMEOUT 120)
 
 # ltlsynt refusing the strategy Algorithm D asks for, after its game was won,
 # leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)
