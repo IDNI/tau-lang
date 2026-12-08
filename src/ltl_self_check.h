@@ -209,7 +209,11 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 } // namespace self_check_detail
 
 /// What a self-check found against a realizable verdict: a clause the trace
-/// violates, or a run that stopped before the horizon.
+/// violates, a run that stopped before the horizon, or a program that could
+/// not be built. Each is Tau contradicting itself: the verdict promises a
+/// program that keeps the specification, and the program built from it does
+/// not. A time or memory limit the user set, met during the check, is no
+/// finding: the check returns that limit's own error instead.
 struct self_check_finding {
 	/// true: the run stopped at @ref step; false: a clause is violated
 	bool stopped = false;
@@ -218,18 +222,28 @@ struct self_check_finding {
 	/// a stop: why the step could not be taken; a violation: the text of
 	/// the violated clause, with the run's length
 	std::string text;
-	/// a stop the check made itself (its node budget), not the program
-	bool by_check = false;
-	/// a stop before the first step: the program could not be made
+	/// a stop before the first step: the program could not be built
 	bool not_made = false;
 	/// The finding as one sentence, as `ltl_self_check` returns it.
 	std::string message() const {
 		if (!stopped) return text;
-		if (not_made) return "the synthesized program could not be made: "
-			+ text;
-		return std::string(by_check ? "the self-check"
-			: "the synthesized program") + " could not continue at "
-			"step " + std::to_string(step) + ": " + text;
+		if (not_made) return "the synthesized program could not be "
+			"built: " + text;
+		return "the synthesized program could not run step "
+			+ std::to_string(step) + ": " + text;
+	}
+	/// The internal error the finding makes of a realizable verdict: Tau
+	/// contradicts itself, and the user is asked to report it. The error
+	/// names a violated clause by its value (label::value, @ref text).
+	std::string contradiction() const {
+		const std::string what = !stopped
+			? std::string("violates the specification when run")
+			: not_made ? "could not be built: " + text
+			: "could not run step " + std::to_string(step) + ": " + text;
+		return "Tau contradicts itself: it found this specification "
+			"realizable, but the program of that verdict " + what
+			+ ". Please report this as a bug (self-check, "
+			"--ltl-self-check-steps)";
 	}
 };
 
@@ -259,6 +273,16 @@ inline std::string failure_text(const report& rep) {
 	return out;
 }
 
+/// Whether @p rep failed on a limit the user sets: time (an error with a
+/// timeout, as the watchdog of ltl-timeout or a bounded call gives it, or a
+/// time budget that ran out) or memory (the tree node budget, --tref-budget).
+/// Such a failure says nothing against the verdict.
+template <NodeType node>
+bool user_limit_met(const report& rep) {
+	return report_has_attr(rep, label::timeout)
+		|| !time_budget_exhausted().empty() || over_tref_budget<node>();
+}
+
 } // namespace self_check_detail
 
 /**
@@ -272,14 +296,20 @@ inline std::string failure_text(const report& rep) {
  *
  * A run that stops before @p steps steps is a finding of its own: the
  * strategy the verdict promises could not be played on, so the verdict is
- * not confirmed. So is a program that cannot be made at all
+ * not confirmed. So is a program that cannot be built at all
  * (`get_interpreter` refuses @p fm): a check that cannot start proves
  * nothing. A stopped run used to end the check with nothing found, which
  * let a realizable verdict through whose program `run` cannot execute.
  * The check finds nothing only when the run takes every step and violates
  * no clause.
+ *
+ * A build or a step that fails on a time or memory limit the user set
+ * (@ref self_check_detail::user_limit_met), or a run that reaches the soft
+ * mark of the tree node budget, is no finding: the program was not shown
+ * wrong, so the result is an error carrying that limit's own report, unless
+ * the steps taken before it already violate a clause.
  * @return The first clause the trace violates, else the run's stop;
- * nullopt when there is neither.
+ * nullopt when there is neither; an error when a user limit was met.
  */
 template <NodeType node>
 result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
@@ -296,6 +326,12 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	memory_streams_scope<node> memory_only;
 	auto interp = api<node>::get_interpreter(fm, memory_only.options);
 	if (!interp.has_value()) {
+		// a user limit met while the program was built shows nothing
+		// against the verdict: the limit's own error is the answer
+		if (user_limit_met<node>(interp.report())) {
+			r.merge(std::move(interp));
+			return r;
+		}
 		self_check_finding not_made{ true, 0,
 			failure_text(interp.report()) };
 		if (not_made.text.empty()) not_made.text = "no reason was given";
@@ -341,23 +377,28 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	};
 	// the step the run stopped at, and why
 	std::optional<self_check_finding> stop;
+	// the error of a user limit the run met, which ends it with no finding
+	report limit;
 	auto stop_at = [&stop](int_t step, std::string why) {
 		if (why.empty()) why = "the step gave no reason";
 		stop = self_check_finding{ true, step, std::move(why) };
 	};
 	for (size_t k = 0; k < steps; ++k) {
 		// near the node budget a step sweeps whatever gc_growth_factor
-		// says, which the trees held here cannot survive
+		// says, which the trees held here cannot survive: the user's
+		// memory limit is met
 		if (over_tref_soft_mark<node>()) {
-			stop_at(i.time_point, "the run reached the soft mark of the "
-				"tree node budget (--tref-budget-soft), where the "
-				"self-check cannot sweep");
-			stop->by_check = true;
+			limit.error(code::runtime_error, "the self-check reached the "
+				"soft mark of the tree node budget (--tref-budget-soft) "
+				"at step " + std::to_string(i.time_point) + ", where it "
+				"cannot sweep");
 			break;
 		}
 		auto needed = api<node>::get_inputs_for_step(i);
 		if (!needed.has_value()) {
-			stop_at(i.time_point, failure_text(needed.report()));
+			if (user_limit_met<node>(needed.report()))
+				limit.append(std::move(needed.report()));
+			else stop_at(i.time_point, failure_text(needed.report()));
 			break;
 		}
 		assignment<node> values;
@@ -379,7 +420,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		const int_t now = i.time_point;
 		auto stepped = i.step(values);
 		if (!stepped.has_value()) {
-			stop_at(now, failure_text(stepped.report()));
+			if (user_limit_met<node>(stepped.report()))
+				limit.append(std::move(stepped.report()));
+			else stop_at(now, failure_text(stepped.report()));
 			break;
 		}
 		if (!stepped.value().first) {
@@ -399,8 +442,16 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		tr.length = now + 1;
 	}
 	// a stop is reported after the clauses: a clause the steps taken
-	// already violate is the stronger finding
-	if (tr.length == 0) return r.with_value(std::move(stop));
+	// already violate is the stronger finding. A user limit the run met
+	// is no finding: its error is the answer.
+	auto stop_or_limit = [&]() -> result<std::optional<self_check_finding>> {
+		if (limit.has_error()) {
+			r.report().append(std::move(limit));
+			return std::move(r);
+		}
+		return r.with_value(std::move(stop));
+	};
+	if (tr.length == 0) return stop_or_limit();
 	// An input the strategy never read leaves its outputs as they are for
 	// any value of it, so it is drawn here; a clause over it is then read
 	// like the others instead of staying open.
@@ -418,7 +469,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	tref spec = keep_fm->get();
 	if (tau::get(spec).is(tau::spec))
 		spec = tau::get(spec).find_top(is<node, tau::wff>);
-	if (!spec) return r.with_value(std::move(stop));
+	if (!spec) return stop_or_limit();
 	const bool has_future = tau::get(spec).find_top(
 		is_future_temporal_quantifier<node>) != nullptr;
 	trefs clauses = has_future ? get_cnf_wff_clauses<node>(spec)
@@ -446,14 +497,14 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 				+ std::to_string(tr.length) + " steps violates "
 				+ truncate_for_message(TAU_TO_STR(c)) });
 	}
-	return r.with_value(std::move(stop));
+	return stop_or_limit();
 }
 
 /**
  * @brief The finding of @ref ltl_self_check_finding as one sentence: the
- * violated clause, "the synthesized program could not continue at step N:
+ * violated clause, "the synthesized program could not run step N:
  * <reason>" for a run that stopped, or "the synthesized program could not
- * be made: <reason>" for one that could not start; nullopt when there is
+ * be built: <reason>" for one that could not start; nullopt when there is
  * none.
  */
 template <NodeType node>

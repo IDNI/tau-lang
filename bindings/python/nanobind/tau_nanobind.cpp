@@ -341,8 +341,8 @@ NB_MODULE(tau, m) {
 			"Steps of the run that checks a realizable verdict of the "
 			"LTL pipeline (--ltl-self-check-steps); a violated clause, "
 			"a run that stops before its last step, or a program "
-			"that cannot be made answers UNKNOWN. Default 64, 0 = "
-			"no check." },
+			"that cannot be built is an internal error. Default 64, "
+			"0 = no check." },
 		{ "set_ltl_strategy_max_states",
 			&tau_api::set_ltl_strategy_max_states,
 			"Most states of a strategy of ltlsynt, after "
