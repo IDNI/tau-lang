@@ -729,11 +729,12 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	// first two ltlsynt calls, enough for the verdict (the strategy, and the
 	// game the capped data game reads), and refuses every later one, so the
 	// program the check makes has no strategy ("no strategy was
-	// synthesised"): realizable is UNKNOWN, saying the program could not be
-	// made. Before, the check found nothing and the verdict was T. o121 is
-	// typed here only: a stream's type holds for the whole process.
-	TEST_CASE("realizable is unknown when its check cannot make the program"
-		* doctest::skip(!ltlsynt_available()))
+	// synthesised"): Tau contradicts itself, and realizable is an internal
+	// error saying the program could not be built. Before, the check found
+	// nothing and the verdict was T. o121 is typed here only: a stream's
+	// type holds for the whole process.
+	TEST_CASE("realizable is an internal error when its check cannot build "
+		"the program" * doctest::skip(!ltlsynt_available()))
 	{
 		const char* refusing_after_two =
 			"#!/bin/sh\n"
@@ -752,8 +753,44 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		const auto calls = read_lines(stubs.file("count"));
 		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
 		CHECK_FALSE(rz.has_value());
-		CHECK(text.find("UNKNOWN: the synthesized program could not be "
-			"made: ") != std::string::npos);
+		CHECK(report_has_code(rz.report(), code::internal_error));
+		CHECK(text.find("Tau contradicts itself: it found this "
+			"specification realizable, but the program of that verdict "
+			"could not be built: ") != std::string::npos);
+	}
+
+	// A time limit the user set, met while the check builds its program,
+	// shows nothing against the verdict: the answer is that limit's own
+	// error, not the internal error of a finding. The stub answers the
+	// first two ltlsynt calls, as above, and sleeps through every later
+	// one, which the watchdog of ltl-timeout ends. Before, the check named
+	// the timeout only in the text of an UNKNOWN. o122 is typed here only.
+	TEST_CASE("a time limit met in the check gives its own error"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const char* sleeping_after_two =
+			"#!/bin/sh\n"
+			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
+			"n=$((n + 1)); echo $n > @DIR@/count\n"
+			"[ $n -gt 2 ] && exec sleep 30\n"
+			"exec @REAL_ltlsynt@ \"$@\"\n";
+		path_stubs stubs({{"ltlsynt", sleeping_after_two}});
+		const size_t saved = api<node_t>::get_ltl_data_game_max_nodes();
+		const long saved_timeout = api<node_t>::get_ltl_timeout_sec();
+		api<node_t>::set_ltl_data_game_max_nodes(16);
+		api<node_t>::set_ltl_timeout_sec(2);
+		auto rz = api<node_t>::realizable(std::string(
+			"G F (o122[t]:sbf = {a}:sbf) && G F (o122[t-1]:sbf = {b}:sbf)"));
+		api<node_t>::set_ltl_timeout_sec(saved_timeout);
+		api<node_t>::set_ltl_data_game_max_nodes(saved);
+		const std::string text = report_text(rz.report());
+		INFO(text);
+		const auto calls = read_lines(stubs.file("count"));
+		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
+		CHECK_FALSE(rz.has_value());
+		CHECK(report_has_attr(rz.report(), label::timeout));
+		CHECK_FALSE(report_has_code(rz.report(), code::internal_error));
+		CHECK(text.find("contradicts itself") == std::string::npos);
 	}
 
 	// A reset restarts the revised spec, so its fixed step stays at 6.
