@@ -716,6 +716,15 @@ inline thread_local bool ltl_propositional_synthesis = true;
 inline thread_local bool ltl_skeleton_without_warm_up = false;
 
 /**
+ * @brief Set while the game of a revision made after step 0 is built. Its
+ * formula is played from the step of the revision, and the decision of a
+ * revision (is_tau_formula_sat at that step) applies only the identities of
+ * rewrite_past_over_future that hold at every step, so
+ * ltl_to_safety_formula_full applies only those too.
+ */
+inline thread_local bool ltl_played_from_later_step = false;
+
+/**
  * @brief Set while one part of a compositional decision is decided, so the
  * part is not split again.
  */

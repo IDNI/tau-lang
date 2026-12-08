@@ -1298,6 +1298,25 @@ ltl_to_safety_formula_full(tref fm,
 			"a program follows it over infinite traces, so it needs "
 			"ltl-semantics infinite");
 	ltl_verdict_scope verdict_scope;
+	// The decision rewrites away the past operators over future operands
+	// that an identity removes (is_ltl_aba_realizable). Compiled, such an
+	// operator is a tester the system owns, which would have to predict
+	// the inputs: `(o1 = 1) W (O (G (i1 = 1)))` is realizable, as
+	// `(o1 = 1) W (G (i1 = 1))`, while its tester loses. The run plays the
+	// formula the decision decides, with the decision's start: step 0,
+	// except for a revision made later (ltl_played_from_later_step), which
+	// gets only the identities that hold at every step. A formula that
+	// reads a lookback starts a clause at that lookback, where the
+	// identities may not hold, so it keeps its testers.
+	if (ltl_past_over_future_rewrite && body_max_lookback<node>(fm) == 0) {
+		tref exact = rewrite_past_over_future<node>(fm,
+			!ltl_played_from_later_step);
+		if (exact != fm) {
+			LOG_DEBUG << "Past operators over future operands rewritten "
+				"away before synthesis: " << LOG_FM(exact);
+			fm = exact;
+		}
+	}
 
 	// Fast path: if all LTL operators are past (S/T), compile them away and
 	// return the G(curr <-> rhs) tracking invariant of each S operator.
