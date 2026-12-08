@@ -1331,7 +1331,6 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | Option | Default | Description |
 |--------|---------|-------------|
 | `ltl-timeout` | 60 | Wall-clock limit in seconds for each `ltlsynt` call and each data game (0 = no limit). |
-| `ltl-qe-max-vars` | 2 | Free-variable cap for the omcat (`qlt`) existential quantifier-elimination fast path (0 = off). Values above 2 enable a fast path that is not sound. Keep the default. |
 | `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
 | `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
@@ -3984,7 +3983,6 @@ over the variable:
 | -A, --cache-bound             | bound the string-keyed synthesis caches, FIFO eviction (default 4096; 0 = unbounded) |
 | -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call and each data game (default 60; 0 = no watchdog) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
-| -k, --ltl-qe-max-vars         | free-variable cap of the omcat QE fast path; above 2 is not sound (default 2; 0 = off) |
 | -Y, --ltl-hoa-max-states      | largest state count accepted from an `ltlsynt` HOA strategy (default 4194304; 0 = unlimited) |
 | -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into in the Algorithm D game (default 512; 0 = unlimited) |
 | -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
@@ -4301,8 +4299,8 @@ The other session options are counts. They take a number through
 `set <option> <n>`. A count above the largest the option holds is refused,
 never wrapped. `0` means unlimited, except where the entry below says
 otherwise: `spec-size-warn` and `ltl-closed-regions-timeout` read `0` as off,
-`ba-decision-pins` as none, `gc-min-size` as no floor, `ltl-qe-max-vars` as
-off, `ltl-max-observations` as 30 and `ltl-data-fixpoint-rounds` as 4096.
+`ba-decision-pins` as none, `gc-min-size` as no floor,
+`ltl-max-observations` as 30 and `ltl-data-fixpoint-rounds` as 4096.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the value in force:
@@ -4405,9 +4403,6 @@ eviction. 4096 by default. 0 = unbounded.
 
 * `ltl-timeout`: wall-clock cap in seconds on each `ltlsynt` call and each
 data game. 60 by default. 0 disables the watchdog.
-
-* `ltl-qe-max-vars`: free-variable cap of the omcat quantifier-elimination
-fast path. 2 by default. Values above 2 enable a fast path that is not sound.
 
 * `ltl-hoa-max-states`: largest state count accepted from an `ltlsynt` HOA
 strategy. 4194304 by default. 0 = unlimited.

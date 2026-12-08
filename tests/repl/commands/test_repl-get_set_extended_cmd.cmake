@@ -46,8 +46,6 @@ add_repl_test(set_cmd-ltl_alg_b          "set ltl-alg B"          "ltl-alg: *B")
 add_repl_test(set_cmd-ltl_alg_lowercase  "set ltl-alg d"          "ltl-alg: *D")
 add_repl_test(set_cmd-ltl_alg_auto       "set ltl-alg B. set ltl-alg auto. get ltl-alg" "ltl-alg: *auto")
 add_repl_test(set_cmd-ltl_alg_invalid "set ltl-alg C"      "does not take the value.*name=ltl-alg" NO_FAIL_REGEX)
-add_repl_test(get_cmd-ltl_qe_max_vars      "get ltl-qe-max-vars"      "ltl-qe-max-vars: *2")
-add_repl_test(set_cmd-ltl_qe_max_vars      "set ltl-qe-max-vars 3"    "ltl-qe-max-vars: *3")
 add_repl_test(get_cmd-ltl_hoa_max_states   "get ltl-hoa-max-states"   "ltl-hoa-max-states: *4194304")
 add_repl_test(set_cmd-ltl_hoa_max_states   "set ltl-hoa-max-states 0" "ltl-hoa-max-states: *0")
 add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states

@@ -253,18 +253,6 @@ inline constexpr size_t ltl_timeout_sec_max = 86400;
  */
 inline std::string ltl_algorithm_param = "auto";
 
-/**
- * @brief Free-variable cap of the per-variable omcat quantifier-elimination
- * fast path in `aba_existential_feasible`; above it the joint solver decides.
- *
- * With at most two free variables the per-variable check is exact; values
- * above 2 re-enable a fast path that is NOT sound and exist only for
- * measurement, and 0 turns the fast path off. Runtime parameter by policy
- * (`--ltl-qe-max-vars`, REPL `set ltl-qe-max-vars`, `api::set_ltl_qe_max_vars`).
- * Default 2. Read through @ref ltl_qe_max_vars.
- */
-inline size_t ltl_qe_max_vars_param = 2;
-
 /// `ltl-witness`: on UNREALIZABLE, print the environment's winning
 /// strategy (HOA) to stderr.
 inline bool ltl_witness_param = false;
@@ -402,9 +390,6 @@ inline std::string ltl_algorithm_choice() {
 	}
 	return "";
 }
-
-/// Effective free-variable cap of the omcat QE fast path; 0 turns it off.
-inline size_t ltl_qe_max_vars() { return ltl_qe_max_vars_param; }
 
 /**
  * @brief Effective largest state count accepted from an `ltlsynt` HOA

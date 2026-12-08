@@ -1,6 +1,6 @@
 #
 # The options that steer the feasibility checks of the LTL(ABA) pipeline
-# (phi-delta-crosscheck, ltl-qe-max-vars, ltl-max-observations) leave every
+# (phi-delta-crosscheck, ltl-max-observations) leave every
 # verdict as it is, and the step-counter encoding of fixed-position atoms
 # tells a stream from a longer name ending in it. The AIGER export turns
 # each comparison of bv[1] terms into a Boolean formula over the bits of
@@ -26,17 +26,34 @@ add_repl_test(ltl_normalization-phi_delta_crosscheck_ineligible_shape
 	"set phi-delta-crosscheck true. realizable G(F(o1[t]:sbf = 1)) && G(F(o1[t]:sbf = 0))"
 	": T" REQUIRES ltlsynt)
 
-# With no variable eliminated on its own, the solver decides each check;
-# with three, the order chain o1 < o2 < o3 < 0 < 5 < o1 is still refused.
-add_repl_test(ltl_normalization-qe_max_vars_zero_until_realizable
-	"set ltl-qe-max-vars 0. realizable (o1[t]:qlt > {0}:qlt) U (o1[t]:qlt < {0}:qlt)"
+# The free-variable bound of the qlt fast path of the feasibility checks is
+# fixed where the path is exact; the option that moved it, ltl-qe-max-vars,
+# is gone. Setting it, reading it or passing it as a flag is refused as an
+# unknown option, and nothing is set or answered.
+add_repl_test(ltl_normalization-qe_max_vars_set_is_unknown
+	"set ltl-qe-max-vars 3" "Unknown option \\(name=ltl-qe-max-vars\\)"
+	NO_TRACE FAIL_REGEX "ltl-qe-max-vars: |%[0-9]+: ")
+add_repl_test(ltl_normalization-qe_max_vars_get_is_unknown
+	"get ltl-qe-max-vars" "Unknown option \\(name=ltl-qe-max-vars\\)"
+	NO_TRACE FAIL_REGEX "ltl-qe-max-vars: |%[0-9]+: ")
+add_repl_test(ltl_normalization-qe_max_vars_flag_is_unknown
+	"sat T" "Unknown option \\(name=--ltl-qe-max-vars\\)"
+	FLAGS --ltl-qe-max-vars 3 NO_TRACE FAIL_REGEX "%[0-9]+: ")
+add_repl_test(ltl_normalization-qe_max_vars_short_flag_is_unknown
+	"sat T" "Unknown option \\(name=-k\\)"
+	FLAGS -k 3 NO_TRACE FAIL_REGEX "%[0-9]+: ")
+# Controls: the order chain o1 < o2 < o3 < 0 < 5 < o1 over three outputs is
+# refused, an output below two other outputs that differ is satisfiable, and
+# an until over one output is realizable.
+add_repl_test(ltl_normalization-qe_three_variable_order_chain_unrealizable
+	"realizable G F(o1[t]:qlt < o2[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < {0}:qlt && o1[t]:qlt > {5}:qlt)"
+	": F" REQUIRES qlt ltlsynt)
+add_repl_test(ltl_normalization-qe_three_variable_sat
+	"sat G(o1[t]:qlt < o2[t]:qlt && o1[t]:qlt < o3[t]:qlt && o2[t]:qlt != o3[t]:qlt)"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES qlt ltlsynt)
+add_repl_test(ltl_normalization-qe_one_variable_until_realizable
+	"realizable (o1[t]:qlt > {0}:qlt) U (o1[t]:qlt < {0}:qlt)"
 	": T" REQUIRES qlt ltlsynt)
-add_repl_test(ltl_normalization-qe_max_vars_zero_order_chain_unrealizable
-	"set ltl-qe-max-vars 0. realizable G F(o1[t]:qlt < o2[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < {0}:qlt && o1[t]:qlt > {5}:qlt)"
-	": F" REQUIRES qlt ltlsynt)
-add_repl_test(ltl_normalization-qe_max_vars_three_order_chain_unrealizable
-	"set ltl-qe-max-vars 3. realizable G F(o1[t]:qlt < o2[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < {0}:qlt && o1[t]:qlt > {5}:qlt)"
-	": F" REQUIRES qlt ltlsynt)
 
 # Past the observation cap no combination of observations is assumed away:
 # the observed abstraction stays open and the data decides the verdict.

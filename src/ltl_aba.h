@@ -95,10 +95,10 @@ inline size_t max_consistency_subsets() {
  */
 inline size_t max_cover_products() { return max_cover_products_param; }
 
-// The ltlsynt watchdog, the algorithm choice and the QE cap
-// (`ltl_timeout_sec_param`, `ltl_algorithm_param`, `ltl_qe_max_vars_param`
-// and their accessors) live in ltl_aba_limits.h so the qlt plugin headers,
-// which are compiled before this header is complete, can read them.
+// The ltlsynt watchdog and the algorithm choice (`ltl_timeout_sec_param`,
+// `ltl_algorithm_param` and their accessors) live in ltl_aba_limits.h so
+// the qlt plugin headers, which are compiled before this header is
+// complete, can read them.
 
 /**
  * @brief Fingerprint of every runtime parameter that can change a
@@ -120,7 +120,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(max_cover_products());
 	mix((size_t) ltl_timeout_sec());
 	mix(std::hash<std::string>{}(ltl_algorithm_choice()));
-	mix(ltl_qe_max_vars());
 	mix(ltl_hoa_max_states());
 	mix(ltl_guard_max_cubes());
 	mix(ltl_max_refinement_rounds());
