@@ -1109,25 +1109,6 @@ add_repl_test(realizable_cmd-run_holds_the_constant
 	"o1:sbf := out console. run 3 steps (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))."
 	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
 	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
-# A Boolean combination of safety formulas over inputs goes to the game
-# too, without a liveness part: its constants are one value each, chosen
-# before step 0, as above. The skeleton had no proposition for a comparison
-# of constants alone, so realizable answered UNKNOWN and run refused the
-# specification.
-add_repl_test(realizable_cmd-constant_in_a_disjunction_of_safety_formulas
-	"realizable G(o1[t]:bv[8] = i1[t]:bv[8]) || G(<:c>:bv[8] = {0}:bv[8])"
-	": T" FAIL_REGEX "no proposition|UNKNOWN|rror" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-constant_in_a_disjunction_of_safety_formulas_sbf
-	"realizable G(o1[t]:sbf = i1[t]:sbf) || G(<:c>:sbf = 0)"
-	": T" FAIL_REGEX "no proposition|UNKNOWN|rror" REQUIRES ltlsynt)
-# the constant is chosen before i1[0] is given, so it cannot equal it
-add_repl_test(realizable_cmd-constant_in_a_disjunction_is_chosen_before_the_input
-	"realizable G(o1[t]:bv[1] = i1[t+1]:bv[1]) || G(<:c>:bv[1] = i1[0]:bv[1])"
-	": F" FAIL_REGEX "no proposition|UNKNOWN|rror" REQUIRES ltlsynt)
-add_multiline_repl_test(realizable_cmd-run_holds_the_constant_of_a_disjunction
-	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := "
-	STDIN "i1:bv[8] := in console.\\no1:bv[8] := out console.\\nrun 3 steps G(o1[t]:bv[8] = i1[t]:bv[8]) || G(<:c>:bv[8] = {0}:bv[8]).\\n5\\n6\\n7\\nq\\nq\\n"
-	FAIL_REGEX "no proposition|not executable|Syntax Error|rror" REQUIRES ltlsynt)
 # A revision of a run the data game plays cannot choose a constant of its
 # own: it is skipped. Accepted, o91 changed value: 1, 0, 0.
 add_multiline_repl_test(realizable_cmd-revision_with_a_constant_is_skipped

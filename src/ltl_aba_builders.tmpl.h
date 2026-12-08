@@ -824,13 +824,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		if (!sat_opt) return backend_failed();
 		return r.with_value(*sat_opt);
 	}
-	// A Boolean combination of safety formulas, such as `G(A) || G(B)`,
-	// comes here without the game operators that make is_ltl_aba_realizable
-	// freeze its constants, and the skeleton has no proposition for a
-	// comparison of constants alone. A constant is one value for the whole
-	// play, chosen before it, as there.
-	if (!realizability_has_game_operators<node>(fm))
-		fm = freeze_uninterpreted_constants<node>(fm);
 
 	ltl_verdict_scope verdict_scope;
 	auto unrealizable = [&](const char* how) {
