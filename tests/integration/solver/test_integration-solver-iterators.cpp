@@ -403,6 +403,58 @@ TEST_SUITE("solve_minterm_system over sbf") {
 		REQUIRE( solution_r.has_value() );
 		CHECK( !solution_r.value().has_value() );
 	}
+
+	// Without a splitter of 1, as over a two-element algebra: minterms
+	// whose exponents contradict each other in no variable hold at one
+	// point together, so their coefficients need no split (R58).
+	static bool solves_without_splitter(const std::vector<std::string>& src) {
+		auto system = minterms_of(src);
+		solver_options options = {
+			.splitter_one = nullptr,
+			.mode = solver_mode::general,
+			.type_id = sbf_type_id<node_t>()
+		};
+		auto solution_r = solve_minterm_system<node_t>(system, options);
+		if (!solution_r.has_value() || !solution_r.value().has_value())
+			return false;
+		auto solution = std::move(solution_r).value();
+		bool check = true;
+		for (tref equation : system)
+			check = check && check_solution<node_t>(equation, solution.value());
+		return check;
+	}
+
+	TEST_CASE("exponents over different variables need no splitter") {
+		CHECK( solves_without_splitter({ "x : sbf != 0.", "z : sbf != 0." }) );
+	}
+
+	TEST_CASE("exponents agreeing on their common variable need no splitter") {
+		CHECK( solves_without_splitter({
+			"x : sbf & (y : sbf)' != 0.", "(y : sbf)' & z : sbf != 0." }) );
+	}
+}
+
+// bv[1] is the two-element algebra and has no splitter: an inequality
+// system over it is solved by one choice of minterms that agree with each
+// other, which must not ask for a split (R58).
+TEST_SUITE("solve_inequality_system over a two-element algebra") {
+
+	TEST_CASE("minterms over different variables") {
+		CHECK( test_solve_inequality_system({
+			"x : bv[1] & (y : bv[1])' != 0.", "z : bv[1] != 0." }, nullptr) );
+	}
+
+	TEST_CASE("minterms agreeing on their common variable") {
+		CHECK( test_solve_inequality_system({
+			"x : bv[1] & (y : bv[1])' != 0.",
+			"(y : bv[1])' & (z : bv[1])' != 0." }, nullptr) );
+	}
+
+	TEST_CASE("minterms that contradict each other have no solution") {
+		CHECK( !test_solve_inequality_system({
+			"x : bv[1] & (y : bv[1])' != 0.",
+			"y : bv[1] & (x : bv[1])' != 0." }, nullptr) );
+	}
 }
 
 TEST_SUITE("find_solution and solve_system edges") {
