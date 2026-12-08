@@ -468,7 +468,6 @@ const tau_api::count_limit* find_limit(const char* name) {
 }
 
 std::string g_names_result;
-std::string g_algorithm_result;
 std::string g_option_result;
 std::string g_option_names_result;
 
@@ -534,17 +533,6 @@ extern "C" void tau_lang_set_ltl_timeout_sec(int64_t seconds) {
 extern "C" int64_t tau_lang_get_ltl_timeout_sec(void) {
 	engine_lock lock;
 	return static_cast<int64_t>(tau_api::get_ltl_timeout_sec());
-}
-
-extern "C" void tau_lang_set_ltl_algorithm(const char* algorithm) {
-	engine_lock lock;
-	tau_api::set_ltl_algorithm(algorithm ? algorithm : "");
-}
-
-extern "C" const char* tau_lang_get_ltl_algorithm(void) {
-	engine_lock lock;
-	g_algorithm_result = tau_api::get_ltl_algorithm();
-	return g_algorithm_result.c_str();
 }
 
 extern "C" int tau_lang_set_option(const char* name, const char* text) {

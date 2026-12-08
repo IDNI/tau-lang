@@ -88,8 +88,6 @@ struct messages {
 		= "Execution stopped on a failed step";
 	static constexpr sv failed_to_read_step_input
 		= "Failed to read step input";
-	static constexpr sv algorithm_d_no_verdict
-		= "Algorithm D: the product game could not be built; no verdict";
 	static constexpr sv unknown_realizability_no_verdict
 		= "UNKNOWN: the synthesis backend failed or produced no "
 		  "verdict; realizability could not be decided";
@@ -97,6 +95,9 @@ struct messages {
 		= "UNKNOWN: the LTL(ABA) pipeline does not support the shape "
 		  "of this formula (see above); realizability could not be "
 		  "decided";
+	static constexpr sv unknown_realizability_data_game_undecided
+		= "UNKNOWN: the data game did not decide the specification; "
+		  "realizability could not be decided";
 	static constexpr sv unknown_realizability_timed_out
 		= "UNKNOWN: the synthesis backend failed, timed out or "
 		  "refused the formula; realizability could not be decided";

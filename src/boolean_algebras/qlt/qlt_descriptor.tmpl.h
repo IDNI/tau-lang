@@ -13,9 +13,8 @@
 #include "boolean_algebras/ba_literal_parse.h"
 #include "ba_types.h"
 // Reaches nothing beyond the standard library itself, unlike normalizer.h,
-// so it is safe here; needed for `result<...>` before ltl_aba_result.h.
+// so it is safe here; needed for `result<...>`.
 #include "tau_diagnostics.h"
-#include "ltl_aba_result.h"
 #include "solver_types.h"
 #include "boolean_algebras/qlt/qlt_options.h"
 
@@ -50,13 +49,6 @@ template <NodeType node>
 static result<std::optional<std::string>> qlt_codegen_constant_expr(tref cst);
 
 template <NodeType node>
-static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
-	tref fm, const std::vector<std::pair<tref, std::string>>& atoms);
-
-template <NodeType node>
-result<tref> qlt_semantic_pwr_optimal(tref clause, tref update);
-
-template <NodeType node>
 static std::optional<int> qlt_singleton_cmp(
 	const tree<node>& c1, const tree<node>& c2);
 
@@ -64,9 +56,8 @@ static std::optional<int> qlt_singleton_cmp(
  * @brief The qlt descriptor: the dense linear order of the rationals, whose
  * constants are finite unions of intervals and whose variables denote points.
  *
- * Core reaches its quantifier elimination, ground decision, inequality solver,
- * propositional LTL synthesis and semantic revision through the optional
- * members below.
+ * Core reaches its quantifier elimination, ground decision and inequality
+ * solver through the optional members below.
  * @tparam PackBAs The BAs of the configured pack.
  */
 template <typename... PackBAs>
@@ -322,23 +313,6 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
-	 * @brief Synthesise an LTL formula over qlt atoms propositionally.
-	 *
-	 * Algorithms A, B and D encode the (Q,<) order types exactly, so no ABA
-	 * oracle is needed when they apply. Declining and proving unrealizable
-	 * are separate answers -- see @ref propositional_synthesis.
-	 */
-	static result<propositional_synthesis<node_t>> try_propositional_synthesis(
-		tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
-	{ return qlt_try_propositional_synthesis<node_t>(fm, atoms); }
-
-	/** @brief Revise @p clause by @p update through the winning region of
-	 * their product game. */
-	static result<tref> semantic_pwr_optimal(tref clause, tref update) {
-		return qlt_semantic_pwr_optimal<node_t>(clause, update);
-	}
-
-	/**
 	 * @brief A model of @p sys in points; nullopt when no points satisfy
 	 * it, an UNKNOWN error when it cannot be decided.
 	 */
@@ -357,7 +331,5 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 #include "boolean_algebras/qlt/qlt_qe.tmpl.h"
 #include "boolean_algebras/qlt/qlt_solver.tmpl.h"
 #include "boolean_algebras/qlt/qlt_codegen.tmpl.h"
-#include "boolean_algebras/qlt/qlt_ltl_synthesis.tmpl.h"
-#include "boolean_algebras/qlt/qlt_semantic_pwr.tmpl.h"
 
 #endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_DESCRIPTOR_TMPL_H__

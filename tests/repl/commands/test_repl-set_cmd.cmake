@@ -62,14 +62,10 @@ add_repl_test(set_cmd-spec_size_warn
 	"set spec-size-warn 4096. get spec-size-warn" "spec-size-warn: *4096")
 add_repl_test(set_cmd-max_revision_alts
 	"set max-revision-alts 3. get max-revision-alts" "max-revision-alts: *3")
-add_repl_test(set_cmd-max_consistency_subsets
-	"set max-consistency-subsets 7. get max-consistency-subsets" "max-consistency-subsets: *7")
 add_repl_test(set_cmd-cache_bound
 	"set cache-bound 99. get cache-bound" "cache-bound: *99")
 add_repl_test(set_cmd-max_constant_size
 	"set max-constant-size 300. get max-constant-size" "max-constant-size: *300")
-add_repl_test(set_cmd-max_cover_products
-	"set max-cover-products 17. get max-cover-products" "max-cover-products: *17")
 # The two pre-existing numeric options now accept 0 as "unlimited" (they
 # rejected 0 before this change, so no meaning was lost).
 add_repl_test(set_cmd-block_max_splits_zero_unlimited

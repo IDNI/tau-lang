@@ -239,12 +239,11 @@ val js_option_names() {
 // The api setters of the ltlsynt route are not bound: this build has no
 // process model, so ltlsynt never runs and the ltlsynt timeout, the choice
 // of ltlsynt encoding, the caps on what ltlsynt returns (HOA states, HOA
-// guard cubes, strategy paths of the window oracle), the observation props
-// assumed into the skeleton it is given, and every bound of the data game
-// played on its game (closed regions, BDD nodes and memo, tabulated values,
-// the Mealy view and the table `tau compile` carries of it) have nothing to
-// act on. The two LTL(ABA) budgets that act before or without ltlsynt
-// (set_ltl_qe_max_vars, set_ltl_max_refinement_rounds) are bound.
+// guard cubes), and every bound of the data game played on its game
+// (closed regions, BDD nodes and memo, tabulated values, the Mealy view
+// and the table `tau compile` carries of it) have nothing to act on. The
+// LTL(ABA) budget that acts before or without ltlsynt (set_ltl_qe_max_vars)
+// is bound.
 struct count_setter {
 	const char* name;
 	void (*set)(size_t);
@@ -283,17 +282,11 @@ constexpr count_setter count_setters[] = {
 		&tau_api::get_spec_size_warn },
 	{ "set_max_revision_alts", &tau_api::set_max_revision_alts,
 		&tau_api::get_max_revision_alts },
-	{ "set_max_consistency_subsets", &tau_api::set_max_consistency_subsets,
-		&tau_api::get_max_consistency_subsets },
 	{ "set_cache_bound", &tau_api::set_cache_bound, &tau_api::get_cache_bound },
-	{ "set_max_cover_products", &tau_api::set_max_cover_products,
-		&tau_api::get_max_cover_products },
 	{ "set_max_constant_size", &tau_api::set_max_constant_size,
 		&tau_api::get_max_constant_size },
 	{ "set_ltl_qe_max_vars", &tau_api::set_ltl_qe_max_vars,
 		&tau_api::get_ltl_qe_max_vars },
-	{ "set_ltl_max_refinement_rounds", &tau_api::set_ltl_max_refinement_rounds,
-		&tau_api::get_ltl_max_refinement_rounds },
 	{ "set_bf_dependence_max_nodes", &tau_api::set_bf_dependence_max_nodes,
 		&tau_api::get_bf_dependence_max_nodes },
 	{ "set_log_max_nodes", &tau_api::set_log_max_nodes,
@@ -309,7 +302,6 @@ struct flag_setter {
 constexpr flag_setter flag_setters[] = {
 	{ "set_preprocessing", &tau_api::set_preprocessing },
 	{ "set_ba_component_factoring", &tau_api::set_ba_component_factoring },
-	{ "set_pwr_semantic_fallback", &tau_api::set_pwr_semantic_fallback },
 	{ "set_step_definitional_propagation",
 		&tau_api::set_step_definitional_propagation },
 };

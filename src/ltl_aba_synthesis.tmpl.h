@@ -297,15 +297,12 @@ inline result<hoa_automaton> parse_hoa(const std::string& hoa_text) {
 	return r.with_value(std::move(aut));
 }
 
-// ── Algorithm D: ltlsynt → parity game ───────────────────────────────────────
+// ── ltlsynt → parity game of the skeleton ───────────────────────────────────
 //
-// Declared in algorithm_d_game.h and defined here so it can use the same
+// Declared in ltl_synth_game.h and defined here so it can use the same
 // backend `call_ltlsynt` uses. The formula goes in a file (`-F path`), not
 // in an argument: a single argument is capped at the Linux MAX_ARG_STRLEN
-// of 131072, which a grown φ* (Algorithm B with many constants, or the
-// semantic-PWR fallback) exceeds.
-
-namespace alg_d {
+// of 131072, which a large skeleton exceeds.
 
 inline result<synth_game> call_ltlsynt_game(
 	const std::string& phi_prop,
@@ -368,7 +365,5 @@ inline result<synth_game> call_ltlsynt_game(
 	(void) inserted;  // the find above missed, so this always inserts
 	return r.with_value(it->second);
 }
-
-} // namespace alg_d
 
 } // namespace idni::tau_lang

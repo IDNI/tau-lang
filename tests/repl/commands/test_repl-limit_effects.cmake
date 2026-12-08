@@ -81,51 +81,11 @@ add_multiline_repl_test(limit_effect-specsizewarn_off_by_default
 	STDIN "run u[t] = i1[t] && o1[t] = 0.\\no1[t] = 0.\\nq\\nq\\n"
 	FAIL_REGEX "spec-size-warn threshold")
 
-# LT-17: the k-ary consistency-subset walk. Four same-type output atoms with
-# a pairwise-feasible but jointly-infeasible triple {o1|o2=1, o1&o2=0, o1=o2}
-# put ">= 2" subset checks on the walk's plate; a cap of 1 must give up
-# loudly and still return the correct verdict (T -- the common commitment
-# o3=1 is dischargeable at t=0, and a fired cap skips and logs: at worst it
-# leaves an UNREALIZABLE verdict undecided, never an error). Needs a live
-# ltlsynt on PATH
-# (same as the other `sat`-on-full-LTL tests).
-add_repl_test(limit_effect-max_consistency_subsets_giveup
+# Three untils over the same outputs complete with their verdict.
+add_repl_test(limit_effect-three_untils_complete
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
 
-# The cap only skips eager forbids; the per-edge oracle still refines the
-# chosen strategy afterward, so the verdict stays the true T even on the
-# spec that used to hit the capped-walk worst case.
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_recovered
-	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	": T" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
-
-# Correctness pin: when the skipped subsets are all feasible there was no
-# forbid to miss, so the capped verdict is provably unchanged -- the warning
-# fires and the answer is still T. Two tests on the same command line: a
-# single regex bridging both markers is the pinned ctest-backtracking trap.
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_correct
-	"sat ((o1[t] = o2[t]) until (o4[t] = 1)) && ((o2[t] = o3[t]) until (o4[t] = 1)) && ((o3[t] = o1[t]) until (o4[t] = 1))"
-	": T" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_correct_warns
-	"sat ((o1[t] = o2[t]) until (o4[t] = 1)) && ((o2[t] = o3[t]) until (o4[t] = 1)) && ((o3[t] = o1[t]) until (o4[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
-
-# Under the shipped default (4096) the same workload completes silently
-# with the same verdict.
-add_repl_test(limit_effect-max_consistency_subsets_default_completes
-	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	": T" NO_TRACE FAIL_REGEX "consistency walk capped" REQUIRES ltlsynt)
-
-# The same cap reached through the REPL `set` instead of the CLI flag.
-add_repl_test(limit_effect-max_consistency_subsets_via_set
-	"set max-consistency-subsets 1. sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
-	REQUIRES ltlsynt)
 
 # A fixpoint cap gives no verdict, and its message names the option as the
 # REPL spells it.
@@ -134,16 +94,10 @@ add_repl_test(limit_effect-max_fixpoint_steps_message
 	"exceeded 1 steps without reaching a fixpoint.*set max-fixpoint-steps"
 	FAIL_REGEX "fixpointsteps|: [TF]\n" NO_TRACE REQUIRES bv)
 
-# qlt-t3-cap: a cap of 1 on two data atoms takes the ABA-oracle path, with the
-# verdict of the encoded one.
+# Two liveness goals over qlt: the data game decides them.
 set(_qlt_liveness "(G(F(o1[t]:qlt > {0}:qlt))) && (G(F(o1[t]:qlt < {0}:qlt)))")
-add_repl_test(limit_effect-qlt_t3_cap_falls_back
-	"realizable ${_qlt_liveness}"
-	"exceed the T3-encoding cap \\(1, option qlt-t3-cap\\).*: T"
-	NO_TRACE NO_FAIL_REGEX FLAGS --qlt-t3-cap 1 REQUIRES ltlsynt qlt)
-add_repl_test(limit_effect-qlt_t3_cap_default_encodes
-	"realizable ${_qlt_liveness}" ": T" NO_TRACE
-	FAIL_REGEX "T3-encoding cap" REQUIRES ltlsynt qlt)
+add_repl_test(limit_effect-qlt_liveness_is_realizable
+	"realizable ${_qlt_liveness}" ": T" NO_TRACE REQUIRES ltlsynt qlt)
 
 # lean-decide-crosscheck: the shortcut and the full normalization both decide.
 foreach(_case "T|sat o1[t] = 0" "F|sat o1[t] = 0 && o1[t] = 1")
@@ -173,8 +127,3 @@ foreach(_case "T|sat x:bv[8] * y:bv[8] = {6}:bv[8]"
 		FLAGS --bv-blasting-max-nodes 1 --preprocessing=true REQUIRES bv)
 endforeach()
 
-# pwr-semantic: a run revised with the semantic fallback on.
-add_multiline_repl_test(limit_effect-pwr_semantic_run
-	"Updated specification.*o1\\[1\\] := 1"
-	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 2 steps (always u[t] = i1[t]) && (G (o1[t]:qlt > {0}:qlt)) && (F (o1[t]:qlt > {5}:qlt)).\\nG (o1[t]:qlt < {3}:qlt).\\nF.\\nq\\nq\\n"
-	REQUIRES ltlsynt qlt)

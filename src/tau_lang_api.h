@@ -18,22 +18,10 @@
  *   - REALIZABLE  = ∃strategy. ∀env. formula holds on every infinite run.
  *   - UNREALIZABLE = ∀strategy. ∃env. formula fails on some infinite run.
  *   - G (globally/always) uses the existing safety pipeline.
- *   - F, U, R, W, S, T use the full LTL(ABA) pipeline (Spot + ABA oracle).
+ *   - F, U, R, W, S, T use the full LTL(ABA) pipeline (Spot's game of the
+ *     skeleton, then the data game over the data atoms).
  *
  * Environment variables that affect synthesis:
- *   TAU_LTL_ALG=A|B|D|auto Select the synthesis algorithm (case-insensitive;
- *                          `--ltl-alg` / `set ltl-alg` win over it).  Unset
- *                          or `auto` selects the default routing: Algorithm
- *                          B is gated on and the default ABA-oracle path is
- *                          used when B does not apply.  Any other value is
- *                          an error, and tau exits with 1.
- *                          Pure-output qlt formulas take Algorithm A
- *                          unconditionally, whatever this is set to.
- *                          Note: an EXPLICIT `B` is not a no-op
- *                          relative to unset -- it additionally enables the
- *                          polarity-complete pairwise constraint pass in
- *                          normalization (unset only defaults the gate in
- *                          the builders).
  *   TAU_LTL_TIMEOUT=N       Synthesis wall-clock timeout in seconds (default 60,
  *                          0 = none, at most 86400)
  *   TAU_LTL_EXPORT_STRATEGY=hoa|dot  Print synthesized strategy to stderr

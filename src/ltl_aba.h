@@ -8,16 +8,15 @@
 //   E. G (globally) reuses wff_always. X (neXt) and Y (Yesterday) are
 //   subsumed by io_var time indices.
 //
-// Pipeline (is_ltl_aba_realizable, solve_ltl_aba):
+// Pipeline (is_ltl_aba_realizable):
 //   - A CTL* formula is reduced to LTL first (reduce_ctl_star_to_ltl).
-//   - A BA of the pack that synthesises its own formulas propositionally
-//     (pack_try_propositional_synthesis) may claim the formula.
-//   - Otherwise the data atoms become the propositions of an LTL skeleton,
-//     each classified as input or output, with the ABA consistency
-//     constraints conjoined; ltlsynt decides the skeleton and gives a
-//     strategy automaton, whose edges the ABA oracle checks.
-//   - The data game (ltl_aba_data_game.tmpl.h) plays the skeleton's game on
-//     the data and decides what the abstraction leaves open.
+//   - The data atoms become the propositions of an LTL skeleton
+//     (build_ltl_skeleton), each classified as input or output.
+//   - With no data atom, or over independent propositions, ltlsynt's verdict
+//     on the skeleton is exact, and its strategy is executed.
+//   - Otherwise the data game (ltl_aba_data_game.tmpl.h) plays the
+//     skeleton's game on the data: its verdict is the answer, and its
+//     strategy is what `run` plays.
 
 #ifndef __IDNI__TAU__LTL_ABA_H__
 #define __IDNI__TAU__LTL_ABA_H__
@@ -52,51 +51,8 @@
 
 namespace idni::tau_lang {
 
-/**
- * @brief Cap on the number of feasibility checks the k-ary positive-subset
- * walk may spend per atom group (0 = unlimited).
- *
- * The walk (`extend_consistency_positive_k_ary_walk`) is Θ(2^n) when the
- * atoms are mostly jointly feasible (nothing to prune), and each check is a
- * full safety-synthesis fixpoint. Skipping the remaining subsets keeps a
- * REALIZABLE verdict sound: a strategy edge whose guard uses a
- * jointly-infeasible combination is still caught by the per-edge oracle.
- * Once the cap fires, an UNREALIZABLE verdict is reported as UNKNOWN
- * (ltl_verdict_incomplete). Runtime parameter by policy (`--max-consistency-subsets`,
- * REPL `set max-consistency-subsets`, `api::set_max_consistency_subsets`); 0 = unlimited.
- * Default 4096. Read through @ref max_consistency_subsets.
- */
-inline size_t max_consistency_subsets_param = 4096;
-
-/**
- * @brief Cap on the literal products the ABA oracle's exact mixed-type
- * coverage check may expand (0 = unlimited).
- *
- * The check expands `I_k ∧ ⋀_j ¬I_j` into literal products. Beyond the cap
- * it keeps the weaker syntactic-subset verdict for that product and logs;
- * an UNREALIZABLE verdict is then reported as UNKNOWN
- * (ltl_verdict_incomplete). Runtime parameter by policy (`--max-cover-products`, REPL
- * `set max-cover-products`, `api::set_max_cover_products`); 0 = unlimited.
- * Default 256. Read through @ref max_cover_products.
- */
-inline size_t max_cover_products_param = 256;
-
-/**
- * @brief Effective cap on the k-ary consistency subset checks per atom
- * group (0 = unlimited).
- */
-inline size_t max_consistency_subsets() {
-	return max_consistency_subsets_param;
-}
-
-/**
- * @brief Effective cap on the literal products of the oracle's mixed-type
- * coverage check (0 = unlimited).
- */
-inline size_t max_cover_products() { return max_cover_products_param; }
-
-// The ltlsynt watchdog, the algorithm choice and the QE cap
-// (`ltl_timeout_sec_param`, `ltl_algorithm_param`, `ltl_qe_max_vars_param`
+// The ltlsynt watchdog and the QE cap
+// (`ltl_timeout_sec_param`, `ltl_qe_max_vars_param`
 // and their accessors) live in ltl_aba_limits.h so the qlt plugin headers,
 // which are compiled before this header is complete, can read them.
 
@@ -116,21 +72,15 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	auto mix = [&seed](uint64_t v) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
-	mix(max_consistency_subsets());
-	mix(max_cover_products());
 	mix((size_t) ltl_timeout_sec());
-	mix(std::hash<std::string>{}(ltl_algorithm_choice()));
 	mix(ltl_qe_max_vars());
 	mix(ltl_hoa_max_states());
 	mix(ltl_guard_max_cubes());
-	mix(ltl_max_refinement_rounds());
 	mix(ltl_data_fixpoint_rounds());
-	mix(ltl_window_max_paths());
 	mix(ltl_closed_regions_timeout());
 	mix(ltl_data_game_max_nodes());
 	mix(ltl_data_game_max_memo());
 	mix(ltl_data_game_max_combinations());
-	mix(ltl_max_observations());
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
 	mix(std::hash<std::string>{}(ltl_simplification_param));
@@ -140,7 +90,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(ltl_verify_strategy_param ? 1 : 0);
 	mix(ltl_strategy_max_states());
 	mix(ltl_fixed_step_split_max_bits());
-	mix((size_t) ltl_max_game_aps());
 	// the routing, not the option: a check inside a decision over finite
 	// traces reads infinite ones, and its memo entries must not answer
 	// the decision
@@ -353,14 +302,14 @@ bool ltlsynt_available();
 
 // The HOA automaton and parse_hoa live in ltl_aba_result.h.
 
-// ── ABA oracle ────────────────────────────────────────────────────────────────
+// ── Strategy labels ───────────────────────────────────────────────────────────
 
 /**
  * @brief The data atom each AP stands for, matched by name.
  *
  * The one mapping from a label literal to its atom: an AP that names no data
- * atom is a bookkeeping proposition of the synthesis encoding (Algorithm A's
- * R-bits, Algorithm B's P-bits, ...) and maps to nullptr.
+ * atom is a proposition of the skeleton's own (a tester, a step guard, ...)
+ * and maps to nullptr.
  * @param aps Atomic proposition names, by AP index.
  * @param atoms Data atoms and their proposition names.
  * @return The atom of each AP index, or nullptr.
@@ -666,7 +615,7 @@ tref rewrite_past_over_future(tref fm, bool at_start);
 template <NodeType node>
 trefs ltl_output_groups(tref fm);
 
-// Strategy-automaton solution returned by `solve_ltl_aba` and (via
+// Skeleton and strategy-automaton solution built by `build_ltl_skeleton` and (via
 // `ltl_to_safety_formula_full`) cached on the interpreter for runtime
 // introspection of the Mealy strategy.
 //
@@ -689,60 +638,47 @@ bool ctn_holds_at(tref constraint, int_t time_point);
 // Defined in ltl_aba_builders.tmpl.h / ltl_aba_normalization.tmpl.h; declared
 // here so the contracts are visible without reading the template bodies.
 //
-// ltl_aba_solution conventions (every algorithm honours these):
+// ltl_aba_solution conventions:
 //   - `aut.num_states == 0` means "realizable with no strategy automaton";
-//     is_ltl_aba_realizable reports such a solution REALIZABLE without
-//     running the ABA oracle; parse_hoa never produces it (a strategy text
-//     with fewer than one state is refused).  `num_states == 0`
-//     with `executable == true` and non-empty `const_outputs` means
-//     "constant strategy": `const_formula` is the executable
-//     `always(⋀ o_k = c_k)` and `const_outputs` lists (stream, "p/q").
-//   - `executable == false` marks a solution that cannot be compiled into a
-//     program over the user's streams (Algorithm B bookkeeping bits);
-//     ltl_to_safety_formula_full solves the formula again without
-//     propositional synthesis to get a strategy over the data.
-//   - `atoms` carry the AP names the automaton uses (p_i on the default
-//     path, d_i on Algorithms A/D); the oracle and the safety encoding match
-//     by NAME, so a mismatch makes both vacuous.
+//     parse_hoa never produces it (a strategy text with fewer than one
+//     state is refused).
+//   - `atoms` carry the AP names the automaton uses; the safety encoding
+//     matches by NAME, so a mismatch makes it vacuous.
+//   - `data_game` marks the Mealy view of a strategy of the data game.
 
 /**
- * @brief Run the whole LTL(ABA) pipeline on a (normalised) formula and
- * return the strategy solution, or nullopt when the formula is
+ * @brief The skeleton of a (normalised) formula: its data atoms, the
+ * propositions standing for them, and the LTL formula over those, with the
+ * past-operator testers, the step guards and the hidden streams of fixed
+ * steps. No combination of atoms is checked.
+ * @tparam node Tree node type.
+ * @param fm Normalised formula.
+ * @return The skeleton, with no strategy, or an error for a refused shape.
+ */
+template <NodeType node>
+static result<ltl_aba_solution<node>> build_ltl_skeleton(tref fm);
+
+/**
+ * @brief A strategy for a (normalised) formula: ltlsynt's on the skeleton
+ * when that is exact (no data atom, or independent propositions), else the
+ * Mealy view of the data game's strategy; nullopt when the formula is
  * UNREALIZABLE.
  *
- * An error on the returned result means no verdict could be obtained (e.g.
- * a malformed HOA strategy out of ltlsynt) -- distinct from, and never
- * collapsed into, the UNREALIZABLE nullopt.
- * partial_out, when non-null, stays populated even when the return value
- * ends up std::nullopt. The default lives here: a function template cannot
- * gain a default argument in a later declaration, so the definition in
- * ltl_aba_builders.tmpl.h declares the parameter without one.
+ * An error on the returned result means no strategy could be obtained (the
+ * data game undecided, or its strategy without a Mealy view) -- distinct
+ * from, and never collapsed into, the UNREALIZABLE nullopt. The default
+ * argument lives here: a function template cannot gain one in a later
+ * declaration.
  * @tparam node Tree node type.
  * @param fm Normalised formula to solve.
- * @param partial_out Optional sink for the partial solution.
+ * @param skeleton_out Optional sink for the skeleton, set even when the
+ * return value is std::nullopt.
  * @return The strategy solution, `std::nullopt` when UNREALIZABLE, or an
- * error when no verdict could be obtained.
+ * error when no strategy could be obtained.
  */
 template <NodeType node>
 static result<std::optional<ltl_aba_solution<node>>> solve_ltl_aba(tref fm,
-	ltl_aba_solution<node>* partial_out = nullptr);
-
-/**
- * @brief Existential / synthesis feasibility dispatch for a data
- * conjunction.
- *
- * Pure-input and pure-output omcat/nlang formulas use existential
- * satisfiability, everything else the safety-synthesis fixpoint.
- * @tparam node Tree node type.
- * @param fm Data conjunction to check.
- * @param pure_input Whether @p fm mentions only input variables.
- * @param has_input Whether @p fm mentions any input variable.
- * @return `true` iff the conjunction is feasible under the chosen check, or
- * an error when the check could not be decided.
- */
-template <NodeType node>
-static result<bool> aba_feasible_dispatch(tref fm, bool pure_input,
-	bool has_input);
+	ltl_aba_solution<node>* skeleton_out = nullptr);
 
 /**
  * @brief Multi-state Mealy strategy -> always(phi) with one-hot auxiliary
@@ -810,8 +746,7 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * @param synthesize Synthesize a strategy also for a formula without future
  * operators, which is otherwise returned as its own safety formula.
  * @param unrealizable Optional sink, set when a procedure deciding the
- * formula exactly (the data game, or an algebra's own synthesis) proves
- * that no strategy exists.
+ * formula exactly (the data game) proves that no strategy exists.
  * @return {safety formula or nullptr, optional solution, unanchored
  * auxiliary output names}; an error when the strategy cannot be
  * synthesised or encoded as a safety formula and the data game gives none.

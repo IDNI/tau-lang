@@ -7,8 +7,6 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "ltl_aba.h"
-#include "algorithm_a_skeleton.h"
-#include "algorithm_d_game.h"
 #include "cpp_codegen.h"
 #include "interpreter.h"
 #include "preferences.h"
@@ -139,70 +137,15 @@ struct path_stubs {
 const char* logging_ltlsynt =
 	"#!/bin/sh\necho \"$*\" >> @DIR@/log\nexec @REAL_ltlsynt@ \"$@\"\n";
 
-// ltlsynt that synthesizes as usual but prints no game, so no data game
-// is ever built; Algorithm D's own game (outputs d_0, d_1, ...) is kept.
-const char* no_data_game_ltlsynt =
-	"#!/bin/sh\n"
-	"game=0; dprops=0\n"
-	"for a in \"$@\"; do\n"
-	"  [ \"$a\" = \"--print-game-hoa\" ] && game=1\n"
-	"  case \"$a\" in --outs=d_*) dprops=1;; esac\n"
-	"done\n"
-	"[ $game = 1 ] && [ $dprops = 0 ] && exit 2\n"
-	"exec @REAL_ltlsynt@ \"$@\"\n";
-
-// no_data_game_ltlsynt that also logs each call's arguments, temporary
-// file paths removed, one line per call to @DIR@/log.
-const char* logging_no_data_game_ltlsynt =
-	"#!/bin/sh\n"
-	"echo \"$*\" | sed 's#/tmp/[^ ]*##' >> @DIR@/log\n"
-	"game=0; dprops=0\n"
-	"for a in \"$@\"; do\n"
-	"  [ \"$a\" = \"--print-game-hoa\" ] && game=1\n"
-	"  case \"$a\" in --outs=d_*) dprops=1;; esac\n"
-	"done\n"
-	"[ $game = 1 ] && [ $dprops = 0 ] && exit 2\n"
-	"exec @REAL_ltlsynt@ \"$@\"\n";
-
-// The --ins= propositions of one logged ltlsynt call.
-std::set<std::string> ins_of(const std::string& call) {
-	std::set<std::string> out;
-	auto at = call.find("--ins=");
-	if (at == std::string::npos) return out;
-	std::istringstream is(call.substr(at + 6, call.find(' ', at) - at - 6));
-	for (std::string p; std::getline(is, p, ','); ) out.insert(p);
-	return out;
-}
-
 // ltlsynt that never gives a verdict.
 const char* mute_ltlsynt = "#!/bin/sh\nexit 2\n";
 
 // ltlsynt that answers UNREALIZABLE and prints no game, so no data game
-// can decide the abstraction's verdict.
+// can decide.
 const char* refuting_ltlsynt =
 	"#!/bin/sh\n"
 	"for a in \"$@\"; do [ \"$a\" = \"--print-game-hoa\" ] && exit 2; done\n"
 	"echo UNREALIZABLE\nexit 1\n";
-
-struct ltl_alg_scope {
-	explicit ltl_alg_scope(const std::string& alg) {
-		api<node_t>::set_ltl_algorithm(alg);
-	}
-	~ltl_alg_scope() { api<node_t>::set_ltl_algorithm(""); }
-};
-
-// Algorithm D's product over one memory type in which exactly the
-// D-patterns of `allowed` are feasible; returns whether the system wins.
-bool alg_d_product_wins(const alg_d::synth_game& g, int K,
-	const std::vector<int>& allowed)
-{
-	std::vector<omcat::qlt_type3> T3(allowed.size());
-	auto pg_r = alg_d::build_product_game(g, 1, T3, allowed, K, 0);
-	REQUIRE(pg_r.has_value());
-	const auto& pg = pg_r.value();
-	if (pg.n_states == 0) return false;
-	return alg_d::zielonka_win_player1(pg).count(pg.init) != 0;
-}
 
 } // namespace
 
@@ -292,45 +235,64 @@ TEST_SUITE("LTL(ABA) open points: pairwise consistency") {
 	}
 }
 
-TEST_SUITE("LTL(ABA) open points: Algorithm D acceptance") {
+TEST_SUITE("LTL(ABA) open points: synthesis game reader") {
 
 	// ltlsynt's default algorithm prints the game of `GF d_0 -> GF d_1`
-	// with Streett acceptance `Fin(0) | Inf(1)`. With `d_1` infeasible on
-	// data, the system wins by never raising `d_0`, a play whose edges
-	// carry no colour.
-	TEST_CASE("Algorithm D wins a Streett game through its uncoloured edges"
+	// with Streett acceptance `Fin(0) | Inf(1)`, a condition the reader
+	// knows.
+	TEST_CASE("the game of a Streett condition is read"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		auto g = alg_d::call_ltlsynt_game("G F d_0 -> G F d_1", {},
+		auto g = call_ltlsynt_game("G F d_0 -> G F d_1", {},
 			{"d_0", "d_1"});
 		REQUIRE(g.has_value());
 		const auto& G = g.value();
-		REQUIRE(G.num_states > 0);
+		CHECK(G.num_states > 0);
 		INFO("acc_known=" << G.acc_known << " n_colors=" << G.n_colors);
-		// patterns 0b00 and 0b01 (d_0 only) are the feasible ones
-		CHECK(alg_d_product_wins(G, 2, {0, 1}));
+		CHECK(G.acc_known);
 	}
 
-	TEST_CASE("Algorithm D realizes a spec won by never raising a premise"
+	// o14 <= 0 forever falsifies the premise; the conclusion's atoms can
+	// never hold together.
+	TEST_CASE("a spec won by never raising a premise is realizable"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		// o14 <= 0 forever falsifies the premise; the conclusion's atoms
-		// can never hold together
-		const char* s = "(G F (o14[t]:qlt > {0}:qlt)) -> "
-			"(G F (o14[t]:qlt > {1}:qlt && o14[t]:qlt < {0}:qlt)).";
-		auto control = op_realizable(s);
-		REQUIRE(control.has_value());
-		REQUIRE(control.value());
-		ltl_alg_scope alg("D");
-		auto r = op_realizable(s);
+		auto r = op_realizable("(G F (o14[t]:qlt > {0}:qlt)) -> "
+			"(G F (o14[t]:qlt > {1}:qlt && o14[t]:qlt < {0}:qlt)).");
 		REQUIRE(r.has_value());
 		CHECK(r.value());
 	}
 
-	TEST_CASE("Algorithm D refuses a generalized Buchi game") {
-		// Only colour 0 is ever seen, so Inf(1) fails and the system
-		// cannot win; reading the condition as plain Buchi says it can.
-		auto parsed = alg_d::parse_synth_game_hoa(
+	// The two output streams stay apart: o11 > 0 && o12 < 0 is not
+	// Y > 0 && Y < 0.
+	TEST_CASE("two output streams stay apart"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		for (const char* s : {
+			"F (o10[t]:qlt > {0}:qlt && o12[t]:qlt < {0}:qlt).",
+			"G F (o11[t]:qlt > {0}:qlt && o12[t]:qlt < {0}:qlt).",
+		}) {
+			const std::string text = s;
+			CAPTURE(text);
+			auto r = op_realizable(s);
+			REQUIRE(r.has_value());
+			CHECK(r.value());
+		}
+	}
+
+	TEST_CASE("a contradiction on top is not realizable"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto r = op_realizable(
+			"F (o13[t]:qlt = {top}:qlt) && G (o13[t]:qlt != {top}:qlt).");
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value());
+	}
+
+	// Only colour 0 is ever seen, so Inf(1) fails; reading the condition as
+	// plain Buchi would let the system win.
+	TEST_CASE("a generalized Buchi game is not read as plain Buchi") {
+		auto parsed = parse_synth_game_hoa(
 			"HOA: v1\nStates: 2\nStart: 0\nAP: 1 \"d_0\"\n"
 			"acc-name: generalized-Buchi 2\n"
 			"Acceptance: 2 Inf(0)&Inf(1)\n"
@@ -342,63 +304,10 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D acceptance") {
 		const auto& G = parsed.value();
 		REQUIRE(G.num_states == 2);
 		CHECK_FALSE(G.acc_known);
-		CHECK_FALSE(alg_d_product_wins(G, 1, {0, 1}));
-	}
-}
-
-TEST_SUITE("LTL(ABA) open points: Algorithm D gates") {
-
-	// D's single output slot would read o11 > 0 && o12 < 0 as
-	// Y > 0 && Y < 0.
-	TEST_CASE("Algorithm D keeps two output streams apart"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		for (const char* s : {
-			"F (o10[t]:qlt > {0}:qlt && o12[t]:qlt < {0}:qlt).",
-			"G F (o11[t]:qlt > {0}:qlt && o12[t]:qlt < {0}:qlt).",
-		}) {
-			const std::string text = s;
-			CAPTURE(text);
-			auto control = op_realizable(s);
-			REQUIRE(control.has_value());
-			REQUIRE(control.value());
-			ltl_alg_scope alg("D");
-			auto r = op_realizable(s);
-			REQUIRE(r.has_value());
-			CHECK(r.value());
-		}
-	}
-
-	TEST_CASE("Algorithm D does not realize a contradiction on top"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		ltl_alg_scope alg("D");
-		auto r = op_realizable(
-			"F (o13[t]:qlt = {top}:qlt) && G (o13[t]:qlt != {top}:qlt).");
-		REQUIRE(r.has_value());
-		CHECK_FALSE(r.value());
 	}
 }
 
 TEST_SUITE("LTL(ABA) open points: Spot processes") {
-
-	TEST_CASE("constant-output fast path honours the LTL timeout"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		tref fm = spec_main("F (o15[t]:qlt > {0}:qlt).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(!atoms.empty());
-		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 5\n"}});
-		api<node_t>::set_ltl_timeout_sec(1);
-		auto t0 = std::chrono::steady_clock::now();
-		(void) constant_output_realizable<node_t>(fm, atoms);
-		const double elapsed = seconds_since(t0);
-		api<node_t>::set_ltl_timeout_sec(-1);
-		// three candidate outputs in one ltlfilt call: 5 s unbounded
-		INFO("elapsed " << elapsed << " s");
-		CHECK(elapsed < 10.0);
-	}
 
 	TEST_CASE("tautology check takes a formula beyond the argument limit"
 		* doctest::skip(!ltlsynt_available()))
@@ -527,58 +436,17 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		tref atom = atoms[0].first;
 		auto sat = is_non_temp_nso_satisfiable<node_t>(atom);
 		REQUIRE_FALSE(sat.has_value());
-		ltl_verdict_undecided = false;
 		auto existential = aba_existential_feasible<node_t>(atom);
 		REQUIRE(existential.has_value());
 		CHECK(existential.value());
-		CHECK(ltl_verdict_undecided);
-		CHECK_FALSE(ltl_verdict_incomplete);
-		ltl_verdict_undecided = false;
-		auto synthesis = aba_synthesis_feasible<node_t>(atom);
-		REQUIRE(synthesis.has_value());
-		CHECK(synthesis.value());
-		CHECK(ltl_verdict_undecided);
-		CHECK_FALSE(ltl_verdict_incomplete);
 		// an edge is accepted only on a proven answer
-		ltl_verdict_undecided = false;
 		auto proven = aba_existential_proven_feasible<node_t>(atom);
 		REQUIRE(proven.has_value());
 		CHECK_FALSE(proven.value());
-		CHECK(ltl_verdict_undecided);
-		CHECK_FALSE(ltl_verdict_incomplete);
-		ltl_verdict_undecided = false;
 	}
 }
 
 TEST_SUITE("LTL(ABA) open points: consistency constraints") {
-
-	TEST_CASE("a recorded implication does not subsume a k-ary forbid")
-	{
-		// each comparison under its own F is a proposition of its own
-		tref fm = spec_main("G (F (o21[t]:qlt > o22[t]:qlt) && "
-			"F (o22[t]:qlt > o23[t]:qlt) && F (o23[t]:qlt > o21[t]:qlt)).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 3);
-		auto forbids_all = [&](const std::string& skel) {
-			for (const auto& [_, p] : atoms)
-				if (skel.find(p) == std::string::npos) return false;
-			return skel.find("G(!(") != std::string::npos;
-		};
-		{
-			std::string skel = "base";
-			std::vector<std::string> out;
-			extend_consistency_positive_k_ary<node_t>(atoms, skel, &out);
-			INFO(skel);
-			REQUIRE(forbids_all(skel));
-		}
-		std::string skel = "base";
-		std::vector<std::string> out = {
-			"G(" + atoms[0].second + " -> " + atoms[1].second + ")" };
-		extend_consistency_positive_k_ary<node_t>(atoms, skel, &out);
-		INFO(skel);
-		CHECK(forbids_all(skel));
-	}
 
 	TEST_CASE("a stream-free residue in the skeleton is refused") {
 		tref fm = spec_main("F (o24[t]:qlt = {0}:qlt) && "
@@ -621,8 +489,8 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		CHECK(text.find("Tau specification is unsat") == std::string::npos);
 	}
 
-	// Only the data game refutes on the default path: an abstraction that
-	// is unrealizable while no data game decides is undecided.
+	// Only the data game refutes: a skeleton that is unrealizable while no
+	// data game decides is undecided.
 	TEST_CASE("the counter route reports an undecided refutation as unknown") {
 		path_stubs stubs({{"ltlsynt", refuting_ltlsynt}});
 		io_context<node_t> ctx;
@@ -642,7 +510,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	TEST_CASE("execution stops once the data game refutes the spec"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		// o43 is o41 two steps back, which the abstraction's windows miss
+		// o43 is o41 two steps back
 		tref fm = spec_main("G (o42[t]:bv[1] = o41[t-1]:bv[1]) && "
 			"G (o43[t]:bv[1] = o42[t-1]:bv[1]) && "
 			"G (F (o43[t]:bv[1] != o41[t-2]:bv[1])).");
@@ -684,39 +552,6 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 			io_context<node_t> ctx;
 			auto nso = get_nso_rr<node_t>(ctx,
 				tau::get(s + ".").value_or(nullptr));
-			REQUIRE(nso.has_value());
-			auto i = interpreter<node_t>::make_interpreter(
-				nso.value().main->get(), ctx);
-			INFO(report_text(i.report()));
-			CHECK(i.has_value());
-		}
-	}
-
-	TEST_CASE("a spec decided by Algorithm B runs when the data game declines"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		path_stubs stubs({{"ltlsynt", no_data_game_ltlsynt}});
-		for (const char* s : {
-			"G F (o61[t]:qlt > i61[t]:qlt)",
-			"G F (o61[t]:qlt > i61[t]:qlt) && G F (o61[t]:qlt < {0}:qlt)",
-			"G (F (o61[t]:qlt > i61[t]:qlt) && F (o61[t]:qlt < i61[t]:qlt))",
-			"F G (o61[t]:qlt >= i61[t]:qlt && o61[t]:qlt != {3}:qlt)",
-		}) {
-			const std::string text = s;
-			CAPTURE(text);
-			tref fm = spec_main((std::string(s) + ".").c_str());
-			REQUIRE(fm != nullptr);
-			auto fast = solve_ltl_aba<node_t>(fm);
-			REQUIRE(fast.has_value());
-			REQUIRE(fast.value().has_value());
-			REQUIRE_FALSE(fast.value()->executable);
-			auto rz = api<node_t>::realizable(std::string(s));
-			INFO(report_text(rz.report()));
-			REQUIRE(rz.has_value());
-			REQUIRE(rz.value());
-			io_context<node_t> ctx;
-			auto nso = get_nso_rr<node_t>(ctx,
-				tau::get(std::string(s) + ".").value_or(nullptr));
 			REQUIRE(nso.has_value());
 			auto i = interpreter<node_t>::make_interpreter(
 				nso.value().main->get(), ctx);
@@ -874,7 +709,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	}
 }
 
-TEST_SUITE("LTL(ABA) open points: sound abstraction") {
+TEST_SUITE("LTL(ABA) open points: inputs read in the past") {
 
 	// a stream named like an input is the environment's even before its
 	// direction is resolved: the E witness gets a direction output for it
@@ -888,150 +723,22 @@ TEST_SUITE("LTL(ABA) open points: sound abstraction") {
 				return w.find("_d_i43") != std::string::npos; }));
 	}
 
-	// Realizable: o101[1] = i101[0] meets the right-hand side at step 1. With
-	// no data game, the refined abstraction has no strategy and the
-	// answer is settled on the observed abstraction, whose input twin
-	// stands for the past-reading input atom i101[t-1] = 1.
+	// Realizable: o101[1] = i101[0] meets the right-hand side at step 1.
 	// a U (b || c || d), spelled as (a U b) || (a U c) || (a U d) so that
-	// each comparison is a proposition of its own
-	const char* past_input_until =
-		"((o101[t]:bv[1] = 0) until (i101[t-1]:bv[1] = 1)) || "
-		"((o101[t]:bv[1] = 0) until (i101[t]:bv[1] = 0)) || "
-		"((o101[t]:bv[1] = 0) until (o101[t]:bv[1] = i101[t-1]:bv[1])).";
-
-	// The call of the sound abstraction: the first one with more inputs
-	// than the default abstraction's.
-	size_t sound_call(const std::vector<std::string>& calls) {
-		REQUIRE(!calls.empty());
-		const auto base = ins_of(calls[0]);
-		for (size_t k = 1; k < calls.size(); ++k)
-			if (ins_of(calls[k]).size() > base.size()) return k;
-		return calls.size();
-	}
-
-	// Every ltlsynt call after the sound one keeps its input twins.
-	TEST_CASE("the sound abstraction keeps its input twins when it observes"
+	// each comparison is a proposition of its own; the data game decides
+	// it, with the past-reading input atom i101[t-1] = 1 among them.
+	TEST_CASE("an until over a past input is decided by the data game"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		path_stubs stubs({{"ltlsynt", logging_no_data_game_ltlsynt}});
-		tref fm = spec_main(past_input_until);
-		REQUIRE(fm != nullptr);
-		auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
-		auto calls = read_lines(stubs.file("log"));
-		const size_t k = sound_call(calls);
-		REQUIRE(k < calls.size());
-		const auto twins = ins_of(calls[k]);
-		for (size_t j = k + 1; j < calls.size(); ++j) {
-			CAPTURE(calls[j]);
-			const auto ins = ins_of(calls[j]);
-			CHECK(std::includes(ins.begin(), ins.end(),
-				twins.begin(), twins.end()));
-		}
-		if (r.has_value()) CHECK(r.value());
-	}
-
-	// The sound abstraction's solution is an observed one, so its first
-	// refinement adds observations.
-	TEST_CASE("the sound abstraction's first refinement adds observations"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		path_stubs stubs({{"ltlsynt", logging_no_data_game_ltlsynt}});
-		tref fm = spec_main(past_input_until);
-		REQUIRE(fm != nullptr);
-		(void) is_ltl_aba_realizable<node_t>(fm, 0, false);
-		auto calls = read_lines(stubs.file("log"));
-		const size_t k = sound_call(calls);
-		REQUIRE(k < calls.size());
-		if (k + 1 < calls.size()) {
-			CAPTURE(calls[k]);
-			CAPTURE(calls[k + 1]);
-			CHECK(ins_of(calls[k + 1]).size() > ins_of(calls[k]).size());
-		}
+		auto r = op_realizable(
+			"((o101[t]:bv[1] = 0) until (i101[t-1]:bv[1] = 1)) || "
+			"((o101[t]:bv[1] = 0) until (i101[t]:bv[1] = 0)) || "
+			"((o101[t]:bv[1] = 0) until "
+			"(o101[t]:bv[1] = i101[t-1]:bv[1])).");
+		REQUIRE(r.has_value());
+		CHECK(r.value());
 	}
 }
-
-TEST_SUITE("LTL(ABA) open points: initial memory") {
-
-	// Algorithm A lets the first move follow any previous type, while
-	// Algorithm D fixes it to the type of 0, the value the interpreter
-	// supplies. On a step-0 read of o[t-1] the two must still agree, and a
-	// realizable verdict must be one run can execute.
-	TEST_CASE("Algorithms A and D agree on a first step reading the past"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		for (const char* spec_text : {
-			"G (o111[t-1]:qlt = {1}:qlt) && F (o111[t]:qlt > {0}:qlt)",
-			"G F (o112[t-1]:qlt = {1}:qlt && o112[t]:qlt > {0}:qlt)",
-			"F (o113[t-1]:qlt = {1}:qlt)",
-			"G (o114[t-1]:qlt = {1}:qlt || o114[t]:qlt = {5}:qlt) && "
-				"F (o114[t]:qlt < {0}:qlt)",
-		}) {
-			const std::string s = spec_text;
-			CAPTURE(s);
-			std::map<std::string, std::optional<bool>> verdict;
-			for (const char* alg : {"", "A", "D"}) {
-				ltl_alg_scope scope(alg);
-				auto r = api<node_t>::realizable(s);
-				verdict[alg] = r.has_value()
-					? std::optional<bool>(r.value()) : std::nullopt;
-			}
-			REQUIRE(verdict["A"].has_value());
-			CHECK(verdict["A"] == verdict["D"]);
-			CHECK(verdict["A"] == verdict[""]);
-			io_context<node_t> ctx;
-			auto nso = get_nso_rr<node_t>(ctx,
-				tau::get(s + ".").value_or(nullptr));
-			REQUIRE(nso.has_value());
-			auto i = interpreter<node_t>::make_interpreter(
-				nso.value().main->get(), ctx);
-			CHECK(i.has_value() == *verdict["A"]);
-			if (i.has_value()) CHECK(i.value().step().has_value());
-		}
-	}
-
-	// A formula reading the past needs a step guard, and solve_ltl_aba
-	// offers no step-guarded formula to the qlt fast paths: A never sees
-	// a first step reading o[t-1], so its props stay p_i, not d_i.
-	TEST_CASE("Algorithm A is not offered a formula reading the past"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		ltl_alg_scope alg("A");
-		tref fm = spec_main("F (o115[t]:qlt > {1}:qlt) && "
-			"G (o115[t]:qlt > o115[t-1]:qlt).");
-		REQUIRE(fm != nullptr);
-		REQUIRE_FALSE(collect_step_guards<node_t>(fm).empty());
-		auto solved = solve_ltl_aba<node_t>(fm);
-		REQUIRE(solved.has_value());
-		REQUIRE(solved.value().has_value());
-		for (const auto& [_, prop] : solved.value()->atoms) {
-			CAPTURE(prop);
-			CHECK(prop.rfind("d_", 0) != 0);
-		}
-	}
-
-	// Step 0 of Algorithm A reads the fixed initial memory type, as D does:
-	// from memory type 0 only d_0 is feasible, from type 1 anything is, so
-	// a first move with !d_0 needs the memory the run does not have.
-	TEST_CASE("Algorithm A binds step 0 to the initial memory type"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		const std::vector<std::tuple<int,int,int>> feasible = {
-			{0, 0, 1}, {0, 1, 1},
-			{1, 0, 0}, {1, 0, 1}, {1, 1, 0}, {1, 1, 1} };
-		auto decide = [&](int init_sigma) {
-			auto b = alg_a::build_algorithm_a_skeleton(2, 1, feasible,
-				"!d_0", init_sigma);
-			auto r = call_ltlsynt(b.formula, {}, b.outs);
-			REQUIRE(r.has_value());
-			return r.value().first;
-		};
-		CHECK(decide(-1));
-		CHECK(decide(1));
-		CHECK_FALSE(decide(0));
-	}
-}
-
-
 
 TEST_SUITE("LTL(ABA) open points: mixed algebras") {
 
@@ -1058,14 +765,13 @@ TEST_SUITE("LTL(ABA) open points: mixed algebras") {
 		tref fm = spec_main("G (F (o3[t]:bv[1] != o3[t-1]:bv[1])) && "
 			"G (F (o2[t]:sbf = {X}:sbf)).");
 		REQUIRE(fm != nullptr);
-		ltl_aba_solution<node_t> partial;
-		auto m = solve_ltl_aba<node_t>(fm, &partial);
-		REQUIRE(m.has_value());
-		const ltl_aba_solution<node_t> s = m.value() ? *m.value() : partial;
-		REQUIRE_FALSE(s.game_skeleton.empty());
-		auto on_formulas = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+		auto built = build_ltl_skeleton<node_t>(fm);
+		REQUIRE(built.has_value());
+		const auto& s = built.value();
+		REQUIRE_FALSE(s.skeleton.empty());
+		auto on_formulas = solve_data_game<node_t>(s.skeleton, s.atoms,
 			s.input_props, s.output_props, true);
-		auto on_codes = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+		auto on_codes = solve_data_game<node_t>(s.skeleton, s.atoms,
 			s.input_props, s.output_props, false);
 		REQUIRE(on_formulas.has_value());
 		REQUIRE(on_codes.has_value());
@@ -1081,12 +787,11 @@ TEST_SUITE("LTL(ABA) open points: mixed algebras") {
 		tref fm = spec_main("G (F (o3[t]:bv[1] != o3[t-1]:bv[1])) && "
 			"G (i2[t]:sbf = {X}:sbf -> o3[t]:bv[1] = 1).");
 		REQUIRE(fm != nullptr);
-		ltl_aba_solution<node_t> partial;
-		auto m = solve_ltl_aba<node_t>(fm, &partial);
-		REQUIRE(m.has_value());
-		const ltl_aba_solution<node_t> s = m.value() ? *m.value() : partial;
-		REQUIRE_FALSE(s.game_skeleton.empty());
-		auto on_codes = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+		auto built = build_ltl_skeleton<node_t>(fm);
+		REQUIRE(built.has_value());
+		const auto& s = built.value();
+		REQUIRE_FALSE(s.skeleton.empty());
+		auto on_codes = solve_data_game<node_t>(s.skeleton, s.atoms,
 			s.input_props, s.output_props, false);
 		REQUIRE(on_codes.has_value());
 		CHECK(on_codes.value() == data_game_verdict::unrealizable);
@@ -1100,12 +805,11 @@ TEST_SUITE("LTL(ABA) open points: mixed algebras") {
 		tref fm = spec_main("G (F (o3[t]:bv[1] != o3[t-1]:bv[1])) && "
 			"G (F (o2[t]:sbf = {X}:sbf)).");
 		REQUIRE(fm != nullptr);
-		ltl_aba_solution<node_t> partial;
-		auto m = solve_ltl_aba<node_t>(fm, &partial);
-		REQUIRE(m.has_value());
-		const ltl_aba_solution<node_t> s = m.value() ? *m.value() : partial;
+		auto built = build_ltl_skeleton<node_t>(fm);
+		REQUIRE(built.has_value());
+		const auto& s = built.value();
 		std::shared_ptr<data_game_strategy<node_t>> st;
-		auto on_codes = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+		auto on_codes = solve_data_game<node_t>(s.skeleton, s.atoms,
 			s.input_props, s.output_props, false, &st);
 		REQUIRE(on_codes.has_value());
 		REQUIRE(on_codes.value() == data_game_verdict::realizable);
@@ -1122,135 +826,11 @@ TEST_SUITE("LTL(ABA) open points: mixed algebras") {
 
 TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 
-	TEST_CASE("the constant-output fast path proves an implication "
-		"tautology over an input" * doctest::skip(!ltlsynt_available()))
-	{
-		// o1 := a value above 0 leaves G(p -> true) over the input atom
-		tref fm = spec_main(
-			"G (i1[t]:qlt > {0}:qlt -> o1[t]:qlt > {0}:qlt).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(!atoms.empty());
-		auto win = constant_output_realizable<node_t>(fm, atoms);
-		INFO(report_text(win.report()));
-		REQUIRE(win.has_value());
-		CHECK(win.value().has_value());
-	}
-
-	TEST_CASE("the constant-output fast path reads every connective of a "
-		"data subformula" * doctest::skip(!ltlsynt_available()))
-	{
-		propositions_scope route("subformulas");
-		// each spec is one proposition; a constant o1 makes it hold for
-		// every value of i1, where the two copies of i1 > 0 are one leaf
-		for (const char* body : {
-			"i1[t]:qlt > {0}:qlt || o1[t]:qlt > {0}:qlt",
-			"!(i1[t]:qlt > {0}:qlt && o1[t]:qlt < {0}:qlt)",
-			"i1[t]:qlt > {0}:qlt <-> (i1[t]:qlt > {0}:qlt && "
-				"o1[t]:qlt > {0}:qlt)",
-			"i1[t]:qlt > {0}:qlt ^^ (!(i1[t]:qlt > {0}:qlt) && "
-				"o1[t]:qlt > {0}:qlt)",
-			"o1[t]:qlt > {0}:qlt <- i1[t]:qlt > {0}:qlt",
-			"i1[t]:qlt > {0}:qlt ? o1[t]:qlt > {0}:qlt : "
-				"!(o1[t]:qlt < {0}:qlt)" })
-		{
-			INFO(std::string(body));
-			tref fm = spec_main("G (" + std::string(body) + ").");
-			REQUIRE(fm != nullptr);
-			auto atoms = extract_data_atoms<node_t>(fm);
-			REQUIRE(atoms.size() == 1u);
-			auto win = constant_output_realizable<node_t>(fm, atoms);
-			INFO(report_text(win.report()));
-			REQUIRE(win.has_value());
-			CHECK(win.value().has_value());
-		}
-		// o1 would have to follow i1: no constant wins
-		tref fm = spec_main(
-			"G (i1[t]:qlt > {0}:qlt <-> o1[t]:qlt > {0}:qlt).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		auto win = constant_output_realizable<node_t>(fm, atoms);
-		REQUIRE(win.has_value());
-		CHECK_FALSE(win.value().has_value());
-	}
-
-	TEST_CASE("the constant-output fast path runs ltlfilt once per batch"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		// two outputs over one constant: 9 candidates, none a tautology
-		tref fm = spec_main("G (o1[t]:qlt > i1[t]:qlt && "
-			"o2[t]:qlt < i1[t]:qlt && i1[t]:qlt != {0}:qlt).");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		path_stubs stubs({{"ltlfilt", "#!/bin/sh\necho call >> @DIR@/log\n"
-			"exec @REAL_ltlfilt@ \"$@\"\n"}});
-		auto win = constant_output_realizable<node_t>(fm, atoms);
-		REQUIRE(win.has_value());
-		CHECK_FALSE(win.value().has_value());
-		CHECK(count_lines(stubs.file("log")) == 1u);
-	}
-
-	TEST_CASE("Algorithm B without a verdict declines to the default path"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		// Algorithm B's outputs start with its R-bits r_0, ...
-		path_stubs stubs({{"ltlsynt", "#!/bin/sh\n"
-			"for a in \"$@\"; do case \"$a\" in --outs=r_*) exit 2;; "
-			"esac; done\nexec @REAL_ltlsynt@ \"$@\"\n"}});
-		auto r = op_realizable("G (F (o1[t]:qlt > i1[t]:qlt)).");
-		INFO(report_text(r.report()));
-		REQUIRE(r.has_value());
-		CHECK(r.value());
-	}
-
-	TEST_CASE("Algorithm B's skeleton lists the feasible D-patterns of a "
-		"(sigma, rho) pair") {
-		// one feasible pattern of 8 for (0, 0): one clause, not seven
-		auto b = alg_b::build_algorithm_b_skeleton(1, 1, 3,
-			{ { 0, 0, 5 } }, { 0 }, "d_0");
-		CHECK(b.formula.find("G((true & !r_0) -> ((d_0 & !d_1 & d_2)))")
-			!= std::string::npos);
-		CHECK(b.formula.find("G(!(true & !r_0 & ") == std::string::npos);
-		// seven feasible of 8: the one infeasible pattern is forbidden
-		std::vector<std::tuple<int,int,int>> most;
-		for (int A = 1; A < 8; ++A) most.emplace_back(0, 0, A);
-		auto c = alg_b::build_algorithm_b_skeleton(1, 1, 3, most, { 0 },
-			"d_0");
-		CHECK(c.formula.find("G(!(true & !r_0 & !d_0 & !d_1 & !d_2))")
-			!= std::string::npos);
-		CHECK(c.formula.find("-> ((") == std::string::npos);
-	}
-
-	TEST_CASE("a refused step of a strategy with no skeleton is undecided "
-		"without a synthesis call")
-	{
-		tref gt = parse_wff_or_fail("o1[t]:qlt > {0}:qlt");
-		tref lt = parse_wff_or_fail("o1[t]:qlt < {0}:qlt");
-		REQUIRE(gt != nullptr);
-		REQUIRE(lt != nullptr);
-		ltl_aba_solution<node_t> sol;
-		sol.atoms = { { gt, "d_0" }, { lt, "d_1" } };
-		sol.output_props = { "d_0", "d_1" };
-		auto aut = parse_hoa("HOA: v1\nStates: 1\nStart: 0\n"
-			"AP: 2 \"d_0\" \"d_1\"\nacc-name: all\nAcceptance: 0 t\n"
-			"--BODY--\nState: 0\n[0&1] 0\n--END--\n");
-		REQUIRE(aut.has_value());
-		sol.aut = aut.value();
-		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
-			"exit 2\n"}});
-		auto r = refine_ltl_aba_solution<node_t>(sol, false);
-		const std::string text = report_text(r.report());
-		INFO(text);
-		CHECK_FALSE(r.has_value());
-		CHECK(text.find("keeps no skeleton") != std::string::npos);
-		CHECK(count_lines(stubs.file("log")) == 0u);
-	}
-
 	TEST_CASE("a game in which env and sys do not alternate builds no "
 		"arena")
 	{
 		auto game = [](size_t sys_next) {
-			alg_d::synth_game g;
+			synth_game g;
 			g.num_states = 2;
 			g.init = 0;
 			g.player = { 0, 1 };
@@ -1301,21 +881,6 @@ TEST_SUITE("LTL(ABA) open points: feasibility helpers") {
 			trefs{ above, nonzero, below }, false);
 		REQUIRE(clash.has_value());
 		CHECK_FALSE(clash.value());
-	}
-
-	// the order check proves the transitivity cycle infeasible for every
-	// input, before the quantified question reaches a solver
-	TEST_CASE("the synthesis check catches a joint order contradiction") {
-		use_hooks_guard<node_t> hooks_off(false);
-		tref cycle = parse_wff_or_fail("o41[t]:qlt !>= o42[t]:qlt && "
-			"o42[t]:qlt !> i41[t]:qlt && o41[t]:qlt !<= i41[t]:qlt");
-		REQUIRE(cycle != nullptr);
-		REQUIRE(qlt_order_conj_unsat<node_t>(cycle));
-		ltl_verdict_incomplete = false;
-		auto feasible = aba_synthesis_feasibility<node_t>(cycle);
-		REQUIRE(feasible.has_value());
-		REQUIRE(feasible.value().has_value());
-		CHECK_FALSE(*feasible.value());
 	}
 
 	TEST_CASE("the plain closure binds each stream instance once") {

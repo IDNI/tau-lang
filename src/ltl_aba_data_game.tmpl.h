@@ -61,7 +61,7 @@ struct data_arena {
 // Builds the arena of `game` over `atoms`; false when a label cannot be read
 // or the acceptance is not a parity condition.
 template <NodeType node>
-static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
+static bool build_data_arena(data_arena<node>& a, const synth_game& game,
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
@@ -3843,7 +3843,7 @@ static result<data_game_verdict> solve_data_game_once(
 	data_arena<node> arena;
 	bool built = false;
 	for (const auto& algo : ltlsynt_game_algorithms()) {
-		TAU_TRY(auto game, alg_d::call_ltlsynt_game(skeleton, input_props,
+		TAU_TRY(auto game, call_ltlsynt_game(skeleton, input_props,
 			output_props, algo));
 		if ((built = build_data_arena<node>(arena, game, atoms))) break;
 		arena = {};

@@ -83,9 +83,9 @@ realizable G (F (ex x o3[t]:bv[8] = x))
 realizable G (all x ex y F ((o3[t]:bv[8] = x:bv[8]) && (o4[t]:bv[8] = y:bv[8])))
 
 # The ltl command shows the whole decision pipeline for one formula: the
-# data atoms it abstracts, the propositional LTL skeleton handed to
-# ltlsynt, the strategy automaton that comes back, the ABA oracle checks on
-# its transitions, how run executes the formula, and the verdict:
+# data atoms it abstracts, the propositional LTL skeleton, the route that
+# decides it and the strategy it finds, how run executes the formula, and
+# the verdict:
 
 ltl G (F (o1[t] = 0))
 
@@ -120,22 +120,18 @@ set ltl-semantics finite
 sat (G(F(o7[t]:bv[1] = 0))) && (G(F(o7[t]:bv[1] = 1)))
 set ltl-semantics infinite
 
-# A cap of the pipeline that is reached makes one route answer UNKNOWN, never a
+# A cap of the pipeline that is reached makes the answer UNKNOWN, never a
 # wrong verdict. With ltl-data-game-max-nodes 1 the data game over codes cannot
-# decide, and the strategy of the skeleton is refined against the data.
-# ltl-refinement-rounds caps the rounds of that refinement and
-# ltl-window-max-paths the strategy paths one check examines. Each cap below
-# gives an UNKNOWN on that route, and the data game over formulas then decides
-# the chain: UNREALIZABLE, F. The report still names the cap that was reached.
+# decide, and the data game over formulas decides the chain: UNREALIZABLE, F.
+# With ltl-data-fixpoint-rounds 1 that game stops after one round as well;
+# the chain reads no input, so its satisfiability decides it.
 
 realizable (always o12[t]:bv[1] = o11[t-2]:bv[1] && o13[t]:bv[1] = o12[t-2]:bv[1] && !(o11[t]:bv[1] = o13[t]:bv[1]) && o13[t-2]:bv[1] = o11[t]:bv[1]) && (sometimes o11[t-1]:bv[1] = 1)
 set ltl-data-game-max-nodes 1
-set ltl-refinement-rounds 1
 realizable (always o12[t]:bv[1] = o11[t-2]:bv[1] && o13[t]:bv[1] = o12[t-2]:bv[1] && !(o11[t]:bv[1] = o13[t]:bv[1]) && o13[t-2]:bv[1] = o11[t]:bv[1]) && (sometimes o11[t-1]:bv[1] = 1)
-set ltl-refinement-rounds 64
-set ltl-window-max-paths 1
+set ltl-data-fixpoint-rounds 1
 realizable (always o12[t]:bv[1] = o11[t-2]:bv[1] && o13[t]:bv[1] = o12[t-2]:bv[1] && !(o11[t]:bv[1] = o13[t]:bv[1]) && o13[t-2]:bv[1] = o11[t]:bv[1]) && (sometimes o11[t-1]:bv[1] = 1)
-set ltl-window-max-paths 4096
+set ltl-data-fixpoint-rounds 64
 set ltl-data-game-max-nodes 8388608
 
 quit

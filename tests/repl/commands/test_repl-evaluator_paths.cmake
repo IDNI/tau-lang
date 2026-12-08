@@ -49,7 +49,7 @@ add_raw_repl_test(evaluator_paths-help_option_has_no_default
 # The parse error of a `set` line ended by `;` instead of `.` points at the
 # `;`, also when the option name has several dashes.
 add_repl_test(evaluator_paths-set_error_points_at_the_terminator
-	"set pwr-semantic on;" "Unexpected ';' at 1:20" NO_FAIL_REGEX)
+	"set preprocessing on;" "Unexpected ';' at 1:21" NO_FAIL_REGEX)
 add_repl_test(evaluator_paths-set_phi_option_error_points_at_the_terminator
 	"set phi-delta-crosscheck on;" "Unexpected ';' at 1:28" NO_FAIL_REGEX)
 add_repl_test(evaluator_paths-set_many_dash_option_error_points_at_the_terminator

@@ -626,7 +626,7 @@ struct interpreter : live_registry<interpreter<node>> {
 
 	/// Cached LTL synthesis solution from `ltl_to_safety_formula_full` if the
 	/// spec needed Mealy synthesis (general LTL with future operators). Empty
-	/// for pure-safety / pure-past-LTL specs that bypass `solve_ltl_aba`.
+	/// for pure-safety / pure-past-LTL specs that need no LTL synthesis.
 	///
 	/// When present, downstream code can:
 	///   - read sol.aut to introspect the Mealy strategy (states, edges),

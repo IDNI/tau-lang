@@ -116,10 +116,9 @@ add_repl_test(ltl_decisions-per_literal_guard_sat
 add_repl_test(ltl_decisions-per_literal_guard_realizable
 	"realizable (F (o1[t] = 0)) && (G (o2[t] = o2[t-1] && o1[t] = 1))" ": T" REQUIRES ltlsynt)
 
-# a consistency cap that gives up leaves the abstraction open; the input
-# tautology is decided on the data
-add_repl_test(ltl_decisions-consistency_cap_is_unknown
-	"set max-consistency-subsets 1. realizable F ((i1[t] = i2[t]) || (i2[t] != i3[t]) || (i1[t] != i3[t]))"
+# the input tautology is decided on the data
+add_repl_test(ltl_decisions-input_tautology_is_decided
+	"realizable F ((i1[t] = i2[t]) || (i2[t] != i3[t]) || (i1[t] != i3[t]))"
 	": T" REQUIRES ltlsynt)
 
 # a binary temporal or negated operand of U is wrapped, so the print
@@ -146,19 +145,6 @@ add_repl_test(ltl_decisions-issue131_bv_constant "ltl 0:bv[1]" "Invalid formula"
 add_repl_test(ltl_decisions-issue131_bv_term_under_G "ltl G x:bv[1]" "Invalid formula" NO_FAIL_REGEX)
 add_repl_test(ltl_decisions-issue131_sbf_term "ltl x:sbf" "Invalid formula" NO_FAIL_REGEX)
 add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl x:bv[1] = x:bv[1]" "[^N]REALIZABLE" REQUIRES ltlsynt)
-
-# An atom normalization cannot decide leaves the verdict UNKNOWN, and the
-# UNKNOWN names the undecided check, not a consistency cap.
-add_repl_test(ltl_decisions_cmd-undecided_fall_names_the_feasibility_check
-	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
-	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
-	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt bv)
-# An undecided atom beside a capped consistency walk: the UNKNOWN names both
-# causes, and the options of the cap.
-add_repl_test(ltl_decisions_cmd-undecided_fall_and_cap_name_both
-	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F((fall x (o5[t]:bv[8] + x:bv[8])) = i2[t]:bv[8])"
-	"UNKNOWN: unrealizable only because a feasibility check gave no answer and a consistency cap skipped checks \\(--max-consistency-subsets / --max-cover-products\\); realizability could not be decided"
-	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
 
 # A fixed step later than the step that reads it is read when the run
 # reaches it: the latch holds it from that step on, so the program has to

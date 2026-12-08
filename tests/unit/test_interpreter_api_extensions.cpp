@@ -338,40 +338,6 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		CHECK(i->boundary_traces(5).empty());
 	}
 
-#ifdef TAU_PACK_HAS_BA_BV
-	// Under a data-game node cap of 16 the strategy runs as a two-state
-	// Mealy encoding, whose state current_state reads off the state bits
-	// of the last step.
-	TEST_CASE("[IAX-MEALY-10] current_state reads the state bits of an "
-		"encoded two-state strategy"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		struct cap_guard {
-			size_t saved = api<node_t>::get_ltl_data_game_max_nodes();
-			~cap_guard() {
-				api<node_t>::set_ltl_data_game_max_nodes(saved);
-			}
-		} guard;
-		api<node_t>::set_ltl_data_game_max_nodes(16);
-		auto i = make("(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
-			"&& (sometimes o2[t]:bv[1] = 1).");
-		REQUIRE(i.has_value());
-		REQUIRE_FALSE(i->plays_data_game());
-		REQUIRE(i->cached_solution.has_value());
-		const size_t k = i->cached_solution->aut.num_states;
-		REQUIRE(k == 2);
-		auto s0 = i->current_state();
-		REQUIRE(s0.has_value());
-		CHECK(s0.value() == i->cached_solution->aut.initial_state);
-		for (int n = 0; n < 3; ++n) {
-			REQUIRE(i->step().has_value());
-			auto s = i->current_state();
-			REQUIRE(s.has_value());
-			CHECK(s.value() < k);
-		}
-	}
-#endif
-
 }
 
 // ============================================================================

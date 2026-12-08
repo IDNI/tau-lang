@@ -181,7 +181,7 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 	foreach(_cmd realizable unrealizable)
 		add_raw_repl_test(ltl_operators-timeout_${_cmd}_unknown
 			"TAU_SPOT_BIN=${_slow} PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-timeout 1. ${_cmd} F(o1[t]:bv[1] = i1[t]:bv[1])\""
-			"${_unknown}.*UNKNOWN: the synthesis backend"
+			"killed by the ltl-timeout watchdog.*UNKNOWN: the synthesis backend"
 			FAIL_REGEX ": [TF]\n" REQUIRES ltlsynt)
 	endforeach()
 	add_raw_repl_test(ltl_operators-timeout_run_unknown

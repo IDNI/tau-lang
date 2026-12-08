@@ -3,7 +3,7 @@
 /**
  * @file ltl_aba_limits.h
  * @brief Runtime limits of the LTL(ABA) synthesis game machinery that the
- * game headers (algorithm_d_game.h) need before ltl_aba.h is complete.
+ * game headers (ltl_synth_game.h) need before ltl_aba.h is complete.
  *
  * Every limit here is a runtime parameter by policy (CLI flag, REPL `set`,
  * `api::set_*`), never a header constant; ltl_aba.h documents the surface.
@@ -46,8 +46,8 @@ inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 inline size_t ltl_ctl_star_tableau_max_states_param = 64;
 
 /**
- * @brief Cap on the DNF cubes a HOA guard label may expand into in the
- * Algorithm D product game; a guard beyond it is refused (no verdict).
+ * @brief Cap on the DNF cubes a HOA guard label may expand into where a
+ * guard is split into cubes; a guard beyond it is refused (no verdict).
  *
  * Runtime parameter by policy (`--ltl-guard-max-cubes`, REPL
  * `set ltl-guard-max-cubes`, `api::set_ltl_guard_max_cubes`); 0 = unlimited.
@@ -56,20 +56,8 @@ inline size_t ltl_ctl_star_tableau_max_states_param = 64;
 inline size_t ltl_guard_max_cubes_param = 512;
 
 /**
- * @brief Cap on the ABA-oracle refinement rounds of `is_ltl_aba_realizable`:
- * each round blocks one infeasible strategy edge and re-runs `ltlsynt`. On
- * the cap the verdict is UNKNOWN (an error), never a false answer.
- *
- * Runtime parameter by policy (`--ltl-refinement-rounds`, REPL
- * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`);
- * 0 = unlimited. Default 64. Read through @ref ltl_max_refinement_rounds.
- */
-inline size_t ltl_max_refinement_rounds_param = 64;
-
-/**
- * @brief Cap on the rounds of one data fixpoint: the check of a strategy
- * against the data (`strategy_wins_on_data`) and each fixpoint of a data
- * game over formulas. On the cap the verdict is UNKNOWN.
+ * @brief Cap on the rounds of one fixpoint of a data game over formulas.
+ * On the cap the verdict is UNKNOWN.
  *
  * Runtime parameter by policy (`--ltl-data-fixpoint-rounds`, REPL
  * `set ltl-data-fixpoint-rounds`, `api::set_ltl_data_fixpoint_rounds`). At
@@ -119,16 +107,6 @@ inline bool overflow_warnings_param = true;
 inline constexpr size_t overflow_warnings_max = 8;
 
 /**
- * @brief Cap on the strategy paths the window oracle examines per check
- * (`window_infeasible_paths`); a hit cap yields UNKNOWN, never a verdict.
- *
- * Runtime parameter by policy (`--ltl-window-max-paths`, REPL
- * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`); 0 = unlimited.
- * Default 4096. Read through @ref ltl_window_max_paths.
- */
-inline size_t ltl_window_max_paths_param = 4096;
-
-/**
  * @brief Seconds the data game may spend on regions that keep their
  * quantifiers (formula_regions::closed_type), all their questions together,
  * each taking at most a quarter of it; past either that attempt is
@@ -175,23 +153,6 @@ inline size_t ltl_data_game_max_memo_param = size_t{1} << 25;
  */
 inline size_t ltl_data_game_max_combinations_param = 4096;
 
-/**
- * @brief Most observation props whose impossible joint values the skeleton
- * assumes away (`assume_observation_consistency`, 3^n feasibility checks);
- * beyond it nothing is assumed, which leaves the environment moves no data
- * produces.
- *
- * Runtime parameter by policy (`--ltl-max-observations`, REPL
- * `set ltl-max-observations`, `api::set_ltl_max_observations`). At most
- * @ref ltl_max_observations_hard, and 0 means that bound. Default 8. Read
- * through @ref ltl_max_observations.
- */
-inline size_t ltl_max_observations_param = 8;
-
-/// Hard bound on @ref ltl_max_observations_param: the masks of the
-/// observations are `size_t` bit sets, and 3^30 checks is hopeless anyway.
-inline constexpr size_t ltl_max_observations_hard = 30;
-
 /// The bounds of the Mealy view a data-game strategy is played through
 /// (`code_strategy::build_mealy`); past either the moves are played directly,
 /// and 0 builds no view. Set via `--ltl-mealy-max-states` /
@@ -216,18 +177,6 @@ inline size_t compile_max_table_edges = 400;
 inline size_t compile_build_timeout = 3600;
 
 /**
- * @brief Most atomic propositions of the product game of Algorithm D
- * (`ltl-alg D` and the qlt semantic revision), whose assignments are
- * enumerated as `1 << n`; a larger game answers UNKNOWN.
- *
- * Runtime parameter by policy (`--ltl-max-game-aps`, REPL
- * `set ltl-max-game-aps`, `api::set_ltl_max_game_aps`). Default 30, which
- * is also the most: a signed shift is undefined at 31, and 0 reads 30.
- * Read through @ref ltl_max_game_aps.
- */
-inline size_t ltl_max_game_aps_param = 30;
-
-/**
  * @brief Wall-clock cap, in seconds, on each external Spot call
  * (`ltlsynt`, and the `ltlfilt` tautology check); 0 disables the watchdog.
  *
@@ -242,16 +191,6 @@ inline size_t ltl_timeout_sec_param = ltl_timeout_sec_default;
 
 /// Largest accepted `ltl_timeout_sec_param`: one day.
 inline constexpr size_t ltl_timeout_sec_max = 86400;
-
-/**
- * @brief Synthesis algorithm override for the omcat (qlt) encodings:
- * `"A"`, `"B"` or `"D"`, or `"auto"` for the default routing.
- *
- * Runtime parameter by policy (`--ltl-alg`, REPL `set ltl-alg`,
- * `api::set_ltl_algorithm`). Default `auto`; the empty string reads as
- * `auto` too. Read through @ref ltl_algorithm_choice.
- */
-inline std::string ltl_algorithm_param = "auto";
 
 /**
  * @brief Free-variable cap of the per-variable omcat quantifier-elimination
@@ -368,41 +307,6 @@ inline int ltl_timeout_sec() {
 	return (int) std::min(ltl_timeout_sec_param, ltl_timeout_sec_max);
 }
 
-/**
- * @brief The synthesis algorithm @p v names, upper-cased: `"A"`, `"B"`,
- * `"D"`, or `""` for `auto` and the empty string; nullopt for any other
- * word.
- *
- * Case-insensitive. The one list of accepted words: the option reads it to
- * refuse a typo, and @ref ltl_algorithm_choice to route.
- */
-inline std::optional<std::string> ltl_algorithm_name(std::string v) {
-	for (auto& c : v) c = (char) std::toupper((unsigned char) c);
-	if (v.empty() || v == "AUTO") return std::string();
-	if (v == "A" || v == "B" || v == "D") return v;
-	return std::nullopt;
-}
-
-/**
- * @brief Effective synthesis algorithm choice: `"A"`, `"B"`, `"D"` or `""`
- * for the default routing.
- *
- * Anything other than A, B, D or auto (case-insensitive) is reported once
- * per value and thread and read as the default: a typo must not silently
- * disable every gate.
- * @return The upper-cased choice, or `""` for `auto`, empty or invalid.
- */
-inline std::string ltl_algorithm_choice() {
-	if (auto v = ltl_algorithm_name(ltl_algorithm_param)) return *v;
-	static thread_local std::set<std::string> warned;
-	if (warned.insert(ltl_algorithm_param).second) {
-		TAU_LOG_WARNING << "[ltl_aba] synthesis algorithm \""
-			<< ltl_algorithm_param << "\" is not recognised (only A, "
-			"B, D and auto are); using the default routing";
-	}
-	return "";
-}
-
 /// Effective free-variable cap of the omcat QE fast path; 0 turns it off.
 inline size_t ltl_qe_max_vars() { return ltl_qe_max_vars_param; }
 
@@ -426,26 +330,12 @@ inline size_t ltl_ctl_star_tableau_max_states() {
  */
 inline size_t ltl_guard_max_cubes() { return ltl_guard_max_cubes_param; }
 
-/**
- * @brief Effective cap on the ABA-oracle refinement rounds of one
- * realizability check (0 = unlimited).
- */
-inline size_t ltl_max_refinement_rounds() {
-	return ltl_max_refinement_rounds_param;
-}
-
 /// The steps of the self-check of a realizable verdict (0 = no check).
 inline size_t ltl_self_check_steps() { return ltl_self_check_steps_param; }
 
 /// The bound on the states of a strategy (0 = no bound).
 inline size_t ltl_strategy_max_states() {
 	return ltl_strategy_max_states_param;
-}
-
-/// The most atomic propositions of an Algorithm D product game, 1 to 30.
-inline int ltl_max_game_aps() {
-	const size_t n = ltl_max_game_aps_param;
-	return n == 0 || n > 30 ? 30 : (int) n;
 }
 
 /// The widest bitvector a fixed step is split for, at most 16 bits.
@@ -519,12 +409,6 @@ inline size_t ltl_data_fixpoint_rounds() {
 }
 
 /**
- * @brief Effective cap on the strategy paths the window oracle examines per
- * check (0 = unlimited).
- */
-inline size_t ltl_window_max_paths() { return ltl_window_max_paths_param; }
-
-/**
  * @brief Effective budget, in seconds, of the data game's regions that keep
  * their quantifiers (0 = no such attempt).
  */
@@ -555,39 +439,6 @@ inline size_t ltl_data_game_max_memo() {
 inline size_t ltl_data_game_max_combinations() {
 	return ltl_data_game_max_combinations_param;
 }
-
-/**
- * @brief Effective cap on the observation props whose joint values are
- * assumed consistent, within [1, @ref ltl_max_observations_hard].
- *
- * 0 and values above the hard bound read as the hard bound.
- */
-inline size_t ltl_max_observations() {
-	const size_t n = ltl_max_observations_param;
-	return n == 0 || n > ltl_max_observations_hard
-		? ltl_max_observations_hard : n;
-}
-
-/**
- * @brief Set when a cap of the synthesis pipeline gave up on a check whose
- * skipped part could make an UNREALIZABLE verdict wrong.
- *
- * Per thread; each reader opens an ltl_verdict_scope first and reports an
- * UNREALIZABLE result as undecided when the flag is set.
- */
-inline thread_local bool ltl_verdict_incomplete = false;
-
-/**
- * @brief Set when a feasibility check of the synthesis pipeline gave no
- * answer, so an UNREALIZABLE verdict may rest on a guess.
- *
- * Read and scoped like ltl_verdict_incomplete; the two are apart only so
- * the UNKNOWN names its cause.
- */
-inline thread_local bool ltl_verdict_undecided = false;
-
-/** @brief Number of ltl_verdict_scope objects alive on this thread. */
-inline thread_local size_t ltl_verdict_scope_depth = 0;
 
 /**
  * @brief The environment owns the past testers that read the future, under
@@ -632,80 +483,6 @@ struct ltl_refusal_closed_by_caller_scope {
 	ltl_refusal_closed_by_caller_scope& operator=(
 		const ltl_refusal_closed_by_caller_scope&) = delete;
 };
-
-/**
- * @brief Clears ltl_verdict_incomplete and ltl_verdict_undecided for one
- * decision.
- *
- * On exit a nested scope passes its flags on to the enclosing one, and the
- * outermost scope clears them, so one query's cap never reaches the next.
- */
-struct ltl_verdict_scope {
-	bool outer = ltl_verdict_incomplete;
-	bool outer_undecided = ltl_verdict_undecided;
-	ltl_verdict_scope() {
-		++ltl_verdict_scope_depth;
-		ltl_verdict_incomplete = false;
-		ltl_verdict_undecided = false;
-	}
-	~ltl_verdict_scope() {
-		const bool nested = --ltl_verdict_scope_depth;
-		ltl_verdict_incomplete = nested
-			&& (outer || ltl_verdict_incomplete);
-		ltl_verdict_undecided = nested
-			&& (outer_undecided || ltl_verdict_undecided);
-	}
-	ltl_verdict_scope(const ltl_verdict_scope&) = delete;
-	ltl_verdict_scope& operator=(const ltl_verdict_scope&) = delete;
-};
-
-/**
- * @brief Why an UNREALIZABLE verdict is undecided, from the flags of the
- * current ltl_verdict_scope; nullopt when neither flag is set.
- * @return The cause, worded for "unrealizable only because <cause>".
- */
-inline std::optional<std::string> ltl_verdict_unknown_cause() {
-	if (ltl_verdict_undecided && ltl_verdict_incomplete)
-		return "a feasibility check gave no answer and a consistency cap "
-			"skipped checks";
-	if (ltl_verdict_undecided) return "a feasibility check gave no answer";
-	if (ltl_verdict_incomplete) return "a consistency cap skipped checks";
-	return std::nullopt;
-}
-
-/**
- * @brief The UNKNOWN message of an UNREALIZABLE verdict that rests on
- * @p cause; a cap's cause names the options that raise it.
- */
-inline std::string ltl_verdict_unknown_message(const std::string& cause) {
-	std::string msg = "UNKNOWN: unrealizable only because " + cause;
-	if (ltl_verdict_incomplete)
-		msg += " (--max-consistency-subsets / --max-cover-products)";
-	return msg + "; realizability could not be decided";
-}
-
-/**
- * @brief Set while the observed abstraction is built (a second solve after
- * a strategy lost against the data): the consistency constraints then
- * forbid only combinations no data satisfies, since observations tell a
- * strategy when a claim depending on the inputs can be kept.
- */
-inline thread_local bool ltl_observed_abstraction = false;
-
-/**
- * @brief Set, with ltl_observed_abstraction, while the abstraction that
- * settles an UNREALIZABLE verdict is built: an input atom reading a past
- * step then gets a present-time twin (add_input_twins).
- */
-inline thread_local bool ltl_input_twins = false;
-
-/**
- * @brief Cleared while execution solves again a formula whose algebra
- * synthesised it propositionally with a strategy that names no data (a
- * strategy over bookkeeping bits): the default path then builds the
- * abstraction and the data game, whose strategies can be played.
- */
-inline thread_local bool ltl_propositional_synthesis = true;
 
 /**
  * @brief Set while the game of a revision is built that starts from values

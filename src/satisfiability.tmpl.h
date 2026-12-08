@@ -54,9 +54,7 @@ inline size_t trace_check_decided_nodes = 0;
  * options the algebras of the pack declare (`ba_options_fingerprint`)
  * and the LTL(ABA) knobs (`ltl_verdict_budget_fingerprint`). The verdict
  * memos in this file are keyed on the formula only and drop their entries
- * when it changes. (The semantic PWR fallback lives in
- * pointwise_revision.h, which includes this header; it steers the revision,
- * not these memos.)
+ * when it changes.
  * @tparam node Tree node type.
  * @return A hash of the current values; equal values give equal hashes.
  */

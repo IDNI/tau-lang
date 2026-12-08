@@ -1008,19 +1008,11 @@ post_normalization:
 		// A CTL* witness reduction executed as a safety formula carries
 		// every tableau output and is too large to normalize, so the data
 		// game, whose provider solves one move per step, is asked first.
-		// It needs the game skeleton of the default path (no
-		// propositional shortcut) and a synthesis even when the reduction
-		// has no future operator.
+		// It needs a synthesis even when the reduction has no future
+		// operator.
 		std::optional<decltype(ltl_to_safety_formula_full<node>(spec,
 			&data_strategy, counter_route, &unrealizable))> by_game;
 		if (witness_ltl_route) {
-			struct restore_synthesis {
-				bool outer;
-				~restore_synthesis() {
-					ltl_propositional_synthesis = outer;
-				}
-			} restore{ ltl_propositional_synthesis };
-			ltl_propositional_synthesis = false;
 			auto tried = ltl_to_safety_formula_full<node>(spec,
 				&data_strategy, true, &unrealizable);
 			if (tried.has_value() && data_strategy) {
@@ -1224,7 +1216,7 @@ post_normalization:
 
 		// Cache the LTL synthesis solution (if any) for downstream
 		// introspection of the Mealy strategy. Empty for pure-safety /
-		// pure-past-LTL specs that bypassed solve_ltl_aba.
+		// pure-past-LTL specs that need no LTL synthesis.
 		i.cached_solution = ltl_sol;
 
 		// LA-N3: anchor the inner-S auxiliaries of the pure-past
@@ -4122,7 +4114,6 @@ result<typename interpreter<node>::update_plan>
 		}
 		// The data game plays the LTL reduction of a CTL* candidate;
 		// its witnesses are internal output streams of the run.
-		bool witnessed = false;
 		if (has_ctl_star_operators<node>(alt)) {
 			auto reduction_r = reduce_ctl_star_deciding<node>(alt,
 				first_free_witness(alt));
@@ -4148,7 +4139,6 @@ result<typename interpreter<node>::update_plan>
 				gctx.add_output(reduction.witnesses[i], wtype,
 					std::make_shared<vector_output_stream>());
 			}
-			witnessed = !reduction.witnesses.empty();
 			alt = reduction.ltl_formula;
 			LOG_DEBUG << "CTL* candidate reduced to LTL: " << LOG_FM(alt);
 			r.merge(std::move(reduction_r));
@@ -4163,17 +4153,8 @@ result<typename interpreter<node>::update_plan>
 		}
 		std::shared_ptr<data_game_strategy<node>> next;
 		bool unrealizable = false;
-		// As in make_interpreter, a witness reduction needs the game
-		// skeleton without the propositional shortcut.
-		auto full = [&] {
-			struct restore_t {
-				bool outer;
-				~restore_t() { ltl_propositional_synthesis = outer; }
-			} restore{ ltl_propositional_synthesis };
-			if (witnessed) ltl_propositional_synthesis = false;
-			return ltl_to_safety_formula_full<node>(rebased, &next, true,
-				&unrealizable);
-		}();
+		auto full = ltl_to_safety_formula_full<node>(rebased, &next, true,
+			&unrealizable);
 		if (full.has_value() && !next && !unrealizable) {
 			auto [safety_fm, sol, aux] = std::move(full.value());
 			// A strategy with state or with past-operator anchors
@@ -4279,15 +4260,12 @@ result<typename interpreter<node>::update_plan>
 				bool lost = false;
 				auto again = [&] {
 					struct restore_t {
-						bool warm_up, propositional;
+						bool warm_up;
 						~restore_t() {
 							ltl_skeleton_without_warm_up = warm_up;
-							ltl_propositional_synthesis = propositional;
 						}
-					} restore{ ltl_skeleton_without_warm_up,
-						ltl_propositional_synthesis };
+					} restore{ ltl_skeleton_without_warm_up };
 					ltl_skeleton_without_warm_up = true;
-					if (witnessed) ltl_propositional_synthesis = false;
 					return ltl_to_safety_formula_full<node>(rebased,
 						&continuous, true, &lost);
 				}();

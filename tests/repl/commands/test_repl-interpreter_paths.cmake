@@ -167,13 +167,13 @@ add_multiline_repl_test(interpreter_paths-data_game_update_output_file_cannot_op
 	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o5[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt hostfs)
 
-# Under a node cap the game leaves the revision with bv[4] arithmetic
-# undecided, and another decider's strategy starts at step 0, which a
-# revision does not replay: no update, and o1 keeps alternating.
-add_multiline_repl_test(interpreter_paths-data_game_revision_undecided_under_node_cap
-	"the updated specification could not be decided; no update was performed.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n"
-	STDIN "set ltl-data-game-max-nodes 128\\nrun 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4].\\nF.\\nF.\\nq\\nq\\n"
-	REQUIRES ltlsynt)
+# A small node cap does not leave the revision with bv[4] arithmetic
+# undecided: the update runs, o4 shifted left is 8 and o5 makes the
+# maximum 15.
+add_multiline_repl_test(interpreter_paths-data_game_revision_decided_under_node_cap
+	"Updated specification[^\n]*\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := (4|12)\n.*o5\\[3\\] := 15\n.*o1\\[4\\] := 0\n"
+	STDIN "set ltl-data-game-max-nodes 128\\nrun 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4].\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
+	FAIL_REGEX "Error|no update was performed" REQUIRES ltlsynt)
 
 # --- revisions of a compositional run ------------------------------------------------
 # The second revision reads o2 two steps back, before the first revised
@@ -266,15 +266,9 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_reads_new_input
 	STDIN "run 6 steps (always u[t] = i1[t] && o1[t]:bv[2] != o1[t-1]:bv[2]) && (sometimes o2[t]:bv[2] = {1}:bv[2]).\\nF.\\nF.\\nalways o2[t]:bv[2] = i2[t]:bv[2].\\nF.\\n{2}:bv[2]\\nF.\\n{2}:bv[2]\\nq\\nq\\n"
 	REQUIRES ltlsynt)
 
-# Under a node cap the strategy runs as a two-state Mealy safety encoding,
-# whose revision restarts the lookback window of the revised specification
-# (README, pointwise revision): its clause looks back one step, so o4 is free
-# at step 2 and the clause holds again from step 3, o1 alternating and o4 = 1.
-add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
-	"Updated specification[^\n]*\n.*o4\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n|Updated specification[^\n]*\n.*o4\\[2\\] := 0\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
-	STDIN "set ltl-data-game-max-nodes 16\\nrun 6 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	REQUIRES ltlsynt)
-# the same restart in a safety run: o1[3] and o4[3] are free, step 4 holds
+# A revision restarts the lookback window of the revised specification
+# (README, pointwise revision). In a safety run o1[3] and o4[3] are free,
+# and step 4 holds.
 add_multiline_repl_test(interpreter_paths-safety_revision_restarts_its_lookback
 	"Updated specification.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
 	STDIN "run 6 steps always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1].\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")

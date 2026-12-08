@@ -84,11 +84,17 @@ add_data_game_run_test(memo_cap_keeps_the_moves
 	"o1\\[0\\] := (4|12)\n.*o2\\[0\\] := [23]\n.*o3\\[0\\] := 0\n.*o4\\[0\\] := 15"
 	"unrealizable|no strategy|not executable")
 # circuits that outgrow the node cap leave the game on codes undecided, and
-# another decider gives the verdict
+# the game over formulas gives the verdict
 add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 	"set ltl-data-game-max-nodes 16. realizable (sometimes (o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4]) && (always o5[t]:bv[4] = o5[t-1]:bv[4])."
-	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
-	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
+	"\\[ltl_aba\\] REALIZABLE \\(data game\\)\n" NO_TRACE
+	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
+# An atom the normalizer cannot decide leaves the data game undecided: the
+# verdict is UNKNOWN, not a guess.
+add_repl_test(ltl_data_game-undecided_atom_is_unknown
+	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) != i1[t]:bv[8])"
+	"UNKNOWN" FLAGS -c false NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt bv)
 
 # An sbf stream read only against constants takes the classes of the
 # comparisons as codes: o1 meets its goal below X at step 0, and o2 is Y
@@ -122,12 +128,12 @@ add_repl_test(ltl_data_game-formula_regions_decide
 	"REALIZABLE \\(data game\\)" NO_TRACE
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
-# a formula fixpoint capped at one round leaves the game undecided, and
-# another decider gives the verdict
-add_repl_test(ltl_data_game-fixpoint_round_cap_leaves_the_formula_game
+# a formula fixpoint capped at one round leaves the game undecided, and no
+# other route decides
+add_repl_test(ltl_data_game-fixpoint_round_cap_is_unknown
 	"set ltl-data-fixpoint-rounds 1. realizable ${DG_FORMULA_SPEC}."
-	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
-	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
+	"UNKNOWN" NO_TRACE
+	FAIL_REGEX "REALIZABLE|: [TF]\n" REQUIRES ltlsynt)
 
 # A revision whose game is won from the values already played starts from
 # them: from the revision step on o1 keeps alternating, never 0. The widened
@@ -171,8 +177,8 @@ add_repl_test(ltl_data_game-complementary_atoms_meet_the_goal
 	"\\] REALIZABLE \\(data game\\)\n.*: T" NO_TRACE
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
 
-# A game the data game cannot read leaves it undecided, and the abstraction
-# decides: an acceptance that is no parity condition, a state with two
+# A game the data game cannot read leaves it undecided, and the verdict is
+# UNKNOWN: an acceptance that is no parity condition, a state with two
 # colours, a start state the system owns, an environment label over an
 # output, a label over a prop outside the AP table, and one that does not
 # parse (tests/repl/stubs/odd_ltlsynt).
@@ -180,7 +186,7 @@ if(NOT WIN32)
 	foreach(_game streett multi env_start foreign ap_index bad_label)
 		add_raw_repl_test(ltl_data_game-unreadable_game_${_game}
 			"TAU_STUB_LTLSYNT=${_game} TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
-			"\\[ltl_aba\\] REALIZABLE\n.*: T"
-			FAIL_REGEX "REALIZABLE \\(data game\\)|Error|Aborted|core dumped" REQUIRES ltlsynt)
+			"UNKNOWN"
+			FAIL_REGEX "%[0-9]+: [TF]|Aborted|core dumped" REQUIRES ltlsynt)
 	endforeach()
 endif()

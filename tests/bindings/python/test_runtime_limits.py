@@ -14,18 +14,16 @@ COUNT_SETTERS = (
 	"set_max_probe_steps", "set_max_rewrite_rounds",
 	"set_max_simplify_rounds", "set_gc_min_size", "set_tref_budget",
 	"set_tref_budget_soft_percent", "set_spec_size_warn",
-	"set_max_revision_alts", "set_max_consistency_subsets",
-	"set_cache_bound", "set_max_cover_products", "set_max_constant_size",
+	"set_max_revision_alts",
+	"set_cache_bound", "set_max_constant_size",
 	"set_ltl_qe_max_vars",
 	"set_ltl_hoa_max_states", "set_ltl_ctl_star_tableau_max_states",
-	"set_ltl_guard_max_cubes", "set_ltl_max_refinement_rounds",
+	"set_ltl_guard_max_cubes",
 	"set_ltl_data_fixpoint_rounds", "set_ltl_self_check_steps",
 	"set_ltl_strategy_max_states", "set_ltl_fixed_step_split_max_bits",
-	"set_ltl_max_game_aps",
-	"set_ltl_window_max_paths",
 	"set_ltl_closed_regions_timeout", "set_ba_decision_pins",
 	"set_ltl_data_game_max_nodes", "set_ltl_data_game_max_memo",
-	"set_ltl_data_game_max_combinations", "set_ltl_max_observations",
+	"set_ltl_data_game_max_combinations",
 	"set_ltl_mealy_max_states", "set_ltl_mealy_max_edges",
 	"set_compile_max_table_edges", "set_compile_build_timeout",
 	"set_bf_dependence_max_nodes", "set_max_blast_reentry_depth",
@@ -37,21 +35,19 @@ COUNT_DEFAULTS = {
 	"set_lgrs_max_vars": 8, "set_max_fixpoint_steps": 500,
 	"set_max_flag_search_steps": 500, "set_max_probe_steps": 10000,
 	"set_gc_min_size": 256, "set_tref_budget_soft_percent": 75,
-	"set_max_consistency_subsets": 4096, "set_cache_bound": 4096,
-	"set_max_cover_products": 256, "set_max_constant_size": 2000,
+	"set_cache_bound": 4096, "set_max_constant_size": 2000,
 	"set_ltl_hoa_max_states": 4194304,
 	"set_ltl_ctl_star_tableau_max_states": 64,
-	"set_ltl_guard_max_cubes": 512, "set_ltl_max_refinement_rounds": 64,
+	"set_ltl_guard_max_cubes": 512,
 	"set_ltl_data_fixpoint_rounds": 64, "set_ltl_self_check_steps": 64,
 	"set_ltl_strategy_max_states": 0,
 	"set_ltl_fixed_step_split_max_bits": 2,
-	"set_ltl_max_game_aps": 30,
-	"set_ltl_window_max_paths": 4096, "set_ba_decision_pins": 4096,
+	"set_ba_decision_pins": 4096,
 	"set_ltl_closed_regions_timeout": 20,
 	"set_ltl_data_game_max_nodes": 8388608,
 	"set_ltl_data_game_max_memo": 33554432,
 	"set_ltl_data_game_max_combinations": 4096,
-	"set_ltl_max_observations": 8, "set_ltl_mealy_max_states": 4096,
+	"set_ltl_mealy_max_states": 4096,
 	"set_ltl_mealy_max_edges": 65536, "set_compile_max_table_edges": 400,
 	"set_compile_build_timeout": 3600,
 	"set_bf_dependence_max_nodes": 65536,
@@ -60,7 +56,6 @@ COUNT_DEFAULTS = {
 
 FLAG_SETTERS = {
 	"set_preprocessing": True, "set_ba_component_factoring": True,
-	"set_pwr_semantic_fallback": False,
 	"set_step_definitional_propagation": True,
 }
 
@@ -89,10 +84,6 @@ def test_every_setter_takes_a_value():
 	assert tau.get_ltl_timeout_sec() == 30
 	tau.set_ltl_timeout_sec(-1)
 	assert tau.get_ltl_timeout_sec() == 60
-	tau.set_ltl_algorithm("B")
-	assert tau.get_ltl_algorithm() == "B"
-	tau.set_ltl_algorithm("")
-	assert tau.get_ltl_algorithm() == "auto"
 	assert tau.get_ltl_parameters() == "existential"
 	assert tau.set_ltl_parameters("universal")
 	assert tau.get_ltl_parameters() == "universal"

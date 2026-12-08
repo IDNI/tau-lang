@@ -943,11 +943,12 @@ TEST_SUITE("[PWR-R6: satisfiability memoisation]") {
 			"once; a repeated revision spawns none under "
 			"TAU_CACHE" * doctest::skip(!ltlsynt_available())) {
 		// s ∧ u is UNSAT at every discharge combination (invariants
-		// o1=0 vs o1=1 conflict, commitments force o1 both ways), so
+		// o1=0 vs o1!=0 conflict, commitments force o1 both ways), so
 		// the revision runs the full recursion instead of returning
-		// at the Step 1 vacuity check.
+		// at the Step 1 vacuity check. Each stream has one atom, so
+		// ltlsynt decides every query and the count sees each run.
 		tref s = spec_main("(o1[t] = 0) until ((o1[t] = 0) && (o2[t] = 1)).");
-		tref u = spec_main("(o1[t] = 1) until ((o1[t] = 1) && (o2[t] = 0)).");
+		tref u = spec_main("(o1[t] != 0) until ((o1[t] != 0) && (o2[t] != 1)).");
 		REQUIRE(s != nullptr);
 		REQUIRE(u != nullptr);
 
@@ -1129,14 +1130,11 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 		}
 	}
 
-	TEST_CASE("[PWR-RC-10] the semantic fallback leaves a sound revision"
+	// The fast revision of a conflicting clause stays sound: realizable,
+	// and it keeps the update.
+	TEST_CASE("[PWR-RC-10] a conflicting clause leaves a sound revision"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		struct fallback_guard {
-			bool saved = pwr_semantic_fallback;
-			~fallback_guard() { pwr_semantic_fallback = saved; }
-		} guard;
-		pwr_semantic_fallback = true;
 		tref s = spec_main("(o1[t] = 0) until (o2[t] = 0).");
 		tref u = spec_main("(o1[t] = 1) release (o2[t] = 1).");
 		tref res = revision_value(s, u);

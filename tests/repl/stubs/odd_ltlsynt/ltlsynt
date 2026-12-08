@@ -2,8 +2,6 @@
 # Test stub standing in for Spot's ltlsynt. TAU_STUB_LTLSYNT names what it
 # answers that real ltlsynt never does; every other call goes to the real
 # ltlsynt, the next one on PATH.
-#   d_unrealizable      UNREALIZABLE for a strategy whose outputs are d_
-#                       props only (Algorithm D's strategy call)
 #   aiger_no_circuit    for `--aiger`, a verified text that is no circuit
 #   aiger_truncated     for `--aiger`, a verified circuit cut short
 #   aiger_unverified    for `--aiger`, a circuit without its verification
@@ -27,7 +25,6 @@
 #   lying_input  a game over the input p0 and the outputs p1 and p2 that
 #              the system wins with p1 false and p2 true, whatever p0 is
 game=no
-d_outs=no
 aiger=no
 verify=no
 algo=no
@@ -37,14 +34,8 @@ for a in "$@"; do
 		--aiger) aiger=yes ;;
 		--verify) verify=yes ;;
 		--algo=*) algo=yes ;;
-		--outs=d_*) case "$a" in *,[!d]*) ;; *) d_outs=yes ;; esac ;;
 	esac
 done
-if [ "$TAU_STUB_LTLSYNT" = d_unrealizable ] && [ $game = no ] \
-	&& [ $d_outs = yes ]; then
-	echo UNREALIZABLE
-	exit 1
-fi
 if [ $game = no ] && [ $aiger = no ]; then
 	wrong=no
 	case "$TAU_STUB_LTLSYNT" in

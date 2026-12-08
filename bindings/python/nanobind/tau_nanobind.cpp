@@ -298,19 +298,9 @@ NB_MODULE(tau, m) {
 		{ "set_max_revision_alts", &tau_api::set_max_revision_alts,
 			"Revision alternatives kept per specification part "
 			"(--max-revision-alts); 0 = unlimited." },
-		{ "set_max_consistency_subsets",
-			&tau_api::set_max_consistency_subsets,
-			"k-ary consistency subset checks per atom group in "
-			"LTL(ABA) synthesis (--max-consistency-subsets); "
-			"default TAU_MAX_CONSISTENCY_SUBSETS or 4096, "
-			"0 = unlimited." },
 		{ "set_cache_bound", &tau_api::set_cache_bound,
 			"Bound of the string-keyed synthesis caches "
 			"(--cache-bound); default 4096, 0 = unbounded." },
-		{ "set_max_cover_products", &tau_api::set_max_cover_products,
-			"The ABA oracle's mixed-type coverage expansion "
-			"(--max-cover-products); default "
-			"TAU_MAX_COVER_PRODUCTS or 256, 0 = unlimited." },
 		{ "set_max_constant_size", &tau_api::set_max_constant_size,
 			"Largest region of fresh values, in tree nodes, a run "
 			"keeps across steps (--max-constant-size); default 2000, "
@@ -329,13 +319,13 @@ NB_MODULE(tau, m) {
 			"default 64, 0 = unlimited." },
 		{ "set_ltl_guard_max_cubes",
 			&tau_api::set_ltl_guard_max_cubes,
-			"DNF cubes a HOA guard may expand into in the Algorithm "
-			"D game (--ltl-guard-max-cubes); 0 = unlimited." },
-		{ "set_ltl_max_refinement_rounds",
-			&tau_api::set_ltl_max_refinement_rounds,
-			"ABA-oracle refinement rounds of a realizability check "
-			"(--ltl-refinement-rounds); the cap answers UNKNOWN. "
-			"0 = unlimited." },
+			"DNF cubes a HOA guard may expand into where a guard is "
+			"split into cubes (--ltl-guard-max-cubes); 0 = unlimited." },
+		{ "set_ltl_data_fixpoint_rounds",
+			&tau_api::set_ltl_data_fixpoint_rounds,
+			"Rounds of one fixpoint of a data game over formulas "
+			"(--ltl-data-fixpoint-rounds); the cap answers UNKNOWN. "
+			"Default 64, at most 4096, 0 = 4096." },
 		{ "set_ltl_self_check_steps",
 			&tau_api::set_ltl_self_check_steps,
 			"Steps of the run that checks a realizable verdict of the "
@@ -353,21 +343,6 @@ NB_MODULE(tau, m) {
 			"step t under since or trigger, is split into its values "
 			"(--ltl-fixed-step-split-max-bits); a wider one answers "
 			"UNKNOWN. Default 2, 0 = never split, at most 16." },
-		{ "set_ltl_max_game_aps",
-			&tau_api::set_ltl_max_game_aps,
-			"Most atomic propositions of the product game of "
-			"Algorithm D (--ltl-max-game-aps); a larger game answers "
-			"UNKNOWN. Default 30, at most 30, 0 = 30." },
-		{ "set_ltl_data_fixpoint_rounds",
-			&tau_api::set_ltl_data_fixpoint_rounds,
-			"Rounds of one data fixpoint: a strategy checked against "
-			"the data, a data game over formulas "
-			"(--ltl-data-fixpoint-rounds); the cap answers UNKNOWN. "
-			"Default 64, at most 4096, 0 = 4096." },
-		{ "set_ltl_window_max_paths",
-			&tau_api::set_ltl_window_max_paths,
-			"Strategy paths the multi-step window oracle examines "
-			"per check (--ltl-window-max-paths); 0 = unlimited." },
 		{ "set_ltl_closed_regions_timeout",
 			&tau_api::set_ltl_closed_regions_timeout,
 			"Seconds the data game may spend on regions that keep "
@@ -390,12 +365,6 @@ NB_MODULE(tau, m) {
 			"comparison its circuits do not encode "
 			"(--ltl-data-game-max-combinations); default 4096, "
 			"0 = unlimited." },
-		{ "set_ltl_max_observations",
-			&tau_api::set_ltl_max_observations,
-			"Observation props whose impossible joint values the "
-			"synthesis skeleton assumes away "
-			"(--ltl-max-observations); default 8, at most 30, "
-			"0 = 30." },
 		{ "set_ltl_mealy_max_states",
 			&tau_api::set_ltl_mealy_max_states,
 			"States of the Mealy view a data-game strategy is played "
@@ -448,8 +417,6 @@ NB_MODULE(tau, m) {
 		"The gc growth factor in force.");
 	m.def("get_ltl_timeout_sec", &tau_api::get_ltl_timeout_sec,
 		"The ltlsynt watchdog in seconds in force; 0 = off.");
-	m.def("get_ltl_algorithm", &tau_api::get_ltl_algorithm,
-		"The omcat synthesis algorithm in force: A, B, D or auto.");
 	m.def("get_ltl_parameters", &tau_api::get_ltl_parameters,
 		"The reading of the parameters of a program-set expression in "
 		"force: existential or universal.");
@@ -471,10 +438,6 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ba_component_factoring,
 			"Decide tau-algebra constants per support component "
 			"(--ba-component-factoring)." },
-		{ "set_pwr_semantic_fallback",
-			&tau_api::set_pwr_semantic_fallback,
-			"Semantic fallback of the temporal pointwise revision "
-			"(--pwr-semantic); off by default." },
 		{ "set_ltl_compositional",
 			&tau_api::set_ltl_compositional,
 			"Decide and run the parts of a conjunction that share no "
@@ -505,9 +468,6 @@ NB_MODULE(tau, m) {
 		"seconds"_a, "Wall-clock cap on each ltlsynt call and each data game "
 		"(--ltl-timeout); 0 disables the watchdog, a negative value "
 		"restores the default 60.");
-	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
-		"algorithm"_a, "Omcat synthesis algorithm: A, B, D or auto "
-		"(--ltl-alg); the empty string reads as auto.");
 	m.def("set_ltl_parameters",
 		[](const std::string& reading) {
 			raise_if_init_failed();

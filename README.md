@@ -59,9 +59,7 @@
 	5. [AI Assistant](#ai-assistant)
 8. [Developer infrastructure for ω-categorical synthesis](#developer-infrastructure-for-ω-categorical-synthesis)
 	1. [Core synthesis algorithms](#core-synthesis-algorithms)
-	2. [Type enumeration (ω-categorical theories)](#type-enumeration-ω-categorical-theories)
-	3. [Supporting infrastructure](#supporting-infrastructure)
-	4. [Algorithm A/B soundness rule](#algorithm-ab-soundness-rule)
+	2. [Supporting infrastructure](#supporting-infrastructure)
 9. [The C++ API and language bindings](#the-c-api-and-language-bindings)
 10. [The Theory behind the Tau Language](#the-theory-behind-the-tau-language)
 11. [Known issues](#known-issues)
@@ -509,10 +507,7 @@ only when `realizable` would answer F; when realizability is undecided the
 message says UNKNOWN and names the budget or the reason that stopped it.
 The global options, the budgets among them, are given before the verb
 (`tau --ltl-timeout 120 compile spec.tau`).  A spec `run` cannot execute is
-refused the same way.  An Algorithm-B verdict over the `qlt` type (see the
-synthesis algorithms below), whose strategy is over bookkeeping bits rather
-than the data, is not such a spec: `run` and `tau compile` solve it again by
-the default path and play the strategy of its abstraction or data game.
+refused the same way.
 
 Full worked example: `examples/reactive_program/` (the `Makefile` runs
 `tau compile`; its `main.cpp` documents the shape of the emitted
@@ -1024,8 +1019,8 @@ realizable when the system can always reach a step where the trace read so
 far meets it. Spot's `ltlfilt --from-ltlf` gives the LTL formula ltlsynt
 decides: an output `__alive` holds up to the last step, and the temporal
 operators read only the steps where it holds. The constraints tau adds to the
-propositional skeleton (between atoms, between the steps of a stream, the
-testers of `S` and `T`) hold on every step.
+propositional skeleton (the testers of `S` and `T`, the step guards of the
+warm-ups) hold on every step.
 
 A clause that reads a lookback starts at that step, and the trace may end
 before it. The clause then holds when it holds past the end of the trace: an
@@ -1054,8 +1049,7 @@ reading and is refused too.
 
 #### Strategy verification
 
-A strategy ltlsynt returns is one Tau runs, and one a decision over data
-relies on. Spot 2.16 can return a wrong one: for some formulas its default
+A strategy ltlsynt returns is one Tau runs. Spot 2.16 can return a wrong one: for some formulas its default
 construction answers REALIZABLE, which is right, with a strategy that does
 not satisfy the formula. With `ltl-verify-strategy true` Tau checks each
 strategy against the formula it asked for: no run of the strategy may
@@ -1093,9 +1087,12 @@ that ltlsynt did not find.
 
 ### Realizability algorithm
 
-LTL(ABA) realizability uses an oracle-assisted synthesis algorithm. The steps
-are numbered by what each builds on, not by when it runs: the data game of
-step 6 runs before steps 4 and 5 whenever its regions are codes of values.
+LTL(ABA) realizability is decided on a propositional skeleton of the formula
+and a game played on the data. A safety formula, one `always` clause with
+no temporal operator that makes it a game, is decided by the Tau fixpoints
+alone, without the steps below. A formula without inputs is realizable
+exactly when it is satisfiable, since the system then chooses the whole
+trace, so one the steps below leave undecided is decided by `sat`.
 
 1. **Data atoms** — the propositions of the skeleton — are extracted from the
    formula. What one stands for is the option `ltl-propositions`:
@@ -1111,42 +1108,29 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    - `subformulas`: every data subformula, never split.
    - `atoms`: every comparison over a stream.
 
-   One proposition per data subformula leaves the data to the data game and
-   the oracle, and gives `ltlsynt` fewer propositions; splitting keeps the
+   One proposition per data subformula leaves the data to the data game,
+   and gives `ltlsynt` fewer propositions; splitting keeps the
    formula from hiding a comparison another part of it reads.
 2. Each data atom is replaced by a propositional variable `d_i`; the result is a
    pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}). The atoms of one type
    over the same streams that equal or complement one another share one
    variable, each read as it or its negation: over `bv[1]`, `x = 0` and
    `x != 1` are `¬d_i` for the `d_i` of `x = 1`.
-3. For `qlt` specifications only (Algorithms A, B and D), a type enumeration
-   over the named constants in the formula (T₁ for output
-   memory, T₂ for (memory, input) pairs) builds a propositional formula that
-   encodes which (memory-type, data-pattern) triples are feasible.  The formula
-   also adds input propositions (P-bits) that expose the current input's T₁ type
-   to the synthesizer, enabling type-aware strategies.
-4. Spot's `ltlsynt` decides realizability of the propositional formula and
-   extracts a winning Mealy strategy automaton (HOA format).
-5. The **ABA oracle** (tau-lang's own quantifier-elimination engine) checks
-   the strategy against the data. Each transition, and each window of
-   consecutive transitions as deep as the deepest lookback, must have data
-   satisfying its guards; a transition or path without such data is blocked
-   and `ltlsynt` runs again. The strategy is then played against the data
-   itself: at every step the environment picks the inputs after the history
-   is fixed, and the system must pick outputs that satisfy the guard it
-   takes (`∀i. ∃o. guard`, iterated to a fixpoint over the last values of
-   every stream). A losing strategy that takes a path no data realizes,
-   however long, gets that path blocked. Any other loss comes from a claim
-   the environment or the history decides: the formula is then solved again
-   with every claim that cannot always be kept observed by a new input
-   proposition (whether the data lets the system keep it now), and only
-   combinations no data satisfies forbidden. That abstraction gives the
-   environment choices the data may not allow, so it answers REALIZABLE
-   when its strategy wins against the data and UNKNOWN otherwise.
-6. The **data game** decides exactly. `ltlsynt --print-game-hoa` prints
-   the parity game of the skeleton of (2), without any constraint the
-   later steps add (`--algo=acd`, or `--algo=sd` when ACD states the
-   condition in another form), and that game is played on the data: at every step the
+3. When the skeleton has no data atom, or its propositions are independent
+   (each atom compares its own stream, at the current step, with a
+   constant, the atom holds for some value of the stream and fails for
+   another, and the skeleton has no step counter or step guard), every
+   valuation of the propositions is the image of some data, step by step.
+   No point of `qlt` equals the interval `{[0,1]}`, so an atom
+   `o[t]:qlt = {[0,1]}:qlt` is no independent proposition, and the data
+   game decides it.
+   Spot's `ltlsynt` then decides the skeleton, and its verdict is the
+   answer; it also extracts a winning Mealy strategy automaton (HOA
+   format).
+4. Otherwise the **data game** decides. `ltlsynt --print-game-hoa` prints
+   the parity game of the skeleton of (2) (`--algo=acd`, or `--algo=sd`
+   when ACD states the condition in another form), and that game is played
+   on the data: at every step the
    environment picks the inputs after the history is fixed, the system
    then picks the outputs, and each atom of a move is read on those
    values. The winning regions are sets of histories (the last values of
@@ -1170,23 +1154,23 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    distinct comparisons (`o2[t]:sbf = {X}:sbf`: a code stands for one
    satisfiable valuation of those comparisons, its *class*, and an output
    takes any value of its class), a region is a BDD over codes of those
-   values and the game runs before (4) and (5); otherwise, or when the nodes
-   the regions still need outgrow its node limit (nodes no region needs any
-   more are freed as the table fills), a region is a formula whose
-   quantifiers the normalizer eliminates, and the game settles an
-   UNREALIZABLE or UNKNOWN answer of (4) and (5). When a quantifier stays
-   and every stream is of one bitvector type, the game is played once more
+   values; otherwise, or when the nodes the regions still need outgrow its
+   node limit (nodes no region needs any more are freed as the table
+   fills), a region is a formula whose quantifiers the normalizer
+   eliminates. When a quantifier stays and every stream is of one
+   bitvector type, the game is played once more
    on formulas that keep their quantifiers, each region decided whole on
    the bits of its values or by the solver, all of them within
    `--ltl-closed-regions-timeout` (20 seconds, each question at most a
    quarter of it); such a game gives a verdict but no strategy to `run`. The steps before step 0
    are played like any other step, their inputs by the environment and
-   their outputs by the system. The game answers UNKNOWN only when a
-   quantifier cannot be eliminated or decided, or a fixpoint reaches the
-   `ltl-data-fixpoint-rounds` cap; (4) and (5) then keep their answer.
+   their outputs by the system. The game is undecided, and the answer
+   UNKNOWN, only when a quantifier cannot be eliminated or decided, a
+   fixpoint reaches the `ltl-data-fixpoint-rounds` cap, or a limit of the
+   game is reached.
 
-A formula is **realizable** iff its data game is won; where that game is
-undecided, iff (4) succeeds and the strategy wins in (5).
+A formula is **realizable** iff Spot finds its skeleton realizable in (3),
+and otherwise iff its data game is won.
 
 **Execution (`run`)** plays the strategy of the procedure that decided the
 formula. When the data game decides it, Zielonka's algorithm also yields a
@@ -1235,18 +1219,17 @@ of its own, as the revised specification of any run does (see [Pointwise
 revision](#pointwise-revision)).
 When the game shows that the running `sometimes` goals cannot be met along
 the update, they give way to it. A revised specification whose strategy
-another procedure gives as a safety formula (a `qlt` update such as
-`always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
-and which the game does not decide, runs as that formula from the revision
+Spot gives on its skeleton in (3) (an update such as
+`always o1[t]:qlt = {5}:qlt`), and which the game does not decide, runs as that formula from the revision
 step on, unless the strategy has more than one state. The revision is
 refused when the game shows that no strategy keeps the revised
 specification ("unsat"), or when nothing decides it ("could not be
 decided").
-Otherwise `run` executes the strategy of (4) and (5), as a safety formula
-(below). A specification whose `always` part reads a fixed step, such as
-`o2[0] = 0`, and which the step-by-step pipeline cannot execute, runs
-through that strategy as well: the step counter of the realizability check
-carries the fixed steps. LTL formulas need the external tool `ltlsynt`
+When Spot decides the skeleton in (3), `run` executes Spot's strategy as a
+safety formula (below). A specification whose `always` part reads a fixed
+step, such as `o2[0] = 0`, and which the step-by-step pipeline cannot
+execute, runs through the strategy of its realizability check as well: the
+step counter of the skeleton carries the fixed steps. LTL formulas need the external tool `ltlsynt`
 (part of Spot ≥ 2.16). Tau looks for it in the `spot-bin` directory, then in
 the Spot folder of an installed package, which ships its own copy, then on the
 `PATH`. The first one found is used, so the packaged `ltlsynt` is used even
@@ -1266,58 +1249,11 @@ defect; otherwise configure builds the patched Spot 2.16.3 and the build uses
 it through `spot-bin`. With an unpatched `ltlsynt`, `set ltl-synth-algo acd`
 avoids the faulty construction and `set ltl-decompose no` the decomposition.
 
-#### Synthesis algorithms
-
-The algorithms below are the `qlt` plugin's propositional synthesis, tried
-first for a formula whose atoms are all `qlt` comparisons that its order types
-encode (the T₃ fragment below). A formula outside it, and a formula over any
-other algebra, goes to the default abstraction and the data game described
-above. The `qlt` paths are:
-
-| Algorithm | `TAU_LTL_ALG` | Description |
-|-----------|--------------|-------------|
-| **Algorithm B** (default for input-bearing `qlt`) | unset or `B` | Adds `⌈log₂\|T₂\|⌉` *input* propositions (P-bits) binary-encoding the T₂ type σ = (pos_m, pos_x, rel_mx). The strategy observes the current input's T₁ type, making it sound for formulas with input variables (e.g. `G(o1 > i1)`). Formula structure: `(Φ_I ∧ Ψ_I) → (Φ_O^R ∧ Φ_δ ∧ φ*)` where Φ_I/Ψ_I are env assumptions about P-bits. |
-| **Algorithm A** | automatic for pure-output formulas, or `A` for pure-output formulas | Uses only R-bits for memory type with no input propositions. Fast for pure-output formulas. When input variables are present, Algorithm A is intentionally bypassed because it cannot observe the environment's T₁ type. |
-| **Algorithm D** | `D` | Output-only direct parity-game construction. Builds the propositional synthesis game for φ*(D_i) via `ltlsynt --print-game-hoa`, then solves the data product game (synthesis game × T₁) using Zielonka's recursive attractor solver. D-patterns are decoded by AP name (`d_i`), not by HOA AP order. A formula it does not apply to (input variables, several outputs, an atom outside T₃) goes to the default abstraction, not to Algorithm B. |
-
-Algorithm B is the default for formulas over the `qlt` type that contain input
-variables. Pure-output `qlt` formulas route to Algorithm A because no P-bits are
-needed. Algorithm D is selected by `ltl-alg` set to `D` (`TAU_LTL_ALG=D`), but stays output-only.
-The algorithm picker follows the same soundness rule: A and D are excluded when
-input variables are present.
-
-Before Algorithm B, a fast path asks whether constant outputs win. For each
-choice of one T₁ position per output (at most `qlt-const-output-max`
-choices), every comparison of outputs alone is evaluated at those positions,
-every comparison that reads an input stays a proposition, and `ltlfilt -r`
-checks whether the formula that results is a tautology. A proposition that
-stands for a data subformula (see `ltl-propositions`) is written out with its
-Boolean structure, so a constant output that makes a whole subformula hold
-for every input is found too. The first choice that works gives the strategy
-`always (o1[t] = c1 && …)`, which `run`, `gen` and `compile` play as it is:
-
-```
-tau> ltl G(F((o1[t]:qlt > {0}:qlt && o1[t]:qlt < {2}:qlt) || i1[t]:qlt > {3}:qlt)).
-...
-Safety formula: always o1[t]:qlt = { 1 }:qlt
-REALIZABLE
-```
-
-A, B and D all run on the T₃ = (memory, input, output) types, which hold one
-input slot, one output slot and one lookback-1 output slot. A formula they
-cannot represent takes the default ABA-oracle path instead: two or more input
-streams, a stream of unknown direction (the declaration decides the direction,
-not the first letter of the name), a positional atom such as `o1[2]`, an input
-read with lookback, a comparison of two streams where a side is more than the
-bare stream (`(o1 | {9}) = i1`), a comparison with a named endpoint
-(`o1 > {a}`), and a constant with no `long long` rational in a type next to it
-(`o1 > {9223372036854775807}`). One such comparison is enough, also inside a
-data subformula whose other comparisons the types decide: every type has to
-decide every proposition.
+#### Synthesis options
 
 **Synthesis timeout**: by default, `ltlsynt` gets 60 seconds to solve the
-propositional skeleton, and the data game tau solves after it gets 60 seconds
-more; a game that does not end in time answers UNKNOWN. The option
+propositional skeleton or print its game, and the data game tau solves after
+it gets 60 seconds more; a game that does not end in time answers UNKNOWN. The option
 `ltl-timeout` sets the limit, and `0` disables it. Give it as `--ltl-timeout 120`, as `set ltl-timeout 120` in the
 REPL, or as the environment variable `TAU_LTL_TIMEOUT`:
 
@@ -1332,26 +1268,20 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 |--------|---------|-------------|
 | `ltl-timeout` | 60 | Wall-clock limit in seconds for each `ltlsynt` call and each data game (0 = no limit). |
 | `ltl-qe-max-vars` | 2 | Free-variable cap for the omcat (`qlt`) existential quantifier-elimination fast path (0 = off). Values above 2 enable a fast path that is not sound. Keep the default. |
-| `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
 | `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
-| `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
-| `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
+| `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into where a guard is split into cubes, such as the generated program (0 = unlimited). A guard beyond it is refused. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
-| `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
-| `ltl-window-max-paths` | 4096 | Strategy paths the multi-step window oracle examines per check (0 = unlimited). A hit cap gives UNKNOWN. |
+| `ltl-data-fixpoint-rounds` | 64 | Rounds of one fixpoint of a data game over formulas. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
 | `ltl-closed-regions-timeout` | 20 | Seconds the data game may spend on regions that keep their quantifiers, all their questions together, each question at most a quarter of it (0 = no such attempt). Past either bound that attempt is undecided. |
 | `ltl-data-game-max-nodes` | 8388608 (2^23) | Live nodes of the BDD a data game over codes builds (0 = unlimited). A full table leaves the game undecided. 2^23 nodes and their tables take about 1 GB. |
 | `ltl-data-game-max-memo` | 33554432 (2^25) | Operation memo entries of the same BDD (0 = unlimited). A memo that reaches the cap is emptied. This costs recomputation, never a verdict. |
-| `max-consistency-subsets` | 4096 | k-ary consistency subset checks per proposition group in LTL(ABA) synthesis (0 = unlimited). A fired cap keeps a REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN. |
-| `max-cover-products` | 256 | Literal products the ABA oracle's mixed-type coverage check may expand (0 = unlimited). Beyond it the syntactic verdict stands. |
 | `ltl-data-game-max-combinations` | 4096 | Value combinations the data game tabulates for one comparison its circuits do not encode (0 = unlimited). Past it the comparison has no code, and the game falls back to formula regions or is undecided. |
-| `ltl-max-observations` | 8 | Observation props whose impossible joint values the synthesis skeleton assumes away, at 3^n feasibility checks. Beyond it nothing is assumed, which leaves the environment moves no data produces. At most 30, and 0 means 30. |
 | `ltl-mealy-max-states` | 4096 | States of the Mealy view a data-game strategy is played through. Past it the moves are played directly (0 = no view). |
 | `ltl-mealy-max-edges` | 65536 | Edges of that Mealy view (0 = no view). |
 | `ltl-ctl-star-tableau-max-states` | 64 | States of the tableau that decides a CTL\* `E` asked at several steps (0 = unlimited). Past it the witness paths share one set of directions, and an unrealizable answer is UNKNOWN. |
-| `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt`, not from an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead, such as an ltlsynt older than Spot 2.16. |
+| `ltl-witness` | off | On UNREALIZABLE, print an environment counter-strategy (HOA) to stderr. This works only when the UNREAL verdict comes from `ltlsynt` on independent propositions, not from the data game or an earlier rejection in tau. When ltlsynt does not solve the counter-strategy game, a `none:` line gives the reason instead, such as an ltlsynt older than Spot 2.16. |
 | `ltl-export-strategy` | _empty_ | `hoa` prints the winning-strategy HOA to stderr. `dot` prints Graphviz dot, or HOA when `autfilt` is not available. Any other word is an error. |
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
 | `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. |
@@ -1361,7 +1291,6 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
 | `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it answers UNKNOWN (0 = no bound). |
-| `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases, and a wider one answers UNKNOWN (0 = never split, read as at most 16). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-parameters` | `existential` | `existential` or `universal`: how the uninterpreted constants of a program-set expression are read, as values the program chooses once, or as values the expression must admit every one of, which the program may read (see [Parameters](#parameters)). Any other word is an error. |
@@ -1390,11 +1319,9 @@ cap here it means unlimited, and for a timeout it means no limit, unless the
 table says otherwise.
 
 An algebra declares its own options, named `<ba>-<option>`. They exist when
-that algebra is in the pack. `qlt` declares `qlt-t3-cap` (data atoms its T3
-encodings accept, default 20, at most 30), `qlt-const-output-max`
-(constant-output assignments the fast path in front of Algorithm B
-enumerates, default 100), `qlt-cells-budget` (formula instances one decision
-by cells evaluates before it is left open, default 65536) and
+that algebra is in the pack. `qlt` declares `qlt-cells-budget` (formula
+instances one decision by cells evaluates before it is left open, default
+65536) and
 `qlt-cells-max-params` (other free variables, and named endpoints, such a
 decision ranges over, default 2). `hsb` declares `hsb-max-dimension`
 (dimension of a half-space literal, a variable past it is a parse error,
@@ -1406,7 +1333,7 @@ reply of an Anthropic model, default 16000). The options of `bv` are listed
 under [the command line options](#tau--interpreter-and-repl). The tau algebra
 uses the prefix `ba-`: `ba-component-factoring`, `ba-decision-pins` and
 `ba-complement`.
-`qlt-t3-cap` reads `TAU_QLT_T3_CAP`, and `bv-blastdepth` reads
+`qlt-cells-budget` reads `TAU_QLT_CELLS_BUDGET`, and `bv-blastdepth` reads
 `TAU_BV_BLASTDEPTH`, by the same rule.
 
 The limits of the engine:
@@ -1474,15 +1401,16 @@ Two diagnostic flags change logging
 only, never a verdict: `lean-decide-crosscheck`
 (`TAU_LEAN_DECIDE_CROSSCHECK=1`) re-decides the lean constant tests through
 the full path and reports disagreements, and `phi-delta-crosscheck`
-(`TAU_PHI_DELTA_CROSSCHECK=1`) shadows the ABA oracle with the closed-form
-Φ_Δ of the atomless algebra on matching shapes. `spot-bin`
+(`TAU_PHI_DELTA_CROSSCHECK=1`) shadows the solver's feasibility checks of
+data formulas with the closed-form Φ_Δ of the atomless algebra on matching
+shapes. `spot-bin`
 (`TAU_SPOT_BIN`) names a directory searched for `ltlsynt`, `autfilt`,
 `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`.
 `TAU_CODEGEN_RUN_SDK_LINK_TEST`
 opts the codegen test suite into a minutes-long real `cmake` build.
 
 **Execution**: when the interpreter pipeline is given a realizable LTL formula
-that the data game does not decide,
+whose skeleton Spot decides (step 3 above),
 `ltl_to_safety_formula_full` converts the winning Mealy strategy to an executable
 `G(φ)` formula.  Single-state strategies (common for F, G(F), R, W) use the
 self-loop guard directly.  Multi-state strategies are encoded using one-hot
@@ -3959,7 +3887,6 @@ over the variable:
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 | -a, --max-revision-alts       | cap the revision alternatives kept per specification part, dropping middle preference tiers (default 0; 0 = unlimited) |
-| -Z, --pwr-semantic            | enable the semantic (winning-region) fallback of the temporal pointwise revision (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited) |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited) |
@@ -3978,29 +3905,22 @@ over the variable:
 | -W, --gc-growth-factor        | gc triggers when node count grows by this factor since last sweep (default 1.5; <= 0 disables the growth-triggered sweeps) |
 | -y, --tref-budget             | cap the live interned tree nodes; an api call that starts with the store at or above the cap fails instead of running (default 0; 0 = unlimited) |
 | -C, --tref-budget-soft        | percentage of `--tref-budget` at which a sweep is forced regardless of the gc growth trigger (default 75) |
-| -j, --max-consistency-subsets | cap k-ary consistency subset checks per atom group in LTL(ABA) synthesis (default 4096; 0 = unlimited) |
-| -n, --max-cover-products      | cap the ABA oracle's mixed-type coverage expansion (default 256; 0 = unlimited) |
 | -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 2000; 0 = unlimited) |
 | -A, --cache-bound             | bound the string-keyed synthesis caches, FIFO eviction (default 4096; 0 = unbounded) |
 | -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call and each data game (default 60; 0 = no watchdog) |
-| -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
 | -k, --ltl-qe-max-vars         | free-variable cap of the omcat QE fast path; above 2 is not sound (default 2; 0 = off) |
 | -Y, --ltl-hoa-max-states      | largest state count accepted from an `ltlsynt` HOA strategy (default 4194304; 0 = unlimited) |
-| -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into in the Algorithm D game (default 512; 0 = unlimited) |
-| -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
+| -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into where a guard is split into cubes, such as the generated program (default 512; 0 = unlimited) |
 |     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause answers UNKNOWN (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
-|     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one answers UNKNOWN (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
-|     --ltl-data-fixpoint-rounds | cap the rounds of one data fixpoint (a strategy checked against the data, a data game over formulas); the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
-| -O, --ltl-window-max-paths    | cap the strategy paths the multi-step window oracle examines per check (default 4096; 0 = unlimited) |
+|     --ltl-data-fixpoint-rounds | cap the rounds of one fixpoint of a data game over formulas; the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
 |     --ltl-closed-regions-timeout | cap in seconds the data game's attempt on regions that keep their quantifiers, each question at most a quarter of it (default 20; 0 = no such attempt) |
 |     --ltl-data-game-max-nodes | cap the live nodes of the BDD of a data game over codes; a full table leaves the game undecided (default 8388608; 0 = unlimited) |
 |     --ltl-data-game-max-memo  | cap the operation memo entries of the BDD of a data game over codes; a full memo is emptied (default 33554432; 0 = unlimited) |
 |     --ltl-data-game-max-combinations | cap the value combinations the data game tabulates for one comparison its circuits do not encode (default 4096; 0 = unlimited) |
-|     --ltl-max-observations    | cap the observation props whose impossible joint values the synthesis skeleton assumes away (default 8; at most 30, 0 = 30) |
 |     --ltl-mealy-max-states    | most states of the Mealy view a data-game strategy is played through (default 4096; 0 = no view) |
 |     --ltl-mealy-max-edges     | most edges of the Mealy view a data-game strategy is played through (default 65536; 0 = no view) |
 |     --ltl-ctl-star-tableau-max-states | most states of the tableau that decides a CTL\* `E` asked at several steps (default 64; 0 = unlimited) |
@@ -4107,21 +4027,21 @@ interpreter what it executes.  When `run` plays the Mealy machine of the data
 game's strategy, the program carries that machine as a table of up to 400
 edges.  A larger table would take the C++ compiler longer than the program
 below, which builds the machine when it starts, as `run` does.  Otherwise `run`
-solves as it goes: each step through the safety pipeline, and, for a strategy of the
-abstraction or of a data game with no such machine, that game or synthesis
-when it starts.  The program then executes the embedded spec the same way,
+solves as it goes: each step through the safety pipeline, and, for a strategy of
+ltlsynt on the skeleton or of a data game with no such machine, that synthesis
+or game when it starts.  The program then executes the embedded spec the same way,
 with the same solver, so it needs `ltlsynt` where `run` does.
 
 A table (`build_program_desc`, and `make_table_provider` in
 `src/table_step_provider.h`, which plays one in the interpreter) picks each
-step's outputs from the edge that step takes. It plays the strategy of the
-abstraction only when every claim an edge makes about the outputs can be met
+step's outputs from the edge that step takes. It plays the strategy of
+ltlsynt on the skeleton only when every claim an edge makes about the outputs can be met
 at that step whatever the inputs and the earlier values are, and the parts of
 the spec all start at the same step; otherwise a value chosen now could break
 the spec later, as `o1[0] = 1` does for
-`always (o2[t] = o1[t-1] && o3[t] = o2[t-1] && o3[t-1] = 0)`. Such a strategy
-is refined the way `run` refines it: the data game is solved on the same
-abstraction, and the table plays the Mealy machine of its strategy.
+`always (o2[t] = o1[t-1] && o3[t] = o2[t-1] && o3[t-1] = 0)`. For such a
+strategy the data game is solved on the same skeleton, and the table plays
+the Mealy machine of its strategy.
 `playable_table_solution` returns the strategy a table plays. When the data
 game has no such machine, these functions return an error saying why, and
 the spec is executed by `run` (or `tau compile`). `emit_program` also refuses
@@ -4275,11 +4195,6 @@ and the symmetric difference of their sets of programs (see
 disjunction and the exclusive or of their specifications. It reads
 `TAU_BA_COMPLEMENT` at start.
 
-* `pwr-semantic`: Can be on/off. Enables the semantic (winning-region)
-fallback of the temporal pointwise revision. This mode solves the revised
-specification again as an Algorithm D game over the `qlt` type. It is off by
-default.
-
 * `step-definitional-propagation`: Can be on/off. Before the paths of a step
 are enumerated, normalizes the step formula once, substitutes every top-level
 `o = c` with `c` a constant and repeats until no new constant appears. It
@@ -4294,15 +4209,12 @@ each command. It is on by default.
 * `debug`: Can be on/off. Controls debug mode. Only a build with `DEBUG` has
 it, and there it is on by default.
 
-* `ltl-alg`: `A`, `B`, `D` or `auto`, the omcat synthesis algorithm. `auto`
-by default.
-
 The other session options are counts. They take a number through
 `set <option> <n>`. A count above the largest the option holds is refused,
 never wrapped. `0` means unlimited, except where the entry below says
 otherwise: `spec-size-warn` and `ltl-closed-regions-timeout` read `0` as off,
 `ba-decision-pins` as none, `gc-min-size` as no floor, `ltl-qe-max-vars` as
-off, `ltl-max-observations` as 30 and `ltl-data-fixpoint-rounds` as 4096.
+off and `ltl-data-fixpoint-rounds` as 4096.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the value in force:
@@ -4388,13 +4300,6 @@ run. An entry without `=`, a name that is not an identifier, or an empty value
 is an error; a value the stream's type does not parse is an error of the run.
 Empty by default.
 
-* `max-consistency-subsets`: cap on the k-ary consistency subset checks per
-atom group in LTL(ABA) synthesis. 4096 by default. A fired cap keeps a
-REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN.
-
-* `max-cover-products`: cap on the mixed-type coverage expansion of the ABA
-oracle. 256 by default.
-
 * `max-constant-size`: largest region of fresh values, in tree nodes, that a
 run keeps across steps. Each value a run commits shrinks the region, which
 grows with it. Past the cap the run stops tracking it, and new values come
@@ -4412,13 +4317,9 @@ fast path. 2 by default. Values above 2 enable a fast path that is not sound.
 * `ltl-hoa-max-states`: largest state count accepted from an `ltlsynt` HOA
 strategy. 4194304 by default. 0 = unlimited.
 
-* `ltl-guard-max-cubes`: cap on the DNF cubes a HOA guard may expand into in
-the Algorithm D product game. 512 by default. 0 = unlimited.
-
-* `ltl-refinement-rounds`: cap on the ABA-oracle refinement rounds of one
-realizability check. Each round blocks an infeasible strategy edge and runs
-`ltlsynt` again. 64 by default. 0 = unlimited. On the cap the verdict is an
-error (UNKNOWN), never a false answer.
+* `ltl-guard-max-cubes`: cap on the DNF cubes a HOA guard may expand into
+where a guard is split into cubes, such as the generated program. 512 by
+default. 0 = unlimited.
 
 * `ltl-self-check-steps`: steps of the run that checks a realizable verdict
 of the LTL pipeline. The specification is run on generated inputs and each
@@ -4431,10 +4332,6 @@ produces, turns the verdict into UNKNOWN. A clause the trace leaves open (an
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
 `--simplify=bwoa-sat`, and one still above the bound answers UNKNOWN. 0 by
 default, no bound.
-* `ltl-max-game-aps`: the most atomic propositions of the product game of
-Algorithm D (`ltl-alg D` and the qlt semantic revision), which enumerates
-every assignment of them; a larger game answers UNKNOWN. 30 by default,
-which is also the most, and 0 is read as 30.
 * `ltl-fixed-step-split-max-bits`: the widest bitvector whose later fixed
 step, compared with step `t` in a formula with `S` or `T`, is split into its
 values, one case per value; a wider one answers UNKNOWN. 2 by default, 0
@@ -4443,20 +4340,14 @@ never splits, and a value above 16 is read as 16.
 conjunction that share no output each for itself (see
 [Compositional synthesis](#compositional-synthesis)). Off by default.
 
-* `ltl-data-fixpoint-rounds`: cap on the rounds of one data fixpoint, the
-check of a strategy against the data and each fixpoint of a data game over
-formulas. After a losing check, at most that many longer windows are searched
-for a blocking clause. 64 by default. At most 4096, and 0 means 4096: a
+* `ltl-data-fixpoint-rounds`: cap on the rounds of one fixpoint of a data
+game over formulas. 64 by default. At most 4096, and 0 means 4096: a
 fixpoint over formulas need not converge. On the cap the verdict is UNKNOWN.
-
-* `ltl-window-max-paths`: cap on the strategy paths the multi-step window
-oracle examines per check. 4096 by default. 0 = unlimited. A hit cap also
-answers UNKNOWN.
 
 * `ltl-closed-regions-timeout`: seconds the data game may spend on regions
 that keep their quantifiers, all their questions together, each question at
 most a quarter of it. 20 by default. 0 skips the attempt. Past either bound
-that attempt is undecided, and the other routes continue to decide.
+that attempt is undecided.
 
 * `ltl-data-game-max-nodes`: cap on the live nodes of the BDD a data game
 over codes builds. 8388608 (2^23) by default. 0 = unlimited. A full table
@@ -4470,11 +4361,6 @@ emptied, which costs only recomputation.
 game tabulates for one comparison its circuits do not encode. 4096 by
 default. 0 = unlimited. Past it the comparison has no code, and the game
 falls back to formula regions or is undecided.
-
-* `ltl-max-observations`: cap on the observation props whose impossible
-joint values the synthesis skeleton assumes away, at 3^n feasibility checks.
-8 by default. At most 30, and 0 means 30. Beyond it nothing is assumed, which
-leaves the environment moves no data produces.
 
 * `ltl-mealy-max-states`, `ltl-mealy-max-edges`: the states and edges of the
 Mealy view a data-game strategy is played through. 4096 and 65536 by default.
@@ -4492,7 +4378,7 @@ table of LTL synthesis options. Off or empty by default.
 * `ltl-semantics`, `ltl-minimize-strategy`, `ltl-verify-strategy`,
 `ltl-simplification`, `ltl-synth-algo`, `ltl-decompose`: how a temporal
 formula is read and how `ltlsynt` builds a strategy, as in the table of
-[LTL synthesis options](#synthesis-algorithms). `infinite`, off, off and the
+[LTL synthesis options](#synthesis-options). `infinite`, off, off and the
 ltlsynt defaults by default.
 
 * `ltl-parameters`: `existential` or `universal`, how the uninterpreted
@@ -4829,14 +4715,13 @@ prints the error.
 
 * `ltl <repl_memory|tau|term>`: prints the full LTL(ABA) translation pipeline for a
   formula containing LTL operators (`F`, `G`, `U`, `R`, `W`, `S`, `T`).  Shows
-  the data atom extraction, propositional skeleton (with the temporal testers
-  of `S` and `T`), the first ltlsynt round, its HOA strategy automaton and the
-  ABA oracle feasibility checks of its edges, and how `run` executes the
-  formula: the synthesized safety formula, or the strategy of the data game.
-  It explains the formula `realizable` decides, with the same always part and
-  warm-ups, and prints the verdict `realizable` gives. That verdict may come
-  from the data game or from later refinement rounds; the trace says so when
-  it differs from the first round's.
+  the data atom extraction, the input and output propositions, the
+  propositional skeleton (with the temporal testers of `S` and `T`), what
+  decides it (ltlsynt on the skeleton when it has no data atom or its
+  propositions are independent, otherwise the data game), and how `run`
+  executes the formula: the synthesized safety formula, or the strategy of
+  the data game. It explains the formula `realizable` decides, with the same
+  always part and warm-ups, and prints the verdict `realizable` gives.
 
 # **Web IDE**
 
@@ -5066,24 +4951,14 @@ click.
 
 # **Developer infrastructure for ω-categorical synthesis**
 
-The following headers (all standalone, header-only, test-covered) implement
-tau-lang's LTL(ABA) synthesis pipeline over ω-categorical theories.
+The following headers implement parts of tau-lang's LTL(ABA) synthesis
+pipeline and the library around it.
 
 ## Core synthesis algorithms
 
 | Header | Status | Purpose |
 |--------|--------|---------|
-| `src/algorithm_b_skeleton.h` | Default for input-bearing `qlt` formulas over T₃ | Algorithm B: `build_algorithm_b_skeleton(T1_size, T2_size, K, feasible_set_b, t2_pos_m, phi_star)`. Adds ⌈log₂\|T₂\|⌉ input P-bits encoding T₂ = (pos_m, pos_x, rel_mx). Assembles `(Φ_I ∧ Ψ_I) → (Φ_O^R ∧ Φ_δ ∧ φ*)`. Sound for input-variable formulas. Activated by default or `TAU_LTL_ALG=B`. |
-| `src/algorithm_a_skeleton.h` | Available for pure-output formulas | Algorithm A: `build_algorithm_a_skeleton(T1_size, K, feasible_set, phi_star)`. Uses ⌈log₂\|T₁\|⌉ output R-bits for the memory type, no input propositions. Faster for pure-output formulas; bypassed when input variables appear. |
-| `src/algorithm_d_game.h` | Available for output-only formulas (`TAU_LTL_ALG=D`) | Algorithm D: direct parity-game construction. Synthesis game parser (`parse_synth_game_hoa`); `build_product_game` (synthesis game × T₁, with T₃ feasibility pruning); `zielonka_win_player1` (recursive attractor + subgame solver, odd priority = system wins). |
-| Algorithm C (deleted) | Not implemented | Oracle-assisted abstract game with `A_{ρ,J}` oracle propositions. Deleted 2026-08-25: Algorithm D provides the `T1`-product game without the formula blow-up, and C's oracle propositions had no executable strategy; the design write-up is kept outside this repository. |
-
-## Type enumeration (ω-categorical theories)
-
-| Header | Purpose |
-|--------|---------|
-| `src/omcat_types.h` | `rational` type (128-bit cross-multiplied comparison). `qlt_type1`/`qlt_type2`/`qlt_type3` structs for 1-/2-/3-types of (ℚ,<,Σ). `enumerate_qlt_T1` (2k+1 types from k constants), `enumerate_qlt_T2` (T₂ = (pos_m, pos_x, rel_mx) with forced-relation filtering), `enumerate_qlt_T3` (T₃ with transitivity filter). `realize()` rational witnesses (none when the witness does not fit a `long long` rational). |
-| `src/boolean_algebras/qlt/omcat_constants.h` | `parse_rat_literal` for rational/decimal strings (at most 18 fractional digits); `collect_qlt_constants(fm)` harvesting named constants from a formula. |
+| `src/ltl_synth_game.h` | Used by the data game | The synthesis game ltlsynt prints (`--print-game-hoa`): `call_ltlsynt_game`, `parse_synth_game_hoa`; the data game plays on it. |
 
 ## Supporting infrastructure
 
@@ -5091,14 +4966,6 @@ tau-lang's LTL(ABA) synthesis pipeline over ω-categorical theories.
 |--------|---------|
 | `src/parse_error_hint.h` | `classify_parse_error(formula)` for actionable parse error messages. |
 | `src/tau_lang_api.h` | Documentation header for the library entry points (`is_tau_formula_sat`, `get_nso_rr`, `run`); there is no `tau_lang_is_realizable` symbol. |
-
-## Algorithm A/B soundness rule
-
-Algorithm A has no input propositions, so it is sound only when the formula has
-no input variables. If a `qlt` formula contains input variables, the default
-routing uses Algorithm B, and `TAU_LTL_ALG=A` sends it to the default
-abstraction. Algorithm B adds P-bits for the current T₂ type, making the
-synthesized strategy type-aware.
 
 # **The C++ API and language bindings**
 
@@ -5214,20 +5081,20 @@ carries the same budgets and switches under the same snake_case names
 back with the getter of the same name (`tau.get_max_constant_size()`,
 `tau.get_max_fixpoint_steps()`, `tau.get_gc_growth_factor()`, ...), and
 carries every option by name (`tau.option_names()`,
-`tau.set_option("qlt-t3-cap", "5")`, `tau.set_option("qlt-cells-budget", "0")`,
+`tau.set_option("qlt-cells-max-params", "3")`, `tau.set_option("qlt-cells-budget", "0")`,
 `tau.get_option(name)`, which return the text the option reads, or `null`
 with the reason in `tau.get_last_error()` for an unknown name or a bad text).
 The WebAssembly build cannot run `ltlsynt`, so the options of that route and
 of the data game played on its game (`set_ltl_timeout_sec`,
-`set_ltl_algorithm`, `set_ltl_hoa_max_states`,
+`set_ltl_hoa_max_states`,
 `set_ltl_ctl_star_tableau_max_states`, `set_ltl_data_fixpoint_rounds`,
 `set_ltl_self_check_steps`, `set_ltl_strategy_max_states`,
-`set_ltl_fixed_step_split_max_bits`, `set_ltl_max_game_aps`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,
+`set_ltl_fixed_step_split_max_bits`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,
 `set_ltl_verify_strategy`,
 `set_ltl_guard_max_cubes`,
-`set_ltl_window_max_paths`, `set_ltl_closed_regions_timeout`,
+`set_ltl_closed_regions_timeout`,
 `set_ltl_data_game_max_nodes`, `set_ltl_data_game_max_memo`,
-`set_ltl_data_game_max_combinations`, `set_ltl_max_observations`,
+`set_ltl_data_game_max_combinations`,
 `set_ltl_mealy_max_states`, `set_ltl_mealy_max_edges`,
 `set_compile_max_table_edges` and `set_compile_build_timeout`) have no
 counterpart there. [`bindings/js/tests/budgets.js`](bindings/js/tests/budgets.js) shows
@@ -5306,17 +5173,6 @@ This is a short list of known issues that will be fixed in a subsequent release:
   with named endpoints, order atoms against a constant that is not a single
   point, and values beyond 64-bit rationals, which answer `UNKNOWN` — and
   extend the reactive-synthesis oracle over `qint`.
-* **Algorithm D with inputs**: Algorithm D solves the `qlt` product game as a
-  parity game (Zielonka's algorithm over the priorities of the acceptance
-  `ltlsynt` prints) for output-only formulas; under `ltl-alg D` a formula with
-  inputs goes to the default abstraction. Extending D to them (the T₂
-  dimension in the environment states) is open.
-* **Type encoding for other Boolean algebras**: only `qlt` uses the T₁/T₂ type
-  enumeration of Algorithms B and D. Extending it to `sbf`, `bv` and `tau` needs
-  a BDD-based encoding: the type of an element relative to the formula's named
-  constants is the atom of the subalgebra generated by those constants that the
-  element falls in — equivalently, the element's BDD restricted to the constant
-  variables.
 * **CTL\***: decide `valid` for formulas with `A`, `E` or `-`, give `E` an exact
   encoding when its path formula contains `S` or `T`, and encode the placements
   of `A`/`E` that are refused today.

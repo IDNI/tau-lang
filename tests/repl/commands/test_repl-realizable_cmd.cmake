@@ -111,26 +111,38 @@ add_repl_test(realizable_cmd-qlt-always_positive_sometimes_below_one_sat "realiz
 add_repl_test(realizable_cmd-qlt-always_half_conflicts_sometimes_above_three_quarter_unsat "realizable (always o1[t]:qlt = {1/2}:qlt) && (sometimes o1[t]:qlt > {3/4}:qlt)." ": F")
 add_repl_test(realizable_cmd-qlt-strictly_increasing_sat "realizable (always o1[t]:qlt > o1[t-1]:qlt)." ": T")
 
-# qlt propositional fast path (Algorithms A, B, D): a spec its T_3 encoding
-# cannot represent must decline to the default path, not answer.
+# qlt specs the former propositional fast path misread; the data game
+# decides each.
 # The direction of a stream is its declaration, not its first letter.
 add_repl_test(realizable_cmd-qlt-fast_path-outputs_named_i_sat "ia:qlt := out console. ib:qlt := out console. realizable F(ia[t]:qlt > {0}:qlt && ib[t]:qlt < {0}:qlt)." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-fast_path-input_named_o_unsat "oin:qlt := in console. realizable F(oin[t]:qlt > {0}:qlt)." ": F" REQUIRES ltlsynt)
 # A positional atom is not the current value.
 add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_sat "realizable (always o1[2]:qlt = {5}:qlt) && F(o1[t]:qlt > {7}:qlt)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-qlt-fast_path-positional_atom_alg_d_sat "realizable (always o1[2]:qlt = {5}:qlt) && F(o1[t]:qlt > {7}:qlt)." ": T" ENV TAU_LTL_ALG=D REQUIRES ltlsynt)
-# Two input streams share T_3's single input slot.
+# Two input streams.
 add_repl_test(realizable_cmd-qlt-fast_path-two_inputs_unsat "realizable F(o1[t]:qlt > {0}:qlt) && G(!(i1[t]:qlt > {0}:qlt && i2[t]:qlt < {0}:qlt))." ": F" REQUIRES ltlsynt)
 # A two-stream comparison reads its whole sides, not only the slot order.
 add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_unsat "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-fast_path-two_stream_meet_unsat "realizable F((o1[t]:qlt & {[0,1]}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
 # A type with no long long witness (above LLONG_MAX, or between two
 # adjacent integers at the top) is not judged at a wrong witness.
-foreach(_alg A D B)
-	add_repl_test(realizable_cmd-qlt-fast_path-above_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt > {9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-	add_repl_test(realizable_cmd-qlt-fast_path-below_minus_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt < {-9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-	add_repl_test(realizable_cmd-qlt-fast_path-between_top_integers_alg_${_alg}_sat "realizable F(o1[t]:qlt > {9223372036854775806}:qlt && o1[t]:qlt < {9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
-endforeach()
+add_repl_test(realizable_cmd-qlt-fast_path-above_llong_max_sat "realizable F(o1[t]:qlt > {9223372036854775807}:qlt)." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-qlt-fast_path-below_minus_llong_max_sat "realizable F(o1[t]:qlt < {-9223372036854775807}:qlt)." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-qlt-fast_path-between_top_integers_sat "realizable F(o1[t]:qlt > {9223372036854775806}:qlt && o1[t]:qlt < {9223372036854775807}:qlt)." ": T" REQUIRES ltlsynt)
+
+# A qlt specification with a data atom is decided by the data game; no
+# propositional synthesis of its abstraction runs first. The environment
+# keeps i1 at 1 or above, so o1 cannot exceed it and stay below 1.
+add_repl_test(realizable_cmd-qlt_is_decided_by_the_data_game
+	"realizable (G (F (o1[t]:qlt > i1[t]:qlt))) && (G (o1[t]:qlt < {1}:qlt))"
+	"UNREALIZABLE \\(data game\\).*: F"
+	FAIL_REGEX "propositional" REQUIRES ltlsynt qlt)
+# An atom no value makes true, or none makes false, is not a free
+# proposition: no qlt point equals the interval [0,1]. The first spec asks
+# o2 to equal it, the second waits for i1 to differ from it.
+add_repl_test(realizable_cmd-qlt-never_true_atom_unsat
+	"realizable F(G(o2[t]:qlt = {[0,1]}:qlt))" ": F" REQUIRES ltlsynt qlt)
+add_repl_test(realizable_cmd-qlt-never_false_atom_sat
+	"realizable F(i1[t]:qlt != {[0,1]}:qlt)" ": T" REQUIRES ltlsynt qlt)
 
 # satisfiability: tau_ba
 add_repl_test(realizable_cmd-tau_ba-constant_t_always_sat "realizable (always o1[t] = {T})." ": T")
@@ -943,25 +955,23 @@ add_repl_test(realizable_cmd-data_game_constant_output_against_input_ltl
 add_repl_test(realizable_cmd-data_game_sat_ltl_spelling
 	"sat (G (o2[t-1]:bv[1] = 1)) && (T U (i2[t]:bv[1] = o2[t]:bv[1]))" ": F" REQUIRES ltlsynt)
 # Over the default type these streams are read only through equalities, so
-# the game is played on codes of the values, within the round cap that
-# stops a game over formulas: o2 and o3 repeat o1 two steps later, and o3
-# is o1 two steps back, so o3[t-1] = 1 && o2[t] = o3[t-1] never holds.
+# the game is played on codes of the values: o2 and o3 repeat o1 two steps
+# later, and o3 is o1 two steps back, so o3[t-1] = 1 && o2[t] = o3[t-1]
+# never holds.
 add_repl_test(realizable_cmd-data_game_equalities_over_default_type
-	"set ltl-refinement-rounds 4. realizable (always o1[0] = 1 && o3[0] = 0 && o2[t] = o1[t-2] && o3[t] = o2[t-2] && o3[t-2] = o1[t-2]) && (sometimes (o3[t-1] = 1 && o2[t] = o3[t-1]))" ": F" REQUIRES ltlsynt)
+	"realizable (always o1[0] = 1 && o3[0] = 0 && o2[t] = o1[t-2] && o3[t] = o2[t-2] && o3[t-2] = o1[t-2]) && (sometimes (o3[t-1] = 1 && o2[t] = o3[t-1]))" ": F" REQUIRES ltlsynt)
 
-# An abstraction over the atoms without a winning strategy is no proof: its
-# consistency constraints quantify the inputs universally, so they forbid
-# i1[t] = o1[t-1], which the environment's i1 can make true. With o1 = 0
-# every i1 meets one of the four atoms a step later; the game on the values
-# of bv[2] decides it.
+# The atoms are not independent (i1 meets o1[t-1] and the constants), so the
+# game on the values of bv[2] decides: with o1 = 0 every i1 meets one of the
+# four atoms a step later.
 add_repl_test(realizable_cmd-abstraction_without_strategy_input_after_output
 	"realizable F (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2])" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-abstraction_without_strategy_sat_ltl_spelling
 	"sat T U (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2])" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-abstraction_without_strategy_sat_sometimes_spelling
 	"sat sometimes (i1[t]:bv[2] = o1[t-1]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]' || i1[t]:bv[2] = { 1 }:bv[2] || i1[t]:bv[2] = { 2 }:bv[2])" ": T")
-# the same once the abstraction's strategy is blocked for edges no data
-# realizes and no strategy is left
+# the skeleton alone has strategies, but none that data realizes: the data
+# game answers F
 add_repl_test(realizable_cmd-abstraction_refined_without_strategy
 	"realizable (G (F (o1[t-2]:bv[2] = { 2 }:bv[2]))) && (G (F ((((o1[t-1]:bv[2] != i1[t-2]:bv[2] || i1[t]:bv[2] = o1[t-1]:bv[2]') && (o1[t-2]:bv[2] = i1[t-2]:bv[2] || o1[t]:bv[2] = 0))) W (o1[t-2]:bv[2] != i1[t]:bv[2]))))" ": T" REQUIRES ltlsynt)
 # without the constants the environment picks an i1 outside both atoms
@@ -1021,12 +1031,12 @@ add_repl_test(realizable_cmd-data_game_bv_closed_regions_product_of_steps
 	": T" TIMEOUT 900 ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt
 	FLAGS --ltl-closed-regions-timeout 240)
 
-# A consistency question with a product of two 12-bit values, and one with
-# products of 8-bit values of different steps, stop on their time budget
-add_repl_budget_test(realizable_cmd-bv_budget_wide_product
-	"realizable (((i1[t]:bv[12] = (o2[t-1]:bv[12] + o1[t]:bv[12])) && (o2[t]:bv[12] != i1[t]:bv[12])) U ((i1[t]:bv[12] = o2[t-1]:bv[12]) || ((o2[t]:bv[12] * o1[t]:bv[12]) < (o1[t]:bv[12] + o1[t]:bv[12]))))")
-add_repl_budget_test(realizable_cmd-bv_budget_products_of_steps
-	"realizable (always (((o2[t]:bv[8] * {1}:bv[8]) <= o1[t-1]:bv[8]) && (o1[t-2]:bv[8] = i1[t-1]:bv[8]))) && (sometimes (((o2[t]:bv[8] - o2[t-1]:bv[8]) != (o1[t]:bv[8] * o2[t-2]:bv[8])) || ((o1[t-1]:bv[8] * {3}:bv[8]) < (i1[t-2]:bv[8] * i1[t-1]:bv[8])))) && (sometimes ((o2[t]:bv[8] != (i1[t-2]:bv[8] + {2}:bv[8])) || ((o2[t]:bv[8] * o1[t-2]:bv[8]) != i1[t]:bv[8])))")
+# A product of two 12-bit values within the 3 s budget of a bitvector
+# question: the data game decides it, since o1 = 1 and o2 = 0 meet the goal
+# at step 0.
+add_repl_test(realizable_cmd-bv_budget_wide_product_is_decided
+	"realizable (((i1[t]:bv[12] = (o2[t-1]:bv[12] + o1[t]:bv[12])) && (o2[t]:bv[12] != i1[t]:bv[12])) U ((i1[t]:bv[12] = o2[t-1]:bv[12]) || ((o2[t]:bv[12] * o1[t]:bv[12]) < (o1[t]:bv[12] + o1[t]:bv[12]))))"
+	": T" FLAGS --bv-solve-timeout 3 TIMEOUT 120 REQUIRES ltlsynt)
 
 # Streams of a dense order read through order comparisons are played on the
 # order type of the window: how its values and the constants compare.
@@ -1051,8 +1061,8 @@ add_repl_test(realizable_cmd-data_game_small_type_equalities
 	"realizable (G(F(o1[t]:bv[2] = i1[t-1]:bv[2]))) && (G(F(o2[t]:bv[2] = i1[t-2]:bv[2]))) && (F(G(o2[t]:bv[2] != o1[t-1]:bv[2])))"
 	"REALIZABLE \\(data game\\)" REQUIRES ltlsynt)
 
-# The data game reads a skeleton of more than 30 propositions (33 here); only
-# the product game of Algorithm D enumerates their assignments and is capped.
+# The data game reads a skeleton of more than 30 propositions (33 here)
+# without enumerating their assignments.
 # ltl-timeout 0: an unoptimized build needs minutes for this game.
 add_repl_test(realizable_cmd-data_game_many_props
 	"realizable G(F(o1[t]:bv[8] = i1[t]:bv[8])) && G(i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] != {1}:bv[8]) && G(i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] != {2}:bv[8]) && G(i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] != {3}:bv[8]) && G(i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] != {4}:bv[8]) && G(i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] != {5}:bv[8]) && G(i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] != {6}:bv[8]) && G(i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] != {7}:bv[8]) && G(i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] != {8}:bv[8]) && G(i1[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] != {9}:bv[8]) && G(i1[t]:bv[8] = {10}:bv[8] -> o1[t]:bv[8] != {10}:bv[8]) && G(i1[t]:bv[8] = {11}:bv[8] -> o1[t]:bv[8] != {11}:bv[8]) && G(i1[t]:bv[8] = {12}:bv[8] -> o1[t]:bv[8] != {12}:bv[8]) && G(i1[t]:bv[8] = {13}:bv[8] -> o1[t]:bv[8] != {13}:bv[8]) && G(i1[t]:bv[8] = {14}:bv[8] -> o1[t]:bv[8] != {14}:bv[8]) && G(i1[t]:bv[8] = {15}:bv[8] -> o1[t]:bv[8] != {15}:bv[8]) && G(i1[t]:bv[8] = {16}:bv[8] -> o1[t]:bv[8] != {16}:bv[8])"

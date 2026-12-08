@@ -354,9 +354,7 @@ TEST_SUITE("qlt oracle cross-validation (tau vs cvc5 LRA)") {
 }
 
 
-// An until over one input and one output reaches the propositional fast
-// paths: the T_3 classification and the constant-output pre-check in front of
-// Algorithm B.
+// An until over one input and one output: the data game decides it.
 TEST_SUITE("qlt: until with an input") {
 
 	static bool decided_realizable(const char* src) {
@@ -366,15 +364,6 @@ TEST_SUITE("qlt: until with an input") {
 		REQUIRE(sat.has_value());
 		return sat.value();
 	}
-
-	struct qlt_caps_guard {
-		size_t t3 = qlt_t3_encoding_cap;
-		size_t out = qlt_const_output_max;
-		~qlt_caps_guard() {
-			qlt_t3_encoding_cap = t3;
-			qlt_const_output_max = out;
-		}
-	};
 
 	// A constant output satisfies the commitment whatever the input does.
 	TEST_CASE("constant on the left of every comparison"
@@ -407,26 +396,5 @@ TEST_SUITE("qlt: until with an input") {
 	{
 		CHECK(decided_realizable(
 			"(i1[t]:qlt > {0}:qlt) until (o1[t]:qlt > o1[t-1]:qlt)."));
-	}
-
-	TEST_CASE("the verdict does not depend on the encoding caps"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		qlt_caps_guard guard;
-		const char* yes = "(i1[t]:qlt > {0}:qlt) until ({0}:qlt < o1[t]:qlt).";
-		const char* no = "(i1[t]:qlt > {0}:qlt) until "
-			"({0}:qlt < o1[t]:qlt && {0}:qlt > o1[t]:qlt).";
-		// Above the T_3 atom cap the default ABA-oracle path decides.
-		qlt_t3_encoding_cap = 1;
-		CHECK(decided_realizable(yes));
-		CHECK(!decided_realizable(no));
-		qlt_t3_encoding_cap = guard.t3;
-		// Unlimited constant-output candidates, then too few for one output.
-		for (size_t cap : { size_t{ 0 }, size_t{ 1 } }) {
-			CAPTURE(cap);
-			qlt_const_output_max = cap;
-			CHECK(decided_realizable(yes));
-			CHECK(!decided_realizable(no));
-		}
 	}
 }

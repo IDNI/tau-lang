@@ -24,8 +24,7 @@ foreach(opt block-max-splits block-max-rounds ba-decision-pins
 		max-fixpoint-steps max-flag-search-steps block-squeeze-cap
 		max-simplify-rounds max-def-passes max-enum-steps max-probe-steps
 		max-rewrite-rounds gc-min-size gc-growth-factor spec-size-warn
-		max-revision-alts max-consistency-subsets cache-bound
-		max-cover-products max-constant-size)
+		max-revision-alts cache-bound max-constant-size)
 	add_repl_test(get_cmd-all_lists_${opt} "get" "${opt}: ")
 endforeach()
 
@@ -40,12 +39,6 @@ add_repl_test(get_cmd-all_lists_bv-blastdepth "get" "bv-blastdepth: " REQUIRES b
 add_repl_test(get_cmd-all_lists_bv-case-split-max-tests "get"
 	"bv-case-split-max-tests: " REQUIRES bv)
 
-# LT-17 / LG-27: the two Batch-O3 caps ship FINITE (4096); 0 opts back into
-# unlimited/unbounded, same shape as the SO-1 temporal caps above.
-add_repl_test(get_cmd-max_consistency_subsets_default_finite "get max-consistency-subsets"
-	"max-consistency-subsets: *4096")
-add_repl_test(get_cmd-max_consistency_subsets_zero_is_unlimited
-	"set max-consistency-subsets 0. get max-consistency-subsets" "max-consistency-subsets: *0")
 add_repl_test(get_cmd-cache_bound_default_finite "get cache-bound"
 	"cache-bound: *4096")
 add_repl_test(get_cmd-cache_bound_zero_is_unlimited
@@ -57,11 +50,6 @@ add_repl_test(get_cmd-max_constant_size_default_finite "get max-constant-size"
 add_repl_test(get_cmd-max_constant_size_zero_is_unlimited
 	"set max-constant-size 0. get max-constant-size"
 	"max-constant-size: *0")
-add_repl_test(get_cmd-max_cover_products_default_finite "get max-cover-products"
-	"max-cover-products: *256")
-add_repl_test(get_cmd-max_cover_products_zero_is_unlimited
-	"set max-cover-products 0. get max-cover-products"
-	"max-cover-products: *0")
 
 # specsizewarn set-then-disable round trip (0 prints as `off`).
 add_repl_test(get_cmd-spec_size_warn_off_roundtrip

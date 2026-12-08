@@ -558,14 +558,13 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		REQUIRE(fm.has_value());
 		auto target = api<node_t>::realizability_target(fm.value());
 		REQUIRE(target.has_value());
-		auto sol = solve_ltl_aba<node_t>(target.value());
+		auto sol = build_ltl_skeleton<node_t>(target.value());
 		REQUIRE(sol.has_value());
-		REQUIRE(sol.value());
-		const auto& s = *sol.value();
-		REQUIRE_FALSE(s.game_skeleton.empty());
+		const auto& s = sol.value();
+		REQUIRE_FALSE(s.skeleton.empty());
 		data_game_reuse_scope<node_t> scope;
 		auto solve = [&](std::shared_ptr<data_game_strategy<node_t>>* st) {
-			return solve_data_game<node_t>(s.game_skeleton, s.atoms,
+			return solve_data_game<node_t>(s.skeleton, s.atoms,
 				s.input_props, s.output_props, false, st);
 		};
 		auto verdict = solve(nullptr);

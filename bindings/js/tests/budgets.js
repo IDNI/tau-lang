@@ -40,11 +40,11 @@ const COUNT_SETTERS = {
 	set_max_rewrite_rounds: 0,
 	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_tref_budget: 0,
 	set_tref_budget_soft_percent: 75, set_spec_size_warn: 0,
-	set_max_revision_alts: 0, set_max_consistency_subsets: 4096,
-	set_cache_bound: 4096, set_max_cover_products: 256,
+	set_max_revision_alts: 0,
+	set_cache_bound: 4096,
 	set_max_constant_size: 2000,
 	set_ltl_qe_max_vars: 0,
-	set_ltl_max_refinement_rounds: 64, set_bf_dependence_max_nodes: 65536,
+	set_bf_dependence_max_nodes: 65536,
 	set_log_max_nodes: 10000,
 	set_ba_decision_pins: 4096,
 };
@@ -52,23 +52,23 @@ const COUNT_SETTERS = {
 // The flag setters and their default.
 const FLAG_SETTERS = {
 	set_preprocessing: true, set_ba_component_factoring: true,
-	set_pwr_semantic_fallback: false, set_step_definitional_propagation: true,
+	set_step_definitional_propagation: true,
 };
 
 // The api setters of the ltlsynt route, and of the data game
 // played on ltlsynt's game. This build has no process model, so ltlsynt
 // never runs and these are not bound.
 const NOT_BOUND = [
-	'set_ltl_timeout_sec', 'set_ltl_algorithm', 'set_ltl_hoa_max_states',
+	'set_ltl_timeout_sec', 'set_ltl_hoa_max_states',
 	'set_ltl_ctl_star_tableau_max_states', 'set_ltl_data_fixpoint_rounds',
 	'set_ltl_self_check_steps', 'set_ltl_strategy_max_states',
-	'set_ltl_fixed_step_split_max_bits', 'set_ltl_max_game_aps',
+	'set_ltl_fixed_step_split_max_bits',
 	'set_ltl_compositional', 'set_ltl_minimize_strategy',
 	'set_ltl_verify_strategy',
-	'set_ltl_guard_max_cubes', 'set_ltl_window_max_paths',
+	'set_ltl_guard_max_cubes',
 	'set_ltl_closed_regions_timeout', 'set_ltl_data_game_max_nodes',
 	'set_ltl_data_game_max_memo', 'set_ltl_data_game_max_combinations',
-	'set_ltl_max_observations', 'set_ltl_mealy_max_states',
+	'set_ltl_mealy_max_states',
 	'set_ltl_mealy_max_edges',
 	'set_compile_max_table_edges',
 ];
@@ -211,7 +211,7 @@ function runOptions(tau) {
 		'set_option refuses a text that is no count');
 
 	// 0 is a valid value of the cell budgets: it lifts the bound.
-	for (const [count, v] of [['qlt-t3-cap', '5'], ['qlt-cells-budget', '0'],
+	for (const [count, v] of [['qlt-cells-budget', '0'],
 		['qlt-cells-max-params', '3']]) {
 		check(names.includes(count),
 			`${count} is declared (qlt is in the pack)`);

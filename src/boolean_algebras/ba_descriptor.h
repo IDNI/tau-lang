@@ -329,14 +329,6 @@ concept ba_has_omcat_qe_residual = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::omcat_qe_residual(v, b) }
 			-> std::convertible_to<tref>; };
 
-/// @brief @p BA revises a clause through its winning region:
-/// `semantic_pwr_optimal(clause, update)`.
-template <typename Node, typename BA>
-concept ba_has_semantic_pwr = ba_has_descriptor_v<Node, BA>
-	&& requires(tref c, tref u) {
-		{ ba_descriptor<BA, Node>::semantic_pwr_optimal(c, u) }
-			-> std::same_as<result<tref>>; };
-
 /// @brief @p BA spells a witness of a variable in generated C++, nullopt when
 /// it cannot: `codegen_witness(var, conj)`.
 template <typename Node, typename BA>

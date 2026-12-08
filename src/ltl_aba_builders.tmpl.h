@@ -1,71 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// ltl_aba_builders.tmpl.h - solve, refine, realize, strategy to safety
-// formula, explain, CTL* reduction
+// ltl_aba_builders.tmpl.h - decide, strategy to safety formula, explain,
+// CTL* reduction
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
 namespace idni::tau_lang {
-
-
-/**
- * @brief `true` when @p BA synthesises a strategy for its own propositional
- *        formulas. Declared here rather than in ba_descriptor.h because the
- *        result type is the LTL solution's.
- */
-template <typename Node, typename BA>
-concept ba_has_propositional_synthesis = ba_has_descriptor_v<Node, BA>
-	&& requires(tref fm,
-		const std::vector<std::pair<tref, std::string>>& atoms) {
-		{ ba_descriptor<BA, Node>::try_propositional_synthesis(fm, atoms) }
-			-> std::convertible_to<result<propositional_synthesis<Node>>>; };
-
-/** @brief How many BAs of @p Node's pack declare the capability. */
-template <typename Node>
-constexpr std::size_t pack_propositional_synthesizer_count() {
-	return []<std::size_t... Is>(std::index_sequence<Is...>) {
-		return (std::size_t{0} + ... + std::size_t{
-			ba_has_propositional_synthesis<Node,
-				std::tuple_element_t<Is, typename Node::bas_tuple>>});
-	}(std::make_index_sequence<std::tuple_size_v<typename Node::bas_tuple>>{});
-}
-
-// BA's own try_propositional_synthesis when it declares the capability, else
-// a declined synthesis.
-template <typename Node, typename BA>
-static result<propositional_synthesis<Node>> ba_try_propositional_synthesis(
-	tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	if constexpr (ba_has_propositional_synthesis<Node, BA>)
-		return ba_descriptor<BA, Node>::try_propositional_synthesis(fm, atoms);
-	// result's value constructor is explicit
-	return result<propositional_synthesis<Node>>{synthesis_declined<Node>()};
-}
-
-// Resolution: the single BA declaring the capability, which takes only the
-// formula and so must recognise its own; a second declarer is refused at
-// compile time, so no build can resolve two claimants by pack order.
-// Returns a declined synthesis when no BA claims the formula, and an error
-// when the claimant is undecided.
-template <typename Node>
-static result<propositional_synthesis<Node>> pack_try_propositional_synthesis(
-	tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	static_assert(pack_propositional_synthesizer_count<Node>() <= 1,
-		"two BAs declare try_propositional_synthesis");
-	result<propositional_synthesis<Node>> r;
-	propositional_synthesis<Node> out;
-	pack_visit_all<Node>([&]<typename BA>() {
-		// an undecided BA is not a claimant: its report is the answer
-		auto got = r.merge_take(
-			ba_try_propositional_synthesis<Node, BA>(fm, atoms));
-		if (!got) return;
-		if (*got && !out) out = std::move(*got);
-	});
-	if (r.has_error()) return r;
-	return r.with_value(std::move(out));
-}
 
 
 // X^n(inner), used by append_step_guard_drivers.
@@ -141,8 +82,7 @@ static ltlsynt_legend ltlsynt_legend_of(
 // Under a decision over finite traces, reads @p skeleton, the formula part
 // of a skeleton, over the finite traces of LTLf: ltlfilt relativises it to
 // ltl_alive_prop, an output, so the system chooses where the trace ends.
-// The constraints appended after it (consistency, shift chains, testers,
-// step guards) hold on every step and are not relativised.
+// The constraints appended after it (testers, step guards) hold on every step and are not relativised.
 template <NodeType node>
 static result<void> read_over_finite_traces(std::string& skeleton,
 	ltl_aba_solution<node>& sol)
@@ -155,13 +95,16 @@ static result<void> read_over_finite_traces(std::string& skeleton,
 	return r;
 }
 
+// The skeleton of `fm`: its data atoms, the propositions standing for them,
+// split into the environment's and the system's, and the LTL formula over
+// them with the past-operator testers, the step guards of the warm-ups, and
+// the hidden streams of fixed steps. No combination of atoms is checked:
+// the data game reads the data itself.
 template <NodeType node>
-static result<std::optional<ltl_aba_solution<node>>>
-solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
-{
+static result<ltl_aba_solution<node>> build_ltl_skeleton(tref fm) {
 	using tau = tree<node>;
-	result<std::optional<ltl_aba_solution<node>>> r;
-	LOG_TRACE << "solve_ltl_aba/fm: " << LOG_FM(fm);
+	result<ltl_aba_solution<node>> r;
+	LOG_TRACE << "build_ltl_skeleton/fm: " << LOG_FM(fm);
 
 	// Past operators (S, T) are handled at skeleton level via DFA temporal
 	// testers (ppLTLTT approach), not by AST-level compile-away.  The
@@ -173,47 +116,10 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
 	sol.atoms = extract_data_atoms<node>(fm);
-	if (partial_out) partial_out->atoms = sol.atoms;
-
-	// Split into maximal top-level conjuncts and pick out the ones whose
-	// atoms are all positional (max-position hoisting); the positional
-	// atoms of the others get a latch instead (see the function doc).
-	trefs latch_atoms;
-	std::vector<tref> hoist_conjuncts = collect_hoist_conjuncts<node>(fm,
-		sol.atoms, latch_atoms);
-	const bool latch_positional = !latch_atoms.empty();
-
-	// Past operators (S, T) require the ppLTLTT temporal tester encoding
-	// in the default path. ltl_skeleton(), which the propositional fast
-	// paths use, refuses S/T -- those paths don't have the DFA
-	// state-variable machinery. Skip them when S/T are present.
-	const bool has_past = has_past_operators<node>(fm);
-
-	// Ask whichever BA owns these atoms to synthesise propositionally. Past
-	// operators need the ppLTLTT temporal-tester encoding of the default path,
-	// which those fast paths do not have, so they are not offered the formula.
-	// Same for a formula needing a __step_ge guard: ltl_skeleton(), which the
-	// fast paths use, never drives one.
-	if (ltl_propositional_synthesis && !has_past && !ltl_finite_decision
-		&& !latch_positional && collect_all_step_guards<node>(fm).empty())
-	{
-		TAU_TRY(auto claim, pack_try_propositional_synthesis<node>(
-			fm, sol.atoms));
-		if (claim) {
-			LOG_DEBUG << "Formula synthesised propositionally by its BA, "
-				"strategy found: " << LOG_VAL(claim->has_value());
-			if (!*claim && partial_out) *partial_out = sol;
-			return r.with_value(std::move(*claim));
-		}
-	}
-
 
 	if (sol.atoms.empty()) {
-		// Purely propositional: no io_var atoms.
-		LOG_DEBUG << "No data atom: ltlsynt decides the propositional "
-			"skeleton alone";
-		// past testers and the step guards of time constraints are
-		// driven as on the data path
+		// Purely propositional: no io_var atoms. Past testers and the
+		// step guards of time constraints are driven as on the data path.
 		std::vector<past_temporal_tester> testers;
 		TAU_TRY(sol.skeleton, skeleton_str_with_testers<node>(fm,
 			sol.atoms, testers));
@@ -222,16 +128,15 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 		for (const auto& t : testers)
 			sol.output_props.push_back(t.state_var);
 		append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm));
-		TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, {},
-			sol.output_props));
-		auto& [real, hoa] = ltlsynt_out;
-		if (!real) {
-			if (partial_out) *partial_out = sol;
-			return r.with_value(std::nullopt);
-		}
-		TAU_TRY(sol.aut, parse_hoa(hoa));
 		return r.with_value(std::move(sol));
 	}
+
+	// Split into maximal top-level conjuncts and pick out the ones whose
+	// atoms are all positional (max-position hoisting); the positional
+	// atoms of the others get a latch instead (see the function doc).
+	trefs latch_atoms;
+	std::vector<tref> hoist_conjuncts = collect_hoist_conjuncts<node>(fm,
+		sol.atoms, latch_atoms);
 
 	LOG_DEBUG << "Data atoms abstracted as propositions: "
 		<< LOG_VAL(sol.atoms);
@@ -305,27 +210,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 			: sol.output_props).push_back(name);
 		sol.atoms.emplace_back(f, name);
 	}
-	if (partial_out) partial_out->atoms = sol.atoms;
 	TAU_TRY_VOID(read_over_finite_traces<node>(skel, sol));
 	sol.skeleton = std::move(skel) + step_counter_extra;
-	std::string game_skeleton = sol.skeleton;
-
-	// Cross-step shift-chain constraints: tie shifted instances of the same
-	// signal together (e.g. o1[t]=1 and o1[t-1]!=1) before the consistency
-	// pass, which folds the resulting input-only assumptions into its own
-	// wrap so both sets combine behind a single implication.
-	std::string shift_chain_input_assumptions;
-	if (ltl_input_twins)
-		add_input_twins<node>(sol.atoms, sol.input_props);
-	TAU_TRY_VOID(add_shift_chain_constraints<node>(sol.atoms, sol.skeleton,
-		shift_chain_input_assumptions, &sol.shift_chain_constraints));
-
-	TAU_TRY_VOID(add_consistency_constraints<node>(sol.atoms, sol.skeleton,
-		&sol.consistency_constraints, has_past /*polarity_complete*/,
-		std::move(shift_chain_input_assumptions)));
-	if (ltl_observed_abstraction)
-		add_present_twins<node>(sol.atoms, sol.output_props, sol.skeleton);
-	const size_t constraints_end = sol.skeleton.size();
 
 	// Append DFA tester constraints and register state variables as outputs.
 	std::vector<past_temporal_tester> system_testers, environment_testers;
@@ -336,288 +222,63 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	for (const auto& t : system_testers)
 		sol.output_props.push_back(t.state_var);
 	append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm_for_skeleton));
-	if (!ltl_observed_abstraction)
-		sol.game_skeleton = game_skeleton
-			+ sol.skeleton.substr(constraints_end);
 	if (!environment_testers.empty()) {
 		std::string definition = "1";
 		append_tester_constraints(definition, environment_testers);
 		for (const auto& t : environment_testers)
 			sol.input_props.push_back(t.state_var);
-		for (std::string* s : { &sol.skeleton, &sol.game_skeleton })
-			if (!s->empty()) *s = "(" + definition + ") -> (" + *s + ")";
+		sol.skeleton = "(" + definition + ") -> (" + sol.skeleton + ")";
 	}
 
-	LOG_DEBUG << "LTL skeleton (with consistency, shift-chain and "
-		<< testers.size() << " past-operator tester constraints): "
-		<< sol.skeleton;
+	LOG_DEBUG << "LTL skeleton (with " << testers.size()
+		<< " past-operator tester constraints): " << sol.skeleton;
 	LOG_DEBUG << "Skeleton inputs: " << LOG_VAL(sol.input_props)
 		<< ", outputs: " << LOG_VAL(sol.output_props);
-
-	TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, sol.input_props,
-		sol.output_props, ltlsynt_legend_of<node>(sol.atoms)));
-	auto& [realizable, hoa_text] = ltlsynt_out;
-	if (!realizable) {
-		if (partial_out) *partial_out = sol;
-		return r.with_value(std::nullopt);
-	}
-
-	TAU_TRY(sol.aut, parse_hoa(hoa_text));
-	TAU_TRY_VOID(gate_counter_props<node>(sol));
-	LOG_DEBUG << "Abstract strategy with " << sol.aut.num_states
-		<< " states, to check against the data";
 	return r.with_value(std::move(sol));
 }
 
-// The oracle part of the realizability check, shared with execution: checks
-// every edge of sol's strategy against the ABA (and the window oracle for
-// relations spanning several steps), blocks an infeasible edge and
-// re-synthesizes, until a strategy passes (true, sol holds it) or ltlsynt
-// finds none (false). An error is undecided. `lost`, when non-null, is set
-// when the strategy loses against the data and no path can be blocked
-// (see refine_or_observe).
+// Spot's verdict on the skeleton of `sol` and its strategy, nullopt when
+// it has none. Exact when the skeleton has no data atom or only
+// independent propositions (abstraction_is_exact).
 template <NodeType node>
-static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
-	bool output, bool* lost = nullptr)
+static result<std::optional<ltl_aba_solution<node>>>
+solve_skeleton(ltl_aba_solution<node> sol)
 {
-	result<bool> r;
-	auto backend_failed = [&]() -> result<bool> {
-		return r.with_error(code::solver_error,
-			messages::unknown_realizability_no_verdict);
-	};
-
-	// Trivially realizable: no states produced. parse_hoa refuses a
-	// strategy with fewer than one state (LA-8), so only solutions an
-	// algorithm constructed deliberately without an automaton (the
-	// constant-output fast path) reach this branch.
-	if (sol.aut.num_states == 0) {
-		if (output) LOG_INFO << "[ltl_aba] REALIZABLE";
-		return r.with_value(true);
-	}
-
-	// Purely propositional (no data atoms) — ltlsynt verdict is final.
-	if (sol.atoms.empty()) {
-		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (propositional)";
-		return r.with_value(true);
-	}
-
-	LOG_DEBUG << "Checking each edge of the " << sol.aut.num_states
-		<< "-state strategy against the ABA over " << sol.atoms.size()
-		<< " data atoms";
-
-	// ABA oracle: verify each strategy transition guard is ABA-feasible.
-	// ABA inconsistency between proposition pairs has already been handled
-	// by the consistency constraints added to the skeleton (see solve_ltl_aba).
-	// Here we only check individual guards via existential satisfiability.
-	//
-	// A rejection means only THIS strategy is bad, not that none exists:
-	// block the edge's infeasible atom combinations as system-side
-	// conjuncts (sound -- the ABA rules them out) and re-synthesize, bounded.
-	auto check_edges = [&]() -> std::optional<std::pair<size_t, size_t>> {
-		for (size_t s = 0; s < sol.aut.edges.size(); ++s)
-			for (size_t ei = 0; ei < sol.aut.edges[s].size(); ++ei) {
-				auto& e = sol.aut.edges[s][ei];
-				auto feas_r = guard_is_aba_feasible<node>(
-				        e.guard_label, sol.aut.aps, sol.atoms);
-				bool feasible = feas_r.has_value() && feas_r.value();
-				r.append(std::move(feas_r).report());
-				if (!feasible) return std::make_pair(s, ei);
-			}
-		return std::nullopt;
-	};
-
-	// r carries an UNKNOWN-branded error, not a value -- undecided must
-	// never be read as a false verdict, nor be printed as an empty report.
-	auto undecided = [&](const char* why) {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << why << ")";
-		return r.with_error(code::solver_error, std::string("UNKNOWN: ")
-			+ why + "; realizability could not be decided");
-	};
-
-	auto realizable_now = [&]() {
-		if (output) LOG_INFO << "[ltl_aba] REALIZABLE";
-		return r.with_value(true);
-	};
-
-	// Runtime parameter (ltl_max_refinement_rounds(); 0 = unlimited): each
-	// round blocks one infeasible edge and re-runs ltlsynt.
-	const size_t max_refinement_rounds = ltl_max_refinement_rounds();
-	for (size_t round = 0; ; ++round) {
-		std::vector<std::string> clauses;
-		if (auto rejected = check_edges()) {
-			auto& e = sol.aut.edges[rejected->first][rejected->second];
-			LOG_DEBUG << "Refinement round " << round << ": edge "
-				<< rejected->first << " -> " << e.dst << " has a guard the "
-				"ABA refuses: " << e.guard_label;
-			TAU_TRY(auto products, guard_infeasible_products<node>(
-					e.guard_label, sol.aut.aps, sol.atoms));
-			for (auto& product : products)
-				if (!product.empty())
-					clauses.push_back("G(!(" + product_clause_text(product) + "))");
-		} else {
-			// Single edges all pass; a relation spanning >= 3 consecutive
-			// steps is invisible to the per-edge check, so ask the window
-			// oracle, then play the strategy against the data.
-			int_t W = 1 + max_atom_lookback<node>(sol.atoms);
-			if (W > 1) {
-				LOG_DEBUG << "Refinement round " << round << ": every edge "
-					"is feasible, checking windows of " << W << " steps";
-				TAU_TRY(auto wres, window_infeasible_paths<node>(sol, W,
-					ltl_window_max_paths()));
-				if (wres.path_cap_reached)
-					return undecided("window oracle path cap");
-				clauses = std::move(wres.blocking_clauses);
-			}
-			if (clauses.empty()) {
-				size_t rounds = 0;
-				TAU_TRY(auto dverdict, strategy_wins_on_data<node>(sol,
-					ltl_data_fixpoint_rounds(), rounds));
-				LOG_DEBUG << "Strategy played against the data: "
-					<< (dverdict == strategy_data_verdict::wins ? "wins"
-					: dverdict == strategy_data_verdict::loses ? "loses"
-					: "undecided");
-				switch (dverdict)
-				{
-				case strategy_data_verdict::wins:
-					return realizable_now();
-				case strategy_data_verdict::undecided:
-					return undecided("the strategy could not be "
-						"checked against the data");
-				case strategy_data_verdict::loses:
-					break;
-				}
-				// A losing strategy may take a path no data realizes
-				// that is longer than W; such a path is blocked like
-				// any other. A path the data realizes only when the
-				// system picks what the environment picks gives no
-				// clause, and the verdict stays open.
-				for (int_t w = W + 1; clauses.empty()
-					&& w <= W + (int_t)rounds + 1; ++w)
-				{
-					TAU_TRY(auto wres, window_infeasible_paths<node>(sol, w,
-						ltl_window_max_paths()));
-					if (wres.path_cap_reached) break;
-					clauses = std::move(wres.blocking_clauses);
-				}
-				if (clauses.empty() && sol.observed) {
-					TAU_TRY(auto obs, add_forceability_observations<node>(sol));
-					clauses = std::move(obs);
-				}
-				if (clauses.empty()) {
-					// refine_or_observe solves again with observations:
-					// this attempt is a candidate, not the verdict
-					if (lost) {
-						*lost = true;
-						if (output) LOG_INFO << "[ltl_aba] the strategy "
-							"loses against the data and no blocking clause "
-							"was found; solving again with observations";
-						return r.with_error(code::solver_error,
-							"the strategy loses against the data and no "
-							"blocking clause was found");
-					}
-					return undecided("the strategy loses against the "
-						"data and no blocking clause was found");
-				}
-			}
-		}
-
-		// A route that keeps no skeleton (Algorithm A) cannot synthesize
-		// again with the edge blocked: its formula and outputs are gone.
-		if (sol.skeleton.empty())
-			return undecided("the strategy takes a step the data "
-				"refuses, and its route keeps no skeleton to "
-				"synthesize again from");
-		if (max_refinement_rounds && round >= max_refinement_rounds)
-			return undecided("ABA refinement bound reached "
-				"(--ltl-refinement-rounds / `set ltl-refinement-rounds`, "
-				"0 = unlimited)");
-		bool added_new = false;
-		for (auto& clause : clauses) {
-			if (sol.skeleton.find(clause) != std::string::npos) continue;
-			sol.skeleton += " && " + clause;
-			sol.consistency_constraints.push_back(clause);
-			added_new = true;
-		}
-		if (!added_new) return undecided("ABA refinement bound reached");
-		LOG_DEBUG << "Re-synthesising with the blocking clauses: "
-			<< LOG_VAL(clauses);
-
-		auto ltlsynt_opt = r.merge_take(call_ltlsynt(sol.skeleton,
-			sol.input_props, sol.output_props,
+	result<std::optional<ltl_aba_solution<node>>> r;
+	TAU_TRY(auto ltlsynt_out, sol.atoms.empty()
+		? call_ltlsynt(sol.skeleton, sol.input_props, sol.output_props)
+		: call_ltlsynt(sol.skeleton, sol.input_props, sol.output_props,
 			ltlsynt_legend_of<node>(sol.atoms)));
-		if (!ltlsynt_opt) return backend_failed();
-		auto& [ok, hoa] = *ltlsynt_opt;
-		if (!ok) {
-			if (sol.observation_props.empty()) return r.with_value(false);
-			return undecided("no strategy wins once the claims the "
-				"data cannot force are observed, but the observations "
-				"give the environment choices the data may not allow");
-		}
-		auto aut_opt = r.merge_take(parse_hoa(hoa));
-		if (!aut_opt) return backend_failed();
-		sol.aut = std::move(*aut_opt);
-		TAU_TRY_VOID(gate_counter_props<node>(sol));
-	}
+	auto& [realizable, hoa_text] = ltlsynt_out;
+	if (!realizable) return r.with_value(std::nullopt);
+	TAU_TRY(sol.aut, parse_hoa(hoa_text));
+	LOG_DEBUG << "Strategy of the skeleton with " << sol.aut.num_states
+		<< " states";
+	return r.with_value(std::move(sol));
 }
 
-// Refines `sol`. When its strategy loses against the data and no path can
-// be blocked, the formula is solved again as the observed abstraction and
-// that strategy is refined, observations added as it loses; `sol` then
-// holds the observed solution. The first attempt is a rejected candidate.
+/** @internal @copydoc solve_ltl_aba @endinternal */
 template <NodeType node>
-static result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
-	bool output)
+static result<std::optional<ltl_aba_solution<node>>>
+solve_ltl_aba(tref fm, ltl_aba_solution<node>* skeleton_out)
 {
-	using tau = tree<node>;
-	result<bool> r;
-	bool lost = false;
-	auto first = refine_ltl_aba_solution<node>(sol, output, &lost);
-	if (first.has_value() || !lost) return first;
-	{
-		append_rejected_candidate(r, "the strategy loses against the data; the "
-			"formula is solved again with observations", tau::get(fm).to_str(),
-			std::move(first).report());
-	}
-	std::optional<std::optional<ltl_aba_solution<node>>> second;
-	{
-		const bool outer = ltl_observed_abstraction;
-		ltl_observed_abstraction = true;
-		second = r.merge_take(solve_ltl_aba<node>(fm));
-		ltl_observed_abstraction = outer;
-	}
-	if (!second) return r;
-	if (!*second) {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (the strategy loses "
-			"against the data and the observed abstraction has none)";
-		return r.with_error(code::solver_error,
-			"UNKNOWN: the strategy loses against the data and the observed "
-			"abstraction has none; realizability could not be decided");
-	}
-	auto& observed = **second;
-	observed.observed = true;
-	auto refined = r.merge_take(
-		refine_ltl_aba_solution<node>(observed, output));
-	if (!refined) return r;
-	if (*refined) sol = std::move(observed);
-	return r.with_value(*refined);
-}
-
-// Whether every input atom reads a single step. The environment of the
-// abstraction sets an input prop at the step that reads it; props of
-// different steps are tied only by the shift chains, and one reading a past
-// step is tied to the step it reads only through its present-time twin
-// (add_input_twins). With single-step atoms and their twins, each step's
-// input props are one valuation the data of that step can take.
-template <NodeType node>
-static bool input_atoms_read_one_step(
-	const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	for (auto& [atom, _] : atoms)
-		if (is_pure_input_atom<node>(atom)
-			&& (atom_is_positional<node>(atom)
-				|| !atom_uniform_shift<node>(atom)))
-					return false;
-	return true;
+	result<std::optional<ltl_aba_solution<node>>> r;
+	TAU_TRY(auto sol, build_ltl_skeleton<node>(fm));
+	if (skeleton_out) *skeleton_out = sol;
+	if (sol.atoms.empty() || abstraction_is_exact<node>(sol))
+		return solve_skeleton<node>(std::move(sol));
+	std::shared_ptr<data_game_strategy<node>> strategy;
+	auto verdict = r.merge_take(solve_data_game<node>(sol.skeleton,
+		sol.atoms, sol.input_props, sol.output_props, true, &strategy));
+	if (!verdict) return r;
+	if (*verdict == data_game_verdict::unrealizable)
+		return r.with_value(std::nullopt);
+	if (*verdict == data_game_verdict::realizable && strategy
+		&& strategy->view) return r.with_value(*strategy->view);
+	return r.with_error(code::solver_error,
+		*verdict == data_game_verdict::undecided
+		? "UNKNOWN: the data game does not decide the skeleton"
+		: "the strategy of the data game has no Mealy view");
 }
 
 // The stream an atom tests on its own, or nullptr: the atom reads one
@@ -656,19 +317,20 @@ static tref independent_atom_stream(tref atom) {
 	return v;
 }
 
-// Whether the abstraction of `s` is exact: its atoms are independent
+// Whether the skeleton of `s` is exact: its atoms are independent
 // propositions, each testing a stream of its own (independent_atom_stream),
-// and its skeleton has no consistency, shift, observation, step-guard or
-// counter constraint. Every valuation of the props is then the image of some
-// data, step by step, so the verdict of ltlsynt on the props, realizable or
-// not, is the verdict on the data.
+// and it has no step-guard or counter prop. Every valuation of the props is
+// then the image of some data, step by step, so the verdict of ltlsynt on
+// the props, realizable or not, is the verdict on the data. That needs each
+// atom to hold for some value of its stream and fail for another, which
+// the shape alone does not give: no qlt point equals the interval
+// {[0,1]}, so `o[t]:qlt = {[0,1]}:qlt` never holds. One feasibility check
+// per atom and polarity asks it; an undecided one is no proof.
 template <NodeType node>
 static bool abstraction_is_exact(const ltl_aba_solution<node>& s) {
-	if (s.atoms.empty() || !s.consistency_constraints.empty()
-		|| !s.shift_chain_constraints.empty()
-		|| !s.observation_props.empty() || !s.step_guard_ks.empty()
+	if (s.atoms.empty() || !s.step_guard_ks.empty()
 		|| !s.counter_bits.empty() || !s.counter_gated_props.empty()
-		|| s.observed || s.data_game || s.counter_highest_initial_pos >= 0)
+		|| s.data_game || s.counter_highest_initial_pos >= 0)
 			return false;
 	std::set<std::string> streams;
 	for (const auto& [atom, _] : s.atoms) {
@@ -676,6 +338,12 @@ static bool abstraction_is_exact(const ltl_aba_solution<node>& s) {
 		if (!v || !streams.insert(get_var_name<node>(v)).second)
 			return false;
 	}
+	for (const auto& [atom, _] : s.atoms)
+		for (tref f : { atom, tree<node>::build_wff_neg(atom) }) {
+			auto met = aba_existential_feasibility<node>(f);
+			if (!met.has_value() || !met.value() || !*met.value())
+				return false;
+		}
 	return true;
 }
 
@@ -787,10 +455,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// Safety fast-path: if the formula has no full-LTL operators AND
 	// no Boolean combinations of models, it is a pure G/safety formula
 	// the safety pipeline can decide on its own.  In that case the
-	// entire six-phase LTL pipeline (data-atom extraction →
-	// propositional skeleton → ltlsynt subprocess → HOA parse → ABA
-	// oracle on every transition) reduces to a single
-	// is_tau_formula_sat call.  Skipping ltlsynt (5–50 ms per call) on
+	// skeleton and the game that decides it (ltlsynt or the data game)
+	// reduce to a single is_tau_formula_sat call.  Skipping the game on
 	// pure safety specs is the largest single per-call win on the
 	// synthesis hot path.
 	//
@@ -825,24 +491,16 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return r.with_value(*sat_opt);
 	}
 
-	ltl_verdict_scope verdict_scope;
 	auto unrealizable = [&](const char* how) {
-		if (auto why = ltl_verdict_unknown_cause()) {
-			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but " << *why << ")";
-			return r.with_error(code::solver_error,
-				ltl_verdict_unknown_message(*why));
-		}
 		if (output) LOG_INFO << "[ltl_aba] UNREALIZABLE (" << how << ")";
 		return r.with_value(false);
 	};
 
-	ltl_aba_solution<node> partial;
-	auto maybe_opt = [&] {
-		auto sc = r.open("ltl_abstraction");
-		return r.merge_take(solve_ltl_aba<node>(fm, &partial));
+	auto built = [&] {
+		auto sc = r.open("ltl_skeleton");
+		return r.merge_take(build_ltl_skeleton<node>(fm));
 	}();
-	if (!maybe_opt) {
+	if (!built) {
 		// a refused shape names its cause, which the closing line repeats
 		if (report_has_code(r.report(), code::unsupported_operation)) {
 			// the cause is an error of r, so r is a failed result
@@ -852,129 +510,50 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		}
 		return backend_failed();
 	}
-	auto maybe = std::move(*maybe_opt);
-	LOG_DEBUG << "Abstraction solved, winning strategy found: "
-		<< LOG_VAL(maybe.has_value());
+	ltl_aba_solution<node> skel = std::move(*built);
 
-	// Over independent propositions the abstraction is exact, and its
-	// verdict needs no data game, whose regions grow with every atom: a
+	// With no data atom, or over independent propositions, every valuation
+	// of the props is the image of some data, step by step, so Spot's
+	// verdict on the skeleton is the verdict on the data. The data game
+	// decides these too, but its regions grow with every atom: a
 	// conjunction of n response properties G(a -> F b) took seconds from
 	// n = 6 on, minutes from n = 7, all of it in the data game.
-	if (abstraction_is_exact<node>(maybe ? *maybe : partial)) {
-		if (!maybe) return unrealizable("independent propositions");
-		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (independent "
-			"propositions)";
+	if (skel.atoms.empty() || abstraction_is_exact<node>(skel)) {
+		const char* how = skel.atoms.empty() ? "propositional"
+			: "independent propositions";
+		auto won = [&] {
+			auto sc = r.open("ltl_skeleton_game");
+			return r.merge_take(solve_skeleton<node>(std::move(skel)));
+		}();
+		if (!won) return backend_failed();
+		if (!*won) return unrealizable(how);
+		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (" << how << ")";
 		return r.with_value(true);
 	}
 
-	// The data game decides exactly. Over bit sets it runs first; over
-	// formulas, whose quantifier elimination can be slow, it settles an
-	// UNREALIZABLE or undecided abstraction, whose attempt is then a
-	// rejected candidate.
-	auto on_data = [&](const ltl_aba_solution<node>& s, bool formulas,
-		result<bool>* attempt) -> std::optional<bool>
-	{
-		if (s.game_skeleton.empty()) return std::nullopt;
+	// Otherwise the data game decides, over codes where every stream has
+	// one, else over formulas: its verdict is the answer.
+	ltl_data_game_timed_out = false;
+	auto game = [&] {
 		auto sc = r.open("data_game");
-		ltl_data_game_timed_out = false;
-		auto game = solve_data_game<node>(s.game_skeleton, s.atoms,
-			s.input_props, s.output_props, formulas);
-		if (!game.has_value()) {
-			append_rejected_candidate(r, "the data game could not be built",
-				tau::get(fm).to_str(), std::move(game).report());
-			return std::nullopt;
+		return r.merge_take(solve_data_game<node>(skel.skeleton, skel.atoms,
+			skel.input_props, skel.output_props, true));
+	}();
+	if (!game) return backend_failed();
+	if (*game == data_game_verdict::undecided) {
+		if (ltl_data_game_timed_out) {
+			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (ltl-timeout)";
+			return r.with_error(code::solver_error,
+				"UNKNOWN: the data game did not end within ltl-timeout; "
+				"realizability could not be decided");
 		}
-		if (game.value() == data_game_verdict::undecided) {
-			r.merge(std::move(game));
-			return std::nullopt;
-		}
-		if (attempt) {
-			append_rejected_candidate(r, "the abstraction gave no verdict the "
-				"data confirms", tau::get(fm).to_str(),
-				std::move(*attempt).report());
-		}
-		const bool wins = game.value() == data_game_verdict::realizable;
-		r.merge(std::move(game));
-		if (output) LOG_INFO << "[ltl_aba] " << (wins
-			? "REALIZABLE" : "UNREALIZABLE") << " (data game)";
-		return wins;
-	};
-
-	// The default abstraction without a winning strategy proves nothing:
-	// its consistency constraints quantify the inputs universally and so
-	// can forbid the system a combination the environment's data makes
-	// true. The observed abstraction, whose constraints forbid only
-	// combinations no data satisfies, over-approximates the system when
-	// every input atom reads a single step: a winning strategy on the
-	// data, played on data chosen to match the input props, gives the
-	// props a play that abstraction allows. Its UNREALIZABLE, refined by
-	// clauses that also block only what no data realizes, is a proof.
-	auto unrealizable_on_sound_abstraction = [&](const char* how,
-		const ltl_aba_solution<node>& s) -> result<bool>
-	{
-		if (!input_atoms_read_one_step<node>(s.atoms)) {
-			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but an input atom reads several steps)";
-			return r.with_error(code::solver_error, std::string(
-				"UNKNOWN: the abstraction has no winning strategy, but "
-				"an input atom reading several steps lets its "
-				"environment choose what the data has fixed; "
-				"realizability could not be decided"));
-		}
-		// the refinement solves again, and its UNREALIZABLE is a proof
-		// only on the same abstraction: both flags hold throughout
-		struct sound_flags {
-			bool observed = ltl_observed_abstraction;
-			bool twins = ltl_input_twins;
-			sound_flags() { ltl_observed_abstraction = ltl_input_twins = true; }
-			~sound_flags() {
-				ltl_observed_abstraction = observed;
-				ltl_input_twins = twins;
-			}
-		} flags;
-		auto sound = r.merge_take(solve_ltl_aba<node>(fm));
-		if (!sound) return backend_failed();
-		if (!*sound) return unrealizable(how);
-		(*sound)->observed = true;
-		auto refined = r.merge_take(
-			refine_or_observe<node>(fm, **sound, output));
-		if (!refined) return std::move(r);
-		if (*refined) return r.with_value(true);
-		return unrealizable(how);
-	};
-
-	auto timed_out = [&]() -> result<bool> {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (ltl-timeout)";
+		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (data game undecided)";
 		return r.with_error(code::solver_error,
-			"UNKNOWN: the data game did not end within ltl-timeout; "
-			"realizability could not be decided");
-	};
-
-	if (!maybe) {
-		if (auto v = on_data(partial, true, nullptr)) return r.with_value(*v);
-		if (ltl_data_game_timed_out) return timed_out();
-		// only the default path has a game skeleton; the others decide
-		// their own abstraction
-		if (partial.game_skeleton.empty())
-			return unrealizable("propositional");
-		return unrealizable_on_sound_abstraction("propositional", partial);
+			messages::unknown_realizability_data_game_undecided);
 	}
-	if (auto v = on_data(*maybe, false, nullptr)) return r.with_value(*v);
-	if (ltl_data_game_timed_out) return timed_out();
-
-	const ltl_aba_solution<node> abstraction = *maybe;
-	auto refined = refine_or_observe<node>(fm, *maybe, output);
-	if (refined.has_value() && refined.value()) {
-		r.merge(std::move(refined));
-		return r.with_value(true);
-	}
-	if (auto v = on_data(abstraction, true, &refined))
-		return r.with_value(*v);
-	if (ltl_data_game_timed_out) return timed_out();
-	auto verdict = r.merge_take(std::move(refined));
-	if (!verdict) return r;
-	if (!*verdict)
-		return unrealizable_on_sound_abstraction("ABA-refined", abstraction);
+	if (*game == data_game_verdict::unrealizable)
+		return unrealizable("data game");
+	if (output) LOG_INFO << "[ltl_aba] REALIZABLE (data game)";
 	return r.with_value(true);
 }
 
@@ -1297,8 +876,6 @@ ltl_to_safety_formula_full(tref fm,
 			"decides a specification over finite traces only; a run or "
 			"a program follows it over infinite traces, so it needs "
 			"ltl-semantics infinite");
-	ltl_verdict_scope verdict_scope;
-
 	// Fast path: if all LTL operators are past (S/T), compile them away and
 	// return the G(curr <-> rhs) tracking invariant of each S operator.
 	// No Mealy synthesis is needed on this path; the returned solution is empty.
@@ -1370,128 +947,42 @@ ltl_to_safety_formula_full(tref fm,
 	// invariant, as on the fast path: every step, not only step 0.
 	if (!realizability_has_game_operators<node>(std::get<0>(since_trigger)))
 		fm = wrap_always(fm);
-	ltl_aba_solution<node> partial;
-	auto maybe_r = solve_ltl_aba<node>(fm, &partial);
-	// A strategy over bookkeeping bits cannot be played: solve again by
-	// the default path, whose abstraction and data game give strategies
-	// over the data.
-	if (maybe_r.has_value() && maybe_r.value()
-		&& !maybe_r.value()->executable)
-	{
-		partial = {};
-		auto again = [&] {
-			struct restore_synthesis {
-				bool outer;
-				~restore_synthesis() {
-					ltl_propositional_synthesis = outer;
-				}
-			} restore{ ltl_propositional_synthesis };
-			ltl_propositional_synthesis = false;
-			return solve_ltl_aba<node>(fm, &partial);
-		}();
-		if (again.has_value()) {
-			r.merge(std::move(maybe_r));
-			maybe_r = std::move(again);
-		} else rejected("the default path gave no strategy over the data",
-			std::move(again).report());
-	}
-	TAU_TRY(auto maybe, std::move(maybe_r));
+	TAU_TRY(auto skel, build_ltl_skeleton<node>(fm));
 	// With `data_strategy`, execution plays the strategy of the data game
-	// whenever that game decides the formula, in the order the
-	// realizability check asks it: on codes before the abstraction, on
-	// formulas only once the abstraction gives no strategy to execute.
-	const ltl_aba_solution<node> game_source = maybe ? *maybe : partial;
-	bool data_decided = false, data_unrealizable = false;
-	auto on_data = [&](bool formulas) {
-		if (!data_strategy || data_decided
-			|| game_source.game_skeleton.empty()) return false;
-		auto game = solve_data_game<node>(game_source.game_skeleton,
-			game_source.atoms, game_source.input_props,
-			game_source.output_props, formulas, data_strategy);
+	// on a skeleton with data atoms. Over independent propositions, or
+	// with no data atom, Spot's strategy on the skeleton is exact too: it
+	// is executed, as a safety formula, when the data game on codes gives
+	// no strategy (and over formulas the data game is not asked).
+	const bool exact = skel.atoms.empty() || abstraction_is_exact<node>(skel);
+	if (!exact && !data_strategy) return r.with_error(
+		code::unsupported_operation, "the strategy of the data game "
+		"is played step by step and has no safety formula");
+	if (!skel.atoms.empty() && data_strategy) {
+		auto game = solve_data_game<node>(skel.skeleton, skel.atoms,
+			skel.input_props, skel.output_props, !exact, data_strategy);
 		if (!game.has_value()) {
 			rejected("the data game could not be built",
 				std::move(game).report());
-			return false;
-		}
-		data_decided = game.value() != data_game_verdict::undecided;
-		data_unrealizable = game.value() == data_game_verdict::unrealizable;
-		if (unrealizable && data_unrealizable) *unrealizable = true;
-		r.merge(std::move(game));
-		return *data_strategy != nullptr;
-	};
-	// the data game on formulas, the last route to an executable strategy
-	auto none = [&]() { on_data(true); return nothing(); };
-	auto has_data = [&]() { return data_strategy && *data_strategy; };
-	if (on_data(false)) {
-		LOG_DEBUG << "The data game on codes gives the strategy to execute";
-		return nothing();
-	}
-	// The data game decides exactly: no strategy of the abstraction is
-	// executed once it has shown that none exists, and refining one can
-	// take minutes.
-	if (data_unrealizable) {
-		LOG_DEBUG << "The data game shows no strategy exists";
-		return nothing();
-	}
-	if (!maybe) {
-		LOG_DEBUG << "The abstraction has no winning strategy";
-		// only the default path has a game skeleton; the others decide
-		// their own abstraction exactly, as the realizability check
-		// takes them
-		if (unrealizable && game_source.game_skeleton.empty()
-			&& !ltl_verdict_incomplete && !ltl_verdict_undecided)
-				*unrealizable = true;
-		return none();
-	}
-
-	auto& sol = *maybe;
-	// Execute the strategy the realizability check accepts, not ltlsynt's
-	// first one, which may take an edge the ABA rules out.
-	if (sol.executable) {
-		auto refined = refine_or_observe<node>(fm, sol, false);
-		if (!refined.has_value()) {
-			on_data(true);
-			if (!has_data()) {
-				r.merge(std::move(refined));
-				return std::move(r);
+			if (!exact) return nothing();
+		} else {
+			const bool lost =
+				game.value() == data_game_verdict::unrealizable;
+			r.merge(std::move(game));
+			if (unrealizable && lost) *unrealizable = true;
+			if (*data_strategy) {
+				LOG_DEBUG << "The data game gives the strategy to execute";
+				return nothing();
 			}
-			rejected("the ABA refinement of the strategy failed",
-				std::move(refined).report());
-			return nothing();
-		}
-		const bool survives = refined.value();
-		r.merge(std::move(refined));
-		if (!survives) {
-			LOG_DEBUG << "No strategy survives the ABA refinement";
-			if (!refined.has_value() && has_data()) {
-				// the data game is the other candidate and it decided
-				append_rejected_candidate(r, "no strategy survives the "
-					"ABA refinement", TAU_TO_STR(fm),
-					std::move(refined).report());
-			} else r.merge(std::move(refined));
-			return none();
+			if (lost || !exact) return nothing();
 		}
 	}
-
-	// Algorithm B decides realizability by a route whose strategy is not
-	// expressible over the user's data atoms (the P_σ / D-bit machinery):
-	// `always T` would not encode it, and its default outputs could violate
-	// the spec. Execution is refused; the realizability verdict from
-	// `is_ltl_aba_realizable` is unaffected.
-	if (!sol.executable) {
-		if (none(); has_data()) return nothing();
-		return r.with_error(code::unsupported_operation,
-			"the specification is REALIZABLE but the synthesised "
-			"strategy cannot be encoded as a safety formula (Algorithm B "
-			"strategy over bookkeeping bits); it is not executable");
+	TAU_TRY(auto maybe, solve_skeleton<node>(std::move(skel)));
+	if (!maybe) {
+		LOG_DEBUG << "Spot finds no strategy on the skeleton";
+		if (unrealizable) *unrealizable = true;
+		return nothing();
 	}
-
-	// Constant-output strategy: the executable form is the materialised
-	// `always(⋀ o_k = c_k)` witness, not `always T`.
-	if (sol.const_formula) {
-		LOG_DEBUG << "Constant-output strategy: " << LOG_FM(sol.const_formula);
-		return r.with_value(full_t{ sol.const_formula, std::move(sol), {} });
-	}
+	auto& sol = *maybe;
 
 	// Purely propositional: realizable but no data constraints to encode.
 	if (sol.atoms.empty())
@@ -1517,7 +1008,6 @@ ltl_to_safety_formula_full(tref fm,
 	// analogue of the edgeless-state check of encode_mealy_as_safety). Not
 	// executable.
 	if (aut.edges.empty() || aut.edges[0].empty()) {
-		if (none(); has_data()) return nothing();
 		return r.with_error(code::invalid_state,
 			"the single-state strategy has no outgoing edge; the "
 			"automaton is degraded and cannot be executed");
@@ -1623,15 +1113,10 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		return r.with_value(sat);
 	}
 
-	// The trace below is the first ltlsynt round and its per-edge oracle
-	// checks, or the round's refusal; the verdict comes from `decide` when
-	// given, otherwise from is_ltl_aba_realizable, the procedure
-	// `realizable` runs (window oracle, refinement rounds). `round_wins`
-	// tells whether that round alone found a strategy every edge of which
-	// is feasible, when the trace shows it.
-	auto verdict = [&](std::optional<bool> round_wins = std::nullopt)
-		-> result<bool>
-	{
+	// The trace below is the skeleton and the procedure that decides it, or
+	// the skeleton's refusal; the verdict comes from `decide` when given,
+	// otherwise from is_ltl_aba_realizable, the procedure `realizable` runs.
+	auto verdict = [&]() -> result<bool> {
 		auto real = decide ? decide()
 			: is_ltl_aba_realizable<node>(fm, 0, false);
 		if (!real.has_value()) {
@@ -1669,53 +1154,33 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 				else out << "\nThe strategy is not executable\n";
 			}
 		}
-		if (round_wins && *round_wins != realizable)
-			out << "\nThe verdict is not the first round's: "
-				<< (realizable ? "refinement rounds, the data game "
-					"or the window oracle found a strategy"
-				: "the strategy loses against the data, or the "
-					"data game or the safety pipeline decided")
-				<< "\n";
 		out << "\n" << (realizable ? "REALIZABLE" : "UNREALIZABLE")
 			<< "\n";
 		return r.with_value(realizable);
 	};
 
-	// sol stays populated even when solve_ltl_aba returns std::nullopt.
-	ltl_aba_solution<node> sol;
-	std::optional<ltl_aba_solution<node>> maybe;
-	auto maybe_r = solve_ltl_aba<node>(fm, &sol);
-	if (!maybe_r.has_value()) {
-		// a refusal of the solving path (unsupported_operation): the
-		// trace ends at it, and the verdict is still the one every other
-		// path prints
-		if (report_has_code(maybe_r.report(), code::unsupported_operation)) {
-			for (auto& n : maybe_r.report().nodes())
+	auto built = build_ltl_skeleton<node>(fm);
+	if (!built.has_value()) {
+		// a refusal of the skeleton (unsupported_operation): the trace
+		// ends at it, and the verdict is still the one every other path
+		// prints
+		if (report_has_code(built.report(), code::unsupported_operation)) {
+			for (auto& n : built.report().nodes())
 				if (n.tag == code::unsupported_operation)
-					out << "REFUSED: " << maybe_r.report().str(n.key)
+					out << "REFUSED: " << built.report().str(n.key)
 					    << "\n";
 			return verdict();
 		}
-		r.merge(std::move(maybe_r));
+		r.merge(std::move(built));
 		return r.with_error(code::solver_error,
 			messages::unknown_realizability_timed_out);
 	}
-	maybe = std::move(maybe_r.value());
-	r.merge(std::move(maybe_r));
-	// solve_ltl_aba fills sol.atoms before it solves
-	auto extracted = sol.atoms;
-	if (maybe) sol = std::move(*maybe);
+	const ltl_aba_solution<node> sol = std::move(built.value());
+	r.merge(std::move(built));
 
-	// Algorithm B's solution carries no atoms, since its strategy is over
-	// bookkeeping bits; its skeleton names the extracted atoms d_i in order.
-	auto shown = sol.atoms;
-	if (maybe && shown.empty() && !sol.executable)
-		for (size_t i = 0; i < extracted.size(); ++i)
-			shown.emplace_back(extracted[i].first,
-				"d_" + std::to_string(i));
 	out << (ltl_subformula_propositions() ? "\nData subformulas ("
-		: "\nData atoms (") << shown.size() << "):\n";
-	for (auto& [f, name] : shown)
+		: "\nData atoms (") << sol.atoms.size() << "):\n";
+	for (auto& [f, name] : sol.atoms)
 		out << "  " << name << "  :=  " << atom_text<node>(f) << "\n";
 
 	out << "\nInput propositions:  ";
@@ -1734,27 +1199,30 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	if (sol.output_props.empty()) out << "(none)";
 	out << "\n";
 
-	out << "\nShift-chain constraints added (" << sol.shift_chain_constraints.size() << "):\n";
-	for (auto& c : sol.shift_chain_constraints)
-		out << "  " << c << "\n";
-	if (sol.shift_chain_constraints.empty())
-		out << "  (none)\n";
-
-	out << "\nABA consistency constraints added (" << sol.consistency_constraints.size() << "):\n";
-	for (auto& c : sol.consistency_constraints)
-		out << "  " << c << "\n";
-	if (sol.consistency_constraints.empty())
-		out << "  (none)\n";
-
 	out << "\nLTL skeleton: " << sol.skeleton << "\n";
+	// the route of the skeleton shown; the decision may first freeze the
+	// constants, bound the past testers that read the future, or split the
+	// formula into parts sharing no output (is_ltl_aba_realizable), and
+	// then takes this route for each formula it decides
+	const bool exact = sol.atoms.empty() || abstraction_is_exact<node>(sol);
+	out << "\nRoute of this skeleton: " << (sol.atoms.empty()
+		? "ltlsynt on the skeleton (no data atom)"
+		: exact ? "ltlsynt on the skeleton (independent propositions)"
+		: "the data game") << "\n";
+	if (!exact) return verdict();
 
-	if (!maybe) {
-		out << "\nFirst round: ltlsynt found no strategy\n";
-		return verdict(false);
+	// the strategy ltlsynt finds for the skeleton, which `run` executes
+	auto won = solve_skeleton<node>(sol);
+	if (!won.has_value()) {
+		r.merge(std::move(won));
+		return r.with_error(code::solver_error,
+			messages::unknown_realizability_timed_out);
 	}
-
-	const hoa_automaton& aut = sol.aut;
-
+	if (!won.value()) {
+		out << "\nltlsynt found no strategy\n";
+		return verdict();
+	}
+	const hoa_automaton& aut = won.value()->aut;
 	out << "\nStrategy: " << aut.num_states << " state(s), initial state "
 	    << aut.initial_state << "\n";
 	out << "Atomic propositions: ";
@@ -1764,55 +1232,19 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	}
 	if (aut.aps.empty()) out << "(none)";
 	out << "\n";
-
-	for (size_t s = 0; s < aut.edges.size(); ++s) {
-		out << "  state " << s;
-		if (aut.state_accepting[s]) out << " [accepting]";
+	for (size_t st = 0; st < aut.edges.size(); ++st) {
+		out << "  state " << st;
+		if (aut.state_accepting[st]) out << " [accepting]";
 		out << ":\n";
-		for (auto& e : aut.edges[s]) {
+		for (auto& e : aut.edges[st]) {
 			out << "    --[" << e.guard_label << "]--> " << e.dst;
 			if (e.accepting) out << " [accepting]";
 			out << "\n";
 		}
-		if (aut.edges[s].empty())
+		if (aut.edges[st].empty())
 			out << "    (no outgoing edges)\n";
 	}
-
-	// ── ABA oracle checks ────────────────────────────────────────────────
-	if (!sol.atoms.empty()) {
-		out << "\nABA oracle checks:\n";
-		bool all_feasible = true;
-		for (size_t s = 0; s < aut.edges.size(); ++s) {
-			for (auto& e : aut.edges[s]) {
-				// Use the SAME oracle as the real
-				// pipeline (dead-edge pure-input check +
-				// per-BA-type partition) -- the plain
-				// existential check printed the opposite
-				// verdict on dead catch-all edges.
-				auto feas_r = guard_is_aba_feasible<node>(
-					e.guard_label, aut.aps, sol.atoms);
-				bool feasible = feas_r.has_value() && feas_r.value();
-				r.append(std::move(feas_r).report());
-				out << "  state " << s << " --[" << e.guard_label
-				    << "]--> " << e.dst << " : ";
-				if (feasible) {
-					out << "feasible\n";
-				} else {
-					TAU_TRY(tref guard_fm, guard_to_aba<node>(
-						e.guard_label, aut.aps, sol.atoms));
-					out << "INFEASIBLE\n";
-					out << "    (formula: " << tau::get(guard_fm).to_str() << ")\n";
-					all_feasible = false;
-				}
-			}
-		}
-		if (!all_feasible) {
-			out << "\nFirst round: ABA-infeasible transition\n";
-			return verdict(false);
-		}
-	}
-
-	return verdict(true);
+	return verdict();
 }
 
 // ── CTL* operators detection ─────────────────────────────────────────────────
@@ -2648,7 +2080,7 @@ result<bool> is_ctl_star_realizable(tref fm, int_t start_time, bool output) {
 		return is_ltl_aba_realizable<node>(fm, start_time, output);
 	// The reduction's witness constraints are decided over the atoms the
 	// formula has: a contradiction the atoms still spell out separately
-	// (`o1 = i1`, `o1 = 0`, `i1 = 1`) is one the oracle need not catch, so
+	// (`o1 = i1`, `o1 = 0`, `i1 = 1`) is one the normalizer removes, so
 	// normalize first, as api::realizable does before calling here.
 	// the reduction runs on the unnormalized formula when this fails
 	fm = normalize_or_keep<node>(r, fm, "the formula could not be normalized");

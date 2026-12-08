@@ -283,40 +283,17 @@ set ltl-hoa-max-states 1
 realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
 set ltl-hoa-max-states 4194304
 
-# max-consistency-subsets caps the subsets of propositions checked for
-# consistency, the G(!(p0 && p1 && p2)) clauses of the skeleton. A capped walk
-# warns and keeps a REALIZABLE verdict, because the oracle still checks every
-# edge of the strategy; an UNREALIZABLE verdict would be left undecided:
-
-set ltl-propositions atoms
-set max-consistency-subsets 1
-realizable F(o31[t]:bv[8] = o32[t]:bv[8]) && F(o32[t]:bv[8] = {1}:bv[8]) && F(o31[t]:bv[8] = {2}:bv[8])
-set max-consistency-subsets 4096
-set ltl-propositions hybrid
-
-# max-cover-products caps the mixed-type coverage expansion of the oracle, and
-# ltl-max-observations the observation propositions whose impossible joint
-# values the skeleton assumes away; the latter is at most 30, and a larger
-# value reads as 30:
-
-set max-cover-products 0
-get max-cover-products
-set max-cover-products 256
-set ltl-max-observations 99
-set ltl-max-observations 8
-
 # ltl-data-game-max-nodes caps the BDD of the data game. With 1 the data game
-# cannot decide, and the strategy of the skeleton is refined against the data
-# instead. The first strategy loses, and the formula is solved again with
-# observations. ltl then prints the safety formula that run executes:
+# over codes cannot decide, and the data game over formulas decides instead.
+# Over a single comparison of one stream with a constant the skeleton is
+# exact, and ltl prints the safety formula that run executes:
 
 set ltl-data-game-max-nodes 1
 realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])
 ltl F(o1[t]:bv[1] = 1)
 set ltl-data-game-max-nodes 8388608
 
-# ltl-refinement-rounds and ltl-window-max-paths bound that refinement; demo_6.2
-# shows them reached. ltl-alg picks the omcat synthesis algorithm: A, B, D or
-# auto, as in demo_7.2.
+# ltl-data-fixpoint-rounds bounds the rounds of one fixpoint of the data game
+# over formulas; demo_6.2 shows it reached.
 
 quit

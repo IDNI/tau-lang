@@ -73,9 +73,9 @@ static std::optional<bv> bv_single_equality_constant(tref var, tref conj,
 
 // The codegen_witness capability: a self-contained C++ expression of type
 // tref satisfying the conjunction of equality atoms on var. Richer
-// conjunctions fall back to bv's own cvc5-backed solve; the ABA oracle has
-// already proved the edge feasible, so a solver failure here is an
-// inconsistency between the oracle and the translation to cvc5, not a
+// conjunctions fall back to bv's own cvc5-backed solve; the strategy's edge
+// is feasible, so a solver failure here is an
+// inconsistency between the game and the translation to cvc5, not a
 // legitimate "no witness" answer -- both are reported the same way (nullopt)
 // since the emitter's caller already turns either into a build-time error.
 // nullopt too when the width of @p var's type is unknown.

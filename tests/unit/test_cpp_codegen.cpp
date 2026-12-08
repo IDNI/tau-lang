@@ -171,10 +171,9 @@ TEST_SUITE("cpp_codegen guard parsing (LG-4)") {
 
 // ── LG-5: trivially-realizable solutions (num_states == 0) ───────────────────
 //
-// `solve_ltl_aba` returns `num_states = 0` on the constant-output fast path
-// and `is_ltl_aba_realizable` calls that REALIZABLE, so tau_codegen hands the
-// empty automaton straight to the emitters.  The State enum body then comes
-// out empty while `State state_ = State::q0;` still names q0 — the generated
+// A solution with `num_states = 0` is trivially realizable, so tau_codegen
+// hands the empty automaton straight to the emitters.  The State enum body
+// then comes out empty while `State state_ = State::q0;` still names q0 — the generated
 // header does not compile, and the CLI exits 0 without a word.
 
 TEST_SUITE("cpp_codegen trivial solution (LG-5)") {
@@ -433,7 +432,7 @@ TEST_SUITE("cpp_codegen playable table solution") {
 		std::ostringstream os;
 		r.report().print(os);
 		CHECK(has(os.str(), "start at different steps"));
-		CHECK(has(os.str(), "no game skeleton"));
+		CHECK(has(os.str(), "carries no skeleton"));
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV

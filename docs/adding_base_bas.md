@@ -203,10 +203,9 @@ whose alias names a template with an `idni::tau_lang` argument, is unaffected.
 Anything beyond the mandatory surface is an **optional capability**: core probes
 for it with a named concept (`ba_has_<capability>` in `ba_descriptor.h`) and
 never by BA name, so declaring one is how you opt in. Omit any that does not
-apply. The folds live in `ba_pack_traits.h` as `pack_*`, except the three that
-need solver or LTL types, which sit beside their single consumer:
-`omcat_solve_inequality_system` (`solver.tmpl.h`), `try_propositional_synthesis`
-(`ltl_aba_builders.tmpl.h`) and the comparison hooks (`hooks_wff.tmpl.h`).
+apply. The folds live in `ba_pack_traits.h` as `pack_*`, except two, which
+sit beside their single consumer: `omcat_solve_inequality_system`
+(`solver.tmpl.h`) and the comparison hooks (`hooks_wff.tmpl.h`).
 
 | member | what core asks it for | resolution |
 |---|---|---|
@@ -231,8 +230,6 @@ need solver or LTL types, which sit beside their single consumer:
 | `omcat_qe(var, body)` | decide a quantifier over your own theory, for every value of the other free variables; `nullopt` asks `omcat_qe_residual` (a `non_aba_omcat` type) or falls through to the atomless path | owner |
 | `omcat_qe_residual(var, body)` | a quantifier-free formula equivalent to `ex var. body` when its truth depends on the other variables, which `omcat_qe` can only answer as undetermined (qlt turns `ex x (a < x && x < b)` into `a < b`, and `ex x (x > y && {[0,1]}:qlt & x != 0)` into `{ (-inf, 1) }:qlt & y != 0`); `nullptr` keeps the binder | owner |
 | `omcat_solve_inequality_system(sys, opts)` | a model of a system over your theory, every one of a `non_aba_omcat` type (qlt answers with one point per variable), as a `result<std::optional<solution>>`: `nullopt` when no model exists, an error when the system cannot be decided | owner |
-| `try_propositional_synthesis(fm, atoms)` | synthesise a propositional strategy for your own atoms | the single declarer |
-| `semantic_pwr_optimal(clause, update)` | revise a clause through your winning region | first declarer that answers |
 | `codegen_witness(var, conj)`, `codegen_constant_expr(cst)` | C++ spellings of a witness / a constant for generated code; `codegen_constant_expr` returns a `result<std::optional<std::string>>`: `nullopt` when you have no spelling for the constant, an error when building one failed | owner |
 | `output_always_satisfiable_by_system` | that a system can always meet an output constraint by choosing its output | owner |
 | `literal_incomplete(src)` | whether a partly-typed literal is truncated rather than malformed, so the REPL keeps reading | owner, by type tree |

@@ -40,11 +40,22 @@ TEST_SUITE("qlt_codegen") {
 	// The new contract removes that structurally: the witness is an exact
 	// qlt_rational(p, q) embedded as integer literals, so it satisfies the
 	// interval by construction, not by luck of the rounding.
+	// The program embeds the constant of an equality, an independent
+	// proposition ltlsynt's strategy carries, exactly as well.
 	TEST_CASE("narrow interval: witness is an exact qlt_rational strictly inside it"
 		* doctest::skip(!ltlsynt_available())) {
-		auto sol = synth(
-			"G(o1[t]:qlt > {1000001/2000000}:qlt "
-			"&& o1[t]:qlt < {1000003/2000000}:qlt)");
+		auto w = witness_of("o1[t]:qlt > {1000001/2000000}:qlt "
+			"&& o1[t]:qlt < {1000003/2000000}:qlt");
+		REQUIRE(w.has_value());
+		long long wp = 0, wq = 0;
+		REQUIRE(extract_qlt_rational(*w, wp, wq));
+		REQUIRE(wq > 0);
+		// lo = 1000001/2000000 < p/q < hi = 1000003/2000000, checked by
+		// exact integer cross-multiplication -- no floating point at all.
+		CHECK(wp * 2000000 > 1000001LL * wq);
+		CHECK(wp * 2000000 < 1000003LL * wq);
+
+		auto sol = synth("G(o1[t]:qlt = {1000001/2000000}:qlt)");
 		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol);
 		REQUIRE(d.has_value());
@@ -61,10 +72,7 @@ TEST_SUITE("qlt_codegen") {
 		long long p = 0, q = 0;
 		REQUIRE(extract_qlt_rational(s, p, q));
 		REQUIRE(q > 0);
-		// lo = 1000001/2000000 < p/q < hi = 1000003/2000000, checked by
-		// exact integer cross-multiplication -- no floating point at all.
-		CHECK(p * 2000000 > 1000001LL * q);
-		CHECK(p * 2000000 < 1000003LL * q);
+		CHECK(p * 2000000 == 1000001LL * q);
 	}
 
 	TEST_CASE("the least long long is spelled without an out-of-range literal") {
@@ -120,13 +128,22 @@ TEST_SUITE("qlt_codegen") {
 		CHECK_MESSAGE(!w.has_value(), w.value_or(""));
 	}
 
-	TEST_CASE("an output with no witness is unsupported, not a wrong value"
+	// The gap above has no witness, and the data game decides a goal in it:
+	// its view solves the output at runtime, from the atoms, so no constant
+	// outside the gap is baked into the program.
+	TEST_CASE("an output with no witness is solved at runtime, not a wrong value"
 		* doctest::skip(!ltlsynt_available())) {
-		auto sol = synth("G(o1[t]:qlt > {1/4000000009}:qlt "
-			"&& o1[t]:qlt < {1/4000000007}:qlt)");
+		auto sol = synth("G(F(o1[t]:qlt > {1/4000000009}:qlt "
+			"&& o1[t]:qlt < {1/4000000007}:qlt))");
 		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol);
-		CHECK_FALSE(d.has_value());
-		CHECK(report_has_code(d.report(), code::unsupported_operation));
+		REQUIRE(d.has_value());
+		size_t solved = 0;
+		for (const auto& es : d.value().edges)
+			for (const auto& ed : es) {
+				CHECK(ed.witness_ctors.empty());
+				if (!ed.witness_template_props.empty()) ++solved;
+			}
+		CHECK(solved > 0);
 	}
 }

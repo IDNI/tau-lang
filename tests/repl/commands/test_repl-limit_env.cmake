@@ -32,13 +32,11 @@ set(TAU_ENV_LIMIT_ROWS
 	"gc_min_size|TAU_GC_MIN_SIZE|7|gc-min-size|7|gc-min-size|9"
 	"gc_growth_factor|TAU_GC_GROWTH_FACTOR|2.5|gc-growth-factor|2.5|gc-growth-factor|3.5"
 	"ltl_data_game_max_combinations|TAU_LTL_DATA_GAME_MAX_COMBINATIONS|7|ltl-data-game-max-combinations|7|ltl-data-game-max-combinations|9"
-	"ltl_max_observations|TAU_LTL_MAX_OBSERVATIONS|7|ltl-max-observations|7|ltl-max-observations|9"
 	"ltl_parameters|TAU_LTL_PARAMETERS|universal|ltl-parameters|universal|ltl-parameters|existential"
 	"ltl_propositions|TAU_LTL_PROPOSITIONS|atoms|ltl-propositions|atoms|ltl-propositions|subformulas"
 	"ltl_data_fixpoint_rounds|TAU_LTL_DATA_FIXPOINT_ROUNDS|7|ltl-data-fixpoint-rounds|7|ltl-data-fixpoint-rounds|9"
 	"ltl_self_check_steps|TAU_LTL_SELF_CHECK_STEPS|7|ltl-self-check-steps|7|ltl-self-check-steps|9"
 	"ltl_fixed_step_split_max_bits|TAU_LTL_FIXED_STEP_SPLIT_MAX_BITS|7|ltl-fixed-step-split-max-bits|7|ltl-fixed-step-split-max-bits|9"
-	"ltl_max_game_aps|TAU_LTL_MAX_GAME_APS|7|ltl-max-game-aps|7|ltl-max-game-aps|9"
 	"ltl_mealy_max_states|TAU_LTL_MEALY_MAX_STATES|7|ltl-mealy-max-states|7|ltl-mealy-max-states|9"
 	"ltl_mealy_max_edges|TAU_LTL_MEALY_MAX_EDGES|7|ltl-mealy-max-edges|7|ltl-mealy-max-edges|9"
 	"compile_max_table_edges|TAU_COMPILE_MAX_TABLE_EDGES|7|compile-max-table-edges|7|compile-max-table-edges|9"
@@ -113,9 +111,6 @@ add_repl_test(limit_env-zero_is_unlimited_for_a_cap
 add_repl_test(limit_env-zero_keeps_the_bv_max_width
 	"get bv-max-width" "bv-max-width: *1024"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_BV_MAX_WIDTH=0)
-add_repl_test(limit_env-zero_observations_is_the_hard_bound
-	"get ltl-max-observations" "ltl-max-observations: *30"
-	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_MAX_OBSERVATIONS=0)
 add_repl_test(limit_env-zero_data_fixpoint_rounds_is_the_hard_bound
 	"get ltl-data-fixpoint-rounds" "ltl-data-fixpoint-rounds: *4096"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_DATA_FIXPOINT_ROUNDS=0)

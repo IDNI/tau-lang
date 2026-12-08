@@ -522,8 +522,7 @@ since a variant visit already names the one BA to ask; `uses_oracle` is read by
 the conformance test only (nlang declares it — deciding a question there leaves
 the process, so checks that compare two constants sit it out); and the folds
 needing solver or LTL types sit beside their consumer:
-`omcat_solve_inequality_system` in `solver.tmpl.h`,
-`try_propositional_synthesis` in `ltl_aba_builders.tmpl.h`, and the comparison
+`omcat_solve_inequality_system` in `solver.tmpl.h` and the comparison
 hooks in `hooks_wff.tmpl.h`. The carrier pair feeds
 `pack_bool_carrier_type`, the type core builds a plain 0/1 in (an LTL state bit,
 a CTL* witness): `can_host_bool` marks a candidate (bv, sbf, Bool),
@@ -599,7 +598,7 @@ Checks whether a Tau specification is satisfiable. `solver.h` handles the underl
 
 ### LTL(ABA) realizability and synthesis (`src/ltl_aba*.h`)
 
-Full-LTL formulas (`U`, `R`, `W`, `S`, `T`, nested `F`/`G`) and CTL\* formulas are decided by an external synthesis tool (`ltlsynt` from Spot) over a propositional skeleton whose atoms are ABA comparisons: `ltl_aba.h` (entry points, runtime caps), `ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` / `realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h` (past-operator compilation, oracle feasibility), `ltl_aba_synthesis.tmpl.h` (`ltlsynt` process, HOA parsing), `hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and the synthesis game reader), `ltl_aba_builders.tmpl.h` (skeleton builders, CTL\* reduction, strategy to safety formula). Algorithm variants for ω-categorical types live in `algorithm_a_skeleton.h`, `algorithm_b_skeleton.h` and `algorithm_d_game.h`; the qlt type enumeration and semantic revision live with the `qlt` plugin (`boolean_algebras/qlt/omcat_*`, `qlt_semantic_pwr.tmpl.h`).
+Full-LTL formulas (`U`, `R`, `W`, `S`, `T`, nested `F`/`G`) and CTL\* formulas are decided over a propositional skeleton whose atoms are ABA comparisons: the external synthesis tool (`ltlsynt` from Spot) decides the skeleton when it has no data atom or its propositions are independent, and otherwise the data game plays the skeleton's parity game on the data. The files: `ltl_aba.h` (entry points, runtime caps), `ltl_aba_helpers.tmpl.h` (routing: `sat_has_ltl_operators` / `realizability_has_game_operators`, atom extraction), `ltl_aba_normalization.tmpl.h` (past-operator compilation, feasibility checks), `ltl_aba_synthesis.tmpl.h` (`ltlsynt` process, HOA parsing), `hoa_label.h` (the one reader of HOA edge labels, and the folds every consumer reads a label through), `hoa_scan.h` (the one scanner of HOA text, under both the strategy and the synthesis game reader), `ltl_aba_builders.tmpl.h` (skeleton builders, CTL\* reduction, strategy to safety formula). The data game lives in `ltl_aba_data_game.tmpl.h`, and the synthesis game it plays on (`call_ltlsynt_game`, `parse_synth_game_hoa`) in `ltl_synth_game.h`.
 
 ### Code generation, revision and bindings
 

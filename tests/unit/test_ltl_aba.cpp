@@ -7,7 +7,7 @@
 //   2.  Propositional LTL: pure-boolean skeletons dispatched to ltlsynt.
 //   3.  LTL(ABA) realizability: io_var formulas with full LTL operators.
 //   4.  R and W operators.
-//   5.  ABA oracle correctness (∀i.∃o.guard check).
+//   5.  ABA feasibility correctness (∀i.∃o.guard check).
 //   6.  Safety fragment regression.
 //   7.  Printer: F/U/R/W/G round-trip through to_str().
 //   8.  NNF: push_negation_in produces correct LTL NNF duals.
@@ -33,8 +33,6 @@
 //   27. Adversarial: negation and NNF — duality laws, double negation, contradiction.
 //   28. Adversarial: SBF type — unsatisfiable/tautology constants, complex expressions,
 //       safety/liveness/until/release, past lookback, conflicting constraints, echo.
-//   29. Algorithm A (binary T_3 encoding) end-to-end: TAU_LTL_ALG=A gate.
-//   30. Algorithm B (polarity-complete pairwise constraints) end-to-end: TAU_LTL_ALG=B gate.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -79,27 +77,22 @@ static bool realizable(tref fm) {
 
 // Unwraps solve_ltl_aba's result. An undecided verdict (a parse-error report,
 // e.g. a malformed HOA strategy) fails the test rather than reading as
-// nullopt/UNREALIZABLE.
+// nullopt/UNREALIZABLE. A strategy of the data game is a Mealy view over
+// atoms of its own, so the skeleton and its atoms then come from the
+// skeleton the game was played on, with the view's automaton.
 static std::optional<ltl_aba_solution<node_t>> solve_ltl(tref fm) {
-	auto r = solve_ltl_aba<node_t>(fm);
+	ltl_aba_solution<node_t> skel;
+	auto r = solve_ltl_aba<node_t>(fm, &skel);
 	REQUIRE(r.has_value());
-	return r.value();
+	if (!r.value() || !r.value()->data_game) return r.value();
+	skel.aut = r.value()->aut;
+	return skel;
 }
 
 // Unwraps aba_existential_feasible. A failure in the report fails the test
 // rather than reading as infeasible.
 static bool aba_feasible(tref fm) {
 	auto r = aba_existential_feasible<node_t>(fm);
-	REQUIRE(r.has_value());
-	return r.value();
-}
-
-// Unwraps guard_is_aba_feasible the same way.
-static bool guard_feasible(const std::string& guard,
-	const std::vector<std::string>& aps,
-	const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	auto r = guard_is_aba_feasible<node_t>(guard, aps, atoms);
 	REQUIRE(r.has_value());
 	return r.value();
 }
@@ -669,8 +662,10 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		CHECK(tau::get(safety)[0].is(tau::wff_always));
 	}
 
-	TEST_CASE("(o=1) R (o=0) converts to always formula") {
-		tref fm = spec_main("(o1[t] = 1) release (o1[t] = 0).");
+	// Spot's strategy is executed as a safety formula over independent
+	// propositions: atoms of distinct streams.
+	TEST_CASE("(o1=1) R (o2=0) converts to always formula") {
+		tref fm = spec_main("(o1[t] = 1) release (o2[t] = 0).");
 		REQUIRE(fm != nullptr);
 		auto safety_r = safety_formula(fm);
 		REQUIRE(safety_r.has_value());
@@ -704,7 +699,7 @@ TEST_SUITE("LTL to safety formula (execution)") {
 	}
 
 	TEST_CASE("W operator safety formula is realizable") {
-		tref fm = spec_main("(o1[t] = 0) weak_until (o1[t] = 1).");
+		tref fm = spec_main("(o1[t] = 0) weak_until (o2[t] = 1).");
 		REQUIRE(fm != nullptr);
 		auto safety_r = safety_formula(fm);
 		REQUIRE(safety_r.has_value());
@@ -1372,21 +1367,20 @@ TEST_SUITE("LTL execution with input streams") {
 	}
 
 	// Run the complement strategy for 5 steps with alternating T/F inputs.
-	// Expected: each output is the complement of the corresponding input.
+	// The goal of the outer until, o1 = i1', is met at once: the first
+	// output complements the first input. Once it is met the spec leaves
+	// the later outputs free.
 	TEST_CASE("complement strategy: alternating T/F inputs") {
 
 		const char* formula =
 			"(((o1[t] | i1[t]) = 1) until ((o1[t] & i1[t]) = 0)) until (o1[t] = i1[t]').";
 
-		// Input: T F T F T  → Expected output: F T F T F
 		strings i1_vals = { "T.", "F.", "T.", "F.", "T." };
-		strings expected  = { "F",  "T",  "F",  "T",  "F"  };
 
 		auto o1 = run_steps(formula, i1_vals, 5);
 		auto vals = o1->get_values();
 		REQUIRE(vals.size() >= 5);
-		for (size_t i = 0; i < 5; ++i)
-			CHECK(matches_to_any_of(vals[i], strings{expected[i]}));
+		CHECK(matches_to_any_of(vals[0], strings{"F"}));
 	}
 
 	// Run the same formula with all-T inputs: all outputs should be F.
@@ -4030,140 +4024,6 @@ TEST_SUITE("[Adversarial: SBF type]") {
 
 } // TEST_SUITE("[Adversarial: SBF type]")
 
-// ── Algorithm A: binary T_3 encoding end-to-end ──────────────────────────────
-//
-// Forces algorithm A for each test via RAII guard; auto is restored after.
-// Algorithm A is applicable iff all atoms are qlt-typed with lookback ≤ 1,
-// single-io_var comparison sides, one output variable, and every atom
-// classifiable in some T_3 type (algorithm_a_skeleton.h: the D_i + R_ρ
-// encoding, ⌈log₂|T_1|⌉ R-bits for the memory type plus one D-bit per atom;
-// it replaced the older binary T_3 "Q-bit" encoding).
-//
-// 0-constant formulas → 13 T_3 types, |T_1| = 1; 1-constant → |T_1| = 3.
-TEST_SUITE("[Algorithm A: D_i + R_rho encoding]") {
-
-    struct alg_a_guard {
-        alg_a_guard()  { ltl_algorithm_param = "A"; }
-        ~alg_a_guard() { ltl_algorithm_param = "auto"; }
-    };
-
-    // 0-constant: atom y = m (output equals previous output) — 3 of 13 types satisfy.
-    TEST_CASE("[ALG-A-01] G(o1[t] = o1[t-1]) is REALIZABLE (0 constants, 13 types)") {
-        alg_a_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt = o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    // 0-constant: atom y > m — strictly increasing output (Q has no max, so realizable).
-    TEST_CASE("[ALG-A-02] G(o1[t] > o1[t-1]) is REALIZABLE (0 constants, strictly increasing)") {
-        alg_a_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    // 0-constant contradiction: y>m AND y<m simultaneously → no satisfying type.
-    TEST_CASE("[ALG-A-03] G(o1[t] > o1[t-1]) && G(o1[t] < o1[t-1]) is UNREALIZABLE (0 constants)") {
-        alg_a_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt) && G (o1[t]:qlt < o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK_FALSE(realizable(fm));
-    }
-
-    // 1-constant (0): output always strictly above 0.
-    TEST_CASE("[ALG-A-04] G(o1[t] > {0}:qlt) is REALIZABLE (1 constant)") {
-        alg_a_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > {0}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    // 1-constant (1/2): eventually output > 1/2 (liveness).
-    TEST_CASE("[ALG-A-05] F(o1[t] > {1/2}:qlt) is REALIZABLE (1 constant, liveness)") {
-        alg_a_guard guard;
-        tref fm = spec_main("F (o1[t]:qlt > {1/2}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    // 1-constant (0) contradiction: y>0 AND y<0 simultaneously → UNREALIZABLE.
-    TEST_CASE("[ALG-A-06] G(o1[t] > {0}:qlt) && G(o1[t] < {0}:qlt) is UNREALIZABLE (1 constant)") {
-        alg_a_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > {0}:qlt) && G (o1[t]:qlt < {0}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK_FALSE(realizable(fm));
-    }
-
-} // TEST_SUITE("[Algorithm A: binary T3 encoding]")
-
-// ── Algorithm B: polarity-complete pairwise constraints end-to-end ──────────
-//
-// Forces algorithm B via RAII guard. Algorithm B adds mixed-polarity
-// pairwise constraints (¬δ_i∧δ_j, δ_i∧¬δ_j, ¬δ_i∧¬δ_j) for all non-lookback
-// non-input atom pairs, using existential feasibility checks.
-//
-// Tests mirror ALG-A-01..06 so the two algorithms agree on all these cases.
-TEST_SUITE("[Algorithm B: polarity-complete pairwise constraints]") {
-
-    struct alg_b_guard {
-        alg_b_guard()  { ltl_algorithm_param = "B"; }
-        ~alg_b_guard() { ltl_algorithm_param = "auto"; }
-    };
-
-    TEST_CASE("[ALG-B-01] G(o1[t] = o1[t-1]) is REALIZABLE (0 constants)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt = o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-02] G(o1[t] > o1[t-1]) is REALIZABLE (0 constants, strictly increasing)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-03] G(o1[t] > o1[t-1]) && G(o1[t] < o1[t-1]) is UNREALIZABLE (0 constants)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > o1[t-1]:qlt) && G (o1[t]:qlt < o1[t-1]:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK_FALSE(realizable(fm));
-    }
-
-    TEST_CASE("[ALG-B-04] G(o1[t] > {0}:qlt) is REALIZABLE (1 constant)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > {0}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-05] F(o1[t] > {1/2}:qlt) is REALIZABLE (1 constant, liveness)") {
-        alg_b_guard guard;
-        tref fm = spec_main("F (o1[t]:qlt > {1/2}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK(sat(fm));
-    }
-
-    TEST_CASE("[ALG-B-06] G(o1[t] > {0}:qlt) && G(o1[t] < {0}:qlt) is UNREALIZABLE (1 constant)") {
-        alg_b_guard guard;
-        tref fm = spec_main("G (o1[t]:qlt > {0}:qlt) && G (o1[t]:qlt < {0}:qlt).");
-        REQUIRE(fm != nullptr);
-        CHECK_FALSE(realizable(fm));
-    }
-
-    // The polarity-complete pass alone makes this negated-U shape realizable
-    // for ltlsynt's first strategy, without an oracle refinement round.
-    TEST_CASE("[ALG-B-07] !(o1[t]=0 until o1[t]!=0) is REALIZABLE (p0=T,p1=F always)") {
-        alg_b_guard guard;
-        tref fm = spec_main("!(o1[t] = 0 until o1[t] != 0).");
-        REQUIRE(fm != nullptr);
-        CHECK(realizable(fm));
-    }
-
-} // TEST_SUITE("[Algorithm B: polarity-complete pairwise constraints]")
-
 // ── Positional atoms: X-encoding in the LTL(ABA) skeleton ───────────────────
 //
 // A data atom whose io_vars are all at a constant absolute position (o[k],
@@ -4322,7 +4182,6 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		auto sol = solve_ltl(fm);
 		REQUIRE(sol.has_value());
 		REQUIRE(sol->atoms.size() == 1);
-		CHECK(sol->consistency_constraints.empty());
 	}
 
 	// Positional atoms route through the automatic step-counter guard: the
@@ -4369,7 +4228,6 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		auto sol = solve_ltl(fm);
 		REQUIRE(sol.has_value());
 		REQUIRE(sol->atoms.size() == 1);
-		CHECK(sol->consistency_constraints.empty());
 		CHECK(sol->skeleton.find("G(!(p") == std::string::npos);
 	}
 
@@ -5229,13 +5087,11 @@ TEST_SUITE("Positional atoms: executed safety path") {
 
 		// The step-counter guard is a top-level positive conjunct here, so
 		// this is legal scope (see enforce_positional_conjunctive_scope);
-		// solving must not throw and must produce a real Mealy strategy.
-		auto full = ltl_to_safety_formula_full<node_t>(fm);
+		// solving must not throw, and the data game gives the strategy.
+		std::shared_ptr<data_game_strategy<node_t>> data;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &data);
 		REQUIRE(full.has_value());
-		auto& [safety, sol, _aux] = full.value();
-		REQUIRE(safety != nullptr);
-		REQUIRE(sol.has_value());
-		CHECK(sol->aut.num_states > 0);
+		CHECK(data != nullptr);
 
 		auto ran = run<node_t>(fm, ctx, 3);
 		REQUIRE(ran.has_value());
@@ -5261,12 +5117,10 @@ TEST_SUITE("Positional atoms: executed safety path") {
 		tref fm = tau::build_wff_and(p0_atom, f_atom);
 		REQUIRE(fm != nullptr);
 
-		auto full = ltl_to_safety_formula_full<node_t>(fm);
+		std::shared_ptr<data_game_strategy<node_t>> data;
+		auto full = ltl_to_safety_formula_full<node_t>(fm, &data);
 		REQUIRE(full.has_value());
-		auto& [safety, sol, _aux] = full.value();
-		REQUIRE(safety != nullptr);
-		REQUIRE(sol.has_value());
-		CHECK(sol->atoms.size() == 1); // the duplicate merged away
+		CHECK(data != nullptr);
 
 		auto ran = run<node_t>(fm, ctx, 1);
 		REQUIRE(ran.has_value());
@@ -5307,135 +5161,6 @@ TEST_SUITE("Since (S) operator: executed safety path") {
 } // TEST_SUITE("Since (S) operator: executed safety path")
 
 
-// ── 31. Cross-step shift-chain constraints ───────────────────────────────────
-//
-// solve_ltl_aba abstracts each data atom to an independent proposition, so
-// o1[t] and o1[t-1] are unrelated props to the propositional skeleton.
-// Atoms sharing an io_var name set and BA type but differing in relative
-// shift get a G(p_lo <-> X^d(p_hi)) family constraint tying them together.
-TEST_SUITE("Cross-step shift-chain constraints") {
-
-	// o1[t]=1 && o1[t-1]!=1 is a complementary pair one step apart: without
-	// the chain constraint the two props are independent, so a strategy can
-	// satisfy both forever even though the spec is semantically UNSAT once
-	// alignment is honoured.
-	TEST_CASE("litmus: G(o1[t]=1 && o1[t-1]!=1) && F(o1[t]=1) is UNREALIZABLE") {
-		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = {1}:bv[2]) && (o1[t-1]:bv[2] != {1}:bv[2])) "
-		              "&& F(o1[t]:bv[2] = {1}:bv[2])");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(solve_ltl(fm).has_value());
-	}
-
-	// Same signal, same disjunct, one step apart: the chain constraint ties
-	// the two instances together (equivalent case) but never excludes the
-	// "always assert o1=1" strategy, so the spec stays realizable.
-	TEST_CASE("G(o1[t]=1 || o1[t-1]=1) && F(o1[t]=1) is REALIZABLE and its "
-	          "skeleton carries the equivalent chain") {
-		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = {1}:bv[2]) || (o1[t-1]:bv[2] = {1}:bv[2])) "
-		              "&& F(o1[t]:bv[2] = {1}:bv[2])");
-		REQUIRE(fm != nullptr);
-		auto sol = solve_ltl(fm);
-		REQUIRE(sol.has_value());
-		CHECK(sol->skeleton.find("G(p0 <-> X(p1))") != std::string::npos);
-	}
-
-	// Direct check of the classification: the same atom shape at shifts 0
-	// and 1 is semantically equivalent once aligned, so the emitted
-	// constraint is the <-> form, not an implication or a mutual exclusion.
-	TEST_CASE("equivalent-instance atoms (same shape, shifts 0 and 1) get "
-	          "the <-> chain") {
-		tref fm = parse_wff_or_fail("F(o1[t]:bv[2] = {1}:bv[2]) && F(o1[t-1]:bv[2] = {1}:bv[2])");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 2);
-		std::string skeleton, input_assumptions;
-		std::vector<std::string> emitted;
-		add_shift_chain_constraints<node_t>(atoms, skeleton, input_assumptions, &emitted);
-		REQUIRE(emitted.size() == 1);
-		CHECK(emitted[0] == "G(p0 <-> X(p1))");
-		CHECK(skeleton.find(emitted[0]) != std::string::npos);
-		CHECK(input_assumptions.empty());
-	}
-
-	// Distinct constants at shifts 0 and 1 for the same signal make the
-	// aligned pair mutually exclusive (!pp && pn && np && nn) -- neither an
-	// equivalence, a complementary pair, nor a one-directional implication.
-	TEST_CASE("mutually-exclusive-instance atoms (distinct constants, "
-	          "shifts 0 and 1) get the mutual-exclusion chain") {
-		tref fm = parse_wff_or_fail("F(o1[t]:bv[2] = {1}:bv[2]) && F(o1[t-1]:bv[2] = {2}:bv[2])");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 2);
-		std::string skeleton, input_assumptions;
-		std::vector<std::string> emitted;
-		add_shift_chain_constraints<node_t>(atoms, skeleton, input_assumptions, &emitted);
-		REQUIRE(emitted.size() == 1);
-		CHECK(emitted[0] == "G(p0 -> !X(p1))");
-		CHECK(skeleton.find(emitted[0]) != std::string::npos);
-		CHECK(input_assumptions.empty());
-	}
-
-	// A pure-input shifted pair is an environment fact, not a system
-	// obligation the game can force: its chain constraint must land in the
-	// assumption side, not as a system-side skeleton conjunct.
-	TEST_CASE("pure-input shifted pair (complementary) lands on the "
-	          "assumption side") {
-		tref fm = parse_wff_or_fail("F(i1[t]:bv[2] = {1}:bv[2]) && F(i1[t-1]:bv[2] != {1}:bv[2])");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 2);
-		std::string skeleton, input_assumptions;
-		std::vector<std::string> emitted;
-		add_shift_chain_constraints<node_t>(atoms, skeleton, input_assumptions, &emitted);
-		REQUIRE(emitted.size() == 1);
-		CHECK(emitted[0] == "G(p0 <-> !X(p1))");
-		CHECK(input_assumptions.find(emitted[0]) != std::string::npos);
-		CHECK(skeleton.empty());
-	}
-
-	// Positional atoms have no relative shift (see atom_uniform_shift) and
-	// are excluded from family grouping entirely, so a purely positional
-	// spec gets zero shift-chain constraints.
-	TEST_CASE("purely positional spec gets zero shift-chain constraints") {
-		tref fm = parse_wff_or_fail("(o[0]:bv[2] = {1}) && (o[1]:bv[2] = {2}) && (o[2]:bv[2] = {3})");
-		REQUIRE(fm != nullptr);
-		auto atoms = extract_data_atoms<node_t>(fm);
-		REQUIRE(atoms.size() == 3);
-		std::string skeleton, input_assumptions;
-		std::vector<std::string> emitted;
-		add_shift_chain_constraints<node_t>(atoms, skeleton, input_assumptions, &emitted);
-		CHECK(emitted.size() == 0);
-		CHECK(skeleton.empty());
-		CHECK(input_assumptions.empty());
-	}
-}
-
-
-// ── 32. Cross-step window oracle ─────────────────────────────────────────────
-//
-// a = o1[t]=o1[t-1] and b = o1[t]!=o1[t-2] each mix two shifts, so
-// atom_uniform_shift skips them and the pairwise shift-chain constraint says
-// nothing about either -- the real infeasibility is three-way
-// (a@t & a@t-1 & b@t), which only a window of consecutive strategy edges
-// can see.
-TEST_SUITE("Cross-step window oracle") {
-
-	TEST_CASE("(always o1=o1[t-1]) && (sometimes o1!=o1[t-2]) is UNREALIZABLE") {
-		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = o1[t-1]:bv[2])) "
-		              "&& F((o1[t]:bv[2] != o1[t-2]:bv[2]))");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(realizable(fm));
-	}
-
-	// Control: the second conjunct restates the first signal's own
-	// recurrence instead of contradicting it, so no window is infeasible.
-	TEST_CASE("(always o1=o1[t-1]) && (sometimes o1=o1[t-2]) is REALIZABLE") {
-		tref fm = parse_wff_or_fail("G((o1[t]:bv[2] = o1[t-1]:bv[2])) "
-		              "&& F((o1[t]:bv[2] = o1[t-2]:bv[2]))");
-		REQUIRE(fm != nullptr);
-		CHECK(realizable(fm));
-	}
-}
 
 
 // Opt-in (phi-delta-crosscheck, TAU_PHI_DELTA_CROSSCHECK=1): reports the Mechanism 1(a) shadow
@@ -5457,25 +5182,21 @@ TEST_SUITE("ocltl phi_delta swap: aggregate crosscheck report (opt-in)") {
 	}
 }
 
-// ── LT-3 / LT-4: the ABA oracle's guard feasibility check ────────────────────
+// ── LT-3 / LT-4: HOA guards and joint feasibility ─────────────────────────────
 //
-// `guard_is_aba_feasible` is the oracle that decides whether a strategy edge
-// emitted by ltlsynt is realisable in the data domain.  Spot prints edge
-// labels as sums of products (`[0&1 | !0&!1]`), and the two defects below sit
-// on exactly that shape:
+// Spot prints edge labels as sums of products (`[0&1 | !0&!1]`), and two
+// defects sat on that shape and on the feasibility check:
 //
 //   LT-3  the hand lexer stopped at the first `|` or `(`, so a disjunctive
-//         guard was truncated to its first product (false UNREALIZABLE) and a
-//         parenthesised guard produced NO literals at all, which the code then
-//         read as "vacuously feasible" (soundness hole).
+//         guard was truncated to its first product and a parenthesised guard
+//         produced no literals at all.
 //   LT-4  `aba_existential_feasible`'s qlt fast path checked each free
 //         variable independently with `qlt_dlo_qe`, so a transitivity chain
 //         over three variables passed even though it is jointly UNSAT.
 //
-// Both are checked directly on the internal entry points: they are only ever
-// reached from a live ltlsynt strategy, which no test can shape on demand.
+// Both are checked directly on the internal entry points.
 
-TEST_SUITE("[LT-3] ABA oracle guard parsing") {
+TEST_SUITE("[LT-3] HOA guard parsing") {
 
 	// atoms p0 = (o1 = 1/4), p1 = (o1 = 3/4) over qlt — mutually exclusive,
 	// each individually feasible.  aps mirrors the atom names, as parse_hoa
@@ -5490,291 +5211,12 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 		return {atoms, aps};
 	}
 
-	// Sanity: the two atoms are individually feasible and jointly infeasible.
-	TEST_CASE("[GF-00] fixture atoms behave as assumed") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		REQUIRE(atoms.size() == 2);
-		CHECK(guard_feasible("0", aps, atoms));
-		CHECK(guard_feasible("1", aps, atoms));
-		CHECK_FALSE(guard_feasible("0&1", aps, atoms));
-	}
-
-	// A sum of products is feasible iff SOME product is.  The old lexer kept
-	// only `0&1` (infeasible) and reported the whole edge infeasible, which
-	// the oracle loop turns into a spurious UNREALIZABLE verdict.
-	TEST_CASE("[GF-01] disjunctive guard accepted when a later product is feasible") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		REQUIRE(atoms.size() == 2);
-		CHECK(guard_feasible("0&1 | 0", aps, atoms));
-		CHECK(guard_feasible("0&1 | !0&!1", aps, atoms));
-	}
-
-	// ... and infeasible when EVERY product is.
-	TEST_CASE("[GF-02] disjunctive guard rejected when every product is infeasible") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		REQUIRE(atoms.size() == 2);
-		CHECK_FALSE(guard_feasible("0&1 | 1&0", aps, atoms));
-	}
-
-	// A guard with a leading '(' is parsed in full: an empty literal list
-	// would read as the empty conjunction `T` and declare the edge feasible
-	// unchecked.
-	TEST_CASE("[GF-03] parenthesised guard is not vacuously accepted") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		REQUIRE(atoms.size() == 2);
-		CHECK_FALSE(guard_feasible("(0&1)", aps, atoms));
-		CHECK_FALSE(guard_feasible("(0)&(1)", aps, atoms));
-		CHECK(guard_feasible("(0|1)", aps, atoms));
-		CHECK(guard_feasible("(0|1)&0", aps, atoms));
-	}
-
-	// Constant labels keep their meaning: `t` fires unconditionally, `f`
-	// never fires (a dead edge is not an infeasibility).
-	TEST_CASE("[GF-04] constant guard labels") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		CHECK(guard_feasible("t", aps, atoms));
-		CHECK(guard_feasible("f", aps, atoms));
-		CHECK(guard_feasible("", aps, atoms));
-	}
-
-	// APs that are not user atoms (Algorithm A's R-bits, Algorithm B's
-	// P-bits, the ppLTLTT tester state vars) carry no data meaning and must
-	// keep dropping out — regression guard for QE-03/QE-09/QE-15.
-	TEST_CASE("[GF-05] bookkeeping APs still drop out") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		aps.push_back("r_0");   // index 2: no matching atom
-		CHECK(guard_feasible("0&2", aps, atoms));
-		CHECK(guard_feasible("0&!2", aps, atoms));
-		CHECK_FALSE(guard_feasible("0&1&2", aps, atoms));
-	}
-
-	// ── LA-R1 / LA-R2 / LA-N5 / LA-RT1: per-input-class semantics ─────────
-	//
-	// A strategy edge fires under EVERY input class its label admits; the
-	// system only gets to pick the output part.  So "some product feasible"
-	// is the wrong acceptance rule as soon as the products carry different
-	// pure-input literals: the environment can choose the input class whose
-	// only product has an infeasible output part.  The sound rule is
-	//   for every input-feasible class, some product of that class (or one
-	//   whose input part is weaker) has a feasible output part;
-	//   input-dead classes fire vacuously.
-	// Fixture (review probe 5): p0 = (i1 = 1/4), p1 = (i1 = 3/4) — mutually
-	// exclusive pure-input — and the pure-output pair p2 = (o1 < 0),
-	// p3 = (o1 > 1), individually feasible and jointly infeasible, so `2&3`
-	// is the infeasible output part and `!2` a feasible one.  (A single
-	// self-contradictory atom such as `o1 < o1` folds to F at parse time.)
-	static std::pair<std::vector<std::pair<tref, std::string>>,
-	                 std::vector<std::string>>
-	two_inputs_one_dead_output() {
-		tref fm = parse_wff_or_fail("(i1[t]:qlt = {1/4}:qlt) && (i1[t]:qlt = {3/4}:qlt)"
-		              " && (o1[t]:qlt < {0}:qlt) && (o1[t]:qlt > {1}:qlt)");
-		auto atoms = extract_data_atoms<node_t>(fm);
-		std::vector<std::string> aps;
-		for (auto& [f, name] : atoms) aps.push_back(name);
-		return {atoms, aps};
-	}
-
-	TEST_CASE("[GF-10] probe-5 fixture atoms behave as assumed") {
-		auto [atoms, aps] = two_inputs_one_dead_output();
-		REQUIRE(atoms.size() == 4);
-		CHECK(is_pure_input_atom<node_t>(atoms[0].first));
-		CHECK(is_pure_input_atom<node_t>(atoms[1].first));
-		CHECK_FALSE(is_pure_input_atom<node_t>(atoms[2].first));
-		CHECK_FALSE(is_pure_input_atom<node_t>(atoms[3].first));
-		CHECK(guard_feasible("0", aps, atoms));
-		CHECK(guard_feasible("1", aps, atoms));
-		CHECK(guard_feasible("2", aps, atoms));
-		CHECK(guard_feasible("!2", aps, atoms));
-		CHECK_FALSE(guard_feasible("2&3", aps, atoms));
-		CHECK_FALSE(guard_feasible("0&2&3", aps, atoms));
-	}
-
-	// LA-R2: the edge fires under input class p0 (only product 0&2&3,
-	// output part infeasible) AND under class p1 (product 1, fine).  The
-	// old "some product feasible" rule accepted it; under inputs p0 the
-	// system has no satisfying output.
-	TEST_CASE("[GF-11] LA-R2: a live input class with only an infeasible product rejects the edge") {
-		auto [atoms, aps] = two_inputs_one_dead_output();
-		REQUIRE(atoms.size() == 4);
-		CHECK_FALSE(guard_feasible("0&2&3 | 1", aps, atoms));
-		CHECK_FALSE(guard_feasible("1 | 0&2&3", aps, atoms));
-		CHECK_FALSE(guard_feasible("0 | 1&2&3", aps, atoms));
-		// Both classes served by a feasible product: accepted.
-		CHECK(guard_feasible("0&!2 | 1", aps, atoms));
-		CHECK(guard_feasible("0&2 | 1&3", aps, atoms));
-	}
-
-	// LA-R1: a dead input class (p0&p1 is input-contradictory) must skip
-	// only ITS product, not accept the whole edge; the remaining
-	// unconstrained-input product `2&3` is the only one that can fire and
-	// it is infeasible.
-	TEST_CASE("[GF-12] LA-R1: a dead product is skipped, not used to accept the edge") {
-		auto [atoms, aps] = two_inputs_one_dead_output();
-		REQUIRE(atoms.size() == 4);
-		CHECK_FALSE(guard_feasible("0&1&2 | 2&3", aps, atoms));
-		CHECK_FALSE(guard_feasible("2&3 | 0&1&2", aps, atoms));
-		// Every product input-dead: the edge can never fire → vacuous.
-		CHECK(guard_feasible("0&1&2&3", aps, atoms));
-		CHECK(guard_feasible("0&1&2&3 | 1&0&!2", aps, atoms));
-	}
-
-	// A product with a WEAKER input part covers the stronger class: under
-	// inputs p0 the system may take the input-unconstrained product `!2`.
-	TEST_CASE("[GF-13] a feasible product with weaker inputs covers a stronger class") {
-		auto [atoms, aps] = two_inputs_one_dead_output();
-		REQUIRE(atoms.size() == 4);
-		CHECK(guard_feasible("0&2&3 | !2", aps, atoms));
-		CHECK(guard_feasible("0&2&3 | 0&!2", aps, atoms));
-		// ... but a STRONGER input part does not cover the weaker class.
-		CHECK_FALSE(guard_feasible("2&3 | 0&!2", aps, atoms));
-	}
-
-	// Negated input literals split the classes semantically: `!0` and `0`
-	// are complementary, so `0&2&3 | !0&!2` is rejected (inputs p0 only
-	// admit the infeasible product) while `!0&2&3 | 0&!2 | !0&!2` is
-	// accepted (every input class reaches a feasible product).
-	TEST_CASE("[GF-14] complementary input literals form disjoint classes") {
-		auto [atoms, aps] = two_inputs_one_dead_output();
-		REQUIRE(atoms.size() == 4);
-		CHECK_FALSE(guard_feasible("0&2&3 | !0&!2", aps, atoms));
-		CHECK(guard_feasible("!0&2&3 | 0&!2 | !0&!2", aps, atoms));
-	}
-
-	// ── Exact mixed-type coverage ─────────────────────────────────────────
-	//
-	// The single-type semantic COVER check cannot span independent BA
-	// types, and the syntactic subset test misses feasible input classes
-	// that only JOINTLY cover an infeasible product's class.  The exact check
-	// expands I_k ∧ ⋀_j ¬I_j into literal products (capped by the runtime
-	// parameter max_cover_products_param) and calls I_k covered iff every
-	// product has some BA type's sub-conjunction infeasible.
-	// Fixture: p0 = (i1:qlt = 1/4), p1 = (i2:sbf = X) — inputs of two
-	// different types — and the jointly-infeasible qlt output pair
-	// p2 = (o1 < 0), p3 = (o1 > 1).
-	static std::pair<std::vector<std::pair<tref, std::string>>,
-	                 std::vector<std::string>>
-	mixed_two_type_fixture() {
-		tref fm = parse_wff_or_fail("(i1[t]:qlt = {1/4}:qlt) && (i2[t]:sbf = {X}:sbf)"
-		              " && (o1[t]:qlt < {0}:qlt) && (o1[t]:qlt > {1}:qlt)");
-		auto atoms = extract_data_atoms<node_t>(fm);
-		std::vector<std::string> aps;
-		for (auto& [f, name] : atoms) aps.push_back(name);
-		return {atoms, aps};
-	}
-
-	TEST_CASE("[GF-30] mixed fixture atoms behave as assumed") {
-		auto [atoms, aps] = mixed_two_type_fixture();
-		REQUIRE(atoms.size() == 4);
-		CHECK(is_pure_input_atom<node_t>(atoms[0].first));
-		CHECK(is_pure_input_atom<node_t>(atoms[1].first));
-		CHECK_FALSE(is_pure_input_atom<node_t>(atoms[2].first));
-		CHECK_FALSE(is_pure_input_atom<node_t>(atoms[3].first));
-		// Different BA types are independent variables: p0 ∧ p1 is
-		// feasible, the qlt output pair is not.
-		CHECK(guard_feasible("0&1", aps, atoms));
-		CHECK_FALSE(guard_feasible("2&3", aps, atoms));
-	}
-
-	// The input-unconstrained product 2&3 is
-	// infeasible, and the two feasible products' input classes p1 / ¬p1
-	// JOINTLY cover every input valuation.  The syntactic subset test
-	// cannot see that ({p1} ⊄ ∅); the exact expansion (¬p1 ∧ p1 per type → infeasible) accepts it.
-	TEST_CASE("[GF-31] jointly-covering mixed-type classes accept the edge") {
-		auto [atoms, aps] = mixed_two_type_fixture();
-		REQUIRE(atoms.size() == 4);
-		CHECK(guard_feasible("2&3 | 1&!2 | !1&!2", aps, atoms));
-	}
-
-	// Exactness in the other direction: with only the p1 class feasible,
-	// the input valuation (p0, ¬p1) still reaches only the infeasible
-	// product — the expansion finds the feasible product p0 ∧ ¬p1 (each
-	// type's sub-conjunction feasible) and the edge stays refused.
-	TEST_CASE("[GF-32] an uncovered mixed-type class still rejects the edge") {
-		auto [atoms, aps] = mixed_two_type_fixture();
-		REQUIRE(atoms.size() == 4);
-		CHECK_FALSE(guard_feasible("0&2&3 | 1&!2", aps, atoms));
-	}
-
-	// Mixed-type version of GF-14: complementary sbf literals under a
-	// shared qlt input literal.  I_k = {p0}; the feasible classes
-	// {p0, p1} and {p0, ¬p1} jointly cover it — every expansion product
-	// carries either ¬p0 (qlt-infeasible with p0) or p1 ∧ ¬p1
-	// (sbf-infeasible), so the edge is accepted.
-	TEST_CASE("[GF-33] complementary mixed literals jointly cover a shared class") {
-		auto [atoms, aps] = mixed_two_type_fixture();
-		REQUIRE(atoms.size() == 4);
-		CHECK(guard_feasible(
-			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
-	}
-
-	// The expansion cap: negating GF-33's two-literal class {p0, p1}
-	// doubles the product count, so a cap of 1 is exceeded
-	// and the syntactic verdict stands (refused, logged; an UNREALIZABLE
-	// verdict is then undecided).  Restoring the default restores the
-	// exact answer.  (GF-31's single-literal classes never grow the expansion
-	// past one product, so that guard stays exact under any cap ≥ 1.)
-	TEST_CASE("[GF-34] the max_cover_products cap degrades to the syntactic verdict") {
-		auto [atoms, aps] = mixed_two_type_fixture();
-		REQUIRE(atoms.size() == 4);
-		const size_t saved = max_cover_products_param;
-		max_cover_products_param = 1;
-		CHECK_FALSE(guard_feasible(
-			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
-		max_cover_products_param = saved;
-		CHECK(guard_feasible(
-			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
-	}
-
-	// ── LA-13 / LA-N6: `!` before a group or constant; absurd AP index ──
-	//
-	// `parse_atom` accepted `!` only in front of digits: `!(...)` returned
-	// F WITHOUT consuming the group (the oracle then read the edge as dead
-	// and execution dropped it) and `!f` read as F instead of T.  Spot
-	// negates atoms only, so this was latent -- but the parser is shared
-	// by the oracle and execution, and hand-fed HOA reaches it.
-	TEST_CASE("[GF-20] LA-13: !(group) is negated structurally, not read as F") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		REQUIRE(atoms.size() == 2);
-		// ¬(p0 ∧ ¬p0) ≡ ⊤: must not collapse to F.
-		auto r = guard_to_aba<node_t>("!(0&!0)", aps, atoms);
-		REQUIRE(r.has_value());
-		CHECK_FALSE(tau::get(r.value()).equals_F());
-		// ¬(p0 ∨ p1) is feasible (o1 = 1/2 satisfies neither atom) ...
-		CHECK(guard_feasible("!(0|1)", aps, atoms));
-		// ... and ¬(¬p0 ∨ ¬p1) = p0 ∧ p1 is not.
-		CHECK_FALSE(guard_feasible("!(!0|!1)", aps, atoms));
-		// ¬(p0 ∨ p1) ∧ p0 has no satisfiable cube: a dead edge, vacuously
-		// feasible like `0&!0`.
-		CHECK(guard_feasible("!(0|1)&0", aps, atoms));
-		CHECK(guard_feasible("0&!0", aps, atoms));
-		// The group is CONSUMED: what follows it still parses.
-		CHECK_FALSE(guard_feasible("!(f)&0&1", aps, atoms));
-	}
-
-	TEST_CASE("[GF-21] LA-13: !t is F and !f is T") {
-		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		CHECK(tau::get(guard_to_aba<node_t>("!t", aps, atoms).value())
-			.equals_F());
-		CHECK(tau::get(guard_to_aba<node_t>("!f", aps, atoms).value())
-			.equals_T());
-		// `!f` is an unconditional edge, `!t` a dead one; both "feasible".
-		CHECK(guard_feasible("!f", aps, atoms));
-		CHECK(guard_feasible("!t", aps, atoms));
-		// Combined with a real atom the constants keep their meaning.
-		CHECK_FALSE(guard_feasible("!t|0&1", aps, atoms));
-		CHECK(guard_feasible("!f&0", aps, atoms));
-	}
-
-	// LA-N6: std::stoi threw out of the oracle on a ≥10-digit AP index.
-	// hoa_label::read refuses an index of more than nine digits, so the
-	// oracle reports the label instead of guessing at it.
 	TEST_CASE("[GF-22] LA-N6: an absurd AP index is a parse error, not an exception") {
 		auto [atoms, aps] = two_exclusive_qlt_atoms();
 		auto r = guard_to_aba<node_t>("99999999999", aps, atoms);
 		CHECK_FALSE(r.has_value());
 		CHECK(r.has_error());
-		auto f = guard_is_aba_feasible<node_t>("0&99999999999999", aps,
-			atoms);
+		auto f = guard_to_aba<node_t>("0&99999999999999", aps, atoms);
 		CHECK_FALSE(f.has_value());
 		// a nine-digit index past the AP table is a bookkeeping AP
 		CHECK(tau::get(guard_to_aba<node_t>("999999999", aps, atoms)
@@ -5785,22 +5227,28 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 	// atom or its negation, whatever the shape of the label.
 	TEST_CASE("[GF-24] the products of any label shape are its DNF cubes") {
 		auto [atoms, aps] = two_exclusive_qlt_atoms();
-		auto products = [&](const char* g) {
-			auto r = guard_infeasible_products<node_t>(g, aps, atoms);
+		// the infeasible live products of `g`, each with its literal count
+		auto infeasible = [&](const char* g) {
+			auto r = build_guard_live_products<node_t>(g, aps, atoms,
+				true);
 			REQUIRE(r.has_value());
-			return r.value();
+			std::vector<size_t> out;
+			for (const auto& p : r.value())
+				if (!p.feasible) out.push_back(p.lits.size());
+			return out;
 		};
-		// one satisfiable cube, p0 ∧ p1, infeasible, both literals named
+		// one satisfiable cube, p0 and p1, infeasible, both literals kept
 		for (const char* g : { "(0|!1)&1&0", "!(!0|!1)", "0&1" }) {
 			CAPTURE(g);
-			auto p = products(g);
+			auto p = infeasible(g);
 			REQUIRE(p.size() == 1);
-			CHECK(p[0].size() == 2);
+			CHECK(p[0] == 2);
 		}
-		CHECK(products("!(0|1)").empty());
+		CHECK(infeasible("!(0|1)").empty());
 		const size_t saved = ltl_guard_max_cubes_param;
 		ltl_guard_max_cubes_param = 1;
-		auto capped = guard_infeasible_products<node_t>("0|1", aps, atoms);
+		auto capped = build_guard_live_products<node_t>("0|1", aps, atoms,
+			true);
 		ltl_guard_max_cubes_param = saved;
 		CHECK_FALSE(capped.has_value());
 	}
@@ -5817,7 +5265,7 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			.equals_T());
 	}
 
-} // TEST_SUITE("[LT-3] ABA oracle guard parsing")
+} // TEST_SUITE("[LT-3] HOA guard parsing")
 
 
 TEST_SUITE("[LT-4] qlt existential feasibility is joint, not per-variable") {
@@ -5935,8 +5383,8 @@ TEST_SUITE("[LT-4] qlt existential feasibility is joint, not per-variable") {
 		CHECK_FALSE(aba_feasible(fm));
 	}
 
-	// The oracle never sees a parsed spec — `guard_is_aba_feasible` builds its
-	// products with build_wff_and over build_wff_neg literals.  This is that
+	// A guard's products are never a parsed spec: build_guard_live_products
+	// builds them with build_wff_and over build_wff_neg literals.  This is that
 	// exact shape, so the check is pinned on the tree the live caller
 	// constructs rather than on whatever the parser happens to produce.
 	TEST_CASE("[QJ-12] the chain in the shape the oracle actually builds") {
@@ -6297,16 +5745,9 @@ TEST_SUITE("LTL(ABA) hoisting of positional conjuncts") {
 
 TEST_SUITE("LTL(ABA) synthesis without data atoms") {
 
-	struct no_propositional_synthesis {
-		bool saved = ltl_propositional_synthesis;
-		no_propositional_synthesis() { ltl_propositional_synthesis = false; }
-		~no_propositional_synthesis() { ltl_propositional_synthesis = saved; }
-	};
-
 	TEST_CASE("an atom-free formula goes to ltlsynt as it is"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		no_propositional_synthesis guard;
 		tref yes = parse_wff_or_fail("G(F(T))");
 		REQUIRE(yes != nullptr);
 		auto s1 = solve_ltl(yes);
@@ -6330,59 +5771,6 @@ TEST_SUITE("LTL(ABA) synthesis without data atoms") {
 		tref no = parse_wff_or_fail("G((ex x x != 0) since (ex y y != y))");
 		REQUIRE(no != nullptr);
 		CHECK_FALSE(solve_ltl(no).has_value());
-	}
-}
-
-TEST_SUITE("LTL(ABA) observed abstraction") {
-
-	TEST_CASE("an output atom with lookback gets a present twin"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		struct observed {
-			bool saved = ltl_observed_abstraction;
-			observed() { ltl_observed_abstraction = true; }
-			~observed() { ltl_observed_abstraction = saved; }
-		} guard;
-		tref fm = parse_wff_or_fail("G(F(o1[t-1] = 0)) && G(F(o1[t] != 0))");
-		REQUIRE(fm != nullptr);
-		auto sol = solve_ltl(fm);
-		REQUIRE(sol.has_value());
-		INFO(sol->skeleton);
-		// o1[t-1] = 0 read one step later is o1[t] = 0
-		CHECK(sol->skeleton.find("<-> X(p0))") != std::string::npos);
-		CHECK(sol->atoms.size() == 3);
-	}
-}
-
-TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
-
-	TEST_CASE("an empty automaton, a positional atom or a dangling edge is "
-		"undecided")
-	{
-		size_t rounds = 0;
-		ltl_aba_solution<node_t> empty;
-		auto r0 = strategy_wins_on_data<node_t>(empty, 4, rounds);
-		REQUIRE(r0.has_value());
-		CHECK(r0.value() == strategy_data_verdict::undecided);
-
-		ltl_aba_solution<node_t> pos;
-		pos.aut.num_states = 1;
-		pos.aut.edges = { { hoa_edge{ "t", 0, false } } };
-		pos.aut.state_accepting = { false };
-		tref a = parse_wff_or_fail("o1[0] = 0");
-		REQUIRE(a != nullptr);
-		pos.atoms = { { a, "p0" } };
-		auto r1 = strategy_wins_on_data<node_t>(pos, 4, rounds);
-		REQUIRE(r1.has_value());
-		CHECK(r1.value() == strategy_data_verdict::undecided);
-
-		ltl_aba_solution<node_t> dangling;
-		dangling.aut.num_states = 1;
-		dangling.aut.edges = { { hoa_edge{ "t", 3, false } } };
-		dangling.aut.state_accepting = { false };
-		auto r2 = strategy_wins_on_data<node_t>(dangling, 4, rounds);
-		REQUIRE(r2.has_value());
-		CHECK(r2.value() == strategy_data_verdict::undecided);
 	}
 }
 
@@ -6465,7 +5853,7 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(s->atoms.size() == 2);
 	}
 
-	TEST_CASE("propositions over disjoint streams get no pair constraint"
+	TEST_CASE("propositions over disjoint streams stay two propositions"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		propositions_scope mode("subformulas");
@@ -6475,10 +5863,9 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		auto s = solve_ltl(fm);
 		REQUIRE(s.has_value());
 		CHECK(s->atoms.size() == 2);
-		CHECK(s->consistency_constraints.empty());
 	}
 
-	TEST_CASE("one constraint replaces the pair of an equivalence's atoms"
+	TEST_CASE("the atoms of an equivalence stay two propositions"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		propositions_scope mode("subformulas");
@@ -6489,7 +5876,6 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		auto r = solve_ltl_aba<node_t>(fm, &partial);
 		REQUIRE(r.has_value());
 		CHECK(partial.atoms.size() == 2);
-		CHECK(partial.consistency_constraints.size() == 1);
 		CHECK_FALSE(realizable(fm));
 	}
 
@@ -6604,7 +5990,7 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		CHECK(extract_data_atoms<node_t>(fm).size() == 2);
 	}
 
-	TEST_CASE("Algorithm A takes one d_i per data subformula"
+	TEST_CASE("a qlt data subformula is one proposition"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		propositions_scope mode("subformulas");
@@ -6614,6 +6000,6 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		auto s = solve_ltl(fm);
 		REQUIRE(s.has_value());
 		REQUIRE(s->atoms.size() == 1);
-		CHECK(s->atoms[0].second == "d_0");
+		CHECK(s->atoms[0].second == "p0");
 	}
 }

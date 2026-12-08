@@ -26,12 +26,6 @@ namespace idni::tau_lang {
 /// The options of qlt. Each name carries the type prefix, so the command
 /// line, the REPL and the environment use one name.
 inline const option_set qlt_option_set{ {
-	{ "qlt-t3-cap", "qlt", std::size_t{ qlt_t3_encoding_cap },
-		"cap the data atoms the qlt T3 synthesis encodings accept before "
-		"the ABA-oracle path decides instead (at most 30; 0 = 30)" },
-	{ "qlt-const-output-max", "qlt", std::size_t{ qlt_const_output_max },
-		"cap the constant-output assignments the fast path in front of "
-		"Algorithm B enumerates (0 = unlimited)" },
 	{ "qlt-cells-budget", "qlt", std::size_t{ qlt_cells_budget },
 		"cap the formula instances one qlt decision by cells evaluates "
 		"before it is left open (0 = unlimited)" },
@@ -47,9 +41,6 @@ result<void> qlt_bind_options(options_repository& repo) {
 	result<void> r;
 	const option_hook hook = ba_option_hook([] {
 		tree<node>::clear_caches(); });
-	TAU_TRY_VOID(repo.bind("qlt-t3-cap", qlt_t3_encoding_cap, hook));
-	TAU_TRY_VOID(repo.bind("qlt-const-output-max", qlt_const_output_max,
-		hook));
 	TAU_TRY_VOID(repo.bind("qlt-cells-budget", qlt_cells_budget, hook));
 	TAU_TRY_VOID(repo.bind("qlt-cells-max-params", qlt_cells_max_params,
 		hook));

@@ -15,7 +15,6 @@ set(TESTS
 	ba_descriptor_pack_full
 	ba_pack_traits
 	literal_incomplete
-	ltl_aba_limits
 	ba_types
 	ba_types_inference
 	bounded_cache
@@ -65,9 +64,6 @@ set(TESTS
 	ltl_many_sorted
 	ltl_strategy_exec
 
-	algorithm_a
-	algorithm_b
-	algorithm_d
 	ltl_aba_open_points
 	cli_options
 	platform_macros

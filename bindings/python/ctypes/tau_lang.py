@@ -154,10 +154,6 @@ def _load() -> ctypes.CDLL:
     _LIB.tau_lang_set_ltl_timeout_sec.restype = None
     _LIB.tau_lang_get_ltl_timeout_sec.argtypes = []
     _LIB.tau_lang_get_ltl_timeout_sec.restype = c_int64
-    _LIB.tau_lang_set_ltl_algorithm.argtypes = [c_char_p]
-    _LIB.tau_lang_set_ltl_algorithm.restype = None
-    _LIB.tau_lang_get_ltl_algorithm.argtypes = []
-    _LIB.tau_lang_get_ltl_algorithm.restype = c_char_p
     _LIB.tau_lang_set_option.argtypes = [c_char_p, c_char_p]
     _LIB.tau_lang_set_option.restype = c_int
     _LIB.tau_lang_get_option.argtypes = [c_char_p]
@@ -343,15 +339,6 @@ def set_ltl_timeout_sec(seconds: int) -> None:
 
 def get_ltl_timeout_sec() -> int:
     return _load().tau_lang_get_ltl_timeout_sec()
-
-
-def set_ltl_algorithm(algorithm: str) -> None:
-    """A, B, D or auto; "" falls back to TAU_LTL_ALG."""
-    _load().tau_lang_set_ltl_algorithm(algorithm.encode("utf-8"))
-
-
-def get_ltl_algorithm() -> str:
-    return _load().tau_lang_get_ltl_algorithm().decode("utf-8")
 
 
 # ---------------------------------------------------------------------------

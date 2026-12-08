@@ -56,9 +56,9 @@ add_repl_test(ctl_star-realizable_E_F_output
 add_repl_test(ctl_star-realizable_E_F_input
 	"fragment ctl_star. realizable E (F i1[t] = 1)" ": T" REQUIRES ltlsynt)
 # the witness state has read its input: no branch from it keeps i1 at both
-# 1 and 0; decided on codes within the round cap of a game over formulas
+# 1 and 0; the data game decides it
 add_repl_test(ctl_star-realizable_E_always_input_both_values
-	"fragment ctl_star. set ltl-refinement-rounds 4. realizable (E (always i1[t] = 1)) && (E (always i1[t] = 0))" ": F" REQUIRES ltlsynt)
+	"fragment ctl_star. realizable (E (always i1[t] = 1)) && (E (always i1[t] = 0))" ": F" REQUIRES ltlsynt)
 # a past operator under E keeps the all-paths encoding: undecided, not F
 add_repl_test(ctl_star-realizable_E_since_undecided
 	"fragment ctl_star. realizable E ((i1[t] = 1) since (i1[t] = 0))"
@@ -141,12 +141,12 @@ add_raw_repl_test(ltl_cmd-garbage_output_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
 	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
 
-# SY-R1: the Algorithm-D game path classifies backend failures too. The
-# environment prefix keeps the case on bash rather than the ENVIRONMENT
-# property, so it registers through the raw helper; REQUIRES qlt carries the
-# pack gate the command text used to name by hand.
-add_raw_repl_test(realizable-alg_d_no_verdict_is_unknown
-	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
+# SY-R1: a backend failure on a qlt skeleton over independent propositions,
+# which ltlsynt decides, is UNKNOWN too. The environment prefix keeps the case on bash rather than the ENVIRONMENT property, so it
+# registers through the raw helper; REQUIRES qlt carries the pack gate the
+# command text used to name by hand.
+add_raw_repl_test(realizable-qlt_no_verdict_is_unknown
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
 	"UNKNOWN" FAIL_REGEX "Aborted|core dumped" REQUIRES qlt)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*

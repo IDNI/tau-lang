@@ -302,8 +302,11 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	// ── (b) PWR x witness refusal ─────────────────────────────────────────
 
+	// An equality with a constant is an independent proposition, so
+	// ltlsynt's strategy over it, not the data game's view, carries the
+	// witness.
 	TEST_CASE("build_program_desc: revisable refuses witness outputs" * doctest::skip(!ltlsynt_available())) {
-		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
+		auto sol = synth("G(o1[t]:qlt = {1/2}:qlt)");
 		if (!sol) { MESSAGE("UNREALIZABLE/parse; skip"); return; }
 		auto d = build_program_desc<node_t>(*sol, "refused", /*revisable=*/true);
 		CHECK_FALSE(d.has_value());
@@ -315,7 +318,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	}
 
 	TEST_CASE("build_program_desc: witness output still builds when not revisable" * doctest::skip(!ltlsynt_available())) {
-		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
+		auto sol = synth("G(o1[t]:qlt = {1/2}:qlt)");
 		if (!sol) { MESSAGE("UNREALIZABLE/parse; skip"); return; }
 		auto d = build_program_desc<node_t>(*sol, "witness_ok", /*revisable=*/false);
 		REQUIRE(d.has_value());
@@ -356,8 +359,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// ── a strategy whose atoms read earlier outputs ───────────────────────
 
 	TEST_CASE("build_program_desc: atoms over earlier outputs play the data game's Mealy view") {
-		// the abstraction's table chose o1[0] = 1 and broke the spec at
-		// step 2
+		// a table of the propositions alone could choose o1[0] = 1 and
+		// break the spec at step 2; solve_ltl_aba gives the data game's
+		// view
 		const char* specs[] = {
 			"always o2[t]:bv[1] = o1[t-1]:bv[1] "
 			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0.",
@@ -369,7 +373,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			auto sol = solve_ltl_aba<node_t>(fm);
 			REQUIRE(sol.has_value());
 			REQUIRE(sol.value());
-			CHECK_FALSE(sol.value()->data_game);
+			CHECK(sol.value()->data_game);
 			auto d = build_program_desc<node_t>(*sol.value(), "earlier_output");
 			REQUIRE(d.has_value());
 			CHECK(d->data_game);
@@ -382,30 +386,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		}
 	}
 
-	TEST_CASE("build_program_desc: atoms over earlier outputs without a Mealy view are refused") {
-		tref fm = parse_like_compile_spec(
-			"always o2[t]:bv[1] = o1[t-1]:bv[1] "
-			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0.");
-		REQUIRE(fm != nullptr);
-		auto sol = solve_ltl_aba<node_t>(fm);
-		REQUIRE(sol.has_value());
-		REQUIRE(sol.value());
-		// no view within a bound of 0 states
-		const size_t saved = data_game_mealy_max_states;
-		data_game_mealy_max_states = 0;
-		auto d = build_program_desc<node_t>(*sol.value(), "refused_earlier");
-		auto played = playable_table_solution<node_t>(*sol.value());
-		data_game_mealy_max_states = saved;
-		CHECK_FALSE(d.has_value());
-		std::ostringstream oss;
-		d.print(oss);
-		CHECK(has(oss.str(), "makes a claim the outputs of a step cannot always meet"));
-		CHECK(has(oss.str(), "no Mealy view"));
-		CHECK_FALSE(played.has_value());
-	}
-
-	TEST_CASE("playable_table_solution: atoms over outputs of their own step keep the strategy") {
-		auto sol = synth("G(o1[t]:bv[1] = i1[t]:bv[1] && o2[t]:bv[1] = i1[t-1]:bv[1])");
+	TEST_CASE("playable_table_solution: ltlsynt's strategy over independent propositions is kept") {
+		auto sol = synth("(G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))");
 		REQUIRE(sol);
 		auto played = playable_table_solution<node_t>(*sol);
 		REQUIRE(played.has_value());
@@ -676,43 +658,6 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(d.highest_initial_pos == 0);
 	}
 
-	TEST_CASE("build_program_desc: positional-only spec bakes highest_initial_pos, no lookback") {
-		tref fm = parse_wff_or_fail("(o[0]:bv[1] = { 1 }:bv[1]) && (o[1]:bv[1] = { 0 }:bv[1]) "
-		              "&& (o[2]:bv[1] = { 1 }:bv[1])");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		auto d = build_program_desc<node_t>(*sol, "positional");
-		REQUIRE(d.has_value());
-		// bv[1] is the pack's resolved bool carrier, so this stays flag-only.
-		CHECK_FALSE(d->needs_tau_link);
-		CHECK(d->highest_initial_pos == 2);
-		CHECK(d->lookback == 0);
-	}
-
-	// o1[0]=1 relativizes to the same atom as F(o1[t]=1)'s own atom;
-	// apply_step_counter_encoding merges the duplicate away, so exactly one
-	// output field reaches build_program_desc for "o1", not two.
-	TEST_CASE("build_program_desc: positional atom colliding with a same-instant "
-	          "natural atom over the same var yields one output, not two") {
-		tref p0_atom = parse_wff_or_fail("o1[0]:bv[2] = {1}");
-		tref f_atom  = parse_wff_or_fail("F (o1[t]:bv[2] = {1})");
-		REQUIRE(p0_atom != nullptr);
-		REQUIRE(f_atom != nullptr);
-		tref fm = tau::build_wff_and(p0_atom, f_atom);
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		REQUIRE(sol->atoms.size() == 1);
-		auto d = build_program_desc<node_t>(*sol, "positional_dup");
-		REQUIRE(d.has_value());
-		CHECK(d->outputs.size() == 1);
-	}
-
 	TEST_CASE("build_program_desc: relative-only (lookback) spec bakes lookback, no highest_initial_pos" * doctest::skip(!ltlsynt_available())) {
 		auto sol = synth("F (o1[t]:bv[8] = i1[t-2]:bv[8])");
 		if (!sol) { MESSAGE("UNREALIZABLE/parse; skip"); return; }
@@ -750,340 +695,10 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(s, "static constexpr int highest_initial_pos = 0;"));
 	}
 
-	// A no-input positional artifact runs exactly highest_initial_pos+1
-	// steps and exits cleanly.
-	TEST_CASE("emitted driver loop: no-input positional spec runs highest_initial_pos+1 steps") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
-		tref fm = parse_wff_or_fail("(o[0]:bv[1] = { 1 }:bv[1]) && (o[1]:bv[1] = { 0 }:bv[1]) "
-		              "&& (o[2]:bv[1] = { 1 }:bv[1])");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		auto d = build_program_desc<node_t>(*sol, "positional_run");
-		REQUIRE(d.has_value());
-		REQUIRE_FALSE(d->needs_tau_link);
-		REQUIRE(d->highest_initial_pos == 2);
-		std::ostringstream os;
-		emit_program(*d, os);
-
-		std::string main_src =
-		    "#include \"_tau_cg_pd_posrun.h\"\n"
-		    "#include <cstdio>\n"
-		    "int main() {\n"
-		    "  positional_run prog;\n"
-		    "  int t = 0;\n"
-		    "  bool auto_continue = true;\n"
-		    "  bool ok = true;\n"
-		    "  while (auto_continue) {\n"
-		    "    positional_run::inputs in;\n"
-		    "    auto out = prog.step(in);\n"
-		    "    if (!out.ok) { ok = false; break; }\n"
-		    "    bool has_input = false;\n"
-		    "    auto_continue = has_input || (t < positional_run::highest_initial_pos);\n"
-		    "    ++t;\n"
-		    "  }\n"
-		    "  if (!ok || t != positional_run::highest_initial_pos + 1) {\n"
-		    "    std::printf(\"FAIL t=%d\\n\", t); return 1;\n"
-		    "  }\n"
-		    "  std::printf(\"OK steps=%d\\n\", t);\n"
-		    "  return 0;\n"
-		    "}\n";
-		auto result = compile_and_run(os.str(), main_src, "posrun");
-		CHECK(result == "OK steps=3");
-	}
-
-	// ── (f) positional chain via the automatic step-counter encoding ──────
-
-	TEST_CASE("build_program_desc: 3-position bv witness spec chains positions+1 states, "
-	          "one witness per prefix edge and none on the final self-loop") {
-		tref fm = parse_wff_or_fail("(o[0]:bv[8] = {5}) && (o[1]:bv[8] = {6}) && (o[2]:bv[8] = {7})");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		CHECK(sol->aut.num_states == 4);
-		auto d = build_program_desc<node_t>(*sol, "pos_witness_chain");
-		REQUIRE(d.has_value());
-		CHECK(d->needs_tau_link);
-		REQUIRE(d->edges.size() == 4);
-		for (size_t s = 0; s < 3; ++s) {
-			REQUIRE(d->edges[s].size() == 1);
-			CHECK(d->edges[s][0].witness_ctors.size() == 1);
-			CHECK(d->edges[s][0].dst == s + 1);
-		}
-		REQUIRE(d->edges[3].size() == 1);
-		CHECK(d->edges[3][0].witness_ctors.empty());
-		CHECK(d->edges[3][0].dst == 3);
-	}
-
-	TEST_CASE("emitted driver loop: 3-position flag spec outputs a distinct "
-	          "combination at each step through ordinary edge outputs") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
-		tref fm = parse_wff_or_fail("(o[0]:bv[1] = { 1 }:bv[1]) && (o[1]:bv[1] = { 0 }:bv[1]) "
-		              "&& (o[2]:bv[1] = { 1 }:bv[1])");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		auto d = build_program_desc<node_t>(*sol, "pos_flag_run");
-		REQUIRE(d.has_value());
-		REQUIRE_FALSE(d->needs_tau_link);
-		REQUIRE(d->outputs.size() == 2);
-		std::ostringstream os;
-		emit_program(*d, os);
-
-		std::string main_src =
-		    "#include \"_tau_cg_pd_posflag.h\"\n"
-		    "#include <cstdio>\n"
-		    "int main() {\n"
-		    "  pos_flag_run prog;\n"
-		    "  int t = 0;\n"
-		    "  bool auto_continue = true;\n"
-		    "  bool ok = true;\n"
-		    "  while (auto_continue) {\n"
-		    "    pos_flag_run::inputs in;\n"
-		    "    auto out = prog.step(in);\n"
-		    "    if (!out.ok) { ok = false; break; }\n"
-		    "    std::printf(\"%d%d \", (int)out." + d->outputs[0].cpp_name
-		            + ", (int)out." + d->outputs[1].cpp_name + ");\n"
-		    "    bool has_input = false;\n"
-		    "    auto_continue = has_input || (t < pos_flag_run::highest_initial_pos);\n"
-		    "    ++t;\n"
-		    "  }\n"
-		    "  if (!ok || t != pos_flag_run::highest_initial_pos + 1) {\n"
-		    "    std::printf(\"FAIL t=%d\\n\", t); return 1;\n"
-		    "  }\n"
-		    "  std::printf(\"\\n\");\n"
-		    "  return 0;\n"
-		    "}\n";
-		// One field per atom, both over the same variable o, each holding
-		// o's value as its own atom decides it: o[0] = 1 and o[2] = 1 share
-		// the o = 1 atom, so both fields read 1, 0, 1. (A field is never its
-		// prop's truth -- that would print 10 01 10 and write 1 into a
-		// stream the spec constrains to 0.)
-		auto result = compile_and_run(os.str(), main_src, "posflag");
-		CHECK(result == "11 00 11 ");
-	}
-
-	// Both positional atoms sit inside an implication -- an implication of
-	// purely-positional atoms is a hoistable Boolean shape (max-position
-	// hoisting): the whole conjunct's k_max is max(1,3)=3, the input
-	// reference relativizes to a lookback (i[t-2]), and the two conjuncts
-	// (this branch and its complement) guard the same k_max step, so the
-	// strategy branches there on the input AP.
-	TEST_CASE("branching example: an implication of positional atoms hoists "
-	          "and branches at k_max on the input AP") {
-		tref fm = parse_wff_or_fail("((i[1]:bv[2] = {1}) -> (o[3]:bv[2] = {1})) "
-		              "&& (!(i[1]:bv[2] = {1}) -> (o[3]:bv[2] = {2}))");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		MESSAGE("branching example automaton state count: ", sol->aut.num_states);
-		// No X-placement, ever; the counter's own bits carry the schedule.
-		CHECK(sol->skeleton.find("X(p") == std::string::npos);
-		CHECK(sol->skeleton.find("o__ltl_ctr") != std::string::npos);
-
-		auto d = build_program_desc<node_t>(*sol, "branch");
-		REQUIRE(d.has_value());
-		CHECK(d->needs_tau_link);
-		CHECK(d->highest_initial_pos == 3);
-
-		// Exactly one state branches (more than one outgoing edge): the
-		// k_max step, decided by the input AP -- everywhere else the
-		// counter's own deterministic recurrence is the only transition.
-		size_t branch_state = 0, branch_count = 0;
-		for (size_t s = 0; s < d->num_states; ++s)
-			if (d->edges[s].size() > 1) { ++branch_count; branch_state = s; }
-		REQUIRE(branch_count == 1);
-		REQUIRE(d->edges[branch_state].size() == 2);
-
-		// Both branch edges write "o", with distinct witnesses -- the
-		// per-branch values {1} and {2} the spec asked for.
-		std::vector<std::string> exprs;
-		for (auto& e : d->edges[branch_state]) {
-			REQUIRE(e.witness_ctors.size() == 1);
-			CHECK(e.witness_ctors[0].first == "o");
-			exprs.push_back(e.witness_ctors[0].second);
-		}
-		CHECK(exprs[0] != exprs[1]);
-		CHECK((has(exprs[0], "\"1\"") || has(exprs[1], "\"1\"")));
-		CHECK((has(exprs[0], "\"2\"") || has(exprs[1], "\"2\"")));
-	}
-
-	// Runs the branching spec through a real interpreter for both input
-	// values, then walks program_desc's strategy with the same matching
-	// logic the emitted step() uses, and confirms the edge reached at
-	// k_max carries the same witness constant the interpreter produced.
-#ifdef TAU_PACK_HAS_BA_BV
-	TEST_CASE("branching example: artifact program_desc matches the "
-	          "interpreter's per-branch output") {
-		const char* spec_text =
-		    "((i[1]:bv[2] = {1}:bv[2]) -> (o[3]:bv[2] = {1}:bv[2])) && "
-		    "((i[1]:bv[2] != {1}:bv[2]) -> (o[3]:bv[2] = {2}:bv[2])).";
-
-		auto interpret_branch = [&](const std::string& tape_val) -> std::string {
-			io_context<node_t> ctx;
-			auto o = std::make_shared<vector_output_stream>();
-			ctx.add_output("o", bv_type_id<node_t>(2), o);
-			ctx.add_input("i", bv_type_id<node_t>(2),
-			              std::make_shared<vector_input_stream>(strings{tape_val}));
-			auto nso = get_nso_rr<node_t>(ctx, tau::get(spec_text).value_or(nullptr));
-			REQUIRE(nso.has_value());
-			tref fm = nso.value().main->get();
-			auto ran = run<node_t>(fm, ctx, 4);
-			REQUIRE(ran.has_value());
-			auto vals = o->get_values();
-			REQUIRE(vals.size() >= 4);
-			return vals[3];
-		};
-
-		std::string interp_1 = interpret_branch("1");  // i[1] == 1
-		std::string interp_2 = interpret_branch("2");  // i[1] != 1
-		MESSAGE("interpreter o[3] when i[1]=1: ", interp_1);
-		MESSAGE("interpreter o[3] when i[1]!=1: ", interp_2);
-		CHECK(interp_1 != interp_2);
-
-		tref fm = parse_wff_or_fail("((i[1]:bv[2] = {1}) -> (o[3]:bv[2] = {1})) "
-		              "&& (!(i[1]:bv[2] = {1}) -> (o[3]:bv[2] = {2}))");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		auto d = build_program_desc<node_t>(*sol, "branch_match");
-		REQUIRE(d.has_value());
-		REQUIRE(d->inputs.size() == 1);
-
-		codegen::strategy strat;
-		strat.num_states = d->num_states;
-		strat.initial_state = d->initial_state;
-		strat.num_inputs = d->inputs.size();
-		strat.edges.resize(d->num_states);
-		for (size_t s = 0; s < d->num_states; ++s)
-			for (auto& e : d->edges[s])
-				strat.edges[s].push_back({e.guard, e.dst});
-
-		// The counter's own recurrence is input-independent everywhere
-		// except the branch state, so walking with a fixed input value the
-		// whole way reaches k_max deterministically either way.
-		auto witness_at_k3 = [&](bool i_is_one) -> const edge_desc* {
-			bool ap[1] = { i_is_one };
-			size_t state = strat.initial_state;
-			const edge_desc* last = nullptr;
-			for (int t = 0; t <= 3; ++t) {
-				auto* e = codegen::strategy_step(strat, state, ap);
-				REQUIRE(e != nullptr);
-				for (auto& de : d->edges[state])
-					if (de.dst == e->dst && de.guard == e->guard) { last = &de; break; }
-				state = e->dst;
-			}
-			return last;
-		};
-
-		const edge_desc* edge_1 = witness_at_k3(true);
-		const edge_desc* edge_2 = witness_at_k3(false);
-		REQUIRE(edge_1 != nullptr);
-		REQUIRE(edge_2 != nullptr);
-		REQUIRE(edge_1->witness_ctors.size() == 1);
-		REQUIRE(edge_2->witness_ctors.size() == 1);
-		CHECK(edge_1->witness_ctors[0].first == "o");
-		CHECK(edge_2->witness_ctors[0].first == "o");
-		CHECK(has(edge_1->witness_ctors[0].second, "\"" + interp_1 + "\""));
-		CHECK(has(edge_2->witness_ctors[0].second, "\"" + interp_2 + "\""));
-	}
-#endif // TAU_PACK_HAS_BA_BV
-
-	// Multi-position atom o1[1] = o2[3]: max-position hoisting must give
-	// each io_var its own offset (k_max - j), not flatten every io_var to
-	// [t]. k_max = max(1,3) = 3; o1 becomes a lookback two steps behind
-	// the guard step, o2 stays current-time.
-	TEST_CASE("multi-position atom o1[1]=o2[3] hoists with per-variable "
-	          "offsets, not a flattened [t]") {
-		tref fm = parse_wff_or_fail("o1[1]:bv[2] = o2[3]:bv[2]");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		REQUIRE(sol->atoms.size() == 1);
-		std::string atom_str = tau::get(sol->atoms[0].first).to_str();
-		MESSAGE("relativized atom: ", atom_str);
-		CHECK(has(atom_str, "o1[t-2]"));
-		CHECK(has(atom_str, "o2[t]"));
-		CHECK_FALSE(has(atom_str, "o1[t]")); // not flattened to current-time
-		CHECK(sol->skeleton.find("o__ltl_ctr") != std::string::npos);
-
-		// The hoist-introduced offset (o1[t-2]) is a real lookback shift, so
-		// compute_auto_continue_bounds must bake it into d->lookback;
-		// highest_initial_pos still comes from the pre-rewrite k_max=3.
-		auto d = build_program_desc<node_t>(*sol, "multi_pos");
-		REQUIRE(d.has_value());
-		CHECK(d->lookback == 2);
-		CHECK(d->highest_initial_pos == 3);
-	}
-
 	// ── (g) hello_world.tau: the 12-position bv canary ────────────────────
 	//
 	// The compile+build+run coverage below stays opt-in
-	// (TAU_CODEGEN_RUN_SDK_LINK_TEST); this structural test only calls
-	// solve_ltl_aba/build_program_desc directly, kept fast by the
-	// ground-equality consistency fast path.
-
-	TEST_CASE("hello_world.tau: positional bv chain, one witness per prefix "
-	          "edge in order, silent final self-loop, baked bounds") {
-		std::string src = read_codegen_spec("hello_world.tau");
-		REQUIRE_FALSE(src.empty());
-		tref fm = parse_like_compile_spec(src);
-		REQUIRE(fm != nullptr);
-
-		auto t0 = std::chrono::steady_clock::now();
-		auto r = solve_ltl_aba<node_t>(fm);
-		auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-			std::chrono::steady_clock::now() - t0).count();
-		MESSAGE("hello_world solve_ltl_aba: ", ms, " ms");
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-
-		// No X-placement, ever; the counter's own bits carry the schedule.
-		CHECK(sol->skeleton.find("X(p") == std::string::npos);
-		CHECK(sol->skeleton.find("o__ltl_ctr0__") != std::string::npos);
-
-		auto d = build_program_desc<node_t>(*sol, "hello_world");
-		REQUIRE(d.has_value());
-		CHECK(d->needs_tau_link);
-		CHECK(d->highest_initial_pos == 11);
-		CHECK(d->lookback == 0);
-		MESSAGE("hello_world automaton state count: ", d->num_states);
-		// 12 positions -> 13 states (positions+2), matching the N+1-states
-		// pattern verified at N=3 in commit 0d6bc1f5: one prefix-transition
-		// edge per position plus the trailing silent self-loop state.
-		CHECK(d->num_states == 13);
-		REQUIRE(d->edges.size() == (size_t)d->num_states);
-
-		static const char* const constants[] = {
-			"72", "101", "108", "108", "111", "32",
-			"87", "111", "114", "108", "100", "33"
-		};
-		for (size_t s = 0; s < 12; ++s) {
-			REQUIRE(d->edges[s].size() == 1);
-			REQUIRE(d->edges[s][0].witness_ctors.size() == 1);
-			CHECK(d->edges[s][0].witness_ctors[0].first == "o");
-			CHECK(d->edges[s][0].dst == s + 1);
-			CHECK(has(d->edges[s][0].witness_ctors[0].second,
-				std::string("\"") + constants[s] + "\""));
-		}
-		size_t final_state = d->num_states - 1;
-		REQUIRE(d->edges[final_state].size() == 1);
-		CHECK(d->edges[final_state][0].witness_ctors.empty());
-		CHECK(d->edges[final_state][0].dst == final_state);
-	}
+	// (TAU_CODEGEN_RUN_SDK_LINK_TEST).
 
 	TEST_CASE("hello_world.tau: compile_spec builds and runs, twelve steps "
 	          "print the constants in order, exit code 0") {
@@ -1212,62 +827,32 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(d.atoms.empty());
 	}
 
-	// Two-io_var atom, no ground constant: both operands rebuild via the
-	// plain-variable branch (one lookback-shifted, one current-time), and
-	// both outputs become witness-template fields solved at runtime.
+	// Two-io_var atom, no ground constant: the data game's view over qlt
+	// keeps its order atoms, and both operands rebuild via the
+	// plain-variable branch, one lookback-shifted, one current-time.
 	TEST_CASE("build_program_desc: atom_desc rebuilds a two-variable atom "
-	          "with per-variable shifts as a witness template") {
-		tref fm = parse_wff_or_fail("o1[1]:bv[2] = o2[3]:bv[2]");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		REQUIRE(sol->atoms.size() == 1);
+	          "with per-variable shifts" * doctest::skip(!ltlsynt_available())) {
+		auto sol = synth("G(F(o1[t]:qlt > o2[t-1]:qlt))");
+		REQUIRE(sol);
+		CHECK(sol->data_game);
 		auto d = build_program_desc<node_t>(*sol, "atom_shift");
 		REQUIRE(d.has_value());
-		REQUIRE(d->atoms.size() == 1);
-		const std::string& e = d->atoms[0].ground_expr;
-		CHECK(has(e, "build_bf_eq<"));
-		CHECK(has(e, "build_out_var_at_t_minus<"));
-		CHECK(has(e, "\"o1\""));
-		CHECK(has(e, "build_out_var_at_t<"));
-		CHECK(has(e, "\"o2\""));
-		size_t tmpl_fields = 0;
-		for (auto& f : d->outputs)
-			if (f.kind == field_kind::witness_template) ++tmpl_fields;
-		CHECK(tmpl_fields == 2);
+		bool found = false;
+		for (const auto& a : d->atoms) {
+			const std::string& e = a.ground_expr;
+			if (has(e, "build_out_var_at_t_minus<") && has(e, "\"o2\"")
+				&& has(e, "build_out_var_at_t<") && has(e, "\"o1\""))
+					found = true;
+		}
+		CHECK(found);
 	}
 
-	// tau's complement operator (`x'`) wrapping a plain variable is neither a
-	// ground constant nor a bare variable, so build_atom_term_expr recurses
-	// into its operand and re-wraps with the runtime build_bf_neg counterpart.
-	TEST_CASE("build_program_desc: atom_desc rebuilds a tau-BA complement "
-	          "operand via build_bf_neg") {
-		tref fm = parse_wff_or_fail("o1[t]:tau' = o2[t]:tau");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		REQUIRE(sol->atoms.size() == 1);
-		auto d = build_program_desc<node_t>(*sol, "atom_complement");
-		REQUIRE(d.has_value());
-		REQUIRE(d->atoms.size() == 1);
-		const std::string& e = d->atoms[0].ground_expr;
-		CHECK(has(e, "build_bf_neg<"));
-		CHECK(has(e, "build_out_var_at_t<"));
-		CHECK(has(e, "\"o1\""));
-		CHECK(has(e, "\"o2\""));
-	}
-
-	// apply_step_counter_encoding relativizes every positional atom to a
-	// current-time equivalent before it reaches sol.atoms, so a position-0
-	// atom rebuilds via the no-shift build_out_var_at_t branch, not
-	// build_out_var_at_n; the constant side is what's under test here.
-	TEST_CASE("build_program_desc: atom_desc rebuilds a relativized "
-	          "positional atom's constant side") {
-		tref fm = parse_wff_or_fail("o[0]:bv[8] = {5}:bv[8]");
+	// An equality of a stream with a constant is an independent
+	// proposition, so ltlsynt's strategy carries it, and its constant side
+	// rebuilds as a bitvector value.
+	TEST_CASE("build_program_desc: atom_desc rebuilds a bitvector "
+	          "constant side" * doctest::skip(!ltlsynt_available())) {
+		tref fm = parse_wff_or_fail("o[t]:bv[8] = {5}:bv[8]");
 		REQUIRE(fm != nullptr);
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
@@ -1460,88 +1045,6 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		}
 		CHECK(found_summary);
 		CHECK(found_name_attr);
-	}
-
-	// A self-lookback atom (o2[t] vs o2[t-1]) is two free-var nodes naming
-	// the same variable. Outside a PWR build, tau owns no codegen_witness,
-	// so classify_atom_field lands this on witness_template, keyed on the
-	// shared name "o2"; the standalone emitter refuses that output kind.
-	TEST_CASE("build_program_desc: self-lookback tau-typed atom is "
-	          "witness_template outside a PWR build, refused by the "
-	          "standalone emitter") {
-		tref fm = parse_wff_or_fail("!(o2[t]:tau = o2[t-1]:tau)");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		REQUIRE(sol->atoms.size() == 1);
-		REQUIRE(get_free_vars<node_t>(sol->atoms[0].first).size() == 2);
-
-		auto d = build_program_desc<node_t>(*sol, "self_lookback_template");
-		REQUIRE(d.has_value());
-		REQUIRE(d->outputs.size() == 1);
-		CHECK(d->outputs[0].kind == field_kind::witness_template);
-		CHECK(d->outputs[0].prop == "o2");
-		CHECK(d->flag_output_vars.empty());
-
-		std::ostringstream os;
-		auto er = emit_program(*d, os);
-		CHECK_FALSE(er.has_value());
-		CHECK(er.has_error());
-		CHECK(report_has_code(er.report(), code::unsupported_operation));
-		bool found_summary = false, found_name_attr = false;
-		for (auto& n : er.report().nodes()) {
-			if (n.tag != code::unsupported_operation) continue;
-			if (er.report().str(n.key) ==
-				"the output needs runtime witness solving, which the "
-				"standalone emitted step() does not support; drive the "
-				"program through the interpreter's table step provider")
-				found_summary = true;
-			if (auto name = node_attr_text(er.report(), n, tau_lang::label::name)) {
-				found_name_attr = true;
-				CHECK(*name == "o2");
-			}
-		}
-		CHECK(found_summary);
-		CHECK(found_name_attr);
-	}
-
-	// Same self-lookback shape, inside a PWR build: the guard bit is itself
-	// the value, so it stays flag -- keyed on the shared name "o2" instead
-	// of refused as multi-variable, and emit_program must succeed cleanly.
-	TEST_CASE("build_program_desc: self-lookback tau-typed atom keys its "
-	          "flag slot on the shared variable name in a PWR build, not "
-	          "refused") {
-		tref fm = parse_wff_or_fail("!(o2[t]:tau = o2[t-1]:tau)");
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		auto sol = r.value();
-		REQUIRE(sol.has_value());
-		REQUIRE(sol->atoms.size() == 1);
-		REQUIRE(get_free_vars<node_t>(sol->atoms[0].first).size() == 2);
-
-		auto d = build_program_desc<node_t>(*sol, "self_lookback_flag",
-			/*revisable=*/true);
-		REQUIRE(d.has_value());
-		REQUIRE(d->outputs.size() == d->flag_output_vars.size());
-
-		bool found = false;
-		for (size_t k = 0; k < d->outputs.size(); ++k) {
-			if (d->outputs[k].prop != sol->atoms[0].second) continue;
-			found = true;
-			CHECK(d->outputs[k].kind == field_kind::flag);
-			CHECK(d->flag_output_vars[k] == "o2");
-		}
-		REQUIRE(found);
-		// Mirrors compile_spec's own hard-refusal gate: no flag slot may
-		// carry an empty stream key.
-		for (auto& v : d->flag_output_vars) CHECK_FALSE(v.empty());
-
-		std::ostringstream os;
-		emit_program(*d, os);
-		CHECK(has(os.str(), "bool " + d->outputs[0].cpp_name));
 	}
 
 	// The ppLTLTT past-operator DFA testers (__past_s*/__past_t*) are

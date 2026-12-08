@@ -247,11 +247,9 @@ TEST_SUITE("table_step_provider") {
 	}
 
 	// Echo: the output's value IS the step's input, so no bakeable constant
-	// exists (edge_witnesses cannot express it). make_table_provider routes
-	// the data-typed output atom as a per-edge witness template; the
-	// provider grounds it against the committed input and solves for o1
-	// each step.
-	TEST_CASE("input-dependent witness (bv echo): template output follows "
+	// exists (edge_witnesses cannot express it); the table of the data
+	// game's view follows the committed input each step.
+	TEST_CASE("input-dependent output (bv echo): the table follows "
 	          "the input, matching the solve provider"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -270,7 +268,6 @@ TEST_SUITE("table_step_provider") {
 		REQUIRE(r.has_value());
 		auto sol = r.value();
 		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
-		REQUIRE(sol->atoms.size() == 1);
 		auto table = make_table_provider<node_t>(*sol);
 		REQUIRE(table.has_value());
 		auto [provider, bounds] = table.value();
@@ -360,7 +357,6 @@ TEST_SUITE("table_step_provider") {
 		REQUIRE(table.has_value());
 		auto [provider, bounds] = table.value();
 		REQUIRE(provider != nullptr);
-		REQUIRE(bounds.first == 1);  // one step of lookback baked
 
 		auto solve_vals = run_solve_o1(fm, solve_ctx, solve_o1, steps);
 
@@ -373,7 +369,8 @@ TEST_SUITE("table_step_provider") {
 
 		REQUIRE(solve_vals.size() == steps);
 		REQUIRE(table_vals.size() == steps);
-		for (size_t k = (size_t)bounds.first; k < steps; ++k)
+		// the spec looks one step back
+		for (size_t k = 1; k < steps; ++k)
 			CHECK(table_vals[k] == solve_vals[k]);
 	}
 
@@ -504,15 +501,16 @@ TEST_SUITE("table_step_provider") {
 		CHECK(api<node_t>::step(*interp).has_value());
 	}
 
-	// A table that does not play the data game has no state, lookback or
-	// read set of its own.
+	// A table that does not play the data game, here of ltlsynt's strategy
+	// over independent propositions, has no state, lookback or read set of
+	// its own.
 	TEST_CASE("abstraction table: no state, lookback or read set"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		std::string ct = carrier_type_str();
 		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
-		std::string spec = "G(o1[t]" + ct + " = {1}" + ct
-			+ " <-> i1[t]" + ct + " = {1}" + ct + ").";
+		std::string spec = "(G(F(i1[t]" + ct + " = {1}" + ct
+			+ "))) -> (G(F(o1[t]" + ct + " = {1}" + ct + "))).";
 		io_context<node_t> ctx;
 		ctx.add_input("i1", carrier_tid, std::make_shared<vector_input_stream>(
 			strings{ "1", "0" }));
@@ -531,37 +529,6 @@ TEST_SUITE("table_step_provider") {
 		CHECK_FALSE(provider->strategy_state().has_value());
 		CHECK_FALSE(provider->read_set({ build_in_var_at_n<node_t>(
 			"i1", 0, carrier_tid) }).has_value());
-	}
-
-	TEST_CASE("atoms over earlier outputs without a Mealy view: no table"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		std::string ct = carrier_type_str();
-		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
-		std::string spec = "always o2[t]" + ct + " = o1[t-1]" + ct
-			+ " && o3[t]" + ct + " = o2[t-1]" + ct
-			+ " && o3[t-1]" + ct + " = {0}" + ct + ".";
-		io_context<node_t> ctx;
-		for (const char* o : { "o1", "o2", "o3" })
-			ctx.add_output(o, carrier_tid,
-				std::make_shared<vector_output_stream>());
-		tref fm = parse_against(ctx, spec);
-		REQUIRE(fm != nullptr);
-		auto nfm = normalizer<node_t>(fm);
-		REQUIRE(nfm.has_value());
-		auto r = solve_ltl_aba<node_t>(nfm.value());
-		REQUIRE(r.has_value());
-		REQUIRE(r.value());
-		// no view within a bound of 0 states
-		const size_t saved = data_game_mealy_max_states;
-		data_game_mealy_max_states = 0;
-		auto table = make_table_provider<node_t>(*r.value());
-		data_game_mealy_max_states = saved;
-		CHECK_FALSE(table.has_value());
-		std::ostringstream oss;
-		table.print(oss);
-		CHECK(oss.str().find("makes a claim the outputs of a step cannot always meet")
-			!= std::string::npos);
 	}
 
 #ifdef TAU_PACK_HAS_BA_QLT
@@ -759,31 +726,6 @@ TEST_SUITE("table_step_provider") {
 			CHECK(atom_holds(atom, empty_memory, sol0.value(), 0));
 	}
 
-	// A carrier atom over an output and an input has no flag slot: its
-	// truth does not give the output's value, so no table plays it.
-	TEST_CASE("a carrier output atom over two streams: no table"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		std::string ct = carrier_type_str();
-		size_t carrier_tid = get_ba_type_id<node_t>(pack_bool_carrier_type<node_t>());
-		std::string spec = "G(o1[t]" + ct + " = i1[t]" + ct + ").";
-		io_context<node_t> ctx;
-		ctx.add_input("i1", carrier_tid, std::make_shared<vector_input_stream>(
-			strings{ "1", "0" }));
-		ctx.add_output("o1", carrier_tid, std::make_shared<vector_output_stream>());
-		tref fm = parse_against(ctx, spec);
-		REQUIRE(fm != nullptr);
-		auto r = solve_ltl_aba<node_t>(fm);
-		REQUIRE(r.has_value());
-		REQUIRE(r.value());
-		auto table = make_table_provider<node_t>(*r.value());
-		CHECK_FALSE(table.has_value());
-		std::ostringstream oss;
-		table.print(oss);
-		CHECK(oss.str().find("has no flag slot to play it by")
-			!= std::string::npos);
-	}
-
 	// Disequalities over an atomless type make an edge eligible for the
 	// direct decode; an equality does not.
 	TEST_CASE("direct decode eligibility of an edge") {
@@ -822,28 +764,5 @@ TEST_SUITE("table_step_provider") {
 			CHECK(v != "T");
 			CHECK(v != "F");
 		}
-	}
-
-	// A fixed step of the spec bounds the run's highest initial position.
-	TEST_CASE("a fixed step gives the highest initial position"
-		* doctest::skip(!ltlsynt_available()))
-	{
-		io_context<node_t> ctx;
-		ctx.add_output("o1", tau_type_id<node_t>(),
-			std::make_shared<vector_output_stream>());
-		ctx.add_output("o2", tau_type_id<node_t>(),
-			std::make_shared<vector_output_stream>());
-		tref fm = parse_against(ctx, "(sometimes o2[t] = 1) && (o1[2] = 1).");
-		REQUIRE(fm != nullptr);
-		auto nfm = normalizer<node_t>(fm);
-		REQUIRE(nfm.has_value());
-		auto r = solve_ltl_aba<node_t>(nfm.value());
-		REQUIRE(r.has_value());
-		REQUIRE(r.value());
-		auto table = make_table_provider<node_t>(*r.value());
-		REQUIRE(table.has_value());
-		auto [provider, bounds] = table.value();
-		REQUIRE(provider != nullptr);
-		CHECK(bounds.second == 2);
 	}
 }

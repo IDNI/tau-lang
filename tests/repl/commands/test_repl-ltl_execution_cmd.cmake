@@ -48,8 +48,7 @@ add_ltl_run_test(revision_drops_dead_alternative
 	"o1\\[4\\] := T\n.*o1\\[5\\] := T"
 	"o1\\[4\\] := F|o1\\[5\\] := F|unsat")
 
-# The abstraction's strategy loses against the data here: the run plays the
-# strategy of the data game, which decides the spec.
+# The run plays the strategy of the data game, which decides the spec.
 add_ltl_run_test(data_game_strategy_input_goals
 	"run (sometimes (o2[t]:bv[1] = i2[t-1]:bv[1])) && (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] || i1[t-1]:bv[1] = 1))).\\n1\\n0\\n0\\n1\\n1\\n0\\n0\\n1\\n1\\n1\\nq\\nq\\n"
 	"o2\\[1\\] := 0\n.*o2\\[3\\] := "
@@ -199,8 +198,8 @@ add_ltl_run_test(qlt_points_goal_between_outputs
 	"o1\\[2\\] := -?[0-9/]+\n.*o2\\[2\\] := -?[0-9/]+"
 	"${QLT_NO_POINT}")
 
-# realizability decided by a strategy over bookkeeping bits, which cannot be
-# played: the run plays one over the data instead
+# an input that only bounds an output: the run plays the data game's
+# strategy over the qlt points
 add_ltl_run_test(qlt_points_bookkeeping_strategy_runs
 	"run (G (i1[t]:qlt = i1[t]:qlt)) && (F (i1[t]:qlt > o1[t]:qlt)).\\n{1}\\n{2}\\n{0}\\nq\\nq\\n"
 	"o1\\[0\\] := -?[0-9/]+\n.*o1\\[1\\] := -?[0-9/]+\n.*o1\\[2\\] := -?[0-9/]+"
@@ -212,27 +211,24 @@ add_ltl_run_test(qlt_unrealizable_data_game
 	"not executable: it is unrealizable"
 	":= |no strategy was synthesised")
 
-# the algebra's own synthesis proves that no strategy exists
+# the data game proves that no strategy exists
 add_ltl_run_test(qlt_unrealizable_propositional
 	"run (G ({0}:qlt < i1[t]:qlt)) && (G (F (({0}:qlt != i1[t]:qlt || {1}:qlt != o1[t]:qlt)))).\\nq\\n"
 	"not executable: it is unrealizable"
 	":= |no strategy was synthesised")
 
-# The `ltl` trace of the qlt Algorithms A and B shows the atoms their strategy
-# names and the formula ltlsynt decided; B's strategy is over bookkeeping bits
-# r_i and its d_i are the extracted atoms.
-add_repl_test(ltl_execution-qlt_algorithm_b_trace_names_atoms
-	"set ltl-alg B. ltl G (F (o1[t]:qlt > i1[t]:qlt))"
-	"Data (atoms|subformulas) \\(1\\):\n  d_0  :=  (i1\\[t\\]:qlt < o1\\[t\\]:qlt|o1\\[t\\]:qlt > i1\\[t\\]:qlt).*LTL skeleton: [^\n]*r_0.*REALIZABLE"
+# The `ltl` trace of a qlt spec shows the atoms and the skeleton the data
+# game is played on.
+add_repl_test(ltl_execution-qlt_trace_names_atoms
+	"ltl G (F (o1[t]:qlt > i1[t]:qlt))"
+	"Data (atoms|subformulas) \\(1\\):\n  [a-z_0-9]+  :=  (i1\\[t\\]:qlt < o1\\[t\\]:qlt|o1\\[t\\]:qlt > i1\\[t\\]:qlt).*REALIZABLE"
 	NO_TRACE REQUIRES qlt ltlsynt)
-add_repl_test(ltl_execution-qlt_algorithm_a_trace_skeleton
+add_repl_test(ltl_execution-qlt_trace_skeleton
 	"ltl (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt)))"
-	"Data (atoms|subformulas) \\(2\\):.*LTL skeleton: [^\n]*d_0.*REALIZABLE"
+	"Data (atoms|subformulas) \\(2\\):.*LTL skeleton: .*Route of this skeleton: the data game.*REALIZABLE"
 	NO_TRACE REQUIRES qlt ltlsynt)
-# A lookback gives the formula a step guard, so Algorithm B is never offered
-# it: its unfixed initial memory cannot decide an atom.
-add_repl_test(ltl_execution-qlt_algorithm_b_lookback_routed_elsewhere
-	"set ltl-alg B. realizable (G (o1[t]:qlt = o1[t-1]:qlt)) && (F (o1[t]:qlt = {0}:qlt)) && (G (i1[t]:qlt < {5}:qlt -> o1[t]:qlt < {5}:qlt))"
+add_repl_test(ltl_execution-qlt_lookback_realizable
+	"realizable (G (o1[t]:qlt = o1[t-1]:qlt)) && (F (o1[t]:qlt = {0}:qlt)) && (G (i1[t]:qlt < {5}:qlt -> o1[t]:qlt < {5}:qlt))"
 	": T" REQUIRES qlt ltlsynt)
 # the step formula of a multi-state qlt strategy mixes the state bits' type
 # with qlt; keeping its quantifier block is no warning to the user. The run

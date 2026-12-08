@@ -784,11 +784,11 @@ result<ltl_aba_solution<node>> playable_table_solution(
 		if (!unforced) return r.with_value(sol);
 	}
 	std::string reason;
-	if (sol.game_skeleton.empty())
-		reason = "the solution carries no game skeleton to refine it by";
+	if (sol.skeleton.empty())
+		reason = "the solution carries no skeleton to play the data game on";
 	else {
 		std::shared_ptr<data_game_strategy<node>> strategy;
-		TAU_TRY(auto verdict, solve_data_game<node>(sol.game_skeleton,
+		TAU_TRY(auto verdict, solve_data_game<node>(sol.skeleton,
 			sol.atoms, sol.input_props, sol.output_props, false,
 			&strategy));
 		if (strategy && strategy->view)

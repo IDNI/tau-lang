@@ -155,13 +155,6 @@ add_repl_test(ltl_env-timeout_flag_beats_env
 add_repl_test(ltl_env-timeout_flag_rejects_garbage
 	"get ltl-timeout" "does not take the value.*name=ltl-timeout" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-timeout abc)
-add_repl_test(ltl_env-alg_env_is_the_fallback
-	"get ltl-alg" "ltl-alg: *D" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_ALG=D)
-add_repl_test(ltl_env-alg_flag_beats_env
-	"get ltl-alg" "ltl-alg: *A" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-alg A ENV TAU_LTL_ALG=D)
-add_env_error_test(ltl_env-alg_garbage_is_an_error TAU_LTL_ALG=C)
 add_env_error_test(ltl_env-qe_garbage_is_an_error TAU_LTL_QE_MAX_VARS=abc)
 # A value above one day clamps.
 add_repl_test(ltl_env-timeout_env_clamps
@@ -182,17 +175,8 @@ if(TAU_REQUIRE_LTLSYNT)
 		FAIL_REGEX "UNKNOWN")
 endif()
 
-add_repl_test(ltl_env-qlt_t3_cap_option
-	"get qlt-t3-cap" "qlt-t3-cap: *12" NO_FAIL_REGEX NO_TRACE
-	FLAGS --qlt-t3-cap 12)
 add_repl_test(ltl_env-nlang_http_timeout_option
 	"set nlang-http-timeout 3" "nlang-http-timeout: *3" NO_FAIL_REGEX NO_TRACE)
-add_repl_test(ltl_env-refinement_rounds_flag
-	"get ltl-refinement-rounds" "ltl-refinement-rounds: *5" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-refinement-rounds 5)
-add_repl_test(ltl_env-window_max_paths_flag
-	"get ltl-window-max-paths" "ltl-window-max-paths: *0" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-window-max-paths 0)
 add_repl_test(ltl_env-closed_regions_timeout_flag
 	"get ltl-closed-regions-timeout" "ltl-closed-regions-timeout: *7" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-closed-regions-timeout 7)
@@ -207,12 +191,6 @@ add_repl_test(ltl_env-closed_regions_timeout_env_is_the_fallback
 add_repl_test(ltl_env-closed_regions_timeout_flag_beats_env
 	"get ltl-closed-regions-timeout" "ltl-closed-regions-timeout: *9" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_CLOSED_REGIONS_TIMEOUT=5 FLAGS --ltl-closed-regions-timeout 9)
-add_repl_test(ltl_env-pwr_semantic_flag
-	"get pwr-semantic" "pwr-semantic: *true" NO_FAIL_REGEX NO_TRACE
-	FLAGS --pwr-semantic)
-add_repl_test(ltl_env-qlt_const_output_max_flag
-	"get qlt-const-output-max" "qlt-const-output-max: *3" NO_FAIL_REGEX NO_TRACE
-	FLAGS --qlt-const-output-max 3)
 # The -K short flag belongs to --ba-component-factoring; --ltl-qe-max-vars is -k.
 add_repl_test(ltl_env-qe_short_flag_is_lowercase_k
 	"get ltl-qe-max-vars" "ltl-qe-max-vars: *3" NO_FAIL_REGEX NO_TRACE
@@ -242,19 +220,6 @@ add_repl_test(ltl_env-hoa_max_states_flag_rejects_garbage
 add_repl_test(ltl_env-guard_max_cubes_env_is_the_fallback
 	"get ltl-guard-max-cubes" "ltl-guard-max-cubes: *6" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_GUARD_MAX_CUBES=6)
-add_repl_test(ltl_env-refinement_rounds_env_is_the_fallback
-	"get ltl-refinement-rounds" "ltl-refinement-rounds: *5" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_REFINEMENT_ROUNDS=5)
-add_repl_test(ltl_env-refinement_rounds_flag_beats_env
-	"get ltl-refinement-rounds" "ltl-refinement-rounds: *8" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_REFINEMENT_ROUNDS=5 FLAGS --ltl-refinement-rounds 8)
-# 0 is a value, not an absence: it means unlimited, and the variable can say so.
-add_repl_test(ltl_env-window_max_paths_env_is_the_fallback
-	"get ltl-window-max-paths" "ltl-window-max-paths: *0" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_WINDOW_MAX_PATHS=0)
-add_repl_test(ltl_env-window_max_paths_flag_beats_env
-	"get ltl-window-max-paths" "ltl-window-max-paths: *12" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_WINDOW_MAX_PATHS=0 FLAGS --ltl-window-max-paths 12)
 add_repl_test(ltl_env-data_game_max_nodes_flag
 	"get ltl-data-game-max-nodes" "ltl-data-game-max-nodes: *0" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-data-game-max-nodes 0)
@@ -278,38 +243,6 @@ add_repl_test(ltl_env-data_game_max_memo_flag_beats_env
 	ENV TAU_LTL_DATA_GAME_MAX_MEMO=4096 FLAGS --ltl-data-game-max-memo 12)
 add_env_error_test(ltl_env-data_game_max_memo_garbage_is_an_error
 	TAU_LTL_DATA_GAME_MAX_MEMO=abc)
-# The consistency-subset and coverage-product caps read the environment too.
-add_repl_test(ltl_env-consistency_subsets_env_is_the_fallback
-	"get max-consistency-subsets" "max-consistency-subsets: *7" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_MAX_CONSISTENCY_SUBSETS=7)
-add_repl_test(ltl_env-consistency_subsets_flag_beats_env
-	"get max-consistency-subsets" "max-consistency-subsets: *9" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_MAX_CONSISTENCY_SUBSETS=7 FLAGS --max-consistency-subsets 9)
-add_repl_test(ltl_env-consistency_subsets_flag_rejects_garbage
-	"get max-consistency-subsets" "does not take the value.*name=max-consistency-subsets" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets abc)
-add_repl_test(ltl_env-cover_products_env_is_the_fallback
-	"get max-cover-products" "max-cover-products: *0" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_MAX_COVER_PRODUCTS=0)
-add_repl_test(ltl_env-cover_products_flag_beats_env
-	"get max-cover-products" "max-cover-products: *9" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_MAX_COVER_PRODUCTS=0 FLAGS --max-cover-products 9)
-# The same three surfaces for the caps an algebra declares about itself; each
-# exists only when its algebra is in the pack, so the family gates each one.
-add_repl_test(ltl_env-qlt_t3_cap_env_is_the_fallback
-	"get qlt-t3-cap" "qlt-t3-cap: *14" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_QLT_T3_CAP=14)
-add_repl_test(ltl_env-qlt_t3_cap_flag_beats_env
-	"get qlt-t3-cap" "qlt-t3-cap: *12" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_QLT_T3_CAP=14 FLAGS --qlt-t3-cap 12)
-add_env_error_test(ltl_env-qlt_t3_cap_garbage_is_an_error
-	TAU_QLT_T3_CAP=abc REQUIRES qlt)
-add_repl_test(ltl_env-qlt_const_output_max_env_is_the_fallback
-	"get qlt-const-output-max" "qlt-const-output-max: *4" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_QLT_CONST_OUTPUT_MAX=4)
-add_repl_test(ltl_env-qlt_const_output_max_flag_beats_env
-	"get qlt-const-output-max" "qlt-const-output-max: *3" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_QLT_CONST_OUTPUT_MAX=4 FLAGS --qlt-const-output-max 3)
 add_repl_test(ltl_env-qlt_cells_budget_env_is_the_fallback
 	"get qlt-cells-budget" "qlt-cells-budget: *77" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_QLT_CELLS_BUDGET=77)
@@ -328,10 +261,6 @@ add_repl_test(ltl_env-nlang_http_timeout_env_is_the_fallback
 add_repl_test(ltl_env-nlang_http_timeout_flag_beats_env
 	"get nlang-http-timeout" "nlang-http-timeout: *3" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_NLANG_HTTP_TIMEOUT=9 FLAGS --nlang-http-timeout 3)
-# A BA-declared count option left unset keeps the algebra's own default: the
-# CLI passes nothing, so an algebra's environment fallback is not shadowed.
-add_repl_test(ltl_env-qlt_t3_cap_default_without_flag
-	"get qlt-t3-cap" "qlt-t3-cap: *20" NO_FAIL_REGEX NO_TRACE)
 
 # TAU_TREF_BUDGET is the memory budget's environment form: it shows through
 # `get` when the flag is unset, and the flag wins when both are given.
@@ -354,8 +283,9 @@ add_repl_test(tref_budget_unlimited_by_default
 	FAIL_REGEX "memory budget exhausted")
 
 # every ltlsynt synthesis algorithm keeps the verdict of a game ltlsynt
-# decides; lar.old is quoted, since `.` ends a REPL command
-set(_synth_game "realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)))")
+# decides, here one over independent propositions; lar.old is quoted, since
+# `.` ends a REPL command
+set(_synth_game "realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)) && G(F(o2[t]:bv[1] = 0)))")
 foreach(_algo sd ds ps lar acd)
 	add_repl_test(ltl_env-synth_algo_set_${_algo}_realizable
 		"set ltl-synth-algo ${_algo}. ${_synth_game}"

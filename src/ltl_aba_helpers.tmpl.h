@@ -457,8 +457,7 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	};
 	// Each round splits a data subformula one of whose comparisons, or its
 	// negation, is a comparison of another proposition: the skeleton would
-	// lose what ties them, which the consistency constraints then rebuild
-	// at a higher cost. Splitting adds only comparisons the split one held,
+	// lose what ties them. Splitting adds only comparisons the split one held,
 	// so the rounds end.
 	for (bool split = true; split; ) {
 		split = false;
@@ -670,27 +669,6 @@ static std::set<int_t> collect_step_guards(tref fm) {
 template <NodeType node>
 static std::set<int_t> collect_all_step_guards(tref fm);
 
-// Groups relative-time atoms by (io_var name set, BA type) -- the family a
-// shift-chain constraint can relate. Positional atoms and atoms mixing
-// io_vars at different shifts are excluded (see atom_uniform_shift).
-// Each family's index list is in atoms' discovery order.
-template <NodeType node>
-static std::map<std::pair<std::set<std::string>, size_t>, std::vector<size_t>>
-group_shift_families(const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	std::map<std::pair<std::set<std::string>, size_t>, std::vector<size_t>> families;
-	for (size_t i = 0; i < atoms.size(); ++i) {
-		tref a = atoms[i].first;
-		if (atom_is_positional<node>(a)) continue;
-		auto shift = atom_uniform_shift<node>(a);
-		if (!shift) continue;
-		auto names = atom_io_var_names<node>(a);
-		if (names.empty()) continue;
-		families[{std::move(names), find_ba_type<node>(a)}].push_back(i);
-	}
-	return families;
-}
-
 // Splits `fm` into maximal top-level conjuncts, descending through wff_and
 // and unconditionally through a wff_always's body -- G is transparent
 // scaffolding here, not a temporal wrapper of its own, so leaf classification
@@ -892,15 +870,15 @@ inline std::string step_guarded(int_t k, const std::string& p,
 }
 
 // The propositions the skeleton walker adds while it walks: the warm-up
-// variants of a data subformula (guarded_proposition). solve_ltl_aba sets
-// it for its walk; without it a variant that is no constant is refused.
+// variants of a data subformula (guarded_proposition). build_ltl_skeleton
+// sets it for its walk; without it a variant that is no constant is refused.
 template <NodeType node>
 inline thread_local std::vector<std::pair<tref, std::string>>*
 	skeleton_added_props = nullptr;
 
 // The positional atoms apply_step_counter_encoding latched, each with the
-// skeleton text that stands for it at every occurrence. solve_ltl_aba sets
-// it for its walk.
+// skeleton text that stands for it at every occurrence. build_ltl_skeleton
+// sets it for its walk.
 template <NodeType node>
 inline thread_local std::vector<std::pair<tref, std::string>>*
 	skeleton_latched_atoms = nullptr;
@@ -1709,8 +1687,7 @@ static result<std::optional<ocltl_swap_match>> match_ocltl_swap_shape(tref fm) {
 		keys.push_back(k);
 		return keys.size() - 1;
 	};
-	// var_is_input mirrors add_shift_chain_constraints's own is_input
-	// lambda (ltl_aba_normalization.tmpl.h); v may be the "variable"
+	// v may be the "variable"
 	// wrapper or (defensively) an already-bare io_var.
 	auto var_is_input = [](tref v) {
 		const auto& tv = tau::get(v);

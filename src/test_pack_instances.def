@@ -438,7 +438,6 @@ TAU_TEST_PACK_INST(0, idni::diagnostics::result<void> hsb_bind_options<test_node
 #endif
 
 #if defined(TAU_PACK_HAS_BA_QLT)
-TAU_TEST_PACK_LIB(6, idni::diagnostics::result<std::vector<omcat::rational, std::allocator<omcat::rational> > > omcat::collect_qlt_constants<test_node_t >(tref))
 TAU_TEST_PACK_INST(6, idni::diagnostics::result<void> qlt_bind_options<test_node_t >(idni::options_repository&))
 TAU_TEST_PACK_INST(1, std::optional<qlt_rational> qlt_pick_witness<test_node_t >(qlt const&))
 TAU_TEST_PACK_INST(7, std::string qlt_witness_expr<test_node_t >(qlt_rational const&))

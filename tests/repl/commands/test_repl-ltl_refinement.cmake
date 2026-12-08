@@ -1,56 +1,42 @@
 #
 # The routes the LTL pipeline takes when the data game over codes does not
-# decide a specification: the refinement loop that checks the abstraction's
-# strategy against the data and its caps, the abstraction solved again with
-# observations, the `ltl` trace of an ABA-infeasible edge, the time
-# constraints of the skeleton, the CTL* reduction of A and E under each
-# connective and the tableau of an E asked at several steps, the answers
-# of an ltlfilt that prints what Spot never does, the conjunctions
-# ltl-compositional leaves undecided, and the strategy exports and the
-# Algorithm D fallback when ltlsynt or autfilt answer what Spot never does.
+# decide a specification: the data game over formulas and its caps, the
+# time constraints of the skeleton, the CTL* reduction of A and E under
+# each connective and the tableau of an E asked at several steps, the
+# answers of an ltlfilt that prints what Spot never does, the conjunctions
+# ltl-compositional leaves undecided, and the strategy exports when
+# ltlsynt or autfilt answer what Spot never does.
 #
 
 include(add_repl_test)
 include(tau_repl_pack)
 
 # `ltl-data-game-max-nodes 1` leaves the data game over codes undecided, so
-# the abstraction's strategy is refined. o1 would have to repeat every six
-# steps and flip every two; the data game over formulas decides what each
-# capped refinement leaves open.
+# the data game over formulas decides. o1 would have to repeat every six
+# steps and flip every two.
 set(_chain "(always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)")
-add_repl_test(ltl_refinement-round_cap_is_unknown_then_data_game
-	"set ltl-data-game-max-nodes 1. set ltl-refinement-rounds 1. realizable ${_chain}"
-	"UNKNOWN \\(ABA refinement bound reached \\(--ltl-refinement-rounds.*UNREALIZABLE \\(data game\\).*: F"
+add_repl_test(ltl_refinement-node_cap_leaves_the_formula_game
+	"set ltl-data-game-max-nodes 1. realizable ${_chain}"
+	"UNREALIZABLE \\(data game\\).*: F"
 	REQUIRES ltlsynt)
-add_repl_test(ltl_refinement-window_path_cap_is_unknown_then_data_game
-	"set ltl-data-game-max-nodes 1. set ltl-window-max-paths 1. realizable ${_chain}"
-	"UNKNOWN \\(window oracle path cap\\).*UNREALIZABLE \\(data game\\).*: F"
-	REQUIRES ltlsynt)
-# one fixpoint round decides neither the strategy on the data nor the data
-# game over formulas; the spec reads no input, so its satisfiability decides
-add_repl_test(ltl_refinement-data_fixpoint_cap_is_unknown
+# one fixpoint round does not decide the data game over formulas; the spec
+# reads no input, so its satisfiability decides
+add_repl_test(ltl_refinement-data_fixpoint_cap_is_decided_by_satisfiability
 	"set ltl-data-game-max-nodes 1. set ltl-data-fixpoint-rounds 1. realizable ${_chain}"
-	"UNKNOWN \\(the strategy could not be checked against the data\\).*decided by its satisfiability.*%[0-9]+: F"
+	"decided by its satisfiability.*%[0-9]+: F"
 	REQUIRES ltlsynt)
 # the error of an undecided verdict says UNKNOWN, as every undecided verdict does
 add_repl_test(ltl_refinement-undecided_error_says_unknown
 	"set ltl-data-game-max-nodes 1. set ltl-data-fixpoint-rounds 1. realizable ${_chain}"
-	"UNKNOWN: the strategy could not be checked against the data; realizability could not be decided"
+	"UNKNOWN: the data game did not decide the specification; realizability could not be decided"
 	NO_FAIL_REGEX REQUIRES ltlsynt)
-# the strategy of the default abstraction loses against the data and no path
-# can be blocked; the abstraction with observations has one that wins
-add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
+# the data game over formulas decides what the node cap leaves to it
+add_repl_test(ltl_refinement-formula_game_after_the_node_cap
 	"set ltl-data-game-max-nodes 1. realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])"
-	"the strategy loses against the data and no blocking clause was found; solving again with observations.*\\[ltl_aba\\] REALIZABLE.*: T"
+	"REALIZABLE \\(data game\\).*: T"
 	FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt)
 
-# With one k-ary subset checked, the skeleton allows o1 != o2, o2 != o3 and
-# o1 != o3 at once; `ltl` traces the strategy edge the oracle refuses.
-add_repl_test(ltl_refinement-ltl_traces_an_infeasible_edge
-	"set max-consistency-subsets 1. set ltl-data-game-max-nodes 1. ltl (G(F(o1[t]:bv[1] != o2[t]:bv[1]))) && (G(o1[t]:bv[1] = o2[t]:bv[1] || (o2[t]:bv[1] != o3[t]:bv[1] && o1[t]:bv[1] != o3[t]:bv[1])))"
-	": INFEASIBLE.*\\(formula: .*First round: ABA-infeasible transition.*UNREALIZABLE"
-	REQUIRES ltlsynt)
 # without the data game `ltl` shows the safety formula `run` executes
 add_repl_test(ltl_refinement-ltl_prints_the_safety_formula
 	"set ltl-data-game-max-nodes 1. ltl F(o1[t]:bv[1] = 1)"
@@ -153,25 +139,13 @@ add_repl_test(ltl_refinement-ltl_a_under_eventually_is_unknown
 	"A under an existential or eventual context.*UNKNOWN"
 	NO_FAIL_REGEX REQUIRES ltlsynt)
 
-# An ltlfilt that prints no LTLf translation, and answers each tautology
-# question `0 ` with a trailing blank (tests/repl/stubs/odd_ltlfilt).
+# An ltlfilt that prints no LTLf translation (tests/repl/stubs/odd_ltlfilt).
 if(NOT WIN32)
 	set(_odd_ltlfilt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_ltlf_translation_is_unknown
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"set ltl-semantics finite. realizable F(o1[t]:bv[1] = 1)\""
 		"ltlfilt printed no formula for an LTLf formula.*UNKNOWN"
 		FAIL_REGEX "%[0-9]+: [TF]|Aborted|core dumped" REQUIRES ltlsynt)
-	# no constant output is proven, so Algorithm B decides
-	add_raw_repl_test(ltl_refinement-ltlfilt_without_tautology_leaves_algorithm_b
-		"${_odd_ltlfilt} ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\" -S trace"
-		"REALIZABLE \\(propositional\\).*: T"
-		FAIL_REGEX "Error|Aborted|core dumped" REQUIRES ltlsynt)
-	# an ltlfilt answering one line for several formulas is an error, not a
-	# verdict (tests/repl/stubs/short_ltlfilt)
-	add_raw_repl_test(ltl_refinement-ltlfilt_line_count_mismatch_is_an_error
-		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/short_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\""
-		"ltlfilt printed a line count other than the number of formulas"
-		FAIL_REGEX "Aborted|core dumped|Assertion" REQUIRES ltlsynt)
 endif()
 
 # A formula with no data atom drives the step guards of its time
@@ -204,15 +178,6 @@ add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
 	FAIL_REGEX "%[0-9]+: T|Error"
 	REQUIRES ltlsynt)
 
-# With one k-ary subset checked the abstraction's strategy takes an edge the
-# oracle refuses, and its refinement is unrealizable: `run` refuses the spec.
-add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
-	"not executable: it is unrealizable"
-	"set max-consistency-subsets 1"
-	"set ltl-data-game-max-nodes 1"
-	"run 2 steps (G(F(o1[t]:bv[1] != o2[t]:bv[1]))) && (G(o1[t]:bv[1] = o2[t]:bv[1] || (o2[t]:bv[1] != o3[t]:bv[1] && o1[t]:bv[1] != o3[t]:bv[1])))."
-	FAIL_REGEX "o1\\[0\\] :=" REQUIRES ltlsynt)
-
 # `ltl` of an invariant whose bitvector question passes its time budget
 # gives no verdict.
 add_repl_test(ltl_refinement-ltl_invariant_past_its_budget_is_unknown
@@ -220,17 +185,8 @@ add_repl_test(ltl_refinement-ltl_invariant_past_its_budget_is_unknown
 	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*UNKNOWN: the synthesis backend failed or produced no verdict|UNKNOWN: the synthesis backend failed or produced no verdict.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
 	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]" TIMEOUT 120)
 
-# ltlsynt refusing the strategy Algorithm D asks for, after its game was won,
-# leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)
-if(NOT WIN32)
-	add_raw_repl_test(ltl_refinement-algorithm_d_strategy_refused_falls_to_algorithm_a
-		"TAU_STUB_LTLSYNT=d_unrealizable TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-alg D. realizable F(o1[t]:qlt > {0}:qlt)\""
-		"\\[ltl_aba\\] REALIZABLE\n.*: T"
-		FAIL_REGEX "Error|UNREALIZABLE|Aborted|core dumped" REQUIRES ltlsynt qlt)
-endif()
-
-# A qlt atom whose side joins two streams has no T3 encoding; over a dense
-# order o1 below o2 | o3 is always reachable, so the spec is realizable.
+# A qlt atom whose side joins two streams: over a dense order o1 below
+# o2 | o3 is always reachable, so the spec is realizable.
 # `a < b` holds when every point of a is below every point of b, so a join
 # on either side is the conjunction of the comparisons with its parts.
 add_repl_test(ltl_refinement-qlt_join_side_is_realizable
@@ -257,19 +213,20 @@ add_repl_test(ltl_refinement-qlt_join_side_is_a_conjunction
 
 # `ltl-export-strategy dot` with an autfilt that fails prints the HOA text
 # instead (tests/repl/stubs/odd_ltlsynt), and a strategy file that cannot
-# be written, or not flushed, is a warning that keeps the verdict.
+# be written, or not flushed, is a warning that keeps the verdict. ltlsynt
+# gives the strategy of a skeleton over independent propositions.
 if(NOT WIN32)
 	add_raw_repl_test(ltl_refinement-export_strategy_dot_without_autfilt
-		"TAU_STUB_LTLSYNT=autfilt_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))\" 2>&1"
+		"TAU_STUB_LTLSYNT=autfilt_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-export-strategy dot. realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))\" 2>&1"
 		"=== STRATEGY HOA \\(dot unavailable\\) ===\nHOA: v1.*: T|: T.*=== STRATEGY HOA \\(dot unavailable\\) ===\nHOA: v1"
 		FAIL_REGEX "STRATEGY DOT|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	add_repl_test(ltl_refinement-export_strategy_file_flush_failure
-		"set ltl-export-strategy-file \\\"/dev/full\\\". realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))"
+		"set ltl-export-strategy-file \\\"/dev/full\\\". realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))"
 		"failed to write the strategy export file \\(path=/dev/full\\).*: T|: T.*failed to write the strategy export file \\(path=/dev/full\\)"
 		NO_TRACE REQUIRES ltlsynt)
 endif()
 add_repl_test(ltl_refinement-export_strategy_file_unwritable
-	"set ltl-export-strategy-file \\\"/nonexistent-dir/s.hoa\\\". realizable G(F(o1[t]:bv[1] = i1[t]:bv[1]))"
+	"set ltl-export-strategy-file \\\"/nonexistent-dir/s.hoa\\\". realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))"
 	"failed to write the strategy export file.*: T|: T.*failed to write the strategy export file"
 	NO_TRACE REQUIRES ltlsynt)
 

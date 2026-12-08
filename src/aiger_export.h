@@ -318,15 +318,12 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, get_var_name<node>(v)},
 				 {label::type_name, tname}});
 	}
-	ltl_aba_solution<node> partial;
-	TAU_TRY(auto solved, solve_ltl_aba<node>(fm, &partial));
-	const auto& sol = solved ? *solved : partial;
+	TAU_TRY(auto sol, build_ltl_skeleton<node>(fm));
 
 	bits b;
-	// bit formulas are exact, so the game needs none of the consistency
-	// constraints and shift chains ltlsynt reads over atom propositions
-	std::string skel = sol.game_skeleton.empty() ? sol.skeleton
-		: sol.game_skeleton;
+	// bit formulas are exact: the game reads the skeleton with each atom
+	// replaced by its bits
+	std::string skel = sol.skeleton;
 	std::set<std::string> atom_props;
 	std::map<std::string, std::string> subst;
 	for (const auto& [atom, prop] : sol.atoms) {

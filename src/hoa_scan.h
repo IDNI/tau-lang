@@ -3,7 +3,7 @@
 /**
  * @file hoa_scan.h
  * @brief The one scanner of HOA text, shared by the strategy reader
- * (`parse_hoa`) and the synthesis game reader (`alg_d::parse_synth_game_hoa`).
+ * (`parse_hoa`) and the synthesis game reader (`parse_synth_game_hoa`).
  *
  * `scan` reads what both need: the lines up to `--END--`, the `States:`,
  * `Start:` and `AP:` headers, and the body with its acceptance marks. Every

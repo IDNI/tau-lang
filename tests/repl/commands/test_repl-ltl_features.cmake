@@ -178,16 +178,15 @@ add_repl_test(ltl_features-assume_guarantee_arbiter_of_five_clients_zero_spellin
 	": T" REQUIRES ltlsynt TIMEOUT 30)
 
 # `x = 0`, `x != 1` and `x = 1` of one bv[1] stream form one class, which one
-# proposition stands for: the skeleton has one proposition per stream and
-# its first strategy meets the data. A proposition per member, tied only by
-# the consistency constraints, gave a first strategy no data meets.
+# proposition stands for: the skeleton has one proposition per stream, and
+# ltlsynt decides it over independent propositions.
 set(_o1 "o1[t]:bv[1]")
 set(_o2 "o2[t]:bv[1]")
 set(_i1 "i1[t]:bv[1]")
 set(_both_values "G(${_o1} = 1 -> F(${_o1} = 0)) && G(${_o1} = 0 -> F(${_o1} = 1)) && G(${_o2} = 1 -> F(${_o2} = 0)) && G(${_o2} = 0 -> F(${_o2} = 1))")
 add_repl_test(ltl_features-one_proposition_per_class_of_atoms
 	"ltl G(${_o1} = 1 -> F(${_o1} = 0)) && G(${_o1} = 0 -> F(${_o1} = 1))"
-	"Data (atoms|subformulas) \\(1\\)" FAIL_REGEX "ABA-infeasible" REQUIRES ltlsynt bv)
+	"Data (atoms|subformulas) \\(1\\).*independent propositions" FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt bv)
 add_raw_repl_test(ltl_features-one_proposition_per_class_runs_both_values
 	"printf 'run 8 steps ${_both_values}.\\nq\\n' | ${TAU_RUN} --color=false -S error | awk '/ := /{ v[substr($1, 1, index($1, \"[\") - 1) $3] = 1 } END { if (v[\"o10\"] && v[\"o11\"] && v[\"o20\"] && v[\"o21\"]) print \"both values of each output\" }'"
 	"both values of each output" NO_FAIL_REGEX REQUIRES ltlsynt bv)

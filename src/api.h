@@ -327,23 +327,10 @@ struct api {
 	 */
 	static void set_max_revision_alts(size_t n);
 	/**
-	 * @brief Cap the ∀∃-synthesis checks the k-ary consistency-subset
-	 * walk may spend per atom group (LT-17); on the cap the remaining
-	 * subsets are skipped with a warning (sound, at worst a false
-	 * UNREALIZABLE). Default 4096, 0 = unlimited.
-	 */
-	static void set_max_consistency_subsets(size_t n);
-	/**
 	 * @brief Bound the string-keyed synthesis caches (FIFO eviction,
 	 * LG-27); default 4096 entries, 0 = unbounded.
 	 */
 	static void set_cache_bound(size_t n);
-	/**
-	 * @brief Cap the ABA oracle's mixed-type coverage expansion;
-	 * beyond it the weaker syntactic verdict stands, logged.
-	 * Default 256, 0 = unlimited.
-	 */
-	static void set_max_cover_products(size_t n);
 	/** @brief Set the largest region of fresh values, in tree nodes, the
 	 * solver keeps across the steps of a run; past it values come from the
 	 * general solver. Default 2000, 0 = unlimited. */
@@ -356,13 +343,6 @@ struct api {
 	 * (86400) clamp.
 	 */
 	static void set_ltl_timeout_sec(long seconds);
-	/**
-	 * @brief Choose the omcat synthesis algorithm: `"A"`, `"B"`, `"D"` or
-	 * `"auto"` (`ltl_algorithm_param`); default `"auto"`, and the empty string
-	 * reads as `auto` too. Case-insensitive; an unrecognised value is reported once and read
-	 * as `auto`.
-	 */
-	static void set_ltl_algorithm(const std::string& alg);
 	/**
 	 * @brief Choose how the uninterpreted constants of a program-set
 	 * expression are read (`ltl_parameters_param`, option
@@ -404,20 +384,13 @@ struct api {
 	 */
 	static void set_ltl_ctl_star_tableau_max_states(size_t n);
 	/**
-	 * @brief Cap on the DNF cubes a HOA guard label may expand into in
-	 * the Algorithm D product game (`ltl_guard_max_cubes_param`);
+	 * @brief Cap on the DNF cubes a HOA guard label may expand into where
+	 * a guard is split into cubes (`ltl_guard_max_cubes_param`);
 	 * Default 512, 0 = unlimited.
 	 */
 	static void set_ltl_guard_max_cubes(size_t n);
 	/**
-	 * @brief Cap on the ABA-oracle refinement rounds of a realizability
-	 * check (`ltl_max_refinement_rounds_param`); on the cap the verdict is
-	 * UNKNOWN. Default 64, 0 = unlimited.
-	 */
-	static void set_ltl_max_refinement_rounds(size_t n);
-	/**
-	 * @brief Cap on the rounds of one data fixpoint: a strategy checked
-	 * against the data, a data game over formulas
+	 * @brief Cap on the rounds of one fixpoint of a data game over formulas
 	 * (`ltl_data_fixpoint_rounds_param`); on the cap the verdict is
 	 * UNKNOWN. Default 64, at most 4096, and 0 means 4096.
 	 */
@@ -442,18 +415,6 @@ struct api {
 	 * UNKNOWN. Default 2, 0 = never split, read as at most 16.
 	 */
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
-	/**
-	 * @brief Most atomic propositions of the product game of Algorithm D
-	 * (`ltl_max_game_aps_param`); a larger game answers UNKNOWN.
-	 * Default 30, which is also the most; 0 reads 30.
-	 */
-	static void set_ltl_max_game_aps(size_t n);
-	/**
-	 * @brief Cap on the strategy paths the multi-step window oracle
-	 * examines per check (`ltl_window_max_paths_param`); a hit cap yields
-	 * UNKNOWN. Default 4096, 0 = unlimited.
-	 */
-	static void set_ltl_window_max_paths(size_t n);
 	/**
 	 * @brief Seconds the data game may spend on regions that keep their
 	 * quantifiers, all their questions together, each taking at most a
@@ -480,12 +441,6 @@ struct api {
 	 * no code. Default 4096, 0 = unlimited.
 	 */
 	static void set_ltl_data_game_max_combinations(size_t n);
-	/**
-	 * @brief Cap on the observation props whose impossible joint values the
-	 * synthesis skeleton assumes away (`ltl_max_observations_param`); at
-	 * most 30, and 0 means 30. Default 8.
-	 */
-	static void set_ltl_max_observations(size_t n);
 	/**
 	 * @brief Bounds of the Mealy view a data-game strategy is played
 	 * through (`data_game_mealy_max_states` / `data_game_mealy_max_edges`);
@@ -520,11 +475,6 @@ struct api {
 	 * larger formula prints as its size. Default 10000, 0 = unlimited.
 	 */
 	static void set_log_max_nodes(size_t n);
-	/**
-	 * @brief Enable the semantic (winning-region) fallback of the temporal
-	 * pointwise revision; OFF by default (see `pwr_semantic_fallback`).
-	 */
-	static void set_pwr_semantic_fallback(bool on);
 	/**
 	 * @brief Decide and run the parts of a conjunction that share no
 	 * output each for itself (`ltl_compositional_param`); OFF by default.
@@ -624,24 +574,15 @@ struct api {
 	/// The effective revision alternatives cap per spec part
 	/// (default and 0 = unlimited).
 	static size_t get_max_revision_alts();
-	/// The effective consistency-subset check cap per atom group
-	/// (default 4096, 0 = unlimited).
-	static size_t get_max_consistency_subsets();
 	/// The effective bound of the string-keyed synthesis caches
 	/// (default 4096, 0 = unbounded).
 	static size_t get_cache_bound();
-	/// The effective oracle's mixed-type coverage cap
-	/// (default 256, 0 = unlimited).
-	static size_t get_max_cover_products();
 	/// The effective fresh-value region cap, in tree nodes
 	/// (default 2000, 0 = unlimited).
 	static size_t get_max_constant_size();
 	/// The effective ltlsynt watchdog in seconds
 	/// (default 60, 0 = off, at most 86400).
 	static long get_ltl_timeout_sec();
-	/// The effective omcat synthesis algorithm (default and an
-	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
-	static std::string get_ltl_algorithm();
 	/// The reading of the parameters of a program-set expression in
 	/// force: `"existential"` (default) or `"universal"`.
 	static std::string get_ltl_parameters();
@@ -659,9 +600,6 @@ struct api {
 	/// The effective DNF cube cap of a HOA guard
 	/// (default 512, 0 = unlimited).
 	static size_t get_ltl_guard_max_cubes();
-	/// The effective ABA-oracle refinement round cap
-	/// (default 64, 0 = unlimited).
-	static size_t get_ltl_max_refinement_rounds();
 	/// The effective data fixpoint round cap (default 64, at most 4096).
 	static size_t get_ltl_data_fixpoint_rounds();
 	/// The steps of the self-check of a realizable verdict (default 64).
@@ -670,11 +608,6 @@ struct api {
 	static size_t get_ltl_strategy_max_states();
 	/// The widest bitvector a fixed step is split for (default 2).
 	static size_t get_ltl_fixed_step_split_max_bits();
-	/// The most atomic propositions of an Algorithm D game (default 30).
-	static size_t get_ltl_max_game_aps();
-	/// The effective window oracle's path cap
-	/// (default 4096, 0 = unlimited).
-	static size_t get_ltl_window_max_paths();
 	/// The effective data game's closed-regions budget in seconds
 	/// (default 20, 0 = no attempt).
 	static size_t get_ltl_closed_regions_timeout();
@@ -687,9 +620,6 @@ struct api {
 	/// The effective data game's tabulated-combination cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_data_game_max_combinations();
-	/// The effective observation prop cap (default 8,
-	/// always in 1..30: 0 reads as 30).
-	static size_t get_ltl_max_observations();
 	/// The effective Mealy view state bound
 	/// (default 4096, 0 = no view).
 	static size_t get_ltl_mealy_max_states();

@@ -1,6 +1,6 @@
 #
 # The options that steer the feasibility checks of the LTL(ABA) pipeline
-# (phi-delta-crosscheck, ltl-qe-max-vars, ltl-max-observations) leave every
+# (phi-delta-crosscheck, ltl-qe-max-vars) leave every
 # verdict as it is, and the step-counter encoding of fixed-position atoms
 # tells a stream from a longer name ending in it. The AIGER export turns
 # each comparison of bv[1] terms into a Boolean formula over the bits of
@@ -38,11 +38,10 @@ add_repl_test(ltl_normalization-qe_max_vars_three_order_chain_unrealizable
 	"set ltl-qe-max-vars 3. realizable G F(o1[t]:qlt < o2[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < {0}:qlt && o1[t]:qlt > {5}:qlt)"
 	": F" REQUIRES qlt ltlsynt)
 
-# Past the observation cap no combination of observations is assumed away:
-# the observed abstraction stays open and the data decides the verdict.
-add_repl_test(ltl_normalization-max_observations_cap_keeps_verdict
-	"set ltl-max-observations 1. realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
-	"observations give the environment choices the data may not allow.*: T" REQUIRES ltlsynt)
+# An until over a past input: the data game decides it.
+add_repl_test(ltl_normalization-until_over_a_past_input_is_realizable
+	"realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
+	": T" REQUIRES ltlsynt)
 
 # `o1[2]` inside `oo1[2]` is a fixed position of another stream.
 add_repl_test(ltl_normalization-fixed_position_inside_longer_name
@@ -96,29 +95,15 @@ add_aiger_circuit_test(streams_named_like_propositions
 	"p0 : bv[1] := in console.\\np1 : bv[1] := out console.\\n(G (p1[t]:bv[1] = 1)) && (G ((p0[t]:bv[1] = 1) -> (F (p1[t]:bv[1] = 1))))"
 	"\naag 1 1 0 1 0\n2\n1\ni0 p0\no0 p1\n")
 
-# More than 22 atoms of one type: the k-ary consistency pass walks their
-# positive subsets instead of enumerating minimal ones. o1 = o2, o2 = {1}
-# and o1 = {2} hold pairwise but not together, which the walk forbids; the
-# lookback atom of o6 is skipped. A subset cap stops the walk. Each atom
-# sits under its own F, so each is a proposition of its own. Over atoms: the
+# More than 22 atoms of one type: o1 = o2, o2 = {1} and o1 = {2} hold
+# pairwise but not together, and the data game decides. Each atom sits
+# under its own F, so each is a proposition of its own. Over atoms: the
 # default groups propositions by stream, which leaves 20 of o5.
 set(_k_ary_walk_atoms "o1[t]:bv[8] = o2[t]:bv[8] || o2[t]:bv[8] = {1}:bv[8] || o1[t]:bv[8] = {2}:bv[8] || o6[t]:bv[8] = o6[t-1]:bv[8] || o5[t]:bv[8] = {10}:bv[8] || o5[t]:bv[8] = {11}:bv[8] || o5[t]:bv[8] = {12}:bv[8] || o5[t]:bv[8] = {13}:bv[8] || o5[t]:bv[8] = {14}:bv[8] || o5[t]:bv[8] = {15}:bv[8] || o5[t]:bv[8] = {16}:bv[8] || o5[t]:bv[8] = {17}:bv[8] || o5[t]:bv[8] = {18}:bv[8] || o5[t]:bv[8] = {19}:bv[8] || o5[t]:bv[8] = {20}:bv[8] || o5[t]:bv[8] = {21}:bv[8] || o5[t]:bv[8] = {22}:bv[8] || o5[t]:bv[8] = {23}:bv[8] || o5[t]:bv[8] = {24}:bv[8] || o5[t]:bv[8] = {25}:bv[8] || o5[t]:bv[8] = {26}:bv[8] || o5[t]:bv[8] = {27}:bv[8] || o5[t]:bv[8] = {28}:bv[8] || o5[t]:bv[8] = {29}:bv[8]")
 string(REPLACE " || " ") || F(" _k_ary_walk_goals "F(${_k_ary_walk_atoms})")
-add_repl_test(ltl_normalization-k_ary_walk_forbids_a_triple
-	"ltl ${_k_ary_walk_goals}"
-	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
+add_repl_test(ltl_normalization-many_exclusive_goals_are_realizable
+	"realizable ${_k_ary_walk_goals}" ": T"
 	NO_TRACE REQUIRES ltlsynt ENV "TAU_LTL_PROPOSITIONS=atoms")
-add_repl_test(ltl_normalization-k_ary_walk_subset_cap
-	"set max-consistency-subsets 3. realizable ${_k_ary_walk_goals}"
-	"k-ary consistency walk capped after 3 subset checks.*: T|: T.*k-ary consistency walk capped after 3 subset checks"
-	NO_TRACE REQUIRES ltlsynt ENV "TAU_LTL_PROPOSITIONS=atoms")
-# A subset that holds a forbid already in the skeleton is never checked: the
-# 20 exclusive comparisons of o5, whose pairs are forbidden, spend no check
-# of the cap, and o1 = o2, o2 = {1} and o1 = {2} spend one.
-add_repl_test(ltl_normalization-k_ary_forbidden_pairs_spend_no_check
-	"set max-consistency-subsets 3. ltl ${_k_ary_walk_goals}"
-	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
-	FAIL_REGEX "walk capped" NO_TRACE REQUIRES ltlsynt)
 
 # An atom kept false at every step forbids only atoms of its own type: the
 # sbf atom beside the bitvector one stays free, and o2 meets the goal.

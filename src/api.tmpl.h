@@ -110,7 +110,6 @@ uint64_t semantic_options_fingerprint() {
 	mix((size_t) preprocess_method);
 	mix((size_t) solver_placement);
 	mix((size_t) cvc5_options);
-	mix(pwr_semantic_fallback);
 	mix(interpreter<node>::definitional_propagation);
 	mix(interpreter<node>::max_revision_alts);
 	mix(pack_ba_component_factoring_enabled<node>());
@@ -296,20 +295,8 @@ void api<node>::set_max_revision_alts(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_max_consistency_subsets(size_t n) {
-	option_change_guard<node> guard;
-	max_consistency_subsets_param = api_count_param(n);
-}
-
-template <NodeType node>
 void api<node>::set_cache_bound(size_t n) {
 	cache_bound = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_cover_products(size_t n) {
-	option_change_guard<node> guard;
-	max_cover_products_param = api_count_param(n);
 }
 
 template <NodeType node>
@@ -323,12 +310,6 @@ void api<node>::set_ltl_timeout_sec(long seconds) {
 	option_change_guard<node> guard;
 	ltl_timeout_sec_param = seconds < 0 ? ltl_timeout_sec_default
 		: std::min((size_t) seconds, ltl_timeout_sec_max);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_algorithm(const std::string& alg) {
-	option_change_guard<node> guard;
-	ltl_algorithm_param = alg;
 }
 
 template <NodeType node>
@@ -380,9 +361,9 @@ void api<node>::set_ltl_guard_max_cubes(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_max_refinement_rounds(size_t n) {
+void api<node>::set_ltl_data_fixpoint_rounds(size_t n) {
 	option_change_guard<node> guard;
-	ltl_max_refinement_rounds_param = api_count_param(n);
+	ltl_data_fixpoint_rounds_param = api_count_param(n);
 }
 
 template <NodeType node>
@@ -401,24 +382,6 @@ template <NodeType node>
 void api<node>::set_ltl_fixed_step_split_max_bits(size_t n) {
 	option_change_guard<node> guard;
 	ltl_fixed_step_split_max_bits_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_max_game_aps(size_t n) {
-	option_change_guard<node> guard;
-	ltl_max_game_aps_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_data_fixpoint_rounds(size_t n) {
-	option_change_guard<node> guard;
-	ltl_data_fixpoint_rounds_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_window_max_paths(size_t n) {
-	option_change_guard<node> guard;
-	ltl_window_max_paths_param = api_count_param(n);
 }
 
 template <NodeType node>
@@ -443,12 +406,6 @@ template <NodeType node>
 void api<node>::set_ltl_data_game_max_combinations(size_t n) {
 	option_change_guard<node> guard;
 	ltl_data_game_max_combinations_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_max_observations(size_t n) {
-	option_change_guard<node> guard;
-	ltl_max_observations_param = api_count_param(n);
 }
 
 template <NodeType node>
@@ -480,12 +437,6 @@ void api<node>::set_bf_dependence_max_nodes(size_t n) {
 template <NodeType node>
 void api<node>::set_log_max_nodes(size_t n) {
 	log_max_nodes = n;
-}
-
-template <NodeType node>
-void api<node>::set_pwr_semantic_fallback(bool on) {
-	option_change_guard<node> guard;
-	pwr_semantic_fallback = on;
 }
 
 template <NodeType node>
@@ -618,27 +569,13 @@ size_t api<node>::get_max_revision_alts() {
 }
 
 template <NodeType node>
-size_t api<node>::get_max_consistency_subsets() {
-	return max_consistency_subsets();
-}
-
-template <NodeType node>
 size_t api<node>::get_cache_bound() { return cache_bound; }
-
-template <NodeType node>
-size_t api<node>::get_max_cover_products() { return max_cover_products(); }
 
 template <NodeType node>
 size_t api<node>::get_max_constant_size() { return max_constant_size; }
 
 template <NodeType node>
 long api<node>::get_ltl_timeout_sec() { return ltl_timeout_sec(); }
-
-template <NodeType node>
-std::string api<node>::get_ltl_algorithm() {
-	const std::string a = ltl_algorithm_choice();
-	return a.empty() ? "auto" : a;
-}
 
 template <NodeType node>
 std::string api<node>::get_ltl_parameters() {
@@ -665,8 +602,8 @@ template <NodeType node>
 size_t api<node>::get_ltl_guard_max_cubes() { return ltl_guard_max_cubes(); }
 
 template <NodeType node>
-size_t api<node>::get_ltl_max_refinement_rounds() {
-	return ltl_max_refinement_rounds();
+size_t api<node>::get_ltl_data_fixpoint_rounds() {
+	return ltl_data_fixpoint_rounds();
 }
 
 template <NodeType node>
@@ -682,21 +619,6 @@ size_t api<node>::get_ltl_strategy_max_states() {
 template <NodeType node>
 size_t api<node>::get_ltl_fixed_step_split_max_bits() {
 	return ltl_fixed_step_split_max_bits();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_max_game_aps() {
-	return (size_t) ltl_max_game_aps();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_data_fixpoint_rounds() {
-	return ltl_data_fixpoint_rounds();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_window_max_paths() {
-	return ltl_window_max_paths();
 }
 
 template <NodeType node>
@@ -717,11 +639,6 @@ size_t api<node>::get_ltl_data_game_max_memo() {
 template <NodeType node>
 size_t api<node>::get_ltl_data_game_max_combinations() {
 	return ltl_data_game_max_combinations();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_max_observations() {
-	return ltl_max_observations();
 }
 
 template <NodeType node>
@@ -793,11 +710,7 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
 		{ "max_revision_alts", &a::set_max_revision_alts,
 			&a::get_max_revision_alts },
-		{ "max_consistency_subsets", &a::set_max_consistency_subsets,
-			&a::get_max_consistency_subsets },
 		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },
-		{ "max_cover_products", &a::set_max_cover_products,
-			&a::get_max_cover_products },
 		{ "max_constant_size", &a::set_max_constant_size,
 			&a::get_max_constant_size },
 		{ "ltl_qe_max_vars", &a::set_ltl_qe_max_vars,
@@ -809,8 +722,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_ctl_star_tableau_max_states },
 		{ "ltl_guard_max_cubes", &a::set_ltl_guard_max_cubes,
 			&a::get_ltl_guard_max_cubes },
-		{ "ltl_max_refinement_rounds", &a::set_ltl_max_refinement_rounds,
-			&a::get_ltl_max_refinement_rounds },
 		{ "ltl_self_check_steps", &a::set_ltl_self_check_steps,
 			&a::get_ltl_self_check_steps },
 		{ "ltl_strategy_max_states", &a::set_ltl_strategy_max_states,
@@ -818,12 +729,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "ltl_fixed_step_split_max_bits",
 			&a::set_ltl_fixed_step_split_max_bits,
 			&a::get_ltl_fixed_step_split_max_bits },
-		{ "ltl_max_game_aps", &a::set_ltl_max_game_aps,
-			&a::get_ltl_max_game_aps },
 		{ "ltl_data_fixpoint_rounds", &a::set_ltl_data_fixpoint_rounds,
 			&a::get_ltl_data_fixpoint_rounds },
-		{ "ltl_window_max_paths", &a::set_ltl_window_max_paths,
-			&a::get_ltl_window_max_paths },
 		{ "ltl_closed_regions_timeout", &a::set_ltl_closed_regions_timeout,
 			&a::get_ltl_closed_regions_timeout },
 		{ "ltl_data_game_max_nodes", &a::set_ltl_data_game_max_nodes,
@@ -833,8 +740,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "ltl_data_game_max_combinations",
 			&a::set_ltl_data_game_max_combinations,
 			&a::get_ltl_data_game_max_combinations },
-		{ "ltl_max_observations", &a::set_ltl_max_observations,
-			&a::get_ltl_max_observations },
 		{ "ltl_mealy_max_states", &a::set_ltl_mealy_max_states,
 			&a::get_ltl_mealy_max_states },
 		{ "ltl_mealy_max_edges", &a::set_ltl_mealy_max_edges,

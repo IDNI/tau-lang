@@ -60,22 +60,6 @@ struct real_codec {
 	}
 };
 
-/// The algorithm word of `ltl-alg`, checked against the words
-/// @ref ltl_algorithm_name accepts. A, B and D are stored in upper case,
-/// so `get` shows the word the router reads.
-struct ltl_algorithm_codec {
-	option_value to_value(const std::string& alg) const { return alg; }
-	result<std::string> from_value(const option_value& v) const {
-		result<std::string> r;
-		const std::string* text =
-			idni::detail::option_text_of(v, r.report());
-		if (!text) return r;
-		auto alg = ltl_algorithm_name(*text);
-		if (!alg) return option_bad_value(r, "ltl-alg", *text);
-		return r.with_value(alg->empty() ? std::string("auto") : *alg);
-	}
-};
-
 /// `output-prefer`: `stream=value` entries separated by commas, stored
 /// with the blanks around names and values removed.
 struct output_prefer_codec {
@@ -144,18 +128,9 @@ inline const option_set tau_core_option_set{ {
 		"re-decide the lean constant tests through the full "
 		"normalization and report a disagreement" },
 	// ltl
-	{ "max-consistency-subsets", "ltl",
-		std::size_t{ max_consistency_subsets_param },
-		"cap k-ary consistency subset checks per atom group "
-		"(0 = unlimited)" },
-	{ "max-cover-products", "ltl", std::size_t{ max_cover_products_param },
-		"cap the ABA oracle's mixed-type coverage expansion "
-		"(0 = unlimited)" },
 	{ "ltl-timeout", "ltl", std::size_t{ ltl_timeout_sec_param },
 		"wall-clock cap in seconds on each ltlsynt call and each data "
 		"game (0 = no watchdog)" },
-	{ "ltl-alg", "ltl", std::string("auto"),
-		"omcat synthesis algorithm: A, B, D or auto" },
 	{ "ltl-qe-max-vars", "ltl", std::size_t{ ltl_qe_max_vars_param },
 		"free-variable cap of the omcat QE fast path; above 2 is not "
 		"sound (0 = off)" },
@@ -169,12 +144,8 @@ inline const option_set tau_core_option_set{ {
 		"(0 = unlimited)" },
 	{ "ltl-guard-max-cubes", "ltl",
 		std::size_t{ ltl_guard_max_cubes_param },
-		"cap the DNF cubes a HOA guard may expand into in the "
-		"Algorithm D game (0 = unlimited)" },
-	{ "ltl-refinement-rounds", "ltl",
-		std::size_t{ ltl_max_refinement_rounds_param },
-		"cap the ABA-oracle refinement rounds of a realizability check; "
-		"the cap answers UNKNOWN (0 = unlimited)" },
+		"cap the DNF cubes a HOA guard may expand into where a guard "
+		"is split into cubes (0 = unlimited)" },
 	{ "ltl-self-check-steps", "ltl",
 		std::size_t{ ltl_self_check_steps_param },
 		"steps of the run that checks a realizable verdict of the LTL "
@@ -189,13 +160,8 @@ inline const option_set tau_core_option_set{ {
 		"(on by default)" },
 	{ "ltl-data-fixpoint-rounds", "ltl",
 		std::size_t{ ltl_data_fixpoint_rounds_param },
-		"cap the rounds of one data fixpoint (a strategy checked "
-		"against the data, a data game over formulas); the cap answers "
-		"UNKNOWN (at most 4096, 0 = 4096)" },
-	{ "ltl-window-max-paths", "ltl",
-		std::size_t{ ltl_window_max_paths_param },
-		"cap the strategy paths the multi-step window oracle examines "
-		"per check (0 = unlimited)" },
+		"cap the rounds of one fixpoint of a data game over formulas; "
+		"the cap answers UNKNOWN (at most 4096, 0 = 4096)" },
 	{ "ltl-closed-regions-timeout", "ltl",
 		std::size_t{ ltl_closed_regions_timeout_param },
 		"cap in seconds the data game's attempt on regions that keep "
@@ -213,10 +179,6 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_data_game_max_combinations_param },
 		"cap the value combinations the data game tabulates for one "
 		"comparison its circuits do not encode (0 = unlimited)" },
-	{ "ltl-max-observations", "ltl",
-		std::size_t{ ltl_max_observations_param },
-		"cap the observation props whose impossible joint values the "
-		"synthesis skeleton assumes away (at most 30, 0 = 30)" },
 	{ "ltl-mealy-max-states", "ltl",
 		std::size_t{ data_game_mealy_max_states },
 		"most states of the Mealy view a data-game strategy is played "
@@ -263,11 +225,6 @@ inline const option_set tau_core_option_set{ {
 		"widest bitvector whose later fixed step, compared with step t "
 		"under since or trigger, is split into its values; a wider one "
 		"answers UNKNOWN (0 = never split, at most 16)" },
-	{ "ltl-max-game-aps", "ltl",
-		std::size_t{ ltl_max_game_aps_param },
-		"most atomic propositions of the product game of Algorithm D "
-		"(ltl-alg D and the qlt semantic revision); a larger game answers "
-		"UNKNOWN (at most 30, 0 = 30)" },
 	{ "ltl-semantics", "ltl", std::string("infinite"),
 		"read a temporal formula over infinite traces or over the "
 		"finite traces of LTLf, whose end the system chooses: "
@@ -291,9 +248,6 @@ inline const option_set tau_core_option_set{ {
 	// run
 	{ "preprocessing", "run", bool{ preprocessing },
 		"BA preprocessing, e.g. bv predicate blasting" },
-	{ "pwr-semantic", "run", bool{ pwr_semantic_fallback },
-		"enable the semantic (winning-region) fallback of the temporal "
-		"pointwise revision" },
 	{ "step-definitional-propagation", "run", true,
 		"propagate the constants a step formula determines before its "
 		"paths are enumerated" },
@@ -380,14 +334,8 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("max-constant-size", max_constant_size, hook));
 	TAU_TRY_VOID(repo.bind("lean-decide-crosscheck",
 		lean_decide_crosscheck_param, hook));
-	TAU_TRY_VOID(repo.bind("max-consistency-subsets",
-		max_consistency_subsets_param, hook));
-	TAU_TRY_VOID(repo.bind("max-cover-products", max_cover_products_param,
-		hook));
 	TAU_TRY_VOID(repo.bind("ltl-timeout", ltl_timeout_sec_param,
 		capped_count_codec{ ltl_timeout_sec_max }, hook));
-	TAU_TRY_VOID(repo.bind("ltl-alg", ltl_algorithm_param,
-		ltl_algorithm_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("ltl-qe-max-vars", ltl_qe_max_vars_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-hoa-max-states", ltl_hoa_max_states_param,
 		hook));
@@ -395,8 +343,6 @@ result<void> bind_core_options(options_repository& repo) {
 		ltl_ctl_star_tableau_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-guard-max-cubes", ltl_guard_max_cubes_param,
 		hook));
-	TAU_TRY_VOID(repo.bind("ltl-refinement-rounds",
-		ltl_max_refinement_rounds_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-self-check-steps",
 		ltl_self_check_steps_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-compositional", ltl_compositional_param,
@@ -407,8 +353,6 @@ result<void> bind_core_options(options_repository& repo) {
 		ltl_data_fixpoint_rounds_param,
 		capped_count_codec{ ltl_data_fixpoint_rounds_hard, true },
 		hook));
-	TAU_TRY_VOID(repo.bind("ltl-window-max-paths",
-		ltl_window_max_paths_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-closed-regions-timeout",
 		ltl_closed_regions_timeout_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-data-game-max-nodes",
@@ -417,9 +361,6 @@ result<void> bind_core_options(options_repository& repo) {
 		ltl_data_game_max_memo_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-data-game-max-combinations",
 		ltl_data_game_max_combinations_param, hook));
-	TAU_TRY_VOID(repo.bind("ltl-max-observations",
-		ltl_max_observations_param,
-		capped_count_codec{ ltl_max_observations_hard, true }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-states",
 		data_game_mealy_max_states, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-edges", data_game_mealy_max_edges,
@@ -448,8 +389,6 @@ result<void> bind_core_options(options_repository& repo) {
 		ltl_strategy_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-fixed-step-split-max-bits",
 		ltl_fixed_step_split_max_bits_param, hook));
-	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
-		hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
 		word_set_codec{ "ltl-semantics", { "infinite", "finite" } },
 		hook));
@@ -464,7 +403,6 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,
 		real_codec{ "gc-growth-factor" }, hook));
 	TAU_TRY_VOID(repo.bind("preprocessing", preprocessing, hook));
-	TAU_TRY_VOID(repo.bind("pwr-semantic", pwr_semantic_fallback, hook));
 	TAU_TRY_VOID(repo.bind("step-definitional-propagation",
 		interp::definitional_propagation, hook));
 	TAU_TRY_VOID(repo.bind("spec-size-warn", interp::spec_size_warn_threshold,

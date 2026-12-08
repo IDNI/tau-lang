@@ -48,8 +48,11 @@ static bool extract_printed_qlt(const std::string& s, long long& p, long long& q
 
 TEST_SUITE("cpp_codegen_data_atoms") {
 
-	TEST_CASE("G(o1:qlt > 1/2): emits tref o1 with an exact-rational factory expression") {
-		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
+	// An equality with a constant is an independent proposition, so
+	// ltlsynt's strategy over it carries the witness; an order atom is
+	// played by the data game, whose program solves each step.
+	TEST_CASE("G(o1:qlt = 1/2): emits tref o1 with an exact-rational factory expression") {
+		auto sol = synth("G(o1[t]:qlt = {1/2}:qlt)");
 		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
 		auto d = build_program_desc<node_t>(*sol);
 		REQUIRE(d.has_value());
@@ -73,17 +76,15 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		long long p = 0, q = 0;
 		REQUIRE(extract_qlt_rational(s, p, q));
 		CHECK(q > 0);
-		CHECK(p * 2 > q);  // p/q > 1/2
+		CHECK(p * 2 == q);  // p/q = 1/2
 	}
 
 	// LG-6: a NEGATIVE output-qlt literal on an edge must constrain the
-	// embedded witness. G(o1>0 && !(o1<2)) forces o1 >= 2; the old
-	// positive-only witness computation picked 1.0 (satisfying o1>0 but
-	// violating !(o1<2)), so the generated program left the synthesized
-	// strategy while reporting ok=true.
-	TEST_CASE("G(o1>0 && !(o1<2)): negative literal constrains the witness") {
-		auto sol = synth(
-			"G(o1[t]:qlt > {0}:qlt && !(o1[t]:qlt < {2}:qlt))");
+	// embedded witness: G(!(o1 = 2)) rules 2 out, so a positive-only
+	// witness computation that ignored the literal could pick it and leave
+	// the synthesized strategy while reporting ok=true.
+	TEST_CASE("G(!(o1 = 2)): negative literal constrains the witness") {
+		auto sol = synth("G(!(o1[t]:qlt = {2}:qlt))");
 		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
 		auto d = build_program_desc<node_t>(*sol);
 		REQUIRE(d.has_value());
@@ -96,33 +97,17 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		long long p = 0, q = 0;
 		REQUIRE(extract_qlt_rational(s, p, q));
 		CHECK(q > 0);
-		CHECK(p >= 2 * q);  // p/q >= 2
-	}
-
-	TEST_CASE("G(o1:qlt > 1/4): exact-rational witness satisfies > 1/4") {
-		auto sol = synth("G(o1[t]:qlt > {1/4}:qlt)");
-		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
-		auto d = build_program_desc<node_t>(*sol);
-		REQUIRE(d.has_value());
-		std::ostringstream os;
-		emit_program(*d, os);
-		std::string s = os.str();
-		CHECK(has(s, "tref o1"));
-		CHECK(has(s, "o.o1 ="));
-
-		long long p = 0, q = 0;
-		REQUIRE(extract_qlt_rational(s, p, q));
-		CHECK(q > 0);
-		CHECK(p * 4 > q);  // p/q > 1/4
+		CHECK(p != 2 * q);  // p/q != 2
 	}
 
 	// A two-var data atom's value depends on the step's input, so o1 routes
 	// as a witness-template field (solved at runtime by
 	// table_step_provider) and the edge records the atom's prop; only the
-	// standalone baked step() emitter, which cannot solve, refuses.
-	TEST_CASE("G(o1:bv = i1:bv[8]): output routes as a witness template; the "
+	// standalone baked step() emitter, which cannot solve, refuses. The data
+	// game's view over qlt keeps the order atom.
+	TEST_CASE("G(F(o1:qlt > i1:qlt)): output routes as a witness template; the "
 	          "standalone emitter refuses") {
-		auto sol = synth("G(o1[t]:bv = i1[t]:bv[8])");
+		auto sol = synth("G(F(o1[t]:qlt > i1[t]:qlt))");
 		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
 		auto d = build_program_desc<node_t>(*sol);
 		REQUIRE(d.has_value());
@@ -157,59 +142,6 @@ TEST_SUITE("cpp_codegen_data_atoms") {
 		}
 		CHECK(found_summary);
 		CHECK(found_name_attr);
-	}
-
-	TEST_CASE("G(o1:qlt > 1/3 && o1:qlt < 2/3): exact-rational witness stays in (1/3, 2/3)") {
-		auto sol = synth("G(o1[t]:qlt > {1/3}:qlt && o1[t]:qlt < {2/3}:qlt)");
-		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
-		auto d = build_program_desc<node_t>(*sol);
-		REQUIRE(d.has_value());
-		std::ostringstream os;
-		emit_program(*d, os);
-		std::string s = os.str();
-		CHECK(has(s, "tref o1"));
-		CHECK(has(s, "o.o1 ="));
-		CHECK(has(s, "ok = true"));
-
-		long long p = 0, q = 0;
-		REQUIRE(extract_qlt_rational(s, p, q));
-		CHECK(q > 0);
-		CHECK(p * 3 > q);      // p/q > 1/3
-		CHECK(p * 3 < q * 2);  // p/q < 2/3
-	}
-
-	// Cheap structural checks; the compile+build+run coverage is the opt-in SDK-link test below.
-
-	TEST_CASE("G(o1:qlt > 1/2): exact-rational witness satisfies > 1/2 (structural)") {
-		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
-		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
-		auto d = build_program_desc<node_t>(*sol, "witness_gt");
-		REQUIRE(d.has_value());
-		CHECK(d->needs_tau_link);
-		std::ostringstream os;
-		emit_program(*d, os);
-		std::string s = os.str();
-
-		long long p = 0, q = 0;
-		REQUIRE(extract_qlt_rational(s, p, q));
-		CHECK(q > 0);
-		CHECK(p * 2 > q);  // p/q > 1/2
-	}
-
-	TEST_CASE("G(o1:qlt > 1/4 && o1:qlt < 3/4): exact-rational witness stays in (1/4, 3/4) (structural)") {
-		auto sol = synth("G(o1[t]:qlt > {1/4}:qlt && o1[t]:qlt < {3/4}:qlt)");
-		REQUIRE_MESSAGE(sol, "the spec must parse and be REALIZABLE: an UNREALIZABLE here is the regression this suite exists to catch");
-		auto d = build_program_desc<node_t>(*sol, "bounded_witness");
-		REQUIRE(d.has_value());
-		std::ostringstream os;
-		emit_program(*d, os);
-		std::string s = os.str();
-
-		long long p = 0, q = 0;
-		REQUIRE(extract_qlt_rational(s, p, q));
-		CHECK(q > 0);
-		CHECK(p * 4 > q);      // p/q > 1/4
-		CHECK(p * 4 < q * 3);  // p/q < 3/4
 	}
 
 	TEST_CASE("G(o1:qlt > 1/2): compile_spec builds and runs, printed witness satisfies the bound") {

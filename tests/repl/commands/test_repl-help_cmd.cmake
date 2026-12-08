@@ -51,7 +51,9 @@ add_repl_test(help_set_lists_numeric_options "help set" "max-fixpoint-steps")
 add_repl_test(help_get_lists_gc_options "help get" "gc-growth-factor")
 # 0 is not unlimited for every numeric option: the help names the exceptions.
 add_repl_test(help_set_names_zero_exceptions "help set"
-	"ba-decision-pins +[^\n]*none or 0 keeps none.*ltl-max-observations +[^\n]*0 = 30")
+	"ba-decision-pins +[^\n]*none or 0 keeps none")
+add_repl_test(help_set_names_zero_exceptions_ltl "help set"
+	"ltl-mealy-max-states +[^\n]*0 = no view")
 
 # A command word whose argument the command does not take is read as a term,
 # the product of its letters; a warning says so instead of storing it

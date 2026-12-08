@@ -117,7 +117,7 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 	const synthesis_options& opts = {});
 
 /// Run `ltlsynt --print-game-hoa` and return the raw game-HOA text. A
-/// caller that needs a parsed game (Algorithm D) parses this text itself --
+/// caller that needs a parsed game (the data game) parses this text itself --
 /// the game structure is tau-lang's, not this backend's. Same
 /// no-verdict-is-an-error contract as `synthesize`. A non-empty `algo` is
 /// passed as `--algo=`. The game is printed with `--polarity=no`,
@@ -148,13 +148,6 @@ result<bool> is_tautology(const std::string& formula, int timeout_sec);
 /// nothing.
 result<std::string> from_ltlf(const std::string& formula,
 	const std::string& alive, int timeout_sec);
-
-/// is_tautology over several formulas in one `ltlfilt -r -F` run, one formula
-/// per line: element i is true iff formula i printed "1". An error when
-/// ltlfilt is missing, times out or prints a line count other than the
-/// number of formulas.
-result<std::vector<bool>> are_tautologies(
-	const std::vector<std::string>& formulas, int timeout_sec);
 
 /// True iff this build can spawn ltlsynt: always false under Emscripten (no
 /// process model), a cached real PATH probe otherwise. Reuses
