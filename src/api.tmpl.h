@@ -356,6 +356,30 @@ result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 }
 
 template <NodeType node>
+result<void> api<node>::set_gr1_route(const std::string& route) {
+	result<void> r;
+	if (route != "auto" && route != "native" && route != "off")
+		return r.with_error(code::invalid_argument,
+			"gr1-route takes auto, native or off",
+			{{label::value, route}});
+	option_change_guard<node> guard;
+	gr1_route_param = route;
+	return r;
+}
+
+template <NodeType node>
+result<void> api<node>::set_gr1_implication(const std::string& meaning) {
+	result<void> r;
+	if (meaning != "plain" && meaning != "strict")
+		return r.with_error(code::invalid_argument,
+			"gr1-implication takes plain or strict",
+			{{label::value, meaning}});
+	option_change_guard<node> guard;
+	gr1_implication_param = meaning;
+	return r;
+}
+
+template <NodeType node>
 void api<node>::set_ltl_qe_max_vars(size_t n) {
 	option_change_guard<node> guard;
 	ltl_qe_max_vars_param = n;
@@ -654,6 +678,16 @@ std::string api<node>::get_ltl_parameters() {
 template <NodeType node>
 std::string api<node>::get_ltl_propositions() {
 	return ltl_propositions_param;
+}
+
+template <NodeType node>
+std::string api<node>::get_gr1_route() {
+	return gr1_route_param;
+}
+
+template <NodeType node>
+std::string api<node>::get_gr1_implication() {
+	return gr1_implication_param;
 }
 
 template <NodeType node>

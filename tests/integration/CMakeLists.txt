@@ -18,6 +18,7 @@ set(TESTS
 	placement_matrix
 	quantifiers
 	satisfiability6
+	gr1
 	normalizer_helpers
 	splitter
 	splitter2
@@ -54,7 +55,7 @@ foreach(X IN LISTS TESTS)
 	target_include_directories("test_integration-${X}" PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 endforeach()
 
-foreach(X IN ITEMS ctl_star satisfiability6 ba_component_factoring
+foreach(X IN ITEMS ctl_star satisfiability6 gr1 ba_component_factoring
 		simp_tau_unsat_valid_unitwise)
 	if(NOT TARGET "test_integration-${X}")
 		continue()

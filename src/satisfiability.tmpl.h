@@ -201,8 +201,8 @@ result<tref> transform_io_var(tref io_var, int_t time_point) {
  * input streams).
  * @endinternal
  */
-template <NodeType node, bool outputs>
-tref quantify_streams_at(tref fm, const trefs& io_vars, int_t time_point,
+template <NodeType node, bool outputs, bool existential>
+tref quantify_streams_as(tref fm, const trefs& io_vars, int_t time_point,
 	const auto& initials)
 {
 	using tau = tree<node>;
@@ -229,11 +229,19 @@ tref quantify_streams_at(tref fm, const trefs& io_vars, int_t time_point,
 			: build_in_var_at_n<node>(name, time_point, type));
 		// Due to the way that phi/chi infinity are build, we do not
 		// rename the bound variables
-		if (cache.emplace(var).second) fm = outputs
+		if (cache.emplace(var).second) fm = existential
 			? tau::build_wff_ex(var, fm, false)
 			: tau::build_wff_all(var, fm, false);
 	}
 	return fm;
+}
+
+template <NodeType node, bool outputs>
+tref quantify_streams_at(tref fm, const trefs& io_vars, int_t time_point,
+	const auto& initials)
+{
+	return quantify_streams_as<node, outputs, outputs>(fm, io_vars,
+		time_point, initials);
 }
 
 /**
@@ -292,6 +300,36 @@ tref universally_quantify_input_streams(tref fm, const trefs& io_vars,
 					int_t time_point, const auto& initials)
 {
 	return quantify_streams_at<node, false>(fm, io_vars, time_point, initials);
+}
+
+/**
+ * @internal
+ * @brief Prefix @p fm with `all` quantifiers over every output stream at
+ * @p time_point, skipping what `existentially_quantify_output_streams`
+ * skips: the environment's half of a backward step.
+ * @endinternal
+ */
+template <NodeType node>
+tref universally_quantify_output_streams(tref fm, const trefs& io_vars,
+	int_t time_point, const auto& initials)
+{
+	return quantify_streams_as<node, true, false>(fm, io_vars, time_point,
+		initials);
+}
+
+/**
+ * @internal
+ * @brief Prefix @p fm with `ex` quantifiers over every input stream at
+ * @p time_point, skipping what `universally_quantify_input_streams`
+ * skips.
+ * @endinternal
+ */
+template <NodeType node>
+tref existentially_quantify_input_streams(tref fm, const trefs& io_vars,
+	int_t time_point, const auto& initials)
+{
+	return quantify_streams_as<node, false, true>(fm, io_vars, time_point,
+		initials);
 }
 
 /**
@@ -974,6 +1012,58 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	return r.with_value(std::make_pair(phi_prev, step_num - 1));
 }
 
+// controllable_pre before its normalization.
+template <NodeType node>
+tref controllable_pre_raw(tref target, const trefs& io_vars,
+	const auto& initials, int_t time_point, pre_mode mode)
+{
+	const int_t first_state = time_point - get_max_shift<node>(io_vars);
+	tref next = shift_state_io_vars<node>(target, first_state, 1);
+	const int_t n = time_point + 1;
+	// the inner quantifier is applied first
+	switch (mode) {
+	case pre_mode::system:
+		next = existentially_quantify_output_streams<node>(next,
+			io_vars, n, initials);
+		return universally_quantify_input_streams<node>(next,
+			io_vars, n, initials);
+	case pre_mode::environment:
+		next = universally_quantify_output_streams<node>(next,
+			io_vars, n, initials);
+		return existentially_quantify_input_streams<node>(next,
+			io_vars, n, initials);
+	case pre_mode::single_player:
+		next = existentially_quantify_output_streams<node>(next,
+			io_vars, n, initials);
+		return existentially_quantify_input_streams<node>(next,
+			io_vars, n, initials);
+	}
+	return next;
+}
+
+/**
+ * @internal
+ * @brief The backward step of a game over windows: the states from which
+ * the mover can make @p target hold one step later.
+ *
+ * @p target reads the window ending at @p time_point (the steps from
+ * @p time_point minus the lookback of @p io_vars on). It is moved one step
+ * forward, and the streams of step @p time_point + 1 are quantified as
+ * @p mode says: `system` all next inputs then some next outputs (the order
+ * of a step), `environment` some next inputs then all next outputs, and
+ * `single_player` some of both. Positions @p initials fixes are not
+ * quantified.
+ * @return The normalized result, over the same window as @p target.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> controllable_pre(tref target, const trefs& io_vars,
+	const auto& initials, int_t time_point, pre_mode mode = pre_mode::system)
+{
+	return normalize_non_temp<node>(controllable_pre_raw<node>(target,
+		io_vars, initials, time_point, mode));
+}
+
 /**
  * @internal
  * @brief Compute the set of states of the combined always/flag ("chi")
@@ -1029,18 +1119,14 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 	LOG_TRACE << "find_fixpoint_chi/chi_base: " << LOG_FM(chi_base);
 	LOG_TRACE << "find_fixpoint_chi/st: " << LOG_FM(st);
 	const int_t lookback = get_max_shift<node>(io_vars);
-	const int_t first_state = time_point - lookback;
 	const bool weakening = !tau::get(st).equals_T();
 	TAU_TRY(tref chi_now, fm_at_time_point<node>(chi_base, io_vars,
 								time_point));
 	TAU_TRY(tref st_now, fm_at_time_point<node>(st, io_vars, time_point));
 
 	auto step = [&](tref prev) {
-		tref next = shift_state_io_vars<node>(prev, first_state, 1);
-		next = existentially_quantify_output_streams<node>(
-			next, io_vars, time_point + 1, initials);
-		next = universally_quantify_input_streams<node>(
-			next, io_vars, time_point + 1, initials);
+		tref next = controllable_pre_raw<node>(prev, io_vars, initials,
+			time_point, pre_mode::system);
 		if (weakening) next = tau::build_wff_or(st_now, next);
 		return normalize_non_temp<node>(tau::build_wff_and(chi_now, next));
 	};
@@ -3273,3 +3359,4 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
  */
 
 } // namespace idni::tau_lang
+

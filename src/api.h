@@ -387,6 +387,22 @@ struct api {
 	 */
 	static result<void> set_ltl_propositions(const std::string& mode);
 	/**
+	 * @brief Choose how a GR(1)-shaped specification is decided
+	 * (`gr1_route_param`, option `gr1-route`): `"auto"`, tau's own
+	 * fixpoints first and ltlsynt on a cap; `"native"`, never ltlsynt;
+	 * `"off"`, the default, the ltlsynt route.
+	 * @return An error for any other word, which leaves the route as it was.
+	 */
+	static result<void> set_gr1_route(const std::string& route);
+	/**
+	 * @brief Choose what `A -> G` means to the GR(1) engine
+	 * (`gr1_implication_param`, option `gr1-implication`): `"plain"`, the
+	 * default, or `"strict"`, which keeps the safety of G until the
+	 * safety of A breaks.
+	 * @return An error for any other word, which leaves it as it was.
+	 */
+	static result<void> set_gr1_implication(const std::string& meaning);
+	/**
 	 * @brief Free-variable cap of the omcat quantifier-elimination fast
 	 * path (`ltl_qe_max_vars_param`); values above 2 re-enable a fast path
 	 * that is not sound. Default 2, and 0 turns the fast path off.
@@ -654,6 +670,12 @@ struct api {
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
+	/// How a GR(1)-shaped specification is decided: `"auto"`, `"native"`
+	/// or `"off"` (default).
+	static std::string get_gr1_route();
+	/// What `A -> G` means to the GR(1) engine: `"plain"` (default) or
+	/// `"strict"`.
+	static std::string get_gr1_implication();
 	/// The effective free-variable cap of the omcat QE fast path
 	/// (default 2, 0 = off).
 	static size_t get_ltl_qe_max_vars();

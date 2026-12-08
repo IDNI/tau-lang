@@ -357,6 +357,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time = 0,
 
 } // namespace idni::tau_lang
 
+#include "gr1.h"
 #include "satisfiability.tmpl.h"
 
 #endif // __IDNI__TAU__SATISFIABILITY_H__

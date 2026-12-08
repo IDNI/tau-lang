@@ -286,6 +286,12 @@ inline const option_set tau_core_option_set{ {
 		"comparison over a stream, a data subformula, or a data "
 		"subformula split into its comparisons when another proposition "
 		"holds one of them: atoms, subformulas or hybrid" },
+	{ "gr1-route", "ltl", std::string("off"),
+		"decide GR(1)-shaped specifications with tau's own fixpoints: "
+		"auto (fall back to ltlsynt), native (never ltlsynt), off" },
+	{ "gr1-implication", "ltl", std::string("plain"),
+		"meaning of A -> G for GR(1): plain implication, or the strict "
+		"one of GR(1) tools (keep G's safety until A's breaks)" },
 	// gc
 	{ "gc-min-size", "gc", std::size_t{ 256 },
 		"tree-node count floor before gc may trigger" },
@@ -465,6 +471,12 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-propositions", ltl_propositions_param,
 		word_set_codec{ "ltl-propositions",
 			{ "atoms", "subformulas", "hybrid" } },
+		hook));
+	TAU_TRY_VOID(repo.bind("gr1-route", gr1_route_param,
+		word_set_codec{ "gr1-route", { "auto", "native", "off" } },
+		hook));
+	TAU_TRY_VOID(repo.bind("gr1-implication", gr1_implication_param,
+		word_set_codec{ "gr1-implication", { "plain", "strict" } },
 		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,

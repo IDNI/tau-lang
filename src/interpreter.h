@@ -32,8 +32,9 @@ namespace idni::tau_lang {
 /**
  * @brief True for a stream name the interpreter keeps for its own outputs,
  * which it solves every step and never writes: the LTL state bits, the CTL*
- * witnesses `w_<n>`, the step counter bits, a clause's warm-up, and the `_e`
- * and `_f` streams. A specification may not use one.
+ * witnesses `w_<n>`, the step counter bits, a clause's warm-up, the `_e`
+ * and `_f` streams, and the GR(1) monitors `_g…`. A specification may not
+ * use one.
  */
 inline bool is_reserved_stream_name(const std::string& name) {
 	return (name.size() > 8 && name.starts_with("o__ltl_s"))
@@ -42,7 +43,8 @@ inline bool is_reserved_stream_name(const std::string& name) {
 		|| name == "o__warmup"
 		|| (name.size() > 2 && name.starts_with("w_"))
 		|| (name.size() > 1 && (name.starts_with("_e")
-			|| name.starts_with("_f")));
+			|| name.starts_with("_f")))
+		|| (name.size() > 2 && name.starts_with("_g"));
 }
 
 /** @brief Map from variables to their assigned tree values (solution map). */

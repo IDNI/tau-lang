@@ -15,12 +15,6 @@
 // local helpers
 // -----------------------------------------------------------------------------
 
-// The `variable` nodes whose child is an io_var, exactly as every helper in
-// satisfiability.tmpl.h collects them.
-static trefs io_vars_of(tref fm) {
-	return tau::get(fm).select_top(is_child<node_t, tau::io_var>);
-}
-
 static tref first_io_var(const char* s) {
 	trefs vs = io_vars_of(parse_wff_or_fail(s));
 	REQUIRE(vs.size() == 1);
@@ -35,18 +29,6 @@ static tref first_io_var(const char* s) {
 // on the distinction must therefore go through spec_or_fail.
 static trefs spec_io_vars(const char* spec) {
 	return io_vars_of(spec_or_fail(spec));
-}
-
-// The matrix of `always <wff>.`, spec-parsed so its io_vars carry the in/out
-// data bit. Any test that hands a whole formula to a helper which classifies
-// io_vars must build it this way, not with wff_of.
-static tref spec_always_body(const char* spec) {
-	tref fm = spec_or_fail(spec);
-	REQUIRE(fm != nullptr);
-	// The wff *wrapping* the wff_always, so trim2 yields the scoped formula.
-	tref aw = tau::get(fm).find_top(is_child<node_t, tau::wff_always>);
-	REQUIRE(aw != nullptr);
-	return tau::trim2(aw);
 }
 
 static tref io_var_named(const trefs& vs, const std::string& name) {

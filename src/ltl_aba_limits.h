@@ -366,6 +366,16 @@ inline std::string ltl_parameters_param = "existential";
 /// through @ref ltl_subformula_propositions and @ref ltl_hybrid_propositions.
 inline std::string ltl_propositions_param = "hybrid";
 
+/// `gr1-route`: whether a GR(1)-shaped specification is decided with tau's
+/// own fixpoints. `auto` tries them first and falls back to ltlsynt on a
+/// cap, `native` never calls ltlsynt for it, `off` keeps the ltlsynt route.
+inline std::string gr1_route_param = "off";
+
+/// `gr1-implication`: what `A -> G` means to the GR(1) engine. `plain` is
+/// the implication of the README; `strict` keeps the safety of G until the
+/// safety of A breaks, as GR(1) tools read it.
+inline std::string gr1_implication_param = "plain";
+
 /// `phi-delta-crosscheck`: compare the closed form of Φ_Δ against the
 /// solver on matching shapes. It changes logging only, never a verdict.
 inline bool phi_delta_crosscheck_param = false;
