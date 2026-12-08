@@ -2837,6 +2837,9 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		// which is not the "not implemented" case mark_undecided states
 		if (!reduction.has_value()) {
 			r.merge(std::move(reduction));
+			// the error of the reduction says why; this one only when it
+			// gave none
+			if (r.report().has_error()) return r;
 			return r.with_assert_check_error(code::solver_error,
 				messages::unknown_satisfiability_no_verdict);
 		}
@@ -2896,8 +2899,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			"game): " << LOG_FM(fm);
 		auto realizable = is_ltl_aba_realizable<node>(fm, start_time, output);
 		if (!realizable.has_value()) {
-			// no verdict at all
+			// no verdict at all: the error of the decision says why, and
+			// this one is added only when it gave none
 			r.merge(std::move(realizable));
+			if (r.report().has_error()) return std::move(r);
 			return r.with_assert_check_error(code::solver_error,
 				messages::unknown_satisfiability_no_verdict);
 		}

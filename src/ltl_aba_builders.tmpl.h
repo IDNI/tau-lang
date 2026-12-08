@@ -381,7 +381,10 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 	bool output, bool* lost = nullptr)
 {
 	result<bool> r;
+	// Called where a call gave no verdict: its error, already in r, says
+	// why, and this message is added only when it gave none.
 	auto backend_failed = [&]() -> result<bool> {
+		if (r.report().has_error()) return std::move(r);
 		return r.with_error(code::solver_error,
 			messages::unknown_realizability_no_verdict);
 	};
@@ -705,7 +708,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// is_tau_formula_sat, so -- like is_tau_formula_sat does for its own
 	// callers -- it brands every undecided exit UNKNOWN itself rather than
 	// leaving it to whichever caller happens to print the report.
+	// Called where a call gave no verdict: its error, already in r, says
+	// why, and this message is added only when it gave none.
 	auto backend_failed = [&]() -> result<bool> {
+		if (r.report().has_error()) return std::move(r);
 		return r.with_error(code::solver_error,
 			messages::unknown_realizability_no_verdict);
 	};
@@ -1613,7 +1619,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		auto sat_r = decide ? decide()
 			: is_tau_formula_sat<node>(fm, 0, false);
 		if (!sat_r.has_value()) {
+			// its error says why; this message only when it gave none
 			r.merge(std::move(sat_r));
+			if (r.report().has_error()) return r;
 			return r.with_error(code::solver_error,
 				messages::unknown_realizability_no_verdict);
 		}
@@ -1635,7 +1643,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		auto real = decide ? decide()
 			: is_ltl_aba_realizable<node>(fm, 0, false);
 		if (!real.has_value()) {
+			// its error says why; this message only when it gave none
 			r.merge(std::move(real));
+			if (r.report().has_error()) return std::move(r);
 			return r.with_error(code::solver_error,
 				messages::unknown_realizability_no_verdict);
 		}
@@ -1696,7 +1706,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 					    << "\n";
 			return verdict();
 		}
+		// its error says why; this message only when it gave none
 		r.merge(std::move(maybe_r));
+		if (r.report().has_error()) return r;
 		return r.with_error(code::solver_error,
 			messages::unknown_realizability_timed_out);
 	}
