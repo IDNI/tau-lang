@@ -1,3 +1,4 @@
+#include <iostream>
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // ltl_aba_normalization.tmpl.h - Guard-to-ABA, feasibility, oracle, consistency, S/T compile
@@ -1476,6 +1477,8 @@ struct data_quantifier {
 		if (!n.has_value() || !n.value()
 			|| tau::get(n.value()).find_top(is_quantifier<node>))
 		{
+			std::cerr << "[dgtrace] eliminate FAILED (" << (!n.has_value() ? "error" : !n.value() ? "null" : "quantifier left") << ") on: " << tau::get(fm).to_str() << "\n";
+			if (n.has_value() && n.value()) std::cerr << "[dgtrace]   left: " << tau::get(n.value()).to_str() << "\n";
 			rep.append(std::move(n).report());
 			return nullptr;
 		}

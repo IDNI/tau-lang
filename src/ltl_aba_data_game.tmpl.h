@@ -1,3 +1,4 @@
+#include <iostream>
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // ltl_aba_data_game.tmpl.h - The synthesis game of the skeleton played on the data
@@ -175,7 +176,7 @@ struct formula_regions {
 		tref n = dq.eliminate(f);
 		rep.append(std::move(dq.rep));
 		dq.rep.clear();
-		if (!n) { failed = true; return tau::_F(); }
+		if (!n) { std::cerr << "[dgtrace] norm FAILED on: " << tau::get(f).to_str() << "\n"; failed = true; return tau::_F(); }
 		normal.emplace(f, n);
 		return n;
 	}
@@ -228,13 +229,14 @@ struct formula_regions {
 			for (tref v : tau::get(f).get_free_vars())
 				q = tau::build_wff_ex(v, q, false);
 			auto sat = decide(q);
-			if (!sat) { failed = true; return true; }
+			if (!sat) { std::cerr << "[dgtrace] closed empty UNDECIDED on: " << tau::get(q).to_str() << "\n"; failed = true; return true; }
 			return !*sat;
 		}
 		if (qlt_order_conj_unsat<node>(f)) return true;
 		// an undecided check is no emptiness: the game fails instead
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) {
+			std::cerr << "[dgtrace] empty UNDECIDED on: " << tau::get(f).to_str() << "\n";
 			failed = true;
 			rep.append(std::move(sat).report());
 			return true;
@@ -251,6 +253,7 @@ struct formula_regions {
 			auto v = dq.reached_before_start(f);
 			rep.append(std::move(dq.rep));
 			dq.rep.clear();
+			std::cerr << "[dgtrace] reached(" << tau::get(f).to_str() << ") = " << (v ? (*v ? "true" : "false") : "UNDECIDED") << "\n";
 			return v;
 		}
 		tref q = dq.before_start(f, true);
@@ -680,7 +683,7 @@ static std::optional<trefs> finite_elements(size_t tid, size_t max,
 }
 
 // The widest modular type whose streams take their bits as codes.
-inline constexpr size_t max_blasted_width = 16;
+inline constexpr size_t max_blasted_width = 32;
 
 // The most comparisons a class code tells apart: 2^4 valuations.
 inline constexpr size_t max_class_shapes = 4;
@@ -1701,6 +1704,7 @@ struct data_game_solver {
 		std::vector<bool> dirty(n, true);
 		for (size_t round = 0; !r.failed; ++round) {
 			if (max_rounds && round >= max_rounds) {
+				std::cerr << "[dgtrace] attractor hit max_rounds " << max_rounds << "\n";
 				if constexpr (collects) r.declined = true;
 				r.failed = true;
 				break;
@@ -3800,8 +3804,9 @@ static std::optional<size_t> closed_decision_type(
 		for (tref v : tau::get(atom).select_top(
 			is_child<node, tau::io_var>))
 		{
+			if (getenv("DG_E1") && tau::get(v).to_str().find("o__warmup") != std::string::npos) continue;
 			const size_t t = find_ba_type<node>(v);
-			if (tid && *tid != t) return std::nullopt;
+			if (tid && *tid != t) { std::cerr << "[dgtrace] closed type: two types, second on " << tau::get(v).to_str() << "\n"; return std::nullopt; }
 			tid = t;
 		}
 	if (!tid || !pack_type_decides_closed<node>(*tid)) return std::nullopt;
@@ -3869,7 +3874,9 @@ static result<data_game_verdict> solve_data_game_once(
 	if (window) {
 		code_regions<node> codes(arena, *window,
 			ltl_data_game_max_nodes(), ltl_data_game_max_memo());
-		if (codes.init()) {
+		const bool codes_ok = codes.init();
+		std::cerr << "[dgtrace] window yes, codes.init " << codes_ok << ", arena " << arena.v.size() << " vertices\n";
+		if (codes_ok) {
 			// a finite lattice: every fixpoint ends without a cap
 			data_game_solver solver(codes, arena, 0, keep, deadline);
 			auto w = solver.solve_all();
@@ -3903,6 +3910,7 @@ static result<data_game_verdict> solve_data_game_once(
 	const size_t closed_seconds = ltl_closed_regions_timeout();
 	if (auto t = closed_decision_type<node>(atoms); t && closed_seconds)
 		modes.push_back(t);
+	std::cerr << "[dgtrace] window " << (window ? "yes" : "NO") << ", modes " << modes.size() << ", closed type " << (modes.size() > 1 ? "yes" : "no") << ", wins so far " << (wins ? (*wins ? "sys" : "env") : "none") << "\n";
 	for (auto mode : modes) {
 		if (wins || !formulas) break;
 		// The decisions of closed regions share one time budget,
@@ -3918,8 +3926,9 @@ static result<data_game_verdict> solve_data_game_once(
 		data_game_solver solver(regions, arena,
 			ltl_data_fixpoint_rounds(), keep, deadline);
 		auto w = solver.solve_all();
-		if (w) wins = regions.reached(w->sys[arena.init]);
-		if (budget && budget->ran_out()) wins.reset();
+		std::cerr << "[dgtrace] formula regions mode " << (mode ? "closed" : "normalized") << ": solve_all " << (w ? "ok" : "FAILED") << ", regions.failed " << regions.failed << "\n";
+		if (w) { std::cerr << "[dgtrace]   sys[init] = " << tau::get(w->sys[arena.init]).to_str() << "\n"; wins = regions.reached(w->sys[arena.init]); }
+		if (budget && budget->ran_out()) { std::cerr << "[dgtrace]   closed budget ran out\n"; wins.reset(); }
 		// a region that keeps quantifiers gives no moves to play
 		if (keep && wins && *wins && !mode) {
 			auto st = std::make_shared<formula_strategy<node>>();
