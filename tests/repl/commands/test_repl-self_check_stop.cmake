@@ -14,8 +14,8 @@
 # that takes every step. The specifications have goals that read an output two or three steps
 # back; on devel their run stops on the Mealy route (`--ltl-data-game-max-nodes
 # 16` caps the data game, which plays the small ones otherwise), so they take
-# the first outcome. The start-at-zero cutover fixes that runner fault
-# (claude-saz-run-lookback-goals), and there they take the second. The fail
+# the first outcome. A later change that starts every clause at step 0
+# fixes that runner fault, and there they take the second. The fail
 # pattern rejects the inconsistent pairs: T beside a run that stops (the old
 # answer), and the internal error beside a run that takes every step.
 #
