@@ -637,7 +637,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output);
  *   `G(α -> O F χ)` is `(!α) W (F χ)` and `G(α -> H G χ)` is
  *   `G((F α) -> G χ)`.
  * A past operator over a future operand that no identity covers stays, and
- * is_ltl_aba_realizable decides it through its two bounds.
+ * is_ltl_aba_realizable decides it through its testers, which the system
+ * does not see.
  * @tparam node Tree node type.
  * @param fm Formula to rewrite.
  * @param at_start Whether @p fm is read from step 0, which lets the root

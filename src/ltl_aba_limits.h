@@ -591,15 +591,16 @@ inline thread_local size_t ltl_verdict_scope_depth = 0;
 
 /**
  * @brief The environment owns the past testers that read the future, under
- * `definition -> formula`: the upper bound of is_ltl_aba_realizable.
+ * `definition -> formula`, and the system does not see them: the exact
+ * decision of is_ltl_aba_realizable.
  */
 inline thread_local bool ltl_past_testers_by_environment = false;
 
 /**
  * @brief Whether is_ltl_aba_realizable removes the past operators over
- * future operands that rewrite_past_over_future can, before the two
- * bounds. Off, the testers decide them; the oracle tests of the identities
- * read the original formula that way.
+ * future operands that rewrite_past_over_future can, before the testers.
+ * Off, the testers decide them; the oracle tests of the identities read
+ * the original formula that way.
  */
 inline thread_local bool ltl_past_over_future_rewrite = true;
 
