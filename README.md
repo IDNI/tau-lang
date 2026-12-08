@@ -3074,9 +3074,8 @@ is then executed with those assignments.
 
 A constant is one value for the whole run, which the program chooses once,
 before the first input. In a specification the game decides, one with a
-liveness part or another full LTL operator, or a Boolean combination of
-safety formulas such as `G(o1[t]:sbf = i1[t]:sbf) || G(<:c> = 0)`, each
-constant is held in a hidden output chosen before step 0 and never written:
+liveness part or another full LTL operator, each constant is held in a
+hidden output chosen before step 0 and never written:
 `(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf = 1)` is
 unrealizable, since no one value is both 0 and 1.
 
