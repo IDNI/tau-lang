@@ -99,8 +99,9 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * @param fm Normalized Tau formula; a single DNF clause.
  * @param start_time Starting time step (default: 0).
  * @param output When `true`, print diagnostic messages (default: `false`).
- * @param inputs How the input streams of a `sometimes` clause are read
- * (default: universally, as satisfiability defines them).
+ * @param verdict_only When `true`, a satisfiable `sometimes` clause gives
+ * `T` once the fixpoint shows it satisfiable, without the search for the
+ * step its flags drop at: only `== F` may be read from the result.
  * @return Formula ready for step-by-step execution (`F` when @p fm has no
  * satisfiable continuation); an error when @p fm is null, still holds a
  * function or predicate reference, nests a temporal operator inside an
@@ -126,7 +127,7 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time = 0,
-	const bool output = false);
+	const bool output = false, const bool verdict_only = false);
 
 
 /**

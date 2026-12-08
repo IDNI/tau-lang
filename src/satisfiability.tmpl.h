@@ -1766,7 +1766,7 @@ template <NodeType node>
 result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	tref ev_var_flags, tref original_aw, const int_t start_time,
 	const int_t max_st_lookback, const bool output,
-	const int_t aw_warm_up = 0)
+	const int_t aw_warm_up = 0, const bool verdict_only = false)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1961,6 +1961,16 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 			TAU_TO_STR(tau::_F()), output);
 		return r.with_value(tau::_F());
 	}
+	if (verdict_only) {
+		LOG_DEBUG << "The run reaches chi_inf: satisfiable, the step the "
+			"flags drop at is not searched";
+		print_fixpoint_info(
+			"Temporal normalization of Tau specification reached "
+			"fixpoint after " + std::to_string(steps) +
+			" steps, yielding the result: ",
+			TAU_TO_STR(chi_inf_anchored), output);
+		return r.with_value(tau::_T());
+	}
 	// The run reaches a state of chi_inf, the chi iterate of `steps`
 	// steps, so the flags can be forced down within `steps` steps past
 	// the anchor whatever the inputs do, and the search below ends by
@@ -2011,7 +2021,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 /** @internal @copydoc transform_to_execution @endinternal */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time,
-	const bool output)
+	const bool output, const bool verdict_only)
 {
 	result<tref> r;
 	using tau = tree<node>;
@@ -2046,14 +2056,18 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 #ifdef TAU_CACHE
 	using cache_t = std::map<std::pair<tref, int_t>, tref,
 				subtree_pair_less<node, int_t>>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	static cache_t& executions = tree<node>::template create_cache<cache_t>();
+	static cache_t& verdicts = tree<node>::template create_cache<cache_t>();
+	// a verdict-only T is no execution: each kind has its own cache
+	cache_t& cache = verdict_only ? verdicts : executions;
 	// The continuation depends on the runtime budgets (fixpoint and flag
 	// search steps, the synthesis knobs, the algebras' options); a change
 	// between two queries must not return the first one's result.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
 	{
-		cache.clear();
+		executions.clear();
+		verdicts.clear();
 		cache_budget = fp;
 	}
 	if (auto it = cache.find(std::make_pair(fm, start_time));
@@ -2080,7 +2094,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		for (tref st : sts) {
 			auto single = transform_to_execution<node>(
 				aw ? tau::build_wff_and(aw, st) : st,
-				start_time, false);
+				start_time, false, true);
 			if (!single.has_value()
 				|| !tau::get(single.value()).equals_F())
 			{
@@ -2222,7 +2236,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			// an error here; `result<tref>` rejects `nullptr` as a value.
 			TAU_TRY(tref ctn, to_unbounded_continuation<node>(
 					aw_after_ev, st[0], ubd_aw_fm, start_time,
-					ev_t.second, output, aw_warm_up));
+					ev_t.second, output, aw_warm_up,
+					verdict_only));
 			TAU_TRY_OR(res, normalize_non_temp<node>(ctn),
 				code::internal_error,
 				"Normalization of the unbounded continuation failed");
@@ -2938,7 +2953,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		TAU_TRY(bool sat, some_path_sat<node>(normalized_fm,
 			[&](tref clause) {
 				return transform_to_execution<node>(
-					clause, start_time, output);
+					clause, start_time, output, true);
 			}));
 		if (sat) {
 			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(true);
@@ -2990,7 +3005,7 @@ result<bool> trace_check_sat(tref fm) {
 	// undecided.
 	auto _s = r.open("expression_paths");
 	TAU_TRY(bool sat, some_path_sat<node>(check, [](tref c) {
-		return transform_to_execution<node>(c, 0, false);
+		return transform_to_execution<node>(c, 0, false, true);
 	}));
 	return r.with_value(sat);
 }
@@ -3183,7 +3198,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 				return true;
 			}
 			auto val = transform_to_execution<node>(clause,
-				start_time, output);
+				start_time, output, true);
 			if (!val.has_value()) {
 				failed.emplace(std::move(val));
 				return false;
