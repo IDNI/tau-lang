@@ -119,7 +119,8 @@ add_codegen_cli_test(test_codegen_cli-compile_reads_the_ltl_timeout_option
 # PATH and TAU_SPOT_BIN hide ltlsynt on POSIX and on Windows without a stub.
 add_codegen_cli_test(test_codegen_cli-backend_failure_exit_4 "F (o1[t] = 1)"
 	"test_codegen_cli-backend_failure.scratch"
-	"ltlsynt not found(.*\n)*.*EXIT=1" FAIL_REGEX "UNREALIZABLE|terminate called"
+	"configuration error: ltlsynt is neither in spot-bin(.*\n)*.*EXIT=1"
+	FAIL_REGEX "UNREALIZABLE|UNKNOWN|terminate called"
 	NO_LTLSYNT "${CMAKE_BINARY_DIR}/test_codegen_cli-backend_failure.no-ltlsynt")
 
 # only the data game decides this spec: the program plays the Mealy view of

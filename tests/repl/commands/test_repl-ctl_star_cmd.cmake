@@ -104,17 +104,26 @@ add_repl_test(ltl_cmd-ctl_star_e_over_past_undecided
 add_repl_test(ltl_cmd-ctl_star_e_over_past_not_realizable
 	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))"
 	"UNKNOWN" NO_TRACE FAIL_REGEX "skeleton: 1|^REALIZABLE")
+# The stubs below are shell scripts, which tau.exe and a wasm module cannot
+# start: there the stub ltlsynt is missing, a configuration error.
+if(WIN32 OR EMSCRIPTEN)
+	set(_stub_no_verdict "configuration error")
+else()
+	set(_stub_no_verdict "internal error")
+endif()
 
 # IN-R4 / IN-RT7: a backend that fails (usage/internal error, exit 2) must
 # produce a diagnostic and a live REPL, not a dead process; the second
-# command proves the REPL survived.
-add_raw_repl_test(ltl_cmd-backend_failure_is_unknown
+# command proves the REPL survived. An ltlsynt that gives no verdict is an
+# internal error, never UNKNOWN.
+add_raw_repl_test(ltl_cmd-backend_failure_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
-	"UNKNOWN[^\n]*\n.*: T" FAIL_REGEX "REALIZABLE|Aborted|core dumped")
+	"${_stub_no_verdict}[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped")
 
 # ── Batch 3: error ≠ verdict ───────────────────────────────────────────────
 
-# IN-N1: no Spot on PATH is UNKNOWN, not "UNREALIZABLE (propositional)"
+# IN-N1: no Spot on PATH is a configuration error, not "UNREALIZABLE
+# (propositional)" and not UNKNOWN
 # tau-run starts wine from PATH. tau.exe under wine cannot start a host
 # ltlsynt, so the directory of wine hides no Spot from the case.
 set(_no_spot_path /nonexistent-dir-without-spot)
@@ -126,28 +135,28 @@ if(CMAKE_CROSSCOMPILING_EMULATOR AND WIN32 AND NOT CMAKE_HOST_WIN32)
 		string(APPEND _no_spot_path ":${_emulator_dir}")
 	endif()
 endif()
-add_raw_repl_test(ltl_cmd-no_spot_is_unknown
+add_raw_repl_test(ltl_cmd-no_spot_is_a_configuration_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
+	"configuration error" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped")
 
 # LA-8: a REALIZABLE line followed by a garbled HOA must not become a
-# REALIZABLE verdict with the oracle skipped (P4)
-add_raw_repl_test(sat-garbled_hoa_is_unknown
+# REALIZABLE verdict with the oracle skipped (P4); it is an internal error
+add_raw_repl_test(sat-garbled_hoa_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"fragment ctl_star. sat E (F o1[t] = 1)\""
-	"UNKNOWN" FAIL_REGEX ": T|Aborted|core dumped")
+	"${_stub_no_verdict}" FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped")
 
-# SY-R4: exit 0 with no verdict line is UNKNOWN, not UNREALIZABLE
-add_raw_repl_test(ltl_cmd-garbage_output_is_unknown
+# SY-R4: exit 0 with no verdict line is an internal error, not UNREALIZABLE
+add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
+	"${_stub_no_verdict}" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped")
 
 # SY-R1: the Algorithm-D game path classifies backend failures too. The
 # environment prefix keeps the case on bash rather than the ENVIRONMENT
 # property, so it registers through the raw helper; REQUIRES qlt carries the
 # pack gate the command text used to name by hand.
-add_raw_repl_test(realizable-alg_d_no_verdict_is_unknown
+add_raw_repl_test(realizable-alg_d_no_verdict_is_an_internal_error
 	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
-	"UNKNOWN" FAIL_REGEX "Aborted|core dumped" REQUIRES qlt)
+	"${_stub_no_verdict}" FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES qlt)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*
 # reducer -- the A node was handed to the solver as a G spec and the run

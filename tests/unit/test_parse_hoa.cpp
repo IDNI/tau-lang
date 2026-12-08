@@ -89,6 +89,18 @@ TEST_SUITE("parse_hoa") {
 		auto r2 = parse_hoa("HOA: v1\nStates: 2000000000\n--BODY--\n--END--\n");
 		CHECK(r2.has_error());
 		CHECK(!r2.has_value());
+		// a strategy tau cannot read is an internal error, not UNKNOWN
+		CHECK(report_has_code(r1.report(), code::internal_error));
+		CHECK(report_has_code(r2.report(), code::internal_error));
+	}
+
+	TEST_CASE("[HOA-16] ltl-hoa-max-states does not decide what is read") {
+		const size_t saved = ltl_hoa_max_states_param;
+		ltl_hoa_max_states_param = 1;
+		auto r = parse_hoa(good_hoa);
+		ltl_hoa_max_states_param = saved;
+		REQUIRE(r.has_value());
+		CHECK(r.value().num_states == 2);
 	}
 
 	TEST_CASE("[HOA-06] no States: header is refused") {

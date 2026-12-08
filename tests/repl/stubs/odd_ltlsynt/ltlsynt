@@ -26,6 +26,9 @@
 #              p0 false, which no strategy of the data plays out
 #   lying_input  a game over the input p0 and the outputs p1 and p2 that
 #              the system wins with p1 false and p2 true, whatever p0 is
+# The probes tau makes before it trusts an ltlsynt (ltlsynt_probes in
+# src/backends/spot/spot.tmpl.h; only they pass -f) go to the real ltlsynt.
+[ "$1" = -f ] && TAU_STUB_LTLSYNT=
 game=no
 d_outs=no
 aiger=no

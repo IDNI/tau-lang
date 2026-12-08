@@ -1,4 +1,15 @@
 #!/bin/sh
+# The probes tau makes before it trusts an ltlsynt (ltlsynt_probes in
+# src/backends/spot/spot.tmpl.h; only they pass -f) get the answers of a
+# correct ltlsynt, so the failure the stub is for is the one tau meets.
+if [ "$1" = -f ]; then
+	case "$*" in
+	*--semantics=Moore*) echo UNREALIZABLE; exit 1 ;;
+	*--verify*) echo REALIZABLE; echo '/*Strategy was verified*/'; exit 0 ;;
+	esac
+	echo REALIZABLE
+	exit 0
+fi
 # Test stub standing in for Spot's ltlsynt: fails like a usage/internal
 # error (exit 2, no verdict line). The synthesis layer must report "no
 # verdict" as a result<T> error, never REALIZABLE/UNREALIZABLE, and every

@@ -2063,8 +2063,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			? std::optional<bool>(whole.value()) : std::nullopt;
 		r.merge(std::move(whole));
 		++checks;
-		if (!decided) return r.with_error(code::solver_error, "UNKNOWN: "
-			"the specification gets no verdict, so it has no core");
+		if (!decided) return close_without_verdict(r, "UNKNOWN: the "
+			"specification gets no verdict, so it has no core");
 		if (*decided) return r.with_assert_check_value(trefs{});
 		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
 		// so what stays is subset-minimal (bar undecided sub-checks).
@@ -2151,7 +2151,7 @@ result<bool> api<node>::valid_spec(tref fm) {
 			auto s = sat(inputs_as_outputs<node>(tau::build_wff_neg(main)));
 			if (!s.has_value()) {
 				r.merge(std::move(s));
-				return r.with_error(code::solver_error,
+				return close_without_verdict(r,
 					"UNKNOWN: validity of this full-LTL formula could not "
 					"be decided");
 			}
