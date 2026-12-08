@@ -83,10 +83,10 @@ inline size_t ltl_data_fixpoint_rounds_param = 64;
 inline constexpr size_t ltl_data_fixpoint_rounds_hard = 4096;
 
 /**
- * @brief Steps of the run that checks a realizable verdict of the LTL
- * pipeline (ltl_self_check): a clause the run violates, a run that stops
- * before its last step, or a program that cannot be built turns the verdict
- * into an internal error.
+ * @brief Steps of the run that checks a realizable verdict, whichever
+ * procedure gave it (checked_realizable_verdict): a clause the run of the
+ * program `run` makes violates, a run that stops before its last step, or a
+ * program that cannot be built turns the verdict into an internal error.
  *
  * Runtime parameter by policy (`--ltl-self-check-steps`, REPL
  * `set ltl-self-check-steps`, `api::set_ltl_self_check_steps`); 0 = no
@@ -726,11 +726,6 @@ inline thread_local bool ltl_compositional_part = false;
 /// decided part by part where it splits, also without `ltl-compositional`:
 /// one game over all of them grows exponentially with the parts.
 inline constexpr size_t ltl_split_verdict_above = 8;
-
-/// Set when a verdict was reached part by part without `ltl-compositional`,
-/// and while the run that checks it plays the parts.
-inline thread_local bool ltl_verdict_was_split = false;
-inline thread_local bool ltl_run_by_parts = false;
 
 } // namespace idni::tau_lang
 

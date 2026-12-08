@@ -177,10 +177,10 @@ inline const option_set tau_core_option_set{ {
 		"the cap answers UNKNOWN (0 = unlimited)" },
 	{ "ltl-self-check-steps", "ltl",
 		std::size_t{ ltl_self_check_steps_param },
-		"steps of the run that checks a realizable verdict of the LTL "
-		"pipeline; a violated clause, a run that stops before them, or a "
-		"program that cannot be built is an internal error (0 = no "
-		"check)" },
+		"steps of the run of the program that checks a realizable or "
+		"satisfiable verdict; a violated clause, a run that stops before "
+		"them, or a program that cannot be built is an internal error "
+		"(0 = no check)" },
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
 		"decide and run the parts of a conjunction that share no output "
 		"each for itself (off by default)" },

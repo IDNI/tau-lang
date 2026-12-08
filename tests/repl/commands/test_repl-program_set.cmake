@@ -41,8 +41,17 @@ program_set_verdict(lookback_of_two_beside_complement_broken_by_step_1
 # with the same statements has one warm-up
 program_set_verdict(lookback_beside_positive_literal_asked_at_step_0
 	"realizable { always o1[t]:sbf = o1[t-1]:sbf }:tau & { always (i1[t]:sbf = 1 || [t > 0]) }:tau" F)
-program_set_verdict(one_literal_spelling_keeps_one_warm_up
-	"realizable { (always o1[t]:sbf = o1[t-1]:sbf) && (always (i1[t]:sbf = 1 || [t > 0])) }:tau" T)
+# The decision starts the always parts of one specification one step in, at
+# the lookback of o1[t-1], and answers T. The program of that T, as `run`
+# makes it, reads `always (i1[t] = 1 || [t > 0])` from step 0 and finds the
+# specification unsat, so it cannot be built: Tau contradicts itself, and the
+# self-check says so. The start-at-zero cutover replaces the case with ones
+# that answer F.
+add_repl_test(program_set-one_literal_spelling_keeps_one_warm_up
+	"realizable { (always o1[t]:sbf = o1[t-1]:sbf) && (always (i1[t]:sbf = 1 || [t > 0])) }:tau"
+	"Tau contradicts itself: [^\n]*could not be built: "
+	NO_TRACE FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt sbf)
 # The equalities read the intersection of two plain constants over an input
 # as `realizable` does, not as their one conjunction
 program_set_verdict(lookback_beside_positive_literal_is_zero
