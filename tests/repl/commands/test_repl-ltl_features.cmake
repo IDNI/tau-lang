@@ -99,6 +99,12 @@ add_repl_test(ltl_features-forward_reference_with_trigger_unsat
 add_repl_test(ltl_features-forward_reference_with_trigger_sat
 	"sat (G((o2[t]:bv[1] = 1) T (o1[t+1]:bv[1] = 1))) && (o1[0]:bv[1] = 0)"
 	": T" FAIL_REGEX "forward reference|UNKNOWN")
+# over finite traces the delayed clause would not ask the steps a trace may
+# end within; such a clause is refused there, never answered T
+add_repl_test(ltl_features-forward_reference_with_since_finite
+	"sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
+	"not supported over finite traces|: F" FAIL_REGEX ": T"
+	ENV TAU_LTL_SEMANTICS=finite)
 # the [t < 1] that excuses the steps the delay adds is read by the trigger
 # at earlier steps: no warning that it never holds
 add_repl_test(ltl_features-forward_reference_with_trigger_no_dead_constraint
