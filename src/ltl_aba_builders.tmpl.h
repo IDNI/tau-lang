@@ -1413,8 +1413,11 @@ ltl_to_safety_formula_full(tref fm,
 				std::move(game).report());
 			return false;
 		}
-		data_decided = game.value() != data_game_verdict::undecided;
 		data_unrealizable = game.value() == data_game_verdict::unrealizable;
+		// a game won on the codes whose strategy did not fit them leaves
+		// the game on formulas, asked later, to build one
+		data_decided = game.value() != data_game_verdict::undecided
+			&& (formulas || data_unrealizable || *data_strategy);
 		if (unrealizable && data_unrealizable) *unrealizable = true;
 		r.merge(std::move(game));
 		return *data_strategy != nullptr;

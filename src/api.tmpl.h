@@ -1701,7 +1701,8 @@ result<bool> api<node>::realizable(tref fm) {
 		// it through r below, same as any other error.
 		TAU_TRY(tref target, realizability_target_of(fm));
 		ltl_verdict_was_split = false;
-		// the self-check plays the strategy of the verdict's data game
+		// the self-check plays the strategy of the verdict's data game,
+		// which that game builds after its verdict
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
@@ -1718,6 +1719,17 @@ result<bool> api<node>::realizable(tref fm) {
 			auto v = r.merge_take(std::move(verdict));
 			if (!v) return std::move(r);
 			if (*v && ltl_self_check_steps() && !ltl_finite_semantics()) {
+				// The verdict's data game is won, but its strategy did
+				// not fit: the check has nothing to play, and the
+				// verdict stands.
+				if (const auto why = reuse ? reuse->unbuilt()
+					: std::string(); !why.empty())
+				{
+					r.warning("the self-check did not run: the strategy "
+						"of the data game that decided the verdict could "
+						"not be built (" + why + ")");
+					return r.with_assert_check_value(*v);
+				}
 				// The scope closes before any return: a report leaving
 				// with r must hold no open scope.
 				auto sc = r.open("self-check");
