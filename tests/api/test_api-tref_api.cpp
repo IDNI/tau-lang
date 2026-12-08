@@ -302,6 +302,30 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		tref applied = applied_r.value();
 		CHECK(!tau_api::contains(applied, tau::ref));
 	}
+	// A definition parsed by the api is typed against the definitions
+	// already registered, as the REPL types it: a call whose argument
+	// type disagrees with its callee's parameter refuses the definition.
+	// Accepted, the pair below made the fixed point of
+	// typed_against_registered_a enumerate without end.
+	TEST_CASE_FIXTURE(api_fixture, "a definition is typed against the "
+		"registered ones")
+	{
+		REQUIRE(tau_api::get_definition(
+			"typed_against_registered_a[0](x:sbf):sbf := 0").has_value());
+		REQUIRE(tau_api::get_definition(
+			"typed_against_registered_b[0](x:tau):tau := 0").has_value());
+		auto a = tau_api::get_definition("typed_against_registered_a[n]"
+			"(x:sbf):sbf := typed_against_registered_b[n-1](x)");
+		CHECK(!a.has_value());
+		auto b = tau_api::get_definition("typed_against_registered_b[n]"
+			"(x:tau):tau := typed_against_registered_a[n-1](x)");
+		CHECK(!b.has_value());
+		// the same for a function definition calling one of another type
+		REQUIRE(tau_api::get_function_def(
+			"typed_against_registered_q(x:tau):tau := x'").has_value());
+		CHECK(!tau_api::get_function_def("typed_against_registered_p"
+			"(x:sbf):sbf := typed_against_registered_q(x)").has_value());
+	}
 	TEST_CASE_FIXTURE(api_fixture, "apply_all_defs") {
 		// apply_all_defs relies on rec_relations declared within the
 		// expression itself (as opposed to apply_def/apply_defs, which
