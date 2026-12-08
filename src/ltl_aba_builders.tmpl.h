@@ -149,8 +149,7 @@ static result<void> read_over_finite_traces(std::string& skeleton,
 {
 	result<void> r;
 	if (!ltl_finite_decision) return r;
-	TAU_TRY(skeleton, from_ltlf(skeleton, ltl_alive_prop,
-		ltl_timeout_sec()));
+	TAU_TRY(skeleton, from_ltlf(skeleton, ltl_alive_prop, 0));
 	sol.output_props.emplace_back(ltl_alive_prop);
 	return r;
 }
@@ -943,11 +942,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return unrealizable(how);
 	};
 
+	// a data game past the time limit of the command: the command ends
 	auto timed_out = [&]() -> result<bool> {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (ltl-timeout)";
-		return r.with_error(code::solver_error,
-			"UNKNOWN: the data game did not end within ltl-timeout; "
-			"realizability could not be decided");
+		if (output) LOG_INFO << "[ltl_aba] time limit reached";
+		reach_limit(limit_kind::time);
 	};
 
 	if (!maybe) {

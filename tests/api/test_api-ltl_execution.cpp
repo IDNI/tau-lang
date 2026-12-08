@@ -209,11 +209,14 @@ TEST_SUITE("Tau API - LTL execution through get_interpreter") {
 	TEST_CASE("a strategy over formulas asks only for the inputs its move reads"
 		* doctest::skip(!ltlsynt_available())) {
 		struct one_node {
-			const size_t saved = ltl_data_game_max_nodes_param;
-			one_node() { tau_api::set_ltl_data_game_max_nodes(1); }
+			const size_t saved = data_game_test_max_nodes;
+			one_node() {
+				option_change_guard<node_t> guard;
+				data_game_test_max_nodes = 1;
+			}
 			~one_node() {
 				option_change_guard<node_t> guard;
-				ltl_data_game_max_nodes_param = saved;
+				data_game_test_max_nodes = saved;
 			}
 		} table;
 		auto maybe_i = tau_api::get_interpreter(

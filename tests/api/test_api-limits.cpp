@@ -107,28 +107,32 @@ TEST_SUITE("Tau API - runtime limits") {
 		block_boole_max_splits = saved;
 	}
 
-	// The LTL(ABA) knobs: each setter writes its parameter, and the
-	// environment writes the same parameter once, when it is loaded.
-	TEST_CASE("ltl timeout: environment and setter write one value") {
-		const size_t saved = ltl_timeout_sec_param;
-		CHECK( load_env_with("TAU_LTL_TIMEOUT", "17") );
-		CHECK( ltl_timeout_sec() == 17 );
-		tau_api::set_ltl_timeout_sec(9);
-		CHECK( ltl_timeout_sec() == 9 );
-		tau_api::set_ltl_timeout_sec(0);
-		CHECK( ltl_timeout_sec() == 0 );
-		// A negative value restores the default.
-		tau_api::set_ltl_timeout_sec(-1);
-		CHECK( ltl_timeout_sec() == 60 );
+	// The two limits of a command: each setter writes its parameter, and
+	// the environment writes the same parameter once, when it is loaded.
+	TEST_CASE("time and memory limits: environment and setter write one "
+		"value")
+	{
+		const size_t st = time_limit_param, sm = memory_limit_param;
+		CHECK( tau_api::get_time_limit() == 0 );
+		CHECK( tau_api::get_memory_limit() == 0 );
+		CHECK( load_env_with("TAU_TIME_LIMIT", "17") );
+		CHECK( tau_api::get_time_limit() == 17 );
+		tau_api::set_time_limit(9);
+		CHECK( time_limit_param == 9 );
+		tau_api::set_time_limit(0);
+		CHECK( tau_api::get_time_limit() == 0 );
 		// Garbage in the environment is an error and changes nothing.
-		CHECK_FALSE( load_env_with("TAU_LTL_TIMEOUT", "abc") );
-		CHECK( ltl_timeout_sec() == 60 );
-		// Values above one day clamp (SY-R5).
-		tau_api::set_ltl_timeout_sec(1000000);
-		CHECK( (size_t) ltl_timeout_sec() == ltl_timeout_sec_max );
-		CHECK( load_env_with("TAU_LTL_TIMEOUT", "1000000") );
-		CHECK( (size_t) ltl_timeout_sec() == ltl_timeout_sec_max );
-		ltl_timeout_sec_param = saved;
+		CHECK_FALSE( load_env_with("TAU_TIME_LIMIT", "abc") );
+		CHECK( tau_api::get_time_limit() == 0 );
+		// Values above the most clamp.
+		tau_api::set_time_limit(time_limit_max + 1);
+		CHECK( tau_api::get_time_limit() == time_limit_max );
+		CHECK( load_env_with("TAU_MEMORY_LIMIT", "512") );
+		CHECK( tau_api::get_memory_limit() == 512 );
+		tau_api::set_memory_limit(memory_limit_max + 1);
+		CHECK( tau_api::get_memory_limit() == memory_limit_max );
+		time_limit_param = st;
+		memory_limit_param = sm;
 	}
 
 	TEST_CASE("ltl algorithm: an unknown word is an error by name") {
@@ -194,7 +198,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		const size_t s2 = ltl_guard_max_cubes_param;
 		const size_t s3 = ltl_max_refinement_rounds_param;
 		const size_t s4 = ltl_window_max_paths_param;
-		const size_t s5 = ltl_closed_regions_timeout_param;
 		tau_api::set_ltl_hoa_max_states(77);
 		CHECK( ltl_hoa_max_states() == 77 );
 		tau_api::set_ltl_hoa_max_states(0);
@@ -207,31 +210,15 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( ltl_max_refinement_rounds() == 0 );
 		tau_api::set_ltl_window_max_paths(11);
 		CHECK( ltl_window_max_paths() == 11 );
-		tau_api::set_ltl_closed_regions_timeout(3);
-		CHECK( ltl_closed_regions_timeout() == 3 );
-		tau_api::set_ltl_closed_regions_timeout(0);
-		CHECK( ltl_closed_regions_timeout() == 0 );
-		ltl_closed_regions_timeout_param = s5;
 		ltl_hoa_max_states_param = s1;
 		ltl_guard_max_cubes_param = s2;
 		ltl_max_refinement_rounds_param = s3;
 		ltl_window_max_paths_param = s4;
 	}
 
-	TEST_CASE("data game and consistency caps write their parameters "
-	          "verbatim") {
-		const size_t s1 = ltl_data_game_max_nodes_param;
-		const size_t s2 = ltl_data_game_max_memo_param;
+	TEST_CASE("consistency caps write their parameters verbatim") {
 		const size_t s3 = max_consistency_subsets_param;
 		const size_t s4 = max_cover_products_param;
-		tau_api::set_ltl_data_game_max_nodes(1234);
-		CHECK( ltl_data_game_max_nodes() == 1234 );
-		tau_api::set_ltl_data_game_max_nodes(0);
-		CHECK( ltl_data_game_max_nodes() == 0 );
-		tau_api::set_ltl_data_game_max_memo(4321);
-		CHECK( ltl_data_game_max_memo() == 4321 );
-		tau_api::set_ltl_data_game_max_memo(0);
-		CHECK( ltl_data_game_max_memo() == 0 );
 		tau_api::set_max_consistency_subsets(13);
 		CHECK( max_consistency_subsets() == 13 );
 		tau_api::set_max_consistency_subsets(0);
@@ -240,8 +227,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( max_cover_products() == 17 );
 		tau_api::set_max_cover_products(0);
 		CHECK( max_cover_products() == 0 );
-		ltl_data_game_max_nodes_param = s1;
-		ltl_data_game_max_memo_param = s2;
 		max_consistency_subsets_param = s3;
 		max_cover_products_param = s4;
 	}
@@ -274,15 +259,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			{ "TAU_LTL_WINDOW_MAX_PATHS",
 				&ltl_window_max_paths_param,
 				&ltl_window_max_paths },
-			{ "TAU_LTL_CLOSED_REGIONS_TIMEOUT",
-				&ltl_closed_regions_timeout_param,
-				&ltl_closed_regions_timeout },
-			{ "TAU_LTL_DATA_GAME_MAX_NODES",
-				&ltl_data_game_max_nodes_param,
-				&ltl_data_game_max_nodes },
-			{ "TAU_LTL_DATA_GAME_MAX_MEMO",
-				&ltl_data_game_max_memo_param,
-				&ltl_data_game_max_memo },
 			{ "TAU_MAX_CONSISTENCY_SUBSETS",
 				&max_consistency_subsets_param,
 				&max_consistency_subsets },
@@ -295,8 +271,7 @@ TEST_SUITE("Tau API - runtime limits") {
 			const size_t saved = *c.param;
 			CHECK( load_env_with(c.var, "7") );
 			CHECK( c.effective() == 7 );
-			// 0 is a value: it means unlimited (no attempt for the
-			// closed regions).
+			// 0 is a value: it means unlimited.
 			CHECK( load_env_with(c.var, "0") );
 			CHECK( c.effective() == 0 );
 			CHECK_FALSE( load_env_with(c.var, "-3") );
@@ -324,22 +299,16 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
 
-	// A full node table leaves a data game undecided, so the node cap can
-	// change a verdict; the memo cap is in the fingerprint as a budget of
-	// the same game.
-	TEST_CASE("data game caps are part of the budget fingerprint") {
+	// A limit reached is no verdict, so nothing is memoized under it: the
+	// limits are not part of the fingerprint.
+	TEST_CASE("the limits are not part of the budget fingerprint") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
-		const size_t s1 = ltl_data_game_max_nodes_param;
-		const size_t s2 = ltl_data_game_max_memo_param;
-		tau_api::set_ltl_data_game_max_nodes(
-			ltl_data_game_max_nodes() + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_data_game_max_nodes_param = s1;
-		tau_api::set_ltl_data_game_max_memo(
-			ltl_data_game_max_memo() + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_data_game_max_memo_param = s2;
+		const size_t st = time_limit_param, sm = memory_limit_param;
+		tau_api::set_time_limit(5);
+		tau_api::set_memory_limit(4096);
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		time_limit_param = st;
+		memory_limit_param = sm;
 	}
 
 	// A value from the environment is part of the same fingerprint: a memo
@@ -347,16 +316,12 @@ TEST_SUITE("Tau API - runtime limits") {
 	// however the budget was set.
 	TEST_CASE("a loaded environment moves the budget fingerprint") {
 		const char* vars[] = { "TAU_LTL_WINDOW_MAX_PATHS",
-			"TAU_LTL_DATA_GAME_MAX_NODES",
-			"TAU_LTL_DATA_GAME_MAX_MEMO",
 			"TAU_MAX_CONSISTENCY_SUBSETS",
 			"TAU_MAX_COVER_PRODUCTS" };
 		size_t* params[] = { &ltl_window_max_paths_param,
-			&ltl_data_game_max_nodes_param,
-			&ltl_data_game_max_memo_param,
 			&max_consistency_subsets_param,
 			&max_cover_products_param };
-		for (size_t i = 0; i < 5; ++i) {
+		for (size_t i = 0; i < 3; ++i) {
 			CAPTURE( vars[i] );
 			const size_t saved = *params[i];
 			*params[i] = 12;
@@ -376,7 +341,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		const size_t saved_fp = max_fixpoint_steps;
 		const size_t saved_fl = max_flag_search_steps;
 		const size_t saved_cs = max_consistency_subsets_param;
-		const size_t saved_to = ltl_timeout_sec_param;
 		const std::string saved_alg = ltl_algorithm_param;
 		max_fixpoint_steps = saved_fp + 1;
 		CHECK( verdict_budget_fingerprint<node_t>() != base );
@@ -389,9 +353,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			max_consistency_subsets() + 1);
 		CHECK( verdict_budget_fingerprint<node_t>() != base );
 		max_consistency_subsets_param = saved_cs;
-		tau_api::set_ltl_timeout_sec(ltl_timeout_sec() + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_timeout_sec_param = saved_to;
 		tau_api::set_ltl_algorithm("B");
 		CHECK( verdict_budget_fingerprint<node_t>() != base );
 		ltl_algorithm_param = saved_alg;
@@ -753,7 +714,7 @@ TEST_SUITE("Tau API - runtime limits") {
 			CHECK( seen.insert(l.name).second );
 		for (const char* n : { "max_fixpoint_steps", "ltl_mealy_max_states",
 			"ltl_mealy_max_edges", "compile_max_table_edges",
-			"ltl_max_observations", "ltl_data_game_max_combinations",
+			"ltl_max_observations", "time_limit", "memory_limit",
 			"bf_dependence_max_nodes", "max_blast_reentry_depth",
 			"log_max_nodes" })
 		{
@@ -763,17 +724,11 @@ TEST_SUITE("Tau API - runtime limits") {
 	}
 
 	TEST_CASE("the limits that are not a count read back") {
-		const size_t to = ltl_timeout_sec_param;
 		const std::string alg = ltl_algorithm_param;
-		tau_api::set_ltl_timeout_sec(30);
-		CHECK( tau_api::get_ltl_timeout_sec() == 30 );
-		tau_api::set_ltl_timeout_sec(0);
-		CHECK( tau_api::get_ltl_timeout_sec() == 0 );
 		tau_api::set_ltl_algorithm("d");
 		CHECK( tau_api::get_ltl_algorithm() == "D" );
 		tau_api::set_ltl_algorithm("auto");
 		CHECK( tau_api::get_ltl_algorithm() == "auto" );
-		ltl_timeout_sec_param = to;
 		ltl_algorithm_param = alg;
 	}
 
@@ -808,15 +763,10 @@ TEST_SUITE("Tau API - runtime limits") {
 
 	TEST_CASE("the new verdict caps are part of the budget fingerprint") {
 		const size_t s1 = ltl_max_observations_param;
-		const size_t s2 = ltl_data_game_max_combinations_param;
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
 		tau_api::set_ltl_max_observations(3);
 		CHECK( verdict_budget_fingerprint<node_t>() != base );
 		ltl_max_observations_param = s1;
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
-		tau_api::set_ltl_data_game_max_combinations(5);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		ltl_data_game_max_combinations_param = s2;
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
 	// Every count setter keeps the count a valid long.
@@ -870,14 +820,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 		check(&tau_api::set_ltl_window_max_paths,
 			&ltl_window_max_paths_param);
-		check(&tau_api::set_ltl_closed_regions_timeout,
-			&ltl_closed_regions_timeout_param);
-		check(&tau_api::set_ltl_data_game_max_nodes,
-			&ltl_data_game_max_nodes_param);
-		check(&tau_api::set_ltl_data_game_max_memo,
-			&ltl_data_game_max_memo_param);
-		check(&tau_api::set_ltl_data_game_max_combinations,
-			&ltl_data_game_max_combinations_param);
 		check(&tau_api::set_ltl_max_observations,
 			&ltl_max_observations_param);
 	}

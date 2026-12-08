@@ -35,6 +35,7 @@
 extern char** environ;
 #endif
 
+#include "global_limits.h"
 #include "self_exe_path.h"
 
 namespace idni::tau_lang {
@@ -263,15 +264,39 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	}
 	CloseHandle(pi.hThread);
 
+	// The watchdog ends the child at its own timeout, or when the command
+	// reaches a limit (global_limits.h): it checks those every 50 ms.
 	spawn_watchdog_stop done;
 	std::atomic<bool> watchdog_fired{false};
+	std::atomic<limit_kind> stopped_for{limit_kind::none};
 	std::thread killer;
-	if (timeout_sec > 0) {
+	const child_limits command = child_limits::of_command();
+	if (timeout_sec > 0 || command.bound()) {
 		HANDLE proc = pi.hProcess;
-		killer = std::thread([proc, timeout_sec, &done, &watchdog_fired]() {
-			if (done.wait_for(std::chrono::seconds(timeout_sec))
-				&& TerminateProcess(proc, 128 + 15))
-				watchdog_fired.store(true);
+		killer = std::thread([proc, timeout_sec, command, &done,
+			&watchdog_fired, &stopped_for]()
+		{
+			using clock = std::chrono::steady_clock;
+			const auto own = clock::now() + std::chrono::seconds(
+				timeout_sec > 0 ? timeout_sec : 0);
+			const auto step = command.bound()
+				? std::chrono::milliseconds(50)
+				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
+			for (;;) {
+				if (!done.wait_for(step)) return;
+				const limit_kind k = command.check(command.memory
+					? windows_private_bytes(proc) : 0);
+				if (k != limit_kind::none) {
+					if (TerminateProcess(proc, 128 + 15))
+						stopped_for.store(k);
+					return;
+				}
+				if (timeout_sec > 0 && clock::now() >= own) {
+					if (TerminateProcess(proc, 128 + 15))
+						watchdog_fired.store(true);
+					return;
+				}
+			}
 		});
 	}
 
@@ -298,6 +323,11 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 
 	// the flag, not the code: a child may exit 143 on its own
 	int exit_code = (int)ec;
+	if (const limit_kind k = stopped_for.load(); k != limit_kind::none) {
+		LOG_DEBUG << "Subprocess " << argv[0] << " stopped: "
+			<< limit_message(k);
+		reach_limit(k);
+	}
 	if (watchdog_fired.load())
 		return r.with_error(code::runtime_error,
 			"the command was killed by the timeout watchdog",
@@ -408,17 +438,37 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 			{{label::name, argv[0]}});
 	}
 
-	// Watchdog thread: after timeout_sec seconds SIGTERM the child's
-	// process group, and SIGKILL it when it is still running 2 s later
-	// (a child may ignore SIGTERM). The group stays valid until the child
-	// is reaped, which happens only after the watchdog stops.
+	// Watchdog thread: after timeout_sec seconds, or when the command
+	// reaches a limit (global_limits.h), which it checks every 50 ms,
+	// SIGTERM the child's process group, and SIGKILL it when it is still
+	// running 2 s later (a child may ignore SIGTERM). The group stays valid
+	// until the child is reaped, which happens only after the watchdog
+	// stops.
 	spawn_watchdog_stop done;
 	std::atomic<bool> fired{false};
+	std::atomic<limit_kind> stopped_for{limit_kind::none};
 	std::thread killer;
-	if (timeout_sec > 0) {
-		killer = std::thread([pid, timeout_sec, &done, &fired]() {
-			if (!done.wait_for(std::chrono::seconds(timeout_sec))) return;
-			fired.store(true);
+	const child_limits command = child_limits::of_command();
+	if (timeout_sec > 0 || command.bound()) {
+		killer = std::thread([pid, timeout_sec, command, &done, &fired,
+			&stopped_for]()
+		{
+			using clock = std::chrono::steady_clock;
+			const auto own = clock::now() + std::chrono::seconds(
+				timeout_sec > 0 ? timeout_sec : 0);
+			const auto step = command.bound()
+				? std::chrono::milliseconds(50)
+				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
+			for (;;) {
+				if (!done.wait_for(step)) return;
+				const limit_kind k = command.check(command.memory
+					? child_memory_bytes(pid, false) : 0);
+				if (k != limit_kind::none) { stopped_for.store(k); break; }
+				if (timeout_sec > 0 && clock::now() >= own) {
+					fired.store(true);
+					break;
+				}
+			}
 			::kill(-pid, SIGTERM);
 			if (done.wait_for(std::chrono::seconds(2)))
 				::kill(-pid, SIGKILL);
@@ -454,6 +504,12 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	LOG_DEBUG << "Subprocess " << argv[0] << " exited with status " << status
 		<< ", " << out.size() << " bytes on stdout";
 
+	// the command reached a limit: it ends here, as a whole
+	if (const limit_kind k = stopped_for.load(); k != limit_kind::none) {
+		LOG_DEBUG << "Subprocess " << argv[0] << " stopped: "
+			<< limit_message(k);
+		reach_limit(k);
+	}
 	if (fired.load())
 		return r.with_error(code::runtime_error,
 			"the command was killed by the timeout watchdog",
