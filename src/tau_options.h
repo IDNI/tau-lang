@@ -138,14 +138,13 @@ inline const option_set tau_core_option_set{ {
 	{ "max-simplify-rounds", "solver", std::size_t{ max_simplify_rounds },
 		"cap bitvector simplification rewrite rounds (0 = unlimited)" },
 	{ "max-def-passes", "solver", std::size_t{ max_def_passes },
-		"cap definition-expansion passes (0 = unlimited)" },
+		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-probe-steps", "solver", std::size_t{ max_probe_steps },
-		"cap the untyped saturation probe over a residual recurrence "
-		"reference (0 = unlimited)" },
+		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-enum-steps", "solver", std::size_t{ max_enum_steps },
-		"cap recurrence-relation enumeration steps (0 = unlimited)" },
+		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-rewrite-rounds", "solver", std::size_t{ max_rewrite_rounds },
-		"cap rewrite-to-fixpoint rounds (0 = unlimited)" },
+		"no effect (time-limit and memory-limit bound the work)" },
 	{ "max-constant-size", "solver", std::size_t{ max_constant_size },
 		"largest region of fresh values, in tree nodes, a run keeps "
 		"across steps (0 = unlimited)" },

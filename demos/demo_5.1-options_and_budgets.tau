@@ -115,7 +115,7 @@ get bv-max-width
 # procedures search rather than compute: a search that does not converge is better cut off loudly than
 # left running. Reaching a budget is a bound on the search, never an answer
 # about the input. Every budget has a command line twin (--max-fixpoint-steps,
-# --max-enum-steps, ... -- see the README).
+# --max-flag-search-steps, ... -- see the README).
 
 # max-fixpoint-steps caps the temporal-normalization fixpoint search behind the
 # decision procedures of demo_1.5. A specification with lookback 2 needs at
@@ -126,34 +126,25 @@ set max-fixpoint-steps 1
 sat always o1[t] = o1[t-2]
 set max-fixpoint-steps 500
 
-# max-enum-steps caps the fixpoint enumeration of recurrence relations (demo_1.3).
-# The function below alternates 0, 1, 0, ... forever; its loop is only
-# recognized at the third enumerated step, so a budget of 2 cuts the search
-# off before the loop (and the fallback answer) can be found -- reaching a
-# budget bounds the search, it does not answer for the input:
+# The fixpoint enumeration of recurrence relations (demo_1.3) and the
+# expansion of definitions have no budget: they end with their answer, with an
+# error that blames the definitions, or at time-limit or memory-limit. The
+# function below alternates 0, 1, 0, ... forever; the call detects the loop at
+# the third enumerated step and returns the fallback:
 
 b[0](x):sbf := 0
 b[n](x):sbf := b[n-1](x)'
-set max-enum-steps 2
 n b(y:sbf) fallback last
 
-# With the budget lifted, the same call detects the loop and returns the
-# fallback:
+# The pair below re-creates g2 with every expansion pass, so it can never
+# settle: the expansion comes back to an earlier form, and the answer is an
+# error about the definitions. (max-enum-steps, max-def-passes,
+# max-probe-steps and max-rewrite-rounds are still accepted and bound
+# nothing.)
 
-set max-enum-steps 0
-n b(y:sbf) fallback last
-
-# max-def-passes caps definition expansion. The pair below re-creates g2 with
-# every expansion pass, so it can never settle; the budget bounds how many
-# passes are attempted before reporting. (Uncapped, an oscillation detector
-# catches this particular pair too -- the budget is for the searches nothing
-# detects.)
-
-set max-def-passes 1
 g2(x):sbf := h2(g2(x))
 h2(x):sbf := x'
 n g2(0:sbf)
-set max-def-passes 0
 
 # The remaining budgets follow the same pattern on other searches:
 # block-max-splits, block-max-rounds, bv-blastdepth and block-squeeze-cap bound

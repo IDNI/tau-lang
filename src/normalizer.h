@@ -457,8 +457,8 @@ result<tref> normalize_with_temp_simp(tref fm);
  * @brief Normalize a Boolean function that has no recurrence relation.
  *
  * Applies `syntactic_path_simplification` followed by `bf_reduced_dnf`.
- * Also resolves any present function/predicate definitions iteratively
- * (bounded by `max_def_passes`).
+ * Also resolves any present function/predicate definitions iteratively, as
+ * `normalize_with_temp_simp` does.
  * @tparam node Tree node type.
  * @param bf Boolean function (without recurrence relations).
  * @return Normalized Boolean function in reduced DNF, or the error of the

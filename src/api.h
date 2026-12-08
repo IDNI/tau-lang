@@ -255,28 +255,24 @@ struct api {
 	 */
 	static void set_max_flag_search_steps(size_t n);
 	/**
-	 * @brief Cap definition-expansion passes in
-	 * `expand_defs_until_settled`; 0 = unlimited (default). Reaching the
-	 * cap is an error.
+	 * @brief Formerly a cap on definition-expansion passes; it has no
+	 * effect. The time and memory limits bound the expansion.
 	 */
 	static void set_max_def_passes(size_t n);
 	/**
-	 * @brief Cap recurrence-relation enumeration steps in
-	 * `calculate_fixed_point`; 0 = unlimited (default). A bounded give-up
-	 * is a bound on the search, not a proof that no fixed point exists.
+	 * @brief Formerly a cap on recurrence-relation enumeration steps; it
+	 * has no effect. The time and memory limits bound the enumeration.
 	 */
 	static void set_max_enum_steps(size_t n);
 	/**
-	 * @brief Cap the untyped saturation probe `calculate_fixed_point` runs
-	 * over a residual recurrence reference; 0 = unlimited. Defaults to
-	 * 10000, since a diverging probe never stabilizes; a finite
-	 * `max_enum_steps` tightens it further.
+	 * @brief Formerly a cap on the untyped saturation probe of a residual
+	 * recurrence reference; it has no effect, the check always ends.
 	 */
 	static void set_max_probe_steps(size_t n);
 	/**
-	 * @brief Cap the rewrite-to-fixpoint rounds of `repeat_all` and of
-	 * each step of `repeat_each`; 0 = unlimited (default). Oscillation is detected regardless; this bounds only
-	 * ever-growing rewrites.
+	 * @brief Formerly a cap on the rewrite-to-fixpoint rounds of
+	 * `repeat_all` and `repeat_each`; it has no effect. The time and
+	 * memory limits bound the rewriting.
 	 */
 	static void set_max_rewrite_rounds(size_t n);
 	/**
@@ -576,17 +572,17 @@ struct api {
 	/// The effective eventual-flag search cap
 	/// (default 500, 0 = unlimited).
 	static size_t get_max_flag_search_steps();
-	/// The effective definition-expansion pass cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_def_passes`, which has no effect
+	/// (default 0).
 	static size_t get_max_def_passes();
-	/// The effective recurrence enumeration step cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_enum_steps`, which has no effect
+	/// (default 0).
 	static size_t get_max_enum_steps();
-	/// The effective untyped saturation probe cap
-	/// (default 10000, 0 = unlimited).
+	/// The value set by `set_max_probe_steps`, which has no effect
+	/// (default 10000).
 	static size_t get_max_probe_steps();
-	/// The effective `repeat_all` / `repeat_each` round cap
-	/// (default and 0 = unlimited).
+	/// The value set by `set_max_rewrite_rounds`, which has no effect
+	/// (default 0).
 	static size_t get_max_rewrite_rounds();
 	/// The effective bv custom simplification round cap
 	/// (default and 0 = unlimited).

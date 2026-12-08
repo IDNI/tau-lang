@@ -17,22 +17,19 @@
 
 namespace idni::tau_lang {
 
-/// Cap on recurrence-relation enumeration steps; 0 = unlimited (the default).
-/// A recurrence whose normalized steps are all distinct (e.g. one that keeps
-/// growing) iterates forever when unlimited, and each iteration runs a full
-/// normalization plus up to `previous.size()` equivalence proofs; real
-/// recurrences settle in single-digit steps. Set via `--max-enum-steps`,
-/// REPL `enumsteps`, or `api::set_max_enum_steps`.
+/// Formerly a cap on the enumeration steps of `calculate_fixed_point`.
+/// Nothing reads it any more: a recurrence whose normalized steps neither
+/// settle nor loop runs until a limit of the command (`time-limit`,
+/// `memory-limit`) is reached. The option `--max-enum-steps` (REPL
+/// `enumsteps`, `api::set_max_enum_steps`) is still accepted and has no
+/// effect.
 inline size_t max_enum_steps = 0;
 
-/// Cap on the untyped saturation probe `calculate_fixed_point` runs over a
-/// residual recurrence reference to tell a type-blocked rule from a
-/// legitimately uninterpreted one; 0 = unlimited. A diverging probe (e.g.
-/// cross-family type-blocked mutual recursion) never stabilizes, so the
-/// default is a finite 10000 rather than unlimited; the effective cap is the
-/// smaller of this and a finite `max_enum_steps`. Runtime parameter by
-/// policy: set via `--max-probe-steps`, REPL `probesteps`, or
-/// `api::set_max_probe_steps`.
+/// Formerly a cap on the untyped saturation probe of `calculate_fixed_point`.
+/// The probe is gone: a residual reference is matched against the untyped
+/// rule heads once, which always ends. The option `--max-probe-steps` (REPL
+/// `probesteps`, `api::set_max_probe_steps`) is still accepted and has no
+/// effect.
 inline size_t max_probe_steps = 10000;
 
 /**
@@ -1449,16 +1446,18 @@ bool registered_def_rewrites(tref fm) {
  *  that they do not: `f(x) := f(x)'` unfolds one level per pass and the
  *  simplifier folds the new double negation straight back, so the formula
  *  oscillates forever between two states, while a growing definition never
- *  revisits a state at all. The first needs a revisit check, the second a pass
- *  cap. Both mean the formula has no normal form, so neither may return the
- *  formula reached so far -- a half-expanded term is indistinguishable from a
- *  real result to every caller.
+ *  revisits a state at all. The first is found by a revisit check and is an
+ *  error that blames the definitions; the second runs until a limit of the
+ *  command is reached. Neither returns the formula reached so far -- a
+ *  half-expanded term is indistinguishable from a real result to every
+ *  caller.
  * @tparam node Tree node type.
  * @param fm Formula whose references are to be expanded.
  * @param pre Simplification applied before each unfolding.
  * @param post Simplification applied after an unfolding that changed @p fm.
- * @return The expanded formula, or an error report if the expansion never
- * settles.
+ * @return The expanded formula, or an error report if the expansion comes
+ * back to an earlier form.
+ * @throws limit_reached when a limit of the command is reached first.
  * @endinternal
  */
 template <NodeType node>
@@ -1473,11 +1472,10 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 			"argument",
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 	};
-	// Pass cap: the global max_def_passes, 0 = unlimited (see its doc).
 	LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
 	std::unordered_set<tref> visited;
-	for (size_t pass = 0; !max_def_passes || pass != max_def_passes;
-		++pass) {
+	for (size_t pass = 0; ; ++pass) {
+		check_limits();
 		// Unresolved symbol is still present
 		if (!tau::get(fm).find_top(is<node, tau::ref>)) {
 			LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
@@ -1501,9 +1499,6 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 			<< " simplified to: " << LOG_FM(fm);
 		if (!visited.insert(fm).second) return oscillates();
 	}
-	return r.with_error(code::solver_error, def_passes_message,
-		{{label::limit, max_def_passes},
-		 {label::value, truncate_for_message(TAU_TO_STR(fm))}});
 }
 
 // Folds constants out of quantifiers, negations and the binary connectives:
@@ -2320,9 +2315,9 @@ bool is_well_founded(const rr<node>& nso_rr,
  * @brief Iterates the recurrence relation to find a fixed point starting from `max_lookback`.
  *
  *  Applies all rules at each step until the result stabilizes (fixed point) or
- *  a loop is detected. Bounded by `max_enum_steps`; the untyped probe that
- *  tells a type-blocked residual reference from an uninterpreted one is
- *  bounded by `max_probe_steps`.
+ *  a loop is detected. A recurrence that does neither runs until a limit of
+ *  the command is reached (global_limits.h); the check that tells a
+ *  type-blocked residual reference from an uninterpreted one always ends.
  * @tparam node Tree node type.
  * @param nso_rr The recurrence relation driving the iteration.
  * @param form The main formula template to enumerate.
@@ -2383,7 +2378,7 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 	// `nt` (the call site's type) must match every rule of this call's
 	// signature, not every rule in `nso_rr` -- the latter is the whole
 	// reachable definition set, most of which belongs to other calls --
-	// or the loop would spin silently until `max_enum_steps`.
+	// or the loop would spin silently.
 	for (const auto& rule : nso_rr.rec_relations) {
 		if (call_sig && get_rr_sig<node>(tau::trim(rule.first->get()))
 			!= call_sig.value())
@@ -2409,9 +2404,9 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 	subtree_unordered_set<node> seen;
 	tref current;
 
-	// Termination cap: the global max_enum_steps, 0 = unlimited (see its
-	// doc for why an unlimited run on a growing recurrence never ends).
-	size_t steps = 0;
+	// The enumeration ends at a fixed point, a loop or an error; one whose
+	// normalized steps keep changing runs until a limit of the command is
+	// reached (check_limits at each step).
 
 	size_t max_lookback = 0;
 	std::vector<size_t> lookbacks;
@@ -2446,8 +2441,8 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 	// verdicts *across* steps -- trees are hash-consed, so a residual
 	// with the same shape recurring at a later step (as it typically
 	// does for a legitimately-uninterpreted base) is literally the same
-	// tref, and the untyped re-saturation probe below need only ever be
-	// paid once for it, not once per step.
+	// tref, and the untyped check below need only ever be paid once for
+	// it, not once per step.
 	// apply_unique takes its callable by non-const lvalue reference (see
 	// pre_order<node>::apply_unique's signature in
 	// external/parser/src/utility/tree.h/tree_traversals_pre_order.tmpl.h)
@@ -2464,23 +2459,6 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 			untyped_rules.emplace_back(
 				tau::geth(strip_types(ur.first->get())),
 				tau::geth(strip_types(ur.second->get())));
-	// The untyped probe's own saturation cap. Stripping types only
-	// ENABLES matches (never blocks one the typed loop above already
-	// found), so an untyped re-saturation can diverge on a shape the
-	// typed loop never reached -- e.g. cross-family type-blocked mutual
-	// recursion (`a[n](x:sbf) := b[n](x)` with `b[n](x:tau) := a[n](x)`:
-	// each family is internally consistent on its own, so
-	// validate_rr_case_types passes both, the typed loop leaves a
-	// residual, and the untyped probe would rewrite a->b->a->b... with
-	// no fixed point, forever). The cap is the runtime `max_probe_steps`
-	// (finite by default, so the guard that exists to turn a hang into a
-	// fast error cannot itself hang), tightened by `max_enum_steps` when
-	// the caller bounded the enumeration itself; 0 means unlimited for
-	// either.
-	const size_t unlimited = std::numeric_limits<size_t>::max();
-	const size_t probe_cap = std::min(
-		max_probe_steps ? max_probe_steps : unlimited,
-		max_enum_steps ? max_enum_steps : unlimited);
 	subtree_unordered_set<node> legit_uninterpreted;
 
 	// Whether any rule application has ever rewritten an enumerated step.
@@ -2493,18 +2471,7 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 	bool ever_changed = false;
 
 	for (size_t i = max_lookback; ; i++) {
-		++steps;
-		if (max_enum_steps && steps > max_enum_steps) {
-			return r.with_error(code::solver_error,
-				"calculate_fixed_point: no fixed point and no "
-				"loop after " + std::to_string(max_enum_steps)
-				+ " enumeration steps (max-enum-steps); giving up. "
-				"This is a bound on the search, not a proof that no "
-				"fixed point exists.",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(form))},
-				{label::limit, max_enum_steps}});
-		}
+		check_limits();
 		current = build_enumerated_main_step<node>(
 							form, i, offset_arity);
 		bool changed;
@@ -2549,24 +2516,20 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		// found (see "no initial condition",
 		// test_integration-nso_rr_fixed_point.cpp).
 		//
-		// Tell the two apart by re-attempting saturation on an UNTYPED
-		// clone of the whole step (using the hoisted untyped rules),
-		// via the exact same per-rule application the loop above just
-		// used, and see which residual(s) that unblocks: a residual
-		// whose own untyped shape is no longer present anywhere in the
-		// probe result was rewritten by some rule once its type stopped
-		// blocking -- that rule's shape does cover the position and
-		// this IS the defect. A residual whose untyped shape is still
-		// present unchanged was never going to match here regardless of
-		// type -- legitimately left alone (and memoized: trees are
-		// hash-consed, so the same shape recurring at a later step is
-		// literally the same tref and is skipped without re-probing).
-		// Checking every not-yet-cleared residual against the SAME
-		// single probe run (rather than probing per residual) is what
-		// lets one whole-step probe correctly attribute the error to
-		// the specific residual a rule actually unblocks, instead of
-		// always blaming whichever residual happens to appear first in
-		// document order.
+		// Tell the two apart by applying each rule, UNTYPED (the hoisted
+		// untyped rules), once to an untyped clone of the whole step: a
+		// rule that rewrites it covers a residual's position, and only
+		// the types kept it from matching -- this IS the defect, and the
+		// residual whose untyped shape the application removed is the
+		// one to name. When no rule rewrites the untyped step, no
+		// residual was ever going to match regardless of type: they are
+		// legitimately left alone (and memoized: trees are hash-consed,
+		// so the same shape recurring at a later step is literally the
+		// same tref and is skipped without checking again). One
+		// application per rule always ends; saturating the untyped step
+		// instead did not, since stripping the types can enable matches
+		// that rewrite forever (definitions that call each other with
+		// arguments of the other's types).
 		trefs residuals;
 		for (tref rr_ref : tau::get(current).select_all(is<node, tau::ref>)) {
 			if (def_families.contains(get_rr_sig<node>(rr_ref))
@@ -2575,61 +2538,38 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		}
 		if (!residuals.empty()) {
 			tref untyped_current = strip_types(current);
-			tref probe = untyped_current;
-			bool probe_changed;
-			bool probe_exhausted = false;
-			size_t probe_steps = 0;
-			do {
-				probe_changed = false;
-				// Deliberately does not re-check lookbacks[ri] > i (the
-				// main loop's skip for a fixed-offset rule whose literal
-				// offset the enumeration hasn't reached yet): by this
-				// point in the outer loop i >= max_lookback always
-				// holds, so every rule was already eligible above and
-				// stays eligible here.
-				for (const auto& ur : untyped_rules) {
-					tref pprev = probe;
-					probe = nso_rr_apply<node>(ur, probe);
-					if (tau::get(probe) != tau::get(pprev))
-						probe_changed = true;
-				}
-				if (probe_changed && ++probe_steps >= probe_cap) {
-					// Divergence, not silence: the probe kept finding
-					// something to rewrite, so some rule's shape DOES
-					// cover this residual -- it was genuinely type-
-					// blocked in the typed loop above. Exhausting the
-					// cap is therefore itself the "blocked" verdict,
-					// same as if the probe had stabilized on a changed
-					// result; fall through to attribution below with
-					// whatever the probe last produced.
-					probe_exhausted = true;
-					break;
-				}
-			} while (probe_changed);
-			subtree_unordered_set<node> probe_refs;
-			for (tref pr : tau::get(probe).select_all(is<node, tau::ref>))
-				probe_refs.insert(pr);
 			tref blocked = nullptr;
-			for (tref rr_ref : residuals) {
-				if (!probe_refs.contains(strip_types(rr_ref))) {
-					blocked = rr_ref;
-					break;
-				}
-			}
-			// A stabilized probe with every residual's untyped shape
-			// still present means none of them was ever going to match
-			// (the normal, legitimate case, handled below); an
-			// exhausted (diverging) probe never gets to claim that --
-			// name whichever residual triggered this probe run.
-			if (!blocked && probe_exhausted) blocked = residuals.front();
-			if (blocked) {
+			// Deliberately does not re-check lookbacks[ri] > i (the main
+			// loop's skip for a fixed-offset rule whose literal offset the
+			// enumeration hasn't reached yet): by this point in the outer
+			// loop i >= max_lookback always holds, so every rule was
+			// already eligible above and stays eligible here.
+			for (size_t ri = 0; ri != untyped_rules.size(); ++ri) {
+				tref once = nso_rr_apply<node>(untyped_rules[ri],
+					untyped_current);
+				if (tau::get(once) == tau::get(untyped_current)) continue;
+				subtree_unordered_set<node> once_refs;
+				for (tref pr : tau::get(once).select_all(is<node, tau::ref>))
+					once_refs.insert(pr);
+				for (tref rr_ref : residuals)
+					if (!once_refs.contains(strip_types(rr_ref))) {
+						blocked = rr_ref;
+						break;
+					}
+				// the rule matched, and its body brought the shape back
+				if (!blocked) blocked = residuals.front();
+				const auto& rule = nso_rr.rec_relations[ri];
 				return r.with_error(code::type_error,
 					"calculate_fixed_point: a reference remains "
 					"after every rule was applied to saturation; "
-					"one of its cases never matches the call (kind "
+					"the definition that would expand it never "
+					"matches it for the types of its arguments (kind "
 					"or type mismatch); giving up.",
 					{{label::value, truncate_for_message(
-						TAU_TO_STR(blocked))}});
+						TAU_TO_STR(blocked))},
+					 {label::expected, truncate_for_message(
+						TAU_TO_STR(rule.first->get()) + " := "
+						+ TAU_TO_STR(rule.second->get()))}});
 			}
 			for (tref rr_ref : residuals) legit_uninterpreted.insert(rr_ref);
 			LOG_DEBUG << "Residual references left uninterpreted, no rule "
@@ -2681,9 +2621,9 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		previous.push_back(current);
 		seen.insert(current);
 	}
-	// Unreachable: every exit from the loop above is a return. With
-	// `max_enum_steps` 0 (unlimited) the loop ends only on a fixed point, a
-	// loop or a failure.
+	// Unreachable: every exit from the loop above is a return. The loop
+	// ends only on a fixed point, a loop, a failure or a limit of the
+	// command.
 	return r.with_error(code::internal_error,
 		"calculate_fixed_point: the enumeration ended without a result");
 }
