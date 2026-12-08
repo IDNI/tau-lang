@@ -691,15 +691,60 @@ static size_t stream_positions(tref fm) {
 	return seen.size();
 }
 
-// is_ltl_aba_realizable, with the past testers as they stand.
+// The conjunction of @p parts, which share no output, decided part by part:
+// each strategy reads the same inputs and writes its own outputs, so the
+// conjunction is realizable exactly when every part is. Undecided when a part
+// is and no other part is unrealizable.
+template <NodeType node>
+static result<bool> decide_ltl_aba_parts(const trefs& parts,
+	int_t start_time, bool output)
+{
+	result<bool> r;
+	struct part_scope {
+		~part_scope() { ltl_compositional_part = false; }
+	} restore;
+	ltl_compositional_part = true;
+	LOG_DEBUG << "Conjunction split into " << parts.size()
+		<< " parts sharing no output, decided one by one: "
+		<< LOG_VAL(parts);
+	auto sc = r.open("compositional");
+	r.report().count("ltl_compositional_parts", parts.size());
+	std::vector<report> undecided;
+	bool unrealizable = false;
+	for (tref part : parts) {
+		auto v = is_ltl_aba_realizable<node>(part, start_time, output);
+		if (!v.has_value()) {
+			undecided.push_back(std::move(v).report());
+			continue;
+		}
+		unrealizable = !v.value();
+		r.merge(std::move(v));
+		if (unrealizable) break;
+	}
+	// one unrealizable part decides the conjunction
+	for (report& u : undecided) {
+		if (unrealizable) u.demote_errors_to_warnings();
+		r.append(std::move(u));
+	}
+	sc.close();
+	if (unrealizable) return r.with_value(false);
+	if (undecided.empty()) return r.with_value(true);
+	return r;
+}
+
+// is_ltl_aba_realizable, with the past testers as they stand; with @p split
+// false, of @p fm as one game.
 template <NodeType node>
 static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
-	bool output)
+	bool output, bool split = true)
 {
 	using tau = tree<node>;
 	result<bool> r;
 	LOG_TRACE << "is_ltl_aba_realizable/fm: " << LOG_FM(fm);
 	ltl_semantics_scope semantics;
+	// a timeout of an earlier game is not this decision's: the data game
+	// resets the flag only when it runs
+	ltl_data_game_timed_out = false;
 
 	// This function is called directly by api::realizable as well as by
 	// is_tau_formula_sat, so -- like is_tau_formula_sat does for its own
@@ -730,58 +775,46 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		fm = always_of_bare_conjuncts<node>(fm);
 
 	// ltl-compositional: the parts sharing no output are realizable each
-	// for itself exactly when the conjunction is, since each strategy
-	// reads the same inputs and writes its own outputs. Over finite traces
-	// the parts share the end of the trace, which the system chooses once,
-	// so the conjunction is decided whole.
-	// Without the option a verdict is split all the same once the formula
-	// reads many stream positions: it is the same verdict, and only a run
-	// could pick other output values.
-	if (!ltl_compositional_part && !ltl_finite_decision
-		&& realizability_has_game_operators<node>(fm)
-		&& (ltl_compositional_param
-			|| stream_positions<node>(fm) > ltl_split_verdict_above))
+	// for itself exactly when the conjunction is (decide_ltl_aba_parts).
+	// Over finite traces the parts share the end of the trace, which the
+	// system chooses once, so the conjunction is decided whole.
+	// The parts and the whole formula are two ways to the same verdict, so
+	// when the first leaves it undecided the other is tried. The parts go
+	// first with the option, and without it once the formula reads many
+	// stream positions: one game over all of them grows exponentially with
+	// the parts. The option and the number of positions thus change the
+	// order and the time, not the verdict.
+	if (split && !ltl_compositional_part && !ltl_finite_decision
+		&& realizability_has_game_operators<node>(fm))
 		if (trefs parts = ltl_output_groups<node>(fm); !parts.empty())
 	{
-		struct part_scope {
-			~part_scope() { ltl_compositional_part = false; }
-		} restore;
-		ltl_compositional_part = true;
-		LOG_DEBUG << "Conjunction split into " << parts.size()
-			<< " parts sharing no output, decided one by one: "
-			<< LOG_VAL(parts);
-		auto sc = r.open("compositional");
-		r.report().count("ltl_compositional_parts", parts.size());
-		std::vector<report> undecided;
-		for (tref part : parts) {
-			auto v = is_ltl_aba_realizable<node>(part, start_time, output);
-			if (!v.has_value()) {
-				undecided.push_back(std::move(v).report());
-				continue;
-			}
-			const bool realizable = v.value();
-			r.merge(std::move(v));
-			if (realizable) continue;
-			// one unrealizable part decides the conjunction
-			for (report& u : undecided) {
-				u.demote_errors_to_warnings();
-				r.append(std::move(u));
-			}
-			return r.with_value(false);
+		const bool parts_first = ltl_compositional_param
+			|| stream_positions<node>(fm) > ltl_split_verdict_above;
+		auto decide = [&](bool by_parts) -> result<bool> {
+			if (!by_parts)
+				return decide_ltl_aba_realizable<node>(fm, start_time,
+					output, false);
+			auto v = decide_ltl_aba_parts<node>(parts, start_time, output);
+			// the run that checks the verdict plays the parts too
+			if (v.has_value() && v.value() && !ltl_compositional_param)
+				ltl_verdict_was_split = true;
+			return v;
+		};
+		auto first = decide(parts_first);
+		if (first.has_value()) {
+			const bool verdict = first.value();
+			r.merge(std::move(first));
+			return r.with_value(verdict);
 		}
-		if (undecided.empty()) {
-			if (!ltl_compositional_param) ltl_verdict_was_split = true;
-			return r.with_value(true);
-		}
-		if (ltl_compositional_param) {
-			for (report& u : undecided) r.append(std::move(u));
-			return r;
-		}
-		// without the option the whole formula may still be decided
-		for (report& u : undecided) {
-			u.demote_errors_to_warnings();
-			r.append(std::move(u));
-		}
+		LOG_DEBUG << (parts_first ? "Undecided part by part: deciding the "
+			"conjunction as one game" : "Undecided as one game: deciding "
+			"the conjunction part by part");
+		append_rejected_candidate(r, parts_first ? "the conjunction part by "
+			"part" : "the conjunction as one game", TAU_TO_STR(fm),
+			std::move(first).report());
+		auto verdict = r.merge_take(decide(!parts_first));
+		if (!verdict) return r;
+		return r.with_value(*verdict);
 	}
 
 	// Safety fast-path: if the formula has no full-LTL operators AND

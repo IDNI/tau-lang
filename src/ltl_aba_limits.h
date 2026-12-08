@@ -722,8 +722,11 @@ inline thread_local bool ltl_skeleton_without_warm_up = false;
 inline thread_local bool ltl_compositional_part = false;
 
 /// A formula reading more than this many stream positions has its verdict
-/// decided part by part where it splits, also without `ltl-compositional`:
-/// one game over all of them grows exponentially with the parts.
+/// decided part by part first where it splits, also without
+/// `ltl-compositional`: one game over all of them grows exponentially with
+/// the parts. Not a limit: when the parts leave the verdict open the whole
+/// formula is tried, and the other way round, so it orders the two ways and
+/// changes no verdict.
 inline constexpr size_t ltl_split_verdict_above = 8;
 
 /// Set when a verdict was reached part by part without `ltl-compositional`,
