@@ -1160,9 +1160,9 @@ result<bool> nso_impl(tref n1, tref n2, const char* who,
 
 	// GitHub #82: decide the implication per connected component rather
 	// than closing the whole `n1 -> n2` over every free variable in one
-	// piece. `find_fixpoint_phi`'s iterates are top-level conjunctions
-	// whose atoms fall into many variable-disjoint components (one per
-	// accumulated clause), and one monolithic normalization of them is
+	// piece. The iterates of the temporal fixpoint searches can be
+	// top-level conjunctions whose atoms fall into many variable-disjoint
+	// components, and one monolithic normalization of them is
 	// exponential in the component count. Group the conjuncts of BOTH
 	// sides together by shared variables; with P = /\ P_c and Q = /\ Q_c
 	// over the resulting components c (variable-disjoint by

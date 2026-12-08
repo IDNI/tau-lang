@@ -1362,6 +1362,41 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK( rejected_with(res, code::solver_error) );
 	}
 
+	// Every phi iterate of an always part that reads 501 steps back is the
+	// same formula over two stream positions: the search sees that tree
+	// again at its first step and ends where the fixpoint test is first
+	// made, with the step count of the unrolling.
+	TEST_CASE("find_fixpoint_phi: a long lookback keeps an iterate of the state") {
+		tref fm = spec_always_body("always o1[t] = o1[t-501].");
+		trefs io_vars = io_vars_of(fm);
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
+			initials, 501);
+		REQUIRE( res.has_value() );
+		CHECK( res.value().second == 500 );
+		std::set<int_t> time_points;
+		for (tref v : io_vars_of(res.value().first))
+			time_points.insert(get_io_time_point<node_t>(v));
+		CHECK( time_points == std::set<int_t>{ 0, 501 } );
+	}
+
+	// o3 stays 0, so o2 must be 0 one step earlier and o1 two steps
+	// earlier: the iterates strengthen twice before the fixpoint.
+	TEST_CASE("find_fixpoint_phi: the iterates strengthen until the fixpoint") {
+		tref fm = spec_always_body("always (o2[t] = o1[t-1] && "
+			"o3[t] = o2[t-1] && o3[t] = 0).");
+		trefs io_vars = io_vars_of(fm);
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
+			initials, 1);
+		REQUIRE( res.has_value() );
+		CHECK( res.value().second == 2 );
+		tref zero = spec_always_body("always (o1[1] = 0 && o2[1] = 0).");
+		auto implied = is_nso_impl<node_t>(res.value().first, zero);
+		REQUIRE( implied.has_value() );
+		CHECK( implied.value() );
+	}
+
 	TEST_CASE("print_fixpoint_info writes to stderr in debug output mode") {
 		std::stringstream captured;
 		auto* old = std::cerr.rdbuf(captured.rdbuf());
