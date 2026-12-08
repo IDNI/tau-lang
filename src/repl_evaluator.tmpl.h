@@ -1921,6 +1921,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	// and every api call in it. A run is bounded step by step: its setup
 	// and each of its steps are api calls, each a command of its own. The
 	// control commands are exempt, as from the budget above.
+	if (!control) clear_left_after_limit<node>();
 	std::optional<limits_scope> limited;
 	if (!control && command_type != tau::run_cmd) limited.emplace();
 	limit_kind stopped = limited ? limits_scope::reached()
@@ -2041,12 +2042,12 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	}
 	if (stopped == limit_kind::none && limited)
 		stopped = limits_scope::reached();
+	// The command ends here: what follows (cleaning up, printing, the
+	// history) is no work of it, and throws no limit.
+	limited.reset();
 	if (stopped != limit_kind::none) {
 		// what the interrupted work computed may sit in any cache
-		tau::clear_caches();
-		bdd_node_table_exhausted = false;
-		take_time_budget_exhausted();
-		take_time_budget_report();
+		clear_after_limit<node>();
 		result = 0;
 		// an api call of the command printed the limit already
 		if (!error) print_error(code::runtime_error,

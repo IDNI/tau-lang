@@ -318,11 +318,11 @@ struct api {
 	static void set_time_limit(size_t seconds);
 	/**
 	 * @brief The memory limit of a command, in MB; 0 sets none, the
-	 * default (`memory_limit_param`, global_limits.h). It bounds the
-	 * memory of the process and of the processes it runs while the
-	 * command runs; a command that reaches it, or that starts above it,
-	 * fails with the error "memory limit reached" and gives no verdict,
-	 * as does one where an allocation fails.
+	 * default (`memory_limit_param`, global_limits.h). It bounds what
+	 * the command adds to the memory of the process, and all of the
+	 * processes it runs; a command that reaches it fails with the error
+	 * "memory limit reached" and gives no verdict, as does one where an
+	 * allocation fails.
 	 */
 	static void set_memory_limit(size_t megabytes);
 	/**

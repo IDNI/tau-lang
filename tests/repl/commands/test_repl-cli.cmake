@@ -187,13 +187,19 @@ add_repl_test(cli-max_revision_alts_flag
 	"get max-revision-alts" "max-revision-alts: *4" NO_TRACE
 	FLAGS --max-revision-alts 4)
 
-# -K is --ba-component-factoring alone.
+# -K is --ba-component-factoring alone: the help shows it once.
 add_raw_repl_test(cli-help_short_k_is_ba_component_factoring
-	"${TAU_RUN} --help"
-	"--ba-component-factoring\t-K" FAIL_REGEX "--[a-z-]+\t-K\n(.*\n)*.*--[a-z-]+\t-K")
-# -T was the short form of the ltl-timeout, which is gone.
+	"${TAU_RUN} --help" "--ba-component-factoring\t-K\t")
+add_raw_repl_test(cli-help_short_k_once
+	"echo \"count=$(${TAU_RUN} --help | grep -c \"\t-K\t\")\""
+	"count=1\n" NO_FAIL_REGEX)
+# -T was the short form of the ltl-timeout, which is gone: no option has it,
+# and the command line refuses it.
 add_raw_repl_test(cli-help_no_short_t
-	"${TAU_RUN} --help" "--time-limit" FAIL_REGEX "\t-T\n")
+	"${TAU_RUN} --help" "--time-limit" FAIL_REGEX "\t-T\t")
+add_raw_repl_test(cli-short_t_is_unknown
+	"out=$(${TAU_RUN} -T 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+	"exit=[1-9]" NO_FAIL_REGEX)
 
 # --help lists the new options.
 add_raw_repl_test(cli-help_lists_limit_options

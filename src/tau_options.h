@@ -105,9 +105,9 @@ inline const option_set tau_core_option_set{ {
 		"seconds a command may take; past them it answers that its time "
 		"limit is reached (0 = none)" },
 	{ "memory-limit", "limits", std::size_t{ memory_limit_param },
-		"megabytes tau and the processes it runs may hold during a "
-		"command; past them it answers that its memory limit is reached "
-		"(0 = none)" },
+		"megabytes a command may add to what tau holds, the processes "
+		"it runs counted whole; past them it answers that its memory "
+		"limit is reached (0 = none)" },
 	// solver
 	{ "block-max-splits", "solver",
 		zero_is_unlimited_codec{}.to_value(block_boole_max_splits),

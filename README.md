@@ -1371,27 +1371,34 @@ time and memory:
 | Option | Default | Meaning |
 |--------|---------|---------|
 | `time-limit` | 0 | Seconds a command may take (0 = no limit; at most 31622400, a year of 366 days). |
-| `memory-limit` | 0 | Megabytes a command may hold (0 = no limit; at most 1073741824). |
+| `memory-limit` | 0 | Megabytes a command may add to what tau holds when it starts, the programs it starts counted whole (0 = no limit; at most 1073741824). |
 
 A command that reaches a limit stops and answers `time limit reached` or
-`memory limit reached`, as an error, in place of its answer. A limit never makes it answer UNKNOWN, and it never ends tau: the session goes on, and the caches the
-interrupted command filled are emptied. A failed allocation counts as reaching
-the memory limit, also with no limit set.
+`memory limit reached`, as an error, in place of its answer. A limit never
+makes it answer UNKNOWN, and it never ends tau: the session goes on, and the
+caches the interrupted command filled are emptied. A failed allocation counts
+as reaching the memory limit, also with no limit set. The memory limit bounds
+what a command adds, not what tau holds: tau does not give back all the
+memory a command took, and a limit on the whole would refuse every later
+command.
 
 A command is:
 
 - a REPL command. `get`, `set`, `help`, `version`, `enable`, `disable`,
   `toggle`, `reset`, `clear` and `quit` are not bounded;
-- a step of `run`, and the setup before its first step. The time a step waits
-  for input does not count;
+- a step of `run`, the writing of its outputs, an update of the
+  specification it makes, and the setup before its first step. The time a
+  step waits for input does not count. A run whose step a limit stopped
+  midway does not go on: its state is that of the unfinished step, and the
+  API answers each later step of it with an error;
 - a call of the C++ API or of the bindings;
 - `tau gen` or `tau compile` of one spec.
 
 The time counts from the start of the command. A program the command starts
 (`ltlsynt`, `autfilt`, the cmake build of `tau compile`, a process that
-decides a bitvector question) gets what is left of it, and the memory that
-program holds counts in the command's memory, measured every 50 ms. The
-programs it starts in turn, such as the compilers of the build, are not
+decides a bitvector question) gets what is left of it, and all the memory
+that program holds counts in what the command adds, measured every 50 ms.
+The programs it starts in turn, such as the compilers of the build, are not
 counted. tau checks the limits as the work goes, not by a limit of the
 operating system, and measures the memory of the process at most every
 20 ms:
@@ -1404,12 +1411,15 @@ operating system, and measures the memory of the process at most every
 | WebAssembly | bytes allocated on the heap (`mallinfo`) | no programs |
 
 On every platform the tables tau sizes itself, the BDDs and the tree store,
-are counted as they grow, and the measure is never below them. Under a memory
-limit the BDD of a data game is sized from the memory left, and a game whose
-codes do not fit answers `memory limit reached`. Under either limit a
-bitvector question that needs a bound (one with quantifiers, or nonlinear)
-is decided in a process of its own, so that the limit can stop it; cvc5 in
-tau's own process cannot be stopped.
+are counted as they grow, and what a command adds is never less than what it
+adds to them. Under a memory limit the BDD of a data game is sized from the
+memory left, and a game whose codes do not fit answers `memory limit
+reached`. Under either limit a bitvector question that needs a bound (one
+with quantifiers, or nonlinear) is decided in a process of its own, so that
+the limit can stop it, where tau can start one (not in WebAssembly). cvc5 in
+tau's own process cannot be stopped: a question it decides there, and the
+model of a satisfiable one, are checked against the limits only when it
+answers.
 
 ```bash
 tau --time-limit 60 --memory-limit 4096 -e "realizable G (F (o1[t] = i1[t]))."
@@ -4039,7 +4049,7 @@ over the variable:
 | -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 2000; 0 = unlimited) |
 | -A, --cache-bound             | bound the string-keyed synthesis caches, FIFO eviction (default 4096; 0 = unbounded) |
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
-|     --memory-limit            | megabytes a command may hold, the programs it starts included; past them it answers `memory limit reached` (default 0 = no limit) |
+|     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
 | -k, --ltl-qe-max-vars         | free-variable cap of the omcat QE fast path; above 2 is not sound (default 2; 0 = off) |
 | -Y, --ltl-hoa-max-states      | largest state count accepted from an `ltlsynt` HOA strategy (default 4194304; 0 = unlimited) |
@@ -4460,8 +4470,8 @@ eviction. 4096 by default. 0 = unbounded.
 reached` (see [Time and memory limits](#time-and-memory-limits)). 0 by
 default, no limit.
 
-* `memory-limit`: megabytes a command may hold, the programs it starts
-included; past them it answers `memory limit reached`. 0 by default, no
+* `memory-limit`: megabytes a command may add to what tau holds, the
+programs it starts counted whole; past them it answers `memory limit reached`. 0 by default, no
 limit.
 
 * `ltl-qe-max-vars`: free-variable cap of the omcat quantifier-elimination

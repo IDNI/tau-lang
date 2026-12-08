@@ -217,8 +217,9 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	int st = 0;
 	while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
 	if (answered) return finish(bounded_outcome::done);
-	// the child reached a limit of the command itself
-	if (stopped == limit_kind::none && WIFEXITED(st) && limits_bound()) {
+	// the child reached a limit of the command itself, or failed to
+	// allocate, which in a command is its memory limit too
+	if (stopped == limit_kind::none && WIFEXITED(st) && limits().depth) {
 		if (WEXITSTATUS(st) == 3) stopped = limit_kind::time;
 		if (WEXITSTATUS(st) == 4) stopped = limit_kind::memory;
 	}
@@ -407,7 +408,10 @@ struct time_budget_handled {
 	/// of the unit of work appends to its result.
 	~time_budget_handled() {
 		time_budget_exhausted() = std::move(outer);
-		note_pending_report(take_time_budget_report());
+		// a destructor may run while a limit unwinds: a report that does
+		// not fit is dropped, never thrown
+		try { note_pending_report(take_time_budget_report()); }
+		catch (...) {}
 		time_budget_report() = std::move(outer_report);
 		shared_deadline() = outer_deadline;
 		shared_question_budget() = outer_question;

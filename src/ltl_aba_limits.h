@@ -517,13 +517,6 @@ inline thread_local bool ltl_past_testers_by_environment = false;
 inline thread_local bool ltl_past_over_future_rewrite = true;
 
 /**
- * @brief Set when the last data game ran past the time limit of the command
- * (global_limits.h). The decision stops there: the command answers that its
- * time limit is reached.
- */
-inline thread_local bool ltl_data_game_timed_out = false;
-
-/**
  * @brief Set by a caller that decides the formula some other way when the
  * LTL(ABA) pipeline refuses its shape. The refusal then carries only its
  * cause, and the caller adds the closing UNKNOWN line
