@@ -1435,6 +1435,61 @@ static tref delay_part(tref part, int_t delta) {
 	return m.empty() ? part : rewriter::replace<node>(part, m);
 }
 
+// `part`, read `delta` steps later by delay_part, with each since and
+// trigger kept to the steps it ranged over before the delay. A past
+// operator reads every step from step 0 on, and the first `delta` steps of
+// the delayed part stand for steps before step 0, which it never read: a
+// since takes no witness there (its right operand gets `[tvar >= delta]`)
+// and a trigger asks nothing there (its right operand gets `[tvar <
+// delta]`). Every later step reads what the step `delta` earlier read.
+template <NodeType node>
+static tref keep_past_ranges(tref part, int_t delta, const std::string& tvar) {
+	using tau = tree<node>;
+	auto is_past = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
+	};
+	if (delta <= 0 || !tau::get(part).find_top(is_past)) return part;
+	tref ctn = tau::get(tau::ctnvar, tvar);
+	tref num = tau::get_num(static_cast<uint64_t>(delta));
+	tref from = tau::build_wff_ctn_gteq(ctn, num);
+	tref before = tau::build_wff_ctn_lt(ctn, num);
+	// inner operators first, so that an outer one keeps their guards
+	std::function<tref(tref)> keep = [&](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.find_top(is_past)) return n;
+		trefs ch;
+		bool changed = false;
+		for (size_t i = 0; i < t.children_size(); ++i) {
+			ch.push_back(keep(t.child(i)));
+			changed = changed || ch.back() != t.child(i);
+		}
+		tref m = changed ? tau::get(t.value, ch) : n;
+		if (!is_past(m)) return m;
+		const auto& op = tau::get(m)[0];
+		return tau::get(m).child_is(tau::wff_since)
+			? tau::build_wff_since(op.first(),
+				tau::build_wff_and(op.second(), from))
+			: tau::build_wff_trigger(op.first(),
+				tau::build_wff_or(op.second(), before));
+	};
+	return keep(part);
+}
+
+// The time variable of the first relative io variable of `part`, `t` when
+// it reads fixed positions only.
+template <NodeType node>
+static std::string relative_time_variable(tref part) {
+	using tau = tree<node>;
+	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) continue;
+		const auto& off = tau::get(io_var_node<node>(v))[1][0];
+		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
+		return get_var_name<node>(shifted ? off.first() : off.get());
+	}
+	return "t";
+}
+
 // Whether `part` reads some relative io variable at `t` or before.
 template <NodeType node>
 static bool reads_now_or_before(tref part) {
@@ -1531,13 +1586,6 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		const bool aw = is_always(c);
 		const int_t delta = aw ? always_ahead : ahead(c);
 		if (delta == 0) continue;
-		if (tau::get(c).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
-		})) return r.with_error(code::unsupported_operation,
-			"a forward reference [t+k] in a clause with since or "
-			"trigger is not supported",
-			{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 		// The delay would choose the path of an E after the environment
 		// gave the input of the step it is delayed to. With no input the
 		// tree is one path, so the delay keeps the meaning.
@@ -1563,7 +1611,9 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 			if (!anchored.empty())
 				c = rewriter::replace<node>(c, anchored);
 		}
-		c = delay_part<node>(c, delta);
+		// a since or a trigger keeps to the steps it read before
+		c = keep_past_ranges<node>(delay_part<node>(c, delta), delta,
+			relative_time_variable<node>(c));
 	}
 	tref out = conjuncts[0];
 	for (size_t i = 1; i < conjuncts.size(); ++i)

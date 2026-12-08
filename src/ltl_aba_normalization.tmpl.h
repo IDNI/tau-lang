@@ -2024,11 +2024,13 @@ static result<void> add_consistency_constraints(
 // delays its clause as it does one written so. A strategy thus never commits
 // to an input before the environment gives it. The name starts with
 // o__ltl_ctr, so the run and the generated program keep the stream internal.
-// A forward reference is refused in a clause with since or trigger, so in
-// a formula with one, a comparison reading a later fixed step of a
-// bitvector of at most ltl-fixed-step-split-max-bits bits is split into the
-// values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)), whose
-// x[k] = v the step counter latches.
+// In a formula with since or trigger, a comparison reading a later fixed
+// step of a bitvector of at most ltl-fixed-step-split-max-bits bits is
+// split into the values of the fixed step instead, c(x[k]) = OR_v (x[k] = v
+// && c(v)), whose x[k] = v the step counter latches. Over infinite traces
+// both readings decide alike: a wider one reads its held copy, and its
+// clause is delayed with each past operator kept to the steps it read
+// (keep_past_ranges).
 // Returns @p fm unchanged when it has no such comparison.
 template <NodeType node>
 static result<tref> hold_fixed_steps_beside_relative(tref fm) {
