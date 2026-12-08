@@ -1043,7 +1043,8 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 
 // Regions as BDDs over the codes of a code_window.
 // The nodes and the memo entries the BDD of a data game over codes may
-// hold, and whether a full table is the memory limit reached. When formula
+// hold, whether a full table is the memory limit reached, and whether the
+// memory limit made the table smaller than the route bound. When formula
 // regions follow (`route`), at most 2^23 nodes, as on devel: codes that need
 // more leave the game to the formula regions, a choice of method that never
 // ends a game or a command (a table that grows past it on gigabytes ends no
@@ -1052,27 +1053,29 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 // a memory limit, fewer nodes when the limit leaves less: three quarters of
 // what it leaves when the game starts for the nodes and their table (48
 // bytes a node, with room to double), a quarter for the memo (48 bytes an
-// entry); with no route to fall back to, a table full at that size is the
-// memory limit reached. A full memo is emptied, which costs recomputation
-// only.
+// entry). A table full at that size is the memory limit reached: at once
+// with no route to fall back to, and when the formula regions leave the
+// game undecided otherwise. A full memo is emptied, which costs
+// recomputation only.
 struct data_game_bdd_size {
 	size_t nodes, memo;
-	bool memory_bound;
+	bool memory_bound, memory_capped;
 };
 inline data_game_bdd_size data_game_bdd_caps(bool route) {
 	constexpr size_t default_nodes = size_t{1} << 23;
 	constexpr size_t default_memo = size_t{1} << 25;
 	if (data_game_test_max_nodes)
-		return { data_game_test_max_nodes, default_memo, false };
+		return { data_game_test_max_nodes, default_memo, false, false };
 	if (!limits_memory())
-		return { route ? default_nodes : 0, default_memo, false };
+		return { route ? default_nodes : 0, default_memo, false, false };
 	// what the command may still add
 	const uint64_t room = limits_memory_left();
 	const uint64_t nodes = room / 4 * 3 / 48, memo = room / 4 / 48;
 	const size_t fit = (size_t)std::clamp<uint64_t>(nodes, 1024,
 		data_bdd::max_ids - 1);
 	return { route ? std::min(fit, default_nodes) : fit,
-		(size_t)std::clamp<uint64_t>(memo, 1024, default_memo), !route };
+		(size_t)std::clamp<uint64_t>(memo, 1024, default_memo), !route,
+		route && fit < default_nodes };
 }
 
 template <NodeType node>
@@ -1086,6 +1089,10 @@ struct code_regions {
 	// failed, for a reason other than a full table
 	bool declined = false;
 	bool failed = false;
+	// gave up for want of nodes, with the table full
+	bool ran_out = false;
+	// Whether the codes gave up for want of nodes.
+	bool out_of_room() const { return ran_out || (failed && !declined); }
 	// Reports of the checks that answer through `failed`; merged by the caller.
 	report rep;
 	std::vector<region> labels;           // per vertex, per edge
@@ -1563,8 +1570,12 @@ struct code_regions {
 					r = eval(e.label);
 					if (!out_of_nodes()) break;
 					collect([](auto&&) {});
-					if (!bdd.worth_redoing(room)) return false;
+					if (!bdd.worth_redoing(room)) {
+						ran_out = !declined;
+						return false;
+					}
 				}
+				if (bdd.full && !declined) ran_out = true;
 				if (!r || bdd.full) return false;
 				labels.push_back(*r);
 			}
@@ -1617,7 +1628,10 @@ struct code_regions {
 			r = quantify_step(r, k, false, true);
 			r = quantify_step(r, k, true, false);
 		}
-		if (bdd.full) return std::nullopt;
+		if (bdd.full) {
+			ran_out = !declined;
+			return std::nullopt;
+		}
 		return r != data_bdd::F;
 	}
 };
@@ -3907,6 +3921,9 @@ static result<data_game_verdict> solve_data_game_once(
 		<< (formulas && window ? ", then formula regions" : "");
 	const bool keep = strategy != nullptr;
 	std::optional<bool> wins;
+	// the codes ran out of a table the memory limit made smaller than the
+	// bound of the route
+	bool codes_capped_out = false;
 	if (window) {
 		const data_game_bdd_size size = data_game_bdd_caps(!codes_only);
 		code_regions<node> codes(arena, *window, size.nodes, size.memo,
@@ -3917,6 +3934,10 @@ static result<data_game_verdict> solve_data_game_once(
 			auto w = solver.solve_all();
 			if (w) wins = codes.reached(w->sys[arena.init]);
 			if (keep && wins && *wins && !codes.failed) {
+				// the plays of the strategy grow the table past the
+				// bound of the route: only the limits end them
+				codes.bdd.max_nodes = data_bdd::max_ids;
+				codes.bdd.grow_freely();
 				auto st = std::make_shared<code_strategy<node>>(
 					*window, std::move(codes.bdd));
 				describe_strategy<node>(*st, arena, atoms);
@@ -3939,8 +3960,9 @@ static result<data_game_verdict> solve_data_game_once(
 		drops.append(std::move(codes.rep));
 		// with no route to fall back to, a table full at the size the
 		// memory limit left it is that limit reached
-		if (size.memory_bound && codes.failed && !codes.declined)
+		if (size.memory_bound && codes.out_of_room())
 			reach_limit(limit_kind::memory);
+		codes_capped_out = size.memory_capped && codes.out_of_room();
 	}
 	// codes the BDD cannot hold leave the game to the formulas, and those
 	// with quantifiers the normalizer leaves standing to a type whose owner
@@ -3973,6 +3995,10 @@ static result<data_game_verdict> solve_data_game_once(
 		}
 		drops.append(std::move(regions.rep));
 	}
+	// the memory limit kept the codes from the game, and the formula
+	// regions did not decide it: that limit is reached, not UNKNOWN
+	if (!wins && formulas && codes_capped_out)
+		reach_limit(limit_kind::memory);
 	LOG_DEBUG << "Data game solved on " << arena.v.size() << " vertices: "
 		<< (wins ? (*wins ? "system wins" : "environment wins")
 			: "undecided");

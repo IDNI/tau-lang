@@ -40,7 +40,7 @@ foreach(_case IN LISTS _cases)
 	add_repl_test(global_limits-memory_${_name}
 		"${_cmd}" "memory limit reached" NO_TRACE
 		FAIL_REGEX "%[0-9]+: |:= |no solution|UNKNOWN" TIMEOUT 60
-		FLAGS --memory-limit 16 REQUIRES bv)
+		FLAGS --memory-limit 16 --time-limit 30 REQUIRES bv)
 endforeach()
 add_repl_test(global_limits-time_until
 	"realizable ${_slow_bv}"
@@ -59,11 +59,11 @@ add_repl_test(global_limits-time_reached_twice
 	"time limit reached(.|\n)*time limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(global_limits-memory_then_answered
-	"set memory-limit 16. sat ${_values}. sat x = 0"
+	"set memory-limit 16. set time-limit 30. sat ${_values}. sat x = 0"
 	"memory limit reached(.|\n)*%[0-9]+: T" NO_TRACE
 	FAIL_REGEX "UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(global_limits-memory_reached_twice
-	"set memory-limit 16. sat ${_values}. solve ${_values}"
+	"set memory-limit 16. set time-limit 30. sat ${_values}. solve ${_values}"
 	"memory limit reached(.|\n)*memory limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: |UNKNOWN" TIMEOUT 60 REQUIRES bv)
 # the control commands are exempt

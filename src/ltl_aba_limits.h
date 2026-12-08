@@ -146,9 +146,10 @@ inline constexpr size_t data_game_tabulate_max = 4096;
 /**
  * @brief A hook of the tests: most live nodes of the BDD of a data game over
  * codes, so few that the codes do not fit and the game is decided on
- * formulas. 0, the default, sizes the table from the memory limit of the
- * command (data_game_bdd_caps). No option sets it: a test sets it, or the
- * environment variable TAU_TEST_DATA_GAME_MAX_NODES when tau starts.
+ * formulas. 0, the default, leaves the table to data_game_bdd_caps (2^23
+ * nodes, or what the memory limit of the command leaves). No option sets
+ * it: a test sets it, or the environment variable
+ * TAU_TEST_DATA_GAME_MAX_NODES when tau starts.
  */
 inline size_t data_game_test_max_nodes = [] {
 	auto v = read_env("TAU_TEST_DATA_GAME_MAX_NODES");

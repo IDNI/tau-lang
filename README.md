@@ -1406,20 +1406,24 @@ operating system, and measures the memory of the process at most every
 
 | Platform | Memory of tau | Memory of a program it starts |
 |----------|---------------|-------------------------------|
-| Linux | resident pages (`/proc/self/statm`) | its resident pages; for a forked process of tau, its private pages (`/proc/PID/smaps_rollup`) |
+| Linux | resident pages no file backs (`/proc/self/statm`) | the same; for a forked process of tau, the pages it wrote and does not share (`/proc/PID/smaps_rollup`) |
 | macOS | physical footprint (`task_info`) | physical footprint (`proc_pid_rusage`) |
 | Windows | private bytes (`GetProcessMemoryInfo`) | private bytes |
 | WebAssembly | bytes allocated on the heap (`mallinfo`) | no programs |
 
 On every platform the tables tau sizes itself, the BDDs and the tree store,
 are counted as they grow, and what a command adds is never less than what it
-adds to them. The BDD of a data game over codes holds at most 8,388,608
-nodes, fewer under a memory limit that leaves less; codes that do not fit
-leave the game to formulas, as before. Under either limit every bitvector
-question cvc5 decides runs in a process of its own, so that the limit can
-stop it, where tau can start one
-(not in WebAssembly); a question with neither quantifiers nor products can
-take as long as any. cvc5 in tau's own process cannot be stopped: a question
+adds to them. When a data game decides a verdict, its BDD over codes holds
+at most 8,388,608 nodes, and its codes tabulate at most 4096 value
+combinations for one comparison, as before; past either the game is played
+on formulas instead, which changes the route and never the answer. Under a
+memory limit that leaves less room the table is smaller, and if the formulas
+then leave the game undecided the answer is `memory limit reached`. The game
+a program plays (`compile`) has no such bound: only the limits end it. Under
+either limit every bitvector question cvc5 decides runs in a process of its
+own, so that the limit can stop it, where tau can start one (not in
+WebAssembly, nor from the library or the bindings on Windows); a question
+with neither quantifiers nor products can take as long as any. cvc5 in tau's own process cannot be stopped: a question
 it decides there, and the model of a satisfiable one (solved again in tau's
 process once its own process has answered), are checked against the limits
 only when it answers. The time tau takes to read a command, before the
@@ -1436,9 +1440,10 @@ These options of earlier versions are gone, and a name of them is an unknown
 option: `ltl-timeout` (and its `-T`), `ltl-closed-regions-timeout`,
 `ltl-data-game-max-nodes`, `ltl-data-game-max-memo` and
 `ltl-data-game-max-combinations`. The two limits bound what they bounded.
-A data game still tabulates at most 4096 value combinations for one
-comparison, the old default; past them it decides that comparison on
-formulas, a choice of method rather than a limit.
+The defaults of `ltl-data-game-max-nodes` and
+`ltl-data-game-max-combinations` stay as the bounds of the route above, and
+that of `ltl-data-game-max-memo` as the size of a memo that is emptied when
+full.
 `bv-solve-timeout` and `compile-build-timeout` stay, each the bound of its own
 part of a command.
 
