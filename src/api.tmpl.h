@@ -2151,6 +2151,9 @@ result<bool> api<node>::valid_spec(tref fm) {
 			auto s = sat(inputs_as_outputs<node>(tau::build_wff_neg(main)));
 			if (!s.has_value()) {
 				r.merge(std::move(s));
+				// the error of sat says why it gave no verdict; this
+				// message only when it gave none
+				if (r.report().has_error()) return r;
 				return r.with_error(code::solver_error,
 					"UNKNOWN: validity of this full-LTL formula could not "
 					"be decided");
