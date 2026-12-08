@@ -387,3 +387,74 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		CHECK(!tau::get(c).equals_1());
 	}
 }
+
+// `run` (api::get_interpreter) answers unsat only when every route and every
+// clause of the specification was refuted. A check that gave up, or a
+// refusal, leaves the specification undecided: that failure is the answer,
+// and no error of the result has code unsat, which a host reads as a
+// refutation. Each case names its own streams: the types of a stream stay
+// registered for the rest of the process.
+TEST_SUITE("a run that is not refuted is not unsat") {
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// The only clause: a fixpoint implication that normalization cannot
+	// decide (a functional quantifier over bv arithmetic) stops its temporal
+	// normalization. It said "Tau specification is unsat", with code unsat.
+	TEST_CASE("a clause whose fixpoint implication is undecided is not "
+		"refuted")
+	{
+		auto i = tau_api::get_interpreter(
+			"always ((fex x (x + o12[t]:bv[4])) = 0).");
+		CHECK(!i.has_value());
+		CHECK(report_has_code(i.report(), code::solver_error));
+		CHECK(!report_has_code(i.report(), code::unsat));
+	}
+
+	// A part that refutes the clause (the input may be 1) decides it whatever
+	// the order of the parts, which the names of the streams decide: unsat,
+	// and no other error beside it. With `o16` and `i16` the part whose
+	// implication is undecided comes first; the run stopped there and said
+	// unsat with that part's errors beside it.
+	TEST_CASE("a refuting part decides the clause after an undecided part") {
+		auto i = tau_api::get_interpreter(
+			"(fex x (x + o16[t]:bv[4])) = 0 && i16[t]:sbf = 0.");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::unsat));
+	}
+
+	// control: with `o13` and `i13` the refuting part comes first
+	TEST_CASE("a refuting part decides the clause before an undecided part") {
+		auto i = tau_api::get_interpreter(
+			"(fex x (x + o13[t]:bv[4])) = 0 && i13[t]:sbf = 0.");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::unsat));
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
+	// control: a refuted specification is unsat, and unsat alone
+	TEST_CASE("a refuted specification is unsat") {
+		auto i = tau_api::get_interpreter(
+			"o31[t]:sbf != o31[t-1]:sbf && o31[t]:sbf = i31[t]:sbf.");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::unsat));
+	}
+
+	// The LTL route synthesised no strategy and did not show that none
+	// exists: the answer keeps the code of why. It added "no strategy was
+	// synthesised" with code unsat.
+	TEST_CASE("an LTL run refused under the finite semantics") {
+		option_text_guard semantics("ltl-semantics", "finite");
+		auto i = tau_api::get_interpreter(
+			"always (sometimes o41[t]:sbf = 1).");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::invalid_argument));
+	}
+
+	TEST_CASE("an LTL run of a shape the skeleton has no proposition for") {
+		auto i = tau_api::get_interpreter(
+			"always (all x (sometimes i51[t] = x)).");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(),
+			code::unsupported_operation));
+	}
+}

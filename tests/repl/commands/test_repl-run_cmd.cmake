@@ -745,3 +745,29 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 	"printf '1\\n2\\n3\\n' > run_cmd_rows.txt && printf 'i1 : bv[8] := in file(\"run_cmd_rows.txt\").\\ni2 : bv[8] := in console.\\no1 : bv[8] := out console.\\no2 : bv[8] := out console.\\nrun 2 steps (o1[t] = i1[t]) && (o2[t] = i2[t])\\n7\\n8\\nquit\\n' | ${TAU_RUN} -X; rm -f run_cmd_rows.txt"
 	"o1\\[0\\] := 1[^0-9].*o2\\[0\\] := 7[^0-9].*o1\\[1\\] := 2[^0-9].*o2\\[1\\] := 8[^0-9]"
 	FAIL_REGEX "stream has ended" REQUIRES hostfs bv)
+
+# A run whose only clause gave up is not refuted: here a fixpoint implication
+# that normalization cannot decide (a functional quantifier over bv
+# arithmetic) stops its temporal normalization. The answer is the give-up. It
+# said "Tau specification is unsat".
+add_repl_test(run_cmd-undecided_implication_is_not_unsat
+	"run 1 step always ((fex x (x + o1[t]:bv[4])) = 0)"
+	"implication could not be decided.*the specification could not be decided"
+	NO_TRACE FAIL_REGEX "specification is unsat" REQUIRES bv)
+# A part that refutes the clause (the input may be 1) decides it whatever the
+# order of the parts, which the names of the streams decide: the run is
+# unsat, and no give-up stands beside the verdict. With `o1` and `i1` the part
+# whose implication is undecided comes first, and the run printed its give-up,
+# then unsat; with `o1` and `i2` the refuting part comes first (a control).
+add_repl_test(run_cmd-refuting_part_after_an_undecided_part_is_unsat
+	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0"
+	"reduces to false.*Tau specification is unsat"
+	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv)
+add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
+	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0"
+	"reduces to false.*Tau specification is unsat"
+	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv)
+# A refuted clause still makes the run unsat (a control).
+add_repl_test(run_cmd-refuted_clause_is_unsat
+	"run 3 steps o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf = i1[t]:sbf"
+	"Tau specification is unsat" NO_TRACE NO_FAIL_REGEX)
