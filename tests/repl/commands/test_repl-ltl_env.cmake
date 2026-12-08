@@ -90,6 +90,36 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 			"${_why}"
 			FAIL_REGEX "HOA: v1" REQUIRES ltlsynt)
 	endforeach()
+
+	# An ltlsynt that takes 62 s on each call, past the 60 s ltl-timeout
+	# that once answered UNKNOWN for this formula: with no limit the command
+	# waits for it and answers the verdict (two calls, about two minutes);
+	# under a time limit it ends the call at the limit, and answers that
+	# limit.
+	foreach(_case
+			"waited_for||%[0-9]+: T|UNKNOWN|limit reached|900"
+			"reaches_the_time_limit|--time-limit 3|time limit reached|UNKNOWN|%[0-9]+: [TF]|120")
+		string(REPLACE "|" ";" _f "${_case}")
+		list(GET _f 0 _name)
+		list(GET _f 1 _flags)
+		list(GET _f 2 _pass)
+		list(GET _f -1 _timeout)
+		list(SUBLIST _f 3 -1 _fail)
+		list(REMOVE_AT _fail -1)
+		string(REPLACE ";" "|" _fail "${_fail}")
+		set(_late "${CMAKE_CURRENT_BINARY_DIR}/late_ltlsynt_${_name}")
+		file(WRITE "${_late}/ltlsynt"
+			"#!/bin/sh\n"
+			"case \"$1\" in --version) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
+			"sleep 62\n"
+			"exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\"\n")
+		file(CHMOD "${_late}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
+			OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+		add_raw_repl_test(ltl_env-slow_ltlsynt_${_name}
+			"TAU_SPOT_BIN=${_late} PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} ${_flags} -e \"realizable G (F (o1[t]:bv[1] = 1))\""
+			"${_pass}" FAIL_REGEX "${_fail}" TIMEOUT ${_timeout}
+			REQUIRES ltlsynt bv)
+	endforeach()
 endif()
 
 # TAU_LTL_SIMPLIFICATION reaches ltlsynt as --simplify=: a valid level keeps

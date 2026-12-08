@@ -21,9 +21,9 @@
  *
  * The memory of a command is what it adds to what tau held when it started,
  * and all of the child it waits on. It is measured
- * - Linux: by the resident pages of tau (/proc/self/statm); of a tool it
- *   runs its resident pages, of a forked child the pages it does not share
- *   with tau (/proc/PID/smaps_rollup);
+ * - Linux: by the resident pages of tau that no file backs
+ *   (/proc/self/statm); of a tool it runs the same, of a forked child the
+ *   pages it does not share with tau (/proc/PID/smaps_rollup);
  * - macOS: by the physical footprint (task_info, proc_pid_rusage);
  * - Windows: by the private bytes (GetProcessMemoryInfo);
  * - wasm: by the bytes allocated on the heap (mallinfo);
@@ -198,14 +198,17 @@ inline std::string read_proc_file(const char* path, size_t cap = 4096) {
 	return text;
 }
 
-/// The resident bytes of the process whose statm is at @p path.
+/// The resident bytes of the process whose statm is at @p path that no
+/// file backs: the pages of its code and of the libraries it loads, which
+/// it maps as it first runs them, are not memory a command took.
 inline uint64_t statm_resident_bytes(const char* path) {
 	const std::string text = read_proc_file(path, 256);
-	unsigned long long size = 0, resident = 0;
-	if (std::sscanf(text.c_str(), "%llu %llu", &size, &resident) != 2)
-		return 0;
+	unsigned long long size = 0, resident = 0, shared = 0;
+	if (std::sscanf(text.c_str(), "%llu %llu %llu", &size, &resident,
+		&shared) != 3) return 0;
 	const long page = ::sysconf(_SC_PAGESIZE);
-	return (uint64_t)resident * (uint64_t)(page > 0 ? page : 4096);
+	return (uint64_t)(resident > shared ? resident - shared : 0)
+		* (uint64_t)(page > 0 ? page : 4096);
 }
 
 /// The private bytes (clean and dirty) of the process whose smaps_rollup is
