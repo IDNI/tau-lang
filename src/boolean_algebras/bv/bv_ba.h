@@ -559,12 +559,16 @@ result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& sr
  * sound (the cache exists only with TAU_CACHE). The solver is deliberately
  * leaked: do not make it an owned static object, which could be destroyed
  * after the global cvc5_term_manager it references and crashes at exit.
+ * The cache is leaked too: destroying a cvc5::Term allocates (cvc5 queues
+ * the node for deletion), and at exit after an allocation failed, with the
+ * memory still at the operating system's limit, that allocation fails in a
+ * destructor and ends the process with std::terminate.
  *
  * @param fm A bv term.
  * @return The simplified term, equivalent to @p fm. */
 inline cvc5::Term normalize_bv(const cvc5::Term& fm) {
 #ifdef TAU_CACHE
-	static std::unordered_map<cvc5::Term, cvc5::Term> cache;
+	static auto& cache = *new std::unordered_map<cvc5::Term, cvc5::Term>();
 	if (auto it = cache.find(fm); it != cache.end()) return it->second;
 #endif // TAU_CACHE
 	static cvc5::Solver* solver = [] {
