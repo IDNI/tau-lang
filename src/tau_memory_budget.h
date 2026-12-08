@@ -224,10 +224,13 @@ void clear_after_limit() noexcept {
 	bdd_node_table_exhausted = false;
 }
 
-/// Empties the caches a stopped command could not, before the next one.
+/// Empties the caches a stopped command could not, before the next one;
+/// false when they still cannot be: the next command is then refused, as
+/// one that reached its memory limit.
 template <NodeType node>
-void clear_left_after_limit() noexcept {
+bool clear_left_after_limit() noexcept {
 	if (caches_left_after_limit) clear_after_limit<node>();
+	return !caches_left_after_limit;
 }
 
 /**
@@ -281,7 +284,8 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 		r.error(code::runtime_error, messages::bdd_node_table_exhausted);
 		return r;
 	};
-	if (depth == 0) clear_left_after_limit<node>();
+	if (depth == 0 && !clear_left_after_limit<node>())
+		return limit_result<std::invoke_result_t<F>>(limit_kind::memory);
 	if (depth == 0 && take_bdd_node_table_exhausted<node>())
 		return exhausted();
 	// what work outside any unit left behind, after a budget ran out, may
@@ -372,7 +376,8 @@ std::invoke_result_t<F> limited_step(F&& f) {
 	using R = std::invoke_result_t<F>;
 	limits_scope here;
 	if (limits().depth > 1) return f();
-	clear_left_after_limit<node>();
+	if (!clear_left_after_limit<node>())
+		return limit_result<R>(limit_kind::memory);
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
 	R r = [&]() -> R {

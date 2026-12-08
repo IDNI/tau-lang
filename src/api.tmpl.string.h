@@ -669,6 +669,9 @@ result<std::map<stream_at, std::string>> api<node>::step(
 	bool interactive)
 {
 	return with_budget<node>([&] {
+		// a limit between the step, its write and its update leaves the
+		// interpreter refusing to go on, as one inside them does
+		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
 		result<std::map<stream_at, std::string>> r;
 		auto& ctx = i.ctx;
 
@@ -778,6 +781,9 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 	interpreter<node>& i, bool pause)
 {
 	return with_budget<node>([&] {
+		// a limit between the step, its write and its update leaves the
+		// interpreter refusing to go on, as one inside them does
+		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
 		result<std::map<stream_at, std::string>> r;
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);

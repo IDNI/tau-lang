@@ -1921,7 +1921,14 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	// and every api call in it. A run is bounded step by step: its setup
 	// and each of its steps are api calls, each a command of its own. The
 	// control commands are exempt, as from the budget above.
-	if (!control) clear_left_after_limit<node>();
+	// the caches a stopped command could not empty are emptied first; a
+	// command that cannot have them emptied is refused
+	if (!control && !clear_left_after_limit<node>()) {
+		error = true;
+		print_error(code::runtime_error,
+			limit_message(limit_kind::memory));
+		return 0;
+	}
 	std::optional<limits_scope> limited;
 	if (!control && command_type != tau::run_cmd) limited.emplace();
 	limit_kind stopped = limited ? limits_scope::reached()

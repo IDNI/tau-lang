@@ -1380,7 +1380,8 @@ caches the interrupted command filled are emptied. A failed allocation counts
 as reaching the memory limit, also with no limit set. The memory limit bounds
 what a command adds, not what tau holds: tau does not give back all the
 memory a command took, and a limit on the whole would refuse every later
-command.
+command. So over a session tau may come to hold more than the limit, each
+command adding at most the limit to it.
 
 A command is:
 
