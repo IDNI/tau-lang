@@ -155,6 +155,20 @@ add_repl_test(definitions-rec_quant_body_no_capture
 add_repl_test(definitions-rec_quant_body_fixed_point
 	"${_rec_g}. normalize g(0)" ": T")
 
+# A fixed point call needs a recurrence of the relation it calls. h has only
+# its initial condition, so its call has nothing to enumerate and is refused,
+# with g defined beside it as without. The recurrence of g used to count for
+# h, and the enumeration of h(1) never ended (here: ended at the step cap).
+set(_rec_init_only "h[0](y) := y = 0")
+add_repl_test(definitions-fixed_point_initial_condition_only
+	"${_rec_init_only}. normalize h(1)"
+	"no rules other than initial conditions" NO_FAIL_REGEX
+	FLAGS --max-enum-steps 64)
+add_repl_test(definitions-fixed_point_needs_its_own_recurrence
+	"g[n](y) := g[n-1](y) || y = 0. g[0](y) := F. ${_rec_init_only}. normalize h(1)"
+	"no rules other than initial conditions" FAIL_REGEX "enumeration steps"
+	FLAGS --max-enum-steps 64)
+
 # A definition without arguments (issue #196): k() takes its type from its
 # atom or its definition, as a call with arguments takes it from them. Left
 # untyped, it never matched the typed head of k and was answered F.
