@@ -2539,83 +2539,36 @@ interpreter<node>::step(const assignment<node>& values)
 		: rewriter::replace<node>(flat_step_spec.size() == 1
 			? flat_step_spec.front()
 			: tau::build_wff_and(flat_step_spec), memory);
-	// Outside the shape the direct decode covers (an automaton's state,
-	// a revision's alternatives), zero is checked against the step spec
-	// the provider solved, grounded as the provider grounds it: no output
-	// takes a default its step excludes. A data-game run has no step
-	// spec; its strategy gives each output it plays a value of its move.
-	else if (!zero_check_conj && !flat_step_spec.empty()
-		&& std::ranges::any_of(missing_outputs,
-			[&](tref mo) { return !global.contains(mo); }))
-	{
-		trefs grounded;
-		grounded.reserve(flat_step_spec.size());
-		for (tref part : flat_step_spec) {
-			TAU_TRY(tref g, update_to_time_point(part,
-				formula_time_point));
-			grounded.push_back(g);
-		}
-		zero_check_conj = rewriter::replace<node>(grounded.size() == 1
-			? grounded.front() : tau::build_wff_and(grounded), memory);
-	}
-	// Whether `probe` keeps the step constraint satisfiable.
-	// Satisfiability, not equals_T: the constraint may still carry other,
-	// unrelated free coordinates the substitution leaves open.
-	auto keeps_step = [&](const assignment<node>& probe, report& diag) {
-		auto normalized_check = normalize_non_temp<node>(
-			rewriter::replace<node>(zero_check_conj, probe));
-		bool ok = false;
-		if (normalized_check.has_value()) {
-			tref check = normalized_check.value();
-			auto sat = is_non_temp_nso_satisfiable<node>(check);
-			ok = tau::get(check).equals_T()
-				|| (sat.has_value() && sat.value());
-			diag.append(std::move(sat).report());
-		}
-		diag.append(std::move(normalized_check).report());
-		return ok;
-	};
-	auto zero_of = [](size_t ctype) {
-		tref zero_term = pack_zero_constant<node>(ctype);
-		return zero_term ? zero_term : tau::_0(ctype);
-	};
 	trefs zero_default_missing;
 	{
 	auto sc = r.open("zero_default_outputs");
-	// One probe with every output still unset at zero first: when it
-	// passes, each probe of the loop below passes too.
-	bool all_zero_ok = false;
-	if (zero_check_conj) {
-		assignment<node> probe = memory;
-		size_t unset = 0;
-		for (const auto& [o, _] : outputs) {
-			const size_t ctype = ctx.type_of(o);
-			tref ot = build_out_var_at_n<node>(
-				get_var_name_node<node>(o), time_point, ctype);
-			if (!global.contains(ot)) {
-				probe[ot] = zero_of(ctype);
-				++unset;
-			}
-		}
-		if (unset > 1) {
-			report all_zero_diag;
-			all_zero_ok = keeps_step(probe, all_zero_diag);
-		}
-	}
 	for (const auto& [o, _] : outputs) {
 		const size_t ctype = ctx.type_of(o);
 		tref ot = build_out_var_at_n<node>(get_var_name_node<node>(o), time_point, ctype);
 		if (auto it = global.find(ot); it == global.end()) {
-			tref zero_term = zero_of(ctype);
-			// Only default to zero once verified consistent with the
-			// step's ground constraint; error instead of silently
-			// committing a default the spec forbids.
+			tref zero_term = pack_zero_constant<node>(ctype);
+			if (!zero_term) zero_term = tau::_0(ctype);
+			// Only default to zero once verified consistent with the real
+			// direct ground constraint; error instead of silently
+			// committing a default the spec forbids. Satisfiability, not
+			// equals_T: direct_conj may still carry other, unrelated free
+			// coordinates this substitution leaves open.
 			bool default_ok = true;
-			if (zero_check_conj && !all_zero_ok) {
+			if (zero_check_conj) {
 				assignment<node> probe = memory;
 				probe[ot] = zero_term;
+				tref check = rewriter::replace<node>(zero_check_conj,
+					probe);
 				report zero_default_diag;
-				default_ok = keeps_step(probe, zero_default_diag);
+				auto normalized_check = normalize_non_temp<node>(check);
+				if (normalized_check.has_value()) {
+					check = normalized_check.value();
+					auto sat = is_non_temp_nso_satisfiable<node>(check);
+					default_ok = tau::get(check).equals_T()
+						|| (sat.has_value() && sat.value());
+					zero_default_diag.append(std::move(sat).report());
+				} else default_ok = false;
+				zero_default_diag.append(std::move(normalized_check).report());
 				if (!default_ok)
 					step_diag.emplace_back(ot,
 						std::move(zero_default_diag));
@@ -2631,8 +2584,6 @@ interpreter<node>::step(const assignment<node>& values)
 	}
 	if (!zero_default_missing.empty() && zero_check_conj) {
 		auto sc = r.open("solve_zero_default_fallback");
-		// with the zeros committed above, which the solution must keep
-		zero_check_conj = rewriter::replace<node>(zero_check_conj, memory);
 		LOG_DEBUG << "Zero violates the step constraint for "
 			<< LOG_VAL(zero_default_missing) << ", solve it for them: "
 			<< LOG_FM(zero_check_conj);
