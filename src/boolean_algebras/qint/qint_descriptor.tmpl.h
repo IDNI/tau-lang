@@ -64,8 +64,8 @@ struct ba_descriptor<qint, node<PackBAs...>>
 		return result<qint>{normalize_qint(x)};
 	}
 
-	/// @brief A nonempty proper part of @p x, or @p x itself when the cut does
-	/// not fit 64-bit endpoints; @p st is ignored (see `qint_splitter`).
+	/// @brief A nonempty proper part of @p x when @p x is not bottom: the cut
+	/// is exact at any size; @p st is ignored (see `qint_splitter`).
 	static result<qint> splitter(const qint& x, splitter_type st) {
 		return result<qint>{qint_splitter(x, st)};
 	}
