@@ -219,9 +219,9 @@ tref var, tref term);
  * atom are accepted, the full-LTL operators are not.
  * @param options The solver options; `type_id` is set per partition.
  * @return The solution. Errors: `code::unsat` when no clause has a
- * solution; `code::solver_error` when a value was given up for its size,
- * when a value built failed its own check (no `code::unsat` then), or when
- * a point solver cannot decide; `code::unsupported_operation` for a
+ * solution; `code::solver_error` when a value was given up for its size
+ * or a point solver cannot decide; `code::internal_error` when a value
+ * built failed its own check (no `code::unsat` then); `code::unsupported_operation` for a
  * full-LTL operator or a clause the solver cannot handle;
  * `code::invalid_argument` for a null @p form; `code::internal_error` when
  * normalization fails.

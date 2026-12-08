@@ -1314,7 +1314,8 @@ result<std::optional<tref>> atomless_choose_value(
 			// alone. Over finite traces `C & ~S`, for the bad split S
 			// of a clause C that ends before its always part starts,
 			// is C again. The caller sees a rejected candidate, as
-			// before; `solve` reads the count and answers unknown.
+			// before; `solve` reads the count and reports an
+			// internal error.
 			LOG_DEBUG << "The value built for " << LOG_FM(var)
 				<< " fails a row it was built for: " << LOG_FM(x);
 			++unbuilt_value_hits;
@@ -2525,11 +2526,12 @@ result<solution<node>> solve(tref form, solver_options options) {
 		return r;
 	if (constant_size_hits == hits) {
 		if (unbuilt_value_hits == unbuilt) return r;
-		// a value of a system with a solution failed its check: the
-		// answer is unknown. The unsat verdict of r is left out, or a
-		// caller would still read it as no solution.
+		// a value of a system with a solution failed its check: a
+		// defect of the solver, not an undecided system. The unsat
+		// verdict of r is left out, or a caller would still read it as
+		// no solution.
 		result<solution<node>> out;
-		return out.with_error(code::solver_error,
+		return out.with_error(code::internal_error,
 			messages::built_value_failed_its_check);
 	}
 	// a value was given up for its size: the system may have a solution
