@@ -887,8 +887,9 @@ result<interpreter<node>>
 	};
 	if (realizability_has_game_operators<node>(spec))
 		spec = freeze_constants(spec);
-	// the context of the interpreter built below: a Boolean combination of
-	// safety formulas may freeze its constants on the way to the game
+	// the context of the interpreter built below: a safety specification
+	// may freeze its constants on its way to the game (the disjunction and
+	// counter routes below)
 	auto ctx_eff = [&]() -> const io_context<node>& {
 		return witness_ltl_route || frozen_constants
 			? ctx_with_witnesses : ctx;
@@ -1305,7 +1306,7 @@ post_normalization:
 			"fixed step: retry through the LTL pipeline";
 		safety_failures = std::move(clause_failures);
 		counter_route = true;
-		spec = spec_as_given;
+		spec = freeze_constants(spec_as_given);
 		goto post_normalization;
 	}
 	// Given specification is not realizable

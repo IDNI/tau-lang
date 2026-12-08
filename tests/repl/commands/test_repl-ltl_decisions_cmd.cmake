@@ -246,6 +246,11 @@ add_repl_test(ltl_decisions-fixed_step_beside_t_under_trigger_three_bits
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_trigger_three_bits_excused
 	"realizable G((o2[t]:bv[3] = {1}:bv[3]) T (o1[t]:bv[3] != i1[2]:bv[3] || [t < 2]))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+# run plays it: from step 2 on o1 is i1[2], read when given
+add_multiline_repl_test(ltl_decisions-fixed_step_beside_t_under_trigger_three_bits_run
+	"o1\\[2\\] := 5.*o1\\[3\\] := 5"
+	STDIN "i1:bv[3] := in console.\\no1:bv[3] := out console.\\no2:bv[3] := out console.\\nrun 4 steps G((o2[t]:bv[3] = {1}:bv[3]) T (o1[t]:bv[3] = i1[2]:bv[3] || [t < 2])).\\n5\\nq\\nq\\n"
+	FAIL_REGEX "forward reference|not executable|Syntax Error|rror" REQUIRES ltlsynt)
 
 # A comparison of a fixed step with step t reads a hidden held copy of the
 # fixed step from its step on, and the value ahead before it.
