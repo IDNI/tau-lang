@@ -1413,10 +1413,11 @@ operating system, and measures the memory of the process at most every
 
 On every platform the tables tau sizes itself, the BDDs and the tree store,
 are counted as they grow, and what a command adds is never less than what it
-adds to them. Under a memory limit the BDD of a data game is sized from the
-memory left, and a game whose codes do not fit answers `memory limit
-reached`. Under either limit every bitvector question cvc5 decides runs in a
-process of its own, so that the limit can stop it, where tau can start one
+adds to them. The BDD of a data game over codes holds at most 8,388,608
+nodes, fewer under a memory limit that leaves less; codes that do not fit
+leave the game to formulas, as before. Under either limit every bitvector
+question cvc5 decides runs in a process of its own, so that the limit can
+stop it, where tau can start one
 (not in WebAssembly); a question with neither quantifiers nor products can
 take as long as any. cvc5 in tau's own process cannot be stopped: a question
 it decides there, and the model of a satisfiable one (solved again in tau's

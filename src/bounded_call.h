@@ -197,16 +197,18 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 		pollfd p{ fd[0], POLLIN, 0 };
 		const int n = ::poll(&p, 1, wait > INT32_MAX ? INT32_MAX : (int)wait);
 		if (n < 0 && errno == EINTR) continue;
-		if (n == 0 && command.memory) {
-			if (command.check(child_memory_bytes(pid, true))
-				== limit_kind::memory)
+		// no answer yet: the head of the loop tells whose deadline passed,
+		// the call's or the command's
+		if (n == 0) {
+			if (command.memory && command.check(child_memory_bytes(pid,
+				true)) == limit_kind::memory)
 			{
 				stopped = limit_kind::memory;
 				break;
 			}
 			continue;
 		}
-		if (n <= 0) { timed_out = n == 0; break; }
+		if (n < 0) break;
 		ssize_t r;
 		do r = ::read(fd[0], &out.value, 1); while (r < 0 && errno == EINTR);
 		answered = r == 1;

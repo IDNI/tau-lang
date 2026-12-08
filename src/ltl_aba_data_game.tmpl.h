@@ -1043,27 +1043,27 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 
 // Regions as BDDs over the codes of a code_window.
 // The nodes and the memo entries the BDD of a data game over codes may
-// hold, and whether a full table is the memory limit reached. Under a
-// memory limit: what the limit leaves when the game starts, three quarters
-// for the nodes and their table (48 bytes a node, with room to double), a
-// quarter for the memo (48 bytes an entry). Without one: as many nodes as
-// an id names, and a memo of 2^25 entries. A full memo is emptied, which
-// costs recomputation only.
+// hold. At most 2^23 nodes, as on devel: codes that need more leave the game
+// to the formula regions, a choice of method and not a limit (a table that
+// grows past it on gigabytes ends no sooner for any limit). Under a memory
+// limit, fewer when the limit leaves less: three quarters of what it
+// leaves when the game starts for the nodes and their table (48 bytes a
+// node, with room to double), a quarter for the memo (48 bytes an entry).
+// A full memo is emptied, which costs recomputation only.
 struct data_game_bdd_size {
 	size_t nodes, memo;
-	bool memory_bound;
 };
 inline data_game_bdd_size data_game_bdd_caps() {
+	constexpr size_t default_nodes = size_t{1} << 23;
 	constexpr size_t default_memo = size_t{1} << 25;
 	if (data_game_test_max_nodes)
-		return { data_game_test_max_nodes, default_memo, false };
-	if (!limits_memory()) return { 0, default_memo, false };
+		return { data_game_test_max_nodes, default_memo };
+	if (!limits_memory()) return { default_nodes, default_memo };
 	// what the command may still add
 	const uint64_t room = limits_memory_left();
 	const uint64_t nodes = room / 4 * 3 / 48, memo = room / 4 / 48;
-	return { (size_t)std::clamp<uint64_t>(nodes, 1024,
-			data_bdd::max_ids - 1),
-		(size_t)std::clamp<uint64_t>(memo, 1024, default_memo), true };
+	return { (size_t)std::clamp<uint64_t>(nodes, 1024, default_nodes),
+		(size_t)std::clamp<uint64_t>(memo, 1024, default_memo) };
 }
 
 template <NodeType node>
@@ -3917,10 +3917,6 @@ static result<data_game_verdict> solve_data_game_once(
 			}
 		}
 		drops.append(std::move(codes.rep));
-		// a table that ran out of nodes at the size the memory limit left
-		// it: that limit is reached
-		if (size.memory_bound && codes.failed && !codes.declined)
-			reach_limit(limit_kind::memory);
 	}
 	// codes the BDD cannot hold leave the game to the formulas, and those
 	// with quantifiers the normalizer leaves standing to a type whose owner

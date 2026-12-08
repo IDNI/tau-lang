@@ -110,18 +110,21 @@ def test_tref_budget_refuses_a_call():
 	assert not refused and refused.report.has_error, repr(refused)
 	assert verdict(tau.sat(SPEC)) is True
 
-# Seventeen 4-bit outputs that must all differ: sixteen values for seventeen
-# streams. No solver refutes this in a reasonable time, and the search grows
-# by many megabytes a second, so a call past 16 MB answers that limit. The
-# next call, under the same limit, answers as before.
-PIGEONS = "always (" + " && ".join(
-	f"o{i}[t]:bv[4] != o{j}[t]:bv[4]"
-	for i in range(1, 18) for j in range(i + 1, 18)) + ")."
+# Two 128-bit outputs below 2^64 whose product is the prime 2^127 - 1: no
+# solver refutes this in a reasonable time, and the search grows by many
+# megabytes a second, so a call past 16 MB answers that limit. The next
+# call, under the same limit, answers as before.
+_W = "bv[128]"
+_HALF = "{18446744073709551616}:" + _W
+FACTORS = (f"always (o1[t]:{_W} * o2[t]:{_W} = "
+	f"{{170141183460469231731687303715884105727}}:{_W}"
+	f" && o1[t]:{_W} > {{1}}:{_W} && o2[t]:{_W} > {{1}}:{_W}"
+	f" && o1[t]:{_W} < {_HALF} && o2[t]:{_W} < {_HALF}).")
 
 def test_memory_limit_is_answered():
 	tau.set_memory_limit(16)
 	try:
-		r = tau.sat(PIGEONS)
+		r = tau.sat(FACTORS)
 		after = tau.sat(SPEC)
 	finally:
 		tau.set_memory_limit(0)
