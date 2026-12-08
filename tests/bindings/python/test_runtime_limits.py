@@ -16,7 +16,6 @@ COUNT_SETTERS = (
 	"set_tref_budget_soft_percent", "set_spec_size_warn",
 	"set_max_revision_alts", "set_max_consistency_subsets",
 	"set_cache_bound", "set_max_cover_products", "set_max_constant_size",
-	"set_ltl_qe_max_vars",
 	"set_ltl_hoa_max_states", "set_ltl_ctl_star_tableau_max_states",
 	"set_ltl_guard_max_cubes", "set_ltl_max_refinement_rounds",
 	"set_ltl_data_fixpoint_rounds", "set_ltl_self_check_steps",

@@ -304,9 +304,8 @@ static bool qlt_order_conj_unsat(tref fm) {
 
 #ifdef TAU_CACHE
 // The decided answers of one feasibility check, named by `Tag`. The verdict
-// depends on the QE free-variable cap and on how the algebras decide the
-// atoms, so a change of the verdict budgets or of the pack's options
-// clears it.
+// depends on how the algebras decide the atoms, so a change of the verdict
+// budgets or of the pack's options clears it.
 template <NodeType node, typename Tag>
 static subtree_unordered_map<node, bool>& feasibility_cache() {
 	using cache_t = subtree_unordered_map<node, bool>;
@@ -360,40 +359,33 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 		// Over a non-aba omcat theory, ask that theory per free variable
 		// rather than the general satisfiability path below.
 		//
-		// LT-4: a per-variable check alone is not enough -- "every variable
-		// is individually non-empty" is NOT joint satisfiability.  The
-		// per-variable elimination only detects a contradiction when the
-		// same subtree appears as both a lower and an upper bound of the
-		// variable being eliminated, so a transitivity chain over three or
-		// more omcat variables — `o1<o2 ∧ o2<o3 ∧ ¬(o1<o3)` — survives every
-		// single elimination while being jointly UNSAT.  The oracle would
-		// then pass an infeasible strategy edge and report a false
-		// REALIZABLE.
+		// LT-4: "every variable is individually non-empty" is not joint
+		// satisfiability (`x > 0 && x < y && y < 0`, or the chain
+		// `o1<o2 ∧ o2<o3 ∧ ¬(o1<o3)`); trusting it would let the oracle pass
+		// an infeasible strategy edge and report a false REALIZABLE. The
+		// per-variable answers decide fm through the omcat_qe contract
+		// (ba_has_omcat_qe, ba_descriptor.h): a decided answer about one
+		// variable holds for every value of the other variables, and an
+		// answer that depends on them is nullopt. So one false answer
+		// refutes fm, and when every answer is true the variables can be
+		// given values one at a time.
 		//
-		// Two complementary guards are applied:
-		//   * `qlt_order_conj_unsat` proves joint UNSAT for order chains --
-		//     it is what actually catches the transitivity case, since
-		//     neither the per-variable QE nor `is_non_temp_nso_satisfiable`
-		//     does; despite its name it is pack-generic (any dense-order
-		//     omcat family), not qlt-specific;
-		//   * the free-variable cap below keeps the per-variable path from
-		//     claiming SAT in the ≥3-variable cases it cannot decide.
-		// With at most two free variables the residual after eliminating one
-		// is a constraint on a single remaining variable, so per-variable
-		// emptiness and joint emptiness coincide and the fast path is exact.
-		// Above that we fall through to the general solver.
-		//
-		// The cap is a runtime parameter, not a compile-time constant:
-		// `--ltl-qe-max-vars` / `set ltl-qe-max-vars` /
-		// `api::set_ltl_qe_max_vars` / TAU_LTL_QE_MAX_VARS (default 2;
-		// see ltl_qe_max_vars() in ltl_aba_limits.h).
+		// Two guards are applied as well:
+		//   * `qlt_order_conj_unsat` proves joint UNSAT for order chains,
+		//     exactly, before any per-variable question; despite its name
+		//     it is pack-generic (any dense-order omcat family), not
+		//     qlt-specific;
+		//   * the per-variable path is asked only when fm has at most two
+		//     free variables; above that the general solver decides. The
+		//     bound is fixed, not an option, so no setting changes which
+		//     path answers.
 
 		// Joint check first: it is the only thing that catches a
 		// transitivity chain, and it is exact when it fires.
 		if (qlt_order_conj_unsat<node>(fm)) return false;
 
 		const trefs& free_vars = tau::get(fm).get_free_vars();
-		const size_t qe_max_vars = ltl_qe_max_vars();
+		constexpr size_t qe_max_vars = 2;
 		if (!free_vars.empty() && free_vars.size() <= qe_max_vars) {
 			bool all_omcat = true;
 			for (tref v : free_vars)

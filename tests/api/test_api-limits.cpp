@@ -174,21 +174,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		ltl_propositions_param = saved;
 	}
 
-	TEST_CASE("ltl QE cap: environment and setter write one value") {
-		const size_t saved = ltl_qe_max_vars_param;
-		CHECK( ltl_qe_max_vars() == saved );
-		CHECK( load_env_with("TAU_LTL_QE_MAX_VARS", "4") );
-		CHECK( ltl_qe_max_vars() == 4 );
-		CHECK_FALSE( load_env_with("TAU_LTL_QE_MAX_VARS", "abc") );
-		CHECK( ltl_qe_max_vars() == 4 );
-		tau_api::set_ltl_qe_max_vars(3);
-		CHECK( ltl_qe_max_vars() == 3 );
-		// 0 turns the fast path off.
-		tau_api::set_ltl_qe_max_vars(0);
-		CHECK( ltl_qe_max_vars() == 0 );
-		ltl_qe_max_vars_param = saved;
-	}
-
 	TEST_CASE("ltl game caps write their parameters verbatim") {
 		const size_t s1 = ltl_hoa_max_states_param;
 		const size_t s2 = ltl_guard_max_cubes_param;
