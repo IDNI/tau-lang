@@ -503,8 +503,9 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 	return tau::get_raw(v, ch, len, r);
 }
 
-// Simplify a cast of a constant: (T) constant -> constant of type T, through
-// the BA owning T; an untyped target or a declined cast keeps the raw node.
+// Simplify a cast: a cast to the type its operand already has is the operand,
+// in every type; (T) constant -> constant of type T, through the BA owning T;
+// an untyped target or a declined cast keeps the raw node.
 template <NodeType node>
 tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("term_cast", v, ch, len, r);)
@@ -514,6 +515,15 @@ tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r
 	size_t target_type_id = tau::get(ch[0]).get_ba_type();
 	if (target_type_id == 0) {
 		return tau::get_raw(v, ch, len, r);
+	}
+
+	// (T) x:T := x, the operand being the cast's bf child
+	if (tref operand = tau::get(ch[0]).first(); operand
+		&& tau::get(operand).is(tau::bf)
+		&& tau::get(operand).get_ba_type() == target_type_id)
+	{
+		HOOK_LOGGING(applied("(T) $X:T := $X.");)
+		return tau::get(operand, r);
 	}
 
 	// Build the raw symbol first
