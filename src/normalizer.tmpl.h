@@ -2242,6 +2242,10 @@ result<bool> is_valid(const rr<node>& nso_rr) {
  * @param nso_rr The recurrence relation to check.
  * @param why When not null and the relation is not well-founded, receives
  * the reason.
+ * @param call_sig The signature of the fixed point call being resolved,
+ * when known: the relative rule must then be one of its own relation. A
+ * relation with only initial conditions has nothing to enumerate, whatever
+ * recurrences other relations have. The cycle check still covers every rule.
  * @return `true` if the relation is well-founded, `false` otherwise.
  *
  * @par Example
@@ -2259,7 +2263,7 @@ result<bool> is_valid(const rr<node>& nso_rr) {
  */
 template <NodeType node>
 bool is_well_founded(const rr<node>& nso_rr,
-	std::string* why = nullptr)
+	std::string* why = nullptr, std::optional<rr_sig> call_sig = {})
 {
 	using tau = tree<node>;
 	LOG_TRACE << "is_well_founded/nso_rr: " << LOG_RR(nso_rr);
@@ -2279,8 +2283,10 @@ bool is_well_founded(const rr<node>& nso_rr,
 	for (size_t ri = 0; ri != nso_rr.rec_relations.size(); ++ri) {
 		const auto& r = nso_rr.rec_relations[ri];
 		auto left = get_ref_info<node>(get_ref<node>(r.first->get()));
+		const bool own = !call_sig || get_rr_sig<node>(
+			tau::trim(r.first->get())) == call_sig.value();
 		for (const auto& [ot, _] : left.second)
-			if (ot == tau::capture)
+			if (own && ot == tau::capture)
 				has_relative_rule = true;
 		if (left.second.size() == 0) continue; // no offsets
 		// take only first offset for consideration
@@ -2376,7 +2382,7 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 				truncate_for_message(TAU_TO_STR(form))}});
 	}
 
-	if (std::string why; !is_well_founded<node>(nso_rr, &why))
+	if (std::string why; !is_well_founded<node>(nso_rr, &why, call_sig))
 		return r.with_error(code::type_error, why,
 			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 
