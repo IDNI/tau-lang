@@ -69,6 +69,7 @@ set(TESTS
 	algorithm_b
 	algorithm_d
 	ltl_aba_open_points
+	data_game_closed_regions
 	cli_options
 	platform_macros
 	codegen_parity
