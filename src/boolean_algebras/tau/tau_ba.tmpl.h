@@ -747,6 +747,39 @@ inline thread_local unsigned zero_condition_depth = 0;
 
 template <typename... BAs>
 static bool element_reads_uconst(const tau_ba<BAs...>& x);
+
+/// A condition on the constants is a verdict whatever their values when it
+/// is valid or unsatisfiable. The normalizer gives T or F for most; one it
+/// leaves as a formula (a valid DNF over several constants, the condition
+/// of a complement) is decided as an element without constants is: valid
+/// by is_tau_impl(T, ·), empty by is_tau_formula_sat, the constants free in
+/// both. Any other condition, or one these cannot decide, is returned as
+/// it is. Memoized by the condition: an undecided one comes back on every
+/// is_zero / is_one of its element (the splitter and the strategy export
+/// ask in loops), and it reads no stream, so its answer is the same each
+/// time.
+template <typename node>
+static tref decided_condition(tref cond) {
+	using tau = tree<node>;
+	if (tau::get(cond).equals_T() || tau::get(cond).equals_F()) return cond;
+	using cache_t = subtree_unordered_map<node, tref>;
+	static cache_t& memo = tau::template create_cache<cache_t>();
+	if (auto it = memo.find(cond); it != memo.end()) return it->second;
+	auto decide = [&]() -> tref {
+		auto n = normalizer<node>(cond);
+		if (!n.has_value()) return cond;
+		tref nc = n.value();
+		if (tau::get(nc).equals_T() || tau::get(nc).equals_F()) return nc;
+		if (auto valid = is_tau_impl<node>(tau::_T(), nc);
+			valid.has_value() && valid.value()) return tau::_T();
+		if (auto sat = is_tau_formula_sat<node>(nc);
+			sat.has_value() && !sat.value()) return tau::_F();
+		return cond;
+	};
+	tref d = decide();
+	memo.emplace(cond, d);
+	return d;
+}
 } // namespace tau_ba_detail
 
 template <typename... BAs>
@@ -771,6 +804,7 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 		// comparison hooks put the condition in place.
 		if (tref cond = zc.value().value_or(nullptr)) {
 			result<bool> r;
+			cond = tau_ba_detail::decided_condition<node>(cond);
 			if (tau::get(cond).equals_T()) return r.with_value(true);
 			if (tau::get(cond).equals_F()) return r.with_value(false);
 			std::stringstream ss;
@@ -837,6 +871,7 @@ result<bool> tau_ba<BAs...>::is_one() const {
 			return r;
 		}
 		if (tref cond = zc.value().value_or(nullptr)) {
+			cond = tau_ba_detail::decided_condition<node>(cond);
 			if (tau::get(cond).equals_T()) return r.with_value(true);
 			if (tau::get(cond).equals_F()) return r.with_value(false);
 			std::stringstream ss;
@@ -1397,16 +1432,17 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator!=(const tau_ba<BAs...>& other, const bool& b) {
-	// Decided and not b: an undecided element is neither b nor not b, as
-	// for operator== (a failed decision answers false both ways).
-	auto d = b ? other.is_one() : other.is_zero();
-	return d.has_value() && !d.value();
+	// The negation of `other == b` (devel's contract, test_tau_ba): an
+	// undecided element equals neither truth value, so it is unequal to
+	// both. A verdict asks is_zero() / is_one(), whose failed decision is
+	// the undecided answer.
+	return !(other == b);
 }
 
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator!=(const bool& b, const tau_ba<BAs...>& other) {
-	return other != b;
+	return !(other == b);
 }
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
