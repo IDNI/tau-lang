@@ -551,9 +551,11 @@ add_repl_test(ba_qlt-qelim_three_named_lower_bounds
 add_repl_test(ba_qlt-qelim_weak_bounds_with_an_exclusion
 	"valid (ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)) <-> (a <= c && b <= c && (c != d || (a < c && b < c)))"
 	"%[0-9]+: T" NO_TRACE)
+# The fail pattern reads the line of the answer only: the browser REPL suite
+# matches the whole terminal, where the command, with its `ex `, is echoed.
 add_repl_test(ba_qlt-qelim_weak_bounds_residual_has_no_binder
 	"qelim ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)"
-	"%[0-9]+: " NO_TRACE FAIL_REGEX "ex |Error")
+	"%[0-9]+: " NO_TRACE FAIL_REGEX "%[0-9]+: [^\r\n]*ex |Error")
 # solve goes on past a path its point solver cannot decide.
 add_repl_test(ba_qlt-solve_past_an_undecided_path
 	"solve x:qlt > {c}:qlt || x > {5}:qlt" "x := \\{ 6 \\}:qlt" NO_TRACE
