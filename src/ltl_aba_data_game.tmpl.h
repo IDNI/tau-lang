@@ -140,7 +140,8 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 //
 // With `closed_type`, a type whose owner decides closed formulas over it
 // whatever their quantifier prefix (pack_decide_closed), and every stream of
-// that type, a region keeps its quantifiers and is never normalized: its
+// a type that owner holds, a region keeps its quantifiers and is never
+// normalized: its
 // emptiness is the truth of its existential closure, and the steps before
 // step 0 are decided the same way. Every question such regions ask is one
 // such decision, whose missing answer fails the regions.
@@ -3788,21 +3789,27 @@ static void describe_strategy(data_game_strategy<node>& st,
 	st.reset();
 }
 
-// The type of every stream the atoms read, when they all have one and its
-// owner decides closed formulas over it (formula_regions::closed_type).
+// A type of the streams the atoms read, when one owner holds the types of
+// them all and decides closed formulas over them (formula_regions::
+// closed_type). One owner, not one type: the owner decides a formula over
+// several of its types, as bv decides one over several widths, and the
+// warm-up marker of pin_written_warm_ups, a stream of the Boolean carrier
+// type, sits beside the streams of a specification that reads an earlier
+// step.
 template <NodeType node>
 static std::optional<size_t> closed_decision_type(
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
-	std::optional<size_t> tid;
+	std::optional<size_t> tid, owner;
 	for (auto& [atom, _] : atoms)
 		for (tref v : tau::get(atom).select_top(
 			is_child<node, tau::io_var>))
 		{
 			const size_t t = find_ba_type<node>(v);
-			if (tid && *tid != t) return std::nullopt;
-			tid = t;
+			const auto o = pack_owner_index<node>(t);
+			if (!o || (owner && *owner != *o)) return std::nullopt;
+			if (!tid) tid = t, owner = o;
 		}
 	if (!tid || !pack_type_decides_closed<node>(*tid)) return std::nullopt;
 	return tid;
