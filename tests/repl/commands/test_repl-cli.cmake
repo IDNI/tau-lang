@@ -199,7 +199,7 @@ add_raw_repl_test(cli-help_no_short_t
 	"${TAU_RUN} --help" "--time-limit" FAIL_REGEX "\t-T\t")
 add_raw_repl_test(cli-short_t_is_unknown
 	"out=$(${TAU_RUN} -T 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
-	"exit=[1-9]" NO_FAIL_REGEX)
+	"exit=[1-9][0-9]* (.|\n)*Unknown option" NO_FAIL_REGEX)
 
 # --help lists the new options.
 add_raw_repl_test(cli-help_lists_limit_options

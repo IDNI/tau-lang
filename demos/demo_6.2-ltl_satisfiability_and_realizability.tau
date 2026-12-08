@@ -122,13 +122,13 @@ set ltl-semantics infinite
 
 # The two limits of a command, time-limit in seconds and memory-limit in MB,
 # bound these commands too. A command that reaches one answers with the limit
-# it reached, never a wrong verdict. The chain below is decided with no limit:
-# UNREALIZABLE, F. 1 MB is less than tau itself takes, so under that memory
-# limit the same command reaches it at once:
+# it reached, never a verdict. Products of 16-bit values under an until are
+# more than synthesis decides in seconds, so under a time limit of 2 seconds
+# this question answers that limit, and the next one is answered as before:
 
-realizable (always o12[t]:bv[1] = o11[t-2]:bv[1] && o13[t]:bv[1] = o12[t-2]:bv[1] && !(o11[t]:bv[1] = o13[t]:bv[1]) && o13[t-2]:bv[1] = o11[t]:bv[1]) && (sometimes o11[t-1]:bv[1] = 1)
-set memory-limit 1
-realizable (always o12[t]:bv[1] = o11[t-2]:bv[1] && o13[t]:bv[1] = o12[t-2]:bv[1] && !(o11[t]:bv[1] = o13[t]:bv[1]) && o13[t-2]:bv[1] = o11[t]:bv[1]) && (sometimes o11[t-1]:bv[1] = 1)
-set memory-limit 0
+set time-limit 2
+realizable ((i1[t]:bv[16] = (o2[t-1]:bv[16] + o1[t]:bv[16])) && (o2[t]:bv[16] != i1[t]:bv[16])) U ((i1[t]:bv[16] = o2[t-1]:bv[16]) || ((o2[t]:bv[16] * o1[t]:bv[16]) < (o1[t]:bv[16] + o1[t]:bv[16])))
+realizable G (F (o1[t] = 1))
+set time-limit 0
 
 quit
