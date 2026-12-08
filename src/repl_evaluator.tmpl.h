@@ -801,13 +801,12 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 	// Formula is the 3rd child when a count was given, else the 2nd.
 	tref value = nullptr;
-	if (auto fc = bounded ? (n | tt::third) : (n | tt::second)) {
+	if (auto fc = bounded ? (n | tt::third) : (n | tt::second))
 		value = get_spec_as_written(fc | tt::ref);
-		// a formula that does not build has its report printed; the
-		// stored session is not continued in its place
-		if (!value) return;
-	}
 
+	// A formula that does not build has its report printed: the stored
+	// session is not continued in its place.
+	if (!value && (bounded ? (n | tt::third) : (n | tt::second))) return;
 	if (value) {
 		if (reject_unsupported_spec(value)) return;
 		TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
@@ -1708,14 +1707,14 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		.infer_ba_types = true,
 		.use_default_types = false,
 		.reget_with_hooks = false,
-		.definition_heads = defs.get_definition_heads(),
-		.global_scope = defs.get_global_scope(),
-		.context = defs.get_io_context(),
-		.session_type_defs = &type_defs,
 		// the trace semantics of a forward reference under since or
 		// trigger are those of the command that takes the formula
 		// (get_type_and_arg), not those of the line when it is read
-		.defer_past_forward_shift = true
+		.defer_past_forward_shift = true,
+		.definition_heads = defs.get_definition_heads(),
+		.global_scope = defs.get_global_scope(),
+		.context = defs.get_io_context(),
+		.session_type_defs = &type_defs
 	};
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);
