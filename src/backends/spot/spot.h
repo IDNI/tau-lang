@@ -13,6 +13,7 @@
 #define __IDNI__TAU__BACKENDS__SPOT_H__
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "spawn_capture.h"
@@ -54,6 +55,17 @@ struct synthesis_verdict {
 	bool realizable;
 	std::string hoa;
 };
+
+/// The prefix of an input proposition the system does not see: an input
+/// named so goes to ltlsynt as `--unobservable-ins=`, so a strategy reads
+/// the other inputs only and must win whatever value the hidden one takes.
+inline constexpr std::string_view unobservable_input_prefix = "__hidden_";
+
+/// Whether the input proposition @p name is one the system does not see.
+inline bool is_unobservable_input(std::string_view name) {
+	return name.substr(0, unobservable_input_prefix.size())
+		== unobservable_input_prefix;
+}
 
 /// Whether every run of the strategy @p hoa satisfies @p formula, both in
 /// Spot's syntax. For `A -> (C1 & ... & Cm)` no run may satisfy `A & !Ci`
@@ -99,7 +111,8 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// `--algo=sd`; a call the watchdog killed is not repeated.
 ///
 /// @param formula LTL formula in Spot syntax.
-/// @param ins Input proposition names (`--ins=`, omitted when empty).
+/// @param ins Input proposition names (`--ins=`, omitted when empty); those
+/// with unobservable_input_prefix go as `--unobservable-ins=`.
 /// @param outs Output proposition names (`--outs=`, omitted when empty).
 /// When the two lists exceed a command line, only the shorter goes; when
 /// even that one does, ltlsynt is not started and the result is an error.

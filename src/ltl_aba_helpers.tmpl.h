@@ -5,6 +5,8 @@
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
+#include "backends/spot/spot.h"
+
 namespace idni::tau_lang {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -871,6 +873,22 @@ result<std::string> ltl_skeleton(
 
 // past_temporal_tester is declared in ltl_aba.h.
 
+// While is_ltl_aba_realizable decides exactly, a tester whose operands read
+// the future is the environment's, and the system does not see it
+// (ltl_past_testers_by_environment).
+inline bool past_tester_by_environment(bool reads_future) {
+	return ltl_past_testers_by_environment && reads_future;
+}
+
+// The state variable of tester @p k, @p kind 's' for S and 't' for T. One
+// the system does not see carries unobservable_input_prefix, which hides it
+// from the system in ltlsynt's game.
+inline std::string past_tester_name(char kind, size_t k, bool reads_future) {
+	std::string name = past_tester_by_environment(reads_future)
+		? std::string(unobservable_input_prefix) + "past_" : "__past_";
+	return name + kind + std::to_string(k);
+}
+
 // The proposition "step >= k", driven by append_step_guard_drivers; it
 // keeps a lookback-k rule from witnessing or being enforced before the
 // past it reads exists (see step_guarded).
@@ -1405,11 +1423,11 @@ static result<std::string> skeleton_wff_with_testers(
 		TAU_TRY(auto psi_skel, sk(inner.second(), c.scope(false)));
 		phi_skel = guarded_past_operand<node>(inner.first(), phi_skel, false);
 		psi_skel = guarded_past_operand<node>(inner.second(), psi_skel, true);
-		std::string svar = "__past_s" + std::to_string(testers.size());
+		const bool future = past_operands_read_future<node>(inner);
+		std::string svar = past_tester_name('s', testers.size(), future);
 		// Transition: next-step state = current evaluation of the S recurrence
 		std::string eval = "(" + psi_skel + " | (" + phi_skel + " & " + svar + "))";
-		testers.push_back({svar, false, eval, false,
-			past_operands_read_future<node>(inner)});
+		testers.push_back({svar, false, eval, false, future});
 		// Return the CURRENT-step evaluation (not the state variable)
 		return r.with_value(eval);
 	}
@@ -1419,11 +1437,11 @@ static result<std::string> skeleton_wff_with_testers(
 		TAU_TRY(auto psi_skel, sk(inner.second(), c.scope(true)));
 		phi_skel = guarded_past_operand<node>(inner.first(), phi_skel, true);
 		psi_skel = guarded_past_operand<node>(inner.second(), psi_skel, false);
-		std::string svar = "__past_t" + std::to_string(testers.size());
+		const bool future = past_operands_read_future<node>(inner);
+		std::string svar = past_tester_name('t', testers.size(), future);
 		// State tracks ¬φ S ¬ψ from the previous step
 		std::string neg_eval = "(!" + psi_skel + " | (!" + phi_skel + " & " + svar + "))";
-		testers.push_back({svar, false, neg_eval, true,
-			past_operands_read_future<node>(inner)});
+		testers.push_back({svar, false, neg_eval, true, future});
 		// T = ¬S(¬,¬): negate the current evaluation of the inner S
 		return r.with_value("(!" + neg_eval + ")");
 	}

@@ -68,6 +68,34 @@ inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 	return r;
 }
 
+// add_proposition_lists over the inputs the system sees, then
+// --unobservable-ins= for those it does not see (is_unobservable_input), so
+// that a strategy reads the others only. An error when the lists together do
+// not fit in ltlsynt_max_list_chars.
+inline result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
+	const std::vector<std::string>& ins,
+	const std::vector<std::string>& outs)
+{
+	result<void> r;
+	std::vector<std::string> seen, hidden;
+	for (const auto& p : ins)
+		(is_unobservable_input(p) ? hidden : seen).push_back(p);
+	const size_t listed = argv.size();
+	if (!r.merge_ok(add_proposition_lists(argv, seen, outs))) return r;
+	if (hidden.empty()) return r;
+	std::string u = "--unobservable-ins=" + csv_join(hidden);
+	size_t chars = u.size();
+	for (size_t k = listed; k < argv.size(); ++k) chars += argv[k].size();
+	if (chars > ltlsynt_max_list_chars)
+		return r.with_error(code::solver_error,
+			"too many propositions for ltlsynt (" + std::to_string(
+			hidden.size()) + " inputs the strategy does not see): the "
+			"lists are longer than a command line may be",
+			{{label::limit, ltlsynt_max_list_chars}});
+	argv.push_back(std::move(u));
+	return r;
+}
+
 // A verdict line is "REALIZABLE\n<hoa>" or "UNREALIZABLE\n", anywhere else
 // there is no verdict. Used only by `synthesize`.
 struct verdict_line { bool realizable; std::string body; };
@@ -287,7 +315,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	exited_without_verdict = false;
 
 	std::vector<std::string> argv = {"ltlsynt", "-F", path};
-	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
+	if (!r.merge_ok(add_ltlsynt_propositions(argv, ins, outs)))
 		return r.with_error(code::solver_error, "ltlsynt was not started; "
 			"the realizability of this specification is UNKNOWN");
 	if (!opts.algo.empty()) argv.push_back("--algo=" + opts.algo);
@@ -480,7 +508,7 @@ inline result<std::string> synthesize_game(const std::string& formula,
 	    "ltlsynt", "-F", tmp.path(),
 	    "--polarity=no", "--decompose=no", "--global-equivalence=no",
 	    "--bypass=no", "--print-game-hoa"};
-	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
+	if (!r.merge_ok(add_ltlsynt_propositions(argv, ins, outs)))
 		return r.with_error(code::solver_error, "ltlsynt was not started; "
 			"the parity game could not be built");
 	if (!algo.empty()) argv.push_back("--algo=" + algo);

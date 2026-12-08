@@ -303,13 +303,53 @@ add_repl_test(ltl_temporal-past_over_future_once_sometimes_at_root
 add_repl_test(ltl_temporal-past_over_future_separated_under_always
 	"realizable G ((o1[t]:bv[1] = 1) -> O (F (i1[t]:bv[1] = 1)))" ": T"
 	REQUIRES ltlsynt bv)
-# No identity covers `O (F χ)` under a weak until: a win of the system-owned
-# tester stands, a loss needs the environment-owned bound too, and here the
-# two differ.
-add_repl_test(ltl_temporal-past_over_future_uncovered_bounds_differ
-	"realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))" "UNKNOWN"
-	REQUIRES ltlsynt bv NO_FAIL_REGEX)
-add_repl_test(ltl_temporal-past_over_future_lower_bound_wins
+# No identity covers `O (F χ)` under a weak until or an equivalence, nor
+# `S` over `F χ` beside a disjunct. Their testers are inputs the program does
+# not see, fixed by their definitions, so each verdict is exact. `O (F χ)`
+# holds at a step exactly when χ holds at some step, so the first formula
+# means what its pure-future twin, the second, means: o1 = 1 forever meets
+# both, and the third. The last asks o1 = 1 at step 1 exactly when i1 = 1 at
+# some step, which the environment settles only later.
+add_repl_test(ltl_temporal-past_over_future_uncovered_weak_until
+	"realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))" ": T"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_uncovered_weak_until_twin
+	"realizable (o1[t]:bv[1] = 1) W (F (i1[t]:bv[1] = 1))" ": T"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_uncovered_since
+	"realizable G (((o2[t]:bv[1] = 1) S (F (i1[t]:bv[1] = 1))) || (o1[t]:bv[1] = 1))" ": T"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_uncovered_prediction
+	"realizable G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))" ": F"
+	REQUIRES ltlsynt bv)
+# after i1 = 1 at the step before, O (F (i1 = 1)) holds, and o1 = 1 follows;
+# a tester the definition did not fix could be false there
+add_repl_test(ltl_temporal-past_over_future_uncovered_definition_decides
+	"realizable G ((i1[t-1]:bv[1] = 1) -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))" ": T"
+	REQUIRES ltlsynt bv)
+# S over F and T over G of an input, beside an output the system sets at
+# every step: o2 = 1 (or 3), or o1 = i1, meets each of the first four
+# whatever the testers hold. The environment wins the next two: alone, the
+# operator needs a 2 the environment never sends; as an equivalence, o2 must
+# say at step 0 whether a 2 ever comes. The system's own testers decide the
+# last, whose future operand reads o2.
+foreach(_case
+	"since_implies_output#G(((o1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2])) -> o2[t]:bv[2] = {1}:bv[2])#T"
+	"since_or_output#G(((o1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2])) || o2[t]:bv[2] = {1}:bv[2])#T"
+	"trigger_implies_output#G(((o1[t]:bv[2] = {1}:bv[2]) T G(i1[t]:bv[2] != {2}:bv[2])) -> o2[t]:bv[2] = {3}:bv[2])#T"
+	"input_since_implies_copy#G(((i1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2])) -> o1[t]:bv[2] = i1[t]:bv[2])#T"
+	"since_alone#G((o1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2]))#F"
+	"since_equivalence#G(o2[t]:bv[2] = {1}:bv[2] <-> ((o1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2])))#F"
+	"since_over_output#G(((o1[t]:bv[2] = {1}:bv[2]) S F(o2[t]:bv[2] = i1[t]:bv[2])) -> o3[t]:bv[2] = {1}:bv[2])#T")
+	string(REPLACE "#" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _formula)
+	list(GET _parts 2 _verdict)
+	add_repl_test(ltl_temporal-past_over_future_${_name}
+		"realizable ${_formula}" ": ${_verdict}"
+		REQUIRES ltlsynt bv)
+endforeach()
+add_repl_test(ltl_temporal-past_over_future_system_testers_win
 	"realizable (O (G (o1[t]:bv[1] = 1))) && (G (o2[t]:bv[1] = i1[t]:bv[1]))" ": T"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_no_input
