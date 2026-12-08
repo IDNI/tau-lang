@@ -353,8 +353,8 @@ NB_MODULE(tau, m) {
 			"step t under since or trigger, is split into its values "
 			"(--ltl-fixed-step-split-max-bits); a wider one reads a "
 			"held copy over infinite traces, with the same verdict, "
-			"and is refused over finite traces. Default 2, 0 = never "
-			"split, at most 16." },
+			"and is refused over finite traces when its clause has since "
+			"or trigger. Default 2, 0 = never split, at most 16." },
 		{ "set_ltl_max_game_aps",
 			&tau_api::set_ltl_max_game_aps,
 			"Most atomic propositions of the product game of "
