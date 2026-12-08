@@ -50,22 +50,38 @@ add_repl_test(limit_effect-max_fixpoint_steps_via_set
 	"set max-fixpoint-steps 1. sat always o1[t] = o1[t-2]"
 	"find_fixpoint_phi: exceeded 1 steps" NO_FAIL_REGEX NO_TRACE)
 
-# Definition expansion: g needs one pass per nesting level forever.
-add_repl_test(limit_effect-max_def_passes_giveup
-	"g(x) := h(g(x)). h(x) := x'. normalize g(0)"
-	"definition expansion did not settle within the pass cap.*limit=1" NO_FAIL_REGEX NO_TRACE
+# Definition expansion, recurrence enumeration and rewriting have no step cap:
+# they end with their result, with an error that blames the definitions, or
+# at the time or memory limit of the command. --max-def-passes,
+# --max-enum-steps, --max-probe-steps and --max-rewrite-rounds are still
+# accepted and bound nothing.
+
+# Definition expansion: g2 needs two passes. --max-def-passes 1 used to stop
+# it after one with "did not settle within the pass cap".
+add_repl_test(limit_effect-max_def_passes_no_cap
+	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)"
+	"%1: y" NO_TRACE FAIL_REGEX "pass cap|[Ee]rror"
 	FLAGS --max-def-passes 1)
 
-# Fixed-point enumeration: the recurrence converges, but not within 1 step.
-add_repl_test(limit_effect-max_enum_steps_giveup
+# Fixed-point enumeration: the recurrence settles at its second step.
+# --max-enum-steps 1 used to give up after one.
+add_repl_test(limit_effect-max_enum_steps_no_cap
 	"g[n](x) := g[n-1](x) || x = 0. g[0](x) := F. normalize g(y)"
-	"no fixed point and no loop after 1 enumeration steps" NO_FAIL_REGEX NO_TRACE
+	"%1: y = 0" NO_TRACE FAIL_REGEX "enumeration steps|[Ee]rror"
 	FLAGS --max-enum-steps 1)
 
-# The untyped saturation probe cap (--max-probe-steps) has no REPL-level
-# effect test: the REPL's call-type validation rejects every type-blocked
-# recurrence before calculate_fixed_point runs, so its exhausted-probe
-# verdict is exercised from test_integration-nso_rr_fixed_point instead.
+# A recurrence whose values come back after 16 steps is decided with no
+# option set: the call loops, so it takes its fallback 0.
+add_repl_test(limit_effect-long_recurrence_decided
+	"f[n](x:bv[4]) := f[n-1](x) + 1. f[0](x:bv[4]) := x. n f(y:bv[4]) = 0"
+	"%1: T" NO_TRACE)
+
+# One whose values change at every step for 2^16 steps runs until the time
+# limit of the command, and the answer names that limit.
+add_repl_test(limit_effect-long_recurrence_time_limit
+	"f[n](x:bv[16]) := f[n-1](x) + 1. f[0](x:bv[16]) := x. n f(y:bv[16]) = 0"
+	"time limit reached" NO_TRACE FAIL_REGEX "%1: "
+	FLAGS --time-limit 1)
 
 # spec-size-warn: any accepted update trips a 1-char threshold. The update
 # stream u takes its value from i1; the interactive run is driven on stdin

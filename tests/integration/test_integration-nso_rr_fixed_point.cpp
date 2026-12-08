@@ -153,44 +153,19 @@ TEST_SUITE("rec relations fixed point") {
 		// position (its own decrement, 1-1=0, is valid) but x's type
 		// (:sbf, from `a`) blocks `b[n]`'s (:tau) pattern -- exactly
 		// the defect calculate_fixed_point's residual-ref guard (2b)
-		// exists to catch, exercising its untyped-probe/attribution
-		// path end to end (unlike the uncommitted Step-6 sanity check,
-		// this is now committed coverage for that branch). The whole
-		// binary is TIMEOUT-bounded at the ctest level
+		// exists to catch. The call-type check of the definitions
+		// (validate_rr_call_types) rejects such a pair before any
+		// expansion. The whole binary is
+		// TIMEOUT-bounded at the ctest level
 		// (tests/integration/CMakeLists.txt) so a regression that made
-		// this (or the guard's own saturation cap, sized for a
-		// genuinely diverging probe that this well-founded, naturally-
-		// terminating shape does not exercise) hang would fail by
-		// timeout rather than hanging ctest, mirroring how the REPL
-		// tests bound their own pre-fix-hang reproducers.
+		// this hang would fail by timeout rather than hanging ctest,
+		// mirroring how the REPL tests bound their own pre-fix-hang
+		// reproducers.
 		const char* sample =
 			"a[n](x:sbf) := b[n-1](x)."
 			"b[n](x:tau) := a[n-1](x)."
 			"a(x).";
 		CHECK( fp_test_fail(sample) );
-	}
-
-	TEST_CASE("probe cap exhausted still reports the blocked rule") {
-		// Same shape as above, but with the untyped probe capped at a
-		// single step (the max_probe_steps global behind api::set_max_probe_steps,
-		// --max-probe-steps / REPL probesteps): the probe rewrites once,
-		// hits the cap and is treated as diverging, so the verdict comes
-		// from the exhausted-probe branch of calculate_fixed_point rather
-		// than from natural stabilization. Either way the enumeration
-		// gives up (nullptr), which is what fp_test_fail checks. The cap
-		// is restored so the other cases keep the shipped default.
-		const size_t saved = max_probe_steps;
-		max_probe_steps = 1;
-		const char* sample =
-			"a[n](x:sbf) := b[n-1](x)."
-			"b[n](x:tau) := a[n-1](x)."
-			"a(x).";
-		CHECK( fp_test_fail(sample) );
-		// An unlimited cap (0) must not change the verdict either: the
-		// probe on this well-founded shape stabilizes on its own.
-		max_probe_steps = 0;
-		CHECK( fp_test_fail(sample) );
-		max_probe_steps = saved;
 	}
 }
 
