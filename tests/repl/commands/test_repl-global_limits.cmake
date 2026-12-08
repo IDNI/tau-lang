@@ -7,37 +7,14 @@
 
 include(add_repl_test)
 
-# Pigeonholes: <n> values of <bits> bits that must all differ, with fewer
-# than <n> values of that width. No solver refutes these in a reasonable time
-# (a minute and more), and the search grows by megabytes a second. <stream>
-# names temporal outputs o1[t], ... instead of the variables p1, ....
-function(tau_pigeons out n bits stream)
-	set(_f "")
-	foreach(_i RANGE 1 ${n})
-		math(EXPR _from "${_i} + 1")
-		if(_from GREATER ${n})
-			continue()
-		endif()
-		foreach(_j RANGE ${_from} ${n})
-			if(stream)
-				set(_c "o${_i}[t]:bv[${bits}] != o${_j}[t]:bv[${bits}]")
-			else()
-				set(_c "p${_i}:bv[${bits}] != p${_j}:bv[${bits}]")
-			endif()
-			if(_f STREQUAL "")
-				set(_f "${_c}")
-			else()
-				string(APPEND _f " && ${_c}")
-			endif()
-		endforeach()
-	endforeach()
-	set(${out} "${_f}" PARENT_SCOPE)
-endfunction()
-# 17 values in 16: sat and solve do not end. 24 values in 32 are satisfiable,
-# but normalizing their 276 disequalities takes half a minute and 400 MB.
-tau_pigeons(_values 17 4 FALSE)
-tau_pigeons(_normalized 24 5 FALSE)
-tau_pigeons(_streams 17 4 TRUE)
+# The factors of the prime 2^127 - 1 below 2^64: no solver refutes their
+# existence in a reasonable time (a minute and more), and its search grows
+# by megabytes a second. Over values, closed, and over output streams.
+set(_prime "{170141183460469231731687303715884105727}:bv[128]")
+set(_half "{18446744073709551616}:bv[128]")
+set(_values "x:bv[128] * y:bv[128] = ${_prime} && x:bv[128] > {1}:bv[128] && y:bv[128] > {1}:bv[128] && x:bv[128] < ${_half} && y:bv[128] < ${_half}")
+set(_closed "ex x:bv[128] ex y:bv[128] (${_values})")
+set(_streams "o1[t]:bv[128] * o2[t]:bv[128] = ${_prime} && o1[t]:bv[128] > {1}:bv[128] && o2[t]:bv[128] > {1}:bv[128] && o1[t]:bv[128] < ${_half} && o2[t]:bv[128] < ${_half}")
 
 # Products of 16-bit values under an until, decided through synthesis
 set(_slow_bv "(((i1[t]:bv[16] = (o2[t-1]:bv[16] + o1[t]:bv[16])) && (o2[t]:bv[16] != i1[t]:bv[16])) U ((i1[t]:bv[16] = o2[t-1]:bv[16]) || ((o2[t]:bv[16] * o1[t]:bv[16]) < (o1[t]:bv[16] + o1[t]:bv[16]))))")
@@ -46,7 +23,7 @@ set(_slow_bv "(((i1[t]:bv[16] = (o2[t-1]:bv[16] + o1[t]:bv[16])) && (o2[t]:bv[16
 # never a verdict, an assignment, a step or UNKNOWN.
 set(_cases
 	"sat|sat ${_values}"
-	"normalize|n ${_normalized}"
+	"normalize|n ${_closed}"
 	"solve|solve ${_values}"
 	"realizable|realizable always (${_streams})"
 	"unrealizable|unrealizable always (${_streams})"
@@ -86,7 +63,7 @@ add_repl_test(global_limits-memory_then_answered
 	"memory limit reached(.|\n)*%[0-9]+: T" NO_TRACE
 	FAIL_REGEX "UNKNOWN" TIMEOUT 60 REQUIRES bv)
 add_repl_test(global_limits-memory_reached_twice
-	"set memory-limit 16. sat ${_values}. n ${_normalized}"
+	"set memory-limit 16. sat ${_values}. solve ${_values}"
 	"memory limit reached(.|\n)*memory limit reached" NO_TRACE
 	FAIL_REGEX "%[0-9]+: |UNKNOWN" TIMEOUT 60 REQUIRES bv)
 # the control commands are exempt
