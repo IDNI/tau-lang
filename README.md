@@ -3168,10 +3168,11 @@ output one rational, never `top`, `bot` or an interval: qlt's own solver
 picks the values, preferring simple ones, and `solve` answers `no solution`
 when no points satisfy the system (`solve {(0, 1)}:qlt x = 0` gives
 `x := { 0 }:qlt`; `solve x:qlt = {[0, 1]}:qlt` has no solution).  A system
-the solver cannot decide (an atom it does not read, a constant with a named
-endpoint, a spent cell budget, a value past the rationals of 64-bit numerator
-and denominator, as in `solve x:qlt > {9223372036854775807}:qlt`) answers
-`UNKNOWN` with the reason, never `no solution`.  Points have
+the solver cannot decide (a constant with a named endpoint, a spent cell
+budget, a value past the rationals of 64-bit numerator and denominator, as in
+`solve x:qlt > {9223372036854775807}:qlt`) answers `UNKNOWN` with the reason,
+never `no solution`.  A function symbol without a definition is an error, as
+for `sat`.  Points have
 no least or greatest choice, so `--min` and `--max` give a point as well.
 No point sits at an end of the order, so `x:qlt != 0` and `x:qlt != 1` fold to
 `T`.  A formula that folds to `T` constrains no variable, in any type: `solve`
