@@ -105,6 +105,27 @@ add_repl_test(ltl_features-forward_reference_with_since_finite
 	"sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
 	"not supported|: F" FAIL_REGEX ": T"
 	ENV TAU_LTL_SEMANTICS=finite)
+# The semantics are those of the command that decides the formula, not
+# those of the line it was read on: a set earlier on the same line, and a
+# set after the formula was stored in the history or in a definition, apply.
+add_repl_test(ltl_features-forward_reference_with_since_finite_same_line
+	"set ltl-semantics finite. sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
+	"not supported|: F" FAIL_REGEX ": T")
+add_repl_test(ltl_features-forward_reference_with_since_finite_stored
+	"(G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0). set ltl-semantics finite. sat %1"
+	"not supported|%2[^:]*: F" FAIL_REGEX ": T")
+add_repl_test(ltl_features-forward_reference_with_since_finite_defined
+	"g() := G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)). set ltl-semantics finite. sat g() && (o2[0]:bv[1] = 0)"
+	"not supported|: F" FAIL_REGEX ": T")
+# the other way round: read over finite traces, decided over infinite ones
+add_repl_test(ltl_features-forward_reference_with_since_stored_finite
+	"(G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0). set ltl-semantics infinite. sat %1"
+	"%2[^:]*: F" FAIL_REGEX "not supported|: T|UNKNOWN|rror"
+	ENV TAU_LTL_SEMANTICS=finite)
+add_repl_test(ltl_features-forward_reference_with_since_defined_finite
+	"g() := G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1)). set ltl-semantics infinite. sat g() && (o2[0]:bv[1] = 0)"
+	": F" FAIL_REGEX "not supported|: T|UNKNOWN|rror"
+	ENV TAU_LTL_SEMANTICS=finite)
 # the [t < 1] that excuses the steps the delay adds is read by the trigger
 # at earlier steps: no warning that it never holds
 add_repl_test(ltl_features-forward_reference_with_trigger_no_dead_constraint
