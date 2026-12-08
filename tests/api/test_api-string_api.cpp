@@ -73,6 +73,16 @@ TEST_SUITE("Tau API - string") {
 
 	// A spec with definitions reads as the Python binding reads it; a
 	// formula without its trailing '.' still reads as before.
+	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is refused") {
+		// Read on its own, the definition would be delayed apart from the
+		// clause that calls it, which would then start a step late and
+		// leave o1[0] free: T where the answer is F.
+		auto r = tau_api::sat("fwd_since_def() := (o2[t+1]:bv[1] = 1) "
+			"S (o3[t]:bv[1] = 1). (always o1[t]:bv[1] = 0 "
+			"&& fwd_since_def()) && (o1[0]:bv[1] = 1).");
+		CHECK(!r.has_value());
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "the decision procedures read a spec with definitions") {
 		const char* unsat_spec = "fd(x) := x'. always od[t] = fd(od[t]).";
 		const char* sat_spec = "fd(x) := x'. always od[t] = fd(id[t]).";

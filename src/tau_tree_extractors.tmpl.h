@@ -1520,14 +1520,17 @@ static tref anchor_at_now(tref part, size_t i, bool statement) {
 	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
 }
 
-// shift_forward_references on one outermost formula. The `always` clauses
-// whose bodies have no temporal operator share one start, the deepest
-// lookback among them, so they are delayed together by the furthest forward
-// reference among them; any other top-level clause is delayed alone, and
-// each statement in it starts at its own lookback. A statement read `delta`
-// steps later starts `delta` steps later, so each keeps its meaning.
+// shift_forward_references on one outermost formula, the body of a
+// definition when `in_definition`. The `always` clauses whose bodies have no
+// temporal operator share one start, the deepest lookback among them, so
+// they are delayed together by the furthest forward reference among them;
+// any other top-level clause is delayed alone, and each statement in it
+// starts at its own lookback. A statement read `delta` steps later starts
+// `delta` steps later, so each keeps its meaning.
 template <NodeType node>
-static result<tref> shift_forward_references_of_wff(tref fm) {
+static result<tref> shift_forward_references_of_wff(tref fm,
+	bool in_definition)
+{
 	using tau = tree<node>;
 	result<tref> r;
 	// the written literals must reach the decision procedures unfolded
@@ -1539,6 +1542,12 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		return j;
 	};
 	if (ahead(fm) == 0) return r.with_value(fm);
+	// A command line leaves a formula that calls a definition as written:
+	// its command shifts it with the calls expanded, so that a clause moves
+	// with the definitions it calls, and sees their since and trigger.
+	if (defer_past_forward_shift
+		&& tau::get(fm).find_top(is<node, tau::ref>))
+		return r.with_value(fm);
 	// without a future operator the formula is one invariant
 	trefs conjuncts = tau::get(fm).find_top(
 		is_future_temporal_quantifier<node>)
@@ -1601,6 +1610,16 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		const bool aw = is_always(c);
 		const int_t delta = aw ? always_ahead : ahead(c);
 		if (delta == 0) continue;
+		// A definition shifted on its own is delayed apart from the
+		// clause that calls it, and the steps it adds to a since or a
+		// trigger would be read inside that clause: it is refused, as it
+		// was. A command line defers it instead (shift_forward_references).
+		if (in_definition && has_past(c))
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported in a definition, other than "
+				"one given at the REPL",
+				{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 		// Over finite traces the delayed clause asks nothing at the steps
 		// the trace may end within, which drops obligations of the steps
 		// before them, such as a since that holds at step 0. A clause with
@@ -1667,9 +1686,17 @@ result<tref> shift_forward_references(tref fm) {
 				"a forward offset [n+k] is not allowed in a recurrence "
 				"relation", {{label::value, truncate_for_message(
 					TAU_TO_STR(o))}});
+	// the bodies of the definitions in fm
+	trefs bodies;
+	for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>))
+		bodies.push_back(tau::get(d).second());
 	subtree_map<node, tref> changes;
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
-		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w));
+		const bool body = std::ranges::find(bodies, w) != bodies.end();
+		// A command line leaves a definition as written: the command
+		// that calls it shifts it with the formula it is expanded in.
+		if (body && defer_past_forward_shift) continue;
+		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w, body));
 		if (s != w) changes[w] = s;
 	}
 	return r.with_value(changes.empty() ? fm
