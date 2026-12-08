@@ -1057,10 +1057,9 @@ inline data_game_bdd_size data_game_bdd_caps() {
 	constexpr size_t default_memo = size_t{1} << 25;
 	if (data_game_test_max_nodes)
 		return { data_game_test_max_nodes, default_memo, false };
-	const uint64_t budget = limits_memory();
-	if (!budget) return { 0, default_memo, false };
-	const uint64_t used = memory_in_use();
-	const uint64_t room = budget > used ? budget - used : 0;
+	if (!limits_memory()) return { 0, default_memo, false };
+	// what the command may still add
+	const uint64_t room = limits_memory_left();
 	const uint64_t nodes = room / 4 * 3 / 48, memo = room / 4 / 48;
 	return { (size_t)std::clamp<uint64_t>(nodes, 1024,
 			data_bdd::max_ids - 1),
@@ -1629,7 +1628,8 @@ struct data_game_solver {
 	std::vector<std::vector<size_t>> preds;
 	std::vector<int> priority, owner;
 	std::vector<size_t> edges;
-	// past it the regions fail, which leaves the game undecided
+	// the deadline of the command: past it the command reaches its time
+	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
 
 	// `rounds` caps the rounds of each attractor (0: no cap) and
@@ -1736,12 +1736,9 @@ struct data_game_solver {
 				if (!dirty[i]) continue;
 				dirty[i] = false;
 				if (r.empty(G[i])) continue;
-				if (deadline && std::chrono::steady_clock::now() >= *deadline) {
-					if constexpr (collects) r.declined = true;
-					r.failed = true;
-					ltl_data_game_timed_out = true;
-					break;
-				}
+				// the deadline is the command's: the command ends
+				if (deadline && std::chrono::steady_clock::now() >= *deadline)
+					reach_limit(limit_kind::time);
 				const bool recorded = moves && owner[i] == 1;
 				std::vector<region> before;
 				if constexpr (collects) {
@@ -3922,8 +3919,7 @@ static result<data_game_verdict> solve_data_game_once(
 		drops.append(std::move(codes.rep));
 		// a table that ran out of nodes at the size the memory limit left
 		// it: that limit is reached
-		if (size.memory_bound && codes.failed && !codes.declined
-			&& !ltl_data_game_timed_out)
+		if (size.memory_bound && codes.failed && !codes.declined)
 			reach_limit(limit_kind::memory);
 	}
 	// codes the BDD cannot hold leave the game to the formulas, and those

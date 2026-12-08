@@ -242,9 +242,10 @@ NB_MODULE(tau, m) {
 			"Seconds one call may take (--time-limit); past them it "
 			"answers that its time limit is reached. 0 = none." },
 		{ "set_memory_limit", &tau_api::set_memory_limit,
-			"Megabytes tau and the processes it runs may hold during "
-			"one call (--memory-limit); past them it answers that its "
-			"memory limit is reached. 0 = none." },
+			"Megabytes one call may add to what tau holds, the "
+			"processes it runs counted whole (--memory-limit); past "
+			"them it answers that its memory limit is reached. "
+			"0 = none." },
 		{ "set_block_max_splits", &tau_api::set_block_max_splits,
 			"Per-block Boole-decomposition split budget in "
 			"anti-prenexing (--block-max-splits); 0 = unlimited." },

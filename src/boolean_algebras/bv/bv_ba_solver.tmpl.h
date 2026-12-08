@@ -706,9 +706,12 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 			: bv_sat_status::unsat;
 	};
 	using namespace std::chrono;
-	// cvc5 in the process stops at no limit of the command
+	// cvc5 in the process stops at no limit of the command, so under one
+	// the question runs in a child, where a child can run
 	const bool unbounded = deadline == steady_clock::time_point::max();
-	if (!bounded || (unbounded && !limits_bound())) return verdict();
+	if (!bounded || (unbounded && (!limits_bound()
+		|| !(bounded_calls_available() || bounded_children_available()))))
+		return verdict();
 	const auto left = unbounded ? INT64_MAX : duration_cast<milliseconds>(
 		deadline - steady_clock::now()).count();
 	bounded_outcome out;
@@ -1022,7 +1025,8 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	// model.
 	if (const auto deadline = bv_question_deadline();
 		(deadline != std::chrono::steady_clock::time_point::max()
-			|| limits_bound())
+			|| (limits_bound() && (bounded_calls_available()
+				|| bounded_children_available())))
 		&& (shared_deadline().has_value() || bv_needs_bound(expr)))
 	{
 		cvc5_solver decider;

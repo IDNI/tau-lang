@@ -203,6 +203,33 @@ bool take_bdd_node_table_exhausted() {
 	return true;
 }
 
+/// Set when the caches could not be emptied after a command a limit
+/// stopped (no memory left to list the live nodes): the next command
+/// empties them before it starts.
+inline bool caches_left_after_limit = false;
+
+/**
+ * @brief Empties the tree caches after a command a limit stopped, and the
+ * budget state the interrupted work left; it throws nothing, since it runs
+ * after the boundary caught the limit.
+ */
+template <NodeType node>
+void clear_after_limit() noexcept {
+	try {
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		tree<node>::clear_caches();
+		caches_left_after_limit = false;
+	} catch (...) { caches_left_after_limit = true; }
+	bdd_node_table_exhausted = false;
+}
+
+/// Empties the caches a stopped command could not, before the next one.
+template <NodeType node>
+void clear_left_after_limit() noexcept {
+	if (caches_left_after_limit) clear_after_limit<node>();
+}
+
 /**
  * @brief Refuses @p f when the store is already at its cap, runs it otherwise.
  *
@@ -254,6 +281,7 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 		r.error(code::runtime_error, messages::bdd_node_table_exhausted);
 		return r;
 	};
+	if (depth == 0) clear_left_after_limit<node>();
 	if (depth == 0 && take_bdd_node_table_exhausted<node>())
 		return exhausted();
 	// what work outside any unit left behind, after a budget ran out, may
@@ -283,29 +311,35 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 		explicit nested(int& counter) : d(counter) { ++d; }
 		~nested() { --d; }
 	};
+	// the limit this call caught; a failed allocation outside a command
+	// (a run) has no limits state to note it in
+	limit_kind caught = limit_kind::none;
 	auto r = [&]() -> R {
 		nested inside(depth);
 		// an inner call leaves the limit to the outermost, or to the one
 		// that opened the command
 		if (depth > 1 && !opened) return f();
 		try { return f(); }
-		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
-		catch (const std::bad_alloc&) {
+		catch (const limit_reached& e) {
+			caught = e.kind;
+			return limit_result<R>(e.kind);
+		} catch (const std::bad_alloc&) {
 			note_memory_exhausted();
+			caught = limit_kind::memory;
 			return limit_result<R>(limit_kind::memory);
 		}
 	}();
+	const limit_kind k = limits_scope::reached() != limit_kind::none
+		? limits_scope::reached() : caught;
+	// The command ends here: what follows is no work of it, and throws no
+	// limit.
+	if (opened) limits_here.reset();
 	if (depth == 0) append_pending_report(r);
 	// A limit reached: what the interrupted work computed may sit in any
 	// cache, and nothing it left half done is an answer.
-	if ((depth == 0 || opened)
-		&& limits_scope::reached() != limit_kind::none)
-	{
-		take_time_budget_exhausted();
-		take_time_budget_report();
-		tree<node>::clear_caches();
-		bdd_node_table_exhausted = false;
-		return limit_result<R>(limits_scope::reached());
+	if ((depth == 0 || opened) && k != limit_kind::none) {
+		clear_after_limit<node>();
+		return limit_result<R>(k);
 	}
 	// A query that passed its time budget left an answer missing, and what
 	// read it computed nothing to trust.
@@ -338,6 +372,7 @@ std::invoke_result_t<F> limited_step(F&& f) {
 	using R = std::invoke_result_t<F>;
 	limits_scope here;
 	if (limits().depth > 1) return f();
+	clear_left_after_limit<node>();
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
 	R r = [&]() -> R {
@@ -348,12 +383,12 @@ std::invoke_result_t<F> limited_step(F&& f) {
 			return limit_result<R>(limit_kind::memory);
 		}
 	}();
-	if (limits_scope::reached() == limit_kind::none) return r;
-	take_time_budget_exhausted();
-	take_time_budget_report();
-	tree<node>::clear_caches();
-	bdd_node_table_exhausted = false;
-	return limit_result<R>(limits_scope::reached());
+	const limit_kind k = limits_scope::reached();
+	if (k == limit_kind::none) return r;
+	// the step ends here: what follows throws no limit
+	here.close();
+	clear_after_limit<node>();
+	return limit_result<R>(k);
 }
 
 } // namespace idni::tau_lang

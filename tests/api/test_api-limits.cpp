@@ -4,10 +4,12 @@
 #include "test_tau_helpers.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <limits>
 #include <set>
 #include <string>
+#include <thread>
 #include <type_traits>
 
 using tau_api = api<node_t>;
@@ -133,6 +135,62 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( tau_api::get_memory_limit() == memory_limit_max );
 		time_limit_param = st;
 		memory_limit_param = sm;
+	}
+
+	// What a command adds counts against its memory limit, never what the
+	// process held before it. A limit reached throws again at each check of
+	// the command, and once its boundary closed it nothing throws.
+	TEST_CASE("the memory limit bounds what a command adds") {
+		static uint64_t tables = 0;
+		add_memory_accountant([] { return tables; });
+		const size_t sm = memory_limit_param;
+		memory_limit_param = 16;
+		const auto measured = [] {
+			std::this_thread::sleep_for(std::chrono::milliseconds(25));
+			check_limits();
+		};
+		tables = uint64_t{ 64 } << 20; // held before the command
+		{
+			limits_scope command;
+			CHECK( limits_scope::reached() == limit_kind::none );
+			CHECK( limits_memory_left() > 0 );
+			CHECK_NOTHROW( measured() );
+			tables += uint64_t{ 32 } << 20;
+			CHECK_THROWS_AS( measured(), limit_reached );
+			CHECK( limits_scope::reached() == limit_kind::memory );
+			CHECK( limits_memory_left() == 0 );
+			CHECK_THROWS_AS( check_limits(), limit_reached );
+			command.close();
+			CHECK_NOTHROW( check_limits() );
+		}
+		// the next command starts from what the process holds then
+		{
+			limits_scope command;
+			CHECK( limits_scope::reached() == limit_kind::none );
+			CHECK_NOTHROW( measured() );
+		}
+		tables = 0;
+		memory_limit_param = sm;
+	}
+
+	// The time a command waits for its user does not count.
+	TEST_CASE("a wait for the user does not count in the time limit") {
+		const size_t st = time_limit_param;
+		time_limit_param = 1;
+		{
+			limits_scope command;
+			const auto before = limits_deadline();
+			REQUIRE( before.has_value() );
+			{
+				limits_pause waiting;
+				std::this_thread::sleep_for(
+					std::chrono::milliseconds(50));
+			}
+			const auto after = limits_deadline();
+			REQUIRE( after.has_value() );
+			CHECK( *after - *before >= std::chrono::milliseconds(50) );
+		}
+		time_limit_param = st;
 	}
 
 	TEST_CASE("ltl algorithm: an unknown word is an error by name") {

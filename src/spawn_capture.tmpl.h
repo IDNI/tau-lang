@@ -284,8 +284,15 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
 			for (;;) {
 				if (!done.wait_for(step)) return;
-				const limit_kind k = command.check(command.memory
-					? windows_private_bytes(proc) : 0);
+				// nothing may leave this thread: a measure that fails
+				// for want of memory reaches the memory limit
+				limit_kind k = limit_kind::none;
+				try {
+					k = command.check(command.memory
+						? windows_private_bytes(proc) : 0);
+				} catch (...) {
+					if (command.memory) k = limit_kind::memory;
+				}
 				if (k != limit_kind::none) {
 					if (TerminateProcess(proc, 128 + 15))
 						stopped_for.store(k);
@@ -303,10 +310,22 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	std::string out;
 	char buf[4096];
 	DWORD got = 0;
-	for (;;) {
-		if (!ReadFile(rd, buf, sizeof(buf), &got, nullptr) || got == 0)
-			break;
-		out.append(buf, buf + got);
+	try {
+		for (;;) {
+			if (!ReadFile(rd, buf, sizeof(buf), &got, nullptr)
+				|| got == 0)
+				break;
+			out.append(buf, buf + got);
+		}
+	} catch (...) {
+		// the output does not fit: the child ends, the watchdog with it
+		TerminateProcess(pi.hProcess, 128 + 15);
+		CloseHandle(rd);
+		done.stop();
+		if (killer.joinable()) killer.join();
+		WaitForSingleObject(pi.hProcess, INFINITE);
+		CloseHandle(pi.hProcess);
+		throw;
 	}
 	CloseHandle(rd);
 
@@ -461,8 +480,15 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
 			for (;;) {
 				if (!done.wait_for(step)) return;
-				const limit_kind k = command.check(command.memory
-					? child_memory_bytes(pid, false) : 0);
+				// nothing may leave this thread: a measure that fails
+				// for want of memory reaches the memory limit
+				limit_kind k = limit_kind::none;
+				try {
+					k = command.check(command.memory
+						? child_memory_bytes(pid, false) : 0);
+				} catch (...) {
+					if (command.memory) k = limit_kind::memory;
+				}
 				if (k != limit_kind::none) { stopped_for.store(k); break; }
 				if (timeout_sec > 0 && clock::now() >= own) {
 					fired.store(true);
@@ -478,12 +504,24 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	// Drain pipe.
 	std::string out;
 	std::array<char, 4096> buf;
-	for (;;) {
-		ssize_t n = ::read(pipefd[0], buf.data(), buf.size());
-		if (n > 0) out.append(buf.data(), buf.data() + n);
-		else if (n == 0) break;
-		else if (errno == EINTR) continue;
-		else break;
+	try {
+		for (;;) {
+			ssize_t n = ::read(pipefd[0], buf.data(), buf.size());
+			if (n > 0) out.append(buf.data(), buf.data() + n);
+			else if (n == 0) break;
+			else if (errno == EINTR) continue;
+			else break;
+		}
+	} catch (...) {
+		// the output does not fit: the child's group ends, the watchdog
+		// stops, and the child is reaped
+		::kill(-pid, SIGKILL);
+		::close(pipefd[0]);
+		done.stop();
+		if (killer.joinable()) killer.join();
+		int st = 0;
+		while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+		throw;
 	}
 	::close(pipefd[0]);
 
