@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include "tau_tree.h"
+#include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "from_parser"
@@ -376,7 +377,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
 		transformed = unnest_nested_always<node>(transformed);
 		transformed = scope_bare_clauses<node>(transformed);
-		TAU_TRY(transformed, shift_forward_references<node>(transformed));
+		{
+			std::optional<defer_past_forward_shift_scope> defer;
+			if (options.defer_past_forward_shift) defer.emplace();
+			TAU_TRY(transformed,
+				shift_forward_references<node>(transformed));
+		}
 
 		//Check for semantic errors in expression
 		TAU_TRY(bool sem_error, has_semantic_error<node>(transformed));

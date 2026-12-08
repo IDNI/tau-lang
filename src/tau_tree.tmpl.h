@@ -384,7 +384,9 @@ tref scope_bare_clauses(tref fm);
  * 0, where a since finds no witness and a trigger asks nothing. Run after
  * scope_bare_clauses. An error for a forward reference in the offsets of a
  * reference, for one in a clause with E over inputs, and over finite traces
- * (ltl_finite_reading) for one in a clause with since or trigger.
+ * (ltl_finite_reading) for one in a clause with since or trigger. For a
+ * command line (defer_past_forward_shift) a formula with such a clause is
+ * returned as written, for its command to shift.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);

@@ -888,8 +888,12 @@ to the steps it read before the rewrite: the steps the delay adds stand for
 steps before step 0, where `S` finds no witness and `T` asks nothing, so
 `G((o1[t+1] = 1) S (o2[t] = 1))` is `G((o1[t] = 1) S (o2[t-1] = 1 && [t >=
 1]))` read from step 1. Over finite traces (`ltl-semantics finite`) such a
-clause is refused, as before. A forward reference in the offsets of a
-recurrence relation is refused.
+clause is refused, as before. The semantics are those in force when a
+command takes the formula, not when its line is read: a `set
+ltl-semantics` earlier on the same line applies, and a formula stored in
+the history or a definition is read under the semantics of the command
+that decides it. A forward reference in the offsets of a recurrence
+relation is refused.
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
