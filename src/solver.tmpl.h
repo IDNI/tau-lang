@@ -2526,8 +2526,8 @@ result<solution<node>> solve(tref form, solver_options options) {
 		return r;
 	if (constant_size_hits == hits) {
 		if (unbuilt_value_hits == unbuilt) return r;
-		// a value of a system with a solution failed its check: a
-		// defect of the solver, not an undecided system. The unsat
+		// a value the solver built failed its check: a defect of the
+		// solver, not an undecided system. The unsat
 		// verdict of r is left out, or a caller would still read it as
 		// no solution.
 		result<solution<node>> out;
