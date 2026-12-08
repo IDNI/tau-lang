@@ -283,6 +283,18 @@ bool user_limit_met(const report& rep) {
 		|| !time_budget_exhausted().empty() || over_tref_budget<node>();
 }
 
+/// The name of a tool the check's program needs that could not be started,
+/// when @p rep says so: a WebAssembly build has no process model, and a tool
+/// missing from PATH fails the same way (spawn_capture's and bounded_child's
+/// code::not_found, which names the program). nullopt otherwise.
+inline std::optional<std::string> tool_not_started(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (n.tag == code::not_found)
+			if (auto name = node_attr_text(rep, n, label::name))
+				return name;
+	return std::nullopt;
+}
+
 } // namespace self_check_detail
 
 /**
@@ -310,7 +322,10 @@ bool user_limit_met(const report& rep) {
  * nothing. A stopped run used to end the check with nothing found, which
  * let a realizable verdict through whose program `run` cannot execute.
  * The check finds nothing only when the run takes every step and violates
- * no clause.
+ * no clause, or when the program needs a tool this build or installation
+ * cannot start (no process model, or the tool missing from PATH): then the
+ * check cannot run here, which shows nothing against the verdict, and it
+ * leaves a warning that names the tool.
  *
  * A build or a step that fails on a time or memory limit the user set
  * (@ref self_check_detail::user_limit_met), or a run that reaches the soft
@@ -363,6 +378,14 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		if (user_limit_met<node>(interp.report())) {
 			r.merge(std::move(interp));
 			return r;
+		}
+		// a tool the program needs that cannot be started here: the
+		// check cannot run, which shows nothing against the verdict
+		if (auto tool = tool_not_started(interp.report())) {
+			r.warning("the self-check did not run: the program of this "
+				"verdict needs " + *tool + ", which cannot be started "
+				"here");
+			return r.with_value(std::nullopt);
 		}
 		self_check_finding not_made{ true, 0,
 			failure_text(interp.report()) };

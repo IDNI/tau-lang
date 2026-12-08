@@ -788,7 +788,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		const auto calls = read_lines(stubs.file("count"));
 		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
 		CHECK_FALSE(rz.has_value());
-		CHECK(report_has_attr(rz.report(), label::timeout));
+		CHECK(report_has_attr(rz.report(), tau_lang::label::timeout));
 		CHECK_FALSE(report_has_code(rz.report(), code::internal_error));
 		CHECK(text.find("contradicts itself") == std::string::npos);
 	}
