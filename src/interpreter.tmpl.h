@@ -727,6 +727,29 @@ interpreter<node>::interpreter(
 	compute_lookback_and_initial();
 }
 
+// Whether `rep`, the report of a failed check, refutes what was checked: it
+// carries an error, and each error it carries has code unsat. A check that
+// gave up (code solver_error), a refusal or an internal error is no
+// refutation.
+inline bool report_refutes(const report& rep) {
+	bool found = false;
+	for (const auto& n : rep.nodes()) {
+		if (!diag::is_error(n.tag)) continue;
+		if (n.tag != code::unsat) return false;
+		found = true;
+	}
+	return found;
+}
+
+// The code of the last error of `rep`, the error of the failed call itself
+// (the errors of its parts come before it); nullopt when it has none.
+inline std::optional<code> last_error_code(const report& rep) {
+	std::optional<code> last;
+	for (const auto& n : rep.nodes())
+		if (diag::is_error(n.tag)) last = n.tag;
+	return last;
+}
+
 // Whether a temporal part of `fm` reads a stream at a fixed step (o1[3]).
 template <NodeType node>
 static bool reads_fixed_step_in_temporal_part(tref fm) {
@@ -912,6 +935,29 @@ result<interpreter<node>>
 				demote);
 		}
 		fails.clear();
+	};
+	// Folds the reports of the rejected clauses into r when no route
+	// executes the spec, as the answer reads them. With `refuted` (the answer
+	// is unsat), the refutations stay errors and the other failures, which
+	// did not decide the answer, become warnings. Without it (no verdict),
+	// the refutations become warnings and the other failures stay errors,
+	// folded last, so that the answer is theirs: no error of code unsat is
+	// then left to read as a refutation.
+	auto fold_failures = [&](bool refuted,
+		std::initializer_list<std::vector<std::pair<tref, report>>*> lists)
+	{
+		std::vector<std::pair<tref, report>> deciding;
+		for (auto* fails : lists) {
+			for (auto& f : *fails) {
+				if (report_refutes(f.second) == refuted)
+					deciding.push_back(std::move(f));
+				else append_rejected_candidate(r, "the specification "
+					"clause has no executable candidate",
+					TAU_TO_STR(f.first), std::move(f.second), true);
+			}
+			fails->clear();
+		}
+		fold_rejected(deciding, false);
 	};
 	// Handle G(phi_A) && G(phi_B) with different BA types:
 	// the normalizer merges them into G(phi_A && phi_B) which breaks on mixed
@@ -1133,7 +1179,20 @@ post_normalization:
 			: ltl_to_safety_formula_full<node>(spec, &data_strategy,
 				counter_route || disjunction_route, &unrealizable);
 		if (!full.has_value()) {
-			fold_rejected(safety_failures, false);
+			// No strategy refutes the spec only when it was shown
+			// unrealizable on the way. Any other failure (a give-up, a
+			// refusal) leaves it undecided: the answer keeps the code of
+			// that failure, never unsat.
+			if (!unrealizable) {
+				const code failed = last_error_code(full.report())
+					.value_or(code::solver_error);
+				fold_failures(false, { &safety_failures });
+				r.merge(std::move(full));
+				return r.with_assert_check_error(failed,
+					"Tau specification is not executable: no strategy "
+					"was synthesised (see `realizable`)");
+			}
+			fold_failures(true, { &safety_failures });
 			r.merge(std::move(full));
 			return r.with_assert_check_error(code::unsat,
 				"Tau specification is not executable: no strategy "
@@ -1156,7 +1215,9 @@ post_normalization:
 		// unrealizable, undecided or not encodable as a safety formula;
 		// `realizable` tells which
 		if (!safety_spec && (counter_route || disjunction_route)) {
-			fold_rejected(safety_failures, false);
+			// This route decides the spec as given: shown unrealizable,
+			// it is refuted, whatever the safety pipeline left undecided.
+			fold_failures(unrealizable, { &safety_failures });
 			if (unrealizable) return r.with_assert_check_error(
 				code::unsat, "Tau specification is unsat");
 			return r.with_assert_check_error(code::solver_error,
@@ -1165,14 +1226,16 @@ post_normalization:
 				"be executed");
 		}
 		if (!safety_spec && unrealizable) {
-			fold_rejected(safety_failures, false);
+			fold_failures(true, { &safety_failures });
 			return r.with_assert_check_error(code::unsat,
 				"Tau specification is not executable: it is "
 				"unrealizable, no choice of output values keeps "
 				"it for all inputs");
 		}
+		// not shown unrealizable: no verdict
 		if (!safety_spec) {
-			return r.with_assert_check_error(code::unsat,
+			fold_failures(false, { &safety_failures });
+			return r.with_assert_check_error(code::solver_error,
 				"Tau specification is not executable: no strategy "
 				"was synthesised (see `realizable`)");
 		}
@@ -1195,21 +1258,43 @@ post_normalization:
 		auto spec_partition = create_spec_partition(clause, output_partition);
 		std::vector<htrefs> ubt_ctn;
 		bool executable = true;
+		// A part whose check failed without refuting it (it gave up at a
+		// limit, say) does not end the search for a part that refutes the
+		// clause: the parts come in an order the names of the streams
+		// decide, and whether the clause is refuted must not depend on
+		// them. The report of the first such part stands for the clause,
+		// unless another part refutes it.
+		std::optional<report> unrefuted_part;
 		for (auto& [spec_part, out_rep] : spec_partition) {
 			tref clause_t = spec_part->get();
 			auto ubd_ctn_part = get_executable_spec(clause_t);
 			if (!ubd_ctn_part.has_value()) {
+				executable = false;
+				if (!report_refutes(ubd_ctn_part.report())) {
+					LOG_DEBUG << "Clause part not refuted, the other "
+						"parts are checked for a refutation: "
+						<< LOG_FM(clause_t);
+					if (!unrefuted_part) unrefuted_part.emplace(
+						std::move(ubd_ctn_part).report());
+					continue;
+				}
 				// Need to try next clause
 				LOG_DEBUG << "Clause rejected, its part has no executable "
 					"spec: " << LOG_FM(clause_t);
 				clause_failures.emplace_back(clause,
 					std::move(ubd_ctn_part).report());
-				executable = false; break;
+				unrefuted_part.reset();
+				break;
 			}
+			// the clause is not executed: a later part is checked only
+			// for a refutation
+			if (!executable) continue;
 			tref part = ubd_ctn_part.value();
 			r.merge(std::move(ubd_ctn_part));
 			ubt_ctn.push_back({ tree<node>::geth(part) });
 		}
+		if (unrefuted_part)
+			clause_failures.emplace_back(clause, std::move(*unrefuted_part));
 		if (!executable) continue;
 		// All parts of spec are realizable; each starts with a single
 		// alternative (I1).
@@ -1300,6 +1385,22 @@ post_normalization:
 		counter_route = true;
 		spec = spec_as_given;
 		goto post_normalization;
+	}
+	// The spec is unsat only when every clause was refuted, and so was each
+	// one of the route tried before. A clause whose check gave up at a
+	// limit, or failed otherwise, leaves the spec undecided: the answer is
+	// then that failure, whose own error comes last.
+	auto refuted = [](const std::vector<std::pair<tref, report>>& fails) {
+		return std::ranges::all_of(fails, [](const auto& f) {
+			return report_refutes(f.second); });
+	};
+	if (!refuted(safety_failures) || !refuted(clause_failures)) {
+		LOG_DEBUG << "No clause of the spec is executable, and not every "
+			"clause was refuted: no verdict";
+		fold_failures(false, { &safety_failures, &clause_failures });
+		if (r.has_error()) return r;
+		return r.with_assert_check_error(code::internal_error,
+			"a clause of the specification was rejected without a reason");
 	}
 	// Given specification is not realizable
 	LOG_DEBUG << "No clause of the spec is executable: the spec is unsat";
@@ -3147,9 +3248,12 @@ result<tref> interpreter<node>::get_executable_spec(
 	tref executable;
 	{
 		auto sc = r.open("transform_to_execution");
+		// The code below is given only to a malformed answer (no value
+		// and no error), which refutes nothing: a refutation is the
+		// value F (below).
 		TAU_TRY_OR(executable,
 			transform_to_execution<node>(clause, start_time, true),
-			code::unsat, "Specification part could not be "
+			code::internal_error, "Specification part could not be "
 			"transformed to an executable form");
 	}
 	LOG_DEBUG << "Executable form of the part (transform_to_execution): "
@@ -3185,8 +3289,11 @@ result<tref> interpreter<node>::get_executable_spec(
 			.mode = solver_mode::general
 		};
 		auto sc = r.open("solve_uninterpreted_constants");
+		// solve gives code unsat itself when no model exists; the code
+		// below is given only to a malformed answer, which refutes nothing
 		TAU_TRY_OR(auto model, solve<node>(constraints, options),
-			code::unsat, "No model for the part's uninterpreted constants");
+			code::internal_error,
+			"No model for the part's uninterpreted constants");
 
 		LOG_INFO << "Tau specification part " << tau::get(clause) << " is executed setting ";
 		for (const auto& [uc, v] : model)
