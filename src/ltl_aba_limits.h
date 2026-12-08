@@ -757,6 +757,9 @@ inline constexpr size_t ltl_split_verdict_above = 8;
 inline thread_local bool ltl_verdict_was_split = false;
 inline thread_local bool ltl_run_by_parts = false;
 
+/// Set when the GR(1) engine gave the last realizability verdict.
+inline thread_local bool gr1_verdict_was_native = false;
+
 /// Set while the self-check builds the interpreter of the run it checks.
 inline thread_local bool ltl_self_check_building = false;
 /// Set when that build met a game above ltl-self-check-max-game-states.

@@ -1749,6 +1749,7 @@ result<bool> api<node>::realizable(tref fm) {
 		// it through r below, same as any other error.
 		TAU_TRY(tref target, realizability_target_of(fm));
 		ltl_verdict_was_split = false;
+		gr1_verdict_was_native = false;
 		// the self-check plays the strategy of the verdict's data game
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
@@ -1765,7 +1766,13 @@ result<bool> api<node>::realizable(tref fm) {
 		auto checked = [&](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
 			if (!v) return std::move(r);
-			if (*v && ltl_self_check_steps() && !ltl_finite_semantics()) {
+			// the GR(1) engine has no strategy to play yet
+			if (*v && gr1_verdict_was_native)
+				r.report().count("self_check_native_skipped",
+					(size_t) 1);
+			else if (*v && ltl_self_check_steps()
+				&& !ltl_finite_semantics())
+			{
 				// The scope closes before any return: a report leaving
 				// with r must hold no open scope.
 				auto sc = r.open("self-check");

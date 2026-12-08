@@ -825,6 +825,23 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return r.with_value(*sat_opt);
 	}
 
+	// A GR(1) shape is decided by the Tau fixpoints where the game route
+	// would call ltlsynt; under gr1-route=auto a failure falls back to it.
+	{
+		auto native = decide_gr1<node>(fm, start_time, output);
+		if (!native.has_value() && gr1_route_param != "native")
+			append_rejected_candidate(r, "the GR(1) fixpoints gave no "
+				"verdict", TAU_TO_STR(fm), std::move(native).report());
+		else {
+			auto v = r.merge_take(std::move(native));
+			if (!v) return r;
+			if (*v) {
+				gr1_verdict_was_native = true;
+				return r.with_value(**v);
+			}
+		}
+	}
+
 	ltl_verdict_scope verdict_scope;
 	auto unrealizable = [&](const char* how) {
 		if (auto why = ltl_verdict_unknown_cause()) {

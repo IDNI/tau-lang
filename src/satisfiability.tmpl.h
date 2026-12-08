@@ -195,10 +195,10 @@ result<tref> transform_io_var(tref io_var, int_t time_point) {
 
 /**
  * @internal
- * @brief The shared body of `existentially_quantify_output_streams`
- * (@p outputs true: `ex` over the output streams) and
- * `universally_quantify_input_streams` (@p outputs false: `all` over the
- * input streams).
+ * @brief The shared body of the stream quantifiers: @p existential `ex`
+ * (otherwise `all`) over the output (@p outputs true) or the input streams
+ * at @p time_point. `quantify_streams_at` gives each direction its own
+ * quantifier, as a step takes them.
  * @endinternal
  */
 template <NodeType node, bool outputs, bool existential>
@@ -3359,4 +3359,7 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
  */
 
 } // namespace idni::tau_lang
+
+#include "gr1_shape.tmpl.h"
+#include "gr1_fixpoint.tmpl.h"
 
