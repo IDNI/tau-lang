@@ -548,6 +548,19 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	return r.with_value((*found)->message());
 }
 
+/// Whether a T of @p fm is checked (@ref checked_realizable_verdict): the
+/// check is on (`ltl-self-check-steps`), traces are infinite, and @p fm
+/// reads a stream, which a program runs.
+template <NodeType node>
+bool self_check_applies(tref fm) {
+	using tau = tree<node>;
+	if (!fm || !ltl_self_check_steps() || ltl_finite_semantics())
+		return false;
+	// a stream may also be read inside a definition
+	return tau::get(fm).find_top(is_child<node, tau::io_var>)
+		|| tau::get(fm).find_top(is<node, tau::ref>);
+}
+
 /**
  * @brief @p verdict, an answer to "is @p fm realizable?", checked when it is
  * T: @ref ltl_self_check_finding runs the program `run` makes of
@@ -570,13 +583,8 @@ template <NodeType node>
 result<bool> checked_realizable_verdict(tref program, tref fm,
 	result<bool>&& verdict)
 {
-	using tau = tree<node>;
-	if (!verdict.has_value() || !verdict.value() || !fm
-		|| !ltl_self_check_steps() || ltl_finite_semantics())
-			return std::move(verdict);
-	// a stream may also be read inside a definition
-	if (!tau::get(fm).find_top(is_child<node, tau::io_var>)
-		&& !tau::get(fm).find_top(is<node, tau::ref>))
+	if (!verdict.has_value() || !verdict.value()
+		|| !self_check_applies<node>(fm))
 			return std::move(verdict);
 	result<bool> r;
 	r.merge(std::move(verdict));
