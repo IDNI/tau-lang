@@ -110,19 +110,27 @@ def test_tref_budget_refuses_a_call():
 	assert not refused and refused.report.has_error, repr(refused)
 	assert verdict(tau.sat(SPEC)) is True
 
-# A call past its memory limit answers that limit, and the next call, under
-# no limit, answers as before: a process of tau holds more than 1 MB, so the
-# call answers at once.
+# Seventeen 4-bit outputs that must all differ: sixteen values for seventeen
+# streams. No solver refutes this in a reasonable time, and the search grows
+# by many megabytes a second, so a call past 16 MB answers that limit. The
+# next call, under the same limit, answers as before.
+PIGEONS = "always (" + " && ".join(
+	f"o{i}[t]:bv[4] != o{j}[t]:bv[4]"
+	for i in range(1, 18) for j in range(i + 1, 18)) + ")."
+
 def test_memory_limit_is_answered():
-	tau.set_memory_limit(1)
+	tau.set_memory_limit(16)
 	try:
-		r = tau.sat(SPEC)
+		r = tau.sat(PIGEONS)
+		after = tau.sat(SPEC)
 	finally:
 		tau.set_memory_limit(0)
 	assert not r, f"a verdict: {r.value!r}"
 	assert any("memory limit reached" in e for e in r.report.errors), \
 		r.report.errors
-	assert verdict(tau.sat(SPEC)) is True
+	assert not any("UNKNOWN" in e for e in r.report.errors), \
+		r.report.errors
+	assert verdict(after) is True
 
 # The options the two limits replace are gone, as unknown options.
 def test_removed_options_are_unknown():
