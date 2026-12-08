@@ -76,6 +76,16 @@ add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
 	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=16)
+# Past its node bound the game over codes is left to the formula regions, a
+# choice of route and never an end: the formula regions decide the same F,
+# with no UNKNOWN and no limit (a node table of one node, a hook of the
+# tests, stands for the bound of 2^23 nodes, or the smaller one a memory
+# limit leaves)
+add_repl_test(ltl_data_game-node_bound_falls_back_to_formulas
+	"realizable (always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)"
+	"UNREALIZABLE \\(data game\\)(.|\n)*%[0-9]+: F" NO_TRACE
+	FAIL_REGEX "UNKNOWN|limit reached" REQUIRES ltlsynt bv
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
 # An sbf stream read only against constants takes the classes of the
 # comparisons as codes: o1 meets its goal below X at step 0, and o2 is Y
