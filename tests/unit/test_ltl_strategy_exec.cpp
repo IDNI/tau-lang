@@ -536,6 +536,40 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(count_of(r.report(), "data_games_reused") == 1);
 	}
 
+	// With bv-widening an output equated with a sum keeps the low bits of
+	// the exact sum (README, "Exact (widened) arithmetic mode"). The check
+	// reads the clause on a step as the decision does: with both inputs at
+	// 255, o1 = 254 keeps it and o1 = 253 violates it.
+	TEST_CASE("[EXEC-SC-04] the check reads a widened clause as the "
+		"decision does")
+	{
+		using namespace self_check_detail;
+		auto clause = api<node_t>::get_formula(
+			"o1[t]:bv[8] = i1[t]:bv[8] + i2[t]:bv[8]");
+		REQUIRE(clause.has_value());
+		auto value = [](const char* v) {
+			auto c = api<node_t>::geth_term(v);
+			REQUIRE(c.has_value());
+			return c.value();
+		};
+		auto read = [&](const char* o1) {
+			trace<node_t> tr;
+			tr.length = 1;
+			tr.values[{ "o1", 0 }] = value(o1);
+			tr.values[{ "i1", 0 }] = value("{255}:bv[8]");
+			tr.values[{ "i2", 0 }] = value("{255}:bv[8]");
+			eval_memo memo;
+			struct widening_on {
+				bool prev = bv_widening;
+				widening_on() { bv_widening = true; }
+				~widening_on() { bv_widening = prev; }
+			} on;
+			return eval<node_t>(clause.value(), 0, tr, memo);
+		};
+		CHECK(read("{254}:bv[8]") == tv::t);
+		CHECK(read("{253}:bv[8]") == tv::f);
+	}
+
 	TEST_CASE("[EXEC-SC-02] without the self-check no game is kept"
 		* doctest::skip(!ltlsynt_available()))
 	{

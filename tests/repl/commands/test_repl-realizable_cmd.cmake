@@ -1065,6 +1065,22 @@ add_repl_test(realizable_cmd-data_game_many_props
 add_repl_test(realizable_cmd-sbf_decode_atom_decided_by_earlier_values
 	"realizable G (F (((o1[t]:sbf | i1[t]:sbf) & (o2[t]:sbf)') != ((o1[t]:sbf)' | o2[t]:sbf)))"
 	": T" FAIL_REGEX "Segmentation|Aborted|core dumped|Error" REQUIRES ltlsynt)
+
+# With bv-widening an output equated with arithmetic keeps the low bits of the
+# exact value (README, "Exact (widened) arithmetic mode"). The self-check
+# reads each clause on the run as the decision does: both inputs at 255 make
+# o1 254 for the sum, 1 for the product and 254 for the shift by 1, and each
+# keeps its clause. The sometimes clause takes the verdict to the LTL
+# pipeline, whose T the check reads.
+add_repl_test(realizable_cmd-self_check_widened_sum
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] + i2[t]:bv[8] && sometimes o2[t]:bv[1] = 1"
+	": T" FAIL_REGEX "UNKNOWN|violates|Error" FLAGS --bv-widening REQUIRES ltlsynt bv)
+add_repl_test(realizable_cmd-self_check_widened_product
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] * i2[t]:bv[8] && sometimes o2[t]:bv[1] = 1"
+	": T" FAIL_REGEX "UNKNOWN|violates|Error" FLAGS --bv-widening REQUIRES ltlsynt bv)
+add_repl_test(realizable_cmd-self_check_widened_shift_by_constant
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] << {1}:bv[8] && sometimes o2[t]:bv[1] = 1"
+	": T" FAIL_REGEX "UNKNOWN|violates|Error" FLAGS --bv-widening REQUIRES ltlsynt bv)
 # An uninterpreted constant is one value for the whole run, chosen before
 # the first input (README "Parameters"). Under a liveness part the game
 # chose it anew at every step, and these were answered T.
