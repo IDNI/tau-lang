@@ -83,7 +83,7 @@ add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 # limit leaves)
 add_repl_test(ltl_data_game-node_bound_falls_back_to_formulas
 	"realizable (always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)"
-	"UNREALIZABLE \\(data game\\)(.|\n)*%[0-9]+: F" NO_TRACE
+	"UNREALIZABLE \\(data game\\).*%[0-9]+: F" NO_TRACE
 	FAIL_REGEX "UNKNOWN|limit reached" REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
