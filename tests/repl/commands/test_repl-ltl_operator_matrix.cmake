@@ -171,7 +171,7 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 	set(_slow "${CMAKE_CURRENT_BINARY_DIR}/slow_ltlsynt")
 	file(WRITE "${_slow}/ltlsynt"
 		"#!/bin/sh\n"
-		"case \"$1\" in --version) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
+		"case \"$1\" in --version|-f) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
 		"sleep 30\n")
 	file(CHMOD "${_slow}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
 		OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)

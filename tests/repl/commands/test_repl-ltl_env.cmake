@@ -41,14 +41,17 @@ add_repl_test(ltl_env-witness
 	"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\n(  p[0-9]+ := [^\n]+\n)*HOA: v1\nStates: 1\nStart: 0\n[^\n]+\n[^\n]+\n[^\n]+\n[^\n]+\ncontrollable-AP: 0\n--BODY--\nState: 0\n\\[!0\\] 0\n--END--"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_WITNESS=1 REQUIRES ltlsynt)
 
-# An ltlsynt older than Spot 2.16 decides the verdict but refuses the
-# --semantics=Moore of the counter-strategy game: ltl-witness and explain
-# say why there is no counter-strategy instead of printing nothing.
+# An ltlsynt that decides the verdict but refuses the --semantics=Moore of
+# the counter-strategy game: ltl-witness and explain say why there is no
+# counter-strategy instead of printing nothing. The probes tau makes before
+# it trusts an ltlsynt (only they pass -f) go to the real one, as they do
+# in the fakes below.
 if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 	set(_old "${CMAKE_CURRENT_BINARY_DIR}/old_ltlsynt")
 	file(WRITE "${_old}/ltlsynt"
 		"#!/bin/sh\n"
 		"case \"$1\" in --version) echo 'ltlsynt (spot) 2.15.1'; exit 0;; esac\n"
+		"case \"$1\" in -f) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
 		"for a in \"$@\"; do case \"$a\" in --semantics=Moore)\n"
 		"\techo 'ltlsynt: Moore semantics are not supported yet' >&2; exit 2;;\n"
 		"esac; done\n"
@@ -78,6 +81,7 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 		set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${_fake}_dual_ltlsynt")
 		file(WRITE "${_dir}/ltlsynt"
 			"#!/bin/sh\n"
+			"case \"$1\" in -f) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
 			"for a in \"$@\"; do case \"$a\" in --semantics=Moore)\n"
 			"${_moore}"
 			"esac; done\n"
@@ -130,15 +134,14 @@ add_repl_test(ltl_env-decompose_set_get
 add_env_error_test(ltl_env-decompose_garbage_is_an_error
 	TAU_LTL_DECOMPOSE=maybe)
 
-# A game is cached with the caps it was parsed under: after the state cap
-# is lowered below the states of this arena, the cached game is not served
-# and the data game refuses the arena. The formula needs the data game: one
+# ltl-hoa-max-states decides nothing: below the states of this arena, the
+# data game still reads it and decides. The formula needs the data game: one
 # whose propositions are independent, such as F (o1[t] = 0), is decided by
 # its abstraction and builds no game.
-add_repl_test(ltl_env-game_cache_follows_hoa_state_cap
+add_repl_test(ltl_env-hoa_state_cap_decides_nothing
 	"realizable G F (o1[t] = i1[t]). set ltl-hoa-max-states 1. realizable G F (o1[t] = i1[t])."
-	"REALIZABLE \\(data game\\).*ltl-hoa-max-states: *1.*malformed state count"
-	NO_TRACE FAIL_REGEX "ltl-hoa-max-states: *1[^[]*\\[ltl_aba\\] REALIZABLE \\(data game\\)"
+	"REALIZABLE \\(data game\\).*ltl-hoa-max-states: *1.*\\[ltl_aba\\] REALIZABLE \\(data game\\)"
+	NO_TRACE FAIL_REGEX "malformed state count|UNKNOWN"
 	REQUIRES ltlsynt)
 
 # TAU_LTL_TIMEOUT garbage is an error.

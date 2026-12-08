@@ -382,7 +382,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 {
 	result<bool> r;
 	auto backend_failed = [&]() -> result<bool> {
-		return r.with_error(code::solver_error,
+		return close_without_verdict(r,
 			messages::unknown_realizability_no_verdict);
 	};
 
@@ -706,7 +706,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// callers -- it brands every undecided exit UNKNOWN itself rather than
 	// leaving it to whichever caller happens to print the report.
 	auto backend_failed = [&]() -> result<bool> {
-		return r.with_error(code::solver_error,
+		return close_without_verdict(r,
 			messages::unknown_realizability_no_verdict);
 	};
 
@@ -1614,7 +1614,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 			: is_tau_formula_sat<node>(fm, 0, false);
 		if (!sat_r.has_value()) {
 			r.merge(std::move(sat_r));
-			return r.with_error(code::solver_error,
+			return close_without_verdict(r,
 				messages::unknown_realizability_no_verdict);
 		}
 		bool sat = sat_r.value();
@@ -1636,7 +1636,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 			: is_ltl_aba_realizable<node>(fm, 0, false);
 		if (!real.has_value()) {
 			r.merge(std::move(real));
-			return r.with_error(code::solver_error,
+			return close_without_verdict(r,
 				messages::unknown_realizability_no_verdict);
 		}
 		bool realizable = real.value();
@@ -1697,7 +1697,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 			return verdict();
 		}
 		r.merge(std::move(maybe_r));
-		return r.with_error(code::solver_error,
+		return close_without_verdict(r,
 			messages::unknown_realizability_timed_out);
 	}
 	maybe = std::move(maybe_r.value());

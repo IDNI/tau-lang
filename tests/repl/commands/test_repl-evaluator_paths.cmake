@@ -140,20 +140,27 @@ add_repl_test(evaluator_paths-subst_duplicate_pattern_uninferred_input
 	"Duplicate match pattern in substitution \\(value=a\\).*Type inference failed"
 	NO_FAIL_REGEX)
 
-# `valid` of a full-LTL formula is UNKNOWN when ltlsynt gives no verdict.
+# `valid` of a full-LTL formula is an internal error, never UNKNOWN, when
+# ltlsynt gives no verdict. The stub is a shell script, which tau.exe and a
+# wasm module cannot start: there it is missing, a configuration error.
+if(WIN32 OR EMSCRIPTEN)
+	set(_stub_no_verdict "configuration error: a tool the decision runs")
+else()
+	set(_stub_no_verdict "internal error: a step of the decision failed")
+endif()
 add_raw_repl_test(evaluator_paths-valid_full_ltl_without_verdict
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
-	"UNKNOWN: validity of this full-LTL formula could not be decided"
-	FAIL_REGEX "Aborted|core dumped")
+	"${_stub_no_verdict}"
+	FAIL_REGEX "UNKNOWN|Aborted|core dumped")
 
 # A tool missing from PATH runs from the spot-bin directory, where the
-# failing stub makes the verdict UNKNOWN; a tool on PATH that cannot be
-# executed is a failed spawn, never a verdict.
+# failing stub gives no verdict, an internal error; a tool on PATH that
+# cannot be executed is not found, a configuration error, never a verdict.
 if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(evaluator_paths-ltlsynt_from_spot_bin
 		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
-		"UNKNOWN: the synthesis backend failed"
-		FAIL_REGEX ": T|Aborted|core dumped")
+		"${_stub_no_verdict}"
+		FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped")
 	# spot-bin comes before PATH: the failing stub on PATH is not run
 	if(TAU_SPOT_BIN AND NOT WIN32)
 		add_raw_repl_test(evaluator_paths-spot_bin_before_path
@@ -163,8 +170,8 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	endif()
 	add_raw_repl_test(evaluator_paths-ltlsynt_not_executable
 		"d=$(mktemp -d) && printf '#!/bin/sh\\nexit 0\\n' > $d/ltlsynt && chmod 644 $d/ltlsynt && TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=$d ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\"; r=$?; rm -rf $d; exit $r"
-		"UNKNOWN: the synthesis backend failed"
-		FAIL_REGEX ": T|Aborted|core dumped" REQUIRES hostfs)
+		"configuration error: ltlsynt is neither in spot-bin"
+		FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped" REQUIRES hostfs)
 endif()
 
 # A spec path naming a directory cannot be read, by `tau <spec>` and by

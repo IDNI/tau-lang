@@ -93,10 +93,13 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// output carrying neither a REALIZABLE nor an UNREALIZABLE line -- and
 /// must never be read as a definitive UNREALIZABLE. `timeout_sec <= 0`
 /// disables the watchdog. The formula goes to ltlsynt through a temporary
-/// file. When `opts.algo` is empty and ltlsynt exits with an error code
-/// (its default construction, lar, can need more acceptance sets than Spot
-/// allows), the formula is asked again with `--algo=acd`, then
-/// `--algo=sd`; a call the watchdog killed is not repeated.
+/// file. When the construction asked (`opts.algo`, empty for lar, the
+/// default) gives up on the formula because it needs more acceptance sets
+/// than Spot allows, which ltlsynt says on stderr, the formula is asked
+/// again with `--algo=acd`, then `--algo=ps`, then `--algo=ds`, and the
+/// first verdict is the answer, with a warning when the construction was
+/// asked for; when every construction gives up, the call is an internal
+/// error. Any other failure is not asked again.
 ///
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty).
@@ -123,7 +126,9 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// passed as `--algo=`. The game is printed with `--polarity=no`,
 /// `--decompose=no`, `--global-equivalence=no` and `--bypass=no`, so it is
 /// the single, unsimplified arena over every proposition, with the exact
-/// letter language of the formula.
+/// letter language of the formula. A construction that gives up on the
+/// formula for want of acceptance sets is replaced as in `synthesize`, with
+/// a warning.
 result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
