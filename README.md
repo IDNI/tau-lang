@@ -111,10 +111,14 @@ All features discussed below in this readme are available but can have performan
 Currently, we automatically build the following binaries packages (AMD64 and
 ARM64 architectures):
 
-* deb (Debian/Ubuntu): [tau-0.8.5_amd64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5_amd64.deb), [tau-0.8.5_arm64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5_arm64.deb);
-  SDK: [tau-sdk_0.8.5_amd64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-sdk_0.8.5_amd64.deb), [tau-sdk_0.8.5_arm64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-sdk_0.8.5_arm64.deb)
-* rpm (Fedora): [tau-0.8.5.x86_64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5.x86_64.rpm), [tau-0.8.5.aarch64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5.aarch64.rpm);
-  SDK: [tau-sdk-0.8.5.x86_64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-sdk-0.8.5.x86_64.rpm), [tau-sdk-0.8.5.aarch64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-sdk-0.8.5.aarch64.rpm)
+* deb (Debian/Ubuntu): [tau-0.8.6_amd64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6_amd64.deb), [tau-0.8.6_arm64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6_arm64.deb);
+  SDK: [tau-sdk_0.8.6_amd64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-sdk_0.8.6_amd64.deb), [tau-sdk_0.8.6_arm64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-sdk_0.8.6_arm64.deb)
+* rpm (Fedora): [tau-0.8.6.x86_64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6.x86_64.rpm), [tau-0.8.6.aarch64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6.aarch64.rpm);
+  SDK: [tau-sdk-0.8.6.x86_64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-sdk-0.8.6.x86_64.rpm), [tau-sdk-0.8.6.aarch64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-sdk-0.8.6.aarch64.rpm)
+* GCC family, deb: [tau-gcc-0.8.6_amd64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-gcc-0.8.6_amd64.deb), [tau-gcc-0.8.6_arm64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-gcc-0.8.6_arm64.deb);
+  SDK: [tau-sdk-gcc_0.8.6_amd64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-sdk-gcc_0.8.6_amd64.deb), [tau-sdk-gcc_0.8.6_arm64.deb](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-sdk-gcc_0.8.6_arm64.deb)
+* GCC family, rpm: [tau-gcc-0.8.6.x86_64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-gcc-0.8.6.x86_64.rpm), [tau-gcc-0.8.6.aarch64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-gcc-0.8.6.aarch64.rpm);
+  SDK: [tau-sdk-gcc-0.8.6.x86_64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-sdk-gcc-0.8.6.x86_64.rpm), [tau-sdk-gcc-0.8.6.aarch64.rpm](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-sdk-gcc-0.8.6.aarch64.rpm)
 
 - `tau` runs and interprets specs.
 - `tau-sdk` compiles native specs into programs and links against Tau.
@@ -147,10 +151,10 @@ The executable is installed in `/usr/bin/tau`.
 For windows, we provide a convenient installer that includes the tau executable
 and also a zip file:
 
-* Installer: [tau-0.8.5-windows-x86_64-msvc.exe](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5-windows-x86_64-msvc.exe) (x86_64),
-  [tau-0.8.5-windows-arm64-msvc.exe](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5-windows-arm64-msvc.exe) (arm64)
-* Zip file: [tau-0.8.5-windows-x86_64-msvc.zip](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5-windows-x86_64-msvc.zip) (x86_64),
-  [tau-0.8.5-windows-arm64-msvc.zip](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5-windows-arm64-msvc.zip) (arm64)
+* Installer: [tau-0.8.6-windows-x86_64-msvc.exe](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6-windows-x86_64-msvc.exe) (x86_64),
+  [tau-0.8.6-windows-arm64-msvc.exe](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6-windows-arm64-msvc.exe) (arm64)
+* Zip file: [tau-0.8.6-windows-x86_64-msvc.zip](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6-windows-x86_64-msvc.zip) (x86_64),
+  [tau-0.8.6-windows-arm64-msvc.zip](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6-windows-arm64-msvc.zip) (arm64)
 
 To build the installer (NSIS) and the zip archive yourself, on a Windows machine
 with the Visual Studio build tools, use `./dev preset release-msvc-packages` and
@@ -165,20 +169,21 @@ and `./dev preset release-w64-packages-zip`.
 For Apple Silicon (arm64) and Intel (x86_64) Macs, we provide a `.dmg`
 installer and a `.zip` archive:
 
-* Installer: [tau-0.8.5-darwin-arm64.dmg](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5-darwin-arm64.dmg) (arm64),
-  [tau-0.8.5-darwin-x86_64.dmg](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5-darwin-x86_64.dmg) (x86_64)
-* Zip file: [tau-0.8.5-darwin-arm64-MacOSFiles.zip](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5-darwin-arm64-MacOSFiles.zip) (arm64),
-  [tau-0.8.5-darwin-x86_64-MacOSFiles.zip](https://github.com/IDNI/tau-lang/releases/download/v0.8.5/tau-0.8.5-darwin-x86_64-MacOSFiles.zip) (x86_64)
+* Installer: [tau-0.8.6-darwin-arm64.dmg](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6-darwin-arm64.dmg) (arm64),
+  [tau-0.8.6-darwin-x86_64.dmg](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6-darwin-x86_64.dmg) (x86_64)
+* Zip file: [tau-0.8.6-darwin-arm64-MacOSFiles.zip](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6-darwin-arm64-MacOSFiles.zip) (arm64),
+  [tau-0.8.6-darwin-x86_64-MacOSFiles.zip](https://github.com/IDNI/tau-lang/releases/download/v0.8.6/tau-0.8.6-darwin-x86_64-MacOSFiles.zip) (x86_64)
 
 To build the packages yourself, use `./dev preset release-packages-macos`.
 
 ## **Python wheels, nightly builds and sources**
 
-Every release also publishes the Python module as a wheel for CPython 3.14,
-`tau_nanobind-<version>-cp314-cp314-<platform>.whl`, for Linux x86_64 and
+Every release also publishes the Python module as wheels for CPython 3.14
+and 3.15, `tau_nanobind-<version>-cp314-cp314-<platform>.whl` and
+`tau_nanobind-<version>-cp315-cp315-<platform>.whl`, for Linux x86_64 and
 arm64 (`manylinux`), macOS arm64 and x86_64, and Windows x86_64 and arm64.
-Install the one for your platform with `pip install <wheel>`; it bundles the
-libraries the module needs.
+Install the one for your Python version and platform with `pip install <wheel>`;
+it bundles the libraries the module needs.
 
 Each night the head of `devel`, unless an earlier night has already packaged
 it, is built into a draft prerelease `nightly-<date>`, with the same packages
@@ -534,7 +539,7 @@ options.
 ---
 
 To start using the Tau Language, download the latest release from the
-[GitHub page](https://github.com/IDNI/tau-lang/releases/tag/v0.8.5). Once
+[GitHub page](https://github.com/IDNI/tau-lang/releases/tag/v0.8.6). Once
 you have downloaded and installed the executable (see the Section
 [Installing the Tau Framework](#installing-the-tau-language-framework)), you can run
 it from the command line by typing `tau`.
@@ -5280,10 +5285,12 @@ The Tau Language has been developed by the following authors:
 
 # **Contributors**
 
-Thank you to everyone who has improved Tau through a pull request or through code shared in an issue:
+Thank you to everyone who has improved Tau through a pull request, or through an issue that diagnosed a problem or proposed its solution (see [CONTRIBUTIONS.md](CONTRIBUTIONS.md)):
 
 - [andrei-idni](https://github.com/andrei-idni)
 - [David Andel](https://github.com/madsurgeon)
+- [etoneretoner-cmd](https://github.com/etoneretoner-cmd)
+- [gmikeyg](https://github.com/gmikeyg)
 - [Jme-Tau](https://github.com/Jme-Tau)
 - [LEARNTAU](https://github.com/LEARNTAU)
 - [m4nki](https://github.com/m4nki)
@@ -5291,3 +5298,4 @@ Thank you to everyone who has improved Tau through a pull request or through cod
 - [pt7k](https://github.com/pt7k)
 - [Taumorrow](https://github.com/taumorrow)
 - [TheDarkLightX](https://github.com/TheDarkLightX)
+- [treyfurg](https://github.com/treyfurg)

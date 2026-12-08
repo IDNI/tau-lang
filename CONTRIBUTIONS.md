@@ -1,7 +1,7 @@
 # Community contributions
 
 Contributions to [IDNI/tau-lang](https://github.com/IDNI/tau-lang) since the start of
-the repository, up to 2026-11-16, grouped by quarter with the most recent first. A
+the repository, up to 2026-12-08, grouped by quarter with the most recent first. A
 contribution is either a pull request merged into `main`, or an issue that was solved
 in `main` and whose author went beyond reporting the problem, with a diagnosis of the
 cause or a proposed solution.
@@ -11,6 +11,17 @@ older pull requests and issues. The commit links below point to the matching com
 in today's `main`, found by author and author date.
 
 # Q4 2026
+
+- **treyfurg** ([@treyfurg](https://github.com/treyfurg)): 1 contribution (1 issue)
+
+  - **Packages: loading Tau on Apple Silicon.** A solver package built on an Apple
+    Silicon Mac shipped its arithmetic library with a broken code signature, so macOS
+    killed any process that loaded Tau. treyfurg traced the broken signature to the
+    order of two steps of the package recipe and proposed the fix.
+
+    - 2026-11-20 - [#212](https://github.com/IDNI/tau-lang/issues/212) - macOS arm64: the locally built cvc5 package ships libgmp with an invalid code signature, so loading Tau is killed
+      - Diagnostic and proposed solution: the build-path rewrite of the common cvc5 recipe changes the GMP dylibs after the darwin post-install step has signed them; make signing the last edit of every Mach-O file, and check `codesign -v` before publishing.
+      - commits: [58c3d5ad](https://github.com/IDNI/tau-lang/commit/58c3d5ad2457e82e753ef6cd3204cce18a850aa9) Scrub the build paths from the macOS cvc5 dylibs before signing them
 
 - **Taumorrow** ([@taumorrow](https://github.com/taumorrow)): 2 contributions (1 pull request, 1 issue)
 
@@ -70,9 +81,9 @@ in today's `main`, found by author and author date.
 ## Numbers
 
 - Merged pull requests: 1
-- Issues counted as contributions: 5
-- Distinct contributors: 3
-- First-time contributors: 1 (etoneretoner-cmd)
+- Issues counted as contributions: 6
+- Distinct contributors: 4
+- First-time contributors: 2 (etoneretoner-cmd, treyfurg)
 
 
 # Q3 2026
@@ -600,12 +611,12 @@ in today's `main`, found by author and author date.
 # All time
 
 - Merged pull requests: 21
-- Issues counted as contributions: 70
-- Distinct contributors: 11
+- Issues counted as contributions: 71
+- Distinct contributors: 12
 
 | Quarter | Merged PRs | Issues | Contributors | First-time contributors |
 |---|---:|---:|---:|---:|
-| Q4 2026 | 1 | 5 | 3 | 1 |
+| Q4 2026 | 1 | 6 | 4 | 2 |
 | Q3 2026 | 10 | 57 | 5 | 3 |
 | Q2 2026 | 1 | 0 | 1 | 0 |
 | Q1 2026 | 2 | 3 | 3 | 1 |

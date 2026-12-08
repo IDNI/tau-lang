@@ -3,12 +3,13 @@
 Every notable change to Tau, version by version, written for people who use
 the language rather than for people who develop it.
 
-Last generated on 2026-11-19, from the `devel` branch.
+Last generated on 2026-12-08, from the `main` branch.
 
-> **Note on completeness.** The repository has a single version tag,
-> `v0.7-alpha`. The `nightly-*` tags are dated development builds, not
-> versions, so they get no section of their own. Everything since
-> `v0.7-alpha` is listed under *v0.8.5*, the new version; it covers the `devel` branch, which is merged into `main` for the release.
+> **Note on completeness.** The repository has the version tags `v0.7-alpha`
+> and `v0.8.5`. The `nightly-*` tags are dated development builds, not
+> versions, so they get no section of their own. Everything since `v0.8.5`
+> is listed under *v0.8.6*, the new version, and everything from
+> `v0.7-alpha` to `v0.8.5` under *v0.8.5*.
 >
 > Pull requests [#114](https://github.com/IDNI/tau-lang/pull/114) and [#116](https://github.com/IDNI/tau-lang/pull/116)–[#119](https://github.com/IDNI/tau-lang/pull/119) were closed on GitHub without a
 > merge: their changes were merged by hand into a feature branch that reached
@@ -18,6 +19,48 @@ Last generated on 2026-11-19, from the `devel` branch.
 > stand today. A feature that was added and taken out again before any
 > release (functions mixing several kinds of values, with the `func` command)
 > is not listed.
+
+## [v0.8.6](https://github.com/IDNI/tau-lang/releases/tag/v0.8.6)
+
+Changes from v0.8.5 to the v0.8.6 release.
+
+### Added
+
+- The Python module is also built for CPython 3.15: every release and nightly build publishes a `cp315-cp315` wheel beside the `cp314-cp314` one for each platform, and a binding built from source takes `-DTAU_PYTHON_VERSION=3.15`, with the interpreter that `./dev dep-python-venv -DTAU_PYTHON_VERSION=3.15` makes. Python 3.14 stays the default. (PRs: none / Issues: none / Commits: [99a8c278](https://github.com/IDNI/tau-lang/commit/99a8c27838938f801cbc52a5c035401c5bbfae5f), [ad1bade1](https://github.com/IDNI/tau-lang/commit/ad1bade1b4826a39fb43d5bee4d1dacd3bd211ce))
+- The Linux packages now come in two compiler families: `tau` and `tau-sdk` are built with clang, and the new `tau-gcc` and `tau-sdk-gcc` with GCC, for x86_64 and arm64, as deb and rpm. An SDK links only programs built by its own compiler family, so install the family of the compiler you build programs with; `tau` and `tau-gcc` cannot be installed together. (PRs: none / Issues: none / Commits: [e1f22296](https://github.com/IDNI/tau-lang/commit/e1f2229671526a66f7747677f9efd369e20a19f0), [a6e5c493](https://github.com/IDNI/tau-lang/commit/a6e5c4939b1ccba30e298a5126c48af2993bb9db))
+
+### Changed
+
+- `tau compile`, `./dev compile` and any CMake project that uses the SDK refuse a compiler of another family than the one that built the SDK, with a message that says why, instead of failing to link or, between cl.exe and clang-cl, linking a program that misreads every comparison. Another major version of the same compiler only warns. When the SDK's compiler is not at the path it was recorded with, as on another machine, `tau compile` looks it up by name on `PATH`, and asks for `--cxx` when it is not there; a tau built with GCC that finds no SDK names the GCC SDK. (PRs: none / Issues: none / Commits: [ebc52e4a](https://github.com/IDNI/tau-lang/commit/ebc52e4a0bb47c3f03d8f248c59d2d140cfafe1a), [84a81fc7](https://github.com/IDNI/tau-lang/commit/84a81fc7d0ae7df3108d9a57c84de144334a71d1), [c64ccf55](https://github.com/IDNI/tau-lang/commit/c64ccf55b73993aa2e31e45af4462f213983a4ff))
+- Tau looks for the Spot tools (`ltlsynt`, `autfilt`, `ltlfilt`) in `spot-bin` first, then in the Spot folder of an installed package, and only then on `PATH`, so the patched tools that come with Tau are used even when another Spot is installed. (PRs: none / Issues: none / Commits: [1bd5e458](https://github.com/IDNI/tau-lang/commit/1bd5e458a03dcce4a8d9ffc951cde60a2d8cb270))
+- On Windows, Tau and every library it links are built with clang-cl only. Breaking: the cl.exe build presets (`*-msvc-cl`, `*-msvc-cl-arm64`) are gone; the solver does not compile with cl.exe, and an SDK built by another compiler could not link a clang-cl program safely. (PRs: none / Issues: none / Commits: [e3d72898](https://github.com/IDNI/tau-lang/commit/e3d7289860d92d48a85c85ecb96017ee96ab1db6), [db026c85](https://github.com/IDNI/tau-lang/commit/db026c85dac3c69e3c46f1a4a821a133e22f65e7))
+
+### Fixed
+
+- `realizable` and `run` no longer play a strategy that breaks the specification for some temporal formulas: Spot 2.16 to 2.16.3 put back edges on the wrong states when building it. The Spot tools that come with Tau are 2.16.3 with a patch for this defect, and a build warns when the `ltlsynt` it finds still has it. (PRs: none / Issues: none / Commits: [b9cf51a9](https://github.com/IDNI/tau-lang/commit/b9cf51a9c7cdfae2ebd24cc4bd52e103d4bfccd6))
+- Algorithm B no longer answers REALIZABLE for a `qlt` formula whose comparison some order of the values leaves undecided, such as `G F ((o1[t]:qlt < i1[t]:qlt) && (o1[t]:qlt & {[5,6]}:qlt = o1[t]:qlt))`, which the environment defeats; such a formula takes the default path and gets the right answer. (PRs: none / Issues: none / Commits: [7a95b796](https://github.com/IDNI/tau-lang/commit/7a95b796f76d2c22462d504f96cb799efa3c30a9))
+- A set of programs with no input, such as `{ always o1[t]:sbf = 0 }:tau & { sometimes o1[t]:sbf = 1 }:tau`, is now found empty by every route; one of them could answer nonempty. (PRs: none / Issues: none / Commits: [6f95243a](https://github.com/IDNI/tau-lang/commit/6f95243ab5fe0a32b37518418970085b02738a78))
+- `run N steps` at the prompt now prints the error and ends the run when a row of an input file does not parse, as running a specification file does; before, it stopped silently with exit code 0, also under `--error-quits`, or, when the same step asked a console input for a value, skipped the bad row and went on with the next one. (PRs: none / Issues: none / Commits: [7e3701b0](https://github.com/IDNI/tau-lang/commit/7e3701b07492d9b69555a4f62718eddf67eec6c1), [e86533f4](https://github.com/IDNI/tau-lang/commit/e86533f4a3d427b6f68e2718d436cb5d5779ee77))
+- The installed SDK (`tau-sdk` and its other packages) compiles programs again: it lacked two header lists, so `tau compile` failed with `pack_core.def: No such file or directory`. (PRs: none / Issues: none / Commits: [4c66287a](https://github.com/IDNI/tau-lang/commit/4c66287a9786391af67a3eafd743863df46dd420))
+- On an Apple Silicon Mac, a solver package built locally no longer breaks the code signature of its arithmetic library, which made macOS kill every process that loaded Tau. (PRs: none / Issues: [#212](https://github.com/IDNI/tau-lang/issues/212) / Commits: [58c3d5ad](https://github.com/IDNI/tau-lang/commit/58c3d5ad2457e82e753ef6cd3204cce18a850aa9))
+- Tau no longer crashes on Windows arm64 in the normalizer and the type inference: on MSVC its syntax tree was larger than the node it views, so a copy read past the end of a node. (PRs: none / Issues: none / Commits: [373a6b99](https://github.com/IDNI/tau-lang/commit/373a6b992c6b2d38b99bca6b762eb9abedd99f63))
+- Turning colours off now reaches every part of the program that prints a formula. (PRs: none / Issues: none / Commits: [03b4e52e](https://github.com/IDNI/tau-lang/commit/03b4e52e13d4445a1fe6aa441f489096b5cf5676))
+
+### Performance
+
+- The parser keeps the nodes of its trees in blocks of memory instead of one allocation each, with a faster index of the nodes already built. (PRs: none / Issues: none / Commits: [f6230a8c](https://github.com/IDNI/tau-lang/commit/f6230a8cb52658f9328eae124f0f8040284aebfe), [6a58f323](https://github.com/IDNI/tau-lang/commit/6a58f323fbc4eb1534365912a1d5baf1d029e652))
+
+### Documentation
+
+- The introduction of the README is rewritten to say more plainly what Tau is and what it gives, and the README lists the GCC packages and the Python 3.15 wheels. (PRs: none / Issues: none / Commits: [e61d74c4](https://github.com/IDNI/tau-lang/commit/e61d74c4345d319ae241bd5582ba882b64e077dc), [b56cdc2a](https://github.com/IDNI/tau-lang/commit/b56cdc2a3603c16386fbd2778a9993463e8dee21), [403bbfd5](https://github.com/IDNI/tau-lang/commit/403bbfd578b0f86d643fb5fec7b9662b06c616c9), [5aaf26f7](https://github.com/IDNI/tau-lang/commit/5aaf26f75ff9ccd432bf35f1ca6caa64e620007a))
+
+### Internal
+
+- The build presets are named `<type>[-<platform>][-<content>]`, every native preset has its `release`, `devel`, `debug` and `relwithdebinfo` twins, and there are GCC build presets beside the clang ones. (PRs: none / Issues: none / Commits: [f5a11afa](https://github.com/IDNI/tau-lang/commit/f5a11afa09d39cc13274135a2289630519e47b3a), [02bdb018](https://github.com/IDNI/tau-lang/commit/02bdb018e2aec927c901edfd0d2b53835cdcd080), [6eee99c9](https://github.com/IDNI/tau-lang/commit/6eee99c977802d7913a6b4a23b797e35caa60378), [431c01e5](https://github.com/IDNI/tau-lang/commit/431c01e5e0f83f073df01a843396edf45a5c709c))
+- The build and test jobs are sized from the cores, the available memory (read from `vm_stat` on macOS) and the measured peak memory of each compiler, the heavy compiles run in a pool of their own, and the tests share the instantiations of the engine, which roughly halves the time of a full test run. (PRs: none / Issues: none / Commits: [17855ba4](https://github.com/IDNI/tau-lang/commit/17855ba4103b63dab5c7318047a9a2ce8147ec5a), [ec64fb14](https://github.com/IDNI/tau-lang/commit/ec64fb143eec76d649edc2e776634a6d91ef9dca), [4e46c31e](https://github.com/IDNI/tau-lang/commit/4e46c31eb1566a1c13c3751a935732faba45c2a7), [82bd2170](https://github.com/IDNI/tau-lang/commit/82bd2170e8699c079d7641ed28c3e2cbcdec2841), [aba63bad](https://github.com/IDNI/tau-lang/commit/aba63bad99d9afa6ac202fdfbe87f3ffc89dfbb8), [a93566de](https://github.com/IDNI/tau-lang/commit/a93566de81216c59df75b9292f1448d359938b3b))
+- Continuous integration scales each run to its trigger, keeps the compiler caches in the registry, runs the slow tests first and on every push, tests the Python binding under 3.14 and 3.15, and packages the head of `devel` every night. (PRs: none / Issues: none / Commits: [e7ebfcea](https://github.com/IDNI/tau-lang/commit/e7ebfcea2e66ababf929641594c27cf8ba225e76), [38b30117](https://github.com/IDNI/tau-lang/commit/38b301177835c537c3a4ce92536b7a7b01872aa0), [9623309e](https://github.com/IDNI/tau-lang/commit/9623309e08d216770c038801fd9822194e5238c9), [e8bb5ccb](https://github.com/IDNI/tau-lang/commit/e8bb5ccbb64a83b391b41ef8f714669f6702d52e), [ad1bade1](https://github.com/IDNI/tau-lang/commit/ad1bade1b4826a39fb43d5bee4d1dacd3bd211ce), [30e3fad4](https://github.com/IDNI/tau-lang/commit/30e3fad4d9dde1ad86c84a97b7e493b70e47a9bf))
+- The tests that build a program are bounded by their own time limit and take at most half of the test jobs, a debug build scales the time limits of the tests, the slowest suite runs as two tests, and the browser REPL suite restarts Chrome when it dies. (PRs: none / Issues: none / Commits: [814cac12](https://github.com/IDNI/tau-lang/commit/814cac1222f15f076d81cc59f29fdff1ed5fdd82), [54479afc](https://github.com/IDNI/tau-lang/commit/54479afc133ae1b2a973f5193b67526bda4b81a3), [04739f60](https://github.com/IDNI/tau-lang/commit/04739f6065c9574623d83a71b16cbbedc08a50d0), [3df6dfd5](https://github.com/IDNI/tau-lang/commit/3df6dfd5a7c07eb1f94c300740b6f705972b7ff7), [359cadf2](https://github.com/IDNI/tau-lang/commit/359cadf285a9e5956dc0be77fef73eb5504686a5), [21242cc8](https://github.com/IDNI/tau-lang/commit/21242cc8cfd013cc53beeefe1fc7b9dd1ebdbd13), [f41642ef](https://github.com/IDNI/tau-lang/commit/f41642ef79c2f5d874fdf1fb9b17123db4c2011c))
+- A comment in Algorithm B says why its implication is sound, and a test pins it. (PRs: none / Issues: none / Commits: [8ec8bd02](https://github.com/IDNI/tau-lang/commit/8ec8bd02558028c8dc465703cdd8fd53d5b7116b))
 
 ## [v0.8.5](https://github.com/IDNI/tau-lang/releases/tag/v0.8.5)
 
