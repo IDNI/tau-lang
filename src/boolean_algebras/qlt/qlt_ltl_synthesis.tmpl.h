@@ -663,7 +663,7 @@ static result<std::optional<std::map<std::string, int>>> constant_output_realiza
 	std::vector<std::map<std::string, int>> batch_pos;
 	std::vector<std::string> batch_phi;
 	auto flush = [&]() -> std::optional<std::map<std::string, int>> {
-		auto taut = are_tautologies(batch_phi, ltl_timeout_sec());
+		auto taut = are_tautologies(batch_phi, 0);
 		std::optional<std::map<std::string, int>> win;
 		if (taut.has_value()) {
 			for (size_t k = 0; k < batch_phi.size(); ++k)

@@ -321,9 +321,8 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 				"realizability is UNKNOWN");
 		if (timed_out)
 			return r.with_error(code::solver_error,
-				"ltlsynt produced no verdict, killed by the ltl-timeout "
-				"watchdog (--ltl-timeout / `set ltl-timeout` / "
-				"TAU_LTL_TIMEOUT); the realizability of this "
+				"ltlsynt produced no verdict, killed by its "
+				"watchdog; the realizability of this "
 				"specification is UNKNOWN");
 		return r.with_error(code::solver_error,
 			"ltlsynt produced no verdict; the realizability of this "
@@ -498,8 +497,7 @@ inline result<std::string> synthesize_game(const std::string& formula,
 		if (timed_out)
 			return r.with_error(code::solver_error,
 				"ltlsynt --print-game-hoa produced no game, killed by "
-				"the ltl-timeout watchdog (--ltl-timeout / "
-				"`set ltl-timeout` / TAU_LTL_TIMEOUT)");
+				"its watchdog");
 		return r.with_error(code::solver_error,
 			"ltlsynt --print-game-hoa produced no game");
 	}

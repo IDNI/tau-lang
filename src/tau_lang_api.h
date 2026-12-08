@@ -34,8 +34,8 @@
  *                          polarity-complete pairwise constraint pass in
  *                          normalization (unset only defaults the gate in
  *                          the builders).
- *   TAU_LTL_TIMEOUT=N       Synthesis wall-clock timeout in seconds (default 60,
- *                          0 = none, at most 86400)
+ *   TAU_TIME_LIMIT=N        Seconds one command may take (default 0 = none)
+ *   TAU_MEMORY_LIMIT=N      Megabytes one command may hold (default 0 = none)
  *   TAU_LTL_EXPORT_STRATEGY=hoa|dot  Print synthesized strategy to stderr
  *   `TAU_LTL_EXPORT_STRATEGY_FILE=<path>`  Write strategy HOA to file
  *   TAU_LTL_WITNESS=1       On UNREALIZABLE, print the environment's

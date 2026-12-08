@@ -1042,6 +1042,31 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 }
 
 // Regions as BDDs over the codes of a code_window.
+// The nodes and the memo entries the BDD of a data game over codes may
+// hold, and whether a full table is the memory limit reached. Under a
+// memory limit: what the limit leaves when the game starts, three quarters
+// for the nodes and their table (48 bytes a node, with room to double), a
+// quarter for the memo (48 bytes an entry). Without one: as many nodes as
+// an id names, and a memo of 2^25 entries. A full memo is emptied, which
+// costs recomputation only.
+struct data_game_bdd_size {
+	size_t nodes, memo;
+	bool memory_bound;
+};
+inline data_game_bdd_size data_game_bdd_caps() {
+	constexpr size_t default_memo = size_t{1} << 25;
+	if (data_game_test_max_nodes)
+		return { data_game_test_max_nodes, default_memo, false };
+	const uint64_t budget = limits_memory();
+	if (!budget) return { 0, default_memo, false };
+	const uint64_t used = memory_in_use();
+	const uint64_t room = budget > used ? budget - used : 0;
+	const uint64_t nodes = room / 4 * 3 / 48, memo = room / 4 / 48;
+	return { (size_t)std::clamp<uint64_t>(nodes, 1024,
+			data_bdd::max_ids - 1),
+		(size_t)std::clamp<uint64_t>(memo, 1024, default_memo), true };
+}
+
 template <NodeType node>
 struct code_regions {
 	using tau = tree<node>;
@@ -1185,7 +1210,8 @@ struct code_regions {
 
 	// A comparison over streams whose codes are their values, tabulated by
 	// substituting each combination of values and normalizing; nullopt
-	// beyond 4096 combinations.
+	// when the combinations outnumber what a size_t counts. The limits of
+	// the command bound the tabulation, as any other work.
 	std::optional<region> tabulate(tref cmp) {
 		if (auto vs = tau::get(cmp).select_top(is_child<node, tau::io_var>);
 			!vs.empty() && !w.streams[w.index.at(get_var_name<node>(vs[0]))]
@@ -1205,9 +1231,9 @@ struct code_regions {
 			else for (const auto& e : w.streams[s].values)
 				x.values.push_back(e->get());
 			if (x.values.empty()) return std::nullopt;
+			if (combinations > SIZE_MAX / x.values.size())
+				return std::nullopt;
 			combinations *= x.values.size();
-			if (const size_t cap = ltl_data_game_max_combinations();
-				cap && combinations > cap) return std::nullopt;
 			vars.push_back(std::move(x));
 		}
 		region r = data_bdd::F;
@@ -3855,11 +3881,10 @@ static result<data_game_verdict> solve_data_game_once(
 		if (r.report().has_error()) return r;
 		return r.with_value(data_game_verdict::undecided);
 	}
-	// ltl-timeout bounds the solving in tau as it bounds the ltlsynt child
-	std::optional<std::chrono::steady_clock::time_point> deadline;
-	if (const int seconds = ltl_timeout_sec(); seconds > 0)
-		deadline = std::chrono::steady_clock::now()
-			+ std::chrono::seconds(seconds);
+	// the time limit of the command bounds the solving in tau as it bounds
+	// the ltlsynt child (global_limits.h)
+	const std::optional<std::chrono::steady_clock::time_point> deadline =
+		limits_deadline();
 	LOG_DEBUG << "Data game arena built from the ltlsynt game: "
 		<< arena.v.size() << " vertices, solved over "
 		<< (window ? "BDD codes" : "formula regions")
@@ -3867,8 +3892,8 @@ static result<data_game_verdict> solve_data_game_once(
 	const bool keep = strategy != nullptr;
 	std::optional<bool> wins;
 	if (window) {
-		code_regions<node> codes(arena, *window,
-			ltl_data_game_max_nodes(), ltl_data_game_max_memo());
+		const data_game_bdd_size size = data_game_bdd_caps();
+		code_regions<node> codes(arena, *window, size.nodes, size.memo);
 		if (codes.init()) {
 			// a finite lattice: every fixpoint ends without a cap
 			data_game_solver solver(codes, arena, 0, keep, deadline);
@@ -3895,31 +3920,26 @@ static result<data_game_verdict> solve_data_game_once(
 			}
 		}
 		drops.append(std::move(codes.rep));
+		// a table that ran out of nodes at the size the memory limit left
+		// it: that limit is reached
+		if (size.memory_bound && codes.failed && !codes.declined
+			&& !ltl_data_game_timed_out)
+			reach_limit(limit_kind::memory);
 	}
 	// codes the BDD cannot hold leave the game to the formulas, and those
 	// with quantifiers the normalizer leaves standing to a type whose owner
 	// decides them whole
 	std::vector<std::optional<size_t>> modes{ std::nullopt };
-	const size_t closed_seconds = ltl_closed_regions_timeout();
-	if (auto t = closed_decision_type<node>(atoms); t && closed_seconds)
-		modes.push_back(t);
+	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
 	for (auto mode : modes) {
 		if (wins || !formulas) break;
-		// The decisions of closed regions share one time budget,
-		// ltl_closed_regions_timeout(), each taking at most a quarter of
-		// it, and one that passes either fails them, and only them:
-		// nothing else reads its missing answer. A question these regions
-		// can answer at all is answered in seconds, one they cannot keeps
-		// cvc5 busy past any budget, so the quarter ends the latter early.
-		std::optional<time_budget_handled> budget;
-		if (mode) budget.emplace(std::chrono::seconds(closed_seconds),
-			std::chrono::milliseconds(closed_seconds * 250));
+		// The questions of closed regions are bounded as all others: by
+		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
 		data_game_solver solver(regions, arena,
 			ltl_data_fixpoint_rounds(), keep, deadline);
 		auto w = solver.solve_all();
 		if (w) wins = regions.reached(w->sys[arena.init]);
-		if (budget && budget->ran_out()) wins.reset();
 		// a region that keeps quantifiers gives no moves to play
 		if (keep && wins && *wins && !mode) {
 			auto st = std::make_shared<formula_strategy<node>>();

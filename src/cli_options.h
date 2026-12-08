@@ -172,7 +172,7 @@ inline const std::vector<std::pair<std::string, option_surface>> tau_surfaces{
 	{ "max-consistency-subsets", { "", 'j' } },
 	{ "max-cover-products", { "", 'n' } },
 	{ "max-constant-size", { "", 'u' } }, { "cache-bound", { "", 'A' } },
-	{ "ltl-timeout", { "", 'T' } }, { "ltl-alg", { "", 'L' } },
+	{ "ltl-alg", { "", 'L' } },
 	{ "ltl-qe-max-vars", { "", 'k' } },
 	{ "ltl-hoa-max-states", { "", 'Y' } },
 	{ "ltl-guard-max-cubes", { "", 'U' } },

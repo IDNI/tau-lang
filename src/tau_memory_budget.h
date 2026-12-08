@@ -37,12 +37,14 @@
 
 #include "backends/bdds/babdd.h"
 #include "bounded_call.h"
+#include "global_limits.h"
 #include "logging.h"
 #include "tau_diagnostics.h"
 #include "tau_tree.h"
 
 #include <atomic>
 #include <cstddef>
+#include <new>
 #include <string>
 
 namespace idni::tau_lang {
@@ -169,6 +171,17 @@ inline int& with_budget_depth() {
 	return depth;
 }
 
+/// Bytes an interned tree node takes, with its share of the store's table:
+/// the estimate the memory limit accounts where no measure of the process
+/// exists (global_limits.h).
+inline constexpr uint64_t tref_node_bytes = 128;
+
+/// The interned tree store in the accounted memory.
+template <NodeType node>
+uint64_t tree_store_bytes() {
+	return (uint64_t)tref_count<node>() * tref_node_bytes;
+}
+
 /**
  * @brief Whether a bdd node table filled since the last boundary; if so,
  * readies the process for the next unit of work.
@@ -217,6 +230,13 @@ bool take_bdd_node_table_exhausted() {
  * the pending report (tau_diagnostics.h) into its result, as warnings when
  * the result has a value.
  *
+ * The call is a command under the time and memory limits (global_limits.h),
+ * unless it runs inside one, whose limits it then shares. The outermost
+ * call catches the limit its work reaches, and a failed allocation: its
+ * result is then the error that names the limit, and no value, and the
+ * tree caches the interrupted work may have written are emptied. A call
+ * made once a limit of its command is reached does not run.
+ *
  * @tparam F A nullary callable returning `result<T>`.
  * @param f The unit of work.
  * @return What @p f returned, with an error added when a bdd node table
@@ -244,11 +264,40 @@ std::invoke_result_t<F> with_budget(F&& f) {
 		refused.error(code::runtime_error, tref_budget_message<node>());
 		return refused;
 	}
+	using R = std::invoke_result_t<F>;
+	static const bool store_counted =
+		(add_memory_accountant(tree_store_bytes<node>), true);
+	(void)store_counted;
+	limits_scope limits_here;
+	if (const auto k = limits_scope::reached(); k != limit_kind::none)
+		return limit_result<R>(k);
 	budget_scope<node> scope;
-	++depth;
-	auto r = f();
-	--depth;
+	struct nested {
+		int& d;
+		explicit nested(int& counter) : d(counter) { ++d; }
+		~nested() { --d; }
+	};
+	auto r = [&]() -> R {
+		nested inside(depth);
+		// an inner call leaves the limit to the outermost
+		if (depth > 1) return f();
+		try { return f(); }
+		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
+		catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		}
+	}();
 	if (depth == 0) append_pending_report(r);
+	// A limit reached: what the interrupted work computed may sit in any
+	// cache, and nothing it left half done is an answer.
+	if (depth == 0 && limits_scope::reached() != limit_kind::none) {
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		tree<node>::clear_caches();
+		bdd_node_table_exhausted = false;
+		return limit_result<R>(limits_scope::reached());
+	}
 	// A query that passed its time budget left an answer missing, and what
 	// read it computed nothing to trust.
 	if (depth == 0 && !time_budget_exhausted().empty()) {

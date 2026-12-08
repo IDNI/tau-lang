@@ -1723,11 +1723,12 @@ std::optional<std::string> option_name_str(
 }
 
 /// @brief Whether @p spec is an option of a REPL session: an option of the
-/// owners solver, ltl, gc, run and ui, or of a BA of the pack. The options of
+/// owners limits, solver, ltl, gc, run and ui, or of a BA of the pack. The options of
 /// the command line alone (global, cli) are not.
 template <NodeType node>
 bool is_session_option(const option_spec& spec) {
-	for (std::string_view owner : { "solver", "ltl", "gc", "run", "ui" })
+	for (std::string_view owner : { "limits", "solver", "ltl", "gc", "run",
+		"ui" })
 		if (spec.owner == owner) return true;
 	return std::ranges::any_of(pack_ba_option_specs<node>(),
 		[&](const option_spec& ba) { return ba.owner == spec.owner; });
@@ -1900,11 +1901,13 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	// session at its budget recovers. Gating `quit` strands the user in a
 	// REPL they cannot leave, and gating `set`/`clear` takes away the two
 	// ways to get back under the cap.
+	bool control = false;
 	switch (command_type) {
 	case tau::quit_cmd: case tau::clear_cmd: case tau::help_cmd:
 	case tau::version_cmd: case tau::get_cmd: case tau::set_cmd:
 	case tau::enable_cmd: case tau::disable_cmd: case tau::toggle_cmd:
 	case tau::reset_cmd: case tau::comment:
+		control = true;
 		break;
 	default:
 		if (over_tref_budget<node>()) {
@@ -1914,6 +1917,17 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 		}
 	}
 	budget_scope<node> budget;
+	// The time and memory limits (global_limits.h) bound the whole command
+	// and every api call in it. A run is bounded step by step: its setup
+	// and each of its steps are api calls, each a command of its own. The
+	// control commands are exempt, as from the budget above.
+	std::optional<limits_scope> limited;
+	if (!control && command_type != tau::run_cmd) limited.emplace();
+	limit_kind stopped = limited ? limits_scope::reached()
+		: limit_kind::none;
+	// whether this command printed an error, which a limit's then is
+	const bool error_before = error;
+	error = false;
 #ifdef DEBUG
 	if (opt.debug_repl) {
 		// out << "command: " << command << "\n";
@@ -1921,6 +1935,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	}
 #endif // DEBUG
 	tref result = 0;
+	if (stopped == limit_kind::none) try {
 	switch (command_type) {
 	case tau::quit_cmd:           return out << "Quit.\n", 1;
 	case tau::clear_cmd:
@@ -2020,6 +2035,25 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	default: error = true; out << std::endl;
 		print_error(code::invalid_argument, "Unknown command");
 	}
+	} catch (const limit_reached& e) { stopped = e.kind, result = 0; }
+	catch (const std::bad_alloc&) {
+		stopped = limit_kind::memory, result = 0;
+	}
+	if (stopped == limit_kind::none && limited)
+		stopped = limits_scope::reached();
+	if (stopped != limit_kind::none) {
+		// what the interrupted work computed may sit in any cache
+		tau::clear_caches();
+		bdd_node_table_exhausted = false;
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		result = 0;
+		// an api call of the command printed the limit already
+		if (!error) print_error(code::runtime_error,
+			limit_message(stopped));
+		if (command_type == tau::run_cmd) finish_running();
+	}
+	error = error || error_before;
 	// The api reports a full bdd node table itself; this catches the
 	// commands that reach the bdds around it.
 	if (take_bdd_node_table_exhausted<node>()) {

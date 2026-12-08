@@ -238,6 +238,13 @@ NB_MODULE(tau, m) {
 		const char* doc;
 	};
 	static constexpr count_setter count_setters[] = {
+		{ "set_time_limit", &tau_api::set_time_limit,
+			"Seconds one call may take (--time-limit); past them it "
+			"answers that its time limit is reached. 0 = none." },
+		{ "set_memory_limit", &tau_api::set_memory_limit,
+			"Megabytes tau and the processes it runs may hold during "
+			"one call (--memory-limit); past them it answers that its "
+			"memory limit is reached. 0 = none." },
 		{ "set_block_max_splits", &tau_api::set_block_max_splits,
 			"Per-block Boole-decomposition split budget in "
 			"anti-prenexing (--block-max-splits); 0 = unlimited." },
@@ -368,28 +375,6 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_window_max_paths,
 			"Strategy paths the multi-step window oracle examines "
 			"per check (--ltl-window-max-paths); 0 = unlimited." },
-		{ "set_ltl_closed_regions_timeout",
-			&tau_api::set_ltl_closed_regions_timeout,
-			"Seconds the data game may spend on regions that keep "
-			"their quantifiers, each question at most a quarter of "
-			"it (--ltl-closed-regions-timeout); default 20, 0 = no "
-			"such attempt." },
-		{ "set_ltl_data_game_max_nodes",
-			&tau_api::set_ltl_data_game_max_nodes,
-			"Live nodes of the BDD of a data game over codes "
-			"(--ltl-data-game-max-nodes); a full table leaves the "
-			"game undecided. 0 = unlimited." },
-		{ "set_ltl_data_game_max_memo",
-			&tau_api::set_ltl_data_game_max_memo,
-			"Operation memo entries of the BDD of a data game over "
-			"codes (--ltl-data-game-max-memo); a full memo is "
-			"emptied. 0 = unlimited." },
-		{ "set_ltl_data_game_max_combinations",
-			&tau_api::set_ltl_data_game_max_combinations,
-			"Value combinations the data game tabulates for one "
-			"comparison its circuits do not encode "
-			"(--ltl-data-game-max-combinations); default 4096, "
-			"0 = unlimited." },
 		{ "set_ltl_max_observations",
 			&tau_api::set_ltl_max_observations,
 			"Observation props whose impossible joint values the "
@@ -446,8 +431,6 @@ NB_MODULE(tau, m) {
 	}
 	m.def("get_gc_growth_factor", &tau_api::get_gc_growth_factor,
 		"The gc growth factor in force.");
-	m.def("get_ltl_timeout_sec", &tau_api::get_ltl_timeout_sec,
-		"The ltlsynt watchdog in seconds in force; 0 = off.");
 	m.def("get_ltl_algorithm", &tau_api::get_ltl_algorithm,
 		"The omcat synthesis algorithm in force: A, B, D or auto.");
 	m.def("get_ltl_parameters", &tau_api::get_ltl_parameters,
@@ -501,10 +484,6 @@ NB_MODULE(tau, m) {
 	m.def("set_gc_growth_factor", &tau_api::set_gc_growth_factor,
 		"factor"_a, "Growth factor of the interpreter's gc trigger "
 		"(--gc-growth-factor); default 1.5, <= 0 disables gc.");
-	m.def("set_ltl_timeout_sec", &tau_api::set_ltl_timeout_sec,
-		"seconds"_a, "Wall-clock cap on each ltlsynt call and each data game "
-		"(--ltl-timeout); 0 disables the watchdog, a negative value "
-		"restores the default 60.");
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
 		"algorithm"_a, "Omcat synthesis algorithm: A, B, D or auto "
 		"(--ltl-alg); the empty string reads as auto.");
