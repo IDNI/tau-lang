@@ -324,12 +324,14 @@ inline size_t ltl_strategy_max_states_param = 0;
  * formula with since or trigger, is split into its values.
  *
  * Such a comparison c(x[k]) becomes OR_v (x[k] = v && c(v)), one case per
- * value, so each bit doubles the cases. A wider one would need a forward
- * reference, which a clause with since or trigger refuses, and answers
- * UNKNOWN. Runtime parameter by policy (`--ltl-fixed-step-split-max-bits`,
+ * value, so each bit doubles the cases. A wider one reads a held copy of
+ * x[k] and, before step k, the value ahead, which delays its clause; over
+ * infinite traces the verdict is the same either way, only the encoding
+ * differs. Runtime parameter by policy (`--ltl-fixed-step-split-max-bits`,
  * REPL `set ltl-fixed-step-split-max-bits`,
- * `api::set_ltl_fixed_step_split_max_bits`); 0 = never split. Default 2:
- * ltlsynt does not finish the game of a 3-bit split in minutes.
+ * `api::set_ltl_fixed_step_split_max_bits`);
+ * 0 = never split. Default 2: ltlsynt does not finish the game of a 3-bit
+ * split in minutes.
  * Read through @ref ltl_fixed_step_split_max_bits.
  */
 inline size_t ltl_fixed_step_split_max_bits_param = 2;
