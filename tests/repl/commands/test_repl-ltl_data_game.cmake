@@ -157,6 +157,31 @@ add_raw_repl_test(ltl_data_game-input_read_later_through_lookback
 	"printf '{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n' > ltl_dg_in.txt; printf 'i1 : qlt := in file(\"ltl_dg_in.txt\").\\nrun 6 steps G(F(o1[t]:qlt = i1[t-1]:qlt))\\nquit\\n' | ${TAU_RUN}; rm -f ltl_dg_in.txt"
 	"o1\\[5\\] :=" FAIL_REGEX "reads the unknown value" REQUIRES ltlsynt hostfs)
 
+# An output a move leaves free is given a point of its type: `o1 != {bot}`
+# holds of every point and folds away, so the constraint of the move does
+# not name o1, and the typed 0 it was filled with printed `bot`, which the
+# formula excludes.
+add_multiline_repl_test(ltl_data_game-qlt_free_output_is_a_point
+	"o1\\[0\\] := 0\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 0\n"
+	FLAGS --ltl-data-game-max-nodes 1
+	FAIL_REGEX ":= bot|:= top|not executable"
+	STDIN "run 3 steps F(o1[t]:qlt = i1[1]:qlt) && G(o1[t]:qlt != {bot}:qlt).\\n{2}:qlt\\nq\\n"
+	REQUIRES ltlsynt)
+add_multiline_repl_test(ltl_data_game-qlt_free_output_is_a_point_in_the_view
+	"o1\\[0\\] := [-0-9/]+\n.*o1\\[1\\] := [-0-9/]+\n.*o1\\[2\\] := [-0-9/]+\n"
+	FAIL_REGEX ":= bot|:= top|not executable"
+	STDIN "run 3 steps F(o1[t]:qlt = i1[1]:qlt) && G(o1[t]:qlt != {bot}:qlt).\\n{2}:qlt\\nq\\n"
+	REQUIRES ltlsynt)
+
+# An output the move leaves free (o2 while i1 is at most 4) takes a value the
+# specification keeps: the 20 steps the run prints, with the input renamed to
+# an output, satisfy the specification (sat of the printed trace).
+add_multiline_repl_test(ltl_data_game-bv_free_output_keeps_the_spec
+	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 5\n.*o2\\[1\\] := 6\n.*o1\\[2\\] := 2\n.*o2\\[2\\] := 0\n.*o1\\[3\\] := 6\n.*o2\\[3\\] := 7\n.*o1\\[4\\] := 3\n.*o2\\[4\\] := 0\n.*o1\\[5\\] := 7\n.*o2\\[5\\] := 0\n.*o1\\[6\\] := 0\n.*o2\\[6\\] := 0\n.*o1\\[7\\] := 5\n.*o2\\[7\\] := 6\n.*o1\\[8\\] := 4\n.*o2\\[8\\] := 0\n.*o1\\[9\\] := 6\n.*o2\\[9\\] := 7\n.*o1\\[10\\] := 1\n.*o2\\[10\\] := 0\n.*o1\\[11\\] := 7\n.*o2\\[11\\] := 0\n.*o1\\[12\\] := 2\n.*o2\\[12\\] := 0\n.*o1\\[13\\] := 5\n.*o2\\[13\\] := 6\n.*o1\\[14\\] := 0\n.*o2\\[14\\] := 0\n.*o1\\[15\\] := 6\n.*o2\\[15\\] := 7\n.*o1\\[16\\] := 3\n.*o2\\[16\\] := 0\n.*o1\\[17\\] := 7\n.*o2\\[17\\] := 0\n.*o1\\[18\\] := 4\n.*o2\\[18\\] := 0\n.*o1\\[19\\] := 5\n.*o2\\[19\\] := 6\n.*%1: T\n"
+	FAIL_REGEX "%1: F|has no edge|has no outputs|no solvable|No valid witness|not executable|:= bot"
+	STDIN "run 20 steps G(F(o1[t]:bv[3] = i1[t]:bv[3])) && G(i1[t]:bv[3] > {4}:bv[3] -> o2[t]:bv[3] = i1[t]:bv[3] + {1}:bv[3]).\\n1\\n5\\n2\\n6\\n3\\n7\\n0\\n5\\n4\\n6\\n1\\n7\\n2\\n5\\n0\\n6\\n3\\n7\\n4\\n5\\nsat G(F(o1[t]:bv[3] = o9[t]:bv[3])) && G(o9[t]:bv[3] > {4}:bv[3] -> o2[t]:bv[3] = o9[t]:bv[3] + {1}:bv[3]) && o9[0]:bv[3] = {1}:bv[3] && o1[0]:bv[3] = {1}:bv[3] && o2[0]:bv[3] = {0}:bv[3] && o9[1]:bv[3] = {5}:bv[3] && o1[1]:bv[3] = {5}:bv[3] && o2[1]:bv[3] = {6}:bv[3] && o9[2]:bv[3] = {2}:bv[3] && o1[2]:bv[3] = {2}:bv[3] && o2[2]:bv[3] = {0}:bv[3] && o9[3]:bv[3] = {6}:bv[3] && o1[3]:bv[3] = {6}:bv[3] && o2[3]:bv[3] = {7}:bv[3] && o9[4]:bv[3] = {3}:bv[3] && o1[4]:bv[3] = {3}:bv[3] && o2[4]:bv[3] = {0}:bv[3] && o9[5]:bv[3] = {7}:bv[3] && o1[5]:bv[3] = {7}:bv[3] && o2[5]:bv[3] = {0}:bv[3] && o9[6]:bv[3] = {0}:bv[3] && o1[6]:bv[3] = {0}:bv[3] && o2[6]:bv[3] = {0}:bv[3] && o9[7]:bv[3] = {5}:bv[3] && o1[7]:bv[3] = {5}:bv[3] && o2[7]:bv[3] = {6}:bv[3] && o9[8]:bv[3] = {4}:bv[3] && o1[8]:bv[3] = {4}:bv[3] && o2[8]:bv[3] = {0}:bv[3] && o9[9]:bv[3] = {6}:bv[3] && o1[9]:bv[3] = {6}:bv[3] && o2[9]:bv[3] = {7}:bv[3] && o9[10]:bv[3] = {1}:bv[3] && o1[10]:bv[3] = {1}:bv[3] && o2[10]:bv[3] = {0}:bv[3] && o9[11]:bv[3] = {7}:bv[3] && o1[11]:bv[3] = {7}:bv[3] && o2[11]:bv[3] = {0}:bv[3] && o9[12]:bv[3] = {2}:bv[3] && o1[12]:bv[3] = {2}:bv[3] && o2[12]:bv[3] = {0}:bv[3] && o9[13]:bv[3] = {5}:bv[3] && o1[13]:bv[3] = {5}:bv[3] && o2[13]:bv[3] = {6}:bv[3] && o9[14]:bv[3] = {0}:bv[3] && o1[14]:bv[3] = {0}:bv[3] && o2[14]:bv[3] = {0}:bv[3] && o9[15]:bv[3] = {6}:bv[3] && o1[15]:bv[3] = {6}:bv[3] && o2[15]:bv[3] = {7}:bv[3] && o9[16]:bv[3] = {3}:bv[3] && o1[16]:bv[3] = {3}:bv[3] && o2[16]:bv[3] = {0}:bv[3] && o9[17]:bv[3] = {7}:bv[3] && o1[17]:bv[3] = {7}:bv[3] && o2[17]:bv[3] = {0}:bv[3] && o9[18]:bv[3] = {4}:bv[3] && o1[18]:bv[3] = {4}:bv[3] && o2[18]:bv[3] = {0}:bv[3] && o9[19]:bv[3] = {5}:bv[3] && o1[19]:bv[3] = {5}:bv[3] && o2[19]:bv[3] = {6}:bv[3].\\nq\\n"
+	REQUIRES ltlsynt)
+
 # Two distinct atoms of one stream stay two letters of the game: the game is
 # exported with the exact language of the skeleton (no polarity, decomposition,
 # global-equivalence or bypass preprocessing), so the data game sees that
