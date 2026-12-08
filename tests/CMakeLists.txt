@@ -104,6 +104,7 @@ endif()
 # the list are not built and the other entries register disabled.
 set(TAU_SLOW_TESTS
 	test_repl-ltl_sweep
+	test_repl-ltl_env-slow_ltlsynt_waited_for
 	test_pointwise_revision_matrix
 	test_ltl_aba
 	test_ltl_fuzz
@@ -113,8 +114,7 @@ set(TAU_SLOW_TESTS
 	test_repl-ba_hsb-fold_of_two_constants
 	test_integration-heuristics-bv_predicate_blasting
 	test_integration-heuristics-bv_ba_custom_simplification_equivalence
-	test_integration-program_set_crosscheck
-	test_repl-ltl_env-slow_ltlsynt_waited_for)
+	test_integration-program_set_crosscheck)
 option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 
 # The slow suites that run as several tests, <suite>-1 ... <suite>-k, one per

@@ -695,7 +695,7 @@ inline bool bv_limited_by_command() {
  * @param alternating Whether @p solver took
  * `config_cvc5_solver_alternating_quantifiers` before
  * `config_cvc5_solver(solver, true)`.
- * @param bounded Whether @p deadline bounds the check, in a child process.
+ * @param bounded Whether to run the check in a child process.
  * @param deadline When the child is killed; `time_point::max()` runs the
  * check in-process even when @p bounded.
  * Under a limit of the command (global_limits.h) every check runs in a
