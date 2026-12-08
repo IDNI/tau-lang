@@ -1713,8 +1713,9 @@ result<bool> api<node>::realizable(tref fm) {
 		};
 		// A realizable verdict of the LTL pipeline is checked on a run
 		// of the specification (ltl_self_check_finding): a violated
-		// clause or a run that stops before the horizon makes it
-		// UNKNOWN. The run reads infinite traces, so a verdict over
+		// clause, a run that stops before the horizon, or a program that
+		// cannot be built makes it an internal error, Tau contradicting
+		// itself. The run reads infinite traces, so a verdict over
 		// finite ones is not checked.
 		auto checked = [&](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
@@ -1733,25 +1734,19 @@ result<bool> api<node>::realizable(tref fm) {
 				auto found = r.merge_take(ltl_self_check_finding<node>(
 					fm, ltl_self_check_steps()));
 				sc.close();
+				// a user limit met in the check: its own error
 				if (!found) return std::move(r);
-				// A run that stops before the horizon is no pass:
-				// the program the verdict promises could not be
-				// played on, so the verdict is unknown, never T.
-				if (*found && (*found)->stopped) {
-					return r.with_error(code::solver_error,
-						"UNKNOWN: " + (*found)->message()
-						+ "; the realizability of the "
-						"specification could not be decided "
-						"(--ltl-self-check-steps)");
-				}
-				if (*found) {
-					return r.with_error(code::solver_error,
-						"UNKNOWN: the strategy found for this "
-						"specification violates it when run, so "
-						"its realizability could not be decided "
-						"(--ltl-self-check-steps)",
+				// A finding is Tau contradicting itself: the program
+				// the verdict promises breaks the specification, stops
+				// before the horizon, or cannot be built. There is no
+				// verdict to give, and the user is asked to report it.
+				if (*found && (*found)->stopped)
+					return r.with_error(code::internal_error,
+						(*found)->contradiction());
+				if (*found)
+					return r.with_error(code::internal_error,
+						(*found)->contradiction(),
 						{{label::value, (*found)->text}});
-				}
 			}
 			return r.with_assert_check_value(*v);
 		};

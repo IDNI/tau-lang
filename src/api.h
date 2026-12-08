@@ -426,7 +426,9 @@ struct api {
 	 * @brief Steps of the run that checks a realizable verdict of the LTL
 	 * pipeline (`ltl_self_check_steps_param`); a clause the run violates,
 	 * a run that stops before its last step, or a program that cannot be
-	 * made turns the verdict into UNKNOWN. Default 64, 0 = no check.
+	 * built makes the answer an internal error (Tau contradicts itself); a
+	 * time or memory limit met during the check gives its own error.
+	 * Default 64, 0 = no check.
 	 */
 	static void set_ltl_self_check_steps(size_t n);
 	/**
