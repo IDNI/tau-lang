@@ -142,19 +142,38 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// a formula without a temporal operator: its streams and time
 	// constraints read at step t
 	if (n.find_top(is_child_temporal_quantifier<node>)) return tv::open;
+	// With arithmetic widening on, an atom's meaning depends on its shape
+	// (bv_widening.h, widen_atom): an equation with a stream on one side
+	// keeps the low bits of the other side, one between two terms
+	// compares them exactly, and a shift grows by a written amount but
+	// not by a stream's. A value written in place of a stream changes the
+	// shape: with 254, 255 and 255, `o1[t] = i1[t] + i2[t]` becomes
+	// `{254} = {255} + {255}`, false, where the decision and the run read
+	// the clause as true. So with widening on, each stream stays, an
+	// equation pins it to its value, and the clause reads as the decision
+	// reads it. Without widening a value written in place reads the same,
+	// and it folds without the solver.
+	const bool pin = pack_widening_active<node>();
 	subtree_map<node, tref> m;
+	trefs pins;
 	for (tref v : n.select_top(is_child<node, tau::io_var>)) {
 		const int_t at = is_io_initial<node>(v) ? get_io_time_point<node>(v)
 			: t - get_io_var_shift<node>(v);
 		auto it = tr.values.find({ get_var_name<node>(v), at });
 		if (at < 0 || it == tr.values.end()) return tv::open;
-		m[v] = tau::trim(it->second->get());
+		if (!pin) m[v] = tau::trim(it->second->get());
+		else pins.push_back(build_bf_eq<node>(tau::get(tau::bf, v),
+			it->second->get()));
 	}
 	for (tref c : n.select_top(is<node, tau::constraint>))
 		m[c] = tau::trim(ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F());
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
 	if (tau::get(ground).equals_T()) return tv::t;
 	if (tau::get(ground).equals_F()) return tv::f;
+	if (!pins.empty()) {
+		pins.push_back(ground);
+		ground = tau::build_wff_and(pins);
+	}
 	auto sat = is_non_temp_nso_satisfiable<node>(ground);
 	if (!sat.has_value()) return tv::open;
 	return sat.value() ? tv::t : tv::f;
