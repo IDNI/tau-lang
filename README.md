@@ -3051,6 +3051,11 @@ a Tau specification has to be a closed formula, in order to be executable, varia
 in this context must appear under the scope of a quantifier.
 In the Tau REPL, however, you can also work with
 open formulas (i.e. when variables are not quantified).
+`run` refuses a specification in which a variable is left free, and so do
+`realizable`, `unrealizable`, `unrealizable_core` and `explain`, with the same
+error, before any verdict. `sat`, `unsat` and `valid` decide open formulas. A
+T of `sat` on one is not checked on a run of its program
+(`ltl-self-check-steps`), since `run` refuses it; a warning says so.
 
 ### Uninterpreted constants
 
@@ -3874,7 +3879,9 @@ function of the same name.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `_e` or `_f`,
-and the name `o__warmup`.
+and the name `o__warmup`. `realizable`, `unrealizable`, `unrealizable_core`,
+`explain`, `sat`, `unsat` and `valid` refuse it with the same error, before
+any verdict.
 
 # **Command line interface**
 

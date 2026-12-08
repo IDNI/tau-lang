@@ -191,12 +191,18 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 	TEST_CASE("an undecided sub-check keeps its conjunct and warns") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
-			auto core = tau_api::unsat_core("a & b = 1 && a | b = 0"
-				" && (fex x (x * y:bv[4])) = 0.", realizability);
+			// a specification has no free variable: realizability reads
+			// uninterpreted constants
+			auto core = realizability
+				? tau_api::unsat_core("<:a> & <:b> = 1 && <:a> | <:b> = 0"
+					" && (fex x (x * <:y>:bv[4])) = 0.", true)
+				: tau_api::unsat_core("a & b = 1 && a | b = 0"
+					" && (fex x (x * y:bv[4])) = 0.", false);
 			REQUIRE(core.has_value());
 			CAPTURE(core_str(core.value()));
-			CHECK(core.value() == std::vector<std::string>{
-				"ab = 1", "a|b = 0" });
+			CHECK(core.value() == (realizability
+				? std::vector<std::string>{ "<:a><:b> = 1", "<:a>|<:b> = 0" }
+				: std::vector<std::string>{ "ab = 1", "a|b = 0" }));
 			CHECK(report_str(core).find("no verdict for a subset")
 				!= std::string::npos);
 			CHECK(names_candidate(core.report(),
@@ -208,8 +214,9 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 	TEST_CASE("an undecided spec has no core") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
-			auto core = tau_api::unsat_core(undecided_a + ".",
-				realizability);
+			auto core = tau_api::unsat_core((realizability
+				? std::string("(fex x (x + <:y>:bv[4])) = 0")
+				: undecided_a) + ".", realizability);
 			CHECK(!core.has_value());
 			CHECK(report_has_code(core.report(), code::solver_error));
 			CHECK(report_str(core).find("has no core")

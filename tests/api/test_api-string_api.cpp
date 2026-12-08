@@ -54,15 +54,15 @@ TEST_SUITE("Tau API - string") {
 	// neighbouring string overloads (substitute, dnf, cnf, nnf, ...).
 	TEST_CASE_FIXTURE(api_fixture, "sat/unsat/realizable/unrealizable/valid on well-formed input") {
 		CHECK(tau_api::sat("x = 0").value());
-		CHECK(tau_api::realizable("x = 0").value());
+		CHECK(tau_api::realizable("<:x> = 0").value());
 		CHECK(!tau_api::unsat("x = 0").value());
-		CHECK(!tau_api::unrealizable("x = 0").value());
+		CHECK(!tau_api::unrealizable("<:x> = 0").value());
 
 		// a genuine contradiction
 		CHECK(!tau_api::sat("x = 0 && x != 0").value());
 		CHECK(tau_api::unsat("x = 0 && x != 0").value());
-		CHECK(!tau_api::realizable("x = 0 && x != 0").value());
-		CHECK(tau_api::unrealizable("x = 0 && x != 0").value());
+		CHECK(!tau_api::realizable("<:x> = 0 && <:x> != 0").value());
+		CHECK(tau_api::unrealizable("<:x> = 0 && <:x> != 0").value());
 
 		// a tautology
 		CHECK(tau_api::valid("x = x").value());

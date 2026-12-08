@@ -1118,7 +1118,9 @@ struct api {
 	/// Merges top-level G-conjuncts before normalization; unsat(fm)
 	/// implies unrealizable(fm), so a non-full-LTL formula sat() decides
 	/// unsatisfiable is rejected without running the LTL realizability
-	/// pipeline.
+	/// pipeline. A specification `run` refuses as the user's error, a
+	/// stream named with a reserved internal prefix or a free variable, is
+	/// refused first, with the error `run` gives (code::invalid_argument).
 	static result<bool> realizable(const std::string& spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(tref spec);
@@ -1230,6 +1232,10 @@ struct api {
 	/// `always`, so a one-step solver answer only decides unsat. A closed
 	/// formula that normalization leaves undecided is an error whose
 	/// message starts with "UNKNOWN:" (`code::solver_error`), never false.
+	/// A stream named with a reserved internal prefix is refused with the
+	/// error `run` gives. A free variable is decided; a T of a formula with
+	/// one is not self-checked, since `run` refuses it, and carries a
+	/// warning that says so.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
@@ -1523,6 +1529,24 @@ private:
 	static result<tref> prepare_realizability(tref spec);
 	/// The formula the decision procedures get from a prepared spec.
 	static result<tref> realizability_target_of(tref prepared);
+	/**
+	 * @brief Whether `run` takes @p spec as far as the errors of the user
+	 * go that it refuses a specification for before it builds a program
+	 * (get_interpreter(tau_spec&)): a stream of the main formula as written
+	 * that bears a name Tau keeps for its own streams, and, with
+	 * @p free_variables, a variable that the normal form `run` builds its
+	 * program from leaves free.
+	 *
+	 * realizable() and unsat_core() of realizability ask both, sat(),
+	 * valid_spec() and unsat_core() of satisfiability the reserved names
+	 * only: they decide open formulas. So they refuse such a specification
+	 * before they decide it, with the error `run` gives: the same code
+	 * (invalid_argument), message and offending name. A program set's
+	 * compiled specification, and a term, which `run` compiles itself,
+	 * are taken.
+	 * @return true, or `run`'s error.
+	 */
+	static result<bool> run_accepts(tref spec, bool free_variables);
 };
 
 
