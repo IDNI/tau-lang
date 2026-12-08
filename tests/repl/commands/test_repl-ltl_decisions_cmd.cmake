@@ -91,6 +91,13 @@ add_repl_test(ltl_decisions-valid_F_input_F
 add_repl_test(ltl_decisions-valid_sometimes_input_tautology_T
 	"valid sometimes (i1[t] = i1[t])" ": T" REQUIRES ltlsynt)
 
+# ltl explains the formula realizable decides: O (G (i1 = 1)) is G (i1 = 1)
+# at every step, an identity realizable applies before any past tester
+add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
+	"ltl (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))"
+	"LTL skeleton: [^\n]*W[^\n]*G[^\n]*\n.*\nREALIZABLE"
+	FAIL_REGEX "__past|Error" REQUIRES ltlsynt bv)
+
 # normal forms keep U / R / W / S / T and CTL* scopes as opaque literals
 add_repl_test(ltl_decisions-dnf_keeps_until
 	"dnf (o1[t] = 1 || o2[t] = 1) until (o3[t] = 1)"
