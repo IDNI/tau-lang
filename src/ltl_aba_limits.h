@@ -327,7 +327,8 @@ inline size_t ltl_strategy_max_states_param = 0;
  * value, so each bit doubles the cases. A wider one reads a held copy of
  * x[k] and, before step k, the value ahead, which delays its clause; over
  * infinite traces the verdict is the same either way, only the encoding
- * differs, and over finite traces that clause is refused. Runtime
+ * differs, and over finite traces a clause with since or trigger that reads
+ * ahead is refused. Runtime
  * parameter by policy (`--ltl-fixed-step-split-max-bits`,
  * REPL `set ltl-fixed-step-split-max-bits`,
  * `api::set_ltl_fixed_step_split_max_bits`);
@@ -507,6 +508,13 @@ struct ltl_semantics_scope {
 	ltl_semantics_scope(const ltl_semantics_scope&) = delete;
 	ltl_semantics_scope& operator=(const ltl_semantics_scope&) = delete;
 };
+
+/// True when a formula rewritten now is read over finite traces: inside a
+/// decision over finite traces, or outside every decision (when a command
+/// is parsed) under `ltl-semantics finite`.
+inline bool ltl_finite_reading() {
+	return ltl_finite_decision || ltl_finite_routing();
+}
 
 /// The proposition of an LTLf skeleton that holds on the finite trace.
 inline constexpr const char* ltl_alive_prop = "__alive";

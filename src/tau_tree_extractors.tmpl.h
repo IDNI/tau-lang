@@ -1591,7 +1591,7 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		// the trace may end within, which drops obligations of the steps
 		// before them, such as a since that holds at step 0. A clause with
 		// since or trigger is refused there, as it was.
-		if ((ltl_finite_decision || ltl_finite_routing())
+		if (ltl_finite_reading()
 			&& tau::get(c).find_top([](tref n) {
 				const auto& t = tau::get(n);
 				return t.child_is(tau::wff_since)

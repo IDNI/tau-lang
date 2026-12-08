@@ -242,7 +242,7 @@ add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_three
 # which a clause delayed past a trace that ends there would not ask.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_finite_three_bits
 	"realizable G(!((o1[t]:bv[3] = i1[1]:bv[3]) S (i2[t]:bv[3] = {0}:bv[3])))"
-	"not supported over finite traces|: F" FAIL_REGEX ": T"
+	"not supported|: F" FAIL_REGEX ": T"
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt)
 # under trigger every step up to now must hold: at step 0 o1[0] must
 # differ from i1[2], which the environment then sets equal

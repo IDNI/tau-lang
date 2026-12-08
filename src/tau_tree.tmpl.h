@@ -383,7 +383,8 @@ tref scope_bare_clauses(tref fm);
  * before: the steps the delay adds before them stand for steps before step
  * 0, where a since finds no witness and a trigger asks nothing. Run after
  * scope_bare_clauses. An error for a forward reference in the offsets of a
- * reference, and for one in a clause with E over inputs.
+ * reference, for one in a clause with E over inputs, and over finite traces
+ * (ltl_finite_reading) for one in a clause with since or trigger.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);
