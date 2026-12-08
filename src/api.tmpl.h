@@ -218,18 +218,6 @@ void api<node>::set_block_squeeze_cap(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_max_fixpoint_steps(size_t n) {
-	option_change_guard<node> guard;
-	max_fixpoint_steps = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_flag_search_steps(size_t n) {
-	option_change_guard<node> guard;
-	max_flag_search_steps = n;
-}
-
-template <NodeType node>
 void api<node>::set_max_def_passes(size_t n) {
 	option_change_guard<node> guard;
 	max_def_passes = n;
@@ -546,14 +534,6 @@ template <NodeType node>
 size_t api<node>::get_block_squeeze_cap() { return block_squeeze_cap; }
 
 template <NodeType node>
-size_t api<node>::get_max_fixpoint_steps() { return max_fixpoint_steps; }
-
-template <NodeType node>
-size_t api<node>::get_max_flag_search_steps() {
-	return max_flag_search_steps;
-}
-
-template <NodeType node>
 size_t api<node>::get_max_def_passes() { return max_def_passes; }
 
 template <NodeType node>
@@ -736,10 +716,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_blast_reentry_depth },
 		{ "block_squeeze_cap", &a::set_block_squeeze_cap,
 			&a::get_block_squeeze_cap },
-		{ "max_fixpoint_steps", &a::set_max_fixpoint_steps,
-			&a::get_max_fixpoint_steps },
-		{ "max_flag_search_steps", &a::set_max_flag_search_steps,
-			&a::get_max_flag_search_steps },
 		{ "max_def_passes", &a::set_max_def_passes, &a::get_max_def_passes },
 		{ "max_enum_steps", &a::set_max_enum_steps, &a::get_max_enum_steps },
 		{ "max_probe_steps", &a::set_max_probe_steps,

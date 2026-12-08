@@ -50,7 +50,7 @@ add_repl_test(option_alias-bv_max_width
 
 # Numeric options take a count, not a flag: enable/disable/toggle must refuse.
 add_repl_test(option_numeric-enable_refused
-	"enable max-fixpoint-steps" "takes a count" NO_FAIL_REGEX)
+	"enable time-limit" "takes a count" NO_FAIL_REGEX)
 add_repl_test(option_numeric-toggle_refused
 	"toggle gc-growth-factor" "takes a value, not a flag" NO_FAIL_REGEX)
 # Every numeric option, the LTL and memory limits included, says so.

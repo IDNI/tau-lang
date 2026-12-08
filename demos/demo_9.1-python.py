@@ -56,9 +56,9 @@ print("o values:", o_stream.get_values())
 # The options have the names of the command line. set_option answers with the
 # text the option reads after the write, and a bad text is an error:
 
-print(tau.set_option("max-fixpoint-steps", "1000").value)
-print(tau.get_option("max-fixpoint-steps").value)
-print(tau.set_option("max-fixpoint-steps", "x").report.has_error)
+print(tau.set_option("time-limit", "60").value)
+print(tau.get_option("time-limit").value)
+print(tau.set_option("time-limit", "x").report.has_error)
 
 # option_names lists every option of the build, core and algebra alike:
 

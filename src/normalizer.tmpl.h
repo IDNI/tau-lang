@@ -809,8 +809,8 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
  * fall back to their negative answer, which is the conservative direction for
  * every current caller
  * (`api::is_valid` reports "not valid", `simplify_temporal_clause` declines to
- * eliminate a part, `find_fixpoint_phi`/`chi` keep unrolling until their step
- * cap) -- and say so loudly instead of silently.
+ * eliminate a part, `find_fixpoint_chi` takes one more step) -- and say so
+ * loudly instead of silently.
  *
  * A negative answer is not conservative for every public decision: read by
  * `sat` it is F for a satisfiable formula, read by `valid` it is T for a

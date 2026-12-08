@@ -1452,11 +1452,11 @@ part of a command.
 Every limit, flag and algebra option of tau is an option of the options
 repository. An option has one name on every surface:
 
-- the command line: `--max-fixpoint-steps 1000`
-- the REPL: `set max-fixpoint-steps 1000`, `get max-fixpoint-steps`
-- the environment: `TAU_MAX_FIXPOINT_STEPS=1000`
-- the C++ API: `idni::options().set_text("max-fixpoint-steps", "1000")`
-- the bindings: `set_option("max-fixpoint-steps", "1000")` in Python and
+- the command line: `--max-enum-steps 1000`
+- the REPL: `set max-enum-steps 1000`, `get max-enum-steps`
+- the environment: `TAU_MAX_ENUM_STEPS=1000`
+- the C++ API: `idni::options().set_text("max-enum-steps", "1000")`
+- the bindings: `set_option("max-enum-steps", "1000")` in Python and
   JavaScript
 
 The variable of an option is `TAU_` plus the name in upper case, with `-` as
@@ -1498,8 +1498,6 @@ The limits of the engine:
 | `ba-decision-pins` | 4096 (0 = none) |
 | `cqe-max-clauses` | 0 (unlimited) |
 | `lgrs-max-vars` | 8 |
-| `max-fixpoint-steps` | 500 |
-| `max-flag-search-steps` | 500 |
 | `block-squeeze-cap` | 0 (unlimited) |
 | `max-simplify-rounds` | 0 (unlimited) |
 | `max-def-passes` | 0 (unlimited) |
@@ -4021,10 +4019,7 @@ Whereas the REPL specific options are:
 | -d, --debug        | debug mode (builds with `DEBUG`: devel and debug)      |
 
 and the limit options, which bound the engine's iterative searches. The
-table names each default. The two temporal-normalization caps
-(`--max-fixpoint-steps`, `--max-flag-search-steps`) ship at `500`
-because those searches have no termination guarantee — unlimited turns a
-non-converging spec from a loud give-up into a hang (pass `0` to opt in);
+table names each default;
 `0` means unlimited for every cap except where the table says otherwise
 (`--ba-decision-pins`, `--ltl-mealy-max-*` and `--compile-max-table-edges`
 read it as none, `--spec-size-warn` as off); and the two gc knobs keep their
@@ -4044,8 +4039,6 @@ over the variable:
 | -N, --ba-decision-pins        | decided tau-algebra rows whose key tree is kept alive across the step sweep (default 4096; 0 = none) |
 | -Q, --cqe-max-clauses         | cap the DNF clauses complete quantifier elimination may distribute one scope into (default 0; 0 = unlimited) |
 | -g, --lgrs-max-vars           | hand a pure-equality bitvector system with more distinct variables than this to the solver instead of squeezing it per width and computing a ground solution algebraically, whose Boole expansion is exponential in them (default 8; 0 = unlimited) |
-| -f, --max-fixpoint-steps      | cap temporal-normalization fixpoint steps; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
-| -F, --max-flag-search-steps   | cap the eventual-flag search past the flag boundary; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
 | -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 0; 0 = unlimited) |
 | -m, --max-simplify-rounds     | cap bitvector simplification rewrite rounds (default 0; 0 = unlimited) |
 | -P, --max-def-passes          | cap definition-expansion passes (default 0; 0 = unlimited)    |
@@ -4401,15 +4394,6 @@ given a ground solution algebraically (`find_solution`, or
 `find_minimal_solution` in minimum mode), whose Boole expansion is
 exponential in the variables. `var = constant` conjuncts are read off before
 the count. 8 by default.
-
-* `max-fixpoint-steps`: temporal-normalization fixpoint step cap. Default
-500. The search has no convergence guarantee, so unlimited (`0`) hangs on a
-non-converging spec instead of a loud give-up. A give-up is reported as an
-error ("gave up before reaching a result"), never as a `T`/`F` verdict.
-
-* `max-flag-search-steps`: cap on the eventual-flag search past the flag
-boundary. Default 500, for the same reason as `max-fixpoint-steps`. A give-up
-is an error too, not an unsatisfiable verdict.
 
 * `block-squeeze-cap`: operand-set size above which block squeezing
 declines. Unlimited by default.
@@ -5178,8 +5162,8 @@ state, freeing every tree node no `htref` holds. Global switches such as
 `set_indenting`, `set_highlighting`, `set_colors`, `set_ltl_propositions` and
 `set_severity` mirror the command line options, and every runtime limit has a
 setter of the same name as its option (`set_block_max_splits`,
-`set_max_fixpoint_steps`, `set_ba_decision_pins`, ...) and a getter beside it
-(`get_max_fixpoint_steps()`, ...) that reads back the value in force, with a
+`set_max_enum_steps`, `set_ba_decision_pins`, ...) and a getter beside it
+(`get_max_enum_steps()`, ...) that reads back the value in force, with a
 cap read as 0 when unlimited. `tau_init()` declares every option. A program
 then reads the environment with `idni::options().load_env("TAU_")`. The `tau`
 executable, a compiled program and the bindings do this at start. `count_limits()` lists every numeric limit as a
@@ -5234,9 +5218,9 @@ print(o_stream.get_values())   # ['T', 'F', 'T']
 ```
 
 The module also carries the api's runtime budgets and engine switches under
-the same names (`tau.set_max_fixpoint_steps(1000)`, `tau.set_tref_budget(n)`,
+the same names (`tau.set_max_enum_steps(1000)`, `tau.set_tref_budget(n)`,
 `tau.set_time_limit(120)`, `tau.set_preprocessing(False)`, ...), a
-getter for each budget (`tau.get_max_fixpoint_steps()`,
+getter for each budget (`tau.get_max_enum_steps()`,
 `tau.get_time_limit()`, `tau.get_gc_growth_factor()`, ...) and every
 option by name (`tau.option_names()`, `tau.set_option("bv-widening", "on")`,
 `tau.set_option("nlang-provider", "anthropic")`, `tau.get_option(name)`,
@@ -5255,7 +5239,7 @@ through its C ABI (`tau_lang_set_limit`, `tau_lang_get_limit`,
 `tau_lang_limit_names`, and the `tau_lang_set_*` / `tau_lang_get_*` pairs of
 the gc growth factor, the `ltlsynt` timeout and the synthesis algorithm). Its
 `tau_lang.py` spells them like the nanobind module
-(`tau_lang.set_max_fixpoint_steps(1000)`,
+(`tau_lang.set_max_enum_steps(1000)`,
 `tau_lang.get_limit("ltl_hoa_max_states")`). Every option, the ones the
 algebras declare included, is reached by its command-line name through
 `tau_lang_set_option`, `tau_lang_get_option` and `tau_lang_option_names`
@@ -5270,11 +5254,11 @@ and `tau_lang.reset()` releases every machine. The JavaScript
 
 The JavaScript module of the WebAssembly build ([`bindings/js`](bindings/js))
 carries the same budgets and switches under the same snake_case names
-(`tau.set_max_fixpoint_steps(1000)`, `tau.set_tref_budget(n)`,
+(`tau.set_max_enum_steps(1000)`, `tau.set_tref_budget(n)`,
 `tau.set_preprocessing(false)`, `tau.set_max_constant_size(n)`,
 `tau.set_bf_dependence_max_nodes(n)`, `tau.tref_count()`, ...), reads each budget
 back with the getter of the same name (`tau.get_max_constant_size()`,
-`tau.get_max_fixpoint_steps()`, `tau.get_gc_growth_factor()`, ...), and
+`tau.get_max_enum_steps()`, `tau.get_gc_growth_factor()`, ...), and
 carries every option by name (`tau.option_names()`,
 `tau.set_option("qlt-t3-cap", "5")`, `tau.set_option("qlt-cells-budget", "0")`,
 `tau.get_option(name)`, which return the text the option reads, or `null`
@@ -5317,13 +5301,10 @@ This is a short list of known issues that will be fixed in a subsequent release:
   * Equalities between variables are propagated only through plain
     conjunctions and disjunctions, not under quantifiers, temporal operators,
     `->`, `<->`, `^^` or `?:`, so such formulas can grow before they simplify.
-* Several searches are bounded rather than complete. The satisfiability
-  fixpoint search and the eventual-flag search stop after 500 steps by default
-  and report an error instead of an answer (`--max-fixpoint-steps` /
-  `set max-fixpoint-steps`, `--max-flag-search-steps` /
-  `set max-flag-search-steps`; 0 = unlimited). Such a bound is a limit on the
-  search, not a proof about the input. The fixpoint enumeration of recurrence
-  relations is unbounded by default: a recurrence whose steps keep growing does
+* The satisfiability fixpoint search and the eventual-flag search have no
+  step cap: on every built-in algebra but `nlang` they reach their fixpoint,
+  and the time limit and the memory limit bound them. The fixpoint enumeration
+  of recurrence relations is unbounded by default: a recurrence whose steps keep growing does
   not terminate unless a cap is set with `--max-enum-steps` /
   `set max-enum-steps`.
 * Fixpoint calculation is not supported for recurrence relations with more than

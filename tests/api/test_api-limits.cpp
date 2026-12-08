@@ -25,12 +25,21 @@ TEST_SUITE("Tau API - runtime limits") {
 		return ok;
 	}
 
-	// IN-M3: the two SO-1-exposed temporal caps ship finite; an unlimited
-	// default turns a non-converging spec into a hang. Keep this case
-	// first so it observes the shipped values, not another case's leftovers.
-	TEST_CASE("temporal caps ship finite defaults") {
-		CHECK( tau_api::get_max_fixpoint_steps() == 500 );
-		CHECK( tau_api::get_max_flag_search_steps() == 500 );
+	// The fixpoint searches of the temporal normalization end on their own
+	// (satisfiability.tmpl.h); the time and memory limits are their only
+	// bounds, so no limit or option caps their steps.
+	TEST_CASE("the temporal searches have no step cap") {
+		for (const auto& l : tau_api::count_limits()) {
+			CAPTURE( l.name );
+			CHECK( std::string(l.name) != "max_fixpoint_steps" );
+			CHECK( std::string(l.name) != "max_flag_search_steps" );
+		}
+		for (const char* n : { "max-fixpoint-steps",
+			"max-flag-search-steps" })
+		{
+			CAPTURE( n );
+			CHECK_FALSE( idni::options().set_text(n, "9").has_value() );
+		}
 	}
 
 	// Raw-stored size_t caps: 0 means unlimited and is stored as 0.
@@ -38,9 +47,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		struct row { void (*set)(size_t); size_t* global; };
 		const row rows[] = {
 			{ &tau_api::set_block_squeeze_cap,   &block_squeeze_cap },
-			{ &tau_api::set_max_fixpoint_steps,  &max_fixpoint_steps },
-			{ &tau_api::set_max_flag_search_steps,
-				&max_flag_search_steps },
 			{ &tau_api::set_max_def_passes,      &max_def_passes },
 			{ &tau_api::set_max_enum_steps,      &max_enum_steps },
 			{ &tau_api::set_max_probe_steps,     &max_probe_steps },
@@ -396,17 +402,8 @@ TEST_SUITE("Tau API - runtime limits") {
 	// is what tells them a runtime budget moved in between.
 	TEST_CASE("verdict budget fingerprint moves with every budget") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
-		const size_t saved_fp = max_fixpoint_steps;
-		const size_t saved_fl = max_flag_search_steps;
 		const size_t saved_cs = max_consistency_subsets_param;
 		const std::string saved_alg = ltl_algorithm_param;
-		max_fixpoint_steps = saved_fp + 1;
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		max_fixpoint_steps = saved_fp;
-		CHECK( verdict_budget_fingerprint<node_t>() == base );
-		max_flag_search_steps = saved_fl + 1;
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
-		max_flag_search_steps = saved_fl;
 		tau_api::set_max_consistency_subsets(
 			max_consistency_subsets() + 1);
 		CHECK( verdict_budget_fingerprint<node_t>() != base );
@@ -718,7 +715,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		tref key = tau::_T();
 		auto fill = [&] { cache.clear(); cache.emplace(key, key); };
 		const size_t saved_sr = max_simplify_rounds;
-		const size_t saved_fp = max_fixpoint_steps;
 
 		fill();
 		tau_api::set_max_simplify_rounds(saved_sr);
@@ -726,11 +722,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		tau_api::set_max_simplify_rounds(saved_sr + 1);
 		CHECK_FALSE( cache.contains(key) );
 		tau_api::set_max_simplify_rounds(saved_sr);
-
-		fill();
-		tau_api::set_max_fixpoint_steps(saved_fp + 1);
-		CHECK_FALSE( cache.contains(key) );
-		tau_api::set_max_fixpoint_steps(saved_fp);
 
 		fill();
 		auto& repo = idni::options();
@@ -770,7 +761,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		std::set<std::string> seen;
 		for (const auto& l : tau_api::count_limits())
 			CHECK( seen.insert(l.name).second );
-		for (const char* n : { "max_fixpoint_steps", "ltl_mealy_max_states",
+		for (const char* n : { "ltl_mealy_max_states",
 			"ltl_mealy_max_edges", "compile_max_table_edges",
 			"ltl_max_observations", "time_limit", "memory_limit",
 			"bf_dependence_max_nodes", "max_blast_reentry_depth",

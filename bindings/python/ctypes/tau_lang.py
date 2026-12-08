@@ -297,7 +297,7 @@ def reset() -> int:
 # ---------------------------------------------------------------------------
 #
 # Every numeric limit of the C++ api is reachable by name, and as
-# set_<name>(n) / get_<name>() like the nanobind module: set_max_fixpoint_steps,
+# set_<name>(n) / get_<name>() like the nanobind module: set_time_limit,
 # get_ltl_hoa_max_states, ... A limit reads back the value in force: the one
 # set, else its TAU_* environment variable, else its default.
 
@@ -346,7 +346,7 @@ def get_ltl_algorithm() -> str:
 # ---------------------------------------------------------------------------
 #
 # Every option of the engine, core and of the algebras, by its command-line
-# name (max-fixpoint-steps, bv-bitblast-qf-max-nodes, ba-complement), set and
+# name (time-limit, bv-bitblast-qf-max-nodes, ba-complement), set and
 # read as the text the command line takes. The limits above are the numeric
 # options of the C++ api under their api names.
 

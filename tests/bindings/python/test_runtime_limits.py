@@ -13,8 +13,8 @@ import tau_loader as tau
 COUNT_SETTERS = (
 	"set_time_limit", "set_memory_limit",
 	"set_block_max_splits", "set_block_max_rounds", "set_cqe_max_clauses",
-	"set_lgrs_max_vars", "set_block_squeeze_cap", "set_max_fixpoint_steps",
-	"set_max_flag_search_steps", "set_max_def_passes", "set_max_enum_steps",
+	"set_lgrs_max_vars", "set_block_squeeze_cap", "set_max_def_passes",
+	"set_max_enum_steps",
 	"set_max_probe_steps", "set_max_rewrite_rounds",
 	"set_max_simplify_rounds", "set_gc_min_size", "set_tref_budget",
 	"set_tref_budget_soft_percent", "set_spec_size_warn",
@@ -36,8 +36,7 @@ COUNT_SETTERS = (
 
 # The shipped default of each count setter, restored after the round trip.
 COUNT_DEFAULTS = {
-	"set_lgrs_max_vars": 8, "set_max_fixpoint_steps": 500,
-	"set_max_flag_search_steps": 500, "set_max_probe_steps": 10000,
+	"set_lgrs_max_vars": 8, "set_max_probe_steps": 10000,
 	"set_gc_min_size": 256, "set_tref_budget_soft_percent": 75,
 	"set_max_consistency_subsets": 4096, "set_cache_bound": 4096,
 	"set_max_cover_products": 256, "set_max_constant_size": 2000,
@@ -183,7 +182,7 @@ def test_nlang_text_options(names):
 
 def test_options():
 	names = tau.option_names()
-	assert "max-fixpoint-steps" in names, names
+	assert "time-limit" in names, names
 	for name in names:
 		t = tau.get_option(name)
 		assert isinstance(verdict(t), str), f"{name}: {t!r}"
