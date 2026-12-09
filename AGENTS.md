@@ -592,6 +592,35 @@ for iterating.
 - `tau_tree_queries.tmpl.h` — querying/traversing trees
 - `tau_tree_printers.tmpl.h` — pretty-printing
 - `tau_tree_from_parser.tmpl.h` — parsing → tree conversion
+- `tau_tree_shape.h` / `tau_tree_shape.tmpl.h` — the two tree shapes
+
+A formula tree has two shapes while the `wff` and `bf` nodes are being
+removed. With the wrappers (the default) every formula and every term sits
+under a `wff` or `bf` node, which is the node code passes around (its
+handle); without them (`TAU_TREE_WRAPPERS=0` in the environment, read once
+per process by `tree_wrappers()`) the operator is the handle. New code names
+no `tau::wff` / `tau::bf` node and reaches an operator through the layer, so
+that it is right in both shapes:
+
+| Instead of | Write |
+|---|---|
+| `tau::get(tau::wff, x)`, `tau::get(tau::bf, x)` | `tau::as_wff(x)`, `tau::as_bf(x)` |
+| `tau::get_typed(tau::bf, x, t)` | `tau::as_bf(x, t)` |
+| `h.is(tau::wff)`, `h.is(tau::bf)` | `h.is_wff()`, `h.is_bf()` |
+| `h.child_is(X)`, `is_child<node, X>(h)` | `h.op_is(X)`, `op_is<node, X>(h)` |
+| `tau::trim(h)`, `h[0]`, `h \| tt::first` | `tau::op(h)`, `h.op_tree()`, `h \| tt::op` |
+| `tt(h) \| tau::wff_and` | `tt(h) \| tt::op_of(tau::wff_and)` |
+| `\| tau::wff`, `\| tau::bf` (a child) | `\| tt::wff_child`, `\| tt::bf_child` |
+| `select_top(is<node, tau::bf>)` | `select_top_bf<node>(n)` |
+| `replace_if(t, m, while_is_boolean_operation)` | `replace_boolean<node>(t, m)` |
+| `get_ba_type()` of a formula, read as 0 | `handle_type()` |
+
+An operator built and read before it is wrapped uses `tau::get_bare`, and its
+wrap `tau::finish_wff` / `finish_bf`. `wff` and `bf` stay grammar symbols and
+parse starts (`.start = tau::bf`). `scripts/ci/tree-shape-ratchet.sh` counts the
+code that still names the wrappers and must pass before a commit; the test
+presets `release-tests-nowrap` and `devel-tests-nowrap` run a suite without
+them.
 
 ### Satisfiability & Solving (`src/satisfiability.h`, `src/solver.h`)
 

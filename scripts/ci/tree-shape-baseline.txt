@@ -1,0 +1,6 @@
+wrap 165
+hop 56
+kind 198
+case 18
+child 365
+trim2 82
