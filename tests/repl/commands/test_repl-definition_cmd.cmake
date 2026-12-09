@@ -125,6 +125,44 @@ add_repl_test(definitions-head_var_as_ref_arg
 add_repl_test(definitions-head_var_as_ref_arg-false
 	"q0(b) := (0 != b). q2(a) := q0(a). valid q2(0)" ": F")
 
+# A fex or fall in a body may bind the name of a parameter. Below that binder
+# the name is the bound variable, so only the free occurrences of the
+# parameter take the argument. All of them used to take it: f(0) below became
+# 0' & (fex x 0), which is 0, so the query answered F.
+set(_shadow_ok "%[0-9]+: T[\r\n]")
+set(_shadow_bad "%[0-9]+: F|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(definitions-fex_binder_shadows_parameter
+	"f(x:sbf) := x' & (fex x:sbf x). valid f(0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+add_repl_test(definitions-fall_binder_shadows_parameter
+	"f(x:sbf) := x' | (fall x:sbf x). valid f(1:sbf) = 0"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# The same with the parameter's type left to inference.
+add_repl_test(definitions-fex_binder_shadows_untyped_parameter
+	"f(x) := x' & (fex x:sbf x). valid f(0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# The control: a binder of another name hides nothing.
+add_repl_test(definitions-fex_binder_other_name
+	"f(q:sbf) := q' & (fex x:sbf x). valid f(0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# A binder hides only the parameter of its own name: y takes its argument
+# below fex x.
+add_repl_test(definitions-fex_binder_shadows_one_parameter
+	"f(x:sbf, y:sbf) := (fex x:sbf x & y) | x. valid f(0:sbf, 1:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# The bound name handed to another definition is the bound variable too.
+add_repl_test(definitions-fex_binder_shadows_ref_arg
+	"g(y:sbf) := y. f(x:sbf) := x' & (fex x:sbf g(x)). valid f(0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# A predicate's body, and a recurrence relation, which calculate_fixed_point
+# unrolls one rule at a time.
+add_repl_test(definitions-fex_binder_shadows_predicate_parameter
+	"p(x:sbf) := (fex x:sbf x) = 1 && x = 0. valid p(0:sbf)"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+add_repl_test(definitions-rec_fex_binder_shadows_parameter
+	"g[0](x:sbf) := x'. g[n](x:sbf) := g[n-1](x) & (fex x:sbf x). valid g[1](0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+
 # The same two defects on a recurrence relation, which is unrolled by
 # calculate_fixed_point one rule at a time rather than through nso_rr_apply's
 # fixpoint loop, so the bodies it splices in keep their shifted ids. f
