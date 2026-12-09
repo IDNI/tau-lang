@@ -3812,7 +3812,8 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 // a time constraint is read on the formula's own clock. The steps before k
 // settle h unless an operand has a future operator (`O (i1 = 1 && G (i2 =
 // 0))`): h is then a formula over the steps from k on, and the formula is
-// split on it, (h && fm[h := T]) || (!h && fm[h := F]). Such an h says what
+// split on it, (h && fm[h := T]) || (!h && fm[h := F]), on every such h,
+// however many and inside another's value too. Such an h says what
 // held at k at every later step: a future operator in it is written with
 // past operators that count from k (`G a` as `H a && G a`), so a revision
 // that keeps the formula and reads it at a later step reads the steps since
@@ -3840,35 +3841,7 @@ struct fold_run_history {
 	// @p fm, read from `start` on, with the steps from `anchor` to `start`
 	// read into its past operators; nullptr when those steps leave a value
 	// it reads unknown (`failure` says which).
-	tref operator()(tref fm) {
-		tref once = folded(fm);
-		if (!once || open.empty()) return once;
-		// at most 16 disjuncts
-		if (open.size() > 4) {
-			fail("more than 4 past operators over the future are left "
-				"open by the steps before");
-			return nullptr;
-		}
-		const size_t n = open.size();
-		trefs disjuncts;
-		for (size_t m = 0; m < (size_t{ 1 } << n); ++m) {
-			std::vector<bool> c(n);
-			for (size_t i = 0; i < n; ++i) c[i] = (m >> i) & 1;
-			choice = &c;
-			folded_memo.clear();
-			tref body = folded(fm);
-			choice = nullptr;
-			if (body && open.size() != n)
-				fail("the split on the values left open grew");
-			if (!body || open.size() != n) return nullptr;
-			tref lits = tau::_T();
-			for (size_t i = 0; i < n; ++i)
-				lits = tau::build_wff_and(lits, c[i] ? open[i].second
-					: neg(open[i].second));
-			disjuncts.push_back(tau::build_wff_and(lits, body));
-		}
-		return tau::build_wff_or(disjuncts);
-	}
+	tref operator()(tref fm) { return split(fm); }
 
 	std::string failure;
 private:
@@ -3879,11 +3852,78 @@ private:
 	// future one known from it down to `start` - 1
 	std::map<tref, int_t> reach;
 	std::map<std::pair<tref, bool>, tref> folded_memo;
-	// the past operators whose value at start - 1 is left open, with it
+	// the past operators whose value at start - 1 the last reading left
+	// open and found no choice for, in the order met, each with that value
 	std::vector<std::pair<tref, tref>> open;
-	const std::vector<bool>* choice = nullptr;
-	// inside the value of an open operator, which cannot open one itself
+	// the value a reading takes for such an operator, T or F
+	std::map<tref, bool> choice;
+	// inside the value of a past operator at start - 1
 	int in_value = 0;
+	// a value left open was met inside such a value: the values at the
+	// steps before then depend on the choice, and a reading reads them
+	// again
+	bool inside = false;
+	// the last reading took T for such a value it had no choice for
+	bool unchosen_inside = false;
+
+	// @p x read from start on, split on the values it leaves open. With
+	// h_1 ... h_n those values, x is the disjunction, over every choice c
+	// of T or F for each, of h_1 = c_1 && ... && h_n = c_n && x[h := c],
+	// read at start, where each h_i is read: 2^n disjuncts, with no bound
+	// on n. A value met inside the value of another, which the reading
+	// took as T there, is split on alone first, and the other is read
+	// under each choice for it.
+	tref split(tref x) {
+		tref body = reading(x);
+		if (!body || open.empty()) return body;
+		// the first value met was read before any other was taken as T
+		const auto values = unchosen_inside
+			? std::vector<std::pair<tref, tref>>{ open[0] } : open;
+		const size_t n = values.size();
+		trefs disjuncts;
+		std::vector<bool> c(n, false);
+		do {
+			for (size_t i = 0; i < n; ++i) choice[values[i].first] = c[i];
+			// a reading that chooses a value may meet another, the
+			// value of an operator over it: split() splits that reading
+			// again
+			tref leaf = split(x);
+			for (size_t i = 0; i < n; ++i) choice.erase(values[i].first);
+			if (!leaf) return nullptr;
+			tref lits = tau::_T();
+			for (size_t i = 0; i < n; ++i)
+				lits = tau::build_wff_and(lits, c[i] ? values[i].second
+					: neg(values[i].second));
+			disjuncts.push_back(tau::build_wff_and(lits, leaf));
+		} while (next_choice(c));
+		return tau::build_wff_or(disjuncts);
+	}
+
+	// the choice after @p c, its first value counting fastest from F to
+	// T; false after the last
+	static bool next_choice(std::vector<bool>& c) {
+		for (size_t i = 0; i < c.size(); ++i) {
+			if (!c[i]) {
+				c[i] = true;
+				return true;
+			}
+			c[i] = false;
+		}
+		return false;
+	}
+
+	// @p x read from start on, each value left open taken from `choice`,
+	// or as T and kept in `open` when it has none
+	tref reading(tref x) {
+		folded_memo.clear();
+		if (inside) {
+			at_memo.clear();
+			reach.clear();
+		}
+		open.clear();
+		unchosen_inside = false;
+		return folded(x);
+	}
 
 	void fail(std::string why) {
 		if (failure.empty()) failure = std::move(why);
@@ -4200,15 +4240,16 @@ private:
 				: tau::build_wff_trigger(phi, done[1]);
 			if (since ? is_F(h) : is_T(h)) return from_here;
 			if (!is_T(h) && !is_F(h) && !same_at_every_step(h)) {
-				if (in_value) {
-					fail("a past operator over the future inside "
-						"another is left open by the steps before");
-					return nullptr;
+				if (in_value) inside = true;
+				if (auto it = choice.find(fm); it != choice.end())
+					h = it->second ? tau::_T() : tau::_F();
+				else {
+					if (in_value) unchosen_inside = true;
+					size_t i = 0;
+					while (i < open.size() && open[i].first != fm) ++i;
+					if (i == open.size()) open.emplace_back(fm, h);
+					h = tau::_T();
 				}
-				size_t i = 0;
-				while (i < open.size() && open[i].first != fm) ++i;
-				if (i == open.size()) open.emplace_back(fm, h);
-				h = choice && !(*choice)[i] ? tau::_F() : tau::_T();
 			}
 			// H φ and O φ from start
 			tref tail = is_T(phi) ? tau::_T() : is_F(phi) ? tau::_F()
