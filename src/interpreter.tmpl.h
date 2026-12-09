@@ -959,6 +959,15 @@ result<interpreter<node>>
 		}
 		fold_rejected(deciding, false);
 	};
+	// The answer without a verdict, the error `msg` with code `c` after
+	// the failures folded into r. No error of it reads as a refutation: a
+	// refutation nested in a failure that did not decide the answer (the
+	// solver found no model before a budget stopped it, say) becomes a
+	// warning.
+	auto no_verdict = [&r](code c, std::string_view msg) {
+		demote_errors_with_code(r.report(), code::unsat);
+		return r.with_assert_check_error(c, msg);
+	};
 	// Handle G(phi_A) && G(phi_B) with different BA types:
 	// the normalizer merges them into G(phi_A && phi_B) which breaks on mixed
 	// types.  Normalize each G formula independently then combine.
@@ -1184,13 +1193,15 @@ post_normalization:
 			// refusal) leaves it undecided: the answer keeps the code of
 			// that failure, never unsat.
 			if (!unrealizable) {
+				// a refutation nested in the failure did not decide it
+				demote_errors_with_code(full.report(), code::unsat);
 				const code failed = last_error_code(full.report())
 					.value_or(code::solver_error);
 				fold_failures(false, { &safety_failures });
 				r.merge(std::move(full));
-				return r.with_assert_check_error(failed,
-					"Tau specification is not executable: no strategy "
-					"was synthesised (see `realizable`)");
+				return no_verdict(failed, "Tau specification is not "
+					"executable: no strategy was synthesised (see "
+					"`realizable`)");
 			}
 			fold_failures(true, { &safety_failures });
 			r.merge(std::move(full));
@@ -1220,7 +1231,7 @@ post_normalization:
 			fold_failures(unrealizable, { &safety_failures });
 			if (unrealizable) return r.with_assert_check_error(
 				code::unsat, "Tau specification is unsat");
-			return r.with_assert_check_error(code::solver_error,
+			return no_verdict(code::solver_error,
 				"UNKNOWN: whether the Tau specification is "
 				"realizable could not be decided, so it cannot "
 				"be executed");
@@ -1235,7 +1246,7 @@ post_normalization:
 		// not shown unrealizable: no verdict
 		if (!safety_spec) {
 			fold_failures(false, { &safety_failures });
-			return r.with_assert_check_error(code::solver_error,
+			return no_verdict(code::solver_error,
 				"Tau specification is not executable: no strategy "
 				"was synthesised (see `realizable`)");
 		}
@@ -1398,6 +1409,8 @@ post_normalization:
 		LOG_DEBUG << "No clause of the spec is executable, and not every "
 			"clause was refuted: no verdict";
 		fold_failures(false, { &safety_failures, &clause_failures });
+		// a refutation nested in a failure did not decide it
+		demote_errors_with_code(r.report(), code::unsat);
 		if (r.has_error()) return r;
 		return r.with_assert_check_error(code::internal_error,
 			"a clause of the specification was rejected without a reason");
