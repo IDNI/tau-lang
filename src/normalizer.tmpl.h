@@ -2242,10 +2242,6 @@ result<bool> is_valid(const rr<node>& nso_rr) {
  * @param nso_rr The recurrence relation to check.
  * @param why When not null and the relation is not well-founded, receives
  * the reason.
- * @param call_sig The signature of the fixed point call being resolved,
- * when known: the relative rule must then be one of its own relation. A
- * relation with only initial conditions has nothing to enumerate, whatever
- * recurrences other relations have. The cycle check still covers every rule.
  * @return `true` if the relation is well-founded, `false` otherwise.
  *
  * @par Example
@@ -2263,7 +2259,7 @@ result<bool> is_valid(const rr<node>& nso_rr) {
  */
 template <NodeType node>
 bool is_well_founded(const rr<node>& nso_rr,
-	std::string* why = nullptr, std::optional<rr_sig> call_sig = {})
+	std::string* why = nullptr)
 {
 	using tau = tree<node>;
 	LOG_TRACE << "is_well_founded/nso_rr: " << LOG_RR(nso_rr);
@@ -2283,10 +2279,8 @@ bool is_well_founded(const rr<node>& nso_rr,
 	for (size_t ri = 0; ri != nso_rr.rec_relations.size(); ++ri) {
 		const auto& r = nso_rr.rec_relations[ri];
 		auto left = get_ref_info<node>(get_ref<node>(r.first->get()));
-		const bool own = !call_sig || get_rr_sig<node>(
-			tau::trim(r.first->get())) == call_sig.value();
 		for (const auto& [ot, _] : left.second)
-			if (own && ot == tau::capture)
+			if (ot == tau::capture)
 				has_relative_rule = true;
 		if (left.second.size() == 0) continue; // no offsets
 		// take only first offset for consideration
@@ -2323,6 +2317,44 @@ bool is_well_founded(const rr<node>& nso_rr,
 
 /**
  * @internal
+ * @brief The rules of @p defs that a fixed point call of @p call_sig reaches:
+ * those of its own relation and, transitively, those of every relation their
+ * bodies reference. A body reference without offsets (a fixed point call)
+ * also reaches the indexed relation of its name and arity.
+ * @return @p defs with the other rules left out, and its main kept.
+ * @endinternal
+ */
+template <NodeType node>
+rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
+	using tau = tree<node>;
+	std::set<rr_sig> reached{ call_sig };
+	auto is_reached = [&reached](rr_sig head) {
+		if (reached.contains(head)) return true;
+		head.offset_arity = 0;
+		return reached.contains(head);
+	};
+	const size_t n = defs.rec_relations.size();
+	std::vector<bool> taken(n, false);
+	for (bool grew = true; grew; ) {
+		grew = false;
+		for (size_t ri = 0; ri != n; ++ri) {
+			const auto& [head, body] = defs.rec_relations[ri];
+			if (taken[ri] || !is_reached(
+				get_rr_sig<node>(tau::trim(head->get())))) continue;
+			taken[ri] = grew = true;
+			for (tref ref : tau::get(body->get()).select_all(
+				is<node, tau::ref>))
+					reached.insert(get_rr_sig<node>(ref));
+		}
+	}
+	rewriter::rules rules;
+	for (size_t ri = 0; ri != n; ++ri)
+		if (taken[ri]) rules.push_back(defs.rec_relations[ri]);
+	return rr<node>(rules, defs.main);
+}
+
+/**
+ * @internal
  * @brief Iterates the recurrence relation to find a fixed point starting from `max_lookback`.
  *
  *  Applies all rules at each step until the result stabilizes (fixed point) or
@@ -2330,20 +2362,21 @@ bool is_well_founded(const rr<node>& nso_rr,
  *  tells a type-blocked residual reference from an uninterpreted one is
  *  bounded by `max_probe_steps`.
  * @tparam node Tree node type.
- * @param nso_rr The recurrence relation driving the iteration.
+ * @param defs The definitions the call can use.
  * @param form The main formula template to enumerate.
  * @param nt The non-terminal type (e.g. `wff` or `bf`) determining normalization and equivalence checks.
  * @param offset_arity The number of offsets in the main formula's reference.
  * @param fallback The formula to return when a loop (no fixed point) is
  * detected: a formula of type @p nt, or a `first_sym` / `last_sym` node to
  * return the first or last value of the loop instead.
- * @param call_sig The signature of the call being resolved, when known --
- * narrows the type-mismatch check below to this call's own rules instead of
- * every rule in @p nso_rr. Absent (the default) checks every rule.
+ * @param call_sig The signature of the call being resolved, when known:
+ * only the rules of @p defs the call reaches (see rules_reached_by_call)
+ * drive the iteration, and the type-mismatch check reads its own rules.
+ * Absent (the default), every rule of @p defs is used.
  * @return The fixed-point formula; on a loop, @p fallback (or the loop value it
  * selects). An error on any failure: a fallback or rule type mismatch, a
- * relation that is not well-founded, the step cap, a call no rule ever applies
- * to, a residual reference a type mismatch blocks, or a failed normalization
+ * relation that is not well-founded, the step cap, a call no rule applies to
+ * past the fixed-offset rules, a residual reference a type mismatch blocks, or a failed normalization
  * of a step.
  *
  * @par Example
@@ -2363,12 +2396,16 @@ bool is_well_founded(const rr<node>& nso_rr,
  * @endinternal
  */
 template <NodeType node>
-result<tref> calculate_fixed_point(const rr<node>& nso_rr,
+result<tref> calculate_fixed_point(const rr<node>& defs,
 	tref form, typename node::type nt, size_t offset_arity,
 	tref fallback, std::optional<rr_sig> call_sig = {})
 {
 	using tau = tree<node>;
 	result<tref> r;
+	// Only the rules the call reaches decide it: another relation's rule
+	// would move the first enumerated index, or fail the cycle check.
+	const rr<node> nso_rr = call_sig
+		? rules_reached_by_call<node>(defs, call_sig.value()) : defs;
 	LOG_TRACE << "calculate_fixed_point/nso_rr: " << LOG_RR(nso_rr);
 	LOG_TRACE << "calculate_fixed_point/form: " << LOG_FM(form);
 	LOG_DEBUG << "Calculating the fixed point of the call: " << LOG_FM(form);
@@ -2382,9 +2419,26 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 				truncate_for_message(TAU_TO_STR(form))}});
 	}
 
-	if (std::string why; !is_well_founded<node>(nso_rr, &why, call_sig))
+	if (std::string why; !is_well_founded<node>(nso_rr, &why))
 		return r.with_error(code::type_error, why,
 			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+	// The relative rule must be one of the called relation: with initial
+	// conditions alone it has nothing to enumerate, whatever the relations
+	// it reaches have.
+	auto is_own_relative_rule = [&call_sig](const auto& rule) {
+		tref head = rule.first->get();
+		if (get_rr_sig<node>(tau::trim(head)) != call_sig.value())
+			return false;
+		for (const auto& [ot, _] : get_ref_info<node>(
+			get_ref<node>(head)).second)
+				if (ot == tau::capture) return true;
+		return false;
+	};
+	if (call_sig && std::ranges::none_of(nso_rr.rec_relations,
+		is_own_relative_rule))
+			return r.with_error(code::type_error, "the recurrence "
+				"relation has no rules other than initial conditions",
+				{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 
 	// `nt` (the call site's type) must match every rule of this call's
 	// signature, not every rule in `nso_rr` -- the latter is the whole
@@ -2489,15 +2543,6 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		max_enum_steps ? max_enum_steps : unlimited);
 	subtree_unordered_set<node> legit_uninterpreted;
 
-	// Whether any rule application has ever rewritten an enumerated step.
-	// A rule with a capture offset matches every index from its lookback
-	// on, and a fixed-offset rule only indices up to max_lookback, so if
-	// nothing fired at the first two steps nothing ever will: the call
-	// does not reach its definitions at all (typically a kind or type
-	// mismatch between the call site and the stored rules), and enumerating
-	// bare `name[i](args)` refs would never end.
-	bool ever_changed = false;
-
 	for (size_t i = max_lookback; ; i++) {
 		++steps;
 		if (max_enum_steps && steps > max_enum_steps) {
@@ -2513,7 +2558,11 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		}
 		current = build_enumerated_main_step<node>(
 							form, i, offset_arity);
-		bool changed;
+		// Past max_lookback no fixed-offset rule matches the call, and
+		// whether a capture-offset rule matches it does not depend on the
+		// index: if no rule rewrites this step, none rewrites any later one,
+		// and enumerating bare `name[i](args)` refs would never end.
+		bool step_changed = false, changed;
 		do { // apply rec relation rules and check for cycle dependency
 			changed = false;
 			for (size_t ri = 0;
@@ -2526,16 +2575,17 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 				auto prev = current;
 				current = nso_rr_apply<node>(rule, prev);
 				if (tau::get(current) != tau::get(prev)) changed = true,
-					ever_changed = true;
+					step_changed = true;
 			}
 		} while (changed);
 
-		if (!ever_changed && i > max_lookback) {
+		if (!step_changed && i > max_lookback) {
 			return r.with_error(code::type_error,
 				"calculate_fixed_point: no recurrence rule applies "
-				"to the call; it does not match its definitions "
-				"(kind or type mismatch between the call site and "
-				"the rules); giving up.",
+				"to the call past its fixed-offset rules; it does "
+				"not match its definitions (an argument, kind or "
+				"type mismatch between the call site and the "
+				"rules); giving up.",
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(current))}});
 		}
