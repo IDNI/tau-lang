@@ -10,6 +10,7 @@
 
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -895,9 +896,10 @@ bool fixpoint_implies(auto& r, tref a, tref b, bool* undecided = nullptr) {
  * @return A result carrying the pair `(phi, steps)`: `phi` is the
  * formula at the fixpoint and `steps` is the number of steps taken to
  * reach it. A failed result means the time budget ran out
- * (`time_budget_exhausted`), a fixpoint implication went undecided, or a
- * step could not be built. The search has no step cap: it polls the
- * user's limits (see the note at the top of this file).
+ * (`time_budget_exhausted`), a fixpoint implication went undecided, a
+ * step could not be built, or a step needs a time point past the last
+ * one an int_t holds. The search has no step cap: it polls the user's
+ * limits (see the note at the top of this file).
  * @endinternal
  *
  * @par Example
@@ -920,6 +922,24 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	using tau = tree<node>;
 	result<std::pair<tref, int_t>> r;
 	LOG_TRACE << "find_fixpoint_phi/base_fm: " << LOG_FM(base_fm);
+	// Step k of the search stands at time point time_point + k, an int_t.
+	// A fixed step of the spec near the last time point leaves too few
+	// time points after it: the search says so, where the sum would wrap
+	// around to negative time points and the search would never end.
+	auto past_the_last_time_point = [&](int64_t step) {
+		return int64_t{ time_point } + step
+			> int64_t{ std::numeric_limits<int_t>::max() };
+	};
+	auto no_time_point = [&](int64_t step) {
+		return "the search needs time point "
+			+ std::to_string(int64_t{ time_point } + step)
+			+ ", past " + std::to_string(
+				std::numeric_limits<int_t>::max())
+			+ ", the last one Tau represents";
+	};
+	if (past_the_last_time_point(1))
+		return r.with_error(code::unsupported_operation,
+			no_time_point(1));
 	TAU_TRY(tref phi_at_time, fm_at_time_point<node>(base_fm, io_vars, time_point));
 	tref phi_prev = tau::build_wff_and(ctn_initials, phi_at_time);
 	int_t step_num = 1;
@@ -958,6 +978,9 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 				"went undecided: every later step asks it again");
 		// the user's time and memory limits are the only bounds
 		check_limits();
+		if (past_the_last_time_point(int64_t{ step_num } + 1))
+			return r.with_error(code::unsupported_operation,
+				no_time_point(int64_t{ step_num } + 1));
 		phi_prev = phi;
 		++step_num;
 
