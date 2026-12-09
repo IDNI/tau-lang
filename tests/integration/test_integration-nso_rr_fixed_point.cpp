@@ -135,7 +135,7 @@ TEST_SUITE("rec relations fixed point") {
 		// Each family is internally consistent on its own (validate_rr_
 		// case_types, 2a, passes both -- a single case per family has
 		// nothing to disagree with): `a`'s one case requires its
-		// argument :sbf, `b`'s requires :tau. A same-index mutual
+		// argument :bool, `b`'s requires :tau. A same-index mutual
 		// reference here (`a[n](x):=b[n](x)`, `b[n](x):=a[n](x)`, no
 		// "-1") would be rejected earlier by the PRE-EXISTING
 		// is_well_founded cyclic check -- see "detect cycle indirect"
@@ -151,7 +151,7 @@ TEST_SUITE("rec relations fixed point") {
 		// uninterpreted, not an error); step 2 reaches `a[2](x)` ->
 		// `b[1](x)` where `b[n]`'s pattern DOES structurally cover the
 		// position (its own decrement, 1-1=0, is valid) but x's type
-		// (:sbf, from `a`) blocks `b[n]`'s (:tau) pattern -- exactly
+		// (:bool, from `a`) blocks `b[n]`'s (:tau) pattern -- exactly
 		// the defect calculate_fixed_point's residual-ref guard (2b)
 		// exists to catch. The call-type check of the definitions
 		// (validate_rr_call_types) rejects such a pair before any
@@ -162,9 +162,12 @@ TEST_SUITE("rec relations fixed point") {
 		// mirroring how the REPL tests bound their own pre-fix-hang
 		// reproducers.
 		const char* sample =
-			"a[n](x:sbf) := b[n-1](x)."
+			"a[n](x:bool) := b[n-1](x)."
 			"b[n](x:tau) := a[n-1](x)."
 			"a(x).";
+		auto r = get_nso_rr(sample);
+		CHECK( !r.has_value() );
+		CHECK( report_fails_only_with(r.report(), code::type_error) );
 		CHECK( fp_test_fail(sample) );
 	}
 }

@@ -57,18 +57,36 @@ add_repl_test(limit_effect-max_fixpoint_steps_via_set
 # accepted and bound nothing.
 
 # Definition expansion: g2 needs two passes. --max-def-passes 1 used to stop
-# it after one with "did not settle within the pass cap".
+# it after one with "did not settle within the pass cap". The answer is y
+# (y'' folds to y), the whole line.
 add_repl_test(limit_effect-max_def_passes_no_cap
 	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)"
-	"%1: y" NO_TRACE FAIL_REGEX "pass cap|[Ee]rror"
+	"%1: y[\r\n]" NO_TRACE FAIL_REGEX "pass cap|[Ee]rror"
 	FLAGS --max-def-passes 1)
+
+# Rewriting to a fixpoint: the same expansion takes several rounds of the
+# rules. --max-rewrite-rounds 1 used to stop it after one with "did not reach
+# a fixpoint after 1 rounds".
+add_repl_test(limit_effect-max_rewrite_rounds_no_cap
+	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)"
+	"%1: y[\r\n]" NO_TRACE FAIL_REGEX "fixpoint after|[Ee]rror"
+	FLAGS --max-rewrite-rounds 1)
 
 # Fixed-point enumeration: the recurrence settles at its second step.
 # --max-enum-steps 1 used to give up after one.
 add_repl_test(limit_effect-max_enum_steps_no_cap
 	"g[n](x) := g[n-1](x) || x = 0. g[0](x) := F. normalize g(y)"
-	"%1: y = 0" NO_TRACE FAIL_REGEX "enumeration steps|[Ee]rror"
+	"%1: y = 0[\r\n]" NO_TRACE FAIL_REGEX "enumeration steps|[Ee]rror"
 	FLAGS --max-enum-steps 1)
+
+# The values of this recurrence come back after 16 steps. With fallback last
+# the call answers the 16th value, y+15, which only the whole enumeration
+# reaches; --max-enum-steps 2 used to give up after two steps.
+add_repl_test(limit_effect-max_enum_steps_long_recurrence_last_value
+	"f[n](x:bv[4]) := f[n-1](x) + 1. f[0](x:bv[4]) := x. n f(y:bv[4]) fallback last"
+	"%1: y\\+1\\+1\\+1\\+1\\+1\\+1\\+1\\+1\\+1\\+1\\+1\\+1\\+1\\+1\\+1[\r\n]"
+	NO_TRACE FAIL_REGEX "enumeration steps|[Ee]rror"
+	FLAGS --max-enum-steps 2)
 
 # A recurrence whose values come back after 16 steps is decided with no
 # option set: the call loops, so it takes its fallback 0.
@@ -82,6 +100,26 @@ add_repl_test(limit_effect-long_recurrence_time_limit
 	"f[n](x:bv[16]) := f[n-1](x) + 1. f[0](x:bv[16]) := x. n f(y:bv[16]) = 0"
 	"time limit reached" NO_TRACE FAIL_REGEX "%1: "
 	FLAGS --time-limit 1)
+
+# The same with --max-enum-steps 2, and a definition that keeps growing with
+# --max-def-passes 1 and --max-rewrite-rounds 1: the options stop nothing, and
+# the time limit of the command ends the work. They used to end it at once
+# with the error of their cap.
+add_repl_test(limit_effect-long_recurrence_time_limit_max_enum_steps
+	"f[n](x:bv[16]) := f[n-1](x) + 1. f[0](x:bv[16]) := x. n f(y:bv[16]) = 0"
+	"time limit reached" NO_TRACE FAIL_REGEX "%1: |enumeration steps"
+	FLAGS --time-limit 1 --max-enum-steps 2)
+add_repl_test(limit_effect-growing_definition_time_limit_caps_set
+	"g(x) := g(x) & x. n g(y)"
+	"time limit reached" NO_TRACE FAIL_REGEX "%1: |pass cap|fixpoint after"
+	FLAGS --time-limit 1 --max-def-passes 1 --max-rewrite-rounds 1)
+
+# The help of each of the four options says it has no effect.
+foreach(_opt max-def-passes max-enum-steps max-probe-steps max-rewrite-rounds)
+	add_repl_test(limit_effect-help_${_opt}_no_effect "help set"
+		"${_opt}[^\n]*no effect [(]time-limit and memory-limit bound the work[)]"
+		NO_TRACE)
+endforeach()
 
 # spec-size-warn: any accepted update trips a 1-char threshold. The update
 # stream u takes its value from i1; the interactive run is driven on stdin

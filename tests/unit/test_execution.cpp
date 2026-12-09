@@ -30,6 +30,14 @@ limit_kind under_time_limit(F&& rewrite) {
 	return reached;
 }
 
+// Sets max-rewrite-rounds, which bounds nothing, for one scope: a rewrite
+// that needs more rounds still reaches its fixpoint or the time limit.
+struct rewrite_rounds_set {
+	size_t saved = max_rewrite_rounds;
+	explicit rewrite_rounds_set(size_t n) { max_rewrite_rounds = n; }
+	~rewrite_rounds_set() { max_rewrite_rounds = saved; }
+};
+
 } // namespace
 
 TEST_SUITE("execution: steps") {
@@ -72,12 +80,28 @@ TEST_SUITE("execution: repeat_each") {
 		CHECK( res.value() == z );
 	}
 
+	// x to y to z takes rounds past the first, and max-rewrite-rounds 1
+	// stops none of them.
+	TEST_CASE("max-rewrite-rounds does not stop a rewrite short of its fixpoint") {
+		rewrite_rounds_set one(1);
+		tref x = bf_var("x"), y = bf_var("y"), z = bf_var("z");
+		step<node_t> x_to_y({ swap_rule(x, y) });
+		step<node_t> y_to_z({ swap_rule(y, z) });
+		repeat_each<node_t, step<node_t>> re(
+			steps<node_t, step<node_t>>({ x_to_y, y_to_z }));
+		auto res = re(x);
+		REQUIRE( res.has_value() );
+		CHECK( res.value() == z );
+	}
+
 	// `x -> x'` grows the formula every application and never repeats a
 	// state, so it has no result: it runs until the time limit of the
-	// command. Hooks stay off: with them on, the double negation folds away
-	// and the rewrite oscillates.
+	// command, and max-rewrite-rounds 1 does not end it sooner. Hooks stay
+	// off: with them on, the double negation folds away and the rewrite
+	// oscillates.
 	TEST_CASE("ever-growing rewrite runs until the time limit") {
 		use_hooks_guard<node_t> g(false);
+		rewrite_rounds_set one(1);
 		tref x = bf_var("x");
 		step<node_t> grow({ swap_rule(x, build_bf_neg<node_t>(x)) });
 		repeat_each<node_t, step<node_t>> re(grow);
@@ -117,7 +141,8 @@ TEST_SUITE("execution: repeat_all") {
 	// state is ever revisited: the visited-set cycle check cannot fire.
 	// Such a rewrite has no result, and no half-rewritten formula may be
 	// returned as one: it runs until a limit of the command, here the time
-	// limit, and no step cap cuts it short.
+	// limit, and no step cap cuts it short: max-rewrite-rounds 1 bounds
+	// nothing.
 	//
 	// Hooks have to be off for the whole case: with them on, the
 	// construction hook folds each new double negation away, so the rewrite
@@ -125,6 +150,7 @@ TEST_SUITE("execution: repeat_all") {
 	// visited -- the other failure mode, not this one.
 	TEST_CASE("ever-growing rewrite runs until the time limit") {
 		use_hooks_guard<node_t> g(false);
+		rewrite_rounds_set one(1);
 		tref x = bf_var("x");
 		step<node_t> grow({ swap_rule(x, build_bf_neg<node_t>(x)) });
 		repeat_all<node_t, step<node_t>> ra(grow);
