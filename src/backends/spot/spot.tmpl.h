@@ -73,18 +73,17 @@ inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 // there is no verdict. Used only by `synthesize`.
 struct verdict_line { bool realizable; std::string body; };
 
-// The verdict of ltlsynt's output when it starts with a verdict word, with
-// the text after the first newline as body; nullopt otherwise.
+// The verdict of ltlsynt's output when its first line is a verdict word, a
+// CR before the newline allowed, with the text after that line as body;
+// nullopt otherwise. A line that only starts with the word, such as a
+// diagnostic, is no verdict.
 inline std::optional<verdict_line> parse_verdict_line(const std::string& out) {
-	auto body = [&] {
-		auto nl = out.find('\n');
-		return nl == std::string::npos ? std::string() : out.substr(nl + 1);
-	};
-	if (out.compare(0, 12, "UNREALIZABLE") == 0)
-		return verdict_line{false, body()};
-	if (out.compare(0, 10, "REALIZABLE") == 0)
-		return verdict_line{true, body()};
-	return std::nullopt;
+	const auto nl = out.find('\n');
+	std::string_view line = std::string_view(out).substr(0, nl);
+	if (line.ends_with('\r')) line.remove_suffix(1);
+	if (line != "REALIZABLE" && line != "UNREALIZABLE") return std::nullopt;
+	return verdict_line{ line == "REALIZABLE",
+		nl == std::string::npos ? std::string() : out.substr(nl + 1) };
 }
 
 // Removes the last line of @p text that is exactly @p note, and what
