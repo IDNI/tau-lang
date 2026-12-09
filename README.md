@@ -879,7 +879,10 @@ true once true (`G χ`, `F χ` with such a χ, and their Boolean combinations),
 χ, and their combinations), so `O (G χ)` is `G χ` and `H (F χ)` is `F χ` at
 every step; at the root of the formula, where time starts, `φ S ψ`, `φ T ψ`,
 `O ψ` and `H ψ` are ψ; and under a root-level `always`, `G(α -> O ψ)` is
-`(!α) W ψ` and `G(α -> H ψ)` is `G((F α) -> ψ)`.
+`(!α) W ψ` and `G(α -> H ψ)` is `G((F α) -> ψ)`, when the always part reads
+no lookback: one that does starts its always statements at that lookback
+(see [Lookback initialization](#lookback-initialization)), while `O ψ` there
+still sees the steps before it, so the testers decide it.
 `run` executes a pure past formula with a lookback of its own as a safety
 formula, with each `S` compiled to an auxiliary output stream.
 
