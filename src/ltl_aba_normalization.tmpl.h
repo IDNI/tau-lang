@@ -359,26 +359,32 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 		// Over a non-aba omcat theory, ask that theory per free variable
 		// rather than the general satisfiability path below.
 		//
-		// LT-4: "every variable is individually non-empty" is not joint
-		// satisfiability (`x > 0 && x < y && y < 0`, or the chain
-		// `o1<o2 ∧ o2<o3 ∧ ¬(o1<o3)`); trusting it would let the oracle pass
-		// an infeasible strategy edge and report a false REALIZABLE. The
-		// per-variable answers decide fm through the omcat_qe contract
-		// (ba_has_omcat_qe, ba_descriptor.h): a decided answer about one
-		// variable holds for every value of the other variables, and an
-		// answer that depends on them is nullopt. So one false answer
-		// refutes fm, and when every answer is true the variables can be
-		// given values one at a time.
+		// LT-4: a per-variable check alone is not enough -- "every variable
+		// is individually non-empty" is NOT joint satisfiability.  The
+		// per-variable elimination only detects a contradiction when the
+		// same subtree appears as both a lower and an upper bound of the
+		// variable being eliminated, so a transitivity chain over three or
+		// more omcat variables — `o1<o2 ∧ o2<o3 ∧ ¬(o1<o3)` — survives every
+		// single elimination while being jointly UNSAT.  The oracle would
+		// then pass an infeasible strategy edge and report a false
+		// REALIZABLE.
 		//
-		// Two guards are applied as well:
-		//   * `qlt_order_conj_unsat` proves joint UNSAT for order chains,
-		//     exactly, before any per-variable question; despite its name
-		//     it is pack-generic (any dense-order omcat family), not
-		//     qlt-specific;
-		//   * the per-variable path is asked only when fm has at most two
-		//     free variables; above that the general solver decides. The
-		//     bound is fixed, not an option, so no setting changes which
-		//     path answers.
+		// Two complementary guards are applied:
+		//   * `qlt_order_conj_unsat` proves joint UNSAT for order chains --
+		//     it is what actually catches the transitivity case, since
+		//     neither the per-variable QE nor `is_non_temp_nso_satisfiable`
+		//     does; despite its name it is pack-generic (any dense-order
+		//     omcat family), not qlt-specific;
+		//   * the free-variable cap below keeps the per-variable path from
+		//     claiming SAT in the ≥3-variable cases it cannot decide.
+		// With at most two free variables the residual after eliminating one
+		// is a constraint on a single remaining variable, so per-variable
+		// emptiness and joint emptiness coincide and the fast path is exact.
+		// Above that we fall through to the general solver.
+		//
+		// The cap is fixed at 2, the default of the option that set it
+		// before (ltl-qe-max-vars), so no setting changes which path
+		// answers.
 
 		// Joint check first: it is the only thing that catches a
 		// transitivity chain, and it is exact when it fires.

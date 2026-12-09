@@ -27,7 +27,7 @@ add_repl_test(ltl_normalization-phi_delta_crosscheck_ineligible_shape
 	": T" REQUIRES ltlsynt)
 
 # The free-variable bound of the qlt fast path of the feasibility checks is
-# fixed where the path is exact; the option that moved it, ltl-qe-max-vars,
+# fixed at 2, the default it had; the option that moved it, ltl-qe-max-vars,
 # is gone. Setting it, reading it or passing it as a flag is refused as an
 # unknown option, and nothing is set or answered.
 add_repl_test(ltl_normalization-qe_max_vars_set_is_unknown
