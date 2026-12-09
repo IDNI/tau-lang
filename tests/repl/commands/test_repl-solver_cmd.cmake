@@ -455,3 +455,48 @@ add_repl_test(solver_cmd-no_maximum "solve --max (x:sbf != 1 && {a}:sbf <= x)"
 	"Solutions exist, but no maximum solution was found" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-sbf_min_unsat "solve --min (x:sbf = {a}:sbf && x = {a}:sbf')"
 	"no solution" NO_FAIL_REGEX)
+
+# A function or predicate symbol that no definition applies to has no
+# meaning, so solve can give neither a model nor "no solution". It gives the
+# error sat gives for the same formula, in every type. (devel: bv answered
+# "no solution", the Boolean algebras a model holding f(1), qlt UNKNOWN.)
+add_repl_test(solver_cmd-undefined_symbol-bv
+	"solve x:bv[8] < f(y:bv[8])."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-sbf
+	"solve x:sbf = f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-sbf_neq
+	"solve x:sbf != f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-qint
+	"solve x:qint = f(y:qint)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-tau
+	"solve x:tau = f(y:tau)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-qlt
+	"solve x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-predicate
+	"solve p(x:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-lgrs
+	"lgrs x:sbf = f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+# Controls: with a definition the symbol is read through it. y = 1 forces
+# x = y' = 0; y = 3 forces x = 3 + 1 = 4.
+add_repl_test(solver_cmd-defined_symbol-sbf
+	"f(y) := y'. solve x:sbf = f(y:sbf) && y = 1."
+	"x := \\{ 0 \\}:sbf")
+add_repl_test(solver_cmd-defined_symbol-bv
+	"f(y) := y + {1}:bv[8]. solve x:bv[8] = f(y:bv[8]) && y = {3}:bv[8]."
+	"x := \\{ 4 \\}:bv\\[8\\]")
