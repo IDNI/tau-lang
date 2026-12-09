@@ -310,6 +310,13 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	};
 	subtree_set<node> head_vars;
 	bool collecting = false;
+	// The head variable whose occurrences a walk of a body turns into
+	// captures; nullptr while the walk takes every head variable at once.
+	tref param = nullptr;
+	auto is_param = [&](tref var) {
+		return param ? tau::subtree_equals(var, param)
+			: head_vars.contains(var);
+	};
 	auto def_transformer = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
 		if (t.is(tau::ref_arg) && t[0][0].is(tau::variable)) {
@@ -320,7 +327,7 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 			// it into a capture would leave an unbound capture in
 			// the expansion.
 			if (collecting) head_vars.insert(tau::trim(n));
-			else if (!head_vars.contains(tau::trim(n))) return n;
+			else if (!is_param(tau::trim(n))) return n;
 			auto type = t[0][0].get_ba_type();
 			return tau::get_typed(tau::ref_arg,
 				tau::get_typed(tau::bf,
@@ -331,7 +338,7 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 		if (t.is(tau::bf) && t[0].is(tau::variable)) {
 			// If we do not collect head variables, check if the
 			// current variable is contained in the head of the rule
-			if (!collecting && !head_vars.contains(n)) return n;
+			if (!collecting && !is_param(n)) return n;
 			auto type = t[0].get_ba_type();
 			return tau::get_typed(tau::bf,
 				tau::get(node(tau::capture,	t[0][0].data())), type);
@@ -343,10 +350,32 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 		if (is_io_var<node>(n)) return false;
 		return true;
 	};
+	// A fex or fall of the body that binds the name of param hides param
+	// below it: there the name is the bound variable, which keeps it. The
+	// variables of ex and all are numbered before this (as by
+	// canonize_quantifier_ids), so they never have a parameter's name.
+	auto visit_free = [&](tref n) {
+		return visit(n) && !(is_functional_quantifier<node>(n)
+			&& tau::subtree_equals(tau::trim(n), tau::trim(param)));
+	};
 	auto transform = [&](const htref& h, bool def = false) {
 		tref n = pre_order<node>(h->get())
 				.apply_unique_until_change(transformer, visit);
-		if (def) n = pre_order<node>(n)
+		if (def && !collecting
+			&& tau::get(n).find_top(is_functional_quantifier<node>))
+		{
+			// One walk per head variable, each stopped at the binders
+			// of its own name. A term shared by both sides of such a
+			// binder is converted outside it and kept inside, since the
+			// walk does not enter the binder.
+			for (tref p : head_vars) {
+				param = p;
+				n = pre_order<node>(n)
+					.apply_unique_until_change(def_transformer,
+						visit_free);
+			}
+			param = nullptr;
+		} else if (def) n = pre_order<node>(n)
 				.apply_unique_until_change(def_transformer, visit);
 		if (n != h->get()) return tau::geth(n);
 		return h;
