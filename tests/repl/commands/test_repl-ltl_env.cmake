@@ -359,11 +359,18 @@ add_repl_test(tref_budget_unlimited_by_default
 # every ltlsynt synthesis algorithm keeps the verdict of a game ltlsynt
 # decides; lar.old is quoted, since `.` ends a REPL command
 set(_synth_game "realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1 && o1[t-1]:bv[1] = 0)))")
-foreach(_algo sd ds ps lar acd)
+foreach(_algo ds ps lar acd)
 	add_repl_test(ltl_env-synth_algo_set_${_algo}_realizable
 		"set ltl-synth-algo ${_algo}. ${_synth_game}"
 		"ltlsynt_calls:.*: T" REQUIRES ltlsynt bv)
 endforeach()
+# With sd, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas,
+# and that answer carries no strategy to check: tau asks acd instead, and
+# says so.
+add_repl_test(ltl_env-synth_algo_set_sd_realizable
+	"set ltl-synth-algo sd. ${_synth_game}"
+	"--algo=sd is not used.*so the [a-z]+ is that of --algo=acd.*: T"
+	FAIL_REGEX "UNKNOWN|internal error|Error" REQUIRES ltlsynt bv)
 add_repl_test(ltl_env-synth_algo_set_lar_old_realizable
 	"set ltl-synth-algo \\\"lar.old\\\". ${_synth_game}"
 	"ltl-synth-algo: *lar\\.old.*ltlsynt_calls:.*: T" REQUIRES ltlsynt bv)
