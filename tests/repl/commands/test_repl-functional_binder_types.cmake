@@ -39,6 +39,19 @@ add_repl_test(functional_binder_types-fall_inside_all_of_same_name
 add_repl_test(functional_binder_types-two_fex_of_one_name
 	"sat (fex x:sbf x) != 0 && (fex x:bv[2] x) != 0" "%1: T[\r\n]")
 
+# a member path and a stream are bound as a plain variable is: the free
+# x.a (o1) can be 0 while fex of the bound one is 1
+add_repl_test(functional_binder_types-fex_member_beside_free_member
+	"sat (x.a:bv[1] = 0 && (fex x.a:sbf x.a) != 0)" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-fex_stream_beside_free_stream
+	"sat o1[t]:bv[1] = 0 && (fex o1[t]:sbf o1[t]) != 0" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-member_written_names_kept
+	"(x.a:bv[1] = 0 && (fex x.a:sbf x.a) != 0)"
+	"%1: x.a = 0 && fex x.a x.a != 0[\r\n]")
+add_repl_test(functional_binder_types-stream_written_names_kept
+	"o1[t]:bv[1] = 0 && (fex o1[t]:sbf o1[t]) != 0"
+	"%1: o1\\[t\\]:bv\\[1\\] = 0 && fex o1\\[t\\]:sbf o1\\[t\\]:sbf != 0[\r\n]")
+
 # a name the formula already uses (x1) stays the formula's variable
 add_repl_test(functional_binder_types-other_name_untouched
 	"sat x1:sbf = 0 && x:bv[1] = 0 && (fex x:sbf (x & x1)) != 0" "%1: F[\r\n]")
