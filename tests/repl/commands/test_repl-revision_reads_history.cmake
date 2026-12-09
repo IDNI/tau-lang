@@ -235,3 +235,27 @@ revision_reads_history(once_over_future_settled_as_bounds
 	"(G (u[t] <= i1[t] && u[t] >= i1[t])) && ${_o1} && ${_o4}" 5
 	"F.\\n1\\n0\\nF.\\n0\\n1\\nG((o2[t]:bv[1] = 1) <-> O(${_psi})).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
 	"${_o2_is_1}" "${_not_1}")
+
+# A tau value that flows into no update is data: an element of the tau
+# algebra, decided as a specification is, from step 0, inside a run as
+# outside it. `G ((o2 = 1) && O (i2 = 1))` has no program from step 0, where
+# the environment can play i2 = 0 and `O (i2 = 1)` does not hold, so it is 0
+# and o1 is 1. The run has no stream o2 or i2 and installs no update.
+add_multiline_repl_test(revision_reads_history-data_value_decided_from_step_0
+	"o1\\[0\\] := 1\n"
+	STDIN "run 1 step G((i1[t]:tau = 0) <-> (o1[t]:bv[1] = 1)).\\nG((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1)).\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Error|UNKNOWN" REQUIRES bv)
+
+# Two data values written differently with the same programs are equal:
+# `O a || O b` and `O (a || b)` hold at the same steps, so o1 is 1.
+add_multiline_repl_test(revision_reads_history-data_values_equal_as_written_apart
+	"o1\\[0\\] := 1\n"
+	STDIN "run 1 step G((i1[t]:tau = i3[t]:tau) <-> (o1[t]:bv[1] = 1)).\\nG((o2[t]:bv[1] = 1) || O(i2[t]:bv[1] = 1) || O(i4[t]:bv[1] = 1)).\\nG((o2[t]:bv[1] = 1) || O((i2[t]:bv[1] = 1) || (i4[t]:bv[1] = 1))).\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Error|UNKNOWN" REQUIRES bv)
+
+# A run with an update stream: i7 shares no equation with u, so its value is
+# data, decided as above, while i1 carries the updates.
+add_multiline_repl_test(revision_reads_history-data_value_beside_update_stream
+	"o1\\[0\\] := 1\n"
+	STDIN "run 1 step (G (u[t] = i1[t])) && G((i7[t]:tau = 0) <-> (o1[t]:bv[1] = 1)).\\nF.\\nG((o2[t]:bv[1] = 1) && O(i2[t]:bv[1] = 1)).\\nq\\n"
+	FAIL_REGEX "o1\\[0\\] := 0|Error|UNKNOWN" REQUIRES bv)
