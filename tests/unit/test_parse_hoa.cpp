@@ -453,6 +453,55 @@ TEST_SUITE("ltlsynt proposition lists") {
 		CHECK(os.str().find("too many propositions for ltlsynt")
 			!= std::string::npos);
 	}
+
+	// names of ten characters with their comma, so that a list of k of them
+	// takes 10 k - 1 characters after its flag
+	auto sized = [](size_t n, const std::string& prefix) {
+		std::vector<std::string> v;
+		for (size_t i = 0; i < n; ++i) {
+			std::string d = std::to_string(i);
+			v.push_back(prefix + std::string(9 - prefix.size() - d.size(),
+				'0') + d);
+		}
+		return v;
+	};
+
+	// --ins= (53%) and --outs= (46%) fit together, the hidden inputs (2%)
+	// do not fit beside both, and do beside --outs= alone: --ins= is left
+	// out, as ltlsynt reads the other propositions as inputs.
+	TEST_CASE("the hidden inputs count before the longer list is left out") {
+		const size_t n = ltlsynt_max_list_chars;
+		const auto ins = sized(n * 53 / 1000, "i");
+		const auto outs = sized(n * 46 / 1000, "o");
+		std::vector<std::string> hidden;
+		for (size_t i = 0; i < n * 2 / 1000; ++i)
+			hidden.push_back("__hidden_" + std::to_string(100000 + i));
+		std::vector<std::string> all = ins;
+		all.insert(all.end(), hidden.begin(), hidden.end());
+		std::vector<std::string> argv;
+		auto r = add_ltlsynt_propositions(argv, all, outs);
+		REQUIRE(r.has_value());
+		std::string o = "--outs=", u = "--unobservable-ins=";
+		for (size_t i = 0; i < outs.size(); ++i)
+			o += (i ? "," : "") + outs[i];
+		for (size_t i = 0; i < hidden.size(); ++i)
+			u += (i ? "," : "") + hidden[i];
+		CHECK(argv == std::vector<std::string>{ o, u });
+	}
+
+	// The backend hides only the inputs its caller names: an input whose
+	// name starts with `__hidden_` is an input like any other.
+	TEST_CASE("an input is seen whatever its name" * doctest::skip(!ltlsynt_available())) {
+		std::vector<std::string> argv;
+		REQUIRE(add_ltlsynt_propositions(argv, { "__hidden_x", "i0" },
+			{ "o0" }).has_value());
+		CHECK(argv == std::vector<std::string>{ "--ins=__hidden_x,i0",
+			"--outs=o0" });
+		auto v = synthesize("G(o0 <-> __hidden_x)", { "__hidden_x" },
+			{ "o0" }, 60);
+		REQUIRE(v.has_value());
+		CHECK(v.value().realizable);
+	}
 }
 
 // ── SY-RT2: spawn_capture contract ──────────────────────────────────────────
