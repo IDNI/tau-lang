@@ -44,14 +44,44 @@ limit_kind past_the_time_limit(F&& f) {
 	return reached;
 }
 
+// The limit @p f reached, run as a command whose memory limit was passed
+// before it started: it may add a byte, and all the process held counts as
+// added. @p polls polls come before the next check; none when @p f
+// returned.
+template <typename F>
+limit_kind past_the_memory_limit(uint32_t polls, F&& f) {
+	limit_kind reached = limit_kind::none;
+	{
+		limits_scope command;
+		auto& s = limits();
+		s.memory = 1;
+		s.process_start = s.accounted_start = 0;
+		s.next_measure = {};
+		limits_countdown = polls;
+		try { f(); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	return reached;
+}
+
 } // namespace
 
 TEST_SUITE("hsb: the limits reach the normalization") {
 
 	TEST_CASE("outside a command the normal form is computed") {
-		auto r = try_normalize_hsb(crossing_strips());
+		const hsb x = crossing_strips();
+		auto r = try_normalize_hsb(x);
 		REQUIRE( r.has_value() );
 		CHECK_FALSE( is_hsb_zero(r.value()) );
+		// the normal form is the same set as the value
+		CHECK( is_hsb_zero(r.value() ^ x) );
+	}
+
+	TEST_CASE("the normalization ends at the memory limit") {
+		const hsb x = crossing_strips();
+		CHECK( past_the_memory_limit(limits_poll_period, [&] {
+			(void) try_normalize_hsb(x);
+		}) == limit_kind::memory );
 	}
 
 	TEST_CASE("the normalization ends at the time limit") {

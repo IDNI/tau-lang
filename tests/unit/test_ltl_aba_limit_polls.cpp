@@ -40,6 +40,26 @@ limit_kind past_the_time_limit(F&& f) {
 	return reached;
 }
 
+// The limit @p f reached, run as a command whose memory limit was passed
+// before it started: it may add a byte, and all the process held counts as
+// added. @p polls polls come before the next check; none when @p f
+// returned.
+template <typename F>
+limit_kind past_the_memory_limit(uint32_t polls, F&& f) {
+	limit_kind reached = limit_kind::none;
+	{
+		limits_scope command;
+		auto& s = limits();
+		s.memory = 1;
+		s.process_start = s.accounted_start = 0;
+		s.next_measure = {};
+		limits_countdown = polls;
+		try { f(); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	return reached;
+}
+
 // The minimal infeasible subsets of 22 atoms when an empty set is already
 // forbidden: every subset is explored at once, so the search makes no
 // solver check and builds no node, and walks the 2^22 masks twice.
@@ -62,6 +82,13 @@ TEST_SUITE("LTL(ABA): the limits reach the consistency search") {
 		std::string skeleton = "T";
 		search_all_explored(skeleton);
 		CHECK( skeleton == "T" );
+	}
+
+	TEST_CASE("the search over subsets ends at the memory limit") {
+		std::string skeleton = "T";
+		CHECK( past_the_memory_limit(limits_poll_period, [&] {
+			search_all_explored(skeleton);
+		}) == limit_kind::memory );
 	}
 
 	TEST_CASE("the search over subsets ends at the time limit") {
