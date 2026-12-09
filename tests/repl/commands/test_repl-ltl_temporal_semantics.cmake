@@ -355,6 +355,16 @@ add_repl_test(ltl_temporal-past_over_future_system_testers_win
 add_repl_test(ltl_temporal-past_over_future_no_input
 	"realizable O (G (o1[t]:bv[1] = 1))" ": T"
 	REQUIRES ltlsynt bv)
+# Over finite traces the system ends the trace, and a future operator in a
+# past operand reads only the steps of the trace, also in a tester hidden
+# from the system. The system answers a 1 of i1 with o2 = 1, and after two
+# steps of 0 sets o1 = 1 and ends the trace: no step of it has i1 = 1. A 1
+# after the end must not make `O (F (i1 = 1))` true at step 1.
+add_repl_test(ltl_temporal-past_over_future_finite_hidden_tester
+	"realizable F (((o1[t]:bv[1] = 1) && [t > 0] && !(O (F (i1[t]:bv[1] = 1)))) || ((i1[t]:bv[1] = 1) && (o2[t]:bv[1] = 1)))"
+	"%1: T[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|UNKNOWN"
+	REQUIRES ltlsynt bv)
 
 # An eventuality with a lagged witness, triggered by an input. Whether the
 # environment can block the witness `o1[t] = o1[t-1]` on the trigger step
