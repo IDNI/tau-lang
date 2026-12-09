@@ -43,8 +43,12 @@ struct trace {
 
 // The values eval has given, by formula and step, for one trace. A past
 // operator reads every step before its own, so without them a nesting of
-// depth d under an `always` costs length^(d+1) evaluations.
-using eval_memo = std::map<std::pair<tref, int_t>, tv>;
+// depth d under an `always` costs length^(d+1) evaluations. It also counts
+// the reads of formulas without a temporal operator on a step that got an
+// answer, and those whose decision gave none.
+struct eval_memo : std::map<std::pair<tref, int_t>, tv> {
+	size_t decided = 0, undecided = 0;
+};
 
 template <NodeType node>
 tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo);
@@ -173,14 +177,20 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	for (tref c : n.select_top(is<node, tau::constraint>))
 		m[c] = tau::trim(ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F());
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
-	if (tau::get(ground).equals_T()) return tv::t;
-	if (tau::get(ground).equals_F()) return tv::f;
+	if (tau::get(ground).equals_T() || tau::get(ground).equals_F()) {
+		++memo.decided;
+		return tau::get(ground).equals_T() ? tv::t : tv::f;
+	}
 	if (!pins.empty()) {
 		pins.push_back(ground);
 		ground = tau::build_wff_and(pins);
 	}
 	auto sat = is_non_temp_nso_satisfiable<node>(ground);
-	if (!sat.has_value()) return tv::open;
+	if (!sat.has_value()) {
+		++memo.undecided;
+		return tv::open;
+	}
+	++memo.decided;
 	return sat.value() ? tv::t : tv::f;
 }
 
@@ -309,17 +319,25 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	for (tref c : clauses)
 		if (is_always(c)) always_start = std::max(always_start, lookback(c));
 	eval_memo memo;
+	// how many reads the check decided, and how many it could not
+	auto counted = [&]() -> decltype(r)& {
+		if (memo.decided)
+			r.report().count("self_check_reads", memo.decided);
+		if (memo.undecided) r.report().count(
+			"self_check_reads_undecided", memo.undecided);
+		return r;
+	};
 	for (tref c : clauses) {
 		tref clause = is_always(c) && !tau::get(c).child_is(tau::wff_always)
 			? tau::build_wff_always(c) : c;
 		const int_t start = is_always(c) ? always_start : lookback(c);
 		if (start >= tr.length) continue;
 		if (eval<node>(clause, start, tr, memo) == tv::f)
-			return r.with_value(std::string("the run of ")
+			return counted().with_value(std::string("the run of ")
 				+ std::to_string(tr.length) + " steps violates "
 				+ truncate_for_message(TAU_TO_STR(c)));
 	}
-	return r.with_value(std::nullopt);
+	return counted().with_value(std::nullopt);
 }
 
 } // namespace idni::tau_lang
