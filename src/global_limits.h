@@ -21,6 +21,11 @@
  * verdict. A command that stays within both limits gives its answer,
  * however long it takes.
  *
+ * The time of a command counts from when tau starts to read it. The REPL
+ * reads a whole line before any of its commands runs, and charges each
+ * command its share of that reading (@ref reading_share,
+ * @ref limits_reading); an api call reads its text inside its own scope.
+ *
  * The memory of a command is what it adds to what tau held when it started,
  * and all of the child it waits on. It is measured
  * - Linux: by the resident pages of tau that no file backs
@@ -43,6 +48,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -51,6 +57,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "tau_diagnostics.h"
@@ -150,6 +157,60 @@ struct limits_state {
 inline limits_state& limits() {
 	static thread_local limits_state s;
 	return s;
+}
+
+// ── the reading of a command ────────────────────────────────────────────
+
+/**
+ * @brief The time the next command of this thread spent being read before
+ * its scope opens. The outermost @ref limits_scope that opens next takes
+ * it, and starts the clock of its command that much earlier.
+ */
+inline limits_state::clock::duration& limits_spent_reading() {
+	static thread_local limits_state::clock::duration spent{};
+	return spent;
+}
+
+/**
+ * @brief Charges @p read, the time reading the text of a command took, to
+ * the next command this thread opens, while it lives
+ * (@ref limits_spent_reading). A reading no command took by its end, as
+ * for a `run` that opened none, is no later command's.
+ */
+struct limits_reading {
+	explicit limits_reading(limits_state::clock::duration read) {
+		limits_spent_reading() = read;
+	}
+	~limits_reading() { limits_spent_reading() = {}; }
+	limits_reading(const limits_reading&) = delete;
+	limits_reading& operator=(const limits_reading&) = delete;
+};
+
+/**
+ * @brief The share of @p read, the time the parser took to read a line of
+ * @p count commands whose texts are @p lengths characters long, that
+ * counts in the time of command @p i of the line (0 for the first).
+ *
+ * The parser reads a line in one pass, before any of its commands runs,
+ * and tells no command's own time. Each command is charged in proportion
+ * to the length of its text: no command counts the reading of another's
+ * text, and every moment of the reading is one command's. Equal shares
+ * when @p lengths tells none (a count other than @p count, or no text).
+ */
+inline limits_state::clock::duration reading_share(
+	limits_state::clock::duration read,
+	const std::vector<size_t>& lengths, size_t i, size_t count)
+{
+	using duration = limits_state::clock::duration;
+	if (read <= duration::zero() || i >= count) return duration::zero();
+	long double total = 0;
+	if (lengths.size() == count)
+		for (size_t n : lengths) total += static_cast<long double>(n);
+	const long double part = total > 0
+		? static_cast<long double>(lengths[i]) / total
+		: 1.0L / static_cast<long double>(count);
+	return duration(static_cast<duration::rep>(std::llround(
+		static_cast<long double>(read.count()) * part)));
 }
 
 // ── measuring memory ────────────────────────────────────────────────────
@@ -472,8 +533,11 @@ struct child_limits {
  * memory budget from the two options, and closing it ends them. Inner
  * scopes share them.
  *
- * A command whose start cannot even be measured, for want of memory,
- * starts with its memory limit reached: its boundary answers it at once.
+ * The time counts from when the command started to be read: the outermost
+ * scope takes the reading charged to it (@ref limits_spent_reading). A
+ * command whose reading took all of its time starts with its time limit
+ * reached, and one whose start cannot even be measured, for want of
+ * memory, with its memory limit reached: its boundary answers it at once.
  */
 struct limits_scope {
 	limits_scope() {
@@ -481,16 +545,19 @@ struct limits_scope {
 		if (s.depth) { ++s.depth; return; }
 		using clock = limits_state::clock;
 		const auto now = clock::now();
+		const auto read = std::max(clock::duration::zero(),
+			std::exchange(limits_spent_reading(), clock::duration{}));
 		limits_state opened;
 		opened.deadline = time_limit_param
-			? now + std::chrono::seconds(static_cast<
+			? (now - read) + std::chrono::seconds(static_cast<
 				std::chrono::seconds::rep>(
 					std::min(time_limit_param, time_limit_max)))
 			: clock::time_point::max();
+		if (opened.deadline <= now) opened.reached = limit_kind::time;
 		opened.memory = memory_limit_param ? uint64_t{ std::min(
 			memory_limit_param, memory_limit_max) } << 20 : 0;
 		opened.next_measure = now + std::chrono::milliseconds(20);
-		if (opened.memory) try {
+		if (opened.memory && opened.reached == limit_kind::none) try {
 			opened.process_start = process_memory_bytes();
 			opened.accounted_start = accounted_memory_bytes();
 		} catch (const std::bad_alloc&) {
