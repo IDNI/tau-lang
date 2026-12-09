@@ -268,7 +268,7 @@ add_repl_test(normalize_cmd-qlt_pinned_neq_solve
 add_repl_test(normalize_cmd-qlt_pinned_neq_closed
 	"normalize ex a:qlt ex b:qlt ex c:qlt ((((a <= c) && (c <= a) && (b <= c)) || ((a <= c) && (c <= a) && (b < c))) && (c != a))" ": F")
 add_repl_test(normalize_cmd-qlt_pinned_neq_residual
-	"normalize ex x:qlt (a:qlt <= x && x <= a && x != b:qlt)" ": (a != b|b != a)")
+	"normalize ex x:qlt (a:qlt <= x && x <= a && x != b:qlt)" ": b != a")
 
 # GitHub #149: fex / fall are evaluated before any substitution can cross their
 # binder, on every command, so a binder never captures a variable of the same
@@ -284,7 +284,7 @@ add_repl_test(normalize_cmd-fex_equals_body
 # eliminated by density, ex x (L <= x <= U && x != c) being
 # L < U || (L = U && L != c), and L < U when a bound is strict.
 add_repl_test(normalize_cmd-qlt_density_residual
-	"normalize ex x:qlt (a:qlt <= x && x <= b:qlt && x != c:qlt)" ": a < b \\|\\| (a = b|b = a) && [ab] != c")
+	"normalize ex x:qlt (a:qlt <= x && x <= b:qlt && x != c:qlt)" ": a < b \\|\\| b = a && [ab] != c")
 add_repl_test(normalize_cmd-qlt_density_strict
 	"normalize ex x:qlt (a:qlt < x && x <= b:qlt && x != c:qlt && x != d:qlt)" ": a < b\n")
 add_repl_test(normalize_cmd-qlt_density_closed_some
@@ -394,7 +394,7 @@ add_repl_test(normalize_cmd-qlt_points_all_ex
 	"normalize all x:qlt ex y:qlt (x < y && {[0,1]}:qlt & y != 0)" ": F")
 # With one other free variable the answer is the set of its points that work.
 add_repl_test(normalize_cmd-qlt_points_residual_membership
-	"normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" ": (y\\{ \\(-inf, 1\\) \\}:qlt|\\{ \\(-inf, 1\\) \\}:qlt y) != 0")
+	"normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" ": \\{ \\(-inf, 1\\) \\}:qlt y != 0")
 add_repl_test(normalize_cmd-qlt_points_residual_meet
 	"normalize ex x:qlt (x = y:qlt & {3}:qlt)" ": \\{ 3 \\}:qlt y != 0")
 add_repl_test(normalize_cmd-qlt_points_qelim
@@ -438,7 +438,7 @@ add_repl_test(normalize_cmd-qlt_order_gteq_open
 add_repl_test(normalize_cmd-qlt_order_not_total
 	"normalize all x:qlt (x > {(0,1)}:qlt || x <= {(0,1)}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_order_residual
-	"normalize ex x:qlt (x > y:qlt && x < {(0, 1)}:qlt)" ": (y\\{ \\(-inf, 0\\) \\}:qlt|\\{ \\(-inf, 0\\) \\}:qlt y) != 0")
+	"normalize ex x:qlt (x > y:qlt && x < {(0, 1)}:qlt)" ": \\{ \\(-inf, 0\\) \\}:qlt y != 0")
 
 # A named endpoint is an unknown rational: a comparison is decided only when it
 # has the same truth wherever the name lies, and otherwise kept.
@@ -498,7 +498,7 @@ add_repl_test(normalize_cmd-qlt_named_inner_pieces_lt_placed
 
 # The cell decisions keep their binder past qlt-cells-max-params parameters.
 add_repl_test(normalize_cmd-qlt_cells_max_params_zero_is_unlimited
-	"set qlt-cells-max-params 0. normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" "%[0-9]+[^%]*: (y\\{ \\(-inf, 1\\) \\}:qlt|\\{ \\(-inf, 1\\) \\}:qlt y) != 0")
+	"set qlt-cells-max-params 0. normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" "%[0-9]+[^%]*: \\{ \\(-inf, 1\\) \\}:qlt y != 0")
 add_repl_test(normalize_cmd-qlt_cells_budget_spent
 	"set qlt-cells-budget 1. normalize ex x:qlt ((({3}:qlt & x) != 0) && (({5}:qlt & x) != 0))" "%[0-9]+[^%]*: ex ")
 

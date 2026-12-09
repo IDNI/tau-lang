@@ -13,7 +13,7 @@ namespace idni::tau_lang {
  * one side and a term not containing @p var (occurs-check) on the other,
  * returning that other term as the witness. When @p var has a non-ABA
  * omega-categorical type the term must also denote a point. Descent goes
- * through `wff`, `wff_and` and `bf_eq` only, so a witness is never taken from
+ * through `wff_and` and `bf_eq` only, so a witness is never taken from
  * under a `wff_or`, a `wff_neg` or a quantifier; the first witness found
  * ends the search.
  * @tparam node Tree node type.
@@ -67,7 +67,7 @@ tref preorder(tref var, tref ex_clause) {
 		// conjunctive obligation x = t inside ex_clause. Substituting through an
 		// arbitrary disjunction would require branch-sensitive reasoning about
 		// which equality actually defines the witness.
-		return is<node>(n, tau::wff) || is<node>(n, tau::wff_and) || is<node>(n, tau::bf_eq);
+		return is<node>(n, tau::wff_and) || is<node>(n, tau::bf_eq);
 	};
 
 	auto up = [&](tref) -> void { return; };

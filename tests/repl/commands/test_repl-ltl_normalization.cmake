@@ -124,7 +124,7 @@ add_repl_test(ltl_normalization-k_ary_forbidden_pairs_spend_no_check
 # sbf atom beside the bitvector one stays free, and o2 meets the goal.
 add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
 	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && (F(o1[t]:bv[8] = {3}:bv[8] || o2[t]:sbf = 0))"
-	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(F\\(\\((p1 \\| p0|p0 \\| p1)\\)\\)\\).*\nREALIZABLE"
+	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(F\\(\\(p0 \\| p1\\)\\)\\).*\nREALIZABLE"
 	NO_TRACE REQUIRES ltlsynt)
 
 # An ltlsynt whose circuit or machine `tau gen` cannot take

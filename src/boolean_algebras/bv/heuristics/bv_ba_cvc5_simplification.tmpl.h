@@ -34,7 +34,7 @@ tref cvc5_tree_to_tau_tree(bv n,
 		if (cvc5_var.front() == '|') cvc5_var.erase(0, 1);
 		if (cvc5_var.back() == '|') cvc5_var.pop_back();
 		size_t bv_size = v.getSort().getBitVectorSize();
-		// return the original tau node (bf-wrapped) if it was registered in the var_map
+		// return the original tau node if it was registered in the var_map
 		if (auto it = var_map.find(cvc5_var); it != var_map.end())
 			return tau::as_bf(it->second,
 				get_ba_type_id<node>(bv_type<node>(bv_size)));

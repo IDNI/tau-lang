@@ -109,10 +109,8 @@ template <NodeType node>
 inline auto is_wff_bdd_var = [](tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	// `n` is a handle, so the invariant to check is on its operator. The
-	// caller (dnf_cnf_to_reduced) establishes it with unequal_to_not_equal
-	// and order_atoms_to_literals. Asserting `t.is(bf_neq)` instead would
-	// be vacuously true and check nothing.
+	// The caller (dnf_cnf_to_reduced) establishes this invariant with
+	// unequal_to_not_equal and order_atoms_to_literals.
 	DBG(assert(!t.op_is(tau::bf_neq));)
 	DBG(assert(!t.op_is(tau::bf_nlt) && !t.op_is(tau::bf_nlteq)
 		&& !t.op_is(tau::bf_gt) && !t.op_is(tau::bf_gteq)

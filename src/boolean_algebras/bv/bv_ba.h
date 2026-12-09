@@ -61,7 +61,7 @@ using solver = cvc5::Solver;
 /// The cvc5 term manager.
 using term_manager = cvc5::TermManager;
 
-/// A satisfying assignment: each free variable (as a `bf` node) to its value.
+/// A satisfying assignment: each free variable to its value.
 template<NodeType node>
 using solution = subtree_map<node, tref>;
 

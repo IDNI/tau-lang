@@ -895,9 +895,9 @@ std::string undecided_message(const char* what, tref normalized) {
 template <NodeType node>
 std::optional<bool> lean_capture_conjunction_sat(tref n) {
 	using tau = tree<node>;
-	// With the wrappers the operand test below never holds, so this
-	// decides only `T`; without them it is not run.
-	if (!tree_wrappers()) return std::nullopt;
+	// Not run: the walk below reads the operator of `f` at `t[0]`, which
+	// is its first operand.
+	return std::nullopt;
 	subtree_map<node, std::pair<bool, bool>> seen; // var -> (saw =0, saw !=0)
 
 	std::function<bool(tref)> walk = [&](tref f) -> bool {

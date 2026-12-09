@@ -39,9 +39,8 @@ TEST_SUITE("nso_rr unit tests") {
 		auto applied = nso_rr_apply<node_t>(rr);
 		CHECK( applied.has_value() );
 
-		// The applied main should contain a bf (boolean formula) reference or body
-		CHECK( ((tt(applied.value()) | tau::bf).has_value()
-			|| (tt(applied.value()) | tt::op_of(tau::bf_eq)).has_value()) );
+		// The applied main should be the equation of the body
+		CHECK( (tt(applied.value()) | tt::op_of(tau::bf_eq)).has_value() );
 	}
 
 }

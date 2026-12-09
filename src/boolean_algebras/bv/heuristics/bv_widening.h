@@ -71,8 +71,8 @@ inline size_t bv_max_width = bv_max_width_default;
  * without silently wrapping/overflowing, updating the running maximum.
  *
  * @tparam node Tree node type.
- * @param bf A `bf`-nonterminal node ref (the tree wraps every operator/leaf
- *   in a `bf` node -- see the doc comment above for the per-operator rules).
+ * @param bf A term node ref, an operator or a leaf (see the doc comment
+ *   above for the per-operator rules).
  * @param base_w The width contributed by a leaf (`variable`, `ba_constant`,
  *   `bf_t`, `bf_f`) that is untyped or whose declared width should not be
  *   consulted here (the caller decides `base_w`, typically the atom's own
@@ -130,15 +130,14 @@ result<size_t> needed_width(tref bf, size_t base_w, size_t& maxW);
  * this way does not change what it means.
  *
  * @tparam node Tree node type.
- * @param bf_node A `bf`-nonterminal node ref (see `needed_width`'s doc
- *   comment above for the `bf -> op -> ...` shape every `bf` subtree has).
+ * @param bf_node A term node ref (see `needed_width`'s doc comment above).
  * @param base_w The already-declared/unified width of the atom this term
  *   belongs to (used only to decide whether any work is needed at all).
  * @param W The target width to elaborate at (`>= base_w`, computed by the
  *   caller via `needed_width`).
  * @return `bf_node` unchanged (same tref) when `W == base_w` -- the no-op
- *   fast path; otherwise a newly built (or hash-consed-identical) `bf`
- *   node, always typed `bv[W]`.
+ *   fast path; otherwise a newly built (or hash-consed-identical) term,
+ *   always typed `bv[W]`.
  *
  * @par Example
  * @code{.cpp}
@@ -184,9 +183,8 @@ tref widen_term(tref bf_node, size_t base_w, size_t W);
  * @param atom A node ref whose own nt is one of `bf_eq`, `bf_neq`,
  *   `bf_lt`, `bf_nlt`, `bf_lteq`, `bf_nlteq`, `bf_gt`, `bf_ngt`,
  *   `bf_gteq`, `bf_ngteq`, or `bf_interval` -- the comparison/equality
- *   node itself, *not* the enclosing `wff` wrapper that `build_bf_eq`
- *   (etc.) puts around it. Its two (three for `bf_interval`) children are
- *   `bf`-nonterminal sides.
+ *   node itself. Its two (three for `bf_interval`) children are its term
+ *   sides.
  * @return `atom` unchanged (same tref) when: its own BA type is not
  *   bv-family (nothing to elaborate); every side is ALREADY uniformly
  *   expressed at the atom's own current width and at least one leaf is

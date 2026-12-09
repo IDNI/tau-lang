@@ -383,13 +383,6 @@ inline bool is_bare_variable_operand(tref op) {
 	return true;
 }
 
-// The kind ("wff" or "bf") of every operand of nt, and of the next link of
-// the same chain: build_wff_and/build_bf_and (tau_tree_builders.tmpl.h)
-// build exactly `as_wff(get(nt, l, r))` / `as_bf(get(nt, l, r))`.
-inline size_t and_or_wrapper_nt(size_t nt) {
-	return (nt == tau::wff_and || nt == tau::wff_or) ? tau::wff : tau::bf;
-}
-
 // Structural key for t. At an and/or node, operands sort at every nesting
 // level, since their order carries no meaning. A bf_eq between two bare
 // variables (is_bare_variable_operand) sorts its pair the same way, since
@@ -415,17 +408,11 @@ inline std::string canonicalize_tref(tref t) {
 		const size_t cs = nd.children_size();
 		const std::string tag = std::to_string(nt);
 		if (is_and_or_nt(nt)) {
-			const size_t wrapper = and_or_wrapper_nt(nt);
 			strings ops;
 			for (size_t i = 0; i < cs; i++) {
 				tref c = nd[i].get();
-				const auto& cd = tau::get(c);
-				// an operand counts by its operator; a
-				// nested chain of the same connective
+				// a nested chain of the same connective
 				// splices in
-				if (wrapper == tau::wff ? cd.is_wff()
-					: cd.is_bf())
-						c = cd.op();
 				if (auto it = chain.find(c); it != chain.end())
 					ops.insert(ops.end(),
 						it->second.begin(),
@@ -934,10 +921,7 @@ struct tau_test_census_listener : doctest::IReporter {
 			const auto& r = rows[i];
 			out << "    {\"suite\": \"" << escaped(r.suite)
 				<< "\", \"name\": \"" << escaped(r.name)
-				<< "\", \"nodes\": " << r.c.nodes
-				<< ", \"wff\": " << r.c.wff
-				<< ", \"bf\": " << r.c.bf
-				<< ", \"under_wrapper\": " << r.c.under_wrapper << "}"
+				<< "\", \"nodes\": " << r.c.nodes << "}"
 				<< (i + 1 < rows.size() ? ",\n" : "\n");
 		}
 		out << "  ]\n}\n";

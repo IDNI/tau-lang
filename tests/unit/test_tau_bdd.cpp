@@ -668,10 +668,10 @@ TEST_SUITE("BDD IO variable") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		// Build i[0] via the tree builder (returns bf-wrapped IO variable)
+		// Build i[0] via the tree builder (returns the IO variable as a term)
 		tref bi_var = build_in_var_at_n<node_t>("i", 0, tau_type_id<node_t>());
 		tref ti = tau::op(bi_var);    // typed variable node for the BDD key
-		tref ba_var = tau::get("a", opts).value_or(nullptr);  // bf(a) — free leaf not in order
+		tref ba_var = tau::get("a", opts).value_or(nullptr);  // a — free leaf not in order
 		// Term: i[0] AND a (both already bf-level)
 		tref term = tau::build_bf_and(bi_var, ba_var);
 		// IO variable i[0] is the only BDD variable; a becomes a leaf atom

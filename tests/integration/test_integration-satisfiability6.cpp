@@ -55,10 +55,9 @@ static tref io_var_named(const trefs& vs, const std::string& name) {
 	return nullptr;
 }
 
-// Build a bare `constraint` node (not wrapped in a `wff`).
+// Build a `constraint` node without its hook.
 //
-// A `wff`-wrapped constraint cannot be used here: the `wff` hook dispatches
-// `tau::constraint` to `get_hook::wff_ctn` (src/hooks.tmpl.h:553,780), which
+// The hook of a `constraint` node (`get_hook::wff_ctn`, src/hooks_wff.tmpl.h)
 // rewrites `ctn_eq` into `lteq && gteq` and `ctn_neq` into `lt || gt`. So
 // neither parsing `[t = 3]` nor calling `tau::build_wff_ctn_eq` can ever yield
 // a `ctn_eq` node. `tau::get_bare` builds the `constraint` node without

@@ -88,10 +88,7 @@ bool is_child_temporal_quantifier(tref n) {
 	// count too. Consumers (e.g. normalize's temporal-block detection) rely
 	// on this to avoid applying quantifier elimination across a temporal
 	// operator.
-	if (!tree_wrappers()) return is_temporal_quantifier<node>(n);
-	const auto& t = tree<node>::get(n);
-	if (!t.has_child()) return false;
-	return is_temporal_quantifier<node>(t.first());
+	return is_temporal_quantifier<node>(n);
 }
 
 /** @internal @copydoc is_ba_element @endinternal */
@@ -404,7 +401,7 @@ bool while_is_boolean_operation(tref n) {
 	using tau = tree<node>;
 
 	const tau& t = tau::get(n);
-	if (t.is(tau::bf) || t.is(tau::bf_and) || t.is(tau::bf_or)
+	if (t.is(tau::bf_and) || t.is(tau::bf_or)
 		|| t.is(tau::bf_xor) || t.is(tau::bf_neg)
 		|| t.is(tau::bf_fex) || t.is(tau::bf_fall)) return true;
 	return false;

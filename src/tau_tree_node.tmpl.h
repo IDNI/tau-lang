@@ -67,7 +67,6 @@ constexpr node<BAs...> node<BAs...>::output_variable(size_t ba_tid)
 // that are legitimately still untyped at that stage.
 inline bool is_term_nt(size_t nt) {
 	switch (nt) {
-		case tau_parser::bf:
 		case tau_parser::ba_constant:
 		case tau_parser::bf_ref:
 		case tau_parser::bf_or:

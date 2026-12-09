@@ -2291,7 +2291,7 @@ static result<tref> translate_ctl_star(tref fm,
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) { return r.with_value(fm); }
 
-	size_t nt = (tree_wrappers() ? t[0] : t).value.get_nt();
+	size_t nt = t.value.get_nt();
 
 	// Handle E χ: introduce witness output
 	if (nt == tau::wff_E) {
@@ -2438,7 +2438,7 @@ static result<tref> translate_ctl_star(tref fm,
 
 	// For all other nodes, recursively translate children
 	// Reconstruct the node with translated children
-	auto& op = tree_wrappers() ? t[0] : t;
+	auto& op = t;
 	size_t nch = op.children_size();
 	if (nch == 0) { return r.with_value(fm); }
 

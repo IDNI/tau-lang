@@ -1970,11 +1970,6 @@
 			"configurePreset": "devel-tests"
 		},
 		{
-			"name": "devel-tests-wrap",
-			"configurePreset": "devel-tests",
-			"environment": { "TAU_TREE_WRAPPERS": "1" }
-		},
-		{
 			"name": "devel-unit-tests",
 			"configurePreset": "devel-unit-tests"
 		},
@@ -2007,14 +2002,6 @@
 			"configurePreset": "release-tests",
 			"output": {
 				"outputJUnitFile": "${sourceDir}/build/release/Testing/junit.xml"
-			}
-		},
-		{
-			"name": "release-tests-wrap",
-			"configurePreset": "release-tests",
-			"environment": { "TAU_TREE_WRAPPERS": "1" },
-			"output": {
-				"outputJUnitFile": "${sourceDir}/build/release/Testing/junit-wrap.xml"
 			}
 		},
 		{

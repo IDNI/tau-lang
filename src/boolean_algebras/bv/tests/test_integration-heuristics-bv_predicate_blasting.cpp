@@ -1077,12 +1077,11 @@ TEST_SUITE("more complex formulas") {
 
 //
 // Nested arithmetic operands: atomic_blasting's `lookup` closure resolves
-// already-blasted operands through the `changes` map, but operands arrive
-// bf-wrapped while `changes` is keyed by the unwrapped operator node, so a
-// naive lookup always misses and the un-blasted subtree leaks into the next
-// operation's carry circuit. These cases exercise operators nested inside
-// other operators, which is exactly when a fresh variable from an inner
-// blast must be looked up by an outer one.
+// already-blasted operands through the `changes` map; a lookup that misses
+// leaks the un-blasted subtree into the next operation's carry circuit.
+// These cases exercise operators nested inside other operators, which is
+// exactly when a fresh variable from an inner blast must be looked up by an
+// outer one.
 //
 TEST_SUITE("nested arithmetic operands") {
 

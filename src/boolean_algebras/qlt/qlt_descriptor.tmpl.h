@@ -175,7 +175,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
-	 * @brief The singleton `{0}` typed @p ba_type, wrapped as a bf constant.
+	 * @brief The singleton `{0}` typed @p ba_type, as a bf constant.
 	 *
 	 * A dense linear order has no bottom element, so qlt's default is the
 	 * finite rational 0 rather than bf_f.

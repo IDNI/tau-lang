@@ -880,14 +880,9 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 		};
 		n = cl[0];
 		for (size_t i = 1; i < eq_idx; ++i) n = join(n, cl[i]);
-		// Exclude equations from being visited again
-		mark.insert(n);
-		// With the wrappers the child of `n` is its operator. Operands are
+		// Exclude equations from being visited again. Operands are
 		// never marked: equal subformulas elsewhere are still visited.
-		if (tree_wrappers()) {
-			auto cr = tau::get(n).children();
-			mark.insert(cr.begin(), cr.end());
-		}
+		mark.insert(n);
 		for (size_t i = eq_idx; i < cl.size(); ++i) n = join(n, cl[i]);
 		return n;
 	};

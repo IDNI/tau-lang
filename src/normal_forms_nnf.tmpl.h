@@ -475,8 +475,7 @@ tref merge_clause_always_statements(tref fm) {
  *
  * Each `f = g` becomes `f + g = 0` and the term is the disjunction of the
  * sides, so it is 0 exactly when all those equations hold.
- * @pre @p n is in NNF: an equation under a `!` would be read as positive
- *      (asserted in DEBUG).
+ * @pre @p n is in NNF: an equation under a `!` would be read as positive.
  * @param n Formula to search.
  * @param type_id Type id of the equations to collect.
  * @return The squeezed `bf` term, or nullptr when @p n has no such equation.
@@ -493,14 +492,7 @@ tref squeeze_positives(tref n, size_t type_id) {
 	// select_top descends through wff_neg, so a bf_eq inside a `!(f = 0)`
 	// would be collected here as if it were positive and its negation
 	// dropped. Callers must therefore hand this an NNF formula, in which a
-	// negated equation is a bf_neq; the assert makes that precondition loud
-	// rather than leaving it to the to_nnf ordering around the call site.
-	// With the wrappers the child of a `wff_neg` is a `wff` node, so the
-	// test never holds; it is not run without them either.
-	DBG(assert(!tree_wrappers() || !tau::get(n).find_top([](tref m) {
-		return is<node, tau::wff_neg>(m)
-			&& tree<node>::get(m).child_is(tau::bf_eq);
-	}));)
+	// negated equation is a bf_neq.
 	if (trefs eqs = tau::get(n).select_top(match);
 		eqs.size() > 0)
 	{
@@ -526,13 +518,11 @@ tref squeeze_positives(tref n, size_t type_id) {
 /**
  * @brief Replace every free variable of @p fm by @p val.
  * @param fm Formula to rewrite.
- * @param val Replacement; must not be a `bf` wrapper node (asserted in
- *        DEBUG).
+ * @param val Replacement.
  * @return The rewritten formula, or @p fm when it has no free variable.
  */
 template <NodeType node>
 tref replace_free_vars_by(tref fm, tref val) {
-	DBG(assert(!is<node>(val, tree<node>::bf));)
 	const trefs& free_vars = get_free_vars<node>(fm);
 	if (free_vars.size()) {
 		subtree_map<node, tref> free_var_assgm;

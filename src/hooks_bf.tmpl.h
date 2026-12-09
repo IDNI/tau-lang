@@ -59,12 +59,9 @@ template <NodeType node>
 tref get_hook<node>::operator()(const node& v, const tref* ch, size_t len,
 	tref r)
 {
-	// With the wrappers the hooks run on the `bf` and `wff` nodes, without
-	// on the operators.
-	const bool is_term = tree_wrappers() ? v.nt == tau::bf
-		: tau::is_term_nt(v.nt) || v.nt == tau::BDD_ID;
-	const bool is_wff = tree_wrappers() ? v.nt == tau::wff
-		: tau::is_wff_nt(v.nt);
+	// The hooks run on the operators of terms and formulas.
+	const bool is_term = tau::is_term_nt(v.nt) || v.nt == tau::BDD_ID;
+	const bool is_wff = tau::is_wff_nt(v.nt);
 	HOOK_LOGGING(if (is_term || is_wff || v.nt == tau::shift)
 		log("- HOOK    -", v, ch, len, r, true);)
 	tref ret = nullptr;
@@ -114,22 +111,23 @@ const tree<node>& get_hook<node>::arg3(const tref* ch) {
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg1_fm(const tref* ch) {
-	return tree_wrappers() ? tau::get(ch[0])[0] : tau::get(ch[0]);
+	return tau::get(ch[0]);
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg2_fm(const tref* ch) {
-	return tree_wrappers() ? tau::get(ch[0])[1] : tau::get(ch[1]);
+	return tau::get(ch[1]);
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg3_fm(const tref* ch) {
-	return tree_wrappers() ? tau::get(ch[0])[2] : tau::get(ch[2]);
+	return tau::get(ch[2]);
 }
 
 template <NodeType node>
-typename node::type get_hook<node>::op_nt(const node& v, const tref* ch) {
-	if (tree_wrappers()) return tau::get(ch[0]).get_type();
+typename node::type get_hook<node>::op_nt(const node& v,
+	[[maybe_unused]] const tref* ch)
+{
 	return static_cast<typename node::type>(v.nt);
 }
 
@@ -143,10 +141,7 @@ tref get_hook<node>::_cte_typed(typename node::type nt, size_t ba_type,
 	tref r)
 {
 	HOOK_LOGGING(LOG_TRACE << "_cte_typed/ba_type: " << LOG_BA_TYPE(ba_type);)
-	if (!tree_wrappers())
-		return tau::get_raw(node::ba_typed(nt, ba_type), nullptr, 0, r);
-	tref x = tau::get_raw(node::ba_typed(nt, ba_type), 0, 0);
-	return tau::get_raw(node::ba_typed(tau::bf, ba_type), &x, 1, r);
+	return tau::get_raw(node::ba_typed(nt, ba_type), nullptr, 0, r);
 }
 
 template <NodeType node>
@@ -210,10 +205,6 @@ tref get_hook<node>::_T(const node& v, const tref* ch, size_t len, tref r) {
 template <NodeType node>
 tref get_hook<node>::term(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("term", v, ch, len, r);)
-	HOOK_LOGGING(if (tree_wrappers() && len != 1) LOG_DEBUG
-		<< "Term hook expects one child, got: "
-		<< LOG_VAL(trefs(ch, ch + len));)
-	DBG(assert(!tree_wrappers() || len == 1);)
 	switch (op_nt(v, ch)) {
 	case tau::bf_or:       return term_or(v, ch, len, r);
 	case tau::bf_and:      return term_and(v, ch, len, r);
@@ -232,7 +223,6 @@ tref get_hook<node>::term(const node& v, const tref* ch, size_t len, tref r) {
 template <NodeType node>
 tref get_hook<node>::term_or(const node& v, const tref* ch, size_t len, tref r){
 	HOOK_LOGGING(log("term_or", v, ch, len, r);)
-	DBG(assert(!tree_wrappers() || len == 1));
 
 
 	// RULE(UNBINDED, UNBINDED_SUBEXPRESSIONS, NODE)
@@ -308,7 +298,6 @@ template <NodeType node>
 tref get_hook<node>::term_and(const node& v, const tref* ch, size_t len, tref r)
 {
 	HOOK_LOGGING(log("term_and", v, ch, len, r);)
-	DBG(assert(!tree_wrappers() || len == 1));
 
 
 	// RULE(UNBINDED, UNBINDED_SUBEXPRESSIONS, NODE)
@@ -387,7 +376,6 @@ template <NodeType node>
 tref get_hook<node>::term_neg(const node& v, const tref* ch, size_t len, tref r)
 {
 	HOOK_LOGGING(log("term_neg", v, ch, len, r);)
-	DBG(assert(!tree_wrappers() || len == 1));
 	const bool neg = op_nt(v, ch) == tau::bf_neg;
 	//RULE(BF_SIMPLIFY_ONE_4, "1' := 0.")
 	if (neg && arg1(ch).is(tau::bf_t)) {
@@ -423,7 +411,6 @@ template <NodeType node>
 tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 {
 	HOOK_LOGGING(log("term_xor", v, ch, len, r);)
-	DBG(assert(!tree_wrappers() || len == 1));
 
 
 	// RULE(UNBINDED, UNBINDED_SUBEXPRESSIONS, NODE)
@@ -503,12 +490,10 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 template <NodeType node>
 tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("term_cast", v, ch, len, r);)
-	DBG(assert(!tree_wrappers() || len == 1);)
 
 	// The target type is the type of the bf_cast node, the operand keeps
-	// its own: with the wrappers the cast is @p ch[0], without it is @p v.
-	size_t target_type_id = tree_wrappers()
-		? tau::get(ch[0]).get_ba_type() : v.ba_type;
+	// its own.
+	size_t target_type_id = v.ba_type;
 	if (target_type_id == 0) {
 		return tau::get_raw(v, ch, len, r);
 	}
@@ -528,38 +513,21 @@ tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r
 template <NodeType node>
 tref get_hook<node>::cte(const node& v, const tref* ch, size_t len, tref right){
 	HOOK_LOGGING(log("cte", v, ch, len, right);)
-	if (!tree_wrappers()) {
-		// the constant is the node built, a leaf
-		tref c = tau::get_raw(v, ch, len, right);
-		const auto& l = tau::get(c);
-		if (size_t typed = l.get_ba_type(); !l.has_child() && typed > 0) {
-			if (node::ba::is_syntactic_zero(l.get_ba_constant())) {
-				HOOK_LOGGING(applied("is_syntactic_zero");)
-				return tau::get_raw(node::ba_typed(tau::bf_f, typed),
-					nullptr, 0, right);
-			} else if (node::ba::is_syntactic_one(l.get_ba_constant())) {
-				HOOK_LOGGING(applied("is_syntactic_one");)
-				return tau::get_raw(node::ba_typed(tau::bf_t, typed),
-					nullptr, 0, right);
-			}
-		}
-		return c;
-	}
-	if (len == 1 && tau::get(ch[0]).is_ba_constant()) {
-		const auto& l = tau::get(ch[0]);
-		if (size_t typed = l.get_ba_type(); (!l.has_child()) && typed > 0) {
-			if (node::ba::is_syntactic_zero(l.get_ba_constant())) {
-				HOOK_LOGGING(applied("is_syntactic_zero");)
-				return tau::get(tau::get(tau::bf, tau::get_raw(
-						node::ba_typed(tau::bf_f, typed))), right);
-			} else if (node::ba::is_syntactic_one(l.get_ba_constant())) {
-				HOOK_LOGGING(applied("is_syntactic_one");)
-				return tau::get(tau::get(tau::bf, tau::get_raw(
-						node::ba_typed(tau::bf_t, typed))), right);
-			}
+	// the constant is the node built, a leaf
+	tref c = tau::get_raw(v, ch, len, right);
+	const auto& l = tau::get(c);
+	if (size_t typed = l.get_ba_type(); !l.has_child() && typed > 0) {
+		if (node::ba::is_syntactic_zero(l.get_ba_constant())) {
+			HOOK_LOGGING(applied("is_syntactic_zero");)
+			return tau::get_raw(node::ba_typed(tau::bf_f, typed),
+				nullptr, 0, right);
+		} else if (node::ba::is_syntactic_one(l.get_ba_constant())) {
+			HOOK_LOGGING(applied("is_syntactic_one");)
+			return tau::get_raw(node::ba_typed(tau::bf_t, typed),
+				nullptr, 0, right);
 		}
 	}
-	return tau::get_raw(v, ch, len, right);
+	return c;
 }
 
 // False when the owning BA reports the folded constant @p c as inexact; the

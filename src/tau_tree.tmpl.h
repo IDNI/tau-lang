@@ -187,10 +187,9 @@ template <NodeType node>
 size_t get_ba_type(tref n);
 
 /**
- * @brief Descend from @p var to its naming leaf, unwrapping `bf`,
- * `variable` and `io_var` layers until a `var_name` or `uconst_name`
- * node is found; a `ba_constant` or `var_name` argument is returned
- * itself.
+ * @brief Descend from @p var to its naming leaf, unwrapping `variable`
+ * and `io_var` layers until a `var_name` or `uconst_name` node is found;
+ * a `ba_constant` or `var_name` argument is returned itself.
  * @return The naming node, or nullptr when none exists.
  */
 template <NodeType node>
@@ -310,10 +309,9 @@ template <NodeType node>
 result<bool> missing_temp_quants(tref fm);
 
 /**
- * @brief Report a non-temporal quantifier in @p fm whose bound variable
- * occurs free inside a temporal quantifier in its scope: a plain binding
- * may not reach across a temporal quantifier. The answer is true when the
- * formula has the problem; the report names the variable and the quantifier.
+ * @brief Whether a non-temporal quantifier in @p fm binds a variable that
+ * occurs free inside a temporal quantifier in its scope: always false, such
+ * a binding is accepted.
  */
 template <NodeType node>
 result<bool> invalid_nesting_of_quants(tref fm);
@@ -331,9 +329,9 @@ result<bool> has_negative_offset(tref fm);
  * invalid_nesting_of_quants, has_open_tau_fm_in_constant,
  * invalid_nesting_of_temp_quants, missing_temp_quants,
  * has_negative_offset or has_missplaced_fallback rejects @p fm.
- * invalid_nesting_of_quants and missing_temp_quants name the offending
- * part; every other check carries its own error message. Fails when
- * has_open_tau_fm_in_constant or has_negative_offset fails.
+ * missing_temp_quants names the offending part; every other check carries
+ * its own error message. Fails when has_open_tau_fm_in_constant or
+ * has_negative_offset fails.
  */
 template <NodeType node>
 result<bool> has_semantic_error(tref fm);
@@ -493,7 +491,7 @@ htref tree<node>::geth(const tree& n) {
 
 template <NodeType node>
 tref tree<node>::get_raw(const node& v, const tref* ch, size_t len, tref r) {
-	DBG(assert(tree_wrappers() || (v.nt != wff && v.nt != bf));)
+	DBG(assert(v.nt != wff && v.nt != bf);)
 	return base_t::get_raw(v, ch, len, r);
 }
 
@@ -526,7 +524,7 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 	// the type of its first typed child. Suppressing bool-child
 	// propagation would need bool_type_id here, which calls back into
 	// this get() -- a circular dependency.
-	if (v.nt != wff && v.nt != ref_args && v.nt != fp_fallback) {
+	if (v.nt != ref_args && v.nt != fp_fallback) {
 		size_t ba_type = shape_detail::propagated_type<node>(v, ch, len);
 		return base_t::get(v.ba_retype(ba_type), ch, len, r);
 	}
@@ -790,12 +788,6 @@ template <NodeType node>
 tref tree<node>::trim(tref t) { return get(t).first(); }
 
 template <NodeType node>
-tref tree<node>::trim2() const { return first_tree().first(); }
-
-template <NodeType node>
-tref tree<node>::trim2(tref t) { return get(t)[0].first(); }
-
-template <NodeType node>
 trefs tree<node>::get_children() const {
 	return base_t::get_children();
 }
@@ -895,7 +887,6 @@ bool tree<node>::is_term_nt(size_t nt) {
 	// is-a-term predicate used by is_term(), covering the extended bf
 	// arithmetic/functional operators and capture as well.
 	switch (nt) {
-		case bf:
 		case ba_constant:
 		case bf_fall:
 		case bf_fex:
@@ -1061,9 +1052,6 @@ tree<node>::constant tree<node>::get_ba_constant() const {
 
 template <NodeType node>
 size_t tree<node>::get_ba_type() const {
-	// Commented as now we also type bf nodes with ba_type
-	//if (this->value.nt == bf)
-	//	return child_tree(0).get_ba_type();
 	return this->value.ba_type;
 }
 

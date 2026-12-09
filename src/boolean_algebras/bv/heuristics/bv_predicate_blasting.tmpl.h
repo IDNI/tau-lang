@@ -112,7 +112,7 @@ using bit_slice_memo = std::unordered_map<std::pair<tref, size_t>,
  * O(width^3) without this.
  *
  * @tparam node Node type
- * @param t The (bf-wrapped) term to slice
+ * @param t The term to slice
  * @param i Bit index (0 = least significant)
  * @param o Bit-level variable order (see quantify_aux_vars)
  * @param memo (t, i) -> BDD memo
@@ -132,15 +132,11 @@ static result<std::optional<typename tau_term_bdd<node>::ref>> bit_slice(
 	result<opt_ref> r;
 	// Keyed without the right sibling: a term met as a first and as a
 	// second operand is one entry.
-	const tref key = tree_wrappers() ? t : tau::trim_right_sibling(t);
+	const tref key = tau::trim_right_sibling(t);
 	if (const auto it = memo.find(std::pair{key, i}); it != memo.end())
 		return r.with_value(it->second);
 	opt_ref res;
 	switch (tau::get(t).get_type()) {
-		case tau::bf: {
-			TAU_TRY(res, bit_slice<node>(tau::trim(t), i, o, memo));
-			break;
-		}
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor: {
 			const tau& tt = tau::get(t);
 			TAU_TRY(auto l, bit_slice<node>(tt.first(), i, o, memo));
@@ -204,7 +200,7 @@ static result<std::optional<typename tau_term_bdd<node>::ref>> bit_slice(
  * scope) -- or on any wff node this function does not recognise.
  *
  * @tparam node Node type
- * @param f The (wff-wrapped) formula to build a BDD for
+ * @param f The formula to build a BDD for
  * @param o Bit-level variable order (see quantify_aux_vars)
  * @param memo bit_slice's memo, shared across the whole call
  * @return The BDD reference, or std::nullopt on decline
@@ -247,7 +243,6 @@ static std::optional<typename tau_term_bdd<node>::ref> build_wff_bdd(tref f,
 	};
 
 	switch (tau::get(f).get_type()) {
-		case tau::wff: return build_wff_bdd<node>(tau::trim(f), o, memo);
 		case tau::wff_t: return tbdd::T;
 		case tau::wff_f: return tbdd::F;
 		case tau::wff_and: {
@@ -926,14 +921,6 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 	// Operands may have been replaced by fresh variables already (post-order
 	// traversal blasts inner operations first), so resolve them through the
 	// changes map, defaulting to the original subtree.
-	//
-	// `changes` is keyed by the *bare* operation node, while every probe
-	// passes the parent's child, which the grammar wraps in a `bf`
-	// (`bf_add => bf '+' bf`). The key is therefore trimmed on lookup, and
-	// the fresh variable re-wrapped on a hit, so the operand shape a caller
-	// gets back is the same either way. Probing with the wrapped child never
-	// matched, which left the outer constraint built over the raw inner
-	// arithmetic term instead of the inner fresh variable.
 	auto lookup = [&changes](tref c) -> tref {
 		auto it = changes.find(tau::op(c));
 		return it != changes.end() ? tau::as_bf(it->second) : c;
@@ -1055,8 +1042,6 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 				auto target_width = r.merge_take(get_bv_type_bitwidth<node>(result));
 				if (!target_width) { unresolved = true; break; }
 				// Same-size cast: just substitute with the source.
-				// src is a bf node while t (bf_cast) sits under a bf
-				// wrapper, so strip the bf level to avoid bf { bf {..} }.
 				if (*src_width == *target_width) {
 					changes[t] = tau::op(src);
 					break;
@@ -1096,17 +1081,12 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 	// drops it in favor of r's own error when unresolved traces back to a
 	// genuine nso_rr_apply failure rather than an ordinary decline.
 	if (unresolved) return r.with_value(ret_t{ nullptr, nullptr });
-	// We reconstruct the original bf and wrap it
-	tref modified;
-	if (tree_wrappers()) modified = rewriter::replace<node>(term, changes);
-	else {
-		// The comparison is rebuilt without its hook: callers read its
-		// operands before they wrap it.
-		trefs ch;
-		for (tref c : tau::get(term).children())
-			ch.push_back(rewriter::replace<node>(c, changes));
-		modified = tau::get_bare(tau::get(term).value, ch);
-	}
+	// The comparison is rebuilt without its hook: callers read its
+	// operands before they finish it.
+	trefs ch;
+	for (tref c : tau::get(term).children())
+		ch.push_back(rewriter::replace<node>(c, changes));
+	tref modified = tau::get_bare(tau::get(term).value, ch);
 	return r.with_value(ret_t{ predicate, modified });
 }
 
@@ -1129,9 +1109,8 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
  * @code{.cpp}
  * // "x + { 1 }:bv[4] = { 5 }:bv[4]": the embedded addition is blasted into
  * // a fresh variable constrained by bvadd, conjoined with the equality.
- * tref fm = get_nso_rr(
+ * tref atomic = get_nso_rr(
  *     "x + { 1 }:bv[4] = { 5 }:bv[4].").value().main->get();
- * tref atomic = tau::trim(tau::get(fm)[0].get());
  * tref res = keep_comparison_predicate<node_t>(atomic).value_or(nullptr);
  * CHECK( res != nullptr );
  * @endcode
@@ -1544,10 +1523,6 @@ static result<tref> wff_predicate_blasting(tref term) {
 					unresolved = true;
 					return t;
 				}
-				// The atomic being replaced sits under a wff node and
-				// the blasters return wff-level trees, so strip the
-				// wff wrapper to avoid wff { wff { ... } } nestings
-				// that defeat hook-based simplification.
 				changes[t] = tau::op(*v);
 				return *v;
 		};

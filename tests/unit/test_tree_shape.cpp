@@ -1,8 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// The tree shape layer (src/tau_tree_shape.h): every case reads the tree
-// through the layer, so the suite passes with and without the `wff` and `bf`
-// nodes; it is registered for both (TAU_TREE_WRAPPERS=1 for the second).
+// The tree shape layer (src/tau_tree_shape.h): the handle of a formula or a
+// term is its operator, and no tree holds a `wff` or a `bf` node.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -58,41 +57,28 @@ const char* printable[] = {
 
 TEST_SUITE("census") {
 
-	TEST_CASE("counts the wrapper nodes and their first children") {
+	TEST_CASE("counts the interned nodes") {
 		REQUIRE( spec("x = 0 && y = 0 || x = 0 && z = 0.") != nullptr );
-		const auto c = tau::census();
-		CHECK( c.nodes == tau::m_size() );
-		CHECK( c.wrappers() == c.wff + c.bf );
-		if (tree_wrappers()) {
-			CHECK( c.under_wrapper > 0 );
-			// the operator of `x = 0` sits under two wrappers, which
-			// differ in their right sibling
-			CHECK( c.under_wrapper < c.wrappers() );
-		} else CHECK( c.wrappers() == 0 );
+		CHECK( tau::census().nodes == tau::m_size() );
 	}
 }
 
-TEST_SUITE("switch") {
+TEST_SUITE("shape") {
 
-	TEST_CASE("answers the same on every call") {
-		const bool first = tree_wrappers();
-		CHECK( tree_wrappers() == first );
-	}
-
-	TEST_CASE("no wff or bf node without the wrappers") {
+	TEST_CASE("a tree holds no wff or bf node") {
 		for (const char* src : corpus) {
 			CAPTURE(src);
 			bool wrapper = false;
 			for (tref n : all_nodes(spec(src)))
 				if (tau::get(n).is(tau::wff) || tau::get(n).is(tau::bf))
 					wrapper = true;
-			CHECK( wrapper == tree_wrappers() );
+			CHECK_FALSE( wrapper );
 		}
 		tref t = parse_bf_or_fail("x & y | z");
 		bool wrapper = false;
 		for (tref n : all_nodes(t))
 			if (tau::get(n).is(tau::bf)) wrapper = true;
-		CHECK( wrapper == tree_wrappers() );
+		CHECK_FALSE( wrapper );
 	}
 }
 
@@ -218,7 +204,7 @@ TEST_SUITE("traverser") {
 
 TEST_SUITE("core") {
 
-	TEST_CASE("every operator keeps the type it has with the wrappers") {
+	TEST_CASE("every operator keeps its type") {
 		tref h = spec("x:sbf = 0 && y:sbf != 0.");
 		const size_t sbf = sbf_type_id<node_t>();
 		CHECK( tau::get(find(h, tau::bf_eq)).get_ba_type() == sbf );

@@ -362,8 +362,7 @@ std::ostream& print_ba_type(std::ostream& os, size_t ba_type_id);
 /**
  * @brief Return `true` if the binary operator @p op can be applied to nodes @p n and @p m.
  *
- * Both nodes must be terms (with the wrappers: share the node type) and have
- * unifiable BA types; `bf_and`, `bf_or` and `bf_xor` are then always
+ * Both nodes must be terms and have unifiable BA types; `bf_and`, `bf_or` and `bf_xor` are then always
  * buildable, the arithmetic operators only when the unified type has
  * arithmetic operations or is untyped, and every other @p op is not.
  */

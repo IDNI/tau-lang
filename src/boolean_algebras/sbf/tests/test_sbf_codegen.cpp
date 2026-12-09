@@ -25,8 +25,8 @@ sbf_ba parse_sbf_value(const std::string& src) {
 	return std::get<sbf_ba>(parsed->first);
 }
 
-// The bare (non-bf-wrapped) ba_constant node codegen_constant_expr expects,
-// exactly what build_atom_term_expr hands it after tau::trim.
+// The ba_constant node codegen_constant_expr expects, exactly what
+// build_atom_term_expr hands it.
 tref sbf_constant_tref(const sbf_ba& v) {
 	return tree<node_t>::get_ba_constant(
 		typename tree<node_t>::constant(v), sbf_type<node_t>());

@@ -689,28 +689,24 @@ trefs repl_evaluator<BAs...>::subformulas(tref fm) const {
 	trefs found;
 	auto collect = [&found](tref n) {
 		const auto& t = tau::get(n);
-		if (!t.is_wff() && !t.is_bf()) return true;
+		if (!t.is_wff() && !t.is_bf()) return;
 		// without its right sibling, an equal subtree is the same tref
 		tref sub = tau::trim_right_sibling(n);
 		if (std::ranges::find(found, sub) == found.end())
 			found.push_back(sub);
-		return true;
 	};
-	if (tree_wrappers()) pre_order<node>(fm).visit(collect);
-	else {
-		// in pre-order, skipping the variable a quantifier binds and
-		// what a variable, a constant or an offset holds
-		trefs todo{ fm };
-		while (!todo.empty()) {
-			tref n = todo.back();
-			todo.pop_back();
-			collect(n);
-			const auto& t = tau::get(n);
-			const trefs ch = t.get_children();
-			for (size_t j = ch.size(); j-- > 0; )
-				if (tau::is_handle_position(t.value.nt, j))
-					todo.push_back(ch[j]);
-		}
+	// in pre-order, skipping the variable a quantifier binds and
+	// what a variable, a constant or an offset holds
+	trefs todo{ fm };
+	while (!todo.empty()) {
+		tref n = todo.back();
+		todo.pop_back();
+		collect(n);
+		const auto& t = tau::get(n);
+		const trefs ch = t.get_children();
+		for (size_t j = ch.size(); j-- > 0; )
+			if (tau::is_handle_position(t.value.nt, j))
+				todo.push_back(ch[j]);
 	}
 	return found;
 }

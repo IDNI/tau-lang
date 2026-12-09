@@ -1137,9 +1137,9 @@ result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simpli
 template <NodeType node>
 bool api<node>::contains(tref expression, typename node::type nt) {
 	if (!expression) return false;
-	if (!tree_wrappers() && nt == tau::wff)
+	if (nt == tau::wff)
 		return !select_top_wff<node>(expression).empty();
-	if (!tree_wrappers() && nt == tau::bf)
+	if (nt == tau::bf)
 		return !select_top_bf<node>(expression).empty();
 	bool found = false;
 	const auto searcher = [&nt, &found](tref n) -> bool {

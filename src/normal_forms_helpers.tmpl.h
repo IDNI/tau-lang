@@ -316,10 +316,6 @@ result<tref> normalize_ba(tref fm) {
 		if (t.is(tau::bf_neg) && t[0].op_is(tau::ba_constant)) {
 			const auto c = ~t[0].op_tree().get_ba_constant();
 			if (!folds_exactly<node>(c)) return n;
-			// With the wrappers the `bf` node above folds a syntactic
-			// 0 or 1 when the traversal builds it again.
-			if (tree_wrappers())
-				return tau::get_ba_constant(c, t.get_ba_type());
 			return tau::build_bf_ba_constant(c, t.get_ba_type());
 		}
 		// Push negations in
@@ -340,9 +336,6 @@ result<tref> normalize_ba(tref fm) {
 			return n;
 		}
 		if (c == nc.value()) return n;
-		// Folded as in push_negation above.
-		if (tree_wrappers())
-			return tau::get_ba_constant(nc.value(), t.get_ba_type());
 		return tau::build_bf_ba_constant(nc.value(), t.get_ba_type());
 	};
 	fm = pre_order<node>(fm).apply_unique(push_negation);

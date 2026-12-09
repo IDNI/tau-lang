@@ -107,9 +107,9 @@ add_repl_test(solver_paths-hook_not_greater_than_itself
 add_repl_test(solver_paths-hook_zero_not_below
 	"n 0 !<= x" "%1[^\r\n]*: F[\r\n]" NO_TRACE)
 add_repl_test(solver_paths-hook_not_less_unfolds
-	"n x !< y" "%1[^\r\n]*: ([^\r\n]* != 0 \\|\\| (x = y|y = x)|(x = y|y = x) \\|\\| [^\r\n]* != 0)[\r\n]" NO_TRACE)
+	"n x !< y" "%1[^\r\n]*: ([^\r\n]* != 0 \\|\\| y = x|y = x \\|\\| [^\r\n]* != 0)[\r\n]" NO_TRACE)
 add_repl_test(solver_paths-hook_not_greater_unfolds
-	"n x !> y" "%1[^\r\n]*: ([^\r\n]* != 0 \\|\\| (x = y|y = x)|(x = y|y = x) \\|\\| [^\r\n]* != 0)[\r\n]" NO_TRACE)
+	"n x !> y" "%1[^\r\n]*: ([^\r\n]* != 0 \\|\\| y = x|y = x \\|\\| [^\r\n]* != 0)[\r\n]" NO_TRACE)
 add_repl_test(solver_paths-hook_complement_inequality
 	"n x' != x. n x != x'" "%1[^\r\n]*: T[\r\n].*%1[^\r\n]*: T[\r\n]" NO_TRACE)
 

@@ -110,7 +110,7 @@ rewriter::rules get_rec_relations(tref rrs) {
 // would also pick up ref_args belonging to a nested ref used AS one of the
 // arguments (e.g. `add(int[0](1), x)`'s `int[0](1)` pattern argument has
 // ref_args of its own), inflating the argument count/shape. A ref_arg's
-// type lives on its argument variable (ref_arg > bf > variable), not on
+// type lives on its argument variable (ref_arg > variable), not on
 // the ref_arg node itself -- see transform_ref_args_to_captures's
 // def_transformer, which reads the same variable for the same reason. A
 // non-variable argument (a nested ref, a constant) reads the effective type
@@ -699,9 +699,9 @@ tref get_var_name_node(tref var) {
 	auto v = tt(var);
 	if (v.is(tau::ba_constant) || v.is(tau::var_name)) return var;
 	
-	// Unwrap layers (bf -> variable -> io_var/uconst_name -> var_name)
+	// Unwrap layers (variable -> io_var/uconst_name -> var_name)
 	// trying each combination until we find var_name or uconst_name
-	constexpr std::array wrappers = {tau::bf, tau::variable, tau::io_var};
+	constexpr std::array wrappers = {tau::variable, tau::io_var};
 	constexpr std::array terminals = {tau::var_name, tau::uconst_name};
 	
 	// Try direct terminal access
@@ -746,14 +746,7 @@ size_t get_var_name_sid(tref var) {
 
 // Accept either the `variable` node wrapping `io_var` (the documented
 // contract below) or a bare `io_var` node directly -- mirroring is_io_var's
-// own dual acceptance (tau_tree_queries.tmpl.h). Callers such as
-// interpreter::prune_memory/step key their memory map by whatever shape a
-// variable happens to have where it was captured (some already unwrapped
-// to the bare `variable(io_var(...))` node, others still `bf`-wrapped) and
-// use tau::trim() to peel one wrapper level before querying these helpers;
-// that peels a `bf` wrapper down to `variable(io_var(...))` correctly, but
-// over-strips an already-unwrapped `variable(io_var(...))` down to a bare
-// `io_var(...)`. Normalizing here keeps both trimmed forms working.
+// own dual acceptance (tau_tree_queries.tmpl.h).
 template <NodeType node>
 static tref io_var_node(tref v) {
 	using tau = tree<node>;
@@ -936,9 +929,8 @@ const trefs& get_free_vars(tref n) {
 						result.insert(v);
 			}
 			for (tref c : t.children()) {
-				// A wrapper (e.g. `wff`) between two connectives passes
-				// the spine flag through; a connective marks a child
-				// that wraps the same connective as its continuation.
+				// A connective marks a child that is the same
+				// connective as its continuation.
 				const bool s = connective
 					? tau::get(c).op_is(t.is(tau::wff_and)
 						? tau::wff_and : tau::wff_or)
@@ -1138,7 +1130,7 @@ result<bool> missing_temp_quants(tref fm) {
 		const tau& n_t = tau::get(n);
 		// A constant does not depend on time, so it needs no scope.
 		if (n_t.is(tau::wff_t)       || n_t.is(tau::wff_f) ||
-			(tree_wrappers() && n_t.is_wff()) || n_t.is(tau::wff_or) ||
+			n_t.is(tau::wff_or)      ||
 			n_t.is(tau::wff_and)     || n_t.is(tau::wff_neg) ||
 			n_t.is(tau::wff_xor)     ||
 			n_t.is(tau::wff_imply)   || n_t.is(tau::wff_rimply) ||
@@ -1169,29 +1161,8 @@ result<bool> missing_temp_quants(tref fm) {
 
 /** @internal @copydoc invalid_nesting_of_quants @endinternal */
 template<NodeType node>
-result<bool> invalid_nesting_of_quants(tref fm) {
+result<bool> invalid_nesting_of_quants(tref /*fm*/) {
 	result<bool> r;
-	using tau = tree<node>;
-	auto non_temp_quants = rewriter::select_all<node>(fm, is_quantifier<node>);
-	for (tref ntq : non_temp_quants) {
-		auto temp_quants = rewriter::select_all<node>(ntq,
-			is_temporal_quantifier<node>);
-		tref var = tau::trim(ntq);
-		for (tref tq : temp_quants) {
-			// get_free_vars() answers nothing for a temporal operator
-			// node that is no handle, as `tq` is with the wrappers, so
-			// this check never fires; it stays silent without them.
-			if (!tree_wrappers()) continue;
-			// Check that the non-temp quantified variable doesn't appear free
-			if (subtree_vec_contains<node>(get_free_vars<node>(tq), var)) {
-				r.warning("the variable is captured outside of the temporal quantifier",
-					{{label::name, get_var_name<node>(var)},
-					 {label::value, truncate_for_message(
-						TAU_TO_STR(tq))}});
-				return r.with_value(true);
-			}
-		}
-	}
 	return r.with_value(false);
 }
 
@@ -1280,9 +1251,9 @@ tref unnest_nested_always(tref fm) {
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) return fm;
 
-	// Is this a G(body) node? (wff wrapping wff_always)
+	// Is this a G(body) node?
 	if (t.op_is(tau::wff_always)) {
-		tref body = tau::trim(tau::op(fm)); // unwrap wff > wff_always > body
+		tref body = tau::trim(tau::op(fm));
 
 		trefs conjuncts = get_cnf_wff_clauses<node>(body);
 
@@ -1604,7 +1575,6 @@ tref get_temporally_quantified_formula(tref n) {
 	using tau = tree<node>;
 
 	if (is_child_temporal_quantifier<node>(n)) return tau::trim(tau::op(n));
-	else if (is_temporal_quantifier<node>(n)) return tau::trim(n);
 	return n;
 }
 

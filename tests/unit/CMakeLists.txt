@@ -148,22 +148,3 @@ add_subdirectory(parser)
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
-# The suites of the tree shape layer once more, with the wff and bf nodes
-# (TAU_TREE_WRAPPERS=1, see src/tau_tree_shape.h).
-foreach(_tau_shape_suite test_tree_shape test_hooks)
-	if(TEST ${_tau_shape_suite})
-		get_test_property(${_tau_shape_suite} ENVIRONMENT _tau_shape_env)
-		get_test_property(${_tau_shape_suite} WORKING_DIRECTORY _tau_shape_wd)
-		string(REPLACE "/${_tau_shape_suite}.json"
-			"/${_tau_shape_suite}-wrap.json" _tau_shape_env "${_tau_shape_env}")
-		string(REPLACE "TAU_TEST_NAME=${_tau_shape_suite}"
-			"TAU_TEST_NAME=${_tau_shape_suite}-wrap" _tau_shape_env
-			"${_tau_shape_env}")
-		add_test(NAME ${_tau_shape_suite}-wrap COMMAND ${TEST_RUNNER}
-			"${PROJECT_BINARY_DIR}/${_tau_shape_suite}${TEST_SUFFIX}")
-		set_tests_properties(${_tau_shape_suite}-wrap PROPERTIES
-			WORKING_DIRECTORY "${_tau_shape_wd}"
-			ENVIRONMENT "${_tau_shape_env};TAU_TREE_WRAPPERS=1"
-			TIMEOUT 600)
-	endif()
-endforeach()

@@ -5594,10 +5594,10 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 	};
 	tref u = build_out_var_at_n<node>("u", time_point,
 		tau_type_id<node>());
-	// Without the wrappers u[t] is often an operand with a right sibling
-	// (u[t] & o[t]); with them it is found by address, as a last operand only.
+	// u[t] is often an operand with a right sibling (u[t] & o[t]), so it is
+	// found by its subtree, not by address.
 	auto is_u_stream = [&u](const auto& n) {
-		return tree_wrappers() ? n == u : tau::subtree_equals(n, u);
+		return tau::subtree_equals(n, u);
 	};
 	auto sc = r.open("solution_with_max_update");
 	for (tref path : expression_paths<node>(spec)) {

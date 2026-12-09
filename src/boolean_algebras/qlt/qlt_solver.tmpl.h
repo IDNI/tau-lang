@@ -114,8 +114,8 @@ inline std::optional<qlt_rational> pick_between(
 } // namespace qlt_dlo_detail
 
 // Solves a pure DLO ordering system jointly (see above): a model mapping
-// each variable's bf node to a singleton qlt constant of options.type_id, or
-// nullopt when it declines.
+// each variable to a singleton qlt constant of options.type_id, or nullopt
+// when it declines.
 template <NodeType node>
 static std::optional<solution<node>> qlt_dlo_order_solve(
 	const inequality_system<node>& sys, const solver_options& options)
@@ -123,8 +123,8 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 	using tau = tree<node>;
 	using namespace qlt_dlo_detail;
 
-	// Nodes: variables (keyed by their bf node, as get_variables returns
-	// them) and distinct finite constants.
+	// Nodes: variables (keyed as get_variables returns them) and distinct
+	// finite constants.
 	std::vector<tref> node_var;                        // nullptr: constant
 	std::vector<std::optional<qlt_rational>> node_val; // nullopt: variable
 	std::vector<qlt_rational> csts;

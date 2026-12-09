@@ -476,15 +476,8 @@ TEST_SUITE("semantic-error predicates") {
 	}
 
 	TEST_CASE("invalid_nesting_of_quants on a non-temporal quantifier wrapping a temporal one") {
-		// invalid_nesting_of_quants looks up get_free_vars on the temporal
-		// quantifier node found by is_temporal_quantifier (the bare
-		// wff_always/wff_sometimes node, not wrapped in an outer `wff`);
-		// get_free_vars only recognizes nodes typed exactly `wff`/`bf`
-		// (tau_tree_extractors.tmpl.h) and returns an empty set otherwise,
-		// so the capture check can never see a free variable here and this
-		// predicate is observed to always return false for this shape.
-		// Pinning down the current (surprising) behavior rather than the
-		// documented intent.
+		// invalid_nesting_of_quants does not make the check: it answers
+		// false for every formula (tau_tree_extractors.tmpl.h).
 		tref x = tau::build_variable(std::string("x"), tau_type_id<node_t>());
 		tref bad = tau::build_wff_ex(x, tau::build_wff_always(x_eq_0("x")), false);
 		tref good = tau::build_wff_always(
@@ -822,8 +815,8 @@ TEST_SUITE("get_nso_rr early returns") {
 TEST_SUITE("get_var_name_node unwrapping") {
 
 	// get_var_name_node tries the terminals directly, then peels one
-	// wrapper at a time (bf -> variable -> io_var). Only the plain
-	// bf/variable route was exercised.
+	// wrapper at a time (variable -> io_var). Only the plain variable
+	// route was exercised.
 
 	TEST_CASE("a var_name node is its own name node") {
 		tref vn = build_var_name<node_t>("x");

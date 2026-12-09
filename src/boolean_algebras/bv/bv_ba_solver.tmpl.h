@@ -77,7 +77,7 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		// `(x*y)'` shape, forced by the grammar around a complement/cast
 		// operand, carries one.
 		case tau::wff_always: case tau::wff_sometimes:
-		case tau::wff: case tau::bf: case tau::bf_parenthesis:
+		case tau::bf_parenthesis:
 		case tau::ctnvar:
 			return wrap;
 		case tau::wff_all: case tau::wff_ex:	return binder;
@@ -508,8 +508,6 @@ template <NodeType node>
 bool has_blasting_residue(tref form) {
 	using tau = tree<node>;
 
-	// `bit_mask_cte` wraps the mask constant in a bf node, but the pipeline
-	// trims such wrappers, so accept the constant at either depth.
 	auto is_one_hot_mask = [](tref operand) -> bool {
 		if (!operand) return false;
 		tref c = tau::get(operand).is_bf()

@@ -52,11 +52,11 @@ tref canonize_quantifier_ids(tref fm) {
 				it->second.push_back(scope_to_id.find(n)->second);
 			} else var_to_id.emplace(tau::trim(n), std::vector{scope_to_id.find(n)->second});
 		} else if (is<node, tau::variable>(n)
-			// without the wrappers a use is a bare variable too: it is
-			// renamed with the rest of its atom in `up`, so that no hook
-			// sees an atom renamed halfway (b1 = b2' as b2 = b2', which is F)
-			&& (tree_wrappers() || (parent && is_quantifier<node>(parent)
-				&& tau::get(parent).first() == n)))
+			// only a binder: a use is renamed with the rest of its atom
+			// in `up`, so that no hook sees an atom renamed halfway
+			// (b1 = b2' as b2 = b2', which is F)
+			&& parent && is_quantifier<node>(parent)
+			&& tau::get(parent).first() == n)
 		{
 			if (auto it = var_to_id.find(n); it != var_to_id.end()) {
 				tref nvar = tau::build_variable(
@@ -69,13 +69,11 @@ tref canonize_quantifier_ids(tref fm) {
 		return n;
 	};
 	auto update_var_up = [&](tref n) {
-		// Without the wrappers the hook of a rebuilt node can hand up one of
-		// its quantifiers (A && A is A), whose scope closed already: only a
-		// binder still in old_name closes a scope.
-		if (is_quantifier<node>(n) && !old_name.contains(tau::trim(n))) {
-			DBG(assert(!tree_wrappers());)
+		// The hook of a rebuilt node can hand up one of its quantifiers
+		// (A && A is A), whose scope closed already: only a binder still in
+		// old_name closes a scope.
+		if (is_quantifier<node>(n) && !old_name.contains(tau::trim(n)))
 			return n;
-		}
 		if (is_quantifier<node>(n)) {
 			DBG(assert(var_to_id.contains(
 				old_name.find(tau::trim(n))->second));)
@@ -89,9 +87,9 @@ tref canonize_quantifier_ids(tref fm) {
 	// A term holds no binder, so its renaming depends only on the binders in
 	// scope: each maximal term is renamed from its parent's `up` with a
 	// memoized walk, because a Boole-decomposed term is a DAG whose shared
-	// cofactors are exponentially larger as a tree (x1 ^ ... ^ xn). Bare
-	// `variable` children (a binder's own variable) are still visited by
-	// update_var, which update_var_up relies on.
+	// cofactors are exponentially larger as a tree (x1 ^ ... ^ xn). A
+	// binder's own `variable` is still visited by update_var, which
+	// update_var_up relies on.
 	auto rename_in_term = [&](tref n) -> tref {
 		if (is<node, tau::variable>(n))
 			if (auto it = var_to_id.find(n); it != var_to_id.end())
@@ -109,11 +107,7 @@ tref canonize_quantifier_ids(tref fm) {
 		{
 			trefs ch = tau::get(n).get_children();
 			bool changed = false;
-			for (tref& c : ch) if (tau::get(c).is_term()
-				// with the wrappers a bare variable is a binder, renamed by
-				// update_var
-				&& (!tree_wrappers() || !is<node, tau::variable>(c)))
-			{
+			for (tref& c : ch) if (tau::get(c).is_term()) {
 				tref r = pre_order<node>(c).apply_unique(rename_in_term);
 				if (r != c) c = r, changed = true;
 			}
@@ -855,9 +849,7 @@ tref build_bf_ba_constant(const typename node::constant& constant,
 	using tau = tree<node>;
 	tref c = tau::get_ba_constant(constant, ba_type_id);
 	// The hook folds a constant that is syntactically 0 or 1 into the typed
-	// `0` or `1`. It runs on the `bf` node with the wrappers and on the
-	// constant itself, built again here, without.
-	if (tree_wrappers()) return tau::get(tau::bf, { c }, right);
+	// `0` or `1`. It runs on the constant built again here.
 	return tau::get(tau::get(c).value, (const tref*) nullptr, 0, right);
 }
 

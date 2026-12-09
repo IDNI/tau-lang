@@ -148,9 +148,9 @@ tref bv_case_split_quantifiers(tref formula) {
 		auto constant_of = [&](const std::string& bits) -> tref {
 			typename node::constant cte = {make_bitvector_value(width, bits)};
 			tref c = tau::get_ba_constant(cte, vtype);
-			// A `bf` node above the variable it replaces folds a 0 or a 1
-			// when the rewriter rebuilds it; without one it is folded here.
-			return tree_wrappers() ? c : tau::as_bf(c);
+			// The rewriter does not fold a 0 or a 1 it puts in place of
+			// the variable: fold it here.
+			return tau::as_bf(c);
 		};
 		const std::string zero(width, '0');
 		std::vector<tref> witnesses;

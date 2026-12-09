@@ -272,7 +272,6 @@ tref tau_term_bdd<node>::get_var(ref x) {
 	if (leaf(x)) {
 		if (x.inv) v = tau::get(tau::bf_neg, tau::as_bf(v));
 	}
-	DBG(assert(!tree_wrappers() || !tau::get(v).is_bf()));
 	return v;
 }
 
@@ -309,7 +308,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::build_bdd(tref f, const order& o,
 	std::unordered_map<tref, ref>& memo) {
 	// Keyed without the right sibling: a subterm met under two parents is
 	// one entry.
-	const tref key = tree_wrappers() ? f : tree<node>::trim_right_sibling(f);
+	const tref key = tree<node>::trim_right_sibling(f);
 	if (auto it = memo.find(key); it != memo.end())
 		return it->second;
 	ref r = build_bdd_step(f, o, memo);
@@ -327,10 +326,9 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::build_bdd_step(tref f, const order& 
 	if (auto it = o.find(f); it != o.end()) {
 		// Current tree is variable, kept and anchored without its
 		// right sibling
-		return from_bit(tree_wrappers() ? f : tau::trim_right_sibling(f));
+		return from_bit(tau::trim_right_sibling(f));
 	}
 	switch (auto nt = tau::get(f).get_type()) {
-		case tau::bf: return build_bdd(tau::op(f), o, memo);
 		case tau::bf_and: {
 			refs bdds;
 			for (tref c : get_cnf_bf_clauses<node>(f))
@@ -357,13 +355,8 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::build_bdd_step(tref f, const order& 
 		}
 		case tau::BDD_ID: {
 			// Get the BDD corresponding to the ID.
-			// Invariant: U's keys are TYPED bf nodes; this
-			// plain as_bf(...) key only matches because the
-			// construction hook propagates the child's ba_type up.
-			// If build_bdd ever runs inside a hooks-off scope
-			// (use_hooks_guard(false)), this lookup misses and the
-			// DBG-assert below fires (Release would fall back to
-			// treating the BDD as one opaque atom).
+			// Invariant: U's keys are the BDD_ID nodes that
+			// convert_to_tau_node builds, without a right sibling.
 			const auto& m = term_handle<node>::U;
 			auto it = m.find(tau::as_bf(tau::trim_right_sibling(f)));
 			if (it != m.end()) {

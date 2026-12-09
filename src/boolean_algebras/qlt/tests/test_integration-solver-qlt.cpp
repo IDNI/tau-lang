@@ -347,7 +347,7 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 	tref rhs(tref a) { return tau::get(a).op_tree().second(); }
 	tref neg(tref a) { return tau::build_wff_neg(a); }
 
-	// the bf nodes of `x : qlt`, `y : qlt` and the typed 0 / 1 of qlt
+	// the terms `x : qlt`, `y : qlt` and the typed 0 / 1 of qlt
 	tref x() { return lhs(atom("x : qlt < y : qlt.")); }
 	tref y() { return rhs(atom("x : qlt < y : qlt.")); }
 	tref q0() { return tau::_0(ba_types<node_t>::id(qlt_type<node_t>())); }

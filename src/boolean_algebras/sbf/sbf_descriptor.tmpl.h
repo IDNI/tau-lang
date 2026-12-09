@@ -75,7 +75,7 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 	/// The spelling of the sbf zero, `0`.
 	static std::string literal_zero(tref) { return "0"; }
 
-	/** @brief The sbf constant holding @p value (0 or 1), wrapped as a bf constant; nullptr for any other value. */
+	/** @brief The sbf constant holding @p value (0 or 1), as a bf constant; nullptr for any other value. */
 	static tref value_constant(size_t, size_t value) {
 		if (value > 1) return nullptr;
 		return bf_constant(value ? bdd_handle<Bool>::htrue
@@ -92,7 +92,7 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 		return result<sbf_ba>{sbf_splitter(x, st)};
 	}
 
-	/// A bad splitter of one, wrapped as an sbf bf constant.
+	/// A bad splitter of one, as an sbf bf constant.
 	static tref splitter_one(tref) {
 		return bf_constant(sbf_splitter_one());
 	}

@@ -479,7 +479,7 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 		return bf_reduce_canonical<node_t>()(t).value();
 	}
 
-	// The bf node of the constant {a}:sbf, in canonical form.
+	// The term of the constant {a}:sbf, in canonical form.
 	static tref constant_a() {
 		tref eq = get_nso_rr<node_t>(tau::get("x : sbf = {a}:sbf.")
 			.value_or(nullptr)).value().main->get();

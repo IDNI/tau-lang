@@ -431,7 +431,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief The all-zeros bitvector of @p ba_type, wrapped as a bf constant.
+	 * @brief The all-zeros bitvector of @p ba_type, as a bf constant.
 	 * @pre @p ba_type carries a width, as for literal_one.
 	 */
 	static tref zero_constant(size_t ba_type) {

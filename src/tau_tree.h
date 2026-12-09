@@ -299,8 +299,7 @@ struct
 	static htref geth(const tree& n);
 	/** @brief Number of interned tree nodes (size of `bintree<node>::M()`). */
 	static size_t m_size();
-	/** @brief Count the interned nodes, the `wff` and `bf` nodes among them
-	 * and their distinct first children. */
+	/** @brief Count the interned nodes. */
 	static tree_census census();
 	/**
 	 * @brief Empty every cache made with `create_cache` and drop what the
@@ -449,10 +448,6 @@ struct
 	tref trim() const;
 	/** @brief Return the first child's ref for @p t. */
 	static tref trim(tref t);
-	/** @brief Return the first child of the first child's ref. */
-	tref trim2() const;
-	/** @brief Return the first child of the first child's ref for @p t. */
-	static tref trim2(tref t);
 
 	/** @brief Return the @p n-th child as a `tree` reference. */
 	const tree& operator[](size_t n) const;
@@ -508,23 +503,19 @@ struct
 	 * the variable a quantifier binds (`all`, `ex`, `fall`, `fex`). */
 	static bool is_binder_position(size_t parent_nt, size_t index);
 	/** @brief Return `true` if the child @p index of a node @p parent_nt
-	 * stands where a `wff` or `bf` node stands with the wrappers: not the
-	 * variable a quantifier binds, nor inside a variable, a constant or an
-	 * offset. */
+	 * can be the handle of a formula or a term: not the variable a
+	 * quantifier binds, nor inside a variable, a constant or an offset. */
 	static bool is_handle_position(size_t parent_nt, size_t index);
 
 	// -----------------------------------------------------------------------
-	// Shape accessors (tau_tree_shape.tmpl.h): one code for the trees with and
-	// without the `wff` and `bf` nodes, see tree_wrappers(). A handle is the
-	// node that stands for a formula or a term: its `wff` or `bf` node with the
-	// wrappers, its operator without.
+	// Shape accessors (tau_tree_shape.tmpl.h). A handle is the node that
+	// stands for a formula or a term: its operator.
 	// -----------------------------------------------------------------------
 	/** @brief Return `true` if this node is the handle of a formula. */
 	bool is_wff() const;
 	/** @brief Return `true` if this node is the handle of a term. */
 	bool is_bf() const;
-	/** @brief Return the operator of this handle: its child with the
-	 * wrappers, the handle itself without. */
+	/** @brief Return the operator of this handle: the handle itself. */
 	tref op() const;
 	/** @brief Return the operator of the handle @p h (see op()). */
 	static tref op(tref h);
@@ -533,21 +524,20 @@ struct
 	/** @brief Return the nonterminal of the operator of this handle. */
 	node::type op_nt() const;
 	/** @brief Return `true` if the operator of this handle is @p nt:
-	 * `child_is(nt)` with the wrappers, `is(nt)` without. */
+	 * `is(nt)`. */
 	bool op_is(size_t nt) const;
-	/** @brief Return the BA type of this handle as a `wff` node reads it: 0
-	 * for a formula, get_ba_type() otherwise. */
+	/** @brief Return the BA type of this handle: 0 for a formula,
+	 * get_ba_type() otherwise. */
 	size_t handle_type() const;
-	/** @brief Return @p x as the handle of a formula: under a new `wff` node
-	 * with the wrappers, @p x without its right sibling without. */
+	/** @brief Return @p x as the handle of a formula: @p x without its right
+	 * sibling. */
 	static tref as_wff(tref x);
-	/** @brief Return @p x as the handle of a term: under a new `bf` node
-	 * with the wrappers, @p x without its right sibling without. A constant
-	 * is folded as its `bf` node folds it: a typed syntactic 0 or 1 becomes
-	 * the typed `0` or `1`. */
+	/** @brief Return @p x as the handle of a term: @p x without its right
+	 * sibling. A constant is built again through its hook: a typed syntactic
+	 * 0 or 1 becomes the typed `0` or `1`. */
 	static tref as_bf(tref x);
-	/** @brief Return @p x as the handle of a term of type @p type_id: under
-	 * a new `bf` node of that type with the wrappers, @p x retyped without. */
+	/** @brief Return @p x as the handle of a term of type @p type_id: @p x
+	 * retyped. */
 	static tref as_bf(tref x, size_t type_id);
 	/** @brief as_wff() built with get_raw(): no hook runs; @p r is the right
 	 * sibling of the result. */
@@ -556,8 +546,7 @@ struct
 	 * runs; @p r is the right sibling of the result. */
 	static tref as_bf_raw(tref x, size_t type_id = 0, tref r = nullptr);
 	/** @brief Build the operator @p v over @p ch, typed as get() types it,
-	 * without running its hook in either shape: with the wrappers the hooks
-	 * run on the `wff` and `bf` nodes only. */
+	 * without running its hook. */
 	static tref get_bare(const node& v, const tref* ch, size_t len,
 		tref r = nullptr);
 	/** @brief get_bare() over the children @p ch. */
@@ -569,9 +558,8 @@ struct
 	static tref get_bare(const node::type& nt, tref ch);
 	/** @brief get_bare() of the nonterminal @p nt over two children. */
 	static tref get_bare(const node::type& nt, tref ch1, tref ch2);
-	/** @brief The formula handle of an operator built by get_bare(): its
-	 * `wff` node with the wrappers, the operator built again through its
-	 * hook without. */
+	/** @brief The formula handle of an operator built by get_bare(): the
+	 * operator built again through its hook. */
 	static tref finish_wff(tref x);
 	/** @brief The term handle of an operator built by get_bare() (see
 	 * finish_wff()). */
@@ -804,8 +792,7 @@ struct
 		static const extractor<traverser>           bf_child;       ///< The first child that is the handle of a term, a bound variable excepted.
 		static const extractor<traverser>           wff_children;   ///< The children that are handles of formulas.
 		static const extractor<traverser>           bf_children;    ///< The children that are handles of terms, a bound variable excepted.
-		/** @brief The handles whose operator is @p nt: `| nt` with the
-		 * wrappers, the handles that are @p nt without. */
+		/** @brief The handles that are @p nt. */
 		static const extractor<traverser> op_of(size_t nt);
 
 		/** @brief Descend to the first child with nonterminal @p nt. */
@@ -1280,7 +1267,7 @@ bool is_child(tref n);
 template <NodeType node>
 inline std::function<bool(tref)> is_child(size_t nt);
 
-// Shape functions (tau_tree_shape.tmpl.h), see tree_wrappers().
+// Shape functions (tau_tree_shape.tmpl.h).
 
 /** @brief Return `true` if @p n is the handle of a formula (tree::is_wff). */
 template <NodeType node>
@@ -1347,7 +1334,7 @@ tref replace_uses(tref fm, const subtree_map<node, tref>& changes);
 template <NodeType node>
 tref replace_uses(tref fm, tref key, tref with);
 
-/** @brief Return `true` if the first child of @p n is any quantifier. */
+/** @brief Return `true` if @p n is any quantifier. */
 template <NodeType node>
 bool is_child_quantifier(tref n);
 
@@ -1358,8 +1345,8 @@ bool is_child_quantifier(tref n);
 template <NodeType node>
 bool is_temporal_quantifier(tref n);
 
-/** @brief Return `true` if the first child of @p n is a temporal operator
- * (same set as is_temporal_quantifier). */
+/** @brief Return `true` if @p n is a temporal operator (the same set as
+ * is_temporal_quantifier). */
 template <NodeType node>
 bool is_child_temporal_quantifier(tref n);
 
@@ -1417,7 +1404,7 @@ bool is_logical_or_functional_quant(tref n);
 template <NodeType node>
 bool contains(tref fm, tref sub_fm);
 
-/** @brief Return `true` if @p n is a `wff` whose child is an (in)equality or order comparison. */
+/** @brief Return `true` if @p n is an (in)equality or an order comparison. */
 template <NodeType node>
 bool is_atomic_fm(tref n);
 
@@ -1446,7 +1433,7 @@ bool is_cli_cmd(tref n);
 template <NodeType node>
 bool has_fallback (tref n);
 
-/** @brief Return `true` if @p eq is a `wff` equation `=` with a variable on either side. */
+/** @brief Return `true` if @p eq is an equation `=` with a variable on either side. */
 template <NodeType node>
 bool is_equational_assignment(tref eq);
 
@@ -1460,7 +1447,7 @@ bool is_formula(tref op);
 
 // Visiting continuation predicates (for use with `visit`, `find`,...)
 
-/** @brief Return `true` if @p n is a `bf` or a Boolean operation (see `is_boolean_operation`). */
+/** @brief Return `true` if @p n is a Boolean operation (see `is_boolean_operation`). */
 template <NodeType node>
 bool while_is_boolean_operation(tref n);
 
@@ -1478,8 +1465,8 @@ bool is_non_boolean_term(tref n);
 // Fast extractors (not depending in extractors, just direct access to the tree structure)
 
 /**
- * @brief Return the body of the temporal operator that @p n is, or that is
- * @p n's child; @p n otherwise.
+ * @brief Return the body of the temporal operator that @p n is; @p n
+ * otherwise.
  */
 template <NodeType node>
 tref get_temporally_quantified_formula(tref n);

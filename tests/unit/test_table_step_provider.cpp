@@ -634,11 +634,11 @@ TEST_SUITE("table_step_provider") {
 
 	// Regression for the ocltl_direct_decode_edge solution-key mismatch:
 	// solve_inequality_system_atomless returns keys shaped like its own
-	// `vars` extraction (bf-wrapped variable), so a bare-variable lookup
-	// must not miss and silently substitute a ground zero for a constrained
-	// coordinate (o1 here), which would corrupt the deferred mutual atom
-	// o1!=o2 on o2's turn. Must find o1's real witness and return a
-	// solution where every atom holds.
+	// `vars` extraction, so a variable lookup must not miss and silently
+	// substitute a ground zero for a constrained coordinate (o1 here),
+	// which would corrupt the deferred mutual atom o1!=o2 on o2's turn.
+	// Must find o1's real witness and return a solution where every atom
+	// holds.
 	TEST_CASE("ocltl_direct_decode_edge: a solved coordinate's witness is "
 	          "found and substituted into a deferred mutual atom") {
 		trefs tmpls = {

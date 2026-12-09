@@ -98,7 +98,7 @@ bool sat_has_ltl_operators(tref fm) {
 	return cached_find_top<node>(fm, [](tref n) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
-		const auto& op = tree_wrappers() ? t[0] : t;
+		const auto& op = t;
 		size_t nt = op.value.get_nt();
 		if (sat_needs_ltl_pipeline(nt)) return true;
 		// A nested sometimes, or an always with any temporal operator
@@ -130,7 +130,7 @@ bool realizability_has_game_operators(tref fm) {
 	return cached_find_top<node>(fm, [](tref n) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
-		const auto& op = tree_wrappers() ? t[0] : t;
+		const auto& op = t;
 		auto nt = op.value.get_nt();
 		if (realizability_needs_game(nt)) return true;
 		return nt == tau::wff_always
@@ -329,8 +329,7 @@ static void collect_atoms(
 	const auto& t = tau::get(n);
 	if (!t.has_child()) return; // terminal node
 
-	// All tref-level nodes are wff wrappers: t[0] is the actual operator.
-	const auto& op = tree_wrappers() ? t[0] : t;
+	const auto& op = t;
 
 	// If this is a temporal operator, mark children as "inside temporal".
 	if (is_child_temporal_quantifier<node>(n)) {

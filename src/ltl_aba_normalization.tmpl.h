@@ -224,7 +224,6 @@ static bool qlt_order_conj_unsat(tref fm) {
 				walk(cop.child(i), neg);
 			return;
 		}
-		if (op == tau::wff) { walk(t[0].first(), neg); return; }
 
 		// Order atoms only.  An atom whose BA type is known and is NOT in the
 		// omcat/qlt family is skipped; an atom whose type cannot be determined
@@ -3755,7 +3754,7 @@ static result<tref> compile_since_trigger_rec(
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) return r.with_value(fm);
 
-	size_t nt = (tree_wrappers() ? t[0] : t).value.get_nt();
+	size_t nt = t.value.get_nt();
 	auto rec = [&](tref n) {
 		return compile_since_trigger_rec<node>(n, counter, safety_invs,
 			unanchored_aux);
@@ -3817,7 +3816,7 @@ static result<tref> compile_since_trigger_rec(
 
 	// Recurse into operator children (covers wff_and, wff_or, wff_neg,
 	// wff_sometimes, wff_until, wff_release, wff_weak_until, wff_always, etc.)
-	const auto& op = tree_wrappers() ? t[0] : t;
+	const auto& op = t;
 	size_t nc = op.children_size();
 	if (nc == 0) return r.with_value(fm);
 	trefs kids;

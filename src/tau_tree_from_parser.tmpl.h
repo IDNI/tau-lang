@@ -89,8 +89,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// retype if needed
 		nt = retype_nonterminal();
 
-		// Without the wrappers a `wff` or `bf` node stands for its child.
-		if (!tree_wrappers() && (nt == wff || nt == bf)) {
+		// A `wff` or `bf` parse node stands for its child.
+		if (nt == wff || nt == bf) {
 			DBG(assert(ptr.only_child() != nullptr && m_ex(ptr.only_child()));)
 			m.emplace(t, m_ref(ptr.only_child()));
 			return true;

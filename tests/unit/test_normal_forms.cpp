@@ -118,17 +118,6 @@ TEST_SUITE("normal forms: bf_reduce_canonical") {
 
 }
 
-/*TEST_CASE("uninterpreted constants") {
-	const char* sample = "(<:c>' & <:b>' & <:b> | <:c>' & <:b>' & <:c> & <:b>' | <:c>' & <:c> & <:b> & <:b> | <:c>' & <:c> & <:b> & <:c> & <:b>') & <:a> | (<:b>' & <:c>' & <:b> | <:b>' & <:c>' & <:c> & <:b>' | <:c> & <:b> & <:c>' & <:b> | <:c> & <:b> & <:c>' & <:c> & <:b>') & <:a>' = 0.";
-	auto src = make_tau_source(sample);
-	auto statement = (make_statement(src)
-		| tau::spec
-		| tau::main
-		| tau::wff).value();
-	auto result = statement | reduce_bf<Bool>;
-	CHECK( result == _F<Bool> );
-}*/
-
 TEST_SUITE("normal forms: dnf_bf") {
 
 	TEST_CASE("uninterpreted constants") {
@@ -140,30 +129,6 @@ TEST_SUITE("normal forms: dnf_bf") {
 		REQUIRE(dnf_r.has_value());
 		CHECK( tau::get(dnf_r.value()).equals_0() );
 	}
-
-	/*TEST_CASE("uninterpreted constants") {
-		const char* sample = " o1[2]' & ((<:a> & (<:a> & <:c> | <:b> & <:c>' "
-			"& <:a>' | <:a> & <:b> & <:c>'))' & <:b> & (<:a> & <:c> | <:b> "
-			"& <:c>' & <:a>' | <:a> & <:b> & <:c>')' | <:a> & (<:a> & <:c> "
-			"| <:b> & <:c>' & <:a>' | <:a> & <:b> & <:c>') & (<:b> & (<:a> "
-			"& <:c> | <:b> & <:c>' & <:a>' | <:a> & <:b> & <:c>')')') | o1[2] "
-			"& ((<:a> & (<:a> & <:c> | <:b> & <:c>' & <:a>' | <:a> & <:b> "
-			"& <:c>'))' & <:b> & (<:a> & <:c> | <:b> & <:c>' & <:a>' | <:a> "
-			"& <:b> & <:c>')' | <:a> & (<:a> & <:c> | <:b> & <:c>' & <:a>' "
-			"| <:a> & <:b> & <:c>') & (<:b> & (<:a> & <:c> | <:b> & <:c>' "
-			"& <:a>' | <:a> & <:b> & <:c>')')')' = 0.";
-		auto src = make_tau_source(sample);
-		auto statement = (make_statement(src)
-			| tau::spec
-			| tau::main
-			| tau::wff
-			| tau::bf_eq
-			| tau::bf).value();
-		auto result = bf_boole_normal_form(statement);
-		CHECK( result == _0<Bool> );
-	}*/
-
-
 }
 
 TEST_SUITE("path_expressions") {

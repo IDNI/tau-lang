@@ -81,8 +81,8 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	auto and_of = [&](const std::vector<tref>& cs) -> tref {
 		return cs.size() == 1 ? cs[0] : tau::build_wff_and(cs);
 	};
-	// `d` is `var = w` or `w = var` with w free of var: w as a term and as
-	// the bf node holding it.
+	// `d` is `var = w` or `w = var` with w free of var: w as its operator
+	// (`t_out`) and as its handle (`bf_out`).
 	auto is_eq_of = [&](tref d, tref var, tref& t_out, tref& bf_out) -> bool {
 		const tau& td = tau::get(d);
 		if (!(td.is_wff() && td.op_is(tau::bf_eq))) return false;

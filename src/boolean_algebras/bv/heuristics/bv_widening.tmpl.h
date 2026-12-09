@@ -40,7 +40,7 @@ namespace idni::tau_lang {
  * to read its operands.
  *
  * @tparam node Tree node type.
- * @param op The `bf_shl` operator node (the child of its `bf` wrapper).
+ * @param op The `bf_shl` operator node.
  * @return The literal amount, or `0` for a variable amount, an untyped
  * constant, or an amount too large to be represented (`w >= 64` top
  * element, or a literal past `size_t`). Returns no value when
@@ -206,20 +206,20 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 /**
  * @internal
  * @brief Rebuild one operator node with (already widened) children, typed
- * at the wide width, under a fresh `bf` wrapper.
+ * at the wide width.
  *
  * Handles a `bf_parenthesis`/`bf_neg`-style single-child wrapper when
  * `r == nullptr`. The result has exactly the shape `build_bf_min` (etc.)
- * produce, except typed at `wide_tid` via `tree<node>::get_typed`. Wrapping in `bf`
+ * produce, except typed at `wide_tid` via `tree<node>::get_typed`, which
  * triggers the ordinary construction-time hooks (constant folding etc.)
- * exactly as any other `bf` node construction would.
+ * exactly as any other node construction would.
  *
  * @tparam node Tree node type.
  * @param nt The operator's nonterminal (`bf_add`, `bf_neg`, ...).
- * @param l The widened first operand (a `bf` node).
+ * @param l The widened first operand (a term).
  * @param r The widened second operand, or `nullptr` for a single-child operator.
  * @param wide_tid The `bv[W]` type id to attach to the rebuilt operator.
- * @return The new `bf` node.
+ * @return The new term.
  * @endinternal
  */
 template <NodeType node>
@@ -307,9 +307,8 @@ bool is_bare_storage_side(tref side) {
  * determined.
  *
  * The width is unknown for an untyped operand (e.g. a tree parsed with
- * inference off) or a non-bv-family one. Reads the operand's own `bf` wrapper first
- * and falls back to the node underneath it, the same source-width lookup
- * `term_cast` (bv_ba_hooks.tmpl.h) itself performs.
+ * inference off) or a non-bv-family one. Reads the operand's own type, the
+ * same source-width lookup `term_cast` (bv_ba_hooks.tmpl.h) itself performs.
  *
  * @tparam node Tree node type.
  * @param cast_op The `bf_cast` operator node.
@@ -619,11 +618,8 @@ result<tref> widen_bv_arithmetic(tref fm) {
 	for (tref atom : atoms) {
 		// Width cap: TAU_TRY propagates widen_atom's own report on failure.
 		TAU_TRY(auto widened, widen_atom<node>(atom));
-		// widen_atom builds the atom without its hook. The hook runs
-		// as the atom enters the formula: on its rebuilt `wff` node,
-		// or here.
-		if (widened != atom) changes[atom] = tree_wrappers() ? widened
-			: tau::finish_wff(widened);
+		// widen_atom builds the atom without its hook: run it here.
+		if (widened != atom) changes[atom] = tau::finish_wff(widened);
 	}
 	if (changes.empty()) return r.with_value(fm); // every atom was already a no-op
 

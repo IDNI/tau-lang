@@ -25,10 +25,10 @@ template <NodeType node>
 bool same_definition_head(tref a, tref b) {
 	using tau = tree<node>;
 	std::map<tref, tref> forward, backward;
-	// Without the wrappers a variable under an operator carries its right
-	// sibling, which the key leaves out.
+	// A variable under an operator carries its right sibling, which the key
+	// leaves out.
 	auto key = [](tref v) {
-		return tree_wrappers() ? v : tau::trim_right_sibling(v);
+		return tau::trim_right_sibling(v);
 	};
 	std::function<bool(tref, tref)> same = [&](tref x, tref y) {
 		const auto& nx = tau::get(x);

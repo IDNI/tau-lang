@@ -107,7 +107,7 @@ TEST_SUITE("bv widening - needed_width") {
 		CHECK(m == 263);
 	}
 	TEST_CASE("opaque child (capture) propagates as 0") {
-		// `$X` parses to a bare `capture` node under `bf` -- opaque to
+		// `$X` parses to a bare `capture` node -- opaque to
 		// needed_width (default: return 0). The whole bf_add is therefore
 		// opaque too and returns 0; maxW is untouched by the opaque side
 		// itself (its own recursive call returns before touching maxW) --
@@ -237,8 +237,7 @@ TEST_SUITE("bv widening - needed_width") {
 namespace {
 
 // Finds the (unique, for these samples) node of nonterminal `nt` -- e.g. the
-// bf_eq/bf_lteq/... node itself, not the enclosing wff wrapper `build_bf_eq`
-// (etc.) puts around it. This is exactly the tref widen_atom expects.
+// bf_eq/bf_lteq/... node itself. This is exactly the tref widen_atom expects.
 tref find_atom(tref src, node_t::type nt) {
 	tref a = tree<node_t>::get(src).find_top(is<node_t>(nt));
 	REQUIRE(a != nullptr);
@@ -1102,23 +1101,17 @@ TEST_SUITE("bv widening - whole formula pass") {
 		REQUIRE(w != nullptr);
 		CHECK(w != src);
 
-		// Semantic check, not a specific root nt: `wff` wraps its operator
-		// exactly like `bf` wraps bf_add/etc. (parser/tau.tgf:44-48), so
-		// the parsed/rewritten root is a `wff` node whose child(0) is
-		// `wff_all` -- not `wff_all` itself. Rather than pin that one-level
-		// wrapper shape (fragile if a normalization step or a different
-		// parse path adds/removes wrapping), assert the two things that
-		// actually matter here: all three quantifiers survive the pass,
-		// and the bv atom nested underneath them was genuinely rewritten
-		// to widen_atom's own result.
+		// Semantic check, not a specific root nt: all three quantifiers
+		// survive the pass, and the bv atom nested underneath them was
+		// genuinely rewritten to widen_atom's own result.
 		//
 		// select_all (not select_top) is required to count them: each
-		// wff_all's own body is itself a `wff` wrapping the next wff_all,
-		// so the three quantifiers are nested inside one another, not
-		// siblings -- select_top stops descending into a matched node's
-		// children ("we are only interested in the top nodes",
-		// tree_rewriter.tmpl.h), so it would only ever find the outermost
-		// one (x's) and silently miss y's and z's nested underneath it.
+		// wff_all's own body is the next wff_all, so the three quantifiers
+		// are nested inside one another, not siblings -- select_top stops
+		// descending into a matched node's children ("we are only
+		// interested in the top nodes", tree_rewriter.tmpl.h), so it would
+		// only ever find the outermost one (x's) and silently miss y's and
+		// z's nested underneath it.
 		trefs w_quantifiers = tree<node_t>::get(w).select_all(is<node_t>(tau::wff_all));
 		CHECK(w_quantifiers.size() == 3);
 		tref w_atom = tree<node_t>::get(w).find_top(is<node_t>(tau::bf_lteq));

@@ -16,7 +16,7 @@ namespace idni::tau_lang {
  * @tparam node Node type
  * @param bit Bit position (0 = least significant)
  * @param bitwidth Bitwidth of the mask
- * @return The bf-wrapped mask constant
+ * @return The mask constant
  */
 template<NodeType node>
 static tref bit_mask_cte(size_t bit, size_t bitwidth) {

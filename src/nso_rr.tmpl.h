@@ -160,10 +160,10 @@ struct fixed_point_transformer {
 	fixed_point_transformer(const rr<node>& defs)
 		: defs(defs), fpcalls(find_fpcalls(defs)) {}
 
-	// Visitor step: when @p n is a wff- or bf-wrapped reference whose
+	// Visitor step: when @p n is a wff_ref or bf_ref whose reference's
 	// signature names a fixpoint call (see find_fpcalls), calculate the
-	// fixpoint in @p n's own world (wff or bf, from the wrapper) and
-	// memoize it in `changes`; otherwise return @p n as is (the caller
+	// fixpoint in @p n's own world (wff or bf) and memoize it in
+	// `changes`; otherwise return @p n as is (the caller
 	// substitutes `changes` afterwards). Returns nullptr on an unsupported
 	// multi-index call or a failed fixpoint calculation, which aborts the
 	// traversal; the cause is in `outcome`.

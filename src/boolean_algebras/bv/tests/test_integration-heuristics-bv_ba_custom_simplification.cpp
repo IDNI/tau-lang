@@ -309,10 +309,7 @@ TEST_SUITE("bv custom simplification: block shapes") {
 
 	// This one does reach it: no hook matches any of the three subtractions,
 	// so the additive block cancels x and y off both sides and both sides
-	// come out empty -- the `_0_trimmed(type)` return path. It has to be the
-	// *trimmed* zero: every other return of build_simplification is a bare
-	// node, and returning the bf-wrapped `_0` would nest the replacement in a
-	// second bf layer.
+	// come out empty -- the `_0_trimmed(type)` return path.
 	TEST_CASE("a fully cancelling additive block folds to zero") {
 		check_simplifies_to("x:bv[8] + y:bv[8] - x:bv[8] - y:bv[8]",
 			"0:bv[8]");
@@ -338,14 +335,13 @@ TEST_SUITE("bv custom simplification: block shapes") {
 		}
 	}
 
-	// A parenthesised sub-block still belongs to the same associative run.
-	// `collect` trims exactly one `bf` wrapper per child, which is enough:
+	// A parenthesised sub-block still belongs to the same associative run:
 	// the grammar's `@inline ... bf > bf_parenthesis > bf` (parser/tau.tgf)
 	// is a *path* inlining, and the parser replaces the whole outer node with
-	// the inner one (parser::result::inline_bintree_paths), so a parenthesis
-	// leaves a single `bf` layer, not two. If that ever changes, this case is
-	// what notices: the operand would be seen as opaque and the constants
-	// would stop merging.
+	// the inner one (parser::result::inline_bintree_paths), so the operand is
+	// the inner `+` itself. If that ever changes, this case is what notices:
+	// the operand would be seen as opaque and the constants would stop
+	// merging.
 	TEST_CASE("a parenthesised additive sub-block joins the outer block") {
 		check_simplifies_to("({1}:bv[8] + X:bv[8]) + {2}:bv[8]",
 			"X:bv[8] + {3}:bv[8]");

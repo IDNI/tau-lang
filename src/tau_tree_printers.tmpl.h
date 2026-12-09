@@ -39,7 +39,6 @@ std::ostream& operator<<(std::ostream& os, const node<BAs...>& n) {
 	auto is_typeable = [](size_t nt) {
 		return nt == tau::ba_constant
 			|| nt == tau::variable
-			|| nt == tau::bf
 			|| nt == tau::bf_interval
 			|| nt == tau::bf_eq
 			|| nt == tau::bf_neq
@@ -605,7 +604,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{ bf_ngt,             509 },
 			{ bf_gteq,            510 },
 			{ bf_ngteq,           511 },
-			{ wff,                580 },
 			{ bf_fall,            700 },
 			{ bf_fex,             710 },
 			// the three braced groups of the README's precedence table
@@ -625,7 +623,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{ bf_and,             740 },
 			{ bf_neg,             750 },
 			{ bf_cast,            755 },
-			{ bf,                 790 },
 			{ rec_relation,       900 },
 			{ ref_args,           900 },
 			// call-style, self-delimiting like ref_args
@@ -743,26 +740,22 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			  << " " << node::name(pnt) << "]";
 		// t.print_in_line(std::cerr << "<") << ">";
 #endif
-		// Without the wrappers a handle opens here what its `bf` or `wff`
-		// node opens with them (case wff / case bf below): the color of a
-		// term, then the parenthesis.
-		if (!tree_wrappers()) {
-			const size_t index = parent && get(parent).first() != ref;
-			if (pretty_printer_highlighting && is_term_nt(nt)
-				&& (!parent || is_handle_position(pnt, index)))
-			{
-				hl_path.push_back(bf), os << hl_colors.at(bf);
-				bf_highlighted.insert(ref);
-			}
-			if (parent && (is_wff_nt(nt) || is_term_nt(nt))
-				&& is_to_wrap(nt, pnt,
-					get(parent).children_size() == 2
-					&& get(parent)[1].get() == ref))
-			{
-				wraps.insert(ref), out("(");
-				last_quant_nt = nul;
-				if (is_wff_nt(nt)) depth++, break_line();
-			}
+		// A handle opens the color of a term, then its parenthesis.
+		const size_t index = parent && get(parent).first() != ref;
+		if (pretty_printer_highlighting && is_term_nt(nt)
+			&& (!parent || is_handle_position(pnt, index)))
+		{
+			hl_path.push_back(bf), os << hl_colors.at(bf);
+			bf_highlighted.insert(ref);
+		}
+		if (parent && (is_wff_nt(nt) || is_term_nt(nt))
+			&& is_to_wrap(nt, pnt,
+				get(parent).children_size() == 2
+				&& get(parent)[1].get() == ref))
+		{
+			wraps.insert(ref), out("(");
+			last_quant_nt = nul;
+			if (is_wff_nt(nt)) depth++, break_line();
 		}
 		if (inc_indent(nt)) indented.insert(ref);
 		if (pretty_printer_all_types && is_atom(nt))
@@ -834,18 +827,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case stream:
 				if (pnt == input_def) out(" := in ");
 				else if (pnt == output_def) out(" := out ");
-				break;
-			case wff:
-			case bf:
-				if (parent && is_to_wrap(t.first_tree().get_type(),
-					pnt, get(parent).children_size() == 2
-						&& get(parent)[1].get() == ref))
-				{
-					wraps.insert(ref), out("(");
-					last_quant_nt = nul;
-					if (static_cast<node::type>(nt) == wff)
-							depth++, break_line();
-				}
 				break;
 
 			case wff_all:
@@ -1234,14 +1215,6 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				if (type_printed) type_end = written;
 				type_printed = false;
 				break;
-			case bf:
-			case wff:
-				if (wraps.find(ref) != wraps.end()) {
-					wraps.erase(ref), out(")");
-					if (static_cast<node::type>(nt) == wff)
-							depth--, break_line();
-				}
-				break;
 		}
 		if (pretty_printer_highlighting
 			&& highlighted.find(ref) != highlighted.end())
@@ -1253,19 +1226,17 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (pretty_printer_indenting
 			&& indented.find(ref) != indented.end())
 				depth--, indented.erase(ref);
-		// Without the wrappers a handle closes here what its `bf` or `wff`
-		// node closes with them: the parenthesis, then the color.
-		if (!tree_wrappers()) {
-			if (wraps.find(ref) != wraps.end()) {
-				wraps.erase(ref), out(")");
-				if (is_wff_nt(nt)) depth--, break_line();
-			}
-			if (bf_highlighted.find(ref) != bf_highlighted.end()) {
-				hl_path.pop_back(), os << TC.CLEAR();
-				if (hl_path.size())
-					os << hl_colors.at(hl_path.back());
-				bf_highlighted.erase(ref);
-			}
+		// A handle closes what it opened in on_enter: its parenthesis, then
+		// the color of a term.
+		if (wraps.find(ref) != wraps.end()) {
+			wraps.erase(ref), out(")");
+			if (is_wff_nt(nt)) depth--, break_line();
+		}
+		if (bf_highlighted.find(ref) != bf_highlighted.end()) {
+			hl_path.pop_back(), os << TC.CLEAR();
+			if (hl_path.size())
+				os << hl_colors.at(hl_path.back());
+			bf_highlighted.erase(ref);
 		}
 	};
 	auto visit_all = [](tref) { return true; };

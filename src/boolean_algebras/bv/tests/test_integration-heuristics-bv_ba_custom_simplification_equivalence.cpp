@@ -65,9 +65,7 @@ static void run_child(const std::string& sample, const std::filesystem::path& ou
 	if (!simplified) { out << "ORACLE_UNAVAILABLE|simplification returned null for: " << sample << "\n"; return; }
 
 	try {
-		// bv_ba_custom_simplification normally preserves the outer "bf"
-		// wrapper (see bv_ba_custom_simplification.tmpl.h:22-34), but wrap
-		// defensively so build_bf_neq's precondition always holds.
+		// Both sides as terms, so build_bf_neq's precondition always holds.
 		tref t_bf = tree<node_t>::get(src).is_bf() ? src : tree<node_t>::as_bf(src);
 		tref s_bf = tree<node_t>::get(simplified).is_bf() ? simplified : tree<node_t>::as_bf(simplified);
 

@@ -104,7 +104,7 @@ void default_typing_message(tref var, tref env, const bool bv = false) {
 }
 
 // canonize is the type-inference KEY builder -- it untypes,
-// unwraps a `bf` wrapper, and rewrites any io_var to
+// takes the operator of a term handle, and rewrites any io_var to
 // variable(io_var(var_name)) DROPPING the offset/shift. That last part is
 // load-bearing: it is what makes typed history entries of one stream match
 // across time points, so scope maps stay per-stream, not per-instant.
@@ -141,9 +141,9 @@ bool is_processed(tref n) {
 }
 
 // Descends through the single-child wrappers the grammar puts around a
-// reference (`bf` > `bf_ref` > `ref`, `wff` > `wff_ref` > `ref`, and the
-// `wff` > `wff_ref` > `bf` > `bf_ref` > `ref` mix a reclassified head can
-// carry) and returns the `ref` inside, or nullptr if @p n does not wrap one.
+// reference (`bf_ref` > `ref`, `wff_ref` > `ref`, and the
+// `wff_ref` > `bf_ref` > `ref` mix a reclassified head can carry) and
+// returns the `ref` inside, or nullptr if @p n does not wrap one.
 template<NodeType node>
 tref unwrap_to_ref(tref n) {
 	using tau = tree<node>;
@@ -164,7 +164,7 @@ std::tuple<size_t, int_t, int_t> get_function_signature(tref func) {
 	using tt = tau::traverser;
 
 	// We accept any of the wrappers a reference can come in, not just
-	// bf > bf_ref > ref: a definition head reclassified as functional is
+	// bf_ref > ref: a definition head reclassified as functional is
 	// still wrapped in the wff_ref the parser gave it.
 	if (tref ref = unwrap_to_ref<node>(func); ref) func = ref;
 	DBG(assert(tau::get(func).is(tau::ref)));
@@ -304,12 +304,12 @@ std::optional<inference_error> unify_bound_vars_with_cast_operands(tref body,
 
 namespace inference_detail {
 
-// is_untyped_tref() of a head, a body or a fallback. Without the wrappers a
-// formula handle carries the type of its atom or quantifier, which does not
-// make a definition a function.
+// is_untyped_tref() of a head, a body or a fallback. A formula handle
+// carries the type of its atom or quantifier, which does not make a
+// definition a function.
 template <NodeType node>
 bool untyped_side(tref n) {
-	if (!tree_wrappers() && tree<node>::get(n).is_wff()) return true;
+	if (tree<node>::get(n).is_wff()) return true;
 	return is_untyped_tref<node>(n);
 }
 
@@ -646,7 +646,7 @@ bool using_default_type(tref n, const subtree_map<node, size_t>& types) {
 // retypes its constants, bf_t/bf_f and variables via update(), checks a
 // plain-term fallback's annotated type against the reference's own type
 // (TI-2 note below), wraps a ref-shaped fallback in the reference's
-// typed bf > bf_ref, and rebuilds the ref as {sym, ref_args, fallback}.
+// typed bf_ref, and rebuilds the ref as {sym, ref_args, fallback}.
 // Errors from update() and fallback/reference type conflicts propagate.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_functional_fallback(
@@ -687,7 +687,7 @@ std::variant<tref, inference_error, parse_error> update_functional_fallback(
 			tau::get_typed(tau::bf_ref, fallback, type), type);
 	fallback = tau::get(tau::fp_fallback, fallback);
 	// Wrap like update_functional_ref does: the call stands in a term
-	// position, so it must come back as a bf > bf_ref chain for the
+	// position, so it must come back as a bf_ref for the
 	// recurrence's bf rules (and the fixpoint calculation) to see it in
 	// their own world -- a bare ref would keep its parser-given wff
 	// wrapping and match nothing.
@@ -697,7 +697,7 @@ std::variant<tref, inference_error, parse_error> update_functional_fallback(
 
 // Predicate counterpart of update_functional_fallback: retypes the
 // leaves via update(), wraps a ref-shaped fallback in an untyped
-// wff > wff_ref, and rebuilds the ref as {sym, ref_args, fallback}.
+// wff_ref, and rebuilds the ref as {sym, ref_args, fallback}.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 		type_scoped_resolver<node>& resolver, tref n,
@@ -721,7 +721,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 // Rewraps a rec_relation classified as functional: retypes its
 // constants, bf_t/bf_f and variables via update(), strips head/body
 // annotations and any parser-given wff_ref wrapper (see below), wraps
-// ref-shaped sides in the relation's typed bf > bf_ref, records the
+// ref-shaped sides in the relation's typed bf_ref, records the
 // head signature with that type in @p function_symbols, and rebuilds
 // the rec_relation. Returns a parse_error when the body turns out to be a
 // formula (a wff cannot define a function); when the relation's type is
@@ -739,13 +739,11 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	if (!std::holds_alternative<tref>(updated)) return updated;
 	// Finally, we get the new body and reference and create a new rr
 	// assuming the type of the head
-	// untype() clears the type of the root only, a wrapper with the
-	// wrappers; without them the handle of a side is its operator, whose
-	// type stays.
+	// A formula or a term side keeps the type of its operator, which
+	// untype() would clear.
 	auto untype_side = [](tref x) {
 		const auto& xt = tau::get(x);
-		return tree_wrappers() || !(xt.is_wff() || xt.is_bf())
-			? untype<node>(x) : x;
+		return !(xt.is_wff() || xt.is_bf()) ? untype<node>(x) : x;
 	};
 	tref head = untype_side(tau::get(std::get<tref>(updated)).child(0));
 	tref body = untype_side(tau::get(std::get<tref>(updated)).child(1));
@@ -753,7 +751,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// from a term position still carries the wff_ref the parser gave it,
 	// and rewrapping that as-is yields a wff_ref holding a bf, which
 	// matches nothing. Strip that wrapper so the rewrap below sees the bare
-	// reference. A bf wrapper is left untouched: it is already the right
+	// reference. A bf_ref is left untouched: it is already the right
 	// shape and carries the types just established.
 	auto unwrap_wff_ref = [](tref n) {
 		if (!tau::get(n).is_wff()) return n;
@@ -795,7 +793,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 
 // Rewraps a rec_relation classified as a predicate: retypes its
 // variables via update(), then wraps ref-shaped head and body in an
-// untyped wff > wff_ref and rebuilds the rec_relation.
+// untyped wff_ref and rebuilds the rec_relation.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_predicate_rr(
 		type_scoped_resolver<node>& resolver, tref n, const type_inference_options& options) {
@@ -820,7 +818,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_rr(
 
 // Rewraps a standalone reference in term position: retypes its
 // constants, bf_t/bf_f and variables via update(), then wraps the
-// untyped ref in bf > bf_ref typed with whatever type the updated
+// untyped ref in a bf_ref typed with whatever type the updated
 // subtree carries (possibly none -- untyped is allowed here).
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_functional_ref(
@@ -840,7 +838,7 @@ std::variant<tref, inference_error, parse_error> update_functional_ref(
 }
 
 // Rewraps a standalone predicate reference: retypes its variables via
-// update(), then wraps it in wff > wff_ref unless @p parent is already
+// update(), then wraps it in a wff_ref unless @p parent is already
 // a wff_ref providing that wrapper.
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update_predicate_ref(
@@ -1024,7 +1022,6 @@ std::variant<tref, inference_error, parse_error> update(
 				take_leaf(n, update_bf_constant<node>(resolver, n, types, options));
 				break;
 			}
-			case tau::bf:
 			case tau::bf_interval: case tau::bf_eq: case tau::bf_neq:
 			case tau::bf_lteq: case tau::bf_nlteq: case tau::bf_gt:
 			case tau::bf_ngt: case tau::bf_gteq: case tau::bf_ngteq:
@@ -1411,11 +1408,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error>> error = std::nullopt;
 
-	// Without the wrappers a term is met at its operator, which takes the
-	// case of the `bf` node: a node that is_bf() where a `bf` node would
-	// stand (tree::is_handle_position), and not as the variable of onf.
+	// A term is met at its operator, which takes the `tau::bf` case: a node
+	// that is_bf() at a handle position (tree::is_handle_position), and not
+	// as the variable of onf.
 	auto bf_case = [](tref n, tref parent) {
-		if (tree_wrappers() || !tau::get(n).is_bf()) return false;
+		if (!tau::get(n).is_bf()) return false;
 		if (!parent) return true;
 		const auto& p = tau::get(parent);
 		size_t i = 0;
@@ -2114,9 +2111,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 		}
 
-		// The free variables of the global scope are typed at the root,
-		// which is a quantifier or an atom only without the wrappers.
-		if (!tree_wrappers() && !parent && !error
+		// A quantifier or an atom at the root takes its own case above, so
+		// the free variables of the global scope are typed here.
+		if (!parent && !error
 			&& (is_quantifier<node>(n) || is_atomic_fm<node>(n)
 				|| t.is(tau::bf_interval)))
 		{

@@ -51,18 +51,12 @@ result<tref> identity_of(size_t operation, size_t type) {
 		"identity_of: unsupported operation", {{ label::value, operation }});
 }
 
-// Both overloads return/accept *bare* (unwrapped) values: a lone leaf
-// operand as-is, or an unwrapped operation(...)-kind node for two or more
-// folded operands. tau::bf-wrap is applied only where a value is used as an
-// operand of another operation(...) call, never around the final result.
-// The final result replaces the block's top node (a bf_add/bf_sub/bf_mul
-// node -- bf_div is never a block root, see simplify_block_root), whose own
-// parent already supplies its "bf" wrapper. Wrapping the final result again
-// nests the whole term in one more redundant "bf" layer -- harmless for a
-// lone leaf (leaves aren't re-wrapped by a later round), but for a
-// multi-operand result this re-detects the same operation(...) node as a
-// "new" block on every subsequent round and re-wraps it again, growing the
-// term forever instead of reaching a fixpoint.
+// Both overloads return/accept *bare* values: a lone leaf operand as-is, or
+// an operation(...)-kind node built without its hook (tau::get_bare) for two
+// or more folded operands. A bare value is finished (tau::finish_bf) where it
+// becomes an operand of another operation(...) call. The final result
+// replaces the block's top node (a bf_add/bf_sub/bf_mul node -- bf_div is
+// never a block root), and simplify_block_root finishes it.
 /**
  * @internal
  * @brief Splits @p arguments into a folded variable-side term and a folded
@@ -234,9 +228,6 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 
 	if (invs.empty()) {
 		auto [vars, ctes] = build_simplification<node>(args, operation, type);
-		// bare, like every other return here: `identity_of` is bf-wrapped
-		// (it goes through `_0`/`_1`), and returning it directly would nest
-		// the replacement in a second bf layer
 		if (!vars && !ctes) return r.with_value(_0_trimmed<node>(type));
 		if (!vars) return r.with_value(ctes);
 		if (!ctes) return r.with_value(vars);
@@ -248,9 +239,6 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 	// is the additive identity here and never a bogus multiplicative one.
 	if (args.empty()) {
 		auto [vars, ctes] = build_simplification<node>(invs, operation, type);
-		// bare, like every other return here: `identity_of` is bf-wrapped
-		// (it goes through `_0`/`_1`), and returning it directly would nest
-		// the replacement in a second bf layer
 		if (!vars && !ctes) return r.with_value(_0_trimmed<node>(type));
 		TAU_TRY(tref id, identity_of<node>(operation, type));
 		TAU_TRY(auto inverse, inverse_of<node>(operation));
@@ -269,7 +257,6 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 
 	TAU_TRY(tref vars, combine_diff<node>(operation, type, args_vars, invs_vars));
 	TAU_TRY(tref ctes, combine_diff<node>(operation, type, args_ctes, invs_ctes));
-	// bare, like every other return here: see the notes above.
 	if (!vars && !ctes) return r.with_value(_0_trimmed<node>(type));
 	if (!vars) return r.with_value(ctes);
 	if (!ctes) return r.with_value(vars);
@@ -298,7 +285,7 @@ result<std::pair<trefs, trefs>> collect_block_operand(tref n, size_t operation, 
  * Each call owns its own local state; nothing is shared across sibling
  * subtrees.
  * @tparam node Tree node type.
- * @param n Bare (already `trim`med) subtree to process.
+ * @param n Subtree to process.
  * @param changes Rewrite map from block-top node to folded replacement,
  * accumulated across the whole recursion.
  * @return true, or an error on a null subtree or a malformed block.
@@ -347,10 +334,8 @@ result<bool> simplify_block_root(tref n, subtree_map<node, tref>& changes) {
 		}
 
 		TAU_TRY(changes[n], build_simplification<node>(args, invs, operation, type));
-		// A `bf` node above the block runs its hook over the
-		// replacement when the rewriter rebuilds it; an operator above
-		// the block does not.
-		if (!tree_wrappers() && changes[n])
+		// The rewriter runs no hook on the bare replacement: finish it.
+		if (changes[n])
 			changes[n] = tau::finish_bf(changes[n]);
 		return r.with_value(true);
 	}
@@ -373,7 +358,7 @@ result<bool> simplify_block_root(tref n, subtree_map<node, tref>& changes) {
  * this run: it is simplified independently via `simplify_block_root` and
  * contributed as exactly one opaque operand, the same as a leaf.
  * @tparam node Tree node type.
- * @param n Bare subtree to fold into the run.
+ * @param n Subtree to fold into the run.
  * @param operation The run's associative operator (`bf_add` or `bf_mul`).
  * @param changes Rewrite map, forwarded to any nested block this discovers.
  * @return `(args, invs)`: @p n's operands on the "direct" and "inverse" side.

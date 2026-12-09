@@ -78,9 +78,7 @@ private:
 			size_t len, tref r, bool track_each_call = false);
 #endif // HOOK_LOGGING
 
-	// helpers. With the wrappers a hook builds a `wff` or `bf` node and
-	// @p ch holds its operator; without, it builds the operator and @p ch
-	// holds the operands.
+	// helpers: a hook builds an operator, and @p ch holds its operands.
 	/// @brief Return the handle of operand 1 of the operator built.
 	static inline const tree<node>& arg1_fm(const tref* ch);
 	/// @brief Return the handle of operand 2 of the operator built.
@@ -93,8 +91,7 @@ private:
 	static inline const tree<node>& arg2(const tref* ch);
 	/// @brief Return the operator of operand 3 of the operator built.
 	static inline const tree<node>& arg3(const tref* ch);
-	/// @brief Return the nonterminal of the operator built: that of @p ch[0]
-	/// with the wrappers, that of @p v without.
+	/// @brief Return the nonterminal of the operator built, that of @p v.
 	static inline typename node::type op_nt(const node& v, const tref* ch);
 	/// @brief Return the handles of the two operands of the comparison
 	/// built, the array a BA's comparison hook receives.
