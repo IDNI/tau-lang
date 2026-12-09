@@ -260,19 +260,24 @@ add_repl_test(normalize_cmd-issue185_juxtaposed_min_sat
 # With widening, normalize prints the cast that keeps a side at the width
 # its atom was given when the side wraps there: a shift by a variable
 # amount, and a subtraction under an operator that grows. The cast changes
-# no value, and the printed formula is a fixed point. A shift by a literal
-# and a subtraction with nothing growing around it get none.
+# no value. The printed formula, parsed afresh with the types of its
+# variables written in (the print leaves them out), normalizes to itself.
+# A shift by a literal and a subtraction with nothing growing around it
+# get no cast.
 add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_is_pinned
 	"%1: z !< \\(bv\\[8\\]\\) \\(x<<y\\)\n.*%1: z !< \\(bv\\[8\\]\\) \\(x<<y\\)\n"
-	"n x:bv[8] << y <= z" "n %%1"
+	"n x:bv[8] << y <= z"
+	"n z:bv[8] !< (bv[8]) (x:bv[8] << y:bv[8])"
 	FLAGS --bv-widening REQUIRES bv)
 add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_under_sum_is_pinned
 	"%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x<<\\(bv\\[9\\]\\) y\\)\\+\\(bv\\[9\\]\\) z\\)\n.*%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x<<\\(bv\\[9\\]\\) y\\)\\+\\(bv\\[9\\]\\) z\\)\n"
-	"n (x:bv[8] << y) + z <= k" "n %%1"
+	"n (x:bv[8] << y) + z <= k"
+	"n (bv[9]) k:bv[8] !< (bv[9]) (((bv[9]) x:bv[8] << (bv[9]) y:bv[8]) + (bv[9]) z:bv[8])"
 	FLAGS --bv-widening REQUIRES bv)
 add_multiline_repl_test(normalize_cmd-bv_widened_subtraction_under_sum_is_pinned
 	"%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x-\\(bv\\[9\\]\\) y\\+\\(bv\\[9\\]\\) z\\)\n.*%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x-\\(bv\\[9\\]\\) y\\+\\(bv\\[9\\]\\) z\\)\n"
-	"n (x:bv[8] - y) + z <= k" "n %%1"
+	"n (x:bv[8] - y) + z <= k"
+	"n (bv[9]) k:bv[8] !< (bv[9]) ((bv[9]) x:bv[8] - (bv[9]) y:bv[8] + (bv[9]) z:bv[8])"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
 	"n x:bv[8] << {3}:bv[8] <= z"
