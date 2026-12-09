@@ -1461,7 +1461,7 @@ struct code_regions {
 				tref c = todo.back();
 				todo.pop_back();
 				const auto& ct = tau::get(c);
-				if (ct.is(nt)) {
+				if (ct.value.nt == nt) {
 					const auto& cop = ct;
 					for (size_t i = cop.children_size(); i-- > 0; )
 						todo.push_back(cop.child(i));
