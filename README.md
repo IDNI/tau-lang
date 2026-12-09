@@ -1392,8 +1392,9 @@ encodings accept, default 20, at most 30), `qlt-const-output-max`
 (constant-output assignments the fast path in front of Algorithm B
 enumerates, default 100), `qlt-cells-budget` (formula instances one decision
 by cells evaluates before it is left open, default 65536) and
-`qlt-cells-max-params` (other free variables, and named endpoints, such a
-decision ranges over, default 2). `hsb` declares `hsb-max-dimension`
+`qlt-cells-max-params` (other free variables, uninterpreted constants and
+named points among them, such a decision ranges over, default 2). `hsb`
+declares `hsb-max-dimension`
 (dimension of a half-space literal, a variable past it is a parse error,
 default 4096) and `hsb-max-dnf-clauses` (DNF clauses of one normalization or
 split, past it a normalization answers UNKNOWN, default 1048576). `nlang`
@@ -3059,7 +3060,8 @@ The syntax is mentioned above in subsection [Boolean functions](#boolean-functio
 The appearance of an uninterpreted constant within a Tau specification keeps the specification
 closed. Note that when executing a specification containing uninterpreted constants
 they are currently assigned a default value in a suitable way and the specification
-is then executed with those assignments.
+is then executed with those assignments. A named point `{c}:qlt` of the type
+`qlt` is the constant `<:c>:qlt` (see the type `qlt` below).
 
 A constant is one value for the whole run, which the program chooses once,
 before the first input. In a specification the game decides, one with a
@@ -3117,7 +3119,7 @@ grammar reads numbers without them (`x:qlt < 1/2`, `x:qlt = 0.5`,
 { 1/3 }:qlt            -- the rational 1/3
 { 0.45 }:qlt           -- a decimal: the rational 9/20
 { 2e-3 }:qlt           -- an exponent: the rational 1/500
-{ c }:qlt              -- a named point: one rational that is not known
+{ c }:qlt              -- a named point: the constant <:c>:qlt, one rational
 0, 1                   -- in a qlt term, the rationals 0 and 1
 ```
 
@@ -3185,8 +3187,8 @@ output one rational: qlt's own solver picks the values, preferring simple
 ones, and `solve` answers `no solution` when no points satisfy the system
 (`solve x:qlt <= {0}:qlt || x >= {1}:qlt` gives `x := { 2 }:qlt`;
 `solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  A system the solver
-cannot decide (an atom it does not read, a named constant, a spent cell
-budget) answers `UNKNOWN` with the reason, never `no solution`.  Values have
+cannot decide (an atom it does not read, a spent cell budget) answers
+`UNKNOWN` with the reason, never `no solution`.  Values have
 no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
 `x := { 9223372036854775808 }:qlt`, and a `run` whose strategy keeps halving
 a gap goes on as long as it is asked to.  With one qlt variable, `--min`
@@ -3205,10 +3207,12 @@ variable that has none (`solve --min ({0}:qlt < x:qlt && x <= {1}:qlt &&
 {0}:qlt <= y:qlt && y <= {1}:qlt)`: x has no least value).
 They answer for the variables as written: a qlt variable that nothing
 constrains (`solve --min (x:qlt <= x)`) ranges over all rationals, so no
-extreme exists. With a named point they give the answer that holds wherever
-the name lies (`solve --min (x:qlt < {c}:qlt)` has no minimum,
-`solve --min ({c}:qlt <= x:qlt)` gives `x := { c }:qlt`) and answer `UNKNOWN`
-when it changes with the name (`solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)`).
+extreme exists. A named point is a constant whose value is part of the
+solution, so it is one of the variables, in the order of its first
+appearance: `solve --max ({c}:qlt <= x:qlt && x <= {3}:qlt)` gives
+`x := { 3 }:qlt` and `<:c>:qlt := { 3 }:qlt`, and
+`solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)` has no minimum, since c
+has no least value.
 A formula that also has variables of another type is answered when it is one
 conjunction, each type with its own extreme
 (`solve --min (x:qlt >= {0}:qlt && b:sbf = 0)` gives `x := { 0 }:qlt` and
@@ -3216,16 +3220,24 @@ conjunction, each type with its own extreme
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` says the specification is unrealizable.
 
-A named constant `{c}:qlt` is one rational whose value is not known, and two
-names may be the same rational.  A comparison or a quantifier over names is
-decided only when it has the same truth wherever the names lie among the
-other constants, so `{c}:qlt = {c}:qlt` is `T` and `ex x:qlt (x = {c}:qlt)`
-is `T`, while `{c}:qlt != {0}:qlt` and `{c}:qlt = {d}:qlt` stay as they are.
-A result that depends on where a name lies is a formula over the names:
-`ex x:qlt (x > y:qlt && x < {c}:qlt)` is `y < { c }:qlt`.  A formula made of
-such comparisons alone is decided whole, by the same rule:
-`{c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt` is `T`, while `{c}:qlt < {d}:qlt`
-stays.
+A named constant `{c}:qlt` is the uninterpreted constant `<:c>:qlt` (see
+[Uninterpreted constants](#uninterpreted-constants)): one rational, a
+constant symbol whose value belongs to the model, and printed `<:c>:qlt`
+(a name that starts with `_`, which `<...>` does not take, prints as
+`{ _x }:qlt`).
+The two spellings name one constant, and two names may be the same
+rational.  `sat`, `solve`, `run` and `realizable` ask whether some value
+serves: `sat {c}:qlt < {0}:qlt` is `T` and `valid {c}:qlt < {0}:qlt` is
+`F`; `solve x:qlt > {c}:qlt` gives `x := { 1 }:qlt` and
+`<:c>:qlt := { 0 }:qlt`; `solve x:qlt = {c}:qlt && x != <:c>:qlt` has no
+solution; and `run` chooses the value once, before the first step.
+Normalization decides what holds for every value and keeps what holds for
+some values only, so `{c}:qlt = {c}:qlt` is `T` and
+`ex x:qlt (x = {c}:qlt)` is `T`, while `{c}:qlt != {0}:qlt` and
+`{c}:qlt = {d}:qlt` stay as they are.  A result that depends on the value
+is a formula over the constant: `ex x:qlt (x > y:qlt && x < {c}:qlt)` is
+`y < <:c>:qlt`.  `{c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt` is `T`, while
+`{c}:qlt < {d}:qlt` stays.
 
 #### `qint` — atomless Boolean algebra of rational intervals
 
@@ -5331,9 +5343,7 @@ This is a short list of known issues that will be fixed in a subsequent release:
   functions over {0,1}) are supported.
 * **Term algebras**: support for term algebras (theory of trees) as a concrete
   domain — decidable ω-categorical theories admitting quantifier elimination.
-* **`qlt` and `qint`**: decide the cases `qlt` leaves open today — systems
-  over named points, which `solve` answers `UNKNOWN` — and
-  extend the reactive-synthesis oracle over `qint`.
+* **`qint`**: extend the reactive-synthesis oracle over `qint`.
 * **Algorithm D with inputs**: Algorithm D solves the `qlt` product game as a
   parity game (Zielonka's algorithm over the priorities of the acceptance
   `ltlsynt` prints) for output-only formulas; under `ltl-alg D` a formula with
