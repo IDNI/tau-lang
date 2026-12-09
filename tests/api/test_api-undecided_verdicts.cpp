@@ -427,17 +427,39 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 TEST_SUITE("a run that is not refuted is not unsat") {
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// The only clause: a fixpoint implication that normalization cannot
-	// decide (a functional quantifier over bv arithmetic) stops its temporal
-	// normalization. It said "Tau specification is unsat", with code unsat.
-	TEST_CASE("a clause whose fixpoint implication is undecided is not "
-		"refuted")
-	{
+	// A finite decision: x + c takes every value of bv[4] as x does, so
+	// x + c = 0 fails for some x whatever c is, and the clause is refuted.
+	// (fex x (x + c)) = 0, the join of the same values, is false for every
+	// c alike; normalization leaves that form undecided, so no case here
+	// pins its answer.
+	TEST_CASE("a clause refuted over every value of a bv[4] is unsat") {
 		auto i = tau_api::get_interpreter(
-			"always ((fex x (x + o12[t]:bv[4])) = 0).");
+			"always (all x (x + o12[t]:bv[4]) = 0).");
 		CHECK(!i.has_value());
-		CHECK(report_has_code(i.report(), code::solver_error));
+		CHECK(report_fails_only_with(i.report(), code::unsat));
+		CHECK(last_error_message(i.report())
+			== "Tau specification is unsat");
+	}
+
+	// The only clause asks a bitvector question that passes the time
+	// budget the user set (bv-solve-timeout): the check stops there, and
+	// the run has no verdict. The answer is that give-up, no error unsat.
+	TEST_CASE("a clause stopped at the bv time budget is not refuted"
+		* doctest::skip(!bounded_calls_available()
+			&& !bounded_children_available()))
+	{
+		option_text_guard budget("bv-solve-timeout", "3");
+		auto i = tau_api::get_interpreter("always (((o82[t]:bv[32] "
+			"* o82[t]:bv[32]) <= o81[t-1]:bv[32]) && ((o81[t]:bv[32] "
+			"+ o82[t]:bv[32]) < (o81[t-1]:bv[32] + o82[t-1]:bv[32]))).");
+		CHECK(!i.has_value());
+		const std::string errors = error_codes(i.report());
+		CAPTURE(errors);
 		CHECK(!report_has_code(i.report(), code::unsat));
+		CHECK(report_has_code(i.report(), code::solver_error));
+		CHECK(nodes_named(i.report(), "UNKNOWN: a bitvector question "
+			"passed its time budget (bv-solve-timeout, 3 s; 0 = "
+			"unbounded), so no answer is given") >= 1);
 	}
 
 	// A part that refutes the clause (the input may be 1) decides it whatever

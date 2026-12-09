@@ -746,14 +746,22 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 	"o1\\[0\\] := 1[^0-9].*o2\\[0\\] := 7[^0-9].*o1\\[1\\] := 2[^0-9].*o2\\[1\\] := 8[^0-9]"
 	FAIL_REGEX "stream has ended" REQUIRES hostfs bv)
 
-# A run whose only clause gave up is not refuted: here a fixpoint implication
-# that normalization cannot decide (a functional quantifier over bv
-# arithmetic) stops its temporal normalization. The answer is the give-up. It
-# said "Tau specification is unsat".
-add_repl_test(run_cmd-undecided_implication_is_not_unsat
-	"run 1 step always ((fex x (x + o1[t]:bv[4])) = 0)"
-	"implication could not be decided.*the specification could not be decided"
-	NO_TRACE FAIL_REGEX "specification is unsat" REQUIRES bv)
+# A finite decision: x + c takes every value of bv[4] as x does, so the
+# clause fails for some x whatever c is. (fex x (x + c)) = 0, the join of the
+# same values, is false for every c alike; normalization leaves that form
+# undecided, so no case pins its answer.
+add_repl_test(run_cmd-clause_refuted_over_every_bv_value_is_unsat
+	"run 1 step always (all x (x + o1[t]:bv[4]) = 0)"
+	"Specification part reduces to false\nTau specification is unsat"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided" REQUIRES bv)
+# A run whose only clause stops at the time budget the user set for a
+# bitvector question (bv-solve-timeout) is not refuted: the answer is the
+# give-up.
+add_repl_test(run_cmd-clause_stopped_at_the_bv_time_budget_is_not_unsat
+	"run 1 step always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32])))"
+	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	FLAGS --bv-solve-timeout 3 NO_TRACE
+	FAIL_REGEX "unsat|unrealizable|:= " TIMEOUT 120 REQUIRES bv)
 # A part that refutes the clause (the input may be 1) decides it whatever the
 # order of the parts, which the names of the streams decide: the run is
 # unsat, and no give-up stands beside the verdict. With `o1` and `i1` the part
