@@ -166,6 +166,10 @@ add_env_error_test(ltl_env-alg_garbage_is_an_error TAU_LTL_ALG=C)
 add_repl_test(ltl_env-qe_env_is_not_read "sat T" ": T" NO_TRACE
 	ENV TAU_LTL_QE_MAX_VARS=abc
 	FAIL_REGEX "ltl-qe-max-vars|TAU_LTL_QE_MAX_VARS")
+# A number in it is not taken either: no option of `get` reads it.
+add_repl_test(ltl_env-qe_env_number_is_not_read "get" "ltl-timeout: " NO_TRACE
+	ENV TAU_LTL_QE_MAX_VARS=7919
+	FAIL_REGEX "7919|ltl-qe-max-vars|TAU_LTL_QE_MAX_VARS")
 # A value above one day clamps.
 add_repl_test(ltl_env-timeout_env_clamps
 	"get ltl-timeout" "ltl-timeout: *86400" NO_TRACE

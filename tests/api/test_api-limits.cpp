@@ -174,6 +174,25 @@ TEST_SUITE("Tau API - runtime limits") {
 		ltl_propositions_param = saved;
 	}
 
+	// ltl-qe-max-vars is gone: the api has no setter or getter of it,
+	// count_limits() no entry, the option registry no option, and its
+	// variable is not read (a garbage value is no error).
+	template <typename A>
+	static constexpr bool has_ltl_qe_max_vars =
+		requires { A::set_ltl_qe_max_vars(size_t{ 2 }); }
+		|| requires { A::get_ltl_qe_max_vars(); };
+
+	TEST_CASE("ltl-qe-max-vars is on no surface") {
+		CHECK_FALSE( has_ltl_qe_max_vars<tau_api> );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string(l.name) != "ltl_qe_max_vars" );
+		CHECK_FALSE( idni::options().set_text("ltl-qe-max-vars", "3")
+			.has_value() );
+		CHECK_FALSE( idni::options().get_text("ltl-qe-max-vars")
+			.has_value() );
+		CHECK( load_env_with("TAU_LTL_QE_MAX_VARS", "abc") );
+	}
+
 	TEST_CASE("ltl game caps write their parameters verbatim") {
 		const size_t s1 = ltl_hoa_max_states_param;
 		const size_t s2 = ltl_guard_max_cubes_param;
