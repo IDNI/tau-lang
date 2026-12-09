@@ -770,15 +770,33 @@ add_repl_test(run_cmd-clause_stopped_at_the_bv_time_budget_is_not_unsat
 add_repl_test(run_cmd-refuting_part_after_an_undecided_part_is_unsat
 	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0"
 	"reduces to false.*Tau specification is unsat"
-	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv)
+	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv sbf)
 add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
 	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0"
 	"reduces to false.*Tau specification is unsat"
-	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv)
-# A refuted clause still makes the run unsat (a control).
+	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv sbf)
+# A refuted clause still makes the run unsat (a control), with no give-up
+# beside it.
 add_repl_test(run_cmd-refuted_clause_is_unsat
 	"run 3 steps o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf = i1[t]:sbf"
-	"Tau specification is unsat" NO_TRACE NO_FAIL_REGEX)
+	"Tau specification is unsat" NO_TRACE
+	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf)
+# An undecided disjunct beside a refuted one leaves the spec undecided, in
+# either order: the answer is the give-up at the time budget the user set for
+# a bitvector question. The spec reads no input, so the safety pipeline
+# decides each disjunct alone.
+set(_run_cmd_undecided "(always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32]))))")
+set(_run_cmd_refuted "(always (o3[t]:bv[8] = {0}:bv[8] && o3[t]:bv[8] != o3[t-1]:bv[8]))")
+add_repl_test(run_cmd-undecided_disjunct_before_a_refuted_one_is_not_unsat
+	"run 1 step ${_run_cmd_undecided} || ${_run_cmd_refuted}"
+	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	FLAGS --bv-solve-timeout 3 NO_TRACE
+	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
+add_repl_test(run_cmd-undecided_disjunct_after_a_refuted_one_is_not_unsat
+	"run 1 step ${_run_cmd_refuted} || ${_run_cmd_undecided}"
+	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	FLAGS --bv-solve-timeout 3 NO_TRACE
+	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
 # The system owns the tester of a past operator whose operand reads the
 # future of an input, so it would have to predict the input: a game it loses
 # proves nothing, and `realizable` leaves the spec undecided. Writing 1 at
