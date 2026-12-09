@@ -1148,7 +1148,10 @@ struct api {
 	/**
 	 * @brief The formula of the spec file text @p spec that aiger and
 	 * `tau gen --machine` synthesize a controller of: the main formula with
-	 * its definitions applied, prepared as realizable prepares it.
+	 * its definitions applied, prepared as realizable prepares it. The
+	 * text is first checked as realizable checks it (run_accepts), as
+	 * written: a refused name that simplification would fold away is
+	 * refused too.
 	 */
 	static result<tref> bit_spec(const std::string& spec);
 	/// The formula realizable(spec) decides: the spec simplified with the
@@ -1543,7 +1546,8 @@ private:
 	/**
 	 * @brief Whether `run` takes @p spec as far as the errors of the user
 	 * go that it refuses a specification for before it builds a program
-	 * (get_interpreter(tau_spec&)): a stream of the main formula as written
+	 * (get_interpreter(tau_spec&)): a stream of @p spec as written, its
+	 * main formula and every definition given with it, called or not,
 	 * that bears a name Tau keeps for its own streams, and, with
 	 * @p free_variables, a variable that the normal form `run` builds its
 	 * program from leaves free.

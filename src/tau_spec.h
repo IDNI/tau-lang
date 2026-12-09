@@ -92,6 +92,8 @@ struct tau_spec {
 	/// @brief The main formula as it was added, or `nullptr` until a
 	/// parsed spec is built.
 	tref main() const { return main_; }
+	/// @brief The definitions added so far (add), in order.
+	const trefs& added_definitions() const { return defs_; }
 
 private:
 	/// @brief Build tree-get options from current parser state.

@@ -377,6 +377,9 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	result<tref> r;
 	// a spec file: its definitions, then the main formula
 	TAU_TRY(tref spec, get_spec_as_written(expr));
+	// The user's input, checked as realizable checks it, as written:
+	// simplification below could fold a refused name away.
+	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
 	TAU_TRY(fm, prepare_realizability(fm));

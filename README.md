@@ -3880,8 +3880,13 @@ function of the same name.
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `_e` or `_f`,
 and the name `o__warmup`. `realizable`, `unrealizable`, `unrealizable_core`,
-`explain`, `sat`, `unsat` and `valid` refuse it with the same error, before
-any verdict.
+`explain`, `sat`, `unsat`, `valid` and `gen --aiger` refuse it with the same
+error, before any verdict. Each reads its input in full and as written: the
+main formula and every definition given with it, called or not, before
+simplification could fold the name away. A definition entered in the REPL is
+refused when it is entered. A name Tau gives its own streams, such as the
+`o__warmup` of a warm-up it keeps, is never the user's: the input is checked
+once, before Tau adds any.
 
 # **Command line interface**
 
