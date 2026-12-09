@@ -66,7 +66,7 @@ result<bool> holds_at(tref region, const gr1_shape<node>& shape, int_t tp,
 template <NodeType node>
 result<gr1_rank> gr1_rank_of(const gr1_solution<node>& sol,
 	const gr1_shape<node>& shape, size_t j, const subtree_map<node, tref>& memory,
-	int_t t)
+	int_t t, subtree_map<node, tref>* pre_cache)
 {
 	using tau = tree<node>;
 	using gr1_detail::holds_at;
@@ -81,8 +81,14 @@ result<gr1_rank> gr1_rank_of(const gr1_solution<node>& sol,
 	gr1_rank rank;
 	rank.j = j;
 	const std::set<std::pair<std::string, int_t>> none;
-	auto pre = [&](tref x) {
-		return controllable_pre<node>(x, shape.io_vars, none, tp);
+	// a stage's backward step is the same at every step of a run
+	auto pre = [&](tref x) -> result<tref> {
+		if (pre_cache)
+			if (auto it = pre_cache->find(x); it != pre_cache->end())
+				return result<tref>{}.with_value(it->second);
+		auto p = controllable_pre<node>(x, shape.io_vars, none, tp);
+		if (pre_cache && p.has_value()) pre_cache->emplace(x, p.value());
+		return p;
 	};
 	tref goal = j < shape.guarantees.size() ? shape.guarantees[j]
 		: tau::_T();

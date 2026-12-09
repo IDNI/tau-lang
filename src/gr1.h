@@ -170,12 +170,14 @@ result<tref> gr1_region_at(tref region, const gr1_shape<node>& shape,
 
 /**
  * @brief The rank of the window of the run ending at @p t, for guarantee
- * @p j; an error when the window is outside the winning region.
+ * @p j; an error when the window is outside the winning region. The
+ * backward steps of the stages go to @p pre_cache, when given, for the
+ * next steps of the run.
  */
 template <NodeType node>
 result<gr1_rank> gr1_rank_of(const gr1_solution<node>& sol,
 	const gr1_shape<node>& shape, size_t j, const subtree_map<node, tref>& memory,
-	int_t t);
+	int_t t, subtree_map<node, tref>* pre_cache = nullptr);
 
 /// The region the next window must enter, by @p rank.
 template <NodeType node>

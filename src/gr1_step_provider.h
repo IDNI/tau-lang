@@ -61,7 +61,7 @@ struct gr1_step_provider : step_provider<node> {
 			tref target = sol->stages.win;
 			if (t > sol->anchor) {
 				TAU_TRY(auto rank, gr1_rank_of<node>(*sol, shape, j,
-					values, t - 1));
+					values, t - 1, &pre_cache));
 				TAU_TRY(target, gr1_next_target<node>(*sol, rank));
 				if (rank.at_goal) j = (j + 1) % guarantees();
 			}
@@ -114,6 +114,8 @@ struct gr1_step_provider : step_provider<node> {
 	}
 	// the values of the hidden streams, by their keys in memory
 	assignment<node> hidden;
+	// the backward steps of the stages, by stage
+	subtree_map<node, tref> pre_cache;
 
 	void reset() override {
 		hidden.clear();
@@ -138,6 +140,7 @@ struct gr1_step_provider : step_provider<node> {
 		for (tref f : shape.monitors) add(f);
 		for (tref f : shape.io_vars) add(f);
 		for (const auto& [var, value] : hidden) add(var), add(value);
+		for (const auto& [x, p] : pre_cache) add(x), add(p);
 	}
 
 	// values chosen at earlier steps, the latest last
