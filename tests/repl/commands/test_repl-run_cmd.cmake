@@ -771,3 +771,11 @@ add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
 add_repl_test(run_cmd-refuted_clause_is_unsat
 	"run 3 steps o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf = i1[t]:sbf"
 	"Tau specification is unsat" NO_TRACE NO_FAIL_REGEX)
+# The system owns the tester of a past operator whose operand reads the
+# future of an input, so it would have to predict the input: a game it loses
+# proves nothing, and `realizable` leaves the spec undecided. Writing 1 at
+# every step keeps the first disjunct. It said "it is unrealizable".
+add_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizable
+	"run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1))))"
+	"Tau specification is not executable: no strategy was synthesised [(]see `realizable`[)]"
+	NO_TRACE FAIL_REGEX "unrealizable|unsat" REQUIRES ltlsynt bv)

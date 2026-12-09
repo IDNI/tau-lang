@@ -61,6 +61,14 @@ std::string error_codes(const report& rep) {
 	return s;
 }
 
+// The message of the last error of @p rep, "" when it has none.
+std::string last_error_message(const report& rep) {
+	std::string msg;
+	for (const auto& nd : rep.nodes())
+		if (diag::is_error(nd.tag)) msg = rep.str(nd.key);
+	return msg;
+}
+
 // Whether a node of @p rep with message @p msg names a candidate.
 bool names_candidate(const report& rep, std::string_view msg) {
 	for (const auto& nd : rep.nodes())
@@ -480,6 +488,27 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			tau_lang::messages::no_solution_found) == 1);
 	}
 #endif // TAU_PACK_HAS_BA_SBF
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// The system owns the tester of a past operator whose operand reads the
+	// future (F) of an input, so it would have to predict the input: a game
+	// it loses proves nothing, and `realizable` leaves the spec undecided.
+	// Writing 1 at every step keeps the first disjunct. The run said "it is
+	// unrealizable", with code unsat. No strategy is synthesised: the answer
+	// is the undecided route without a safety form.
+	TEST_CASE("a lost game whose tester predicts an input is no refutation"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto i = tau_api::get_interpreter("always ((o62[t]:bv[1] = 1) "
+			"|| !((i63[t]:bv[1] = 1) S ((i62[t]:bv[1] = 1) "
+			"&& F(i63[t]:bv[1] = 1)))).");
+		CHECK(!i.has_value());
+		CHECK(!report_has_code(i.report(), code::unsat));
+		CHECK(last_error_code(i.report()) == code::solver_error);
+		CHECK(last_error_message(i.report()) == "Tau specification is not "
+			"executable: no strategy was synthesised (see `realizable`)");
+	}
+#endif // TAU_PACK_HAS_BA_BV
 
 	// The LTL route synthesised no strategy and did not show that none
 	// exists: the answer keeps the code of why. It added "no strategy was
