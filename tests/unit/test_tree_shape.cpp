@@ -284,3 +284,54 @@ TEST_SUITE("boolean skeleton") {
 		CHECK( tau::get(r).op_tree()[0].is(tau::variable) );
 	}
 }
+
+TEST_SUITE("sibling") {
+
+	// A key taken as the first operand of a conjunction is found with the
+	// same formula taken as the second operand of another one.
+	TEST_CASE("a subtree map finds a formula whatever its right sibling") {
+		tref a = parse_wff_or_fail("x = 0");
+		tref b = parse_wff_or_fail("y = 0");
+		tref c = parse_wff_or_fail("z = 0");
+		tref ab = nullptr, ca = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			ab = tau::build_wff_and(a, b);
+			ca = tau::build_wff_and(c, a);
+		}
+		tref first = tau::get(ab).op_tree().first();
+		tref second = tau::get(ca).op_tree().second();
+		REQUIRE( tau::get(first).right_sibling() != nullptr );
+		REQUIRE( tau::get(second).right_sibling() == nullptr );
+		subtree_map<node_t, int> m;
+		m[first] = 1;
+		CHECK( m.contains(second) );
+		CHECK( first != second );
+		CHECK( tau::trim_right_sibling(first) == second );
+	}
+
+	// A memoized traversal result takes the right sibling of the node it
+	// stands for, so an atom with two equal operands, built without hooks,
+	// is not rebuilt (and folded) when another node of its formula changes.
+	TEST_CASE("a replacement keeps an atom built without hooks") {
+		tref x = parse_bf_or_fail("x");
+		tref a = parse_wff_or_fail("y = 0");
+		tref b = parse_wff_or_fail("z = 0");
+		tref fm = nullptr;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			fm = tau::build_wff_and(a, tau::build_bf_eq(x, x));
+		}
+		subtree_map<node_t, tref> changes{ { a, b } };
+		tref r = rewriter::replace<node_t>(fm, changes);
+		auto equal_sides = [](tref n) {
+			const auto& t = tau::get(n);
+			return t.is_wff() && t.op_is(tau::bf_eq)
+				&& tau::subtree_equals(t.op_tree().first(),
+					t.op_tree().second());
+		};
+		CHECK( tau::get(r).find_top(equal_sides) != nullptr );
+		CHECK( tau::get(r).find_top([&](tref n) {
+			return tau::subtree_equals(n, b); }) != nullptr );
+	}
+}
