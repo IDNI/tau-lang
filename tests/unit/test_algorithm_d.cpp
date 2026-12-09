@@ -566,7 +566,9 @@ State: 3
 		CHECK_FALSE(alg_d::acceptance_without_colors("Rabin").has_value());
 	}
 
-	TEST_CASE("[ALG-D-62] a parity acceptance is known, a Streett one is not") {
+	TEST_CASE("[ALG-D-62] a parity acceptance is known, a generalized "
+		"Buchi one is not")
+	{
 		auto game = [](const std::string& acc) {
 			auto r = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 1\n"
 				"Start: 0\nAP: 1 \"p0\"\n" + acc + "--BODY--\n"
@@ -584,9 +586,98 @@ State: 3
 			"Acceptance: 3 Fin(2) & (Inf(1) | Fin(0))\n");
 		CHECK(parity.acc_known);
 		CHECK(parity.acc_accepts_uncolored);
+		// Streett 1 is the parity condition max odd 2 by another name
 		auto streett = game("acc-name: Streett 1\n"
 			"Acceptance: 2 Fin(0) | Inf(1)\n");
-		CHECK_FALSE(streett.acc_known);
+		CHECK(streett.acc_known);
+		CHECK(streett.acc_accepts_uncolored);
+		auto buchi2 = game("acc-name: generalized-Buchi 2\n"
+			"Acceptance: 2 Inf(0)&Inf(1)\n");
+		CHECK_FALSE(buchi2.acc_known);
+	}
+
+	// ltlsynt names a parity condition of two colours Rabin 1 or Streett 1
+	// (sd does, for F G p0 and for G F p0): each colour takes its place in
+	// the order that makes the condition a parity one, and a mark of
+	// several colours the one that decides it.
+	TEST_CASE("[ALG-D-63] a parity condition by another name gives "
+		"priorities")
+	{
+		auto game = [](const std::string& acc, const std::string& marks) {
+			auto r = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 2\n"
+				"Start: 0\nAP: 1 \"p0\"\n" + acc
+				+ "spot-state-player: 0 1\ncontrollable-AP: 0\n"
+				"--BODY--\nState: 0\n[t] 1\nState: 1\n" + marks
+				+ "--END--\n");
+			REQUIRE(r.has_value());
+			return r.value();
+		};
+		// Fin(0) & Inf(1): colour 0 rejects above all, colour 1 accepts
+		auto rabin = game("acc-name: Rabin 1\nAcceptance: 2 Fin(0) & Inf(1)\n",
+			"[0] 0 {0}\n[!0] 0 {1}\n");
+		CHECK(rabin.acc_known);
+		CHECK_FALSE(rabin.acc_accepts_uncolored);
+		REQUIRE(rabin.edge_priority.size() == 2u);
+		REQUIRE(rabin.edge_priority[1].size() == 2u);
+		CHECK(rabin.edge_priority[1][0] % 2 == 0);
+		CHECK(rabin.edge_priority[1][1] % 2 == 1);
+		CHECK(rabin.edge_priority[1][0] > rabin.edge_priority[1][1]);
+		// a mark of both colours is the rejecting one
+		auto both = game("acc-name: Rabin 1\nAcceptance: 2 Fin(0) & Inf(1)\n",
+			"[t] 0 {0 1}\n");
+		CHECK(both.acc_known);
+		CHECK_FALSE(both.multi_colored);
+		REQUIRE(both.trans[1].size() == 1u);
+		CHECK(std::get<2>(both.trans[1][0]) == 0);
+		CHECK(both.edge_priority[1][0] == rabin.edge_priority[1][0]);
+		// a mark naming a colour the condition does not have stays unread
+		auto stray = game("acc-name: Buchi\nAcceptance: 1 Inf(0)\n",
+			"[t] 0 {0 1}\n");
+		CHECK(stray.multi_colored);
+	}
+
+	// A condition without acc-name is read by its meaning alone: the
+	// priorities of one edge per colour, nullopt when the game is refused.
+	TEST_CASE("[ALG-D-64] the orders that make a condition a parity one") {
+		auto priorities = [](int n, const std::string& cond)
+			-> std::optional<std::vector<int>>
+		{
+			std::string edges;
+			for (int c = 0; c < n; ++c)
+				edges += "[t] 0 {" + std::to_string(c) + "}\n";
+			auto r = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 1\n"
+				"Start: 0\nAP: 1 \"p0\"\nAcceptance: " + std::to_string(n)
+				+ " " + cond + "\n--BODY--\nState: 0\n" + edges
+				+ "--END--\n");
+			REQUIRE(r.has_value());
+			if (!r.value().acc_known || r.value().multi_colored)
+				return std::nullopt;
+			return r.value().edge_priority[0];
+		};
+		// parity max odd 3 keeps its colours as priorities
+		CHECK(priorities(3, "Fin(2) & (Inf(1) | Fin(0))")
+			== std::vector<int>{ 0, 1, 2 });
+		// parity min odd 3 reverses them, its top colour accepting
+		auto min_odd = priorities(3, "Fin(0) & (Inf(1) | Fin(2))");
+		REQUIRE(min_odd.has_value());
+		REQUIRE(min_odd->size() == 3u);
+		CHECK((*min_odd)[0] > (*min_odd)[1]);
+		CHECK((*min_odd)[1] > (*min_odd)[2]);
+		CHECK((*min_odd)[0] % 2 == 0);
+		CHECK((*min_odd)[1] % 2 == 1);
+		// Rabin 1: the rejecting colour 0 above the accepting colour 1
+		CHECK(priorities(2, "Fin(0) & Inf(1)") == std::vector<int>{ 2, 1 });
+		CHECK(priorities(1, "Inf(0)") == std::vector<int>{ 1 });
+		CHECK(priorities(1, "Fin(0)") == std::vector<int>{ 0 });
+		// a colour the condition does not read takes the lowest priority
+		CHECK(priorities(2, "Inf(1)") == std::vector<int>{ 0, 1 });
+		// generalized Buchi, generalized co-Buchi and Rabin 2 are none
+		CHECK_FALSE(priorities(2, "Inf(0) & Inf(1)").has_value());
+		CHECK_FALSE(priorities(2, "Fin(0) | Fin(1)").has_value());
+		CHECK_FALSE(priorities(4, "(Fin(0) & Inf(1)) | (Fin(2) & Inf(3))")
+			.has_value());
+		// the complement of a colour set is not read
+		CHECK_FALSE(priorities(1, "Inf(!0)").has_value());
 	}
 
 	// AL-11 / AL-RT2 (re-port of the pre-rebase [ALG-D-45]): an HOA whose
@@ -631,17 +722,25 @@ State: 3
 		CHECK(g.state_priority[0] == 0);
 	}
 
-	TEST_CASE("[ALG-D-76] a state or an edge with two colours marks the game multi-coloured") {
+	// Under a parity condition a mark of two colours is the colour of it
+	// that decides: here 1, the greater under max odd.
+	TEST_CASE("[ALG-D-76] a state or an edge with two colours takes the colour that decides") {
 		const std::string head = "HOA: v1\nStates: 1\nStart: 0\nAP: 1 \"p0\"\n"
 			"acc-name: parity max odd 2\nAcceptance: 2 Inf(1) | Fin(0)\n--BODY--\n";
 		auto state_r = alg_d::parse_synth_game_hoa(
 			head + "State: 0 {0 1}\n[t] 0\n--END--\n");
 		REQUIRE(state_r.has_value());
-		CHECK(state_r.value().multi_colored);
+		CHECK_FALSE(state_r.value().multi_colored);
+		CHECK(state_r.value().acc_known);
+		CHECK(state_r.value().state_color[0] == 1);
+		CHECK(state_r.value().state_priority[0] % 2 == 1);
 		auto edge_r = alg_d::parse_synth_game_hoa(
 			head + "State: 0\n[t] 0 {0 1}\n--END--\n");
 		REQUIRE(edge_r.has_value());
-		CHECK(edge_r.value().multi_colored);
+		CHECK_FALSE(edge_r.value().multi_colored);
+		REQUIRE(edge_r.value().trans[0].size() == 1u);
+		CHECK(std::get<2>(edge_r.value().trans[0][0]) == 1);
+		CHECK(edge_r.value().edge_priority[0][0] % 2 == 1);
 		auto one_r = alg_d::parse_synth_game_hoa(
 			head + "State: 0 {1}\n[t] 0 {0}\n--END--\n");
 		REQUIRE(one_r.has_value());
