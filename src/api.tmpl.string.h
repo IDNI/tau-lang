@@ -137,11 +137,18 @@ result<std::string> api<node>::apply_defs(
 		result<std::string> r;
 		subtree_set<node> tdefs;
 		trefs heads;
+		// The definitions given apply here, not the registered ones, so
+		// these are read without the registered heads, and the
+		// expression with the given heads alone: a registered definition
+		// of the same name, of other types, refuses neither.
+		const std::vector<htref> no_heads;
+		std::vector<htref> given_heads;
 		// A definition that fails to parse fails the call: the tref-level
 		// apply_defs skips a null definition, which would hide it. The
 		// definitions apply to this call only; they are not registered in
 		// the global definition store.
 		for (const std::string& def : defs) {
+			definition_heads_scope<node> scope(&no_heads);
 			auto d = r.merge_take(tau::get(def,
 				get_options<node>(tau::rec_relation, true)));
 			if (!d) {
@@ -152,8 +159,13 @@ result<std::string> api<node>::apply_defs(
 				"Failed to parse definition");
 			tdefs.insert(*d);
 			heads.push_back(tau::get(*d).first());
+			given_heads.push_back(tau::geth(heads.back()));
 		}
-		TAU_TRY(tref parsed, read_for_defs<node>(expr, heads));
+		tref parsed = nullptr;
+		{
+			definition_heads_scope<node> scope(&given_heads);
+			TAU_TRY(parsed, read_for_defs<node>(expr, heads));
+		}
 		TAU_TRY(tref a, apply_defs(tdefs, parsed));
 		return r.with_assert_check_value(applied_to_str<node>(a));
 	});
