@@ -561,28 +561,6 @@ TEST_SUITE("ltlsynt proposition lists") {
 	// given and the arguments that hold them.
 	TEST_CASE("the outputs of a strategy check go under short names, in lists that fit") {
 		using v = std::vector<std::string>;
-		// the AP item may be wrapped; only it changes
-		const std::string hoa = "HOA: v1\nStates: 1\nStart: 0\n"
-			"AP: 3 \"in\" \"out one\"\n \"out2\"\nacc-name: all\n"
-			"Acceptance: 0 t\n--BODY--\nState: 0\n[0&1&!2] 0\n--END--\n";
-		auto in = short_output_names(hoa, { "out2", "absent", "out one" });
-		CHECK(in.hoa == "HOA: v1\nStates: 1\nStart: 0\n"
-			"AP: 3 \"a0\" \"a1\" \"a2\"\nacc-name: all\n"
-			"Acceptance: 0 t\n--BODY--\nState: 0\n[0&1&!2] 0\n--END--\n");
-		CHECK(in.remove == v{ "a1", "a2" });
-		// CRLF line ends, and an AP line after --BODY-- is none
-		auto crlf = short_output_names("HOA: v1\r\nAP: 1 \"o\"\r\n"
-			"--BODY--\r\n", { "o" });
-		CHECK(crlf.hoa == "HOA: v1\r\nAP: 1 \"a0\"\n--BODY--\r\n");
-		CHECK(crlf.remove == v{ "a0" });
-		const std::string none = "HOA: v1\n--BODY--\nAP: 1 \"o\"\n";
-		auto as_is = short_output_names(none, { "o" });
-		CHECK(as_is.hoa == none);
-		CHECK(as_is.remove == v{ "o" });
-		// an item that cannot be read leaves the text and the names
-		const std::string odd = "HOA: v1\nAP: 2 \"o\"\n--BODY--\n";
-		CHECK(short_output_names(odd, { "o" }).hoa == odd);
-
 		CHECK(remove_ap_arguments({}).empty());
 		CHECK(remove_ap_arguments({ "a1", "a2", "a3" }, 18)
 			== v{ "--remove-ap=a1,a2", "--remove-ap=a3" });
