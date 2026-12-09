@@ -51,7 +51,7 @@ struct ba_descriptor_named {
 	/// @p value as a bf constant of the type.
 	static tref bf_constant(const BA& value) {
 		using tau = tree<Node>;
-		return tau::get(tau::bf, tau::get_ba_constant(
+		return tau::as_bf(tau::get_ba_constant(
 			typename tau::constant(value), type_tree()));
 	}
 };

@@ -121,23 +121,23 @@ static std::optional<bool> qlt_named_ground_truth(size_t op, tref lhs,
 	tref rhs);
 
 /**
- * @brief qlt's comparison hooks. Each `wff_*` member takes the children @p ch
- * of the comparison node @p r and returns its T/F replacement, or nullptr to
- * decline and leave the atom to the generic path.
+ * @brief qlt's comparison hooks. Each `wff_*` member takes the handles @p ch
+ * of the two operands of a comparison and the right sibling @p r of the
+ * comparison, and returns its T/F replacement, or nullptr to decline and
+ * leave the atom to the generic path.
  */
 template <typename... PackBAs>
 struct ba_wff_hooks<qlt, node<PackBAs...>> {
 	using node_t = node<PackBAs...>;
 	using tau = tree<node_t>;
 
-	// ch[0] is the bf_<op> node; [i][0] is the i-th raw operand, matching
-	// what core's own arg1/arg2 helpers read. arg1_hook returns the left
-	// operand, arg2_hook the right one.
+	// The operators of the left and the right operand, as core's own
+	// arg1/arg2 helpers read them.
 	static const tree<node_t>& arg1_hook(const tref* ch) {
-		return tau::get(ch[0])[0][0];
+		return tau::get(ch[0]).op_tree();
 	}
 	static const tree<node_t>& arg2_hook(const tref* ch) {
-		return tau::get(ch[0])[1][0];
+		return tau::get(ch[1]).op_tree();
 	}
 
 	/**
@@ -154,13 +154,12 @@ struct ba_wff_hooks<qlt, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief A comparison of terms without variables that hold named
-	 * endpoints, decided when it has the same truth wherever the names lie.
+	 * @brief The comparison @p op of terms without variables that hold
+	 * named endpoints, decided when it has the same truth wherever the
+	 * names lie.
 	 */
-	static tref named(const tref* ch, tref r) {
-		const auto& c = tau::get(ch[0]);
-		auto h = qlt_named_ground_truth<node_t>(
-			static_cast<size_t>(c.value.nt), c.first(), c.second());
+	static tref named(size_t op, const tref* ch, tref r) {
+		auto h = qlt_named_ground_truth<node_t>(op, ch[0], ch[1]);
 		if (!h) return nullptr;
 		return decide(ch, r, *h);
 	}
@@ -169,10 +168,10 @@ struct ba_wff_hooks<qlt, node<PackBAs...>> {
 	// > and >= and the verdict negated for the n-forms. Tries `named` first;
 	// nullptr when a side is not a constant or an end, or the order of the
 	// two sides is undetermined.
-	static tref eval(const tref* ch, tref r, bool swap, bool strict,
-		bool negate)
+	static tref eval(size_t op, const tref* ch, tref r, bool swap,
+		bool strict, bool negate)
 	{
-		if (tref d = named(ch, r)) return d;
+		if (tref d = named(op, ch, r)) return d;
 		auto a = qlt_constant_side<node_t>(arg1_hook(ch));
 		auto b = qlt_constant_side<node_t>(arg2_hook(ch));
 		if (!a || !b) return nullptr;
@@ -184,35 +183,35 @@ struct ba_wff_hooks<qlt, node<PackBAs...>> {
 
 	/// Decides `a < b`; see eval.
 	static tref wff_lt(const tref* ch, tref r) {
-		return eval(ch, r, false, true, false);
+		return eval(tau::bf_lt, ch, r, false, true, false);
 	}
 	/// Decides `a !< b`; see eval.
 	static tref wff_nlt(const tref* ch, tref r) {
-		return eval(ch, r, false, true, true);
+		return eval(tau::bf_nlt, ch, r, false, true, true);
 	}
 	/// Decides `a <= b`; see eval.
 	static tref wff_lteq(const tref* ch, tref r) {
-		return eval(ch, r, false, false, false);
+		return eval(tau::bf_lteq, ch, r, false, false, false);
 	}
 	/// Decides `a !<= b`; see eval.
 	static tref wff_nlteq(const tref* ch, tref r) {
-		return eval(ch, r, false, false, true);
+		return eval(tau::bf_nlteq, ch, r, false, false, true);
 	}
 	/// Decides `a > b`; see eval.
 	static tref wff_gt(const tref* ch, tref r) {
-		return eval(ch, r, true, true, false);
+		return eval(tau::bf_gt, ch, r, true, true, false);
 	}
 	/// Decides `a !> b`; see eval.
 	static tref wff_ngt(const tref* ch, tref r) {
-		return eval(ch, r, true, true, true);
+		return eval(tau::bf_ngt, ch, r, true, true, true);
 	}
 	/// Decides `a >= b`; see eval.
 	static tref wff_gteq(const tref* ch, tref r) {
-		return eval(ch, r, true, false, false);
+		return eval(tau::bf_gteq, ch, r, true, false, false);
 	}
 	/// Decides `a !>= b`; see eval.
 	static tref wff_ngteq(const tref* ch, tref r) {
-		return eval(ch, r, true, false, true);
+		return eval(tau::bf_ngteq, ch, r, true, false, true);
 	}
 
 	/**
@@ -223,7 +222,8 @@ struct ba_wff_hooks<qlt, node<PackBAs...>> {
 	 * a point.
 	 */
 	static tref end_eq(const tref* ch, tref r, bool is_eq) {
-		if (tref d = named(ch, r)) return d;
+		if (tref d = named(is_eq ? tau::bf_eq : tau::bf_neq, ch, r))
+			return d;
 		const auto& a = arg1_hook(ch);
 		const auto& b = arg2_hook(ch);
 		auto is_end = [](const tree<node_t>& t) {

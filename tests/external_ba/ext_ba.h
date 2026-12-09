@@ -153,7 +153,7 @@ struct ba_descriptor<ext_ba, node<PackBAs...>> {
 
 	/** @brief Owner-gated: the zero of this type as a bf constant. */
 	static tref zero_constant(size_t) {
-		return tau::get(tau::bf, tau::get_ba_constant(
+		return tau::as_bf(tau::get_ba_constant(
 			typename tau::constant(ext_ba{ false }), type_tree()));
 	}
 

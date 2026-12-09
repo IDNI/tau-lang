@@ -35,18 +35,16 @@ tref try_term_cast(tref symbol, size_t ba_type) {
 
 } // namespace hooks_detail
 
-// Return a bare wff(wff_t) / wff(wff_f) node with the given right
-// sibling.  Unlike tau::_T()/tau::_F(), these have nonterminal wff(15)
-// so the rewriter and hook assertions accept them.
+// `T` and `F` with the right sibling @p r.
 template <NodeType node>
 static tref bare_wff_T(tref r) {
 	using tau = tree<node>;
-	return tau::get(tau::get(tau::wff, tau::_T_trimmed()), r);
+	return tau::get(tau::_T(), r);
 }
 template <NodeType node>
 static tref bare_wff_F(tref r) {
 	using tau = tree<node>;
-	return tau::get(tau::get(tau::wff, tau::_F_trimmed()), r);
+	return tau::get(tau::_F(), r);
 }
 
 #ifdef HOOK_LOGGING_ENABLED
@@ -61,11 +59,17 @@ template <NodeType node>
 tref get_hook<node>::operator()(const node& v, const tref* ch, size_t len,
 	tref r)
 {
-	HOOK_LOGGING(if (v.nt==tau::bf || v.nt==tau::wff || v.nt==tau::shift)
+	// With the wrappers the hooks run on the `bf` and `wff` nodes, without
+	// on the operators.
+	const bool is_term = tree_wrappers() ? v.nt == tau::bf
+		: tau::is_term_nt(v.nt) || v.nt == tau::BDD_ID;
+	const bool is_wff = tree_wrappers() ? v.nt == tau::wff
+		: tau::is_wff_nt(v.nt);
+	HOOK_LOGGING(if (is_term || is_wff || v.nt == tau::shift)
 		log("- HOOK    -", v, ch, len, r, true);)
 	tref ret = nullptr;
-	if      (v.nt == tau::bf)          ret = term( v, ch, len, r);
-	else if (v.nt == tau::wff)         ret = wff(  v, ch, len, r);
+	if      (is_term)                  ret = term( v, ch, len, r);
+	else if (is_wff)                   ret = wff(  v, ch, len, r);
 	else if (v.nt == tau::shift)       ret = shift(v, ch, len, r);
 	else return tau::get_raw(v, ch, len, r);
 
@@ -95,47 +99,43 @@ inline void applied(const std::string& rule) {
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg1(const tref* ch) {
-	return tau::get(ch[0])[0][0];
+	return arg1_fm(ch).op_tree();
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg2(const tref* ch) {
-	return tau::get(ch[0])[1][0];
+	return arg2_fm(ch).op_tree();
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg3(const tref* ch) {
-	return tau::get(ch[0])[2][0];
+	return arg3_fm(ch).op_tree();
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg1_fm(const tref* ch) {
-	return tau::get(ch[0])[0];
+	return tree_wrappers() ? tau::get(ch[0])[0] : tau::get(ch[0]);
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg2_fm(const tref* ch) {
-	return tau::get(ch[0])[1];
+	return tree_wrappers() ? tau::get(ch[0])[1] : tau::get(ch[1]);
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg3_fm(const tref* ch) {
-	return tau::get(ch[0])[2];
+	return tree_wrappers() ? tau::get(ch[0])[2] : tau::get(ch[2]);
 }
 
 template <NodeType node>
-const tree<node>& get_hook<node>::logic_operator(const tref* ch) {
-	return tau::get(ch[0]);
+typename node::type get_hook<node>::op_nt(const node& v, const tref* ch) {
+	if (tree_wrappers()) return tau::get(ch[0]).get_type();
+	return static_cast<typename node::type>(v.nt);
 }
 
 template <NodeType node>
-const tree<node>& get_hook<node>::quantifier(const tref* ch) {
-	return tau::get(ch[0]);
-}
-
-template <NodeType node>
-const tree<node>& get_hook<node>::quantified_formula(const tref* ch) {
-	return tau::get(ch[0])[0];
+std::array<tref, 2> get_hook<node>::operands(const tref* ch) {
+	return { arg1_fm(ch).get(), arg2_fm(ch).get() };
 }
 
 template <NodeType node>
@@ -143,6 +143,8 @@ tref get_hook<node>::_cte_typed(typename node::type nt, size_t ba_type,
 	tref r)
 {
 	HOOK_LOGGING(LOG_TRACE << "_cte_typed/ba_type: " << LOG_BA_TYPE(ba_type);)
+	if (!tree_wrappers())
+		return tau::get_raw(node::ba_typed(nt, ba_type), nullptr, 0, r);
 	tref x = tau::get_raw(node::ba_typed(nt, ba_type), 0, 0);
 	return tau::get_raw(node::ba_typed(tau::bf, ba_type), &x, 1, r);
 }
@@ -208,11 +210,11 @@ tref get_hook<node>::_T(const node& v, const tref* ch, size_t len, tref r) {
 template <NodeType node>
 tref get_hook<node>::term(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("term", v, ch, len, r);)
-	HOOK_LOGGING(if (len != 1) LOG_DEBUG
+	HOOK_LOGGING(if (tree_wrappers() && len != 1) LOG_DEBUG
 		<< "Term hook expects one child, got: "
 		<< LOG_VAL(trefs(ch, ch + len));)
-	DBG(assert(len == 1);)
-	switch (tau::get(ch[0]).get_type()) {
+	DBG(assert(!tree_wrappers() || len == 1);)
+	switch (op_nt(v, ch)) {
 	case tau::bf_or:       return term_or(v, ch, len, r);
 	case tau::bf_and:      return term_and(v, ch, len, r);
 	case tau::bf_neg:      return term_neg(v, ch, len, r);
@@ -230,7 +232,7 @@ tref get_hook<node>::term(const node& v, const tref* ch, size_t len, tref r) {
 template <NodeType node>
 tref get_hook<node>::term_or(const node& v, const tref* ch, size_t len, tref r){
 	HOOK_LOGGING(log("term_or", v, ch, len, r);)
-	DBG(assert(len == 1));
+	DBG(assert(!tree_wrappers() || len == 1));
 
 
 	// RULE(UNBINDED, UNBINDED_SUBEXPRESSIONS, NODE)
@@ -286,14 +288,14 @@ tref get_hook<node>::term_or(const node& v, const tref* ch, size_t len, tref r){
 			[](const auto& a, const auto& b) { return a | b; });
 	}
 	//RULE(BF_SIMPLIFY_SELF_3, "$X | $X' := 1.")
-	if (auto negated = arg2_fm(ch)() | tau::bf_neg | tau::bf;
+	if (auto negated = arg2_fm(ch)() | tt::op_of(tau::bf_neg) | tt::bf_child;
 			negated && negated.value_tree() == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X | $X' := 1.");)
 		return _1_typed(negated.value_tree().get_ba_type(), r);
 	}
 	//RULE(BF_SIMPLIFY_SELF_5, "$X' | $X := 1.")
-	if (auto negated = arg1_fm(ch)() | tau::bf_neg | tau::bf;
+	if (auto negated = arg1_fm(ch)() | tt::op_of(tau::bf_neg) | tt::bf_child;
 			negated && negated.value_tree() == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X' | $X := 1.");)
@@ -306,7 +308,7 @@ template <NodeType node>
 tref get_hook<node>::term_and(const node& v, const tref* ch, size_t len, tref r)
 {
 	HOOK_LOGGING(log("term_and", v, ch, len, r);)
-	DBG(assert(len == 1));
+	DBG(assert(!tree_wrappers() || len == 1));
 
 
 	// RULE(UNBINDED, UNBINDED_SUBEXPRESSIONS, NODE)
@@ -365,14 +367,14 @@ tref get_hook<node>::term_and(const node& v, const tref* ch, size_t len, tref r)
 			[](const auto& a, const auto& b) { return a & b; });
 	}
 	//RULE(BF_SIMPLIFY_SELF_2, "$X & $X' := 0.")
-	if (auto negated = arg2_fm(ch)() | tau::bf_neg | tau::bf;
+	if (auto negated = arg2_fm(ch)() | tt::op_of(tau::bf_neg) | tt::bf_child;
 			negated && negated.value_tree() == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X & $X' := 0.");)
 		return _0_typed(negated.value_tree().get_ba_type(), r);
 	}
 	//RULE(BF_SIMPLIFY_SELF_4, "$X' & $X := 0.")
-	if (auto negated = arg1_fm(ch)() | tau::bf_neg | tau::bf;
+	if (auto negated = arg1_fm(ch)() | tt::op_of(tau::bf_neg) | tt::bf_child;
 			negated && negated.value_tree() == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X' & $X := 0.");)
@@ -385,29 +387,22 @@ template <NodeType node>
 tref get_hook<node>::term_neg(const node& v, const tref* ch, size_t len, tref r)
 {
 	HOOK_LOGGING(log("term_neg", v, ch, len, r);)
-	DBG(assert(len == 1));
+	DBG(assert(!tree_wrappers() || len == 1));
+	const bool neg = op_nt(v, ch) == tau::bf_neg;
 	//RULE(BF_SIMPLIFY_ONE_4, "1' := 0.")
-	if (auto neg_one = logic_operator(ch)() | tau::bf | tau::bf_t;
-		neg_one && logic_operator(ch).is(tau::bf_neg))
-	{
+	if (neg && arg1(ch).is(tau::bf_t)) {
 		HOOK_LOGGING(applied("1' := 0.");)
-		size_t type = neg_one.value_tree().get_ba_type();
-		return _0_typed(type, r);
+		return _0_typed(arg1(ch).get_ba_type(), r);
 	}
 	//RULE(BF_SIMPLIFY_ZERO_4, "0' := 1.")
-	if (auto neg_zero = logic_operator(ch)() | tau::bf | tau::bf_f;
-		neg_zero && logic_operator(ch).is(tau::bf_neg))
-	{
+	if (neg && arg1(ch).is(tau::bf_f)) {
 		HOOK_LOGGING(applied("0' := 1.");)
-		size_t type = neg_zero.value_tree().get_ba_type();
-		return _1_typed(type, r);
+		return _1_typed(arg1(ch).get_ba_type(), r);
 	}
 	//RULE(BF_ELIM_DOUBLE_NEGATION_0, "$X'' :=  $X.")
-	if (auto double_neg = logic_operator(ch)() | tau::bf | tau::bf_neg;
-		double_neg && logic_operator(ch).is(tau::bf_neg))
-	{
+	if (neg && arg1(ch).is(tau::bf_neg)) {
 		HOOK_LOGGING(applied("$X'' :=  $X.");)
-		return tau::get(double_neg.value_tree().first(), r);
+		return tau::get(arg1(ch).first(), r);
 	}
 	//RULE "{c}' := ~c": constant negation folds like or/and/xor
 	// do, so the `{c} = 1 ::= T or F` wff rules see a folded constant.
@@ -428,7 +423,7 @@ template <NodeType node>
 tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 {
 	HOOK_LOGGING(log("term_xor", v, ch, len, r);)
-	DBG(assert(len == 1));
+	DBG(assert(!tree_wrappers() || len == 1));
 
 
 	// RULE(UNBINDED, UNBINDED_SUBEXPRESSIONS, NODE)
@@ -479,14 +474,14 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 		return _0(v, ch, len, r);
 	}
 	//RULE(BF_SIMPLIFY_SELF_2, "$X ^ $X' := 1.")
-	if (auto negated = arg2_fm(ch)() | tau::bf_neg | tau::bf;
+	if (auto negated = arg2_fm(ch)() | tt::op_of(tau::bf_neg) | tt::bf_child;
 			negated && negated.value_tree() == arg1_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X ^ $X' := 1.");)
 		return _1(v, ch, len, r);
 	}
 	//RULE(BF_SIMPLIFY_SELF_2, "$X' ^ $X := 1.")
-	if (auto negated = arg1_fm(ch)() | tau::bf_neg | tau::bf;
+	if (auto negated = arg1_fm(ch)() | tt::op_of(tau::bf_neg) | tt::bf_child;
 			negated && negated.value_tree() == arg2_fm(ch))
 	{
 		HOOK_LOGGING(applied("$X' ^ $X := 1.");)
@@ -508,10 +503,12 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 template <NodeType node>
 tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("term_cast", v, ch, len, r);)
-	DBG(assert(len == 1);)
+	DBG(assert(!tree_wrappers() || len == 1);)
 
-	// Get the target type from the bf_cast node (ch[0])
-	size_t target_type_id = tau::get(ch[0]).get_ba_type();
+	// The target type is the type of the bf_cast node, the operand keeps
+	// its own: with the wrappers the cast is @p ch[0], without it is @p v.
+	size_t target_type_id = tree_wrappers()
+		? tau::get(ch[0]).get_ba_type() : v.ba_type;
 	if (target_type_id == 0) {
 		return tau::get_raw(v, ch, len, r);
 	}
@@ -531,6 +528,23 @@ tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r
 template <NodeType node>
 tref get_hook<node>::cte(const node& v, const tref* ch, size_t len, tref right){
 	HOOK_LOGGING(log("cte", v, ch, len, right);)
+	if (!tree_wrappers()) {
+		// the constant is the node built, a leaf
+		tref c = tau::get_raw(v, ch, len, right);
+		const auto& l = tau::get(c);
+		if (size_t typed = l.get_ba_type(); !l.has_child() && typed > 0) {
+			if (node::ba::is_syntactic_zero(l.get_ba_constant())) {
+				HOOK_LOGGING(applied("is_syntactic_zero");)
+				return tau::get_raw(node::ba_typed(tau::bf_f, typed),
+					nullptr, 0, right);
+			} else if (node::ba::is_syntactic_one(l.get_ba_constant())) {
+				HOOK_LOGGING(applied("is_syntactic_one");)
+				return tau::get_raw(node::ba_typed(tau::bf_t, typed),
+					nullptr, 0, right);
+			}
+		}
+		return c;
+	}
 	if (len == 1 && tau::get(ch[0]).is_ba_constant()) {
 		const auto& l = tau::get(ch[0]);
 		if (size_t typed = l.get_ba_type(); (!l.has_child()) && typed > 0) {

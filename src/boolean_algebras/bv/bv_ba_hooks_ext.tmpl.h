@@ -19,11 +19,10 @@ namespace idni::tau_lang {
 /**
  * @brief bv's comparison folds.
  *
- * Every member takes the children @p ch of the `wff` node being interned
- * (`ch[0]` is the comparison, its two `bf` children the operands) and the
- * right sibling @p r the folded node must keep. It returns `T`/`F` (carrying
- * @p r) when both operands are bv constants of the same type, else nullptr.
- * Comparisons are unsigned.
+ * Every member takes the handles @p ch of the two operands of the comparison
+ * being built and the right sibling @p r the folded node must keep. It
+ * returns `T`/`F` (carrying @p r) when both operands are bv constants of the
+ * same type, else nullptr. Comparisons are unsigned.
  */
 template <typename... PackBAs>
 struct ba_wff_hooks<bv, node<PackBAs...>> {
@@ -76,7 +75,7 @@ struct ba_term_hooks<bv, node<PackBAs...>> {
 	 * either type is not a bv type. The
 	 * call is qualified because this member hides the namespace-scope
 	 * template of the same name.
-	 * @param symbol A `bf` node whose child is the `bf_cast`.
+	 * @param symbol The handle of the `bf_cast` term.
 	 * @param ba_type Type id to cast to.
 	 * @return The retyped constant; @p symbol unchanged when nothing is
 	 *         cast; nullptr when a bv width cannot be read.

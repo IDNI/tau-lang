@@ -13,6 +13,8 @@
 #ifndef __IDNI__TAU__HOOKS_H__
 #define __IDNI__TAU__HOOKS_H__
 
+#include <array>
+
 #include "tau_tree.h"
 
 #ifdef HOOK_LOGGING_ENABLED
@@ -76,25 +78,27 @@ private:
 			size_t len, tref r, bool track_each_call = false);
 #endif // HOOK_LOGGING
 
-	// helpers
-	/// @brief Return the formula child at argument position 1.
+	// helpers. With the wrappers a hook builds a `wff` or `bf` node and
+	// @p ch holds its operator; without, it builds the operator and @p ch
+	// holds the operands.
+	/// @brief Return the handle of operand 1 of the operator built.
 	static inline const tree<node>& arg1_fm(const tref* ch);
-	/// @brief Return the formula child at argument position 2.
+	/// @brief Return the handle of operand 2 of the operator built.
 	static inline const tree<node>& arg2_fm(const tref* ch);
-	/// @brief Return the formula child at argument position 3.
+	/// @brief Return the handle of operand 3 of the operator built.
 	static inline const tree<node>& arg3_fm(const tref* ch);
-	/// @brief Return the raw child at argument position 1.
+	/// @brief Return the operator of operand 1 of the operator built.
 	static inline const tree<node>& arg1(const tref* ch);
-	/// @brief Return the raw child at argument position 2.
+	/// @brief Return the operator of operand 2 of the operator built.
 	static inline const tree<node>& arg2(const tref* ch);
-	/// @brief Return the raw child at argument position 3.
+	/// @brief Return the operator of operand 3 of the operator built.
 	static inline const tree<node>& arg3(const tref* ch);
-	/// @brief Return the logic-operator child from @p ch.
-	static inline const tree<node>& logic_operator(const tref* ch);
-	/// @brief Return the quantifier child from @p ch.
-	static inline const tree<node>& quantifier(const tref* ch);
-	/// @brief Return the quantified formula child from @p ch.
-	static inline const tree<node>& quantified_formula(const tref* ch);
+	/// @brief Return the nonterminal of the operator built: that of @p ch[0]
+	/// with the wrappers, that of @p v without.
+	static inline typename node::type op_nt(const node& v, const tref* ch);
+	/// @brief Return the handles of the two operands of the comparison
+	/// built, the array a BA's comparison hook receives.
+	static inline std::array<tref, 2> operands(const tref* ch);
 
 	// hooks
 	/// @brief Build the `bf` constant @p nt (`bf_f` or `bf_t`) typed

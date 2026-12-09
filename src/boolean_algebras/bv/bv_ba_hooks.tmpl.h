@@ -28,21 +28,28 @@ inline std::optional<int> compare_bv_consts(const bv& c1, const bv& c2);
 
 namespace bv_hooks_detail {
 
-// The left and the right operand of the binary symbol @p symbol
-// (bf > op > (bf > value) (bf > value)), as their values.
+// The operators of the left and the right operand of the binary term
+// @p symbol, a term handle.
 template<NodeType node>
-const tree<node>& lhs_value(tref symbol) { return tree<node>::get(symbol)[0][0][0]; }
+const tree<node>& lhs_value(tref symbol) {
+	return tree<node>::get(symbol).op_tree()[0].op_tree();
+}
 template<NodeType node>
-const tree<node>& rhs_value(tref symbol) { return tree<node>::get(symbol)[0][1][0]; }
+const tree<node>& rhs_value(tref symbol) {
+	return tree<node>::get(symbol).op_tree()[1].op_tree();
+}
 
-// The left and the right operand `bf` of @p symbol, without their siblings.
+// The handles of the left and the right operand of @p symbol, without their
+// siblings.
 template<NodeType node>
 tref lhs(tref symbol) {
-	return tree<node>::trim_right_sibling(tree<node>::get(symbol)[0].first());
+	return tree<node>::trim_right_sibling(
+		tree<node>::get(symbol).op_tree().first());
 }
 template<NodeType node>
 tref rhs(tref symbol) {
-	return tree<node>::trim_right_sibling(tree<node>::get(symbol)[0].second());
+	return tree<node>::trim_right_sibling(
+		tree<node>::get(symbol).op_tree().second());
 }
 
 // The bf constant holding the bitvector @p value, typed @p type_id.
@@ -144,9 +151,8 @@ tref term_sub(tref symbol) {
 	}
 	// {const}' - X  (bitwise complement of constant minus something)
 	if (c1.is(tau::bf_neg)) {
-		// c1 is bf_neg, so left operand is bf(bf_neg(bf(const)))
-		// c1[0] is bf(const), c1[0][0] is the inner constant
-		const tau& inner = c1[0][0];
+		// the operator of the operand of the complement
+		const tau& inner = c1[0].op_tree();
 		if (inner.is_ba_constant() && inner.get_ba_type() > 0
 				&& is_bv_type_family<node>(inner.get_ba_type())) {
 			bv neg_c1 = normalize_bv(make_bitvector_not(
@@ -321,9 +327,7 @@ inline std::optional<int> compare_bv_consts(const bv& c1, const bv& c2) {
 // ba_wff_hooks<bv> (bv_ba_hooks_ext.tmpl.h) from get_hook::wff_order in
 // src/hooks_tau.tmpl.h when the arguments' BA type is in the bv
 // family. Shared signature contract:
-//   ch — children array of the `wff` node being interned; ch[0] is the
-//        comparison operator node whose two `bf` children hold the
-//        operands as tau::get(ch[0])[0][0] / tau::get(ch[0])[1][0].
+//   ch — the handles of the two operands of the comparison;
 //   r  — right-sibling tref threaded through interning; the folded node
 //        must keep it, hence tau::get(result, r).
 // Returns the folded T/F wff when both operands are BA constants of the
@@ -337,8 +341,8 @@ namespace bv_hooks_detail {
 template<NodeType node, typename Holds>
 tref wff_bv_cmp(const tref* ch, tref r, Holds holds) {
 	using tau = tree<node>;
-	const tau& c1 = tau::get(ch[0])[0][0];
-	const tau& c2 = tau::get(ch[0])[1][0];
+	const tau& c1 = tau::get(ch[0]).op_tree();
+	const tau& c2 = tau::get(ch[1]).op_tree();
 	if (c1.is_ba_constant() && c2.is_ba_constant()
 		&& c1.get_ba_type() > 0 && c2.get_ba_type() == c1.get_ba_type()) {
 		DBG(assert(is_bv_type_family<node>(c1.get_ba_type()));)
@@ -438,12 +442,12 @@ template<NodeType node>
 tref term_cast(tref symbol, size_t target_type_id) {
 	using tau = tree<node>;
 
-	// bf > bf_cast > bf > [operand value]
-	// symbol[0] is bf_cast, symbol[0][0] is the operand bf, symbol[0][0][0] is the value
-	const tau& operand_value = tau::get(symbol)[0][0][0];
+	// the cast, the handle of its operand and the operand's operator
+	const tau& operand = tau::get(symbol).op_tree()[0];
+	const tau& operand_value = operand.op_tree();
 
-	// Get source type from the operand's bf wrapper
-	size_t src_type_id = tau::get(symbol)[0][0].get_ba_type();
+	// Get source type from the operand's handle
+	size_t src_type_id = operand.get_ba_type();
 	if (src_type_id == 0) src_type_id = operand_value.get_ba_type();
 	if (src_type_id == 0 || target_type_id == 0) {
 		return symbol;
@@ -480,9 +484,8 @@ tref term_cast(tref symbol, size_t target_type_id) {
 		// Regular constant
 		src_value = std::get<bv>(operand_value.get_ba_constant());
 	} else if (operand_value.is(tau::bf_neg)) {
-		// Negated constant: descend through bf_neg > bf_neg_oprnd > inner value
-		// operand_value[0] is bf_neg_oprnd, operand_value[0][0] is the inner value
-		const tau& neg_inner = operand_value[0][0];
+		// Negated constant: the operator of the complement's operand
+		const tau& neg_inner = operand_value[0].op_tree();
 		if (neg_inner.is(tau::bf_t)) {
 			// ~all-ones = zero
 			return tau::_0(target_type_id);
@@ -593,7 +596,7 @@ template <NodeType node_t>
 tref simplify_bv_symbol(tref symbol) {
 	using tau = tree<node_t>;
 
-	switch (tau::get(symbol)[0].get_type()) {
+	switch (tau::get(symbol).op_nt()) {
 		case tau::bf_add: return term_add<node_t>(symbol);
 		case tau::bf_sub: return term_sub<node_t>(symbol);
 		case tau::bf_mul: return term_mul<node_t>(symbol);

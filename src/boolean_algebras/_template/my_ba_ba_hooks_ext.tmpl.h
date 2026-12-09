@@ -29,10 +29,11 @@ namespace idni::tau_lang {
 // 	using node_t = node<PackBAs...>;
 // 	using tau = tree<node_t>;
 //
-// 	// ch[0] is the bf_<op> node; [i][0] is the i-th raw operand.
+// 	// ch[0] and ch[1] are the handles of the two operands; op_tree() is
+// 	// the operator of each, a constant here.
 // 	static tref wff_lt(const tref* ch, tref r) {
-// 		const tau& l = tau::get(ch[0])[0][0];
-// 		const tau& rr = tau::get(ch[0])[1][0];
+// 		const tau& l = tau::get(ch[0]).op_tree();
+// 		const tau& rr = tau::get(ch[1]).op_tree();
 // 		if (!l.is_ba_constant() || !rr.is_ba_constant()) return nullptr;
 // 		return tau::get(/* l < rr */ true ? tau::_T() : tau::_F(), r);
 // 	}
@@ -41,8 +42,10 @@ namespace idni::tau_lang {
 // 	// core's Boolean equality rules go on, since every algebra has `=`.
 // };
 
-// Term hooks. `term_cast` retypes the constant inside a cast node; return
-// @p symbol unchanged when the operand is not a constant you can convert.
+// Term hooks. `term_cast` retypes the constant inside a cast: @p symbol is
+// the handle of the cast term, `tau::get(symbol).op_tree()` the `bf_cast` node
+// and its child the handle of the operand. Return @p symbol unchanged when the
+// operand is not a constant you can convert.
 //
 // template <typename... PackBAs>
 // struct ba_term_hooks<my_ba, node<PackBAs...>> {

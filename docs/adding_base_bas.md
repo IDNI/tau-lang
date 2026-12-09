@@ -125,8 +125,9 @@ from `ba_descriptor_named<Descriptor, BA, Node>`
 (`src/boolean_algebras/ba_descriptor_named.h`), naming the descriptor itself
 as `Descriptor`. It supplies `matches_type`, `type_tree` and `owns_type` from
 `type_name`, `is_closed` answering `true`, and `bf_constant(value)`, the
-value wrapped as a bf constant of the type (for `splitter_one` or
-`value_constant`); declare `is_closed` in the descriptor when a constant can
+value as the handle of a constant term of the type (for `splitter_one` or
+`value_constant`), built with `tau::as_bf`, which folds a syntactic `0` or
+`1` into the typed `0` or `1`; declare `is_closed` in the descriptor when a constant can
 have free symbols. The base declares no optional capability, so deriving
 from it changes no `ba_has_*` answer; keep it that way, or every algebra
 deriving from it would seem to have the capability. Inside the descriptor
@@ -325,6 +326,16 @@ both, in your own `<id>_ba_hooks_ext.tmpl.h` (see `_template/`), included from
 your descriptor header. `ba_wff_hooks` takes `wff_lt`, `wff_nlt`, `wff_lteq`,
 `wff_nlteq`, `wff_gt`, `wff_ngt`, `wff_gteq`, `wff_ngteq`, `wff_eq`, `wff_neq`;
 `ba_term_hooks` takes `term_cast`.
+
+A comparison hook `wff_lt(const tref* ch, tref r)` gets in `ch[0]` and `ch[1]`
+the handles of the two operands of the comparison being built, and in `r` the
+right sibling the node it returns must keep (`tau::get(result, r)`).
+`tau::get(ch[0]).op_tree()` is the operator of the left operand: a constant, a
+variable, `0`, `1` or a compound term. `term_cast(symbol, ba_type)` gets the
+handle of the cast term: `tau::get(symbol).op_tree()` is the `bf_cast` node and
+its only child the handle of the operand. A handle is the node that stands for
+a formula or a term, read through `op_tree()`, `op_is()` and `op()`, so a hook
+does not depend on how the tree stores it (see `src/tau_tree_shape.h`).
 
 Each returns `nullptr` to decline. **Declining is not the same as having no
 hook**: for an ordering operator core asks `pack_ba_type_has_wff_lt_hook`

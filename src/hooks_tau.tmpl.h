@@ -35,7 +35,7 @@ tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
 	//RULE(WFF_SIMPLIFY_ZERO_6, "sometimes F ::= F.")
 	// `A`, `E` alike; `-T ::= F` and `-F ::= T`.
 	if (tref c = unary_cte(ch, r,
-		!logic_operator(ch).is(tau::wff_semantic_neg))) return c;
+		op_nt(v, ch) != tau::wff_semantic_neg)) return c;
 	return tau::get_raw(v, ch, len, r);
 }
 
@@ -50,7 +50,7 @@ tref get_hook<node>::wff_binary_temporal(const node& v, const tref* ch,
 	size_t len, tref r)
 {
 	HOOK_LOGGING(log("wff_binary_temporal", v, ch, len, r);)
-	const auto nt = logic_operator(ch).get_type();
+	const auto nt = op_nt(v, ch);
 	const bool l_t = arg1(ch).is(tau::wff_t), l_f = arg1(ch).is(tau::wff_f);
 	const bool r_t = arg2(ch).is(tau::wff_t), r_f = arg2(ch).is(tau::wff_f);
 	auto rhs = [&]() { return tau::get(arg2_fm(ch).get(), r); };
@@ -105,22 +105,22 @@ tref get_hook<node>::imply(const tree<node>& ante, const tree<node>& cons,
 	tref r)
 {
 	//RULE(WFF_IMPLY_SIMPLIFY_0, "F -> $X ::= T.")
-	if (ante[0].is(tau::wff_f)) {
+	if (ante.op_is(tau::wff_f)) {
 		HOOK_LOGGING(applied("F -> $X ::= T.");)
 		return bare_wff_T<node>(r);
 	}
 	//RULE(WFF_IMPLY_SIMPLIFY_1, "T -> $X ::= $X.")
-	if (ante[0].is(tau::wff_t)) {
+	if (ante.op_is(tau::wff_t)) {
 		HOOK_LOGGING(applied("T -> $X ::= $X.");)
 		return tau::get(cons.get(), r);
 	}
 	//RULE(WFF_IMPLY_SIMPLIFY_2, "$X -> F ::= ! $X.")
-	if (cons[0].is(tau::wff_f)) {
+	if (cons.op_is(tau::wff_f)) {
 		HOOK_LOGGING(applied("$X -> F ::= ! $X.");)
 		return tau::get(tau::build_wff_neg(ante.get()), r);
 	}
 	//RULE(WFF_IMPLY_SIMPLIFY_3, "$X -> T ::= T.")
-	if (cons[0].is(tau::wff_t)) {
+	if (cons.op_is(tau::wff_t)) {
 		HOOK_LOGGING(applied("$X -> T ::= T.");)
 		return bare_wff_T<node>(r);
 	}
@@ -183,13 +183,13 @@ tref get_hook<node>::wff_equiv([[maybe_unused]] const node& v, const tref* ch,
 		return bare_wff_T<node>(r);
 	}
 	//RULE(WFF_EQUIV_SIMPLIFY_5, "$X <-> ! $X ::= F.")
-	if (auto negated = tt(arg2_fm(ch)) | tau::wff_neg | tau::wff;
+	if (auto negated = tt(arg2_fm(ch)) | tt::op_of(tau::wff_neg) | tt::wff_child;
 		negated && tau::get(negated.value()) == arg1_fm(ch)) {
 		HOOK_LOGGING(applied("$X <-> ! $X ::= F.");)
 		return bare_wff_F<node>(r);
 	}
 	//RULE(WFF_EQUIV_SIMPLIFY_6, "! $X <-> $X ::= F.")
-	if (auto negated = tt(arg1_fm(ch)) | tau::wff_neg | tau::wff;
+	if (auto negated = tt(arg1_fm(ch)) | tt::op_of(tau::wff_neg) | tt::wff_child;
 		negated && tau::get(negated.value()) == arg2_fm(ch)) {
 		HOOK_LOGGING(applied("! $X <-> $X ::= F.");)
 		return bare_wff_F<node>(r);
@@ -350,7 +350,7 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 	}
 	// The owning BA may define the operator differently
 	const size_t cmp_ba = comparison_ba_type<node>(arg1_fm(ch), arg2_fm(ch));
-	if (auto hook_r = try_wff_order<op, node>(ch, r, cmp_ba)) {
+	if (auto hook_r = try_wff_order<op, node>(operands(ch).data(), r, cmp_ba)) {
 		HOOK_LOGGING(applied("Using the BA's own definition for "
 			+ std::string(R.sym) + ".");)
 		return *hook_r;
