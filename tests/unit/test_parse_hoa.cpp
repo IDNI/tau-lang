@@ -430,6 +430,72 @@ TEST_SUITE("ltlsynt strategy check") {
 		CHECK_FALSE(marks.value());
 	}
 
+	// The check reads the graph Tau runs: the transitions hoa_scan::scan
+	// keeps, which parse_hoa gives the interpreter. Spot reads some valid
+	// HOA differently.
+	TEST_CASE("the check uses the transitions the Tau scanner kept" * doctest::skip(!ltlsynt_available())) {
+		const std::string head = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 1 \"p0\"\nAcceptance: 0 t\n--BODY--\nState: 0\n";
+		SUBCASE("an edge between comment delimiters") {
+			// Spot skips the comment; Tau keeps both edges and can
+			// keep p0 false for ever
+			const auto commented = head + "[0] 0\n/*\n[!0] 0\n*/\n--END--\n";
+			auto graph = parse_hoa(commented);
+			REQUIRE(graph.has_value());
+			REQUIRE(graph.value().edges[0].size() == 2);
+			auto good = strategy_satisfies("G p0", commented, 60);
+			REQUIRE(good.has_value());
+			CHECK_FALSE(good.value());
+		}
+		SUBCASE("an indented edge") {
+			// an edge for Spot, a skipped line for Tau
+			const auto indent = head + "[0] 0\n [!0] 0\n--END--\n";
+			auto graph = parse_hoa(indent);
+			REQUIRE(graph.has_value());
+			REQUIRE(graph.value().edges[0].size() == 1);
+			auto total = strategy_answers_every_input(indent, {}, 60);
+			REQUIRE(total.has_value());
+			CHECK_FALSE(total.value());
+		}
+		SUBCASE("an empty guard") {
+			// true for Tau, a malformed label for Spot
+			const auto empty_guard = head + "[ ] 0\n--END--\n";
+			auto unconstrained = strategy_satisfies("G p0", empty_guard, 60);
+			REQUIRE(unconstrained.has_value());
+			CHECK_FALSE(unconstrained.value());
+		}
+	}
+
+	TEST_CASE("projection preserves the graph when the output list is absent or wrapped" * doctest::skip(!ltlsynt_available())) {
+		const std::string head = "HOA: v1\r\nStates: 1\r\nStart: 0\r\n";
+		SUBCASE("an indented header after a wrapped AP item") {
+			// the renaming took ` Acceptance: 0 t` into the AP item and
+			// dropped it, and Spot refused the text
+			const auto wrapped = head + "AP: 2 \"i\"\r\n \"o\"\r\n Acceptance: 0 t\r\n"
+				"--BODY--\r\nState: 0\r\n[0&1] 0\r\n[!0&!1] 0\r\n--END--\r\n";
+			auto ok = strategy_answers_every_input(wrapped, { "o" }, 60);
+			REQUIRE(ok.has_value());
+			CHECK(ok.value());
+		}
+		SUBCASE("no AP item and an output name longer than an argument") {
+			// every requested output was projected, in one argument
+			// above MAX_ARG_STRLEN on Linux
+			const auto no_aps = head + "Acceptance: 0 t\n--BODY--\nState: 0\n[t] 0\n--END--\n";
+			auto absent = strategy_answers_every_input(no_aps, { std::string(160000, 'o') }, 60);
+			REQUIRE(absent.has_value());
+			CHECK(absent.value());
+		}
+		SUBCASE("duplicate AP names") {
+			// Renaming must never turn two references to the same
+			// proposition into independent variables. Duplicate
+			// declarations are invalid HOA.
+			const auto duplicate = head + "AP: 2 \"o\" \"o\"\nAcceptance: 0 t\n"
+				"--BODY--\nState: 0\n[0&!1] 0\n--END--\n";
+			auto duplicated = strategy_answers_every_input(duplicate, { "o" }, 60);
+			CHECK_FALSE(duplicated.has_value());
+		}
+	}
+
 	// For this formula the default construction of Spot 2.16 answers
 	// REALIZABLE with a strategy that keeps b false and leaves a and c
 	// free, whose run !a !b !c for ever violates it; Spot 2.16.3 gives a
