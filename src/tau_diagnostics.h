@@ -5,8 +5,10 @@
 
 #include "utility/diagnostics.h"
 #include "parser_strings.h"
+#include <algorithm>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -289,6 +291,55 @@ inline std::string truncate_for_message(std::string_view v,
 	for (char c : v) s += (c == '\n' || c == '\r') ? ' ' : c;
 	if (s.size() > max_len) s = s.substr(0, max_len) + "...";
 	return s;
+}
+
+/// @brief Turns each error of @p rep tagged @p c into a warning; its
+/// message, attrs and place in the tree stay, and so do the other errors.
+///
+/// A failure whose report holds a refutation (code::unsat) that did not
+/// decide it, as a search that found no model before a budget stopped it,
+/// passes it on as a warning: no error of its report then reads as one.
+/// The report is rebuilt node by node, as the parser's report has no way
+/// to change one tag in place. Call it on a report with no open scope.
+/// @param rep The report.
+/// @param c The code of the errors to demote.
+inline void demote_errors_with_code(report& rep, code c) {
+	const auto& nodes = rep.nodes();
+	if (std::ranges::none_of(nodes, [c](const auto& n) {
+		return n.tag == c; })) return;
+	report out;
+	// a key of rep in out: a static one is shared, a dynamic one is
+	// interned again
+	auto key_of = [&](idni::int_t k) {
+		return k < 0 ? out.intern_dynamic(rep.str(k)) : k;
+	};
+	const auto& attrs = rep.attrs();
+	// the nodes of rep that are open in out: a node's parent comes before
+	// it, and its subtree right after it
+	std::vector<int32_t> open;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		while (!open.empty() && open.back() != n.parent)
+			out.pop_node(), open.pop_back();
+		std::vector<diag::attr_in> extra;
+		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
+			const attr& at = attrs[a];
+			if (idni::parser_strings::is_text_label(at.key))
+				extra.emplace_back(at.key, rep.str(
+					static_cast<idni::int_t>(at.value)));
+			else {
+				diag::attr_in in(at);
+				in.key = key_of(at.key);
+				extra.push_back(in);
+			}
+		}
+		out.push_node(n.tag == c ? code::warning : n.tag, key_of(n.key),
+			n.value, extra);
+		out.nodes().back().printed = n.printed;
+		open.push_back(static_cast<int32_t>(i));
+	}
+	while (!open.empty()) out.pop_node(), open.pop_back();
+	rep = std::move(out);
 }
 
 /// @brief Appends the report of a candidate that lost a search to @p r,
