@@ -1883,8 +1883,9 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	DBG(assert(!tau::get(aw).find_top(is<node, tau::constraint>));)
 
 	// The time points below are sums of the time points of the spec; the
-	// run goes up to flag_boundary, which bounds them all but the steps of
-	// the last loop, so checking it checks them.
+	// run goes up to flag_boundary, which bounds them all but the steps the
+	// search for the forcing step tries, so checking it checks them. Those
+	// steps stop at the last time point.
 	const int64_t after_inits =
 		int64_t{ get_max_initial<node>(io_vars) } + 1;
 	const int64_t boundary = std::max(int64_t{ time_point } + after_inits,
@@ -1927,7 +1928,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	// run[0] is the initial run and run[k] the always part at step s+k-1.
 	trefs run{ initial_run };
 	auto extend_run = [&](result<tref>& into, int_t i) {
-		while ((int_t)run.size() <= i - s + 1) {
+		while (int64_t(run.size()) <= int64_t{ i } - s + 1) {
 			auto step = into.merge_take(fm_at_time_point<node>(aw, io_vars,
 						s + (int_t)run.size() - 1));
 			if (!step) return false;
@@ -1945,7 +1946,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		result<tref> rr;
 		const int_t last = std::max(i, last_fixed_step);
 		if (!extend_run(rr, last)) return rr;
-		trefs goal(run.begin(), run.begin() + (last - s + 2));
+		trefs goal(run.begin(), run.begin() + (int64_t{ last } - s + 2));
 		auto st_step = rr.merge_take(
 			fm_at_time_point<node>(st_flags, st_io_vars, i));
 		if (!st_step) return rr;
@@ -2103,6 +2104,13 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		r.merge(std::move(res));
 		return v;
 	};
+	// i + d, or the last time point when the sum is past it: a step the
+	// search tries past the last time point stands at the last one, where
+	// the sum would wrap around to a negative time point.
+	auto up_to_the_last = [](int_t i, int64_t d) {
+		return static_cast<int_t>(std::min(int64_t{ i } + d,
+							last_time_point));
+	};
 	// The guess: the anchor plus the first k for which the run reaches
 	// chi_k (it reaches the last one, chi_inf); without an answer, the
 	// step after s.
@@ -2134,7 +2142,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 			else (*reached ? k_hi : k_lo) = k;
 		}
 		if (ok && k_hi - k_lo <= 1) guess = std::max(guess,
-			std::max(point_after_inits, time_point) + k_hi);
+			up_to_the_last(std::max(point_after_inits, time_point),
+									k_hi));
 	}
 	LOG_DEBUG << "First step to try: " << guess - time_point;
 	// The flags cannot be forced down by lo, and can by hi when hi > lo.
@@ -2153,16 +2162,18 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		TAU_TRY(tref res, raise_by(guess));
 		if (!tau::get(res).equals_F()) return found(res);
 		lo = guess;
-		// up from it until a step is forced
-		for (int_t d = 1; !step_by_step && hi < 0; d *= 2) {
+		// up from it until a step is forced, or the last time point fails
+		for (int64_t d = 1; !step_by_step && hi < 0
+					&& lo != last_time_point; d *= 2) {
 			if (!budget_left()) return stopped();
-			step_by_step = !narrow(guess + d);
+			step_by_step = !narrow(up_to_the_last(guess, d));
 		}
 	} else if (!step_by_step) {
 		// forced by guess - 1: down from it until a step fails
-		for (int_t d = 2; !step_by_step && hi - lo > 1; d *= 2) {
+		for (int64_t d = 2; !step_by_step && hi - lo > 1; d *= 2) {
 			if (!budget_left()) return stopped();
-			const int_t i = std::max(lo + 1, guess - d);
+			const int_t i = static_cast<int_t>(std::max(
+				int64_t{ lo } + 1, int64_t{ guess } - d));
 			step_by_step = !narrow(i);
 			if (lo == i) break;
 		}
@@ -2172,12 +2183,14 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		step_by_step = !narrow(lo + (hi - lo) / 2);
 	}
 	// every step up to lo fails: try each later one in turn (once the
-	// search above found hi, that is hi itself)
-	for (int_t i = lo + 1; true; ++i) {
+	// search above found hi, that is hi itself), up to the last time point
+	for (int_t i = lo; i != last_time_point;) {
 		if (!budget_left()) return stopped();
-		TAU_TRY(tref res, raise_by(i));
+		TAU_TRY(tref res, raise_by(++i));
 		if (!tau::get(res).equals_F()) return found(res);
 	}
+	return r.with_error(code::unsupported_operation,
+		no_time_point(last_time_point + 1));
 }
 
 /** @internal @copydoc transform_to_execution @endinternal */
