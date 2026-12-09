@@ -134,30 +134,30 @@ TEST_SUITE("accessors") {
 		const tau& t = tau::get(h);
 		CHECK( t.is_wff() );
 		CHECK( !t.is_bf() );
-		CHECK( t.op_is(tau::wff_and) );
-		CHECK( t.op_nt() == tau::wff_and );
+		CHECK( t.is(tau::wff_and) );
+		CHECK( t.get_type() == tau::wff_and );
 		CHECK( t.handle_type() == 0 );
-		const tau& eq = t.op_tree()[0];
+		const tau& eq = t[0];
 		CHECK( eq.is_wff() );
-		CHECK( eq.op_is(tau::bf_eq) );
-		const tau& x = eq.op_tree()[0];
+		CHECK( eq.is(tau::bf_eq) );
+		const tau& x = eq[0];
 		CHECK( x.is_bf() );
-		CHECK( x.op_is(tau::variable) );
-		CHECK( tau::get(tau::as_wff(t.op())) == t );
-		CHECK( tau::get(tau::as_bf(x.op())) == x );
+		CHECK( x.is(tau::variable) );
+		CHECK( tau::get(tau::as_wff(t.get())) == t );
+		CHECK( tau::get(tau::as_bf(x.get())) == x );
 		CHECK( is_wff<node_t>(h) );
-		CHECK( op_is<node_t>(h, tau::wff_and) );
-		CHECK( op_is<node_t, tau::wff_and>(h) );
-		CHECK( op_is<node_t>(tau::wff_and)(h) );
+		CHECK( is<node_t>(h, tau::wff_and) );
+		CHECK( is<node_t, tau::wff_and>(h) );
+		CHECK( is<node_t>(tau::wff_and)(h) );
 	}
 
 	TEST_CASE("a term handle and its type") {
 		tref h = parse_bf_or_fail("x:sbf & y");
 		const tau& t = tau::get(h);
 		CHECK( t.is_bf() );
-		CHECK( t.op_is(tau::bf_and) );
+		CHECK( t.is(tau::bf_and) );
 		CHECK( t.handle_type() == sbf_type_id<node_t>() );
-		CHECK( tau::get(tau::as_bf(t.op(), sbf_type_id<node_t>())) == t );
+		CHECK( tau::get(tau::as_bf(t.get(), sbf_type_id<node_t>())) == t );
 	}
 
 	TEST_CASE("an operator built bare and finished") {
@@ -175,12 +175,12 @@ TEST_SUITE("traverser") {
 		tref h = parse_wff_or_fail("ex x x = y && fex z z x = 0");
 		CHECK( (tt(h) | tt::op_of(tau::wff_ex)) );
 		CHECK( !(tt(h) | tt::op_of(tau::wff_and)) );
-		CHECK( (tt(h) | tt::op | tt::second | tt::op_of(tau::wff_and)) );
-		tref eq = tt(h) | tt::op | tt::second | tt::op | tt::first
+		CHECK( (tt(h) | tt::second | tt::op_of(tau::wff_and)) );
+		tref eq = tt(h) | tt::second | tt::first
 			| tt::ref;
 		REQUIRE( eq );
 		CHECK( (tt(eq) | tt::op_of(tau::bf_eq) | tt::bf_child) );
-		CHECK( (tt(eq) | tt::op | tt::bf_children).size() == 2 );
+		CHECK( (tt(eq) | tt::bf_children).size() == 2 );
 	}
 
 	TEST_CASE("term handles never include a bound variable") {
@@ -188,12 +188,12 @@ TEST_SUITE("traverser") {
 		const trefs top = select_top_bf<node_t>(h);
 		// x, y, the fex term and 0, in tree order
 		REQUIRE( top.size() == 4 );
-		CHECK( tau::get(top[0]).op_is(tau::variable) );
-		CHECK( tau::get(top[2]).op_is(tau::bf_fex) );
+		CHECK( tau::get(top[0]).is(tau::variable) );
+		CHECK( tau::get(top[2]).is(tau::bf_fex) );
 		CHECK( tau::get(top[3]).equals_0() );
 		const trefs all = select_all_bf<node_t>(h);
 		size_t vars = 0;
-		for (tref t : all) if (tau::get(t).op_is(tau::variable)) ++vars;
+		for (tref t : all) if (tau::get(t).is(tau::variable)) ++vars;
 		// the uses of x, y and z
 		CHECK( vars == 3 );
 		for (tref t : all) CHECK( tau::get(t).is_bf() );
@@ -230,9 +230,9 @@ TEST_SUITE("core") {
 
 	TEST_CASE("a root that is a quantifier or a variable") {
 		tref q = parse_wff_or_fail("all x ex y x = y");
-		CHECK( tau::get(q).op_is(tau::wff_all) );
+		CHECK( tau::get(q).is(tau::wff_all) );
 		tref x = parse_bf_or_fail("x");
-		CHECK( tau::get(x).op_is(tau::variable) );
+		CHECK( tau::get(x).is(tau::variable) );
 		CHECK( tau::get(x).get_ba_type() != 0 );
 	}
 }
@@ -244,7 +244,7 @@ TEST_SUITE("hooks") {
 		CHECK( tau::get(z).equals_0() );
 		CHECK( tau::get(z).get_ba_type() == sbf_type_id<node_t>() );
 		tref o = parse_bf_or_fail("{1}:sbf & x");
-		CHECK( tau::get(o).op_is(tau::variable) );
+		CHECK( tau::get(o).is(tau::variable) );
 		tref d = parse_bf_or_fail("x:sbf | x'");
 		CHECK( tau::get(d).equals_1() );
 		CHECK( tau::get(d).get_ba_type() == sbf_type_id<node_t>() );
@@ -252,10 +252,10 @@ TEST_SUITE("hooks") {
 
 	TEST_CASE("a rule that returns an operand keeps the right sibling") {
 		tref h = parse_wff_or_fail("(T && x = 0) || y = 0");
-		CHECK( tau::get(h).op_is(tau::wff_or) );
-		CHECK( tau::get(h).op_tree().children_size() == 2 );
-		CHECK( tau::get(h).op_tree()[0].op_is(tau::bf_eq) );
-		CHECK( tau::get(h).op_tree()[1].op_is(tau::bf_eq) );
+		CHECK( tau::get(h).is(tau::wff_or) );
+		CHECK( tau::get(h).children_size() == 2 );
+		CHECK( tau::get(h)[0].is(tau::bf_eq) );
+		CHECK( tau::get(h)[1].is(tau::bf_eq) );
 	}
 }
 
@@ -266,8 +266,8 @@ TEST_SUITE("boolean skeleton") {
 		tref x = parse_bf_or_fail("x");
 		tref r = replace_boolean<node_t>(t, x,
 			tau::_1(tau::get(x).get_ba_type()));
-		CHECK( tau::get(r).op_is(tau::bf_fex) );
-		CHECK( tau::get(r).op_tree()[0].is(tau::variable) );
+		CHECK( tau::get(r).is(tau::bf_fex) );
+		CHECK( tau::get(r)[0].is(tau::variable) );
 	}
 }
 
@@ -285,8 +285,8 @@ TEST_SUITE("sibling") {
 			ab = tau::build_wff_and(a, b);
 			ca = tau::build_wff_and(c, a);
 		}
-		tref first = tau::get(ab).op_tree().first();
-		tref second = tau::get(ca).op_tree().second();
+		tref first = tau::get(ab).first();
+		tref second = tau::get(ca).second();
 		REQUIRE( tau::get(first).right_sibling() != nullptr );
 		REQUIRE( tau::get(second).right_sibling() == nullptr );
 		subtree_map<node_t, int> m;
@@ -312,9 +312,9 @@ TEST_SUITE("sibling") {
 		tref r = rewriter::replace<node_t>(fm, changes);
 		auto equal_sides = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is_wff() && t.op_is(tau::bf_eq)
-				&& tau::subtree_equals(t.op_tree().first(),
-					t.op_tree().second());
+			return t.is_wff() && t.is(tau::bf_eq)
+				&& tau::subtree_equals(t.first(),
+					t.second());
 		};
 		CHECK( tau::get(r).find_top(equal_sides) != nullptr );
 		CHECK( tau::get(r).find_top([&](tref n) {

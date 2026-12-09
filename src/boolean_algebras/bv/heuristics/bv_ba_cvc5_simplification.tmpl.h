@@ -64,7 +64,7 @@ tref cvc5_tree_to_tau_tree(bv n,
 			// node to stand for it, so it declines (nullptr).
 			if (n.getNumChildren() != 1) return nullptr;
 			auto var_list = rec(n[0]);
-			return var_list != nullptr ? tau::op(var_list) : nullptr; // Unable to transform to tau (returning null)
+			return var_list != nullptr ? var_list : nullptr; // Unable to transform to tau (returning null)
 		}
 		case Kind::VARIABLE:
 			return get_var(n);

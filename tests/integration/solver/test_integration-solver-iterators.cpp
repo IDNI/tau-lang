@@ -425,7 +425,7 @@ TEST_SUITE("find_solution and solve_system edges") {
 				tau::_1(sbf_type_id<node_t>()),
 				tau::_0(sbf_type_id<node_t>()) }));
 		}
-		REQUIRE( tau::get(eq).op_is(tau::bf_eq) );
+		REQUIRE( tau::get(eq).is(tau::bf_eq) );
 		auto s = find_solution<node_t>(eq);
 		REQUIRE( s.has_value() );
 		CHECK( !s.value().has_value() );
@@ -483,7 +483,7 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 	static tref constant_a() {
 		tref eq = get_nso_rr<node_t>(tau::get("x : sbf = {a}:sbf.")
 			.value_or(nullptr)).value().main->get();
-		tref c = tau::get(eq).find_top(op_is<node_t, tau::ba_constant>);
+		tref c = tau::get(eq).find_top(is<node_t, tau::ba_constant>);
 		REQUIRE( c != nullptr );
 		return reduced(c);
 	}

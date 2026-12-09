@@ -501,11 +501,6 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			// structurally equal
 			tref raw = thiz;
 			if (in_typed) thiz = infer_for_match(thiz);
-			// strip bf of variables so we match also quantifiers
-			if (is_bf<node>(thiz)
-				&& op_is<node, tau::variable>(thiz))
-				thiz = tau::op(thiz), with = tau::op(with),
-				raw = tau::op(raw);
 			auto add_change = [&](tref key, tref val) {
 				if (!changes.emplace(key, val).second) {
 					print_error(code::invalid_argument,
@@ -627,7 +622,7 @@ tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
 	for (size_t g = 2; g < t.children_size(); ++g) {
 		const trefs pairs = tau::get(t.child(g)).get_children();
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2)
-			if (!tau::get(pairs[i]).op_is(tau::variable))
+			if (!tau::get(pairs[i]).is(tau::variable))
 				return invalid_argument();
 	}
 	return subst_cmd(n);
@@ -1330,8 +1325,8 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	// sit on its first operand, not at the root.
 	if (tau::get(value).find_top([](tref x) {
 		const auto& v = tau::get(x);
-		return v.op_is(tau::wff_semantic_neg)
-			&& tau::get(v.op_tree().first()).op_is(tau::wff_semantic_neg);
+		return v.is(tau::wff_semantic_neg)
+			&& tau::get(v.first()).is(tau::wff_semantic_neg);
 	})) {
 		print_error(code::invalid_argument, "solve read `--` as two "
 			"semantic negations of its formula; put the formula in "

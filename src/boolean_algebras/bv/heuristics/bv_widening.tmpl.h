@@ -34,9 +34,9 @@ namespace idni::tau_lang {
  * fallthrough already returns (and `term_shl` folds `X << 0` to `X` at
  * construction anyway, in bv_ba_hooks.tmpl.h).
  *
- * `op` is the `bf_shl` operator of a term handle (`n.op_tree()`). Its
+ * `op` is the `bf_shl` operator of a term handle (`n`). Its
  * second child (`op[1]`) is the handle of the shift-amount operand, and
- * `op[1].op_tree()` the actual leaf/operator -- the access `term_shl` uses
+ * `op[1]` the actual leaf/operator -- the access `term_shl` uses
  * to read its operands.
  *
  * @tparam node Tree node type.
@@ -52,7 +52,7 @@ result<size_t> bf_shl_shift_amount(const tree<node>& op) {
 	using tau = tree<node>;
 	result<size_t> r;
 
-	const tau& amount = op[1].op_tree();
+	const tau& amount = op[1];
 	const size_t amount_type = amount.get_ba_type();
 	const bool typed_bv = amount_type > 0
 		&& is_bv_type_family<node>(amount_type);
@@ -95,7 +95,7 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 	// The operator of the handle (bf_add/bf_mul/.../variable/ba_constant/
 	// ...); each operand of a binary/unary op is itself a handle, so
 	// recursion is over `op.child(i)`.
-	const tau& op = n.op_tree();
+	const tau& op = n;
 
 	auto rec = [&](size_t i) -> result<size_t> {
 		return needed_width<node>(op.child(i), base_w, maxW);
@@ -236,7 +236,7 @@ tref widen_term(tref bf_node, size_t base_w, size_t W) {
 	using tau = tree<node>;
 
 	if (W == base_w) return bf_node;
-	const tau& op = tau::get(bf_node).op_tree();
+	const tau& op = tau::get(bf_node);
 	const size_t wide_tid = bv_type_id<node>(W);
 	switch (op.value.nt) {
 	// Leaves and user-cast boundaries: wrap the *whole* incoming bf_node
@@ -294,7 +294,7 @@ bool is_bare_storage_side(tref side) {
 
 	tref cur = side;
 	for (;;) {
-		const tau& op = tau::get(cur).op_tree();
+		const tau& op = tau::get(cur);
 		if (op.value.nt != tau::bf_parenthesis)
 			return op.value.nt == tau::variable;
 		cur = op.child(0);
@@ -322,7 +322,7 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
 
 	tref operand = cast_op.child(0);
 	size_t t = tau::get(operand).get_ba_type();
-	if (t == 0) t = tau::get(operand).op_tree().get_ba_type();
+	if (t == 0) t = tau::get(operand).get_ba_type();
 	if (t == 0 || !is_bv_type_family<node>(t)) { result<size_t> r; return r.with_value(0); }
 	return get_bv_width<node>(t);
 }
@@ -445,7 +445,7 @@ result<bool> is_side_saturated_at(tref side, size_t W, bool& saw_widening_cast) 
 	using tau = tree<node>;
 	result<bool> r;
 
-	const tau& op = tau::get(side).op_tree();
+	const tau& op = tau::get(side);
 	switch (op.value.nt) {
 	case tau::bf_parenthesis:
 		return is_side_saturated_at<node>(op.child(0), W,

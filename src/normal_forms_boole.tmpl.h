@@ -112,10 +112,10 @@ result<tref> rec_term_boole_decomposition_step(tref term, const trefs& vars, con
 		return r.with_value(term);
 	}
 	DBG(assert(tau::get(vars[idx]).is(tau::variable) || tau::get(vars[idx]).is(tau::bf_ref));)
-	tref p1 = tau::get(term).replace(vars[idx], tau::_1_trimmed(find_ba_type<node>(vars[idx])));
+	tref p1 = tau::get(term).replace(vars[idx], tau::_1(find_ba_type<node>(vars[idx])));
 	// Ensure early detection of F
 	p1 = syntactic_path_simplification_unsat_on_unchanged_negations<node>(p1);
-	tref p2 = tau::get(term).replace(vars[idx], tau::_0_trimmed(find_ba_type<node>(vars[idx])));
+	tref p2 = tau::get(term).replace(vars[idx], tau::_0(find_ba_type<node>(vars[idx])));
 	// Ensure early detection of F
 	p2 = syntactic_path_simplification_unsat_on_unchanged_negations<node>(p2);
 	// free_funcs has to be forwarded: without it every leaf of the recursion
@@ -349,11 +349,11 @@ result<tref> boole_decompose_equation_terms(tref fm) {
 	result<tref> r;
 	auto simp_eqs = [&r](tref n) {
 		const auto& t = tau::get(n);
-		const bool eq = t.op_is(tau::bf_eq);
-		if (!eq && !t.op_is(tau::bf_neq)) return n;
+		const bool eq = t.is(tau::bf_eq);
+		if (!eq && !t.is(tau::bf_neq)) return n;
 		if (t.equals_T() || t.equals_F()) return n;
-		tref c1 = t.op_tree().first();
-		tref c2 = t.op_tree().second();
+		tref c1 = t.first();
+		tref c2 = t.second();
 		auto d1 = r.merge_take(term_boole_decomposition<node>(c1));
 		auto d2 = r.merge_take(term_boole_decomposition<node>(c2));
 		return eq ? tau::build_bf_eq(d1.value_or(c1), d2.value_or(c2))
@@ -497,7 +497,7 @@ bool temporal_layer_left_as_written(tref fm) {
 	auto is_ltl_op_node = [](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is_wff()) return false;
-		auto nt = t.op_tree().value.nt;
+		auto nt = t.value.nt;
 		return nt == tau::wff_until
 		    || nt == tau::wff_release || nt == tau::wff_weak_until
 		    || nt == tau::wff_since || nt == tau::wff_trigger
@@ -514,9 +514,9 @@ bool temporal_layer_left_as_written(tref fm) {
 	// lookbacks one start (README "Lookback initialization").
 	auto nested = [](tref n) {
 		const auto& t = tau::get(n);
-		if (!t.op_is(tau::wff_always)
-			&& !t.op_is(tau::wff_sometimes)) return false;
-		return tau::get(t.op_tree().first()).find_top(
+		if (!t.is(tau::wff_always)
+			&& !t.is(tau::wff_sometimes)) return false;
+		return tau::get(t.first()).find_top(
 			is_temporal_quantifier<node>) != nullptr;
 	};
 	if (!tau::get(fm).find_top(nested)) return false;
@@ -543,11 +543,11 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		return r.merge_take(term_boole_normal_form<node>(arg)).value_or(arg);
 	};
 	auto st_aw = [](tref n) {
-		return op_is<node>(n, tau::wff_sometimes)
-			|| op_is<node>(n, tau::wff_always);
+		return is<node>(n, tau::wff_sometimes)
+			|| is<node>(n, tau::wff_always);
 	};
 	auto rm_temp_quant = [&st_aw](tref n) {
-		if (st_aw(n)) return tau::trim(tau::op(n));
+		if (st_aw(n)) return tau::trim(n);
 		return n;
 	};
 	if (temporal_layer_left_as_written<node>(fm)) {
@@ -594,13 +594,13 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 						always_part = tau::build_wff_and(
 							always_part, rm_temp_quant(conj));
 					// TODO: always conjunction is inefficient
-					else if (!op_is<node>(conj, tau::wff_sometimes))
+					else if (!is<node>(conj, tau::wff_sometimes))
 						always_part = always_conjunction<node>(
 							always_part, conj);
 					else staying = tau::build_wff_and(
 						staying,
 						tau::build_wff_sometimes(
-							norm(tau::trim(tau::op(conj)))));
+							norm(tau::trim(conj))));
 				}
 				always_part = tau::build_wff_always(norm(always_part));
 				clause = tau::build_wff_and(always_part, staying);

@@ -119,7 +119,6 @@ tref canonize(tref t) {
 	// cast as "(bv[0]) x" instead of what the user wrote.
 	if (tau::get(t).is(tau::bf_cast)) return t;
 	tref new_t = untype<node>(t);
-	if (tau::get(new_t).is_bf()) new_t = tau::op(new_t);
 	if (auto var_name = tt(new_t) | tau::io_var | tau::var_name | tt::ref; var_name)
 		new_t = tau::get(tau::variable, tau::get(tau::io_var, { var_name }));
 	return new_t;
@@ -786,7 +785,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				: body;
 
 	// Add new function definition to available definitions
-	auto sig = get_function_signature<node>(tau::trim(tau::op(new_head)));
+	auto sig = get_function_signature<node>(tau::trim(new_head));
 	function_symbols.insert_or_assign(sig, type);
 	return tau::get(tau::rec_relation, { new_head, new_body });
 }

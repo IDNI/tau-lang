@@ -382,7 +382,7 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		using tau = tree<node_t>;
 		failing_constant k;
 		use_hooks_guard<node_t> hooks_on(true);
-		tref c = tau::finish_bf(tau::get(k.constant_bf).op());
+		tref c = tau::finish_bf(k.constant_bf);
 		CHECK(!tau::get(c).equals_0());
 		CHECK(!tau::get(c).equals_1());
 	}

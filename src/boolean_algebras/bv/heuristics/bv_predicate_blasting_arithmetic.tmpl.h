@@ -174,10 +174,10 @@ result<tref> bvmul(tref multiplicand, tref multiplier, tref product, trefs& aux)
 
 	result<tref> r;
 	// zero multiplier (the hooks normalize zero constants to bf_f)
-	if (tau::get(tau::op(multiplier)).is(tau::bf_f))
+	if (tau::get(multiplier).is(tau::bf_f))
 		return r.with_value(tau::build_bf_eq_0(product));
-	if (!tau::get(tau::op(multiplier)).is_ba_constant()
-		|| !is_bv_constant<node>(tau::op(multiplier))) {
+	if (!tau::get(multiplier).is_ba_constant()
+		|| !is_bv_constant<node>(multiplier)) {
 		LOG_DEBUG << "Multiplier is not a bv constant, bvmul declined: "
 			<< LOG_FM(multiplier);
 		return r.with_value(nullptr);
@@ -187,7 +187,7 @@ result<tref> bvmul(tref multiplicand, tref multiplier, tref product, trefs& aux)
 
 	// set bit positions of the multiplier (position 0 = least significant)
 	auto cte = std::get<bv>(
-		tau::get(tau::op(multiplier)).get_ba_constant());
+		tau::get(multiplier).get_ba_constant());
 	if (!cte.isBitVectorValue()) return r.with_value(nullptr);
 	const std::string bv_str = cte.getBitVectorValue();
 	std::vector<size_t> bits;
@@ -289,8 +289,8 @@ static result<tref> bv_euclidean_constraints(tref dividend, tref divisor,
 	LOG_TRACE << "bv_euclidean_constraints/divisor: " << LOG_FM(divisor);
 
 	result<tref> r;
-	if (!tau::get(tau::op(divisor)).is_ba_constant()
-		|| !is_bv_constant<node>(tau::op(divisor))) {
+	if (!tau::get(divisor).is_ba_constant()
+		|| !is_bv_constant<node>(divisor)) {
 		LOG_DEBUG << "Divisor is not a bv constant, division/modulo "
 			"declined: " << LOG_FM(divisor);
 		return r.with_value(nullptr);
@@ -299,7 +299,7 @@ static result<tref> bv_euclidean_constraints(tref dividend, tref divisor,
 	// the quotient bound below is computed with 64 bit arithmetic
 	if (bitwidth > 64) return r.with_value(nullptr);
 	TAU_TRY(auto divisor_value,
-		get_bv_constant_value<node>(tau::op(divisor)));
+		get_bv_constant_value<node>(divisor));
 	// division by zero falls back to the solver semantics
 	if (!divisor_value || *divisor_value == 0) return r.with_value(nullptr);
 

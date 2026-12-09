@@ -80,8 +80,8 @@ tref bv_case_split_quantifiers(tref formula) {
 	auto step = [&](tref n) -> tref {
 		if (!is_child_quantifier<node>(n)) return n;
 		const tau& t = tau::get(n);
-		const tref var = t.op_tree().first();
-		const tref scope = t.op_tree().second();
+		const tref var = t.first();
+		const tref scope = t.second();
 		const size_t vtype = tau::get(var).get_ba_type();
 		if (vtype == 0 || !is_bv_type_family<node>(vtype)) return n;
 		auto width_r = get_bv_width<node>(vtype);
@@ -94,7 +94,7 @@ tref bv_case_split_quantifiers(tref formula) {
 		// whose other side is a value of the same type: a constant, or the
 		// typed `0` or `1` normalization leaves in its place (typed_values).
 		// BA constants are opaque and not descended into.
-		const bool is_ex = t.op_is(tau::wff_ex);
+		const bool is_ex = t.is(tau::wff_ex);
 		// The typed `0` and `1` count as tested values only for an
 		// existential wider than one bit, the output a dispatch compares with
 		// them (GitHub #203). Accepted for a universal or a one-bit flag, they
@@ -118,10 +118,10 @@ tref bv_case_split_quantifiers(tref formula) {
 			// structurally identical to the free ones and would be
 			// substituted with them. Decline rather than capture.
 			if (is_child_quantifier<node>(x)
-				&& tau::get(tx.op_tree().first()) == tau::get(var)) { ok = false; break; }
-			if (tx.is_wff() && is_comparison(tx.op_tree())) {
-				const tau& atom = tx.op_tree();
-				tref l = atom[0].op(), r = atom[1].op();
+				&& tau::get(tx.first()) == tau::get(var)) { ok = false; break; }
+			if (tx.is_wff() && is_comparison(tx)) {
+				const tau& atom = tx;
+				tref l = atom[0].get(), r = atom[1].get();
 				const bool lv = tau::get(l) == tau::get(var);
 				const bool rv = tau::get(r) == tau::get(var);
 				if (lv || rv) {
@@ -221,8 +221,8 @@ tref bv_case_split_quantifiers(tref formula) {
 		std::function<tref(tref)> eliminate = [&](tref body) -> tref {
 			if (!contains<node>(body, var)) return body;
 			const tau& tb = tau::get(body);
-			if (tb.is_wff() && (tb.op_is(tau::wff_and) || tb.op_is(tau::wff_or))) {
-				const bool is_and = tb.op_is(tau::wff_and);
+			if (tb.is_wff() && (tb.is(tau::wff_and) || tb.is(tau::wff_or))) {
+				const bool is_and = tb.is(tau::wff_and);
 				std::vector<tref> dep, ind;
 				// Flattened with an explicit stack: a desugared `?:` chain is
 				// a connective chain as long as the formula, and one frame per
@@ -234,8 +234,8 @@ tref bv_case_split_quantifiers(tref formula) {
 					tref x = st.back(); st.pop_back();
 					if (!seen.insert(x).second) continue;
 					const tau& tx = tau::get(x);
-					if (tx.is_wff() && tx.op_is(is_and ? tau::wff_and : tau::wff_or)) {
-						st.push_back(tx.op_tree().second()); st.push_back(tx.op_tree().first());
+					if (tx.is_wff() && tx.is(is_and ? tau::wff_and : tau::wff_or)) {
+						st.push_back(tx.second()); st.push_back(tx.first());
 						continue;
 					}
 					(contains<node>(x, var) ? dep : ind).push_back(x);
@@ -249,9 +249,9 @@ tref bv_case_split_quantifiers(tref formula) {
 				}
 			}
 			if (is_child_quantifier<node>(body)
-				&& tb.op_is(is_ex ? tau::wff_ex : tau::wff_all)
-				&& !(tau::get(tb.op_tree().first()) == tau::get(var))) {
-				tref y = tb.op_tree().first(), sc = tb.op_tree().second();
+				&& tb.is(is_ex ? tau::wff_ex : tau::wff_all)
+				&& !(tau::get(tb.first()) == tau::get(var))) {
+				tref y = tb.first(), sc = tb.second();
 				tref inner = eliminate(sc);
 				return is_ex ? tau::build_wff_ex(y, inner, false)
 					: tau::build_wff_all(y, inner, false);

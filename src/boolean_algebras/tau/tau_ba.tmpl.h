@@ -213,10 +213,10 @@ static std::optional<tau_ba<BAs...>> constant_of_term(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	const auto& n = tau::get(t);
-	if (n.op_tree().is_ba_constant()
-		&& is_tau_type<node>(n.op_tree().get_ba_type()))
+	if (n.is_ba_constant()
+		&& is_tau_type<node>(n.get_ba_type()))
 	{
-		auto cst = n.op_tree().get_ba_constant();
+		auto cst = n.get_ba_constant();
 		if (auto* e = std::get_if<tau_ba<BAs...>>(&cst)) return *e;
 	}
 	return std::nullopt;
@@ -229,8 +229,8 @@ static tref complement_term(const tau_ba<BAs...>& x) {
 	using tau = tree<node>;
 	use_hooks_guard<node> hooks_off(false);
 	tref t = element_term(x);
-	if (tau::get(t).op_is(tau::bf_neg))
-		return tau::get(t).op_tree().first();
+	if (tau::get(t).is(tau::bf_neg))
+		return tau::get(t).first();
 	return tau::build_bf_neg(t);
 }
 
@@ -507,9 +507,9 @@ static int factored_tau_units(tref fm, trefs& units) {
 	using tau = tree<node>;
 	trefs clauses = get_cnf_wff_clauses<node>(fm);
 	for (size_t i = 0; i < clauses.size(); ++i) {
-		if (tau::get(clauses[i]).op_is(tau::wff_always)) {
+		if (tau::get(clauses[i]).is(tau::wff_always)) {
 			trefs aw = get_cnf_wff_clauses<node>(
-				tau::trim(tau::op(clauses[i])));
+				tau::trim(clauses[i]));
 			clauses[i] = tau::build_wff_always(aw[0]);
 			for (size_t j = 1; j < aw.size(); ++j)
 				clauses.push_back(
@@ -551,8 +551,8 @@ static bool at_absolute_time(tref t) {
 template <typename node>
 static bool refers_to_absolute_time(tref unit) {
 	using tau = tree<node>;
-	return !tau::get(unit).op_is(tau::wff_always)
-		|| tau::get(tau::trim(tau::op(unit))).find_top(
+	return !tau::get(unit).is(tau::wff_always)
+		|| tau::get(tau::trim(unit)).find_top(
 			at_absolute_time<node>);
 }
 
@@ -600,8 +600,8 @@ static result<int> factored_tau_sat(tref fm) {
 	// one pass over the body of a unit finds an embedded constant and a
 	// reference to absolute time
 	for (tref u : units)
-		if (!tau::get(u).op_is(tau::wff_always)
-			|| tau::get(tau::trim(tau::op(u))).find_top([](tref t) {
+		if (!tau::get(u).is(tau::wff_always)
+			|| tau::get(tau::trim(u)).find_top([](tref t) {
 				return tree<node>::get(t).is_ba_constant()
 					|| at_absolute_time<node>(t); }))
 			return r.with_value(-1);
@@ -732,9 +732,9 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 		// decides, which needs no game.
 		using tau = tree<node>;
 		tref t = term->get();
-		if (tau::get(t).op_is(tau::bf_neg))
+		if (tau::get(t).is(tau::bf_neg))
 			if (auto c = tau_ba_detail::constant_of_term<BAs...>(
-				tau::get(t).op_tree().first()); c && !c->term)
+				tau::get(t).first()); c && !c->term)
 			{
 				result<bool> r;
 				auto one = r.merge_take(c->is_one());

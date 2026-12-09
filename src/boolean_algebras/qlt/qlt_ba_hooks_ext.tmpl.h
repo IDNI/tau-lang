@@ -134,10 +134,10 @@ struct ba_wff_hooks<qlt, node<PackBAs...>> {
 	// The operators of the left and the right operand, as core's own
 	// arg1/arg2 helpers read them.
 	static const tree<node_t>& arg1_hook(const tref* ch) {
-		return tau::get(ch[0]).op_tree();
+		return tau::get(ch[0]);
 	}
 	static const tree<node_t>& arg2_hook(const tref* ch) {
-		return tau::get(ch[1]).op_tree();
+		return tau::get(ch[1]);
 	}
 
 	/**

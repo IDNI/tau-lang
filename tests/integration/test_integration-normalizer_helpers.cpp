@@ -250,8 +250,8 @@ TEST_SUITE("fold_trivial_quantifiers negation branch") {
 			not_f = tau::as_wff(tau::get(tau::wff_neg,
 				tau::_F()));
 		}
-		REQUIRE( tau::get(not_t).op_is(tau::wff_neg) );
-		REQUIRE( tau::get(not_f).op_is(tau::wff_neg) );
+		REQUIRE( tau::get(not_t).is(tau::wff_neg) );
+		REQUIRE( tau::get(not_f).is(tau::wff_neg) );
 		CHECK( tau::get(fold_trivial_quantifiers<node_t>(not_t))
 			.equals_F() );
 		CHECK( tau::get(fold_trivial_quantifiers<node_t>(not_f))
@@ -474,7 +474,7 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
-		CHECK( bf_var_dependence<node_t>(tau::get(atom).op_tree().first(),
+		CHECK( bf_var_dependence<node_t>(tau::get(atom).first(),
 			tau::as_bf(x)) == bf_dependence::unknown );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
@@ -505,7 +505,7 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
-		CHECK( bf_var_dependence<node_t>(tau::get(atom).op_tree().second(),
+		CHECK( bf_var_dependence<node_t>(tau::get(atom).second(),
 			tau::as_bf(x)) == bf_dependence::unknown );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
@@ -519,7 +519,7 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		REQUIRE( atom != nullptr );
 		tref x = var_in(atom, "x");
 		REQUIRE( x != nullptr );
-		CHECK( bf_var_dependence<node_t>(tau::get(atom).op_tree().second(),
+		CHECK( bf_var_dependence<node_t>(tau::get(atom).second(),
 			tau::as_bf(x)) == bf_dependence::unknown );
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
@@ -552,9 +552,9 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		// x as the term spells it: the leftmost variable, as a term
 		tref x = tau::get(small).find_top([](tref n) {
 			return tau::get(n).is_bf()
-				&& tau::get(n).op_is(tau::variable); });
+				&& tau::get(n).is(tau::variable); });
 		REQUIRE( x != nullptr );
-		REQUIRE( tau::get(x).op_tree().to_str() == "x" );
+		REQUIRE( tau::get(x).to_str() == "x" );
 		CHECK( bf_var_dependence<node_t>(small, x) == bf_dependence::depends );
 		CHECK( bf_var_dependence<node_t>(large, x) == bf_dependence::unknown );
 	}
@@ -593,8 +593,8 @@ TEST_SUITE("fold_trivial_quantifiers boolean identities") {
 			or_t = tau::as_wff(tau::get(tau::wff_or,
 				{ x0, tau::_T() }));
 		}
-		REQUIRE( tau::get(and_f).op_is(tau::wff_and) );
-		REQUIRE( tau::get(or_t).op_is(tau::wff_or) );
+		REQUIRE( tau::get(and_f).is(tau::wff_and) );
+		REQUIRE( tau::get(or_t).is(tau::wff_or) );
 		CHECK( tau::get(fold_trivial_quantifiers<node_t>(and_f)).equals_F() );
 		CHECK( tau::get(fold_trivial_quantifiers<node_t>(or_t)).equals_T() );
 	}
@@ -608,9 +608,9 @@ TEST_SUITE("normalize_atomic_formula_operators on a partial order") {
 	// atoms with the operands swapped.
 	TEST_CASE("greater-than forms against a set constant are swapped") {
 		tref le = get_nso_rr("x:qlt <= {(0, 1)}:qlt.").value().main->get();
-		REQUIRE( tau::get(le).op_is(tau::bf_lteq) );
-		tref x = tau::get(le).op_tree().first(),
-			k = tau::get(le).op_tree().second();
+		REQUIRE( tau::get(le).is(tau::bf_lteq) );
+		tref x = tau::get(le).first(),
+			k = tau::get(le).second();
 		tref gteq, ngteq, ngt;
 		{
 			use_hooks_guard<node_t> hooks_off(false);
@@ -620,8 +620,8 @@ TEST_SUITE("normalize_atomic_formula_operators on a partial order") {
 		}
 		tref r1 = normalize_atomic_formula_operators<node_t>(gteq);
 		INFO( tau::get(r1).to_str() );
-		CHECK( tau::get(r1).op_is(tau::bf_lteq) );
-		CHECK( tau::get(tau::get(r1).op_tree().first()).to_str()
+		CHECK( tau::get(r1).is(tau::bf_lteq) );
+		CHECK( tau::get(tau::get(r1).first()).to_str()
 			== tau::get(k).to_str() );
 		for (tref fm : { ngteq, ngt }) {
 			tref res = normalize_atomic_formula_operators<node_t>(fm);

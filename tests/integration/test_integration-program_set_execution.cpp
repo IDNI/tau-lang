@@ -59,7 +59,7 @@ tref value_of(const assignment<node_t>& values, const std::string& name,
 	int_t at)
 {
 	for (const auto& [var, value] : values) {
-		tref v = tau::op(var);
+		tref v = var;
 		if (!is_io_var<node_t>(v)) continue;
 		if (get_var_name<node_t>(v) != name) continue;
 		if (!is_io_initial<node_t>(v) || get_io_time_point<node_t>(v) != at)

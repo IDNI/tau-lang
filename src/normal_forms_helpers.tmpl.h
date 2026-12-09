@@ -17,10 +17,10 @@ tref not_equal_to_unequal(tref fm) {
 		//!($X = 0) ::= $X != 0
 		const auto& t = tau::get(n);
 		if (t.is(tau::wff_neg))
-			if (const auto& e = t[0].op_tree(); e.is(tau::bf_eq))
-				return tau::op(
+			if (const auto& e = t[0]; e.is(tau::bf_eq))
+				return
 					tau::build_bf_neq(
-						e.first(), e.second()));
+						e.first(), e.second());
 		return n;
 	};
 	tref result = pre_order<node>(fm)
@@ -60,7 +60,7 @@ tref normalize_atomic_formula_operators(tref fm) {
 	LOG_TRACE << "normalize_atomic_formula_operators/fm: " << LOG_FM(fm);
 	auto normalize_operators = [](tref n) {
 		if (!tau::get(n).is_wff()) return n;
-		const tau& c = tau::get(n).op_tree();
+		const tau& c = tau::get(n);
 		// Where the order is not total on the operands, `>=` is not the
 		// negation of `<`: only swaps and explicit negations apply.
 		const auto nt = c.value.nt;
@@ -128,15 +128,15 @@ std::optional<std::pair<tref, uint64_t>> modular_variable_pin(
 	{
 		const auto& ks = tau::get(k);
 		if (!ks.is_bf()) return std::nullopt;
-		const auto& kc = ks.op_tree();
+		const auto& kc = ks;
 		if (!kc.is_ba_constant() && !kc.is(tau::bf_t)
 			&& !kc.is(tau::bf_f)) return std::nullopt;
 		bool negated = false;
-		if (tau::get(s).op_is(tau::bf_neg)) {
-			s = tau::get(s).op_tree().first();
+		if (tau::get(s).is(tau::bf_neg)) {
+			s = tau::get(s).first();
 			negated = true;
 		}
-		if (!op_is<node, tau::variable>(s)) return std::nullopt;
+		if (!is<node, tau::variable>(s)) return std::nullopt;
 		const size_t tid = tau::get(s).get_ba_type();
 		const size_t n = pack_modular_width<node>(tid);
 		if (n == 0 || n >= 64) return std::nullopt;
@@ -169,7 +169,7 @@ result<tref> fold_modular_value_cover(tref fm) {
 	auto f = [&changed](tref n, tref parent) -> tref {
 		const auto& t = tau::get(n);
 		if (!t.is_wff()) return n;
-		const size_t op = t.op_tree().value.nt;
+		const size_t op = t.value.nt;
 		if (op != tau::wff_or && op != tau::wff_and) return n;
 		// only the root of a chain of the same connective is examined
 		if (parent && is<node>(parent, op)) return n;
@@ -177,9 +177,9 @@ result<tref> fold_modular_value_cover(tref fm) {
 		while (!stack.empty()) {
 			tref x = stack.back();
 			stack.pop_back();
-			if (tau::get(x).op_is(op)) {
-				stack.push_back(tau::get(x).op_tree().second());
-				stack.push_back(tau::get(x).op_tree().first());
+			if (tau::get(x).is(op)) {
+				stack.push_back(tau::get(x).second());
+				stack.push_back(tau::get(x).first());
 			} else operands.push_back(x);
 		}
 		std::vector<group> eqs, neqs;
@@ -196,11 +196,11 @@ result<tref> fold_modular_value_cover(tref fm) {
 			const auto& xt = tau::get(x);
 			bool neq = false;
 			const tau* eq = nullptr;
-			if (xt.op_is(tau::bf_eq)) eq = &xt.op_tree();
-			else if (xt.op_is(tau::bf_neq)) eq = &xt.op_tree(), neq = true;
-			else if (xt.op_is(tau::wff_neg)
-				&& xt.op_tree()[0].op_is(tau::bf_eq))
-				eq = &xt.op_tree()[0].op_tree(), neq = true;
+			if (xt.is(tau::bf_eq)) eq = &xt;
+			else if (xt.is(tau::bf_neq)) eq = &xt, neq = true;
+			else if (xt.is(tau::wff_neg)
+				&& xt[0].is(tau::bf_eq))
+				eq = &xt[0], neq = true;
 			if (!eq) continue;
 			auto p = modular_variable_pin<node>(eq->first(),
 				eq->second());
@@ -234,7 +234,7 @@ tref gt_gteq_to_lt_lteq(tref fm) {
 	LOG_TRACE << "gt_gteq_to_lt_lteq/fm: " << LOG_FM(fm);
 	auto normalize_operators = [](tref n) {
 		if (!tau::get(n).is_wff()) return n;
-		const tau& c = tau::get(n).op_tree();
+		const tau& c = tau::get(n);
 		switch (c.value.nt) {
 			case tau::bf_gteq:
 				return tau::build_bf_lteq(c.second(), c.first());
@@ -285,16 +285,16 @@ template<NodeType node>
 tref denorm_equation(tref eq) {
 	using tau = tree<node>;
 	tau e = tau::get(eq);
-	if (e.op_is(tau::bf_eq) && e.op_tree()[1].equals_0()) {
-		const tau& ce = e.op_tree()[0];
-		if (ce.op_is(tau::bf_xor))
-			return tau::build_bf_eq(ce.op_tree().first(),
-				ce.op_tree().second());
-	} else if (e.op_is(tau::bf_neq) && e.op_tree()[1].equals_0()) {
-		const tau& ce = e.op_tree()[0];
-		if (ce.op_is(tau::bf_xor))
-			return tau::build_bf_neq(ce.op_tree().first(),
-				ce.op_tree().second());
+	if (e.is(tau::bf_eq) && e[1].equals_0()) {
+		const tau& ce = e[0];
+		if (ce.is(tau::bf_xor))
+			return tau::build_bf_eq(ce.first(),
+				ce.second());
+	} else if (e.is(tau::bf_neq) && e[1].equals_0()) {
+		const tau& ce = e[0];
+		if (ce.is(tau::bf_xor))
+			return tau::build_bf_neq(ce.first(),
+				ce.second());
 	}
 	return eq;
 }
@@ -313,8 +313,8 @@ result<tref> normalize_ba(tref fm) {
 	auto push_negation = [&](tref n) {
 		const tau& t = tau::get(n);
 		// Push negation into constants
-		if (t.is(tau::bf_neg) && t[0].op_is(tau::ba_constant)) {
-			const auto c = ~t[0].op_tree().get_ba_constant();
+		if (t.is(tau::bf_neg) && t[0].is(tau::ba_constant)) {
+			const auto c = ~t[0].get_ba_constant();
 			if (!folds_exactly<node>(c)) return n;
 			return tau::build_bf_ba_constant(c, t.get_ba_type());
 		}
@@ -399,13 +399,13 @@ result<tref> onf_wff<node>::operator()(tref n) const {
 		no_disjunction = false;
 		const auto& disjunct = tau::get(disjunct_ref);
 		DBG(assert(disjunct.children_size() == 2);)
-		if (!disjunct[0].op_tree().is(tau::wff_or)) {
-			TAU_TRY(tref sub, onf_subformula(disjunct[0].op()));
-			changes[disjunct[0].op()] = sub;
+		if (!disjunct[0].is(tau::wff_or)) {
+			TAU_TRY(tref sub, onf_subformula(disjunct[0].get()));
+			changes[disjunct[0].get()] = sub;
 		}
-		if (!disjunct[1].op_tree().is(tau::wff_or)) {
-			TAU_TRY(tref sub, onf_subformula(disjunct[1].op()));
-			changes[disjunct[1].op()] = sub;
+		if (!disjunct[1].is(tau::wff_or)) {
+			TAU_TRY(tref sub, onf_subformula(disjunct[1].get()));
+			changes[disjunct[1].get()] = sub;
 		}
 	}
 	if (no_disjunction) {
@@ -453,7 +453,7 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		// `rewriter::replace` only rewrites subtrees it finds inside `n`.
 		tref norm_eq = norm_trimmed_equation<node>(eq);
 		const auto& eq_v = tau::get(norm_eq);
-		DBG(assert(eq_v[1].op_tree().is(tau::bf_f));)
+		DBG(assert(eq_v[1].is(tau::bf_f));)
 		TAU_TRY(tref f_0, bf_reduce_canonical<node>()(
 			replace_uses<node>(eq_v.first(), var,
 				tau::_0(find_ba_type<node>(var)))));
@@ -461,8 +461,8 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 			replace_uses<node>(tau::build_bf_neg(eq_v.first()),
 				var, tau::_1(find_ba_type<node>(var)))));
 
-		changes[eq] = tau::op(tau::build_bf_interval(
-							f_0, var, f_1));
+		changes[eq] = tau::build_bf_interval(
+							f_0, var, f_1);
 		LOG_DEBUG << "Equation over " << LOG_FM(var)
 			<< " rewritten to its order normal form: "
 			<< LOG_FM(changes.at(eq));
@@ -471,7 +471,7 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		// Likewise, key by the original (un-normalized) disequality node.
 		tref norm_neq = norm_trimmed_equation<node>(neq_ref);
 		const auto& neq = tau::get(norm_neq);
-		DBG(assert(neq[1].op_tree().is(tau::bf_f));)
+		DBG(assert(neq[1].is(tau::bf_f));)
 		if (!neq[0].find_top(has_var)) continue;
 		TAU_TRY(tref f_0, bf_reduce_canonical<node>()(
 			replace_uses<node>(neq.first(), var,
@@ -479,9 +479,9 @@ result<tref> onf_wff<node>::onf_subformula(tref n) const {
 		TAU_TRY(tref f_1, bf_reduce_canonical<node>()(
 			replace_uses<node>(tau::build_bf_neg(neq.first()),
 				var, tau::_1(find_ba_type<node>(var)))));
-		changes[neq_ref] = tau::op(tau::build_wff_or(
+		changes[neq_ref] = tau::build_wff_or(
 			tau::build_bf_nlteq(f_0, var),
-			tau::build_bf_nlteq(var, f_1)));
+			tau::build_bf_nlteq(var, f_1));
 		LOG_DEBUG << "Disequation over " << LOG_FM(var)
 			<< " rewritten to its order normal form: "
 			<< LOG_FM(changes.at(neq_ref));

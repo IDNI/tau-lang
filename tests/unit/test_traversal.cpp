@@ -135,10 +135,10 @@ TEST_SUITE("traverser extractors") {
 		REQUIRE( operands.size() == 2 );
 		tref first = operands.values()[0];
 		auto only_first = operands | tt::f([first](tref n) -> tref {
-			return n == first ? tau::get(n).op() : nullptr;
+			return n == first ? n : nullptr;
 		});
 		REQUIRE( only_first.size() == 1 );
-		CHECK( (only_first | tt::ref) == tau::get(first).op() );
+		CHECK( (only_first | tt::ref) == first );
 	}
 
 	TEST_CASE("an optional tref builds a traverser only when it holds one") {

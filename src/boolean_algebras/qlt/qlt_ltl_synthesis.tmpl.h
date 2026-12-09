@@ -137,7 +137,7 @@ static trefs qlt_comparisons_of(tref f) {
 		return t.is_wff()
 			&& qlt_is_comparison_op<node>(
 				qlt_positive_op<node>(
-					t.op_tree().value.get_nt()));
+					t.value.get_nt()));
 	});
 }
 
@@ -151,7 +151,7 @@ static result<atom_verdict> qlt_lift_verdict(tref f, J& judge) {
 	result<V> r;
 	const auto& t = tau::get(f);
 	if (!t.is_wff()) return judge(f);
-	const auto& op = t.op_tree();
+	const auto& op = t;
 	auto neg = [](V v) {
 		return v == V::holds ? V::fails : v == V::fails ? V::holds : v; };
 	auto conj = [](V a, V b) {
@@ -247,8 +247,8 @@ static bool is_algorithm_a_applicable(
 		// (e.g. (o1 & i1) = {c}). T3 encoding only handles single-var sides.
 		const auto& t = tau::get(f);
 		if (t.has_child()) {
-			tref lhs = t.op_tree().first();
-			tref rhs = t.op_tree().second();
+			tref lhs = t.first();
+			tref rhs = t.second();
 			if (lhs && tau::get(lhs).select_top(is_child<node, tau::io_var>).size() > 1)
 				return false;
 			if (rhs && tau::get(rhs).select_top(is_child<node, tau::io_var>).size() > 1)
@@ -290,7 +290,7 @@ static atom_verdict qlt_atom_at_points(tref atom, size_t op,
 		ev.env.emplace_back(v, qlt_rational(x->p, x->q));
 	}
 	const auto& t = tau::get(atom);
-	auto h = ev.compare(op, t.op_tree().first(), t.op_tree().second());
+	auto h = ev.compare(op, t.first(), t.second());
 	if (!h) return atom_verdict::undecided;
 	return verdict_from_bool(*h);
 }
@@ -308,12 +308,12 @@ static result<atom_verdict> qlt_comparison_holds_in_type3(
 	result<atom_verdict> r;
 	const auto& t = tau::get(atom);
 	if (!t.has_child()) return r.with_value(atom_verdict::undecided);
-	const size_t op = qlt_positive_op<node>(t.op_tree().value.get_nt());
+	const size_t op = qlt_positive_op<node>(t.value.get_nt());
 	if (!qlt_is_comparison_op<node>(op))
 		return r.with_value(atom_verdict::undecided);
 
-	tref lhs = t.op_tree().first();
-	tref rhs = t.op_tree().second();
+	tref lhs = t.first();
+	tref rhs = t.second();
 	// find_top returns the PARENT node (whose first child is io_var) because
 	// get_var_name / get_io_var_shift expect that parent, not the io_var itself.
 	tref lhs_io = tau::get(lhs).find_top([](tref n) {
@@ -338,8 +338,8 @@ static result<atom_verdict> qlt_comparison_holds_in_type3(
 	if (lhs_io && rhs_io) {
 		// Only the order of the two slots is known here, so each side
 		// must be the bare variable: `o1 | {9}` is not o1.
-		if (!tau::subtree_equals(tau::op(lhs), lhs_io)
-			|| !tau::subtree_equals(tau::op(rhs), rhs_io))
+		if (!tau::subtree_equals(lhs, lhs_io)
+			|| !tau::subtree_equals(rhs, rhs_io))
 			return r.with_value(atom_verdict::undecided);
 		auto rl = t3_role_of<node>(lhs_io);
 		auto rr = t3_role_of<node>(rhs_io);
@@ -442,8 +442,8 @@ static size_t count_distinct_output_vars(
 			if (t3_direction_of<node>(iv) == 2)
 				names.insert(get_var_name<node>(iv));
 		};
-		add_side(t.op_tree().first());
-		add_side(t.op_tree().second());
+		add_side(t.first());
+		add_side(t.second());
 	}
 	return names.size();
 }
@@ -483,12 +483,12 @@ static result<atom_verdict> eval_pure_output_comparison_at(
 	result<atom_verdict> r;
 	const auto& t = tau::get(atom);
 	if (!t.has_child()) return r.with_value(atom_verdict::undecided);
-	const size_t op = qlt_positive_op<node>(t.op_tree().value.get_nt());
+	const size_t op = qlt_positive_op<node>(t.value.get_nt());
 	if (!qlt_is_comparison_op<node>(op))
 		return r.with_value(atom_verdict::undecided);
 
-	tref lhs = t.op_tree().first();
-	tref rhs = t.op_tree().second();
+	tref lhs = t.first();
+	tref rhs = t.second();
 	tref lhs_io = tau::get(lhs).find_top([](tref n) {
 		return is_child<node>(n, tau::io_var); });
 	tref rhs_io = tau::get(rhs).find_top([](tref n) {
@@ -515,8 +515,8 @@ static result<atom_verdict> eval_pure_output_comparison_at(
 		auto p1 = lookup(lhs_io);
 		auto p2 = lookup(rhs_io);
 		if (!p1 || !p2) return r.with_value(atom_verdict::undecided);
-		if (!tau::subtree_equals(tau::op(lhs), lhs_io)
-			|| !tau::subtree_equals(tau::op(rhs), rhs_io))
+		if (!tau::subtree_equals(lhs, lhs_io)
+			|| !tau::subtree_equals(rhs, rhs_io))
 			return r.with_value(atom_verdict::undecided);
 		// The same T₁ position gets the same constant value; distinct
 		// positions are ordered as their cells are.
@@ -556,7 +556,7 @@ static result<std::string> output_subformula_at(tref f,
 	};
 	const auto& t = tau::get(f);
 	if (!t.is_wff()) return r.with_value(leaf(f));
-	const auto& op = t.op_tree();
+	const auto& op = t;
 	if (qlt_is_comparison_op<node>(qlt_positive_op<node>(op.value.get_nt()))) {
 		if (atom_has_any_input<node>(f)) return r.with_value(leaf(f));
 		TAU_TRY(auto v, eval_pure_output_comparison_at<node>(f, var_pos,

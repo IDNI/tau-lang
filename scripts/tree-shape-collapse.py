@@ -64,9 +64,15 @@ def unwrap_op_calls(s):
         i = j
 
 
-def collapse(s):
+# where the `_trimmed` constants are declared and defined: they stay there
+DEFINES_TRIMMED = ("tau_tree_builders.h", "tau_tree_builders.tmpl.h")
+
+
+def collapse(s, path=""):
     s = unwrap_op_calls(s)
     for rx, rep in SIMPLE:
+        if "_trimmed" in rx.pattern and path.endswith(DEFINES_TRIMMED):
+            continue
         s = rx.sub(rep, s)
     return s
 
@@ -75,7 +81,7 @@ def main():
     changed = 0
     for path in sys.argv[1:]:
         s = open(path).read()
-        t = collapse(s)
+        t = collapse(s, path)
         if t != s:
             open(path, "w").write(t)
             changed += 1

@@ -190,7 +190,7 @@ struct type_game {
 	bool scan(tref b, std::set<coord>& reads, size_t& type) {
 		const auto& t = tau::get(b);
 		if (!t.is_bf()) return decline("not a term: " + t.to_str());
-		const auto& c = t.op_tree();
+		const auto& c = t;
 		if (c.is(tau::bf_t) || c.is(tau::bf_f)) return true;
 		if (c.is(tau::bf_and) || c.is(tau::bf_or) || c.is(tau::bf_xor)) {
 			for (tref k : c.get_children())
@@ -199,7 +199,7 @@ struct type_game {
 		}
 		if (c.is(tau::bf_neg)) return scan(c.child(0), reads, type);
 		if (c.is(tau::variable)) {
-			tref v = t.op();
+			tref v = t.get();
 			if (!is_child<node_t, tau::io_var>(v))
 				return decline("a variable that is no stream: " + t.to_str());
 			const size_t vt = tau::get(v).get_ba_type();
@@ -216,7 +216,7 @@ struct type_game {
 	// The value of the scanned term @p b at the assignment @p val.
 	static bool eval(tref b, const std::map<coord, bool>& val) {
 		const auto& t = tau::get(b);
-		const auto& c = t.op_tree();
+		const auto& c = t;
 		if (c.is(tau::bf_t)) return true;
 		if (c.is(tau::bf_f)) return false;
 		if (c.is(tau::bf_neg)) return !eval(c.child(0), val);
@@ -233,7 +233,7 @@ struct type_game {
 			for (tref k : c.get_children()) r ^= eval(k, val);
 			return r;
 		}
-		tref v = t.op();
+		tref v = t.get();
 		return val.at({ get_var_name<node_t>(v), get_io_var_shift<node_t>(v) });
 	}
 
@@ -292,7 +292,7 @@ struct type_game {
 			decline("not a formula: " + t.to_str());
 			return std::nullopt;
 		}
-		const auto& c = t.op_tree();
+		const auto& c = t;
 		std::vector<std::string> parts;
 		for (tref k : c.get_children()) {
 			if (!tau::get(k).is_wff()) continue;
@@ -333,8 +333,8 @@ struct type_game {
 	// The top-level conjuncts of @p fm.
 	static void clauses(tref fm, trefs& out) {
 		const auto& t = tau::get(fm);
-		if (t.op_is(tau::wff_and))
-			for (tref c : t.op_tree().get_children()) clauses(c, out);
+		if (t.is(tau::wff_and))
+			for (tref c : t.get_children()) clauses(c, out);
 		else out.push_back(fm);
 	}
 

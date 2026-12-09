@@ -168,8 +168,8 @@ TEST_SUITE("hooks: wff_eq / wff_neq constant pairs") {
 		{
 			CHECK(atom != tau::_F());
 			CHECK(atom != tau::_T());
-			const bool kept = tau::get(atom).op_is(tau::bf_eq)
-				|| tau::get(atom).op_is(tau::bf_neq);
+			const bool kept = tau::get(atom).is(tau::bf_eq)
+				|| tau::get(atom).is(tau::bf_neq);
 			CHECK(kept);
 		}
 	}

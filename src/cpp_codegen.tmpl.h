@@ -161,11 +161,11 @@ std::optional<bool> carrier_flag_negated(tref atom_ref, tref io_var_ref) {
 		|| (name.size() > 8 && name.compare(0, 8, "o__ltl_s") == 0))
 		return false;
 	const auto& atom = tau::get(atom_ref);
-	if (!atom.op_is(tau::bf_eq)) return std::nullopt;
-	const auto& eq = atom.op_tree();
+	if (!atom.is(tau::bf_eq)) return std::nullopt;
+	const auto& eq = atom;
 	if (!eq.is(tau::bf_eq) || eq.children_size() != 2) return std::nullopt;
 	auto child_is = [&](tref b, size_t nt) {
-		return tau::get(b).op_is(nt);
+		return tau::get(b).is(nt);
 	};
 	for (auto [v, c] : { std::pair{ eq.child(0), eq.child(1) },
 			std::pair{ eq.child(1), eq.child(0) } }) {
@@ -383,7 +383,7 @@ template <NodeType node>
 result<std::string> build_atom_term_expr(tref term, size_t sibling_type = 0) {
 	using tau = tree<node>;
 	result<std::string> r;
-	tref trimmed = tau::op(term);
+	tref trimmed = term;
 	if (tau::get(trimmed).is_ba_constant()) {
 		size_t bt = tau::get(trimmed).get_ba_type();
 		TAU_TRY(std::optional<std::string> e,
@@ -510,7 +510,7 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 		return r.with_error(code::unsupported_operation,
 			"atom has no comparison operator; atom emission does not "
 			"support this shape");
-	auto nt = t.op_tree().value.nt;
+	auto nt = t.value.nt;
 	// a data subformula: its Boolean structure over the comparisons
 	auto node_t = [](const char* f) {
 		return std::string("::idni::tau_lang::") + f
@@ -524,17 +524,17 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 		return r.with_value("::idni::tau_lang::tree<"
 			"::idni::tau_lang::tau_pack::node_t>::_F()");
 	case tau::wff_parenthesis:
-		return build_atom_ground_expr<node>(t.op_tree().first());
+		return build_atom_ground_expr<node>(t.first());
 	case tau::wff_neg: {
-		TAU_TRY(auto x, build_atom_ground_expr<node>(t.op_tree().first()));
+		TAU_TRY(auto x, build_atom_ground_expr<node>(t.first()));
 		return r.with_value(node_t("build_wff_neg") + x + ")");
 	}
 	case tau::wff_and:
 	case tau::wff_or: {
 		const char* f = nt == tau::wff_and ? "build_wff_and" : "build_wff_or";
-		TAU_TRY(auto acc, build_atom_ground_expr<node>(t.op_tree().child(0)));
-		for (size_t i = 1; i < t.op_tree().children_size(); ++i) {
-			TAU_TRY(auto x, build_atom_ground_expr<node>(t.op_tree().child(i)));
+		TAU_TRY(auto acc, build_atom_ground_expr<node>(t.child(0)));
+		for (size_t i = 1; i < t.children_size(); ++i) {
+			TAU_TRY(auto x, build_atom_ground_expr<node>(t.child(i)));
 			acc = node_t(f) + acc + ", " + x + ")";
 		}
 		return r.with_value(acc);
@@ -543,9 +543,9 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 	case tau::wff_rimply: {
 		const bool right = nt == tau::wff_rimply;
 		TAU_TRY(auto a, build_atom_ground_expr<node>(
-			right ? t.op_tree().second() : t.op_tree().first()));
+			right ? t.second() : t.first()));
 		TAU_TRY(auto b, build_atom_ground_expr<node>(
-			right ? t.op_tree().first() : t.op_tree().second()));
+			right ? t.first() : t.second()));
 		return r.with_value(node_t("build_wff_or") + node_t("build_wff_neg")
 			+ a + "), " + b + ")");
 	}
@@ -565,9 +565,9 @@ result<std::string> build_atom_ground_expr(tref atom_ref) {
 	else return r.with_error(code::unsupported_operation,
 		"atom's comparison operator (bf_interval or unrecognized) is "
 		"not supported by atom emission");
-	tref lhs_term = t.op_tree().first(), rhs_term = t.op_tree().second();
-	size_t lhs_type = tau::get(tau::op(lhs_term)).get_ba_type();
-	size_t rhs_type = tau::get(tau::op(rhs_term)).get_ba_type();
+	tref lhs_term = t.first(), rhs_term = t.second();
+	size_t lhs_type = tau::get(lhs_term).get_ba_type();
+	size_t rhs_type = tau::get(rhs_term).get_ba_type();
 	TAU_TRY(auto lhs, build_atom_term_expr<node>(lhs_term, rhs_type));
 	TAU_TRY(auto rhs, build_atom_term_expr<node>(rhs_term, lhs_type));
 	return r.with_value(std::string("::idni::tau_lang::") + fn
@@ -856,7 +856,7 @@ result<program_desc> build_program_desc(
 		// another point than the one the run takes.
 		if (auto& m = ameta[prop]; sol.data_game
 			&& m.kind == field_kind::witness
-			&& !tau::get(atom_ref).op_is(tau::bf_eq))
+			&& !tau::get(atom_ref).is(tau::bf_eq))
 		{
 			m.template_vars.emplace_back(m.var_name, m.io_var_ref);
 			m.kind = field_kind::witness_template;

@@ -226,7 +226,7 @@ template <NodeType node>
 tref get_hook<node>::ctn_neg(const tree<node>& n) {
 	auto num    = n.find_top(is<node, tau::num>);
 	auto ctnvar = n.find_top(is<node, tau::ctnvar>);
-	auto op = n.op_tree()[0].get_type();
+	auto op = n[0].get_type();
 	switch (op) {
 		//RULE(BF_PUSH_NEGATION_INWARDS_2, "($X != $Y)' := $X = $Y.")
 	case tau::ctn_neq:
@@ -334,7 +334,7 @@ tref get_hook<node>::wff_ctn(const node& v, const tref* ch, size_t len, tref r) 
 	const auto& t = tau::get(n);
 	tref num    = t.find_top(is<node, tau::num>);
 	tref ctnvar = t.find_top(is<node, tau::ctnvar>);
-	const auto& ctn = t.op_tree()[0];
+	const auto& ctn = t[0];
 	size_t op = ctn.get_type();
 	// `k > t` becomes `t < k`: the negation rules of ctn_neg and the flag
 	// rule of transform_ctn_to_streams read the numeral on the right.

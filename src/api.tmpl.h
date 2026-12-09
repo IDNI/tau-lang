@@ -1968,20 +1968,20 @@ void collect_core_conjuncts(tref fm, trefs& out) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) { out.push_back(fm); return; }
-	const auto nt = t.op_nt();
+	const auto nt = t.get_type();
 	if (nt == tau::wff_parenthesis) {
-		collect_core_conjuncts<node>(t.op_tree().first(), out);
+		collect_core_conjuncts<node>(t.first(), out);
 	} else if (nt == tau::wff_and) {
-		collect_core_conjuncts<node>(t.op_tree().first(), out);
-		collect_core_conjuncts<node>(t.op_tree().second(), out);
+		collect_core_conjuncts<node>(t.first(), out);
+		collect_core_conjuncts<node>(t.second(), out);
 	} else if (nt == tau::wff_always) {
 		trefs body;
-		collect_core_conjuncts<node>(t.op_tree().first(), body);
+		collect_core_conjuncts<node>(t.first(), body);
 		for (tref b : body) {
 			// `always` of an `always` conjunct is the conjunct itself
 			const auto& bt = tau::get(b);
 			out.push_back(bt.has_child()
-				&& bt.op_nt() == tau::wff_always
+				&& bt.get_type() == tau::wff_always
 				? b : tau::build_wff_always(b));
 		}
 	} else out.push_back(fm);
@@ -2024,7 +2024,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// prints the conjuncts as written.
 		auto always_body = [](tref c) -> tref {
 			const auto& t = tau::get(c);
-			return t.op_is(tau::wff_always) ? t.op_tree().first() : nullptr;
+			return t.is(tau::wff_always) ? t.first() : nullptr;
 		};
 		int_t k = 0;
 		for (tref c : cs)

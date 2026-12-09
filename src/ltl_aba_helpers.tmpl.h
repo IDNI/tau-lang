@@ -27,7 +27,7 @@ inline bool realizability_needs_game(size_t nt) {
 template <NodeType node>
 static bool is_aba_comparison(tref n) {
 	return is_atomic_fm<node>(n)
-		|| tree<node>::get(n).op_is(node::type::bf_interval);
+		|| tree<node>::get(n).is(node::type::bf_interval);
 }
 
 // Whether a node of `fm` meets `pred`, memoised per formula through
@@ -55,7 +55,7 @@ static bool has_past_operators(tref fm) {
 	return tau::get(fm).find_top([](tref n) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
-		return t.op_is(tau::wff_since) || t.op_is(tau::wff_trigger);
+		return t.is(tau::wff_since) || t.is(tau::wff_trigger);
 	}) != nullptr;
 }
 
@@ -75,8 +75,8 @@ template <NodeType node>
 static bool always_body_nests(tref body) {
 	using tau = tree<node>;
 	return tau::get(body).find_top([](tref n) {
-		return op_is<node>(n, tau::wff_always)
-		    || op_is<node>(n, tau::wff_sometimes);
+		return is<node>(n, tau::wff_always)
+		    || is<node>(n, tau::wff_sometimes);
 	}) != nullptr;
 }
 
@@ -177,7 +177,7 @@ template <NodeType node>
 static bool is_skeleton_operator(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	return t.is(tau::constraint) || t.op_is(tau::constraint)
+	return t.is(tau::constraint) || t.is(tau::constraint)
 		|| is_child_temporal_quantifier<node>(n);
 }
 
@@ -221,14 +221,14 @@ static bool is_data_proposition(tref n) {
 	if (!t.has_child() || !has_io_var<node>(n)) return false;
 	if (is_aba_comparison<node>(n)) return true;
 	if (!ltl_subformula_propositions() || !t.is_wff()
-		|| t.op_is(tau::wff_neg) || t.op_is(tau::wff_parenthesis))
+		|| t.is(tau::wff_neg) || t.is(tau::wff_parenthesis))
 			return false;
 	for (tref s : split_subformulas<node>)
 		if (tau::subtree_equals(s, n)) return false;
 	return !t.find_top([](tref m) {
 		const auto& x = tau::get(m);
-		return is_skeleton_operator<node>(m) || x.op_is(tau::wff_ex)
-			|| x.op_is(tau::wff_all) || x.op_is(tau::wff_ref);
+		return is_skeleton_operator<node>(m) || x.is(tau::wff_ex)
+			|| x.is(tau::wff_all) || x.is(tau::wff_ref);
 	}) && (!reads_fixed_step<node>(n) || reads_one_fixed_step<node>(n));
 }
 
@@ -242,8 +242,8 @@ template <NodeType node>
 static bool is_data_operand(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	if (t.op_is(tau::wff_neg) || t.op_is(tau::wff_parenthesis))
-		return is_data_operand<node>(t.op_tree().first());
+	if (t.is(tau::wff_neg) || t.is(tau::wff_parenthesis))
+		return is_data_operand<node>(t.first());
 	return (is_data_proposition<node>(n) && !reads_fixed_step<node>(n))
 		|| (!has_io_var<node>(n) && !t.find_top(is_skeleton_operator<node>));
 }
@@ -254,19 +254,19 @@ static bool is_data_operand(tref n) {
 template <NodeType node>
 static trefs same_operator_operands(tref n) {
 	using tau = tree<node>;
-	const size_t nt = tau::get(n).op_tree().value.get_nt();
+	const size_t nt = tau::get(n).value.get_nt();
 	trefs out;
 	auto add = [&](auto& self, tref x) -> void {
 		const auto& t = tau::get(x);
-		tref y = t.op_is(tau::wff_parenthesis)
-			? t.op_tree().first() : x;
-		if (tau::get(y).op_is(nt)) {
-			const auto& op = tau::get(y).op_tree();
+		tref y = t.is(tau::wff_parenthesis)
+			? t.first() : x;
+		if (tau::get(y).is(nt)) {
+			const auto& op = tau::get(y);
 			for (size_t i = 0; i < op.children_size(); ++i)
 				self(self, op.child(i));
 		} else out.push_back(x);
 	};
-	const auto& op = tau::get(n).op_tree();
+	const auto& op = tau::get(n);
 	for (size_t i = 0; i < op.children_size(); ++i) add(add, op.child(i));
 	return out;
 }
@@ -281,8 +281,8 @@ static tref data_operand_group(tref n) {
 	using tau = tree<node>;
 	if (!ltl_subformula_propositions()) return nullptr;
 	const auto& t = tau::get(n);
-	const bool conj = t.op_is(tau::wff_and);
-	if (!conj && !t.op_is(tau::wff_or)) return nullptr;
+	const bool conj = t.is(tau::wff_and);
+	if (!conj && !t.is(tau::wff_or)) return nullptr;
 	trefs data;
 	bool reads_stream = false, other = false;
 	for (tref c : same_operator_operands<node>(n)) {
@@ -342,8 +342,8 @@ static void collect_atoms(
 	// split into its clauses, as ltl_skeleton_with_testers splits it: each
 	// clause starts at its own lookback.
 	const bool clause_split = !inside_temporal
-		&& (t.op_is(tau::wff_and) || t.op_is(tau::wff_or)
-			|| t.op_is(tau::wff_parenthesis));
+		&& (t.is(tau::wff_and) || t.is(tau::wff_or)
+			|| t.is(tau::wff_parenthesis));
 	if (!clause_split && is_data_proposition<node>(n)) {
 		record_proposition<node>(n, atoms);
 		return;
@@ -373,7 +373,7 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm);
 template <NodeType node>
 static tref ground_comparison_term(tref c) {
 	using tau = tree<node>;
-	const auto& x = tau::get(c).op_tree();
+	const auto& x = tau::get(c);
 	if (x.value.nt != tau::bf_eq && x.value.nt != tau::bf_neq) return nullptr;
 	if (x.children_size() != 2) return nullptr;
 	auto ground = [](tref t) {
@@ -440,8 +440,8 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	// shows equal or complementary (`x = 0` and `x = 1` over bv[1])
 	auto overlap = [](tref a, tref b) {
 		if (tau::subtree_equals(a, b)) return true;
-		const auto& x = tau::get(a).op_tree();
-		const auto& y = tau::get(b).op_tree();
+		const auto& x = tau::get(a);
+		const auto& y = tau::get(b);
 		if (x.children_size() != 2 || y.children_size() != 2) return false;
 		static const std::pair<size_t, size_t> pairs[] = {
 			{ tau::bf_eq, tau::bf_neq }, { tau::bf_lt, tau::bf_nlt },
@@ -584,8 +584,8 @@ tref freeze_uninterpreted_constants(tref fm,
 	// uconst_name (is_parameter_constant of program_set.tmpl.h)
 	auto is_constant = [](tref n) {
 		const auto& t = tau::get(n);
-		return t.is_bf() && t.op_is(tau::variable)
-			&& tau::get(tau::op(n)).child_is(tau::uconst_name);
+		return t.is_bf() && t.is(tau::variable)
+			&& tau::get(n).child_is(tau::uconst_name);
 	};
 	const trefs found = tau::get(fm).select_all(is_constant);
 	if (found.empty()) return fm;
@@ -595,7 +595,7 @@ tref freeze_uninterpreted_constants(tref fm,
 	subtree_map<node, tref> changes;
 	for (tref c : found) {
 		if (changes.contains(c)) continue;
-		tref var = tau::op(c);
+		tref var = c;
 		const size_t type = tau::get(var).get_ba_type();
 		if (!type) continue;
 		const std::string name = tau::get(tau::trim(var)).get_string();
@@ -730,7 +730,7 @@ static std::vector<tref> collect_hoist_conjuncts(
 		const auto& t = tau::get(n);
 		// a conjunction that is one proposition is one leaf
 		if (t.has_child() && !is_atom(n)) {
-			const auto& op = t.op_tree();
+			const auto& op = t;
 			if (op.value.nt == tau::wff_and) {
 				walk(op.first());
 				walk(op.second());
@@ -915,17 +915,17 @@ static bool latched_atoms_exclusive(tref a, tref b) {
 	using tau = tree<node>;
 	auto parts = [](tref atom) -> std::pair<tref, tref> {
 		const auto& t = tau::get(atom);
-		if (!t.op_is(tau::bf_eq) || t.op_tree().children_size() != 2)
+		if (!t.is(tau::bf_eq) || t.children_size() != 2)
 			return { nullptr, nullptr };
 		auto is_var = [](tref s) {
 			const auto& sd = tau::get(s);
-			return sd.op_is(tau::variable)
-				&& sd.op_tree().child_is(tau::io_var);
+			return sd.is(tau::variable)
+				&& sd.child_is(tau::io_var);
 		};
 		auto is_const = [](tref s) {
-			return tau::get(s).op_is(tau::ba_constant);
+			return tau::get(s).is(tau::ba_constant);
 		};
-		tref l = t.op_tree().child(0), r = t.op_tree().child(1);
+		tref l = t.child(0), r = t.child(1);
 		if (is_var(l) && is_const(r)) return { l, r };
 		if (is_const(l) && is_var(r)) return { r, l };
 		return { nullptr, nullptr };
@@ -933,7 +933,7 @@ static bool latched_atoms_exclusive(tref a, tref b) {
 	auto [va, ca] = parts(a);
 	auto [vb, cb] = parts(b);
 	return va && vb && tau::subtree_equals(va, vb)
-		&& !tau::subtree_equals(tau::get(ca).op(), tau::get(cb).op());
+		&& !tau::subtree_equals(ca, cb);
 }
 
 // @p n with each comparison reading lookback @p L or more replaced by a
@@ -950,7 +950,7 @@ static tref inactive_variant(tref n, int_t L, bool value) {
 	if (inactive(n)) return value ? tau::_T() : tau::_F();
 	const auto& t = tau::get(n);
 	if (!t.has_child() || !t.find_top(inactive)) return n;
-	const auto& op = t.op_tree();
+	const auto& op = t;
 	auto var = [&](tref x, bool v) { return inactive_variant<node>(x, L, v); };
 	auto both = [](tref a, tref b) { return a && b; };
 	switch (op.value.nt) {
@@ -1100,8 +1100,8 @@ static std::string guarded_past_operand(tref operand, const std::string& p,
 	if (k <= 0 || ltl_skeleton_without_warm_up
 		|| !tau::get(operand).find_top([](tref n) {
 			const auto& t = tau::get(n);
-			return t.op_is(tau::wff_since)
-				|| t.op_is(tau::wff_trigger); })) return p;
+			return t.is(tau::wff_since)
+				|| t.is(tau::wff_trigger); })) return p;
 	return "(" + step_guard_prop(k) + (witness ? " & " : " -> ") + p + ")";
 }
 
@@ -1197,8 +1197,8 @@ static result<std::string> skeleton_wff_with_testers(
 	result<std::string> r;
 	const auto& t = tau::get(n);
 	if (!t.is_wff()) { return r.with_value("1"); } // a terminal node: true
-	auto nt = t.op_tree().value.nt;
-	const auto& inner = t.op_tree();
+	auto nt = t.value.nt;
+	const auto& inner = t;
 
 	if (const auto* latched = skeleton_latched_atoms<node>)
 		for (const auto& [a, text] : *latched)
@@ -1431,7 +1431,7 @@ static result<std::string> skeleton_wff_with_testers(
 	}
 
 	case tau::constraint:
-		return r.with_value(time_constraint_skeleton<node>(t.op(), nullptr));
+		return r.with_value(time_constraint_skeleton<node>(t.get(), nullptr));
 	case tau::wff_A:
 	case tau::wff_E:
 	case tau::wff_semantic_neg:
@@ -1483,7 +1483,7 @@ static std::optional<bool> value_past_trace_end(tref fm) {
 	using tv = std::optional<bool>;
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) return std::nullopt;
-	const auto& op = t.op_tree();
+	const auto& op = t;
 	auto sub = [&](size_t i) { return value_past_trace_end<node>(op.child(i)); };
 	auto neg = [](tv a) { return a ? tv(!*a) : a; };
 	auto both = [](tv a, tv b) {
@@ -1540,14 +1540,14 @@ ltl_skeleton_with_testers(
 	{
 		result<std::string> r;
 		const auto& t = tau::get(n);
-		if (t.op_is(tau::wff_parenthesis))
-			return clauses(t.op_tree().first(), top);
-		if (t.op_is(tau::wff_and) || t.op_is(tau::wff_or)) {
-			const bool conj = t.op_is(tau::wff_and);
+		if (t.is(tau::wff_parenthesis))
+			return clauses(t.first(), top);
+		if (t.is(tau::wff_and) || t.is(tau::wff_or)) {
+			const bool conj = t.is(tau::wff_and);
 			const std::string op = conj ? " & " : " | ";
 			std::string out;
-			for (size_t i = 0; i < t.op_tree().children_size(); ++i) {
-				TAU_TRY(auto x, clauses(t.op_tree().child(i), false));
+			for (size_t i = 0; i < t.children_size(); ++i) {
+				TAU_TRY(auto x, clauses(t.child(i), false));
 				out += (i ? op : "") + x;
 			}
 			// the top-level conjunction is the skeleton, written bare
@@ -1651,13 +1651,13 @@ static bool collect_conjunction_literals(tref fm,
 	if (t.equals_T()) return true;  // vacuous conjunct -- contributes nothing
 	if (t.equals_F()) return false; // callers already special-case bare F
 	if (!t.has_child()) return false;
-	auto nt = t.op_tree().value.nt;
+	auto nt = t.value.nt;
 	if (nt == tau::wff_and)
-		return collect_conjunction_literals<node>(t.op_tree().first(), out)
-		    && collect_conjunction_literals<node>(t.op_tree().second(), out);
+		return collect_conjunction_literals<node>(t.first(), out)
+		    && collect_conjunction_literals<node>(t.second(), out);
 	bool neg = false;
 	tref atom = fm;
-	if (nt == tau::wff_neg) { neg = true; atom = t.op_tree().first(); }
+	if (nt == tau::wff_neg) { neg = true; atom = t.first(); }
 	if (!is_aba_comparison<node>(atom) || !has_io_var<node>(atom)) return false;
 	out.emplace_back(atom, !neg);
 	return true;
@@ -1728,7 +1728,7 @@ static result<std::optional<ocltl_swap_match>> match_ocltl_swap_shape(tref fm) {
 	for (auto& [atom, asserted] : literals) {
 		const auto& t = tau::get(atom);
 		if (!t.has_child()) return r.with_value(std::nullopt);
-		auto op = t.op_tree().value.nt;
+		auto op = t.value.nt;
 		bool flip = false;
 		if (op == tau::bf_neq) flip = true;
 		else if (op != tau::bf_eq) return r.with_value(std::nullopt); // lt/gt/interval/... -- not this shape
@@ -1742,10 +1742,10 @@ static result<std::optional<ocltl_swap_match>> match_ocltl_swap_shape(tref fm) {
 		// A comparison operand is a `bf` wrapping its content one level down:
 		// is_io_var wants that unwrapped depth, but classify_constant wants
 		// the raw un-unwrapped operand -- both are kept.
-		tref raw_lhs = t.op_tree().first(),
-			raw_rhs = t.op_tree().second();
+		tref raw_lhs = t.first(),
+			raw_rhs = t.second();
 		auto unwrap_bf = [&](tref v) {
-			return tau::op(v);
+			return v;
 		};
 		tref lhs = unwrap_bf(raw_lhs), rhs = unwrap_bf(raw_rhs);
 		bool lhs_var = is_io_var<node>(lhs), rhs_var = is_io_var<node>(rhs);

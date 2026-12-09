@@ -421,7 +421,7 @@ static tref make_bvshift_call(bv_shift_dir dir, tref base,
 {
 	using tau = tree<node>;
 
-	DBG( assert(is_bv_constant<node>(tau::op(count))); )
+	DBG( assert(is_bv_constant<node>(count)); )
 
 	return tau::as_wff(tau::get(tau::wff_ref, tau::build_ref(
 		dir == bv_shift_dir::left ? "_bvshl" : "_bvshr",
@@ -460,7 +460,7 @@ static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 	result<rewriter::rule> r;
 	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(count));
 	TAU_TRY(auto offset_value,
-		get_bv_constant_value<node>(tau::op(count)));
+		get_bv_constant_value<node>(count));
 	if (!offset_value) return r.with_error(code::invalid_argument,
 		std::string("bvshift_rule: the ") + (left ? "left" : "right")
 			+ " shift count has no concrete value",
@@ -530,11 +530,11 @@ static result<tref> bvshift(tref base, tref count, tref shifted, bv_shift_dir di
 
 	result<tref> r;
 	// The shift amount must be a constant whose value is extractable
-	if (!tau::get(tau::op(count)).is_ba_constant()
-		|| !is_bv_constant<node>(tau::op(count)))
+	if (!tau::get(count).is_ba_constant()
+		|| !is_bv_constant<node>(count))
 		return r.with_value(nullptr);
 	TAU_TRY(auto count_value,
-		get_bv_constant_value<node>(tau::op(count)));
+		get_bv_constant_value<node>(count));
 	if (!count_value) return r.with_value(nullptr);
 	TAU_TRY(auto rule, bvshift_rule<node>(count, dir));
 	TAU_TRY(auto applied, apply_rule<node>(rule,

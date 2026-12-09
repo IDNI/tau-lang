@@ -200,7 +200,7 @@ TEST_SUITE("anti_prenex") {
 		const std::string out = tau::get(res).to_str();
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) != nullptr );
 		CHECK( tau::get(res).find_top(
-			op_is<node_t, tau::wff_always>) != nullptr );
+			is<node_t, tau::wff_always>) != nullptr );
 		CHECK( out.find("b1") != std::string::npos );
 		CHECK( out.find("b2") != std::string::npos );
 		CHECK( out.find("!= 0") != std::string::npos );

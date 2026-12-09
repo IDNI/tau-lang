@@ -309,7 +309,7 @@ TEST_SUITE("bv custom simplification: block shapes") {
 
 	// This one does reach it: no hook matches any of the three subtractions,
 	// so the additive block cancels x and y off both sides and both sides
-	// come out empty -- the `_0_trimmed(type)` return path.
+	// come out empty -- the `_0(type)` return path.
 	TEST_CASE("a fully cancelling additive block folds to zero") {
 		check_simplifies_to("x:bv[8] + y:bv[8] - x:bv[8] - y:bv[8]",
 			"0:bv[8]");

@@ -111,29 +111,29 @@ inline auto is_wff_bdd_var = [](tref n) {
 	const auto& t = tau::get(n);
 	// The caller (dnf_cnf_to_reduced) establishes this invariant with
 	// unequal_to_not_equal and order_atoms_to_literals.
-	DBG(assert(!t.op_is(tau::bf_neq));)
-	DBG(assert(!t.op_is(tau::bf_nlt) && !t.op_is(tau::bf_nlteq)
-		&& !t.op_is(tau::bf_gt) && !t.op_is(tau::bf_gteq)
-		&& !t.op_is(tau::bf_ngt) && !t.op_is(tau::bf_ngteq));)
-	return t.op_is(tau::bf_eq)
-		|| t.op_is(tau::bf_lt)
-		|| t.op_is(tau::bf_lteq)
-		|| t.op_is(tau::wff_ref)
-		|| t.op_is(tau::wff_ex)
-		|| t.op_is(tau::wff_sometimes)
-		|| t.op_is(tau::wff_always)
-		|| t.op_is(tau::wff_all)
-		|| t.op_is(tau::constraint)
+	DBG(assert(!t.is(tau::bf_neq));)
+	DBG(assert(!t.is(tau::bf_nlt) && !t.is(tau::bf_nlteq)
+		&& !t.is(tau::bf_gt) && !t.is(tau::bf_gteq)
+		&& !t.is(tau::bf_ngt) && !t.is(tau::bf_ngteq));)
+	return t.is(tau::bf_eq)
+		|| t.is(tau::bf_lt)
+		|| t.is(tau::bf_lteq)
+		|| t.is(tau::wff_ref)
+		|| t.is(tau::wff_ex)
+		|| t.is(tau::wff_sometimes)
+		|| t.is(tau::wff_always)
+		|| t.is(tau::wff_all)
+		|| t.is(tau::constraint)
 		// the other temporal and CTL* scopes are opaque literals too
 		// (kept in sync with is_temporal_quantifier)
-		|| t.op_is(tau::wff_until)
-		|| t.op_is(tau::wff_release)
-		|| t.op_is(tau::wff_weak_until)
-		|| t.op_is(tau::wff_since)
-		|| t.op_is(tau::wff_trigger)
-		|| t.op_is(tau::wff_A)
-		|| t.op_is(tau::wff_E)
-		|| t.op_is(tau::wff_semantic_neg);
+		|| t.is(tau::wff_until)
+		|| t.is(tau::wff_release)
+		|| t.is(tau::wff_weak_until)
+		|| t.is(tau::wff_since)
+		|| t.is(tau::wff_trigger)
+		|| t.is(tau::wff_A)
+		|| t.is(tau::wff_E)
+		|| t.is(tau::wff_semantic_neg);
 };
 
 /**
@@ -153,7 +153,7 @@ template <NodeType node>
 bool is_atomic_bdd_var(tref n) {
 	using tau = tree<node>;
 	if (!tau::get(n).is_wff()) return false;
-	switch (tau::get(n).op_tree().value.nt) {
+	switch (tau::get(n).value.nt) {
 		case tau::bf_eq:
 		case tau::bf_lt:
 		case tau::bf_lteq: return true;
@@ -173,12 +173,12 @@ template <NodeType node>
 inline auto is_bf_bdd_var = [](tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	return t.op_is(tau::variable)
-		|| t.op_is(tau::capture)
-		|| t.op_is(tau::bf_ref)
-		|| t.op_is(tau::ba_constant)
-		|| t.op_is(tau::bf_fall)
-		|| t.op_is(tau::bf_fex);
+	return t.is(tau::variable)
+		|| t.is(tau::capture)
+		|| t.is(tau::bf_ref)
+		|| t.is(tau::ba_constant)
+		|| t.is(tau::bf_fall)
+		|| t.is(tau::bf_fex);
 };
 
 /**
@@ -288,11 +288,11 @@ result<tref> reduce(tref fm);
  * // ab|ab' = a(b|b') = a; ab|a'b = (a|a')b = b
  * // (see the test suite "BfReducedDNF" in tests/unit/test_normal_forms.cpp).
  * tref fm1 = get_nso_rr("ab|ab' = 0.").value().main->get();
- * tref bf1 = tau::get(fm1).op_tree().first();
+ * tref bf1 = tau::get(fm1).first();
  * CHECK( tau::get(bf_reduced_dnf<node_t>(bf1).value()).to_str() == "a" );
  *
  * tref fm2 = get_nso_rr("ab|a'b = 0.").value().main->get();
- * tref bf2 = tau::get(fm2).op_tree().first();
+ * tref bf2 = tau::get(fm2).first();
  * CHECK( tau::get(bf_reduced_dnf<node_t>(bf2).value()).to_str() == "b" );
  * @endcode
  */

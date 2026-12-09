@@ -20,14 +20,14 @@ TEST_SUITE("Tau API - settings") {
 		CHECK(r.has_value());
 		tref xyz = r.value();
 		CHECK(xyz); // term must be variable, because charvar is false
-		CHECK(tau::get(xyz).op_tree().is(tau::variable));
+		CHECK(tau::get(xyz).is(tau::variable));
 
 		tau_api::set_charvar(true);
 		r = tau_api::get_term("xyz");
 		CHECK(r.has_value());
 		xyz = r.value();
 		CHECK(xyz); // term must be bf_and, because charvar is true
-		CHECK(tau::get(xyz).op_tree().is(tau::bf_and));
+		CHECK(tau::get(xyz).is(tau::bf_and));
 	}
 
 	TEST_CASE("set_indenting") {

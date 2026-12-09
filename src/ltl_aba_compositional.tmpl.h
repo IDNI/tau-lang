@@ -43,8 +43,8 @@ trefs ltl_output_groups(tref fm) {
 	if (!fm || has_ctl_star_operators<node>(fm)
 		|| tau::get(fm).find_top(is<node, tau::ref>)) return {};
 	auto peel = [](tref n) {
-		while (tau::get(n).op_is(tau::wff_parenthesis))
-			n = tau::get(n).op_tree().first();
+		while (tau::get(n).is(tau::wff_parenthesis))
+			n = tau::get(n).first();
 		return n;
 	};
 	auto io_vars = [](tref n) {
@@ -54,9 +54,9 @@ trefs ltl_output_groups(tref fm) {
 	// at its deepest lookback.
 	trefs clauses;
 	std::function<void(tref)> split = [&](tref n) {
-		if (const auto& t = tau::get(n); t.op_is(tau::wff_and)) {
-			split(t.op_tree().first());
-			split(t.op_tree().second());
+		if (const auto& t = tau::get(n); t.is(tau::wff_and)) {
+			split(t.first());
+			split(t.second());
 		} else clauses.push_back(n);
 	};
 	split(fm);
@@ -73,17 +73,17 @@ trefs ltl_output_groups(tref fm) {
 			for (tref v : io_vars(clause))
 				if (!is_io_initial<node>(v)) return {};
 		const auto& t = tau::get(peel(clause));
-		if (!t.op_is(tau::wff_always)) {
+		if (!t.is(tau::wff_always)) {
 			pieces.push_back({ clause, k, false });
 			continue;
 		}
 		std::function<void(tref)> body = [&](tref n) {
-			if (const auto& b = tau::get(peel(n)); b.op_is(tau::wff_and)) {
-				body(b.op_tree().first());
-				body(b.op_tree().second());
+			if (const auto& b = tau::get(peel(n)); b.is(tau::wff_and)) {
+				body(b.first());
+				body(b.second());
 			} else pieces.push_back({ n, k, true });
 		};
-		body(t.op_tree().first());
+		body(t.first());
 	}
 	// The pieces joined by a shared output or a shared constant; inputs and
 	// the warm-up marker of pin_written_warm_ups join none.

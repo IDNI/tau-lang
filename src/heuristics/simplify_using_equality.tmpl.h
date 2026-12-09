@@ -44,8 +44,8 @@ size_t simplify_using_equality_term_size(tref n) {
 /// // 0 precedes any variable (see the "0 < variable" case of
 /// // tests/integration/test_integration-heuristics-simplify_using_equality.cpp).
 /// tref atm    = get_nso_rr("x = 0.").value().main->get();
-/// tref x_t    = tau::get(atm).op_tree().first();
-/// tref zero_t = tau::get(atm).op_tree().second();
+/// tref x_t    = tau::get(atm).first();
+/// tref zero_t = tau::get(atm).second();
 /// CHECK( simplify_using_equality_term_comp<node_t>(zero_t, x_t) == true );
 /// CHECK( simplify_using_equality_term_comp<node_t>(x_t, zero_t) == false );
 /// @endcode
@@ -65,8 +65,8 @@ bool simplify_using_equality_term_comp(tref l, tref r) {
 	}
 	if (tau::get(r).equals_1()) return false;
 	DBG(assert(tau::get(l).is_bf() && tau::get(r).is_bf()));
-	const tau& lc = tau::get(l).op_tree();
-	const tau& rc = tau::get(r).op_tree();
+	const tau& lc = tau::get(l);
+	const tau& rc = tau::get(r);
 	if (lc.is(tau::ba_constant)) {
 		if (!rc.is(tau::ba_constant)) return true;
 		else return tau::subtree_less(l, r);
@@ -128,8 +128,8 @@ bool simplify_using_equality_term_comp(tref l, tref r) {
  * tref fm = get_nso_rr("x != 0 && y = 0.").value().main->get();
  * trefs conjs = get_cnf_wff_clauses<node_t>(fm);
  * simplify_using_equality_sort_atms<node_t>(conjs);
- * CHECK( tau::get(conjs[0]).op_is(tau::bf_eq) );
- * CHECK( !tau::get(conjs[1]).op_is(tau::bf_eq) );
+ * CHECK( tau::get(conjs[0]).is(tau::bf_eq) );
+ * CHECK( !tau::get(conjs[1]).is(tau::bf_eq) );
  * @endcode
  * @endinternal
  */
@@ -139,8 +139,8 @@ void simplify_using_equality_sort_atms(auto& conjs) {
 	auto eq_comp = [](tref l, tref r) {
 		const tau& nl = tau::get(l);
 		const tau& nr = tau::get(r);
-		if (nl.op_is(tau::bf_eq)) {
-			if (!nr.op_is(tau::bf_eq)) return true;
+		if (nl.is(tau::bf_eq)) {
+			if (!nr.is(tau::bf_eq)) return true;
 			if (is_equational_assignment<node>(l))
 				return !is_equational_assignment<node>(r);
 			return false;
@@ -162,14 +162,14 @@ void simplify_using_equality_sort_atms(auto& conjs) {
 	// either of them and precedes whatever reads either.
 	std::vector<subtree_set<node>> defines(n_assign), reads(n_assign);
 	for (size_t i = 0; i < n_assign; ++i) {
-		const tau& eq = tau::get(conjs[i]).op_tree();
-		const bool both_vars = eq[0].op_is(tau::variable)
-			&& eq[1].op_is(tau::variable);
+		const tau& eq = tau::get(conjs[i]);
+		const bool both_vars = eq[0].is(tau::variable)
+			&& eq[1].is(tau::variable);
 		for (size_t side = 0; side < 2; ++side) {
 			tref operand = eq[side].get();
-			if (tau::get(operand).op_is(tau::variable)) {
-				defines[i].insert(tau::get(operand).op());
-				if (both_vars) reads[i].insert(tau::get(operand).op());
+			if (tau::get(operand).is(tau::variable)) {
+				defines[i].insert(operand);
+				if (both_vars) reads[i].insert(operand);
 				continue;
 			}
 			for (tref v : tau::get(operand).select_all(is<node, tau::variable>))
@@ -224,8 +224,8 @@ void simplify_using_equality_sort_atms(auto& conjs) {
  * // reoriented to x = 0" case of
  * // tests/integration/test_integration-heuristics-simplify_using_equality.cpp).
  * tref orig   = get_nso_rr("x = 0.").value().main->get();
- * tref x_t    = tau::get(orig).op_tree().first();
- * tref zero_t = tau::get(orig).op_tree().second();
+ * tref x_t    = tau::get(orig).first();
+ * tref zero_t = tau::get(orig).second();
  * tref rev    = tau::build_bf_eq(zero_t, x_t);
  * tref result = simplify_using_equality_direct_atm<node_t>(rev);
  * // tau::get(result).to_str() == "x = 0"
@@ -235,11 +235,11 @@ void simplify_using_equality_sort_atms(auto& conjs) {
 template <NodeType node>
 tref simplify_using_equality_direct_atm(tref atm) {
 	using tau = tree<node>;
-	const tau& c = tau::get(atm).op_tree();
+	const tau& c = tau::get(atm);
 	if (!c.is(tau::bf_eq) && !c.is(tau::bf_neq)) return atm;
 	const size_t sym = c.get_type();
-	tref c1 = tau::get(atm).op_tree().first();
-	tref c2 = tau::get(atm).op_tree().second();
+	tref c1 = tau::get(atm).first();
+	tref c2 = tau::get(atm).second();
 	if (simplify_using_equality_term_comp<node>(c1, c2))
 		return tau::as_wff(tau::get(sym, c2, c1));
 	return atm;
@@ -300,8 +300,8 @@ bool simplify_using_equality_add_raw_equality(auto& uf, tref eq) {
 	using tau = tree<node>;
 	if (tau::get(eq).equals_T()) return true;
 	if (tau::get(eq).equals_F()) return false;
-	tref lhs = tau::trim(tau::op(eq));
-	tref rhs = tau::get(tau::op(eq)).child(1);
+	tref lhs = tau::trim(eq);
+	tref rhs = tau::get(eq).child(1);
 	size_t type_id = find_ba_type<node>(eq);
 	static auto& cache = tau::template create_cache<std::map<
 		std::pair<tref, tref>,
@@ -351,8 +351,8 @@ bool simplify_using_equality_add_raw_equality(auto& uf, tref eq) {
  *         simplify_using_equality_term_comp<node_t>);
  * tref eq = get_nso_rr("x|y = 0.").value().main->get();
  * tref eq_x = get_nso_rr("x = 0.").value().main->get();
- * tref x_t = tau::get(eq_x).op_tree().first();
- * tref zero_t = tau::get(eq_x).op_tree().second();
+ * tref x_t = tau::get(eq_x).first();
+ * tref zero_t = tau::get(eq_x).second();
  * CHECK( simplify_using_equality_add_equality<node_t>(uf, eq) == true );
  * CHECK( uf.connected(x_t, zero_t) );
  * @endcode
@@ -361,7 +361,7 @@ bool simplify_using_equality_add_raw_equality(auto& uf, tref eq) {
 template <NodeType node>
 bool simplify_using_equality_add_equality(auto& uf, tref eq) {
 	using tau = tree<node>;
-	if (const tau& c = tau::get(eq).op_tree(); c[1].equals_0()) {
+	if (const tau& c = tau::get(eq); c[1].equals_0()) {
 		tref func = push_negation_in<node, false>(c.first());
 		bool valid = true;
 		for (tref disj : get_dnf_bf_clauses<node>(func))
@@ -461,7 +461,7 @@ result<tref> simplify_using_equality(tref fm) {
 	bool simplification_failed = false;
 	auto f = [&](tref n, tref parent) {
 		if (simplification_failed || !is_wff<node>(n)) return n;
-		const tau& cn = tau::get(n).op_tree();
+		const tau& cn = tau::get(n);
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
 			if (!cn.is(tau::wff_or))
 				uf_stack.push_back(uf_stack.back());
@@ -482,7 +482,7 @@ result<tref> simplify_using_equality(tref fm) {
 			// input-variable representative). Re-orient against the
 			// operands actually present in s.
 			s = simplify_using_equality_direct_atm<node>(s);
-			if (!op_is<node>(s, tau::bf_eq)) return s;
+			if (!is<node>(s, tau::bf_eq)) return s;
 			if (simplify_using_equality_add_equality<node>(uf_stack.back(), s)) return s;
 			else return _F<node>();
 		} else if (is_atomic_fm<node>(n)) {
@@ -518,7 +518,7 @@ result<tref> simplify_using_equality(tref fm) {
 				}
 				uf_stack.pop_back();
 			};
-			if (!op_is<node>(n, tau::wff_or)) {
+			if (!is<node>(n, tau::wff_or)) {
 				if (auto it = mark.find(parent); it != mark.end())
 					mark.erase(it);
 				else pop_scope();
@@ -544,7 +544,7 @@ result<tref> simplify_using_equality(tref fm) {
 		// `to_nnf` above is what normally rules these out; declining
 		// here keeps a gap in it costing precision, not soundness.
 		if (is_wff<node>(n))
-			switch (tau::get(n).op_tree().value.nt) {
+			switch (tau::get(n).value.nt) {
 			case tau::wff_imply:
 			case tau::wff_rimply:
 			case tau::wff_equiv:

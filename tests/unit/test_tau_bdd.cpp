@@ -65,11 +65,11 @@ TEST_SUITE("BDD creation terms") {
 		const char* sample = "xyz";
 		tref spec = tau::get(sample, opts).value_or(nullptr);
 		const char* x = "x";
-		tref tx = tau::op(tau::get(x, opts).value_or(nullptr));
+		tref tx = tau::get(x, opts).value_or(nullptr);
 		const char* y = "y";
-		tref ty = tau::op(tau::get(y, opts).value_or(nullptr));
+		tref ty = tau::get(y, opts).value_or(nullptr);
 		const char* z = "z";
-		tref tz = tau::op(tau::get(z, opts).value_or(nullptr));
+		tref tz = tau::get(z, opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
 		bdd::ref xx = bdd::build_bdd(spec, o);
 		tref t = bdd::to_tau_term(xx, 1);
@@ -86,11 +86,11 @@ TEST_SUITE("BDD creation terms") {
 		const char* sample = "xyz";
 		tref spec = tau::get(sample, opts).value_or(nullptr);
 		const char* x = "x";
-		tref tx = tau::op(tau::get(x, opts).value_or(nullptr));
+		tref tx = tau::get(x, opts).value_or(nullptr);
 		const char* y = "y";
-		tref ty = tau::op(tau::get(y, opts).value_or(nullptr));
+		tref ty = tau::get(y, opts).value_or(nullptr);
 		const char* z = "z";
-		tref tz = tau::op(tau::get(z, opts).value_or(nullptr));
+		tref tz = tau::get(z, opts).value_or(nullptr);
 		bdd::order o {{tx, 2}, {ty, 1}, {tz, 0}};
 		bdd::ref xx = bdd::build_bdd(spec, o);
 		tref t = bdd::to_tau_term(xx, 1);
@@ -107,11 +107,11 @@ TEST_SUITE("BDD creation terms") {
 		const char* sample = "(xyz)'";
 		tref spec = tau::get(sample, opts).value_or(nullptr);
 		const char* x = "x";
-		tref tx = tau::op(tau::get(x, opts).value_or(nullptr));
+		tref tx = tau::get(x, opts).value_or(nullptr);
 		const char* y = "y";
-		tref ty = tau::op(tau::get(y, opts).value_or(nullptr));
+		tref ty = tau::get(y, opts).value_or(nullptr);
 		const char* z = "z";
-		tref tz = tau::op(tau::get(z, opts).value_or(nullptr));
+		tref tz = tau::get(z, opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
 		bdd::ref xx = bdd::build_bdd(spec, o);
 		tref t = bdd::to_tau_term(xx, 1);
@@ -128,7 +128,7 @@ TEST_SUITE("BDD creation terms") {
 		const char* sample = "(xyz)'";
 		tref spec = tau::get(sample, opts).value_or(nullptr);
 		const char* x = "x";
-		tref tx = tau::op(tau::get(x, opts).value_or(nullptr));
+		tref tx = tau::get(x, opts).value_or(nullptr);
 		bdd::order o {{tx, 0}};
 		bdd::ref xx = bdd::build_bdd(spec, o);
 		tref t = bdd::to_tau_term(xx, 1);
@@ -179,15 +179,15 @@ TEST_SUITE("BDD and many") {
 #endif
 		// Vars
 		const char* vs = "v";
-		tref tv = tau::op(tau::get(vs, opts).value_or(nullptr));
+		tref tv = tau::get(vs, opts).value_or(nullptr);
 		const char* ws = "w";
-		tref tw = tau::op(tau::get(ws, opts).value_or(nullptr));
+		tref tw = tau::get(ws, opts).value_or(nullptr);
 		const char* xs = "x";
-		tref tx = tau::op(tau::get(xs, opts).value_or(nullptr));
+		tref tx = tau::get(xs, opts).value_or(nullptr);
 		const char* ys = "y";
-		tref ty = tau::op(tau::get(ys, opts).value_or(nullptr));
+		tref ty = tau::get(ys, opts).value_or(nullptr);
 		const char* zs = "z";
-		tref tz = tau::op(tau::get(zs, opts).value_or(nullptr));
+		tref tz = tau::get(zs, opts).value_or(nullptr);
 		// BDDs
 		const char* bdd1s = "xab";
 		tref bdd1 = tau::get(bdd1s, opts).value_or(nullptr);
@@ -222,15 +222,15 @@ TEST_SUITE("BDD and many") {
 #endif
 		// Vars
 		const char* vs = "v";
-		tref tv = tau::op(tau::get(vs, opts).value_or(nullptr));
+		tref tv = tau::get(vs, opts).value_or(nullptr);
 		const char* ws = "w";
-		tref tw = tau::op(tau::get(ws, opts).value_or(nullptr));
+		tref tw = tau::get(ws, opts).value_or(nullptr);
 		const char* xs = "x";
-		tref tx = tau::op(tau::get(xs, opts).value_or(nullptr));
+		tref tx = tau::get(xs, opts).value_or(nullptr);
 		const char* ys = "y";
-		tref ty = tau::op(tau::get(ys, opts).value_or(nullptr));
+		tref ty = tau::get(ys, opts).value_or(nullptr);
 		const char* zs = "z";
-		tref tz = tau::op(tau::get(zs, opts).value_or(nullptr));
+		tref tz = tau::get(zs, opts).value_or(nullptr);
 		// BDD
 		const char* bdd1s = "((vw'xy'z)'|(vw'xy'z))ab & (e|f) & ((v'|w|x'|y|z')|(vw'xy'z))bc & ((vw'xy'z)|(vw'xy'z)')cd";
 		tref bdd1 = tau::get(bdd1s, opts).value_or(nullptr);
@@ -276,17 +276,17 @@ TEST_SUITE("BDD quantification") {
 #endif
 		// Vars
 		const char* ss = "s";
-		tref ts = tau::op(tau::get(ss, opts).value_or(nullptr));
+		tref ts = tau::get(ss, opts).value_or(nullptr);
 		const char* vs = "v";
-		tref tv = tau::op(tau::get(vs, opts).value_or(nullptr));
+		tref tv = tau::get(vs, opts).value_or(nullptr);
 		const char* ws = "w";
-		tref tw = tau::op(tau::get(ws, opts).value_or(nullptr));
+		tref tw = tau::get(ws, opts).value_or(nullptr);
 		const char* xs = "x";
-		tref tx = tau::op(tau::get(xs, opts).value_or(nullptr));
+		tref tx = tau::get(xs, opts).value_or(nullptr);
 		const char* ys = "y";
-		tref ty = tau::op(tau::get(ys, opts).value_or(nullptr));
+		tref ty = tau::get(ys, opts).value_or(nullptr);
 		const char* zs = "z";
-		tref tz = tau::op(tau::get(zs, opts).value_or(nullptr));
+		tref tz = tau::get(zs, opts).value_or(nullptr);
 		// BDDs
 		const char* bdd1s = "(z|y') & (y|z')";
 		tref bdd1 = tau::get(bdd1s, opts).value_or(nullptr);
@@ -339,9 +339,9 @@ TEST_SUITE("BDD get_free_tau_vars") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
 		bdd::ref xx = bdd::build_bdd(tau::get("xyz", opts).value_or(nullptr), o);
 		const trefs& fvs = hbdd::get_free_tau_vars(xx.b);
@@ -354,8 +354,8 @@ TEST_SUITE("BDD get_free_tau_vars") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xx = bdd::build_bdd(tau::get("xyz", opts).value_or(nullptr), o);
 		const trefs& fvs = hbdd::get_free_tau_vars(xx.b);
@@ -368,8 +368,8 @@ TEST_SUITE("BDD get_free_tau_vars") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		tref bdd_node = hbdd::convert_to_tau_node(tau::get("xy", opts).value_or(nullptr), o);
 		// Traverse via the BDD_ID collector branch inside get_free_vars
@@ -390,8 +390,8 @@ TEST_SUITE("BDD ITE") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref g = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		bdd::ref h = bdd::build_bdd(tau::get("x|y", opts).value_or(nullptr), o);
@@ -403,8 +403,8 @@ TEST_SUITE("BDD ITE") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref g = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		bdd::ref h = bdd::build_bdd(tau::get("x|y", opts).value_or(nullptr), o);
@@ -416,8 +416,8 @@ TEST_SUITE("BDD ITE") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref f = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		CHECK(bdd::bdd_ite(f, bdd::T, bdd::F, o) == f);
@@ -428,8 +428,8 @@ TEST_SUITE("BDD ITE") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref f = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		CHECK(bdd::bdd_ite(f, bdd::F, bdd::T, o) == bdd::bdd_not(f));
@@ -440,8 +440,8 @@ TEST_SUITE("BDD ITE") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref f = bdd::build_bdd(tau::get("x|y", opts).value_or(nullptr), o);
 		bdd::ref g = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
@@ -453,9 +453,9 @@ TEST_SUITE("BDD ITE") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
 		bdd::ref f = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		bdd::ref g = bdd::build_bdd(tau::get("yz", opts).value_or(nullptr), o);
@@ -469,9 +469,9 @@ TEST_SUITE("BDD ITE") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
 		bdd::ref f = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		bdd::ref g = bdd::build_bdd(tau::get("yz", opts).value_or(nullptr), o);
@@ -488,9 +488,9 @@ TEST_SUITE("BDD ITE") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
 		bdd::ref f = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		bdd::ref g = bdd::build_bdd(tau::get("yz", opts).value_or(nullptr), o);
@@ -510,8 +510,8 @@ TEST_SUITE("BDD compose") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xi = bdd::from_bit(tx);
 		CHECK(bdd::bdd_compose(xi, tx, xi, o) == xi);
@@ -522,8 +522,8 @@ TEST_SUITE("BDD compose") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xi = bdd::from_bit(tx);
 		CHECK(bdd::bdd_compose(xi, tx, bdd::T, o) == bdd::T);
@@ -534,8 +534,8 @@ TEST_SUITE("BDD compose") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xi = bdd::from_bit(tx);
 		CHECK(bdd::bdd_compose(xi, tx, bdd::F, o) == bdd::F);
@@ -546,8 +546,8 @@ TEST_SUITE("BDD compose") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xi = bdd::from_bit(tx);
 		bdd::ref xj = bdd::from_bit(ty);
@@ -559,9 +559,9 @@ TEST_SUITE("BDD compose") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
 		bdd::ref f = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		bdd::subs_t subs {{tx, bdd::T}, {ty, bdd::F}};
@@ -573,9 +573,9 @@ TEST_SUITE("BDD compose") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		// f = x AND y, g = y AND z, replace x with g
 		// result should equal ITE(g, f_hi, f_lo) = ITE(g, y, F) = g AND y = y AND z AND y = yz
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
@@ -590,9 +590,9 @@ TEST_SUITE("BDD compose") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref ta = tau::op(tau::get("a", opts).value_or(nullptr));
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref tb = tau::op(tau::get("b", opts).value_or(nullptr));
+		tref ta = tau::get("a", opts).value_or(nullptr);
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref tb = tau::get("b", opts).value_or(nullptr);
 		// order: a(0) above x(1) above b(2)
 		bdd::order o {{ta, 0}, {tx, 1}, {tb, 2}};
 		bdd::ref xi = bdd::from_bit(tx);
@@ -607,9 +607,9 @@ TEST_SUITE("BDD compose") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref ta = tau::op(tau::get("a", opts).value_or(nullptr));
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref ta = tau::get("a", opts).value_or(nullptr);
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		// order: a(0) above x(1) above y(2)
 		// f = x AND y, substitute x := a (a is above x), y := a
 		// result = a AND a = a
@@ -629,7 +629,7 @@ TEST_SUITE("BDD term_handle quantifier elimination") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
 		bdd::order o = {{tx, 0}};
 		// "xa": x is the BDD variable, a is a free-variable leaf not in order
 		hbdd h = hbdd::build(tau::get("xa", opts).value_or(nullptr), o);
@@ -647,7 +647,7 @@ TEST_SUITE("BDD term_handle quantifier elimination") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
 		bdd::order o = {{tx, 0}};
 		// ITE(x, a, b): high cofactor (x=1) = a, low cofactor (x=0) = b
 		hbdd h = hbdd::build(tau::get("xa|x'b", opts).value_or(nullptr), o);
@@ -670,7 +670,7 @@ TEST_SUITE("BDD IO variable") {
 #endif
 		// Build i[0] via the tree builder (returns the IO variable as a term)
 		tref bi_var = build_in_var_at_n<node_t>("i", 0, tau_type_id<node_t>());
-		tref ti = tau::op(bi_var);    // typed variable node for the BDD key
+		tref ti = bi_var;    // typed variable node for the BDD key
 		tref ba_var = tau::get("a", opts).value_or(nullptr);  // a — free leaf not in order
 		// Term: i[0] AND a (both already bf-level)
 		tref term = tau::build_bf_and(bi_var, ba_var);
@@ -694,9 +694,9 @@ TEST_SUITE("BDD term_handle substitute") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		// Order: x(0) < y(1) < z(2); z is above both x and y
 		bdd::order o = {{tx, 0}, {ty, 1}, {tz, 2}};
 		// Build BDD for "xy" and register as a BDD_ID tau node in U
@@ -733,7 +733,7 @@ TEST_SUITE("BDD build over shared subterms") {
 			REQUIRE(v != nullptr);
 			vars.push_back(v);
 			REQUIRE(std::in_range<int_t>(k));
-			o.emplace(tau::op(v), static_cast<int_t>(k));
+			o.emplace(v, static_cast<int_t>(k));
 		}
 		tref p = vars[0], q = vars[0];
 		for (size_t k = 1; k <= n; ++k) {
@@ -755,16 +755,16 @@ TEST_SUITE("tau_term_bdd::less_then / make_canonical") {
 	tau::get_options opts = { .parse = { .start = tau::bf } };
 
 	TEST_CASE("less_then compares by order rank") {
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		CHECK(bdd::less_then(tx, ty, o));
 		CHECK(!bdd::less_then(ty, tx, o));
 	}
 
 	TEST_CASE("less_then returns false when a variable is absent from the order") {
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}};
 		CHECK(!bdd::less_then(tx, tz, o));
 		CHECK(!bdd::less_then(tz, tx, o));
@@ -774,8 +774,8 @@ TEST_SUITE("tau_term_bdd::less_then / make_canonical") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref a = bdd::build_bdd(tau::get("x", opts).value_or(nullptr), o);
 		bdd::ref b = bdd::build_bdd(tau::get("y", opts).value_or(nullptr), o);
@@ -802,17 +802,17 @@ TEST_SUITE("BDD handle creation") {
 #endif
 		// Vars
 		const char* ss = "s";
-		tref ts = tau::op(tau::get(ss, opts).value_or(nullptr));
+		tref ts = tau::get(ss, opts).value_or(nullptr);
 		const char* vs = "v";
-		tref tv = tau::op(tau::get(vs, opts).value_or(nullptr));
+		tref tv = tau::get(vs, opts).value_or(nullptr);
 		const char* ws = "w";
-		tref tw = tau::op(tau::get(ws, opts).value_or(nullptr));
+		tref tw = tau::get(ws, opts).value_or(nullptr);
 		const char* xs = "x";
-		tref tx = tau::op(tau::get(xs, opts).value_or(nullptr));
+		tref tx = tau::get(xs, opts).value_or(nullptr);
 		const char* ys = "y";
-		tref ty = tau::op(tau::get(ys, opts).value_or(nullptr));
+		tref ty = tau::get(ys, opts).value_or(nullptr);
 		const char* zs = "z";
-		tref tz = tau::op(tau::get(zs, opts).value_or(nullptr));
+		tref tz = tau::get(zs, opts).value_or(nullptr);
 		// BDDs
 		const char* bdd1s = "(z|y') & (y|z')";
 		tref bdd1 = tau::get(bdd1s, opts).value_or(nullptr);
@@ -866,8 +866,8 @@ TEST_SUITE("BDD ex/all quantification") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xy = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		bdd::ref y  = bdd::build_bdd(tau::get("y", opts).value_or(nullptr), o);
@@ -884,8 +884,8 @@ TEST_SUITE("BDD ex/all quantification") {
 #ifdef TAU_CACHE
 		bdd::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xy = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 		trefs v {tx};
@@ -900,8 +900,8 @@ TEST_SUITE("BDD ex/all quantification") {
 		tau::get_options opts = {
 			.parse = { .start = tau::bf },
 		};
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		hbdd::order o {{tx, 0}, {ty, 1}};
 		hbdd xy = hbdd::build(tau::get("xy", opts).value_or(nullptr), o);
 		tref n = hbdd::convert_to_tau_node(xy, 0);
@@ -916,8 +916,8 @@ TEST_SUITE("BDD ex/all quantification") {
 		tau::get_options opts = {
 			.parse = { .start = tau::bf },
 		};
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		hbdd::order o {{tx, 0}, {ty, 1}};
 		hbdd x  = hbdd::build(tau::get("x", opts).value_or(nullptr), o);
 		hbdd y  = hbdd::build(tau::get("y", opts).value_or(nullptr), o);
@@ -942,8 +942,8 @@ TEST_SUITE("BDD ex/all quantification") {
 #ifdef TAU_CACHE
 		tau_term_bdd<node_t>::clear_caches();
 #endif
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		hbdd::order o {{tx, 0}, {ty, 1}};
 		const trefs v {tx};
 		hbdd xy = hbdd::build(tau::get("xy", opts).value_or(nullptr), o);
@@ -982,8 +982,8 @@ TEST_SUITE("BDD order cache clearing") {
 			.parse = { .start = tau::bf },
 		};
 		bdd::clear_caches();
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref bx = bdd::build_bdd(tau::get("x", opts).value_or(nullptr), o);
 		bdd::ref by = bdd::build_bdd(tau::get("y", opts).value_or(nullptr), o);
@@ -1003,8 +1003,8 @@ TEST_SUITE("BDD order cache invalidation") {
 			.parse = { .start = tau::bf },
 		};
 		bdd::clear_caches();
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		// Single-variable BDDs: from_bit() interns purely on the
 		// variable's tref, so bx/by are the same refs regardless of
 		// which order build_bdd is given -- only the AND below is
@@ -1043,8 +1043,8 @@ TEST_SUITE("BDD collect_live_refs pins last_order") {
 			.parse = { .start = tau::bf },
 		};
 		bdd::clear_caches();
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		// "qqorder" is a variable name no other TEST_CASE in this file
 		// uses, so it cannot already be a decision variable somewhere in
 		// the (process-lifetime, never-swept-in-tests) BDD universe from
@@ -1053,7 +1053,7 @@ TEST_SUITE("BDD collect_live_refs pins last_order") {
 		// built into a BDD, so it can only reach `keep` via last_order,
 		// not via the decision-variable walk -- isolating exactly the
 		// behaviour under test.
-		tref tq = tau::op(tau::get("qqorder", opts).value_or(nullptr));
+		tref tq = tau::get("qqorder", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tq, 2}};
 		bdd::ref bx = bdd::build_bdd(tau::get("x", opts).value_or(nullptr), o);
 		bdd::ref by = bdd::build_bdd(tau::get("y", opts).value_or(nullptr), o);
@@ -1078,8 +1078,8 @@ TEST_SUITE("BDD prune_caches") {
 			.parse = { .start = tau::bf },
 		};
 		bdd::clear_caches();
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xy = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 
@@ -1119,9 +1119,9 @@ TEST_SUITE("BDD prune_caches leaves the ref-keyed tables alone") {
 			.parse = { .start = tau::bf },
 		};
 		bdd::clear_caches();
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
-		tref tz = tau::op(tau::get("z", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
+		tref tz = tau::get("z", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}, {tz, 2}};
 		bdd::ref bx = bdd::build_bdd(tau::get("x", opts).value_or(nullptr), o);
 		bdd::ref by = bdd::build_bdd(tau::get("y", opts).value_or(nullptr), o);
@@ -1169,8 +1169,8 @@ TEST_SUITE("BDD prune_caches via a real gc sweep") {
 			.parse = { .start = tau::bf },
 		};
 		bdd::clear_caches();
-		tref tx = tau::op(tau::get("x", opts).value_or(nullptr));
-		tref ty = tau::op(tau::get("y", opts).value_or(nullptr));
+		tref tx = tau::get("x", opts).value_or(nullptr);
+		tref ty = tau::get("y", opts).value_or(nullptr);
 		bdd::order o {{tx, 0}, {ty, 1}};
 		bdd::ref xy = bdd::build_bdd(tau::get("xy", opts).value_or(nullptr), o);
 
@@ -1186,7 +1186,7 @@ TEST_SUITE("BDD prune_caches via a real gc sweep") {
 		// store, unlike the Tau tree, is never swept, so any such
 		// history would pin it forever via collect_live_refs' walk of
 		// decision variables (and via add()'s protect_bdd_atom).
-		tref tunplug = tau::op(tau::get("unplug", opts).value_or(nullptr));
+		tref tunplug = tau::get("unplug", opts).value_or(nullptr);
 
 		// tunplug deliberately stays out of o, so it is not pinned via
 		// last_order either; it is never passed to build_bdd/add(), so

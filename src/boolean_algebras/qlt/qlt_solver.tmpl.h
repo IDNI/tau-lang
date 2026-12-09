@@ -161,7 +161,7 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 	auto side = [&](tref s) -> std::optional<size_t> {
 		const auto& t = tau::get(s);
 		if (!t.is_bf()) return std::nullopt;
-		const auto& c = t.op_tree();
+		const auto& c = t;
 		if (c.is(tau::variable)) return var_node(s);
 		if (c.is(tau::bf_f)) return NEG_INF;
 		if (c.is(tau::bf_t)) return POS_INF;
@@ -177,17 +177,17 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 	for (tref n : sys) {
 		const auto& t = tau::get(n);
 		if (!t.is_wff()) return {};
-		size_t op = t.op_tree().value.get_nt();
+		size_t op = t.value.get_nt();
 		tref lhs, rhs;
 		bool neg = false;
 		if (op == tau::wff_neg) {
-			const auto& ti = tau::get(t.op_tree().first());
+			const auto& ti = tau::get(t.first());
 			if (!ti.is_wff()) return {};
-			op = ti.op_tree().value.get_nt(),
-				lhs = ti.op_tree().first(),
-				rhs = ti.op_tree().second();
+			op = ti.value.get_nt(),
+				lhs = ti.first(),
+				rhs = ti.second();
 			neg = true;
-		} else lhs = t.op_tree().first(), rhs = t.op_tree().second();
+		} else lhs = t.first(), rhs = t.second();
 		if      (op == tau::bf_nlt)   op = tau::bf_lt,   neg = !neg;
 		else if (op == tau::bf_ngt)   op = tau::bf_gt,   neg = !neg;
 		else if (op == tau::bf_nlteq) op = tau::bf_lteq, neg = !neg;
@@ -330,13 +330,13 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 	for (const auto& [k, value] : s) {
 		const auto& kt = tau::get(k);
 		const auto& vt = tau::get(value);
-		if (!kt.op_is(tau::variable)
-			|| !vt.op_is(tau::ba_constant)) return false;
-		auto c = vt.op_tree().get_ba_constant();
+		if (!kt.is(tau::variable)
+			|| !vt.is(tau::ba_constant)) return false;
+		auto c = vt.get_ba_constant();
 		if (!std::holds_alternative<qlt>(c)) return false;
 		auto x = qlt_point_of(std::get<qlt>(c));
 		if (!x) return false;
-		ev.env.emplace_back(kt.op(), *x);
+		ev.env.emplace_back(kt.get(), *x);
 	}
 	for (tref a : sys)
 		if (auto h = ev.holds(a); !h || !*h) return false;

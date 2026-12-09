@@ -34,7 +34,7 @@ TEST_SUITE("points") {
 		auto s = solve<node_t>(form, options);
 		if (!s.has_value()) return out;
 		for (const auto& [var, value] : s.value()) {
-			const auto& c = tau::get(value).op_tree();
+			const auto& c = tau::get(value);
 			REQUIRE( c.is_ba_constant() );
 			const auto v = c.get_ba_constant();
 			const qlt& q = std::get<qlt>(v);
@@ -343,8 +343,8 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 		return get_nso_rr<node_t>(tau::get(src).value_or(nullptr))
 			.value().main->get();
 	}
-	tref lhs(tref a) { return tau::get(a).op_tree().first(); }
-	tref rhs(tref a) { return tau::get(a).op_tree().second(); }
+	tref lhs(tref a) { return tau::get(a).first(); }
+	tref rhs(tref a) { return tau::get(a).second(); }
 	tref neg(tref a) { return tau::build_wff_neg(a); }
 
 	// the terms `x : qlt`, `y : qlt` and the typed 0 / 1 of qlt
@@ -494,8 +494,8 @@ TEST_SUITE("qlt residual elimination") {
 	}
 	// the variable node of `x : qlt`
 	tref var_x() {
-		return tau::get(tau::get(wff("x : qlt < y : qlt.")).op_tree()
-			.first()).op();
+		return tau::get(wff("x : qlt < y : qlt."))
+			.first();
 	}
 	tref residual(const char* body) {
 		return qlt_dlo_fm_residual<node_t>(var_x(), wff(body));
@@ -579,7 +579,7 @@ TEST_SUITE("qlt residual elimination") {
 	// excluded values over three points, in each strictness.
 	TEST_CASE("the density rule agrees with a direct check on every ordering") {
 		auto operand = [&](const char* src, bool first) {
-			const auto& t = tau::get(wff(src)).op_tree();
+			const auto& t = tau::get(wff(src));
 			return first ? t.first() : t.second();
 		};
 		const char* names[] = { "a", "b", "c", "d" };
@@ -649,8 +649,8 @@ TEST_SUITE("qlt interval collector") {
 	}
 	// the variable node of `x : qlt`
 	tref var_x() {
-		return tau::get(tau::get(wff("x : qlt < y : qlt.")).op_tree()
-			.first()).op();
+		return tau::get(wff("x : qlt < y : qlt."))
+			.first();
 	}
 	std::optional<bool> sat(const char* body) {
 		return qlt_omcat_qe<node_t>(var_x(), wff(body));

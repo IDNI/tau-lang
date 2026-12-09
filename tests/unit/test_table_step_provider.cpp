@@ -594,9 +594,9 @@ TEST_SUITE("table_step_provider") {
 		// Check the operator of each operand but keep `value` the handle
 		// itself -- write()/serialize_constant expect the handle
 		// build_bf_ba_constant produces.
-		tref lhs = t.op_tree().first(), rhs = t.op_tree().second();
-		tref value = tree<node_t>::get(tau::op(lhs)).is_ba_constant() ? lhs : rhs;
-		REQUIRE(tree<node_t>::get(tau::op(value)).is_ba_constant());
+		tref lhs = t.first(), rhs = t.second();
+		tref value = tree<node_t>::get(lhs).is_ba_constant() ? lhs : rhs;
+		REQUIRE(tree<node_t>::get(value).is_ba_constant());
 
 		codegen::strategy strat;
 		strat.num_states = sol->aut.num_states;

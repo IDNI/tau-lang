@@ -188,7 +188,7 @@ inline bool normalize_and_check(const char* sample,
 
 	DBG(TAU_LOG_DEBUG << "(T) Normalized result: " << TAU_LOG_FM(result);)
 
-	return tau::get(result).op_is(nt) != expect_fail;
+	return tau::get(result).is(nt) != expect_fail;
 }
 
 inline bool normalize_and_expect_fail(const char* sample, typename node_t::type nt) {
@@ -376,7 +376,7 @@ inline bool is_and_or_nt(size_t nt) {
 inline bool is_bare_variable_operand(tref op) {
 	const auto& o = tau::get(op);
 	if (!o.is_bf()) return false;
-	const auto& v = o.op_tree();
+	const auto& v = o;
 	if (!v.is(tau::variable)) return false;
 	if (v.is_input_variable() || v.is_output_variable()) return false;
 	if (v.children_size() && v[0].is(tau::uconst_name)) return false;

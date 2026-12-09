@@ -28,22 +28,22 @@ const tree<node<BAs...>>& operator&(const tree<node<BAs...>>& lt,
 	if (lt.equals_1()) return rt;
 	if (rt.equals_1()) return lt;
 	// more elaborate cases
-	if (lt.op_tree().is_ba_constant() && rt.op_tree().is_ba_constant()
+	if (lt.is_ba_constant() && rt.is_ba_constant()
 		&& folds_exactly<node<BAs...>>(
-			lt.op_tree().get_ba_constant()
-				& rt.op_tree().get_ba_constant()))
-		return tau::get(ba_constant_and(lt.op_tree(), rt.op_tree()));
+			lt.get_ba_constant()
+				& rt.get_ba_constant()))
+		return tau::get(ba_constant_and(lt, rt));
 	if (lt.is_bf() && rt.is_bf())
 		return tau::get(tau::build_bf_and(lt.get(), rt.get()));
-	if (lt.is_bf() && rt.op_is(tau::bf_eq)) {
+	if (lt.is_bf() && rt.is(tau::bf_eq)) {
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_eq_0(
-			(lt & n_rt.op_tree()[0]).get()));
+			(lt & n_rt[0]).get()));
 	}
-	if (lt.is_bf() && rt.op_is(tau::bf_neq)) {
+	if (lt.is_bf() && rt.is(tau::bf_neq)) {
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_neq_0(
-			(lt & n_rt.op_tree()[0]).get()));
+			(lt & n_rt[0]).get()));
 	}
 	if (lt.is_wff() && rt.is_wff())
 		return tau::get(tau::build_wff_and(lt.get(), rt.get()));
@@ -71,22 +71,22 @@ const tree<node<BAs...>>& operator|(const tree<node<BAs...>>& lt,
 	if (lt.equals_0()) return rt;
 	if (rt.equals_0()) return lt;
 	// more elaborate cases
-	if (lt.op_tree().is_ba_constant() && rt.op_tree().is_ba_constant()
+	if (lt.is_ba_constant() && rt.is_ba_constant()
 		&& folds_exactly<node<BAs...>>(
-			lt.op_tree().get_ba_constant()
-				| rt.op_tree().get_ba_constant()))
-		return tau::get(ba_constant_or(lt.op_tree(), rt.op_tree()));
+			lt.get_ba_constant()
+				| rt.get_ba_constant()))
+		return tau::get(ba_constant_or(lt, rt));
 	if (lt.is_bf() && rt.is_bf())
 		return tau::get(tau::build_bf_or(lt.get(), rt.get()));
-	if (lt.is_bf() && rt.op_is(tau::bf_eq)) {
+	if (lt.is_bf() && rt.is(tau::bf_eq)) {
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_eq_0(
-			(lt | n_rt.op_tree()[0]).get()));
+			(lt | n_rt[0]).get()));
 	}
-	if (lt.is_bf() && rt.op_is(tau::bf_neq)) {
+	if (lt.is_bf() && rt.is(tau::bf_neq)) {
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_neq_0(
-			(lt | n_rt.op_tree()[0]).get()));
+			(lt | n_rt[0]).get()));
 	}
 	if (lt.is_wff() && rt.is_wff())
 		return tau::get(tau::build_wff_or(lt.get(), rt.get()));
@@ -110,20 +110,20 @@ const tree<node<BAs...>>& operator~(const tree<node<BAs...>>& lt) {
 	if (lt.equals_1()) return tau::get_0(find_ba_type<node<BAs...>>(lt.get()));
 
 	// more elaborate cases
-	if (lt.op_tree().is_ba_constant()
-		&& folds_exactly<node<BAs...>>(~lt.op_tree().get_ba_constant()))
-		return tau::get(ba_constant_neg(lt.op_tree()));
+	if (lt.is_ba_constant()
+		&& folds_exactly<node<BAs...>>(~lt.get_ba_constant()))
+		return tau::get(ba_constant_neg(lt));
 	if (lt.is_bf())
 		return tau::get(tau::build_bf_neg(lt.get()));
-	if (lt.op_is(tau::bf_eq)) {
+	if (lt.is(tau::bf_eq)) {
 		tau n_lt = tau::get(norm_equation<node<BAs...>>(lt.get()));
 		return tau::get(tau::build_bf_eq_0(
-			(~n_lt.op_tree()[0]).get()));
+			(~n_lt[0]).get()));
 	}
-	if (lt.op_is(tau::bf_neq)) {
+	if (lt.is(tau::bf_neq)) {
 		tau n_lt = tau::get(norm_equation<node<BAs...>>(lt.get()));
 		return tau::get(tau::build_bf_neq_0(
-			(~n_lt.op_tree()[0]).get()));
+			(~n_lt[0]).get()));
 	}
 	if (lt.is_wff())
 		return tau::get(tau::build_wff_neg(lt.get()));
@@ -151,22 +151,22 @@ const tree<node<BAs...>>& operator^(const tree<node<BAs...>>& lt,
 	if (rt.equals_0()) return lt;
 
 	// more elaborate cases
-	if (lt.op_tree().is_ba_constant() && rt.op_tree().is_ba_constant()
+	if (lt.is_ba_constant() && rt.is_ba_constant()
 		&& folds_exactly<node<BAs...>>(
-			lt.op_tree().get_ba_constant()
-				^ rt.op_tree().get_ba_constant()))
-		return tau::get(ba_constant_xor(lt.op_tree(), rt.op_tree()));
+			lt.get_ba_constant()
+				^ rt.get_ba_constant()))
+		return tau::get(ba_constant_xor(lt, rt));
 	if (lt.is_bf() && rt.is_bf())
 		return tau::get(tau::build_bf_xor(lt.get(), rt.get()));
-	if (lt.is_bf() && rt.op_is(tau::bf_eq)) {
+	if (lt.is_bf() && rt.is(tau::bf_eq)) {
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_eq_0(
-			(lt ^ n_rt.op_tree()[0]).get()));
+			(lt ^ n_rt[0]).get()));
 	}
-	if (lt.is_bf() && rt.op_is(tau::bf_neq)) {
+	if (lt.is_bf() && rt.is(tau::bf_neq)) {
 		tau n_rt = tau::get(norm_equation<node<BAs...>>(rt.get()));
 		return tau::get(tau::build_bf_neq_0(
-			(lt ^ n_rt.op_tree()[0]).get()));
+			(lt ^ n_rt[0]).get()));
 	}
 	if (lt.is_wff() && rt.is_wff())
 		return tau::get(tau::build_wff_xor(lt.get(), rt.get()));
@@ -193,8 +193,8 @@ result<bool> decide_zero(const tree<node<BAs...>>& lt) {
 	if (lt.equals_1()) return r.with_value(false);
 
 	// more elaborate cases
-	if (lt.op_tree().is_ba_constant())
-		return node::ba::is_zero(lt.op_tree().get_ba_constant());
+	if (lt.is_ba_constant())
+		return node::ba::is_zero(lt.get_ba_constant());
 	if (lt.is_bf())  return r.with_value(lt.equals_0());
 	if (lt.is_wff()) return r.with_value(lt.equals_F());
 	DBG(assert(false && "nso_ba decide_zero: wrong types");)
@@ -212,8 +212,8 @@ result<bool> decide_one(const tree<node<BAs...>>& lt) {
 	if (lt.equals_1()) return r.with_value(true);
 
 	// more elaborate cases
-	if (lt.op_tree().is_ba_constant())
-		return node::ba::is_one(lt.op_tree().get_ba_constant());
+	if (lt.is_ba_constant())
+		return node::ba::is_one(lt.get_ba_constant());
 	if (lt.is_bf())  return r.with_value(lt.equals_1());
 	if (lt.is_wff()) return r.with_value(lt.equals_T());
 	DBG(assert(false && "nso_ba decide_one: wrong types");)

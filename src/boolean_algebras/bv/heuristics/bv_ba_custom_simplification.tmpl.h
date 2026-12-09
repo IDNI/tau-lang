@@ -83,9 +83,9 @@ result<tref> identity_of(size_t operation, size_t type) {
  * // Operands must be operator nodes -- take the op() of each parsed term
  * // first, or every operand is classified as a non-constant term.
  * auto pbf = parse_bf();
- * tref x  = tau::op(tau::get("X:bv[8]", pbf));
- * tref c1 = tau::op(tau::get("{1}:bv[8]", pbf));
- * tref c2 = tau::op(tau::get("{2}:bv[8]", pbf));
+ * tref x  = tau::get("X:bv[8]", pbf);
+ * tref c1 = tau::get("{1}:bv[8]", pbf);
+ * tref c2 = tau::get("{2}:bv[8]", pbf);
  * auto [vars, ctes] = build_simplification<node_t>({x, c1, c2}, tau::bf_add, bv_type_id<node_t>(8));
  * // tau::get(vars).to_str() == "X"
  * // tau::get(ctes).to_str() == "{ 1 }:bv[8]+{ 2 }:bv[8]" (not yet folded to
@@ -141,7 +141,7 @@ std::pair<tref, tref> build_simplification(const trefs& arguments, size_t operat
  * @par Example
  * @code{.cpp}
  * // Only an inverse side present, operation=bf_add: builds bf_sub(0, X)
- * tref x = tau::op(tau::get("X:bv[8]", parse_bf()));
+ * tref x = tau::get("X:bv[8]", parse_bf());
  * tref res = combine_diff<node_t>(tau::bf_add, bv_type_id<node_t>(8), nullptr, x);
  * CHECK( tau::get(res).is(tau::bf_sub) );
  * @endcode
@@ -388,8 +388,8 @@ result<std::pair<trefs, trefs>> collect_block_operand(tref n, size_t operation, 
 		if (nt_op == operation) {
 			DBG(assert(tau::get(n).children_size() == 2
 				&& "collect_block_operand: block operator is not binary");)
-			auto left  = tau::op(tau::get(n).child(0));
-			auto right = tau::op(tau::get(n).child(1));
+			auto left  = tau::get(n).child(0);
+			auto right = tau::get(n).child(1);
 			TAU_TRY(auto left_operands, collect_block_operand<node>(left, operation, changes));
 			TAU_TRY(auto right_operands, collect_block_operand<node>(right, operation, changes));
 			auto& [args, invs] = left_operands;

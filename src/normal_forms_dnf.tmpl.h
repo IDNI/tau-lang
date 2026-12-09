@@ -306,9 +306,9 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	// This defines the variable order used to calculate DNF
 	// It is made canonical by sorting the variables
 	auto is_var = [](tref n) {
-		return tau::get(n).op_is(tau::variable)
-			|| tau::get(n).op_is(tau::bf_fall)
-			|| tau::get(n).op_is(tau::bf_fex);
+		return tau::get(n).is(tau::variable)
+			|| tau::get(n).is(tau::bf_fall)
+			|| tau::get(n).is(tau::bf_fex);
 	};
 	auto vars = t.select_top(is_var);
 	std::sort(vars.begin(), vars.end(), lex_var_comp<node>);
@@ -346,7 +346,7 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	bool first = true;
 	for (const auto& [coeff, paths] : dnf) {
 		const auto& t = tau::get(coeff);
-		bool is_one = t.op_tree().is(tau::bf_t);
+		bool is_one = t.is(tau::bf_t);
 		if (paths.empty()) {
 			DBG(assert(!is_one);)
 			if (first) reduced_dnf = coeff;
@@ -390,13 +390,13 @@ result<tref> bf_reduce_canonical<node>::operator() (tref fm) const {
 	result<tref> r;
 	subtree_map<node, tref> changes = {};
 	for (tref bf : select_top_bf<node>(fm)) {
-		if (tau::get(bf).op_is(tau::bf_ref)) {
+		if (tau::get(bf).is(tau::bf_ref)) {
 			// Reduce the matched bf's own ref arguments, not the
 			// input's grandchild, which only coincides with the ref
 			// when the input is the bf itself. They are searched from
 			// the `ref`: the `bf_ref` can be a term handle itself.
 			for (tref arg : select_top_bf<node>(
-					tau::get(bf).op_tree().first())) {
+					tau::get(bf).first())) {
 				TAU_TRY(tref dnf, bf_reduced_dnf<node>(arg));
 				if (tau::get(dnf) != tau::get(arg))
 					changes.emplace(arg, dnf);
@@ -597,8 +597,8 @@ dnf_cnf_to_reduced(tref fm, bool is_cnf) {
 	using tau = tree<node>;
 	result<std::pair<std::vector<std::vector<int_t>>, trefs>> r;
 	auto smt_replace = [&](tref n) -> tref {
-		if (op_is<node>(n, tau::wff_sometimes)) {
-			n = tau::trim(tau::op(n)); // Remove quantifier
+		if (is<node>(n, tau::wff_sometimes)) {
+			n = tau::trim(n); // Remove quantifier
 			n = tau::build_wff_neg(n);
 			auto simp = syntactic_formula_simplification<node>(n);
 			if (!simp.has_value()) {

@@ -286,20 +286,20 @@ TEST_SUITE("trivial_skolem") {
 	// so are never the same tref as an occurrence in the scope.
 	TEST_CASE("a binder's variable node is matched against its occurrences") {
 		tref fm = parse_wff_or_fail("ex a1 (a1 = c || d = 0)");
-		REQUIRE( tau::get(fm).op_tree().is(tau::wff_ex) );
-		tref var = tau::get(fm).op_tree().first();
-		tref body = tau::get(fm).op_tree().second();
+		REQUIRE( tau::get(fm).is(tau::wff_ex) );
+		tref var = tau::get(fm).first();
+		tref body = tau::get(fm).second();
 		CHECK( trivial_skolem_count_occurrences<node_t>(body, var) == 1 );
 		CHECK( trivial_skolem_ex<node_t>({ var }, body) == tau::_T() );
 	}
 
 	TEST_CASE("a binder's variable node occurring twice is kept") {
 		tref fm = parse_wff_or_fail("ex a1 (a1 = c && a1 = d)");
-		REQUIRE( tau::get(fm).op_tree().is(tau::wff_ex) );
-		tref var = tau::get(fm).op_tree().first();
-		tref body = tau::get(fm).op_tree().second();
+		REQUIRE( tau::get(fm).is(tau::wff_ex) );
+		tref var = tau::get(fm).first();
+		tref body = tau::get(fm).second();
 		CHECK( trivial_skolem_count_occurrences<node_t>(body, var) == 2 );
-		CHECK( op_is<node_t>(
+		CHECK( is<node_t>(
 			trivial_skolem_ex<node_t>({ var }, body), tau::wff_ex) );
 	}
 

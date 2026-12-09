@@ -58,7 +58,7 @@ TEST_SUITE("ba bv cvc5 constant simplification") {
 		tref simplified = bv_ba_cvc5_simplification<node_t>(src).value_or(nullptr);
 		CHECK( simplified != nullptr );
 		if (simplified) CHECK( tau::get(simplified)
-			.find_top(op_is<node_t, tau::ba_constant>) );
+			.find_top(is<node_t, tau::ba_constant>) );
 	}
 
 	TEST_CASE("or of constants") {
@@ -78,7 +78,7 @@ TEST_SUITE("ba bv cvc5 constant simplification") {
 		tref simplified = bv_ba_cvc5_simplification<node_t>(src).value_or(nullptr);
 		CHECK( simplified != nullptr );
 		if (simplified) CHECK( tau::get(simplified)
-			.find_top(op_is<node_t, tau::ba_constant>) );
+			.find_top(is<node_t, tau::ba_constant>) );
 	}
 
 	TEST_CASE("xor of constants") {
@@ -98,7 +98,7 @@ TEST_SUITE("ba bv cvc5 constant simplification") {
 		CHECK( simplified != nullptr );
 		// See the nand case: may arrive pre-folded.
 		if (simplified) CHECK( tau::get(simplified)
-			.find_top(op_is<node_t, tau::ba_constant>) );
+			.find_top(is<node_t, tau::ba_constant>) );
 	}
 }
 

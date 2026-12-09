@@ -379,7 +379,7 @@ TEST_SUITE("cpp_codegen atom ground expressions") {
 
 	// a term has no comparison operator to rebuild
 	TEST_CASE("a node without a comparison is refused") {
-		tref leaf = tau::get(tau::_0(tau_type_id<node_t>())).op();
+		tref leaf = tau::_0(tau_type_id<node_t>());
 		REQUIRE(leaf != nullptr);
 		auto e = codegen_detail::build_atom_ground_expr<node_t>(leaf);
 		CHECK(!e.has_value());

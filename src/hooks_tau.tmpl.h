@@ -105,22 +105,22 @@ tref get_hook<node>::imply(const tree<node>& ante, const tree<node>& cons,
 	tref r)
 {
 	//RULE(WFF_IMPLY_SIMPLIFY_0, "F -> $X ::= T.")
-	if (ante.op_is(tau::wff_f)) {
+	if (ante.is(tau::wff_f)) {
 		HOOK_LOGGING(applied("F -> $X ::= T.");)
 		return bare_wff_T<node>(r);
 	}
 	//RULE(WFF_IMPLY_SIMPLIFY_1, "T -> $X ::= $X.")
-	if (ante.op_is(tau::wff_t)) {
+	if (ante.is(tau::wff_t)) {
 		HOOK_LOGGING(applied("T -> $X ::= $X.");)
 		return tau::get(cons.get(), r);
 	}
 	//RULE(WFF_IMPLY_SIMPLIFY_2, "$X -> F ::= ! $X.")
-	if (cons.op_is(tau::wff_f)) {
+	if (cons.is(tau::wff_f)) {
 		HOOK_LOGGING(applied("$X -> F ::= ! $X.");)
 		return tau::get(tau::build_wff_neg(ante.get()), r);
 	}
 	//RULE(WFF_IMPLY_SIMPLIFY_3, "$X -> T ::= T.")
-	if (cons.op_is(tau::wff_t)) {
+	if (cons.is(tau::wff_t)) {
 		HOOK_LOGGING(applied("$X -> T ::= T.");)
 		return bare_wff_T<node>(r);
 	}

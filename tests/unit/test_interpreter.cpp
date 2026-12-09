@@ -199,7 +199,7 @@ TEST_SUITE("interpreter") {
 		// the run wrote the flags, and every stream it wrote is sbf
 		size_t flags = 0;
 		for (const auto& [var, val] : ran.value().memory) {
-			if (get_var_name<node_t>(tau::op(var)).rfind("_f", 0) == 0)
+			if (get_var_name<node_t>(var).rfind("_f", 0) == 0)
 				++flags;
 			CHECK(find_ba_type<node_t>(var) == sbf);
 		}

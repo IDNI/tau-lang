@@ -38,7 +38,7 @@ TEST_SUITE("solve: pure bitvector equalities") {
 		REQUIRE( sol.has_value() );
 		CHECK( sol.value().size() == 12 );
 		for (const auto& [var, value] : sol.value())
-			CHECK( tau::get(value).op_tree().is_ba_constant() );
+			CHECK( tau::get(value).is_ba_constant() );
 		CHECK( solves(form, sol.value()) );
 	}
 
@@ -67,7 +67,7 @@ TEST_SUITE("solve: pure bitvector equalities") {
 	// reproductive solution such as x := x|y that no caller can commit.
 	static bool ground(const solution<node_t>& sol) {
 		for (const auto& [var, value] : sol)
-			if (tau::get(value).find_top(op_is<node_t, tau::variable>))
+			if (tau::get(value).find_top(is<node_t, tau::variable>))
 				return false;
 		return true;
 	}

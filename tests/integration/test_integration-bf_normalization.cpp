@@ -12,7 +12,7 @@ bool bf_normalize_and_check(const char* sample_, typename node_t::type nt) {
 	auto result = bf_normalizer_without_rec_relation<node_t>(
 						nso_rr.value().main->get());
 	if (!result.has_value()) return false;
-	return tau::get(result.value()).op_is(nt);
+	return tau::get(result.value()).is(nt);
 }
 
 TEST_SUITE("Normalize Boolean function without recurrence relation | simple cases") {
@@ -72,7 +72,7 @@ TEST_SUITE("Normalize Boolean function without recurrence relation | Simple SAT 
 		CHECK( normalized.has_value() );
 		if (!normalized.has_value()) return;
 		tref result = normalized.value();
-		CHECK( tau::get(result).op_is(tau::wff_t) );
+		CHECK( tau::get(result).is(tau::wff_t) );
 	}
 
 	TEST_CASE("Quantifier Alternation") {
@@ -87,7 +87,7 @@ TEST_SUITE("Normalize Boolean function without recurrence relation | Simple SAT 
 		CHECK( normalized.has_value() );
 		if (!normalized.has_value()) return;
 		tref result = normalized.value();
-		CHECK( tau::get(result).op_is(tau::wff_t) );
+		CHECK( tau::get(result).is(tau::wff_t) );
 	}
 }
 
@@ -102,7 +102,7 @@ TEST_SUITE("Normalize Boolean function with recurrence relation") {
 		if (!nso_rr.has_value()) return;
 		auto result = bf_normalizer_with_rec_relation<node_t>(nso_rr.value());
 		REQUIRE( result.has_value() );
-		CHECK( tau::get(result.value()).op_is(tau::bf_t) );
+		CHECK( tau::get(result.value()).is(tau::bf_t) );
 	}
 
 	TEST_CASE("Simple case (y2)") {
@@ -114,7 +114,7 @@ TEST_SUITE("Normalize Boolean function with recurrence relation") {
 		if (!nso_rr.has_value()) return;
 		auto result = bf_normalizer_with_rec_relation<node_t>(nso_rr.value());
 		REQUIRE( result.has_value() );
-		CHECK( tau::get(result.value()).op_is(tau::variable) );
+		CHECK( tau::get(result.value()).is(tau::variable) );
 	}
 
 	TEST_CASE("Simple case (y3)") {
@@ -126,7 +126,7 @@ TEST_SUITE("Normalize Boolean function with recurrence relation") {
 		if (!nso_rr.has_value()) return;
 		auto result = bf_normalizer_with_rec_relation<node_t>(nso_rr.value());
 		REQUIRE( result.has_value() );
-		CHECK( tau::get(result.value()).op_is(tau::bf_or) );
+		CHECK( tau::get(result.value()).is(tau::bf_or) );
 	}
 
 	TEST_CASE("Alternating negation") {
@@ -139,7 +139,7 @@ TEST_SUITE("Normalize Boolean function with recurrence relation") {
 		if (!nso_rr.has_value()) return;
 		auto result = bf_normalizer_with_rec_relation<node_t>(nso_rr.value());
 		REQUIRE( result.has_value() );
-		CHECK( tau::get(result.value()).op_is(tau::variable) );
+		CHECK( tau::get(result.value()).is(tau::variable) );
 	}
 
 	TEST_CASE("Dependend recurrence relations") {
@@ -154,7 +154,7 @@ TEST_SUITE("Normalize Boolean function with recurrence relation") {
 		if (!nso_rr.has_value()) return;
 		auto result = bf_normalizer_with_rec_relation<node_t>(nso_rr.value());
 		REQUIRE( result.has_value() );
-		CHECK( tau::get(result.value()).op_is(tau::variable) );
+		CHECK( tau::get(result.value()).is(tau::variable) );
 	 }
 }
 
@@ -190,13 +190,13 @@ TEST_SUITE("constant folds across an untyped operand") {
 	TEST_CASE("operands of two types keep the raw node") {
 		const size_t t = tau_type_id<node_t>(), s = sbf_type_id<node_t>();
 		CHECK( tau::get(tau::build_bf_or(tau::_1(t), tau::_0(s)))
-			.op_is(tau::bf_or) );
+			.is(tau::bf_or) );
 		CHECK( tau::get(tau::build_bf_and(tau::_1(t), tau::_0(s)))
-			.op_is(tau::bf_and) );
+			.is(tau::bf_and) );
 		tref x = build_bf_variable<node_t>("x", s);
 		CHECK( tau::get(tau::build_bf_nlteq(tau::_0(t), x))
-			.op_is(tau::bf_nlteq) );
+			.is(tau::bf_nlteq) );
 		CHECK( tau::get(tau::build_bf_nlt(x, tau::_0(t)))
-			.op_is(tau::bf_nlt) );
+			.is(tau::bf_nlt) );
 	}
 }

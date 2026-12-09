@@ -106,8 +106,8 @@ TEST_SUITE("nso_ba wff operators") {
 		REQUIRE(eq != nullptr);
 		REQUIRE(ne != nullptr);
 		// the left-hand side the equations normalise to
-		tref y = tau::get(norm_equation<node_t>(eq)).op_tree()[0].get();
-		REQUIRE(y == tau::get(norm_equation<node_t>(ne)).op_tree()[0].get());
+		tref y = tau::get(norm_equation<node_t>(eq))[0].get();
+		REQUIRE(y == tau::get(norm_equation<node_t>(ne))[0].get());
 
 		CHECK( (tau::get(x) & tau::get(eq))
 			== tau::get(tau::build_bf_eq_0(tau::build_bf_and(x, y))) );

@@ -32,8 +32,8 @@ namespace idni::tau_lang {
 // 	// ch[0] and ch[1] are the handles of the two operands; op_tree() is
 // 	// the operator of each, a constant here.
 // 	static tref wff_lt(const tref* ch, tref r) {
-// 		const tau& l = tau::get(ch[0]).op_tree();
-// 		const tau& rr = tau::get(ch[1]).op_tree();
+// 		const tau& l = tau::get(ch[0]);
+// 		const tau& rr = tau::get(ch[1]);
 // 		if (!l.is_ba_constant() || !rr.is_ba_constant()) return nullptr;
 // 		return tau::get(/* l < rr */ true ? tau::_T() : tau::_F(), r);
 // 	}
@@ -43,7 +43,7 @@ namespace idni::tau_lang {
 // };
 
 // Term hooks. `term_cast` retypes the constant inside a cast: @p symbol is
-// the handle of the cast term, `tau::get(symbol).op_tree()` the `bf_cast` node
+// the handle of the cast term, `tau::get(symbol)` the `bf_cast` node
 // and its child the handle of the operand. Return @p symbol unchanged when the
 // operand is not a constant you can convert.
 //

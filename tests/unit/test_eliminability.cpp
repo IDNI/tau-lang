@@ -352,11 +352,11 @@ TEST_SUITE("eliminability") {
 		// `is_ref_fm` recognises it, and the equation next to it.
 		auto is_ref_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is_wff() && t.op_is(tau::wff_ref);
+			return t.is_wff() && t.is(tau::wff_ref);
 		};
 		auto is_eq_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is_wff() && t.op_is(tau::bf_eq);
+			return t.is_wff() && t.is(tau::bf_eq);
 		};
 		tref ref_fm = tau::get(fm).find_top(is_ref_fm);
 		tref eq_fm = tau::get(fm).find_top(is_eq_fm);
@@ -389,7 +389,7 @@ TEST_SUITE("eliminability") {
 		// and that is also how the analysis itself calls it.
 		auto is_eq_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is_wff() && t.op_is(tau::bf_eq);
+			return t.is_wff() && t.is(tau::bf_eq);
 		};
 		tref bv_atm = nullptr, ba_atm = nullptr;
 		for (tref a : tau::get(fm).select_all(is_eq_fm)) {

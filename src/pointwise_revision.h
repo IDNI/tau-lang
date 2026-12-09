@@ -48,13 +48,13 @@ temporal_op get_temporal_op(tref fm) {
 	using tau = tree<node>;
 	if (!fm) return temporal_op::NONE;
 	const auto& t = tau::get(fm);
-	if (t.op_is(tau::wff_always))    return temporal_op::ALWAYS;
-	if (t.op_is(tau::wff_sometimes)) return temporal_op::SOMETIMES;
-	if (t.op_is(tau::wff_until))         return temporal_op::U;
-	if (t.op_is(tau::wff_release))         return temporal_op::R;
-	if (t.op_is(tau::wff_weak_until))         return temporal_op::W;
-	if (t.op_is(tau::wff_since))         return temporal_op::S;
-	if (t.op_is(tau::wff_trigger))         return temporal_op::T;
+	if (t.is(tau::wff_always))    return temporal_op::ALWAYS;
+	if (t.is(tau::wff_sometimes)) return temporal_op::SOMETIMES;
+	if (t.is(tau::wff_until))         return temporal_op::U;
+	if (t.is(tau::wff_release))         return temporal_op::R;
+	if (t.is(tau::wff_weak_until))         return temporal_op::W;
+	if (t.is(tau::wff_since))         return temporal_op::S;
+	if (t.is(tau::wff_trigger))         return temporal_op::T;
 	return temporal_op::NONE;
 }
 
@@ -95,9 +95,9 @@ bool is_wff_boolean(tref fm) {
 	using tau = tree<node>;
 	if (!fm) return false;
 	const auto& t = tau::get(fm);
-	return t.op_is(tau::wff_and) || t.op_is(tau::wff_or)
-	    || t.op_is(tau::wff_neg) || t.op_is(tau::wff_imply)
-	    || t.op_is(tau::wff_equiv) || t.op_is(tau::wff_xor);
+	return t.is(tau::wff_and) || t.is(tau::wff_or)
+	    || t.is(tau::wff_neg) || t.is(tau::wff_imply)
+	    || t.is(tau::wff_equiv) || t.is(tau::wff_xor);
 }
 
 /**
@@ -170,8 +170,8 @@ role_pair<node> decompose_roles(tref fm) {
 	if (op == temporal_op::ALWAYS || op == temporal_op::SOMETIMES
 	    || op == temporal_op::NONE)
 		return { nullptr, nullptr };
-	tref lhs = tau::get(fm).op_tree().first();
-	tref rhs = tau::get(fm).op_tree().child(1);
+	tref lhs = tau::get(fm).first();
+	tref rhs = tau::get(fm).child(1);
 	switch (op) {
 		case temporal_op::U:
 		case temporal_op::W:
@@ -222,8 +222,8 @@ void gather_top_conjuncts(tref fm, std::vector<tref>& out) {
 	using tau = tree<node>;
 	if (!fm) return;
 	const auto& t = tau::get(fm);
-	if (t.op_is(tau::wff_and)) {
-		const auto& op = t.op_tree();
+	if (t.is(tau::wff_and)) {
+		const auto& op = t;
 		for (size_t i = 0; i < op.children_size(); ++i)
 			gather_top_conjuncts<node>(op.child(i), out);
 		return;
@@ -406,8 +406,8 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 	if (op_phi == op_psi
 	    && !is_binary_temporal(op_phi)
 	    && op_phi != temporal_op::NONE) {
-		tref inner_phi = tau::get(phi).op_tree().first();
-		tref inner_psi = tau::get(psi).op_tree().first();
+		tref inner_phi = tau::get(phi).first();
+		tref inner_psi = tau::get(psi).first();
 		TAU_TRY(tref r_inner, revise<node>(inner_phi, inner_psi, psi_f,
 			start_time, memo));
 		if (op_phi == temporal_op::ALWAYS)
@@ -438,7 +438,7 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 	// G(α) = ⊥ R α.  If ψ is R-based, decompose and recurse.
 	if (op_phi == temporal_op::ALWAYS && (op_psi == temporal_op::R
 	    || op_psi == temporal_op::T)) {
-		tref inner_phi = tau::get(phi).op_tree().first();
+		tref inner_phi = tau::get(phi).first();
 		auto [inv_psi, commit_psi] = decompose_roles<node>(psi);
 		TAU_TRY(tref r_inv, revise<node>(inner_phi, inv_psi, psi_f,
 			start_time, memo));
@@ -448,7 +448,7 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 	if ((op_phi == temporal_op::R || op_phi == temporal_op::T)
 	    && op_psi == temporal_op::ALWAYS) {
 		auto [inv_phi, commit_phi] = decompose_roles<node>(phi);
-		tref inner_psi = tau::get(psi).op_tree().first();
+		tref inner_psi = tau::get(psi).first();
 		TAU_TRY(tref r_inv, revise<node>(inv_phi, inner_psi, psi_f,
 			start_time, memo));
 		tref candidate = rebuild_from_roles<node>(op_phi, r_inv, commit_phi);
@@ -463,7 +463,7 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 	// and recurse on the commitments.
 	if (op_phi == temporal_op::SOMETIMES && (op_psi == temporal_op::U
 	    || op_psi == temporal_op::W)) {
-		tref inner_phi = tau::get(phi).op_tree().first();
+		tref inner_phi = tau::get(phi).first();
 		auto [inv_psi, commit_psi] = decompose_roles<node>(psi);
 		TAU_TRY(tref r_commit, revise<node>(inner_phi, commit_psi, psi_f,
 			start_time, memo));
@@ -473,7 +473,7 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 	if ((op_phi == temporal_op::U || op_phi == temporal_op::W)
 	    && op_psi == temporal_op::SOMETIMES) {
 		auto [inv_phi, commit_phi] = decompose_roles<node>(phi);
-		tref inner_psi = tau::get(psi).op_tree().first();
+		tref inner_psi = tau::get(psi).first();
 		TAU_TRY(tref r_commit, revise<node>(commit_phi, inner_psi, psi_f,
 			start_time, memo));
 		tref candidate = rebuild_from_roles<node>(op_phi, inv_phi, r_commit);
@@ -514,7 +514,7 @@ tref and_distribute(tref fm) {
 		// undistributed, and its whole G-block is then revised or dropped
 		// wholesale.
 		const auto& t = tau::get(fm);
-		if (!t.op_is(tau::wff_and)) return fm;
+		if (!t.is(tau::wff_and)) return fm;
 		std::vector<tref> conjs;
 		gather_top_conjuncts<node>(fm, conjs);
 		if (conjs.size() < 2) return fm;
@@ -536,10 +536,10 @@ tref and_distribute(tref fm) {
 	if (op == temporal_op::U || op == temporal_op::W
 	    || op == temporal_op::S) {
 		// Invariant is LHS.  Check if LHS is a conjunction.
-		tref lhs = tau::get(fm).op_tree().first();
-		tref rhs = tau::get(fm).op_tree().child(1);
+		tref lhs = tau::get(fm).first();
+		tref rhs = tau::get(fm).child(1);
 		const auto& lhs_t = tau::get(lhs);
-		if (lhs_t.op_is(tau::wff_and)) {
+		if (lhs_t.is(tau::wff_and)) {
 			std::vector<tref> conjs;
 			gather_top_conjuncts<node>(lhs, conjs);
 			if (conjs.size() > 1) {
@@ -558,10 +558,10 @@ tref and_distribute(tref fm) {
 	}
 	if (op == temporal_op::R || op == temporal_op::T) {
 		// Invariant is RHS.  Check if RHS is a conjunction.
-		tref lhs = tau::get(fm).op_tree().first();
-		tref rhs = tau::get(fm).op_tree().child(1);
+		tref lhs = tau::get(fm).first();
+		tref rhs = tau::get(fm).child(1);
 		const auto& rhs_t = tau::get(rhs);
-		if (rhs_t.op_is(tau::wff_and)) {
+		if (rhs_t.is(tau::wff_and)) {
 			std::vector<tref> conjs;
 			gather_top_conjuncts<node>(rhs, conjs);
 			if (conjs.size() > 1) {
@@ -581,7 +581,7 @@ tref and_distribute(tref fm) {
 
 	// G(a∧b) → G(a) ∧ G(b)
 	if (op == temporal_op::ALWAYS) {
-		tref inner = tau::get(fm).op_tree().first();
+		tref inner = tau::get(fm).first();
 		std::vector<tref> conjs;
 		gather_top_conjuncts<node>(inner, conjs);
 		if (conjs.size() > 1) {

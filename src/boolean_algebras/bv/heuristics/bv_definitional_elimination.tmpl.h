@@ -59,10 +59,10 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	LOG_TRACE << "bv_definitional_block_elimination/root: " << LOG_FM(root);
 	auto is_wff_of = [](tref n, auto nt) {
 		const tau& t = tau::get(n);
-		return t.is_wff() && t.op_is(nt);
+		return t.is_wff() && t.is(nt);
 	};
-	auto lhs = [](tref n) { return tau::get(n).op_tree().first(); };
-	auto rhs = [](tref n) { return tau::get(n).op_tree().second(); };
+	auto lhs = [](tref n) { return tau::get(n).first(); };
+	auto rhs = [](tref n) { return tau::get(n).second(); };
 	std::function<void(tref, std::vector<tref>&)> conjuncts =
 		[&](tref s, std::vector<tref>& out) {
 			if (is_wff_of(s, tau::wff_and)) {
@@ -85,9 +85,9 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	// (`t_out`) and as its handle (`bf_out`).
 	auto is_eq_of = [&](tref d, tref var, tref& t_out, tref& bf_out) -> bool {
 		const tau& td = tau::get(d);
-		if (!(td.is_wff() && td.op_is(tau::bf_eq))) return false;
-		const tau& atom = td.op_tree();
-		tref l = atom[0].op(), r = atom[1].op();
+		if (!(td.is_wff() && td.is(tau::bf_eq))) return false;
+		const tau& atom = td;
+		tref l = atom[0].get(), r = atom[1].get();
 		const bool lv = tau::get(l) == tau::get(var);
 		const bool rv = tau::get(r) == tau::get(var);
 		if (lv == rv) return false;
@@ -106,10 +106,10 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		tref h = order_atoms_to_literals<node>(g);
 		auto le_to_lt = [&](tref m) -> tref {
 			const tau& tm = tau::get(m);
-			if (tm.is_wff() && tm.op_is(tau::bf_lteq)) {
+			if (tm.is_wff() && tm.is(tau::bf_lteq)) {
 				const size_t type = find_ba_type<node>(m);
 				if (type == 0 || !is_bv_type_family<node>(type)) return m;
-				const tau& atom = tm.op_tree();
+				const tau& atom = tm;
 				return tau::build_wff_neg(
 					tau::build_bf_lt(atom.second(), atom.first()));
 			}
@@ -173,8 +173,8 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 			if (!is_wff_of(n, tau::wff_ex)) continue;
 			const tau& t = tau::get(n);
 			parent.push_back(p);
-			out.push_back({ n, t.op_tree().first(), t.op_tree().second(), 0 });
-			std::vector<tref> cs; conjuncts(t.op_tree().second(), cs);
+			out.push_back({ n, t.first(), t.second(), 0 });
+			std::vector<tref> cs; conjuncts(t.second(), cs);
 			for (tref c : cs) if (is_wff_of(c, tau::wff_ex))
 				st.push_back({ c, out.size() - 1 });
 		}
@@ -214,7 +214,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 			tref ca = canon(a);
 			const tau& t = tau::get(ca);
 			bool neg = false; tref pos = ca;
-			if (t.is_wff() && t.op_is(tau::wff_neg)) { neg = true; pos = t.op_tree().first(); }
+			if (t.is_wff() && t.is(tau::wff_neg)) { neg = true; pos = t.first(); }
 			if (auto it = index.find(pos); it != index.end()) return lit{ it->second, neg };
 			tref npos = canon(tau::build_wff_neg(pos));
 			if (auto it = index.find(npos); it != index.end()) return lit{ it->second, !neg };
@@ -231,15 +231,15 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		std::function<size_t(tref)> compile = [&](tref f) -> size_t {
 			const tau& t = tau::get(f);
 			auto add = [&](gate g) { gates.push_back(g); return gates.size() - 1; };
-			if (t.is_wff() && (t.op_is(tau::wff_and) || t.op_is(tau::wff_or))) {
+			if (t.is_wff() && (t.is(tau::wff_and) || t.is(tau::wff_or))) {
 				const size_t a = compile(lhs(f)), b = compile(rhs(f));
 				if (a == undecided || b == undecided) return undecided;
-				return add({ t.op_is(tau::wff_and) ? gate::conj : gate::disj, a, b });
+				return add({ t.is(tau::wff_and) ? gate::conj : gate::disj, a, b });
 			}
 			if (t.equals_T()) return add({ gate::top, 0, 0 });
 			if (t.equals_F()) return add({ gate::bottom, 0, 0 });
 			if (!is_atomic_fm<node>(f)
-				&& !(t.is_wff() && t.op_is(tau::wff_neg))) return undecided;
+				&& !(t.is_wff() && t.is(tau::wff_neg))) return undecided;
 			auto l = atom_of(f);
 			if (!l) return undecided;
 			return add({ l->neg ? gate::negated : gate::atom, l->v, 0 });
@@ -574,7 +574,7 @@ tref bv_eliminate_definitional_existentials(tref fm) {
 	// level of a deep chain.
 	subtree_set<node> settled;
 	auto block = [&settled](tref n) -> tref {
-		if (!op_is<node>(n, tau::wff_ex) || settled.contains(n))
+		if (!is<node>(n, tau::wff_ex) || settled.contains(n))
 			return n;
 		return bv_definitional_block_elimination<node>(n, &settled);
 	};

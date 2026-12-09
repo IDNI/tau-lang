@@ -30,7 +30,7 @@ template <NodeType node>
 bool atomless_disequality_shaped(tref atom) {
 	using tau = tree<node>;
 	const auto& t = tau::get(atom);
-	if (!t.op_is(tau::bf_neq)) return false;
+	if (!t.is(tau::bf_neq)) return false;
 	return pack_type_is_atomless<node>(find_ba_type<node>(atom));
 }
 
@@ -96,9 +96,7 @@ result<std::optional<solution<node>>> atomless_decode_coordinates(
 		tref v = nullptr;
 		tref sol_key = tau::as_bf(var);
 		for (const auto& [k, kv] : *val) {
-			tref k_var = tau::get(k).op_is(tau::variable)
-				? tau::get(k).op_tree().get() : k;
-			if (tau::subtree_equals(k_var, var)) { v = kv; sol_key = k; break; }
+			if (tau::subtree_equals(k, var)) { v = kv; sol_key = k; break; }
 		}
 		// a constrained coordinate the solver left out would be
 		// committed without its own constraint

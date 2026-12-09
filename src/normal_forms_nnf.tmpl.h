@@ -27,43 +27,43 @@ tref push_negation_one_in(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	// Tau formula rules
-	if constexpr (is_wff) if (t.op_is(tau::wff_neg)) {
-		const tau& ct = t.op_tree()[0];
+	if constexpr (is_wff) if (t.is(tau::wff_neg)) {
+		const tau& ct = t[0];
 		if (!ct.has_child()) return fm;
-		switch (ct.op_tree().value.nt) {
+		switch (ct.value.nt) {
 			// !!A ::= A. Without this case to_nnf cannot remove a
 			// double negation and depends on the construction hooks
 			// doing it -- which squeeze_absorb switches off.
-			case tau::wff_neg: return ct.op_tree().first();
+			case tau::wff_neg: return ct.first();
 			case tau::wff_and: return tau::build_wff_or(
-						tau::build_wff_neg(ct.op_tree().first()),
-						tau::build_wff_neg(ct.op_tree().second()));
+						tau::build_wff_neg(ct.first()),
+						tau::build_wff_neg(ct.second()));
 			case tau::wff_or: return tau::build_wff_and(
-						tau::build_wff_neg(ct.op_tree().first()),
-						tau::build_wff_neg(ct.op_tree().second()));
-			case tau::bf_eq: return tau::build_bf_neq(ct.op_tree().first(), ct.op_tree().second());
-			case tau::bf_neq: return tau::build_bf_eq(ct.op_tree().first(), ct.op_tree().second());
-			case tau::wff_ex: return tau::build_wff_all(ct.op_tree().first(),
-						tau::build_wff_neg(ct.op_tree().second()), false);
-			case tau::wff_all: return tau::build_wff_ex(ct.op_tree().first(),
-						tau::build_wff_neg(ct.op_tree().second()), false);
+						tau::build_wff_neg(ct.first()),
+						tau::build_wff_neg(ct.second()));
+			case tau::bf_eq: return tau::build_bf_neq(ct.first(), ct.second());
+			case tau::bf_neq: return tau::build_bf_eq(ct.first(), ct.second());
+			case tau::wff_ex: return tau::build_wff_all(ct.first(),
+						tau::build_wff_neg(ct.second()), false);
+			case tau::wff_all: return tau::build_wff_ex(ct.first(),
+						tau::build_wff_neg(ct.second()), false);
 			case tau::wff_always: return tau::build_wff_sometimes(
-						tau::build_wff_neg(ct.op_tree().first()));
+						tau::build_wff_neg(ct.first()));
 			case tau::wff_sometimes: return tau::build_wff_always(
-						tau::build_wff_neg(ct.op_tree().first()));
+						tau::build_wff_neg(ct.first()));
 			// LTL(ABA) NNF duals:
 			//   ¬(φ U ψ) = (¬φ) R (¬ψ)
 			//   ¬(φ R ψ) = (¬φ) U (¬ψ)
 			//   ¬(φ W ψ) = (¬φ R ¬ψ) ∧ F(¬φ)  [dual is strong-release M]
 			case tau::wff_until: return tau::build_wff_release(
-						tau::build_wff_neg(ct.op_tree().first()),
-						tau::build_wff_neg(ct.op_tree().second()));
+						tau::build_wff_neg(ct.first()),
+						tau::build_wff_neg(ct.second()));
 			case tau::wff_release: return tau::build_wff_until(
-						tau::build_wff_neg(ct.op_tree().first()),
-						tau::build_wff_neg(ct.op_tree().second()));
+						tau::build_wff_neg(ct.first()),
+						tau::build_wff_neg(ct.second()));
 			case tau::wff_weak_until: {
-				tref neg_l = tau::build_wff_neg(ct.op_tree().first());
-				tref neg_r = tau::build_wff_neg(ct.op_tree().second());
+				tref neg_l = tau::build_wff_neg(ct.first());
+				tref neg_r = tau::build_wff_neg(ct.second());
 				// ¬(φ W ψ) = (¬φ R ¬ψ) ∧ F(¬φ)
 				return tau::build_wff_and(
 					tau::build_wff_release(neg_l, neg_r),
@@ -71,41 +71,41 @@ tref push_negation_one_in(tref fm) {
 			}
 			// ¬(φ S ψ) = ¬φ T ¬ψ  (past duals)
 			case tau::wff_since: return tau::build_wff_trigger(
-						tau::build_wff_neg(ct.op_tree().first()),
-						tau::build_wff_neg(ct.op_tree().second()));
+						tau::build_wff_neg(ct.first()),
+						tau::build_wff_neg(ct.second()));
 			case tau::wff_trigger: return tau::build_wff_since(
-						tau::build_wff_neg(ct.op_tree().first()),
-						tau::build_wff_neg(ct.op_tree().second()));
+						tau::build_wff_neg(ct.first()),
+						tau::build_wff_neg(ct.second()));
 			// CTL* NNF duals: ¬A χ = E ¬χ,  ¬E χ = A ¬χ
 			case tau::wff_A: return tau::build_wff_E(
-						tau::build_wff_neg(ct.op_tree().first()));
+						tau::build_wff_neg(ct.first()));
 			case tau::wff_E: return tau::build_wff_A(
-						tau::build_wff_neg(ct.op_tree().first()));
-			case tau::bf_lt: return tau::build_bf_nlt(ct.op_tree().first(), ct.op_tree().second());
-			case tau::bf_nlt: return tau::build_bf_lt(ct.op_tree().first(), ct.op_tree().second());
-			case tau::bf_lteq: return tau::build_bf_nlteq(ct.op_tree().first(), ct.op_tree().second());
-			case tau::bf_nlteq: return tau::build_bf_lteq(ct.op_tree().first(), ct.op_tree().second());
-			case tau::bf_gt: return tau::build_bf_ngt(ct.op_tree().first(), ct.op_tree().second());
-			case tau::bf_ngt: return tau::build_bf_gt(ct.op_tree().first(), ct.op_tree().second());
-			case tau::bf_gteq: return tau::build_bf_ngteq(ct.op_tree().first(), ct.op_tree().second());
-			case tau::bf_ngteq: return tau::build_bf_gteq(ct.op_tree().first(), ct.op_tree().second());
+						tau::build_wff_neg(ct.first()));
+			case tau::bf_lt: return tau::build_bf_nlt(ct.first(), ct.second());
+			case tau::bf_nlt: return tau::build_bf_lt(ct.first(), ct.second());
+			case tau::bf_lteq: return tau::build_bf_nlteq(ct.first(), ct.second());
+			case tau::bf_nlteq: return tau::build_bf_lteq(ct.first(), ct.second());
+			case tau::bf_gt: return tau::build_bf_ngt(ct.first(), ct.second());
+			case tau::bf_ngt: return tau::build_bf_gt(ct.first(), ct.second());
+			case tau::bf_gteq: return tau::build_bf_ngteq(ct.first(), ct.second());
+			case tau::bf_ngteq: return tau::build_bf_gteq(ct.first(), ct.second());
 			// Negated sugar connectives, dualised with the same builders
 			// the construction hooks use. See the bare-sugar block below
 			// for why these can reach to_nnf at all.
 			case tau::wff_imply: return tau::build_wff_and(
-						ct.op_tree().first(),
-						tau::build_wff_neg(ct.op_tree().second()));
+						ct.first(),
+						tau::build_wff_neg(ct.second()));
 			case tau::wff_rimply: return tau::build_wff_and(
-						ct.op_tree().second(),
-						tau::build_wff_neg(ct.op_tree().first()));
+						ct.second(),
+						tau::build_wff_neg(ct.first()));
 			case tau::wff_equiv: return tau::build_wff_xor(
-						ct.op_tree().first(), ct.op_tree().second());
+						ct.first(), ct.second());
 			case tau::wff_xor: return tau::build_wff_equiv(
-						ct.op_tree().first(), ct.op_tree().second());
+						ct.first(), ct.second());
 			case tau::wff_conditional: return tau::build_wff_conditional(
-						ct.op_tree().first(),
-						tau::build_wff_neg(ct.op_tree().child(1)),
-						tau::build_wff_neg(ct.op_tree().child(2)));
+						ct.first(),
+						tau::build_wff_neg(ct.child(1)),
+						tau::build_wff_neg(ct.child(2)));
 			default: return fm;
 		}
 	}
@@ -123,36 +123,36 @@ tref push_negation_one_in(tref fm) {
 	// a formula that was neither implied by nor implying the input
 	// (issue #69). Rewrite them here with the hooks' own builders so the
 	// contract to_nnf's callers rely on actually holds.
-	if constexpr (is_wff) if (t.is_wff()) switch (t.op_tree().value.nt) {
+	if constexpr (is_wff) if (t.is_wff()) switch (t.value.nt) {
 		case tau::wff_imply: return tau::build_wff_imply(
-					t.op_tree().first(), t.op_tree().second());
+					t.first(), t.second());
 		case tau::wff_rimply: return tau::build_wff_rimply(
-					t.op_tree().first(), t.op_tree().second());
+					t.first(), t.second());
 		case tau::wff_equiv: return tau::build_wff_equiv(
-					t.op_tree().first(), t.op_tree().second());
+					t.first(), t.second());
 		case tau::wff_xor: return tau::build_wff_xor(
-					t.op_tree().first(), t.op_tree().second());
+					t.first(), t.second());
 		case tau::wff_conditional: return tau::build_wff_conditional(
-					t.op_tree().first(), t.op_tree().child(1),
-					t.op_tree().child(2));
+					t.first(), t.child(1),
+					t.child(2));
 		default: break;
 	}
 	// Boolean function rules
-	if constexpr (!is_wff) if (t.op_is(tau::bf_neg)) {
-		const tau& ct = t.op_tree()[0];
+	if constexpr (!is_wff) if (t.is(tau::bf_neg)) {
+		const tau& ct = t[0];
 		if (!ct.has_child()) return fm;
-		switch (ct.op_tree().value.nt) {
+		switch (ct.value.nt) {
 			// A'' ::= A, the bf dual of the wff_neg case above.
-			case tau::bf_neg: return ct.op_tree().first();
+			case tau::bf_neg: return ct.first();
 			case tau::bf_and: return tau::build_bf_or(
-				tau::build_bf_neg(ct.op_tree().first()),
-				tau::build_bf_neg(ct.op_tree().second()));
+				tau::build_bf_neg(ct.first()),
+				tau::build_bf_neg(ct.second()));
 			case tau::bf_or: return tau::build_bf_and(
-				tau::build_bf_neg(ct.op_tree().first()),
-				tau::build_bf_neg(ct.op_tree().second()));
+				tau::build_bf_neg(ct.first()),
+				tau::build_bf_neg(ct.second()));
 			case tau::bf_xor: {
 				// TODO: strategy for negating first or second argument
-				return tau::build_bf_xor(tau::build_bf_neg(ct.op_tree().first()), ct.op_tree().second());
+				return tau::build_bf_xor(tau::build_bf_neg(ct.first()), ct.second());
 			}
 			default: return fm;
 		}
@@ -181,8 +181,8 @@ template <NodeType node, bool cnf, bool merge_always = false>
 tref distribute_normal_form_layer(tref n, result<tref>& r) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	tref d = distribute_normal_forms<node, cnf>(t.op_tree().first(),
-		t.op_tree().second());
+	tref d = distribute_normal_forms<node, cnf>(t.first(),
+		t.second());
 	// Compare structurally: `d` is a freshly built root with no right
 	// sibling while `n` generally has one, so a raw tref comparison reports
 	// "changed" even for a no-op distribution and pays a full reduce for
@@ -205,8 +205,8 @@ result<tref> to_dnf(tref fm) {
 	LOG_TRACE << "to_dnf/fm: " << LOG_FM(fm);
 	auto layer_to_dnf = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (is_wff ? t.is_wff() && t.op_is(tau::wff_and)
-			: t.is_bf() && t.op_is(tau::bf_and))
+		if (is_wff ? t.is_wff() && t.is(tau::wff_and)
+			: t.is_bf() && t.is(tau::bf_and))
 				return distribute_normal_form_layer<node, false>(n, r);
 		return n;
 	};
@@ -254,7 +254,7 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto layer_to_dnf = [&](tref n) -> tref {
-		if (tau::get(n).op_is(tau::wff_and)) return merge
+		if (tau::get(n).is(tau::wff_and)) return merge
 			? distribute_normal_form_layer<node, false, true>(n, r)
 			: distribute_normal_form_layer<node, false, false>(n, r);
 		return n;
@@ -264,10 +264,10 @@ result<tref> temporal_layer_to_dnf(tref fm, bool merge) {
 	// then reads the clause's always part as a whole.
 	auto pn = [&](tref n) {
 		const auto& t = tau::get(n);
-		if (merge && t.op_is(tau::wff_neg) && tau::get(t.op_tree().first())
-				.op_is(tau::wff_and))
+		if (merge && t.is(tau::wff_neg) && tau::get(t.first())
+				.is(tau::wff_and))
 		{
-			tref c = t.op_tree().first();
+			tref c = t.first();
 			auto d = temporal_layer_to_dnf<node>(c, merge);
 			if (!d.has_value()) {
 				r.merge(std::move(d));
@@ -312,8 +312,8 @@ result<tref> to_cnf(tref fm) {
 	LOG_TRACE << "to_cnf/fm: " << LOG_FM(fm);
 	auto layer_to_cnf = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (is_wff ? t.is_wff() && t.op_is(tau::wff_or)
-			: t.is_bf() && t.op_is(tau::bf_or))
+		if (is_wff ? t.is_wff() && t.is(tau::wff_or)
+			: t.is_bf() && t.is(tau::bf_or))
 				return distribute_normal_form_layer<node, true>(n, r);
 		return n;
 	};
@@ -360,10 +360,10 @@ tref shift_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift) {
 			get_io_var_shift<node>(io_var) + shift);
 		size_t type = tau::get(io_var).get_ba_type();
 		changes[io_var] = tau::get(io_var).is_input_variable()
-			? tau::op(build_in_var_at_t_minus<node>(get_var_name_node<node>(
-				io_var), new_shift, type))
-			: tau::op(build_out_var_at_t_minus<node>(get_var_name_node<node>(
-				io_var), new_shift, type));
+			? build_in_var_at_t_minus<node>(get_var_name_node<node>(
+				io_var), new_shift, type)
+			: build_out_var_at_t_minus<node>(get_var_name_node<node>(
+				io_var), new_shift, type);
 	}
 	return rewriter::replace<node>(fm, changes);
 }
@@ -392,10 +392,10 @@ tref shift_const_io_vars_in_fm(tref fm, const auto& io_vars, const int_t shift){
 		if (tp + shift < 0) return tau::_F();
 		size_t type = tau::get(io_var).get_ba_type();
 		changes.emplace(io_var, tau::get(io_var).is_input_variable()
-			? tau::op(build_in_var_at_n<node>(
-				get_var_name_node<node>(io_var), tp + shift, type))
-			: tau::op(build_out_var_at_n<node>(
-				get_var_name_node<node>(io_var), tp + shift, type)));
+			? build_in_var_at_n<node>(
+				get_var_name_node<node>(io_var), tp + shift, type)
+			: build_out_var_at_n<node>(
+				get_var_name_node<node>(io_var), tp + shift, type));
 	}
 	return rewriter::replace<node>(fm, changes);
 }
@@ -414,10 +414,10 @@ template <NodeType node>
 tref always_conjunction(tref fm1_aw, tref fm2_aw) {
 	using tau = tree<node>;
 	// Trim the always node if present
-	auto fm1 = op_is<node>(fm1_aw, tau::wff_always)
-				? tau::trim(tau::op(fm1_aw)) : fm1_aw;
-	auto fm2 = op_is<node>(fm2_aw, tau::wff_always)
-				? tau::trim(tau::op(fm2_aw)) : fm2_aw;
+	auto fm1 = is<node>(fm1_aw, tau::wff_always)
+				? tau::trim(fm1_aw) : fm1_aw;
+	auto fm2 = is<node>(fm2_aw, tau::wff_always)
+				? tau::trim(fm2_aw) : fm2_aw;
 	// Short-circuit identity: T ∧ x = x
 	// _T() returns a hash-wrapped node, so use address comparison.
 	if (fm1 == tau::_T()) return fm2;
@@ -448,7 +448,7 @@ tref merge_clause_always_statements(tref fm) {
 		size_t merged = 0;
 		for (tref conj : get_cnf_wff_clauses<node>(clause)) {
 			if (has_temp_var<node>(conj)
-				&& !op_is<node>(conj, tau::wff_sometimes))
+				&& !is<node>(conj, tau::wff_sometimes))
 			{
 				always_part = always_conjunction<node>(
 					always_part, conj);

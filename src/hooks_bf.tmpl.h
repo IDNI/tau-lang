@@ -96,17 +96,17 @@ inline void applied(const std::string& rule) {
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg1(const tref* ch) {
-	return arg1_fm(ch).op_tree();
+	return arg1_fm(ch);
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg2(const tref* ch) {
-	return arg2_fm(ch).op_tree();
+	return arg2_fm(ch);
 }
 
 template <NodeType node>
 const tree<node>& get_hook<node>::arg3(const tref* ch) {
-	return arg3_fm(ch).op_tree();
+	return arg3_fm(ch);
 }
 
 template <NodeType node>

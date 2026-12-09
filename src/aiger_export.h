@@ -67,7 +67,7 @@ result<std::string> bit_term(tref n, bits& b) {
 	using tau = tree<node>;
 	result<std::string> r;
 	const auto& t = tau::get(n);
-	auto sub = [&](size_t i) { return bit_term<node>(t.op_tree().child(i), b); };
+	auto sub = [&](size_t i) { return bit_term<node>(t.child(i), b); };
 	auto bin = [&](const char* op) -> result<std::string> {
 		result<std::string> r;
 		TAU_TRY(auto a, sub(0));
@@ -75,7 +75,7 @@ result<std::string> bit_term(tref n, bits& b) {
 		return r.with_value("(" + a + " " + op + " " + c + ")");
 	};
 	if (t.is_bf()) {
-		switch (t.op_nt()) {
+		switch (t.get_type()) {
 		case tau::bf_t: return r.with_value("1");
 		case tau::bf_f: return r.with_value("0");
 		case tau::bf_neg: {
@@ -87,7 +87,7 @@ result<std::string> bit_term(tref n, bits& b) {
 		case tau::bf_xor: case tau::bf_add: case tau::bf_sub: return bin("^");
 		case tau::bf_parenthesis: return sub(0);
 		case tau::variable: {
-			tref v = t.op();
+			tref v = t.get();
 			if (!tau::get(v).child_is(tau::io_var)) break;
 			if (is_io_initial<node>(v)) {
 				const int_t k = get_io_time_point<node>(v);
@@ -130,7 +130,7 @@ result<std::string> bit_atom(tref atom, bits& b) {
 	result<std::string> r;
 	const auto& t = tau::get(atom);
 	if (t.is_wff()) {
-		const auto& op = t.op_tree();
+		const auto& op = t;
 		auto sub = [&](size_t i) { return bit_atom<node>(op.child(i), b); };
 		auto nary = [&](const char* s) -> result<std::string> {
 			result<std::string> r;
@@ -174,11 +174,11 @@ result<std::string> bit_atom(tref atom, bits& b) {
 		default: break;
 		}
 	}
-	if (!t.is_wff() || t.op_tree().children_size() != 2)
+	if (!t.is_wff() || t.children_size() != 2)
 		return r.with_error(code::unsupported_operation,
 			"the AIGER export takes comparisons of bits only",
 			{{label::value, truncate_for_message(TAU_TO_STR(atom))}});
-	const auto& c = t.op_tree();
+	const auto& c = t;
 	TAU_TRY(auto x, bit_term<node>(c.child(0), b));
 	TAU_TRY(auto y, bit_term<node>(c.child(1), b));
 	auto f = [&]() -> std::optional<std::string> {

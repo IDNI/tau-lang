@@ -128,7 +128,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			trefs vars = q_vars.get_children();
 			if (vars.empty()) // TODO (LOW) is this even reachable?
 				return getx(trefs{ q_vars.get(), expr.get() });
-			tref x = tau::op(expr.get());
+			tref x = expr.get();
 			for (size_t vi = 0; vi != vars.size(); ++vi) {
 				// create a new quantifier node with var and new
 				// children. Note the reversed order!
@@ -245,8 +245,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				const bool hist = nt == wff_historically;
 				tref since = tau_lang::build_wff_since<node>(tree<node>::_T(),
 					hist ? tau_lang::build_wff_neg<node>(arg) : arg);
-				x = tree<node>::op(hist
-					? tau_lang::build_wff_neg<node>(since) : since);
+				x = hist
+					? tau_lang::build_wff_neg<node>(since) : since;
 				break;
 			}
 			case bf_fall:

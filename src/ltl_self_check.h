@@ -57,7 +57,7 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	if (n.equals_T()) return tv::t;
 	if (n.equals_F()) return tv::f;
 	if (!n.has_child()) return tv::open;
-	const auto& op = n.op_tree();
+	const auto& op = n;
 	auto sub = [&](size_t i, int_t at) {
 		return eval<node>(op.child(i), at, tr, memo);
 	};
@@ -148,10 +148,10 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 			: t - get_io_var_shift<node>(v);
 		auto it = tr.values.find({ get_var_name<node>(v), at });
 		if (at < 0 || it == tr.values.end()) return tv::open;
-		m[v] = tau::op(it->second->get());
+		m[v] = it->second->get();
 	}
 	for (tref c : n.select_top(is<node, tau::constraint>))
-		m[c] = tau::op(ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F());
+		m[c] = ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F();
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
 	if (tau::get(ground).equals_T()) return tv::t;
 	if (tau::get(ground).equals_F()) return tv::f;
@@ -278,7 +278,7 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 			is_child<node, tau::io_var>), true);
 	};
 	auto is_always = [&](tref c) {
-		return tau::get(c).op_is(tau::wff_always)
+		return tau::get(c).is(tau::wff_always)
 			|| !tau::get(c).find_top(is_future_temporal_quantifier<node>);
 	};
 	int_t always_start = 0;
@@ -286,7 +286,7 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		if (is_always(c)) always_start = std::max(always_start, lookback(c));
 	eval_memo memo;
 	for (tref c : clauses) {
-		tref clause = is_always(c) && !tau::get(c).op_is(tau::wff_always)
+		tref clause = is_always(c) && !tau::get(c).is(tau::wff_always)
 			? tau::build_wff_always(c) : c;
 		const int_t start = is_always(c) ? always_start : lookback(c);
 		if (start >= tr.length) continue;

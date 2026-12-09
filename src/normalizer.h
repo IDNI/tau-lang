@@ -91,7 +91,7 @@ inline bool lean_decide_crosscheck_param = false;
  * // the fuller normalizer<node_t> pipeline).
  * tref fm2 = get_nso_rr("ex t [t > 3].").value().main->get();
  * tref res2 = normalize<node_t>(fm2).value();
- * CHECK( tau::get(res2).op_is(tau::wff_always) );
+ * CHECK( tau::get(res2).is(tau::wff_always) );
  * @endcode
  */
 template <NodeType node>
@@ -473,12 +473,12 @@ result<tref> normalize_with_temp_simp(tref fm);
  * tref fm1 = tau::get("1 & 0", pbf);
  * auto nso_rr1 = get_nso_rr<node_t>(fm1).value();
  * tref res1 = bf_normalizer_without_rec_relation<node_t>(nso_rr1.main->get()).value();
- * CHECK( tau::get(res1).op_is(tau::bf_f) );
+ * CHECK( tau::get(res1).is(tau::bf_f) );
  *
  * tref fm2 = tau::get("X | X'", pbf);
  * auto nso_rr2 = get_nso_rr<node_t>(fm2).value();
  * tref res2 = bf_normalizer_without_rec_relation<node_t>(nso_rr2.main->get()).value();
- * CHECK( tau::get(res2).op_is(tau::bf_t) );
+ * CHECK( tau::get(res2).is(tau::bf_t) );
  * @endcode
  */
 template <NodeType node>
@@ -501,7 +501,7 @@ result<tref> bf_normalizer_without_rec_relation(tref bf);
  * // (see "Simple case (y1)" in tests/integration/test_integration-bf_normalization.cpp).
  * auto nso_rr = get_bf_nso_rr("h(X):tau := 1.", "h(Y)").value();
  * tref res = bf_normalizer_with_rec_relation<node_t>(nso_rr).value();
- * CHECK( tau::get(res).op_is(tau::bf_t) );
+ * CHECK( tau::get(res).is(tau::bf_t) );
  * @endcode
  */
 template <NodeType node>
@@ -527,7 +527,7 @@ result<tref> bf_normalizer_with_rec_relation(const rr<node> &bf);
  *     "all a,b,c,d a'c|b'd = 0 <-> a & b' & d | a' & c | b' & c' & d = 0.";
  * auto nso_rr = get_nso_rr(sample).value();
  * tref res = normalizer<node_t>(nso_rr).value();
- * CHECK( tau::get(res).op_is(tau::wff_t) );
+ * CHECK( tau::get(res).is(tau::wff_t) );
  * @endcode
  */
 template <NodeType node>
@@ -578,7 +578,7 @@ result<tref> normalizer(tref fm);
  *     "(always x = 0) && (always x = 0).").value().main->get();
  * tref res = normalize_temporal_quantifiers<node_t>(fm).value();
  * // tau::get(res).to_str() == "x = 0"
- * CHECK( !tau::get(res).op_is(tau::wff_always) );
+ * CHECK( !tau::get(res).is(tau::wff_always) );
  * @endcode
  */
 template <NodeType node, bool normalize_scopes = true>

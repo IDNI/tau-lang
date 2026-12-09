@@ -14,9 +14,9 @@ TEST_SUITE("AntiPrenexBlock") {
 	{
 		trefs block;
 		term_handle<node_t>::order order;
-		while (tau::get(fm).op_tree().is(tau::wff_ex)) {
-			block.push_back(tau::get(fm).op_tree().first());
-			fm = tau::get(fm).op_tree().second();
+		while (tau::get(fm).is(tau::wff_ex)) {
+			block.push_back(tau::get(fm).first());
+			fm = tau::get(fm).second();
 		}
 		for (size_t i = 0; i < block.size(); ++i) {
 			const size_t pos = block.size() - 1 - i;
@@ -72,7 +72,7 @@ TEST_SUITE("AntiPrenexBlock") {
 		// "(ex b1 b1 y = 0) || (ex b1 b1 w = 0)".
 		auto [res, used] = run_apb("ex x (xy = 0 || xw = 0).");
 		CHECK( used == 0 );
-		CHECK( tau::get(res).op_tree().is(tau::wff_t) );
+		CHECK( tau::get(res).is(tau::wff_t) );
 	}
 
 	TEST_CASE("decomposition keeps independent conjuncts (B12/B13)") {
@@ -208,7 +208,7 @@ TEST_SUITE("AntiPrenexBlock") {
 		auto [res, used] = run_apb_norm(
 			"ex x ((xy = 0 || xw = 0) && xz = 0).");
 		CHECK( used == 0 );
-		CHECK( tau::get(res).op_tree().is(tau::wff_t) );
+		CHECK( tau::get(res).is(tau::wff_t) );
 	}
 
 	TEST_CASE("paper 2b: squeeze keeps a genuine constraint") {
@@ -282,7 +282,7 @@ TEST_SUITE("AntiPrenexBlock") {
 		// forces x to be both 0 and 1.
 		auto [res, used] = run_apb_norm("ex x (x = 0 && x' = 0).");
 		CHECK( used == 0 );
-		CHECK( tau::get(res).op_tree().is(tau::wff_f) );
+		CHECK( tau::get(res).is(tau::wff_f) );
 	}
 
 	TEST_CASE("paper 2e: an order atom is used when no equation qualifies") {
@@ -414,19 +414,19 @@ TEST_SUITE("AntiPrenexBlock0Arg") {
 		// ex x (x=w): body after subs_elim is empty (T), since the only
 		// conjunct was the substitution witness x=w itself.
 		tref res = run_apb0("ex x (x = w).");
-		CHECK( tau::get(res).op_tree().is(tau::wff_t) );
+		CHECK( tau::get(res).is(tau::wff_t) );
 	}
 
 	TEST_CASE("all-block dualization: all x (x=0 || x!=0) → T") {
 		// ∀x. (x=0 ∨ x≠0): law of excluded middle in BA → T.
 		tref res = run_apb0("all x (x = 0 || x != 0).");
-		CHECK( tau::get(res).op_tree().is(tau::wff_t) );
+		CHECK( tau::get(res).is(tau::wff_t) );
 	}
 
 	TEST_CASE("all-block dualization: all x (xy!=0) → F") {
 		// ∀x. xy≠0: pick x=0 → 0·y=0=0, contradiction → F.
 		tref res = run_apb0("all x xy != 0.");
-		CHECK( tau::get(res).op_tree().is(tau::wff_f) );
+		CHECK( tau::get(res).is(tau::wff_f) );
 	}
 
 	TEST_CASE("ex block conjunction decomposition") {
@@ -443,7 +443,7 @@ TEST_SUITE("AntiPrenexBlock0Arg") {
 		// ex x.(x=w || z=0) is a tautology (x:=w always witnesses the left
 		// disjunct), so it folds all the way to T.
 		tref res = run_apb0("ex x (x = w || z = 0).");
-		CHECK( tau::get(res).op_tree().is(tau::wff_t) );
+		CHECK( tau::get(res).is(tau::wff_t) );
 	}
 
 	TEST_CASE("trivial_skolem wiring: mixed block falls back safely when not fully eliminable") {
@@ -511,7 +511,7 @@ TEST_SUITE("BlockAtomProfile") {
 		tref fm = get_nso_rr(sample).value().main->get();
 		// peel any quantifier prefix; we profile the matrix
 		while (is_child_quantifier<node_t>(fm))
-			fm = tau::get(fm).op_tree().second();
+			fm = tau::get(fm).second();
 		fm = normalize_atomic_formula_operators<node_t>(fm);
 		return profile_block_atoms<node_t>(fm,
 			eliminability<node_t>::arith_only());
@@ -688,7 +688,7 @@ TEST_SUITE("BlockSqueeze") {
 	static tref body_of(const char* sample) {
 		tref fm = get_nso_rr(sample).value().main->get();
 		while (is_child_quantifier<node_t>(fm))
-			fm = tau::get(fm).op_tree().second();
+			fm = tau::get(fm).second();
 		return normalize_atomic_formula_operators<node_t>(fm);
 	}
 
@@ -697,8 +697,8 @@ TEST_SUITE("BlockSqueeze") {
 		tref fm = get_nso_rr(sample).value().main->get();
 		trefs block;
 		while (is_child_quantifier<node_t>(fm)) {
-			block.push_back(tau::trim(tau::op(fm)));
-			fm = tau::get(fm).op_tree().second();
+			block.push_back(tau::trim(fm));
+			fm = tau::get(fm).second();
 		}
 		return block;
 	}
@@ -726,7 +726,7 @@ TEST_SUITE("BlockSqueeze") {
 			body_of(s), block_of(s));
 		// T || anything folds to T via the hooks, and no binder is
 		// attached to a constant.
-		CHECK( tau::get(res).op_tree().is(tau::wff_t) );
+		CHECK( tau::get(res).is(tau::wff_t) );
 	}
 
 	// ---- squeeze_positive_disjuncts (step 2b) ----
@@ -847,9 +847,9 @@ TEST_SUITE("BooleAtomAnalysis") {
 
 	static boole_atom_analysis<node_t> analyze(const char* sample) {
 		tref fm = get_nso_rr(sample).value().main->get();
-		tref var = tau::trim(tau::op(fm));
+		tref var = tau::trim(fm);
 		tref body = normalize_atomic_formula_operators<node_t>(
-			tau::get(fm).op_tree().second());
+			tau::get(fm).second());
 		return analyze_boole_atom<node_t>(body, var);
 	}
 
@@ -913,7 +913,7 @@ TEST_SUITE("ResolveQuantifiers2Binders") {
 		// order, so stripping the whole prefix leaves the uncovered
 		// variable free in the resulting term. It must stay bound.
 		tref fm = get_nso_rr("ex x ex y (xy = 0).").value().main->get();
-		tref outer = tau::trim(tau::op(fm));
+		tref outer = tau::trim(fm);
 		term_handle<node_t>::order order;
 		order.emplace(outer, 0);
 		tref res = resolve_quantifiers2<node_t>(fm, order,
@@ -929,10 +929,10 @@ TEST_SUITE("QuantBlockPush") {
 		const char* sample = "ex x ex y xy = 0 && yx = 0 && !(x|y = 0) && !(x = y).";
 		tref fm = get_nso_rr(sample).value().main->get();
 		trefs quant_block;
-		quant_block.push_back(tau::get(fm).op_tree().first());
-		fm = tau::get(fm).op_tree().second();
-		quant_block.push_back(tau::get(fm).op_tree().first());
-		fm = tau::get(fm).op_tree().second();
+		quant_block.push_back(tau::get(fm).first());
+		fm = tau::get(fm).second();
+		quant_block.push_back(tau::get(fm).first());
+		fm = tau::get(fm).second();
 		term_handle<node_t>::order order;
 		tref res = eliminate_block_over_clause<node_t>(fm, quant_block,
 			block_eliminability<node_t>{}, order).value();
@@ -1003,9 +1003,9 @@ TEST_SUITE("Gamma4Guard") {
 		trefs block;
 		term_handle<node_t>::order order;
 		tref body = fm;
-		while (tau::get(body).op_tree().is(tau::wff_ex)) {
-			block.push_back(tau::get(body).op_tree().first());
-			body = tau::get(body).op_tree().second();
+		while (tau::get(body).is(tau::wff_ex)) {
+			block.push_back(tau::get(body).first());
+			body = tau::get(body).second();
 		}
 		for (size_t i = 0; i < block.size(); ++i) {
 			const size_t pos = block.size() - 1 - i;
@@ -1052,7 +1052,7 @@ TEST_SUITE("DistributeBlockOverAtoms") {
 	static tref body_of2(const char* sample) {
 		tref fm = get_nso_rr(sample).value().main->get();
 		while (is_child_quantifier<node_t>(fm))
-			fm = tau::get(fm).op_tree().second();
+			fm = tau::get(fm).second();
 		return normalize_atomic_formula_operators<node_t>(fm);
 	}
 
@@ -1060,8 +1060,8 @@ TEST_SUITE("DistributeBlockOverAtoms") {
 		tref fm = get_nso_rr(sample).value().main->get();
 		trefs block;
 		while (is_child_quantifier<node_t>(fm)) {
-			block.push_back(tau::trim(tau::op(fm)));
-			fm = tau::get(fm).op_tree().second();
+			block.push_back(tau::trim(fm));
+			fm = tau::get(fm).second();
 		}
 		return block;
 	}
@@ -1099,7 +1099,7 @@ TEST_SUITE("BlockAtomProfileAtomlessness") {
 	static block_atom_profile<node_t> profile_skipping_nothing(const char* sample) {
 		tref fm = get_nso_rr(sample).value().main->get();
 		while (is_child_quantifier<node_t>(fm))
-			fm = tau::get(fm).op_tree().second();
+			fm = tau::get(fm).second();
 		fm = normalize_atomic_formula_operators<node_t>(fm);
 		return profile_block_atoms<node_t>(fm,
 			eliminability<node_t>::none());
@@ -1200,9 +1200,9 @@ TEST_SUITE("Gamma1NegatedBranch") {
 		trefs block;
 		term_handle<node_t>::order order;
 		tref body = fm;
-		while (tau::get(body).op_tree().is(tau::wff_ex)) {
-			block.push_back(tau::get(body).op_tree().first());
-			body = tau::get(body).op_tree().second();
+		while (tau::get(body).is(tau::wff_ex)) {
+			block.push_back(tau::get(body).first());
+			body = tau::get(body).second();
 		}
 		for (size_t i = 0; i < block.size(); ++i) {
 			const size_t pos = block.size() - 1 - i;
@@ -1238,7 +1238,7 @@ TEST_SUITE("Gamma1NegatedBranch") {
 	static bool g1_holds_at(tref res, tref var, bool one) {
 		const size_t ty = tau::get(var).get_ba_type();
 		tref g = rewriter::replace<node_t>(res, var,
-			one ? tau::_1_trimmed(ty) : tau::_0_trimmed(ty));
+			one ? tau::_1(ty) : tau::_0(ty));
 		auto nr = normalize_non_temp<node_t>(tau::reget(g));
 		REQUIRE( nr.has_value() );
 		return tau::get(nr.value()).equals_T();
@@ -1277,8 +1277,8 @@ TEST_SUITE("Gamma1NegatedBranch") {
 		REQUIRE( a != nullptr );
 		REQUIRE( s != nullptr );
 		const size_t st = tau::get(s).get_ba_type();
-		tref r0 = rewriter::replace<node_t>(res, s, tau::_0_trimmed(st));
-		tref r1 = rewriter::replace<node_t>(res, s, tau::_1_trimmed(st));
+		tref r0 = rewriter::replace<node_t>(res, s, tau::_0(st));
+		tref r1 = rewriter::replace<node_t>(res, s, tau::_1(st));
 		CHECK( g1_holds_at(r0, a, false) );
 		CHECK( !g1_holds_at(r0, a, true) );
 		CHECK( g1_holds_at(r1, a, false) );
@@ -1373,7 +1373,7 @@ TEST_SUITE("FrozenBlockNormalization") {
 		// test_eliminability.cpp's idiom).
 		auto is_ref_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is_wff() && t.op_is(tau::wff_ref);
+			return t.is_wff() && t.is(tau::wff_ref);
 		};
 		tref ref_fm = tau::get(fm).find_top(is_ref_fm);
 		REQUIRE(ref_fm != nullptr);
@@ -1466,7 +1466,7 @@ TEST_SUITE("DisplacedBinderOrdering") {
 		// assumption needed.
 		auto is_ref_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is_wff() && t.op_is(tau::wff_ref);
+			return t.is_wff() && t.is(tau::wff_ref);
 		};
 		tref ref_fm = tau::get(fm).find_top(is_ref_fm);
 		REQUIRE(ref_fm != nullptr);
@@ -1556,8 +1556,8 @@ TEST_SUITE("DisplacedBinderOrdering") {
 		trefs order;
 		tref n = tau::get(r).find_top(is_child_quantifier<node_t>);
 		while (n && is_child_quantifier<node_t>(n)) {
-			order.push_back(tau::trim(tau::op(n)));
-			n = tau::get(n).op_tree().second();
+			order.push_back(tau::trim(n));
+			n = tau::get(n).second();
 		}
 		// Exactly y, a, b survive as binders; z's binder (and, per
 		// is_plain_atom below, its atom) are both gone.
@@ -1611,8 +1611,8 @@ TEST_SUITE("DisplacedBinderOrdering") {
 			tref curr = fm;
 			while (is_child_quantifier<node_t>(curr)) {
 				input_kinds.push_back(
-					op_is<node_t>(curr, tau::wff_ex));
-				curr = tau::get(curr).op_tree().second();
+					is<node_t>(curr, tau::wff_ex));
+				curr = tau::get(curr).second();
 			}
 		}
 		REQUIRE(input_kinds == std::vector<bool>({ true, false, true }));
@@ -1621,7 +1621,7 @@ TEST_SUITE("DisplacedBinderOrdering") {
 
 		auto is_ref_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is_wff() && t.op_is(tau::wff_ref);
+			return t.is_wff() && t.is(tau::wff_ref);
 		};
 		tref ref_fm = tau::get(fm).find_top(is_ref_fm);
 		REQUIRE(ref_fm != nullptr);
@@ -1650,8 +1650,8 @@ TEST_SUITE("DisplacedBinderOrdering") {
 		std::vector<bool> output_kinds;
 		tref n = tau::get(r).find_top(is_child_quantifier<node_t>);
 		while (n && is_child_quantifier<node_t>(n)) {
-			output_kinds.push_back(op_is<node_t>(n, tau::wff_ex));
-			n = tau::get(n).op_tree().second();
+			output_kinds.push_back(is<node_t>(n, tau::wff_ex));
+			n = tau::get(n).second();
 		}
 		CHECK(output_kinds == std::vector<bool>({ true, false }));
 	}
@@ -1965,7 +1965,7 @@ TEST_SUITE("AN-7 heterogeneous block guard") {
 		// sbf-typed product head it would be invisible and the clause
 		// would scan homogeneous.)
 		tref x_bf = build_bf_variable<node_t>("x", sbf_type_id<node_t>());
-		tref x = tau::op(x_bf);
+		tref x = x_bf;
 		tref clause = tau::build_wff_and(
 			tau::build_bf_eq_0(x_bf),
 			tau::build_bf_eq_0(tau::build_bf_and(

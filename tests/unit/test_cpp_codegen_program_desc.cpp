@@ -1333,7 +1333,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		tref leaf = tau::get_ba_constant(*packed, tau_tid);
 		REQUIRE(tau::get(leaf).is_ba_constant());
 		tref cst = tau::as_bf_raw(leaf);
-		REQUIRE(tree<node_t>::get(tree<node_t>::op(cst)).is_ba_constant());
+		REQUIRE(tree<node_t>::get(cst).is_ba_constant());
 		tref atom_ref = build_bf_eq<node_t>(io, cst);
 
 		ltl_aba_solution<node_t> sol;
@@ -1381,7 +1381,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			make_bitvector_value(width, size_t(1)), carrier_tid);
 		REQUIRE(tau::get(leaf).is_ba_constant());
 		tref cst = tau::as_bf_raw(leaf);
-		REQUIRE(tree<node_t>::get(tree<node_t>::op(cst)).is_ba_constant());
+		REQUIRE(tree<node_t>::get(cst).is_ba_constant());
 		tref atom_ref = build_bf_eq<node_t>(io, cst);
 
 		ltl_aba_solution<node_t> sol;

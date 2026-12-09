@@ -280,7 +280,7 @@ block_eliminability<node> analyse_block(const trefs& block_vars,
 	// so it needs its own branch.
 	auto is_ref_fm = [](tref n) {
 		const auto& t = tau::get(n);
-		return t.is_wff() && t.op_is(tau::wff_ref);
+		return t.is_wff() && t.is(tau::wff_ref);
 	};
 
 	// Boolean connectives whose own shape carries no eliminability
@@ -290,13 +290,13 @@ block_eliminability<node> analyse_block(const trefs& block_vars,
 	auto is_transparent_connective = [](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is_wff()) return false;
-		return t.op_is(tau::wff_and)   || t.op_is(tau::wff_or)
-			|| t.op_is(tau::wff_xor)   || t.op_is(tau::wff_neg)
-			|| t.op_is(tau::wff_imply) || t.op_is(tau::wff_rimply)
-			|| t.op_is(tau::wff_equiv) || t.op_is(tau::wff_conditional)
-			|| t.op_is(tau::wff_sometimes)
-			|| t.op_is(tau::wff_always)
-			|| t.op_is(tau::wff_parenthesis);
+		return t.is(tau::wff_and)   || t.is(tau::wff_or)
+			|| t.is(tau::wff_xor)   || t.is(tau::wff_neg)
+			|| t.is(tau::wff_imply) || t.is(tau::wff_rimply)
+			|| t.is(tau::wff_equiv) || t.is(tau::wff_conditional)
+			|| t.is(tau::wff_sometimes)
+			|| t.is(tau::wff_always)
+			|| t.is(tau::wff_parenthesis);
 	};
 
 	// Nodes seeded by visit's three branches, collected during traversal
@@ -492,7 +492,7 @@ eliminability<node> analyse_formula(tref form, const analysis_context<node>& ctx
 	// so it needs its own branch.
 	auto is_ref_fm = [](tref n) {
 		const auto& t = tau::get(n);
-		return t.is_wff() && t.op_is(tau::wff_ref);
+		return t.is_wff() && t.is(tau::wff_ref);
 	};
 
 	// Read every node registered in scope s (in EITHER resolver -- the ref

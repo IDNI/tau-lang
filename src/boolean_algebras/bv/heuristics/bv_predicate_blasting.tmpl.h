@@ -19,7 +19,7 @@ namespace idni::tau_lang {
  * @code{.cpp}
  * // "x * { 6 }:bv[4]" -> (x, { 6 }:bv[4])
  * tref fm = get_nso_rr("x * { 6 }:bv[4] = 0.").value().main->get();
- * tref mul_term = tau::op(tau::get(fm).op_tree().first());
+ * tref mul_term = tau::get(fm).first();
  * auto [var, cst] = get_bvmul_arguments<node_t>(mul_term);
  * // tau::get(var).to_str() == "x", tau::get(cst).to_str() == "{ 6 }:bv[4]"
  * @endcode
@@ -31,7 +31,7 @@ static std::pair<tref, tref> get_bvmul_arguments(tref term) {
 	auto left = tau::get(term).child(0);
 	auto right = tau::get(term).child(1);
 
-	auto tl = tau::op(left), tr = tau::op(right);
+	auto tl = left, tr = right;
 	if (tau::get(tl).is_ba_constant() && is_bv_constant<node>(tl)) {
 		return std::make_pair(right, left);
 	}
@@ -57,7 +57,7 @@ static std::pair<tref, tref> get_bvmul_arguments(tref term) {
  * @code{.cpp}
  * // "x / { 3 }:bv[4]" -> (x, { 3 }:bv[4])
  * tref fm = get_nso_rr("x / { 3 }:bv[4] = 0.").value().main->get();
- * tref div_term = tau::op(tau::get(fm).op_tree().first());
+ * tref div_term = tau::get(fm).first();
  * auto [dividend, divisor] = get_arguments<node_t>(div_term);
  * // tau::get(dividend).to_str() == "x", tau::get(divisor).to_str() == "{ 3 }:bv[4]"
  * @endcode
@@ -69,7 +69,7 @@ static std::pair<tref, tref> get_arguments(tref term) {
 	auto left = tau::get(term).child(0);
 	auto right = tau::get(term).child(1);
 
-	auto tr = tau::op(right);
+	auto tr = right;
 	if (tau::get(tr).is_ba_constant() && is_bv_constant<node>(tr)) {
 		return std::make_pair(left, right);
 	}
@@ -158,7 +158,7 @@ static result<std::optional<typename tau_term_bdd<node>::ref>> bit_slice(
 		case tau::variable: {
 			TAU_TRY(auto leaf_r, bit<node>(tau::as_bf(t),
 				static_cast<int_t>(i)));
-			tref leaf = tau::op(leaf_r);
+			tref leaf = leaf_r;
 			if (leaf && o.find(leaf) != o.end()) res = tbdd::from_bit(leaf);
 			break;
 		}
@@ -498,7 +498,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 	for (tref v : vars) aux_images.insert(changes[v]);
 	bool stuck = false;
 	auto has_stuck_aux = [&](tref m) {
-		if (op_is<node>(m, tau::wff_ex) && aux_images.contains(tau::trim(tau::op(m))))
+		if (is<node>(m, tau::wff_ex) && aux_images.contains(tau::trim(m)))
 			stuck = true;
 		return true;
 	};
@@ -514,7 +514,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 	// vars' bit i adjacent), so a variable narrower than the widest one
 	// present is simply absent from the higher ranks.
 	tref body = res;
-	for (size_t i = 0; i < vars.size(); ++i) body = tau::get(body).op_tree().second();
+	for (size_t i = 0; i < vars.size(); ++i) body = tau::get(body).second();
 	trefs occurring;
 	subtree_set<node> seen;
 	auto collect_vars = [&](tref m) {
@@ -541,7 +541,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 			if (i < bw) {
 				TAU_TRY(auto bit_r, bit<node>(tau::as_bf(w),
 					(int_t)i));
-				tref b = tau::op(bit_r);
+				tref b = bit_r;
 				bit_ord.emplace(b, rank++);
 				bit_owner.emplace(b, w);
 				if (aux_images.contains(w)) aux_bits.insert(b);
@@ -922,7 +922,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 	// traversal blasts inner operations first), so resolve them through the
 	// changes map, defaulting to the original subtree.
 	auto lookup = [&changes](tref c) -> tref {
-		auto it = changes.find(tau::op(c));
+		auto it = changes.find(c);
 		return it != changes.end() ? tau::as_bf(it->second) : c;
 	};
 
@@ -1043,7 +1043,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 				if (!target_width) { unresolved = true; break; }
 				// Same-size cast: just substitute with the source.
 				if (*src_width == *target_width) {
-					changes[t] = tau::op(src);
+					changes[t] = src;
 					break;
 				}
 				// Different sizes: introduce variable and predicate
@@ -1523,7 +1523,7 @@ static result<tref> wff_predicate_blasting(tref term) {
 					unresolved = true;
 					return t;
 				}
-				changes[t] = tau::op(*v);
+				changes[t] = *v;
 				return *v;
 		};
 
@@ -1613,7 +1613,7 @@ static result<tref> wff_predicate_blasting(tref term) {
 					unresolved = true;
 					break;
 				}
-				changes[t] = tau::op(tau::build_wff_and(*left, *right));
+				changes[t] = tau::build_wff_and(*left, *right);
 				break;
 			}
 			default: {

@@ -252,7 +252,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref leaf) {
 	if (tl.is(tau::bf_f)) return F;
 	// In case leaf is negated, use inverter
 	if (tl.is(tau::bf_neg)) {
-		tref v = tau::op(tau::trim(leaf));
+		tref v = tau::trim(leaf);
 		protect_bdd_atom<node>(v);
 		const auto bn = bdd_node(v);
 		return ref(tau_term_bdd::get(bn, nullptr, nullptr), true);
@@ -395,8 +395,8 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and(ref x, tref y) {
 		return it->second; }
 #endif
 	tref v = get_var(x);
-	if (leaf(x)) return add(tau::op(tau::build_bf_and(
-		tau::as_bf(v), tau::as_bf(y))));
+	if (leaf(x)) return add(tau::build_bf_and(
+		tau::as_bf(v), tau::as_bf(y)));
 	ref r = add(v, bdd_and(get_high(x), y), bdd_and(get_low(x), y));
 #ifdef TAU_CACHE
 	{ ref xc = x, yc = yr; make_canonical(xc, yc);

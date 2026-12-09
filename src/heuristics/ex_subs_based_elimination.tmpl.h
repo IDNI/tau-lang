@@ -48,8 +48,8 @@ tref preorder(tref var, tref ex_clause) {
 	auto visit = [&](tref n) {
 		if (is<node>(n, tau::bf_eq)) {
 			const tau& t = tau::get(n);
-			tref left = t[0].op();
-			tref right = t[1].op();
+			tref left = t[0].get();
+			tref right = t[1].get();
 			// Occurs-check: ex x (x = t && phi(x)) ≡ phi(t) only holds
 			// when x does not occur in t; otherwise substituting t for x
 			// and dropping the quantifier leaks the bound variable free
@@ -188,9 +188,9 @@ tref ex_subs_based_elimination(tref fm) {
 	using tau = tree<node>;
 	
 	auto subs_elim = [](tref n) -> tref {
-		if (!op_is<node>(n, tau::wff_ex)) return n;
-		tref var = tau::trim(tau::op(n));
-		tref scope = tau::get(n).op_tree().second();
+		if (!is<node>(n, tau::wff_ex)) return n;
+		tref var = tau::trim(n);
+		tref scope = tau::get(n).second();
 		// A disjunction elsewhere in the scope must not block elimination:
 		// specs built from nested conditionals compile to a conjunction of
 		// disjunctions, so in `ex x (x = c && (p || q) && (r || s))` the

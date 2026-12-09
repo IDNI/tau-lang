@@ -35,8 +35,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	size_t unchecked = 0;
 	auto is_constant = [](tref b) {
 		const auto& t = tau::get(b);
-		return t.op_is(tau::ba_constant)
-			|| t.op_is(tau::bf_t) || t.op_is(tau::bf_f);
+		return t.is(tau::ba_constant)
+			|| t.is(tau::bf_t) || t.is(tau::bf_f);
 	};
 	for (tref atom : tau::get(spec).select_all(is_atomic_fm<node>)) {
 		for (tref op : tau::get(atom).select_all(is<node>({ tau::bf_sub,
@@ -130,9 +130,9 @@ void api<node>::add_sometimes_input_hint(tref spec, result<bool>& r) {
 	if (!r.has_value() || r.value() || !spec) return;
 	auto reads_input_eventually = [](tref n) {
 		const auto& t = tau::get(n);
-		const bool eventually = t.op_is(tau::wff_sometimes)
-			|| (t.op_is(tau::wff_neg)
-				&& tau::get(t.op_tree().first()).op_is(tau::wff_always));
+		const bool eventually = t.is(tau::wff_sometimes)
+			|| (t.is(tau::wff_neg)
+				&& tau::get(t.first()).is(tau::wff_always));
 		return eventually && atom_has_any_input<node>(n);
 	};
 	if (!tau::get(spec).find_top(reads_input_eventually)) return;

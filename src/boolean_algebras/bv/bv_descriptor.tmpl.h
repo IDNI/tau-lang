@@ -412,7 +412,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	/** @brief The unsigned integer the bv constant @p c holds. */
 	static std::optional<uint64_t> modular_value(size_t ba_type, tref c) {
 		const auto& t = tau::get(c);
-		const auto& x = t.is_bf() ? t.op_tree() : t;
+		const auto& x = t;
 		const size_t n = modular_width(ba_type);
 		if (!n || n > 64) return std::nullopt;
 		if (x.is(tau::bf_f)) return uint64_t{0};

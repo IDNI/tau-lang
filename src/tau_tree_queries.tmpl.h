@@ -62,8 +62,8 @@ inline std::function<bool(tref)> is_child(size_t nt) {
 /** @internal @copydoc is_child_quantifier @endinternal */
 template <NodeType node>
 bool is_child_quantifier(tref n) {
-	return tree<node>::get(n).op_is(node::type::wff_all)
-		|| tree<node>::get(n).op_is(node::type::wff_ex);
+	return tree<node>::get(n).is(node::type::wff_all)
+		|| tree<node>::get(n).is(node::type::wff_ex);
 }
 
 /** @internal @copydoc is_temporal_quantifier @endinternal */
@@ -207,7 +207,7 @@ bool contains(tref fm, tref sub_fm) {
 template <NodeType node>
 bool is_point_term(size_t ba_type, tref term) {
 	using tau = tree<node>;
-	if (tau::get(term).op_is(tau::variable)) return true;
+	if (tau::get(term).is(tau::variable)) return true;
 	return pack_dense_order_compare<node>(ba_type, term, term) == 0;
 }
 
@@ -216,7 +216,7 @@ template <NodeType node>
 bool order_is_total(tref a, tref b) {
 	using tau = tree<node>;
 	auto set_constant = [](tref t, size_t type) {
-		return tau::get(t).op_tree().is_ba_constant()
+		return tau::get(t).is_ba_constant()
 			&& !is_point_term<node>(type, t);
 	};
 	for (tref t : { a, b }) {
@@ -237,7 +237,7 @@ bool is_atomic_fm(tref n) {
 	using tau = tree<node>;
 	const auto& fm = tau::get(n);
 	if (!fm.is_wff()) return false;
-	const tau& child = fm.op_tree();
+	const tau& child = fm;
 	return child.is(tau::bf_eq)
 	       || child.is(tau::bf_neq)
 	       || child.is(tau::bf_lteq)
@@ -359,10 +359,10 @@ bool has_fallback (tref n) {
 template<NodeType node>
 bool is_equational_assignment(tref eq) {
 	using tau = tree<node>;
-	if (!tau::get(eq).op_is(tau::bf_eq)) return false;
-	const tau& t = tau::get(eq).op_tree();
-	if (t[0].op_is(tau::variable)) return true;
-	if (t[1].op_is(tau::variable)) return true;
+	if (!tau::get(eq).is(tau::bf_eq)) return false;
+	const tau& t = tau::get(eq);
+	if (t[0].is(tau::variable)) return true;
+	if (t[1].is(tau::variable)) return true;
 	return false;
 }
 

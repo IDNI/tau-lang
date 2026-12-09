@@ -52,8 +52,8 @@ static std::optional<bv> bv_single_equality_constant(tref var, tref conj,
 {
 	using tau = tree<node>;
 	const auto& t = tau::get(conj);
-	if (!t.op_is(tau::bf_eq)) return std::nullopt;
-	tref lhs = t.op_tree().first(), rhs = t.op_tree().second();
+	if (!t.is(tau::bf_eq)) return std::nullopt;
+	tref lhs = t.first(), rhs = t.second();
 	bool var_in_lhs = contains<node>(lhs, var);
 	bool var_in_rhs = contains<node>(rhs, var);
 	if (var_in_lhs == var_in_rhs) return std::nullopt;
@@ -61,12 +61,12 @@ static std::optional<bv> bv_single_equality_constant(tref var, tref conj,
 	tref const_side = var_in_lhs ? rhs : lhs;
 	// The constant of `var + c = d` is no witness of var: a side holding
 	// var under an operator is solved for.
-	if (!tau::subtree_equals(tau::op(var_side), var)) return std::nullopt;
+	if (!tau::subtree_equals(var_side, var)) return std::nullopt;
 	if (tau::get(const_side).equals_0())
 		return make_bitvector_value(width, std::string(width, '0'), 2);
 	if (tau::get(const_side).equals_1())
 		return make_bitvector_value(width, std::string(width, '1'), 2);
-	tref cst = tau::op(const_side);
+	tref cst = const_side;
 	if (!tau::get(cst).is_ba_constant()) return std::nullopt;
 	return std::get<bv>(tau::get(cst).get_ba_constant());
 }
@@ -101,7 +101,7 @@ static std::optional<std::string> bv_codegen_witness(tref var, tref conj) {
 	auto& sol = sol_r.value();
 	auto it = sol->find(tau::as_bf(var));
 	if (it == sol->end()) return std::nullopt;
-	tref cst = tau::op(it->second);
+	tref cst = it->second;
 	if (!tau::get(cst).is_ba_constant()) return std::nullopt;
 	return bv_witness_expr<node>(std::get<bv>(tau::get(cst).get_ba_constant()), width);
 }

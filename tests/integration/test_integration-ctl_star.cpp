@@ -414,27 +414,27 @@ TEST_SUITE("CTL* hooks - constant folding") {
 	// its operator, e.g. A T → wff_t, so op_is(wff_t) is the correct check.
 	TEST_CASE("A_T_reduces_to_T") {
 		tref spec = spec_or_fail("A T.");
-		CHECK(tau::get(spec).op_is(tau::wff_t));
+		CHECK(tau::get(spec).is(tau::wff_t));
 	}
 	TEST_CASE("A_F_reduces_to_F") {
 		tref spec = spec_or_fail("A F.");
-		CHECK(tau::get(spec).op_is(tau::wff_f));
+		CHECK(tau::get(spec).is(tau::wff_f));
 	}
 	TEST_CASE("E_T_reduces_to_T") {
 		tref spec = spec_or_fail("E T.");
-		CHECK(tau::get(spec).op_is(tau::wff_t));
+		CHECK(tau::get(spec).is(tau::wff_t));
 	}
 	TEST_CASE("E_F_reduces_to_F") {
 		tref spec = spec_or_fail("E F.");
-		CHECK(tau::get(spec).op_is(tau::wff_f));
+		CHECK(tau::get(spec).is(tau::wff_f));
 	}
 	TEST_CASE("sem_neg_T_reduces_to_F") {
 		tref spec = spec_or_fail("-T.");
-		CHECK(tau::get(spec).op_is(tau::wff_f));
+		CHECK(tau::get(spec).is(tau::wff_f));
 	}
 	TEST_CASE("sem_neg_F_reduces_to_T") {
 		tref spec = spec_or_fail("-F.");
-		CHECK(tau::get(spec).op_is(tau::wff_t));
+		CHECK(tau::get(spec).is(tau::wff_t));
 	}
 }
 
@@ -450,7 +450,7 @@ TEST_SUITE("CTL* NNF duals") {
 		// After NNF, the outermost should not be wff_neg wrapping wff_A
 		auto& t = tau::get(nnf);
 		if (t.has_child()) {
-			CHECK(t.op_tree().value.nt != tau::wff_neg);
+			CHECK(t.value.nt != tau::wff_neg);
 		}
 	}
 	TEST_CASE("neg_E_to_A_neg") {
@@ -459,7 +459,7 @@ TEST_SUITE("CTL* NNF duals") {
 		auto nnf = to_nnf<node_t>(spec);
 		auto& t = tau::get(nnf);
 		if (t.has_child()) {
-			CHECK(t.op_tree().value.nt != tau::wff_neg);
+			CHECK(t.value.nt != tau::wff_neg);
 		}
 	}
 	TEST_CASE("double_neg_A_identity") {
@@ -470,7 +470,7 @@ TEST_SUITE("CTL* NNF duals") {
 		auto& t = tau::get(nnf);
 		// NNF must push negations inward — no wff_neg at the outer child
 		if (t.has_child()) {
-			CHECK(t.op_tree().value.nt != tau::wff_neg);
+			CHECK(t.value.nt != tau::wff_neg);
 		}
 	}
 	TEST_CASE("double_neg_E_identity") {
@@ -481,7 +481,7 @@ TEST_SUITE("CTL* NNF duals") {
 		auto& t = tau::get(nnf);
 		// NNF must push negations inward — no wff_neg at the outer child
 		if (t.has_child()) {
-			CHECK(t.op_tree().value.nt != tau::wff_neg);
+			CHECK(t.value.nt != tau::wff_neg);
 		}
 	}
 	TEST_CASE("neg_A_neg_eq_E") {
@@ -492,7 +492,7 @@ TEST_SUITE("CTL* NNF duals") {
 		auto& t = tau::get(nnf);
 		// NNF must push negations inward — no wff_neg at the outer child
 		if (t.has_child()) {
-			CHECK(t.op_tree().value.nt != tau::wff_neg);
+			CHECK(t.value.nt != tau::wff_neg);
 		}
 	}
 }

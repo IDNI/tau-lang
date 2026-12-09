@@ -956,13 +956,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		auto is_conj_next_wrapped = [&](const tau& n) {
 			tref tmp = n.get();
 			// Find left-most conjunction, since this is printed next
-			while (get(tmp).op_is(bf_and))
-				tmp = get(tmp).op_tree().first();
+			while (get(tmp).is(bf_and))
+				tmp = get(tmp).first();
 			// Check if node is wrapped
-			if (is_to_wrap(get(tmp).op_nt(), bf_and)) return true;
+			if (is_to_wrap(get(tmp).get_type(), bf_and)) return true;
 			// Check if node is a wrapped negation
-			else if (get(tmp).op_is(bf_neg)) {
-				return is_to_wrap(get(tmp).op_tree()[0].op_nt(),
+			else if (get(tmp).is(bf_neg)) {
+				return is_to_wrap(get(tmp)[0].get_type(),
 					bf_neg);
 			} else return false;
 		};
@@ -970,11 +970,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		// of a function named `xmin`
 		auto is_name_call_next = [&](const tau& n) {
 			tref tmp = n.get();
-			while (get(tmp).op_is(bf_and))
-				tmp = get(tmp).op_tree().first();
+			while (get(tmp).is(bf_and))
+				tmp = get(tmp).first();
 			const auto& c = get(tmp);
-			return c.op_is(bf_min) || c.op_is(bf_max)
-				|| c.op_is(bf_ref);
+			return c.is(bf_min) || c.is(bf_max)
+				|| c.is(bf_ref);
 		};
 		if (parent == nullptr) return true;
 		const auto& t = get(left), p = get(parent);
@@ -994,7 +994,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				if (!pretty_printer_charvar) out("&");
 				else if (type_printed || (type_end && type_end == written)
 					|| isdigit(static_cast<unsigned char>(last_written_char))
-					|| t.op_is(tau::ba_constant)
+					|| t.is(tau::ba_constant)
 					|| ((isalnum(static_cast<unsigned char>(last_written_char))
 						|| last_written_char == '_')
 						&& is_name_call_next(p[1]))) {
@@ -1090,7 +1090,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case bf_fall:
 			case bf_fex:
 				if (!t.right_sibling_tree()
-					.op_is(last_quant_nt)) out(" ");
+					.is(last_quant_nt)) out(" ");
 				break;
 
 			case cli:               out(". "); break;

@@ -172,7 +172,7 @@ struct fixed_point_transformer {
 		if (!t.has_child()) return n;
 		if (auto it = changes.find(n); it != changes.end())
 			return it->second;
-		tref ref = tt(n) | tt::op | tt::ref;
+		tref ref = tt(n) | tt::ref;
 		bool is_ref = (t.is_wff() && is<node, tau::wff_ref>(ref))
 			|| (t.is_bf() && is<node, tau::bf_ref>(ref));
 		if (!is_ref) return n;
@@ -228,7 +228,7 @@ struct fixed_point_transformer {
 		for (const auto& [head, _] : defs.rec_relations) {
 			const tau& h = tau::get(head->get());
 			rr_sig sig = get_rr_sig<node>(
-				h.is_wff() || h.is_bf() ? h.op() : h.first());
+				h.is_wff() || h.is_bf() ? h.get() : h.first());
 			// TODO (LOW) decide how to call fp calculation for various
 			// offset arity rels with otherwise same signature.
 			// We currently call the rel with the least offset arity.
@@ -315,7 +315,7 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	bool collecting = false;
 	auto def_transformer = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (t.is(tau::ref_arg) && t[0].op_tree().is(tau::variable)) {
+		if (t.is(tau::ref_arg) && t[0].is(tau::variable)) {
 			// If we collect head variables, save it; in a body
 			// only a variable the head declared is a pattern hole
 			// -- a bound variable of the body handed to a nested
@@ -324,19 +324,19 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 			// the expansion.
 			if (collecting) head_vars.insert(tau::trim(n));
 			else if (!head_vars.contains(tau::trim(n))) return n;
-			auto type = t[0].op_tree().get_ba_type();
+			auto type = t[0].get_ba_type();
 			return tau::get_typed(tau::ref_arg,
 				tau::as_bf(
-					tau::get(node(tau::capture,	t[0].op_tree()[0].data())), type)
+					tau::get(node(tau::capture,	t[0][0].data())), type)
 			, type);
 		}
-		if (t.is_bf() && t.op_is(tau::variable)) {
+		if (t.is_bf() && t.is(tau::variable)) {
 			// If we do not collect head variables, check if the
 			// current variable is contained in the head of the rule
 			if (!collecting && !head_vars.contains(n)) return n;
-			auto type = t.op_tree().get_ba_type();
+			auto type = t.get_ba_type();
 			return tau::as_bf(
-				tau::get(node(tau::capture,	t.op_tree()[0].data())), type);
+				tau::get(node(tau::capture,	t[0].data())), type);
 		}
 		return n;
 	};

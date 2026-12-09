@@ -73,22 +73,22 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 		const tau& t = tau::get(n);
 		size_t r = 0;
 		if (!t.is_bf()) return failed = true, 0;
-		if (t.op_is(tau::variable)) {
+		if (t.is(tau::variable)) {
 			auto [it, added] = atoms.emplace(n, atoms.size());
 			r = mk(it->second, 0, 1);
-		} else if (t.op_is(tau::bf_t)) r = 1;
-		else if (t.op_is(tau::bf_f)) r = 0;
-		else if (t.op_is(tau::bf_neg))
-			r = apply(2, build(t.op_tree().first()), 1);
-		else if (t.op_is(tau::bf_and))
-			r = apply(0, build(t.op_tree().first()),
-				build(t.op_tree().second()));
-		else if (t.op_is(tau::bf_or))
-			r = apply(1, build(t.op_tree().first()),
-				build(t.op_tree().second()));
-		else if (t.op_is(tau::bf_xor))
-			r = apply(2, build(t.op_tree().first()),
-				build(t.op_tree().second()));
+		} else if (t.is(tau::bf_t)) r = 1;
+		else if (t.is(tau::bf_f)) r = 0;
+		else if (t.is(tau::bf_neg))
+			r = apply(2, build(t.first()), 1);
+		else if (t.is(tau::bf_and))
+			r = apply(0, build(t.first()),
+				build(t.second()));
+		else if (t.is(tau::bf_or))
+			r = apply(1, build(t.first()),
+				build(t.second()));
+		else if (t.is(tau::bf_xor))
+			r = apply(2, build(t.first()),
+				build(t.second()));
 		else return failed = true, 0;
 		if (cap && nodes.size() > cap) failed = true;
 		done.emplace(n, r);
@@ -146,9 +146,9 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	var = tau::as_bf(var);
 	atomic_fm = gt_gteq_to_lt_lteq<node>(atomic_fm);
 	atomic_fm = norm_equation<node>(atomic_fm);
-	size_t atm_type = tau::get(atomic_fm).op_tree().value.get_nt();
-	tref func1 = tau::get(atomic_fm).op_tree().first();
-	tref func2 = tau::get(atomic_fm).op_tree().second();
+	size_t atm_type = tau::get(atomic_fm).value.get_nt();
+	tref func1 = tau::get(atomic_fm).first();
+	tref func2 = tau::get(atomic_fm).second();
 	// The reduced DNF of a cofactor can be exponential (x1 ^ ... ^ xn), so
 	// settle the outcome of the checks below from a BDD when it can. If
 	// func1 depends on var, its cofactors differ as Boolean functions: their
@@ -524,16 +524,16 @@ result<tref> syntactic_atomic_formula_simplification(tref atomic_formula) {
 	result<tref> r;
 	LOG_TRACE << "syntactic_atomic_formula_simplification/atomic_formula: "
 		<< LOG_FM(atomic_formula);
-	size_t atm_type = tau::get(atomic_formula).op_tree().value.get_nt();
+	size_t atm_type = tau::get(atomic_formula).value.get_nt();
 	// Bring an equation to !(=) 0
 	atomic_formula = norm_equation<node>(atomic_formula);
 	if (tau::get(atomic_formula).equals_T() ||
 		tau::get(atomic_formula).equals_F())
 		return r.with_value(atomic_formula);
 	tref func1 = syntactic_path_simplification<node>(
-		tau::get(atomic_formula).op_tree().first());
+		tau::get(atomic_formula).first());
 	tref func2 = syntactic_path_simplification<node>(
-		tau::get(atomic_formula).op_tree().second());
+		tau::get(atomic_formula).second());
 	// Apply syntactic path simplification
 	atomic_formula = tau::as_wff(
 		tau::get(atm_type, func1, func2));
@@ -561,19 +561,19 @@ template <NodeType node>
 tref squeeze(tref eq1, tref eq2) {
 	using tau = tree<node>;
 	// Both equations must be !(=) 0
-	DBG(assert(tau::get(eq1).op_tree()[1].equals_0() &&
-		tau::get(eq2).op_tree()[1].equals_0());)
-	if (tau::get(eq1).op_is(tau::bf_eq)) {
-		DBG(assert(tau::get(eq2).op_is(tau::bf_eq));)
+	DBG(assert(tau::get(eq1)[1].equals_0() &&
+		tau::get(eq2)[1].equals_0());)
+	if (tau::get(eq1).is(tau::bf_eq)) {
+		DBG(assert(tau::get(eq2).is(tau::bf_eq));)
 		// Squeeze positive equations
 		return tau::build_bf_eq_0(
-			tau::build_bf_or(tau::trim(tau::op(eq1)),
-				tau::trim(tau::op(eq2))));
-	} else if (tau::get(eq1).op_is(tau::bf_neq)) {
-		DBG(assert(tau::get(eq2).op_is(tau::bf_neq));)
+			tau::build_bf_or(tau::trim(eq1),
+				tau::trim(eq2)));
+	} else if (tau::get(eq1).is(tau::bf_neq)) {
+		DBG(assert(tau::get(eq2).is(tau::bf_neq));)
 		// Squeeze negative equations
 		return tau::build_bf_neq_0(
-		tau::build_bf_or(tau::trim(tau::op(eq1)), tau::trim(tau::op(eq2))));
+		tau::build_bf_or(tau::trim(eq1), tau::trim(eq2)));
 	}
 	DBG(assert(false);)
 	return nullptr;
@@ -619,7 +619,7 @@ trefs get_free_vars_or_refs(tref n) {
 template <NodeType node>
 tref absorb_assm(tref eq, tref assm, bool is_eq_pos, bool dual) {
 	using tau = tree<node>;
-	tref f = tau::trim(tau::op(eq));
+	tref f = tau::trim(eq);
 	f = is_eq_pos == dual ? tau::build_bf_and(f, tau::build_bf_neg(assm))
 		: tau::build_bf_or(f, assm);
 	return is_eq_pos ? tau::build_bf_eq_0(f) : tau::build_bf_neq_0(f);
@@ -650,11 +650,11 @@ tref apply_assms(tref eq, const trefs& A, bool dual = false,
 {
 	using tau = tree<node>;
 	constexpr bool record = !std::is_same_v<Joins, std::nullptr_t>;
-	DBG(assert(tau::get(eq).op_tree()[1].equals_0());)
+	DBG(assert(tau::get(eq)[1].equals_0());)
 	const trefs fv = get_free_vars_or_refs<node>(eq);
-	DBG(assert(tau::get(eq).op_is(tau::bf_eq) ||
-		tau::get(eq).op_is(tau::bf_neq));)
-	const bool is_eq_pos = tau::get(eq).op_is(tau::bf_eq);
+	DBG(assert(tau::get(eq).is(tau::bf_eq) ||
+		tau::get(eq).is(tau::bf_neq));)
+	const bool is_eq_pos = tau::get(eq).is(tau::bf_eq);
 	[[maybe_unused]] bool joined = false;
 	for (tref assm : A) {
 		// Check for overlap between current assumption and eq
@@ -662,19 +662,19 @@ tref apply_assms(tref eq, const trefs& A, bool dual = false,
 		if (const int_t count = get_ordered_overlap<node>(fv, fv_a); count > 1 ||
 			(count == 1 && fv.size() == 1)) {
 			if constexpr (record) if (is_eq_pos != dual) {
-				joins->merge(assm, tau::trim(tau::op(eq)));
+				joins->merge(assm, tau::trim(eq));
 				joined = true;
 			}
 			eq = absorb_assm<node>(eq, assm, is_eq_pos, dual);
 		} else if (count == 1 && is_eq_pos) {
 			if constexpr (record) {
-				joins->merge(assm, tau::trim(tau::op(eq)));
+				joins->merge(assm, tau::trim(eq));
 				joined = true;
 			}
 		}
 	}
 	if constexpr (record) if (!joined && is_eq_pos != dual)
-		additions->emplace_back(tau::trim(tau::op(eq)));
+		additions->emplace_back(tau::trim(eq));
 	return eq;
 }
 
@@ -696,13 +696,13 @@ tref apply_assm_on_var(tref eq, tref assm, tref var, trefs* updates,
 	const bool dual)
 {
 	using tau = tree<node>;
-	DBG(assert(tau::get(eq).op_tree()[1].equals_0());)
+	DBG(assert(tau::get(eq)[1].equals_0());)
 	const trefs& fv = get_free_vars<node>(eq);
 	if (!std::binary_search(fv.begin(), fv.end(), var, tau::subtree_less))
 		return eq;
-	DBG(assert(tau::get(eq).op_is(tau::bf_eq) ||
-		tau::get(eq).op_is(tau::bf_neq));)
-	const bool is_eq_pos = tau::get(eq).op_is(tau::bf_eq);
+	DBG(assert(tau::get(eq).is(tau::bf_eq) ||
+		tau::get(eq).is(tau::bf_neq));)
+	const bool is_eq_pos = tau::get(eq).is(tau::bf_eq);
 	if (updates && is_eq_pos != dual) updates->emplace_back(eq);
 	// Check for overlap between current assumption and eq
 	const trefs& fv_a = get_free_vars<node>(assm);
@@ -806,7 +806,7 @@ struct over_var {
 	}
 	void end_update(scope& A) {
 		for (tref upd : updates)
-			A = tau::build_bf_or(A, tau::trim(tau::op(upd)));
+			A = tau::build_bf_or(A, tau::trim(upd));
 	}
 };
 
@@ -833,9 +833,9 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 		p.begin();
 		for (tref& c : cl) {
 			const tau& ct = tau::get(c);
-			const bool is_own = ct.op_is(own);
-			if (!is_own && !ct.op_is(other)) continue;
-			if (!ct.op_tree()[1].equals_0()) continue;
+			const bool is_own = ct.is(own);
+			if (!is_own && !ct.is(other)) continue;
+			if (!ct[1].equals_0()) continue;
 			if (is_own) p.note(c);
 			std::swap(c, cl[eq_idx++]);
 		}
@@ -847,7 +847,7 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 		// Sort the equations of the scope's own polarity up front
 		size_t own_idx = 0;
 		for (size_t i = 0; i < eq_idx; ++i) {
-			if (tau::get(cl[i]).op_is(own))
+			if (tau::get(cl[i]).is(own))
 				std::swap(cl[i], cl[own_idx++]);
 		}
 		// Squeeze those that are related
@@ -888,7 +888,7 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 	};
 	auto f = [&](tref n, tref parent) {
 		if (!tau::get(n).is_wff()) return n;
-		const tau& cn = tau::get(n).op_tree();
+		const tau& cn = tau::get(n);
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
 			if (!cn.is(tau::wff_or)) {
 				// Push new assumption to stack
@@ -909,11 +909,11 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 	auto up = [&](tref n, tref parent) {
 		if (!is_wff<node>(n)) return n;
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
-			if (!op_is<node>(n, tau::wff_or)) {
+			if (!is<node>(n, tau::wff_or)) {
 				assms[0].pop_back();
 			}
 		} else if (parent != nullptr && is<node>(parent, tau::wff_and)) {
-			if (!op_is<node>(n, tau::wff_and)) {
+			if (!is<node>(n, tau::wff_and)) {
 				assms[1].pop_back();
 			}
 		}

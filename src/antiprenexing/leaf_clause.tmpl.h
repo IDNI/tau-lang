@@ -54,8 +54,8 @@ template <NodeType node>
 bool is_squeezable_conjunct(tref conj) {
 	using tau = tree<node>;
 	const tau& c = tau::get(conj);
-	return c.op_is(tau::bf_eq)
-		|| (c.op_is(tau::wff_neg) && c.op_tree()[0].op_is(tau::bf_eq));
+	return c.is(tau::bf_eq)
+		|| (c.is(tau::wff_neg) && c[0].is(tau::bf_eq));
 }
 
 /** @internal @copydoc eliminate_block_over_clause @endinternal */
@@ -561,9 +561,9 @@ result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
 				" expansion phi[x/0] | phi[x/1] (AN-2)";
 			tref expanded = tau::build_wff_or(
 				rewriter::replace<node>(scoped, var,
-					tau::_0_trimmed(type_v)),
+					tau::_0(type_v)),
 				rewriter::replace<node>(scoped, var,
-					tau::_1_trimmed(type_v)));
+					tau::_1(type_v)));
 			TAU_TRY(tref tbnf, term_boole_normal_form<node>(expanded));
 			return r.with_value(normalize_atomic_formula_operators<node>(
 				with_kept(tbnf)));
@@ -580,9 +580,9 @@ result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
 			return keep_binder();
 		tref f = squeeze_positives<node>(scoped, type_v);
 		tref f_0 = f ? rewriter::replace<node>(f, var,
-			tau::_0_trimmed(type_v)) : tau::_0(type_v);
+			tau::_0(type_v)) : tau::_0(type_v);
 		tref f_1 = f ? rewriter::replace<node>(f, var,
-			tau::_1_trimmed(type_v)) : tau::_0(type_v);
+			tau::_1(type_v)) : tau::_0(type_v);
 		tref out = _T<node>();
 		if (neqs.size()) {
 			tref nneqs = tau::_T();
@@ -590,9 +590,9 @@ result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
 				neq = norm_trimmed_equation<node>(neq);
 				tref g = tau::trim(neq);
 				tref g_0 = rewriter::replace<node>(g, var,
-					tau::_0_trimmed(type_v));
+					tau::_0(type_v));
 				tref g_1 = rewriter::replace<node>(g, var,
-					tau::_1_trimmed(type_v));
+					tau::_1(type_v));
 				// Both 1 => the disequation is implied by
 				// f_0 f_1 = 0.
 				if (tau::get(g_0).equals_1()
@@ -657,11 +657,11 @@ result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
 	trefs pos, neg;
 	for (tref conj : get_cnf_wff_clauses<node>(scoped)) {
 		const tau& c = tau::get(conj);
-		if (c.op_is(tau::bf_eq))
-			pos.push_back(tau::trim(tau::op(norm_equation<node>(conj))));
-		else if (c.op_is(tau::wff_neg) && c.op_tree()[0].op_is(tau::bf_eq))
-			neg.push_back(tau::trim(tau::op(
-				norm_equation<node>(c.op_tree().trim()))));
+		if (c.is(tau::bf_eq))
+			pos.push_back(tau::trim(norm_equation<node>(conj)));
+		else if (c.is(tau::wff_neg) && c[0].is(tau::bf_eq))
+			neg.push_back(tau::trim(
+				norm_equation<node>(c.trim())));
 		else
 			// The partition above reserved every unrecognised shape,
 			// and the substitution loop only ever removes conjuncts.
@@ -708,9 +708,9 @@ result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
 		for (auto v = still_live.rbegin(); v != still_live.rend(); ++v)
 			expanded = tau::build_wff_or(
 				rewriter::replace<node>(expanded, *v,
-					tau::_0_trimmed(clause_type)),
+					tau::_0(clause_type)),
 				rewriter::replace<node>(expanded, *v,
-					tau::_1_trimmed(clause_type)));
+					tau::_1(clause_type)));
 		TAU_TRY(tref tbnf, term_boole_normal_form<node>(expanded));
 		return r.with_value(with_kept(tbnf));
 	}

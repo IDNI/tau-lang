@@ -290,15 +290,15 @@ void check_truncating_assignment_shape(tref w, tref bare_ref, size_t base_w) {
 	const auto& wn = tree<node_t>::get(w);
 	INFO("elaborated atom: " << wn.to_str());
 	const bool child0_is_var =
-		tree<node_t>::get(wn.child(0)).op_tree().value.nt == tau::variable;
+		tree<node_t>::get(wn.child(0)).value.nt == tau::variable;
 	const bool child1_is_var =
-		tree<node_t>::get(wn.child(1)).op_tree().value.nt == tau::variable;
+		tree<node_t>::get(wn.child(1)).value.nt == tau::variable;
 	REQUIRE(child0_is_var != child1_is_var); // exactly one bare side
 	tref bare_side = child0_is_var ? wn.child(0) : wn.child(1);
 	tref cast_side = child0_is_var ? wn.child(1) : wn.child(0);
 	CHECK(tree<node_t>::subtree_equals(bare_side, bare_ref)); // untouched
 
-	const auto& rhs_op = tree<node_t>::get(cast_side).op_tree();
+	const auto& rhs_op = tree<node_t>::get(cast_side);
 	CHECK(rhs_op.value.nt == tau::bf_cast);
 	CHECK(get_bv_width<node_t>(rhs_op.get_ba_type()).value() == base_w);
 	CHECK(wn.get_ba_type() == bv_type_id<node_t>(base_w));
@@ -378,15 +378,15 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		// subtree_equals is the codebase's own answer to exactly this:
 		// compare by structure, not by address.
 		const bool child0_is_var =
-			tree<node_t>::get(wn.child(0)).op_tree().value.nt == tau::variable;
+			tree<node_t>::get(wn.child(0)).value.nt == tau::variable;
 		const bool child1_is_var =
-			tree<node_t>::get(wn.child(1)).op_tree().value.nt == tau::variable;
+			tree<node_t>::get(wn.child(1)).value.nt == tau::variable;
 		REQUIRE(child0_is_var != child1_is_var); // exactly one bare side
 		tref bare_side = child0_is_var ? wn.child(0) : wn.child(1);
 		tref cast_side = child0_is_var ? wn.child(1) : wn.child(0);
 		CHECK(tree<node_t>::subtree_equals(bare_side, o_side)); // untouched
 
-		const auto& rhs_op = tree<node_t>::get(cast_side).op_tree();
+		const auto& rhs_op = tree<node_t>::get(cast_side);
 		CHECK(rhs_op.value.nt == tau::bf_cast);
 		CHECK(get_bv_width<node_t>(rhs_op.get_ba_type()).value() == 8);
 		// the atom itself resets to bv[8] (base_w), via auto-propagation
@@ -686,7 +686,7 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		CHECK(get_bv_width<node_t>(shl.get_ba_type()).value() == 11);
 
 		// The shifted operand (x) is cast to bv[11].
-		const auto& x_op = tree<node_t>::get(shl.child(0)).op_tree();
+		const auto& x_op = tree<node_t>::get(shl.child(0));
 		CHECK(x_op.value.nt == tau::bf_cast);
 		CHECK(get_bv_width<node_t>(x_op.get_ba_type()).value() == 11);
 
@@ -736,7 +736,7 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		CHECK(get_bv_width<node_t>(tree<node_t>::get(mul_node).get_ba_type()).value()
 			== 16);
 		// divisor z: a leaf, so widening it means wrapping it in a cast
-		const auto& divisor_op = tree<node_t>::get(div.child(1)).op_tree();
+		const auto& divisor_op = tree<node_t>::get(div.child(1));
 		CHECK(divisor_op.value.nt == tau::bf_cast);
 		CHECK(get_bv_width<node_t>(divisor_op.get_ba_type()).value() == 16);
 	}
@@ -800,7 +800,7 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		tref side = tree<node_t>::get(atom).child(0);
 		tref w = widen_term<node_t>(side, 8, 16);
 		REQUIRE(w != nullptr);
-		const auto& op = tree<node_t>::get(w).op_tree();
+		const auto& op = tree<node_t>::get(w);
 		CHECK(op.value.nt == tau::bf_cast);
 		CHECK(get_bv_width<node_t>(op.get_ba_type()).value() == 16);
 		CHECK(tree<node_t>::subtree_equals(op.child(0), side));
@@ -814,15 +814,15 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		tref atom = find_atom(src, tau::bf_eq);
 		const auto& a = tree<node_t>::get(atom);
 		tref cast_side =
-			tree<node_t>::get(a.child(0)).op_tree().value.nt == tau::bf_cast
+			tree<node_t>::get(a.child(0)).value.nt == tau::bf_cast
 				? a.child(0) : a.child(1);
-		REQUIRE(tree<node_t>::get(cast_side).op_tree().value.nt == tau::bf_cast);
+		REQUIRE(tree<node_t>::get(cast_side).value.nt == tau::bf_cast);
 		tref w = widen_term<node_t>(cast_side, 8, 16);
 		REQUIRE(w != nullptr);
 		std::vector<size_t> widths_found;
 		collect_cast_widths(w, widths_found);
 		CHECK(widths_found == std::vector<size_t>{ 16, 8 }); // outer, inner
-		tref inner = tree<node_t>::get(w).op_tree().child(0);
+		tref inner = tree<node_t>::get(w).child(0);
 		CHECK(tree<node_t>::subtree_equals(inner, cast_side));
 	}
 
@@ -902,7 +902,7 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		tref src = parse_wff_or_fail("o1[t]:bv[8] = i1[t] * i2[t]");
 		tref atom = find_atom(src, tau::bf_eq);
 		const auto& a = tree<node_t>::get(atom);
-		tref bare = tree<node_t>::get(a.child(0)).op_tree().value.nt == tau::variable
+		tref bare = tree<node_t>::get(a.child(0)).value.nt == tau::variable
 			? a.child(0) : a.child(1);
 		REQUIRE(tree<node_t>::get(bare).find_top(is<node_t>(tau::io_var)) != nullptr);
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
@@ -915,7 +915,7 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		tref src = parse_wff_or_fail("<:c>:bv[8] = x * y");
 		tref atom = find_atom(src, tau::bf_eq);
 		const auto& a = tree<node_t>::get(atom);
-		tref bare = tree<node_t>::get(a.child(0)).op_tree().value.nt == tau::variable
+		tref bare = tree<node_t>::get(a.child(0)).value.nt == tau::variable
 			? a.child(0) : a.child(1);
 		REQUIRE(tree<node_t>::get(bare).find_top(is<node_t>(tau::uconst_name)) != nullptr);
 		tref w = widen_atom<node_t>(atom).value_or(nullptr);
@@ -941,7 +941,7 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		tref atom = find_atom(src, tau::bf_eq);
 		const auto& a = tree<node_t>::get(atom);
 		auto is_o_side = [](tref side) {
-			const auto nt = tree<node_t>::get(side).op_tree().value.nt;
+			const auto nt = tree<node_t>::get(side).value.nt;
 			return nt == tau::variable || nt == tau::bf_parenthesis;
 		};
 		REQUIRE(is_o_side(a.child(0)) != is_o_side(a.child(1)));
@@ -952,7 +952,7 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		const auto& wn = tree<node_t>::get(w);
 		INFO("elaborated atom: " << wn.to_str());
 		CHECK(tree<node_t>::subtree_equals(wn.child(o_i), a.child(o_i))); // untouched
-		const auto& rhs_op = tree<node_t>::get(wn.child(1 - o_i)).op_tree();
+		const auto& rhs_op = tree<node_t>::get(wn.child(1 - o_i));
 		CHECK(rhs_op.value.nt == tau::bf_cast);
 		CHECK(get_bv_width<node_t>(rhs_op.get_ba_type()).value() == 8);
 		std::vector<size_t> widths_found;
@@ -1148,8 +1148,8 @@ TEST_SUITE("bv widening - whole formula pass") {
 		tref pq = nullptr;
 		for (tref e : tree<node_t>::get(src).select_top(is<node_t>(tau::bf_eq))) {
 			const auto& en = tree<node_t>::get(e);
-			if (tree<node_t>::get(en.child(0)).op_tree().value.nt == tau::variable
-				&& tree<node_t>::get(en.child(1)).op_tree().value.nt == tau::variable)
+			if (tree<node_t>::get(en.child(0)).value.nt == tau::variable
+				&& tree<node_t>::get(en.child(1)).value.nt == tau::variable)
 					pq = e;
 		}
 		REQUIRE(pq != nullptr);
@@ -1276,7 +1276,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		// (getBitVectorValue(10) on the ba_constant's underlying bv).
 		REQUIRE(sol.value().size() == 1);
 		const tref val = sol.value().begin()->second;
-		CHECK(std::get<bv>(tree<node_t>::get(val).op_tree().get_ba_constant())
+		CHECK(std::get<bv>(tree<node_t>::get(val).get_ba_constant())
 			.getBitVectorValue(10) == "200");
 	}
 
@@ -1295,7 +1295,7 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		REQUIRE(sol.has_value());
 		REQUIRE(sol.value().size() == 1);
 		const tref val = sol.value().begin()->second;
-		CHECK(std::get<bv>(tree<node_t>::get(val).op_tree().get_ba_constant())
+		CHECK(std::get<bv>(tree<node_t>::get(val).get_ba_constant())
 			.getBitVectorValue(10) == "250");
 	}
 

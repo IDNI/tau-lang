@@ -642,7 +642,7 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		}
 		// the step has already advanced time_point: label by the
 		// output's own time
-		const int_t out_t = get_io_time_point<node>(tau::op(out));
+		const int_t out_t = get_io_time_point<node>(out);
 		if (out_t < 0) continue;
 		outputs[{ get_var_name<node>(out), (size_t)out_t }] = ss.str();
 	}
