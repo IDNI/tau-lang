@@ -1567,16 +1567,19 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 
 	// A complement and a division by zero fill the width they are taken
 	// at, and a sum above them can wrap there: the side stays as widened
-	// when its variables are replaced, whatever its value is.
+	// when its variables are replaced, and keeps the value it has at W = 9.
 	TEST_CASE("a complement or a division under a sum stays as widened under substitution") {
 		bv_widening_scope widen;
+		// at 9 bits 5' = 506, and 506 + 10 = 516 wraps to 4 <= 7
 		tref fm = parse_wff_or_fail("x:bv[8]' + y <= z");
 		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 		REQUIRE(wide != nullptr);
 		tref ground = with_values(wide, { { "x:bv[8]", "{ 5 }:bv[8]" },
 			{ "y:bv[8]", "{ 10 }:bv[8]" }, { "z:bv[8]", "{ 7 }:bv[8]" } });
 		CHECK(widen_bv_arithmetic<node_t>(ground).value_or(nullptr) == ground);
+		CHECK( is_bv_formula_valid<node_t>(ground) );
 
+		// at 9 bits 9 / 0 = 511, and 511 + 1 = 512 wraps to 0 <= 7
 		fm = parse_wff_or_fail("x:bv[8] / y + z <= k");
 		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
 		REQUIRE(wide != nullptr);
@@ -1584,6 +1587,27 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 			{ "y:bv[8]", "0:bv[8]" }, { "z:bv[8]", "{ 1 }:bv[8]" },
 			{ "k:bv[8]", "{ 7 }:bv[8]" } });
 		CHECK(widen_bv_arithmetic<node_t>(ground).value_or(nullptr) == ground);
+		CHECK( is_bv_formula_valid<node_t>(ground) );
+
+		// Values whose comparison a wrong width changes. At 9 bits
+		// 250' + 1 = 262 <= 255 + 10; at 10 bits 250' + 1 = 774.
+		fm = parse_wff_or_fail("x:bv[8]' + y <= z + k");
+		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		ground = with_values(wide, { { "x:bv[8]", "{ 250 }:bv[8]" },
+			{ "y:bv[8]", "{ 1 }:bv[8]" }, { "z:bv[8]", "{ 255 }:bv[8]" },
+			{ "k:bv[8]", "{ 10 }:bv[8]" } });
+		CHECK(widen_bv_arithmetic<node_t>(ground).value_or(nullptr) == ground);
+		CHECK( is_bv_formula_valid<node_t>(ground) );
+		// At 9 bits 255 < 9 / 0 + 0 = 511; at 8 bits 9 / 0 + 0 = 255.
+		fm = parse_wff_or_fail("k:bv[8] < x / y + z");
+		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		ground = with_values(wide, { { "x:bv[8]", "{ 9 }:bv[8]" },
+			{ "y:bv[8]", "0:bv[8]" }, { "z:bv[8]", "0:bv[8]" },
+			{ "k:bv[8]", "{ 255 }:bv[8]" } });
+		CHECK(widen_bv_arithmetic<node_t>(ground).value_or(nullptr) == ground);
+		CHECK( is_bv_formula_valid<node_t>(ground) );
 	}
 
 	// A ground side that subtracts below 0 under a sum: no hook folds it,
