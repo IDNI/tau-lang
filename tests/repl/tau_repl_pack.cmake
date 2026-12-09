@@ -7,6 +7,7 @@
 # A case whose need the spec text does not show declares it on its helper
 # call: `REQUIRES ltlsynt` for a live ltlsynt on PATH, `REQUIRES hostfs` for a
 # real host file, `REQUIRES subprocess` for a host compiler the case spawns,
+# `REQUIRES shstub` for a sh script tau starts as a tool (tests/repl/stubs),
 # and `REQUIRES <ba-id>` for an algebra the text does not name.
 #
 # Skipped names are recorded in a global property per reason and summarised
@@ -71,10 +72,11 @@ endif()
 
 # Every skip reason, and the summary line it prints. A HOSTFS or SUBPROCESS
 # case registers disabled, so ctest lists it as not run instead of missing.
-set(TAU_REPL_SKIP_REASONS PACK LTLSYNT HOSTFS SUBPROCESS SDK)
+set(TAU_REPL_SKIP_REASONS PACK LTLSYNT SHSTUB HOSTFS SUBPROCESS SDK)
 set(TAU_REPL_DISABLED_REASONS HOSTFS SUBPROCESS)
 set(TAU_REPL_SKIP_WHY_PACK "naming a BA outside TAU_BAS=${TAU_BAS}")
 set(TAU_REPL_SKIP_WHY_LTLSYNT "needing ltlsynt, which this build cannot find or a wasm module or tau.exe under wine cannot start")
+set(TAU_REPL_SKIP_WHY_SHSTUB "needing a sh script as a tool, which tau.exe or a wasm module cannot start")
 set(TAU_REPL_SKIP_WHY_HOSTFS "opening a host file this build's filesystem cannot reach")
 set(TAU_REPL_SKIP_WHY_SUBPROCESS "spawning a host compiler, which a wasm module or tau.exe under wine cannot run")
 set(TAU_REPL_SKIP_WHY_SDK "needing a platform SDK this build tree does not hold")
@@ -98,6 +100,10 @@ function(tau_repl_skip_reason out cmd requires)
 		set(${out} PACK PARENT_SCOPE)
 	elseif("ltlsynt" IN_LIST requires AND NOT TAU_REPL_LTLSYNT_USABLE)
 		set(${out} LTLSYNT PARENT_SCOPE)
+	# tau.exe, native or under wine, starts no sh script, and a wasm module
+	# starts no process at all.
+	elseif("shstub" IN_LIST requires AND (WIN32 OR EMSCRIPTEN))
+		set(${out} SHSTUB PARENT_SCOPE)
 	elseif("hostfs" IN_LIST requires AND EMSCRIPTEN AND NOT TAU_REPL_NODEFS_HOSTFS)
 		set(${out} HOSTFS PARENT_SCOPE)
 	else()
@@ -115,10 +121,10 @@ macro(tau_repl_gate_case test cmd_var)
 			"${test}: unexpected argument(s) ${_tau_UNPARSED_ARGUMENTS}")
 	endif()
 	foreach(_tau_need ${_tau_REQUIRES})
-		if(NOT _tau_need MATCHES "^(ltlsynt|hostfs|subprocess)$"
+		if(NOT _tau_need MATCHES "^(ltlsynt|shstub|hostfs|subprocess)$"
 		   AND NOT _tau_need IN_LIST TAU_REGISTERED_BA_IDS)
 			message(FATAL_ERROR "${test}: unknown need '${_tau_need}' "
-				"(expected ltlsynt, hostfs, subprocess or a registered BA id)")
+				"(expected ltlsynt, shstub, hostfs, subprocess or a registered BA id)")
 		endif()
 	endforeach()
 	tau_repl_skip_reason(_tau_reason "${${cmd_var}}" "${_tau_REQUIRES}")

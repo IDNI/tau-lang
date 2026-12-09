@@ -141,17 +141,11 @@ add_repl_test(evaluator_paths-subst_duplicate_pattern_uninferred_input
 	NO_FAIL_REGEX)
 
 # `valid` of a full-LTL formula is an internal error, never UNKNOWN, when
-# ltlsynt gives no verdict. The stub is a shell script, which tau.exe and a
-# wasm module cannot start: there it is missing, a configuration error.
-if(WIN32 OR EMSCRIPTEN)
-	set(_stub_no_verdict "configuration error: a tool the decision runs")
-else()
-	set(_stub_no_verdict "internal error: a step of the decision failed")
-endif()
+# ltlsynt gives no verdict.
 add_raw_repl_test(evaluator_paths-valid_full_ltl_without_verdict
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
-	"${_stub_no_verdict}"
-	FAIL_REGEX "UNKNOWN|Aborted|core dumped")
+	"internal error: a step of the decision failed"
+	FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES shstub)
 
 # A tool missing from PATH runs from the spot-bin directory, where the
 # failing stub gives no verdict, an internal error; a tool on PATH that
@@ -159,8 +153,8 @@ add_raw_repl_test(evaluator_paths-valid_full_ltl_without_verdict
 if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(evaluator_paths-ltlsynt_from_spot_bin
 		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
-		"${_stub_no_verdict}"
-		FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped")
+		"internal error: a step of the decision failed"
+		FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped" REQUIRES shstub)
 	# spot-bin comes before PATH: the failing stub on PATH is not run
 	if(TAU_SPOT_BIN AND NOT WIN32)
 		add_raw_repl_test(evaluator_paths-spot_bin_before_path
@@ -171,7 +165,8 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(evaluator_paths-ltlsynt_not_executable
 		"d=$(mktemp -d) && printf '#!/bin/sh\\nexit 0\\n' > $d/ltlsynt && chmod 644 $d/ltlsynt && TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=$d ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\"; r=$?; rm -rf $d; exit $r"
 		"configuration error: ltlsynt is neither in spot-bin"
-		FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped" REQUIRES hostfs)
+		FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped"
+		REQUIRES hostfs shstub)
 endif()
 
 # A spec path naming a directory cannot be read, by `tau <spec>` and by
