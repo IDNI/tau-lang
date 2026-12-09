@@ -115,8 +115,13 @@ TEST_SUITE("kinds") {
 			const size_t x = body[0][0].n();
 			if (x == h || never_in_a_tree.contains(x)) continue;
 			CAPTURE(node_t::name(x));
-			if (h == tau::wff) ++seen_wff, CHECK( tau::is_wff_nt(x) );
-			else ++seen_bf, CHECK( tau::is_term_nt(x) );
+			if (h == tau::wff) {
+				++seen_wff;
+				CHECK( tau::is_wff_nt(x) );
+			} else {
+				++seen_bf;
+				CHECK( tau::is_term_nt(x) );
+			}
 			CHECK( !(tau::is_wff_nt(x) && tau::is_term_nt(x)) );
 		}
 		CHECK( seen_wff > 20 );

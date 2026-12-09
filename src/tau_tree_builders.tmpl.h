@@ -844,7 +844,7 @@ tref build_bf_ba_constant(const typename node::constant& constant,
 	// `0` or `1`. It runs on the `bf` node with the wrappers and on the
 	// constant itself, built again here, without.
 	if (tree_wrappers()) return tau::get(tau::bf, { c }, right);
-	return tau::get(tau::get(c).value, nullptr, 0, right);
+	return tau::get(tau::get(c).value, (const tref*) nullptr, 0, right);
 }
 
 template <NodeType node>
