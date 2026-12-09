@@ -813,7 +813,10 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * operators, which is otherwise returned as its own safety formula.
  * @param unrealizable Optional sink, set when a procedure deciding the
  * formula exactly (the data game, or an algebra's own synthesis) proves
- * that no strategy exists.
+ * that no strategy exists. A formula whose past operator over a future
+ * operand reads an input leaves it unset: its tester is the system's
+ * here, which must predict the input, so no game here decides it
+ * (is_ltl_aba_realizable hides that tester from the system).
  * @return {safety formula or nullptr, optional solution, unanchored
  * auxiliary output names}; an error when the strategy cannot be
  * synthesised or encoded as a safety formula and the data game gives none.

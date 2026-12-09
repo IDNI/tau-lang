@@ -61,13 +61,15 @@ inline std::vector<std::string> ltlsynt_game_algorithms() {
 // those outputs: the dual game is Moore. The witness also goes into the
 // report, with the atom each prop stands for; when there is none, the
 // reason takes its place, so `ltl-witness` and `explain` never go silent.
+// A game whose loss decides nothing (ltl_witness_suppressed) shows none.
 inline void print_env_counter_strategy_witness(report& rep,
 	const std::string& ltl_formula,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props,
 	const ltlsynt_legend& legend, int timeout_sec)
 {
-	if (!ltl_witness_param && !ltl_witness_into_report) return;
+	if (ltl_witness_suppressed
+		|| (!ltl_witness_param && !ltl_witness_into_report)) return;
 	auto moore = ltlsynt_options();
 	moore.moore = true;
 	// a side channel: the counter-strategy is printed, never run

@@ -131,7 +131,8 @@ static ltlsynt_legend ltlsynt_legend_of(
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	ltlsynt_legend legend;
-	if (!ltl_witness_param && !ltl_witness_into_report) return legend;
+	if (ltl_witness_suppressed
+		|| (!ltl_witness_param && !ltl_witness_into_report)) return legend;
 	for (const auto& [a, p] : atoms)
 		legend.emplace_back(p, atom_text<node>(a));
 	return legend;
@@ -1005,6 +1006,21 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	return r.with_value(true);
 }
 
+// Whether @p fm has a past operator whose operands read the future, in a
+// formula that reads an input: owned by the system, its tester must
+// predict that input, so a loss of that game proves nothing, and
+// is_ltl_aba_realizable decides it with the tester hidden from the system.
+template <NodeType node>
+static bool past_testers_predict_inputs(tref fm) {
+	using tau = tree<node>;
+	const auto& f = tau::get(fm);
+	return f.find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+				&& past_operands_read_future<node>(t[0]); })
+		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
+}
+
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
 // A past tester whose operands read the future has a value at a step that
 // depends on inputs not given yet. The system owns it first: it must then
@@ -1017,7 +1033,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 // testers.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
-	using tau = tree<node>;
 	// a constant is one value for the whole play, chosen before it
 	if (realizability_has_game_operators<node>(fm))
 		fm = freeze_uninterpreted_constants<node>(fm);
@@ -1031,16 +1046,16 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			fm = exact;
 		}
 	}
-	const auto& f = tau::get(fm);
 	const bool predicts = !ltl_past_testers_by_environment
-		&& f.find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
-				&& past_operands_read_future<node>(t[0]); })
-		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
+		&& past_testers_predict_inputs<node>(fm);
 	if (!predicts)
 		return decide_ltl_aba_realizable<node>(fm, start_time, output);
-	auto owned = decide_ltl_aba_realizable<node>(fm, start_time, false);
+	// its loss decides nothing, so it shows no counter-strategy: the one
+	// shown, on stderr or to `explain`, is the exact decision's
+	auto owned = [&] {
+		ltl_witness_suppressed_scope quiet(true);
+		return decide_ltl_aba_realizable<node>(fm, start_time, false);
+	}();
 	if (owned.has_value() && owned.value()) {
 		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (past over future, "
 			"testers of the system)";
@@ -1054,7 +1069,7 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	auto exact = r.merge_take(
 		decide_ltl_aba_realizable<node>(fm, start_time, false));
 	// a loss or no verdict of the system's testers proves nothing; after
-	// the exact decision, so that its counter-strategy is the one shown
+	// the exact decision, whose counter-strategy is the only one shown
 	append_rejected_candidate(r, "the testers as the system's, which must "
 		"predict the inputs", TAU_TO_STR(fm), std::move(owned).report());
 	if (!exact) return r;
@@ -1324,6 +1339,13 @@ ltl_to_safety_formula_full(tref fm,
 			"a program follows it over infinite traces, so it needs "
 			"ltl-semantics infinite");
 	ltl_verdict_scope verdict_scope;
+	// The testers of a past operator over a future operand are the
+	// system's here, and must predict the inputs: a loss of this game
+	// proves nothing (is_ltl_aba_realizable decides with them hidden), so
+	// it neither sets @p unrealizable nor shows a counter-strategy.
+	const bool predicts = past_testers_predict_inputs<node>(fm);
+	if (predicts) unrealizable = nullptr;
+	ltl_witness_suppressed_scope quiet(predicts);
 
 	// Fast path: if all LTL operators are past (S/T), compile them away and
 	// return the G(curr <-> rhs) tracking invariant of each S operator.
