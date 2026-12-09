@@ -303,28 +303,185 @@ TEST_SUITE("Tau API - tref - using definitions") {
 		CHECK(!tau_api::contains(applied, tau::ref));
 	}
 	// A definition parsed by the api is typed against the definitions
-	// already registered, as the REPL types it: a call whose argument
-	// type disagrees with its callee's parameter refuses the definition.
-	// Accepted, the pair below made the fixed point of
-	// typed_against_registered_a enumerate without end.
+	// already registered, as the REPL types it, and checked against them
+	// before it is stored: a call whose argument type disagrees with its
+	// callee's parameter refuses the definition, and a refused definition
+	// leaves the registry as it was. Accepted, the pair below made
+	// normalize_formula("typed_against_registered_a(y:sbf) = 0")
+	// enumerate the fixed point of typed_against_registered_a without end.
+	// Each case starts and ends with an empty registry, so what it
+	// registers reaches no other case.
+	struct registry_guard {
+		registry_guard() { tau_api::reset_definitions(); }
+		~registry_guard() { tau_api::reset_definitions(); }
+	};
+	// The registered rules, as head and body trees.
+	std::vector<std::pair<tref, tref>> registered_rules() {
+		std::vector<std::pair<tref, tref>> v;
+		for (const auto& [h, b] :
+			definitions<node_t>::instance().get_sym_defs())
+				v.emplace_back(h->get(), b->get());
+		return v;
+	}
+	template <typename T>
+	std::string report_text(const result<T>& r) {
+		std::stringstream ss;
+		r.report().print(ss);
+		return ss.str();
+	}
+	bool has_text(const std::string& s, const std::string& part) {
+		return s.find(part) != std::string::npos;
+	}
 	TEST_CASE_FIXTURE(api_fixture, "a definition is typed against the "
 		"registered ones")
 	{
+		registry_guard guard;
 		REQUIRE(tau_api::get_definition(
 			"typed_against_registered_a[0](x:sbf):sbf := 0").has_value());
 		REQUIRE(tau_api::get_definition(
 			"typed_against_registered_b[0](x:tau):tau := 0").has_value());
+		// a call that agrees with its callee is accepted
+		REQUIRE(tau_api::get_definition("typed_against_registered_c[n]"
+			"(x:tau):tau := typed_against_registered_b[n-1](x)'")
+			.has_value());
+		const auto before = registered_rules();
+		REQUIRE(before.size() == 3);
 		auto a = tau_api::get_definition("typed_against_registered_a[n]"
 			"(x:sbf):sbf := typed_against_registered_b[n-1](x)");
 		CHECK(!a.has_value());
+		CHECK(report_has_code(a.report(), code::type_error));
+		CHECK(has_text(report_text(a), "expected :tau, found :sbf"));
+		CHECK(registered_rules() == before);
 		auto b = tau_api::get_definition("typed_against_registered_b[n]"
 			"(x:tau):tau := typed_against_registered_a[n-1](x)");
 		CHECK(!b.has_value());
+		CHECK(report_has_code(b.report(), code::type_error));
+		CHECK(has_text(report_text(b), "expected :sbf, found :tau"));
+		CHECK(registered_rules() == before);
 		// the same for a function definition calling one of another type
 		REQUIRE(tau_api::get_function_def(
 			"typed_against_registered_q(x:tau):tau := x'").has_value());
-		CHECK(!tau_api::get_function_def("typed_against_registered_p"
-			"(x:sbf):sbf := typed_against_registered_q(x)").has_value());
+		const auto with_q = registered_rules();
+		auto p = tau_api::get_function_def("typed_against_registered_p"
+			"(x:sbf):sbf := typed_against_registered_q(x)");
+		CHECK(!p.has_value());
+		CHECK(report_has_code(p.report(), code::type_error));
+		CHECK(has_text(report_text(p), "expected :tau, found :sbf"));
+		CHECK(registered_rules() == with_q);
+	}
+	// A definition read raw (simplified = false) is kept raw, but checked
+	// like a typed one before it is registered.
+	TEST_CASE_FIXTURE(api_fixture, "a raw definition is checked against "
+		"the registered ones before it is registered")
+	{
+		registry_guard guard;
+		REQUIRE(tau_api::get_definition(
+			"raw_against_registered_a[0](x:sbf):sbf := 0").has_value());
+		REQUIRE(tau_api::get_definition(
+			"raw_against_registered_b[0](x:tau):tau := 0").has_value());
+		const auto before = registered_rules();
+		auto a = tau_api::get_definition("raw_against_registered_a[n]"
+			"(x:sbf):sbf := raw_against_registered_b[n-1](x)", false);
+		CHECK(!a.has_value());
+		CHECK(report_has_code(a.report(), code::type_error));
+		CHECK(has_text(report_text(a), "expected :tau, found :sbf"));
+		CHECK(registered_rules() == before);
+		auto b = tau_api::get_definition("raw_against_registered_b[n]"
+			"(x:tau):tau := raw_against_registered_a[n-1](x)", false);
+		CHECK(!b.has_value());
+		CHECK(report_has_code(b.report(), code::type_error));
+		CHECK(registered_rules() == before);
+		// add_definition checks what it is given the same way
+		auto raw = tau::get("raw_against_registered_b[n](x:tau):tau := "
+			"raw_against_registered_a[n-1](x)",
+			get_options<node_t>(tau::rec_relation, false));
+		REQUIRE(raw.has_value());
+		REQUIRE(raw.value());
+		auto added = tau_api::add_definition(tau::get(raw.value()).first(),
+			tau::get(raw.value()).second());
+		CHECK(!added.has_value());
+		CHECK(report_has_code(added.report(), code::type_error));
+		CHECK(registered_rules() == before);
+		// a raw definition that agrees is registered, and stays raw
+		auto c = tau_api::get_definition("raw_against_registered_c[n]"
+			"(x:tau):tau := raw_against_registered_b[n-1](x)'", false);
+		REQUIRE(c.has_value());
+		CHECK(registered_rules().size() == before.size() + 1);
+		CHECK(registered_rules().back().first
+			== tau::get(c.value()).first());
+	}
+	// The typed parse alone types a call by its callee's exact offset
+	// arity and records no predicate: an offset-free (fixed-point) call to
+	// an indexed family and a call to a predicate are checked against
+	// their callee before the definition is registered.
+	TEST_CASE_FIXTURE(api_fixture, "a fixed-point or predicate call is "
+		"checked against the registered definitions")
+	{
+		registry_guard guard;
+		REQUIRE(tau_api::get_definition(
+			"call_against_registered_b[0](x:tau):tau := 0").has_value());
+		REQUIRE(tau_api::get_predicate_def(
+			"call_against_registered_p(x:sbf) := x = 0").has_value());
+		const auto before = registered_rules();
+		auto a = tau_api::get_definition("call_against_registered_a"
+			"(x:sbf):sbf := call_against_registered_b(x)");
+		CHECK(!a.has_value());
+		CHECK(report_has_code(a.report(), code::type_error));
+		CHECK(has_text(report_text(a), "disagrees with the argument "
+			"types of its definition"));
+		CHECK(registered_rules() == before);
+		auto r = tau_api::get_predicate_def("call_against_registered_r"
+			"(x:tau) := call_against_registered_p(x)");
+		CHECK(!r.has_value());
+		CHECK(report_has_code(r.report(), code::type_error));
+		CHECK(has_text(report_text(r), "disagrees with the argument "
+			"types of its definition"));
+		CHECK(registered_rules() == before);
+		// the calls that agree are accepted
+		CHECK(tau_api::get_definition("call_against_registered_c"
+			"(x:tau):tau := call_against_registered_b(x)").has_value());
+		CHECK(tau_api::get_predicate_def("call_against_registered_s"
+			"(x:sbf) := call_against_registered_p(x)").has_value());
+		CHECK(registered_rules().size() == before.size() + 2);
+		// a case whose types disagree with the registered cases of its
+		// family, which the typed parse does not check for a predicate
+		REQUIRE(tau_api::get_predicate_def(
+			"call_against_registered_q[0](x:sbf) := x = 0").has_value());
+		const auto with_q = registered_rules();
+		auto q = tau_api::get_predicate_def(
+			"call_against_registered_q[n](x:tau) := x = 1");
+		CHECK(!q.has_value());
+		CHECK(report_has_code(q.report(), code::type_error));
+		CHECK(has_text(report_text(q), "the cases of a recurrence "
+			"disagree on their argument types"));
+		CHECK(registered_rules() == with_q);
+	}
+	// apply_def applies the definition it is given, which shadows a
+	// registered one of the same name: the registered signature does not
+	// type the given definition or the expression.
+	TEST_CASE_FIXTURE(api_fixture, "apply_def's own definition shadows a "
+		"registered one")
+	{
+		registry_guard guard;
+		auto control = tau_api::apply_def(
+			"shadowed_by_local_g(x:sbf):sbf := x'",
+			"shadowed_by_local_g(y:sbf) = 0");
+		REQUIRE(control.has_value());
+		CHECK(control.value() == "y' = 0");
+		REQUIRE(tau_api::get_function_def(
+			"shadowed_by_local_f(x:tau):tau := x").has_value());
+		const auto before = registered_rules();
+		auto a = tau_api::apply_def("shadowed_by_local_f(x:sbf):sbf := x'",
+			"shadowed_by_local_f(y:sbf) = 0");
+		CHECK(a.has_value());
+		if (a.has_value()) CHECK(a.value() == "y' = 0");
+		else MESSAGE(report_text(a));
+		auto as = tau_api::apply_defs(std::set<std::string>{
+			"shadowed_by_local_f(x:sbf):sbf := x'" },
+			"shadowed_by_local_f(y:sbf) = 0");
+		CHECK(as.has_value());
+		if (as.has_value()) CHECK(as.value() == "y' = 0");
+		CHECK(registered_rules() == before);
 	}
 	TEST_CASE_FIXTURE(api_fixture, "apply_all_defs") {
 		// apply_all_defs relies on rec_relations declared within the
