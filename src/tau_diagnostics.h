@@ -90,19 +90,9 @@ struct messages {
 		= "Failed to read step input";
 	static constexpr sv algorithm_d_no_verdict
 		= "Algorithm D: the product game could not be built; no verdict";
-	static constexpr sv unknown_realizability_no_verdict
-		= "UNKNOWN: the synthesis backend failed or produced no "
-		  "verdict; realizability could not be decided";
-	static constexpr sv unknown_realizability_unsupported_shape
-		= "UNKNOWN: the LTL(ABA) pipeline does not support the shape "
-		  "of this formula (see above); realizability could not be "
-		  "decided";
-	static constexpr sv unknown_realizability_timed_out
-		= "UNKNOWN: the synthesis backend failed, timed out or "
-		  "refused the formula; realizability could not be decided";
-	static constexpr sv unknown_ctl_star_no_reduction
-		= "UNKNOWN: the CTL* formula has no reduction to LTL; "
-		  "realizability could not be decided";
+	static constexpr sv decision_without_verdict_or_error
+		= "internal error: a decision returned neither a verdict nor "
+		  "an error";
 	static constexpr sv unknown_ctl_star_e_witness
 		= "UNKNOWN: the CTL* reduction is unrealizable, but an E "
 		  "witness is encoded more strictly than E (over a past "
@@ -110,9 +100,6 @@ struct messages {
 		  "several steps past --ltl-ctl-star-tableau-max-states, it "
 		  "shares its directions with the witnesses of the other "
 		  "steps); realizability could not be decided";
-	static constexpr sv unknown_satisfiability_no_verdict
-		= "UNKNOWN: the synthesis backend failed or produced no "
-		  "verdict; satisfiability could not be decided";
 	static constexpr sv non_temporal_normalization_failed
 		= "non-temporal normalization failed";
 	static constexpr sv a_e_both_polarity_unsound
@@ -173,6 +160,19 @@ void append_pending_report(result<T>& r) {
 	if (pending.nodes().empty()) return;
 	if (!r.has_error()) pending.demote_errors_to_warnings();
 	r.append(std::move(pending));
+}
+
+/// @brief Ends @p r, into which a decision that gave no verdict was merged:
+/// the error of that decision says why, and is passed on alone, with no line
+/// of the caller's own after it. A decision that gave neither a verdict nor
+/// an error broke the contract of result: an internal error, never UNKNOWN.
+/// @param r The result the failed decision was merged into.
+/// @return @p r, failed.
+template <typename T>
+result<T> pass_on_no_verdict(result<T>& r) {
+	if (r.has_error()) return std::move(r);
+	return r.with_error(code::internal_error,
+		messages::decision_without_verdict_or_error);
 }
 
 /// @brief Whether @p rep carries a node tagged @p c.
