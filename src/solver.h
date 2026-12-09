@@ -147,9 +147,9 @@ result<std::optional<solution<node>>> solve_system(
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
  * @return A solution; nullopt when none is found, which with ordering atoms
- * means unsolved rather than unsat; a `code::solver_error` error when the
+ * means unsolved rather than unsat; a `code::internal_error` error when the
  * owner of a non-ABA omega-categorical type has no point solver or its model
- * fails an atom.
+ * fails an atom, both faults of Tau's.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,

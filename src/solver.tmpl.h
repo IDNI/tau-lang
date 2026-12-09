@@ -1770,12 +1770,16 @@ static result<std::optional<solution<Node>>> pack_omcat_solve(
 			return std::nullopt;
 		});
 	if (s) return std::move(*s);
+	// Only the type of a non-ABA omega-categorical owner is asked, and such
+	// an owner has a point solver: another type here is a fault of Tau's.
 	res_t r;
-	return r.with_error(code::solver_error, "UNKNOWN: the type has no "
-		"point solver");
+	return r.with_error(code::internal_error, "the type has no point "
+		"solver");
 }
 
-// The owning BA's model of sys, checked against every atom.
+// The owning BA's model of sys, checked against every atom. The point solver
+// answers a model of sys, so a model that misses an atom is a fault of Tau's,
+// in the solver or in the reduction that checks it, and no UNKNOWN.
 template <NodeType node>
 static result<std::optional<solution<node>>> omcat_solve_verified(
 	const inequality_system<node>& sys, const solver_options& options)
@@ -1788,9 +1792,9 @@ static result<std::optional<solution<node>>> omcat_solve_verified(
 		TAU_TRY(tref value, bf_reduce_canonical<node>()(
 			rewriter::replace<node>(atom, s.value())));
 		if (!tau::get(value).equals_T())
-			return r.with_error(code::solver_error,
-				"UNKNOWN: the point solver's model does not "
-				"satisfy an atom",
+			return r.with_error(code::internal_error,
+				"the point solver's model does not satisfy an "
+				"atom",
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(atom))}});
 	}
