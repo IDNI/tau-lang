@@ -3787,6 +3787,25 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		return r.with_value(nullptr);
 	}
 	io_vars = tau::get(shifted).select_top(is_child<node, tau::io_var>);
+	// Memory keeps only the rows the running specification still reads; a
+	// fixed step before the current one that it dropped is read from the
+	// run's history, which keeps every row the run played.
+	subtree_map<node, tref> recorded;
+	for (tref v : io_vars) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t pos = get_io_time_point<node>(v);
+		tref key = tau::get(tau::bf, v);
+		if (pos >= time_point || memory.contains(key)) continue;
+		if (tref x = history_.value(get_var_name<node>(v),
+			tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
+			pos))
+				recorded.emplace(key, x);
+	}
+	if (!recorded.empty()) {
+		shifted = rewriter::replace<node>(shifted, recorded);
+		io_vars = tau::get(shifted).select_top(
+			is_child<node, tau::io_var>);
+	}
 	if (!is_memory_access_valid(io_vars)) {
 		r.warning("an invalid memory access was found; no update was performed");
 		return r.with_value(nullptr);
