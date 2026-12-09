@@ -340,6 +340,53 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 		CHECK(i->boundary_traces(5).empty());
 	}
 
+	// A strategy machine given by its edges, for shapes no synthesis gives.
+	hoa_automaton machine(size_t states,
+		const std::vector<std::pair<size_t, size_t>>& edges)
+	{
+		hoa_automaton aut;
+		aut.num_states = states;
+		aut.edges.resize(states);
+		for (const auto& [u, v] : edges) aut.edges[u].push_back({ "t", v });
+		return aut;
+	}
+
+	// In a complete machine of 12 states every state reaches every other,
+	// so there are about e * 11! simple paths from state 0. The three
+	// longest visit every state, in the three first orders of 1 to 11.
+	TEST_CASE("[IAX-MEALY-11] boundary_traces keeps n paths of a machine "
+		"with millions of simple paths")
+	{
+		auto i = make("o1[t] = 1.");
+		REQUIRE(i.has_value());
+		std::vector<std::pair<size_t, size_t>> edges;
+		for (size_t u = 0; u < 12; ++u)
+			for (size_t v = 0; v < 12; ++v)
+				if (u != v) edges.emplace_back(u, v);
+		i->cached_solution.emplace();
+		i->cached_solution->aut = machine(12, edges);
+		CHECK(i->boundary_traces(3) == std::vector<std::vector<size_t>>{
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10 },
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11 } });
+	}
+
+	TEST_CASE("[IAX-MEALY-12] boundary_traces gives each path once, longest "
+		"first and then in the order of the states")
+	{
+		auto i = make("o1[t] = 1.");
+		REQUIRE(i.has_value());
+		i->cached_solution.emplace();
+		i->cached_solution->aut = machine(3,
+			{ { 0, 1 }, { 0, 1 }, { 1, 2 }, { 1, 2 } });
+		CHECK(i->boundary_traces(10) == std::vector<std::vector<size_t>>{
+			{ 0, 1, 2 }, { 0, 1 }, { 0 } });
+		i->cached_solution->aut = machine(4,
+			{ { 0, 3 }, { 0, 1 }, { 0, 2 } });
+		CHECK(i->boundary_traces(2) == std::vector<std::vector<size_t>>{
+			{ 0, 1 }, { 0, 2 } });
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 	// Under a data-game node cap of 16 the strategy runs as a two-state
 	// Mealy encoding, whose state current_state reads off the state bits
