@@ -452,7 +452,11 @@ result<tref> simplify_using_equality(tref fm) {
 		simplify_using_equality_term_comp<node>);
 	std::vector<union_find_with_sets<decltype(simplify_using_equality_term_comp<node>), node>> uf_stack;
 	uf_stack.emplace_back(std::move(uf));
+	// a disjunction with a disjunct that is a disjunction, which opens no scope
 	subtree_unordered_set<node> mark;
+	// conjunctions already sorted; kept apart from `mark`, since a hook can
+	// absorb a sorted conjunction into one of its disjunctions
+	subtree_unordered_set<node> sorted;
 	bool uf_stack_imbalance = false;
 	bool simplification_failed = false;
 	auto f = [&](tref n, tref parent) {
@@ -490,13 +494,13 @@ result<tref> simplify_using_equality(tref fm) {
 			n = simplify_using_equality_simplify_equation<node>(uf_stack.back(), n);
 			return simplify_using_equality_direct_atm<node>(n);
 		} else if (cn.is(tau::wff_and)) {
-			if (mark.contains(n)) return n;
+			if (sorted.contains(n)) return n;
 			trefs conjs = get_cnf_wff_clauses<node>(n);
 			simplify_using_equality_sort_atms<node>(conjs);
 			n = conjs[0];
 			for (size_t i = 1; i < conjs.size(); ++i) {
 				n = tau::build_wff_and(n, conjs[i]);
-				mark.insert(n);
+				sorted.insert(n);
 			}
 			return n;
 		} else return n;
