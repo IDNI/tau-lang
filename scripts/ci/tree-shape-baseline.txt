@@ -1,6 +1,6 @@
-wrap 165
+wrap 48
 hop 56
-kind 198
+kind 42
 case 18
-child 365
+child 350
 trim2 82
