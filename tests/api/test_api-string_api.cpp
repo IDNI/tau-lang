@@ -131,6 +131,67 @@ TEST_SUITE("Tau API - string") {
 	}
 }
 
+// apply_defs and apply_all_defs check the definitions they put together, as
+// the REPL checks a spec with the session's definitions: a call whose argument
+// types can never match its definition is a type error naming both
+// definitions, never a call left unexpanded in the result. Each definition
+// below parses on its own; only the pair disagrees.
+TEST_SUITE("Tau API - string - call types of combined definitions") {
+
+	std::string report_str(const auto& r) {
+		std::ostringstream os;
+		os << r.report();
+		return os.str();
+	}
+
+	// the message names a call and the definition it can never match
+	bool names_the_mismatch(const std::string& text) {
+		return text.find(" with an argument of type ") != std::string::npos
+			&& text.find(" where the definition ") != std::string::npos
+			&& text.find("disagrees with the argument types of its "
+				"definition and can never match") != std::string::npos;
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "apply_defs rejects definitions that call each other with the other's types") {
+		auto r = tau_api::apply_defs(std::set<std::string>{
+			"str_ct_a(x:sbf) := str_ct_b(x)",
+			"str_ct_b(x:tau) := str_ct_a(x)" }, "str_ct_a(y:sbf)");
+		const std::string got = "result: "
+			+ (r.has_value() ? r.value() : std::string{});
+		INFO(got);
+		CHECK(!r.has_value());
+		CHECK(report_fails_only_with(r.report(), code::type_error));
+		CHECK(names_the_mismatch(report_str(r)));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "apply_defs rejects a call of the expression that its definition can never match") {
+		auto r = tau_api::apply_defs(std::set<std::string>{
+			"str_ct_c(x:sbf) := x'" }, "str_ct_c(y:tau)");
+		const std::string got = "result: "
+			+ (r.has_value() ? r.value() : std::string{});
+		INFO(got);
+		CHECK(!r.has_value());
+		CHECK(report_fails_only_with(r.report(), code::type_error));
+		CHECK(names_the_mismatch(report_str(r)));
+		CHECK(report_str(r).find("the call str_ct_c(y) with an argument "
+			"of type tau where the definition str_ct_c(x) := x' takes "
+			"sbf") != std::string::npos);
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "apply_all_defs checks the registered definitions with the expression's own") {
+		REQUIRE(tau_api::get_definition(
+			"str_ct_e(x:tau) := str_ct_d(x)").has_value());
+		auto r = tau_api::apply_all_defs(
+			"str_ct_d(x:sbf) := str_ct_e(x).\nstr_ct_d(y:sbf) = 0.");
+		const std::string got = "result: "
+			+ (r.has_value() ? r.value() : std::string{});
+		INFO(got);
+		CHECK(!r.has_value());
+		CHECK(report_fails_only_with(r.report(), code::type_error));
+		CHECK(names_the_mismatch(report_str(r)));
+	}
+}
+
 // AP-8: only get_interpreter (below) had negative/malformed-input tests;
 // every other string-API parse entry point was untested for the malformed
 // or empty-string case. Each of these mirrors the style of the two
