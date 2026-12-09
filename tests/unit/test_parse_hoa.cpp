@@ -290,6 +290,28 @@ TEST_SUITE("ltlsynt verification note") {
 		CHECK_FALSE(cut_at_note(none, "/*Strategy was verified*/"));
 	}
 
+	// a first line that only starts with a verdict word is a diagnostic,
+	// and decides nothing
+	TEST_CASE("[VERIFY-03] the verdict is the whole first line") {
+		CHECK_FALSE(parse_verdict_line("UNREALIZABLE?\n").has_value());
+		CHECK_FALSE(parse_verdict_line("REALIZABLE strategy unavailable\n")
+			.has_value());
+		CHECK_FALSE(parse_verdict_line("REALIZABLEX").has_value());
+		CHECK_FALSE(parse_verdict_line(" REALIZABLE\n").has_value());
+		CHECK_FALSE(parse_verdict_line("").has_value());
+		auto negative = parse_verdict_line("UNREALIZABLE\r\n");
+		REQUIRE(negative.has_value());
+		CHECK_FALSE(negative->realizable);
+		CHECK(negative->body.empty());
+		auto bare = parse_verdict_line("UNREALIZABLE");
+		REQUIRE(bare.has_value());
+		CHECK_FALSE(bare->realizable);
+		auto positive = parse_verdict_line("REALIZABLE\nHOA: v1\n");
+		REQUIRE(positive.has_value());
+		CHECK(positive->realizable);
+		CHECK(positive->body == "HOA: v1\n");
+	}
+
 	TEST_CASE("[VERIFY-02] a verified strategy and circuit come without the note" * doctest::skip(!ltlsynt_available())) {
 		synthesis_options opts;
 		opts.verify = true;
