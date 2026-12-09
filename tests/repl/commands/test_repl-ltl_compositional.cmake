@@ -69,6 +69,10 @@ add_repl_test(ltl_compositional-part_keeps_clause_start
 # A part asked from an earlier step is stronger than its conjunct, and its F
 # was the F of the conjunction. Each case is decided with the setting on and
 # off, and both must give the same verdict, that of the whole formula.
+# The T cases are T because of the lookback initialization of README
+# "Lookback initialization": a clause starts at its deepest lookback. Read
+# from step 0 with no lookback initialization, each of them is F, with the
+# setting on and off alike; the F cases stay F.
 function(_compositional_start name verdict formula)
 	if(verdict STREQUAL "T")
 		set(_wrong "%1: F")
