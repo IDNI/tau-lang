@@ -520,6 +520,10 @@ TEST_SUITE("ltlsynt outcomes") {
 		CHECK(report_has_code(r.report(), code::not_found));
 		CHECK(text.find("configuration error") != std::string::npos);
 		CHECK(text.find(stubs.file("ltlsynt")) != std::string::npos);
+		// the question, the answer it got and the patch that fixes it
+		CHECK(text.find("answers UNREALIZABLE for `!b & (FGb | (GFc & "
+			"FG!a) | G(Fa & F!c))`") != std::string::npos);
+		CHECK(text.find("without patch 0001") != std::string::npos);
 		CHECK(text.find("UNKNOWN") == std::string::npos);
 	}
 
@@ -534,8 +538,11 @@ TEST_SUITE("ltlsynt outcomes") {
 		REQUIRE_FALSE(r.has_value());
 		CHECK(report_has_code(r.report(), code::internal_error));
 		CHECK(text.find("UNKNOWN") == std::string::npos);
-		// it printed no give-up, so no other construction is asked
-		for (const auto& line : read_lines(stubs.file("log")))
+		// it was asked, and as it printed no give-up, no other
+		// construction is asked
+		const auto calls = read_lines(stubs.file("log"));
+		CHECK_FALSE(calls.empty());
+		for (const auto& line : calls)
 			if (line.find("--print-game-hoa") == std::string::npos)
 				CHECK_MESSAGE(line.find("--algo=") == std::string::npos,
 					line);
@@ -580,7 +587,8 @@ TEST_SUITE("ltlsynt outcomes") {
 		REQUIRE_FALSE(r.has_value());
 		CHECK(report_has_code(r.report(), code::internal_error));
 		CHECK(text.find("gave up on this formula with every construction "
-			"asked") != std::string::npos);
+			"asked (lar, its default, --algo=acd, --algo=ps, --algo=ds)")
+			!= std::string::npos);
 		CHECK(text.find("UNKNOWN") == std::string::npos);
 	}
 
