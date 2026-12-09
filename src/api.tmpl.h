@@ -876,6 +876,32 @@ void api<node>::set_severity(boost::log::trivial::severity_level level) {
 // Parsing
 // ------------------------------------------------------------
 
+/// The definition heads the api's parses type their calls against in place
+/// of the registered ones, while a definition_heads_scope lives; null
+/// otherwise.
+template <NodeType node>
+const std::vector<htref>*& api_parse_definition_heads() {
+	static thread_local const std::vector<htref>* heads = nullptr;
+	return heads;
+}
+
+/// Makes the api's parses type their calls against @p heads alone while it
+/// lives (apply_defs reads the definitions it is given, and its expression,
+/// without the registered ones).
+template <NodeType node>
+struct definition_heads_scope {
+	explicit definition_heads_scope(const std::vector<htref>* heads)
+		: saved(api_parse_definition_heads<node>())
+	{
+		api_parse_definition_heads<node>() = heads;
+	}
+	~definition_heads_scope() { api_parse_definition_heads<node>() = saved; }
+	definition_heads_scope(const definition_heads_scope&) = delete;
+	definition_heads_scope& operator=(const definition_heads_scope&) = delete;
+private:
+	const std::vector<htref>* saved;
+};
+
 /// Build a get_options struct for tree<node>::get() based on the parse
 /// start symbol and the simplified flag.  When simplified=false, BA type
 /// inference and rewriting hooks are both disabled.
@@ -891,9 +917,11 @@ inline typename tree<node>::get_options get_options(typename node::type start, b
 	// the types of the registered definitions, as the REPL's parse has
 	// them: a call that disagrees with one is a type error, not a call
 	// that never matches (a recursive pair of two types made the fixed
-	// point enumerate without end)
-	options.definition_heads =
-		definitions<node>::instance().get_definition_heads();
+	// point enumerate without end); while a definition_heads_scope lives,
+	// the heads it gives instead
+	const std::vector<htref>* heads = api_parse_definition_heads<node>();
+	options.definition_heads = heads ? heads
+		: definitions<node>::instance().get_definition_heads();
 	return options;
 }
 
@@ -1027,8 +1055,26 @@ result<size_t> api<node>::add_definition(tref head, tref body) {
 		if (!head || !body) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
+		auto& defs = definitions<node>::instance();
+		// Checked before it is stored, as the REPL checks one: typed
+		// against the registered heads -- a definition read raw
+		// (simplified = false) or built by hand is typed for the check
+		// only, and stored as given -- then against the registered
+		// rules (validate_new_definition). A refused definition leaves
+		// the store as it was.
+		auto inferred = infer_ba_types<node>(
+			tau::get(tau::rec_relation, head, body), nullptr,
+			defs.get_definition_heads(),
+			{ .use_defaults = false, .diagnostics = &r.report() });
+		if (!inferred.first)
+			return r.with_assert_check_error(code::type_error,
+				"type inference produced no tree");
+		const auto& typed = tau::get(inferred.first);
+		TAU_TRY(bool valid, validate_new_definition<node>(
+			defs.get_sym_defs(), typed.first(), typed.second()));
+		(void)valid;
 		// AP1-6: 1-based, so the first definition is not 0.
-		return r.with_assert_check_value(definitions<node>::instance().add(
+		return r.with_assert_check_value(defs.add(
 			tau::geth(head), tau::geth(body)) + 1);
 	});
 }

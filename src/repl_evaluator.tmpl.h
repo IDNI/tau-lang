@@ -1462,6 +1462,19 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			 {label::name, truncate_for_message(tau::get(ref).to_str())}});
 		return;
 	}
+	// Checked against the registered definitions before it is stored,
+	// as the api checks one: a case whose types disagree with its
+	// family's, or a call that can never match the definition it calls,
+	// refuses it -- an offset-free (fixed-point) call to an indexed
+	// family and a call to a predicate included, which the typed parse
+	// does not check (validate_new_definition).
+	if (auto checked = validate_new_definition<node>(
+		definitions<node>::instance().get_sym_defs(),
+		t[0].get(), t[1].get()); !checked.has_value())
+	{
+		fail(checked);
+		return;
+	}
 	// A definition of a head already defined replaces it in place, as
 	// definitions::add does: every spec is assembled from rr_defs, so a
 	// kept old rule would still be applied.

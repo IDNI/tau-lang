@@ -1333,7 +1333,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// The map sends <symbol_name, offset_arity, argument_arity> to a type
 	std::map<std::tuple<size_t, int_t, int_t>, size_t>
 	available_function_symbols;
-	if (definition_heads) {
+	// Only a tree with a call or a definition needs them, and the map
+	// costs the size of the registry.
+	if (definition_heads && tau::get(n).find_top(is<node, tau::ref>)) {
 		for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			// Exclude definitions that are not functions

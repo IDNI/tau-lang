@@ -216,8 +216,13 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 // reference matching no definition family is uninterpreted and stays
 // legal. Returns true, or a type_error naming the first mismatching call
 // in the main formula or a rule body.
+//
+// validate_rr_call_types_in is the worker: the calls in @p roots, checked
+// against the families of @p rules.
 template <NodeType node>
-result<bool> validate_rr_call_types(const rr<node>& defs) {
+result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
+	const trefs& roots)
+{
 	result<bool> r;
 	using tau = tree<node>;
 	struct family_state {
@@ -225,7 +230,7 @@ result<bool> validate_rr_call_types(const rr<node>& defs) {
 		tref head = nullptr;       // one case head, for the message
 	};
 	std::map<rr_sig, family_state> families;
-	for (const auto& rel : defs.rec_relations) {
+	for (const auto& rel : rules) {
 		tref head = unwrap_to_ref<node>(rel.first->get());
 		if (!head) continue;
 		auto types = collect_immediate_ref_arg_types<node>(head);
@@ -277,9 +282,69 @@ result<bool> validate_rr_call_types(const rr<node>& defs) {
 		}
 		return true;
 	};
-	if (defs.main && !calls_match(defs.main->get())) return r;
+	for (tref root : roots)
+		if (!calls_match(root)) return r;
+	return r.with_value(true);
+}
+
+template <NodeType node>
+result<bool> validate_rr_call_types(const rr<node>& defs) {
+	trefs roots;
+	if (defs.main) roots.push_back(defs.main->get());
 	for (const auto& rel : defs.rec_relations)
-		if (!calls_match(rel.second->get())) return r;
+		roots.push_back(rel.second->get());
+	return validate_rr_call_types_in<node>(defs.rec_relations, roots);
+}
+
+// Checks the definition @p head := @p body before it is registered beside
+// the rules @p registered, as the api and the REPL register one: its head
+// against the other cases of its recurrence family
+// (validate_rr_case_types), and the calls in its body against their
+// definitions, this one included (validate_rr_call_types_in). The typed
+// parse checks a call to a function of the same offset arity only; this
+// checks an offset-free (fixed-point) call to an indexed family and a call
+// to a predicate too. A registered rule of the same head is left out, as
+// definitions::add replaces it. Only the new definition is checked: a
+// disagreement among the registered rules alone, or a registered rule that
+// calls the new one with other types, is reported when the rules are used
+// (get_nso_rr), as before. Returns true, or the type_error of the check
+// that failed.
+template <NodeType node>
+result<bool> validate_new_definition(const rewriter::rules& registered,
+	tref head, tref body)
+{
+	result<bool> r;
+	using tau = tree<node>;
+	auto do_untype = [](tref n) { return tau::untype(n); };
+	auto untyped = [&do_untype](tref n) {
+		return pre_order<node>(n).apply_unique(do_untype);
+	};
+	const tref key = untyped(head);
+	rewriter::rules rules;
+	for (const auto& rule : registered)
+		if (!same_definition_head<node>(untyped(rule.first->get()), key))
+			rules.push_back(rule);
+	const std::pair<htref, htref> rule{ tau::geth(head), tau::geth(body) };
+	if (tref ref = unwrap_to_ref<node>(head); ref) {
+		const rr_sig sig = get_rr_sig<node>(ref);
+		rr<node> family(rewriter::rules{}, (htref) nullptr);
+		for (const auto& other : rules)
+			if (tref h = unwrap_to_ref<node>(other.first->get());
+				h && get_rr_sig<node>(h) == sig)
+					family.rec_relations.push_back(other);
+		// cases already registered that disagree among themselves
+		// are theirs to report, when they are used
+		if (validate_rr_case_types<node>(family).has_value()) {
+			family.rec_relations.push_back(rule);
+			TAU_TRY(bool case_ok,
+				validate_rr_case_types<node>(family));
+			(void)case_ok;
+		}
+	}
+	rules.push_back(rule);
+	TAU_TRY(bool call_ok,
+		validate_rr_call_types_in<node>(rules, trefs{ body }));
+	(void)call_ok;
 	return r.with_value(true);
 }
 
