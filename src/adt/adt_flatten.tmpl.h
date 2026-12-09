@@ -53,7 +53,18 @@ namespace idni::tau_lang {
 // (body) occurrence stays bare -- exactly like an ordinary (non-ADT)
 // quantified variable; a genuinely free tuple-typed variable has no binder
 // to carry the annotation, so every flattened occurrence keeps it.
-struct adt_scope_entry { size_t adt_sid; bool is_binder = false; };
+struct adt_scope_entry {
+	size_t adt_sid = 0;
+	bool is_binder = false;
+	// Set when this scope's own binder or formal of the name is not a tuple:
+	// it has a scalar type or no type (see adt_flatten_bind). A lookup of a
+	// variable (hides_var) or a stream (hides_stream) of the name stops
+	// here, so an outer tuple of the name stays outside the scope. adt_sid
+	// can then still come from a stream of the name, or from an annotation
+	// in the scope that conflicts with the binder.
+	bool hides_var = false;
+	bool hides_stream = false;
+};
 
 // A scope stack of var-sid -> adt_scope_entry maps, one map per open
 // quantifier scope plus the outermost/global one (index 0). Not templated on
@@ -165,12 +176,25 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		if (reg.defines(tname)) { adt_sid = tname; have = true; r.locally_typed = true; }
 	}
 	bool is_bound = false;
-	if (!have) {
-		size_t key = adt_flatten_var_key<node>(head);
-		for (auto it = scopes.rbegin(); it != scopes.rend(); ++it)
-			if (auto f = it->find(key); f != it->end())
-				{ adt_sid = f->second.adt_sid; is_bound = f->second.is_binder;
-					have = true; break; }
+	// Search the scopes from the innermost out. A binder of the name that is
+	// not a tuple hides every outer entry: the occurrence is that binder. A
+	// tuple annotation on it then conflicts with the binder.
+	bool is_var = tau::get(head).is(tau::var_name);
+	bool is_stream = tau::get(head).is(tau::io_var);
+	size_t key = adt_flatten_var_key<node>(head);
+	for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
+		auto f = it->find(key);
+		if (f == it->end()) continue;
+		const adt_scope_entry& e = f->second;
+		if ((is_var && e.hides_var) || (is_stream && e.hides_stream)) {
+			if (have) return rep.with_error(code::type_error,
+				"conflicting type annotations for a variable",
+				{{label::name, adt_flatten_head_str<node>(head)}});
+			break;
+		}
+		if (!e.adt_sid) continue;
+		if (!have) { adt_sid = e.adt_sid; is_bound = e.is_binder; have = true; }
+		break;
 	}
 	if (!have) {
 		// Only an error when this spec itself declares a type: a printed-
@@ -409,6 +433,39 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 	return r.with_value(n); // unreachable
 }
 
+// Marks var, a quantifier's bound variable or a definition's formal, as the
+// binder of its scope; local is the map collected for that scope. If the
+// scope gives the name a tuple type (the binder's own annotation, or for a
+// binder without one an annotated occurrence in the scope), the entry is the
+// binder's, and its flattened occurrences stay bare. Otherwise the binder has
+// a scalar type or none, and it hides an outer tuple of its name: inside the
+// scope, the name means this binder, as for any bound variable. A binder
+// with a member path binds that member only and hides nothing.
+template <NodeType node>
+void adt_flatten_bind(tref var, const adt_registry<node>& reg,
+		std::map<size_t, adt_scope_entry>& local)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (!tau::get(var).is(tau::variable)) return;
+	tref head = tau::get(var).first();
+	auto it = local.find(adt_flatten_var_key<node>(head));
+	if (adt_flatten_find_child<node>(var, tau::member_path)) {
+		if (it != local.end()) it->second.is_binder = true;
+		return;
+	}
+	tref typed = adt_flatten_find_child<node>(var, tau::typed);
+	bool scalar = typed && !reg.defines(tt(typed) | tau::type | tt::data);
+	if (!scalar && it != local.end() && it->second.adt_sid) {
+		it->second.is_binder = true;
+		return;
+	}
+	bool is_stream = tau::get(head).is(tau::io_var);
+	if (!is_stream && !tau::get(head).is(tau::var_name)) return;
+	auto& e = local[adt_flatten_var_key<node>(head)];
+	(is_stream ? e.hides_stream : e.hides_var) = true;
+}
+
 // Rule 3: a quantifier over a tuple-typed variable expands into one binder
 // per flat member, in flat member order; an ordinary (non-tuple) binder is
 // rewritten in place (alias -> base type) if needed.
@@ -429,10 +486,9 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 		return r;
 	// Mark this scope's own bound variable (not any other annotation found
 	// while scanning the body) as the one whose flattened occurrences may
-	// stay bare -- see adt_scope_entry's comment.
-	if (auto it = local.find(adt_flatten_var_key<node>(tau::get(bound_var).first()));
-		it != local.end())
-		it->second.is_binder = true;
+	// stay bare, or as hiding an outer tuple of its name -- see
+	// adt_scope_entry's comment.
+	adt_flatten_bind<node>(bound_var, reg, local);
 	scopes.push_back(std::move(local));
 
 	TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(bound_var, reg, scopes));
@@ -638,9 +694,7 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 	if (tref ref_args_node = adt_flatten_find_child<node>(head, tau::ref_args); ref_args_node)
 		for (tref ra : tau::get(ref_args_node).get_children()) {
 			tref content = tau::get(tau::get(ra).first()).first();
-			if (!tau::get(content).is(tau::variable)) continue;
-			size_t key = adt_flatten_var_key<node>(tau::get(content).first());
-			if (auto it = local.find(key); it != local.end()) it->second.is_binder = true;
+			adt_flatten_bind<node>(content, reg, local);
 		}
 	scopes.push_back(std::move(local));
 
