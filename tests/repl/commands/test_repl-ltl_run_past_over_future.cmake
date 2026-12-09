@@ -61,7 +61,8 @@ past_over_future_run(always_or_once_eventually_lookback_in_sometimes
 
 # Program sets: the identity applies inside a set and inside a complement.
 # The run of a complement plays a program outside the set. The hidden
-# streams of a set are never printed.
+# streams of a set are never printed. Each run reads i1 = 1, 0, 1, so
+# `G (i1 = 1)` fails at steps 0 and 1 on it.
 set(_until_once_always "{ (o1[t]:sbf = 1) W (O (G (i1[t]:sbf = 1))) }:tau")
 function(past_over_future_set_run name term outputs)
 	add_multiline_repl_test(ltl_run_past_over_future-${name}-runs
@@ -70,26 +71,43 @@ function(past_over_future_set_run name term outputs)
 		FAIL_REGEX "w_ps[^\n]*:=|not executable|unrealizable|Error"
 		REQUIRES ltlsynt sbf)
 endfunction()
+# A program is outside `{ (o1 = 1) W (G (i1 = 1)) }:tau` when one input
+# sequence makes it break the weak until. The case asks the run to show
+# this on its own inputs: o1 = 0 at step 0 or 1 breaks the weak until
+# there. Each step writes 0 or 1. The constant-one program, a member of the
+# set, fails the case.
 past_over_future_set_run(set_complement "${_until_once_always}'"
-	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := ")
+	"o1\\[0\\] := (0\n.*o1\\[1\\] := [01]|1\n.*o1\\[1\\] := 0)\n.*o1\\[2\\] := [01]\n")
 past_over_future_set_run(set_intersection
 	"${_until_once_always} & { always o2[t]:sbf = 0 }:tau"
 	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 1\n.*o2\\[1\\] := 0\n.*o1\\[2\\] := 1\n.*o2\\[2\\] := 0")
+# The union holds the programs outside `{ (G (o1 = 1)) || (G (i1 = 1)) }:tau`
+# and the constant-zero program, which is one of them. The case asks the
+# run to show this on its own inputs: o1 = 0 at any of its steps breaks
+# both disjuncts there. Each step writes 0 or 1. The constant-one program,
+# a member of the excluded set, fails the case.
 past_over_future_set_run(set_complement_in_union
 	"{ (G (o1[t]:sbf = 1)) || (O (G (i1[t]:sbf = 1))) }:tau' | { always o1[t]:sbf = 0 }:tau"
-	"o1\\[0\\] := .*o1\\[1\\] := .*o1\\[2\\] := ")
+	"o1\\[0\\] := (0\n.*o1\\[1\\] := [01]\n.*o1\\[2\\] := [01]|1\n.*o1\\[1\\] := (0\n.*o1\\[2\\] := [01]|1\n.*o1\\[2\\] := 0))\n")
 
 # A revision made after step 0 is decided at its step, where the identities
 # that hold only at step 0 are not applied: the game of the revision gets
 # only those that hold at every step. The update below arrives after
 # i2 = 1 at step 0. Read with the steps before it, `O ψ` holds from then on
-# as long as i3 stays 0, so the update asks o2 = 1 at every step, and the
-# run never writes o2 = 0. Read as if from step 0, as `G (ψ -> G (o2 = 1))`,
-# it would let o2 be 0 while i2 stays 0.
-add_multiline_repl_test(ltl_run_past_over_future-update_after_step_zero
-	"Execution step: 4\n.*o4\\[4\\] := 0"
+# as long as i3 stays 0, so the update asks o2 = 1 at every step. Read as
+# if from step 0, as `G (ψ -> G (o2 = 1))`, it would let o2 be 0 while i2
+# stays 0, and a game that applies that identity at the revision accepts
+# the update and writes o2 = 0.
+# A refusal control: a revision does not see the steps before it, so its
+# game keeps `O ψ` as a tester the system owns, and the update is refused,
+# as on devel. The case pins the refusal and a run that goes on to step 4.
+# It fails when the update is accepted, or dropped without the refusal. A
+# revision that reads the steps before it should accept the update and
+# write o2 = 1 at steps 2 to 4; this case then turns into that one.
+add_multiline_repl_test(ltl_run_past_over_future-update_after_step_zero_refused
+	"Execution step: 1\n.*the updated specification is unsat. no update was performed\n.*Execution step: 2\n.*Execution step: 4\n.*o4\\[4\\] := 0"
 	STDIN "run 5 steps (G (u[t] = i1[t])) && (G (o1[t]:bv[1] = i2[t]:bv[1])) && (G (o4[t]:bv[1] = i3[t]:bv[1])).\\nF.\\n1\\n0\\nG((o2[t]:bv[1] = 1) || !O((i2[t]:bv[1] = 1) && G(i3[t]:bv[1] = 0))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nq\\nq\\n"
-	FAIL_REGEX "o2\\[[0-9]+\\] := 0|not executable|Error" REQUIRES ltlsynt bv)
+	FAIL_REGEX "Updated specification|o2\\[[0-9]+\\] := |not executable|Error" REQUIRES ltlsynt bv)
 
 # An identity that holds at every step, `O (G χ)` = `G χ`, applies in a
 # revision too. The update below asks o2 = 1 at each step unless i3 stays 0
