@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Times the GR(1) engine (--gr1-route native) against the ltlsynt route
-# (--gr1-route off, with and without the self-check), one fresh process
-# per run.
+# Times the GR(1) engine (--gr1-route native, with and without the
+# self-check, which plays its strategy), the default route (auto) and the
+# ltlsynt route (--gr1-route off, with and without the self-check), one
+# fresh process per run.
 # Usage: bench_gr1.sh <tau binary> <out dir> [reps=3] [max arbiter clients=9]
 set -u
 T=$1; OUT=$2; REPS=${3:-3}; KMAX=${4:-9}
@@ -33,11 +34,13 @@ add E_bv8_reset "G ((i1[t]:bv[1] = 1 -> o1[t]:bv[8] = {0}:bv[8]) && (i1[t]:bv[1]
 add S24_assumed "((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))"
 add S24_unassumed "(G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F (o1[t]:bv[1] = 1)))"
 
-CONFIGS=(native off off_nocheck)
+CONFIGS=(native native_nocheck auto off off_nocheck)
 run_one() { # name config spec rep
 	local name=$1 cfg=$2 spec=$3 rep=$4 route env=()
 	case $cfg in
 		native) route=native ;;
+		native_nocheck) route=native; env=(TAU_LTL_SELF_CHECK_STEPS=0) ;;
+		auto) route=auto ;;
 		off) route=off ;;
 		off_nocheck) route=off; env=(TAU_LTL_SELF_CHECK_STEPS=0) ;;
 	esac
