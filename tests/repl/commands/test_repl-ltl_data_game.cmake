@@ -78,9 +78,9 @@ add_data_game_run_test(widened_bv5_class_codes
 # replacement, 1 << 1 was 2 at two bits, and the specification realizable.
 add_repl_test(ltl_data_game-widened_variable_shift_keeps_its_width
 	"realizable F(i1[t]:bv[1] << i1[t]:bv[1] != 0 || i1[t]:bv[1] = 0)"
-	"UNREALIZABLE \\(data game\\)\n.*: F" NO_TRACE
+	"UNREALIZABLE \\(data game\\)\n.*%1: F\n" NO_TRACE
 	FLAGS --bv-widening
-	FAIL_REGEX "\\] REALIZABLE|UNKNOWN|Error" REQUIRES ltlsynt)
+	FAIL_REGEX "\\] REALIZABLE|UNKNOWN|Error|%[0-9]+: T" REQUIRES ltlsynt)
 
 # The bits of a modular type: shifts, min and max are circuits too.
 add_data_game_run_test(bv_shift_min_max
