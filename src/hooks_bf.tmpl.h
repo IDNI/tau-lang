@@ -33,6 +33,23 @@ tref try_term_cast(tref symbol, size_t ba_type) {
 		}).value_or(nullptr);
 }
 
+/**
+ * @brief Whether the BA owning @p ba_type defines its own cast hook.
+ *
+ * Such a BA decides every cast to its types itself: for bitvectors a cast
+ * to the operand's own width can be a boundary, as in `(bv[8]) (x * y)`
+ * under widening, where the product inside wraps and the sum outside does
+ * not.
+ */
+template <typename node_t>
+bool owner_casts(size_t ba_type) {
+	return pack_owner_apply<node_t>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			return requires(tref s, size_t t) {
+				ba_term_hooks<BA, node_t>::term_cast(s, t); };
+		}).value_or(false);
+}
+
 } // namespace hooks_detail
 
 // Return a bare wff(wff_t) / wff(wff_f) node with the given right
@@ -504,8 +521,9 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 }
 
 // Simplify a cast: a cast to the type its operand already has is the operand,
-// in every type; (T) constant -> constant of type T, through the BA owning T;
-// an untyped target or a declined cast keeps the raw node.
+// in every type whose BA has no cast hook of its own; (T) constant ->
+// constant of type T, through the BA owning T; an untyped target or a
+// declined cast keeps the raw node.
 template <NodeType node>
 tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("term_cast", v, ch, len, r);)
@@ -517,10 +535,12 @@ tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r
 		return tau::get_raw(v, ch, len, r);
 	}
 
-	// (T) x:T := x, the operand being the cast's bf child
+	// (T) x:T := x, the operand being the cast's bf child, unless the BA
+	// owning T casts on its own (owner_casts)
 	if (tref operand = tau::get(ch[0]).first(); operand
 		&& tau::get(operand).is(tau::bf)
-		&& tau::get(operand).get_ba_type() == target_type_id)
+		&& tau::get(operand).get_ba_type() == target_type_id
+		&& !hooks_detail::owner_casts<node>(target_type_id))
 	{
 		HOOK_LOGGING(applied("(T) $X:T := $X.");)
 		return tau::get(operand, r);
