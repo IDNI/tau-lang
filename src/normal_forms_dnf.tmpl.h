@@ -246,8 +246,8 @@ result<bool> assign_and_reduce(tref fm, const trefs& vars, std::vector<int_t>& i
 	const auto& v = vars[p];
 	tref t = is_wff ? tau::_T() : tau::_1(find_ba_type<node>(v));
 	tref f = is_wff ? tau::_F() : tau::_0(find_ba_type<node>(v));
-	tref fm_v1 = rewriter::replace<node>(fm, v, t);
-	tref fm_v0 = rewriter::replace<node>(fm, v, f);
+	tref fm_v1 = replace_uses<node>(fm, v, t);
+	tref fm_v0 = replace_uses<node>(fm, v, f);
 
 	elim_vars_in_assignment<node>(fm_v1, vars, i, p, is_var);
 	if (tau::get(fm_v1) == tau::get(fm_v0)) {
@@ -306,9 +306,9 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	// This defines the variable order used to calculate DNF
 	// It is made canonical by sorting the variables
 	auto is_var = [](tref n) {
-		return tau::get(n).child_is(tau::variable)
-			|| tau::get(n).child_is(tau::bf_fall)
-			|| tau::get(n).child_is(tau::bf_fex);
+		return tau::get(n).op_is(tau::variable)
+			|| tau::get(n).op_is(tau::bf_fall)
+			|| tau::get(n).op_is(tau::bf_fex);
 	};
 	auto vars = t.select_top(is_var);
 	std::sort(vars.begin(), vars.end(), lex_var_comp<node>);
@@ -346,7 +346,7 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	bool first = true;
 	for (const auto& [coeff, paths] : dnf) {
 		const auto& t = tau::get(coeff);
-		bool is_one = t[0].is(tau::bf_t);
+		bool is_one = t.op_tree().is(tau::bf_t);
 		if (paths.empty()) {
 			DBG(assert(!is_one);)
 			if (first) reduced_dnf = coeff;
@@ -388,15 +388,15 @@ template <NodeType node>
 result<tref> bf_reduce_canonical<node>::operator() (tref fm) const {
 	using tau = tree<node>;
 	result<tref> r;
-	const auto& t = tau::get(fm);
 	subtree_map<node, tref> changes = {};
-	for (tref bf : t.select_top(is<node, tau::bf>)) {
-		if (tau::get(bf).child_is(tau::bf_ref)) {
+	for (tref bf : select_top_bf<node>(fm)) {
+		if (tau::get(bf).op_is(tau::bf_ref)) {
 			// Reduce the matched bf's own ref arguments, not the
 			// input's grandchild, which only coincides with the ref
-			// when the input is the bf itself.
-			for (tref arg : tau::get(bf)[0]
-					.select_top(is<node, tau::bf>)) {
+			// when the input is the bf itself. They are searched from
+			// the `ref`: the `bf_ref` can be a term handle itself.
+			for (tref arg : select_top_bf<node>(
+					tau::get(bf).op_tree().first())) {
 				TAU_TRY(tref dnf, bf_reduced_dnf<node>(arg));
 				if (tau::get(dnf) != tau::get(arg))
 					changes.emplace(arg, dnf);
@@ -597,8 +597,8 @@ dnf_cnf_to_reduced(tref fm, bool is_cnf) {
 	using tau = tree<node>;
 	result<std::pair<std::vector<std::vector<int_t>>, trefs>> r;
 	auto smt_replace = [&](tref n) -> tref {
-		if (is_child<node>(n, tau::wff_sometimes)) {
-			n = tau::trim2(n); // Remove quantifier
+		if (op_is<node>(n, tau::wff_sometimes)) {
+			n = tau::trim(tau::op(n)); // Remove quantifier
 			n = tau::build_wff_neg(n);
 			auto simp = syntactic_formula_simplification<node>(n);
 			if (!simp.has_value()) {

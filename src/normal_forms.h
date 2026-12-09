@@ -109,33 +109,33 @@ template <NodeType node>
 inline auto is_wff_bdd_var = [](tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	// `n` is a wff wrapper, so the invariant to check is on its child. The
+	// `n` is a handle, so the invariant to check is on its operator. The
 	// caller (dnf_cnf_to_reduced) establishes it with unequal_to_not_equal
 	// and order_atoms_to_literals. Asserting `t.is(bf_neq)` instead would
 	// be vacuously true and check nothing.
-	DBG(assert(!t.child_is(tau::bf_neq));)
-	DBG(assert(!t.child_is(tau::bf_nlt) && !t.child_is(tau::bf_nlteq)
-		&& !t.child_is(tau::bf_gt) && !t.child_is(tau::bf_gteq)
-		&& !t.child_is(tau::bf_ngt) && !t.child_is(tau::bf_ngteq));)
-	return t.child_is(tau::bf_eq)
-		|| t.child_is(tau::bf_lt)
-		|| t.child_is(tau::bf_lteq)
-		|| t.child_is(tau::wff_ref)
-		|| t.child_is(tau::wff_ex)
-		|| t.child_is(tau::wff_sometimes)
-		|| t.child_is(tau::wff_always)
-		|| t.child_is(tau::wff_all)
-		|| t.child_is(tau::constraint)
+	DBG(assert(!t.op_is(tau::bf_neq));)
+	DBG(assert(!t.op_is(tau::bf_nlt) && !t.op_is(tau::bf_nlteq)
+		&& !t.op_is(tau::bf_gt) && !t.op_is(tau::bf_gteq)
+		&& !t.op_is(tau::bf_ngt) && !t.op_is(tau::bf_ngteq));)
+	return t.op_is(tau::bf_eq)
+		|| t.op_is(tau::bf_lt)
+		|| t.op_is(tau::bf_lteq)
+		|| t.op_is(tau::wff_ref)
+		|| t.op_is(tau::wff_ex)
+		|| t.op_is(tau::wff_sometimes)
+		|| t.op_is(tau::wff_always)
+		|| t.op_is(tau::wff_all)
+		|| t.op_is(tau::constraint)
 		// the other temporal and CTL* scopes are opaque literals too
 		// (kept in sync with is_temporal_quantifier)
-		|| t.child_is(tau::wff_until)
-		|| t.child_is(tau::wff_release)
-		|| t.child_is(tau::wff_weak_until)
-		|| t.child_is(tau::wff_since)
-		|| t.child_is(tau::wff_trigger)
-		|| t.child_is(tau::wff_A)
-		|| t.child_is(tau::wff_E)
-		|| t.child_is(tau::wff_semantic_neg);
+		|| t.op_is(tau::wff_until)
+		|| t.op_is(tau::wff_release)
+		|| t.op_is(tau::wff_weak_until)
+		|| t.op_is(tau::wff_since)
+		|| t.op_is(tau::wff_trigger)
+		|| t.op_is(tau::wff_A)
+		|| t.op_is(tau::wff_E)
+		|| t.op_is(tau::wff_semantic_neg);
 };
 
 /**
@@ -155,7 +155,7 @@ template <NodeType node>
 bool is_atomic_bdd_var(tref n) {
 	using tau = tree<node>;
 	if (!tau::get(n).is_wff()) return false;
-	switch (tau::get(n)[0].value.nt) {
+	switch (tau::get(n).op_tree().value.nt) {
 		case tau::bf_eq:
 		case tau::bf_lt:
 		case tau::bf_lteq: return true;
@@ -175,12 +175,12 @@ template <NodeType node>
 inline auto is_bf_bdd_var = [](tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	return t.child_is(tau::variable)
-		|| t.child_is(tau::capture)
-		|| t.child_is(tau::bf_ref)
-		|| t.child_is(tau::ba_constant)
-		|| t.child_is(tau::bf_fall)
-		|| t.child_is(tau::bf_fex);
+	return t.op_is(tau::variable)
+		|| t.op_is(tau::capture)
+		|| t.op_is(tau::bf_ref)
+		|| t.op_is(tau::ba_constant)
+		|| t.op_is(tau::bf_fall)
+		|| t.op_is(tau::bf_fex);
 };
 
 /**
@@ -290,11 +290,11 @@ result<tref> reduce(tref fm);
  * // ab|ab' = a(b|b') = a; ab|a'b = (a|a')b = b
  * // (see the test suite "BfReducedDNF" in tests/unit/test_normal_forms.cpp).
  * tref fm1 = get_nso_rr("ab|ab' = 0.").value().main->get();
- * tref bf1 = tau::get(fm1)[0].first();
+ * tref bf1 = tau::get(fm1).op_tree().first();
  * CHECK( tau::get(bf_reduced_dnf<node_t>(bf1).value()).to_str() == "a" );
  *
  * tref fm2 = get_nso_rr("ab|a'b = 0.").value().main->get();
- * tref bf2 = tau::get(fm2)[0].first();
+ * tref bf2 = tau::get(fm2).op_tree().first();
  * CHECK( tau::get(bf_reduced_dnf<node_t>(bf2).value()).to_str() == "b" );
  * @endcode
  */
@@ -320,7 +320,7 @@ struct bf_reduce_canonical {
 	/// // tests/unit/test_normal_forms.cpp).
 	/// tref fm = bf_reduce_canonical<node_t>()(
 	///     tt(tau::get(uninterp_constants_sample))
-	///     | tau::spec | tau::main | tau::wff | tt::ref).value();
+	///     | tau::spec | tau::main | tt::wff_child | tt::ref).value();
 	/// CHECK( tau::get(fm) == tau::get_T() );
 	/// @endcode
 	result<tref> operator()(tref fm) const;

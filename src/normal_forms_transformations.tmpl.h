@@ -13,7 +13,7 @@ tref unequal_to_not_equal(tref fm) {
 	auto neq_to_not_eq = [](tref n) {
 		//$X != 0 ::= !($X = 0)
 		if (is<node>(n, tau::bf_neq)) {
-			return tau::trim(tau::build_wff_neg(
+			return tau::op(tau::build_wff_neg(
 				tau::build_bf_eq(
 					tau::get(n).first(),
 					tau::get(n).second())));
@@ -33,7 +33,7 @@ tref order_atoms_to_literals(tref fm) {
 	LOG_TRACE << "order_atoms_to_literals/fm: " << LOG_FM(fm);
 	auto to_literal = [](tref n) {
 		if (!tau::get(n).is_wff()) return n;
-		const tau& c = tau::get(n)[0];
+		const tau& c = tau::get(n).op_tree();
 		switch (c.value.nt) {
 		case tau::bf_nlt: return tau::build_wff_neg(
 			tau::build_bf_lt(c.first(), c.second()));
@@ -62,10 +62,12 @@ tref norm_equation(tref eq) {
 	tau e = tau::get(eq);
 	// TODO (MEDIUM) check if the equation already equals/not equals 0, in which
 	// case we don't need to transform it
-	if (e.child_is(tau::bf_eq)) {
-		return tau::build_bf_eq_0(tau::build_bf_xor(e[0].first(), e[0].second()));
-	} else if (e.child_is(tau::bf_neq)) {
-		return tau::build_bf_neq_0(tau::build_bf_xor(e[0].first(), e[0].second()));
+	if (e.op_is(tau::bf_eq)) {
+		return tau::build_bf_eq_0(tau::build_bf_xor(
+			e.op_tree().first(), e.op_tree().second()));
+	} else if (e.op_is(tau::bf_neq)) {
+		return tau::build_bf_neq_0(tau::build_bf_xor(
+			e.op_tree().first(), e.op_tree().second()));
 	} else return eq;
 }
 
@@ -96,9 +98,9 @@ tref norm_trimmed_equation(tref eq) {
 	using tau = tree<node>;
 	tau e = tau::get(eq);
 	if (e.is(tau::bf_eq)) {
-		return tau::trim(tau::build_bf_eq_0(tau::build_bf_xor(e.first(), e.second())));
+		return tau::op(tau::build_bf_eq_0(tau::build_bf_xor(e.first(), e.second())));
 	} else if (e.is(tau::bf_neq)) {
-		return tau::trim(tau::build_bf_neq_0(tau::build_bf_xor(e.first(), e.second())));
+		return tau::op(tau::build_bf_neq_0(tau::build_bf_xor(e.first(), e.second())));
 	} else return eq;
 }
 
@@ -109,12 +111,12 @@ template<NodeType node>
 tref apply_xor_def(tref fm) {
 	using tau = tree<node>;
 	tau t = tau::get(fm);
-	if (t.child_is(tau::bf_xor)) {
+	if (t.op_is(tau::bf_xor)) {
 		return tau::build_bf_or(
-			tau::build_bf_and(t[0].first(),
-					tau::build_bf_neg(t[0].second())),
-			tau::build_bf_and(tau::build_bf_neg(t[0].first()),
-					t[0].second()));
+			tau::build_bf_and(t.op_tree().first(),
+					tau::build_bf_neg(t.op_tree().second())),
+			tau::build_bf_and(tau::build_bf_neg(t.op_tree().first()),
+					t.op_tree().second()));
 	}
 	return fm;
 }
@@ -125,11 +127,11 @@ template<NodeType node>
 tref apply_xor_def_cnf(tref fm) {
 	using tau = tree<node>;
 	tau t = tau::get(fm);
-	if (t.child_is(tau::bf_xor)) {
+	if (t.op_is(tau::bf_xor)) {
 		return tau::build_bf_and(
-			tau::build_bf_or(t[0].first(), t[0].second()),
-			tau::build_bf_or(tau::build_bf_neg(t[0].first()),
-					tau::build_bf_neg(t[0].second())));
+			tau::build_bf_or(t.op_tree().first(), t.op_tree().second()),
+			tau::build_bf_or(tau::build_bf_neg(t.op_tree().first()),
+					tau::build_bf_neg(t.op_tree().second())));
 	}
 	return fm;
 }
