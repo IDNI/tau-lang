@@ -3726,7 +3726,10 @@ keep the verdicts: a definition that reads back or holds a past operator, a
 `{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
 a past operator, two statements in one alternative of a disjunction, a read
 back outside every statement but beside one, and, on finite traces, an
-`until`, `release` or `weak_until` that reads back.
+`until`, `release` or `weak_until` that reads back, and an `always` statement
+(or a negated `sometimes`) that holds a conjunct such as `o2[0] = 0` and is
+not a top-level `always`: a trace can end before its guard opens, and the
+guard would drop the conjunct that the warm-up asks.
 
 ## **Pointwise revision**
 
