@@ -102,6 +102,7 @@ inline hsb reconstruct_hsb(
 {
 	hsb result = hsb::bottom();
 	for (auto& clause : clauses) {
+		poll_limits();
 		if (clause.empty()) { return hsb::top(); }
 		hsb conj = hsb::top();
 		for (auto& lc : clause) {
@@ -153,6 +154,7 @@ struct variable_cells {
 			return i < h.w.size() && !h.w[i].is_zero();
 		};
 		for (auto& conj : dnf) for (auto& h : conj) {
+			poll_limits();
 			if (!mentions(h)) continue;
 			boundary bd = make_boundary(h, i);
 			bool found = false;
@@ -164,6 +166,7 @@ struct variable_cells {
 		for (auto& conj : dnf) {
 			auto& pc = pos.emplace_back();
 			for (auto& h : conj) {
+				poll_limits();
 				size_t k = 0;
 				if (mentions(h)) {
 					boundary bd = make_boundary(h, i);
@@ -190,6 +193,7 @@ struct variable_cells {
 		size_t next = bds.size();
 		bool alive_any = false, full = false;
 		for (size_t c = 0; c < dnf.size(); ++c) {
+			poll_limits();
 			bool dead = false, decided = true, lower_free = true;
 			size_t first = bds.size();
 			for (size_t h = 0; h < dnf[c].size(); ++h) {
@@ -238,6 +242,7 @@ struct variable_cells {
 		size_t i = static_cast<size_t>(var_idx);
 		std::vector<std::vector<hsb_halfspace>> dnf_j;
 		for (size_t c = 0; c < dnf.size(); ++c) {
+			poll_limits();
 			std::vector<hsb_halfspace> conj_j;
 			bool dead = false;
 			for (size_t h = 0; h < dnf[c].size(); ++h) {
@@ -314,6 +319,7 @@ inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
 	std::vector<std::vector<hsb_halfspace>> dnf;
 	dnf.reserve(raw_dnf.size());
 	for (auto& conj : raw_dnf) {
+		poll_limits();
 		std::vector<hsb_halfspace> hs_conj;
 		hs_conj.reserve(conj.size());
 		for (auto nd : conj) {
