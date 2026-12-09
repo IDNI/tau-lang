@@ -1,4 +1,6 @@
 #include <iostream>
+#include <fstream>
+#include <sstream>
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // ltl_aba_data_game.tmpl.h - The synthesis game of the skeleton played on the data
@@ -3813,6 +3815,183 @@ static std::optional<size_t> closed_decision_type(
 	return tid;
 }
 
+
+// DT12 (scratch, not for merging): the arena as S-expressions, one JSON line
+// per arena, appended to the file named by DT12_ARENA, followed by a line
+// with the verdict of the codes and its time.
+template <NodeType node>
+static const char* dt12_name(size_t nt) {
+	using tau = tree<node>;
+	if (nt == (size_t)tau::bf_and) return "and";
+	if (nt == (size_t)tau::bf_or) return "or";
+	if (nt == (size_t)tau::bf_xor) return "xor";
+	if (nt == (size_t)tau::bf_neg) return "neg";
+	if (nt == (size_t)tau::bf_nand) return "nand";
+	if (nt == (size_t)tau::bf_nor) return "nor";
+	if (nt == (size_t)tau::bf_xnor) return "xnor";
+	if (nt == (size_t)tau::bf_add) return "add";
+	if (nt == (size_t)tau::bf_sub) return "sub";
+	if (nt == (size_t)tau::bf_mul) return "mul";
+	if (nt == (size_t)tau::bf_div) return "div";
+	if (nt == (size_t)tau::bf_mod) return "mod";
+	if (nt == (size_t)tau::bf_shl) return "shl";
+	if (nt == (size_t)tau::bf_shr) return "shr";
+	if (nt == (size_t)tau::bf_min) return "min";
+	if (nt == (size_t)tau::bf_max) return "max";
+	if (nt == (size_t)tau::bf_cast) return "cast";
+	if (nt == (size_t)tau::bf_parenthesis) return "paren";
+	if (nt == (size_t)tau::bf_eq) return "eq";
+	if (nt == (size_t)tau::bf_neq) return "neq";
+	if (nt == (size_t)tau::bf_lt) return "lt";
+	if (nt == (size_t)tau::bf_nlt) return "nlt";
+	if (nt == (size_t)tau::bf_lteq) return "le";
+	if (nt == (size_t)tau::bf_nlteq) return "nle";
+	if (nt == (size_t)tau::bf_gt) return "gt";
+	if (nt == (size_t)tau::bf_ngt) return "ngt";
+	if (nt == (size_t)tau::bf_gteq) return "ge";
+	if (nt == (size_t)tau::bf_ngteq) return "nge";
+	if (nt == (size_t)tau::bf_interval) return "interval";
+	if (nt == (size_t)tau::wff_and) return "AND";
+	if (nt == (size_t)tau::wff_or) return "OR";
+	if (nt == (size_t)tau::wff_neg) return "NOT";
+	if (nt == (size_t)tau::wff_imply) return "IMP";
+	if (nt == (size_t)tau::wff_rimply) return "RIMP";
+	if (nt == (size_t)tau::wff_equiv) return "IFF";
+	if (nt == (size_t)tau::wff_xor) return "XOR";
+	return nullptr;
+}
+
+inline std::string dt12_esc(const std::string& s) {
+	std::string o;
+	for (char c : s) {
+		if (c == '"' || c == '\\') { o += '\\'; o += c; }
+		else if (c == '\n') o += "\\n";
+		else o += c;
+	}
+	return o;
+}
+
+template <NodeType node>
+static void dt12_bf(std::ostream& os, tref term) {
+	using tau = tree<node>;
+	const auto& b = tau::get(term);
+	if (!b.is(tau::bf) || b.children_size() != 1) {
+		os << "(? \"" << dt12_esc(b.to_str()) << "\")";
+		return;
+	}
+	if (is_child<node, tau::io_var>(b.first())) {
+		tref v = b.first();
+		const size_t tid = find_ba_type<node>(v);
+		os << "(v " << get_var_name<node>(v) << " "
+			<< get_io_var_shift<node>(v) << " "
+			<< (is_input_stream<node>(v) ? "i" : "o") << " "
+			<< pack_modular_width<node>(tid) << ")";
+		return;
+	}
+	const auto& op = tau::get(b.first());
+	const size_t nt = (size_t)op.value.nt;
+	if (nt == (size_t)tau::bf_t) { os << "(top)"; return; }
+	if (nt == (size_t)tau::bf_f) { os << "(bot)"; return; }
+	if (op.is_ba_constant()) {
+		const size_t tid = find_ba_type<node>(term);
+		auto c = pack_modular_value<node>(tid, term);
+		if (c) os << "(c " << *c << " " << pack_modular_width<node>(tid) << ")";
+		else os << "(? \"" << dt12_esc(b.to_str()) << "\")";
+		return;
+	}
+	const char* name = dt12_name<node>(nt);
+	if (!name) {
+		os << "(? \"" << dt12_esc(b.to_str()) << "\")";
+		return;
+	}
+	os << "(" << name;
+	if (nt == (size_t)tau::bf_cast)
+		os << " " << pack_modular_width<node>(find_ba_type<node>(term));
+	for (size_t i = 0; i < op.children_size(); ++i) {
+		tref c = op.child(i);
+		if (!tau::get(c).is(tau::bf)) continue;
+		os << " ";
+		dt12_bf<node>(os, c);
+	}
+	os << ")";
+}
+
+template <NodeType node>
+static void dt12_wff(std::ostream& os, tref f) {
+	using tau = tree<node>;
+	const auto& t = tau::get(f);
+	if (t.equals_T()) { os << "T"; return; }
+	if (t.equals_F()) { os << "F"; return; }
+	if (!t.has_child()) { os << "(? \"" << dt12_esc(t.to_str()) << "\")"; return; }
+	const auto& op = t[0];
+	const size_t nt = (size_t)op.value.nt;
+	const char* name = dt12_name<node>(nt);
+	if (!name) { os << "(? \"" << dt12_esc(t.to_str()) << "\")"; return; }
+	os << "(" << name;
+	const bool atom = name[0] >= 'a' && name[0] <= 'z';
+	// a chain of one connective is walked with a stack
+	if (!atom && (nt == (size_t)tau::wff_and || nt == (size_t)tau::wff_or)) {
+		std::vector<tref> todo;
+		for (size_t i = op.children_size(); i-- > 0; )
+			todo.push_back(op.child(i));
+		while (!todo.empty()) {
+			tref c = todo.back();
+			todo.pop_back();
+			const auto& ct = tau::get(c);
+			if (ct.has_child() && (size_t)ct[0].value.nt == nt) {
+				const auto& cop = ct[0];
+				for (size_t i = cop.children_size(); i-- > 0; )
+					todo.push_back(cop.child(i));
+				continue;
+			}
+			os << " ";
+			dt12_wff<node>(os, c);
+		}
+		os << ")";
+		return;
+	}
+	for (size_t i = 0; i < op.children_size(); ++i) {
+		os << " ";
+		if (atom) dt12_bf<node>(os, op.child(i));
+		else dt12_wff<node>(os, op.child(i));
+	}
+	os << ")";
+}
+
+template <NodeType node>
+static void dt12_dump_arena(const char* path, const data_arena<node>& a,
+	const std::vector<std::pair<tref, std::string>>& atoms)
+{
+	using tau = tree<node>;
+	std::ofstream o(path, std::ios::app);
+	o << "{\"init\": " << a.init << ", \"atoms\": [";
+	for (size_t k = 0; k < atoms.size(); ++k) {
+		std::ostringstream s;
+		dt12_wff<node>(s, atoms[k].first);
+		o << (k ? ", " : "") << "[\"" << dt12_esc(atoms[k].second)
+			<< "\", \"" << dt12_esc(s.str()) << "\"]";
+	}
+	o << "], \"v\": [";
+	for (size_t i = 0; i < a.v.size(); ++i) {
+		const auto& x = a.v[i];
+		o << (i ? ", " : "") << "{\"owner\": " << x.owner
+			<< ", \"prio\": " << x.priority << ", \"picks\": "
+			<< (x.picks == data_arena<node>::chooser::none ? 0
+				: x.picks == data_arena<node>::chooser::inputs ? 1 : 2)
+			<< ", \"e\": [";
+		for (size_t j = 0; j < x.edges.size(); ++j) {
+			std::ostringstream s;
+			dt12_wff<node>(s, x.edges[j].label);
+			o << (j ? ", " : "") << "[\"" << dt12_esc(s.str()) << "\", "
+				<< x.edges[j].dst << ", " << (x.edges[j].shift ? 1 : 0)
+				<< "]";
+		}
+		o << "]}";
+	}
+	o << "]}\n";
+	(void)sizeof(tau);
+}
+
 // Decides the realizability of `skeleton` over `atoms` on the data; over
 // formula regions only when `formulas` is set. With `strategy`, a won game
 // also gives the system's strategy there.
@@ -3860,6 +4039,8 @@ static result<data_game_verdict> solve_data_game_once(
 		if (r.report().has_error()) return r;
 		return r.with_value(data_game_verdict::undecided);
 	}
+	if (const char* p = getenv("DT12_ARENA")) dt12_dump_arena<node>(p, arena, atoms);
+	const auto dt12_t0 = std::chrono::steady_clock::now();
 	// ltl-timeout bounds the solving in tau as it bounds the ltlsynt child
 	std::optional<std::chrono::steady_clock::time_point> deadline;
 	if (const int seconds = ltl_timeout_sec(); seconds > 0)
@@ -3903,6 +4084,8 @@ static result<data_game_verdict> solve_data_game_once(
 		}
 		drops.append(std::move(codes.rep));
 	}
+	if (const char* p = getenv("DT12_ARENA")) { std::ofstream o(p, std::ios::app); o << "{\"codes\": \"" << (wins ? (*wins ? "sys" : "env") : "none") << "\", \"window\": " << (window ? 1 : 0) << ", \"ms\": " << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - dt12_t0).count() << "}\n"; }
+"; }
 	// codes the BDD cannot hold leave the game to the formulas, and those
 	// with quantifiers the normalizer leaves standing to a type whose owner
 	// decides them whole
