@@ -970,7 +970,7 @@ bool tree<node>::is_term() const { return is_term_nt(this->value.nt) || is(io_va
 template <NodeType node>
 bool tree<node>::is_input_variable() const {
 	auto x = tt(*this);
-	if (x.is(bf)) x = x | variable;
+	if (x.is_bf()) x = x | tt::op_of(variable);
 	if (x && x.is(variable)) x = x | io_var;
 	return x && x.is(io_var) && (x | tt::data) == 1;
 }
@@ -978,7 +978,7 @@ bool tree<node>::is_input_variable() const {
 template <NodeType node>
 bool tree<node>::is_output_variable() const {
 	auto x = tt(*this);
-	if (x.is(bf)) x = x | variable;
+	if (x.is_bf()) x = x | tt::op_of(variable);
 	if (x && x.is(variable)) x = x | io_var;
 	return x && x.is(io_var) && (x | tt::data) == 2;
 }
