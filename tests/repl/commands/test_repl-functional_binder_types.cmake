@@ -1,0 +1,60 @@
+#
+# fex / fall: the variable a functional quantifier binds is typed apart from
+# a free variable of the same name and from a variable another quantifier
+# binds. Each case gives the answer of the same command with the bound
+# variable renamed (`fex y:sbf y`), as renaming a bound variable never
+# changes an answer.
+#
+
+include(add_repl_test)
+
+# a free x and a bound x of different types
+add_repl_test(functional_binder_types-fex_beside_free_variable
+	"sat x:bv[1] = 0 && (fex x:sbf x) != 0" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-fex_beside_free_variable_in_cast
+	"sat (bv[1]) x:bv[1] = 0 && (fex x:sbf x) != 0" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-fall_beside_free_variable
+	"sat x:bv[1] = 0 && (fall x:sbf x) = 0" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-fall_beside_free_variable_normalized
+	"n (fall x:bv[8] x) = 0 && x:sbf = 0" "%1: x = 0[\r\n]")
+
+# the type of the bound x does not reach the free x, which is of type tau:
+# tau has elements strictly between 0 and 1
+add_repl_test(functional_binder_types-fex_types_no_free_variable_solve
+	"solve (fex x:sbf x) != 0 && x = 1" "x := \\{ T \\}:tau")
+add_repl_test(functional_binder_types-fex_types_no_free_variable_sat
+	"sat (fex x:bv[1] 0) = 0 && x != 0 && x != 1" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-fex_types_no_free_variable_valid
+	"valid (fex x:bv[1] 0) = 0 -> x = 0 || x = 1" "%1: F[\r\n]")
+add_repl_test(functional_binder_types-fall_types_no_free_variable_sat
+	"sat (fall x:bv[1] 0) = 0 && x != 0 && x != 1" "%1: T[\r\n]")
+
+# a variable of the same name that ex or all binds
+add_repl_test(functional_binder_types-fex_inside_ex_of_same_name
+	"sat ex x:bv[1] (x = 1 && (fex x:sbf x) != 0)" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-fall_inside_all_of_same_name
+	"sat all x:bv[1] (x = 1 || (fall x:sbf x) = 0)" "%1: T[\r\n]")
+
+# two functional quantifiers of one name and different types
+add_repl_test(functional_binder_types-two_fex_of_one_name
+	"sat (fex x:sbf x) != 0 && (fex x:bv[2] x) != 0" "%1: T[\r\n]")
+
+# a name the formula already uses (x1) stays the formula's variable
+add_repl_test(functional_binder_types-other_name_untouched
+	"sat x1:sbf = 0 && x:bv[1] = 0 && (fex x:sbf (x & x1)) != 0" "%1: F[\r\n]")
+
+# the result and the messages show the names as written
+add_repl_test(functional_binder_types-written_names_kept
+	"x:bv[1] = 0 && (fex x:sbf x) != 0" "%1: x = 0 && fex x x != 0[\r\n]")
+add_repl_test(functional_binder_types-message_names_written_variable
+	"sat (fex x:sbf x) & x:bv[1] = 0" "Incompatible type information in x"
+	NO_TRACE FAIL_REGEX "x[0-9]|%1:")
+
+# controls (the same answer before): one type for both, a type given later
+# in the formula, a free x and a bound x in one term
+add_repl_test(functional_binder_types-same_type_beside_free_variable
+	"sat x:sbf = 0 && (fex x:sbf x) != 0" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-type_given_later
+	"sat (fex x x) = y && y:sbf = 1" "%1: T[\r\n]")
+add_repl_test(functional_binder_types-free_and_bound_in_one_term
+	"sat x & (fex x:sbf x) = 0" "%1: T[\r\n]")
