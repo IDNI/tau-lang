@@ -190,7 +190,10 @@ tref widen_term(tref bf_node, size_t base_w, size_t W);
  * @return `atom` unchanged (same tref) when: its own BA type is not
  *   bv-family (nothing to elaborate); every side is ALREADY uniformly
  *   expressed at the atom's own current width and at least one leaf is
- *   pinned there by a `(bv[W])` cast over a strictly narrower operand
+ *   pinned there by a `(bv[W])` cast over a strictly narrower operand,
+ *   and `W` holds every value of every side exactly
+ *   (`bv_exact_value_bound`: the pass's own output always does, a user
+ *   atom of that shape may not, and is then widened as written)
  *   (`is_side_saturated_at` -- the idempotency guard for the
  *   extend-all-sides shapes: re-running `needed_width` on an
  *   already-widened comparison/interval/both-compound-equality atom would
