@@ -178,10 +178,11 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 	set(_unknown "the realizability of this specification is UNKNOWN")
 	# the formula reads an input: without one realizable answers as sat,
 	# which needs no ltlsynt
+	# only the watchdog kills the tool, and only its message names it
 	foreach(_cmd realizable unrealizable)
 		add_raw_repl_test(ltl_operators-timeout_${_cmd}_unknown
 			"TAU_SPOT_BIN=${_slow} PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-timeout 1. ${_cmd} F(o1[t]:bv[1] = i1[t]:bv[1])\""
-			"${_unknown}"
+			"the command was killed by the timeout watchdog \\(exit code=[0-9]+ timeout=1[^\n]*\nltlsynt produced no verdict, killed by the ltl-timeout watchdog [^\n]*${_unknown}"
 			FAIL_REGEX ": [TF]\n|synthesis backend failed" REQUIRES ltlsynt)
 	endforeach()
 	add_raw_repl_test(ltl_operators-timeout_run_unknown
