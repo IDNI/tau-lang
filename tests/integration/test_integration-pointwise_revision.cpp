@@ -549,6 +549,38 @@ TEST_CASE("pwr/false-update: u=F leaves spec unchanged") {
 	for (const auto& v : u->get_values()) CHECK( v == "F" );
 }
 
+// The fold stops at the user's limits. A time budget that has run out
+// before it starts lets it read no sample.
+TEST_CASE("pwr/history: the fold stops when the time budget has run out") {
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
+	size_t reads = 0;
+	time_budget_handled budget(std::chrono::seconds(0));
+	fold_run_history<node_t> fold(0, 2, 2, [&](tref, int_t) -> tref {
+		++reads;
+		return nullptr;
+	});
+	CHECK_FALSE( fold(fm) );
+	CHECK( reads == 0 );
+	CHECK( fold.failure.find("time budget") != std::string::npos );
+}
+
+// A memory budget reached while the fold reads the steps stops it at the
+// next step.
+TEST_CASE("pwr/history: the fold stops when the memory budget is reached") {
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
+	struct restore_cap {
+		size_t saved = tref_budget_param;
+		~restore_cap() { tref_budget_param = saved; }
+	} restore;
+	tref_budget_param = 0;
+	fold_run_history<node_t> fold(0, 2, 2, [](tref, int_t) -> tref {
+		tref_budget_param = 1;
+		return nullptr;
+	});
+	CHECK_FALSE( fold(fm) );
+	CHECK( fold.failure.find("memory budget") != std::string::npos );
+}
+
 // The number of disjuncts of @p f, its disjunctions flattened.
 size_t count_disjuncts(tref f) {
 	const auto& t = tau::get(f);

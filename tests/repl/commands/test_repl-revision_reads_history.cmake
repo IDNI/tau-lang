@@ -156,6 +156,16 @@ revision_reads_history(stream_new_to_run
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1"
 	"o2\\[[0-9]+\\] := 0|no update was performed")
 
+# A fixed position in an update counts from the step it takes effect at:
+# at step 4, i2[-3] is i2 at step 1, which is 1. The running specification
+# reads no step before the current one, so the interpreter's memory no longer
+# holds that row; the run's history does, and O (i2[-3] = 1) holds.
+revision_reads_history(once_reads_fixed_step_left_memory
+	"${_u} && ${_o1}" 5
+	"F.\\n0\\nF.\\n1\\nF.\\n0\\nG((o2[t]:bv[1] = 1) <-> O(i2[-3]:bv[1] = 1)).\\n0\\nF.\\n0\\n"
+	"Updated specification[^\n]*\n.*o2\\[4\\] := 1[\r\n]"
+	"no update was performed|UNKNOWN|o2\\[[0-3]\\] :=")
+
 # Control: a specification run from step 0 reads no step before it.
 add_multiline_repl_test(revision_reads_history-anchored_run_unchanged
 	"o2\\[0\\] := 0\n.*o2\\[1\\] := 1\n.*o2\\[2\\] := 1"

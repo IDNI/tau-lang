@@ -86,6 +86,31 @@ pwr_run(G_T "G(${_z})" "(${_one}) T (${_one2})" "${_o12_at_2}")
 pwr_run(G_GT_other_output "G(o2[t]:bv[1] = 0)" "G((${_one}) T (${_one}))"
 	"o1\\[2\\] := 1\n.*o2\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 0")
 
+# A pwr_unsat row passes only on the refusal and the play after it together.
+# A `;` in its pattern would split CTest's PASS_REGULAR_EXPRESSION into
+# alternatives, each enough alone: the refusal without the play after it, or
+# the play after another refusal. Each row is checked against both.
+foreach(_row H_H G_GH)
+	if(NOT TEST test_repl-pwr_matrix-${_row})
+		continue()
+	endif()
+	get_test_property(test_repl-pwr_matrix-${_row} PASS_REGULAR_EXPRESSION
+		_patterns)
+	set(_partial no)
+	foreach(_pattern IN LISTS _patterns)
+		foreach(_transcript IN ITEMS "the updated specification is unsat"
+			"another reason: no update was performed\no1[2] := 0\no1[3] := 0\no1[4] := 0")
+			if("${_transcript}" MATCHES "${_pattern}")
+				set(_partial yes)
+			endif()
+		endforeach()
+	endforeach()
+	add_test(NAME test_repl-pwr_matrix-${_row}-refusal_whole
+		COMMAND ${CMAKE_COMMAND} -E echo "accepts a partial refusal: ${_partial}")
+	set_tests_properties(test_repl-pwr_matrix-${_row}-refusal_whole PROPERTIES
+		PASS_REGULAR_EXPRESSION "accepts a partial refusal: no")
+endforeach()
+
 # The CTL* fragment: an A in the update is played as the LTL formula it
 # reduces to, a spec with an E gives way to a realizable update, and an E
 # update replaces the conflicting part, of a step-formula spec or of one
