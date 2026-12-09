@@ -1147,8 +1147,8 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    when its strategy wins against the data and UNKNOWN otherwise.
 6. The **data game** decides exactly. `ltlsynt --print-game-hoa` prints
    the parity game of the skeleton of (2), without any constraint the
-   later steps add (`--algo=acd`, or `--algo=sd` when ACD states the
-   condition in another form), and that game is played on the data: at every step the
+   later steps add (`--algo=acd`, or `--algo=ps`, then `--algo=ds`, when
+   ACD states the condition in another form), and that game is played on the data: at every step the
    environment picks the inputs after the history is fixed, the system
    then picks the outputs, and each atom of a move is read on those
    values. The winning regions are sets of histories (the last values of
@@ -1365,7 +1365,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
 | `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
-| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. Any other word is an error. |
+| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd`, `ps` and `ds`. `sd` is asked as `acd`, with a warning: with it, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas, and builds for them a game the environment wins. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
 | `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, the command ends with an internal error, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
@@ -4021,7 +4021,7 @@ over the variable:
 |     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
 |     --ltl-verify-strategy     | check each strategy against its formula, and ask the other constructions of ltlsynt when it does not satisfy it (default: false) |
 |     --ltl-simplification      | `ltlsynt --simplify`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat`; `none` means `no` (empty = the ltlsynt default) |
-|     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`; the data game tries it first (empty = the ltlsynt default) |
+|     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd` (`sd` is asked as `acd`); the data game tries it first (empty = the ltlsynt default) |
 |     --ltl-decompose           | `ltlsynt --decompose` of a verdict: `yes` or `no` (empty = the ltlsynt default) |
 |     --ltl-semantics           | read a temporal formula over infinite traces or over the finite traces of LTLf, whose end the system chooses: infinite or finite (default infinite) |
 |     --ltl-parameters          | read the uninterpreted constants of a program-set expression as values the program chooses once or as values the expression must admit every one of: existential or universal (default existential) |

@@ -23,7 +23,8 @@ namespace idni::tau_lang {
 /// How ltlsynt builds and simplifies a strategy. An empty field keeps the
 /// default of ltlsynt.
 struct synthesis_options {
-	/// `--algo=`: sd, ds, ps, lar, lar.old or acd.
+	/// `--algo=`: ds, ps, lar, lar.old or acd; sd is asked as acd, with a
+	/// warning (sd_not_asked_warning).
 	std::string algo;
 	/// `--decompose=`: yes or no.
 	std::string decompose;
@@ -99,7 +100,9 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// again with `--algo=acd`, then `--algo=ps`, then `--algo=ds`, and the
 /// first verdict is the answer, with a warning when the construction was
 /// asked for; when every construction gives up, the call is an internal
-/// error. Any other failure is not asked again.
+/// error. Any other failure is not asked again. `--algo=sd` is asked as
+/// `--algo=acd`, with a warning: Spot 2.16.3 answers UNREALIZABLE with it
+/// for some realizable formulas.
 ///
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty).
@@ -128,7 +131,8 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// the single, unsimplified arena over every proposition, with the exact
 /// letter language of the formula. A construction that gives up on the
 /// formula for want of acceptance sets is replaced as in `synthesize`, with
-/// a warning.
+/// a warning, and `sd` is asked as `acd`, as there: Spot 2.16.3 builds with
+/// it, for some realizable formulas, a game the environment wins.
 result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,

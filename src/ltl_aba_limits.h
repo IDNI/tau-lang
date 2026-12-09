@@ -287,8 +287,8 @@ inline std::string ltl_export_strategy_file_param;
 inline std::string ltl_simplification_param;
 
 /// `ltl-synth-algo`: the construction of `ltlsynt --algo=` for a verdict.
-/// The parity game of the data game tries it before acd and sd. Empty
-/// keeps the default of ltlsynt.
+/// The parity game of the data game tries it before acd, ps and ds. sd is
+/// asked as acd (sd_not_asked_warning). Empty keeps the default of ltlsynt.
 inline std::string ltl_synth_algo_param;
 
 /// `ltl-decompose`: `ltlsynt --decompose=` for a verdict, yes or no. The
