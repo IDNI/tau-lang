@@ -335,19 +335,25 @@ std::optional<inference_error> type_free_cast_operand_vars(tref& fm,
 		type_scoped_resolver<node>& resolver) {
 	using tau = tree<node>;
 	if (!tau::get(fm).find_top(is<node, tau::bf_cast>)) return std::nullopt;
-	// "v:" + variable name, "s:" + stream name, "c:" + constant name, ""
+	// "v:" + variable name, "s:" + stream name, "c:" + constant name, each
+	// followed by the member path (`x.a` and `x.b` are two symbols), ""
 	// for anything else
 	auto key_of = [](tref v) -> std::string {
 		tref head = tau::get(v).first();
 		if (!head) return {};
+		std::string path;
+		for (tref c : tau::get(v).get_children())
+			if (tau::get(c).is(tau::member_path))
+				for (tref m : tau::get(c).get_children())
+					path += "." + tau::get(m).get_string();
 		if (tau::get(head).is(tau::var_name))
-			return "v:" + tau::get(head).get_string();
+			return "v:" + tau::get(head).get_string() + path;
 		if (tau::get(head).is(tau::uconst_name))
-			return "c:" + tau::get(head).get_string();
+			return "c:" + tau::get(head).get_string() + path;
 		if (tau::get(head).is(tau::io_var)) {
 			tref vn = tau::get(head).first();
 			if (vn && tau::get(vn).is(tau::var_name))
-				return "s:" + tau::get(vn).get_string();
+				return "s:" + tau::get(vn).get_string() + path;
 		}
 		return {};
 	};
