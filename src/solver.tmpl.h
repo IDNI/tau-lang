@@ -47,19 +47,19 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 	// find a variable, say x, in the equality
 	LOG_TRACE << "find_solution/eq: " << LOG_FM(eq);
 	auto has_no_var = [](tref f) {
-		return !tau::get(f).find_top(is_child<node, tau::variable>);
+		return !tau::get(f).find_top(op_is<node, tau::variable>);
 	};
 
-	if (!(tt(eq) | tau::bf_eq).has_value()) {
+	if (!(tt(eq) | tt::op_of(tau::bf_eq)).has_value()) {
 		LOG_DEBUG << "Not an equation f = 0, no solution: " << LOG_FM(eq);
 		return r.with_value(std::nullopt);
 	}
 
-	tref f = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
+	tref f = tt(eq) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 
 	// FIXME convert vars to a set
 	if (trefs vars = tau::get(f)
-		.select_top(is_child<node, tau::variable>); vars.size())
+		.select_top(op_is<node, tau::variable>); vars.size())
 	{
 		// compute g(X) and h(X) from the equality by substituting x with 0 and 1
 		// with x <- h(Z)
@@ -125,7 +125,7 @@ result<std::optional<solution<node>>> find_solution(equality eq,
 template <NodeType node>
 trefs get_variables(equality eq) {
 	using tau = tree<node>;
-	return tau::get(eq).select_top(is_child<node, tau::variable>);
+	return tau::get(eq).select_top(op_is<node, tau::variable>);
 }
 
 /**
@@ -157,11 +157,11 @@ result<bool> var_free_holds(tref eq) {
 	result<bool> r;
 	TAU_TRY(tref v, bf_reduce_canonical<node>()(eq));
 	if (const auto& w = tau::get(v); w.is_wff()
-		&& (w.child_is(tau::bf_eq) || w.child_is(tau::bf_neq)))
+		&& (w.op_is(tau::bf_eq) || w.op_is(tau::bf_neq)))
 	{
 		use_hooks_guard<node> hooks_on(true);
-		const auto& c = w[0];
-		v = w.child_is(tau::bf_eq)
+		const auto& c = w.op_tree();
+		v = w.op_is(tau::bf_eq)
 			? tau::build_bf_eq(c.first(), c.second())
 			: tau::build_bf_neq(c.first(), c.second());
 	}
@@ -272,7 +272,7 @@ result<solution<node>> lgrs(equality eq) {
 	}
 	LOG_DEBUG << "Particular solution Z for LGRS (Theorem 1.8): "
 		<< LOG_VAL(s.value());
-	tref f = tt(eq) | tau::bf_eq | tau::bf | tt::ref;
+	tref f = tt(eq) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 	solution<node> phi;
 	for (auto [x_i, z_i] : s.value()) {
 		TAU_TRY(phi[x_i], bf_reduce_canonical<node>()(
@@ -320,7 +320,7 @@ struct minterm_iterator {
 	minterm_iterator(tref f) {
 		// FIXME convert vars to a set
 		if (trefs vars = tau::get(f)
-				.select_top(is_child<node, tau::variable>);
+				.select_top(op_is<node, tau::variable>);
 			vars.size())
 		{
 			// we start with the full bf...
@@ -531,7 +531,8 @@ struct minterm_inequality_system_iterator {
 		if (sys.empty()) { exhausted = true; return; }
 		// for each inequality in the system, we create a minterm range
 		for (tref neq : sys) {
-			tref f = tt(neq) | tau::bf_neq | tau::bf | tt::ref;
+			tref f = tt(neq) | tt::op_of(tau::bf_neq) | tt::bf_child
+				| tt::ref;
 			ranges.push_back(minterm_range<node>(f));
 		}
 		// we initialize the minterm iterators
@@ -648,7 +649,7 @@ tref get_constant(minterm m, size_t type_id) {
 	//auto cte = find_top(m, is_child_non_terminal<tau::ba_constant, node>);
 	//return cte ? cte.value() : _1<node>;
 	auto is_ba_constant = [](const auto& n) -> bool {
-		return is_child<node, tau::ba_constant>(n);
+		return op_is<node, tau::ba_constant>(n);
 	};
 	// FIXME convert vars to a set
 	trefs all_vs = tau::get(m).select_top(is_ba_constant);
@@ -664,9 +665,9 @@ subtree_set<node> get_exponent(tref n) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	auto is_bf_literal = [](tref n) -> bool {
-		return (tt(n) | tau::variable).has_value()
-			|| (tt(n) | tau::bf_neg | tau::bf | tau::variable)
-								.has_value();
+		return (tt(n) | tt::op_of(tau::variable)).has_value()
+			|| (tt(n) | tt::op_of(tau::bf_neg) | tt::bf_child
+				| tt::op_of(tau::variable)).has_value();
 	};
 	// FIXME convert vars to a set
 	trefs all_vs = tau::get(n).select_top(is_bf_literal);
@@ -762,7 +763,7 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 					// TODO (HIGH) replace call to tau_splitter with a
 					// node::ba::splitter call and maybe remove the corresponding
 					// tau_splitter method
-					TAU_TRY(tref sr, tau_splitter(tau::get(tt(d_cte) | tau::ba_constant | tt::ref)));
+					TAU_TRY(tref sr, tau_splitter(tau::get(tt(d_cte) | tt::op_of(tau::ba_constant) | tt::ref)));
 					s = sr;
 				}
 
@@ -853,7 +854,7 @@ result<std::optional<solution<node>>> solve_minterm_system(
 
 	for (tref neq : disjoint_minterms.value()) {
 		TAU_TRY(tref nf, bf_reduce_canonical<node>()(
-			tt(neq) | tau::bf_neq | tau::bf | tt::ref));
+			tt(neq) | tt::op_of(tau::bf_neq) | tt::bf_child | tt::ref));
 		if (tau::get(nf).equals_0()) continue;
 
 		tref cte = get_constant<node>(nf, options.type_id);
@@ -878,7 +879,7 @@ result<tref> atomless_coefficient_splitter(tref cte, const solver_options& optio
 	result<tref> r;
 	TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
 	if (tau::get(cte).equals_1()) return r.with_value(options.splitter_one);
-	TAU_TRY(tref sr, tau_splitter(tau::get(tt(cte) | tau::ba_constant | tt::ref)));
+	TAU_TRY(tref sr, tau_splitter(tau::get(tt(cte) | tt::op_of(tau::ba_constant) | tt::ref)));
 	return r.with_value(sr);
 }
 
@@ -894,7 +895,7 @@ result<tref> atomless_bad_splitter(tref cte) {
 	using tt = tau::traverser;
 	result<tref> r;
 	TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
-	TAU_TRY(tref sr, tau_splitter(tau::get(tt(cte) | tau::ba_constant | tt::ref), splitter_type::bad));
+	TAU_TRY(tref sr, tau_splitter(tau::get(tt(cte) | tt::op_of(tau::ba_constant) | tt::ref), splitter_type::bad));
 	return r.with_value(sr);
 }
 
@@ -905,8 +906,8 @@ size_t generated_constant_size(tref fm) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	size_t n = (size_t) node_count<node>(fm);
-	for (tref c : tau::get(fm).select_top(is_child<node, tau::ba_constant>)) {
-		tref ba_const = tt(c) | tau::ba_constant | tt::ref;
+	for (tref c : tau::get(fm).select_top(op_is<node, tau::ba_constant>)) {
+		tref ba_const = tt(c) | tt::op_of(tau::ba_constant) | tt::ref;
 		if (!ba_const || tau::get(ba_const).get_ba_constant_id() == 0)
 			continue;
 		std::visit([&n](const auto& x) {
@@ -964,10 +965,11 @@ result<std::optional<tref>> atomless_choose_value_ledger(
 			return r.with_value(std::nullopt); // not exclusion-shaped
 		if (tau::get(c0).equals_0() || tau::get(c0).equals_1())
 			continue; // var!=0 / var!=1 are free (nonzero+proper mint below)
-		if (options.ledger->is_committed(c0)) {
+		if (options.ledger->is_committed(tau::trim_right_sibling(c0))) {
 			// Monotone-scope check: structural only, no solver call --
 			// append-only committed history makes this trivially true.
-			DBG(if (auto gi = options.ledger->committed_generator(c0)) {
+			DBG(if (auto gi = options.ledger->committed_generator(
+					tau::trim_right_sibling(c0))) {
 				trefs current;
 				current.reserve(options.ledger->committed_index.size());
 				for (auto& [k, idx] : options.ledger->committed_index)
@@ -1075,9 +1077,12 @@ result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 {
 	using tau = tree<node>;
 	result<void> r;
+	tref key = tau::trim_right_sibling(value);
 	// the region already excludes a value committed before
-	if (ledger.is_committed(value)) return r.with_value();
-	ledger.register_committed(value);
+	if (ledger.is_committed(key)) return r.with_value();
+	ledger.register_committed(key);
+	// the key of a value with a right sibling is a node no caller pins
+	if (key != value) ledger.pin(tau::geth(key));
 	if (ledger.exhausted.contains(type)) return r.with_value();
 	auto fresh = ledger.fresh_regions.find(type);
 	tref region = fresh != ledger.fresh_regions.end()
@@ -1415,7 +1420,7 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 		if (tau::get(neq).equals_F()) return r.with_value(std::nullopt);
 		// A caller may hand this as verbatim `l != r`, not canonical
 		// `g != 0`: fold to g = l + r (XOR) unless r is already 0.
-		tref bf_neq_node = tt(neq) | tau::bf_neq | tt::ref;
+		tref bf_neq_node = tt(neq) | tt::op_of(tau::bf_neq) | tt::ref;
 		if (!bf_neq_node)
 			return r.with_error(code::invalid_argument,
 				"a row of an atomless inequality system is not a "
@@ -1442,7 +1447,7 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 		subtree_set<node> vs;
 		for (tref g : gs) {
 			trefs found = tau::get(g)
-				.select_top(is_child<node, tau::variable>);
+				.select_top(op_is<node, tau::variable>);
 			vs.insert(found.begin(), found.end());
 		}
 		vars.assign(vs.begin(), vs.end());
@@ -1745,7 +1750,7 @@ bool is_ordering_atom(tref n) {
 	using tau = tree<node>;
 	const auto& fm = tau::get(n);
 	if (!fm.is_wff()) return false;
-	auto op = fm[0].value.nt;
+	auto op = fm.op_tree().value.nt;
 	return op == tau::bf_lt || op == tau::bf_gt
 	    || op == tau::bf_lteq || op == tau::bf_gteq
 	    || op == tau::bf_nlt || op == tau::bf_ngt
@@ -1808,15 +1813,15 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// split among equalities and inequalities
 	equation_system<node> system;
 	for (tref eq : eqs) {
-		if (tau::get(eq).child_is(tau::bf_eq)) {
+		if (tau::get(eq).op_is(tau::bf_eq)) {
 			if (!system.first.has_value())
 				system.first = std::optional<equality>(eq);
 			else {
 				// squeeze the equalities
 				tref l = tt(system.first.value())
-					| tau::bf_eq | tau::bf | tt::ref;
+					| tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 				tref r = tt(eq)
-					| tau::bf_eq | tau::bf | tt::ref;
+					| tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 				system.first = build_bf_eq_0<node>(
 					(tau::get(l) | tau::get(r)).get());
 			}
@@ -1831,7 +1836,7 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	if (pack_type_is_non_aba_omcat<node>(options.type_id)) {
 		inequality_system<node> all(system.second);
 		for (tref eq : eqs)
-			if (tau::get(eq).child_is(tau::bf_eq)) all.insert(eq);
+			if (tau::get(eq).op_is(tau::bf_eq)) all.insert(eq);
 		LOG_DEBUG << "Non-ABA omega-categorical type, the owning BA's "
 			<< "point solver answers: " << LOG_VAL(all);
 		return omcat_solve_verified<node>(all, options);
@@ -1965,11 +1970,11 @@ template <NodeType node>
 bool is_negated_var_eq_zero(tref f) {
 	using tau = tree<node>;
 	const tau& t = tau::get(f);
-	if (!t.child_is(tau::bf_eq)) return false;
-	const tau& eq = t[0];
+	if (!t.op_is(tau::bf_eq)) return false;
+	const tau& eq = t.op_tree();
 	auto is_neg_of_lone_var = [](const tau& operand) {
-		return operand.child_is(tau::bf_neg)
-			&& operand[0][0].child_is(tau::variable);
+		return operand.op_is(tau::bf_neg)
+			&& operand.op_tree()[0].op_is(tau::variable);
 	};
 	return (is_neg_of_lone_var(eq[0]) && eq[1].equals_0())
 		|| (is_neg_of_lone_var(eq[1]) && eq[0].equals_0());
@@ -1984,7 +1989,7 @@ template <NodeType node>
 bool conjs_only_pure_equality(const subtree_set<node>& conjs) {
 	using tau = tree<node>;
 	for (tref conj : conjs) {
-		if (!tau::get(conj).child_is(tau::bf_eq)) return false;
+		if (!tau::get(conj).op_is(tau::bf_eq)) return false;
 		if (has_compound_term_ops<node>(conj)
 			&& !is_negated_var_eq_zero<node>(conj)) return false;
 	}
@@ -2158,7 +2163,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 				return !pack_type_is_non_aba_omcat<node>(type)
 					|| is_point_term<node>(type, term);
 			};
-			if (n_t[0].child_is(tau::variable)
+			if (n_t[0].op_is(tau::variable)
 				&& assignable(n_t.second()))
 			{
 				// First child is a single variable
@@ -2168,7 +2173,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 					assignment_check, var, term))
 					normalize_and_add_assignment<node>(
 						var_assignments, var, term);
-			} else if (n_t[1].child_is(tau::variable)
+			} else if (n_t[1].op_is(tau::variable)
 				&& assignable(n_t.first()))
 			{
 				// Second child is a single variable
@@ -2187,7 +2192,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		LOG_DEBUG << "Expression path: " << LOG_FM(path)
 			<< ", variable assignments read off: "
 			<< LOG_VAL(var_assignments);
-		path = rewriter::replace(path, var_assignments);
+		path = replace_uses<node>(path, var_assignments);
 		if (tau::get(path).equals_F()) {
 			LOG_DEBUG << "Path is F under its assignments, skipped";
 			continue;
@@ -2212,9 +2217,9 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 			{
 				const auto& t = tau::get(conj);
 				if (t.is_wff() && t.op_is(tau::wff_always))
-					conj = t[0].first();
+					conj = t.op_tree().first();
 				else if (t.is_wff() && t.op_is(tau::wff_sometimes))
-					conj = t[0].first();
+					conj = t.op_tree().first();
 			}
 			if (tau::get(conj).equals_T()) {
 				path_sat = true;
@@ -2291,19 +2296,17 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 						subtree_set<node> next;
 						for (tref conj : pending) {
 							tref c = read_off.empty() ? conj
-								: rewriter::replace<node>(conj, read_off);
+								: replace_uses<node>(conj, read_off);
 							const tau& tc = tau::get(c);
 							if (tc.equals_T()) { changed = true; continue; }
 							if (tc.equals_F()) { conflict = true; break; }
-							if (tc.child_is(tau::bf_eq)) {
-								const tau& eq = tc[0];
+							if (tc.op_is(tau::bf_eq)) {
+								const tau& eq = tc.op_tree();
 								tref l = eq[0].get(), r = eq[1].get();
-								const bool lv = tau::get(l).child_is(tau::variable);
-								const bool rv = tau::get(r).child_is(tau::variable);
-								const bool lc = tau::get(l).first()
-									&& tau::get(l)[0].is_ba_constant();
-								const bool rc = tau::get(r).first()
-									&& tau::get(r)[0].is_ba_constant();
+								const bool lv = tau::get(l).op_is(tau::variable);
+								const bool rv = tau::get(r).op_is(tau::variable);
+								const bool lc = tau::get(l).op_is(tau::ba_constant);
+								const bool rc = tau::get(r).op_is(tau::ba_constant);
 								if ((lv && rc) || (rv && lc)) {
 									read_off[lv ? l : r] = lv ? r : l;
 									changed = true;
@@ -2348,8 +2351,8 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 						if (!squeezed.has_value()) {
 							squeezed = conj;
 						} else {
-							tref l = tt(squeezed.value()) | tau::bf_eq | tau::bf | tt::ref;
-							tref r_bf = tt(conj)           | tau::bf_eq | tau::bf | tt::ref;
+							tref l = tt(squeezed.value()) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
+							tref r_bf = tt(conj)           | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 							squeezed = build_bf_eq_0<node>((tau::get(l) | tau::get(r_bf)).get());
 						}
 					}

@@ -181,10 +181,10 @@ result<tref> transform_io_var(tref io_var, int_t time_point) {
 	// is exactly why the unclassified case must be reported rather than
 	// defaulted -- it is otherwise a wrong answer nothing reports.
 	if (tau::get(io_var).is_input_variable())
-		return r.with_value(tau::trim(build_in_var_at_n<node>(
+		return r.with_value(tau::op(build_in_var_at_n<node>(
 			get_var_name_node<node>(io_var), time_point - shift, type)));
 	if (tau::get(io_var).is_output_variable())
-		return r.with_value(tau::trim(build_out_var_at_n<node>(
+		return r.with_value(tau::op(build_out_var_at_n<node>(
 			get_var_name_node<node>(io_var), time_point - shift, type)));
 	DBG(assert(false && "transform_io_var: io_var is neither input nor output");)
 	return r.with_error(code::internal_error,
@@ -224,7 +224,7 @@ tref quantify_streams_at(tref fm, const trefs& io_vars, int_t time_point,
 			get_var_name<node>(io_var), time_point })) continue;
 		size_t type = tau::get(io_var).get_ba_type();
 		tref name = get_var_name_node<node>(io_var);
-		tref var = tau::trim(outputs
+		tref var = tau::op(outputs
 			? build_out_var_at_n<node>(name, time_point, type)
 			: build_in_var_at_n<node>(name, time_point, type));
 		// Due to the way that phi/chi infinity are build, we do not
@@ -403,9 +403,9 @@ void warn_dead_time_constraints(tref fm, R& r) {
 						{{label::value, truncate_for_message(
 							TAU_TO_STR(ctn))}});
 	};
-	check(tau::get(fm).select_top(is_child<node, tau::wff_always>));
+	check(tau::get(fm).select_top(op_is<node, tau::wff_always>));
 	for (tref st : tau::get(fm).select_top(
-		is_child<node, tau::wff_sometimes>)) check({ st });
+		op_is<node, tau::wff_sometimes>)) check({ st });
 }
 
 /**
@@ -584,7 +584,7 @@ tref shift_state_io_vars(tref fm, int_t from, int_t delta) {
 		if (tp < from || changes.contains(v)) continue;
 		const size_t type = tau::get(v).get_ba_type();
 		tref name = get_var_name_node<node>(v);
-		changes.emplace(v, tau::trim(tau::get(v).is_input_variable()
+		changes.emplace(v, tau::op(tau::get(v).is_input_variable()
 			? build_in_var_at_n<node>(name, tp + delta, type)
 			: build_out_var_at_n<node>(name, tp + delta, type)));
 	}
@@ -1132,16 +1132,16 @@ tref transform_back_non_initials(tref fm, const int_t highest_init_cond) {
 			// The shift argument is a size_t; abs makes it non-negative here.
 			const size_t shift = static_cast<size_t>(abs(time_point - lookback));
 			transformed_var = tau::get(io_var).is_input_variable()
-				? tau::trim(build_in_var_at_t_minus<node>(
+				? tau::op(build_in_var_at_t_minus<node>(
 					get_var_name_node<node>(io_var), shift, type, "t"))
-				: tau::trim(build_out_var_at_t_minus<node>(
+				: tau::op(build_out_var_at_t_minus<node>(
 					get_var_name_node<node>(io_var), shift, type, "t"));
 		}
 		else
 			transformed_var = tau::get(io_var).is_input_variable()
-				? tau::trim(build_in_var_at_t<node>(
+				? tau::op(build_in_var_at_t<node>(
 					get_var_name_node<node>(io_var), type, "t"))
-				: tau::trim(build_out_var_at_t<node>(
+				: tau::op(build_out_var_at_t<node>(
 					get_var_name_node<node>(io_var), type, "t"));
 		changes.emplace(io_var, transformed_var);
 	}
@@ -1297,7 +1297,7 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 		std::stringstream ss; ss << "_f" << ctn_id++;
 		tref var = tau::build_var_name(ss.str());
 		size_t flag_type = get_ba_type_id<node>(bool_carrier_type<node>());
-		tref flag_iovar = tau::trim(
+		tref flag_iovar = tau::op(
 			build_out_var_at_t<node>(var, flag_type, ctnvar));
 
 		// The clause reads the flag at its own step, so the rule must reach
@@ -1305,7 +1305,7 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 		tref flag_rule1 = build_prev_flag_on_lookback<node>(
 						var, ctnvar, 1);
 		tref flag_rule2 = build_flag_on_lookback<node>(var, ctnvar, 1);
-		changes[ctn] = tau::trim(to_eq_1(tau::as_bf(flag_iovar)));
+		changes[ctn] = tau::op(to_eq_1(tau::as_bf(flag_iovar)));
 		// `k > t` is a "less" constraint: false once t reaches k
 		const bool greater = (ct() | tau::ctn_gt || ct() | tau::ctn_gteq)
 			!= ct[0][0].is(tau::num);
@@ -1392,17 +1392,17 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	DBG({ auto nbc = has_no_boolean_combs_of_models<node>(fm);
 		assert(nbc.has_value() && nbc.value()); })
 
-	if (tau::get(fm).child_is(tau::wff_always)) fm = tau::trim2(fm);
+	if (tau::get(fm).op_is(tau::wff_always)) fm = tau::trim(tau::op(fm));
 
 	// Each unrolled step of a U, R, W, S or T body puts that operator
 	// under a quantifier, where no implication is decided: the fixpoint
 	// search would unroll a growing formula up to max_fixpoint_steps.
 	if (tau::get(fm).find_top([](tref n) {
-		return is_child<node>(n, tau::wff_until)
-			|| is_child<node>(n, tau::wff_release)
-			|| is_child<node>(n, tau::wff_weak_until)
-			|| is_child<node>(n, tau::wff_since)
-			|| is_child<node>(n, tau::wff_trigger);
+		return op_is<node>(n, tau::wff_until)
+			|| op_is<node>(n, tau::wff_release)
+			|| op_is<node>(n, tau::wff_weak_until)
+			|| op_is<node>(n, tau::wff_since)
+			|| op_is<node>(n, tau::wff_trigger);
 	})) return r.with_error(code::unsupported_operation,
 		"an always-part with U, R, W, S or T has no step-by-step "
 		"continuation; only the LTL pipeline decides it",
@@ -1489,8 +1489,8 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	print_fixpoint_info(
 		"Temporal normalization of G specification reached fixpoint after "
 		+ std::to_string(steps) + " steps, yielding the result: ",
-		TAU_TO_STR(tau::get(result).child_is(tau::wff_always)
-			? tau::trim2(result) : result), output);
+		TAU_TO_STR(tau::get(result).op_is(tau::wff_always)
+			? tau::trim(tau::op(result)) : result), output);
 
 	LOG_TRACE << "always_to_unbounded_continuation/result: " << LOG_FM(result);
 	return r.with_value(result);
@@ -1547,13 +1547,13 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 	result<std::pair<tref, int_t>> r;
 	LOG_TRACE << "transform_to_eventual_variables/fm: " << LOG_FM(fm);
 	const auto& t = tau::get(fm);
-	trefs smt_fms = t.select_top(is_child<node, tau::wff_sometimes>);
+	trefs smt_fms = t.select_top(op_is<node, tau::wff_sometimes>);
 	if (smt_fms.empty()) return r.with_value(std::make_pair(fm, 0));
-	tref aw_fm = t.find_top(is_child<node, tau::wff_always>);
+	tref aw_fm = t.find_top(op_is<node, tau::wff_always>);
 
 	int_t max_st_lookback = get_max_shift<node>(
 		t.select_top_until(is_child<node, tau::io_var>,
-					is_child<node, tau::wff_always>));
+					op_is<node, tau::wff_always>));
 
 	int_t aw_lookback = 0;
 	trefs aw_io_vars;
@@ -1601,9 +1601,9 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		// transform `sometimes psi` to:
 		// (_eN[t-1] != 0 && _eN[t] == 0) -> psi (N is nth `sometimes`)
 		tref shifted_sometimes = (max_st_lookback==0 && aw_lookback==0)
-			? shift_io_vars_in_fm<node>(tau::trim2(smt_fms[n]),
+			? shift_io_vars_in_fm<node>(tau::trim(tau::op(smt_fms[n])),
 				st_io_vars, 1)
-			: shift_io_vars_in_fm<node>(tau::trim2(smt_fms[n]),
+			: shift_io_vars_in_fm<node>(tau::trim(tau::op(smt_fms[n])),
 				st_io_vars, (max_st_lookback - st_lookback)
 								+ aw_lookback);
 
@@ -1635,7 +1635,7 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 	tref res = tau::_T();
 	// Check if always part is present
 	if (aw_fm != nullptr) {
-		tref aw = tau::trim2(aw_fm);
+		tref aw = tau::trim(tau::op(aw_fm));
 		// Conjunct former always part and eventual variable assumptions
 		res = tau::build_wff_always(
 			tau::build_wff_and(aw, ev_assm));
@@ -1783,15 +1783,15 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 			{{ label::value, truncate_for_message(
 				TAU_TO_STR(ubd_aw_continuation)) }});
 	}
-	DBG(assert(is_child<node>(ev_var_flags, tau::wff_sometimes));)
+	DBG(assert(op_is<node>(ev_var_flags, tau::wff_sometimes));)
 
-	tref st_flags = tau::trim2(ev_var_flags);
-	tref aw = is_child<node>(ubd_aw_continuation, tau::wff_always)
-				? tau::trim2(ubd_aw_continuation)
+	tref st_flags = tau::trim(tau::op(ev_var_flags));
+	tref aw = op_is<node>(ubd_aw_continuation, tau::wff_always)
+				? tau::trim(tau::op(ubd_aw_continuation))
 				: ubd_aw_continuation;
 	tref ori_aw_ctn = original_aw != nullptr
-				? (is_child<node>(original_aw, tau::wff_always)
-					? tau::trim2(original_aw)
+				? (op_is<node>(original_aw, tau::wff_always)
+					? tau::trim(tau::op(original_aw))
 					: original_aw)
 				: tau::_T();
 
@@ -2031,11 +2031,11 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// `sometimes (always ...)` belongs to the LTL(ABA) pipeline.
 	{
 		auto is_aw_or_st = [](tref n) {
-			return is_child<node>(n, tau::wff_always)
-				|| is_child<node>(n, tau::wff_sometimes);
+			return op_is<node>(n, tau::wff_always)
+				|| op_is<node>(n, tau::wff_sometimes);
 		};
 		for (tref t : tau::get(fm).select_top(is_aw_or_st))
-			if (tau::get(tau::get(t)[0].first()).find_top(is_aw_or_st))
+			if (tau::get(tau::get(t).op_tree().first()).find_top(is_aw_or_st))
 				return r.with_error(code::unsupported_operation,
 					"a temporal operator nested in an always or "
 					"sometimes clause cannot be executed by the "
@@ -2064,7 +2064,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 #endif // TAU_CACHE
 	auto elim_aw = [](tref f) {
 		return tau::get(f)
-			.child_is(tau::wff_always) ? tau::trim2(f) : f;
+			.op_is(tau::wff_always) ? tau::trim(tau::op(f)) : f;
 	};
 	LOG_TRACE << "transform_to_execution/fm: " << LOG_FM(fm);
 
@@ -2074,9 +2074,9 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	// is unsatisfiable decides the whole clause. A clause left undecided
 	// here only means the joint search below decides.
 	if (trefs sts = tau::get(fm).select_top(
-		is_child<node, tau::wff_sometimes>); sts.size() >= 2)
+		op_is<node, tau::wff_sometimes>); sts.size() >= 2)
 	{
-		tref aw = tau::get(fm).find_top(is_child<node, tau::wff_always>);
+		tref aw = tau::get(fm).find_top(op_is<node, tau::wff_always>);
 		for (tref st : sts) {
 			auto single = transform_to_execution<node>(
 				aw ? tau::build_wff_and(aw, st) : st,
@@ -2100,7 +2100,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		}
 	}
 
-	tref aw_fm = tau::get(fm).find_top(is_child<node, tau::wff_always>);
+	tref aw_fm = tau::get(fm).find_top(op_is<node, tau::wff_always>);
 	// The always part asks nothing before its deepest lookback as written
 	// (README "Lookback initialization"); its unbounded continuation can
 	// read less far back, so the sometimes transformation is given this
@@ -2179,7 +2179,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		}
 	}
 	auto aw_after_ev = tau::get(ev_t.first)
-				.find_top(is_child<node, tau::wff_always>);
+				.find_top(op_is<node, tau::wff_always>);
 	// Both producers of ev_t above wrap their result in build_wff_always
 	// whenever they transformed anything (and the untransformed cases already
 	// returned), so this should not happen. If it ever does, returning the
@@ -2198,7 +2198,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		return r;
 	}
 	trefs st = tau::get(ev_t.first)
-				.select_top(is_child<node, tau::wff_sometimes>);
+				.select_top(op_is<node, tau::wff_sometimes>);
 	// transform_to_eventual_variables folds every sometimes clause into
 	// one flag-carrying clause, so at most one may survive here; a second
 	// one means a nested `sometimes` leaked through the fragment
@@ -2257,8 +2257,8 @@ result<tref> pin_written_warm_ups(tref fm) {
 		return build();
 	};
 	auto peel = [](tref n) {
-		while (tau::get(n).child_is(tau::wff_parenthesis))
-			n = tau::get(n)[0].first();
+		while (tau::get(n).op_is(tau::wff_parenthesis))
+			n = tau::get(n).op_tree().first();
 		return n;
 	};
 	auto is_temporal = [](tref n) {
@@ -2326,7 +2326,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 	// Rebuilds @p n with the children @p ch, or returns it unchanged.
 	auto rebuild = [&](tref n, const trefs& ch) {
 		const auto& t = tau::get(n);
-		const auto& op = t[0];
+		const auto& op = t.op_tree();
 		bool same = ch.size() == op.children_size();
 		for (size_t i = 0; same && i < ch.size(); ++i)
 			same = ch[i] == op.child(i);
@@ -2335,7 +2335,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 			return tau::as_wff(tau::get(op.value, ch)); });
 	};
 	auto with_body = [&](tref statement, size_t i, tref body) {
-		trefs ch = tau::get(statement)[0].get_children();
+		trefs ch = tau::get(statement).op_tree().get_children();
 		ch[i] = body;
 		return rebuild(statement, ch);
 	};
@@ -2345,7 +2345,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 		if (has_ref(s)) return s;
 		auto [deepest, k] = written(s);
 		if (k == 0 || kept_lookback(s) >= k) return s;
-		return with_body(s, i, pin_body(tau::get(s)[0].child(i),
+		return with_body(s, i, pin_body(tau::get(s).op_tree().child(i),
 			deepest, positive));
 	};
 	std::function<tref(tref, bool)> walk;
@@ -2355,9 +2355,9 @@ result<tref> pin_written_warm_ups(tref fm) {
 	auto group = [&](tref n, bool positive) -> tref {
 		trefs leaves;
 		std::function<void(tref)> collect = [&](tref x) {
-			if (const auto& t = tau::get(peel(x)); t.child_is(tau::wff_and)) {
-				collect(t[0].first());
-				collect(t[0].second());
+			if (const auto& t = tau::get(peel(x)); t.op_is(tau::wff_and)) {
+				collect(t.op_tree().first());
+				collect(t.op_tree().second());
 			} else leaves.push_back(x);
 		};
 		collect(n);
@@ -2366,10 +2366,10 @@ result<tref> pin_written_warm_ups(tref fm) {
 		for (tref leaf : leaves) {
 			tref s = peel(leaf);
 			const auto& t = tau::get(s);
-			if (!t.has_child()) continue;
-			const auto nt = t[0].value.nt;
-			const bool temporal_body = t[0].children_size() == 1
-				&& is_temporal(t[0].first());
+			if (!t.is_wff()) continue;
+			const auto nt = t.op_tree().value.nt;
+			const bool temporal_body = t.op_tree().children_size() == 1
+				&& is_temporal(t.op_tree().first());
 			tref res = leaf;
 			if (nt == tau::wff_always && !temporal_body) {
 				aw.push_back(s);
@@ -2388,7 +2388,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 			trefs bodies;
 			bool refs = false;
 			for (tref s : aw) {
-				bodies.push_back(tau::get(s)[0].first());
+				bodies.push_back(tau::get(s).op_tree().first());
 				refs = refs || has_ref(s);
 			}
 			tref merged = raw([&] { return tau::build_wff_and(bodies); });
@@ -2411,9 +2411,9 @@ result<tref> pin_written_warm_ups(tref fm) {
 		std::function<tref(tref)> apply = [&](tref x) -> tref {
 			if (auto it = repl.find(x); it != repl.end()) return it->second;
 			const auto& t = tau::get(x);
-			if (t.child_is(tau::wff_and) || t.child_is(tau::wff_parenthesis)) {
+			if (t.op_is(tau::wff_and) || t.op_is(tau::wff_parenthesis)) {
 				trefs ch;
-				for (tref c : t[0].get_children()) ch.push_back(apply(c));
+				for (tref c : t.op_tree().get_children()) ch.push_back(apply(c));
 				return rebuild(x, ch);
 			}
 			return x;
@@ -2425,7 +2425,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 	walk = [&](tref n, bool positive) -> tref {
 		const auto& t = tau::get(n);
 		if (failed || !t.is_wff()) return n;
-		const auto& op = t[0];
+		const auto& op = t.op_tree();
 		switch (op.value.nt) {
 		case tau::wff_parenthesis:
 			return rebuild(n, { walk(op.first(), positive) });
@@ -2456,7 +2456,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 		raw([&] { return tau::build_wff_always(fm); }), 0, true);
 	if (failed) return r;
 	if (!is_temporal(fm)) {
-		tref body = tau::get(res)[0].first();
+		tref body = tau::get(res).op_tree().first();
 		res = body == fm ? fm : body;
 	}
 	return r.with_value(res);
@@ -2514,9 +2514,9 @@ bool has_static_paths(tref fm) {
 		tref n = todo.back();
 		todo.pop_back();
 		const auto& t = tau::get(n);
-		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-			todo.push_back(t[0].first());
-			todo.push_back(t[0].second());
+		if (t.op_is(tau::wff_and) || t.op_is(tau::wff_or)) {
+			todo.push_back(t.op_tree().first());
+			todo.push_back(t.op_tree().second());
 		} else if (!is_child_quantifier<node>(n)
 			&& t.find_top(is<node, tau::wff_or>))
 			return false;
@@ -2539,12 +2539,12 @@ bool for_each_static_path(tref fm, const auto& f) {
 	auto negates = [&](tref a, tref b) {
 		const auto& x = tau::get(a);
 		const auto& y = tau::get(b);
-		if (x.child_is(tau::wff_neg)) return same(tau::trim2(a), b);
-		if (y.child_is(tau::wff_neg)) return same(tau::trim2(b), a);
+		if (x.op_is(tau::wff_neg)) return same(tau::trim(tau::op(a)), b);
+		if (y.op_is(tau::wff_neg)) return same(tau::trim(tau::op(b)), a);
 		auto eq_neq = [&](const tau& e, const tau& n) {
-			return e.child_is(tau::bf_eq) && n.child_is(tau::bf_neq)
-				&& same(e[0].first(), n[0].first())
-				&& same(e[0].second(), n[0].second());
+			return e.op_is(tau::bf_eq) && n.op_is(tau::bf_neq)
+				&& same(e.op_tree().first(), n.op_tree().first())
+				&& same(e.op_tree().second(), n.op_tree().second());
 		};
 		return eq_neq(x, y) || eq_neq(y, x);
 	};
@@ -2557,9 +2557,9 @@ bool for_each_static_path(tref fm, const auto& f) {
 	std::function<size_t(tref)> build = [&](tref g) -> size_t {
 		const auto& t = tau::get(g);
 		part p;
-		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-			p.kind = t.child_is(tau::wff_and) ? K_AND : K_OR;
-			for (tref c : t.child_is(tau::wff_and)
+		if (t.op_is(tau::wff_and) || t.op_is(tau::wff_or)) {
+			p.kind = t.op_is(tau::wff_and) ? K_AND : K_OR;
+			for (tref c : t.op_is(tau::wff_and)
 					? get_cnf_wff_clauses<node>(g)
 					: get_dnf_wff_clauses<node>(g))
 				p.sub.push_back(build(c));

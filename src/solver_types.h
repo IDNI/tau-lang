@@ -101,7 +101,8 @@ using minterm_system = subtree_set<node>;
 
 /**
  * @typedef solution
- * @brief A map of variables to the values (terms) assigned to them.
+ * @brief A map from the handle of a variable to the handle of the value (a
+ * term) assigned to it.
  */
 template<NodeType node>
 using solution = subtree_map<node, tref>;
@@ -174,7 +175,8 @@ struct fresh_element_ledger {
 	// distinct from `generators` (mostly the ladder's internal bookkeeping).
 	// A row's target found here needs no disjointness re-check (freeness);
 	// anything else does. Keyed on the tref bit pattern, not the tref
-	// itself (comparing unrelated pointers with < is UB).
+	// itself (comparing unrelated pointers with < is UB). A value is keyed
+	// without its right sibling: callers pass it through trim_right_sibling.
 	std::map<uintptr_t, size_t> committed_index;
 
 	// Marks value as ledger-expressed for the rest of this run, recording a

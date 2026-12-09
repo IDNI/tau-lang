@@ -166,7 +166,7 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
  * @param var_assignments In-out map sending each assigned variable to the
  * transitively closed set of variables its term reaches
  * (`subtree_map<node, subtree_set<node>>`); updated on success.
- * @param var Variable node (a bf) to assign.
+ * @param var The handle of the variable to assign.
  * @param term Term to assign to @p var.
  * @return `true` if the assignment was recorded.
  */
@@ -183,7 +183,7 @@ bool check_var_assignment(auto& var_assignments, tref var, tref term);
  * first.
  * @tparam node Tree node type.
  * @param var_assignments In-out map from variable to term.
- * @param var Variable node (a bf), not yet in @p var_assignments.
+ * @param var The handle of a variable not yet in @p var_assignments.
  * @param term Term to assign.
  */
 template <NodeType node>
