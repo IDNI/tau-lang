@@ -900,6 +900,33 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 
 	tref predicate = nullptr;
 	result<ret_t> r;
+
+	// The walk below replaces each operation by a fresh variable, and the
+	// caller constrains and quantifies that variable outside the atom. That
+	// is wrong for an operation under fex or fall. In `fex y (x + y)` the
+	// constraint reads y outside its binder, where y is free. In
+	// `fex y (y & (x + 1))` the fresh variable stays under the binder, and
+	// the steps after blasting split on it there. Both answered F for valid
+	// formulas. Such an atom is declined, so the formula is not blasted.
+	auto is_rewritten = [](tref n) {
+		switch (tau::get(n).get_type()) {
+			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
+			case tau::bf_div: case tau::bf_mod: case tau::bf_shl:
+			case tau::bf_shr: case tau::bf_min: case tau::bf_max:
+			case tau::bf_cast: return true;
+			default: return false;
+		}
+	};
+	auto binder_with_operation = [&is_rewritten](tref n) {
+		return is_functional_quantifier<node>(n)
+			&& tau::get(n).find_top(is_rewritten) != nullptr;
+	};
+	if (tau::get(term).find_top(binder_with_operation)) {
+		r.warning("bv predicate blasting: an operation under fex or "
+			"fall, declining to blast");
+		return r.with_value(ret_t{ nullptr, nullptr });
+	}
+
 	auto type_id = tau::get(term).get_ba_type();
 
 	// Traversal control only, set directly from each step's own outcome
