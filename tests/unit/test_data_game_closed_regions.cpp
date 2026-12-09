@@ -133,6 +133,8 @@ TEST_SUITE("data game: closed regions over one owner") {
 		REQUIRE(marker != types.end());
 		REQUIRE(types.contains("i1"));
 		CHECK(marker->second != types.at("i1"));
+		// bv says that it decides a formula over several of its types
+		CHECK(pack_type_decides_closed_across_types<node_t>(types.at("i1")));
 		CHECK(closed_decision_type<node_t>(s.atoms).has_value());
 		auto v = on_formula_regions(s);
 		REQUIRE(v.has_value());
