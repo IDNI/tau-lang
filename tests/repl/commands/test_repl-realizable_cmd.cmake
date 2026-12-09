@@ -1160,3 +1160,15 @@ add_multiline_repl_test(realizable_cmd-run_holds_the_constant_beside_fixed_steps
 	"o3\\[0\\] := 0.*o3\\[1\\] := 0.*o3\\[2\\] := 0.*o3\\[3\\] := 0"
 	STDIN "run 4 steps (always o2[1] = 1 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t-1] = 1 && o3[t]:sbf = <:c> && o3[0]:sbf = 0).\\nq\\nq\\n"
 	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)
+
+foreach(_cmd sat realizable)
+	add_repl_test(realizable_cmd-past_constant_from_step_zero_${_cmd}
+		"${_cmd} H([t = 0] && <:x>:sbf = 0)"
+		"%1: F[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%[0-9]+: T|UNKNOWN"
+		REQUIRES ltlsynt sbf)
+endforeach()
+add_multiline_repl_test(realizable_cmd-run_past_constant_from_step_zero
+	"not executable: it is unrealizable|Tau specification is unsat"
+	STDIN "run 2 steps H([t = 0] && <:x>:sbf = 0).\\nq\\nq\\n"
+	FAIL_REGEX "Execution step|:= |UNKNOWN" REQUIRES ltlsynt sbf)
