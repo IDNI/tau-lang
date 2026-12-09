@@ -159,10 +159,20 @@ def test_options():
 	assert verdict(tau.set_option("bv-defelim-max-atoms", "5")) == "5"
 	assert verdict(tau.set_option("bv-defelim-max-atoms", saved)) == saved
 
+# ltl-qe-max-vars is gone: no setter or getter, and no option of the name.
+def test_ltl_qe_max_vars_is_gone():
+	for name in ("set_ltl_qe_max_vars", "get_ltl_qe_max_vars"):
+		assert not hasattr(tau, name), name
+	refused = tau.set_option("ltl-qe-max-vars", "3")
+	assert not refused and refused.report.has_error, repr(refused)
+	assert not tau.get_option("ltl-qe-max-vars")
+	assert "ltl-qe-max-vars" not in tau.option_names()
+
 def main():
 	test_every_setter_takes_a_value()
 	test_tref_budget_refuses_a_call()
 	test_options()
+	test_ltl_qe_max_vars_is_gone()
 	print("Test passed!")
 
 if __name__ == "__main__":

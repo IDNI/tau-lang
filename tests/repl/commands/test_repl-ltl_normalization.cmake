@@ -36,12 +36,15 @@ add_repl_test(ltl_normalization-qe_max_vars_set_is_unknown
 add_repl_test(ltl_normalization-qe_max_vars_get_is_unknown
 	"get ltl-qe-max-vars" "Unknown option \\(name=ltl-qe-max-vars\\)"
 	NO_TRACE FAIL_REGEX "ltl-qe-max-vars: |%[0-9]+: ")
-add_repl_test(ltl_normalization-qe_max_vars_flag_is_unknown
-	"sat T" "Unknown option \\(name=--ltl-qe-max-vars\\)"
-	FLAGS --ltl-qe-max-vars 3 NO_TRACE FAIL_REGEX "%[0-9]+: ")
-add_repl_test(ltl_normalization-qe_max_vars_short_flag_is_unknown
-	"sat T" "Unknown option \\(name=-k\\)"
-	FLAGS -k 3 NO_TRACE FAIL_REGEX "%[0-9]+: ")
+# A refused flag ends tau with exit status 1 before any command runs.
+add_raw_repl_test(ltl_normalization-qe_max_vars_flag_is_unknown
+	"out=$(${TAU_RUN} --ltl-qe-max-vars 3 -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 [^\r\n]*Unknown option \\(name=--ltl-qe-max-vars\\)"
+	FAIL_REGEX "exit=[02-9]|%[0-9]+: ")
+add_raw_repl_test(ltl_normalization-qe_max_vars_short_flag_is_unknown
+	"out=$(${TAU_RUN} -k 3 -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 [^\r\n]*Unknown option \\(name=-k\\)"
+	FAIL_REGEX "exit=[02-9]|%[0-9]+: ")
 # Controls: the order chain o1 < o2 < o3 < 0 < 5 < o1 over three outputs is
 # refused, an output below two other outputs that differ is satisfiable, and
 # an until over one output is realizable.
