@@ -98,3 +98,16 @@ add_raw_repl_test(gr1-run_arbiter_mutual_exclusion
 # native verdicts are self-checked, without ltlsynt
 add_repl_test(gr1-self_check_plays_the_native_strategy "realizable ${_arb3}"
 	"\\[gr1\\] REALIZABLE.*self-check:" FAIL_REGEX "ltlsynt_calls" REQUIRES bv)
+
+# gen: the compiled program plays the same strategy, without Spot
+include(add_compile_test)
+set(_gr1_closed "(G (o1[t]:bv[1] = 1 -> o2[t-1]:bv[1] = 1)) && (G (F (o1[t]:bv[1] = 1))) && (G (F (o2[t]:bv[1] = 0)))")
+add_compile_run_test(gr1-compile_matches_run 6 "${_gr1_closed}.")
+add_raw_repl_test(gr1-compiled_program_without_spot
+	"d=$(mktemp -d) && echo '${_gr1_closed}' > $d/s.tau && ${TAU_RUN} compile $d/s.tau -o $d/prog > /dev/null && mkdir $d/no-spot && printf '\\n\\n\\n\\n\\n\\n' | env PATH=/usr/bin:/bin TAU_SPOT_BIN=$d/no-spot $d/prog; r=$?; rm -rf $d; exit $r"
+	"Execution step: 5" REQUIRES hostfs bv subprocess)
+if(TEST test_repl-gr1-compiled_program_without_spot)
+	set_tests_properties(test_repl-gr1-compiled_program_without_spot PROPERTIES
+		TIMEOUT 900)
+	tau_test_mark_compile(test_repl-gr1-compiled_program_without_spot)
+endif()
