@@ -89,6 +89,38 @@ result<size_t> bf_shl_shift_amount(const tree<node>& op) {
 	return r.with_value(0);
 }
 
+/**
+ * @internal
+ * @brief Tell whether the amount of a shift left is written as a literal.
+ *
+ * A literal is a typed bv constant, a typed top element, or the bottom
+ * element -- the amounts bf_shl_shift_amount reads, including those it
+ * reads as 0 because they are 0 or too large for `size_t`. A shift by a
+ * literal does not depend on the width it runs at: needed_width counts
+ * its growth, or, for an amount past `size_t`, the shift moves every bit
+ * out at any width the pass can choose. Any other amount (a variable, a
+ * term, an untyped constant) is not a literal.
+ *
+ * @tparam node Tree node type.
+ * @param op The `bf_shl` operator node (the child of its `bf` wrapper).
+ * @return `true` iff the amount is a literal.
+ * @endinternal
+ */
+template <NodeType node>
+bool bf_shl_amount_is_literal(const tree<node>& op) {
+	using tau = tree<node>;
+
+	const tau& amount = op[1][0];
+	if (amount.is(tau::bf_f)) return true;
+	const size_t type = amount.get_ba_type();
+	if (type == 0 || !is_bv_type_family<node>(type)) return false;
+	if (amount.is(tau::bf_t)) return true;
+	if (!amount.is_ba_constant()) return false;
+	const auto c = amount.get_ba_constant();
+	const bv* value = std::get_if<bv>(&c);
+	return value && value->isBitVectorValue();
+}
+
 template <NodeType node>
 result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 	using tau = tree<node>;
@@ -599,9 +631,10 @@ result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W) {
 		case tau::bf_mul:
 			return r.with_value(add(*l, *rhs));
 		case tau::bf_shl: {
-			TAU_TRY(size_t shift, bf_shl_shift_amount<node>(op));
 			// a variable amount: the shift runs at the width it is given
-			if (shift == 0) return r.with_value(std::nullopt);
+			if (!bf_shl_amount_is_literal<node>(op))
+				return r.with_value(std::nullopt);
+			TAU_TRY(size_t shift, bf_shl_shift_amount<node>(op));
 			return r.with_value(add(*l, shift));
 		}
 		case tau::bf_shr:
@@ -716,9 +749,10 @@ result<tref> widen_atom(tref atom) {
  * @endinternal
  */
 struct bv_width_dependence {
-	/// `a << v` for an amount with no known growth (a variable): it
+	/// `a << v` for an amount not written as a literal (a variable): it
 	/// executes at `W` and wraps there. Once `v` is replaced by a value it
-	/// is a shift by a literal, which grows by that value.
+	/// is a shift by a literal, which grows by that value
+	/// (`bf_shl_amount_is_literal`).
 	bool shift = false;
 	/// `a - b`, which wraps at `W` for `a < b`; `a / b`, all ones at `W`
 	/// for `b = 0`; a complement (`'`, `!&`, `!|`, `!^`) taken at `W`.
@@ -737,8 +771,7 @@ struct bv_width_dependence {
  *
  * @tparam node Tree node type.
  * @param bf_node A `bf` side of an atom, or a subterm of one.
- * @return What was found. Returns no value when the amount of a shift
- * cannot be read (`bf_shl_shift_amount`).
+ * @return What was found.
  * @endinternal
  */
 template <NodeType node>
@@ -756,8 +789,7 @@ result<bv_width_dependence> bv_width_dependence_of(tref bf_node) {
 	case tau::bf_cast:
 		return r.with_value(found);
 	case tau::bf_shl: {
-		TAU_TRY(size_t shift, bf_shl_shift_amount<node>(op));
-		found.shift = shift == 0;
+		found.shift = !bf_shl_amount_is_literal<node>(op);
 		break;
 	}
 	case tau::bf_sub:
@@ -831,8 +863,7 @@ result<bv_width_dependence> bv_width_dependence_of(tref bf_node) {
  * width above its own.
  * @return The atom with those sides under a cast, or @p atom itself (same
  * tref) when it is not bv-family, no side needs one, or some side holds a
- * subterm the pass does not see through. Returns no value when the amount
- * of a shift cannot be read.
+ * subterm the pass does not see through.
  * @endinternal
  */
 template <NodeType node>
