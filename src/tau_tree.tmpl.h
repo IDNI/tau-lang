@@ -410,6 +410,7 @@ result<tref> shift_forward_references(tref fm);
 #include "tau_tree_traverser.tmpl.h"
 #include "tau_tree_printers.tmpl.h"
 #include "tau_tree_queries.tmpl.h"
+#include "tau_tree_shape.tmpl.h"
 
 namespace idni::tau_lang {
 	// Forward declaration required by tau_tree_extractors.tmpl.h to handle BDD_ID

@@ -30,6 +30,7 @@
 #include "tau_string_hash.h"
 #include "tau_diagnostics.h"
 #include "tau_parser.generated.h"
+#include "tau_tree_shape.h"
 
 namespace idni::tau_lang {
 
@@ -298,6 +299,9 @@ struct
 	static htref geth(const tree& n);
 	/** @brief Number of interned tree nodes (size of `bintree<node>::M()`). */
 	static size_t m_size();
+	/** @brief Count the interned nodes, the `wff` and `bf` nodes among them
+	 * and their distinct first children. */
+	static tree_census census();
 	/**
 	 * @brief Empty every cache made with `create_cache` and drop what the
 	 * other gc callbacks index.

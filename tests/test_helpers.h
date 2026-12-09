@@ -881,4 +881,85 @@ REGISTER_LISTENER("tau_gc", 1, tau_test_gc_listener);
 
 #endif // IDNI_TAU_TESTS_GC_LISTENER_REGISTERED
 
+// ── per-test census of the interned nodes ─────────────────────────────────────
+// With TAU_TEST_CENSUS set to anything but 0, records `tau::census()` at the end
+// of each test case and writes the rows, at the end of the run, beside the
+// benchmark listener's file: TAU_BENCHMARK_FILE with `.census.json` in place of
+// `.json`.
+#if !defined(IDNI_TAU_TESTS_CENSUS_LISTENER_REGISTERED) && defined(DOCTEST_LIBRARY_INCLUDED)
+#define IDNI_TAU_TESTS_CENSUS_LISTENER_REGISTERED
+
+#include "test_env.h"
+
+struct tau_test_census_listener : doctest::IReporter {
+	struct row {
+		std::string suite, name;
+		idni::tau_lang::tree_census c;
+	};
+	bool on = false;
+	std::string file;
+	std::string suite, name;
+	std::vector<row> rows;
+
+	tau_test_census_listener(const doctest::ContextOptions&) {
+		// A constructor carries no report, so a failed read prints it.
+		auto e = test_env("TAU_TEST_CENSUS");
+		e.print_pending();
+		on = e.has_value() && e.value() && !e.value()->empty()
+			&& *e.value() != "0";
+		if (!on) return;
+		auto f = test_env("TAU_BENCHMARK_FILE");
+		f.print_pending();
+		file = f.has_value() && f.value() && !f.value()->empty()
+			? *f.value() : std::string("benchmark_timing.json");
+		if (file.ends_with(".json")) file.resize(file.size() - 5);
+		file += ".census.json";
+	}
+	void report_query(const doctest::QueryData&) override {}
+	void test_run_start() override {}
+	void test_run_end(const doctest::TestRunStats&) override {
+		if (!on) return;
+		std::ofstream out(file);
+		if (!out.is_open()) return;
+		auto escaped = [](const std::string& s) {
+			std::string r;
+			for (char ch : s) {
+				if (ch == '"' || ch == '\\') r += '\\';
+				if (ch == '\n') { r += "\\n"; continue; }
+				r += ch;
+			}
+			return r;
+		};
+		out << "{\n  \"census\": [\n";
+		for (size_t i = 0; i < rows.size(); ++i) {
+			const auto& r = rows[i];
+			out << "    {\"suite\": \"" << escaped(r.suite)
+				<< "\", \"name\": \"" << escaped(r.name)
+				<< "\", \"nodes\": " << r.c.nodes
+				<< ", \"wff\": " << r.c.wff
+				<< ", \"bf\": " << r.c.bf
+				<< ", \"under_wrapper\": " << r.c.under_wrapper << "}"
+				<< (i + 1 < rows.size() ? ",\n" : "\n");
+		}
+		out << "  ]\n}\n";
+	}
+	void test_case_start(const doctest::TestCaseData& tc) override {
+		suite = tc.m_test_suite;
+		name = tc.m_name;
+	}
+	void test_case_reenter(const doctest::TestCaseData&) override {}
+	void test_case_end(const doctest::CurrentTestCaseStats&) override {
+		if (on) rows.push_back({ suite, name, idni::tau_lang::tau::census() });
+	}
+	void test_case_exception(const doctest::TestCaseException&) override {}
+	void subcase_start(const doctest::SubcaseSignature&) override {}
+	void subcase_end() override {}
+	void log_assert(const doctest::AssertData&) override {}
+	void log_message(const doctest::MessageData&) override {}
+	void test_case_skipped(const doctest::TestCaseData&) override {}
+};
+REGISTER_LISTENER("tau_census", 1, tau_test_census_listener);
+
+#endif // IDNI_TAU_TESTS_CENSUS_LISTENER_REGISTERED
+
 #endif // __IDNI__TAU__TESTS__TEST_HELPERS_H__

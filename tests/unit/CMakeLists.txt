@@ -92,6 +92,7 @@ set(TESTS
 	tau_tree
 	tau_tree_from_parser
 	tau_tree_printers
+	tree_shape
 	traversal
 	union_find
 	union_find_with_sets
