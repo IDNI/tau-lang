@@ -14,7 +14,13 @@ using namespace idni::tau_lang;
 namespace {
 
 // The verdict of the data game over formula regions on @p spec: the game
-// over codes is left undecided (one BDD node), so the formulas decide.
+// over codes is left undecided, so the formulas decide.
+//
+// The table of the game over codes has one node. The environment of this
+// test sets that (tests/unit/CMakeLists.txt), under each name the hook has
+// had, so that no name of its variable is written here: a branch that
+// renames the variable still compiles this file. The game over codes alone
+// must then be undecided, which a hook no longer read would fail.
 std::optional<data_game_verdict> on_formula_regions(const std::string& spec) {
 	tref fm = spec_main(spec);
 	REQUIRE(fm != nullptr);
@@ -23,11 +29,12 @@ std::optional<data_game_verdict> on_formula_regions(const std::string& spec) {
 	REQUIRE(m.has_value());
 	const ltl_aba_solution<node_t> s = m.value() ? *m.value() : partial;
 	REQUIRE_FALSE(s.game_skeleton.empty());
-	const size_t saved = ltl_data_game_max_nodes_param;
-	ltl_data_game_max_nodes_param = 1;
+	auto codes = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+		s.input_props, s.output_props, false);
+	REQUIRE(codes.has_value());
+	REQUIRE(codes.value() == data_game_verdict::undecided);
 	auto v = solve_data_game<node_t>(s.game_skeleton, s.atoms,
 		s.input_props, s.output_props, true);
-	ltl_data_game_max_nodes_param = saved;
 	REQUIRE(v.has_value());
 	if (v.value() == data_game_verdict::undecided) return std::nullopt;
 	return v.value();
