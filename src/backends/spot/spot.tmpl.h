@@ -308,6 +308,19 @@ inline std::string give_up_warning(const std::string& asked,
 		+ " is that of " + construction_name(used);
 }
 
+// With --algo=sd, Spot 2.16.3 answers UNREALIZABLE for some realizable
+// formulas, and builds for them a game that the environment wins. Neither
+// answer carries a strategy to check, so synthesize and synthesize_game ask
+// acd where sd is asked, with this warning; @p what is the verdict or the
+// game. sd is still among the constructions of a strategy
+// (strategy_constructions), whose strategies are checked, and where an
+// UNREALIZABLE answer is a rejected candidate.
+inline std::string sd_not_asked_warning(const std::string& what) {
+	return "the construction --algo=sd is not used: Spot 2.16.3 answers "
+		"UNREALIZABLE with it for some realizable formulas, so the " + what
+		+ " is that of --algo=acd";
+}
+
 // The error of a call where every construction asked gave up on the
 // formula: @p asked first, then @p next.
 inline std::string all_gave_up_error(const std::string& asked,
@@ -585,6 +598,13 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	const std::vector<std::string>& outs, int timeout_sec,
 	const synthesis_options& opts)
 {
+	if (opts.algo == "sd") {
+		synthesis_options acd = opts;
+		acd.algo = "acd";
+		auto r = synthesize(formula, ins, outs, timeout_sec, acd);
+		r.warning(sd_not_asked_warning("verdict"));
+		return r;
+	}
 	result<synthesis_verdict> r;
 	// no verdict of an ltlsynt that answers some formulas wrongly
 	TAU_TRY_VOID(check_ltlsynt(timeout_sec));
@@ -773,6 +793,11 @@ inline result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& outs, int timeout_sec,
 	const std::string& algo)
 {
+	if (algo == "sd") {
+		auto r = synthesize_game(formula, ins, outs, timeout_sec, "acd");
+		r.warning(sd_not_asked_warning("game"));
+		return r;
+	}
 	auto game = synthesize_game_once(formula, ins, outs, timeout_sec, algo);
 	std::optional<std::string> why;
 	if (!game.has_value()) why = ltlsynt_give_up(game.report());

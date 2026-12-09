@@ -243,8 +243,9 @@ inline const option_set tau_core_option_set{ {
 		"ltlsynt --simplify: no, bisim, bwoa, sat, bisim-sat or "
 		"bwoa-sat; none means no (empty = the ltlsynt default)" },
 	{ "ltl-synth-algo", "ltl", std::string(),
-		"ltlsynt --algo of a verdict: sd, ds, ps, lar, lar.old or acd; "
-		"the data game tries it first (empty = the ltlsynt default)" },
+		"ltlsynt --algo of a verdict: ds, ps, lar, lar.old or acd (sd is "
+		"asked as acd); the data game tries it first (empty = the ltlsynt "
+		"default)" },
 	{ "ltl-decompose", "ltl", std::string(),
 		"ltlsynt --decompose of a verdict: yes or no "
 		"(empty = the ltlsynt default)" },
