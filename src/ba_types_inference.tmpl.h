@@ -302,6 +302,188 @@ std::optional<inference_error> unify_bound_vars_with_cast_operands(tref body,
 	return std::nullopt;
 }
 
+// A name that occurs in a cast operand is one symbol with its occurrences
+// outside casts: one name, one type in its scope. The operand is typed apart
+// from the atom around the cast (see unify_bound_vars_with_cast_operands),
+// so without this the operand and the rest of the formula typed the same
+// `x` differently (`(bv[1]) x:bv[1] = 0 && x = 1` was satisfiable), and an
+// operand read only the types met before it (`(bv[1]) x = 0 && x:bv[1] = 0`
+// failed, the other order did not). Before the traversal, every symbol that
+// occurs in a cast operand gets the type it has anywhere in its scope:
+// - an annotation of one of its occurrences, or
+// - the one type the other members of an atom it occurs in agree on
+//   (`x = 0:bv[1]`), the members of a cast operand inside that atom left
+//   out (a cast is a type boundary).
+// A symbol is found by lexical binding: a variable bound by a quantifier is
+// the binder's (its occurrences in the binder's scope), a variable of a
+// definition is that definition's (its formals and the other names of its
+// body), any other variable is free. An uninterpreted constant (`<:c>`) is
+// one symbol per name everywhere, and so is a stream (canonize drops the
+// offset).
+// A free variable or a stream or a constant is assigned its type in the
+// outermost scope of @p resolver. A bound variable or a variable of a
+// definition is annotated, at each of its occurrences that has no type, in
+// @p fm itself. A free variable whose name some quantifier also binds is
+// left alone: inference types a free variable and a `fall`/`fex` binder of
+// one name together, and leaves them to it.
+template <NodeType node>
+tref update_tref(tref n, size_t type);
+
+template <NodeType node>
+std::optional<inference_error> type_free_cast_operand_vars(tref& fm,
+		type_scoped_resolver<node>& resolver) {
+	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is<node, tau::bf_cast>)) return std::nullopt;
+	// "v:" + variable name, "s:" + stream name, "c:" + constant name, ""
+	// for anything else
+	auto key_of = [](tref v) -> std::string {
+		tref head = tau::get(v).first();
+		if (!head) return {};
+		if (tau::get(head).is(tau::var_name))
+			return "v:" + tau::get(head).get_string();
+		if (tau::get(head).is(tau::uconst_name))
+			return "c:" + tau::get(head).get_string();
+		if (tau::get(head).is(tau::io_var)) {
+			tref vn = tau::get(head).first();
+			if (vn && tau::get(vn).is(tau::var_name))
+				return "s:" + tau::get(vn).get_string();
+		}
+		return {};
+	};
+	auto usable = [](size_t ty) {
+		return ty && !is_untyped<node>(ty) && !type_needs_param<node>(ty);
+	};
+	// a symbol: its key and the scope that binds it (0: free or global)
+	using symbol = std::pair<std::string, size_t>;
+	// the names in scope, innermost last; a key "" with a scope marks the
+	// start of a definition, whose other names are its own
+	std::vector<symbol> env;
+	size_t scopes = 0;
+	auto symbol_of = [&](const std::string& key) -> symbol {
+		if (key.empty() || key[0] != 'v') return { key, 0 };
+		for (auto it = env.rbegin(); it != env.rend(); ++it) {
+			if (it->first == key) return *it;
+			if (it->first.empty()) return { key, it->second };
+		}
+		return { key, 0 };
+	};
+	std::map<symbol, std::set<size_t>> types;
+	std::map<symbol, tref> occurrence;
+	std::set<symbol> in_cast;
+	std::set<std::string> bound_anywhere;
+	// the leaves of an atom outside its casts
+	std::function<void(tref, trefs&, std::set<size_t>&)> atom_leaves =
+		[&](tref n, trefs& vars, std::set<size_t>& tys) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::offset)) return;
+			if (t.is(tau::bf_cast)) {
+				// the cast is a member of the atom through its target
+				// type; its operand is not
+				if (size_t ty = get_effective_ba_type<node>(n); usable(ty))
+					tys.insert(ty);
+				return;
+			}
+			if (t.is(tau::variable)) {
+				vars.push_back(n);
+				if (size_t ty = get_effective_ba_type<node>(n); usable(ty))
+					tys.insert(ty);
+				return;
+			}
+			if (t.is(tau::ba_constant) || t.is(tau::bf_t) || t.is(tau::bf_f)) {
+				if (size_t ty = get_effective_ba_type<node>(n); usable(ty))
+					tys.insert(ty);
+				return;
+			}
+			for (tref c : t.get_children()) atom_leaves(c, vars, tys);
+		};
+	// The symbols to annotate in the tree (bound or of a definition), with
+	// their type; filled between the two passes.
+	std::map<symbol, size_t> annotate;
+	// One pass over @p n: collects (annotating = false) or rebuilds with
+	// the symbols of `annotate` typed (true). Both passes number the scopes
+	// alike.
+	std::function<tref(tref, bool, bool)> walk =
+		[&](tref n, bool under_cast, bool annotating) -> tref
+	{
+		const auto& t = tau::get(n);
+		if (t.is(tau::offset)) return n;
+		size_t pushed = 0;
+		if (t.is(tau::rec_relation)) {
+			// a definition: its head's variables, and every other
+			// variable of its body, are its own
+			env.emplace_back(std::string(), ++scopes), ++pushed;
+		} else if (is_logical_or_functional_quant<node>(n)) {
+			if (std::string k = key_of(t.first()); !k.empty()) {
+				if (!annotating) bound_anywhere.insert(k);
+				env.emplace_back(k, ++scopes), ++pushed;
+			}
+		}
+		if (!annotating && !under_cast && is_atomic_fm<node>(n)) {
+			trefs vars;
+			std::set<size_t> tys;
+			atom_leaves(n, vars, tys);
+			if (tys.size() == 1)
+				for (tref v : vars)
+					if (std::string k = key_of(v); !k.empty())
+						types[symbol_of(k)].insert(*tys.begin());
+		}
+		tref out = n;
+		if (t.is(tau::variable)) {
+			const std::string k = key_of(n);
+			if (!k.empty()) {
+				const symbol s = symbol_of(k);
+				const size_t ty = get_effective_ba_type<node>(n);
+				if (!annotating) {
+					if (under_cast) in_cast.insert(s);
+					if (usable(ty)) types[s].insert(ty);
+					occurrence.try_emplace(s, n);
+				} else if (auto it = annotate.find(s);
+					it != annotate.end() && (!ty || is_untyped<node>(ty)))
+					out = update_tref<node>(n, it->second);
+			}
+		} else {
+			trefs ch;
+			bool changed = false;
+			for (tref c : t.get_children()) {
+				tref rc = walk(c, under_cast || t.is(tau::bf_cast),
+					annotating);
+				changed |= rc != c;
+				ch.push_back(rc);
+			}
+			if (changed) out = tau::get(t.value, ch);
+		}
+		env.resize(env.size() - pushed);
+		return out;
+	};
+	walk(fm, false, false);
+	for (const symbol& s : in_cast) {
+		auto it = types.find(s);
+		if (it == types.end() || it->second.empty()) continue;
+		const size_t ty = *it->second.begin();
+		if (s.second) {
+			// two types for one symbol
+			if (it->second.size() > 1)
+				return inference_error{ occurrence.at(s), ty,
+					*std::next(it->second.begin()) };
+			annotate.emplace(s, ty);
+			continue;
+		}
+		if (s.first[0] == 'v' && bound_anywhere.contains(s.first)) continue;
+		// each type in turn: a second one is a conflict
+		for (size_t t : it->second) {
+			auto assigned = resolver.assign(
+				canonize<node>(occurrence.at(s)), t);
+			if (auto err = std::get_if<inference_error>(&assigned))
+				return *err;
+		}
+	}
+	if (!annotate.empty()) {
+		scopes = 0;
+		fm = walk(fm, false, true);
+	}
+	return std::nullopt;
+}
+
 // Classifies a rec_relation as a function definition (true) or a
 // predicate definition (false). Functional when either side carries a
 // type or is a term, or when the body is a bare reference whose head
@@ -1386,6 +1568,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	subtree_map<node, tref> transformed;
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error>> error = std::nullopt;
+	if (auto e = type_free_cast_operand_vars<node>(n, resolver); e) {
+		error = e.value();
+		inference_error_message<node>(error.value(), options.diagnostics);
+	}
 
 	// We gather info about types and scopes while entering nodes
 	auto on_enter = [&](tref n, tref parent) {
@@ -1920,6 +2106,26 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 								known.try_emplace(v, t);
 						subtree_map<node, tref> retyped;
 						tref untyped_leaf = nullptr;
+						// An operand is a term of one type: a 0, 1 or
+						// constant with no annotation takes the type its
+						// other leaves agree on (`(bv[2]) (x:bv[1] * 0)`).
+						size_t operand_type = 0;
+						bool operand_types_agree = true;
+						for (tref v : tau::get(updated).select_all_until(
+								is<node>({tau::variable, tau::ba_constant,
+									tau::bf_t, tau::bf_f}),
+								is<node>({tau::offset, tau::bf_cast}))) {
+							size_t ty = tau::get(v).get_ba_type();
+							if (!ty && tau::get(v).is(tau::variable))
+								if (auto it = known.find(canonize<node>(v));
+									it != known.end()) ty = it->second;
+							if (!ty || is_untyped<node>(ty)
+								|| type_needs_param<node>(ty)) continue;
+							if (operand_type && operand_type != ty)
+								operand_types_agree = false;
+							operand_type = ty;
+						}
+						if (!operand_types_agree) operand_type = 0;
 						// offsets (`i1[t]`) hold untyped index variables
 						// that are not terms: never descend into them
 						auto untyped_leaves = tau::get(updated).select_all_until(
@@ -1938,6 +2144,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 										update_tref<node>(x, it->second));
 									continue;
 								}
+							}
+							if (operand_type && (tau::get(x).is(tau::bf_t)
+									|| tau::get(x).is(tau::bf_f))
+								&& !get_effective_ba_type<node>(x))
+							{
+								retyped.insert_or_assign(x,
+									update_tref<node>(x, operand_type));
+								continue;
 							}
 							// Only a leaf whose own annotation needs a param
 							// (`x:bv`, `{ 5 }:bv`) may borrow it; an
