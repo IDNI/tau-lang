@@ -13,7 +13,6 @@
 #define __IDNI__TAU__BACKENDS__SPOT_H__
 
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "spawn_capture.h"
@@ -47,6 +46,10 @@ struct synthesis_options {
 	/// the call is an error. Not applied with `aiger` or `verify`, where
 	/// ltlsynt checks for itself.
 	bool check = false;
+	/// `--unobservable-ins=`: inputs the strategy does not see. It reads the
+	/// other inputs only and must win whatever values these take. Only the
+	/// names listed here are hidden, whatever the names of the inputs.
+	std::vector<std::string> unobservable_ins = {};
 };
 
 /// Verdict of an `ltlsynt` synthesis call. `hoa` is non-empty only when
@@ -55,17 +58,6 @@ struct synthesis_verdict {
 	bool realizable;
 	std::string hoa;
 };
-
-/// The prefix of an input proposition the system does not see: an input
-/// named so goes to ltlsynt as `--unobservable-ins=`, so a strategy reads
-/// the other inputs only and must win whatever value the hidden one takes.
-inline constexpr std::string_view unobservable_input_prefix = "__hidden_";
-
-/// Whether the input proposition @p name is one the system does not see.
-inline bool is_unobservable_input(std::string_view name) {
-	return name.substr(0, unobservable_input_prefix.size())
-		== unobservable_input_prefix;
-}
 
 /// Whether every run of the strategy @p hoa satisfies @p formula, both in
 /// Spot's syntax. For `A -> (C1 & ... & Cm)` no run may satisfy `A & !Ci`
@@ -112,10 +104,11 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 ///
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty); those
-/// with unobservable_input_prefix go as `--unobservable-ins=`.
+/// of `opts.unobservable_ins` go as `--unobservable-ins=` instead.
 /// @param outs Output proposition names (`--outs=`, omitted when empty).
-/// When the two lists exceed a command line, only the shorter goes; when
-/// even that one does, ltlsynt is not started and the result is an error.
+/// When the lists exceed a command line, the longer of `--ins=` and
+/// `--outs=` is left out; when even then they do, ltlsynt is not started
+/// and the result is an error.
 /// @param timeout_sec Watchdog limit in seconds; `<= 0` disables it.
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
 /// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
@@ -136,11 +129,14 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// passed as `--algo=`. The game is printed with `--polarity=no`,
 /// `--decompose=no`, `--global-equivalence=no` and `--bypass=no`, so it is
 /// the single, unsimplified arena over every proposition, with the exact
-/// letter language of the formula.
+/// letter language of the formula. The inputs of @p unobservable_ins go as
+/// `--unobservable-ins=`, as in `synthesize`; the printed game leaves them
+/// out.
 result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
-	const std::string& algo = {});
+	const std::string& algo = {},
+	const std::vector<std::string>& unobservable_ins = {});
 
 /// Run `autfilt --dot` on HOA text (written to a temporary file) and return
 /// the rendered dot text; an error when autfilt is missing, times out

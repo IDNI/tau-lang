@@ -479,7 +479,7 @@ TEST_SUITE("ltlsynt proposition lists") {
 		std::vector<std::string> all = ins;
 		all.insert(all.end(), hidden.begin(), hidden.end());
 		std::vector<std::string> argv;
-		auto r = add_ltlsynt_propositions(argv, all, outs);
+		auto r = add_ltlsynt_propositions(argv, all, outs, hidden);
 		REQUIRE(r.has_value());
 		std::string o = "--outs=", u = "--unobservable-ins=";
 		for (size_t i = 0; i < outs.size(); ++i)
@@ -501,6 +501,17 @@ TEST_SUITE("ltlsynt proposition lists") {
 			{ "o0" }, 60);
 		REQUIRE(v.has_value());
 		CHECK(v.value().realizable);
+		// named in unobservable_ins, an input is hidden: o0 cannot copy it
+		argv.clear();
+		REQUIRE(add_ltlsynt_propositions(argv, { "h", "i0" }, { "o0" },
+			{ "h" }).has_value());
+		CHECK(argv == std::vector<std::string>{ "--ins=i0", "--outs=o0",
+			"--unobservable-ins=h" });
+		synthesis_options hidden;
+		hidden.unobservable_ins = { "h" };
+		auto u = synthesize("G(o0 <-> h)", { "h" }, { "o0" }, 60, hidden);
+		REQUIRE(u.has_value());
+		CHECK_FALSE(u.value().realizable);
 	}
 }
 
