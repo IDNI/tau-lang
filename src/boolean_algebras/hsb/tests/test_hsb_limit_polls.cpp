@@ -61,6 +61,19 @@ TEST_SUITE("hsb: the limits reach the normalization") {
 		}) == limit_kind::time );
 	}
 
+	// The DNF of a disjunction walks both sides and appends a clause per
+	// halfspace, with no product, no solver call and no node of Tau: the
+	// walk itself must poll. Its first poll is the check here.
+	TEST_CASE("the DNF of a disjunction ends at the time limit") {
+		const hsb x = make_hs({ 1.0, 1.0 }, -1.0)
+			| make_hs({ 1.0, -1.0 }, 2.0);
+		std::vector<std::vector<tref>> clauses;
+		CHECK(past_the_time_limit([&] {
+			limits_countdown = 1;
+			(void) idni::tau_lang::detail::to_dnf(x.root_ref(), clauses);
+		}) == limit_kind::time);
+	}
+
 	TEST_CASE("a feasibility check ends at the time limit") {
 		const hsb x = crossing_strips();
 		CHECK( past_the_time_limit([&] {
