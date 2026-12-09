@@ -53,11 +53,8 @@ struct boole_atom_analysis {
  *
  * Returns `general` for anything that is not a `bf_eq`-headed atomic formula,
  * so `bf_lt`/`bf_lteq` pivots fall straight through to the existing recursion.
- * Substitution is done with `replace_if(..., while_is_boolean_operation)` so
- * that non-Boolean sub-terms are left alone. The predicate must accept a
- * `tau::bf` node: `replace_if` forwards it as the traversal's `visit_subtree`,
- * and the root here is a `tau::bf`, so a predicate rejecting it (such as
- * `is_boolean_operation`) would return both cofactors equal to the input.
+ * Substitution is done with `replace_boolean` so that non-Boolean sub-terms
+ * are left alone.
  *
  * The caller must have established that @p var is an *active* (non-`skip`)
  * block variable and that `skip(atm)` is false: this function performs
@@ -65,8 +62,8 @@ struct boole_atom_analysis {
  * @tparam node Tree node type.
  * @param atm Pivot atomic formula.
  * @param var Variable to cofactor on, in the raw form block variables carry
- *        (i.e. `tau::trim2` of the quantifier node); its right sibling is
- *        trimmed and it is wrapped in a `bf` internally.
+ *        (the variable the quantifier node binds); its right sibling is
+ *        trimmed and it is made a term with `tau::as_bf` internally.
  * @return The verdict and, when @p atm is a `bf_eq`, the two path-simplified
  *         cofactors (both null and `general` otherwise).
  * @endinternal

@@ -54,8 +54,8 @@ template <NodeType node>
 bool is_squeezable_conjunct(tref conj) {
 	using tau = tree<node>;
 	const tau& c = tau::get(conj);
-	return c.child_is(tau::bf_eq)
-		|| (c.child_is(tau::wff_neg) && c[0][0].child_is(tau::bf_eq));
+	return c.op_is(tau::bf_eq)
+		|| (c.op_is(tau::wff_neg) && c.op_tree()[0].op_is(tau::bf_eq));
 }
 
 /** @internal @copydoc eliminate_block_over_clause @endinternal */
@@ -657,11 +657,11 @@ result<tref> eliminate_block_over_clause(tref clause, const trefs& block,
 	trefs pos, neg;
 	for (tref conj : get_cnf_wff_clauses<node>(scoped)) {
 		const tau& c = tau::get(conj);
-		if (c.child_is(tau::bf_eq))
-			pos.push_back(tau::trim2(norm_equation<node>(conj)));
-		else if (c.child_is(tau::wff_neg) && c[0][0].child_is(tau::bf_eq))
-			neg.push_back(tau::trim2(
-				norm_equation<node>(c.trim2())));
+		if (c.op_is(tau::bf_eq))
+			pos.push_back(tau::trim(tau::op(norm_equation<node>(conj))));
+		else if (c.op_is(tau::wff_neg) && c.op_tree()[0].op_is(tau::bf_eq))
+			neg.push_back(tau::trim(tau::op(
+				norm_equation<node>(c.op_tree().trim()))));
 		else
 			// The partition above reserved every unrecognised shape,
 			// and the substitution loop only ever removes conjuncts.

@@ -7,26 +7,20 @@ template<NodeType node>
 boole_atom_analysis<node> analyze_boole_atom(tref atm, tref var) {
 	using tau = tree<node>;
 	boole_atom_analysis<node> r;
-	if (!tau::get(atm)[0].is(tau::bf_eq)) return r;
+	if (!tau::get(atm).op_tree().is(tau::bf_eq)) return r;
 
-	// The variable is wrapped in a bf node, and the predicate is
-	// while_is_boolean_operation because it accepts the tau::bf
-	// substitution root (see the note on the declaration).
-	//
 	// trim_right_sibling first: the variable taken off a quantifier node
 	// still carries the scope as its right sibling. tau::as_bf(...)
 	// re-parents it and so would drop the sibling anyway, but trimming here
 	// keeps the intent explicit and independent of get_raw's behaviour.
 	const tref bf_var = tau::as_bf(tau::trim_right_sibling(var));
 	const size_t vt = find_ba_type<node>(bf_var);
-	tref func = tau::trim2(norm_equation<node>(atm));
+	tref func = tau::trim(tau::op(norm_equation<node>(atm)));
 	func = apply_xor_def<node>(func);
 	tref f0 = syntactic_path_simplification<node>(
-		rewriter::replace_if<node>(func, bf_var, tau::_0(vt),
-			while_is_boolean_operation<node>));
+		replace_boolean<node>(func, bf_var, tau::_0(vt)));
 	tref f1 = syntactic_path_simplification<node>(
-		rewriter::replace_if<node>(func, bf_var, tau::_1(vt),
-			while_is_boolean_operation<node>));
+		replace_boolean<node>(func, bf_var, tau::_1(vt)));
 	r.cofactor_0 = f0;
 	r.cofactor_1 = f1;
 

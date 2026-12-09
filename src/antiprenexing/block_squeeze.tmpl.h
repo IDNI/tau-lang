@@ -7,15 +7,15 @@ template<NodeType node>
 tref distribute_block_over_atoms(tref formula, const trefs& block) {
 	using tau = tree<node>;
 	const tau& t = tau::get(formula);
-	if (t.child_is(tau::wff_and))
+	if (t.op_is(tau::wff_and))
 		return tau::build_wff_and(
-			distribute_block_over_atoms<node>(t[0].first(), block),
-			distribute_block_over_atoms<node>(t[0].second(), block));
-	if (t.child_is(tau::wff_or))
+			distribute_block_over_atoms<node>(t.op_tree().first(), block),
+			distribute_block_over_atoms<node>(t.op_tree().second(), block));
+	if (t.op_is(tau::wff_or))
 		return tau::build_wff_or(
-			distribute_block_over_atoms<node>(t[0].first(), block),
-			distribute_block_over_atoms<node>(t[0].second(), block));
-	if (t.child_is(tau::wff_t) || t.child_is(tau::wff_f)) return formula;
+			distribute_block_over_atoms<node>(t.op_tree().first(), block),
+			distribute_block_over_atoms<node>(t.op_tree().second(), block));
+	if (t.op_is(tau::wff_t) || t.op_is(tau::wff_f)) return formula;
 	// An atom. Only give it a binder if a block variable actually occurs
 	// in it -- a vacuous binder is sound but pure noise downstream.
 	const trefs& vars = get_free_vars<node>(formula);
@@ -33,10 +33,10 @@ template<NodeType node>
 std::optional<trefs> squeeze_positive_disjuncts(tref formula, size_t ba_type) {
 	using tau = tree<node>;
 	const tau& t = tau::get(formula);
-	if (t.child_is(tau::wff_or)) {
-		auto l = squeeze_positive_disjuncts<node>(t[0].first(), ba_type);
+	if (t.op_is(tau::wff_or)) {
+		auto l = squeeze_positive_disjuncts<node>(t.op_tree().first(), ba_type);
 		if (!l) return std::nullopt;
-		auto r = squeeze_positive_disjuncts<node>(t[0].second(), ba_type);
+		auto r = squeeze_positive_disjuncts<node>(t.op_tree().second(), ba_type);
 		if (!r) return std::nullopt;
 		if (block_squeeze_cap
 			&& l->size() + r->size() > block_squeeze_cap)
@@ -44,10 +44,10 @@ std::optional<trefs> squeeze_positive_disjuncts(tref formula, size_t ba_type) {
 		l->insert(l->end(), r->begin(), r->end());
 		return l;
 	}
-	if (t.child_is(tau::wff_and)) {
-		auto l = squeeze_positive_disjuncts<node>(t[0].first(), ba_type);
+	if (t.op_is(tau::wff_and)) {
+		auto l = squeeze_positive_disjuncts<node>(t.op_tree().first(), ba_type);
 		if (!l) return std::nullopt;
-		auto r = squeeze_positive_disjuncts<node>(t[0].second(), ba_type);
+		auto r = squeeze_positive_disjuncts<node>(t.op_tree().second(), ba_type);
 		if (!r) return std::nullopt;
 		if (block_squeeze_cap
 			&& l->size() * r->size() > block_squeeze_cap)
@@ -59,10 +59,10 @@ std::optional<trefs> squeeze_positive_disjuncts(tref formula, size_t ba_type) {
 		return out;
 	}
 	// T is `0 = 0`; F is the empty disjunction.
-	if (t.child_is(tau::wff_t)) return trefs{ tau::_0(ba_type) };
-	if (t.child_is(tau::wff_f)) return trefs{};
-	if (t.child_is(tau::bf_eq))
-		return trefs{ tau::trim2(norm_equation<node>(formula)) };
+	if (t.op_is(tau::wff_t)) return trefs{ tau::_0(ba_type) };
+	if (t.op_is(tau::wff_f)) return trefs{};
+	if (t.op_is(tau::bf_eq))
+		return trefs{ tau::trim(tau::op(norm_equation<node>(formula))) };
 	return std::nullopt;
 }
 

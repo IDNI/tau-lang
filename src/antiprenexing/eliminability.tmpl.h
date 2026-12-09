@@ -122,8 +122,8 @@ namespace detail {
  * `block_atom_profile::all_negated` and in `eliminate_block_over_clause`'s two
  * squeezes.
  *
- * An atom is a `wff` (a formula), not a term -- its own `get_ba_type()` is the
- * untyped/default id, so `pack_type_has_arith_ops<node>(m.get_ba_type())` is
+ * An atom is a `wff` (a formula), not a term -- its own `handle_type()` is the
+ * untyped/default id, so `pack_type_has_arith_ops<node>(m.handle_type())` is
  * silently false no matter what it compares. Arith-ness is therefore read
  * off the atom's VARIABLES.
  * @tparam node Tree node type.
@@ -290,13 +290,13 @@ block_eliminability<node> analyse_block(const trefs& block_vars,
 	auto is_transparent_connective = [](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is_wff()) return false;
-		return t.child_is(tau::wff_and)   || t.child_is(tau::wff_or)
-			|| t.child_is(tau::wff_xor)   || t.child_is(tau::wff_neg)
-			|| t.child_is(tau::wff_imply) || t.child_is(tau::wff_rimply)
-			|| t.child_is(tau::wff_equiv) || t.child_is(tau::wff_conditional)
-			|| t.child_is(tau::wff_sometimes)
-			|| t.child_is(tau::wff_always)
-			|| t.child_is(tau::wff_parenthesis);
+		return t.op_is(tau::wff_and)   || t.op_is(tau::wff_or)
+			|| t.op_is(tau::wff_xor)   || t.op_is(tau::wff_neg)
+			|| t.op_is(tau::wff_imply) || t.op_is(tau::wff_rimply)
+			|| t.op_is(tau::wff_equiv) || t.op_is(tau::wff_conditional)
+			|| t.op_is(tau::wff_sometimes)
+			|| t.op_is(tau::wff_always)
+			|| t.op_is(tau::wff_parenthesis);
 	};
 
 	// Nodes seeded by visit's three branches, collected during traversal

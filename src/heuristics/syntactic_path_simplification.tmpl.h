@@ -35,12 +35,12 @@ tref normalize_atomic_formula_operators(tref fm);
 template <NodeType node>
 bool syntactic_path_simplification_wff_comp(tref l, tref r) {
 	using tau = tree<node>;
-	if (tau::get(l).child_is(tau::bf_eq))
-		if (tau::get(r).child_is(tau::bf_eq))
+	if (tau::get(l).op_is(tau::bf_eq))
+		if (tau::get(r).op_is(tau::bf_eq))
 			return tau::subtree_less(l,r);
 		else return true;
 	else {
-		if (tau::get(r).child_is(tau::bf_eq))
+		if (tau::get(r).op_is(tau::bf_eq))
 			return false;
 		else return tau::subtree_less(l, r);
 	}
@@ -92,9 +92,9 @@ tref syntactic_path_simplification_simplify_wff(tref root) {
 	std::unordered_set<tref> done;
 	auto mark_spine = [&done](auto&& self, tref m) -> void {
 		if (!tau::get(m).is_wff()) return;
-		if (!tau::get(m)[0].is(tau::wff_and)) return;
+		if (!tau::get(m).op_tree().is(tau::wff_and)) return;
 		if (!done.insert(m).second) return;
-		for (tref c : tau::get(m)[0].children()) self(self, c);
+		for (tref c : tau::get(m).op_tree().children()) self(self, c);
 	};
 	auto down = [&skip, &done, &mark_spine](tref n) {
 		// Skip intermediate nodes
@@ -104,10 +104,10 @@ tref syntactic_path_simplification_simplify_wff(tref root) {
 			// of its flattening is a disjunction (the only conjuncts
 			// the loop below skips).
 			DBG(for ([[maybe_unused]] tref l : get_cnf_wff_clauses<node>(n))
-				assert(tau::get(l).child_is(tau::wff_or));)
+				assert(tau::get(l).op_is(tau::wff_or));)
 			return n;
 		}
-		const tau& t_n = tau::get(n)[0];
+		const tau& t_n = tau::get(n).op_tree();
 		// Skip or
 		if (t_n.is(tau::wff_or))
 			return n;
@@ -116,11 +116,11 @@ tref syntactic_path_simplification_simplify_wff(tref root) {
 		subtree_map<node, tref> assignments;
 		// Get all conjuncted assumptions
 		for (tref l : get_cnf_wff_clauses<node>(n)) {
-			if (tau::get(l).child_is(tau::wff_or))
+			if (tau::get(l).op_is(tau::wff_or))
 				continue;
 			// Treat subtree l as variable
-			if (tau::get(l).child_is(tau::wff_neg))
-				assignments.emplace(tau::trim2(l), _F<node>());
+			if (tau::get(l).op_is(tau::wff_neg))
+				assignments.emplace(tau::trim(tau::op(l)), _F<node>());
 			else assignments.emplace( l, _T<node>());
 		}
 		if (assignments.empty()) mark_spine(mark_spine, n);
@@ -150,7 +150,7 @@ tref syntactic_path_simplification_simplify_wff(tref root) {
 		tref assms = tau::build_wff_and(sorted_assms);
 		// Make sure to not revisit built assumptions
 		if (tau::get(simp) == get_T<node>())
-			skip = tau::get(assms).first();
+			skip = tau::op(assms);
 		else skip = assms;
 		// Conjunct assumptions with simplified tree
 		return tau::build_wff_and(assms, simp);
@@ -184,7 +184,7 @@ tref syntactic_path_simplification_simplify_wff(tref root) {
  * @endcode
  *
  * @pre Bound variables are renamed apart from free occurrences. The
- * substitution uses rewriter::replace_if, which descends through every
+ * substitution uses replace_boolean, which descends through every
  * Boolean operation including `bf_fex`/`bf_fall` with no quantifier-scope
  * guard, so a sibling `fex`/`fall` rebinding an assumption's variable would
  * have its bound occurrences replaced.
@@ -197,7 +197,7 @@ tref syntactic_path_simplification_simplify_bf(tref root) {
 	auto down = [&skip](tref n) {
 		// Skip intermediate nodes
 		if (!tau::get(n).is_bf()) return n;
-		const tau& t_n = tau::get(n)[0];
+		const tau& t_n = tau::get(n).op_tree();
 		// Skip or and xor
 		if (t_n.is(tau::bf_or) || t_n.is(tau::bf_xor))
 			return n;
@@ -206,19 +206,18 @@ tref syntactic_path_simplification_simplify_bf(tref root) {
 		subtree_map<node, tref> assignments;
 		// Get all conjuncted assumptions
 		for (tref l : get_cnf_bf_clauses<node>(n)) {
-			if (tau::get(l).child_is(tau::bf_or))
+			if (tau::get(l).op_is(tau::bf_or))
 				continue;
-			if (tau::get(l).child_is(tau::bf_xor))
+			if (tau::get(l).op_is(tau::bf_xor))
 				continue;
 			// Treat subtree l as variable
-			if (tau::get(l).child_is(tau::bf_neg))
-				assignments.emplace(tau::trim2(l),
+			if (tau::get(l).op_is(tau::bf_neg))
+				assignments.emplace(tau::trim(tau::op(l)),
 					_0<node>(find_ba_type<node>(l)));
 			else assignments.emplace( l,
 				_1<node>(find_ba_type<node>(l)));
 		}
-		tref simp = rewriter::replace_if(n, assignments,
-			while_is_boolean_operation<node>);
+		tref simp = replace_boolean<node>(n, assignments);
 		// If simp is false, current branch is not sat
 		if (tau::get(simp).equals_0()) {
 			// Remove branch
@@ -238,7 +237,7 @@ tref syntactic_path_simplification_simplify_bf(tref root) {
 		}
 		// Make sure to not revisit built assumptions
 		if (tau::get(simp).equals_1())
-			skip = tau::get(assms).first();
+			skip = tau::op(assms);
 		else skip = assms;
 		// Conjunct assumptions with simplified tree
 		return tau::build_bf_and(assms, simp);
@@ -246,7 +245,7 @@ tref syntactic_path_simplification_simplify_bf(tref root) {
 	auto visit = [&](tref n) {
 		if (skip != nullptr && tau::get(n) == tau::get(skip))
 			return skip = nullptr, false;
-		return is_boolean_operation<node>(n) || is<node, tau::bf>(n);
+		return while_is_boolean_operation<node>(n);
 	};
 	return pre_order<node>(root).template
 		apply_unique<synt_path_simp_m>(down, visit);

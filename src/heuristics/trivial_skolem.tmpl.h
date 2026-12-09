@@ -90,8 +90,8 @@ namespace idni::tau_lang {
  * // tests/integration/test_integration-heuristics-trivial_skolem.cpp, exercised through trivial_skolem_ex).
  * auto a1 = build_variable<node_t>("a1", tau_type_id<node_t>());
  * tref phi = get_nso_rr("a1 ^ c = d.").value().main->get();
- * tref side  = tau::get(phi)[0].first();
- * tref other = tau::get(phi)[0].second();
+ * tref side  = tau::get(phi).op_tree().first();
+ * tref other = tau::get(phi).op_tree().second();
  * tref witness;
  * CHECK( trivial_skolem_invert_term<node_t>(side, other, a1, witness) );
  * @endcode
@@ -100,13 +100,13 @@ namespace idni::tau_lang {
 template <NodeType node>
 bool trivial_skolem_invert_term(tref side, tref other, tref var, tref& result) {
 	using tau = tree<node>;
-	// side/other/result are "bf"-wrapped terms; var is a raw variable node,
-	// so it must be compared against side's unwrapped content. Compared as
+	// side/other/result are term handles; var is a raw variable node, so
+	// it must be compared against side's operator. Compared as
 	// subtrees: a binder's variable node carries the scope as its right
 	// sibling, so it is never the same tref as an occurrence in the scope.
-	if (tau::subtree_equals(tau::get(side)[0].get(), var))
+	if (tau::subtree_equals(tau::get(side).op(), var))
 		{ result = other; return true; }
-	const tau& t = tau::get(side)[0];
+	const tau& t = tau::get(side).op_tree();
 	if (t.is(tau::bf_neg)) {
 		tref inner = t.first();
 		return trivial_skolem_invert_term<node>(inner,
@@ -141,7 +141,7 @@ bool trivial_skolem_invert_term(tref side, tref other, tref var, tref& result) {
 
 /**
  * @internal
- * @brief Checks whether @p clause (a wff-wrapped formula) is a `bf_eq` with
+ * @brief Checks whether @p clause (a formula handle) is a `bf_eq` with
  * exactly one side containing @p var, and that side can be inverted (via
  * `trivial_skolem_invert_term`) to isolate @p var with a witness free of
  * every variable in @p vars.
@@ -173,7 +173,7 @@ bool trivial_skolem_invertible_clause(tref clause, tref var,
 	const trefs& vars, tref& witness)
 {
 	using tau = tree<node>;
-	const tau& c0 = tau::get(clause)[0];
+	const tau& c0 = tau::get(clause).op_tree();
 	if (!c0.is(tau::bf_eq)) return false;
 	tref l = c0.first(), r = c0.second();
 	bool l_has = contains<node>(l, var), r_has = contains<node>(r, var);
@@ -211,7 +211,7 @@ bool trivial_skolem_invertible_clause(tref clause, tref var,
  * // boundaries; compare the "atom under negation ..." cases of
  * // tests/integration/test_integration-heuristics-trivial_skolem.cpp).
  * tref neg = get_nso_rr("!(a1 = c).").value().main->get();
- * tref inner = tau::get(neg)[0].get();
+ * tref inner = tau::get(neg).op();
  * // tau::get(inner).to_str() == "!a1 = c" (the wff_neg node itself)
  * CHECK( trivial_skolem_atom_boundary<node_t>(inner) );
  * @endcode

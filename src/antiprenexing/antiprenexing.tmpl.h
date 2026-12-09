@@ -335,7 +335,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 	{
 		LOG_DEBUG << "Block over a non-ABA omega-categorical type: its owner"
 			" eliminates it in each disjunct";
-		if (tau::get(formula).child_is(tau::wff_or)) {
+		if (tau::get(formula).op_is(tau::wff_or)) {
 			tref acc = _F<node>();
 			for (tref d : get_dnf_wff_clauses<node>(formula)) {
 				TAU_TRY(tref rd, anti_prenex_block<node>(d, block,
@@ -451,7 +451,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 	const tau& ft = tau::get(formula);
 	// For a conjunction the fast paths run further down, after the
 	// dependent/independent separation has isolated the dependent part.
-	if (!ft.child_is(tau::wff_and)) {
+	if (!ft.op_is(tau::wff_and)) {
 		if (tref fp = try_fast_paths(formula)) {
 			LOG_TRACE << "anti_prenex_block/fp: " << LOG_FM(fp);
 			return r.with_value(fp);
@@ -459,7 +459,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 	}
 
 	// Case disjunction
-	if (ft.child_is(tau::wff_or)) {
+	if (ft.op_is(tau::wff_or)) {
 		// Chapter 5 step 2d: distribute over the disjunction, but
 		// process the disjuncts that fall into steps a, b, c *first*, so
 		// a disjunct that resolves to T short-circuits the rest before
@@ -507,7 +507,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 	}
 
 	// Case conjunction
-	if (ft.child_is(tau::wff_and)) {
+	if (ft.op_is(tau::wff_and)) {
 		trefs conjs = get_cnf_wff_clauses<node>(formula);
 		trefs dep;
 		for (tref &conj : conjs) {
@@ -605,7 +605,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 		// disjunction; re-dispatch so the wff_or case above handles it
 		// instead of falling through to Boole decomposition. The
 		// recursion terminates: each disjunct is a strict subtree.
-		if (tau::get(formula).child_is(tau::wff_or)) {
+		if (tau::get(formula).op_is(tau::wff_or)) {
 			LOG_DEBUG << "Dependent part is a disjunction: step 2d on it";
 			TAU_TRY(tref sub, anti_prenex_block<node>(formula, block,
 				used_atms, quant_pattern, order, el,
@@ -653,7 +653,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 			if (used_atms.contains(n)) return false;
 			// Exclude atomic formulas the caller wants skipped (e.g. BV-typed)
 			if (el.skip(n)) return false;
-			const tau& c = tau::get(n)[0];
+			const tau& c = tau::get(n).op_tree();
 			switch (c.value.nt) {
 				case tau::bf_eq:
 				case tau::bf_lt:
@@ -705,7 +705,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 		trefs eq_atms, ord_atms;
 		for (tref a : candidates) {
 			if (!has_active_var(a)) continue;
-			if (tau::get(a)[0].is(tau::bf_eq)) eq_atms.push_back(a);
+			if (tau::get(a).op_tree().is(tau::bf_eq)) eq_atms.push_back(a);
 			else ord_atms.push_back(a);
 		}
 		const trefs& atms = eq_atms.empty() ? ord_atms : eq_atms;
@@ -796,7 +796,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 			// block's scope instead of carrying it into both
 			// branches of a split.
 			if (an.kind == boole_atom_case::independent) {
-				tref out_atm = rewriter::replace<node>(atm,
+				tref out_atm = replace_uses<node>(atm,
 					tau::as_bf(
 						tau::trim_right_sibling(
 							pivot_var)),
@@ -865,7 +865,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 					tau::trim_right_sibling(pivot_var));
 				tref wl = rewriter::replace<node>(
 					formula, atm, tau::_T());
-				wl = rewriter::replace<node>(
+				wl = replace_uses<node>(
 					wl, bf_pivot, an.cofactor_0);
 				wl = syntactic_path_simplification_unsat_on_unchanged_negations
 					<node>(wl);
@@ -1093,8 +1093,8 @@ quantifier_block<node> collect_quantifier_block(tref n,
 	bool kind_fixed = false;
 	tref curr = n;
 	while (is_child_quantifier<node>(curr)) {
-		const bool curr_is_ex = is_child<node>(curr, tau::wff_ex);
-		tref var = tau::trim2(curr);
+		const bool curr_is_ex = op_is<node>(curr, tau::wff_ex);
+		tref var = tau::trim(tau::op(curr));
 		if (el.skip(var)) {
 			// Transparent only while it genuinely commutes with the
 			// block. Same-kind quantifiers do; opposite-kind ones do
@@ -1152,7 +1152,7 @@ quantifier_block<node> collect_quantifier_block(tref n,
 			}
 			blk.vars.push_back(var);
 		}
-		curr = tau::get(curr)[0].second();
+		curr = tau::get(curr).op_tree().second();
 	}
 	blk.body = curr;
 	return blk;
@@ -1171,8 +1171,8 @@ result<tref> complete_quantifier_elimination(tref formula) {
 	auto step = [&r](tref n) -> tref {
 		if (!is_child_quantifier<node>(n)) return n;
 		const tau& t = tau::get(n);
-		const tref var = t[0].first();
-		const tref scoped = t[0].second();
+		const tref var = t.op_tree().first();
+		const tref scoped = t.op_tree().second();
 		// The NZ-1 shape (a temporal operator directly inside a
 		// quantifier scope, e.g. `all b (always b != c)`): eliminating `b`
 		// says nothing about a scope whose truth varies over time, so this
@@ -1200,7 +1200,7 @@ result<tref> complete_quantifier_elimination(tref formula) {
 				" scope holds a predicate reference";
 			return n;
 		}
-		const bool is_ex = t.child_is(tau::wff_ex);
+		const bool is_ex = t.op_is(tau::wff_ex);
 		// Dualize ∀ to ∃ over the negated scope -- the same identity
 		// resolve_ex_block uses for a whole block, so only the ∃ case
 		// needs an eliminator below.
@@ -1276,14 +1276,14 @@ result<tref> complete_quantifier_elimination(tref formula) {
 		auto elim = [&](auto& self, tref b) -> std::optional<tref> {
 			if (!mentions(b)) return b;
 			const tau& tb = tau::get(b);
-			if (tb.child_is(tau::wff_or)) {
-				auto l = self(self, tb[0].first());
+			if (tb.op_is(tau::wff_or)) {
+				auto l = self(self, tb.op_tree().first());
 				if (!l) return std::nullopt;
-				auto r = self(self, tb[0].second());
+				auto r = self(self, tb.op_tree().second());
 				if (!r) return std::nullopt;
 				return tau::build_wff_or(*l, *r);
 			}
-			if (tb.child_is(tau::wff_and)) {
+			if (tb.op_is(tau::wff_and)) {
 				tref free = nullptr, dep = nullptr;
 				for (tref c : get_cnf_wff_clauses<node>(b)) {
 					tref& slot = mentions(c) ? dep : free;
@@ -1535,7 +1535,7 @@ result<tref> process_quantifier_block(const quantifier_block<node>& blk,
 	if (is_ex && !block_vars.empty()) {
 		tref simplified = trivial_skolem_ex<node>(block_vars,
 			normalize_atomic_formula_operators<node>(body));
-		if (!is_child<node>(simplified, tau::wff_ex)) {
+		if (!op_is<node>(simplified, tau::wff_ex)) {
 			LOG_DEBUG << "Trivial Skolemization eliminated the whole block: "
 				<< LOG_FM(simplified);
 			return r.with_value(wrap_skipped(simplified));
@@ -1913,7 +1913,7 @@ result<tref> process_quantifier_blocks(tref fm, const eliminability<node>& el,
 	// under the standing non-empty domain assumption.
 	auto drop_const_quant = [](tref m) -> tref {
 		if (!is_child_quantifier<node>(m)) return m;
-		tref scoped = tau::get(m)[0].second();
+		tref scoped = tau::get(m).op_tree().second();
 		if (tau::get(scoped).equals_T() || tau::get(scoped).equals_F())
 			return scoped;
 		return m;
@@ -2106,13 +2106,13 @@ result<tref> anti_prenex(tref formula, const eliminability<node>& el) {
 	// residue is created, covers every other caller of this pass.
 	auto fold_vacuous_quant = [](tref n) -> tref {
 		if (!is_child_quantifier<node>(n)) return n;
-		tref scoped = tau::get(n)[0].second();
+		tref scoped = tau::get(n).op_tree().second();
 		// ex x T/F = all x T/F = T/F.
 		if (tau::get(scoped).equals_T() || tau::get(scoped).equals_F())
 			return scoped;
 		// A binder over a variable absent from its scope is vacuous
 		// under the standing non-empty domain assumption.
-		if (!contains<node>(scoped, tau::get(n)[0].first()))
+		if (!contains<node>(scoped, tau::get(n).op_tree().first()))
 			return scoped;
 		return n;
 	};
@@ -2169,7 +2169,7 @@ tref resolve_quantifiers2(tref formula, const typename term_handle<node>::order&
 		if (is_child_quantifier<node>(n)) {
 			// Check if the formula is closed and proceed to eliminate
 			// the quantifier
-			if (el.skip(tau::trim2(n))) {
+			if (el.skip(tau::trim(tau::op(n)))) {
 				// Gated on `eager`: off it, the attempt is simply
 				// declined and the scope is excluded from the
 				// traversal -- which is exactly what both the
@@ -2210,7 +2210,7 @@ tref resolve_quantifiers2(tref formula, const typename term_handle<node>::order&
 				typename term_handle<node>::quants quants;
 				const tref original = n; // save before stripping quantifiers
 				while (is_child_quantifier<node>(n)) {
-					tref var = tau::trim2(n);
+					tref var = tau::trim(tau::op(n));
 					// Only collect binders this call can
 					// actually eliminate. A skip-matched
 					// variable belongs to the solver /
@@ -2237,29 +2237,29 @@ tref resolve_quantifiers2(tref formula, const typename term_handle<node>::order&
 					if (pack_type_is_non_aba_omcat<node>(
 						tau::get(var).get_ba_type()))
 						break;
-					if (is_child<node>(n, tau::wff_ex)) {
+					if (op_is<node>(n, tau::wff_ex)) {
 						quants.emplace_back(var, bdd::ex);
 					} else {
 						quants.emplace_back(var, bdd::all);
 					}
-					n = tau::get(n)[0].second();
+					n = tau::get(n).op_tree().second();
 				}
 				// Nothing eliminable here: leave the node as it
 				// was found.
 				if (quants.empty()) return original;
 				// All quantifiers have been trimmed from tree here
 				const tau& nn = tau::get(n);
-				if (nn.child_is(tau::bf_eq)) {
+				if (nn.op_is(tau::bf_eq)) {
 					// Normalize A = B to (A XOR B) = 0 if not already in
 					// canonical form (can occur in tau_ba Boole expansions).
-					if (!tau::get(n)[0][1].equals_0())
+					if (!tau::get(n).op_tree()[1].equals_0())
 						n = norm_equation<node>(n);
 					// Flip quantifiers due to equality
 					for (auto& [_,q] : quants) {
 						q == bdd::ex ? q = bdd::all : q = bdd::ex;
 					}
 					// Get the term of the equality
-					n = tau::trim2(n);
+					n = tau::trim(tau::op(n));
 					size_t term_type = tau::get(n).get_ba_type();
 					// TODO (LOW): Syntactically simplify result?
 					n = term_handle<node>::build(n, order).
@@ -2269,14 +2269,14 @@ tref resolve_quantifiers2(tref formula, const typename term_handle<node>::order&
 						" its BDD (Boole's consistency condition): "
 						<< LOG_FM(original) << " becomes " << LOG_FM(n) << " = 0";
 					return tau::build_bf_eq_0(n);
-				} else if (nn.child_is(tau::wff_neg) && nn[0][0].child_is(tau::bf_eq)) {
+				} else if (nn.op_is(tau::wff_neg) && nn.op_tree()[0].op_is(tau::bf_eq)) {
 					// Trim negation
-					n = tau::trim2(n);
+					n = tau::trim(tau::op(n));
 					// Normalize A = B to (A XOR B) = 0 if needed.
-					if (!tau::get(n)[0][1].equals_0())
+					if (!tau::get(n).op_tree()[1].equals_0())
 						n = norm_equation<node>(n);
 					// Get the term of the equality
-					n = tau::trim2(n);
+					n = tau::trim(tau::op(n));
 					size_t term_type = tau::get(n).get_ba_type();
 					// TODO (LOW): Syntactically simplify result?
 					n = term_handle<node>::build(n, order).
@@ -2317,7 +2317,7 @@ using tau = tree<node>;
 		if (is_child_quantifier<node>(n)) {
 			// Check if the formula is closed and proceed to eliminate
 			// the quantifier
-			tref var = tau::trim2(n);
+			tref var = tau::trim(tau::op(n));
 			if (pack_type_has_arith_ops<node>(tau::get(var).get_ba_type())) {
 				// A purely bitvector formula is decided directly by
 				// the solver, closed or not (see the two branches
@@ -2490,7 +2490,7 @@ using tau = tree<node>;
 						<< LOG_FM(n) << ": " << LOG_VAL(*sat);
 					return *sat ? tau::_T() : tau::_F();
 				}
-				if (is_child<node>(n, tau::wff_ex))
+				if (op_is<node>(n, tau::wff_ex))
 					if (tref res = pack_omcat_qe_residual<node>(
 						type, var, n)) return res;
 				if (!get_free_vars<node>(n).empty())

@@ -77,8 +77,8 @@ tref scope_out_independent_conjuncts(tref fm) {
 	using tau = tree<node>;
 	auto lift = [](tref n) -> tref {
 		if (!is_child_quantifier<node>(n)) return n;
-		tref var = tau::trim2(n);
-		tref body = tau::get(n)[0].second();
+		tref var = tau::trim(tau::op(n));
+		tref body = tau::get(n).op_tree().second();
 		// A binder whose scope never mentions it contributes nothing, so
 		// drop it outright -- the same non-empty-domain reasoning as the
 		// `dep.empty()` case below, just without requiring a conjunction.
@@ -86,14 +86,14 @@ tref scope_out_independent_conjuncts(tref fm) {
 		// verbatim by process_quantifier_block's wrap_skipped, so a bv
 		// binder left vacuous by earlier simplification would otherwise
 		// survive into the output.
-		// `var` comes from trim2 and still has its right sibling, while
+		// `var` still carries its right sibling (the scope), while
 		// get_free_vars stores trim_right_sibling'ed nodes. Searching one
 		// against the other is safe because subtree_less bottoms out in
 		// lcrs_tree::operator<, which compares value and left child only
 		// and ignores the right sibling.
 		if (!hasbc(get_free_vars<node>(body), var, tau::subtree_less))
 			return body;
-		if (!tau::get(body).child_is(tau::wff_and)) return n;
+		if (!tau::get(body).op_is(tau::wff_and)) return n;
 		trefs dep, indep;
 		for (tref c : get_cnf_wff_clauses<node>(body)) {
 			if (hasbc(get_free_vars<node>(c), var, tau::subtree_less))
@@ -106,7 +106,7 @@ tref scope_out_independent_conjuncts(tref fm) {
 		// already returned by the vacuous-binder check above.
 		DBG(assert(!dep.empty());)
 		if (dep.empty()) return kept;
-		return tau::build_wff_and(kept, is_child<node>(n, tau::wff_ex)
+		return tau::build_wff_and(kept, op_is<node>(n, tau::wff_ex)
 			? build_wff_ex<node>(var, tau::build_wff_and(dep), false)
 			: build_wff_all<node>(var, tau::build_wff_and(dep), false));
 	};
@@ -342,7 +342,7 @@ tref fold_constant_temporal_operands(tref fm) {
 		}
 		return fm;
 	}
-	const auto& op = t[0];
+	const auto& op = t.op_tree();
 	if (op.value.nt == tau::wff_ex || op.value.nt == tau::wff_all) return fm;
 	trefs ch;
 	bool changed = false;
@@ -353,7 +353,7 @@ tref fold_constant_temporal_operands(tref fm) {
 		ch.push_back(f);
 	}
 	if (!changed) return fm;
-	return tau::get(t.value, tau::get(op.value, ch));
+	return tau::as_wff(tau::get(op.value, ch));
 }
 
 // IDEA (HIGH) rewrite steps as a tuple to optimize the execution
@@ -398,21 +398,21 @@ result<tref> normalize(tref form) {
 		} else {
 			subtree_map<node, tref> changes;
 			for (tref temp : temps) {
-				bool is_aw = is_child<node>(temp, tau::wff_always);
+				bool is_aw = op_is<node>(temp, tau::wff_always);
 				// is_child_temporal_quantifier also matches the
 				// full-LTL / CTL* operators (F/U/R/W/S/T, A/E, -). Those
 				// manage their own scope in the ltl_aba pipeline (which
 				// normalizes its own data atoms): only their constant
 				// operands are folded here, never rebuilt as `sometimes`,
 				// as normalize_temporal_quantifiers also leaves them.
-				if (!is_aw && !is_child<node>(temp, tau::wff_sometimes)) {
+				if (!is_aw && !op_is<node>(temp, tau::wff_sometimes)) {
 					if (tref f = fold_constant_temporal_operands<node>(temp);
 						f != temp)
 						changes.emplace(temp, f);
 					continue;
 				}
 				// Remove temporal quantifier
-				tref f = tau::trim2(temp);
+				tref f = tau::trim(tau::op(temp));
 				if (tau::get(f).find_top(is_temporal_quantifier<node>))
 					f = fold_constant_temporal_operands<node>(f);
 				TAU_TRY(f, eliminate_arithmetic_and_quantifiers<node>(f));
@@ -480,7 +480,7 @@ tref eliminate_functional_quantifiers(tref fm) {
 	auto f = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
 		if (!t.is_bf()) return n;
-		const auto& q = t[0];
+		const auto& q = t.op_tree();
 		const bool ex = q.is(tau::bf_fex);
 		if (!ex && !q.is(tau::bf_fall)) return n;
 		tref var = q.first(), body = q.second();
@@ -769,8 +769,8 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
 	// LTL formulas are routed to is_ltl_aba_realizable; don't reject them here.
 	auto is_ltl_op = [](tref x) {
 		const auto& t = tau::get(x);
-		if (!t.has_child()) return false;
-		auto nt = t[0].value.nt;
+		if (!t.is_wff()) return false;
+		auto nt = t.op_tree().value.nt;
 		return nt == tau::wff_sometimes || nt == tau::wff_until
 		    || nt == tau::wff_release || nt == tau::wff_weak_until
 		    || nt == tau::wff_since || nt == tau::wff_trigger
@@ -780,11 +780,11 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
 	bool ok = true;
 	if (!tau::get(n).find_top(is_ltl_op)) {
 		const auto& fm = tau::get(n);
-		if (is<node>(fm.first(), tau::wff_always)) {
+		if (fm.op_is(tau::wff_always)) {
 			// check that there is no wff_always or wff_sometimes in the subtree
-			if (fm[0][0].find_top(is<node, tau::wff_always>))
+			if (fm.op_tree()[0].find_top(is<node, tau::wff_always>))
 				ok = false;
-			else if (fm[0][0].find_top(is<node, tau::wff_sometimes>))
+			else if (fm.op_tree()[0].find_top(is<node, tau::wff_sometimes>))
 				ok = false;
 		} else {
 			if (fm.find_top(is<node, tau::wff_always>))
@@ -859,7 +859,7 @@ bool check_decided(const char* who, tref normalized,
 	// A quantifier whose scope still holds a temporal operator.
 	auto is_temporal_under_quantifier = [](tref m) {
 		return is_child_quantifier<node>(m)
-			&& tree<node>::get(tree<node>::get(m)[0].second())
+			&& tree<node>::get(tree<node>::get(m).op_tree().second())
 				.find_top(is_temporal_quantifier<node>);
 	};
 	if (t.find_top(is_temporal_under_quantifier)) {
@@ -895,6 +895,9 @@ std::string undecided_message(const char* what, tref normalized) {
 template <NodeType node>
 std::optional<bool> lean_capture_conjunction_sat(tref n) {
 	using tau = tree<node>;
+	// With the wrappers the operand test below never holds, so this
+	// decides only `T`; without them it is not run.
+	if (!tree_wrappers()) return std::nullopt;
 	subtree_map<node, std::pair<bool, bool>> seen; // var -> (saw =0, saw !=0)
 
 	std::function<bool(tref)> walk = [&](tref f) -> bool {
@@ -1024,8 +1027,8 @@ bool are_nso_equivalent(tref n1, tref n2) {
 
 	const auto& t1 = tau::get(n1);
 	const auto& t2 = tau::get(n2);
-	if (t1[0].is(tau::wff_always)) n1 = t1[0].first();
-	if (t2[0].is(tau::wff_always)) n2 = t2[0].first();
+	if (t1.op_tree().is(tau::wff_always)) n1 = t1.op_tree().first();
+	if (t2.op_tree().is(tau::wff_always)) n2 = t2.op_tree().first();
 
 	if (tau::get(n1) == tau::get(n2)) {
 		LOG_DEBUG << "Equivalent: the formulas are identical";
@@ -1130,8 +1133,8 @@ result<bool> nso_impl(tref n1, tref n2, const char* who,
 
 	const auto& t1 = tau::get(n1);
 	const auto& t2 = tau::get(n2);
-	if (t1[0].is(tau::wff_always)) n1 = t1[0].first();
-	if (t2[0].is(tau::wff_always)) n2 = t2[0].first();
+	if (t1.op_tree().is(tau::wff_always)) n1 = t1.op_tree().first();
+	if (t2.op_tree().is(tau::wff_always)) n2 = t2.op_tree().first();
 
 	if (tau::get(n1) == tau::get(n2)) {
 		LOG_DEBUG << "Implication holds: the formulas are identical";
@@ -1335,7 +1338,7 @@ bool are_bf_equal(tref n1, tref n2) {
 	}
 	LOG_DEBUG << "Equality normalized to: " << LOG_FM(normalized.value());
 
-	auto check = tt(normalized.value()) | tau::wff_t;
+	auto check = tt(normalized.value()) | tt::op_of(tau::wff_t);
 	LOG_TRACE << "are_bf_equal/result: " << LOG_VAL(check.has_value());
 	return check.has_value();
 }
@@ -1475,7 +1478,7 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 	};
 	// Pass cap: the global max_def_passes, 0 = unlimited (see its doc).
 	LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
-	std::unordered_set<tref> visited;
+	subtree_unordered_set<node> visited;
 	for (size_t pass = 0; !max_def_passes || pass != max_def_passes;
 		++pass) {
 		// Unresolved symbol is still present
@@ -1518,7 +1521,7 @@ tref fold_trivial_quantifiers(tref fm) {
 	auto f = [](tref n) -> tref {
 		const auto& t = tau::get(n);
 		if (!t.is_wff()) return n;
-		const auto& c = t[0];
+		const auto& c = t.op_tree();
 		// ex x T/F → T/F, all x T/F → T/F
 		if (c.is(tau::wff_ex) || c.is(tau::wff_all)) {
 			tref body = c.second();
@@ -1598,10 +1601,10 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 	collect_top_and_conjuncts<node>(clause, conjuncts);
 	trefs aw_parts, st_parts;
 	for (tref c : conjuncts) {
-		const bool aw = is_child<node, tau::wff_always>(c);
-		const bool st = is_child<node, tau::wff_sometimes>(c);
+		const bool aw = op_is<node, tau::wff_always>(c);
+		const bool st = op_is<node, tau::wff_sometimes>(c);
 		if (aw || st) {
-			tref body = tau::get(c)[0].first();
+			tref body = tau::get(c).op_tree().first();
 			if (tau::get(body).find_top(is_temporal_quantifier<node>))
 				return clause;
 			(aw ? aw_parts : st_parts).push_back(c);
@@ -1693,9 +1696,9 @@ template <NodeType node>
 static void collect_top_and_conjuncts(tref fm, trefs& out) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
-	if (t.has_child() && t[0].value.nt == tau::wff_and) {
-		collect_top_and_conjuncts<node>(t[0].first(), out);
-		collect_top_and_conjuncts<node>(t[0].second(), out);
+	if (t.op_is(tau::wff_and)) {
+		collect_top_and_conjuncts<node>(t.op_tree().first(), out);
+		collect_top_and_conjuncts<node>(t.op_tree().second(), out);
 	} else {
 		out.push_back(fm);
 	}
@@ -1711,8 +1714,8 @@ template <NodeType node>
 inline tref flatten_always_conjuncts(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
-	if (!t.has_child()) return fm;
-	auto nt = t[0].value.nt;
+	if (!t.is_wff()) return fm;
+	auto nt = t.op_tree().value.nt;
 	// Only act on top-level conjunction containing multiple wff_always.
 	if (nt != tau::wff_and) return fm;
 
@@ -1726,12 +1729,12 @@ inline tref flatten_always_conjuncts(tref fm) {
 		// Walk: wff → (wff_parenthesis | wff_always) → recurse / return
 		while (true) {
 			const auto& ct = tau::get(c);
-			if (!ct.has_child()) return nullptr;
-			auto inner_nt = ct[0].value.nt;
+			if (!ct.is_wff()) return nullptr;
+			auto inner_nt = ct.op_tree().value.nt;
 			if (inner_nt == tau::wff_always)
-				return tau::trim2(c); // strip wff + wff_always
+				return tau::trim(tau::op(c)); // body of always
 			if (inner_nt == tau::wff_parenthesis)
-				c = ct[0].first(); // descend into parens: wff_paren → wff
+				c = ct.op_tree().first(); // descend into parens: wff_paren → wff
 			else
 				return nullptr;
 		}
@@ -1756,8 +1759,8 @@ inline tref flatten_always_conjuncts(tref fm) {
 	// normalizer will split it.
 	auto has_nested_temporal = [](tref body) {
 		const auto& bt = tau::get(body);
-		return bt.find_top(is_child<node, tau::wff_always>)
-			|| bt.find_top(is_child<node, tau::wff_sometimes>);
+		return bt.find_top(op_is<node, tau::wff_always>)
+			|| bt.find_top(op_is<node, tau::wff_sometimes>);
 	};
 	for (tref b : always_bodies)
 		if (has_nested_temporal(b)) return fm;
@@ -2095,7 +2098,7 @@ tref build_enumerated_main_step(tref form, size_t i, size_t offset_arity) {
 		ofs.push_back(tau::get(tau::offset, tau::get_integer(0)));
 
 	// create enumerated replacement
-	const auto& t = tau::get(form)[0][0];
+	const auto& t = tau::get(form).op_tree()[0];
 	changes[t.get()] = tau::get(t.value,
 		{ t.first(), tau::get(tau::offsets, ofs), t.second() },
 		t.right_sibling());
@@ -2367,9 +2370,15 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 	LOG_TRACE << "calculate_fixed_point/form: " << LOG_FM(form);
 	LOG_DEBUG << "Calculating the fixed point of the call: " << LOG_FM(form);
 
+	auto of_kind = [nt](tref n) {
+		const auto& t = tau::get(n);
+		if (nt == tau::wff) return t.is_wff();
+		if (nt == tau::bf) return t.is_bf();
+		return t.is(nt);
+	};
 	auto ft = tau::get(fallback).get_type();
 	bool first = ft == tau::first_sym, last = ft == tau::last_sym;
-	if (!first && !last && ft != nt) {
+	if (!first && !last && !of_kind(fallback)) {
 		return r.with_error(code::type_error,
 			"the fallback of the fixed point call does not have the "
 			"type of the call", {{label::value,
@@ -2385,12 +2394,10 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 	// reachable definition set, most of which belongs to other calls --
 	// or the loop would spin silently until `max_enum_steps`.
 	for (const auto& rule : nso_rr.rec_relations) {
-		if (call_sig && get_rr_sig<node>(tau::trim(rule.first->get()))
+		if (call_sig && get_rr_sig<node>(tau::op(rule.first->get()))
 			!= call_sig.value())
 			continue;
-		auto pt = tau::get(rule.first->get()).get_type();
-		auto bt = tau::get(rule.second->get()).get_type();
-		if (pt != nt || bt != nt) {
+		if (!of_kind(rule.first->get()) || !of_kind(rule.second->get())) {
 			return r.with_error(code::type_error,
 				"a rule of the recurrence relation does not match "
 				"the type of the call site",

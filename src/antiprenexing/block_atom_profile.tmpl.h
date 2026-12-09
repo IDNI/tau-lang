@@ -25,15 +25,15 @@ void profile_block_atoms_rec(tref n, block_atom_profile<node>& p,
 	if (guards_only && (p.others > 0
 		|| (p.positives > 0 && p.negatives > 0))) return;
 	const tau& t = tau::get(n);
-	if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-		profile_block_atoms_rec<node>(t[0].first(), p, guards_only);
-		profile_block_atoms_rec<node>(t[0].second(), p, guards_only);
+	if (t.op_is(tau::wff_and) || t.op_is(tau::wff_or)) {
+		profile_block_atoms_rec<node>(t.op_tree().first(), p, guards_only);
+		profile_block_atoms_rec<node>(t.op_tree().second(), p, guards_only);
 		return;
 	}
 	// Constants are not atoms.
-	if (t.child_is(tau::wff_t) || t.child_is(tau::wff_f)) return;
-	if (t.child_is(tau::bf_eq)) { ++p.positives; return; }
-	if (t.child_is(tau::wff_neg) && t[0][0].child_is(tau::bf_eq)) {
+	if (t.op_is(tau::wff_t) || t.op_is(tau::wff_f)) return;
+	if (t.op_is(tau::bf_eq)) { ++p.positives; return; }
+	if (t.op_is(tau::wff_neg) && t.op_tree()[0].op_is(tau::bf_eq)) {
 		++p.negatives;
 		return;
 	}

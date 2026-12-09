@@ -106,8 +106,8 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 	tref func = norm_equation<node>(f);
 	if (tau::get(func).equals_T() || tau::get(func).equals_F())
 		return r.with_value(clause);
-	DBG(assert(is<node>(tau::trim2(func), tau::bf));)
-	func = tau::trim2(func);
+	DBG(assert(is_bf<node>(tau::trim(tau::op(func))));)
+	func = tau::trim(tau::op(func));
 	// First check if we have more than one disjunct
 	tref new_clause = nullptr;
 	auto check_splitter = [&](tref s) {
@@ -139,7 +139,7 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 		if (!scoeff_opt.has_value()) return false;
 		const tau& scoeff_t = tau::get(*scoeff_opt);
 		if (scoeff_t.equals_0()) return false;
-		tref scoeff = scoeff_t.first();
+		tref scoeff = scoeff_t.op();
 		if (tau::get(scoeff) != tau::get(coeff)) {
 			tref path = rewriter::replace<node>(curr_path, coeff, scoeff);
 			curr_f = tau::build_bf_or(curr_f, path);
@@ -178,8 +178,8 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	tref func = norm_equation<node>(f);
 	if (tau::get(func).equals_T() || tau::get(func).equals_F())
 		return r.with_value(clause);
-	func = tau::trim2(func);
-	DBG(assert(is<node>(func, tau::bf));)
+	func = tau::trim(tau::op(func));
+	DBG(assert(is_bf<node>(func));)
 
 	tref curr_path = nullptr;
 	tref new_clause = nullptr;
@@ -190,9 +190,9 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	auto reverse_split_coeff = [&](tref coeff) {
 		// We need to split the negated constant
 		coeff = tau::build_bf_neg(coeff);
-		DBG(assert(is<node>(tau::trim(coeff), tau::ba_constant));)
+		DBG(assert(is<node>(tau::op(coeff), tau::ba_constant));)
 		auto s_opt = r.merge_take(
-			tau_splitter<BAs...>(tau::get(coeff)[0], st));
+			tau_splitter<BAs...>(tau::get(coeff).op_tree(), st));
 		if (!s_opt.has_value()) return coeff;
 		// Negate again to get the reversed splitter
 		return tau::build_bf_neg(*s_opt);
@@ -204,7 +204,7 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 		trefs lits = get_cnf_bf_clauses<node>(curr_path);
 		for (tref& lit : lits) {
 			tref tmp = lit;
-			lit = is_child<node>(lit, tau::ba_constant)
+			lit = op_is<node>(lit, tau::ba_constant)
 				      ? reverse_split_coeff(lit)
 				      : tau::_1(find_ba_type<node>(lit));
 			if (r.has_error()) return false;
@@ -255,7 +255,7 @@ tref tau_bad_splitter(tref fm) {
 	auto f = [&added, &new_uniter_const](tref n) {
 		if (!added && tau::get(n).is(tau::wff_or)) {
 			added = true;  // Mark that we've added the constraint
-			return tau::trim(tau::build_wff_or(
+			return tau::op(tau::build_wff_or(
 				tau::build_wff_and(tau::get(n).first(), new_uniter_const),
 				tau::get(n).second()));
 		}
@@ -291,7 +291,7 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 
 	// Collect coefficients to produce splitters
 	trefs constants = tau::get(fm)
-		.select_top(is_child<node, tau::ba_constant>);
+		.select_top(op_is<node, tau::ba_constant>);
 
 	tref curr_clause = nullptr;
 	auto remove_clause = [&curr_clause](tref clause) {
@@ -302,7 +302,7 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 		if (r.has_error()) return false;
 		// check for equality parts
 		trefs eqs = tau::get(curr_clause).select_top(
-			is_child<node, tau::bf_eq>);
+			op_is<node, tau::bf_eq>);
 		for (tref eq : eqs) {
 			if (r.has_error()) return false;
 			size_t type_f = find_ba_type<node>(eq);
@@ -366,7 +366,7 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 		if (r.has_error()) return false;
 		// check for inequality parts
 		trefs neqs = tau::get(curr_clause).select_top(
-			is_child<node, tau::bf_neq>);
+			op_is<node, tau::bf_neq>);
 		for (tref neq : neqs) {
 			if (r.has_error()) return false;
 
@@ -382,8 +382,8 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 					if (tau::get(norm_neq).equals_T() ||
 						tau::get(norm_neq).equals_F())
 						continue;
-					DBG(assert(tau::get(norm_neq)[0][1].child_is(tau::bf_f));)
-					tref gteq = tau::build_bf_gteq(tau::trim2(norm_neq), c);
+					DBG(assert(tau::get(norm_neq).op_tree()[1].op_is(tau::bf_f));)
+					tref gteq = tau::build_bf_gteq(tau::trim(tau::op(norm_neq)), c);
 					tref new_clause = tau::build_wff_and(
 						rewriter::replace<node>(curr_clause,
 							neq, tau::_T()), gteq);
@@ -479,16 +479,16 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 		trefs specs = get_cnf_wff_clauses<node>(clause);
 		bool good_splitter = false;
 		for (tref& spec : specs) {
-			bool is_aw = is_child<node>(spec, tau::wff_always);
+			bool is_aw = op_is<node>(spec, tau::wff_always);
 			// Only always/sometimes conjuncts carry an inner
-			// wff at [0].first(); a bare atomic conjunct (e.g.
+			// wff below their operator; a bare atomic conjunct (e.g.
 			// `x = 0` in a clause that has_temp_var through another
 			// conjunct) would have its left BF operand spliced back
 			// as a formula. Skip anything not temporal-wrapped.
-			if (!is_aw && !is_child<node>(spec, tau::wff_sometimes))
+			if (!is_aw && !op_is<node>(spec, tau::wff_sometimes))
 				continue;
 			auto nso = cr.merge_take(nso_tau_splitter<BAs...>(
-					tau::get(spec)[0].first(), st, clause));
+					tau::get(spec).op_tree().first(), st, clause));
 			if (!nso.has_value()) return cr;
 			auto [splitter, type] = *nso;
 			if (type != splitter_type::bad) {
@@ -555,10 +555,10 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 		LOG_DEBUG << "No clause splits, bad splitter on the always part";
 		// Conjunct always part with bad splitter
 		// If there is no always part, create one
-		tref aw = tau::get(fm).find_top(is_child<node, tau::wff_always>);
+		tref aw = tau::get(fm).find_top(op_is<node, tau::wff_always>);
 		if (aw != nullptr) {
 			tref aw_bad_splitter = tau_bad_splitter<BAs...>(
-						tau::get(aw)[0].first());
+						tau::get(aw).op_tree().first());
 			return r.with_value(rewriter::replace<node>(fm, aw,
 				tau::build_wff_always(aw_bad_splitter)));
 		} else return r.with_value(tau::build_wff_and(

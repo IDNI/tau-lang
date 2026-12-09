@@ -143,7 +143,7 @@ struct eliminability {
 		if (auto it = verdicts.find(n); it != verdicts.end())
 			return it->second;
 		if (arith_floor && pack_type_has_arith_ops<node>(
-			tree<node>::get(n).get_ba_type()))
+			tree<node>::get(n).handle_type()))
 			return elim_verdict::blasteable;
 		return elim_verdict::eliminable;
 	}
@@ -156,9 +156,9 @@ struct eliminability {
 	 * the subtree form of `skip`, and the only correct way to ask it.
 	 *
 	 * `find_top(skip)` is NOT that form. `skip` floors on a node's BA TYPE,
-	 * and inside an arith-typed atom the terms, the constants and the `bf`
-	 * wrappers all carry that type, while the atom itself is a `wff` whose
-	 * own type id is 0. So a plain `find_top(skip)` reports skip content
+	 * and inside an arith-typed atom the terms and the constants all carry
+	 * that type, while the atom itself is a formula, whose `handle_type()`
+	 * is 0. So a plain `find_top(skip)` reports skip content
 	 * inside an atom this analysis explicitly classified `eliminable`, and
 	 * every pure-BA arith-typed clause would still be diverted to blasting --
 	 * the directive defeated by its own probe.
