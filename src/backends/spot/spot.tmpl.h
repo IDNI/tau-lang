@@ -176,6 +176,21 @@ inline std::optional<std::string> ltlsynt_probe_failure(
 	return std::nullopt;
 }
 
+// The configuration error of an ltlsynt tau cannot run. A build with no
+// process model (WebAssembly) starts no program at all, so its message names
+// the build: installing Spot would not help there.
+inline std::string ltlsynt_missing_message() {
+#if defined(__EMSCRIPTEN__)
+	return "configuration error: this build of tau (WebAssembly) cannot "
+		"start other programs, so it cannot run ltlsynt; a native build "
+		"of tau can";
+#else
+	return "configuration error: ltlsynt is neither in spot-bin, nor in "
+		"the Spot folder of a Tau package, nor on PATH; install the Spot "
+		"of the Tau package, or set spot-bin to the folder of its tools";
+#endif
+}
+
 // The ltlsynt that synthesize and synthesize_game run, when it is one tau
 // trusts with a verdict: found as spawn_capture finds it, and answering
 // the probes (ltlsynt_probes) as a correct ltlsynt does. Otherwise a
@@ -186,10 +201,7 @@ inline result<void> check_ltlsynt(int timeout_sec) {
 	result<void> r;
 	const std::string exe = spot_tool_path("ltlsynt");
 	if (exe.empty())
-		return r.with_error(code::not_found, "configuration error: "
-			"ltlsynt is neither in spot-bin, nor in the Spot folder of a "
-			"Tau package, nor on PATH; install the Spot of the Tau "
-			"package, or set spot-bin to the folder of its tools",
+		return r.with_error(code::not_found, ltlsynt_missing_message(),
 			{{label::name, "ltlsynt"}});
 	// a file is judged again when it changes
 	std::error_code size_ec, time_ec;
@@ -534,8 +546,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 					+ why, {{label::value, why}});
 		if (not_found)
 			return r.with_error(code::solver_error,
-				"configuration error: ltlsynt is neither in spot-bin, "
-				"nor in the Spot folder of a Tau package, nor on PATH");
+				ltlsynt_missing_message());
 		if (timed_out)
 			return r.with_error(code::solver_error,
 				"ltlsynt produced no verdict, killed by the ltl-timeout "
@@ -745,8 +756,7 @@ inline result<std::string> synthesize_game_once(const std::string& formula,
 					{{label::value, why}});
 		if (not_found)
 			return r.with_error(code::solver_error,
-				"configuration error: ltlsynt is neither in spot-bin, "
-				"nor in the Spot folder of a Tau package, nor on PATH");
+				ltlsynt_missing_message());
 		if (timed_out)
 			return r.with_error(code::solver_error,
 				"ltlsynt --print-game-hoa produced no game, killed by "
