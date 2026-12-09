@@ -1415,6 +1415,48 @@ requires BAsPack<BAs...>
 std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
 	tref value = get_spec_as_written(n[1].get());
 	if (!value || reject_unsupported_spec(value)) return {};
+	// The core of a GR(1) A -> G keeps A whole and minimizes the
+	// guarantees: a conjunct of G stays only when A -> (the others) is
+	// realizable.
+	if (gr1_route_param != "off"
+		&& tau::get(value).child_is(tau::wff_imply))
+	{
+		tref a = tau::get(value)[0].first();
+		trefs gs = get_cnf_wff_clauses<node>(tau::get(value)[0].second());
+		auto target = tau_api::realizability_target(value);
+		bool game = false;
+		if (gs.size() >= 2 && target.has_value()) {
+			bool_carrier_scope<node> carrier(target.value());
+			auto shape = recognize_gr1<node>(target.value());
+			game = shape.has_value() && shape.value().has_value();
+		}
+		auto of = [&](const trefs& kept) {
+			tref g = tau::_T();
+			for (tref c : kept) g = tau::build_wff_and(g, c);
+			return tau::build_wff_imply(a, g);
+		};
+		auto realizable = [&](const trefs& kept) -> std::optional<bool> {
+			auto v = tau_api::realizable(of(kept));
+			if (!v.has_value()) return std::nullopt;
+			return v.value();
+		};
+		if (game) {
+			if (auto whole = realizable(gs); whole && *whole) {
+				out << "realizable\n";
+				return {};
+			} else if (whole) {
+				trefs kept = gs;
+				for (size_t k = 0; k < kept.size();) {
+					trefs others = kept;
+					others.erase(others.begin() + (std::ptrdiff_t)k);
+					auto v = realizable(others);
+					if (v && !*v) kept = std::move(others);
+					else ++k;
+				}
+				return trefs{ of(kept) };
+			}
+		}
+	}
 	auto core = tau_api::unsat_core(value, true);
 	print_benchmarks(core);
 	if (!core.has_value()) { fail(core); return {}; }

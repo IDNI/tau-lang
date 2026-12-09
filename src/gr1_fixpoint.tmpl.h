@@ -68,9 +68,6 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 	result<gr1_solution<node>> r;
 	LOG_TRACE << "solve_gr1/safety: " << LOG_FM(shape.safety);
 	LOG_TRACE << "solve_gr1/time_point: " << time_point;
-	if (pattern != gr1_pattern::nu_mu_nu)
-		return r.with_error(code::unsupported_operation,
-			"the environment's GR(1) fixpoint is not available");
 	auto at = [&](tref f) {
 		return fm_at_time_point<node>(f, shape.io_vars, time_point);
 	};
@@ -122,6 +119,94 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 	gr1_solution<node> sol;
 	sol.time_point = time_point;
 	size_t stages = 0;
+	if (pattern == gr1_pattern::mu_nu_mu) {
+		// The complement, by De Morgan: the windows from which the mover
+		// breaks the safety, or keeps some guarantee from recurring while
+		// every assumption recurs.
+		TAU_TRY(tref broken, normalize_non_temp<node>(
+			tau::build_wff_neg(safety)));
+		trefs owed;
+		for (tref w : waits) owed.push_back(tau::build_wff_neg(w));
+		if (owed.empty()) owed.push_back(tau::_T());
+		// y[j][s] and x[j][s]: the middle fixpoint for guarantee j and
+		// its layers in outer round s, the environment's progress measure
+		std::vector<std::vector<tref>> ys(goals.size(), { tau::_F() });
+		std::vector<std::vector<std::vector<tref>>> xs(goals.size(),
+			std::vector<std::vector<tref>>{ {} });
+		tref z = tau::_F();
+		for (;;) {
+			if (gr1_over_cap((size_t)sol.rounds + 1)) return cap("outer");
+			TAU_TRY(tref pre_z, pre(z));
+			trefs zs;
+			for (size_t j = 0; j < goals.size(); ++j) {
+				TAU_TRY(tref away, normalize_non_temp<node>(
+					tau::build_wff_or(tau::build_wff_neg(goals[j]),
+						pre_z)));
+				tref y = tau::_T();
+				std::vector<tref> layers;
+				for (size_t steps = 1;; ++steps) {
+					if (auto why = stopped())
+						return r.with_error(code::solver_error, *why);
+					if (gr1_over_cap(steps)) return cap("middle");
+					TAU_TRY(tref pre_y, pre(y));
+					tref stay = tau::build_wff_and(away, pre_y);
+					tref next = tau::_T();
+					std::vector<tref> layer;
+					for (size_t i = 0; i < owed.size(); ++i) {
+						tref x = tau::_F();
+						for (size_t k = 1;; ++k) {
+							if (auto why = stopped())
+								return r.with_error(
+									code::solver_error, *why);
+							if (gr1_over_cap(k)) return cap("inner");
+							TAU_TRY(tref pre_x, pre(x));
+							TAU_TRY(tref nx, normalize_non_temp<
+								node>(tau::build_wff_or(broken,
+								tau::build_wff_and(stay,
+								tau::build_wff_or(owed[i],
+									pre_x)))));
+							// the innermost fixpoint only grows
+							const bool fixed = impl(nx, x);
+							x = nx;
+							if (fixed || undecided) break;
+						}
+						layer.push_back(x);
+						next = tau::build_wff_and(next, x);
+					}
+					TAU_TRY(next, normalize_non_temp<node>(next));
+					layers = std::move(layer);
+					// the middle fixpoint only shrinks
+					if (impl(y, next)) break;
+					if (undecided) continue;
+					y = next;
+				}
+				++stages;
+				zs.push_back(y);
+				ys[j].push_back(y);
+				xs[j].push_back(std::move(layers));
+			}
+			tref next_z = tau::_F();
+			for (tref y : zs) next_z = tau::build_wff_or(next_z, y);
+			TAU_TRY(next_z, normalize_non_temp<node>(next_z));
+			++sol.rounds;
+			// the outer fixpoint only grows
+			const bool fixed = impl(next_z, z);
+			if (auto why = stopped())
+				return r.with_error(code::solver_error, *why);
+			z = next_z;
+			if (fixed) {
+				sol.stages.y = std::move(ys);
+				sol.stages.x = std::move(xs);
+				break;
+			}
+		}
+		sol.stages.win = z;
+		r.report().count("gr1_rounds", (size_t)sol.rounds);
+		r.report().count("gr1_stages", stages);
+		LOG_DEBUG << "The environment's region after " << sol.rounds
+			<< " rounds: " << LOG_FM(z);
+		return r.with_value(std::move(sol));
+	}
 	tref z = safety;
 	for (;;) {
 		if (gr1_over_cap((size_t)sol.rounds + 1))
@@ -268,7 +353,8 @@ result<std::optional<std::vector<tref>>> run_regions(tref region,
 
 /** @internal @copydoc solve_gr1_spec @endinternal */
 template <NodeType node>
-result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm, int_t start_time)
+result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm, int_t start_time,
+	bool negations)
 {
 	using namespace gr1_detail;
 	result<std::optional<gr1_game<node>>> r;
@@ -277,6 +363,20 @@ result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm, int_t start_time)
 	if (ltl_finite_semantics() || ltl_finite_decision)
 		return r.with_value(std::nullopt);
 	TAU_TRY(auto shape, recognize_gr1<node>(fm));
+	// A formula with no input is realizable when some trace satisfies
+	// it: when its negation is a GR(1) shape, that is the one player's
+	// win of the negation's dual game. The plain implication keeps every
+	// safety in a monitor, so each clause left holds on every trace.
+	if (!shape && negations && !atom_has_any_input<node>(fm))
+		if (tref neg = negate_temporal<node>(fm)) {
+			struct plain_scope {
+				std::string saved = gr1_implication_param;
+				~plain_scope() { gr1_implication_param = saved; }
+			} plain;
+			gr1_implication_param = "plain";
+			TAU_TRY(shape, recognize_gr1<node>(neg));
+			if (shape) shape->negated = true;
+		}
 	if (!shape) return r.with_value(std::nullopt);
 	// the window enters the fixpoint once every clause applies and every
 	// literal at a fixed step is behind
@@ -285,7 +385,10 @@ result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm, int_t start_time)
 	for (const auto& c : shape->clauses) anchor = std::max(anchor, c.start);
 	anchor = std::max(anchor, start_time);
 	const std::set<std::pair<std::string, int_t>> none;
-	TAU_TRY(auto sol, solve_gr1<node>(*shape, none, anchor));
+	TAU_TRY(auto sol, shape->negated
+		? solve_gr1<node>(*shape, none, anchor, gr1_pattern::mu_nu_mu,
+			pre_mode::single_player)
+		: solve_gr1<node>(*shape, none, anchor));
 	sol.anchor = anchor;
 	TAU_TRY(auto regions, run_regions<node>(sol.stages.win, *shape, anchor,
 		start_time));
@@ -305,11 +408,28 @@ result<std::optional<bool>> decide_gr1(tref fm, int_t start_time, bool output)
 	result<std::optional<bool>> r;
 	if (gr1_route_param == "off") return r.with_value(std::nullopt);
 	LOG_TRACE << "decide_gr1/fm: " << LOG_FM(fm);
-	TAU_TRY(auto game, solve_gr1_spec<node>(fm, start_time));
+	TAU_TRY(auto game, solve_gr1_spec<node>(fm, start_time, true));
 	if (!game) return r.with_value(std::nullopt);
 	const bool wins = game->solution->wins;
 	if (output) LOG_INFO << (wins ? "[gr1] REALIZABLE"
 		: "[gr1] UNREALIZABLE");
+	// explain reads the environment's counter-strategy from the report
+	if (!wins && ltl_witness_into_report && !game->shape.negated) {
+		const std::set<std::pair<std::string, int_t>> none;
+		auto env = solve_gr1<node>(game->shape, none,
+			game->solution->time_point, gr1_pattern::mu_nu_mu,
+			pre_mode::environment);
+		auto text = env.has_value()
+			? gr1_counter_strategy_text<node>(env.value(), game->shape)
+			: result<std::string>{};
+		if (env.has_value() && text.has_value())
+			r.report().info("environment counter-strategy",
+				{{label::value, text.value()}});
+		else append_rejected_candidate(r, "no environment "
+			"counter-strategy", "the GR(1) engine did not solve the "
+			"environment's game", env.has_value()
+				? std::move(text).report() : std::move(env).report());
+	}
 	LOG_TRACE << "decide_gr1/result: " << LOG_VAL(wins);
 	return r.with_value(wins);
 }

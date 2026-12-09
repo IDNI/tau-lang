@@ -1069,20 +1069,16 @@ post_normalization:
 			fold_rejected(safety_failures, true);
 			return r.with_assert_check_value(std::move(i));
 		};
-		// A GR(1) shape plays the strategy of its own game; under
-		// gr1-route=auto a game it cannot solve goes to the routes below.
+		// Under gr1-route=native a GR(1) shape plays the strategy of its
+		// own game. The strategy reads every input of a step and follows no
+		// revision, so under auto a run keeps the routes below.
 		if (!witness_ltl_route && !counter_route && !disjunction_route
-			&& gr1_route_param != "off")
+			&& gr1_route_param == "native")
 		{
 			auto game = solve_gr1_spec<node>(spec, 0);
 			if (!game.has_value()) {
-				if (gr1_route_param == "native") {
-					r.merge(std::move(game));
-					return std::move(r);
-				}
-				append_rejected_candidate(r, "the GR(1) game could not "
-					"be solved", TAU_TO_STR(spec),
-					std::move(game).report());
+				r.merge(std::move(game));
+				return std::move(r);
 			} else if (game.value() && game.value()->solution->wins) {
 				LOG_DEBUG << "GR(1) game: its strategy is played";
 				auto g = std::move(*game.value());

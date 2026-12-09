@@ -137,4 +137,30 @@ result<tref> gr1_next_target(const gr1_solution<node>& sol,
 	return r.with_value(sol.stages.y[rank.j][rank.s - 1]);
 }
 
+/** @internal @copydoc gr1_counter_strategy_text @endinternal */
+template <NodeType node>
+result<std::string> gr1_counter_strategy_text(const gr1_solution<node>& env,
+	const gr1_shape<node>& shape)
+{
+	using tau = tree<node>;
+	result<std::string> r;
+	const int_t tp = env.time_point;
+	const int_t first = tp - get_max_shift<node>(shape.io_vars);
+	const std::set<std::pair<std::string, int_t>> none;
+	std::stringstream text;
+	for (size_t j = 0; j < env.stages.y.size(); ++j)
+		for (size_t s = 1; s < env.stages.y[j].size(); ++s) {
+			// the next inputs that keep the play in the stage whatever
+			// the outputs
+			tref next = shift_state_io_vars<node>(env.stages.y[j][s],
+				first, 1);
+			next = universally_quantify_output_streams<node>(next,
+				shape.io_vars, tp + 1, none);
+			TAU_TRY(tref cond, normalize_non_temp<node>(next));
+			text << "stage " << s << ", guarantee " << j
+				<< ": next inputs with " << tau::get(cond) << "\n";
+		}
+	return r.with_value(text.str());
+}
+
 } // namespace idni::tau_lang

@@ -267,7 +267,7 @@ TEST_SUITE("gr1 run_regions") {
 		CHECK( !off.value().has_value() );
 		struct restore { ~restore() { gr1_route_param = "auto"; } } keep;
 		gr1_route_param = "native";
-		auto u = decide_gr1<node_t>(spec_or_fail("F (G (o1[t]:bv[1] = 1))."), 0, false);
+		auto u = decide_gr1<node_t>(spec_or_fail("F (G (o1[t]:bv[1] = i1[t]:bv[1]))."), 0, false);
 		REQUIRE( u.has_value() );
 		CHECK( !u.value().has_value() );
 	}
@@ -325,5 +325,30 @@ TEST_SUITE("gr1 strategy") {
 		auto target = gr1_next_target<node_t>(sol, rank.value());
 		REQUIRE( target.has_value() );
 		CHECK( target.value() == sol.stages.win );
+	}
+}
+
+TEST_SUITE("gr1 environment") {
+
+	TEST_CASE("the environment's region is the complement of the system's") {
+		auto s = shape_of("o1[t]:sbf = 1 -> i1[t-1]:sbf = 1",
+			{ "o1[t]:sbf = 1" });
+		std::set<std::pair<std::string, int_t>> initials;
+		auto sys = solve_gr1<node_t>(s, initials, 1);
+		auto env = solve_gr1<node_t>(s, initials, 1, gr1_pattern::mu_nu_mu,
+			pre_mode::environment);
+		REQUIRE( sys.has_value() );
+		REQUIRE( env.has_value() );
+		tref w = sys.value().stages.win, e = env.value().stages.win;
+		CHECK( !tau::get(e).equals_F() );
+		auto both = normalize_non_temp<node_t>(tau::build_wff_and(w, e));
+		auto either = normalize_non_temp<node_t>(tau::build_wff_or(w, e));
+		REQUIRE( both.has_value() );
+		REQUIRE( either.has_value() );
+		CHECK( tau::get(both.value()).equals_F() );
+		CHECK( tau::get(either.value()).equals_T() );
+		auto text = gr1_counter_strategy_text<node_t>(env.value(), s);
+		REQUIRE( text.has_value() );
+		CHECK( text.value().find("stage") != std::string::npos );
 	}
 }

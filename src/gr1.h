@@ -134,12 +134,15 @@ struct gr1_game {
 };
 
 /**
- * @brief Read @p fm as a GR(1) game and solve it from @p start_time.
+ * @brief Read @p fm as a GR(1) game and solve it from @p start_time. With
+ * @p negations, a formula with no input whose negation is a GR(1) shape is
+ * solved as that shape's dual game for one player (`negated`), whose win
+ * is a trace satisfying @p fm; such a solution has no strategy to play.
  * @return nullopt when @p fm is no GR(1) shape.
  */
 template <NodeType node>
 result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm,
-	int_t start_time);
+	int_t start_time, bool negations = false);
 
 /// The rank of a window in a solved game: what the strategy does next.
 struct gr1_rank {
@@ -175,6 +178,15 @@ result<gr1_rank> gr1_rank_of(const gr1_solution<node>& sol,
 template <NodeType node>
 result<tref> gr1_next_target(const gr1_solution<node>& sol,
 	const gr1_rank& rank);
+
+/**
+ * @brief The counter-strategy of the environment's solved game @p env, one
+ * line per stage: the next inputs that keep the play there whatever the
+ * outputs.
+ */
+template <NodeType node>
+result<std::string> gr1_counter_strategy_text(const gr1_solution<node>& env,
+	const gr1_shape<node>& shape);
 
 /**
  * @brief Decide the realizability of @p fm with the GR(1) engine.

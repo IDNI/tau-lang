@@ -85,29 +85,45 @@ add_repl_test(gr1-sbf_unrealizable
 
 # run: the strategy of the game
 add_raw_repl_test(gr1-run_grants_after_requests
-	"d=$(mktemp -d) && printf '0\\n1\\n0\\n0\\n1\\n1\\n0\\n1\\n' > $d/req.txt && printf 'i1:bv[1] := in file(\"%s\").\\no1:bv[1] := out console.\\nrun 8 steps ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))\\nquit\\n' $d/req.txt | ${TAU_RUN} --benchmarks false; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf '0\\n1\\n0\\n0\\n1\\n1\\n0\\n1\\n' > $d/req.txt && printf 'i1:bv[1] := in file(\"%s\").\\no1:bv[1] := out console.\\nrun 8 steps ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))\\nquit\\n' $d/req.txt | ${TAU_RUN} --benchmarks false --gr1-route native; r=$?; rm -rf $d; exit $r"
 	"o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0" REQUIRES hostfs bv)
 # a preference for no grant is soft: the strategy's grants stay
 add_raw_repl_test(gr1-run_output_prefer_is_soft
-	"d=$(mktemp -d) && printf '0\\n1\\n0\\n0\\n1\\n1\\n0\\n1\\n' > $d/req.txt && printf 'i1:bv[1] := in file(\"%s\").\\no1:bv[1] := out console.\\nrun 8 steps ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))\\nquit\\n' $d/req.txt | ${TAU_RUN} --benchmarks false --output-prefer o1=0; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf '0\\n1\\n0\\n0\\n1\\n1\\n0\\n1\\n' > $d/req.txt && printf 'i1:bv[1] := in file(\"%s\").\\no1:bv[1] := out console.\\nrun 8 steps ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))\\nquit\\n' $d/req.txt | ${TAU_RUN} --benchmarks false --gr1-route native --output-prefer o1=0; r=$?; rm -rf $d; exit $r"
 	"o1\\[2\\] := 1" REQUIRES hostfs bv)
 # the 3-client arbiter, every client requesting at every step: never two grants at one step
 add_raw_repl_test(gr1-run_arbiter_mutual_exclusion
-	"d=$(mktemp -d) && for j in 1 2 3; do printf '1\\n1\\n1\\n1\\n1\\n1\\n' > $d/i$j.txt; done && { for j in 1 2 3; do printf 'i%s:bv[1] := in file(\"%s/i%s.txt\").\\n' $j $d $j; done; for j in 1 2 3; do printf 'o%s:bv[1] := out console.\\n' $j; done; printf 'run 6 steps %s\\nquit\\n' \"${_arb3}\"; } | ${TAU_RUN} --benchmarks false | awk '/Execution step/{s++} /:=/ && $NF==1 {c[s]++} END{for(k in c) if(c[k]>1){print \"two grants\"; exit 1} print \"ok\"}'; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && for j in 1 2 3; do printf '1\\n1\\n1\\n1\\n1\\n1\\n' > $d/i$j.txt; done && { for j in 1 2 3; do printf 'i%s:bv[1] := in file(\"%s/i%s.txt\").\\n' $j $d $j; done; for j in 1 2 3; do printf 'o%s:bv[1] := out console.\\n' $j; done; printf 'run 6 steps %s\\nquit\\n' \"${_arb3}\"; } | ${TAU_RUN} --benchmarks false --gr1-route native | awk '/Execution step/{s++} /:=/ && $NF==1 {c[s]++} END{for(k in c) if(c[k]>1){print \"two grants\"; exit 1} print \"ok\"}'; r=$?; rm -rf $d; exit $r"
 	"ok" REQUIRES hostfs bv)
-# native verdicts are self-checked, without ltlsynt
+# under native, a verdict is self-checked on the GR(1) strategy, without ltlsynt
 add_repl_test(gr1-self_check_plays_the_native_strategy "realizable ${_arb3}"
-	"\\[gr1\\] REALIZABLE.*self-check:" FAIL_REGEX "ltlsynt_calls" REQUIRES bv)
+	"\\[gr1\\] REALIZABLE.*self-check:" FLAGS --gr1-route native
+	FAIL_REGEX "ltlsynt_calls" REQUIRES bv)
 
 # gen: the compiled program plays the same strategy, without Spot
 include(add_compile_test)
 set(_gr1_closed "(G (o1[t]:bv[1] = 1 -> o2[t-1]:bv[1] = 1)) && (G (F (o1[t]:bv[1] = 1))) && (G (F (o2[t]:bv[1] = 0)))")
 add_compile_run_test(gr1-compile_matches_run 6 "${_gr1_closed}.")
 add_raw_repl_test(gr1-compiled_program_without_spot
-	"d=$(mktemp -d) && echo '${_gr1_closed}' > $d/s.tau && ${TAU_RUN} compile $d/s.tau -o $d/prog > /dev/null && mkdir $d/no-spot && printf '\\n\\n\\n\\n\\n\\n' | env PATH=/usr/bin:/bin TAU_SPOT_BIN=$d/no-spot $d/prog; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && echo '${_gr1_closed}' > $d/s.tau && ${TAU_RUN} compile $d/s.tau -o $d/prog > /dev/null && mkdir $d/no-spot && printf '\\n\\n\\n\\n\\n\\n' | env PATH=/usr/bin:/bin TAU_SPOT_BIN=$d/no-spot TAU_GR1_ROUTE=native $d/prog; r=$?; rm -rf $d; exit $r"
 	"Execution step: 5" REQUIRES hostfs bv subprocess)
 if(TEST test_repl-gr1-compiled_program_without_spot)
 	set_tests_properties(test_repl-gr1-compiled_program_without_spot PROPERTIES
 		TIMEOUT 900)
 	tau_test_mark_compile(test_repl-gr1-compiled_program_without_spot)
 endif()
+
+# explain: the environment's counter-strategy from its own fixpoint
+add_repl_test(gr1-explain_has_a_counter_strategy
+	"explain (G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F (o1[t]:bv[1] = 1)))"
+	"environment counter-strategy:\n.*stage" FAIL_REGEX "no counter-strategy" REQUIRES bv)
+# valid: one player's win of the dual game
+add_repl_test(gr1-valid_recurrence_implies_itself
+	"valid (G (F (i1[t]:bv[1] = 1))) -> (G (F (i1[t]:bv[1] = 1)))" "%[0-9]+: T" REQUIRES bv)
+add_repl_test(gr1-valid_needs_the_guarantee
+	"valid (G (F (i1[t]:bv[1] = 1))) -> (G (F (o1[t]:bv[1] = 1)))"
+	"\\[gr1\\].*%[0-9]+: F" FAIL_REGEX "\\[ltl_aba\\]" REQUIRES bv)
+# the core of A -> G keeps A and the guarantees that make it unrealizable
+add_repl_test(gr1-core_keeps_the_assumptions
+	"unrealizable_core (G (F (i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 0)) && (G (F (o1[t]:bv[1] = 1))) && (G (F (o2[t]:bv[1] = 1))))"
+	"always o1\\[t\\]:bv\\[1\\] = 0" FAIL_REGEX "o2\\[t\\]" REQUIRES bv)
