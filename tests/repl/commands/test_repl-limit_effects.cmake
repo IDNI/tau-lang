@@ -40,6 +40,45 @@ add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point
 	"needs time point 2147483648, past 2147483647" NO_TRACE
 	FAIL_REGEX "%1: [TF]" TIMEOUT 60 REQUIRES bv)
 
+# The searches start from sums of time points as well: the step after the
+# last fixed step of the spec, and the lookback past it. With a fixed step
+# at 2147483647 these sums wrapped around before any search began, and
+# `always (o1[t] = 0 && o1[2147483647] = 1)`, which asks o1 to be both 0
+# and 1 at that step, was answered T. Each such sum is checked where it is
+# made, and the command names the time point it needs (or answers F, once
+# Tau represents that time point). With the fixed step at 10, the same
+# spec is the control: it is unsat.
+add_repl_test(limit_effect-fixed_step_at_the_last_time_point
+	"sat always (o1[t]:bv[1] = 0 && o1[2147483647]:bv[1] = 1)"
+	"needs time point 2147483648, past 2147483647|%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
+add_repl_test(limit_effect-fixed_step_at_10
+	"sat always (o1[t]:bv[1] = 0 && o1[10]:bv[1] = 1)"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%[0-9]+: T|[Ee]rror"
+	TIMEOUT 60 REQUIRES bv)
+# A lookback of 5 past a fixed step at 2147483642 starts the phi search
+# at 2147483648.
+add_repl_test(limit_effect-lookback_past_a_fixed_step_near_the_last
+	"sat always o1[t]:bv[1] = (o1[t-5]:bv[1] ^ o1[2147483642]:bv[1])"
+	"needs time point 2147483648, past 2147483647" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES bv)
+# The same sums before the search for the step by which a sometimes part
+# holds: a fixed step at 2147483647 in the always part (answered T) or in
+# the sometimes part (no answer within a minute), and a sometimes part
+# that reads 2147483647 steps back (a debug build stopped on an assertion).
+add_repl_test(limit_effect-sometimes_beside_a_fixed_step_at_the_last
+	"sat (always (o1[t]:bv[1] = 0 && o1[2147483647]:bv[1] = 1)) && (sometimes o1[t]:bv[1] = 0)"
+	"needs time point [0-9]+, past 2147483647|%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
+add_repl_test(limit_effect-sometimes_with_a_fixed_step_at_the_last
+	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes (o1[t]:bv[1] = 1 && o1[2147483647]:bv[1] = 0))"
+	"needs time point [0-9]+, past 2147483647|%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
+add_repl_test(limit_effect-sometimes_reading_back_to_the_last
+	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes o1[t-2147483647]:bv[1] = 1)"
+	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F" TIMEOUT 60 REQUIRES bv)
+
 # Definition expansion: g needs one pass per nesting level forever.
 add_repl_test(limit_effect-max_def_passes_giveup
 	"g(x) := h(g(x)). h(x) := x'. normalize g(0)"
