@@ -451,6 +451,53 @@ TEST_SUITE("ltlsynt strategy check") {
 
 // ── ltlsynt --ins= / --outs= within one command line ───────────────────────
 
+TEST_SUITE("ltlsynt probes") {
+
+	// The probes judge an ltlsynt as it answers now: one that failed them
+	// is probed again at the next call, so a tool that answers later in
+	// the same process, its file unchanged, is run then. The stub, a
+	// program so that it runs on every host, fails every call until the
+	// file `ready` is in its folder, and then answers the probes as a
+	// correct ltlsynt does.
+	TEST_CASE("[PROBE-01] an ltlsynt that failed the probes is probed again"
+		* doctest::skip(!tau_test_cxx_available(tau_test_cxx())))
+	{
+		const auto dir = tau_test_tmp("ltlsynt_probed_again");
+		const std::string ready = (dir / "ready").generic_string();
+		const auto src = dir / "ltlsynt_stub.cpp";
+		std::ofstream(src) << "#include <cstdio>\n#include <cstring>\n"
+			"#include <fstream>\n"
+			"int main(int argc, char** argv) {\n"
+			"\tif (!std::ifstream(R\"(" << ready << ")\")) return 2;\n"
+			"\tbool moore = false, verify = false;\n"
+			"\tfor (int i = 1; i < argc; ++i) {\n"
+			"\t\tif (!std::strcmp(argv[i], \"--semantics=Moore\")) moore = true;\n"
+			"\t\tif (!std::strcmp(argv[i], \"--verify\")) verify = true;\n"
+			"\t}\n"
+			"\tif (moore) { std::puts(\"UNREALIZABLE\"); return 1; }\n"
+			"\tstd::puts(\"REALIZABLE\");\n"
+			"\tif (verify) std::puts(\"/*Strategy was verified*/\");\n"
+			"\treturn 0;\n"
+			"}\n";
+		const std::string exe = (dir / (std::string("ltlsynt")
+			+ tau_test_exe_suffix())).string();
+		const auto built = tau_test_compile(exe, { src.string() }, "");
+		INFO(built.out);
+		REQUIRE(built.ok);
+		struct restore_spot_bin {
+			std::string p;
+			~restore_spot_bin() { spot_bin_param = p; }
+		} restore{spot_bin_param};
+		spot_bin_param = dir.string();
+
+		auto failed = check_ltlsynt(60);
+		CHECK_FALSE(failed.has_value());
+		CHECK(report_has_code(failed.report(), code::not_found));
+		std::ofstream(ready).put('\n');
+		CHECK(check_ltlsynt(60).has_value());
+	}
+}
+
 TEST_SUITE("ltlsynt proposition lists") {
 
 	auto names = [](size_t n, const std::string& prefix) {
