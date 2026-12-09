@@ -5,8 +5,6 @@
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
-#include "backends/spot/spot.h"
-
 namespace idni::tau_lang {
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -896,13 +894,30 @@ inline bool past_tester_by_environment(bool reads_future) {
 	return ltl_past_testers_by_environment && reads_future;
 }
 
+// The prefix of the state variable of a tester the system does not see.
+// Every proposition of a skeleton is named here (`p<k>` for a data atom,
+// `__` and a name for bookkeeping), never after a user's stream, so only
+// these testers carry it.
+inline constexpr std::string_view hidden_tester_prefix = "__hidden_past_";
+
 // The state variable of tester @p k, @p kind 's' for S and 't' for T. One
-// the system does not see carries unobservable_input_prefix, which hides it
-// from the system in ltlsynt's game.
+// the system does not see carries hidden_tester_prefix.
 inline std::string past_tester_name(char kind, size_t k, bool reads_future) {
 	std::string name = past_tester_by_environment(reads_future)
-		? std::string(unobservable_input_prefix) + "past_" : "__past_";
+		? std::string(hidden_tester_prefix) : "__past_";
 	return name + kind + std::to_string(k);
+}
+
+// The testers of @p input_props the system does not see, which go to
+// ltlsynt as `--unobservable-ins=` (synthesis_options::unobservable_ins):
+// the backend hides only the inputs it is given by name.
+inline std::vector<std::string> hidden_tester_props(
+	const std::vector<std::string>& input_props)
+{
+	std::vector<std::string> hidden;
+	for (const auto& p : input_props)
+		if (p.starts_with(hidden_tester_prefix)) hidden.push_back(p);
+	return hidden;
 }
 
 // The proposition "step >= k", driven by append_step_guard_drivers; it
