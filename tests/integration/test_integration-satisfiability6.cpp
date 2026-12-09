@@ -43,10 +43,11 @@ static trefs spec_io_vars(const char* spec) {
 static tref spec_always_body(const char* spec) {
 	tref fm = spec_or_fail(spec);
 	REQUIRE(fm != nullptr);
-	// The wff *wrapping* the wff_always, so trim2 yields the scoped formula.
-	tref aw = tau::get(fm).find_top(is_child<node_t, tau::wff_always>);
+	// The handle of the wff_always: the child of its operator is the scoped
+	// formula.
+	tref aw = tau::get(fm).find_top(op_is<node_t, tau::wff_always>);
 	REQUIRE(aw != nullptr);
-	return tau::trim2(aw);
+	return tau::trim(tau::op(aw));
 }
 
 static tref io_var_named(const trefs& vs, const std::string& name) {
@@ -60,13 +61,12 @@ static tref io_var_named(const trefs& vs, const std::string& name) {
 // `tau::constraint` to `get_hook::wff_ctn` (src/hooks.tmpl.h:553,780), which
 // rewrites `ctn_eq` into `lteq && gteq` and `ctn_neq` into `lt || gt`. So
 // neither parsing `[t = 3]` nor calling `tau::build_wff_ctn_eq` can ever yield
-// a `ctn_eq` node. Building the `constraint` node directly is safe because
-// `get_hook::operator()` (src/hooks.tmpl.h:20-23) only fires for `bf`, `wff`
-// and `shift` node types.
+// a `ctn_eq` node. `tau::get_bare` builds the `constraint` node without
+// running that hook.
 static tref make_ctn(node_t::type kind, bool num_first, size_t n) {
 	tref cv = tau::get(tau::ctnvar, std::string("t"));
 	tref nm = tau::get_num(n);
-	return tau::get(tau::constraint, num_first
+	return tau::get_bare(tau::constraint, num_first
 		? tau::get(kind, { nm, cv })
 		: tau::get(kind, { cv, nm }));
 }
@@ -209,7 +209,7 @@ TEST_SUITE("satisfiability public API") {
 		tref neg = pinned("!((always (o2[t] = 1 && o1[t-2] = o1[t-2])) && "
 			"(sometimes o2[t-1] = 0)).");
 		CHECK( warm_up_pin(neg) == 2 );
-		CHECK( tau::get(neg).find_top(is_child<node_t, tau::wff_or>) );
+		CHECK( tau::get(neg).find_top(op_is<node_t, tau::wff_or>) );
 		// the merged always part reads two steps back, o2[t] = 1 alone
 		// none: its negation is asked from step 2 on
 		CHECK( warm_up_pin(pinned("!((always o2[t] = 1) && "
@@ -620,9 +620,9 @@ TEST_SUITE("satisfiability helpers") {
 	// Case taken from its doc example at src/satisfiability.tmpl.h:377-381.
 	TEST_CASE("constant_io_comp: sorts { o1[2], i1[2], o1[0] }") {
 		trefs vs = {
-			tau::trim(build_out_var_at_n<node_t>("o1", 2, 0)),
-			tau::trim(build_in_var_at_n<node_t>("i1", 2, 0)),
-			tau::trim(build_out_var_at_n<node_t>("o1", 0, 0)),
+			tau::op(build_out_var_at_n<node_t>("o1", 2, 0)),
+			tau::op(build_in_var_at_n<node_t>("i1", 2, 0)),
+			tau::op(build_out_var_at_n<node_t>("o1", 0, 0)),
 		};
 		std::sort(vs.begin(), vs.end(), constant_io_comp<node_t>);
 		// ascending time point first
@@ -666,14 +666,14 @@ TEST_SUITE("satisfiability helpers") {
 		// the universally quantified run is unsatisfiable. The input/output
 		// distinction only exists for spec-parsed io_vars (see
 		// spec_io_vars), so the run has to be built from one.
-		tref in_run = tau::trim2(spec_or_fail("always i1[0] = 0."));
+		tref in_run = tau::trim(tau::op(spec_or_fail("always i1[0] = 0.")));
 		REQUIRE( in_run != nullptr );
 		REQUIRE( io_var_named(io_vars_of(in_run), "i1") != nullptr );
 		REQUIRE( tau::get(io_var_named(io_vars_of(in_run), "i1"))
 			.is_input_variable() );
 		CHECK( !is_run_satisfiable<node_t>(in_run).value() );
 		// ...while the same formula over an output stream is satisfiable.
-		tref out_run = tau::trim2(spec_or_fail("always o1[0] = 0."));
+		tref out_run = tau::trim(tau::op(spec_or_fail("always o1[0] = 0.")));
 		REQUIRE( out_run != nullptr );
 		CHECK( is_run_satisfiable<node_t>(out_run).value() );
 	}
@@ -684,12 +684,12 @@ TEST_SUITE("satisfiability helpers") {
 	// src/satisfiability.tmpl.h:60-64, extended with a shift and a temporary.
 	TEST_CASE("get_lookback_after_normalization / get_max_shift / get_max_initial") {
 		trefs vs = {
-			tau::trim(build_out_var_at_n<node_t>("o1", 0, 0)),
-			tau::trim(build_out_var_at_n<node_t>("o1", 2, 0)),
-			tau::trim(build_in_var_at_t<node_t>(
+			tau::op(build_out_var_at_n<node_t>("o1", 0, 0)),
+			tau::op(build_out_var_at_n<node_t>("o1", 2, 0)),
+			tau::op(build_in_var_at_t<node_t>(
 				build_var_name<node_t>("i1"), 0, "t")),
-			tau::trim(build_out_var_at_t_minus<node_t>("o2", 3, 0, "t")),
-			tau::trim(build_out_var_at_t_minus<node_t>("_f0", 5, 0, "t")),
+			tau::op(build_out_var_at_t_minus<node_t>("o2", 3, 0, "t")),
+			tau::op(build_out_var_at_t_minus<node_t>("_f0", 5, 0, "t")),
 		};
 		// only the constant-time variables count, largest wins
 		CHECK( get_lookback_after_normalization<node_t>(vs) == 2 );
@@ -865,7 +865,7 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( has_temporary_io_var<node_t>(res.first) );
 		// the result keeps a `sometimes` clause tracking the flags
 		CHECK( tau::get(res.first)
-			.find_top(is_child<node_t, tau::wff_sometimes>) != nullptr );
+			.find_top(op_is<node_t, tau::wff_sometimes>) != nullptr );
 	}
 
 	// Closes: `always_to_unbounded_continuation`
@@ -876,7 +876,7 @@ TEST_SUITE("satisfiability helpers") {
 		// o1[t-1] != 0, so the very first run is already unsatisfiable.
 		tref spec = spec_or_fail(
 			"always (o1[t] = 0 && o1[t-1] = o1[t] && o1[t-1] != 0).");
-		tref aw = tau::get(spec).find_top(is_child<node_t, tau::wff_always>);
+		tref aw = tau::get(spec).find_top(op_is<node_t, tau::wff_always>);
 		REQUIRE( aw != nullptr );
 		auto res = always_to_unbounded_continuation<node_t>(aw, 0, false);
 		REQUIRE( res.has_value() );
@@ -887,7 +887,7 @@ TEST_SUITE("satisfiability helpers") {
 		// Always-part of "smaller_lookback_one_st"
 		// (test_integration-satisfiability1.cpp:17): o1 constantly 1.
 		tref spec = spec_or_fail("always o1[t] = o1[t-1] && o1[t-1] = 1.");
-		tref aw = tau::get(spec).find_top(is_child<node_t, tau::wff_always>);
+		tref aw = tau::get(spec).find_top(op_is<node_t, tau::wff_always>);
 		REQUIRE( aw != nullptr );
 		auto res = always_to_unbounded_continuation<node_t>(aw, 0, false);
 		REQUIRE( res.has_value() );
@@ -966,9 +966,9 @@ TEST_SUITE("satisfiability regression") {
 		tref fm = spec_or_fail("o1[0] = 0 && o1[1] = o1[0] && o1[1] != 0.");
 		REQUIRE( fm != nullptr );
 		REQUIRE( tau::get(fm)
-			.find_top(is_child<node_t, tau::wff_always>) == nullptr );
+			.find_top(op_is<node_t, tau::wff_always>) == nullptr );
 		REQUIRE( tau::get(fm)
-			.find_top(is_child<node_t, tau::wff_sometimes>) == nullptr );
+			.find_top(op_is<node_t, tau::wff_sometimes>) == nullptr );
 		CHECK( transform_to_execution<node_t>(fm).value() == tau::_F() );
 	}
 
@@ -996,7 +996,7 @@ TEST_SUITE("satisfiability regression") {
 		for (tref v : with_inputs) {
 			if (!tau::get(v).is_input_variable()) continue;
 			guard = tau::build_wff_and(guard, tau::build_bf_eq(
-				tau::get(tau::bf, v), tau::build_bf_uconst(
+				tau::as_bf(v), tau::build_bf_uconst(
 					"_" + tau::get(v).to_str(), "0",
 					tau::get(v).get_ba_type())));
 		}
@@ -1024,11 +1024,11 @@ TEST_SUITE("satisfiability regression") {
 // (src/satisfiability.h, pin_written_warm_ups).
 TEST_SUITE("pin_written_warm_ups on the folded body") {
 
-	// The body of the statement @p stmt (a wff wrapping wff_always or
+	// The body of the statement @p stmt (the handle of a wff_always or a
 	// wff_sometimes), as in spec_always_body.
 	static tref statement_body(tref stmt) {
 		REQUIRE( stmt != nullptr );
-		return tau::trim2(stmt);
+		return tau::trim(tau::op(stmt));
 	}
 
 	// Deepest lookback the normal form of @p body keeps once the body is
@@ -1080,7 +1080,7 @@ TEST_SUITE("pin_written_warm_ups on the folded body") {
 		// keeps its lookback once folded
 		tref body = statement_body(tau::get(spec_as_written(
 			"always (o1[t-2] = 0 ? o2[t] = 1 : o2[t] = 0)."))
-			.find_top(is_child<node_t, tau::wff_always>));
+			.find_top(op_is<node_t, tau::wff_always>));
 		CHECK( written_lookback(body) == 2 );
 		CHECK( folded_kept_lookback(body) == 2 );
 	}
@@ -1169,7 +1169,7 @@ TEST_SUITE("pin_written_warm_ups on the folded body") {
 			tref fm = spec_as_written(c.spec);
 			REQUIRE( fm != nullptr );
 			tref body = statement_body(tau::get(fm)
-				.find_top(is_child<node_t, tau::wff_always>));
+				.find_top(op_is<node_t, tau::wff_always>));
 			CHECK( written_lookback(body) == c.k );
 			CHECK( folded_kept_lookback(body) < c.k );
 			auto r = pin_written_warm_ups<node_t>(fm);
@@ -1184,7 +1184,7 @@ TEST_SUITE("pin_written_warm_ups on the folded body") {
 			tref fm = spec_as_written(spec);
 			REQUIRE( fm != nullptr );
 			tref body = statement_body(tau::get(fm)
-				.find_top(is_child<node_t, tau::wff_sometimes>));
+				.find_top(op_is<node_t, tau::wff_sometimes>));
 			CHECK( written_lookback(body) == 1 );
 			CHECK( folded_kept_lookback(body) < 1 );
 			auto r = pin_written_warm_ups<node_t>(fm);
@@ -1476,7 +1476,7 @@ TEST_SUITE("solve over a set of atoms") {
 	TEST_CASE("an ordered type is solved by its point solver") {
 		tref lt = spec_or_fail("x:qlt < {1}:qlt.");
 		REQUIRE( lt != nullptr );
-		REQUIRE( tau::get(lt).child_is(tau::bf_lt) );
+		REQUIRE( tau::get(lt).op_is(tau::bf_lt) );
 		equations<node_t> eqs;
 		eqs.insert(lt);
 		solver_options options{ .mode = solver_mode::general,
@@ -1493,7 +1493,7 @@ TEST_SUITE("solve over a set of atoms") {
 	TEST_CASE("an ordering atom the solution of the rest leaves open declines") {
 		tref lt = spec_or_fail("x:bv[4] < {3}:bv[4].");
 		REQUIRE( lt != nullptr );
-		REQUIRE( tau::get(lt).child_is(tau::bf_lt) );
+		REQUIRE( tau::get(lt).op_is(tau::bf_lt) );
 		equations<node_t> eqs;
 		eqs.insert(lt);
 		solver_options options{ .mode = solver_mode::general,

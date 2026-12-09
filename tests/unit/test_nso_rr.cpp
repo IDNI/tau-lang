@@ -21,7 +21,7 @@ TEST_SUITE("nso_rr unit tests") {
 
 		CHECK( applied.has_value() );
 		// the result should be a wff (boolean formula) at its root
-		CHECK( tau::get(applied.value()).is(tau::wff) );
+		CHECK( tau::get(applied.value()).is_wff() );
 	}
 
 	TEST_CASE("nso_rr_apply: transform ref args to captures and substitute") {
@@ -41,7 +41,7 @@ TEST_SUITE("nso_rr unit tests") {
 
 		// The applied main should contain a bf (boolean formula) reference or body
 		CHECK( ((tt(applied.value()) | tau::bf).has_value()
-			|| (tt(applied.value()) | tau::bf_eq).has_value()) );
+			|| (tt(applied.value()) | tt::op_of(tau::bf_eq)).has_value()) );
 	}
 
 }

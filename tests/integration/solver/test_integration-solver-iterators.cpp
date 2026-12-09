@@ -17,7 +17,7 @@ TEST_SUITE("minterm_iterator") {
 		using node = node_t;
 		std::cout << "sample: " << TAU_DUMP_TO_STR(n) << "\n";
 #endif // DEBUG
-		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		tref fm = tt(n) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 		minterm_iterator<node_t> it(fm);
 #ifdef DEBUG
 		using node = node_t;
@@ -31,7 +31,7 @@ TEST_SUITE("minterm_iterator") {
 	TEST_CASE("with two vars") {
 		const char* sample = "x | y = 0.";
 		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
-		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		tref fm = tt(n) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 		minterm_iterator<node_t> it(fm);
 #ifdef DEBUG
 		using node = node_t;
@@ -54,7 +54,7 @@ TEST_SUITE("minterm_iterator") {
 		std::cout << "------------------------------------------------------\n";
 		const char* sample = "x | y | z = 0.";
 		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
-		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		tref fm = tt(n) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 		minterm_iterator<node_t> it(fm);
 #ifdef DEBUG
 		using node = node_t;
@@ -80,7 +80,7 @@ TEST_SUITE("minterm_range") {
 	TEST_CASE("one var") {
 		const char* sample = "x = 0.";
 		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
-		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		tref fm = tt(n) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 		minterm_range<node_t> rng(fm);
 		CHECK ( rng.begin() != rng.end() );
 		CHECK ( ++rng.begin() == rng.end() );
@@ -89,7 +89,7 @@ TEST_SUITE("minterm_range") {
 	TEST_CASE("two var") {
 		const char* sample = "x | y = 0.";
 		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
-		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		tref fm = tt(n) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 		minterm_range<node_t> rng(fm);
 		size_t count = 0; for ([[maybe_unused]] const auto& i : rng) count++;
 		CHECK ( count == 3 );
@@ -98,7 +98,7 @@ TEST_SUITE("minterm_range") {
 	TEST_CASE("three var") {
 		const char* sample = "x | y | z = 0.";
 		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
-		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		tref fm = tt(n) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 		minterm_range<node_t> rng(fm);
 		size_t count = 0; for ([[maybe_unused]] const auto& i : rng) count++;
 		CHECK ( count == 7 );
@@ -112,7 +112,7 @@ TEST_SUITE("minterm_range") {
 		// with counter wrap-around, which exhausts first.)
 		const char* sample = "x' & y = 0.";
 		tref n = get_nso_rr<node_t>(tau::get(sample).value_or(nullptr)).value().main->get();
-		tref fm = tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		tref fm = tt(n) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 		minterm_range<node_t> rng(fm);
 		size_t count = 0; for ([[maybe_unused]] const auto& i : rng) count++;
 		CHECK ( count == 1 );
@@ -307,7 +307,7 @@ TEST_SUITE("minterm_iterator boundaries") {
 
 	static tref bf_of(const char* src) {
 		tref n = get_nso_rr<node_t>(tau::get(src).value_or(nullptr)).value().main->get();
-		return tt(n) | tau::bf_eq | tau::bf | tt::ref;
+		return tt(n) | tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 	}
 
 	TEST_CASE("a variable-free function has no minterm") {
@@ -341,7 +341,7 @@ TEST_SUITE("solve_minterm_system over sbf") {
 	static tref sbf_splitter_one_tref() {
 		using node = tau_lang::node<bv, sbf_ba>;
 		using tau = tree<node>;
-		return tau::get(tau::bf, tau::get_ba_constant(typename tau::constant(sbf_splitter_one()), sbf_type<node>()));
+		return tau::as_bf(tau::get_ba_constant(typename tau::constant(sbf_splitter_one()), sbf_type<node>()));
 	}
 
 	static minterm_system<node_t> minterms_of(const std::vector<std::string>& src) {
@@ -421,11 +421,11 @@ TEST_SUITE("find_solution and solve_system edges") {
 		tref eq;
 		{
 			use_hooks_guard<node_t> hooks_off(false);
-			eq = tau::get(tau::wff, tau::get(tau::bf_eq, {
+			eq = tau::as_wff(tau::get(tau::bf_eq, {
 				tau::_1(sbf_type_id<node_t>()),
 				tau::_0(sbf_type_id<node_t>()) }));
 		}
-		REQUIRE( tau::get(eq).child_is(tau::bf_eq) );
+		REQUIRE( tau::get(eq).op_is(tau::bf_eq) );
 		auto s = find_solution<node_t>(eq);
 		REQUIRE( s.has_value() );
 		CHECK( !s.value().has_value() );
@@ -472,7 +472,7 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 	static tref sbf_one() {
 		using node = tau_lang::node<bv, sbf_ba>;
 		using tau = tree<node>;
-		return tau::get(tau::bf, tau::get_ba_constant(typename tau::constant(sbf_splitter_one()), sbf_type<node>()));
+		return tau::as_bf(tau::get_ba_constant(typename tau::constant(sbf_splitter_one()), sbf_type<node>()));
 	}
 
 	static tref reduced(tref t) {
@@ -483,7 +483,7 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 	static tref constant_a() {
 		tref eq = get_nso_rr<node_t>(tau::get("x : sbf = {a}:sbf.")
 			.value_or(nullptr)).value().main->get();
-		tref c = tau::get(eq).find_top(is_child<node_t, tau::ba_constant>);
+		tref c = tau::get(eq).find_top(op_is<node_t, tau::ba_constant>);
 		REQUIRE( c != nullptr );
 		return reduced(c);
 	}

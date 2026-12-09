@@ -13,10 +13,8 @@ TEST_SUITE("operator|") {
 	}
 
 	TEST_CASE("match one node") {
-		const char* sample = "X & Y";
-		auto pbf = parse_bf();
-		auto rule = tt(tau::get(sample, pbf).value_or(nullptr));
-		CHECK( (rule | tau::bf_and).size() == 1 );
+		auto rule = tt(tau::build_offsets(std::string("n")));
+		CHECK( (rule | tau::offset).size() == 1 );
 	}
 }
 
@@ -26,21 +24,17 @@ TEST_SUITE("operator||") {
 		const char* sample = "X & Y";
 		auto pbf = parse_bf();
 		auto rule = tt(tau::get(sample, pbf).value_or(nullptr));
-		CHECK( (rule || tau::wff).empty() );
+		CHECK( (rule || tau::bf_or).empty() );
 	}
 
 	TEST_CASE("match one node") {
-		const char* sample = "X & Y";
-		auto pbf = parse_bf();
-		auto rule = tt(tau::get(sample, pbf).value_or(nullptr));
-		CHECK( (rule || tau::bf_and).size() == 1 );
+		auto rule = tt(tau::build_offsets(std::string("n")));
+		CHECK( (rule || tau::offset).size() == 1 );
 	}
 
 	TEST_CASE("match several nodes") {
-		const char* sample = "X & Y";
-		auto pbf = parse_bf();
-		auto rule = tt(tau::get(sample, pbf).value_or(nullptr));
-		CHECK( (rule | tau::bf_and || tau::bf).size() == 2 );
+		auto rule = tt(tau::build_offsets(strings{ "n", "m" }));
+		CHECK( (rule || tau::offset).size() == 2 );
 	}
 }
 
@@ -111,11 +105,11 @@ TEST_SUITE("traverser extractors") {
 	TEST_CASE("children_range iterates the first value's children") {
 		tref fm = parsed_bf("X & Y");
 		REQUIRE( fm != nullptr );
-		tt conj = tt(fm) | tau::bf_and;
+		tt conj = tt(fm) | tt::op_of(tau::bf_and);
 		REQUIRE( conj );
 		size_t n = 0;
 		for (tref c : conj | tt::children_range) {
-			CHECK( tau::get(c).is(tau::bf) );
+			CHECK( tau::get(c).is_bf() );
 			++n;
 		}
 		CHECK( n == 2 );
@@ -124,11 +118,11 @@ TEST_SUITE("traverser extractors") {
 	TEST_CASE("children_trees_range iterates the first value's children") {
 		tref fm = parsed_bf("X & Y");
 		REQUIRE( fm != nullptr );
-		tt conj = tt(fm) | tau::bf_and;
+		tt conj = tt(fm) | tt::op_of(tau::bf_and);
 		REQUIRE( conj );
 		size_t n = 0;
 		for (const auto& c : conj | tt::children_trees_range) {
-			CHECK( c.is(tau::bf) );
+			CHECK( c.is_bf() );
 			++n;
 		}
 		CHECK( n == 2 );
@@ -137,14 +131,14 @@ TEST_SUITE("traverser extractors") {
 	TEST_CASE("f maps every value and drops the null results") {
 		tref fm = parsed_bf("X & Y");
 		REQUIRE( fm != nullptr );
-		tt operands = tt(fm) | tau::bf_and || tau::bf;
+		tt operands = tt(fm) | tt::op_of(tau::bf_and) || tt::bf_children;
 		REQUIRE( operands.size() == 2 );
 		tref first = operands.values()[0];
 		auto only_first = operands | tt::f([first](tref n) -> tref {
-			return n == first ? tau::get(n).first() : nullptr;
+			return n == first ? tau::get(n).op() : nullptr;
 		});
 		REQUIRE( only_first.size() == 1 );
-		CHECK( (only_first | tt::ref) == tau::get(first).first() );
+		CHECK( (only_first | tt::ref) == tau::get(first).op() );
 	}
 
 	TEST_CASE("an optional tref builds a traverser only when it holds one") {

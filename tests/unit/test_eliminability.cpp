@@ -348,15 +348,15 @@ TEST_SUITE("eliminability") {
 	TEST_CASE("analyse_formula: a reference freezes what reaches it, only that") {
 		tref fm = get_nso_rr("ex y ex z (q(y) && z = 0).").value().main->get();
 		auto el = analyse_formula<node_t>(fm, analysis_context<node_t>{});
-		// The wff wrapping the reference, as analyse_formula's own
+		// The handle of the reference, as analyse_formula's own
 		// `is_ref_fm` recognises it, and the equation next to it.
 		auto is_ref_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is(tau::wff) && t.child_is(tau::wff_ref);
+			return t.is_wff() && t.op_is(tau::wff_ref);
 		};
 		auto is_eq_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is(tau::wff) && t.child_is(tau::bf_eq);
+			return t.is_wff() && t.op_is(tau::bf_eq);
 		};
 		tref ref_fm = tau::get(fm).find_top(is_ref_fm);
 		tref eq_fm = tau::get(fm).find_top(is_eq_fm);
@@ -389,7 +389,7 @@ TEST_SUITE("eliminability") {
 		// and that is also how the analysis itself calls it.
 		auto is_eq_fm = [](tref n) {
 			const auto& t = tau::get(n);
-			return t.is(tau::wff) && t.child_is(tau::bf_eq);
+			return t.is_wff() && t.op_is(tau::bf_eq);
 		};
 		tref bv_atm = nullptr, ba_atm = nullptr;
 		for (tref a : tau::get(fm).select_all(is_eq_fm)) {

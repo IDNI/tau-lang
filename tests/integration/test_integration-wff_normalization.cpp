@@ -168,10 +168,10 @@ TEST_SUITE("boole_normal_form") {
 	}
 }
 
-// Helper: returns true if `n` is a wff(wff_always(wff_f)) node — i.e. always(F).
+// Helper: returns true if `n` is the formula always(F).
 static bool is_always_F(tref n) {
-	if (!is_child<node_t>(n, tau::wff_always)) return false;
-	return tau::get(tau::trim2(n)).equals_F();
+	if (!op_is<node_t>(n, tau::wff_always)) return false;
+	return tau::get(tau::trim(tau::op(n))).equals_F();
 }
 
 TEST_SUITE("NormalizeTemporalQuantifiers") {
@@ -201,7 +201,7 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 		// No spurious always(F) node anywhere in the result tree.
 		CHECK(!tau::get(result).find_top(is_always_F));
 		// Result must be a single always(...) formula — not a disjunction.
-		CHECK(is_child<node_t>(result, tau::wff_always));
+		CHECK(op_is<node_t>(result, tau::wff_always));
 	}
 
 	TEST_CASE("purely_temporal_sometimes_no_spurious_always_F") {
@@ -232,7 +232,7 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 		REQUIRE(result != nullptr);
 		CHECK(!tau::get(result).find_top(is_always_F));
 		// Result contains at least one always(...) subformula.
-		CHECK(tau::get(result).find_top(is_child<node_t, tau::wff_always>));
+		CHECK(tau::get(result).find_top(op_is<node_t, tau::wff_always>));
 	}
 
 	// NF-22: a genuinely MIXED top-level disjunction — one disjunct is
@@ -277,8 +277,8 @@ TEST_SUITE("NormalizeTemporalQuantifiers") {
 		trefs disjuncts = get_dnf_wff_clauses<node_t>(result);
 		bool has_temporal_disjunct = false, has_wrapped_non_temporal_disjunct = false;
 		for (tref d : disjuncts) {
-			REQUIRE(is_child<node_t>(d, tau::wff_always));
-			const std::string inner = tau::get(tau::trim2(d)).to_str();
+			REQUIRE(op_is<node_t>(d, tau::wff_always));
+			const std::string inner = tau::get(tau::trim(tau::op(d))).to_str();
 			if (inner.find("o1") != std::string::npos) has_temporal_disjunct = true;
 			if (inner.find("x") != std::string::npos)
 				has_wrapped_non_temporal_disjunct = true;

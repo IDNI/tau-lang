@@ -83,8 +83,8 @@ TEST_SUITE("leaf_clause direct calls") {
 	static std::pair<trefs, tref> strip_block(tref fm, size_t n) {
 		trefs block;
 		for (size_t i = 0; i < n; ++i) {
-			block.push_back(tau::get(fm)[0].first());
-			fm = tau::get(fm)[0].second();
+			block.push_back(tau::get(fm).op_tree().first());
+			fm = tau::get(fm).op_tree().second();
 		}
 		return { block, fm };
 	}
@@ -116,7 +116,7 @@ TEST_SUITE("leaf_clause direct calls") {
 
 	// The BODY-side occurrence of a variable `strip_block` unbinds from
 	// `fm`, as opposed to the binder-side node `strip_block` itself
-	// returns (`tau::get(fm)[0].first()`, the bare bound-variable slot
+	// returns (`tau::get(fm).op_tree().first()`, the bare bound-variable slot
 	// inside the quantifier node). The two can differ by inferred BA
 	// type -- test_eliminability.cpp's own `conj_vars()` comment warns of
 	// exactly this -- and `analyse_formula`/`analyse_block` key verdicts
@@ -137,7 +137,7 @@ TEST_SUITE("leaf_clause direct calls") {
 	}
 
 	TEST_CASE("a T clause is returned unchanged") {
-		tref x = tau::get(parse("ex x x = 0."))[0].first();
+		tref x = tau::get(parse("ex x x = 0.")).op_tree().first();
 		term_handle<node_t>::order order;
 		tref res = eliminate_block_over_clause<node_t>(
 			tau::_T(), { x },
@@ -146,7 +146,7 @@ TEST_SUITE("leaf_clause direct calls") {
 	}
 
 	TEST_CASE("an F clause is returned unchanged") {
-		tref x = tau::get(parse("ex x x = 0."))[0].first();
+		tref x = tau::get(parse("ex x x = 0.")).op_tree().first();
 		term_handle<node_t>::order order;
 		tref res = eliminate_block_over_clause<node_t>(
 			tau::_F(), { x },

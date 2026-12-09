@@ -135,38 +135,38 @@ TEST_SUITE("LTL parser") {
 	TEST_CASE("F operator parses as wff_sometimes") {
 		tref fm = parse_wff_or_fail("F (o1[t] = 0)");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_sometimes));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_sometimes));
 	}
 
 	TEST_CASE("U operator parses as wff_until") {
 		tref fm = parse_wff_or_fail("(o1[t] = 0) until (o1[t] = 1)");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_until));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_until));
 	}
 
 	TEST_CASE("R operator parses as wff_release") {
 		tref fm = parse_wff_or_fail("(o1[t] = 0) release (o1[t] = 1)");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_release));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_release));
 	}
 
 	TEST_CASE("W operator parses as wff_weak_until") {
 		tref fm = parse_wff_or_fail("(o1[t] = 0) weak_until (o1[t] = 1)");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_weak_until));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_weak_until));
 	}
 
 	TEST_CASE("G is an alias for wff_always") {
 		tref fm = parse_wff_or_fail("G (o1[t] = 0)");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_always));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_always));
 	}
 
 	TEST_CASE("standalone F parses as wff_f (boolean false)") {
 		// 'F' alone (not followed by a wff) must be boolean false.
 		tref fm = parse_wff_or_fail("F");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_f));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_f));
 	}
 
 	TEST_CASE("sat_has_ltl_operators: false for F (decided by the safety pipeline)") {
@@ -207,7 +207,7 @@ TEST_SUITE("LTL parser") {
 		CHECK_FALSE(realizability_has_game_operators<node_t>(gg));
 		tref g_and_g = parse_wff_or_fail("G ((o1[t] = 1) && G (o1[t] = 0))");
 		REQUIRE(g_and_g != nullptr);
-		CHECK_FALSE(tau::get(g_and_g)[0].is(tau::wff_always));
+		CHECK_FALSE(tau::get(g_and_g).op_tree().is(tau::wff_always));
 		CHECK_FALSE(sat_has_ltl_operators<node_t>(g_and_g));
 		CHECK_FALSE(realizability_has_game_operators<node_t>(g_and_g));
 		// The same shapes built after parsing keep their nesting, and
@@ -592,7 +592,7 @@ TEST_SUITE("LTL NNF rules") {
 		tref nnf = push_negation_in<node_t>(fm);
 		REQUIRE(nnf != nullptr);
 		// result should be wff_always(neg(...))
-		CHECK(tau::get(nnf)[0].is(tau::wff_always));
+		CHECK(tau::get(nnf).op_tree().is(tau::wff_always));
 	}
 
 	// ¬(φ U ψ) = (¬φ) R (¬ψ)  →  wff_release outermost
@@ -601,7 +601,7 @@ TEST_SUITE("LTL NNF rules") {
 		REQUIRE(fm != nullptr);
 		tref nnf = push_negation_in<node_t>(fm);
 		REQUIRE(nnf != nullptr);
-		CHECK(tau::get(nnf)[0].is(tau::wff_release));
+		CHECK(tau::get(nnf).op_tree().is(tau::wff_release));
 	}
 
 	// ¬(φ R ψ) = (¬φ) U (¬ψ)  →  wff_until outermost
@@ -610,7 +610,7 @@ TEST_SUITE("LTL NNF rules") {
 		REQUIRE(fm != nullptr);
 		tref nnf = push_negation_in<node_t>(fm);
 		REQUIRE(nnf != nullptr);
-		CHECK(tau::get(nnf)[0].is(tau::wff_until));
+		CHECK(tau::get(nnf).op_tree().is(tau::wff_until));
 	}
 
 	// ¬(φ W ψ) = (¬φ R ¬ψ) ∧ F(¬φ)  →  wff_and outermost
@@ -620,7 +620,7 @@ TEST_SUITE("LTL NNF rules") {
 		tref nnf = push_negation_in<node_t>(fm);
 		REQUIRE(nnf != nullptr);
 		// result is (... R ...) && (F ...)
-		CHECK(tau::get(nnf)[0].is(tau::wff_and));
+		CHECK(tau::get(nnf).op_tree().is(tau::wff_and));
 	}
 
 	// the LTL dual: ¬(G φ) = F ¬φ
@@ -629,7 +629,7 @@ TEST_SUITE("LTL NNF rules") {
 		REQUIRE(fm != nullptr);
 		tref nnf = push_negation_in<node_t>(fm);
 		REQUIRE(nnf != nullptr);
-		CHECK(tau::get(nnf)[0].is(tau::wff_sometimes));
+		CHECK(tau::get(nnf).op_tree().is(tau::wff_sometimes));
 	}
 }
 
@@ -645,7 +645,7 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		tref safety = safety_r.value();
 		REQUIRE(safety != nullptr);
 		// Must be wff_always wrapping an ABA formula
-		CHECK(tau::get(safety)[0].is(tau::wff_always));
+		CHECK(tau::get(safety).op_tree().is(tau::wff_always));
 	}
 
 	TEST_CASE("F(output = 0) safety formula is realizable") {
@@ -666,7 +666,7 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		REQUIRE(safety_r.has_value());
 		tref safety = safety_r.value();
 		REQUIRE(safety != nullptr);
-		CHECK(tau::get(safety)[0].is(tau::wff_always));
+		CHECK(tau::get(safety).op_tree().is(tau::wff_always));
 	}
 
 	TEST_CASE("(o=1) R (o=0) converts to always formula") {
@@ -676,7 +676,7 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		REQUIRE(safety_r.has_value());
 		tref safety = safety_r.value();
 		REQUIRE(safety != nullptr);
-		CHECK(tau::get(safety)[0].is(tau::wff_always));
+		CHECK(tau::get(safety).op_tree().is(tau::wff_always));
 	}
 
 	TEST_CASE("unrealizable F(input = 0) returns nullptr") {
@@ -710,7 +710,7 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		REQUIRE(safety_r.has_value());
 		tref safety = safety_r.value();
 		REQUIRE(safety != nullptr);
-		CHECK(tau::get(safety)[0].is(tau::wff_always));
+		CHECK(tau::get(safety).op_tree().is(tau::wff_always));
 		CHECK(sat(safety));
 	}
 }
@@ -775,7 +775,7 @@ TEST_SUITE("LTL normalization correctness") {
 		tref fm = spec_main("F (o1[t] = 0).");
 		REQUIRE(fm != nullptr);
 		// The raw parsed formula should have wff_sometimes at the top (not wff_always).
-		CHECK(tau::get(fm)[0].is(tau::wff_sometimes));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_sometimes));
 	}
 }
 
@@ -1048,7 +1048,7 @@ TEST_SUITE("Multi-state Mealy strategy") {
 		REQUIRE(safety_r.has_value());
 		tref safety = safety_r.value();
 		REQUIRE(safety != nullptr);
-		CHECK(tau::get(safety)[0].is(tau::wff_always));
+		CHECK(tau::get(safety).op_tree().is(tau::wff_always));
 	}
 
 	TEST_CASE("G(F(o=0)) && G(F(o!=0)) safety formula is realizable") {
@@ -3803,7 +3803,7 @@ TEST_SUITE("Adversarial: parser and errors") {
 	TEST_CASE("Deep nesting of F operators") {
 		tref fm = spec_main("F(F(F(F(o1[t] = 0)))).");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_sometimes));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_sometimes));
 	}
 
 	TEST_CASE("Empty string spec returns nullptr") {
@@ -3824,7 +3824,7 @@ TEST_SUITE("Adversarial: parser and errors") {
 	TEST_CASE("Nested G operators parse correctly") {
 		tref fm = spec_main("G(G(o1[t] = 0)).");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_always));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_always));
 	}
 
 	TEST_CASE("W operator with boolean true right operand folds to T") {
@@ -3837,7 +3837,7 @@ TEST_SUITE("Adversarial: parser and errors") {
 	TEST_CASE("W operator with a stream right operand parses as W") {
 		tref fm = spec_main("(o1[t] = 0) W (o2[t] = 1).");
 		REQUIRE(fm != nullptr);
-		CHECK(tau::get(fm)[0].is(tau::wff_weak_until));
+		CHECK(tau::get(fm).op_tree().is(tau::wff_weak_until));
 	}
 
 	TEST_CASE("Trailing garbage before dot returns nullptr") {
@@ -4779,7 +4779,7 @@ TEST_SUITE("Data game strategy") {
 			REQUIRE(sr.has_value());
 			REQUIRE(sr.value().first.has_value());
 			for (auto& [k, v] : *sr.value().first) {
-				if (get_var_name<node_t>(tau::trim(k)) != "o2") continue;
+				if (get_var_name<node_t>(tau::op(k)) != "o2") continue;
 				const size_t tid = tau::get(v).get_ba_type();
 				tref goal = tau::build_wff_and(tau::build_wff_and(
 					tau::build_bf_neq(v, build_bf_f_type<node_t>(tid)),
@@ -5172,8 +5172,8 @@ TEST_SUITE("ltl_explain diagnostics") {
 	TEST_CASE("a term is an invalid argument, not a verdict") {
 		tref eq = parse_wff_or_fail("x = 0");
 		REQUIRE(eq != nullptr);
-		tref term = tau::get(eq)[0].first();
-		REQUIRE(tau::get(term).is(tau::bf));
+		tref term = tau::get(eq).op_tree().first();
+		REQUIRE(tau::get(term).is_bf());
 		std::ostringstream oss;
 		auto r = ltl_explain<node_t>(term, oss);
 		CHECK_FALSE(r.has_value());
@@ -6170,7 +6170,7 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		auto encoded = encode_mealy_as_safety<node_t>(two_states(0));
 		REQUIRE(encoded.has_value());
 		REQUIRE(encoded.value() != nullptr);
-		CHECK(tau::get(encoded.value())[0].is(tau::wff_always));
+		CHECK(tau::get(encoded.value()).op_tree().is(tau::wff_always));
 	}
 
 	TEST_CASE("a state without outgoing edges is forbidden as a predecessor") {
@@ -6182,9 +6182,9 @@ TEST_SUITE("safety encoding of a Mealy strategy") {
 		auto encoded = encode_mealy_as_safety<node_t>(sol);
 		REQUIRE(encoded.has_value());
 		REQUIRE(encoded.value() != nullptr);
-		REQUIRE(tau::get(encoded.value())[0].is(tau::wff_always));
+		REQUIRE(tau::get(encoded.value()).op_tree().is(tau::wff_always));
 		// the machine cannot leave state 1, so it can never be there
-		tref body = tau::get(encoded.value())[0].first();
+		tref body = tau::get(encoded.value()).op_tree().first();
 		tref in_1 = tau::build_wff_and(body,
 			build_state_bit_eq<node_t>("o__ltl_ms1__", -1, true));
 		INFO(tau::get(body).to_str());

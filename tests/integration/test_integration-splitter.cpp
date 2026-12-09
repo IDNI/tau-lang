@@ -404,7 +404,7 @@ TEST_SUITE("Tau_splitter clause paths") {
 		bool kept_bare = false, split_aw = false;
 		for (tref c : conjs) {
 			if (tau::get(c) == tau::get(bare)) kept_bare = true;
-			else if (is_child<node_t>(c, tau::wff_always)) {
+			else if (op_is<node_t>(c, tau::wff_always)) {
 				split_aw = tau::get(c) != tau::get(aw);
 				CHECK( is_tau_impl<node_t>(c, aw).value() );
 			}

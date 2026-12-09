@@ -203,7 +203,7 @@ TEST_SUITE("owner-gated folds answer for the owner and empty otherwise") {
 		// no rational of the representation lies beyond the extreme ones
 		auto point = [&](long long v) {
 			const qlt_rational r(v, 1);
-			return tau::get(tau::bf, tau::get_ba_constant(
+			return tau::as_bf(tau::get_ba_constant(
 				typename node_t::constant(qlt{ { { { r, qlt_bound::CLOSED },
 					{ r, qlt_bound::CLOSED } } } }), q));
 		};

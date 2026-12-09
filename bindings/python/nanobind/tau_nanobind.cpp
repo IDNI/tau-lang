@@ -683,7 +683,7 @@ NB_MODULE(tau, m) {
 		using tau_t = idni::tau_lang::tree<node_t>;
 		std::map<std::string, std::string> out;
 		for (const auto& [var, val] : a) {
-			idni::tref trimmed = tau_t::trim(var);
+			idni::tref trimmed = tau_t::op(var);
 			std::string name = idni::tau_lang::get_var_name<node_t>(
 				trimmed);
 			idni::int_t t = idni::tau_lang::get_io_time_point<node_t>(

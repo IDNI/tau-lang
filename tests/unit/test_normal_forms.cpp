@@ -22,23 +22,23 @@ TEST_SUITE("normal forms: mnf for wffs") {
 		opts.parse.start = tau::bf;
 		tref fm = tau::get(sample, opts).value_or(nullptr);
 		REQUIRE( fm );
-		CHECK( tau::get(fm)[0].is(tau::bf_t) );
+		CHECK( tau::get(fm).op_tree().is(tau::bf_t) );
 	}
 
 	TEST_CASE("simple case: T") {
 		const char* sample = "T.";
 		tref fm = tau::get(tau::get(sample).value())
-			.find_top(is<node_t, tau::wff>);
+			.find_top(is_wff<node_t>);
 		fm = unequal_to_not_equal<node_t>(nnt(fm));
-		CHECK( tau::get(fm)[0].is(tau::wff_t) );
+		CHECK( tau::get(fm).op_tree().is(tau::wff_t) );
 	}
 
 	TEST_CASE("simple case: F") {
 		const char* sample = "F.";
 		tref fm = tau::get(tau::get(sample).value())
-			.find_top(is<node_t, tau::wff>);
+			.find_top(is_wff<node_t>);
 		fm = unequal_to_not_equal<node_t>(nnt(fm));
-		CHECK( tau::get(fm)[0].is(tau::wff_f) );
+		CHECK( tau::get(fm).op_tree().is(tau::wff_f) );
 	}
 
 	TEST_CASE("simple case: X = 0") {
@@ -46,7 +46,7 @@ TEST_SUITE("normal forms: mnf for wffs") {
 		const char* sample = "X = 0.";
 		tref spec = tau::get(sample).value_or(nullptr);
 		TAU_LOG_TRACE << "spec: " << TAU_LOG_FM_DUMP(spec);
-		tref fm = tt(spec) | tau::spec | tau::main | tau::wff | tt::ref;
+		tref fm = tt(spec) | tau::spec | tau::main | tt::wff_child | tt::ref;
 		tref result = unequal_to_not_equal<node_t>(nnt(fm));
 		TAU_LOG_TRACE << "fm:     " << TAU_LOG_FM_DUMP(fm);
 		TAU_LOG_TRACE << "result: " << TAU_LOG_FM_DUMP(result);
@@ -57,7 +57,7 @@ TEST_SUITE("normal forms: mnf for wffs") {
 		const char* sample = "X != 0.";
 
 		tref fm = tt(tau::get(sample).value())
-			| tau::spec | tau::main | tau::wff | tt::ref;
+			| tau::spec | tau::main | tt::wff_child | tt::ref;
 		fm = unequal_to_not_equal<node_t>(nnt(fm));
 		trefs check_eq  = tau::get(fm).select_all(is<node_t, tau::bf_eq>);
 		trefs check_neg = tau::get(fm).select_all(is<node_t, tau::wff_neg>);
@@ -68,7 +68,7 @@ TEST_SUITE("normal forms: mnf for wffs") {
 	TEST_CASE("simple case: X = 0 && Y = 0") {
 		const char* sample = "X = 0 && Y = 0.";
 		tref fm = tt(tau::get(sample).value())
-			| tau::spec | tau::main | tau::wff | tt::ref;
+			| tau::spec | tau::main | tt::wff_child | tt::ref;
 		fm = unequal_to_not_equal<node_t>(nnt(fm));
 		trefs check_and = tau::get(fm).select_all(is<node_t, tau::wff_and>);
 		trefs check_eq = tau::get(fm).select_all(is<node_t, tau::bf_eq>);
@@ -79,7 +79,7 @@ TEST_SUITE("normal forms: mnf for wffs") {
 	TEST_CASE("simple case: X != 0 && Y != 0") {
 		const char* sample = "X != 0 && Y != 0.";
 		tref fm = tt(tau::get(sample).value())
-			| tau::spec | tau::main | tau::wff | tt::ref;
+			| tau::spec | tau::main | tt::wff_child | tt::ref;
 		fm = unequal_to_not_equal<node_t>(nnt(fm));
 		trefs check_eq = tau::get(fm).select_all(is<node_t, tau::bf_eq>);
 		trefs check_neg = tau::get(fm).select_all(is<node_t, tau::wff_neg>);
@@ -92,7 +92,7 @@ TEST_SUITE("normal forms: mnf for wffs") {
 	TEST_CASE("simple case: X = 0 || Y = 0") {
 		const char* sample = "X = 0 || Y = 0.";
 		tref fm = tt(tau::get(sample).value())
-			| tau::spec | tau::main | tau::wff | tt::ref;
+			| tau::spec | tau::main | tt::wff_child | tt::ref;
 		fm = unequal_to_not_equal<node_t>(nnt(fm));
 		trefs check_eq = tau::get(fm).select_all(is<node_t, tau::bf_eq>);
 		trefs check_or = tau::get(fm).select_all(is<node_t, tau::wff_or>);
@@ -112,7 +112,7 @@ TEST_SUITE("normal forms: bf_reduce_canonical") {
 		const char* sample = uninterp_constants_sample;
 		tref fm = bf_reduce_canonical<node_t>()(
 			tt(tau::get(sample).value())
-			| tau::spec | tau::main | tau::wff | tt::ref).value();
+			| tau::spec | tau::main | tt::wff_child | tt::ref).value();
 		CHECK( tau::get(fm) == tau::get_T() );
 	}
 
@@ -134,8 +134,8 @@ TEST_SUITE("normal forms: dnf_bf") {
 	TEST_CASE("uninterpreted constants") {
 		const char* sample = uninterp_constants_sample;
 		tref fm = tt(tau::get(sample).value())
-			| tau::spec | tau::main | tau::wff | tau::bf_eq
-			| tau::bf | tt::ref;
+			| tau::spec | tau::main | tt::wff_child
+			| tt::op_of(tau::bf_eq) | tt::bf_child | tt::ref;
 		auto dnf_r = to_dnf<node_t, false>(fm);
 		REQUIRE(dnf_r.has_value());
 		CHECK( tau::get(dnf_r.value()).equals_0() );
@@ -173,7 +173,7 @@ TEST_SUITE("path_expressions") {
 		for (tref path : expression_paths<node_t>(fm)) {
 			trefs paths = get_cnf_wff_clauses<node_t>(path);
 			CHECK(paths.size() == 5);
-			for (tref p : paths) CHECK(tau::get(p).is(tau::wff));
+			for (tref p : paths) CHECK(tau::get(p).is_wff());
 		}
 	}
 	TEST_CASE("2") {
@@ -182,7 +182,7 @@ TEST_SUITE("path_expressions") {
 		for (tref path : expression_paths<node_t>(fm)) {
 			trefs paths = get_cnf_bf_clauses<node_t>(path);
 			CHECK(paths.size() == 3);
-			for (tref p : paths) CHECK(tau::get(p).is(tau::bf));
+			for (tref p : paths) CHECK(tau::get(p).is_bf());
 		}
 	}
 	TEST_CASE("3") {
@@ -191,7 +191,7 @@ TEST_SUITE("path_expressions") {
 		for (tref path : expression_paths<node_t>(fm)) {
 			trefs paths = get_cnf_wff_clauses<node_t>(path);
 			CHECK(paths.size() == 2);
-			for (tref p : paths) CHECK(tau::get(p).is(tau::wff));
+			for (tref p : paths) CHECK(tau::get(p).is_wff());
 		}
 	}
 	TEST_CASE("4") {
@@ -768,12 +768,13 @@ TEST_SUITE("ToNNF") {
 	// read the tree wrong; simplify_using_equality took an implication's
 	// antecedent for an asserted fact (issue #69).
 
-	// Builds `wff(sym(args...))` without the hooks that would desugar it.
+	// Builds the formula `sym(args...)` without the hooks that would
+	// desugar it.
 	static auto raw_sugar = [](typename node_t::type sym,
 		const trefs& args)
 	{
 		use_hooks_guard<node_t> hooks_off(false);
-		return tau::get(tau::wff, tau::get(sym, args));
+		return tau::as_wff(tau::get(sym, args));
 	};
 
 	TEST_CASE("sugar: a = 0 -> b = 0") {
@@ -843,8 +844,8 @@ TEST_SUITE("ToDNF") {
 	TEST_CASE("bf: (a&b)|(a&c) is already DNF") {
 		const char* sample = "ab|ac = 0.";
 		tref fm = get_nso_rr(sample).value().main->get();
-		// fm is the wff node; [0] is the bf_eq child; first() is the bf
-		tref bf = tau::get(fm)[0].first();
+		// the operator of fm is the bf_eq; first() is the bf
+		tref bf = tau::get(fm).op_tree().first();
 		auto res_r = to_dnf<node_t, false>(bf);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
@@ -870,7 +871,7 @@ TEST_SUITE("ToCNF") {
 	TEST_CASE("bf: (a|b)&(a|c) is already CNF") {
 		const char* sample = "(a|b)&(a|c) = 0.";
 		tref fm = get_nso_rr(sample).value().main->get();
-		tref bf = tau::get(fm)[0].first();
+		tref bf = tau::get(fm).op_tree().first();
 		auto res_r = to_cnf<node_t, false>(bf);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
@@ -990,7 +991,7 @@ TEST_SUITE("BfReducedDNF") {
 		// ab | ab' = a(b|b') = a·1 = a
 		const char* sample = "ab|ab' = 0.";
 		tref fm = get_nso_rr(sample).value().main->get();
-		tref bf = tau::get(fm)[0].first();
+		tref bf = tau::get(fm).op_tree().first();
 		auto res_r = bf_reduced_dnf<node_t>(bf);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
@@ -1000,7 +1001,7 @@ TEST_SUITE("BfReducedDNF") {
 		// ab | a'b = (a|a')b = 1·b = b
 		const char* sample = "ab|a'b = 0.";
 		tref fm = get_nso_rr(sample).value().main->get();
-		tref bf = tau::get(fm)[0].first();
+		tref bf = tau::get(fm).op_tree().first();
 		auto res_r = bf_reduced_dnf<node_t>(bf);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
@@ -1010,7 +1011,7 @@ TEST_SUITE("BfReducedDNF") {
 		// covers all 4 minterms → 1
 		const char* sample = "ab|ab'|a'b|a'b' = 0.";
 		tref fm = get_nso_rr(sample).value().main->get();
-		tref bf = tau::get(fm)[0].first();
+		tref bf = tau::get(fm).op_tree().first();
 		auto res_r = bf_reduced_dnf<node_t>(bf);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
@@ -1028,7 +1029,7 @@ TEST_SUITE("BfReducedDNF") {
 		//   so the result retains a bf_or with more terms than the joined form.
 		const char* sample = "ac|a'b'c = 0.";
 		tref fm = get_nso_rr(sample).value().main->get();
-		tref bf = tau::get(fm)[0].first();
+		tref bf = tau::get(fm).op_tree().first();
 		auto res_disjoint_r = bf_reduced_dnf<node_t>(bf, /*make_paths_disjoint=*/true);
 		REQUIRE(res_disjoint_r.has_value());
 		tref res_disjoint = res_disjoint_r.value();
@@ -1116,14 +1117,14 @@ TEST_SUITE("SimplifyTemporalClauseUnsat") {
 		auto res = simplify_temporal_clause<node_t>(clause);
 		REQUIRE( res.has_value() );
 		CHECK( tau::get(*res).select_top(
-			is_child<node_t, tau::wff_sometimes>).size() == 2 );
+			op_is<node_t, tau::wff_sometimes>).size() == 2 );
 		// the implied part reading no further back is dropped
 		tref same = get_nso_rr("(sometimes (o2[t] = 0 && o1[t-1] = 1)) && "
 			"(sometimes (o2[t] = 0 || o1[t-1] = 1)).").value().main->get();
 		auto res2 = simplify_temporal_clause<node_t>(same);
 		REQUIRE( res2.has_value() );
 		CHECK( tau::get(*res2).select_top(
-			is_child<node_t, tau::wff_sometimes>).size() == 1 );
+			op_is<node_t, tau::wff_sometimes>).size() == 1 );
 	}
 
 	// A sometimes part implied by an always part is replaced by T rather than
@@ -1247,7 +1248,7 @@ TEST_SUITE("TemporalUnderQuantifier") {
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).find_top(is_quantifier<node_t>) != nullptr );
 		CHECK( tau::get(res).find_top(
-			is_child<node_t, tau::wff_always>) != nullptr );
+			op_is<node_t, tau::wff_always>) != nullptr );
 	}
 
 	TEST_CASE("check_decided answers false naming the quantifier scope") {
@@ -1349,12 +1350,12 @@ TEST_SUITE("atm_formula_order_for_quant_elim stability") {
 		tref fm = get_nso_rr(
 			"ex x (x d = 0 && x b = 0 && x c = 0 && x a = 0).")
 				.value().main->get();
-		// The comparator receives wff-level atoms (wff{bf_eq ...}),
+		// The comparator receives the handles of the atoms,
 		// exactly what anti_prenex_block's candidate scan collects.
 		trefs atms = tau::get(fm).select_top(
 			[](tref n) {
 				const auto& t = tau::get(n);
-				return t.is(tau::wff) && t.child_is(tau::bf_eq);
+				return t.is_wff() && t.op_is(tau::bf_eq);
 			});
 		REQUIRE( atms.size() == 4 );
 		// x's binder node is interned identically to its occurrences.
@@ -1492,7 +1493,7 @@ TEST_SUITE("normal form passes over hook-free trees") {
 	}
 
 	TEST_CASE("reduce leaves a bitvector term to the path simplifier") {
-		tref t = tau::get(parse_wff_or_fail("x:bv[8] + y = 0", false))[0].first();
+		tref t = tau::get(parse_wff_or_fail("x:bv[8] + y = 0", false)).op_tree().first();
 		auto r = reduce<node_t>(t);
 		REQUIRE( r.has_value() );
 		CHECK( str(r.value()) == "x+y" );
@@ -1507,7 +1508,7 @@ TEST_SUITE("normal form passes over hook-free trees") {
 	}
 
 	TEST_CASE("replace_free_vars_by assigns every free variable") {
-		tref t = tau::get(parse_wff_or_fail("xy | z = 0", false))[0].first();
+		tref t = tau::get(parse_wff_or_fail("xy | z = 0", false)).op_tree().first();
 		tref zero = tau::_0_trimmed(find_ba_type<node_t>(t));
 		tref res = replace_free_vars_by<node_t>(t, zero);
 		CHECK( get_free_vars<node_t>(res).empty() );
@@ -1516,7 +1517,7 @@ TEST_SUITE("normal form passes over hook-free trees") {
 }
 
 TEST_SUITE("variable_order_for_simplification") {
-	static tref var_of(tref bf) { return tau::get(bf).first(); }
+	static tref var_of(tref bf) { return tau::get(bf).op(); }
 
 	TEST_CASE("initial points come before relative ones, inputs before outputs") {
 		const size_t ty = tau_type_id<node_t>();
@@ -1645,8 +1646,8 @@ TEST_SUITE("HasNoBooleanCombsOfModels without hooks") {
 			tref inner = tau::build_bf_eq(x, tau::_0(tau_type_id<node_t>()));
 			fm = tau::build_wff_always(tau::build_wff_always(inner));
 		}
-		REQUIRE( tau::get(fm)[0].is(tau::wff_always) );
-		REQUIRE( tau::get(fm)[0][0][0].is(tau::wff_always) );
+		REQUIRE( tau::get(fm).op_tree().is(tau::wff_always) );
+		REQUIRE( tau::get(fm).op_tree()[0].op_tree().is(tau::wff_always) );
 		auto res = has_no_boolean_combs_of_models<node_t>(fm);
 		REQUIRE( res.has_value() );
 		CHECK( !res.value() );

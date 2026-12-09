@@ -21,8 +21,8 @@ TEST_SUITE("simplify_using_equality_term_comp") {
 
 	TEST_CASE("0 < variable") {
 		tref atm    = get_nso_rr("x = 0.").value().main->get();
-		tref x_t    = tau::get(atm)[0].first();
-		tref zero_t = tau::get(atm)[0].second();
+		tref x_t    = tau::get(atm).op_tree().first();
+		tref zero_t = tau::get(atm).op_tree().second();
 		CHECK(simplify_using_equality_term_comp<node_t>(zero_t, x_t)   == true);
 		CHECK(simplify_using_equality_term_comp<node_t>(x_t, zero_t)   == false);
 	}
@@ -30,43 +30,43 @@ TEST_SUITE("simplify_using_equality_term_comp") {
 	TEST_CASE("0 < 1") {
 		tref atm0   = get_nso_rr("x = 0.").value().main->get();
 		tref atm1   = get_nso_rr("x = 1.").value().main->get();
-		tref zero_t = tau::get(atm0)[0].second();
-		tref one_t  = tau::get(atm1)[0].second();
+		tref zero_t = tau::get(atm0).op_tree().second();
+		tref one_t  = tau::get(atm1).op_tree().second();
 		CHECK(simplify_using_equality_term_comp<node_t>(zero_t, one_t) == true);
 		CHECK(simplify_using_equality_term_comp<node_t>(one_t, zero_t) == false);
 	}
 
 	TEST_CASE("1 < variable") {
 		tref atm   = get_nso_rr("x = 1.").value().main->get();
-		tref x_t   = tau::get(atm)[0].first();
-		tref one_t = tau::get(atm)[0].second();
+		tref x_t   = tau::get(atm).op_tree().first();
+		tref one_t = tau::get(atm).op_tree().second();
 		CHECK(simplify_using_equality_term_comp<node_t>(one_t, x_t)   == true);
 		CHECK(simplify_using_equality_term_comp<node_t>(x_t, one_t)   == false);
 	}
 
 	TEST_CASE("0 is irreflexive") {
 		tref atm    = get_nso_rr("x = 0.").value().main->get();
-		tref zero_t = tau::get(atm)[0].second();
+		tref zero_t = tau::get(atm).op_tree().second();
 		CHECK(simplify_using_equality_term_comp<node_t>(zero_t, zero_t) == false);
 	}
 
 	TEST_CASE("1 is irreflexive") {
 		tref atm   = get_nso_rr("x = 1.").value().main->get();
-		tref one_t = tau::get(atm)[0].second();
+		tref one_t = tau::get(atm).op_tree().second();
 		CHECK(simplify_using_equality_term_comp<node_t>(one_t, one_t) == false);
 	}
 
 	TEST_CASE("variable is irreflexive") {
 		tref atm = get_nso_rr("x = 0.").value().main->get();
-		tref x_t = tau::get(atm)[0].first();
+		tref x_t = tau::get(atm).op_tree().first();
 		CHECK(simplify_using_equality_term_comp<node_t>(x_t, x_t) == false);
 	}
 
 	TEST_CASE("two distinct variables have strict ordering") {
 		tref atm_x = get_nso_rr("x = 0.").value().main->get();
 		tref atm_y = get_nso_rr("y = 0.").value().main->get();
-		tref x_t   = tau::get(atm_x)[0].first();
-		tref y_t   = tau::get(atm_y)[0].first();
+		tref x_t   = tau::get(atm_x).op_tree().first();
+		tref y_t   = tau::get(atm_y).op_tree().first();
 		bool xy    = simplify_using_equality_term_comp<node_t>(x_t, y_t);
 		bool yx    = simplify_using_equality_term_comp<node_t>(y_t, x_t);
 		CHECK(xy != yx);
@@ -82,8 +82,8 @@ TEST_SUITE("simplify_using_equality_sort_atms") {
 		trefs conjs = get_cnf_wff_clauses<node_t>(fm);
 		simplify_using_equality_sort_atms<node_t>(conjs);
 		REQUIRE(conjs.size() == 2);
-		CHECK( tau::get(conjs[0]).child_is(tau::bf_eq));
-		CHECK(!tau::get(conjs[1]).child_is(tau::bf_eq));
+		CHECK( tau::get(conjs[0]).op_is(tau::bf_eq));
+		CHECK(!tau::get(conjs[1]).op_is(tau::bf_eq));
 	}
 
 	TEST_CASE("all equalities precede all inequalities") {
@@ -91,10 +91,10 @@ TEST_SUITE("simplify_using_equality_sort_atms") {
 		trefs conjs = get_cnf_wff_clauses<node_t>(fm);
 		simplify_using_equality_sort_atms<node_t>(conjs);
 		REQUIRE(conjs.size() == 4);
-		CHECK( tau::get(conjs[0]).child_is(tau::bf_eq));
-		CHECK( tau::get(conjs[1]).child_is(tau::bf_eq));
-		CHECK(!tau::get(conjs[2]).child_is(tau::bf_eq));
-		CHECK(!tau::get(conjs[3]).child_is(tau::bf_eq));
+		CHECK( tau::get(conjs[0]).op_is(tau::bf_eq));
+		CHECK( tau::get(conjs[1]).op_is(tau::bf_eq));
+		CHECK(!tau::get(conjs[2]).op_is(tau::bf_eq));
+		CHECK(!tau::get(conjs[3]).op_is(tau::bf_eq));
 	}
 
 	TEST_CASE("equational assignment before non-assignment equality") {
@@ -113,8 +113,8 @@ TEST_SUITE("simplify_using_equality_sort_atms") {
 		trefs conjs = get_cnf_wff_clauses<node_t>(fm);
 		simplify_using_equality_sort_atms<node_t>(conjs);
 		REQUIRE(conjs.size() == 2);
-		CHECK(tau::get(conjs[0]).child_is(tau::bf_eq));
-		CHECK(tau::get(conjs[1]).child_is(tau::bf_eq));
+		CHECK(tau::get(conjs[0]).op_is(tau::bf_eq));
+		CHECK(tau::get(conjs[1]).op_is(tau::bf_eq));
 	}
 
 	TEST_CASE("only inequalities: all remain inequalities") {
@@ -122,8 +122,8 @@ TEST_SUITE("simplify_using_equality_sort_atms") {
 		trefs conjs = get_cnf_wff_clauses<node_t>(fm);
 		simplify_using_equality_sort_atms<node_t>(conjs);
 		REQUIRE(conjs.size() == 2);
-		CHECK(!tau::get(conjs[0]).child_is(tau::bf_eq));
-		CHECK(!tau::get(conjs[1]).child_is(tau::bf_eq));
+		CHECK(!tau::get(conjs[0]).op_is(tau::bf_eq));
+		CHECK(!tau::get(conjs[1]).op_is(tau::bf_eq));
 	}
 
 	// GitHub #120: an assignment is rewritten before it is registered, so
@@ -193,8 +193,8 @@ TEST_SUITE("simplify_using_equality_direct_atm") {
 
 	TEST_CASE("reversed equality 0 = x is reoriented to x = 0") {
 		tref orig   = get_nso_rr("x = 0.").value().main->get();
-		tref x_t    = tau::get(orig)[0].first();
-		tref zero_t = tau::get(orig)[0].second();
+		tref x_t    = tau::get(orig).op_tree().first();
+		tref zero_t = tau::get(orig).op_tree().second();
 		tref rev    = tau::build_bf_eq(zero_t, x_t);
 		tref result = simplify_using_equality_direct_atm<node_t>(rev);
 		CHECK(matches_wff_mod_and_or_any_of(result, { "x = 0" }));
@@ -202,8 +202,8 @@ TEST_SUITE("simplify_using_equality_direct_atm") {
 
 	TEST_CASE("reversed inequality 0 != x is reoriented to x != 0") {
 		tref orig   = get_nso_rr("x != 0.").value().main->get();
-		tref x_t    = tau::get(orig)[0].first();
-		tref zero_t = tau::get(orig)[0].second();
+		tref x_t    = tau::get(orig).op_tree().first();
+		tref zero_t = tau::get(orig).op_tree().second();
 		tref rev    = tau::build_bf_neq(zero_t, x_t);
 		tref result = simplify_using_equality_direct_atm<node_t>(rev);
 		CHECK(matches_wff_mod_and_or_any_of(result, { "x != 0" }));
@@ -234,8 +234,8 @@ TEST_SUITE("simplify_using_equality_add_raw_equality") {
 	TEST_CASE("x = y: both terms become connected") {
 		auto uf  = make_uf();
 		tref eq  = get_nso_rr("x = y.").value().main->get();
-		tref x_t = tau::get(eq)[0].first();
-		tref y_t = tau::get(eq)[0].second();
+		tref x_t = tau::get(eq).op_tree().first();
+		tref y_t = tau::get(eq).op_tree().second();
 		bool ok  = simplify_using_equality_add_raw_equality<node_t>(uf, eq);
 		CHECK(ok == true);
 		CHECK(uf.connected(x_t, y_t));
@@ -244,7 +244,7 @@ TEST_SUITE("simplify_using_equality_add_raw_equality") {
 	TEST_CASE("x = x returns true with no connectivity contradiction") {
 		auto uf  = make_uf();
 		tref eq  = get_nso_rr("x = 0.").value().main->get();
-		tref x_t = tau::get(eq)[0].first();
+		tref x_t = tau::get(eq).op_tree().first();
 		bool ok  = simplify_using_equality_add_raw_equality<node_t>(uf, tau::build_bf_eq(x_t, x_t));
 		CHECK(ok == true);
 	}
@@ -263,8 +263,8 @@ TEST_SUITE("simplify_using_equality_add_raw_equality") {
 		auto uf   = make_uf();
 		tref eq1  = get_nso_rr("x = y.").value().main->get();
 		tref eq2  = get_nso_rr("y = z.").value().main->get();
-		tref x_t  = tau::get(eq1)[0].first();
-		tref z_t  = tau::get(eq2)[0].second();
+		tref x_t  = tau::get(eq1).op_tree().first();
+		tref z_t  = tau::get(eq2).op_tree().second();
 		simplify_using_equality_add_raw_equality<node_t>(uf, eq1);
 		simplify_using_equality_add_raw_equality<node_t>(uf, eq2);
 		CHECK(uf.connected(x_t, z_t));
@@ -278,8 +278,8 @@ TEST_SUITE("simplify_using_equality_add_equality") {
 	TEST_CASE("x = y (non-zero RHS) delegates to add_raw_equality") {
 		auto uf  = make_uf();
 		tref eq  = get_nso_rr("x = y.").value().main->get();
-		tref x_t = tau::get(eq)[0].first();
-		tref y_t = tau::get(eq)[0].second();
+		tref x_t = tau::get(eq).op_tree().first();
+		tref y_t = tau::get(eq).op_tree().second();
 		bool ok  = simplify_using_equality_add_equality<node_t>(uf, eq);
 		CHECK(ok == true);
 		CHECK(uf.connected(x_t, y_t));
@@ -288,8 +288,8 @@ TEST_SUITE("simplify_using_equality_add_equality") {
 	TEST_CASE("x = 0: term x connected to 0") {
 		auto uf     = make_uf();
 		tref eq     = get_nso_rr("x = 0.").value().main->get();
-		tref x_t    = tau::get(eq)[0].first();
-		tref zero_t = tau::get(eq)[0].second();
+		tref x_t    = tau::get(eq).op_tree().first();
+		tref zero_t = tau::get(eq).op_tree().second();
 		bool ok     = simplify_using_equality_add_equality<node_t>(uf, eq);
 		CHECK(ok == true);
 		CHECK(uf.connected(x_t, zero_t));
@@ -300,9 +300,9 @@ TEST_SUITE("simplify_using_equality_add_equality") {
 		tref eq     = get_nso_rr("x|y = 0.").value().main->get();
 		tref eq_x   = get_nso_rr("x = 0.").value().main->get();
 		tref eq_y   = get_nso_rr("y = 0.").value().main->get();
-		tref x_t    = tau::get(eq_x)[0].first();
-		tref y_t    = tau::get(eq_y)[0].first();
-		tref zero_t = tau::get(eq_x)[0].second();
+		tref x_t    = tau::get(eq_x).op_tree().first();
+		tref y_t    = tau::get(eq_y).op_tree().first();
+		tref zero_t = tau::get(eq_x).op_tree().second();
 		bool ok     = simplify_using_equality_add_equality<node_t>(uf, eq);
 		CHECK(ok == true);
 		CHECK(uf.connected(x_t, zero_t));
@@ -361,8 +361,8 @@ TEST_SUITE("simplify_using_equality_simplify_equation") {
 		tref eq2  = get_nso_rr("x = z.").value().main->get();
 		tref res  = simplify_using_equality_simplify_equation<node_t>(uf, eq2);
 		// x and y are merged; the LHS of res should be the canonical rep
-		tref lhs  = tau::get(res)[0].first();
-		bool lhs_is_root = tau::get(lhs) == tau::get(uf.find(tau::get(eq)[0].first()));
+		tref lhs  = tau::get(res).op_tree().first();
+		bool lhs_is_root = tau::get(lhs) == tau::get(uf.find(tau::get(eq).op_tree().first()));
 		CHECK(lhs_is_root);
 	}
 }
@@ -639,10 +639,10 @@ TEST_SUITE("simplify_using_equality") {
 // `visit` guard added alongside is defence in depth for a shape `to_nnf`
 // might not cover and is not reachable from here.
 
-// Builds `wff(sym(args...))` without the hooks that would desugar it.
+// Builds the formula `sym(args...)` without the hooks that would desugar it.
 static tref raw_sugar(typename node_t::type sym, const trefs& args) {
 	use_hooks_guard<node_t> hooks_off(false);
-	return tau::get(tau::wff, tau::get(sym, args));
+	return tau::as_wff(tau::get(sym, args));
 }
 
 TEST_SUITE("simplify_using_equality: non-conjunctive sub-formulas") {
@@ -717,8 +717,8 @@ TEST_SUITE("simplify_using_equality: self-containing representatives") {
 
 	TEST_CASE("a compound term orders after its own subterm") {
 		tref atm   = get_nso_rr("x' | y = x'.").value().main->get();
-		tref big   = tau::get(atm)[0].first();
-		tref small = tau::get(atm)[0].second();
+		tref big   = tau::get(atm).op_tree().first();
+		tref small = tau::get(atm).op_tree().second();
 		CHECK(simplify_using_equality_term_comp<node_t>(small, big) == true);
 		CHECK(simplify_using_equality_term_comp<node_t>(big, small) == false);
 	}
@@ -732,7 +732,7 @@ TEST_SUITE("simplify_using_equality: self-containing representatives") {
 			tref eq = get_nso_rr(src).value().main->get();
 			simplify_using_equality_add_raw_equality<node_t>(uf, eq);
 			// the negated right-hand side: x', a', u', y'
-			tref neg = tau::build_bf_neg(tau::get(eq)[0].second());
+			tref neg = tau::build_bf_neg(tau::get(eq).op_tree().second());
 			tref rep = uf.find(neg);
 			CHECK((tau::get(rep) == tau::get(neg)
 				|| !tau::get(rep).find_top([&](tref n) {

@@ -1010,8 +1010,8 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 			tref fm = spec_main(c.src);
 			REQUIRE(fm != nullptr);
 			REQUIRE(get_temporal_op<node_t>(fm) == c.op);
-			tref lhs = tau::get(fm)[0].first();
-			tref rhs = tau::get(fm)[0].child(1);
+			tref lhs = tau::get(fm).op_tree().first();
+			tref rhs = tau::get(fm).op_tree().child(1);
 			auto [inv, commit] = decompose_roles<node_t>(fm);
 			CHECK(inv == (c.inv_is_lhs ? lhs : rhs));
 			CHECK(commit == (c.inv_is_lhs ? rhs : lhs));
@@ -1022,7 +1022,7 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 
 	TEST_CASE("[PWR-RC-02] unary operators have no roles") {
 		tref g = spec_main("G (o1[t] = 0).");
-		tref a = tau::get(g)[0].first();
+		tref a = tau::get(g).op_tree().first();
 		auto [inv, commit] = decompose_roles<node_t>(g);
 		CHECK(inv == nullptr);
 		CHECK(commit == nullptr);
@@ -1045,8 +1045,8 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 			for (tref c : conjs) {
 				CHECK(get_temporal_op<node_t>(c) == op);
 				// The commitment o3 = 1 stays on the left of each copy.
-				CHECK(tau::subtree_equals(tau::get(c)[0].first(),
-					tau::get(fm)[0].first()));
+				CHECK(tau::subtree_equals(tau::get(c).op_tree().first(),
+					tau::get(fm).op_tree().first()));
 			}
 		}
 	}

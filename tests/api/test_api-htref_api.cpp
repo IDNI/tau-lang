@@ -143,7 +143,7 @@ TEST_SUITE("Tau API - htref - parsing") {
 			auto h = tau_api::geth_spec_or_term(term);
 			CHECK(holds(h, tau_api::get_spec_or_term(term)));
 			REQUIRE(h.has_value());
-			CHECK(tau::get(h.value()).is(tau::bf));
+			CHECK(tau::get(h.value()).is_bf());
 		}
 		CHECK(is_parse_failure(tau_api::geth_spec_or_term("&& x =")));
 	}
@@ -154,14 +154,14 @@ TEST_SUITE("Tau API - htref - parsing") {
 			auto h = tau_api::geth_formula_or_term(formula);
 			CHECK(holds(h, tau_api::get_formula_or_term(formula)));
 			REQUIRE(h.has_value());
-			CHECK(tau::get(h.value()).is(tau::wff));
+			CHECK(tau::get(h.value()).is_wff());
 		}
 		for (const auto& term : terms) {
 			CAPTURE(term);
 			auto h = tau_api::geth_formula_or_term(term);
 			CHECK(holds(h, tau_api::get_formula_or_term(term)));
 			REQUIRE(h.has_value());
-			CHECK(tau::get(h.value()).is(tau::bf));
+			CHECK(tau::get(h.value()).is_bf());
 		}
 		CHECK(is_parse_failure(tau_api::geth_formula_or_term("&& x =")));
 	}

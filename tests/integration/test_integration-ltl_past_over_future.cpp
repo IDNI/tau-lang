@@ -33,8 +33,8 @@ tref fm(const std::string& s) {
 bool has_past_over_future(tref f) {
 	return tau::get(f).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
-			&& past_operands_read_future<node_t>(t[0]); }) != nullptr;
+		return (t.op_is(tau::wff_since) || t.op_is(tau::wff_trigger))
+			&& past_operands_read_future<node_t>(t.op_tree()); }) != nullptr;
 }
 
 // `valid (a) <-> (b)`, the past operators read through their testers.
@@ -81,21 +81,21 @@ tref raw_fm(const std::string& s) {
 }
 
 // The operand of `O ψ`, which the parser gives as `T S ψ`, at the root of @p f.
-tref once_operand(tref f) { return tau::get(f)[0].second(); }
+tref once_operand(tref f) { return tau::get(f).op_tree().second(); }
 
 // The operand of `H ψ`, which the parser gives as `!(T S !ψ)`, at the root
 // of @p f.
 tref historically_operand(tref f) {
-	tref since = tau::get(f)[0].first();
-	return tau::get(tau::get(since)[0].second())[0].first();
+	tref since = tau::get(f).op_tree().first();
+	return tau::get(tau::get(since).op_tree().second()).op_tree().first();
 }
 
 // @p f without the double negations at its root.
 tref without_double_negation(tref f) {
-	while (tau::get(f).child_is(tau::wff_neg)) {
-		tref inner = tau::get(f)[0].first();
-		if (!tau::get(inner).child_is(tau::wff_neg)) break;
-		f = tau::get(inner)[0].first();
+	while (tau::get(f).op_is(tau::wff_neg)) {
+		tref inner = tau::get(f).op_tree().first();
+		if (!tau::get(inner).op_is(tau::wff_neg)) break;
+		f = tau::get(inner).op_tree().first();
 	}
 	return f;
 }
@@ -250,7 +250,7 @@ TEST_SUITE("past over future: implications") {
 		{
 			tref r = rewrite_past_over_future<node_t>(raw_fm(s), true);
 			CHECK( !has_past_over_future(r) );
-			CHECK( tau::get(r).child_is(tau::wff_weak_until) );
+			CHECK( tau::get(r).op_is(tau::wff_weak_until) );
 		}
 	}
 }

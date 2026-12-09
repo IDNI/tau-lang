@@ -591,13 +591,12 @@ TEST_SUITE("table_step_provider") {
 		tref atom_ref = sol->atoms[0].first;
 		const auto& t = tree<node_t>::get(atom_ref);
 		REQUIRE(t.has_child());
-		// Check via trim() (peeks through the bf wrapper) but keep `value`
-		// itself untrimmed -- write()/serialize_constant expect the same
-		// bf-wrapped shape build_bf_ba_constant produces, not the bare
-		// ba_constant trim() would unwrap down to.
-		tref lhs = t[0].first(), rhs = t[0].second();
-		tref value = tree<node_t>::get(tau::trim(lhs)).is_ba_constant() ? lhs : rhs;
-		REQUIRE(tree<node_t>::get(tau::trim(value)).is_ba_constant());
+		// Check the operator of each operand but keep `value` the handle
+		// itself -- write()/serialize_constant expect the handle
+		// build_bf_ba_constant produces.
+		tref lhs = t.op_tree().first(), rhs = t.op_tree().second();
+		tref value = tree<node_t>::get(tau::op(lhs)).is_ba_constant() ? lhs : rhs;
+		REQUIRE(tree<node_t>::get(tau::op(value)).is_ba_constant());
 
 		codegen::strategy strat;
 		strat.num_states = sol->aut.num_states;

@@ -337,10 +337,10 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 			REQUIRE(spec.has_value());
 			node_t::constant c = tau_ba<TAU_PACK_BASE_BAS>(
 				spec.value().rec_relations, spec.value().main);
-			constant_bf = tau::get(tau::bf,
+			constant_bf = tau::as_bf(
 				tau::get_ba_constant(c, type));
 			bf = tau::build_bf_and(constant_bf,
-				tau::get(tau::bf, tau::build_variable("a", type)));
+				tau::as_bf(tau::build_variable("a", type)));
 		}
 		~failing_constant() { max_rewrite_rounds = old_rounds; }
 	};
@@ -382,7 +382,7 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		using tau = tree<node_t>;
 		failing_constant k;
 		use_hooks_guard<node_t> hooks_on(true);
-		tref c = tau::get(tau::bf, tau::get(k.constant_bf).first());
+		tref c = tau::finish_bf(tau::get(k.constant_bf).op());
 		CHECK(!tau::get(c).equals_0());
 		CHECK(!tau::get(c).equals_1());
 	}

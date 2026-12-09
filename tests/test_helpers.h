@@ -168,7 +168,7 @@ inline tref spec_main(const std::string& s) {
 inline bool get_nso_rr_and_check(const char* sample, typename node_t::type nt){
 	auto nso_rr = get_nso_rr(sample);
 	if (!nso_rr.has_value()) return false;
-	auto x = tt(nso_rr.value().main) | nt;
+	auto x = tt(nso_rr.value().main) | tt::op_of(nt);
 	return x.has_value();
 }
 
@@ -188,7 +188,7 @@ inline bool normalize_and_check(const char* sample,
 
 	DBG(TAU_LOG_DEBUG << "(T) Normalized result: " << TAU_LOG_FM(result);)
 
-	return tau::get(result).child_is(nt) != expect_fail;
+	return tau::get(result).op_is(nt) != expect_fail;
 }
 
 inline bool normalize_and_expect_fail(const char* sample, typename node_t::type nt) {
@@ -375,18 +375,17 @@ inline bool is_and_or_nt(size_t nt) {
 // as build_bf_eq requires.
 inline bool is_bare_variable_operand(tref op) {
 	const auto& o = tau::get(op);
-	if (o.children_size() != 1) return false;
-	const auto& v = o[0];
+	if (!o.is_bf()) return false;
+	const auto& v = o.op_tree();
 	if (!v.is(tau::variable)) return false;
 	if (v.is_input_variable() || v.is_output_variable()) return false;
 	if (v.children_size() && v[0].is(tau::uconst_name)) return false;
 	return true;
 }
 
-// The single-child nonterminal ("wff" or "bf") that wraps every operand of
-// nt, and sits between one wff_and/bf_and (etc.) node and the next link of
-// the same chain. build_wff_and/build_bf_and (tau_tree_builders.tmpl.h)
-// build exactly `get(wrapper, get(nt, l, r))`.
+// The kind ("wff" or "bf") of every operand of nt, and of the next link of
+// the same chain: build_wff_and/build_bf_and (tau_tree_builders.tmpl.h)
+// build exactly `as_wff(get(nt, l, r))` / `as_bf(get(nt, l, r))`.
 inline size_t and_or_wrapper_nt(size_t nt) {
 	return (nt == tau::wff_and || nt == tau::wff_or) ? tau::wff : tau::bf;
 }
@@ -421,12 +420,12 @@ inline std::string canonicalize_tref(tref t) {
 			for (size_t i = 0; i < cs; i++) {
 				tref c = nd[i].get();
 				const auto& cd = tau::get(c);
-				// operands sit under a single-child
-				// wrapper; a nested chain of the same
-				// connective splices in
-				if (cd.value.nt == wrapper
-					&& cd.children_size() == 1)
-						c = cd.only_child();
+				// an operand counts by its operator; a
+				// nested chain of the same connective
+				// splices in
+				if (wrapper == tau::wff ? cd.is_wff()
+					: cd.is_bf())
+						c = cd.op();
 				if (auto it = chain.find(c); it != chain.end())
 					ops.insert(ops.end(),
 						it->second.begin(),

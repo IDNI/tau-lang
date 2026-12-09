@@ -281,8 +281,8 @@ void check_term_round_trip(tref term, size_t ba_type, tref type) {
 		REQUIRE(nc.has_value());
 		CHECK(nb.value() == nc.value());
 	}
-	else if (tt(term) | tau::bf_f) CHECK(desc::is_zero(back.value()).value());
-	else if (tt(term) | tau::bf_t) CHECK(desc::is_one(back.value()).value());
+	else if (tt(term) | tt::op_of(tau::bf_f)) CHECK(desc::is_zero(back.value()).value());
+	else if (tt(term) | tt::op_of(tau::bf_t)) CHECK(desc::is_one(back.value()).value());
 }
 
 // zero_constant is the term core initializes an output of this type to
@@ -297,7 +297,7 @@ void check_constant_builders() {
 	if constexpr (ba_has_zero_constant<node_t, BA>) {
 		tref zt = desc::zero_constant(ba_type);
 		REQUIRE(zt != nullptr);
-		CHECK(is<node_t>(zt, tau::bf));
+		CHECK(is_bf<node_t>(zt));
 		if (auto z = constant_of<BA>(zt)) CHECK(desc::is_closed(z.value()).value());
 		check_term_round_trip<BA>(zt, ba_type, type);
 	}
@@ -305,7 +305,7 @@ void check_constant_builders() {
 	if constexpr (ba_has_value_constant<node_t, BA>) {
 		tref vt = desc::value_constant(ba_type, 0);
 		REQUIRE(vt != nullptr);
-		CHECK(is<node_t>(vt, tau::bf));
+		CHECK(is_bf<node_t>(vt));
 		if (auto v = constant_of<BA>(vt)) CHECK(desc::is_closed(v.value()).value());
 		check_term_round_trip<BA>(vt, ba_type, type);
 	}

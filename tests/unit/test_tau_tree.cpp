@@ -402,7 +402,7 @@ TEST_SUITE("io helper extractors") {
 
 	TEST_CASE("get_io_time_point/get_max_initial read an absolute time point") {
 		tref v = build_in_var_at_n<node_t>("i", 5, tau_type_id<node_t>());
-		tref tv = tau::trim(v);
+		tref tv = tau::op(v);
 		CHECK(get_io_time_point<node_t>(tv) == 5);
 		CHECK(get_max_initial<node_t>(trefs{ tv }) == 5);
 	}
@@ -410,14 +410,14 @@ TEST_SUITE("io helper extractors") {
 	TEST_CASE("get_max_initial returns -1 when no io var is an initial one") {
 		tref v = build_in_var<node_t>(build_var_name<node_t>("i"),
 			tau::get(tau::offset, tau::build_shift(std::string("t"), 2)), tau_type_id<node_t>());
-		tref tv = tau::trim(v);
+		tref tv = tau::op(v);
 		CHECK(get_max_initial<node_t>(trefs{ tv }) == -1);
 	}
 
 	TEST_CASE("get_io_shift reads a relative (shift) time point") {
 		tref v = build_in_var<node_t>(build_var_name<node_t>("i"),
 			tau::get(tau::offset, tau::build_shift(std::string("t"), 3)), tau_type_id<node_t>());
-		tref tv = tau::trim(v);
+		tref tv = tau::op(v);
 		CHECK(get_io_shift<node_t>(tv) == 3);
 	}
 
@@ -426,7 +426,7 @@ TEST_SUITE("io helper extractors") {
 			tau::get(tau::offset, tau::build_shift(std::string("t"), 2)), tau_type_id<node_t>());
 		tref v2 = build_in_var<node_t>(build_var_name<node_t>("j"),
 			tau::get(tau::offset, tau::build_shift(std::string("t"), 5)), tau_type_id<node_t>());
-		trefs vars{ tau::trim(v1), tau::trim(v2) };
+		trefs vars{ tau::op(v1), tau::op(v2) };
 		CHECK(get_max_shift<node_t>(vars) == 5);
 	}
 
@@ -435,7 +435,7 @@ TEST_SUITE("io helper extractors") {
 			tau::get(tau::offset, tau::build_shift(std::string("t"), 2)), tau_type_id<node_t>());
 		tref v2 = build_in_var<node_t>(build_var_name<node_t>("_tmp"),
 			tau::get(tau::offset, tau::build_shift(std::string("t"), 10)), tau_type_id<node_t>());
-		trefs vars{ tau::trim(v1), tau::trim(v2) };
+		trefs vars{ tau::op(v1), tau::op(v2) };
 		CHECK(get_max_shift<node_t>(vars, false) == 10);
 		CHECK(get_max_shift<node_t>(vars, true) == 2);
 	}
@@ -685,7 +685,7 @@ namespace {
 // An io_var as it exists before resolve_io_vars classifies it: data() == 0,
 // i.e. neither an input nor an output yet.
 tref unresolved_io_var(const std::string& name) {
-	return tau::get(tau::bf, tau::get_typed(tau::variable,
+	return tau::as_bf(tau::get_typed(tau::variable,
 		tau::get(tau::io_var, { build_var_name<node_t>(name),
 			tau::get(tau::offset,
 				tau::build_shift(std::string("t"), 0)) }),
@@ -781,7 +781,7 @@ TEST_SUITE("resolve_io_vars direction classification") {
 	// cannot repeat EX-1 by handing it an io_var and assuming it copes.
 	TEST_CASE("EX-1: canonize is only correct on the enclosing variable") {
 		tref v = unresolved_io_var("zzz");
-		tref var_node = tau::get(v)[0].get();
+		tref var_node = tau::get(v).op_tree().get();
 		tref io_node = tau::get(var_node)[0].get();
 		tref key = build_canonized_io_var<node_t>("zzz");
 		CHECK(canonize<node_t>(var_node) == key);  // the shape it wants
@@ -846,7 +846,7 @@ TEST_SUITE("get_var_name_node unwrapping") {
 
 	TEST_CASE("unwraps bf -> variable -> var_name") {
 		tref v = build_bf_variable<node_t>("x", tau_type_id<node_t>());
-		REQUIRE(tau::get(v).is(tau::bf));
+		REQUIRE(tau::get(v).is_bf());
 		CHECK(get_var_name<node_t>(v) == "x");
 	}
 
@@ -961,7 +961,7 @@ TEST_SUITE("extractor/builder direct coverage") {
 			a, build_wff_always<node_t>(b)));
 		tref res = unnest_nested_always<node_t>(nested);
 		// top must be a conjunction of two always blocks, none nested
-		REQUIRE( tau::get(res)[0].is(tau::wff_and) );
+		REQUIRE( tau::get(res).op_tree().is(tau::wff_and) );
 		trefs gs = tau::get(res).select_all(is<node_t, tau::wff_always>);
 		CHECK( gs.size() == 2 );
 		for (tref g : gs)
@@ -1005,7 +1005,7 @@ TEST_SUITE("extractor/builder direct coverage") {
 		// No bf_interval node survives: the builder desugars to a
 		// conjunction of the two bounds (whose lteq atoms the tau-type
 		// hooks may rewrite further into equational form).
-		CHECK( tau::get(iv)[0].is(tau::wff_and) );
+		CHECK( tau::get(iv).op_tree().is(tau::wff_and) );
 		CHECK( iv == build_wff_and<node_t>(
 			build_bf_lteq<node_t>(x, y),
 			build_bf_lteq<node_t>(y, z)) );
@@ -1173,8 +1173,8 @@ TEST_SUITE("tree::cold builders") {
 		tref parsed = tau::get("[n = 2]", o).value_or(nullptr);
 		REQUIRE(parsed != nullptr);
 		using tt = tau::traverser;
-		tref ctnvar = tt(parsed) | tau::constraint | tau::ctn_eq | tau::ctnvar | tt::ref;
-		tref two    = tt(parsed) | tau::constraint | tau::ctn_eq | tau::num | tt::ref;
+		tref ctnvar = tt(parsed) | tt::op_of(tau::constraint) | tau::ctn_eq | tau::ctnvar | tt::ref;
+		tref two    = tt(parsed) | tt::op_of(tau::constraint) | tau::ctn_eq | tau::num | tt::ref;
 		REQUIRE(ctnvar != nullptr);
 		REQUIRE(two != nullptr);
 		// `=` and `!=` are desugared by the hooks into the two-sided
@@ -1257,12 +1257,13 @@ TEST_SUITE("tree node-level API") {
 		tau::get_options o; o.parse.start = tau::wff; o.reget_with_hooks = false;
 		tref fm = tau::get("x = 0 ? y = 0 : z = 0", o).value_or(nullptr);
 		REQUIRE( fm != nullptr );
-		const tau& cond = tau::get(fm)[0];
+		const tau& cond = tau::get(fm).op_tree();
 		REQUIRE( cond.is(tau::wff_conditional) );
 		CHECK( cond.second_tree().get() == cond.second() );
 		CHECK( cond.third_tree().get() == cond.third() );
-		CHECK( tau::get(fm).only_child_tree().get() == cond.get() );
-		CHECK( tau::get(fm).trim() == cond.get() );
+		const tau& offs = tau::get(tau::build_offsets(std::string("n")));
+		CHECK( offs.only_child_tree().get() == offs[0].get() );
+		CHECK( offs.trim() == offs[0].get() );
 		tref ch[3];
 		size_t len = 3;
 		REQUIRE( cond.get_children(ch, len) );
@@ -1288,7 +1289,7 @@ TEST_SUITE("tree node-level API") {
 		CHECK( tau::get(h).is_num() );
 		CHECK( tau::is_term_nt(tau::ref, tau::bf_ref) );
 		CHECK( !tau::is_term_nt(tau::ref, tau::wff_ref) );
-		CHECK( tau::is_term_nt(tau::bf_and, tau::wff) );
+		CHECK( tau::is_term_nt(tau::bf_and, tau::bf_eq) );
 	}
 
 	TEST_CASE("input and output variables are told apart") {
@@ -1390,8 +1391,8 @@ TEST_SUITE("tree builder wrappers") {
 		const auto k = tau::get(c).get_ba_constant();
 		CHECK( tau::build_ba_constant(k, ty) == c );
 		tref bc = tau::build_bf_ba_constant(k, ty);
-		CHECK( tau::get(bc).is(tau::bf) );
-		CHECK( tau::get(bc)[0].get() == c );
+		CHECK( tau::get(bc).is_bf() );
+		CHECK( tau::get(bc).op_tree().get() == c );
 	}
 #endif
 
@@ -1408,7 +1409,7 @@ TEST_SUITE("tree builder wrappers") {
 		CHECK( f1 != f2 );
 		CHECK( get_var_name<node_t>(f1).starts_with("_X") );
 		tref bf = tau::build_bf_variable(ty);
-		CHECK( tau::get(bf).is(tau::bf) );
+		CHECK( tau::get(bf).is_bf() );
 		CHECK( get_var_name<node_t>(bf).starts_with("_X") );
 		tref u = tau::build_bf_uconst("p", "q", ty);
 		CHECK( tau::get(u).to_str() == "<p:q>" );

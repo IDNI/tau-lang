@@ -342,75 +342,75 @@ TEST_SUITE("parsing wwf formulas ") {
 
 	TEST_CASE("!") {
 		const char* sample = "! ( Z = 0 ).";
-		auto neg_formula = get_main(sample) | tau::wff | tau::wff_neg;
+		auto neg_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::wff_neg);
 		CHECK( neg_formula.has_value() );
 	}
 
 	TEST_CASE("&&") {
 		const char* sample = "( Z = 0 ) && ( X = 0 ).";
-		auto and_formula = get_main(sample) | tau::wff | tau::wff_and;
+		auto and_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::wff_and);
 		CHECK( and_formula.has_value() );
 	}
 
 	TEST_CASE("||") {
 		const char* sample = "( Z = 0 ) || ( X = 0 ).";
-		auto or_formula = get_main(sample) | tau::wff | tau::wff_or;
+		auto or_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::wff_or);
 		CHECK( or_formula.has_value() );
 	}
 
 	TEST_CASE("^^") {
 		const char* sample = "( Z = 0 ) ^^ ( X = 0 ).";
-		auto xor_formula = get_main(sample) | tau::wff | tau::wff_xor;
+		auto xor_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::wff_xor);
 		CHECK( xor_formula.has_value() );
 	}
 
 	TEST_CASE("?") {
 		const char* sample = "$X ? $Y : $Z.";
-		auto cond_formula = get_main(sample) | tau::wff | tau::wff_conditional;
+		auto cond_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::wff_conditional);
 		CHECK( cond_formula.has_value() );
 	}
 
 	TEST_CASE("= 0") {
 		const char* sample = " Z = 0 .";
-		auto eq_formula = get_main(sample) | tau::wff | tau::bf_eq;
+		auto eq_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::bf_eq);
 		CHECK( eq_formula.has_value() );
 	}
 
 	TEST_CASE("!= 0") {
 		const char* sample = " Z != 0 .";
-		auto neq_formula = get_main(sample) | tau::wff | tau::bf_neq;
+		auto neq_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::bf_neq);
 		CHECK( neq_formula.has_value() );
 	}
 
 	TEST_CASE("<") {
 		const char* sample = " X < Y .";
-		auto lt_formula = get_main(sample) | tau::wff | tau::bf_lt;
+		auto lt_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::bf_lt);
 		CHECK( lt_formula.has_value() );
 	}
 
 	TEST_CASE("<=") {
 		const char* sample = " X <= Y .";
-		auto lteq_formula = get_main(sample) | tau::wff | tau::bf_lteq;
+		auto lteq_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::bf_lteq);
 		CHECK( lteq_formula.has_value() );
 	}
 
 	TEST_CASE(">") {
 		const char* sample = "X > Y.";
-		auto gt_formula = get_main(sample) | tau::wff | tau::bf_gt;
+		auto gt_formula = get_main(sample) | tt::wff_child | tt::op_of(tau::bf_gt);
 		CHECK( gt_formula.has_value() );
 	}
 
 	TEST_CASE("all") {
 		const char* sample =
 			"all Z ( Z = 0 ) .";
-		auto all_formula = get_main(sample) | tau::wff 	| tau::wff_all;
+		auto all_formula = get_main(sample) | tt::wff_child 	| tt::op_of(tau::wff_all);
 		CHECK( all_formula.has_value() );
 	}
 
 	TEST_CASE("ex") {
 		const char* sample =
 			"ex Z ( Z = 0 ) .";
-		auto ex_formula = get_main(sample) | tau::wff 	| tau::wff_ex;
+		auto ex_formula = get_main(sample) | tt::wff_child 	| tt::op_of(tau::wff_ex);
 		CHECK( ex_formula.has_value() );
 	}
 }
@@ -420,14 +420,14 @@ TEST_SUITE("parsing bf formulas ") {
 	TEST_CASE("fall") {
 		const char* sample =
 			"fall x, y x & y";
-		auto fall_formula = get_bf(sample) | tau::bf_fall;
+		auto fall_formula = get_bf(sample) | tt::op_of(tau::bf_fall);
 		CHECK( fall_formula.has_value() );
 	}
 
 	TEST_CASE("fex") {
 		const char* sample =
 			"fex x, y x | y";
-		auto fex_formula = get_bf(sample) | tau::bf_fex;
+		auto fex_formula = get_bf(sample) | tt::op_of(tau::bf_fex);
 		CHECK( fex_formula.has_value() );
 	}
 }

@@ -200,7 +200,7 @@ TEST_CASE("a tree of an undecided constant reports the failed decision") {
 	// built raw: the constant hook is not what this case is about
 	tref leaf = tau::get_ba_constant(
 		typename tau::constant(budget.element()), tau_type<node_t>());
-	const auto& t = tau::get(tau::get_raw(node_t(tau::bf), &leaf, 1));
+	const auto& t = tau::get(tau::as_bf_raw(leaf));
 	CHECK(decide_zero(t).has_error());
 	CHECK_FALSE(is_zero(t));
 	CHECK_FALSE(t == false);

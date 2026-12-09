@@ -20,14 +20,14 @@ TEST_SUITE("Tau API - settings") {
 		CHECK(r.has_value());
 		tref xyz = r.value();
 		CHECK(xyz); // term must be variable, because charvar is false
-		CHECK(tau::get(xyz)[0].is(tau::variable));
+		CHECK(tau::get(xyz).op_tree().is(tau::variable));
 
 		tau_api::set_charvar(true);
 		r = tau_api::get_term("xyz");
 		CHECK(r.has_value());
 		xyz = r.value();
 		CHECK(xyz); // term must be bf_and, because charvar is true
-		CHECK(tau::get(xyz)[0].is(tau::bf_and));
+		CHECK(tau::get(xyz).op_tree().is(tau::bf_and));
 	}
 
 	TEST_CASE("set_indenting") {
@@ -173,7 +173,7 @@ TEST_SUITE("Tau API - tref - parsing") {
 			CHECK(r.has_value());
 			tref t = r.value();
 			CHECK(t);
-			CHECK(tau::get(t).is(tau::bf));
+			CHECK(tau::get(t).is_bf());
 		}
 	}
 
@@ -186,7 +186,7 @@ TEST_SUITE("Tau API - tref - parsing") {
 			CHECK(f);
 			DBG(using node = node_t;)
 			DBG(TAU_LOG_TRACE << "get_formula_or_term - formula: " << TAU_LOG_FM_DUMP(f);)
-			CHECK(tau::get(f).is(tau::wff));
+			CHECK(tau::get(f).is_wff());
 		}
 		for (const auto& term : terms) {
 			DBG(TAU_LOG_TRACE << "get_formula_or_term - term: " << term;)
@@ -194,7 +194,7 @@ TEST_SUITE("Tau API - tref - parsing") {
 			CHECK(r.has_value());
 			tref t = r.value();
 			CHECK(t);
-			CHECK(tau::get(t).is(tau::bf));
+			CHECK(tau::get(t).is_bf());
 		}
 	}
 }
