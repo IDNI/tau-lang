@@ -285,6 +285,20 @@ add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
 add_repl_test(normalize_cmd-bv_modular_variable_shift
 	"n (x:bv[8] << y) + z <= k" "%1: k !< \\(x<<y\\)\\+z\n"
 	FLAGS --bv-widening=false REQUIRES bv)
+# A cast the user writes is not a width the pass chose. The sum of two
+# three-bit casts needs four bits, at which the shift by a variable amount
+# runs: for x = 2, y = 0 it is 0 = 8. Under a cast the user wrote around it,
+# the shift runs at three bits, 0 = 0. No three-bit y but 1 squares to 1
+# exactly, though 3 * 3 wraps to 1 at three bits.
+add_repl_test(normalize_cmd-bv_widened_user_casts_are_not_the_chosen_width
+	"n ex x:bv[2] ex y:bv[1] (x = {2}:bv[2] && y = 0 && ((bv[3]) y:bv[1] + (bv[3]) y:bv[1]) = (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2]))"
+	"%1: F\n" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_user_pinned_shift_keeps_its_width
+	"n ex x:bv[2] ex y:bv[1] (x = {2}:bv[2] && y = 0 && ((bv[3]) y:bv[1] + (bv[3]) y:bv[1]) = (bv[3]) (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2]))"
+	"%1: T\n" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_user_cast_product_is_exact
+	"n ex y:bv[2] (y != {1}:bv[2] && (bv[3]) y:bv[2] * (bv[3]) y:bv[2] = {1}:bv[3])"
+	"%1: F\n" FLAGS --bv-widening REQUIRES bv)
 
 # GitHub #148: a disequality next to a qlt variable pinned to one value is kept,
 # not dropped as harmless over a dense order.
