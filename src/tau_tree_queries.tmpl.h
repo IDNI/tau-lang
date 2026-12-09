@@ -62,8 +62,8 @@ inline std::function<bool(tref)> is_child(size_t nt) {
 /** @internal @copydoc is_child_quantifier @endinternal */
 template <NodeType node>
 bool is_child_quantifier(tref n) {
-	return tree<node>::get(n).child_is(node::type::wff_all)
-		|| tree<node>::get(n).child_is(node::type::wff_ex);
+	return tree<node>::get(n).op_is(node::type::wff_all)
+		|| tree<node>::get(n).op_is(node::type::wff_ex);
 }
 
 /** @internal @copydoc is_temporal_quantifier @endinternal */
@@ -88,6 +88,7 @@ bool is_child_temporal_quantifier(tref n) {
 	// count too. Consumers (e.g. normalize's temporal-block detection) rely
 	// on this to avoid applying quantifier elimination across a temporal
 	// operator.
+	if (!tree_wrappers()) return is_temporal_quantifier<node>(n);
 	const auto& t = tree<node>::get(n);
 	if (!t.has_child()) return false;
 	return is_temporal_quantifier<node>(t.first());
@@ -208,7 +209,7 @@ bool contains(tref fm, tref sub_fm) {
 template <NodeType node>
 bool is_point_term(size_t ba_type, tref term) {
 	using tau = tree<node>;
-	if (tau::get(term).child_is(tau::variable)) return true;
+	if (tau::get(term).op_is(tau::variable)) return true;
 	return pack_dense_order_compare<node>(ba_type, term, term) == 0;
 }
 
@@ -217,8 +218,7 @@ template <NodeType node>
 bool order_is_total(tref a, tref b) {
 	using tau = tree<node>;
 	auto set_constant = [](tref t, size_t type) {
-		const auto& x = tau::get(t);
-		return x.has_child() && x[0].is_ba_constant()
+		return tau::get(t).op_tree().is_ba_constant()
 			&& !is_point_term<node>(type, t);
 	};
 	for (tref t : { a, b }) {
@@ -231,15 +231,15 @@ bool order_is_total(tref a, tref b) {
 }
 
 /** @internal @copydoc is_atomic_fm @endinternal */
-// True if n is a wff whose child is a comparison (=, !=, <, <=, >, >= or a
-// negated order). bf_interval and wff_ref are deliberately excluded as they
-// are not treated as atomic predicates for normalization purposes.
+// True if n is a formula whose operator is a comparison (=, !=, <, <=, >, >=
+// or a negated order). bf_interval and wff_ref are deliberately excluded as
+// they are not treated as atomic predicates for normalization purposes.
 template <NodeType node>
 bool is_atomic_fm(tref n) {
 	using tau = tree<node>;
 	const auto& fm = tau::get(n);
-	if (!fm.is(tau::wff)) return false;
-	const tau& child = fm[0];
+	if (!fm.is_wff()) return false;
+	const tau& child = fm.op_tree();
 	return child.is(tau::bf_eq)
 	       || child.is(tau::bf_neq)
 	       || child.is(tau::bf_lteq)
@@ -361,10 +361,10 @@ bool has_fallback (tref n) {
 template<NodeType node>
 bool is_equational_assignment(tref eq) {
 	using tau = tree<node>;
-	if (!tau::get(eq).child_is(tau::bf_eq)) return false;
-	const tau& t = tau::get(eq)[0];
-	if (t[0].child_is(tau::variable)) return true;
-	if (t[1].child_is(tau::variable)) return true;
+	if (!tau::get(eq).op_is(tau::bf_eq)) return false;
+	const tau& t = tau::get(eq).op_tree();
+	if (t[0].op_is(tau::variable)) return true;
+	if (t[1].op_is(tau::variable)) return true;
 	return false;
 }
 

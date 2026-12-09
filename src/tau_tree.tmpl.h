@@ -493,6 +493,7 @@ htref tree<node>::geth(const tree& n) {
 
 template <NodeType node>
 tref tree<node>::get_raw(const node& v, const tref* ch, size_t len, tref r) {
+	DBG(assert(tree_wrappers() || (v.nt != wff && v.nt != bf));)
 	return base_t::get_raw(v, ch, len, r);
 }
 
@@ -513,15 +514,6 @@ tref tree<node>::get(const node& v, tref ch1, tref ch2) {
 
 template <NodeType node>
 tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
-	auto get_type = [](const node& n, const tref* ch, size_t len) -> size_t {
-		if (n.ba_type != 0) return n.ba_type;
-		// Short-circuit on first non-zero child type
-		for (size_t i = 0; i < len; ++i) {
-			size_t child_type = tau::get(ch[i]).get_ba_type();
-			if (child_type != 0) return child_type;
-		}
-		return n.ba_type;
-	};
 	if (!base_t::use_hooks) return get_raw(v, ch, len, r);
 	// get with hooks: set hook first if not hooked. Construct the
 	// (stateless) get_hook inside the lambda -- the stored std::function
@@ -535,7 +527,7 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 	// propagation would need bool_type_id here, which calls back into
 	// this get() -- a circular dependency.
 	if (v.nt != wff && v.nt != ref_args && v.nt != fp_fallback) {
-		size_t ba_type = get_type(v, ch, len);
+		size_t ba_type = shape_detail::propagated_type<node>(v, ch, len);
 		return base_t::get(v.ba_retype(ba_type), ch, len, r);
 	}
 	return base_t::get(v, ch, len, r);
@@ -992,24 +984,16 @@ bool tree<node>::is_output_variable() const {
 }
 
 template <NodeType node>
-bool tree<node>::equals_0() const {
-	return is_child<node>(get(), tau::bf_f);
-}
+bool tree<node>::equals_0() const { return op_is(tau::bf_f); }
 
 template <NodeType node>
-bool tree<node>::equals_1() const {
-	return is_child<node>(get(), tau::bf_t);
-}
+bool tree<node>::equals_1() const { return op_is(tau::bf_t); }
 
 template <NodeType node>
-bool tree<node>::equals_F() const {
-	return is_child<node>(get(), tau::wff_f);
-}
+bool tree<node>::equals_F() const { return op_is(tau::wff_f); }
 
 template <NodeType node>
-bool tree<node>::equals_T() const {
-	return is_child<node>(get(), tau::wff_t);
-}
+bool tree<node>::equals_T() const { return op_is(tau::wff_t); }
 
 template <NodeType node>
 bool tree<node>::child_is(size_t nt) const {
