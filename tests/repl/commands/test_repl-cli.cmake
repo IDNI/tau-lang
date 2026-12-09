@@ -208,16 +208,22 @@ add_raw_repl_test(cli-help_lists_limit_options
 
 # The temporal searches have no step cap of their own: the time and memory
 # limits bound them.
-add_raw_repl_test(cli-help_has_no_temporal_step_caps
-	"${TAU_RUN} --help"
-	"time-limit" FAIL_REGEX "max-fixpoint-steps|max-flag-search-steps")
-# Nor does the command line take them.
-add_raw_repl_test(cli-max_fixpoint_steps_flag_is_unknown
-	"out=$(${TAU_RUN} --max-fixpoint-steps 5 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
-	"exit=[1-9][0-9]* .*Unknown option" NO_FAIL_REGEX)
-add_raw_repl_test(cli-max_flag_search_steps_flag_is_unknown
-	"out=$(${TAU_RUN} --max-flag-search-steps 5 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
-	"exit=[1-9][0-9]* .*Unknown option" NO_FAIL_REGEX)
+# The command line refuses the removed options, long and short, and --help
+# lists neither.
+foreach(_test_option IN ITEMS
+	"cli-help_has_no_temporal_step_caps|--help"
+	"cli-max_fixpoint_steps_flag_is_unknown|--max-fixpoint-steps"
+	"cli-max_flag_search_steps_flag_is_unknown|--max-flag-search-steps"
+	"cli-short_fixpoint_flag_is_unknown|-f"
+	"cli-short_flag_search_flag_is_unknown|-F")
+	string(REPLACE "|" ";" _pair "${_test_option}")
+	list(GET _pair 0 _name)
+	list(GET _pair 1 _option)
+	add_test(NAME "test_repl-${_name}" COMMAND "${CMAKE_COMMAND}"
+		"-DTAU=${TAU_LAUNCHER}" "-DOPTION=${_option}"
+		-P "${CMAKE_CURRENT_LIST_DIR}/../check_temporal_cap_cli.cmake")
+	tau_repl_measure_case("test_repl-${_name}")
+endforeach()
 
 # --- every limit flag, long AND short form (2026-08-17 coverage plan) --------
 # Each row: testname|longflag|shortflag|value|get-option|expected-value.
