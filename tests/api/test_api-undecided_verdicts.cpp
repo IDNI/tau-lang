@@ -39,6 +39,28 @@ size_t nodes_named(const report& rep, std::string_view msg) {
 	return n;
 }
 
+// @p cs as their numbers ("13 14" for unsat, solver_error), which a failed
+// check prints.
+std::string codes(std::initializer_list<code> cs) {
+	std::string s;
+	for (code c : cs) {
+		if (!s.empty()) s += ' ';
+		s += std::to_string(static_cast<unsigned>(c));
+	}
+	return s;
+}
+
+// The codes of the errors of @p rep, in report order, as codes() writes them.
+std::string error_codes(const report& rep) {
+	std::string s;
+	for (const auto& nd : rep.nodes()) {
+		if (!diag::is_error(nd.tag)) continue;
+		if (!s.empty()) s += ' ';
+		s += std::to_string(static_cast<unsigned>(nd.tag));
+	}
+	return s;
+}
+
 // Whether a node of @p rep with message @p msg names a candidate.
 bool names_candidate(const report& rep, std::string_view msg) {
 	for (const auto& nd : rep.nodes())
@@ -438,6 +460,26 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		CHECK(!i.has_value());
 		CHECK(report_fails_only_with(i.report(), code::unsat));
 	}
+
+#ifdef TAU_PACK_HAS_BA_SBF
+	// A refutation nested in a failure that did not decide it refutes
+	// nothing: the solver of the constant found no model within the
+	// constant size budget, said "No solution found" with code unsat, and
+	// then that the budget stopped it. With no budget the run executes
+	// (o1[0] := a'). The run has no verdict, and no error of its report
+	// reads as a refutation; the nested one stays as a warning.
+	TEST_CASE("a give-up holding a nested refutation is not refuted") {
+		option_text_guard size("max-constant-size", "1");
+		auto i = tau_api::get_interpreter("always (o71[t]:sbf = <:c71> "
+			"&& <:c71> != 0 && <:c71> != 1 && <:c71> != {a}:sbf).");
+		CHECK(!i.has_value());
+		CHECK(error_codes(i.report()) == codes({ code::solver_error }));
+		CHECK(nodes_named(i.report(),
+			tau_lang::messages::generated_constant_too_large) == 1);
+		CHECK(nodes_named(i.report(),
+			tau_lang::messages::no_solution_found) == 1);
+	}
+#endif // TAU_PACK_HAS_BA_SBF
 
 	// The LTL route synthesised no strategy and did not show that none
 	// exists: the answer keeps the code of why. It added "no strategy was
