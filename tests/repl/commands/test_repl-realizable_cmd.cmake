@@ -1081,6 +1081,13 @@ add_repl_test(realizable_cmd-self_check_widened_product
 add_repl_test(realizable_cmd-self_check_widened_shift_by_constant
 	"realizable always o1[t]:bv[8] = i1[t]:bv[8] << {1}:bv[8] && sometimes o2[t]:bv[1] = 1"
 	": T" FAIL_REGEX "UNKNOWN|violates|Error" FLAGS --bv-widening REQUIRES ltlsynt bv)
+# Widening reads no qlt atom, so the check reads a qlt stream at its value as
+# without widening. The run writes o1 without reading i1, and the check draws
+# i1 as the algebra's 0 or 1, which no qlt point equals: pinned to it, each
+# disjunct read false and the check found this tautology violated.
+add_repl_test(realizable_cmd-self_check_widened_qlt_tautology
+	"realizable G(i1[t]:qlt != {42}:qlt || i1[t]:qlt != {43}:qlt) && F(o1[t]:qlt = {1}:qlt)"
+	": T" FAIL_REGEX "UNKNOWN|violates|Error" FLAGS --bv-widening REQUIRES ltlsynt)
 # An uninterpreted constant is one value for the whole run, chosen before
 # the first input (README "Parameters"). Under a liveness part the game
 # chose it anew at every step, and these were answered T.

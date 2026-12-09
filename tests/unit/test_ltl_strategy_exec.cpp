@@ -570,6 +570,36 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(read("{253}:bv[8]") == tv::f);
 	}
 
+	// A qlt stream holds points, and a value of the check's run may be the
+	// algebra's 0 or 1, which no point equals: the check draws them for an
+	// input the run did not read. Widening reads no qlt atom, so the check
+	// reads the stream at its value as without widening: at 0 or 1, i1
+	// keeps `i1[t] != {42}`; at 42 it violates it.
+	TEST_CASE("[EXEC-SC-05] with widening on, the check reads a qlt atom "
+		"at its value")
+	{
+		using namespace self_check_detail;
+		struct widening_on {
+			bool prev = bv_widening;
+			widening_on() { bv_widening = true; }
+			~widening_on() { bv_widening = prev; }
+		} on;
+		auto clause = api<node_t>::get_formula("i1[t]:qlt != {42}:qlt");
+		REQUIRE(clause.has_value());
+		auto read = [&](const char* i1) {
+			auto c = api<node_t>::geth_term(i1);
+			REQUIRE(c.has_value());
+			trace<node_t> tr;
+			tr.length = 1;
+			tr.values[{ "i1", 0 }] = c.value();
+			eval_memo memo;
+			return eval<node_t>(clause.value(), 0, tr, memo);
+		};
+		CHECK(read("0:qlt") == tv::t);
+		CHECK(read("1:qlt") == tv::t);
+		CHECK(read("{42}:qlt") == tv::f);
+	}
+
 	TEST_CASE("[EXEC-SC-02] without the self-check no game is kept"
 		* doctest::skip(!ltlsynt_available()))
 	{
