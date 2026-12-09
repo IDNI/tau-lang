@@ -52,6 +52,13 @@ inline size_t round_cap() { return bv_defelim_max_rounds; }
 // `!(b < a)`, then NNF), so `42 !< x` and `x !<= 42` are one atom in two
 // polarities. Flattening of `D || (A && B)` into `(D || A), (D || B)` is
 // capped, and a clause beyond the cap is a reader. Nothing else is touched.
+//
+// Most of its work reads trees and builds no node, so the polls of the tree
+// store do not reach it: every loop and recursion below polls the limits of
+// the command itself (poll_limits, global_limits.h). On a block of a few
+// thousand binders, as the fixpoint implication of an always part that
+// looks back 2000 steps gives, the elimination takes minutes, and a time
+// limit must end it.
 template <NodeType node>
 tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	using tau = tree<node>;
@@ -65,12 +72,14 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	auto rhs = [](tref n) { return tau::get(n)[0].second(); };
 	std::function<void(tref, std::vector<tref>&)> conjuncts =
 		[&](tref s, std::vector<tref>& out) {
+			poll_limits();
 			if (is_wff_of(s, tau::wff_and)) {
 				conjuncts(lhs(s), out); conjuncts(rhs(s), out);
 			} else out.push_back(s);
 		};
 	std::function<void(tref, std::vector<tref>&)> disjuncts =
 		[&](tref s, std::vector<tref>& out) {
+			poll_limits();
 			if (is_wff_of(s, tau::wff_or)) {
 				disjuncts(lhs(s), out); disjuncts(rhs(s), out);
 			} else out.push_back(s);
@@ -122,6 +131,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	// recursively on the x side only, up to the clause cap.
 	std::function<bool(tref, tref, std::vector<std::vector<tref>>&)> flatten =
 		[&](tref var, tref c, std::vector<std::vector<tref>>& out) -> bool {
+			poll_limits();
 			if (out.size() > clause_cap()) return false;
 			std::vector<tref> ds; disjuncts(c, ds);
 			for (size_t i = 0; i < ds.size(); ++i) {
@@ -169,6 +179,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		std::vector<std::pair<tref, size_t>> st{ { n0, SIZE_MAX } };
 		std::vector<size_t> parent;
 		while (!st.empty()) {
+			poll_limits();
 			auto [n, p] = st.back(); st.pop_back();
 			if (!is_wff_of(n, tau::wff_ex)) continue;
 			const tau& t = tau::get(n);
@@ -192,6 +203,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	// under a negation, say) are never touched.
 	std::function<tref(tref, const std::function<tref(tref)>&)> along =
 		[&](tref n, const std::function<tref(tref)>& fn) -> tref {
+			poll_limits();
 			if (is_wff_of(n, tau::wff_and)) {
 				tref l = along(lhs(n), fn), r = along(rhs(n), fn);
 				return (l == lhs(n) && r == rhs(n)) ? n : tau::build_wff_and(l, r);
@@ -253,6 +265,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		const uint32_t n = static_cast<uint32_t>(atoms.size());
 		std::vector<char> value(gates.size());
 		for (uint32_t m = 0; m < (1u << n); ++m) {
+			poll_limits();
 			for (size_t g = 0; g < gates.size(); ++g) {
 				const gate& x = gates[g];
 				switch (x.kind) {
@@ -334,6 +347,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 			std::vector<size_t> idx(s);
 			for (size_t i = 0; i < s; ++i) idx[i] = i;
 			while (true) {
+				poll_limits();
 				std::vector<tref> Ds;
 				for (size_t i : idx) Ds.push_back(ms[i].D);
 				if (prop_unsat(Ds)) { chosen = idx; break; }
@@ -367,6 +381,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		size_t at, def& d) -> bool
 	{
 		for (size_t j = at; j < chain[at].end; ) {
+			poll_limits();
 			if (!contains<node>(chain[j].scope, var)) {
 				j = chain[j].end;
 				continue;
@@ -381,6 +396,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 	subtree_set<node> skip;
 	subtree_map<node, def> prev_defs;
 	for (size_t round = 0; round < round_cap(); ++round) {
+		check_limits();
 		auto chain = collect(root);
 		// A definition found in the previous round stays valid while its
 		// clauses are still top-level conjuncts of a block scope (by the
@@ -388,6 +404,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		// readers are recomputed from the current scope.
 		std::vector<std::pair<binder, def>> defs;
 		for (size_t at = 0; at < chain.size(); ++at) {
+			poll_limits();
 			const binder& b = chain[at];
 			if (!is_bv_var(b.var) || skip.contains(b.bnode)) continue;
 			bool reused = false;
@@ -395,6 +412,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 				it != prev_defs.end() && !it->second.consumed.empty())
 			{
 				for (const binder& s : chain) {
+					poll_limits();
 					std::vector<tref> cs; conjuncts(s.scope, cs);
 					bool all_in = true;
 					for (tref c : it->second.consumed) {
@@ -447,6 +465,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		// Leaf first: a variable no other definition mentions.
 		int pick = -1;
 		for (size_t i = 0; i < defs.size() && pick < 0; ++i) {
+			poll_limits();
 			bool used = false;
 			for (size_t j = 0; j < defs.size() && !used; ++j) {
 				if (j == i) continue;
@@ -515,6 +534,7 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 		bool exclusive = true;
 		for (size_t i = 0; i < d.defs.size() && exclusive; ++i)
 			for (size_t j = i + 1; j < d.defs.size() && exclusive; ++j) {
+				poll_limits();
 				if (tau::get(d.defs[i].c) == tau::get(d.defs[j].c)) continue;
 				// D = F: that equation always forces
 				if (!d.defs[i].D || !d.defs[j].D) { exclusive = false; break; }
@@ -574,6 +594,7 @@ tref bv_eliminate_definitional_existentials(tref fm) {
 	// level of a deep chain.
 	subtree_set<node> settled;
 	auto block = [&settled](tref n) -> tref {
+		poll_limits();
 		if (!is_child<node>(n, tau::wff_ex) || settled.contains(n))
 			return n;
 		return bv_definitional_block_elimination<node>(n, &settled);
