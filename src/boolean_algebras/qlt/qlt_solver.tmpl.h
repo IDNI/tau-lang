@@ -309,9 +309,12 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 // A model of sys in points: each variable in turn tries one point of every
 // cell cut by the constants' endpoints and the values chosen before it,
 // simplest first. By the argument above qlt_point_eval some such choice is a
-// model whenever one exists, so nullopt says that no points satisfy sys. An
-// error says the search could not decide: an atom qlt_point_eval does not
-// read, a variable of another type, a named endpoint, or a spent budget.
+// model whenever one exists, so nullopt says that no points satisfy sys. A
+// named point `{c}` is the uninterpreted constant `<:c>` by then (type
+// inference, constants_as_symbols): a variable of the search like any
+// other, which the model gives a value. An error says the search could not
+// decide: an atom qlt_point_eval does not read, a variable of another type,
+// a constant that is not one rational, or a spent budget.
 template <NodeType node>
 static result<std::optional<solution<node>>> qlt_point_search(
 	const inequality_system<node>& sys, const solver_options& options)
@@ -327,13 +330,6 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	};
 	const tref all = tau::build_wff_and(trefs(sys.begin(), sys.end()));
 	auto ends = eval::ends_of(all);
-	// said plainly: this is no limit to raise, and no fault of the input
-	if (!ends && !eval::names_of(all).empty())
-		return r.with_error(code::solver_error,
-			"UNKNOWN: solve does not solve for named points yet. A "
-			"named point is a rational whose value is not known, and "
-			"the system compares with one",
-			{{label::value, truncate_for_message(TAU_TO_STR(all))}});
 	if (!ends) return undecided("a constant is not one rational", all);
 	trefs vars;
 	auto index_of = [&](tref v) {
@@ -432,17 +428,14 @@ static result<std::optional<solution<node>>>
  * no cap of its own: the cells the evaluator visits are bounded by
  * `qlt-cells-budget`.
  *
- * A named point is a rational whose value is not known. The answer is
- * computed for every position of the names among the constants and each
- * other, and given when it is the same for all of them: no model, no extreme
- * (`x < {c}` has no least solution whatever c is), or a model whose values
- * are the same constants or the same names everywhere (`{c} <= x` has the
- * least solution c). An answer that changes with the position of a name
- * (`{c} <= x && {2} <= x`) is UNKNOWN, and says that it depends on the names.
+ * A named point `{c}` is the uninterpreted constant `<:c>` by then (type
+ * inference, constants_as_symbols): its value belongs to the model, so it is
+ * one of the variables, in the order of its first appearance
+ * (`{c} <= x && {2} <= x` has no least solution: c has no least value).
  *
  * nullopt when there is no model. An error says why it does not answer: no
- * extreme exists, the names, no variable, more names than
- * `qlt-cells-max-params`, or a part the evaluator does not read.
+ * extreme exists, no variable, a constant that is not one rational, a spent
+ * cell budget, or a part the evaluator does not read.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
@@ -481,18 +474,13 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 		return undecided("--min and --max of qlt need a qlt variable");
 	for (tref v : vars) if (!eval::is_point_var(v))
 		return undecided("a variable is not of the qlt type");
-	auto ends = eval::ends_of(form, true);
+	auto ends = eval::ends_of(form);
 	if (!ends) return undecided("a constant is not one rational");
-	const auto names = eval::names_of(form);
-	if (qlt_cells_too_many(names.size()))
-		return undecided(qlt_cells_cap_message(names.size(),
-			"named points"));
-	const std::vector<qlt_rational> numbers = *ends;
 	eval ev(std::move(*ends));
-	// The lexicographic extreme with the names where ev.named puts them:
-	// each variable in turn, over the projection of form to it and the ones
-	// before, into @p model; or no extreme (@p stuck: the variable that has
-	// none), no model at all, or undecided (@p why).
+	// The lexicographic extreme: each variable in turn, over the projection
+	// of form to it and the ones before, into @p model; or no extreme
+	// (@p stuck: the variable that has none), no model at all, or undecided
+	// (@p why).
 	enum class answer { model, no_extreme, no_model, undecided };
 	auto here = [&](std::vector<qlt_rational>& model, size_t& stuck,
 		std::string& why) -> answer
@@ -535,49 +523,15 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 		ev.env.clear();
 		return answer::model;
 	};
-	// Every position of the names. A value of a model is a constant of the
-	// formula or the value of a name; what it is called must not change
-	// with the position: per variable, the numbers and names that equal
-	// its value in every position so far.
-	std::optional<answer> all;
-	std::optional<size_t> stuck_at;
-	bool stuck_same = true;
-	std::vector<std::vector<qlt_rational>> called(vars.size());
-	bool same = true;
+	std::vector<qlt_rational> model;
+	size_t stuck = 0;
 	std::string why;
-	ev.each_naming(names, 0, [&] {
-		std::vector<qlt_rational> model;
-		size_t stuck = 0;
-		const answer a = here(model, stuck, why);
-		if (a == answer::undecided) return all = a, false;
-		if (all && *all != a) return same = false;
-		if (a == answer::no_extreme) {
-			if (stuck_at && *stuck_at != stuck) stuck_same = false;
-			stuck_at = stuck;
-		}
-		if (a == answer::model) for (size_t i = 0; i < vars.size(); ++i) {
-			std::vector<qlt_rational> now;
-			for (const auto& n : numbers)
-				if (n == model[i]) now.push_back(n);
-			for (const auto& [name, v] : ev.named)
-				if (v == model[i])
-					now.push_back(qlt_rational::make_sym(name));
-			if (!all) called[i] = std::move(now);
-			else std::erase_if(called[i], [&](const qlt_rational& c) {
-				return std::find(now.begin(), now.end(), c)
-					== now.end(); });
-			if (called[i].empty()) return same = false;
-		}
-		all = a;
-		return true;
-	});
-	if (all && *all == answer::undecided) return undecided(why);
-	if (same && ev.exhausted())
+	const answer a = here(model, stuck, why);
+	if (a == answer::undecided) return undecided(why);
+	if (ev.exhausted())
 		return undecided("the cell budget (qlt-cells-budget) is spent");
-	if (!same || !all) return undecided("the answer depends on where the "
-		"named points lie, and their values are not known");
-	if (*all == answer::no_model) return r.with_value(std::nullopt);
-	if (*all == answer::no_extreme) {
+	if (a == answer::no_model) return r.with_value(std::nullopt);
+	if (a == answer::no_extreme) {
 		const char* least = maximum ? "greatest" : "least";
 		std::string said = std::string(maximum ? messages::no_maximum_found
 			: messages::no_minimum_found) + ": the solutions have no "
@@ -589,27 +543,24 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 			for (size_t i = 0; i < vars.size(); ++i)
 				said += (i ? ", " : "") + key(vars[i]);
 			said += " (the order of first appearance)";
-			if (stuck_same && stuck_at) {
-				said += ": " + key(vars[*stuck_at]) + " has no "
-					+ least + " value";
-				if (*stuck_at > 0) {
-					said += " once ";
-					for (size_t i = 0; i < *stuck_at; ++i)
-						said += (i ? ", " : "") + key(vars[i]);
-					said += *stuck_at > 1 ? " are " : " is ";
-					said += maximum ? "greatest" : "least";
-				}
+			said += ": " + key(vars[stuck]) + " has no " + least
+				+ " value";
+			if (stuck > 0) {
+				said += " once ";
+				for (size_t i = 0; i < stuck; ++i)
+					said += (i ? ", " : "") + key(vars[i]);
+				said += stuck > 1 ? " are " : " is ";
+				said += maximum ? "greatest" : "least";
 			}
 		}
 		return r.with_error(code::solver_error, said,
 			{{label::value, truncate_for_message(tau::get(form).to_str())}});
 	}
-	solution<node> model;
+	solution<node> s;
 	for (size_t i = 0; i < vars.size(); ++i)
-		// a number before a name, the first name otherwise
-		model[tau::get(tau::bf, vars[i])] = qlt_point_constant<node>(
-			called[i].front(), type_id);
-	return r.with_value(std::move(model));
+		s[tau::get(tau::bf, vars[i])] = qlt_point_constant<node>(
+			model[i], type_id);
+	return r.with_value(std::move(s));
 }
 
 /// qlt_solve_extreme_in_order with the variables in the order of their first

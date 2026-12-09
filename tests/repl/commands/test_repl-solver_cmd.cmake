@@ -118,10 +118,10 @@ add_repl_test(solver_cmd-qlt-solve_system-relational
 	"solve x:qlt = y:qlt && x != y." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-solve-two_points
 	"solve x:qlt = {0}:qlt && x = {1}:qlt." "no solution" NO_FAIL_REGEX)
-# A system the point solver cannot decide is UNKNOWN, not unsatisfiable, and
-# says why: it does not solve for named points yet.
-add_repl_test(solver_cmd-qlt-solve-undecided_named
-	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: solve does not solve for named points yet[.] A named point is a rational whose value is not known" NO_TRACE FAIL_REGEX "solution: |:=|Assertion|Segmentation")
+# A named point is the constant of its name, and the solution gives it a
+# value (it answered "UNKNOWN: solve does not solve for named points yet").
+add_repl_test(solver_cmd-qlt-solve-named_point
+	"solve x:qlt = {c}:qlt && x > {0}:qlt." "solution: \\{[\r\n]+[ \t]*(x := \\{ 1 \\}:qlt[\r\n]+[ \t]*<:c>:qlt := \\{ 1 \\}:qlt|<:c>:qlt := \\{ 1 \\}:qlt[\r\n]+[ \t]*x := \\{ 1 \\}:qlt)[\r\n]+\\}" NO_TRACE FAIL_REGEX "UNKNOWN|no solution|Assertion|Segmentation")
 # Rationals have no size limit: the point past the greatest long long is a
 # value like any other. Each witness is the solver's pick (the first integer
 # past a lower bound, else the simplest rational of a gap), a function of the

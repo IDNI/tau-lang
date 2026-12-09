@@ -311,52 +311,55 @@ add_repl_test(ba_qlt-solve_lex_min_four_variables_open_bound_of_the_last
 	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y, z, w [(]the order of first appearance[)]: w has no least value once x, y, z are least"
 	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
 
-# A named point is a rational whose value is not known. --min and --max
-# answer what holds for every value of the names: nothing below `x < {c}`
-# whatever c is, and c itself for `{c} <= x`. What changes with the names
-# stays UNKNOWN and says so. The first four answered UNKNOWN (a constant is
-# a named point).
+# A named point `{c}:qlt` is the constant `<:c>:qlt`, whose value belongs to
+# the solution: --min and --max take it as one of the variables, in the
+# order of its first appearance. Nothing is below `x < {c}`, and with c
+# free to choose no x is least for every c: c has no least value, so
+# `{c} <= x` has no minimum. On the tip before, --min and --max gave the
+# answer that held wherever c lay (`x := { c }:qlt` for `{c} <= x`) or
+# "UNKNOWN: the answer depends on where the named points lie", and the order
+# they named left the names out.
 add_repl_test(ba_qlt-solve_min_below_a_named_point
 	"solve --min (x:qlt < {c}:qlt && y:qlt = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:c>, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_below_a_named_point_three_variables
 	"solve --min (x:qlt < {c}:qlt && y:qlt = 0 && z:qlt = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y, z [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:c>, y, z [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_above_a_named_point
 	"solve --max ({c}:qlt < x:qlt)"
-	"Solutions exist, but no maximum solution was found: the solutions have no greatest point here"
+	"Solutions exist, but no maximum solution was found: the solutions have no greatest point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no greatest value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
-add_repl_test(ba_qlt-solve_min_is_a_named_point
-	"solve --min ({c}:qlt <= x:qlt)" "x := \\{ c \\}:qlt[\r\n]"
-	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
-add_repl_test(ba_qlt-solve_min_depends_on_a_named_point
+add_repl_test(ba_qlt-solve_min_above_a_named_point
+	"solve --min ({c}:qlt <= x:qlt)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_above_a_named_point_and_a_number
 	"solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)"
-	"UNKNOWN: the answer depends on where the named points lie"
-	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|exist")
-# Past the cap on named points the answer names the option and the value to
-# try, and with that value it is given.
-add_repl_test(ba_qlt-solve_min_three_named_points_name_the_option
-	"solve --min (x:qlt < {a}:qlt && x < {b}:qlt && x < {c}:qlt)"
-	"UNKNOWN: a qlt decision ranges over at most 2 named points [(]qlt-cells-max-params[)] and this one has 3; try --qlt-cells-max-params 3"
-	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|exist")
-add_repl_test(ba_qlt-solve_min_three_named_points_with_the_option
-	"solve --min (x:qlt < {a}:qlt && x < {b}:qlt && x < {c}:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
-	FLAGS --qlt-cells-max-params 3 NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_below_two_named_points
+	"solve --min (x:qlt < {a}:qlt && x < {b}:qlt)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:a>, <:b> [(]the order of first appearance[)]: x has no least value"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_max_named_point_below_a_number
+	"solve --max ({c}:qlt <= x:qlt && x <= {3}:qlt)"
+	"solution: \\{[\r\n]+[ \t]*(<:c>:qlt := \\{ 3 \\}:qlt[\r\n]+[ \t]*x := \\{ 3 \\}:qlt|x := \\{ 3 \\}:qlt[\r\n]+[ \t]*<:c>:qlt := \\{ 3 \\}:qlt)[\r\n]+\\}"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+add_repl_test(ba_qlt-solve_min_named_point_above_a_number
+	"solve --min ({0}:qlt <= {c}:qlt && {c}:qlt <= x:qlt)"
+	"solution: \\{[\r\n]+[ \t]*(<:c>:qlt := \\{ 0 \\}:qlt[\r\n]+[ \t]*x := \\{ 0 \\}:qlt|x := \\{ 0 \\}:qlt[\r\n]+[ \t]*<:c>:qlt := \\{ 0 \\}:qlt)[\r\n]+\\}"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
 # Control (the tip before says the same): a bound stated twice and excluded.
 add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
 	"solve --min --qlt (x>=1 && x>=1 && x!=1)"
 	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 
-# The two refusals that are sound say what to do. Three named points are one
-# more than a decision ranges over by default: the message names the option
-# and the value, and with it the answer is T (the message was `normalization
-# could not decide ...; satisfiability could not be decided` alone). The point
-# solver does not solve for named points: it says so (it said that it `could
-# not decide the system`).
+# Three named points are one more than a decision ranges over by default
+# (qlt-cells-max-params 2): the message names the option and the value, and
+# with it the answer is T.
 add_repl_test(ba_qlt-three_named_points_name_the_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"UNKNOWN: normalization could not decide [^\r\n]*: a qlt decision ranges over at most 2 named points [(]qlt-cells-max-params[)] and this one has 3; try --qlt-cells-max-params 3"
@@ -364,10 +367,12 @@ add_repl_test(ba_qlt-three_named_points_name_the_option
 add_repl_test(ba_qlt-control-three_named_points_with_the_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"%1: T[\r\n]" FLAGS --qlt-cells-max-params 3 NO_TRACE)
-add_repl_test(ba_qlt-solve_says_named_points_are_not_solved_for
+# solve gives the names values (it answered "UNKNOWN: solve does not solve
+# for named points yet").
+add_repl_test(ba_qlt-solve_two_named_points
 	"solve (({c}:qlt < {d}:qlt && x:qlt = {2}:qlt) || ({d}:qlt <= {c}:qlt && x = {2}:qlt))"
-	"UNKNOWN: solve does not solve for named points yet"
-	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
+	"x := \\{ 2 \\}:qlt[\r\n]"
+	NO_TRACE FAIL_REGEX "UNKNOWN|no solution|Assertion")
 
 # top, bot and bottom name the greatest and the least element of a Boolean
 # algebra, and qlt is not one: they stay refused, and the refusal says so,

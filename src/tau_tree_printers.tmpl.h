@@ -939,9 +939,15 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				break;
 			default:
 				if (is_string_nt(nt)) {
-					if (nt == uconst_name) out("<");
-					out(t.get_string());
-					if (nt == uconst_name) out(">");
+					const std::string& s = t.get_string();
+					// `<:_x>` does not read back (a name of an
+					// uninterpreted constant starts with a letter):
+					// such a constant is a named qlt point `{_x}`
+					// (constants_as_symbols), printed as one
+					if (nt == uconst_name && s.starts_with(":_"))
+						out("{ " + s.substr(1) + " }");
+					else if (nt == uconst_name) out("<" + s + ">");
+					else out(s);
 				}
 				else if (is_digital_nt(nt)) out(t.data());
 				else if (t.is_integer()) out(t.get_integer());
