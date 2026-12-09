@@ -3941,7 +3941,7 @@ private:
 		if (t.equals_T()) return tau::_T();
 		if (t.equals_F()) return tau::_F();
 		const size_t nt = t.is(tau::wff) && t.has_child()
-			? t[0].get_type() : 0;
+			? t[0].get_type() : tau::nul;
 		trefs kids;
 		if (nt) for (size_t i = 0; i < t[0].children_size(); ++i)
 			kids.push_back(t[0].child(i));
