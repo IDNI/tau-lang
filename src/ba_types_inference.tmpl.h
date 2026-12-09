@@ -2119,13 +2119,17 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						// An operand is a term of one type: a 0, 1 or
 						// constant with no annotation takes the type its
 						// other leaves agree on (`(bv[2]) (x:bv[1] * 0)`).
+						// A cast inside the operand is such a leaf, of its
+						// target type (`(bv[4]) (((bv[2]) x:bv[1]) * 0)`).
 						size_t operand_type = 0;
 						bool operand_types_agree = true;
 						for (tref v : tau::get(updated).select_all_until(
 								is<node>({tau::variable, tau::ba_constant,
-									tau::bf_t, tau::bf_f}),
+									tau::bf_t, tau::bf_f, tau::bf_cast}),
 								is<node>({tau::offset, tau::bf_cast}))) {
-							size_t ty = tau::get(v).get_ba_type();
+							size_t ty = tau::get(v).is(tau::bf_cast)
+								? get_effective_ba_type<node>(v)
+								: tau::get(v).get_ba_type();
 							if (!ty && tau::get(v).is(tau::variable))
 								if (auto it = known.find(canonize<node>(v));
 									it != known.end()) ty = it->second;
