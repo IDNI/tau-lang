@@ -536,40 +536,55 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(count_of(r.report(), "data_games_reused") == 1);
 	}
 
-	// With bv-widening an output equated with a sum keeps the low bits of
-	// the exact sum (README, "Exact (widened) arithmetic mode"). The check
-	// reads the clause on a step as the decision does: with both inputs at
-	// 255, o1 = 254 keeps it and o1 = 253 violates it.
+	// bv widening on for a scope: a formula reads the flag when it is built
+	struct widening_on {
+		bool prev = bv_widening;
+		widening_on() { bv_widening = true; }
+		~widening_on() { bv_widening = prev; }
+	};
+
+	// With bv-widening an output equated with arithmetic keeps the low bits
+	// of the exact value (README, "Exact (widened) arithmetic mode"). The
+	// check reads the clause on a step as the decision does: with both
+	// inputs at 255, the value the run plays keeps it (254 for the sum, 1
+	// for the product, 254 for the shift by 1) and another violates it.
 	TEST_CASE("[EXEC-SC-04] the check reads a widened clause as the "
 		"decision does")
 	{
 		using namespace self_check_detail;
-		auto clause = api<node_t>::get_formula(
-			"o1[t]:bv[8] = i1[t]:bv[8] + i2[t]:bv[8]");
-		REQUIRE(clause.has_value());
+		widening_on on;
 		auto value = [](const char* v) {
 			auto c = api<node_t>::geth_term(v);
 			REQUIRE(c.has_value());
 			return c.value();
 		};
-		auto read = [&](const char* o1) {
-			trace<node_t> tr;
-			tr.length = 1;
-			tr.values[{ "o1", 0 }] = value(o1);
-			tr.values[{ "i1", 0 }] = value("{255}:bv[8]");
-			tr.values[{ "i2", 0 }] = value("{255}:bv[8]");
-			eval_memo memo;
-			struct widening_on {
-				bool prev = bv_widening;
-				widening_on() { bv_widening = true; }
-				~widening_on() { bv_widening = prev; }
-			} on;
-			return eval<node_t>(clause.value(), 0, tr, memo);
-		};
-		CHECK(read("{254}:bv[8]") == tv::t);
-		CHECK(read("{253}:bv[8]") == tv::f);
+		struct shape { const char* clause, * keeps, * breaks; };
+		for (const auto& [text, keeps, breaks] : {
+			shape{ "o1[t]:bv[8] = i1[t]:bv[8] + i2[t]:bv[8]",
+				"{254}:bv[8]", "{253}:bv[8]" },
+			shape{ "o1[t]:bv[8] = i1[t]:bv[8] * i2[t]:bv[8]",
+				"{1}:bv[8]", "{2}:bv[8]" },
+			shape{ "o1[t]:bv[8] = i1[t]:bv[8] << {1}:bv[8]",
+				"{254}:bv[8]", "{253}:bv[8]" } })
+		{
+			INFO(std::string(text));
+			auto clause = api<node_t>::get_formula(text);
+			REQUIRE(clause.has_value());
+			auto read = [&](const char* o1) {
+				trace<node_t> tr;
+				tr.length = 1;
+				tr.values[{ "o1", 0 }] = value(o1);
+				tr.values[{ "i1", 0 }] = value("{255}:bv[8]");
+				tr.values[{ "i2", 0 }] = value("{255}:bv[8]");
+				eval_memo memo;
+				return eval<node_t>(clause.value(), 0, tr, memo);
+			};
+			CHECK(read(keeps) == tv::t);
+			CHECK(read(breaks) == tv::f);
+		}
 	}
 
+#ifdef TAU_PACK_HAS_BA_QLT
 	// A qlt stream holds points, and a value of the check's run may be the
 	// algebra's 0 or 1, which no point equals: the check draws them for an
 	// input the run did not read. Widening reads no qlt atom, so the check
@@ -579,11 +594,7 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		"at its value")
 	{
 		using namespace self_check_detail;
-		struct widening_on {
-			bool prev = bv_widening;
-			widening_on() { bv_widening = true; }
-			~widening_on() { bv_widening = prev; }
-		} on;
+		widening_on on;
 		auto clause = api<node_t>::get_formula("i1[t]:qlt != {42}:qlt");
 		REQUIRE(clause.has_value());
 		auto read = [&](const char* i1) {
@@ -598,6 +609,45 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(read("0:qlt") == tv::t);
 		CHECK(read("1:qlt") == tv::t);
 		CHECK(read("{42}:qlt") == tv::f);
+	}
+#endif
+
+	// A verdict keeps its T when the check finds no violation, as it also
+	// does when the check never runs or when none of its reads is decided.
+	// With widening on, the check of each of these verdicts reads clauses
+	// on its run, and each read gets an answer.
+	TEST_CASE("[EXEC-SC-06] with widening on, the check decides each read"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		widening_on on;
+		// a stream keeps its type for the session: names of their own
+		std::vector<const char*> specs = {
+			"always o11[t]:bv[8] = i11[t]:bv[8] + i12[t]:bv[8] "
+				"&& sometimes o12[t]:bv[1] = 1",
+			"always o11[t]:bv[8] = i11[t]:bv[8] * i12[t]:bv[8] "
+				"&& sometimes o12[t]:bv[1] = 1",
+			"always o11[t]:bv[8] = i11[t]:bv[8] << {1}:bv[8] "
+				"&& sometimes o12[t]:bv[1] = 1",
+#ifdef TAU_PACK_HAS_BA_QLT
+			"G(i13[t]:qlt != {42}:qlt || i13[t]:qlt != {43}:qlt) "
+				"&& F(o13[t]:qlt = {1}:qlt)",
+#endif
+		};
+		for (const char* spec : specs) {
+			INFO(std::string(spec));
+			auto fm = api<node_t>::get_formula(spec);
+			REQUIRE(fm.has_value());
+			auto r = api<node_t>::realizable(fm.value());
+			if (!r.has_value()) {
+				std::ostringstream why;
+				r.print(why);
+				FAIL_CHECK(why.str());
+				continue;
+			}
+			CHECK(r.value());
+			CHECK(count_of(r.report(), "self_check_reads") > 0);
+			CHECK(count_of(r.report(), "self_check_reads_undecided") == 0);
+		}
 	}
 
 	TEST_CASE("[EXEC-SC-02] without the self-check no game is kept"
