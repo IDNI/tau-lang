@@ -528,6 +528,33 @@ add_repl_test(normalize_cmd-quantifier_scope_shadowing
 	"n all x (all x x = 1:sbf)"
 	": F")
 
+# One subtree in two scopes is typed in each scope apart. Below, the outer
+# x = 0 and the inner x = 0 are the same subtree, but the outer x is tau or
+# bv[1] and the inner x is sbf. Each case runs with the outer binder named x
+# and named y. Renaming a bound variable keeps the answer, so both must give
+# the answer of the y spelling.
+foreach(v x y)
+	# The inner universal fails for every outer witness: the sbf 1 is not 0.
+	add_repl_test(normalize_cmd-one_subtree_two_scopes-normalize-${v}
+		"n ex ${v}:tau (${v} = 0 && (all x:sbf (x = 0)))"
+		"%1: F[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# Each variable can be the zero of its own type.
+	add_repl_test(normalize_cmd-one_subtree_two_scopes-sat_ex-${v}
+		"sat ex ${v}:bv[1] (${v} = 0 && (ex x:sbf (x = 0)))"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	add_repl_test(normalize_cmd-one_subtree_two_scopes-valid_ex-${v}
+		"valid ex ${v}:bv[1] (${v} = 0 && (ex x:sbf (x = 0)))"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# The one-bit 1 is not 0, so the outer universal fails.
+	add_repl_test(normalize_cmd-one_subtree_two_scopes-sat_all-${v}
+		"sat all ${v}:bv[1] (${v} = 0 && (all x:sbf (x = 0 || x = 1)))"
+		"%1: F[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+endforeach()
+
 # Typed definitions end like untyped ones: a head is one rule whatever its type
 # annotations, and no half-expanded term comes back as an answer.
 add_repl_test(normalize_cmd-typed_self_negation_0
