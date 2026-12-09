@@ -1433,6 +1433,13 @@ bool registered_def_rewrites(tref fm) {
 	return false;
 }
 
+/// The error of a definition expansion that comes back to a form it has
+/// already reached: it would repeat that cycle forever, so the definitions
+/// have no normal form for the argument.
+inline constexpr const char* def_oscillates_message =
+	"definition expansion oscillates without reaching a normal form; the "
+	"definitions in use are most likely non-terminating for this argument";
+
 /**
  * @internal
  * @brief Unfolds the registered definitions in @p fm until none applies.
@@ -1465,11 +1472,7 @@ result<tref> expand_defs_until_settled(tref fm, auto&& pre, auto&& post) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto oscillates = [&r, &fm]() {
-		return r.with_error(code::solver_error,
-			"definition expansion oscillates without "
-			"reaching a normal form; the definitions in use "
-			"are most likely non-terminating for this "
-			"argument",
+		return r.with_error(code::solver_error, def_oscillates_message,
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 	};
 	LOG_TRACE << "expand_defs_until_settled/fm: " << LOG_FM(fm);
@@ -2331,9 +2334,10 @@ bool is_well_founded(const rr<node>& nso_rr,
  * every rule in @p nso_rr. Absent (the default) checks every rule.
  * @return The fixed-point formula; on a loop, @p fallback (or the loop value it
  * selects). An error on any failure: a fallback or rule type mismatch, a
- * relation that is not well-founded, the step cap, a call no rule ever applies
- * to, a residual reference a type mismatch blocks, or a failed normalization
- * of a step.
+ * relation that is not well-founded, definitions that rewrite a step in a
+ * cycle, a call no rule ever applies to, a residual reference a type mismatch
+ * blocks, or a failed normalization of a step.
+ * @throws limit_reached when a limit of the command is reached first.
  *
  * @par Example
  * @code{.cpp}
@@ -2475,7 +2479,15 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		current = build_enumerated_main_step<node>(
 							form, i, offset_arity);
 		bool changed;
+		// The forms the rounds of this step started from. A round applies
+		// the rules in a fixed order, so one that changes the step and
+		// ends on such a form would repeat the same rounds forever: the
+		// definitions rewrite each other in a cycle (b(x) := c(x) with
+		// c(x) := b(x)) and have no normal form for the argument.
+		subtree_unordered_set<node> round_starts;
 		do { // apply rec relation rules and check for cycle dependency
+			check_limits();
+			round_starts.insert(current);
 			changed = false;
 			for (size_t ri = 0;
 				ri != nso_rr.rec_relations.size(); ++ri)
@@ -2488,6 +2500,15 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 				current = nso_rr_apply<node>(rule, prev);
 				if (tau::get(current) != tau::get(prev)) changed = true,
 					ever_changed = true;
+			}
+			if (changed && round_starts.contains(current)) {
+				LOG_DEBUG << "The rewriting of step " << LOG_VAL(i)
+					<< " comes back to an earlier form: "
+					<< LOG_FM(current);
+				return r.with_error(code::solver_error,
+					def_oscillates_message,
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(current))}});
 			}
 		} while (changed);
 
