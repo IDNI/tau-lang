@@ -314,3 +314,82 @@ strong_read_test(guard_inside_historically_starred
 	"sat G([t <= 1]) && F([t = 1]) && F([t = 1] && H(o1[2*]:bv[1] = 1))" T)
 strong_read_test(fixed_read_bare
 	"sat o1[1]:bv[1] = 0" T)
+
+# A literal at fixed steps inside an always statement holds at the steps it
+# names, warm-up included (rule 5 of "Lookback initialization"), and on a
+# finite trace that ends before a step it names it is asked all the same,
+# its atomic comparison false there and `!=` true. `_hold` holds o9, so the
+# always part starts at step 1, and a trace of one step ends within that
+# warm-up. Over infinite traces each case is F unless noted (the
+# environment picks i1[1] after o9[0], which the hold fixes for step 1).
+set(_hold "always o9[t]:bv[1] = o9[t-1]:bv[1]")
+
+# A literal naming a step of the warm-up is asked there: on a trace of one
+# step i1[1] is missing, and a trace that reaches step 1 (the sometimes,
+# which reads no past, starts at step 0) reads both o8[1] values.
+strong_read_test(fixed_step_zero_in_warm_up
+	"realizable ${_hold} && always i1[1]:bv[1] = o9[0]:bv[1]" F)
+strong_read_test(fixed_step_zero_in_warm_up_other_stream
+	"realizable always o2[t]:bv[1] = o2[t-1]:bv[1] && always i1[1]:bv[1] = o9[0]:bv[1]" F)
+strong_read_test(fixed_step_zero_without_warm_up
+	"realizable always i1[1]:bv[1] = o9[0]:bv[1]" F)
+strong_read_test(fixed_step_in_warm_up_reached
+	"sat always o9[t]:bv[1] = o9[t-2]:bv[1] && always o8[1]:bv[1] = 1 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F)
+strong_read_test(fixed_step_in_warm_up_reached_unequal
+	"sat always o9[t]:bv[1] = o9[t-2]:bv[1] && always o8[1]:bv[1] != 0 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F)
+strong_read_test(fixed_step_zero_in_warm_up_infinite
+	"realizable ${_hold} && always i1[1]:bv[1] = o9[0]:bv[1]" F infinite)
+strong_read_test(fixed_step_zero_in_warm_up_other_stream_infinite
+	"realizable always o2[t]:bv[1] = o2[t-1]:bv[1] && always i1[1]:bv[1] = o9[0]:bv[1]" F infinite)
+strong_read_test(fixed_step_zero_without_warm_up_infinite
+	"realizable always i1[1]:bv[1] = o9[0]:bv[1]" F infinite)
+strong_read_test(fixed_step_in_warm_up_reached_infinite
+	"sat always o9[t]:bv[1] = o9[t-2]:bv[1] && always o8[1]:bv[1] = 1 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F infinite)
+strong_read_test(fixed_step_in_warm_up_reached_unequal_infinite
+	"sat always o9[t]:bv[1] = o9[t-2]:bv[1] && always o8[1]:bv[1] != 0 && sometimes ([t = 1] && o8[t]:bv[1] = 0)" F infinite)
+
+# A literal whose steps all lie past the warm-up is asked on a trace that
+# ends before them, and is false there: the system cannot end the trace
+# within the warm-up to escape it.
+strong_read_test(fixed_step_one_past_warm_up
+	"realizable ${_hold} && always i1[1]:bv[1] = o9[1]:bv[1]" F)
+strong_read_test(fixed_step_two_past_warm_up
+	"realizable ${_hold} && always i1[2]:bv[1] = o9[2]:bv[1]" F)
+strong_read_test(fixed_output_past_warm_up
+	"sat ${_hold} && always o8[1]:bv[1] = 1 && always o8[t]:bv[1] = 0" F)
+strong_read_test(fixed_output_without_warm_up
+	"sat always o8[1]:bv[1] = 1 && always o8[t]:bv[1] = 0" F)
+strong_read_test(fixed_step_one_past_warm_up_infinite
+	"realizable ${_hold} && always i1[1]:bv[1] = o9[1]:bv[1]" F infinite)
+strong_read_test(fixed_step_two_past_warm_up_infinite
+	"realizable ${_hold} && always i1[2]:bv[1] = o9[2]:bv[1]" F infinite)
+strong_read_test(fixed_output_past_warm_up_infinite
+	"sat ${_hold} && always o8[1]:bv[1] = 1 && always o8[t]:bv[1] = 0" F infinite)
+strong_read_test(fixed_output_without_warm_up_infinite
+	"sat always o8[1]:bv[1] = 1 && always o8[t]:bv[1] = 0" F infinite)
+
+# Controls, T in both: the system reads i1[1] before it writes o9[1].
+strong_read_test(fixed_step_one_free_output
+	"realizable always i1[1]:bv[1] = o9[1]:bv[1]" T)
+strong_read_test(fixed_step_one_beside_other_hold
+	"realizable always o2[t]:bv[1] = o2[t-1]:bv[1] && always i1[1]:bv[1] = o9[1]:bv[1]" T)
+strong_read_test(fixed_step_one_free_output_infinite
+	"realizable always i1[1]:bv[1] = o9[1]:bv[1]" T infinite)
+strong_read_test(fixed_step_one_beside_other_hold_infinite
+	"realizable always o2[t]:bv[1] = o2[t-1]:bv[1] && always i1[1]:bv[1] = o9[1]:bv[1]" T infinite)
+
+# `!=` is the negation of `=`: true where it reads past the end, so a trace
+# of one step satisfies these, with or without the warm-up. Over infinite
+# traces every value exists and each is F.
+strong_read_test(fixed_unequal_past_end
+	"sat always o8[1]:bv[1] != o8[1]:bv[1]" T)
+strong_read_test(fixed_unequal_past_warm_up
+	"sat ${_hold} && always o8[1]:bv[1] != o8[1]:bv[1]" T)
+strong_read_test(fixed_unequal_step_zero_in_warm_up
+	"realizable ${_hold} && always i1[1]:bv[1] != o9[0]:bv[1]" T)
+strong_read_test(fixed_unequal_past_end_infinite
+	"sat always o8[1]:bv[1] != o8[1]:bv[1]" F infinite)
+strong_read_test(fixed_unequal_past_warm_up_infinite
+	"sat ${_hold} && always o8[1]:bv[1] != o8[1]:bv[1]" F infinite)
+strong_read_test(fixed_unequal_step_zero_in_warm_up_infinite
+	"realizable ${_hold} && always i1[1]:bv[1] != o9[0]:bv[1]" F infinite)
