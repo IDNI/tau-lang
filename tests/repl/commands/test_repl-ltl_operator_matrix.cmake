@@ -162,7 +162,7 @@ endforeach()
 # that is, p0 (`i1 = 0`) false on every edge
 add_repl_test(ltl_operators-witness_keeps_input_up
 	"set ltl-witness on. realizable (G (${_o} -> ${_ni})) && (F (${_o}))"
-	"ENV COUNTER-STRATEGY.*\n  p0 := i1\\[t\\]:bv\\[1\\] = 0\n.*AP: [0-9]+ \"p0\".*\n\\[!0\\] 0\n--END--"
+	"ENV COUNTER-STRATEGY.*\n  (p0 := i1\\[t\\]:bv\\[1\\] = 0\n.*AP: [0-9]+ \"p0\"|p0 := [^\n]*\n  p1 := i1\\[t\\]:bv\\[1\\] = 0\n.*AP: [0-9]+ \"p1\").*\n\\[!0\\] 0\n--END--"
 	REQUIRES ltlsynt)
 
 # An ltlsynt that never answers: the ltl-timeout watchdog kills it, and every

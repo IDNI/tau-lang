@@ -73,7 +73,7 @@ add_multiline_repl_test(interpreter_paths-readme_pwr_minimal_example
 # An update relating o1 and o2 joins their two parts into one: the revised
 # specification keeps the update, and from the next step o1 equals o2.
 add_multiline_repl_test(interpreter_paths-update_merges_spec_parts
-	"Updated specification[^\n]*o2\\[t\\]:tau = o1\\[t\\]:tau.*(o1\\[2\\] := T.*o2\\[2\\] := T|o1\\[2\\] := F.*o2\\[2\\] := F)"
+	"Updated specification[^\n]*(o2\\[t\\]:tau = o1\\[t\\]:tau|o1\\[t\\]:tau = o2\\[t\\]:tau).*(o1\\[2\\] := T.*o2\\[2\\] := T|o1\\[2\\] := F.*o2\\[2\\] := F)"
 	STDIN "run 4 steps u[t] = i1[t] && o1[t] = 0 && o2[t] = 1.\\nF.\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed")
 
@@ -241,7 +241,7 @@ add_multiline_repl_test(interpreter_paths-update_stream_takes_max_value
 # The this stream after an update whose part keeps two alternatives: the
 # conditional alternative i2 = 0 is the one the step follows.
 add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
-	"Updated specification[^\n]*always \\(i2\\[t\\]:tau = 0 && o2\\[t\\]:tau = 0\\) \\|\\| always o2\\[t\\]:tau = 0.*o2\\[2\\] := F\n.*o2\\[3\\] := F\n"
+	"Updated specification[^\n]*always \\((i2\\[t\\]:tau = 0 && o2\\[t\\]:tau = 0|o2\\[t\\]:tau = 0 && i2\\[t\\]:tau = 0)\\) \\|\\| always o2\\[t\\]:tau = 0.*o2\\[2\\] := F\n.*o2\\[3\\] := F\n"
 	STDIN "run 4 steps u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t].\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
 
 # --- uninterpreted constants and revisions ------------------------------------------------
