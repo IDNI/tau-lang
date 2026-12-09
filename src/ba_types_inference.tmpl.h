@@ -1356,80 +1356,108 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 // that nothing else in the formula uses for the time of the inference, and
 // give the typed result the written names back.
 
-// The string id of the name of @p var when @p var is a plain variable (not
-// a stream, a constant or a member path), else 0.
+// The string id of the name at the head of @p var: its own name, with or
+// without a member path, or the name of its stream; 0 for a constant or
+// anything else.
 template <NodeType node>
-size_t plain_var_sid(tref var) {
+size_t head_name_sid(tref var) {
 	using tau = tree<node>;
 	if (!var || !tau::get(var).is(tau::variable)) return 0;
-	for (tref c : tau::get(var).get_children())
-		if (tau::get(c).is(tau::member_path)) return 0;
 	tref head = tau::get(var).first();
+	if (head && tau::get(head).is(tau::io_var)) head = tau::get(head).first();
 	return head && tau::get(head).is(tau::var_name)
 		? tau::get(head).get_string_id() : 0;
 }
 
-// Counts by name the binders (all, ex, fall, fex) in @p n, and collects the
-// names that occur free in it; @p bound holds the names bound around @p n.
-// The index variable of a stream offset (`o[t]`) is not a term.
+// What inference identifies @p var by (its canonized form: the name, the
+// member path, the stream without its offset), or nullptr when @p var
+// cannot be bound (a constant).
 template <NodeType node>
-void count_binder_names(tref n, std::vector<size_t>& bound,
-	std::map<size_t, size_t>& binders, std::set<size_t>& free_names)
+tref binder_key(tref var) {
+	return head_name_sid<node>(var) ? canonize<node>(var) : nullptr;
+}
+
+// Counts by inference key the binders (all, ex, fall, fex) in @p n, and
+// collects the keys of the variables that occur free in it; @p bound holds
+// the keys bound around @p n. The index variable of a stream offset
+// (`o[t]`) is not a term.
+template <NodeType node>
+void count_binder_names(tref n, std::vector<tref>& bound,
+	std::map<tref, size_t>& binders, std::set<tref>& free_names)
 {
 	using tau = tree<node>;
 	if (tau::get(n).is(tau::offset)) return;
 	if (is_logical_or_functional_quant<node>(n)) {
-		size_t sid = plain_var_sid<node>(tau::get(n).first());
-		if (sid) ++binders[sid];
-		bound.push_back(sid);
+		tref key = binder_key<node>(tau::get(n).first());
+		if (key) ++binders[key];
+		bound.push_back(key);
 		for (tref c : tau::get(n).get_children())
 			count_binder_names<node>(c, bound, binders, free_names);
 		bound.pop_back();
 		return;
 	}
-	if (size_t sid = plain_var_sid<node>(n); sid) {
-		if (std::find(bound.begin(), bound.end(), sid) == bound.end())
-			free_names.insert(sid);
+	if (tau::get(n).is(tau::variable)) {
+		if (tref key = binder_key<node>(n); key
+			&& std::find(bound.begin(), bound.end(), key) == bound.end())
+			free_names.insert(key);
 		return;
 	}
 	for (tref c : tau::get(n).get_children())
 		count_binder_names<node>(c, bound, binders, free_names);
 }
 
-// @p n with the variable of every fall and fex whose name is in @p clash
-// renamed, in the binder and where the binder binds it, to the written name
-// followed by the first number that gives a name not in @p used. @p env
-// maps a written name to the names its enclosing binders give it (0: kept);
-// @p written maps each new name to the written one.
+// @p var with the name at its head replaced by the name of string id
+// @p sid; a member path and a stream offset are kept.
 template <NodeType node>
-tref functional_binders_renamed(tref n, const std::set<size_t>& clash,
-	std::map<size_t, std::vector<size_t>>& env,
+tref head_name_replaced(tref var, size_t sid) {
+	using tau = tree<node>;
+	const auto& t = tau::get(var);
+	trefs kids = t.get_children();
+	if (tau::get(kids[0]).is(tau::io_var)) {
+		const auto& io = tau::get(kids[0]);
+		trefs io_kids = io.get_children();
+		io_kids[0] = tau::build_var_name(sid);
+		kids[0] = tau::get(io.value, io_kids);
+	} else kids[0] = tau::build_var_name(sid);
+	return tau::get(t.value, kids);
+}
+
+// @p n with the variable of every fall and fex whose key is in @p clash
+// renamed, in the binder and where the binder binds it, to the written name
+// followed by the first number that gives a name not in @p used; only the
+// name at the head changes. @p env maps a key to the names its enclosing
+// binders give it (0: kept); @p written maps each new name to the written
+// one.
+template <NodeType node>
+tref functional_binders_renamed(tref n, const std::set<tref>& clash,
+	std::map<tref, std::vector<size_t>>& env,
 	std::set<std::string>& used, std::map<size_t, size_t>& written)
 {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	if (t.is(tau::offset)) return n;
-	if (size_t sid = plain_var_sid<node>(n); sid) {
-		auto it = env.find(sid);
+	if (t.is(tau::variable)) {
+		tref key = binder_key<node>(n);
+		if (!key) return n;
+		auto it = env.find(key);
 		if (it == env.end() || it->second.empty() || !it->second.back())
 			return n;
-		trefs kids = t.get_children();
-		kids[0] = tau::build_var_name(it->second.back());
-		return tau::get(t.value, kids);
+		return head_name_replaced<node>(n, it->second.back());
 	}
-	size_t bound = is_logical_or_functional_quant<node>(n)
-		? plain_var_sid<node>(t.first()) : 0;
+	tref bound = is_logical_or_functional_quant<node>(n)
+		? binder_key<node>(t.first()) : nullptr;
 	if (bound) {
 		size_t fresh = 0;
 		if (is_functional_quantifier<node>(n) && clash.contains(bound)) {
-			const std::string base = dict(bound);
+			const size_t sid = head_name_sid<node>(t.first());
+			const std::string base = dict(sid);
 			std::string name;
 			for (size_t k = 1; ; ++k)
 				if (name = base + std::to_string(k); !used.contains(name))
 					break;
 			used.insert(name);
 			fresh = dict(name);
-			written.emplace(fresh, bound);
+			written.emplace(fresh, sid);
 		}
 		env[bound].push_back(fresh);
 	}
@@ -1444,43 +1472,40 @@ tref functional_binders_renamed(tref n, const std::set<size_t>& clash,
 }
 
 // @p n with the variable of each fall and fex renamed apart, as
-// functional_binders_renamed does, when its name is bound by another binder
-// too or also occurs free; @p written receives the new names.
+// functional_binders_renamed does, when another binder binds the same
+// variable too or it also occurs free; @p written receives the new names.
 template <NodeType node>
 tref functional_binders_apart(tref n, std::map<size_t, size_t>& written) {
 	using tau = tree<node>;
 	if (!n || !tau::get(n).find_top(is_functional_quantifier<node>))
 		return n;
-	std::vector<size_t> bound;
-	std::map<size_t, size_t> binders;
-	std::set<size_t> free_names;
+	std::vector<tref> bound;
+	std::map<tref, size_t> binders;
+	std::set<tref> free_names;
 	count_binder_names<node>(n, bound, binders, free_names);
-	std::set<size_t> clash;
-	for (const auto& [sid, k] : binders)
-		if (k > 1 || free_names.contains(sid)) clash.insert(sid);
+	std::set<tref> clash;
+	for (const auto& [key, k] : binders)
+		if (k > 1 || free_names.contains(key)) clash.insert(key);
 	if (clash.empty()) return n;
 	std::set<std::string> used;
 	for (tref v : tau::get(n).select_all(is<node, tau::var_name>))
 		used.insert(tau::get(v).get_string());
-	std::map<size_t, std::vector<size_t>> env;
+	std::map<tref, std::vector<size_t>> env;
 	return functional_binders_renamed<node>(n, clash, env, used, written);
 }
 
 // @p n with the names functional_binders_apart gave (the keys of
-// @p written) replaced by the written ones; types and annotations are kept.
+// @p written) replaced by the written ones; types, annotations, member
+// paths and offsets are kept.
 template <NodeType node>
 tref written_names_restored(tref n, const std::map<size_t, size_t>& written) {
 	using tau = tree<node>;
 	if (!n || written.empty()) return n;
 	subtree_map<node, tref> back;
-	for (tref v : tau::get(n).select_all(is<node, tau::variable>))
-		if (auto it = written.find(plain_var_sid<node>(v));
-				it != written.end()) {
-			const auto& t = tau::get(v);
-			trefs kids = t.get_children();
-			kids[0] = tau::build_var_name(it->second);
-			back.emplace(v, tau::get(t.value, kids));
-		}
+	for (tref v : tau::get(n).select_all(is<node, tau::var_name>))
+		if (auto it = written.find(tau::get(v).get_string_id());
+				it != written.end())
+			back.emplace(v, tau::build_var_name(it->second));
 	return back.empty() ? n : rewriter::replace<node>(n, back);
 }
 
@@ -2268,7 +2293,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	auto n_global_scope = resolver.current_types();
 	// the renamed variables are bound: none belongs to the global scope
 	std::erase_if(n_global_scope, [&written](const auto& entry) {
-		return written.contains(plain_var_sid<node>(entry.first));
+		return written.contains(head_name_sid<node>(entry.first));
 	});
 
 	LOG_DEBUG << "BA types inferred: " << LOG_VAL(new_n);
