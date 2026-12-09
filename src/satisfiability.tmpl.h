@@ -22,6 +22,32 @@
 
 namespace idni::tau_lang {
 
+// Time points are int_t. The temporal normalization makes time points as
+// sums of the time points of a spec: the step after its last fixed step, a
+// lookback past it, the step a search starts from. Each such sum is made in
+// 64 bits and checked where it is made. A sum past the last time point an
+// int_t holds is an error that names the time point needed, where the sum
+// would wrap around to a negative time point and the search would go on
+// from there.
+inline constexpr int64_t last_time_point = std::numeric_limits<int_t>::max();
+
+/// The error for time point @p point, past the last one an int_t holds.
+inline std::string no_time_point(int64_t point) {
+	return "the search needs time point " + std::to_string(point)
+		+ ", past " + std::to_string(last_time_point)
+		+ ", the last one Tau represents";
+}
+
+/// @p point as an int_t, or the error that names it when it is past the
+/// last time point an int_t holds.
+inline result<int_t> checked_time_point(int64_t point) {
+	result<int_t> r;
+	if (point > last_time_point)
+		return r.with_error(code::unsupported_operation,
+			no_time_point(point));
+	return r.with_value(static_cast<int_t>(point));
+}
+
 /// When set, `print_fixpoint_info` writes to std::cerr instead of `LOG_INFO`.
 inline static bool use_debug_output_in_sat = false;
 
@@ -802,8 +828,10 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, co
 	result<tref> r;
 	// Substitute lookback as current time point
 	int_t look_back = get_max_shift<node>(io_vars);
+	TAU_TRY(const int_t uconst_point,
+		checked_time_point(int64_t{ look_back } + start_time));
 	TAU_TRY(tref uconst_ctns,
-		fm_at_time_point<node>(fm, io_vars, look_back + start_time));
+		fm_at_time_point<node>(fm, io_vars, uconst_point));
 	io_vars = tau::get(uconst_ctns).select_top(is_child<node, tau::io_var>);
 
 	// All io_vars in fm have to refer to constant time positions
@@ -927,19 +955,11 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	// time points after it: the search says so, where the sum would wrap
 	// around to negative time points and the search would never end.
 	auto past_the_last_time_point = [&](int64_t step) {
-		return int64_t{ time_point } + step
-			> int64_t{ std::numeric_limits<int_t>::max() };
-	};
-	auto no_time_point = [&](int64_t step) {
-		return "the search needs time point "
-			+ std::to_string(int64_t{ time_point } + step)
-			+ ", past " + std::to_string(
-				std::numeric_limits<int_t>::max())
-			+ ", the last one Tau represents";
+		return int64_t{ time_point } + step > last_time_point;
 	};
 	if (past_the_last_time_point(1))
 		return r.with_error(code::unsupported_operation,
-			no_time_point(1));
+			no_time_point(int64_t{ time_point } + 1));
 	TAU_TRY(tref phi_at_time, fm_at_time_point<node>(base_fm, io_vars, time_point));
 	tref phi_prev = tau::build_wff_and(ctn_initials, phi_at_time);
 	int_t step_num = 1;
@@ -980,7 +1000,7 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 		check_limits();
 		if (past_the_last_time_point(int64_t{ step_num } + 1))
 			return r.with_error(code::unsupported_operation,
-				no_time_point(int64_t{ step_num } + 1));
+				no_time_point(int64_t{ time_point } + step_num + 1));
 		phi_prev = phi;
 		++step_num;
 
@@ -1054,6 +1074,9 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 	const int_t lookback = get_max_shift<node>(io_vars);
 	const int_t first_state = time_point - lookback;
 	const bool weakening = !tau::get(st).equals_T();
+	// Each step reads the time point after time_point.
+	TAU_TRY(const int_t next_point,
+		checked_time_point(int64_t{ time_point } + 1));
 	TAU_TRY(tref chi_now, fm_at_time_point<node>(chi_base, io_vars,
 								time_point));
 	TAU_TRY(tref st_now, fm_at_time_point<node>(st, io_vars, time_point));
@@ -1061,9 +1084,9 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 	auto step = [&](tref prev) {
 		tref next = shift_state_io_vars<node>(prev, first_state, 1);
 		next = existentially_quantify_output_streams<node>(
-			next, io_vars, time_point + 1, initials);
+			next, io_vars, next_point, initials);
 		next = universally_quantify_input_streams<node>(
-			next, io_vars, time_point + 1, initials);
+			next, io_vars, next_point, initials);
 		if (weakening) next = tau::build_wff_or(st_now, next);
 		return normalize_non_temp<node>(tau::build_wff_and(chi_now, next));
 	};
@@ -1340,8 +1363,9 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 		// The rule binds no step before the formula's lookback, so the
 		// initial conditions run at least that far: a free flag there
 		// could carry an expired constraint past it.
-		for (int_t t = start_time; t == start_time || t <= start_time
-			+ lookback || is_initial_ctn_phase<node>(ctn, t); ++t)
+		for (int_t t = start_time; t == start_time || int64_t{ t }
+			<= int64_t{ start_time } + lookback
+			|| is_initial_ctn_phase<node>(ctn, t); ++t)
 		{
 			TAU_TRY(tref inits, create_initial(ctn, flag_iovar, t));
 			flag_initials = inits;
@@ -1450,9 +1474,14 @@ result<tref> always_to_unbounded_continuation(tref fm,
 
 	// Calculate unbound continuation of fm
 	lookback = get_max_shift<node>(io_vars);
-	int_t point_after_inits = get_max_initial<node>(io_vars) + 1;
+	// The step after the last fixed step, and the lookback past it, where
+	// the phi search starts: sums of the time points of the spec.
+	TAU_TRY(const int_t point_after_inits, checked_time_point(
+		int64_t{ get_max_initial<node>(io_vars) } + 1));
+	TAU_TRY(const int_t search_start, checked_time_point(
+		int64_t{ point_after_inits } + lookback));
 	TAU_TRY(auto ubd_ctn_steps, find_fixpoint_phi<node>(fm, flag_initials,
-		io_vars, initials, lookback + point_after_inits));
+		io_vars, initials, search_start));
 	auto [ubd_ctn, steps] = ubd_ctn_steps;
 
 	{
@@ -1466,16 +1495,18 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	// Run phi_inf until all initial conditions are taken into account
 	io_vars = tau::get(ubd_ctn).select_top(is_child<node, tau::io_var>);
 	tref run = tau::_T();
-	const int_t s = start_time + lookback;
+	TAU_TRY(const int_t s, checked_time_point(
+		int64_t{ start_time } + lookback));
 	// // In case no initial condition is being checked
 	// // we still need to check a run once
 	bool conjunct_with_run = true;
-	if (point_after_inits + lookback <= s) {
-		point_after_inits = s + 1 - lookback; // By def of s, this is positive
+	int_t run_end = search_start;
+	if (run_end <= s) {
+		TAU_TRY(run_end, checked_time_point(int64_t{ s } + 1));
 		conjunct_with_run = false;
 	}
 	// variable furthest back needs to pass all initial conditions
-	for (int_t t = s; t < point_after_inits + lookback; ++t) {
+	for (int_t t = s; t < run_end; ++t) {
 		TAU_TRY(tref current_step, fm_at_time_point<node>(ubd_ctn, io_vars, t));
 		run = tau::build_wff_and(run, current_step);
 		LOG_DEBUG << "Run of phi_inf up to time point " << t << ": "
@@ -1577,6 +1608,15 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 								aw_warm_up);
 	}
 
+	// The flags look back over both lookbacks from start_time on, a sum of
+	// the time points of the spec.
+	const int64_t flag_reach =
+		int64_t{ start_time } + max_st_lookback + aw_lookback;
+	if (flag_reach > last_time_point)
+		return r.with_error(code::unsupported_operation,
+			no_time_point(flag_reach));
+	const int_t flag_lookback = max_st_lookback + aw_lookback;
+
 	size_t flag_type = get_ba_type_id<node>(bool_carrier_type<node>());
 	tref ev_assm = tau::_T();
 	tref ev_collection = tau::_0(flag_type);
@@ -1589,7 +1629,7 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		tref ctn_initials = tau::_T(), ctn_assm = tau::_T();
 		TAU_TRY(tref transformed_smt, transform_ctn_to_streams<node>(
 			smt_fms[n], ctn_initials, ctn_assm,
-			max_st_lookback + aw_lookback, start_time,
+			flag_lookback, start_time,
 			reset_ctn_stream && n == 0));
 		smt_fms[n] = transformed_smt;
 		st_io_vars = tau::get(smt_fms[n])
@@ -1601,9 +1641,9 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		tref eNt_without_lookback = build_out_var_at_t<node>(
 			out, flag_type, "t");
 		tref eNt = build_flag_on_lookback<node>(out, "t",
-						max_st_lookback + aw_lookback);
+						flag_lookback);
 		tref eNt_prev = build_prev_flag_on_lookback<node>(out, "t",
-						max_st_lookback + aw_lookback);
+						flag_lookback);
 
 		tref eN0_is_not_zero = tau::build_bf_neq_0(
 			build_out_var_at_n<node>(out, start_time, flag_type));
@@ -1818,7 +1858,17 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	// There must not be a constant time constraint at this point
 	DBG(assert(!tau::get(aw).find_top(is<node, tau::constraint>));)
 
-	int_t point_after_inits = get_max_initial<node>(io_vars) + 1;
+	// The time points below are sums of the time points of the spec; the
+	// run goes up to flag_boundary, which bounds them all but the steps of
+	// the last loop, so checking it checks them.
+	const int64_t after_inits =
+		int64_t{ get_max_initial<node>(io_vars) } + 1;
+	const int64_t boundary = std::max(int64_t{ time_point } + after_inits,
+		int64_t{ start_time } + 2 * int64_t{ time_point } + 1) + 1;
+	if (boundary > last_time_point)
+		return r.with_error(code::unsupported_operation,
+			no_time_point(boundary));
+	int_t point_after_inits = static_cast<int_t>(after_inits);
 	// The last step whose instance of the always part reads a fixed step of
 	// a stream of the spec, such as o1[2] from a sometimes body: the run
 	// reaches it even when the flags drop earlier, or that step escapes the
@@ -1847,8 +1897,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		make_initial_run<node>(ori_aw_ctn, max_st_lookback, aw_warm_up));
 	const int_t s = start_time + time_point;
 	// TODO: flag_boundary is upper bound, improve!
-	const int_t flag_boundary =
-		std::max(time_point + point_after_inits, s + time_point + 1) + 1;
+	const int_t flag_boundary = static_cast<int_t>(boundary);
 	// The run, kept as the list of its steps (which
 	// is_run_satisfiable_by_steps decides one time point at a time):
 	// run[0] is the initial run and run[k] the always part at step s+k-1.
@@ -1998,6 +2047,9 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 				TAU_TO_STR(res), output);
 			return r.with_value(res);
 		}
+		if (int64_t{ i } + 1 > last_time_point)
+			return r.with_error(code::unsupported_operation,
+				no_time_point(int64_t{ i } + 1));
 
 	}
 }
