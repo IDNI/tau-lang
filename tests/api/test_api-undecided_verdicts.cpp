@@ -204,7 +204,8 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		}
 	}
 
-	// No verdict for the whole spec is an error, not an empty core.
+	// No verdict for the whole spec is an error, not an empty core: the
+	// error of the decision, passed on with no line of the core's own.
 	TEST_CASE("an undecided spec has no core") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
@@ -212,8 +213,11 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 				realizability);
 			CHECK(!core.has_value());
 			CHECK(report_has_code(core.report(), code::solver_error));
-			CHECK(report_str(core).find("has no core")
+			const std::string text = report_str(core);
+			CAPTURE(text);
+			CHECK(text.find("normalization could not decide")
 				!= std::string::npos);
+			CHECK(text.find("has no core") == std::string::npos);
 		}
 	}
 }
