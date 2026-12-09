@@ -2452,15 +2452,20 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	TAU_TRY(bool has_free, has_free_vars<node>(normalized));
 	if (has_free) return r.with_error(code::invalid_argument,
 		"the specification contains free variables");
-	ctx.input_remaps = options.input_remaps;
-	ctx.output_remaps = options.output_remaps;
+	// make_interpreter reads the remaps from the context it is given; ctx
+	// takes them only once the interpreter is built.
+	io_context<node> candidate = ctx;
+	candidate.input_remaps = options.input_remaps;
+	candidate.output_remaps = options.output_remaps;
 	// LT-7: make_interpreter reaches ltlsynt through
 	// ltl_to_safety_formula_full; a backend failure must not terminate the
 	// caller. make_interpreter's own result<T> error propagates through r
 	// and no interpreter is returned.
-	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, ctx),
+	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, candidate),
 		code::solver_error,
 		"the specification could not be compiled");
+	ctx.input_remaps = std::move(candidate.input_remaps);
+	ctx.output_remaps = std::move(candidate.output_remaps);
 	DBG(assert(r.is_well_formed());)
 	return r;
 }

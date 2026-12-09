@@ -338,6 +338,21 @@ TEST_SUITE("Tau API - interpreter calls") {
 		CHECK(r.report().has_error());
 	}
 
+	// A call that fails building its interpreter leaves the remaps of the
+	// global io_context as they were; one that succeeds writes its own.
+	TEST_CASE("get_interpreter writes its remaps only when it succeeds") {
+		const auto& ctx = *definitions<node_t>::instance().get_io_context();
+		interpreter_options opts;
+		opts.output_remaps["o73"] = std::make_shared<vector_output_stream>();
+		auto unsat = tau_api::get_interpreter(
+			"o73[t]:sbf = 0 && o73[t]:sbf = 1.", opts);
+		REQUIRE_FALSE(unsat.has_value());
+		CHECK_FALSE(ctx.output_remaps.contains("o73"));
+		auto sat = tau_api::get_interpreter("o73[t]:sbf = 1.", opts);
+		REQUIRE_MESSAGE(sat.has_value(), sat.report());
+		CHECK(ctx.output_remaps.contains("o73"));
+	}
+
 	TEST_CASE("can_extend answers without changing the interpreter") {
 		auto i = tau_api::get_interpreter("o65[t]:sbf = i65[t]:sbf.");
 		REQUIRE(i.has_value());
