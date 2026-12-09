@@ -119,7 +119,7 @@ tref canonize(tref t) {
 	// cast as "(bv[0]) x" instead of what the user wrote.
 	if (tau::get(t).is(tau::bf_cast)) return t;
 	tref new_t = untype<node>(t);
-	if (tau::get(new_t).is_bf()) new_t = tau::trim(new_t);
+	if (tau::get(new_t).is_bf()) new_t = tau::op(new_t);
 	if (auto var_name = tt(new_t) | tau::io_var | tau::var_name | tt::ref; var_name)
 		new_t = tau::get(tau::variable, tau::get(tau::io_var, { var_name }));
 	return new_t;
@@ -302,6 +302,19 @@ std::optional<inference_error> unify_bound_vars_with_cast_operands(tref body,
 	return std::nullopt;
 }
 
+namespace inference_detail {
+
+// is_untyped_tref() of a head, a body or a fallback. Without the wrappers a
+// formula handle carries the type of its atom or quantifier, which does not
+// make a definition a function.
+template <NodeType node>
+bool untyped_side(tref n) {
+	if (!tree_wrappers() && tree<node>::get(n).is_wff()) return true;
+	return is_untyped_tref<node>(n);
+}
+
+} // namespace inference_detail
+
 // Classifies a rec_relation as a function definition (true) or a
 // predicate definition (false). Functional when either side carries a
 // type or is a term, or when the body is a bare reference whose head
@@ -315,10 +328,12 @@ bool is_functional_relation(tref n, const auto& function_symbols) {
 	auto t = tau::get(n);
 	if (!is<node, tau::rec_relation>(n)) return false;
 	// If the head is typed we have a functional relation.
-	if (!is_untyped_tref<node>(t[0].get()) || t[0].is_term()) {
+	if (!inference_detail::untyped_side<node>(t[0].get())
+		|| t[0].is_term()) {
 		return true;
 	}
-	if (!is_untyped_tref<node>(t[1].get()) || t[1].is_term()) {
+	if (!inference_detail::untyped_side<node>(t[1].get())
+		|| t[1].is_term()) {
 		return true;
 	}
 	// A relation whose body is nothing but a reference says nothing about
@@ -356,7 +371,8 @@ bool is_functional_fallback(tref n) {
 		return true;
 	}
 	auto fallback = tt(n) | tau::fp_fallback | tt::first | tt::ref;
-	if (!is_untyped_tref<node>(fallback) || tau::get(fallback).is_term()) {
+	if (!inference_detail::untyped_side<node>(fallback)
+		|| tau::get(fallback).is_term()) {
 		return true;
 	}
 	// Otherwise, we have a predicate callback.
@@ -723,8 +739,16 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	if (!std::holds_alternative<tref>(updated)) return updated;
 	// Finally, we get the new body and reference and create a new rr
 	// assuming the type of the head
-	tref head = untype<node>(tau::get(std::get<tref>(updated)).child(0));
-	tref body = untype<node>(tau::get(std::get<tref>(updated)).child(1));
+	// untype() clears the type of the root only, a wrapper with the
+	// wrappers; without them the handle of a side is its operator, whose
+	// type stays.
+	auto untype_side = [](tref x) {
+		const auto& xt = tau::get(x);
+		return tree_wrappers() || !(xt.is_wff() || xt.is_bf())
+			? untype<node>(x) : x;
+	};
+	tref head = untype_side(tau::get(std::get<tref>(updated)).child(0));
+	tref body = untype_side(tau::get(std::get<tref>(updated)).child(1));
 	// A relation reclassified as functional because its symbol is called
 	// from a term position still carries the wff_ref the parser gave it,
 	// and rewrapping that as-is yields a wff_ref holding a bf, which
@@ -764,7 +788,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				: body;
 
 	// Add new function definition to available definitions
-	auto sig = get_function_signature<node>(tau::trim2(new_head));
+	auto sig = get_function_signature<node>(tau::trim(tau::op(new_head)));
 	function_symbols.insert_or_assign(sig, type);
 	return tau::get(tau::rec_relation, { new_head, new_body });
 }
@@ -1335,7 +1359,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	available_function_symbols;
 	if (definition_heads) {
 		for (htref func_def : *definition_heads) {
-			const size_t type_id = tau::get(func_def).get_ba_type();
+			const size_t type_id = tau::get(func_def).handle_type();
 			// Exclude definitions that are not functions
 			if (type_id == 0) continue;
 			auto sig = get_function_signature<node>(func_def->get());
@@ -1387,6 +1411,22 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error>> error = std::nullopt;
 
+	// Without the wrappers a term is met at its operator, which takes the
+	// case of the `bf` node: a node that is_bf() where a `bf` node would
+	// stand (tree::is_handle_position), and not as the variable of onf.
+	auto bf_case = [](tref n, tref parent) {
+		if (tree_wrappers() || !tau::get(n).is_bf()) return false;
+		if (!parent) return true;
+		const auto& p = tau::get(parent);
+		size_t i = 0;
+		for (tref c : p.children()) {
+			if (c == n) break;
+			++i;
+		}
+		return tau::is_handle_position(p.value.nt, i)
+			&& !(p.is(tau::onf_cmd) && i == 1);
+	};
+
 	// We gather info about types and scopes while entering nodes
 	auto on_enter = [&](tref n, tref parent) {
 		DBG(assert(n != nullptr);)
@@ -1400,6 +1440,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		// Get the node type
 		auto t = tau::get(n);
 		size_t nt = t.get_type();
+		if (bf_case(n, parent)) nt = tau::bf;
 		// Depoending on the node type...
 		switch (nt) {
 			case tau::input_def: case tau::output_def: {
@@ -1452,7 +1493,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// We open a new scope with all the vars in the header.
 				auto header_type = has_ba_type<node>(t[0].get())
 					? get_effective_ba_type<node>(t[0].get())
-					: get_effective_ba_type<node>(t[1].get());
+					: inference_detail::untyped_side<node>(t[1].get())
+						? size_t{ 0 }
+						: get_effective_ba_type<node>(t[1].get());
 				auto arguments = get_typeable_type_ids_by_type<node>(t[0].get(), { tau::variable });
 				if (take_error(error, arguments)) break;
 				auto arguments_map = get<typeables_type_id_map<node>>(arguments);
@@ -1546,7 +1589,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					auto fallback = tt(n) | tau::fp_fallback | tt::first | tt::ref;
 					auto header_type = has_ba_type<node>(n)
 						? get_effective_ba_type<node>(n)
-						: get_effective_ba_type<node>(fallback);
+						: inference_detail::untyped_side<node>(fallback)
+							? size_t{ 0 }
+							: get_effective_ba_type<node>(fallback);
 					auto arguments = get_typeable_type_ids_by_type<node>(n, { tau::variable });
 					if (take_error(error, arguments)) break;
 					auto arguments_map = std::get<typeables_type_id_map<node>>(arguments);
@@ -1735,6 +1780,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		// Get the node type
 		const auto& t = tau::get(n);
 		size_t nt = t.get_type();
+		const bool term = bf_case(n, parent);
+		if (term) nt = tau::bf;
 		// Depoending on the node type...
 		switch (nt) {
 			case tau::input_def: case tau::output_def: {
@@ -2037,8 +2084,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				} else {
 					if (new_n != n) transformed.insert_or_assign(n, new_n);
 				}
-				break;
+				// A cast met as a term takes its own case next.
+				if (!term || !tau::get(n).is(tau::bf_cast)) break;
 			}
+			[[fallthrough]];
 			case tau::bf_cast: {
 				// bf_cast is excluded from is_typeable, so update<node> never
 				// retypes it; write back what the atom's scope resolved for
@@ -2063,6 +2112,18 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (new_n != n) transformed.insert_or_assign(n, new_n);
 				break;
 			}
+		}
+
+		// The free variables of the global scope are typed at the root,
+		// which is a quantifier or an atom only without the wrappers.
+		if (!tree_wrappers() && !parent && !error
+			&& (is_quantifier<node>(n) || is_atomic_fm<node>(n)
+				|| t.is(tau::bf_interval)))
+		{
+			auto it = transformed.find(n);
+			take_update(n, update<node>(resolver,
+				it != transformed.end() ? it->second : n,
+				{ tau::variable }, options));
 		}
 
 		if (error) inference_error_message<node>(error.value(), options.diagnostics);

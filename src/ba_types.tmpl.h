@@ -553,7 +553,9 @@ bool is_buildable(size_t op, tref n, tref m) {
 
 	auto n_type = tau::get(n).get_type();
 	auto m_type = tau::get(m).get_type();
-	if (n_type != m_type) return false;
+	// Without the wrappers two terms differ in their operator.
+	if (tree_wrappers() ? n_type != m_type
+		: !tau::get(n).is_bf() || !tau::get(m).is_bf()) return false;
 	auto n_ba_type = tau::get(n).get_ba_type();
 	auto m_ba_type = tau::get(m).get_ba_type();
 	auto unified_r = unify<node>(n_ba_type, m_ba_type);

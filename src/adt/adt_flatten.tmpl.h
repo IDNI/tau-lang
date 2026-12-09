@@ -469,7 +469,7 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 		default:           subformula = tau::build_bf_fex(*it, subformula); break;
 		}
 	}
-	return r.with_value(tau::get(subformula).first()); // unwrap: caller rewraps
+	return r.with_value(tau::op(subformula)); // unwrap: caller rewraps
 }
 
 // Rule 4 (ref-argument expansion): shared arg-list rewriter used both for a
@@ -515,7 +515,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 	bool changed = false;
 	for (tref ra : tau::get(ref_args_node).get_children()) {
 		tref arg_bf = tau::get(ra).first();
-		tref content = tau::get(arg_bf).first();
+		tref content = tau::get(arg_bf).op();
 		if (tau::get(content).is(tau::variable)) {
 			TAU_TRY(adt_resolution<node> res,
 				adt_resolve_var<node>(content, reg, scopes));
@@ -637,7 +637,7 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 		return r;
 	if (tref ref_args_node = adt_flatten_find_child<node>(head, tau::ref_args); ref_args_node)
 		for (tref ra : tau::get(ref_args_node).get_children()) {
-			tref content = tau::get(tau::get(ra).first()).first();
+			tref content = tau::get(tau::get(ra).first()).op();
 			if (!tau::get(content).is(tau::variable)) continue;
 			size_t key = adt_flatten_var_key<node>(tau::get(content).first());
 			if (auto it = local.find(key); it != local.end()) it->second.is_binder = true;
@@ -663,7 +663,7 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 
 	result<tref> r;
 	tref l_bf = tau::get(n).first(), r_bf = tau::get(n).second();
-	tref l_content = tau::get(l_bf).first(), r_content = tau::get(r_bf).first();
+	tref l_content = tau::get(l_bf).op(), r_content = tau::get(r_bf).op();
 
 	struct side { bool is_partial = false; bool is_bound = false;
 		std::vector<typename adt_resolution<node>::member_ref> members;
@@ -715,7 +715,7 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 	if (!lc->is_partial && !rc->is_partial) {
 		TAU_TRY(tref nl, adt_flatten_rewrite<node>(l_bf, reg, scopes, ctx));
 		TAU_TRY(tref nr, adt_flatten_rewrite<node>(r_bf, reg, scopes, ctx));
-		return r.with_value(tau::get(make_atom(nl, nr)).first());
+		return r.with_value(tau::get(make_atom(nl, nr)).op());
 	}
 
 	std::vector<tref> atoms;
@@ -769,7 +769,7 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 
 	tref combined = atoms[0];
 	for (size_t i = 1; i < atoms.size(); ++i) combined = combine(combined, atoms[i]);
-	return r.with_value(tau::get(combined).first());
+	return r.with_value(tau::get(combined).op());
 }
 
 // Rewrite one `input_def`/`output_def` node (`io_var_name [member_path]

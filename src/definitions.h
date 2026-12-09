@@ -25,6 +25,11 @@ template <NodeType node>
 bool same_definition_head(tref a, tref b) {
 	using tau = tree<node>;
 	std::map<tref, tref> forward, backward;
+	// Without the wrappers a variable under an operator carries its right
+	// sibling, which the key leaves out.
+	auto key = [](tref v) {
+		return tree_wrappers() ? v : tau::trim_right_sibling(v);
+	};
 	std::function<bool(tref, tref)> same = [&](tref x, tref y) {
 		const auto& nx = tau::get(x);
 		const auto& ny = tau::get(y);
@@ -36,9 +41,9 @@ bool same_definition_head(tref a, tref b) {
 			&& !is_io_var<node>(x) && !is_io_var<node>(y))
 		{
 			if (nx.get_ba_type() != ny.get_ba_type()) return false;
-			auto [f, fnew] = forward.try_emplace(x, y);
-			auto [b, bnew] = backward.try_emplace(y, x);
-			return f->second == y && b->second == x;
+			auto [f, fnew] = forward.try_emplace(key(x), key(y));
+			auto [b, bnew] = backward.try_emplace(key(y), key(x));
+			return f->second == key(y) && b->second == key(x);
 		}
 		const trefs cx = nx.get_children(), cy = ny.get_children();
 		if (cx.size() != cy.size()) return false;

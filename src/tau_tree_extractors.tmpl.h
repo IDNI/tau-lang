@@ -112,7 +112,7 @@ rewriter::rules get_rec_relations(tref rrs) {
 // ref_args of its own), inflating the argument count/shape. A ref_arg's
 // type lives on its argument variable (ref_arg > bf > variable), not on
 // the ref_arg node itself -- see transform_ref_args_to_captures's
-// def_transformer, which reads the same t[0][0] for the same reason. A
+// def_transformer, which reads the same variable for the same reason. A
 // non-variable argument (a nested ref, a constant) reads the effective type
 // of its own expression node, never a nested call's arguments.
 template <NodeType node>
@@ -128,8 +128,8 @@ std::vector<size_t> collect_immediate_ref_arg_types(tref r) {
 		}
 		// A spec kept as written leaves the ref_arg untyped; its
 		// argument expression still carries the inferred type.
-		if (at[0].children_size() > 0 && at[0][0].is(tau::variable)) {
-			types.push_back(get_effective_ba_type<node>(at[0][0].get()));
+		if (at[0].children_size() > 0 && at[0].op_is(tau::variable)) {
+			types.push_back(get_effective_ba_type<node>(at[0].op()));
 			continue;
 		}
 		size_t type = get_effective_ba_type<node>(at[0].get());
@@ -311,8 +311,8 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 		return r.with_value(std::move(rec_only));
 	}
 
-	tref expression = tt(ref) | tau::main | tau::wff | tt::ref;
-	if (!expression) expression = tt(ref) | tau::main | tau::bf | tt::ref;
+	tref expression = tt(ref) | tau::main | tt::wff_child | tt::ref;
+	if (!expression) expression = tt(ref) | tau::main | tt::bf_child | tt::ref;
 	tref main_fm = resolve_io_vars<node>(ctx, expression);
 	if (!main_fm) return r.with_error(code::invalid_argument,
 		"the I/O variables of the main formula could not be resolved");
@@ -371,7 +371,7 @@ void get_leaves(tref n, typename node::type branch, trefs& leaves) {
 		const tref m = stack.back();
 		stack.pop_back();
 		const auto& t = tau::get(m);
-		if (t.is(branch) || t.child_is(branch)) {
+		if (t.is(branch) || t.op_is(branch)) {
 			const auto children = t.get_children();
 			for (auto it = children.rbegin(); it != children.rend(); ++it)
 				stack.push_back(*it);
@@ -430,11 +430,11 @@ tref expression_paths<node>::iterator::operator*() {
 		while (check) {
 			if (term) {
 				if (!tau::get(n).is_bf()) return n;
-				const tau& t = tau::get(n)[0];
+				const tau& t = tau::get(n).op_tree();
 				check = t.is(tau::bf_or) || t.is(tau::bf_xor);
 			} else {
 				if (!tau::get(n).is_wff()) return n;
-				check = tau::get(n)[0].is(tau::wff_or);
+				check = tau::get(n).op_tree().is(tau::wff_or);
 			}
 			if (check) {
 				if (idx == decisions.size()) {
@@ -442,13 +442,13 @@ tref expression_paths<node>::iterator::operator*() {
 					// Go left with save
 					decisions.push_back(true);
 					++idx;
-					n = tau::get(n)[0].first();
+					n = tau::get(n).op_tree().first();
 				} else if (decisions[idx++]) {
 					// Go left
-					n = tau::get(n)[0].first();
+					n = tau::get(n).op_tree().first();
 				} else {
 					// Go right
-					n = tau::get(n)[0].second();
+					n = tau::get(n).op_tree().second();
 				}
 			}
 		}
@@ -514,11 +514,11 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		bool check;
 		if (term) {
 			if (!tau::get(n).is_bf()) return n;
-			const tau& t = tau::get(n)[0];
+			const tau& t = tau::get(n).op_tree();
 			check = t.is(tau::bf_or) || t.is(tau::bf_xor);
 		} else {
 			if (!tau::get(n).is_wff()) return n;
-			check = tau::get(n)[0].is(tau::wff_or);
+			check = tau::get(n).op_tree().is(tau::wff_or);
 		}
 		if (check) {
 			DBG(assert(idx < decisions.size());)
@@ -528,16 +528,16 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 				removed = true;
 				if (decisions.back()) {
 					keep_path = true;
-					return tau::get(n)[0].second();
+					return tau::get(n).op_tree().second();
 				}
-				else return tau::get(n)[0].first();
+				else return tau::get(n).op_tree().first();
 			}
 			else if (decisions[idx++]) {
 				// Go left
-				excluded.insert(tau::get(n)[0].second());
+				excluded.insert(tau::get(n).op_tree().second());
 			} else {
 				// Go right
-				excluded.insert(tau::get(n)[0].first());
+				excluded.insert(tau::get(n).op_tree().first());
 			}
 		}
 		return n;
@@ -845,8 +845,8 @@ const trefs& get_free_vars(tref n) {
 	static const trefs no_free_vars{};
 
 	if (!n) return no_free_vars;
-	if (typename node::type nt = tau::get(n).get_type();
-		nt != tau::bf && nt != tau::wff) return no_free_vars;
+	if (const tau& h = tau::get(n);
+		!h.is_bf() && !h.is_wff()) return no_free_vars;
 
 	using cache_t = subtree_unordered_map<node, free_vars_ref>;
 	static cache_t& free_vars_map = tau::template create_cache<cache_t>();
@@ -940,7 +940,7 @@ const trefs& get_free_vars(tref n) {
 				// the spine flag through; a connective marks a child
 				// that wraps the same connective as its continuation.
 				const bool s = connective
-					? tau::get(c).child_is(t.is(tau::wff_and)
+					? tau::get(c).op_is(t.is(tau::wff_and)
 						? tau::wff_and : tau::wff_or)
 					: spine;
 				for (tref v : walk(c, s)) result.insert(v);
@@ -1089,9 +1089,9 @@ result<bool> has_open_tau_fm_in_constant(tref fm) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<bool> r;
-	trefs consts = tau::get(fm).select_top(is_child<node, tau::ba_constant>);
+	trefs consts = tau::get(fm).select_top(op_is<node, tau::ba_constant>);
 	for (tref c : consts) {
-		tref ba_const = tt(c) | tau::ba_constant | tt::ref;
+		tref ba_const = tt(c) | tt::op_of(tau::ba_constant) | tt::ref;
 		// Skip a ba_constant not converted to a constant yet; aborting
 		// the whole scan here would let an open tau constant hide
 		// behind an earlier unparsed one.
@@ -1132,13 +1132,13 @@ result<bool> missing_temp_quants(tref fm) {
 	if (!tau::get(fm).find_top(is_temporal_quantifier<node>))
 		return r.with_value(false);
 	// All parts of the formula have to be under a temporal quantifier
-	trefs fms = tau::get(fm).select_top(is<node, tau::wff>);
+	trefs fms = select_top_wff<node>(fm);
 	if (fms.empty()) return r.with_value(false);
 	auto atom = [](tref n) {
 		const tau& n_t = tau::get(n);
 		// A constant does not depend on time, so it needs no scope.
 		if (n_t.is(tau::wff_t)       || n_t.is(tau::wff_f) ||
-			n_t.is_wff()         || n_t.is(tau::wff_or) ||
+			(tree_wrappers() && n_t.is_wff()) || n_t.is(tau::wff_or) ||
 			n_t.is(tau::wff_and)     || n_t.is(tau::wff_neg) ||
 			n_t.is(tau::wff_xor)     ||
 			n_t.is(tau::wff_imply)   || n_t.is(tau::wff_rimply) ||
@@ -1178,6 +1178,10 @@ result<bool> invalid_nesting_of_quants(tref fm) {
 			is_temporal_quantifier<node>);
 		tref var = tau::trim(ntq);
 		for (tref tq : temp_quants) {
+			// get_free_vars() answers nothing for a temporal operator
+			// node that is no handle, as `tq` is with the wrappers, so
+			// this check never fires; it stays silent without them.
+			if (!tree_wrappers()) continue;
 			// Check that the non-temp quantified variable doesn't appear free
 			if (subtree_vec_contains<node>(get_free_vars<node>(tq), var)) {
 				r.warning("the variable is captured outside of the temporal quantifier",
@@ -1234,7 +1238,7 @@ bool has_missplaced_fallback(tref fm) {
 		if (is<node>(n, tau::rec_relation)) {
 			return (tt(n) // rec_relation
 				| tt::second // body bf/wff
-				| tt::first // bf_ref/wff_ref
+				| tt::op // bf_ref/wff_ref
 				| tau::ref
 				| tau::fp_fallback | tt::ref) != nullptr;
 		};
@@ -1277,8 +1281,8 @@ tref unnest_nested_always(tref fm) {
 	if (!t.has_child()) return fm;
 
 	// Is this a G(body) node? (wff wrapping wff_always)
-	if (t.child_is(tau::wff_always)) {
-		tref body = tau::trim2(fm); // unwrap wff > wff_always > body
+	if (t.op_is(tau::wff_always)) {
+		tref body = tau::trim(tau::op(fm)); // unwrap wff > wff_always > body
 
 		trefs conjuncts = get_cnf_wff_clauses<node>(body);
 
@@ -1288,7 +1292,7 @@ tref unnest_nested_always(tref fm) {
 		for (tref c : conjuncts) {
 			tref rc = unnest_nested_always<node>(c);
 			if (rc != c) changed = true;
-			if (tau::get(rc).child_is(tau::wff_always))
+			if (tau::get(rc).op_is(tau::wff_always))
 				g_parts.push_back(rc);
 			else
 				plain_parts.push_back(rc);
@@ -1320,7 +1324,7 @@ tref unnest_nested_always(tref fm) {
 	// Do not recurse into ABA comparison nodes (bf_eq, bf_neq, …).
 	// Their internal subtrees (BA constants) use a different tree
 	// layout; calling get_children()/get() on them causes SIGSEGV.
-	if (is_atomic_fm<node>(fm) || t.child_is(tau::bf_interval)) return fm;
+	if (is_atomic_fm<node>(fm) || t.op_is(tau::bf_interval)) return fm;
 
 	// Recurse into all children of non-comparison, non-G nodes.
 	trefs ch = t.get_children();
@@ -1383,7 +1387,7 @@ tref scope_bare_clauses(tref fm) {
 	using tau = tree<node>;
 	if (!fm) return fm;
 	subtree_map<node, tref> changes;
-	for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
+	for (tref w : select_top_wff<node>(fm))
 		if (tref s = scope_bare_clauses_of_wff<node>(w); s != w)
 			changes[w] = s;
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
@@ -1415,7 +1419,7 @@ static tref delay_part(tref part, int_t delta) {
 		const size_t type = tau::get(v).get_ba_type();
 		tref name = get_var_name_node<node>(v);
 		const bool in = tau::get(v).is_input_variable();
-		m[v] = tau::trim(sh == 0
+		m[v] = tau::op(sh == 0
 			? (in ? build_in_var_at_t<node>(name, type, tvar)
 				: build_out_var_at_t<node>(name, type, tvar))
 			: (in ? build_in_var_at_t_minus<node>(name, sh, type, tvar)
@@ -1459,9 +1463,9 @@ static tref anchor_at_now(tref part, size_t i, bool statement) {
 	tref now = tau::as_bf(delay_part<node>(v, forward_offset<node>(v)));
 	tref lit = tau::build_bf_eq(now, now);
 	if (!statement) return tau::build_wff_and(part, lit);
-	trefs ch = tau::get(part)[0].get_children();
+	trefs ch = tau::get(part).op_tree().get_children();
 	ch[i] = tau::build_wff_and(ch[i], lit);
-	return tau::as_wff(tau::get(tau::get(part)[0].value, ch));
+	return tau::as_wff(tau::get(tau::get(part).op_tree().value, ch));
 }
 
 // shift_forward_references on one outermost formula. The `always` clauses
@@ -1491,20 +1495,20 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
 	};
 	auto is_always = [&](tref c) {
-		return tau::get(c).child_is(tau::wff_always)
-			&& !is_temporal(tau::get(c)[0].first());
+		return tau::get(c).op_is(tau::wff_always)
+			&& !is_temporal(tau::get(c).op_tree().first());
 	};
 	// the body a statement's anchor joins: the right side of U, R and W
 	auto body_of = [](tref st) -> size_t {
 		const auto& t = tau::get(st);
-		return t.child_is(tau::wff_until) || t.child_is(tau::wff_release)
-			|| t.child_is(tau::wff_weak_until) ? 1 : 0;
+		return t.op_is(tau::wff_until) || t.op_is(tau::wff_release)
+			|| t.op_is(tau::wff_weak_until) ? 1 : 0;
 	};
 	auto is_statement = [](tref n) {
 		const auto& t = tau::get(n);
-		return t.child_is(tau::wff_always) || t.child_is(tau::wff_sometimes)
-			|| t.child_is(tau::wff_until) || t.child_is(tau::wff_release)
-			|| t.child_is(tau::wff_weak_until);
+		return t.op_is(tau::wff_always) || t.op_is(tau::wff_sometimes)
+			|| t.op_is(tau::wff_until) || t.op_is(tau::wff_release)
+			|| t.op_is(tau::wff_weak_until);
 	};
 	auto is_input_stream = [](tref n) {
 		return io_var_direction<node>(n) == 1;
@@ -1533,7 +1537,7 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		if (delta == 0) continue;
 		if (tau::get(c).find_top([](tref n) {
 			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
+			return t.op_is(tau::wff_since) || t.op_is(tau::wff_trigger);
 		})) return r.with_error(code::unsupported_operation,
 			"a forward reference [t+k] in a clause with since or "
 			"trigger is not supported",
@@ -1542,7 +1546,7 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		// gave the input of the step it is delayed to. With no input the
 		// tree is one path, so the delay keeps the meaning.
 		if (tau::get(c).find_top([](tref n) {
-				return tau::get(n).child_is(tau::wff_E); })
+				return tau::get(n).op_is(tau::wff_E); })
 			&& tau::get(fm).find_top(is_input_stream))
 			return r.with_error(code::unsupported_operation,
 				"a forward reference [t+k] in a clause with E is not "
@@ -1585,7 +1589,7 @@ result<tref> shift_forward_references(tref fm) {
 				"relation", {{label::value, truncate_for_message(
 					TAU_TO_STR(o))}});
 	subtree_map<node, tref> changes;
-	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
+	for (tref w : select_top_wff<node>(fm)) {
 		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w));
 		if (s != w) changes[w] = s;
 	}
@@ -1600,7 +1604,7 @@ template <NodeType node>
 tref get_temporally_quantified_formula(tref n) {
 	using tau = tree<node>;
 
-	if (is_child_temporal_quantifier<node>(n)) return tau::trim2(n);
+	if (is_child_temporal_quantifier<node>(n)) return tau::trim(tau::op(n));
 	else if (is_temporal_quantifier<node>(n)) return tau::trim(n);
 	return n;
 }

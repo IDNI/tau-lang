@@ -405,7 +405,7 @@ struct tau_term_bdd_handle {
 
 	/** @brief Substitute @p var with @p with in the BDD nodes of @p formula.
 	 *
-	 * Each `bf` node of @p formula registered in @p U is replaced by a new
+	 * Each term handle of @p formula registered in @p U is replaced by a new
 	 * BDD node (convert_to_tau_node) of its BDD composed with @p with for
 	 * @p var under @p o; the subtree of a replaced node is not visited. */
 	static tref substitute(tref formula, tref var, term_handle with, const order& o);

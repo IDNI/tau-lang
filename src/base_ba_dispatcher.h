@@ -150,8 +150,8 @@ struct base_ba_dispatcher {
 	static result<std::variant<BAs...>> splitter(const std::variant<BAs...>& elem, splitter_type st = splitter_type::upper);
 
 	/**
-	 * @brief Returns a splitter of the one element of the given type,
-	 * wrapped as a bf constant tree.
+	 * @brief Returns a splitter of the one element of the given type, as
+	 * the term handle of a constant.
 	 * @param type_tree type of the splitter one element to return.
 	 * @return The tree for the split one, or nullptr when no BA owns the
 	 * type or its algebra has no splitter one (e.g. bv).

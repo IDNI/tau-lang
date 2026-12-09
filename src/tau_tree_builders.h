@@ -40,13 +40,13 @@ template <NodeType node> tref _1(size_t type_id);
 template <NodeType node> tref _F();
 /** @brief Return the wff `T` constant. */
 template <NodeType node> tref _T();
-/** @brief Return the trimmed BA zero for @p type_id. */
+/** @brief Return the operator of _0(@p type_id): the typed `0` leaf. */
 template <NodeType node> tref _0_trimmed(size_t type_id);
-/** @brief Return the trimmed BA one for @p type_id. */
+/** @brief Return the operator of _1(@p type_id): the typed `1` leaf. */
 template <NodeType node> tref _1_trimmed(size_t type_id);
-/** @brief Return the trimmed wff `F`. */
+/** @brief Return the operator of _F(): the `F` leaf. */
 template <NodeType node> tref _F_trimmed();
-/** @brief Return the trimmed wff `T`. */
+/** @brief Return the operator of _T(): the `T` leaf. */
 template <NodeType node> tref _T_trimmed();
 
 /** @brief Return the `tree` for BA zero of @p type_id. */
@@ -57,13 +57,13 @@ template <NodeType node> const tree<node>& get_1(size_t type_id);
 template <NodeType node> const tree<node>& get_F();
 /** @brief Return the `tree` for wff `T`. */
 template <NodeType node> const tree<node>& get_T();
-/** @brief Return the trimmed `tree` for BA zero of @p type_id. */
+/** @brief Return the `tree` of _0_trimmed(@p type_id). */
 template <NodeType node> const tree<node>& get_0_trimmed(size_t type_id);
-/** @brief Return the trimmed `tree` for BA one of @p type_id. */
+/** @brief Return the `tree` of _1_trimmed(@p type_id). */
 template <NodeType node> const tree<node>& get_1_trimmed(size_t type_id);
-/** @brief Return the trimmed `tree` for wff `F`. */
+/** @brief Return the `tree` of _F_trimmed(). */
 template <NodeType node> const tree<node>& get_F_trimmed();
-/** @brief Return the trimmed `tree` for wff `T`. */
+/** @brief Return the `tree` of _T_trimmed(). */
 template <NodeType node> const tree<node>& get_T_trimmed();
 
 // ---------------------------------------------------------------------------
@@ -79,7 +79,7 @@ template <NodeType node> tref build_wff_conditional(tref x, tref y, tref z);
 /**
  * @brief Build `all bound_var. subformula`.
  * @param bound_var The bound variable (a `variable` node).
- * @param subformula The body (a `wff`).
+ * @param subformula The body, the handle of a formula.
  * @param calculate_quant_id When true, @p bound_var is renamed to the
  * canonical id `find_biggest_quant_id(subformula) + 1`; when false, it is
  * used as given and must already have its canonical name.
@@ -94,7 +94,7 @@ template <NodeType node> tref build_wff_all_many(const trefs& bound_vars, tref s
 /**
  * @brief Build `ex bound_var. subformula`.
  * @param bound_var The bound variable (a `variable` node).
- * @param subformula The body (a `wff`).
+ * @param subformula The body, the handle of a formula.
  * @param calculate_quant_id When true, @p bound_var is renamed to the
  * canonical id `find_biggest_quant_id(subformula) + 1`; when false, it is
  * used as given and must already have its canonical name.
@@ -215,9 +215,9 @@ template <NodeType node> tref build_bf_nlt(tref l, tref r);
 // Term (bf) builders
 // ---------------------------------------------------------------------------
 
-/** @brief Build the term `fall l r`: @p l a `variable`, @p r a `bf`. */
+/** @brief Build the term `fall l r`: @p l a `variable`, @p r the handle of a term. */
 template <NodeType node> tref build_bf_fall(tref l, tref r);
-/** @brief Build the term `fex l r`: @p l a `variable`, @p r a `bf`. */
+/** @brief Build the term `fex l r`: @p l a `variable`, @p r the handle of a term. */
 template <NodeType node> tref build_bf_fex(tref l, tref r);
 /** @brief Build `l | r`. */
 template <NodeType node> tref build_bf_or(tref l, tref r);
@@ -272,9 +272,9 @@ template <NodeType node> tref build_bf_f_type(size_t ba_tid);
 template <NodeType node> tref build_bf_f_type(const std::string& type);
 /** @brief Build a raw BA-constant node. */
 template <NodeType node> tref build_ba_constant(const typename node::constant& constant, size_t ba_type_id);
-/** @brief Build a `bf` BA-constant node, optionally with right sibling @p right. */
+/** @brief Build the term handle of a BA constant, optionally with right sibling @p right. */
 template <NodeType node> tref build_bf_ba_constant(const typename node::constant& constant, size_t ba_type_id, tref right = nullptr);
-/** @brief Build the `bf` uninterpreted constant named `n1:n2`, of type @p type_id. */
+/** @brief Build the term handle of the uninterpreted constant named `n1:n2`, of type @p type_id. */
 template <NodeType node> tref build_bf_uconst(const std::string& n1, const std::string& n2, size_t type_id);
 /** @brief Build a variable-name node from string id @p sid. */
 template <NodeType node> tref build_var_name(size_t sid);
@@ -297,15 +297,15 @@ template <NodeType node> tref build_variable(const std::string& name, size_t typ
  * counter (not thread-safe).
  */
 template <NodeType node> tref build_variable(size_t type_id);
-/** @brief Build a bf-level variable with name node. */
+/** @brief Build the term handle of a variable with name node. */
 template <NodeType node> tref build_bf_variable(tref var_name_node, size_t type_id);
-/** @brief Build a bf-level variable from @p name. */
+/** @brief Build the term handle of a variable from @p name. */
 template <NodeType node> tref build_bf_variable(const std::string& name, size_t type_id);
-/** @brief Build a bf-level variable from @p name, of the untyped type. */
+/** @brief Build the term handle of a variable from @p name, of the untyped type. */
 template <NodeType node> tref build_bf_variable(const std::string& name);
-/** @brief Build a bf-level variable with a fresh name, as `build_variable(type_id)`. */
+/** @brief Build the term handle of a variable with a fresh name, as `build_variable(type_id)`. */
 template <NodeType node> tref build_bf_variable(size_t type_id);
-/** @brief Build an input I/O variable (`bf`-wrapped), with no offset. */
+/** @brief Build the term handle of an input I/O variable, with no offset. */
 template <NodeType node> tref build_in_var(tref var_name_node, size_t type_id);
 /** @brief Build an input I/O variable with explicit offset. */
 template <NodeType node> tref build_in_var(tref var_name_node, tref offset_node, size_t type_id);
@@ -325,7 +325,7 @@ template <NodeType node> tref build_in_var_at_t_minus(tref var_name_node, size_t
 template <NodeType node> tref build_in_var_at_t_minus(const std::string& var_name, size_t shift, size_t type_id, std::string t = "t");
 /** @brief Build the input variable `i<index>` at `t - shift`. */
 template <NodeType node> tref build_in_var_at_t_minus_indexed(size_t index, size_t shift, size_t type_id, std::string t = "t");
-/** @brief Build an output I/O variable (`bf`-wrapped), with no offset. */
+/** @brief Build the term handle of an output I/O variable, with no offset. */
 template <NodeType node> tref build_out_var(tref var_name_node, size_t type_id);
 /** @brief Build an output I/O variable with explicit offset. */
 template <NodeType node> tref build_out_var(tref var_name_node, tref offset_node, size_t type_id);
@@ -372,7 +372,7 @@ template<NodeType node> tref build_shift(tref var, size_t shift);
 template<NodeType node> tref build_shift(std::string var_name, size_t type_id, size_t shift);
 /** @brief Build a `ref_args` node from @p args. */
 template<NodeType node> tref build_ref_args(const trefs& args);
-/** @brief Build a `ref_args` node of bf variables named by @p arg_names, of type @p type_id. */
+/** @brief Build a `ref_args` node of variable terms named by @p arg_names, of type @p type_id. */
 template<NodeType node> tref build_ref_args(const std::vector<std::string>& arg_names, size_t type_id);
 /** @brief Build a reference `sym(args)`. */
 template<NodeType node> tref build_ref(tref sym, const trefs& args);
@@ -382,7 +382,7 @@ template<NodeType node> tref build_ref(const std::string& sym_name, const trefs&
 template<NodeType node> tref build_rr_ref(tref sym, const trefs& offsets, const trefs& args);
 /** @brief Build `sym_name[offsets](args)`. */
 template<NodeType node> tref build_rr_ref(const std::string& sym_name, const trefs& offsets, const trefs& args);
-/** @brief Build `sym_name[offset](args)`, @p offset naming an untyped bf variable. */
+/** @brief Build `sym_name[offset](args)`, @p offset naming an untyped variable. */
 template<NodeType node> tref build_rr_ref(const std::string& sym_name, const std::string offset, const trefs& args);
 /** @brief Build `sym_name[offset](args)` from an integer offset. */
 template<NodeType node> tref build_rr_ref(const std::string& sym_name, size_t offset, const trefs& args);

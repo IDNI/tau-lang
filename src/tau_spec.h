@@ -62,8 +62,8 @@ struct tau_spec {
 	/**
 	 * @brief Append a pre-built tree @p expr to the specification.
 	 *
-	 * A `spec` contributes its main formula and definitions, a `wff` or `bf`
-	 * becomes the main formula, an io def or `rec_relation` a definition,
+	 * A `spec` contributes its main formula and definitions, a formula or a
+	 * term becomes the main formula, an io def or `rec_relation` a definition,
 	 * and a `type_def` replaces any earlier type of the same name.
 	 * @param expr Tree to add; may be null.
 	 * @return `false` when @p expr is null, of another node kind, or a second

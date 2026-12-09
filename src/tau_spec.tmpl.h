@@ -142,7 +142,7 @@ result<tref> tau_spec<node>::get() {
 		return r.with_value(spec);
 	}
 	hooks_off.reset();
-	if (tref fm = tt(spec) | tau::main | tau::wff | tt::ref;
+	if (tref fm = tt(spec) | tau::main | tt::wff_child | tt::ref;
 		mode_ == build_mode::pinned && fm)
 	{
 		auto pinned = r.merge_take(pin_written_warm_ups<node>(fm));
@@ -179,6 +179,15 @@ bool tau_spec<node>::add(tref expr) {
 		TAU_LOG_DEBUG << "Main formula set: " << LOG_FM(main_);
 		return true;
 	};
+	if (t.is_wff() || t.is_bf()) {
+		if (!set_main(expr)) {
+			errors_.push_back("Multiple main formulas: \""
+				+ TAU_TO_STR(main_) + "\" and \""
+				+ TAU_TO_STR(expr) + "\"");
+			return false;
+		}
+		return true;
+	}
 	switch (nt) {
 	case tau::spec:
 		// GR-R3: a second main is refused loudly, as parse() does,
@@ -202,15 +211,6 @@ bool tau_spec<node>::add(tref expr) {
 		if (trefs defs = t | tau::definitions
 			|| tau::output_def || tt::refs; defs.size())
 				for (tref def : defs) add_def(def);
-		break;
-	case tau::bf:
-	case tau::wff:
-		if (!set_main(expr)) {
-			errors_.push_back("Multiple main formulas: \""
-				+ TAU_TO_STR(main_) + "\" and \""
-				+ TAU_TO_STR(expr) + "\"");
-			return false;
-		}
 		break;
 	case tau::input_def:
 	case tau::output_def:
