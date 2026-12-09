@@ -98,6 +98,14 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
 	"LTL skeleton: [^\n]*W[^\n]*G[^\n]*\n.*\nREALIZABLE"
 	FAIL_REGEX "__past|Error" REQUIRES ltlsynt bv)
 
+# ltl explains a formula whose only temporal operators are past ones as
+# realizable decides it, at every step: H and O of an input agree at step 0
+# only, so no strategy holds them equal and the first round finds none
+add_repl_test(ltl_decisions-ltl_past_only_held_at_every_step
+	"ltl (H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1))"
+	"LTL skeleton: \\(G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
+	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv)
+
 # normal forms keep U / R / W / S / T and CTL* scopes as opaque literals
 add_repl_test(ltl_decisions-dnf_keeps_until
 	"dnf (o1[t] = 1 || o2[t] = 1) until (o3[t] = 1)"
