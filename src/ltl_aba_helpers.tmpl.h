@@ -1642,11 +1642,13 @@ ltl_skeleton_with_testers(
 			: std::max(ks.empty() ? 0 : *ks.rbegin(),
 				body_max_lookback<node>(n));
 		// A literal at fixed steps in the always part holds at the steps it
-		// names, warm-up included (rule 5 of "Lookback initialization").
-		// A finite trace may end within the warm-up, so a literal naming a
-		// step of it keeps an always of its own from step 0 instead of the
-		// shift: it has one value on the whole trace (fixed_literal_steps).
-		// Infinite traces reach every step, and the shift asks it there.
+		// names, warm-up included (rule 5 of "Lookback initialization"),
+		// and is asked on a finite trace that ends before them, where a
+		// read past the end makes its comparison false. A finite trace may
+		// end within the warm-up, so the literal keeps an always of its own
+		// from step 0 instead of the shift: it has one value on the whole
+		// trace (fixed_literal_steps). Infinite traces reach every step,
+		// and the shift asks it there.
 		trefs fixed, rest;
 		if (k > 0 && ltl_finite_decision && t.child_is(tau::wff_always)) {
 			std::function<void(tref)> split = [&](tref c) {
@@ -1658,8 +1660,7 @@ ltl_skeleton_with_testers(
 						split(ct[0].child(i));
 					return;
 				}
-				auto steps = fixed_literal_steps<node>(c);
-				(!steps.empty() && *steps.begin() < k ? fixed : rest)
+				(fixed_literal_steps<node>(c).empty() ? rest : fixed)
 					.push_back(c);
 			};
 			split(t[0].first());
