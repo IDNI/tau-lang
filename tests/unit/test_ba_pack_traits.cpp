@@ -352,9 +352,9 @@ TEST_SUITE("accumulating folds") {
 	TEST_CASE("pack_preprocess stops the chain and keeps the failing report") {
 		tref fm = parse_wff_or_fail("x = 0");
 		REQUIRE(fm != nullptr);
-		ext_ba::fail_preprocess_ = true;
+		ba_descriptor<ext_ba, node_t>::fail_preprocess_ = true;
 		auto pre = pack_preprocess<node_t>(fm);
-		ext_ba::fail_preprocess_ = false;
+		ba_descriptor<ext_ba, node_t>::fail_preprocess_ = false;
 		CHECK_FALSE(pre.has_value());
 		CHECK(pre.has_error());
 	}
