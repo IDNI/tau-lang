@@ -304,6 +304,16 @@ concept ba_has_constant_names = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::constant_names(c) }
 			-> std::convertible_to<std::optional<std::vector<std::string>>>; };
 
+/// A constant of the type can be a constant symbol rather than a value, as
+/// a qlt named point `{c}`: constant_symbol gives the name of the
+/// uninterpreted constant it is (`<:c>` of the type), nullopt for a value or
+/// a node that is no constant of the type.
+template <typename Node, typename BA>
+concept ba_has_constant_symbol = ba_has_descriptor_v<Node, BA>
+	&& requires(tref c) {
+		{ ba_descriptor<BA, Node>::constant_symbol(c) }
+			-> std::convertible_to<std::optional<std::string>>; };
+
 /// @brief @p BA names which of its types carries a plain 0/1 when that is
 /// not its `type_tree()`: `bool_carrier_type()`.
 template <typename Node, typename BA>
