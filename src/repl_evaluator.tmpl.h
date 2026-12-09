@@ -285,6 +285,17 @@ tref repl_evaluator<BAs...>::get_any(tref arg) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
+	// The command's input in full, as written: a stream named with a
+	// prefix Tau keeps for its own streams is refused, as `run` refuses it
+	// in a spec file, in the main formula and in a definition given with
+	// it, called or not, before simplification could fold it away. What
+	// is returned is the main formula alone, the definitions applied.
+	if (auto named = reserved_stream_refusal<node>(arg);
+		!named.has_value())
+	{
+		fail(named);
+		return nullptr;
+	}
 	// Definitions are matched on the folded specification: one whose
 	// calls stay unapplied as written is read folded instead.
 	if (auto check = get_type_and_arg(arg, true); check
@@ -784,8 +795,11 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 	// Formula is the 3rd child when a count was given, else the 2nd.
 	tref value = nullptr;
-	if (auto fc = bounded ? (n | tt::third) : (n | tt::second))
+	if (auto fc = bounded ? (n | tt::third) : (n | tt::second)) {
 		value = get_spec_as_written(fc | tt::ref);
+		// a specification given and refused: no run to continue
+		if (!value) return;
+	}
 
 	if (value) {
 		if (reject_unsupported_spec(value)) return;
@@ -1462,6 +1476,16 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			"as in f[n](x), or use a fixed offset",
 			{{label::value, truncate_for_message(tau::get(def).to_str())},
 			 {label::name, truncate_for_message(tau::get(ref).to_str())}});
+		return;
+	}
+	// A stream named with a prefix Tau keeps for its own streams is
+	// refused here, as a stream definition refuses it and as `run` refuses
+	// it in a spec file: every later specification of the session is
+	// assembled with this definition.
+	if (auto named = reserved_stream_refusal<node>(def);
+		!named.has_value())
+	{
+		fail(named);
 		return;
 	}
 	// A definition of a head already defined replaces it in place, as

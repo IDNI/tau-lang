@@ -2352,11 +2352,12 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 // it builds a program. api::run_accepts asks the same two, so every command
 // that gives a verdict on a specification refuses it with the same error.
 
-// A stream of @p written, the main formula as written, that bears a name Tau
-// keeps for its own streams (is_reserved_stream_name): the interpreter would
-// solve such an output and never write it. As written: the warm-ups pinned
-// later are named this way too. Any stream: only the prefixes i and o tell an
-// input from an output.
+// A stream of @p written, a specification, formula or definition as written,
+// that bears a name Tau keeps for its own streams (is_reserved_stream_name):
+// the interpreter would solve such an output and never write it. As
+// written: the warm-ups pinned later are named this way too, and
+// simplification could fold a name away. Any stream: only the prefixes i and
+// o tell an input from an output.
 template <NodeType node>
 result<bool> reserved_stream_refusal(tref written) {
 	using tau = tree<node>;
@@ -2527,8 +2528,15 @@ result<interpreter<node>> api<node>::get_interpreter(
 		}
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
+		// The input in full: a parsed spec is its whole tree, definitions
+		// included; an assembled one (the REPL's, the self-check's) is its
+		// main formula and the definitions added to it.
 		TAU_TRY([[maybe_unused]] bool named,
 			reserved_stream_refusal<node>(written));
+		for (tref def : spec.added_definitions()) {
+			TAU_TRY([[maybe_unused]] bool def_named,
+				reserved_stream_refusal<node>(def));
+		}
 		spec.keep_warm_ups();
 		TAU_TRY(auto nso_rr, spec.get_nso_rr());
 		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
@@ -2549,15 +2557,13 @@ result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	// a term of type tau, which `run` compiles itself, is taken
 	const tref spec = run_input_of<node>(input);
 	if (!spec) return r.with_value(true);
-	// The specification as get_interpreter(tau_spec&) reads it. Every
-	// stream is the user's: what Tau compiles or prepares (a program set's
-	// hidden streams, a kept warm-up's marker) is decided unchecked, and
-	// never comes here.
-	tau_spec<node> run_spec;
-	if (!run_spec.add(spec)) return r.with_error(code::internal_error,
-		"the specification could not be read as `run` reads it");
+	// The input in full, as `run` reads a spec file: its main formula and
+	// every definition given with it, called or not. Every stream is the
+	// user's: what Tau compiles or prepares (a program set's hidden
+	// streams, a kept warm-up's marker) is decided unchecked, and never
+	// comes here.
 	TAU_TRY([[maybe_unused]] bool named,
-		reserved_stream_refusal<node>(run_spec.main()));
+		reserved_stream_refusal<node>(spec));
 	if (!free_variables) return r.with_value(true);
 	// The normal form `run` builds its program from. A failure on the way
 	// is `run`'s refusal too, with its error.
