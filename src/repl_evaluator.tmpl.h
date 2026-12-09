@@ -870,6 +870,16 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	if (!value) return;
 	// IN-N5: `ltl` is fragment-gated like the other formula commands.
 	if (reject_unsupported_spec(value)) return;
+	// `ltl` explains the formula realizable decides and gives its verdict,
+	// so it refuses what realizable refuses, as `run` refuses it, before
+	// it explains anything: otherwise its trace ended in the refusal and
+	// an UNKNOWN.
+	if (auto accepted = tau_api::run_accepts(value, true);
+		!accepted.has_value())
+	{
+		fail(accepted);
+		return;
+	}
 
 	TAU_LOG_DEBUG << "Spec to decide by LTL synthesis: " << TAU_LOG_FM(value);
 
@@ -928,9 +938,10 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 			result<bool> r;
 			TAU_TRY(tref target,
 				tau_api::realizability_target(value));
+			// value was checked above
 			auto e = r.merge_take(ltl_explain<node>(target,
 				explained, [&] {
-					return tau_api::realizable(value); }));
+					return tau_api::decide_realizable(value); }));
 			table_filled = bdd_node_table_exhausted;
 			if (e) r = *e;
 			return r;

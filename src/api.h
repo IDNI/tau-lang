@@ -1138,6 +1138,30 @@ struct api {
 	 */
 	static result<bool> decide_realizable(tref spec);
 	/**
+	 * @brief Whether `run` takes @p spec as far as the errors of the user
+	 * go that it refuses a specification for before it builds a program
+	 * (get_interpreter(tau_spec&)): a stream of @p spec as written, its
+	 * main formula and every definition given with it, called or not,
+	 * that bears a name Tau keeps for its own streams, and, with
+	 * @p free_variables, a variable that the normal form `run` builds its
+	 * program from leaves free.
+	 *
+	 * realizable() and unsat_core() of realizability ask both, sat(),
+	 * valid(), valid_spec() and unsat_core() of satisfiability the reserved
+	 * names only: they decide open formulas. Each asks once, of the input
+	 * the user gave, and refuses such a specification before it decides
+	 * it, with the error `run` gives: the same code (invalid_argument),
+	 * message and offending name. Every stream of @p spec is read as the
+	 * user's: what Tau builds of the input (a program set's compiled
+	 * specification, a prepared formula with the marker of a kept warm-up)
+	 * is decided by decide_realizable() and its kin, unchecked. A term of
+	 * type tau, which `run` compiles itself, is taken. The REPL's `ltl`
+	 * asks both before it explains a specification.
+	 * @return true; `run`'s error for a refused specification, and the
+	 * error `run` gives where it cannot build that normal form.
+	 */
+	static result<bool> run_accepts(tref spec, bool free_variables);
+	/**
 	 * @brief The AIGER circuit (`aag`) of a controller for the spec file
 	 * text @p spec (definitions, then the main formula), whose streams
 	 * must all be bv[1] (see aiger_of): its inputs and outputs are
@@ -1248,8 +1272,8 @@ struct api {
 	/// message starts with "UNKNOWN:" (`code::solver_error`), never false.
 	/// A stream named with a reserved internal prefix is refused with the
 	/// error `run` gives. A free variable is decided; a T of a formula with
-	/// one is not self-checked, since `run` refuses it, and carries a
-	/// warning that says so.
+	/// one cannot be self-checked, since `run` refuses it: where the check
+	/// applies (self_check_applies), the T carries a warning that says so.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
@@ -1543,29 +1567,6 @@ private:
 	static result<tref> prepare_realizability(tref spec);
 	/// The formula the decision procedures get from a prepared spec.
 	static result<tref> realizability_target_of(tref prepared);
-	/**
-	 * @brief Whether `run` takes @p spec as far as the errors of the user
-	 * go that it refuses a specification for before it builds a program
-	 * (get_interpreter(tau_spec&)): a stream of @p spec as written, its
-	 * main formula and every definition given with it, called or not,
-	 * that bears a name Tau keeps for its own streams, and, with
-	 * @p free_variables, a variable that the normal form `run` builds its
-	 * program from leaves free.
-	 *
-	 * realizable() and unsat_core() of realizability ask both, sat(),
-	 * valid(), valid_spec() and unsat_core() of satisfiability the reserved
-	 * names only: they decide open formulas. Each asks once, of the input
-	 * the user gave, and refuses such a specification before it decides
-	 * it, with the error `run` gives: the same code (invalid_argument),
-	 * message and offending name. Every stream of @p spec is read as the
-	 * user's: what Tau builds of the input (a program set's compiled
-	 * specification, a prepared formula with the marker of a kept warm-up)
-	 * is decided by decide_realizable() and its kin, unchecked. A term of
-	 * type tau, which `run` compiles itself, is taken.
-	 * @return true; `run`'s error for a refused specification, and the
-	 * error `run` gives where it cannot build that normal form.
-	 */
-	static result<bool> run_accepts(tref spec, bool free_variables);
 	/// sat() of @p fm without its check of the user's input: for a
 	/// formula Tau built, such as the negation valid decides or a subset
 	/// of conjuncts unsat_core tries (see decide_realizable). A T is
