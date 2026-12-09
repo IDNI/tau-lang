@@ -1265,10 +1265,11 @@ formula), and under Moore semantics `REALIZABLE` for some unrealizable ones
 another source has these defects. A build from source keeps an `ltlsynt` of
 the `PATH` only when it is Spot 2.16 or later and passes a probe of each
 defect; otherwise configure builds the patched Spot 2.16.3 and the build uses
-it through `spot-bin`. Tau runs the same probes on the `ltlsynt` it finds,
-once per file, before it uses a verdict of it, and runs no `ltlsynt` that
-fails one: the command then ends with a configuration error that names the
-file and the probe it failed. Set `spot-bin` to the folder of a patched Spot,
+it through `spot-bin`. Tau runs the same probes on the `ltlsynt` it finds
+before it uses a verdict of it, once per file that passes them, and runs no
+`ltlsynt` that fails one: the command then ends with a configuration error
+that names the file and the probe it failed, and the next call probes the
+file again. Set `spot-bin` to the folder of a patched Spot,
 such as the one of the package.
 
 An `ltlsynt` that gives no verdict, or a strategy tau cannot read, ends the
