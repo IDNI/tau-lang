@@ -93,10 +93,26 @@ add_repl_test(ltl_decisions-valid_sometimes_input_tautology_T
 
 # ltl explains the formula realizable decides: O (G (i1 = 1)) is G (i1 = 1)
 # at every step, an identity realizable applies before any past tester
+set(_ltl_w_o_g "ltl (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))")
+set(_ltl_w_o_g_props
+	"  p0  :=  o1\\[t\\]:bv\\[1\\] = 1\n  p1  :=  i1\\[t\\]:bv\\[1\\] = 1\n\nInput propositions:  p1\n")
 add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
-	"ltl (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))"
-	"LTL skeleton: [^\n]*W[^\n]*G[^\n]*\n.*\nREALIZABLE"
-	FAIL_REGEX "__past|Error" REQUIRES ltlsynt bv)
+	"${_ltl_w_o_g}"
+	"${_ltl_w_o_g_props}Output propositions: p0\n.*\nLTL skeleton: \\(\\(p0 W G\\(p1\\)\\)\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX "__past|Error|UNREALIZABLE" REQUIRES ltlsynt bv)
+# over finite traces the trace reads the skeleton as the decision does, up
+# to the end of the trace the system chooses (__alive)
+add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
+	"${_ltl_w_o_g}"
+	"${_ltl_w_o_g_props}Output propositions: p0, __alive\n.*\nLTL skeleton: __alive & \\(\\(!__alive \\| p0\\) W G\\(!__alive \\| p1\\)\\) & F!__alive & \\(__alive W G!__alive\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX "__past|Error|UNREALIZABLE"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+# ltl explains a formula over a constant as realizable decides it: the
+# constant frozen into a hidden stream that keeps its first value
+add_repl_test(ltl_decisions-ltl_constant_frozen
+	"ltl (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
+	"  p0  :=  w_[a-z0-9_]+\\[t\\]:sbf = w_[a-z0-9_]+\\[t-1\\]:sbf\n  p1  :=  o1\\[t\\]:sbf = w_[a-z0-9_]+\\[t-1\\]:sbf\n  p2  :=  o1\\[t\\]:sbf = 0\n.*\nLTL skeleton: \\(G\\(p0\\)\\) & \\(\\(G\\(p1\\)\\) & \\(F\\(p2\\)\\)\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX ":=  [^\n]*<:c>|Error|UNREALIZABLE" REQUIRES ltlsynt)
 
 # ltl explains a formula whose only temporal operators are past ones as
 # realizable decides it, at every step: H and O of an input agree at step 0
