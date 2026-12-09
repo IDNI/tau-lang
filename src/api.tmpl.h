@@ -2190,7 +2190,8 @@ result<bool> api<node>::valid_spec(tref fm) {
 // ------------------------------------------------------------
 
 // The argument of solve and lgrs: a formula, simplified, with its
-// definitions applied and no temporal quantifier.
+// definitions applied, no symbol left without a definition, and no temporal
+// quantifier.
 template <NodeType node>
 result<tref> formula_to_solve(tref fm) {
 	using tau = tree<node>;
@@ -2201,6 +2202,13 @@ result<tref> formula_to_solve(tref fm) {
 			"Invalid formula");
 	TAU_TRY(tref simplified, api<node>::simplify(fm));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
+	// A function or predicate symbol still present has no definition that
+	// applies to it. It has no meaning, so there is neither a model nor a
+	// refutation: the error is the one satisfiability gives, in every type.
+	if (tref ref = tau::get(a).find_top(is<node, tau::ref>))
+		return r.with_error(code::not_found, "unresolved function or "
+			"predicate symbol: no definition applies to it",
+			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 	if (tau::get(a).find_top(is_temporal_quantifier<node>))
 		return r.with_assert_check_error(code::invalid_argument,
 			"Found temporal quantifier in formula");
