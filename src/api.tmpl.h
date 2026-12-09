@@ -1115,6 +1115,19 @@ bool api<node>::is_formula(tref fm) {
 // Using definitions
 // ------------------------------------------------------------
 
+// The definitions apply_defs and apply_all_defs put together come from
+// several places, each checked on its own if at all: check them together, as
+// get_nso_rr checks a spec, so that a call whose argument types can never
+// match its definition is an error and not a call left unexpanded.
+template <NodeType node>
+result<bool> validate_combined_defs(const rr<node>& nso_rr) {
+	result<bool> r;
+	TAU_TRY(bool case_ok, validate_rr_case_types<node>(nso_rr));
+	(void)case_ok;
+	TAU_TRY(bool call_ok, validate_rr_call_types<node>(nso_rr));
+	return r.with_value(call_ok);
+}
+
 template <NodeType node>
 result<tref> api<node>::apply_def(tref def, tref expr) {
 	return with_budget<node>([&] {
@@ -1139,6 +1152,8 @@ result<tref> api<node>::apply_defs(subtree_set<node> defs, tref expr) {
 					tau::geth(resolve_io_vars<node>(ctx, t.second())));
 			}
 		}
+		TAU_TRY(bool types_ok, validate_combined_defs<node>(nso_rr));
+		(void)types_ok;
 		TAU_TRY_OR(r, nso_rr_apply<node>(nso_rr),
 			code::internal_error, "Failed to apply definitions");
 		DBG(assert(r.is_well_formed());)
@@ -1160,6 +1175,8 @@ result<tref> api<node>::apply_all_defs(tref expr) {
 		const auto& defs = definitions<node>::instance().get_sym_defs();
 		nso_rr.rec_relations.insert(nso_rr.rec_relations.end(),
 			defs.begin(), defs.end());
+		TAU_TRY(bool types_ok, validate_combined_defs<node>(nso_rr));
+		(void)types_ok;
 		TAU_TRY_OR(r, nso_rr_apply<node>(nso_rr),
 			code::internal_error, "Failed to apply definitions");
 		DBG(assert(r.is_well_formed());)
