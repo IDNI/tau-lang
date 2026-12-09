@@ -1549,13 +1549,17 @@ private:
 	 * program from leaves free.
 	 *
 	 * realizable() and unsat_core() of realizability ask both, sat(),
-	 * valid_spec() and unsat_core() of satisfiability the reserved names
-	 * only: they decide open formulas. So they refuse such a specification
-	 * before they decide it, with the error `run` gives: the same code
-	 * (invalid_argument), message and offending name. A program set's
-	 * compiled specification, and a term, which `run` compiles itself,
-	 * are taken.
-	 * @return true, or `run`'s error.
+	 * valid(), valid_spec() and unsat_core() of satisfiability the reserved
+	 * names only: they decide open formulas. Each asks once, of the input
+	 * the user gave, and refuses such a specification before it decides
+	 * it, with the error `run` gives: the same code (invalid_argument),
+	 * message and offending name. Every stream of @p spec is read as the
+	 * user's: what Tau builds of the input (a program set's compiled
+	 * specification, a prepared formula with the marker of a kept warm-up)
+	 * is decided by decide_realizable() and its kin, unchecked. A term of
+	 * type tau, which `run` compiles itself, is taken.
+	 * @return true; `run`'s error for a refused specification, and the
+	 * error `run` gives where it cannot build that normal form.
 	 */
 	static result<bool> run_accepts(tref spec, bool free_variables);
 	/// sat() of @p fm without its check of the user's input: for a

@@ -2544,49 +2544,27 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 /** @internal @copydoc api::run_accepts @endinternal */
 template <NodeType node>
-result<bool> api<node>::run_accepts(tref spec, bool free_variables) {
+result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	result<bool> r;
-	// What `run` reads: a spec or a formula. A parsed spec comes as
-	// `start`, which holds the spec; a term `run` compiles itself.
-	if (spec && tau::get(spec).is(tau::start)
-		&& tau::get(spec).child_is(tau::spec))
-			spec = tau::get(spec).first();
-	if (!spec || !(tau::get(spec).is(tau::spec)
-		|| tau::get(spec).is(tau::wff))) return r.with_value(true);
-	// A program set's compiled specification, with its hidden streams, is
-	// no text `run` is given: `run` compiles the term of type tau itself,
-	// and the self-check runs that specification as a formula
-	// (ltl_self_check_finding).
-	if (tau::get(spec).find_top([](tref n) {
-		return is_io_var<node>(n)
-			&& is_program_set_stream(get_var_name<node>(n));
-	})) return r.with_value(true);
-	// The specification as get_interpreter(tau_spec&) reads it.
+	// a term of type tau, which `run` compiles itself, is taken
+	const tref spec = run_input_of<node>(input);
+	if (!spec) return r.with_value(true);
+	// The specification as get_interpreter(tau_spec&) reads it. Every
+	// stream is the user's: what Tau compiles or prepares (a program set's
+	// hidden streams, a kept warm-up's marker) is decided unchecked, and
+	// never comes here.
 	tau_spec<node> run_spec;
-	if (!run_spec.add(spec)) return r.with_value(true);
-	const tref written = run_spec.main();
+	if (!run_spec.add(spec)) return r.with_error(code::internal_error,
+		"the specification could not be read as `run` reads it");
 	TAU_TRY([[maybe_unused]] bool named,
-		reserved_stream_refusal<node>(written));
+		reserved_stream_refusal<node>(run_spec.main()));
 	if (!free_variables) return r.with_value(true);
-	// A main formula that calls no definition and names no variable that
-	// can be free leaves none free after normalization either, so most
-	// specifications are not normalized here.
-	if (!tau::get(written).find_top(is<node, tau::ref>)
-		&& std::ranges::none_of(get_free_vars<node>(written), [](tref v) {
-			return !is_child<node>(v, tau::io_var)
-				&& !is_child<node>(v, tau::uconst_name);
-		})) return r.with_value(true);
 	// The normal form `run` builds its program from. A failure on the way
-	// is no error of the user's: the command reports it its own way.
-	run_spec.keep_warm_ups();
-	auto nso_rr = run_spec.get_nso_rr();
-	if (!nso_rr.has_value()) return r.with_value(true);
-	auto applied = nso_rr_apply<node>(nso_rr.value());
-	if (!applied.has_value()) return r.with_value(true);
-	auto normalized = normalizer<node>(applied.value());
-	if (!normalized.has_value()) return r.with_value(true);
+	// is `run`'s refusal too, with its error.
+	TAU_TRY(tref normalized, run_normal_form_if_open<node>(spec));
+	if (!normalized) return r.with_value(true);
 	TAU_TRY([[maybe_unused]] bool closed,
-		free_variable_refusal<node>(normalized.value()));
+		free_variable_refusal<node>(normalized));
 	return r.with_value(true);
 }
 
