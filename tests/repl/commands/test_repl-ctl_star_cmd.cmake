@@ -62,7 +62,7 @@ add_repl_test(ctl_star-realizable_E_always_input_both_values
 # a past operator under E keeps the all-paths encoding: undecided, not F
 add_repl_test(ctl_star-realizable_E_since_undecided
 	"fragment ctl_star. realizable E ((i1[t] = 1) since (i1[t] = 0))"
-	"could not be decided" NO_FAIL_REGEX)
+	"could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
 # negative A / E are decided through their duals
 add_repl_test(ctl_star-sat_neg_A_through_dual
 	"fragment ctl_star. sat !(A (F o1[t] = 1))" ": T" REQUIRES ltlsynt)
@@ -100,17 +100,10 @@ add_repl_test(ltl_cmd-ctl_star_A_F_output_reduced
 add_repl_test(ltl_cmd-ctl_star_A_F_input_unrealizable
 	"fragment ctl_star. ltl A (F i1[t] = 1)" "UNREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
 add_repl_test(ltl_cmd-ctl_star_e_over_past_undecided
-	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))" "UNKNOWN" NO_FAIL_REGEX)
+	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))" "UNKNOWN" NO_FAIL_REGEX REQUIRES ltlsynt)
 add_repl_test(ltl_cmd-ctl_star_e_over_past_not_realizable
 	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))"
-	"UNKNOWN" NO_TRACE FAIL_REGEX "skeleton: 1|^REALIZABLE")
-# The stubs below are shell scripts, which tau.exe and a wasm module cannot
-# start: there the stub ltlsynt is missing, a configuration error.
-if(WIN32 OR EMSCRIPTEN)
-	set(_stub_no_verdict "configuration error")
-else()
-	set(_stub_no_verdict "internal error")
-endif()
+	"UNKNOWN" NO_TRACE FAIL_REGEX "skeleton: 1|^REALIZABLE" REQUIRES ltlsynt)
 
 # IN-R4 / IN-RT7: a backend that fails (usage/internal error, exit 2) must
 # produce a diagnostic and a live REPL, not a dead process; the second
@@ -118,7 +111,8 @@ endif()
 # internal error, never UNKNOWN.
 add_raw_repl_test(ltl_cmd-backend_failure_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
-	"${_stub_no_verdict}[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped")
+	"internal error[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped"
+	REQUIRES shstub)
 
 # ── Batch 3: error ≠ verdict ───────────────────────────────────────────────
 
@@ -143,12 +137,13 @@ add_raw_repl_test(ltl_cmd-no_spot_is_a_configuration_error
 # REALIZABLE verdict with the oracle skipped (P4); it is an internal error
 add_raw_repl_test(sat-garbled_hoa_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"fragment ctl_star. sat E (F o1[t] = 1)\""
-	"${_stub_no_verdict}" FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped")
+	"internal error" FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped" REQUIRES shstub)
 
 # SY-R4: exit 0 with no verdict line is an internal error, not UNREALIZABLE
 add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"${_stub_no_verdict}" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped")
+	"internal error" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped"
+	REQUIRES shstub)
 
 # SY-R1: the Algorithm-D game path classifies backend failures too. The
 # environment prefix keeps the case on bash rather than the ENVIRONMENT
@@ -156,7 +151,7 @@ add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 # pack gate the command text used to name by hand.
 add_raw_repl_test(realizable-alg_d_no_verdict_is_an_internal_error
 	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
-	"${_stub_no_verdict}" FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES qlt)
+	"internal error" FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES qlt shstub)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*
 # reducer -- the A node was handed to the solver as a G spec and the run
