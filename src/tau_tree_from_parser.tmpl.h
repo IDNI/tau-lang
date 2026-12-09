@@ -89,6 +89,13 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// retype if needed
 		nt = retype_nonterminal();
 
+		// Without the wrappers a `wff` or `bf` node stands for its child.
+		if (!tree_wrappers() && (nt == wff || nt == bf)) {
+			DBG(assert(ptr.only_child() != nullptr && m_ex(ptr.only_child()));)
+			m.emplace(t, m_ref(ptr.only_child()));
+			return true;
+		}
+
 		// determine node types
 		bool is_term = false; //is_term_nt(nt, parent_nt);
 		size_t ba_type = 0;
@@ -121,12 +128,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			trefs vars = q_vars.get_children();
 			if (vars.empty()) // TODO (LOW) is this even reachable?
 				return getx(trefs{ q_vars.get(), expr.get() });
-			tref x = expr.only_child();
+			tref x = tau::op(expr.get());
 			for (size_t vi = 0; vi != vars.size(); ++vi) {
 				// create a new quantifier node with var and new
 				// children. Note the reversed order!
 				x = getx(trefs{ vars[vars.size() - 1 - vi],
-								get(nt, x) });
+					nt == wff ? tau::as_wff(x) : tau::as_bf(x) });
 			}
 			return x;
 		};
@@ -238,7 +245,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				const bool hist = nt == wff_historically;
 				tref since = tau_lang::build_wff_since<node>(tree<node>::_T(),
 					hist ? tau_lang::build_wff_neg<node>(arg) : arg);
-				x = tree<node>::trim(hist
+				x = tree<node>::op(hist
 					? tau_lang::build_wff_neg<node>(since) : since);
 				break;
 			}
@@ -358,7 +365,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					? transformed
 					: (tt(transformed) | tau::spec | tt::ref))
 			{
-				tref term = tt(sp) | tau::main | tau::bf | tt::ref;
+				tref term = tt(sp) | tau::main | tt::bf_child | tt::ref;
 				if (term && (!is_tau_type<node>(
 						tau::get(term).get_ba_type())
 					|| tau::get(term).find_top(

@@ -209,14 +209,14 @@ result<bool> serialize_constant(std::stringstream& ss, tref constant,
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	result<bool> r;
-	auto value = tt(constant) | tau::ba_constant;
+	auto value = tt(constant) | tt::op_of(tau::ba_constant);
 	if (!value) {
-		if (auto check = tt(constant) | tau::bf_t; check) {
+		if (auto check = tt(constant) | tt::op_of(tau::bf_t); check) {
 			auto one = r.merge_take(node::ba::one(
 				get_ba_type_tree<node>(type)));
 			if (!one) return r;
 			ss << *one;
-		} else if (auto check = tt(constant) | tau::bf_f; check) {
+		} else if (auto check = tt(constant) | tt::op_of(tau::bf_f); check) {
 			auto zero = r.merge_take(node::ba::zero(
 				get_ba_type_tree<node>(type)));
 			if (!zero) return r;
@@ -492,7 +492,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 	std::vector<size_t> hl_path;
 	size_t depth = 0;
-	std::unordered_set<tref> wraps, indented, highlighted;
+	std::unordered_set<tref> wraps, indented, highlighted, bf_highlighted;
 	char last_written_char = 0;
 	bool type_printed = false;
 	// pretty_printer_all_types: for each atom (`=`, `<`, ...) being
@@ -741,6 +741,27 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			  << " " << node::name(pnt) << "]";
 		// t.print_in_line(std::cerr << "<") << ">";
 #endif
+		// Without the wrappers a handle opens here what its `bf` or `wff`
+		// node opens with them (case wff / case bf below): the color of a
+		// term, then the parenthesis.
+		if (!tree_wrappers()) {
+			const size_t index = parent && get(parent).first() != ref;
+			if (pretty_printer_highlighting && is_term_nt(nt)
+				&& (!parent || is_handle_position(pnt, index)))
+			{
+				hl_path.push_back(bf), os << hl_colors.at(bf);
+				bf_highlighted.insert(ref);
+			}
+			if (parent && (is_wff_nt(nt) || is_term_nt(nt))
+				&& is_to_wrap(nt, pnt,
+					get(parent).children_size() == 2
+					&& get(parent)[1].get() == ref))
+			{
+				wraps.insert(ref), out("(");
+				last_quant_nt = nul;
+				if (is_wff_nt(nt)) depth++, break_line();
+			}
+		}
 		if (inc_indent(nt)) indented.insert(ref);
 		if (pretty_printer_all_types && is_atom(nt))
 			atom_typed.push_back(carries_type(ref));
@@ -952,22 +973,25 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		auto is_conj_next_wrapped = [&](const tau& n) {
 			tref tmp = n.get();
 			// Find left-most conjunction, since this is printed next
-			while (get(tmp).child_is(bf_and)) tmp = get(tmp)[0][0].get();
+			while (get(tmp).op_is(bf_and))
+				tmp = get(tmp).op_tree().first();
 			// Check if node is wrapped
-			if (is_to_wrap(get(tmp)[0].get_type(), bf_and)) return true;
+			if (is_to_wrap(get(tmp).op_nt(), bf_and)) return true;
 			// Check if node is a wrapped negation
-			else if (get(tmp).child_is(bf_neg)) {
-				return is_to_wrap(get(tmp)[0][0][0].get_type(), bf_neg);
+			else if (get(tmp).op_is(bf_neg)) {
+				return is_to_wrap(get(tmp).op_tree()[0].op_nt(),
+					bf_neg);
 			} else return false;
 		};
 		// `x min(y, z)` printed without a separator reads back as a call
 		// of a function named `xmin`
 		auto is_name_call_next = [&](const tau& n) {
 			tref tmp = n.get();
-			while (get(tmp).child_is(bf_and)) tmp = get(tmp)[0][0].get();
+			while (get(tmp).op_is(bf_and))
+				tmp = get(tmp).op_tree().first();
 			const auto& c = get(tmp);
-			return c.child_is(bf_min) || c.child_is(bf_max)
-				|| c.child_is(bf_ref);
+			return c.op_is(bf_min) || c.op_is(bf_max)
+				|| c.op_is(bf_ref);
 		};
 		if (parent == nullptr) return true;
 		const auto& t = get(left), p = get(parent);
@@ -987,7 +1011,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				if (!pretty_printer_charvar) out("&");
 				else if (type_printed || (type_end && type_end == written)
 					|| isdigit(static_cast<unsigned char>(last_written_char))
-					|| t.child_is(tau::ba_constant)
+					|| t.op_is(tau::ba_constant)
 					|| ((isalnum(static_cast<unsigned char>(last_written_char))
 						|| last_written_char == '_')
 						&& is_name_call_next(p[1]))) {
@@ -1083,7 +1107,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case bf_fall:
 			case bf_fex:
 				if (!t.right_sibling_tree()
-					.child_is(last_quant_nt)) out(" ");
+					.op_is(last_quant_nt)) out(" ");
 				break;
 
 			case cli:               out(". "); break;
@@ -1227,6 +1251,20 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		if (pretty_printer_indenting
 			&& indented.find(ref) != indented.end())
 				depth--, indented.erase(ref);
+		// Without the wrappers a handle closes here what its `bf` or `wff`
+		// node closes with them: the parenthesis, then the color.
+		if (!tree_wrappers()) {
+			if (wraps.find(ref) != wraps.end()) {
+				wraps.erase(ref), out(")");
+				if (is_wff_nt(nt)) depth--, break_line();
+			}
+			if (bf_highlighted.find(ref) != bf_highlighted.end()) {
+				hl_path.pop_back(), os << TC.CLEAR();
+				if (hl_path.size())
+					os << hl_colors.at(hl_path.back());
+				bf_highlighted.erase(ref);
+			}
+		}
 	};
 	auto visit_all = [](tref) { return true; };
 	pre_order<node>(this->get()).visit(on_enter, visit_all,

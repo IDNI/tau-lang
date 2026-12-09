@@ -126,8 +126,10 @@ tref ba_constants<node>::get(const constant& constant, size_t type_id) {
 		}
 	}
 	// Built without the pool's lock: the node's hash reads the pool, and a
-	// sweep takes the tree store's lock before the pool's.
-	tref r = tree<node>::get(node::ba_constant(constant_id, type_id));
+	// sweep takes the tree store's lock before the pool's. Built raw: the
+	// fold of a constant that is syntactically 0 or 1 is the term's
+	// (build_bf_ba_constant), not the pool's.
+	tref r = tree<node>::get_raw(node::ba_constant(constant_id, type_id));
 	std::lock_guard lock(mutex());
 	C()[constant_id - 1].built = r;
 	return r;
