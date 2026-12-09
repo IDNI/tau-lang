@@ -3193,8 +3193,8 @@ a gap goes on as long as it is asked to.  With one qlt variable, `--min`
 and `--max` give the least or greatest solution when one exists
 (`solve --min ({7/4}:qlt <= x:qlt)` gives `x := { 7/4 }:qlt`) and say that
 none exists when the solutions have an open bound or none
-(`solve --min (x:qlt < {-2}:qlt)`). With two or three qlt variables the
-order of solutions is lexicographic, the variables taken in the order of
+(`solve --min (x:qlt < {-2}:qlt)`). With several qlt variables the order
+of solutions is lexicographic, the variables taken in the order of
 their first appearance in the formula as written: the first variable least
 (greatest), then the next one with the first fixed, and so on.
 `solve --min ((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))`
