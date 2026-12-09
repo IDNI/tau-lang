@@ -1465,10 +1465,7 @@ point or a constraint on the time point, and where an `always` clause holds
 a temporal operator of its own, so that the whole formula decides).
 `TAU_BV_CASE_SPLIT` and `TAU_BV_QUANTIFIER_FREE_DECISION` set `bv-case-split`
 and `bv-quantifier-free-decision` at start, and the flag or `set` writes them
-later. `TAU_TREE_WRAPPERS=1` builds formula trees as earlier versions did,
-with a `wff` or `bf` node above every formula and every term; it is a fallback
-for programs that walk trees through the C++ API, and a later version removes
-it. The nlang oracle takes
+later. The nlang oracle takes
 `TAU_NLANG_PROVIDER`, `TAU_NLANG_API_KEY`, `TAU_NLANG_ENDPOINT`,
 `TAU_NLANG_MODEL`, `TAU_NLANG_EFFORT`, `TAU_NLANG_MAX_TOKENS` and
 `TAU_NLANG_FALLBACK` into its `nlang-*` options at start, and it reads the

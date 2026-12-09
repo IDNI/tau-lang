@@ -143,7 +143,11 @@ Tau tree inherits the nonterminals enum from a generated tau_parser, so the type
 
 When comparing `tref == tref`, ie. comparing two trefs directly, it compares node values, node children and additionally also their right siblings. This is because Tau tree is based on a binary tree using LCRS tree representation.
 
-For most cases we need subtree equality, which ignores right siblings.
+For most cases we need subtree equality, which ignores right siblings. The
+handle of a formula or a term is its operator node, so a sub-formula taken from
+a tree carries the right sibling of its position: `tref ==`, `std::set<tref>`
+and `std::map<tref, ...>` never stand in for `subtree_equals` and the
+`subtree_*` containers (or `trim_right_sibling` keys).
 
 Subtree equality is used when comparing `const tree<node<BAs...>>&` nodes directly.
 
@@ -226,6 +230,9 @@ And there are also helpers to access the value members directly:
 	bool is_term() const;
 
 	bool child_is(size_t nt) const;
+
+	bool is_wff() const;  // a formula: its operator is one of a formula
+	bool is_bf() const;   // a term
 
 	node::type get_type() const;
 	const std::string& get_type_name() const;
@@ -325,8 +332,8 @@ Available extractors:
 	using tt = tau::traverser;
 	tref start_node; // having a tree reference
 
-	// traverse from start_node tref to wff tref
-	tref wff_node = tt(start_node) | tau::spec | tau::main | tau::wff | tt::ref;
+	// traverse from start_node tref to the main formula
+	tref wff_node = tt(start_node) | tau::spec | tau::main | tt::wff_child | tt::ref;
 	// extract rec relations
 	trefs rec_rels = tt(start_node) | tau::spec || tau::rec_relations | tt::refs;
 ```
