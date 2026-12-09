@@ -1301,6 +1301,30 @@ TEST_SUITE("satisfiability argument guards and limits") {
 			code::unsupported_operation) );
 	}
 
+	// The chi search has no step cap either. Its first fixpoint test comes
+	// after as many steps as the lookback, so a lookback of 501 takes it
+	// past step 500, where the former cap (max-fixpoint-steps, 500 by
+	// default) gave up. An identity kept as written, with the hooks off,
+	// keeps the window of 501 steps while every iterate is T, so the search
+	// is cheap. A sat query rarely reaches the chi search: the flags of its
+	// sometimes part can most often be forced down at the first step.
+	TEST_CASE("the chi search takes the steps it needs past step 500") {
+		trefs io = spec_io_vars("always o1[t-501] = 0.");
+		REQUIRE(io.size() == 1);
+		tref term = tau::get(tau::bf, io.front());
+		tref identity;
+		{
+			use_hooks_guard<node_t> keep_identity(false);
+			identity = tau::build_bf_eq(term, term);
+		}
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_chi<node_t>(identity, tau::_T(), io,
+			initials, 501);
+		REQUIRE(res.has_value());
+		CHECK(res.value().second == 500);
+		CHECK(tau::get(res.value().first).equals_T());
+	}
+
 	// The delay chain needs more than two unrolling steps (see
 	// find_fixpoint_chi above); the search has no step cap and reaches
 	// the fixpoint.

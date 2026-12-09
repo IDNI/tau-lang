@@ -19,13 +19,6 @@ add_repl_test(limit_effect-fixpoint_search_past_500_steps
 	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
 	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
 	TIMEOUT 300 REQUIRES bv)
-# The chi search has no cap either: with a sometimes part beside the same
-# always part, the search for the states that can force its flag down
-# takes 501 steps before its first fixpoint test, too.
-add_repl_test(limit_effect-chi_search_past_500_steps
-	"sat (always o1[t]:bv[1] = o1[t-501]:bv[1]) && (sometimes o1[t]:bv[1] = 1)"
-	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
-	TIMEOUT 300 REQUIRES bv)
 add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
 	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
 	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"
