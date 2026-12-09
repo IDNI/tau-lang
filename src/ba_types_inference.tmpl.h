@@ -323,9 +323,10 @@ std::optional<inference_error> unify_bound_vars_with_cast_operands(tref body,
 // A free variable or a stream or a constant is assigned its type in the
 // outermost scope of @p resolver. A bound variable or a variable of a
 // definition is annotated, at each of its occurrences that has no type, in
-// @p fm itself. A free variable whose name some quantifier also binds is
+// @p fm itself. A free variable whose name a `fall` or `fex` also binds is
 // left alone: inference types a free variable and a `fall`/`fex` binder of
-// one name together, and leaves them to it.
+// one name together, and leaves them to it. A variable that `all` or `ex`
+// binds is a symbol of its own scope and exempts nothing.
 template <NodeType node>
 tref update_tref(tref n, size_t type);
 
@@ -370,7 +371,8 @@ std::optional<inference_error> type_free_cast_operand_vars(tref& fm,
 	std::map<symbol, std::set<size_t>> types;
 	std::map<symbol, tref> occurrence;
 	std::set<symbol> in_cast;
-	std::set<std::string> bound_anywhere;
+	// the names a fall or fex binds
+	std::set<std::string> bound_by_functional;
 	// the leaves of an atom outside its casts
 	std::function<void(tref, trefs&, std::set<size_t>&)> atom_leaves =
 		[&](tref n, trefs& vars, std::set<size_t>& tys) {
@@ -414,7 +416,8 @@ std::optional<inference_error> type_free_cast_operand_vars(tref& fm,
 			env.emplace_back(std::string(), ++scopes), ++pushed;
 		} else if (is_logical_or_functional_quant<node>(n)) {
 			if (std::string k = key_of(t.first()); !k.empty()) {
-				if (!annotating) bound_anywhere.insert(k);
+				if (!annotating && is_functional_quantifier<node>(n))
+					bound_by_functional.insert(k);
 				env.emplace_back(k, ++scopes), ++pushed;
 			}
 		}
@@ -468,7 +471,8 @@ std::optional<inference_error> type_free_cast_operand_vars(tref& fm,
 			annotate.emplace(s, ty);
 			continue;
 		}
-		if (s.first[0] == 'v' && bound_anywhere.contains(s.first)) continue;
+		if (s.first[0] == 'v' && bound_by_functional.contains(s.first))
+			continue;
 		// each type in turn: a second one is a conflict
 		for (size_t t : it->second) {
 			auto assigned = resolver.assign(
