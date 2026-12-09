@@ -5,6 +5,11 @@
 // every command that gives a verdict on it: the same code, message and
 // offending name. Before, `realizable` answered T, or, where the self-check
 // ran, gave its internal error, as if Tau contradicted itself.
+//
+// The refusal is pinned for `run` and for each command alone, so that a
+// diagnostic both lose is missed too. The input is checked once, as the user
+// wrote it, in full: a name Tau generates later is no name of the user's,
+// and a stream the user names like a program set's hidden one is refused.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -25,37 +30,69 @@ std::string report_of(const report& rep) {
 	return os.str();
 }
 
-// The errors of rep and the warnings that name a free variable, each with
-// its code and its message and labels.
-std::vector<std::pair<code, std::string>> refusal_of(const report& rep) {
-	std::vector<std::pair<code, std::string>> out;
+using diagnostics = std::vector<std::pair<code, std::string>>;
+
+// The errors and the warnings of rep, each with its code and its message and
+// labels: all of them, so that a diagnostic lost by `run` and by a command
+// alike still differs from the refusal pinned below.
+diagnostics diagnostics_of(const report& rep) {
+	diagnostics out;
 	for (size_t k = 0; k < rep.nodes().size(); ++k) {
 		const auto tag = rep.nodes()[k].tag;
-		const std::string text = rep.format_message(k);
-		if (is_error(tag) || (is_warning(tag)
-			&& text.find("cannot appear free") != std::string::npos))
-				out.emplace_back(tag, text);
+		if (is_error(tag) || is_warning(tag))
+			out.emplace_back(tag, rep.format_message(k));
 	}
 	return out;
 }
 
-// The refusal `run` gives for text (get_interpreter of the spec text).
-std::vector<std::pair<code, std::string>> run_refusal(
-	const std::string& text)
-{
+// d, one diagnostic a line, for a failed check.
+std::string text_of(const diagnostics& d) {
+	std::string out;
+	for (const auto& [c, message] : d)
+		out += std::to_string(static_cast<unsigned>(c)) + " " + message
+			+ "\n";
+	return out;
+}
+
+// The refusal of a stream named name.
+diagnostics reserved(const std::string& name) {
+	return { { code::invalid_argument,
+		"Stream name uses a reserved internal prefix (name=" + name + ")" } };
+}
+
+// The refusal of the free variable y.
+diagnostics free_y() {
+	return {
+		{ code::warning, "the variable must be quantified and cannot "
+			"appear free (value=y)" },
+		{ code::invalid_argument,
+			"the specification contains free variables" } };
+}
+
+// `run` (get_interpreter of the spec text) refuses text with refusal.
+void run_refuses(const std::string& text, const diagnostics& refusal) {
 	auto program = api<node_t>::get_interpreter(text + ".");
 	INFO(report_of(program.report()));
-	REQUIRE_FALSE(program.has_value());
-	auto refusal = refusal_of(program.report());
-	REQUIRE_FALSE(refusal.empty());
-	CHECK(report_has_code(program.report(), code::invalid_argument));
-	return refusal;
+	INFO(text_of(diagnostics_of(program.report())));
+	CHECK_FALSE(program.has_value());
+	CHECK(diagnostics_of(program.report()) == refusal);
+}
+
+// verdict is no verdict, and refusal is all it says.
+template <typename T>
+void refused(const result<T>& verdict, const diagnostics& refusal) {
+	INFO(report_of(verdict.report()));
+	INFO(text_of(diagnostics_of(verdict.report())));
+	CHECK_FALSE(verdict.has_value());
+	CHECK(diagnostics_of(verdict.report()) == refusal);
 }
 
 } // namespace
 
 // The streams are named for this file: a stream's type holds for the whole
-// process.
+// process. o__warmup is a bv[1] stream here, the type of the marker Tau
+// gives a kept warm-up: a user's o__warmup of another type, though refused,
+// keeps its type for the process, and the marker then fails type inference.
 TEST_SUITE("verdicts refuse what run refuses") {
 
 	TEST_CASE("a reserved stream name gets the error of run"
@@ -63,14 +100,12 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	{
 		for (const std::string text : {
 			// the safety route
-			"G(o__warmup[t]:bv[2] = i161[t]:bv[2])",
+			"G(o__warmup[t]:bv[1] = i161[t]:bv[1])",
 			// the game
-			"G F(o__warmup[t]:bv[2] = i161[t-1]:bv[2])" })
+			"G F(o__warmup[t]:bv[1] = i161[t-1]:bv[1])" })
 		{
 			CAPTURE(text);
-			const auto run = run_refusal(text);
-			CHECK(run.back().second.find("name=o__warmup")
-				!= std::string::npos);
+			run_refuses(text, reserved("o__warmup"));
 			auto fm = api<node_t>::get_formula(text);
 			REQUIRE(fm.has_value());
 			for (const auto& [name, verdict] : {
@@ -82,17 +117,12 @@ TEST_SUITE("verdicts refuse what run refuses") {
 				std::pair{ "valid", api<node_t>::valid(fm.value()) } })
 			{
 				CAPTURE(name);
-				INFO(report_of(verdict.report()));
-				CHECK_FALSE(verdict.has_value());
-				CHECK(refusal_of(verdict.report()) == run);
+				refused(verdict, reserved("o__warmup"));
 			}
 			for (bool realizability : { true, false }) {
 				CAPTURE(realizability);
-				auto core = api<node_t>::unsat_core(fm.value(),
-					realizability);
-				INFO(report_of(core.report()));
-				CHECK_FALSE(core.has_value());
-				CHECK(refusal_of(core.report()) == run);
+				refused(api<node_t>::unsat_core(fm.value(), realizability),
+					reserved("o__warmup"));
 			}
 		}
 	}
@@ -110,7 +140,7 @@ TEST_SUITE("verdicts refuse what run refuses") {
 			"y:bv[2] = {1}:bv[2]" })
 		{
 			CAPTURE(text);
-			const auto run = run_refusal(text);
+			run_refuses(text, free_y());
 			auto fm = api<node_t>::get_formula(text);
 			REQUIRE(fm.has_value());
 			for (const auto& [name, verdict] : {
@@ -119,14 +149,9 @@ TEST_SUITE("verdicts refuse what run refuses") {
 					api<node_t>::unrealizable(fm.value()) } })
 			{
 				CAPTURE(name);
-				INFO(report_of(verdict.report()));
-				CHECK_FALSE(verdict.has_value());
-				CHECK(refusal_of(verdict.report()) == run);
+				refused(verdict, free_y());
 			}
-			auto core = api<node_t>::unsat_core(fm.value(), true);
-			INFO(report_of(core.report()));
-			CHECK_FALSE(core.has_value());
-			CHECK(refusal_of(core.report()) == run);
+			refused(api<node_t>::unsat_core(fm.value(), true), free_y());
 		}
 	}
 
@@ -135,16 +160,14 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	TEST_CASE("the refusal does not depend on the self-check") {
 		const std::string text = "G(o165[t]:bv[2] = y:bv[2] + "
 			"i165[t]:bv[2]) && G(o165[t]:bv[2] != i165[t]:bv[2])";
-		const auto run = run_refusal(text);
+		run_refuses(text, free_y());
 		auto fm = api<node_t>::get_formula(text);
 		REQUIRE(fm.has_value());
 		const size_t saved = api<node_t>::get_ltl_self_check_steps();
 		api<node_t>::set_ltl_self_check_steps(0);
 		auto r = api<node_t>::realizable(fm.value());
 		api<node_t>::set_ltl_self_check_steps(saved);
-		INFO(report_of(r.report()));
-		CHECK_FALSE(r.has_value());
-		CHECK(refusal_of(r.report()) == run);
+		refused(r, free_y());
 	}
 
 	// sat decides open formulas, and `run` refuses one: a T of sat has no
@@ -182,5 +205,99 @@ TEST_SUITE("verdicts refuse what run refuses") {
 			REQUIRE(r.has_value());
 			CHECK(r.value());
 		}
+	}
+
+	// valid decides the negation of its input, whose clause keeps its
+	// warm-up with the marker o__warmup (pin_written_warm_ups). The input
+	// is checked once, as written; the negation is Tau's own. Before: the
+	// refusal of o__warmup, then UNKNOWN. The until holds at step 0 on a
+	// trace with o170 = 1, so its negation is not valid.
+	TEST_CASE("a name Tau generates is no name of the user's"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		// as written, as the REPL reads it: the construction hooks would
+		// fold the clause that keeps the warm-up
+		const std::string text = "!((o169[t]:bv[2] = {1}:bv[2]) "
+			"U ((o170[t]:bv[2] = {1}:bv[2]) "
+			"&& o171[t-1]:bv[2] = o171[t-1]:bv[2]))";
+		const size_t saved = api<node_t>::get_ltl_self_check_steps();
+		for (size_t steps : { saved, size_t{ 0 } }) {
+			CAPTURE(steps);
+			api<node_t>::set_ltl_self_check_steps(steps);
+			auto r = api<node_t>::valid(text);
+			api<node_t>::set_ltl_self_check_steps(saved);
+			INFO(report_of(r.report()));
+			REQUIRE(r.has_value());
+			CHECK_FALSE(r.value());
+		}
+	}
+
+	// A program set's hidden streams are named w_ps...; a stream the user
+	// names so is refused as `run` refuses it, and the rest of the
+	// specification is checked as well. Before: the name exempted the
+	// whole specification, and realizable answered T with the check off.
+	TEST_CASE("a stream named like a program set's hidden one is refused") {
+		const std::string text = "G(w_psfoo[t]:bv[2] = y:bv[2]) && "
+			"G(o__warmup[t]:bv[1] = {1}:bv[1])";
+		run_refuses(text, reserved("w_psfoo"));
+		auto fm = api<node_t>::get_formula(text);
+		REQUIRE(fm.has_value());
+		const size_t saved = api<node_t>::get_ltl_self_check_steps();
+		for (size_t steps : { saved, size_t{ 0 } }) {
+			CAPTURE(steps);
+			api<node_t>::set_ltl_self_check_steps(steps);
+			for (const auto& [name, verdict] : {
+				std::pair{ "realizable", api<node_t>::realizable(fm.value()) },
+				std::pair{ "sat", api<node_t>::sat(fm.value()) },
+				std::pair{ "valid", api<node_t>::valid(fm.value()) } })
+			{
+				CAPTURE(name);
+				refused(verdict, reserved("w_psfoo"));
+			}
+			for (bool realizability : { true, false }) {
+				CAPTURE(realizability);
+				refused(api<node_t>::unsat_core(fm.value(), realizability),
+					reserved("w_psfoo"));
+			}
+			api<node_t>::set_ltl_self_check_steps(saved);
+		}
+	}
+
+	// A specification is checked in full, as `run` reads a spec file: a
+	// definition the main formula does not call is read too. Before: the
+	// commands read the main formula only, and answered.
+	TEST_CASE("a specification is checked in full, its definitions too") {
+		const std::string text = "g(v:sbf) := o__ltl_s172[t]:sbf = v. "
+			"G(o172[t]:sbf = 0)";
+		run_refuses(text, reserved("o__ltl_s172"));
+		auto spec = api<node_t>::get_spec_as_written(text + ".");
+		REQUIRE(spec.has_value());
+		for (const auto& [name, verdict] : {
+			std::pair{ "realizable", api<node_t>::realizable(spec.value()) },
+			std::pair{ "sat", api<node_t>::sat(spec.value()) },
+			std::pair{ "valid", api<node_t>::valid(spec.value()) },
+			std::pair{ "valid_spec",
+				api<node_t>::valid_spec(spec.value()) } })
+		{
+			CAPTURE(name);
+			refused(verdict, reserved("o__ltl_s172"));
+		}
+		for (bool realizability : { true, false }) {
+			CAPTURE(realizability);
+			refused(api<node_t>::unsat_core(spec.value(), realizability),
+				reserved("o__ltl_s172"));
+		}
+	}
+
+	// The AIGER export checks its input as written, before simplification
+	// folds the reserved name away. Before: it gave the circuit.
+	TEST_CASE("the AIGER export checks its input as written"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string text = "G((o__ltl_s173[t]:bv[1] = "
+			"o__ltl_s173[t]:bv[1]) && o173[t]:bv[1] = i173[t]:bv[1])";
+		run_refuses(text, reserved("o__ltl_s173"));
+		refused(api<node_t>::aiger(text + "."), reserved("o__ltl_s173"));
+		refused(api<node_t>::bit_spec(text + "."), reserved("o__ltl_s173"));
 	}
 }
