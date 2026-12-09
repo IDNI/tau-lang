@@ -163,3 +163,34 @@ add_codegen_cli_test(test_codegen_cli-template_witness_atom_emitted
 	FAIL_REGEX "map::at|terminate called|EXIT=1"
 	PROGRAM_STDIN "\\n\\n\\n"
 	TIMEOUT 900 COMPILES)
+
+# How an ltlsynt fails, with the compiled stub of the cases above
+# (tests/repl/stubs/slow_game/ltlsynt.cpp, TAU_TEST_SPOT_OUTCOME), so the
+# cases run on every host, Windows included, where the shell stubs of the
+# unit tests do not: an untrusted ltlsynt is a configuration error, one that
+# answers nothing tau reads an internal error, and none gives a verdict. A
+# tau.exe under wine starts no stub (subprocess).
+if(TARGET tau_stub_slow_game_ltlsynt)
+	set(_spot_outcome_cmd "realizable G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))")
+	set(_spot_outcome_fail "UNKNOWN|%[0-9]+: [TF]")
+	add_repl_test(spot_outcome-wrong_probe "${_spot_outcome_cmd}"
+		"configuration error: tau does not run the ltlsynt at .*answers UNREALIZABLE for .*patch 0001"
+		FAIL_REGEX "${_spot_outcome_fail}"
+		ENV "TAU_TEST_SPOT_OUTCOME=wrong_probe" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		REQUIRES subprocess bv)
+	add_repl_test(spot_outcome-quiet_exit "${_spot_outcome_cmd}"
+		"internal error: ltlsynt exited without a verdict"
+		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
+		ENV "TAU_TEST_SPOT_OUTCOME=quiet_exit" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		REQUIRES subprocess bv)
+	add_repl_test(spot_outcome-garbled "${_spot_outcome_cmd}"
+		"internal error: the strategy ltlsynt printed is not one tau reads"
+		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
+		ENV "TAU_TEST_SPOT_OUTCOME=garbled" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		REQUIRES subprocess bv)
+	add_repl_test(spot_outcome-all_give_up "${_spot_outcome_cmd}"
+		"internal error: ltlsynt gave up on this formula with every construction asked \\(lar, its default, --algo=acd, --algo=ps, --algo=ds\\)"
+		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
+		ENV "TAU_TEST_SPOT_OUTCOME=all_give_up" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		REQUIRES subprocess bv)
+endif()
