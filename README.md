@@ -1502,7 +1502,7 @@ The limits of the engine:
 | `max-flag-search-steps` | 500 |
 | `block-squeeze-cap` | 0 (unlimited) |
 | `max-simplify-rounds` | 0 (unlimited) |
-| `max-def-passes` | 0 (unlimited) |
+| `max-def-passes` | 0 (no effect) |
 | `max-enum-steps` | 0 (no effect) |
 | `max-probe-steps` | 10000 (no effect) |
 | `max-rewrite-rounds` | 0 (no effect) |
@@ -4047,7 +4047,7 @@ over the variable:
 | -F, --max-flag-search-steps   | cap the eventual-flag search past the flag boundary; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
 | -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 0; 0 = unlimited) |
 | -m, --max-simplify-rounds     | cap bitvector simplification rewrite rounds (default 0; 0 = unlimited) |
-| -P, --max-def-passes          | cap definition-expansion passes (default 0; 0 = unlimited)    |
+| -P, --max-def-passes          | no effect: time-limit and memory-limit bound the expansion of definitions (default 0) |
 | -E, --max-enum-steps          | no effect: time-limit and memory-limit bound the enumeration of recurrence relations (default 0) |
 | -M, --max-probe-steps         | no effect (default 10000) |
 | -R, --max-rewrite-rounds      | no effect: time-limit and memory-limit bound rewriting (default 0) |
@@ -4416,7 +4416,8 @@ declines. Unlimited by default.
 * `max-simplify-rounds`: bitvector simplification rewrite round cap.
 Unlimited by default.
 
-* `max-def-passes`: definition-expansion pass cap. Unlimited by default.
+* `max-def-passes`: no effect. The expansion of definitions has no cap of its
+own: `time-limit` and `memory-limit` bound it. 0 by default.
 
 * `max-enum-steps`: no effect. The enumeration of recurrence relations has no
 cap of its own: `time-limit` and `memory-limit` bound it. 0 by default.

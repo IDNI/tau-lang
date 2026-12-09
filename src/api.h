@@ -255,24 +255,24 @@ struct api {
 	 */
 	static void set_max_flag_search_steps(size_t n);
 	/**
-	 * @brief Formerly a cap on definition-expansion passes; it has no
-	 * effect. The time and memory limits bound the expansion.
+	 * @brief Sets the option `max-def-passes`, which has no effect: the
+	 * time and memory limits (`set_time_limit`, `set_memory_limit`) bound
+	 * the expansion of definitions.
 	 */
 	static void set_max_def_passes(size_t n);
 	/**
-	 * @brief Formerly a cap on recurrence-relation enumeration steps; it
-	 * has no effect. The time and memory limits bound the enumeration.
+	 * @brief Sets the option `max-enum-steps`, which has no effect: the
+	 * time and memory limits bound the enumeration of a recurrence
+	 * relation.
 	 */
 	static void set_max_enum_steps(size_t n);
 	/**
-	 * @brief Formerly a cap on the untyped saturation probe of a residual
-	 * recurrence reference; it has no effect, the check always ends.
+	 * @brief Sets the option `max-probe-steps`, which has no effect.
 	 */
 	static void set_max_probe_steps(size_t n);
 	/**
-	 * @brief Formerly a cap on the rewrite-to-fixpoint rounds of
-	 * `repeat_all` and `repeat_each`; it has no effect. The time and
-	 * memory limits bound the rewriting.
+	 * @brief Sets the option `max-rewrite-rounds`, which has no effect:
+	 * the time and memory limits bound rewriting to a fixpoint.
 	 */
 	static void set_max_rewrite_rounds(size_t n);
 	/**

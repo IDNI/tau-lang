@@ -425,8 +425,8 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *      a block-local re-elimination of each surviving quantifier block,
  *      adopted only when it leaves no quantifier.
  *   4. Application of registered function/predicate definitions until none
- *      applies (bounded by `max_def_passes`; an oscillating or unbounded
- *      expansion is an error).
+ *      applies (an oscillating expansion is an error; one that keeps growing
+ *      runs until a limit of the command).
  *   5. A formula left without temporal quantifiers goes to the owning BA's
  *      ground decision; one with a full-LTL or CTL* operator is returned as
  *      is; otherwise temporal layer simplification removes implied

@@ -273,18 +273,18 @@ NB_MODULE(tau, m) {
 			"(--max-flag-search-steps); default 500, "
 			"0 = unlimited." },
 		{ "set_max_def_passes", &tau_api::set_max_def_passes,
-			"Definition-expansion passes (--max-def-passes); "
-			"0 = unlimited." },
+			"Sets --max-def-passes, which has no effect: "
+			"set_time_limit and set_memory_limit bound the "
+			"expansion of definitions." },
 		{ "set_max_enum_steps", &tau_api::set_max_enum_steps,
-			"Recurrence-relation enumeration steps "
-			"(--max-enum-steps); 0 = unlimited." },
+			"Sets --max-enum-steps, which has no effect: "
+			"set_time_limit and set_memory_limit bound the "
+			"enumeration of a recurrence relation." },
 		{ "set_max_probe_steps", &tau_api::set_max_probe_steps,
-			"Untyped saturation probe steps over a residual "
-			"recurrence reference (--max-probe-steps); default "
-			"10000, 0 = unlimited." },
+			"Sets --max-probe-steps, which has no effect." },
 		{ "set_max_rewrite_rounds", &tau_api::set_max_rewrite_rounds,
-			"Rewrite-to-fixpoint rounds (--max-rewrite-rounds); "
-			"0 = unlimited." },
+			"Sets --max-rewrite-rounds, which has no effect: "
+			"set_time_limit and set_memory_limit bound rewriting." },
 		{ "set_max_simplify_rounds",
 			&tau_api::set_max_simplify_rounds,
 			"Bitvector simplification rewrite rounds "

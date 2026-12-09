@@ -17,19 +17,18 @@
 
 namespace idni::tau_lang {
 
-/// Formerly a cap on the enumeration steps of `calculate_fixed_point`.
-/// Nothing reads it any more: a recurrence whose normalized steps neither
-/// settle nor loop runs until a limit of the command (`time-limit`,
-/// `memory-limit`) is reached. The option `--max-enum-steps` (REPL
-/// `enumsteps`, `api::set_max_enum_steps`) is still accepted and has no
-/// effect.
+/// The value of the option `max-enum-steps` (`--max-enum-steps`, REPL
+/// `set max-enum-steps`, `api::set_max_enum_steps`), which has no effect:
+/// nothing reads it. A recurrence whose normalized steps neither settle nor
+/// loop runs until a limit of the command (`time-limit`, `memory-limit`) is
+/// reached.
 inline size_t max_enum_steps = 0;
 
-/// Formerly a cap on the untyped saturation probe of `calculate_fixed_point`.
-/// The probe is gone: a residual reference is matched against the untyped
-/// rule heads once, which always ends. The option `--max-probe-steps` (REPL
-/// `probesteps`, `api::set_max_probe_steps`) is still accepted and has no
-/// effect.
+/// The value of the option `max-probe-steps` (`--max-probe-steps`, REPL
+/// `set max-probe-steps`, `api::set_max_probe_steps`), which has no effect:
+/// nothing reads it. `calculate_fixed_point` tells a reference that a type
+/// keeps from matching its definition from an uninterpreted one by applying
+/// each untyped rule once to the untyped step, which always ends.
 inline size_t max_probe_steps = 10000;
 
 /**

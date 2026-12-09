@@ -138,9 +138,9 @@ n b(y:sbf) fallback last
 
 # The pair below re-creates g2 with every expansion pass, so it can never
 # settle: the expansion comes back to an earlier form, and the answer is an
-# error about the definitions. (max-enum-steps, max-def-passes,
-# max-probe-steps and max-rewrite-rounds are still accepted and bound
-# nothing.)
+# error about the definitions. The options max-enum-steps, max-def-passes,
+# max-probe-steps and max-rewrite-rounds are still accepted and have no
+# effect: no step cap ends the enumeration, the expansion or the rewriting.
 
 g2(x):sbf := h2(g2(x))
 h2(x):sbf := x'
@@ -149,14 +149,14 @@ n g2(0:sbf)
 # The remaining budgets follow the same pattern on other searches:
 # block-max-splits, block-max-rounds, bv-blastdepth and block-squeeze-cap bound
 # anti-prenexing, cqe-max-clauses bounds complete quantifier elimination,
-# max-simplify-rounds and max-rewrite-rounds bound rewriting,
+# max-simplify-rounds bounds the bitvector simplification rewrites,
 # max-flag-search-steps bounds the eventual-flag search of satisfiability,
-# max-probe-steps bounds the untyped probe that tells a type-blocked recurrence
-# rule from an uninterpreted one, bv-case-split-max-tests bounds the bitvector
-# case split, ba-decision-pins pins decided tau-algebra rows across the step
-# sweep, and spec-size-warn / max-revision-alts guard the updatable runs of
-# demo_3.5. gc-min-size and gc-growth-factor tune the interpreter's tree garbage
-# collector and keep their defaults unless set.
+# bv-case-split-max-tests bounds the bitvector case split, ba-decision-pins
+# pins decided tau-algebra rows across the step sweep, and spec-size-warn /
+# max-revision-alts guard the updatable runs of demo_3.5. gc-min-size and
+# gc-growth-factor tune the interpreter's tree garbage collector and keep their
+# defaults unless set. max-enum-steps, max-def-passes, max-probe-steps and
+# max-rewrite-rounds have no effect (see above).
 
 # The bitvector decision has budgets of its own, and here they pick the path
 # rather than bound the search: the answers are the same whichever path

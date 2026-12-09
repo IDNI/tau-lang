@@ -94,20 +94,17 @@ struct repeat_each {
 	steps<node, step_t> s; ///< Steps to repeat.
 };
 
-/// Formerly a cap on the rounds of `repeat_all` and `repeat_each`. Nothing
-/// reads it any more: a rewrite that neither settles nor cycles runs until a
-/// limit of the command (`time-limit`, `memory-limit`) is reached. The option
-/// `--max-rewrite-rounds` (REPL `rewriterounds`,
-/// `api::set_max_rewrite_rounds`) is still accepted and has no effect.
+/// The value of the option `max-rewrite-rounds` (`--max-rewrite-rounds`,
+/// REPL `set max-rewrite-rounds`, `api::set_max_rewrite_rounds`), which has
+/// no effect: nothing reads it. A rewrite that neither settles nor cycles runs
+/// until a limit of the command (`time-limit`, `memory-limit`) is reached.
 inline size_t max_rewrite_rounds = 0;
 
-/// Formerly a cap on the passes of definition expansion (the rounds of
-/// `nso_rr_apply` and the passes of `expand_defs_until_settled`). Nothing
-/// reads it any more: an expansion that keeps growing runs until a limit of
-/// the command is reached, and one that comes back to an earlier form is an
-/// error that blames the definitions. The option `--max-def-passes` (REPL
-/// `defpasses`, `api::set_max_def_passes`) is still accepted and has no
-/// effect.
+/// The value of the option `max-def-passes` (`--max-def-passes`, REPL
+/// `set max-def-passes`, `api::set_max_def_passes`), which has no effect:
+/// nothing reads it. A definition expansion that keeps growing runs until a
+/// limit of the command is reached, and one that comes back to an earlier
+/// form is an error that blames the definitions.
 inline size_t max_def_passes = 0;
 
 /**
