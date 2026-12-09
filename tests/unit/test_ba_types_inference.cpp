@@ -167,10 +167,13 @@ TEST_SUITE("typed child stripping after inference") {
 // (reached by normalizing a handful of bitvector constants in one session) that
 // read went out of bounds: an assert in debug, a segfault in release, and a
 // silently wrong hash in between.
+// The constants are sbf constants other than 0 and 1: rebuilding a constant
+// that is the handle of a term folds a 0 or a 1 (every Bool constant).
 TEST_SUITE("untype of a ba_constant") {
 
 	TEST_CASE("keeps the ba_type, so data stays a pool index") {
-		tref c = tau::get_ba_constant(Bool(true), bool_type<node_t>());
+		tref c = tau::get_ba_constant(std::string("a"), sbf_type<node_t>())
+			.value_or(nullptr);
 		REQUIRE( c != nullptr );
 		const size_t type = tau::get(c).get_ba_type();
 		const size_t id = tau::get(c).get_ba_constant_id();
@@ -187,8 +190,10 @@ TEST_SUITE("untype of a ba_constant") {
 	// constants of the same type must hash apart, and untyping must not
 	// change a constant's hash.
 	TEST_CASE("hashing an untyped ba_constant stays in range") {
-		tref t = tau::get_ba_constant(Bool(true), bool_type<node_t>());
-		tref f = tau::get_ba_constant(Bool(false), bool_type<node_t>());
+		tref t = tau::get_ba_constant(std::string("a"), sbf_type<node_t>())
+			.value_or(nullptr);
+		tref f = tau::get_ba_constant(std::string("b"), sbf_type<node_t>())
+			.value_or(nullptr);
 		REQUIRE( t != nullptr );
 		REQUIRE( f != nullptr );
 		CHECK( tau::get(t).value.hashit()
@@ -202,7 +207,8 @@ TEST_SUITE("untype of a ba_constant") {
 	// canonize() is untype()'s caller inside inference; it must keep
 	// constants of the same value but different types apart.
 	TEST_CASE("canonize keeps a typed constant distinct from another type") {
-		tref c = tau::get_ba_constant(Bool(true), bool_type<node_t>());
+		tref c = tau::get_ba_constant(std::string("a"), sbf_type<node_t>())
+			.value_or(nullptr);
 		REQUIRE( c != nullptr );
 		CHECK( canonize<node_t>(c) == c );
 	}
