@@ -299,6 +299,17 @@ add_repl_test(ba_qlt-control-solve_lex_max_closed_bounds_y_first
 	"solve --max (y:qlt <= {1}:qlt && {0}:qlt <= x:qlt && x <= y)"
 	"x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
 	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+# Four variables are ordered as two are: each answered "UNKNOWN: ... --min
+# and --max of qlt are decided for one to three variables".
+set(_lex4 "[\r\n]+[ \t]*(x := \\{ 1|y := \\{ 2|z := \\{ 3|w := \\{ 4) \\}:qlt")
+add_repl_test(ba_qlt-solve_lex_min_four_variables
+	"solve --min ({1}:qlt <= x:qlt && {2}:qlt <= y:qlt && {3}:qlt <= z:qlt && {4}:qlt <= w:qlt)"
+	"solution: \\{${_lex4}${_lex4}${_lex4}${_lex4}[\r\n]+\\}"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+add_repl_test(ba_qlt-solve_lex_min_four_variables_open_bound_of_the_last
+	"solve --min ({0}:qlt <= x:qlt && x <= y:qlt && y <= z:qlt && z < w:qlt)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y, z, w [(]the order of first appearance[)]: w has no least value once x, y, z are least"
+	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
 
 # A named point is a rational whose value is not known. --min and --max
 # answer what holds for every value of the names: nothing below `x < {c}`

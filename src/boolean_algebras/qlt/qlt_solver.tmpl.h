@@ -412,7 +412,7 @@ static result<std::optional<solution<node>>>
 
 /**
  * @brief The least (or, with @p maximum, the greatest) model of @p form, a
- * formula over at most three qlt variables, for `solve --min` and `--max`.
+ * formula over qlt variables, for `solve --min` and `--max`.
  *
  * One variable: the constants of @p form (and the values already fixed) cut
  * Q into cells (each constant a point, the open gaps and rays between them)
@@ -428,7 +428,9 @@ static result<std::optional<solution<node>>>
  * the projection of @p form to it (`ex` the later ones), the next the
  * extreme of the projection with the first fixed, and so on. When one of
  * them has none (an open bound, or no bound), no lexicographic extreme
- * exists, though each variable may be bounded.
+ * exists, though each variable may be bounded. The number of variables has
+ * no cap of its own: the cells the evaluator visits are bounded by
+ * `qlt-cells-budget`.
  *
  * A named point is a rational whose value is not known. The answer is
  * computed for every position of the names among the constants and each
@@ -439,7 +441,7 @@ static result<std::optional<solution<node>>>
  * (`{c} <= x && {2} <= x`) is UNKNOWN, and says that it depends on the names.
  *
  * nullopt when there is no model. An error says why it does not answer: no
- * extreme exists, the names, more than three variables, more names than
+ * extreme exists, the names, no variable, more names than
  * `qlt-cells-max-params`, or a part the evaluator does not read.
  */
 template <NodeType node>
@@ -475,9 +477,8 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 		for (tref v : order) take(v);
 		for (tref v : own) take(v);
 	}
-	if (vars.empty() || vars.size() > 3)
-		return undecided("--min and --max of qlt are decided for one to "
-			"three variables");
+	if (vars.empty())
+		return undecided("--min and --max of qlt need a qlt variable");
 	for (tref v : vars) if (!eval::is_point_var(v))
 		return undecided("a variable is not of the qlt type");
 	auto ends = eval::ends_of(form, true);
