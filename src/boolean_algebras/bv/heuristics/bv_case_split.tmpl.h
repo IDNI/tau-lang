@@ -80,8 +80,8 @@ tref bv_case_split_quantifiers(tref formula) {
 	auto step = [&](tref n) -> tref {
 		if (!is_child_quantifier<node>(n)) return n;
 		const tau& t = tau::get(n);
-		const tref var = t[0].first();
-		const tref scope = t[0].second();
+		const tref var = t.op_tree().first();
+		const tref scope = t.op_tree().second();
 		const size_t vtype = tau::get(var).get_ba_type();
 		if (vtype == 0 || !is_bv_type_family<node>(vtype)) return n;
 		auto width_r = get_bv_width<node>(vtype);
@@ -94,7 +94,7 @@ tref bv_case_split_quantifiers(tref formula) {
 		// whose other side is a value of the same type: a constant, or the
 		// typed `0` or `1` normalization leaves in its place (typed_values).
 		// BA constants are opaque and not descended into.
-		const bool is_ex = t.child_is(tau::wff_ex);
+		const bool is_ex = t.op_is(tau::wff_ex);
 		// The typed `0` and `1` count as tested values only for an
 		// existential wider than one bit, the output a dispatch compares with
 		// them (GitHub #203). Accepted for a universal or a one-bit flag, they
@@ -118,10 +118,10 @@ tref bv_case_split_quantifiers(tref formula) {
 			// structurally identical to the free ones and would be
 			// substituted with them. Decline rather than capture.
 			if (is_child_quantifier<node>(x)
-				&& tau::get(tx[0].first()) == tau::get(var)) { ok = false; break; }
-			if (tx.is_wff() && is_comparison(tx[0])) {
-				const tau& atom = tx[0];
-				tref l = atom[0][0].get(), r = atom[1][0].get();
+				&& tau::get(tx.op_tree().first()) == tau::get(var)) { ok = false; break; }
+			if (tx.is_wff() && is_comparison(tx.op_tree())) {
+				const tau& atom = tx.op_tree();
+				tref l = atom[0].op(), r = atom[1].op();
 				const bool lv = tau::get(l) == tau::get(var);
 				const bool rv = tau::get(r) == tau::get(var);
 				if (lv || rv) {
@@ -147,7 +147,10 @@ tref bv_case_split_quantifiers(tref formula) {
 			|| tests.size() > bv_case_split_max_tests) return n;
 		auto constant_of = [&](const std::string& bits) -> tref {
 			typename node::constant cte = {make_bitvector_value(width, bits)};
-			return tau::get_ba_constant(cte, vtype);
+			tref c = tau::get_ba_constant(cte, vtype);
+			// A `bf` node above the variable it replaces folds a 0 or a 1
+			// when the rewriter rebuilds it; without one it is folded here.
+			return tree_wrappers() ? c : tau::as_bf(c);
 		};
 		const std::string zero(width, '0');
 		std::vector<tref> witnesses;
@@ -218,8 +221,8 @@ tref bv_case_split_quantifiers(tref formula) {
 		std::function<tref(tref)> eliminate = [&](tref body) -> tref {
 			if (!contains<node>(body, var)) return body;
 			const tau& tb = tau::get(body);
-			if (tb.is_wff() && (tb.child_is(tau::wff_and) || tb.child_is(tau::wff_or))) {
-				const bool is_and = tb.child_is(tau::wff_and);
+			if (tb.is_wff() && (tb.op_is(tau::wff_and) || tb.op_is(tau::wff_or))) {
+				const bool is_and = tb.op_is(tau::wff_and);
 				std::vector<tref> dep, ind;
 				// Flattened with an explicit stack: a desugared `?:` chain is
 				// a connective chain as long as the formula, and one frame per
@@ -232,7 +235,7 @@ tref bv_case_split_quantifiers(tref formula) {
 					if (!seen.insert(x).second) continue;
 					const tau& tx = tau::get(x);
 					if (tx.is_wff() && tx.op_is(is_and ? tau::wff_and : tau::wff_or)) {
-						st.push_back(tx[0].second()); st.push_back(tx[0].first());
+						st.push_back(tx.op_tree().second()); st.push_back(tx.op_tree().first());
 						continue;
 					}
 					(contains<node>(x, var) ? dep : ind).push_back(x);
@@ -246,9 +249,9 @@ tref bv_case_split_quantifiers(tref formula) {
 				}
 			}
 			if (is_child_quantifier<node>(body)
-				&& tb.child_is(is_ex ? tau::wff_ex : tau::wff_all)
-				&& !(tau::get(tb[0].first()) == tau::get(var))) {
-				tref y = tb[0].first(), sc = tb[0].second();
+				&& tb.op_is(is_ex ? tau::wff_ex : tau::wff_all)
+				&& !(tau::get(tb.op_tree().first()) == tau::get(var))) {
+				tref y = tb.op_tree().first(), sc = tb.op_tree().second();
 				tref inner = eliminate(sc);
 				return is_ex ? tau::build_wff_ex(y, inner, false)
 					: tau::build_wff_all(y, inner, false);

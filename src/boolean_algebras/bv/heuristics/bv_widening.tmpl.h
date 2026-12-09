@@ -34,12 +34,10 @@ namespace idni::tau_lang {
  * fallthrough already returns (and `term_shl` folds `X << 0` to `X` at
  * construction anyway, in bv_ba_hooks.tmpl.h).
  *
- * `op` is the operator node directly under a `bf` wrapper (i.e. `n[0]`
- * for the `bf` node whose operator is `bf_shl`). Its second child (`op[1]`)
- * is itself a `bf` wrapper around the shift-amount operand, and `op[1][0]`
- * drills one level further to the actual leaf/operator -- the same
- * two-level access idiom `term_shl` uses to read its operands
- * (`tau::get(symbol)[0][1][0]`).
+ * `op` is the `bf_shl` operator of a term handle (`n.op_tree()`). Its
+ * second child (`op[1]`) is the handle of the shift-amount operand, and
+ * `op[1].op_tree()` the actual leaf/operator -- the access `term_shl` uses
+ * to read its operands.
  *
  * @tparam node Tree node type.
  * @param op The `bf_shl` operator node (the child of its `bf` wrapper).
@@ -54,7 +52,7 @@ result<size_t> bf_shl_shift_amount(const tree<node>& op) {
 	using tau = tree<node>;
 	result<size_t> r;
 
-	const tau& amount = op[1][0];
+	const tau& amount = op[1].op_tree();
 	const size_t amount_type = amount.get_ba_type();
 	const bool typed_bv = amount_type > 0
 		&& is_bv_type_family<node>(amount_type);
@@ -94,11 +92,10 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 
 	const tau& n = tau::get(bf_node);
 	DBG(assert(n.is_bf());)
-	// bf -> op (bf_add/bf_mul/.../variable/ba_constant/...); each operand of
-	// a binary/unary op is itself a `bf` wrapper, so recursion is over
-	// `op.child(i)` (see term_add's `tau::get(symbol)[0][0]`,
-	// bv_ba_hooks.tmpl.h:29-30, for the same one-level-under-`bf` access).
-	const tau& op = n[0];
+	// The operator of the handle (bf_add/bf_mul/.../variable/ba_constant/
+	// ...); each operand of a binary/unary op is itself a handle, so
+	// recursion is over `op.child(i)`.
+	const tau& op = n.op_tree();
 
 	auto rec = [&](size_t i) -> result<size_t> {
 		return needed_width<node>(op.child(i), base_w, maxW);
@@ -239,7 +236,7 @@ tref widen_term(tref bf_node, size_t base_w, size_t W) {
 	using tau = tree<node>;
 
 	if (W == base_w) return bf_node;
-	const tau& op = tau::get(bf_node)[0];
+	const tau& op = tau::get(bf_node).op_tree();
 	const size_t wide_tid = bv_type_id<node>(W);
 	switch (op.value.nt) {
 	// Leaves and user-cast boundaries: wrap the *whole* incoming bf_node
@@ -297,7 +294,7 @@ bool is_bare_storage_side(tref side) {
 
 	tref cur = side;
 	for (;;) {
-		const tau& op = tau::get(cur)[0];
+		const tau& op = tau::get(cur).op_tree();
 		if (op.value.nt != tau::bf_parenthesis)
 			return op.value.nt == tau::variable;
 		cur = op.child(0);
@@ -326,7 +323,7 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
 
 	tref operand = cast_op.child(0);
 	size_t t = tau::get(operand).get_ba_type();
-	if (t == 0) t = tau::get(operand)[0].get_ba_type();
+	if (t == 0) t = tau::get(operand).op_tree().get_ba_type();
 	if (t == 0 || !is_bv_type_family<node>(t)) { result<size_t> r; return r.with_value(0); }
 	return get_bv_width<node>(t);
 }
@@ -449,7 +446,7 @@ result<bool> is_side_saturated_at(tref side, size_t W, bool& saw_widening_cast) 
 	using tau = tree<node>;
 	result<bool> r;
 
-	const tau& op = tau::get(side)[0];
+	const tau& op = tau::get(side).op_tree();
 	switch (op.value.nt) {
 	case tau::bf_parenthesis:
 		return is_side_saturated_at<node>(op.child(0), W,
@@ -568,7 +565,8 @@ result<tref> widen_atom(tref atom) {
 				bv_type_id<node>(base_w));
 			tref l = bare0 ? sides[0] : truncated;
 			tref rhs = bare0 ? truncated : sides[1];
-			return r.with_value(tau::get(n.get_type(), l, rhs));
+			return r.with_value(
+				tau::get_bare(n.get_type(), l, rhs));
 		}
 	}
 
@@ -578,8 +576,10 @@ result<tref> widen_atom(tref atom) {
 	new_sides.reserve(nsides);
 	for (size_t i = 0; i < nsides; ++i)
 		new_sides.push_back(widen_term<node>(sides[i], base_w, W));
-	if (is_interval) return r.with_value(tau::get(n.get_type(), new_sides));
-	return r.with_value(tau::get(n.get_type(), new_sides[0], new_sides[1]));
+	if (is_interval)
+		return r.with_value(tau::get_bare(n.get_type(), new_sides));
+	return r.with_value(tau::get_bare(n.get_type(), new_sides[0],
+		new_sides[1]));
 }
 
 template <NodeType node>
@@ -619,7 +619,11 @@ result<tref> widen_bv_arithmetic(tref fm) {
 	for (tref atom : atoms) {
 		// Width cap: TAU_TRY propagates widen_atom's own report on failure.
 		TAU_TRY(auto widened, widen_atom<node>(atom));
-		if (widened != atom) changes[atom] = widened;
+		// widen_atom builds the atom without its hook. The hook runs
+		// as the atom enters the formula: on its rebuilt `wff` node,
+		// or here.
+		if (widened != atom) changes[atom] = tree_wrappers() ? widened
+			: tau::finish_wff(widened);
 	}
 	if (changes.empty()) return r.with_value(fm); // every atom was already a no-op
 

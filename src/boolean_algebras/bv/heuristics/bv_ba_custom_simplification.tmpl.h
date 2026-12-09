@@ -86,12 +86,12 @@ result<tref> identity_of(size_t operation, size_t type) {
  * @par Example
  * @code{.cpp}
  * // Folding [X, {1}, {2}] with bf_add: variables={X}, constants={1}+{2}.
- * // Operands must be bare (unwrapped) nodes -- trim() the parsed "bf"
- * // wrapper first, or every operand is classified as a non-constant term.
+ * // Operands must be operator nodes -- take the op() of each parsed term
+ * // first, or every operand is classified as a non-constant term.
  * auto pbf = parse_bf();
- * tref x  = tau::trim(tau::get("X:bv[8]", pbf));
- * tref c1 = tau::trim(tau::get("{1}:bv[8]", pbf));
- * tref c2 = tau::trim(tau::get("{2}:bv[8]", pbf));
+ * tref x  = tau::op(tau::get("X:bv[8]", pbf));
+ * tref c1 = tau::op(tau::get("{1}:bv[8]", pbf));
+ * tref c2 = tau::op(tau::get("{2}:bv[8]", pbf));
  * auto [vars, ctes] = build_simplification<node_t>({x, c1, c2}, tau::bf_add, bv_type_id<node_t>(8));
  * // tau::get(vars).to_str() == "X"
  * // tau::get(ctes).to_str() == "{ 1 }:bv[8]+{ 2 }:bv[8]" (not yet folded to
@@ -111,14 +111,14 @@ std::pair<tref, tref> build_simplification(const trefs& arguments, size_t operat
 		auto nt = tau::get(op).get_type();
 		switch (nt) {
 			case tau::ba_constant: case tau::bf_t: case tau::bf_f:
-				ctes = ctes ? tau::get(operation, tau::as_bf(ctes), tau::as_bf(op))
+				ctes = ctes ? tau::get_bare(operation, { tau::finish_bf(ctes), tau::as_bf(op) })
 					: op;
 				break;
 			// tau::variable, and anything else (an opaque non-constant
 			// subtree contributed by collect_block_operand): fold
 			// identically -- both are "unknown" values for this operation.
 			default:
-				vars = vars ? tau::get(operation, tau::as_bf(vars), tau::as_bf(op))
+				vars = vars ? tau::get_bare(operation, { tau::finish_bf(vars), tau::as_bf(op) })
 					: op;
 				break;
 		}
@@ -147,7 +147,7 @@ std::pair<tref, tref> build_simplification(const trefs& arguments, size_t operat
  * @par Example
  * @code{.cpp}
  * // Only an inverse side present, operation=bf_add: builds bf_sub(0, X)
- * tref x = tau::trim(tau::get("X:bv[8]", parse_bf()));
+ * tref x = tau::op(tau::get("X:bv[8]", parse_bf()));
  * tref res = combine_diff<node_t>(tau::bf_add, bv_type_id<node_t>(8), nullptr, x);
  * CHECK( tau::get(res).is(tau::bf_sub) );
  * @endcode
@@ -166,12 +166,12 @@ result<tref> combine_diff(size_t operation, size_t type, tref args_side, tref in
 	if (!args_side) {
 		TAU_TRY(tref id, identity_of<node>(operation, type));
 		TAU_TRY(auto inverse, inverse_of<node>(operation));
-		return r.with_value(tau::get(inverse, id,
-			tau::as_bf(invs_side)));
+		return r.with_value(tau::get_bare(inverse, id,
+			tau::finish_bf(invs_side)));
 	}
 	TAU_TRY(auto inverse, inverse_of<node>(operation));
-	return r.with_value(tau::get(inverse, tau::as_bf(args_side),
-		tau::as_bf(invs_side)));
+	return r.with_value(tau::get_bare(inverse, tau::finish_bf(args_side),
+		tau::finish_bf(invs_side)));
 }
 
 /**
@@ -223,7 +223,8 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 	trefs invs = inverses;
 	if (operation == tau::bf_add) {
 		for (const tref& arg : arguments) {
-			auto it = std::find(invs.begin(), invs.end(), arg);
+			auto it = std::find_if(invs.begin(), invs.end(),
+				[&arg](tref x) { return tau::subtree_equals(x, arg); });
 			if (it != invs.end()) {
 				invs.erase(it);
 				args.erase(std::find(args.begin(), args.end(), arg));
@@ -239,7 +240,7 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 		if (!vars && !ctes) return r.with_value(_0_trimmed<node>(type));
 		if (!vars) return r.with_value(ctes);
 		if (!ctes) return r.with_value(vars);
-		return r.with_value(tau::get(operation, tau::as_bf(vars), tau::as_bf(ctes)));
+		return r.with_value(tau::get_bare(operation, { tau::finish_bf(vars), tau::finish_bf(ctes) }));
 	}
 
 	// Everything below is additive-only: a multiplicative block with a
@@ -253,14 +254,14 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 		if (!vars && !ctes) return r.with_value(_0_trimmed<node>(type));
 		TAU_TRY(tref id, identity_of<node>(operation, type));
 		TAU_TRY(auto inverse, inverse_of<node>(operation));
-		if (!vars) return r.with_value(tau::get(inverse, id,
-			tau::as_bf(ctes)));
-		if (!ctes) return r.with_value(tau::get(inverse, id,
-			tau::as_bf(vars)));
-		return r.with_value(tau::get(inverse,
+		if (!vars) return r.with_value(tau::get_bare(inverse, id,
+			tau::finish_bf(ctes)));
+		if (!ctes) return r.with_value(tau::get_bare(inverse, id,
+			tau::finish_bf(vars)));
+		return r.with_value(tau::get_bare(inverse,
 			id,
-			tau::as_bf(
-				tau::get(operation, tau::get(tau::bf, vars), tau::get(tau::bf, ctes)))));
+			tau::finish_bf(
+				tau::get_bare(operation, { tau::finish_bf(vars), tau::finish_bf(ctes) }))));
 	}
 
 	auto [invs_vars, invs_ctes] = build_simplification<node>(invs, operation, type);
@@ -272,7 +273,7 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 	if (!vars && !ctes) return r.with_value(_0_trimmed<node>(type));
 	if (!vars) return r.with_value(ctes);
 	if (!ctes) return r.with_value(vars);
-	return r.with_value(tau::get(operation, tau::as_bf(vars), tau::as_bf(ctes)));
+	return r.with_value(tau::get_bare(operation, { tau::finish_bf(vars), tau::finish_bf(ctes) }));
 }
 
 // Forward declaration: simplify_block_root and collect_block_operand are
@@ -346,6 +347,11 @@ result<bool> simplify_block_root(tref n, subtree_map<node, tref>& changes) {
 		}
 
 		TAU_TRY(changes[n], build_simplification<node>(args, invs, operation, type));
+		// A `bf` node above the block runs its hook over the
+		// replacement when the rewriter rebuilds it; an operator above
+		// the block does not.
+		if (!tree_wrappers() && changes[n])
+			changes[n] = tau::finish_bf(changes[n]);
 		return r.with_value(true);
 	}
 
@@ -397,8 +403,8 @@ result<std::pair<trefs, trefs>> collect_block_operand(tref n, size_t operation, 
 		if (nt_op == operation) {
 			DBG(assert(tau::get(n).children_size() == 2
 				&& "collect_block_operand: block operator is not binary");)
-			auto left  = tau::trim(tau::get(n).child(0));
-			auto right = tau::trim(tau::get(n).child(1));
+			auto left  = tau::op(tau::get(n).child(0));
+			auto right = tau::op(tau::get(n).child(1));
 			TAU_TRY(auto left_operands, collect_block_operand<node>(left, operation, changes));
 			TAU_TRY(auto right_operands, collect_block_operand<node>(right, operation, changes));
 			auto& [args, invs] = left_operands;

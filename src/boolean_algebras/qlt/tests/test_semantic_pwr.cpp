@@ -570,18 +570,19 @@ TEST_SUITE("[LS-2/LS-16: semantic_pwr_optimal]") {
 
 			auto is_always = [](tref n) {
 				const auto& t = tau::get(n);
-				return t.has_child() && t[0].value.nt == tau::wff_always;
+				return t.op_is(tau::wff_always);
 			};
 			std::vector<tref> top;
 			gather_top_conjuncts<node_t>(theta, top);
 			subtree_set<node_t> top_set(top.begin(), top.end());
 			bool keeps_update = top_set.contains(u);
 			if (!keeps_update && is_always(u)) {
-				tref ubody = tau::trim2(u);
+				tref ubody = tau::trim(tau::op(u));
 				for (tref cj : top) {
 					if (!is_always(cj)) continue;
 					std::vector<tref> inner;
-					gather_top_conjuncts<node_t>(tau::trim2(cj), inner);
+					gather_top_conjuncts<node_t>(
+						tau::trim(tau::op(cj)), inner);
 					subtree_set<node_t> inner_set(inner.begin(), inner.end());
 					if (inner_set.contains(ubody)) { keeps_update = true; break; }
 				}
@@ -665,11 +666,13 @@ TEST_SUITE("[LS-2/LS-16: semantic_pwr_optimal]") {
 		for (tref cj : top) {
 			if (keeps_update) break;
 			const auto& ct = tau::get(cj);
-			if (!ct.has_child() || ct[0].value.nt != tau::wff_always) continue;
+			if (!ct.op_is(tau::wff_always)) continue;
 			std::vector<tref> inner;
-			gather_top_conjuncts<node_t>(tau::trim2(cj), inner);
+			gather_top_conjuncts<node_t>(
+				tau::trim(tau::op(cj)), inner);
 			subtree_set<node_t> inner_set(inner.begin(), inner.end());
-			keeps_update = inner_set.contains(tau::trim2(u));
+			keeps_update = inner_set.contains(
+				tau::trim(tau::op(u)));
 		}
 		CHECK(keeps_update);
 	}
@@ -682,9 +685,9 @@ static tref atom_of(const char* s) {
 	if (!fm) return nullptr;
 	return tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		return t.is_wff() && t.has_child()
-			&& (t[0].is(tau::bf_eq) || t[0].is(tau::bf_neq)
-				|| t[0].is(tau::bf_lt) || t[0].is(tau::bf_gt));
+		return t.is_wff()
+			&& (t.op_is(tau::bf_eq) || t.op_is(tau::bf_neq)
+				|| t.op_is(tau::bf_lt) || t.op_is(tau::bf_gt));
 	});
 }
 

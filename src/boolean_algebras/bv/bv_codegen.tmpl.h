@@ -35,8 +35,8 @@ inline std::string bv_witness_expr(const bv& value, size_t width) {
 	   << "::idni::tau_lang::ba_constants<node_t>::get(c, "
 	   << "::idni::tau_lang::ba_descriptor<::idni::tau_lang::bv, node_t>"
 	   << "::type_tree_for(" << width << "));\n"
-	   << "\t\t\t\treturn ::idni::tau_lang::tree<node_t>::get("
-	   << "::idni::tau_lang::tree<node_t>::bf, witness_raw);\n"
+	   << "\t\t\t\treturn ::idni::tau_lang::tree<node_t>::as_bf("
+	   << "witness_raw);\n"
 	   << "\t\t\t}()";
 	return ss.str();
 }
@@ -52,8 +52,8 @@ static std::optional<bv> bv_single_equality_constant(tref var, tref conj,
 {
 	using tau = tree<node>;
 	const auto& t = tau::get(conj);
-	if (!t.has_child() || t[0].value.nt != tau::bf_eq) return std::nullopt;
-	tref lhs = t[0].first(), rhs = t[0].second();
+	if (!t.op_is(tau::bf_eq)) return std::nullopt;
+	tref lhs = t.op_tree().first(), rhs = t.op_tree().second();
 	bool var_in_lhs = contains<node>(lhs, var);
 	bool var_in_rhs = contains<node>(rhs, var);
 	if (var_in_lhs == var_in_rhs) return std::nullopt;
@@ -61,12 +61,12 @@ static std::optional<bv> bv_single_equality_constant(tref var, tref conj,
 	tref const_side = var_in_lhs ? rhs : lhs;
 	// The constant of `var + c = d` is no witness of var: a side holding
 	// var under an operator is solved for.
-	if (tau::trim(var_side) != var) return std::nullopt;
+	if (!tau::subtree_equals(tau::op(var_side), var)) return std::nullopt;
 	if (tau::get(const_side).equals_0())
 		return make_bitvector_value(width, std::string(width, '0'), 2);
 	if (tau::get(const_side).equals_1())
 		return make_bitvector_value(width, std::string(width, '1'), 2);
-	tref cst = tau::trim(const_side);
+	tref cst = tau::op(const_side);
 	if (!tau::get(cst).is_ba_constant()) return std::nullopt;
 	return std::get<bv>(tau::get(cst).get_ba_constant());
 }
@@ -101,7 +101,7 @@ static std::optional<std::string> bv_codegen_witness(tref var, tref conj) {
 	auto& sol = sol_r.value();
 	auto it = sol->find(tau::as_bf(var));
 	if (it == sol->end()) return std::nullopt;
-	tref cst = tau::trim(it->second);
+	tref cst = tau::op(it->second);
 	if (!tau::get(cst).is_ba_constant()) return std::nullopt;
 	return bv_witness_expr<node>(std::get<bv>(tau::get(cst).get_ba_constant()), width);
 }

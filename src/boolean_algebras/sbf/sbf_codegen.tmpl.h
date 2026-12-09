@@ -103,8 +103,8 @@ inline result<std::string> sbf_constant_expr(const sbf_ba& v) {
 	   << "::idni::tau_lang::ba_constants<node_t>::get(c, "
 	   << "::idni::tau_lang::ba_descriptor<::idni::tau_lang::sbf_ba, node_t>"
 	   << "::type_tree());\n"
-	   << "\t\t\t\treturn ::idni::tau_lang::tree<node_t>::get("
-	   << "::idni::tau_lang::tree<node_t>::bf, witness_raw);\n"
+	   << "\t\t\t\treturn ::idni::tau_lang::tree<node_t>::as_bf("
+	   << "witness_raw);\n"
 	   << "\t\t\t}()";
 	return r.with_value(ss.str());
 }

@@ -513,7 +513,7 @@ bool has_blasting_residue(tref form) {
 	auto is_one_hot_mask = [](tref operand) -> bool {
 		if (!operand) return false;
 		tref c = tau::get(operand).is_bf()
-			? tau::trim(operand) : operand;
+			? tau::op(operand) : operand;
 		if (!c || !tau::get(c).is_ba_constant()) return false;
 		const auto& cte = tau::get(c).get_ba_constant();
 		if (!std::holds_alternative<bv>(cte)) return false;
@@ -831,7 +831,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 			if (eligible) {
 				auto drop_binder = [kind](tref n) -> tref {
 					const tau& t = tau::get(n);
-					if (t.is_wff() && t.op_is(kind)) return t[0].second();
+					if (t.is_wff() && t.op_is(kind)) return t.op_tree().second();
 					return n;
 				};
 				tref matrix = form;

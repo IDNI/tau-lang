@@ -92,7 +92,7 @@ TEST_SUITE("solve_inequality_system") {
 		using tau = tree<node_t>;
 		tref eq = get_nso_rr<node_t>(
 			tau::get(name + " != {T.}:tau.").value_or(nullptr)).value().main->get();
-		tref neq_node = tau::get(eq).first();
+		tref neq_node = tau::get(eq).op();
 		return tau::get(neq_node).first();
 	}
 
@@ -276,7 +276,7 @@ TEST_SUITE("solve_inequality_system") {
 		tref eq = get_nso_rr<node_t>(tau::get("o9[t]:tau = {<:y> = 0 "
 			"&& <:x> != 0 && <:z> != 0 || <:y> != 0 && <:x> != 0 || <:x> = 0 "
 			"&& <:z> != 0}:tau.").value_or(nullptr)).value().main->get();
-		tref v = tau::get(tau::get(eq).first()).second();
+		tref v = tau::get(tau::get(eq).op()).second();
 		fresh_element_ledger ledger;
 		REQUIRE( ledger_commit_witness<node_t>(ledger, v, type_id).has_value() );
 		REQUIRE( ledger.fresh_regions.contains(type_id) );
@@ -295,7 +295,7 @@ TEST_SUITE("solve_inequality_system") {
 		tref eq = get_nso_rr<node_t>(tau::get("o9[t]:tau = {<:y> = 0 "
 			"&& <:x> != 0 && <:z> != 0 || <:y> != 0 && <:x> != 0 || <:x> = 0 "
 			"&& <:z> != 0}:tau.").value_or(nullptr)).value().main->get();
-		tref v = tau::get(tau::get(eq).first()).second();
+		tref v = tau::get(tau::get(eq).op()).second();
 		auto exclude = [&](tref region) {
 			return bf_reduce_canonical<node_t>()(
 				(tau::get(region) & ~tau::get(v)).get()).value();
@@ -312,7 +312,7 @@ TEST_SUITE("solve_inequality_system") {
 		using tau = tree<node_t>;
 		tref eq = get_nso_rr<node_t>(tau::get("o7[t]:sbf = " + constant
 			+ ":sbf.").value_or(nullptr)).value().main->get();
-		return tau::get(tau::get(eq).first()).second();
+		return tau::get(tau::get(eq).op()).second();
 	}
 
 	// Restores max_constant_size when a test case leaves.

@@ -13,8 +13,8 @@ TEST_SUITE("formulas: no variables, no bindings and no quantifiers") {
 		CHECK( normalized.has_value() );
 		if (!normalized.has_value()) return;
 		tref result = normalized.value();
-		auto check1 = tt(result) | tau::wff_f;
-		auto check2 = tt(result) | tau::wff_t;
+		auto check1 = tt(result) | tt::op_of(tau::wff_f);
+		auto check2 = tt(result) | tt::op_of(tau::wff_t);
 		CHECK( !check1.has_value() );
 		CHECK( !check2.has_value() );
 	}

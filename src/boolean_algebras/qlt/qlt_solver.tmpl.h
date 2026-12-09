@@ -161,7 +161,7 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 	auto side = [&](tref s) -> std::optional<size_t> {
 		const auto& t = tau::get(s);
 		if (!t.is_bf()) return std::nullopt;
-		const auto& c = t[0];
+		const auto& c = t.op_tree();
 		if (c.is(tau::variable)) return var_node(s);
 		if (c.is(tau::bf_f)) return NEG_INF;
 		if (c.is(tau::bf_t)) return POS_INF;
@@ -177,15 +177,17 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 	for (tref n : sys) {
 		const auto& t = tau::get(n);
 		if (!t.is_wff()) return {};
-		size_t op = t[0].value.get_nt();
+		size_t op = t.op_tree().value.get_nt();
 		tref lhs, rhs;
 		bool neg = false;
 		if (op == tau::wff_neg) {
-			const auto& ti = tau::get(t[0].first());
+			const auto& ti = tau::get(t.op_tree().first());
 			if (!ti.is_wff()) return {};
-			op = ti[0].value.get_nt(), lhs = ti[0].first(), rhs = ti[0].second();
+			op = ti.op_tree().value.get_nt(),
+				lhs = ti.op_tree().first(),
+				rhs = ti.op_tree().second();
 			neg = true;
-		} else lhs = t[0].first(), rhs = t[0].second();
+		} else lhs = t.op_tree().first(), rhs = t.op_tree().second();
 		if      (op == tau::bf_nlt)   op = tau::bf_lt,   neg = !neg;
 		else if (op == tau::bf_ngt)   op = tau::bf_gt,   neg = !neg;
 		else if (op == tau::bf_nlteq) op = tau::bf_lteq, neg = !neg;
@@ -328,13 +330,13 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 	for (const auto& [k, value] : s) {
 		const auto& kt = tau::get(k);
 		const auto& vt = tau::get(value);
-		if (!kt.child_is(tau::variable) || !vt.has_child()
-			|| !vt[0].is_ba_constant()) return false;
-		auto c = vt[0].get_ba_constant();
+		if (!kt.op_is(tau::variable)
+			|| !vt.op_is(tau::ba_constant)) return false;
+		auto c = vt.op_tree().get_ba_constant();
 		if (!std::holds_alternative<qlt>(c)) return false;
 		auto x = qlt_point_of(std::get<qlt>(c));
 		if (!x) return false;
-		ev.env.emplace_back(kt.first(), *x);
+		ev.env.emplace_back(kt.op(), *x);
 	}
 	for (tref a : sys)
 		if (auto h = ev.holds(a); !h || !*h) return false;

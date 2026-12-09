@@ -19,7 +19,7 @@ namespace idni::tau_lang {
  * @code{.cpp}
  * // "x * { 6 }:bv[4]" -> (x, { 6 }:bv[4])
  * tref fm = get_nso_rr("x * { 6 }:bv[4] = 0.").value().main->get();
- * tref mul_term = tau::trim(tau::get(fm)[0].first());
+ * tref mul_term = tau::op(tau::get(fm).op_tree().first());
  * auto [var, cst] = get_bvmul_arguments<node_t>(mul_term);
  * // tau::get(var).to_str() == "x", tau::get(cst).to_str() == "{ 6 }:bv[4]"
  * @endcode
@@ -31,7 +31,7 @@ static std::pair<tref, tref> get_bvmul_arguments(tref term) {
 	auto left = tau::get(term).child(0);
 	auto right = tau::get(term).child(1);
 
-	auto tl = tau::trim(left), tr = tau::trim(right);
+	auto tl = tau::op(left), tr = tau::op(right);
 	if (tau::get(tl).is_ba_constant() && is_bv_constant<node>(tl)) {
 		return std::make_pair(right, left);
 	}
@@ -57,7 +57,7 @@ static std::pair<tref, tref> get_bvmul_arguments(tref term) {
  * @code{.cpp}
  * // "x / { 3 }:bv[4]" -> (x, { 3 }:bv[4])
  * tref fm = get_nso_rr("x / { 3 }:bv[4] = 0.").value().main->get();
- * tref div_term = tau::trim(tau::get(fm)[0].first());
+ * tref div_term = tau::op(tau::get(fm).op_tree().first());
  * auto [dividend, divisor] = get_arguments<node_t>(div_term);
  * // tau::get(dividend).to_str() == "x", tau::get(divisor).to_str() == "{ 3 }:bv[4]"
  * @endcode
@@ -69,7 +69,7 @@ static std::pair<tref, tref> get_arguments(tref term) {
 	auto left = tau::get(term).child(0);
 	auto right = tau::get(term).child(1);
 
-	auto tr = tau::trim(right);
+	auto tr = tau::op(right);
 	if (tau::get(tr).is_ba_constant() && is_bv_constant<node>(tr)) {
 		return std::make_pair(left, right);
 	}
@@ -130,7 +130,10 @@ static result<std::optional<typename tau_term_bdd<node>::ref>> bit_slice(
 	using opt_ref = std::optional<ref>;
 
 	result<opt_ref> r;
-	if (const auto it = memo.find(std::pair{t, i}); it != memo.end())
+	// Keyed without the right sibling: a term met as a first and as a
+	// second operand is one entry.
+	const tref key = tree_wrappers() ? t : tau::trim_right_sibling(t);
+	if (const auto it = memo.find(std::pair{key, i}); it != memo.end())
 		return r.with_value(it->second);
 	opt_ref res;
 	switch (tau::get(t).get_type()) {
@@ -159,7 +162,7 @@ static result<std::optional<typename tau_term_bdd<node>::ref>> bit_slice(
 		case tau::variable: {
 			TAU_TRY(auto leaf_r, bit<node>(tau::as_bf(t),
 				static_cast<int_t>(i)));
-			tref leaf = tau::trim(leaf_r);
+			tref leaf = tau::op(leaf_r);
 			if (leaf && o.find(leaf) != o.end()) res = tbdd::from_bit(leaf);
 			break;
 		}
@@ -181,7 +184,7 @@ static result<std::optional<typename tau_term_bdd<node>::ref>> bit_slice(
 		}
 		default: break;
 	}
-	memo.emplace(std::pair{t, i}, res);
+	memo.emplace(std::pair{key, i}, res);
 	return r.with_value(res);
 }
 
@@ -500,7 +503,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 	for (tref v : vars) aux_images.insert(changes[v]);
 	bool stuck = false;
 	auto has_stuck_aux = [&](tref m) {
-		if (is_child<node>(m, tau::wff_ex) && aux_images.contains(tau::trim2(m)))
+		if (op_is<node>(m, tau::wff_ex) && aux_images.contains(tau::trim(tau::op(m))))
 			stuck = true;
 		return true;
 	};
@@ -516,7 +519,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 	// vars' bit i adjacent), so a variable narrower than the widest one
 	// present is simply absent from the higher ranks.
 	tref body = res;
-	for (size_t i = 0; i < vars.size(); ++i) body = tau::get(body)[0].second();
+	for (size_t i = 0; i < vars.size(); ++i) body = tau::get(body).op_tree().second();
 	trefs occurring;
 	subtree_set<node> seen;
 	auto collect_vars = [&](tref m) {
@@ -543,7 +546,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 			if (i < bw) {
 				TAU_TRY(auto bit_r, bit<node>(tau::as_bf(w),
 					(int_t)i));
-				tref b = tau::trim(bit_r);
+				tref b = tau::op(bit_r);
 				bit_ord.emplace(b, rank++);
 				bit_owner.emplace(b, w);
 				if (aux_images.contains(w)) aux_bits.insert(b);
@@ -721,7 +724,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 	// aux bit -- that's when it becomes safe to existentially close that
 	// bit. Only bits in aux_bits (aux-variable images) are ever tracked
 	// here, so free-variable bits are never targeted for elimination.
-	std::unordered_map<tref, size_t> last_use_bit;
+	subtree_unordered_map<node, size_t> last_use_bit;
 	for (size_t j = 0; j < ranked.size(); ++j) {
 		size_t k = std::get<2>(ranked[j]);
 		for (tref b : supports[k])
@@ -932,7 +935,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 	// matched, which left the outer constraint built over the raw inner
 	// arithmetic term instead of the inner fresh variable.
 	auto lookup = [&changes](tref c) -> tref {
-		auto it = changes.find(tau::trim(c));
+		auto it = changes.find(tau::op(c));
 		return it != changes.end() ? tau::as_bf(it->second) : c;
 	};
 
@@ -1055,7 +1058,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 				// src is a bf node while t (bf_cast) sits under a bf
 				// wrapper, so strip the bf level to avoid bf { bf {..} }.
 				if (*src_width == *target_width) {
-					changes[t] = tau::trim(src);
+					changes[t] = tau::op(src);
 					break;
 				}
 				// Different sizes: introduce variable and predicate
@@ -1094,7 +1097,16 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 	// genuine nso_rr_apply failure rather than an ordinary decline.
 	if (unresolved) return r.with_value(ret_t{ nullptr, nullptr });
 	// We reconstruct the original bf and wrap it
-	auto modified = rewriter::replace<node>(term, changes);
+	tref modified;
+	if (tree_wrappers()) modified = rewriter::replace<node>(term, changes);
+	else {
+		// The comparison is rebuilt without its hook: callers read its
+		// operands before they wrap it.
+		trefs ch;
+		for (tref c : tau::get(term).children())
+			ch.push_back(rewriter::replace<node>(c, changes));
+		modified = tau::get_bare(tau::get(term).value, ch);
+	}
 	return r.with_value(ret_t{ predicate, modified });
 }
 
@@ -1138,7 +1150,7 @@ static result<tref> keep_comparison_predicate(tref atomic) {
 
 	// If the atomic contains no blastable arithmetic, predicate is null and
 	// the (unchanged) atomic itself is the result.
-	auto wff_blasted = tau::as_wff(blasted);
+	auto wff_blasted = tau::finish_wff(blasted);
 	TAU_TRY(auto quantified, quantify_aux_vars<node>(vars, predicate
 		? tau::build_wff_and(predicate, wff_blasted)
 		: wff_blasted));
@@ -1536,7 +1548,7 @@ static result<tref> wff_predicate_blasting(tref term) {
 				// the blasters return wff-level trees, so strip the
 				// wff wrapper to avoid wff { wff { ... } } nestings
 				// that defeat hook-based simplification.
-				changes[t] = tau::trim(*v);
+				changes[t] = tau::op(*v);
 				return *v;
 		};
 
@@ -1614,8 +1626,8 @@ static result<tref> wff_predicate_blasting(tref term) {
 				}
 				// a <= b <= c is equivalent to (a <= b) && (b <= c);
 				// blast each comparison separately and conjoin the results.
-				tref lo_le_mid = tau::get(tau::bf_lteq, lo, mid);
-				tref mid_le_hi = tau::get(tau::bf_lteq, mid, hi);
+				tref lo_le_mid = tau::get_bare(tau::bf_lteq, lo, mid);
+				tref mid_le_hi = tau::get_bare(tau::bf_lteq, mid, hi);
 				auto left  = r.merge_take(lteq_predicate<node>(lo_le_mid));
 				auto right = r.merge_take(lteq_predicate<node>(mid_le_hi));
 				// Failure: child reports already merged above.
@@ -1626,7 +1638,7 @@ static result<tref> wff_predicate_blasting(tref term) {
 					unresolved = true;
 					break;
 				}
-				changes[t] = tau::trim(tau::build_wff_and(*left, *right));
+				changes[t] = tau::op(tau::build_wff_and(*left, *right));
 				break;
 			}
 			default: {
