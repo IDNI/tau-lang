@@ -2047,7 +2047,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 				TAU_TO_STR(res), output);
 			return r.with_value(res);
 		}
-		if (int64_t{ i } + 1 > last_time_point)
+		if (i == last_time_point)
 			return r.with_error(code::unsupported_operation,
 				no_time_point(int64_t{ i } + 1));
 
