@@ -1127,6 +1127,17 @@ struct api {
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(htref spec);
 	/**
+	 * @brief realizable() of @p spec, without its check of the user's
+	 * input (run_accepts): for a specification Tau built from an input
+	 * already checked, such as the core unsat_core found or the bit
+	 * specification of an AIGER export.
+	 *
+	 * The streams Tau names itself, a program set's hidden streams (w_ps...)
+	 * and the marker of a kept warm-up (o__warmup), bear the names `run`
+	 * refuses from the user, so such a specification is not checked again.
+	 */
+	static result<bool> decide_realizable(tref spec);
+	/**
 	 * @brief The AIGER circuit (`aag`) of a controller for the spec file
 	 * text @p spec (definitions, then the main formula), whose streams
 	 * must all be bv[1] (see aiger_of): its inputs and outputs are
@@ -1547,6 +1558,19 @@ private:
 	 * @return true, or `run`'s error.
 	 */
 	static result<bool> run_accepts(tref spec, bool free_variables);
+	/// sat() of @p fm without its check of the user's input: for a
+	/// formula Tau built, such as the negation valid decides or a subset
+	/// of conjuncts unsat_core tries (see decide_realizable). A T is
+	/// checked on the program `run` makes of @p program, @p fm when null.
+	static result<bool> decide_sat(tref fm, tref program = nullptr);
+	/// valid_spec() of @p fm without its check of the user's input, which
+	/// valid() and valid_spec() make first.
+	static result<bool> decide_valid(tref fm);
+	/// Whether the normal form `run` builds its program from leaves a
+	/// variable of @p spec free, the error `run` refuses it for; false
+	/// when that normal form cannot be built, which the self-check then
+	/// reports.
+	static bool run_leaves_free(tref spec);
 };
 
 

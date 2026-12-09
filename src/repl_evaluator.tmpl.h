@@ -1420,7 +1420,9 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 		~capture() { ltl_witness_into_report = false; }
 	} restore;
 	ltl_witness_into_report = true;
-	auto verdict = tau_api::realizable(tau::build_wff_and(*core));
+	// The core is Tau's, of an input unsat_core checked: a program set's
+	// conjuncts read its hidden streams, which `run` refuses from the user.
+	auto verdict = tau_api::decide_realizable(tau::build_wff_and(*core));
 	print_benchmarks(verdict);
 	const auto& rep = verdict.report();
 	for (const auto& d : rep.nodes()) {
