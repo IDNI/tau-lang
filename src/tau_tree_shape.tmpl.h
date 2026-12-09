@@ -37,7 +37,8 @@ bool tree<node>::is_wff_nt(size_t nt) {
 	case wff_always: case wff_sometimes: case wff_until: case wff_release:
 	case wff_weak_until: case wff_since: case wff_trigger:
 	case wff_A: case wff_E: case wff_semantic_neg:
-	case wff_ref: case constraint: case history: case wff_t: case wff_f:
+	case wff_ref: case constraint: case history: case wff_capture:
+	case wff_t: case wff_f:
 	case bf_interval: case bf_eq: case bf_neq: case bf_lt: case bf_nlt:
 	case bf_lteq: case bf_nlteq: case bf_gt: case bf_ngt: case bf_gteq:
 	case bf_ngteq:

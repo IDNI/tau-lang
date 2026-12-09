@@ -105,7 +105,10 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
                           # by that formula before the command is read. Not
                           # a term: `x %2` is the remainder of x by 2
                         |                                     history
-                        |                                     capture.
+                          # a capture in a formula position has a node of
+                          # its own, so a tree without the wff node still
+                          # tells it from a capture that stands for a term
+                        | capture                            :wff_capture.
 # relational operators for base types
 #
 # they are named bf_* as they involve boolean functions,

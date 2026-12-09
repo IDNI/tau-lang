@@ -873,7 +873,7 @@ tref tree<node>::reget(tref n) {
 template <NodeType node>
 bool tree<node>::is_string_nt(size_t nt) {
 	static const std::set<size_t> string_nts{
-		sym, type, type_name, new_type_name, source, capture,
+		sym, type, type_name, new_type_name, source, capture, wff_capture,
 		var_name, uconst_name, file_name,
 		ctnvar, option_name, option_value, member_name,
 	};

@@ -151,7 +151,8 @@ size_t io_var_direction(tref n) {
 template <NodeType node>
 bool is_var_or_capture(tref n) {
 	return tree<node>::get(n).is(node::type::variable)
-		|| tree<node>::get(n).is(node::type::capture);
+		|| tree<node>::get(n).is(node::type::capture)
+		|| tree<node>::get(n).is(node::type::wff_capture);
 }
 
 /** @internal @copydoc is_var_or_capture() @endinternal */

@@ -543,6 +543,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		static const std::set<size_t> no_wrap_for = {
 			bf_ref, bf_neg, ba_constant, bf_t,
 			bf_f, wff_ref, wff_neg, wff_t, wff_f, constraint, capture,
+			wff_capture,
 			variable, ref_args, start, bf_min, bf_max
 		};
 		// priority map (lower number = higher priority)
@@ -705,6 +706,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		{ bf,            TC.LIGHT_GREEN() },
 		{ variable,      TC.WHITE() },
 		{ capture,       TC.BLUE() },
+		{ wff_capture,   TC.BLUE() },
 		{ wff_all,       TC.MAGENTA() },
 		{ wff_ex,        TC.LIGHT_MAGENTA() },
 

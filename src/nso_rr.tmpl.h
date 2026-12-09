@@ -53,7 +53,8 @@ rewriter::rule alpha_shift_rule_body(const rewriter::rule& r, tref n) {
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	static const auto is_capture = [](const tref& n) {
-		return tree<node>::get(n).is(node::type::capture);
+		return tree<node>::get(n).is(node::type::capture)
+			|| tree<node>::get(n).is(node::type::wff_capture);
 	};
 	auto count_rule_application = [&r, &n](tref nn) {
 		auto name = to_str<node>(r);
