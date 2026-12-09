@@ -270,6 +270,25 @@ result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
 	return r.with_error(code::solver_error, undecided);
 }
 
+/// @brief Keeps out of the print of a route that another route replaced
+/// what would read as the final word on the question the other route
+/// answers: the line close_without_verdict closed the route with, and a
+/// program the route found missing or not trusted (a `code::not_found` node
+/// naming it), which that answer did not need. The other errors of the
+/// route still print, as warnings (append_rejected_candidate).
+/// @param rep The report of the replaced route.
+inline void hide_replaced_route_closing(const report& rep) {
+	for (const auto& n : rep.nodes()) {
+		const auto msg = rep.str(n.key);
+		if ((n.tag == code::not_found
+				&& node_attr_value(rep, n, label::name))
+			|| msg == messages::no_verdict_configuration
+			|| msg == messages::no_verdict_internal
+			|| msg == messages::unknown_realizability_no_verdict)
+				n.printed = true;
+	}
+}
+
 /// @brief Whether a step stopped because it needs input.
 /// code::invalid_state is reserved for exactly that: a completed step never
 /// carries it.
