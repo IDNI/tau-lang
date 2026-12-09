@@ -951,6 +951,21 @@ without it the environment raises both requests at once. `sat`,
 at a time. When the assumptions are what makes a specification unrealizable,
 `explain` names the conjuncts that conflict.
 
+`->` is the plain implication: the system wins a play where an assumption
+fails, also when one of its own safety clauses failed first. GR(1) tools read
+`A -> G` more strictly: the safety of G must hold as long as the safety of A
+has held. The option `gr1-implication` (`plain` by default, or `strict`)
+chooses the meaning for the GR(1) engine (see
+[GR(1) specifications without Spot](#gr1-specifications-without-spot)). The
+two differ here, where the environment's safety starts at step 1 and the
+system's at step 0:
+
+```
+-- plain: T, the system breaks i1 != o1 at step 1
+-- strict: F, the environment sets i1 = 1 at step 0
+realizable (G (i1[t]:bv[1] != o1[t]:bv[1] && i1[t-1]:bv[1] = i1[t-1]:bv[1])) -> (G (i1[t]:bv[1] = 0))
+```
+
 ### Compositional synthesis
 
 With `ltl-compositional` on (`--ltl-compositional`, `set ltl-compositional
@@ -1266,6 +1281,48 @@ defect; otherwise configure builds the patched Spot 2.16.3 and the build uses
 it through `spot-bin`. With an unpatched `ltlsynt`, `set ltl-synth-algo acd`
 avoids the faulty construction and `set ltl-decompose no` the decomposition.
 
+#### GR(1) specifications without Spot
+
+A specification of the GR(1) shape is decided by tau's own fixpoints over the
+data, without `ltlsynt`. The shapes taken are a conjunction of `always` (or
+`G`) statements, `G F g`, `F g` and responses `G (p -> F q)`, and an
+implication `A -> G` whose A is a conjunction of `G` statements, `G F a` and
+`F a`, and whose G has that first shape. The bodies hold no other temporal
+operator. The engine solves the generalized Büchi game
+`νZ. ⋀_j μY. ⋁_i νX` over windows of the streams, each step quantified as a
+step is taken (all inputs, then some outputs), and solves the steps before
+the window backwards, each clause from its own start (see
+[Lookback initialization](#lookback-initialization)).
+
+The past a guarantee needs is kept in hidden output streams, which never
+print: `_gfK` (an `F g` was met), `_gpK` (a request of a response is
+pending), `_gh` and `_gs` (the safety of A and of G has held), and `_gaK` (an
+`F a` of A was met). Each starts at the step its update first applies, with
+the value the update gives there: the system never chooses it.
+
+The verdict line is `[gr1] REALIZABLE` or `[gr1] UNREALIZABLE`. `ltl` prints
+the game's assumptions, guarantees and monitors, `explain` the environment's
+counter-strategy from the dual fixpoint, `valid` of such a shape is decided
+the same way, and `unrealizable_core` of `A -> G` keeps A whole and
+minimizes the conjuncts of G.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `gr1-route` | `auto` | `auto`: the GR(1) engine decides first, and a cap (`max-fixpoint-steps`), `gr1-timeout` or an error falls back to `ltlsynt`. `native`: never `ltlsynt`; the same events answer UNKNOWN, and `run` plays the strategy of the game. `off`: the `ltlsynt` route. |
+| `gr1-implication` | `plain` | The meaning of `A -> G` (see [Assume-guarantee specifications](#assume-guarantee-specifications)). |
+| `gr1-timeout` | 5 | Seconds the fixpoints may take for one game, checked between their steps (0 = unlimited). |
+
+Under `auto`, `run`, the self-check of a verdict and `tau compile` keep the
+`ltlsynt` route: the strategy of the game reads every input of a step and
+does not follow a revision. Under `native` they play it, and a compiled
+program runs without Spot.
+
+Everything else stays with `ltlsynt`: `U`, `R`, `W`, `S`, `T`, `F G`, other
+nestings, more than one implication (two Streett pairs are not GR(1)), time
+constraints such as `[t < 3]`, program-set streams, CTL\* and
+`ltl-semantics finite`. A frozen uninterpreted constant is taken, as a value
+chosen before the first input.
+
 #### Synthesis algorithms
 
 The algorithms below are the `qlt` plugin's propositional synthesis, tried
@@ -1337,6 +1394,8 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
+| `ltl-self-check-max-game-states` | 1000 | States of the game above which the self-check of a realizable verdict is skipped, so that checking a verdict never costs more than deciding it; the report counts `self_check_skipped` and the verdict stands. 0 = unlimited. |
+| `gr1-route`, `gr1-implication`, `gr1-timeout` | `auto`, `plain`, 5 | The GR(1) engine (see [GR(1) specifications without Spot](#gr1-specifications-without-spot)). |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
@@ -3989,6 +4048,10 @@ over the variable:
 | -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into in the Algorithm D game (default 512; 0 = unlimited) |
 | -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
 |     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause answers UNKNOWN (default 64; 0 = no check) |
+|     --ltl-self-check-max-game-states | states of the game above which the self-check of a realizable verdict is skipped (default 1000; 0 = unlimited) |
+|     --gr1-route               | decide GR(1)-shaped specifications with tau's own fixpoints: `auto` (fall back to ltlsynt), `native` (never ltlsynt), `off` (default `auto`) |
+|     --gr1-implication         | meaning of `A -> G` for GR(1): `plain` implication, or the `strict` one of GR(1) tools (default `plain`) |
+|     --gr1-timeout             | seconds the GR(1) fixpoints may take for one game; past them `auto` falls back to ltlsynt (default 5; 0 = unlimited) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one answers UNKNOWN (default 2; 0 = never split, at most 16) |
@@ -4426,6 +4489,15 @@ top-level clause is read on the trace: a violation, which no correct strategy
 produces, turns the verdict into UNKNOWN. A clause the trace leaves open (an
 `always` it does not break, a `sometimes` it does not meet) counts as kept.
 64 by default. 0 = no check.
+
+* `ltl-self-check-max-game-states`: states of the game above which the
+self-check of a realizable verdict is skipped; the verdict stands, and the
+report counts `self_check_skipped`. 1000 by default. 0 = unlimited.
+
+* `gr1-route`, `gr1-implication`, `gr1-timeout`: the GR(1) engine, its
+route (`auto`, `native` or `off`), the meaning of `->` (`plain` or
+`strict`) and its time per game in seconds (see
+[GR(1) specifications without Spot](#gr1-specifications-without-spot)).
 
 * `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` may
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with

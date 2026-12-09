@@ -392,6 +392,7 @@ result<std::optional<gr1_shape<node>>> recognize_gr1(tref fm) {
 		if (held) body = tau::build_wff_imply(set(held), body);
 		shape.clauses.insert(shape.clauses.begin(), { body, gs->start });
 		initial.insert(initial.end(), gs->fixed.begin(), gs->fixed.end());
+		shape.user_safety = !gs->always.empty() || !gs->fixed.empty();
 	}
 	if (implication) {
 		for (tref a : as->recurrences) assumptions.push_back(a);

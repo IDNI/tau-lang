@@ -67,6 +67,9 @@ struct gr1_shape {
 	trefs io_vars;
 	/// The formula was !(A -> G).
 	bool negated = false;
+	/// The user's always part or a user literal at a fixed step is a
+	/// clause of the game, not held in a monitor.
+	bool user_safety = false;
 };
 
 /// The stages of a solved game, kept for the strategy.

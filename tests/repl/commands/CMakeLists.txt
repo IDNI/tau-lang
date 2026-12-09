@@ -237,6 +237,7 @@ set(TAU_REPL_LTLSYNT_ROUTE_TESTS
 	test_repl-realizable_cmd-bv_budget_products_of_steps
 	test_repl-realizable_cmd-data_game_many_props
 	test_repl-limit_effect-qlt_t3_cap_falls_back
+	test_repl-strategy_exec-sq1_01_f_g_o1_eq0_exports_hoa
 )
 foreach(_tau_repl_test ${TAU_REPL_LTLSYNT_ROUTE_TESTS})
 	if(TEST "${_tau_repl_test}")

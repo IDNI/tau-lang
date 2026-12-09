@@ -123,8 +123,16 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 		// The complement, by De Morgan: the windows from which the mover
 		// breaks the safety, or keeps some guarantee from recurring while
 		// every assumption recurs.
-		TAU_TRY(tref broken, normalize_non_temp<node>(
-			tau::build_wff_neg(safety)));
+		// One player moves every stream: the safety, the monitors'
+		// definitions, is then no move of theirs to break but holds at
+		// every window.
+		const bool one_player = mode == pre_mode::single_player;
+		tref broken = tau::_F();
+		if (!one_player) {
+			TAU_TRY(broken, normalize_non_temp<node>(
+				tau::build_wff_neg(safety)));
+		}
+		tref within = one_player ? safety : tau::_T();
 		trefs owed;
 		for (tref w : waits) owed.push_back(tau::build_wff_neg(w));
 		if (owed.empty()) owed.push_back(tau::_T());
@@ -162,9 +170,10 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 							TAU_TRY(tref pre_x, pre(x));
 							TAU_TRY(tref nx, normalize_non_temp<
 								node>(tau::build_wff_or(broken,
+								tau::build_wff_and(within,
 								tau::build_wff_and(stay,
 								tau::build_wff_or(owed[i],
-									pre_x)))));
+									pre_x))))));
 							// the innermost fixpoint only grows
 							const bool fixed = impl(nx, x);
 							x = nx;
@@ -375,6 +384,9 @@ result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm, int_t start_time,
 			} plain;
 			gr1_implication_param = "plain";
 			TAU_TRY(shape, recognize_gr1<node>(neg));
+			// a safety clause or a literal of the negation that no
+			// monitor holds would be hard where its violation is a win
+			if (shape && shape->user_safety) shape.reset();
 			if (shape) shape->negated = true;
 		}
 	if (!shape) return r.with_value(std::nullopt);
