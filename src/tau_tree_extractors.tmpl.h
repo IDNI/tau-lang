@@ -1548,10 +1548,34 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 	if (defer_past_forward_shift
 		&& tau::get(fm).find_top(is<node, tau::ref>))
 		return r.with_value(fm);
-	// without a future operator the formula is one invariant
-	trefs conjuncts = tau::get(fm).find_top(
-		is_future_temporal_quantifier<node>)
+	auto has_past = [](tref c) {
+		return tau::get(c).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger); }) != nullptr;
+	};
+	// Without a future operator the formula is one invariant. A conjunct of
+	// it with since or trigger is read as a clause of its own, from its own
+	// lookback, so the anchor of its delay must sit in its body: each
+	// conjunct is written out as `always`, as scope_bare_clauses does beside
+	// a future operator. A refusal names the conjunct as written.
+	const bool future = tau::get(fm).find_top(
+		is_future_temporal_quantifier<node>) != nullptr;
+	const bool bare_past = !future && has_past(fm);
+	trefs conjuncts = future || bare_past
 		? get_cnf_wff_clauses<node>(fm) : trefs{ fm };
+	subtree_map<node, tref> written;
+	if (bare_past) for (tref& c : conjuncts) {
+		if (tau::get(c).equals_T() || tau::get(c).equals_F()) continue;
+		tref a = tau::build_wff_always(c);
+		written[a] = c;
+		c = a;
+	}
+	auto as_written = [&](tref c) {
+		auto it = written.find(c);
+		return truncate_for_message(TAU_TO_STR(
+			it == written.end() ? c : it->second));
+	};
 	auto is_temporal = [](tref n) {
 		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
 	};
@@ -1592,12 +1616,6 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		always_now = always_now || reads_now_or_before<node>(c);
 		if (!first_always && reads_relative_stream(c)) first_always = c;
 	}
-	auto has_past = [](tref c) {
-		return tau::get(c).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since)
-				|| t.child_is(tau::wff_trigger); }) != nullptr;
-	};
 	// A clause with since or trigger is delayed or refused by the trace
 	// semantics (below), which a command line does not know while it is
 	// parsed: the formula is left as written for the command that takes it.
@@ -1619,7 +1637,7 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 				"a forward reference [t+k] in a clause with since or "
 				"trigger is not supported in a definition, other than "
 				"one given at the REPL",
-				{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+				{{label::value, as_written(c)}});
 		// Over finite traces the delayed clause asks nothing at the steps
 		// the trace may end within, which drops obligations of the steps
 		// before them, such as a since that holds at step 0. A clause with
@@ -1628,7 +1646,18 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 			return r.with_error(code::unsupported_operation,
 				"a forward reference [t+k] in a clause with since or "
 				"trigger is not supported over finite traces",
-				{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+				{{label::value, as_written(c)}});
+		// Under E or A the body is read on the path the quantifier
+		// picks, from step 0: the delay would leave a since or a trigger
+		// there without the start its anchor gives elsewhere.
+		if (tau::get(c).find_top([&](tref n) {
+				const auto& t = tau::get(n);
+				return (t.child_is(tau::wff_E)
+					|| t.child_is(tau::wff_A)) && has_past(n); }))
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported under E or A",
+				{{label::value, as_written(c)}});
 		// The delay would choose the path of an E after the environment
 		// gave the input of the step it is delayed to. With no input the
 		// tree is one path, so the delay keeps the meaning.
@@ -1652,10 +1681,13 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 					anchored[st] = anchor_at_now<node>(st,
 						body_of(st), true);
 			// so does a disjunct outside every statement, such as a
-			// since or a trigger written bare: it starts at its own
-			// lookback, which the delay must move with it
+			// since or a trigger beside one: it starts at its own
+			// lookback, which the delay must move with it. One under E
+			// or A is read on the path the quantifier picks, and an
+			// anchor outside the quantifier would leave its scope.
 			for (tref d : get_dnf_wff_clauses<node>(c))
-				if (!tau::get(d).find_top(is_statement)
+				if (!tau::get(d).find_top(
+						is_future_temporal_quantifier<node>)
 					&& !reads_now_or_before<node>(d))
 					anchored[d] = anchor_at_now<node>(d, 0, false);
 			if (auto whole = anchored.find(c); whole != anchored.end())
