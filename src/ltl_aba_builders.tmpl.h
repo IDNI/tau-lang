@@ -684,8 +684,9 @@ static bool abstraction_is_exact(const ltl_aba_solution<node>& s) {
 // The formula is_ltl_aba_realizable decides in place of a formula, and the
 // carrier of the hidden 0/1 streams of that decision while this lives: its
 // constants frozen, then the past operators over future operands that an
-// identity removes rewritten away. ltl_explain solves the same formula for
-// its trace.
+// identity removes rewritten away, and a formula whose only temporal
+// operators are past ones held at every step. ltl_explain solves the same
+// formula for its trace.
 template <NodeType node>
 struct ltl_decided_formula {
 	tref fm;
@@ -693,12 +694,23 @@ struct ltl_decided_formula {
 	ltl_decided_formula(tref formula, int_t start_time)
 		: fm(frozen(formula)), carrier(fm)
 	{
-		if (!ltl_past_over_future_rewrite) return;
-		tref exact = rewrite_past_over_future<node>(fm, start_time == 0);
-		if (exact == fm) return;
-		LOG_DEBUG << "Past operators over future operands rewritten away: "
-			<< LOG_FM(exact);
-		fm = exact;
+		if (ltl_past_over_future_rewrite) {
+			tref exact = rewrite_past_over_future<node>(fm,
+				start_time == 0);
+			if (exact != fm) {
+				LOG_DEBUG << "Past operators over future operands "
+					"rewritten away: " << LOG_FM(exact);
+				fm = exact;
+			}
+		}
+		// as `run` executes it (ltl_to_safety_formula_full)
+		if (has_past_operators<node>(fm) && !tree<node>::get(fm)
+			.find_top(is_future_temporal_quantifier<node>))
+		{
+			fm = always_of_bare_conjuncts<node>(fm);
+			LOG_DEBUG << "Past-only formula held at every step: "
+				<< LOG_FM(fm);
+		}
 	}
 private:
 	// a constant is one value for the whole play, chosen before it
@@ -749,12 +761,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		    "realizability check without a CTL* reduction; route the "
 		    "formula through is_tau_formula_sat");
 	}
-
-	// A formula whose only temporal operators are past ones holds at every
-	// step, as `run` executes it (ltl_to_safety_formula_full).
-	if (has_past_operators<node>(fm)
-		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
-		fm = always_of_bare_conjuncts<node>(fm);
 
 	// ltl-compositional: the parts sharing no output are realizable each
 	// for itself exactly when the conjunction is, since each strategy
