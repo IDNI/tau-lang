@@ -1165,6 +1165,21 @@ static std::set<int_t> skeleton_step_guards(tref fm) {
 		: collect_all_step_guards<node>(fm);
 }
 
+// The step from which the skeleton asks the clause @p fm: its deepest
+// lookback, the warm-up of README "Lookback initialization", or step 0
+// under ltl_skeleton_without_warm_up. A clause with no temporal operator,
+// such as the root witness of a CTL* E, has no step guard but reads its
+// lookback all the same. The parts of a split conjunction take their start
+// from it too (ltl_output_groups), so that they start where the whole
+// formula does.
+template <NodeType node>
+static int_t skeleton_clause_start(tref fm) {
+	if (ltl_skeleton_without_warm_up) return 0;
+	const auto ks = collect_step_guards<node>(fm);
+	return std::max(ks.empty() ? 0 : *ks.rbegin(),
+		body_max_lookback<node>(fm));
+}
+
 // Skeleton generation with temporal tester collection.
 // When encountering S/T nodes, creates a DFA tester entry and returns
 // the state variable name (or its negation for T) instead of the
@@ -1556,12 +1571,7 @@ ltl_skeleton_with_testers(
 			return r.with_value(top && conj ? out : "(" + out + ")");
 		}
 		TAU_TRY(auto cs, skeleton_str_with_testers<node>(n, atoms, testers));
-		// a clause with no temporal operator, such as the root witness of
-		// a CTL* E, has no step guard but reads its lookback all the same
-		const auto ks = collect_step_guards<node>(n);
-		const int_t k = ltl_skeleton_without_warm_up ? 0
-			: std::max(ks.empty() ? 0 : *ks.rbegin(),
-				body_max_lookback<node>(n));
+		const int_t k = skeleton_clause_start<node>(n);
 		// Spot's `X` is the weak next of LTLf: a trace may end before it. A
 		// clause that cannot hold past the end needs its witness inside the
 		// trace, so it takes the strong one.

@@ -65,15 +65,14 @@ trefs ltl_output_groups(tref fm) {
 	auto reads_step = [](tref n) {
 		return tau::get(n).find_top(is<node, tau::constraint>) != nullptr;
 	};
-	// The always clauses form one always part, which starts at the
-	// deepest lookback of any of them, and so does a conjunct with no
-	// temporal operator (README "Lookback initialization").
+	// The always clauses form one always part, which the whole formula
+	// starts where the skeleton starts their conjunction: at the latest
+	// start of any of them, and so does a conjunct with no temporal
+	// operator (README "Lookback initialization"). The parts take that
+	// start, whatever rule gives it (skeleton_clause_start).
 	int_t start = 0;
-	for (tref clause : clauses) if (is_always(clause)) {
-		const auto ks = collect_step_guards<node>(clause);
-		start = std::max({ start, ks.empty() ? 0 : *ks.rbegin(),
-			body_max_lookback<node>(clause) });
-	}
+	for (tref clause : clauses) if (is_always(clause))
+		start = std::max(start, skeleton_clause_start<node>(clause));
 	// A piece is a clause, or a conjunct of the body of an always clause,
 	// which then starts with the always part.
 	struct piece { tref fm; bool in_always; };
