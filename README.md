@@ -872,7 +872,11 @@ inputs not given yet. Its tester is then an input the program does not see,
 fixed by the tester's definition, so the verdict is exact:
 `(o1[t] = 1) W (O (F (i1[t] = 1)))` is realizable (o1 = 1 forever meets it),
 while `G([t > 0] -> ((o1[t] = 1) <-> O (F (i1[t] = 1))))` is not, since at
-step 1 the program would have to know whether i1 is ever 1. Identities
+step 1 the program would have to know whether i1 is ever 1. Over finite
+traces (`ltl-semantics finite`) a future operator in an operand of `S` or
+`T` reads only the steps of the trace, as one outside them does:
+`sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the trace has no step
+with `o2[t] = 1`. Identities
 remove some of these operators before the testers: `φ S ψ` is ψ when ψ stays
 true once true (`G χ`, `F χ` with such a χ, and their Boolean combinations),
 `φ T ψ` is ψ when ψ held before whenever it holds (`F χ`, `G χ` with such a
