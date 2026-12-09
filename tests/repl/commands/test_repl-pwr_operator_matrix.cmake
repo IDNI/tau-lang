@@ -30,10 +30,11 @@ endfunction()
 set(_o1_after "o1\\[2\\] := 1.*o1\\[3\\] := 1.*o1\\[4\\] := 1")
 
 # pwr_unsat(<name> <spec> <update>): as pwr_run, for an update that holds at
-# no step it covers once it reads the steps before it; o1 stays 0.
+# no step it covers once it reads the steps before it; o1 stays 0. The `;`
+# of the refusal is written `[;]`, so that it does not split the pattern.
 function(pwr_unsat name spec update)
 	add_multiline_repl_test(pwr_matrix-${name}
-		"the updated specification is unsat; no update was performed.*o1\\[2\\] := 0.*o1\\[3\\] := 0.*o1\\[4\\] := 0"
+		"the updated specification is unsat[;] no update was performed.*o1\\[2\\] := 0.*o1\\[3\\] := 0.*o1\\[4\\] := 0"
 		STDIN "run 5 steps (always u[t] = i1[t]) && (${spec}).\\nF.\\n${update}.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 		FAIL_REGEX "Error|UNKNOWN|Updated specification" REQUIRES ltlsynt)
 endfunction()
