@@ -1346,6 +1346,144 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	return infer_ba_types<node>(n, available_function_symbols, resolver, options);
 }
 
+// fall and fex bind a variable inside a term. Type inference opens a scope
+// for the variable of all and ex only, and identifies every other variable
+// by its name, so the variable of a fall or fex was typed together with a
+// free variable of the same name, or with a variable another quantifier
+// binds: `x:bv[1] = 0 && (fex x:sbf x) != 0` was a type error, and in
+// `(fex x:bv[1] 0) = 0 && x != 0 && x != 1` the free x became a bv[1]
+// (sat gave F, right T). The functions below give such a variable a name
+// that nothing else in the formula uses for the time of the inference, and
+// give the typed result the written names back.
+
+// The string id of the name of @p var when @p var is a plain variable (not
+// a stream, a constant or a member path), else 0.
+template <NodeType node>
+size_t plain_var_sid(tref var) {
+	using tau = tree<node>;
+	if (!var || !tau::get(var).is(tau::variable)) return 0;
+	for (tref c : tau::get(var).get_children())
+		if (tau::get(c).is(tau::member_path)) return 0;
+	tref head = tau::get(var).first();
+	return head && tau::get(head).is(tau::var_name)
+		? tau::get(head).get_string_id() : 0;
+}
+
+// Counts by name the binders (all, ex, fall, fex) in @p n, and collects the
+// names that occur free in it; @p bound holds the names bound around @p n.
+// The index variable of a stream offset (`o[t]`) is not a term.
+template <NodeType node>
+void count_binder_names(tref n, std::vector<size_t>& bound,
+	std::map<size_t, size_t>& binders, std::set<size_t>& free_names)
+{
+	using tau = tree<node>;
+	if (tau::get(n).is(tau::offset)) return;
+	if (is_logical_or_functional_quant<node>(n)) {
+		size_t sid = plain_var_sid<node>(tau::get(n).first());
+		if (sid) ++binders[sid];
+		bound.push_back(sid);
+		for (tref c : tau::get(n).get_children())
+			count_binder_names<node>(c, bound, binders, free_names);
+		bound.pop_back();
+		return;
+	}
+	if (size_t sid = plain_var_sid<node>(n); sid) {
+		if (std::find(bound.begin(), bound.end(), sid) == bound.end())
+			free_names.insert(sid);
+		return;
+	}
+	for (tref c : tau::get(n).get_children())
+		count_binder_names<node>(c, bound, binders, free_names);
+}
+
+// @p n with the variable of every fall and fex whose name is in @p clash
+// renamed, in the binder and where the binder binds it, to the written name
+// followed by the first number that gives a name not in @p used. @p env
+// maps a written name to the names its enclosing binders give it (0: kept);
+// @p written maps each new name to the written one.
+template <NodeType node>
+tref functional_binders_renamed(tref n, const std::set<size_t>& clash,
+	std::map<size_t, std::vector<size_t>>& env,
+	std::set<std::string>& used, std::map<size_t, size_t>& written)
+{
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (t.is(tau::offset)) return n;
+	if (size_t sid = plain_var_sid<node>(n); sid) {
+		auto it = env.find(sid);
+		if (it == env.end() || it->second.empty() || !it->second.back())
+			return n;
+		trefs kids = t.get_children();
+		kids[0] = tau::build_var_name(it->second.back());
+		return tau::get(t.value, kids);
+	}
+	size_t bound = is_logical_or_functional_quant<node>(n)
+		? plain_var_sid<node>(t.first()) : 0;
+	if (bound) {
+		size_t fresh = 0;
+		if (is_functional_quantifier<node>(n) && clash.contains(bound)) {
+			const std::string base = dict(bound);
+			std::string name;
+			for (size_t k = 1; ; ++k)
+				if (name = base + std::to_string(k); !used.contains(name))
+					break;
+			used.insert(name);
+			fresh = dict(name);
+			written.emplace(fresh, bound);
+		}
+		env[bound].push_back(fresh);
+	}
+	trefs kids = t.get_children();
+	bool changed = false;
+	for (tref& c : kids)
+		if (tref r = functional_binders_renamed<node>(c, clash, env, used,
+				written); r != c)
+			c = r, changed = true;
+	if (bound) env[bound].pop_back();
+	return changed ? tau::get(t.value, kids) : n;
+}
+
+// @p n with the variable of each fall and fex renamed apart, as
+// functional_binders_renamed does, when its name is bound by another binder
+// too or also occurs free; @p written receives the new names.
+template <NodeType node>
+tref functional_binders_apart(tref n, std::map<size_t, size_t>& written) {
+	using tau = tree<node>;
+	if (!n || !tau::get(n).find_top(is_functional_quantifier<node>))
+		return n;
+	std::vector<size_t> bound;
+	std::map<size_t, size_t> binders;
+	std::set<size_t> free_names;
+	count_binder_names<node>(n, bound, binders, free_names);
+	std::set<size_t> clash;
+	for (const auto& [sid, k] : binders)
+		if (k > 1 || free_names.contains(sid)) clash.insert(sid);
+	if (clash.empty()) return n;
+	std::set<std::string> used;
+	for (tref v : tau::get(n).select_all(is<node, tau::var_name>))
+		used.insert(tau::get(v).get_string());
+	std::map<size_t, std::vector<size_t>> env;
+	return functional_binders_renamed<node>(n, clash, env, used, written);
+}
+
+// @p n with the names functional_binders_apart gave (the keys of
+// @p written) replaced by the written ones; types and annotations are kept.
+template <NodeType node>
+tref written_names_restored(tref n, const std::map<size_t, size_t>& written) {
+	using tau = tree<node>;
+	if (!n || written.empty()) return n;
+	subtree_map<node, tref> back;
+	for (tref v : tau::get(n).select_all(is<node, tau::variable>))
+		if (auto it = written.find(plain_var_sid<node>(v));
+				it != written.end()) {
+			const auto& t = tau::get(v);
+			trefs kids = t.get_children();
+			kids[0] = tau::build_var_name(it->second);
+			back.emplace(v, tau::get(t.value, kids));
+		}
+	return back.empty() ? n : rewriter::replace<node>(n, back);
+}
+
 // Worker of infer_ba_types over a caller-owned @p resolver, so the resolver
 // state can be inspected after the inference. @p available_function_symbols
 // maps <symbol id, offset arity, argument arity> to the type of a known
@@ -1369,6 +1507,19 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	tau::use_hooks = false;
 
 	type_inference_options options = user_options;
+
+	// The variable of a fall or fex whose name clashes is typed under a
+	// name of its own; the result and the messages carry the written names.
+	std::map<size_t, size_t> written;
+	n = functional_binders_apart<node>(n, written);
+	auto restored = [&written](tref r) {
+		return written_names_restored<node>(r, written);
+	};
+	// Reports the inference error @p e with the written names.
+	auto report = [&](auto e) {
+		std::visit([&](auto& x) { x.element = restored(x.element); }, e);
+		inference_error_message<node>(e, options.diagnostics);
+	};
 
 	// A reference the grammar put under a `bf_ref` sits in a term position,
 	// so its definition is a function definition -- whatever that
@@ -1702,7 +1853,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			break;
 		}
 
-		if (error) inference_error_message<node>(error.value(), options.diagnostics);
+		if (error) report(error.value());
 
 		// Stop traversal on error
 		return !error && !skip;
@@ -2065,7 +2216,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			}
 		}
 
-		if (error) inference_error_message<node>(error.value(), options.diagnostics);
+		if (error) report(error.value());
 
 		return;
 	};
@@ -2085,6 +2236,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	if (new_n == nullptr) return tau::use_hooks = using_hooks,
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	auto updated = update<node>(resolver, new_n, { tau::typeable_symbol, tau::bf_ref }, options);
+	// a message names the variables as written
+	std::visit([&](auto& e) {
+		if constexpr (!std::is_same_v<std::decay_t<decltype(e)>, tref>)
+			e.element = restored(e.element);
+	}, updated);
+
 	if (!std::holds_alternative<tref>(updated)) {
 		// Of the kinds updated here, only an arithmetic operator fails:
 		// update_arith_symbol, on a type that declares no arith_ops.
@@ -2106,9 +2263,13 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
 
-	new_n = std::get<tref>(updated);
+	new_n = restored(std::get<tref>(updated));
 
 	auto n_global_scope = resolver.current_types();
+	// the renamed variables are bound: none belongs to the global scope
+	std::erase_if(n_global_scope, [&written](const auto& entry) {
+		return written.contains(plain_var_sid<node>(entry.first));
+	});
 
 	LOG_DEBUG << "BA types inferred: " << LOG_VAL(new_n);
 	LOG_TRACE << "infer_ba_types/new_n: " << LOG_VAL(new_n);
