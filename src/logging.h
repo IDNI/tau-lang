@@ -112,6 +112,8 @@ static constexpr const char* LOG_ENABLED_CHANNELS[] = {
 	// "satisfiability",
 	// "gr1_shape",
 	// "gr1_fixpoint",
+	// "gr1_strategy",
+	// "gr1_step_provider",
 	//"solver",
 	// "splitter",
 	// "tau_tree",

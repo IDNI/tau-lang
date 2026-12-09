@@ -10,6 +10,9 @@ value of the trace, so Spot reads each case of its value at the outermost
 level, with X^k for its step.
 With --run, a sample of the realizable formulas also runs on periodic inputs,
 and the formula is evaluated on the lasso of the printed trace.
+The mode gr1 decides every A -> G built from a few GR(1) assumptions and
+guarantees with the GR(1) engine (--gr1-route native) and with ltlsynt
+(--gr1-route off), and reports each spec whose verdicts differ.
 
 Exit status 0 means no defect. A defect prints one line; --out keeps a record
 per formula, and a rerun with the same --out skips the formulas it holds.
@@ -452,6 +455,48 @@ def check(f):
     return rec
 
 
+GR1_ASSUMPTIONS = [None, 'G (F (i1[t]:bv[1] = 1))', 'G (F (i1[t]:bv[1] = 0))',
+                   'G (i1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)', 'F (i1[t]:bv[1] = 1)']
+GR1_GUARANTEES = ['G (F (o1[t]:bv[1] = 1))', 'G (F (o1[t]:bv[1] = i1[t]:bv[1]))',
+                  'G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)',
+                  'G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))', 'F (o1[t]:bv[1] = 0)']
+
+
+def gr1_specs():
+    gs = [[g] for g in GR1_GUARANTEES]
+    gs += [[g, h] for i, g in enumerate(GR1_GUARANTEES) for h in GR1_GUARANTEES[i + 1:]]
+    for a in GR1_ASSUMPTIONS:
+        for g in gs:
+            body = ' && '.join(f'({x})' for x in g)
+            yield body if a is None else f'({a}) -> ({body})'
+
+
+def realizable_by(spec, route):
+    try:
+        r = subprocess.run([TAU, '--color', 'false', '--benchmarks', 'false', '--ltl-timeout', '30',
+                            '--gr1-route', route, '-e', f'realizable {spec}'],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                           timeout=TIMEOUT_SEC, preexec_fn=lim)
+    except subprocess.TimeoutExpired:
+        return None, 'TIMEOUT'
+    m = re.findall(r'^%\d+: (.*)$', r.stdout, re.M)
+    v = verdict(m[-1].strip()) if m else None
+    return v, '' if v is not None else r.stdout.strip().splitlines()[-1:]
+
+
+def check_gr1(spec):
+    rec = {'f': spec, 'txt': spec, 'bad': []}
+    native, why = realizable_by(spec, 'native')
+    spot, _ = realizable_by(spec, 'off')
+    rec['native'], rec['spot'] = native, spot
+    # every spec of the mode is GR(1): the engine owes a verdict
+    if native is None:
+        rec['bad'].append(['gr1-noverdict', str(why)[:240]])
+    elif native is not None and spot is not None and native != spot:
+        rec['bad'].append(['gr1', native, spot])
+    return rec
+
+
 def enum(n, atoms, unary, binary):
     """Every formula with exactly n operators, its leaves taken from atoms."""
     if n == 0:
@@ -605,6 +650,8 @@ def runnable(rec):
 
 
 def formulas(mode):
+    if mode == 'gr1':
+        return list(gr1_specs())
     if mode == 'n1':
         return list(enum(1, ATOMS, UN + ['!'], BT + BB))
     if mode == 'n2':
@@ -624,7 +671,7 @@ def main():
     global TAU, LIMIT_ADDRESS_SPACE
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--tau', required=True)
-    ap.add_argument('--mode', nargs='+', default=['n1', 'n2'], choices=['n1', 'n2', 'n3t', 'n1p', 'n2p'])
+    ap.add_argument('--mode', nargs='+', default=['n1', 'n2'], choices=['n1', 'n2', 'n3t', 'n1p', 'n2p', 'gr1'])
     ap.add_argument('--jobs', type=int, default=4)
     ap.add_argument('--out', help='keep one JSON record per formula, and resume from it')
     ap.add_argument('--run', type=int, default=0, metavar='N',
@@ -650,7 +697,8 @@ def main():
     print(f'{len(fs)} formulas, {len(todo)} to check', flush=True)
     sink = open(a.out, 'a') if a.out else None
     with ThreadPoolExecutor(a.jobs) as ex:
-        for i, fu in enumerate(as_completed([ex.submit(check, f) for f in todo]), 1):
+        for i, fu in enumerate(as_completed([ex.submit(check_gr1 if isinstance(f, str) else check, f)
+                                             for f in todo]), 1):
             x = fu.result()
             recs[json.dumps(x['f'])] = x
             if sink:

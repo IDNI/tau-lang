@@ -3362,4 +3362,5 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 
 #include "gr1_shape.tmpl.h"
 #include "gr1_fixpoint.tmpl.h"
+#include "gr1_strategy.tmpl.h"
 

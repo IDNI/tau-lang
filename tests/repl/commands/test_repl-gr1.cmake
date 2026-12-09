@@ -19,3 +19,82 @@ add_repl_test(gr1-lookback_two "realizable G (F (i1[t]:bv[1] <= i1[t-2]:bv[1]))"
 	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FLAGS --gr1-route native FAIL_REGEX "${_no_spot}" REQUIRES bv)
 add_repl_test(gr1-route_off_keeps_spot "realizable ${_arb3}"
 	"\\[ltl_aba\\] REALIZABLE" FLAGS --gr1-route off FAIL_REGEX "\\[gr1\\]" REQUIRES ltlsynt bv)
+
+# A -> G
+add_repl_test(gr1-section_2_4_sample
+	"realizable ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))"
+	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FLAGS --gr1-route native REQUIRES bv)
+# the system must not start _gh at 0
+add_repl_test(gr1-environment_safety_monitor_is_pinned
+	"realizable (G (i1[t]:bv[1] = 0)) -> ((G (F (o1[t]:bv[1] = 1))) && (G (o1[t]:bv[1] = 0)))"
+	"\\[gr1\\] UNREALIZABLE.*%[0-9]+: F" FLAGS --gr1-route native REQUIRES bv)
+# the always part reads no past, so it holds at step 0
+add_repl_test(gr1-always_part_keeps_its_start
+	"realizable (G (F (i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = i1[t]:bv[1] && o1[0]:bv[1] = 0)) && (G (F (o2[t]:bv[1] = 1))))"
+	"\\[gr1\\] UNREALIZABLE.*%[0-9]+: F" FLAGS --gr1-route native REQUIRES bv)
+# the two meanings differ: the environment's safety starts at step 1, the
+# system's at 0, where the environment can break it
+set(_meanings "realizable (G (i1[t]:bv[1] != o1[t]:bv[1] && i1[t-1]:bv[1] = i1[t-1]:bv[1])) -> (G (i1[t]:bv[1] = 0))")
+add_repl_test(gr1-plain_implication "${_meanings}"
+	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FLAGS --gr1-route native REQUIRES bv)
+add_repl_test(gr1-strict_implication "${_meanings}"
+	"\\[gr1\\] UNREALIZABLE.*%[0-9]+: F" FLAGS --gr1-route native --gr1-implication strict REQUIRES bv)
+# two Streett pairs are not GR(1)
+add_repl_test(gr1-two_streett_pairs_keep_spot
+	"realizable ((G (F (i1[t]:bv[1] = 1))) -> (G (F (o1[t]:bv[1] = 1)))) && ((G (F (i2[t]:bv[1] = 1))) -> (G (F (o2[t]:bv[1] = 1))))"
+	"\\[ltl_aba\\] REALIZABLE" FLAGS --gr1-route auto FAIL_REGEX "\\[gr1\\]" REQUIRES ltlsynt bv)
+
+# the sat route, the default auto, and the fallback
+add_repl_test(gr1-sat_section_2_4_sample
+	"sat ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))"
+	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FAIL_REGEX "${_no_spot}" REQUIRES bv)
+add_repl_test(gr1-auto_is_the_default "realizable ${_arb3}"
+	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FAIL_REGEX "ltlsynt_calls" REQUIRES bv)
+# a cap of 1 step makes the native fixpoint give up; auto falls back to ltlsynt
+add_repl_test(gr1-auto_falls_back_at_the_cap "realizable ${_arb3}"
+	"\\[ltl_aba\\] REALIZABLE" FLAGS --max-fixpoint-steps 1 REQUIRES ltlsynt bv)
+add_repl_test(gr1-native_reports_unknown_at_the_cap "realizable ${_arb3}"
+	"UNKNOWN" FLAGS --gr1-route native --max-fixpoint-steps 1 NO_FAIL_REGEX REQUIRES bv)
+add_repl_test(gr1-ltl_prints_the_decomposition
+	"ltl ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))"
+	"assumptions:.*guarantees:.*\\[gr1\\] REALIZABLE" REQUIRES bv)
+
+# the constant is fixed before the first input, so the environment avoids -c
+add_repl_test(gr1-uninterpreted_constant
+	"realizable (G (F (o1[t]:bv[8] = i1[t]:bv[8] + <:c>:bv[8]))) && (G (o1[t]:bv[8] = {0}:bv[8]))"
+	"\\[gr1\\] UNREALIZABLE.*%[0-9]+: F" REQUIRES bv)
+# TLSF: import, then decide the imported formula with its declarations
+function(add_gr1_tlsf_test name verdict word)
+	add_raw_repl_test(gr1-tlsf_${name}
+		"d=$(mktemp -d) && ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/${name}.tlsf -o $d/s.tau && { head -n -1 $d/s.tau; echo \"realizable $(tail -1 $d/s.tau)\"; echo q; } | ${TAU_RUN} --benchmarks false; r=$?; rm -rf $d; exit $r"
+		"\\[gr1\\] ${word}.*%[0-9]+: ${verdict}" REQUIRES hostfs bv)
+endfunction()
+add_gr1_tlsf_test(response_assumed T REALIZABLE)
+add_gr1_tlsf_test(response_unfair F UNREALIZABLE)
+add_gr1_tlsf_test(arbiter2_assumed T REALIZABLE)
+# no Spot at all: an empty TAU_SPOT_BIN and a PATH without it
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/no-spot)
+add_repl_test(gr1-without_spot "realizable ${_arb3}"
+	"\\[gr1\\] REALIZABLE.*%[0-9]+: T"
+	ENV "TAU_SPOT_BIN=${CMAKE_CURRENT_BINARY_DIR}/no-spot" "PATH=/usr/bin:/bin" REQUIRES bv)
+# sbf: the WebAssembly pack has no bitvectors and no ltlsynt
+add_repl_test(gr1-sbf_realizable
+	"realizable (G (F (i1[t]:sbf = 1))) -> (G (F (o1[t]:sbf = 1)))" "\\[gr1\\] REALIZABLE.*%[0-9]+: T")
+add_repl_test(gr1-sbf_unrealizable
+	"realizable (G (o1[t]:sbf = 0)) && (G (F (o1[t]:sbf = 1)))" "\\[gr1\\] UNREALIZABLE.*%[0-9]+: F")
+
+# run: the strategy of the game
+add_raw_repl_test(gr1-run_grants_after_requests
+	"d=$(mktemp -d) && printf '0\\n1\\n0\\n0\\n1\\n1\\n0\\n1\\n' > $d/req.txt && printf 'i1:bv[1] := in file(\"%s\").\\no1:bv[1] := out console.\\nrun 8 steps ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))\\nquit\\n' $d/req.txt | ${TAU_RUN} --benchmarks false; r=$?; rm -rf $d; exit $r"
+	"o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0" REQUIRES hostfs bv)
+# a preference for no grant is soft: the strategy's grants stay
+add_raw_repl_test(gr1-run_output_prefer_is_soft
+	"d=$(mktemp -d) && printf '0\\n1\\n0\\n0\\n1\\n1\\n0\\n1\\n' > $d/req.txt && printf 'i1:bv[1] := in file(\"%s\").\\no1:bv[1] := out console.\\nrun 8 steps ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))\\nquit\\n' $d/req.txt | ${TAU_RUN} --benchmarks false --output-prefer o1=0; r=$?; rm -rf $d; exit $r"
+	"o1\\[2\\] := 1" REQUIRES hostfs bv)
+# the 3-client arbiter, every client requesting at every step: never two grants at one step
+add_raw_repl_test(gr1-run_arbiter_mutual_exclusion
+	"d=$(mktemp -d) && for j in 1 2 3; do printf '1\\n1\\n1\\n1\\n1\\n1\\n' > $d/i$j.txt; done && { for j in 1 2 3; do printf 'i%s:bv[1] := in file(\"%s/i%s.txt\").\\n' $j $d $j; done; for j in 1 2 3; do printf 'o%s:bv[1] := out console.\\n' $j; done; printf 'run 6 steps %s\\nquit\\n' \"${_arb3}\"; } | ${TAU_RUN} --benchmarks false | awk '/Execution step/{s++} /:=/ && $NF==1 {c[s]++} END{for(k in c) if(c[k]>1){print \"two grants\"; exit 1} print \"ok\"}'; r=$?; rm -rf $d; exit $r"
+	"ok" REQUIRES hostfs bv)
+# native verdicts are self-checked, without ltlsynt
+add_repl_test(gr1-self_check_plays_the_native_strategy "realizable ${_arb3}"
+	"\\[gr1\\] REALIZABLE.*self-check:" FAIL_REGEX "ltlsynt_calls" REQUIRES bv)

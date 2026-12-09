@@ -156,6 +156,95 @@ endif()
 # TODO (VERY_HIGH) add tests for examples command
 # TODO (VERY_HIGH) add tests for outputs command
 
+# The cases that exercise the ltlsynt route itself (its tools, caps,
+# exports and failures) keep it: a GR(1) spec would otherwise take the
+# GR(1) engine under the default gr1-route auto.
+set(TAU_REPL_LTLSYNT_ROUTE_TESTS
+	test_repl-ltl_cmd-realizable
+	test_repl-ltl_cmd-backend_failure_is_unknown
+	test_repl-ltl_cmd-no_spot_is_unknown
+	test_repl-sat-garbled_hoa_is_unknown
+	test_repl-ltl_cmd-garbage_output_is_unknown
+	test_repl-realizable-alg_d_no_verdict_is_unknown
+	test_repl-ltl_decisions-ltl_agrees_with_realizable
+	test_repl-ltl_execution-qlt_algorithm_b_trace_names_atoms
+	test_repl-ltl_execution-qlt_algorithm_a_trace_skeleton
+	test_repl-ltl_env-export_hoa
+	test_repl-ltl_env-export_dot
+	test_repl-ltl_env-witness
+	test_repl-ltl_env-witness_old_ltlsynt_says_why
+	test_repl-ltl_env-explain_old_ltlsynt_says_why
+	test_repl-ltl_env-witness_unreal_dual_says_why
+	test_repl-ltl_env-witness_slow_dual_says_why
+	test_repl-ltl_env-game_cache_follows_hoa_state_cap
+	test_repl-ltl_env-synth_algo_set_sd_realizable
+	test_repl-ltl_env-synth_algo_set_ds_realizable
+	test_repl-ltl_env-synth_algo_set_ps_realizable
+	test_repl-ltl_env-synth_algo_set_lar_realizable
+	test_repl-ltl_env-synth_algo_set_acd_realizable
+	test_repl-ltl_env-synth_algo_set_lar_old_realizable
+	test_repl-ltl_routing-ltl_trace_implication_realizable
+	test_repl-ltl_routing-witness_names_atoms
+	test_repl-ltl_routing-ltl_atoms_as_written
+	test_repl-ltl_routing-witness_atoms_as_written
+	test_repl-ltl_features-explain
+	test_repl-ltl_features-cap_does_not_reach_next_decision
+	test_repl-ltl_features-assume_guarantee_arbiter_of_five_clients_zero_spelling
+	test_repl-ltl_features-one_proposition_per_class_of_atoms
+	test_repl-ltl_size-bound_below_size_is_unknown
+	test_repl-ltl_size-wrong_default_strategy_takes_another
+	test_repl-ltl_size-wrong_strategy_everywhere_is_unknown
+	test_repl-ltl_operators-witness_keeps_input_up
+	test_repl-ltl_operators-timeout_realizable_unknown
+	test_repl-ltl_operators-timeout_unrealizable_unknown
+	test_repl-ltl_refinement-round_cap_is_unknown_then_data_game
+	test_repl-ltl_refinement-window_path_cap_is_unknown_then_data_game
+	test_repl-ltl_refinement-data_fixpoint_cap_is_unknown
+	test_repl-ltl_refinement-undecided_error_says_unknown
+	test_repl-ltl_refinement-observed_abstraction_after_a_lost_strategy
+	test_repl-ltl_refinement-ltl_traces_an_infeasible_edge
+	test_repl-ltl_refinement-ltl_prints_the_safety_formula
+	test_repl-ltl_refinement-ltl_ctl_star_explains_the_tableau_reduction
+	test_repl-ltl_refinement-ltlfilt_without_ltlf_translation_is_unknown
+	test_repl-ltl_refinement-ltlfilt_without_tautology_leaves_algorithm_b
+	test_repl-ltl_refinement-ltlfilt_line_count_mismatch_is_an_error
+	test_repl-ltl_refinement-ltl_invariant_past_its_budget_is_unknown
+	test_repl-ltl_refinement-algorithm_d_strategy_refused_falls_to_algorithm_a
+	test_repl-ltl_refinement-export_strategy_dot_without_autfilt
+	test_repl-ltl_refinement-export_strategy_file_flush_failure
+	test_repl-ltl_refinement-export_strategy_file_unwritable
+	test_repl-ltl_refinement-ltl_traces_an_edgeless_strategy_state
+	test_repl-ltl_refinement-self_check_catches_a_lying_game
+	test_repl-ltl_refinement-self_check_draws_unread_inputs
+	test_repl-ltl_data_game-widened_values_cache_and_reset
+	test_repl-ltl_data_game-combination_cap_leaves_the_codes
+	test_repl-ltl_data_game-node_cap_leaves_the_code_game
+	test_repl-ltl_data_game-formula_regions_decide
+	test_repl-ltl_data_game-fixpoint_round_cap_leaves_the_formula_game
+	test_repl-ltl_data_game-distinct_atoms_stay_distinct_letters
+	test_repl-ltl_data_game-complementary_atoms_meet_the_goal
+	test_repl-ltl_data_game-unreadable_game_streett
+	test_repl-ltl_data_game-unreadable_game_multi
+	test_repl-ltl_data_game-unreadable_game_env_start
+	test_repl-ltl_data_game-unreadable_game_foreign
+	test_repl-ltl_data_game-unreadable_game_ap_index
+	test_repl-ltl_data_game-unreadable_game_bad_label
+	test_repl-ltl_normalization-k_ary_walk_forbids_a_triple
+	test_repl-ltl_normalization-k_ary_walk_subset_cap
+	test_repl-ltl_normalization-k_ary_forbidden_pairs_spend_no_check
+	test_repl-ltl_normalization-globally_false_atom_skips_other_types
+	test_repl-realizable_cmd-data_game_bv_closed_regions_off
+	test_repl-realizable_cmd-bv_budget_products_of_steps
+	test_repl-realizable_cmd-data_game_many_props
+	test_repl-limit_effect-qlt_t3_cap_falls_back
+)
+foreach(_tau_repl_test ${TAU_REPL_LTLSYNT_ROUTE_TESTS})
+	if(TEST "${_tau_repl_test}")
+		set_property(TEST "${_tau_repl_test}" APPEND PROPERTY
+			ENVIRONMENT "TAU_GR1_ROUTE=off")
+	endif()
+endforeach()
+
 # The Spot store package's bin dir, for every REPL case defined above. CTest
 # has no per-directory environment, and these cases are registered directly
 # through add_test(), so each test's existing ENVIRONMENT is extended rather

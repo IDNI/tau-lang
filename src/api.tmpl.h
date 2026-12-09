@@ -380,6 +380,12 @@ result<void> api<node>::set_gr1_implication(const std::string& meaning) {
 }
 
 template <NodeType node>
+void api<node>::set_gr1_timeout(size_t seconds) {
+	option_change_guard<node> guard;
+	gr1_timeout_param = api_count_param(seconds);
+}
+
+template <NodeType node>
 void api<node>::set_ltl_qe_max_vars(size_t n) {
 	option_change_guard<node> guard;
 	ltl_qe_max_vars_param = n;
@@ -691,6 +697,11 @@ std::string api<node>::get_gr1_implication() {
 }
 
 template <NodeType node>
+size_t api<node>::get_gr1_timeout() {
+	return gr1_timeout_param;
+}
+
+template <NodeType node>
 size_t api<node>::get_ltl_qe_max_vars() { return ltl_qe_max_vars(); }
 
 template <NodeType node>
@@ -858,6 +869,7 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_max_refinement_rounds },
 		{ "ltl_self_check_steps", &a::set_ltl_self_check_steps,
 			&a::get_ltl_self_check_steps },
+		{ "gr1_timeout", &a::set_gr1_timeout, &a::get_gr1_timeout },
 		{ "ltl_self_check_max_game_states",
 			&a::set_ltl_self_check_max_game_states,
 			&a::get_ltl_self_check_max_game_states },
@@ -1749,7 +1761,6 @@ result<bool> api<node>::realizable(tref fm) {
 		// it through r below, same as any other error.
 		TAU_TRY(tref target, realizability_target_of(fm));
 		ltl_verdict_was_split = false;
-		gr1_verdict_was_native = false;
 		// the self-check plays the strategy of the verdict's data game
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
@@ -1766,13 +1777,7 @@ result<bool> api<node>::realizable(tref fm) {
 		auto checked = [&](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
 			if (!v) return std::move(r);
-			// the GR(1) engine has no strategy to play yet
-			if (*v && gr1_verdict_was_native)
-				r.report().count("self_check_native_skipped",
-					(size_t) 1);
-			else if (*v && ltl_self_check_steps()
-				&& !ltl_finite_semantics())
-			{
+			if (*v && ltl_self_check_steps() && !ltl_finite_semantics()) {
 				// The scope closes before any return: a report leaving
 				// with r must hold no open scope.
 				auto sc = r.open("self-check");

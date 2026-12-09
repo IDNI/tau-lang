@@ -12,13 +12,20 @@ namespace idni::tau_lang {
 
 namespace gr1_detail {
 
+// The end of the time gr1-timeout gives one game, from now.
+inline std::optional<std::chrono::steady_clock::time_point> gr1_deadline() {
+	if (!gr1_timeout_param) return std::nullopt;
+	return std::chrono::steady_clock::now()
+		+ std::chrono::seconds(gr1_timeout_param);
+}
+
 inline bool gr1_over_cap(size_t steps) {
 	return max_fixpoint_steps && steps > (size_t)max_fixpoint_steps;
 }
 
 // The closed formula of @p fm read at step @p t and before: every step from
 // @p t down to 0 quantified as a step is, all inputs then some outputs, the
-// earliest step outermost.
+// earliest step outermost, and the positions before step 0 outside them.
 template <NodeType node>
 tref close_steps(tref fm, const trefs& io_vars, int_t t) {
 	const std::set<std::pair<std::string, int_t>> none;
@@ -28,6 +35,13 @@ tref close_steps(tref fm, const trefs& io_vars, int_t t) {
 		fm = universally_quantify_input_streams<node>(fm, io_vars, t,
 			none);
 	}
+	// the positions before step 0, a frozen constant's, were chosen
+	// before the first input
+	subtree_set<node> before;
+	for (tref v : io_vars_in<node>(fm))
+		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0
+			&& before.insert(v).second)
+				fm = tree<node>::build_wff_ex(v, fm, false);
 	return fm;
 }
 
@@ -68,6 +82,11 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 		goals.push_back(g_at);
 	}
 	if (goals.empty()) goals.push_back(tau::_T());
+	trefs waits;
+	for (tref a : shape.assumptions) {
+		TAU_TRY(tref a_at, at(a));
+		waits.push_back(tau::build_wff_neg(a_at));
+	}
 	auto pre = [&](tref x) {
 		return controllable_pre<node>(x, shape.io_vars, initials,
 			time_point, mode);
@@ -76,7 +95,11 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 	auto impl = [&](tref a, tref b) {
 		return fixpoint_implies<node>(r, a, b, &undecided);
 	};
+	const auto deadline = gr1_deadline();
 	auto stopped = [&]() -> std::optional<std::string> {
+		if (deadline && std::chrono::steady_clock::now() > *deadline)
+			return "solve_gr1: the GR(1) fixpoints passed gr1-timeout ("
+				+ std::to_string(gr1_timeout_param) + " s)";
 		if (!time_budget_exhausted().empty())
 			return "the search stopped once a solver question went "
 				"unanswered";
@@ -105,31 +128,68 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 			return cap("outer");
 		TAU_TRY(tref pre_z, pre(z));
 		std::vector<std::vector<tref>> ys;
+		std::vector<std::vector<std::vector<tref>>> xs;
 		trefs zs;
 		for (size_t j = 0; j < goals.size(); ++j) {
 			TAU_TRY(tref goal, normalize_non_temp<node>(
 				tau::build_wff_and(goals[j], pre_z)));
 			tref y = tau::_F();
 			std::vector<tref> yj{ y };
+			std::vector<std::vector<tref>> xj{ {} };
 			for (;;) {
 				if (auto why = stopped())
 					return r.with_error(code::solver_error, *why);
 				if (gr1_over_cap(yj.size()))
 					return cap("middle");
 				TAU_TRY(tref pre_y, pre(y));
-				TAU_TRY(tref next, normalize_non_temp<node>(
-					tau::build_wff_and(safety,
-						tau::build_wff_or(goal, pre_y))));
+				tref reach = tau::build_wff_or(goal, pre_y);
+				tref next;
+				std::vector<tref> layer;
+				if (waits.empty()) {
+					TAU_TRY(next, normalize_non_temp<node>(
+						tau::build_wff_and(safety, reach)));
+				} else {
+					// the innermost fixpoint: wait in safety while
+					// assumption i is withheld
+					next = tau::_F();
+					for (size_t i = 0; i < waits.size(); ++i) {
+						tref x = safety;
+						for (size_t k = 1;; ++k) {
+							if (auto why = stopped())
+								return r.with_error(
+									code::solver_error,
+									*why);
+							if (gr1_over_cap(k))
+								return cap("inner");
+							TAU_TRY(tref pre_x, pre(x));
+							TAU_TRY(tref nx, normalize_non_temp<
+								node>(tau::build_wff_and(
+								safety, tau::build_wff_or(
+								reach, tau::build_wff_and(
+								waits[i], pre_x)))));
+							// the innermost fixpoint only
+							// shrinks
+							const bool fixed = impl(x, nx);
+							x = nx;
+							if (fixed || undecided) break;
+						}
+						layer.push_back(x);
+						next = tau::build_wff_or(next, x);
+					}
+					TAU_TRY(next, normalize_non_temp<node>(next));
+				}
 				// the middle fixpoint only grows
 				if (impl(next, y)) break;
 				if (undecided) continue;
 				y = next, yj.push_back(y);
+				xj.push_back(std::move(layer));
 				LOG_DEBUG << "Guarantee " << j << ", stage "
 					<< yj.size() - 1 << ": " << LOG_FM(y);
 			}
 			stages += yj.size();
 			zs.push_back(y);
 			ys.push_back(std::move(yj));
+			xs.push_back(std::move(xj));
 		}
 		TAU_TRY(tref next_z, normalize_non_temp<node>(
 			gr1_detail::conj<node>(zs)));
@@ -142,6 +202,7 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 		z = next_z;
 		if (fixed) {
 			sol.stages.y = std::move(ys);
+			sol.stages.x = std::move(xs);
 			break;
 		}
 	}
@@ -205,14 +266,16 @@ result<std::optional<std::vector<tref>>> run_regions(tref region,
 	return r.with_value(std::move(regions));
 }
 
-/** @internal @copydoc decide_gr1 @endinternal */
+/** @internal @copydoc solve_gr1_spec @endinternal */
 template <NodeType node>
-result<std::optional<bool>> decide_gr1(tref fm, int_t start_time, bool output)
+result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm, int_t start_time)
 {
 	using namespace gr1_detail;
-	result<std::optional<bool>> r;
-	if (gr1_route_param == "off") return r.with_value(std::nullopt);
-	LOG_TRACE << "decide_gr1/fm: " << LOG_FM(fm);
+	result<std::optional<gr1_game<node>>> r;
+	LOG_TRACE << "solve_gr1_spec/fm: " << LOG_FM(fm);
+	// the game reads infinite traces; LTLf keeps the ltlsynt route
+	if (ltl_finite_semantics() || ltl_finite_decision)
+		return r.with_value(std::nullopt);
 	TAU_TRY(auto shape, recognize_gr1<node>(fm));
 	if (!shape) return r.with_value(std::nullopt);
 	// the window enters the fixpoint once every clause applies and every
@@ -230,10 +293,25 @@ result<std::optional<bool>> decide_gr1(tref fm, int_t start_time, bool output)
 	if (regions) sol.prefix = std::move(*regions);
 	LOG_DEBUG << "GR(1) verdict: " << (sol.wins ? "realizable"
 		: "unrealizable");
-	if (output) LOG_INFO << (sol.wins ? "[gr1] REALIZABLE"
+	gr1_game<node> game{ std::make_shared<const gr1_solution<node>>(
+		std::move(sol)), std::move(*shape), start_time };
+	return r.with_value(std::move(game));
+}
+
+/** @internal @copydoc decide_gr1 @endinternal */
+template <NodeType node>
+result<std::optional<bool>> decide_gr1(tref fm, int_t start_time, bool output)
+{
+	result<std::optional<bool>> r;
+	if (gr1_route_param == "off") return r.with_value(std::nullopt);
+	LOG_TRACE << "decide_gr1/fm: " << LOG_FM(fm);
+	TAU_TRY(auto game, solve_gr1_spec<node>(fm, start_time));
+	if (!game) return r.with_value(std::nullopt);
+	const bool wins = game->solution->wins;
+	if (output) LOG_INFO << (wins ? "[gr1] REALIZABLE"
 		: "[gr1] UNREALIZABLE");
-	LOG_TRACE << "decide_gr1/result: " << LOG_VAL(sol.wins);
-	return r.with_value(sol.wins);
+	LOG_TRACE << "decide_gr1/result: " << LOG_VAL(wins);
+	return r.with_value(wins);
 }
 
 } // namespace idni::tau_lang

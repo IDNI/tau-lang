@@ -1069,6 +1069,29 @@ post_normalization:
 			fold_rejected(safety_failures, true);
 			return r.with_assert_check_value(std::move(i));
 		};
+		// A GR(1) shape plays the strategy of its own game; under
+		// gr1-route=auto a game it cannot solve goes to the routes below.
+		if (!witness_ltl_route && !counter_route && !disjunction_route
+			&& gr1_route_param != "off")
+		{
+			auto game = solve_gr1_spec<node>(spec, 0);
+			if (!game.has_value()) {
+				if (gr1_route_param == "native") {
+					r.merge(std::move(game));
+					return std::move(r);
+				}
+				append_rejected_candidate(r, "the GR(1) game could not "
+					"be solved", TAU_TO_STR(spec),
+					std::move(game).report());
+			} else if (game.value() && game.value()->solution->wins) {
+				LOG_DEBUG << "GR(1) game: its strategy is played";
+				auto g = std::move(*game.value());
+				r.append(std::move(game).report());
+				return play_game(std::make_shared<gr1_step_provider<node>>(
+					g.solution, std::move(g.shape), g.start),
+					std::nullopt);
+			} else r.append(std::move(game).report());
+		}
 		// ltl-compositional: the parts that share no output each play
 		// their own data-game strategy, when every part has one.
 		if ((ltl_compositional_param || ltl_run_by_parts) && !witness_ltl_route
@@ -6135,3 +6158,5 @@ std::string interpreter<node>::dump_to_str() const {
 }
 
 } // namespace idni::tau_lang
+
+#include "gr1_step_provider.h"

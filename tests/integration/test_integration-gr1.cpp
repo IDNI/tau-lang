@@ -113,6 +113,22 @@ TEST_SUITE("gr1 solve_gr1") {
 		CHECK( sol.stages.y.size() == 2 );
 	}
 
+	TEST_CASE("an assumption makes the recurrence realizable") {
+		auto sol = solved(shape_of("o1[t]:sbf = 1 -> i1[t-1]:sbf = 1",
+			{ "o1[t]:sbf = 1" }, { "i1[t]:sbf = 1" }), 1);
+		CHECK( !tau::get(sol.stages.win).equals_F() );
+		REQUIRE( sol.stages.x.size() == 1 );
+		CHECK( sol.stages.x[0].size() == sol.stages.y[0].size() );
+		for (size_t st = 1; st < sol.stages.x[0].size(); ++st)
+			CHECK( sol.stages.x[0][st].size() == 1 );
+	}
+
+	TEST_CASE("an assumption that does not help") {
+		auto sol = solved(shape_of("o1[t]:sbf = 0", { "o1[t]:sbf = 1" },
+			{ "i1[t]:sbf = 1" }), 1);
+		CHECK( tau::get(sol.stages.win).equals_F() );
+	}
+
 	TEST_CASE("the cap gives up") {
 		struct restore {
 			size_t saved = max_fixpoint_steps;
@@ -199,7 +215,30 @@ TEST_SUITE("gr1 recognize_gr1") {
 	TEST_CASE("refused shapes") {
 		CHECK( refused("F (G (o1[t]:bv[1] = 1))." ) );
 		CHECK( refused("(o1[t]:bv[1] = 1) U (i1[t]:bv[1] = 1).") );
-		CHECK( refused("(G (F (i1[t]:bv[1] = 1))) -> (G (F (o1[t]:bv[1] = 1)))."));
+		// two Streett pairs are not GR(1)
+		CHECK( refused("((G (F (i1[t]:bv[1] = 1))) -> (G (F (o1[t]:bv[1] = 1)))) "
+			"&& ((G (F (i2[t]:bv[1] = 1))) -> (G (F (o2[t]:bv[1] = 1))))."));
+	}
+
+	TEST_CASE("A -> G gets the monitors of both sides") {
+		auto s = recognized("((G (i1[t]:bv[1] = 0)) && (F (i2[t]:bv[1] = 1))) "
+			"-> (G (o1[t]:bv[1] = 1)).");
+		std::set<std::string> names;
+		for (tref m : s.monitors) names.insert(get_var_name<node_t>(m));
+		CHECK( names == std::set<std::string>{ "_gh", "_gs", "_ga0" } );
+		CHECK( s.assumptions.size() == 2 );
+		REQUIRE( s.guarantees.size() == 1 );
+		CHECK( reads_stream(s.guarantees[0], "_gs") );
+	}
+
+	TEST_CASE("the strict implication keeps the system's safety a clause") {
+		struct restore { ~restore() { gr1_implication_param = "plain"; } } keep;
+		gr1_implication_param = "strict";
+		auto s = recognized("(G (i1[t]:bv[1] = 0)) -> (G (o1[t]:bv[1] = 1)).");
+		REQUIRE( s.monitors.size() == 1 );
+		CHECK( get_var_name<node_t>(s.monitors[0]) == "_gh" );
+		CHECK( reads_stream(s.clauses[0].body, "o1") );
+		CHECK( reads_stream(s.clauses[0].body, "_gh") );
 	}
 }
 
@@ -209,7 +248,7 @@ TEST_SUITE("gr1 run_regions") {
 	// environment can set i1[0] = 1 against o1[0] = 0. A monitor clause
 	// (start 1) must not move that start.
 	TEST_CASE("decide_gr1: the always part holds from its own start") {
-		struct restore { ~restore() { gr1_route_param = "off"; } } keep;
+		struct restore { ~restore() { gr1_route_param = "auto"; } } keep;
 		gr1_route_param = "native";
 		tref fm = spec_or_fail("(G (o1[t]:bv[1] = i1[t]:bv[1] && o1[0]:bv[1] = 0)) "
 			"&& (G (F (o2[t]:bv[1] = 1))).");
@@ -221,10 +260,12 @@ TEST_SUITE("gr1 run_regions") {
 
 	TEST_CASE("decide_gr1: off and unrecognized shapes give nullopt") {
 		tref fm = spec_or_fail("G (F (o1[t]:bv[1] = 1)).");
+		gr1_route_param = "off";
 		auto off = decide_gr1<node_t>(fm, 0, false);
+		gr1_route_param = "auto";
 		REQUIRE( off.has_value() );
 		CHECK( !off.value().has_value() );
-		struct restore { ~restore() { gr1_route_param = "off"; } } keep;
+		struct restore { ~restore() { gr1_route_param = "auto"; } } keep;
 		gr1_route_param = "native";
 		auto u = decide_gr1<node_t>(spec_or_fail("F (G (o1[t]:bv[1] = 1))."), 0, false);
 		REQUIRE( u.has_value() );
@@ -232,3 +273,57 @@ TEST_SUITE("gr1 run_regions") {
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV
+
+// A window of the run over i1 and o1 (sbf) at steps 0 and 1.
+static subtree_map<node_t, tref> window_of(bool i0, bool o0, bool i1, bool o1) {
+	subtree_map<node_t, tref> m;
+	auto v = [](bool b, size_t ty) { return b ? tau::_1(ty) : tau::_0(ty); };
+	tref any = io_vars_of(spec_always_body("always (o1[t]:sbf = i1[t]:sbf)."))[0];
+	const size_t ty = tau::get(any).get_ba_type();
+	m[build_in_var_at_n<node_t>("i1", 0, ty)] = v(i0, ty);
+	m[build_out_var_at_n<node_t>("o1", 0, ty)] = v(o0, ty);
+	m[build_in_var_at_n<node_t>("i1", 1, ty)] = v(i1, ty);
+	m[build_out_var_at_n<node_t>("o1", 1, ty)] = v(o1, ty);
+	return m;
+}
+
+TEST_SUITE("gr1 strategy") {
+
+	// the GR(1) sample: grants need a request one step before, requests
+	// come infinitely often, grants are owed infinitely often
+	static gr1_shape<node_t> sample() {
+		return shape_of("o1[t]:sbf = 1 -> i1[t-1]:sbf = 1",
+			{ "o1[t]:sbf = 1" }, { "i1[t]:sbf = 1" });
+	}
+
+	TEST_CASE("a request without a grant moves toward the grant") {
+		auto s = sample();
+		auto sol = solved(s, 1);
+		auto rank = gr1_rank_of<node_t>(sol, s, 0, window_of(0, 0, 1, 0), 1);
+		REQUIRE( rank.has_value() );
+		CHECK( !rank.value().at_goal );
+		CHECK( rank.value().s >= 1 );
+		CHECK( !rank.value().i.has_value() );
+	}
+
+	TEST_CASE("no request waits for the assumption") {
+		auto s = sample();
+		auto sol = solved(s, 1);
+		auto rank = gr1_rank_of<node_t>(sol, s, 0, window_of(0, 0, 0, 0), 1);
+		REQUIRE( rank.has_value() );
+		CHECK( !rank.value().at_goal );
+		REQUIRE( rank.value().i.has_value() );
+		CHECK( *rank.value().i == 0 );
+	}
+
+	TEST_CASE("a grant meets the guarantee") {
+		auto s = sample();
+		auto sol = solved(s, 1);
+		auto rank = gr1_rank_of<node_t>(sol, s, 0, window_of(1, 0, 0, 1), 1);
+		REQUIRE( rank.has_value() );
+		CHECK( rank.value().at_goal );
+		auto target = gr1_next_target<node_t>(sol, rank.value());
+		REQUIRE( target.has_value() );
+		CHECK( target.value() == sol.stages.win );
+	}
+}

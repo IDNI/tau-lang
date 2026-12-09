@@ -117,6 +117,11 @@ struct step_provider {
 template <NodeType node>
 struct solve_step_provider;
 
+/// @brief step_provider playing the strategy of a GR(1) game; defined in
+/// gr1_step_provider.h.
+template <NodeType node>
+struct gr1_step_provider;
+
 /// @brief step_provider playing a strategy of the data game; defined in
 /// interpreter.tmpl.h.
 template <NodeType node>

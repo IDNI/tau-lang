@@ -894,6 +894,35 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	}
 
 	report rep;
+	// A GR(1) shape is shown as the game the GR(1) engine plays.
+	if (gr1_route_param != "off") {
+		auto target = tau_api::realizability_target(value);
+		if (target.has_value()) {
+			bool_carrier_scope<node> carrier(target.value());
+			auto shape = recognize_gr1<node>(target.value());
+			if (shape.has_value() && shape.value()) {
+				const auto& g = *shape.value();
+				auto list = [&](const char* title, const trefs& fs) {
+					out << title << "\n";
+					for (tref f : fs) out << "  " << tau::get(f) << "\n";
+				};
+				list("assumptions:", g.assumptions);
+				list("guarantees:", g.guarantees);
+				out << "monitors:\n";
+				for (size_t k = 1; k < g.clauses.size(); ++k)
+					out << "  " << tau::get(g.clauses[k].body)
+						<< " (from step " << g.clauses[k].start
+						<< ")\n";
+				auto s = rep.open_if(opt.print_benchmarks, "ltl");
+				auto v = with_budget<node>([&] {
+					return tau_api::realizable(value); });
+				s.close();
+				if (!v.has_value()) fail(v);
+				print_benchmarks(rep);
+				return;
+			}
+		}
+	}
 	{
 		auto s = rep.open_if(opt.print_benchmarks, "ltl");
 		// IN-R4: the synthesis backend reports "no verdict" (a slow or

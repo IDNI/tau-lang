@@ -834,11 +834,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 				"verdict", TAU_TO_STR(fm), std::move(native).report());
 		else {
 			auto v = r.merge_take(std::move(native));
-			if (!v) return r;
-			if (*v) {
-				gr1_verdict_was_native = true;
-				return r.with_value(**v);
-			}
+			if (!v) return backend_failed();
+			if (*v) return r.with_value(**v);
 		}
 	}
 

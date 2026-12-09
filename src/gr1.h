@@ -13,6 +13,7 @@
 #define __IDNI__TAU__GR1_H__
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -122,6 +123,58 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 template <NodeType node>
 result<std::optional<std::vector<tref>>> run_regions(tref region,
 	const gr1_shape<node>& shape, int_t anchor, int_t start_time);
+
+/// A solved game with the shape it was solved for.
+template <NodeType node>
+struct gr1_game {
+	std::shared_ptr<const gr1_solution<node>> solution;
+	gr1_shape<node> shape;
+	/// The step the run starts at.
+	int_t start = 0;
+};
+
+/**
+ * @brief Read @p fm as a GR(1) game and solve it from @p start_time.
+ * @return nullopt when @p fm is no GR(1) shape.
+ */
+template <NodeType node>
+result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm,
+	int_t start_time);
+
+/// The rank of a window in a solved game: what the strategy does next.
+struct gr1_rank {
+	/// The guarantee pursued.
+	size_t j = 0;
+	/// The least middle stage holding the window (0 at a goal).
+	size_t s = 0;
+	/// The innermost layer, when the window waits for assumption i.
+	std::optional<size_t> i;
+	/// The window meets g_j and can stay in the winning region.
+	bool at_goal = false;
+};
+
+/**
+ * @brief @p region, a region over the window at @p time_point, read at the
+ * window ending at @p t with the values of @p memory; with @p open_now the
+ * outputs of step @p t stay open.
+ */
+template <NodeType node>
+result<tref> gr1_region_at(tref region, const gr1_shape<node>& shape,
+	int_t time_point, int_t t, const subtree_map<node, tref>& memory, bool open_now);
+
+/**
+ * @brief The rank of the window of the run ending at @p t, for guarantee
+ * @p j; an error when the window is outside the winning region.
+ */
+template <NodeType node>
+result<gr1_rank> gr1_rank_of(const gr1_solution<node>& sol,
+	const gr1_shape<node>& shape, size_t j, const subtree_map<node, tref>& memory,
+	int_t t);
+
+/// The region the next window must enter, by @p rank.
+template <NodeType node>
+result<tref> gr1_next_target(const gr1_solution<node>& sol,
+	const gr1_rank& rank);
 
 /**
  * @brief Decide the realizability of @p fm with the GR(1) engine.

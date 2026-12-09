@@ -147,3 +147,12 @@ add_subdirectory(parser)
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
+
+# The suites that exercise the ltlsynt route itself keep it under the
+# default gr1-route auto.
+foreach(_tau_test test_ltl_aba-1 test_ltl_aba-2 test_ltl_strategy_exec)
+	if(TEST "${_tau_test}")
+		set_property(TEST "${_tau_test}" APPEND PROPERTY
+			ENVIRONMENT "TAU_GR1_ROUTE=off")
+	endif()
+endforeach()

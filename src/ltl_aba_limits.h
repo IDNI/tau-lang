@@ -369,12 +369,17 @@ inline std::string ltl_propositions_param = "hybrid";
 /// `gr1-route`: whether a GR(1)-shaped specification is decided with tau's
 /// own fixpoints. `auto` tries them first and falls back to ltlsynt on a
 /// cap, `native` never calls ltlsynt for it, `off` keeps the ltlsynt route.
-inline std::string gr1_route_param = "off";
+inline std::string gr1_route_param = "auto";
 
 /// `gr1-implication`: what `A -> G` means to the GR(1) engine. `plain` is
 /// the implication of the README; `strict` keeps the safety of G until the
 /// safety of A breaks, as GR(1) tools read it.
 inline std::string gr1_implication_param = "plain";
+
+/// `gr1-timeout`: the seconds the GR(1) fixpoints may take for one game,
+/// checked between their steps; past them gr1-route=auto falls back to
+/// ltlsynt and gr1-route=native answers UNKNOWN. 0 = unlimited.
+inline size_t gr1_timeout_param = 5;
 
 /// `phi-delta-crosscheck`: compare the closed form of Φ_Δ against the
 /// solver on matching shapes. It changes logging only, never a verdict.
@@ -756,9 +761,6 @@ inline constexpr size_t ltl_split_verdict_above = 8;
 /// and while the run that checks it plays the parts.
 inline thread_local bool ltl_verdict_was_split = false;
 inline thread_local bool ltl_run_by_parts = false;
-
-/// Set when the GR(1) engine gave the last realizability verdict.
-inline thread_local bool gr1_verdict_was_native = false;
 
 /// Set while the self-check builds the interpreter of the run it checks.
 inline thread_local bool ltl_self_check_building = false;
