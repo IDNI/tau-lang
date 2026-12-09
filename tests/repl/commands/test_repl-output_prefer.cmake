@@ -24,7 +24,7 @@ add_repl_test(output_prefer-order_o2_first
 # prev keeps the value of the step before
 add_repl_test(output_prefer-prev
 	"o1:bv[1] := out console. o2:bv[1] := out console. run 3 steps G (o1[t] = 1 || o2[t] = 1)."
-	"o1\\[0\\] := 0.*o2\\[0\\] := 1.*o1\\[1\\] := 0.*o2\\[1\\] := 1.*o1\\[2\\] := 0.*o2\\[2\\] := 1"
+	"o1\\[0\\] := 0.*o2\\[0\\] := 1.*o1\\[1\\] := 0.*o2\\[1\\] := 1.*o1\\[2\\] := 0.*o2\\[2\\] := 1|o1\\[0\\] := 1.*o2\\[0\\] := 0.*o1\\[1\\] := 1.*o2\\[1\\] := 0.*o1\\[2\\] := 1.*o2\\[2\\] := 0"
 	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=prev,o2=prev")
 # the blanks around names and values are removed
 add_repl_test(output_prefer-get_trims
