@@ -45,6 +45,46 @@ static std::string blast_normalize(const std::string& sample) {
 }
 
 //
+// fex and fall: an operation under the binder is not blasted. Its fresh
+// variable would be constrained outside the binder, where the bound variable
+// is free.
+//
+TEST_SUITE("operations under fex and fall") {
+
+	TEST_CASE("an operation that reads the bound variable is not blasted") {
+		// y + y occurs both under the binder and outside it.
+		for (std::string binder : { "fex", "fall" }) {
+			CAPTURE(binder);
+			auto fm = parse_wff_or_fail("(" + binder
+				+ " y:bv[2] (y + y)) = y:bv[2] + y");
+			REQUIRE(fm);
+			auto blasted = bv_predicate_blasting<node_t>(fm);
+			REQUIRE(blasted.has_value());
+			CHECK(blasted.value() == fm);
+		}
+	}
+
+	TEST_CASE("an operation that reads no bound variable is not blasted") {
+		for (std::string binder : { "fex", "fall" }) {
+			CAPTURE(binder);
+			auto fm = parse_wff_or_fail("(" + binder
+				+ " y:bv[2] (y & (x:bv[2] + { 1 }:bv[2])))"
+				" = x + { 1 }:bv[2]");
+			REQUIRE(fm);
+			auto blasted = bv_predicate_blasting<node_t>(fm);
+			REQUIRE(blasted.has_value());
+			CHECK(blasted.value() == fm);
+		}
+	}
+
+	TEST_CASE("an operation outside the binder is still blasted") {
+		// fex y (y & x) is x, and x = x + 1 holds for no x.
+		CHECK(blast_normalize("ex x:bv[2] ((fex y:bv[2] (y & x))"
+			" = x + { 1 }:bv[2])") == "F");
+	}
+}
+
+//
 // bvadd: augend + addend = sum (mod 2^N)
 //
 TEST_SUITE("bvadd") {
