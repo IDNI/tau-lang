@@ -3373,6 +3373,36 @@ result<typename interpreter<node>::update_plan>
 			"specification; no update was performed");
 		return r;
 	}
+	// An update that only adds outputs and reads a running input before
+	// its step, or names a time constraint, is played by the data game,
+	// which starts from the values the run played. The safety plan would
+	// start every part at the deepest lookback, and so leave even a kept
+	// part that reads only the current step unplayed at the first step.
+	auto extends_from_history = [&] {
+		bool new_output = false, past_input = false;
+		for (tref v : tau::get(update).select_top(
+			is_child<node, tau::io_var>))
+		{
+			if (tau::get(v).is_input_variable()) {
+				if (get_io_var_shift<node>(v) > 0
+					&& inputs.contains(canonize<node>(v)))
+					past_input = true;
+			} else {
+				if (outputs.contains(canonize<node>(v))) return false;
+				new_output = true;
+			}
+		}
+		return new_output && (past_input || tau::get(update).find_top(
+			is<node, tau::constraint>) != nullptr);
+	};
+	if (time_point > 0 && extends_from_history()) {
+		LOG_DEBUG << "The update adds outputs that read the run before "
+			"it: ask the data game of the revised spec";
+		auto by_game = plan_data_game_update(update);
+		r.append(std::move(by_game).report());
+		if (!by_game.has_value()) return r;
+		return r.with_assert_check_value(std::move(by_game.value()));
+	}
 	// TODO: shift spec time according to new lookback from update
 	TAU_TRY(tref shifted_update, prepare_update_at_time_point(update));
 	if (!shifted_update) return r;
