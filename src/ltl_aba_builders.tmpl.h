@@ -382,11 +382,9 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 {
 	result<bool> r;
 	// Called where a call gave no verdict: its error, already in r, says
-	// why, and this message is added only when it gave none.
+	// why.
 	auto backend_failed = [&]() -> result<bool> {
-		if (r.report().has_error()) return std::move(r);
-		return r.with_error(code::solver_error,
-			messages::unknown_realizability_no_verdict);
+		return pass_on_no_verdict(r);
 	};
 
 	// Trivially realizable: no states produced. parse_hoa refuses a
@@ -705,15 +703,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	ltl_semantics_scope semantics;
 
 	// This function is called directly by api::realizable as well as by
-	// is_tau_formula_sat, so -- like is_tau_formula_sat does for its own
-	// callers -- it brands every undecided exit UNKNOWN itself rather than
-	// leaving it to whichever caller happens to print the report.
-	// Called where a call gave no verdict: its error, already in r, says
-	// why, and this message is added only when it gave none.
+	// is_tau_formula_sat. Called where a call gave no verdict: its error,
+	// already in r, says why, and goes to every caller as it is.
 	auto backend_failed = [&]() -> result<bool> {
-		if (r.report().has_error()) return std::move(r);
-		return r.with_error(code::solver_error,
-			messages::unknown_realizability_no_verdict);
+		return pass_on_no_verdict(r);
 	};
 
 	// Backstop: a `wff_semantic_neg`, `A` or `E` that reaches
@@ -848,16 +841,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		auto sc = r.open("ltl_abstraction");
 		return r.merge_take(solve_ltl_aba<node>(fm, &partial));
 	}();
-	if (!maybe_opt) {
-		// a refused shape names its cause, which the closing line repeats
-		if (report_has_code(r.report(), code::unsupported_operation)) {
-			// the cause is an error of r, so r is a failed result
-			if (ltl_refusal_closed_by_caller) return r;
-			return r.with_error(code::solver_error,
-				messages::unknown_realizability_unsupported_shape);
-		}
-		return backend_failed();
-	}
+	// a refused shape is an error that names its cause
+	if (!maybe_opt) return backend_failed();
 	auto maybe = std::move(*maybe_opt);
 	LOG_DEBUG << "Abstraction solved, winning strategy found: "
 		<< LOG_VAL(maybe.has_value());
@@ -1587,9 +1572,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	if (has_ctl_star_operators<node>(fm)) {
 		auto reduction_r = reduce_ctl_star_deciding<node>(fm);
 		if (!reduction_r.has_value()) {
+			// the error of the reduction says why it has none
 			r.merge(std::move(reduction_r));
-			return r.with_error(code::unsupported_operation,
-				messages::unknown_ctl_star_no_reduction);
+			return pass_on_no_verdict(r);
 		}
 		auto& reduction = *reduction_r;
 		out << "CTL* reduced to LTL: "
@@ -1619,11 +1604,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		auto sat_r = decide ? decide()
 			: is_tau_formula_sat<node>(fm, 0, false);
 		if (!sat_r.has_value()) {
-			// its error says why; this message only when it gave none
+			// its error says why
 			r.merge(std::move(sat_r));
-			if (r.report().has_error()) return r;
-			return r.with_error(code::solver_error,
-				messages::unknown_realizability_no_verdict);
+			return pass_on_no_verdict(r);
 		}
 		bool sat = sat_r.value();
 		r.merge(std::move(sat_r));
@@ -1643,11 +1626,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		auto real = decide ? decide()
 			: is_ltl_aba_realizable<node>(fm, 0, false);
 		if (!real.has_value()) {
-			// its error says why; this message only when it gave none
+			// its error says why
 			r.merge(std::move(real));
-			if (r.report().has_error()) return std::move(r);
-			return r.with_error(code::solver_error,
-				messages::unknown_realizability_no_verdict);
+			return pass_on_no_verdict(r);
 		}
 		bool realizable = real.value();
 		r.merge(std::move(real));
@@ -1706,11 +1687,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 					    << "\n";
 			return verdict();
 		}
-		// its error says why; this message only when it gave none
+		// its error says why
 		r.merge(std::move(maybe_r));
-		if (r.report().has_error()) return r;
-		return r.with_error(code::solver_error,
-			messages::unknown_realizability_timed_out);
+		return pass_on_no_verdict(r);
 	}
 	maybe = std::move(maybe_r.value());
 	r.merge(std::move(maybe_r));

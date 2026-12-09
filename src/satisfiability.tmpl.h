@@ -2833,15 +2833,12 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		fm = normalize_or_keep<node>(r, fm,
 			"the CTL* formula could not be normalized");
 		auto reduction = reduce_ctl_star_to_ltl<node>(fm);
-		// a backend that gave no verdict leaves satisfiability unknown,
-		// which is not the "not implemented" case mark_undecided states
+		// a reduction that gave no verdict passes its error on, which is
+		// not the "not implemented" case mark_undecided states
 		if (!reduction.has_value()) {
+			// the error of the reduction says why
 			r.merge(std::move(reduction));
-			// the error of the reduction says why; this one only when it
-			// gave none
-			if (r.report().has_error()) return r;
-			return r.with_assert_check_error(code::solver_error,
-				messages::unknown_satisfiability_no_verdict);
+			return pass_on_no_verdict(r);
 		}
 		LOG_DEBUG << "CTL* formula reduced to LTL, sat decided on: "
 			<< LOG_FM(reduction->ltl_formula);
@@ -2899,12 +2896,9 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			"game): " << LOG_FM(fm);
 		auto realizable = is_ltl_aba_realizable<node>(fm, start_time, output);
 		if (!realizable.has_value()) {
-			// no verdict at all: the error of the decision says why, and
-			// this one is added only when it gave none
+			// no verdict at all: the error of the decision says why
 			r.merge(std::move(realizable));
-			if (r.report().has_error()) return std::move(r);
-			return r.with_assert_check_error(code::solver_error,
-				messages::unknown_satisfiability_no_verdict);
+			return pass_on_no_verdict(r);
 		}
 		// Keep the decision's report on the success path too: it carries
 		// the ltlsynt call count, which PWR-R6-01 measures.
