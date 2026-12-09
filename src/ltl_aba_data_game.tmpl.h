@@ -4002,7 +4002,11 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 			&& g.output_props == output_props
 			&& std::ranges::equal(g.atoms, atoms,
 				[](const auto& kept, const auto& asked) {
-					return kept.first->get() == asked.first
+					// without the wrappers an atom of the same game can
+					// be an operand with another right sibling
+					return (tree_wrappers() ? kept.first->get() == asked.first
+						: tree<node>::subtree_equals(kept.first->get(),
+							asked.first))
 						&& kept.second == asked.second;
 				});
 	};
