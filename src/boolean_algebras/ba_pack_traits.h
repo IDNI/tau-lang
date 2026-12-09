@@ -724,6 +724,21 @@ bool pack_type_decides_closed(size_t ba_type) {
 }
 
 /**
+ * @brief Whether the BA owning @p ba_type decides closed formulas over
+ * several of its types at once (ba_has_closed_decision_across_types), not
+ * only over one.
+ */
+template <typename Node>
+bool pack_type_decides_closed_across_types(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_closed_decision_across_types<Node, BA>)
+				return true;
+			return std::nullopt;
+		}).value_or(false);
+}
+
+/**
  * @brief The truth of the closed formula @p form over @p ba_type, decided by
  * the BA owning the type with no quantifier eliminated first; nullopt when
  * undecided or when the owner does not decide closed formulas.

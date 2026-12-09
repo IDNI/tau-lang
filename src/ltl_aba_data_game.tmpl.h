@@ -3791,17 +3791,19 @@ static void describe_strategy(data_game_strategy<node>& st,
 
 // A type of the streams the atoms read, when one owner holds the types of
 // them all and decides closed formulas over them (formula_regions::
-// closed_type). One owner, not one type: the owner decides a formula over
-// several of its types, as bv decides one over several widths, and the
-// warm-up marker of pin_written_warm_ups, a stream of the Boolean carrier
-// type, sits beside the streams of a specification that reads an earlier
-// step.
+// closed_type). Several types of one owner only when the owner says that it
+// decides a formula over several of its types at once
+// (pack_type_decides_closed_across_types), as bv does over several widths:
+// the warm-up marker of pin_written_warm_ups, a stream of the Boolean
+// carrier type, sits beside the streams of a specification that reads an
+// earlier step.
 template <NodeType node>
 static std::optional<size_t> closed_decision_type(
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
 	std::optional<size_t> tid, owner;
+	bool several = false;
 	for (auto& [atom, _] : atoms)
 		for (tref v : tau::get(atom).select_top(
 			is_child<node, tau::io_var>))
@@ -3810,21 +3812,27 @@ static std::optional<size_t> closed_decision_type(
 			const auto o = pack_owner_index<node>(t);
 			if (!o || (owner && *owner != *o)) return std::nullopt;
 			if (!tid) tid = t, owner = o;
+			else if (t != *tid) several = true;
 		}
 	if (!tid || !pack_type_decides_closed<node>(*tid)) return std::nullopt;
+	if (several && !pack_type_decides_closed_across_types<node>(*tid))
+		return std::nullopt;
 	return tid;
 }
 
 // Decides the realizability of `skeleton` over `atoms` on the data; over
 // formula regions only when `formulas` is set. With `strategy`, a won game
-// also gives the system's strategy there.
+// also gives the system's strategy there. With `needs_strategy` too, a
+// verdict that comes with no strategy is not sought: the regions that keep
+// their quantifiers, which give no moves to play, are not asked.
 template <NodeType node>
 static result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
 	const std::vector<std::pair<tref, std::string>>& atoms,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
-	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr)
+	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
+	bool needs_strategy = true)
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
@@ -3906,21 +3914,35 @@ static result<data_game_verdict> solve_data_game_once(
 	// codes the BDD cannot hold leave the game to the formulas, and those
 	// with quantifiers the normalizer leaves standing to a type whose owner
 	// decides them whole
-	std::vector<std::optional<size_t>> modes{ std::nullopt };
-	const size_t closed_seconds = ltl_closed_regions_timeout();
-	if (auto t = closed_decision_type<node>(atoms); t && closed_seconds)
-		modes.push_back(t);
-	for (auto mode : modes) {
+	for (const bool closed : { false, true }) {
 		if (wins || !formulas) break;
+		// The regions that keep quantifiers give no moves to play, so a
+		// caller that needs the strategy does not ask them.
+		if (closed && keep && needs_strategy) break;
+		const size_t closed_seconds = ltl_closed_regions_timeout();
+		if (closed && !closed_seconds) break;
+		const auto mode = closed ? closed_decision_type<node>(atoms)
+			: std::nullopt;
+		if (closed && !mode) break;
 		// The decisions of closed regions share one time budget,
 		// ltl_closed_regions_timeout(), each taking at most a quarter of
 		// it, and one that passes either fails them, and only them:
 		// nothing else reads its missing answer. A question these regions
 		// can answer at all is answered in seconds, one they cannot keeps
 		// cvc5 busy past any budget, so the quarter ends the latter early.
+		// The budget ends no later than the deadline of this game
+		// (ltl-timeout) or a budget shared by the caller.
 		std::optional<time_budget_handled> budget;
-		if (mode) budget.emplace(std::chrono::seconds(closed_seconds),
-			std::chrono::milliseconds(closed_seconds * 250));
+		if (mode) {
+			using clock = std::chrono::steady_clock;
+			clock::duration share = std::chrono::seconds(closed_seconds);
+			const auto now = clock::now();
+			for (const auto& end : { deadline, shared_deadline() })
+				if (end) share = std::min(share, *end - now);
+			if (share <= clock::duration::zero()) break;
+			budget.emplace(share, std::min<clock::duration>(share,
+				std::chrono::milliseconds(closed_seconds * 250)));
+		}
 		formula_regions<node> regions(arena, mode);
 		data_game_solver solver(regions, arena,
 			ltl_data_fixpoint_rounds(), keep, deadline);
@@ -4024,8 +4046,10 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 		return r.with_value(data_game_verdict::realizable);
 	}
 	std::shared_ptr<data_game_strategy<node>> won;
+	// The strategy of a game won here is kept for a later caller, which
+	// needs it; this call needs it only when it asks for it.
 	auto verdict = solve_data_game_once<node>(skeleton, atoms, input_props,
-		output_props, formulas, &won);
+		output_props, formulas, &won, strategy != nullptr);
 	if (strategy) *strategy = std::move(won);
 	else if (won) {
 		won_data_game<node> g{ skeleton, {}, input_props, output_props,

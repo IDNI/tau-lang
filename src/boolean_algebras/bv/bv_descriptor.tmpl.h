@@ -255,6 +255,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		if (!can_solve(form)) return std::nullopt;
 		return sat_status(form);
 	}
+	/// decide_closed reads a formula over several widths at once: each
+	/// width is a sort of its own in the bits and in cvc5.
+	static constexpr bool decides_closed_across_types = true;
 
 	/**
 	 * @brief Predicate-blast @p n; returns it unchanged unless BOTH the

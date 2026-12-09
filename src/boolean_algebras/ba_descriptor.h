@@ -272,6 +272,14 @@ concept ba_has_closed_decision = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::decide_closed(f) }
 			-> std::convertible_to<std::optional<bool>>; };
 
+/// decides_closed_across_types (a static constexpr bool, true): decide_closed
+/// also decides a closed formula whose variables and streams are of several
+/// types of the owner at once, as bv decides one over several widths. An
+/// owner without it is asked only formulas over one of its types.
+template <typename Node, typename BA>
+concept ba_has_closed_decision_across_types = ba_has_closed_decision<Node, BA>
+	&& requires { requires ba_descriptor<BA, Node>::decides_closed_across_types; };
+
 /// decide_ground decides a formula without variables, streams or temporal
 /// operators whose constants are all of the type, which normalization leaves
 /// standing when the type cannot decide its comparisons one at a time: true
