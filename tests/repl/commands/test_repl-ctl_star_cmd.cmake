@@ -62,7 +62,7 @@ add_repl_test(ctl_star-realizable_E_always_input_both_values
 # a past operator under E keeps the all-paths encoding: undecided, not F
 add_repl_test(ctl_star-realizable_E_since_undecided
 	"fragment ctl_star. realizable E ((i1[t] = 1) since (i1[t] = 0))"
-	"could not be decided" NO_FAIL_REGEX)
+	"could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
 # negative A / E are decided through their duals
 add_repl_test(ctl_star-sat_neg_A_through_dual
 	"fragment ctl_star. sat !(A (F o1[t] = 1))" ": T" REQUIRES ltlsynt)
@@ -135,13 +135,14 @@ add_raw_repl_test(ltl_cmd-no_spot_is_unknown
 add_raw_repl_test(sat-garbled_hoa_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"fragment ctl_star. sat E (F o1[t] = 1)\""
 	"the HOA strategy is not a HOA automaton"
-	FAIL_REGEX ": T|synthesis backend failed|Aborted|core dumped")
+	FAIL_REGEX ": T|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 
 # SY-R4: exit 0 with no verdict line is UNKNOWN, not UNREALIZABLE
 add_raw_repl_test(ltl_cmd-garbage_output_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
 	"ltlsynt output carried no verdict line"
-	FAIL_REGEX "UNREALIZABLE|synthesis backend failed|Aborted|core dumped")
+	FAIL_REGEX "UNREALIZABLE|synthesis backend failed|Aborted|core dumped"
+	REQUIRES shstub)
 
 # SY-R1: the Algorithm-D game path classifies backend failures too. The
 # environment prefix keeps the case on bash rather than the ENVIRONMENT
@@ -150,7 +151,7 @@ add_raw_repl_test(ltl_cmd-garbage_output_is_unknown
 add_raw_repl_test(realizable-alg_d_no_verdict_is_unknown
 	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
 	"ltlsynt --print-game-hoa produced no game"
-	FAIL_REGEX "synthesis backend failed|Aborted|core dumped" REQUIRES qlt)
+	FAIL_REGEX "synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*
 # reducer -- the A node was handed to the solver as a G spec and the run
