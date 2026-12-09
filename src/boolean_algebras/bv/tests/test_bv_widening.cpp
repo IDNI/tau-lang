@@ -744,6 +744,26 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		bv_widening = true;
 	}
 
+	// A written amount too large for size_t is a literal too. needed_width
+	// gives it no growth, so the shift runs at the atom's width, where it
+	// moves every bit out at any width the pass can choose: its value does
+	// not depend on the width, and the side gets no cast.
+	TEST_CASE("a shift by a literal past size_t is not pinned") {
+		bv_widening_scope widen;
+		tref src = parse_wff_or_fail(
+			"x:bv[65] << { 18446744073709551616 }:bv[65] <= z");
+		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
+		src = parse_wff_or_fail(
+			"(x:bv[65] << { 18446744073709551616 }:bv[65]) + y <= z");
+		tref out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		const auto& w = tree<node_t>::get(find_atom(out, tau::bf_lteq));
+		INFO("elaborated atom: " << w.to_str());
+		CHECK(w.get_ba_type() == bv_type_id<node_t>(66));
+		CHECK(tree<node_t>::get(w.child(0))[0].value.nt == tau::bf_add);
+		CHECK(widen_bv_arithmetic<node_t>(out).value_or(nullptr) == out);
+	}
+
 	// A cast the user writes is not a width the pass chose. Every leaf of
 	// these atoms is a cast to the atom's width over a narrower operand,
 	// the shape of an atom the pass has widened. But the sum of two
