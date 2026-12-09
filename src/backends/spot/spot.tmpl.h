@@ -193,9 +193,12 @@ inline std::string ltlsynt_missing_message() {
 // The ltlsynt that synthesize and synthesize_game run, when it is one tau
 // trusts with a verdict: found as spawn_capture finds it, and answering
 // the probes (ltlsynt_probes) as a correct ltlsynt does. Otherwise a
-// configuration error (`code::not_found`) naming it. The probes run once
-// per file, under a watchdog of @p timeout_sec seconds; a probe the
-// watchdog stopped judges nothing and is an error with `label::timeout`.
+// configuration error (`code::not_found`) naming it. A file that answers
+// the probes is trusted until it changes; one that fails them is probed
+// again at the next call, so a failure that passes (a library installed, a
+// short-lived fault) leaves the process no tool short. The probes run under
+// a watchdog of @p timeout_sec seconds; a probe the watchdog stopped judges
+// nothing and is an error with `label::timeout`.
 inline result<void> check_ltlsynt(int timeout_sec) {
 	result<void> r;
 	const std::string exe = spot_tool_path("ltlsynt");
@@ -211,30 +214,26 @@ inline result<void> check_ltlsynt(int timeout_sec) {
 		+ std::to_string(time_ec ? 0 : std::chrono::duration_cast<
 			std::chrono::duration<long long, std::nano>>(
 				changed.time_since_epoch()).count());
-	// the file and how it fails the probes, nullopt when it does not
+	// the files that answered the probes
 	static std::mutex lock;
-	static std::vector<std::pair<std::string, std::optional<std::string>>>
-		judged;
+	static std::set<std::string> trusted;
 	std::lock_guard guard(lock);
-	auto it = std::find_if(judged.begin(), judged.end(),
-		[&](const auto& j) { return j.first == key; });
-	if (it == judged.end()) {
-		bool timed_out = false;
-		auto failure = ltlsynt_probe_failure(exe, timeout_sec, timed_out);
-		if (timed_out)
-			return r.with_error(code::solver_error, "the ltlsynt at "
-				+ exe + " was not used: it " + *failure,
-				{{label::name, "ltlsynt"}, {label::path, exe},
-				 {label::timeout, timeout_sec}});
-		judged.emplace_back(key, std::move(failure));
-		it = std::prev(judged.end());
-	}
-	if (!it->second) return r;
-	return r.with_error(code::not_found, "configuration error: tau does "
-		"not run the ltlsynt at " + exe + ", which " + *it->second
-		+ "; set spot-bin to the folder of a patched Spot, such as the "
-		"one of the Tau package", {{label::name, "ltlsynt"},
-		{label::path, exe}});
+	if (trusted.contains(key)) return r;
+	bool timed_out = false;
+	auto failure = ltlsynt_probe_failure(exe, timeout_sec, timed_out);
+	if (timed_out)
+		return r.with_error(code::solver_error, "the ltlsynt at "
+			+ exe + " was not used: it " + *failure,
+			{{label::name, "ltlsynt"}, {label::path, exe},
+			 {label::timeout, timeout_sec}});
+	if (failure)
+		return r.with_error(code::not_found, "configuration error: tau "
+			"does not run the ltlsynt at " + exe + ", which " + *failure
+			+ "; set spot-bin to the folder of a patched Spot, such as the "
+			"one of the Tau package", {{label::name, "ltlsynt"},
+			{label::path, exe}});
+	trusted.insert(key);
+	return r;
 }
 
 // Spot allows 32 acceptance sets unless it is built with a larger
