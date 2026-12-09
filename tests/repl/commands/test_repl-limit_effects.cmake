@@ -21,6 +21,15 @@ add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
 	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"
 	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES bv)
 
+# A time point is a 32-bit integer, and step k of the search stands at the
+# time point after the fixed steps of the spec plus k. Past 2147483647 the
+# sum wrapped around to negative time points, and the search never ended;
+# it says now that it needs a time point Tau does not represent.
+add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point
+	"sat always o1[t]:bv[1] = (o1[t-5]:bv[1] ^ o1[2147483640]:bv[1])"
+	"needs time point 2147483648, past 2147483647" NO_TRACE
+	FAIL_REGEX "%1: [TF]" TIMEOUT 60 REQUIRES bv)
+
 # Definition expansion: g needs one pass per nesting level forever.
 add_repl_test(limit_effect-max_def_passes_giveup
 	"g(x) := h(g(x)). h(x) := x'. normalize g(0)"
