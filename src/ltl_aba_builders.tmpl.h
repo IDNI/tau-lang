@@ -723,12 +723,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		    "formula through is_tau_formula_sat");
 	}
 
-	// A formula whose only temporal operators are past ones holds at every
-	// step, as `run` executes it (ltl_to_safety_formula_full).
-	if (has_past_operators<node>(fm)
-		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
-		fm = always_of_bare_conjuncts<node>(fm);
-
 	// ltl-compositional: the parts sharing no output are realizable each
 	// for itself exactly when the conjunction is, since each strategy
 	// reads the same inputs and writes its own outputs. Over finite traces
@@ -998,6 +992,11 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	using tau = tree<node>;
+	// A formula whose only temporal operators are past ones holds at every
+	// step, as `run` executes it (ltl_to_safety_formula_full). Read on the
+	// formula as given: the hold below adds an always. A part of a split
+	// conjunction keeps the scope of the whole.
+	if (!ltl_compositional_part) fm = always_of_past_only<node>(fm);
 	// A constant is one value for the whole play, chosen before it. Held
 	// here, before the conjunction is split into the parts that share no
 	// output: two parts reading one constant then share its hidden output.

@@ -646,6 +646,16 @@ tref freeze_uninterpreted_constants(tref fm,
 	return out;
 }
 
+// Decide the implicit always before the synthetic invariant or a temporal
+// rewrite changes which operators are visible.
+template <NodeType node>
+tref always_of_past_only(tref fm) {
+	if (has_past_operators<node>(fm)
+		&& !tree<node>::get(fm).find_top(is_future_temporal_quantifier<node>))
+		return always_of_bare_conjuncts<node>(fm);
+	return fm;
+}
+
 // `x[t-k] = x[t-k]` on a stream x of @p fm: the literal that starts an
 // always body at step k. It is built without the hooks, which would fold
 // it. nullptr when @p fm reads fixed steps only.

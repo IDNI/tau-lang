@@ -874,7 +874,8 @@ result<interpreter<node>>
 	bool frozen_constants = false;
 	auto hold_constants = [&](tref fm) -> tref {
 		std::vector<std::pair<std::string, size_t>> frozen;
-		tref held = freeze_uninterpreted_constants<node>(fm, &frozen);
+		tref held = freeze_uninterpreted_constants<node>(
+			always_of_past_only<node>(fm), &frozen);
 		if (frozen.empty()) return fm;
 		if (!witness_ltl_route && !frozen_constants)
 			ctx_with_witnesses = ctx;
