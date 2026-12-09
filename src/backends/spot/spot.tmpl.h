@@ -530,7 +530,8 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 
 	// Under a SAT level of --simplify, Spot 2.16 prints the verdict, warns
 	// that two internal options were not used and exits 2; the verdict line
-	// required below still tells that run from a failed one.
+	// required below still tells that run from a failed one, and stderr a
+	// construction that gave up.
 	const bool sat_level = opts.simplify.find("sat") != std::string::npos;
 	auto exit_ok = [sat_level](int c) {
 		return c == 0 || c == 1 || (sat_level && c == 2);
@@ -570,6 +571,18 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	}
 
 	auto verdict = parse_verdict_line(spawned.value());
+	// under a SAT level, exit_ok accepts the exit 2 of a construction that
+	// gave up too, and only stderr tells that run
+	if (!verdict)
+		if (auto why = ltlsynt_give_up_line(file_head(err.path()));
+			!why.empty())
+		{
+			exited_without_verdict = true;
+			return r.with_error(code::unsupported_operation,
+				"ltlsynt gave up on this formula with the construction "
+				+ construction_name(opts.algo) + ": " + why,
+				{{label::value, why}});
+		}
 	if (!verdict)
 		return r.with_error(code::internal_error,
 			"internal error: the output of ltlsynt carried no verdict "
