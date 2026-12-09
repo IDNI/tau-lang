@@ -174,6 +174,25 @@ add_repl_test(ltl_features-forward_reference_bare_since_sat
 add_repl_test(ltl_features-forward_reference_bare_since_unsat
 	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (o2[1]:bv[1] = 0)"
 	": F" FAIL_REGEX "forward reference|UNKNOWN")
+# A formula without a future operator holds at every step, and a conjunct
+# of it with since or trigger is a clause of its own, which starts at its
+# own lookback: delayed, the since starts at step 1 also beside a conjunct
+# that reads o3 at t, and it still holds at every later step.
+add_repl_test(ltl_features-forward_reference_bare_since_beside_now_sat
+	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (o3[t]:bv[1] = 1)"
+	": T" FAIL_REGEX ": F|forward reference|UNKNOWN|rror")
+add_repl_test(ltl_features-forward_reference_bare_since_beside_now_unsat
+	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (o3[t]:bv[1] = 1) && (o2[1]:bv[1] = 0)"
+	": F" FAIL_REGEX ": T|forward reference|UNKNOWN|rror")
+add_repl_test(ltl_features-forward_reference_bare_since_every_step
+	"sat ((o1[t+1]:bv[1] = 0) S (o2[t+1]:bv[1] = 1)) && (o1[2]:bv[1] = 1) && (o2[2]:bv[1] = 0)"
+	": F" FAIL_REGEX ": T|forward reference|UNKNOWN|rror")
+# over finite traces the refusal names that conjunct as written
+add_repl_test(ltl_features-forward_reference_bare_since_beside_now_finite
+	"sat ((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)) && (o3[t]:bv[1] = 1)"
+	"not supported over finite traces [(]value=o1\\[t\\+1\\]:bv\\[1\\] = 1 S o2\\[t\\+1\\]:bv\\[1\\] = 1[)]"
+	FAIL_REGEX "%[0-9]+: [TF]|value=always"
+	ENV TAU_LTL_SEMANTICS=finite)
 
 # The unrealizable core keeps only what conflicts, and explain adds the
 # environment's counter-strategy for it, with the atom each prop stands for.
