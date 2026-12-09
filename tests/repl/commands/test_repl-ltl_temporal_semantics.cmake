@@ -365,6 +365,31 @@ add_repl_test(ltl_temporal-past_over_future_finite_hidden_tester
 	"%1: T[\r\n]" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|UNKNOWN"
 	REQUIRES ltlsynt bv)
+# The system's testers are tried first, and a loss of theirs decides
+# nothing: no counter-strategy of that game is shown, on stderr
+# (ltl-witness) or to `explain`, and `run`, which plays them, does not call
+# the formula unrealizable. The one shown is the exact game's; with the
+# tester hidden, its dual game, where the system sees the tester, has none.
+add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
+	"set ltl-witness on. realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|COUNTER-STRATEGY|UNKNOWN|%1: F"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_witness_of_the_exact_game
+	"set ltl-witness on. realizable G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
+	"none: ltlsynt found the dual game unrealizable" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|__past_s|UNKNOWN|%1: T"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_explain_the_exact_game
+	"explain G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
+	"no counter-strategy: ltlsynt found the dual game unrealizable" NO_TRACE
+	FAIL_REGEX "__past_s|UNKNOWN|Error"
+	REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_temporal-past_over_future_run_no_strategy
+	"not executable: no strategy was synthesised"
+	STDIN "run (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1))).\\nq\\nq\\n"
+	FAIL_REGEX "unrealizable|:= |UNKNOWN"
+	REQUIRES ltlsynt bv)
 
 # An eventuality with a lagged witness, triggered by an input. Whether the
 # environment can block the witness `o1[t] = o1[t-1]` on the trigger step
