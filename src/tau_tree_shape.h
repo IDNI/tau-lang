@@ -22,7 +22,7 @@
 /// Whether a build keeps the `wff` and `bf` nodes when the environment does
 /// not say (see tree_wrappers()).
 #ifndef TAU_TREE_WRAPPERS
-#define TAU_TREE_WRAPPERS 1
+#define TAU_TREE_WRAPPERS 0
 #endif
 
 namespace idni::tau_lang {

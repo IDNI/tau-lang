@@ -595,12 +595,13 @@ for iterating.
 - `tau_tree_shape.h` / `tau_tree_shape.tmpl.h` — the two tree shapes
 
 A formula tree has two shapes while the `wff` and `bf` nodes are being
-removed. With the wrappers (the default) every formula and every term sits
-under a `wff` or `bf` node, which is the node code passes around (its
-handle); without them (`TAU_TREE_WRAPPERS=0` in the environment, read once
-per process by `tree_wrappers()`) the operator is the handle. New code names
-no `tau::wff` / `tau::bf` node and reaches an operator through the layer, so
-that it is right in both shapes:
+removed. By default the operator of a formula or a term is the node code
+passes around (its handle). With the wrappers (`TAU_TREE_WRAPPERS=1` in the
+environment, read once per process by `tree_wrappers()`; a fallback until the
+wrappers-on path is deleted) every formula and every term sits under a `wff`
+or `bf` node, which is then the handle. New code names no `tau::wff` /
+`tau::bf` node and reaches an operator through the layer, so that it is right
+in both shapes:
 
 | Instead of | Write |
 |---|---|
@@ -619,8 +620,7 @@ An operator built and read before it is wrapped uses `tau::get_bare`, and its
 wrap `tau::finish_wff` / `finish_bf`. `wff` and `bf` stay grammar symbols and
 parse starts (`.start = tau::bf`). `scripts/ci/tree-shape-ratchet.sh` counts the
 code that still names the wrappers and must pass before a commit; the test
-presets `release-tests-nowrap` and `devel-tests-nowrap` run a suite without
-them.
+presets `release-tests-wrap` and `devel-tests-wrap` run a suite with them.
 
 ### Satisfiability & Solving (`src/satisfiability.h`, `src/solver.h`)
 

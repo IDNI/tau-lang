@@ -1970,9 +1970,9 @@
 			"configurePreset": "devel-tests"
 		},
 		{
-			"name": "devel-tests-nowrap",
+			"name": "devel-tests-wrap",
 			"configurePreset": "devel-tests",
-			"environment": { "TAU_TREE_WRAPPERS": "0" }
+			"environment": { "TAU_TREE_WRAPPERS": "1" }
 		},
 		{
 			"name": "devel-unit-tests",
@@ -2010,11 +2010,11 @@
 			}
 		},
 		{
-			"name": "release-tests-nowrap",
+			"name": "release-tests-wrap",
 			"configurePreset": "release-tests",
-			"environment": { "TAU_TREE_WRAPPERS": "0" },
+			"environment": { "TAU_TREE_WRAPPERS": "1" },
 			"output": {
-				"outputJUnitFile": "${sourceDir}/build/release/Testing/junit-nowrap.xml"
+				"outputJUnitFile": "${sourceDir}/build/release/Testing/junit-wrap.xml"
 			}
 		},
 		{

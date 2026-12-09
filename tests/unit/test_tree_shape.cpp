@@ -2,7 +2,7 @@
 
 // The tree shape layer (src/tau_tree_shape.h): every case reads the tree
 // through the layer, so the suite passes with and without the `wff` and `bf`
-// nodes; it is registered for both (TAU_TREE_WRAPPERS=0 for the second).
+// nodes; it is registered for both (TAU_TREE_WRAPPERS=1 for the second).
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
