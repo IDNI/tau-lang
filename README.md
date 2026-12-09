@@ -1306,6 +1306,12 @@ counter-strategy from the dual fixpoint, `valid` of such a shape is decided
 the same way, and `unrealizable_core` of `A -> G` keeps A whole and
 minimizes the conjuncts of G.
 
+Under `ltl-compositional`, or above 8 stream positions as in
+[Compositional synthesis](#compositional-synthesis), `A -> G` whose A reads
+no output is decided part by part: G splits into parts that share no output,
+and each part keeps all of A. The counter `gr1_compositional_parts` gives
+their number.
+
 | Option | Default | Description |
 |--------|---------|-------------|
 | `gr1-route` | `auto` | `auto`: the GR(1) engine decides first, and a cap (`max-fixpoint-steps`), `gr1-timeout` or an error falls back to `ltlsynt`. `native`: never `ltlsynt`; the same events answer UNKNOWN, and `run` plays the strategy of the game. `off`: the `ltlsynt` route. |

@@ -413,6 +413,55 @@ result<std::optional<gr1_game<node>>> solve_gr1_spec(tref fm, int_t start_time,
 	return r.with_value(std::move(game));
 }
 
+namespace gr1_detail {
+
+// A -> G with G split by output groups, each part keeping all of A, under
+// ltl-compositional or above ltl_split_verdict_above stream positions. A
+// reads no output, so the strategies of the parts, each writing its own
+// outputs, together win A -> G exactly when each wins its part. nullopt
+// when @p fm does not split or a part is undecided.
+template <NodeType node>
+result<std::optional<bool>> decide_by_parts(tref fm, int_t start_time) {
+	using tau = tree<node>;
+	result<std::optional<bool>> r;
+	if (ltl_compositional_part) return r.with_value(std::nullopt);
+	if (!ltl_compositional_param) {
+		std::set<std::string> positions;
+		for (tref v : io_vars_in<node>(fm))
+			positions.insert(tau::get(v).to_str());
+		if (positions.size() <= ltl_split_verdict_above)
+			return r.with_value(std::nullopt);
+	}
+	for (const auto& [a, g] : implications_of<node>(fm)) {
+		if (temporal_free<node>(a)) continue;
+		bool reads_output = false;
+		for (tref v : io_vars_in<node>(a))
+			if (!tau::get(v).is_input_variable()) reads_output = true;
+		if (reads_output) continue;
+		const trefs parts = ltl_output_groups<node>(g);
+		if (parts.size() < 2) continue;
+		struct part_scope {
+			~part_scope() { ltl_compositional_part = false; }
+		} restore;
+		ltl_compositional_part = true;
+		LOG_DEBUG << "A -> G split into " << parts.size()
+			<< " parts sharing no output: " << LOG_VAL(parts);
+		auto sc = r.open("gr1_compositional");
+		r.report().count("gr1_compositional_parts", parts.size());
+		for (tref part : parts) {
+			TAU_TRY(auto v, decide_gr1<node>(
+				tau::build_wff_imply(a, part), start_time, false));
+			if (!v) return r.with_value(std::nullopt);
+			// one unrealizable part decides the implication
+			if (!*v) return r.with_value(false);
+		}
+		return r.with_value(true);
+	}
+	return r.with_value(std::nullopt);
+}
+
+} // namespace gr1_detail
+
 /** @internal @copydoc decide_gr1 @endinternal */
 template <NodeType node>
 result<std::optional<bool>> decide_gr1(tref fm, int_t start_time, bool output)
@@ -420,6 +469,13 @@ result<std::optional<bool>> decide_gr1(tref fm, int_t start_time, bool output)
 	result<std::optional<bool>> r;
 	if (gr1_route_param == "off") return r.with_value(std::nullopt);
 	LOG_TRACE << "decide_gr1/fm: " << LOG_FM(fm);
+	TAU_TRY(auto split, gr1_detail::decide_by_parts<node>(fm, start_time));
+	if (split) {
+		if (output) LOG_INFO << (*split ? "[gr1] REALIZABLE"
+			: "[gr1] UNREALIZABLE");
+		LOG_TRACE << "decide_gr1/result: " << LOG_VAL(*split);
+		return r.with_value(*split);
+	}
 	TAU_TRY(auto game, solve_gr1_spec<node>(fm, start_time, true));
 	if (!game) return r.with_value(std::nullopt);
 	const bool wins = game->solution->wins;

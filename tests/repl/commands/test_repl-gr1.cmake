@@ -63,6 +63,18 @@ add_repl_test(gr1-ltl_prints_the_decomposition
 add_repl_test(gr1-uninterpreted_constant
 	"realizable (G (F (o1[t]:bv[8] = i1[t]:bv[8] + <:c>:bv[8]))) && (G (o1[t]:bv[8] = {0}:bv[8]))"
 	"\\[gr1\\] UNREALIZABLE.*%[0-9]+: F" REQUIRES bv)
+# A -> G splits G by output groups, each part keeping A
+set(_split_a "(G (F i1[t]:bv[1] = 1))")
+set(_split_g1 "(G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1))")
+add_repl_test(gr1-compositional_parts
+	"realizable ${_split_a} -> (${_split_g1} && (G (o2[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o2[t]:bv[1] = 1)))"
+	"\\[gr1\\] REALIZABLE.*gr1_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: T"
+	ENV TAU_LTL_COMPOSITIONAL=on FLAGS --gr1-route native REQUIRES bv)
+# one part owes a grant on a request the environment never has to send
+add_repl_test(gr1-compositional_unrealizable_part
+	"realizable ${_split_a} -> (${_split_g1} && (G (o2[t]:bv[1] = 1 -> i2[t-1]:bv[1] = 1)) && (G (F o2[t]:bv[1] = 1)))"
+	"\\[gr1\\] UNREALIZABLE.*gr1_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: F"
+	ENV TAU_LTL_COMPOSITIONAL=on FLAGS --gr1-route native REQUIRES bv)
 # TLSF: import, then decide the imported formula with its declarations
 function(add_gr1_tlsf_test name verdict word)
 	add_raw_repl_test(gr1-tlsf_${name}
