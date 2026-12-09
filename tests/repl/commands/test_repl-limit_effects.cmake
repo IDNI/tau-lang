@@ -11,11 +11,21 @@ include(tau_repl_pack)
 # time and memory limits bound them. An always part that reads 501 steps
 # back needs 501 unrolling steps before its fixpoint test, more than the 500
 # the former cap allowed, and the search takes them. Under a time limit the
-# same query says that the limit was reached, and gives no verdict.
+# same query says that the limit was reached, and gives no verdict. That
+# case tells the two apart only in a fast build: a Release build of the
+# former cap gave up at 0.6 s, before the limit of a second, but a slower
+# build reaches the limit first with the cap too.
 add_repl_test(limit_effect-fixpoint_search_past_500_steps
 	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
-	"%1: T" NO_TRACE FAIL_REGEX "exceeded|Error" TIMEOUT 300
-	REQUIRES bv)
+	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
+	TIMEOUT 300 REQUIRES bv)
+# The chi search has no cap either: with a sometimes part beside the same
+# always part, the search for the states that can force its flag down
+# takes 501 steps before its first fixpoint test, too.
+add_repl_test(limit_effect-chi_search_past_500_steps
+	"sat (always o1[t]:bv[1] = o1[t-501]:bv[1]) && (sometimes o1[t]:bv[1] = 1)"
+	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
+	TIMEOUT 300 REQUIRES bv)
 add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
 	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
 	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"

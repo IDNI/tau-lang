@@ -211,6 +211,13 @@ add_raw_repl_test(cli-help_lists_limit_options
 add_raw_repl_test(cli-help_has_no_temporal_step_caps
 	"${TAU_RUN} --help"
 	"time-limit" FAIL_REGEX "max-fixpoint-steps|max-flag-search-steps")
+# Nor does the command line take them.
+add_raw_repl_test(cli-max_fixpoint_steps_flag_is_unknown
+	"out=$(${TAU_RUN} --max-fixpoint-steps 5 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+	"exit=[1-9][0-9]* .*Unknown option" NO_FAIL_REGEX)
+add_raw_repl_test(cli-max_flag_search_steps_flag_is_unknown
+	"out=$(${TAU_RUN} --max-flag-search-steps 5 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+	"exit=[1-9][0-9]* .*Unknown option" NO_FAIL_REGEX)
 
 # --- every limit flag, long AND short form (2026-08-17 coverage plan) --------
 # Each row: testname|longflag|shortflag|value|get-option|expected-value.
