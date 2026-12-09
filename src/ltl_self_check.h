@@ -149,11 +149,13 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// not by a stream's. A value written in place of a stream changes the
 	// shape: with 254, 255 and 255, `o1[t] = i1[t] + i2[t]` becomes
 	// `{254} = {255} + {255}`, false, where the decision and the run read
-	// the clause as true. So with widening on, each stream stays, an
-	// equation pins it to its value, and the clause reads as the decision
-	// reads it. Without widening a value written in place reads the same,
-	// and it folds without the solver.
-	const bool pin = pack_widening_active<node>();
+	// the clause as true. So with widening on, a stream of a type with
+	// arithmetic stays, an equation pins it to its value, and the clause
+	// reads as the decision reads it. Widening reads no other type, and
+	// a pin can be wrong there: a qlt variable is a point, while the
+	// check draws an input as its type's 0 or 1, which no point equals.
+	// A value written in place reads the same as the stream otherwise.
+	const bool widening = pack_widening_active<node>();
 	subtree_map<node, tref> m;
 	trefs pins;
 	for (tref v : n.select_top(is_child<node, tau::io_var>)) {
@@ -161,9 +163,12 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 			: t - get_io_var_shift<node>(v);
 		auto it = tr.values.find({ get_var_name<node>(v), at });
 		if (at < 0 || it == tr.values.end()) return tv::open;
-		if (!pin) m[v] = tau::trim(it->second->get());
-		else pins.push_back(build_bf_eq<node>(tau::get(tau::bf, v),
-			it->second->get()));
+		tref value = it->second->get();
+		if (widening && pack_type_has_arith_ops<node>(
+				tau::get(value).get_ba_type()))
+			pins.push_back(build_bf_eq<node>(tau::get(tau::bf, v),
+				value));
+		else m[v] = tau::trim(value);
 	}
 	for (tref c : n.select_top(is<node, tau::constraint>))
 		m[c] = tau::trim(ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F());
