@@ -289,6 +289,27 @@ std::optional<std::variant<BAs...>> base_ba_dispatcher<BAs...>::pack_tau_ba(
 	return pack_tau_ba_one<node_t, BAs...>::template go<BAs...>(t);
 }
 
+/** @internal @copydoc base_ba_dispatcher::as_run_update @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::optional<std::variant<BAs...>> base_ba_dispatcher<BAs...>::as_run_update(
+	const std::variant<BAs...>& elem)
+{
+	return std::visit([](const auto& x)
+		-> std::optional<std::variant<BAs...>>
+	{
+		using BA = std::decay_t<decltype(x)>;
+		if constexpr (is_tau_ba_v<BA> && requires {
+			ba_descriptor<BA, node_t>::as_run_update(x); })
+		{
+			if (auto m = ba_descriptor<BA, node_t>::as_run_update(x))
+				return std::variant<BAs...>(std::in_place_type<BA>,
+					*m);
+		}
+		return std::nullopt;
+	}, elem);
+}
+
 /** @internal @copydoc base_ba_dispatcher::normalize @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>

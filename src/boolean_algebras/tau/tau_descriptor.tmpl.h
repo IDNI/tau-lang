@@ -40,6 +40,7 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		std::uint64_t seed = rr_hash(x.nso_rr);
 		if (x.term && x.term->get())
 			idni::hash_combine(seed, tau::get(x.term->get()).hash);
+		if (x.run_update) idni::hash_combine(seed, x.run_update);
 		return seed;
 	}
 	static constexpr bool atomless = true;
@@ -126,6 +127,15 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 
 	/// The constant embedding the formula @p t; never nullopt.
 	static std::optional<ba_t> pack(tref t) { return ba_t{t}; }
+
+	/// @p x as an update the run carries (tau_ba::run_update), when its
+	/// formula reads a step before the one it is read at; nullopt when it
+	/// reads none or is marked already.
+	static std::optional<ba_t> as_run_update(const ba_t& x) {
+		if (x.run_update || !tau_ba_detail::reads_steps_before(x))
+			return std::nullopt;
+		return ba_t(x, true);
+	}
 
 	/// @p sym unchanged: tau has no symbol simplification.
 	static tref simplify_symbol(tref sym) { return sym; }
