@@ -213,3 +213,20 @@ if(EMSCRIPTEN)
 		"configuration error: this build of tau[^\n]*cannot start other programs, so it cannot run ltlsynt"
 		NO_TRACE FAIL_REGEX "install|UNKNOWN|Aborted")
 endif()
+
+# Without Spot (_no_spot_path, above), a formula that reads no input is
+# still decided by its satisfiability. That answer does not need ltlsynt, so
+# no line says that ltlsynt is missing or that no verdict is given. A formula
+# that needs ltlsynt still ends with the configuration error.
+foreach(_case "realizable;T" "unrealizable;F")
+	list(GET _case 0 _cmd)
+	list(GET _case 1 _answer)
+	add_raw_repl_test(${_cmd}-no_spot_no_input_decided_by_sat
+		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} F o1[t] = 1\""
+		"%1[^\n]*: ${_answer}"
+		FAIL_REGEX "configuration error|no verdict is given|UNKNOWN|Aborted|core dumped")
+endforeach()
+add_raw_repl_test(realizable-no_spot_with_input_is_a_configuration_error
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
+	"configuration error:[^\n]*ltlsynt[^\n]*\n(.*\n)*configuration error: a tool the decision runs[^\n]*no verdict is given"
+	FAIL_REGEX "UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
