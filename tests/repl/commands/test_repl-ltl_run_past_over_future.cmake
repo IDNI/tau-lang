@@ -118,3 +118,24 @@ add_multiline_repl_test(ltl_run_past_over_future-update_once_always_after_step_z
 	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
 	STDIN "run 5 steps (G (u[t] = i1[t])) && (G (o1[t]:bv[1] = i2[t]:bv[1])) && (G (o4[t]:bv[1] = i3[t]:bv[1])).\\nF.\\n1\\n0\\nG((o2[t]:bv[1] = 1) || O(G(i3[t]:bv[1] = 0))).\\n0\\n0\\nF.\\n0\\n1\\nF.\\n0\\n0\\nF.\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|o2\\[[0-9]+\\] := 0|not executable|Error" REQUIRES ltlsynt bv)
+
+# `!O (G χ) || G β` at the root: `O (G χ)` is `G χ` at every step, so the
+# formula is `F !χ || G β`, which `G β` realizes. Run from step 0 with
+# i3 = 0, the run writes o23 = 1 at every step, since no step knows whether
+# i3 stays 0. Devel refuses the run as unrealizable.
+add_repl_test(ltl_run_past_over_future-not_once_always_or_always-realizable
+	"realizable !O(G(i3[t] = 0)) || G(o23[t] = 1)" ": T" NO_TRACE
+	REQUIRES ltlsynt)
+add_multiline_repl_test(ltl_run_past_over_future-not_once_always_or_always-runs
+	"o23\\[0\\] := T\n.*o23\\[1\\] := T\n.*o23\\[2\\] := T"
+	STDIN "run 3 steps !O(G(i3[t] = 0)) || G(o23[t] = 1).\\nF.\\nF.\\nF.\\nq\\n"
+	FAIL_REGEX "o23\\[[0-9]+\\] := F|not executable|unrealizable|Error"
+	REQUIRES ltlsynt)
+# The same shape as an update after step 0: its game applies `O (G χ)` =
+# `G χ`, which holds at every step, and writes o23 = 1 while i3 stays 0.
+# Devel refuses the update.
+add_multiline_repl_test(ltl_run_past_over_future-update_not_once_always_or_always
+	"o23\\[2\\] := 1\n.*o23\\[3\\] := 1\n.*o23\\[4\\] := 1"
+	STDIN "run 5 steps (G (u[t] = i1[t])) && (G (o4[t]:bv[1] = i3[t]:bv[1])).\\nF.\\n0\\n!O(G(i3[t]:bv[1] = 0)) || G(o23[t]:bv[1] = 1).\\n0\\nF.\\n0\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|o23\\[[0-9]+\\] := 0|not executable|Error"
+	REQUIRES ltlsynt bv)
