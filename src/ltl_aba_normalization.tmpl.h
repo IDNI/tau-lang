@@ -3011,7 +3011,7 @@ struct data_quantifier {
 		size_t tid = find_ba_type<node>(v);
 		auto it = two_element.find(tid);
 		if (it != two_element.end()) return it->second;
-		tref x = tau::get(tau::bf, v);
+		tref x = tau::as_bf(v);
 		// Only a decided "no third value" makes a type two-element: an
 		// undecided check, or an algebra that assumes its elements
 		// non-empty without checking, keeps its quantifiers.
@@ -3624,7 +3624,7 @@ template <NodeType node>
 static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
-	if (!t.is(tau::wff) || !t.has_child()) return fm;
+	if (!t.is_wff()) return fm;
 	const auto& op = t[0];
 	const auto nt = op.get_type();
 	bool boolean = false;
@@ -3641,7 +3641,7 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	bool changed = false;
 	for (size_t i = 0; i < op.children_size(); ++i) {
 		tref c = op.child(i);
-		tref nc = tau::get(c).is(tau::wff)
+		tref nc = tau::get(c).is_wff()
 			? rewrite_past_over_future_rec<node>(c, at_start && boolean)
 			: c;
 		if (nc != c) changed = true;
@@ -3650,7 +3650,7 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	tref out = fm;
 	if (changed) out = nt == tau::wff_conditional
 		? tau::build_wff_conditional(kids[0], kids[1], kids[2])
-		: tau::get(tau::wff, tau::get(nt, kids.data(), kids.size()));
+		: tau::as_wff(tau::get(nt, kids.data(), kids.size()));
 	const auto& oop = tau::get(out)[0];
 	if (nt == tau::wff_since || nt == tau::wff_trigger) {
 		if (!past_operands_read_future<node>(oop)) return out;
@@ -3837,7 +3837,7 @@ static result<tref> compile_since_trigger_rec(
 	if (nt == tau::wff_conditional)
 		return r.with_value(tau::build_wff_conditional(
 			new_kids[0], new_kids[1], new_kids[2]));
-	return r.with_value(tau::get(tau::wff,
+	return r.with_value(tau::as_wff(
 		tau::get(nt, new_kids.data(), new_kids.size())));
 }
 

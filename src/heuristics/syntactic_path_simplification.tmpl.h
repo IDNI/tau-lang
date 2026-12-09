@@ -91,14 +91,14 @@ tref syntactic_path_simplification_simplify_wff(tref root) {
 	// the other must follow; the debug check below catches a drift.
 	std::unordered_set<tref> done;
 	auto mark_spine = [&done](auto&& self, tref m) -> void {
-		if (!tau::get(m).is(tau::wff)) return;
+		if (!tau::get(m).is_wff()) return;
 		if (!tau::get(m)[0].is(tau::wff_and)) return;
 		if (!done.insert(m).second) return;
 		for (tref c : tau::get(m)[0].children()) self(self, c);
 	};
 	auto down = [&skip, &done, &mark_spine](tref n) {
 		// Skip intermediate nodes
-		if (!tau::get(n).is(tau::wff)) return n;
+		if (!tau::get(n).is_wff()) return n;
 		if (done.count(n)) {
 			// A marked node must yield no assumption: every conjunct
 			// of its flattening is a disjunction (the only conjuncts
@@ -196,7 +196,7 @@ tref syntactic_path_simplification_simplify_bf(tref root) {
 	tref skip = nullptr;
 	auto down = [&skip](tref n) {
 		// Skip intermediate nodes
-		if (!tau::get(n).is(tau::bf)) return n;
+		if (!tau::get(n).is_bf()) return n;
 		const tau& t_n = tau::get(n)[0];
 		// Skip or and xor
 		if (t_n.is(tau::bf_or) || t_n.is(tau::bf_xor))

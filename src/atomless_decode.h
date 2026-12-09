@@ -95,7 +95,7 @@ result<std::optional<solution<node>>> atomless_decode_coordinates(
 		if (!val) return r.with_value(std::nullopt);
 		// the solver keys its values by bf-wrapped variables
 		tref v = nullptr;
-		tref sol_key = tau::get(tau::bf, var);
+		tref sol_key = tau::as_bf(var);
 		for (const auto& [k, kv] : *val) {
 			tref k_var = tau::get(k).child_is(tau::variable)
 				? tau::get(k).first_tree().get() : k;

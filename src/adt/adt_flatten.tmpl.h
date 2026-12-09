@@ -525,7 +525,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 				for (auto& m : res.members) {
 					tref v = adt_flatten_build_flat_var<node>(
 						res.head, m.name, m.base_type, !bare);
-					new_args.push_back(tau::get(tau::ref_arg, tau::get(tau::bf, v)));
+					new_args.push_back(tau::get(tau::ref_arg, tau::as_bf(v)));
 				}
 				continue;
 			}
@@ -709,7 +709,7 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 			bool is_bound) -> tref
 	{
 		tref v = adt_flatten_build_flat_var<node>(head, name, base_type, !is_bound);
-		return tau::get(tau::bf, v);
+		return tau::as_bf(v);
 	};
 
 	if (!lc->is_partial && !rc->is_partial) {

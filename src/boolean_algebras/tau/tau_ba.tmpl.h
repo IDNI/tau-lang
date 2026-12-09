@@ -116,7 +116,7 @@ static bool reads_input(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (!t) return false;
-	if (tau::get(t).is(tau::wff)) return atom_has_any_input<node>(t)
+	if (tau::get(t).is_wff()) return atom_has_any_input<node>(t)
 		|| has_universal_parameter<BAs...>(t);
 	for (tref c : tau::get(t).select_all([](tref n) {
 		return tau::get(n).is_ba_constant(); }))
@@ -203,7 +203,7 @@ static tref element_term(const tau_ba<BAs...>& x) {
 	using tau = tree<node>;
 	if (tref t = element_term_tree(x); t) return t;
 	use_hooks_guard<node> hooks_off(false);
-	return tau::get(tau::bf, tau::get_ba_constant(
+	return tau::as_bf(tau::get_ba_constant(
 		typename node::constant(x), tau_type<node>()));
 }
 
@@ -1042,7 +1042,7 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 		return element(tau_ba_detail::element_of_expr<BAs...>(*expr));
 	};
 	auto is_tau_term = [](tref t) {
-		return t && tau::get(t).is(tau::bf)
+		return t && tau::get(t).is_bf()
 			&& is_tau_type<node>(tau::get(t).get_ba_type());
 	};
 	tau_spec<node> s;

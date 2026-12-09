@@ -298,7 +298,7 @@ result<rr<node>> get_nso_rr(io_context<node>& ctx, tref ref) {
 	const auto& t = tau::get(ref).is(tau::start) ? tau::get(ref)[0]
 						     : tau::get(ref);
 	ref = t.get();
-	if (t.is(tau::bf) || t.is(tau::ref))
+	if (t.is_bf() || t.is(tau::ref))
 		return r.with_value(rr<node>{ {}, tau::geth(ref) });
 	if (t.is(tau::rec_relation)) {
 		auto rec_only = rr<node>(get_rec_relations<node>(ctx, ref),
@@ -429,11 +429,11 @@ tref expression_paths<node>::iterator::operator*() {
 		// In order to catch chained bf_or we need to loop
 		while (check) {
 			if (term) {
-				if (!tau::get(n).is(tau::bf)) return n;
+				if (!tau::get(n).is_bf()) return n;
 				const tau& t = tau::get(n)[0];
 				check = t.is(tau::bf_or) || t.is(tau::bf_xor);
 			} else {
-				if (!tau::get(n).is(tau::wff)) return n;
+				if (!tau::get(n).is_wff()) return n;
 				check = tau::get(n)[0].is(tau::wff_or);
 			}
 			if (check) {
@@ -513,11 +513,11 @@ tref expression_paths<node>::iterator::apply(const auto& f) {
 		if (removed) return n;
 		bool check;
 		if (term) {
-			if (!tau::get(n).is(tau::bf)) return n;
+			if (!tau::get(n).is_bf()) return n;
 			const tau& t = tau::get(n)[0];
 			check = t.is(tau::bf_or) || t.is(tau::bf_xor);
 		} else {
-			if (!tau::get(n).is(tau::wff)) return n;
+			if (!tau::get(n).is_wff()) return n;
 			check = tau::get(n)[0].is(tau::wff_or);
 		}
 		if (check) {
@@ -928,7 +928,7 @@ const trefs& get_free_vars(tref n) {
 				// lookup key.
 				const tref trimmed = tau::trim_right_sibling(m);
 				const auto& bdd_u = tau_term_bdd_handle<node>::U;
-				if (auto jt = bdd_u.find(tau::get(tau::bf, trimmed));
+				if (auto jt = bdd_u.find(tau::as_bf(trimmed));
 					jt != bdd_u.end())
 					for (tref v :
 						tau_term_bdd_handle<node>::get_free_tau_vars(
@@ -1138,7 +1138,7 @@ result<bool> missing_temp_quants(tref fm) {
 		const tau& n_t = tau::get(n);
 		// A constant does not depend on time, so it needs no scope.
 		if (n_t.is(tau::wff_t)       || n_t.is(tau::wff_f) ||
-			n_t.is(tau::wff)         || n_t.is(tau::wff_or) ||
+			n_t.is_wff()         || n_t.is(tau::wff_or) ||
 			n_t.is(tau::wff_and)     || n_t.is(tau::wff_neg) ||
 			n_t.is(tau::wff_xor)     ||
 			n_t.is(tau::wff_imply)   || n_t.is(tau::wff_rimply) ||
@@ -1456,12 +1456,12 @@ static tref anchor_at_now(tref part, size_t i, bool statement) {
 	for (tref x : tau::get(part).select_top(is_child<node, tau::io_var>))
 		if (!is_io_initial<node>(x)) { v = x; break; }
 	if (!v) return part;
-	tref now = tau::get(tau::bf, delay_part<node>(v, forward_offset<node>(v)));
+	tref now = tau::as_bf(delay_part<node>(v, forward_offset<node>(v)));
 	tref lit = tau::build_bf_eq(now, now);
 	if (!statement) return tau::build_wff_and(part, lit);
 	trefs ch = tau::get(part)[0].get_children();
 	ch[i] = tau::build_wff_and(ch[i], lit);
-	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
+	return tau::as_wff(tau::get(tau::get(part)[0].value, ch));
 }
 
 // shift_forward_references on one outermost formula. The `always` clauses

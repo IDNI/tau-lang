@@ -45,7 +45,7 @@ static tref make_bv_cmp_call_from_offset(const std::string& name, tref left,
 {
 	using tau = tree<node>;
 
-	return tau::get(tau::wff, tau::get(tau::wff_ref,
+	return tau::as_wff(tau::get(tau::wff_ref,
 		tau::build_rr_ref(name, { offset }, { left, right })));
 }
 

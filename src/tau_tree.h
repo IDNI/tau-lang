@@ -763,6 +763,12 @@ struct
 		std::vector<traverser> operator()() const;
 		/** @brief Return `true` if the single value's nonterminal id equals @p nt. */
 		bool is(size_t nt) const;
+		/** @brief Return `true` if the single value is the handle of a formula (tree::is_wff). */
+		bool is_wff() const;
+		/** @brief Return `true` if the single value is the handle of a term (tree::is_bf). */
+		bool is_bf() const;
+		/** @brief Return `true` if the operator of the single value is @p nt (tree::op_is). */
+		bool op_is(size_t nt) const;
 		/** @brief Return `true` if this traverser holds no values. */
 		bool empty() const;
 		/** @brief Return the number of held values. */

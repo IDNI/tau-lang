@@ -157,7 +157,7 @@ static result<std::optional<typename tau_term_bdd<node>::ref>> bit_slice(
 			break;
 		}
 		case tau::variable: {
-			TAU_TRY(auto leaf_r, bit<node>(tau::get(tau::bf, t),
+			TAU_TRY(auto leaf_r, bit<node>(tau::as_bf(t),
 				static_cast<int_t>(i)));
 			tref leaf = tau::trim(leaf_r);
 			if (leaf && o.find(leaf) != o.end()) res = tbdd::from_bit(leaf);
@@ -322,7 +322,7 @@ static tref bdd_to_wff(typename tau_term_bdd<node>::ref x,
 	if (x == tbdd::F) return _F<node>();
 	if (const auto it = memo.find(x); it != memo.end()) return it->second;
 
-	tref v = tau::get(tau::bf, tbdd::get_var(x));
+	tref v = tau::as_bf(tbdd::get_var(x));
 	tref hw = bdd_to_wff<node>(tbdd::get_high(x), memo);
 	tref lw = bdd_to_wff<node>(tbdd::get_low(x), memo);
 
@@ -541,7 +541,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 	for (size_t i = 0; i < max_bitwidth; ++i)
 		for (const auto& [w, bw] : widths)
 			if (i < bw) {
-				TAU_TRY(auto bit_r, bit<node>(tau::get(tau::bf, w),
+				TAU_TRY(auto bit_r, bit<node>(tau::as_bf(w),
 					(int_t)i));
 				tref b = tau::trim(bit_r);
 				bit_ord.emplace(b, rank++);
@@ -933,7 +933,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 	// arithmetic term instead of the inner fresh variable.
 	auto lookup = [&changes](tref c) -> tref {
 		auto it = changes.find(tau::trim(c));
-		return it != changes.end() ? tau::get(tau::bf, it->second) : c;
+		return it != changes.end() ? tau::as_bf(it->second) : c;
 	};
 
 	// Conjoin a new constraint into the accumulated predicate. merge_take
@@ -977,7 +977,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 		switch (nt) {
 			case tau::bf_add: case tau::bf_sub: {
 				auto result = build_variable<node>(result_type_of(t));
-				auto bf_result = tau::get(tau::bf, result);
+				auto bf_result = tau::as_bf(result);
 				auto left = lookup(tau::get(t).child(0));
 				auto right = lookup(tau::get(t).child(1));
 				vars.push_back(result);
@@ -996,7 +996,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 				}
 				auto shiftand = lookup(shiftand_raw);
 				auto shifted = tau::build_variable(result_type_of(t));
-				auto bf_shifted = tau::get(tau::bf, shifted);
+				auto bf_shifted = tau::as_bf(shifted);
 				vars.push_back(shifted);
 				changes[t] = shifted;
 				conjoin((nt == tau::bf_shl)
@@ -1013,7 +1013,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 				}
 				auto factor = lookup(factor_raw);
 				auto product = tau::build_variable(result_type_of(t));
-				auto bf_product = tau::get(tau::bf, product);
+				auto bf_product = tau::as_bf(product);
 				vars.push_back(product);
 				changes[t] = product;
 				conjoin(bvmul<node>(factor, constant, bf_product, vars));
@@ -1028,7 +1028,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 				}
 				auto dividend = lookup(dividend_raw);
 				auto result = tau::build_variable(result_type_of(t));
-				auto bf_result = tau::get(tau::bf, result);
+				auto bf_result = tau::as_bf(result);
 				vars.push_back(result);
 				changes[t] = result;
 				conjoin((nt == tau::bf_mod)
@@ -1043,7 +1043,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 				// i.e. exactly the type_id computed above -- no separate
 				// lookup needed.
 				auto result = tau::build_variable(type_id);
-				auto bf_result = tau::get(tau::bf, result);
+				auto bf_result = tau::as_bf(result);
 				// Each width is checked on its own: two independent
 				// failures must not compare equal and be read as a
 				// same-size cast (f returns bool, so no TAU_TRY here).
@@ -1068,7 +1068,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 				auto left = lookup(tau::get(t).child(0));
 				auto right = lookup(tau::get(t).child(1));
 				auto result = tau::build_variable(type_id);
-				auto bf_result = tau::get(tau::bf, result);
+				auto bf_result = tau::as_bf(result);
 				vars.push_back(result);
 				changes[t] = result;
 				conjoin((nt == tau::bf_min)
@@ -1138,7 +1138,7 @@ static result<tref> keep_comparison_predicate(tref atomic) {
 
 	// If the atomic contains no blastable arithmetic, predicate is null and
 	// the (unchanged) atomic itself is the result.
-	auto wff_blasted = tau::get(tau::wff, blasted);
+	auto wff_blasted = tau::as_wff(blasted);
 	TAU_TRY(auto quantified, quantify_aux_vars<node>(vars, predicate
 		? tau::build_wff_and(predicate, wff_blasted)
 		: wff_blasted));

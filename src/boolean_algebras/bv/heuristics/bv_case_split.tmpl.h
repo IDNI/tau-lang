@@ -119,7 +119,7 @@ tref bv_case_split_quantifiers(tref formula) {
 			// substituted with them. Decline rather than capture.
 			if (is_child_quantifier<node>(x)
 				&& tau::get(tx[0].first()) == tau::get(var)) { ok = false; break; }
-			if (tx.is(tau::wff) && is_comparison(tx[0])) {
+			if (tx.is_wff() && is_comparison(tx[0])) {
 				const tau& atom = tx[0];
 				tref l = atom[0][0].get(), r = atom[1][0].get();
 				const bool lv = tau::get(l) == tau::get(var);
@@ -218,7 +218,7 @@ tref bv_case_split_quantifiers(tref formula) {
 		std::function<tref(tref)> eliminate = [&](tref body) -> tref {
 			if (!contains<node>(body, var)) return body;
 			const tau& tb = tau::get(body);
-			if (tb.is(tau::wff) && (tb.child_is(tau::wff_and) || tb.child_is(tau::wff_or))) {
+			if (tb.is_wff() && (tb.child_is(tau::wff_and) || tb.child_is(tau::wff_or))) {
 				const bool is_and = tb.child_is(tau::wff_and);
 				std::vector<tref> dep, ind;
 				// Flattened with an explicit stack: a desugared `?:` chain is
@@ -231,7 +231,7 @@ tref bv_case_split_quantifiers(tref formula) {
 					tref x = st.back(); st.pop_back();
 					if (!seen.insert(x).second) continue;
 					const tau& tx = tau::get(x);
-					if (tx.is(tau::wff) && tx.child_is(is_and ? tau::wff_and : tau::wff_or)) {
+					if (tx.is_wff() && tx.op_is(is_and ? tau::wff_and : tau::wff_or)) {
 						st.push_back(tx[0].second()); st.push_back(tx[0].first());
 						continue;
 					}

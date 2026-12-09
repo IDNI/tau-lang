@@ -219,7 +219,7 @@ static bool is_data_proposition(tref n) {
 	const auto& t = tau::get(n);
 	if (!t.has_child() || !has_io_var<node>(n)) return false;
 	if (is_aba_comparison<node>(n)) return true;
-	if (!ltl_subformula_propositions() || !t.is(tau::wff)
+	if (!ltl_subformula_propositions() || !t.is_wff()
 		|| t.child_is(tau::wff_neg) || t.child_is(tau::wff_parenthesis))
 			return false;
 	for (tref s : split_subformulas<node>)
@@ -583,7 +583,7 @@ tref freeze_uninterpreted_constants(tref fm,
 	// uconst_name (is_parameter_constant of program_set.tmpl.h)
 	auto is_constant = [](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::bf) && t.child_is(tau::variable)
+		return t.is_bf() && t.op_is(tau::variable)
 			&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
 	};
 	const trefs found = tau::get(fm).select_all(is_constant);
@@ -1179,7 +1179,7 @@ static result<std::string> skeleton_str_with_testers(
 {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	if (t.is(tau::wff)) return skeleton_wff_with_testers<node>(n, atoms, testers, c);
+	if (t.is_wff()) return skeleton_wff_with_testers<node>(n, atoms, testers, c);
 	result<std::string> r;
 	auto prop = find_prop<node>(n, atoms);
 	return r.with_value(prop.empty() ? "1" : prop); // not a data atom: true

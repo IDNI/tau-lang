@@ -25,7 +25,7 @@ static tref bit_mask_cte(size_t bit, size_t bitwidth) {
 	DBG(assert(bit < bitwidth);)
 	std::string mask(bitwidth, '0');
 	mask[bitwidth - 1 - bit] = '1';
-	return tau::get(tau::bf,
+	return tau::as_bf(
 		tau::get_ba_constant(
 			make_bitvector_value(bitwidth, mask),
 			bv_type_id<node>(bitwidth)));
@@ -50,7 +50,7 @@ template<NodeType node>
 static tref make_bit_call_from_offset(tref operand, tref offset) {
 	using tau = tree<node>;
 
-	return tau::get(tau::bf, tau::get(tau::bf_ref, tau::build_rr_ref("_bit", { offset }, { operand })));
+	return tau::as_bf(tau::get(tau::bf_ref, tau::build_rr_ref("_bit", { offset }, { operand })));
 }
 
 /**
@@ -176,7 +176,7 @@ template<NodeType node>
 static tref make_bvshift_by_one_call(bv_shift_dir dir, tref base, tref shifted) {
 	using tau = tree<node>;
 
-	return tau::get(tau::wff, tau::get(tau::wff_ref, tau::build_ref(
+	return tau::as_wff(tau::get(tau::wff_ref, tau::build_ref(
 		dir == bv_shift_dir::left ? "_bvshl_by_one" : "_bvshr_by_one",
 		{ base, shifted })));
 }
@@ -288,7 +288,7 @@ template<NodeType node>
 static tref make_is_bit_call_from_offset(tref operand, tref bit, bool one) {
 	using tau = tree<node>;
 
-	return tau::get(tau::wff, tau::get(tau::wff_ref, tau::build_rr_ref(
+	return tau::as_wff(tau::get(tau::wff_ref, tau::build_rr_ref(
 		one ? "_is_bit_one" : "_is_bit_zero", { bit }, { operand })));
 }
 
@@ -423,7 +423,7 @@ static tref make_bvshift_call(bv_shift_dir dir, tref base,
 
 	DBG( assert(is_bv_constant<node>(tau::trim(count))); )
 
-	return tau::get(tau::wff, tau::get(tau::wff_ref, tau::build_ref(
+	return tau::as_wff(tau::get(tau::wff_ref, tau::build_ref(
 		dir == bv_shift_dir::left ? "_bvshl" : "_bvshr",
 		{ base, count, shifted })));
 }
@@ -442,7 +442,7 @@ static tref make_bvshift_call(bv_shift_dir dir, tref base,
  * @code{.cpp}
  * // count=3 for a 4-bit operand: shift-out is total once count >= bitwidth
  * // for smaller widths, or a per-bit shift-by-3 correspondence otherwise
- * auto count = tau::get(tau::bf, bv_constant<node_t>(4, 3));
+ * auto count = tau::as_bf(bv_constant<node_t>(4, 3));
  * auto rule = bvshift_rule<node_t>(count, bv_shift_dir::left);
  * @endcode
  */
@@ -576,7 +576,7 @@ template<NodeType node>
 static tref make_bvcast_call(tref src, tref result) {
 	using tau = tree<node>;
 
-	return tau::get(tau::wff, tau::get(tau::wff_ref, tau::build_ref("_bvcast", { src, result })));
+	return tau::as_wff(tau::get(tau::wff_ref, tau::build_ref("_bvcast", { src, result })));
 }
 
 /**

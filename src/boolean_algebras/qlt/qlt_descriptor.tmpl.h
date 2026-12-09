@@ -186,8 +186,8 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		p.lo = qlt_endpoint{qlt_rational(0, 1), qlt_bound::CLOSED};
 		p.hi = qlt_endpoint{qlt_rational(0, 1), qlt_bound::CLOSED};
 		z.pieces.push_back(p);
-		return tau::get(tau::bf, { tau::get_ba_constant(
-			typename node_t::constant(z), ba_type) });
+		return tau::as_bf(tau::get_ba_constant(
+			typename node_t::constant(z), ba_type));
 	}
 
 	/**
@@ -199,7 +199,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	 */
 	static std::optional<std::vector<std::string>> constant_names(tref c) {
 		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		const auto& x = t.is_bf() ? t.op_tree() : t;
 		if (!x.is_ba_constant()) return std::nullopt;
 		auto v = x.get_ba_constant();
 		if (!std::holds_alternative<qlt>(v)) return std::nullopt;
@@ -223,7 +223,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	static std::optional<int> dense_order_compare(size_t, tref a, tref b) {
 		auto operand = [](tref c) -> const tau& {
 			const auto& t = tau::get(c);
-			return t.is(tau::bf) && t.has_child() ? t[0] : t;
+			return t.is_bf() ? t.op_tree() : t;
 		};
 		const auto& x = operand(a);
 		const auto& y = operand(b);
@@ -244,7 +244,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	static tref dense_order_between(size_t ba_type, tref lo, tref hi) {
 		auto point = [](tref c) -> std::optional<qlt_rational> {
 			const auto& t = tau::get(c);
-			const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+			const auto& x = t.is_bf() ? t.op_tree() : t;
 			if (!x.is_ba_constant()) return std::nullopt;
 			auto v = x.get_ba_constant();
 			if (!std::holds_alternative<qlt>(v)) return std::nullopt;
@@ -269,8 +269,8 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 		p.lo = qlt_endpoint{ v, qlt_bound::CLOSED };
 		p.hi = qlt_endpoint{ v, qlt_bound::CLOSED };
 		z.pieces.push_back(p);
-		return tau::get(tau::bf, { tau::get_ba_constant(
-			typename node_t::constant(z), ba_type) });
+		return tau::as_bf(tau::get_ba_constant(
+			typename node_t::constant(z), ba_type));
 	}
 
 	/**

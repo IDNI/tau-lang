@@ -134,7 +134,7 @@ static trefs qlt_comparisons_of(tref f) {
 	using tau = tree<node>;
 	return tau::get(f).select_top([](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::wff) && t.has_child()
+		return t.is_wff() && t.has_child()
 			&& qlt_is_comparison_op<node>(
 				qlt_positive_op<node>(t[0].value.get_nt()));
 	});

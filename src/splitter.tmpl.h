@@ -320,7 +320,7 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 						tref new_clause =
 							tau::build_wff_and(curr_clause,
 								tau::build_bf_lteq(
-									tau::get(tau::bf, v), c));
+									tau::as_bf(v), c));
 						if (tau::get(new_clause).equals_F())
 							continue;
 						tref new_fm = tau::build_wff_or(

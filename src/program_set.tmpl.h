@@ -95,7 +95,7 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 	if (!term) return r.with_error(code::invalid_argument,
 		messages::invalid_arguments);
 	const auto& t = tau::get(term);
-	if (!t.is(tau::bf) || !t.has_child())
+	if (!t.is_bf())
 		return r.with_error(code::invalid_argument,
 			"a program-set expression is a term of type tau",
 			{{label::value, truncate_for_message(t.to_str())}});
@@ -134,7 +134,7 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 		TAU_TRY(tref spec, program_set_detail::spec_of_constant<node>(
 			c.get_ba_constant()));
 		// an expression element of the tau algebra holds its term
-		if (tau::get(spec).is(tau::bf))
+		if (tau::get(spec).is_bf())
 			return program_set_of_term<node>(spec);
 		return r.with_value(expr::literal(spec));
 	}
@@ -188,7 +188,7 @@ result<tref> prepare_literal(tref spec) {
 	result<tref> r;
 	if (!spec) return r.with_error(code::invalid_argument,
 		messages::invalid_arguments);
-	if (!tau::get(spec).is(tau::wff))
+	if (!tau::get(spec).is_wff())
 		return r.with_error(code::invalid_argument,
 			"a program-set literal is a specification",
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
@@ -240,7 +240,7 @@ template <NodeType node>
 bool is_parameter_constant(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	return t.is(tau::bf) && t.child_is(tau::variable)
+	return t.is_bf() && t.op_is(tau::variable)
 		&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
 }
 
@@ -275,7 +275,7 @@ inline std::string parameter_stream_suffix(const std::string& name) {
 template <NodeType node>
 tref value_key_variable(tref key) {
 	using tau = tree<node>;
-	return tau::get(key).is(tau::bf) && tau::get(key).has_child()
+	return tau::get(key).is_bf() && tau::get(key).has_child()
 		? tau::trim(key) : key;
 }
 

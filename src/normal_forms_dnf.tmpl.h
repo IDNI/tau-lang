@@ -295,7 +295,7 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	fm = apply_all_xor_def<node>(fm);
 	// Function can only be applied to a BF
 	const auto& t = tau::get(fm);
-	DBG(assert(t.is(tau::bf));)
+	DBG(assert(t.is_bf());)
 #ifdef TAU_CACHE
 	using cache_t = std::map<std::pair<tref, bool>, tref,
 				subtree_pair_less<node, bool>>;
@@ -753,8 +753,8 @@ int_t get_ordered_overlap(const trefs& v1, const trefs& v2) {
 template <NodeType node, bool cnf>
 tref distribute_normal_forms(tref a, tref b) {
 	using tau = tree<node>;
-	if (tau::get(a).is(tau::wff)) {
-		DBG(assert(tau::get(b).is(tau::wff));)
+	if (tau::get(a).is_wff()) {
+		DBG(assert(tau::get(b).is_wff());)
 		auto clauses = [](tref n) {
 			return cnf ? get_cnf_wff_clauses<node>(n)
 				: get_dnf_wff_clauses<node>(n);
@@ -767,7 +767,7 @@ tref distribute_normal_forms(tref a, tref b) {
 					: tau::build_wff_or(res, tau::build_wff_and(c1, c2));
 		return res;
 	}
-	DBG(assert(tau::get(a).is(tau::bf) && tau::get(b).is(tau::bf));)
+	DBG(assert(tau::get(a).is_bf() && tau::get(b).is_bf());)
 	auto clauses = [](tref n) {
 		return cnf ? get_cnf_bf_clauses<node>(n)
 			: get_dnf_bf_clauses<node>(n);

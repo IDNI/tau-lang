@@ -17,7 +17,7 @@ template <NodeType node>
 void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	using tau = tree<node>;
 	if (!overflow_warnings_param || !r.has_value()) return;
-	if (!spec || !tau::get(spec).is(tau::wff)) return;
+	if (!spec || !tau::get(spec).is_wff()) return;
 	// the warnings are about the values of a run: a formula over streams
 	if (!tau::get(spec).find_top(is_child<node, tau::io_var>)) return;
 	const bool realizable_verdict = r.value();

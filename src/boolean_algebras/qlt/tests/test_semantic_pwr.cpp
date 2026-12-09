@@ -682,7 +682,7 @@ static tref atom_of(const char* s) {
 	if (!fm) return nullptr;
 	return tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::wff) && t.has_child()
+		return t.is_wff() && t.has_child()
 			&& (t[0].is(tau::bf_eq) || t[0].is(tau::bf_neq)
 				|| t[0].is(tau::bf_lt) || t[0].is(tau::bf_gt));
 	});

@@ -270,9 +270,9 @@ tref tau_term_bdd<node>::get_var(ref x) {
 	tref v = tau_term_bdd::get(x.b).value.v;
 	// If x is a leaf we need to consider inverter
 	if (leaf(x)) {
-		if (x.inv) v = tau::get(tau::bf_neg, tau::get(tau::bf, v));
+		if (x.inv) v = tau::get(tau::bf_neg, tau::as_bf(v));
 	}
-	DBG(assert(!tau::get(v).is(tau::bf)));
+	DBG(assert(!tau::get(v).is_bf()));
 	return v;
 }
 
@@ -361,7 +361,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::build_bdd_step(tref f, const order& 
 			// DBG-assert below fires (Release would fall back to
 			// treating the BDD as one opaque atom).
 			const auto& m = term_handle<node>::U;
-			auto it = m.find(tau::get(tau::bf, tau::trim_right_sibling(f)));
+			auto it = m.find(tau::as_bf(tau::trim_right_sibling(f)));
 			if (it != m.end()) {
 				return it->second.get();
 			} else {
@@ -399,7 +399,7 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and(ref x, tref y) {
 #endif
 	tref v = get_var(x);
 	if (leaf(x)) return add(tau::trim(tau::build_bf_and(
-		tau::get(tau::bf, v), tau::get(tau::bf, y))));
+		tau::as_bf(v), tau::as_bf(y))));
 	ref r = add(v, bdd_and(get_high(x), y), bdd_and(get_low(x), y));
 #ifdef TAU_CACHE
 	{ ref xc = x, yc = yr; make_canonical(xc, yc);
@@ -679,7 +679,7 @@ tref tau_term_bdd<node>::to_tau_term(ref x, size_t term_type,
 
 	if (const auto it = memo.find(x); it != memo.end()) return it->second;
 
-	tref v = tau::get(tau::bf, get_var(x));
+	tref v = tau::as_bf(get_var(x));
 	ref h = get_high(x);
 	ref l = get_low(x);
 
@@ -942,7 +942,7 @@ tref tau_term_bdd_handle<node>::convert_to_tau_node(term_handle handle, size_t t
 	using tau = tree<node>;
 
 	static size_t bdd_id = 0;
-	tref tau_node = tau::get_typed(tau::bf, tau::get_typed(tau::BDD_ID,
+	tref tau_node = tau::as_bf(tau::get_typed(tau::BDD_ID,
 		tau::get_num(bdd_id), term_type), term_type);
 	// Increment id for unique node creation
 	++bdd_id;
@@ -1064,7 +1064,7 @@ tref tau_term_bdd_handle<node>::substitute(tref formula, tref var,
 	term_handle with, const order& o) {
 	using tau = tree<node>;
 	auto subst = [&](tref n) -> tref {
-		if (!tau::get(n).is(tau::bf)) return n;
+		if (!tau::get(n).is_bf()) return n;
 		auto it = U.find(n);
 		if (it == U.end()) return n;
 		term_handle result = it->second.bdd_compose(var, with, o);
@@ -1111,7 +1111,7 @@ void tau_term_bdd_handle<node>::get_free_tau_vars_impl(
 		}
 		const auto& bn = bintree<tau_bdd_node<node>>::get(t);
 		const trefs& v_fvs = get_free_vars<node>(
-			tau::get(tau::bf, bn.value.v));
+			tau::as_bf(bn.value.v));
 		merged.insert(v_fvs.begin(), v_fvs.end());
 		stack.push_back(bn.l);
 		stack.push_back(bn.r);

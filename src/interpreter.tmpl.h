@@ -733,7 +733,7 @@ static bool reads_fixed_step_in_temporal_part(tref fm) {
 	using tau = tree<node>;
 	auto temporal = [](tref n) {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return false;
+		if (!t.is_wff()) return false;
 		const auto nt = t[0].value.nt;
 		return nt == tau::wff_always || nt == tau::wff_sometimes
 			|| nt == tau::wff_until || nt == tau::wff_release
@@ -794,7 +794,7 @@ result<interpreter<node>>
 	// run plays its compiled specification, whose hidden prediction and
 	// selector outputs are registered like the CTL* witnesses below and
 	// never printed (is_excluded_output).
-	if (tau::get(spec).is(tau::bf)) {
+	if (tau::get(spec).is_bf()) {
 		TAU_TRY(auto expr, program_set_of_term<node>(spec));
 		TAU_TRY(auto compiled, compile_program_set<node>(expr));
 		LOG_DEBUG << "Program-set expression compiled for the run: "
@@ -1535,11 +1535,11 @@ result<tref> propagate_step_definitions(tref part_at_t,
 		while (!st.empty()) {
 			tref x = st.back(); st.pop_back();
 			const tau& tx = tau::get(x);
-			if (tx.is(tau::wff) && tx.child_is(tau::wff_and)) {
+			if (tx.is_wff() && tx.op_is(tau::wff_and)) {
 				st.push_back(tx[0].first()); st.push_back(tx[0].second());
 				continue;
 			}
-			if (!(tx.is(tau::wff) && tx.child_is(tau::bf_eq))) continue;
+			if (!(tx.is_wff() && tx.op_is(tau::bf_eq))) continue;
 			const tau& atom = tx[0];
 			tref lbf = atom[0].get(), rbf = atom[1].get();
 			const bool lc = tau::get(lbf)[0].is_ba_constant();
@@ -1609,7 +1609,7 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 				value = build_bf_ba_constant<node>(cnst->first, tid);
 			}
 			if (value) atoms.push_back(
-				build_bf_eq<node>(tau::get(tau::bf, v), value));
+				build_bf_eq<node>(tau::as_bf(v), value));
 		}
 	return r.with_value(std::move(atoms));
 }
@@ -1890,7 +1890,7 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 			}
 			for (tref c : candidates) {
 				auto n = normalize_non_temp<node>(rewriter::replace<node>(
-					all, tau::get(tau::bf, var), c));
+					all, tau::as_bf(var), c));
 				if (n.has_value()) {
 					bool is_t = n.value()
 						&& tau::get(n.value()).equals_T();
@@ -1923,7 +1923,7 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 		}
 		if (!value && point) value = pack_zero_constant<node>(tid);
 		if (!value) value = build_bf_f_type<node>(tid);
-		sol.emplace(tau::get(tau::bf, var), value);
+		sol.emplace(tau::as_bf(var), value);
 	}
 	auto n = normalize_non_temp<node>(rewriter::replace<node>(fm, sol));
 	bool is_t = n.has_value() && n.value()
@@ -2270,7 +2270,7 @@ template <NodeType node>
 static result<tref> canonicalize_committed_value(tref value) {
 	using tau = tree<node>;
 	result<tref> r;
-	if (!tau::get(value).is(tau::bf)) return r.with_value(value);
+	if (!tau::get(value).is_bf()) return r.with_value(value);
 	tref inner = tau::trim(value);
 	if (!tau::get(inner).is_ba_constant()) return r.with_value(value);
 	if (!is_tau_type<node>(tau::get(inner).get_ba_type())) return r.with_value(value);
@@ -2406,7 +2406,7 @@ interpreter<node>::step(const assignment<node>& values)
 		TAU_TRY(tref value, canonicalize_committed_value<node>(raw_value));
 		// Check if we are dealing with a stream variable
 		if (tt(var) | tau::variable | tau::io_var) {
-			assert(tau::get(value).is(tau::bf));
+			assert(tau::get(value).is_bf());
 			// a negative time is a lookback coordinate before the run
 			// started: not a value any step produced
 			if (const int_t vt = get_io_time_point<node>(tau::trim(var));
@@ -3102,7 +3102,7 @@ bool interpreter<node>::is_memory_access_valid(const auto& io_vars) const
 	for (tref io_var : io_vars) {
 		if (is_io_initial<node>(io_var) &&
 			get_io_time_point<node>(io_var) < time_point) {
-			const auto& v = tau::get(tau::bf, io_var);
+			const auto& v = tau::as_bf(io_var);
 			if (!memory.contains(v)) return false;
 		}
 	}
@@ -4110,7 +4110,7 @@ result<typename interpreter<node>::update_plan>
 		// running spec's own constants are held streams already.
 		if (tau::get(alt).find_top([](tref n) {
 			const auto& t = tau::get(n);
-			return t.is(tau::bf) && t.child_is(tau::variable)
+			return t.is_bf() && t.op_is(tau::variable)
 				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
 		{
 			undecided = true;
@@ -4517,7 +4517,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	auto has_nested_temporal = [](tref f) {
 		return tree<node>::get(f).find_top([](tref m) {
 			const auto& t = tree<node>::get(m);
-			if (!t.is(tree<node>::wff) || !t.has_child())
+			if (!t.is_wff())
 				return false;
 			const auto nt = t[0].value.nt;
 			return nt == tree<node>::wff_until
@@ -5147,7 +5147,7 @@ result<void> interpreter<node>::seed_aux_lookback_bits(
 		// seeds with zeros.
 		TAU_TRY(tref mem_key_var, transform_io_var<node>(
 			it->second, formula_time_point));
-		tref mem_key = tau::get(tau::bf, {mem_key_var});
+		tref mem_key = tau::as_bf(mem_key_var);
 		memory.emplace(mem_key, bit ? bv_one_val : bv_zero_val);
 	}
 	return r.with_assert_check_value();
@@ -5831,7 +5831,7 @@ void warn_if_update_dropped(interpreter<node>& i,
 		&& !tau::get(it->second).equals_0())
 		return; // the update fired; nothing was dropped
 	for (const auto& [var, val] : i.memory) {
-		if (!tau::get(var).is(tau::bf)) continue;
+		if (!tau::get(var).is_bf()) continue;
 		tref v = tau::trim(var);
 		const tau& tv = tau::get(v);
 		if (!tv.is(tau::variable) || !tv.child_is(tau::io_var)

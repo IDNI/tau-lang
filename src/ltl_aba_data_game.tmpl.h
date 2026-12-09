@@ -760,7 +760,7 @@ template <NodeType node>
 static size_t order_point(const code_window& w, tref operand) {
 	using tau = tree<node>;
 	const auto& b = tau::get(operand);
-	if (!b.is(tau::bf) || b.children_size() != 1) return SIZE_MAX;
+	if (!b.is_bf() || b.children_size() != 1) return SIZE_MAX;
 	if (is_child<node, tau::io_var>(b.first())) {
 		tref v = b.first();
 		auto it = w.index.find(get_var_name<node>(v));
@@ -896,7 +896,7 @@ static std::optional<code_window> make_code_window(
 				tref x = op.child(i);
 				if (order_point<node>(w, x) != SIZE_MAX) continue;
 				const auto& b = tau::get(x);
-				if (!b.is(tau::bf) || b.children_size() != 1
+				if (!b.is_bf() || b.children_size() != 1
 					|| !tau::get(b.first()).is_ba_constant()
 					|| !pack_dense_order_compare<node>(tid, x, x))
 						return fail();
@@ -1288,7 +1288,7 @@ struct code_regions {
 	// BDD.
 	std::optional<bits> blast(tref term, size_t tid, size_t n) {
 		const auto& b = tau::get(term);
-		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
+		if (!b.is_bf() || b.children_size() != 1) return std::nullopt;
 		if (is_child<node, tau::io_var>(b.first())) {
 			tref v = b.first();
 			auto it = w.index.find(get_var_name<node>(v));

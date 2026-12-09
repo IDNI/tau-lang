@@ -681,7 +681,7 @@ trefs repl_evaluator<BAs...>::subformulas(tref fm) const {
 	trefs found;
 	auto collect = [&found](tref n) {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) && !t.is(tau::bf)) return true;
+		if (!t.is_wff() && !t.is_bf()) return true;
 		// without its right sibling, an equal subtree is the same tref
 		tref sub = tau::trim_right_sibling(n);
 		if (std::ranges::find(found, sub) == found.end())
@@ -861,7 +861,7 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 
 	// A term of type tau is explained through its compiled expression: the
 	// hidden streams first, so the trace below can be read.
-	if (tau::get(value).is(tau::bf)
+	if (tau::get(value).is_bf()
 		&& is_tau_type<node>(tau::get(value).get_ba_type()))
 	{
 		auto compiled = tau_api::program_set_compile(value);

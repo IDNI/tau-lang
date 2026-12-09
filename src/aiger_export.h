@@ -74,7 +74,7 @@ result<std::string> bit_term(tref n, bits& b) {
 		TAU_TRY(auto c, sub(1));
 		return r.with_value("(" + a + " " + op + " " + c + ")");
 	};
-	if (t.is(tau::bf) && t.has_child()) {
+	if (t.is_bf() && t.has_child()) {
 		switch (t[0].get_type()) {
 		case tau::bf_t: return r.with_value("1");
 		case tau::bf_f: return r.with_value("0");

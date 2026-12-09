@@ -392,9 +392,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		DBG(assert(width.has_value());)
 		if (!width.has_value()) return nullptr;
 		if (!bitvector_value_fits(width.value(), value)) return nullptr;
-		return tau::get(tau::bf, { tau::get_ba_constant(
+		return tau::as_bf(tau::get_ba_constant(
 			make_bitvector_value(width.value(), value),
-			ba_type) });
+			ba_type));
 	}
 
 	/**
@@ -412,7 +412,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	/** @brief The unsigned integer the bv constant @p c holds. */
 	static std::optional<uint64_t> modular_value(size_t ba_type, tref c) {
 		const auto& t = tau::get(c);
-		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		const auto& x = t.is_bf() ? t.op_tree() : t;
 		const size_t n = modular_width(ba_type);
 		if (!n || n > 64) return std::nullopt;
 		if (x.is(tau::bf_f)) return uint64_t{0};
@@ -438,9 +438,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		auto width = get_bv_size<node_t>(get_ba_type_tree<node_t>(ba_type));
 		DBG(assert(width.has_value());)
 		if (!width.has_value()) return nullptr;
-		return tau::get(tau::bf, { tau::get_ba_constant(
+		return tau::as_bf(tau::get_ba_constant(
 			make_bitvector_bottom_elem(width.value()),
-			ba_type) });
+			ba_type));
 	}
 
 	/** @brief A bitvector witness for @p var, spelled for generated C++. */

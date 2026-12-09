@@ -97,7 +97,7 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 		const auto& t = tau::get(n);
 		if (t.equals_T()) return;
 		if (t.equals_F()) { acc = qlt::bottom(); return; }
-		if (!t.is(tau::wff)) { undetermined = true; return; }
+		if (!t.is_wff()) { undetermined = true; return; }
 		if (!t.has_child()) return;
 		size_t op = t[0].value.get_nt();
 		if (op == tau::wff_and) {
@@ -126,7 +126,7 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 			// The side holding var must be var itself: a compound such
 			// as `x & {3}` is no bound on x.
 			const auto& var_side = tau::get(var_in_lhs ? lhs_t : rhs_t);
-			if (!var_side.is(tau::bf) || !var_side.has_child()
+			if (!var_side.is_bf()
 				|| tau::get(var_side.first()) != tau::get(var)) {
 				undetermined = true; return;
 			}
@@ -231,7 +231,7 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 		if (op == tau::wff_neg) {
 			tref inner = t[0].first();
 			const auto& ti = tau::get(inner);
-			if (!ti.is(tau::wff) || !ti.has_child()) {
+			if (!ti.is_wff()) {
 				undetermined = true; return;
 			}
 			const size_t iop = qlt_positive_op<node>(ti[0].value.get_nt());
@@ -553,7 +553,7 @@ public:
 		const auto& t = tau::get(fm);
 		if (t.equals_T()) return true;
 		if (t.equals_F()) return false;
-		if (!t.is(tau::wff) || !t.has_child()) return std::nullopt;
+		if (!t.is_wff()) return std::nullopt;
 		const auto& c = t[0];
 		const auto op = c.value.nt;
 		if (op == tau::wff_neg) {
@@ -746,7 +746,7 @@ private:
 	// shape not read or an inexact result.
 	std::optional<qlt> term(tref n) const {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
+		if (!t.is_bf()) return std::nullopt;
 		const auto& c = t[0];
 		if (c.is(tau::bf_t)) return qlt::top();
 		if (c.is(tau::bf_f)) return qlt::bottom();
@@ -782,7 +782,7 @@ private:
 	// the typed 0 and 1 they equal.
 	std::optional<qlt_order_side> operand(tref n) const {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
+		if (!t.is_bf()) return std::nullopt;
 		const auto& c = t[0];
 		if (c.is(tau::variable)) {
 			auto v = value_of(t.first());
@@ -828,12 +828,12 @@ static tref qlt_point_meets(tref body) {
 	// (the variable's bf, complemented) of a bare or complemented variable
 	auto operand = [](tref n) -> std::optional<std::pair<tref, bool>> {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
+		if (!t.is_bf()) return std::nullopt;
 		bool neg = false;
 		tref v = n;
 		if (t[0].is(tau::bf_neg)) neg = true, v = t[0].first();
 		const auto& vt = tau::get(v);
-		if (!vt.is(tau::bf) || !vt.child_is(tau::variable)
+		if (!vt.is_bf() || !vt.child_is(tau::variable)
 			|| !qlt_point_eval<node>::is_point_var(vt.first()))
 			return std::nullopt;
 		return std::pair{ v, neg };
@@ -841,7 +841,7 @@ static tref qlt_point_meets(tref body) {
 	subtree_map<node, tref> changes;
 	for (tref a : tau::get(body).select_all([](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::wff) && t.has_child()
+		return t.is_wff() && t.has_child()
 			&& (t[0].is(tau::bf_eq) || t[0].is(tau::bf_neq)); }))
 	{
 		const auto& at = tau::get(a)[0];
@@ -949,10 +949,10 @@ static tref qlt_cells_residual(tref var, tref body) {
 	for (const auto& p : *sat) values = values | qlt{ { p } };
 	if (values.inexact) return nullptr;
 	if (values.is_full()) return tau::_T();
-	tref cst = tau::get(tau::bf, { tau::get_ba_constant(
-		typename tau::constant(values), tau::get(y).get_ba_type()) });
+	tref cst = tau::as_bf(tau::get_ba_constant(
+		typename tau::constant(values), tau::get(y).get_ba_type()));
 	return tau::build_bf_neq_0(tau::build_bf_and(cst,
-		tau::get(tau::bf, y)));
+		tau::as_bf(y)));
 }
 
 // The truth of the comparison op between two terms without variables that
@@ -1027,13 +1027,13 @@ static bool qlt_only_excludes(tref var, tref body) {
 	std::function<bool(tref)> check = [&](tref n) {
 		const auto& t = tau::get(n);
 		if (t.equals_T()) return true;
-		if (!t.is(tau::wff) || !t.has_child()) return false;
+		if (!t.is_wff()) return false;
 		if (t[0].is(tau::wff_and))
 			return check(t[0].first()) && check(t[0].second());
 		const tree<node>* at = &t[0];
 		if (t[0].is(tau::wff_neg)) {
 			const auto& ti = tau::get(t[0].first());
-			if (!ti.is(tau::wff) || !ti.has_child()
+			if (!ti.is_wff()
 				|| !ti[0].is(tau::bf_eq)) return false;
 			at = &ti[0];
 		} else if (!t[0].is(tau::bf_neq)) return false;
@@ -1105,7 +1105,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	std::vector<std::pair<tref, bool>> lower, upper; // (term, strict)
 	auto is_bare_var = [&](tref side) {
 		const auto& st = tau::get(side);
-		return st.is(tau::bf) && st.has_child()
+		return st.is_bf() && st.has_child()
 			&& tau::get(st.first()) == tau::get(var);
 	};
 	auto is_sentinel = [](tref side) {
@@ -1115,7 +1115,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	// A term denoting a point: a variable or a single-point constant.
 	auto is_point = [](tref term) {
 		const auto& t = tau::get(term);
-		if (!t.is(tau::bf) || !t.has_child()) return false;
+		if (!t.is_bf()) return false;
 		if (t[0].is(tau::variable)) return true;
 		if (!t[0].is_ba_constant()) return false;
 		auto v = t[0].get_ba_constant();
@@ -1129,13 +1129,13 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	struct bound { typename node::T op; tref other; };
 	auto read_bound = [&](tref n) -> std::optional<bound> {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return std::nullopt;
+		if (!t.is_wff()) return std::nullopt;
 		size_t op = t[0].value.get_nt();
 		bool negate = false;
 		const tree<node>* at = &t[0];
 		if (op == tau::wff_neg) {
 			const auto& ti = tau::get(t[0].first());
-			if (!ti.is(tau::wff) || !ti.has_child()) return std::nullopt;
+			if (!ti.is_wff()) return std::nullopt;
 			at = &ti[0];
 			op = ti[0].value.get_nt();
 			negate = true;
@@ -1159,7 +1159,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	trefs conjs;
 	std::function<void(tref)> flatten = [&](tref n) {
 		const auto& t = tau::get(n);
-		if (t.is(tau::wff) && t.has_child()
+		if (t.is_wff() && t.has_child()
 			&& t[0].value.nt == tau::wff_and)
 			flatten(t[0].first()), flatten(t[0].second());
 		else conjs.push_back(n);
@@ -1200,11 +1200,11 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 	// The c of a disequality `var != c`, spelled `var != c` or `!(var = c)`.
 	auto read_excluded = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return nullptr;
+		if (!t.is_wff()) return nullptr;
 		const tree<node>* at = &t[0];
 		if (t[0].is(tau::wff_neg)) {
 			const auto& ti = tau::get(t[0].first());
-			if (!ti.is(tau::wff) || !ti.has_child()
+			if (!ti.is_wff()
 				|| !ti[0].is(tau::bf_eq)) return nullptr;
 			at = &ti[0];
 		} else if (!t[0].is(tau::bf_neq)) return nullptr;
@@ -1250,7 +1250,7 @@ static tref qlt_dlo_fm_residual(tref var, tref body) {
 		// L = U is the single-point case: L must be a point for `L != c`
 		// to be all it takes.
 		const auto& lt = tau::get(l);
-		if (!lt.is(tau::bf) || !lt.has_child()
+		if (!lt.is_bf()
 			|| !(lt[0].is(tau::variable) || lt[0].is_ba_constant()))
 			return nullptr;
 		trefs point{ tau::build_bf_eq(l, u) };

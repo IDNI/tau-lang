@@ -203,8 +203,8 @@ result<tref> to_dnf(tref fm) {
 	LOG_TRACE << "to_dnf/fm: " << LOG_FM(fm);
 	auto layer_to_dnf = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (is_wff ? t.is(tau::wff) && t.child_is(tau::wff_and)
-			: t.is(tau::bf) && t.child_is(tau::bf_and))
+		if (is_wff ? t.is_wff() && t.op_is(tau::wff_and)
+			: t.is_bf() && t.op_is(tau::bf_and))
 				return distribute_normal_form_layer<node, false>(n, r);
 		return n;
 	};
@@ -310,8 +310,8 @@ result<tref> to_cnf(tref fm) {
 	LOG_TRACE << "to_cnf/fm: " << LOG_FM(fm);
 	auto layer_to_cnf = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (is_wff ? t.is(tau::wff) && t.child_is(tau::wff_or)
-			: t.is(tau::bf) && t.child_is(tau::bf_or))
+		if (is_wff ? t.is_wff() && t.op_is(tau::wff_or)
+			: t.is_bf() && t.op_is(tau::bf_or))
 				return distribute_normal_form_layer<node, true>(n, r);
 		return n;
 	};

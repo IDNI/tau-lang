@@ -100,7 +100,7 @@ result<tref> read_for_defs(const std::string& expr, const trefs& heads) {
 		append_rejected_candidate(r, "the input is not a single "
 			"formula or term", expr, std::move(fot).report());
 	}
-	if (tref call = tau::get(parsed).is(tau::wff)
+	if (tref call = tau::get(parsed).is_wff()
 		? tt(parsed) | tau::wff_ref | tau::ref | tt::ref : nullptr)
 	{
 		const rr_sig sig = get_rr_sig<node>(call);

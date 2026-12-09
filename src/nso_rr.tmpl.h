@@ -173,8 +173,8 @@ struct fixed_point_transformer {
 		if (auto it = changes.find(n); it != changes.end())
 			return it->second;
 		tref ref = t.first();
-		bool is_ref = (t.is(tau::wff) && is<node, tau::wff_ref>(ref))
-			|| (t.is(tau::bf) && is<node, tau::bf_ref>(ref));
+		bool is_ref = (t.is_wff() && is<node, tau::wff_ref>(ref))
+			|| (t.is_bf() && is<node, tau::bf_ref>(ref));
 		if (!is_ref) return n;
 		auto sig = get_rr_sig<node>(ref);
 		if (auto fpopt = fpcall(sig); fpopt) { // is fp call
@@ -324,17 +324,16 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 			else if (!head_vars.contains(tau::trim(n))) return n;
 			auto type = t[0][0].get_ba_type();
 			return tau::get_typed(tau::ref_arg,
-				tau::get_typed(tau::bf,
-					tau::get(node(tau::capture,	t[0][0][0].data()))
-				, type)
+				tau::as_bf(
+					tau::get(node(tau::capture,	t[0][0][0].data())), type)
 			, type);
 		}
-		if (t.is(tau::bf) && t[0].is(tau::variable)) {
+		if (t.is_bf() && t.op_is(tau::variable)) {
 			// If we do not collect head variables, check if the
 			// current variable is contained in the head of the rule
 			if (!collecting && !head_vars.contains(n)) return n;
 			auto type = t[0].get_ba_type();
-			return tau::get_typed(tau::bf,
+			return tau::as_bf(
 				tau::get(node(tau::capture,	t[0][0].data())), type);
 		}
 		return n;

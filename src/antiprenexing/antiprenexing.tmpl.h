@@ -648,7 +648,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 		}
 		// Using the available atomic formulas, do Boole decomposition on best fit
 		auto is_atomic = [&used_atms, &el](tref n) {
-			if (!tau::get(n).is(tau::wff)) return false;
+			if (!tau::get(n).is_wff()) return false;
 			// Exclude used atomic fms
 			if (used_atms.contains(n)) return false;
 			// Exclude atomic formulas the caller wants skipped (e.g. BV-typed)
@@ -797,7 +797,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 			// branches of a split.
 			if (an.kind == boole_atom_case::independent) {
 				tref out_atm = rewriter::replace<node>(atm,
-					tau::get(tau::bf,
+					tau::as_bf(
 						tau::trim_right_sibling(
 							pivot_var)),
 					tau::_0(find_ba_type<node>(pivot_var)));
@@ -861,7 +861,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 				LOG_DEBUG << "Step 2h gamma1, the pivot's term has a unique"
 					" zero: the T-branch takes the witness "
 					<< LOG_FM(an.cofactor_0);
-				const tref bf_pivot = tau::get(tau::bf,
+				const tref bf_pivot = tau::as_bf(
 					tau::trim_right_sibling(pivot_var));
 				tref wl = rewriter::replace<node>(
 					formula, atm, tau::_T());

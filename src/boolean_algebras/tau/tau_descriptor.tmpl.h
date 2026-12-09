@@ -114,7 +114,7 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 
 	/// The bf constant holding tau_splitter_one, the splitter of one.
 	static tref splitter_one(tref) {
-		return tau::get(tau::bf, tau::get_ba_constant(
+		return tau::as_bf(tau::get_ba_constant(
 			typename tau::constant(tau_splitter_one<BaseBAs...>()),
 			tau_type<node_t>()));
 	}

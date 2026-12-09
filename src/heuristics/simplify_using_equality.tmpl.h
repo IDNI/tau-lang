@@ -241,7 +241,7 @@ tref simplify_using_equality_direct_atm(tref atm) {
 	tref c1 = tau::get(atm)[0].first();
 	tref c2 = tau::get(atm)[0].second();
 	if (simplify_using_equality_term_comp<node>(c1, c2))
-		return tau::get(tau::wff, tau::get(sym, c2, c1));
+		return tau::as_wff(tau::get(sym, c2, c1));
 	return atm;
 }
 

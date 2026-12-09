@@ -615,8 +615,8 @@ template <NodeType node>
 inline auto constant_io_comp = [](tref v1, tref v2) {
 	using tau = tree<node>;
 	// trim the bf of v1 and v2 if present
-	v1 = tau::get(v1).is(tau::bf) ? tau::trim(v1) : v1;
-	v2 = tau::get(v2).is(tau::bf) ? tau::trim(v2) : v2;
+	v1 = tau::get(v1).is_bf() ? tau::op(v1) : v1;
+	v2 = tau::get(v2).is_bf() ? tau::op(v2) : v2;
 	if (get_io_time_point<node>(v1) < get_io_time_point<node>(v2))
 		return true;
 	if (get_io_time_point<node>(v1) == get_io_time_point<node>(v2)) {
@@ -836,7 +836,7 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, co
 			return tau::get(n) == tau::get(uc);
 		}) == left_uconsts.end())
 			uconst_ctns = tau::build_wff_and(uconst_ctns,
-				tau::build_bf_eq_0(tau::get(tau::bf, uc)));
+				tau::build_bf_eq_0(tau::as_bf(uc)));
 	}
 
 	LOG_DEBUG<<"Formula describing constraints on uninterpreted constants: "
@@ -1278,7 +1278,7 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 	{
 		result<tref> r;
 		TAU_TRY(tref flag_init_cond, transform_io_var<node>(flag_iovar, t));
-		flag_init_cond = tau::get(tau::bf, flag_init_cond);
+		flag_init_cond = tau::as_bf(flag_init_cond);
 		return r.with_value(tau::build_wff_and(tau::build_bf_eq_0(
 				tau::build_bf_xor(flag_init_cond,
 						calculate_ctn<node>(ctn, t))),
@@ -1305,7 +1305,7 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 		tref flag_rule1 = build_prev_flag_on_lookback<node>(
 						var, ctnvar, 1);
 		tref flag_rule2 = build_flag_on_lookback<node>(var, ctnvar, 1);
-		changes[ctn] = tau::trim(to_eq_1(tau::get(tau::bf, flag_iovar)));
+		changes[ctn] = tau::trim(to_eq_1(tau::as_bf(flag_iovar)));
 		// `k > t` is a "less" constraint: false once t reaches k
 		const bool greater = (ct() | tau::ctn_gt || ct() | tau::ctn_gteq)
 			!= ct[0][0].is(tau::num);
@@ -2287,7 +2287,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 	auto kept_lookback = [&](tref n) -> int_t {
 		int_t kept = 0;
 		trefs parts = tau::get(n).select_top([&](tref x) {
-			return tau::get(x).is(tau::wff) && !is_temporal(x); });
+			return tau::get(x).is_wff() && !is_temporal(x); });
 		for (tref part : parts) {
 			auto nf = r.merge_take(normalize_non_temp<node>(
 				tau::reget(part)));
@@ -2332,7 +2332,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 			same = ch[i] == op.child(i);
 		if (same) return n;
 		return raw([&] {
-			return tau::get(tau::wff, tau::get(op.value, ch)); });
+			return tau::as_wff(tau::get(op.value, ch)); });
 	};
 	auto with_body = [&](tref statement, size_t i, tref body) {
 		trefs ch = tau::get(statement)[0].get_children();
@@ -2424,7 +2424,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 	// an operand in both polarities (<->, ^, ?:) are left as written.
 	walk = [&](tref n, bool positive) -> tref {
 		const auto& t = tau::get(n);
-		if (failed || !t.is(tau::wff) || !t.has_child()) return n;
+		if (failed || !t.is_wff()) return n;
 		const auto& op = t[0];
 		switch (op.value.nt) {
 		case tau::wff_parenthesis:

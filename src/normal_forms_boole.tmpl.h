@@ -31,7 +31,7 @@ tref term_boole_decomposition(tref term, tref var) {
 			<< LOG_FM(term);
 		return term;
 	}
-	var = tau::get(tau::bf, var);
+	var = tau::as_bf(var);
 	tref p1 = tau::get(term).replace(var, tau::_1(find_ba_type<node>(var)));
 	// Ensure early detection of F
 	p1 = syntactic_path_simplification_unsat_on_unchanged_negations<node>(p1);
@@ -137,7 +137,7 @@ result<tref> rec_term_boole_decomposition_step(tref term, const trefs& vars, con
 		LOG_TRACE << "rec_term_boole_decomposition_step/p1: " << LOG_FM(p1);
 		return r.with_value(p1);
 	}
-	tref var = tau::get(tau::bf, vars[idx]);
+	tref var = tau::as_bf(vars[idx]);
 	// Build Boole decomposition
 	if (tau::get(p1).equals_1())
 		term = tau::build_bf_or(var,  p2);

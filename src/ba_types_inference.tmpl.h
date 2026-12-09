@@ -119,7 +119,7 @@ tref canonize(tref t) {
 	// cast as "(bv[0]) x" instead of what the user wrote.
 	if (tau::get(t).is(tau::bf_cast)) return t;
 	tref new_t = untype<node>(t);
-	if (tau::get(new_t).is(tau::bf)) new_t = tau::trim(new_t);
+	if (tau::get(new_t).is_bf()) new_t = tau::trim(new_t);
 	if (auto var_name = tt(new_t) | tau::io_var | tau::var_name | tt::ref; var_name)
 		new_t = tau::get(tau::variable, tau::get(tau::io_var, { var_name }));
 	return new_t;
@@ -667,7 +667,7 @@ std::variant<tref, inference_error, parse_error> update_functional_fallback(
 		}
 	}
 	if (is<node, tau::ref>(fallback))
-		fallback = tau::get_typed(tau::bf,
+		fallback = tau::as_bf(
 			tau::get_typed(tau::bf_ref, fallback, type), type);
 	fallback = tau::get(tau::fp_fallback, fallback);
 	// Wrap like update_functional_ref does: the call stands in a term
@@ -675,7 +675,7 @@ std::variant<tref, inference_error, parse_error> update_functional_fallback(
 	// recurrence's bf rules (and the fixpoint calculation) to see it in
 	// their own world -- a bare ref would keep its parser-given wff
 	// wrapping and match nothing.
-	return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
+	return tau::as_bf(tau::get_typed(tau::bf_ref,
 		tau::get(tau::ref, { sym, ref_args, fallback }), type), type);
 }
 
@@ -697,7 +697,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 	auto ref_args = tt(std::get<tref>(updated)) | tau::ref_args | tt::ref;
 	auto fallback = tt(std::get<tref>(updated)) | tau::fp_fallback | tt::first | tt::ref;
 	if (is<node, tau::ref>(fallback))
-		fallback = tau::get(tau::wff, tau::get(tau::wff_ref, fallback));
+		fallback = tau::as_wff(tau::get(tau::wff_ref, fallback));
 	fallback = tau::get(tau::fp_fallback, fallback);
 	return tau::get(tau::ref, { sym, ref_args, fallback });
 }
@@ -732,7 +732,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// reference. A bf wrapper is left untouched: it is already the right
 	// shape and carries the types just established.
 	auto unwrap_wff_ref = [](tref n) {
-		if (!tau::get(n).is(tau::wff)) return n;
+		if (!tau::get(n).is_wff()) return n;
 		tref ref = unwrap_to_ref<node>(n);
 		return ref ? ref : n;
 	};
@@ -743,7 +743,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// map unchecked and crash the parent rebuild (update_default) on a null
 	// child. The head's type is what classified this relation as functional,
 	// so say exactly that.
-	if (tau::get(body).is(tau::wff)) {
+	if (tau::get(body).is_wff()) {
 		LOG_ERROR << "a formula cannot define a function: the head of `"
 			<< LOG_FM(head) << "` carries a type, so its body must be"
 			" a term; remove the head type to define a predicate";
@@ -753,12 +753,12 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// DBG(assert(!is_untyped<node>(type)));
 	if (is_untyped<node>(type)) return updated;
 	tref new_head = is<node, tau::ref>(head)
-				? tau::get_typed(tau::bf,
+				? tau::as_bf(
 					tau::get_typed(tau::bf_ref, head, type),
 					type)
 				: head;
 	tref new_body = is<node, tau::ref>(body)
-				? tau::get_typed( tau::bf,
+				? tau::as_bf(
 					tau::get_typed(tau::bf_ref, body, type),
 					type)
 				: body;
@@ -786,10 +786,10 @@ std::variant<tref, inference_error, parse_error> update_predicate_rr(
 	auto head = tau::get(std::get<tref>(updated)).child(0);
 	auto body = tau::get(std::get<tref>(updated)).child(1);
 	auto new_head = is<node, tau::ref>(head)
-				? tau::get(tau::wff, tau::get(tau::wff_ref, head))
+				? tau::as_wff(tau::get(tau::wff_ref, head))
 				: head;
 	auto new_body = is<node, tau::ref>(body)
-				? tau::get(tau::wff, tau::get(tau::wff_ref, body))
+				? tau::as_wff(tau::get(tau::wff_ref, body))
 				: body;
 	return tau::get(tau::rec_relation, { new_head, new_body });
 }
@@ -812,7 +812,7 @@ std::variant<tref, inference_error, parse_error> update_functional_ref(
 	// Now we allow untyped
 	//DBG(assert(!is_untyped<node>(type)));
 	auto new_n = untype<node>(std::get<tref>(updated));
-	return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, new_n, type), type);
+	return tau::as_bf(tau::get_typed(tau::bf_ref, new_n, type), type);
 }
 
 // Rewraps a standalone predicate reference: retypes its variables via
@@ -830,7 +830,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_ref(
 	// Finally, we wrap the new ref accordingly
 	return is<node, tau::wff_ref>(parent)
 		? std::get<tref>(updated)
-		: tau::get(tau::wff, tau::get(tau::wff_ref, std::get<tref>(updated)));
+		: tau::as_wff(tau::get(tau::wff_ref, std::get<tref>(updated)));
 }
 
 // Generic bottom-up rebuild step: replaces each child of @p n with its

@@ -36,7 +36,7 @@ tref cvc5_tree_to_tau_tree(bv n,
 		size_t bv_size = v.getSort().getBitVectorSize();
 		// return the original tau node (bf-wrapped) if it was registered in the var_map
 		if (auto it = var_map.find(cvc5_var); it != var_map.end())
-			return tau::get_typed(tau::bf, it->second,
+			return tau::as_bf(it->second,
 				get_ba_type_id<node>(bv_type<node>(bv_size)));
 		auto result = build_bf_variable<node>(cvc5_var, get_ba_type_id<node>(bv_type<node>(bv_size)));
 		return result;

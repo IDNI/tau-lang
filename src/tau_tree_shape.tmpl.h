@@ -219,6 +219,24 @@ tref tree<node>::finish_bf(tref x) {
 // traverser steps
 
 template <NodeType node>
+bool tree<node>::traverser::is_wff() const {
+	DBG(assert(has_value());)
+	return value_tree().is_wff();
+}
+
+template <NodeType node>
+bool tree<node>::traverser::is_bf() const {
+	DBG(assert(has_value());)
+	return value_tree().is_bf();
+}
+
+template <NodeType node>
+bool tree<node>::traverser::op_is(size_t nt) const {
+	DBG(assert(has_value());)
+	return value_tree().op_is(nt);
+}
+
+template <NodeType node>
 const typename tree<node>::template extractor<typename tree<node>::traverser>
 	tree<node>::traverser::op =
 		typename tree<node>::template extractor<traverser>(

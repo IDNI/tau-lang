@@ -280,7 +280,7 @@ block_eliminability<node> analyse_block(const trefs& block_vars,
 	// so it needs its own branch.
 	auto is_ref_fm = [](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::wff) && t.child_is(tau::wff_ref);
+		return t.is_wff() && t.op_is(tau::wff_ref);
 	};
 
 	// Boolean connectives whose own shape carries no eliminability
@@ -289,7 +289,7 @@ block_eliminability<node> analyse_block(const trefs& block_vars,
 	// them, so it is safe to fall through here without seeding anything.
 	auto is_transparent_connective = [](tref n) {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff)) return false;
+		if (!t.is_wff()) return false;
 		return t.child_is(tau::wff_and)   || t.child_is(tau::wff_or)
 			|| t.child_is(tau::wff_xor)   || t.child_is(tau::wff_neg)
 			|| t.child_is(tau::wff_imply) || t.child_is(tau::wff_rimply)
@@ -377,7 +377,7 @@ block_eliminability<node> analyse_block(const trefs& block_vars,
 				analysed.push_back(m);
 				return false;
 			}
-			if (tau::get(m).is(tau::wff) && !is_transparent_connective(m)) {
+			if (tau::get(m).is_wff() && !is_transparent_connective(m)) {
 				// A wff-level shape none of the above recognise --
 				// e.g. wff_t/wff_f, a bf_interval leaf (deliberately
 				// excluded from is_atomic_fm,
@@ -492,7 +492,7 @@ eliminability<node> analyse_formula(tref form, const analysis_context<node>& ctx
 	// so it needs its own branch.
 	auto is_ref_fm = [](tref n) {
 		const auto& t = tau::get(n);
-		return t.is(tau::wff) && t.child_is(tau::wff_ref);
+		return t.is_wff() && t.op_is(tau::wff_ref);
 	};
 
 	// Read every node registered in scope s (in EITHER resolver -- the ref

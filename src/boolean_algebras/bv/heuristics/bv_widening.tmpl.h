@@ -93,7 +93,7 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 	result<size_t> r;
 
 	const tau& n = tau::get(bf_node);
-	DBG(assert(n.is(tau::bf));)
+	DBG(assert(n.is_bf());)
 	// bf -> op (bf_add/bf_mul/.../variable/ba_constant/...); each operand of
 	// a binary/unary op is itself a `bf` wrapper, so recursion is over
 	// `op.child(i)` (see term_add's `tau::get(symbol)[0][0]`,
@@ -230,8 +230,8 @@ tref rebuild_bf_op(typename node::type nt, tref l, tref r, size_t wide_tid) {
 	using tau = tree<node>;
 
 	if (r == nullptr)
-		return tau::get(tau::bf, tau::get_typed(nt, l, wide_tid));
-	return tau::get(tau::bf, tau::get_typed(nt, l, r, wide_tid));
+		return tau::as_bf(tau::get_typed(nt, l, wide_tid));
+	return tau::as_bf(tau::get_typed(nt, l, r, wide_tid));
 }
 
 template <NodeType node>

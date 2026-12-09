@@ -52,7 +52,7 @@ result<tref> bvadd(tref augend, tref addend, tref sum, trefs& aux) {
 	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(augend));
 
 	auto carry = tau::build_variable(bv_type_id<node>(bitwidth));
-	auto bf_carry = tau::get(tau::bf, carry);
+	auto bf_carry = tau::as_bf(carry);
 	aux.push_back(carry);
 
 	TAU_TRY(auto carry0, bit<node>(bf_carry, 0));
@@ -123,7 +123,7 @@ result<tref> bvsub(tref minuend, tref subtrahend, tref difference, trefs& aux) {
 	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(minuend));
 
 	auto borrow = tau::build_variable(bv_type_id<node>(bitwidth));
-	auto bf_borrow = tau::get(tau::bf, borrow);
+	auto bf_borrow = tau::as_bf(borrow);
 	aux.push_back(borrow);
 
 	TAU_TRY(auto borrow0, bit<node>(bf_borrow, 0));
@@ -217,7 +217,7 @@ result<tref> bvmul(tref multiplicand, tref multiplier, tref product, trefs& aux)
 	for (size_t i : bits) {
 		if (i == 0) { terms.push_back(multiplicand); continue; }
 		auto shifted = tau::build_variable(bv_type_id<node>(bitwidth));
-		auto bf_shifted = tau::get(tau::bf, shifted);
+		auto bf_shifted = tau::as_bf(shifted);
 		aux.push_back(shifted);
 		TAU_TRY(auto shifted_c, bvshl<node>(multiplicand, shift_count(i),
 			bf_shifted));
@@ -234,7 +234,7 @@ result<tref> bvmul(tref multiplicand, tref multiplier, tref product, trefs& aux)
 		else {
 			auto partial = tau::build_variable(
 				bv_type_id<node>(bitwidth));
-			out = tau::get(tau::bf, partial);
+			out = tau::as_bf(partial);
 			aux.push_back(partial);
 		}
 		TAU_TRY(auto sum_c, bvadd<node>(acc, terms[k], out, aux));
@@ -304,7 +304,7 @@ static result<tref> bv_euclidean_constraints(tref dividend, tref divisor,
 	if (!divisor_value || *divisor_value == 0) return r.with_value(nullptr);
 
 	auto exact = tau::build_variable(bv_type_id<node>(bitwidth));
-	auto bf_exact = tau::get(tau::bf, exact);
+	auto bf_exact = tau::as_bf(exact);
 	aux.push_back(exact);
 
 	tref body = nullptr;
@@ -354,7 +354,7 @@ result<tref> bvdiv(tref dividend, tref divisor, tref quotient, trefs& aux) {
 	result<tref> r;
 	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(divisor));
 	auto remainder = tau::build_variable(bv_type_id<node>(bitwidth));
-	auto bf_remainder = tau::get(tau::bf, remainder);
+	auto bf_remainder = tau::as_bf(remainder);
 	aux.push_back(remainder);
 	return bv_euclidean_constraints<node>(dividend, divisor, quotient,
 		bf_remainder, aux);
@@ -371,7 +371,7 @@ result<tref> bvmod(tref dividend, tref divisor, tref remainder, trefs& aux) {
 	result<tref> r;
 	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(divisor));
 	auto quotient = tau::build_variable(bv_type_id<node>(bitwidth));
-	auto bf_quotient = tau::get(tau::bf, quotient);
+	auto bf_quotient = tau::as_bf(quotient);
 	aux.push_back(quotient);
 	return bv_euclidean_constraints<node>(dividend, divisor, bf_quotient,
 		remainder, aux);

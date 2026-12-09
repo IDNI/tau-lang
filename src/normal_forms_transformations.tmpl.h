@@ -32,7 +32,7 @@ tref order_atoms_to_literals(tref fm) {
 	using tau = tree<node>;
 	LOG_TRACE << "order_atoms_to_literals/fm: " << LOG_FM(fm);
 	auto to_literal = [](tref n) {
-		if (!tau::get(n).is(tau::wff)) return n;
+		if (!tau::get(n).is_wff()) return n;
 		const tau& c = tau::get(n)[0];
 		switch (c.value.nt) {
 		case tau::bf_nlt: return tau::build_wff_neg(

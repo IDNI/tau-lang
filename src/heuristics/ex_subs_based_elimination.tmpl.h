@@ -42,7 +42,7 @@ tref preorder(tref var, tref ex_clause) {
 	auto witness = [&](tref t) {
 		return !contains<node>(t, var)
 			&& (!point || is_point_term<node>(type,
-				tau::get(tau::bf, t)));
+				tau::as_bf(t)));
 	};
 
 	auto visit = [&](tref n) {

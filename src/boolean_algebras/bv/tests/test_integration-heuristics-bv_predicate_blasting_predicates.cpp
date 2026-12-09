@@ -13,7 +13,7 @@ static tref bv_var(size_t w) {
 	return tau::build_bf_variable(bv_type_id<node_t>(w));
 }
 static tref bv_cte(size_t w, size_t v) {
-	return tau::get(tau::bf, bv_constant<node_t>(w, v));
+	return tau::as_bf(bv_constant<node_t>(w, v));
 }
 
 // Rewrites `call` with `rules` until no recurrence reference is left.
@@ -250,12 +250,12 @@ TEST_SUITE("bitblasting") {
 		auto x = tau::build_bf_variable(bv_type_id<node>(4));
 		auto q = tau::build_bf_variable(bv_type_id<node>(4));
 		auto r = tau::build_bf_variable(bv_type_id<node>(4));
-		auto c = tau::get(tau::bf, bv_constant<node_t>(4, 3));
+		auto c = tau::as_bf(bv_constant<node_t>(4, 3));
 		tref constraint = bved<node>(x, c, q, r, aux).value_or(nullptr);
-		tref x10 = tau::build_bf_eq(x, tau::get(tau::bf, bv_constant<node_t>(4, 10)));
-		tref q3 = tau::build_bf_eq(q, tau::get(tau::bf, bv_constant<node_t>(4, 3)));
-		tref r1 = tau::build_bf_eq(r, tau::get(tau::bf, bv_constant<node_t>(4, 1)));
-		tref r2 = tau::build_bf_eq(r, tau::get(tau::bf, bv_constant<node_t>(4, 2)));
+		tref x10 = tau::build_bf_eq(x, tau::as_bf(bv_constant<node_t>(4, 10)));
+		tref q3 = tau::build_bf_eq(q, tau::as_bf(bv_constant<node_t>(4, 3)));
+		tref r1 = tau::build_bf_eq(r, tau::as_bf(bv_constant<node_t>(4, 1)));
+		tref r2 = tau::build_bf_eq(r, tau::as_bf(bv_constant<node_t>(4, 2)));
 		tref good = tau::build_wff_and(tau::build_wff_and(constraint, x10),
 			tau::build_wff_and(q3, r1));
 		tref bad = tau::build_wff_and(tau::build_wff_and(constraint, x10),

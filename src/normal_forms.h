@@ -154,7 +154,7 @@ inline auto is_wff_bdd_var = [](tref n) {
 template <NodeType node>
 bool is_atomic_bdd_var(tref n) {
 	using tau = tree<node>;
-	if (!tau::get(n).is(tau::wff)) return false;
+	if (!tau::get(n).is_wff()) return false;
 	switch (tau::get(n)[0].value.nt) {
 		case tau::bf_eq:
 		case tau::bf_lt:

@@ -646,7 +646,7 @@ static tref independent_atom_stream(tref atom) {
 		tref v = t.first();
 		return is_child<node, tau::io_var>(v) ? v : nullptr;
 	};
-	tref eq = tau::get(atom).is(tau::wff) ? tau::get(atom).first() : atom;
+	tref eq = tau::get(atom).is_wff() ? tau::get(atom).first() : atom;
 	const auto& e = tau::get(eq);
 	if (!e.is(tau::bf_eq) && !e.is(tau::bf_neq)) return nullptr;
 	tref v = is_constant(e.second()) ? stream(e.first())
@@ -1552,7 +1552,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 
 	// Same input contract as api::realizable: a formula, or a spec whose
 	// main part is one; a term is no formula to decide.
-	if (!fm || !(tau::get(fm).is(tau::wff) || (tau::get(fm).is(tau::spec)
+	if (!fm || !(tau::get(fm).is_wff() || (tau::get(fm).is(tau::spec)
 		&& (tt(fm) | tau::main | tau::wff | tt::ref))))
 	{
 		return r.with_error(code::invalid_argument, "Invalid formula");
@@ -2588,7 +2588,7 @@ static result<tref> resolve_semantic_negations(tref fm) {
 	bool changed = false;
 	for (size_t i = 0; i < op.children_size(); ++i) {
 		tref c = op.child(i);
-		if (!tau::get(c).is(tau::wff)) return r.with_value(fm);
+		if (!tau::get(c).is_wff()) return r.with_value(fm);
 		TAU_TRY(tref f, resolve_semantic_negations<node>(c));
 		changed |= f != c;
 		ch.push_back(f);

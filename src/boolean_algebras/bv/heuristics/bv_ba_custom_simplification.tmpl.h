@@ -111,14 +111,14 @@ std::pair<tref, tref> build_simplification(const trefs& arguments, size_t operat
 		auto nt = tau::get(op).get_type();
 		switch (nt) {
 			case tau::ba_constant: case tau::bf_t: case tau::bf_f:
-				ctes = ctes ? tau::get(operation, tau::get(tau::bf, ctes), tau::get(tau::bf, op))
+				ctes = ctes ? tau::get(operation, tau::as_bf(ctes), tau::as_bf(op))
 					: op;
 				break;
 			// tau::variable, and anything else (an opaque non-constant
 			// subtree contributed by collect_block_operand): fold
 			// identically -- both are "unknown" values for this operation.
 			default:
-				vars = vars ? tau::get(operation, tau::get(tau::bf, vars), tau::get(tau::bf, op))
+				vars = vars ? tau::get(operation, tau::as_bf(vars), tau::as_bf(op))
 					: op;
 				break;
 		}
@@ -167,11 +167,11 @@ result<tref> combine_diff(size_t operation, size_t type, tref args_side, tref in
 		TAU_TRY(tref id, identity_of<node>(operation, type));
 		TAU_TRY(auto inverse, inverse_of<node>(operation));
 		return r.with_value(tau::get(inverse, id,
-			tau::get(tau::bf, invs_side)));
+			tau::as_bf(invs_side)));
 	}
 	TAU_TRY(auto inverse, inverse_of<node>(operation));
-	return r.with_value(tau::get(inverse, tau::get(tau::bf, args_side),
-		tau::get(tau::bf, invs_side)));
+	return r.with_value(tau::get(inverse, tau::as_bf(args_side),
+		tau::as_bf(invs_side)));
 }
 
 /**
@@ -239,7 +239,7 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 		if (!vars && !ctes) return r.with_value(_0_trimmed<node>(type));
 		if (!vars) return r.with_value(ctes);
 		if (!ctes) return r.with_value(vars);
-		return r.with_value(tau::get(operation, tau::get(tau::bf, vars), tau::get(tau::bf, ctes)));
+		return r.with_value(tau::get(operation, tau::as_bf(vars), tau::as_bf(ctes)));
 	}
 
 	// Everything below is additive-only: a multiplicative block with a
@@ -254,12 +254,12 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 		TAU_TRY(tref id, identity_of<node>(operation, type));
 		TAU_TRY(auto inverse, inverse_of<node>(operation));
 		if (!vars) return r.with_value(tau::get(inverse, id,
-			tau::get(tau::bf, ctes)));
+			tau::as_bf(ctes)));
 		if (!ctes) return r.with_value(tau::get(inverse, id,
-			tau::get(tau::bf, vars)));
+			tau::as_bf(vars)));
 		return r.with_value(tau::get(inverse,
 			id,
-			tau::get(tau::bf,
+			tau::as_bf(
 				tau::get(operation, tau::get(tau::bf, vars), tau::get(tau::bf, ctes)))));
 	}
 
@@ -272,7 +272,7 @@ result<tref> build_simplification(const trefs& arguments, const trefs& inverses,
 	if (!vars && !ctes) return r.with_value(_0_trimmed<node>(type));
 	if (!vars) return r.with_value(ctes);
 	if (!ctes) return r.with_value(vars);
-	return r.with_value(tau::get(operation, tau::get(tau::bf, vars), tau::get(tau::bf, ctes)));
+	return r.with_value(tau::get(operation, tau::as_bf(vars), tau::as_bf(ctes)));
 }
 
 // Forward declaration: simplify_block_root and collect_block_operand are

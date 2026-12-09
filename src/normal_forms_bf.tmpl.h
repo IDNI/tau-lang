@@ -72,7 +72,7 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 		if (auto it = done.find(n); it != done.end()) return it->second;
 		const tau& t = tau::get(n);
 		size_t r = 0;
-		if (!t.is(tau::bf) || !t.has_child()) return failed = true, 0;
+		if (!t.is_bf()) return failed = true, 0;
 		if (t.child_is(tau::variable)) {
 			auto [it, added] = atoms.emplace(n, atoms.size());
 			r = mk(it->second, 0, 1);
@@ -139,7 +139,7 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	LOG_TRACE << "syntactic_variable_simplification/atomic_fm: "
 		<< LOG_FM(atomic_fm);
 	LOG_TRACE << "syntactic_variable_simplification/var: " << LOG_FM(var);
-	var = tau::get(tau::bf, var);
+	var = tau::as_bf(var);
 	atomic_fm = gt_gteq_to_lt_lteq<node>(atomic_fm);
 	atomic_fm = norm_equation<node>(atomic_fm);
 	size_t atm_type = tau::get(atomic_fm)[0].value.get_nt();
@@ -175,7 +175,7 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	}
 	if (tau::get(func2).equals_0()) {
 		tref res = denorm_equation<node>(
-			tau::get(tau::wff, tau::get(atm_type, func1, func2)));
+			tau::as_wff(tau::get(atm_type, func1, func2)));
 		LOG_TRACE << "syntactic_variable_simplification/res: " << LOG_FM(res);
 		return memo(res);
 	}
@@ -204,7 +204,7 @@ result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 		else if (tau::get(func2_v_0) == tau::get(func2_v_1) && !contains<node>(func2_v_0, var))
 			func2 = func2_v_0;
 	}
-	tref res = tau::get(tau::wff, tau::get(atm_type, func1, func2));
+	tref res = tau::as_wff(tau::get(atm_type, func1, func2));
 	LOG_TRACE << "syntactic_variable_simplification/res: " << LOG_FM(res);
 	return memo(res);
 }
@@ -531,7 +531,7 @@ result<tref> syntactic_atomic_formula_simplification(tref atomic_formula) {
 	tref func2 = syntactic_path_simplification<node>(
 		tau::get(atomic_formula)[0].second());
 	// Apply syntactic path simplification
-	atomic_formula = tau::get(tau::wff,
+	atomic_formula = tau::as_wff(
 		tau::get(atm_type, func1, func2));
 	// Bring an equation back to its original form
 	atomic_formula = denorm_equation<node>(atomic_formula);
@@ -882,7 +882,7 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 		return n;
 	};
 	auto f = [&](tref n, tref parent) {
-		if (!tau::get(n).is(tau::wff)) return n;
+		if (!tau::get(n).is_wff()) return n;
 		const tau& cn = tau::get(n)[0];
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
 			if (!cn.is(tau::wff_or)) {

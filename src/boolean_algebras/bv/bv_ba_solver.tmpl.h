@@ -512,7 +512,7 @@ bool has_blasting_residue(tref form) {
 	// trims such wrappers, so accept the constant at either depth.
 	auto is_one_hot_mask = [](tref operand) -> bool {
 		if (!operand) return false;
-		tref c = tau::get(operand).is(tau::bf)
+		tref c = tau::get(operand).is_bf()
 			? tau::trim(operand) : operand;
 		if (!c || !tau::get(c).is_ba_constant()) return false;
 		const auto& cte = tau::get(c).get_ba_constant();
@@ -831,7 +831,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 			if (eligible) {
 				auto drop_binder = [kind](tref n) -> tref {
 					const tau& t = tau::get(n);
-					if (t.is(tau::wff) && t.child_is(kind)) return t[0].second();
+					if (t.is_wff() && t.op_is(kind)) return t[0].second();
 					return n;
 				};
 				tref matrix = form;
@@ -1150,8 +1150,8 @@ static result<std::optional<solution<node>>> solve_bv_model(const tref form,
 	}
 	solution<node> s;
 	for (const auto& [tau_var, cte] : *model)
-		s.emplace(tau::get(tau::bf, tau_var),
-			tau::get(tau::bf, tau::get_ba_constant(cte,
+		s.emplace(tau::as_bf(tau_var),
+			tau::as_bf(tau::get_ba_constant(cte,
 				bv_type<node>(cte.getSort().getBitVectorSize()))));
 	LOG_DEBUG << "Bitvector system is sat, model read from cvc5: " << LOG_VAL(s);
 	LOG_TRACE << "solve_bv/s: " << LOG_VAL(s);

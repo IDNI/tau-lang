@@ -156,7 +156,7 @@ result<bool> var_free_holds(tref eq) {
 	using tau = tree<node>;
 	result<bool> r;
 	TAU_TRY(tref v, bf_reduce_canonical<node>()(eq));
-	if (const auto& w = tau::get(v); w.is(tau::wff)
+	if (const auto& w = tau::get(v); w.is_wff()
 		&& (w.child_is(tau::bf_eq) || w.child_is(tau::bf_neq)))
 	{
 		use_hooks_guard<node> hooks_on(true);
@@ -1744,7 +1744,7 @@ template <NodeType node>
 bool is_ordering_atom(tref n) {
 	using tau = tree<node>;
 	const auto& fm = tau::get(n);
-	if (!fm.is(tau::wff) || !fm.has_child()) return false;
+	if (!fm.is_wff()) return false;
 	auto op = fm[0].value.nt;
 	return op == tau::bf_lt || op == tau::bf_gt
 	    || op == tau::bf_lteq || op == tau::bf_gteq
@@ -1884,7 +1884,7 @@ bool check_var_assignment(auto& var_assignments, tref var, tref term) {
 	if (var_assignments.contains(var)) return false;
 	trefs term_vars = get_free_vars<node>(term);
 	// Add bf node in order to align with var and term structure
-	for (tref& tv : term_vars) tv = tau::get(tau::bf, tv);
+	for (tref& tv : term_vars) tv = tau::as_bf(tv);
 	// Make sure that term does not contain var
 	for (tref tv : term_vars) if (tau::get(tv) == tau::get(var))
 		return false;
@@ -1918,7 +1918,7 @@ void normalize_and_add_assignment(subtree_map<node, tref>& var_assignments, tref
 	// For each variable in term, get replacement from var_assignment
 	const trefs& term_vars = get_free_vars<node>(term);
 	for (tref tv : term_vars) {
-		tv = tau::get(tau::bf, tv);
+		tv = tau::as_bf(tv);
 		if (auto it = var_assignments.find(tv); it != var_assignments.end())
 			term = rewriter::replace<node>(term, tv, it->second);
 	}
@@ -2211,9 +2211,9 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 			// Unwrap temporal quantifiers (always/sometimes) to reach the atomic equation
 			{
 				const auto& t = tau::get(conj);
-				if (t.is(tau::wff) && t[0].is(tau::wff_always))
+				if (t.is_wff() && t.op_is(tau::wff_always))
 					conj = t[0].first();
-				else if (t.is(tau::wff) && t[0].is(tau::wff_sometimes))
+				else if (t.is_wff() && t.op_is(tau::wff_sometimes))
 					conj = t[0].first();
 			}
 			if (tau::get(conj).equals_T()) {
@@ -2443,7 +2443,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 				// Apply the found solutions
 				const trefs fv_a = get_free_vars<node>(a);
 				for (tref fv : fv_a) {
-					fv = tau::get(tau::bf, fv);
+					fv = tau::as_bf(fv);
 					// Skip already solved variables
 					if (clause_solution.contains(fv)) continue;
 					const size_t fv_type = find_ba_type<node>(fv);

@@ -160,7 +160,7 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 	// A side is a variable or a finite singleton qlt constant.
 	auto side = [&](tref s) -> std::optional<size_t> {
 		const auto& t = tau::get(s);
-		if (!t.is(tau::bf) || !t.has_child()) return std::nullopt;
+		if (!t.is_bf()) return std::nullopt;
 		const auto& c = t[0];
 		if (c.is(tau::variable)) return var_node(s);
 		if (c.is(tau::bf_f)) return NEG_INF;
@@ -176,13 +176,13 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 	std::vector<atom> atoms;
 	for (tref n : sys) {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return {};
+		if (!t.is_wff()) return {};
 		size_t op = t[0].value.get_nt();
 		tref lhs, rhs;
 		bool neg = false;
 		if (op == tau::wff_neg) {
 			const auto& ti = tau::get(t[0].first());
-			if (!ti.is(tau::wff) || !ti.has_child()) return {};
+			if (!ti.is_wff()) return {};
 			op = ti[0].value.get_nt(), lhs = ti[0].first(), rhs = ti[0].second();
 			neg = true;
 		} else lhs = t[0].first(), rhs = t[0].second();
@@ -302,7 +302,7 @@ static std::optional<solution<node>> qlt_dlo_order_solve(
 		qlt singleton{{p}};
 		typename tau::constant c = qlt{singleton};
 		tref witness_raw = ba_constants<node>::get(c, options.type_id);
-		result[node_var[i]] = tau::get(tau::bf, witness_raw);
+		result[node_var[i]] = tau::as_bf(witness_raw);
 	}
 	return result;
 }
@@ -312,7 +312,7 @@ template <NodeType node>
 static tref qlt_point_constant(const qlt_rational& v, size_t type_id) {
 	using tau = tree<node>;
 	typename tau::constant c = qlt_cells_detail::point_set(v);
-	return tau::get(tau::bf, ba_constants<node>::get(c, type_id));
+	return tau::as_bf(ba_constants<node>::get(c, type_id));
 }
 
 // True when every atom of sys holds with each variable at its point in s.
@@ -421,7 +421,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	}
 	solution<node> model;
 	for (const auto& [v, p] : ev.env)
-		model[tau::get(tau::bf, v)] = qlt_point_constant<node>(p,
+		model[tau::as_bf(v)] = qlt_point_constant<node>(p,
 			options.type_id);
 	return r.with_value(std::move(model));
 }

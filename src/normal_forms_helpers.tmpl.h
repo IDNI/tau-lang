@@ -59,7 +59,7 @@ tref normalize_atomic_formula_operators(tref fm) {
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_atomic_formula_operators/fm: " << LOG_FM(fm);
 	auto normalize_operators = [](tref n) {
-		if (!tau::get(n).is(tau::wff)) return n;
+		if (!tau::get(n).is_wff()) return n;
 		const tau& c = tau::get(n)[0];
 		// Where the order is not total on the operands, `>=` is not the
 		// negation of `<`: only swaps and explicit negations apply.
@@ -127,7 +127,7 @@ std::optional<std::pair<tref, uint64_t>> modular_variable_pin(
 		-> std::optional<std::pair<tref, uint64_t>>
 	{
 		const auto& ks = tau::get(k);
-		if (!ks.is(tau::bf) || !ks.has_child()) return std::nullopt;
+		if (!ks.is_bf()) return std::nullopt;
 		const auto& kc = ks[0];
 		if (!kc.is_ba_constant() && !kc.is(tau::bf_t)
 			&& !kc.is(tau::bf_f)) return std::nullopt;
@@ -168,7 +168,7 @@ result<tref> fold_modular_value_cover(tref fm) {
 	bool changed = false;
 	auto f = [&changed](tref n, tref parent) -> tref {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return n;
+		if (!t.is_wff()) return n;
 		const size_t op = t[0].value.nt;
 		if (op != tau::wff_or && op != tau::wff_and) return n;
 		// only the root of a chain of the same connective is examined
@@ -233,7 +233,7 @@ tref gt_gteq_to_lt_lteq(tref fm) {
 	using tau = tree<node>;
 	LOG_TRACE << "gt_gteq_to_lt_lteq/fm: " << LOG_FM(fm);
 	auto normalize_operators = [](tref n) {
-		if (!tau::get(n).is(tau::wff)) return n;
+		if (!tau::get(n).is_wff()) return n;
 		const tau& c = tau::get(n)[0];
 		switch (c.value.nt) {
 			case tau::bf_gteq:
@@ -306,7 +306,7 @@ template <NodeType node>
 result<tref> normalize_ba(tref fm) {
 	using tau = tree<node>;
 	LOG_TRACE << "normalize_ba/fm: " << LOG_FM(fm);
-	DBG(assert(tau::get(fm).is(tau::bf));)
+	DBG(assert(tau::get(fm).is_bf());)
 	result<tref> r;
 	auto push_negation = [&](tref n) {
 		const tau& t = tau::get(n);
@@ -378,7 +378,7 @@ template <NodeType node>
 onf_wff<node>::onf_wff(tref _var) {
 	using tau = tree<node>;
 	const auto& t = tau::get(_var);
-	if (!t.is(tau::bf)) var = tau::get(tau::bf, _var);
+	if (!t.is_bf()) var = tau::as_bf(_var);
 	else var = _var;
 }
 

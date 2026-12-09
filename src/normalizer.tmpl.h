@@ -333,7 +333,7 @@ template <NodeType node>
 tref fold_constant_temporal_operands(tref fm) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
-	if (!t.is(tau::wff) || !t.has_child()) return fm;
+	if (!t.is_wff()) return fm;
 	if (!t.find_top(is_temporal_quantifier<node>)) {
 		auto n = normalize_non_temp<node>(fm);
 		if (n.has_value() && n.value()) {
@@ -479,7 +479,7 @@ tref eliminate_functional_quantifiers(tref fm) {
 	};
 	auto f = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::bf) || !t.has_child()) return n;
+		if (!t.is_bf()) return n;
 		const auto& q = t[0];
 		const bool ex = q.is(tau::bf_fex);
 		if (!ex && !q.is(tau::bf_fall)) return n;
@@ -1309,8 +1309,8 @@ bool are_bf_equal(tref n1, tref n2) {
 	LOG_TRACE << "are_bf_equal/n2: " << LOG_FM(n2);
 	const auto& t1 = tau::get(n1);
 	const auto& t2 = tau::get(n2);
-	DBG(assert(t1.is(tau::bf)));
-	DBG(assert(t2.is(tau::bf)));
+	DBG(assert(t1.is_bf()));
+	DBG(assert(t2.is_bf()));
 
 	if (t1 == t2) {
 		LOG_DEBUG << "Equal: the Boolean functions are identical";
@@ -1517,7 +1517,7 @@ tref fold_trivial_quantifiers(tref fm) {
 	using tau = tree<node>;
 	auto f = [](tref n) -> tref {
 		const auto& t = tau::get(n);
-		if (!t.is(tau::wff)) return n;
+		if (!t.is_wff()) return n;
 		const auto& c = t[0];
 		// ex x T/F → T/F, all x T/F → T/F
 		if (c.is(tau::wff_ex) || c.is(tau::wff_all)) {

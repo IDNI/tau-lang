@@ -68,8 +68,8 @@ static void run_child(const std::string& sample, const std::filesystem::path& ou
 		// bv_ba_custom_simplification normally preserves the outer "bf"
 		// wrapper (see bv_ba_custom_simplification.tmpl.h:22-34), but wrap
 		// defensively so build_bf_neq's precondition always holds.
-		tref t_bf = tree<node_t>::get(src).is(tree<node_t>::bf) ? src : tree<node_t>::get(tree<node_t>::bf, src);
-		tref s_bf = tree<node_t>::get(simplified).is(tree<node_t>::bf) ? simplified : tree<node_t>::get(tree<node_t>::bf, simplified);
+		tref t_bf = tree<node_t>::get(src).is(tree<node_t>::bf) ? src : tree<node_t>::as_bf(src);
+		tref s_bf = tree<node_t>::get(simplified).is(tree<node_t>::bf) ? simplified : tree<node_t>::as_bf(simplified);
 
 		std::string t_str = tree<node_t>::get(t_bf).to_str();
 		std::string s_str = tree<node_t>::get(s_bf).to_str();

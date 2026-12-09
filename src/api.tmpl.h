@@ -1119,7 +1119,7 @@ result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simpli
 		e = tau::trim(e);
 		// Classify io_vars like get_formula does, so the same text yields
 		// the same tree through either entry.
-		if (tau::get(e).is(tau::wff))
+		if (tau::get(e).is_wff())
 			e = resolve_io_vars<node>(
 				*definitions<node>::instance().get_io_context(), e);
 		if (!e) r.error(code::internal_error, "Failed to parse formula or term");
@@ -1154,7 +1154,7 @@ bool api<node>::is_term(tref term) {
 
 template <NodeType node>
 bool api<node>::is_formula(tref fm) {
-	return fm && tau::get(fm).is(tau::wff);
+	return fm && tau::get(fm).is_wff();
 }
 
 // Using definitions
@@ -1388,7 +1388,7 @@ result<tref> api<node>::onf(tref expr, tref var) {
 			code::invalid_argument, messages::invalid_arguments);
 		// No simplify() here -- see the declaration's comment.
 		TAU_TRY(tref a, apply_all_defs(expr));
-		if (!tau::get(a).is(tau::wff)) {
+		if (!tau::get(a).is_wff()) {
 			r.error(code::invalid_argument, "Invalid formula");
 			DBG(assert(r.is_well_formed());)
 			return r;
@@ -1478,7 +1478,7 @@ result<tref> api<node>::normalize_formula(tref fm) {
 
 		TAU_TRY(fm, simplify(fm));
 		TAU_TRY(auto nso_rr, get_nso_rr(fm));
-		if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
+		if (!nso_rr.main || tau::get(nso_rr.main).is_bf()) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
 		TAU_TRY_OR(r, normalizer<node>(nso_rr),
@@ -1501,7 +1501,7 @@ result<tref> api<node>::normalize_term(tref term) {
 			<< LOG_FM(term);
 		TAU_TRY(auto nso_rr, get_nso_rr(term));
 		tref main = nso_rr.main->get();
-		if (!main || !tau::get(main).is(tau::bf)) {
+		if (!main || !tau::get(main).is_bf()) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
 		TAU_TRY(tref n, contains(main, tau::ref)
@@ -1538,7 +1538,7 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 		}
 		// Quantifier elimination works on a formula; a term given here
 		// would come back unchanged as if it had been eliminated.
-		if (!tau::get(fm).is(tau::wff)) {
+		if (!tau::get(fm).is_wff()) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
 		TAU_TRY(auto expanded, apply_all_defs(fm));
@@ -1595,7 +1595,7 @@ bool is_formula_or_spec_root(tref fm) {
 	if (!fm) return false;
 	const auto& t = tau::get(fm);
 	// a spec whose main is a term of type tau is a program-set expression
-	return t.is(tau::wff)
+	return t.is_wff()
 		|| (t.is(tau::spec) && ((tt(fm) | tau::main | tau::wff | tt::ref)
 			|| (tt(fm) | tau::main | tau::bf | tt::ref)));
 }
@@ -1608,7 +1608,7 @@ std::optional<bool> ba_fast_path_valid(tref fm) {
 	else {
 	// Only a formula can be negated; anything else is left to the caller's
 	// own shape check (issue #132).
-	if (!fm || !tau::get(fm).is(tau::wff)) return std::nullopt;
+	if (!fm || !tau::get(fm).is_wff()) return std::nullopt;
 	if (!is_whole_query_ba_solvable<node>(fm)) return std::nullopt;
 	// valid iff the negation is unsat, so the answer inverts.
 	if (auto sat = pack_sat_status<node>(tau::build_wff_neg(fm)))
@@ -1663,7 +1663,7 @@ result<tref> api<node>::realizability_target(tref fm) {
 	return with_budget<node>([&] {
 		result<tref> r;
 		// a term of type tau is decided as its compiled expression
-		if (fm && tau::get(fm).is(tau::bf)
+		if (fm && tau::get(fm).is_bf()
 			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
@@ -1680,7 +1680,7 @@ result<bool> api<node>::realizable(tref fm) {
 		result<bool> r;
 		// a term of type tau is a program-set expression; any other term
 		// is no formula to decide (the shape check below says so)
-		if (fm && tau::get(fm).is(tau::bf)
+		if (fm && tau::get(fm).is_bf()
 			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
 			auto v = r.merge_take(program_set_realizable(fm));
 			if (!v) return r;
@@ -1990,7 +1990,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		if (!fm) return r.with_assert_check_error(
 			code::invalid_argument, messages::invalid_arguments);
 		// a term of type tau is read as its compiled expression
-		if (realizability && tau::get(fm).is(tau::bf)
+		if (realizability && tau::get(fm).is_bf()
 			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
 			TAU_TRY(auto compiled, program_set_compile(fm));
 			fm = compiled.formula;
@@ -2139,7 +2139,7 @@ result<bool> api<node>::valid_spec(tref fm) {
 			tref main = fm;
 			if (tau::get(fm).is(tau::spec)) {
 				TAU_TRY(main, apply_all_defs(fm));
-				if (!main || !tau::get(main).is(tau::wff))
+				if (!main || !tau::get(main).is_wff())
 					return r.with_assert_check_error(
 						code::invalid_argument, "Invalid formula");
 			}
@@ -2196,7 +2196,7 @@ result<tref> formula_to_solve(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	// The solver takes a formula; a term has nothing to solve.
-	if (!fm || !tau::get(fm).is(tau::wff))
+	if (!fm || !tau::get(fm).is_wff())
 		return r.with_assert_check_error(code::invalid_argument,
 			"Invalid formula");
 	TAU_TRY(tref simplified, api<node>::simplify(fm));
@@ -2508,7 +2508,7 @@ result<tref> api<node>::pin_main(tref expr, bool negate) {
 		tref main = spec ? (tt(expr) | tau::main | tau::wff | tt::ref)
 			: expr;
 		// A term has no clause to pin; the caller's shape check rejects it.
-		if (!main || !tau::get(main).is(tau::wff))
+		if (!main || !tau::get(main).is_wff())
 			return r.with_assert_check_value(expr);
 		tref decided = main;
 		if (negate) {

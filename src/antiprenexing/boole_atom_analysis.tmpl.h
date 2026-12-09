@@ -14,10 +14,10 @@ boole_atom_analysis<node> analyze_boole_atom(tref atm, tref var) {
 	// substitution root (see the note on the declaration).
 	//
 	// trim_right_sibling first: the variable taken off a quantifier node
-	// still carries the scope as its right sibling. tau::get(tau::bf, ...)
+	// still carries the scope as its right sibling. tau::as_bf(...)
 	// re-parents it and so would drop the sibling anyway, but trimming here
 	// keeps the intent explicit and independent of get_raw's behaviour.
-	const tref bf_var = tau::get(tau::bf, tau::trim_right_sibling(var));
+	const tref bf_var = tau::as_bf(tau::trim_right_sibling(var));
 	const size_t vt = find_ba_type<node>(bf_var);
 	tref func = tau::trim2(norm_equation<node>(atm));
 	func = apply_xor_def<node>(func);

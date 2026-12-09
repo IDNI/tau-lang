@@ -99,7 +99,7 @@ static std::optional<std::string> bv_codegen_witness(tref var, tref conj) {
 	auto sol_r = ba_descriptor<bv, node>::solve(conj);
 	if (!sol_r.has_value() || !sol_r.value()) return std::nullopt;
 	auto& sol = sol_r.value();
-	auto it = sol->find(tau::get(tau::bf, var));
+	auto it = sol->find(tau::as_bf(var));
 	if (it == sol->end()) return std::nullopt;
 	tref cst = tau::trim(it->second);
 	if (!tau::get(cst).is_ba_constant()) return std::nullopt;
