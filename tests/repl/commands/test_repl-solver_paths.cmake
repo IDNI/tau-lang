@@ -275,3 +275,27 @@ add_repl_test(cast_operand_shares_scope-same_type_valid
 	"valid (bv[8]) x:bv[8] = 0 || x != 0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
+# A variable that ex or all binds elsewhere is another variable: the free x
+# is one bit and 0, and ex x:sbf x = 1 holds on its own (renamed: T).
+add_repl_test(cast_operand_shares_scope-logical_binder_of_the_name
+	"sat (bv[1]) x = 0 && x:bv[1] = 0 && (ex x:sbf x = 1)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# Two members of one name are two variables: x.a = 0 and x.b = 1 is a model.
+add_repl_test(cast_operand_shares_scope-two_members
+	"sat ((bv[2])x.a:bv[1]=0 && x.b:sbf=1)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# one member inside and outside the cast is one variable: 0 and 1 at once
+# is impossible (control)
+add_repl_test(cast_operand_shares_scope-one_member
+	"sat ((bv[2])x.a:bv[1]=0 && x.a=1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# A cast inside an operand gives its neighbouring 0 its type: anything times
+# 0 is 0.
+add_repl_test(cast_operand_shares_scope-nested_cast_constant
+	"valid (bv[4])(((bv[2])x:bv[1])*0)=0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
