@@ -63,8 +63,14 @@ tref canonize_quantifier_ids(tref fm) {
 		return n;
 	};
 	auto update_var_up = [&](tref n) {
+		// Without the wrappers the hook of a rebuilt node can hand up one of
+		// its quantifiers (A && A is A), whose scope closed already: only a
+		// binder still in old_name closes a scope.
+		if (is_quantifier<node>(n) && !old_name.contains(tau::trim(n))) {
+			DBG(assert(!tree_wrappers());)
+			return n;
+		}
 		if (is_quantifier<node>(n)) {
-			DBG(assert(old_name.contains(tau::trim(n)));)
 			DBG(assert(var_to_id.contains(
 				old_name.find(tau::trim(n))->second));)
 			auto it = var_to_id.find(old_name.find(tau::trim(n))->second);
