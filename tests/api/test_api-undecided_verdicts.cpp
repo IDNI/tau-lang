@@ -426,6 +426,86 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 // registered for the rest of the process.
 TEST_SUITE("a run that is not refuted is not unsat") {
 
+	// The parts of a clause, as check_clause_parts checks them in order:
+	// each check succeeds, refutes its part (code unsat) or fails without
+	// refuting it (code solver_error, as a check that gives up). They need
+	// no formula whose check gives up.
+	enum class part_check { ok, refutes, gives_up };
+
+	struct parts_run {
+		std::optional<report> failure;
+		std::vector<size_t> kept;
+		std::vector<size_t> checked;
+	};
+
+	parts_run run_parts(const std::vector<part_check>& checks) {
+		std::vector<size_t> index(checks.size());
+		for (size_t k = 0; k < index.size(); ++k) index[k] = k;
+		parts_run out;
+		out.failure = check_clause_parts(index,
+			[&](size_t k) {
+				out.checked.push_back(k);
+				result<size_t> r;
+				switch (checks[k]) {
+				case part_check::ok: return r.with_value(k);
+				case part_check::refutes: return r.with_error(
+					code::unsat, "part " + std::to_string(k) + " refuted");
+				default: return r.with_error(code::solver_error,
+					"part " + std::to_string(k) + " gave up");
+				}
+			},
+			[&](result<size_t>&& kept) { out.kept.push_back(kept.value()); },
+			[](size_t k) { return "part " + std::to_string(k); });
+		return out;
+	}
+
+	const std::string set_aside
+		= "the specification part did not decide its clause";
+
+	TEST_CASE("check_clause_parts: a refuting part after a part that gave "
+		"up decides the clause, and keeps that part as a warning")
+	{
+		auto r = run_parts({ part_check::gives_up, part_check::refutes });
+		REQUIRE(r.failure.has_value());
+		CHECK(report_fails_only_with(*r.failure, code::unsat));
+		CHECK(error_codes(*r.failure) == codes({ code::unsat }));
+		CHECK(nodes_named(*r.failure, set_aside) == 1);
+		CHECK(nodes_named(*r.failure, "part 0 gave up") == 1);
+	}
+
+	TEST_CASE("check_clause_parts: a refuting part first decides the clause, "
+		"and no later part is checked")
+	{
+		auto r = run_parts({ part_check::refutes, part_check::gives_up });
+		REQUIRE(r.failure.has_value());
+		CHECK(error_codes(*r.failure) == codes({ code::unsat }));
+		CHECK(nodes_named(*r.failure, set_aside) == 0);
+		CHECK(r.checked == std::vector<size_t>{ 0 });
+	}
+
+	TEST_CASE("check_clause_parts: parts that gave up leave the clause "
+		"unrefuted; the first one stands for it, last")
+	{
+		auto r = run_parts({ part_check::ok, part_check::gives_up,
+			part_check::ok, part_check::gives_up });
+		REQUIRE(r.failure.has_value());
+		CHECK(error_codes(*r.failure) == codes({ code::solver_error }));
+		CHECK(last_error_message(*r.failure) == "part 1 gave up");
+		// the other one is kept as a warning
+		CHECK(nodes_named(*r.failure, set_aside) == 1);
+		CHECK(nodes_named(*r.failure, "part 3 gave up") == 1);
+		// every part is checked, and none after a failure is kept
+		CHECK(r.checked == std::vector<size_t>{ 0, 1, 2, 3 });
+		CHECK(r.kept == std::vector<size_t>{ 0 });
+	}
+
+	TEST_CASE("check_clause_parts: executable parts are all kept, in order") {
+		auto r = run_parts({ part_check::ok, part_check::ok,
+			part_check::ok });
+		CHECK(!r.failure.has_value());
+		CHECK(r.kept == std::vector<size_t>{ 0, 1, 2 });
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 	// A finite decision: x + c takes every value of bv[4] as x does, so
 	// x + c = 0 fails for some x whatever c is, and the clause is refuted.

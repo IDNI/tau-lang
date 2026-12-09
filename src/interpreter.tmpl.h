@@ -750,6 +750,51 @@ inline std::optional<code> last_error_code(const report& rep) {
 	return last;
 }
 
+// Checks the parts of one clause in their order: `check` gives a result for
+// a part, `keep` takes each result whose part is executed, and `name` writes
+// a part for the report. Returns the report that stands for the clause when
+// a part fails, nullopt when every part is executable.
+//
+// A part whose check failed without refuting it (it gave up, say) does not
+// end the search for a part that refutes the clause: the parts come in an
+// order the names of the streams decide, and whether the clause is refuted
+// must not depend on it. After such a part, the others are checked only for
+// a refutation and are not kept. The report of a part that refutes the
+// clause stands for it; failing that, the report of the first part that
+// failed. It comes last, after the report of each other failed part, kept
+// as a rejected candidate whose errors are warnings: that part did not
+// decide the clause.
+template <typename Parts, typename Check, typename Keep, typename Name>
+std::optional<report> check_clause_parts(Parts&& parts, Check&& check,
+	Keep&& keep, Name&& name)
+{
+	report out;
+	auto set_aside = [&out](std::string_view part, report&& rep) {
+		append_rejected_candidate(out, "the specification part did not "
+			"decide its clause", part, std::move(rep));
+	};
+	// the first part that failed without a refutation, and its report
+	std::optional<std::pair<std::string, report>> unrefuted;
+	for (auto&& part : parts) {
+		auto checked = check(part);
+		if (checked.has_value()) {
+			if (!unrefuted) keep(std::move(checked));
+			continue;
+		}
+		if (report_refutes(checked.report())) {
+			if (unrefuted) set_aside(unrefuted->first,
+				std::move(unrefuted->second));
+			out.append(std::move(checked).report());
+			return out;
+		}
+		if (unrefuted) set_aside(name(part), std::move(checked).report());
+		else unrefuted.emplace(name(part), std::move(checked).report());
+	}
+	if (!unrefuted) return std::nullopt;
+	out.append(std::move(unrefuted->second));
+	return out;
+}
+
 // Whether a temporal part of `fm` reads a stream at a fixed step (o1[3]).
 template <NodeType node>
 static bool reads_fixed_step_in_temporal_part(tref fm) {
@@ -1268,45 +1313,24 @@ post_normalization:
 		union_find_with_sets<decltype(stream_comp), node> output_partition(stream_comp);
 		auto spec_partition = create_spec_partition(clause, output_partition);
 		std::vector<htrefs> ubt_ctn;
-		bool executable = true;
-		// A part whose check failed without refuting it (it gave up at a
-		// limit, say) does not end the search for a part that refutes the
-		// clause: the parts come in an order the names of the streams
-		// decide, and whether the clause is refuted must not depend on
-		// them. The report of the first such part stands for the clause,
-		// unless another part refutes it.
-		std::optional<report> unrefuted_part;
-		for (auto& [spec_part, out_rep] : spec_partition) {
-			tref clause_t = spec_part->get();
-			auto ubd_ctn_part = get_executable_spec(clause_t);
-			if (!ubd_ctn_part.has_value()) {
-				executable = false;
-				if (!report_refutes(ubd_ctn_part.report())) {
-					LOG_DEBUG << "Clause part not refuted, the other "
-						"parts are checked for a refutation: "
-						<< LOG_FM(clause_t);
-					if (!unrefuted_part) unrefuted_part.emplace(
-						std::move(ubd_ctn_part).report());
-					continue;
-				}
-				// Need to try next clause
-				LOG_DEBUG << "Clause rejected, its part has no executable "
-					"spec: " << LOG_FM(clause_t);
-				clause_failures.emplace_back(clause,
-					std::move(ubd_ctn_part).report());
-				unrefuted_part.reset();
-				break;
-			}
-			// the clause is not executed: a later part is checked only
-			// for a refutation
-			if (!executable) continue;
-			tref part = ubd_ctn_part.value();
-			r.merge(std::move(ubd_ctn_part));
-			ubt_ctn.push_back({ tree<node>::geth(part) });
+		auto failure = check_clause_parts(spec_partition,
+			[&](const auto& part) {
+				tref clause_t = part.first->get();
+				return get_executable_spec(clause_t);
+			},
+			[&](auto&& checked) {
+				tref part = checked.value();
+				r.merge(std::move(checked));
+				ubt_ctn.push_back({ tree<node>::geth(part) });
+			},
+			[](const auto& part) { return TAU_TO_STR(part.first->get()); });
+		if (failure) {
+			// Need to try next clause
+			LOG_DEBUG << "Clause rejected, a part has no executable "
+				"spec: " << LOG_FM(clause);
+			clause_failures.emplace_back(clause, std::move(*failure));
+			continue;
 		}
-		if (unrefuted_part)
-			clause_failures.emplace_back(clause, std::move(*unrefuted_part));
-		if (!executable) continue;
 		// All parts of spec are realizable; each starts with a single
 		// alternative (I1).
 		std::vector<std::pair<htrefs, htref>> spec_parts;

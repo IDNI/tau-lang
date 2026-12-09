@@ -764,13 +764,15 @@ add_repl_test(run_cmd-clause_stopped_at_the_bv_time_budget_is_not_unsat
 	FAIL_REGEX "unsat|unrealizable|:= " TIMEOUT 120 REQUIRES bv)
 # A part that refutes the clause (the input may be 1) decides it whatever the
 # order of the parts, which the names of the streams decide: the run is
-# unsat, and no give-up stands beside the verdict. With `o1` and `i1` the part
-# whose implication is undecided comes first, and the run printed its give-up,
-# then unsat; with `o1` and `i2` the refuting part comes first (a control).
+# unsat, its refutation right before the verdict. With `o1` and `i1` the part
+# whose implication is undecided comes first: the run printed its give-up,
+# then unsat, and now keeps that give-up, before the refutation, as a warning.
+# With `o1` and `i2` the refuting part comes first (a control), and no other
+# part is checked.
 add_repl_test(run_cmd-refuting_part_after_an_undecided_part_is_unsat
 	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0"
-	"reduces to false.*Tau specification is unsat"
-	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv sbf)
+	"Specification part reduces to false\nTau specification is unsat"
+	NO_TRACE REQUIRES bv sbf)
 add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
 	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0"
 	"reduces to false.*Tau specification is unsat"
