@@ -1692,7 +1692,10 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   export play the tester of a past operator over a future operand as an
   output, which has to predict the inputs. Where only the hidden tester of
   `realizable` wins (see [Full LTL operators](#full-ltl-operators)), as in
-  `(o1[t] = 1) W (O (F (i1[t] = 1)))`, `run` finds no strategy.
+  `(o1[t] = 1) W (O (F (i1[t] = 1)))`, `run` finds no strategy, and says
+  that none was synthesised: a loss of the tester as an output proves
+  nothing, so `run` does not call the formula unrealizable, and neither
+  `ltl-witness` nor `explain` shows that game's counter-strategy.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and

@@ -273,6 +273,26 @@ inline bool ltl_witness_param = false;
 /// computed into the report as with ltl-witness, without the stderr copy.
 inline thread_local bool ltl_witness_into_report = false;
 
+/// Set while a game whose loss decides nothing is played: the testers of a
+/// past operator over a future operand owned by the system, which must
+/// predict the inputs (is_ltl_aba_realizable, ltl_to_safety_formula_full).
+/// No counter-strategy of it is shown, neither on stderr (ltl-witness) nor
+/// in the report (`explain`), so that the one shown is the deciding game's.
+inline thread_local bool ltl_witness_suppressed = false;
+
+/// Sets ltl_witness_suppressed for its lifetime when @p on.
+struct ltl_witness_suppressed_scope {
+	bool outer = ltl_witness_suppressed;
+	explicit ltl_witness_suppressed_scope(bool on) {
+		ltl_witness_suppressed = outer || on;
+	}
+	~ltl_witness_suppressed_scope() { ltl_witness_suppressed = outer; }
+	ltl_witness_suppressed_scope(const ltl_witness_suppressed_scope&)
+		= delete;
+	ltl_witness_suppressed_scope& operator=(
+		const ltl_witness_suppressed_scope&) = delete;
+};
+
 /// `ltl-export-strategy`: `hoa` or `dot` prints the winning strategy to
 /// stderr. Empty prints nothing.
 inline std::string ltl_export_strategy_param;
