@@ -887,8 +887,12 @@ leaves `o1[0]` free. In a clause with `S` or `T` each past operator keeps
 to the steps it read before the rewrite: the steps the delay adds stand for
 steps before step 0, where `S` finds no witness and `T` asks nothing, so
 `G((o1[t+1] = 1) S (o2[t] = 1))` is `G((o1[t] = 1) S (o2[t-1] = 1 && [t >=
+1]))` read from step 1. A formula without a future operator holds at every
+step, and each of its conjuncts with `S` or `T` is such a clause:
+`(o1[t+1] = 1) S (o2[t+1] = 1)` is `G((o1[t] = 1) S (o2[t] = 1 && [t >=
 1]))` read from step 1. Over finite traces (`ltl-semantics finite`) such a
-clause is refused, as before. The semantics are those in force when a
+clause is refused, as before, and so is one under `E` or `A`, whose path
+is read from step 0. The semantics are those in force when a
 command takes the formula, not when its line is read: a `set
 ltl-semantics` earlier on the same line applies, and a formula stored in
 the history, or a definition, is read under the semantics of the command
