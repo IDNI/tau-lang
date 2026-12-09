@@ -208,8 +208,8 @@ static bool qlt_order_conj_unsat(tref fm) {
 	std::function<void(tref,bool)> walk = [&](tref n, bool neg) {
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return;
-		auto op = t[0].value.nt;
-		if (op == tau::wff_neg) { walk(t[0].first(), !neg); return; }
+		auto op = t.op_tree().value.nt;
+		if (op == tau::wff_neg) { walk(t.op_tree().first(), !neg); return; }
 		// Only descend through connectives that are conjunctive under the
 		// current polarity; anything else is ignored (see the one-directional
 		// note above).  ¬(A ∧ B) is a disjunction and must NOT be split.
@@ -219,7 +219,7 @@ static bool qlt_order_conj_unsat(tref fm) {
 		// dropped every conjunct past the second, which is precisely long
 		// enough to hide a three-variable transitivity chain.
 		if ((!neg && op == tau::wff_and) || (neg && op == tau::wff_or)) {
-			const auto& cop = t[0];
+			const auto& cop = t.op_tree();
 			for (size_t i = 0; i < cop.children_size(); ++i)
 				walk(cop.child(i), neg);
 			return;
@@ -236,8 +236,8 @@ static bool qlt_order_conj_unsat(tref fm) {
 			if (atom_ti != 0 && !pack_type_is_non_aba_omcat<node>(atom_ti)) return;
 		}
 
-		tref l = t[0].first();
-		tref r = t[0].second();
+		tref l = t.op_tree().first();
+		tref r = t.op_tree().second();
 		if (!l || !r) return;
 
 		// Normalise to (lhs, rhs, rel) with the "n"-prefixed spellings the
@@ -813,7 +813,7 @@ static std::optional<std::pair<std::string, bool>> name_literal(
 {
 	using tau = tree<node>;
 	const auto& lt = tau::get(gl.lit);
-	const bool positive = !(lt.has_child() && lt[0].value.nt == tau::wff_neg);
+	const bool positive = !lt.op_is(tau::wff_neg);
 	auto it = std::find_if(atoms.begin(), atoms.end(),
 		[&](const std::pair<tref, std::string>& a) {
 			return tau::subtree_equals(a.first, gl.atom);
@@ -960,9 +960,8 @@ static result<bool> guard_is_aba_feasible(
 			// verdict is reported as UNKNOWN.
 			auto negate_lit = [&](tref l) -> tref {
 				const auto& lt = tau::get(l);
-				if (lt.has_child()
-					&& lt[0].value.nt == tau::wff_neg)
-					return lt[0].first();
+				if (lt.op_is(tau::wff_neg))
+					return lt.op_tree().first();
 				return tau::build_wff_neg(l);
 			};
 			std::vector<trefs> products{ pk.input_lits };
@@ -1010,10 +1009,8 @@ static result<bool> guard_is_aba_feasible(
 					for (tref l : prod) {
 						tref atom = l;
 						const auto& lt = tau::get(l);
-						if (lt.has_child()
-							&& lt[0].value.nt ==
-								tau::wff_neg)
-							atom = lt[0].first();
+						if (lt.op_is(tau::wff_neg))
+							atom = lt.op_tree().first();
 						lits.push_back({l, atom, true});
 					}
 					TAU_TRY(bool feas, guard_conj_feasible<node>(lits,
@@ -1068,18 +1065,19 @@ template <NodeType node>
 static tref ground_eq_constant(tref atom) {
 	using tau = tree<node>;
 	const auto& t = tau::get(atom);
-	if (!t.has_child() || t[0].value.nt != tau::bf_eq
-		|| t[0].children_size() != 2) return nullptr;
+	if (!t.op_is(tau::bf_eq)
+		|| t.op_tree().children_size() != 2) return nullptr;
 	auto is_var = [](tref side) {
 		const auto& sd = tau::get(side);
-		return sd.child_is(tau::variable) && sd[0].child_is(tau::io_var);
+		return sd.op_is(tau::variable)
+			&& sd.op_tree().child_is(tau::io_var);
 	};
 	auto is_const = [](tref side) {
 		const auto& sd = tau::get(side);
-		return sd.child_is(tau::bf_t) || sd.child_is(tau::bf_f)
-			|| sd.child_is(tau::ba_constant);
+		return sd.op_is(tau::bf_t) || sd.op_is(tau::bf_f)
+			|| sd.op_is(tau::ba_constant);
 	};
-	tref l = t[0].child(0), r = t[0].child(1);
+	tref l = t.op_tree().child(0), r = t.op_tree().child(1);
 	tref c = is_var(l) && is_const(r) ? r
 		: is_const(l) && is_var(r) ? l : nullptr;
 	if (!c || !atom_uniform_shift<node>(atom).has_value()) return nullptr;
@@ -1101,12 +1099,12 @@ static bool ground_eq_pair_syntactically_infeasible(tref a, tref b) {
 	if (*atom_uniform_shift<node>(a) != *atom_uniform_shift<node>(b)) return false;
 	const auto& x = tau::get(ca);
 	const auto& y = tau::get(cb);
-	if (x.child_is(tau::ba_constant) != y.child_is(tau::ba_constant))
+	if (x.op_is(tau::ba_constant) != y.op_is(tau::ba_constant))
 		return false;
 	// 0 and 1 by kind, since a type annotation is part of their tree
-	if (!x.child_is(tau::ba_constant))
-		return x.child_is(tau::bf_t) != y.child_is(tau::bf_t);
-	return !tau::subtree_equals(x.first(), y.first());
+	if (!x.op_is(tau::ba_constant))
+		return x.op_is(tau::bf_t) != y.op_is(tau::bf_t);
+	return !tau::subtree_equals(x.op(), y.op());
 }
 
 // ── ABA consistency constraints ──────────────────────────────────────────────
@@ -1686,7 +1684,7 @@ static result<tref> merge_complementary_atoms(tref fm) {
 		if (c.members.size() < 2) continue;
 		auto kept = c.members.front();
 		for (const auto& m : c.members)
-			if (!tau::get(m.first)[0].is(tau::bf_neq)) { kept = m; break; }
+			if (!tau::get(m.first).op_tree().is(tau::bf_neq)) { kept = m; break; }
 		for (const auto& [m, agrees] : c.members) {
 			if (m == kept.first) continue;
 			read_as[m] = agrees == kept.second ? kept.first
@@ -2082,7 +2080,7 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	};
 	const bool has_past = tau::get(fm).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
+		return t.op_is(tau::wff_since) || t.op_is(tau::wff_trigger);
 	}) != nullptr;
 	// c with each of its fixed steps replaced by each value it can take
 	auto split_values = [&](tref c) -> result<tref> {
@@ -2365,9 +2363,9 @@ static result<std::string> apply_step_counter_encoding(
 		for (size_t oi = 0; oi < orig_pos_atoms.size(); ++oi)
 			if (tau::subtree_equals(orig_pos_atoms[oi], n)) return orig_prop[oi];
 		const auto& t = tau::get(n);
-		if (!t.has_child()) return "t";
-		auto nt = t[0].value.nt;
-		const auto& inner = t[0];
+		if (!t.is_wff()) return "t";
+		auto nt = t.op_tree().value.nt;
+		const auto& inner = t.op_tree();
 		switch (nt) {
 		case tau::wff_t: return "1";
 		case tau::wff_f: return "0";
@@ -2400,7 +2398,7 @@ static result<std::string> apply_step_counter_encoding(
 			     + ") & (!" + build_guard_skel(inner.first())
 			     + " -> " + build_guard_skel(inner.third()) + "))";
 		case tau::constraint:
-			return ctn_holds_at<node>(t.first(), ctn_step) ? "1" : "0";
+			return ctn_holds_at<node>(t.op(), ctn_step) ? "1" : "0";
 		default:
 			// a quantifier or a stream-free residue: no constant stands
 			// for it in either polarity
@@ -2562,10 +2560,10 @@ static tref shift_io_vars(tref fm, int_t delta) {
 		size_t tid = find_ba_type<node>(v);
 		const std::string& name = get_var_name<node>(v);
 		m[v] = sh == 0
-			? tau::trim(is_input_stream<node>(v)
+			? tau::op(is_input_stream<node>(v)
 				? tau::build_in_var_at_t(build_var_name<node>(name), tid)
 				: tau::build_out_var_at_t(build_var_name<node>(name), tid))
-			: tau::trim(is_input_stream<node>(v)
+			: tau::op(is_input_stream<node>(v)
 				? tau::build_in_var_at_t_minus(name, (size_t)sh, tid)
 				: tau::build_out_var_at_t_minus(name, (size_t)sh, tid));
 	}
@@ -3035,7 +3033,7 @@ struct data_quantifier {
 				: tau::build_wff_all(v, fm, false);
 		size_t tid = find_ba_type<node>(v);
 		auto at = [&](tref c) {
-			subtree_map<node, tref> m{ { v, tau::trim(c) } };
+			subtree_map<node, tref> m{ { v, tau::op(c) } };
 			return rewriter::replace<node>(fm, m);
 		};
 		tref lo = at(build_bf_f_type<node>(tid));
@@ -3467,7 +3465,7 @@ static bool is_persistent(tref fm) {
 	const auto& t = tau::get(fm);
 	if (t.equals_T() || t.equals_F()) return true;
 	if (!t.has_child()) return false;
-	const auto& op = t[0];
+	const auto& op = t.op_tree();
 	switch (op.get_type()) {
 	case tau::wff_always: return true;
 	case tau::wff_sometimes: return is_persistent<node>(op.first());
@@ -3496,7 +3494,7 @@ static bool is_antipersistent(tref fm) {
 	const auto& t = tau::get(fm);
 	if (t.equals_T() || t.equals_F()) return true;
 	if (!t.has_child()) return false;
-	const auto& op = t[0];
+	const auto& op = t.op_tree();
 	switch (op.get_type()) {
 	case tau::wff_sometimes: return true;
 	case tau::wff_always: return is_antipersistent<node>(op.first());
@@ -3522,7 +3520,7 @@ static bool is_read_at_one_step(tref fm) {
 	const auto& t = tau::get(fm);
 	if (t.equals_T() || t.equals_F()) return true;
 	if (!t.has_child()) return false;
-	const auto& op = t[0];
+	const auto& op = t.op_tree();
 	switch (op.get_type()) {
 	case tau::wff_always: case tau::wff_sometimes: case tau::wff_until:
 	case tau::wff_release: case tau::wff_weak_until:
@@ -3543,7 +3541,7 @@ static void collect_disjuncts(tref fm, trefs& out) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (t.has_child()) {
-		const auto& op = t[0];
+		const auto& op = t.op_tree();
 		switch (op.get_type()) {
 		case tau::wff_or:
 			for (size_t i = 0; i < op.children_size(); ++i)
@@ -3583,11 +3581,11 @@ static tref separate_once_under_always(tref body) {
 	for (tref d : disjuncts) {
 		tref p = d;
 		bool neg = false;
-		while (tau::get(p).child_is(tau::wff_neg))
-			p = tau::get(p)[0].first(), neg = !neg;
+		while (tau::get(p).op_is(tau::wff_neg))
+			p = tau::get(p).op_tree().first(), neg = !neg;
 		const auto& pt = tau::get(p);
-		if ((pt.child_is(tau::wff_since) || pt.child_is(tau::wff_trigger))
-			&& past_operands_read_future<node>(pt[0]))
+		if ((pt.op_is(tau::wff_since) || pt.op_is(tau::wff_trigger))
+			&& past_operands_read_future<node>(pt.op_tree()))
 		{
 			if (past) return nullptr;
 			past = p, negated = neg;
@@ -3597,8 +3595,8 @@ static tref separate_once_under_always(tref body) {
 		rest.push_back(d);
 	}
 	if (!past) return nullptr;
-	const auto& op = tau::get(past)[0];
-	const bool since = tau::get(past).child_is(tau::wff_since);
+	const auto& op = tau::get(past).op_tree();
+	const bool since = tau::get(past).op_is(tau::wff_since);
 	// `O ψ` is `T S ψ`, and `F T ψ` is `H ψ`, which is `!O !ψ`
 	if (since ? !tau::get(op.first()).equals_T()
 		: !tau::get(op.first()).equals_F()) return nullptr;
@@ -3625,7 +3623,7 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (!t.is_wff()) return fm;
-	const auto& op = t[0];
+	const auto& op = t.op_tree();
 	const auto nt = op.get_type();
 	bool boolean = false;
 	switch (nt) {
@@ -3651,7 +3649,7 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	if (changed) out = nt == tau::wff_conditional
 		? tau::build_wff_conditional(kids[0], kids[1], kids[2])
 		: tau::as_wff(tau::get(nt, kids.data(), kids.size()));
-	const auto& oop = tau::get(out)[0];
+	const auto& oop = tau::get(out).op_tree();
 	if (nt == tau::wff_since || nt == tau::wff_trigger) {
 		if (!past_operands_read_future<node>(oop)) return out;
 		tref psi = oop.second();
@@ -3670,11 +3668,11 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 		if (tref sep = separate_once_under_always<node>(body)) return sep;
 		// G(c1 && c2) is G c1 && G c2
 		const auto& bt = tau::get(body);
-		if (!bt.child_is(tau::wff_and)) return out;
+		if (!bt.op_is(tau::wff_and)) return out;
 		trefs parts;
 		bool any = false;
-		for (size_t i = 0; i < bt[0].children_size(); ++i) {
-			tref g = tau::build_wff_always(bt[0].child(i));
+		for (size_t i = 0; i < bt.op_tree().children_size(); ++i) {
+			tref g = tau::build_wff_always(bt.op_tree().child(i));
 			tref s = rewrite_past_over_future_rec<node>(g, true);
 			if (s != g) any = true;
 			parts.push_back(s);
@@ -3757,7 +3755,7 @@ static result<tref> compile_since_trigger_rec(
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) return r.with_value(fm);
 
-	size_t nt = t[0].value.get_nt();
+	size_t nt = (tree_wrappers() ? t[0] : t).value.get_nt();
 	auto rec = [&](tref n) {
 		return compile_since_trigger_rec<node>(n, counter, safety_invs,
 			unanchored_aux);
@@ -3771,15 +3769,15 @@ static result<tref> compile_since_trigger_rec(
 	// requires ψ at i unconditionally. S(-1) = false is exactly T(-1) = true.
 	if (nt == tau::wff_trigger) {
 		TAU_TRY(tref s_rewr, rec(tau::build_wff_since(
-			tau::build_wff_neg(t[0].first()),
-			tau::build_wff_neg(t[0].second()))));
+			tau::build_wff_neg(t.op_tree().first()),
+			tau::build_wff_neg(t.op_tree().second()))));
 		return r.with_value(tau::build_wff_neg(s_rewr));
 	}
 
 	// wff_since: φ S ψ
 	if (nt == tau::wff_since) {
-		tref phi = t[0].first();
-		tref psi = t[0].second();
+		tref phi = t.op_tree().first();
+		tref psi = t.op_tree().second();
 		TAU_TRY(phi, rec(phi));
 		TAU_TRY(psi, rec(psi));
 
@@ -3819,7 +3817,7 @@ static result<tref> compile_since_trigger_rec(
 
 	// Recurse into operator children (covers wff_and, wff_or, wff_neg,
 	// wff_sometimes, wff_until, wff_release, wff_weak_until, wff_always, etc.)
-	const auto& op = t[0];
+	const auto& op = tree_wrappers() ? t[0] : t;
 	size_t nc = op.children_size();
 	if (nc == 0) return r.with_value(fm);
 	trefs kids;

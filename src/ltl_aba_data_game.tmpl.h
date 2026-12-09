@@ -388,8 +388,8 @@ struct code_window {
 		template <NodeType node>
 		tref at(tref f, tref x) const {
 			subtree_map<node, tref> m;
-			m.emplace(tree<node>::trim(class_var->get()),
-				tree<node>::trim(x));
+			m.emplace(tree<node>::op(class_var->get()),
+				tree<node>::op(x));
 			return rewriter::replace<node>(f, m);
 		}
 	};
@@ -519,23 +519,24 @@ static std::optional<std::array<code_side<node>, 2>> code_equality(tref cmp,
 	flip = false;
 	const auto& t = tau::get(cmp);
 	if (!t.has_child()) return std::nullopt;
-	const auto nt = t[0].value.nt;
-	if ((nt != tau::bf_eq && nt != tau::bf_neq) || t[0].children_size() != 2)
+	const auto nt = t.op_tree().value.nt;
+	if ((nt != tau::bf_eq && nt != tau::bf_neq)
+		|| t.op_tree().children_size() != 2)
 		return std::nullopt;
 	equal = nt == tau::bf_eq;
 	std::array<code_side<node>, 2> sides;
 	bool complement[2] = { false, false };
 	auto var_of = [](const tree<node>& b) -> tref {
-		return b.children_size() == 1 && is_child<node, tau::io_var>(b.first())
-			? b.first() : nullptr;
+		return b.is_bf() && is_child<node, tau::io_var>(b.op())
+			? b.op() : nullptr;
 	};
 	for (size_t i = 0; i < 2; ++i) {
-		const auto& x = tau::get(t[0].child(i));
+		const auto& x = tau::get(t.op_tree().child(i));
 		if (x.equals_0()) { sides[i].constant = 0; continue; }
 		if (x.equals_1()) { sides[i].constant = 1; continue; }
 		if ((sides[i].var = var_of(x))) continue;
 		if (x.children_size() != 1) return std::nullopt;
-		const auto& n = tau::get(x.first());
+		const auto& n = tau::get(x.op());
 		if (!n.is(tau::bf_neg) || n.children_size() != 1
 			|| !(sides[i].var = var_of(tau::get(n.first()))))
 				return std::nullopt;
@@ -711,7 +712,7 @@ static bool class_code(code_window& w, size_t s,
 			if (!slot) continue;
 			if (!alone) return false;
 			subtree_map<node, tref> m;
-			m.emplace(slot, tau::trim(ph));
+			m.emplace(slot, tau::op(ph));
 			tref shape = rewriter::replace<node>(c, m);
 			if (std::none_of(shapes.begin(), shapes.end(), [&](tref y) {
 				return tau::subtree_equals(y, shape); }))
@@ -760,15 +761,15 @@ template <NodeType node>
 static size_t order_point(const code_window& w, tref operand) {
 	using tau = tree<node>;
 	const auto& b = tau::get(operand);
-	if (!b.is_bf() || b.children_size() != 1) return SIZE_MAX;
-	if (is_child<node, tau::io_var>(b.first())) {
-		tref v = b.first();
+	if (!b.is_bf()) return SIZE_MAX;
+	if (is_child<node, tau::io_var>(b.op())) {
+		tref v = b.op();
 		auto it = w.index.find(get_var_name<node>(v));
 		if (it == w.index.end() || !w.streams[it->second].order)
 			return SIZE_MAX;
 		return w.slot_point(it->second, (size_t)get_io_var_shift<node>(v));
 	}
-	if (!tau::get(b.first()).is_ba_constant()) return SIZE_MAX;
+	if (!tau::get(b.op()).is_ba_constant()) return SIZE_MAX;
 	for (size_t p = 0; p < w.points.size(); ++p) {
 		const auto& x = w.points[p];
 		if (x.slot()) continue;
@@ -891,13 +892,13 @@ static std::optional<code_window> make_code_window(
 				get_var_name<node>(vars[0]))].order) continue;
 			const size_t tid = w.streams[w.index.at(
 				get_var_name<node>(vars[0]))].tid;
-			const auto& op = tau::get(c)[0];
+			const auto& op = tau::get(c).op_tree();
 			for (size_t i = 0; i < op.children_size(); ++i) {
 				tref x = op.child(i);
 				if (order_point<node>(w, x) != SIZE_MAX) continue;
 				const auto& b = tau::get(x);
-				if (!b.is_bf() || b.children_size() != 1
-					|| !tau::get(b.first()).is_ba_constant()
+				if (!b.is_bf()
+					|| !tau::get(b.op()).is_ba_constant()
 					|| !pack_dense_order_compare<node>(tid, x, x))
 						return fail();
 				w.points.push_back({ SIZE_MAX, 0, tid, tau::geth(x) });
@@ -1218,7 +1219,7 @@ struct code_regions {
 			for (const auto& x : vars) {
 				const size_t c = rest % x.values.size();
 				rest /= x.values.size();
-				m.emplace(x.var, tau::trim(x.values[c]));
+				m.emplace(x.var, tau::op(x.values[c]));
 				for (size_t b = 0; b < w.streams[x.s].width; ++b)
 					cube = bdd.conj(cube, bdd.var(w.var(x.s, x.k, b),
 						c >> b & 1));
@@ -1246,7 +1247,7 @@ struct code_regions {
 		const size_t k = (size_t)get_io_var_shift<node>(vs[0]);
 		const auto& x = w.streams[s];
 		subtree_map<node, tref> m;
-		m.emplace(vs[0], tau::trim(x.class_var->get()));
+		m.emplace(vs[0], tau::op(x.class_var->get()));
 		tref shape = rewriter::replace<node>(cmp, m);
 		size_t i = 0;
 		while (i < x.shapes.size()
@@ -1288,9 +1289,9 @@ struct code_regions {
 	// BDD.
 	std::optional<bits> blast(tref term, size_t tid, size_t n) {
 		const auto& b = tau::get(term);
-		if (!b.is_bf() || b.children_size() != 1) return std::nullopt;
-		if (is_child<node, tau::io_var>(b.first())) {
-			tref v = b.first();
+		if (!b.is_bf()) return std::nullopt;
+		if (is_child<node, tau::io_var>(b.op())) {
+			tref v = b.op();
 			auto it = w.index.find(get_var_name<node>(v));
 			if (it == w.index.end()) return std::nullopt;
 			const auto& x = w.streams[it->second];
@@ -1301,7 +1302,7 @@ struct code_regions {
 				out[i] = bdd.var(w.var(it->second, k, i));
 			return out;
 		}
-		const auto& op = tau::get(b.first());
+		const auto& op = tau::get(b.op());
 		const auto nt = op.value.nt;
 		if (op.is_ba_constant() || nt == tau::bf_t || nt == tau::bf_f) {
 			auto c = pack_modular_value<node>(tid, term);
@@ -1367,7 +1368,7 @@ struct code_regions {
 		auto vars = t.select_top(is_child<node, tau::io_var>);
 		if (vars.empty()) return std::nullopt;
 		const auto& s = w.streams[w.index.at(get_var_name<node>(vars[0]))];
-		const auto& op = t[0];
+		const auto& op = t.op_tree();
 		std::vector<bits> xs;
 		for (size_t i = 0; i < op.children_size(); ++i) {
 			auto x = blast(op.child(i), s.tid, s.modular);
@@ -1400,7 +1401,7 @@ struct code_regions {
 
 	// An order comparison over order streams and constants.
 	std::optional<region> order_comparison(tref cmp) {
-		const auto& op = tau::get(cmp)[0];
+		const auto& op = tau::get(cmp).op_tree();
 		std::vector<size_t> ps;
 		for (size_t i = 0; i < op.children_size(); ++i) {
 			const size_t p = order_point<node>(w, op.child(i));
@@ -1440,8 +1441,8 @@ struct code_regions {
 		if (t.equals_T()) return data_bdd::T;
 		if (t.equals_F()) return data_bdd::F;
 		if (!t.has_child()) return std::nullopt;
-		const auto nt = t[0].value.nt;
-		const auto& op = t[0];
+		const auto nt = t.op_tree().value.nt;
+		const auto& op = t.op_tree();
 		auto sub = [&](size_t i) { return eval(op.child(i)); };
 		if (nt == tau::wff_neg) {
 			auto x = sub(0);
@@ -1460,8 +1461,8 @@ struct code_regions {
 				tref c = todo.back();
 				todo.pop_back();
 				const auto& ct = tau::get(c);
-				if (ct.has_child() && ct[0].value.nt == nt) {
-					const auto& cop = ct[0];
+				if (ct.op_is(nt)) {
+					const auto& cop = ct.op_tree();
 					for (size_t i = cop.children_size(); i-- > 0; )
 						todo.push_back(cop.child(i));
 					continue;
@@ -2089,7 +2090,7 @@ protected:
 						st.name, t, st.tid)
 					: get(st.name, st.tid, st.input, time);
 				if (!val) { missing = st.name; return nullptr; }
-				m.emplace(x, tau::trim(val));
+				m.emplace(x, tau::op(val));
 			}
 			return rewriter::replace<node>(f, m);
 		};
@@ -3631,7 +3632,7 @@ protected:
 			const size_t s = index.at(get_var_name<node>(x));
 			const size_t k = (size_t)get_io_var_shift<node>(x);
 			tref val = win[s][k];
-			m.emplace(x, tau::trim(val ? val : build_out_var_at_n<node>(
+			m.emplace(x, tau::op(val ? val : build_out_var_at_n<node>(
 				streams[s].name, t, streams[s].tid)));
 		}
 		return rewriter::replace<node>(f, m);
@@ -3740,7 +3741,7 @@ protected:
 			const size_t s = index.at(get_var_name<node>(x));
 			const size_t k = (size_t)get_io_var_shift<node>(x);
 			const size_t tid = streams[s].tid;
-			m.emplace(x, tau::trim(streams[s].input
+			m.emplace(x, tau::op(streams[s].input
 				? input_before_start<node>(tid,
 					pack_type_is_dense_order<node>(tid))
 				: this->before_var(s, k, tid)));

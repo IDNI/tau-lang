@@ -100,11 +100,12 @@ template <NodeType node>
 static tref comparison_as_written(tref a) {
 	using tau = tree<node>;
 	const tau& t = tau::get(a);
-	const bool eq = t.child_is(tau::bf_eq), neq = t.child_is(tau::bf_neq);
-	if (!(eq || neq) || !t[0][0].child_is(tau::bf_neg) || !t[0][1].equals_0())
+	const bool eq = t.op_is(tau::bf_eq), neq = t.op_is(tau::bf_neq);
+	if (!(eq || neq) || !t.op_tree()[0].op_is(tau::bf_neg)
+		|| !t.op_tree()[1].equals_0())
 		return a;
-	tref f = tau::trim2(t[0].first());
-	tref one = tau::_1(find_ba_type<node>(t[0].first()));
+	tref f = tau::trim(tau::op(t.op_tree().first()));
+	tref one = tau::_1(find_ba_type<node>(t.op_tree().first()));
 	return eq ? tau::build_bf_eq(f, one) : tau::build_bf_neq(f, one);
 }
 
@@ -628,25 +629,25 @@ template <NodeType node>
 static tref independent_atom_stream(tref atom) {
 	using tau = tree<node>;
 	auto strip = [](tref b) {
-		while (tau::get(b).child_is(tau::bf_parenthesis))
-			b = tau::get(b)[0].first();
+		while (tau::get(b).op_is(tau::bf_parenthesis))
+			b = tau::get(b).op_tree().first();
 		return b;
 	};
 	auto is_constant = [&](tref b) {
 		const auto& t = tau::get(strip(b));
-		return t.has_child() && (t[0].is_ba_constant()
-			|| t[0].is(tau::bf_t) || t[0].is(tau::bf_f));
+		return t.op_is(tau::ba_constant)
+			|| t.op_is(tau::bf_t) || t.op_is(tau::bf_f);
 	};
 	auto stream = [&](tref b) -> tref {
 		tref x = strip(b);
-		if (tau::get(x).child_is(tau::bf_neg))
-			x = strip(tau::get(x)[0].first());
+		if (tau::get(x).op_is(tau::bf_neg))
+			x = strip(tau::get(x).op_tree().first());
 		const auto& t = tau::get(x);
-		if (!t.child_is(tau::variable)) return nullptr;
-		tref v = t.first();
+		if (!t.op_is(tau::variable)) return nullptr;
+		tref v = t.op();
 		return is_child<node, tau::io_var>(v) ? v : nullptr;
 	};
-	tref eq = tau::get(atom).is_wff() ? tau::get(atom).first() : atom;
+	tref eq = tau::get(atom).is_wff() ? tau::get(atom).op() : atom;
 	const auto& e = tau::get(eq);
 	if (!e.is(tau::bf_eq) && !e.is(tau::bf_neq)) return nullptr;
 	tref v = is_constant(e.second()) ? stream(e.first())
@@ -1006,8 +1007,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	const bool bounded = !ltl_past_testers_by_environment
 		&& f.find_top([](tref n) {
 			const auto& t = tau::get(n);
-			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
-				&& past_operands_read_future<node>(t[0]); })
+			return (t.op_is(tau::wff_since) || t.op_is(tau::wff_trigger))
+				&& past_operands_read_future<node>(t.op_tree()); })
 		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
 	if (!bounded)
 		return decide_ltl_aba_realizable<node>(fm, start_time, output);
@@ -1314,11 +1315,11 @@ ltl_to_safety_formula_full(tref fm,
 			if (nt_.equals_T()) return n;
 			if (!nt_.has_child())
 				return tau::build_wff_always(n);
-			auto k = nt_[0].value.nt;
+			auto k = nt_.op_tree().value.nt;
 			if (k == tau::wff_always) return n;
 			if (k != tau::wff_and)
 				return tau::build_wff_always(n);
-			const auto& op = nt_[0];
+			const auto& op = nt_.op_tree();
 			for (size_t i = 0; i < op.children_size(); ++i)
 				kids.push_back(op.child(i));
 		}
@@ -1553,7 +1554,7 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	// Same input contract as api::realizable: a formula, or a spec whose
 	// main part is one; a term is no formula to decide.
 	if (!fm || !(tau::get(fm).is_wff() || (tau::get(fm).is(tau::spec)
-		&& (tt(fm) | tau::main | tau::wff | tt::ref))))
+		&& (tt(fm) | tau::main | tt::wff_child | tt::ref))))
 	{
 		return r.with_error(code::invalid_argument, "Invalid formula");
 	}
@@ -1824,9 +1825,8 @@ bool has_ctl_star_operators(tref fm) {
 	return cached_find_top<node>(fm, [](tref n) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
-		auto nt = t[0].value.nt;
-		return nt == tau::wff_A || nt == tau::wff_E
-		    || nt == tau::wff_semantic_neg;
+		return t.op_is(tau::wff_A) || t.op_is(tau::wff_E)
+		    || t.op_is(tau::wff_semantic_neg);
 	});
 }
 
@@ -1902,7 +1902,7 @@ static result<tref> shift_one_step(tref fm) {
 	result<tref> r;
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) return r.with_value(fm);
-	const auto& op = t[0];
+	const auto& op = t.op_tree();
 	const auto nt = op.value.nt;
 	auto N = [&](tref x) { return shift_one_step<node>(x); };
 	switch (nt) {
@@ -2051,7 +2051,7 @@ static bool tableau_covers(trefs todo, ctl_star_detail::tableau_cover cur,
 			continue;
 		}
 		if (!t.has_child()) return false;
-		const auto& op = t[0];
+		const auto& op = t.op_tree();
 		auto branch = [&](trefs now, trefs later) {
 			trefs td = todo;
 			td.insert(td.end(), now.begin(), now.end());
@@ -2136,8 +2136,8 @@ static std::optional<ctl_star_detail::tableau> build_tableau(tref chi,
 	if (cap && tab.states.size() > cap) return std::nullopt;
 	for (tref e : tau::get(chi).select_all([](tref n) {
 		const auto& t = tree<node>::get(n);
-		return t.child_is(tau::wff_sometimes)
-			|| t.child_is(tau::wff_until); }))
+		return t.op_is(tau::wff_sometimes)
+			|| t.op_is(tau::wff_until); }))
 		push_unique_tree<node>(tab.eventualities, e);
 	return tab;
 }
@@ -2291,7 +2291,7 @@ static result<tref> translate_ctl_star(tref fm,
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) { return r.with_value(fm); }
 
-	size_t nt = t[0].value.get_nt();
+	size_t nt = (tree_wrappers() ? t[0] : t).value.get_nt();
 
 	// Handle E χ: introduce witness output
 	if (nt == tau::wff_E) {
@@ -2302,7 +2302,7 @@ static result<tref> translate_ctl_star(tref fm,
 				"only bounds w from above, so a negated witness "
 				"would be vacuous");
 		}
-		tref inner = t[0].child(0);
+		tref inner = t.op_tree().child(0);
 		// Recursively translate the inner path formula (positive,
 		// but no longer a universal context: w marks SOME state).
 		TAU_TRY(auto translated_inner, translate_ctl_star<node>(
@@ -2422,7 +2422,7 @@ static result<tref> translate_ctl_star(tref fm,
 				"soundly encodable without CTL* direction outputs; "
 				"refusing rather than answering vacuously");
 		}
-		return translate_ctl_star<node>(t[0].child(0), constraints,
+		return translate_ctl_star<node>(t.op_tree().child(0), constraints,
 			witnesses, witness_types, inputs, exact, mode, true, true,
 			recurring);
 	}
@@ -2438,7 +2438,7 @@ static result<tref> translate_ctl_star(tref fm,
 
 	// For all other nodes, recursively translate children
 	// Reconstruct the node with translated children
-	auto& op = t[0];
+	auto& op = tree_wrappers() ? t[0] : t;
 	size_t nch = op.children_size();
 	if (nch == 0) { return r.with_value(fm); }
 
@@ -2556,7 +2556,7 @@ bool has_semantic_negation(tref fm) {
 	return tau::get(fm).find_top([](tref n) {
 		const auto& t = tree<node>::get(n);
 		if (!t.has_child()) return false;
-		return t[0].value.nt == tau::wff_semantic_neg;
+		return t.op_is(tau::wff_semantic_neg);
 	}) != nullptr;
 }
 
@@ -2575,7 +2575,7 @@ static result<tref> resolve_semantic_negations(tref fm) {
 	if (!has_semantic_negation<node>(fm)) return r.with_value(fm);
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) return r.with_value(fm);
-	const auto& op = t[0];
+	const auto& op = t.op_tree();
 	auto nt = op.value.nt;
 	if (nt == tau::wff_semantic_neg) {
 		TAU_TRY(bool real, is_ctl_star_realizable<node>(
@@ -2594,7 +2594,7 @@ static result<tref> resolve_semantic_negations(tref fm) {
 		ch.push_back(f);
 	}
 	if (!changed) return r.with_value(fm);
-	return r.with_value(tau::get(t.value, tau::get(op.value, ch)));
+	return r.with_value(tau::as_wff(tau::get(op.value, ch)));
 }
 
 /** @internal @copydoc reduce_ctl_star_deciding @endinternal */
