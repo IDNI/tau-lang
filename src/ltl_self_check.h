@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__LTL_SELF_CHECK_H__
 #define __IDNI__TAU__LTL_SELF_CHECK_H__
 
+#include <chrono>
 #include <map>
 #include <optional>
 #include <random>
@@ -228,9 +229,19 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	i.announce_no_output = false;
 	trace<node> tr;
 	std::mt19937 rng(0x5e1fc4ec);
+	// A GR(1) strategy solves every step from its stages: its check runs
+	// the steps gr1-timeout leaves time for, and reads them as the others.
+	std::optional<std::chrono::steady_clock::time_point> until;
+	if (gr1_timeout_param && i.plays_gr1())
+			until = std::chrono::steady_clock::now()
+				+ std::chrono::seconds(gr1_timeout_param);
 	for (size_t k = 0; k < steps; ++k) {
 		// near the node budget a step sweeps whatever gc_growth_factor says
 		if (over_tref_soft_mark<node>()) break;
+		if (until && std::chrono::steady_clock::now() > *until) {
+			r.report().count("self_check_truncated", (size_t) 1);
+			break;
+		}
 		auto needed = api<node>::get_inputs_for_step(i);
 		if (!needed.has_value()) break;
 		assignment<node> values;

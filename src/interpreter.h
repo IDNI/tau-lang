@@ -652,6 +652,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// consumed by seed_since_aux_bits() (make_interpreter and reset()).
 	std::vector<std::string> since_aux_anchor_;
 
+	/// True when the run plays the strategy of a GR(1) game.
+	bool plays_gr1() const {
+		return std::dynamic_pointer_cast<gr1_step_provider<node>>(provider_)
+			!= nullptr;
+	}
+
 private:
 	/// Counts applied updates; see spec_revision().
 	size_t spec_revision_ = 0;
