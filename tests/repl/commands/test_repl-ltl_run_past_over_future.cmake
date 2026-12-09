@@ -42,6 +42,23 @@ past_over_future_run(historically_eventually_or_persistence
 	"H (F (i1[t]:bv[1] = 1)) || F (G (i1[t]:bv[1] = 0))" ""
 	"Execution step: 0\n.*Execution step: 1\n.*Execution step: 2")
 
+# A lookback moves the start of a clause (README "Lookback
+# initialization"). An identity that holds at every step, `O (G χ)` =
+# `G χ`, holds wherever the clause starts, so a lookback beside it does not
+# keep it from the run: the weak until below starts at step 1 and o1 stays
+# 1, as without the `O`.
+past_over_future_run(weak_until_once_always_lookback
+	"(o1[t-1]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))" "1\\n0\\n1\\n"
+	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1")
+# The identities that hold at step 0 alone need the always part to start
+# there. A top-level sometimes is a clause of its own, and its lookback
+# leaves the always part at step 0, where `G (β || O ψ)` is `β W ψ`: o1
+# stays 1 while i1 has not been 1.
+past_over_future_run(always_or_once_eventually_lookback_in_sometimes
+	"G ((o1[t]:bv[1] = 1) || O (F (i1[t]:bv[1] = 1))) && F (o2[t-1]:bv[1] = 1)"
+	"0\\n0\\n0\\n"
+	"o1\\[0\\] := 1\n.*o1\\[1\\] := 1\n.*o1\\[2\\] := 1")
+
 # Program sets: the identity applies inside a set and inside a complement.
 # The run of a complement plays a program outside the set. The hidden
 # streams of a set are never printed.
