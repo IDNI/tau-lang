@@ -4085,7 +4085,6 @@ static result<data_game_verdict> solve_data_game_once(
 		drops.append(std::move(codes.rep));
 	}
 	if (const char* p = getenv("DT12_ARENA")) { std::ofstream o(p, std::ios::app); o << "{\"codes\": \"" << (wins ? (*wins ? "sys" : "env") : "none") << "\", \"window\": " << (window ? 1 : 0) << ", \"ms\": " << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - dt12_t0).count() << "}\n"; }
-"; }
 	// codes the BDD cannot hold leave the game to the formulas, and those
 	// with quantifiers the normalizer leaves standing to a type whose owner
 	// decides them whole
