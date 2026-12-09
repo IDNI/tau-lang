@@ -230,3 +230,54 @@ TEST_SUITE("rec relations well foundedness") {
 		logging::trace();
 	}*/
 }
+
+// A call that its definition can never match for the types of its arguments
+// is an error that names the call and the definition.
+TEST_SUITE("a definition that never matches its call names the right case") {
+
+	std::string report_str(const auto& r) {
+		std::ostringstream os;
+		os << r.report();
+		return os.str();
+	}
+
+	// The rules of spec @p s, which must be valid on its own.
+	rewriter::rules rules_of(const char* s) {
+		auto part = get_nso_rr(s);
+		REQUIRE( part.has_value() );
+		return part.value().rec_relations;
+	}
+
+	// The family's first case, read without type inference, pins no type
+	// for its parameter; the second gives it bool. The message names the
+	// case that gives the type, never the first one.
+	TEST_CASE("the call-type check names the case that types the parameter") {
+		typename tau::get_options raw;
+		raw.parse.start = tau::rec_relation;
+		raw.infer_ba_types = false;
+		raw.reget_with_hooks = false;
+		raw.use_default_types = false;
+		auto base = tau::get("ct_q[0](x) := T", raw);
+		REQUIRE( base.has_value() );
+		REQUIRE( base.value() );
+		const auto& b = tau::get(base.value());
+		rr<node_t> defs(rewriter::rules{
+			{ tau::geth(b.first()), tau::geth(b.second()) } },
+			(htref) nullptr);
+		for (const auto& rule : rules_of(
+			"ct_q[n](x:bool) := ct_q[n-1](x). ct_q(z:bool)."))
+				defs.rec_relations.push_back(rule);
+		auto main = get_nso_rr("ct_q(y:tau).");
+		REQUIRE( main.has_value() );
+		defs.main = main.value().main;
+		auto r = validate_rr_call_types<node_t>(defs);
+		const std::string text = report_str(r);
+		INFO(text);
+		CHECK( !r.has_value() );
+		CHECK( report_fails_only_with(r.report(), code::type_error) );
+		CHECK( text.find("the call ct_q(y) with an argument of type tau "
+			"where the definition ct_q[n](x) := ct_q[n-1](x) takes bool")
+			!= std::string::npos );
+		CHECK( text.find("ct_q[0](x) := T") == std::string::npos );
+	}
+}
