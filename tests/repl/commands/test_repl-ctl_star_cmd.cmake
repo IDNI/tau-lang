@@ -204,3 +204,12 @@ add_repl_test(ctl_star-ltl_refused_reduction_is_no_timeout
 	"fragment ctl_star. ltl F(A(G(o1[t]:bv[1] = 1)))"
 	"UNKNOWN: the CTL\\* formula has no reduction to LTL"
 	NO_TRACE FAIL_REGEX "timed out" REQUIRES ltlsynt bv)
+
+# A build that starts no program (WebAssembly) says that it cannot run
+# ltlsynt. Installing Spot would not help there, so it does not advise it.
+if(EMSCRIPTEN)
+	add_repl_test(ltl_cmd-no_process_model_cannot_run_ltlsynt
+		"ltl F o1[t] = 1"
+		"configuration error: this build of tau[^\n]*cannot start other programs, so it cannot run ltlsynt"
+		NO_TRACE FAIL_REGEX "install|UNKNOWN|Aborted")
+endif()
