@@ -226,8 +226,9 @@ result<bool> validate_rr_call_types(const rr<node>& defs) {
 	using tau = tree<node>;
 	struct family_state {
 		std::vector<size_t> types; // 0 = unpinned by any case so far
-		tref head = nullptr;       // one case head, for the message
-		tref body = nullptr;       // that case's body
+		// per position, the case that pinned its type (the first case
+		// while none has), for the message
+		std::vector<const rewriter::rule*> cases;
 	};
 	std::map<rr_sig, family_state> families;
 	for (const auto& rel : defs.rec_relations) {
@@ -235,12 +236,15 @@ result<bool> validate_rr_call_types(const rr<node>& defs) {
 		if (!head) continue;
 		auto types = collect_immediate_ref_arg_types<node>(head);
 		auto [it, inserted] = families.try_emplace(get_rr_sig<node>(head),
-			family_state{ types, head, rel.second->get() });
+			family_state{ types, std::vector<const rewriter::rule*>(
+				types.size(), &rel) });
 		if (!inserted && it->second.types.size() == types.size())
 			// a later case may pin a position an earlier one left open
 			for (size_t i = 0; i < types.size(); ++i)
-				if (!it->second.types[i])
+				if (!it->second.types[i] && types[i]) {
 					it->second.types[i] = types[i];
+					it->second.cases[i] = &rel;
+				}
 	}
 	if (families.empty()) return r.with_value(true);
 	auto norm = [](size_t t) {
@@ -253,9 +257,10 @@ result<bool> validate_rr_call_types(const rr<node>& defs) {
 		std::string s = nm.has_value() ? nm.value() : "INVALID";
 		return s.starts_with(":") ? s.substr(1) : s;
 	};
-	// the definition @p head := @p body, as the message names it
-	auto definition = [](tref head, tref body) {
-		return TAU_TO_STR(head) + " := " + TAU_TO_STR(body);
+	// the definition of @p rule, as the message names it
+	auto definition = [](const rewriter::rule& rule) {
+		return TAU_TO_STR(unwrap_to_ref<node>(rule.first->get())) + " := "
+			+ TAU_TO_STR(rule.second->get());
 	};
 	// @p caller is the rule whose body holds the calls, or null for the
 	// main formula
@@ -287,23 +292,22 @@ result<bool> validate_rr_call_types(const rr<node>& defs) {
 				if (norm(args[i]) != norm(fs.types[i])) {
 					std::string where = caller
 						? "the definition " + truncate_for_message(
-							definition(caller->first->get(),
-								caller->second->get()))
-							+ " calls "
+							definition(*caller)) + " calls "
 						: "the call ";
+					const rewriter::rule& callee = *fs.cases[i];
 					r.error(code::type_error, where
 						+ truncate_for_message(TAU_TO_STR(call))
 						+ " with an argument of type "
 						+ type_name(norm(args[i]))
 						+ " where the definition "
-						+ truncate_for_message(
-							definition(fs.head, fs.body))
+						+ truncate_for_message(definition(callee))
 						+ " takes " + type_name(norm(fs.types[i]))
 						+ "; the call disagrees with the argument types of its definition and can never match; type the arguments and the definition's parameters the same way",
 						{{label::value, truncate_for_message(
 							TAU_TO_STR(call))},
 						 {label::expected, truncate_for_message(
-							TAU_TO_STR(fs.head))}});
+							TAU_TO_STR(unwrap_to_ref<node>(
+								callee.first->get())))}});
 					return false;
 				}
 		}
