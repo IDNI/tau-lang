@@ -132,7 +132,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 		if (tau::get(var).is_output_variable())
 			continue;
 		// Skip input stream variables with time point greater time_step
-		if (get_io_time_point<node>(tau::trim(var)) > time_step)
+		if (get_io_time_point<node>(tau::op(var)) > time_step)
 			continue;
 
 		auto it = inputs.find(vn);
@@ -177,7 +177,7 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 				 {label::name, get_var_name<node>(var)},
 				 {label::type_name, type_name.value_or(std::string("INVALID"))},
 				 {label::time_point,
-					get_io_time_point<node>(tau::trim(var))}});
+					get_io_time_point<node>(tau::op(var))}});
 		}
 
 		tref wrapped_const = build_bf_ba_constant<node>(
@@ -212,7 +212,7 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 	trefs io_vars;
 	for (const auto& [var, _ ] : output_values) {
 		if (!is_written_output(var)) continue;
-		if (!tau::get(var)[0].child_is(tau::io_var))
+		if (!tau::get(var).op_tree().child_is(tau::io_var))
 			return r.with_error(code::invalid_argument,
 				"write: the output key is not an io variable",
 				{{label::value,
@@ -252,7 +252,7 @@ result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 		// write value to output stream
 		LOG_DEBUG << "Write " << LOG_FM(io_var) << " := " << ss.str();
 		if (!it->second->put(ss.str(),
-			stream_pos(get_io_time_point<node>(tau::trim(io_var)))))
+			stream_pos(get_io_time_point<node>(tau::op(io_var)))))
 		{
 			r.error(code::invalid_output_stream,
 				"failed to write to the output stream",
@@ -734,7 +734,7 @@ static bool reads_fixed_step_in_temporal_part(tref fm) {
 	auto temporal = [](tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is_wff()) return false;
-		const auto nt = t[0].value.nt;
+		const auto nt = t.op_tree().value.nt;
 		return nt == tau::wff_always || nt == tau::wff_sometimes
 			|| nt == tau::wff_until || nt == tau::wff_release
 			|| nt == tau::wff_weak_until || nt == tau::wff_since
@@ -919,9 +919,8 @@ result<interpreter<node>>
 	if (!realizability_has_game_operators<node>(spec) && !witness_ltl_route) {
 		auto get_g_body = [](tref c) -> tref {
 			const auto& ct = tree<node>::get(c);
-			if (!ct.has_child()) return nullptr;
-			if (ct[0].value.nt == tree<node>::wff_always)
-				return tree<node>::trim2(c);
+			if (ct.op_is(tree<node>::wff_always))
+				return tree<node>::trim(tree<node>::op(c));
 			return nullptr;
 		};
 		auto get_ba_type_fm = [](tref body) -> size_t {
@@ -936,9 +935,9 @@ result<interpreter<node>>
 		std::vector<tref> g_parts, other_parts;
 		std::function<void(tref)> split_g = [&](tref n) {
 			const auto& t = tree<node>::get(n);
-			if (t.has_child() && t[0].value.nt == tree<node>::wff_and) {
-				split_g(t[0].first());
-				split_g(t[0].second());
+			if (t.op_is(tree<node>::wff_and)) {
+				split_g(t.op_tree().first());
+				split_g(t.op_tree().second());
 			} else if (tref body = get_g_body(n); body)
 				g_parts.push_back(n);
 			else
@@ -1360,9 +1359,9 @@ interpreter<node>::create_spec_partition(tref spec, auto& output_partition) {
 	trefs clauses = get_cnf_wff_clauses<node>(spec);
 	// Split each always statement into conjuncts again
 	for (size_t i = 0; i < clauses.size(); ++i) {
-		if (tau::get(clauses[i]).child_is(tau::wff_always)) {
+		if (tau::get(clauses[i]).op_is(tau::wff_always)) {
 			trefs aw_clauses = get_cnf_wff_clauses<node>(
-				tau::trim2(clauses[i]));
+				tau::trim(tau::op(clauses[i])));
 			DBG(assert(!aw_clauses.empty()));
 			clauses[i] = tau::build_wff_always(aw_clauses[0]);
 			for (size_t j = 1; j < aw_clauses.size(); ++j) {
@@ -1536,17 +1535,17 @@ result<tref> propagate_step_definitions(tref part_at_t,
 			tref x = st.back(); st.pop_back();
 			const tau& tx = tau::get(x);
 			if (tx.is_wff() && tx.op_is(tau::wff_and)) {
-				st.push_back(tx[0].first()); st.push_back(tx[0].second());
+				st.push_back(tx.op_tree().first()); st.push_back(tx.op_tree().second());
 				continue;
 			}
 			if (!(tx.is_wff() && tx.op_is(tau::bf_eq))) continue;
-			const tau& atom = tx[0];
+			const tau& atom = tx.op_tree();
 			tref lbf = atom[0].get(), rbf = atom[1].get();
-			const bool lc = tau::get(lbf)[0].is_ba_constant();
-			const bool rc = tau::get(rbf)[0].is_ba_constant();
+			const bool lc = tau::get(lbf).op_tree().is_ba_constant();
+			const bool rc = tau::get(rbf).op_tree().is_ba_constant();
 			if (lc == rc) continue;
 			tref vbf = lc ? rbf : lbf;
-			if (!tau::get(vbf).child_is(tau::variable)) continue;
+			if (!tau::get(vbf).op_is(tau::variable)) continue;
 			// The constant may still be an unevaluated term of the
 			// algebra: fold it before it is substituted and reported.
 			TAU_TRY(tref cbf, normalize_ba<node>(lc ? lbf : rbf));
@@ -1777,8 +1776,8 @@ struct solve_step_provider : step_provider<node> {
 				// this actually reaches the interpreter's memory/output.
 				result.emplace(var, value);
 				// Local continuation for subsequent spec_parts only.
-				if (tt(var) | tau::variable | tau::io_var) {
-					if (get_io_time_point<node>(tau::trim(var))
+				if (tt(var) | tt::op_of(tau::variable) | tau::io_var) {
+					if (get_io_time_point<node>(tau::op(var))
 						<= time_point)
 						local_memory.emplace(var, value);
 				} else local_memory.emplace(var, value);
@@ -1808,10 +1807,10 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 		const auto& x = tau::get(n);
 		if (x.equals_T()) return true;
 		if (!x.has_child()) return false;
-		const auto nt = x[0].value.nt;
+		const auto nt = x.op_tree().value.nt;
 		if (nt == tau::wff_and) {
-			for (size_t i = 0; i < x[0].children_size(); ++i)
-				if (!flatten(x[0].child(i))) return false;
+			for (size_t i = 0; i < x.op_tree().children_size(); ++i)
+				if (!flatten(x.op_tree().child(i))) return false;
 			return true;
 		}
 		if (nt != tau::bf_eq && nt != tau::bf_neq) return false;
@@ -1836,13 +1835,13 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 			if (fv.size() != 1 || !tau::subtree_equals(fv[0], var))
 				continue;
 			const auto& x = tau::get(g);
-			if (x[0].value.nt == tau::bf_eq) {
+			if (x.op_is(tau::bf_eq)) {
 				tref other = tau::subtree_equals(
-					tau::trim(x[0].first()), var)
-					? x[0].second() : x[0].first();
-				if (!tau::subtree_equals(tau::trim(
-					x[0].first()), var) && !tau::subtree_equals(
-					tau::trim(x[0].second()), var))
+					tau::op(x.op_tree().first()), var)
+					? x.op_tree().second() : x.op_tree().first();
+				if (!tau::subtree_equals(tau::op(
+					x.op_tree().first()), var) && !tau::subtree_equals(
+					tau::op(x.op_tree().second()), var))
 						return r.with_value(std::nullopt);
 				value = other;
 			} else sys.insert(g);
@@ -1856,8 +1855,8 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 			TAU_TRY(auto got, omcat_solve_verified<node>(sys, opts));
 			if (!got) return r.with_value(std::nullopt);
 			for (const auto& [k, kv] : *got)
-				if (tau::subtree_equals(tau::get(k).child_is(
-					tau::variable) ? tau::get(k).first() : k, var))
+				if (tau::subtree_equals(tau::get(k).op_is(
+					tau::variable) ? tau::get(k).op() : k, var))
 						value = kv;
 			if (!value) return r.with_value(std::nullopt);
 		}
@@ -1880,8 +1879,8 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 			}
 			for (tref g : sys) {
 				all = tau::build_wff_and(all, g);
-				for (tref side : { tau::get(g)[0].first(),
-					tau::get(g)[0].second() })
+				for (tref side : { tau::get(g).op_tree().first(),
+					tau::get(g).op_tree().second() })
 					if (get_free_vars<node>(side).empty()) {
 						TAU_TRY(tref neg_side, normalize_ba<node>(
 							tau::build_bf_neg(side)));
@@ -1916,8 +1915,8 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 			TAU_TRY(auto got, solve_inequality_system_atomless<node>(sys, opts));
 			if (!got) return r.with_value(std::nullopt);
 			for (const auto& [k, kv] : *got) {
-				tref kvar = tau::get(k).child_is(tau::variable)
-					? tau::get(k).first() : k;
+				tref kvar = tau::get(k).op_is(tau::variable)
+					? tau::get(k).op() : k;
 				if (tau::subtree_equals(kvar, var)) value = kv;
 			}
 		}
@@ -2271,7 +2270,7 @@ static result<tref> canonicalize_committed_value(tref value) {
 	using tau = tree<node>;
 	result<tref> r;
 	if (!tau::get(value).is_bf()) return r.with_value(value);
-	tref inner = tau::trim(value);
+	tref inner = tau::op(value);
 	if (!tau::get(inner).is_ba_constant()) return r.with_value(value);
 	if (!is_tau_type<node>(tau::get(inner).get_ba_type())) return r.with_value(value);
 	return normalize_ba<node>(value);
@@ -2290,7 +2289,7 @@ static result<std::optional<solution<node>>> ocltl_direct_decode_missing(
 		return r.with_value(std::nullopt);
 	trefs coords;
 	auto is_missing = [&](tref v) {
-		for (tref m : missing) if (tau::subtree_equals(tau::trim(m), v)) return true;
+		for (tref m : missing) if (tau::subtree_equals(tau::op(m), v)) return true;
 		return false;
 	};
 	auto in_coords = [&](tref v) {
@@ -2330,7 +2329,7 @@ interpreter<node>::step(const assignment<node>& values)
 	bool auto_continue = false;
 	// Save inputs in memory
 	for (const auto& [var, value] : values) {
-		assert(get_io_time_point<node>(tau::trim(var)) <= time_point);
+		assert(get_io_time_point<node>(tau::op(var)) <= time_point);
 		// If there is at least one input, continue automatically in execution
 		auto_continue = true;
 		memory[var] = value;
@@ -2405,16 +2404,16 @@ interpreter<node>::step(const assignment<node>& values)
 	for (const auto& [var, raw_value] : produced.value()) {
 		TAU_TRY(tref value, canonicalize_committed_value<node>(raw_value));
 		// Check if we are dealing with a stream variable
-		if (tt(var) | tau::variable | tau::io_var) {
+		if (tt(var) | tt::op_of(tau::variable) | tau::io_var) {
 			assert(tau::get(value).is_bf());
 			// a negative time is a lookback coordinate before the run
 			// started: not a value any step produced
-			if (const int_t vt = get_io_time_point<node>(tau::trim(var));
+			if (const int_t vt = get_io_time_point<node>(tau::op(var));
 				vt >= 0 && vt <= time_point)
 			{
 				memory.emplace(var, value);
 				// Exclude temporary streams in solution
-				if (!is_excluded_output(tau::trim(var)))
+				if (!is_excluded_output(tau::op(var)))
 					global.emplace(var, value);
 			}
 		} else {
@@ -2463,9 +2462,9 @@ interpreter<node>::step(const assignment<node>& values)
 		// to flatten a G-body's own conjuncts.
 		std::function<void(tref, trefs&)> flatten_and = [&](tref n, trefs& out) {
 			const auto& tn = tau::get(n);
-			if (tn.child_is(tau::wff_and)) {
-				flatten_and(tn[0].first(), out);
-				flatten_and(tn[0].second(), out);
+			if (tn.op_is(tau::wff_and)) {
+				flatten_and(tn.op_tree().first(), out);
+				flatten_and(tn.op_tree().second(), out);
 			} else out.push_back(n);
 		};
 		// A normalization failure only forfeits this fast path -- the
@@ -2746,10 +2745,9 @@ void interpreter<node>::prune_memory(int_t completed_time_point) {
 		// such entries age out like the stream entry they stand for,
 		// instead of accumulating one per step for the run's lifetime.
 		tref key = kv.first;
-		while (tau::get(key).has_child()
-			&& tau::get(key)[0].is(tau::bf_neg))
-			key = tau::get(key)[0].first();
-		tref v = tau::trim(key);
+		while (tau::get(key).op_is(tau::bf_neg))
+			key = tau::get(key).op_tree().first();
+		tref v = tau::op(key);
 		// Leave non-stream entries (e.g. solved uninterpreted constants)
 		// alone: they are not time-indexed and do not grow with time_point.
 		if (!is_io_var<node>(v) || !is_io_initial<node>(v)) return false;
@@ -3243,9 +3241,9 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		const htref& alt = alts[idx];
 		if (idx != 0 && idx != alts.size() - 1) {
 			const tau& c = tau::get(alt->get());
-			tref aw = c.find_top(is_child<node, tau::wff_always>);
+			tref aw = c.find_top(op_is<node, tau::wff_always>);
 			if (aw && !c.find_top(
-					is_child<node, tau::wff_sometimes>)
+					op_is<node, tau::wff_sometimes>)
 				&& !c.find_top(is_uconst<node>)
 				&& !has_negative_position(alt->get()))
 			{
@@ -3254,7 +3252,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 				kept.push_back(alt);
 				ctns.push_back(tree<node>::geth(
 					rewriter::replace<node>(alt->get(),
-						aw, tau::trim2(aw))));
+						aw, tau::trim(tau::op(aw)))));
 				continue;
 			}
 		}
@@ -3274,9 +3272,9 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 			// eventuality machinery of the transform and
 			// uninterpreted constants need its model baking.
 			const tau& c = tau::get(alt->get());
-			tref aw = c.find_top(is_child<node, tau::wff_always>);
+			tref aw = c.find_top(op_is<node, tau::wff_always>);
 			if (aw && !c.find_top(
-					is_child<node, tau::wff_sometimes>)
+					op_is<node, tau::wff_sometimes>)
 				&& !c.find_top(is_uconst<node>)
 				&& !has_negative_position(alt->get()))
 			{
@@ -3285,7 +3283,7 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 				kept.push_back(alt);
 				ctns.push_back(tree<node>::geth(
 					rewriter::replace<node>(alt->get(),
-						aw, tau::trim2(aw))));
+						aw, tau::trim(tau::op(aw)))));
 				dropped.emplace_back(alt->get(),
 					std::move(ctn_r).report());
 				continue;
@@ -3383,7 +3381,7 @@ result<typename interpreter<node>::update_plan>
 	// continuation, so only the data game plays it.
 	if (tau::get(shifted_update).find_top([](tref n) {
 		const auto& t = tau::get(n);
-		return t.has_child() && sat_needs_ltl_pipeline(t[0].value.nt);
+		return t.is_wff() && sat_needs_ltl_pipeline(t.op_tree().value.nt);
 	})) {
 		LOG_DEBUG << "The update has a U, R, W, S or T: ask the data game "
 			"of the revised spec";
@@ -3588,9 +3586,9 @@ result<typename interpreter<node>::update_plan>
 								tau::build_wff_and(old_fm, new_fm));
 						}
 						const auto& b = tau::get(both);
-						auto eq = b.child_is(tau::wff_and)
+						auto eq = b.op_is(tau::wff_and)
 							? are_tau_equivalent<node>(
-								b[0].first(), b[0].second())
+								b.op_tree().first(), b.op_tree().second())
 							: are_tau_equivalent<node>(old_fm, new_fm);
 						equivalent = eq.has_value() && eq.value();
 						update_failures.emplace_back(new_fm,
@@ -3864,7 +3862,7 @@ result<typename interpreter<node>::update_plan>
 			auto it = memory.find(tau::get(v).is_input_variable()
 				? build_in_var_at_n<node>(name, tp, type)
 				: build_out_var_at_n<node>(name, tp, type));
-			if (it != memory.end()) values.emplace(v, tau::trim(it->second));
+			if (it != memory.end()) values.emplace(v, tau::op(it->second));
 		}
 		return rewriter::replace<node>(fm, values);
 	};
@@ -3931,7 +3929,7 @@ result<typename interpreter<node>::update_plan>
 			if (tp < 0) return nullptr;
 			const size_t type = tau::get(v).get_ba_type();
 			tref name = get_var_name_node<node>(v);
-			changes.emplace(v, tau::trim(tau::get(v).is_input_variable()
+			changes.emplace(v, tau::op(tau::get(v).is_input_variable()
 				? build_in_var_at_n<node>(name, tp, type)
 				: build_out_var_at_n<node>(name, tp, type)));
 		}
@@ -3952,7 +3950,7 @@ result<typename interpreter<node>::update_plan>
 	std::vector<candidate> candidates;
 	{
 		trefs update_goals = tau::get(shifted_update).select_top(
-			is_child<node, tau::wff_sometimes>);
+			op_is<node, tau::wff_sometimes>);
 		std::unordered_set<tref> seen;
 		auto add = [&](tref c, tref source, bool last_resort = false) {
 			if (c && seen.insert(c).second)
@@ -3961,11 +3959,11 @@ result<typename interpreter<node>::update_plan>
 		for (const htref& alt_h : revision) add(alt_h->get(), nullptr);
 		for (const htref& alt_h : revision) {
 			tref alt = alt_h->get();
-			if (tau::get(alt).select_top(is_child<node,
+			if (tau::get(alt).select_top(op_is<node,
 				tau::wff_sometimes>).size() == update_goals.size())
 					continue;
 			tref aw = tau::get(alt).find_top(
-				is_child<node, tau::wff_always>);
+				op_is<node, tau::wff_always>);
 			trefs parts;
 			if (aw) parts.push_back(aw);
 			parts.insert(parts.end(), update_goals.begin(),
@@ -4111,7 +4109,7 @@ result<typename interpreter<node>::update_plan>
 		if (tau::get(alt).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is_bf() && t.op_is(tau::variable)
-				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
+				&& tau::get(tau::op(n)).child_is(tau::uconst_name); }))
 		{
 			undecided = true;
 			r.info("the revision holds an uninterpreted constant, which a "
@@ -4519,7 +4517,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			const auto& t = tree<node>::get(m);
 			if (!t.is_wff())
 				return false;
-			const auto nt = t[0].value.nt;
+			const auto nt = t.op_tree().value.nt;
 			return nt == tree<node>::wff_until
 			    || nt == tree<node>::wff_release
 			    || nt == tree<node>::wff_weak_until
@@ -4608,9 +4606,9 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	pwr_sat_memo memo;
 	for (tref clause : expression_paths<node>(update)) {
 		tref upd_always = tau::get(clause).find_top(
-			is_child<node, tau::wff_always>);
+			op_is<node, tau::wff_always>);
 		trefs upd_sometime = tau::get(clause).select_top(
-			is_child<node, tau::wff_sometimes>);
+			op_is<node, tau::wff_sometimes>);
 
 		// Check if the update by itself is sat from current time point onwards
 		// taking the memory into account
@@ -4633,7 +4631,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		trefs spec_always;
 		for (tref alt : alts) {
 			tref aw = tau::get(alt).find_top(
-				is_child<node, tau::wff_always>);
+				op_is<node, tau::wff_always>);
 			spec_always.push_back(aw ? aw : tau::_T());
 		}
 		tref spec_fm = tau::build_wff_or(spec_always);
@@ -4674,13 +4672,13 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		bool any_always = false;
 		for (size_t i = 0; i < n; ++i) {
 			if (tref aw = tau::get(alts[i]).find_top(
-				is_child<node, tau::wff_always>); aw)
+				op_is<node, tau::wff_always>); aw)
 			{
-				bodies[i] = tau::trim2(aw);
+				bodies[i] = tau::trim(tau::op(aw));
 				any_always = true;
 			}
 			alt_sometimes[i] = tau::get(alts[i]).select_top(
-				is_child<node, tau::wff_sometimes>);
+				op_is<node, tau::wff_sometimes>);
 		}
 
 		// Conjoin an alternative's own sometimes clauses when they
@@ -4717,7 +4715,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			// update body) to the common lookback frame ONCE and
 			// build every piece from the aligned bodies.
 			tref u_body = upd_always
-				? tau::trim2(upd_always) : nullptr;
+				? tau::trim(tau::op(upd_always)) : nullptr;
 			trefs u_ios;
 			int_t lb = 0;
 			if (u_body) {
@@ -5214,7 +5212,7 @@ result<size_t> interpreter<node>::current_state() const {
 		const std::string aux_name =
 			"o__ltl_ms" + std::to_string(i) + "__";
 		for (const auto& [var, val] : memory) {
-			tref trimmed = tau::trim(var);
+			tref trimmed = tau::op(var);
 			if (get_var_name<node>(trimmed) != aux_name) continue;
 			// IN-N12: not every memory entry matching the aux-name
 			// pattern is a position-carrying io_var --
@@ -5224,7 +5222,7 @@ result<size_t> interpreter<node>::current_state() const {
 			if (!ivn || tau::get(ivn).children_size() < 2
 				|| !tau::get(ivn)[1].has_child()) continue;
 			if (get_io_time_point<node>(trimmed) != lookup_t) continue;
-			const auto& v = tau::get(tau::trim(val));
+			const auto& v = tau::get(tau::op(val));
 			if (v.is(tau::bf_t)) return r.with_assert_check_value(i);
 			if (v.is_ba_constant()) {
 				TAU_TRY(bool one, node::ba::is_one(v.get_ba_constant()));
@@ -5344,8 +5342,8 @@ interpreter<node>::admissible_outputs(size_t max_results)
 		// per the codebase's is_excluded_output convention.
 		assignment<node> filtered;
 		for (const auto& [var, val] : *sol) {
-			if (tt(var) | tau::variable | tau::io_var) {
-				if (is_excluded_output(tau::trim(var))) continue;
+			if (tt(var) | tt::op_of(tau::variable) | tau::io_var) {
+				if (is_excluded_output(tau::op(var))) continue;
 			}
 			filtered.emplace(var, val);
 		}
@@ -5399,7 +5397,7 @@ result<std::string> interpreter<node>::accumulator_state(const std::string& name
 	std::vector<std::pair<tref, report>> skipped;
 	for (const auto& candidate : candidates) {
 		for (const auto& [var, val] : memory) {
-			tref trimmed = tau::trim(var);
+			tref trimmed = tau::op(var);
 			if (get_var_name<node>(trimmed) != candidate) continue;
 			if (get_io_time_point<node>(trimmed) != lookup_t)
 				continue;
@@ -5666,11 +5664,10 @@ bool interpreter<node>::is_written_output(tref key) const {
 	// (o__ltl_s0__[t]', seen on the qlt S-operator execution), a shape
 	// neither get_var_name nor canonize reads.
 	tref base = key;
-	while (tau::get(base).has_child()
-		&& tau::get(base)[0].is(tau::bf_neg))
-		base = tau::get(base)[0].first();
+	while (tau::get(base).op_is(tau::bf_neg))
+		base = tau::get(base).op_tree().first();
 	if (is_excluded_output(base)) return false;
-	if (!tau::get(key)[0].child_is(tau::io_var)) return true;
+	if (!tau::get(key).op_tree().child_is(tau::io_var)) return true;
 	// collect_output_streams attaches a default console stream to every
 	// output variable of the spec, so an excluded output can have one.
 	tref vn = canonize<node>(key);
@@ -5748,7 +5745,7 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 			// step formula keeps: a later step reads it from memory.
 			for (tref v : vars)
 				if (fixed_inputs_.contains({get_var_name<node>(v),
-					get_io_time_point<node>(tau::trim(v))}))
+					get_io_time_point<node>(tau::op(v))}))
 					appeared.emplace_back(v);
 			for (const trefs& part_alts : step_spec)
 				for (tref spec_part : part_alts)
@@ -5779,8 +5776,8 @@ tref interpreter<node>::unsqueeze_always(tref cnf_expression) {
 	trefs clauses = get_cnf_wff_clauses<node>(cnf_expression);
 	trefs aw_clauses;
 	for (tref& c : clauses) {
-		if (tau::get(c).child_is(tau::wff_always)) {
-			aw_clauses.push_back(tau::trim2(c));
+		if (tau::get(c).op_is(tau::wff_always)) {
+			aw_clauses.push_back(tau::trim(tau::op(c)));
 			c = tau::_T();
 		}
 	}
@@ -5806,7 +5803,7 @@ tref interpreter<node>::unsqueeze_always(tref cnf_expression) {
 template <NodeType node>
 tref unpack_tau_constant(tref constant) {
 	using tau = tree<node>;
-	const auto& c = tree<node>::get(tau::trim(constant));
+	const auto& c = tree<node>::get(tau::op(constant));
 	if (!c.is_ba_constant()) return {};
 	tref main = node::ba::unpack_tau_ba(c.get_ba_constant());
 	return main;
@@ -5832,7 +5829,7 @@ void warn_if_update_dropped(interpreter<node>& i,
 		return; // the update fired; nothing was dropped
 	for (const auto& [var, val] : i.memory) {
 		if (!tau::get(var).is_bf()) continue;
-		tref v = tau::trim(var);
+		tref v = tau::op(var);
 		const tau& tv = tau::get(v);
 		if (!tv.is(tau::variable) || !tv.child_is(tau::io_var)
 			|| !tv[0].is_input_variable()) continue;

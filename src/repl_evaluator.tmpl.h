@@ -188,11 +188,17 @@ requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 	bool suppress_error) const
 {
-	if (tau::get(n).is(nt)) return n;
+	auto of_kind = [nt](const tau& t) {
+		// is_wff() holds for a history reference too, read below
+		if (nt == tau::wff) return t.is_wff() && !t.is(tau::history);
+		if (nt == tau::bf) return t.is_bf();
+		return t.is(nt);
+	};
+	if (of_kind(tau::get(n))) return n;
 	else if (tau::get(n).is(tau::history)) {
 		if (auto check = history_retrieve(n); check) {
 			const auto& h = check.value().first;
-			if (tau::get(h).is(nt)) return h->get();
+			if (of_kind(tau::get(h))) return h->get();
 			else if (!suppress_error)
 				print_error(code::invalid_argument,
 					"Argument has a wrong type");
@@ -395,7 +401,9 @@ std::optional<std::pair<size_t, tref>>
 	}
 	r = get_applied(r, as_written);
 	if (!r) return {};
-	return { { tau::get(r).get_type(), r } };
+	const auto& t = tau::get(r);
+	return { { t.is_wff() ? tau::wff : t.is_bf() ? tau::bf : t.get_type(),
+		r } };
 }
 
 /** @internal @copydoc repl_evaluator::print_benchmarks(const result<T>&) @endinternal */
@@ -494,10 +502,10 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			tref raw = thiz;
 			if (in_typed) thiz = infer_for_match(thiz);
 			// strip bf of variables so we match also quantifiers
-			if (is<node, tau::bf>(thiz)
-				&& is_child<node, tau::variable>(thiz))
-				thiz = tau::trim(thiz), with = tau::trim(with),
-				raw = tau::trim(raw);
+			if (is_bf<node>(thiz)
+				&& op_is<node, tau::variable>(thiz))
+				thiz = tau::op(thiz), with = tau::op(with),
+				raw = tau::op(raw);
 			auto add_change = [&](tref key, tref val) {
 				if (!changes.emplace(key, val).second) {
 					print_error(code::invalid_argument,
@@ -619,7 +627,7 @@ tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
 	for (size_t g = 2; g < t.children_size(); ++g) {
 		const trefs pairs = tau::get(t.child(g)).get_children();
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2)
-			if (!tau::get(pairs[i])[0].is(tau::variable))
+			if (!tau::get(pairs[i]).op_is(tau::variable))
 				return invalid_argument();
 	}
 	return subst_cmd(n);
@@ -688,7 +696,22 @@ trefs repl_evaluator<BAs...>::subformulas(tref fm) const {
 			found.push_back(sub);
 		return true;
 	};
-	pre_order<node>(fm).visit(collect);
+	if (tree_wrappers()) pre_order<node>(fm).visit(collect);
+	else {
+		// in pre-order, skipping the variable a quantifier binds and
+		// what a variable, a constant or an offset holds
+		trefs todo{ fm };
+		while (!todo.empty()) {
+			tref n = todo.back();
+			todo.pop_back();
+			collect(n);
+			const auto& t = tau::get(n);
+			const trefs ch = t.get_children();
+			for (size_t j = ch.size(); j-- > 0; )
+				if (tau::is_handle_position(t.value.nt, j))
+					todo.push_back(ch[j]);
+		}
+	}
 	return found;
 }
 
@@ -752,10 +775,10 @@ tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	auto check = get_type_and_arg(arg);
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
-	const std::string& node_type = tau::get(value).get_type_name();
+	const std::string& node_type = node::name(type);
 	out << "node type: " << node_type;
 	if (type == tau::bf || type == tau::wff) {
-		size_t ba_type = tau::get(value).get_ba_type();
+		size_t ba_type = tau::get(value).handle_type();
 		if (ba_type) {
 			auto nm = ba_types<node>::name(ba_type);
 			if (nm.has_value())
@@ -1199,7 +1222,7 @@ void print_solver_cmd_solution(std::ostream& out,
 
 	out << "solution: {\n";
 	for (auto [var, value]: solution.value()) {
-		if (tt(value) | tau::ba_constant) {
+		if (tt(value) | tt::op_of(tau::ba_constant)) {
 			print_binding<node>(out, var, value);
 			continue;
 		}
@@ -1243,7 +1266,7 @@ void print_memory(std::ostream& out, const assignment<node>& memory) {
 	trefs io_keys, other_keys;
 	io_keys.reserve(memory.size());
 	for (auto [var, value] : memory)
-		((tt(var) | tau::variable | tau::io_var) ? io_keys : other_keys)
+		((tt(var) | tt::op_of(tau::variable) | tau::io_var) ? io_keys : other_keys)
 			.push_back(var);
 	std::sort(io_keys.begin(), io_keys.end(), constant_io_comp<node>);
 	std::sort(other_keys.begin(), other_keys.end(), [](tref a, tref b) {
@@ -1311,8 +1334,8 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 	// sit on its first operand, not at the root.
 	if (tau::get(value).find_top([](tref x) {
 		const auto& v = tau::get(x);
-		return v.child_is(tau::wff_semantic_neg)
-			&& tau::get(v[0].first()).child_is(tau::wff_semantic_neg);
+		return v.op_is(tau::wff_semantic_neg)
+			&& tau::get(v.op_tree().first()).op_is(tau::wff_semantic_neg);
 	})) {
 		print_error(code::invalid_argument, "solve read `--` as two "
 			"semantic negations of its formula; put the formula in "

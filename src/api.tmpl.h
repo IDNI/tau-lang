@@ -939,7 +939,9 @@ result<tref> register_definition(const std::string& text,
 		"Failed to parse " + std::string(kind) + " definition");
 	// The second child of a rec_relation is the body; a ref body may
 	// resolve to a body of the kind later.
-	auto nt = tau::get(def)[1].get_type();
+	const auto& body = tau::get(def)[1];
+	auto nt = body.is_wff() ? tau::wff
+		: body.is_bf() ? tau::bf : body.get_type();
 	if (nt != body_type && nt != tau::ref)
 		return r.with_assert_check_error(code::invalid_argument,
 			"Not a " + std::string(kind) + " definition");
@@ -1135,6 +1137,10 @@ result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simpli
 template <NodeType node>
 bool api<node>::contains(tref expression, typename node::type nt) {
 	if (!expression) return false;
+	if (!tree_wrappers() && nt == tau::wff)
+		return !select_top_wff<node>(expression).empty();
+	if (!tree_wrappers() && nt == tau::bf)
+		return !select_top_bf<node>(expression).empty();
 	bool found = false;
 	const auto searcher = [&nt, &found](tref n) -> bool {
 		if (tau::get(n).get_type() == nt) return found = true, false;
@@ -1300,12 +1306,10 @@ result<tref> normal_form(tref expr, W&& on_wff, B&& on_bf,
 	TAU_TRY(tref simplified, api<node>::simplify(expr));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
 	tref n = nullptr;
-	switch (tau::get(a).get_type()) {
-	case tau::wff: { TAU_TRY(n, on_wff(a)); break; }
-	case tau::bf:  { TAU_TRY(n, on_bf(a)); break; }
-	default: return r.with_assert_check_error(code::invalid_argument,
-			messages::invalid_arguments);
-	}
+	if (tau::get(a).is_wff()) { TAU_TRY(n, on_wff(a)); }
+	else if (tau::get(a).is_bf()) { TAU_TRY(n, on_bf(a)); }
+	else return r.with_assert_check_error(code::invalid_argument,
+		messages::invalid_arguments);
 	if (!n) return r.with_assert_check_error(code::internal_error,
 		std::string(name) + " conversion failed");
 	return r.with_assert_check_value(n);
@@ -1596,8 +1600,8 @@ bool is_formula_or_spec_root(tref fm) {
 	const auto& t = tau::get(fm);
 	// a spec whose main is a term of type tau is a program-set expression
 	return t.is_wff()
-		|| (t.is(tau::spec) && ((tt(fm) | tau::main | tau::wff | tt::ref)
-			|| (tt(fm) | tau::main | tau::bf | tt::ref)));
+		|| (t.is(tau::spec) && ((tt(fm) | tau::main | tt::wff_child | tt::ref)
+			|| (tt(fm) | tau::main | tt::bf_child | tt::ref)));
 }
 
 /// Fast path for validity: fm is valid iff !fm is unsat.
@@ -1964,20 +1968,20 @@ void collect_core_conjuncts(tref fm, trefs& out) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (!t.has_child()) { out.push_back(fm); return; }
-	const auto nt = t[0].value.nt;
+	const auto nt = t.op_nt();
 	if (nt == tau::wff_parenthesis) {
-		collect_core_conjuncts<node>(t[0].first(), out);
+		collect_core_conjuncts<node>(t.op_tree().first(), out);
 	} else if (nt == tau::wff_and) {
-		collect_core_conjuncts<node>(t[0].first(), out);
-		collect_core_conjuncts<node>(t[0].second(), out);
+		collect_core_conjuncts<node>(t.op_tree().first(), out);
+		collect_core_conjuncts<node>(t.op_tree().second(), out);
 	} else if (nt == tau::wff_always) {
 		trefs body;
-		collect_core_conjuncts<node>(t[0].first(), body);
+		collect_core_conjuncts<node>(t.op_tree().first(), body);
 		for (tref b : body) {
 			// `always` of an `always` conjunct is the conjunct itself
 			const auto& bt = tau::get(b);
 			out.push_back(bt.has_child()
-				&& bt[0].value.nt == tau::wff_always
+				&& bt.op_nt() == tau::wff_always
 				? b : tau::build_wff_always(b));
 		}
 	} else out.push_back(fm);
@@ -2002,7 +2006,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		TAU_TRY(tref written, simplify_as_written(fm));
 		using tt = typename tau::traverser;
 		if (!written || !tau::get(written).is(tau::spec)) fm = written;
-		else if (tref main = tt(written) | tau::main | tau::wff | tt::ref;
+		else if (tref main = tt(written) | tau::main | tt::wff_child | tt::ref;
 			main && !contains(main, tau::ref)) fm = main;
 		else {
 			TAU_TRY(fm, simplify(fm));
@@ -2020,7 +2024,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// prints the conjuncts as written.
 		auto always_body = [](tref c) -> tref {
 			const auto& t = tau::get(c);
-			return t.child_is(tau::wff_always) ? t[0].first() : nullptr;
+			return t.op_is(tau::wff_always) ? t.op_tree().first() : nullptr;
 		};
 		int_t k = 0;
 		for (tref c : cs)
@@ -2241,7 +2245,7 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		LOG_TRACE << "lgrs/equation: " << LOG_FM(equation);
 		TAU_TRY(tref a, formula_to_solve<node>(equation));
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
-		tref equality = tt(eq) | tau::bf_eq | tt::ref;
+		tref equality = tt(eq) | tt::op_of(tau::bf_eq) | tt::ref;
 		if (!eq || !equality)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		// Exclude non-Boolean operations from equation. The two sides live under
@@ -2505,7 +2509,7 @@ result<tref> api<node>::pin_main(tref expr, bool negate) {
 		}
 		using tt = typename tau::traverser;
 		const bool spec = tau::get(expr).is(tau::spec);
-		tref main = spec ? (tt(expr) | tau::main | tau::wff | tt::ref)
+		tref main = spec ? (tt(expr) | tau::main | tt::wff_child | tt::ref)
 			: expr;
 		// A term has no clause to pin; the caller's shape check rejects it.
 		if (!main || !tau::get(main).is_wff())

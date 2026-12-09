@@ -99,7 +99,7 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 		return r.with_error(code::invalid_argument,
 			"a program-set expression is a term of type tau",
 			{{label::value, truncate_for_message(t.to_str())}});
-	const auto& c = t[0];
+	const auto& c = t.op_tree();
 	auto operand = [&](size_t i) { return program_set_of_term<node>(c.child(i)); };
 	// A connective is read over all its children, since a built tree may
 	// hold more than two.
@@ -241,7 +241,7 @@ bool is_parameter_constant(tref n) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
 	return t.is_bf() && t.op_is(tau::variable)
-		&& tau::get(tau::trim(n)).child_is(tau::uconst_name);
+		&& tau::get(tau::op(n)).child_is(tau::uconst_name);
 }
 
 // The parameters of @p fm (is_parameter_constant), appended to @p params
@@ -252,7 +252,7 @@ void collect_parameters(tref fm,
 {
 	using tau = tree<node>;
 	for (tref c : tau::get(fm).select_all(is_parameter_constant<node>)) {
-		tref var = tau::trim(c);
+		tref var = tau::op(c);
 		std::string name = tau::get(tau::trim(var)).get_string();
 		if (std::ranges::none_of(params, [&](const auto& p) {
 			return p.name == name; }))
@@ -275,8 +275,7 @@ inline std::string parameter_stream_suffix(const std::string& name) {
 template <NodeType node>
 tref value_key_variable(tref key) {
 	using tau = tree<node>;
-	return tau::get(key).is_bf() && tau::get(key).has_child()
-		? tau::trim(key) : key;
+	return tau::get(key).is_bf() ? tau::op(key) : key;
 }
 
 // The top-level conjuncts of @p fm.
@@ -284,8 +283,8 @@ template <NodeType node>
 void split_clauses(tref fm, trefs& out) {
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
-	if (t.child_is(tau::wff_and)) {
-		for (tref c : t[0].get_children()) split_clauses<node>(c, out);
+	if (t.op_is(tau::wff_and)) {
+		for (tref c : t.op_tree().get_children()) split_clauses<node>(c, out);
 	} else out.push_back(fm);
 }
 
@@ -295,11 +294,11 @@ void split_clauses(tref fm, trefs& out) {
 template <NodeType node>
 tref always_part_body(tref clause) {
 	using tau = tree<node>;
-	while (tau::get(clause).child_is(tau::wff_parenthesis))
-		clause = tau::get(clause)[0].first();
+	while (tau::get(clause).op_is(tau::wff_parenthesis))
+		clause = tau::get(clause).op_tree().first();
 	const auto& t = tau::get(clause);
-	if (!t.child_is(tau::wff_always)) return nullptr;
-	tref body = t[0].first();
+	if (!t.op_is(tau::wff_always)) return nullptr;
+	tref body = t.op_tree().first();
 	return tau::get(body).find_top(is_temporal_quantifier<node>)
 		? nullptr : body;
 }
@@ -552,10 +551,11 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 		for (tref c : tau::get(e.spec).select_all(
 			program_set_detail::is_parameter_constant<node>))
 		{
-			tref var = tau::trim(c);
+			tref var = tau::op(c);
 			for (const auto& [key, value] : values)
-				if (program_set_detail::value_key_variable<node>(key)
-					== var) { changes[c] = value; break; }
+				if (tau::subtree_equals(program_set_detail::
+					value_key_variable<node>(key), var))
+				{ changes[c] = value; break; }
 		}
 		out.spec = changes.empty() ? e.spec
 			: substitute<node>(e.spec, changes);

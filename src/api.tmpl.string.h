@@ -101,7 +101,7 @@ result<tref> read_for_defs(const std::string& expr, const trefs& heads) {
 			"formula or term", expr, std::move(fot).report());
 	}
 	if (tref call = tau::get(parsed).is_wff()
-		? tt(parsed) | tau::wff_ref | tau::ref | tt::ref : nullptr)
+		? tt(parsed) | tt::op_of(tau::wff_ref) | tau::ref | tt::ref : nullptr)
 	{
 		const rr_sig sig = get_rr_sig<node>(call);
 		for (tref head : heads)
@@ -122,8 +122,8 @@ std::string applied_to_str(tref a) {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	if (tau::get(a).is(tau::spec)) {
-		tref main = tt(a) | tau::main | tau::wff | tt::ref;
-		if (!main) main = tt(a) | tau::main | tau::bf | tt::ref;
+		tref main = tt(a) | tau::main | tt::wff_child | tt::ref;
+		if (!main) main = tt(a) | tau::main | tt::bf_child | tt::ref;
 		if (main) a = main;
 	}
 	return api<node>::to_str(a);
@@ -476,7 +476,7 @@ std::map<std::string, std::string> serialize_solution(
 	using tt = typename tau::traverser;
 	std::map<std::string, std::string> s;
 	for (auto& [var, val] : sol) {
-		if (tt(val) | tau::ba_constant) {
+		if (tt(val) | tt::op_of(tau::ba_constant)) {
 			s.emplace(tau::get(var).to_str(), tau::get(val).to_str());
 			continue;
 		}
@@ -642,7 +642,7 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		}
 		// the step has already advanced time_point: label by the
 		// output's own time
-		const int_t out_t = get_io_time_point<node>(tau::trim(out));
+		const int_t out_t = get_io_time_point<node>(tau::op(out));
 		if (out_t < 0) continue;
 		outputs[{ get_var_name<node>(out), (size_t)out_t }] = ss.str();
 	}
