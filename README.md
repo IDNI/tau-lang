@@ -1068,10 +1068,12 @@ is, for each i, that no run of the strategy satisfies `A && !Ci`
 negated formula, which for a large one takes far longer than synthesis.
 
 A strategy that fails is not used: ltlsynt is asked again with its other
-constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), the
-first strategy that satisfies the formula is taken, and when none does the
-answer is UNKNOWN. So is the answer when the check cannot be made, for
-instance within `ltl-timeout`. The report counts rejected strategies as
+constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), and the
+first strategy that satisfies the formula is taken. When none does, ltlsynt
+has answered REALIZABLE without a strategy that shows it, and the command
+ends with an internal error, never with UNKNOWN. So does a check that cannot
+be made; a missing `ltlfilt`, `ltl2tgba` or `autfilt` is a configuration
+error. The report counts rejected strategies as
 `ltlsynt_rejected_strategies`. The check is made once, when a strategy is
 built, never while a specification runs; it costs about 20 ms per strategy
 on small formulas. The counter-strategy that `ltl-witness` prints is not
@@ -1366,7 +1368,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
-| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
+| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, the command ends with an internal error, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it is used, with a warning; the verdict never depends on it (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases, and a wider one answers UNKNOWN (0 = never split, read as at most 16). |
