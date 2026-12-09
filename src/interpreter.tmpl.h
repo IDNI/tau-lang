@@ -3855,17 +3855,46 @@ struct fold_run_history {
 	fold_run_history(int_t from, int_t first_step, int_t clock,
 		sample_fn read)
 		: anchor(from), start(first_step), clock(clock),
-		  sample(std::move(read)) {}
+		  sample(std::move(read)), deadline(shared_deadline())
+	{
+		// the fold is the first part of a revision's data game, and
+		// ltl-timeout bounds it as it bounds the game
+		if (const int seconds = ltl_timeout_sec(); seconds > 0) {
+			const auto end = std::chrono::steady_clock::now()
+				+ std::chrono::seconds(seconds);
+			if (!deadline || end < *deadline) deadline = end;
+		}
+	}
 
 	// @p fm, read from `start` on, with the steps from `anchor` to `start`
 	// read into its past operators; nullptr when those steps leave a value
-	// it reads unknown (`failure` says which).
-	tref operator()(tref fm) { return split(fm); }
+	// it reads unknown, or when the user's time or memory budget runs out
+	// first (`failure` says which).
+	tref operator()(tref fm) {
+		tref out = split(fm);
+		return exhausted ? nullptr : out;
+	}
 
 	std::string failure;
 private:
 	const int_t anchor, start, clock;
 	const sample_fn sample;
+	std::optional<std::chrono::steady_clock::time_point> deadline;
+	bool exhausted = false;
+
+	// Whether the time budget or the memory budget has run out; the fold
+	// checks before each case of its split and each step it reads.
+	bool stopped() {
+		if (exhausted) return true;
+		if (deadline && std::chrono::steady_clock::now() >= *deadline)
+			failure = "the time budget ran out while reading the steps "
+				"before the revision";
+		else if (over_tref_budget<node>())
+			failure = tref_budget_message<node>();
+		else return false;
+		exhausted = true;
+		return true;
+	}
 	std::map<std::pair<tref, int_t>, tref> at_memo;
 	// the steps of a past operator known from `anchor` up to it, and of a
 	// future one known from it down to `start` - 1
@@ -3893,6 +3922,7 @@ private:
 	// took as T there, is split on alone first, and the other is read
 	// under each choice for it.
 	tref split(tref x) {
+		if (stopped()) return nullptr;
 		tref body = reading(x);
 		if (!body || open.empty()) return body;
 		// the first value met was read before any other was taken as T
@@ -4146,6 +4176,7 @@ private:
 			from = it->second + 1;
 		}
 		for (int_t i = from; i <= j; ++i) {
+			if (stopped()) return nullptr;
 			tref p = at(psi, i), f = at(phi, i);
 			prev = constant(since ? or3(p, and3(f, prev))
 				: and3(p, or3(f, prev)));
@@ -4207,6 +4238,7 @@ private:
 			if (next) next = anchored(next);
 		}
 		for (int_t i = from; i >= j; --i) {
+			if (stopped()) return nullptr;
 			tref a = at(kids[0], i);
 			tref v;
 			switch (nt) {
