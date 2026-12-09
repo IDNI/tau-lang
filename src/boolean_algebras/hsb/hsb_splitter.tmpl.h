@@ -239,6 +239,7 @@ inline size_t infer_dim(tref n);
 /// The clause count can grow exponentially.
 /// @return false, with @p dnf incomplete, past `hsb-max-dnf-clauses` clauses.
 inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
+	poll_limits();
 	if (!n) return true;
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 	switch (k) {
