@@ -17,7 +17,8 @@ include(tau_repl_pack)
 # build reaches the limit first with the cap too.
 add_repl_test(limit_effect-fixpoint_search_past_500_steps
 	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
-	"%1: T" NO_TRACE FAIL_REGEX "exceeded|gave up|Error|%[0-9]+: F"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "exceeded|gave up|[Ee]rror|UNKNOWN|%[0-9]+: F|%[2-9]"
 	TIMEOUT 300 REQUIRES bv)
 add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
 	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"

@@ -55,6 +55,26 @@ limit_kind past_the_time_limit(uint32_t polls, F&& f) {
 	return reached;
 }
 
+// The limit @p f reached, run as a command whose memory limit was passed
+// before it started: it may add a byte, and all the process held counts as
+// added. @p polls polls come before the next check; none when @p f
+// returned.
+template <typename F>
+limit_kind past_the_memory_limit(uint32_t polls, F&& f) {
+	limit_kind reached = limit_kind::none;
+	{
+		limits_scope command;
+		auto& s = limits();
+		s.memory = 1;
+		s.process_start = s.accounted_start = 0;
+		s.next_measure = {};
+		limits_countdown = polls;
+		try { f(); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	return reached;
+}
+
 } // namespace
 
 TEST_SUITE("bv: the limits reach work that builds no node") {
@@ -76,6 +96,14 @@ TEST_SUITE("bv: the limits reach work that builds no node") {
 		CHECK( past_the_time_limit(limits_poll_period, [&] {
 			(void) bv_eliminate_definitional_existentials<node_t>(fm);
 		}) == limit_kind::time );
+	}
+
+	// A poll checks the memory limit as well.
+	TEST_CASE("the definitional elimination ends at the memory limit") {
+		tref block = parse_wff_or_fail(reader_block(40, "e"));
+		CHECK( past_the_memory_limit(limits_poll_period, [&] {
+			(void) bv_definitional_block_elimination<node_t>(block);
+		}) == limit_kind::memory );
 	}
 
 	// A search builds no node at all, so its first poll is the check.
