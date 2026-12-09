@@ -655,6 +655,12 @@ TEST_SUITE("qlt interval collector") {
 	std::optional<bool> sat(const char* body) {
 		return qlt_omcat_qe<node_t>(var_x(), wff(body));
 	}
+	// asked about the variable of the binder at the top of text: parsing
+	// renames bound variables, so sat() with x would ask about another one
+	std::optional<bool> sat_binder(const char* text) {
+		const tref binder = wff(text);
+		return qlt_omcat_qe<node_t>(tau::get(binder)[0].first(), binder);
+	}
 
 	// GitHub #187: a compound term is the set it denotes, not a bound on
 	// the variable: x & {3} is empty above 5, x' holds points above 1.
@@ -689,7 +695,7 @@ TEST_SUITE("qlt interval collector") {
 	TEST_CASE("a conjunct of another variable that is false for every value") {
 		CHECK( sat("x : qlt > {3}:qlt && all z : qlt (z : qlt < y : qlt).")
 			== false );
-		CHECK( sat("ex x : qlt (x : qlt > {3}:qlt"
+		CHECK( sat_binder("ex x : qlt (x : qlt > {3}:qlt"
 			" && all z : qlt (z : qlt < y : qlt)).") == false );
 	}
 	TEST_CASE("control: a conjunct of another variable that always holds") {
@@ -701,8 +707,15 @@ TEST_SUITE("qlt interval collector") {
 			" && y : qlt < {2}:qlt.") == false );
 	}
 	TEST_CASE("control: all over an interval short of Q is F") {
-		CHECK( sat("all x : qlt (x : qlt > {3}:qlt && y : qlt < {2}:qlt).")
+		CHECK( sat_binder("all x : qlt (x : qlt > {3}:qlt && y : qlt < {2}:qlt).")
 			== false );
+	}
+
+	// More free parameters than the default cell cap. This universal
+	// must be refuted by its own strict lower bound.
+	TEST_CASE("all over a proper interval can be refuted without cells") {
+		CHECK( sat_binder("all x : qlt (x : qlt > {3}:qlt && y : qlt < {2}:qlt"
+			" && a : qlt < {2}:qlt && b : qlt < {2}:qlt).") == false );
 	}
 
 	// GitHub #188: the typed 0 and 1 are the ends of the order, not points.
