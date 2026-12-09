@@ -45,13 +45,19 @@ tref canonize_quantifier_ids(tref fm) {
 	// Next update variables using the information from var_to_id
 	subtree_map<node, std::vector<size_t>> var_to_id;
 	subtree_map<node, tref> old_name;
-	auto update_var = [&](tref n) {
+	auto update_var = [&](tref n, tref parent) {
 		if (is_quantifier<node>(n)) {
 			DBG(assert(scope_to_id.contains(n));)
 			if (auto it = var_to_id.find(tau::trim(n)); it != var_to_id.end()) {
 				it->second.push_back(scope_to_id.find(n)->second);
 			} else var_to_id.emplace(tau::trim(n), std::vector{scope_to_id.find(n)->second});
-		} else if (is<node, tau::variable>(n)) {
+		} else if (is<node, tau::variable>(n)
+			// without the wrappers a use is a bare variable too: it is
+			// renamed with the rest of its atom in `up`, so that no hook
+			// sees an atom renamed halfway (b1 = b2' as b2 = b2', which is F)
+			&& (tree_wrappers() || (parent && is_quantifier<node>(parent)
+				&& tau::get(parent).first() == n)))
+		{
 			if (auto it = var_to_id.find(n); it != var_to_id.end()) {
 				tref nvar = tau::build_variable(
 					std::to_string(it->second.back()),
@@ -104,7 +110,9 @@ tref canonize_quantifier_ids(tref fm) {
 			trefs ch = tau::get(n).get_children();
 			bool changed = false;
 			for (tref& c : ch) if (tau::get(c).is_term()
-				&& !is<node, tau::variable>(c)) // renamed by update_var
+				// with the wrappers a bare variable is a binder, renamed by
+				// update_var
+				&& (!tree_wrappers() || !is<node, tau::variable>(c)))
 			{
 				tref r = pre_order<node>(c).apply_unique(rename_in_term);
 				if (r != c) c = r, changed = true;
