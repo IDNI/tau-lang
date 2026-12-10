@@ -760,6 +760,9 @@ result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 	for (int_t tp = latest_all;
 		tp >= earliest && !tau::get(fm).equals_F(); --tp)
 	{
+		// A time point with no step and no variable builds no node, where
+		// the limits of the command are polled otherwise (global_limits.h).
+		poll_limits();
 		if (auto it = by_time.find(tp); it != by_time.end())
 			for (tref step : it->second)
 				fm = tau::build_wff_and(fm, step);
@@ -1704,6 +1707,9 @@ result<tref> make_initial_run(tref aw, const int_t max_st_lookback,
 
 	tref run = nullptr;
 	for (int_t i = 0; i < max_st_lookback; ++i) {
+		// An always part without streams (T) builds no node here, where
+		// the limits of the command are polled otherwise (global_limits.h).
+		poll_limits();
 		TAU_TRY(tref current_aw, fm_at_time_point<node>(aw, io_vars, t + i));
 		if (run) {
 			TAU_TRY(tref normed, normalize_non_temp<node>(
