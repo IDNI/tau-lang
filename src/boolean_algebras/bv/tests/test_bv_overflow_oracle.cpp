@@ -74,7 +74,8 @@ std::optional<size_t> width_off(const term& t, widths W) {
 	// a shift by a variable amount is refused under `overflow off`
 	case op::shr: return {};
 	case op::shr1: case op::shr2: case op::shr3: { auto p = a();
-		if (!p || !*p) return {}; return p; }
+		if (!p || !*p) return {};
+		return p; }
 	case op::band: case op::bor: case op::bxor: { auto p = a(), q = b();
 		if (!p || !q) return {};
 		if (*p == 0) return q;
