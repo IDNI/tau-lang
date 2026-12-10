@@ -1,10 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Strategy execution verification tests for LTL(ABA).
+// Strategy execution tests for LTL(ABA).
 //
 // These tests go beyond realizability checking: they run the synthesized
-// strategy against concrete input streams and verify the output values
-// satisfy the formula's semantic property at every step.
+// strategy on concrete input streams and check the values of the run's
+// first steps against what the formula asks of them. A finite run shows a
+// value the formula fixes and an eventuality met within it; it cannot show
+// that one is met infinitely often.
 //
 // Coverage:
 //   EXEC-G  : G(constant output) — every step equals constant
@@ -16,6 +18,7 @@
 //   EXEC-SBF: sbf type strategy execution
 //   EXEC-BV : bv type strategy execution
 //   EXEC-MS : Mealy strategies over no input (G F, and an alternation of 2 states)
+//   EXEC-VER: values a formula fixes, and the self-check's reading of a run
 //   EXEC-SC : the self-check of `realizable` plays the verdict's strategy
 
 #include "test_init.h"
@@ -184,8 +187,8 @@ TEST_SUITE("Strategy execution: Until") {
 
 TEST_SUITE("Strategy execution: G(F(phi))") {
 
-	// G(F(o1=0)):tau — output must be F infinitely often.
-	// In a finite run of N steps, the strategy visits 0 at least floor(N/2) times.
+	// G(F(o1=0)):tau — output must be F infinitely often; a run of 6 steps
+	// can only show that it is F at some step.
 	TEST_CASE("[EXEC-GF-01] G(F(o1=0)):tau — F appears at least once in 6 steps" * doctest::skip(!ltlsynt_available())) {
 		auto o1 = run_no_input("G (F (o1[t] = 0)).", 6);
 		auto vals = o1->get_values();
@@ -204,10 +207,9 @@ TEST_SUITE("Strategy execution: G(F(phi))") {
 		CHECK(found_T);
 	}
 
-	// G(F(o1=0)) && G(F(o1=1)): both liveness conditions must hold.
-	// This is the merged form G(F(o1=0) && F(o1=1)) — tau-lang merges same-type G&&G.
-	// We check each independently via composition.
-	TEST_CASE("[EXEC-GF-03] G(F(o1=0)):tau && REALIZABLE check for G(F(o1=1))" * doctest::skip(!ltlsynt_available())) {
+	// G(F(o1=0)) and G(F(o1=1)), each run on its own: the first shows F
+	// within 4 steps, the second T. The conjunction of the two is EXEC-MS-04.
+	TEST_CASE("[EXEC-GF-03] G(F(o1=0)) and G(F(o1=1)):tau — each run meets its eventuality within 4 steps" * doctest::skip(!ltlsynt_available())) {
 		// Verify G(F(o1=0)) — at least one F in 4 steps
 		auto o1a = run_no_input("G (F (o1[t] = 0)).", 4);
 		auto vals_a = o1a->get_values();
@@ -297,7 +299,7 @@ TEST_SUITE("Strategy execution: G lookback") {
 
 TEST_SUITE("Strategy execution: sbf type") {
 
-	TEST_CASE("[EXEC-SBF-01] G(o1={X&Y}:sbf) — 4 steps, output is nontrivial sbf constant") {
+	TEST_CASE("[EXEC-SBF-01] G(o1={X&Y}:sbf) — 4 steps, each with a value") {
 		io_context<node_t> ctx;
 		auto o1 = std::make_shared<vector_output_stream>();
 		ctx.add_output("o1", sbf_type_id<node_t>(), o1);
@@ -408,17 +410,14 @@ TEST_SUITE("Strategy execution: Mealy strategies") {
 		CHECK(std::find(from, to, "T") != to);
 	}
 
-	// Release formula: (o1=0) R (o1=1) — right (T) holds until and including
-	// when left (F) first holds. Simplest strategy: o1=T always (right always holds).
+	// (o1=0) R (o1=1): the right side holds up to and including the first
+	// step where the left one does. The two never hold together, so every
+	// step of a run keeps o1 = T.
 	TEST_CASE("[EXEC-MS-03] (o1=0) R (o1=1):tau — every step satisfies right (T)" * doctest::skip(!ltlsynt_available())) {
 		auto o1 = run_no_input("(o1[t] = 0) release (o1[t] = 1).", 5);
 		auto vals = o1->get_values();
 		REQUIRE(!vals.empty());
-		// Right (o1=1, T) must hold at all steps up to and including when left holds.
-		// Simplest realization: o1=T at all steps.
-		// Verify no F appears before the first T-then-F transition.
-		bool right_held_at_step0 = (vals[0] == "T");
-		CHECK(right_held_at_step0);
+		for (const auto& v : vals) CHECK(v == "T");
 	}
 
 } // TEST_SUITE "Strategy execution: Mealy strategies"
@@ -427,8 +426,7 @@ TEST_SUITE("Strategy execution: Mealy strategies") {
 
 TEST_SUITE("Strategy execution: semantic self-verification") {
 
-	// Run G(o1=0) for 5 steps and verify the output satisfies is_tau_formula_sat
-	// for G(o1=0) with those specific output values — not just that outputs exist.
+	// G(o1=0) fixes the value of every step: each of the 5 is F.
 	TEST_CASE("[EXEC-VER-01] G(o1=0) outputs are globally F") {
 		auto o1 = run_no_input("G (o1[t] = 0).", 5);
 		auto vals = o1->get_values();
@@ -460,6 +458,44 @@ TEST_SUITE("Strategy execution: semantic self-verification") {
 		bool satisfied = false;
 		for (auto& v : vals) if (v == "T") { satisfied = true; break; }
 		CHECK(satisfied);
+	}
+
+	// The reading of a run that the self-check of `realizable` makes: a
+	// clause the run breaks is violated, one it meets is satisfied, and what
+	// a finite run cannot tell stays open.
+	TEST_CASE("[EXEC-VER-06] the self-check tells a run that breaks a clause from one that keeps it") {
+		namespace sc = self_check_detail;
+		const size_t sbf = sbf_type_id<node_t>();
+		// a run of o1 and o2, each 0 or 1 at a step
+		auto run_of = [&](const std::vector<int>& o1,
+			const std::vector<int>& o2)
+		{
+			sc::trace<node_t> tr;
+			auto put = [&](const char* name, const std::vector<int>& vs) {
+				for (size_t k = 0; k < vs.size(); ++k)
+					tr.values[{ name, static_cast<int_t>(k) }] = tau::geth(
+						vs[k] ? tau::_1(sbf) : tau::_0(sbf));
+			};
+			put("o1", o1);
+			put("o2", o2);
+			tr.length = static_cast<int_t>(o1.size());
+			return tr;
+		};
+		auto value = [](const char* spec, const sc::trace<node_t>& tr) {
+			tref fm = spec_main(spec);
+			REQUIRE(fm != nullptr);
+			sc::eval_memo memo;
+			return sc::eval<node_t>(fm, 0, tr, memo);
+		};
+		const char* always = "always o1[t]:sbf = 0.";
+		CHECK(value(always, run_of({ 0, 0, 0 }, {})) == sc::tv::open);
+		CHECK(value(always, run_of({ 0, 1, 0 }, {})) == sc::tv::f);
+		const char* sometimes = "sometimes o1[t]:sbf = 1.";
+		CHECK(value(sometimes, run_of({ 0, 1 }, {})) == sc::tv::t);
+		CHECK(value(sometimes, run_of({ 0, 0 }, {})) == sc::tv::open);
+		const char* until = "(o1[t]:sbf = 0) until (o2[t]:sbf = 1).";
+		CHECK(value(until, run_of({ 0, 0, 1 }, { 0, 0, 1 })) == sc::tv::t);
+		CHECK(value(until, run_of({ 0, 1 }, { 0, 0 })) == sc::tv::f);
 	}
 
 } // TEST_SUITE "Strategy execution: semantic self-verification"

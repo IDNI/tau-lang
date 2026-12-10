@@ -100,14 +100,17 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 		// here.
 		std::unordered_set<size_t> claimed;
 		auto claim = [&](std::vector<adt_level_member<node>> group) -> bool {
+			// The first clash in written order is the one named: the
+			// order of a hash set of string ids would depend on the
+			// names the session interned before.
 			std::unordered_set<size_t> names;
-			for (const auto& m : group) names.insert(m.name);
-			for (size_t n : names) {
-				if (claimed.contains(n)) {
+			for (const auto& m : group) {
+				names.insert(m.name);
+				if (claimed.contains(m.name)) {
 					r.error(code::type_error,
 						"duplicate member in type",
 						{{label::name, dict(name_sid)},
-						 {label::value, dict(n)}});
+						 {label::value, dict(m.name)}});
 					return false;
 				}
 			}

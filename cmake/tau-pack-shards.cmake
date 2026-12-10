@@ -47,10 +47,6 @@ if(TAU_PACK_SHARDS GREATER 0)
 		set(_why "it is generated for clang")
 	elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 		set(_why "it is generated for 64-bit Linux")
-	elseif(TAU_BUILD_SHARED_LIBRARY OR TAU_BUILD_SHARED_EXECUTABLE)
-		# src/CMakeLists.txt compiles TAU_SOURCES into the shared library
-		# without target_setup(), so its shards would miss TAU_PACK_LAYERED
-		set(_why "the shared library compiles the instantiation units without target_setup()")
 	else()
 		file(STRINGS "${_tau_pack_def}" _list_pack
 			REGEX "^// TAU_PACK_INSTANCES_PACK ")
