@@ -38,20 +38,6 @@ std::optional<bool> nonempty(const char* term) {
 	return r.value();
 }
 
-// Whether @p term, parsed as nonempty() parses it, answers the internal
-// error of the self-check: Tau contradicting itself.
-bool contradicts_itself(const char* term) {
-	tref t = nullptr;
-	{
-		use_hooks_guard<node_t> hooks_off(false);
-		t = tau::get(term, parse_bf()).value_or(nullptr);
-	}
-	REQUIRE( t );
-	auto r = api<node_t>::program_set_realizable(t);
-	return !r.has_value()
-		&& report_has_code(r.report(), code::internal_error);
-}
-
 const std::optional<bool> T = true, F = false;
 
 // The term @p term spells, parsed with the hooks off.
@@ -254,17 +240,16 @@ TEST_SUITE("program_set lookback of one literal") {
 	// One specification has one always part, which the decision starts at
 	// its deepest lookback: the same statements in one literal are not
 	// asked at step 0, and the decision answers T. The program of that T,
-	// as `run` makes it, reads the always part from step 0 and finds the
-	// specification unsat, so it cannot be built: Tau contradicts itself,
-	// and the self-check says so. The start-at-zero cutover asks both
-	// statements at step 0 and rewrites both cases.
+	// as `run` makes it, starts each part of the clause with that always
+	// part, so the self-check keeps the T. The start-at-zero cutover asks
+	// both statements at step 0 and rewrites both cases.
 	PS_CASE("K9 the one-literal spelling keeps one warm-up") {
-		CHECK( contradicts_itself("{ (always o1[t]:sbf = o1[t-1]:sbf)"
-			" && (always (i1[t]:sbf = 1 || [t > 0])) }:tau") );
+		CHECK( nonempty("{ (always o1[t]:sbf = o1[t-1]:sbf)"
+			" && (always (i1[t]:sbf = 1 || [t > 0])) }:tau") == T );
 	}
 	PS_CASE("K9' one always with both statements keeps one warm-up") {
-		CHECK( contradicts_itself("{ always (o1[t]:sbf = o1[t-1]:sbf"
-			" && (i1[t]:sbf = 1 || [t > 0])) }:tau") );
+		CHECK( nonempty("{ always (o1[t]:sbf = o1[t-1]:sbf"
+			" && (i1[t]:sbf = 1 || [t > 0])) }:tau") == T );
 	}
 	// The input-free case merges the always parts the same way.
 	PS_CASE("K10 input-free literals asked at step 0 beside a lookback") {

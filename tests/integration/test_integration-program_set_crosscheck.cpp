@@ -846,10 +846,9 @@ TEST_SUITE("program_set complete-type cross-check") {
 	// always clauses and starts both at step 1, where the demand on the
 	// first input is gone. One body with both conjuncts starts at step 1
 	// by the rule, and the compiler answers T. The program of that T, as
-	// `run` makes it, reads the always part from step 0 and finds the
-	// specification unsat, so it cannot be built: Tau contradicts itself,
-	// and the self-check says so. The start-at-zero cutover asks both
-	// statements at step 0 and rewrites the case.
+	// `run` makes it, starts each part of the clause with its always part,
+	// at step 1, so the self-check keeps the T. The start-at-zero cutover
+	// asks both statements at step 0 and rewrites the case.
 	PS_CASE("a step-0 demand beside a lagged literal") {
 		tally tl;
 		cross_check("{ always o1[t]:sbf = o1[t-1]:sbf }:tau"
@@ -859,7 +858,7 @@ TEST_SUITE("program_set complete-type cross-check") {
 			" && (i1[t]:sbf = 1 || [t > 0])) }:tau");
 		REQUIRE( t );
 		auto r = api<node_t>::program_set_realizable(t);
-		CHECK_FALSE( r.has_value() );
-		CHECK( report_has_code(r.report(), code::internal_error) );
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
 	}
 }
