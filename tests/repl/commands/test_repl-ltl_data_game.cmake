@@ -242,3 +242,27 @@ add_repl_test(ltl_data_game-qlt_run_towards_a_bound_keeps_going
 	"run 200 steps G (F ((o1[t]:qlt != o1[t-1]:qlt) && (o1[t]:qlt < {5}:qlt)))"
 	"o1\\[199\\] := "
 	FAIL_REGEX "no outputs in its move" REQUIRES ltlsynt TIMEOUT 120)
+# Quotients and remainders are circuits too, with the semantics of the
+# bitvector algebra: by 0 every bit of the quotient is set and the remainder
+# is the dividend.
+add_repl_test(ltl_data_game-bv_quotient_remainder_circuits
+	"realizable (sometimes (o1[t]:bv[8] % {10}:bv[8] = {7}:bv[8] && o1[t]:bv[8] / {10}:bv[8] = {12}:bv[8] && o2[t]:bv[8] / {0}:bv[8] = {255}:bv[8] && o3[t]:bv[8] % {0}:bv[8] = {200}:bv[8])) && (always o5[t]:bv[8] = o5[t-1]:bv[8])."
+	"\\[ltl_aba\\] REALIZABLE \\(data game\\)" NO_TRACE
+	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
+# (an argument, not stdin: the stdin of a case is a printf format, where a
+# % starts a conversion)
+add_repl_test(ltl_data_game-bv_quotient_remainder_values
+	"run 1 step (sometimes (o1[t]:bv[8] % {10}:bv[8] = {7}:bv[8] && o1[t]:bv[8] / {10}:bv[8] = {12}:bv[8] && o2[t]:bv[8] / {0}:bv[8] = {255}:bv[8] && o3[t]:bv[8] % {0}:bv[8] = {200}:bv[8])) && (always o5[t]:bv[8] = o5[t-1]:bv[8])."
+	"o1\\[0\\] := 127\n.*o3\\[0\\] := 200" NO_TRACE
+	FAIL_REGEX "unrealizable|no strategy|not executable|UNKNOWN|Error" REQUIRES ltlsynt)
+# No bv[8] stream increases forever: these were UNKNOWN once the formula
+# regions, whose quantifiers stay, ran out of time, since a remainder or a
+# quotient had no circuit and a bv[8] stream has too many values to tabulate.
+add_repl_test(ltl_data_game-bv_remainder_chain_unrealizable
+	"realizable G(o1[t]:bv[8] % { 7 }:bv[8] = { 3 }:bv[8] && o1[t]:bv[8] > o1[t-1]:bv[8]) && G F(o1[t] != 0)."
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)" NO_TRACE
+	FAIL_REGEX "UNKNOWN|\\] REALIZABLE" REQUIRES ltlsynt)
+add_repl_test(ltl_data_game-bv_quotient_chain_unrealizable
+	"realizable G(o1[t]:bv[8] / { 3 }:bv[8] > o1[t-1]:bv[8] / { 3 }:bv[8]) && G F(o1[t] != 0)."
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)" NO_TRACE
+	FAIL_REGEX "UNKNOWN|\\] REALIZABLE" REQUIRES ltlsynt)

@@ -253,4 +253,43 @@ TEST_SUITE("data_bdd memo cap") {
 		CHECK( bdd.full );
 		CHECK( bdd.memo_clears == 0 );
 	}
+
+	TEST_CASE("the division circuit is unsigned division, by 0 too") {
+		// x is bits 0 .. 4 of an assignment and y bits 5 .. 9; as in the
+		// bitvector algebra, by 0 every bit of the quotient is set and the
+		// remainder is x
+		constexpr uint32_t n = nv / 2;
+		data_bdd bdd(size_t{1} << 16);
+		bit_circuits::bits x, y, q, r;
+		for (uint32_t i = 0; i < n; ++i) {
+			x.push_back(bdd.var(i));
+			y.push_back(bdd.var(n + i));
+		}
+		REQUIRE( bit_circuits::divide(bdd, x, y, SIZE_MAX, q, r) );
+		REQUIRE( q.size() == n );
+		REQUIRE( r.size() == n );
+		auto value = [&](const bit_circuits::bits& b, uint32_t a) {
+			uint32_t v = 0;
+			for (uint32_t i = 0; i < n; ++i)
+				v |= (uint32_t)eval(bdd, b[i], a) << i;
+			return v;
+		};
+		const uint32_t ones = (1u << n) - 1;
+		for (uint32_t a = 0; a < (1u << nv); ++a) {
+			const uint32_t xv = a & ones, yv = a >> n;
+			CHECK( value(q, a) == (yv ? xv / yv : ones) );
+			CHECK( value(r, a) == (yv ? xv % yv : xv) );
+		}
+	}
+
+	TEST_CASE("a division that outgrows its cap gives up") {
+		constexpr uint32_t n = nv / 2;
+		data_bdd bdd(size_t{1} << 16);
+		bit_circuits::bits x, y, q, r;
+		for (uint32_t i = 0; i < n; ++i) {
+			x.push_back(bdd.var(i));
+			y.push_back(bdd.var(n + i));
+		}
+		CHECK( !bit_circuits::divide(bdd, x, y, bdd.size(), q, r) );
+	}
 }
