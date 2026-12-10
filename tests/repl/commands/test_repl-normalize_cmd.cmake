@@ -261,6 +261,60 @@ add_repl_test(normalize_cmd-issue185_juxtaposed_min_printed
 add_repl_test(normalize_cmd-issue185_juxtaposed_min_sat
 	"sat x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]." "%1[^%]*: T")
 
+# With widening, normalize prints the cast that keeps a side at the width
+# its atom was given when the side wraps there: a shift by a variable
+# amount, and a subtraction under an operator that grows. The cast changes
+# no value. The printed formula, parsed afresh with the types of its
+# variables written in (the print leaves them out), normalizes to itself.
+# A shift by a literal and a subtraction with nothing growing around it
+# get no cast.
+add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_is_pinned
+	"%1: z !< \\(bv\\[8\\]\\) \\(x<<y\\)\n.*%1: z !< \\(bv\\[8\\]\\) \\(x<<y\\)\n"
+	"n x:bv[8] << y <= z"
+	"n z:bv[8] !< (bv[8]) (x:bv[8] << y:bv[8])"
+	FLAGS --bv-widening REQUIRES bv)
+add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_under_sum_is_pinned
+	"%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x<<\\(bv\\[9\\]\\) y\\)\\+\\(bv\\[9\\]\\) z\\)\n.*%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x<<\\(bv\\[9\\]\\) y\\)\\+\\(bv\\[9\\]\\) z\\)\n"
+	"n (x:bv[8] << y) + z <= k"
+	"n (bv[9]) k:bv[8] !< (bv[9]) (((bv[9]) x:bv[8] << (bv[9]) y:bv[8]) + (bv[9]) z:bv[8])"
+	FLAGS --bv-widening REQUIRES bv)
+add_multiline_repl_test(normalize_cmd-bv_widened_subtraction_under_sum_is_pinned
+	"%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x-\\(bv\\[9\\]\\) y\\+\\(bv\\[9\\]\\) z\\)\n.*%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x-\\(bv\\[9\\]\\) y\\+\\(bv\\[9\\]\\) z\\)\n"
+	"n (x:bv[8] - y) + z <= k"
+	"n (bv[9]) k:bv[8] !< (bv[9]) ((bv[9]) x:bv[8] - (bv[9]) y:bv[8] + (bv[9]) z:bv[8])"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
+	"n x:bv[8] << {3}:bv[8] <= z"
+	"%1: \\(bv\\[11\\]\\) z !< \\(bv\\[11\\]\\) x<<\\{ 3 \\}:bv\\[11\\]\n"
+	FLAGS --bv-widening REQUIRES bv)
+# a written amount past size_t is a literal too: it shifts every bit out at
+# any width the pass can choose, and the side gets no cast
+add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_is_not_pinned
+	"n x:bv[65] << {18446744073709551616}:bv[65] <= z"
+	"%1: z !< x<<\\{ 18446744073709551616 \\}:bv\\[65\\]\n"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
+	"n x:bv[8] - y <= z" "%1: z !< x-y\n"
+	FLAGS --bv-widening REQUIRES bv)
+# widening off: no cast anywhere
+add_repl_test(normalize_cmd-bv_modular_variable_shift
+	"n (x:bv[8] << y) + z <= k" "%1: k !< \\(x<<y\\)\\+z\n"
+	FLAGS --bv-widening=false REQUIRES bv)
+# A cast the user writes is not a width the pass chose. The sum of two
+# three-bit casts needs four bits, at which the shift by a variable amount
+# runs: for x = 2, y = 0 it is 0 = 8. Under a cast the user wrote around it,
+# the shift runs at three bits, 0 = 0. No three-bit y but 1 squares to 1
+# exactly, though 3 * 3 wraps to 1 at three bits.
+add_repl_test(normalize_cmd-bv_widened_user_casts_are_not_the_chosen_width
+	"n ex x:bv[2] ex y:bv[1] (x = {2}:bv[2] && y = 0 && ((bv[3]) y:bv[1] + (bv[3]) y:bv[1]) = (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2]))"
+	"%1: F\n" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_user_pinned_shift_keeps_its_width
+	"n ex x:bv[2] ex y:bv[1] (x = {2}:bv[2] && y = 0 && ((bv[3]) y:bv[1] + (bv[3]) y:bv[1]) = (bv[3]) (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2]))"
+	"%1: T\n" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_user_cast_product_is_exact
+	"n ex y:bv[2] (y != {1}:bv[2] && (bv[3]) y:bv[2] * (bv[3]) y:bv[2] = {1}:bv[3])"
+	"%1: F\n" FLAGS --bv-widening REQUIRES bv)
+
 # GitHub #148: a disequality next to a qlt variable pinned to one value is kept,
 # not dropped as harmless over a dense order.
 add_repl_test(normalize_cmd-qlt_pinned_neq_sat
