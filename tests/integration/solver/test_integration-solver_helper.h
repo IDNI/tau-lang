@@ -135,15 +135,30 @@ inline bool test_no_solution(const std::string& system,
 		&& report_fails_only_with(solution.report(), code::unsat);
 }
 
+// Whether @p rep says that solutions exist and none is the extreme one of
+// @p mode: the message of that answer, not any other error of the solver.
+inline bool report_says_no_extreme(const report& rep, solver_mode mode) {
+	const std::string_view said = mode == solver_mode::maximum
+		? idni::tau_lang::messages::no_maximum_found : idni::tau_lang::messages::no_minimum_found;
+	for (const auto& n : rep.nodes())
+		if (diag::is_error(n.tag)
+			&& std::string_view(rep.str(n.key)).starts_with(said))
+				return true;
+	return false;
+}
+
 // Whether solve reports solutions with no extreme one among them: that is a
-// code::solver_error, never the code::unsat of a system without solutions.
+// code::solver_error with the message of that answer. The code::unsat of a
+// system without solutions is none, and neither is an UNKNOWN, which carries
+// the same code.
 template <NodeType N = node_t>
 inline bool test_no_extreme(const std::string& system,
 	const solver_options& options)
 {
 	auto solution = test_solve_result<N>(system, options);
 	return !solution.has_value()
-		&& report_fails_only_with(solution.report(), code::solver_error);
+		&& report_fails_only_with(solution.report(), code::solver_error)
+		&& report_says_no_extreme(solution.report(), options.mode);
 }
 
 template <NodeType N = node_t>

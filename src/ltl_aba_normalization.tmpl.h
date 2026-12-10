@@ -401,11 +401,33 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 					tree<node>::get(v).get_ba_type()))
 						{ all_omcat = false; break; }
 			if (all_omcat) {
+				// Each variable is asked first about the conjuncts
+				// that mention it, and the closed ones: a conjunct of
+				// another variable alone is that variable's question,
+				// and the owner answers for every value of the other
+				// variables. Answers true for every variable mean fm
+				// is satisfiable (fix the variables from last to
+				// first, each by its own answer: a conjunct holds once
+				// its first variable is fixed); one false means it is
+				// not. Without an answer there, the variable is asked
+				// about the whole of fm, as before: a true or a false
+				// for every value of the others decides fm by itself.
+				const trefs conjs = get_cnf_wff_clauses<node>(fm);
 				bool all_determined = true;
 				for (tref v : free_vars) {
-					if (auto sat = pack_omcat_qe<node>(
-						tree<node>::get(v).get_ba_type(), v, fm);
-						sat)
+					const size_t type = tree<node>::get(v).get_ba_type();
+					trefs mine;
+					for (tref c : conjs)
+						if (contains<node>(c, v)
+							|| get_free_vars<node>(c).empty())
+								mine.push_back(c);
+					auto sat = pack_omcat_qe<node>(type, v,
+						tau::build_wff_and(mine));
+					if (!sat && mine.size() < conjs.size()) {
+						sat = pack_omcat_qe<node>(type, v, fm);
+						if (sat) return *sat;
+					}
+					if (sat)
 					{
 						if (!*sat) return false;
 					} else { all_determined = false; break; }
@@ -1273,9 +1295,13 @@ static result<void> extend_consistency_positive_k_ary_mus(
 			if (mask & (1u << i)) body = tau::build_wff_and(body, atom_at(i).first);
 		return body;
 	};
+	// The masks are plain integers, so these loops build no node and the
+	// polls of the tree store do not reach them: with 22 atoms they take
+	// millions of steps, and each polls the limits of the command itself.
 	auto for_each_submask = [](uint32_t mask, auto&& f) {
 		uint32_t sub = mask;
 		while (true) {
+			poll_limits();
 			f(sub);
 			if (sub == 0) break;
 			sub = (sub - 1) & mask;
@@ -1378,6 +1404,7 @@ static result<void> extend_consistency_positive_k_ary_mus(
 		uint32_t mask = (1u << k) - 1;
 		const uint32_t last = mask << (n - k);
 		while (true) {
+			poll_limits();
 			if (!explored[mask]) process_seed(mask);
 			if (mask == last) break;
 			uint32_t c = mask & (~mask + 1u);
@@ -2118,8 +2145,12 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				if (!is_value) return rr;
 				auto term = rr.merge_take(parse(constant, tau::bf));
 				if (!term) return rr;
+				// v is the stream's variable, whose parent is a bf: the
+				// value takes its place, not the bf around the value,
+				// which would leave a bf inside a bf
+				const tref value_node = tau::get(*term).first();
 				for (tref cs : cases) {
-					subtree_map<node, tref> m{ { v, *term } };
+					subtree_map<node, tref> m{ { v, value_node } };
 					next.push_back(tau::build_wff_and(*is_value,
 						rewriter::replace<node>(cs, m)));
 				}
@@ -3396,6 +3427,7 @@ static result<void> assume_observation_consistency(
 			for (size_t m = mask; m; m &= m - 1) ++bits;
 			if (bits != k) continue;
 			for (size_t val = 0; val < (size_t{1} << n); ++val) {
+				poll_limits();
 				if ((val & ~mask) != 0 || covered(mask, val)) continue;
 				tref conj = tau::_T();
 				std::vector<std::pair<std::string, bool>> lits;
@@ -3749,9 +3781,12 @@ static tref separate_once_under_always(tref body) {
 
 // One bottom-up pass of the identities over @p fm. @p at_start holds while
 // no temporal operator stands above @p fm, where a formula is read at step
-// 0 alone.
+// 0 alone. @p always_at_start holds when an `always` there is asked from
+// step 0 too (rewrite_past_over_future).
 template <NodeType node>
-static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
+static tref rewrite_past_over_future_rec(tref fm, bool at_start,
+	bool always_at_start)
+{
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (!t.is(tau::wff) || !t.has_child()) return fm;
@@ -3772,7 +3807,8 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	for (size_t i = 0; i < op.children_size(); ++i) {
 		tref c = op.child(i);
 		tref nc = tau::get(c).is(tau::wff)
-			? rewrite_past_over_future_rec<node>(c, at_start && boolean)
+			? rewrite_past_over_future_rec<node>(c, at_start && boolean,
+				always_at_start)
 			: c;
 		if (nc != c) changed = true;
 		kids.push_back(nc);
@@ -3795,7 +3831,7 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 		if (at_start && is_read_at_one_step<node>(psi)) return psi;
 		return out;
 	}
-	if (nt == tau::wff_always && at_start) {
+	if (nt == tau::wff_always && at_start && always_at_start) {
 		tref body = oop.first();
 		if (tref sep = separate_once_under_always<node>(body)) return sep;
 		// G(c1 && c2) is G c1 && G c2
@@ -3805,7 +3841,8 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 		bool any = false;
 		for (size_t i = 0; i < bt[0].children_size(); ++i) {
 			tref g = tau::build_wff_always(bt[0].child(i));
-			tref s = rewrite_past_over_future_rec<node>(g, true);
+			tref s = rewrite_past_over_future_rec<node>(g, true,
+				always_at_start);
 			if (s != g) any = true;
 			parts.push_back(s);
 		}
@@ -3818,9 +3855,39 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start) {
 	if (!has_past_operators<node>(fm)) return fm;
+	// The identities for `always` at the root read it from step 0: a past
+	// operator under it sees every step from 0 on, and so does the `W` or
+	// the `G` that replaces it only when asked at 0. The always statements
+	// of a formula, with its bare conjuncts, start together at the deepest
+	// lookback k they read (README "Lookback initialization"), while `O ψ`
+	// there still sees the steps before k, so `G(β || O ψ)` asked from k is
+	// no `β W ψ` asked at k: `realizable G(([t >= 1] && i1[t-1] = 1) ||
+	// O(F [t = 0]))` became F. Such a formula keeps its `always`, for the
+	// past testers. A top-level sometimes, until, release or weak until is
+	// a clause of its own, whose lookback does not move that start. The
+	// written lookback decides, before an identity drops one.
+	int_t k = 0;
+	std::function<void(tref)> always_part = [&](tref n) {
+		const auto& t = tree<node>::get(n);
+		if (t.child_is(tree<node>::wff_and)) {
+			for (size_t i = 0; i < t[0].children_size(); ++i)
+				always_part(t[0].child(i));
+			return;
+		}
+		if (t.child_is(tree<node>::wff_parenthesis))
+			return always_part(t[0].first());
+		if (t.child_is(tree<node>::wff_sometimes)
+			|| t.child_is(tree<node>::wff_until)
+			|| t.child_is(tree<node>::wff_release)
+			|| t.child_is(tree<node>::wff_weak_until)) return;
+		k = std::max(k, body_max_lookback<node>(n));
+	};
+	if (at_start) always_part(fm);
+	const bool always_at_start = at_start && k == 0;
 	// every identity removes a past operator and adds none
 	for (;;) {
-		tref next = rewrite_past_over_future_rec<node>(fm, at_start);
+		tref next = rewrite_past_over_future_rec<node>(fm, at_start,
+			always_at_start);
 		if (next == fm || !has_past_operators<node>(next)) return next;
 		fm = next;
 	}

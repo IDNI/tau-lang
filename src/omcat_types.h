@@ -4,7 +4,7 @@
 // construction), the qlt LTL synthesis and the qlt semantic revision.  Standalone header with NO dependency on qlt.h — the
 // full qlt.h include chain pulls in hooks.tmpl.h which requires the
 // template-parameter context that only a full tau-lang TU sets up.  We
-// instead use plain std::pair<long long, long long> rationals here; the
+// instead use plain rationals of big_int numerator and denominator here; the
 // helpers in this header are pure combinatorics over a sorted list of
 // user-supplied constants.
 //
@@ -12,7 +12,7 @@
 //   - idni::tau_lang::omcat::rational                   plain rational type.
 //   - idni::tau_lang::omcat::qlt_type1              1-type of (ℚ, <, Σ).
 //   - enumerate_qlt_T1(constants)                  returns 2|Σ|+1 1-types.
-//   - qlt_type1::realize()                          concrete rational witness, if one fits.
+//   - qlt_type1::realize()                          concrete rational witness.
 //   - qlt_type_of(value, sorted_consts)            type of a value.
 //   - qlt_type2 / enumerate_qlt_T2(constants)      2-types (m, x).
 //   - qlt_type3 / enumerate_qlt_T3(constants)      3-types (m, x, y).
@@ -26,48 +26,35 @@
 #include <limits>
 #include <optional>
 #include <vector>
-#if defined(_MSC_VER)
-#	include <__msvc_int128.hpp>
-#endif
+
+#include "boolean_algebras/big_int.h"
 
 namespace idni::tau_lang::omcat {
 
 /**
- * @brief Plain rational (p/q) -- we avoid qlt_rational here to keep this
- * header free of the tau_tree template chain.  Internal use only.
+ * @brief Plain rational (p/q) of any size -- we avoid qlt_rational here to
+ * keep this header free of the tau_tree template chain.  Internal use only.
  *
  * The constructor normalises the sign so that `q` is non-negative.
  */
 struct rational {
 	/// Numerator p and denominator q; q is never negative.
-	long long p = 0, q = 1;
+	big_int p = 0, q = 1;
 	rational() = default;
-	rational(long long p_, long long q_) : p(p_), q(q_) {
-		if (q < 0) { p = -p; q = -q; }
+	rational(big_int p_, big_int q_) : p(std::move(p_)), q(std::move(q_)) {
+		if (q.sign() < 0) { p = -p; q = -q; }
 	}
 };
 
-/// @brief 128-bit integer used for overflow-free cross-multiplication.
-/// clang-cl has __int128, but dividing one calls helpers of compiler-rt that
-/// a link for the MSVC ABI does not carry, so it takes the type of the STL.
-#if defined(_MSC_VER)
-using omcat_int128_ = std::_Signed128;
-#else
-__extension__ typedef __int128 omcat_int128_;
-#endif
-
 /**
- * @brief Three-way compare two rationals by 128-bit cross-multiplication.
+ * @brief Three-way compare two rationals by their cross products, exactly.
  * @param a Left operand.
  * @param b Right operand.
  * @return -1, 0 or +1 as `a` is less than, equal to or greater than `b`.
  */
 inline int cmp(const rational& a, const rational& b) {
-	// a.p/a.q  vs  b.p/b.q :  cross-multiply in 128 bits:
-	// long long products overflow for parse-reachable magnitudes and
-	// silently corrupt T1/T2/T3 orderings.
-	omcat_int128_ lhs = (omcat_int128_) a.p * b.q,
-		rhs = (omcat_int128_) b.p * a.q;
+	// a.p/a.q  vs  b.p/b.q, with a.q and b.q positive
+	const big_int lhs = a.p * b.q, rhs = b.p * a.q;
 	if (lhs < rhs) return -1;
 	if (lhs > rhs) return +1;
 	return 0;
@@ -115,22 +102,16 @@ struct qlt_type1 {
 	}
 
 	/**
-	 * @brief A concrete rational witness of this type.
+	 * @brief A concrete rational witness of this type, exactly.
 	 *
-	 * AL-R2: all arithmetic in 128 bits, reduced by gcd before narrowing
-	 * (the rationale for `cmp` applies here verbatim: long long
-	 * products of parse-reachable p/q pairs overflow, and a corrupted
-	 * witness mis-orders T2/T3 enumeration).  The interior witness is the
-	 * MEDIANT (a.p+b.p)/(a.q+b.q), which lies strictly between a < b for
-	 * positive denominators and never needs a product at all.
+	 * The interior witness is the MEDIANT (a.p+b.p)/(a.q+b.q), which lies
+	 * strictly between a < b for positive denominators.
 	 * @pre pos lies in 0..2k.
 	 * @return The constant itself for a point type; c_0 - 1, c_{k-1} + 1
 	 * or the mediant of the two bounding constants for an interval, and 0
-	 * when there are no constants at all; nullopt when that witness does
-	 * not fit a long long rational (an interval beyond LLONG_MAX, or
-	 * between two constants with no representable value in between).
+	 * when there are no constants at all.
 	 */
-	std::optional<rational> realize() const {
+	rational realize() const {
 		const size_t k = constants.size();
 		// A 1-type position encodes a constant count, so the half it names
 		// is always a valid constant index.
@@ -138,33 +119,23 @@ struct qlt_type1 {
 		if (is_point()) return constants[i];
 		if (i == 0) {
 			if (k == 0) return rational(0, 1);
-			rational c = constants[0];
+			const rational& c = constants[0];
 			// c - 1 as p/q - 1 = (p - q)/q.
-			return make_reduced((omcat_int128_)c.p - c.q, c.q);
+			return reduced(c.p - c.q, c.q);
 		}
 		if (i == k) {
-			rational c = constants[k - 1];
-			return make_reduced((omcat_int128_)c.p + c.q, c.q);
+			const rational& c = constants[k - 1];
+			return reduced(c.p + c.q, c.q);
 		}
-		rational a = constants[i - 1], b = constants[i];
-		return make_reduced((omcat_int128_)a.p + b.p,
-		                    (omcat_int128_)a.q + b.q);
+		const rational& a = constants[i - 1], & b = constants[i];
+		return reduced(a.p + b.p, a.q + b.q);
 	}
 
 private:
-	/// @brief Reduce num/den by their gcd and narrow to long long; nullopt
-	/// when the reduced value does not fit, since any approximation can
-	/// leave the interval it witnesses.
-	static std::optional<rational> make_reduced(omcat_int128_ num,
-		omcat_int128_ den)
-	{
-		if (den < 0) { num = -num; den = -den; }
-		omcat_int128_ x = num < 0 ? -num : num, y = den;
-		while (y != 0) { omcat_int128_ r = x % y; x = y; y = r; }
-		if (x > 1) { num /= x; den /= x; }
-		const omcat_int128_ lim = std::numeric_limits<long long>::max();
-		if (num > lim || num < -lim || den > lim) return std::nullopt;
-		return rational((long long)num, (long long)den);
+	/// @brief num/den reduced by their gcd; @p den is positive.
+	static rational reduced(big_int num, big_int den) {
+		if (big_int g = gcd(num, den); g > 1) num /= g, den /= g;
+		return rational(std::move(num), std::move(den));
 	}
 public:
 };

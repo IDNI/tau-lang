@@ -19,8 +19,6 @@ set(TAU_ENV_LIMIT_ROWS
 	"ba_decision_pins|TAU_BA_DECISION_PINS|7|ba-decision-pins|7|ba-decision-pins|9"
 	"cqe_max_clauses|TAU_CQE_MAX_CLAUSES|7|cqe-max-clauses|7|cqe-max-clauses|9"
 	"lgrs_max_vars|TAU_LGRS_MAX_VARS|7|lgrs-max-vars|7|lgrs-max-vars|9"
-	"max_fixpoint_steps|TAU_MAX_FIXPOINT_STEPS|7|max-fixpoint-steps|7|max-fixpoint-steps|9"
-	"max_flag_search_steps|TAU_MAX_FLAG_SEARCH_STEPS|7|max-flag-search-steps|7|max-flag-search-steps|9"
 	"block_squeeze_cap|TAU_BLOCK_SQUEEZE_CAP|7|block-squeeze-cap|7|block-squeeze-cap|9"
 	"max_simplify_rounds|TAU_MAX_SIMPLIFY_ROUNDS|7|max-simplify-rounds|7|max-simplify-rounds|9"
 	"max_def_passes|TAU_MAX_DEF_PASSES|7|max-def-passes|7|max-def-passes|9"
@@ -31,9 +29,9 @@ set(TAU_ENV_LIMIT_ROWS
 	"cache_bound|TAU_CACHE_BOUND|7|cache-bound|7|cache-bound|9"
 	"gc_min_size|TAU_GC_MIN_SIZE|7|gc-min-size|7|gc-min-size|9"
 	"gc_growth_factor|TAU_GC_GROWTH_FACTOR|2.5|gc-growth-factor|2.5|gc-growth-factor|3.5"
-	"ltl_data_game_max_combinations|TAU_LTL_DATA_GAME_MAX_COMBINATIONS|7|ltl-data-game-max-combinations|7|ltl-data-game-max-combinations|9"
+	"time_limit|TAU_TIME_LIMIT|7|time-limit|7|time-limit|9"
+	"memory_limit|TAU_MEMORY_LIMIT|700|memory-limit|700|memory-limit|900"
 	"ltl_max_observations|TAU_LTL_MAX_OBSERVATIONS|7|ltl-max-observations|7|ltl-max-observations|9"
-	"ltl_parameters|TAU_LTL_PARAMETERS|universal|ltl-parameters|universal|ltl-parameters|existential"
 	"ltl_propositions|TAU_LTL_PROPOSITIONS|atoms|ltl-propositions|atoms|ltl-propositions|subformulas"
 	"ltl_data_fixpoint_rounds|TAU_LTL_DATA_FIXPOINT_ROUNDS|7|ltl-data-fixpoint-rounds|7|ltl-data-fixpoint-rounds|9"
 	"ltl_self_check_steps|TAU_LTL_SELF_CHECK_STEPS|7|ltl-self-check-steps|7|ltl-self-check-steps|9"
@@ -92,11 +90,9 @@ endforeach()
 
 # Garbage in a core or a bv variable is an error.
 add_env_error_test(limit_env-garbage_count_is_an_error
-	TAU_MAX_FIXPOINT_STEPS=abc)
+	TAU_TIME_LIMIT=abc)
 add_env_error_test(limit_env-garbage_real_is_an_error
 	TAU_GC_GROWTH_FACTOR=abc)
-add_env_error_test(limit_env-garbage_parameters_reading_is_an_error
-	TAU_LTL_PARAMETERS=sometimes)
 add_env_error_test(limit_env-garbage_bv_option_is_an_error
 	TAU_BV_DEFELIM_MAX_ATOMS=-3 REQUIRES bv)
 
@@ -108,8 +104,8 @@ add_repl_test(limit_env-zero_is_unlimited_for_lgrs
 	"get lgrs-max-vars" "lgrs-max-vars: *0"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_LGRS_MAX_VARS=0)
 add_repl_test(limit_env-zero_is_unlimited_for_a_cap
-	"get max-fixpoint-steps" "max-fixpoint-steps: *0"
-	NO_FAIL_REGEX NO_TRACE ENV TAU_MAX_FIXPOINT_STEPS=0)
+	"get max-enum-steps" "max-enum-steps: *0"
+	NO_FAIL_REGEX NO_TRACE ENV TAU_MAX_ENUM_STEPS=0)
 add_repl_test(limit_env-zero_keeps_the_bv_max_width
 	"get bv-max-width" "bv-max-width: *1024"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_BV_MAX_WIDTH=0)
@@ -123,8 +119,8 @@ add_repl_test(limit_env-zero_data_fixpoint_rounds_is_the_hard_bound
 # A flag that is not given leaves the variable in force; a garbage flag is an
 # error rather than atoll's 0, which would mean unlimited.
 add_repl_test(limit_env-flag_rejects_garbage
-	"get max-fixpoint-steps" "does not take the value.*name=max-fixpoint-steps"
-	NO_FAIL_REGEX NO_TRACE FLAGS --max-fixpoint-steps abc)
+	"get time-limit" "does not take the value.*name=time-limit"
+	NO_FAIL_REGEX NO_TRACE FLAGS --time-limit abc)
 add_repl_test(limit_env-real_flag_rejects_garbage
 	"get gc-growth-factor" "does not take the value.*name=gc-growth-factor"
 	NO_FAIL_REGEX NO_TRACE FLAGS --gc-growth-factor abc)

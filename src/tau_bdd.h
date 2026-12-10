@@ -34,12 +34,35 @@ struct tau_bdd_node {
 	bool inv_v : 1 = false; ///< The two children are stored swapped.
 	bool inv_h : 1 = false; ///< Invert the edge to the stored high child.
 	bool inv_l : 1 = false; ///< Invert the edge to the stored low child.
+	/// The 64-bit hash of the variable and the flags, computed once.
+	/// portable_hash reads it, so the BDD order is the same on every
+	/// platform (std::hash keeps 32 bits on wasm32). The fields are set
+	/// only by the constructors.
+	std::uint64_t hash = 0;
 
 	/** @brief Construct a node for @p _v with every flag clear. */
-	explicit tau_bdd_node(tref _v) : v(_v) {}
+	explicit tau_bdd_node(tref _v) : v(_v), hash(hash_of(_v, 0, 0, 0)) {}
 	/** @brief Construct with all inversion flags explicit. */
 	tau_bdd_node(tref _v, bool _inv_v, bool _inv_h, bool _inv_l)
-		: v(_v), inv_v(_inv_v), inv_h(_inv_h), inv_l(_inv_l) {}
+		: v(_v), inv_v(_inv_v), inv_h(_inv_h), inv_l(_inv_l),
+			hash(hash_of(_v, _inv_v, _inv_h, _inv_l)) {}
+
+	/** @brief The hash of a node: the subtree of @p v without its sibling,
+	 * as hash_lcrs_tref mixes it but in 64 bits, then the flags. */
+	static std::uint64_t hash_of(tref v, bool iv, bool ih, bool il) {
+		std::uint64_t vh = 0;
+		if (v) {
+			const auto& n = lcrs_tree<node>::get(v);
+			const std::uint64_t hl = n.l == nullptr
+				? 0 : lcrs_tree<node>::get(n.l).hash;
+			if constexpr (requires { n.value.hash; })
+				idni::hash_combine(vh, n.value.hash, hl);
+			else idni::hash_combine(vh, n.value, hl);
+		}
+		std::uint64_t seed = 0;
+		idni::hash_combine(seed, vh, iv, ih, il);
+		return seed;
+	}
 
 	/** @brief Equality comparison. */
 	bool operator==(const tau_bdd_node& other) const;
@@ -133,6 +156,12 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 
 	static cache_and_t      and_memo;       ///< @brief Memoisation table for AND.
 	static cache_and_many_t and_many_memo;  ///< @brief Memoisation table for AND-many.
+	/// The entries of and_many_memo by the first element of their key: a key
+	/// that is a subset of a worklist starts with one of its elements.
+	using and_many_firsts_t = std::unordered_map<ref,
+		std::vector<const typename cache_and_many_t::value_type*>>;
+	static and_many_firsts_t and_many_firsts; ///< @brief Index of and_many_memo's entries.
+	static size_t and_many_indexed; ///< @brief How many keys and_many_firsts holds.
 	static cache_ex_t       ex_memo;        ///< @brief Memoisation table for existential quantification.
 	static cache_quant_t    quant_memo;     ///< @brief Memoisation table for general quantification.
 	static cache_ite_t      ite_memo;       ///< @brief Memoisation table for if-then-else.
@@ -298,6 +327,18 @@ private:
 	 * was applied; callers iterate until @p v stops changing.
 	 */
 	static bool am_simplify(refs& v, const std::unordered_map<refs, ref>& memo);
+#ifdef TAU_CACHE
+	/**
+	 * @brief An entry of and_many_memo whose key is a subset of @p v
+	 * (am_sort-ed), found through and_many_firsts, or null; reindexes the
+	 * entries first when the memo changed other than through memo_and_many.
+	 */
+	static const cache_and_many_t::value_type* memo_subset(const refs& v);
+#endif
+	/** @brief memo[v] = r, the key indexed in and_many_firsts when @p memo
+	 *  is and_many_memo; returns the stored value. */
+	static ref memo_and_many(std::unordered_map<refs, ref>& memo, refs v,
+		ref r);
 	/**
 	 * @brief True iff every element of @p small occurs in @p big; both
 	 * must be non-empty and am_sort-ed (binary search plus range/size
@@ -315,6 +356,14 @@ private:
 	/// Worker of bdd_ite(ref, ref, ref, const order&).
 	static ref bdd_ite(ref f, ref g, ref h, const order& o,
 		std::unordered_map<std::array<ref, 3>, ref>& memo);
+	/// The and inside an operation whose public entry has synced the
+	/// memos with @p o: under TAU_CACHE it uses and_memo without comparing
+	/// @p o with last_order again.
+	static ref and_synced(ref x, ref y, const order& o);
+	/// The or, as and_synced.
+	static ref or_synced(ref x, ref y, const order& o);
+	/// The ite, as and_synced (ite_memo).
+	static ref ite_synced(ref f, ref g, ref h, const order& o);
 	/// Worker of bdd_ex and bdd_quant: applies the quantifiers of @p v
 	/// from index @p i on, in increasing rank; @p var_of gives the
 	/// variable of an entry and @p is_ex whether it is existential.

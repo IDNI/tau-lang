@@ -14,10 +14,16 @@ spec                   => [ definitions ] _ (wff | bf):main _ ['.' _].
 definitions            => (_ (rec_relation | input_def | output_def | type_def) _ '.')+.
 
 spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
-spec_part              => rec_relation | input_def | output_def | type_def | main.
+spec_part              => rec_relation | input_def | output_def | type_def
+                        | overflow_directive | main.
 
 rec_relation           => ref _ ":=" _ (capture | (ref & ~bf_min & ~bf_max) | wff | bf).
 input_def              => io_var_name [ member_path ] [ typed ] _ ":=" _ "in"    __ stream.
+# `overflow on` (arithmetic wraps at the declared width) or `overflow off`
+# (typed widths: no wrap, arithmetic gives a wider type). It holds from where
+# it stands until the next such directive.
+overflow_directive     => "overflow":overflow_sym __ overflow_mode.
+overflow_mode          => "on":overflow_on | "off":overflow_off.
 output_def             => io_var_name [ member_path ] [ typed ] _ ":=" _ "out"   __ stream.
 stream                 => "file" _ '(' _ q_file_name  _ ')'
                         | "console":console_sym
@@ -282,10 +288,16 @@ cli_command            =>
         | ("select":select_sym __ num __ nf_cmd_arg)          :select_cmd
 # type inspection
         | ("whatis":whatis_sym __ spec_arg)                   :whatis_cmd
+# the specification with the start each statement has today written out
+        | ("explicit":explicit_sym __ spec_arg)               :explicit_cmd
+# the same, the specification read as `valid` reads it
+        | ("explicit_valid":explicit_valid_sym __ spec_arg)   :explicit_valid_cmd
 # session management
         | ("reset" :reset_sym)                                :reset_cmd
 # fragment selection (default: ltl)
         | ("fragment":fragment_sym __ fragment_name)           :fragment_cmd
+# arithmetic overflow (default: on; see overflow_directive)
+        | overflow_directive                                  :overflow_cmd
 # option commands
         | ("get":get_sym        [__ option_name])             :get_cmd
         | ("set":set_sym         __ option_name
@@ -381,7 +393,9 @@ help_arg               => help_sym | version_sym | quit_sym
 #                        | anf_sym | pnf_sym
                         | nnf_sym  | mnf_sym | onf_sym | qelim_sym
                         | subformulas_sym | select_sym
-                        | whatis_sym | reset_sym | fragment_sym
+                        | whatis_sym | explicit_sym | explicit_valid_sym
+                        | reset_sym | fragment_sym
+                        | overflow_sym
                         | ("example" 's'?):examples_sym.
 
 # history

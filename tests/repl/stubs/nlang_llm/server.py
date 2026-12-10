@@ -35,35 +35,32 @@ import threading
 import time
 
 
+def field(prompt, name):
+	"""The JSON string tau gives after `<name>: ` in a prompt, decoded."""
+	m = re.search(name + r': ("(?:[^"\\]|\\.)*")', prompt)
+	return json.loads(m.group(1)) if m else None
+
+
 def ask(prompt):
-	m = re.search(r"statement '(.*)' a logical contradiction", prompt)
-	if m:
-		s = m.group(1)
+	s = field(prompt, "Statement")
+	if s is not None and "a logical contradiction" in prompt:
 		log("empty", s)
 		if "square circle" in s:
 			return "Answer: YES."
 		if "unsure" in s:
 			return "I cannot tell"
 		return "no"
-	m = re.search(r"statement '(.*)' a tautology", prompt)
-	if m:
-		s = m.group(1)
+	if s is not None and "a tautology" in prompt:
 		log("universal", s)
 		return "yes" if "always" in s else "NO, it is not"
-	m = re.search(r"statements '(.*)' and '(.*)' logically equivalent",
-		prompt)
-	if m:
-		a, b = m.group(1), m.group(2)
+	a, b = field(prompt, "First"), field(prompt, "Second")
+	if a is not None and b is not None:
 		log("equivalent", a + " | " + b)
 		return "Yes." if {a, b} == {"it pours", "it rains hard"} else "No."
-	m = re.search(r"strictly implies '(.*)' but", prompt)
-	if m:
-		s = m.group(1)
+	if s is not None and "strictly implies" in prompt:
 		log("stronger", s)
 		return " ... " if "dots" in s else " " + s + " heavily.\n"
-	m = re.search(r'Statement: "(.*)"', prompt)
-	if m:
-		s = m.group(1)
+	if s is not None and "Decompose" in prompt:
 		log("decompose", s)
 		atom = lambda t: {"op": "atom", "text": t}
 		if "braces" in s:

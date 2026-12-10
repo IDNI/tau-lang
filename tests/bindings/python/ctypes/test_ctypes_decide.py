@@ -3,7 +3,8 @@
 The realizability verdict of the ctypes binding is the one the nanobind
 module gives: a spec whose output must wait on an input the environment
 never has to give is unrealizable, a spec with definitions reads with them
-applied, and synthesize refuses what decide calls unrealizable.
+applied, and synthesize refuses exactly what decide calls unrealizable or
+cannot parse.
 
 Needs TAU_LTL_LIB naming libtau_ctypes and tau_lang.py on PYTHONPATH.
 """
@@ -43,11 +44,37 @@ def test_synthesize_refuses_unrealizable():
 	assert out["outputs"]["o5"] == "T", out
 	tau.mealy_free(handle)
 
+def test_synthesize_agrees_with_decide():
+	# synthesize decides realizability through the interpreter alone
+	for spec in ("always o6[t] = i6[t].", UNTIL_INPUT,
+			"always o3[t] = 1 && o3[t] = 0.",
+			"f(x) := x'. always o4[t] = f(o4[t]).",
+			"always o7[t] != o7[t-1].",
+			"o8[0] = 1 && always o8[t] = o8[t-1].",
+			"G (o9[t] = i9[t+1]).", "sometimes i1[t] = 1.",
+			"always (i2[t] = 0 -> o2[t] = 1) && always (i2[t] = 0 -> o2[t] = 0).",
+			"not a spec (("):
+		verdict = tau.decide(spec)
+		try:
+			handle = tau.synthesize(spec)
+		except tau.SynthesisError as e:
+			expected = {tau.Verdict.UNREALIZABLE: tau.SYNTH_UNREALIZABLE,
+				tau.Verdict.PARSE_ERROR: tau.SYNTH_PARSE_ERROR}.get(verdict)
+			assert e.code == expected, f"{spec}: {verdict.name}, {e}"
+		else:
+			assert verdict == tau.Verdict.REALIZABLE, f"{spec}: {verdict.name}"
+			tau.mealy_free(handle)
+	try:
+		tau.synthesize("not a spec ((")
+	except tau.SynthesisError as e:
+		assert "is not closed" in str(e), str(e)
+
 def main():
 	test_verdicts()
 	test_definitions_are_applied()
 	test_parse_error()
 	test_synthesize_refuses_unrealizable()
+	test_synthesize_agrees_with_decide()
 	print("Test passed!")
 
 if __name__ == "__main__":

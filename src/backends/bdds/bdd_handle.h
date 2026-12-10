@@ -3,8 +3,13 @@
 #ifndef __IDNI__TAU__BACKENDS__BDDS__BDD_HANDLE_H__
 #define __IDNI__TAU__BACKENDS__BDDS__BDD_HANDLE_H__
 
+#include <algorithm>
+#include <string>
+#include <vector>
+
 #include "backends/bdds/babdd.h"
 #include "backends/bdds/var_dict.h"
+#include "backends/bdds/bdd_canonical.h"
 #include "splitter_types.h"
 
 namespace idni::tau_lang {
@@ -102,7 +107,8 @@ hbdd<B, o> operator~(const hbdd<B, o>& x) { return ~(*x); }
  * Mb (leaf constants), so each distinct decoded node or constant has
  * exactly one live handle and pointer equality coincides with value
  * equality (see the operator== assert above). The maps hold owning
- * shared_ptrs, so handles live for the whole process. htrue/hfalse
+ * shared_ptrs: a handle lives until a collection (collect) finds that
+ * only its map holds it. htrue/hfalse
  * are the interned constant handles, set up by bdd_init(). Over Bool
  * the constants decode to the sentinel node, which Mn keys, so Mb
  * stays empty and the leaf shortcuts of & are unnecessary.
@@ -114,14 +120,12 @@ struct bdd_handle {
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::unordered_map<bdd_node_t, std::shared_ptr<bdd_handle>> mn_type;
 	typedef std::map<B, std::shared_ptr<bdd_handle>> mb_type;
-	// Built on first use: the engine's static initializer reads the tables,
-	// and the statics of two class templates are initialized in no fixed
-	// order.
+	// Built on first use, so a table exists whatever the order in which
+	// static initializers run.
 	static mn_type& Mn() { static mn_type m; return m; }
 	static mb_type& Mb() { static mb_type m; return m; }
+	// The interned constants; null until bdd_init has run.
 	inline static hbdd<B, o> htrue, hfalse;
-
-	// Initialization happens via bdd<B, o>::initializer.
 
 //	bdd_handle();
 	auto operator<=>(const bdd_handle&) const = default;
@@ -179,6 +183,24 @@ struct bdd_handle {
 	/// Decode this handle's reference into its bdd value
 	bdd<B, o> get() const {
 		return bdd<B, o>::get(b);
+	}
+
+	/// Drops the handles only Mn()/Mb() hold, then frees the engine
+	/// entries the other handles do not reach (bdd::sweep). Only between
+	/// units of work: a bdd_ref kept anywhere but in a handle may name a
+	/// freed entry afterwards.
+	static void collect() {
+		std::vector<bdd_ref> roots;
+		auto keep_held = [&roots](auto& table) {
+			std::erase_if(table, [&roots](const auto& e) {
+				if (e.second.use_count() == 1) return true;
+				roots.push_back(e.second->b);
+				return false;
+			});
+		};
+		keep_held(Mn());
+		if constexpr (!is_bool) keep_held(Mb());
+		bdd<B, o>::sweep(roots);
 	}
 
 	/// Whether this is the constant zero.
@@ -306,6 +328,26 @@ struct bdd_handle {
 		return r;
 	}
 
+	/// The number of clauses of the DNF, saturating at @p cap.
+	size_t dnf_clauses(size_t cap) const {
+		std::map<bdd_ref, size_t> memo;
+		return bdd<B, o>::dnf_clauses(b, cap, memo);
+	}
+
+	/// Print in Shannon form (see bdd::print_factored), with at most
+	/// @p budget nodes; false when it ran out.
+	bool print_factored(std::ostream& os, size_t budget,
+		const auto& name) const
+	{
+		return bdd<B, o>::print_factored(os, b, budget, name);
+	}
+
+	/// Number the subfunctions, children first; see bdd::number_nodes.
+	long number_nodes(const auto& f) const requires std::is_same_v<B, Bool> {
+		std::map<bdd_ref, long> ids;
+		return bdd<B, o>::number_nodes(b, ids, f);
+	}
+
 	/// The variables this function depends on.
 	std::set<int_t> get_vars() const {
 		std::set<int_t> r;
@@ -318,6 +360,20 @@ struct bdd_handle {
 	result<std::map<int_t, B>> get_one_zero() const {
 		result<std::map<int_t, B>> r;
 		std::map<int_t, B> m;
+		// Over Bool: the path of bdd::get_one_zero, read with the
+		// variable of the least name on top, so the witness does not
+		// depend on the engine's order.
+		if constexpr (is_bool) if (!is_one()) {
+			hbdd<B, o> f = get(b);
+			while (!f->is_constant()) {
+				const int_t v = f->vars_by_name().front();
+				hbdd<B, o> l = f->sub0(static_cast<size_t>(v));
+				const bool high = l->is_one();
+				m.emplace(v, high);
+				f = high ? f->sub1(static_cast<size_t>(v)) : l;
+			}
+			return r.with_assert_check_value(std::move(m));
+		}
 		TAU_TRY([[maybe_unused]] bool ok, (bdd<B, o>::get_one_zero(b, m)));
 		return r.with_assert_check_value(std::move(m));
 	}
@@ -356,34 +412,107 @@ struct bdd_handle {
 		return r.with_assert_check_value(std::move(m));
 	}
 
+	// The order of the variables in the engine is the order in which the
+	// process first met their names, so it depends on what a session did
+	// before. A splitter and a witness, which that order would decide,
+	// are computed below in the order of the variable NAMES instead, by
+	// Shannon expansion on the least name: the same value with the same
+	// names gives the same result in every session.
+
+	/// The name of variable @p v (or of the variable of literal @p v);
+	/// x<id> when var_dict has none.
+	static std::string var_name(int_t v) {
+		const int_t id = v < 0 ? -v : v;
+		auto n = var_dict(static_cast<sym_t>(id));
+		return n.has_value() ? n.value() : "x" + std::to_string(id);
+	}
+
+	/// The variables of this function, ordered by name.
+	std::vector<int_t> vars_by_name() const {
+		std::vector<std::pair<std::string, int_t>> named;
+		for (int_t v : get_vars()) named.emplace_back(var_name(v), v);
+		std::ranges::sort(named);
+		std::vector<int_t> r;
+		for (const auto& nv : named) r.push_back(nv.second);
+		return r;
+	}
+
+	/// Whether this function is a constant (depends on no variable).
+	bool is_constant() const {
+		if constexpr (is_bool) return is_one() || is_zero();
+		else return get().leaf();
+	}
+
+	/// v h | v' l, for a variable v
+	static hbdd<B, o> by_var(int_t v, const hbdd<B, o>& h,
+		const hbdd<B, o>& l)
+	{
+		return (bit(true, static_cast<uint_t>(v)) & h)
+			| (bit(false, static_cast<uint_t>(v)) & l);
+	}
+
+	// The splitter candidates of the engine (rm_clause,
+	// rm_all_except_one_clause, rm_half_clauses), read with the variable
+	// of the least name on top.
+	static hbdd<B, o> rm_clause_by_name(const hbdd<B, o>& x) {
+		if (x->is_constant()) return hfalse;
+		const int_t v = x->vars_by_name().front();
+		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
+			l = x->sub0(static_cast<size_t>(v));
+		if (l->is_zero()) return by_var(v, rm_clause_by_name(h), hfalse);
+		if (h->is_constant()) return by_var(v, h, rm_clause_by_name(l));
+		return by_var(v, rm_clause_by_name(h), l);
+	}
+	static hbdd<B, o> rm_all_except_one_clause_by_name(const hbdd<B, o>& x) {
+		if (x->is_constant()) return hfalse;
+		const int_t v = x->vars_by_name().front();
+		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
+			l = x->sub0(static_cast<size_t>(v));
+		if (h->is_one()) return bit(true, static_cast<uint_t>(v));
+		if (l->is_one()) return bit(false, static_cast<uint_t>(v));
+		if (h->is_zero()) return by_var(v, hfalse,
+			rm_all_except_one_clause_by_name(l));
+		return by_var(v, rm_all_except_one_clause_by_name(h), hfalse);
+	}
+	static hbdd<B, o> rm_half_clauses_by_name(const hbdd<B, o>& x) {
+		if (x->is_constant()) return hfalse;
+		const int_t v = x->vars_by_name().front();
+		hbdd<B, o> h = x->sub1(static_cast<size_t>(v)),
+			l = x->sub0(static_cast<size_t>(v));
+		if (l->is_zero()) return by_var(v, rm_half_clauses_by_name(h), hfalse);
+		return by_var(v, h, hfalse);
+	}
+
+	/// The variable named x<k> for the least k >= 1 whose name this
+	/// function does not use: a generator chosen by names alone, never by
+	/// the slots a session filled first.
+	sym_t fresh_var_by_name() const {
+		std::set<std::string> used;
+		for (int_t v : get_vars()) used.insert(var_name(v));
+		for (size_t k = 1; ; ++k)
+			if (std::string n = "x" + std::to_string(k); !used.contains(n))
+				return var_dict(n);
+	}
+
 	/// A splitter of this function: some s with 0 < s < this.
 	/// lower/middle/upper try to keep one clause / about half the
-	/// clauses / all but one clause (rm_all_except_one_clause,
-	/// rm_half_clauses, rm_clause); when the candidate degenerates
-	/// (F, or equal to this) -- and always for `bad` -- falls back to
-	/// split_clause, conjoining a variable not present in this
+	/// clauses / all but one clause of the DNF in the order of the
+	/// variable names; when the candidate degenerates (F, or equal to
+	/// this) -- and always for `bad` -- this is conjoined with a
+	/// variable it does not use (fresh_var_by_name).
 	hbdd<B, o> splitter (splitter_type st) {
+		hbdd<B, o> self = get(b), s = hfalse;
 		switch(st) {
-			case splitter_type::lower: {
-				bdd_ref s = bdd<B, o>::rm_all_except_one_clause(b);
-				if (s != bdd<B, o>::F && s != b) return get(s);
-				break;
-			}
-			case splitter_type::middle: {
-				bdd_ref s = bdd<B, o>::rm_half_clauses(b);
-				if (s != bdd<B, o>::F && s != b) return get(s);
-				break;
-			}
-			case splitter_type::upper: {
-				bdd_ref s = bdd<B,o>::rm_clause(b);
-				if (s != bdd<B, o>::F && s != b) return get(s);
-				break;
-			}
-			case splitter_type::bad: {
-				return get(bdd<B,o>::split_clause(b));
-			}
+			case splitter_type::lower:
+				s = rm_all_except_one_clause_by_name(self); break;
+			case splitter_type::middle:
+				s = rm_half_clauses_by_name(self); break;
+			case splitter_type::upper:
+				s = rm_clause_by_name(self); break;
+			case splitter_type::bad: break;
 		}
-		return get(bdd<B,o>::split_clause(b));
+		if (!s->is_zero() && s->b != b) return s;
+		return self & bit(true, static_cast<uint_t>(fresh_var_by_name()));
 	}
 
 	/// Hash of the wrapped reference.
@@ -411,14 +540,15 @@ template<typename B> B get_zero() requires is_sp<B> {
 	return B::element_type::zero();
 }
 
-/// Idempotent per-(B, o) engine setup, run at static-init time via
-/// bdd<B, o>::initializer: fixes the T/F references (both point at
-/// universe entry 0, F carrying the out bit), seeds the universe with
-/// the constant one at entry 0, zero being its out-inverted alias, and
-/// interns the htrue/hfalse handles. Over Bool entry 0 is a degenerate
-/// sentinel node (children pointing at the constant itself) in place of
-/// a leaf value, so constant references decode to a node like any
-/// other.
+/// Idempotent per-(B, o) engine setup, which must run before the engine is
+/// used (tau_init runs it for the Bool engine of sbf): fixes the T/F
+/// references (both point at universe entry 0, F carrying the out bit),
+/// seeds the universe with the constant one at entry 0, zero being its
+/// out-inverted alias, interns the htrue/hfalse handles and registers the
+/// engine's collect with collect_bdd_tables. Over Bool entry 0 is a
+/// degenerate sentinel node (children pointing at the constant itself) in
+/// place of a leaf value, so constant references decode to a node like
+/// any other.
 template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
 	using engine = bdd<B, o>;
@@ -436,22 +566,57 @@ template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
 	}
 	bdd_handle<B, o>::hfalse = bdd_handle<B, o>::get(engine::F);
 	bdd_handle<B, o>::htrue = bdd_handle<B, o>::get(engine::T);
+	bdd_collectors().push_back(&bdd_handle<B, o>::collect);
 }
 
-/// Runs bdd_init<B, o>() for the engine's static initializer.
-template<typename B, bdd_options o>
-bdd<B, o>::initializer::initializer() {
-	bdd_init<B, o>();
-}
+/// A constant whose DNF has more clauses prints in Shannon form.
+inline constexpr size_t bdd_print_dnf_clauses = 256;
+/// The most nodes a constant prints in Shannon form.
+inline constexpr size_t bdd_print_factored_nodes = size_t{1} << 20;
 
 /// Prints @p f as `1`, `0`, or its DNF clauses joined by ` | `, each clause
 /// an optional `{constant}` followed by its literals (`x` or `x'`) by name
 /// from var_dict; a literal whose name var_dict cannot give is omitted.
+/// A DNF of more than bdd_print_dnf_clauses clauses prints in Shannon form
+/// instead (see bdd::print_factored), whose size follows the BDD's; past
+/// bdd_print_factored_nodes nodes it ends in `...` and leaves an error.
+/// Over Bool, a function of at most 12 atoms prints its canonical clauses
+/// (printed_clauses) instead, however many: at most 2048.
+/// A null handle prints as `null`.
 template<typename B, bdd_options o = bdd_options::create()>
 std::ostream& operator<<(std::ostream& os, const hbdd<B, o>& f) {
+	if (!f) return os << "null";
 	if (f == bdd_handle<B, o>::htrue) return os << '1';
 	if (f == bdd_handle<B, o>::hfalse) return os << '0';
-	std::set<std::pair<B, std::vector<int_t>>> dnf = f->dnf();
+	// Over Bool, a function of at most 12 atoms prints the clauses of the
+	// canonical order of atoms (bdd_canonical.h, printed_clauses), whatever
+	// their number (at most 2048), so its text does not depend on the
+	// session; any other prints the engine's clauses (dnf), or in Shannon
+	// form when they are more than bdd_print_dnf_clauses, counted before
+	// they are built.
+	bool canonical = false;
+	if constexpr (canonical_is_bool<hbdd<B, o>>)
+		canonical = f->get_vars().size()
+			<= bdd_canonical_detail::table_max_atoms;
+	if (!canonical && f->dnf_clauses(bdd_print_dnf_clauses + 1)
+		> bdd_print_dnf_clauses)
+	{
+		auto name = [](uint_t v) {
+			auto n = var_dict(static_cast<sym_t>(v));
+			if (n.has_value()) return n.value();
+			note_pending_failure(std::move(n));
+			return std::string("?");
+		};
+		if (!f->print_factored(os, bdd_print_factored_nodes, name)) {
+			os << "...";
+			result<bool> r;
+			r.error(code::out_of_range, "the constant is too large to "
+				"print", {{label::limit, bdd_print_factored_nodes}});
+			note_pending_failure(std::move(r));
+		}
+		return os;
+	}
+	std::set<std::pair<B, std::vector<int_t>>> dnf = printed_clauses(f);
 	size_t n = dnf.size();
 	std::set<std::string> ss;
 	for (auto& c : dnf) {
