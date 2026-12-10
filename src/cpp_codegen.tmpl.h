@@ -788,15 +788,19 @@ result<ltl_aba_solution<node>> playable_table_solution(
 		reason = "the solution carries no game skeleton to refine it by";
 	else {
 		std::shared_ptr<data_game_strategy<node>> strategy;
+		std::string unbuilt;
 		TAU_TRY(auto verdict, solve_data_game<node>(sol.game_skeleton,
 			sol.atoms, sol.input_props, sol.output_props, false,
-			&strategy));
+			&strategy, &unbuilt));
 		if (strategy && strategy->view)
 			return r.with_value(*strategy->view);
 		reason = verdict == data_game_verdict::undecided
 			? "the data game does not decide the skeleton"
 			: verdict == data_game_verdict::unrealizable
 			? "the data game finds the skeleton unrealizable"
+			: !strategy && !unbuilt.empty()
+			? "the data game's strategy could not be built (" + unbuilt
+				+ ")"
 			: "the data game's strategy has no Mealy view within its "
 				"bounds";
 	}

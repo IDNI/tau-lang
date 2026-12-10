@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 using namespace idni::tau_lang;
 
@@ -554,6 +555,34 @@ static size_t count_of(const report& rep, std::string_view name) {
 	return n;
 }
 
+// The warnings of rep. A print marks the lines it writes and a later print
+// skips them, so an INFO that printed rep first would leave nothing here:
+// reprint writes them all again.
+static std::string warnings_of(const report& rep) {
+	std::ostringstream out;
+	rep.reprint(idni::diagnostics::sinks{
+		.error = {}, .warning = &out, .info = {} });
+	return out.str();
+}
+
+// The errors and warnings of rep, all of them, as for warnings_of.
+static std::string messages_of(const report& rep) {
+	std::ostringstream out;
+	rep.reprint(idni::diagnostics::sinks{
+		.error = &out, .warning = &out, .info = {} });
+	return out.str();
+}
+
+// The two options the cases below set, restored when a case ends.
+struct exec_sc_options {
+	size_t nodes = api<node_t>::get_ltl_data_game_max_nodes();
+	size_t steps = api<node_t>::get_ltl_self_check_steps();
+	~exec_sc_options() {
+		api<node_t>::set_ltl_data_game_max_nodes(nodes);
+		api<node_t>::set_ltl_self_check_steps(steps);
+	}
+};
+
 TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 
 	// decided by the data game: the response o1 = i1 relates two streams, so
@@ -618,6 +647,88 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(count_of(again.report(), "data_games_reused") == 0);
 		REQUIRE(second != nullptr);
 		CHECK(second != first);
+	}
+
+	// A bv[3] counter the environment may reset, decided on the codes:
+	// its moves take more nodes than its regions. Its streams are i2 and
+	// o2, since the cases above type i1 and o1 as bv[1].
+	const char* counter = "G(i2[t]:bv[3] = o2[t-1]:bv[3] -> "
+		"o2[t]:bv[3] = o2[t-1]:bv[3] + {1}:bv[3]) && "
+		"G F(o2[t]:bv[3] = {0}:bv[3])";
+
+	TEST_CASE("[EXEC-SC-04] a strategy that does not fit the node cap "
+		"changes no verdict" * doctest::skip(!ltlsynt_available()))
+	{
+		exec_sc_options restore;
+		auto fm = api<node_t>::get_formula(counter);
+		REQUIRE(fm.has_value());
+		auto target = api<node_t>::realizability_target(fm.value());
+		INFO(messages_of(target.report()));
+		REQUIRE(target.has_value());
+		ltl_aba_solution<node_t> partial;
+		auto sol = solve_ltl_aba<node_t>(target.value(), &partial);
+		INFO(messages_of(sol.report()));
+		REQUIRE(sol.has_value());
+		const ltl_aba_solution<node_t> s = sol.value() ? *sol.value()
+			: partial;
+		REQUIRE_FALSE(s.game_skeleton.empty());
+		auto on_codes = [&](size_t nodes,
+			std::shared_ptr<data_game_strategy<node_t>>* st)
+		{
+			api<node_t>::set_ltl_data_game_max_nodes(nodes);
+			auto v = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+				s.input_props, s.output_props, false, st);
+			return v.has_value() ? v.value() : data_game_verdict::undecided;
+		};
+		// the smallest node cap at which the game on codes is won
+		size_t lo = 1, hi = 4096;
+		REQUIRE(on_codes(hi, nullptr) == data_game_verdict::realizable);
+		while (lo < hi) {
+			const size_t mid = lo + (hi - lo) / 2;
+			if (on_codes(mid, nullptr) == data_game_verdict::realizable)
+				hi = mid;
+			else lo = mid + 1;
+		}
+		const std::string found = "the game on codes is won from a cap of "
+			+ std::to_string(hi) + " nodes";
+		MESSAGE(found);
+		// there the moves do not fit: the strategy is missing, the
+		// verdict is not
+		std::shared_ptr<data_game_strategy<node_t>> st;
+		CHECK(on_codes(hi, &st) == data_game_verdict::realizable);
+		REQUIRE(st == nullptr);
+		// realizable answers the same with the self-check and without
+		api<node_t>::set_ltl_data_game_max_nodes(hi);
+		auto checked = api<node_t>::realizable(fm.value());
+		api<node_t>::set_ltl_self_check_steps(0);
+		auto unchecked = api<node_t>::realizable(fm.value());
+		INFO(messages_of(unchecked.report()));
+		INFO(messages_of(checked.report()));
+		REQUIRE(unchecked.has_value());
+		CHECK(unchecked.value());
+		REQUIRE(checked.has_value());
+		CHECK(checked.value());
+		// the check did not run, and says which limit stopped it
+		CHECK(count_of(checked.report(), "data_games_reused") == 0);
+		const std::string warned = warnings_of(checked.report());
+		CHECK(warned.find("self-check did not run") != std::string::npos);
+		CHECK(warned.find("ltl-data-game-max-nodes reached")
+			!= std::string::npos);
+	}
+
+	TEST_CASE("[EXEC-SC-05] a strategy that fits is checked"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		exec_sc_options restore;
+		auto fm = api<node_t>::get_formula(counter);
+		REQUIRE(fm.has_value());
+		auto r = api<node_t>::realizable(fm.value());
+		INFO(messages_of(r.report()));
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(count_of(r.report(), "data_games_reused") == 1);
+		CHECK(warnings_of(r.report()).find("self-check did not run")
+			== std::string::npos);
 	}
 }
 
