@@ -2212,29 +2212,38 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		return idni::diagnostics::result<int>(0);
 	}
 	error = false;
-	// A history reference inside a formula is replaced by the formula it
-	// holds before its command is read (expand_formula_history_refs). A
-	// line holding one runs command by command: a reference may name what
-	// an earlier command of the same line stored.
-	// Only a line with a `%` can hold one, so no other line is parsed twice.
+	// A line runs command by command. Each command is read and typed after
+	// the commands before it have run, as if it stood on a line of its own:
+	// it knows their definitions, streams and history entries, but takes
+	// no type from a variable of another command. A history reference
+	// inside a formula is replaced by the formula it holds before its
+	// command is read (expand_formula_history_refs), so it may name what an
+	// earlier command of the same line stored.
+	// Only a line with a `%`, or with a `.` before its last character, can
+	// hold a reference or two commands, so no other line is parsed twice.
 	const std::string filt = filter_cli_source(src);
-	std::optional<tau_parser::result> parsed;
-	std::vector<std::array<size_t, 2>> refs;
-	if (filt.find('%') != std::string::npos) {
-		parsed.emplace(tau_parser::instance().parse(filt.c_str(),
-			filt.size(), { .start = tau::cli, .dynamic_ctx = &names }));
-		if (parsed->found) collect_formula_history_refs(
-			parsed->get_shaped_tree2(), false, refs);
+	std::vector<std::array<size_t, 2>> refs, commands;
+	if (filt.find('%') != std::string::npos
+		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
+	{
+		auto parsed = tau_parser::instance().parse(filt.c_str(),
+			filt.size(), { .start = tau::cli, .dynamic_ctx = &names });
+		if (parsed.found) {
+			tref t = parsed.get_shaped_tree2();
+			collect_formula_history_refs(t, false, refs);
+			collect_cli_command_spans(t, commands);
+		}
 	}
 	int quit = 0;
-	if (refs.empty()) quit = run_commands(src);
+	if (refs.empty() && commands.size() < 2) quit = run_commands(src);
 	else {
-		std::vector<std::array<size_t, 2>> commands;
-		collect_cli_command_spans(parsed->get_shaped_tree2(), commands);
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
 		for (const auto& [b, e] : commands) {
-			auto one = expand_formula_history_refs(filt.substr(b, e - b));
+			const std::string cmd = filt.substr(b, e - b);
+			auto one = cmd.find('%') == std::string::npos
+				? std::optional<std::string>(cmd)
+				: expand_formula_history_refs(cmd);
 			if (!one) { error = true; break; }
 			quit = run_commands(*one);
 			if (quit == 1 || (error && opt.error_quits)) break;

@@ -4175,6 +4175,12 @@ An input may span several lines. While it is incomplete, each further line
 starts with the continuation prompt `...>`, aligned with the end of the
 `tau>` prompt.
 
+An input may hold several commands, separated by `.`. They run one by one,
+each read and typed as if it stood on a line of its own. A later command
+knows the definitions, streams and history entries of the earlier ones. It
+takes no type from a variable of another command: after
+`normalize x:bv[3] = 1.` the command `normalize x:bv[8] = 1` types its own `x`.
+
 The Tau REPL provides a set of basic commands that allow you to obtain help,
 version information, exit the REPL and clear the screen. The syntax of
 the commands is the following:
