@@ -791,7 +791,9 @@ private:
 		std::span<const size_t> levels) const;
 	const var_facts& facts(size_t i);
 	std::optional<size_t> pivot();
-	void push(tref m);
+	void push(read_conjunct<node>&& e);
+	/// Is @p m a conjunct the part does not hold yet? It holds it from now.
+	bool fresh(tref m);
 	void add(tref m);
 	void drop(size_t k);
 	/// The conjunct @p k rewritten into @p m.
@@ -883,7 +885,8 @@ private:
 	/// THE PAIR RULE at the variable @p i, when it applies.
 	void pair_rename(size_t i);
 	/// A ROW of SPLIT MIN/MAX: a literal one whole side of which, read on
-	/// its form, is the lattice term `mu`, in conjunctive polarity.
+	/// its form, is the lattice term `mu`, in conjunctive polarity, or with
+	/// `lift` THE LIFT ROW, a side `c·μ + R`.
 	struct split_row {
 		tref mu;
 		arith_lattice m;
@@ -892,15 +895,47 @@ private:
 		bool left = false, complement = false;
 		/// An equation's: `μ = 0`, else `μ = F`.
 		bool zero = false;
+		/// The side read.
+		unsigned char side = 0;
+		/// THE LIFT ROW's `c` and `R`, plainly spelled: each half's side is
+		/// `c·AF(arm) + R`.
+		std::optional<std::pair<modular_word, arith_form>> lift = std::nullopt;
 	};
 	/// The row of the order atom @p e on its side @p s, or of the equation
 	/// @p e; nothing when @p e is no row there.
 	std::optional<split_row> row_of(const read_conjunct<node>& e,
 		unsigned char s) const;
+	/// The DISTANCE `|s − t|` the whole form @p f is, `mu` its `min(s, t)`.
+	std::optional<split_row> distance_of(const arith_form& f) const;
 	/// THE ABS ROW of the order atom @p e: `¬(d < |s − t|)` or
 	/// `|s − t| < k`, `k` a nonzero constant, `mu` the `min(s, t)` of the
 	/// side; nothing when @p e is neither.
 	std::optional<split_row> abs_row_of(const read_conjunct<node>& e) const;
+	/// THE LIFT ROW of the order atom @p e on its side @p s, at its first
+	/// lattice summand whose row @p accept takes; nothing when none.
+	template <typename Accept>
+	std::optional<split_row> lift_row_of(const read_conjunct<node>& e,
+		unsigned char s, const Accept& accept);
+	/// What SPLIT MIN/MAX leaves of one literal: its first row, the halves
+	/// it ends as with their readings, the LIFT ROWS among its splits, and
+	/// `unsat` when a half is `F`.
+	struct split_leaves {
+		std::optional<split_row> first;
+		std::vector<read_conjunct<node>> out;
+		size_t lifts = 0;
+		bool unsat = false;
+	};
+	/// SPLIT MIN/MAX of @p e at the pivot @p p into @p l, each half that is
+	/// again a row split in turn, a protected operand's term kept when
+	/// @p protect, THE LIFT ROW read when @p lift; it stops once a LIFT ROW
+	/// is among the splits and the halves pass `lift_arms_max`. False when
+	/// @p e is no row in the scope.
+	bool split_into(const read_conjunct<node>& e, std::optional<size_t> p,
+		bool protect, bool lift, split_leaves& l);
+	/// The literals SPLIT MIN/MAX leaves of @p e, as `split_into`, by its
+	/// plain rows alone past `lift_arms_max`; nothing when it is no row.
+	std::optional<split_leaves> split_of(const read_conjunct<node>& e,
+		std::optional<size_t> p, bool protect);
 	/// SPLIT MIN/MAX at the pivot @p p, of its holders whose lattice term
 	/// holds it; without @p p, after the loop, of every literal whose
 	/// lattice term holds a variable of the block.
@@ -955,10 +990,12 @@ private:
 	static_range full() const { return { modular_word(width), top }; }
 	/// The STATIC RANGE of the form @p f, `var(v)` that of the variable `v`:
 	/// THE ROW TERM first, then THE FORM RULE; nothing when its interval
-	/// passes one copy of `[0, 2ⁿ)`.
+	/// passes one copy of `[0, 2ⁿ)`. With @p fixed, its atom is read as its
+	/// own summand at its range, no row term read through it.
 	template <typename Var>
 	std::optional<static_range> form_range(const arith_form& f,
-		const Var& var) const;
+		const Var& var,
+		const std::pair<tref, static_range>* fixed = nullptr) const;
 	/// The STATIC RANGE of the atom @p a, by its operator.
 	template <typename Var>
 	static_range atom_range(tref a, const Var& var) const;
@@ -1024,7 +1061,8 @@ part_isolation<node>::part_isolation(const trefs& conjuncts, const block& Xp,
 {
 	std::ranges::sort(xs, subtree_less<node>{});
 	cs.reserve(conjuncts.size());
-	for (tref m : conjuncts) push(tree<node>::trim_right_sibling(m));
+	for (tref m : conjuncts)
+		push(read_conjunct<node>(tree<node>::trim_right_sibling(m), xs));
 }
 
 template <NodeType node>
@@ -1069,9 +1107,9 @@ std::pair<tref, tref> part_isolation<node>::quotient(
 }
 
 template <NodeType node>
-void part_isolation<node>::push(tref m) {
+void part_isolation<node>::push(read_conjunct<node>&& e) {
 	const size_t k = cs.size();
-	cs.emplace_back(m, xs);
+	cs.push_back(std::move(e));
 	++live;
 	for (tref v : cs.back().r.vars()) {
 		variable& x = vs[index(v)];
@@ -1089,12 +1127,16 @@ void part_isolation<node>::add(tref m) {
 		unsat = true;
 		return;
 	}
+	if (fresh(m)) push(read_conjunct<node>(m, xs));
+}
+
+template <NodeType node>
+bool part_isolation<node>::fresh(tref m) {
 	if (!present) {
 		present.emplace();
 		for (const read_conjunct<node>& e : cs) if (e.c) present->insert(e.c);
 	}
-	if (!present->insert(m).second) return;
-	push(m);
+	return present->insert(m).second;
 }
 
 template <NodeType node>
@@ -2059,18 +2101,25 @@ bool part_isolation<node>::through_bounds(size_t i,
 	const bool max = !form && op.is(tau::bf_max);
 	// `x % c` is not monotone.
 	if (op.is(tau::bf_mod)) return false;
-	// STAND-BACK: the split leaves `x` in plain bounds, with no lattice end.
+	// STAND-BACK: the split takes `g` out, a whole side leaving `x` in plain
+	// bounds, with no lattice end.
 	auto split_reads = [&](size_t k) {
 		const read_conjunct<node>& e = cs[k];
 		if (e.r.is_equation()) {
 			const std::optional<split_row> r = row_of(e, 0);
 			return r && tau::subtree_equals(r->mu, g);
 		}
-		for (unsigned char s = 0; s < 2 && e.r.is_order_atom(); ++s)
+		if (!e.r.is_order_atom()) return false;
+		for (unsigned char s = 0; s < 2; ++s)
 			if (const std::optional<split_row> r = row_of(e, s);
 				r && tau::subtree_equals(r->mu, g))
 					return !free_in<node>(e.sides[1 - s], x);
-		return false;
+		// THE LIFT ROW at `g`, where the split takes it first, its cap
+		// included.
+		if (!lift_arms_max) return false;
+		const std::optional<split_leaves> l = split_of(e, i, false);
+		return l && l->first->lift && tau::subtree_equals(l->first->mu, g)
+			&& !free_in<node>(e.sides[1 - l->first->side], x);
 	};
 	if ((min || max) && std::ranges::all_of(others, split_reads))
 		return false;
@@ -2351,6 +2400,7 @@ std::optional<typename part_isolation<node>::split_row>
 		if (!r) return r;
 		r->complement = complement;
 		r->left = (s == 0) != complement;
+		r->side = s;
 		if (r->m.is_min != (r->left == neg)) return std::nullopt;
 		return r;
 	}
@@ -2367,15 +2417,8 @@ std::optional<typename part_isolation<node>::split_row>
 
 template <NodeType node>
 std::optional<typename part_isolation<node>::split_row>
-	part_isolation<node>::abs_row_of(const read_conjunct<node>& e) const
+	part_isolation<node>::distance_of(const arith_form& f) const
 {
-	if (!e.r.is_order_atom()) return std::nullopt;
-	const bool neg = e.r.negated();
-	if (!neg) {
-		const arith_form& k = e.r.form(1);
-		if (!k.terms.empty() || k.constant.is_zero()) return std::nullopt;
-	}
-	const arith_form& f = e.r.form(neg ? 1 : 0);
 	const modular_word minus_two = -(one + one);
 	for (size_t j = 0; j < f.terms.size(); ++j) {
 		const arith_summand& a = f.terms[j];
@@ -2391,11 +2434,58 @@ std::optional<typename part_isolation<node>::split_row>
 }
 
 template <NodeType node>
-void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
+std::optional<typename part_isolation<node>::split_row>
+	part_isolation<node>::abs_row_of(const read_conjunct<node>& e) const
+{
+	if (!e.r.is_order_atom()) return std::nullopt;
+	const bool neg = e.r.negated();
+	if (!neg) {
+		const arith_form& k = e.r.form(1);
+		if (!k.terms.empty() || k.constant.is_zero()) return std::nullopt;
+	}
+	return distance_of(e.r.form(neg ? 1 : 0));
+}
+
+template <NodeType node>
+template <typename Accept>
+std::optional<typename part_isolation<node>::split_row>
+	part_isolation<node>::lift_row_of(const read_conjunct<node>& e,
+		unsigned char s, const Accept& accept)
+{
+	const arith_form& f = e.r.form(s);
+	// A monus has a direction, and a distance is THE ABS ROW's.
+	if (monus_of<node>(f) || distance_of(f)) return std::nullopt;
+	const bool left = s == 0, neg = e.r.negated();
+	auto var = [this](tref v) { return var_range(v); };
+	for (size_t j = 0; j < f.terms.size(); ++j) {
+		const arith_summand& a = f.terms[j];
+		if (a.m.size() != 1) continue;
+		const std::optional<arith_lattice> m = arith_lattice_of<node>(a.m[0],
+			type);
+		// `c × μ` orders its arms as `μ` does for `c ≤ 2ⁿ⁻¹`, reversed above.
+		if (!m || (m->is_min == a.c.le_half()) != (left == neg)) continue;
+		split_row r{ a.m[0], *m, left };
+		r.side = s;
+		if (!accept(r)) continue;
+		// The certificate covers the arms: `μ` read at their hull.
+		const static_range ps = term_range(m->a, var);
+		const static_range qs = term_range(m->b, var);
+		const std::pair<tref, static_range> hull{ a.m[0],
+			{ std::min(ps.lo, qs.lo), std::max(ps.hi, qs.hi) } };
+		if (!form_range(f, var, &hull)) continue;
+		r.lift.emplace(a.c, scaled(form_rest{ &f, j }, one));
+		return r;
+	}
+	return std::nullopt;
+}
+
+template <NodeType node>
+bool part_isolation<node>::split_into(const read_conjunct<node>& e,
+	std::optional<size_t> p, bool protect, bool lift, split_leaves& l)
+{
 	using tau = tree<node>;
-	const read_conjunct<node>& e = cs[k];
 	if (e.c == nullptr || (!e.r.is_order_atom() && !e.r.is_equation()))
-		return;
+		return false;
 	const bool neg = e.r.negated();
 	auto in_scope = [&](tref mu) {
 		if (p) return free_in<node>(mu, xs[*p]);
@@ -2405,7 +2495,7 @@ void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
 	// A bare operand `y` of the block, untried, whose RANGE RENAME the split
 	// would cost: the term is then `y`'s range term.
 	auto protects = [&](const arith_lattice& m) {
-		if (!p) return false;
+		if (!p || !protect) return false;
 		for (tref s : { m.a, m.b }) {
 			if (!tau::get(s).child_is(tau::variable)) continue;
 			const tref y = tau::trim(s);
@@ -2422,60 +2512,113 @@ void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
 		}
 		return false;
 	};
+	auto taken = [&](const split_row& r) {
+		return in_scope(r.mu) && !protects(r.m); };
 	auto lt = [](tref l, tref r) { return build_bf_lt<node>(l, r); };
+	std::optional<split_row> row;
 	trefs halves;
 	if (e.r.is_order_atom()) {
-		for (unsigned char s = 0; s < 2 && halves.empty(); ++s) {
-			const std::optional<split_row> r = row_of(e, s);
-			if (!r || !in_scope(r->mu) || protects(r->m)) continue;
-			const tref u = r->complement
-				? build_bf_neg<node>(e.sides[1 - s]) : e.sides[1 - s];
-			for (tref arm : { r->m.a, r->m.b }) {
-				const tref a = r->left ? lt(arm, u) : lt(u, arm);
-				halves.push_back(neg ? build_wff_neg<node>(a) : a);
-			}
+		for (unsigned char s = 0; s < 2 && !row; ++s)
+			if (std::optional<split_row> r = row_of(e, s); r && taken(*r))
+				row = std::move(r);
+		bool abs = false;
+		if (!row) {
+			row = abs_row_of(e);
+			abs = row && taken(*row);
+			if (!abs) row.reset();
 		}
-		const std::optional<split_row> r = halves.empty() ? abs_row_of(e)
-			: std::nullopt;
-		if (r && in_scope(r->mu) && !protects(r->m)) {
+		for (unsigned char s = 0; s < 2 && lift && !row; ++s)
+			row = lift_row_of(e, s, taken);
+		if (!row) return false;
+		if (abs) {
 			const tref d = neg ? e.sides[0]
 				: constant(e.r.form(1).constant - one);
 			// `|s − t| ≤ d` is `s ∸ d ≤ t ∧ t ∸ d ≤ s`.
-			for (auto [s, t] : { std::pair{ r->m.a, r->m.b },
-				std::pair{ r->m.b, r->m.a } })
+			for (auto [s, t] : { std::pair{ row->m.a, row->m.b },
+				std::pair{ row->m.b, row->m.a } })
 					halves.push_back(build_wff_neg<node>(lt(t,
 						build_bf_sub<node>(s, build_bf_min<node>(s, d)))));
+		} else {
+			const tref u = row->complement
+				? build_bf_neg<node>(e.sides[1 - row->side])
+				: e.sides[1 - row->side];
+			for (tref arm : { row->m.a, row->m.b }) {
+				tref side = arm;
+				if (row->lift) {
+					const arith_form ca = arith_form_scaled(
+						*arith_form_of<node>(arm), row->lift->first);
+					const arith_signed_form parts[] = { { &ca, false },
+						{ &row->lift->second, false } };
+					side = arith_form_term<node>(arith_form_sum<node>(parts),
+						type);
+				}
+				const tref a = row->left ? lt(side, u) : lt(u, side);
+				halves.push_back(neg ? build_wff_neg<node>(a) : a);
+			}
 		}
 	} else {
-		const std::optional<split_row> r = row_of(e, 0);
+		row = row_of(e, 0);
 		// The pins `max(s, t) = 0` and `min(s, t) = F` take no protection.
-		if (!r || !in_scope(r->mu) || (neg && protects(r->m))) return;
+		if (!row || !in_scope(row->mu) || (neg && protects(row->m)))
+			return false;
 		// The order atoms BOUNDARY spells into the equation rows' halves.
 		const tref zero_k = constant(modular_word(width));
 		const tref top_k = constant(top);
-		for (tref arm : { r->m.a, r->m.b })
-			halves.push_back(r->zero
+		for (tref arm : { row->m.a, row->m.b })
+			halves.push_back(row->zero
 				? neg ? lt(zero_k, arm) : lt(arm, constant(one))
 				: neg ? lt(arm, top_k)
 				: build_wff_neg<node>(lt(arm, top_k)));
 	}
-	if (halves.empty()) return;
+	l.lifts += row->lift.has_value();
+	if (!l.first) l.first = std::move(row);
+	for (tref h : halves) {
+		const tref m = tau::trim_right_sibling(simplify_atom<node>(h,
+			regime::backed));
+		if (tau::get(m).equals_T()) continue;
+		if (tau::get(m).equals_F()) {
+			l.unsat = true;
+			return true;
+		}
+		read_conjunct<node> d(m, xs);
+		if (!split_into(d, p, protect, lift, l)) l.out.push_back(std::move(d));
+		if (l.unsat || (l.lifts && l.out.size() > lift_arms_max)) return true;
+	}
+	return true;
+}
+
+template <NodeType node>
+auto part_isolation<node>::split_of(const read_conjunct<node>& e,
+	std::optional<size_t> p, bool protect) -> std::optional<split_leaves>
+{
+	split_leaves l;
+	if (!split_into(e, p, protect, lift_arms_max > 0, l)) return std::nullopt;
+	if (l.unsat || !l.lifts || l.out.size() <= lift_arms_max) return l;
+	l = split_leaves{};
+	if (!split_into(e, p, protect, false, l)) return std::nullopt;
+	return l;
+}
+
+template <NodeType node>
+void part_isolation<node>::split_literal(size_t k, std::optional<size_t> p) {
+	std::optional<split_leaves> l = split_of(cs[k], p, true);
+	if (!l) return;
 	drop(k);
 	moved = true;
-	for (tref h : halves) {
-		add(simplify_atom<node>(h, regime::backed));
-		if (unsat) return;
+	if (l->unsat) {
+		unsat = true;
+		return;
 	}
+	for (read_conjunct<node>& d : l->out) if (fresh(d.c)) push(std::move(d));
 }
 
 template <NodeType node>
 void part_isolation<node>::split_min_max(std::optional<size_t> p) {
-	// The halves are pushed at the end of `cs`, and those holding the pivot
-	// at the end of its holders, so the walk by index splits them in turn;
-	// nothing here compacts the pivot's holders.
-	if (p) for (size_t j = 0; j < vs[*p].holders.size() && !unsat; ++j)
+	// Each literal's halves are split with it: those pushed at the end are
+	// not walked again, and nothing here compacts the pivot's holders.
+	if (p) for (size_t j = 0, n = vs[*p].holders.size(); j < n && !unsat; ++j)
 		split_literal(vs[*p].holders[j], p);
-	else for (size_t k = 0; k < cs.size() && !unsat; ++k)
+	else for (size_t k = 0, n = cs.size(); k < n && !unsat; ++k)
 		split_literal(k, p);
 }
 
@@ -2917,10 +3060,15 @@ bool part_isolation<node>::arcs(size_t i, const arc_reading& r) {
 template <NodeType node>
 template <typename Var>
 std::optional<static_range> part_isolation<node>::form_range(
-	const arith_form& f, const Var& var) const
+	const arith_form& f, const Var& var,
+	const std::pair<tref, static_range>* fixed) const
 {
 	using tau = tree<node>;
 	using kind = form_row::kind;
+	auto is_fixed = [fixed](const arith_summand& s) {
+		return fixed && s.m.size() == 1
+			&& tau::subtree_equals(s.m[0], fixed->first);
+	};
 	// THE ROW TERM: the first FORM ROW the form holds every summand of.
 	std::optional<form_row> row;
 	modular_word k(width);
@@ -2949,7 +3097,9 @@ std::optional<static_range> part_isolation<node>::form_range(
 			size_t held = 1 + arith_form_of<node>(tries[t].first)->terms.size();
 			if (r->row == kind::abs)
 				held += arith_form_of<node>(r->b)->terms.size();
-			if (r->rest.terms.size() + held != f.terms.size()) continue;
+			if (r->rest.terms.size() + held != f.terms.size()
+				|| (fixed && std::ranges::none_of(r->rest.terms, is_fixed)))
+					continue;
 			row = std::move(r);
 			k = tries[t].second;
 		}
@@ -2984,7 +3134,8 @@ std::optional<static_range> part_isolation<node>::form_range(
 		}
 	}
 	for (size_t j = 0; j < rest.terms.size() && fits; ++j)
-		add(rest.terms[j].c, rest.terms[j].m.size() == 1
+		add(rest.terms[j].c, is_fixed(rest.terms[j]) ? fixed->second
+			: rest.terms[j].m.size() == 1
 			? atom_range(rest.terms[j].m[0], var) : full());
 	const modular_word hi = lo + w;
 	if (!fits || hi < lo) return std::nullopt;

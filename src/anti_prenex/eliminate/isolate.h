@@ -281,8 +281,15 @@ struct isolation {
  * per arm where its polarity is conjunctive: `max(s, t) < u`,
  * `u < min(s, t)`, `¬(min(s, t) < u)`, `¬(u < max(s, t))`, `max(s, t) = 0`,
  * `¬(min(s, t) = 0)`, `min(s, t) = F` and `¬(max(s, t) = F)`, `F = 2ⁿ − 1`;
- * a complement moves to the other side first, `μ′ < u` being `u′ < μ`. A
- * half of a row's shape is split again. At the pivot `x` the lattice term
+ * a complement moves to the other side first, `μ′ < u` being `u′ < μ`.
+ * THE LIFT ROW: an order-atom side `c·μ + R` whose form has a STATIC RANGE
+ * with `μ` read at the hull of its arms is the `min`, or the `max`, of its
+ * arm forms `c·AF(s) + R` and `c·AF(t) + R`, `min` for a `min` with
+ * `c ≤ 2ⁿ⁻¹` or a `max` above, and splits as that term; a monus or a
+ * distance with no rest and an equation are not lifted. A half of a row's
+ * shape is split again in the same step; once a LIFT ROW is among the
+ * splits, a literal ending as more than `lift_arms_max` halves is split by
+ * its plain rows alone. At the pivot `x` the lattice term
  * must hold `x`, and a term with a bare operand `y` of the block, untried,
  * to which RANGE RENAME applies is kept whole, except in the pins
  * `max(s, t) = 0` and `min(s, t) = F`. Once the loop exits, every literal
@@ -329,8 +336,9 @@ struct isolation {
  * atoms, or the LONE atoms of the replaced strict
  * ends, are conjoined, and the range bound only where its side keeps a
  * bound or has none. It stands back when every copy of `g` is the lattice
- * term of a literal SPLIT MIN/MAX reads as a row, the other side free of
- * `x`, or when THE MONOTONE MOVE applies to `x`, its width rule
+ * term of a literal SPLIT MIN/MAX reads as a row, THE LIFT ROW where the
+ * split takes it first, the other side free of `x`, or when THE MONOTONE
+ * MOVE applies to `x`, its width rule
  * included; it declines when a mapped
  * bound or a pair atom fails the width rule, or when a constant end would
  * give way to a term while ENUMERATE's count holds.
@@ -411,7 +419,9 @@ struct isolation {
  * maximal sum, and substitutes every copy in one rewrite per holder. SPLIT
  * MIN/MAX reads the
  * forms of the pivot's holders, or once of every conjunct, and builds two
- * halves per lattice operator it takes; its protection runs RANGE RENAME's
+ * halves per lattice operator it takes, THE LIFT ROW reading one static
+ * range per lattice summand it tries, a literal past `lift_arms_max`
+ * split again by its plain rows alone; its protection runs RANGE RENAME's
  * test once per untried bare operand until that variable's holders change.
  * The arcs of a variable
  * are read once, with one scan of its holders, for HELLY, WINDOW FM,

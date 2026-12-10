@@ -6447,3 +6447,241 @@ TEST_CASE("S30: declined") {
 }
 
 } // TEST_SUITE
+
+// --- SPLIT MIN/MAX: THE LIFT ROW ---------------------------------------------------
+
+namespace {
+
+/// Does a `min` or `max` of @p r hold @p x?
+bool lattice_holds(tref r, tref x) {
+	return tau::get(r).find_top([x](tref m) {
+		const tau& t = tau::get(m);
+		return (t.is(tau::bf_min) || t.is(tau::bf_max))
+			&& ap::free_in<node_t>(m, x);
+	}) != nullptr;
+}
+
+/// `ex x (body && x × x = a)` over bv[n]: the sibling keeps `x`, so that
+/// with the arc moves, HELLY's family and ENUMERATE off only FOLD and SPLIT
+/// MIN/MAX move.
+fixture lift_fixture(const std::string& body, size_t n) {
+	return make(ex_x(body + " && " + unreadable_sibling(n, false)).c_str());
+}
+
+/// THE LIFT ROW splits the first literal of @p body over bv[n]: no `min` or
+/// `max` holds `x` after the ALL pass, no unsafe move, and the pass's
+/// formula agrees with the cube on every assignment, `x` free.
+void check_lift(const std::string& body, size_t n) {
+	CAPTURE(body);
+	const monotone_only only;
+	fixture f = lift_fixture(body, n);
+	bool unsafe = true;
+	const std::optional<tref> r = all_pass(f, &unsafe);
+	REQUIRE(r.has_value());
+	CHECK(!unsafe);
+	CHECK(!lattice_holds(*r, f.P[0]));
+	CHECK(bv_equivalent(*r, ap::simplified_and_join<node_t>(f.conjuncts)));
+}
+
+/// THE LIFT ROW declines the first literal of @p body over bv[n]: the ALL
+/// pass moves nothing.
+void check_no_lift(const std::string& body, size_t n) {
+	CAPTURE(body);
+	const monotone_only only;
+	fixture f = lift_fixture(body, n);
+	CHECK(!all_pass(f).has_value());
+}
+
+/// The conjuncts of @p r, one for one equivalent to @p atoms, read under
+/// @p binders as a fixture reads its block, so that a variable of the block
+/// names the same node.
+void check_atoms_under(tref r, const std::string& binders,
+	const std::vector<std::string>& atoms)
+{
+	const fixture want = make((binders + " (" + cube(atoms) + ").").c_str());
+	const trefs got = ap::isolate_detail::conjuncts_of<node_t>(r);
+	CHECK(got.size() == want.conjuncts.size());
+	for (tref w : want.conjuncts)
+		CHECK(std::ranges::any_of(got, [w](tref m) {
+			return bv_equivalent(m, w); }));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: SPLIT MIN/MAX's lift row") {
+
+TEST_CASE("S31: THE LIFT ROW against the oracle at bv[3] and bv[4]") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const uint64_t N = uint64_t{1} << n, H = N / 2, Q = N / 4;
+		const std::string x = b.w("x"), u = b.w("u");
+		auto clamp = [&b](const char* op, const char* v, uint64_t k) {
+			return std::string(op) + "(" + b.w(v) + ", " + b.k(k) + ")"; };
+		const std::string a1 = clamp("min", "t", Q), r1 = clamp("min", "r", Q);
+		const std::string r2 = clamp("max", "r", H);
+		const std::string a3 = clamp("min", "t", 1);
+		const std::string r3 = clamp("min", "r", H - 1);
+		auto mu = [&x](const char* op, const std::string& t) {
+			return std::string(op) + "(" + x + ", " + t + ")"; };
+		auto no = [](const std::string& l) { return "!(" + l + ")"; };
+		const std::string to_q = " && " + b.le(x, b.k(Q));
+		const std::string to_1 = " && " + b.le(x, b.k(1));
+		for (const std::string& body : {
+			// (c, R) = (1, r)
+			b.lt(u, mu("min", a1) + " + " + r1) + to_q,
+			no(b.lt(mu("min", a1) + " + " + r1, u)) + to_q,
+			b.lt(mu("max", a1) + " + " + r1, u) + to_q,
+			no(b.lt(u, mu("max", a1) + " + " + r1)) + to_q,
+			// (c, 0)
+			b.lt(u, b.k(3) + " * " + mu("min", a1)) + to_q,
+			b.lt(b.k(3) + " * " + mu("max", a1), u) + to_q,
+			// (−1, r) and (−2, r)
+			b.lt(r2 + " - " + mu("min", a1), u) + to_q,
+			b.lt(u, r2 + " - " + mu("max", a1)) + to_q,
+			no(b.lt(u, r2 + " - " + mu("min", a1))) + to_q,
+			b.lt(r2 + " - " + b.k(2) + " * " + mu("min", a1), u) + to_q,
+			// c × max(s, t) ⊞ r
+			b.lt(b.k(2) + " * " + mu("max", a3) + " + " + r1, u) + to_1,
+			// c = 2ⁿ⁻¹, its own negative
+			b.lt(u, b.k(H) + " * " + mu("min", a3) + " + " + r3) + to_1,
+			b.lt(b.k(H) + " * " + mu("max", a3) + " + " + r3, u) + to_1,
+			no(b.lt(b.k(H) + " * " + mu("min", a3) + " + " + r3, u)) + to_1 })
+				check_lift(body, n);
+		for (const std::string& body : {
+			// a bare outer word in the rest, or in an arm
+			b.lt(u, mu("min", a1) + " + " + b.w("r")) + to_q,
+			b.lt(mu("max", b.w("t")) + " + " + r1, u) + to_q,
+			// `x` without a bound
+			b.lt(mu("max", a1) + " + " + r1, u),
+			// the arm forms past one copy of `[0, 2ⁿ)`
+			b.lt(u, b.k(3) + " * " + mu("min", a1) + " + " + r1) + to_q,
+			b.lt(u, b.k(H) + " * " + mu("min", a1)) + to_q,
+			// a static value whose arms have none: `min(x, Q) ⊞ min(r, Q)`
+			b.lt(u, mu("min", b.k(Q)) + " + " + r1),
+			// the other polarity
+			b.lt(mu("min", a1) + " + " + r1, u) + to_q,
+			b.lt(u, mu("max", a1) + " + " + r1) + to_q })
+				check_no_lift(body, n);
+	}
+}
+
+TEST_CASE("S31: the cap") {
+	// Two lattice summands: each half of the first lift is again a row.
+	const std::string body = "!(min(x:bv[8], min(p:bv[8], { 16 }:bv[8])) "
+		"+ min(x:bv[8], min(q:bv[8], { 16 }:bv[8])) < u:bv[8]) "
+		"&& !({ 16 }:bv[8] < x:bv[8])";
+	check_lift(body, 8);
+	const monotone_only only;
+	fixture f = lift_fixture(body, 8);
+	const std::optional<tref> r = all_pass(f);
+	REQUIRE(r.has_value());
+	check_atoms_under(*r, "ex x", { "!({ 16 }:bv[8] < x:bv[8])",
+		"x:bv[8] * x:bv[8] = a:bv[8]", "!({ 2 }:bv[8] * x:bv[8] < u:bv[8])",
+		"!(x:bv[8] + min(p:bv[8], { 16 }:bv[8]) < u:bv[8])",
+		"!(x:bv[8] + min(q:bv[8], { 16 }:bv[8]) < u:bv[8])",
+		"!(min(p:bv[8], { 16 }:bv[8]) + min(q:bv[8], { 16 }:bv[8]) "
+			"< u:bv[8])" });
+	// Four halves past the knob, and no plain row: the literal stays.
+	for (size_t k : { size_t{0}, size_t{2}, size_t{3} }) {
+		CAPTURE(k);
+		const knob_guard cap(ap::lift_arms_max, k);
+		CHECK(!all_pass(f).has_value());
+	}
+}
+
+TEST_CASE("S31: a chain goes level by level") {
+	const std::string body = "u:bv[8] < min(min(x:bv[8], min(p:bv[8], "
+		"{ 16 }:bv[8])), min(q:bv[8], { 16 }:bv[8])) + { 1 }:bv[8] "
+		"&& !({ 16 }:bv[8] < x:bv[8])";
+	check_lift(body, 8);
+	const monotone_only only;
+	fixture f = lift_fixture(body, 8);
+	const std::optional<tref> r = all_pass(f);
+	REQUIRE(r.has_value());
+	check_atoms_under(*r, "ex x", { "!({ 16 }:bv[8] < x:bv[8])",
+		"x:bv[8] * x:bv[8] = a:bv[8]", "u:bv[8] < x:bv[8] + { 1 }:bv[8]",
+		"u:bv[8] < min(p:bv[8], { 16 }:bv[8]) + { 1 }:bv[8]",
+		"u:bv[8] < min(q:bv[8], { 16 }:bv[8]) + { 1 }:bv[8]" });
+}
+
+TEST_CASE("S31: the strict pair") {
+	// RANGE RENAME stands back for the split, which leaves `y ⊞ 1 < u`,
+	// `min(b, 5) ⊞ 1 < u` and `y < 9`; THE MONOTONE MOVE takes `y` at `0`,
+	// `y ⊞ 1` lying in one copy under `y < 9`.
+	fixture f = make("ex y (max(y:bv[8], min(b:bv[8], { 5 }:bv[8])) "
+		"+ { 1 }:bv[8] < u:bv[8] && y:bv[8] < { 9 }:bv[8]).");
+	const std::initializer_list<const char*> split = { "!(u:bv[8] < { 2 }:bv[8]).",
+		"min(b:bv[8], { 5 }:bv[8]) + { 1 }:bv[8] < u:bv[8]." };
+	{
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, split);
+	}
+	{
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, split);
+	}
+	// Past the cap the split takes nothing, and the rename goes first.
+	const knob_guard cap(ap::lift_arms_max, 1);
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	check_atoms(iso.indep, { "min(b:bv[8], { 5 }:bv[8]) + { 1 }:bv[8] "
+		"< u:bv[8]." });
+}
+
+TEST_CASE("S31: left whole") {
+	SUBCASE("a monus is THE MONOTONE MOVE's") {
+		// `x` at 5 and `t ≤ 5` certify `x ⊟ min(x, t)`, yet it is not lifted.
+		const std::string body = "x:bv[8] - min(x:bv[8], min(t:bv[8], "
+			"{ 5 }:bv[8])) < u:bv[8] && !(x:bv[8] < { 5 }:bv[8]) "
+			"&& !({ 5 }:bv[8] < x:bv[8])";
+		check_no_lift(body, 8);
+		fixture f = make(ex_x(body).c_str());
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "{ 5 }:bv[8] - min(t:bv[8], { 5 }:bv[8]) "
+			"< u:bv[8]." });
+	}
+	SUBCASE("an equation, the reference shape beside a bound, reaches SOLVE") {
+		// SOLVE is unsafe here; the transaction rolls it back.
+		fixture f = make("ex b ex s (s:bv[8] = min(b:bv[8] + r:bv[8] "
+			"* q:bv[8], c:bv[8]) && b:bv[8] < { 9 }:bv[8] "
+			"&& s:bv[8] < d:bv[8]).");
+		bool unsafe = false;
+		const std::optional<tref> r = all_pass(f, &unsafe);
+		REQUIRE(r.has_value());
+		CHECK(unsafe);
+		check_atoms_under(*r, "ex b ex s", { "min(b:bv[8] + r:bv[8] "
+			"* q:bv[8], c:bv[8]) < d:bv[8]", "b:bv[8] < { 9 }:bv[8]" });
+	}
+	SUBCASE("a copy outside every row: RANGE RENAME first") {
+		fixture f = make("ex y (max(y:bv[8], min(b:bv[8], { 5 }:bv[8])) "
+			"+ { 1 }:bv[8] < u:bv[8] && y:bv[8] < { 9 }:bv[8] "
+			"&& max(y:bv[8], min(b:bv[8], { 5 }:bv[8])) * z:bv[8] "
+			"= w:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, f.P));
+		CHECK(tau::get(iso.indep).equals_T());
+		check_atoms_under(ap::simplified_and_join<node_t>(iso.conjuncts),
+			"ex y", { "y:bv[8] + { 1 }:bv[8] < u:bv[8]",
+			"y:bv[8] * z:bv[8] = w:bv[8]",
+			"!(y:bv[8] < min(b:bv[8], { 5 }:bv[8]))",
+			"!(max({ 8 }:bv[8], min(b:bv[8], { 5 }:bv[8])) < y:bv[8])" });
+		check_against_source(isolated(iso), f);
+	}
+	SUBCASE("the strict pair over an outer word: no range for its arm") {
+		check_no_lift("max(x:bv[8], b:bv[8]) + { 1 }:bv[8] < u:bv[8] "
+			"&& x:bv[8] < c:bv[8]", 8);
+		// The same literal from FM on `x`; `y` leaves by another move.
+		fixture f = make("ex x ex y (max(y:bv[8], b:bv[8]) < x:bv[8] "
+			"&& x:bv[8] < u:bv[8] && y:bv[8] < c:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "b:bv[8] + { 1 }:bv[8] < u:bv[8].",
+			"b:bv[8] < u:bv[8].", "!(c:bv[8] = { 0 }:bv[8])." });
+	}
+}
+
+} // TEST_SUITE
+

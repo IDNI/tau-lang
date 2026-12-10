@@ -2,18 +2,18 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the sixteen knobs of the §1 ctx table
+ * @brief Anti-prenexing foundations: the seventeen knobs of the §1 ctx table
  * as process-wide defaults, plain `inline` globals in a dependency-free
  * header.
  *
  * `ctx::for_component` (ctx.h) copies the first six into a component's ctx
- * when the component is set up. The last ten are read bare wherever they
+ * when the component is set up. The last eleven are read bare wherever they
  * are used. `propagate_growth`, which belongs to `SIMPLIFY`, `pin_width_max`,
  * which belongs to the pin sites, and `absorb_occ_max` and `guard_size_max`,
  * which belong to the result joins, run in every phase, with or without a
  * ctx; `expand_case_max`'s budget spans the components of a call; `arc_max`,
- * `window_fm_atoms_max` and `enum_max` belong to the arithmetic isolation,
- * which has no ctx;
+ * `window_fm_atoms_max`, `enum_max` and `lift_arms_max` belong to the
+ * arithmetic isolation, which has no ctx;
  * `case_literal_bits_max` and `case_bits_max` belong to `EXPAND`'s case
  * order, a pure function of the expanded formula and its block.
  *
@@ -106,6 +106,13 @@ inline size_t window_fm_atoms_max = 6;
 /// `0` switches it off. Not a component knob: read bare, here. Precision,
 /// never soundness.
 inline size_t enum_max = 4;
+
+/// §1 `lift_arms_max`: the most literals the isolation's `SPLIT MIN/MAX`
+/// (§7) leaves of one literal once THE LIFT ROW is among its splits; past it
+/// the literal is split by its plain rows alone, and `0` switches THE LIFT
+/// ROW off. Not a component knob: read bare, here. Precision, never
+/// soundness.
+inline size_t lift_arms_max = 4;
 
 /// §1 `case_literal_bits_max`: the most bits `EXPAND`'s case order (§6)
 /// charges one conjunct of a member, or the constant bounds of one variable.
