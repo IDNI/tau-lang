@@ -196,4 +196,6 @@ info ""
 info "Press Ctrl+C to stop the server."
 info ""
 
-exec "$PYTHON" -m ide.server --host "$HOST" --port "$PORT"
+SERVER_ARGS=(--host "$HOST" --port "$PORT")
+[[ -n "$TAU_BIN" ]] && SERVER_ARGS+=(--tau-binary "$TAU_BIN")
+exec "$PYTHON" -m ide.server "${SERVER_ARGS[@]}"

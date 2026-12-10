@@ -91,18 +91,27 @@ public:
 	/**
 	 * @brief Return the root of the set containing @p x, inserting @p x first if absent.
 	 *
-	 * Applies path compression on traversal.
+	 * Walks the parent chain in a loop, then points every element of it at
+	 * the root (path compression).
 	 * @param x Tree node to look up.
 	 * @return Root representative of @p x's set.
 	 */
 	tref find(tref x) {
-		if (auto it = parent.find(x); it == parent.end())
-			return insert(x), x;
-		else if (tau::get(it->second) != tau::get(x)) {
-			// Path compression
-			it->second = find(it->second);
-			return it->second;
-		} else return it->second;
+		auto it = parent.find(x);
+		if (it == parent.end()) return insert(x), x;
+		// The root is the element that is its own parent, by the subtree
+		// equality the map is keyed with.
+		auto top = it;
+		for (auto p = parent.find(top->second); p != top;
+			p = parent.find(top->second))
+			top = p;
+		const tref r = top->second;
+		for (auto p = it; p != top; ) {
+			auto next = parent.find(p->second);
+			p->second = r;
+			p = next;
+		}
+		return r;
 	}
 
 	/**
