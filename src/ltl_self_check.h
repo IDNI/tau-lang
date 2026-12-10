@@ -576,10 +576,10 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 
 /**
  * @brief ltl_self_check_finding bounded by `ltl-timeout`: the run goes to a
- * child process (run_bounded), and only a finding of the child, or a child
- * that failed, is run again in this process for its report. A check that
- * does not finish in time checks nothing: a warning says so and the verdict
- * stands.
+ * child process (run_bounded), and only a finding of the child, a child
+ * that failed, or one that warned is run again in this process for its
+ * report. A check that does not finish in time checks nothing: a warning
+ * says so and the verdict stands.
  */
 template <NodeType node>
 result<std::optional<self_check_finding>> bounded_ltl_self_check(tref fm,
@@ -588,11 +588,15 @@ result<std::optional<self_check_finding>> bounded_ltl_self_check(tref fm,
 	const int seconds = ltl_timeout_sec();
 	if (seconds <= 0 || !bounded_calls_available())
 		return ltl_self_check_finding<node>(fm, steps, program);
-	// The answer byte: bit 0 for a finding or a failed check, the rest
-	// the count of data games the run reused, which the report keeps.
+	// The answer byte: bit 0 for a finding, a failed check or a check that
+	// warned (one that could not run, say), which this process runs again
+	// for its report; the rest the count of data games the run reused,
+	// which the report keeps.
 	auto outcome = run_bounded([&]() -> uint8_t {
 		auto checked = ltl_self_check_finding<node>(fm, steps, program);
 		if (!checked.has_value() || checked.value()) return 1;
+		for (const auto& n : checked.report().nodes())
+			if (is_warning(n.tag)) return 1;
 		size_t reused = 0;
 		for (const auto& n : checked.report().nodes())
 			if (n.tag == code::info_count && checked.report().str(n.key)
