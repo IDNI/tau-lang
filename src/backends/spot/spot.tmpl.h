@@ -85,22 +85,24 @@ inline constexpr size_t ltlsynt_max_list_chars = 30000;
 inline constexpr size_t ltlsynt_max_list_chars = 131000;
 #endif
 
-// Appends --ins= and --outs= to @p argv. When the two do not fit in
-// ltlsynt_max_list_chars, only the shorter goes, since ltlsynt reads every
-// other proposition of the formula as the other kind; an error when that one
-// does not fit either, or is empty: with neither list ltlsynt sorts the
-// propositions by their first letter.
+// Appends --ins= and --outs= to @p argv. When the two, with @p reserved
+// characters of other lists, do not fit in ltlsynt_max_list_chars, only the
+// shorter goes, since ltlsynt reads every other proposition of the formula
+// as the other kind; an error when that one does not fit either, or is
+// empty: with neither list ltlsynt sorts the propositions by their first
+// letter.
 inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs)
+	const std::vector<std::string>& outs, size_t reserved = 0)
 {
 	result<void> r;
 	std::string i = ins.empty() ? "" : "--ins=" + csv_join(ins);
 	std::string o = outs.empty() ? "" : "--outs=" + csv_join(outs);
-	if (i.size() + o.size() > ltlsynt_max_list_chars) {
+	if (reserved + i.size() + o.size() > ltlsynt_max_list_chars) {
 		const bool ins_shorter = i.size() < o.size();
 		const std::string& shorter = ins_shorter ? i : o;
-		if (shorter.empty() || shorter.size() > ltlsynt_max_list_chars)
+		if (shorter.empty()
+			|| reserved + shorter.size() > ltlsynt_max_list_chars)
 			return r.with_error(code::solver_error,
 				"too many propositions for ltlsynt ("
 				+ std::to_string(ins.size()) + " inputs, "
@@ -111,6 +113,29 @@ inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 	}
 	if (!i.empty()) argv.push_back(std::move(i));
 	if (!o.empty()) argv.push_back(std::move(o));
+	return r;
+}
+
+// add_proposition_lists, with the inputs of @p unobservable, which the
+// strategy does not see, as --unobservable-ins= after the others; ltlsynt
+// reads those as inputs also when --ins= is left out. That list counts
+// before the longer of --ins= and --outs= is chosen to be left out, and it
+// always goes. Only the inputs named in @p unobservable are hidden.
+inline result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
+	const std::vector<std::string>& ins,
+	const std::vector<std::string>& outs,
+	const std::vector<std::string>& unobservable = {})
+{
+	if (unobservable.empty()) return add_proposition_lists(argv, ins, outs);
+	result<void> r;
+	const std::set<std::string> hidden(unobservable.begin(),
+		unobservable.end());
+	std::vector<std::string> seen;
+	for (const auto& p : ins) if (!hidden.contains(p)) seen.push_back(p);
+	std::string u = "--unobservable-ins=" + csv_join(unobservable);
+	if (!r.merge_ok(add_proposition_lists(argv, seen, outs, u.size())))
+		return r;
+	argv.push_back(std::move(u));
 	return r;
 }
 
@@ -460,7 +485,8 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 			{{label::timeout, timeout_sec}});
 
 	std::vector<std::string> argv = {"ltlsynt", "-F", path};
-	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
+	if (!r.merge_ok(add_ltlsynt_propositions(argv, ins, outs,
+		opts.unobservable_ins)))
 		return r.with_error(code::solver_error, "ltlsynt was not started; "
 			"the realizability of this specification is UNKNOWN");
 	if (!opts.algo.empty()) argv.push_back("--algo=" + opts.algo);
@@ -471,6 +497,11 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	if (opts.moore) argv.push_back("--semantics=Moore");
 	if (opts.aiger) argv.push_back("--aiger");
 	if (opts.aiger || opts.verify) argv.push_back("--verify");
+	// Spot 2.16's global equivalence replaces an output equivalent to an
+	// input without reading --unobservable-ins, so G(o0 <-> h) comes out
+	// REALIZABLE with h hidden; the game of synthesize_game turns it off too.
+	if (!opts.unobservable_ins.empty())
+		argv.push_back("--global-equivalence=no");
 
 	// Under a SAT level of --simplify, Spot 2.16 prints the verdict, warns
 	// that two internal options were not used and exits 2; the verdict line
@@ -653,7 +684,8 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 inline result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
-	const std::string& algo)
+	const std::string& algo,
+	const std::vector<std::string>& unobservable_ins)
 {
 	result<std::string> r;
 
@@ -672,7 +704,8 @@ inline result<std::string> synthesize_game(const std::string& formula,
 	    "ltlsynt", "-F", tmp.path(),
 	    "--polarity=no", "--decompose=no", "--global-equivalence=no",
 	    "--bypass=no", "--print-game-hoa"};
-	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
+	if (!r.merge_ok(add_ltlsynt_propositions(argv, ins, outs,
+		unobservable_ins)))
 		return r.with_error(code::solver_error, "ltlsynt was not started; "
 			"the parity game could not be built");
 	if (!algo.empty()) argv.push_back("--algo=" + algo);

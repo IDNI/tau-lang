@@ -131,7 +131,8 @@ static ltlsynt_legend ltlsynt_legend_of(
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	ltlsynt_legend legend;
-	if (!ltl_witness_param && !ltl_witness_into_report) return legend;
+	if (ltl_witness_suppressed
+		|| (!ltl_witness_param && !ltl_witness_into_report)) return legend;
 	for (const auto& [a, p] : atoms)
 		legend.emplace_back(p, atom_text<node>(a));
 	return legend;
@@ -153,6 +154,38 @@ static result<void> read_over_finite_traces(std::string& skeleton,
 		ltl_timeout_sec()));
 	sol.output_props.emplace_back(ltl_alive_prop);
 	return r;
+}
+
+// Splits @p testers into the system's and the environment's
+// (past_tester_by_environment).
+inline std::pair<std::vector<past_temporal_tester>,
+	std::vector<past_temporal_tester>>
+split_past_testers(const std::vector<past_temporal_tester>& testers)
+{
+	std::pair<std::vector<past_temporal_tester>,
+		std::vector<past_temporal_tester>> split;
+	for (const auto& t : testers)
+		(past_tester_by_environment(t.reads_future)
+			? split.second : split.first).push_back(t);
+	return split;
+}
+
+// The environment's testers @p testers become inputs the system does not
+// see, and each skeleton of @p skeletons is read under their definition,
+// `definition -> skeleton`. The definition gives each state variable one
+// value on a run, its operator's value there, so a strategy wins exactly
+// when it wins with that value, which it is not shown.
+inline void define_environment_testers(
+	const std::vector<past_temporal_tester>& testers,
+	std::vector<std::string>& input_props,
+	std::initializer_list<std::string*> skeletons)
+{
+	if (testers.empty()) return;
+	std::string definition = "1";
+	append_tester_constraints(definition, testers);
+	for (const auto& t : testers) input_props.push_back(t.state_var);
+	for (std::string* s : skeletons)
+		if (!s->empty()) *s = "(" + definition + ") -> (" + *s + ")";
 }
 
 template <NodeType node>
@@ -291,12 +324,16 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 		TAU_TRY(sol.skeleton, skeleton_str_with_testers<node>(fm,
 			sol.atoms, testers));
 		TAU_TRY_VOID(read_over_finite_traces<node>(sol.skeleton, sol));
-		append_tester_constraints(sol.skeleton, testers);
-		for (const auto& t : testers)
+		auto [system_testers, environment_testers] =
+			split_past_testers(testers);
+		append_tester_constraints(sol.skeleton, system_testers);
+		for (const auto& t : system_testers)
 			sol.output_props.push_back(t.state_var);
 		append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm));
-		TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, {},
-			sol.output_props));
+		define_environment_testers(environment_testers, sol.input_props,
+			{ &sol.skeleton });
+		TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton,
+			sol.input_props, sol.output_props));
 		auto& [real, hoa] = ltlsynt_out;
 		if (!real) {
 			if (partial_out) *partial_out = sol;
@@ -408,10 +445,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	const size_t constraints_end = sol.skeleton.size();
 
 	// Append DFA tester constraints and register state variables as outputs.
-	std::vector<past_temporal_tester> system_testers, environment_testers;
-	for (const auto& t : testers)
-		(ltl_past_testers_by_environment && t.reads_future
-			? environment_testers : system_testers).push_back(t);
+	auto [system_testers, environment_testers] = split_past_testers(testers);
 	append_tester_constraints(sol.skeleton, system_testers);
 	for (const auto& t : system_testers)
 		sol.output_props.push_back(t.state_var);
@@ -419,14 +453,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	if (!ltl_observed_abstraction)
 		sol.game_skeleton = game_skeleton
 			+ sol.skeleton.substr(constraints_end);
-	if (!environment_testers.empty()) {
-		std::string definition = "1";
-		append_tester_constraints(definition, environment_testers);
-		for (const auto& t : environment_testers)
-			sol.input_props.push_back(t.state_var);
-		for (std::string* s : { &sol.skeleton, &sol.game_skeleton })
-			if (!s->empty()) *s = "(" + definition + ") -> (" + *s + ")";
-	}
+	define_environment_testers(environment_testers, sol.input_props,
+		{ &sol.skeleton, &sol.game_skeleton });
 
 	LOG_DEBUG << "LTL skeleton (with consistency, shift-chain and "
 		<< testers.size() << " past-operator tester constraints): "
@@ -1188,17 +1216,15 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	return r.with_value(true);
 }
 
-// Whether the system owns a past tester of @p fm that would have to predict
-// an input: an S or T whose operands read the future, in a formula that
-// reads an input, while the testers are not the environment's
-// (ltl_past_testers_by_environment). A game the system loses with such a
-// tester proves nothing: its win is a win and its loss a lower bound.
+// Whether @p fm has a past operator whose operands read the future, in a
+// formula that reads an input: owned by the system, its tester must
+// predict that input, so a loss of that game proves nothing, and
+// is_ltl_aba_realizable decides it with the tester hidden from the system.
 template <NodeType node>
-static bool system_tester_predicts_input(tref fm) {
+static bool past_testers_predict_inputs(tref fm) {
 	using tau = tree<node>;
 	const auto& f = tau::get(fm);
-	return !ltl_past_testers_by_environment
-		&& f.find_top([](tref n) {
+	return f.find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
 				&& past_operands_read_future<node>(t[0]); })
@@ -1206,13 +1232,15 @@ static bool system_tester_predicts_input(tref fm) {
 }
 
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
-// A past tester whose operands read the future is exact only when it reads
-// no input: the system owns it and would have to predict the input, so its
-// win is a win and its loss a lower bound. Given to the environment under
-// `definition -> formula`, the prediction leaks to the system instead, so a
-// loss there is a proof. Between the two the verdict stays open. The
-// operators an identity removes first (rewrite_past_over_future) never
-// reach the testers.
+// A past tester whose operands read the future has a value at a step that
+// depends on inputs not given yet. The system owns it first: it must then
+// predict those inputs, so its win is a win, and with no input it is exact.
+// Otherwise the environment owns it under `definition -> formula`, and the
+// system does not see it (ltlsynt's unobservable inputs): the definition
+// gives it the operator's value on each run, so the system wins exactly
+// when it meets the formula, and no prediction leaks to it. The operators
+// an identity removes first (rewrite_past_over_future) never reach the
+// testers.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	// An uninterpreted constant stays in the formula, a free symbol of it:
@@ -1223,34 +1251,37 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	// identities remove the past operators over future operands they cover.
 	ltl_decided_formula<node> decided(fm, start_time);
 	fm = decided.fm;
-	const bool bounded = system_tester_predicts_input<node>(fm);
-	if (!bounded)
+	const bool predicts = !ltl_past_testers_by_environment
+		&& past_testers_predict_inputs<node>(fm);
+	if (!predicts)
 		return decide_ltl_aba_realizable<node>(fm, start_time, output);
-	auto lower = decide_ltl_aba_realizable<node>(fm, start_time, false);
-	if (!lower.has_value() || lower.value()) {
-		if (output && lower.has_value())
-			LOG_INFO << "[ltl_aba] REALIZABLE (past over future, lower bound)";
-		return lower;
+	// its loss decides nothing, so it shows no counter-strategy: the one
+	// shown, on stderr or to `explain`, is the exact decision's
+	auto owned = [&] {
+		ltl_witness_suppressed_scope quiet(true);
+		return decide_ltl_aba_realizable<node>(fm, start_time, false);
+	}();
+	if (owned.has_value() && owned.value()) {
+		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (past over future, "
+			"testers of the system)";
+		return owned;
 	}
 	struct environment_scope {
 		environment_scope() { ltl_past_testers_by_environment = true; }
 		~environment_scope() { ltl_past_testers_by_environment = false; }
 	} scope;
-	auto upper = decide_ltl_aba_realizable<node>(fm, start_time, false);
-	if (upper.has_value() && !upper.value()) {
-		if (output)
-			LOG_INFO << "[ltl_aba] UNREALIZABLE (past over future, upper bound)";
-		return lower;
-	}
 	result<bool> r;
-	r.merge(std::move(lower));
-	report bound = std::move(upper).report();
-	bound.demote_errors_to_warnings();
-	r.append(std::move(bound));
-	if (output) LOG_INFO << "[ltl_aba] UNKNOWN (past over future)";
-	return r.with_error(code::solver_error,
-		"UNKNOWN: a past operator over a future operand makes the verdict "
-		"depend on an input not given yet, and its two bounds differ");
+	auto exact = r.merge_take(
+		decide_ltl_aba_realizable<node>(fm, start_time, false));
+	// a loss or no verdict of the system's testers proves nothing; after
+	// the exact decision, whose counter-strategy is the only one shown
+	append_rejected_candidate(r, "the testers as the system's, which must "
+		"predict the inputs", TAU_TO_STR(fm), std::move(owned).report());
+	if (!exact) return r;
+	if (output) LOG_INFO << "[ltl_aba] " << (*exact ? "REALIZABLE"
+		: "UNREALIZABLE") << " (past over future, testers hidden from the "
+		"system)";
+	return r.with_value(*exact);
 }
 
 /** @internal @copydoc ltl_constants_condition @endinternal */
@@ -1600,6 +1631,13 @@ ltl_to_safety_formula_full(tref fm,
 			"ltl-semantics infinite");
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
+	// The testers of a past operator over a future operand are the
+	// system's here, and must predict the inputs: a loss of this game
+	// proves nothing (is_ltl_aba_realizable decides with them hidden), so
+	// it neither sets @p unrealizable nor shows a counter-strategy.
+	const bool predicts = past_testers_predict_inputs<node>(fm);
+	if (predicts) unrealizable = nullptr;
+	ltl_witness_suppressed_scope quiet(predicts);
 
 	// Fast path: if all LTL operators are past (S/T), compile them away and
 	// return the G(curr <-> rhs) tracking invariant of each S operator.
@@ -1704,8 +1742,9 @@ ltl_to_safety_formula_full(tref fm,
 	TAU_TRY(auto maybe, std::move(maybe_r));
 	// A game the system loses shows `fm` unrealizable only when the system
 	// predicts no input: a past tester over the future of an input is the
-	// system's here, so its loss is a lower bound (is_ltl_aba_realizable).
-	const bool loss_refutes = !system_tester_predicts_input<node>(fm);
+	// system's here, so its loss is a lower bound (is_ltl_aba_realizable,
+	// and `predicts` above, which leaves `unrealizable` null).
+	const bool loss_refutes = !predicts;
 	// With `data_strategy`, execution plays the strategy of the data game
 	// whenever that game decides the formula, in the order the
 	// realizability check asks it: on codes before the abstraction, on
