@@ -362,6 +362,13 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 	// before the reduction sees it.
 	struct failing_constant {
 		using tau = tree<node_t>;
+		// The failed normalizations of the constant inside work with no
+		// report channel wait in pending_report; left there, the next
+		// operation boundary (another case's get_interpreter) takes them
+		// as its own errors. Declared first, so it drains last.
+		struct pending_guard {
+			~pending_guard() { take_pending_report(); }
+		} pending;
 		size_t type = get_ba_type_id<node_t>(tau_type<node_t>());
 		// A member, so it restores the rounds also when the REQUIRE of the
 		// constructor ends it, where the destructor of this object never
@@ -587,21 +594,31 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	}
 
 	// A refutation nested in a failure that did not decide it refutes
-	// nothing: the solver of the constant found no model within the
-	// constant size budget, said "No solution found" with code unsat, and
-	// then that the budget stopped it. With no budget the run executes
-	// (o1[0] := a'). The run has no verdict, and no error of its report
-	// reads as a refutation; the nested one stays as a warning.
+	// nothing: a check that said "No solution found" with code unsat, and
+	// then that the constant size budget stopped it, gave up.
 	TEST_CASE("a give-up holding a nested refutation is not refuted") {
-		option_text_guard size("max-constant-size", "1");
+		report gave_up;
+		gave_up.error(code::unsat, tau_lang::messages::no_solution_found,
+			{});
+		gave_up.error(code::solver_error,
+			tau_lang::messages::generated_constant_too_large, {});
+		CHECK(!report_refutes(gave_up));
+		report refuted;
+		refuted.error(code::unsat, tau_lang::messages::no_solution_found,
+			{});
+		CHECK(report_refutes(refuted));
+	}
+
+	// The value of an uninterpreted constant is chosen before the run
+	// (choose_constant_values). This condition keeps it from 0, 1 and {a}
+	// in a type whose values have no order to choose the least of, so the
+	// choice refuses the run. That refusal is no refutation: the run has
+	// no verdict, and its only error is the give-up.
+	TEST_CASE("a refused choice of a constant is not refuted") {
 		auto i = tau_api::get_interpreter("always (o71[t]:sbf = <:c71> "
 			"&& <:c71> != 0 && <:c71> != 1 && <:c71> != {a}:sbf).");
 		CHECK(!i.has_value());
 		CHECK(error_codes(i.report()) == codes({ code::solver_error }));
-		CHECK(nodes_named(i.report(),
-			tau_lang::messages::generated_constant_too_large) == 1);
-		CHECK(nodes_named(i.report(),
-			tau_lang::messages::no_solution_found) == 1);
 	}
 #endif // TAU_PACK_HAS_BA_SBF
 
