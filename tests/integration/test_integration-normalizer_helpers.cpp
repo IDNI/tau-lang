@@ -230,6 +230,69 @@ TEST_SUITE("non-temporal satisfiability predicates") {
 			CHECK( are_nso_equivalent<node_t>(res, fm) );
 		}
 	}
+
+	// An atom `$c = 0` or `$c != 0` over a capture of the type, built
+	// without the hooks, which would fold `$c = 0 && $c != 0` themselves.
+	static tref capture_atom(const char* name, size_t type, bool eq) {
+		use_hooks_guard<node_t> hooks_off(false);
+		tref c = tau::get_typed(tau::bf, tau::get(tau::capture, name), type);
+		return eq ? tau::build_bf_eq_0(c) : tau::build_bf_neq_0(c);
+	}
+
+	static tref conjunction(tref a, tref b) {
+		use_hooks_guard<node_t> hooks_off(false);
+		return tau::build_wff_and(a, b);
+	}
+
+	TEST_CASE("the capture shortcut decides a conjunction of capture atoms") {
+		const size_t type = tau_type_id<node_t>();
+		CHECK( lean_capture_conjunction_sat<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("d", type, false)))
+			== std::optional<bool>(true) );
+		CHECK( lean_capture_conjunction_sat<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("c", type, false)))
+			== std::optional<bool>(false) );
+	}
+
+	// lean-decide-crosscheck normalizes as well, and fails on a
+	// disagreement. The closure binds each capture as a variable.
+	TEST_CASE("the normalization agrees with the capture shortcut") {
+		const size_t type = tau_type_id<node_t>();
+		const bool saved = lean_decide_crosscheck_param;
+		lean_decide_crosscheck_param = true;
+		auto sat = is_non_temp_nso_satisfiable<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("d", type, false)));
+		auto unsat = is_non_temp_nso_satisfiable<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("c", type, false)));
+		lean_decide_crosscheck_param = saved;
+		REQUIRE( sat.has_value() );
+		CHECK( sat.value() );
+		REQUIRE( unsat.has_value() );
+		CHECK( !unsat.value() );
+	}
+
+	TEST_CASE("is_non_temp_nso_unsat closes over the captures") {
+		const size_t type = tau_type_id<node_t>();
+		auto unsat = is_non_temp_nso_unsat<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("c", type, false)));
+		auto sat = is_non_temp_nso_unsat<node_t>(conjunction(
+			capture_atom("c", type, true), capture_atom("d", type, false)));
+		REQUIRE( unsat.has_value() );
+		CHECK( unsat.value() );
+		REQUIRE( sat.has_value() );
+		CHECK( !sat.value() );
+	}
+
+#ifdef TAU_PACK_HAS_BA_QLT
+	// The rule of the shortcut holds in a Boolean algebra; a variable of a
+	// non-ABA omega-categorical type is a point, which its algebra decides.
+	TEST_CASE("the capture shortcut leaves a type of points to its algebra") {
+		const size_t qlt = find_ba_type<node_t>(
+			spec_or_fail("x:qlt < {1}:qlt."));
+		CHECK( !lean_capture_conjunction_sat<node_t>(
+			capture_atom("c", qlt, true)).has_value() );
+	}
+#endif // TAU_PACK_HAS_BA_QLT
 }
 
 // --- fold_trivial_quantifiers: the wff_neg branch added for NZ-9 -------------
@@ -577,6 +640,32 @@ TEST_SUITE("boole_normal_form with atoms removed by an earlier split") {
 	}
 }
 
+// --- the order of the atoms Boole normal form decomposes on --------------------
+
+TEST_SUITE("atom order of the Boole normal form") {
+
+	static tref atom_of(const char* src) {
+		tref fm = get_nso_rr(src).value().main->get();
+		return tau::get(fm).find_top(is_atomic_bdd_var<node_t>);
+	}
+
+	// An atom with an initial condition comes before one without, the
+	// lowest step first, at any step, not only at step 0.
+	TEST_CASE("an initial condition after step 0 orders as an initial condition") {
+		auto& cmp = atm_formula_order_for_simplification<node_t>;
+		tref a2 = atom_of("o1[2] = 0.");
+		tref a5 = atom_of("o1[5] = 0.");
+		tref at1 = atom_of("always o1[t-1] = 0.");
+		REQUIRE( a2 != nullptr );
+		REQUIRE( a5 != nullptr );
+		REQUIRE( at1 != nullptr );
+		CHECK( cmp(a2, a5) );
+		CHECK( !cmp(a5, a2) );
+		CHECK( cmp(a5, at1) );
+		CHECK( !cmp(at1, a5) );
+	}
+}
+
 // --- constants under && and ||, operators of a partial order -------------------
 
 TEST_SUITE("fold_trivial_quantifiers boolean identities") {
@@ -601,33 +690,23 @@ TEST_SUITE("fold_trivial_quantifiers boolean identities") {
 }
 
 #ifdef TAU_PACK_HAS_BA_QLT
-TEST_SUITE("normalize_atomic_formula_operators on a partial order") {
+TEST_SUITE("normalize_atomic_formula_operators on a dense order") {
 
-	// `>=`, `!>=` and `!>` against a qlt set constant, built without the
-	// hooks (which swap the operands at construction), become `<=` and `<`
-	// atoms with the operands swapped.
-	TEST_CASE("greater-than forms against a set constant are swapped") {
-		tref le = get_nso_rr("x:qlt <= {(0, 1)}:qlt.").value().main->get();
+	// qlt values are points, so the order is total: `x >= k` is the
+	// negation of `x < k`, as for any total order.
+	TEST_CASE("greater-than forms against a point are negations") {
+		tref le = get_nso_rr("x:qlt <= {1/2}:qlt.").value().main->get();
 		REQUIRE( tau::get(le).child_is(tau::bf_lteq) );
 		tref x = tau::get(le)[0].first(), k = tau::get(le)[0].second();
-		tref gteq, ngteq, ngt;
+		tref gteq;
 		{
 			use_hooks_guard<node_t> hooks_off(false);
 			gteq = tau::get(tau::wff, tau::get(tau::bf_gteq, { x, k }));
-			ngteq = tau::get(tau::wff, tau::get(tau::bf_ngteq, { x, k }));
-			ngt = tau::get(tau::wff, tau::get(tau::bf_ngt, { x, k }));
 		}
 		tref r1 = normalize_atomic_formula_operators<node_t>(gteq);
 		INFO( tau::get(r1).to_str() );
-		CHECK( tau::get(r1).child_is(tau::bf_lteq) );
-		CHECK( tau::get(tau::get(r1)[0].first()).to_str()
-			== tau::get(k).to_str() );
-		for (tref fm : { ngteq, ngt }) {
-			tref res = normalize_atomic_formula_operators<node_t>(fm);
-			CHECK( res != fm );
-			CHECK( !tau::get(res).find_top(is<node_t, tau::bf_ngteq>) );
-			CHECK( !tau::get(res).find_top(is<node_t, tau::bf_ngt>) );
-		}
+		CHECK( tau::get(r1).child_is(tau::wff_neg) );
+		CHECK( tau::get(r1).find_top(is<node_t, tau::bf_lt>) != nullptr );
 	}
 }
 #endif // TAU_PACK_HAS_BA_QLT

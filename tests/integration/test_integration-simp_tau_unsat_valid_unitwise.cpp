@@ -28,11 +28,6 @@ std::string api_normalize(const std::string& s) {
 	return tau::get(n.value()).to_str();
 }
 
-struct factoring_config {
-	factoring_config(bool on) { ba_component_factoring = on; }
-	~factoring_config() { ba_component_factoring = false; }
-};
-
 // Independent units, all satisfiable: the element stays as it is.
 const char* FACTORABLE =
 	"o9[t]:tau = { (o1[t] = 1 -> o2[t] = 1) && (o3[t] = 1 -> o4[t] = 1)"
@@ -52,16 +47,20 @@ const char* TWO_PATHS =
 TEST_SUITE("simp_tau_unsat_valid unit-wise") {
 
 	TEST_CASE("normal forms are byte-identical with factoring enabled") {
+		const bool found = ba_component_factoring;
 		std::string s1, s2, s3, s4;
 		{
-			factoring_config off(false);
+			// set through the options: the option's hook empties the
+			// tree caches, so the second block normalizes afresh, and
+			// the guard puts back the text it found
+			option_text_guard off("ba-component-factoring", "false");
 			s1 = api_normalize(FACTORABLE);
 			s2 = api_normalize(UNIT_UNSAT);
 			s3 = api_normalize(COUPLED);
 			s4 = api_normalize(TWO_PATHS);
 		}
 		{
-			factoring_config on(true);
+			option_text_guard on("ba-component-factoring", "true");
 			CHECK(api_normalize(FACTORABLE) == s1);
 			CHECK(api_normalize(UNIT_UNSAT) == s2);
 			CHECK(api_normalize(COUPLED) == s3);
@@ -69,6 +68,8 @@ TEST_SUITE("simp_tau_unsat_valid unit-wise") {
 			// Warm caches: repeat the factorable case.
 			CHECK(api_normalize(FACTORABLE) == s1);
 		}
+		// the setting the case found is back
+		CHECK(ba_component_factoring == found);
 	}
 
 	// The unit-wise decisions find the time budget spent and fail: the
@@ -77,7 +78,7 @@ TEST_SUITE("simp_tau_unsat_valid unit-wise") {
 		tref fm = spec_or_fail("(always o1[t]:sbf = o1[t-2]:sbf)"
 			" && (always o2[t]:sbf = o2[t-2]:sbf).");
 		REQUIRE( fm != nullptr );
-		factoring_config on(true);
+		option_text_guard on("ba-component-factoring", "true");
 		time_budget_handled scope;
 		note_time_budget_exhausted("test budget");
 		auto res = simp_tau_unsat_valid<node_t>(fm, 0, false);

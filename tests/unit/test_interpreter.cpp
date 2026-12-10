@@ -64,6 +64,24 @@ TEST_SUITE("interpreter") {
 		CHECK(!maybe_i.has_value());
 	}
 
+	// The public run() builds its interpreter itself; it refuses a free
+	// variable as get_interpreter does.
+	TEST_CASE("run(tref) refuses a free variable") {
+		io_context<node_t> ctx;
+		ctx.add_output("o1", tau_type_id<node_t>(),
+			std::make_shared<vector_output_stream>());
+		auto nso = get_nso_rr<node_t>(ctx,
+			tree<node_t>::get("o1[t] = x.").value_or(nullptr));
+		REQUIRE(nso.has_value());
+		tref fm = nso.value().main->get();
+		REQUIRE(fm != nullptr);
+		auto ran = run<node_t>(fm, ctx, 1);
+		CHECK(!ran.has_value());
+		std::ostringstream os;
+		ran.print(os);
+		CHECK(os.str().find("x is a free variable") != std::string::npos);
+	}
+
 	TEST_CASE("get_interpreter(tref) rejects an unsatisfiable formula") {
 		auto fm_r = tau_api::get_formula(
 			"o[t]:tau = i[t]:tau && o[t]:tau != i[t]:tau");
@@ -568,6 +586,22 @@ TEST_SUITE("repl input") {
 		re.eval("\xEF\xBB\xBF\xEF\xBB\xBFp(X) := X = 0.");
 		CHECK( defs.get_sym_defs().size() == 1 );
 		defs.clear();
+	}
+
+	TEST_CASE("a REPL session's overflow mode does not stay in the process") {
+		// an independent parse in the same process (the API) reads with
+		// the default mode, not with the session's `overflow off`
+		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
+		repl_t::options o;
+		o.status = o.colors = o.print_benchmarks = false;
+		o.debug_repl = false;
+		o.severity = boost::log::trivial::error;
+		repl_t re(o);
+		re.eval("overflow off.");
+		CHECK( arith_overflow_off == !overflow_on_by_default );
+		re.eval("p(X) := X = 0.");
+		CHECK( arith_overflow_off == !overflow_on_by_default );
+		definitions<node_t>::instance().clear();
 	}
 
 	TEST_CASE("the first REPL line runs after a leading byte order mark") {

@@ -149,8 +149,8 @@ private:
 	/// to the typed `0` / `1`.
 	static tref cte            (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Fold the constant @p c computed from the operand constants
-	/// into one normalized constant typed @p type; keep the raw node when
-	/// the owner reports it inexact.
+	/// into one normalized constant typed @p type; keep the raw node for
+	/// a type whose values are points (qlt).
 	static tref cte_fold(const node& v, const tref* ch, size_t len, tref r,
 		const typename node::constant& c, size_t type);
 	/// @brief Fold `{l} op {r}` (`|`, `&` or `^`, as @p op) into one
@@ -158,8 +158,7 @@ private:
 	template <typename Op>
 	static tref cte_binary(const node& v, const tref* ch, size_t len, tref r,
 		Op op);
-	/// @brief Fold the complement of a constant into one normalized constant;
-	/// keep the raw node when the owner reports it inexact.
+	/// @brief Fold the complement of a constant into one normalized constant.
 	static tref cte_neg        (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `wff` (well-formed formula) nodes.
 	static tref wff            (const node& v, const tref* ch, size_t len, tref r);
@@ -176,13 +175,11 @@ private:
 	static tref wff_ctn        (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `bf_eq` equality nodes.
 	static tref wff_eq         (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Decide `{c} = 0` for a typed constant `c`; an inexact constant is
-	/// left to its owner's hook, or kept raw.
+	/// @brief Decide `{c} = 0` for a typed constant `c`.
 	static tref wff_eq_cte     (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `bf_neq` disequality nodes.
 	static tref wff_neq        (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Decide `{c} != 0` for a typed constant `c`; an inexact constant
-	/// is left to its owner's hook, or kept raw.
+	/// @brief Decide `{c} != 0` for a typed constant `c`.
 	static tref wff_neq_cte    (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief `T` or `F` for an operator applied to `T` or `F` in @p ch:
 	/// the operand itself when @p keeps, its negation otherwise; nullptr for
