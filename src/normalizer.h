@@ -456,11 +456,14 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *   3. Application of registered function/predicate definitions until none
  *      applies (bounded by `max_def_passes`; an oscillating or unbounded
  *      expansion is an error).
- *   4. A formula left without temporal quantifiers, or with a full-LTL or
+ *   4. Each term passes `normalize_ba`; a term whose normalization fails
+ *      stays as it is, with a warning.
+ *   5. A formula left without temporal quantifiers, or with a full-LTL or
  *      CTL* operator, is returned as is; otherwise each path of the
  *      temporal layer (`expression_paths`) gets its `always` members merged
- *      into one and its implied `always`/`sometimes` parts removed, and the
- *      result is the disjunction of the paths.
+ *      into one (its terms passing `normalize_ba` again) and its implied
+ *      `always`/`sometimes` parts removed, and the result is the
+ *      disjunction of the paths.
  *
  * The BA constants are fused (`fuse_constants`), then a BA offering
  * arithmetic widening (see `pack_widen_arithmetic`, ba_pack_traits.h)

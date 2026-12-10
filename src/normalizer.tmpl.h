@@ -2015,6 +2015,36 @@ inline tref flatten_always_conjuncts(tref fm) {
 	return result;
 }
 
+/// The formula @p fm with each of its terms passed through `normalize_ba`, so
+/// an atom over a changed term is rebuilt by the construction hooks. A term
+/// whose normalization fails keeps its form; its report joins as warnings.
+template <NodeType node>
+result<tref> normalize_ba_terms(tref fm) {
+	using tau = tree<node>;
+	LOG_TRACE << "normalize_ba_terms/fm: " << LOG_FM(fm);
+	result<tref> r;
+	// pre_order has no report channel, so the lambda keeps a tref and hands
+	// each term's report to the ambient result.
+	auto normalize_term = [&r](tref n) -> tref {
+		if (!tau::get(n).is(tau::bf)) return n;
+		result<tref> nt = normalize_ba<node>(n);
+		if (nt.has_value()) return *r.merge_take(std::move(nt));
+		// The term kept as written is still equivalent, so a constant its
+		// algebra cannot normalize is a warning here and not an error.
+		report failed = std::move(nt).report();
+		failed.demote_errors_to_warnings();
+		r.append(std::move(failed));
+		return n;
+	};
+	// Stops at the root of each term, so normalize_term sees every term whole.
+	auto outside_terms = [](tref, tref parent) {
+		return parent == nullptr || !tau::get(parent).is_term();
+	};
+	tref res = pre_order<node>(fm).apply_unique(normalize_term, outside_terms);
+	LOG_TRACE << "normalize_ba_terms/result: " << LOG_FM(res);
+	return r.with_value(res);
+}
+
 /** @internal @copydoc normalize_with_temp_simp @endinternal */
 template <NodeType node>
 result<tref> normalize_with_temp_simp(tref fm) {
@@ -2063,6 +2093,9 @@ result<tref> normalize_with_temp_simp(tref fm) {
 	}
 
 	LOG_DEBUG << "After expanding the definitions: " << LOG_FM(fm);
+	TAU_TRY(fm, normalize_ba_terms<node>(fm));
+	LOG_DEBUG << "After normalizing the BA constants of each term: "
+		<< LOG_FM(fm);
 	if (tau::get(fm).equals_T() || tau::get(fm).equals_F()) {
 		LOG_TRACE << "normalize_with_temp_simp/fm: " << LOG_FM(fm);
 		return r.with_assert_check_value(fm);
@@ -2105,6 +2138,7 @@ result<tref> normalize_with_temp_simp(tref fm) {
 				m = tau::build_wff_always(b);
 			}
 			clause = tau::build_wff_and(ms);
+			TAU_TRY(clause, normalize_ba_terms<node>(clause));
 		}
 		if (auto simplified = simplify_temporal_clause<node>(clause)) {
 			nn = tau::build_wff_or(nn, *simplified);

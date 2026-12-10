@@ -330,6 +330,54 @@ TEST_SUITE("Normalizer implicit always") {
 	}
 }
 
+// Each term passes normalize_ba, so an atom left with constants alone is
+// decided by the algebra that owns them.
+TEST_SUITE("Normalizer complemented constants") {
+	tref normalized(const char* sample) {
+		auto nso = get_nso_rr(sample);
+		REQUIRE( nso.has_value() );
+		auto r = normalizer<node_t>(nso.value());
+		REQUIRE( r.has_value() );
+		return r.value();
+	}
+
+	TEST_CASE("an atom over a complemented sbf constant is decided") {
+		CHECK( normalize_and_check("{a}:sbf' = 0.", tau::wff_f) );
+		CHECK( normalize_and_check("{a | a'}:sbf' = 0.", tau::wff_t) );
+		CHECK( normalize_and_check("{a & b}:sbf & {a}:sbf' = 0.",
+			tau::wff_t) );
+		CHECK( normalize_and_check("{a}:sbf & {a & b}:sbf' = 0.",
+			tau::wff_f) );
+	}
+
+	TEST_CASE("an atom over a complemented bv constant is decided") {
+		CHECK( normalize_and_check("{5}:bv[8]' = { 0 }:bv[8].",
+			tau::wff_f) );
+		CHECK( normalize_and_check("{255}:bv[8]' = { 0 }:bv[8].",
+			tau::wff_t) );
+		CHECK( normalize_and_check("{4}:bv[8] & {6}:bv[8]' = { 0 }:bv[8].",
+			tau::wff_t) );
+		CHECK( normalize_and_check("{6}:bv[8] & {4}:bv[8]' = { 0 }:bv[8].",
+			tau::wff_f) );
+	}
+
+	TEST_CASE("an atom over a complemented tau constant is decided") {
+		CHECK( normalize_and_check("{ T. }:tau' = 0.", tau::wff_t) );
+		CHECK( normalize_and_check("{ F. }:tau' = 0.", tau::wff_f) );
+	}
+
+	TEST_CASE("the constants of a chain come out merged and normalized") {
+		CHECK( matches_tree_mod_and_or(normalized("x:bv[8] = {5}:bv[8]'."),
+			normalized("x:bv[8] = {250}:bv[8].")) );
+		CHECK( matches_tree_mod_and_or(
+			normalized("x:bv[8] = {5}:bv[8]' & {7}:bv[8]."),
+			normalized("x:bv[8] = {2}:bv[8].")) );
+		CHECK( matches_tree_mod_and_or(
+			normalized("x & {a}:sbf' & {b}:sbf' = 0."),
+			normalized("x & {a' & b'}:sbf = 0.")) );
+	}
+}
+
 // Bitvector content sharing a formula with a foreign-typed (sbf) conjunct.
 //
 // A foreign-typed sibling conjunct inside a bv quantifier's scope makes the
