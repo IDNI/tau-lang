@@ -50,7 +50,8 @@ struct tau_spec {
 	 * added so far.
 	 *
 	 * Types are inferred against the global definitions, whose io context
-	 * and global scope this updates. The build follows the mode set by
+	 * and global scope this updates; a spec it refuses leaves them as they
+	 * were. The build follows the mode set by
 	 * keep_warm_ups() or keep_as_written(); by default construction hooks
 	 * run and quantifier ids are canonized.
 	 * @return The spec tree; an error when input is still pending (recorded
@@ -103,6 +104,8 @@ struct tau_spec {
 	tref as_written() const { return as_written_ ? as_written_->get() : nullptr; }
 
 private:
+	/// @brief get() without the restore of the session on an error.
+	result<tref> build();
 	/// @brief Build tree-get options from current parser state.
 	typename tau::get_options get_options() const;
 	/// @brief Record @p error_msg as the pending end-of-input message and
