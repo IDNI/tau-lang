@@ -1732,6 +1732,23 @@ template <NodeType node>
 result<bool> api<node>::realizable(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// The user's input, checked here once: a specification `run`
+		// refuses as the user's error (a reserved stream name, a free
+		// variable) gets that error before any verdict. realizability is
+		// the question whether `run` can execute it, and no program of it
+		// exists to check a T on. What is decided is Tau's from here on.
+		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, true));
+		auto v = r.merge_take(decide_realizable(fm));
+		if (!v) return r;
+		return r.with_assert_check_value(*v);
+	});
+}
+
+/** @internal @copydoc api::decide_realizable @endinternal */
+template <NodeType node>
+result<bool> api<node>::decide_realizable(tref fm) {
+	return with_budget<node>([&] {
+		result<bool> r;
 		// The verdict joins the report the prefix left in r.
 		auto adopt = [&r](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
@@ -1884,8 +1901,10 @@ result<bool> api<node>::program_set_realizable(
 		result<bool> r;
 		TAU_TRY(auto compiled, compile_program_set<node>(expr));
 		// The compiled specification is a formula over the visible and
-		// the hidden streams; its realizability is the nonemptiness.
-		auto v = r.merge_take(realizable(compiled.formula));
+		// the hidden streams; its realizability is the nonemptiness. It
+		// is Tau's, not the user's: its hidden streams bear the reserved
+		// prefix w_ps, which `run` refuses from the user.
+		auto v = r.merge_take(decide_realizable(compiled.formula));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
 	});
@@ -2053,9 +2072,33 @@ template <NodeType node>
 result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// The user's input, checked here once: a stream name `run` refuses
+		// as the user's error is refused with the same error. A free
+		// variable is not: sat decides open formulas (README "Variables
+		// and uninterpreted constants").
+		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
+		auto v = r.merge_take(decide_sat(fm, read));
+		if (!v) return r;
+		return r.with_assert_check_value(*v);
+	});
+}
+
+/** @internal @copydoc api::decide_sat(tref, tref) @endinternal */
+template <NodeType node>
+result<bool> api<node>::decide_sat(tref fm, tref program) {
+	free_variable_reading read;
+	return decide_sat(fm, read, program);
+}
+
+template <NodeType node>
+result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
+	tref program)
+{
+	return with_budget<node>([&] {
+		result<bool> r;
 		// the specification as written: the check runs the program `run`
 		// makes of it
-		const tref written = fm;
+		const tref written = program ? program : fm;
 		TAU_TRY(auto simplified, simplify_keeping_warm_ups(fm));
 		// A spec root (what get_spec yields; realizable and valid take it
 		// too) is unwrapped, its definitions applied, to its main formula.
@@ -2082,13 +2125,12 @@ result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
 		auto verdict = sat_prepared(fm);
-		// sat reads a free variable as an uninterpreted constant, which
-		// `run` refuses (spec_free_variables): there is no program of
-		// `run` to check a T on, so the T stands unchecked, and a warning
-		// says so.
-		if (verdict.has_value() && verdict.value() && ltl_self_check_steps()
-			&& !ltl_finite_semantics()
-			&& !spec_free_variables<node>(written).empty())
+		// With a free variable, which sat decides and `run` refuses, there
+		// is no program of `run` to check a T on: the T stands unchecked,
+		// and a warning says so.
+		if (verdict.has_value() && verdict.value()
+			&& self_check_applies<node>(fm)
+			&& run_leaves_free(written))
 		{
 			TAU_TRY(bool v, std::move(verdict));
 			r.warning("this T is not checked on a run of its program "
@@ -2188,6 +2230,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		result<trefs> r;
 		if (!fm) return r.with_assert_check_error(
 			code::invalid_argument, messages::invalid_arguments);
+		// The user's input, checked here once: what realizable and sat
+		// refuse is refused before any subset. The subsets are Tau's, and
+		// decided unchecked, each prepared once.
+		TAU_TRY([[maybe_unused]] bool accepted,
+			run_accepts(fm, realizability));
 		// a term of type tau is read as its compiled expression
 		if (realizability && tau::get(fm).is(tau::bf)
 			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
@@ -2255,7 +2302,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			// the whole specification, decided below, gave its warnings
 			auto v = [&] {
 				quiet_implicit_always quiet;
-				return realizability ? realizable(conj) : sat(conj);
+				return realizability ? decide_realizable(conj)
+					: decide_sat(conj);
 			}();
 			if (!v.has_value()) {
 				r.warning("no verdict for a subset of "
@@ -2268,7 +2316,7 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			}
 			return !*r.merge_take(std::move(v));
 		};
-		auto whole = realizability ? realizable(fm) : sat(fm);
+		auto whole = realizability ? decide_realizable(fm) : decide_sat(fm);
 		const std::optional<bool> decided = whole.has_value()
 			? std::optional<bool>(whole.value()) : std::nullopt;
 		r.merge(std::move(whole));
@@ -2307,6 +2355,9 @@ template <NodeType node>
 result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// The user's input, checked here once, as written: a stream name
+		// `run` refuses as the user's error is refused, as sat refuses it.
+		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
 		TAU_TRY(auto simplified, simplify_as_written(fm));
 		{
 			use_hooks_guard<node> hooks_off(false);
@@ -2317,7 +2368,7 @@ result<bool> api<node>::valid(tref fm, free_variable_reading& read) {
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
-		TAU_TRY(auto vs, valid_spec(fm));
+		TAU_TRY(auto vs, decide_valid(fm));
 		return r.with_assert_check_value(vs);
 	});
 }
@@ -2326,6 +2377,21 @@ template <NodeType node>
 result<bool> api<node>::valid_spec(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// the user's input, checked as valid() checks it
+		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
+		TAU_TRY(auto vs, decide_valid(fm));
+		return r.with_assert_check_value(vs);
+	});
+}
+
+/** @internal @copydoc api::decide_valid @endinternal */
+template <NodeType node>
+result<bool> api<node>::decide_valid(tref fm) {
+	return with_budget<node>([&] {
+		result<bool> r;
+		// the formula as written: a T of its negation is checked on the
+		// program `run` makes of that negation as written
+		const tref written = fm;
 		// Validity decides the negation: its clauses keep the warm-ups
 		// they are written with, read under that negation.
 		TAU_TRY(fm, simplify_keeping_warm_ups(fm, true));
@@ -2351,22 +2417,43 @@ result<bool> api<node>::valid_spec(tref fm) {
 		// unsat(¬φ) alone would not (¬φ unrealizable does not make φ
 		// realizable).
 		if (sat_has_ltl_operators<node>(fm)) {
-			// A spec root is unwrapped, with its definitions applied,
-			// before it is negated: sat takes a formula, and negating the
-			// spec node itself wraps it instead of its main formula.
-			tref main = fm;
-			if (tau::get(fm).is(tau::spec)) {
-				TAU_TRY(main, apply_all_defs(fm));
-				if (!main || !tau::get(main).is(tau::wff))
-					return r.with_assert_check_error(
-						code::invalid_argument, "Invalid formula");
+			// The formula sat decides of f: a spec root is unwrapped, with
+			// its definitions applied, before it is negated (sat takes a
+			// formula, and negating the spec node itself wraps it instead
+			// of its main formula); the invariant reading of a past formula
+			// is the `always` of its conjuncts, which has to sit under the
+			// negation; every input is read as an output.
+			auto negation_of = [](tref f) -> result<tref> {
+				result<tref> r;
+				tref main = f;
+				if (tau::get(f).is(tau::spec)) {
+					TAU_TRY(main, apply_all_defs(f));
+					if (!main || !tau::get(main).is(tau::wff))
+						return r.with_assert_check_error(
+							code::invalid_argument, "Invalid formula");
+				}
+				if (has_past_operators<node>(main)
+					&& !tau::get(main).find_top(
+						is_future_temporal_quantifier<node>))
+						main = always_of_bare_conjuncts<node>(main);
+				return r.with_assert_check_value(inputs_as_outputs<node>(
+					tau::build_wff_neg(main)));
+			};
+			TAU_TRY(tref negation, negation_of(fm));
+			// The negation is Tau's: a clause that keeps its warm-up
+			// carries the marker o__warmup, which `run` refuses from the
+			// user, so it is decided unchecked. A T of it is checked on the
+			// program `run` makes of the negation as written, which pins
+			// that warm-up itself.
+			tref program = negation;
+			if (written && (tau::get(written).is(tau::wff)
+				|| tau::get(written).is(tau::spec)))
+			{
+				use_hooks_guard<node> hooks_off(false);
+				if (auto p = negation_of(written); p.has_value())
+					program = p.value();
 			}
-			// The invariant reading of a past formula is the `always` of
-			// its conjuncts, which has to sit under the negation.
-			if (has_past_operators<node>(main) && !tau::get(main).find_top(
-				is_future_temporal_quantifier<node>))
-					main = always_of_bare_conjuncts<node>(main);
-			auto s = sat(inputs_as_outputs<node>(tau::build_wff_neg(main)));
+			auto s = decide_sat(negation, program);
 			if (!s.has_value()) {
 				r.merge(std::move(s));
 				return close_without_verdict(r,
@@ -2576,13 +2663,45 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 // Execution
 // ------------------------------------------------------------
 
-// The interpreter of the definitions and main formula @p nso_rr, its
-// streams remapped by @p options into @p ctx once every check passed.
+// The two errors of the user that `run` refuses a specification for before
+// it builds a program. api::run_accepts asks the same two, so every command
+// that gives a verdict on a specification refuses it with the same error.
+
+// A stream of @p written, a specification, formula or definition as written,
+// that bears a name Tau keeps for its own streams (is_reserved_stream_name):
+// the interpreter would solve such an output and never write it. As
+// written: the warm-ups pinned later are named this way too, and
+// simplification could fold a name away. Any stream: only the prefixes i and
+// o tell an input from an output.
 template <NodeType node>
-result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
-	io_context<node>& ctx, const interpreter_options& options)
-{
-	result<interpreter<node>> r;
+result<bool> reserved_stream_refusal(tref written) {
+	using tau = tree<node>;
+	result<bool> r;
+	if (tref reserved = written ? tau::get(written).find_top([](tref n) {
+		return is_io_var<node>(n)
+			&& is_reserved_stream_name(get_var_name<node>(n));
+	}) : nullptr) return r.with_error(code::invalid_argument,
+		"Stream name uses a reserved internal prefix",
+		{{label::name, get_var_name<node>(reserved)}});
+	return r.with_value(true);
+}
+
+// A variable left free in @p normalized, the normal form `run` builds its
+// program from: a warning names each one (has_free_vars), then the error.
+template <NodeType node>
+result<bool> free_variable_refusal(tref normalized) {
+	result<bool> r;
+	TAU_TRY(bool has_free, has_free_vars<node>(normalized));
+	if (has_free) return r.with_error(code::invalid_argument,
+		"the specification contains free variables");
+	return r.with_value(true);
+}
+
+// The normal form `run` builds its program from: the definitions and main
+// formula @p nso_rr applied, normalized; a failure is the error `run` gives.
+template <NodeType node>
+result<tref> run_normal_form(const rr<node>& nso_rr) {
+	result<tref> r;
 	TAU_TRY_OR(tref applied, nso_rr_apply<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
 	// The callers check the specification as written; this is the check
@@ -2592,10 +2711,61 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 			spec_free_variables_message(names));
 	TAU_TRY_OR(tref normalized, normalizer<node>(applied),
 		code::internal_error, "Normalization failed");
+	return r.with_value(normalized);
+}
+
+// What `run` reads of @p input: a spec or a formula, a parsed spec, which
+// comes as `start`, unwrapped to the spec it holds. Null for anything else,
+// as a term of type tau, which `run` compiles itself.
+template <NodeType node>
+tref run_input_of(tref input) {
+	using tau = tree<node>;
+	if (input && tau::get(input).is(tau::start)
+		&& tau::get(input).child_is(tau::spec))
+			input = tau::get(input).first();
+	if (!input || !(tau::get(input).is(tau::spec)
+		|| tau::get(input).is(tau::wff))) return nullptr;
+	return input;
+}
+
+// The normal form `run` builds its program from, of @p spec (run_input_of),
+// read as `run` reads it (get_interpreter(tau_spec&)): a tau_spec of it,
+// its warm-ups kept, its definitions applied, normalized; a failure is the
+// error `run` gives. Null when its main formula, as written, calls no
+// definition and names no variable that can be free (a stream or an
+// uninterpreted constant cannot): normalization leaves none free then
+// either, so most specifications are not normalized for the free-variable
+// check.
+template <NodeType node>
+result<tref> run_normal_form_if_open(tref spec) {
+	using tau = tree<node>;
+	result<tref> r;
+	tau_spec<node> run_spec;
+	if (!run_spec.add(spec)) return r.with_error(code::internal_error,
+		"the specification could not be read as `run` reads it");
+	const tref main = run_spec.main();
+	if (main && !tau::get(main).find_top(is<node, tau::ref>)
+		&& std::ranges::none_of(get_free_vars<node>(main), [](tref v) {
+			return !is_child<node>(v, tau::io_var)
+				&& !is_child<node>(v, tau::uconst_name);
+		})) return r.with_value(nullptr);
+	run_spec.keep_warm_ups();
+	TAU_TRY(auto nso_rr, run_spec.get_nso_rr());
+	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr));
+	return r.with_value(normalized);
+}
+
+// The interpreter of the definitions and main formula @p nso_rr, its
+// streams remapped by @p options into @p ctx once every check passed.
+template <NodeType node>
+result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
+	io_context<node>& ctx, const interpreter_options& options)
+{
+	result<interpreter<node>> r;
+	TAU_TRY(tref normalized, run_normal_form<node>(nso_rr));
 	// normalized is ctx-resolved (get_nso_rr), never a bare-reparsed atom.
-	TAU_TRY(bool has_free, has_free_vars<node>(normalized));
-	if (has_free) return r.with_error(code::invalid_argument,
-		"the specification contains free variables");
+	TAU_TRY([[maybe_unused]] bool closed,
+		free_variable_refusal<node>(normalized));
 	// make_interpreter reads the remaps from the context it is given; ctx
 	// takes them only once the interpreter is built.
 	io_context<node> candidate = ctx;
@@ -2708,15 +2878,15 @@ result<interpreter<node>> api<node>::get_interpreter(
 		// here with nothing folded yet (constant_choice_texts). A caller
 		// that has the text itself (the REPL's run) gave it already.
 		constant_choice_text_scope<node> choice_text(written);
-		// The interpreter would solve such an output and never write it.
-		// As written: the warm-ups pinned below are named this way too, and
-		// any stream: only the prefixes i and o tell an input from an output.
-		if (tref reserved = written ? tau::get(written).find_top([](tref n) {
-			return is_io_var<node>(n)
-				&& is_reserved_stream_name(get_var_name<node>(n));
-		}) : nullptr) return r.with_error(code::invalid_argument,
-			"Stream name uses a reserved internal prefix",
-			{{label::name, get_var_name<node>(reserved)}});
+		// The input in full: a parsed spec is its whole tree, definitions
+		// included; an assembled one (the REPL's, the self-check's) is its
+		// main formula and the definitions added to it.
+		TAU_TRY([[maybe_unused]] bool named,
+			reserved_stream_refusal<node>(written));
+		for (tref def : spec.added_definitions()) {
+			TAU_TRY([[maybe_unused]] bool def_named,
+				reserved_stream_refusal<node>(def));
+		}
 		spec.keep_warm_ups();
 		TAU_TRY(auto nso_rr, spec.get_nso_rr());
 		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
@@ -2737,6 +2907,44 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 // private helper methods
 // ------------------------------------------------------------
+
+/** @internal @copydoc api::run_accepts @endinternal */
+template <NodeType node>
+result<bool> api<node>::run_accepts(tref input, bool free_variables) {
+	result<bool> r;
+	// a term of type tau, which `run` compiles itself, is taken
+	const tref spec = run_input_of<node>(input);
+	if (!spec) return r.with_value(true);
+	// The input in full, as `run` reads a spec file: its main formula and
+	// every definition given with it, called or not. Every stream is the
+	// user's: what Tau compiles or prepares (a program set's hidden
+	// streams, a kept warm-up's marker) is decided unchecked, and never
+	// comes here.
+	TAU_TRY([[maybe_unused]] bool named,
+		reserved_stream_refusal<node>(spec));
+	if (!free_variables) return r.with_value(true);
+	// The normal form `run` builds its program from. A failure on the way
+	// is `run`'s refusal too, with its error.
+	TAU_TRY(tref normalized, run_normal_form_if_open<node>(spec));
+	if (!normalized) return r.with_value(true);
+	TAU_TRY([[maybe_unused]] bool closed,
+		free_variable_refusal<node>(normalized));
+	return r.with_value(true);
+}
+
+/** @internal @copydoc api::run_leaves_free @endinternal */
+template <NodeType node>
+bool api<node>::run_leaves_free(tref spec) {
+	spec = run_input_of<node>(spec);
+	if (!spec) return false;
+	// run refuses a free variable of the specification as written
+	// (spec_free_variables) before it normalizes it
+	if (!spec_free_variables<node>(spec).empty()) return true;
+	auto normalized = run_normal_form_if_open<node>(spec);
+	if (!normalized.has_value() || !normalized.value()) return false;
+	auto free = has_free_vars<node>(normalized.value());
+	return free.has_value() && free.value();
+}
 
 /** @internal @copydoc api::get_nso_rr @endinternal */
 template <NodeType node>

@@ -3278,6 +3278,14 @@ a Tau specification has to be a closed formula, in order to be executable, varia
 in this context must appear under the scope of a quantifier.
 In the Tau REPL, however, you can also work with
 open formulas (i.e. when variables are not quantified).
+`run` refuses a specification in which a variable is left free, and so do
+`realizable`, `unrealizable`, `unrealizable_core`, `explain`, `ltl` and
+`gen --aiger`, with the same error, before any verdict. `sat`, `unsat` and
+`valid` decide open formulas. A T of `sat` on one cannot be checked on a run
+of its program, since `run` refuses it: where the check would run
+(`ltl-self-check-steps` above 0, infinite traces, and a formula that reads a
+stream), the T stands unchecked and a warning says so; elsewhere no check
+runs on any T.
 
 A command that treats its formula as a specification (`realizable`,
 `unrealizable`, `unrealizable_core`, `explain`, `ltl`, `run`, a spec file,
@@ -4269,7 +4277,14 @@ function of the same name.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `_e` or `_f`,
-and the name `o__warmup`.
+and the name `o__warmup`. `realizable`, `unrealizable`, `unrealizable_core`,
+`explain`, `ltl`, `sat`, `unsat`, `valid` and `gen --aiger` refuse it with the
+same error, before any verdict. Each reads its input in full and as written: the
+main formula and every definition given with it, called or not, before
+simplification could fold the name away. A definition entered in the REPL is
+refused when it is entered. A name Tau gives its own streams, such as the
+`o__warmup` of a warm-up it keeps, is never the user's: the input is checked
+once, before Tau adds any.
 
 # **Command line interface**
 

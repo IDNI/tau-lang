@@ -95,6 +95,8 @@ struct tau_spec {
 	/// @brief The main formula as it was added, or `nullptr` until a
 	/// parsed spec is built.
 	tref main() const { return main_; }
+	/// @brief The definitions added so far (add), in order.
+	const trefs& added_definitions() const { return defs_; }
 	/// @brief The parsed specification as written (before type inference
 	/// and the forward-reference shift), built by the last get(); `nullptr`
 	/// before, when that get() failed before the transform, and when a
