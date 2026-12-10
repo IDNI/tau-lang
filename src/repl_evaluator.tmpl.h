@@ -2045,7 +2045,9 @@ bool repl_evaluator<BAs...>::history_usable(tref entry,
 /** @internal @copydoc repl_evaluator::make_cli @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
+result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
+	std::vector<size_t>* lengths)
+{
 	result<tref> r;
 	// Remove ascii char 22 only; '#' comments are handled by the grammar,
 	// which tells them from `#` inside a {#b...} constant.
@@ -2067,9 +2069,17 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		explicit planned_scope(bool on) { arith_planned_run = on; }
 		~planned_scope() { arith_planned_run = saved; }
 	} planned(run_mode_.has_value());
-	tau_parser::result result = tau_parser::instance()
-		.parse(filt.c_str(), filt.size(),
-			{ .start = tau::cli, .dynamic_ctx = &names });
+	limited_reading text(filt, deadline_due(reading_deadline_));
+	tau_parser::result result = text.parse(tau_parser::instance(),
+		{ .start = tau::cli, .dynamic_ctx = &names });
+	// a line read past the time limit runs none of its commands
+	if (text.stopped()) {
+		error = true;
+		r.error(code::runtime_error,
+			std::string(limit_message(limit_kind::time)));
+		r.print(err);
+		return r;
+	}
 	if (!result.found) {
 		auto msg = result.parse_error
 			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
@@ -2089,6 +2099,11 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		return r.with_value(nullptr); // Unexpected eof, continue with reading input
 	}
 	auto t = result.get_shaped_tree2();
+	if (lengths) {
+		std::vector<std::array<size_t, 2>> spans;
+		collect_cli_command_spans(t, spans);
+		for (const auto& [b, e] : spans) lengths->push_back(e - b);
+	}
 	auto& defs = definitions<node>::instance();
 	// a history reference standing as a formula is the stored tree itself
 	// (expand_formula_history_refs checked that it may be used here)
@@ -2152,11 +2167,12 @@ std::optional<std::string> option_name_str(
 }
 
 /// @brief Whether @p spec is an option of a REPL session: an option of the
-/// owners solver, ltl, gc, run and ui, or of a BA of the pack. The options of
+/// owners limits, solver, ltl, gc, run and ui, or of a BA of the pack. The options of
 /// the command line alone (global, cli) are not.
 template <NodeType node>
 bool is_session_option(const option_spec& spec) {
-	for (std::string_view owner : { "solver", "ltl", "gc", "run", "ui" })
+	for (std::string_view owner : { "limits", "solver", "ltl", "gc", "run",
+		"ui" })
 		if (spec.owner == owner) return true;
 	return std::ranges::any_of(pack_ba_option_specs<node>(),
 		[&](const option_spec& ba) { return ba.owner == spec.owner; });
@@ -2388,7 +2404,9 @@ void repl_evaluator<BAs...>::explicit_cmd(const tt& n, bool as_valid) {
 /** @internal @copydoc repl_evaluator::eval_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
+int repl_evaluator<BAs...>::eval_cmd(const tt& n,
+	std::chrono::steady_clock::duration read)
+{
 	auto command = n | tt::only_child;
 	auto command_type = command | tt::nt;
 	// Refuse before the command runs, not after: a command allowed to
@@ -2400,11 +2418,13 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	// session at its budget recovers. Gating `quit` strands the user in a
 	// REPL they cannot leave, and gating `set`/`clear` takes away the two
 	// ways to get back under the cap.
+	bool control = false;
 	switch (command_type) {
 	case tau::quit_cmd: case tau::clear_cmd: case tau::help_cmd:
 	case tau::version_cmd: case tau::get_cmd: case tau::set_cmd:
 	case tau::enable_cmd: case tau::disable_cmd: case tau::toggle_cmd:
 	case tau::reset_cmd: case tau::comment:
+		control = true;
 		break;
 	default:
 		if (over_tref_budget<node>()) {
@@ -2414,6 +2434,33 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 		}
 	}
 	budget_scope<node> budget;
+	// The time and memory limits (global_limits.h) bound the whole command
+	// and every api call in it. A run is bounded step by step: its setup
+	// and each of its steps are api calls, each a command of its own. The
+	// control commands are exempt, as from the budget above.
+	// the caches a stopped command could not empty are emptied first; a
+	// command that cannot have them emptied is refused
+	if (!control && !clear_left_after_limit<node>()) {
+		error = true;
+		print_error(code::runtime_error,
+			limit_message(limit_kind::memory));
+		return 0;
+	}
+	// The reading of the command counts in its time limit: the scope
+	// opened here takes it, and for a run the first command it opens, its
+	// setup or its next step. A reading taking all of the time stops the
+	// command before it starts.
+	std::optional<limits_reading> reading;
+	if (!control) reading.emplace(read);
+	std::optional<limits_scope> limited;
+	if (!control && command_type != tau::run_cmd) limited.emplace();
+	// this boundary empties the caches after a limit, once
+	if (limited) limits().boundary_clears = true;
+	limit_kind stopped = limited ? limits_scope::reached()
+		: limit_kind::none;
+	// whether this command printed an error, which a limit's then is
+	const bool error_before = error;
+	error = false;
 #ifdef DEBUG
 	if (opt.debug_repl) {
 		// out << "command: " << command << "\n";
@@ -2455,6 +2502,7 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	default: break;
 	}
 	tref result = 0;
+	if (stopped == limit_kind::none) try {
 	switch (command_type) {
 	case tau::quit_cmd:           return out << "Quit.\n", 1;
 	case tau::clear_cmd:
@@ -2574,6 +2622,33 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	default: error = true; out << std::endl;
 		print_error(code::invalid_argument, "Unknown command");
 	}
+	} catch (const limit_reached& e) { stopped = e.kind, result = 0; }
+	catch (const std::bad_alloc&) {
+		stopped = limit_kind::memory, result = 0;
+	} catch (...) {
+		if (!handling_sat_solver_out_of_memory()) throw;
+		stopped = limit_kind::memory, result = 0;
+	}
+	if (stopped == limit_kind::none && limited)
+		stopped = limits_scope::reached();
+	// The command ends here: what follows (cleaning up, printing, the
+	// history) is no work of it, and throws no limit.
+	limited.reset();
+	reading.reset();
+	if (stopped != limit_kind::none) {
+		result = 0;
+		// an api call of the command printed the limit already
+		if (!error) print_error(code::runtime_error,
+			limit_message(stopped));
+		err.flush();
+		// What the interrupted work computed may sit in any cache. Listing
+		// every node to empty them takes long after a large command: the
+		// next line empties them before it is read, and the session that
+		// ends here does not wait for it.
+		caches_left_after_limit = true;
+		if (command_type == tau::run_cmd) finish_running();
+	}
+	error = error || error_before;
 	// The api reports a full bdd node table itself; this catches the
 	// commands that reach the bdds around it.
 	if (take_bdd_node_table_exhausted<node>()) {
@@ -2735,6 +2810,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	// in the same process (the API) does not inherit the session's
 	// `overflow off`.
 	overflow_mode_scope session_mode(opt.overflow_off);
+	// the caches a command a limit stopped left are emptied before the
+	// line is read; a command that still finds them full is refused
+	clear_left_after_limit<node>();
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
 		// incomplete value: return 2 so more lines accumulate (multiline)
@@ -2807,7 +2885,20 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	// line holding one runs command by command: a reference may name what
 	// an earlier command of the same line stored.
 	// Only a line with a `%` can hold one, so no other line is parsed twice.
+	// Reading the line counts in the time limits of its commands: this
+	// first reading and run_commands' parse, each command its share, and
+	// the expansion of a command's references, that command's.
+	// The parser stops reading the line once the reading alone has taken
+	// the time limit in force when it started (limited_reading.h).
+	using clock = std::chrono::steady_clock;
+	const auto reading = clock::now();
+	reading_deadline_ = time_limit_param
+		? std::optional(reading + std::chrono::seconds(static_cast<
+			std::chrono::seconds::rep>(
+				std::min(time_limit_param, time_limit_max))))
+		: std::nullopt;
 	const std::string filt = filter_cli_source(src);
+	std::optional<limited_reading> filt_text;
 	std::optional<tau_parser::result> parsed;
 	std::vector<std::array<size_t, 2>> refs;
 	// A line where the mode can change (it holds `overflow off`, or the
@@ -2818,9 +2909,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		|| filt.find("overflow") != std::string::npos
 		|| filt.find("reset") != std::string::npos)
 	{
-		parsed.emplace(tau_parser::instance().parse(filt.c_str(),
-			filt.size(), { .start = tau::cli, .dynamic_ctx = &names }));
-		if (parsed->found) {
+		filt_text.emplace(filt, deadline_due(reading_deadline_));
+		parsed.emplace(filt_text->parse(tau_parser::instance(),
+			{ .start = tau::cli, .dynamic_ctx = &names }));
+		// a line read past the limit is answered by make_cli, whose
+		// reading stops at once
+		if (parsed->found && !filt_text->stopped()) {
 			collect_formula_history_refs(
 				parsed->get_shaped_tree2(), false, refs);
 			// only when a command of the line is typed under `overflow
@@ -2831,6 +2925,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 					parsed->get_shaped_tree2()));
 		}
 	}
+	auto expanding = clock::now();
+	const auto read = expanding - reading;
+	read_before_ = read;
 	int quit = 0;
 	// each command reads the entries its own formulas name, and none that
 	// an earlier line or a run's input named
@@ -2839,6 +2936,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	else {
 		std::vector<tref> cmds;
 		collect_cli_commands(parsed->get_shaped_tree2(), cmds);
+		// the length of each command's text: its share of the reading
+		std::vector<size_t> lengths;
+		for (tref c : cmds) {
+			const auto loc = tau_parser::tree::get(c).get_location();
+			lengths.push_back(loc[1] - loc[0]);
+		}
 		// What the command c does to the effective mode m and to the
 		// option bv-widening w, which overflow_cmd reads (it refuses
 		// `overflow off` while bv-widening is on) and which is off again
@@ -2918,9 +3021,19 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			expanded_history_refs_.clear();
 			auto one = expand_formula_history_refs(filt.substr(b, e - b));
 			if (!one) { error = true; break; }
+			// the run counts the shares of the reading of its commands
+			// (reading_share) and what expanding them took
+			clock::duration share{};
+			for (size_t k = 0; k < cmds.size(); ++k) {
+				const auto loc = tau_parser::tree::get(cmds[k]).get_location();
+				if (loc[0] >= b && loc[1] <= e)
+					share += reading_share(read, lengths, k, cmds.size());
+			}
+			read_before_ = share + (clock::now() - expanding);
 			run_mode_ = mode;
 			quit = run_commands(*one);
 			run_mode_.reset();
+			expanding = clock::now();
 			// A line typed in order stops at a run that does not parse or
 			// type, as a line typed as a whole then runs none of its
 			// commands; a command that fails when it runs does not stop
@@ -2943,10 +3056,18 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 template <typename... BAs>
 requires BAsPack<BAs...>
 int repl_evaluator<BAs...>::run_commands(const std::string& src) {
+	// The parser reads the whole line before any of its commands runs:
+	// each command counts its share of the reading in its time limit
+	// (reading_share), with its share of what eval() read before.
+	using clock = std::chrono::steady_clock;
+	const auto reading = clock::now();
+	std::vector<size_t> lengths;
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
-	tref cli = make_cli(src).value_or(nullptr);
+	tref cli = make_cli(src, &lengths).value_or(nullptr);
 	cli_failed_ = !cli && error;
+	const auto read = std::exchange(read_before_, clock::duration{})
+		+ (clock::now() - reading);
 	// parsing builds the bdds of sbf constants: a line whose constants did
 	// not fit in the node table is not run
 	if (take_bdd_node_table_exhausted<node>()) {
@@ -2966,12 +3087,11 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 		htref aw_pin = cli_as_written_;
 		trefs aw = aw_pin ? (tt(aw_pin->get()) || tau::cli_command
 			|| tt::refs) : trefs{};
-		auto commands = tau_spec || tau::cli_command;
-		size_t i = 0;
-		for (const auto& cmd : commands()) {
+		const auto commands = (tau_spec || tau::cli_command)();
+		for (size_t i = 0; i < commands.size(); ++i) {
 			cmd_as_written_ = i < aw.size() ? aw[i] : nullptr;
-			++i;
-			if (quit = eval_cmd(cmd); quit == 1) break;
+			if (quit = eval_cmd(commands[i], reading_share(read, lengths,
+				i, commands.size())); quit == 1) break;
 		}
 		cmd_as_written_ = nullptr;
 	} else if (!error) return 2;

@@ -26,7 +26,11 @@ inline std::shared_ptr<serialized_constant_input_stream>
 inline std::optional<std::string> console_input_stream::get() {
 	std::string line;
 	term::enable_getline_mode();
-	std::getline(std::cin, line);
+	{
+		// the wait for the user is no time of the command
+		limits_pause waiting;
+		std::getline(std::cin, line);
+	}
 	term::disable_getline_mode();
 	// only the first line read from stdin can start the input
 	static bool first_line = true;

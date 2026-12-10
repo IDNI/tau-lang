@@ -23,6 +23,11 @@
  * (@ref enable_bounded_children) sends a registered job as text to a new
  * process of itself instead (bounded_child.h). Without either (wasm, a
  * library in another program) the work runs in the process, unbounded.
+ *
+ * Within a command the child also gets what is left of the command's time
+ * limit, and the pages it does not share with tau count in the command's
+ * memory limit (global_limits.h): when the command reaches either, the
+ * child is killed and reaped, and the call throws `limit_reached`.
  */
 
 #ifndef __IDNI__TAU__BOUNDED_CALL_H__
@@ -39,6 +44,7 @@
 #include <string>
 #include <string_view>
 
+#include "global_limits.h"
 #include "self_exe_path.h"
 #include "tau_diagnostics.h"
 
@@ -83,16 +89,23 @@ constexpr bool bounded_calls_available() {
 #endif
 }
 
+/// A bound of @ref run_bounded that is none: only the limits of the command
+/// bound the child.
+inline constexpr uint64_t no_bound_ms = UINT64_MAX;
+
 /**
  * @brief Runs @p work in a child process and waits at most @p timeout_ms
  * milliseconds for its answer.
  *
  * `done` carries the answer; `timed_out` means the child was killed at the
  * bound; `failed` means no child could be made or it died without
- * answering. With no process model, @p work runs in the process.
+ * answering. With no process model, @p work runs in the process. When the
+ * command reaches a limit first, the child is killed and reaped, and this
+ * throws `limit_reached`.
  * @param work The computation; it runs in a forked child, so its side effects
  * never reach the caller (except with no process model).
- * @param timeout_ms Wall-clock bound in milliseconds, counted from the call.
+ * @param timeout_ms Wall-clock bound in milliseconds, counted from the call;
+ * @ref no_bound_ms for none.
  * @return The outcome, with the answer in `value` when `status == done`.
  */
 inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
@@ -115,7 +128,16 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 		return finish(bounded_outcome::failed);
 	}
 	const pid_t parent = ::getpid();
-	const auto deadline = start + std::chrono::milliseconds(timeout_ms);
+	// the bound of the call, or of the command when that ends first
+	const child_limits command = child_limits::of_command();
+	const auto most = std::chrono::duration_cast<std::chrono::milliseconds>(
+		clock::time_point::max() - start);
+	const auto own = timeout_ms == no_bound_ms
+		|| timeout_ms >= static_cast<uint64_t>(most.count())
+		? clock::time_point::max()
+		: start + std::chrono::milliseconds(timeout_ms);
+	const auto deadline = command.deadline
+		? std::min(own, *command.deadline) : own;
 	const pid_t pid = ::fork();
 	if (pid < 0) {
 		const int e = errno;
@@ -134,14 +156,27 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 #endif
 		std::thread([parent, deadline] {
 			for (;;) {
-				if (::getppid() != parent || clock::now() > deadline
-					+ std::chrono::seconds(1)) ::_exit(1);
+				if (::getppid() != parent || (deadline
+					!= clock::time_point::max() && clock::now()
+						> deadline + std::chrono::seconds(1)))
+					::_exit(1);
 				std::this_thread::sleep_for(
 					std::chrono::milliseconds(100));
 			}
 		}).detach();
 		::close(fd[0]);
-		const uint8_t v = work();
+		// The work polls the limits of the command, which the child shares,
+		// so it may throw them: they, and a failed allocation, end the
+		// child, which never unwinds into the parent's frames.
+		uint8_t v = 0;
+		try { v = work(); }
+		catch (const limit_reached& e) {
+			::_exit(e.kind == limit_kind::memory ? 4 : 3);
+		}
+		catch (const std::bad_alloc&) { ::_exit(4); }
+		catch (...) {
+			::_exit(handling_sat_solver_out_of_memory() ? 4 : 1);
+		}
 		ssize_t w;
 		do w = ::write(fd[1], &v, 1); while (w < 0 && errno == EINTR);
 		::_exit(w == 1 ? 0 : 1);
@@ -149,15 +184,46 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	::close(fd[1]);
 	live_child listed(pid);
 	bool answered = false, timed_out = false;
+	limit_kind stopped = limit_kind::none;
 	for (;;) {
 		// rounded up, so the child is never killed before the bound
-		const auto left = std::chrono::ceil<std::chrono::milliseconds>(
-			deadline - clock::now()).count();
-		if (left <= 0) { timed_out = true; break; }
+		const auto left = deadline == clock::time_point::max() ? INT32_MAX
+			: std::chrono::ceil<std::chrono::milliseconds>(
+				deadline - clock::now()).count();
+		if (left <= 0) {
+			timed_out = true;
+			if (deadline < own) stopped = limit_kind::time;
+			break;
+		}
+		// under a memory limit the child is measured every 50 ms
+		const auto wait = command.memory ? std::min<decltype(left)>(left, 50)
+			: left;
 		pollfd p{ fd[0], POLLIN, 0 };
-		const int n = ::poll(&p, 1, left > INT32_MAX ? INT32_MAX : (int)left);
+		const int n = ::poll(&p, 1, wait > INT32_MAX ? INT32_MAX : (int)wait);
 		if (n < 0 && errno == EINTR) continue;
-		if (n <= 0) { timed_out = n == 0; break; }
+		// no answer yet: the head of the loop tells whose deadline passed,
+		// the call's or the command's
+		if (n == 0) {
+			// a measure that fails for want of memory reaches the memory
+			// limit; nothing may leave the loop with the child running
+			if (command.memory) {
+				limit_kind k = limit_kind::none;
+				try { k = command.check(child_memory_bytes(pid, true)); }
+				catch (...) { k = limit_kind::memory; }
+				if (k == limit_kind::memory) {
+					stopped = k;
+					break;
+				}
+			}
+			continue;
+		}
+		if (n < 0) {
+			// the wait failed: a limit of the command passed by then is
+			// still the answer
+			try { stopped = command.check(0); }
+			catch (...) { stopped = limit_kind::memory; }
+			break;
+		}
 		ssize_t r;
 		do r = ::read(fd[0], &out.value, 1); while (r < 0 && errno == EINTR);
 		answered = r == 1;
@@ -169,6 +235,13 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	int st = 0;
 	while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
 	if (answered) return finish(bounded_outcome::done);
+	// the child reached a limit of the command itself, or failed to
+	// allocate, which in a command is its memory limit too
+	if (stopped == limit_kind::none && WIFEXITED(st) && limits().depth) {
+		if (WEXITSTATUS(st) == 3) stopped = limit_kind::time;
+		if (WEXITSTATUS(st) == 4) stopped = limit_kind::memory;
+	}
+	if (stopped != limit_kind::none) reach_limit(stopped);
 	if (timed_out) {
 		// attr_in takes size_t, and uint64_t is another type on macOS
 		static_assert(sizeof(size_t) >= sizeof(uint64_t));
@@ -353,7 +426,10 @@ struct time_budget_handled {
 	/// of the unit of work appends to its result.
 	~time_budget_handled() {
 		time_budget_exhausted() = std::move(outer);
-		note_pending_report(take_time_budget_report());
+		// a destructor may run while a limit unwinds: a report that does
+		// not fit is dropped, never thrown
+		try { note_pending_report(take_time_budget_report()); }
+		catch (...) {}
 		time_budget_report() = std::move(outer_report);
 		shared_deadline() = outer_deadline;
 		shared_question_budget() = outer_question;

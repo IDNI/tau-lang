@@ -37,12 +37,15 @@
 
 #include "backends/bdds/babdd.h"
 #include "bounded_call.h"
+#include "global_limits.h"
 #include "logging.h"
 #include "tau_diagnostics.h"
 #include "tau_tree.h"
 
 #include <atomic>
 #include <cstddef>
+#include <new>
+#include <optional>
 #include <string>
 
 namespace idni::tau_lang {
@@ -171,6 +174,17 @@ inline int& with_budget_depth() {
 	return depth;
 }
 
+/// Bytes an interned tree node takes, with its share of the store's table:
+/// the estimate the memory limit accounts where no measure of the process
+/// exists (global_limits.h).
+inline constexpr uint64_t tref_node_bytes = 128;
+
+/// The interned tree store in the accounted memory.
+template <NodeType node>
+uint64_t tree_store_bytes() {
+	return (uint64_t)tref_count<node>() * tref_node_bytes;
+}
+
 /**
  * @brief Whether a bdd node table filled since the last boundary; if so,
  * readies the process for the next unit of work.
@@ -192,6 +206,37 @@ bool take_bdd_node_table_exhausted() {
 	bdd_node_table_exhausted = false;
 	collect_bdd_tables();
 	return true;
+}
+
+/// Set when the caches were not emptied after a command a limit stopped:
+/// the REPL leaves them to the next line, so that its answer and its end
+/// come at once, and a clear that found no memory to list the live nodes
+/// leaves them too. The next command empties them before it starts.
+inline bool caches_left_after_limit = false;
+
+/**
+ * @brief Empties the tree caches after a command a limit stopped, and the
+ * budget state the interrupted work left; it throws nothing, since it runs
+ * after the boundary caught the limit.
+ */
+template <NodeType node>
+void clear_after_limit() noexcept {
+	try {
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		tree<node>::clear_caches();
+		caches_left_after_limit = false;
+	} catch (...) { caches_left_after_limit = true; }
+	bdd_node_table_exhausted = false;
+}
+
+/// Empties the caches a stopped command could not, before the next one;
+/// false when they still cannot be: the next command is then refused, as
+/// one that reached its memory limit.
+template <NodeType node>
+bool clear_left_after_limit() noexcept {
+	if (caches_left_after_limit) clear_after_limit<node>();
+	return !caches_left_after_limit;
 }
 
 /**
@@ -222,20 +267,31 @@ bool take_bdd_node_table_exhausted() {
  * the pending report (tau_diagnostics.h) into its result, as warnings when
  * the result has a value.
  *
+ * The call is a command under the time and memory limits (global_limits.h),
+ * unless it runs inside one, whose limits it then shares. The outermost
+ * call catches the limit its work reaches, and a failed allocation: its
+ * result is then the error that names the limit, and no value, and the
+ * tree caches the interrupted work may have written are emptied. A call
+ * made once a limit of its command is reached does not run.
+ *
  * @tparam F A nullary callable returning `result<T>`.
  * @param f The unit of work.
+ * @param limited Whether the call is a command under the limits; false for
+ * a run, whose steps are each a command (@ref limited_step).
  * @return What @p f returned, with an error added when a bdd node table
  * filled or a time budget ran out during it; an error and no value when the
  * call was refused.
  */
 template <NodeType node, typename F>
-std::invoke_result_t<F> with_budget(F&& f) {
+std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 	int& depth = with_budget_depth();
 	auto exhausted = [] {
 		std::invoke_result_t<F> r;
 		r.error(code::runtime_error, messages::bdd_node_table_exhausted);
 		return r;
 	};
+	if (depth == 0 && !clear_left_after_limit<node>())
+		return limit_result<std::invoke_result_t<F>>(limit_kind::memory);
 	if (depth == 0 && take_bdd_node_table_exhausted<node>())
 		return exhausted();
 	// what work outside any unit left behind, after a budget ran out, may
@@ -249,16 +305,62 @@ std::invoke_result_t<F> with_budget(F&& f) {
 		refused.error(code::runtime_error, tref_budget_message<node>());
 		return refused;
 	}
+	using R = std::invoke_result_t<F>;
+	static const bool store_counted =
+		(add_memory_accountant(tree_store_bytes<node>), true);
+	(void)store_counted;
+	std::optional<limits_scope> limits_here;
+	if (limited) limits_here.emplace();
+	// whether this call opened the command, so that it is its boundary
+	const bool opened = limited && limits().depth == 1;
+	// whether the boundary of the command empties the caches after a limit
+	const bool boundary_clears = !opened && limits().boundary_clears;
+	if (const auto k = limits_scope::reached(); k != limit_kind::none)
+		return limit_result<R>(k);
 	budget_scope<node> scope;
 	// The depth comes back down when f leaves by an exception too (cvc5's
 	// API throws), or no later call would ever be the outermost.
 	struct depth_guard {
 		int& d;
-		explicit depth_guard(int& d) : d(d) { ++d; }
+		explicit depth_guard(int& counter) : d(counter) { ++d; }
 		~depth_guard() { --d; }
 	};
-	auto r = [&] { depth_guard inside(depth); return f(); }();
+	// the limit this call caught; a failed allocation outside a command
+	// (a run) has no limits state to note it in
+	limit_kind caught = limit_kind::none;
+	auto r = [&]() -> R {
+		depth_guard inside(depth);
+		// an inner call leaves the limit to the outermost, or to the one
+		// that opened the command
+		if (depth > 1 && !opened) return f();
+		try { return f(); }
+		catch (const limit_reached& e) {
+			caught = e.kind;
+			return limit_result<R>(e.kind);
+		} catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			caught = limit_kind::memory;
+			return limit_result<R>(limit_kind::memory);
+		} catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
+			note_memory_exhausted();
+			caught = limit_kind::memory;
+			return limit_result<R>(limit_kind::memory);
+		}
+	}();
+	const limit_kind k = limits_scope::reached() != limit_kind::none
+		? limits_scope::reached() : caught;
+	// The command ends here: what follows is no work of it, and throws no
+	// limit.
+	if (opened) limits_here.reset();
 	if (depth == 0) append_pending_report(r);
+	// A limit reached: what the interrupted work computed may sit in any
+	// cache, and nothing it left half done is an answer. The caches are
+	// emptied once, here unless the boundary of the command does it.
+	if ((depth == 0 || opened) && k != limit_kind::none) {
+		if (!boundary_clears) clear_after_limit<node>();
+		return limit_result<R>(k);
+	}
 	// A query that passed its time budget left an answer missing, and what
 	// read it computed nothing to trust.
 	if (depth == 0 && !time_budget_exhausted().empty()) {
@@ -276,6 +378,47 @@ std::invoke_result_t<F> with_budget(F&& f) {
 	if (depth == 0) take_bdd_node_table_exhausted<node>();
 	r.error(code::runtime_error, messages::bdd_node_table_exhausted);
 	return r;
+}
+
+/**
+ * @brief Runs @p f, a step of a run, as a command of its own under the time
+ * and memory limits (global_limits.h), unless it runs inside a command,
+ * whose limits it then shares.
+ *
+ * A limit the step reaches, or a failed allocation, is its result: the
+ * error that names the limit, and no value; the tree caches the
+ * interrupted step may have written are emptied.
+ * @tparam F A nullary callable returning `result<T>`.
+ */
+template <NodeType node, typename F>
+std::invoke_result_t<F> limited_step(F&& f) {
+	using R = std::invoke_result_t<F>;
+	limits_scope here;
+	if (limits().depth > 1) return f();
+	// the step empties the caches after a limit, once
+	limits().boundary_clears = true;
+	if (!clear_left_after_limit<node>())
+		return limit_result<R>(limit_kind::memory);
+	if (const auto k = limits_scope::reached(); k != limit_kind::none)
+		return limit_result<R>(k);
+	R r = [&]() -> R {
+		try { return f(); }
+		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
+		catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		} catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		}
+	}();
+	const limit_kind k = limits_scope::reached();
+	if (k == limit_kind::none) return r;
+	// the step ends here: what follows throws no limit
+	here.close();
+	clear_after_limit<node>();
+	return limit_result<R>(k);
 }
 
 } // namespace idni::tau_lang

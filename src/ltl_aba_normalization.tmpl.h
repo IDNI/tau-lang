@@ -1331,9 +1331,13 @@ static result<void> extend_consistency_positive_k_ary_mus(
 			if (mask & (1u << i)) body = tau::build_wff_and(body, atom_at(i).first);
 		return body;
 	};
+	// The masks are plain integers, so these loops build no node and the
+	// polls of the tree store do not reach them: with 22 atoms they take
+	// millions of steps, and each polls the limits of the command itself.
 	auto for_each_submask = [](uint32_t mask, auto&& f) {
 		uint32_t sub = mask;
 		while (true) {
+			poll_limits();
 			f(sub);
 			if (sub == 0) break;
 			sub = (sub - 1) & mask;
@@ -1436,6 +1440,7 @@ static result<void> extend_consistency_positive_k_ary_mus(
 		uint32_t mask = (1u << k) - 1;
 		const uint32_t last = mask << (n - k);
 		while (true) {
+			poll_limits();
 			if (!explored[mask]) process_seed(mask);
 			if (mask == last) break;
 			uint32_t c = mask & (~mask + 1u);
@@ -3474,6 +3479,7 @@ static result<void> assume_observation_consistency(
 			for (size_t m = mask; m; m &= m - 1) ++bits;
 			if (bits != k) continue;
 			for (size_t val = 0; val < (size_t{1} << n); ++val) {
+				poll_limits();
 				if ((val & ~mask) != 0 || covered(mask, val)) continue;
 				tref conj = tau::_T();
 				std::vector<std::pair<std::string, bool>> lits;

@@ -191,7 +191,10 @@ bool contains(tref fm, tref sub_fm) {
 		return it->second;
 #endif // TAU_CACHE
 	bool is_contained = false;
+	// A search builds no node, so it polls the limits of the command
+	// itself: it may walk a formula of millions of nodes.
 	auto has_sub_fm = [&sub_fm, &is_contained](tref n) {
+		poll_limits();
 		if (tree<node>::subtree_equals(n, sub_fm))
 			return is_contained = true, false;
 		return true;

@@ -8,20 +8,18 @@ add_repl_test(get_cmd-all "get" "status:")
 add_repl_test(get_cmd-one "get color" "color:")
 
 # Bare `get` also lists every numeric limit option with its default
-# (unlimited caps except the finite temporal-search caps, tuned gc
-# values, spec-size warning off).
+# (unlimited caps, tuned gc values, spec-size warning off).
 add_repl_test(get_cmd-lists_limits "get" "block-max-splits: *0")
-# The two temporal searches have no termination guarantee, so both caps
-# ship FINITE (500) through the CLI as well; 0 still means unlimited.
-add_repl_test(get_cmd-max_fixpoint_steps_default_finite "get max-fixpoint-steps" "max-fixpoint-steps: *500")
-add_repl_test(get_cmd-max_flag_search_steps_default_finite "get max-flag-search-steps" "max-flag-search-steps: *500")
-add_repl_test(get_cmd-max_fixpoint_steps_zero_is_unlimited "set max-fixpoint-steps 0. get max-fixpoint-steps" "max-fixpoint-steps: *0")
+# The temporal searches have no step cap: the time and memory limits bound
+# them, and `get` lists no cap of theirs.
+add_repl_test(get_cmd-lists_no_temporal_step_caps "get" "time-limit: *0"
+	FAIL_REGEX "max-fixpoint-steps|max-flag-search-steps")
 add_repl_test(get_cmd-lists_gc_defaults "get" "gc-growth-factor: *1.5")
 add_repl_test(get_cmd-lists_spec_size_warn_off "get" "spec-size-warn: *0")
 
 # --- bare `get` prints every limit option (covers the limit_printers map) ----
 foreach(opt block-max-splits block-max-rounds ba-decision-pins
-		max-fixpoint-steps max-flag-search-steps block-squeeze-cap
+		block-squeeze-cap
 		max-simplify-rounds max-def-passes max-enum-steps max-probe-steps
 		max-rewrite-rounds gc-min-size gc-growth-factor spec-size-warn
 		max-revision-alts max-consistency-subsets cache-bound
@@ -52,8 +50,9 @@ add_repl_test(get_cmd-cache_bound_zero_is_unlimited
 	"set cache-bound 0. get cache-bound" "cache-bound: *0")
 # Batch O8: the oracle's mixed-type coverage expansion cap ships
 # FINITE (256); 0 opts into unlimited.
-add_repl_test(get_cmd-max_constant_size_default_finite "get max-constant-size"
-	"max-constant-size: *2000")
+# no size limit unless the user sets one
+add_repl_test(get_cmd-max_constant_size_default_is_no_limit "get max-constant-size"
+	"max-constant-size: *0[\r\n]" FAIL_REGEX "max-constant-size: *[1-9]")
 add_repl_test(get_cmd-max_constant_size_zero_is_unlimited
 	"set max-constant-size 0. get max-constant-size"
 	"max-constant-size: *0")

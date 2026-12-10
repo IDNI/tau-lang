@@ -5,6 +5,32 @@
 
 #include "boolean_algebras/bv/bv_ba.h"
 
+// A process at the memory limit of the operating system (ulimit -v) fails
+// every allocation, so an allocation in a destructor at exit ends it with
+// std::terminate. Every operator new of this suite's process fails once
+// every_new_fails is set, which only a forked child does. Linux only, and
+// not under the address sanitizer, which brings its own operator new.
+#if defined(__linux__) && !defined(__EMSCRIPTEN__) \
+	&& !defined(__SANITIZE_ADDRESS__)
+#	define TAU_TEST_FAILING_NEW
+#	if defined(__has_feature)
+#		if __has_feature(address_sanitizer)
+#			undef TAU_TEST_FAILING_NEW
+#		endif
+#	endif
+#endif
+
+#ifdef TAU_TEST_FAILING_NEW
+#include <cstdlib>
+#include <new>
+namespace { bool every_new_fails = false; }
+void* operator new(std::size_t n) {
+	if (every_new_fails) throw std::bad_alloc();
+	if (void* p = std::malloc(n ? n : 1)) return p;
+	throw std::bad_alloc();
+}
+#endif // TAU_TEST_FAILING_NEW
+
 // SO-2. is_bv_solvable_formula gates every solver shortcut in the normalizer
 // and in anti-prenexing. It used to inspect `variable` nodes only, so a
 // formula whose untranslatable part was something else -- an unresolved
@@ -72,6 +98,35 @@ TEST_SUITE("bv term helpers") {
 		// Cache-stable: the same input gives the same term again.
 		CHECK( normalize_bv(sum) == n1 );
 	}
+
+#ifdef TAU_TEST_FAILING_NEW
+	// The cache of normalize_bv holds the last reference to the terms it
+	// was given. Destroying such a term allocates (cvc5 queues its node for
+	// deletion), so a cache destroyed at exit, after the memory limit of the
+	// operating system was reached, ended the process with std::terminate.
+	TEST_CASE("exit allocates nothing for the terms normalize_bv keeps") {
+		std::cout.flush();
+		std::fflush(nullptr);
+		const pid_t pid = fork();
+		REQUIRE( pid >= 0 );
+		if (pid == 0) {
+			std::signal(SIGABRT, SIG_DFL);
+			const cvc5::Sort s = cvc5_term_manager.mkBitVectorSort(8);
+			for (uint32_t i = 0; i < 64; ++i)
+				normalize_bv(cvc5_term_manager.mkTerm(
+					cvc5::Kind::BITVECTOR_ADD, {
+					cvc5_term_manager.mkConst(s,
+						"exit_x" + std::to_string(i)),
+					cvc5_term_manager.mkBitVector(8, i + 1) }));
+			every_new_fails = true;
+			std::exit(0);
+		}
+		int status = 0;
+		REQUIRE( waitpid(pid, &status, 0) == pid );
+		INFO( "wait status " << status );
+		CHECK( (WIFEXITED(status) && WEXITSTATUS(status) == 0) );
+	}
+#endif // TAU_TEST_FAILING_NEW
 }
 
 TEST_SUITE("bv memos stay bounded") {

@@ -48,15 +48,6 @@ add_multiline_repl_test(ltl_data_game-widened_values_cache_and_reset
 	"realizable ${DG_WIDENED_SPEC}"
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
 
-# a cap on the value combinations a comparison tabulates leaves the codes;
-# the formula regions still decide the game. Over atoms: with a subformula
-# per proposition the abstraction decides it without the game.
-add_repl_test(ltl_data_game-combination_cap_leaves_the_codes
-	"set bv-widening on. set ltl-data-game-max-combinations 4. realizable ${DG_WIDENED_SPEC}."
-	"REALIZABLE \\(data game\\)" NO_TRACE
-	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
-	ENV "TAU_LTL_PROPOSITIONS=atoms")
-
 # With only equalities and too few values for the slots of a window, a
 # widened bv[2] takes its values as codes: o1 alternates and o2 meets its
 # goal at step 0 with a value other than 0 and i1.
@@ -78,17 +69,23 @@ add_data_game_run_test(bv_shift_min_max
 	"o1\\[0\\] := (4|12)\n.*o2\\[0\\] := [23]\n.*o3\\[0\\] := 0\n.*o4\\[0\\] := 15"
 	"unrealizable|no strategy|not executable")
 
-# a small memo of the BDD operations is emptied as it fills: the moves stay
-add_data_game_run_test(memo_cap_keeps_the_moves
-	"set ltl-data-game-max-memo 16\\nrun 2 steps (sometimes ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && (o2[t]:bv[4] >> {1}:bv[4]) = {1}:bv[4] && min(o3[t]:bv[4], i1[t]:bv[4]) = {0}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4])) && (always o5[t]:bv[4] = o5[t-1]:bv[4]).\\n1\\nq\\n"
-	"o1\\[0\\] := (4|12)\n.*o2\\[0\\] := [23]\n.*o3\\[0\\] := 0\n.*o4\\[0\\] := 15"
-	"unrealizable|no strategy|not executable")
 # circuits that outgrow the node cap leave the game on codes undecided, and
 # another decider gives the verdict
 add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
-	"set ltl-data-game-max-nodes 16. realizable (sometimes (o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4]) && (always o5[t]:bv[4] = o5[t-1]:bv[4])."
+	"realizable (sometimes (o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4]) && (always o5[t]:bv[4] = o5[t-1]:bv[4])."
 	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
-	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
+	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16)
+# Past its node bound the game over codes is left to the formula regions, a
+# choice of route and never an end: the formula regions decide the same F,
+# with no UNKNOWN and no limit (a node table of one node, a hook of the
+# tests, stands for the bound of 2^23 nodes, or the smaller one a memory
+# limit leaves)
+add_repl_test(ltl_data_game-node_bound_falls_back_to_formulas
+	"realizable (always o2[t]:bv[1] = o1[t-2]:bv[1] && o3[t]:bv[1] = o2[t-2]:bv[1] && !(o1[t]:bv[1] = o3[t]:bv[1]) && o3[t-2]:bv[1] = o1[t]:bv[1]) && (sometimes o1[t-1]:bv[1] = 1)"
+	"UNREALIZABLE \\(data game\\).*%[0-9]+: F" NO_TRACE
+	FAIL_REGEX "UNKNOWN|limit reached" REQUIRES ltlsynt bv
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
 # An sbf stream read only against constants takes the classes of the
 # comparisons as codes: o1 meets its goal below X at step 0, and o2 is Y

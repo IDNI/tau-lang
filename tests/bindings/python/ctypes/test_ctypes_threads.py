@@ -52,22 +52,22 @@ def test_a_returned_text_is_the_calling_threads():
 def test_every_thread_reads_the_options():
 	# the engine's options, not those of the thread that called first
 	names = tau.option_names()
-	assert "max-fixpoint-steps" in names, names
+	assert "max-revision-alts" in names, names
 	assert in_thread(tau.option_names) == names
-	saved = tau.get_option("max-fixpoint-steps")
+	saved = tau.get_option("max-revision-alts")
 	try:
-		in_thread(lambda: tau.set_option("max-fixpoint-steps", "7"))
-		assert tau.get_option("max-fixpoint-steps") == "7"
-		assert in_thread(lambda: tau.get_option("max-fixpoint-steps")) == "7"
+		in_thread(lambda: tau.set_option("max-revision-alts", "7"))
+		assert tau.get_option("max-revision-alts") == "7"
+		assert in_thread(lambda: tau.get_option("max-revision-alts")) == "7"
 	finally:
-		tau.set_option("max-fixpoint-steps", saved)
+		tau.set_option("max-revision-alts", saved)
 
 def test_the_first_thread_may_end():
 	r = subprocess.run([sys.executable, "-c",
 		"import threading, tau_lang as tau\n"
 		"t = threading.Thread(target=tau.option_names)\n"
 		"t.start(); t.join()\n"
-		"print('max-fixpoint-steps' in tau.option_names())"],
+		"print('max-revision-alts' in tau.option_names())"],
 		capture_output=True, text=True)
 	assert r.stdout.strip() == "True", r
 
