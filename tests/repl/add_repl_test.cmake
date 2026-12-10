@@ -47,9 +47,11 @@ function(tau_repl_check_case test regex)
 			FAIL_REGULAR_EXPRESSION "${TAU_REPL_DEFAULT_FAIL_REGEX}")
 	endif()
 	# A TIMEOUT guards the time of an optimized build. An -O0 build runs a
-	# REPL case 12 to 20 times slower, more on a 3-core macOS runner, so
+	# REPL case 12 to 20 times slower, more on a 3-core macOS runner, and
+	# the address sanitizer slows an optimized build several times, so
 	# there the case keeps the default timeout.
-	if(_tau_TIMEOUT AND NOT CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$")
+	if(_tau_TIMEOUT AND NOT CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$"
+	   AND NOT TAU_ADDRESS_SANITIZER)
 		set_tests_properties("${test}" PROPERTIES TIMEOUT "${_tau_TIMEOUT}")
 	endif()
 	# The browser suite reads the node build's registration, where a ltlsynt
@@ -71,10 +73,12 @@ endfunction()
 # UTF-8, and tau would read it as the first character of the line.
 set(TAU_REPL_PS_NO_BOM "try { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}; $OutputEncoding = New-Object System.Text.UTF8Encoding $false;")
 
-# Case strings escape quotes for `bash -c "..."` (`\"`). A direct argv must
-# see bare quotes, or Tau parses `file(\"` as a backslash.
+# Case strings escape quotes and dollar signs for `bash -c "..."` (`\"`,
+# `\$`, as a capture `$c` needs). A direct argv must see them bare, or Tau
+# parses `file(\"` as a backslash.
 function(tau_repl_unescape_quotes out cmd)
 	string(REPLACE "\\\"" "\"" _cmd "${cmd}")
+	string(REPLACE "\\$" "$" _cmd "${_cmd}")
 	set(${out} "${_cmd}" PARENT_SCOPE)
 endfunction()
 
@@ -115,27 +119,6 @@ function(add_repl_budget_test test_name test_cmd)
 		FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 120)
 endfunction()
 
-# add_echo_repl_test(<name> <cmd> <regex> [ENV <VAR=value>...]
-#     [TIMEOUT <sec>] [FAIL_REGEX <re>] [NO_FAIL_REGEX]
-#     [REQUIRES ltlsynt|hostfs|<ba-id> ...])
-#
-# Pipes the single line "<cmd>. q" into the interactive REPL.
-function(add_echo_repl_test test_name test_cmd test_regex)
-	cmake_parse_arguments(PARSE_ARGV 3 _tau "${TAU_REPL_CHECK_OPTIONS}"
-		"${TAU_REPL_CHECK_ONE_VALUE}" "${TAU_REPL_CHECK_MULTI_VALUE}")
-	tau_repl_gate_case("test_repl-${test_name}" test_cmd)
-	if(CMAKE_HOST_WIN32)
-		tau_repl_unescape_quotes(_cmd "${test_cmd}")
-		add_test(NAME "test_repl-${test_name}"
-			COMMAND powershell -NoProfile -Command
-				"& { ${TAU_REPL_PS_NO_BOM} '${_cmd}. q' | & '${TAU_LAUNCHER}' }")
-	else()
-		add_test(NAME "test_repl-${test_name}"
-			COMMAND bash -c "echo \"${test_cmd}. q\" | ${TAU_RUN}")
-	endif()
-	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
-endfunction()
-
 # Sets <out> to <text> with the \xHH and \NNN escapes of printf replaced by
 # the characters they name, for a host whose shell has no printf.
 function(tau_repl_printf_escapes out text)
@@ -155,15 +138,17 @@ function(tau_repl_printf_escapes out text)
 endfunction()
 
 # add_multiline_repl_test(<name> <regex> <line1> [<line2> ...]
-#     [STDIN <printf-payload>] [FLAGS <arg>...] [NO_X] [X_FIRST]
+#     [STDIN <payload>] [FLAGS <arg>...] [NO_X] [X_FIRST]
 #     [ENV <VAR=value>...] [TIMEOUT <sec>] [FAIL_REGEX <re>] [NO_FAIL_REGEX]
 #     [REQUIRES ltlsynt|hostfs|<ba-id> ...])
 #
 # Pipes each line argument into `tau <flags> -X` as one REPL line, then a
 # trailing `q`, so a later line sees the effect of an earlier one. A case
-# that needs its exact stdin bytes passes STDIN instead of lines. NO_X drops
-# the legacy-REPL `-X` for a case that reads a spec from stdin, and X_FIRST
-# puts `-X` before the flags.
+# that needs its exact stdin bytes passes STDIN instead of lines: the bytes
+# tau reads, where \n, \xHH and \NNN stand for a newline and a byte and
+# every other character, % included, is itself. NO_X drops the legacy-REPL
+# `-X` for a case that reads a spec from stdin, and X_FIRST puts `-X` before
+# the flags.
 function(add_multiline_repl_test test_name test_regex)
 	cmake_parse_arguments(PARSE_ARGV 2 _tau "NO_X;X_FIRST;${TAU_REPL_CHECK_OPTIONS}"
 		"STDIN;${TAU_REPL_CHECK_ONE_VALUE}" "FLAGS;${TAU_REPL_CHECK_MULTI_VALUE}")
@@ -172,6 +157,14 @@ function(add_multiline_repl_test test_name test_regex)
 	else()
 		string(REPLACE ";" "\\n" _payload "${_tau_UNPARSED_ARGUMENTS}\\nq\\n")
 		set(_tau_UNPARSED_ARGUMENTS "")
+	endif()
+	# Only these three escapes read the same in printf and in the PowerShell
+	# branch below.
+	string(REGEX REPLACE "\\\\(n|x[0-9a-fA-F][0-9a-fA-F]|[0-7][0-7][0-7])" ""
+		_unescaped "${_payload}")
+	if(_unescaped MATCHES "\\\\")
+		message(FATAL_ERROR "test_repl-${test_name}: the payload holds an "
+			"escape other than \\n, \\xHH and \\NNN")
 	endif()
 	tau_repl_gate_case("test_repl-${test_name}" _payload)
 	set(_args ${_tau_FLAGS})
@@ -193,27 +186,35 @@ function(add_multiline_repl_test test_name test_regex)
 			COMMAND powershell -NoProfile -Command
 				"& { ${TAU_REPL_PS_NO_BOM} '${_ps_stdin}' | & '${TAU_LAUNCHER}' ${_ps_args} }")
 	else()
-		# The payload travels inside printf's single quotes: a single quote
-		# in it closes them, writes one as \' and opens them again. A case
-		# writes a plain quote and never this escape, which PowerShell above
-		# would hand to tau as it is.
-		string(REPLACE "'" "'\\''" _sh_payload "${_payload}")
+		# The payload travels as printf's format inside single quotes: a %
+		# is written %%, and a single quote closes the quotes, writes one as
+		# \' and opens them again. A case writes a plain quote and never this
+		# escape, which PowerShell above would hand to tau as it is.
+		string(REPLACE "%" "%%" _sh_payload "${_payload}")
+		string(REPLACE "'" "'\\''" _sh_payload "${_sh_payload}")
 		string(JOIN " " _line "printf '${_sh_payload}' |" "${TAU_RUN}" ${_args})
 		add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${_line}")
 	endif()
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
 endfunction()
 
-# add_raw_repl_test(<name> <command> <regex> [ENV <VAR=value>...]
+# add_raw_repl_test(<name> <command> <regex> [SPEC <file>] [ENV <VAR=value>...]
 #     [TIMEOUT <sec>] [FAIL_REGEX <re>] [NO_FAIL_REGEX]
 #     [REQUIRES ltlsynt|hostfs|<ba-id> ...])
 #
 # Runs `bash -c "<command>"`, for a case whose command line is not the shape
-# the other helpers build. An empty <regex> sets no pass pattern. POSIX only.
+# the other helpers build. An empty <regex> sets no pass pattern. SPEC names
+# the specification file the command hands to tau, whose text the pack check
+# reads besides the command line. POSIX only.
 function(add_raw_repl_test test_name command test_regex)
 	cmake_parse_arguments(PARSE_ARGV 3 _tau "${TAU_REPL_CHECK_OPTIONS}"
-		"${TAU_REPL_CHECK_ONE_VALUE}" "${TAU_REPL_CHECK_MULTI_VALUE}")
-	tau_repl_gate_case("test_repl-${test_name}" command)
+		"SPEC;${TAU_REPL_CHECK_ONE_VALUE}" "${TAU_REPL_CHECK_MULTI_VALUE}")
+	set(_gate "${command}")
+	if(_tau_SPEC)
+		file(READ "${_tau_SPEC}" _spec_text)
+		string(APPEND _gate " ${_spec_text}")
+	endif()
+	tau_repl_gate_case("test_repl-${test_name}" _gate)
 	add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${command}")
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
 endfunction()

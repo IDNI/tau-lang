@@ -21,10 +21,38 @@ static result<tref> flat(const std::string& src) {
 	if (!v) return r;
 	return r.with_value(std::move(*v));
 }
+// Flattening names a member variable by its whole path, one var_name
+// `x.a`. Written in an expected text, `x.a` reads as the variable x with the
+// member path .a, a different tree; the printer prints that one as `x.a`
+// but names a binder called `x.a` b<n>, since `x.a` does not read back as one
+// name. Fold each member path of a plain variable into its var_name, so
+// that the expected text gives the tree flattening gives.
+static tref join_member_paths(tref n) {
+	const auto& t = tau::get(n);
+	trefs ch = t.get_children();
+	bool changed = false;
+	for (tref& c : ch) {
+		tref j = join_member_paths(c);
+		if (j != c) c = j, changed = true;
+	}
+	if (t.is(tau::variable) && ch.size() >= 2
+		&& tau::get(ch[0]).is(tau::var_name)
+		&& tau::get(ch[1]).is(tau::member_path))
+	{
+		std::string name = tau::get(ch[0]).get_string();
+		for (tref m : tau::get(ch[1]).get_children())
+			name += "." + tau::get(m).get_string();
+		trefs joined{ tau::build_var_name(name) };
+		joined.insert(joined.end(), ch.begin() + 2, ch.end());
+		return tau::get(tau::variable, joined);
+	}
+	return changed ? tau::get(t.value, ch) : n;
+}
 static void check_flat(const std::string& src, const std::string& expected) {
 	auto a = flat(src), b = flat(expected);
 	REQUIRE(a.has_value()); REQUIRE(b.has_value());
-	CHECK(tau::get(a.value()).to_str() == tau::get(b.value()).to_str());
+	CHECK(tau::get(a.value()).to_str()
+		== tau::get(join_member_paths(b.value())).to_str());
 }
 #define PT "type Point = {a: bool, b: bool}. "
 

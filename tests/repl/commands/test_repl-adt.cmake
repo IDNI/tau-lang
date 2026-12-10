@@ -55,6 +55,21 @@ add_repl_test(adt-type_def
 	"type Point = {a: sbf, b: sbf}"
 	"\\[1\\] type Point")
 
+# A duplicate member is named as the first clash in written order, whatever
+# names the session met before (the first line of each case): B's x clashes
+# before its y, and P's a before its y and z. Before, a hash set of string
+# ids picked the name, and an earlier unrelated line (`ya`, `abc`) changed
+# it.
+foreach(_primer "T" "ya" "abc")
+	string(MAKE_C_IDENTIFIER "p${_primer}" _id)
+	add_multiline_repl_test(adt-duplicate_member_named_in_written_order-${_id}
+		"duplicate member in type [(]name=C value=x[)][^~]*duplicate member in type [(]name=R value=a[)]"
+		"${_primer}"
+		"type A={x:sbf,y:sbf}. type B={w:sbf,x:sbf,y:sbf}. type C of (A,B)={z:sbf}"
+		"type P={a:sbf,y:sbf,z:sbf}. type R of (P,P)={e:sbf}"
+		FAIL_REGEX "value=[yz][)]")
+endforeach()
+
 # normalize over an ADT-typed existential quantifier.
 add_repl_test(adt-normalize
 	"type Point = {a: sbf, b: sbf}. n ex x:Point (x = 0)"
