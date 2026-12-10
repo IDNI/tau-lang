@@ -1,9 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <unordered_set>
+
 #include "boolean_algebras/sbf/sbf_ba.h"
 #include "boolean_algebras/sbf/parser/sbf_parser.generated.h"
 #include "tau_diagnostics.h"
 #include "boolean_algebras/ba_literal_parse.h"
+#include "reset_hooks.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "sbf_ba"
@@ -12,9 +15,17 @@ namespace idni::tau_lang {
 
 using namespace idni;
 
+/** @internal @copydoc sbf_var_cache @endinternal */
+inline std::map<int_t, sbf_ba>& sbf_var_cache() {
+	static std::map<int_t, sbf_ba> cache;
+	static const bool registered = (on_reset([] { cache.clear(); }), true);
+	(void)registered;
+	return cache;
+}
+
 // Returns the BDD of the sbf expression whose wrapper node is t (its only child
 // is the operator or leaf); an error for an unrecognized binary operator.
-// Caches each variable in var_cache.
+// Caches each variable in sbf_var_cache.
 inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	using tt = sbf_parser::tree::traverser;
 	using type = sbf_parser::nonterminal;
@@ -23,38 +34,26 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	auto n  = t | tt::only_child;
 	auto nt = n | tt::nonterminal;
 	switch (nt) {
-	// bdd_handle<Bool>::hfalse/htrue are only ever assigned inside bdd_init
-	// (bdds/bdd_handle.h); every OTHER path through this function reaches
-	// them only after a bdd_handle<Bool>::get(...)/bdd<Bool>::bit(...) call
-	// (the `variable`/binary-op cases below, and their own recursion), which
-	// transitively forces bdd<Bool,o>'s inline-static initializer (`I`) to
-	// run first. A bare "0"/"1" leaf -- the very first sbf value ever parsed
-	// in a process where nothing else has touched the bdd/sbf machinery yet
-	// (as narrow a case as one interpreter unit test's own fixture, with no
-	// other sbf-consuming test in the same binary before it) -- never goes
-	// through such a call, so hfalse/htrue could still be their default
-	// (empty/null) construction here. bdd_init is idempotent (guarded by its
-	// own `if (!V.empty()) return;`), so calling it defensively is a no-op
-	// on every other path.
-	case type::zero: bdd_init<Bool>(); return r.with_value(bdd_handle<Bool>::hfalse);
-	case type::one:  bdd_init<Bool>(); return r.with_value(bdd_handle<Bool>::htrue);
+	case type::zero: return r.with_value(sbf_zero());
+	case type::one:  return r.with_value(sbf_one());
 	case type::negation: {
 		TAU_TRY(auto e, sbf_eval_node(n | tt::only_child));
 		return r.with_value(~e);
 	}
 	case type::variable: {
-		// get var id from var node's terminals
+		// The var_dict id is the variable's place in the BDD order, so a
+		// name the process met earlier comes first.
 		auto var_name = n | tt::terminals;
 		auto v = var_dict(var_name);
+		auto& cache = sbf_var_cache();
 		// use cached var if exists
-		if (auto cn = var_cache.find(v);
-			cn != var_cache.end())
-				return r.with_value(cn->second);
+		if (auto cn = cache.find(v); cn != cache.end())
+			return r.with_value(cn->second);
 		// otherwise create a new var and cache it, unless a full bdd
 		// node table made it F
 		auto h = bdd_handle<Bool>::get(bdd<Bool>::bit(v));
 		if (bdd_node_table_exhausted) return r.with_value(h);
-		return r.with_value(var_cache.emplace(v, h).first->second);
+		return r.with_value(cache.emplace(v, h).first->second);
 	}
 	default:
 		auto o = (n | tt::children)();
@@ -77,21 +76,40 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	}
 }
 
+/** @internal @copydoc sbf_parse_cache @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+std::map<std::pair<std::string, bool>, std::variant<BAs...>>& sbf_parse_cache() {
+	using node_t = node<BAs...>;
+	static std::map<std::pair<std::string, bool>, std::variant<BAs...>> cache;
+	static const bool registered = [] {
+		on_reset([] { cache.clear(); });
+		std::unique_lock lock(bintree<node_t>::mutex());
+		// Runs with the tree's mutex held: the handles it drops do not
+		// reach the tree.
+		bintree<node_t>::gc_callbacks.push_back(
+			[](const std::unordered_set<tref>&) { cache.clear(); });
+		return true;
+	}();
+	(void)registered;
+	return cache;
+}
+
 /** @internal @copydoc parse_sbf @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_sbf(
 	const std::string& src)
 {
-	bdd_init<Bool>(); // ensure BDD is initialized (inline-static initializer may be elided by LTO)
-	// A source reads differently in charvar and var mode.
-	static std::map<std::pair<size_t, bool>, std::variant<BAs...>> cache;
+	// The engine must be seeded before its first use; this is idempotent.
+	bdd_init<Bool>();
+	auto& cache = sbf_parse_cache<BAs...>();
 
 	result<typename node<BAs...>::constant_with_type> r;
 
-	// check source cache
-	auto sid = std::make_pair(dict(src), sbf_charvar);
-	if (auto cn = cache.find(sid); cn != cache.end())
+	// A source reads differently in charvar and var mode.
+	auto key = std::make_pair(src, sbf_charvar);
+	if (auto cn = cache.find(key); cn != cache.end())
 		return r.with_value(typename node<BAs...>::constant_with_type{
 			cn->second, sbf_type<node<BAs...>>() });
 	TAU_TRY(auto v, parse_with<sbf_parser>(src, sbf_parser::sbf, "sbf",
@@ -102,7 +120,7 @@ result<typename node<BAs...>::constant_with_type> parse_sbf(
 	if (bdd_node_table_exhausted)
 		return r.with_value(typed_pack_constant<sbf_ba, BAs...>(v));
 	return r.with_value(typename node<BAs...>::constant_with_type{
-		cache.emplace(sid, std::variant<BAs...>{ v }).first->second,
+		cache.emplace(std::move(key), std::variant<BAs...>{ v }).first->second,
 		sbf_type<node<BAs...>>() });
 }
 

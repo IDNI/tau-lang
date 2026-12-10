@@ -18,11 +18,13 @@
 #ifndef __IDNI__TAU__AIGER_EXPORT_H__
 #define __IDNI__TAU__AIGER_EXPORT_H__
 
+#include <charconv>
 #include <map>
 #include <regex>
 #include <set>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace idni::tau_lang {
@@ -198,7 +200,9 @@ result<std::string> bit_atom(tref atom, bits& b) {
 	return r.with_value(*f);
 }
 
-// The circuit with only the outputs named in `keep`, in their order.
+// The circuit with only the outputs named in `keep`, in their order. The
+// symbol table runs from the gates to the comment line `c`; every line after
+// that one is a comment.
 inline result<std::string> keep_outputs(const std::string& aag,
 	const std::set<std::string>& keep)
 {
@@ -215,22 +219,42 @@ inline result<std::string> keep_outputs(const std::string& aag,
 			{{label::value, truncate_for_message(header)}});
 	std::vector<std::string> lines;
 	for (std::string l; std::getline(in, l); ) lines.push_back(l);
-	if (lines.size() < ni + nl + no + na)
+	// each count first on its own, so that their sum cannot wrap
+	const size_t n = lines.size();
+	if (ni > n || nl > n || no > n || na > n || n < ni + nl + no + na)
 		return r.with_error(code::solver_error,
 			"the AIGER circuit of ltlsynt is truncated");
 	std::vector<std::string> outs(lines.begin() + (long)(ni + nl),
 		lines.begin() + (long)(ni + nl + no));
 	std::vector<std::string> names(no);
 	std::vector<std::string> symbols, rest;
+	bool comment = false;
 	for (size_t k = ni + nl + no + na; k < lines.size(); ++k) {
 		const std::string& l = lines[k];
-		size_t sp = l.find(' ');
-		if (!l.empty() && l[0] == 'o' && sp != std::string::npos) {
-			size_t idx = std::stoul(l.substr(1, sp - 1));
-			if (idx < no) names[idx] = l.substr(sp + 1);
-		} else if (!l.empty() && (l[0] == 'i' || l[0] == 'l'))
+		comment = comment || l == "c";
+		if (comment || l.empty()
+			|| (l[0] != 'i' && l[0] != 'l' && l[0] != 'o'))
+		{
+			rest.push_back(l);
+			continue;
+		}
+		if (l[0] != 'o') {
 			symbols.push_back(l);
-		else rest.push_back(l);
+			continue;
+		}
+		// `o<index> <name>`, the index one of the outputs
+		const size_t sp = l.find(' ');
+		const char* first = l.data() + 1;
+		const char* last = l.data()
+			+ (sp == std::string::npos ? l.size() : sp);
+		size_t idx = 0;
+		const auto [ptr, ec] = std::from_chars(first, last, idx);
+		if (sp == std::string::npos || ec != std::errc{} || ptr != last
+			|| idx >= no)
+			return r.with_error(code::solver_error,
+				"the AIGER circuit of ltlsynt has a malformed output symbol",
+				{{label::value, truncate_for_message(l)}});
+		names[idx] = l.substr(sp + 1);
 	}
 	std::vector<size_t> kept;
 	for (size_t k = 0; k < no; ++k) if (keep.contains(names[k])) kept.push_back(k);

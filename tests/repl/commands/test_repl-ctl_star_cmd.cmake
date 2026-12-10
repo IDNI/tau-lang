@@ -1,5 +1,5 @@
 #
-# IN-R1 / LA-N2 / IN-N13 regressions through the REPL (api-mediated path).
+# Regressions of the api-mediated path, through the REPL.
 #
 # Before the fix, normalize() rewrote every topmost non-always temporal
 # operator into `sometimes(first operand)`: binary operators lost their right
@@ -41,7 +41,7 @@ add_repl_test(ctl_star-valid_tautology_not_F
 	"fragment ctl_star. valid (A (always o1[t] = 1)) -> (A (F o1[t] = 1))"
 	"cannot be decided" NO_TRACE FAIL_REGEX "%1: F")
 
-# CTL* verdicts through the api path (IN-R7): A constrains its body.
+# CTL* verdicts through the api path: A constrains its body.
 # realizable decides realizability; sat of A χ agrees with sat of χ.
 add_repl_test(ctl_star-realizable_A_F_input
 	"fragment ctl_star. realizable A (F i1[t] = 1)" ": F" REQUIRES ltlsynt)
@@ -74,6 +74,12 @@ add_repl_test(ctl_star-sat_semneg_realizable_body
 # a past-free -ψ under a temporal operator is the same constant
 add_repl_test(ctl_star-sat_semneg_under_G
 	"fragment ctl_star. sat G (-(F i1[t] = 1))" ": T" REQUIRES ltlsynt)
+# an update -ψ whose ψ is realizable reduces to F: the run keeps its
+# specification and says why
+add_multiline_repl_test(ctl_star-semneg_update_reduces_to_f
+	"the update reduces to F; no update was performed"
+	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nF.\\n-(always o1[t]:sbf = 0).\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|below 0|Updated specification")
 add_repl_test(ctl_star-sat_always_A_output
 	"fragment ctl_star. sat always (A (o1[t] = 1))" ": T")
 # unsound placements are refused with a diagnostic, not answered
@@ -93,8 +99,8 @@ add_repl_test(fragment_gate-qelim_blocks_A_by_default
 # CTL*-bodied definition is already rejected at definition time, so that
 # gate is defense-in-depth with no black-box reproducer.)
 
-# IN-R3 / LA-M3: in the ctl_star fragment, `ltl` reduces A and reports an
-# undecided E, instead of printing "skeleton: 1" REALIZABLE (P3 / P10)
+# In the ctl_star fragment, `ltl` reduces A and reports an undecided E,
+# instead of printing "skeleton: 1" REALIZABLE.
 add_repl_test(ltl_cmd-ctl_star_A_F_output_reduced
 	"fragment ctl_star. ltl A (F o1[t] = 1)" "CTL\\* reduced to LTL" REQUIRES ltlsynt)
 add_repl_test(ltl_cmd-ctl_star_A_F_input_unrealizable
@@ -105,7 +111,7 @@ add_repl_test(ltl_cmd-ctl_star_e_over_past_not_realizable
 	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))"
 	"UNKNOWN" NO_TRACE FAIL_REGEX "skeleton: 1|^REALIZABLE")
 
-# IN-R4 / IN-RT7: a backend that fails (usage/internal error, exit 2) must
+# A backend that fails (usage/internal error, exit 2) must
 # produce a diagnostic and a live REPL, not a dead process; the second
 # command proves the REPL survived.
 add_raw_repl_test(ltl_cmd-backend_failure_is_unknown
@@ -130,18 +136,18 @@ add_raw_repl_test(ltl_cmd-no_spot_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
 	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
 
-# LA-8: a REALIZABLE line followed by a garbled HOA must not become a
-# REALIZABLE verdict with the oracle skipped (P4)
+# A REALIZABLE line followed by a garbled HOA must not become a REALIZABLE
+# verdict with the oracle skipped.
 add_raw_repl_test(sat-garbled_hoa_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"fragment ctl_star. sat E (F o1[t] = 1)\""
 	"UNKNOWN" FAIL_REGEX ": T|Aborted|core dumped")
 
-# SY-R4: exit 0 with no verdict line is UNKNOWN, not UNREALIZABLE
+# Exit 0 with no verdict line is UNKNOWN, not UNREALIZABLE.
 add_raw_repl_test(ltl_cmd-garbage_output_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
 	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
 
-# SY-R1: the Algorithm-D game path classifies backend failures too. The
+# The Algorithm-D game path classifies backend failures too. The
 # environment prefix keeps the case on bash rather than the ENVIRONMENT
 # property, so it registers through the raw helper; REQUIRES qlt carries the
 # pack gate the command text used to name by hand.

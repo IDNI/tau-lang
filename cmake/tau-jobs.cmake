@@ -20,6 +20,10 @@
 #   every job at its worst   H * TAU_HEAVY_JOB_MEMORY_MB + (J - H) * TAU_LIGHT_JOB_MEMORY_MB
 #   measured on 20-32 jobs   TAU_BUILD_PEAK_BASE_MB + J * TAU_BUILD_PEAK_JOB_MB  (clang: 12000 + 750 J)
 #
+# The second bound holds on the jobs it was measured on only: past
+# TAU_BUILD_PEAK_MAX_JOBS (32) the first one alone counts. It does not depend
+# on H, so where it is the lower one the heavy jobs are half the build jobs.
+#
 # The worst translation units take 7500 MiB with gcc and 2800 MiB with clang,
 # the light ones 2500 and 1500. With clang the peaks of different units do not
 # coincide, so with many jobs the second bound is the lower one. With gcc they
@@ -34,7 +38,8 @@
 # heavy took 2900 s, where 12 jobs with 3 heavy took 1130 s. The test
 # jobs are as many as fit at TAU_TEST_JOB_MEMORY_MB each, up to the cores the
 # jobs may use. A test that builds an artifact takes
-# TAU_COMPILE_TEST_MEMORY_MB and TAU_COMPILE_TEST_CORES of the logical cores:
+# TAU_COMPILE_TEST_MEMORY_MB and TAU_COMPILE_TEST_CORES of the cores the jobs
+# may use:
 # gcc's -flto=auto link runs on several (4, 3700 MiB: 4 and 8 at once took
 # 2.3 to 3 cores and 3.4 to 3.6 GB each), clang's on one (1, 1700 MiB). They
 # take at most half of the test jobs. The compiler is CMAKE_CXX_COMPILER_ID at configure; TAU_JOBS_COMPILER
@@ -49,12 +54,16 @@
 # A value given for any of the three (-D or the environment) is kept and the
 # others are computed around it; a build that fits nowhere gets one job, and
 # its heavy jobs one. Every input also reads the environment variable of its
-# name.
+# name. A -D that is not a positive number, -DTAU_BUILD_JOBS=0 among them,
+# asks for the computed count and ignores the environment.
 #
-# include()d after tau-shared-resolve, it computes TAU_HEAVY_JOBS_RESOLVED,
-# TAU_TEST_JOBS_RESOLVED and TAU_COMPILE_TEST_PROCESSORS from
-# TAU_BUILD_JOBS_RESOLVED. As a script it prints "<build> <heavy> <test>" for
-# scripts/preset.sh:
+# Both modes follow that rule. include()d right after tau-shared-resolve, it
+# sets TAU_BUILD_JOBS_RESOLVED by it, in place of the count tau-shared-resolve
+# computes, so the store producers and the heavy pool take the counts
+# ./dev preset prints, and it computes TAU_HEAVY_JOBS_RESOLVED,
+# TAU_TEST_JOBS_RESOLVED and TAU_COMPILE_TEST_PROCESSORS. TAU_BUILD_JOBS_REASON
+# says why when the build jobs were computed, and is empty when they were
+# given. As a script it prints "<build> <heavy> <test>" for scripts/preset.sh:
 #
 #   cmake [-DTAU_JOBS_PRESET=<preset>] [-DTAU_BUILD_JOBS=N] [-DTAU_HEAVY_JOBS=N] [-DTAU_TEST_JOBS=N] -P cmake/tau-jobs.cmake
 include_guard(GLOBAL)
@@ -102,35 +111,13 @@ function(_tau_jobs_vm_stat_mb text out)
 	set(${out} "${mb}" PARENT_SCOPE)
 endfunction()
 
-# Records every configure preset of <file> and of the files it includes as the
-# global property _tau_jobs_preset_<name>
-function(_tau_jobs_load_presets file)
-	file(READ "${file}" json)
-	get_filename_component(dir "${file}" DIRECTORY)
-	string(JSON n ERROR_VARIABLE err LENGTH "${json}" include)
-	if(NOT err AND n GREATER 0)
-		math(EXPR last "${n} - 1")
-		foreach(i RANGE ${last})
-			string(JSON inc GET "${json}" include ${i})
-			_tau_jobs_load_presets("${dir}/${inc}")
-		endforeach()
-	endif()
-	string(JSON n ERROR_VARIABLE err LENGTH "${json}" configurePresets)
-	if(NOT err AND n GREATER 0)
-		math(EXPR last "${n} - 1")
-		foreach(i RANGE ${last})
-			string(JSON p GET "${json}" configurePresets ${i})
-			string(JSON name GET "${p}" name)
-			set_property(GLOBAL PROPERTY _tau_jobs_preset_${name} "${p}")
-		endforeach()
-	endif()
-endfunction()
+include("${CMAKE_CURRENT_LIST_DIR}/tau-preset-info.cmake")
 
 # The C++ compiler configure preset <name> names, "" when none: its own
 # CMAKE_CXX_COMPILER or toolchain file, else that of its parents in order; a
 # wasm preset gives emcc
 function(_tau_jobs_preset_compiler name out)
-	get_property(p GLOBAL PROPERTY _tau_jobs_preset_${name})
+	get_property(p GLOBAL PROPERTY _tau_preset_${name})
 	set(id "")
 	if(p)
 		string(JSON id ERROR_VARIABLE err GET "${p}" cacheVariables CMAKE_CXX_COMPILER)
@@ -154,20 +141,14 @@ function(_tau_jobs_preset_compiler name out)
 		if(id STREQUAL "" AND NOT err AND wasm)
 			set(id emcc)
 		endif()
-		string(JSON n ERROR_VARIABLE err LENGTH "${p}" inherits)
-		if(id STREQUAL "" AND NOT err AND n GREATER 0)
-			math(EXPR last "${n} - 1")
-			foreach(i RANGE ${last})
-				string(JSON parent GET "${p}" inherits ${i})
+		if(id STREQUAL "")
+			_tau_preset_parents("${name}" parents)
+			foreach(parent IN LISTS parents)
 				_tau_jobs_preset_compiler("${parent}" id)
 				if(NOT id STREQUAL "")
 					break()
 				endif()
 			endforeach()
-		elseif(id STREQUAL "" AND NOT err)
-			# "inherits" is a single name
-			string(JSON parent GET "${p}" inherits)
-			_tau_jobs_preset_compiler("${parent}" id)
 		endif()
 	endif()
 	set(${out} "${id}" PARENT_SCOPE)
@@ -184,7 +165,7 @@ function(_tau_jobs_compiler out)
 			set(id "${CMAKE_CXX_COMPILER_ID}")
 		elseif(NOT preset STREQUAL "" AND EXISTS "${presets}")
 			# a preset's compiler wins over $CXX at its configure
-			_tau_jobs_load_presets("${presets}")
+			tau_presets_load()
 			_tau_jobs_preset_compiler("${preset}" id)
 			get_filename_component(id "${id}" NAME)
 		endif()
@@ -274,10 +255,11 @@ function(_tau_jobs_machine out_cores out_max out_mem out_budget)
 endfunction()
 
 # The peak MiB of <j> build jobs with <h> heavy ones, the lower of the two
-# bounds in the header; an empty <base_mb> leaves the second one out.
-function(_tau_jobs_peak j h heavy_mb light_mb base_mb job_mb out)
+# bounds in the header; an empty <base_mb>, or <j> past <max_j>, leaves the
+# second one out.
+function(_tau_jobs_peak j h heavy_mb light_mb base_mb job_mb max_j out)
 	math(EXPR worst "${h} * ${heavy_mb} + (${j} - ${h}) * ${light_mb}")
-	if(NOT "${base_mb}" STREQUAL "")
+	if(NOT "${base_mb}" STREQUAL "" AND NOT j GREATER max_j)
 		math(EXPR measured "${base_mb} + ${j} * ${job_mb}")
 		if(measured LESS worst)
 			set(worst ${measured})
@@ -310,6 +292,11 @@ function(tau_compute_jobs req_build req_heavy req_test out_build out_heavy out_t
 	if("${base_mb}" STREQUAL "" OR "${job_mb}" STREQUAL "")
 		set(base_mb "")
 	endif()
+	_tau_jobs_input(TAU_BUILD_PEAK_MAX_JOBS 32 line_max)
+	_tau_jobs_positive("${line_max}" line_max_ok)
+	if(NOT line_max_ok)
+		message(FATAL_ERROR "TAU_BUILD_PEAK_MAX_JOBS must be a positive number, not '${line_max}'")
+	endif()
 	_tau_jobs_input(TAU_TEST_JOB_MEMORY_MB 1000 test_mb)
 
 	_tau_jobs_positive("${req_build}" fixed_build)
@@ -335,7 +322,8 @@ function(tau_compute_jobs req_build req_heavy req_test out_build out_heavy out_t
 			if(h GREATER j)
 				set(h ${j})
 			endif()
-			_tau_jobs_peak(${j} ${h} ${heavy_mb} ${light_mb} "${base_mb}" "${job_mb}" need)
+			_tau_jobs_peak(${j} ${h} ${heavy_mb} ${light_mb} "${base_mb}" "${job_mb}"
+				${line_max} need)
 			if(NOT need GREATER budget)
 				set(best_j ${j})
 			endif()
@@ -355,7 +343,8 @@ function(tau_compute_jobs req_build req_heavy req_test out_build out_heavy out_t
 		math(EXPR h_hi "(${best_j} + 1) / 2")
 		set(best_h 0)
 		foreach(h RANGE 1 ${h_hi})
-			_tau_jobs_peak(${best_j} ${h} ${heavy_mb} ${light_mb} "${base_mb}" "${job_mb}" need)
+			_tau_jobs_peak(${best_j} ${h} ${heavy_mb} ${light_mb} "${base_mb}" "${job_mb}"
+				${line_max} need)
 			if(NOT need GREATER budget)
 				set(best_h ${h})
 			endif()
@@ -397,8 +386,8 @@ function(tau_compute_jobs req_build req_heavy req_test out_build out_heavy out_t
 endfunction()
 
 # tau_compute_compile_test_slots(<test_jobs> <out_slots> <out_processors>):
-# the artifact-building tests that fit at once in the logical cores and the
-# memory, at most half of <test_jobs> and at least 1, and the ctest slots (PROCESSORS)
+# the artifact-building tests that fit at once in the cores the jobs may use
+# and the memory, at most half of <test_jobs> and at least 1, and the ctest slots (PROCESSORS)
 # each must count as so that -j <test_jobs> runs no more of them.
 function(tau_compute_compile_test_slots test_jobs out_slots out_processors)
 	_tau_jobs_machine(cores max_jobs mem budget)
@@ -412,7 +401,7 @@ function(tau_compute_compile_test_slots test_jobs out_slots out_processors)
 	endif()
 	_tau_jobs_input(TAU_COMPILE_TEST_MEMORY_MB ${mb_default} compile_mb)
 	_tau_jobs_input(TAU_COMPILE_TEST_CORES ${cores_default} compile_cores)
-	math(EXPR slots "${cores} / ${compile_cores}")
+	math(EXPR slots "${max_jobs} / ${compile_cores}")
 	math(EXPR mem_slots "${budget} / ${compile_mb}")
 	if(mem_slots LESS slots)
 		set(slots ${mem_slots})
@@ -448,21 +437,31 @@ else()
 		"Heavy compiles that run at once under Ninja (empty: computed from the memory and TAU_BUILD_JOBS; 0: no limit)")
 	set(TAU_TEST_JOBS "" CACHE STRING
 		"Tests ctest runs at once (empty: computed from the memory and the cores)")
-	# the cache value, else the environment variable, as the script mode reads them
+	# the cache value, else the environment variable, as the script mode reads
+	# them; TAU_BUILD_JOBS is the cache entry of tau-shared-resolve.cmake
+	_tau_jobs_input(TAU_BUILD_JOBS "" _tau_build_req)
 	_tau_jobs_input(TAU_HEAVY_JOBS "" _tau_heavy_req)
 	_tau_jobs_input(TAU_TEST_JOBS "" _tau_test_req)
 	if(NOT _tau_heavy_req MATCHES "^[0-9]*$")
 		message(FATAL_ERROR "TAU_HEAVY_JOBS must be empty or a number, not '${_tau_heavy_req}'")
 	endif()
-	tau_compute_jobs("${TAU_BUILD_JOBS_RESOLVED}" "${_tau_heavy_req}" "${_tau_test_req}"
-		_tau_build_jobs TAU_HEAVY_JOBS_RESOLVED TAU_TEST_JOBS_RESOLVED _tau_jobs_reason)
+	tau_compute_jobs("${_tau_build_req}" "${_tau_heavy_req}" "${_tau_test_req}"
+		TAU_BUILD_JOBS_RESOLVED TAU_HEAVY_JOBS_RESOLVED TAU_TEST_JOBS_RESOLVED
+		_tau_jobs_reason)
+	_tau_jobs_positive("${_tau_build_req}" _tau_build_given)
+	if(_tau_build_given)
+		set(TAU_BUILD_JOBS_REASON "")
+	else()
+		set(TAU_BUILD_JOBS_REASON "${_tau_jobs_reason}")
+	endif()
 	tau_compute_compile_test_slots(${TAU_TEST_JOBS_RESOLVED}
 		TAU_COMPILE_TEST_SLOTS TAU_COMPILE_TEST_PROCESSORS)
 	message(STATUS "Jobs: build ${TAU_BUILD_JOBS_RESOLVED}, heavy ${TAU_HEAVY_JOBS_RESOLVED}, "
 		"test ${TAU_TEST_JOBS_RESOLVED}, compile tests ${TAU_COMPILE_TEST_SLOTS} at once "
 		"(${_tau_jobs_reason})")
-	unset(_tau_build_jobs)
+	unset(_tau_build_given)
 	unset(_tau_jobs_reason)
+	unset(_tau_build_req)
 	unset(_tau_heavy_req)
 	unset(_tau_test_req)
 endif()
