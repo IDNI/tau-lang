@@ -1732,6 +1732,25 @@ template <NodeType node>
 result<bool> api<node>::realizable(tref fm) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// The verdict joins the report the prefix left in r.
+		auto adopt = [&r](result<bool>&& verdict) -> result<bool> {
+			auto v = r.merge_take(std::move(verdict));
+			if (!v) return std::move(r);
+			return r.with_assert_check_value(*v);
+		};
+		// Every realizable verdict, whichever route below gives it, is
+		// checked on a run of the program `run` makes of the specification
+		// as written (checked_realizable_verdict), whose clauses are read
+		// as prepared: a violated clause, a run that stops before the
+		// horizon, or a program that cannot be built makes it an internal
+		// error, Tau contradicting itself. The run reads infinite traces,
+		// so a verdict over finite ones is not checked.
+		auto checked = [&, written = fm](result<bool>&& verdict)
+			-> result<bool>
+		{
+			return adopt(checked_realizable_verdict<node>(written, fm,
+				std::move(verdict)));
+		};
 		// a term of type tau is a program-set expression; any other term
 		// is no formula to decide (the shape check below says so)
 		if (fm && tau::get(fm).is(tau::bf)
@@ -1756,62 +1775,16 @@ result<bool> api<node>::realizable(tref fm) {
 		// the environment owns i1.
 		if (!atom_has_any_input<node>(fm) && !has_ctl_star_operators<node>(fm))
 			if (auto fast = ba_fast_path_sat<node>(fm); fast.has_value()) {
-				return r.with_assert_check_value(fast.value());
+				return checked(result<bool>(fast.value()));
 			}
 		// LT-7: the synthesis backend reports "no verdict" as a result<T>
 		// error, not an UNREALIZABLE answer; is_ltl_aba_realizable propagates
 		// it through r below, same as any other error.
 		TAU_TRY(tref target, realizability_target_of(fm));
-		ltl_verdict_was_split = false;
 		// the self-check plays the strategy of the verdict's data game
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
-		// The verdict joins the report the prefix left in r.
-		auto adopt = [&r](result<bool>&& verdict) -> result<bool> {
-			auto v = r.merge_take(std::move(verdict));
-			if (!v) return std::move(r);
-			return r.with_assert_check_value(*v);
-		};
-		// A realizable verdict of the LTL pipeline is checked on a run
-		// of the specification (ltl_self_check_finding): a violated
-		// clause, a run that stops before the horizon, or a program that
-		// cannot be built makes it an internal error, Tau contradicting
-		// itself. The run reads infinite traces, so a verdict over
-		// finite ones is not checked.
-		auto checked = [&](result<bool>&& verdict) -> result<bool> {
-			auto v = r.merge_take(std::move(verdict));
-			if (!v) return std::move(r);
-			if (*v && ltl_self_check_steps() && !ltl_finite_semantics()) {
-				// The scope closes before any return: a report leaving
-				// with r must hold no open scope.
-				auto sc = r.open("self-check");
-				// a verdict decided part by part is checked on a run
-				// of the parts: one game over the whole formula is
-				// what the split avoided
-				struct by_parts {
-					~by_parts() { ltl_run_by_parts = false; }
-				} restore;
-				ltl_run_by_parts = ltl_verdict_was_split;
-				auto found = r.merge_take(bounded_ltl_self_check<node>(
-					fm, ltl_self_check_steps()));
-				sc.close();
-				// a user limit met in the check: its own error
-				if (!found) return std::move(r);
-				// A finding is Tau contradicting itself: the program
-				// the verdict promises breaks the specification, stops
-				// before the horizon, or cannot be built. There is no
-				// verdict to give, and the user is asked to report it.
-				if (*found && (*found)->stopped)
-					return r.with_error(code::internal_error,
-						(*found)->contradiction());
-				if (*found)
-					return r.with_error(code::internal_error,
-						(*found)->contradiction(),
-						{{label::value, (*found)->text}});
-			}
-			return r.with_assert_check_value(*v);
-		};
 		// With no input stream the system chooses the whole trace, so a
 		// formula is realizable exactly when it is satisfiable. A verdict
 		// the LTL(ABA) pipeline does not give, as for a fixed step under
@@ -1848,13 +1821,13 @@ result<bool> api<node>::realizable(tref fm) {
 			return r.merge_take(std::move(s));
 		};
 		if (has_ctl_star_operators<node>(fm)) {
-			return adopt(is_ctl_star_realizable<node>(target, 0, true));
+			return checked(is_ctl_star_realizable<node>(target, 0, true));
 		} else if (realizability_has_game_operators<node>(fm)) {
 			// is_tau_formula_sat answers satisfiability, and
 			// realizable() needs realizability, so it asks the
 			// realizability procedure directly.
 			auto verdict = pipeline();
-			if (auto v = by_sat(verdict)) return r.with_assert_check_value(*v);
+			if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
 			return checked(closed(std::move(verdict)));
 		} else if (auto s = is_formula(fm) ? sat_prepared(fm) : result<bool>();
 			s.has_value() && !s.value()) {
@@ -1867,10 +1840,8 @@ result<bool> api<node>::realizable(tref fm) {
 		// is_ltl_aba_realizable can report a fragment it has no game
 		// construction for.
 		auto verdict = pipeline();
-		if (auto v = by_sat(verdict)) return r.with_assert_check_value(*v);
-		verdict = closed(std::move(verdict));
-		return realizability_has_game_operators<node>(target)
-			? checked(std::move(verdict)) : adopt(std::move(verdict));
+		if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
+		return checked(closed(std::move(verdict)));
 	});
 }
 
@@ -2082,6 +2053,9 @@ template <NodeType node>
 result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// the specification as written: the check runs the program `run`
+		// makes of it
+		const tref written = fm;
 		TAU_TRY(auto simplified, simplify_keeping_warm_ups(fm));
 		// A spec root (what get_spec yields; realizable and valid take it
 		// too) is unwrapped, its definitions applied, to its main formula.
@@ -2100,7 +2074,30 @@ result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 		if (!fm || !is_formula(fm)) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
-		TAU_TRY(bool v, sat_prepared(fm));
+		// A satisfiable specification is one that can be executed whatever
+		// the inputs (README "Satisfiability"): its realizability. A T is
+		// checked as realizable checks it, on the program `run` makes,
+		// which plays the strategy of the verdict's data game.
+		std::optional<data_game_reuse_scope<node>> reuse;
+		if (ltl_self_check_steps() && !ltl_finite_semantics())
+			reuse.emplace();
+		auto verdict = sat_prepared(fm);
+		// sat reads a free variable as an uninterpreted constant, which
+		// `run` refuses (spec_free_variables): there is no program of
+		// `run` to check a T on, so the T stands unchecked, and a warning
+		// says so.
+		if (verdict.has_value() && verdict.value() && ltl_self_check_steps()
+			&& !ltl_finite_semantics()
+			&& !spec_free_variables<node>(written).empty())
+		{
+			TAU_TRY(bool v, std::move(verdict));
+			r.warning("this T is not checked on a run of its program "
+				"(self-check): run refuses a specification with a free "
+				"variable");
+			return r.with_assert_check_value(v);
+		}
+		TAU_TRY(bool v, checked_realizable_verdict<node>(written, fm,
+			std::move(verdict)));
 		return r.with_assert_check_value(v);
 	});
 }
