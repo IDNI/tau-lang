@@ -1269,7 +1269,11 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 	});
 }
 
-// A normal form of @p expr: simplified, its definitions applied, then
+template <NodeType node>
+tref join_registered_definitions(tref fm);
+
+// A normal form of @p expr: simplified with the registered definitions it
+// calls (join_registered_definitions), its definitions applied, then
 // @p on_wff for a formula and @p on_bf for a term; @p name names the form
 // in the error a null result gives.
 template <NodeType node, typename W, typename B>
@@ -1278,7 +1282,8 @@ result<tref> normal_form(tref expr, W&& on_wff, B&& on_bf,
 {
 	using tau = tree<node>;
 	result<tref> r;
-	TAU_TRY(tref simplified, api<node>::simplify(expr));
+	TAU_TRY(tref simplified, api<node>::simplify(
+		join_registered_definitions<node>(expr)));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
 	tref n = nullptr;
 	switch (tau::get(a).get_type()) {
@@ -1300,7 +1305,8 @@ result<tref> api<node>::boole_normal_form(tref expr) {
 	return with_budget<node>([&] {
 		// Simplify, apply all registered definitions, then compute BNF
 		result<tref> r;
-		TAU_TRY(auto simplified, simplify(expr));
+		TAU_TRY(auto simplified, simplify(
+			join_registered_definitions<node>(expr)));
 		TAU_TRY(auto applied, apply_all_defs(simplified));
 		TAU_TRY(tref b, tau_lang::boole_normal_form<node>(
 			eliminate_functional_quantifiers<node>(applied)));
@@ -1457,7 +1463,7 @@ result<tref> api<node>::normalize_formula(tref fm) {
 		LOG_DEBUG << "Definitions in use: "
 			<< LOG_VAL(definitions<node>::instance().get_sym_defs());
 
-		TAU_TRY(fm, simplify(fm));
+		TAU_TRY(fm, simplify(join_registered_definitions<node>(fm)));
 		TAU_TRY(auto nso_rr, get_nso_rr(fm));
 		if (!nso_rr.main || tau::get(nso_rr.main).is(tau::bf)) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -2330,7 +2336,8 @@ result<bool> api<node>::valid_spec(tref fm) {
 // Solving
 // ------------------------------------------------------------
 
-// The argument of solve and lgrs: a formula, simplified, with its
+// The argument of solve and lgrs: a formula, simplified with the
+// registered definitions it calls (join_registered_definitions), with its
 // definitions applied and no temporal quantifier.
 template <NodeType node>
 result<tref> formula_to_solve(tref fm) {
@@ -2340,7 +2347,8 @@ result<tref> formula_to_solve(tref fm) {
 	if (!fm || !tau::get(fm).is(tau::wff))
 		return r.with_assert_check_error(code::invalid_argument,
 			"Invalid formula");
-	TAU_TRY(tref simplified, api<node>::simplify(fm));
+	TAU_TRY(tref simplified, api<node>::simplify(
+		join_registered_definitions<node>(fm)));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
 	if (tau::get(a).find_top(is_temporal_quantifier<node>))
 		return r.with_assert_check_error(code::invalid_argument,
