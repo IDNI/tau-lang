@@ -2205,6 +2205,19 @@ static tref input_before_start(size_t tid, bool order) {
 	return zero ? zero : build_bf_f_type<node>(tid);
 }
 
+// The value an output stream of type `tid` takes at a step whose move leaves
+// it free (the solution of the move's constraint gives it none, or the play
+// is at a sink): 0, which for a type whose values are the points of an
+// order (qlt) is its zero constant. The typed 0 is no point there:
+// `o1[t]:qlt != 0` folds to T and is no part of the constraint, so nothing
+// else keeps the output off it.
+template <NodeType node>
+static tref free_output_value(size_t tid) {
+	tref zero = pack_type_is_non_aba_omcat<node>(tid)
+		? pack_zero_constant<node>(tid) : nullptr;
+	return zero ? zero : build_bf_f_type<node>(tid);
+}
+
 // ── A strategy of the data game ──────────────────────────────────────────────
 //
 // data_game_solver's moves, played one step at a time. The memory is the
@@ -2375,8 +2388,16 @@ struct data_game_strategy {
 			at = *next;
 		}
 		values out;
-		// a sink: the play is decided and no output matters
-		if (v[at].picks != 1) return r.with_value(std::move(out));
+		// a sink: the play is decided and every value keeps it won, so
+		// each output takes the value of an output a move leaves free
+		if (v[at].picks != 1) {
+			for (size_t s = 0; s < streams.size(); ++s)
+				if (!streams[s].input) out.emplace(
+					build_out_var_at_n<node>(streams[s].name, t,
+						streams[s].tid),
+					free_output_value<node>(streams[s].tid));
+			return r.with_value(std::move(out));
+		}
 		TAU_TRY(tref c, constraint(at, w, t));
 		TAU_TRY(auto sol, solve(c, t));
 		if (!sol) return r.with_error(code::internal_error,
@@ -2387,7 +2408,7 @@ struct data_game_strategy {
 				streams[s].tid);
 			auto it = sol->find(key);
 			tref x = it != sol->end() ? it->second
-				: build_bf_f_type<node>(streams[s].tid);
+				: free_output_value<node>(streams[s].tid);
 			out.emplace(key, x);
 			w[s][0] = x;
 		}
@@ -2494,8 +2515,8 @@ protected:
 			}
 			if (!holds) continue;
 			values out;
+			trefs parts;
 			if (!e.out.empty()) {
-				trefs parts;
 				for (size_t a : e.out) {
 					tref g = ground(view->atoms[a].first);
 					if (!g) return r.with_error(code::internal_error,
@@ -2508,13 +2529,32 @@ protected:
 					"the data game strategy has no outputs in its move");
 				out = std::move(*sol);
 			}
+			bool filled = false;
 			for (size_t s = 0; s < streams.size(); ++s)
 				if (!streams[s].input) {
 					tref key = build_out_var_at_n<node>(streams[s].name, t,
 						streams[s].tid);
-					if (!out.contains(key)) out.emplace(key,
-						build_bf_f_type<node>(streams[s].tid));
+					if (!out.contains(key)) {
+						out.emplace(key,
+							free_output_value<node>(streams[s].tid));
+						filled = true;
+					}
 				}
+			// the value an output the solution leaves free takes must
+			// keep the atoms of the move, as the solved values do
+			if (filled && !parts.empty()) {
+				auto n = normalize_non_temp<node>(rewriter::replace<node>(
+					tau::build_wff_and(parts), out));
+				const bool kept = n.has_value() && n.value()
+					&& tau::get(n.value()).equals_T();
+				if (!kept) {
+					r.merge(std::move(n));
+					return r.with_error(code::internal_error,
+						"the data game strategy gives an output its "
+						"move leaves free a value the move excludes");
+				}
+				r.append(std::move(n).report());
+			}
 			state_ = e.dst;
 			return r.with_value(std::move(out));
 		}
