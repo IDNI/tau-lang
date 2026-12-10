@@ -24,6 +24,7 @@
 
 #include "backends/bdds/var_dict.h"
 #include "boolean_algebras/bool_ba.h"
+#include "global_limits.h"
 
 namespace idni::tau_lang {
 
@@ -548,6 +549,12 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// interned; v travels in the returned reference's shift field.
 	static bdd_ref add(uint_t v, bdd_ref h, bdd_ref l) {
 		if (h == l) return h;
+		// the limits of the command, checked before any table changes; a
+		// limit ends the operation, and the memos keep only finished ones
+		poll_limits();
+		static const bool counted =
+			(add_memory_accountant(&table_bytes), true);
+		(void)counted;
 		if (shift_full(v)) return F;
 #ifdef DEBUG
 		if (!leaf(l)) assert(var_cmp(v, get_node(l).v));
@@ -567,9 +574,18 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (auto it = Mn.find(n); it != Mn.end())
 			return bdd_ref(in, out, v, it->second);
 		if (table_full()) return F;
+		// store puts the node in V first: a failed allocation leaves no
+		// handle to a node that is not there
 		const size_t id = store(n);
 		Mn.emplace(n, id);
 		return bdd_ref(in, out, v, id);
+	}
+
+	// The bytes of the node table, its handles and the memos, as the
+	// memory limit accounts them (global_limits.h).
+	static uint64_t table_bytes() {
+		return uint64_t{ V.size() } * (sizeof(V[0]) + 48)
+			+ (uint64_t{ and_memo.size() } + all_memo.size()) * 64;
 	}
 
 	// Intern the leaf constant b and return its reference; false and

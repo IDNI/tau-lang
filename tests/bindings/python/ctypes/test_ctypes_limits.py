@@ -42,10 +42,13 @@ def test_other_limits_round_trip():
 	tau.set_gc_growth_factor(2.0)
 	assert tau.get_gc_growth_factor() == 2.0
 	tau.set_gc_growth_factor(1.5)
-	tau.set_ltl_timeout_sec(30)
-	assert tau.get_ltl_timeout_sec() == 30
-	tau.set_ltl_timeout_sec(-1)
-	assert tau.get_ltl_timeout_sec() == 60
+	for name in ("time_limit", "memory_limit"):
+		assert tau.get_limit(name) == 0
+		tau.set_limit(name, 30)
+		assert tau.get_limit(name) == 30
+		tau.set_limit(name, 0)
+		assert tau.get_limit(name) == 0
+	assert not hasattr(tau, "set_ltl_timeout_sec")
 	tau.set_ltl_algorithm("B")
 	assert tau.get_ltl_algorithm() == "B"
 	tau.set_ltl_algorithm("")

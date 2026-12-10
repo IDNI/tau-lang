@@ -238,11 +238,19 @@ add_repl_test(cli-max_revision_alts_flag
 	"get max-revision-alts" "max-revision-alts: *4" NO_TRACE
 	FLAGS --max-revision-alts 4)
 
-# -K is --ba-component-factoring alone; the closed-regions timeout has no
-# short form.
+# -K is --ba-component-factoring alone: the help shows it once.
 add_raw_repl_test(cli-help_short_k_is_ba_component_factoring
-	"${TAU_RUN} --help"
-	"--ba-component-factoring\t-K" FAIL_REGEX "--ltl-closed-regions-timeout\t-K")
+	"${TAU_RUN} --help" "--ba-component-factoring\t-K\t")
+add_raw_repl_test(cli-help_short_k_once
+	"echo \"count=$(${TAU_RUN} --help | grep -c \"\t-K\t\")\""
+	"count=1\n" NO_FAIL_REGEX)
+# -T was the short form of the ltl-timeout, which is gone: no option has it,
+# and the command line refuses it.
+add_raw_repl_test(cli-help_no_short_t
+	"${TAU_RUN} --help" "--time-limit" FAIL_REGEX "\t-T\t")
+add_raw_repl_test(cli-short_t_is_unknown
+	"out=$(${TAU_RUN} -T 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+	"exit=[1-9][0-9]* .*Unknown option" NO_FAIL_REGEX)
 
 # --help lists the new options.
 add_raw_repl_test(cli-help_lists_limit_options
@@ -283,9 +291,8 @@ set(TAU_CLI_LIMIT_ROWS
 	"max_constant_size|max-constant-size|u|300|max-constant-size|300"
 	"tref_budget|tref-budget|y|4096|tref-budget|4096"
 	"tref_budget_soft|tref-budget-soft|C|50|tref-budget-soft|50"
-	"ltl_data_game_max_nodes|ltl-data-game-max-nodes||4096|ltl-data-game-max-nodes|4096"
-	"ltl_data_game_max_memo|ltl-data-game-max-memo||4096|ltl-data-game-max-memo|4096"
-	"ltl_data_game_max_combinations|ltl-data-game-max-combinations||77|ltl-data-game-max-combinations|77"
+	"time_limit|time-limit||30|time-limit|30"
+	"memory_limit|memory-limit||4096|memory-limit|4096"
 	"ltl_max_observations|ltl-max-observations||5|ltl-max-observations|5"
 	"ltl_data_fixpoint_rounds|ltl-data-fixpoint-rounds||5|ltl-data-fixpoint-rounds|5"
 	"ltl_self_check_steps|ltl-self-check-steps||5|ltl-self-check-steps|5"

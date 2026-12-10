@@ -539,16 +539,6 @@ extern "C" double tau_lang_get_gc_growth_factor(void) {
 	return tau_api::get_gc_growth_factor();
 }
 
-extern "C" void tau_lang_set_ltl_timeout_sec(int64_t seconds) {
-	engine_lock lock;
-	tau_api::set_ltl_timeout_sec(static_cast<long>(seconds));
-}
-
-extern "C" int64_t tau_lang_get_ltl_timeout_sec(void) {
-	engine_lock lock;
-	return static_cast<int64_t>(tau_api::get_ltl_timeout_sec());
-}
-
 extern "C" void tau_lang_set_ltl_algorithm(const char* algorithm) {
 	engine_lock lock;
 	tau_api::set_ltl_algorithm(algorithm ? algorithm : "");

@@ -34,6 +34,7 @@ function check(cond, label) {
 // The count setters and the value each is restored to afterwards: the
 // shipped default, or 0 (unlimited / off) where that is the default.
 const COUNT_SETTERS = {
+	set_time_limit: 0, set_memory_limit: 0,
 	set_block_max_splits: 0, set_block_max_rounds: 0, set_cqe_max_clauses: 0,
 	set_lgrs_max_vars: 8, set_block_squeeze_cap: 0, set_max_fixpoint_steps: 500,
 	set_max_flag_search_steps: 500, set_max_def_passes: 0,
@@ -60,15 +61,13 @@ const FLAG_SETTERS = {
 // played on ltlsynt's game. This build has no process model, so ltlsynt
 // never runs and these are not bound.
 const NOT_BOUND = [
-	'set_ltl_timeout_sec', 'set_ltl_algorithm', 'set_ltl_hoa_max_states',
+	'set_ltl_algorithm', 'set_ltl_hoa_max_states',
 	'set_ltl_ctl_star_tableau_max_states', 'set_ltl_data_fixpoint_rounds',
 	'set_ltl_self_check_steps', 'set_ltl_strategy_max_states',
 	'set_ltl_fixed_step_split_max_bits', 'set_ltl_max_game_aps',
 	'set_ltl_compositional', 'set_ltl_minimize_strategy',
 	'set_ltl_verify_strategy',
 	'set_ltl_guard_max_cubes', 'set_ltl_window_max_paths',
-	'set_ltl_closed_regions_timeout', 'set_ltl_data_game_max_nodes',
-	'set_ltl_data_game_max_memo', 'set_ltl_data_game_max_combinations',
 	'set_ltl_max_observations', 'set_ltl_mealy_max_states',
 	'set_ltl_mealy_max_edges',
 	'set_compile_max_table_edges',

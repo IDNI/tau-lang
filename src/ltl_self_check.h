@@ -18,9 +18,6 @@
 #include <random>
 #include <string>
 
-#include "bounded_call.h"
-#include "ltl_aba_limits.h"
-
 namespace idni::tau_lang {
 
 namespace self_check_detail {
@@ -383,47 +380,6 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 				+ truncate_for_message(TAU_TO_STR(c)));
 	}
 	return r.with_value(std::nullopt);
-}
-
-/**
- * @brief ltl_self_check bounded by `ltl-timeout`: the run goes to a child
- * process (run_bounded), and only a violation the child found, or a child
- * that failed, is run again in this process for its report. A check that
- * does not finish in time checks nothing: a warning says so and the verdict
- * stands.
- */
-template <NodeType node>
-result<std::optional<std::string>> bounded_ltl_self_check(tref fm,
-	size_t steps)
-{
-	const int seconds = ltl_timeout_sec();
-	if (seconds <= 0 || !bounded_calls_available())
-		return ltl_self_check<node>(fm, steps);
-	// The answer byte: bit 0 for a violation or a failed check, the rest
-	// the count of data games the run reused, which the report keeps.
-	auto outcome = run_bounded([&]() -> uint8_t {
-		auto checked = ltl_self_check<node>(fm, steps);
-		if (!checked.has_value() || checked.value()) return 1;
-		size_t reused = 0;
-		for (const auto& n : checked.report().nodes())
-			if (n.tag == code::info_count && checked.report().str(n.key)
-				== "data_games_reused")
-					reused += static_cast<size_t>(n.value);
-		return static_cast<uint8_t>(std::min<size_t>(reused, 127) << 1);
-	}, static_cast<uint64_t>(seconds) * 1000);
-	result<std::optional<std::string>> r;
-	if (outcome.status == bounded_outcome::done && !(outcome.value & 1)) {
-		if (const size_t reused = outcome.value >> 1)
-			r.report().count("data_games_reused", reused);
-		return r.with_value(std::nullopt);
-	}
-	if (outcome.status == bounded_outcome::timed_out) {
-		r.warning("the self-check of the verdict did not finish within "
-			"ltl-timeout; the verdict is not checked",
-			{{label::timeout, static_cast<size_t>(seconds)}});
-		return r.with_value(std::nullopt);
-	}
-	return ltl_self_check<node>(fm, steps);
 }
 
 } // namespace idni::tau_lang
