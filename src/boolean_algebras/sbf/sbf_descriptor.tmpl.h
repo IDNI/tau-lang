@@ -78,8 +78,7 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 	/** @brief The sbf constant holding @p value (0 or 1), wrapped as a bf constant; nullptr for any other value. */
 	static tref value_constant(size_t, size_t value) {
 		if (value > 1) return nullptr;
-		return bf_constant(value ? bdd_handle<Bool>::htrue
-		                         : bdd_handle<Bool>::hfalse);
+		return bf_constant(value ? sbf_one() : sbf_zero());
 	}
 
 	/// @p x unchanged: a BDD is already in normal form.
