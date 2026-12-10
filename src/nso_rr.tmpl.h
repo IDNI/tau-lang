@@ -188,10 +188,8 @@ struct fixed_point_transformer {
 				return nullptr;
 			}
 			auto typ = t.get_type();
-			// well-foundedness needs the full reachable definition
-			// set, so `defs` stays unfiltered here -- only the
-			// type-mismatch check inside narrows to this call's
-			// own signature, via call_sig.
+			// calculate_fixed_point narrows `defs` to the rules
+			// this call reaches, via call_sig.
 			auto fp = outcome.merge_take(calculate_fixed_point<node>(
 				defs, n, typ, offset_arity,
 				get_fallback(typ, ref), fpopt.value()));
