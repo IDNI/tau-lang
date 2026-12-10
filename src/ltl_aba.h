@@ -249,6 +249,10 @@ struct past_temporal_tester {
 	/// An operand holds a future operator, so the value at a step depends
 	/// on inputs not given yet.
 	bool        reads_future = false;
+	/// How the formula reads the operator's value after the negations above
+	/// it: 1 only as it is, -1 only negated, 0 both ways (inside an operand
+	/// of `<->` or `^`, or a condition).
+	int         polarity = 0;
 };
 
 /**
@@ -273,12 +277,21 @@ ltl_skeleton_with_testers(
 
 /**
  * @brief Append DFA tester constraints to the skeleton string.
+ *
+ * A tester that reads the future and that the formula reads in one polarity
+ * only is bounded from the side that polarity needs, unless @p exact: its
+ * state stays at or above the operator's value where the formula reads it
+ * negated, and at or below where it reads it as it is. The formula then
+ * holds whenever it holds with the state's value, and a system that sets
+ * the state never has to predict an input the formula does not need.
  * @param skeleton Skeleton string to extend in place.
  * @param testers Testers returned by `ltl_skeleton_with_testers`.
+ * @param exact Every state equals its operator's value, as the definition
+ * that the environment's states meet.
  */
 void append_tester_constraints(
     std::string& skeleton,
-    const std::vector<past_temporal_tester>& testers);
+    const std::vector<past_temporal_tester>& testers, bool exact = false);
 
 // ── Input / output classification ────────────────────────────────────────────
 
