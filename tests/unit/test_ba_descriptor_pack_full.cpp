@@ -158,6 +158,7 @@ TEST_SUITE("capability concepts name what each descriptor declares") {
 		static_assert(!ba_has_codegen_constant_expr<N, hsb>);
 		static_assert(ba_has_literal_incomplete<N, bv> && ba_has_literal_incomplete<N, sbf_ba>);
 		static_assert(ba_has_literal_incomplete<N, qint> && ba_has_literal_incomplete<N, hsb>);
+		static_assert(ba_has_literal_incomplete<N, qlt> && ba_has_literal_incomplete<N, nlang_ba>);
 		static_assert(!ba_has_literal_incomplete<N, tau_t>);
 		static_assert(ba_has_print_constant<N, bv> && !ba_has_print_constant<N, sbf_ba>);
 		static_assert(ba_has_constant_size<N, tau_t> && !ba_has_constant_size<N, bv>);

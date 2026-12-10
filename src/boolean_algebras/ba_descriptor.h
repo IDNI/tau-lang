@@ -162,6 +162,14 @@ concept ba_has_widen_arithmetic = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::widen_arithmetic(f) }
 			-> std::same_as<result<tref>>; };
 
+/// @brief @p BA caps the parameter of its types: `max_width()`, the largest
+/// width `overflow off` may give a term of a type of @p BA.
+template <typename Node, typename BA>
+concept ba_has_max_width = ba_has_descriptor_v<Node, BA>
+	&& requires() {
+		{ ba_descriptor<BA, Node>::max_width() }
+			-> std::convertible_to<size_t>; };
+
 /// @brief @p BA reports whether its widening is on: `widening_state()`.
 template <typename Node, typename BA>
 concept ba_has_widening_state = ba_has_descriptor_v<Node, BA>
@@ -322,6 +330,16 @@ concept ba_has_bool_carrier_type = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::bool_carrier_type() }
 			-> std::convertible_to<tref>; };
 
+/// The points of a dense order that stand for all of its points in a
+/// formula over its constants: dense_order_candidates gives one point of
+/// each cell the endpoints of the constants of the formula cut the order
+/// into, simplest first; nullopt when it cannot list them.
+template <typename Node, typename BA>
+concept ba_has_dense_order_candidates = ba_has_descriptor_v<Node, BA>
+	&& requires(size_t t, tref f) {
+		{ ba_descriptor<BA, Node>::dense_order_candidates(t, f) }
+			-> std::convertible_to<std::optional<std::vector<tref>>>; };
+
 /// @brief @p BA decides a quantifier over its own theory for every value of
 /// the other variables, nullopt when that depends on them:
 /// `omcat_qe(var, body)`, body a conjunction under `ex var` or a
@@ -374,6 +392,40 @@ concept ba_has_literal_incomplete = ba_has_descriptor_v<Node, BA>
 	&& requires(const std::string& s) {
 		{ ba_descriptor<BA, Node>::literal_incomplete(s) }
 			-> std::convertible_to<bool>; };
+
+/**
+ * @brief `true` when the value of a constant of @p BA can depend on the
+ * uninterpreted constants it reads: `zero_condition(x)` gives the formula
+ * over them under which @p x is zero, nullopt when @p x reads none, or the
+ * error of a condition it cannot give.
+ *
+ * Optional capability: an uninterpreted constant is one symbol of the
+ * signature, so a constant reading it is zero or not according to its value,
+ * and core puts that condition in place of `{x} = 0` instead of deciding the
+ * constant with the value chosen afresh. Probed at the point of use; absent
+ * means no constant of @p BA reads one.
+ */
+template <typename Node, typename BA>
+concept ba_has_zero_condition = ba_has_descriptor_v<Node, BA>
+	&& requires(const BA& x) {
+		{ ba_descriptor<BA, Node>::zero_condition(x) }
+			-> std::same_as<result<std::optional<tref>>>; };
+
+/**
+ * @brief `true` when a constant of @p BA can be 0 or 1 according to the
+ * values of the uninterpreted constants it reads: `one_condition(x)` gives
+ * the formula over them under which @p x is 1 when @p x is 0 otherwise,
+ * nullopt for any other constant.
+ *
+ * Optional capability: core rewrites a comparison that reads such a
+ * constant into the case split on that condition, which the formula around
+ * the comparison then reads. Probed at the point of use.
+ */
+template <typename Node, typename BA>
+concept ba_has_one_condition = ba_has_descriptor_v<Node, BA>
+	&& requires(const BA& x) {
+		{ ba_descriptor<BA, Node>::one_condition(x) }
+			-> std::same_as<result<std::optional<tref>>>; };
 
 /// @brief @p BA renders a constant for Tau when its own `operator<<` does not:
 /// `print_constant(os, x)`; probed at the point of use.

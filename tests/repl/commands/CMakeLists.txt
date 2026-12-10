@@ -15,18 +15,25 @@ include(test_repl-get_set_extended_cmd.cmake)
 include(test_repl-set_cmd.cmake)
 include(test_repl-ba_options.cmake)
 include(test_repl-fragment_cmd.cmake)
+include(test_repl-overflow_cmd.cmake)
 include(test_repl-ctl_star_cmd.cmake)
 include(test_repl-ltl_decisions_cmd.cmake)
 include(test_repl-ltl_execution_cmd.cmake)
 include(test_repl-ltl_env.cmake)
 include(test_repl-limit_env.cmake)
 include(test_repl-realizable_bv1.cmake)
+include(test_repl-sat_fixed_future_input.cmake)
 include(test_repl-ltl_temporal_semantics.cmake)
+include(test_repl-ltl_finite_fixed_step_guard.cmake)
 include(test_repl-ltl_routing_verdicts.cmake)
+include(test_repl-ltl_once_rewrite_clause_start.cmake)
 include(test_repl-sometimes_engines_agree.cmake)
+include(test_repl-sat_lookback_inputs.cmake)
 include(test_repl-ltl_features.cmake)
 include(test_repl-ltl_strategy_size.cmake)
 include(test_repl-ltl_finite.cmake)
+include(test_repl-ltl_finite_fixed_read.cmake)
+include(test_repl-ltl_finite_strong_reads.cmake)
 include(test_repl-temporal_commands.cmake)
 include(test_repl-ba_operator_matrix.cmake)
 include(test_repl-constant_errors.cmake)
@@ -34,20 +41,27 @@ include(test_repl-qlt_union_after_top.cmake)
 include(test_repl-qlt_named_points.cmake)
 include(test_repl-ltl_operator_interplay.cmake)
 include(test_repl-ltl_sweep.cmake)
+include(test_repl-early_time.cmake)
 include(test_repl-entry_parity.cmake)
 include(test_repl-ltl_compositional.cmake)
 include(test_repl-ltl_operator_matrix.cmake)
 include(test_repl-ltl_trivial_formulas.cmake)
 include(test_repl-ltl_refinement.cmake)
+include(test_repl-ltl_finite_past_over_future.cmake)
 include(test_repl-ltl_data_game.cmake)
+include(test_repl-self_check_files.cmake)
 include(test_repl-program_set.cmake)
+include(test_repl-program_set_note_table.cmake)
 include(test_repl-ltl_normalization.cmake)
+include(test_repl-negated_temporal_disjunction.cmake)
 include(test_repl-solver_paths.cmake)
 include(test_repl-interpreter_paths.cmake)
 include(test_repl-pwr_operator_matrix.cmake)
 include(test_repl-evaluator_paths.cmake)
 include(test_repl-ba_paths.cmake)
+include(test_repl-print_constant_types.cmake)
 include(test_repl-tlsf_import.cmake)
+include(test_repl-implicit_always_warning.cmake)
 include(test_repl-misc_cmd.cmake)
 include(test_repl-error_quits.cmake)
 include(test_repl-hsb_literals.cmake)
@@ -57,6 +71,7 @@ endif()
 # after codegen_cli: its undecided cases reuse the slow_game stub built there
 include(test_repl-ltl_command_matrix.cmake)
 include(test_repl-ba_constants_cmd.cmake)
+include(test_repl-print_cast_complement.cmake)
 # enable_disable_cmd.cmake supersedes main's separate enable_cmd/disable_cmd
 # files: it covers every option they did (and more) under the same test names,
 # so including all three would collide on duplicate ctest names.
@@ -69,12 +84,17 @@ include(test_repl-overflow_warnings.cmake)
 
 include(test_repl-valid_cmd.cmake)
 include(test_repl-sat_cmd.cmake)
+include(test_repl-print_operator_letters.cmake)
 include(test_repl-always_split_pairs.cmake)
 include(test_repl-temporal_word_synonyms.cmake)
 include(test_repl-temporal_operators.cmake)
+include(test_repl-path_simplification_under_temporal.cmake)
 include(test_repl-unsat_cmd.cmake)
+include(test_repl-print_binder_names.cmake)
 include(test_repl-realizable_cmd.cmake)
+include(test_repl-constant_solve.cmake)
 include(test_repl-unrealizable_cmd.cmake)
+include(test_repl-spec_free_variable.cmake)
 # AP-35: solver_cmd.cmake (not solve_cmd.cmake -- no such file ever existed,
 # which is why the commented-out include below never worked) already
 # covers the `solve` command's happy path with a bitvector/cvc5 equation.
@@ -83,6 +103,7 @@ include(test_repl-unrealizable_cmd.cmake)
 # ba_type_id" inside print_solver_cmd_solution; solve_cmd was passing it a
 # grammar nonterminal instead of a BA type id. Fixed, and covered here.
 include(test_repl-solver_cmd.cmake)
+include(test_repl-sbf_splitter_names.cmake)
 # issue-60: `lgrs` used to abort on every equation tried (bf, bv, with/without
 # cvc5) -- an assertion failure in tree<node>::child_tree, hit inside
 # api<node>::lgrs(tref), which indexed the wff rather than the bf_eq when
@@ -90,31 +111,48 @@ include(test_repl-solver_cmd.cmake)
 # BA-type-id defect. Both fixed; see also the "lgrs" test in
 # tests/api/test_api-tref_api.cpp for the API-level view.
 include(test_repl-lgrs_cmd.cmake)
+include(test_repl-lgrs_trivial_equation.cmake)
+include(test_repl-lgrs_bound_variables.cmake)
 include(test_repl-normalize_cmd.cmake)
+include(test_repl-quantifier_under_temporal.cmake)
 include(test_repl-qelim_cmd.cmake)
 # subformula selection commands
 include(test_repl-subformulas_cmd.cmake)
+include(test_repl-print_cast_operand.cmake)
 include(test_repl-select_cmd.cmake)
+include(test_repl-select_history.cmake)
+include(test_repl-count_range.cmake)
 include(test_repl-functional_quantifiers.cmake)
+include(test_repl-print_binder_types.cmake)
 include(test_repl-run_cmd.cmake)
 include(test_repl-run_cmd-crash_regression.cmake)
+include(test_repl-run_cmd-tau_values.cmake)
 include(test_repl-load_growth.cmake)
 include(test_repl-output_prefer.cmake)
 
 # substitution and instantiation commands
 include(test_repl-instantiation_cmd.cmake)
 include(test_repl-substitution_cmd.cmake)
+include(test_repl-subst_capture.cmake)
 
 # normal form commands
 include(test_repl-cnf_cmd.cmake)
+include(test_repl-print_products.cmake)
 include(test_repl-dnf_cmd.cmake)
 include(test_repl-nnf_cmd.cmake)
+include(test_repl-print_grouping.cmake)
 include(test_repl-mnf_cmd.cmake)
 include(test_repl-onf_cmd-crash_regression.cmake)
 
+# what the commands print reads back as what they printed
+include(test_repl-print_roundtrip.cmake)
+
 # history and definitions commands
 include(test_repl-history_cmd.cmake)
+include(test_repl-sbf_canonical_print.cmake)
 include(test_repl-definition_cmd.cmake)
+include(test_repl-definition_symbolic_call.cmake)
+include(test_repl-uconst_binding.cmake)
 include(test_repl-io_definition_cmd.cmake)
 # ADT (algebraic data type) definitions (def_type_cmd) and their effect on
 # normalize/sat/unsat/solve/run once a `type` statement has been accepted.
@@ -124,6 +162,7 @@ include(test_repl-adt.cmake)
 # session management and type inspection
 include(test_repl-reset_cmd.cmake)
 include(test_repl-whatis_cmd.cmake)
+include(test_repl-print_fallback.cmake)
 
 # blasting on/off equivalence
 include(test_repl-blasting_equiv.cmake)
@@ -155,22 +194,30 @@ endif()
 # TODO (VERY_HIGH) add tests for examples command
 # TODO (VERY_HIGH) add tests for outputs command
 
-# The Spot store package's bin dir, for every REPL case defined above. CTest
-# has no per-directory environment, and these cases are registered directly
-# through add_test(), so each test's existing ENVIRONMENT is extended rather
-# than replaced.
-if(TAU_SPOT_BIN)
-	get_property(_tau_repl_tests DIRECTORY PROPERTY TESTS)
-	foreach(_tau_repl_test ${_tau_repl_tests})
-		get_test_property("${_tau_repl_test}" ENVIRONMENT _tau_repl_env)
-		if(_tau_repl_env STREQUAL "NOTFOUND")
-			set(_tau_repl_env "")
-		endif()
+# For every REPL case defined above: no LLM key, so no case sends anything
+# to a provider (a case's own setting comes later and wins), and the Spot
+# store package's bin dir. CTest has no per-directory environment, and these
+# cases are registered directly through add_test(), so each test's existing
+# ENVIRONMENT is extended rather than replaced.
+get_property(_tau_repl_tests DIRECTORY PROPERTY TESTS)
+foreach(_tau_repl_test ${_tau_repl_tests})
+	get_test_property("${_tau_repl_test}" ENVIRONMENT _tau_repl_env)
+	if(_tau_repl_env STREQUAL "NOTFOUND")
+		set(_tau_repl_env "")
+	endif()
+	list(PREPEND _tau_repl_env "OPENAI_API_KEY=" "ANTHROPIC_API_KEY=")
+	if(TAU_SPOT_BIN)
 		list(APPEND _tau_repl_env "TAU_SPOT_BIN=${TAU_SPOT_BIN}")
+	endif()
+	set_tests_properties("${_tau_repl_test}" PROPERTIES
+		ENVIRONMENT "${_tau_repl_env}")
+	# unset, not emptied (an empty one is an option value), unless the
+	# case sets it
+	if(NOT _tau_repl_env MATCHES "TAU_NLANG_API_KEY=")
 		set_tests_properties("${_tau_repl_test}" PROPERTIES
-			ENVIRONMENT "${_tau_repl_env}")
-	endforeach()
-endif()
+			ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:")
+	endif()
+endforeach()
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()
