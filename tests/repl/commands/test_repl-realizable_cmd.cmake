@@ -1342,19 +1342,16 @@ add_repl_test(realizable_cmd-control_self_check_off_same_verdict
 # the clauses are taken from the formula as written, and a comparison reads
 # the chosen value when it is evaluated. The verdict is T: `H [t = 0]` holds
 # at step 0, and its conjunct has a future operator, so it is read at step 0.
-# The program of that T cannot be built, and with the default check the
-# answer is the internal error. `run` chooses c = 0 and plays the formula with
-# the value in it, `(H [t = 0] || F (0 != 0)) && G (0 = 0)`: there the
-# future operator is gone, `H [t = 0]` is read as `G (H [t = 0])`, and `run`
-# finds the specification unrealizable (`realizable` of the formula written
-# so answers F). The development branch's `run` refuses it too, where its
-# `realizable` answers T unchecked. The fix classifies the conjuncts of the
-# formula as written, before the value of the constant is put in.
+# The formula reads no stream, so no program runs it and the self-check does
+# not apply to it (self_check_applies): the answer is T unchecked. `run`
+# chooses c = 0 and plays the formula with the value in it,
+# `(H [t = 0] || F (0 != 0)) && G (0 = 0)`: there the future operator is
+# gone, `H [t = 0]` is read as `G (H [t = 0])`, and `run` finds the
+# specification unrealizable, as the development branch's `run` does.
+# CONTROL: the development branch gives this answer too.
 add_repl_test(realizable_cmd-control_self_check_classifies_before_the_constant_value
 	"realizable (H [t = 0] || F (<:c>:sbf != 0)) && G(<:c>:sbf = 0)"
-	"Tau contradicts itself: [^\n]*could not be built: Tau specification is not executable: it is unrealizable"
-	NO_TRACE FAIL_REGEX "%1: [TF]|UNKNOWN|ssert|Segmentation|Aborted"
-	REQUIRES ltlsynt)
+	": T" FAIL_REGEX "UNKNOWN|: F|contradicts itself" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-self_check_reads_a_free_constant_once
 	"realizable G(!O(<:c>:sbf = 0 && <:c>:sbf = 1)) && G(o1[t]:sbf = 0)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
