@@ -1424,7 +1424,10 @@ time and memory:
 A command that reaches a limit stops and answers `time limit reached` or
 `memory limit reached`, as an error, in place of its answer. A limit never
 makes it answer UNKNOWN, and it never ends tau: the session goes on, and the
-caches the interrupted command filled are emptied. A failed allocation counts
+caches the interrupted command filled are emptied once, in the REPL after
+its answer is written and before the next line is read. A tau in which a
+command reached a limit ends without destroying the store it built, so that
+it ends as soon as its output is written. A failed allocation counts
 as reaching the memory limit, also with no limit set. The memory limit bounds
 what a command adds, not what tau holds: tau does not give back all the
 memory a command took, and a limit on the whole would refuse every later

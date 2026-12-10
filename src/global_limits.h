@@ -51,6 +51,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -151,6 +152,10 @@ struct limits_state {
 	limit_kind reached = limit_kind::none;
 	/// The memory is measured again from then on.
 	clock::time_point next_measure{};
+	/// Whether the boundary that opened the command empties the caches
+	/// after a limit, as the REPL's and a run step's do: the api call that
+	/// caught the limit inside then leaves it to that boundary.
+	bool boundary_clears = false;
 };
 
 /// The limits of this thread's command.
@@ -382,18 +387,30 @@ inline constexpr uint32_t limits_poll_period = 4096;
 /// Polls left before the next check.
 inline thread_local constinit uint32_t limits_countdown = limits_poll_period;
 
+/// Whether a command of this process reached a limit. Such a process may
+/// hold a large store, and ends without destroying it (main.cpp).
+inline std::atomic<bool>& limit_reached_in_process() {
+	static std::atomic<bool> reached{ false };
+	return reached;
+}
+
+/// Notes limit @p k reached in @p s, unless one already is.
+inline void note_limit(limits_state& s, limit_kind k) {
+	if (s.reached == limit_kind::none) s.reached = k;
+	limit_reached_in_process() = true;
+}
+
 /// Notes limit @p k reached, unless one already is, and throws it.
 [[noreturn]] inline void reach_limit(limit_kind k) {
 	auto& s = limits();
-	if (s.reached == limit_kind::none) s.reached = k;
+	note_limit(s, k);
 	throw limit_reached{ s.reached };
 }
 
 /// Notes the memory limit reached when an allocation failed in a command.
 inline void note_memory_exhausted() {
 	auto& s = limits();
-	if (s.depth && s.reached == limit_kind::none)
-		s.reached = limit_kind::memory;
+	if (s.depth) note_limit(s, limit_kind::memory);
 }
 
 /**
@@ -423,11 +440,12 @@ inline bool handling_sat_solver_out_of_memory() noexcept {
 
 /// Checks both limits of the command now; throws @ref limit_reached when
 /// one is reached, and again at every check of the command after it.
-/// Outside a command it does nothing. The memory is measured at most every
-/// 20 ms.
+/// Outside a command it does nothing, and so while an exception unwinds the
+/// stack: a destructor that checks would end the process by throwing. The
+/// memory is measured at most every 20 ms.
 inline void check_limits() {
 	auto& s = limits();
-	if (!s.depth) return;
+	if (!s.depth || std::uncaught_exceptions()) return;
 	if (s.reached != limit_kind::none) throw limit_reached{ s.reached };
 	if (s.deadline == limits_state::clock::time_point::max() && !s.memory)
 		return;
@@ -565,7 +583,7 @@ struct limits_scope {
 				std::chrono::seconds::rep>(
 					std::min(time_limit_param, time_limit_max)))
 			: clock::time_point::max();
-		if (opened.deadline <= now) opened.reached = limit_kind::time;
+		if (opened.deadline <= now) note_limit(opened, limit_kind::time);
 		opened.memory = memory_limit_param ? uint64_t{ std::min(
 			memory_limit_param, memory_limit_max) } << 20 : 0;
 		opened.next_measure = now + std::chrono::milliseconds(20);
