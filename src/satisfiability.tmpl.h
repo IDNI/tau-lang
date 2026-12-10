@@ -3025,7 +3025,7 @@ trefs simplify_dnf_clauses(const trefs& clauses) {
 /** @internal @copydoc is_tau_formula_sat @endinternal */
 template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
-	const bool output)
+	const bool output, const int_t clause_aw_warm_up)
 {
 	result<bool> r;
 	if (!fm) {
@@ -3054,15 +3054,17 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// the memos are keyed on the formula as given; fm is rewritten below
 	[[maybe_unused]] const tref key_fm = fm;
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, int_t>, bool,
-				subtree_pair_less<node, int_t>>;
+	using cache_t = std::map<std::pair<tref, std::pair<int_t, int_t>>,
+		bool, subtree_pair_less<node, std::pair<int_t, int_t>>>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	const auto cache_key = std::make_pair(key_fm,
+		std::make_pair(start_time, clause_aw_warm_up));
 	// Full-LTL formulas the realizability shortcut leaves undecided (see
 	// below) are undecided on every call, not just the first -- cache
 	// that verdict too, or a repeated query re-runs ltlsynt for nothing.
 	static cache_t& undecided = tree<node>::template create_cache<cache_t>();
-	// Both memos are keyed on (formula, start_time) only, while every
-	// runtime budget (max_fixpoint_steps, max_flag_search_steps, the
+	// Both memos are keyed on (formula, start_time, warm-up) only, while
+	// every runtime budget (max_fixpoint_steps, max_flag_search_steps, the
 	// LTL(ABA) caps and knobs, the algebras' options) can change the
 	// verdict: `sat φ`, `set max-fixpoint-steps 0`, `sat φ` must not return the
 	// first query's answer. Drop the entries whenever the budgets moved.
@@ -3074,12 +3076,9 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		cache_budget = fp;
 	}
 	if (!output) {
-		if (auto it = cache.find(std::make_pair(fm, start_time));
-			it != cache.end())
-		{
+		if (auto it = cache.find(cache_key); it != cache.end())
 			return r.with_assert_check_value(it->second);
-		}
-		if (undecided.contains(std::make_pair(fm, start_time))) {
+		if (undecided.contains(cache_key)) {
 			mark_undecided();
 			DBG(assert(r.is_well_formed());)
 			return r;
@@ -3088,12 +3087,14 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 #endif // TAU_CACHE
 	auto memoize = [&](bool value) {
 #ifdef TAU_CACHE
-		cache.emplace(std::make_pair(key_fm, start_time), value);
+		cache.emplace(cache_key, value);
 #endif // TAU_CACHE
 		r = value;
 	};
 
 	LOG_TRACE << "is_tau_formula_sat/fm: " << LOG_FM(fm);
+	LOG_TRACE << "is_tau_formula_sat/clause_aw_warm_up: "
+		<< clause_aw_warm_up;
 	// Merge top-level (G A) && (G B) → G(A && B) up-front.  Direct
 	// callers (the PWR-output → is_realizable path in test_pwr_*,
 	// for example) reach is_tau_formula_sat without going through
@@ -3125,7 +3126,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		// so then only a true verdict carries over to fm and a false
 		// one leaves it undecided.
 		auto reduced = is_tau_formula_sat<node>(
-			reduction->ltl_formula, start_time, output);
+			reduction->ltl_formula, start_time, output,
+			clause_aw_warm_up);
 		// shared directions only lose: decide again with the tableau
 		if (reduced.has_value() && !reduced.value()
 			&& reduction->shared_directions)
@@ -3156,7 +3158,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			if (rv || reduction->exact) memoize(rv);
 			else {
 #ifdef TAU_CACHE
-				undecided.emplace(std::make_pair(key_fm, start_time), true);
+				undecided.emplace(cache_key, true);
 #endif // TAU_CACHE
 				mark_undecided();
 			}
@@ -3215,7 +3217,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		TAU_TRY(bool sat, some_path_sat<node>(normalized_fm,
 			[&](tref clause) {
 				return transform_to_execution<node>(
-					clause, start_time, output);
+					clause, start_time, output,
+					clause_aw_warm_up);
 			}));
 		if (sat) {
 			LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(true);
