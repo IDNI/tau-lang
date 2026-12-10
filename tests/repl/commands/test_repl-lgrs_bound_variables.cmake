@@ -50,10 +50,10 @@ add_repl_test(lgrs_bound-bv_fall "lgrs (fall x x:bv[2] | y:bv[2]) = {3}:bv[2]"
 # as a quantifier over arithmetic is. devel solved for it as a variable
 # (`fex x h(x) := ...`); a Devel build stopped on the assertion above.
 add_repl_test(lgrs_bound-sbf_fex_function_reference "lgrs (fex x h(x:sbf)) & y:sbf = 0:sbf"
-	"Found a functional quantifier over a non-Boolean body in equation" NO_TRACE
+	"unresolved function or predicate symbol: no definition applies to it" NO_TRACE
 	FAIL_REGEX "fex[^\r\n]*:=|Assert|assert|Segmentation|terminate called|core dumped")
 add_repl_test(lgrs_bound-sbf_fall_function_reference "lgrs (fall x h(x:sbf)) & y:sbf = 0:sbf"
-	"Found a functional quantifier over a non-Boolean body in equation" NO_TRACE
+	"unresolved function or predicate symbol: no definition applies to it" NO_TRACE
 	FAIL_REGEX "fall[^\r\n]*:=|Assert|assert|Segmentation|terminate called|core dumped")
 
 # Controls (pass on devel too): the equation without the quantifier, and a

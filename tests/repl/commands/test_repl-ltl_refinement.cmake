@@ -158,7 +158,7 @@ add_repl_test(ltl_refinement-ltl_ctl_star_explains_the_tableau_reduction
 # `ltl` refuses an A under an eventually, as `realizable` does
 add_repl_test(ltl_refinement-ltl_a_under_eventually_is_unknown
 	"fragment ctl_star. ltl F(A(G(o1[t]:bv[1] = 1)))"
-	"A under an existential or eventual context.*UNKNOWN"
+	"A under an existential or eventual context.*no sound reduction to LTL"
 	NO_FAIL_REGEX REQUIRES ltlsynt)
 
 # An ltlfilt that prints no LTLf translation, and answers each tautology
@@ -204,11 +204,11 @@ add_repl_test(ltl_refinement-positional_conjunct_with_eventually_needs_the_atom
 # the conjunction undecided, an unrealizable one decides it.
 add_repl_test(ltl_refinement-compositional_undecided_part_is_unknown
 	"set ltl-compositional on. realizable (G(all x (F(o1[t]:bv[1] = x)))) && (G(F(o2[t]:bv[1] = 1)))"
-	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*UNKNOWN|UNKNOWN.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*could not be decided|could not be decided.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
 	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
 	"set ltl-compositional on. realizable (G(all x (F(o6[t]:bv[1] = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
-	"UNKNOWN.*: F|: F.*UNKNOWN"
+	"could not be decided.*: F|: F.*could not be decided"
 	FAIL_REGEX "%[0-9]+: T|Error"
 	REQUIRES ltlsynt)
 

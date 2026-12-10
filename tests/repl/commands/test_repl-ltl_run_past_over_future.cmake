@@ -98,16 +98,12 @@ past_over_future_set_run(set_complement_in_union
 # if from step 0, as `G (ψ -> G (o2 = 1))`, it would let o2 be 0 while i2
 # stays 0, and a game that applies that identity at the revision accepts
 # the update and writes o2 = 0.
-# A refusal control: a revision does not see the steps before it, so its
-# game keeps `O ψ` as a tester the system owns, and the update is refused,
-# as on devel. The case pins the refusal and a run that goes on to step 4.
-# It fails when the update is accepted, or dropped without the refusal. A
-# revision that reads the steps before it should accept the update and
-# write o2 = 1 at steps 2 to 4; this case then turns into that one.
-add_multiline_repl_test(ltl_run_past_over_future-update_after_step_zero_refused
-	"Execution step: 1\n.*the updated specification is unsat. no update was performed\n.*Execution step: 2\n.*Execution step: 4\n.*o4\\[4\\] := 0"
+# The revision reads the steps before it, so it accepts the update and
+# writes o2 = 1 at steps 2 to 4, while i3 stays 0.
+add_multiline_repl_test(ltl_run_past_over_future-update_after_step_zero_reads_history
+	"Updated specification.*o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
 	STDIN "run 5 steps (G (u[t] = i1[t])) && (G (o1[t]:bv[1] = i2[t]:bv[1])) && (G (o4[t]:bv[1] = i3[t]:bv[1])).\\nF.\\n1\\n0\\nG((o2[t]:bv[1] = 1) || !O((i2[t]:bv[1] = 1) && G(i3[t]:bv[1] = 0))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nq\\nq\\n"
-	FAIL_REGEX "Updated specification|o2\\[[0-9]+\\] := |not executable|Error" REQUIRES ltlsynt bv)
+	FAIL_REGEX "o2\\[[0-9]+\\] := 0|no update was performed|not executable|Error" REQUIRES ltlsynt bv)
 
 # An identity that holds at every step, `O (G χ)` = `G χ`, applies in a
 # revision too. The update below asks o2 = 1 at each step unless i3 stays 0
