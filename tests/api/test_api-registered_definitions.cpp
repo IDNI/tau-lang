@@ -175,6 +175,69 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// The REPL gives F for `dnf rd_z(1)`, `cnf`, `nnf` and `mnf` alike,
+	// and x = 0 for each of them on rd_z(x).
+	TEST_CASE("the normal forms apply a registered definition") {
+		register_definitions();
+		using normal_form = result<std::string> (*)(const std::string&);
+		const std::pair<const char*, normal_form> forms[] = {
+			{ "dnf", &tau_api::dnf }, { "cnf", &tau_api::cnf },
+			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf } };
+		for (const auto& [name, form] : forms) {
+			CAPTURE( name );
+			auto f = form("rd_z(1)");
+			INFO( printed(f.report()) );
+			REQUIRE( f.has_value() );
+			CHECK( f.value() == "F" );
+			auto x = form("rd_z(x)");
+			INFO( printed(x.report()) );
+			REQUIRE( x.has_value() );
+			CHECK( x.value() == "x = 0" );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// The REPL has no command of its own for the Boole normal form; its
+	// `normalize rd_z(1)` is F.
+	TEST_CASE("boole_normal_form applies a registered definition") {
+		register_definitions();
+		auto f = tau_api::boole_normal_form("rd_z(1)");
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		CHECK( f.value() == "F" );
+		tau_api::reset_definitions();
+	}
+
+	// As the REPL's `normalize rd_z(1)` and `normalize rd_z(x)`.
+	TEST_CASE("normalize_formula applies a registered definition") {
+		register_definitions();
+		auto f = tau_api::normalize_formula("rd_z(1)");
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		CHECK( f.value() == "F" );
+		auto x = tau_api::normalize_formula("rd_z(x)");
+		INFO( printed(x.report()) );
+		REQUIRE( x.has_value() );
+		CHECK( x.value() == "x = 0" );
+		tau_api::reset_definitions();
+	}
+
+	// The REPL's `solve rd_z(x)` and `lgrs rd_z(x)` give x := { F }:tau,
+	// which the string API renders F.
+	TEST_CASE("solve and lgrs apply a registered definition") {
+		register_definitions();
+		const std::map<std::string, std::string> zero{ { "x", "F" } };
+		auto s = tau_api::solve("rd_z(x)");
+		INFO( printed(s.report()) );
+		REQUIRE( s.has_value() );
+		CHECK( s.value() == zero );
+		auto l = tau_api::lgrs("rd_z(x)");
+		INFO( printed(l.report()) );
+		REQUIRE( l.has_value() );
+		CHECK( l.value() == zero );
+		tau_api::reset_definitions();
+	}
+
 	// A call of no definition stays an error, and the error prints.
 	TEST_CASE("an undefined call is an error that prints") {
 		tau_api::reset_definitions();
