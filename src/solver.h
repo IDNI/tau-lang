@@ -226,10 +226,12 @@ tref var, tref term);
  * @param form The tau form to solve; `always`/`sometimes` wrappers of an
  * atom are accepted, the full-LTL operators are not.
  * @param options The solver options; `type_id` is set per partition.
- * @return The solution. Errors: `code::unsat` when no clause has a
- * solution; `code::solver_error` when a value was given up for its size or
- * a point solver cannot decide; `code::unsupported_operation` for a
- * full-LTL operator or a clause the solver cannot handle;
+ * @return The solution. Errors: `code::unsat` alone when no clause has a
+ * solution; `code::solver_error` when a value was given up for its size
+ * (beside the `code::unsat` of the search it stopped, also the check for a
+ * solution beyond a minimum or maximum) or a point solver cannot decide;
+ * `code::unsupported_operation` for a full-LTL operator or a clause the
+ * solver cannot handle;
  * `code::invalid_argument` for a null @p form; `code::internal_error` when
  * normalization fails.
  */
