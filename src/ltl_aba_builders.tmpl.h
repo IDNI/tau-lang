@@ -953,8 +953,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	fm = freeze_uninterpreted_constants<node>(fm);
 
 	ltl_verdict_scope verdict_scope;
+	ltl_undecided_checks_scope undecided_checks;
 	auto unrealizable = [&](const char* how) {
 		if (auto why = ltl_verdict_unknown_cause()) {
+			if (ltl_verdict_undecided) take_undecided_checks(r);
 			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
 				<< ", but " << *why << ")";
 			return r.with_error(code::solver_error,
@@ -1429,6 +1431,7 @@ ltl_to_safety_formula_full(tref fm,
 			"a program follows it over infinite traces, so it needs "
 			"ltl-semantics infinite");
 	ltl_verdict_scope verdict_scope;
+	ltl_undecided_checks_scope undecided_checks;
 
 	// Fast path: if all LTL operators are past (S/T), compile them away and
 	// return the G(curr <-> rhs) tracking invariant of each S operator.
