@@ -12,9 +12,9 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__PRODUCT_BA_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__PRODUCT_BA_H__
 
+#include <cstddef>
 #include <tuple>
-#include <list>
-#include <variant>
+#include <utility>
 
 namespace idni::tau_lang {
 
@@ -22,7 +22,8 @@ namespace idni::tau_lang {
  * @brief Component-wise product of multiple Boolean algebras.
  *
  * Holds one element per BA type in `BAS...` and applies operators
- * (AND, OR, XOR, NOT) component-wise across the tuple.
+ * (AND, OR, XOR, NOT) component-wise across the tuple. Components are taken
+ * by position, so a product may repeat a BA.
  *
  * @tparam BAS Pack of Boolean algebra types.
  */
@@ -39,34 +40,35 @@ struct product_ba: std::tuple<BAS...> {
 
 	/** @brief Component-wise bitwise NOT. */
 	product_ba<BAS...> operator~() const {
-		product_ba<BAS...> result;
-		auto __not = [](auto a, auto& c ) { return c = ~a; };
-		(__not(get<BAS>(*this), get<BAS>(result)), ...);
-		return result;
+		return map([](auto a, auto) { return ~a; }, *this, *this);
 	}
 
 	/** @brief Component-wise bitwise AND with @p that. */
 	product_ba<BAS...> operator&(const product_ba<BAS...>& that) const {
-		product_ba<BAS...> result;
-		auto __and = [](auto a, auto b, auto& c ) { return c = (a&b); };
-		(__and(get<BAS>(*this), get<BAS>(that), get<BAS>(result)), ...);
-		return result;
+		return map([](auto a, auto b) { return a & b; }, *this, that);
 	}
 
 	/** @brief Component-wise bitwise OR with @p that. */
 	product_ba<BAS...> operator|(const product_ba<BAS...>& that) const {
-		product_ba<BAS...> result;
-		auto __or = [](auto a, auto b, auto& c ) { return c = (a|b); };
-		(__or(get<BAS>(*this), get<BAS>(that), get<BAS>(result)), ...);
-		return result;
+		return map([](auto a, auto b) { return a | b; }, *this, that);
 	}
 
 	/** @brief Component-wise bitwise XOR with @p that. */
 	product_ba<BAS...> operator^(const product_ba<BAS...>& that) const {
-		product_ba<BAS...> result;
-		auto __xor = [](auto a, auto b, auto& c ) { return c = (a^b); };
-		(__xor(get<BAS>(*this), get<BAS>(that), get<BAS>(result)), ...);
-		return result;
+		return map([](auto a, auto b) { return a ^ b; }, *this, that);
+	}
+
+private:
+	// The product of op applied to the components of x and y at each
+	// position. The operands are copies, as a BA's operators need not be
+	// const.
+	template <typename Op>
+	static product_ba<BAS...> map(Op op, const product_ba<BAS...>& x,
+		const product_ba<BAS...>& y)
+	{
+		return [&]<std::size_t... Is>(std::index_sequence<Is...>) {
+			return product_ba<BAS...>(op(std::get<Is>(x), std::get<Is>(y))...);
+		}(std::index_sequence_for<BAS...>{});
 	}
 };
 

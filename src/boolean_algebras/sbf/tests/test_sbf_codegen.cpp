@@ -105,6 +105,19 @@ TEST_SUITE("sbf_codegen") {
 		CHECK(*e1 == *e2);
 	}
 
+	// The parity of n variables has 2^(n-1) DNF clauses and 2n BDD nodes:
+	// it is spelled as its node table.
+	TEST_CASE("codegen_constant_expr: a 20-variable parity spells its BDD's nodes") {
+		std::string src = "a1";
+		for (int k = 2; k <= 20; ++k) src += " ^ a" + std::to_string(k);
+		auto e = constant_expr(
+			sbf_constant_tref(parse_sbf_value(src)));
+		REQUIRE(e.has_value());
+		CHECK(e->size() < 100000);
+		CHECK(has(*e, "n.push_back("));
+		CHECK(has(*e, "var_dict(std::string(\"a20\"))"));
+	}
+
 	// bit() takes any id, so a BDD can hold a variable var_dict has no name
 	// for; the spelling goes by name and cannot be built.
 	TEST_CASE("codegen_constant_expr: a variable without a name is an error") {

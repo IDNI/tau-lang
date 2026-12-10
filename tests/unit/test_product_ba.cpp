@@ -80,4 +80,19 @@ TEST_SUITE("product boolean algebra") {
 		CHECK( (TT ^ TT) == FF); CHECK( (TT ^ TF) == FT);
 		CHECK( (TT ^ FT) == TF); CHECK( (TT ^ FF) == TT);
 	}
+
+	// The components are taken by position, so a product may repeat one
+	// algebra.
+	TEST_CASE("a product may repeat an algebra") {
+
+		product_ba<ba_01, ba_01> FF(ba_01(false), ba_01(false));
+		product_ba<ba_01, ba_01> FT(ba_01(false), ba_01(true));
+		product_ba<ba_01, ba_01> TF(ba_01(true), ba_01(false));
+		product_ba<ba_01, ba_01> TT(ba_01(true), ba_01(true));
+
+		CHECK( ~FT == TF); CHECK( ~TT == FF);
+		CHECK( (FT & TF) == FF); CHECK( (FT & TT) == FT);
+		CHECK( (FT | TF) == TT); CHECK( (FF | TF) == TF);
+		CHECK( (FT ^ FT) == FF); CHECK( (FT ^ TT) == TF);
+	}
 }

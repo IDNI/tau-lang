@@ -431,7 +431,7 @@ TEST_SUITE("simplify_using_equality") {
 		auto res_r = simplify_using_equality<node_t>(fm);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
-		CHECK( matches_wff_mod_and_or(res, "y' = 0 && k:bv[16] < 1") );
+		CHECK( matches_wff_mod_and_or(res, "y:bv[16]' = 0 && k:bv[16] < 1") );
 	}
 	TEST_CASE("9") {
 		const char* sample = "xyk|x'yk:bv[16] !< 1 && y = 1.";
@@ -439,7 +439,7 @@ TEST_SUITE("simplify_using_equality") {
 		auto res_r = simplify_using_equality<node_t>(fm);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
-		CHECK( matches_wff_mod_and_or(res, "y' = 0 && k' = 0") );
+		CHECK( matches_wff_mod_and_or(res, "y:bv[16]' = 0 && k:bv[16]' = 0") );
 	}
 	TEST_CASE("10") {
 		const char* sample = "xyk|x'yk:bv[16] > 0 && y = 1.";
@@ -447,7 +447,7 @@ TEST_SUITE("simplify_using_equality") {
 		auto res_r = simplify_using_equality<node_t>(fm);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
-		CHECK( matches_wff_mod_and_or(res, "y' = 0 && {0}:bv[16] < k") );
+		CHECK( matches_wff_mod_and_or(res, "y:bv[16]' = 0 && {0}:bv[16] < k") );
 	}
 	TEST_CASE("11") {
 		const char* sample = "xyk|x'yk:bv[16] !> 0 && y = 1.";
@@ -455,7 +455,7 @@ TEST_SUITE("simplify_using_equality") {
 		auto res_r = simplify_using_equality<node_t>(fm);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
-		CHECK( matches_wff_mod_and_or(res, "y' = 0 && k = 0") );
+		CHECK( matches_wff_mod_and_or(res, "y:bv[16]' = 0 && k:bv[16] = 0") );
 	}
 	TEST_CASE("12") {
 		const char* sample = "xyk|x'yk:bv[16] <= 0 && y = 1.";
@@ -463,7 +463,7 @@ TEST_SUITE("simplify_using_equality") {
 		auto res_r = simplify_using_equality<node_t>(fm);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
-		CHECK( matches_wff_mod_and_or(res, "y' = 0 && k = 0") );
+		CHECK( matches_wff_mod_and_or(res, "y:bv[16]' = 0 && k:bv[16] = 0") );
 	}
 	TEST_CASE("13") {
 		const char* sample = "xyk|x'yk:bv[16] !<= 0 && y = 1.";
@@ -471,7 +471,7 @@ TEST_SUITE("simplify_using_equality") {
 		auto res_r = simplify_using_equality<node_t>(fm);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
-		CHECK( matches_wff_mod_and_or(res, "y' = 0 && k !<= {0}:bv[16]") );
+		CHECK( matches_wff_mod_and_or(res, "y:bv[16]' = 0 && k !<= {0}:bv[16]") );
 	}
 	TEST_CASE("14") {
 		const char* sample = "xyk|x'yk:bv[16] >= 1 && y = 1.";
@@ -479,7 +479,7 @@ TEST_SUITE("simplify_using_equality") {
 		auto res_r = simplify_using_equality<node_t>(fm);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
-		CHECK( matches_wff_mod_and_or(res, "y' = 0 && k' = 0") );
+		CHECK( matches_wff_mod_and_or(res, "y:bv[16]' = 0 && k:bv[16]' = 0") );
 	}
 	TEST_CASE("15") {
 		const char* sample = "xyk|x'yk:bv[16] !>= 1 && y = 1.";
@@ -487,7 +487,7 @@ TEST_SUITE("simplify_using_equality") {
 		auto res_r = simplify_using_equality<node_t>(fm);
 		REQUIRE(res_r.has_value());
 		tref res = res_r.value();
-		CHECK( matches_wff_mod_and_or(res, "y' = 0 && 1 !<= k:bv[16]") );
+		CHECK( matches_wff_mod_and_or(res, "y:bv[16]' = 0 && 1 !<= k:bv[16]") );
 	}
 	// ── 3-level nested OR: uf_stack balance and branch isolation ────────────────
 

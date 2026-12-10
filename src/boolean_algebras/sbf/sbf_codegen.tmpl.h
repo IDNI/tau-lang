@@ -40,13 +40,16 @@ inline std::string sbf_literal_expr(const std::string& name, bool negated) {
 	return ss.str();
 }
 
-// A self-contained C++ expression of type sbf_ba rebuilding @p v from its
-// DNF: a disjunction of conjunctions of named literals, combined with the
-// BDD's own &/|/~ exactly as sbf_eval_node combines a parsed conjunction/
-// disjunction. Clause and literal order are sorted by variable name (never by
-// the numeric BDD ids this process happened to assign), so the same logical
-// constant always emits the same text regardless of parse/interning order.
-// Errors when a literal's variable id has no name in var_dict.
+// A self-contained C++ expression of type sbf_ba rebuilding @p v. A constant
+// of at most bdd_print_dnf_clauses DNF clauses is a disjunction of
+// conjunctions of named literals, combined with the BDD's own &/| exactly as
+// sbf_eval_node combines a parsed conjunction/disjunction; clause and literal
+// order are sorted by variable name, so the text does not depend on the
+// numeric ids this process assigned, though the clauses themselves are the
+// paths of the BDD and follow its variable order. A larger constant is a
+// table of its BDD's nodes, children first, each `x & high | x' & low`: its
+// size follows the BDD's, where the DNF of the parity of n variables has
+// 2^(n-1) clauses. Errors when a variable id has no name in var_dict.
 template <NodeType node>
 inline result<std::string> sbf_value_expr(const sbf_ba& v) {
 	result<std::string> r;
@@ -54,6 +57,39 @@ inline result<std::string> sbf_value_expr(const sbf_ba& v) {
 		return r.with_value("::idni::tau_lang::bdd_handle<::idni::tau_lang::Bool>::hfalse");
 	if (v->is_one())
 		return r.with_value("::idni::tau_lang::bdd_handle<::idni::tau_lang::Bool>::htrue");
+	if (v->dnf_clauses(bdd_print_dnf_clauses + 1) > bdd_print_dnf_clauses) {
+		auto entry = [](long id) {
+			if (id == -1) return std::string("h::hfalse");
+			if (id == -2) return std::string("h::htrue");
+			return "n[" + std::to_string(id) + "]";
+		};
+		std::ostringstream table;
+		result<std::string> unnamed;
+		const long root = v->number_nodes(
+			[&](uint_t var, long high, long low) {
+				auto name = var_dict(static_cast<sym_t>(var));
+				if (!name.has_value()) {
+					if (!unnamed.has_error())
+						unnamed.merge(std::move(name));
+					return;
+				}
+				table << "\t\t\t\tn.push_back(("
+					<< sbf_literal_expr(name.value(), false) << " & "
+					<< entry(high) << ") | ("
+					<< sbf_literal_expr(name.value(), true) << " & "
+					<< entry(low) << "));\n";
+			});
+		if (unnamed.has_error()) return unnamed;
+		std::ostringstream ss;
+		ss << "[]() -> ::idni::tau_lang::sbf_ba {\n"
+		   << "\t\t\t\tusing h = ::idni::tau_lang::bdd_handle<"
+		      "::idni::tau_lang::Bool>;\n"
+		   << "\t\t\t\tstd::vector<::idni::tau_lang::sbf_ba> n;\n"
+		   << table.str()
+		   << "\t\t\t\treturn " << entry(root) << ";\n"
+		   << "\t\t\t}()";
+		return r.with_value(ss.str());
+	}
 	std::vector<std::pair<std::string, std::string>> clauses; // sort key, expr
 	for (const auto& clause : v->dnf()) {
 		std::vector<std::pair<std::string, bool>> lits; // name, negated
