@@ -354,11 +354,11 @@ add_repl_test(early_time-explicit_refuses_forward_read_beside_unread_constraint
 	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
-# sixth review: a call hides the clock of its definition. T today, F from
-# step 0 (`h(0)` is `[t < 0]`); kept unchanged before
+# sixth review: a call hides the clock of its definition. F from step 0
+# (`h(0)` is `[t < 0]`); T before #359 and move/fwd-clause-start
 add_repl_test(early_time-forward_read_beside_call_verdict_today
 	"sat h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
-	"%1: T[\r\n]" NO_TRACE)
+	"%1: F[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_call
 	"explicit h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
 	"${_calls}h\\(0\\)${_calls_end}"
@@ -374,12 +374,12 @@ add_multiline_repl_test(early_time-explicit_forward_read_in_another_conjunct_twi
 	FAIL_REGEX "not rewritten|Assertion|core dumped")
 
 
-# seventh review: `h(o2[t])` with `h(x) := [t < 0]` reads no stream (T
-# today, F from step 0; kept unchanged before). A call is refused since the
+# seventh review: `h(o2[t])` with `h(x) := [t < 0]` reads no stream (F from
+# step 0; T before #359 and move/fwd-clause-start). A call is refused since the
 # ninth review, also `h(0)` with `h(x) := x = 0` (rewritten up to 953b123fa)
 add_repl_test(early_time-forward_read_beside_unused_argument_verdict_today
 	"sat h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
-	"%1: T[\r\n]" NO_TRACE)
+	"%1: F[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_unused_argument
 	"explicit h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
 	"${_calls}h\\(o2\\[t\\]\\)${_calls_end}"
