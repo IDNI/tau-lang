@@ -1284,8 +1284,8 @@ struct code_regions {
 
 	// The bits of `term`, a term over streams of modular type `tid` and
 	// width `n`, least significant first; nullopt for an operator the
-	// circuits do not cover, or a product that outgrows its share of the
-	// BDD.
+	// circuits do not cover, or a product or a quotient that outgrows its
+	// share of the BDD.
 	std::optional<bits> blast(tref term, size_t tid, size_t n) {
 		const auto& b = tau::get(term);
 		if (!b.is(tau::bf) || b.children_size() != 1) return std::nullopt;
@@ -1351,6 +1351,16 @@ struct code_regions {
 			if (!bit_circuits::mul(bdd, *x, *y,
 				bdd.size() + bdd.max_nodes / 4, out))
 					return std::nullopt;
+			return out;
+		}
+		case tau::bf_div:
+		case tau::bf_mod: {
+			// so may a quotient: a quarter of the table too
+			bits rest;
+			if (!bit_circuits::divide(bdd, *x, *y,
+				bdd.size() + bdd.max_nodes / 4, out, rest))
+					return std::nullopt;
+			if (nt == tau::bf_mod) return rest;
 			return out;
 		}
 		case tau::bf_shl: return shifted(*x, *y, true);
