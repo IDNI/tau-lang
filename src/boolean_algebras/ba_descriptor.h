@@ -314,7 +314,9 @@ concept ba_has_bool_carrier_type = ba_has_descriptor_v<Node, BA>
 
 /// @brief @p BA decides a quantifier over its own theory for every value of
 /// the other variables, nullopt when that depends on them:
-/// `omcat_qe(var, body)`.
+/// `omcat_qe(var, body)`, body a conjunction under `ex var` or a
+/// wff_ex/wff_all node binding var itself. A binder of another variable at
+/// the top of body is one of its conjuncts, never the quantifier asked about.
 template <typename Node, typename BA>
 concept ba_has_omcat_qe = ba_has_descriptor_v<Node, BA>
 	&& requires(tref v, tref b) {
@@ -396,10 +398,9 @@ concept ba_has_print_constant = ba_has_descriptor_v<Node, BA>
  * Optional capability: the wrapper's constant embeds a whole spec, and each
  * Boolean operation on two constants builds a larger one, so a leaf of one
  * node can hold an arbitrarily large formula. `generated_constant_size`
- * (solver.tmpl.h) adds `constant_size` to a tree's own node count, which
- * the tests read to check that values stay small. Probed at the point of
- * use, like `print_constant`; absent means a constant counts as its leaf
- * alone.
+ * (solver.tmpl.h) adds `constant_size` to a tree's own node count, which is
+ * what `max_constant_size` bounds. Probed at the point of use, like
+ * `print_constant`; absent means a constant counts as its leaf alone.
  */
 template <typename Node, typename BA>
 concept ba_has_constant_size = ba_has_descriptor_v<Node, BA>

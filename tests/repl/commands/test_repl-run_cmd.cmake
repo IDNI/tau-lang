@@ -678,14 +678,11 @@ add_repl_test(run_cmd-warm_up_tautology_sometimes
 add_repl_test(run_cmd-two_outputs_share_an_input_value
 	"i1:tau := in file(\\\"${TF}/tau-xyz_disjunction-length_1.in\\\"). o1:tau := out console. o2:tau := out console. run 1 steps (always (i1[t] = o2[t])) && (sometimes (i1[t] = o1[t]))."
 	"o1\\[0\\] := .*<:x>.*o2\\[0\\] := .*<:x>" REQUIRES ltlsynt hostfs)
-# max-constant-size bounds nothing: set to 1, it stopped this run at step 1,
-# the solver giving up on a fresh value ("passed the constant size budget").
-add_repl_test(run_cmd-max_constant_size_does_not_stop_a_run
-	"set max-constant-size 1. o1:tau := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
-	"o1\\[2\\] := " FAIL_REGEX "rror|constant size budget|no solvable alternative")
-add_repl_test(run_cmd-max_constant_size_does_not_stop_a_run_sbf
-	"set max-constant-size 1. o1:sbf := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
-	"o1\\[2\\] := " FAIL_REGEX "rror|constant size budget|no solvable alternative")
+# The values of this run grow with every step; past the option
+# `max-constant-size` the solver gives up with a message instead of overflowing the stack.
+add_repl_test(run_cmd-value_past_constant_size_budget
+	"i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"o1\\[6\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
 # Over inputs pinned to 0 the values of the same run stay small DNFs: each
 # complement and conjunction drops its repeated and absorbed disjuncts. Which
 # values the solver picks depends on the platform, so the budget is set
@@ -719,16 +716,16 @@ add_repl_test(run_cmd-fixed_positions_quiet
 # over the variables s, t, e, p; a bare `run 1 steps` continues the run.
 add_multiline_repl_test(run_cmd-one_step_count
 	"o1\\[0\\] := 5.*o1\\[1\\] := 7"
-	FAIL_REGEX "must be quantified|no run to continue"
+	FAIL_REGEX "free variable|no run to continue"
 	STDIN "run 1 steps G o1[t]:bv[8] = i1[t]:bv[8]\\n5\\nrun 1 steps\\n7\\nq\\n")
 add_multiline_repl_test(run_cmd-one_step_count_singular
 	"o1\\[0\\] := 5"
-	FAIL_REGEX "must be quantified"
+	FAIL_REGEX "free variable"
 	STDIN "run 1 step G o1[t]:bv[8] = i1[t]:bv[8]\\n5\\nq\\n")
 # A free variable is refused with its reason as a message, not a metric.
 add_repl_test(run_cmd-free_variable_reason_is_a_message
 	"run o1[t]:bv[8] = x:bv[8]"
-	"cannot appear free \\(value=x"
+	"x is a free variable\\. A specification cannot have one: write <:x>"
 	FAIL_REGEX "free: +0" REQUIRES bv)
 
 # `run 0 steps` runs no step, and a bare `run` then starts the session

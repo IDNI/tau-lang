@@ -176,6 +176,7 @@ result<tref> bvmul(tref multiplicand, tref multiplier, tref product, trefs& aux)
 	// zero multiplier (the hooks normalize zero constants to bf_f)
 	if (tau::get(tau::trim(multiplier)).is(tau::bf_f))
 		return r.with_value(tau::build_bf_eq_0(product));
+	if (tref c = as_bv_constant<node>(multiplier)) multiplier = c;
 	if (!tau::get(tau::trim(multiplier)).is_ba_constant()
 		|| !is_bv_constant<node>(tau::trim(multiplier))) {
 		LOG_DEBUG << "Multiplier is not a bv constant, bvmul declined: "
@@ -289,6 +290,7 @@ static result<tref> bv_euclidean_constraints(tref dividend, tref divisor,
 	LOG_TRACE << "bv_euclidean_constraints/divisor: " << LOG_FM(divisor);
 
 	result<tref> r;
+	if (tref c = as_bv_constant<node>(divisor)) divisor = c;
 	if (!tau::get(tau::trim(divisor)).is_ba_constant()
 		|| !is_bv_constant<node>(tau::trim(divisor))) {
 		LOG_DEBUG << "Divisor is not a bv constant, division/modulo "

@@ -173,7 +173,7 @@ TEST_SUITE("rec relations fixed point") {
 	TEST_CASE("probe cap exhausted still reports the blocked rule") {
 		// Same shape as above, but with the untyped probe capped at a
 		// single step (the max_probe_steps global behind api::set_max_probe_steps,
-		// --max-probe-steps / REPL probesteps): the probe rewrites once,
+		// the option max-probe-steps): the probe rewrites once,
 		// hits the cap and is treated as diverging, so the verdict comes
 		// from the exhausted-probe branch of calculate_fixed_point rather
 		// than from natural stabilization. Either way the enumeration

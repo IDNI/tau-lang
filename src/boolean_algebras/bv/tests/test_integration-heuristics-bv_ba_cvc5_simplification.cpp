@@ -480,11 +480,11 @@ TEST_SUITE("cvc5 tree to tau tree kinds") {
 		conv(make_bitvector_mod(x, y), "x%y");
 		conv(make_bitvector_shl(x, y), "x<<y");
 		conv(make_bitvector_shr(x, y), "x>>y");
-		conv(make_bitvector_zero_extend(x, 8), "(bv[16]) x");
-		conv(make_bitvector_extract(x, 3, 0), "(bv[4]) x");
+		conv(make_bitvector_zero_extend(x, 8), "(bv[16]) x:bv[8]");
+		conv(make_bitvector_extract(x, 3, 0), "(bv[4]) x:bv[8]");
 		cvc5::Term v = cvc5_term_manager.mkVar(bv8(), "v");
 		conv(make_term_forall(v, make_term_equal(v,
-			make_bitvector_bottom_elem(8))), "all b1 b1 = 0");
+			make_bitvector_bottom_elem(8))), "all b1:bv[8] b1 = 0");
 	}
 
 	// min/max are emitted to cvc5 as ite(bvule(a,b), a, b) and
