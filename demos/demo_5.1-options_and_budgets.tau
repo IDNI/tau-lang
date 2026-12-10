@@ -271,17 +271,11 @@ set ltl-decompose ""
 set ltl-export-strategy-file ""
 
 # ltl-self-check-steps is the length of the run that checks a REALIZABLE
-# verdict on generated inputs (0 skips the check). ltl-hoa-max-states is the
-# largest automaton read back from ltlsynt: with 1, the game of the data game
-# (5 states) is refused, and the one-state strategy of the propositional
-# skeleton decides instead, with the same verdict:
+# verdict on generated inputs (0 skips the check):
 
 set ltl-self-check-steps 0
 realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
 set ltl-self-check-steps 64
-set ltl-hoa-max-states 1
-realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
-set ltl-hoa-max-states 4194304
 
 # max-consistency-subsets caps the subsets of propositions checked for
 # consistency, the G(!(p0 && p1 && p2)) clauses of the skeleton. A capped walk

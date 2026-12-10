@@ -381,8 +381,8 @@ struct api {
 	 */
 	static void set_ltl_qe_max_vars(size_t n);
 	/**
-	 * @brief Largest state count accepted from an `ltlsynt` HOA strategy
-	 * (`ltl_hoa_max_states_param`); Default 2^22, 0 = unlimited.
+	 * @brief No effect (`ltl_hoa_max_states_param`): a garbled state count
+	 * of an `ltlsynt` HOA is one above the length of its text.
 	 */
 	static void set_ltl_hoa_max_states(size_t n);
 	/**
@@ -420,7 +420,8 @@ struct api {
 	 * @brief Most states of a strategy of ltlsynt, after the minimisation
 	 * of `ltl-minimize-strategy` (`ltl_strategy_max_states_param`). Above
 	 * it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy
-	 * still above it answers UNKNOWN. Default 0 = no bound.
+	 * still above it is used, with a warning: the verdict never depends on
+	 * it. Default 0 = no bound.
 	 */
 	static void set_ltl_strategy_max_states(size_t n);
 	/**

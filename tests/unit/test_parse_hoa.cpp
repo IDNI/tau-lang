@@ -92,6 +92,18 @@ TEST_SUITE("parse_hoa") {
 		auto r2 = parse_hoa("HOA: v1\nStates: 2000000000\n--BODY--\n--END--\n");
 		CHECK(r2.has_error());
 		CHECK(!r2.has_value());
+		// a strategy tau cannot read is an internal error, not UNKNOWN
+		CHECK(report_has_code(r1.report(), code::internal_error));
+		CHECK(report_has_code(r2.report(), code::internal_error));
+	}
+
+	TEST_CASE("[HOA-16] ltl-hoa-max-states does not decide what is read") {
+		const size_t saved = ltl_hoa_max_states_param;
+		ltl_hoa_max_states_param = 1;
+		auto r = parse_hoa(good_hoa);
+		ltl_hoa_max_states_param = saved;
+		REQUIRE(r.has_value());
+		CHECK(r.value().num_states == 2);
 	}
 
 	TEST_CASE("[HOA-06] no States: header is refused") {
@@ -302,6 +314,28 @@ TEST_SUITE("ltlsynt verification note") {
 		CHECK(inside == "name: \"Circuit was verified\"\n");
 		std::string none = "HOA: v1\n--END--\n";
 		CHECK_FALSE(cut_at_note(none, "/*Strategy was verified*/"));
+	}
+
+	// a first line that only starts with a verdict word is a diagnostic,
+	// and decides nothing
+	TEST_CASE("[VERIFY-03] the verdict is the whole first line") {
+		CHECK_FALSE(parse_verdict_line("UNREALIZABLE?\n").has_value());
+		CHECK_FALSE(parse_verdict_line("REALIZABLE strategy unavailable\n")
+			.has_value());
+		CHECK_FALSE(parse_verdict_line("REALIZABLEX").has_value());
+		CHECK_FALSE(parse_verdict_line(" REALIZABLE\n").has_value());
+		CHECK_FALSE(parse_verdict_line("").has_value());
+		auto negative = parse_verdict_line("UNREALIZABLE\r\n");
+		REQUIRE(negative.has_value());
+		CHECK_FALSE(negative->realizable);
+		CHECK(negative->body.empty());
+		auto bare = parse_verdict_line("UNREALIZABLE");
+		REQUIRE(bare.has_value());
+		CHECK_FALSE(bare->realizable);
+		auto positive = parse_verdict_line("REALIZABLE\nHOA: v1\n");
+		REQUIRE(positive.has_value());
+		CHECK(positive->realizable);
+		CHECK(positive->body == "HOA: v1\n");
 	}
 
 	TEST_CASE("[VERIFY-02] a verified strategy and circuit come without the note" * doctest::skip(!ltlsynt_available())) {
@@ -576,6 +610,53 @@ TEST_SUITE("ltlsynt strategy check") {
 }
 
 // ── ltlsynt --ins= / --outs= within one command line ───────────────────────
+
+TEST_SUITE("ltlsynt probes") {
+
+	// The probes judge an ltlsynt as it answers now: one that failed them
+	// is probed again at the next call, so a tool that answers later in
+	// the same process, its file unchanged, is run then. The stub, a
+	// program so that it runs on every host, fails every call until the
+	// file `ready` is in its folder, and then answers the probes as a
+	// correct ltlsynt does.
+	TEST_CASE("[PROBE-01] an ltlsynt that failed the probes is probed again"
+		* doctest::skip(!tau_test_cxx_available(tau_test_cxx())))
+	{
+		const auto dir = tau_test_tmp("ltlsynt_probed_again");
+		const std::string ready = (dir / "ready").generic_string();
+		const auto src = dir / "ltlsynt_stub.cpp";
+		std::ofstream(src) << "#include <cstdio>\n#include <cstring>\n"
+			"#include <fstream>\n"
+			"int main(int argc, char** argv) {\n"
+			"\tif (!std::ifstream(R\"(" << ready << ")\")) return 2;\n"
+			"\tbool moore = false, verify = false;\n"
+			"\tfor (int i = 1; i < argc; ++i) {\n"
+			"\t\tif (!std::strcmp(argv[i], \"--semantics=Moore\")) moore = true;\n"
+			"\t\tif (!std::strcmp(argv[i], \"--verify\")) verify = true;\n"
+			"\t}\n"
+			"\tif (moore) { std::puts(\"UNREALIZABLE\"); return 1; }\n"
+			"\tstd::puts(\"REALIZABLE\");\n"
+			"\tif (verify) std::puts(\"/*Strategy was verified*/\");\n"
+			"\treturn 0;\n"
+			"}\n";
+		const std::string exe = (dir / (std::string("ltlsynt")
+			+ tau_test_exe_suffix())).string();
+		const auto built = tau_test_compile(exe, { src.string() }, "");
+		INFO(built.out);
+		REQUIRE(built.ok);
+		struct restore_spot_bin {
+			std::string p;
+			~restore_spot_bin() { spot_bin_param = p; }
+		} restore{spot_bin_param};
+		spot_bin_param = dir.string();
+
+		auto failed = check_ltlsynt(60);
+		CHECK_FALSE(failed.has_value());
+		CHECK(report_has_code(failed.report(), code::not_found));
+		std::ofstream(ready).put('\n');
+		CHECK(check_ltlsynt(60).has_value());
+	}
+}
 
 TEST_SUITE("ltlsynt proposition lists") {
 

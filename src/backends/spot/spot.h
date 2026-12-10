@@ -23,7 +23,8 @@ namespace idni::tau_lang {
 /// How ltlsynt builds and simplifies a strategy. An empty field keeps the
 /// default of ltlsynt.
 struct synthesis_options {
-	/// `--algo=`: sd, ds, ps, lar, lar.old or acd.
+	/// `--algo=`: ds, ps, lar, lar.old or acd; sd is asked as acd, with a
+	/// warning (sd_not_asked_warning).
 	std::string algo;
 	/// `--decompose=`: yes or no.
 	std::string decompose;
@@ -110,11 +111,16 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// PATH, stopped by the `timeout_sec` watchdog, a usage/internal error, or
 /// output carrying neither a REALIZABLE nor an UNREALIZABLE line -- and
 /// must never be read as a definitive UNREALIZABLE. The formula goes to
-/// ltlsynt through a temporary file. When `opts.algo` is empty and ltlsynt
-/// exits with an error code (its default construction, lar, can need more
-/// acceptance sets than Spot allows), the formula is asked again with
-/// `--algo=acd`, then `--algo=ps`, then `--algo=ds`; a call the watchdog
-/// killed is not repeated.
+/// ltlsynt through a temporary file. When the construction asked
+/// (`opts.algo`, empty for lar, the default) gives up on the formula
+/// because it needs more acceptance sets than Spot allows, which ltlsynt
+/// says on stderr, the formula is asked
+/// again with `--algo=acd`, then `--algo=ps`, then `--algo=ds`, and the
+/// first verdict is the answer, with a warning when the construction was
+/// asked for; when every construction gives up, the call is an internal
+/// error. Any other failure is not asked again. `--algo=sd` is asked as
+/// `--algo=acd`, with a warning: Spot 2.16.3 answers UNREALIZABLE with it
+/// for some realizable formulas.
 ///
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty); those
@@ -150,7 +156,10 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// the single, unsimplified arena over every proposition, with the exact
 /// letter language of the formula. The inputs of @p unobservable_ins go as
 /// `--unobservable-ins=`, as in `synthesize`; the printed game leaves them
-/// out.
+/// out. A construction that gives up on the formula for want of acceptance
+/// sets is replaced as in `synthesize`, with a warning, and `sd` is asked as
+/// `acd`, as there: Spot 2.16.3 builds with it, for some realizable
+/// formulas, a game the environment wins.
 result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,

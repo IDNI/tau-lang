@@ -62,7 +62,7 @@ add_repl_test(ctl_star-realizable_E_always_input_both_values
 # a past operator under E keeps the all-paths encoding: undecided, not F
 add_repl_test(ctl_star-realizable_E_since_undecided
 	"fragment ctl_star. realizable E ((i1[t] = 1) since (i1[t] = 0))"
-	"could not be decided" NO_FAIL_REGEX)
+	"could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
 # negative A / E are decided through their duals
 add_repl_test(ctl_star-sat_neg_A_through_dual
 	"fragment ctl_star. sat !(A (F o1[t] = 1))" ": T" REQUIRES ltlsynt)
@@ -106,21 +106,24 @@ add_repl_test(ltl_cmd-ctl_star_A_F_output_reduced
 add_repl_test(ltl_cmd-ctl_star_A_F_input_unrealizable
 	"fragment ctl_star. ltl A (F i1[t] = 1)" "UNREALIZABLE" NO_FAIL_REGEX REQUIRES ltlsynt)
 add_repl_test(ltl_cmd-ctl_star_e_over_past_undecided
-	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))" "UNKNOWN" NO_FAIL_REGEX)
+	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))" "UNKNOWN" NO_FAIL_REGEX REQUIRES ltlsynt)
 add_repl_test(ltl_cmd-ctl_star_e_over_past_not_realizable
 	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))"
-	"UNKNOWN" NO_TRACE FAIL_REGEX "skeleton: 1|^REALIZABLE")
+	"UNKNOWN" NO_TRACE FAIL_REGEX "skeleton: 1|^REALIZABLE" REQUIRES ltlsynt)
 
 # A backend that fails (usage/internal error, exit 2) must
 # produce a diagnostic and a live REPL, not a dead process; the second
-# command proves the REPL survived.
-add_raw_repl_test(ltl_cmd-backend_failure_is_unknown
+# command proves the REPL survived. An ltlsynt that gives no verdict is an
+# internal error, never UNKNOWN.
+add_raw_repl_test(ltl_cmd-backend_failure_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
-	"UNKNOWN[^\n]*\n.*: T" FAIL_REGEX "REALIZABLE|Aborted|core dumped")
+	"internal error[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped"
+	REQUIRES shstub)
 
 # ── Batch 3: error ≠ verdict ───────────────────────────────────────────────
 
-# IN-N1: no Spot on PATH is UNKNOWN, not "UNREALIZABLE (propositional)"
+# IN-N1: no Spot on PATH is a configuration error, not "UNREALIZABLE
+# (propositional)" and not UNKNOWN
 # tau-run starts wine from PATH. tau.exe under wine cannot start a host
 # ltlsynt, so the directory of wine hides no Spot from the case.
 set(_no_spot_path /nonexistent-dir-without-spot)
@@ -132,28 +135,29 @@ if(CMAKE_CROSSCOMPILING_EMULATOR AND WIN32 AND NOT CMAKE_HOST_WIN32)
 		string(APPEND _no_spot_path ":${_emulator_dir}")
 	endif()
 endif()
-add_raw_repl_test(ltl_cmd-no_spot_is_unknown
+add_raw_repl_test(ltl_cmd-no_spot_is_a_configuration_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
+	"configuration error" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped")
 
 # A REALIZABLE line followed by a garbled HOA must not become a REALIZABLE
-# verdict with the oracle skipped.
-add_raw_repl_test(sat-garbled_hoa_is_unknown
+# verdict with the oracle skipped; it is an internal error.
+add_raw_repl_test(sat-garbled_hoa_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"fragment ctl_star. sat E (F o1[t] = 1)\""
-	"UNKNOWN" FAIL_REGEX ": T|Aborted|core dumped")
+	"internal error" FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped" REQUIRES shstub)
 
-# Exit 0 with no verdict line is UNKNOWN, not UNREALIZABLE.
-add_raw_repl_test(ltl_cmd-garbage_output_is_unknown
+# Exit 0 with no verdict line is an internal error, not UNREALIZABLE.
+add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
+	"internal error" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped"
+	REQUIRES shstub)
 
 # The Algorithm-D game path classifies backend failures too. The
 # environment prefix keeps the case on bash rather than the ENVIRONMENT
 # property, so it registers through the raw helper; REQUIRES qlt carries the
 # pack gate the command text used to name by hand.
-add_raw_repl_test(realizable-alg_d_no_verdict_is_unknown
+add_raw_repl_test(realizable-alg_d_no_verdict_is_an_internal_error
 	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
-	"UNKNOWN" FAIL_REGEX "Aborted|core dumped" REQUIRES qlt)
+	"internal error" FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES qlt shstub)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*
 # reducer -- the A node was handed to the solver as a G spec and the run
@@ -206,3 +210,29 @@ add_repl_test(ctl_star-ltl_refused_reduction_is_no_timeout
 	"fragment ctl_star. ltl F(A(G(o1[t]:bv[1] = 1)))"
 	"UNKNOWN: the CTL\\* formula has no reduction to LTL"
 	NO_TRACE FAIL_REGEX "timed out" REQUIRES ltlsynt bv)
+
+# A build that starts no program (WebAssembly) says that it cannot run
+# ltlsynt. Installing Spot would not help there, so it does not advise it.
+if(EMSCRIPTEN)
+	add_repl_test(ltl_cmd-no_process_model_cannot_run_ltlsynt
+		"ltl F o1[t] = 1"
+		"configuration error: this build of tau[^\n]*cannot start other programs, so it cannot run ltlsynt"
+		NO_TRACE FAIL_REGEX "install|UNKNOWN|Aborted")
+endif()
+
+# Without Spot (_no_spot_path, above), a formula that reads no input is
+# still decided by its satisfiability. That answer does not need ltlsynt, so
+# no line says that ltlsynt is missing or that no verdict is given. A formula
+# that needs ltlsynt still ends with the configuration error.
+foreach(_case "realizable;T" "unrealizable;F")
+	list(GET _case 0 _cmd)
+	list(GET _case 1 _answer)
+	add_raw_repl_test(${_cmd}-no_spot_no_input_decided_by_sat
+		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} F o1[t] = 1\""
+		"%1[^\n]*: ${_answer}"
+		FAIL_REGEX "configuration error|no verdict is given|UNKNOWN|Aborted|core dumped")
+endforeach()
+add_raw_repl_test(realizable-no_spot_with_input_is_a_configuration_error
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
+	"configuration error:[^\n]*ltlsynt[^\n]*\n(.*\n)*configuration error: a tool the decision runs[^\n]*no verdict is given"
+	FAIL_REGEX "UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")

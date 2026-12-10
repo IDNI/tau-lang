@@ -3121,7 +3121,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		// which is not the "not implemented" case mark_undecided states
 		if (!reduction.has_value()) {
 			r.merge(std::move(reduction));
-			return r.with_assert_check_error(code::solver_error,
+			return close_without_verdict(r,
 				messages::unknown_satisfiability_no_verdict);
 		}
 		LOG_DEBUG << "CTL* formula reduced to LTL, sat decided on: "
@@ -3182,7 +3182,7 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 		if (!realizable.has_value()) {
 			// no verdict at all
 			r.merge(std::move(realizable));
-			return r.with_assert_check_error(code::solver_error,
+			return close_without_verdict(r,
 				messages::unknown_satisfiability_no_verdict);
 		}
 		// Keep the decision's report on the success path too: it carries

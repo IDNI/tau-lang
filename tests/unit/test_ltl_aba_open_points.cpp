@@ -95,13 +95,27 @@ std::vector<std::string> read_lines(const std::string& path) {
 	return out;
 }
 
+// The answers of a correct ltlsynt to the probes tau makes before it trusts
+// one (ltlsynt_probes in src/backends/spot/spot.tmpl.h; only they pass -f).
+const char* probe_answers =
+	"if [ \"$1\" = -f ]; then\n"
+	"  case \"$*\" in\n"
+	"  *--semantics=Moore*) echo UNREALIZABLE; exit 1 ;;\n"
+	"  *--verify*) echo REALIZABLE; echo '/*Strategy was verified*/'; exit 0 ;;\n"
+	"  esac\n"
+	"  echo REALIZABLE; exit 0\n"
+	"fi\n";
+
 // Scripts in a folder that is spot-bin for the lifetime of the object, so tau
 // finds them first; the folder spot-bin named before goes first on PATH.
 // `@REAL_x@` in a script is replaced by the path `x` had before, `@DIR@` by
-// the directory.
+// the directory. An ltlsynt script answers tau's probes as a correct ltlsynt
+// does before its own first line, unless `answer_probes` is false.
 struct path_stubs {
 	std::string dir, saved_path, saved_spot_bin;
-	explicit path_stubs(const std::map<std::string, std::string>& scripts) {
+	explicit path_stubs(const std::map<std::string, std::string>& scripts,
+		bool answer_probes = true)
+	{
 		char tmpl[] = "/tmp/tau_ltl_op_XXXXXX";
 		char* d = mkdtemp(tmpl);
 		REQUIRE(d != nullptr);
@@ -119,6 +133,8 @@ struct path_stubs {
 			}
 			for (size_t at; (at = text.find("@DIR@")) != std::string::npos; )
 				text.replace(at, 5, dir);
+			if (answer_probes && name == "ltlsynt")
+				text.insert(text.find('\n') + 1, probe_answers);
 			const std::string f = dir + "/" + name;
 			std::ofstream(f) << text;
 			chmod(f.c_str(), 0755);
@@ -602,6 +618,132 @@ TEST_SUITE("spawn_capture failures") {
 		const auto text = report_text(r.report());
 		CHECK(text.find("exited with an unexpected code") != std::string::npos);
 		CHECK(text.find("seen") != std::string::npos);
+	}
+}
+
+// Every ltlsynt outcome that is not a verdict names its cause: a missing or
+// untrusted ltlsynt is a configuration error, an ltlsynt that answers
+// nothing tau reads an internal error. None is UNKNOWN, and no option
+// turns a verdict into one.
+TEST_SUITE("ltlsynt outcomes") {
+
+	// an ltlsynt that answers UNREALIZABLE to every question, the probes
+	// tau asks before it trusts one included
+	TEST_CASE("an ltlsynt that answers the probes wrongly is not run") {
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho UNREALIZABLE\n"
+			"exit 1\n"}}, false);
+		auto r = api<node_t>::realizable(
+			"G (i81[t]:bv[1] = 1 -> F (o81[t]:bv[1] = 1))");
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::not_found));
+		CHECK(text.find("configuration error") != std::string::npos);
+		CHECK(text.find(stubs.file("ltlsynt")) != std::string::npos);
+		// the question, the answer it got and the patch that fixes it
+		CHECK(text.find("answers UNREALIZABLE for `!b & (FGb | (GFc & "
+			"FG!a) | G(Fa & F!c))`") != std::string::npos);
+		CHECK(text.find("without patch 0001") != std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
+	TEST_CASE("an ltlsynt that exits without a verdict is an internal error")
+	{
+		path_stubs stubs({{"ltlsynt",
+			"#!/bin/sh\necho \"$*\" >> @DIR@/log\nexit 2\n"}});
+		auto r = api<node_t>::realizable(
+			"G (i82[t]:bv[1] = 1 -> F (o82[t]:bv[1] = 1))");
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+		// it was asked, and as it printed no give-up, no other
+		// construction is asked
+		const auto calls = read_lines(stubs.file("log"));
+		CHECK_FALSE(calls.empty());
+		for (const auto& line : calls)
+			if (line.find("--print-game-hoa") == std::string::npos)
+				CHECK_MESSAGE(line.find("--algo=") == std::string::npos,
+					line);
+	}
+
+	// What Spot's ltlsynt prints on stderr when a construction needs more
+	// acceptance sets than Spot allows, and its exit code.
+	const char* give_up =
+		"echo 'ltlsynt: Too many acceptance sets used.  The limit is 32.' >&2\n"
+		"exit 2\n";
+
+	// ltl-synth-algo chooses how a verdict is found, not the verdict
+	TEST_CASE("an asked construction that gives up leaves the verdict to the "
+		"next, with a warning" * doctest::skip(!ltlsynt_available()))
+	{
+		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n"
+			"case \"$*\" in *--algo=lar*)\n") + give_up + ";;\nesac\n"
+			"exec @REAL_ltlsynt@ \"$@\"\n"}});
+		const std::string saved = ltl_synth_algo_param;
+		ltl_synth_algo_param = "lar";
+		auto r = api<node_t>::realizable(
+			"G (i86[t]:bv[1] = 1 -> F (o86[t]:bv[1] = 1))");
+		ltl_synth_algo_param = saved;
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(text.find("with the construction --algo=lar (Too many "
+			"acceptance sets used") != std::string::npos);
+		CHECK(text.find("so the verdict is that of --algo=acd")
+			!= std::string::npos);
+		CHECK(text.find("internal error") == std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
+	TEST_CASE("every construction giving up is an internal error") {
+		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n") + give_up}});
+		auto r = api<node_t>::realizable(
+			"G (i87[t]:bv[1] = 1 -> F (o87[t]:bv[1] = 1))");
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(text.find("gave up on this formula with every construction "
+			"asked (lar, its default, --algo=acd, --algo=ps, --algo=ds)")
+			!= std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
+	TEST_CASE("a strategy with a garbled state count is an internal error")
+	{
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho REALIZABLE\n"
+			"printf 'HOA: v1\\nStates: 4294967297\\nStart: 0\\n"
+			"AP: 1 \"p0\"\\nacc-name: all\\nAcceptance: 0 t\\n"
+			"--BODY--\\nState: 0\\n[t] 0\\n--END--\\n'\n"}});
+		auto r = api<node_t>::realizable(
+			"G (i83[t]:bv[1] = 1 -> F (o83[t]:bv[1] = 1))");
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+	}
+
+	// the strategy of two states alternates o84 and o85 independently
+	TEST_CASE("a strategy above ltl-strategy-max-states keeps its verdict"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		api<node_t>::set_ltl_strategy_max_states(1);
+		auto r = api<node_t>::realizable(
+			"G (o84[t]:bv[1] = 1 -> F (o84[t]:bv[1] = 0)) && "
+			"G (o84[t]:bv[1] = 0 -> F (o84[t]:bv[1] = 1)) && "
+			"G (o85[t]:bv[1] = 1 -> F (o85[t]:bv[1] = 0)) && "
+			"G (o85[t]:bv[1] = 0 -> F (o85[t]:bv[1] = 1))");
+		api<node_t>::set_ltl_strategy_max_states(0);
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(text.find("above ltl-strategy-max-states (1)")
+			!= std::string::npos);
 	}
 }
 
