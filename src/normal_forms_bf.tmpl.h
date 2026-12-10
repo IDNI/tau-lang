@@ -10,9 +10,10 @@ namespace idni::tau_lang {
 
 /// Cap on the BDD nodes `bf_var_dependence` builds before it answers
 /// `unknown`, which leaves the variable to the slower simplifications;
-/// 0 = unlimited. Set via `--bf-dependence-max-nodes`, REPL
-/// `bfdependencemaxnodes` or `api::set_bf_dependence_max_nodes` (default
-/// 65536).
+/// 0 = unlimited. Set via the option `bf-dependence-max-nodes`
+/// (`--bf-dependence-max-nodes`, `set bf-dependence-max-nodes`,
+/// `TAU_BF_DEPENDENCE_MAX_NODES`) or `api::set_bf_dependence_max_nodes`
+/// (default 65536).
 inline size_t bf_dependence_max_nodes = size_t{1} << 16;
 
 /// What bf_var_dependence could establish about a term and a variable.
@@ -102,7 +103,8 @@ bf_dependence bf_var_dependence(tref term, tref var) {
  * or F or independent of the provided variable.
  * @tparam node Type of tree node
  * @param atomic_fm The atomic formula, ie an equation, to simplify
- * @param var The variable to base the simplifications on
+ * @param var The variable to base the simplifications on, or a capture: a
+ * free capture is an unknown element of the algebra, as a variable is
  * @return The simplified atomic formula, or the report of a failed
  * `bf_reduce_canonical`.
  */
@@ -110,7 +112,8 @@ template<NodeType node>
 result<tref> syntactic_variable_simplification(tref atomic_fm, tref var) {
 	using tau = tree<node>;
 	result<tref> r;
-	DBG(assert(tau::get(var).is(tau::variable));)
+	DBG(assert(tau::get(var).is(tau::variable)
+		|| tau::get(var).is(tau::capture));)
 #ifdef TAU_CACHE
 	using cache_t = std::unordered_map<std::pair<tref, tref>, tref>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
@@ -303,118 +306,73 @@ auto variable_order_for_simplification = [](tref l, tref r) {
 	} else return false; // unreachable: handled by the guard above
 };
 
+/// The key atm_formula_order_for_simplification compares: the free io
+/// variables of an atom, the lowest and highest step of those at a fixed
+/// step (its initial conditions), and the deepest and shallowest lookback of
+/// the others.
+struct simplification_atom_key {
+	size_t io = 0;
+	std::optional<int_t> first_step, last_step;
+	std::optional<int_t> deepest, shallowest;
+};
+
+/// The simplification_atom_key of @p atom.
+template <NodeType node>
+simplification_atom_key simplification_atom_key_of(tref atom) {
+	simplification_atom_key k;
+	for (tref v : get_free_vars<node>(atom)) {
+		if (!is_io_var<node>(v)) continue;
+		++k.io;
+		if (is_io_initial<node>(v)) {
+			const int_t t = get_io_time_point<node>(v);
+			k.first_step = std::min(k.first_step.value_or(t), t);
+			k.last_step = std::max(k.last_step.value_or(t), t);
+		} else {
+			const int_t s = get_io_var_shift<node>(v);
+			k.deepest = std::max(k.deepest.value_or(s), s);
+			k.shallowest = std::min(k.shallowest.value_or(s), s);
+		}
+	}
+	return k;
+}
+
 /**
  * @brief Comparator for the BDD variable order used during simplification of a
  * formula. It is used with std::stable_sort in order to preserve initial order
  * in the found BDD variables.
+ *
+ * Atoms without io variables come last. An atom with an initial condition
+ * (an io variable at a fixed step) comes before one without; among those
+ * with one, the lowest step comes first, then the lowest highest step;
+ * among those without, the deepest lookback comes first, then the deepest
+ * shallowest one. Ties go to the atom with fewer io variables.
  * @tparam node Type of tree node
  */
 template<NodeType node>
 auto atm_formula_order_for_simplification = [](tref l, tref r) {
-	// Order is decided by three factors
-	// 1) lowest time points in free variables have priority, then
-	// 2) lowest highest time points in free variables and last
-	// 3) number of free io variables
 	// boole_normal_form's is_atomic admits bf_eq, bf_lt and bf_lteq, so all
 	// three reach this comparator (a bv `<` is not expanded by the
 	// construction hooks and survives intact). Ordering only reads free
 	// variables, which every atom kind has.
 	DBG(assert(is_atomic_bdd_var<node>(l));)
 	DBG(assert(is_atomic_bdd_var<node>(r));)
-	// For l
-	std::pair<bool, int_t> low_t_l {true, 0}, high_t_l {true, 0};
-	bool is_high_init = false;
-	const trefs& free_vars_l = get_free_vars<node>(l);
-	size_t io_free_var_size_l = 0;
-	for (tref v : free_vars_l) {
-		if (!is_io_var<node>(v)) continue;
-		++io_free_var_size_l;
-		if (is_io_initial<node>(v)) {
-			const int_t t = get_io_time_point<node>(v);
-			if (low_t_l.second >= t) {
-				low_t_l.first = false;
-				low_t_l.second = t;
-			}
-			if (high_t_l.second <= t || !is_high_init) {
-				high_t_l.first = false;
-				high_t_l.second = t;
-				is_high_init = true;
-			}
-		} else {
-			if (low_t_l.first)
-				if (const int_t t = get_io_var_shift<node>(v);
-					low_t_l.second < t)
-					low_t_l.second = t;
-			 if (high_t_l.first)
-				if (const int_t t = get_io_var_shift<node>(v);
-					high_t_l.second > t || !is_high_init) {
-					high_t_l.second = t;
-					is_high_init = true;
-				}
-		}
-	}
-	// For r
-	std::pair<bool, int_t> low_t_r {true, 0}, high_t_r {true, 0};
-	is_high_init = false;
-	const trefs& free_vars_r = get_free_vars<node>(r);
-	size_t io_free_var_size_r = 0;
-	for (tref v : free_vars_r) {
-		if (!is_io_var<node>(v)) continue;
-		++io_free_var_size_r;
-		if (is_io_initial<node>(v)) {
-			const int_t t = get_io_time_point<node>(v);
-			if (low_t_r.second >= t) {
-				low_t_r.first = false;
-				low_t_r.second = t;
-			}
-			if (high_t_r.second <= t || !is_high_init) {
-				high_t_r.first = false;
-				high_t_r.second = t;
-				is_high_init = true;
-			}
-		} else {
-			if (low_t_r.first)
-				if (const int_t t = get_io_var_shift<node>(v);
-					low_t_r.second < t)
-					low_t_r.second = t;
-			if (high_t_r.first)
-				if (const int_t t = get_io_var_shift<node>(v);
-					high_t_r.second > t || !is_high_init) {
-					high_t_r.second = t;
-					is_high_init = true;
-				}
-		}
-	}
-	// Check that both have io variables
-	if (io_free_var_size_l == 0)
-		return false;
-	if (io_free_var_size_r == 0) {
-		return true;
-	}
-	// l and r both have at least one io variable
-	if (low_t_l.first < low_t_r.first) return true;
-	if (low_t_r.first < low_t_l.first) return false;
-	// Here low_t_l.first == low_t_r.first
-	if (low_t_l.first) {
-		// No initial condition, so higher lookback wins
-		if (low_t_l.second > low_t_r.second) return true;
-		if (low_t_r.second > low_t_l.second) return false;
-		// Here lookback is same, compare highest time point
-		// We also know that no initial condition is present
-		if (high_t_l.second > high_t_r.second) return true;
-		if (high_t_r.second > high_t_l.second) return false;
-		// Here lookback is also same
-		return io_free_var_size_l < io_free_var_size_r;
+	const simplification_atom_key a = simplification_atom_key_of<node>(l);
+	const simplification_atom_key b = simplification_atom_key_of<node>(r);
+	if (a.io == 0) return false;
+	if (b.io == 0) return true;
+	if (a.first_step.has_value() != b.first_step.has_value())
+		return a.first_step.has_value();
+	if (a.first_step) {
+		if (*a.first_step != *b.first_step)
+			return *a.first_step < *b.first_step;
+		if (*a.last_step != *b.last_step)
+			return *a.last_step < *b.last_step;
 	} else {
-		// Compare initial conditions
-		if (low_t_l.second < low_t_r.second) return true;
-		if (low_t_r.second < low_t_l.second) return false;
-		// Smallest initials are same, compare highest, also initial conditions by assumption
-		if (high_t_l.second < high_t_r.second) return true;
-		if (high_t_r.second < high_t_l.second) return false;
-		// Here highest initials are same
-		return io_free_var_size_l < io_free_var_size_r;
+		if (*a.deepest != *b.deepest) return *a.deepest > *b.deepest;
+		if (*a.shallowest != *b.shallowest)
+			return *a.shallowest > *b.shallowest;
 	}
+	return a.io < b.io;
 };
 
 /**
@@ -807,7 +765,8 @@ struct over_var {
 /**
  * @brief The traversal of both `squeeze_absorb` overloads, over the policy
  * @p p (`over_all_vars` or `over_var`), which decides what a scope holds and
- * which equations are related.
+ * which equations are related. The facts of a scope serve inside it, below
+ * a negation or another connective included, and never outside it.
  */
 template <NodeType node, typename P>
 tref squeeze_absorb_impl(tref formula, P& p) {
@@ -894,6 +853,11 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 				// Push new assumption to stack
 				assms[1].push_back(assms[1].back());
 			}
+		} else if (parent != nullptr) {
+			// Below a negation or another connective, what a scope adds
+			// must not reach the scope that holds it.
+			assms[0].push_back(assms[0].back());
+			assms[1].push_back(assms[1].back());
 		}
 		if (trefs conjs = get_cnf_wff_clauses<node>(n); conjs.size() > 1)
 			return squeeze_clauses(n, conjs, false);
@@ -911,6 +875,9 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 			if (!is_child<node>(n, tau::wff_and)) {
 				assms[1].pop_back();
 			}
+		} else if (parent != nullptr) {
+			assms[0].pop_back();
+			assms[1].pop_back();
 		}
 		return n;
 	};
@@ -921,11 +888,8 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 		return visit_wff<node>(n);
 	};
 	// Disable intermediate simplifications for the duration of the traversal.
-	// The guard restores the previous value on every exit, including an
-	// exception thrown out of `apply` -- this subsystem's bv paths do throw,
-	// and an unwound `use_hooks = false` would disable hooks for the rest of
-	// the process. Restoring rather than assigning `true` also leaves a caller
-	// that deliberately disabled hooks alone.
+	// The guard restores the previous value on every exit, so a caller that
+	// disabled the hooks itself keeps them off.
 	tref res = nullptr;
 	{
 		use_hooks_guard<node> hooks_off(false);
@@ -942,14 +906,19 @@ tref squeeze_absorb_impl(tref formula, P& p) {
 
 /**
  * @brief The procedure collects all = 0 and != 0 equations within scope
- * (conjunction and disjunction respectively) and squeezes
- * those together that share at least one variable. Each squeezed formula A is
- * then integrated into terms in scope that share at least 2 variables including
- * the provided one in the following way:
+ * (conjunction and disjunction respectively) and squeezes those together
+ * that a chain of shared variables connects; an equation without a variable
+ * is keyed by its function calls instead. Each squeezed formula A is then
+ * integrated into the equations in scope that share at least 2 variables
+ * with it, or the only variable of a one-variable equation, in the
+ * following way:
  * - if A is = 0 and given f = 0, we produce f|A = 0
  * - if A is = 0 and given f != 0, we produce f & A' != 0
  * - if A is != 0 and given f != 0, we produce f|A != 0
  * - if A is != 0 and given f = 0, we produce f & A' = 0
+ *
+ * The facts of a scope serve inside it, below a negation or another
+ * connective included, and never outside it.
  * @tparam node Tree node type
  * @param formula The formula to apply the procedure to
  * @return The mutated formula

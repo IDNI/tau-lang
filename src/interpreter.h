@@ -17,6 +17,7 @@
 #include "ba_reading.h"
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
+#include "early_time.h"
 
 #include <functional>
 #include <map>
@@ -192,9 +193,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	 *
 	 * When nonzero, update() logs a WARNING whenever the stored
 	 * specification exceeds this many printed characters. 0 disables the
-	 * check (the default). Set via `--spec-size-warn`, REPL
-	 * `specsizewarn` or `api::set_spec_size_warn`; a runtime parameter by
-	 * policy, never a header constant.
+	 * check (the default). Set via the option `spec-size-warn`
+	 * (`--spec-size-warn`, `set spec-size-warn`, `TAU_SPEC_SIZE_WARN`) or
+	 * `api::set_spec_size_warn`; a runtime parameter by policy, never a
+	 * header constant.
 	 */
 	static inline size_t spec_size_warn_threshold = 0;
 
@@ -209,7 +211,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * the last one (the newest update clause, the part's universally
 	 * executable anchor) are kept and the middle preference tiers are
 	 * dropped with a WARNING. 0 disables the cap (the default). Set via
-	 * `--max-revision-alts`, REPL `revisionalts` or
+	 * the option `max-revision-alts` (`--max-revision-alts`,
+	 * `set max-revision-alts`, `TAU_MAX_REVISION_ALTS`) or
 	 * `api::set_max_revision_alts`; a runtime parameter by policy, never a
 	 * header constant.
 	 */
@@ -226,8 +229,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * the step normalizes the formula once, substitutes every top-level
 	 * `o = c` with c a constant and repeats until no new constant appears,
 	 * carrying the values into the solution; an identity on the solution
-	 * set. On by default; disabled via `--step-definitional-propagation=false`,
-	 * the REPL option `stepprop` or `api::set_step_definitional_propagation`.
+	 * set. On by default; disabled via the option
+	 * `step-definitional-propagation` (`--step-definitional-propagation=false`,
+	 * `set step-definitional-propagation off`,
+	 * `TAU_STEP_DEFINITIONAL_PROPAGATION`) or
+	 * `api::set_step_definitional_propagation`.
 	 */
 	static inline bool definitional_propagation = true;
 
@@ -338,7 +344,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * @return The step's outputs (always present on success) and whether
 	 * @p values was non-empty; an `unsat` error when a spec part or the step
 	 * provider finds no solution. Advances the time point on success and
-	 * may run the tree-node gc (see gc_min_size).
+	 * may run the tree-node gc (see gc_min_size). A failed step leaves the
+	 * memory as it was, so a step at the same time point may follow.
 	 *
 	 * Lifetime of the returned map (IN-M1): its nodes are owned by the
 	 * tree store and kept alive by the interpreter until the SECOND
@@ -730,6 +737,12 @@ private:
 		// Mealy view.
 		std::shared_ptr<step_provider<node>> provider;
 		std::optional<ltl_aba_solution<node>> solution;
+		/// The io context with the streams the candidate registers;
+		/// update() makes it the interpreter's.
+		std::optional<io_context<node>> ctx;
+		/// The CTL* witness outputs (name, type id) the candidate adds;
+		/// update() registers them in the session's io context.
+		std::vector<std::pair<std::string, size_t>> witnesses;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -744,6 +757,27 @@ private:
 			  outputs(std::move(o)), input_sources(std::move(is)),
 			  output_sources(std::move(os)), spec_str(std::move(str)) {}
 	};
+	/// @brief The streams of a candidate specification, opened without
+	/// changing the interpreter.
+	struct candidate_streams {
+		input_streams<node>  inputs;
+		output_streams<node> outputs;
+		subtree_map<node, size_t> input_sources;
+		subtree_map<node, size_t> output_sources;
+		/// `ctx` with the console streams the candidate adds.
+		io_context<node> ctx;
+	};
+	/// @brief Collect, validate and open the streams of the candidate
+	/// formulas @p fms: inputs before outputs, and a new output file is
+	/// refused when an input of the run or of the candidate reads it.
+	/// Leaves the interpreter, `ctx` included, unchanged.
+	/// @return The streams, or the report of the first that fails.
+	result<candidate_streams> open_candidate_streams(const trefs& fms);
+	/// @brief The plan made of @p cs and the other parts of an update.
+	update_plan make_update_plan(std::vector<htrefs>&& ubt,
+		std::vector<std::pair<htrefs, htref>>&& spec,
+		union_find_with_sets<decltype(stream_comp), node>&& partition,
+		candidate_streams&& cs, std::string&& spec_str);
 	/// @brief Dry-run the pointwise revision of the running spec by
 	/// @p update: the first update clause that yields an entirely
 	/// executable revised spec (with its streams resolvable) wins. An
@@ -937,11 +971,15 @@ private:
 	/// when they stay satisfiable with it; false keeps them unchecked, for
 	/// a caller that decides each alternative itself and falls back to
 	/// the one without them.
+	/// @param revised_clause When not null, receives the update clause the
+	/// returned alternatives were revised by (the whole update on the
+	/// temporal route), or nullptr when none is returned.
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
-		tref update, const int_t start_time, bool check_goals = true);
+		tref update, const int_t start_time, bool check_goals = true,
+		tref* revised_clause = nullptr);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time
@@ -1013,6 +1051,13 @@ tref unpack_tau_constant(tref constant);
  */
 template <NodeType node>
 result<bool> has_free_vars(tref fm);
+
+/**
+ * @brief The free variables of the specification @p spec as written
+ * (spec_free_variable_names), with the global definitions it calls.
+ */
+template <NodeType node>
+std::vector<std::string> spec_free_variables(tref spec);
 
 /**
  * @brief Update formula @p f to reflect time point @p t.

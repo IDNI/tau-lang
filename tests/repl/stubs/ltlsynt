@@ -2,7 +2,7 @@
 # Test stub standing in for Spot's ltlsynt: fails like a usage/internal
 # error (exit 2, no verdict line). The synthesis layer must report "no
 # verdict" as a result<T> error, never REALIZABLE/UNREALIZABLE, and every
-# caller must survive it. Used by test_repl-ctl_star_cmd.cmake (IN-RT7) and
-# test_repl-codegen_cli.cmake (CG-N6).
+# caller must survive it. Used by test_repl-ctl_star_cmd.cmake and
+# test_repl-evaluator_paths.cmake.
 echo "ltlsynt: internal error (test stub)" >&2
 exit 2

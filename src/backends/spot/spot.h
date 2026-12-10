@@ -42,9 +42,9 @@ struct synthesis_options {
 	bool verify = false;
 	/// Check the strategy against the formula here (strategy_satisfies),
 	/// conjunct by conjunct. A strategy that does not satisfy it is asked
-	/// again with the other constructions (`--algo=`), and when none does
-	/// the call is an error. Not applied with `aiger` or `verify`, where
-	/// ltlsynt checks for itself.
+	/// again with the other constructions (`--algo=`), within the same
+	/// `timeout_sec`, and when none does the call is an error. Not applied
+	/// with `aiger` or `verify`, where ltlsynt checks for itself.
 	bool check = false;
 };
 
@@ -72,7 +72,8 @@ struct synthesis_verdict {
 ///
 /// @param formula LTL formula, on one line.
 /// @param hoa The strategy as ltlsynt prints it.
-/// @param timeout_sec Cap on each tool, `<= 0` for none.
+/// @param timeout_sec Cap on the whole check, `<= 0` for none: each tool
+/// gets what the ones before it left.
 /// @return Whether the strategy satisfies the formula, or an error when the
 /// check could not be made.
 result<bool> strategy_satisfies(const std::string& formula,
@@ -91,7 +92,8 @@ result<bool> strategy_satisfies(const std::string& formula,
 /// length of their names keeps the check from running.
 /// @param hoa The strategy as ltlsynt prints it.
 /// @param outs The output propositions.
-/// @param timeout_sec Cap on each tool, `<= 0` for none.
+/// @param timeout_sec Cap on the whole check, `<= 0` for none: each tool
+/// gets what the ones before it left.
 /// @return Whether every reachable state answers every input, or an error
 /// when the check could not be made.
 result<bool> strategy_answers_every_input(const std::string& hoa,
@@ -101,21 +103,26 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// input/output proposition names and return its verdict.
 ///
 /// An error result means no verdict was produced at all -- ltlsynt not on
-/// PATH, killed by the `timeout_sec` watchdog, a usage/internal error, or
+/// PATH, stopped by the `timeout_sec` watchdog, a usage/internal error, or
 /// output carrying neither a REALIZABLE nor an UNREALIZABLE line -- and
-/// must never be read as a definitive UNREALIZABLE. `timeout_sec <= 0`
-/// disables the watchdog. The formula goes to ltlsynt through a temporary
-/// file. When `opts.algo` is empty and ltlsynt exits with an error code
-/// (its default construction, lar, can need more acceptance sets than Spot
-/// allows), the formula is asked again with `--algo=acd`, then
-/// `--algo=sd`; a call the watchdog killed is not repeated.
+/// must never be read as a definitive UNREALIZABLE. The formula goes to
+/// ltlsynt through a temporary file. When `opts.algo` is empty and ltlsynt
+/// exits with an error code (its default construction, lar, can need more
+/// acceptance sets than Spot allows), the formula is asked again with
+/// `--algo=acd`, then `--algo=ps`, then `--algo=ds`; a call the watchdog
+/// killed is not repeated.
 ///
 /// @param formula LTL formula in Spot syntax.
 /// @param ins Input proposition names (`--ins=`, omitted when empty).
 /// @param outs Output proposition names (`--outs=`, omitted when empty).
 /// When the two lists exceed a command line, only the shorter goes; when
-/// even that one does, ltlsynt is not started and the result is an error.
-/// @param timeout_sec Watchdog limit in seconds; `<= 0` disables it.
+/// that one is empty or does not fit either, ltlsynt is not started and
+/// the result is an error.
+/// @param timeout_sec Wall-clock limit in seconds of the whole call, `<= 0`
+/// for none: every ltlsynt call (the constructions asked again, and with
+/// `opts.check` every construction) and every tool of a check share it,
+/// each with a watchdog of what the ones before it left. Once it is spent
+/// the call is an error that carries the timeout.
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
 /// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
 /// `aiger` as `--aiger --verify`.
@@ -169,10 +176,12 @@ result<std::vector<bool>> are_tautologies(
 	const std::vector<std::string>& formulas, int timeout_sec);
 
 /// True iff this build can spawn ltlsynt: always false under Emscripten (no
-/// process model), a cached real PATH probe otherwise. Reuses
-/// `spawn_capture`'s own not-found detection, so the two can never
-/// disagree about whether ltlsynt is reachable.
-bool available();
+/// process model), else whether `ltlsynt --version` starts, under a
+/// watchdog of @p timeout_sec seconds (`<= 0` for none). The answer is kept
+/// until `spot-bin` names another folder. Reuses `spawn_capture`'s own
+/// lookup and not-found detection, so the two can never disagree about
+/// whether ltlsynt is reachable.
+bool available(int timeout_sec);
 
 } // namespace idni::tau_lang
 
