@@ -1,0 +1,3 @@
+# The corpus of the self-test of check_explicit_verdicts.cmake, answered by
+# explicit_mock_tau.cmake: a refusal followed by a rewrite must fail.
+sat F refused | G o1[t] = 0
