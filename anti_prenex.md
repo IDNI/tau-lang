@@ -271,8 +271,7 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
     functional-quantifier chains, foreign-typed and arithmetic subterms.
     A constant leaf and its complement constant are ONE node, reached with
     or without the inverter, the content-first of the two the stored one;
-    the complement is the algebra's own complement of the constant, not a
-    fold of the construction hooks.
+    the complement is the algebra's own complement of the constant.
     This is thm:mnf over every variable,
     f(x⃗) = ⋃_{a ∈ 2^|x⃗|} f(a) · x⃗^a, the leaves its BA coefficients.
     THE ORDER is ONE GLOBAL COMPARATOR, the same for every call: the free
@@ -330,7 +329,7 @@ term representation, phases 4 and 5 (PREPARE_TERMS … FINISH_TERMS):
         stay decision structure; below each path through them the piece over
         the subscripts' levels becomes ONE LEAF, the chain over that piece,
         put through the constructor, which drops the chain from a piece
-        holding no subscript and folds a closed piece to its constant:
+        holding no subscript and folds a closed piece to a term of constants:
         ∃_y(x·y ∪ x′·b), x outer, comes out x ∪ x′·b, as ∃_y y folds to 1.
         Such a leaf adds no hazard — its subscripts are bound by the chain,
         and whatever else it holds sat in a leaf already — so no chain hides
@@ -1228,8 +1227,8 @@ symbolic `∀_Y f`/`∃_Y f` term is formed: a subscript not free in `f` is
 dropped, a repeated subscript is kept at its innermost occurrence, each
 same-kind run sits in content order outermost first — one node per SET per
 kind — an adjoining same-kind run of `f` is merged into it, and a chain
-binding every free variable of `f`, plain or BDD-backed, is folded to its
-constant unless a subscript hides in a leaf — its prefix quantified one
+binding every free variable of `f`, plain or BDD-backed, is folded to a term
+of constants unless a subscript hides in a leaf — its prefix quantified one
 same-kind run at a time, innermost run first, as every mixed prefix is
 under the global order (§1)), `NORM_EQUATION(atom, order)`
 (`l = r ↦ l + r = 0`, descending through one `¬`), `TERM_OF(atom, order)` (for
@@ -1250,7 +1249,7 @@ So are the two aggressive normalisers of invariant 6:
   of `t`. For each `y`, `f₀ = t[y←0]` and `f₁ = t[y←1]`, the substitution
   reaching BOOLEAN POSITIONS only — under `∪ · ′ +` and the functional
   quantifiers, never under an arithmetic operator, a reference or a
-  foreign-typed subterm, where no Shannon expansion holds — with constants
+  foreign-typed subterm, where no Shannon expansion holds — with `0` and `1`
   folding through the hooks; `f₀ = f₁`, a constant included, makes
   `t ← f₀`. Sound for a variable that also sits inside a reference: the
   reference is an opaque element the expansion is taken around. TWO PHASES, no interplay: the sweep first, then
@@ -1263,7 +1262,7 @@ So are the two aggressive normalisers of invariant 6:
   on both sides — on an atom of an arithmetic type the ARITHMETIC SPELLING
   (below) instead, which keys every Boolean atom it meets by
   `SIMPLIFY_TERM` —, the atom rebuilt through the construction hooks, which fold
-  a constant-only atom and equal sides. For a (¬)equation the joint ring sum
+  an atom of two constants and equal sides. For a (¬)equation the joint ring sum
   `l + r` — `TERM_OF`'s, a BDD operation on backed terms — then goes through
   `SIMPLIFY_TERM` as a DECISION alone: `0` decides `=` as `T`, a
   nonzero constant as `F`, dually for `≠`; anything else leaves the atom as
@@ -1383,9 +1382,11 @@ of an arithmetic type (§1, arithmetic form): one bottom-up pass over `t`,
 each node once, its form read from its children's finished forms, no
 fixpoint loop, memoised in `normalize_arith_memo`. It runs in the plain
 regime and never fails. The rebuild goes through the construction hooks,
-which fold every operator on constant operands but a BA constant's
-complement, which `FUSE_CONSTANTS` takes in on entry (below), so a
-constant subexpression of any operator folds as it is built; every node it builds — `×`, `⊟`, a
+which fold an arithmetic operator on constant operands; a Boolean operator
+— meet, join or ring sum — whose arguments are all BA constants is computed
+by `FUSE_CONSTANTS` on that node, and a BA constant's complement
+`FUSE_CONSTANTS` takes in on entry (below), so a constant subexpression of
+any operator is one constant as it is built; every node it builds — `×`, `⊟`, a
 coefficient — has the type of the form it spells. A LONE TERM — a side, an
 opaque operator's argument, a term outside an atom — is spelled:
 - the form `−m − 1`, `m` a single atom, as `m′`;
@@ -1553,9 +1554,8 @@ The remaining primitives are defined by their contracts alone:
       x·f₁ ∪ x′·f₀,   or the OR FORM  x ∪ f₀  wherever f₁ = 1  and
       x′ ∪ f₁  wherever f₀ = 1,   else the RING SUM  x + f₀  wherever f₁ = f₀′
   memoised per node, so shared nodes stay shared and the output is linear in
-  the BDD; two bare constants joined by one Boolean operator fold through
-  the construction hooks, and `FUSE_CONSTANTS`, which follows, merges the
-  rest. No `SIMPLIFY_TERM` follows: a reduced BDD's spelling leaves the path sweep and the cofactor
+  the BDD; `FUSE_CONSTANTS`, which follows, merges the BA constants.
+  No `SIMPLIFY_TERM` follows: a reduced BDD's spelling leaves the path sweep and the cofactor
   check nothing to do, and phase 5's two `SIMPLIFY`s, run just before, are
   the last readers of the backed terms. A SOLVER QUERY is built in the same
   spelling, then passes `FUSE_CONSTANTS` (§7 `ASK`), so `solver_memo` keys
@@ -1567,8 +1567,8 @@ The remaining primitives are defined by their contracts alone:
   members of one type with that operator, as their algebra computes it.
   An arithmetic operator is no chain. It normalises no constant and decides
   nothing itself: an atom it rebuilds passes the construction hooks, which
-  fold a constant-only atom through its owner's zero test, as they do
-  everywhere. One walk, each node once. Run at the exit without a
+  fold an atom of two constants through its owner's zero or one test, as they
+  do everywhere. One walk, each node once. Run at the exit without a
   quantifier after `DECIDE_LEFTOVERS`, in phase 5 after `FINISH_TERMS`
   (above), on entry to the arithmetic spelling on the terms it reads
   (above), on the term of a leaf of constants when a test asks about it
