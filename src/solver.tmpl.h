@@ -2869,9 +2869,11 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // An extreme solve_paths took of the whole formula over a point type (qlt)
 // is not checked. It is least or greatest in the order of tuples of the
 // variables, so no solution lies strictly beyond it in the order of each
-// variable either, which is all the check asks; and the check is no question
-// the point solver can always decide: over a named point it answers UNKNOWN
-// (`solve --min ({c}:qlt <= x:qlt)` gives x := { c }:qlt).
+// variable either, which is all the check asks; and the check is a question
+// the point solver may leave undecided (an atom it does not read, a spent
+// cell budget). A named point is one of the variables by then (type
+// inference, constants_as_symbols): `solve --min ({c}:qlt <= x:qlt)` has no
+// minimum, since c has no least value.
 //
 // A check beyond the candidate that gave up on a value for its size, or
 // built one that failed its own check, leaves open whether a solution lies
