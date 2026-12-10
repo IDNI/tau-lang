@@ -75,3 +75,30 @@ add_repl_test(history_ref_in_formula-remainder_kept
 	"x := \\{ [14] \\}:bv\\[8\\]")
 add_repl_test(history_ref_in_formula-whole_argument_term "ab cd. n %1."
 	"%2: [abcd]+")
+
+# The commands of one input run one by one, each read and typed as if it
+# stood on a line of its own. A definition, a stream or a history entry of an
+# earlier command is known to a later one. The type of a variable of another
+# command is not, in either direction.
+add_repl_test(line_commands_apart-free_variable_widths
+	"normalize x:bv[3] = 1. normalize x:bv[8] * y:bv[8] = 1"
+	"%2: \\(x\\*y\\)' = 0"
+	FAIL_REGEX "Incompatible type information|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(line_commands_apart-earlier_type_not_taken
+	"sat x:bv[1] = 0. valid x = 0 || x = 1"
+	"%2: F[\r\n]" FAIL_REGEX "%2: T|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(line_commands_apart-later_type_not_taken
+	"valid x = 0 || x = 1. sat x:bv[1] = 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(line_commands_apart-later_stream_type_not_taken
+	"valid o1[0] = 0 || o1[0] = 1. sat o1[0]:bv[1] = 0"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T")
+add_repl_test(line_commands_apart-definition_known_later
+	"f(x:bv[8]) := x + 1. valid f(y) = y + 1"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(line_commands_apart-stream_type_known_later
+	"sat o1[0]:bv[1] = 0. valid o1[0] = 0 || o1[0] = 1"
+	"%1: T[\r\n]" FAIL_REGEX "%[0-9]+: F|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(line_commands_apart-stream_keeps_its_type
+	"sat o1[0]:bv[3] = 1. sat o1[0]:bv[8] = 1"
+	"Incompatible type information in o1" NO_FAIL_REGEX)
