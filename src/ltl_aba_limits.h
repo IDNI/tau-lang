@@ -518,6 +518,15 @@ inline thread_local bool ltl_past_testers_by_environment = false;
 inline thread_local bool ltl_past_over_future_rewrite = true;
 
 /**
+ * @brief Set while a revision made after step 0 decides formulas that read
+ * the run before it in their past operators (fold_run_history in
+ * interpreter.tmpl.h): no past operator of them reads a step before the
+ * revision's, so is_ltl_aba_realizable applies the identities of
+ * rewrite_past_over_future that hold at step 0 at the revision's step.
+ */
+inline thread_local bool ltl_past_from_start_time = false;
+
+/**
  * @brief Set by a caller that decides the formula some other way when the
  * LTL(ABA) pipeline refuses its shape. The refusal then carries only its
  * cause, and the caller adds the closing UNKNOWN line
