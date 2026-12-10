@@ -1,0 +1,438 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+/**
+ * @file big_int.h
+ * @brief A signed integer of any size, for the exact rationals of qlt and
+ * hsb.
+ *
+ * A value that fits a long long (all but its least value) is held in one,
+ * without allocation, and its arithmetic is the machine's while the result
+ * fits. A larger value is held as its magnitude in base-2^32 limbs, least
+ * significant first, and a sign. Each value has one representation, so
+ * equality compares the members. Multiplication is schoolbook and division
+ * is Knuth's algorithm D: the values qlt meets are a few limbs long.
+ */
+
+#ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BIG_INT_H__
+#define __IDNI__TAU__BOOLEAN_ALGEBRAS__BIG_INT_H__
+
+#include <algorithm>
+#include <bit>
+#include <compare>
+#include <concepts>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <ostream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "utility/hashing.h"
+
+namespace idni::tau_lang {
+
+class big_int {
+	using limb = std::uint32_t;
+	using wide = std::uint64_t;
+	using limbs = std::vector<limb>;
+
+	static constexpr long long ll_max = std::numeric_limits<long long>::max();
+	static constexpr long long ll_min = std::numeric_limits<long long>::min();
+
+	// The value when mag_ is empty (then neg_ is false); 0 otherwise.
+	long long small_ = 0;
+	// The sign and the magnitude of a value no long long other than the
+	// least one holds: mag_ has at least two limbs, the last one nonzero.
+	bool neg_ = false;
+	limbs mag_;
+
+public:
+	big_int() = default;
+
+	/// Any integer, exactly.
+	template <std::integral T>
+	big_int(T v) {
+		if constexpr (std::is_signed_v<T>) {
+			if ((long long) v == ll_min) neg_ = true, mag_ = { 0u, 0x80000000u };
+			else small_ = (long long) v;
+		} else {
+			const wide u = (wide) v;
+			if (u <= (wide) ll_max) small_ = (long long) u;
+			else mag_ = { (limb) u, (limb) (u >> 32) };
+		}
+	}
+
+	/// A decimal integer with an optional sign ("12", "-7", "+3"); nullopt
+	/// for any other text.
+	static std::optional<big_int> from_string(std::string_view s) {
+		std::size_t i = 0;
+		bool neg = false;
+		if (i < s.size() && (s[i] == '+' || s[i] == '-')) neg = s[i++] == '-';
+		if (i == s.size()) return std::nullopt;
+		limbs m;
+		while (i < s.size()) {
+			wide chunk = 0, scale = 1;
+			for (int k = 0; k < 9 && i < s.size(); ++k, ++i) {
+				if (s[i] < '0' || s[i] > '9') return std::nullopt;
+				chunk = chunk * 10 + (wide) (s[i] - '0');
+				scale *= 10;
+			}
+			mul_add_small(m, scale, chunk);
+		}
+		return make(neg, std::move(m));
+	}
+
+	/// A non-empty string of decimal digits, without a sign; nullopt for
+	/// any other text.
+	static std::optional<big_int> from_digits(std::string_view s) {
+		if (s.empty() || s[0] < '0' || s[0] > '9') return std::nullopt;
+		return from_string(s);
+	}
+
+	/// The decimal digits, with a '-' when negative.
+	std::string to_string() const {
+		if (mag_.empty()) return std::to_string(small_);
+		limbs m = mag_;
+		std::string s;
+		while (!m.empty()) {
+			wide r = 0;
+			for (std::size_t i = m.size(); i-- > 0;) {
+				const wide cur = (r << 32) | m[i];
+				m[i] = (limb) (cur / 1000000000u);
+				r = cur % 1000000000u;
+			}
+			trim(m);
+			// nine digits for each chunk but the most significant one
+			for (int k = 0; k < 9; ++k) {
+				s.push_back((char) ('0' + r % 10));
+				r /= 10;
+				if (m.empty() && r == 0) break;
+			}
+		}
+		if (neg_) s.push_back('-');
+		std::reverse(s.begin(), s.end());
+		return s;
+	}
+
+	/// Whether the value fits a long long.
+	bool fits_long_long() const {
+		return mag_.empty() || (neg_ && mag_.size() == 2 && mag_[0] == 0
+			&& mag_[1] == 0x80000000u);
+	}
+	/// The value as a long long; it must fit (fits_long_long).
+	long long to_long_long() const { return mag_.empty() ? small_ : ll_min; }
+
+	/// -1, 0 or 1.
+	int sign() const {
+		if (mag_.empty()) return (small_ > 0) - (small_ < 0);
+		return neg_ ? -1 : 1;
+	}
+	bool is_zero() const { return mag_.empty() && small_ == 0; }
+	bool is_odd() const {
+		return mag_.empty() ? (small_ & 1) != 0 : (mag_[0] & 1u) != 0;
+	}
+
+	/// The nearest double; +-inf beyond the range of double.
+	double to_double() const {
+		if (mag_.empty()) return (double) small_;
+		double r = 0.0;
+		for (std::size_t i = mag_.size(); i-- > 0;)
+			r = r * 4294967296.0 + (double) mag_[i];
+		return neg_ ? -r : r;
+	}
+
+	/// A content hash, the same on every platform: of the sign, the number
+	/// of limbs and the limbs of the magnitude.
+	std::uint64_t hash() const {
+		std::uint64_t seed = negative() ? 1 : 0;
+		const limbs m = magnitude();
+		idni::hash_combine(seed, (std::uint64_t) m.size());
+		for (limb l : m) idni::hash_combine(seed, (std::uint64_t) l);
+		return seed;
+	}
+
+	friend big_int operator-(const big_int& a) {
+		if (a.mag_.empty()) return big_int(-a.small_);
+		big_int r = a;
+		r.neg_ = !r.neg_;
+		return make(r.neg_, std::move(r.mag_));
+	}
+	friend big_int abs(const big_int& a) { return a.sign() < 0 ? -a : a; }
+
+	friend big_int operator+(const big_int& a, const big_int& b) {
+		if (a.mag_.empty() && b.mag_.empty() && in_half(a.small_)
+			&& in_half(b.small_)) return big_int(a.small_ + b.small_);
+		return add_signed(a.negative(), a.magnitude(), b.negative(),
+			b.magnitude());
+	}
+	friend big_int operator-(const big_int& a, const big_int& b) {
+		if (a.mag_.empty() && b.mag_.empty() && in_half(a.small_)
+			&& in_half(b.small_)) return big_int(a.small_ - b.small_);
+		return add_signed(a.negative(), a.magnitude(), !b.negative(),
+			b.magnitude());
+	}
+	friend big_int operator*(const big_int& a, const big_int& b) {
+		constexpr long long h = 1ll << 31;
+		if (a.mag_.empty() && b.mag_.empty() && a.small_ > -h
+			&& a.small_ < h && b.small_ > -h && b.small_ < h)
+				return big_int(a.small_ * b.small_);
+		return make(a.negative() != b.negative(),
+			mul_mag(a.magnitude(), b.magnitude()));
+	}
+	/// The quotient rounded toward zero, as for the built-in integers.
+	friend big_int operator/(const big_int& a, const big_int& b) {
+		return divmod(a, b).first;
+	}
+	/// The remainder with the sign of @p a, as for the built-in integers.
+	friend big_int operator%(const big_int& a, const big_int& b) {
+		return divmod(a, b).second;
+	}
+	/// a / b and a % b at once; @p b must not be 0.
+	friend std::pair<big_int, big_int> divmod(const big_int& a,
+		const big_int& b)
+	{
+		if (b.is_zero()) throw std::domain_error("big_int: division by 0");
+		// neither is the least long long, so a / b does not overflow
+		if (a.mag_.empty() && b.mag_.empty())
+			return { big_int(a.small_ / b.small_),
+				big_int(a.small_ % b.small_) };
+		auto [q, r] = divmod_mag(a.magnitude(), b.magnitude());
+		return { make(a.negative() != b.negative(), std::move(q)),
+			make(a.negative(), std::move(r)) };
+	}
+	big_int& operator+=(const big_int& o) { return *this = *this + o; }
+	big_int& operator-=(const big_int& o) { return *this = *this - o; }
+	big_int& operator*=(const big_int& o) { return *this = *this * o; }
+	big_int& operator/=(const big_int& o) { return *this = *this / o; }
+	big_int& operator%=(const big_int& o) { return *this = *this % o; }
+
+	/// The greatest common divisor of |a| and |b|; 0 when both are 0.
+	friend big_int gcd(big_int a, big_int b) {
+		a = abs(a), b = abs(b);
+		while (!b.is_zero()) {
+			if (a.mag_.empty() && b.mag_.empty()) {
+				wide x = (wide) a.small_, y = (wide) b.small_;
+				while (y) { const wide t = x % y; x = y; y = t; }
+				return big_int(x);
+			}
+			big_int t = a % b;
+			a = std::move(b), b = std::move(t);
+		}
+		return a;
+	}
+
+	/// 10 to the power @p k.
+	static big_int pow10(std::size_t k) { return pow(10, (unsigned) k); }
+
+	/// @p base to the power @p e.
+	static big_int pow(big_int base, unsigned e) {
+		big_int r = 1;
+		for (; e; e >>= 1) {
+			if (e & 1) r *= base;
+			if (e > 1) base *= base;
+		}
+		return r;
+	}
+
+	friend bool operator==(const big_int& a, const big_int& b) {
+		return a.small_ == b.small_ && a.neg_ == b.neg_ && a.mag_ == b.mag_;
+	}
+	friend std::strong_ordering operator<=>(const big_int& a,
+		const big_int& b)
+	{
+		if (a.mag_.empty() && b.mag_.empty()) return a.small_ <=> b.small_;
+		const bool an = a.negative(), bn = b.negative();
+		if (an != bn) return an ? std::strong_ordering::less
+			: std::strong_ordering::greater;
+		int c = cmp_mag(a.magnitude(), b.magnitude());
+		if (an) c = -c;
+		return c <=> 0;
+	}
+
+	friend std::ostream& operator<<(std::ostream& os, const big_int& a) {
+		return os << a.to_string();
+	}
+
+private:
+	// |v| < 2^62, so a sum or difference of two such fits a long long
+	static bool in_half(long long v) {
+		constexpr long long h = 1ll << 62;
+		return v > -h && v < h;
+	}
+	bool negative() const { return mag_.empty() ? small_ < 0 : neg_; }
+	static limbs mag_of(wide u) {
+		limbs m;
+		if (u) m.push_back((limb) u);
+		if (u >> 32) m.push_back((limb) (u >> 32));
+		return m;
+	}
+	limbs magnitude() const {
+		if (!mag_.empty()) return mag_;
+		// small_ is not the least long long, so -small_ fits
+		return mag_of(small_ < 0 ? (wide) -small_ : (wide) small_);
+	}
+	static void trim(limbs& m) {
+		while (!m.empty() && m.back() == 0) m.pop_back();
+	}
+	// The value of sign @p neg and magnitude @p m, in its one representation.
+	static big_int make(bool neg, limbs m) {
+		trim(m);
+		big_int r;
+		if (m.size() <= 2) {
+			const wide u = m.empty() ? 0 : m[0]
+				| (m.size() == 2 ? (wide) m[1] << 32 : 0);
+			if (u <= (wide) ll_max) {
+				r.small_ = neg ? -(long long) u : (long long) u;
+				return r;
+			}
+		}
+		r.neg_ = neg, r.mag_ = std::move(m);
+		return r;
+	}
+	static int cmp_mag(const limbs& a, const limbs& b) {
+		if (a.size() != b.size()) return a.size() < b.size() ? -1 : 1;
+		for (std::size_t i = a.size(); i-- > 0;)
+			if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+		return 0;
+	}
+	static big_int add_signed(bool an, const limbs& am, bool bn,
+		const limbs& bm)
+	{
+		if (an == bn) return make(an, add_mag(am, bm));
+		const int c = cmp_mag(am, bm);
+		if (c == 0) return big_int();
+		return c > 0 ? make(an, sub_mag(am, bm)) : make(bn, sub_mag(bm, am));
+	}
+	static limbs add_mag(const limbs& a, const limbs& b) {
+		const limbs& x = a.size() >= b.size() ? a : b;
+		const limbs& y = a.size() >= b.size() ? b : a;
+		limbs r(x.size() + 1);
+		wide c = 0;
+		for (std::size_t i = 0; i < x.size(); ++i) {
+			c += (wide) x[i] + (i < y.size() ? y[i] : 0);
+			r[i] = (limb) c;
+			c >>= 32;
+		}
+		r[x.size()] = (limb) c;
+		trim(r);
+		return r;
+	}
+	// a - b, for a >= b
+	static limbs sub_mag(const limbs& a, const limbs& b) {
+		limbs r(a.size());
+		wide borrow = 0;
+		for (std::size_t i = 0; i < a.size(); ++i) {
+			// wraps modulo 2^64 when it borrows: its bit 32 is then 1
+			const wide s = (wide) a[i] - (i < b.size() ? b[i] : 0) - borrow;
+			r[i] = (limb) s;
+			borrow = (s >> 32) & 1;
+		}
+		trim(r);
+		return r;
+	}
+	static limbs mul_mag(const limbs& a, const limbs& b) {
+		if (a.empty() || b.empty()) return {};
+		limbs r(a.size() + b.size());
+		for (std::size_t i = 0; i < a.size(); ++i) {
+			wide c = 0;
+			for (std::size_t j = 0; j < b.size(); ++j) {
+				// at most (2^32-1)^2 + 2 (2^32-1) = 2^64 - 1
+				c += (wide) a[i] * b[j] + r[i + j];
+				r[i + j] = (limb) c;
+				c >>= 32;
+			}
+			r[i + b.size()] = (limb) c;
+		}
+		trim(r);
+		return r;
+	}
+	// m = m * mul + add, for mul and add below 2^32
+	static void mul_add_small(limbs& m, wide mul, wide add) {
+		wide c = add;
+		for (limb& x : m) {
+			c += (wide) x * mul;
+			x = (limb) c;
+			c >>= 32;
+		}
+		if (c) m.push_back((limb) c);
+	}
+	// The quotient and remainder of a / b, for b nonzero: Knuth's
+	// algorithm D (The Art of Computer Programming, vol. 2, 4.3.1), as
+	// written in Hacker's Delight (divmnu) for 32-bit limbs.
+	static std::pair<limbs, limbs> divmod_mag(const limbs& a,
+		const limbs& b)
+	{
+		if (cmp_mag(a, b) < 0) return { limbs{}, a };
+		if (b.size() == 1) {
+			limbs q(a.size());
+			wide r = 0;
+			for (std::size_t i = a.size(); i-- > 0;) {
+				const wide cur = (r << 32) | a[i];
+				q[i] = (limb) (cur / b[0]);
+				r = cur % b[0];
+			}
+			trim(q);
+			return { std::move(q), mag_of(r) };
+		}
+		const std::size_t n = b.size(), m = a.size() - n;
+		const wide base = (wide) 1 << 32;
+		// shift both left until the divisor's top limb has its high bit
+		const int s = std::countl_zero(b.back());
+		auto hi = [s](limb x, limb lower) -> limb {
+			return s ? (limb) ((x << s) | (lower >> (32 - s))) : x;
+		};
+		limbs v(n), u(a.size() + 1);
+		for (std::size_t i = n - 1; i > 0; --i) v[i] = hi(b[i], b[i - 1]);
+		v[0] = (limb) (b[0] << s);
+		u[a.size()] = s ? (limb) (a.back() >> (32 - s)) : 0;
+		for (std::size_t i = a.size() - 1; i > 0; --i)
+			u[i] = hi(a[i], a[i - 1]);
+		u[0] = (limb) (a[0] << s);
+		limbs q(m + 1);
+		for (std::size_t j = m + 1; j-- > 0;) {
+			const wide num = ((wide) u[j + n] << 32) | u[j + n - 1];
+			wide qhat = num / v[n - 1], rhat = num % v[n - 1];
+			while (qhat >= base
+				|| qhat * v[n - 2] > ((rhat << 32) | u[j + n - 2]))
+			{
+				--qhat, rhat += v[n - 1];
+				if (rhat >= base) break;
+			}
+			// u[j .. j+n] -= qhat * v
+			std::int64_t k = 0, t = 0;
+			for (std::size_t i = 0; i < n; ++i) {
+				const wide p = qhat * v[i];
+				t = (std::int64_t) u[i + j] - k
+					- (std::int64_t) (p & 0xFFFFFFFFu);
+				u[i + j] = (limb) t;
+				k = (std::int64_t) (p >> 32) - (t >> 32);
+			}
+			t = (std::int64_t) u[j + n] - k;
+			u[j + n] = (limb) t;
+			if (t < 0) { // one too many: add v back
+				--qhat;
+				wide c = 0;
+				for (std::size_t i = 0; i < n; ++i) {
+					c += (wide) u[i + j] + v[i];
+					u[i + j] = (limb) c;
+					c >>= 32;
+				}
+				u[j + n] = (limb) (u[j + n] + c);
+			}
+			q[j] = (limb) qhat;
+		}
+		limbs r(n);
+		for (std::size_t i = 0; i < n; ++i)
+			r[i] = s ? (limb) ((u[i] >> s) | ((wide) u[i + 1] << (32 - s)))
+				: u[i];
+		trim(q), trim(r);
+		return { std::move(q), std::move(r) };
+	}
+};
+
+} // namespace idni::tau_lang
+
+#endif // __IDNI__TAU__BOOLEAN_ALGEBRAS__BIG_INT_H__

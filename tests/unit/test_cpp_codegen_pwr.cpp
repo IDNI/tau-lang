@@ -17,10 +17,10 @@
 #include <sstream>
 #include <string>
 
-// CG-N11: per-process scratch directory instead of fixed, predictable /tmp
-// names -- concurrent checkouts running this suite used to clobber each
-// other's headers/binaries. tau_test_tmp puts it under the platform temp dir
-// with a random suffix, so the suite also builds and runs on MinGW and MSVC.
+// A scratch directory of this process, which tau_test_tmp puts under the
+// platform temp dir with a random suffix: concurrent runs of this suite do
+// not clobber each other's headers and binaries, and the suite builds and
+// runs on MinGW and MSVC too.
 static const std::string& cg_tmp_dir() {
 	static const std::string dir = tau_test_tmp("cg_pwr").string();
 	return dir;
@@ -168,8 +168,8 @@ TEST_SUITE("cpp_codegen_pwr_table") {
 		CHECK(has(*generated, "class pwr_safety {"));
 		CHECK(has(*generated, "struct edge {"));
 		CHECK(has(*generated, "struct strategy {"));
-		// CG-N5: refusal is real code, not assert-only -- the emitted
-		// revise() validates and returns bool under every build type.
+		// A refusal is code, not an assert: the emitted revise() validates
+		// and returns bool under every build type.
 		CHECK(has(*generated, "bool revise("));
 		CHECK(has(*generated, "revision_count"));
 		CHECK(has(*generated, "load_initial_strategy"));
@@ -189,8 +189,8 @@ TEST_SUITE("cpp_codegen_pwr_table") {
 		CHECK(has(*generated, "strat_.num_states"));
 		CHECK(has(*generated, "strat_.initial_state"));
 		CHECK(has(*generated, "strat_.edges"));
-		// CG-N5's AP-order embedding is superseded: the emitted strategy
-		// carries num_inputs, which revise() verifies unconditionally.
+		// The emitted strategy carries num_inputs, which revise() verifies
+		// under every build type.
 		CHECK(has(*generated, "num_inputs"));
 	}
 
@@ -344,81 +344,96 @@ TEST_SUITE("cpp_codegen_pwr_table") {
 
 
 
+namespace {
+
+// Compiles a program that offers the revise() of the class @p name, emitted
+// for G(o1[t] = 0), three malformed strategies (a bad initial_state, an edge
+// past the last state, the aps of another program) and then a valid one,
+// with -DNDEBUG or with the asserts live, runs it, and returns the first line
+// it prints: OK when each malformed strategy is refused with the running
+// strategy and state left as they were, and the valid one is taken.
+std::string revise_refusal_run(const std::string& name, bool ndebug) {
+	auto gen = emit_pwr_class("G(o1[t] = 0).", name);
+	REQUIRE(gen.has_value());
+	const std::string hdr = cg_tmp("_tau_" + name + "_test.h");
+	const std::string main_f = cg_tmp("_tau_" + name + "_main.cpp");
+	const std::string exe = cg_tmp("_tau_" + name + "_exe")
+		+ tau_test_exe_suffix();
+	{ std::ofstream f(hdr); f << *gen; }
+	{
+		std::ofstream f(main_f);
+		f << "#include \"_tau_" << name << "_test.h\"\n"
+		     "#include <cstdio>\n"
+		     "#include <vector>\n"
+		     "using program = " << name << ";\n"
+		     "int main() {\n"
+		     "  program c;\n"
+		     "  program::inputs in;\n"
+		     "  auto o0 = c.step(in);\n"
+		     "  if (!o0.ok) { std::printf(\"FAIL step0\\n\"); return 1; }\n"
+		     "  size_t state_before = c.state();\n"
+		     "  // initial_state=99 is out of range for a 1-state strategy.\n"
+		     "  program::strategy_type bad;\n"
+		     "  bad.num_states = 1;\n"
+		     "  bad.initial_state = 99;\n"
+		     "  bad.edges.resize(1);\n"
+		     "  if (c.revise(std::move(bad))) { std::printf(\"ACCEPTED_INVALID\\n\"); return 1; }\n"
+		     "  if (c.revision_count() != 0) { std::printf(\"FAIL revcount\\n\"); return 1; }\n"
+		     "  if (c.state() != state_before) { std::printf(\"FAIL state_changed %zu\\n\", c.state()); return 1; }\n"
+		     "  auto o1 = c.step(in);\n"
+		     "  if (!o1.ok) { std::printf(\"FAIL step_after_refusal\\n\"); return 1; }\n"
+		     "  // An edge to a state past the last one is refused too.\n"
+		     "  program::strategy_type bad2;\n"
+		     "  bad2.num_states = 1;\n"
+		     "  bad2.initial_state = 0;\n"
+		     "  bad2.edges.resize(1);\n"
+		     "  bad2.edges[0].push_back({std::vector<int8_t>(program::program_aps().size(), 0), 7});\n"
+		     "  if (c.revise(std::move(bad2))) { std::printf(\"ACCEPTED_BAD_DST\\n\"); return 1; }\n"
+		     "  // A non-empty aps list differing from the program's is refused.\n"
+		     "  program::strategy_type bad3 = c.strategy();\n"
+		     "  bad3.aps = {\"__not_this_programs_ap__\"};\n"
+		     "  if (c.revise(std::move(bad3))) { std::printf(\"ACCEPTED_BAD_APS\\n\"); return 1; }\n"
+		     "  // A valid revision afterwards still succeeds.\n"
+		     "  program::strategy_type good = c.strategy();\n"
+		     "  if (!c.revise(std::move(good))) { std::printf(\"FAIL good_refused\\n\"); return 1; }\n"
+		     "  if (c.revision_count() != 1) { std::printf(\"FAIL revcount2\\n\"); return 1; }\n"
+		     "  auto o2 = c.step(in);\n"
+		     "  if (!o2.ok) { std::printf(\"FAIL step_after_good\\n\"); return 1; }\n"
+		     "  std::printf(\"OK\\n\");\n"
+		     "  return 0;\n"
+		     "}\n";
+	}
+	auto cc = tau_test_compile(exe, { main_f }, cg_tmp_dir(), 17, ndebug);
+	REQUIRE_MESSAGE(cc.ok, cc.out);
+	auto run = tau_test_run({ exe });
+	std::istringstream out(run.out);
+	std::string line;
+	std::getline(out, line);
+	if (run.exit_code != 0 && line.empty())
+		line = "exit " + std::to_string(run.exit_code);
+	return line;
+}
+
+} // namespace
+
 TEST_SUITE("cpp_codegen_pwr_ndebug") {
 
-	// CG-RT4 / CG-N5 (FIXED, Batch O6): revise()'s validation used to be
-	// assert()-only; under -DNDEBUG (the flag customer release builds use,
-	// and which -O2 alone does NOT define) those asserts compiled out,
-	// so an invalid strategy (initial_state out of range for num_states)
-	// caused OOB std::vector indexing (UB) on the next step() instead of
-	// being rejected. revise() is now `bool` with real runtime refusal;
-	// this test compiles WITH -DNDEBUG specifically to prove the checks
-	// survive the customer-build configuration: the invalid strategies
-	// (bad initial_state, out-of-range edge dst, mismatched aps) are all
-	// refused with the running strategy and state untouched, and a valid
-	// revision afterwards still succeeds.
+	// revise() refuses a malformed strategy in every build of the program:
+	// compiled with -DNDEBUG, the flag of a release build, and with the
+	// asserts live.
 	TEST_CASE("[CG-PWR-NDEBUG-01] revise() with an invalid strategy under -DNDEBUG") {
 		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
-		auto gen1 = emit_pwr_class("G(o1[t] = 0).", "PwrNdebug");
-		REQUIRE(gen1.has_value());
+		CHECK(revise_refusal_run("PwrNdebug", /*ndebug=*/true)
+			== std::string("OK"));
+	}
 
-		const std::string hdr = cg_tmp("_tau_pwr_ndebug_test.h");
-		const std::string main_f = cg_tmp("_tau_pwr_ndebug_main.cpp");
-		const std::string exe = cg_tmp("_tau_pwr_ndebug_exe")
-			+ tau_test_exe_suffix();
-		{ std::ofstream f(hdr); f << *gen1; }
-		{
-			std::ofstream f(main_f);
-			f << "#include \"_tau_pwr_ndebug_test.h\"\n"
-			     "#include <cstdio>\n"
-			     "#include <vector>\n"
-			     "int main() {\n"
-			     "  PwrNdebug c;\n"
-			     "  PwrNdebug::inputs in;\n"
-			     "  auto o0 = c.step(in);\n"
-			     "  if (!o0.ok) { std::printf(\"FAIL step0\\n\"); return 1; }\n"
-			     "  size_t state_before = c.state();\n"
-			     "  // initial_state=99 is out of range for a 1-state strategy.\n"
-			     "  PwrNdebug::strategy_type bad;\n"
-			     "  bad.num_states = 1;\n"
-			     "  bad.initial_state = 99;\n"
-			     "  bad.edges.resize(1);\n"
-			     "  if (c.revise(std::move(bad))) { std::printf(\"ACCEPTED_INVALID\\n\"); return 1; }\n"
-			     "  if (c.revision_count() != 0) { std::printf(\"FAIL revcount\\n\"); return 1; }\n"
-			     "  if (c.state() != state_before) { std::printf(\"FAIL state_changed %zu\\n\", c.state()); return 1; }\n"
-			     "  auto o1 = c.step(in);\n"
-			     "  if (!o1.ok) { std::printf(\"FAIL step_after_refusal\\n\"); return 1; }\n"
-			     "  // An out-of-range edge dst is refused too (the old asserts\n"
-			     "  // never even checked dst).\n"
-			     "  PwrNdebug::strategy_type bad2;\n"
-			     "  bad2.num_states = 1;\n"
-			     "  bad2.initial_state = 0;\n"
-			     "  bad2.edges.resize(1);\n"
-			     "  bad2.edges[0].push_back({std::vector<int8_t>(PwrNdebug::program_aps().size(), 0), 7});\n"
-			     "  if (c.revise(std::move(bad2))) { std::printf(\"ACCEPTED_BAD_DST\\n\"); return 1; }\n"
-			     "  // A non-empty aps list differing from the program's is refused.\n"
-			     "  PwrNdebug::strategy_type bad3 = c.strategy();\n"
-			     "  bad3.aps = {\"__not_this_programs_ap__\"};\n"
-			     "  if (c.revise(std::move(bad3))) { std::printf(\"ACCEPTED_BAD_APS\\n\"); return 1; }\n"
-			     "  // A valid revision afterwards still succeeds.\n"
-			     "  PwrNdebug::strategy_type good = c.strategy();\n"
-			     "  if (!c.revise(std::move(good))) { std::printf(\"FAIL good_refused\\n\"); return 1; }\n"
-			     "  if (c.revision_count() != 1) { std::printf(\"FAIL revcount2\\n\"); return 1; }\n"
-			     "  auto o2 = c.step(in);\n"
-			     "  if (!o2.ok) { std::printf(\"FAIL step_after_good\\n\"); return 1; }\n"
-			     "  std::printf(\"OK\\n\");\n"
-			     "  return 0;\n"
-			     "}\n";
-		}
-		auto cc = tau_test_compile(exe, { main_f }, cg_tmp_dir(), 17,
-			/*ndebug=*/true);
-		REQUIRE_MESSAGE(cc.ok, cc.out);
-		auto run = tau_test_run({ exe });
-		int rc = run.exit_code;
-		std::istringstream out(run.out);
-		std::string line;
-		std::getline(out, line);
-		CHECK(rc == 0);
-		CHECK(line == "OK");
+	TEST_CASE("revise() refuses an invalid strategy with the asserts live") {
+		auto gen = emit_pwr_class("G(o1[t] = 0).", "PwrAsserts");
+		REQUIRE(gen.has_value());
+		// the refusal is the check of revise(), which no assert ends first
+		CHECK_FALSE(has(*gen, "assert("));
+		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+		CHECK(revise_refusal_run("PwrAsserts", /*ndebug=*/false)
+			== std::string("OK"));
 	}
 }

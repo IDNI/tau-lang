@@ -221,12 +221,18 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 	TEST_CASE("an undecided sub-check keeps its conjunct and warns") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
-			auto core = tau_api::unsat_core("a & b = 1 && a | b = 0"
-				" && (fex x (x * y:bv[4])) = 0.", realizability);
+			// a specification has no free variable: realizability reads
+			// uninterpreted constants
+			auto core = realizability
+				? tau_api::unsat_core("<:a> & <:b> = 1 && <:a> | <:b> = 0"
+					" && (fex x (x * <:y>:bv[4])) = 0.", true)
+				: tau_api::unsat_core("a & b = 1 && a | b = 0"
+					" && (fex x (x * y:bv[4])) = 0.", false);
 			REQUIRE(core.has_value());
 			CAPTURE(core_str(core.value()));
-			CHECK(core.value() == std::vector<std::string>{
-				"ab = 1", "a|b = 0" });
+			CHECK(core.value() == (realizability
+				? std::vector<std::string>{ "<:a><:b> = 1", "<:a>|<:b> = 0" }
+				: std::vector<std::string>{ "ab = 1", "a|b = 0" }));
 			CHECK(report_str(core).find("no verdict for a subset")
 				!= std::string::npos);
 			CHECK(names_candidate(core.report(),
@@ -238,8 +244,9 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 	TEST_CASE("an undecided spec has no core") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
-			auto core = tau_api::unsat_core(undecided_a + ".",
-				realizability);
+			auto core = tau_api::unsat_core((realizability
+				? std::string("(fex x (x + <:y>:bv[4])) = 0")
+				: undecided_a) + ".", realizability);
 			CHECK(!core.has_value());
 			CHECK(report_has_code(core.report(), code::solver_error));
 			CHECK(report_str(core).find("has no core")
@@ -356,7 +363,13 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 	struct failing_constant {
 		using tau = tree<node_t>;
 		size_t type = get_ba_type_id<node_t>(tau_type<node_t>());
-		size_t old_rounds = max_rewrite_rounds;
+		// A member, so it restores the rounds also when the REQUIRE of the
+		// constructor ends it, where the destructor of this object never
+		// runs.
+		struct rounds_guard {
+			size_t saved = max_rewrite_rounds;
+			~rounds_guard() { max_rewrite_rounds = saved; }
+		} rounds;
 		use_hooks_guard<node_t> hooks_off{false};
 		tref constant_bf = nullptr;
 		tref bf = nullptr;
@@ -372,7 +385,6 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 			bf = tau::build_bf_and(constant_bf,
 				tau::get(tau::bf, tau::build_variable("a", type)));
 		}
-		~failing_constant() { max_rewrite_rounds = old_rounds; }
 	};
 
 	TEST_CASE("bf_reduce_canonical reports the failure") {

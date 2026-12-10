@@ -28,13 +28,18 @@ ltl_semantics_pair(unsat_both_values_recur
 # at the last step of a finite trace G F and F G both read that step
 ltl_semantics_pair(valid_recurrence_gives_persistence
 	"valid (G(F(${_o} = 1))) -> (F(G(${_o} = 1)))" F T)
-# the system ends the trace before it must predict an input
+# a read past the end of the trace is false: the last step reads i1 at a
+# step that does not exist, so ending the trace does not avoid predicting
+# it (a starred read, true there, does: test_repl-ltl_finite_strong_reads)
 ltl_semantics_pair(realizable_prediction
-	"realizable G(${_o} = i1[t+1]:bv[1])" F T)
+	"realizable G(${_o} = i1[t+1]:bv[1])" F F)
 ltl_semantics_pair(unrealizable_prediction
-	"unrealizable G(${_o} = i1[t+1]:bv[1])" T F)
+	"unrealizable G(${_o} = i1[t+1]:bv[1])" T T)
 ltl_semantics_pair(realizable_bare_prediction
-	"realizable ${_o} = i1[t+1]:bv[1]" F T)
+	"realizable ${_o} = i1[t+1]:bv[1]" F F)
+# the system ends the trace before it must predict an input it reads weakly
+ltl_semantics_pair(realizable_weak_prediction
+	"realizable G(${_o} = i1[t+1*]:bv[1])" F T)
 # what the environment controls stays out of reach on a finite trace
 ltl_semantics_pair(realizable_input_safety
 	"realizable G(${_i} = 0)" F F)
@@ -85,10 +90,10 @@ add_repl_test(ltl_finite-run_is_refused
 	ENV TAU_LTL_SEMANTICS=finite REQUIRES bv)
 # a program and a circuit follow a strategy over infinite traces too
 add_raw_repl_test(ltl_finite-gen_is_refused
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > $d/s.tau && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen $d/s.tau -o $d/out; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > \"$d/s.tau\" && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 	"over finite traces only" NO_FAIL_REGEX REQUIRES hostfs bv)
 add_raw_repl_test(ltl_finite-aiger_is_refused
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > $d/s.tau && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen --aiger $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = 1)\\n' > \"$d/s.tau\" && TAU_LTL_SEMANTICS=finite ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"needs ltl-semantics infinite" NO_FAIL_REGEX REQUIRES hostfs bv)
 # CTL* has no LTLf reading
 add_repl_test(ltl_finite-ctl_star_is_refused

@@ -7,16 +7,13 @@
 
 namespace idni::tau_lang {
 
-using exact_rational::int128;
-
 // --- qlt_rational ---
 
 void qlt_rational::normalise() {
 	if (is_sym()) return; // symbolic: no reduction
-	int128 num = p, den = q;
-	if (den < 0) num = -num, den = -den;
-	int128 g = exact_rational::gcd(num, den);
-	p = (long long) (num / g), q = (long long) (den / g);
+	if (q.sign() < 0) p = -p, q = -q;
+	// gcd is 0 only for 0/0, which is not a rational
+	if (big_int g = gcd(p, q); g > 1) p /= g, q /= g;
 }
 
 bool qlt_rational::operator==(const qlt_rational& o) const {
@@ -36,35 +33,78 @@ bool qlt_rational::operator<(const qlt_rational& o) const {
 	if (neg_inf) return !o.neg_inf;
 	if (o.pos_inf) return !pos_inf;
 	if (pos_inf || o.neg_inf) return false;
-	// Cross-multiplication overflows long long for parse-reachable
-	// magnitudes (~9.2e18); widen to __int128.
-	return (int128) p * o.q < (int128) o.p * q;
+	// q and o.q are positive
+	if (q == o.q) return p < o.p;
+	return p * o.q < o.p * q;
 }
 
-// num/den as a qlt_rational; nullopt when it does not fit.
-static std::optional<qlt_rational> qlt_from_wide(int128 num, int128 den) {
-	auto f = exact_rational::reduce(num, den);
-	if (!f) return std::nullopt;
-	return qlt_rational(f->p, f->q);
+qlt_rational qlt_rational::midpoint(const qlt_rational& o) const {
+	return qlt_rational(p * o.q + o.p * q, 2 * q * o.q);
 }
 
-std::optional<qlt_rational> qlt_rational::midpoint(const qlt_rational& o) const {
-	// The unreduced cross products overflow long long for large operands.
-	return qlt_from_wide((int128) p * o.q + (int128) o.p * q,
-		(int128) 2 * q * o.q);
-}
-
-std::optional<qlt_rational> qlt_rational::add(const qlt_rational& o) const {
-	return qlt_from_wide((int128) p * o.q + (int128) o.p * q,
-		(int128) q * o.q);
+qlt_rational qlt_rational::add(const qlt_rational& o) const {
+	if (q == o.q) return qlt_rational(p + o.p, q);
+	return qlt_rational(p * o.q + o.p * q, q * o.q);
 }
 
 std::string qlt_rational::to_string() const {
 	if (!sym.empty()) return sym;
 	if (pos_inf) return "+inf";
 	if (neg_inf) return "-inf";
-	if (q == 1) return std::to_string(p);
-	return std::to_string(p) + "/" + std::to_string(q);
+	if (q == 1) return p.to_string();
+	return p.to_string() + "/" + q.to_string();
+}
+
+// The largest exponent a decimal literal may carry (`1e10000`): its value
+// is exact, and a larger one would build numbers of more digits than any
+// specification needs.
+static constexpr long long qlt_max_exponent = 10000;
+
+// A decimal number with an optional sign, fraction and exponent, exactly:
+// "12", "+3", "-1.5", ".5", "5.", "2e-3", "1.25E+2"; nullopt for any other
+// text or an exponent beyond qlt_max_exponent.
+static std::optional<std::pair<big_int, big_int>> qlt_parse_decimal(
+	std::string_view t)
+{
+	size_t i = 0;
+	bool negative = false;
+	if (i < t.size() && (t[i] == '+' || t[i] == '-'))
+		negative = t[i++] == '-';
+	std::string digits;
+	long long scale = 0; // digits after the point
+	bool dot = false;
+	for (; i < t.size(); ++i) {
+		const char c = t[i];
+		if (c == '.') {
+			if (dot) return std::nullopt;
+			dot = true;
+		} else if (c >= '0' && c <= '9') {
+			digits.push_back(c);
+			if (dot) ++scale;
+		} else break;
+	}
+	if (digits.empty()) return std::nullopt;
+	long long exp = 0;
+	if (i < t.size() && (t[i] == 'e' || t[i] == 'E')) {
+		++i;
+		bool eneg = false;
+		if (i < t.size() && (t[i] == '+' || t[i] == '-'))
+			eneg = t[i++] == '-';
+		if (i == t.size()) return std::nullopt;
+		for (; i < t.size(); ++i) {
+			if (t[i] < '0' || t[i] > '9') return std::nullopt;
+			exp = exp * 10 + (t[i] - '0');
+			if (exp > qlt_max_exponent) return std::nullopt;
+		}
+		if (eneg) exp = -exp;
+	}
+	if (i != t.size()) return std::nullopt;
+	big_int num = *big_int::from_string(digits), den = 1;
+	if (negative) num = -num;
+	const long long shift = exp - scale;
+	if (shift > 0) num *= big_int::pow(10, (unsigned) shift);
+	else den = big_int::pow(10, (unsigned) -shift);
+	return std::make_pair(std::move(num), std::move(den));
 }
 
 bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
@@ -85,9 +125,17 @@ bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
 	if (auto sides = exact_rational::split_fraction(t);
 		sides && !sides->second.empty() && sides->second[0] == '-')
 		return false;
-	auto f = exact_rational::parse_number(t);
-	if (!f) return false;
-	out = qlt_rational(f->p, f->q);
+	// A decimal number, or a fraction a/b of two
+	auto sides = exact_rational::split_fraction(t);
+	auto a = qlt_parse_decimal(sides ? sides->first : std::string_view(t));
+	if (!a) return false;
+	if (!sides) {
+		out = qlt_rational(std::move(a->first), std::move(a->second));
+		return true;
+	}
+	auto b = qlt_parse_decimal(sides->second);
+	if (!b || b->first.is_zero()) return false;
+	out = qlt_rational(a->first * b->second, a->second * b->first);
 	return true;
 }
 
@@ -610,11 +658,17 @@ result<qlt> qlt_eval_parse_tree(
 				"qlt union needs two operands");
 
 		// A leading `top` or `bot` is the keyword it is at the tail of a
-		// union, not a name.
+		// union, not a name. The rest of the union is read after `top` as
+		// well: what it refuses (`1/0`, an exponent past the limit) is
+		// refused in every position.
 		const bool singleton = (children[0] | tt::nonterminal) == type::singleton;
 		const std::string first = singleton
 			? std::string(children[0] | tt::terminals) : std::string();
-		if (first == "top") return r.with_value(qlt::top());
+		if (first == "top") {
+			TAU_TRY(auto rest, qlt_eval_parse_tree(children[1]));
+			(void) rest;
+			return r.with_value(qlt::top());
+		}
 		if (first == "bot" || first == "bottom")
 			return qlt_eval_parse_tree(children[1]);
 		TAU_TRY(auto left, singleton ? eval_singleton(children[0])
@@ -666,28 +720,26 @@ qlt qlt_splitter(const qlt& x, splitter_type /*st*/) {
 	}
 
 	if (lo_val.is_neg_inf()) {
-		// Take (-inf, hi - 1); the piece when hi - 1 does not fit
+		// Take (-inf, hi - 1)
 		auto mid = hi_val.add(qlt_rational(-1, 1));
-		if (!mid) return qlt{{ p }};
 		return qlt{{ { qlt_endpoint{qlt_rational::make_neg_inf(), qlt_bound::OPEN},
-		                  qlt_endpoint{*mid, qlt_bound::OPEN} } }};
+		                  qlt_endpoint{mid, qlt_bound::OPEN} } }};
 	}
 
 	if (hi_val.is_pos_inf()) {
-		// Take [lo, lo + 1); the piece when lo + 1 does not fit
+		// Take [lo, lo + 1)
 		auto mid = lo_val.add(qlt_rational(1, 1));
-		if (!mid) return qlt{{ p }};
 		return qlt{{ { p.lo,
-		                  qlt_endpoint{*mid, qlt_bound::OPEN} } }};
+		                  qlt_endpoint{mid, qlt_bound::OPEN} } }};
 	}
 
-	// Both finite: use midpoint; the piece when it does not fit
+	// Both finite: use midpoint
 	auto mid = lo_val.midpoint(hi_val);
 	// If lo == mid or mid == hi (degenerate), just return the piece
-	if (!mid || *mid <= lo_val || *mid >= hi_val)
+	if (mid <= lo_val || mid >= hi_val)
 		return qlt{{ p }};
 
-	return qlt{{ { p.lo, qlt_endpoint{*mid, qlt_bound::OPEN} } }};
+	return qlt{{ { p.lo, qlt_endpoint{mid, qlt_bound::OPEN} } }};
 }
 
 qlt qlt_splitter_one() {
