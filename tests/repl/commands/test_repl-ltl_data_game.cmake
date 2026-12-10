@@ -184,20 +184,19 @@ add_raw_repl_test(ltl_data_game-input_read_later_through_lookback
 	"printf '{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n{1}:qlt\\n' > ltl_dg_in.txt; printf 'i1 : qlt := in file(\"ltl_dg_in.txt\").\\nrun 6 steps G(F(o1[t]:qlt = i1[t-1]:qlt))\\nquit\\n' | ${TAU_RUN}; rm -f ltl_dg_in.txt"
 	"o1\\[5\\] :=" FAIL_REGEX "reads the unknown value" REQUIRES ltlsynt hostfs)
 
-# An output a move leaves free is given a point of its type: `o1 != {bot}`
-# holds of every point and folds away, so the constraint of the move does
-# not name o1, and the typed 0 it was filled with printed `bot`, which the
-# formula excludes.
+# An output a move leaves free is given a point of its type: the moves of
+# steps 0 and 2 do not name o1, and the typed 0 it was filled with is the
+# empty set, which prints `bot` and is no value of qlt (qlt has no bottom).
 add_multiline_repl_test(ltl_data_game-qlt_free_output_is_a_point
 	"o1\\[0\\] := 0\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 0\n"
 	FLAGS --ltl-data-game-max-nodes 1
 	FAIL_REGEX ":= bot|:= top|not executable"
-	STDIN "run 3 steps F(o1[t]:qlt = i1[1]:qlt) && G(o1[t]:qlt != {bot}:qlt).\\n{2}:qlt\\nq\\n"
+	STDIN "run 3 steps F(o1[t]:qlt = i1[1]:qlt).\\n{2}:qlt\\nq\\n"
 	REQUIRES ltlsynt)
 add_multiline_repl_test(ltl_data_game-qlt_free_output_is_a_point_in_the_view
 	"o1\\[0\\] := [-0-9/]+\n.*o1\\[1\\] := [-0-9/]+\n.*o1\\[2\\] := [-0-9/]+\n"
 	FAIL_REGEX ":= bot|:= top|not executable"
-	STDIN "run 3 steps F(o1[t]:qlt = i1[1]:qlt) && G(o1[t]:qlt != {bot}:qlt).\\n{2}:qlt\\nq\\n"
+	STDIN "run 3 steps F(o1[t]:qlt = i1[1]:qlt).\\n{2}:qlt\\nq\\n"
 	REQUIRES ltlsynt)
 
 # An output the move leaves free (o2 while i1 is at most 4) takes a value the

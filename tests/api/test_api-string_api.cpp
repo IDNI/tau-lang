@@ -83,6 +83,17 @@ TEST_SUITE("Tau API - string") {
 		CHECK(!r.has_value());
 	}
 
+	// A refused spec leaves the session as it was: the types it read its
+	// streams with do not reach a later formula.
+	TEST_CASE_FIXTURE(api_fixture, "a refused spec leaves no stream type behind") {
+		CHECK(!tau_api::sat("refused_since_def() := (oleft[t+1]:bv[1] = 1) "
+			"S (oright[t]:bv[1] = 1). always refused_since_def().")
+			.has_value());
+		auto r = tau_api::substitute("oleft[t] = 0", "oleft[t]", "oright[t]");
+		REQUIRE(r.has_value());
+		CHECK(r.value() == "oright[t] = 0");
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "the decision procedures read a spec with definitions") {
 		const char* unsat_spec = "fd(x) := x'. always od[t] = fd(od[t]).";
 		const char* sat_spec = "fd(x) := x'. always od[t] = fd(id[t]).";
