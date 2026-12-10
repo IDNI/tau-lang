@@ -1045,11 +1045,15 @@ private:
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives. Alternatives that are not executable are dropped from
 	/// @p alts (they could never fire in step()).
+	/// @param aw_warm_up Lookback of the always part of the update clause
+	/// the part is revised by: the always statements of each alternative
+	/// start there (get_executable_spec).
 	/// @return An error when no alternative survives; the report carries
 	/// why each dropped alternative was rejected either way.
 	static result<bool> compute_part_continuations(htrefs& alts, htrefs& ctns,
 		const int_t start_time,
-		std::vector<std::pair<htref, htref>>* chosen = nullptr);
+		std::vector<std::pair<htref, htref>>* chosen = nullptr,
+		const int_t aw_warm_up = 0);
 
 	/// @brief Add the streams the run has to the streams of a revision. A
 	/// revision does not end a stream: the specification it builds on reads
@@ -1070,12 +1074,17 @@ private:
 	/// @param revised_clause When not null, receives the update clause the
 	/// returned alternatives were revised by (the whole update on the
 	/// temporal route), or nullptr when none is returned.
+	/// @param aw_warm_up Lookback of the always part of the update clause
+	/// @p update is a part of: the satisfiability checks of the factored
+	/// revision ask its always statements from there (is_tau_formula_sat),
+	/// as the restart of the revised specification does (README "Pointwise
+	/// revision details").
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
 		tref update, const int_t start_time, bool check_goals = true,
-		tref* revised_clause = nullptr);
+		tref* revised_clause = nullptr, const int_t aw_warm_up = 0);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time
