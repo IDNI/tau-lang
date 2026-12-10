@@ -431,6 +431,50 @@ add_repl_test(solver_cmd-max_of_a_union_without_maximum
 add_repl_test(solver_cmd-min_of_a_union_without_minimum
 	"solve --min (x:sbf = 1 || x != 0)" "no minimum solution was found"
 	NO_FAIL_REGEX)
+
+# Below { a b } the first clause has solutions ({ a b c }, and so on down), so
+# there is no minimum; above { a b' } there is no maximum. Past the option
+# `max-constant-size` the solver gives up on a value, so whether a solution
+# lies beyond the candidate is not decided: the answer is the budget message,
+# never the candidate as the extreme, and never "no solution".
+add_repl_test(solver_cmd-min_past_constant_size_budget_1
+	"set max-constant-size 1. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-min_past_constant_size_budget_3
+	"set max-constant-size 3. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-max_past_constant_size_budget_1
+	"set max-constant-size 1. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-max_past_constant_size_budget_3
+	"set max-constant-size 3. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-min_without_constant_size_budget
+	"set max-constant-size 0. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
+	"no minimum solution was found"
+	FAIL_REGEX "solution: \\{|constant size budget")
+add_repl_test(solver_cmd-max_without_constant_size_budget
+	"set max-constant-size 0. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
+	"no maximum solution was found"
+	FAIL_REGEX "solution: \\{|constant size budget")
+# The same in general mode: the system has solutions, so past the budget the
+# answer is the message and not "no solution", also with the benchmarks off,
+# which print the report only on an error.
+add_repl_test(solver_cmd-general_past_constant_size_budget
+	"set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-general_past_constant_size_budget_benchmarks_off
+	"set benchmarks off. set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-general_without_constant_size_budget
+	"set max-constant-size 0. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"solution: \\{" FAIL_REGEX "constant size budget|Error")
 add_repl_test(solver_cmd-max_moves_past_a_path_extreme
 	"solve --max ((x:sbf = 0 && y:sbf = {a}:sbf) || (x & y = 0 && x | y = 1))"
 	"solution: \\{" FAIL_REGEX "x := \\{ 0 \\}:sbf[^\r\n]*y := \\{ a \\}|y := \\{ a \\}:sbf[^\r\n]*x := \\{ 0 \\}|Error")

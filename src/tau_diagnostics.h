@@ -207,6 +207,20 @@ inline bool report_has_code(const report& rep, code c) {
 	return false;
 }
 
+/// @brief Whether @p rep carries an error tagged @p c and no error of any
+/// other code, so a check expecting that one failure cannot pass on another:
+/// a solve that gave up on a value for its size fails with code::unsat and
+/// code::solver_error, which says nothing about a solution.
+inline bool report_fails_only_with(const report& rep, code c) {
+	bool found = false;
+	for (const auto& n : rep.nodes()) {
+		if (!diag::is_error(n.tag)) continue;
+		if (n.tag != c) return false;
+		found = true;
+	}
+	return found;
+}
+
 /// @brief The raw value of attr @p lbl on node @p n.
 /// The one place that indexes a node's attrs by label; every other lookup
 /// below is built on this.
