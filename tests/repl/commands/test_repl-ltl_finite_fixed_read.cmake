@@ -73,7 +73,7 @@ finite_read_test(before_capture_unequal
 # traces (LTLf)"), so both are F; their starred twins, true there, are in
 # test_repl-ltl_finite_strong_reads. The cases of this section read bv[1]:
 # over bv[2] their data games took 5 to 26 s in an optimized build, too
-# near ltl-timeout (which bounds a data game) for a slow runner. The split
+# long for a slow runner. The split
 # of every occurrence gave F here only over bv[2]; a strong read gives F
 # too, so the pair shows the reading, not that split.
 set(_c "o1[t]:bv[1] = o2[1]:bv[1]")

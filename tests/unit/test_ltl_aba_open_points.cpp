@@ -152,15 +152,28 @@ struct path_scope {
 	path_scope& operator=(const path_scope&) = delete;
 };
 
-// ltl-timeout for the lifetime of the object.
-struct ltl_timeout_scope {
-	size_t saved = ltl_timeout_sec_param;
-	explicit ltl_timeout_scope(long seconds) {
-		api<node_t>::set_ltl_timeout_sec(seconds);
+// A command under a time limit of @p seconds for the lifetime of the
+// object; @p reached records the limit the work in it reached.
+struct time_limited_command {
+	size_t saved = time_limit_param;
+	std::optional<limits_scope> command;
+	explicit time_limited_command(size_t seconds) {
+		api<node_t>::set_time_limit(seconds);
+		command.emplace();
 	}
-	~ltl_timeout_scope() { ltl_timeout_sec_param = saved; }
-	ltl_timeout_scope(const ltl_timeout_scope&) = delete;
-	ltl_timeout_scope& operator=(const ltl_timeout_scope&) = delete;
+	~time_limited_command() {
+		command.reset();
+		time_limit_param = saved;
+	}
+	// Runs @p f in the command; the limit it reached, none when it ended.
+	template <typename F>
+	limit_kind run(F&& f) {
+		try { (void) f(); }
+		catch (const limit_reached& e) { return e.kind; }
+		return limit_kind::none;
+	}
+	time_limited_command(const time_limited_command&) = delete;
+	time_limited_command& operator=(const time_limited_command&) = delete;
 };
 
 // Every ltlsynt call is logged, one line of arguments per call, to @DIR@/log.
@@ -474,7 +487,8 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 	}
 
 	// The probe of ltlsynt runs again when spot-bin names another folder,
-	// and ltl-timeout stops one that does not answer. PATH holds no Spot.
+	// and the time limit of the command stops one that does not answer.
+	// PATH holds no Spot.
 	TEST_CASE("the ltlsynt probe follows spot-bin")
 	{
 		{
@@ -490,33 +504,38 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		}
 		path_stubs hung({{"ltlsynt", "#!/bin/sh\nexec /bin/sleep 60\n"}});
 		path_scope no_spot("/nonexistent");
-		ltl_timeout_scope one_second(1);
 		const auto t0 = std::chrono::steady_clock::now();
-		// found, though it does not answer
-		CHECK(ltlsynt_available());
+		limit_kind reached = limit_kind::none;
+		{
+			time_limited_command one_second(1);
+			reached = one_second.run([] { return ltlsynt_available(); });
+		}
 		const double elapsed = seconds_since(t0);
 		INFO("elapsed " << elapsed << " s");
+		CHECK(reached == limit_kind::time);
 		CHECK(elapsed < 30.0);
 	}
 
 	// Under ltl-verify-strategy one synthesis request asks the constructions
 	// of ltlsynt in turn, each strategy checked by four more tools, and all
-	// of them share the request's ltl-timeout. Here every strategy fails its
+	// of them share the timeout of the request. Here every strategy fails its
 	// check, which takes a second (ltlfilt), so two constructions at most
 	// fit in 2 s.
-	TEST_CASE("the constructions of a checked strategy share one ltl-timeout")
+	const std::map<std::string, std::string> rejected_strategy_tools{
+		{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+			"printf 'REALIZABLE\\nHOA: v1\\nStates: 1\\nStart: 0\\n"
+			"AP: 1 \"a\"\\nacc-name: all\\nAcceptance: 0 t\\n"
+			"--BODY--\\nState: 0\\n[t] 0\\n--END--\\n'\n"},
+		{"ltlfilt", "#!/bin/sh\n/bin/sleep 1\necho 'G \"a\"'\n"},
+		{"ltl2tgba", "#!/bin/sh\necho automaton\n"},
+		// the strategy meets a violation: it does not satisfy G a
+		{"autfilt", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in "
+			"--intersect=*) echo 1; exit 0;; esac; done\n"
+			"for a in \"$@\"; do f=\"$a\"; done\n/bin/cat \"$f\"\n"}};
+
+	TEST_CASE("the constructions of a checked strategy share one timeout")
 	{
-		path_stubs stubs({
-			{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
-				"printf 'REALIZABLE\\nHOA: v1\\nStates: 1\\nStart: 0\\n"
-				"AP: 1 \"a\"\\nacc-name: all\\nAcceptance: 0 t\\n"
-				"--BODY--\\nState: 0\\n[t] 0\\n--END--\\n'\n"},
-			{"ltlfilt", "#!/bin/sh\n/bin/sleep 1\necho 'G \"a\"'\n"},
-			{"ltl2tgba", "#!/bin/sh\necho automaton\n"},
-			// the strategy meets a violation: it does not satisfy G a
-			{"autfilt", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in "
-				"--intersect=*) echo 1; exit 0;; esac; done\n"
-				"for a in \"$@\"; do f=\"$a\"; done\n/bin/cat \"$f\"\n"}});
+		path_stubs stubs(rejected_strategy_tools);
 		synthesis_options opts;
 		opts.check = true;
 		auto r = synthesize("G a", {}, {"a"}, 2, opts);
@@ -533,6 +552,24 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 				&& r.report().str(n.key) == "ltlsynt_relaunches")
 				relaunches += static_cast<size_t>(n.value);
 		CHECK(relaunches + 1 == calls);
+	}
+
+	// Inside a command they share its time limit the same way, and the
+	// command reaches it.
+	TEST_CASE("the constructions of a checked strategy share the time limit")
+	{
+		path_stubs stubs(rejected_strategy_tools);
+		synthesis_options opts;
+		opts.check = true;
+		limit_kind reached = limit_kind::none;
+		{
+			time_limited_command two_seconds(2);
+			reached = two_seconds.run([&] {
+				return synthesize("G a", {}, {"a"}, 0, opts);
+			});
+		}
+		CHECK(reached == limit_kind::time);
+		CHECK(count_lines(stubs.file("log")) <= 2u);
 	}
 
 	// The games of Algorithm D are kept in one cache for the process: the
