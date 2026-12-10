@@ -1660,9 +1660,6 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
 
 ### Known LTL limitations
 
-- **fall/fex over arithmetic**: a functional quantifier that normalization
-  cannot expand, such as `fall x (o1[t]:bv[8] + x:bv[8])`, has no
-  proposition in the LTL skeleton, so the answer is UNKNOWN.
 - **Data quantifiers under temporal operators**: an `ex` or `all` over streams
   under a temporal operator that the normalizer does not eliminate has no
   proposition in the skeleton, so the answer is UNKNOWN
@@ -2071,7 +2068,7 @@ A verdict that cannot be decided is reported as UNKNOWN (an error, never a T
 or F answer). This covers a backend failure, a resource cap that gave up, an
 `E` over inputs whose path formula holds a past operator, or whose tableau
 exceeds `ltl-ctl-star-tableau-max-states`, in the CTL\* fragment, and a closed formula that normalization
-leaves undecided, such as a functional quantifier over arithmetic (see
+leaves undecided, such as a functional quantifier over a function reference (see
 [Boolean functions](#boolean-functions)). When one disjunct of a formula is
 satisfiable, the answer is still decided, even if another disjunct is
 undecided. A problem whose decision diagrams outgrow the node table ends with
@@ -2154,8 +2151,12 @@ values of `x`. Over a Boolean body in an atomic formula, normalization evaluates
 expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
 `f[x:=0] & f[x:=1]`, innermost first. A body with arithmetic, a cast,
 `min`/`max`, a function reference or a quantifier that remains keeps the functional
-quantifier as an atomic term, and a closed formula over it is reported as
-UNKNOWN,
+quantifier as an atomic term. Over bitvectors the solver decides such a term bit
+by bit: bit `i` of `fex x f` is 1 when some value of `x` makes bit `i` of `f` 1,
+and bit `i` of `fall x f` is 1 when every value does. So `(fex x (x + y:bv[4])) = 0`
+is unsatisfiable, since `x + y` takes every value as `x` does. A function
+reference left in the body is not decided, and a closed formula over it is
+reported as UNKNOWN,
 * the conjunction operator `&` may be omitted between two operands, so `xy` is
 the same as `x & y`,
 * `function` is the non-terminal symbol used to incorporate function definitions (see the subsection
@@ -4047,7 +4048,8 @@ on by default), `--bv-blasting-max-nodes` (the BDD nodes one predicate
 blasting may build before it declines; 500000 by default, `0` = unlimited),
 `--bv-bitblast-max-width` (the widest bitvector a question may hold to be
 decided on the bits of its values instead of by the solver; 16 by default,
-`0` leaves every question to the solver), `--bv-bitblast-max-nodes` (the BDD
+`0` leaves every question to the solver; a question with `fex` or `fall` is
+tried on the bits at any width), `--bv-bitblast-max-nodes` (the BDD
 nodes a question over bitvectors of at most `--bv-bitblast-max-width` bits
 may keep in use at once when Tau decides it on the bits of its values, before
 the solver takes it instead; 1048576 by default, `0`
@@ -4564,6 +4566,8 @@ binders are all of one kind without quantifiers. On by default.
 before it declines. 500000 by default, 0 = unlimited.
 * `bv-bitblast-max-width`: the widest bitvector a question may hold to be
 decided on its bits. 16 by default. 0 leaves every question to the solver.
+A question with `fex` or `fall` is tried on its bits at any width, within
+`bv-bitblast-max-nodes`: the solver often cannot decide one.
 * `bv-bitblast-max-nodes`: the BDD budget, in nodes in use at once, of the
 decision on the bits of values of at most `bv-bitblast-max-width` bits.
 1048576 by default. 0 leaves every question to the solver.
