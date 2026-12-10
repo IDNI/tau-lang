@@ -175,6 +175,50 @@ TEST_SUITE("hooks: wff_eq / wff_neq constant pairs") {
 	}
 }
 
+// The hooks keep a Boolean operator on constants spelled; an equation of
+// constants alone asks the owning algebra.
+TEST_SUITE("hooks: BA constants") {
+
+	using tau = tree<node_t>;
+
+	// Built without hooks, `{1}:sbf` stays a constant equal to 1.
+	TEST_CASE("{c} = 1 and {c} != 1 are decided") {
+		const size_t s = sbf_type_id<node_t>();
+		tref one = tau::build_bf_t_type(s);
+		tref a = parse_bf_or_fail("{a}:sbf");
+		tref k = parse_bf_or_fail("{1}:sbf", false);
+		REQUIRE(tau::get(k).child_is(tau::ba_constant));
+		CHECK(tau::build_bf_eq(k, one) == tau::_T());
+		CHECK(tau::build_bf_eq(a, one) == tau::_F());
+		CHECK(tau::build_bf_neq(k, one) == tau::_F());
+		CHECK(tau::build_bf_neq(a, one) == tau::_T());
+	}
+	TEST_CASE("{c} = {d} and {c} != {d} are decided") {
+		tref a = parse_bf_or_fail("{a}:sbf");
+		tref b = parse_bf_or_fail("{b}:sbf");
+		CHECK(tau::build_bf_eq(a, a) == tau::_T());
+		CHECK(tau::build_bf_eq(a, b) == tau::_F());
+		CHECK(tau::build_bf_neq(a, a) == tau::_F());
+		CHECK(tau::build_bf_neq(a, b) == tau::_T());
+	}
+	TEST_CASE("{c} & {d} stays a product of two constants until fused") {
+		tref t = parse_bf_or_fail("{a}:sbf & {b}:sbf");
+		REQUIRE(tau::get(t).child_is(tau::bf_and));
+		CHECK(tau::get(t)[0][0].child_is(tau::ba_constant));
+		CHECK(tau::get(t)[0][1].child_is(tau::ba_constant));
+		CHECK(fuse_constants<node_t>(t) == parse_bf_or_fail("{a & b}:sbf"));
+	}
+	TEST_CASE("{c}' = 0 is decided once fused") {
+		tref na = tau::build_bf_neg(parse_bf_or_fail("{a}:sbf"));
+		tref eq = tau::build_bf_eq_0(na);
+		tref neq = tau::build_bf_neq_0(na);
+		CHECK(tau::get(eq).child_is(tau::bf_eq));
+		CHECK(tau::get(neq).child_is(tau::bf_neq));
+		CHECK(fuse_constants<node_t>(eq) == tau::_F());
+		CHECK(fuse_constants<node_t>(neq) == tau::_T());
+	}
+}
+
 // With 0 the bottom and 1 the top of a Boolean algebra, an order comparison
 // with one constant operand is an equation; `a op b` and its mirror
 // `b op' a` give the same one. The rules give no `!=`, so `<` and `!<=` keep

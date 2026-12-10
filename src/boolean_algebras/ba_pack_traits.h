@@ -16,6 +16,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "boolean_algebras/ba_descriptor.h"
@@ -671,6 +672,21 @@ bool pack_type_is_atomic(size_t ba_type) {
 		-> std::optional<bool> {
 			return !ba_descriptor<BA, Node>::atomless;
 		}).value_or(false);
+}
+
+/**
+ * @brief `false` when the BA holding constant @p c reports it inexact (see
+ * ba_has_exact_constant); a BA without the capability answers `true`.
+ */
+template <typename Node>
+bool folds_exactly(const auto& c) {
+	return std::visit([](const auto& a) {
+		using BA = std::decay_t<decltype(a)>;
+		if constexpr (ba_has_exact_constant<Node, BA>)
+			return static_cast<bool>(
+				ba_descriptor<BA, Node>::exact_constant(a));
+		else return true;
+	}, c);
 }
 
 /**

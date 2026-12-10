@@ -151,19 +151,6 @@ private:
 	/// @brief Hook for `ba_constant` terms: fold a typed syntactic zero or one
 	/// to the typed `0` / `1`.
 	static tref cte            (const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Fold the constant @p c computed from the operand constants
-	/// into one normalized constant typed @p type; keep the raw node when
-	/// the owner reports it inexact.
-	static tref cte_fold(const node& v, const tref* ch, size_t len, tref r,
-		const typename node::constant& c, size_t type);
-	/// @brief Fold `{l} op {r}` (`|`, `&` or `^`, as @p op) into one
-	/// constant of the typed side's type, by `cte_fold`.
-	template <typename Op>
-	static tref cte_binary(const node& v, const tref* ch, size_t len, tref r,
-		Op op);
-	/// @brief Fold the complement of a constant into one normalized constant;
-	/// keep the raw node when the owner reports it inexact.
-	static tref cte_neg        (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `wff` (well-formed formula) nodes.
 	static tref wff            (const node& v, const tref* ch, size_t len, tref r);
 	/// @brief Hook for `wff_and` conjunction nodes.

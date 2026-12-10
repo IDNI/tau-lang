@@ -404,6 +404,13 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 		&& arg2(ch).is(tau::bf_t))
 	{
 		HOOK_LOGGING(applied("{c} = 1 ::= T or F");)
+		const auto c = arg1(ch).get_ba_constant();
+		if (folds_exactly<node>(c))
+			if (auto is_one = node::ba::is_one(c); is_one.has_value())
+				return is_one.value() ? bare_wff_T<node>(r)
+					: bare_wff_F<node>(r);
+		// An inexact or undecided constant leaves the atom: its owner's
+		// hook or the normalization that reaches it decides it.
 		return tau::get(tau::build_bf_eq_0(tau::build_bf_neg(
 			arg1_fm(ch).get())), r);
 	}
@@ -412,6 +419,19 @@ tref get_hook<node>::wff_eq(const node& v, const tref* ch, size_t len, tref r) {
 	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant())
 		if (size_t t = arg1(ch).get_ba_type();
 			t > 0 && t == arg2(ch).get_ba_type()) {
+			// Identical operands are decided by the syntactic rules.
+			if (arg1_fm(ch) != arg2_fm(ch)) {
+				const auto k = arg1(ch).get_ba_constant()
+					^ arg2(ch).get_ba_constant();
+				if (folds_exactly<node>(k))
+					if (auto is_zero = node::ba::is_zero(k);
+						is_zero.has_value())
+					{
+						HOOK_LOGGING(applied("{c} = {d} ::= T or F");)
+						return is_zero.value() ? bare_wff_T<node>(r)
+							: bare_wff_F<node>(r);
+					}
+			}
 			HOOK_LOGGING(applied("{c} = {d} ::= {c} + {d} = 0");)
 			return tau::get(tau::build_bf_eq_0(
 				build_bf_xor<node>(
@@ -511,6 +531,13 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 		&& arg2(ch).is(tau::bf_t))
 	{
 		HOOK_LOGGING(applied("{c} != 1 ::= T or F");)
+		const auto c = arg1(ch).get_ba_constant();
+		if (folds_exactly<node>(c))
+			if (auto is_one = node::ba::is_one(c); is_one.has_value())
+				return is_one.value() ? bare_wff_F<node>(r)
+					: bare_wff_T<node>(r);
+		// An inexact or undecided constant leaves the atom: its owner's
+		// hook or the normalization that reaches it decides it.
 		return tau::get(tau::build_bf_neq_0(tau::build_bf_neg(
 			arg1_fm(ch).get())), r);
 	}
@@ -519,6 +546,19 @@ tref get_hook<node>::wff_neq(const node& v, const tref* ch, size_t len, tref r) 
 	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant())
 		if (size_t t = arg1(ch).get_ba_type();
 			t > 0 && t == arg2(ch).get_ba_type()) {
+			// Identical operands are decided by the syntactic rules.
+			if (arg1_fm(ch) != arg2_fm(ch)) {
+				const auto k = arg1(ch).get_ba_constant()
+					^ arg2(ch).get_ba_constant();
+				if (folds_exactly<node>(k))
+					if (auto is_zero = node::ba::is_zero(k);
+						is_zero.has_value())
+					{
+						HOOK_LOGGING(applied("{c} != {d} ::= T or F");)
+						return is_zero.value() ? bare_wff_F<node>(r)
+							: bare_wff_T<node>(r);
+					}
+			}
 			HOOK_LOGGING(applied("{c} != {d} ::= {c} + {d} != 0");)
 			return tau::get(tau::build_bf_neq_0(
 				build_bf_xor<node>(

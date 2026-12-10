@@ -2,7 +2,8 @@
 
 // hooks_bf.tmpl.h - BF hooks: helpers, primitives, term ops, CTE.
 // Definitions of the `get_hook` members declared in hooks.h that rewrite
-// terms (`bf` nodes) and fold constants.
+// terms (`bf` nodes) and fold `0`, `1` and a syntactically zero or one
+// constant.
 
 #ifndef __IDNI__TAU__HOOKS_BF_TMPL_H__
 #define __IDNI__TAU__HOOKS_BF_TMPL_H__
@@ -291,14 +292,6 @@ tref get_hook<node>::term_or(const node& v, const tref* ch, size_t len, tref r){
 		HOOK_LOGGING(applied("$X | $X := $X.");)
 		return tau::get(arg1_fm(ch).get(), r);
 	}
-	//RULE(BF_CALLBACK_OR, "{ $X } | { $Y } := bf_or_cb $X $Y.")
-	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant()
-		&& arg1(ch).get_ba_type() > 0 && arg2(ch).get_ba_type() > 0)
-	{
-		HOOK_LOGGING(applied("{ $X } | { $Y } := bf_or_cb $X $Y.");)
-		return cte_binary(v, ch, len, r,
-			[](const auto& a, const auto& b) { return a | b; });
-	}
 	//RULE(BF_SIMPLIFY_SELF_3, "$X | $X' := 1.")
 	if (const tref negated = grandchild(arg2_fm(ch), tau::bf_neg, tau::bf);
 			negated && tau::get(negated) == arg1_fm(ch))
@@ -370,14 +363,6 @@ tref get_hook<node>::term_and(const node& v, const tref* ch, size_t len, tref r)
 		HOOK_LOGGING(applied("$X & $X := $X.");)
 		return tau::get(arg1_fm(ch).get(), r);
 	}
-	//RULE(BF_CALLBACK_AND, "{ $X } & { $Y } := bf_and_cb $X $Y.")
-	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant()
-		&& arg1(ch).get_ba_type() > 0 && arg2(ch).get_ba_type() > 0)
-	{
-		HOOK_LOGGING(applied("{ $X } & { $Y } := bf_and_cb $X $Y.");)
-		return cte_binary(v, ch, len, r,
-			[](const auto& a, const auto& b) { return a & b; });
-	}
 	//RULE(BF_SIMPLIFY_SELF_2, "$X & $X' := 0.")
 	if (const tref negated = grandchild(arg2_fm(ch), tau::bf_neg, tau::bf);
 			negated && tau::get(negated) == arg1_fm(ch))
@@ -425,18 +410,6 @@ tref get_hook<node>::term_neg(const node& v, const tref* ch, size_t len, tref r)
 	{
 		HOOK_LOGGING(applied("$X'' :=  $X.");)
 		return tau::get(tau::get(double_neg).first(), r);
-	}
-	//RULE "{c}' := ~c": constant negation folds like or/and/xor
-	// do, so the `{c} = 1 ::= T or F` wff rules see a folded constant.
-	//
-	// A tau-type constant is exempt: cte_neg normalizes through the
-	// wrapped spec's full solve pass, while a `{...}:tau` constant holds
-	// what was written. tau_ba::operator~ keeps a negated tau_ba
-	// canonical on its own.
-	if (arg1(ch).is_ba_constant() && arg1(ch).get_ba_type() > 0
-		&& !is_tau_type<node>(arg1(ch).get_ba_type())) {
-		HOOK_LOGGING(applied("{ $X }' := bf_neg_cb $X.");)
-		return cte_neg(v, ch, len, r);
 	}
 	return tau::get_raw(v, ch, len, r);
 }
@@ -509,14 +482,6 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 		HOOK_LOGGING(applied("$X' ^ $X := 1.");)
 		return _1(v, ch, len, r);
 	}
-	//RULE(BF_CALLBACK_XOR, "{ $X } ^ { $Y } := bf_xor_cb $X $Y.")
-	if (arg1(ch).is_ba_constant() && arg2(ch).is_ba_constant()
-		&& arg1(ch).get_ba_type() > 0 && arg2(ch).get_ba_type() > 0)
-	{
-		HOOK_LOGGING(applied("{ $X } ^ { $Y } := bf_xor_cb $X $Y.");)
-		return cte_binary(v, ch, len, r,
-			[](const auto& a, const auto& b) { return a ^ b; });
-	}
 	return tau::get_raw(v, ch, len, r);
 }
 
@@ -563,64 +528,6 @@ tref get_hook<node>::cte(const node& v, const tref* ch, size_t len, tref right){
 		}
 	}
 	return tau::get_raw(v, ch, len, right);
-}
-
-// False when the owning BA reports the folded constant @p c as inexact; the
-// fold then keeps its term (see ba_has_exact_constant).
-template <NodeType node>
-static bool folds_exactly(const auto& c) {
-	return std::visit([](const auto& a) {
-		using BA = std::decay_t<decltype(a)>;
-		if constexpr (ba_has_exact_constant<node, BA>)
-			return static_cast<bool>(
-				ba_descriptor<BA, node>::exact_constant(a));
-		else return true;
-	}, c);
-}
-
-// Fold the constant @p c, built from the operand constants, to one
-// normalized constant of type @p type; an inexact result keeps the raw node.
-template <NodeType node>
-tref get_hook<node>::cte_fold(const node& v, const tref* ch, size_t len,
-	tref right, const typename node::constant& c, size_t type)
-{
-	// A BA whose operations can intern non-canonically (e.g. bv: ~l builds a
-	// symbolic bvnot Term that would intern separately from the equal VALUE,
-	// {5}' vs {250}) needs normalizing right here: this hook folds at raw
-	// construction time, before any caller that only parses a bf (never
-	// running the normalizer's normalize_ba pass) would see it
-	// canonicalized. node::ba::normalize is the same pack-generic,
-	// BA-naming-free dispatcher normalize_ba() itself uses, so core still
-	// names no BA.
-	// TODO (HIGH) dropped error: the normalize report -- the interning tree hook (tree::get) carries no report.
-	auto nr = node::ba::normalize(c);
-	auto n = nr.has_value() ? nr.value() : c;
-	if (!folds_exactly<node>(n)) return tau::get_raw(v, ch, len, right);
-	return build_bf_ba_constant<node>(n, type, right);
-}
-
-// Fold `{l} op {r}` to one constant of the typed side's type; same contract
-// as `cte_fold`.
-template <NodeType node>
-template <typename Op>
-tref get_hook<node>::cte_binary(const node& v, const tref* ch, size_t len,
-	tref right, Op op)
-{
-	HOOK_LOGGING(log("cte_binary", v, ch, len, right);)
-	auto type_l = arg1(ch).get_ba_type();
-	auto type = type_l ? type_l : arg2(ch).get_ba_type();
-	return cte_fold(v, ch, len, right, op(arg1(ch).get_ba_constant(),
-		arg2(ch).get_ba_constant()), type);
-}
-
-// Fold `{l}'` to one constant of l's type; same contract as `cte_fold`.
-template <NodeType node>
-tref get_hook<node>::cte_neg(const node& v, const tref* ch, size_t len,
-	tref right)
-{
-	HOOK_LOGGING(log("cte_neg", v, ch, len, right);)
-	return cte_fold(v, ch, len, right, ~arg1(ch).get_ba_constant(),
-		arg1(ch).get_ba_type());
 }
 
 } // namespace idni::tau_lang

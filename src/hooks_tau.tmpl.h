@@ -317,10 +317,17 @@ tref get_hook<node>::order_fold_to(hooks_detail::order_fold f, const tau& x,
 		return nullptr;
 	const bool neq = f == neq0 || f == neg_neq0;
 	if (neq && !x[0].is_ba_constant()) return nullptr;
-	const tref t = f == neg_eq0 || f == neg_neq0
-		? tau::build_bf_neg(x.get()) : x.get();
-	if (!neq) return tau::get(tau::build_bf_eq_0(t), r);
 	// A constant inexact for its owner may leave the `!=` atom undecided.
+	if (f == neg_neq0) {
+		if (x[0].get_ba_type() == 0) return nullptr;
+		const auto c = x[0].get_ba_constant();
+		if (!folds_exactly<node>(c)) return nullptr;
+		auto is_one = node::ba::is_one(c);
+		if (!is_one.has_value()) return nullptr;
+		return is_one.value() ? bare_wff_F<node>(r) : bare_wff_T<node>(r);
+	}
+	const tref t = f == neg_eq0 ? tau::build_bf_neg(x.get()) : x.get();
+	if (!neq) return tau::get(tau::build_bf_eq_0(t), r);
 	const tau& d = tau::get(tau::build_bf_neq_0(t));
 	return d.equals_T() || d.equals_F() ? tau::get(d.get(), r) : nullptr;
 }

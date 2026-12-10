@@ -461,8 +461,8 @@ tref fuse_constants(tref fm) {
 	return res;
 }
 
-// Normalize every BA constant of the term @p fm (a `bf`, DBG-asserted): push
-// negations in (into constants too), then pass each constant through its
+// Normalize every BA constant of the term @p fm (a `bf`, DBG-asserted): fuse
+// its constants (fuse_constants), then pass each constant through its
 // algebra's normalize. Returns the term, or the error of a failed normalize.
 template <NodeType node>
 result<tref> normalize_ba(tref fm) {
@@ -486,7 +486,7 @@ result<tref> normalize_ba(tref fm) {
 		if (c == nc.value()) return n;
 		return tau::get_ba_constant(nc.value(), t.get_ba_type());
 	};
-	fm = push_negation_into_constants<node>(fm);
+	fm = fuse_constants<node>(fm);
 	// A result that carries a failed normalize must not be memoized: the
 	// lambda returned the constant unnormalized, and caching it would record
 	// that as the node's answer. The predicate refuses every node once the

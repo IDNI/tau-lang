@@ -333,7 +333,7 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	 * cofactors are complements (`f₁ = f₀′`), else `v·f₁ ∪ v′·f₀`; a leaf is
 	 * its term, `T` / `F` are `_1` / `_0` of the type. Memoised per
 	 * reference, so a shared node is spelled once; the construction hooks
-	 * fold constants.
+	 * fold `0` and `1`.
 	 */
 	static tref to_tau_term(ref x, size_t term_type);
 

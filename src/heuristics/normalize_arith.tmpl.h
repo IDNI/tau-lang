@@ -19,6 +19,10 @@
 
 namespace idni::tau_lang {
 
+// Declared here as well: this header may be read ahead of the normal-form
+// headers that define it.
+template <NodeType node> tref fuse_constants(tref fm);
+
 namespace normalize_arith_detail {
 
 using monomial = arith_monomial;
@@ -208,14 +212,31 @@ struct pass {
 			break;
 		default: break;
 		}
-		// An atom over its spelled arguments; the hooks may fold the
-		// rebuilt node, so it is read back.
+		// An atom over its spelled arguments; the hooks may fold an
+		// arithmetic operator on constants, so the rebuilt node is read back,
+		// and a meet, join or ring sum of constants alone is fused.
 		const tref op_out = is_arith_form_operator<node>(nt)
 			? rebuilt(op.get()) : out(op.get());
 		const tref a = op_out == op.get() ? tau::trim_right_sibling(n)
 			: tau::get(x.value, op_out);
-		if (is_arith_boolean_operator<node>(nt)) booleans.emplace(n, a);
-		else record(read(a, type));
+		if (!is_arith_boolean_operator<node>(nt))
+			return record(read(a, type));
+		if (is_constant_operation(tau::get(a)))
+			if (const tref f = fuse_constants<node>(a); f != a)
+				return record(read(f, type));
+		booleans.emplace(n, a);
+	}
+
+	/// Whether @p x is a `&`, `|` or `^` whose arguments are all typed BA
+	/// constants.
+	static bool is_constant_operation(const tau& x) {
+		const tau& op = x[0];
+		if (!op.is(tau::bf_and) && !op.is(tau::bf_or) && !op.is(tau::bf_xor))
+			return false;
+		auto constant = [](const tau& c) {
+			return c.child_is(tau::ba_constant) && c[0].get_ba_type() > 0;
+		};
+		return constant(op[0]) && constant(op[1]);
 	}
 
 	static bool is_sum(const tau& x) {
