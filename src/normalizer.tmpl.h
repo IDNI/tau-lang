@@ -437,7 +437,9 @@ result<tref> normalize(tref form) {
 // the join of f over all x (`fex x f`) f(0) | f(1) and the meet (`fall x f`)
 // f(0) & f(1). The rewrite is exact only for a Boolean body; arithmetic,
 // casts, min/max and function references (whose bodies are not visible here)
-// keep the quantifier, and the closed residue is then reported undecided.
+// keep the quantifier. Over bitvectors the solver then decides it bit by bit
+// (bv_eval_node); a function reference left in the body declines there, and
+// a closed residue over one is reported undecided.
 // Post-order, so an inner fex/fall is gone before its enclosing one is checked.
 /** @internal @copydoc eliminate_functional_quantifiers @endinternal */
 template <NodeType node>
