@@ -88,6 +88,13 @@ add_repl_test(qlt_named-realizable_lookback_premise
 	"realizable (G (o1[t-1]:qlt = {0} && o1[t-1] = {b})) -> G (i1[t] = 1)"
 	"%1[^%]*: T[\r\n]"
 	NO_TRACE FAIL_REGEX "${_named_fail}" REQUIRES qlt ltlsynt)
+# valid asks for every value of b: where b is 0 and i1 stays 0 the premise
+# holds, and o1 need not be 1, so F. On review/ohad-prs alone (d03733d69),
+# normalization could not decide `{ 0 }:qlt = { b }:qlt`: UNKNOWN.
+add_repl_test(qlt_named-valid_premise_some_value
+	"valid (G (i1[t]:qlt = {0} && i1[t] = {b})) -> G (o1[t]:qlt = {1})"
+	"%1[^%]*: F[\r\n]"
+	NO_TRACE FAIL_REGEX "${_named_fail}" REQUIRES qlt ltlsynt)
 
 # Decisions whose propositions share the constant b, in every
 # ltl-propositions mode. P1 = `o1 > {b} && o1 < {0}` needs b < 0 and
