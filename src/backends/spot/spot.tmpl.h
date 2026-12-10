@@ -27,19 +27,28 @@ namespace idni::tau_lang {
 // ── the time of a request ────────────────────────────────────────────────
 
 // The wall-clock time of one request that starts several tools: the
-// watchdog of each tool gets what the tools before it left. A timeout <= 0
-// bounds nothing.
+// deadline of the command (limits_deadline(), global_limits.h), and the
+// timeout of the request when its caller gives one. The tools of the
+// request share both: spawn_capture gives each tool what is left of the
+// command's time, and the watchdog of each tool is what the tools before it
+// left of the timeout. A timeout <= 0 bounds nothing; tau's own requests
+// give none.
 struct tool_budget {
 	int seconds;
 	std::chrono::steady_clock::time_point end;
 	explicit tool_budget(int timeout_sec) : seconds(timeout_sec),
 		end(std::chrono::steady_clock::now()
 			+ std::chrono::seconds(std::max(timeout_sec, 0))) {}
-	// The watchdog of the next tool: the seconds left, rounded up, or 0
-	// when nothing is bounded; nullopt once the time is spent.
+	// The watchdog of the next tool: the seconds left of the timeout,
+	// rounded up, or 0 when it bounds nothing; nullopt once it is spent.
+	// Past the deadline of the command no tool starts: the command reaches
+	// its time limit, which throws limit_reached.
 	std::optional<int> left() const {
-		if (seconds <= 0) return 0;
 		const auto now = std::chrono::steady_clock::now();
+		if (const auto deadline = limits_deadline();
+			deadline && now >= *deadline)
+				reach_limit(limit_kind::time);
+		if (seconds <= 0) return 0;
 		if (now >= end) return std::nullopt;
 		const auto ms = std::chrono::duration_cast<
 			std::chrono::milliseconds>(end - now).count();
@@ -464,8 +473,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	exited_without_verdict = false;
 	if (!watchdog)
 		return r.with_error(code::solver_error, "ltlsynt was not started: "
-			"the ltl-timeout of the request had run out (--ltl-timeout / "
-			"`set ltl-timeout` / TAU_LTL_TIMEOUT); the realizability of "
+			"the time of the request had run out; the realizability of "
 			"this specification is UNKNOWN",
 			{{label::timeout, timeout_sec}});
 
@@ -588,9 +596,9 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	};
 	auto out_of_time = [&]() -> result<synthesis_verdict> {
 		return r.with_error(code::solver_error, "ltlsynt answered "
-			"REALIZABLE, and ltl-timeout ran out before a construction of "
-			"it gave a strategy that satisfies the formula "
-			"(ltl-verify-strategy); the realizability of this "
+			"REALIZABLE, and the time of the request ran out before a "
+			"construction of it gave a strategy that satisfies the "
+			"formula (ltl-verify-strategy); the realizability of this "
 			"specification is UNKNOWN", {{label::timeout, timeout_sec}});
 	};
 	for (size_t k = 0; k < algos.size(); ++k) {

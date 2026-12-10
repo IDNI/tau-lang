@@ -299,11 +299,12 @@ if(NOT WIN32)
 		"TAU_STUB_LTLSYNT=lying_input TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
 		"violates always \\(!i1\\[t\\]:bv\\[1\\] = 1 \\|\\| o1"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
-	# the self-check runs under ltl-timeout: a run whose interpreter takes
-	# long to build leaves the verdict unchecked, with a warning, instead of
-	# running on long after the verdict was found
-	add_raw_repl_test(ltl_refinement-self_check_is_bounded_by_ltl_timeout
-		"${TAU_RUN} --ltl-timeout 3 -e \"realizable (always (o4[t]:sbf = o4[t-1] && o4[t-1] = o4[t-2] && o4[t-2] = o4[t-3])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t-1] o1[t]' = 0 && o4[t-1]' o1[t] = 0 && o2[t]:sbf = o2[t-2]:sbf)) && (sometimes o3[t]:sbf = 1)\""
-		"%1: T"
-		FAIL_REGEX "Assertion|Aborted|core dumped" REQUIRES ltlsynt)
+	# the self-check is part of the command: a run whose interpreter takes
+	# long to build stops at the time limit of the command, which answers
+	# that limit, not the verdict found before the check
+	add_raw_repl_test(ltl_refinement-self_check_is_bounded_by_the_time_limit
+		"${TAU_RUN} --time-limit 3 -e \"realizable (always (o4[t]:sbf = o4[t-1] && o4[t-1] = o4[t-2] && o4[t-2] = o4[t-3])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t-1] o1[t]' = 0 && o4[t-1]' o1[t] = 0 && o2[t]:sbf = o2[t-2]:sbf)) && (sometimes o3[t]:sbf = 1)\""
+		"time limit reached"
+		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+: [TF]|UNKNOWN|nternal"
+		TIMEOUT 60 REQUIRES ltlsynt)
 endif()

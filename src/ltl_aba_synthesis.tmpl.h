@@ -26,9 +26,10 @@ namespace idni::tau_lang {
 
 // ltlsynt_available() is declared in ltl_aba.h and used throughout the test
 // suites as a doctest::skip() gate; it delegates to the backend's one probe,
-// which runs under ltl-timeout and again when spot-bin changes.
+// which runs again when spot-bin changes. Like every ltlsynt call it has no
+// bound of its own.
 /** @internal @copydoc ltlsynt_available @endinternal */
-inline bool ltlsynt_available() { return available(ltl_timeout_sec()); }
+inline bool ltlsynt_available() { return available(0); }
 
 // The ltlsynt options of a verdict, from ltl-synth-algo, ltl-decompose,
 // ltl-simplification and ltl-verify-strategy.
