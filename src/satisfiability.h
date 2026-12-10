@@ -94,7 +94,8 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * alone with the always part, and one refuted alone refutes @p fm. With
  * `TAU_CACHE` the result is memoized per (formula, start time) and per
  * @p inputs, and the memo is dropped when `verdict_budget_fingerprint`
- * changes. Bounded by `max_fixpoint_steps` and `max_flag_search_steps`.
+ * changes. Its searches have no step cap: the user's time and memory
+ * limits bound them.
  * @tparam node Tree node type.
  * @param fm Normalized Tau formula; a single DNF clause.
  * @param start_time Starting time step (default: 0).
@@ -104,8 +105,10 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * @return Formula ready for step-by-step execution (`F` when @p fm has no
  * satisfiable continuation); an error when @p fm is null, still holds a
  * function or predicate reference, nests a temporal operator inside an
- * `always` or `sometimes` clause, or when a step cap, the time budget or a
- * normalization stops the search before a verdict.
+ * `always` or `sometimes` clause, has a temporal operator below a negation
+ * or another connective than a conjunction (`temporal_layer_is_positive`),
+ * or when a step cap, the time budget or a normalization stops the search
+ * before a verdict.
  *
  * @par Example
  * @code{.cpp}
@@ -127,6 +130,26 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time = 0,
 	const bool output = false);
+
+/**
+ * @brief Whether the temporal layer of @p fm is a positive combination: no
+ * temporal operator sits below a negation, an implication, an equivalence,
+ * an exclusive or or a conditional that is reached from the root through
+ * conjunctions and disjunctions.
+ *
+ * Each path of such a formula (`expression_paths`) is a conjunction whose
+ * temporal conjuncts are temporal operators themselves, which is what the
+ * always/sometimes machinery reads: it takes the `always` and the
+ * `sometimes` statements found in a clause as the statements of that clause.
+ * A formula the normalizer leaves as written can fail this: in
+ * `!((always X) || (Y U Z))` the `always X` is no statement of the clause,
+ * and reading it as one decides another formula. The bodies of temporal
+ * operators and of quantifiers are not inspected.
+ * @tparam node Tree node type.
+ * @param fm Formula to inspect; must not be null.
+ */
+template <NodeType node>
+bool temporal_layer_is_positive(tref fm);
 
 
 /**

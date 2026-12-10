@@ -4,12 +4,19 @@
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__HSB__HSB_SPLITTER_TMPL_H__
 
 #include "boolean_algebras/hsb/hsb.h"
+#include "global_limits.h"
 
 namespace idni::tau_lang {
 
 // =============================================================================
 // detail — LP feasibility helpers (QF_LRA via cvc5)
 // =============================================================================
+
+// The hsb values live in a tree store of their own, which does not poll the
+// limits of the command, and the solver runs in this process. So every
+// solver call checks the limits first, and every loop of the normalization
+// polls them (poll_limits, global_limits.h): a normal form can take
+// thousands of solver calls and minutes.
 
 namespace detail {
 
@@ -125,14 +132,18 @@ inline cvc5::Term lra_formula_term(tref n, const std::vector<cvc5::Term>& vars,
 	return out;
 }
 
-/// Whether the formula @p n has a point in R^@p dim, by one QF_LRA query.
-inline bool lra_formula_feasible(tref n, size_t dim) {
+/// Whether the formula @p n has a point in R^@p dim, by one QF_LRA query;
+/// nullopt when the solver does not decide.
+inline std::optional<bool> lra_formula_feasible(tref n, size_t dim) {
 	cvc5_solver solver;
 	solver.setLogic("QF_LRA");
 	auto vars = lra_vars(dim);
 	std::unordered_map<tref, cvc5::Term> memo;
 	solver.assertFormula(lra_formula_term(n, vars, memo));
-	return solver.checkSat().isSat();
+	check_limits();
+	const auto r = solver.checkSat();
+	if (r.isUnknown()) return std::nullopt;
+	return r.isSat();
 }
 
 /// One QF_LRA solver over R^@p dim for a run of related feasibility checks:
@@ -162,8 +173,10 @@ public:
 	}
 	/// Close the last level.
 	void pop() { solver.pop(); }
-	/// Whether the open levels have a point.
-	bool feasible() { return solver.checkSat().isSat(); }
+	/// Whether the open levels may have a point: only a proof of
+	/// infeasibility answers false, so a caller drops nothing on an
+	/// undecided question.
+	bool feasible() { check_limits(); return !solver.checkSat().isUnsat(); }
 private:
 	cvc5_solver solver;
 	std::vector<cvc5::Term> vars;
@@ -180,6 +193,7 @@ find_feasible_point(const std::vector<linear_constraint>& cs, size_t dim) {
 	cvc5_solver solver;
 	auto vars = setup_lra_solver(solver, cs, dim);
 
+	check_limits();
 	if (!solver.checkSat().isSat())
 		return std::nullopt;
 
@@ -230,6 +244,7 @@ inline size_t infer_dim(tref n);
 /// The clause count can grow exponentially.
 /// @return false, with @p dnf incomplete, past `hsb-max-dnf-clauses` clauses.
 inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
+	poll_limits();
 	if (!n) return true;
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 	switch (k) {
@@ -260,11 +275,13 @@ inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
 		std::optional<lra_session> lra;
 		if (prune) lra.emplace(infer_dim(n));
 		for (auto& l : left) {
+			poll_limits();
 			if (prune) {
 				lra->push(l);
 				if (!lra->feasible()) { lra->pop(); continue; }
 			}
 			for (auto& r : right) {
+				poll_limits();
 				if (prune && std::any_of(r.begin(), r.end(), [&](tref hs) {
 					return std::find(l.begin(), l.end(), complement(hs))
 						!= l.end(); })) continue;
@@ -354,21 +371,32 @@ inline size_t infer_dim(tref n) {
 // =============================================================================
 
 /**
- * @brief Returns true iff @p x is semantically equivalent to bottom (∅).
+ * @brief Whether @p x is empty; nullopt when the LRA solver does not decide.
  *
  * Asks cvc5 once, with the Boolean structure of @p x as it stands: a DNF of
  * the negation of a normalized element grows exponentially.
  */
-inline bool is_hsb_zero(const hsb& x) {
+inline std::optional<bool> try_is_hsb_zero(const hsb& x) {
 	auto k = x.root_kind();
 	if (k == hsb::kind::bot) return true;
 	if (k == hsb::kind::top) return false;
-	return !detail::lra_formula_feasible(x.root_ref(),
+	auto feasible = detail::lra_formula_feasible(x.root_ref(),
 		detail::infer_dim(x.root_ref()));
+	if (!feasible) return std::nullopt;
+	return !*feasible;
 }
 
 /**
- * @brief Returns true iff @p x is semantically equivalent to top (R^d).
+ * @brief Returns true iff @p x is known to be empty: an undecided question
+ * answers false.
+ */
+inline bool is_hsb_zero(const hsb& x) {
+	return try_is_hsb_zero(x).value_or(false);
+}
+
+/**
+ * @brief Returns true iff @p x is known to be the whole space R^d: an
+ * undecided question answers false.
  */
 inline bool is_hsb_one(const hsb& x) {
 	return is_hsb_zero(~x);

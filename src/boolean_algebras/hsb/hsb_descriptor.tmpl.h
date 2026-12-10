@@ -53,17 +53,37 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 		return hsb_bind_options<node_t>(repo);
 	}
 
-	/// `true` when @p x is the whole space, decided by LRA feasibility.
-	static bool is_syntactic_one(const hsb& x) { return is_hsb_one(x); }
+	/// `true` when @p x is the top element as written; a normalized value
+	/// that is the whole space is.
+	static bool is_syntactic_one(const hsb& x) {
+		return x.root_kind() == hsb::kind::top;
+	}
 
-	/// `true` when @p x is empty, decided by LRA feasibility.
-	static bool is_syntactic_zero(const hsb& x) { return is_hsb_zero(x); }
+	/// `true` when @p x is the bottom element as written; a normalized
+	/// value that is empty is.
+	static bool is_syntactic_zero(const hsb& x) {
+		return x.root_kind() == hsb::kind::bot;
+	}
 
-	/// Semantic top test; never fails for hsb.
-	static result<bool> is_one(const hsb& x) { return result<bool>{is_hsb_one(x)}; }
+	/// Whether @p x is the whole space, by LRA feasibility; an UNKNOWN
+	/// error when the solver does not decide.
+	static result<bool> is_one(const hsb& x) {
+		return decided(try_is_hsb_zero(~x));
+	}
 
-	/// Semantic bottom test; never fails for hsb.
-	static result<bool> is_zero(const hsb& x) { return result<bool>{is_hsb_zero(x)}; }
+	/// Whether @p x is empty, by LRA feasibility; an UNKNOWN error when the
+	/// solver does not decide.
+	static result<bool> is_zero(const hsb& x) {
+		return decided(try_is_hsb_zero(x));
+	}
+
+	/// The answer @p v, or an UNKNOWN error when there is none.
+	static result<bool> decided(std::optional<bool> v) {
+		result<bool> r;
+		if (!v) return r.with_error(code::solver_error, "UNKNOWN: the LRA "
+			"solver did not decide an hsb emptiness question");
+		return r.with_value(*v);
+	}
 
 	/// Source spelling of the top element.
 	static std::string literal_one(tref) { return "top"; }
@@ -71,12 +91,13 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 	/// Source spelling of the bottom element.
 	static std::string literal_zero(tref) { return "bot"; }
 
-	/// The canonical form of @p x; an UNKNOWN error past `hsb-max-dnf-clauses`.
+	/// The normal form of @p x; an UNKNOWN error past `hsb-max-dnf-clauses`
+	/// cells.
 	static result<hsb> normalize(const hsb& x) {
 		result<hsb> r;
 		auto n = try_normalize_hsb(x);
 		if (!n) return r.with_error(code::solver_error, "UNKNOWN: an hsb "
-			"constant needs more DNF clauses than hsb-max-dnf-clauses");
+			"constant needs more cells than hsb-max-dnf-clauses");
 		return r.with_value(*std::move(n));
 	}
 

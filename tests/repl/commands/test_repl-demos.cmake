@@ -4,8 +4,10 @@ include(add_repl_test)
 # Every demo runs to its end with no report it does not ask for.
 #
 
-# 6.2 shows a formula that has no verdict, so UNKNOWN is part of its output.
-set(TAU_DEMOS_SHOWING_UNKNOWN demo_6.2-ltl_satisfiability_and_realizability)
+# 6.2 shows a formula that has no verdict, and 7.4 runs without an LLM key,
+# so UNKNOWN is part of their output.
+set(TAU_DEMOS_SHOWING_UNKNOWN demo_6.2-ltl_satisfiability_and_realizability
+	demo_7.4-nlang)
 
 file(GLOB _demos "${CMAKE_SOURCE_DIR}/demos/*.tau")
 foreach(_demo ${_demos})

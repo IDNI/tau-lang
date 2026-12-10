@@ -8,8 +8,7 @@
 #
 #   * `--version` (main.cpp:163),
 #   * the interactive REPL path -- welcome() and repl::run() (main.cpp:206-217),
-#     for which tests/repl/add_repl_test.cmake already provided an unused
-#     add_echo_repl_test helper that pipes commands in on stdin,
+#     which add_multiline_repl_test drives by piping commands in on stdin,
 #   * the specification-file path (main.cpp:181-186) and with it the whole of
 #     run_tau_spec() (main.cpp:73-134), roughly 60 uncovered lines including
 #     reading a spec from "-" (stdin) and the --quit termination branch.
@@ -35,9 +34,11 @@ add_raw_repl_test(cli-version_flag_short
 add_multiline_repl_test(cli-interactive_quit
 	"Welcome to the Tau Language Framework" NO_FAIL_REGEX STDIN "q\\n")
 
+# The output of `version` starts a line; the welcome banner names the
+# framework mid-line, so it does not pass the case.
 add_multiline_repl_test(cli-interactive_command
-	"Tau Language Framework"
-	NO_FAIL_REGEX STDIN "version\\nq\\n")
+	"(^|\n)Tau Language Framework version[^\n]*\nalgebras: "
+	STDIN "version\\nq\\n")
 
 # Issue 16: a line that leaves the input incomplete shows "...> " before the
 # next one, in the legacy REPL (-X) and in the FTXUI REPL, so a REPL waiting
@@ -108,6 +109,12 @@ add_raw_repl_test(cli-spec_file_no_quit
 	"printf 'o[t] = 0.\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
 	"Press ENTER to continue" NO_FAIL_REGEX REQUIRES hostfs)
 
+# An absolute output path that does not exist yet reaches the host, even when
+# its directory, as /tmp, also exists in the wasm CLI's own filesystem.
+add_raw_repl_test(cli-absolute_output_path_reaches_host
+	"f=/tmp/tau_cli_out_$$.tau; rm -f \"$f\"; ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/arbiter2_assumed.tlsf -o \"$f\" && grep -q 'out console' \"$f\" && echo WRITTEN_ON_HOST; r=$?; rm -f \"$f\"; exit $r"
+	"WRITTEN_ON_HOST" NO_FAIL_REGEX REQUIRES hostfs)
+
 # A value the stream cannot give is an error of the run, not the end of its
 # input.
 add_raw_repl_test(cli-stream_file_bad_value_fails
@@ -131,6 +138,12 @@ add_raw_repl_test(cli-highlighting_stays_out_of_output_files
 	"printf 'F.\\n' > cli_hl_in.txt && printf 'i1 : tau := in file(\"cli_hl_in.txt\").\\no1 : tau := out file(\"cli_hl_out.txt\").\\nalways o1[t] = i1[t].\\n' > cli_hl.tau && ${TAU_RUN} --highlighting on cli_hl.tau -q < /dev/null > /dev/null 2>&1; cat -v cli_hl_out.txt; rm -f cli_hl_in.txt cli_hl_out.txt cli_hl.tau"
 	"^F" FAIL_REGEX "\\^\\[" REQUIRES hostfs)
 
+# A tau value is one row of an output file, whatever the console indents:
+# a reader of the file takes each line for one value.
+add_raw_repl_test(cli-indenting_stays_out_of_output_files
+	"printf 'o1 : tau := out file(\"cli_ind_out.txt\").\\nalways o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau.\\n' > cli_ind.tau && ${TAU_RUN} --indenting true cli_ind.tau -q < /dev/null > /dev/null 2>&1; echo rows=$(wc -l < cli_ind_out.txt); rm -f cli_ind_out.txt cli_ind.tau"
+	"rows= *1[^0-9]" REQUIRES hostfs)
+
 # A run that cannot start leaves its output file as it was, and the one file
 # cannot be both streams.
 add_raw_repl_test(cli-missing_input_keeps_output_file
@@ -145,6 +158,33 @@ add_raw_repl_test(cli-input_and_output_on_one_file_refused
 add_raw_repl_test(cli-update_input_and_output_on_one_file_refused
 	"printf 'keep me\\n' > cli_upd_io.txt && printf 'i5 : bv[8] := in file(\"cli_upd_io.txt\").\\no5 : bv[8] := out file(\"cli_upd_io.txt\").\\nrun 2 steps u[t] = i1[t]\\n(o5[t]:bv[8] = i5[t]:bv[8])\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io.txt); rm -f cli_upd_io.txt"
 	"no update was performed[^~]*kept=keep me" NO_FAIL_REGEX REQUIRES hostfs bv)
+# The same for an update the data game plays: a U has no step-by-step
+# continuation.
+add_raw_repl_test(cli-update_by_data_game_input_and_output_on_one_file_refused
+	"printf '1\\n0\\n1\\n' > cli_upd_io2.txt && printf 'i5 : sbf := in file(\"cli_upd_io2.txt\").\\no5 : sbf := out file(\"cli_upd_io2.txt\").\\nrun 3 steps u[t] = i1[t] && o1[t]:sbf = 0\\n(o5[t]:sbf = i5[t]:sbf U o1[t]:sbf = 1)\\nF\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io2.txt | tr '\\n' ' '); rm -f cli_upd_io2.txt"
+	"an input and an output stream name the same file[^~]*kept=1 0 1" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
+# A refused redeclaration of a stream changes nothing: the file input stays.
+add_raw_repl_test(cli-refused_stream_redeclaration_keeps_the_stream
+	"printf '1\\n' > cli_redecl.txt && printf 'i2 : bv[8] := in file(\"cli_redecl.txt\").\\ni2 : sbf := in console.\\nrun 1 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nq\\n' | ${TAU_RUN} -X; rm -f cli_redecl.txt"
+	"Incompatible type information[^~]*o2\\[0\\] := 1" FAIL_REGEX "i2\\[0\\] : " REQUIRES hostfs bv)
+
+# A blank row is the end of an input file only when no value follows it; a
+# CRLF file's rows end in "\r" on every platform.
+add_raw_repl_test(cli-input_file_blank_row_before_a_value_fails
+	"printf '1\\n\\n3\\n' > cli_blank.txt && printf 'i2 : bv[8] := in file(\"cli_blank.txt\").\\nrun 3 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_blank.txt; echo rc=$r"
+	"blank row before a value[^~]*rc=1" FAIL_REGEX "o2\\[1\\] := " REQUIRES hostfs bv)
+add_raw_repl_test(cli-input_file_trailing_blank_rows_end_the_input
+	"printf '1\\n2\\n\\n \\n' > cli_blank2.txt && printf 'i2 : bv[8] := in file(\"cli_blank2.txt\").\\nrun 4 steps always o2[t]:bv[8] = i2[t]:bv[8]\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_blank2.txt; echo rc=$r"
+	"o2\\[1\\] := 2[^~]*rc=0" FAIL_REGEX "blank row|o2\\[2\\] := " REQUIRES hostfs bv)
+add_raw_repl_test(cli-input_file_crlf_rows
+	"printf '1\\r\\n0\\r\\n\\r\\n' > cli_crlf.txt && printf 'i1 : sbf := in file(\"cli_crlf.txt\").\\nrun 3 steps always o1[t]:sbf = i1[t]:sbf\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_crlf.txt; echo rc=$r"
+	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "Syntax Error" REQUIRES hostfs)
+
+# A row of a tau input file that holds an open formula is an error of the
+# run, as on the console, not the end of its input.
+add_raw_repl_test(cli-input_file_open_formula_fails
+	"printf 'T\\nx = 0\\nT\\n' > cli_open.txt && printf 'i1 : tau := in file(\"cli_open.txt\").\\nrun 3 steps always o1[t]:tau = i1[t]:tau\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_open.txt; echo rc=$r"
+	"open Tau formula[^~]*rc=1" NO_FAIL_REGEX REQUIRES hostfs)
 
 # The first read of an input file takes its first row, and each step after it
 # has a row of its own: step 1 ignores i1, so row 1 is skipped with it.
@@ -172,13 +212,24 @@ add_raw_repl_test(cli-short_file_still_read_ends_the_run
 # library global the REPL's `get` reads back. One cap, one gc knob (decimal
 # value), and one of the pre-existing interpreter options now readable from
 # the REPL cover the three distinct code paths in main.cpp's apply block.
-add_repl_test(cli-max_fixpoint_steps_flag
-	"get max-fixpoint-steps" "max-fixpoint-steps: *9" NO_TRACE
-	FLAGS --max-fixpoint-steps 9)
+add_repl_test(cli-time_limit_flag
+	"get time-limit" "time-limit: *9" NO_TRACE
+	FLAGS --time-limit 9)
 
 # Without the flag the library's own default (or its TAU_* variable) applies.
-add_repl_test(cli-max_fixpoint_steps_default
-	"get max-fixpoint-steps" "max-fixpoint-steps: *500" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(cli-time_limit_default
+	"get time-limit" "time-limit: *0" NO_FAIL_REGEX NO_TRACE)
+# A TAU_ variable one edit away from the variable of an option is read by
+# nothing: tau names the variable it may stand for, and the option keeps its
+# value.
+add_repl_test(cli-misspelled_option_variable_warns "get time-limit"
+	"name=TAU_TIME_LIMI expected=TAU_TIME_LIMIT"
+	FAIL_REGEX "time-limit: *3[^0-9]|Error"
+	ENV TAU_TIME_LIMI=3 NO_TRACE)
+# A TAU_ variable far from the variable of every option gives no warning.
+add_repl_test(cli-other_tau_variable_is_quiet "get time-limit"
+	"time-limit: *[0-9]+" FAIL_REGEX "No option reads|Error"
+	ENV TAU_BUILD_JOBS=4 NO_TRACE)
 add_repl_test(cli-gc_growth_factor_flag
 	"get gc-growth-factor" "gc-growth-factor: *2.5" NO_TRACE
 	FLAGS --gc-growth-factor 2.5)
@@ -187,22 +238,43 @@ add_repl_test(cli-max_revision_alts_flag
 	"get max-revision-alts" "max-revision-alts: *4" NO_TRACE
 	FLAGS --max-revision-alts 4)
 
-# -K is --ba-component-factoring alone; the closed-regions timeout has no
-# short form.
+# -K is --ba-component-factoring alone: the help shows it once.
 add_raw_repl_test(cli-help_short_k_is_ba_component_factoring
-	"${TAU_RUN} --help"
-	"--ba-component-factoring\t-K" FAIL_REGEX "--ltl-closed-regions-timeout\t-K")
+	"${TAU_RUN} --help" "--ba-component-factoring\t-K\t")
+add_raw_repl_test(cli-help_short_k_once
+	"echo \"count=$(${TAU_RUN} --help | grep -c \"\t-K\t\")\""
+	"count=1\n" NO_FAIL_REGEX)
+# -T was the short form of the ltl-timeout, which is gone: no option has it,
+# and the command line refuses it.
+add_raw_repl_test(cli-help_no_short_t
+	"${TAU_RUN} --help" "--time-limit" FAIL_REGEX "\t-T\t")
+add_raw_repl_test(cli-short_t_is_unknown
+	"out=$(${TAU_RUN} -T 1 -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
+	"exit=[1-9][0-9]* .*Unknown option" NO_FAIL_REGEX)
 
 # --help lists the new options.
 add_raw_repl_test(cli-help_lists_limit_options
 	"${TAU_RUN} --help"
-	"max-fixpoint-steps" NO_FAIL_REGEX)
+	"time-limit" NO_FAIL_REGEX)
 
-# A flag search that reaches its cap gives no verdict (GitHub #191).
-add_raw_repl_test(cli-help_flag_search_giveup_is_no_verdict
-	"${TAU_RUN} --help"
-	"max-flag-search-steps[^\n]*a give-up reports an error, not a verdict"
-	FAIL_REGEX "reports unsatisfiable")
+# The temporal searches have no step cap of their own: the time and memory
+# limits bound them.
+# The command line refuses the removed options, long and short, and --help
+# lists neither.
+foreach(_test_option IN ITEMS
+	"cli-help_has_no_temporal_step_caps|--help"
+	"cli-max_fixpoint_steps_flag_is_unknown|--max-fixpoint-steps"
+	"cli-max_flag_search_steps_flag_is_unknown|--max-flag-search-steps"
+	"cli-short_fixpoint_flag_is_unknown|-f"
+	"cli-short_flag_search_flag_is_unknown|-F")
+	string(REPLACE "|" ";" _pair "${_test_option}")
+	list(GET _pair 0 _name)
+	list(GET _pair 1 _option)
+	add_test(NAME "test_repl-${_name}" COMMAND "${CMAKE_COMMAND}"
+		"-DTAU=${TAU_LAUNCHER}" "-DOPTION=${_option}"
+		-P "${CMAKE_CURRENT_LIST_DIR}/../check_temporal_cap_cli.cmake")
+	tau_repl_measure_case("test_repl-${_name}")
+endforeach()
 
 # --- every limit flag, long AND short form (2026-08-17 coverage plan) --------
 # Each row: testname|longflag|shortflag|value|get-option|expected-value.
@@ -216,8 +288,6 @@ set(TAU_CLI_LIMIT_ROWS
 	"block_max_splits|block-max-splits|p|512|block-max-splits|512"
 	"block_max_rounds|block-max-rounds|r|33|block-max-rounds|33"
 	"ba_decision_pins|ba-decision-pins|N|77|ba-decision-pins|77"
-	"max_fixpoint_steps|max-fixpoint-steps|f|9|max-fixpoint-steps|9"
-	"max_flag_search_steps|max-flag-search-steps|F|12|max-flag-search-steps|12"
 	"block_squeeze_cap|block-squeeze-cap|z|64|block-squeeze-cap|64"
 	"max_simplify_rounds|max-simplify-rounds|m|1000|max-simplify-rounds|1000"
 	"max_def_passes|max-def-passes|P|40|max-def-passes|40"
@@ -232,9 +302,8 @@ set(TAU_CLI_LIMIT_ROWS
 	"max_constant_size|max-constant-size|u|300|max-constant-size|300"
 	"tref_budget|tref-budget|y|4096|tref-budget|4096"
 	"tref_budget_soft|tref-budget-soft|C|50|tref-budget-soft|50"
-	"ltl_data_game_max_nodes|ltl-data-game-max-nodes||4096|ltl-data-game-max-nodes|4096"
-	"ltl_data_game_max_memo|ltl-data-game-max-memo||4096|ltl-data-game-max-memo|4096"
-	"ltl_data_game_max_combinations|ltl-data-game-max-combinations||77|ltl-data-game-max-combinations|77"
+	"time_limit|time-limit||30|time-limit|30"
+	"memory_limit|memory-limit||4096|memory-limit|4096"
 	"ltl_max_observations|ltl-max-observations||5|ltl-max-observations|5"
 	"ltl_data_fixpoint_rounds|ltl-data-fixpoint-rounds||5|ltl-data-fixpoint-rounds|5"
 	"ltl_self_check_steps|ltl-self-check-steps||5|ltl-self-check-steps|5"
@@ -352,7 +421,7 @@ add_repl_test(cli-no_charvar_prints_conjunction
 # make_cli drops ASCII 22 (Ctrl-V) from a line: "&\026&" reads as "&&"
 add_multiline_repl_test(cli-ctrl_v_is_dropped "%1[^:]*: F"
 	NO_FAIL_REGEX STDIN "sat x = 0 &\\026& x != 0\\nq\\n")
-# --ltl-guard-max-cubes lands in the global `get ltlguardmaxcubes` reads
+# --ltl-guard-max-cubes lands in the global `get ltl-guard-max-cubes` reads
 add_repl_test(cli-ltl_guard_max_cubes_flag "get ltl-guard-max-cubes"
 	"ltl-guard-max-cubes: *3" FLAGS --ltl-guard-max-cubes 3)
 # a spec file that does not parse is reported and the run ends
@@ -396,8 +465,13 @@ add_raw_repl_test(cli-color_false_env_in_repl
 
 # a second spec file is an error, not silently dropped
 add_raw_repl_test(cli-extra_spec_file_refused
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = 1).\\n' > $d/a.tau && cp $d/a.tau $d/b.tau && ${TAU_RUN} $d/a.tau $d/b.tau; r=$?; rm -rf $d; echo exit=$r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = 1).\\n' > \"$d/a.tau\" && cp \"$d/a.tau\" \"$d/b.tau\" && ${TAU_RUN} \"$d/a.tau\" \"$d/b.tau\"; r=$?; rm -rf \"$d\"; echo exit=$r"
 	"exactly one spec file is expected.*exit=1" NO_FAIL_REGEX REQUIRES hostfs)
+
+# --- -S / --severity -----------------------------------------------------------
+# warning is a word of -S as of `set severity`, and the REPL reads it back
+add_repl_test(cli-severity_warning_flag "get severity" "severity: *warning"
+	FLAGS -S warning NO_TRACE)
 
 # --- -e / --evaluate -----------------------------------------------------------
 # -e is the whole input: a command that ends too early is a syntax error like
@@ -430,3 +504,7 @@ add_raw_repl_test(cli-evaluate_after_double_dash_is_not_counted
 add_raw_repl_test(cli-evaluate_several_commands_in_one
 	"${TAU_RUN} -c false -e 'sat T. sat F'"
 	"%1: T.*%2: F")
+# The console keeps the indentation it was asked for.
+add_repl_test(cli-indenting_shows_on_the_console
+	"run 1 step o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau"
+	"o1\\[0\\] := always [(][\r\n]" FLAGS --indenting true)

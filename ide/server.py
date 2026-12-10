@@ -10,13 +10,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
-import uuid
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -24,7 +23,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.websockets import WebSocketState
 
 from ide.grammar import get_grammar, grammar_to_autocomplete, grammar_to_help_sections
@@ -34,6 +33,7 @@ from ide.llm import (PROVIDERS, nl_to_tau, provider_label, resolve_settings,
 IDE_DIR = Path(__file__).resolve().parent
 REPO_ROOT = IDE_DIR.parent
 STATIC_DIR = IDE_DIR / "static"
+DEMOS_DIR = REPO_ROOT / "demos"
 
 app = FastAPI(title="Tau-lang IDE")
 
@@ -84,11 +84,56 @@ class SameOriginMiddleware:
 
 app.add_middleware(SameOriginMiddleware)
 
+
+# A script running in the IDE origin passes the checks above, and the page
+# shows text from the editor and from LLM answers. The policy runs only the
+# scripts the server serves, never an inline script or handler, and lets no
+# other origin frame the page.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+])
+
+
+class ContentSecurityPolicyMiddleware:
+    """Send CONTENT_SECURITY_POLICY with every HTTP response."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_policy(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Content-Security-Policy"] = (
+                    CONTENT_SECURITY_POLICY)
+            await send(message)
+
+        await self.app(scope, receive, send_with_policy)
+
+
+app.add_middleware(ContentSecurityPolicyMiddleware)
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 
 _tau_binary: str | None = None
+
+# The options of every tau child, by their long names: the one-letter names
+# are the CLI's to change (src/cli_options.h). Plain text, and no timing
+# report, which tau writes on stderr after each command.
+TAU_OUTPUT_OPTIONS = ["--color", "false", "--benchmarks", "false"]
 
 
 # One-shot commands run as asyncio children so the event loop keeps serving
@@ -106,10 +151,15 @@ async def _run_tau(args: list[str], *, timeout: float) -> subprocess.CompletedPr
     timeout=timeout)``: returns a CompletedProcess and raises
     subprocess.TimeoutExpired, so the handlers keep their error mapping.
     The timeout covers only the child's run, not the wait for a slot.
+
+    The child reads no input: a run that asks for a console value, or for
+    Enter between steps, ends there instead of reading the terminal the
+    server was started from.
     """
     async with _tau_children:
         proc = await asyncio.create_subprocess_exec(
-            *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            *args, stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout)
         except BaseException as e:
@@ -137,32 +187,28 @@ async def _run_command(binary: str, cmd: str, body: dict[str, Any], *,
         raise ValueError(f"Unknown fragment: {fragment}")
     if fragment == "ctl_star":
         cmd = f"fragment ctl_star. {cmd}"
-    result = await _run_tau([binary, "-e", cmd, "-c", "false", "-B", "false", "-q"],
-                            timeout=timeout)
+    result = await _run_tau(
+        [binary, "--evaluate", cmd, *TAU_OUTPUT_OPTIONS, "--quit"], timeout=timeout)
     result.stdout = result.stdout.removeprefix("fragment: ctl_star\n\n")
     return result
+
+
+TAU_EXECUTABLE = "tau.exe" if os.name == "nt" else "tau"
 
 
 def find_tau_binary() -> str | None:
     """Locate the tau binary from build directory or PATH."""
     # ./dev release|debug|relwithdebinfo build into build-<Type>/, the CMake
-    # presets into build/<preset>/.
-    candidates = [
-        REPO_ROOT / "build-Release" / "tau",
-        REPO_ROOT / "build" / "release" / "tau",
-        REPO_ROOT / "build-RelWithDebInfo" / "tau",
-        REPO_ROOT / "build" / "relwithdebinfo" / "tau",
-        REPO_ROOT / "build-Debug" / "tau",
-        REPO_ROOT / "build" / "devel" / "tau",
-        REPO_ROOT / "build" / "debug" / "tau",
-    ]
-    for c in candidates:
+    # presets into build/<preset>/, the MSVC ones into build/<type>-msvc[-arm64].
+    for d in ("build-Release", "build/release", "build/release-msvc",
+              "build/release-msvc-arm64", "build-RelWithDebInfo",
+              "build/relwithdebinfo", "build-Debug", "build/devel",
+              "build/devel-msvc", "build/devel-msvc-arm64", "build/debug",
+              "build/debug-msvc", "build/debug-msvc-arm64"):
+        c = REPO_ROOT / d / TAU_EXECUTABLE
         if c.is_file() and os.access(c, os.X_OK):
             return str(c)
-    # try PATH
-    import shutil
-    found = shutil.which("tau")
-    return found
+    return shutil.which("tau")
 
 
 def get_tau_binary() -> str | None:
@@ -170,111 +216,6 @@ def get_tau_binary() -> str | None:
     if _tau_binary is None:
         _tau_binary = find_tau_binary()
     return _tau_binary
-
-
-# ---------------------------------------------------------------------------
-# REPL session manager
-# ---------------------------------------------------------------------------
-
-class ReplSession:
-    """Manages a persistent tau REPL subprocess."""
-
-    def __init__(self, session_id: str, binary: str):
-        self.session_id = session_id
-        self.binary = binary
-        self.process: subprocess.Popen | None = None
-        self._lock = asyncio.Lock()
-
-    async def start(self) -> bool:
-        if self.process and self.process.poll() is None:
-            return True
-        try:
-            self.process = subprocess.Popen(
-                [self.binary, "-c", "false", "-B", "false"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=0,
-            )
-            return True
-        except Exception:
-            return False
-
-    async def send_command(self, cmd: str, timeout: float = 30.0) -> str:
-        """Send a command to the REPL and collect output."""
-        if not self.process or self.process.poll() is not None:
-            if not await self.start():
-                return "ERROR: Could not start tau REPL"
-
-        async with self._lock:
-            sentinel = f"__IDE_SENTINEL_{uuid.uuid4().hex[:8]}__"
-            # Send the command followed by a sentinel echo trick
-            # We send the actual command, then a help command to generate
-            # known output we can detect
-            full_cmd = f"{cmd}\n"
-            try:
-                self.process.stdin.write(full_cmd)
-                self.process.stdin.flush()
-            except (BrokenPipeError, OSError):
-                return "ERROR: REPL process died"
-
-            # Read output with timeout
-            output_lines: list[str] = []
-            loop = asyncio.get_event_loop()
-
-            def _read_until_prompt():
-                lines = []
-                import select
-                while True:
-                    ready, _, _ = select.select(
-                        [self.process.stdout], [], [], 0.3
-                    )
-                    if ready:
-                        line = self.process.stdout.readline()
-                        if not line:
-                            break
-                        lines.append(line)
-                        # Detect prompt
-                        if "tau>" in line:
-                            break
-                    else:
-                        # Check if we've been waiting long enough
-                        if lines:
-                            break
-                return "".join(lines)
-
-            try:
-                result = await asyncio.wait_for(
-                    loop.run_in_executor(None, _read_until_prompt),
-                    timeout=timeout,
-                )
-                return result
-            except asyncio.TimeoutError:
-                return "".join(output_lines) + "\n[Timeout after {:.0f}s]".format(timeout)
-
-    async def stop(self):
-        if self.process and self.process.poll() is None:
-            try:
-                self.process.stdin.write("q.\n")
-                self.process.stdin.flush()
-                self.process.wait(timeout=3)
-            except Exception:
-                self.process.kill()
-
-
-_sessions: dict[str, ReplSession] = {}
-
-
-async def get_or_create_session(session_id: str | None = None) -> ReplSession:
-    binary = get_tau_binary()
-    if not binary:
-        raise RuntimeError("tau binary not found")
-    if session_id is None:
-        session_id = uuid.uuid4().hex[:12]
-    if session_id not in _sessions:
-        _sessions[session_id] = ReplSession(session_id, binary)
-    return _sessions[session_id]
 
 
 # ---------------------------------------------------------------------------
@@ -293,7 +234,6 @@ async def api_status():
     return JSONResponse({
         "tau_binary": binary,
         "tau_available": binary is not None,
-        "sessions": list(_sessions.keys()),
     })
 
 
@@ -342,25 +282,64 @@ async def api_grammar_tokens():
     })
 
 
+def _demo_files() -> dict[str, Path]:
+    """The demo scripts (DEMOS_DIR/*.tau), by file name: REPL scripts that
+    the editor steps through a line at a time with Ctrl+Enter."""
+    if not DEMOS_DIR.is_dir():
+        return {}
+    return {f.name: f for f in sorted(DEMOS_DIR.glob("*.tau")) if f.is_file()}
+
+
 @app.get("/api/examples")
 async def api_examples():
-    """List available example programs."""
-    examples: list[dict[str, str]] = []
-    # Check tests for .tau files or spec examples
-    test_dirs = [
-        REPO_ROOT / "tests",
-        REPO_ROOT / "tests" / "integration",
-    ]
-    for d in test_dirs:
-        if d.is_dir():
-            for f in sorted(d.iterdir()):
-                if f.suffix in (".tau", ".cpp") and "test_" in f.name:
-                    examples.append({
-                        "name": f.name,
-                        "path": str(f.relative_to(REPO_ROOT)),
-                        "type": "test",
-                    })
-    return JSONResponse({"examples": examples})
+    """List the demo scripts."""
+    return JSONResponse({"examples": [
+        {"name": name, "path": str(f.relative_to(REPO_ROOT))}
+        for name, f in _demo_files().items()]})
+
+
+@app.get("/api/examples/{name}")
+async def api_example(name: str):
+    """The text of the demo script @p name, one of those listed."""
+    f = _demo_files().get(name)
+    if f is None:
+        return JSONResponse({"error": f"No example named {name}"}, status_code=404)
+    return JSONResponse({"name": name, "content": f.read_text()})
+
+
+# The templates of the Explorer, each loaded into the editor as it is.
+TEMPLATES = [
+    {"name": "Empty Specification",
+     "content": "# Tau specification\n\n# Define I/O streams\ni1 := in console.\n"
+                "o1 := out console.\n\n# Specification\nalways o1[t] = i1[t].\n"},
+    {"name": "Safety Property",
+     "content": "# Safety property: output is never zero\ni1 := in console.\n"
+                "o1 := out console.\n\nalways o1[t] != 0.\n"},
+    {"name": "Liveness Property",
+     "content": "# Liveness: every request gets a response\ni1 := in console.\n"
+                "o1 := out console.\n\nalways (i1[t] = 1 -> sometimes o1[t] = 1).\n"},
+    {"name": "Boolean Formula",
+     "content": "# Boolean formula exploration\n"
+                "# Try: sat, valid, solve, dnf, cnf, nnf\n\n"
+                "sat ex x (x = {X}:sbf).\n"},
+    {"name": "Recurrence Relation",
+     "content": "# Define and use a recurrence relation\nf(x) := x | x'.\n"
+                "valid all y f(y) = 1.\n"},
+    {"name": "CTL* Fragment",
+     "content": "# CTL* operators (A, E, semantic negation)\n"
+                "# Eval, REPL and quick actions need CTL* selected in the top bar.\n\n"
+                "# Forall-paths eventually safe\n# A F (o1[t] = 1).\n"},
+    {"name": "Quantifier Elimination",
+     "content": "# Quantifier elimination example\nqelim ex x (x & y = x).\n"},
+    {"name": "Substitution",
+     "content": "# Substitution example\nsubst a = 0 && b = 0 [a / c | d].\n"},
+]
+
+
+@app.get("/api/templates")
+async def api_templates():
+    """The templates of the Explorer."""
+    return JSONResponse({"templates": TEMPLATES})
 
 
 @app.get("/api/help")
@@ -386,7 +365,6 @@ async def api_help_topic(topic: str):
 async def api_eval(body: dict[str, Any]):
     """Evaluate a single REPL command."""
     cmd = body.get("command", "").strip()
-    session_id = body.get("session_id")
     if not cmd:
         return JSONResponse({"error": "No command provided"}, status_code=400)
 
@@ -427,7 +405,8 @@ async def api_run(body: dict[str, Any]):
         tmp_path = f.name
 
     try:
-        result = await _run_tau([binary, tmp_path, "-q", "-c", "false", "-B", "false"], timeout=30)
+        result = await _run_tau([binary, tmp_path, "--quit", *TAU_OUTPUT_OPTIONS],
+                                timeout=30)
         return JSONResponse({
             "output": result.stdout,
             "error": result.stderr,
@@ -682,7 +661,6 @@ async def api_llm_assist(body: dict[str, Any]):
 async def ws_repl(ws: WebSocket):
     """Interactive REPL over WebSocket."""
     await ws.accept()
-    session_id = uuid.uuid4().hex[:12]
 
     binary = get_tau_binary()
     if not binary:
@@ -692,7 +670,7 @@ async def ws_repl(ws: WebSocket):
 
     # Start the REPL process
     process = await asyncio.create_subprocess_exec(
-        binary, "-c", "false", "-B", "false",
+        binary, *TAU_OUTPUT_OPTIONS,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
@@ -729,8 +707,13 @@ async def ws_repl(ws: WebSocket):
                         "data": "the REPL has ended, so the command was not "
                                 "run; the next command starts a new one"})
                     break
-            elif msg.get("type") == "interrupt":
-                process.send_signal(signal.SIGINT)
+            elif msg.get("type") == "interrupt" and process.returncode is None:
+                # tau ends on SIGINT, as on Ctrl+C in a terminal; a child on
+                # Windows takes no SIGINT, so it is terminated there
+                if os.name == "nt":
+                    process.terminate()
+                else:
+                    process.send_signal(signal.SIGINT)
             elif msg.get("type") == "close":
                 break
     except WebSocketDisconnect:
@@ -839,16 +822,20 @@ HELP_GETTING_STARTED = """
 ### Quick Start
 1. Type a formula in the editor and press **Ctrl+Enter** to evaluate
 2. Use the REPL panel for interactive exploration
-3. Click **Run** to execute a specification file
+3. Click **Run** to execute a specification file. Run gives a console input
+   no value, so the run stops at the first step that reads one; to type the
+   values, run the specification with `run` in the REPL panel
+4. Open a demo under **Examples** and step through it with **Ctrl+Enter**,
+   one line at a time
 
 ### Your First Formula
-```
+```tau
 # Check if a formula is satisfiable
-sat ex x x = {0}.
+sat ex x x = 0.
 ```
 
 ### Your First Specification
-```
+```tau
 # Define inputs and outputs
 i1 := in console.
 o1 := out console.
@@ -1092,26 +1079,32 @@ Tau operates over several Boolean Algebra types:
 ### Built-in Types
 | Type | Description |
 |------|-------------|
-| `bv` | Bitvectors — finite Boolean algebra |
+| `bv[N]` | Bitvectors of N bits — finite Boolean algebra |
 | `sbf` | Symbolic Boolean Functions |
 | `qlt` | Dense linear orders over rationals (Q, <) |
 | `qint` | Rational intervals |
+| `hsb` | Half-open polyhedra in R^d |
 | `nlang` | Natural language Boolean Algebra (LLM oracle) |
 | `:tau` | Self-referential Tau type |
 
+A term with no type annotation, and no typed term to take one from, is of
+type `tau`. `0` and `1` are the bottom and top of every type. A constant in
+braces is read in the type its annotation names (`{X}:sbf`, `{1/2}:qlt`,
+`{5}:bv[8]`), else in that of the typed terms around it.
+
 ### Type Annotations
 Variables and constants can be annotated with types:
-```
-x : bv          # x is a bitvector variable
-{01} : bv       # bitvector constant 01
-1 : qlt         # top element in qlt
-0 : bv          # bottom element in bv
+```tau
+x : bv[8].      # an 8-bit bitvector variable
+{5} : bv[8].    # the 8-bit bitvector constant 5
+1 : qlt.        # the top element of qlt
+0 : sbf.        # the bottom element of sbf
 ```
 
 ### I/O Stream Types
-```
-i1 : bv  := in console.    # input stream of bitvectors
-o1 : qlt := out console.   # output stream of rationals
+```tau
+i1 : bv[8] := in console.   # input stream of 8-bit bitvectors
+o1 : qlt := out console.    # output stream of rationals
 ```
 """
 
@@ -1119,13 +1112,13 @@ HELP_EXAMPLES = """
 ## Examples
 
 ### Basic Boolean Formula
-```
+```tau
 # Check satisfiability of a boolean formula
-sat ex x (x = {01}).
+sat ex x (x = {X}:sbf).
 ```
 
 ### Simple Specification
-```
+```tau
 # Echo spec: output always equals input
 i1 := in console.
 o1 := out console.
@@ -1133,7 +1126,7 @@ always o1[t] = i1[t].
 ```
 
 ### Safety Property
-```
+```tau
 # Output is never all-zeros
 i1 := in console.
 o1 := out console.
@@ -1141,7 +1134,7 @@ always o1[t] != 0.
 ```
 
 ### Liveness Property
-```
+```tau
 # Every request is eventually followed by a response
 i1 := in console.
 o1 := out console.
@@ -1149,40 +1142,40 @@ always (i1[t] = 1 -> sometimes o1[t] = 1).
 ```
 
 ### Recurrence Relations
-```
+```tau
 # Define a function
 f(x) := x | x'.
-# Use it
-sat f({01}) = 1.
+# Use it: f is 1 on every argument
+valid all y f(y) = 1.
 ```
 
 ### Normal Form Conversions
-```
+```tau
 # Convert to DNF
-dnf ex x (x = {01} && x != 0).
+dnf (a = 0 || b = 0) && c = 0.
 
 # Convert to NNF
-nnf !(a && b -> c).
+nnf !(a = 0 && b = 0 -> c = 0).
 ```
 
 ### CTL* (requires fragment switch)
-```
+```tau
 fragment ctl_star.
 # For all paths, eventually safe
 A F (o1[t] = 1).
-# There exists a path where we reach goal
-E F (goal[t] = 1).
+# There exists a path where o2 reaches 1
+E F (o2[t] = 1).
 ```
 
 ### Quantifier Elimination
-```
+```tau
 qelim ex x (x & y = x).
 ```
 
 ### Substitution
-```
-# Substitute variable
-subst (a && b) [a / (c || d)].
+```tau
+# Substitute c | d for a
+subst a = 0 && b = 0 [a / c | d].
 ```
 """
 
@@ -1203,7 +1196,7 @@ The default fragment. Supports standard LTL temporal operators:
 - `T` — triggered (past)
 
 Switch to LTL:
-```
+```tau
 fragment ltl.
 ```
 
@@ -1214,7 +1207,7 @@ Extends LTL with branching-time operators:
 - `- phi` — semantic negation (no winning strategy satisfying phi)
 
 Switch to CTL*:
-```
+```tau
 fragment ctl_star.
 ```
 
@@ -1305,35 +1298,33 @@ HELP_KEYBOARD = """
 ### Editor
 | Shortcut | Action |
 |----------|--------|
-| `Ctrl+Enter` | Evaluate current line/selection |
+| `Ctrl+Enter` | Evaluate current line/selection in the REPL |
 | `Shift+Enter` | Run entire program |
-| `Ctrl+S` | Save file |
-| `Ctrl+Z` | Undo |
-| `Ctrl+Shift+Z` | Redo |
+| `Ctrl+N` | New file |
+| `Ctrl+O` | Open file |
+| `Ctrl+S` | Save (download) file |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / redo typing (the browser's) |
 | `Ctrl+/` | Toggle comment |
-| `Ctrl+D` | Duplicate line |
-| `Ctrl+Space` | Trigger autocomplete |
-| `Tab` | Indent |
-| `Shift+Tab` | Unindent |
-| `Ctrl+F` | Find |
-| `Ctrl+H` | Find and replace |
+| `Ctrl+Space` | Show completions |
+| `Tab` | Indent (four spaces) |
+| `Shift+Tab` | Unindent the selected lines |
+| `Ctrl+Shift+V` | Visualize the selection or the file |
 
 ### REPL
 | Shortcut | Action |
 |----------|--------|
 | `Enter` | Submit command |
 | `Up/Down` | Navigate command history |
-| `Ctrl+C` | Interrupt current command |
+| `Ctrl+C` | Stop the running command: the REPL ends, as in a terminal, and the next command starts a new one |
 | `Ctrl+L` | Clear REPL output |
 
 ### Navigation
 | Shortcut | Action |
 |----------|--------|
-| `Ctrl+P` | Quick file open |
 | `Ctrl+G` | Go to line |
 | `Ctrl+Shift+P` | Command palette |
 | `F1` | Open help panel |
-| `Escape` | Close panels/dialogs |
+| `Escape` | Close the command palette or the API key dialog |
 """
 
 

@@ -85,6 +85,18 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// Whether @p x is unsatisfiable; an error when the decision fails.
 	static result<bool> is_zero(const ba_t& x) { return x.is_zero(); }
 
+	/// The condition on the uninterpreted constants under which @p x is
+	/// empty, nullopt when it reads none (tau_zero_condition).
+	static result<std::optional<tref>> zero_condition(const ba_t& x) {
+		return tau_zero_condition<BaseBAs...>(x);
+	}
+
+	/// The condition on the uninterpreted constants under which @p x is 1,
+	/// when it is 0 or 1 for every value of them (tau_one_condition).
+	static result<std::optional<tref>> one_condition(const ba_t& x) {
+		return tau_one_condition<BaseBAs...>(x);
+	}
+
 	/// Whether the spec embedded in @p x is closed (is_tau_closed).
 	static result<bool> is_closed(const ba_t& x) { return is_tau_closed<BaseBAs...>(x); }
 

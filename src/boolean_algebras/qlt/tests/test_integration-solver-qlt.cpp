@@ -8,10 +8,8 @@
 #include "test_integration-solver_helper.h"
 
 
-// A qlt variable is a point and a qlt constant a set of points: `c & x = 0`
-// says that x lies outside c, `c & x != 0` that it lies in c. solve answers
-// with one point per variable, and no solution when no points satisfy the
-// system.
+// A qlt variable and a qlt constant are points. solve answers with one point
+// per variable, and no solution when no points satisfy the system.
 TEST_SUITE("points") {
 
 	bool test_solve(const std::string& system) {
@@ -45,80 +43,68 @@ TEST_SUITE("points") {
 		return out;
 	}
 
-	TEST_CASE("one var: {(0, 1)}:qlt x = 0.") {
-		CHECK( test_solve("{(0, 1)}:qlt x = 0.") );
-		CHECK( points("{(0, 1)}:qlt x = 0.")
-			== std::map<std::string, std::string>{ { "x", "0" } } );
+	// A qlt variable and a qlt constant are points; the systems of the
+	// earlier set language are written with comparisons.
+	TEST_CASE("one var outside (0, 1)") {
+		const char* sys = "x:qlt <= {0}:qlt || x >= {1}:qlt.";
+		CHECK( test_solve(sys) );
+		CHECK( points(sys).size() == 1 );
 	}
 
-	TEST_CASE("two vars: {(0, 1)}:qlt x | {[1, 2)}:qlt y = 0.") {
-		CHECK( test_solve("{(0, 1)}:qlt x | {[1, 2)}:qlt y = 0.") );
+	TEST_CASE("two vars outside two intervals") {
+		CHECK( test_solve("(x:qlt <= {0}:qlt || x >= {1}:qlt) && "
+			"(y:qlt < {1}:qlt || y >= {2}:qlt).") );
 	}
 
-	TEST_CASE("complement: {(0, 1)}:qlt x | {(0, 1)}:qlt' y = 0.") {
-		CHECK( test_solve("{(0, 1)}:qlt x | {(0, 1)}:qlt' y = 0.") );
-		CHECK( points("{(0, 1)}:qlt x | {(0, 1)}:qlt' y = 0.")
-			== std::map<std::string, std::string>{
-				{ "x", "0" }, { "y", "1/2" } } );
+	TEST_CASE("one var outside, one inside (0, 1)") {
+		const char* sys = "(x:qlt <= {0}:qlt || x >= {1}:qlt) && "
+			"{0}:qlt < y:qlt && y < {1}:qlt.";
+		CHECK( test_solve(sys) );
+		CHECK( points(sys)["y"] == "1/2" );
 	}
 
 	// x would lie in (0, 1) and outside it.
-	TEST_CASE("{(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0.") {
-		CHECK( test_no_solution("{(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0.") );
+	TEST_CASE("inside and outside (0, 1)") {
+		CHECK( test_no_solution("{0}:qlt < x:qlt && x < {1}:qlt && "
+			"(x <= {0}:qlt || x >= {1}:qlt).") );
 	}
 
-	TEST_CASE("{(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0.") {
-		CHECK( test_solve("{(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0.") );
-		CHECK( points("{(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0.")
-			== std::map<std::string, std::string>{
-				{ "x", "1/2" }, { "y", "1" } } );
+	TEST_CASE("two vars in two intervals") {
+		const char* sys = "{0}:qlt < x:qlt && x < {1}:qlt && "
+			"{1}:qlt <= y:qlt && y < {2}:qlt.";
+		CHECK( test_solve(sys) );
+		CHECK( points(sys).size() == 2 );
 	}
 
 	TEST_CASE("x : qlt != {0}:qlt && x : qlt != {1}:qlt.") {
 		CHECK( test_solve("x : qlt != {0}:qlt && x : qlt != {1}:qlt.") );
 	}
 
-	TEST_CASE("{(0, 1)}:qlt x = 0 && {(0, 1)}:qlt' x != 0.") {
-		CHECK( test_solve("{(0, 1)}:qlt x = 0 && {(0, 1)}:qlt' x != 0.") );
+	TEST_CASE("equal points: x = y && x != y has no solution") {
+		CHECK( test_no_solution("x : qlt = y : qlt && x != y.") );
+		CHECK( test_solve("x : qlt = y : qlt && y : qlt > {2}:qlt.") );
 	}
 
-	TEST_CASE("{(0, 1)}:qlt x | {(0, 1)}:qlt y = 0 && {[1, 2)}:qlt y != 0.") {
-		CHECK( test_solve(
-			"{(0, 1)}:qlt x | {(0, 1)}:qlt y = 0 && {[1, 2)}:qlt y != 0.") );
-	}
-
-	// For points x & y' = 0 says x = y, so x & y' | x' & y, the symmetric
-	// difference of {x} and {y}, is 0: no proper inclusion exists.
-	TEST_CASE("x : qlt & y' = 0 is x = y") {
-		CHECK( test_no_solution("x : qlt & (y : qlt)' = 0 && "
-			"x : qlt & (y : qlt)' | (x : qlt)' & y : qlt != 0.") );
-		CHECK( test_solve("x : qlt & (y : qlt)' = 0 && y : qlt > {2}:qlt.") );
-	}
-
-	// No point is the empty set, the whole order or an interval.
-	TEST_CASE("x : qlt = c needs c to be one point") {
-		CHECK( points("x : qlt != 0 && x : qlt' != 0.")
-			== std::map<std::string, std::string>{ { "x", "0" } } );
-		CHECK( test_no_solution("x : qlt = {[0, 1]}:qlt.") );
+	TEST_CASE("x : qlt equals one point") {
+		CHECK( test_no_solution("x : qlt = {0}:qlt && x = {1}:qlt.") );
 		CHECK( points("x : qlt = {1/2}:qlt.")
 			== std::map<std::string, std::string>{ { "x", "1/2" } } );
 	}
 
-	// x is 3 and the interval [2, 4] holds other points.
-	TEST_CASE("membership against a point and an interval") {
-		CHECK( test_no_solution("{3}:qlt & x : qlt != 0 && "
-			"{[2, 4]}:qlt & x : qlt' = 0.") );
-		CHECK( points("{3}:qlt & x : qlt != 0 && {[2, 4]}:qlt & x : qlt' != 0.")
+	// x is 3, and [2, 4] holds a point other than x.
+	TEST_CASE("a point and a quantified point of an interval") {
+		CHECK( test_no_solution("x : qlt = {3}:qlt && all z:qlt "
+			"(({2}:qlt <= z && z <= {4}:qlt) -> z = x).") );
+		CHECK( points("x : qlt = {3}:qlt && ex z:qlt "
+			"({2}:qlt <= z && z <= {4}:qlt && z != x).")
 			== std::map<std::string, std::string>{ { "x", "3" } } );
 	}
 
-	TEST_CASE("order and membership between two variables") {
-		CHECK( points("x : qlt < y : qlt && {[0, 1]}:qlt & y : qlt != 0 "
-			"&& x : qlt != {0}:qlt.")
-			== std::map<std::string, std::string>{
-				{ "x", "-1" }, { "y", "0" } } );
-		CHECK( test_no_solution("x : qlt > y : qlt && {[0, 1]}:qlt & x : qlt != 0 "
-			"&& {[2, 3]}:qlt & y : qlt != 0.") );
+	TEST_CASE("order and bounds between two variables") {
+		CHECK( test_solve("x : qlt < y : qlt && {0}:qlt <= y && y <= {1}:qlt "
+			"&& x : qlt != {0}:qlt.") );
+		CHECK( test_no_solution("x : qlt > y : qlt && {0}:qlt <= x && "
+			"x <= {1}:qlt && {2}:qlt <= y && y <= {3}:qlt.") );
 	}
 }
 
@@ -146,25 +132,238 @@ TEST_SUITE("solve") {
 		return ::test_no_extreme_max(system, type);
 	}
 
-	// The typed 0 and 1 are the ends of the order, not points: a variable
-	// never equals either, so these systems constrain nothing and every mode
-	// solves them.
+	// A bare 0 or 1 is the rational: excluding it leaves other points, so
+	// the system is solved, and since Q has no least or greatest point
+	// --min and --max say that no extreme exists.
 	TEST_CASE("x : qlt != 0") {
 		const char* system = "x : qlt != 0.";
 		CHECK( test_solve(system) );
-		CHECK( test_solve_min(system) );
-		CHECK( test_solve_max(system) );
+		CHECK( test_no_extreme_min(system) );
+		CHECK( test_no_extreme_max(system) );
 	}
 
 	TEST_CASE("x : qlt != 0 && x : qlt != 1") {
 		const char* system = "x : qlt != 0 && x : qlt != 1.";
 		CHECK( test_solve(system) );
-		CHECK( test_solve_min(system) );
-		CHECK( test_solve_max(system) );
+		CHECK( test_no_extreme_min(system) );
+		CHECK( test_no_extreme_max(system) );
 	}
 
-	TEST_CASE("{(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0") {
-		const char* system = "{(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0.";
+	using model = std::map<std::string, std::string>;
+
+	// What solve answers for system in mode: the model, each value of the
+	// type qlt spelled as its point (a rational or a name) and any other
+	// as it prints; or, without a model, the text of the first error
+	// under the key "error".
+	model answer(const std::string& system, solver_mode mode,
+		const trefs& asked = {})
+	{
+		tref form = get_nso_rr<node_t>(tau::get(system).value_or(nullptr))
+			.value().main->get();
+		solver_options options = {
+			.splitter_one = node_t::ba::splitter_one(qlt_type<node_t>()),
+			.mode = mode
+		};
+		options.asked_points = asked;
+		model out;
+		auto s = solve<node_t>(form, options);
+		if (!s.has_value()) {
+			for (const auto& n : s.report().nodes())
+				if (diag::is_error(n.tag)) {
+					out["error"] = std::string(s.report().str(n.key));
+					break;
+				}
+			return out;
+		}
+		for (const auto& [var, value] : s.value()) {
+			const auto& c = tau::get(value)[0];
+			std::string text = tau::get(value).to_str();
+			if (c.is_ba_constant())
+				if (const auto v = c.get_ba_constant();
+					std::holds_alternative<qlt>(v))
+				{
+					const qlt& q = std::get<qlt>(v);
+					REQUIRE( q.pieces.size() == 1 );
+					REQUIRE( q.pieces[0].lo.val == q.pieces[0].hi.val );
+					text = q.pieces[0].lo.val.to_string();
+				}
+			out[tau::get(var).to_str()] = text;
+		}
+		return out;
+	}
+	bool refused_with(const model& m, std::string_view start) {
+		auto it = m.find("error");
+		return m.size() == 1 && it != m.end()
+			&& std::string_view(it->second).starts_with(start);
+	}
+
+	// A closed bound is attained, an open one or none is not. The extreme
+	// is matched as a value: any solution satisfies the system, 2 as well
+	// as 7/4. (Control: 47fbb88fc gives these values; 54291fffe gave 2.)
+	TEST_CASE("extremes of one qlt variable") {
+		CHECK( answer("{7/4}:qlt <= x:qlt.", solver_mode::minimum)
+			== model{ { "x", "7/4" } } );
+		CHECK( test_no_extreme_max("{7/4}:qlt <= x:qlt.") );
+		CHECK( test_no_extreme_min("{1/3}:qlt < x:qlt && x < {2/3}:qlt.") );
+		CHECK( test_no_extreme_min("x:qlt < {0}:qlt || x = {2}:qlt.") );
+		CHECK( answer("x:qlt < {0}:qlt || x = {2}:qlt.",
+			solver_mode::maximum) == model{ { "x", "2" } } );
+	}
+
+	// "No extreme" is that answer and no other: an UNKNOWN carries the
+	// same code and is none (the helper took any solver error).
+	TEST_CASE("an UNKNOWN is not the answer that no extreme exists") {
+		const char* system = "x:qlt < {a}:qlt && x < {b}:qlt && "
+			"x < {c}:qlt.";
+		CHECK( refused_with(answer(system, solver_mode::minimum),
+			"UNKNOWN: a qlt decision ranges over at most 2 named points") );
+		CHECK_FALSE( test_no_extreme_min(system) );
+		CHECK_FALSE( test_no_extreme_max(system) );
+	}
+
+	// The qlt variables named in @p names, in that order (the order of
+	// their first appearance, as the REPL and the string API ask).
+	trefs in_order(std::initializer_list<const char*> names) {
+		trefs out;
+		for (const char* nm : names) {
+			auto fm = tau::get(std::string(nm) + ":qlt < {0}:qlt",
+				parse_wff());
+			REQUIRE( fm.has_value() );
+			tref v = tau::get(fm.value()).find_top(
+				is<node_t, tau::variable>);
+			REQUIRE( v != nullptr );
+			out.push_back(v);
+		}
+		return out;
+	}
+
+	// --min and --max of several qlt variables are lexicographic, in the
+	// order of the variables asked for (the REPL and the string API ask in
+	// the order of first appearance), then in the order of the formula.
+	// Componentwise there is no extreme here, and an UNKNOWN was answered.
+	TEST_CASE("extremes of several qlt variables are lexicographic") {
+		const char* system = "(x:qlt = {0}:qlt && y:qlt = {1}:qlt) || "
+			"(x = {1}:qlt && y = {0}:qlt).";
+		const trefs xy = in_order({ "x", "y" });
+		const trefs yx = in_order({ "y", "x" });
+		REQUIRE( xy.size() == 2 );
+		REQUIRE( yx.size() == 2 );
+		CHECK( answer(system, solver_mode::minimum, xy)
+			== model{ { "x", "0" }, { "y", "1" } } );
+		CHECK( answer(system, solver_mode::maximum, xy)
+			== model{ { "x", "1" }, { "y", "0" } } );
+		CHECK( answer(system, solver_mode::minimum, yx)
+			== model{ { "x", "1" }, { "y", "0" } } );
+		CHECK( answer(system, solver_mode::maximum, yx)
+			== model{ { "x", "0" }, { "y", "1" } } );
+	}
+	// Each variable bounded, and still no lexicographic extreme: the first
+	// one has an open bound, or the second once the first is at its extreme.
+	TEST_CASE("a lexicographic extreme can be missing though every variable is bounded") {
+		const trefs xy = in_order({ "x", "y" });
+		CHECK( refused_with(answer("{0}:qlt < x:qlt && x <= {1}:qlt && "
+			"{0}:qlt <= y:qlt && y <= {1}:qlt.", solver_mode::minimum, xy),
+			std::string(idni::tau_lang::messages::no_minimum_found)
+			+ ": the solutions have no least point in the order x, y "
+			"(the order of first appearance): x has no least value") );
+		CHECK( refused_with(answer("x:qlt <= {1}:qlt && {0}:qlt <= y:qlt "
+			"&& y < x.", solver_mode::maximum, xy),
+			std::string(idni::tau_lang::messages::no_maximum_found)
+			+ ": the solutions have no greatest point in the order x, y "
+			"(the order of first appearance): y has no greatest value "
+			"once x is greatest") );
+		// y first: y is at most 1 and x below it has no greatest value
+		const trefs yx = in_order({ "y", "x" });
+		CHECK( refused_with(answer("x:qlt <= {1}:qlt && {0}:qlt <= y:qlt "
+			"&& y < x.", solver_mode::maximum, yx),
+			std::string(idni::tau_lang::messages::no_maximum_found)
+			+ ": the solutions have no greatest point in the order y, x "
+			"(the order of first appearance): y has no greatest value") );
+	}
+
+	// A named point is a rational whose value is not known: the answer
+	// that holds for every value of the names is given (these answered
+	// UNKNOWN), and one that changes with them says that it does.
+	TEST_CASE("extremes that hold wherever a named point lies") {
+		CHECK( test_no_extreme_min("x:qlt < {c}:qlt && y:qlt = {0}:qlt.") );
+		CHECK( test_no_extreme_min("x:qlt < {c}:qlt && y:qlt = {0}:qlt "
+			"&& z:qlt = {0}:qlt.") );
+		CHECK( test_no_extreme_max("{c}:qlt < x:qlt.") );
+		CHECK( answer("{c}:qlt <= x:qlt.", solver_mode::minimum)
+			== model{ { "x", "c" } } );
+		CHECK( answer("{c}:qlt <= x:qlt && x <= {c}:qlt && y:qlt = {3}:qlt.",
+			solver_mode::maximum) == model{ { "x", "c" }, { "y", "3" } } );
+	}
+	TEST_CASE("an extreme that changes with a named point is unknown") {
+		const char* system = "{c}:qlt <= x:qlt && {2}:qlt <= x.";
+		CHECK( refused_with(answer(system, solver_mode::minimum),
+			"UNKNOWN: the answer depends on where the named points lie") );
+		CHECK_FALSE( test_no_extreme_min(system) );
+		// the other end does not depend on c: nothing above
+		CHECK( test_no_extreme_max(system) );
+	}
+	TEST_CASE("more named points than the cap name the option") {
+		CHECK( refused_with(answer("x:qlt < {a}:qlt && x < {b}:qlt && "
+			"x < {c}:qlt.", solver_mode::minimum),
+			"UNKNOWN: a qlt decision ranges over at most 2 named points "
+			"(qlt-cells-max-params) and this one has 3; try "
+			"--qlt-cells-max-params 3") );
+	}
+
+	// Beside a variable of another type the points keep their extreme:
+	// one conjunction is answered type by type (the witness solver gave 1,
+	// a model of no minimum, and -1), alternatives are UNKNOWN.
+	TEST_CASE("extremes of points beside a variable of another type") {
+		const model low = answer("x:qlt >= {0}:qlt && b:sbf = 0.",
+			solver_mode::minimum);
+		CHECK( low.size() == 2 );
+		CHECK( low.contains("b") );
+		CHECK( (low.contains("x") && low.at("x") == "0") );
+		const model high = answer("x:qlt <= {0}:qlt && b:sbf = 0.",
+			solver_mode::maximum);
+		CHECK( (high.contains("x") && high.at("x") == "0") );
+		CHECK( test_no_extreme_min("x:qlt > {0}:qlt && b:sbf = 0.") );
+		CHECK( refused_with(answer("(x:qlt >= {0}:qlt && b:sbf = 0) || "
+			"(x >= {1}:qlt && b = 1).", solver_mode::minimum),
+			"UNKNOWN: --min and --max of a formula with variables of "
+			"the type :qlt and of another type") );
+		// no solution of the other type is no solution
+		CHECK( refused_with(answer("x:qlt > {0}:qlt && b:sbf = c:sbf && "
+			"b != c.", solver_mode::minimum),
+			std::string(idni::tau_lang::messages::no_solution_found)) );
+	}
+
+	// A variable of the type qlt that was asked for and is no longer in
+	// the formula is bounded by nothing: no extreme, unless there is no
+	// solution at all; a general solution does not ask.
+	TEST_CASE("a qlt variable that nothing bounds has no extreme") {
+		auto with_x = tau::get("x:qlt < {0}:qlt", parse_wff());
+		REQUIRE( with_x.has_value() );
+		tref x = tau::get(with_x.value()).find_top(
+			is<node_t, tau::variable>);
+		REQUIRE( x != nullptr );
+		const trefs asked{ x };
+		CHECK( refused_with(answer("y:qlt = {0}:qlt.",
+			solver_mode::minimum, asked), std::string(
+				idni::tau_lang::messages::no_minimum_found)
+			+ ": nothing bounds the variable") );
+		CHECK( refused_with(answer("y:qlt = {0}:qlt.",
+			solver_mode::maximum, asked), std::string(
+				idni::tau_lang::messages::no_maximum_found)
+			+ ": nothing bounds the variable") );
+		CHECK( answer("y:qlt = {0}:qlt.", solver_mode::general, asked)
+			== model{ { "y", "0" } } );
+		CHECK( refused_with(answer("y:qlt = {0}:qlt && y = {1}:qlt.",
+			solver_mode::minimum, asked),
+			std::string(idni::tau_lang::messages::no_solution_found)) );
+		// a variable still in the formula is not missing
+		CHECK( answer("{0}:qlt <= x:qlt.", solver_mode::minimum, asked)
+			== model{ { "x", "0" } } );
+	}
+
+	TEST_CASE("x in (0, 1) and y in [1, 2)") {
+		const char* system = "{0}:qlt < x:qlt && x < {1}:qlt && "
+			"{1}:qlt <= y:qlt && y < {2}:qlt.";
 		CHECK( test_solve(system) );
 	}
 
@@ -408,30 +607,21 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 		CHECK( !dlo({ eq, atom("x : qlt != y : qlt.") }).has_value() );
 	}
 
-	TEST_CASE("atoms against the typed 0 / 1 are decided for every point") {
-		// Construction folds `x <= 1`, `0 <= x`, `x > 1`, `x < 0`,
-		// `x != 1` and `x = 1` to T / F, so the non-strict and violated
-		// forms are reached through negations, which it keeps.
-		CHECK( tau::get(tau::build_bf_neq(x(), q1())).equals_T() );
-		CHECK( tau::get(tau::build_bf_eq(x(), q1())).equals_F() );
-		// holding ones add no constraint
+	// A typed 0 or 1 built inside is the rational 0 or 1, as a bare 0 or 1
+	// written in a qlt term is: no hook folds a comparison with it.
+	TEST_CASE("atoms against the typed 0 / 1 read them as rationals") {
+		CHECK_FALSE( tau::get(tau::build_bf_neq(x(), q1())).equals_T() );
+		CHECK_FALSE( tau::get(tau::build_bf_eq(x(), q1())).equals_F() );
 		CHECK( solved_and_satisfied({ tau::build_bf_lt(x(), q1()),
-			atom("x : qlt > {5}:qlt.") }) );
-		CHECK( solved_and_satisfied({ tau::build_bf_lt(q0(), x()) }) );
-		CHECK( solved_and_satisfied({ tau::build_bf_nlteq(x(), q0()) }) );
-		CHECK( solved_and_satisfied({ tau::build_bf_ngteq(x(), q1()) }) );
-		CHECK( solved_and_satisfied({ neg(tau::build_bf_lteq(q1(), x())) }) );
-		// violated ones decline: the value would be the typed end itself
-		CHECK( !dlo({ tau::build_bf_nlt(x(), q1()) }).has_value() );
-		CHECK( !dlo({ tau::build_bf_nlt(q0(), x()) }).has_value() );
-		CHECK( !dlo({ neg(tau::build_bf_lt(x(), q1())) }).has_value() );
+			atom("x : qlt < {1/2}:qlt.") }) );
+		CHECK( solved_and_satisfied({ tau::build_bf_lt(q0(), x()),
+			tau::build_bf_lt(x(), q1()) }) );
+		CHECK( !dlo({ tau::build_bf_lt(x(), q0()),
+			tau::build_bf_lt(q1(), x()) }).has_value() );
 	}
 
-	TEST_CASE("constants other than finite singletons decline") {
-		CHECK( !dlo({ atom("x : qlt < {(0, 1)}:qlt.") }).has_value() );
-		CHECK( !dlo({ atom("x : qlt < {(0, 1) | (2, 3)}:qlt.") })
-			.has_value() );
-		// a named endpoint is a singleton, but not a finite one
+	TEST_CASE("a named point declines") {
+		// a named point is one point, but not a known one
 		CHECK( !dlo({ atom("x : qlt < {a}:qlt.") }).has_value() );
 	}
 
@@ -444,7 +634,7 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 	TEST_CASE("the capability solves what the ordering solver declines") {
 		inequality_system<node_t> sys;
 		sys.insert(atom("x : qlt < y : qlt || y : qlt < x : qlt."));
-		sys.insert(atom("{[0, 1]}:qlt & x : qlt != 0."));
+		sys.insert(atom("{0}:qlt <= x : qlt && x : qlt <= {1}:qlt."));
 		solver_options options = {
 			.splitter_one = node_t::ba::splitter_one(qlt_type<node_t>()),
 			.mode = solver_mode::general,
@@ -457,14 +647,14 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 			CHECK( check_solution<node_t>(a, *sol.value()) );
 		// no points satisfy it: a value, nullopt
 		inequality_system<node_t> unsat;
-		unsat.insert(atom("{3}:qlt & x : qlt != 0."));
-		unsat.insert(atom("{5}:qlt & x : qlt != 0."));
+		unsat.insert(atom("x : qlt = {3}:qlt || x : qlt = {4}:qlt."));
+		unsat.insert(atom("x : qlt = {5}:qlt || x : qlt = {6}:qlt."));
 		auto none = qlt_omcat_solve_inequality_system<node_t>(unsat, options);
 		REQUIRE( none.has_value() );
 		CHECK( !none.value().has_value() );
-		// a compound side of an order atom is the set it denotes
+		// a disjunction of order atoms
 		inequality_system<node_t> compound;
-		compound.insert(atom("(x : qlt & {3}:qlt) < {1}:qlt."));
+		compound.insert(atom("x : qlt < {1}:qlt || x : qlt > {5}:qlt."));
 		auto c = qlt_omcat_solve_inequality_system<node_t>(compound, options);
 		REQUIRE( c.has_value() );
 		REQUIRE( c.value().has_value() );
@@ -481,6 +671,40 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 			sol.value()) );
 	}
 #endif
+}
+
+// A variable of qlt is a point, which only qlt's own point solver gives. That
+// solver checks its model itself, so a model failing an atom of the system is
+// a defect of the solver: an internal error, not a system it cannot decide.
+TEST_SUITE("point solver contract") {
+
+	tref atom(const char* src) {
+		return get_nso_rr<node_t>(tau::get(src).value_or(nullptr))
+			.value().main->get();
+	}
+
+	TEST_CASE("every BA whose variables are points has a point solver") {
+		static_assert(ba_has_omcat_solve_inequality_system<node_t, qlt>);
+		CHECK( pack_type_is_non_aba_omcat<node_t>(
+			ba_types<node_t>::id(qlt_type<node_t>())) );
+	}
+
+	TEST_CASE("a model that fails an atom is an internal error") {
+		const size_t type_id = ba_types<node_t>::id(qlt_type<node_t>());
+		tref gt = atom("x : qlt > {1}:qlt.");
+		tref x = tau::get(gt)[0].first();
+		inequality_system<node_t> sys;
+		sys.insert(gt);
+		solution<node_t> wrong;
+		wrong[x] = qlt_point_constant<node_t>(qlt_rational(0, 1), type_id);
+		auto r = check_point_model<node_t>(sys, wrong);
+		REQUIRE_FALSE( r.has_value() );
+		CHECK( report_has_code(r.report(), code::internal_error) );
+		CHECK_FALSE( report_has_code(r.report(), code::solver_error) );
+		solution<node_t> right;
+		right[x] = qlt_point_constant<node_t>(qlt_rational(2, 1), type_id);
+		CHECK( check_point_model<node_t>(sys, right).has_value() );
+	}
 }
 
 // Fourier-Motzkin elimination of an existential qlt variable bounded on both
@@ -568,10 +792,22 @@ TEST_SUITE("qlt residual elimination") {
 			"{1}:qlt < b : qlt || {1}:qlt = b : qlt && {1}:qlt != {2}:qlt.") );
 	}
 
-	TEST_CASE("disequalities beside several bounds on one side are left alone") {
+	// One closed upper bound b: a <= b && e <= b && (b != c || (a < b &&
+	// e < b)); its equivalence is checked in the REPL suite
+	// (ba_qlt-qelim_weak_bounds_with_an_exclusion).
+	TEST_CASE("disequalities beside several bounds and one closed bound are eliminated") {
+		tref r = residual(
+			"a : qlt <= x : qlt && e : qlt <= x : qlt && x : qlt <= b : qlt"
+			" && x : qlt != c : qlt.");
+		REQUIRE( r != nullptr );
+		CHECK( !tau::get(r).find_top(is<node_t, tau::wff_ex>) );
+	}
+	// Several bounds on both sides, all closed, with an exclusion: left
+	// alone.
+	TEST_CASE("disequalities beside several bounds on both sides are left alone") {
 		CHECK( residual(
 			"a : qlt <= x : qlt && e : qlt <= x : qlt && x : qlt <= b : qlt"
-			" && x : qlt != c : qlt.") == nullptr );
+			" && x : qlt <= f : qlt && x : qlt != c : qlt.") == nullptr );
 	}
 
 	// The residual of each shape, with points for its free variables, must
@@ -620,20 +856,18 @@ TEST_SUITE("qlt residual elimination") {
 	}
 
 	TEST_CASE("bodies outside the fragment are left alone") {
-		// a disequality beside a one-sided bound is the interval
-		// computation's, which decides it
-		CHECK( residual("a : qlt < x : qlt && x : qlt != b : qlt.")
-			== nullptr );
+		// bounds on one side only leave infinitely many points, whatever
+		// is excluded
+		tref one_sided = residual("a : qlt < x : qlt && x : qlt != b : qlt.");
+		REQUIRE( one_sided != nullptr );
+		CHECK( tau::get(one_sided).equals_T() );
 		// a conjunct without the variable
 		CHECK( residual(
 			"a : qlt < x : qlt && x : qlt < b : qlt && a : qlt < c : qlt.")
 			== nullptr );
 		// the variable on both sides
 		CHECK( residual(
-			"a : qlt < x : qlt && x : qlt < x : qlt & b : qlt.")
-			== nullptr );
-		// the variable inside a compound term
-		CHECK( residual("a : qlt < x : qlt' && x : qlt < b : qlt.")
+			"a : qlt < x : qlt && x : qlt < x : qlt && x : qlt < b : qlt.")
 			== nullptr );
 	}
 }
@@ -656,11 +890,12 @@ TEST_SUITE("qlt interval collector") {
 		return qlt_omcat_qe<node_t>(var_x(), wff(body));
 	}
 
-	// GitHub #187: a compound term is the set it denotes, not a bound on
-	// the variable: x & {3} is empty above 5, x' holds points above 1.
-	TEST_CASE("a compound term holding the variable is no bound on it") {
-		CHECK( sat("(x : qlt & {3}:qlt) < {1}:qlt && x : qlt > {5}:qlt.") == true );
-		CHECK( sat("x : qlt' < {1}:qlt && x : qlt > {5}:qlt.") == false );
+	// GitHub #187: a compound term over a qlt variable is refused now
+	// (qlt is no Boolean algebra); bounds on the variable itself decide.
+	TEST_CASE("a compound term holding the variable is refused") {
+		CHECK( !get_nso_rr<node_t>(tau::get(
+			"(x : qlt & {3}:qlt) < {1}:qlt && x : qlt > {5}:qlt.")
+			.value_or(nullptr)).has_value() );
 		CHECK( sat("x : qlt < {1}:qlt && x : qlt > {5}:qlt.") == false );
 		CHECK( sat("x : qlt < {7}:qlt && x : qlt > {5}:qlt.") == true );
 	}
@@ -675,24 +910,47 @@ TEST_SUITE("qlt interval collector") {
 		CHECK( sat("x : qlt > {5}:qlt && ex y : qlt (y > {1}:qlt).")
 			== true );
 	}
-	TEST_CASE("a conjunct on another free variable is the caller's") {
-		CHECK( sat("x : qlt > {5}:qlt && a : qlt < {0}:qlt.") == true );
+	// The answer holds for every value of the other variables (the
+	// contract of omcat_qe in ba_descriptor.h), so a conjunct on another
+	// free variable is decided with the rest: x > 5 && a < 0 holds for
+	// some a only, and has no answer.
+	TEST_CASE("a conjunct on another free variable is decided with the rest") {
+		CHECK_FALSE( sat("x : qlt > {5}:qlt && a : qlt < {0}:qlt.").has_value() );
 		CHECK( sat("x : qlt > {5}:qlt && x : qlt < {3}:qlt && a : qlt < {0}:qlt.")
 			== false );
 	}
-
-	// GitHub #188: the typed 0 and 1 are the ends of the order, not points.
-	TEST_CASE("a variable never equals an end of the order") {
-		CHECK( tau::get(wff("x : qlt = 1.")).equals_F() );
-		CHECK( tau::get(wff("x : qlt = 0.")).equals_F() );
-		CHECK( tau::get(wff("1 = x : qlt.")).equals_F() );
-		CHECK( tau::get(wff("x : qlt != 1.")).equals_T() );
-		CHECK( tau::get(wff("x : qlt != 0.")).equals_T() );
+	// A non-empty interval of x proves nothing while a conjunct without x
+	// may be false: here for every value of y.
+	TEST_CASE("a conjunct of another variable that is false for every value") {
+		CHECK( sat("x : qlt > {3}:qlt && all z : qlt (z : qlt < y : qlt).")
+			== false );
+		CHECK( sat("ex x : qlt (x : qlt > {3}:qlt"
+			" && all z : qlt (z : qlt < y : qlt)).") == false );
 	}
-	TEST_CASE("a compound term against an end stays an equation") {
-		tref f = wff("(x : qlt & y : qlt) = 1.");
-		CHECK( !tau::get(f).equals_F() );
-		CHECK( !tau::get(f).equals_T() );
+	TEST_CASE("control: a conjunct of another variable that always holds") {
+		CHECK( sat("x : qlt > {3}:qlt && ex z : qlt (z : qlt < y : qlt).")
+			== true );
+	}
+	TEST_CASE("control: an empty interval refutes whatever the other conjunct") {
+		CHECK( sat("x : qlt > {3}:qlt && x : qlt < {2}:qlt"
+			" && y : qlt < {2}:qlt.") == false );
+	}
+	TEST_CASE("control: all over an interval short of Q is F") {
+		CHECK( sat("all x : qlt (x : qlt > {3}:qlt && y : qlt < {2}:qlt).")
+			== false );
+	}
+
+	// GitHub #188, ruled again on 2 December 2026: a bare 0 or 1 in a qlt
+	// term is the rational, so a comparison with it stays an equation.
+	TEST_CASE("a variable may equal the rational 0 or 1") {
+		for (const char* src : { "x : qlt = 1.", "x : qlt = 0.",
+			"1 = x : qlt.", "x : qlt != 1.", "x : qlt != 0." })
+		{
+			INFO(src);
+			tref f = wff(src);
+			CHECK( !tau::get(f).equals_F() );
+			CHECK( !tau::get(f).equals_T() );
+		}
 		CHECK( tau::get(wff("x : qlt = {1}:qlt.")).find_top(
 			is<node_t, tau::bf_eq>) != nullptr );
 	}
@@ -750,11 +1008,13 @@ TEST_SUITE("pick witness") {
 	}
 
 	TEST_CASE("between two close reciprocals") {
-		// The midpoint's reduced denominator exceeds long long.
+		// The midpoint's reduced denominator exceeds long long; the
+		// witness is the simplest rational of the gap.
 		auto q = interval(qlt_rational(1, 4000000009), qlt_bound::OPEN,
 			qlt_rational(1, 4000000007), qlt_bound::OPEN);
 		auto w = qlt_pick_witness<node_t>(q);
 		REQUIRE(w);
 		CHECK(inside(q, *w));
+		CHECK(*w == qlt_rational(1, 4000000008));
 	}
 }

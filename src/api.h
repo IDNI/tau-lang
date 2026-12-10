@@ -240,21 +240,6 @@ struct api {
 	 */
 	static void set_block_squeeze_cap(size_t n);
 	/**
-	 * @brief Cap the temporal-normalization fixpoint searches
-	 * (`find_fixpoint_phi`/`find_fixpoint_chi`); default 500, 0 = unlimited.
-	 *
-	 * Reaching the cap is an error without a verdict.
-	 */
-	static void set_max_fixpoint_steps(size_t n);
-	/**
-	 * @brief Cap the eventual-flag search past the flag boundary in
-	 * `to_unbounded_continuation`; default 500, 0 = unlimited.
-	 *
-	 * Reaching the cap is an error without a verdict, not a proof of
-	 * unsatisfiability.
-	 */
-	static void set_max_flag_search_steps(size_t n);
-	/**
 	 * @brief Cap definition-expansion passes in
 	 * `expand_defs_until_settled`; 0 = unlimited (default). Reaching the
 	 * cap is an error.
@@ -307,6 +292,25 @@ struct api {
 	 */
 	static void set_tref_budget(size_t n);
 	/**
+	 * @brief The time limit of a command, in seconds; 0 sets none, the
+	 * default (`time_limit_param`, global_limits.h). A command is an api
+	 * call made outside any other, a REPL command, the setup of a run or
+	 * one of its steps; the Spot tools and solver processes it starts get
+	 * what is left of it. A command that reaches it fails with the error
+	 * "time limit reached" and gives no verdict. Values above a year
+	 * clamp.
+	 */
+	static void set_time_limit(size_t seconds);
+	/**
+	 * @brief The memory limit of a command, in MB; 0 sets none, the
+	 * default (`memory_limit_param`, global_limits.h). It bounds what
+	 * the command adds to the memory of the process, and all of the
+	 * processes it runs; a command that reaches it fails with the error
+	 * "memory limit reached" and gives no verdict, as does one where an
+	 * allocation fails.
+	 */
+	static void set_memory_limit(size_t megabytes);
+	/**
 	 * @brief Percentage of the tref budget at which the store counts as
 	 * approaching its cap and the interpreter sweeps regardless of its
 	 * own growth trigger. Default 75; 0 or a value above 100 reads as 75,
@@ -346,16 +350,8 @@ struct api {
 	static void set_max_cover_products(size_t n);
 	/** @brief Set the largest region of fresh values, in tree nodes, the
 	 * solver keeps across the steps of a run; past it values come from the
-	 * general solver. Default 2000, 0 = unlimited. */
+	 * general solver. Default 0 = unlimited. */
 	static void set_max_constant_size(size_t n);
-	/**
-	 * @brief Wall-clock cap in seconds on each external Spot call
-	 * (`ltlsynt`, `autfilt`, `ltlfilt`, `ltl2tgba`; `ltl_timeout_sec_param`); 0 disables
-	 * the watchdog,
-	 * a negative value restores the default 60. Values above one day
-	 * (86400) clamp.
-	 */
-	static void set_ltl_timeout_sec(long seconds);
 	/**
 	 * @brief Choose the omcat synthesis algorithm: `"A"`, `"B"`, `"D"` or
 	 * `"auto"` (`ltl_algorithm_param`); default `"auto"`, and the empty string
@@ -363,18 +359,6 @@ struct api {
 	 * as `auto`.
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
-	/**
-	 * @brief Choose how the uninterpreted constants of a program-set
-	 * expression are read (`ltl_parameters_param`, option
-	 * `ltl-parameters`): `"existential"`, the default, lets the program
-	 * choose each value once, before the first input; `"universal"` asks
-	 * the expression to be nonempty for every value, which the program
-	 * may read. See program_set.h.
-	 * @param reading `"existential"` or `"universal"`.
-	 * @return An error for any other word, which leaves the reading as
-	 * it was.
-	 */
-	static result<void> set_ltl_parameters(const std::string& reading);
 	/**
 	 * @brief Choose what one proposition of an LTL skeleton stands for
 	 * (`ltl_propositions_param`, option `ltl-propositions`): `"atoms"`, one
@@ -454,32 +438,6 @@ struct api {
 	 * UNKNOWN. Default 4096, 0 = unlimited.
 	 */
 	static void set_ltl_window_max_paths(size_t n);
-	/**
-	 * @brief Seconds the data game may spend on regions that keep their
-	 * quantifiers, all their questions together, each taking at most a
-	 * quarter of it (`ltl_closed_regions_timeout_param`); past either that
-	 * attempt is undecided. Default 20, and 0 skips the attempt.
-	 */
-	static void set_ltl_closed_regions_timeout(size_t seconds);
-	/**
-	 * @brief Cap on the live nodes of the BDD a data game over codes
-	 * builds (`ltl_data_game_max_nodes_param`); a full table makes the
-	 * game undecided. Default 2^23, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_nodes(size_t n);
-	/**
-	 * @brief Cap on the operation memo entries of the BDD a data game over
-	 * codes builds (`ltl_data_game_max_memo_param`); the memo is emptied
-	 * when it reaches the cap. Default 2^25, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_memo(size_t n);
-	/**
-	 * @brief Cap on the value combinations the data game tabulates for one
-	 * comparison its circuits do not encode
-	 * (`ltl_data_game_max_combinations_param`); past it the comparison has
-	 * no code. Default 4096, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_combinations(size_t n);
 	/**
 	 * @brief Cap on the observation props whose impossible joint values the
 	 * synthesis skeleton assumes away (`ltl_max_observations_param`); at
@@ -585,12 +543,6 @@ struct api {
 	/// The effective operand-set size above which block squeezing declines
 	/// (default and 0 = unlimited).
 	static size_t get_block_squeeze_cap();
-	/// The effective temporal-normalization fixpoint cap
-	/// (default 500, 0 = unlimited).
-	static size_t get_max_fixpoint_steps();
-	/// The effective eventual-flag search cap
-	/// (default 500, 0 = unlimited).
-	static size_t get_max_flag_search_steps();
 	/// The effective definition-expansion pass cap
 	/// (default and 0 = unlimited).
 	static size_t get_max_def_passes();
@@ -615,6 +567,10 @@ struct api {
 	/// The effective live tree-node cap (default and 0 =
 	/// unlimited).
 	static size_t get_tref_budget();
+	/// The time limit of a command in seconds (default 0 = none).
+	static size_t get_time_limit();
+	/// The memory limit of a command in MB (default 0 = none).
+	static size_t get_memory_limit();
 	/// The effective soft mark of the tref budget, in percent
 	/// (default 75, always in 1..100).
 	static size_t get_tref_budget_soft_percent();
@@ -634,17 +590,11 @@ struct api {
 	/// (default 256, 0 = unlimited).
 	static size_t get_max_cover_products();
 	/// The effective fresh-value region cap, in tree nodes
-	/// (default 2000, 0 = unlimited).
+	/// (default 0 = unlimited).
 	static size_t get_max_constant_size();
-	/// The effective ltlsynt watchdog in seconds
-	/// (default 60, 0 = off, at most 86400).
-	static long get_ltl_timeout_sec();
 	/// The effective omcat synthesis algorithm (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
-	/// The reading of the parameters of a program-set expression in
-	/// force: `"existential"` (default) or `"universal"`.
-	static std::string get_ltl_parameters();
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
@@ -675,18 +625,6 @@ struct api {
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
-	/// The effective data game's closed-regions budget in seconds
-	/// (default 20, 0 = no attempt).
-	static size_t get_ltl_closed_regions_timeout();
-	/// The effective data game's BDD node cap
-	/// (default 2^23, 0 = unlimited).
-	static size_t get_ltl_data_game_max_nodes();
-	/// The effective data game's BDD memo cap
-	/// (default 2^25, 0 = unlimited).
-	static size_t get_ltl_data_game_max_memo();
-	/// The effective data game's tabulated-combination cap
-	/// (default 4096, 0 = unlimited).
-	static size_t get_ltl_data_game_max_combinations();
 	/// The effective observation prop cap (default 8,
 	/// always in 1..30: 0 reads as 30).
 	static size_t get_ltl_max_observations();
@@ -865,18 +803,18 @@ struct api {
 	/// @copydoc contains(tref,typename node::type)
 	static bool contains(htref expression, typename node::type nt);
 
-	/// Return true if @p expression parses as (or is) a bf term.
-	/// The string overload attempts get_term() and checks for success.
-	static bool is_term(const std::string& expression);
+	/// Whether @p expression parses as a bf term: false when get_term()
+	/// does not parse it. A call refused (the tref budget, a full bdd node
+	/// table) is an error, not an answer.
+	static result<bool> is_term(const std::string& expression);
 	/// Return true if the root node of @p expression is flagged as a term;
 	/// false for a null expression.
 	static bool is_term(tref expression);
 	/// @copydoc is_term(tref)
 	static bool is_term(htref expression);
 
-	/// Return true if @p expression parses as (or is) a wff.
-	/// The string overload attempts get_formula() and checks for success.
-	static bool is_formula(const std::string& expression);
+	/// Whether @p expression parses as a wff, as is_term(const std::string&).
+	static result<bool> is_formula(const std::string& expression);
 	/// Return true if the root node of @p expression has type wff; false
 	/// for a null expression.
 	static bool is_formula(tref expression);
@@ -1170,8 +1108,8 @@ struct api {
 		const program_set_expr<node>& expr);
 	/**
 	 * @brief program_set_realizable with the parameters in @p values
-	 * fixed to them (program_set_with_values): the fixed reading. A
-	 * parameter without a value keeps the reading of `ltl-parameters`.
+	 * fixed to them (program_set_with_values). A parameter without a
+	 * value stays the uninterpreted constant it is.
 	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @param values The value of each fixed parameter, keyed by its
 	 * constant (program_set_parameter::constant, or the `bf` that
@@ -1212,6 +1150,20 @@ struct api {
 	/// input sequence, and the programs with some input sequence reaching
 	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
+	/// The free variables that `sat`, `unsat` and `valid` read as
+	/// uninterpreted constants, by name, each with the name of its
+	/// constant (`x` and `:x` for <:x>).
+	using free_variable_reading =
+		std::vector<std::pair<std::string, std::string>>;
+	/// Append to @p r, the result of a `sat`, `unsat` or `valid` check,
+	/// one warning naming the free variables the check read as constants
+	/// and those constants (@p read, as the check filled it), quantified
+	/// from the outside: universally when @p universal (`valid`), else
+	/// existentially. Nothing when @p read is empty. A specification
+	/// command refuses free variables instead. The REPL's `sat`, `unsat`
+	/// and `valid` call it.
+	static void add_free_variable_warning(const free_variable_reading& read,
+		result<bool>& r, bool universal);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 
@@ -1230,6 +1182,10 @@ struct api {
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
+	/// sat(tref), and in @p read the free variables of the formula it
+	/// decides with the uninterpreted constants it reads them as (a
+	/// variable that simplification removes is not read)
+	static result<bool> sat(tref formula, free_variable_reading& read);
 	/// sat() past its simplify/flatten prefix, for callers (realizable)
 	/// that already simplified and flattened `fm`.
 	static result<bool> sat_prepared(tref fm);
@@ -1240,6 +1196,8 @@ struct api {
 	static result<bool> unsat(const std::string& formula);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(tref formula);
+	/// unsat(tref), filling @p read as sat(tref, free_variable_reading&)
+	static result<bool> unsat(tref formula, free_variable_reading& read);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(htref formula);
 
@@ -1249,6 +1207,8 @@ struct api {
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(tref formula);
+	/// valid(tref), filling @p read as sat(tref, free_variable_reading&)
+	static result<bool> valid(tref formula, free_variable_reading& read);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(htref formula);
 
@@ -1309,14 +1269,28 @@ struct api {
 	static result<subtree_map<node, tref>> solve(
 		tref formula,
 		solver_mode mode = solver_mode::general);
+	/// Solve @p formula, a form of a formula whose variables of a point
+	/// type (qlt) were @p asked_points when it was written (see
+	/// point_variables). The minimum and maximum modes answer for these:
+	/// one that @p formula no longer has is bounded by nothing, and a
+	/// satisfiable formula then has no extreme solution
+	/// (code::solver_error). The two-argument overload takes them from
+	/// @p formula itself.
+	static result<subtree_map<node, tref>> solve(
+		tref formula,
+		solver_mode mode,
+		const trefs& asked_points);
 	/// @copydoc solve(const std::string&,solver_mode)
 	static result<std::map<htref, htref>> solve(
 		htref formula,
 		solver_mode mode = solver_mode::general);
 
-	/// Compute the Least General Recursive Solution (LGRS) for a
+	/// Compute the Least General Reproductive Solution (LGRS) for a
 	/// Boolean equation.  The equation must be a single bf_eq equality
-	/// with no non-Boolean operations.
+	/// with no non-Boolean operations, or a formula that folds to T or F:
+	/// T gets the identity on the free variables of the argument (each
+	/// mapped to itself; none when parsing folded it already), F gets
+	/// code::unsat.
 	/// @return A map from variables to their LGRS values, or a structured
 	///         error (code::unsat when no solution exists) on invalid input.
 	static result<std::map<std::string, std::string>> lgrs(
@@ -1352,7 +1326,12 @@ struct api {
 	static result<interpreter<node>> get_interpreter(
 		tref spec,
 		interpreter_options& options);
-	/// Construct an interpreter from a parsed tau_spec object.
+	/// Construct an interpreter from a parsed tau_spec object. While the
+	/// temporary early-time warnings are on (early_time_warnings_on), a
+	/// read before step 0 adds a warning (early_time_warning); so does the
+	/// string overload, which parses into a tau_spec. A spec whose main was
+	/// given by add(), and the tref overloads, have no tree as written and
+	/// get none.
 	static result<interpreter<node>> get_interpreter(
 		tau_spec<node>& spec);
 	/// Construct an interpreter from a parsed tau_spec with options.
@@ -1514,6 +1493,10 @@ private:
 	/// that is no formula or term, a spec with definitions, reads through
 	/// get_spec_as_written().
 	static result<tref> parse_as_written(const std::string& expr);
+	/// True, with the reason in @p r, when the revision @p psi of
+	/// can_extend() or update() has a free variable as written
+	/// (spec_free_variables); such a revision is not applied.
+	static bool has_free_revision(const std::string& psi, result<bool>& r);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.

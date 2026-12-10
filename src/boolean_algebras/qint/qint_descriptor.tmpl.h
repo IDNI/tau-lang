@@ -36,7 +36,8 @@ struct ba_descriptor<qint, node<PackBAs...>>
 
 	/** @brief The 64-bit content hash: std::hash<qint> keeps 32 bits on wasm32. */
 	static std::uint64_t hash_constant(const qint& x) { return qint_hash(x); }
-	/// @brief qint has no atoms, so the splitter always has room to cut.
+	/// @brief qint has no atoms. Its splitter still gives an interval back
+	/// unchanged when the cut does not fit 64-bit endpoints (qint_splitter).
 	static constexpr bool atomless = true;
 	static constexpr bool non_aba_omcat = false;
 

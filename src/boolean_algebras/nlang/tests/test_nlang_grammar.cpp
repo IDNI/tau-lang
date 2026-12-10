@@ -271,16 +271,16 @@ TEST_CASE("nlang: dispatcher parse_nlang empty => no value") {
 
 } // TEST_SUITE
 
-// nlang_splitter: the bot and or_ branches are
-// oracle-free; the atom branch needs the DeepSeek key and is skipped when
-// it is unset (the no-key deepseek_query returns "", giving an atom whose
-// text is empty -- not asserted here).
+// nlang_splitter: the bot and or_ branches are oracle-free; the atom
+// branch asks the oracle (test_nlang_oracle.cpp).
 TEST_CASE("nlang: splitter on bot returns bot") {
 	auto result = parse_nlang<TAU_PACK_BASE_BAS>(
 		"{nothing}");
 	REQUIRE(result.has_value());
 	auto val = std::get<nlang_ba>(result->first);
-	CHECK( is_nlang_zero(nlang_splitter(val, splitter_type::upper)) );
+	auto s = nlang_splitter(val, splitter_type::upper);
+	REQUIRE( s.has_value() );
+	CHECK( is_nlang_zero(s.value()) );
 }
 
 TEST_CASE("nlang: splitter on a disjunction returns its left branch") {
@@ -289,8 +289,9 @@ TEST_CASE("nlang: splitter on a disjunction returns its left branch") {
 	// is about the or_ NODE, not the surface syntax.
 	nlang_ba a{"it is raining"}, b{"it is snowing"};
 	nlang_ba val = a | b;
-	nlang_ba s = nlang_splitter(val, splitter_type::upper);
-	CHECK( s == a );
+	auto s = nlang_splitter(val, splitter_type::upper);
+	REQUIRE( s.has_value() );
+	CHECK( s.value() == a );
 }
 
 // nlang_splitter_one had no caller in the suite: it is the fixed contingent

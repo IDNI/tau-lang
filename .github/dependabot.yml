@@ -1,0 +1,15 @@
+# Proposes the updates of the actions the workflows use, the ones pinned to a
+# commit included, once a month and all in one pull request against devel. No
+# workflow runs on a pull request, so each one needs a manual Test Release run
+# of its branch with tier full: the actions run on every platform.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: devel
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns:
+          - "*"
