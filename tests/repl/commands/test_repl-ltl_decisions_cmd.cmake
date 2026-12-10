@@ -10,6 +10,34 @@ include(add_repl_test)
 # skeleton (it used to become the constant 1: REALIZABLE)
 add_repl_test(ltl_decisions-quantifier_under_temporal_undecided
 	"realizable G (all x (F (i1[t] = x)))" "could not be decided" NO_FAIL_REGEX)
+
+# A comparison of constants alone, over a named endpoint such as `b`, is
+# true or false depending on where `b` lies, so normalization leaves it
+# standing. Every value of `ltl-propositions` reads it with the comparisons
+# beside it. Here an output other than 0 falsifies the premise wherever the
+# names lie.
+foreach(mode IN ITEMS atoms subformulas hybrid)
+	add_repl_test(ltl_decisions-named_endpoint_premise-${mode}
+		"realizable (G (o1[t]:qlt = {0} && o1[t] = {b})) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+	add_repl_test(ltl_decisions-named_endpoint_premise_two_outputs-${mode}
+		"realizable (G (o1[t]:qlt = {0} && o2[t]:qlt = {0} && o1[t] = {b})) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+	add_repl_test(ltl_decisions-named_endpoint_premise_two_names-${mode}
+		"realizable (G (o1[t]:qlt = {0} && o1[t] = {b} && o1[t] = {c})) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+	add_repl_test(ltl_decisions-named_endpoint_premise_other_type-${mode}
+		"realizable (G (o1[t]:qlt = {0} && o1[t] = {b} && o2[t]:bv[2] = 1)) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+	add_repl_test(ltl_decisions-named_endpoint_premise_sat-${mode}
+		"sat (G (o1[t]:qlt = {0} && o1[t] = {b})) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+endforeach()
 # a positional atom under F reads one value of the trace: a latch bit takes
 # it at its step and keeps it
 add_repl_test(ltl_decisions-positional_under_F_latched
