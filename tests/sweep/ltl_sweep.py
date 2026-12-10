@@ -17,10 +17,14 @@ per formula, and a rerun with the same --out skips the formulas it holds.
     ltl_sweep.py --tau build/release/tau --mode n2 --jobs 8
 """
 import argparse, collections, json, os, random, re, resource, shutil
-import subprocess, sys
+import subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 TAU = None
+# The working directory of every tau: tau loads the whole .tau_history of
+# its working directory at start and appends to it, and the sweep starts
+# thousands of them.
+WORKDIR = None
 TIMEOUT_SEC = 240
 ADDRESS_SPACE = 6 << 30
 LIMIT_ADDRESS_SPACE = True
@@ -378,9 +382,9 @@ def run_tau(f, cmds=CMDS, env_extra=None, opts=()):
     if env_extra:
         env.update(env_extra)
     try:
-        r = subprocess.run([TAU, '--color', 'false', '--benchmarks', 'false', '--ltl-timeout', '30', *opts],
+        r = subprocess.run([TAU, '--color', 'false', '--benchmarks', 'false', '--time-limit', '30', *opts],
                            input=inp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                           timeout=TIMEOUT_SEC, preexec_fn=lim, env=env)
+                           timeout=TIMEOUT_SEC, preexec_fn=lim, env=env, cwd=WORKDIR)
     except subprocess.TimeoutExpired:
         return {'_crash': 'TIMEOUT'}
     out = re.sub(r'\x1b\[[0-9;]*m', '', r.stdout)
@@ -568,9 +572,9 @@ def run_one(f, pat):
     rec = {'f': f, 'txt': t, 'pat': pat, 'bad': []}
     script = f'run {RUN_STEPS} steps {t}\n' + ''.join(f'{x}\n' for x in inputs(pat)) + 'quit\n'
     try:
-        r = subprocess.run([TAU, '-X', '--color', 'false', '--benchmarks', 'false', '--ltl-timeout', '30'],
+        r = subprocess.run([TAU, '-X', '--color', 'false', '--benchmarks', 'false', '--time-limit', '30'],
                            input=script, capture_output=True, text=True, timeout=TIMEOUT_SEC,
-                           preexec_fn=lim)
+                           preexec_fn=lim, cwd=WORKDIR)
     except subprocess.TimeoutExpired:
         rec['bad'].append(['timeout'])
         return rec
@@ -621,7 +625,7 @@ def formulas(mode):
 
 
 def main():
-    global TAU, LIMIT_ADDRESS_SPACE
+    global TAU, LIMIT_ADDRESS_SPACE, WORKDIR
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--tau', required=True)
     ap.add_argument('--mode', nargs='+', default=['n1', 'n2'], choices=['n1', 'n2', 'n3t', 'n1p', 'n2p'])
@@ -635,8 +639,14 @@ def main():
     a = ap.parse_args()
     TAU = os.path.abspath(a.tau)
     LIMIT_ADDRESS_SPACE = not a.no_address_limit
+    # removed with the folder when main returns
+    workdir = tempfile.TemporaryDirectory(prefix='ltl_sweep-')
+    WORKDIR = workdir.name
+    # tau runs in WORKDIR, where a relative Spot folder names another one
     if a.spot_bin:
-        os.environ['PATH'] = a.spot_bin + os.pathsep + os.environ['PATH']
+        os.environ['PATH'] = os.path.abspath(a.spot_bin) + os.pathsep + os.environ['PATH']
+    if os.environ.get('TAU_SPOT_BIN'):
+        os.environ['TAU_SPOT_BIN'] = os.path.abspath(os.environ['TAU_SPOT_BIN'])
     if not shutil.which('ltlsynt'):
         sys.exit('ltl_sweep: no ltlsynt on PATH')
     recs = {}

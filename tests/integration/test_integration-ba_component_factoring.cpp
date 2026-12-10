@@ -26,11 +26,6 @@ bool api_sat(const std::string& s) {
 	return r.value();
 }
 
-struct factoring_config {
-	factoring_config(bool on) { ba_component_factoring = on; }
-	~factoring_config() { ba_component_factoring = false; }
-};
-
 // Three independent rules over disjoint streams: satisfiable.
 const char* DISJOINT_SAT =
 	"{ (o1[t] = 1 -> o2[t] = 1) && (o3[t] = 1 -> o4[t] = 1)"
@@ -51,9 +46,13 @@ const char* EMBEDDED_FALLBACK =
 TEST_SUITE("tau ba component factoring") {
 
 	TEST_CASE("answers are unchanged with factoring enabled") {
+		const bool found = ba_component_factoring;
 		bool r1, r2, r3, r4;
 		{
-			factoring_config off(false);
+			// set through the options: the option's hook empties
+			// the tree caches, and the guard puts back the text it
+			// found
+			option_text_guard off("ba-component-factoring", "false");
 			r1 = api_sat(DISJOINT_SAT);
 			r2 = api_sat(COMPONENT_UNSAT);
 			r3 = api_sat(COUPLED_SAT);
@@ -62,14 +61,20 @@ TEST_SUITE("tau ba component factoring") {
 		CHECK(r1 == true);
 		CHECK(r2 == false);
 		{
-			factoring_config on(true);
+			option_text_guard on("ba-component-factoring", "true");
+			const size_t misses = tau_ba_predicate_misses;
 			CHECK(api_sat(DISJOINT_SAT) == r1);
 			CHECK(api_sat(COMPONENT_UNSAT) == r2);
 			CHECK(api_sat(COUPLED_SAT) == r3);
 			CHECK(api_sat(EMBEDDED_FALLBACK) == r4);
+			// decided under this setting, not read from the memo of the
+			// other one
+			CHECK(tau_ba_predicate_misses > misses);
 			// Warm component caches: repeat.
 			CHECK(api_sat(DISJOINT_SAT) == r1);
 		}
+		// the setting the case found is back
+		CHECK(ba_component_factoring == found);
 	}
 
 	// Both groups need a fixpoint search to decide satisfiability, which
@@ -82,7 +87,8 @@ TEST_SUITE("tau ba component factoring") {
 		REQUIRE( fm != nullptr );
 		for (bool on : { false, true }) {
 			CAPTURE( on );
-			factoring_config factoring(on);
+			option_text_guard factoring("ba-component-factoring",
+				on ? "true" : "false");
 			time_budget_handled scope;
 			note_time_budget_exhausted("test budget");
 			auto zero = tau_t(fm).is_zero();

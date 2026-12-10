@@ -555,6 +555,50 @@ TEST_SUITE("bvmin/bvmax composition") {
 	}
 }
 
+// A node built through the construction hooks takes the type of its first
+// typed child; one built raw has none, while the atom around it keeps its
+// own. Rebuilds every min and max of the sample raw, then blasts and
+// normalizes it.
+static std::string blast_normalize_untyped_min_max(const std::string& sample) {
+	auto is_min_max = [](tref n) {
+		return is<node_t, tau::bf_min>(n) || is<node_t, tau::bf_max>(n);
+	};
+	tref wff = parse_wff_or_fail(sample);
+	REQUIRE(wff != nullptr);
+	subtree_map<node_t, tref> changes;
+	for (tref m : tau::get(wff).select_all(is_min_max)) {
+		const auto& op = tau::get(m);
+		const tref operands[] = { op.child(0), op.child(1) };
+		changes[m] = tau::get_raw(node_t(op.get_type()), operands, 2);
+	}
+	wff = rewriter::replace<node_t>(wff, changes);
+	tref untyped = tau::get(wff).find_top(is_min_max);
+	REQUIRE(untyped != nullptr);
+	REQUIRE(tau::get(untyped).get_ba_type() == 0);
+	auto blasted = bv_predicate_blasting<node_t>(wff);
+	if (!blasted.has_value()) return "blast_error";
+	if (tau::get(blasted.value()).find_top(is_min_max)) return "not_blasted";
+	auto result = normalizer<node_t>(blasted.value());
+	return result.has_value() ? tau::get(result.value()).to_str() : "null";
+}
+
+TEST_SUITE("bvmin/bvmax without a type of their own") {
+
+	TEST_CASE("an untyped min blasts at the type of its atom") {
+		CHECK(blast_normalize_untyped_min_max("ex x (x = { 3 }:bv[4]"
+			" && min(x, { 5 }:bv[4]) = { 3 }:bv[4])") == "T");
+		CHECK(blast_normalize_untyped_min_max("ex x (x = { 3 }:bv[4]"
+			" && min(x, { 5 }:bv[4]) = { 5 }:bv[4])") == "F");
+	}
+
+	TEST_CASE("an untyped max blasts at the type of its atom") {
+		CHECK(blast_normalize_untyped_min_max("ex x (x = { 3 }:bv[4]"
+			" && max(x, { 5 }:bv[4]) = { 5 }:bv[4])") == "T");
+		CHECK(blast_normalize_untyped_min_max("ex x (x = { 3 }:bv[4]"
+			" && max(x, { 5 }:bv[4]) = { 3 }:bv[4])") == "F");
+	}
+}
+
 //
 // bvneq: x != y iff there exists a bit position where one is 0 and the other is 1.
 //
@@ -1044,6 +1088,61 @@ TEST_SUITE("bf_interval (HE-8)") {
 	TEST_CASE("value at the upper boundary is contained") {
 		CHECK(blast_normalize_interval(
 			"ex x (x = { 5 }:bv[4] && { 2 }:bv[4] <= x <= { 5 }:bv[4])") == "T");
+	}
+}
+
+// Rebuilds raw, with the hooks off, every node of the formula that `pick`
+// selects: such a node carries no type, while the nodes around it keep theirs.
+template <typename P>
+static tref rebuild_raw(tref wff, const P& pick) {
+	use_hooks_guard<node_t> hooks_off(false);
+	subtree_map<node_t, tref> changes;
+	for (tref m : tau::get(wff).select_all(pick)) {
+		const trefs ch = tau::get(m).get_children();
+		changes[m] = tau::get_raw(node_t(tau::get(m).get_type()),
+			ch.data(), ch.size());
+	}
+	return rewriter::replace<node_t>(wff, changes);
+}
+
+// An operand without a width fails the blasting with an error, which comes
+// out without a value in every build.
+TEST_SUITE("bv predicate blasting: an operand without a width") {
+
+	// A cast has its target as its own type, so a raw one has no width, and
+	// atomic_blasting fails on it.
+	TEST_CASE("a cast without a type fails with an error") {
+		tref wff = parse_wff_or_fail(
+			"ex x (x = { 3 }:bv[4] && (bv[8]) x = { 3 }:bv[8])");
+		REQUIRE(wff != nullptr);
+		wff = rebuild_raw(wff, is<node_t, tau::bf_cast>);
+		tref cast = tau::get(wff).find_top(is<node_t, tau::bf_cast>);
+		REQUIRE(cast != nullptr);
+		REQUIRE(tau::get(cast).get_ba_type() == 0);
+		auto blasted = bv_predicate_blasting<node_t>(wff);
+		CHECK(!blasted.has_value());
+		CHECK(blasted.has_error());
+	}
+
+	// An interval without arithmetic passes atomic_blasting; its blaster
+	// then reads the width of the lower bound.
+	TEST_CASE("an interval bound without a type fails with an error") {
+		tref wff = parse_wff_no_hooks(
+			"ex x (x = { 3 }:bv[4] && { 2 }:bv[4] <= x <= { 5 }:bv[4])");
+		REQUIRE(wff != nullptr);
+		auto [typed, _] = infer_ba_types<node_t>(wff);
+		REQUIRE(typed != nullptr);
+		tref interval = tau::get(typed).find_top(
+			is<node_t, tau::bf_interval>);
+		REQUIRE(interval != nullptr);
+		const tref lower = tau::get(interval)[0].get();
+		typed = rebuild_raw(typed, [lower](tref m) { return m == lower; });
+		interval = tau::get(typed).find_top(is<node_t, tau::bf_interval>);
+		REQUIRE(interval != nullptr);
+		REQUIRE(tau::get(tau::get(interval)[0].get()).get_ba_type() == 0);
+		auto blasted = bv_predicate_blasting<node_t>(typed);
+		CHECK(!blasted.has_value());
+		CHECK(blasted.has_error());
 	}
 }
 
@@ -1930,9 +2029,9 @@ TEST_SUITE("bvmul and bvdiv: constants that take the longer paths") {
 	}
 }
 
-// A formula that also holds atoms of another algebra: an ordering of
-// another algebra is rebuilt as it is while the bv atom blasts, and an
-// equality over another algebra's variables declines the whole formula.
+// A formula that also holds atoms of another algebra: an ordering, an
+// interval, an equality or a disequality of another algebra is rebuilt as
+// it is while the bv atom blasts.
 static tref blast_typed_no_hooks(const std::string& sample) {
 	auto wff = parse_wff_no_hooks(sample);
 	if (!wff) return nullptr;
@@ -1975,12 +2074,87 @@ TEST_SUITE("bv predicate blasting: atoms of other algebras") {
 	}
 #endif
 
-	TEST_CASE("an equality over another algebra declines the whole formula") {
-		tref wff = parse_wff_or_fail(
-			"a:sbf = b:sbf && x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4]");
-		REQUIRE(wff);
-		auto blasted = bv_predicate_blasting<node_t>(wff);
-		REQUIRE(blasted.has_value());
-		CHECK(blasted.value() == wff);
+	TEST_CASE("an equality or a disequality of another algebra is kept while the bv atom blasts") {
+		for (const char* rel : { "=", "!=" }) {
+			INFO("relation: " << rel);
+			tref wff = parse_wff_or_fail(std::string("a:sbf ") + rel
+				+ " b:sbf && x:bv[4] + { 1 }:bv[4] = { 2 }:bv[4]");
+			REQUIRE(wff);
+			REQUIRE(tau::get(wff).find_top(is<node_t, tau::bf_add>));
+			auto blasted = bv_predicate_blasting<node_t>(wff);
+			REQUIRE(blasted.has_value());
+			CHECK(!tau::get(blasted.value()).find_top(is<node_t, tau::bf_add>));
+			for (const std::string name : { "a", "b" })
+				CHECK(tau::get(blasted.value()).find_top([&name](tref n) {
+					return is<node_t, tau::variable>(n)
+						&& get_var_name<node_t>(n) == name;
+				}));
+		}
+	}
+}
+
+// A shift by the width or more has one rule, built at once; keeping one per
+// amount grew the cache with every amount a run met (up to the number of
+// values of the type).
+TEST_SUITE("bvshift_rule cache") {
+	TEST_CASE("shifts past the width are not kept") {
+		using tau = tree<node_t>;
+		auto count = [](uint64_t v) {
+			return tau::get(tau::bf, tau::get_ba_constant(
+				typename tau::constant(make_bitvector_value(16, v)),
+				bv_type<node_t>(16)));
+		};
+		REQUIRE( bvshift_rule<node_t>(count(3), bv_shift_dir::left)
+			.has_value() );
+		const size_t before = bvshift_rule_cache<node_t>().size();
+		for (uint64_t v = 16; v < 2016; ++v) {
+			auto a = bvshift_rule<node_t>(count(v), bv_shift_dir::left);
+			auto b = bvshift_rule<node_t>(count(v), bv_shift_dir::right);
+			REQUIRE( a.has_value() );
+			REQUIRE( b.has_value() );
+		}
+		CHECK( bvshift_rule_cache<node_t>().size() == before );
+		// a shift below the width is kept, once
+		REQUIRE( bvshift_rule<node_t>(count(5), bv_shift_dir::right)
+			.has_value() );
+		REQUIRE( bvshift_rule<node_t>(count(5), bv_shift_dir::right)
+			.has_value() );
+		CHECK( bvshift_rule_cache<node_t>().size() == before + 1 );
+	}
+
+	// A shift by the width or more is 0 at once: repeated, it names no new
+	// variable, and it gives what the rule gave.
+	TEST_CASE("a shift past the width is 0 and names nothing new") {
+		using tau = tree<node_t>;
+		auto count = [](uint64_t v) {
+			return tau::get(tau::bf, tau::get_ba_constant(
+				typename tau::constant(make_bitvector_value(16, v)),
+				bv_type<node_t>(16)));
+		};
+		tref base = build_bf_variable<node_t>(std::string("shift_base"),
+			bv_type_id<node_t>(16));
+		tref shifted = build_bf_variable<node_t>(std::string("shift_result"),
+			bv_type_id<node_t>(16));
+		tref zero = tau::build_bf_eq_0(shifted);
+		// the rule of a shift by the width, applied, is the same 0
+		auto rule = bvshift_rule<node_t>(count(16), bv_shift_dir::left);
+		REQUIRE( rule.has_value() );
+		auto applied = apply_rule<node_t>(rule.value(),
+			make_bvshift_call<node_t>(bv_shift_dir::left, base,
+				count(16), shifted));
+		REQUIRE( applied.has_value() );
+		CHECK( applied.value() == zero );
+		REQUIRE( bvshl<node_t>(base, count(40), shifted).has_value() );
+		const size_t names = S().size();
+		for (uint64_t v = 16; v < 1016; ++v)
+			for (int i = 0; i < 2; ++i) {
+				auto l = bvshl<node_t>(base, count(v), shifted);
+				auto r = bvshr<node_t>(base, count(v), shifted);
+				REQUIRE( l.has_value() );
+				REQUIRE( r.has_value() );
+				CHECK( l.value() == zero );
+				CHECK( r.value() == zero );
+			}
+		CHECK( S().size() == names );
 	}
 }

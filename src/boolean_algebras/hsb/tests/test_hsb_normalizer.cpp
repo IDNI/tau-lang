@@ -1,12 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Unit tests for normalize_hsb and the canonical decomposition algorithm.
+// Unit tests for try_normalize_hsb and the canonical decomposition algorithm.
 //
 // Properties verified:
 //   (N1) Semantic equivalence  — normalize(x) represents the same region as x.
 //   (N2) Idempotency           — normalize(normalize(x)) == normalize(x).
 //   (N3) Canonical form        — two semantically equal formulas produce ==
-//                                outputs from normalize_hsb.
+//                                outputs from try_normalize_hsb.
 //   (N4) Disjointness          — every pair of output clauses has empty meet.
 //   (N5) Phase-1 correctness   — hsb_halfspace::normalize() divides by the
 //                                absolute value of the highest-indexed coeff.
@@ -19,7 +19,6 @@
 
 using idni::tau_lang::hsb;
 using idni::tau_lang::hsb_halfspace;
-using idni::tau_lang::normalize_hsb;
 using idni::tau_lang::is_hsb_zero;
 using idni::tau_lang::is_hsb_one;
 
@@ -190,17 +189,17 @@ TEST_SUITE("hsb_normalizer — hsb_halfspace::operator<") {
 } // TEST_SUITE operator<
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — trivial and constant inputs
+// TEST SUITE: try_normalize_hsb — trivial and constant inputs
 // =============================================================================
 
-TEST_SUITE("hsb_normalizer — normalize_hsb trivial inputs") {
+TEST_SUITE("hsb_normalizer — try_normalize_hsb trivial inputs") {
 
 	TEST_CASE("bottom → bottom") {
-		CHECK(normalize_hsb(hsb::bottom()) == hsb::bottom());
+		CHECK(normal_form(hsb::bottom()) == hsb::bottom());
 	}
 
 	TEST_CASE("top → top") {
-		CHECK(normalize_hsb(hsb::top()) == hsb::top());
+		CHECK(normal_form(hsb::top()) == hsb::top());
 	}
 
 	TEST_CASE("contradiction collapses to bottom") {
@@ -209,43 +208,43 @@ TEST_SUITE("hsb_normalizer — normalize_hsb trivial inputs") {
 		// x[0] < 0 AND x[0] >= 0 — complement pair → infeasible
 		auto pos = make_hs({1.0}, 0.0);   // x[0] < 0
 		auto neg = ~pos;                   // x[0] >= 0
-		CHECK(normalize_hsb(pos & neg) == hsb::bottom());
+		CHECK(normal_form(pos & neg) == hsb::bottom());
 	}
 
 	TEST_CASE("tautology (h | ~h) collapses to top") {
 		auto h = make_hs({1.0}, -5.0);
-		CHECK(normalize_hsb(h | ~h) == hsb::top());
+		CHECK(normal_form(h | ~h) == hsb::top());
 	}
 
 	TEST_CASE("2D tautology collapses to top") {
 		auto h = make_hs({1.0, 1.0}, -7.0);
-		CHECK(normalize_hsb(h | ~h) == hsb::top());
+		CHECK(normal_form(h | ~h) == hsb::top());
 	}
 
 } // TEST_SUITE trivial
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — (N1) Semantic equivalence
+// TEST SUITE: try_normalize_hsb — (N1) Semantic equivalence
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — (N1) semantic equivalence") {
 
 	TEST_CASE("1D single halfspace: normalize preserves region") {
 		auto h = make_hs({1.0}, -5.0);       // x[0] < 5
-		auto n = normalize_hsb(h);
+		auto n = normal_form(h);
 		CHECK(is_hsb_zero(n ^ h));            // symmetric difference == 0
 	}
 
 	TEST_CASE("1D interval: normalize preserves region") {
 		// x[0] >= 0 AND x[0] < 3
 		auto x = make_hs({-1.0}, 0.0) & make_hs({1.0}, -3.0);
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(is_hsb_zero(n ^ x));
 	}
 
 	TEST_CASE("2D conjunction: normalize preserves region") {
 		auto x = make_hs({1.0, 0.0}, -4.0) & make_hs({0.0, 1.0}, -4.0);
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(is_hsb_zero(n ^ x));
 	}
 
@@ -253,14 +252,14 @@ TEST_SUITE("hsb_normalizer — (N1) semantic equivalence") {
 		auto a = make_hs({1.0, 0.0}, -2.0);
 		auto b = make_hs({0.0, 1.0}, -2.0);
 		auto x = a | b;
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(is_hsb_zero(n ^ x));
 	}
 
 	TEST_CASE("negation of 2D halfspace: normalize preserves region") {
 		auto h = make_hs({1.0, 0.0}, -3.0);
 		auto x = ~h;
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(is_hsb_zero(n ^ x));
 	}
 
@@ -269,28 +268,28 @@ TEST_SUITE("hsb_normalizer — (N1) semantic equivalence") {
 		auto b = make_hs({-1.0}, -2.0);
 		auto demorgan  = ~(~a & ~b);     // = a | b  (by De Morgan)
 		auto direct    = a | b;
-		CHECK(is_hsb_zero(normalize_hsb(demorgan) ^ direct));
+		CHECK(is_hsb_zero(normal_form(demorgan) ^ direct));
 	}
 
 	TEST_CASE("3D conjunction: normalize preserves region") {
 		auto x = make_hs({1.0, 0.0, 0.0}, -5.0)
 		       & make_hs({0.0, 1.0, 0.0}, -5.0)
 		       & make_hs({0.0, 0.0, 1.0}, -5.0);
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(is_hsb_zero(n ^ x));
 	}
 
 	// x[1] is unconstrained, so slicing passes over it to x[0]
 	TEST_CASE("3D conjunction skipping a dimension: normalize preserves region") {
 		auto x = make_hs({0.0, 0.0, 1.0}, -5.0) & make_hs({1.0}, -5.0);
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(is_hsb_zero(n ^ x));
 	}
 
 	// two boundaries on x[1] that differ in their x[0] coefficient
 	TEST_CASE("2D halfspaces crossing on x[1]: normalize preserves region") {
 		auto x = make_hs({1.0, 1.0}, 0.0) | make_hs({-1.0, 1.0}, 0.0);
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(is_hsb_zero(n ^ x));
 	}
 
@@ -300,35 +299,35 @@ TEST_SUITE("hsb_normalizer — (N1) semantic equivalence") {
 		auto unit   = make_hs({1.0}, -5.0);
 		// The two formulas represent the same region, so normalize of the
 		// scaled version is semantically equivalent to the unit version.
-		CHECK(is_hsb_zero(normalize_hsb(scaled) ^ unit));
+		CHECK(is_hsb_zero(normal_form(scaled) ^ unit));
 	}
 
 } // TEST_SUITE semantic-equivalence
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — (N2) Idempotency
+// TEST SUITE: try_normalize_hsb — (N2) Idempotency
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — (N2) idempotency") {
 
 	TEST_CASE("1D single halfspace is idempotent") {
 		auto h  = make_hs({1.0}, -5.0);
-		auto n1 = normalize_hsb(h);
-		auto n2 = normalize_hsb(n1);
+		auto n1 = normal_form(h);
+		auto n2 = normal_form(n1);
 		CHECK(n1 == n2);
 	}
 
 	TEST_CASE("1D interval is idempotent") {
 		auto x  = make_hs({-1.0}, 0.0) & make_hs({1.0}, -3.0);
-		auto n1 = normalize_hsb(x);
-		auto n2 = normalize_hsb(n1);
+		auto n1 = normal_form(x);
+		auto n2 = normal_form(n1);
 		CHECK(n1 == n2);
 	}
 
 	TEST_CASE("2D conjunction is idempotent") {
 		auto x  = make_hs({1.0, 0.0}, -4.0) & make_hs({0.0, 1.0}, -4.0);
-		auto n1 = normalize_hsb(x);
-		auto n2 = normalize_hsb(n1);
+		auto n1 = normal_form(x);
+		auto n2 = normal_form(n1);
 		CHECK(n1 == n2);
 	}
 
@@ -339,23 +338,23 @@ TEST_SUITE("hsb_normalizer — (N2) idempotency") {
 		auto p2 = make_hs({-1.0, 0.0}, 0.0) & make_hs({1.0, 0.0}, -1.0)
 		        & make_hs({0.0, -1.0}, 1.0) & make_hs({0.0, 1.0}, -2.0);
 		auto x  = p1 | p2;
-		auto n1 = normalize_hsb(x);
-		auto n2 = normalize_hsb(n1);
+		auto n1 = normal_form(x);
+		auto n2 = normal_form(n1);
 		CHECK(n1 == n2);
 	}
 
 	TEST_CASE("bottom is idempotent") {
-		CHECK(normalize_hsb(normalize_hsb(hsb::bottom())) == hsb::bottom());
+		CHECK(normal_form(normal_form(hsb::bottom())) == hsb::bottom());
 	}
 
 	TEST_CASE("top is idempotent") {
-		CHECK(normalize_hsb(normalize_hsb(hsb::top())) == hsb::top());
+		CHECK(normal_form(normal_form(hsb::top())) == hsb::top());
 	}
 
 } // TEST_SUITE idempotency
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — (N3) Canonical form
+// TEST SUITE: try_normalize_hsb — (N3) Canonical form
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — (N3) canonical form") {
@@ -364,20 +363,20 @@ TEST_SUITE("hsb_normalizer — (N3) canonical form") {
 		// x[0] < 5  written as H_{[1],-5} and H_{[2],-10}
 		auto h1 = make_hs({1.0}, -5.0);
 		auto h2 = make_hs({2.0}, -10.0);
-		CHECK(normalize_hsb(h1) == normalize_hsb(h2));
+		CHECK(normal_form(h1) == normal_form(h2));
 	}
 
 	TEST_CASE("conjunction order does not change canonical form") {
 		auto a = make_hs({-1.0, 0.0}, 0.0);  // x[0] >= 0
 		auto b = make_hs({1.0, 0.0}, -3.0);  // x[0] < 3
 		// (a & b) and (b & a) are syntactically different but equal formulas
-		CHECK(normalize_hsb(a & b) == normalize_hsb(b & a));
+		CHECK(normal_form(a & b) == normal_form(b & a));
 	}
 
 	TEST_CASE("disjunction order does not change canonical form") {
 		auto a = make_hs({1.0, 0.0}, -2.0);
 		auto b = make_hs({0.0, 1.0}, -3.0);
-		CHECK(normalize_hsb(a | b) == normalize_hsb(b | a));
+		CHECK(normal_form(a | b) == normal_form(b | a));
 	}
 
 	TEST_CASE("factored vs expanded form produce == output") {
@@ -388,7 +387,7 @@ TEST_SUITE("hsb_normalizer — (N3) canonical form") {
 
 		auto factored  = a & (b | c);
 		auto expanded  = (a & b) | (a & c);
-		CHECK(normalize_hsb(factored) == normalize_hsb(expanded));
+		CHECK(normal_form(factored) == normal_form(expanded));
 	}
 
 	TEST_CASE("L-shape: two syntactic orderings give same canonical output") {
@@ -408,7 +407,7 @@ TEST_SUITE("hsb_normalizer — (N3) canonical form") {
 		auto lshape_v2 = (xs1_ge_1 & xs1_lt_2 & xs0_ge_0 & xs0_lt_1)
 		               | (xs1_ge_0 & xs1_lt_1 & xs0_lt_2 & xs0_ge_0);
 
-		CHECK(normalize_hsb(lshape_v1) == normalize_hsb(lshape_v2));
+		CHECK(normal_form(lshape_v1) == normal_form(lshape_v2));
 	}
 
 	TEST_CASE("De Morgan rewrite gives same canonical form as original disjunction") {
@@ -416,19 +415,90 @@ TEST_SUITE("hsb_normalizer — (N3) canonical form") {
 		auto b = make_hs({-1.0}, -4.0);
 		auto disjunction  = a | b;
 		auto demorgan     = ~(~a & ~b);   // logically equal
-		CHECK(normalize_hsb(disjunction) == normalize_hsb(demorgan));
+		CHECK(normal_form(disjunction) == normal_form(demorgan));
 	}
 
 	TEST_CASE("triple-negation collapses to same form as original") {
 		auto h = make_hs({1.0}, -5.0);
 		// ~~~h == ~h  (by ~~A = A applied twice: ~~~h = ~(~~h) = ~h)
-		CHECK(normalize_hsb(~~~h) == normalize_hsb(~h));
+		CHECK(normal_form(~~~h) == normal_form(~h));
+	}
+
+	TEST_CASE("a bound the others imply is dropped") {
+		auto ge1 = make_hs({-1.0}, 1.0);  // x[0] >= 1
+		auto ge2 = make_hs({-1.0}, 2.0);  // x[0] >= 2
+		CHECK(normal_form(ge1 & ge2) == normal_form(ge2));
+		CHECK(normal_form(ge2 & ge1) == normal_form(ge2));
+	}
+
+	TEST_CASE("adjacent cells with a convex union are one cell") {
+		auto lt1 = make_hs({1.0}, -1.0);
+		auto lt2 = make_hs({1.0}, -2.0);
+		auto lt3 = make_hs({1.0}, -3.0);
+		CHECK(normal_form(lt1 | lt2) == normal_form(lt2));
+		CHECK(normal_form((lt1 | lt2) | lt3) == normal_form(lt3));
+		// two quadrants of the half plane x[1] < 0
+		auto x0_lt0 = make_hs({1.0, 0.0}, 0.0);
+		auto x1_lt0 = make_hs({0.0, 1.0}, 0.0);
+		CHECK(normal_form((x0_lt0 & x1_lt0) | (~x0_lt0 & x1_lt0))
+			== normal_form(x1_lt0));
+	}
+
+	// A run that narrows a constant step by step keeps one bound per side.
+	TEST_CASE("a chain of lower bounds keeps the last one") {
+		hsb v = hsb::top();
+		for (int k = 1; k <= 20; ++k)
+			v = normal_form(v & make_hs({-1.0}, double(k)));
+		CHECK(v == normal_form(make_hs({-1.0}, 20.0)));
+	}
+
+	// The complement of a union of boxes needs no DNF of its negation.
+	TEST_CASE("a union of three boxes in 6 dimensions normalizes") {
+		auto lt0 = [](size_t i) {
+			std::vector<double> w(6, 0.0);
+			w[i] = 1.0;
+			return make_hs(w, 0.0);
+		};
+		auto b = ((lt0(0) & lt0(1)) | (lt0(2) & lt0(3))) | (lt0(4) & lt0(5));
+		auto n = idni::tau_lang::try_normalize_hsb(b);
+		REQUIRE(n.has_value());
+		CHECK(is_hsb_zero(*n & ~b));
+		CHECK(is_hsb_zero(b & ~*n));
+		auto c = idni::tau_lang::try_normalize_hsb(~b);
+		REQUIRE(c.has_value());
+		CHECK(is_hsb_zero(*c & b));
+		CHECK(is_hsb_one(*c | b));
+	}
+
+	TEST_CASE("the parity of 6 halfspaces has 32 cells") {
+		hsb p = hsb::bottom();
+		for (size_t i = 0; i < 6; ++i) {
+			std::vector<double> w(6, 0.0);
+			w[i] = 1.0;
+			auto h = make_hs(w, 0.0);
+			p = (p & ~h) | (~p & h);
+		}
+		auto n = idni::tau_lang::try_normalize_hsb(p);
+		REQUIRE(n.has_value());
+		std::vector<hsb> clauses;
+		collect_clauses(*n, clauses);
+		CHECK(clauses.size() == 32);
+	}
+
+	TEST_CASE("past hsb-max-dnf-clauses cells normalization gives up") {
+		auto saved = idni::tau_lang::hsb_max_dnf_clauses;
+		idni::tau_lang::hsb_max_dnf_clauses = 1;
+		auto a = make_hs({1.0, 0.0}, 0.0);
+		auto b = make_hs({0.0, 1.0}, 0.0);
+		CHECK(!idni::tau_lang::try_normalize_hsb((a & ~b) | (~a & b))
+			.has_value());
+		idni::tau_lang::hsb_max_dnf_clauses = saved;
 	}
 
 } // TEST_SUITE canonical-form
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — (N4) Disjointness of output clauses
+// TEST SUITE: try_normalize_hsb — (N4) Disjointness of output clauses
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — (N4) disjointness of output clauses") {
@@ -437,7 +507,7 @@ TEST_SUITE("hsb_normalizer — (N4) disjointness of output clauses") {
 		// disjunction of two non-overlapping intervals
 		auto x = make_hs({1.0}, 5.0) | make_hs({-1.0}, -10.0);
 		// x[0] < -5  OR  x[0] >= 10
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		std::vector<hsb> clauses;
 		collect_clauses(n, clauses);
 		for (size_t i = 0; i < clauses.size(); ++i)
@@ -457,7 +527,7 @@ TEST_SUITE("hsb_normalizer — (N4) disjointness of output clauses") {
 		auto lshape = (xs0_ge_0 & xs0_lt_2 & xs1_ge_0 & xs1_lt_1)
 		            | (xs0_ge_0 & xs0_lt_1 & xs1_ge_1 & xs1_lt_2);
 
-		auto n = normalize_hsb(lshape);
+		auto n = normal_form(lshape);
 		std::vector<hsb> clauses;
 		collect_clauses(n, clauses);
 		REQUIRE(clauses.size() == 2);
@@ -472,7 +542,7 @@ TEST_SUITE("hsb_normalizer — (N4) disjointness of output clauses") {
 		auto s3 = make_hs({ 0.0,-1.0},  2.0) & make_hs({0.0, 1.0}, -3.0); // [2,3)
 		auto x  = s1 | s2 | s3;
 
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		std::vector<hsb> clauses;
 		collect_clauses(n, clauses);
 		for (size_t i = 0; i < clauses.size(); ++i)
@@ -483,27 +553,27 @@ TEST_SUITE("hsb_normalizer — (N4) disjointness of output clauses") {
 } // TEST_SUITE disjointness
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — output structure
+// TEST SUITE: try_normalize_hsb — output structure
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — output structure") {
 
 	TEST_CASE("non-trivial output has no negation nodes") {
 		auto h = make_hs({1.0}, -5.0);
-		auto n = normalize_hsb(h);
+		auto n = normal_form(h);
 		if (n.root_kind() != hsb::kind::bot && n.root_kind() != hsb::kind::top)
 			CHECK(!has_negation(n));
 	}
 
 	TEST_CASE("2D conjunction output has no negation nodes") {
 		auto x = make_hs({1.0, 0.0}, -4.0) & make_hs({0.0, 1.0}, -4.0);
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(!has_negation(n));
 	}
 
 	TEST_CASE("complement of halfspace output has no negation nodes") {
 		auto h = make_hs({1.0, 0.0}, -3.0);
-		auto n = normalize_hsb(~h);
+		auto n = normal_form(~h);
 		if (n.root_kind() != hsb::kind::bot && n.root_kind() != hsb::kind::top)
 			CHECK(!has_negation(n));
 	}
@@ -520,7 +590,7 @@ TEST_SUITE("hsb_normalizer — output structure") {
 		auto lshape = (xs0_ge_0 & xs0_lt_2 & xs1_ge_0 & xs1_lt_1)
 		            | (xs0_ge_0 & xs0_lt_1 & xs1_ge_1 & xs1_lt_2);
 
-		auto n = normalize_hsb(lshape);
+		auto n = normal_form(lshape);
 		std::vector<hsb> clauses;
 		collect_clauses(n, clauses);
 		CHECK(clauses.size() == 2);
@@ -528,7 +598,7 @@ TEST_SUITE("hsb_normalizer — output structure") {
 
 	TEST_CASE("single halfspace normalizes to a single clause") {
 		auto h = make_hs({1.0}, -5.0);
-		auto n = normalize_hsb(h);
+		auto n = normal_form(h);
 		std::vector<hsb> clauses;
 		collect_clauses(n, clauses);
 		CHECK(clauses.size() == 1);
@@ -537,7 +607,7 @@ TEST_SUITE("hsb_normalizer — output structure") {
 } // TEST_SUITE output-structure
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — multi-dimensional
+// TEST SUITE: try_normalize_hsb — multi-dimensional
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — multi-dimensional inputs") {
@@ -547,14 +617,14 @@ TEST_SUITE("hsb_normalizer — multi-dimensional inputs") {
 		// Both represent the same open halfspace.
 		auto h1 = make_hs({2.0, 4.0}, -8.0);
 		auto h2 = make_hs({1.0, 2.0}, -4.0);
-		CHECK(normalize_hsb(h1) == normalize_hsb(h2));
+		CHECK(normal_form(h1) == normal_form(h2));
 	}
 
 	TEST_CASE("2D conjunction with scaled halfspaces normalizes canonically") {
 		auto a1 = make_hs({2.0, 0.0}, -6.0);  // 2*x[0] < 6 ≡ x[0] < 3
 		auto a2 = make_hs({1.0, 0.0}, -3.0);  // x[0] < 3
 		auto b  = make_hs({0.0, 1.0}, -4.0);
-		CHECK(normalize_hsb(a1 & b) == normalize_hsb(a2 & b));
+		CHECK(normal_form(a1 & b) == normal_form(a2 & b));
 	}
 
 	TEST_CASE("3D box: normalize gives semantically equivalent region") {
@@ -564,22 +634,22 @@ TEST_SUITE("hsb_normalizer — multi-dimensional inputs") {
 		       & make_hs({ 0.0,-1.0, 0.0},  0.0)
 		       & make_hs({ 0.0, 0.0, 1.0}, -5.0)
 		       & make_hs({ 0.0, 0.0,-1.0},  0.0);
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		CHECK(!is_hsb_zero(n));
 		CHECK(is_hsb_zero(n ^ x));
 	}
 
 	TEST_CASE("3D: idempotent") {
 		auto x  = make_hs({1.0, 0.0, 0.0}, -5.0) & make_hs({0.0, 1.0, 0.0}, -3.0);
-		auto n1 = normalize_hsb(x);
-		auto n2 = normalize_hsb(n1);
+		auto n1 = normal_form(x);
+		auto n2 = normal_form(n1);
 		CHECK(n1 == n2);
 	}
 
 	TEST_CASE("2D: non-axis-aligned halfspace normalizes correctly") {
 		// x[0] + x[1] < 5  (diagonal halfspace)
 		auto h = make_hs({1.0, 1.0}, -5.0);
-		auto n = normalize_hsb(h);
+		auto n = normal_form(h);
 		CHECK(!is_hsb_zero(n));
 		CHECK(is_hsb_zero(n ^ h));
 	}
@@ -588,13 +658,13 @@ TEST_SUITE("hsb_normalizer — multi-dimensional inputs") {
 		// 3*(x[0]+x[1]) < 15  ≡  x[0]+x[1] < 5
 		auto h_scaled = make_hs({3.0, 3.0}, -15.0);
 		auto h_unit   = make_hs({1.0, 1.0}, -5.0);
-		CHECK(normalize_hsb(h_scaled) == normalize_hsb(h_unit));
+		CHECK(normal_form(h_scaled) == normal_form(h_unit));
 	}
 
 } // TEST_SUITE multi-dimensional
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — boundary cells
+// TEST SUITE: try_normalize_hsb — boundary cells
 // =============================================================================
 
 // Whether @p p lies in the region of @p f.
@@ -610,10 +680,10 @@ static bool member(const hsb& f, const std::vector<idni::tau_lang::hsb_rational>
 	return false;
 }
 
-// normalize_hsb keeps every point of @p x, boundary points included, adds
+// try_normalize_hsb keeps every point of @p x, boundary points included, adds
 // none, and keeps no empty cell.
 static void check_boundary_preserved(const hsb& x) {
-	auto n = normalize_hsb(x);
+	auto n = normal_form(x);
 	CHECK(is_hsb_zero(n ^ x));
 	const std::string coords[] = { "-2", "-1", "-1/2", "0", "1/2", "1", "2" };
 	for (const auto& a : coords)
@@ -674,7 +744,7 @@ TEST_SUITE("hsb_normalizer — boundary cells") {
 } // TEST_SUITE boundary cells
 
 // =============================================================================
-// TEST SUITE: normalize_hsb — crossing boundaries
+// TEST SUITE: try_normalize_hsb — crossing boundaries
 // =============================================================================
 
 // The points of {-2, -1, -1/2, 0, 1/2, 1, 2}^dim, on and between the
@@ -695,10 +765,10 @@ static std::vector<std::vector<idni::tau_lang::hsb_rational>> grid(size_t dim) {
 	return pts;
 }
 
-// normalize_hsb gives the region of @p x, checked exactly through LRA and on
+// try_normalize_hsb gives the region of @p x, checked exactly through LRA and on
 // the points of grid(dim), in disjoint nonempty clauses.
 static void check_same_region(const hsb& x, size_t dim) {
-	auto n = normalize_hsb(x);
+	auto n = normal_form(x);
 	CHECK(is_hsb_zero(n ^ x));
 	size_t wrong = 0;
 	for (const auto& p : grid(dim))
@@ -742,7 +812,7 @@ TEST_SUITE("hsb_normalizer — crossing boundaries") {
 	// x[1] < -x[0] && x[1] > x[0]: (-2, -1) lies in the wedge
 	TEST_CASE("wedge left of the crossing keeps its points") {
 		auto x = make_hs({1.0, 1.0}, 0.0) & make_hs({1.0, -1.0}, 0.0);
-		auto n = normalize_hsb(x);
+		auto n = normal_form(x);
 		std::vector<idni::tau_lang::hsb_rational> p{
 			exact_text("-2"), exact_text("-1") };
 		CHECK(member(n, p));

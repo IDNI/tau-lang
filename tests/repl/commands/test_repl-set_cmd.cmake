@@ -6,6 +6,9 @@ include(add_repl_test)
 
 add_repl_test(set_cmd-status "set status off"  "status: *false")
 add_repl_test(set_cmd-color "set color off"  "color: *false")
+# warning is a severity word, and reads back as itself
+add_repl_test(set_cmd-severity_warning "set severity warning. get severity"
+	"severity: *warning")
 
 # Regression test for AP-N1: set_cmd() used to memoize its setters map in a
 # static local, whose lambdas captured the *first* call's `this`/value by
@@ -20,22 +23,15 @@ add_repl_test(set_cmd-multiple_in_one_session
 # --- numeric limit options ---------------------------------------------------
 #
 # Unified limit options (2026-08-17): every limit has a CLI and a REPL option;
-# 0 means unlimited (specsizewarn: off), the gc knobs keep raw semantics.
+# 0 means unlimited (spec-size-warn: off), the gc knobs keep raw semantics.
 # Each test sets a value and reads it back through the library global the
 # algorithm actually consults, so it proves the whole set->api->get chain.
 
-add_repl_test(set_cmd-max_fixpoint_steps
-	"set max-fixpoint-steps 7. get max-fixpoint-steps" "max-fixpoint-steps: *7")
-add_repl_test(set_cmd-max_fixpoint_steps_zero_unlimited
-	"set max-fixpoint-steps 7. set max-fixpoint-steps 0. get max-fixpoint-steps"
-	"max-fixpoint-steps: *0")
 # A count past the CLI's bound (LONG_MAX) is refused, as the CLI refuses it,
 # never wrapped (2^64 would wrap to 0, which reads as unlimited).
 add_repl_test(set_cmd-count_past_size_max_refused
-	"set max-fixpoint-steps 7. set max-fixpoint-steps 18446744073709551616. get max-fixpoint-steps"
-	"does not take the value.*name=max-fixpoint-steps.*max-fixpoint-steps: *7" NO_FAIL_REGEX)
-add_repl_test(set_cmd-max_flag_search_steps
-	"set max-flag-search-steps 12. get max-flag-search-steps" "max-flag-search-steps: *12")
+	"set max-enum-steps 7. set max-enum-steps 18446744073709551616. get max-enum-steps"
+	"does not take the value.*name=max-enum-steps.*max-enum-steps: *7" NO_FAIL_REGEX)
 add_repl_test(set_cmd-bv_blastdepth
 	"set bv-blastdepth 8. get bv-blastdepth" "bv-blastdepth: *8")
 add_repl_test(set_cmd-block_squeeze_cap
@@ -99,8 +95,8 @@ add_repl_test(set_cmd-bv_case_split_max_growth_zero_unlimited
 	"set bv-case-split-max-growth 7. set bv-case-split-max-growth 0. get bv-case-split-max-growth"
 	"bv-case-split-max-growth: *0" REQUIRES bv)
 # Numeric options reject flag values and non-numbers.
-add_repl_test(set_cmd-max_fixpoint_steps_flag_value_rejected
-	"set max-fixpoint-steps on" "does not take the value.*name=max-fixpoint-steps" NO_FAIL_REGEX)
+add_repl_test(set_cmd-max_enum_steps_flag_value_rejected
+	"set max-enum-steps on" "does not take the value.*name=max-enum-steps" NO_FAIL_REGEX)
 add_repl_test(set_cmd-gc_growth_factor_bad_value_rejected
 	"set gc-growth-factor 1..5" "does not take the value.*name=gc-growth-factor" NO_FAIL_REGEX)
 
@@ -157,3 +153,13 @@ add_repl_test(set_cmd-gc_growth_factor_not_a_number "set gc-growth-factor .."
 # a BA flag option refuses a value that is no on/off spelling
 add_repl_test(set_cmd-ba_flag_invalid_value "set bv-blasting maybe"
 	"does not take the value.*name=bv-blasting" REQUIRES bv NO_FAIL_REGEX)
+# a count option with a documented range refuses a value outside it, so the
+# value `get` shows is the one in force
+add_repl_test(set_cmd-tref_budget_soft_out_of_range "set tref-budget-soft 0"
+	"outside 1\\.\\.100" NO_FAIL_REGEX)
+add_repl_test(set_cmd-tref_budget_soft_above_100 "set tref-budget-soft 500"
+	"outside 1\\.\\.100" NO_FAIL_REGEX)
+add_repl_test(set_cmd-fixed_step_split_bits_above_16
+	"set ltl-fixed-step-split-max-bits 17" "outside 0\\.\\.16" NO_FAIL_REGEX)
+add_repl_test(set_cmd-tref_budget_soft_in_range
+	"set tref-budget-soft 50. get tref-budget-soft" "tref-budget-soft: *50")
