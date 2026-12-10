@@ -6,9 +6,10 @@
 // sbf_splitter_one is exercised via the sbf plugin's
 // test_integration-solver-sbf.cpp, and sbf_splitter's middle/lower strategies have direct
 // unit-level coverage in
-// tests/integration/test_integration-splitter.cpp. This file covers the
-// rest: sbf_splitter's upper (default) strategy, and the
-// trivially-no-op simplify_sbf_symbol/simplify_sbf_term helpers.
+// tests/integration/test_integration-splitter.cpp, which also checks that
+// a constant splits with upper when no strategy is named. This file covers
+// the rest: sbf_splitter's upper strategy, and the trivially-no-op
+// simplify_sbf_symbol/simplify_sbf_term helpers.
 
 #include "test_init.h"
 #include "test_Bool_helpers.h"
@@ -65,10 +66,19 @@ TEST_SUITE("sbf_splitter upper strategy") {
 		CHECK( (s & elem) == s );
 	}
 
-	TEST_CASE("default splitter_type argument is upper") {
-		sbf_ba elem = parse_sbf_value("a|b");
+	// k8 is met before k3, so the engine puts k8 first; the splitter
+	// follows the names (k3 before k8), so it does not depend on which
+	// name a session met first.
+	TEST_CASE("the splitter follows the names") {
+		sbf_ba elem = parse_sbf_value("k8|k3");
 		CHECK( sbf_splitter(elem, splitter_type::upper)
-			== sbf_splitter(elem, splitter_type::upper) );
+			== parse_sbf_value("k3") );
+		// a constant is split by x<k> for the least k it does not use
+		sbf_ba one = parse_sbf_value("1");
+		CHECK( sbf_splitter(one, splitter_type::bad)
+			== parse_sbf_value("x1") );
+		CHECK( sbf_splitter(parse_sbf_value("x1"), splitter_type::bad)
+			== parse_sbf_value("x1 & x2") );
 	}
 }
 

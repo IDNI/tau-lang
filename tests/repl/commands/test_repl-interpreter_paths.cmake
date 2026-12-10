@@ -66,9 +66,10 @@ add_raw_repl_test(interpreter_paths-atomless_decode_three_distinct_sbf
 # update is not applied, and a conflicting one replaces the o1 part while the
 # part u[t] = i1[t], which shares no output with it, is kept. A build with
 # DEBUG prints the normalization of the update between its value and the
-# revision.
+# revision. The update o1[t] = 1 may print as o1[t]:tau' = 0, the same
+# formula.
 add_multiline_repl_test(interpreter_paths-readme_pwr_minimal_example
-	"Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau' = 0\\).*u\\[1\\] *:= F.*u\\[2\\] *:= always o1\\[t\\]:tau = 0\n(\nTemporal normalization[^\n]*\n[^\n]*\n\n)?Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 0\\).*o1\\[3\\] := F.*o1\\[4\\] := F"
+	"Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && (o1\\[t\\]:tau' = 0|o1\\[t\\]:tau = 1)\\).*u\\[1\\] *:= F.*u\\[2\\] *:= always o1\\[t\\]:tau = 0\n(\nTemporal normalization[^\n]*\n[^\n]*\n\n)?Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 0\\).*o1\\[3\\] := F.*o1\\[4\\] := F"
 	STDIN "run 5 steps u[t] = i1[t].\\no1[t] = 1.\\no2[t] = 0 && o2[t] = 1.\\no1[t] = 0.\\nF.\\nF.\\nq\\nq\\n")
 # An update relating o1 and o2 joins their two parts into one: the revised
 # specification keeps the update, and from the next step o1 equals o2.
@@ -118,14 +119,14 @@ add_multiline_repl_test(interpreter_paths-step_budget_rejected_value_reasks
 # With no input to read, the run of a specification file asks to continue
 # after each step; q ends it.
 add_raw_repl_test(interpreter_paths-spec_file_idle_quit
-	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > $d/s.tau && printf '\\n\\nq\\n' | ${TAU_RUN} $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"o1\\[2\\] := T"
 	FAIL_REGEX "Execution step: 3|Error" REQUIRES hostfs)
 
 # A tuple-typed console input of a specification file is read as one wire
 # literal from stdin and echoed back through the tuple output.
 add_raw_repl_test(interpreter_paths-spec_file_tuple_console_input
-	"d=$(mktemp -d) && printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\no[t] = i[t].\\n' > $d/p.tau && printf '{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} $d/p.tau -q; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\no[t] = i[t].\\n' > \"$d/p.tau\" && printf '{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} \"$d/p.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
 	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}"
 	REQUIRES hostfs)
 
@@ -227,7 +228,7 @@ add_multiline_repl_test(interpreter_paths-data_game_output_file_cannot_open
 # node mount of a wasm build does not pass the refusal of /dev/full on.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
 	add_raw_repl_test(interpreter_paths-spec_file_output_write_fails
-		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > $d/s.tau && printf '\\n\\nq\\n' | ${TAU_RUN} $d/s.tau; rm -rf $d; exit 0"
+		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; rm -rf \"$d\"; exit 0"
 		"failed to write to the output stream \\(name=o1\\).*Execution stopped on a failed step"
 		NO_FAIL_REGEX REQUIRES hostfs)
 endif()
@@ -247,10 +248,14 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # --- uninterpreted constants and revisions ------------------------------------------------
 # The constraint on an uninterpreted constant is solved with the part that
 # outputs it: o1 is nonzero, as <:a> is.
+# Changed by the least-model rule (6 December, open to Ohad): a constant of
+# type tau that must not be 0 and is otherwise free has no order of its
+# values to take the least of, and the run is refused (devel ran it with a
+# value the solver picked).
 add_multiline_repl_test(interpreter_paths-uconst_constraint_holds_in_outputs
-	"o1\\[0\\] := "
+	"values have no order to choose the least of the others by"
 	STDIN "run 2 steps always o1[t] = <:a> && <:a> != 0.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] := F\n")
+	FAIL_REGEX "o1\\[0\\] := |<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
 
 # Keeping the running goal o2 = 1 beside the update o2 = 3 loses from the
 # values already played, so the goal gives way and o2 is 3 from step 4.

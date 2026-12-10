@@ -205,6 +205,26 @@ inline std::optional<std::string> file_input_stream::get() {
 		LOG_DEBUG << "End of the input file " << filename;
 		return std::string{};
 	}
+	// A CRLF file read where the line end is "\n" leaves the "\r".
+	if (!line.empty() && line.back() == '\r') line.pop_back();
+	auto blank = [](const std::string& s) {
+		return s.find_first_not_of(" \t\r\v\f") == std::string::npos;
+	};
+	if (blank(line)) {
+		// "" is the end of the input, so a blank row is the end only when
+		// nothing but blank rows follows it.
+		std::string rest;
+		while (std::getline(file, rest))
+			if (!blank(rest)) {
+				report rep;
+				rep.error(code::io_error, "the input file has a blank row "
+					"before a value", {{label::name, filename}});
+				note_pending_report(std::move(rep));
+				return std::nullopt;
+			}
+		LOG_DEBUG << "End of the input file " << filename;
+		return std::string{};
+	}
 	LOG_TRACE << "get/line: " << line;
 	if (next_row) ++*next_row;
 	return line;
@@ -504,8 +524,7 @@ result<void> io_context<node>::update_types(
 	// The stream of a var not yet in inputs or outputs is named by its
 	// name; nullopt for a name matching neither shape.
 	auto by_name = [](const std::string& name) -> std::optional<bool> {
-		if (name == "this" || (!name.empty() && name[0] == 'i')
-			|| is_program_set_parameter_stream(name))
+		if (name == "this" || (!name.empty() && name[0] == 'i'))
 			return true;
 		if (name == "u" || (!name.empty() && name[0] == 'o')
 			|| is_program_set_stream(name))
@@ -1022,6 +1041,18 @@ result<std::string> adt_tuple_reader<node>::leaf(size_t time_point,
 	return r.with_value(it->second);
 }
 
+template <NodeType node>
+void adt_tuple_reader<node>::reject(size_t time_point) {
+	if (memo_time_point && *memo_time_point == time_point) {
+		memo_time_point.reset();
+		memo_raw_line.clear();
+		memo_leaves.clear();
+		memo_ok = false;
+		memo_report = report{};
+	}
+	physical->reject(time_point);
+}
+
 // -----------------------------------------------------------------------------
 // adt_member_input_stream
 // -----------------------------------------------------------------------------
@@ -1049,6 +1080,11 @@ std::optional<std::string> adt_member_input_stream<node>::get(size_t time_point)
 template <NodeType node>
 std::optional<std::string> adt_member_input_stream<node>::get() {
 	return get(next_time_point++);
+}
+
+template <NodeType node>
+void adt_member_input_stream<node>::reject(size_t time_point) {
+	reader->reject(time_point);
 }
 
 // -----------------------------------------------------------------------------

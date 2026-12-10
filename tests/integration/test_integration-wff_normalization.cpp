@@ -118,6 +118,15 @@ TEST_SUITE("squeeze_absorb") {
 		tref res = squeeze_absorb<node_t>(fm);
 		CHECK(tau::get(res).to_str() == "o2[0]:tau != 0 && o1[4]:tau = o1[3]:tau && (o2[2]:tau != 0 || o2[1]:tau = 0 || o1[3]:tau != o1[1]:tau) && (o2[1]:tau != 0 || o2[2]:tau = 0) && (o2[2]:tau = 0 || o2[3]:tau = 0 && o1[4]:tau != o1[2]:tau)");
 	}
+	// The `y = 0` below the negation is no fact of the conjunction that
+	// holds it: assumed in the disjunction, it would leave `u = 0` there.
+	TEST_CASE("a conjunction below a negation adds no assumption outside it") {
+		const char* sample = "!(y = 0 && w != 0) && (y != 0 || u = 0).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		REQUIRE(tau::get(fm).find_top(is<node_t, tau::wff_neg>) != nullptr);
+		tref res = squeeze_absorb<node_t>(fm);
+		CHECK(are_nso_equivalent<node_t>(fm, res));
+	}
 }
 
 TEST_SUITE("boole_normal_form") {
@@ -165,6 +174,199 @@ TEST_SUITE("boole_normal_form") {
 		auto res_r = boole_normal_form<node_t>(fm);
 		REQUIRE( res_r.has_value() );
 		CHECK(tau::get(res_r.value()).equals_T());
+	}
+	// The decomposition replaces an atom by T and by F at the step the
+	// formula is read at. Below a temporal operator `o1[t]` names other
+	// steps, so there the atom stays: splitting on it everywhere made
+	// `G(o1[t] = 0 || F(o1[t] = 0))` the bare atom `o1[t] = 0`.
+	TEST_CASE("an atom over a relative step is not split below a temporal operator") {
+		const char* sample = "G(o1[t]:sbf = 0 || F(o1[t]:sbf = 0)).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		auto res_r = boole_normal_form<node_t>(fm);
+		REQUIRE( res_r.has_value() );
+		const auto& res = tau::get(res_r.value());
+		CHECK( res.find_top(is<node_t, tau::wff_always>) != nullptr );
+		CHECK( res.find_top(is<node_t, tau::wff_sometimes>) != nullptr );
+	}
+	// An atom over a fixed step has one value at every step, so it is still
+	// split below the operators: `G(o1[0] = 0 || F(o1[0] = 0))` is
+	// `o1[0] = 0`.
+	TEST_CASE("an atom over a fixed step is split below a temporal operator") {
+		const char* sample = "G(o1[0]:sbf = 0 || F(o1[0]:sbf = 0)).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		auto res_r = boole_normal_form<node_t>(fm);
+		REQUIRE( res_r.has_value() );
+		const auto& res = tau::get(res_r.value());
+		CHECK( res.find_top(is<node_t, tau::wff_always>) == nullptr );
+		CHECK( res.find_top(is<node_t, tau::wff_sometimes>) == nullptr );
+		CHECK( res.find_top(is<node_t, tau::bf_eq>) != nullptr );
+	}
+	// Nor is an atom over a fixed step split below a path quantifier, which
+	// reads it on other paths, or below a semantic negation, which reads it
+	// in its own game: splitting `G(o1[0] != 0 || -(o1[0] != 0))` on
+	// `o1[0] = 0` everywhere made the operand of `-` the constant F in one
+	// branch, and the formula T.
+	TEST_CASE("an atom over a fixed step is not split below - or a path quantifier") {
+		for (const char* sample : {
+			"G(o1[0]:sbf != 0 || -(o1[0]:sbf != 0)).",
+			"G(o1[0]:sbf != 0 || A(o1[0]:sbf = 0)).",
+			"G(o1[0]:sbf != 0 || E(o1[0]:sbf = 0)).",
+		}) {
+			tref fm = get_nso_rr(sample).value().main->get();
+			auto res_r = boole_normal_form<node_t>(fm);
+			REQUIRE( res_r.has_value() );
+			CHECK( tau::get(res_r.value()).find_top([](tref n) {
+				return is<node_t, tau::wff_A>(n)
+					|| is<node_t, tau::wff_E>(n)
+					|| is<node_t, tau::wff_semantic_neg>(n);
+			}) != nullptr );
+		}
+	}
+	// An atom over a variable has one value on every path, so it is still
+	// split below a path quantifier: `G(x != 0 || A(x = 0))` is T.
+	TEST_CASE("an atom over a variable is split below a path quantifier") {
+		const char* sample = "G(x:sbf != 0 || A(x:sbf = 0)).";
+		tref fm = get_nso_rr(sample).value().main->get();
+		auto res_r = boole_normal_form<node_t>(fm);
+		REQUIRE( res_r.has_value() );
+		CHECK( tau::get(res_r.value()).find_top(is<node_t, tau::wff_A>)
+			== nullptr );
+	}
+}
+
+// ── replace_at_current_step ─────────────────────────────────────────────────
+
+TEST_SUITE("replace_at_current_step") {
+
+	static tref parse(const char* sample) {
+		return get_nso_rr(sample).value().main->get();
+	}
+
+	// The one atom of a sample.
+	static tref atom_of(const char* sample) {
+		return tau::get(parse(sample)).find_top(is_atomic_fm<node_t>);
+	}
+
+	TEST_CASE("how far a value carries") {
+		CHECK( reach_of_value<node_t>(atom_of("G(x:sbf = 0)."))
+			== value_reach::every_path );
+		CHECK( reach_of_value<node_t>(atom_of("G(o1[0]:sbf = 0)."))
+			== value_reach::one_path );
+		CHECK( reach_of_value<node_t>(atom_of("G(o1[t]:sbf = 0)."))
+			== value_reach::one_step );
+		CHECK( reach_of_value<node_t>(atom_of("G(o1[t-1]:sbf = 0)."))
+			== value_reach::one_step );
+		CHECK( !reads_current_step<node_t>(atom_of("G(o1[0]:sbf = 0).")) );
+		CHECK( reads_current_step<node_t>(atom_of("G(o1[t]:sbf = 0).")) );
+		// What a path quantifier says depends on the state it is asked
+		// at, also over a fixed step or over no stream.
+		CHECK( reach_of_value<node_t>(parse("G(E(o1[0]:sbf = 0))."))
+			== value_reach::one_step );
+		CHECK( reach_of_value<node_t>(parse("G(A(x:sbf = 0))."))
+			== value_reach::one_step );
+		// A reference has no body here, and its definition may be given
+		// later as a read at the current step: `k() := o1[t]`.
+		CHECK( reach_of_value<node_t>(atom_of("G(k():sbf = 0)."))
+			== value_reach::one_step );
+		CHECK( reach_of_value<node_t>(atom_of("G(k(y:sbf):sbf = 0)."))
+			== value_reach::one_step );
+		CHECK( reach_of_value<node_t>(parse("G(p() || x:sbf = 0)."))
+			== value_reach::one_step );
+		// A stream term built without an offset names no step.
+		for (tref v : { build_out_var<node_t>(build_var_name<node_t>("o1"),
+				tau_type_id<node_t>()),
+			build_in_var<node_t>(build_var_name<node_t>("i1"),
+				tau_type_id<node_t>()) })
+			CHECK( reach_of_value<node_t>(v) == value_reach::one_step );
+	}
+
+	// One formula with every operator: F reads at other steps of the path,
+	// A on other paths, - in another game.
+	static const char* everywhere() {
+		return "G(o3[t]:sbf = 0"
+			" || F(o1[t]:sbf = 0 || o1[0]:sbf = 0 || x:sbf = 0)"
+			" || A(o1[0]:sbf = 0 || x:sbf = 0)"
+			" || -(x:sbf = 0 || o2[t]:sbf = 0)).";
+	}
+
+	static void check_everywhere(tref res, tref relative, tref fixed,
+		tref rigid)
+	{
+		const tref f = tau::get(res).find_top(is<node_t, tau::wff_sometimes>);
+		const tref a = tau::get(res).find_top(is<node_t, tau::wff_A>);
+		const tref n = tau::get(res).find_top(
+			is<node_t, tau::wff_semantic_neg>);
+		REQUIRE( f != nullptr );
+		REQUIRE( a != nullptr );
+		REQUIRE( n != nullptr );
+		// below F: what holds at every step of the path
+		CHECK( contains<node_t>(f, relative) );
+		CHECK( !contains<node_t>(f, fixed) );
+		CHECK( !contains<node_t>(f, rigid) );
+		// below A: what reads no stream
+		CHECK( contains<node_t>(a, fixed) );
+		CHECK( !contains<node_t>(a, rigid) );
+		// below -: nothing
+		CHECK( contains<node_t>(n, rigid) );
+	}
+
+	TEST_CASE("a set of keys, each replaced as far as its value carries") {
+		const tref relative = atom_of("G(o1[t]:sbf = 0).");
+		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
+		const tref rigid = atom_of("G(x:sbf = 0).");
+		subtree_map<node_t, tref> changes;
+		for (tref key : { relative, fixed, rigid })
+			changes.emplace(key, tau::_F());
+		const tref fm = parse(everywhere());
+		check_everywhere(replace_at_current_step<node_t>(fm, changes),
+			relative, fixed, rigid);
+	}
+
+	TEST_CASE("one key at a time") {
+		const tref relative = atom_of("G(o1[t]:sbf = 0).");
+		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
+		const tref rigid = atom_of("G(x:sbf = 0).");
+		tref fm = parse(everywhere());
+		for (tref key : { relative, fixed, rigid })
+			fm = replace_at_current_step<node_t>(fm, key, tau::_F());
+		check_everywhere(fm, relative, fixed, rigid);
+	}
+
+	TEST_CASE("no operator that reads elsewhere: every key everywhere") {
+		const tref relative = atom_of("G(o1[t]:sbf = 0).");
+		const tref fixed = atom_of("G(o1[0]:sbf = 0).");
+		const tref fm = tau::build_wff_and(
+			tau::build_wff_or(relative, fixed), atom_of("G(y:sbf = 0)."));
+		subtree_map<node_t, tref> changes;
+		for (tref key : { relative, fixed })
+			changes.emplace(key, tau::_F());
+		const tref res = replace_at_current_step<node_t>(fm, changes);
+		CHECK( !contains<node_t>(res, relative) );
+		CHECK( !contains<node_t>(res, fixed) );
+		CHECK( !contains<node_t>(
+			replace_at_current_step<node_t>(fm, relative, tau::_F()),
+			relative) );
+	}
+
+	// The path simplification itself: the conjunct `o1[0] = 0` is no fact
+	// of the game below `-`, nor of the paths below `A`.
+	TEST_CASE("a conjunct is not assumed below - or A") {
+		for (const char* sample : {
+			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || -(o1[0]:sbf != 0))).",
+			"G(o1[0]:sbf = 0 && (o2[t]:sbf = 0 || A(o1[0]:sbf = 0))).",
+			"G(x:sbf = 0 && (o2[t]:sbf = 0 || -(x:sbf != 0))).",
+		}) {
+			const tref res = syntactic_path_simplification<node_t>(
+				parse(sample));
+			CHECK( tau::get(res).find_top([](tref n) {
+				return is<node_t, tau::wff_A>(n)
+					|| is<node_t, tau::wff_semantic_neg>(n);
+			}) != nullptr );
+		}
+		// a variable has one value on every path
+		const tref res = syntactic_path_simplification<node_t>(parse(
+			"G(x:sbf = 0 && (o2[t]:sbf = 0 || A(x:sbf != 0)))."));
+		CHECK( tau::get(res).find_top(is<node_t, tau::wff_A>) == nullptr );
 	}
 }
 
@@ -505,7 +707,7 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 	// bv content", and the second anti-prenex pass only skips bv-typed
 	// content in the latter case. Getting this wrong is not a slowdown but a
 	// wrong answer: see "nested conditionals over mixed tau/bv streams stay
-	// sat" in test_integration-interpreter.cpp, where a skipped-and-therefore
+	// sat" in test_integration-interpreter-bv.cpp, where a skipped-and-therefore
 	// unresolvable `all i2[1]:bv[8]` block made a satisfiable run report
 	// "Tau specification is unexpectedly unsat".
 	TEST_CASE("a foreign-algebra constant is detected") {
@@ -695,18 +897,18 @@ TEST_SUITE("Normalizer bv cast") {
 
 	TEST_CASE("widening cast equation is kept as an atom") {
 		CHECK( normalize_and_check("(bv[16]) x:bv[8] = { 5 }:bv[16].",
-			"(bv[16]) x = { 5 }:bv[16]") );
+			"(bv[16]) x:bv[8] = { 5 }:bv[16]") );
 	}
 
 	TEST_CASE("narrowing cast equation is kept as an atom") {
 		CHECK( normalize_and_check("(bv[8]) x:bv[16] = { 7 }:bv[8].",
-			"(bv[8]) x = { 7 }:bv[8]") );
+			"(bv[8]) x:bv[16] = { 7 }:bv[8]") );
 	}
 
 	TEST_CASE("cast under an operator is kept as an atom") {
 		CHECK( normalize_and_check(
 			"((bv[16]) x:bv[8]) * { 5 }:bv[16] = { 10 }:bv[16].",
-			"(bv[16]) x*{ 5 }:bv[16] = { 10 }:bv[16]") );
+			"(bv[16]) x:bv[8]*{ 5 }:bv[16] = { 10 }:bv[16]") );
 	}
 
 	// Closed cast equations are decided, not merely preserved.

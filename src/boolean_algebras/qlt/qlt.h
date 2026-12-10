@@ -15,6 +15,7 @@
 #include <cstdint>
 
 #include "utility/hashing.h"
+#include "boolean_algebras/big_int.h"
 #include "tau_string_hash.h"
 
 
@@ -92,8 +93,9 @@ template <NodeType node> size_t qlt_type_id();
 // qlt variables are eliminated by qlt_qe.tmpl.h and solved by
 // qlt_solver.tmpl.h with that reading.
 //
-// Interval endpoints are exact rationals p/q (long long numerator, positive
-// denominator, reduced by gcd), together with a bound_type flag for each end:
+// Interval endpoints are exact rationals p/q of any size (big_int numerator,
+// positive denominator, reduced by gcd), together with a bound_type flag for
+// each end:
 //   OPEN   — endpoint not included
 //   CLOSED — endpoint included
 // Additionally we allow +inf / -inf (represented with special sentinels).
@@ -116,7 +118,7 @@ enum class qlt_bound : uint8_t { OPEN = 0, CLOSED = 1 };
  */
 struct qlt_rational {
 	/// Numerator and denominator of a specific rational.
-	long long p = 0, q = 1; // value = p/q, q > 0, normalised by gcd
+	big_int p = 0, q = 1; // value = p/q, q > 0, normalised by gcd
 	/// +inf when set (and sym is empty).
 	bool pos_inf = false;
 	/// -inf when set (and sym is empty).
@@ -127,7 +129,8 @@ struct qlt_rational {
 	/// The rational 0.
 	qlt_rational() = default;
 	/// The rational p_/q_, normalised; q_ must not be 0.
-	qlt_rational(long long p_, long long q_) : p(p_), q(q_) { normalise(); }
+	qlt_rational(big_int p_, big_int q_)
+		: p(std::move(p_)), q(std::move(q_)) { normalise(); }
 
 	/// +inf.
 	static qlt_rational make_pos_inf() { qlt_rational r; r.pos_inf = true; return r; }
@@ -161,7 +164,7 @@ struct qlt_rational {
 	/// imply a semantic ordering relative to specific rationals.  Use
 	/// `qlt_sem_cmp` (below) wherever the *semantic* order is meant: read as
 	/// semantic, this one makes `{c} & ~{c}` evaluate to `(c,+inf)`. Finite
-	/// values compare in 128 bits, so the cross products do not overflow.
+	/// values compare exactly, by their cross products.
 	bool operator<(const qlt_rational& o) const;
 	/// Canonical order, see operator<.
 	bool operator<=(const qlt_rational& o) const { return !(o < *this); }
@@ -170,13 +173,18 @@ struct qlt_rational {
 	/// Canonical order, see operator<.
 	bool operator>=(const qlt_rational& o) const { return !(*this < o); }
 
-	/// Midpoint between two finite rationals: (p1/q1 + p2/q2) / 2, computed
-	/// in 128 bits and reduced; nullopt when the reduced result does not fit
-	/// `long long`.
-	std::optional<qlt_rational> midpoint(const qlt_rational& o) const;
-	/// Sum of two finite rationals, computed in 128 bits and reduced;
-	/// nullopt when the sum does not fit `long long`.
-	std::optional<qlt_rational> add(const qlt_rational& o) const;
+	/// Midpoint between two finite rationals: (p1/q1 + p2/q2) / 2, exactly.
+	qlt_rational midpoint(const qlt_rational& o) const;
+	/// The simplest rational strictly between two finite rationals, this
+	/// one below @p o: the one of least denominator, which is the integer
+	/// nearest to 0 when integers lie there and else the fraction their
+	/// continued fractions give. A point taken this way stays small when a
+	/// gap is narrowed step after step, where a midpoint doubles its
+	/// denominator each time. Iterative, one division per partial quotient.
+	/// nullopt when this is not below @p o or either is not finite.
+	std::optional<qlt_rational> simplest_between(const qlt_rational& o) const;
+	/// Sum of two finite rationals, exactly.
+	qlt_rational add(const qlt_rational& o) const;
 
 	/// The name, `+inf`, `-inf`, `p` or `p/q`.
 	std::string to_string() const;
@@ -356,19 +364,47 @@ inline std::optional<qlt_rational> qlt_point_of(const qlt& q) {
 	return p.lo.val;
 }
 
+/// True when @p q is a value of the type qlt: one closed point, a rational
+/// or a named point (the constant pool asserts it on every interning).
+inline bool tau_constant_is_value(const qlt& q) {
+	return !q.inexact && q.pieces.size() == 1
+		&& q.pieces[0].lo == q.pieces[0].hi
+		&& q.pieces[0].lo.bound == qlt_bound::CLOSED
+		&& (q.pieces[0].lo.val.is_finite() || q.pieces[0].lo.val.is_sym());
+}
+
 // --- stream output ---
 /// Print `q.to_string()` to @p os.
 std::ostream& operator<<(std::ostream& os, const qlt& q);
 
 // --- parsing helpers (called from templates in qlt.tmpl.h) ---
-/// The single-piece value of an `interval` parse node; a parse error when it
-/// lacks a bracket or two endpoints, an endpoint does not parse, or the
-/// (non-symbolic) interval is empty.
-result<qlt> qlt_eval_interval(
-	const qlt_parser::tree::traverser& interval_node);
-/// The value of a `qlt` parse node: top, bot, a singleton, an interval or a
-/// union. A parse error when a singleton or an interval does not evaluate;
-/// an internal error for an unknown node.
+/// The rational a numeral stands for: an integer, a fraction `p/q`, a
+/// decimal or an exponent form, with an optional sign, exact at any size
+/// (`3`, `-1/2`, `0.45`, `2e-3`); nullopt for any other text, a name or an
+/// infinity included. The entry point for a numeral written without braces.
+std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text);
+
+/// The point the qlt solvers give a variable strictly inside (lo, hi),
+/// either side optional, that is not in @p used: the first integer past
+/// lo (or, with hi alone, the last one before hi; 0 with neither) that is
+/// inside and free, else the simplest rational of the gap
+/// (qlt_rational::simplest_between) and, when that is in use, of each part
+/// beside it, breadth first. nullopt when the gap is empty, every
+/// candidate is used, or a bound or a value in @p used is not a known
+/// rational (a named point, an infinity). The one function that picks a qlt value: the order
+/// solver and the data game (dense_order_between) both call it.
+std::optional<qlt_rational> qlt_pick_point(
+	const std::optional<qlt_rational>& lo,
+	const std::optional<qlt_rational>& hi,
+	const std::vector<qlt_rational>& used = {});
+
+/// Why a literal that is not one rational (an interval, a union, top or
+/// bot) is refused as a qlt constant.
+extern const char* const qlt_not_a_point_message;
+/// The value of a `qlt` parse node: one rational or one name. A parse error
+/// (qlt_not_a_point_message) for top, bot, an interval or a union, and for
+/// a singleton that is no rational or name; an internal error for an
+/// unknown node.
 result<qlt> qlt_eval_parse_tree(
 	const qlt_parser::tree::traverser& t);
 
@@ -394,7 +430,7 @@ tref simplify_qlt_term(tref t);
 /// (e.g. a singleton piece). Callers looping "split until proper subset"
 /// must guard against a fixpoint.
 qlt qlt_splitter(const qlt& x, splitter_type st);
-/// A fixed element that is neither bottom nor top: (0, 1).
+/// The fixed value the descriptor's splitter_one gives: the point 1/2.
 qlt qlt_splitter_one();
 
 /// Content hashes in uint64_t, the same on every platform.
@@ -402,8 +438,14 @@ inline std::uint64_t qlt_rational_hash(const qlt_rational& r) {
 	if (!r.sym.empty()) return tau_string_hash(r.sym) * 17239ULL;
 	if (r.pos_inf) return UINT64_MAX;
 	if (r.neg_inf) return UINT64_MAX - 1;
-	std::uint64_t h = idni::portable_hash(r.p);
-	h ^= idni::portable_hash(r.q) * 2654435761ULL;
+	// a part that fits a long long hashes as the 64-bit endpoints did, so
+	// the orders that follow hashes stay as they were
+	auto part = [](const big_int& v) {
+		return v.fits_long_long() ? idni::portable_hash(v.to_long_long())
+			: v.hash();
+	};
+	std::uint64_t h = part(r.p);
+	h ^= part(r.q) * 2654435761ULL;
 	return h;
 }
 

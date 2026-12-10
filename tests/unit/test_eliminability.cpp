@@ -574,13 +574,13 @@ TEST_SUITE("eliminability") {
 	}
 
 	TEST_CASE("re-registration across scopes joins verdicts upward") {
-		// snapshot_scope's join-upgrade branch (eliminability.tmpl.h:
-		// 487-497) fires only when the SAME tref is snapshotted twice
+		// snapshot_scope's join-upgrade branch (eliminability.tmpl.h)
+		// fires only when the SAME tref is snapshotted twice
 		// with two different verdicts -- once when its quantifier
 		// scope closes, and again at the final global snapshot.
 		// scoped_union_find::insert cannot find an element pushed into
-		// an already-closed scope (that scope's index is no longer in
-		// the `scopes` deque, union_find.h:216-221), so a variable
+		// an already-closed scope (scoped_union_find::close pops that
+		// scope's id from the `scopes` deque), so a variable
 		// touched again after its binder's scope closes gets a
 		// brand-new, UNCONNECTED root at global scope: the two
 		// registrations of x below never share a union-find root, and
