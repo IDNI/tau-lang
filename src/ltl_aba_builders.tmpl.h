@@ -865,9 +865,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	result<bool> r;
 	LOG_TRACE << "is_ltl_aba_realizable/fm: " << LOG_FM(fm);
 	ltl_semantics_scope semantics;
-	// a timeout of an earlier game is not this decision's: the data game
-	// resets the flag only when it runs
-	ltl_data_game_timed_out = false;
 
 	// This function is called directly by api::realizable as well as by
 	// is_tau_formula_sat, so -- like is_tau_formula_sat does for its own
