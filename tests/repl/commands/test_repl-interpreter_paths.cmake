@@ -323,6 +323,25 @@ add_multiline_repl_test(interpreter_paths-update_fixed_step_in_the_warm_up_of_it
 	"Updated specification[^\n]*\n.*o3\\[1\\] := 1\n.*o4\\[1\\] := 0\n.*o3\\[2\\] := 0\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 0\n"
 	STDIN "run 4 steps always u[t] = i1[t].\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
+# The same start holds for a running part the update revises (README,
+# pointwise revision details: the restart applies to the whole revised
+# specification): beside o4[t-1], the revised o3[t] = 0 is first asked at
+# step 2, so o3[0], read as o3[1], holds at step 1; beside o4[t-2] at a
+# revision made at step 1, o3[1], read as o3[3], holds in the warm-up; and
+# the running o3[t] = 1, kept with the update as the revision takes it, holds
+# from step 2 on beside o3[0] = 0, read as o3[1].
+add_multiline_repl_test(interpreter_paths-revised_fixed_step_in_the_warm_up_of_its_clause
+	"o3\\[0\\] := 0\n.*Updated specification[^\n]*\n.*o3\\[1\\] := 1\n.*o4\\[1\\] := 0\n.*o3\\[2\\] := 0\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 0\n"
+	STDIN "run 4 steps always u[t] = i1[t] && o3[t]:bv[1] = 0.\\nalways (o3[0]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
+add_multiline_repl_test(interpreter_paths-later_revised_fixed_step_in_the_warm_up_of_its_clause
+	"Updated specification[^\n]*\n.*o3\\[2\\] := 0\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 1\n.*o4\\[3\\] := 0\n.*o3\\[4\\] := 0\n.*o4\\[4\\] := 0\n.*o3\\[5\\] := 0\n"
+	STDIN "run 6 steps always u[t] = i1[t] && o3[t]:bv[1] = 0.\\nF.\\nalways (o3[1]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t-2]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
+add_multiline_repl_test(interpreter_paths-revised_part_keeps_its_rule_after_the_warm_up
+	"o3\\[0\\] := 1\n.*Updated specification[^\n]*\n.*o3\\[1\\] := 0\n.*o4\\[1\\] := 0\n.*o3\\[2\\] := 1\n.*o4\\[2\\] := 0\n.*o3\\[3\\] := 1\n.*o4\\[3\\] := 0\n.*o3\\[4\\] := 1\n"
+	STDIN "run 5 steps always u[t] = i1[t] && o3[t]:bv[1] = 1.\\nalways (o3[0]:bv[1] = 0 && o4[t-1]:bv[1] = 0).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no update was performed|reduces to false")
 
 # A realizable update whose goal is a disjunction keeps its value: the tau
 # constant is not 0, although neither disjunct is realizable alone.
