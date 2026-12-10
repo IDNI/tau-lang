@@ -285,14 +285,15 @@ if(NOT WIN32)
 	# a strategy the run shows to violate the spec makes the answer an
 	# internal error, Tau contradicting itself (no UNKNOWN), and the report
 	# closes its self-check scope before it leaves; an input
-	# the strategy never reads is drawn, so a clause over it is checked too
+	# the strategy never reads is drawn, so a clause over it is checked too.
+	# The violated clause is named as the decision decides it, normalized
 	add_raw_repl_test(ltl_refinement-self_check_catches_a_lying_game
 		"TAU_STUB_LTLSYNT=lying TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = 1)) && (F(o2[t]:bv[1] = 1))\""
 		"Tau contradicts itself: [^\n]*violates the specification when run"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	add_raw_repl_test(ltl_refinement-self_check_draws_unread_inputs
 		"TAU_STUB_LTLSYNT=lying_input TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
-		"violates always \\(!i1\\[t\\]:bv\\[1\\] = 1 \\|\\| o1"
+		"violates always \\(i1\\[t\\]:bv\\[1\\]' != 0 \\|\\| o1"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
 	# the self-check is part of the command: a run whose interpreter takes
 	# long to build stops at the time limit of the command, which answers

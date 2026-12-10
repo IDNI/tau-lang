@@ -1123,6 +1123,10 @@ struct api {
 	/// warm-ups it is written with, its always statements merged into one
 	/// always part, then normalized. The REPL's `ltl` explains this one.
 	static result<tref> realizability_target(tref spec);
+	/// The formula the decision procedures get from a prepared spec:
+	/// realizability_target() after its prefix. The self-check reads the
+	/// clauses of a realizable verdict in it.
+	static result<tref> realizability_target_of(tref prepared);
 
 	/**
 	 * @brief Compile a program-set expression (program_set.h): a term of
@@ -1552,8 +1556,6 @@ private:
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.
 	static result<tref> prepare_realizability(tref spec);
-	/// The formula the decision procedures get from a prepared spec.
-	static result<tref> realizability_target_of(tref prepared);
 	/// sat() of @p fm without its check of the user's input: for a
 	/// formula Tau built, such as the negation valid decides or a subset
 	/// of conjuncts unsat_core tries (see decide_realizable). A T is

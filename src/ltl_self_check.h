@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__LTL_SELF_CHECK_H__
 #define __IDNI__TAU__LTL_SELF_CHECK_H__
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <random>
@@ -346,9 +347,10 @@ inline std::optional<std::string> tool_not_started(const report& rep) {
  * formula through the formula overload of `get_interpreter`.
  *
  * Each input of a step takes `0` or `1` of its type (a qlt input the
- * point), drawn with a fixed seed, so a check is repeatable. A clause
- * starts at its deepest lookback, the `always` clauses at the deepest of
- * theirs (README "Lookback initialization").
+ * point), drawn with a fixed seed, so a check is repeatable. The clauses
+ * read are those of the formula the decision decides
+ * (api::realizability_target_of), each from the step the decision starts
+ * it (skeleton_clause_start, README "Lookback initialization").
  *
  * A run that stops before @p steps steps is a finding of its own: the
  * strategy the verdict promises could not be played on, so the verdict is
@@ -554,10 +556,29 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 				tr.values[{ name, t }] = tau::geth(draw(type));
 	}
 
-	// the clauses as tau reads them: without a future operator the formula
-	// is one invariant, and a bare conjunct beside one is an `always`
-	tref spec = keep_fm->get();
-	if (tau::get(spec).is(tau::spec))
+	// The clauses as the decision asks them: those of the formula it
+	// decides, split at the top-level conjunctions, disjunctions and
+	// parentheses as its skeleton splits them (ltl_skeleton_with_testers),
+	// each read from the step the decision starts it
+	// (skeleton_clause_start). There every always statement of a clause is
+	// in its one always part, one under `||` and a negated `sometimes`
+	// included, so that part starts at the deepest lookback of them all,
+	// with a pinned warm-up and the delay of a lowered forward read.
+	// Without a future operator the formula is one invariant, and a bare
+	// top-level conjunct beside one is an `always`.
+	auto target = api<node>::realizability_target_of(keep_fm->get());
+	if (!target.has_value()) {
+		// a user limit met here is no finding either
+		if (user_limit_met<node>(target.report()) || limit.has_error()) {
+			limit.append(std::move(target.report()));
+			return stop_or_limit();
+		}
+		r.merge(std::move(target));
+		return r;
+	}
+	// the decision gave the report of the same normalization
+	tref spec = target.value();
+	if (spec && tau::get(spec).is(tau::spec))
 		spec = tau::get(spec).find_top(is<node, tau::wff>);
 	if (!spec) return stop_or_limit();
 	// The run chose one value for each uninterpreted constant, and a
@@ -565,38 +586,35 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// chosen anew in every comparison: `0 = <:c>` passed as satisfiable
 	// beside the conjunct `<:c> = 1`, and under a negated `once` that read
 	// as a violation of a specification the run keeps. The clauses and
-	// their start steps are taken from the formula as written: with the
+	// their start steps are taken from the formula as decided: with the
 	// values substituted first, `(H [t = 0] || F (<:c> != 0)) &&
 	// G(<:c> = 0)` lost its future operator and its `H` was read at every
 	// step.
 	tr.constants = i.chosen_constants();
-	const bool has_future = tau::get(spec).find_top(
-		is_future_temporal_quantifier<node>) != nullptr;
-	trefs clauses = has_future ? get_cnf_wff_clauses<node>(spec)
-		: trefs{ tau::build_wff_always(spec) };
-	auto lookback = [](tref c) {
-		return get_max_shift<node>(tau::get(c).select_top(
-			is_child<node, tau::io_var>), true);
-	};
-	auto is_always = [&](tref c) {
-		return tau::get(c).child_is(tau::wff_always)
-			|| !tau::get(c).find_top(is_future_temporal_quantifier<node>);
-	};
-	int_t always_start = 0;
-	for (tref c : clauses)
-		if (is_always(c)) always_start = std::max(always_start, lookback(c));
+	spec = tau::get(spec).find_top(is_future_temporal_quantifier<node>)
+		? always_of_bare_conjuncts<node>(spec) : tau::build_wff_always(spec);
 	eval_memo memo;
-	for (tref c : clauses) {
-		tref clause = is_always(c) && !tau::get(c).child_is(tau::wff_always)
-			? tau::build_wff_always(c) : c;
-		const int_t start = is_always(c) ? always_start : lookback(c);
-		if (start >= tr.length) continue;
-		if (eval<node>(clause, start, tr, memo) == tv::f)
+	std::function<tv(tref)> judge = [&](tref n) -> tv {
+		const auto& t = tau::get(n);
+		if (t.child_is(tau::wff_parenthesis)) return judge(t[0].first());
+		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			const bool conj = t.child_is(tau::wff_and);
+			tv v = conj ? tv::t : tv::f;
+			for (size_t k = 0; k < t[0].children_size(); ++k) {
+				const tv x = judge(t[0].child(k));
+				v = conj ? tv_and(v, x) : tv_or(v, x);
+			}
+			return v;
+		}
+		const int_t start = skeleton_clause_start<node>(n);
+		return start < tr.length ? eval<node>(n, start, tr, memo) : tv::open;
+	};
+	for (tref c : get_cnf_wff_clauses<node>(spec))
+		if (judge(c) == tv::f)
 			return r.with_value(self_check_finding{ false, tr.length,
 				std::string("the run of ")
 				+ std::to_string(tr.length) + " steps violates "
 				+ truncate_for_message(TAU_TO_STR(c)) });
-	}
 	return stop_or_limit();
 }
 
