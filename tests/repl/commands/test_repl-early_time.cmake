@@ -288,6 +288,11 @@ add_repl_test(early_time-explicit_refuses_forward_read_beside_alternatives
 add_repl_test(early_time-forward_read_beside_time_constraint_verdict_today
 	"sat (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
 	"%1: T[\r\n]" NO_TRACE)
+# run plays it: the first alternative writes no output
+add_multiline_repl_test(early_time-forward_read_beside_time_constraint_run
+	"Execution step: 2[\r\n]+currently no output is specified"
+	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+1]=0)).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|Error")
 add_repl_test(early_time-explicit_refuses_forward_read_beside_time_constraint
 	"explicit (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an always statement"
