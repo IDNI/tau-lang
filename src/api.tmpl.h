@@ -2831,11 +2831,72 @@ result<tref> refuse_undecided_calls_with_defs(tref fm) {
 	return r.with_value(given);
 }
 
+// @p fm, a formula or a spec root, as a spec root whose definitions also
+// hold the registered definitions its calls use, and those their bodies
+// call; @p fm itself when it calls none. A registered head is untyped
+// (get_definition), and a call that inference types no longer matches it:
+// joined, the two are typed together, as a spec types its own definitions
+// and the REPL its session definitions. A head the spec defines itself
+// keeps its own definition.
+template <NodeType node>
+tref join_registered_definitions(tref fm) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	if (!fm || !tau::get(fm).find_top(is<node, tau::ref>)) return fm;
+	const rewriter::rules registered =
+		definitions<node>::instance().get_sym_defs();
+	if (registered.empty()) return fm;
+	const bool spec = tau::get(fm).is(tau::spec);
+	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
+	if (!main || !tau::get(main).is(tau::wff)) return fm;
+	trefs defs;
+	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
+	// an offset-free call of an indexed family is its fixpoint call
+	auto defines = [](const rr_sig& head, const rr_sig& call) {
+		return head.name == call.name && head.arg_arity == call.arg_arity
+			&& (head.offset_arity == call.offset_arity
+				|| call.offset_arity == 0);
+	};
+	std::vector<rr_sig> own;
+	for (tref d : defs)
+		if (tau::get(d).is(tau::rec_relation))
+			if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
+				own.push_back(get_rr_sig<node>(h));
+	std::vector<bool> joined(registered.size(), false);
+	std::set<rr_sig> seen;
+	trefs todo{ fm };
+	bool any = false;
+	while (!todo.empty()) {
+		tref n = todo.back();
+		todo.pop_back();
+		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
+			const rr_sig sig = get_rr_sig<node>(call);
+			if (!seen.insert(sig).second || std::ranges::any_of(own,
+				[&](const rr_sig& h) { return defines(h, sig); }))
+					continue;
+			for (size_t i = 0; i < registered.size(); ++i) {
+				tref h = unwrap_to_ref<node>(registered[i].first->get());
+				if (joined[i] || !h
+					|| !defines(get_rr_sig<node>(h), sig)) continue;
+				joined[i] = any = true;
+				todo.push_back(registered[i].second->get());
+			}
+		}
+	}
+	if (!any) return fm;
+	for (size_t i = 0; i < registered.size(); ++i)
+		if (joined[i]) defs.push_back(tau::get(tau::rec_relation,
+			registered[i].first->get(), registered[i].second->get()));
+	return tau::get(tau::spec, tau::get(tau::definitions, defs),
+		tau::get(tau::main, main));
+}
+
 template <NodeType node>
 result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(tref inferred, simplify_as_written(expr));
+		const tref joined = join_registered_definitions<node>(expr);
+		TAU_TRY(tref inferred, simplify_as_written(joined));
 		warn_dead_time_constraints<node>(inferred, r);
 		warn_next_operator_names<node>(inferred, r);
 		warn_implicit_always<node>(inferred, r);
@@ -2848,6 +2909,10 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 			// place: the normalizer eliminates the quantifiers before
 			// it expands the registered definitions.
 			TAU_TRY(tref checked, refuse_undecided_calls_with_defs<node>(e));
+			// a formula comes back a formula, its calls applied
+			if (joined != expr && !tau::get(expr).is(tau::spec)) {
+				TAU_TRY(checked, apply_defs(subtree_set<node>{}, checked));
+			}
 			r = checked;
 		}
 		DBG(assert(r.is_well_formed());)

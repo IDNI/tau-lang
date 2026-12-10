@@ -1173,7 +1173,9 @@ struct api {
 	/// universally under `sometimes` too, so `sometimes i1[t] = 1` is
 	/// unsatisfiable. For full LTL the verdict is realizability, and
 	/// realizable(fm) implies sat(fm). A spec root (what get_spec yields)
-	/// is unwrapped to its main formula with its definitions applied.
+	/// is unwrapped to its main formula with its definitions applied. A
+	/// call of a registered definition (get_definition) is applied too, in
+	/// a formula as in a spec root, as unsat, valid and realizable do.
 	/// Merges top-level G-conjuncts before checking; a formula with a
 	/// stream variable and no temporal quantifier is read as its implicit
 	/// `always`, so a one-step solver answer only decides unsat. A closed
@@ -1464,7 +1466,11 @@ struct api {
 	/// (pin_written_warm_ups). With @p negate the clauses are read under
 	/// a negation, for a procedure that decides the negation of @p expr.
 	static result<tref> pin_main(tref expr, bool negate = false);
-	/// simplify_as_written(), pin_main() and the construction hooks.
+	/// simplify_as_written(), pin_main() and the construction hooks. The
+	/// registered definitions (get_definition) that @p expr calls are typed
+	/// with it: a formula comes back with them applied, a spec root with
+	/// them among its own definitions, which it keeps for a head it
+	/// defines itself.
 	static result<tref> simplify_keeping_warm_ups(tref expr,
 		bool negate = false);
 
