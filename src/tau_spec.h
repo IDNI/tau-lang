@@ -89,11 +89,20 @@ struct tau_spec {
 	 * decides. The procedures that decide it fold it themselves.
 	 */
 	void keep_as_written() { mode_ = build_mode::as_written; }
+	/// @brief Give no warning about bare conjuncts read as `always`
+	/// (warn_implicit_always_of_input), as for a constant of type tau.
+	void no_implicit_always_warning() { warn_implicit_always_ = false; }
 	/// @brief The main formula as it was added, or `nullptr` until a
 	/// parsed spec is built.
 	tref main() const { return main_; }
 	/// @brief The definitions added so far (add), in order.
 	const trefs& added_definitions() const { return defs_; }
+	/// @brief The parsed specification as written (before type inference
+	/// and the forward-reference shift), built by the last get(); `nullptr`
+	/// before, when that get() failed before the transform, and when a
+	/// part was given by add() (it has no tree as written). Read by the
+	/// early-time analysis.
+	tref as_written() const { return as_written_ ? as_written_->get() : nullptr; }
 
 private:
 	/// @brief Build tree-get options from current parser state.
@@ -127,8 +136,12 @@ private:
 	std::vector<std::string> errors_{};
 	trefs defs_{};
 	tref main_ = nullptr;
+	htref as_written_{};
+	// a type definition was given by add(): it has no tree as written
+	bool added_type_def_ = false;
 	enum class build_mode { folded, as_written, pinned };
 	build_mode mode_ = build_mode::folded;
+	bool warn_implicit_always_ = true;
 	// span a spec's parts, since a type declared in one part must stay
 	// live for the parts parsed after it; mutable so the const
 	// get_options() can hand out their addresses

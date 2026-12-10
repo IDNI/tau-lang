@@ -152,7 +152,8 @@ inline const option_set tau_core_option_set{ {
 		"cap the ABA oracle's mixed-type coverage expansion "
 		"(0 = unlimited)" },
 	{ "ltl-timeout", "ltl", std::size_t{ ltl_timeout_sec_param },
-		"wall-clock cap in seconds on each ltlsynt call and each data "
+		"wall-clock cap in seconds on each synthesis request, whose "
+		"ltlsynt calls and strategy checks share it, and on each data "
 		"game (0 = no watchdog)" },
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"omcat synthesis algorithm: A, B, D or auto" },
@@ -274,11 +275,6 @@ inline const option_set tau_core_option_set{ {
 		"read a temporal formula over infinite traces or over the "
 		"finite traces of LTLf, whose end the system chooses: "
 		"infinite or finite" },
-	{ "ltl-parameters", "ltl", std::string("existential"),
-		"read the uninterpreted constants of a program-set expression "
-		"as values the program chooses once (existential) or as values "
-		"the expression must admit every one of, which the program may "
-		"read (universal)" },
 	{ "ltl-propositions", "ltl", std::string("hybrid"),
 		"what one proposition of an LTL skeleton stands for: a "
 		"comparison over a stream, a data subformula, or a data "
@@ -318,7 +314,7 @@ inline const option_set tau_core_option_set{ {
 	{ "tref-budget-soft", "run",
 		std::size_t{ tref_budget_soft_param },
 		"percentage of --tref-budget at which a sweep is forced "
-		"regardless of the gc growth trigger" },
+		"regardless of the gc growth trigger (1 to 100)" },
 	{ "compile-max-table-edges", "run",
 		std::size_t{ compile_max_table_edges },
 		"most edges of a Mealy view gen/compile carries as a table "
@@ -449,14 +445,12 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-strategy-max-states",
 		ltl_strategy_max_states_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-fixed-step-split-max-bits",
-		ltl_fixed_step_split_max_bits_param, hook));
+		ltl_fixed_step_split_max_bits_param,
+		ranged_count_codec{ 0, 16 }, hook));
 	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
 		word_set_codec{ "ltl-semantics", { "infinite", "finite" } },
-		hook));
-	TAU_TRY_VOID(repo.bind("ltl-parameters", ltl_parameters_param,
-		word_set_codec{ "ltl-parameters", { "existential", "universal" } },
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-propositions", ltl_propositions_param,
 		word_set_codec{ "ltl-propositions",
@@ -477,7 +471,8 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("cache-bound", cache_bound, hook));
 	TAU_TRY_VOID(repo.bind("tref-budget", tref_budget_param, hook));
-	TAU_TRY_VOID(repo.bind("tref-budget-soft", tref_budget_soft_param, hook));
+	TAU_TRY_VOID(repo.bind("tref-budget-soft", tref_budget_soft_param,
+		ranged_count_codec{ 1, 100 }, hook));
 	TAU_TRY_VOID(repo.bind("compile-max-table-edges", compile_max_table_edges,
 		hook));
 	TAU_TRY_VOID(repo.bind("compile-build-timeout", compile_build_timeout,

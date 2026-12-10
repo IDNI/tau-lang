@@ -27,8 +27,9 @@ namespace idni::tau_lang {
 /// its complement, so the region grows with each step of a run, and each
 /// shrink decides the Tau constants it holds. Past the budget the ledger
 /// stops tracking the region and values come from the general solver.
-/// Default 2000; 0 = unlimited; set via `api::set_max_constant_size`,
-/// `--max-constant-size` or the REPL option `maxconstantsize`. Declared here
+/// Default 2000; 0 = unlimited; set via `api::set_max_constant_size` or the
+/// option `max-constant-size` (`--max-constant-size`,
+/// `set max-constant-size`, `TAU_MAX_CONSTANT_SIZE`). Declared here
 /// rather than in solver.h: the verdict fingerprint of satisfiability.tmpl.h
 /// reads it, and that header cannot include solver.h.
 inline size_t max_constant_size = 2000;

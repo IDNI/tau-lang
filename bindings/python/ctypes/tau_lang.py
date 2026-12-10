@@ -22,6 +22,10 @@ Example — Mealy machine synthesis and stepping
     outputs = mealy_step(handle, {})
     print(outputs)  # {"outputs": {"o1": "{1/2}:qlt"}, "state": 1}
     mealy_free(handle)
+
+Every function may be called from any thread; the engine runs one call at a
+time, and :func:`last_error` reads the failure of the calling thread's last
+call.
 """
 
 # TODO (MEDIUM): decide fate of ctypes binding. Throw away ctypes binding in favor of nanobind?
@@ -180,7 +184,7 @@ def decide(formula: str) -> Verdict:
 
 
 def last_error() -> str:
-    """Short message describing the most recent non-realizability result."""
+    """Why the calling thread's last call failed; empty after a success."""
     lib = _load()
     p = lib.tau_lang_last_error()
     return p.decode("utf-8", errors="replace") if p else ""
