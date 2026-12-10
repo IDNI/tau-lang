@@ -3495,9 +3495,9 @@ form the Boolean operations print).  Any other text is a single atom.
 
 **Requirement**: an API key (`nlang-api-key`, `TAU_NLANG_API_KEY`, or the
 provider's `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must be configured for the
-oracle to answer. Each HTTP request is capped only when `nlang-http-timeout` (or
-`TAU_NLANG_HTTP_TIMEOUT`) sets a limit; by default it has none. Without a key a question the structure leaves
-open is UNKNOWN.
+oracle to answer. A request has a time limit only when `nlang-http-timeout`
+(or `TAU_NLANG_HTTP_TIMEOUT`) sets one; by default it has none. Without a key
+a question the structure leaves open is UNKNOWN.
 
 #### `bv` — bit width and unification
 
