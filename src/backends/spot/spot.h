@@ -122,7 +122,9 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// for none: every ltlsynt call (the constructions asked again, and with
 /// `opts.check` every construction) and every tool of a check share it,
 /// each with a watchdog of what the ones before it left. Once it is spent
-/// the call is an error that carries the timeout.
+/// the call is an error that carries the timeout. Inside a command they
+/// share its time limit too (global_limits.h): past its deadline no tool
+/// starts, and the command reaches that limit.
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
 /// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
 /// `aiger` as `--aiger --verify`.

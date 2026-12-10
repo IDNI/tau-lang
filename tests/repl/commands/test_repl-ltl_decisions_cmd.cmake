@@ -223,11 +223,11 @@ add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split
 	"realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 # the values of one fixed step are exclusive, so a 2-bit split adds 4 cases
-# beside each past operator, not 2^4. ltl-timeout 0: an unoptimized build
-# needs more than the default 60 s for this game.
+# beside each past operator, not 2^4. An unoptimized build needs more than
+# a minute for this game.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split_two_bits
 	"realizable F(o2[t]:bv[2] = {1}) && G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))"
-	": T" FAIL_REGEX "forward reference|UNKNOWN" ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt)
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 # The split of a fixed step into its values put each value, a bf, where
 # the stream's variable was, leaving a bf inside a bf; the bitvector
 # widening pass read a child of the value there and crashed.
@@ -236,14 +236,14 @@ add_repl_test(ltl_decisions-fixed_step_split_under_widening
 	": T" FLAGS --bv-widening true REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_split_two_bits_under_widening
 	"realizable F(o2[t]:bv[2] = {1}) && G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))"
-	": T" FLAGS --bv-widening true ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt)
+	": T" FLAGS --bv-widening true REQUIRES ltlsynt)
 # The same nested values left the data game an atom it could not decide:
 # under a data game of one node, run found no solution at step 0.
 add_multiline_repl_test(ltl_decisions-fixed_step_split_run
 	"i1\\[1\\] : bv\\[1\\] := 1.*Execution step: 3\n(o1\\[3\\] := 1|o1\\[3\\] := 0\no2\\[3\\] := 1)\n"
 	FAIL_REGEX "No solution found|UNKNOWN|Error"
-	STDIN "set ltl-data-game-max-nodes 1\\nrun 4 steps G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1)).\\n1\\nq\\n"
-	REQUIRES ltlsynt)
+	STDIN "run 4 steps G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1)).\\n1\\nq\\n"
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_three_bits_default
 	"realizable (o1[t]:bv[3] = i1[1]:bv[3]) S (o2[t]:bv[3] = {1})"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)

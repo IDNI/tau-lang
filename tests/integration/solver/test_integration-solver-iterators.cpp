@@ -521,6 +521,25 @@ TEST_SUITE("atomless_choose_value_ledger declines") {
 		CHECK( !x.value().has_value() );
 	}
 
+	// Not a decline: max_constant_size is 0 by default, which bounds
+	// nothing, so the same region gives a value, and the value is not {a}.
+	TEST_CASE("at the default max_constant_size the region gives a value") {
+		REQUIRE( max_constant_size == 0 );
+		fresh_element_ledger ledger;
+		const size_t sbf = sbf_type_id<node_t>();
+		tref a = constant_a();
+		tref na = reduced((~tau::get(a)).get());
+		std::vector<std::pair<tref, tref>> cofactors{ { a, na } };
+		auto x = atomless_choose_value_ledger<node_t>(cofactors, sbf,
+			ledger_options(ledger));
+		REQUIRE( x.has_value() );
+		REQUIRE( x.value().has_value() );
+		tref v = x.value().value();
+		tref differs = reduced(((tau::get(v) & tau::get(na))
+			| (~tau::get(v) & tau::get(a))).get());
+		CHECK_FALSE( tau::get(differs).equals_0() );
+	}
+
 	TEST_CASE("exclusions that leave no fresh region") {
 		fresh_element_ledger ledger;
 		const size_t sbf = sbf_type_id<node_t>();

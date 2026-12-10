@@ -95,9 +95,8 @@ inline size_t max_consistency_subsets() {
  */
 inline size_t max_cover_products() { return max_cover_products_param; }
 
-// The ltlsynt watchdog, the algorithm choice and the QE cap
-// (`ltl_timeout_sec_param`, `ltl_algorithm_param`, `ltl_qe_max_vars_param`
-// and their accessors) live in ltl_aba_limits.h so the qlt plugin headers,
+// The algorithm choice and the QE cap (`ltl_algorithm_param`,
+// `ltl_qe_max_vars_param` and their accessors) live in ltl_aba_limits.h so the qlt plugin headers,
 // which are compiled before this header is complete, can read them.
 
 /**
@@ -118,7 +117,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	};
 	mix(max_consistency_subsets());
 	mix(max_cover_products());
-	mix((size_t) ltl_timeout_sec());
 	mix(std::hash<std::string>{}(ltl_algorithm_choice()));
 	mix(ltl_qe_max_vars());
 	mix(ltl_hoa_max_states());
@@ -126,10 +124,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(ltl_max_refinement_rounds());
 	mix(ltl_data_fixpoint_rounds());
 	mix(ltl_window_max_paths());
-	mix(ltl_closed_regions_timeout());
-	mix(ltl_data_game_max_nodes());
-	mix(ltl_data_game_max_memo());
-	mix(ltl_data_game_max_combinations());
+	mix(data_game_test_max_nodes);
 	mix(ltl_max_observations());
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));

@@ -1850,12 +1850,49 @@ static result<std::optional<solution<Node>>> pack_omcat_solve(
 			if constexpr (ba_has_omcat_solve_inequality_system<Node, BA>)
 				return ba_descriptor<BA, Node>
 					::omcat_solve_inequality_system(sys, opts);
-			return std::nullopt;
+			else {
+				// checked for every BA of the pack as the solver compiles
+				static_assert(!ba_descriptor<BA, Node>::non_aba_omcat,
+					"a BA whose variables are points (non_aba_omcat) "
+					"must declare omcat_solve_inequality_system");
+				return std::nullopt;
+			}
 		});
 	if (s) return std::move(*s);
+	// Every BA whose variables are points has a point solver (the
+	// static_assert above), so an owner without one means a caller handed
+	// over a system whose variables are not points.
 	res_t r;
-	return r.with_error(code::solver_error, "UNKNOWN: the type has no "
-		"point solver");
+	return r.with_error(code::internal_error, "internal error: the point "
+		"solver was asked about a type whose variables are not points");
+}
+
+/**
+ * @brief Checks a point solver's model of @p sys against every atom.
+ *
+ * The point solver checks its model itself, so an atom it fails here is a
+ * defect of that solver, not a system the solver cannot decide.
+ * @return Nothing when every atom reduces to T under @p model; a
+ * `code::internal_error` naming the first atom that does not, or the report
+ * of a failed reduction.
+ */
+template <NodeType node>
+static result<void> check_point_model(const inequality_system<node>& sys,
+	const solution<node>& model)
+{
+	using tau = tree<node>;
+	result<void> r;
+	for (tref atom : sys) {
+		TAU_TRY(tref value, bf_reduce_canonical<node>()(
+			rewriter::replace<node>(atom, model)));
+		if (!tau::get(value).equals_T())
+			return r.with_error(code::internal_error,
+				"internal error: the point solver's model does "
+				"not satisfy an atom",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(atom))}});
+	}
+	return r.with_value();
 }
 
 // The owning BA's model of sys, checked against every atom.
@@ -1863,20 +1900,10 @@ template <NodeType node>
 static result<std::optional<solution<node>>> omcat_solve_verified(
 	const inequality_system<node>& sys, const solver_options& options)
 {
-	using tau = tree<node>;
 	result<std::optional<solution<node>>> r;
 	TAU_TRY(auto s, pack_omcat_solve<node>(options.type_id, sys, options));
 	if (!s) return r.with_value(std::nullopt);
-	for (tref atom : sys) {
-		TAU_TRY(tref value, bf_reduce_canonical<node>()(
-			rewriter::replace<node>(atom, s.value())));
-		if (!tau::get(value).equals_T())
-			return r.with_error(code::solver_error,
-				"UNKNOWN: the point solver's model does not "
-				"satisfy an atom",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(atom))}});
-	}
+	TAU_TRY_VOID(check_point_model<node>(sys, s.value()));
 	return r.with_value(std::move(s));
 }
 

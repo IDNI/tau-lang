@@ -40,7 +40,7 @@ char short_letter(const std::string& name, const std::string& command) {
 // One core option with a short letter, one without and one that takes a
 // word, as tau_init() would declare them.
 const idni::option_set core_sample{ {
-	{ "max-fixpoint-steps", "solver", std::size_t{ 500 }, "fixpoint cap" },
+	{ "spec-size-warn", "run", std::size_t{ 0 }, "spec size warning" },
 	{ "ltl-max-observations", "ltl", std::size_t{ 8 }, "observation cap" },
 	{ "ltl-propositions", "ltl", std::string("hybrid"),
 		"what a proposition stands for" },
@@ -93,7 +93,7 @@ TEST_SUITE("cli_options") {
 		REQUIRE(declare_program_options(repo, tau_artifact_option_set,
 			tau_artifact_surfaces).has_value());
 		auto r = parse(repo, { "program", "-S", "trace", "-q",
-			"--print-spec", "--max-fixpoint-steps", "9" },
+			"--print-spec", "--spec-size-warn", "9" },
 			artifact_args_config);
 		REQUIRE(r.has_value());
 		CHECK(repo.get<std::string>("severity") == "trace");
@@ -103,9 +103,9 @@ TEST_SUITE("cli_options") {
 		REQUIRE(parse(repo, { "program", "-b" }, artifact_args_config)
 			.has_value());
 		CHECK(repo.get<bool>("benchmarks"));
-		CHECK(repo.get<std::size_t>("max-fixpoint-steps") == 9);
+		CHECK(repo.get<std::size_t>("spec-size-warn") == 9);
 		// a core option has no short letter on an artifact
-		CHECK_FALSE(parse(repo, { "program", "-f", "9" },
+		CHECK_FALSE(parse(repo, { "program", "-w", "9" },
 			artifact_args_config).has_value());
 		auto unknown = parse(repo, { "program", "--color" },
 			artifact_args_config);
@@ -223,18 +223,18 @@ TEST_SUITE("cli_options") {
 		REQUIRE(repo.declare(core_sample).has_value());
 		REQUIRE(declare_program_options(repo, tau_cli_option_set,
 			tau_surfaces).has_value());
-		REQUIRE(parse(repo, { "tau", "-f", "9" }).has_value());
-		CHECK(repo.get<std::size_t>("max-fixpoint-steps") == 9);
+		REQUIRE(parse(repo, { "tau", "-w", "9" }).has_value());
+		CHECK(repo.get<std::size_t>("spec-size-warn") == 9);
 		REQUIRE(parse(repo, { "tau", "--ltl-max-observations", "5" })
 			.has_value());
 		CHECK(repo.get<std::size_t>("ltl-max-observations") == 5);
 		REQUIRE(parse(repo, { "tau", "--ltl-propositions", "atoms" })
 			.has_value());
 		CHECK(repo.get<std::string>("ltl-propositions") == "atoms");
-		auto bad = parse(repo, { "tau", "--max-fixpoint-steps", "abc" });
+		auto bad = parse(repo, { "tau", "--spec-size-warn", "abc" });
 		CHECK_FALSE(bad.has_value());
 		CHECK(has_text(bad.report(), "does not take the value",
-			"max-fixpoint-steps"));
+			"spec-size-warn"));
 	}
 
 	TEST_CASE("every short letter is used once per command") {

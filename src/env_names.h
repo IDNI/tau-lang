@@ -60,8 +60,7 @@ inline std::vector<std::string> env_names(std::string_view prefix) {
 /// One warning for each environment variable of @p prefix that is the
 /// variable of no option of @p repo and is one edit away from the variable
 /// of an option that reads the environment: a misspelled
-/// `TAU_MAX_FIXPOINT_STEP` is read by nothing, and names
-/// `TAU_MAX_FIXPOINT_STEPS`.
+/// `TAU_TIME_LIMI` is read by nothing, and names `TAU_TIME_LIMIT`.
 inline result<void> misspelled_option_variables(
 	const idni::options_repository& repo, std::string_view prefix)
 {

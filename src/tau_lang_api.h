@@ -28,9 +28,12 @@
  *   streams of `ctx`. `api<node>::get_interpreter` and `api<node>::step` are
  *   the api's way to the same.
  *
- * The options that steer these functions (`ltl-alg`, `ltl-timeout`, ...) are
- * those that `tau --help` lists, read and written through `idni::options()`
- * or their `TAU_` variables.
+ * The options that steer these functions (`ltl-alg`, `ltl-verify-strategy`,
+ * ...) are those that `tau --help` lists, read and written through
+ * `idni::options()` or their `TAU_` variables. `time-limit` and
+ * `memory-limit` bound a command, which these functions do not open: a
+ * caller runs them inside `within_limits` (global_limits.h) for the two
+ * limits to apply.
  */
 
 #ifndef __IDNI__TAU__TAU_LANG_API_H__

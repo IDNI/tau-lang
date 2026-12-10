@@ -580,9 +580,12 @@ static bool constant_node_fits(const node& v) {
 		|| ba_constants<node>::fits(v.get_ba_constant_id(), v.ba_type);
 }
 
+// Every node built is a poll of the limits of the command (global_limits.h):
+// the work of a command builds nodes as it goes, so it ends at a limit.
 template <NodeType node>
 tref tree<node>::get_raw(const node& v, const tref* ch, size_t len, tref r) {
 	if (!constant_node_fits<node>(v)) return nullptr;
+	poll_limits();
 	return base_t::get_raw(v, ch, len, r);
 }
 
@@ -613,6 +616,7 @@ tref tree<node>::get(const node& v, const tref* ch, size_t len, tref r) {
 		}
 		return n.ba_type;
 	};
+	poll_limits();
 	if (!base_t::use_hooks) return get_raw(v, ch, len, r);
 	// get with hooks: set hook first if not hooked. Construct the
 	// (stateless) get_hook inside the lambda -- the stored std::function
