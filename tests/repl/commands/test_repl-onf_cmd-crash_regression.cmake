@@ -1,5 +1,5 @@
 #
-# NF-N1 regression: onf_cmd used to feed the variable argument (n[1], per the
+# A regression: onf_cmd used to feed the variable argument (n[1], per the
 # grammar `"onf" __ variable __ onf_cmd_arg`) through get_any/apply_all_defs,
 # which resolves through tau_spec::add and hits its default-case assert(false)
 # on a bare `variable` node -- aborting in debug builds and returning nullptr

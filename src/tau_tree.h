@@ -604,6 +604,14 @@ struct
 		// so that it keeps the types it has; nullptr refuses the reference
 		// (the callee reports why). Null: such a reference stays as parsed.
 		const std::function<tref(tref)>* history_lookup = nullptr;
+		// Receives the tree as written: transformed from the parse tree,
+		// before type inference and the rewrites after it (forward
+		// references shifted into lookbacks). Read by the early-time
+		// analysis (early_time.h).
+		tref* as_written = nullptr;
+		// Warn about the bare conjuncts that scope_bare_clauses scopes in
+		// a specification the input states (warn_implicit_always_of_input).
+		bool warn_implicit_always = false;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
@@ -1261,6 +1269,55 @@ bool is_logical_or_functional_quant(tref n);
 /** @brief Return `true` if @p sub_fm appears as a subtree of @p fm. */
 template <NodeType node>
 bool contains(tref fm, tref sub_fm);
+
+/**
+ * @brief Return `true` if @p term reads a stream at a time relative to the
+ * current step: it holds a stream reference whose offset is not an integer,
+ * such as `o1[t]` or `o1[t-1]`, or one built without an offset (the
+ * two-argument `build_in_var` and `build_out_var`), which names no step, so
+ * that nothing says it has one value at every step.
+ */
+template <NodeType node>
+bool reads_stream_at_relative_time(tref term);
+
+/**
+ * @brief Return `true` if putting @p term in place of @p var in @p scope
+ * moves @p term to a place where it no longer denotes the value @p var stood
+ * for. A substitution `ex var (var = term && phi) == phi[var := term]` is
+ * then not an identity, and every pass that eliminates a quantifier by a
+ * witness declines such a term. @p var has one value in the whole of
+ * @p scope; a term has it only as far as what it holds carries:
+ *
+ * - A read of a stream at a relative time (`o1[t]`, `o1[t-1]`, an offset
+ *   that is not an integer, or no offset) names another step under any
+ *   temporal operator, which binds the time anew.
+ * - A reference (`k()`, `k(y)`) counts as such a read. Its definition is
+ *   not known here, since a known one is expanded first, and may be given
+ *   later as a read at the current step (`k() := o1[t]`).
+ * - A read of a stream at a fixed step (`i1[1]`) has one value at every
+ *   step of a path, so it may go under `G`, `F`, `U` and the like. Under a
+ *   path quantifier (`A`, `E`) it is read on the other paths from the
+ *   current state, where the stream has other values at every step the
+ *   state has not reached: at step 0 no `x` chosen as `i1[1]` equals
+ *   `i1[1]` on every path. Under a semantic negation (`-`) it is a stream
+ *   of another game.
+ * - A term that reads no stream has one value on every path, so it may go
+ *   under `A` and `E`.
+ * - No term may go under a semantic negation. `- φ` is a closed statement
+ *   about φ's own game, which chooses its free variables itself
+ *   (`x = 0 && -(x != 0)` is `F`, since `x != 0` is realizable), and a `-`
+ *   over a quantified variable is not decided at all: the answer is
+ *   UNKNOWN. A witness put there, a constant included, would decide it by
+ *   reading the variable as a parameter of that game:
+ *   `ex x (x = 0 && -(x != 0))` would become `-(0 != 0)`, which is `T`.
+ *
+ * So the answer is `true` when @p var occurs in @p scope under a temporal
+ * operator and @p term reads a stream at a relative time or holds a
+ * reference, under `A` or `E`
+ * and @p term reads a stream, or under `-`.
+ */
+template <NodeType node>
+bool moves_witness_out_of_context(tref var, tref term, tref scope);
 
 /** @brief Return `true` if @p n is a `wff` whose child is an (in)equality or order comparison. */
 template <NodeType node>
