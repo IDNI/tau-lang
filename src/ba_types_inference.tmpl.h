@@ -2090,7 +2090,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	// Reports the inference error @p e with the written names.
 	auto report = [&](auto e) {
-		std::visit([&](auto& x) { x.element = restored(x.element); }, e);
+		// a width error of `overflow off` names no element
+		std::visit([&](auto& x) {
+			if constexpr (requires { x.element; })
+				x.element = restored(x.element);
+		}, e);
 		inference_error_message<node>(e, options.diagnostics);
 	};
 

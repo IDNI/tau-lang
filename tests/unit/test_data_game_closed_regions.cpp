@@ -160,15 +160,21 @@ TEST_SUITE("data game: closed regions over one owner") {
 			CHECK(v.value() == data_game_verdict::unrealizable);
 	}
 
-	// The closed regions take their own time budget, which must not
-	// outlive one the caller set: with the caller's already passed, they
-	// are not asked, and the game stays undecided.
-	TEST_CASE("the closed regions end within a budget the caller set"
+	// The closed regions are bounded as the rest of the game, by the limits
+	// of the command: past its deadline the game reaches the time limit.
+	TEST_CASE("the closed regions end at the time limit of the command"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		const auto s = solution_of(spec_main(until_or_spec));
-		time_budget_handled caller(std::chrono::nanoseconds(1));
-		CHECK_FALSE(on_formula_regions(s).has_value());
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now()
+				- std::chrono::seconds(1);
+			try { (void) on_formula_regions(s); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		CHECK(reached == limit_kind::time);
 	}
 
 	// A region that keeps quantifiers is no move to play. A caller that
