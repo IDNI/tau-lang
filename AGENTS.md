@@ -695,6 +695,8 @@ The external C++ API. Template specializations live in `api.tmpl.h`, `api.tmpl.s
 - The library raises no exception. Every error travels in a `result<T>` report.
   `result<T>` lives in `external/parser/src/utility/diagnostics.h`. The tau
   helpers and the `TAU_TRY` macros live in `src/tau_diagnostics.h`.
+- `limit_reached` (`src/global_limits.h`) is the one exception, and it never
+  leaves an `api` entry or a binding.
 - Never add a new `throw` site. Do not wrap a failed `result<T>` in an exception
   for a caller that still throws.
 - A `result<T>` that reaches a function which still throws changes that
