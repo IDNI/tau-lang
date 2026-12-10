@@ -254,15 +254,15 @@ add_multiline_repl_test(ltl_compositional-update_revises_one_part
 
 # A constant cannot anchor the start of a piece: the part stays whole, and
 # no split is reported (review of #281, where the anchor on the constant's
-# frozen stream split it). A constant is chosen once, before step 0 (#326),
-# so the environment answers it with an i1[0] that differs from it at step 0,
-# and the verdict is F; before #326 the constant was a frozen stream chosen
-# beside the first output, and the verdict was T. The guard
-# "ltl_compositional_parts" keeps the case about the anchor.
+# frozen stream split it). The constant is chosen once, before step 0
+# (#326), and the environment can give an i1[0] that differs from it; but
+# the clause reads o1[t-1], so it starts at step 1, where [t >= 1] holds, and
+# the verdict is T. The guard "ltl_compositional_parts" keeps the case about
+# the anchor.
 add_repl_test(ltl_compositional-frozen_constant_is_no_anchor
 	"realizable G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))"
-	"%1: F[\r\n]" NO_TRACE
-	FAIL_REGEX "%1: T" "UNKNOWN" "Error" "ltl_compositional_parts"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%1: F" "UNKNOWN" "Error" "ltl_compositional_parts"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 # The control: with a stream in place of the frozen constant the same shape
 # is split in two, so the case above is decided with splitting on and keeps
