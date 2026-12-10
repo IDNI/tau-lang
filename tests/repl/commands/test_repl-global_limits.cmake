@@ -103,6 +103,19 @@ if(NOT WIN32)
 		"limit timing: within the margins"
 		FAIL_REGEX "past a margin|no message|o1\\[0\\]"
 		TIMEOUT 120)
+	# After a limit the answer and the end of tau come at once. This command
+	# builds a large store in 30 s: listing its nodes to empty the caches,
+	# or destroying them at the end, takes a second or two in a Devel build.
+	# The answer came 0.10 to 0.14 s after the limit and the end 0.03 to
+	# 0.06 s after the answer, at a load of 4 on 4 cores. The margins, 1 s
+	# for the start of tau, the last check before the limit and the
+	# unwinding of the work, and 0.5 s to the end, which only writes the
+	# output, hold on a runner seven times as slow.
+	add_raw_repl_test(global_limits-time_answered_and_ended_at_once
+		"${_timing} 30 1 0.5 ${TAU_RUN} --max-fixpoint-steps 0 --time-limit 30 -e \"sat always o1[t]:bv[1] = o1[t-2000]:bv[1]\""
+		"limit timing: within the margins"
+		FAIL_REGEX "past a margin|no message|%[0-9]+: [TF]"
+		TIMEOUT 120 REQUIRES bv)
 endif()
 
 # The session goes on: under the same limit the next command is answered, and
