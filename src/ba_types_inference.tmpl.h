@@ -3167,7 +3167,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// After the walk, transformed is the map of the root.
 	std::vector<subtree_map<node, tref>> child_maps(1);
 	auto on_enter = [&](tref n, tref parent) {
-		if (!enter_node(n, parent)) return false;
+		// a node typed as the walk enters it (an atom under `overflow
+		// off`) is a replacement among its parent's children
+		transformed = std::move(child_maps.back());
+		const bool walk = enter_node(n, parent);
+		child_maps.back() = std::move(transformed);
+		if (!walk) return false;
 		child_maps.emplace_back();
 		return true;
 	};
