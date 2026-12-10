@@ -977,13 +977,18 @@ part is: each strategy reads the inputs and writes only its own outputs.
   && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0))))
 ```
 
-Without the setting, `realizable` and `sat` still decide part by part a
+Without the setting, `realizable` and `sat` still decide part by part first a
 formula that reads more than 8 stream positions and splits this way: one game
 over all the parts grows exponentially with their number (ten independent
 `G (i_k = 1 -> F o_k = 1)` took over a minute as one game, and take less than
 a second part by part). The check of a realizable verdict then runs the
 parts. `run` is not affected. Parts that share an uninterpreted constant, a
 free variable or a named constant of a dense order are kept together.
+
+The parts and the whole formula are two ways to the same verdict. When the
+first way leaves the verdict undecided, the other one is tried, so the
+setting and the number of stream positions change only the order of the two
+and the time a verdict takes, not the verdict.
 
 The conjuncts of an `always` clause are split too. Each one keeps the start
 of its clause, the deepest lookback the clause reads: the part gets the
