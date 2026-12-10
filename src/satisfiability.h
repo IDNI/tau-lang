@@ -92,16 +92,22 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  * `sometimes` clauses into eventual-variable flags whose raising is then
  * searched. With two or more `sometimes` clauses each is first decided
  * alone with the always part, and one refuted alone refutes @p fm. With
- * `TAU_CACHE` the result is memoized per (formula, start time) and per
- * @p inputs, and the memo is dropped when `verdict_budget_fingerprint`
- * changes. Its searches have no step cap: the user's time and memory
- * limits bound them.
+ * `TAU_CACHE` the result is memoized per (formula, start time,
+ * @p clause_aw_warm_up) and per @p inputs, and the memo is dropped when
+ * `verdict_budget_fingerprint` changes. Its searches have no step cap: the
+ * user's time and memory limits bound them.
  * @tparam node Tree node type.
  * @param fm Normalized Tau formula; a single DNF clause.
  * @param start_time Starting time step (default: 0).
  * @param output When `true`, print diagnostic messages (default: `false`).
  * @param inputs How the input streams of a `sometimes` clause are read
  * (default: universally, as satisfiability defines them).
+ * @param clause_aw_warm_up Lookback of the always part of the clause @p fm
+ * is a part of (default: 0). The always statements of @p fm are asked from
+ * @p start_time plus the greater of it and their own lookback, since every
+ * always statement of a clause starts at the deepest lookback of any (README
+ * "Lookback initialization"); the interpreter decides a clause one part at a
+ * time.
  * @return Formula ready for step-by-step execution (`F` when @p fm has no
  * satisfiable continuation); an error when @p fm is null, still holds a
  * function or predicate reference, nests a temporal operator inside an
@@ -129,7 +135,7 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, in
  */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time = 0,
-	const bool output = false);
+	const bool output = false, const int_t clause_aw_warm_up = 0);
 
 /**
  * @brief Whether the temporal layer of @p fm is a positive combination: no
