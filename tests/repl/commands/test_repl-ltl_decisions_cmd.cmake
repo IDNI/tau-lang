@@ -348,3 +348,63 @@ add_multiline_repl_test(ltl_decisions-fixed_and_relative_comparison_run
 	FAIL_REGEX "o__ltl|UNKNOWN|Error"
 	STDIN "run 4 steps G(F(o3[t]:bv[2] = i1[1]:bv[2])) && G(o2[t]:bv[2] = o3[t]:bv[2]).\\n{3}\\nq\\n"
 	REQUIRES ltlsynt)
+
+# Propositions over the named qlt endpoint {b}, a value the specification
+# leaves open. m1 asks o1 between {b} and {0} infinitely often and o2 between
+# {1} and {b} always, which needs b < 0 and b > 1, so no trace satisfies it
+# (F). m1v is the negation of m1's formula, so it is valid (T). The
+# propositions over o1 and over o2 share only {b}. Under subformulas and
+# hybrid they interact through that name alone. The check of each comparison
+# over {b} alone stays undecided, and each is a check of outputs, so it must
+# not turn the verdict into UNKNOWN. With the sbf conjunct the data game gives
+# no verdict, and the abstraction decides. Under atoms m1v is still UNKNOWN,
+# so it runs under subformulas and hybrid only.
+set(_named_m1 "sat always sometimes (o1[t]:qlt > {b}:qlt && o1[t]:qlt < {0}:qlt) && always (o2[t]:qlt < {b}:qlt && o2[t]:qlt > {1}:qlt) && always sometimes (o3[t]:sbf = 1)")
+set(_named_m1v "valid sometimes always (o1[t]:qlt <= {b}:qlt || o1[t]:qlt >= {0}:qlt) || sometimes (o2[t]:qlt >= {b}:qlt || o2[t]:qlt <= {1}:qlt) || sometimes always (o3[t]:sbf = 0)")
+# The closing line of an undecided decision. A decided run may still print
+# the undecided checks as warnings, which end in "satisfiability could not be
+# decided" and name no verdict.
+set(_undecided_verdict "UNKNOWN:[^\n]*(realizability|validity)[^\n]*could not be decided|UNKNOWN: the synthesis backend failed")
+foreach(_mode atoms subformulas hybrid)
+	add_repl_test(ltl_decisions-qlt_named_endpoint_m1_${_mode}
+		"${_named_m1}" "%1: F"
+		FLAGS --ltl-propositions ${_mode}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_undecided_verdict}|%1: T"
+		REQUIRES ltlsynt qlt)
+endforeach()
+foreach(_mode subformulas hybrid)
+	add_repl_test(ltl_decisions-qlt_named_endpoint_m1v_${_mode}
+		"${_named_m1v}" "%1: T"
+		FLAGS --ltl-propositions ${_mode}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_undecided_verdict}|%1: F"
+		REQUIRES ltlsynt qlt)
+endforeach()
+
+# An output atom whose check normalization cannot decide: whether some o4
+# meets (fall x (o4 + x)) = 0. The other conjuncts ask o1 > o2 infinitely
+# often and o2 > o1 always, which no trace meets, whatever that atom is. So
+# sat and realizable answer F, and valid of the negation answers T. With the
+# bv[4] conjunct the data game gives no verdict, and the abstraction decides.
+# A check of an output read as feasible only leaves the system a move more,
+# so it must not turn the abstraction's loss into UNKNOWN.
+set(_undecided_output_order "always sometimes (o1[t]:bv[8] > o2[t]:bv[8]) && always (o2[t]:bv[8] > o1[t]:bv[8]) && always ((fall x (o4[t]:bv[8] + x:bv[8])) = {0})")
+set(_undecided_output_sat "sat ${_undecided_output_order} && always sometimes (o3[t]:bv[4] = {1}:bv[4])")
+set(_undecided_output_realizable "realizable ${_undecided_output_order} && always sometimes (o3[t]:bv[4] = i3[t]:bv[4])")
+set(_undecided_output_valid "valid sometimes always (o1[t]:bv[8] <= o2[t]:bv[8]) || sometimes (o1[t]:bv[8] >= o2[t]:bv[8]) || sometimes ((fall x (o4[t]:bv[8] + x:bv[8])) != {0}) || sometimes always (o3[t]:bv[4] != {1}:bv[4])")
+set(_undecided_output_sat_verdict F)
+set(_undecided_output_realizable_verdict F)
+set(_undecided_output_valid_verdict T)
+foreach(_form sat realizable valid)
+	if(_undecided_output_${_form}_verdict STREQUAL "F")
+		set(_other T)
+	else()
+		set(_other F)
+	endif()
+	foreach(_mode atoms subformulas hybrid)
+		add_repl_test(ltl_decisions-undecided_output_check_bv_${_form}_${_mode}
+			"${_undecided_output_${_form}}" "%1: ${_undecided_output_${_form}_verdict}"
+			FLAGS --ltl-propositions ${_mode}
+			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_undecided_verdict}|%1: ${_other}"
+			REQUIRES ltlsynt bv)
+	endforeach()
+endforeach()
