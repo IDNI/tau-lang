@@ -627,19 +627,18 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 	// future (F) of an input, so it would have to predict the input: a game
 	// it loses proves nothing, and `realizable` leaves the spec undecided.
 	// Writing 1 at every step keeps the first disjunct. The run said "it is
-	// unrealizable", with code unsat. No strategy is synthesised: the answer
-	// is the undecided route without a safety form.
+	// unrealizable", with code unsat. The formula reads the operator negated,
+	// so the system's tester need only stay at or above it
+	// (append_tester_constraints) and predicts nothing: the strategy that
+	// writes 1 is synthesised, and nothing says unsat.
 	TEST_CASE("a lost game whose tester predicts an input is no refutation"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto i = tau_api::get_interpreter("always ((o62[t]:bv[1] = 1) "
 			"|| !((i63[t]:bv[1] = 1) S ((i62[t]:bv[1] = 1) "
 			"&& F(i63[t]:bv[1] = 1)))).");
-		CHECK(!i.has_value());
+		CHECK(i.has_value());
 		CHECK(!report_has_code(i.report(), code::unsat));
-		CHECK(last_error_code(i.report()) == code::solver_error);
-		CHECK(last_error_message(i.report()) == "Tau specification is not "
-			"executable: no strategy was synthesised (see `realizable`)");
 	}
 #endif // TAU_PACK_HAS_BA_BV
 

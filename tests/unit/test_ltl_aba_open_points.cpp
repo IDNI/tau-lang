@@ -842,14 +842,18 @@ TEST_SUITE("LTL(ABA) open points: consistency constraints") {
 		CHECK(forbids_all(skel));
 	}
 
-	TEST_CASE("a stream-free residue in the skeleton is refused") {
+	// A named point {c}:qlt is the constant symbol <:c> (R132,
+	// constants_as_symbols), and the skeleton reads a comparison of
+	// constants as one rigid proposition, so `{c}:qlt > {0}:qlt` is no
+	// stream-free residue: it was refused while {c} was a value.
+	TEST_CASE("a comparison of a named point is a proposition of its constant") {
 		tref fm = spec_main("F (o24[t]:qlt = {0}:qlt) && "
 			"G (o24[t]:qlt = {0}:qlt || {c}:qlt > {0}:qlt).");
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
 		auto skel = ltl_skeleton_with_testers<node_t>(fm, atoms);
 		INFO("skeleton: " << (skel.has_value() ? skel.value().first : ""));
-		CHECK_FALSE(skel.has_value());
+		CHECK(skel.has_value());
 	}
 }
 
