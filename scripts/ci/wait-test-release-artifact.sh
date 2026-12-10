@@ -1,16 +1,19 @@
 #!/bin/bash
 # wait-test-release-artifact.sh <commit> <artifact> <minutes>
 #
-# Waits for the Test Release run of <commit> to upload <artifact> and writes
-# run_id=<id> to GITHUB_OUTPUT, for actions/download-artifact. A push run has
-# the commit as its head; a manual run names it at the end of its title. When
-# the run ends without the artifact, it writes nothing and succeeds; after
-# <minutes> without a run that has it, it fails. Needs GH_TOKEN and REPO.
+# Waits for the Test Release run of <commit> (the newest run that
+# test-release-runs.sh finds) to upload <artifact> and writes run_id=<id> to
+# GITHUB_OUTPUT, for actions/download-artifact. When the run ends without the
+# artifact, it says so in the step summary, writes no run_id and succeeds;
+# after <minutes> without a run that has it, it fails. Needs GH_TOKEN and
+# REPO.
 set -euo pipefail
+shopt -s inherit_errexit
 
 want="${1:?usage: wait-test-release-artifact.sh <commit> <artifact> <minutes>}"
 artifact="${2:?usage: wait-test-release-artifact.sh <commit> <artifact> <minutes>}"
 minutes="${3:?usage: wait-test-release-artifact.sh <commit> <artifact> <minutes>}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 sha="$(gh api "repos/${REPO}/commits/${want}" --jq .sha)"
 echo "waiting for ${artifact} of the Test Release run of ${sha}"
@@ -18,12 +21,7 @@ limit=$(( $(date +%s) + minutes * 60 ))
 run_id=""
 while :; do
 	if [ -z "$run_id" ]; then
-		run_id="$(gh run list --repo "$REPO" --workflow test-release.yml --limit 100 \
-			--json databaseId,headSha,displayTitle,createdAt \
-			--jq "[.[] | select((.displayTitle | test(\": (naming the run|nightly)\$\")) | not) | select(.headSha == \"${sha}\"
-				or ((.displayTitle | test(\" on [0-9a-f]{7,40}\$\"))
-					and ((.displayTitle | sub(\".* on \"; \"\")) as \$t | \"${sha}\" | startswith(\$t))))]
-				| sort_by(.createdAt) | reverse | .[0].databaseId // empty")"
+		run_id="$("${here}/test-release-runs.sh" "$sha" | jq -r '.[0].databaseId // empty')"
 		[ -z "$run_id" ] || echo "Test Release run ${run_id} of ${sha}"
 	fi
 	if [ -n "$run_id" ]; then
@@ -35,7 +33,9 @@ while :; do
 		fi
 		status="$(gh api "repos/${REPO}/actions/runs/${run_id}" --jq .status)"
 		if [ "$status" = completed ]; then
-			echo "::notice::Test Release run ${run_id} ended without the ${artifact} artifact."
+			message="Test Release run ${run_id} of ${sha} ended without the ${artifact} artifact."
+			echo "::notice::${message}"
+			[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$message" >> "$GITHUB_STEP_SUMMARY"
 			exit 0
 		fi
 	fi

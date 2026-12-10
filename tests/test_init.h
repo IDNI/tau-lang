@@ -3,9 +3,11 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 
 #include <cassert>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <system_error>
 #include "quiet_doctest.h"
 #include "defs.h"
 #include "logging.h"
@@ -70,8 +72,11 @@ inline int unsetenv(const char* name) {
 // registers or executes anything -- no inline-variable-per-TU question
 // arises at all.
 //
-// Out-of-range values clamp to the default, matching the api setters
-// (api::set_preprocess_placement and friends).
+// A value that is not a whole number in range is an error: main() prints it
+// and exits with 1 before any case runs, so an experiment never measures the
+// default in place of the value it names. The labels are named in full: the
+// macOS <sys/ucred.h> declares a global struct label, which the
+// using-directive above makes ambiguous.
 inline idni::diagnostics::result<void> apply_tau_experiment_env() {
 	idni::diagnostics::result<void> r;
 	auto env_int = [&r](const char* name, int lo, int hi, int fallback) {
@@ -81,8 +86,18 @@ inline idni::diagnostics::result<void> apply_tau_experiment_env() {
 			read ? v.value() : std::nullopt;
 		r.merge(std::move(v));
 		if (!read || !text) return fallback;
-		int i = std::atoi(text->c_str());
-		return (i >= lo && i <= hi) ? i : fallback;
+		int i = 0;
+		const char* first = text->data();
+		const char* last = first + text->size();
+		const auto [end, ec] = std::from_chars(first, last, i);
+		if (ec != std::errc{} || end != last || i < lo || i > hi) {
+			r.error(idni::diagnostics::code::invalid_argument,
+				idni::parser_strings::messages::option_env_bad_value,
+				{ { idni::parser_strings::label::name, name },
+				  { idni::parser_strings::label::value, *text } });
+			return fallback;
+		}
+		return i;
 	};
 	preprocess_placement = static_cast<preprocess_site>(
 		env_int("TAU_PREPROCESS_PLACEMENT", 0, 2,

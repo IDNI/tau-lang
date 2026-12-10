@@ -105,3 +105,50 @@ pwr_run_ctl_star(ctl_EG_E_other_output "E(G(${_z}))"
 pwr_run_ctl_star(ctl_keep_EF_EG "(G(o2[t]:bv[1] = 1)) && (E(F(${_z})))"
 	"E(G(${_one}))"
 	"o1\\[2\\] := 1\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1")
+
+# An update with two always statements that the normalizer keeps apart (one
+# nests a sometimes) is revised with both: the revision read the first one
+# only and dropped `G o5 = 1`, so o5 kept its old value 0. The update is read
+# at step 1 and holds from step 2: every value from there on is matched whole.
+# The revised spec is one always that holds both recurring goals, the running
+# `F o1 = 1` and the update's `F o6 = 1`, as written, in either order.
+set(_o5_is_1 "o5\\[2\\] := 1[\r\n].*o5\\[3\\] := 1[\r\n].*o5\\[4\\] := 1[\r\n]")
+set(_o5_not_1 "o5\\[[2-4]\\] := ([^1\r\n]|1[^\r\n])")
+set(_gf1 "F o1\\[t\\]:bv\\[1\\] = 1")
+set(_gf6 "F o6\\[t\\]:bv\\[1\\] = 1")
+set(_o1_o6_recur "Updated specification \\([0-9]+ chars\\): always \\(([^()\n]*${_gf1}[^()\n]*${_gf6}|[^()\n]*${_gf6}[^()\n]*${_gf1})[^()\n]*\\)[\r\n]")
+add_multiline_repl_test(pwr_matrix-update_keeps_its_second_always
+	"${_o1_o6_recur}.*${_o5_is_1}"
+	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o5[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1)).\\nF.\\n(G F (o6[t]:bv[1] = 1)) && G (o5[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|${_o5_not_1}" REQUIRES ltlsynt)
+# a control, which devel passes too: the same update in the other order kept
+# both already
+add_multiline_repl_test(pwr_matrix-update_keeps_its_first_always
+	"${_o1_o6_recur}.*${_o5_is_1}"
+	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o5[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nG (o5[t]:bv[1] = 1) && (G F (o6[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|${_o5_not_1}" REQUIRES ltlsynt)
+# three always statements: devel kept the first only, so o2 stayed 0 and o4
+# was never written; the revised spec is one always that holds `F o3 = 1`
+add_multiline_repl_test(pwr_matrix-update_keeps_its_three_always
+	"Updated specification \\([0-9]+ chars\\): always \\([^()\n]*F o3\\[t\\]:bv\\[1\\] = 1[^()\n]*\\)[\r\n].*o2\\[2\\] := 1[\r\n].*o4\\[2\\] := 1[\r\n].*o2\\[3\\] := 1[\r\n].*o4\\[3\\] := 1[\r\n].*o2\\[4\\] := 1[\r\n].*o4\\[4\\] := 1[\r\n]"
+	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o2[t]:bv[1] = 0)).\\nF.\\n(G F (o3[t]:bv[1] = 1)) && (G (o2[t]:bv[1] = 1)) && (G (o4[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|o[24]\\[[2-4]\\] := ([^1\r\n]|1[^\r\n])" REQUIRES ltlsynt)
+# The parts of the running spec that the update does not touch join the
+# data game's fallback candidate after it is built. `G (o1 = 0)` refutes the
+# running `F (o1 = 1)`, and the fallback gave up every goal of the
+# alternative, the untouched `F (o4 = 1)` among them: o4 was never 1 again.
+set(_o4_goal "Updated specification[^\n]*F o4\\[t\\]:bv\\[1\\](' = 0| = 1)[^\n]*\n")
+set(_o4_once ".*o4\\[[1-4]\\] := 1[\r\n]")
+set(_o1_not_0 "o1\\[[1-4]\\] := ([^0\r\n]|0[^\r\n])")
+set(_o4_goals "(always u[t] = i1[t]) && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1) && F(o4[t]:bv[1] = 1)")
+add_multiline_repl_test(pwr_matrix-game_fallback_keeps_an_untouched_goal
+	"${_o4_goal}${_o4_once}"
+	STDIN "run 5 steps ${_o4_goals}.\\nG(o1[t]:bv[1] = 0).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|${_o1_not_0}" REQUIRES ltlsynt)
+# the same through a disjunctive update: the revision by its first clause
+# `G (o1 = 0)` gives the fallback, which kept no `F (o4 = 1)` either; devel
+# installed the whole update with it
+add_multiline_repl_test(pwr_matrix-game_fallback_of_a_disjunct_keeps_an_untouched_goal
+	"${_o4_goal}${_o4_once}"
+	STDIN "run 5 steps ${_o4_goals}.\\nG(o1[t]:bv[1] = 0) || (F(o5[t]:bv[1] = 1) && F(o6[t]:bv[1] = 1) && F(o7[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed" REQUIRES ltlsynt)

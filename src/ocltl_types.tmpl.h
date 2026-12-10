@@ -76,6 +76,12 @@ result<BA> ocltl_witness_wide(const std::vector<BA>& a, const ocltl_type_mask_wi
 		else if (neg_b_zero && !pos_b_zero) b.emplace(*b | m); // b covers m entirely
 		else {
 			TAU_TRY(BA part, desc::splitter(m, st));
+			// a proper part, or b would not differ from what it must not be
+			TAU_TRY(bool empty, desc::is_zero(part));
+			TAU_TRY(bool whole, desc::is_zero(m & ~part));
+			if (empty || whole)
+				return r.with_error(code::solver_error, "the splitter "
+					"gave no proper part of a minterm");
 			b.emplace(*b | part);                              // atomless proper part
 		}
 	}
