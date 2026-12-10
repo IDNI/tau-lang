@@ -20,6 +20,7 @@
 #include "tau_tree.h"
 #include "union_find.h"
 #include "ba_types.h"
+#include "overflow_mode.h"
 
 namespace idni::tau_lang {
 
@@ -33,6 +34,10 @@ struct type_inference_options {
 	/// Receives the error of an arithmetic operator over a type without
 	/// arithmetic operations; the error is logged when null.
 	report* diagnostics = nullptr;
+	/// Internal: the state of the `overflow off` typing of the part being
+	/// typed (overflow_off_state in ba_types_inference_off.tmpl.h); null
+	/// under `overflow on`. Set by infer_ba_types, not by its callers.
+	void* off_state = nullptr;
 };
 
 /**
@@ -44,6 +49,13 @@ struct type_inference_options {
  * for the one `options.diagnostics` receives.
  * Rewrite hooks (`tree::use_hooks`) are off during the call and restored
  * afterwards.
+ *
+ * The bitvector arithmetic of @p n is typed by the mode in force
+ * (`arith_overflow_off`, overflow_mode.h), changed for what follows by an
+ * `overflow on|off` directive among the commands of a REPL line or the
+ * parts of a specification. Under `overflow off` the width rule is part of
+ * the inference (ba_types_inference_off.tmpl.h): a term whose width cannot
+ * be determined is a type error, never typed at a default width.
  *
  * @tparam node Tree node type.
  * @param n Root formula node to type-check.

@@ -291,6 +291,10 @@ TEST_SUITE("solve_inequality_system") {
 	// and absorbed disjuncts.
 	TEST_CASE("ledger: the region of a repeated commit stays small") {
 		using tau = tree<node_t>;
+		// The ledger keeps the values a run commits; inside a run the
+		// value read from an input keeps the reading of its constants
+		// (run_values_scope), as the interpreter's step has it.
+		run_values_scope in_a_step;
 		size_t type_id = get_ba_type_id<node_t>(tau_type<node_t>());
 		tref eq = get_nso_rr<node_t>(tau::get("o9[t]:tau = {<:y> = 0 "
 			"&& <:x> != 0 && <:z> != 0 || <:y> != 0 && <:x> != 0 || <:x> = 0 "
