@@ -11,7 +11,7 @@ function(add_ltl_run_test name input pass fail)
 	# The helper gates on PACK for a bv[N] annotation in a pack without that
 	# algebra, and on LTLSYNT because `run` needs the synthesized strategy.
 	add_multiline_repl_test(ltl_execution-${name} "${pass}"
-		STDIN "${input}" FAIL_REGEX "${fail}" REQUIRES ltlsynt)
+		STDIN "${input}" FAIL_REGEX "${fail}" REQUIRES ltlsynt ${ARGN})
 endfunction()
 
 # the strategy takes its initial transition once: o2 alternates from step 0
@@ -56,11 +56,13 @@ add_ltl_run_test(data_game_strategy_input_goals
 	"no strategy|not executable|unsat")
 
 # over the default type the goal needs a value no stream holds: o2 takes it
-# at step 0, as i1 is F there
+# at step 0, as i1 is F there. The value strictly between 0 and 1 is the
+# tau splitter's, which reads the engine's stream o__split1 (no
+# uninterpreted constant).
 add_ltl_run_test(data_game_strategy_new_value
 	"run (always o2[t] = o1[t-1]) && (sometimes (o2[t] != 0 && o2[t] != 1 && o2[t] != i1[t])).\\nF.\\nT.\\nF.\\nq\\nq\\n"
-	"o2\\[0\\] := <[^\n]*\n.*o1\\[2\\] := "
-	"no strategy|not executable|unsat")
+	"o2\\[0\\] := always o__split1\\[t\\]:tau = 0\n.*o1\\[2\\] := "
+	"no strategy|not executable|unsat|o2\\[0\\] := <")
 
 # the strategy of a game on codes of complement pairs: o1 is the complement
 # of i1 two steps before (\x27 is the complement mark for printf)
@@ -160,13 +162,23 @@ add_ltl_run_test(data_game_strategy_revision_safety_formula
 # encoding keeps it out of the transitions, so an update that drops the
 # machine keeps the definition of u, and a second update is still read
 add_ltl_run_test(mealy_strategy_revision_keeps_update_stream
-	"set ltl-data-game-max-nodes 1\\nrun (always u[t] = i1[t]) && (G (F (o1[t]:sbf = 1))) && (G (F (o1[t]:sbf = 0))).\\nF.\\nF.\\nalways o1[t]:sbf = 1.\\nF.\\nalways o3[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
+	"run (always u[t] = i1[t]) && (G (F (o1[t]:sbf = 1))) && (G (F (o1[t]:sbf = 0))).\\nF.\\nF.\\nalways o1[t]:sbf = 1.\\nF.\\nalways o3[t]:sbf = 1.\\nF.\\nF.\\nq\\nq\\n"
 	"Updated specification[^\n]*u\\[t\\][^\n]*\n.*Updated specification[^\n]*u\\[t\\][^\n]*o3\\[t\\][^\n]*\n.*o3\\[5\\] := 1"
-	"cannot follow|unsat|no strategy")
+	"cannot follow|unsat|no strategy"
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
 # A qlt stream holds one point of the order at each step: every run below
 # prints rationals, never the type's 0 or 1 (bot, top) or an interval.
 set(QLT_NO_POINT ":= bot|:= top|:= [[(]|not executable|unsat")
+
+# qlt values have no size limit. The strategy of this realizable spec keeps
+# halving a gap, and a run of it stopped at step 65 with "Step provider
+# found no solution" when rationals were 64-bit (found by a fuzzer). Step
+# 79 is reached and holds a positive rational, which ends its line.
+add_ltl_run_test(qlt_points_past_64_bit_rationals
+	"run 80 steps (G ((o2[t]:qlt > {1}:qlt) && ((o1[t-1]:qlt = o2[t]:qlt) || ({0}:qlt > o2[t]:qlt)))) && (G (F ({0}:qlt != o2[t-1]:qlt))).\\nq\\n"
+	"o2\\[79\\]( : [a-z]+)? := [1-9][0-9]*(/[1-9][0-9]*)?[\r\n]"
+	"${QLT_NO_POINT}|Step provider|no solvable|no solution|Error")
 
 # the safety pipeline: a disequality with the previous step
 add_ltl_run_test(qlt_points_safety_disequality
@@ -241,3 +253,15 @@ add_multiline_repl_test(ltl_execution-qlt_multi_state_run_no_mixed_type_warning
 	"(o1\\[0\\] := -1.*o1\\[1\\] := 2.*o1\\[2\\] := -1.*o1\\[3\\] := 2|o1\\[0\\] := 2.*o1\\[1\\] := -1.*o1\\[2\\] := 2.*o1\\[3\\] := -1)"
 	STDIN "run 4 steps (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt))).\\nq\\nq\\n"
 	FAIL_REGEX "mix BA types|Error" REQUIRES qlt ltlsynt)
+
+# A past operator over a future one is asked at its start, as the decision
+# reads it: H (F (o1 = i1 && [t = 0])) at step 0 is F (o1 = i1 && [t = 0]),
+# so the run copies i1[0] at step 0, as the run of the F alone does.
+add_multiline_repl_test(ltl_execution_cmd-past_over_future_asked_at_start
+	"o1\\[0\\] := 1.*o1\\[1\\] := .*o1\\[2\\] := "
+	STDIN "i1:bv[1] := in console. o1:bv[1] := out console. run 3 steps H(F(o1[t]:bv[1] = i1[t]:bv[1] && [t = 0])).\\n1\\n0\\n0\\nq\\n"
+	REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_execution_cmd-once_over_future_asked_at_start
+	"o1\\[0\\] := 1.*o1\\[1\\] := .*o1\\[2\\] := "
+	STDIN "i1:bv[1] := in console. o1:bv[1] := out console. run 3 steps O(F(o1[t]:bv[1] = i1[t]:bv[1] && [t = 0])).\\n1\\n0\\n0\\nq\\n"
+	REQUIRES ltlsynt bv)

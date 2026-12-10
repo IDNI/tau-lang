@@ -172,11 +172,11 @@ TEST_CASE("bool != tau_ba: true != F") {
 // A constant that carries recurrence relations is decided through
 // the uncached branch of cached_tau_ba_predicate (its key would be the
 // main formula alone, which does not identify the constant).
-// One fixpoint step does not decide this element, so is_zero() fails.
+// The fixpoint search of this element needs a second step, and with a time
+// budget spent it stops there, so is_zero() fails.
 struct undecided_zero {
-	const size_t saved = max_fixpoint_steps;
-	undecided_zero() { max_fixpoint_steps = 1; }
-	~undecided_zero() { max_fixpoint_steps = saved; }
+	time_budget_handled scope;
+	undecided_zero() { note_time_budget_exhausted("test budget"); }
 	test_ba element() const {
 		return from_spec("always o1[t]:sbf = o1[t-1]:sbf'"
 			" && o2[t]:sbf = o1[t-2]:sbf.");

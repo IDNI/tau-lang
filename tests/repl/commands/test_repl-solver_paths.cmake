@@ -84,16 +84,14 @@ add_repl_test(solver_paths-cast_constant_parse_error_names_the_type
 	"Unable to parse \\{ zz \\} as a constant of type bv\\[8\\]" NO_TRACE
 	FAIL_REGEX ":untyped|valid: ")
 
-# Past --max-flag-search-steps the flag search gives up without a verdict,
-# for a spec and for a temporal Tau constant.
-add_repl_test(solver_paths-flag_search_limit_gives_up
-	"set max-flag-search-steps 1. sat (always o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && o1[0]:bv[4] = {0}:bv[4] && (sometimes o1[t]:bv[4] = {10}:bv[4])"
-	"could not raise the eventual variable flag" NO_TRACE
-	FAIL_REGEX "%[0-9]+[^\r\n]*: [TF]" REQUIRES bv)
-add_repl_test(solver_paths-tau_constant_flag_search_gives_up
-	"set max-flag-search-steps 1. n {(always o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && o1[0]:bv[4] = {0}:bv[4] && (sometimes o1[t]:bv[4] = {10}:bv[4])}:tau = 0"
-	"could not raise the eventual variable flag" NO_TRACE
-	FAIL_REGEX "%[0-9]+[^\r\n]*: " REQUIRES bv)
+# The flag search takes the steps it needs: the counter reaches 10 at step
+# 10, for a spec and for a temporal Tau constant.
+add_repl_test(solver_paths-flag_search_takes_the_steps_it_needs
+	"sat (always o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && o1[0]:bv[4] = {0}:bv[4] && (sometimes o1[t]:bv[4] = {10}:bv[4])"
+	"%1: T" NO_TRACE FAIL_REGEX "Error|gave up|%[0-9]+: F" REQUIRES bv)
+add_repl_test(solver_paths-tau_constant_flag_search_takes_the_steps_it_needs
+	"n {(always o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && o1[0]:bv[4] = {0}:bv[4] && (sometimes o1[t]:bv[4] = {10}:bv[4])}:tau = 0"
+	"%1: F" NO_TRACE FAIL_REGEX "Error|gave up|%[0-9]+: T" REQUIRES bv)
 
 # Three clauses whose paths merge twice in a row reduce to z = 0.
 add_repl_test(solver_paths-dnf_paths_merge_twice

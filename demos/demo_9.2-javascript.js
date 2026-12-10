@@ -34,8 +34,8 @@ tauModule().then((tau) => {
 	tau.interpreter_free(handle);
 
 	// The options have the names of the command line.
-	console.log(tau.set_option('max-fixpoint-steps', '1000'));
-	console.log(tau.get_option('max-fixpoint-steps'));
+	console.log(tau.set_option('time-limit', '60'));
+	console.log(tau.get_option('time-limit'));
 
 	// option_names lists every option of the build; set_option gives the text
 	// the option reads afterwards, and null for a value it does not take.

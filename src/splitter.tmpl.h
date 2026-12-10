@@ -188,11 +188,12 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 		return tau::_0(find_ba_type<node>(path));
 	};
 	auto reverse_split_coeff = [&](tref coeff) {
-		// We need to split the negated constant
-		coeff = tau::build_bf_neg(coeff);
-		DBG(assert(is<node>(tau::trim(coeff), tau::ba_constant));)
+		// Split the negated constant; a failed split keeps the
+		// coefficient as it is.
+		const tref neg = tau::build_bf_neg(coeff);
+		DBG(assert(is<node>(tau::trim(neg), tau::ba_constant));)
 		auto s_opt = r.merge_take(
-			tau_splitter<BAs...>(tau::get(coeff)[0], st));
+			tau_splitter<BAs...>(tau::get(neg)[0], st));
 		if (!s_opt.has_value()) return coeff;
 		// Negate again to get the reversed splitter
 		return tau::build_bf_neg(*s_opt);
@@ -236,39 +237,83 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	return r.with_value(clause);
 }
 
+// The names of the streams @p f reads, also inside the tau constants it
+// holds (a nested constant is read back with the same type scope).
+template <NodeType node>
+void stream_names_read(tref f, std::set<std::string>& names) {
+	using tau = tree<node>;
+	for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+		names.insert(get_var_name<node>(v));
+	for (tref c : tau::get(f).select_all([](tref n) {
+		return tau::get(n).is_ba_constant(); }))
+	{
+		const auto& tc = tau::get(c);
+		if (!is_tau_type<node>(tc.get_ba_type())) continue;
+		if (tref m = node::ba::unpack_tau_ba(tc.get_ba_constant()))
+			stream_names_read<node>(m, names);
+	}
+}
+
+// The atom `o__split<n>[t]:tau = 0` of an output stream that no formula of
+// @p avoid reads, n the least such. A tau constant is a closed
+// specification: its streams are its own, so a stream it does not read
+// splits it. An uninterpreted constant does not: it is one symbol of the
+// signature in every constant, and once its value is fixed a test of it
+// holds of every program or of none. The name is a function of @p avoid
+// alone, never of what the session declared or read before (determinism).
+// The `o__split` family is the engine's, to be reserved with the other
+// streams Tau keeps for itself, so that no user's text names one; while it
+// is not, the value it is printed in reads back unless the session
+// declared an `o__split` stream of another type.
+template <NodeType node>
+tref fresh_split_atom(const trefs& avoid) {
+	using tau = tree<node>;
+	std::set<std::string> names;
+	for (tref f : avoid) stream_names_read<node>(f, names);
+	size_t n = 1;
+	while (names.contains("o__split" + std::to_string(n))) ++n;
+	return tau::build_bf_eq_0(build_out_var_at_t<node>(
+		tau::build_var_name("o__split" + std::to_string(n)),
+		get_ba_type_id<node>(tau_type<node>())));
+}
+
+// The bad splitter of @p fm: `fm && o__split<n>[t]:tau = 0` for a stream that
+// neither @p fm nor @p avoid reads. The whole formula is guarded, not one of
+// its disjuncts: another disjunct may hold on every model of fm, and the
+// guarded formula would then be fm again. The fresh stream is free in fm,
+// so the result is a nonempty part of a nonempty fm, and a proper one.
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref tau_bad_splitter_avoiding(tref fm, tref avoid) {
+	using node = tau_lang::node<BAs...>;
+	using tau = tree<node>;
+	return tau::build_wff_and(fm, fresh_split_atom<node>({ fm, avoid }));
+}
+
+// The guard of the temporal bad splitter of @p fm over finite traces:
+// `sometimes (o__split<n>[t]:tau = 0 && [t = 0])`, an obligation at step 0
+// of its own. An always guard would share the warm-up of fm's always part:
+// over finite traces fm can end before that part starts
+// (`G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])` ends at step 0), and the
+// guarded set would be fm's again.
+// Over infinite traces an always part is enforced from its start on, so
+// `always o__split<n>[t]:tau = 0` is the guard there: cheaper to decide than
+// an eventuality in every later value a run builds from it.
+template <NodeType node>
+tref temporal_split_guard(tref fm) {
+	using tau = tree<node>;
+	tref atom = fresh_split_atom<node>({ fm });
+	if (!ltl_finite_routing()) return tau::build_wff_always(atom);
+	return tau::build_wff_sometimes(tau::build_wff_and(atom,
+		tau::build_wff_ctn_eq(tau::get(tau::ctnvar, "t"),
+			tau::get(node(tau::num, (size_t) 0)))));
+}
+
 /** @internal @copydoc tau_bad_splitter @endinternal */
-// Return a bad splitter for the provided formula: conjuncts a fresh
-// uninterpreted "split" constant != 0 into the left disjunct of the
-// first wff_or met in post-order (or into fm as a whole when it has no
-// disjunction),
-// so the result strictly implies fm but is only trivially smaller.
-// We assume the formula is fully normalized by normalizer
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref tau_bad_splitter(tref fm) {
-	using node = tau_lang::node<BAs...>;
-	using tau = tree<node>;
-	tref new_uniter_const = tau::build_bf_neq_0(
-		get_new_uninterpreted_constant<node>(fm, "split", get_ba_type_id<node>(tau_type<node>())));
-	// Find bottom wff_or and conjunct with left child
-	bool added = false;
-	auto f = [&added, &new_uniter_const](tref n) {
-		if (!added && tau::get(n).is(tau::wff_or)) {
-			added = true;  // Mark that we've added the constraint
-			return tau::trim(tau::build_wff_or(
-				tau::build_wff_and(tau::get(n).first(), new_uniter_const),
-				tau::get(n).second()));
-		}
-		return n;
-	};
-	auto visit = [&added](tref n) {
-		if (added) return false;
-		else return is_formula<node>(n);
-	};
-	tref split_fm = post_order<node>(fm).apply_unique(f, visit);
-	if (tau::subtree_equals(split_fm, fm))
-		return tau::build_wff_and(fm, new_uniter_const);
-	else return split_fm;
+	return tau_bad_splitter_avoiding<BAs...>(fm, fm);
 }
 
 // Return a splitter for the provided non-temporal formula, paired with its
@@ -555,14 +600,11 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 		LOG_DEBUG << "No clause splits, bad splitter on the always part";
 		// Conjunct always part with bad splitter
 		// If there is no always part, create one
-		tref aw = tau::get(fm).find_top(is_child<node, tau::wff_always>);
-		if (aw != nullptr) {
-			tref aw_bad_splitter = tau_bad_splitter<BAs...>(
-						tau::get(aw)[0].first());
-			return r.with_value(rewriter::replace<node>(fm, aw,
-				tau::build_wff_always(aw_bad_splitter)));
-		} else return r.with_value(tau::build_wff_and(
-			tau::build_wff_always(tau_bad_splitter<BAs...>()), fm));
+		// The guard goes on the complete formula, not into one always
+		// part: another part may cover every model on its own, and the
+		// guarded formula would be fm again.
+		return r.with_value(tau::build_wff_and(
+			temporal_split_guard<node>(fm), fm));
 	}
 	// No clause left implies another single one, but the others together
 	// may still imply it; dropping a clause they do not imply is the
@@ -592,7 +634,7 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 	// No clause can be dropped: conjunct a bad splitter.
 	LOG_DEBUG << "No clause can be dropped, conjoining a bad splitter";
 	return r.with_value(tau::build_wff_and(
-		tau::build_wff_always(tau_bad_splitter<BAs...>()), fm));
+		temporal_split_guard<node>(fm), fm));
 }
 
 } // namespace idni::tau_lang

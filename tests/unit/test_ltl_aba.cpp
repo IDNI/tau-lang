@@ -26,8 +26,8 @@
 //   21. Bitvector type with nontrivial interpreted constants ({#b...}:bv[8] etc.).
 //   22. Mixed types: tau+sbf, sbf+bv, tau+bv in distinct atomic formulas.
 //   23. Dyadic BA type with interval constants ({[0,1)}:qint etc.).
-//   24. qlt BA type: interval constants + interpreted singletons ({3}:qlt, {1/2}:qlt)
-//       + named uninterpreted constants ({c}:qlt, {c0}:qlt) + named intervals ({(c,d)}:qlt).
+//   24. qlt type: rational points ({3}:qlt, {1/2}:qlt) + named points
+//       ({c}:qlt, {c0}:qlt).
 //   25. nlang BA type — Lindenbaum-Tarski algebra of English propositions ({it is raining}:nlang etc.).
 //   26. Time-shifted io_vars: [t-1], [t-2], [t-3] in LTL formulas (width > 0).
 //   27. Adversarial: negation and NNF — duality laws, double negation, contradiction.
@@ -114,19 +114,18 @@ static result<tref> safety_formula(tref fm) {
 
 TEST_SUITE("compositional output groups") {
 
-	// A dense order's constants keep parts together by the endpoints they
-	// name, read from their values: a numeric ray names none, and {a} and
-	// {[a, +inf)} name the same a.
+	// A dense order's constants keep parts together by the names they hold:
+	// a number names none, and {a} and {a} name the same a.
 	TEST_CASE("named endpoints, not the letters of a printed constant") {
 		auto groups = [](const char* s) {
 			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
 		};
-		CHECK(groups("(G (o1[t]:qlt < {[0,+inf)}:qlt)) && "
-			"(G (o2[t]:qlt < {[0,+inf)}:qlt))") == 2);
+		CHECK(groups("(G (o1[t]:qlt < {0}:qlt)) && "
+			"(G (o2[t]:qlt < {0}:qlt))") == 2);
 		CHECK(groups("(G (o1[t]:qlt = {a}:qlt)) && "
-			"(G (o2[t]:qlt < {[a,+inf)}:qlt))") == 0);
+			"(G (o2[t]:qlt < {a}:qlt))") == 0);
 		CHECK(groups("(G (o1[t]:qlt = {a}:qlt)) && "
-			"(G (o2[t]:qlt < {[b,+inf)}:qlt))") == 2);
+			"(G (o2[t]:qlt < {b}:qlt))") == 2);
 	}
 }
 
@@ -1783,54 +1782,46 @@ TEST_SUITE("LTL dyadic type with nontrivial constants") {
 
 // ── 24. qlt BA type with nontrivial interpreted constants ─────────────────────
 //
-// qlt represents finite normalised unions of intervals over Q with
-// arbitrary open/closed endpoints (the theory (Q, <) of dense linear order).
+//
+// A qlt value is one rational (the theory (Q, <) of dense linear order).
 //
 // Constant syntax:
-//   Interval:        {(lo, hi)}:qlt, {[lo, hi)}:qlt, {[lo, hi]}:qlt
-//   Interpreted:     {3}:qlt, {1/2}:qlt, {-7/3}:qlt  — singleton rational points
-//   Uninterpreted:   {c}:qlt, {c0}:qlt, {my_const}:qlt — named symbolic singletons
-//   Named interval:  {(c, d)}:qlt — interval between two named constants
-//   Top/bot:         {top}:qlt, {bot}:qlt
+//   Interpreted:     {3}:qlt, {1/2}:qlt, {-7/3}:qlt  — rational points
+//   Uninterpreted:   {c}:qlt, {c0}:qlt, {my_const}:qlt — named points
+// An interval, a union, top and bot are sets, refused under :qlt.
 //
-// The qlt is the Boolean algebra of finite unions of rational intervals.
 // Adding constants (interpreted or uninterpreted) is essential for the
 // LTL(Q,<) → LTL reduction: they partition Q into finitely many regions,
 // keeping the type space finite for any formula mentioning finitely many
-// constants.  Even with infinitely many constants in the language, any
-// specific formula mentions only finitely many, so the type space stays finite.
+// constants.
 
 TEST_SUITE("LTL qlt type with nontrivial constants") {
 
-	TEST_CASE("F(o1:qlt = {(0, 1)}:qlt) is UNREALIZABLE") {
-		tref fm = spec_main("F (o1[t]:qlt = {(0, 1)}:qlt).");
-		REQUIRE(fm != nullptr);
-		// A qlt output is a point, and no point equals the interval
-		// or union of points this formula needs it to equal.
-		CHECK_FALSE(sat(fm));
+	// The old UNSAT cases, for points: no point equals two points.
+	TEST_CASE("F(o1:qlt = {0}:qlt && o1:qlt = {1}:qlt) is UNREALIZABLE") {
+		for (const char* s : { "F (o1[t]:qlt = {0}:qlt && o1[t]:qlt = {1}:qlt).",
+			"F (o1[t]:qlt = {1/3}:qlt && o1[t]:qlt = {2/3}:qlt).",
+			"F (o1[t]:qlt = {c0}:qlt && o1[t]:qlt < {c0}:qlt)." })
+		{
+			INFO(s);
+			tref fm = spec_main(s);
+			REQUIRE(fm != nullptr);
+			CHECK_FALSE(sat(fm));
+		}
 	}
 
-	TEST_CASE("F(o1:qlt = {[1/3, 2/3]}:qlt) is UNREALIZABLE") {
-		tref fm = spec_main("F (o1[t]:qlt = {[1/3, 2/3]}:qlt).");
-		REQUIRE(fm != nullptr);
-		// A qlt output is a point, and no point equals the interval
-		// or union of points this formula needs it to equal.
-		CHECK_FALSE(sat(fm));
-	}
-
-	TEST_CASE("F(o1:qlt = {(-2, -1) | (1, 2)}:qlt) is UNREALIZABLE") {
-		tref fm = spec_main("F (o1[t]:qlt = {(-2, -1) | (1, 2)}:qlt).");
-		REQUIRE(fm != nullptr);
-		// A qlt output is a point, and no point equals the interval
-		// or union of points this formula needs it to equal.
-		CHECK_FALSE(sat(fm));
-	}
-
-	TEST_CASE("F((o1:qlt & i1:qlt) = {top}:qlt) is UNREALIZABLE") {
-		// Intersection = top requires both to be top; env can keep i1 != top.
-		tref fm = spec_main("F ((o1[t]:qlt & i1[t]:qlt) = {top}:qlt).");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(realizable(fm));
+	TEST_CASE("an interval, a union or top under :qlt is refused") {
+		for (const char* s : { "F (o1[t]:qlt = {(0, 1)}:qlt).",
+			"F (o1[t]:qlt = {[1/3, 2/3]}:qlt).",
+			"F (o1[t]:qlt = {(-2, -1) | (1, 2)}:qlt).",
+			"F (o1[t]:qlt = {top}:qlt).",
+			"F (o1[t]:qlt = {(c0, c1)}:qlt).",
+			"F ((o1[t]:qlt & i1[t]:qlt) = {3}:qlt).",
+			"F (o1[t]:qlt = {3}:qlt | {-2}:qlt)." })
+		{
+			INFO(s);
+			CHECK(spec_main(s) == nullptr);
+		}
 	}
 
 	// ── Interpreted singleton constants: {r}:qlt = singleton {r} ──────────────
@@ -1859,16 +1850,9 @@ TEST_SUITE("LTL qlt type with nontrivial constants") {
 		CHECK(sat(fm));
 	}
 
-	TEST_CASE("F(o1:qlt = {3}:qlt | {-2}:qlt) is UNREALIZABLE (union of two singletons)") {
-		tref fm = spec_main("F (o1[t]:qlt = {3}:qlt | {-2}:qlt).");
-		REQUIRE(fm != nullptr);
-		// A qlt output is a point, and no point equals a union of two.
-		CHECK_FALSE(sat(fm));
-	}
-
-	TEST_CASE("F((o1:qlt & i1:qlt) = {3}:qlt) is UNREALIZABLE (env blocks singleton)") {
-		// Need both o1 = {3} and i1 = {3}; env can play i1 ≠ {3} forever.
-		tref fm = spec_main("F ((o1[t]:qlt & i1[t]:qlt) = {3}:qlt).");
+	TEST_CASE("F(o1:qlt = {3}:qlt && i1:qlt = {3}:qlt) is UNREALIZABLE (env blocks singleton)") {
+		// Need both o1 = 3 and i1 = 3; env can play i1 != 3 forever.
+		tref fm = spec_main("F (o1[t]:qlt = {3}:qlt && i1[t]:qlt = {3}:qlt).");
 		REQUIRE(fm != nullptr);
 		CHECK_FALSE(realizable(fm));
 	}
@@ -1911,36 +1895,24 @@ TEST_SUITE("LTL qlt type with nontrivial constants") {
 		CHECK(sat(fm));
 	}
 
-	TEST_CASE("F((o1:qlt & i1:qlt) = {c}:qlt) is UNREALIZABLE (env blocks named singleton)") {
-		// As with the interpreted constant case: env can play i1 ≠ {c} forever.
-		tref fm = spec_main("F ((o1[t]:qlt & i1[t]:qlt) = {c}:qlt).");
+	TEST_CASE("F(o1:qlt = {c}:qlt && i1:qlt = {c}:qlt) is UNREALIZABLE (env blocks named point)") {
+		// As with the interpreted constant case: env can play i1 != c forever.
+		tref fm = spec_main("F (o1[t]:qlt = {c}:qlt && i1[t]:qlt = {c}:qlt).");
 		REQUIRE(fm != nullptr);
 		CHECK_FALSE(realizable(fm));
 	}
 
-	// ── Named interval: {(c, d)}:qlt — interval with symbolic endpoints ────────
-	//
-	// Represents the set of rationals strictly between two uninterpreted constants
-	// c and d.  The interval is non-empty whenever c < d in the chosen model.
-	// This is a symbolic BA element: its concreteness depends on c's and d's values.
-
-	TEST_CASE("F(o1:qlt = {(c0, c1)}:qlt) is UNREALIZABLE (named-endpoint interval)") {
-		tref fm = spec_main("F (o1[t]:qlt = {(c0, c1)}:qlt).");
-		REQUIRE(fm != nullptr);
-		// A qlt output is a point, and no point equals the interval
-		// or union of points this formula needs it to equal.
-		CHECK_FALSE(sat(fm));
-	}
 }
 
 // ── 25. nlang BA type — Lindenbaum-Tarski algebra of natural language statements ──
 //
 // nlang_ba is the Lindenbaum-Tarski BA of English propositions: elements are
 // equivalence classes of statements under logical equivalence. It is atomless.
-// Boolean operations compose descriptions with "and"/"or"/"not". The DeepSeek
-// API (DEEPSEEK_API_KEY) serves as the semantic oracle for emptiness, universality,
-// equivalence, and splitter queries. Without the key, checks fall back to exact
-// string matching for "nothing"/"everything".
+// Boolean operations compose descriptions with "and"/"or"/"not". An LLM
+// endpoint serves as the semantic oracle for emptiness, universality,
+// equivalence, and splitter queries. The suites run without a key, where only
+// the structure decides and any other question is UNKNOWN, so these cases use
+// constants the structure decides.
 //
 // Constant syntax: {<statement>}:nlang   (statement = English proposition)
 //   {it is raining}:nlang                          — a contingent proposition
@@ -1950,16 +1922,16 @@ TEST_SUITE("LTL qlt type with nontrivial constants") {
 
 TEST_SUITE("LTL nlang type with nontrivial constants") {
 
-	TEST_CASE("F(o1:nlang = {it is raining}:nlang) is REALIZABLE") {
-		// System can always output the statement "it is raining".
-		tref fm = spec_main("F (o1[t]:nlang = {it is raining}:nlang).");
+	TEST_CASE("F(o1:nlang = {it is raining or not}:nlang) is REALIZABLE") {
+		// System can always output the statement.
+		tref fm = spec_main("F (o1[t]:nlang = {(it is raining) or (not (it is raining))}:nlang).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
 	}
 
-	TEST_CASE("F(o1:nlang = {it is raining or the wind is blowing}:nlang) is REALIZABLE") {
-		// Compound natural-language statement; system controls the output.
-		tref fm = spec_main("F (o1[t]:nlang = {it is raining or the wind is blowing}:nlang).");
+	TEST_CASE("F(o1:nlang = {a compound that is a contradiction}:nlang) is REALIZABLE") {
+		// Compound statement; system controls the output.
+		tref fm = spec_main("F (o1[t]:nlang = {((it is raining) or (the wind is blowing)) and (not ((it is raining) or (the wind is blowing)))}:nlang).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
 	}
@@ -2152,7 +2124,7 @@ TEST_SUITE("LTL nontrivial oracle: inputs + outputs + lookback") {
 	// UNREALIZABLE (qlt): requires o1 = {[0,1]} AND o1 = i1[t-1] at same step.
 	// Environment can keep i1[t-1] ≠ {[0,1]} forever.
 	TEST_CASE("F(o1:qlt={[0,1]} && o1:qlt=i1[t-1]:qlt) is UNREALIZABLE (env blocks, qlt)") {
-		tref fm = spec_main("F ((o1[t]:qlt = {[0, 1]}:qlt) && (o1[t]:qlt = i1[t-1]:qlt)).");
+		tref fm = spec_main("F ((o1[t]:qlt < o1[t]:qlt) && (o1[t]:qlt = i1[t-1]:qlt)).");
 		REQUIRE(fm != nullptr);
 		CHECK_FALSE(realizable(fm));
 	}
@@ -2222,6 +2194,94 @@ TEST_SUITE("G(A) && G(B) same-type merging") {
 		tref fm = spec_main("(G (o1[t]:sbf = {X}:sbf)) && (G (o2[t]:sbf = {Y & Z}:sbf)) && F (o1[t]:sbf = {X}:sbf).");
 		REQUIRE(fm != nullptr);
 		CHECK(sat(fm));
+	}
+}
+
+// ── Compositional parts: the start of a clause ───────────────────────────────
+//
+// A conjunct of an always clause is asked from the deepest lookback of the
+// clause on (README "Lookback initialization"), also as a part of its own.
+
+// Sets ltl-compositional for one scope.
+struct compositional_scope {
+	bool saved = ltl_compositional_param;
+	explicit compositional_scope(bool on) { ltl_compositional_param = on; }
+	~compositional_scope() { ltl_compositional_param = saved; }
+};
+
+// The verdict of `spec` decided whole and decided part by part; nullopt
+// for an undecided one.
+static std::pair<std::optional<bool>, std::optional<bool>> whole_and_split(
+	const char* spec)
+{
+	auto verdict = [&](bool split) -> std::optional<bool> {
+		compositional_scope scope(split);
+		// parsed as a specification: a part the Tau fixpoints decide
+		// reads which streams are inputs and which outputs, and only
+		// the parse of a specification records that
+		io_context<node_t> ctx;
+		auto nso = get_nso_rr<node_t>(ctx, tau::get(spec).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		tref fm = nso.value().main->get();
+		REQUIRE(fm != nullptr);
+		auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
+		if (!r.has_value()) return std::nullopt;
+		return r.value();
+	};
+	const auto whole = verdict(false);
+	return { whole, verdict(true) };
+}
+
+TEST_SUITE("Compositional parts keep the start of their clause") {
+
+	TEST_CASE("a time constraint with no stream to anchor keeps the "
+		"conjunction whole")
+	{
+		auto parts = [](const char* s) {
+			return ltl_output_groups<node_t>(parse_wff_or_fail(s)).size();
+		};
+		// the clause starts at step 1, and `[t >= 1]` reads no stream
+		CHECK(parts("G ([t >= 1] && F (o1[t-1] = 1))") == 0);
+		CHECK(parts("G ([t >= 1] && o1[t] = o1[t-1] && F (o2[t] = 1))")
+			== 0);
+		// fixed steps beside the constraint give no anchor either
+		CHECK(parts("G (([t >= 1] || o2[0] = 1) && F (o1[t-1] = 1))") == 0);
+		// with a stream at step t the piece gets the anchor
+		CHECK(parts("G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))") == 2);
+		// a clause that reads no past starts at step 0, as its pieces do
+		CHECK(parts("G ([t >= 1] && F (o1[t] = 1))") == 2);
+		// a piece of fixed steps only holds at every step or at none
+		CHECK(parts("G (o2[0] = 1 && F (o1[t-1] = 1))") == 2);
+	}
+
+	TEST_CASE("the split agrees with the whole on time constraints"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		struct sample { const char* spec; bool realizable; };
+		for (const sample& c : std::initializer_list<sample>{
+			// decided whole: the guard has no stream of its own
+			{ "G ([t >= 1] && F (o1[t-1] = 1))", true },
+			{ "G ([t > 0] && F (o1[t-1] = 1))", true },
+			{ "G ([t >= 2] && o1[t] = o1[t-2] && F (o2[t] = 1))", true },
+			{ "G ([t >= 2] && F (o1[t-1] = 1))", false },
+			// a part the Tau fixpoints decide, started by its anchor
+			{ "G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))", true },
+			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-2] = 1))", true },
+			{ "G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))", false },
+			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
+				" && F (o1[t-1] = 1))", true },
+			{ "G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0))"
+				" && F (o1[t] = 1))", false },
+			// parts the game decides, started by their anchors
+			{ "G ((o2[t] = i1[t] || [t >= 1]) && "
+				"(o2[t] = i1[t]' || [t >= 1]) && F (o1[t-1] = 1))", true },
+			{ "G ((o2[t] = i1[t] || [t >= 2]) && "
+				"(o2[t] = i1[t]' || [t >= 2]) && F (o1[t-1] = 1))", false },
+		}) {
+			const auto [whole, split] = whole_and_split(c.spec);
+			CHECK_MESSAGE(whole == std::optional<bool>(c.realizable), c.spec);
+			CHECK_MESSAGE(split == std::optional<bool>(c.realizable), c.spec);
+		}
 	}
 }
 
@@ -2909,13 +2969,13 @@ TEST_CASE("qlt: ((o1={3}) until (o2=i2[t-2])) weak_until (i1={(0,1)}) is REALIZA
     // Realizable via the G(p0 U p1) branch of W: the system satisfies
     // G((o1=3) U (o2=i2[t-2])) regardless of the environment's i1 value.
     // The W release condition (p2=i1 in (0,1)) never needs to trigger.
-    tref fm = spec_main("((o1[t]:qlt = {3}:qlt) until (o2[t]:qlt = i2[t-2]:qlt)) weak_until (i1[t]:qlt = {(0,1)}:qlt).");
+    tref fm = spec_main("((o1[t]:qlt = {3}:qlt) until (o2[t]:qlt = i2[t-2]:qlt)) weak_until (i1[t]:qlt < i1[t]:qlt).");
     REQUIRE(fm != nullptr);
     CHECK(sat(fm));
 }
 
 TEST_CASE("qlt: (o1=i1[t-1]) until ((o2={top}) weak_until (o1={[-1,1]})) is UNREALIZABLE") {
-    tref fm = spec_main("(o1[t]:qlt = i1[t-1]:qlt) until ((o2[t]:qlt = {top}:qlt) weak_until (o1[t]:qlt = {[-1,1]}:qlt)).");
+    tref fm = spec_main("(o1[t]:qlt = i1[t-1]:qlt) until ((o2[t]:qlt < o2[t]:qlt) weak_until (o1[t]:qlt < o1[t]:qlt)).");
     REQUIRE(fm != nullptr);
     // A qlt output is a point, and no point equals the interval
     // or union of points this formula needs it to equal.
@@ -2931,7 +2991,7 @@ TEST_CASE("qlt: ((o2={1/2}) weak_until (o1=i2[t])) until (i1={3}) is UNREALIZABL
 }
 
 TEST_CASE("qlt: (o1={bot}) weak_until (o2={top}) && G(i1=i2[t-1]) is UNREALIZABLE") {
-    tref fm = spec_main("(o1[t]:qlt = {bot}:qlt) weak_until (o2[t]:qlt = {top}:qlt) && G(i1[t]:qlt = i2[t-1]:qlt).");
+    tref fm = spec_main("(o1[t]:qlt < o1[t]:qlt) weak_until (o2[t]:qlt < o2[t]:qlt) && G(i1[t]:qlt = i2[t-1]:qlt).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm));
 }
@@ -2951,19 +3011,19 @@ TEST_CASE("qlt: ((o1=i1[t-2]) weak_until (o2=i2[t])) until (o1={0} && o2={1}) is
 TEST_CASE("qlt: (o1={top}) weak_until (o2={bot}) && F(o1={3} && o2=i1[t-1]) is UNSATISFIABLE") {
     // {top} and {bot} are the ends of the order, not points, so neither
     // equality ever holds: the weak-until is G F, which nothing releases.
-    tref fm = spec_main("(o1[t]:qlt = {top}:qlt) weak_until (o2[t]:qlt = {bot}:qlt) && F(o1[t]:qlt = {3}:qlt && o2[t]:qlt = i1[t-1]:qlt).");
+    tref fm = spec_main("(o1[t]:qlt < o1[t]:qlt) weak_until (o2[t]:qlt < o2[t]:qlt) && F(o1[t]:qlt = {3}:qlt && o2[t]:qlt = i1[t-1]:qlt).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(sat(fm));
 }
 
 TEST_CASE("qlt: (o1=i2[t-1]) until ((o2=i1[t]) weak_until (i1={[0,1]})) is REALIZABLE") {
-    tref fm = spec_main("(o1[t]:qlt = i2[t-1]:qlt) until ((o2[t]:qlt = i1[t]:qlt) weak_until (i1[t]:qlt = {[0,1]}:qlt)).");
+    tref fm = spec_main("(o1[t]:qlt = i2[t-1]:qlt) until ((o2[t]:qlt = i1[t]:qlt) weak_until (i1[t]:qlt < i1[t]:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK(sat(fm));
 }
 
 TEST_CASE("qlt: ((o1={-1}) W (o2={3})) U ((i1={(0,1)}) W (i2={top})) is UNREALIZABLE") {
-    tref fm = spec_main("((o1[t]:qlt = {-1}:qlt) weak_until (o2[t]:qlt = {3}:qlt)) until ((i1[t]:qlt = {(0,1)}:qlt) weak_until (i2[t]:qlt = {top}:qlt)).");
+    tref fm = spec_main("((o1[t]:qlt = {-1}:qlt) weak_until (o2[t]:qlt = {3}:qlt)) until ((i1[t]:qlt < i1[t]:qlt) weak_until (i2[t]:qlt < i2[t]:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm));
 }
@@ -3051,7 +3111,7 @@ TEST_CASE("SBF: Realizable weak until with nested release and past input") {
 }
 
 TEST_CASE("QLT: Unrealizable nested until with past input equality and constant") {
-    tref fm = spec_main("((o1[t]:qlt = {3}:qlt) until (o2[t]:qlt = i1[t-1]:qlt)) until (o1[t]:qlt = {[0,1]}:qlt).");
+    tref fm = spec_main("((o1[t]:qlt = {3}:qlt) until (o2[t]:qlt = i1[t-1]:qlt)) until (o1[t]:qlt < o1[t]:qlt).");
     REQUIRE(fm != nullptr);
     // A qlt output is a point, and no point equals the interval
     // or union of points this formula needs it to equal.
@@ -3065,7 +3125,7 @@ TEST_CASE("QLT: Unrealizable due to forcing past input to two different constant
 }
 
 TEST_CASE("QLT: Realizable release with until inside and multiple lookbacks") {
-    tref fm = spec_main("(o1[t]:qlt = {(0,1)}:qlt) release ((o2[t]:qlt = i2[t-2]:qlt) until (o1[t]:qlt = i1[t-1]:qlt)).");
+    tref fm = spec_main("(o1[t]:qlt < o1[t]:qlt) release ((o2[t]:qlt = i2[t-2]:qlt) until (o1[t]:qlt = i1[t-1]:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK(sat(fm));
 }
@@ -3121,7 +3181,7 @@ TEST_CASE("[SU-04] ((o1[t]:sbf = i1[t-1]:sbf) since (o2[t]:sbf = 0)) until (o1[t
 }
 
 TEST_CASE("[SU-05] G((o1:qlt={[0,1]}) U (o2:qlt={1})) is REALIZABLE") {
-    tref fm = spec_main("G ((o1[t]:qlt = {[0,1]}:qlt) until (o2[t]:qlt = {1}:qlt)).");
+    tref fm = spec_main("G ((o1[t]:qlt < o1[t]:qlt) until (o2[t]:qlt = {1}:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK(sat(fm)); // No S operator — correctly REALIZABLE
 }
@@ -3133,7 +3193,7 @@ TEST_CASE("[SU-06] ((i1[t-3]:sbf = {Y}:sbf) until (o1[t]:sbf = i2[t-1]:sbf)) sin
 }
 
 TEST_CASE("[SU-07] (o1:qlt={(0,1)}) until (S requires i2[t]:qlt={0}) is UNREALIZABLE") {
-    tref fm = spec_main("(o1[t]:qlt = {(0,1)}:qlt) until ((o2[t]:qlt = i1[t-3]:qlt) since (i2[t]:qlt = {0}:qlt)).");
+    tref fm = spec_main("(o1[t]:qlt < o1[t]:qlt) until ((o2[t]:qlt = i1[t-3]:qlt) since (i2[t]:qlt = {0}:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm)); // the terminal depends on an input the environment controls
 }
@@ -3155,7 +3215,7 @@ TEST_CASE("[SU-09] G((o1:sbf=0) until ((o2:sbf={X}) && (i2[t]:sbf=1))) is UNREAL
 TEST_CASE("[SU-10] F(((o1:qlt={1/2}) since (o2:qlt={3})) until (i1[t-1]={[0,2]})) is UNREALIZABLE — pure-input terminal never cooperates") {
     // Terminal i1[t-1]={[0,2]} is pure-input. Adversarial env never sends values in [0,2].
     // U's terminal is always false → F(A U FALSE) = FALSE. UNREALIZABLE.
-    tref fm = spec_main("F (((o1[t]:qlt = {1/2}:qlt) since (o2[t]:qlt = {3}:qlt)) until (i1[t-1]:qlt = {[0,2]}:qlt)).");
+    tref fm = spec_main("F (((o1[t]:qlt = {1/2}:qlt) since (o2[t]:qlt = {3}:qlt)) until (i1[t-1]:qlt < i1[t-1]:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm));
 }
@@ -3167,7 +3227,7 @@ TEST_CASE("[SU-11] (((o1[t]:sbf = i2[t-2]:sbf) until (o2[t]:sbf = {X|Y&Z}:sbf)) 
 }
 
 TEST_CASE("[SU-12] (o2:qlt=0) until (((i1[t-1]:qlt=1) since (o1:qlt={(0,1)})) until (i2[t]:qlt=1)) is UNREALIZABLE") {
-    tref fm = spec_main("(o2[t]:qlt = {0}:qlt) until (((i1[t-1]:qlt = {1}:qlt) since (o1[t]:qlt = {(0,1)}:qlt)) until (i2[t]:qlt = {1}:qlt)).");
+    tref fm = spec_main("(o2[t]:qlt = {0}:qlt) until (((i1[t-1]:qlt = {1}:qlt) since (o1[t]:qlt < o1[t]:qlt)) until (i2[t]:qlt = {1}:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm)); // the terminal depends on an input the environment controls
 }
@@ -3184,8 +3244,8 @@ TEST_CASE("[SU-14] G((o1:sbf | i1:sbf) = 0) is UNREALIZABLE") {
     CHECK_FALSE(realizable(fm)); // the terminal depends on an input the environment controls
 }
 
-TEST_CASE("[SU-15] (((o2[t]:qlt=i1[t-1]:qlt) since (o1[t]:qlt={0}:qlt)) until (i2[t-2]:qlt={1/2}:qlt)) since (o2[t]:qlt={[0,1]}:qlt) is UNREALIZABLE") {
-    tref fm = spec_main("(((o2[t]:qlt = i1[t-1]:qlt) since (o1[t]:qlt = {0}:qlt)) until (i2[t-2]:qlt = {1/2}:qlt)) since (o2[t]:qlt = {[0,1]}:qlt).");
+TEST_CASE("[SU-15] (((o2[t]:qlt=i1[t-1]:qlt) since (o1[t]:qlt={0}:qlt)) until (i2[t-2]:qlt={1/2}:qlt)) since (o2[t]:qlt < o2[t]:qlt) is UNREALIZABLE") {
+    tref fm = spec_main("(((o2[t]:qlt = i1[t-1]:qlt) since (o1[t]:qlt = {0}:qlt)) until (i2[t-2]:qlt = {1/2}:qlt)) since (o2[t]:qlt < o2[t]:qlt).");
     REQUIRE(fm != nullptr);
     // A qlt output is a point, and no point equals the interval
     // or union of points this formula needs it to equal.
@@ -3217,7 +3277,7 @@ TEST_CASE("[SU-19] ((o1:sbf=1) until (o2:sbf={X&Y})) since (i2[t]:sbf={X|Y}) is 
 }
 
 TEST_CASE("[SU-20] (((i1[t-3]:qlt={0}) since (o1:qlt={[0,2]})) until (o2[t]:qlt=i2[t-2]:qlt)) since (i1[t-1]:qlt={1}) is UNREALIZABLE — strong past: ψ(0)=i1[-1]={1}, env blocks") {
-    tref fm = spec_main("(((i1[t-3]:qlt = {0}:qlt) since (o1[t]:qlt = {[0,2]}:qlt)) until (o2[t]:qlt = i2[t-2]:qlt)) since (i1[t-1]:qlt = {1}:qlt).");
+    tref fm = spec_main("(((i1[t-3]:qlt = {0}:qlt) since (o1[t]:qlt < o1[t]:qlt)) until (o2[t]:qlt = i2[t-2]:qlt)) since (i1[t-1]:qlt = {1}:qlt).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm)); // strong past: ψ(0)=i1[-1]={1} is pure input; adversarial env never sends {1}
 }
@@ -3241,7 +3301,7 @@ TEST_CASE("[SU-23] (o1:sbf={X|(Y&Z)}) since (((o2[t]:sbf=i1[t-2]:sbf) until (i2[
 }
 
 TEST_CASE("[SU-24] G((o1:qlt={(0,1)}) until (i2[t]:qlt={0})) is UNREALIZABLE") {
-    tref fm = spec_main("G ((o1[t]:qlt = {(0,1)}:qlt) until (i2[t]:qlt = {0}:qlt)).");
+    tref fm = spec_main("G ((o1[t]:qlt < o1[t]:qlt) until (i2[t]:qlt = {0}:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm)); // the terminal depends on an input the environment controls
 }
@@ -3271,7 +3331,7 @@ TEST_CASE("[SU-28] ((o1:sbf={X&Y}) since (o2:sbf=1)) until ((i1[t-2]:sbf={Z}) si
 }
 
 TEST_CASE("[SU-29] (o1:qlt={3}) S (o2:qlt={[0,1]}) is UNREALIZABLE") {
-    tref fm = spec_main("(o1[t]:qlt = {3}:qlt) since (o2[t]:qlt = {[0,1]}:qlt).");
+    tref fm = spec_main("(o1[t]:qlt = {3}:qlt) since (o2[t]:qlt < o2[t]:qlt).");
     REQUIRE(fm != nullptr);
     // A qlt output is a point, and no point equals the interval
     // or union of points this formula needs it to equal.
@@ -3303,7 +3363,7 @@ TEST_CASE("[SU-33] ((i1[t-3]:sbf={Y}) since (o2:sbf={X|Z})) until (o1:sbf=i2[t-2
 }
 
 TEST_CASE("[SU-34] F((o1:qlt={(0,1)}) && (o2:qlt={0})) is UNREALIZABLE") {
-    tref fm = spec_main("F ((o1[t]:qlt = {(0,1)}:qlt) && (o2[t]:qlt = {0}:qlt)).");
+    tref fm = spec_main("F ((o1[t]:qlt < o1[t]:qlt) && (o2[t]:qlt = {0}:qlt)).");
     REQUIRE(fm != nullptr);
     // A qlt output is a point, and no point equals the interval
     // or union of points this formula needs it to equal.
@@ -3317,7 +3377,7 @@ TEST_CASE("[SU-35] G((o1:sbf=i1[t-1]:sbf) until (i2[t]:sbf={Y&Z})) is UNREALIZAB
 }
 
 TEST_CASE("[SU-36] (o1:qlt={[0,1]}) since ((o2:qlt=i1[t-2]:qlt) until (i2[t-3]:qlt={1})) is UNREALIZABLE — strong past: ψ(0) U-terminal i2[t-3]={1} is pure input, env blocks") {
-    tref fm = spec_main("(o1[t]:qlt = {[0,1]}:qlt) since ((o2[t]:qlt = i1[t-2]:qlt) until (i2[t-3]:qlt = {1}:qlt)).");
+    tref fm = spec_main("(o1[t]:qlt < o1[t]:qlt) since ((o2[t]:qlt = i1[t-2]:qlt) until (i2[t-3]:qlt = {1}:qlt)).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm)); // strong past: ψ(0)=(o2=i1[t-2]) until (i2[t-3]={1}); env blocks {1} terminal forever
 }
@@ -3357,7 +3417,7 @@ TEST_CASE("[SU-41] (o1:sbf={X}) until (((o2:sbf=i1[t-2]:sbf) since (i2[t-3]:sbf=
 }
 
 TEST_CASE("[SU-42] F(G(o2:qlt={[0,1]})) is UNREALIZABLE") {
-    tref fm = spec_main("F (G (o2[t]:qlt = {[0,1]}:qlt)).");
+    tref fm = spec_main("F (G (o2[t]:qlt < o2[t]:qlt)).");
     REQUIRE(fm != nullptr);
     // A qlt output is a point, and no point equals the interval
     // or union of points this formula needs it to equal.
@@ -3371,7 +3431,7 @@ TEST_CASE("[SU-43] ((o1:sbf=i1[t-1]:sbf) since (o2:sbf={X&Z})) until (i2[t]:sbf=
 }
 
 TEST_CASE("[SU-44] (((i1[t-3]:qlt={1}) since (o2:qlt={0})) until (o1:qlt=i2[t-2]:qlt)) since (i1[t-1]:qlt={(0,1)}) is UNREALIZABLE — strong past: ψ(0)=i1[-1]={(0,1)}, env blocks") {
-    tref fm = spec_main("(((i1[t-3]:qlt = {1}:qlt) since (o2[t]:qlt = {0}:qlt)) until (o1[t]:qlt = i2[t-2]:qlt)) since (i1[t-1]:qlt = {(0,1)}:qlt).");
+    tref fm = spec_main("(((i1[t-3]:qlt = {1}:qlt) since (o2[t]:qlt = {0}:qlt)) until (o1[t]:qlt = i2[t-2]:qlt)) since (i1[t-1]:qlt < i1[t-1]:qlt).");
     REQUIRE(fm != nullptr);
     CHECK_FALSE(realizable(fm)); // strong past: ψ(0)=i1[-1]={(0,1)} is pure input; adversarial env never sends {(0,1)}
 }
@@ -3407,7 +3467,7 @@ TEST_CASE("[SU-49] (o1:sbf={X&Y}) release (o2[t-1]:sbf={X|Z}) is REALIZABLE") {
 }
 
 TEST_CASE("[SU-50] (o1:qlt={3}) until (((o2:qlt={1/2}) since (i1[t-3]:qlt={0})) until (o2[t-2]:qlt={(0,1)})) is UNREALIZABLE") {
-    tref fm = spec_main("(o1[t]:qlt = {3}:qlt) until (((o2[t]:qlt = {1/2}:qlt) since (i1[t-3]:qlt = {0}:qlt)) until (o2[t-2]:qlt = {(0,1)}:qlt)).");
+    tref fm = spec_main("(o1[t]:qlt = {3}:qlt) until (((o2[t]:qlt = {1/2}:qlt) since (i1[t-3]:qlt = {0}:qlt)) until (o2[t-2]:qlt < o2[t-2]:qlt)).");
     REQUIRE(fm != nullptr);
     // A qlt output is a point, and no point equals the interval
     // or union of points this formula needs it to equal.
@@ -4261,6 +4321,57 @@ TEST_SUITE("Positional atoms: X-encoding") {
 		CHECK(held);
 	}
 
+	// Under since, a comparison of a later fixed step with step t is split
+	// into the values of the fixed step. Each value takes the place of the
+	// variable under its bf: a whole bf put there made bf(bf(..)), which no
+	// hook folds, and the data game was left an atom it could not decide.
+	TEST_CASE("a fixed step split into its values nests no bf in a bf") {
+		auto nested_bf = [](tref n) {
+			return tau::get(n).is(tau::bf) && tau::get(n).child_is(tau::bf);
+		};
+		for (const char* src : {
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))",
+			"G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[2] = {1}))" })
+		{
+			CAPTURE(src);
+			tref fm = parse_wff_or_fail(src);
+			REQUIRE(tau::get(fm).find_top(nested_bf) == nullptr);
+			auto split = hold_fixed_steps_beside_relative<node_t>(fm);
+			REQUIRE(split.has_value());
+			CHECK(split.value() != fm);
+			CHECK(tau::get(split.value()).find_top(nested_bf) == nullptr);
+		}
+	}
+
+	// Under since, a comparison of a later fixed step of a few bits with
+	// step t is split into the values of the fixed step. Each value stands
+	// where the fixed step was read, inside the term that read it, so no
+	// term holds another term directly. A term inside a term hid the values
+	// from the atom classes, whose solver call then met 1 = 0 with both
+	// sides such a term, and the bv-widening pass crashed walking into it.
+	TEST_CASE("a fixed step split under since puts each value inside its term") {
+		tref fm = parse_wff_or_fail(
+			"G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))");
+		REQUIRE(fm != nullptr);
+		auto split = hold_fixed_steps_beside_relative<node_t>(fm);
+		REQUIRE(split.has_value());
+		tref out = split.value();
+		// split into the values, not read through a held copy
+		CHECK(out != fm);
+		CHECK(tau::get(out).to_str().find("o__ltl_ctr_hold")
+			== std::string::npos);
+		CHECK(tau::get(out).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.child_is(tau::bf);
+		}) == nullptr);
+		// the atom classes are formed with bv-widening on
+		const bool widening = bv_widening;
+		bv_widening = true;
+		auto merged = merge_complementary_atoms<node_t>(out);
+		bv_widening = widening;
+		CHECK(merged.has_value());
+	}
+
 	TEST_CASE("a positional atom at step 0 latches without an eventually"
 		* doctest::skip(!ltlsynt_available()))
 	{
@@ -4847,11 +4958,11 @@ TEST_SUITE("Data game strategy") {
 			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
 			"|| i1[t-1]:bv[1] = 1))).");
 		REQUIRE(fm != nullptr);
-		const size_t saved = ltl_data_game_max_nodes_param;
-		ltl_data_game_max_nodes_param = 1;
+		const size_t saved = data_game_test_max_nodes;
+		data_game_test_max_nodes = 1;
 		std::shared_ptr<data_game_strategy<node_t>> data;
 		auto r = ltl_to_safety_formula_full<node_t>(fm, &data);
-		ltl_data_game_max_nodes_param = saved;
+		data_game_test_max_nodes = saved;
 		REQUIRE(r.has_value());
 		REQUIRE(data != nullptr);
 		CHECK(std::dynamic_pointer_cast<formula_strategy<node_t>>(data)
@@ -5002,11 +5113,11 @@ TEST_SUITE("Data game strategy") {
 TEST_SUITE("Data game node collection") {
 
 	struct node_table {
-		const size_t saved = ltl_data_game_max_nodes_param;
+		const size_t saved = data_game_test_max_nodes;
 		explicit node_table(size_t n) {
-			ltl_data_game_max_nodes_param = n;
+			data_game_test_max_nodes = n;
 		}
-		~node_table() { ltl_data_game_max_nodes_param = saved; }
+		~node_table() { data_game_test_max_nodes = saved; }
 	};
 
 	static std::optional<bool> realizable_in(size_t nodes, const char* s) {
@@ -5968,7 +6079,7 @@ TEST_SUITE("[LT-4] qlt existential feasibility is joint, not per-variable") {
 TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 
 	// A failed ltlsynt -- in particular exit 143, which is 128 + SIGTERM,
-	// exactly what the TAU_LTL_TIMEOUT watchdog sends -- is no
+	// exactly what the spawn_capture watchdog sends -- is no
 	// UNREALIZABLE verdict.
 	//
 	// The exit-code convention lives entirely inside spawn_capture
@@ -6615,5 +6726,42 @@ TEST_SUITE("LTL(ABA) data subformula propositions") {
 		REQUIRE(s.has_value());
 		REQUIRE(s->atoms.size() == 1);
 		CHECK(s->atoms[0].second == "d_0");
+	}
+}
+
+// An uninterpreted constant is one value for the whole play, chosen before
+// the first input (README "Uninterpreted constants"). Every formula the game
+// decides has its constants held, with or without a game operator.
+TEST_SUITE("LTL(ABA) uninterpreted constants in the game") {
+
+	// A disjunction of always statements over an input has no game operator
+	// and still goes to the game. Its constant, left free there, followed
+	// the first input, and the first of these two equivalent formulas was
+	// realizable.
+	TEST_CASE("a disjunction of invariants over an input holds its constant"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		tref split = spec_main("G(o1[t]:sbf = <:c>) && "
+			"(G(i1[0]:sbf = 0 && o1[0]:sbf = 0) "
+			"|| G(i1[0]:sbf != 0 && o1[0]:sbf != 0)).");
+		tref whole = spec_main("G(o1[t]:sbf = <:c> "
+			"&& (i1[0]:sbf = 0 <-> o1[0]:sbf = 0)).");
+		REQUIRE(split != nullptr);
+		REQUIRE(whole != nullptr);
+		CHECK_FALSE(realizability_has_game_operators<node_t>(split));
+		CHECK_FALSE(realizable(split));
+		CHECK_FALSE(realizable(whole));
+		CHECK_FALSE(sat(split));
+	}
+
+	// another output may follow the input beside the constant
+	TEST_CASE("a disjunction over an input beside a constant is realizable"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		tref fm = spec_main("G(o1[t]:sbf = <:c>) && "
+			"(G(i1[0]:sbf = 0 && o2[0]:sbf = 0) "
+			"|| G(i1[0]:sbf != 0 && o2[0]:sbf != 0)).");
+		REQUIRE(fm != nullptr);
+		CHECK(realizable(fm));
 	}
 }

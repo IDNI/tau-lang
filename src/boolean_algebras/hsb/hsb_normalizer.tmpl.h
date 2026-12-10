@@ -5,10 +5,14 @@
 
 #include "boolean_algebras/hsb/hsb.h"
 
+#include <functional>
+#include <map>
+#include <unordered_set>
+
 namespace idni::tau_lang {
 
 // =============================================================================
-// Canonical decomposition helpers (Phase 1 + Phase 2)
+// Normal form helpers: leaf normalization and the cell decomposition
 // — shared LRA infrastructure (linear_constraint, lra_session, …) comes from
 //   hsb_splitter.tmpl.h which is included before this header.
 // =============================================================================
@@ -94,123 +98,138 @@ inline linear_constraint make_interval_constraint(
 	return lc;
 }
 
-/// Reconstruct an hsb value from a list of clauses (each = conjunction of
-/// linear_constraints), padding each weight vector to @p dim. No clause gives
-/// bottom; an empty clause gives top.
-inline hsb reconstruct_hsb(
-	const std::vector<std::vector<linear_constraint>>& clauses, size_t dim)
-{
-	hsb result = hsb::bottom();
-	for (auto& clause : clauses) {
-		if (clause.empty()) { return hsb::top(); }
-		hsb conj = hsb::top();
-		for (auto& lc : clause) {
-			hsb_halfspace h;
-			h.w = lc.w;
-			if (h.w.size() < dim) h.w.resize(dim);
-			h.b = lc.b;
-			conj = conj & hsb::from_halfspace(h);
-		}
-		result = result | conj;
-	}
-	return result;
+/// The kind of the root of @p n.
+inline hsb::kind kind_of(tref n) {
+	return static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 }
 
-inline void decompose(
-	const std::vector<std::vector<hsb_halfspace>>& dnf,
-	int var_idx,
-	size_t dim,
-	std::vector<linear_constraint>& path,
-	lra_session& lra,
-	std::vector<std::vector<linear_constraint>>& out);
+/// Whether @p h mentions x[@p i].
+inline bool mentions(const hsb_halfspace& h, size_t i) {
+	return i < h.w.size() && !h.w[i].is_zero();
+}
 
-/// The cells of one variable x[i]: the conjuncts of a DNF read against a
-/// choice of side, x[i] <= B or x[i] > B, for each boundary B of x[i].
-struct variable_cells {
-	const std::vector<std::vector<hsb_halfspace>>& dnf;
-	int var_idx;
+/// Whether halfspace @p h, which mentions x[@p i], holds on side @p s of its
+/// boundary: +1 for x[i] <= B, -1 for x[i] > B.
+inline bool holds(const hsb_halfspace& h, size_t i, int s) {
+	return (h.w[i].sign() > 0) == (s > 0);
+}
+
+/// The truth of a halfspace leaf where it is decided, nullopt elsewhere.
+using leaf_decision = std::function<std::optional<bool>(const hsb_halfspace&)>;
+
+/// @p n, an and/or tree over halfspace leaves, with every leaf @p decide
+/// decides replaced by top or bottom and the tree simplified, so a decided
+/// formula is top or bottom itself.
+inline tref residual(tref n, const leaf_decision& decide,
+	std::unordered_map<tref, tref>& memo)
+{
+	if (auto it = memo.find(n); it != memo.end()) return it->second;
+	tref out = n;
+	switch (kind_of(n)) {
+	case hsb::kind::halfspace:
+		if (auto d = decide(hsb_halfspace_pool::get(
+				hsb_tree::get(n).value.data)))
+			out = *d ? hsb::mk_top() : hsb::mk_bot();
+		break;
+	case hsb::kind::and_:
+	case hsb::kind::or_: {
+		const bool conj = kind_of(n) == hsb::kind::and_;
+		const auto absorbing = conj ? hsb::kind::bot : hsb::kind::top;
+		const auto neutral = conj ? hsb::kind::top : hsb::kind::bot;
+		tref a = hsb_tree::get(n).first(), b = hsb_tree::get(n).second();
+		tref l = residual(a, decide, memo);
+		if (kind_of(l) == absorbing) { out = l; break; }
+		tref r = residual(b, decide, memo);
+		if (kind_of(r) == absorbing) out = r;
+		else if (kind_of(l) == neutral) out = r;
+		else if (kind_of(r) == neutral) out = l;
+		else if (l != a || r != b)
+			out = conj ? hsb::mk_and(l, r) : hsb::mk_or(l, r);
+		break;
+	}
+	default: break;
+	}
+	memo.emplace(n, out);
+	return out;
+}
+
+/// @p n with every leaf decided by @p decide replaced (see @ref residual).
+inline tref residual(tref n, const leaf_decision& decide) {
+	std::unordered_map<tref, tref> memo;
+	return residual(n, decide, memo);
+}
+
+/// The least boundary (by boundary_lt) of x[@p i] among the leaves of @p n,
+/// nullopt when no leaf mentions x[i].
+inline std::optional<boundary> least_boundary(tref n, size_t i) {
+	std::optional<boundary> least;
+	std::unordered_set<tref> seen;
+	std::vector<tref> todo{ n };
+	while (!todo.empty()) {
+		tref m = todo.back();
+		todo.pop_back();
+		if (!seen.insert(m).second) continue;
+		switch (kind_of(m)) {
+		case hsb::kind::halfspace: {
+			const auto& h = hsb_halfspace_pool::get(
+				hsb_tree::get(m).value.data);
+			if (!mentions(h, i)) break;
+			auto bd = make_boundary(h, i);
+			if (!least || boundary_lt(bd, *least)) least = std::move(bd);
+			break;
+		}
+		case hsb::kind::and_:
+		case hsb::kind::or_:
+			todo.push_back(hsb_tree::get(m).first());
+			todo.push_back(hsb_tree::get(m).second());
+			break;
+		default: break;
+		}
+	}
+	return least;
+}
+
+/// The cells of a formula: x[i] is split, from the highest variable down, on
+/// the side of each boundary the formula still reads, until the formula is
+/// decided. Only LRA-feasible sides are kept, so the cells partition the
+/// space even where two boundaries cross; a side the path already forces
+/// adds no constraint.
+struct cell_decomposition {
 	size_t dim;
-	std::vector<linear_constraint>& path;
-	/// Holds the constraints of the path.
-	lra_session& lra;
-	std::vector<std::vector<linear_constraint>>& out;
-	/// The distinct boundaries of x[i], sorted by boundary_lt.
-	std::vector<boundary> bds;
-	/// Per conjunct and halfspace: 1 + the index of its boundary in bds, or 0
-	/// when the halfspace does not mention x[i].
-	std::vector<std::vector<size_t>> pos;
-	/// Per boundary: +1 for x[i] <= B, -1 for x[i] > B, 0 while undecided.
-	std::vector<int> side;
+	/// The most cells kept (0 = unlimited); past it @ref over is set.
+	size_t cap;
+	/// The interval constraints chosen so far, LRA-feasible.
+	std::vector<linear_constraint> path;
+	/// Holds the constraints of @ref path.
+	lra_session lra;
+	/// One clause per cell of the formula.
+	std::vector<std::vector<linear_constraint>> cells;
+	bool over = false;
 
-	variable_cells(const std::vector<std::vector<hsb_halfspace>>& dnf_,
-		int var_idx_, size_t dim_, std::vector<linear_constraint>& path_,
-		lra_session& lra_, std::vector<std::vector<linear_constraint>>& out_)
-		: dnf(dnf_), var_idx(var_idx_), dim(dim_), path(path_), lra(lra_),
-			out(out_)
-	{
-		size_t i = static_cast<size_t>(var_idx);
-		auto mentions = [i](const hsb_halfspace& h) {
-			return i < h.w.size() && !h.w[i].is_zero();
-		};
-		for (auto& conj : dnf) for (auto& h : conj) {
-			if (!mentions(h)) continue;
-			boundary bd = make_boundary(h, i);
-			bool found = false;
-			for (auto& e : bds) if (boundary_eq(e, bd)) { found = true; break; }
-			if (!found) bds.push_back(std::move(bd));
-		}
-		std::sort(bds.begin(), bds.end(), boundary_lt);
-		side.assign(bds.size(), 0);
-		for (auto& conj : dnf) {
-			auto& pc = pos.emplace_back();
-			for (auto& h : conj) {
-				size_t k = 0;
-				if (mentions(h)) {
-					boundary bd = make_boundary(h, i);
-					for (size_t p = 0; p < bds.size(); ++p)
-						if (boundary_eq(bds[p], bd)) { k = p + 1; break; }
-				}
-				pc.push_back(k);
-			}
-		}
-	}
+	cell_decomposition(size_t dim_, size_t cap_)
+		: dim(dim_), cap(cap_), lra(dim_) {}
 
-	/// Whether halfspace @p h, which mentions x[@p i], holds on side @p s of
-	/// its boundary.
-	static bool holds(const hsb_halfspace& h, size_t i, int s) {
-		return (h.w[i].sign() > 0) == (s > 0);
-	}
-
-	/// Split the cell of the path on the first boundary an alive conjunct
-	/// leaves undecided, until every alive conjunct is decided.
-	/// @pre the path is LRA-feasible
-	void split() {
-		size_t i = static_cast<size_t>(var_idx);
-		// The first undecided boundary of a conjunct that is still alive.
-		size_t next = bds.size();
-		bool alive_any = false, full = false;
-		for (size_t c = 0; c < dnf.size(); ++c) {
-			bool dead = false, decided = true, lower_free = true;
-			size_t first = bds.size();
-			for (size_t h = 0; h < dnf[c].size(); ++h) {
-				size_t k = pos[c][h];
-				if (k == 0) { lower_free = false; continue; }
-				int s = side[k - 1];
-				if (s == 0) { decided = false; first = std::min(first, k - 1); }
-				else if (!holds(dnf[c][h], i, s)) { dead = true; break; }
-			}
-			if (dead) continue;
-			alive_any = true;
-			if (decided && lower_free) full = true;
-			next = std::min(next, first);
+	/// Adds the cells of @p f within the path.
+	/// @pre @p f is an and/or tree over leaves that mention no variable
+	/// above x[@p i], and the path is LRA-feasible
+	void run(tref f, int i) {
+		if (over) return;
+		poll_limits();
+		switch (kind_of(f)) {
+		case hsb::kind::bot: return;
+		case hsb::kind::top:
+			if (cap && cells.size() >= cap) { over = true; return; }
+			cells.push_back(path);
+			return;
+		default: break;
 		}
-		if (!alive_any) return;
-		// Some conjunct holds on the whole cell.
-		if (full) { out.push_back(path); return; }
-		if (next == bds.size()) { finish(); return; }
-		// The side the path forces is implied and needs no constraint.
-		auto le = make_interval_constraint(bds[next], i, dim, true);
-		auto gt = make_interval_constraint(bds[next], i, dim, false);
+		DBG(assert(i >= 0);)
+		if (i < 0) return;
+		const size_t v = static_cast<size_t>(i);
+		auto bd = least_boundary(f, v);
+		if (!bd) { run(f, i - 1); return; }
+		const auto le = make_interval_constraint(*bd, v, dim, true);
+		const auto gt = make_interval_constraint(*bd, v, dim, false);
 		auto feasible = [this](const linear_constraint& c) {
 			lra.push(c);
 			const bool ok = lra.feasible();
@@ -218,81 +237,157 @@ struct variable_cells {
 			return ok;
 		};
 		const bool le_ok = feasible(le), gt_ok = feasible(gt);
+		const bool both = le_ok && gt_ok;
 		for (int s : { 1, -1 }) {
 			if (!(s > 0 ? le_ok : gt_ok)) continue;
-			const bool both = le_ok && gt_ok;
 			if (both) {
 				path.push_back(s > 0 ? le : gt);
 				lra.push(path.back());
 			}
-			side[next] = s;
-			split();
-			side[next] = 0;
+			const boundary& b = *bd;
+			run(residual(f, [&](const hsb_halfspace& h)
+				-> std::optional<bool>
+			{
+				if (mentions(h, v) && boundary_eq(make_boundary(h, v), b))
+					return holds(h, v, s);
+				return std::nullopt;
+			}), i);
 			if (both) { lra.pop(); path.pop_back(); }
 		}
 	}
-
-	/// Every alive conjunct is decided on x[i]: recurse on the halfspaces
-	/// left in the lower variables.
-	void finish() {
-		size_t i = static_cast<size_t>(var_idx);
-		std::vector<std::vector<hsb_halfspace>> dnf_j;
-		for (size_t c = 0; c < dnf.size(); ++c) {
-			std::vector<hsb_halfspace> conj_j;
-			bool dead = false;
-			for (size_t h = 0; h < dnf[c].size(); ++h) {
-				size_t k = pos[c][h];
-				if (k == 0) conj_j.push_back(dnf[c][h]);
-				else if (!holds(dnf[c][h], i, side[k - 1])) {
-					dead = true; break;
-				}
-			}
-			if (!dead) dnf_j.push_back(std::move(conj_j));
-		}
-		if (var_idx == 0) out.push_back(path);
-		else decompose(dnf_j, var_idx - 1, dim, path, lra, out);
-	}
 };
 
-/// Core recursive canonical decomposition over the DNF of normalized halfspaces.
-/// Splits x[var_idx] on the side of each of its boundaries, keeping only the
-/// LRA-feasible cells, so the cells partition the path even where two
-/// boundaries cross; keeps the conjuncts each cell satisfies, and recurses on
-/// var_idx - 1. A side the path already forces adds no constraint.
-/// @param dnf disjunction of conjunctions of normalized halfspaces
-/// @param var_idx index of the variable to slice; below 0 the path is complete
-/// @param dim number of dimensions
-/// @param path in/out: the interval constraints chosen so far, LRA-feasible;
-/// restored on return
-/// @param lra holds the constraints of @p path
-/// @param out receives each complete path as one clause
-inline void decompose(
-	const std::vector<std::vector<hsb_halfspace>>& dnf,
-	int var_idx,
-	size_t dim,
-	std::vector<linear_constraint>& path,
-	lra_session& lra,
-	std::vector<std::vector<linear_constraint>>& out)
+/// One cell: a conjunction of normalized halfspaces, sorted, no repeats.
+using hsb_cell = std::vector<hsb_halfspace>;
+
+/// The LRA constraint of @p h, with the strictness its leading sign gives.
+inline linear_constraint constraint_of(const hsb_halfspace& h) {
+	return { h.w, h.b, h.is_strict() };
+}
+
+/// The cell of a decomposition clause, padded to @p dim dimensions.
+inline hsb_cell to_cell(const std::vector<linear_constraint>& clause,
+	size_t dim)
 {
-	if (dnf.empty()) return;
-	if (var_idx < 0) { out.push_back(path); return; }
-	variable_cells(dnf, var_idx, dim, path, lra, out).split();
+	hsb_cell c;
+	for (const auto& lc : clause) {
+		hsb_halfspace h;
+		h.w = lc.w;
+		if (h.w.size() < dim) h.w.resize(dim);
+		h.b = lc.b;
+		c.push_back(h.normalize());
+	}
+	std::sort(c.begin(), c.end());
+	c.erase(std::unique(c.begin(), c.end()), c.end());
+	return c;
+}
+
+/// Whether the halfspaces of @p c, all but the one at @p skip, and @p extra
+/// have a common point.
+inline bool cell_feasible(const hsb_cell& c, size_t skip,
+	const hsb_halfspace& extra, size_t dim)
+{
+	lra_session lra(dim);
+	for (size_t k = 0; k < c.size(); ++k)
+		if (k != skip) lra.push(constraint_of(c[k]));
+	lra.push(constraint_of(extra));
+	return lra.feasible();
+}
+
+/// Drops from @p c every halfspace the others imply.
+inline void drop_redundant(hsb_cell& c, size_t dim) {
+	for (size_t k = 0; k < c.size(); )
+		if (!cell_feasible(c, k, c[k].negate(), dim))
+			c.erase(c.begin() + static_cast<std::ptrdiff_t>(k));
+		else ++k;
+}
+
+/// Whether every point of cell @p c lies in @p h.
+inline bool implies(const hsb_cell& c, const hsb_halfspace& h, size_t dim) {
+	if (std::binary_search(c.begin(), c.end(), h)) return true;
+	return !cell_feasible(c, c.size(), h.negate(), dim);
+}
+
+/// The convex union of @p p, which holds @p h, and @p q, which holds its
+/// complement @p nh, when there is one. The union of two cells split by h is
+/// convex exactly when each other halfspace of either cell holds on the
+/// other cell; it is then their conjunction.
+inline std::optional<hsb_cell> convex_union(const hsb_cell& p,
+	const hsb_cell& q, const hsb_halfspace& h, const hsb_halfspace& nh,
+	size_t dim)
+{
+	for (const auto& g : p)
+		if (g != h && !implies(q, g, dim)) return std::nullopt;
+	for (const auto& g : q)
+		if (g != nh && !implies(p, g, dim)) return std::nullopt;
+	hsb_cell u;
+	for (const auto& g : p) if (g != h) u.push_back(g);
+	for (const auto& g : q) if (g != nh) u.push_back(g);
+	std::sort(u.begin(), u.end());
+	u.erase(std::unique(u.begin(), u.end()), u.end());
+	drop_redundant(u, dim);
+	return u;
+}
+
+/// Merges two cells of @p cells while their union is convex.
+inline void merge_cells(std::vector<hsb_cell>& cells, size_t dim) {
+	for (bool merged = true; merged; ) {
+		merged = false;
+		std::map<hsb_halfspace, std::vector<size_t>> holders;
+		for (size_t c = 0; c < cells.size(); ++c)
+			for (const auto& h : cells[c]) holders[h].push_back(c);
+		for (size_t p = 0; p < cells.size() && !merged; ++p)
+			for (const auto& h : cells[p]) {
+				auto it = holders.find(h.negate().normalize());
+				if (it == holders.end()) continue;
+				const auto nh = it->first;
+				for (size_t q : it->second) {
+					if (q == p) continue;
+					auto u = convex_union(cells[p], cells[q], h, nh, dim);
+					if (!u) continue;
+					cells[p] = std::move(*u);
+					cells.erase(cells.begin()
+						+ static_cast<std::ptrdiff_t>(q));
+					merged = true;
+					break;
+				}
+				if (merged) break;
+			}
+	}
+}
+
+/// The hsb value of @p cells, in sorted order: no cell gives bottom, an empty
+/// cell gives top.
+inline hsb reconstruct_hsb(std::vector<hsb_cell> cells) {
+	std::sort(cells.begin(), cells.end());
+	hsb result = hsb::bottom();
+	for (const auto& cell : cells) {
+		if (cell.empty()) return hsb::top();
+		hsb conj = hsb::top();
+		for (const auto& h : cell) conj = conj & hsb::from_halfspace(h);
+		result = result | conj;
+	}
+	return result;
 }
 
 } // namespace detail
 
 // =============================================================================
-// Public API — normalize_hsb
+// Public API — try_normalize_hsb
 // =============================================================================
 
 /**
- * @brief Canonical decomposition of @p x into a unique disjunction of
- *        disjoint convex polyhedra (lex-half-open intervals, d dimensions).
+ * @brief The normal form of @p x: a disjunction of disjoint convex cells.
+ *
+ * The cells come from splitting each variable, from the highest down, on the
+ * boundaries the formula reads, without expanding it to a DNF. Each cell then
+ * keeps no halfspace the others imply, two cells whose union is convex are
+ * merged, and the cells and their halfspaces are sorted. Two equal sets over
+ * one variable get the same tree.
  * @param x the value to normalize
  * @return bottom or top when @p x is empty or full, @p x itself when it
- * mentions no variable, else the reconstructed decomposition; nullopt past
- * `hsb-max-dnf-clauses`. Each cell is checked for feasibility through the
- * LRA solver.
+ * mentions no variable, else the cells; nullopt past `hsb-max-dnf-clauses`
+ * cells.
  */
 inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
 	auto k = x.root_kind();
@@ -300,48 +395,35 @@ inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
 	if (is_hsb_zero(x)) return hsb::bottom();
 	if (is_hsb_one(x))  return hsb::top();
 
-	// Phase 1: NNF, then normalize every halfspace leaf.
 	auto nnf_root  = detail::to_nnf(x.root_ref());
 	auto norm_root = detail::normalize_all_leaves(nnf_root);
 
 	size_t dim = detail::infer_dim(norm_root);
 	if (dim == 0) return x;
 
-	// Convert to DNF and extract halfspace lists per disjunct.
-	std::vector<std::vector<tref>> raw_dnf;
-	if (!detail::to_dnf(norm_root, raw_dnf)) return std::nullopt;
+	// A leaf that mentions no variable is a constant.
+	norm_root = detail::residual(norm_root, [dim](const hsb_halfspace& h)
+		-> std::optional<bool>
+	{
+		for (size_t i = 0; i < dim; ++i)
+			if (detail::mentions(h, i)) return std::nullopt;
+		return h.contains({});
+	});
 
-	std::vector<std::vector<hsb_halfspace>> dnf;
-	dnf.reserve(raw_dnf.size());
-	for (auto& conj : raw_dnf) {
-		std::vector<hsb_halfspace> hs_conj;
-		hs_conj.reserve(conj.size());
-		for (auto nd : conj) {
-			auto nk = static_cast<hsb::kind>(hsb_tree::get(nd).value.nt);
-			if (nk == hsb::kind::halfspace)
-				hs_conj.push_back(
-					hsb_halfspace_pool::get(hsb_tree::get(nd).value.data));
-		}
-		dnf.push_back(std::move(hs_conj));
+	detail::cell_decomposition dec(dim, hsb_max_dnf_clauses);
+	dec.run(norm_root, static_cast<int>(dim) - 1);
+	if (dec.over) return std::nullopt;
+	if (dec.cells.empty()) return hsb::bottom();
+
+	std::vector<detail::hsb_cell> cells;
+	cells.reserve(dec.cells.size());
+	for (const auto& clause : dec.cells) {
+		poll_limits();
+		cells.push_back(detail::to_cell(clause, dim));
+		detail::drop_redundant(cells.back(), dim);
 	}
-
-	// Phase 2: recursive interval slicing.
-	std::vector<detail::linear_constraint> path;
-	std::vector<std::vector<detail::linear_constraint>> clauses;
-	detail::lra_session lra(dim);
-	detail::decompose(dnf, static_cast<int>(dim) - 1, dim, path, lra, clauses);
-
-	if (clauses.empty()) return hsb::bottom();
-
-	return detail::reconstruct_hsb(clauses, dim);
-}
-
-/**
- * @brief The canonical form of @p x, or @p x itself past
- * `hsb-max-dnf-clauses` (see @ref try_normalize_hsb).
- */
-inline hsb normalize_hsb(const hsb& x) {
-	return try_normalize_hsb(x).value_or(x);
+	detail::merge_cells(cells, dim);
+	return detail::reconstruct_hsb(std::move(cells));
 }
 
 } // namespace idni::tau_lang

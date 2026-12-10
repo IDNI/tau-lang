@@ -14,10 +14,16 @@ spec                   => [ definitions ] _ (wff | bf):main _ ['.' _].
 definitions            => (_ (rec_relation | input_def | output_def | type_def) _ '.')+.
 
 spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
-spec_part              => rec_relation | input_def | output_def | type_def | main.
+spec_part              => rec_relation | input_def | output_def | type_def
+                        | overflow_directive | main.
 
 rec_relation           => ref _ ":=" _ (capture | (ref & ~bf_min & ~bf_max) | wff | bf).
 input_def              => io_var_name [ member_path ] [ typed ] _ ":=" _ "in"    __ stream.
+# `overflow on` (arithmetic wraps at the declared width) or `overflow off`
+# (typed widths: no wrap, arithmetic gives a wider type). It holds from where
+# it stands until the next such directive.
+overflow_directive     => "overflow":overflow_sym __ overflow_mode.
+overflow_mode          => "on":overflow_on | "off":overflow_off.
 output_def             => io_var_name [ member_path ] [ typed ] _ ":=" _ "out"   __ stream.
 stream                 => "file" _ '(' _ q_file_name  _ ')'
                         | "console":console_sym
@@ -190,8 +196,11 @@ ctnvar                 => chars.
 
 # offsets
 offsets                => '[' _ offset (_ ',' _ offset)* _ ']'.
-offset                 => integer | capture | shift | fwd_shift
-                        | (variable & ~io_var).
+# A `*` after a relative or fixed read is the weak reading: the comparison
+# holds where the read falls outside the trace (before step 0, past the end
+# of a finite trace). A plain read is strong: false there.
+offset                 => (integer | shift | fwd_shift) [ "*":weak_mark ]
+                        | capture | (variable & ~io_var).
 shift                  => (capture | (variable & ~io_var)) _ '-' _ num.
 # a stream read k steps ahead; rewritten into lookbacks after parsing
 # (shift_forward_references), and refused in the offsets of a reference
@@ -287,6 +296,8 @@ cli_command            =>
         | ("reset" :reset_sym)                                :reset_cmd
 # fragment selection (default: ltl)
         | ("fragment":fragment_sym __ fragment_name)           :fragment_cmd
+# arithmetic overflow (default: on; see overflow_directive)
+        | overflow_directive                                  :overflow_cmd
 # option commands
         | ("get":get_sym        [__ option_name])             :get_cmd
         | ("set":set_sym         __ option_name
@@ -384,6 +395,7 @@ help_arg               => help_sym | version_sym | quit_sym
                         | subformulas_sym | select_sym
                         | whatis_sym | explicit_sym | explicit_valid_sym
                         | reset_sym | fragment_sym
+                        | overflow_sym
                         | ("example" 's'?):examples_sym.
 
 # history

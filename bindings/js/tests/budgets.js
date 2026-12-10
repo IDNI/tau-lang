@@ -8,18 +8,17 @@
 //
 // Every count setter has a getter that reads back the value in force, and a
 // budget is also observed through what it changes: the tree-node budget
-// refuses a call, and the fixpoint-step cap makes a query that needs more
-// steps give up instead of answering. The give-up workload is the one of the
-// REPL test test_repl-limit_effect-max_fixpoint_steps_giveup; the constant size
-// budget's is the one of
+// refuses a call, and the constant size budget stops a run. The constant size
+// budget's workload is the one of
 // test_repl-run_cmd-value_past_constant_size_budget.
 //
-// Needs no native binary.
+// Needs no native binary. Without TAU_WASM_JS it loads the tau.js of the
+// package it is copied into (<package>/tests), as `npm test` runs it.
 
 const path = require('path');
 
 const WASM_JS = process.env.TAU_WASM_JS
-	|| path.join(__dirname, '..', '..', '..', 'build', 'emscripten', 'tau.js');
+	|| path.join(__dirname, '..', 'tau.js');
 
 let failed = false;
 let checked = 0;
@@ -33,16 +32,16 @@ function check(cond, label) {
 // The count setters and the value each is restored to afterwards: the
 // shipped default, or 0 (unlimited / off) where that is the default.
 const COUNT_SETTERS = {
+	set_time_limit: 0, set_memory_limit: 0,
 	set_block_max_splits: 0, set_block_max_rounds: 0, set_cqe_max_clauses: 0,
-	set_lgrs_max_vars: 8, set_block_squeeze_cap: 0, set_max_fixpoint_steps: 500,
-	set_max_flag_search_steps: 500, set_max_def_passes: 0,
+	set_lgrs_max_vars: 8, set_block_squeeze_cap: 0, set_max_def_passes: 0,
 	set_max_enum_steps: 0, set_max_probe_steps: 10000,
 	set_max_rewrite_rounds: 0,
 	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_tref_budget: 0,
 	set_tref_budget_soft_percent: 75, set_spec_size_warn: 0,
 	set_max_revision_alts: 0, set_max_consistency_subsets: 4096,
 	set_cache_bound: 4096, set_max_cover_products: 256,
-	set_max_constant_size: 2000,
+	set_max_constant_size: 0,
 	set_ltl_qe_max_vars: 0,
 	set_ltl_max_refinement_rounds: 64, set_bf_dependence_max_nodes: 65536,
 	set_log_max_nodes: 10000,
@@ -59,15 +58,13 @@ const FLAG_SETTERS = {
 // played on ltlsynt's game. This build has no process model, so ltlsynt
 // never runs and these are not bound.
 const NOT_BOUND = [
-	'set_ltl_timeout_sec', 'set_ltl_algorithm', 'set_ltl_hoa_max_states',
+	'set_ltl_algorithm', 'set_ltl_hoa_max_states',
 	'set_ltl_ctl_star_tableau_max_states', 'set_ltl_data_fixpoint_rounds',
 	'set_ltl_self_check_steps', 'set_ltl_strategy_max_states',
 	'set_ltl_fixed_step_split_max_bits', 'set_ltl_max_game_aps',
 	'set_ltl_compositional', 'set_ltl_minimize_strategy',
 	'set_ltl_verify_strategy',
 	'set_ltl_guard_max_cubes', 'set_ltl_window_max_paths',
-	'set_ltl_closed_regions_timeout', 'set_ltl_data_game_max_nodes',
-	'set_ltl_data_game_max_memo', 'set_ltl_data_game_max_combinations',
 	'set_ltl_max_observations', 'set_ltl_mealy_max_states',
 	'set_ltl_mealy_max_edges',
 	'set_compile_max_table_edges',
@@ -139,17 +136,26 @@ function runColors(tau) {
 		'set_colors(true) colors the diagnostic');
 }
 
+// The severity takes the words of the CLI's -S, and refuses any other word
+// instead of reading it as another level.
+function runSeverity(tau) {
+	for (const word of ['trace', 'debug', 'info', 'warning', 'error'])
+		check(tau.set_severity(word) === true, `set_severity('${word}')`);
+	check(tau.set_severity('loud') === false
+		&& tau.get_last_error().includes('loud'),
+		"set_severity('loud') is refused, naming the word");
+	tau.set_severity('info');
+}
+
 function runFixpointSteps(tau) {
 	const spec = 'always o1[t] = o1[t-2]';
-	tau.set_max_fixpoint_steps(1);
-	const capped = tau.sat(spec);
-	const why = tau.get_last_error();
-	tau.set_max_fixpoint_steps(500);
-	check(capped === null && why.includes('gave up before reaching a result'),
-		`set_max_fixpoint_steps(1) gives up on ${JSON.stringify(spec)}`);
-	// The give-up must not be remembered as the verdict.
-	check(tau.sat(spec) === true,
-		`set_max_fixpoint_steps(500) decides ${JSON.stringify(spec)}`);
+	// The fixpoint search has no step cap of its own: no option names one,
+	// and the search decides the specification.
+	const names = tau.option_names();
+	check(!names.includes('max-fixpoint-steps')
+		&& !names.includes('max-flag-search-steps'),
+		'option_names() names no temporal step cap');
+	check(tau.sat(spec) === true, `sat decides ${JSON.stringify(spec)}`);
 }
 
 // Steps the run whose values grow with every step until a step fails;
@@ -167,9 +173,9 @@ function growingRun(tau, steps) {
 }
 
 function runMaxConstantSize(tau) {
-	check(tau.get_max_constant_size() === 2000,
+	check(tau.get_max_constant_size() === 0,
 		`get_max_constant_size() -> ${tau.get_max_constant_size()} `
-			+ '(default 2000)');
+			+ '(default 0, unlimited)');
 	tau.set_max_constant_size(300);
 	check(tau.get_max_constant_size() === 300,
 		'get_max_constant_size() reads 300 after set_max_constant_size(300)');
@@ -179,18 +185,18 @@ function runMaxConstantSize(tau) {
 			+ 'set_max_constant_size(0)');
 	tau.set_max_constant_size(1);
 	const capped = growingRun(tau, 3);
-	tau.set_max_constant_size(2000);
+	tau.set_max_constant_size(0);
 	check(capped !== null && capped.includes('constant size budget'),
 		'set_max_constant_size(1) stops the growing run at the budget');
-	check(growingRun(tau, 1) === null,
-		'set_max_constant_size(2000) runs its first step');
-	check(tau.get_max_constant_size() === 2000,
+	check(growingRun(tau, 3) === null,
+		'set_max_constant_size(0) runs three steps');
+	check(tau.get_max_constant_size() === 0,
 		'get_max_constant_size() restored');
 }
 
 function runOptions(tau) {
 	const names = tau.option_names();
-	check(Array.isArray(names) && names.includes('max-fixpoint-steps'),
+	check(Array.isArray(names) && names.includes('time-limit'),
 		`option_names() -> ${JSON.stringify(names)}`);
 	for (const name of names) {
 		const t = tau.get_option(name);
@@ -206,7 +212,7 @@ function runOptions(tau) {
 	check(tau.get_option('nope-nothing') === null
 		&& tau.get_last_error().length > 0,
 		'get_option refuses an undeclared name');
-	check(tau.set_option('max-fixpoint-steps', 'x') === null
+	check(tau.set_option('time-limit', 'x') === null
 		&& tau.get_last_error().length > 0,
 		'set_option refuses a text that is no count');
 
@@ -233,6 +239,7 @@ tauModule().then((tau) => {
 		runEverySetter(tau);
 		runTrefBudget(tau);
 		runColors(tau);
+		runSeverity(tau);
 		runFixpointSteps(tau);
 		runMaxConstantSize(tau);
 		runOptions(tau);

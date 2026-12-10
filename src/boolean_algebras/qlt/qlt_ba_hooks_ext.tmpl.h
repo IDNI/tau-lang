@@ -7,8 +7,9 @@
  * qlt is a dense linear order, so a comparison of two ground constants decides
  * outright (every point of one side below every point of the other); anything
  * else stays an atom for the QE and solver path, which core does by passing
- * the node through unchanged. The typed 0 and 1 are the order's
- * ends, not points, so a variable's equality with either decides as well.
+ * the node through unchanged. A qlt value is one rational, and the typed 0
+ * and 1 are the rationals 0 and 1 (the type check turns a bare 0 or 1 into
+ * `{0}:qlt` and `{1}:qlt`; a typed 0 or 1 built inside reads the same).
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__QLT__QLT_BA_HOOKS_EXT_TMPL_H__
@@ -19,36 +20,47 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Compare two qlt singleton constants: -1/0/+1, or nullopt if either
- * side is not a finite qlt singleton.
- *
- * `bf_f` and `bf_t` act as the order's -inf and +inf sentinels.
+ * @brief The rational of a qlt constant, or of the typed 0 (`bf_f`) or 1
+ * (`bf_t`), which are the rationals 0 and 1; nullopt for anything else, a
+ * named point included.
+ */
+template<NodeType node>
+static std::optional<qlt_rational> qlt_rational_of(const tree<node>& c) {
+	using tau = tree<node>;
+	if (c.is(tau::bf_f)) return qlt_rational(0, 1);
+	if (c.is(tau::bf_t)) return qlt_rational(1, 1);
+	if (!c.is_ba_constant()) return std::nullopt;
+	auto v = c.get_ba_constant();
+	if (!std::holds_alternative<qlt>(v)) return std::nullopt;
+	return qlt_point_of(std::get<qlt>(v));
+}
+
+/**
+ * @brief Compare two qlt constants: -1/0/+1, or nullopt if either side is
+ * not a known rational (see qlt_rational_of), except that a named point is
+ * equal to itself.
  */
 template<NodeType node>
 static std::optional<int> qlt_singleton_cmp(
 	const tree<node>& c1, const tree<node>& c2)
 {
-	using tau = tree<node>;
-	const bool c1_neg_inf = c1.is(tau::bf_f);
-	const bool c1_pos_inf = c1.is(tau::bf_t);
-	const bool c2_neg_inf = c2.is(tau::bf_f);
-	const bool c2_pos_inf = c2.is(tau::bf_t);
-	const bool c1_known = c1_neg_inf || c1_pos_inf || c1.is_ba_constant();
-	const bool c2_known = c2_neg_inf || c2_pos_inf || c2.is_ba_constant();
-	if (!c1_known || !c2_known) return {}; // variable side: undetermined
-	if (c1_neg_inf && c2_neg_inf) return 0;
-	if (c1_pos_inf && c2_pos_inf) return 0;
-	if (c1_neg_inf || c2_pos_inf) return -1; // -inf < anything, anything < +inf
-	if (c1_pos_inf || c2_neg_inf) return +1; // +inf > anything, anything > -inf
-
-	if (!c1.is_ba_constant() || !c2.is_ba_constant()) return {};
-	auto v1 = c1.get_ba_constant();
-	auto v2 = c2.get_ba_constant();
-	if (!std::holds_alternative<qlt>(v1) || !std::holds_alternative<qlt>(v2))
+	auto x1 = qlt_rational_of<node>(c1);
+	auto x2 = qlt_rational_of<node>(c2);
+	if (!x1 || !x2) {
+		// a named point is equal to itself, whatever its value
+		if (c1.is_ba_constant() && c2.is_ba_constant()
+			&& c1.get_ba_constant() == c2.get_ba_constant())
+		{
+			auto v = c1.get_ba_constant();
+			if (std::holds_alternative<qlt>(v)) {
+				const auto& ps = std::get<qlt>(v).pieces;
+				if (ps.size() == 1 && ps[0].lo == ps[0].hi
+					&& ps[0].lo.bound == qlt_bound::CLOSED)
+					return 0;
+			}
+		}
 		return {};
-	auto x1 = qlt_point_of(std::get<qlt>(v1));
-	auto x2 = qlt_point_of(std::get<qlt>(v2));
-	if (!x1 || !x2) return {};
+	}
 	if (*x1 < *x2) return -1;
 	if (*x1 > *x2) return +1;
 	return 0;
@@ -97,14 +109,17 @@ inline std::optional<bool> qlt_order_holds(const qlt_order_side& a,
 }
 
 /**
- * @brief The side a constant, the typed 0 or the typed 1 gives a comparison;
- * nullopt for anything else or an inexact constant.
+ * @brief The side a constant, or the typed 0 or 1 (the rationals 0 and 1),
+ * gives a comparison; nullopt for anything else or an inexact constant.
  */
 template<NodeType node>
 static std::optional<qlt_order_side> qlt_constant_side(const tree<node>& c) {
 	using tau = tree<node>;
-	if (c.is(tau::bf_f)) return qlt_order_side{ -1, {} };
-	if (c.is(tau::bf_t)) return qlt_order_side{ 1, {} };
+	if (c.is(tau::bf_f) || c.is(tau::bf_t)) {
+		const qlt_rational v(c.is(tau::bf_t) ? 1 : 0, 1);
+		return qlt_order_side{ 0, qlt{ { { { v, qlt_bound::CLOSED },
+			{ v, qlt_bound::CLOSED } } } } };
+	}
 	if (!c.is_ba_constant()) return std::nullopt;
 	auto v = c.get_ba_constant();
 	if (!std::holds_alternative<qlt>(v)) return std::nullopt;
@@ -216,31 +231,22 @@ struct ba_wff_hooks<qlt, node<PackBAs...>> {
 	}
 
 	/**
-	 * @brief `v = 0`, `v = 1` and their disequalities for a variable v.
-	 *
-	 * No point sits at an end of the order, so the equality is F and the
-	 * disequality T. A compound term declines: `x & {3} = 0` is a meet, not
-	 * a point.
+	 * @brief `a = b` (@p is_eq) or `a != b` between two constants: decided
+	 * for two known rationals, and over named points when it holds
+	 * wherever the names lie; nullptr otherwise. A variable against the
+	 * typed 0 or 1 stays: they are rationals.
 	 */
-	static tref end_eq(const tref* ch, tref r, bool is_eq) {
+	static tref eq(const tref* ch, tref r, bool is_eq) {
 		if (tref d = named(ch, r)) return d;
-		const auto& a = arg1_hook(ch);
-		const auto& b = arg2_hook(ch);
-		auto is_end = [](const tree<node_t>& t) {
-			return t.is(tau::bf_f) || t.is(tau::bf_t);
-		};
-		if (!(a.is(tau::variable) && is_end(b))
-			&& !(b.is(tau::variable) && is_end(a))) return nullptr;
-		return decide(ch, r, !is_eq);
+		auto a = qlt_rational_of<node_t>(arg1_hook(ch));
+		auto b = qlt_rational_of<node_t>(arg2_hook(ch));
+		if (!a || !b) return nullptr;
+		return decide(ch, r, (*a == *b) == is_eq);
 	}
-	/// Decides `a = b` when one side is a variable and the other an end.
-	static tref wff_eq(const tref* ch, tref r) {
-		return end_eq(ch, r, true);
-	}
-	/// Decides `a != b` when one side is a variable and the other an end.
-	static tref wff_neq(const tref* ch, tref r) {
-		return end_eq(ch, r, false);
-	}
+	/// Decides `a = b`; see eq.
+	static tref wff_eq(const tref* ch, tref r) { return eq(ch, r, true); }
+	/// Decides `a != b`; see eq.
+	static tref wff_neq(const tref* ch, tref r) { return eq(ch, r, false); }
 };
 
 } // namespace idni::tau_lang

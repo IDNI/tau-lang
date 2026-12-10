@@ -34,7 +34,7 @@ if(BUILD_TESTING)
 	if(TAU_SPOT_BIN)
 		list(APPEND _tau_ctypes_test_env "TAU_SPOT_BIN=${TAU_SPOT_BIN}")
 	endif()
-	foreach(TEST IN ITEMS limits decide init mealy)
+	foreach(TEST IN ITEMS limits decide init mealy threads limit_entries)
 		add_test(NAME binding-python-ctypes-test_ctypes_${TEST}
 			COMMAND ${Python_EXECUTABLE}
 				"${CMAKE_SOURCE_DIR}/tests/bindings/python/ctypes/test_ctypes_${TEST}.py")
