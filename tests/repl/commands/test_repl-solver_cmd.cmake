@@ -617,6 +617,19 @@ add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && x != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
 	"The value the solver built for a variable failed its own check"
 	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
+# solve --min and --max check a candidate by solving the formula narrowed to
+# the solutions beyond it. Below, that check is the first system above, whose
+# value fails its own check, so it proves nothing: C is no minimum and 0 no
+# maximum, since S lies between them. The answer is the internal error of
+# that value. Before, --min gave C and --max gave 0 as the extreme.
+add_repl_test(solver_cmd-tau_min_check_beyond_with_a_failed_value_claims_no_extreme
+	"set ltl-semantics finite. solve --min (x:tau = {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau || (x != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau))"
+	"The value the solver built for a variable failed its own check"
+	FAIL_REGEX "UNKNOWN|x := |no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_max_check_beyond_with_a_failed_value_claims_no_extreme
+	"set ltl-semantics finite. solve --max (x:tau = 0 || (x != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau))"
+	"The value the solver built for a variable failed its own check"
+	FAIL_REGEX "UNKNOWN|x := |no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 # Control (passes before and after the fix): S, its stream renamed os1, is
 # nonzero, below C and not C, so both commands above have a solution.
 add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
