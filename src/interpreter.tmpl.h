@@ -1591,14 +1591,44 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	return r.with_value(std::move(chosen));
 }
 
+// The lookback of the always part of @p clause, a clause of a safety
+// specification: each of its always statements starts there, also in a part
+// of create_spec_partition that reads less far back.
+template <NodeType node>
+static int_t always_lookback_of_clause(tref clause) {
+	using tau = tree<node>;
+	trefs io_vars;
+	for (tref aw : tau::get(clause).select_top(
+		is_child<node, tau::wff_always>))
+	{
+		trefs vs = tau::get(aw).select_top(is_child<node, tau::io_var>);
+		io_vars.insert(io_vars.end(), vs.begin(), vs.end());
+	}
+	return get_max_shift<node>(io_vars);
+}
+
+// The start time from which to read the uninterpreted constants of the
+// executable form, with io variables @p io_vars, of a part of a clause whose
+// always part reads @p aw_warm_up steps back: the executable is first asked
+// at @p start_time plus the greater of its lookback and @p aw_warm_up.
+template <NodeType node>
+static int_t constants_start_time(const trefs& io_vars,
+	const int_t start_time, const int_t aw_warm_up)
+{
+	return start_time + std::max<int_t>(0,
+		aw_warm_up - get_max_shift<node>(io_vars));
+}
+
 // The condition on the uninterpreted constants under which @p part, a part
-// of a clause of a safety specification, is executable from step 0: what
+// of a clause of a safety specification whose always part reads
+// @p aw_warm_up steps back, is executable from step 0: what
 // get_executable_spec solves for the part. F when the part has no
 // executable form.
 template <NodeType node>
-static tref constants_condition_of_part(tref part) {
+static tref constants_condition_of_part(tref part, const int_t aw_warm_up) {
 	using tau = tree<node>;
-	auto executable = transform_to_execution<node>(part, 0, true);
+	auto executable = transform_to_execution<node>(part, 0, true,
+		aw_warm_up);
 	if (!executable.has_value() || !executable.value()
 		|| tau::get(executable.value()).equals_F()) return tau::_F();
 	trefs io_vars = tau::get(executable.value()).select_top(
@@ -1606,8 +1636,9 @@ static tref constants_condition_of_part(tref part) {
 	for (tref io_var : io_vars)
 		if (is_io_initial<node>(io_var)
 			&& get_io_time_point<node>(io_var) < 0) return tau::_F();
+	const int_t at = constants_start_time<node>(io_vars, 0, aw_warm_up);
 	auto constraints = get_uninterpreted_constants_constraints<node>(
-		executable.value(), io_vars, 0);
+		executable.value(), io_vars, at);
 	return constraints.has_value() && constraints.value()
 		? constraints.value() : tau::_F();
 }
@@ -2291,6 +2322,8 @@ post_normalization:
 		for (tref clause : clauses_to_try) {
 			union_find_with_sets<decltype(stream_comp), node> parts_of(
 				stream_comp);
+			const int_t aw_warm_up =
+				always_lookback_of_clause<node>(clause);
 			tref all_parts = tau::_T();
 			for (auto& [part, out_rep] : create_spec_partition(clause,
 				parts_of))
@@ -2299,7 +2332,8 @@ post_normalization:
 					game_constants);
 				if (!tau::get(part_t).find_top(is_uconst<node>)) continue;
 				all_parts = tau::build_wff_and(all_parts,
-					constants_condition_of_part<node>(part_t));
+					constants_condition_of_part<node>(part_t,
+						aw_warm_up));
 				if (tau::get(all_parts).equals_F()) break;
 			}
 			some_clause = tau::build_wff_or(some_clause, all_parts);
@@ -2323,10 +2357,13 @@ post_normalization:
 		std::vector<htrefs> ubt_ctn;
 		std::vector<std::pair<htref, htref>> clause_constants
 			= spec_constants;
+		const int_t aw_warm_up =
+			always_lookback_of_clause<node>(clause);
 		auto failure = check_clause_parts(spec_partition,
 			[&](const auto& part) {
 				tref clause_t = part.first->get();
-				return get_executable_spec(clause_t, 0, &clause_constants);
+				return get_executable_spec(clause_t, 0, &clause_constants,
+					aw_warm_up);
 			},
 			[&](auto&& checked) {
 				tref part = checked.value();
@@ -4376,7 +4413,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 template <NodeType node>
 result<tref> interpreter<node>::get_executable_spec(
 	tref& clause, const int_t start_time,
-	std::vector<std::pair<htref, htref>>* chosen)
+	std::vector<std::pair<htref, htref>>* chosen, const int_t aw_warm_up)
 {
 	result<tref> r;
 	if (!clause) {
@@ -4388,6 +4425,7 @@ result<tref> interpreter<node>::get_executable_spec(
 		clause = read_chosen_constants<node>(clause, *chosen);
 	LOG_TRACE << "get_executable_spec/clause: " << LOG_FM(clause);
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
+	LOG_TRACE << "get_executable_spec/aw_warm_up: " << aw_warm_up;
 
 	tref executable;
 	{
@@ -4396,7 +4434,8 @@ result<tref> interpreter<node>::get_executable_spec(
 		// and no error), which refutes nothing: a refutation is the
 		// value F (below).
 		TAU_TRY_OR(executable,
-			transform_to_execution<node>(clause, start_time, true),
+			transform_to_execution<node>(clause, start_time, true,
+				aw_warm_up),
 			code::internal_error, "Specification part could not be "
 			"transformed to an executable form");
 	}
@@ -4417,8 +4456,10 @@ result<tref> interpreter<node>::get_executable_spec(
 		}
 	}
 	// compute model for uninterpreted constants and solve it
+	const int_t at = constants_start_time<node>(io_vars, start_time,
+		aw_warm_up);
 	TAU_TRY(tref constraints, get_uninterpreted_constants_constraints<node>(
-		executable, io_vars, start_time));
+		executable, io_vars, at));
 	if (tau::get(constraints).equals_F()) {
 		return r.with_assert_check_error(code::unsat,
 			"Uninterpreted-constant constraints are unsatisfiable");
@@ -5350,10 +5391,11 @@ result<typename interpreter<node>::update_plan>
 		if (!update_valid) continue;
 		// Here, all pointwise revisions were successful
 		// We now add the remaining update parts left in upd_partition
+		const int_t aw_warm_up = always_lookback_of_clause<node>(clause);
 		for (auto& upd : upd_partition) {
 			tref clause_t = upd.first->get();
 			auto new_ubd_ctn_r = get_executable_spec(clause_t, time_point,
-				&chosen);
+				&chosen, aw_warm_up);
 			upd.first = tree<node>::geth(clause_t);
 			if (!new_ubd_ctn_r.has_value()) {
 				LOG_DEBUG << "New update part is not executable: the "
@@ -5752,9 +5794,12 @@ result<typename interpreter<node>::update_plan>
 			std::vector<htrefs> ubt;
 			std::vector<std::pair<htrefs, htref>> parts;
 			bool executable = true;
+			const int_t aw_warm_up =
+				always_lookback_of_clause<node>(clause);
 			for (auto& [part, rep] : partition) {
 				tref part_t = part->get();
-				auto ctn = get_executable_spec(part_t, time_point);
+				auto ctn = get_executable_spec(part_t, time_point,
+					nullptr, aw_warm_up);
 				if (!ctn.has_value()) {
 					failures.emplace_back(clause,
 						std::move(ctn).report());

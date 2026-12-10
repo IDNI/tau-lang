@@ -719,6 +719,22 @@ add_repl_test(run_cmd-dead_time_constraint_warns
 add_repl_test(run_cmd-fixed_positions_quiet
 	"o1:sbf := out console. run 3 steps always (o1[0] = 1) && ([t >= 1] -> o1[t] = o1[t-1])."
 	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1" FAIL_REGEX "never holds")
+# The always statements of a clause start at the deepest lookback of any,
+# also those run decides apart from it: beside `o1[t-1]` or `o2[t-1]`,
+# `[t >= 1]`, `[t < 5] -> o1[t] = 0` and `o1[t] = 0` are first asked at
+# step 1, while `o1[0] = 1` holds at step 0.
+add_multiline_repl_test(run_cmd-time_constraint_starts_with_its_clause
+	"o1\\[0\\] := 0\n.*o1\\[1\\] := 0\n.*o1\\[2\\] := 0"
+	STDIN "run 3 steps G ([t>=1] && o1[t-1]:bv[1] = 0).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|Error")
+add_multiline_repl_test(run_cmd-fixed_step_in_the_warm_up_of_its_clause
+	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 0\n.*o2\\[1\\] := 0"
+	STDIN "run 2 steps G (([t<5] -> o1[t]:bv[1] = 0) && o1[0]:bv[1] = 1 && o2[t-1]:bv[1] = 0).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|reduces to false|Error")
+add_multiline_repl_test(run_cmd-fixed_step_beside_a_later_start
+	"o1\\[0\\] := 1\n.*o2\\[0\\] := 0\n.*o1\\[1\\] := 0\n.*o2\\[1\\] := 0"
+	STDIN "run 2 steps G (o1[0]:bv[1] = 1 && o1[t]:bv[1] = 0 && o2[t-1]:bv[1] = 0).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|reduces to false|Error")
 
 # `run 1 steps <spec>` takes 1 as the step count, not as part of the spec
 # over the variables s, t, e, p; a bare `run 1 steps` continues the run.
