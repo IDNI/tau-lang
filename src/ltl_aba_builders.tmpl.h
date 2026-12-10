@@ -954,6 +954,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	}
 
 	ltl_verdict_scope verdict_scope;
+	ltl_undecided_checks_scope undecided_checks;
 	auto unrealizable = [&](const char* how) {
 		// The abstractions read a comparison of an input with a constant
 		// as the environment's proposition, set step by step: their loss
@@ -971,6 +972,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 				"did not decide; realizability could not be decided"));
 		}
 		if (auto why = ltl_verdict_unknown_cause()) {
+			if (ltl_verdict_undecided) take_undecided_checks(r);
 			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
 				<< ", but " << *why << ")";
 			return r.with_error(code::solver_error,
@@ -1534,6 +1536,7 @@ ltl_to_safety_formula_full(tref fm,
 			"a program follows it over infinite traces, so it needs "
 			"ltl-semantics infinite");
 	ltl_verdict_scope verdict_scope;
+	ltl_undecided_checks_scope undecided_checks;
 
 	// Fast path: if all LTL operators are past (S/T), compile them away and
 	// return the G(curr <-> rhs) tracking invariant of each S operator.

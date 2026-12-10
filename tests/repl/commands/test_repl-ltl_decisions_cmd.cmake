@@ -159,6 +159,28 @@ add_repl_test(ltl_decisions_cmd-undecided_fall_and_cap_name_both
 	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F((fall x (o5[t]:bv[8] + x:bv[8])) = i2[t]:bv[8])"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer and a consistency cap skipped checks \\(--max-consistency-subsets / --max-cover-products\\); realizability could not be decided"
 	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
+# The checks that gave no answer explain that UNKNOWN: each is named ahead of
+# the closing line.
+add_repl_test(ltl_decisions_cmd-undecided_fall_lists_the_undecided_checks
+	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
+	"UNKNOWN: normalization could not decide .*fall x.*UNKNOWN: unrealizable only because a feasibility check gave no answer"
+	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
+# A feasibility check that gives no answer is an attempt: when the decision
+# reaches a verdict all the same, nothing of it prints, on stdout or stderr
+# (ctest matches both). `{0} & {b}` over qlt is such a check.
+add_repl_test(ltl_decisions_cmd-undecided_check_before_sat_verdict_is_silent
+	"sat (G (i1[t]:qlt = {0} && i1[t] = {b})) -> G (o1[t]:qlt = {1})"
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: F|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt qlt)
+add_repl_test(ltl_decisions_cmd-undecided_check_before_realizable_verdict_is_silent
+	"realizable (G (i1[t]:qlt = {0} && i1[t] = {b})) -> G (o1[t]:qlt = {1})"
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: F|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt qlt)
+# The data game decides an abstraction whose feasibility checks went undecided.
+add_repl_test(ltl_decisions_cmd-undecided_check_before_data_game_verdict_is_silent
+	"realizable G (F (o1[t]:qlt = {0} && o1[t] = {b})) && G (o1[t]:qlt != {0})"
+	": F" NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: T|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt qlt)
 
 # A fixed step later than the step that reads it is read when the run
 # reaches it: the latch holds it from that step on, so the program has to
