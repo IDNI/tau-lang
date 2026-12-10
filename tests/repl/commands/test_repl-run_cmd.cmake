@@ -746,3 +746,20 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 	"printf '1\\n2\\n3\\n' > run_cmd_rows.txt && printf 'i1 : bv[8] := in file(\"run_cmd_rows.txt\").\\ni2 : bv[8] := in console.\\no1 : bv[8] := out console.\\no2 : bv[8] := out console.\\nrun 2 steps (o1[t] = i1[t]) && (o2[t] = i2[t])\\n7\\n8\\nquit\\n' | ${TAU_RUN} -X; rm -f run_cmd_rows.txt"
 	"o1\\[0\\] := 1[^0-9].*o2\\[0\\] := 7[^0-9].*o1\\[1\\] := 2[^0-9].*o2\\[1\\] := 8[^0-9]"
 	FAIL_REGEX "stream has ended" REQUIRES hostfs bv)
+
+# A step keeps the report of each path and probe it rejected on its way to
+# its values, but none of their messages reaches the user: they go to the
+# debug log. With preprocessing each step of this bitvector run rejects
+# paths whose solver answers "No solution found". The run prints its
+# outputs and nothing of those, with the benchmarks off (warnings go to
+# stderr) and on (the step reports go to stdout).
+add_repl_test(run_cmd-rejected_candidates_print_nothing
+	"run 3 steps G(ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4])"
+	"o1\\[0\\] := 4[^0-9].*o1\\[1\\] := 14[^0-9].*o1\\[2\\] := 14[^0-9]"
+	FLAGS --preprocessing true --benchmarks false NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
+add_repl_test(run_cmd-rejected_candidates_print_nothing_in_benchmarks
+	"run 1 steps G(ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4])"
+	"o1\\[0\\] := 4[^0-9].*rejected candidate"
+	FLAGS --preprocessing true NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)

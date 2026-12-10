@@ -3685,6 +3685,12 @@ interpreter<node>::step(const assignment<node>& values)
 		append_rejected_candidate(r, "the step-completion probe "
 			"did not succeed", TAU_TO_STR(candidate), std::move(rep));
 	}
+	// The step has its values: why the paths and probes it rejected on
+	// the way lost is for the debug log, not for the user.
+	hide_rejected_candidates(r.report(), [&](const std::string& m) {
+		LOG_DEBUG << "Rejected candidate of step "
+			<< completed_time_point << ": " << m;
+	});
 	LOG_DEBUG << "Step " << completed_time_point << " done, continue "
 		"without input: " << LOG_VAL(auto_continue);
 	LOG_TRACE << "step/global: " << LOG_VAL(global);
