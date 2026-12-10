@@ -9,8 +9,10 @@
 #include <limits>
 #include <set>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
+#include <vector>
 
 using tau_api = api<node_t>;
 
@@ -207,6 +209,72 @@ TEST_SUITE("Tau API - runtime limits") {
 			CHECK( *after - *before >= std::chrono::milliseconds(50) );
 		}
 		time_limit_param = st;
+	}
+
+	// The time a command spent being read counts in its time limit: the
+	// outermost scope that opens next takes it, once. A command whose
+	// reading took all of the time starts with its time limit reached, and
+	// an api call that opens the command, as a run's setup does, answers
+	// the limit without running.
+	TEST_CASE("the reading of a command counts in its time limit") {
+		using namespace std::chrono_literals;
+		using clock = limits_state::clock;
+		const auto says = [](const auto& rep, std::string_view text) {
+			for (const auto& n : rep.nodes())
+				if (rep.str(n.key).find(text) != std::string::npos)
+					return true;
+			return false;
+		};
+		const size_t st = time_limit_param;
+		time_limit_param = 1;
+		{
+			limits_reading read(400ms);
+			const auto before = clock::now();
+			limits_scope command;
+			const auto after = clock::now();
+			CHECK( limits_scope::reached() == limit_kind::none );
+			const auto deadline = limits_deadline();
+			REQUIRE( deadline.has_value() );
+			CHECK( *deadline >= before + 600ms );
+			CHECK( *deadline <= after + 600ms );
+			CHECK( limits_spent_reading() == clock::duration::zero() );
+			// an inner scope shares the deadline
+			limits_scope inner;
+			CHECK( limits_deadline() == deadline );
+		}
+		{
+			limits_reading read(2s);
+			limits_scope command;
+			CHECK( limits_scope::reached() == limit_kind::time );
+			CHECK_THROWS_AS( check_limits(), limit_reached );
+		}
+		{
+			limits_reading read(2s);
+			auto r = tau_api::sat("x = 0");
+			CHECK_FALSE( r.has_value() );
+			CHECK( says(r.report(), "time limit reached") );
+		}
+		// nothing is left to charge: the next call is answered
+		CHECK( limits_spent_reading() == clock::duration::zero() );
+		auto next = tau_api::sat("x = 0");
+		REQUIRE( next.has_value() );
+		CHECK( next.value() );
+		time_limit_param = st;
+	}
+
+	// The REPL reads a line in one pass: each command counts its share, in
+	// proportion to the length of its text.
+	TEST_CASE("a line's reading is shared by the length of its commands") {
+		using namespace std::chrono_literals;
+		const std::vector<size_t> lengths{ 1, 2, 6 };
+		CHECK( reading_share(9s, lengths, 0, 3) == 1s );
+		CHECK( reading_share(9s, lengths, 1, 3) == 2s );
+		CHECK( reading_share(9s, lengths, 2, 3) == 6s );
+		// lengths that tell none: equal shares
+		CHECK( reading_share(9s, lengths, 0, 2) == 4500ms );
+		CHECK( reading_share(9s, { 0, 0, 0 }, 1, 3) == 3s );
+		CHECK( reading_share(9s, lengths, 3, 3) == 0s );
+		CHECK( reading_share(0s, lengths, 0, 3) == 0s );
 	}
 
 	TEST_CASE("ltl algorithm: an unknown word is an error by name") {

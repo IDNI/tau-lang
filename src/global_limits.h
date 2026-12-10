@@ -14,10 +14,17 @@
  * the BDDs for theirs; the waits on a child process (a Spot tool, a forked
  * solver question) check them every 50 ms and kill the child at a limit. A
  * limit found reached throws @ref limit_reached, as a failed allocation
- * throws std::bad_alloc; the boundary of the command catches both, empties
- * the caches the interrupted work may have written, and answers "time limit
- * reached" or "memory limit reached" in place of a verdict. A command that
- * stays within both limits gives its answer, however long it takes.
+ * throws std::bad_alloc (in cvc5's SAT solver an exception of its own,
+ * @ref handling_sat_solver_out_of_memory); the boundary of the command
+ * catches both, empties the caches the interrupted work may have written,
+ * and answers "time limit reached" or "memory limit reached" in place of a
+ * verdict. A command that stays within both limits gives its answer,
+ * however long it takes.
+ *
+ * The time of a command counts from when tau starts to read it. The REPL
+ * reads a whole line before any of its commands runs, and charges each
+ * command its share of that reading (@ref reading_share,
+ * @ref limits_reading); an api call reads its text inside its own scope.
  *
  * The memory of a command is what it adds to what tau held when it started,
  * and all of the child it waits on. It is measured
@@ -41,6 +48,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -49,9 +57,16 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "tau_diagnostics.h"
+
+#if __has_include(<cxxabi.h>) && !defined(__EMSCRIPTEN__)
+#include <cxxabi.h>
+#include <typeinfo>
+#define TAU_EXCEPTION_TYPE_NAME
+#endif
 
 #if defined(__EMSCRIPTEN__)
 #include <malloc.h>
@@ -142,6 +157,60 @@ struct limits_state {
 inline limits_state& limits() {
 	static thread_local limits_state s;
 	return s;
+}
+
+// ── the reading of a command ────────────────────────────────────────────
+
+/**
+ * @brief The time the next command of this thread spent being read before
+ * its scope opens. The outermost @ref limits_scope that opens next takes
+ * it, and starts the clock of its command that much earlier.
+ */
+inline limits_state::clock::duration& limits_spent_reading() {
+	static thread_local limits_state::clock::duration spent{};
+	return spent;
+}
+
+/**
+ * @brief Charges @p read, the time reading the text of a command took, to
+ * the next command this thread opens, while it lives
+ * (@ref limits_spent_reading). A reading no command took by its end, as
+ * for a `run` that opened none, is no later command's.
+ */
+struct limits_reading {
+	explicit limits_reading(limits_state::clock::duration read) {
+		limits_spent_reading() = read;
+	}
+	~limits_reading() { limits_spent_reading() = {}; }
+	limits_reading(const limits_reading&) = delete;
+	limits_reading& operator=(const limits_reading&) = delete;
+};
+
+/**
+ * @brief The share of @p read, the time the parser took to read a line of
+ * @p count commands whose texts are @p lengths characters long, that
+ * counts in the time of command @p i of the line (0 for the first).
+ *
+ * The parser reads a line in one pass, before any of its commands runs,
+ * and tells no command's own time. Each command is charged in proportion
+ * to the length of its text: no command counts the reading of another's
+ * text, and every moment of the reading is one command's. Equal shares
+ * when @p lengths tells none (a count other than @p count, or no text).
+ */
+inline limits_state::clock::duration reading_share(
+	limits_state::clock::duration read,
+	const std::vector<size_t>& lengths, size_t i, size_t count)
+{
+	using duration = limits_state::clock::duration;
+	if (read <= duration::zero() || i >= count) return duration::zero();
+	long double total = 0;
+	if (lengths.size() == count)
+		for (size_t n : lengths) total += static_cast<long double>(n);
+	const long double part = total > 0
+		? static_cast<long double>(lengths[i]) / total
+		: 1.0L / static_cast<long double>(count);
+	return duration(static_cast<duration::rep>(std::llround(
+		static_cast<long double>(read.count()) * part)));
 }
 
 // ── measuring memory ────────────────────────────────────────────────────
@@ -327,6 +396,31 @@ inline void note_memory_exhausted() {
 		s.reached = limit_kind::memory;
 }
 
+/**
+ * @brief Whether the exception being handled is the failed allocation of
+ * MiniSat, the SAT solver inside cvc5, which throws an exception of its own
+ * when realloc fails.
+ *
+ * MiniSat's Minisat::OutOfMemoryException (BVMinisat has one too) derives
+ * from no standard exception and cvc5's API passes it on, so a boundary
+ * that caught std::bad_alloc alone let it end the process. cvc5's installed
+ * headers do not declare it: it is recognized by the name of its type,
+ * where the ABI gives that name (not with MSVC, nor in WebAssembly).
+ *
+ * Call it only inside a catch handler.
+ */
+inline bool handling_sat_solver_out_of_memory() noexcept {
+#ifdef TAU_EXCEPTION_TYPE_NAME
+	const std::type_info* t = abi::__cxa_current_exception_type();
+	if (!t) return false;
+	const std::string_view name = t->name();
+	return name.starts_with("N4cvc5")
+		&& name.ends_with("20OutOfMemoryExceptionE");
+#else
+	return false;
+#endif
+}
+
 /// Checks both limits of the command now; throws @ref limit_reached when
 /// one is reached, and again at every check of the command after it.
 /// Outside a command it does nothing. The memory is measured at most every
@@ -439,8 +533,11 @@ struct child_limits {
  * memory budget from the two options, and closing it ends them. Inner
  * scopes share them.
  *
- * A command whose start cannot even be measured, for want of memory,
- * starts with its memory limit reached: its boundary answers it at once.
+ * The time counts from when the command started to be read: the outermost
+ * scope takes the reading charged to it (@ref limits_spent_reading). A
+ * command whose reading took all of its time starts with its time limit
+ * reached, and one whose start cannot even be measured, for want of
+ * memory, with its memory limit reached: its boundary answers it at once.
  */
 struct limits_scope {
 	limits_scope() {
@@ -448,16 +545,19 @@ struct limits_scope {
 		if (s.depth) { ++s.depth; return; }
 		using clock = limits_state::clock;
 		const auto now = clock::now();
+		const auto read = std::max(clock::duration::zero(),
+			std::exchange(limits_spent_reading(), clock::duration{}));
 		limits_state opened;
 		opened.deadline = time_limit_param
-			? now + std::chrono::seconds(static_cast<
+			? (now - read) + std::chrono::seconds(static_cast<
 				std::chrono::seconds::rep>(
 					std::min(time_limit_param, time_limit_max)))
 			: clock::time_point::max();
+		if (opened.deadline <= now) opened.reached = limit_kind::time;
 		opened.memory = memory_limit_param ? uint64_t{ std::min(
 			memory_limit_param, memory_limit_max) } << 20 : 0;
 		opened.next_measure = now + std::chrono::milliseconds(20);
-		if (opened.memory) try {
+		if (opened.memory && opened.reached == limit_kind::none) try {
 			opened.process_start = process_memory_bytes();
 			opened.accounted_start = accounted_memory_bytes();
 		} catch (const std::bad_alloc&) {
@@ -511,6 +611,10 @@ std::invoke_result_t<F> within_limits(F&& f) {
 		try { return f(); }
 		catch (const limit_reached& e) { return limit_result<R>(e.kind); }
 		catch (const std::bad_alloc&) {
+			note_memory_exhausted();
+			return limit_result<R>(limit_kind::memory);
+		} catch (...) {
+			if (!handling_sat_solver_out_of_memory()) throw;
 			note_memory_exhausted();
 			return limit_result<R>(limit_kind::memory);
 		}

@@ -48,6 +48,30 @@ add_repl_test(global_limits-time_until
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60
 	FLAGS --time-limit 2 REQUIRES bv)
 
+# Reading a command counts in its time limit. The parser's time grows faster
+# than the square of the number of conjuncts: it reads this conjunction of
+# 120 disequalities in 4 to 6 s on a 2.4 GHz core (60 of them in 1 s), and
+# `whatis` does little more, so only the reading can pass a limit of 1 s.
+# The reading is not stopped midway: the answer comes once it ends. A parser
+# that reads the conjunction within the limit needs a longer one here.
+set(_long "x1 != y1")
+foreach(_i RANGE 2 120)
+	string(APPEND _long " && x${_i} != y${_i}")
+endforeach()
+add_repl_test(global_limits-time_reading
+	"whatis (${_long})"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "node type|%[0-9]+: |UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 1)
+# The parser reads a whole line before its commands run, and each command
+# counts its share of the reading, in proportion to the length of its text:
+# the limit set on the line bounds the reading of the command after it, and
+# `sat x = 0`, a short text read beside a long one, is answered.
+add_repl_test(global_limits-time_reading_shared
+	"set time-limit 1. whatis (${_long}). sat x = 0"
+	"time limit reached.*%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "node type|UNKNOWN" TIMEOUT 60)
+
 # The session goes on: under the same limit the next command is answered, and
 # a limit reached twice is answered twice
 add_repl_test(global_limits-time_then_answered
