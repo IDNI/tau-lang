@@ -303,18 +303,50 @@ add_repl_test(ltl_temporal-past_over_future_once_sometimes_at_root
 add_repl_test(ltl_temporal-past_over_future_separated_under_always
 	"realizable G ((o1[t]:bv[1] = 1) -> O (F (i1[t]:bv[1] = 1)))" ": T"
 	REQUIRES ltlsynt bv)
-# No identity covers `O (F χ)` under a weak until: a win of the system-owned
-# tester stands, a loss needs the environment-owned bound too, and here the
-# two differ.
-add_repl_test(ltl_temporal-past_over_future_uncovered_bounds_differ
-	"realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))" "UNKNOWN"
-	REQUIRES ltlsynt bv NO_FAIL_REGEX)
+# No identity covers `O (F χ)` under a weak until. The weak until reads it
+# positively, so the system-owned tester may stay at or below it, and o1 = 1
+# forever meets the formula.
+add_repl_test(ltl_temporal-past_over_future_uncovered_under_weak_until
+	"realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))" "%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
+	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_lower_bound_wins
 	"realizable (O (G (o1[t]:bv[1] = 1))) && (G (o2[t]:bv[1] = i1[t]:bv[1]))" ": T"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_no_input
 	"realizable O (G (o1[t]:bv[1] = 1))" ": T"
 	REQUIRES ltlsynt bv)
+
+# `G((o2 = 1) || !O psi)` with psi `(i2[t-1] = 1) && G (i3 = 0)` is met by
+# o2 = 1 at every step, whatever `O psi` is. The lookback keeps the root
+# identity away, so the past tester decides it. The formula reads `O psi`
+# negated, so the system-owned tester may stay at or above it and never has
+# to predict i3. The second formula is the same clause as a revision at
+# step 1 decides it, after i2 = 1 and i3 = 0 at step 0: either i3 is 1 at
+# some step, or it stays 0 and o2 is 1 at every step.
+set(_pof_psi "(i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)")
+set(_pof_clause "G((o2[t]:bv[1] = 1) || !O(${_pof_psi}))")
+set(_pof_lookback "realizable ${_pof_clause}")
+set(_pof_revision "realizable (G (u[t]:tau = i1[t]:tau && o4[t]:bv[1] = i3[t]:bv[1] && o1[t]:bv[1] = i2[t]:bv[1])) && (((!(H(i3[t]:bv[1] = 0) && G(i3[t]:bv[1] = 0))) && ${_pof_clause}) || (H(i3[t]:bv[1] = 0) && G(i3[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)))")
+foreach(_case lookback revision)
+	foreach(_mode atoms subformulas hybrid)
+		add_repl_test(ltl_temporal-past_over_future_negated_${_case}_${_mode}
+			"${_pof_${_case}}" "%1: T[\r\n]"
+			FLAGS --ltl-propositions ${_mode} NO_TRACE
+			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
+			REQUIRES ltlsynt bv)
+	endforeach()
+endforeach()
+# `run` plays the system-owned tester: i2 is 1 at step 0, so from step 1 on
+# `O psi` holds while i3 stays 0, and o2 is 1.
+foreach(_mode atoms subformulas hybrid)
+	add_multiline_repl_test(ltl_temporal-past_over_future_negated_run_${_mode}
+		"o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
+		STDIN "run 3 steps ${_pof_clause}.\\n1\\n0\\n0\\n0\\n0\\nq\\n"
+		FLAGS --ltl-propositions ${_mode}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|not executable|o2\\[[12]\\] := 0"
+		REQUIRES ltlsynt bv)
+endforeach()
 
 # An eventuality with a lagged witness, triggered by an input. Whether the
 # environment can block the witness `o1[t] = o1[t-1]` on the trigger step
