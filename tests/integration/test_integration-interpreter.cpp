@@ -617,12 +617,10 @@ TEST_SUITE("Execution") {
 			// as a conditional alternative: the executability check
 			// rejects it at delivery, and it loses to the update at
 			// each step where the inputs tell the relations apart.
-			// Both reports are kept demoted to warnings.
-			const bool apart = in[0] == "1" && in[1] == "0";
-			CHECK( res.warnings == std::string(
-				"Specification part reduces to false\n")
-				+ (apart ? "No solution found\nNo solution found\n"
-					: "") );
+			// The rejection at delivery stays a warning. A step that
+			// lost the alternative found its values all the same, so
+			// why the alternative lost goes to the debug log only.
+			CHECK( res.warnings == "Specification part reduces to false\n" );
 		}
 	}
 
