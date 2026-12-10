@@ -1108,12 +1108,49 @@ struct api {
 	/// Merges top-level G-conjuncts before normalization; unsat(fm)
 	/// implies unrealizable(fm), so a non-full-LTL formula sat() decides
 	/// unsatisfiable is rejected without running the LTL realizability
-	/// pipeline.
+	/// pipeline. A specification `run` refuses as the user's error, a
+	/// stream named with a reserved internal prefix or a free variable, is
+	/// refused first, with the error `run` gives (code::invalid_argument).
 	static result<bool> realizable(const std::string& spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(tref spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(htref spec);
+	/**
+	 * @brief realizable() of @p spec, without its check of the user's
+	 * input (run_accepts): for a specification Tau built from an input
+	 * already checked, such as the core unsat_core found or the bit
+	 * specification of an AIGER export.
+	 *
+	 * The streams Tau names itself, a program set's hidden streams (w_ps...)
+	 * and the marker of a kept warm-up (o__warmup), bear the names `run`
+	 * refuses from the user, so such a specification is not checked again.
+	 */
+	static result<bool> decide_realizable(tref spec);
+	/**
+	 * @brief Whether `run` takes @p spec as far as the errors of the user
+	 * go that it refuses a specification for before it builds a program
+	 * (get_interpreter(tau_spec&)): a stream of @p spec as written, its
+	 * main formula and every definition given with it, called or not,
+	 * that bears a name Tau keeps for its own streams, and, with
+	 * @p free_variables, a variable that the normal form `run` builds its
+	 * program from leaves free.
+	 *
+	 * realizable() and unsat_core() of realizability ask both, sat(),
+	 * valid(), valid_spec() and unsat_core() of satisfiability the reserved
+	 * names only: they decide open formulas. Each asks once, of the input
+	 * the user gave, and refuses such a specification before it decides
+	 * it, with the error `run` gives: the same code (invalid_argument),
+	 * message and offending name. Every stream of @p spec is read as the
+	 * user's: what Tau builds of the input (a program set's compiled
+	 * specification, a prepared formula with the marker of a kept warm-up)
+	 * is decided by decide_realizable() and its kin, unchecked. A term of
+	 * type tau, which `run` compiles itself, is taken. The REPL's `ltl`
+	 * asks both before it explains a specification.
+	 * @return true; `run`'s error for a refused specification, and the
+	 * error `run` gives where it cannot build that normal form.
+	 */
+	static result<bool> run_accepts(tref spec, bool free_variables);
 	/**
 	 * @brief The AIGER circuit (`aag`) of a controller for the spec file
 	 * text @p spec (definitions, then the main formula), whose streams
@@ -1125,7 +1162,10 @@ struct api {
 	/**
 	 * @brief The formula of the spec file text @p spec that aiger and
 	 * `tau gen --machine` synthesize a controller of: the main formula with
-	 * its definitions applied, prepared as realizable prepares it.
+	 * its definitions applied, prepared as realizable prepares it. The
+	 * text is first checked as realizable checks it (run_accepts), as
+	 * written: a refused name that simplification would fold away is
+	 * refused too.
 	 */
 	static result<tref> bit_spec(const std::string& spec);
 	/// The formula realizable(spec) decides: the spec simplified with the
@@ -1234,6 +1274,10 @@ struct api {
 	/// `always`, so a one-step solver answer only decides unsat. A closed
 	/// formula that normalization leaves undecided is an error whose
 	/// message starts with "UNKNOWN:" (`code::solver_error`), never false.
+	/// A stream named with a reserved internal prefix is refused with the
+	/// error `run` gives. A free variable is decided; a T of a formula with
+	/// one cannot be self-checked, since `run` refuses it: where the check
+	/// applies (self_check_applies), the T carries a warning that says so.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
@@ -1558,6 +1602,23 @@ private:
 	static result<tref> prepare_realizability(tref spec);
 	/// The formula the decision procedures get from a prepared spec.
 	static result<tref> realizability_target_of(tref prepared);
+	/// sat() of @p fm without its check of the user's input: for a
+	/// formula Tau built, such as the negation valid decides or a subset
+	/// of conjuncts unsat_core tries (see decide_realizable). A T is
+	/// checked on the program `run` makes of @p program, @p fm when null.
+	static result<bool> decide_sat(tref fm, tref program = nullptr);
+	/// decide_sat(tref, tref), filling @p read as
+	/// sat(tref, free_variable_reading&)
+	static result<bool> decide_sat(tref fm, free_variable_reading& read,
+		tref program = nullptr);
+	/// valid_spec() of @p fm without its check of the user's input, which
+	/// valid() and valid_spec() make first.
+	static result<bool> decide_valid(tref fm);
+	/// Whether the normal form `run` builds its program from leaves a
+	/// variable of @p spec free, the error `run` refuses it for; false
+	/// when that normal form cannot be built, which the self-check then
+	/// reports.
+	static bool run_leaves_free(tref spec);
 };
 
 

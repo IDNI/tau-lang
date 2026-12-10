@@ -419,6 +419,9 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	if (auto names = spec_free_variables<node>(spec); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
+	// The user's input, checked as realizable checks it, as written:
+	// simplification below could fold a refused name away.
+	TAU_TRY([[maybe_unused]] bool accepted, run_accepts(spec, true));
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
 	TAU_TRY(fm, prepare_realizability(fm));
