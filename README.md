@@ -1474,8 +1474,18 @@ WebAssembly, nor from the library or the bindings on Windows); a question
 with neither quantifiers nor products can take as long as any. cvc5 in tau's own process cannot be stopped: a question
 it decides there, and the model of a satisfiable one (solved again in tau's
 process once its own process has answered), are checked against the limits
-only when it answers. The time tau takes to read a command, before the
-command starts, is not counted.
+only when it answers.
+
+The time of a command counts from when tau starts to read it. The REPL reads
+a whole line, such as `set time-limit 1. solve ...`, before any of its
+commands runs, and each command counts a share of that reading in
+proportion to the length of its text: no command counts the reading of
+another's text, and a limit set on the line bounds the commands after it,
+their reading included. A command whose share alone reaches its time limit
+answers `time limit reached` without starting. The reading is not stopped
+midway: a line the parser takes longer than the limit to read is answered
+once it is read. The memory the reading takes is not counted: the memory of
+a command is what it adds once it is read.
 
 ```bash
 tau --time-limit 60 --memory-limit 4096 -e "realizable G (F (o1[t] = i1[t]))."
