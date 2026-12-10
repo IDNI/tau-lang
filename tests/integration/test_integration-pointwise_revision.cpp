@@ -549,6 +549,7 @@ TEST_CASE("pwr/false-update: u=F leaves spec unchanged") {
 	for (const auto& v : u->get_values()) CHECK( v == "F" );
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
 // The fold stops at the user's limits. A time budget that has run out
 // before it starts lets it read no sample.
 TEST_CASE("pwr/history: the fold stops when the time budget has run out") {
@@ -648,5 +649,6 @@ TEST_CASE("pwr/history: a value left open inside another is split on") {
 		CHECK( out );
 	}
 }
+#endif // TAU_PACK_HAS_BA_BV
 
 }
