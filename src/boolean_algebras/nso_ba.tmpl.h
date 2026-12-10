@@ -15,23 +15,21 @@ const tree<node<BAs...>>& operator&(const tree<node<BAs...>>& lt,
 {
 	using tau = tree<node<BAs...>>;
 
-	auto ba_constant_and = [](const auto& lt, const auto& rt) {
-		DBG(assert(lt.get_ba_type() == rt.get_ba_type()
-						&& lt.get_ba_type() > 0);)
-		return tau::build_bf_ba_constant(
-				lt.get_ba_constant() & rt.get_ba_constant(),
-				lt.get_ba_type());
-	};
 	// trivial cases
 	if (lt.equals_0() || rt.equals_0()) return tau::get_0(
 		find_ba_type<node<BAs...>>(lt.get()));
 	if (lt.equals_1()) return rt;
 	if (rt.equals_1()) return lt;
 	// more elaborate cases
-	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& folds_exactly<node<BAs...>>(
-			lt[0].get_ba_constant() & rt[0].get_ba_constant()))
-		return tau::get(ba_constant_and(lt[0], rt[0]));
+	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()) {
+		DBG(assert(lt[0].get_ba_type() == rt[0].get_ba_type()
+			&& lt[0].get_ba_type() > 0);)
+		// one fold, tested and then built from
+		auto folded = lt[0].get_ba_constant() & rt[0].get_ba_constant();
+		if (folds_exactly<node<BAs...>>(folded))
+			return tau::get(tau::build_bf_ba_constant(std::move(folded),
+				lt[0].get_ba_type()));
+	}
 	if (lt.is(tau::bf) && rt.is(tau::bf))
 		return tau::get(tau::build_bf_and(lt.get(), rt.get()));
 	if (lt.is(tau::bf) && rt[0].is(tau::bf_eq)) {
@@ -55,23 +53,21 @@ const tree<node<BAs...>>& operator|(const tree<node<BAs...>>& lt,
 {
 	using tau = tree<node<BAs...>>;
 
-	auto ba_constant_or = [](const auto& lt, const auto& rt) {
-		DBG(assert(lt.get_ba_type() == rt.get_ba_type()
-						&& lt.get_ba_type() > 0);)
-		return tau::build_bf_ba_constant(
-				lt.get_ba_constant() | rt.get_ba_constant(),
-				lt.get_ba_type());
-	};
 
 	// trivial cases
 	if (lt.equals_1() || rt.equals_1()) return tau::get_1(find_ba_type<node<BAs...>>(lt.get()));
 	if (lt.equals_0()) return rt;
 	if (rt.equals_0()) return lt;
 	// more elaborate cases
-	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& folds_exactly<node<BAs...>>(
-			lt[0].get_ba_constant() | rt[0].get_ba_constant()))
-		return tau::get(ba_constant_or(lt[0], rt[0]));
+	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()) {
+		DBG(assert(lt[0].get_ba_type() == rt[0].get_ba_type()
+			&& lt[0].get_ba_type() > 0);)
+		// one fold, tested and then built from
+		auto folded = lt[0].get_ba_constant() | rt[0].get_ba_constant();
+		if (folds_exactly<node<BAs...>>(folded))
+			return tau::get(tau::build_bf_ba_constant(std::move(folded),
+				lt[0].get_ba_type()));
+	}
 	if (lt.is(tau::bf) && rt.is(tau::bf))
 		return tau::get(tau::build_bf_or(lt.get(), rt.get()));
 	if (lt.is(tau::bf) && rt[0].is(tau::bf_eq)) {
@@ -93,20 +89,19 @@ requires BAsPack<BAs...>
 const tree<node<BAs...>>& operator~(const tree<node<BAs...>>& lt) {
 	using tau = tree<node<BAs...>>;
 
-	auto ba_constant_neg = [](const auto& lt) {
-		DBG(assert(lt.get_ba_type() > 0);)
-		return tau::build_bf_ba_constant(~lt.get_ba_constant(),
-					     lt.get_ba_type());
-	};
 
 	// trivial cases
 	if (lt.equals_0()) return tau::get_1(find_ba_type<node<BAs...>>(lt.get()));
 	if (lt.equals_1()) return tau::get_0(find_ba_type<node<BAs...>>(lt.get()));
 
 	// more elaborate cases
-	if (lt[0].is_ba_constant()
-		&& folds_exactly<node<BAs...>>(~lt[0].get_ba_constant()))
-		return tau::get(ba_constant_neg(lt[0]));
+	if (lt[0].is_ba_constant()) {
+		DBG(assert(lt[0].get_ba_type() > 0);)
+		auto folded = ~lt[0].get_ba_constant();
+		if (folds_exactly<node<BAs...>>(folded))
+			return tau::get(tau::build_bf_ba_constant(std::move(folded),
+				lt[0].get_ba_type()));
+	}
 	if (lt.is(tau::bf))
 		return tau::get(tau::build_bf_neg(lt.get()));
 	if (lt[0].is(tau::bf_eq)) {
@@ -130,23 +125,21 @@ const tree<node<BAs...>>& operator^(const tree<node<BAs...>>& lt,
 {
 	using tau = tree<node<BAs...>>;
 
-	auto ba_constant_xor = [](const auto& lt, const auto& rt) {
-		DBG(assert(lt.get_ba_type() == rt.get_ba_type()
-						&& lt.get_ba_type() > 0);)
-		return tau::build_bf_ba_constant(
-				lt.get_ba_constant() ^ rt.get_ba_constant(),
-				lt.get_ba_type());
-	};
 
 	// trivial cases
 	if (lt.equals_0()) return rt;
 	if (rt.equals_0()) return lt;
 
 	// more elaborate cases
-	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()
-		&& folds_exactly<node<BAs...>>(
-			lt[0].get_ba_constant() ^ rt[0].get_ba_constant()))
-		return tau::get(ba_constant_xor(lt[0], rt[0]));
+	if (lt[0].is_ba_constant() && rt[0].is_ba_constant()) {
+		DBG(assert(lt[0].get_ba_type() == rt[0].get_ba_type()
+			&& lt[0].get_ba_type() > 0);)
+		// one fold, tested and then built from
+		auto folded = lt[0].get_ba_constant() ^ rt[0].get_ba_constant();
+		if (folds_exactly<node<BAs...>>(folded))
+			return tau::get(tau::build_bf_ba_constant(std::move(folded),
+				lt[0].get_ba_type()));
+	}
 	if (lt.is(tau::bf) && rt.is(tau::bf))
 		return tau::get(tau::build_bf_xor(lt.get(), rt.get()));
 	if (lt.is(tau::bf) && rt[0].is(tau::bf_eq)) {

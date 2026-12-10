@@ -125,14 +125,17 @@ inline cvc5::Term lra_formula_term(tref n, const std::vector<cvc5::Term>& vars,
 	return out;
 }
 
-/// Whether the formula @p n has a point in R^@p dim, by one QF_LRA query.
-inline bool lra_formula_feasible(tref n, size_t dim) {
+/// Whether the formula @p n has a point in R^@p dim, by one QF_LRA query;
+/// nullopt when the solver does not decide.
+inline std::optional<bool> lra_formula_feasible(tref n, size_t dim) {
 	cvc5_solver solver;
 	solver.setLogic("QF_LRA");
 	auto vars = lra_vars(dim);
 	std::unordered_map<tref, cvc5::Term> memo;
 	solver.assertFormula(lra_formula_term(n, vars, memo));
-	return solver.checkSat().isSat();
+	const auto r = solver.checkSat();
+	if (r.isUnknown()) return std::nullopt;
+	return r.isSat();
 }
 
 /// One QF_LRA solver over R^@p dim for a run of related feasibility checks:
@@ -162,8 +165,10 @@ public:
 	}
 	/// Close the last level.
 	void pop() { solver.pop(); }
-	/// Whether the open levels have a point.
-	bool feasible() { return solver.checkSat().isSat(); }
+	/// Whether the open levels may have a point: only a proof of
+	/// infeasibility answers false, so a caller drops nothing on an
+	/// undecided question.
+	bool feasible() { return !solver.checkSat().isUnsat(); }
 private:
 	cvc5_solver solver;
 	std::vector<cvc5::Term> vars;
@@ -354,21 +359,32 @@ inline size_t infer_dim(tref n) {
 // =============================================================================
 
 /**
- * @brief Returns true iff @p x is semantically equivalent to bottom (∅).
+ * @brief Whether @p x is empty; nullopt when the LRA solver does not decide.
  *
  * Asks cvc5 once, with the Boolean structure of @p x as it stands: a DNF of
  * the negation of a normalized element grows exponentially.
  */
-inline bool is_hsb_zero(const hsb& x) {
+inline std::optional<bool> try_is_hsb_zero(const hsb& x) {
 	auto k = x.root_kind();
 	if (k == hsb::kind::bot) return true;
 	if (k == hsb::kind::top) return false;
-	return !detail::lra_formula_feasible(x.root_ref(),
+	auto feasible = detail::lra_formula_feasible(x.root_ref(),
 		detail::infer_dim(x.root_ref()));
+	if (!feasible) return std::nullopt;
+	return !*feasible;
 }
 
 /**
- * @brief Returns true iff @p x is semantically equivalent to top (R^d).
+ * @brief Returns true iff @p x is known to be empty: an undecided question
+ * answers false.
+ */
+inline bool is_hsb_zero(const hsb& x) {
+	return try_is_hsb_zero(x).value_or(false);
+}
+
+/**
+ * @brief Returns true iff @p x is known to be the whole space R^d: an
+ * undecided question answers false.
  */
 inline bool is_hsb_one(const hsb& x) {
 	return is_hsb_zero(~x);

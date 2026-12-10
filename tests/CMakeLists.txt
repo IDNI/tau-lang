@@ -40,10 +40,21 @@ set(TAU_CODEGEN_TESTS
 	test_qlt_codegen)
 
 set(DOCTEST_HEADER "${PROJECT_SOURCE_DIR}/src/doctest.h" CACHE PATH "Doctest header")
+set(DOCTEST_VERSION "v2.4.11")
+set(DOCTEST_SHA256 "44faa038e9c3f9728efbda143748d01124ea0a27f4bf78f35a15d8fab2e039fb")
+# The downloaded copy is checked on every configure and fetched again when an
+# edit or a broken download changed it; a header the cache names elsewhere is
+# the developer's own and stays as it is.
+if (DOCTEST_HEADER STREQUAL "${PROJECT_SOURCE_DIR}/src/doctest.h"
+		AND EXISTS "${DOCTEST_HEADER}")
+	file(SHA256 "${DOCTEST_HEADER}" _tau_doctest_sha256)
+	if (NOT _tau_doctest_sha256 STREQUAL DOCTEST_SHA256)
+		message(STATUS "'${DOCTEST_HEADER}' is not doctest ${DOCTEST_VERSION}; downloading it again")
+		file(REMOVE "${DOCTEST_HEADER}")
+	endif ()
+endif ()
 if (NOT EXISTS "${DOCTEST_HEADER}")
-	set(DOCTEST_VERSION "v2.4.11")
 	set(DOCTEST_URL "https://raw.githubusercontent.com/doctest/doctest/${DOCTEST_VERSION}/doctest/doctest.h")
-	set(DOCTEST_SHA256 "44faa038e9c3f9728efbda143748d01124ea0a27f4bf78f35a15d8fab2e039fb")
 	message(STATUS "Downloading doctest ${DOCTEST_VERSION} to '${DOCTEST_HEADER}'")
 	file(DOWNLOAD "${DOCTEST_URL}" "${DOCTEST_HEADER}"
 		EXPECTED_HASH SHA256=${DOCTEST_SHA256}
@@ -57,7 +68,10 @@ if (NOT EXISTS "${DOCTEST_HEADER}")
 endif ()
 
 add_library(doctest INTERFACE)
-target_compile_definitions(doctest INTERFACE TAU_USE_DOCTEST)
+# A char pointer in a check or a message prints as its text, not as its
+# address, and a check comparing two char pointers compares their text.
+target_compile_definitions(doctest INTERFACE TAU_USE_DOCTEST
+	DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	# -Wno-c2y-extensions only exists in newer clang. Probe the positive form:
 	# clang accepts an unknown -Wno-* silently, so -Wno- cannot be probed.
@@ -70,9 +84,10 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 	endif()
 	target_compile_options(doctest INTERFACE "-Wno-#warnings")
 endif()
-# SW-11: this is a doctest PREPROCESSOR macro; a CMake variable had no
-# effect. Define it for real on the test compile.
-add_compile_definitions(DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE)
+# DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE stays undefined. Beside
+# DOCTEST_CONFIG_TREAT_CHAR_STAR_AS_STRING it makes a comparison take its
+# operands by value: a temporary right operand is moved into it, and a
+# failing check prints what the move left, a null hbdd or an empty string.
 
 set(TAU_SKIP_TESTS
 	test_integration-satisfiability-bool
@@ -90,7 +105,7 @@ set(TAU_SKIP_TESTS
 	test_integration-blasting_correctness_check3
 	test_integration-blasting_correctness_check4
 	test_integration-blasting_correctness_check5
-	CACHE STRING "C++ test targets not built by default: the REPL tests cover the same ground. The LTL, qlt-solver and hsb suites are NOT in this list because they are the only direct tests of several synthesis and solver entry points. Pass -DTAU_SKIP_TESTS= to build everything.")
+	CACHE STRING "C++ test targets not built by default, because the REPL tests cover the same ground. test_ltl_benchmarks is one: the realizable_cmd REPL cases run its ten formulas. The other LTL suites, the qlt-solver and the hsb suites are built, as the only direct tests of several synthesis and solver entry points. Pass -DTAU_SKIP_TESTS= to build everything.")
 
 # The REPL tests that cover these are not built for wasm, so nothing would
 # exercise them there.
@@ -456,31 +471,66 @@ function(_tau_add_test_target N src work_dir)
 	else()
 		set(_TAU_TEST_TIMEOUT 600)
 	endif()
-	set(_tau_test_env
-		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}")
-	# The Spot store package's bin dir, when configure had to build one; the
-	# suite helpers probe TAU_SPOT_BIN before PATH.
-	if(TAU_SPOT_BIN)
-		set(_tau_spot_bin "${TAU_SPOT_BIN}")
-		if(CMAKE_CROSSCOMPILING_EMULATOR AND TAU_DEPS_TARGET MATCHES "^windows-")
-			tau_wine_path(_tau_spot_bin "${_tau_spot_bin}")
-		endif()
-		list(APPEND _tau_test_env "TAU_SPOT_BIN=${_tau_spot_bin}")
-	endif()
 	_tau_test_shards("${N}" _tau_shard_names _tau_shard_args)
 	foreach(_tau_test _tau_args IN ZIP_LISTS _tau_shard_names _tau_shard_args)
 		string(REPLACE "," ";" _tau_args "${_tau_args}")
 		add_test(NAME ${_tau_test} COMMAND ${TEST_RUNNER}
 			"${PROJECT_BINARY_DIR}/${N}${TEST_SUFFIX}" ${_tau_args})
-		# The listener's file, one per test, and the name the launcher files
-		# the process under.
-		tau_test_measure_environment(_tau_measure_env "${_tau_test}")
+		_tau_suite_environment(_tau_test_env "${_tau_test}")
 		set_tests_properties(${_tau_test}
 			PROPERTIES WORKING_DIRECTORY ${work_dir}
-			ENVIRONMENT "${_tau_test_env};${_tau_measure_env}"
+			ENVIRONMENT "${_tau_test_env}"
+			ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:"
 			TIMEOUT ${_TAU_TEST_TIMEOUT})
 		tau_test_mark_slow(${_tau_test} ${N})
 	endforeach()
+endfunction()
+
+# Sets <out> to the environment in which <test>, a test of a C++ suite, runs;
+# ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:" goes beside it.
+function(_tau_suite_environment out test)
+	# No suite sends anything to an LLM provider: the nlang oracle finds no
+	# key unless a case sets one, or a stub endpoint does. TAU_NLANG_API_KEY
+	# is unset rather than emptied: an empty one is an option value.
+	set(_env
+		"LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/external/cvc5/build/src:$ENV{LD_LIBRARY_PATH}"
+		"OPENAI_API_KEY=" "ANTHROPIC_API_KEY=")
+	# The Spot store package's bin dir, when configure had to build one; the
+	# suite helpers probe TAU_SPOT_BIN before PATH.
+	if(TAU_SPOT_BIN)
+		set(_spot_bin "${TAU_SPOT_BIN}")
+		if(CMAKE_CROSSCOMPILING_EMULATOR AND TAU_DEPS_TARGET MATCHES "^windows-")
+			tau_wine_path(_spot_bin "${_spot_bin}")
+		endif()
+		list(APPEND _env "TAU_SPOT_BIN=${_spot_bin}")
+	endif()
+	# The listener's file, one per test, and the name the launcher files the
+	# process under.
+	tau_test_measure_environment(_measure "${test}")
+	list(APPEND _env ${_measure})
+	set(${out} "${_env}" PARENT_SCOPE)
+endfunction()
+
+# The program `tau compile` builds of the codegen fixture <fixture>, or of the
+# step-guard spec when <fixture> is empty, against `tau` running the same spec
+# over the same input tape (test_codegen_parity.cpp, the doctest case
+# <test_case>), as the test test_codegen_run_parity-<name>.
+function(_tau_add_codegen_run_parity name test_case fixture)
+	set(_test "test_codegen_run_parity-${name}")
+	add_test(NAME ${_test} COMMAND ${TEST_RUNNER}
+		"${PROJECT_BINARY_DIR}/test_codegen_parity${TEST_SUFFIX}"
+		"--test-case=${test_case}")
+	_tau_suite_environment(_env "${_test}")
+	list(APPEND _env "TAU_CODEGEN_RUN_PARITY_TEST=1")
+	if(fixture)
+		list(APPEND _env "TAU_CODEGEN_PARITY_ONLY=${fixture}")
+	endif()
+	set_tests_properties(${_test} PROPERTIES
+		WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/tests"
+		ENVIRONMENT "${_env}"
+		ENVIRONMENT_MODIFICATION "TAU_NLANG_API_KEY=unset:"
+		TIMEOUT 900)
+	tau_test_mark_compile(${_test})
 endfunction()
 
 # Register a backend's own suites, e.g. the cvc5 smoke tests. A backend serves
@@ -570,6 +620,24 @@ set_property(CACHE TAU_BUILD_UNIT_TESTS PROPERTY STRINGS "OFF" "ON")
 if (TAU_BUILD_UNIT_TESTS)
 	enable_testing()
 	add_subdirectory(unit)
+	# The compiled program against `tau` over the same input tape, for four
+	# fixtures of distinct shapes, inputs of three algebras and tapes of
+	# several steps (an output that reads its own past, a lookback of two,
+	# two inputs and two outputs, an eventuality), and for the step-guard
+	# spec. The REPL's compile_run cases compare specs with no input. Each
+	# test builds a program, so it counts as a compile test.
+	if (TARGET test_codegen_parity AND TARGET ${TAU_EXECUTABLE_NAME}
+			AND NOT CMAKE_CROSSCOMPILING)
+		foreach(_tau_fixture accumulator_own_past ltl_lookback_depth2
+				ltl_multiio_dual_mirror mixed_input_output_qlt)
+			_tau_add_codegen_run_parity(${_tau_fixture}
+				"compile+run vs interpreter over the codegen_specs corpus"
+				${_tau_fixture})
+		endforeach()
+		_tau_add_codegen_run_parity(step_guard
+			"compile+run vs interpreter: __step_ge-bearing spec over 4+ steps"
+			"")
+	endif ()
 endif ()
 
 #
@@ -651,15 +719,15 @@ endif ()
 
 #
 # The budgets, switches and BA options of the wasm library
-# (bindings/js/tests/budgets.js). Needs no native tau.
+# (bindings/js/tests/budgets.js). Needs no native tau. It runs as `npm test`
+# runs it: the package's copy (tau_js_package_assets), with no TAU_WASM_JS,
+# loads the package's tau.js.
 #
 if (EMSCRIPTEN AND TAU_BUILD_BINDING_JS)
 	enable_testing()
 	add_test(NAME js_budgets
-		COMMAND "${NODE_EXECUTABLE}"
-			"${PROJECT_SOURCE_DIR}/bindings/js/tests/budgets.js")
+		COMMAND "${NODE_EXECUTABLE}" "${PROJECT_BINARY_DIR}/tests/budgets.js")
 	set_tests_properties(js_budgets PROPERTIES
-		ENVIRONMENT "TAU_WASM_JS=${PROJECT_BINARY_DIR}/tau.js"
 		TIMEOUT 120
 		LABELS node_only)
 endif ()
@@ -741,7 +809,9 @@ endif ()
 #
 # The SDK box carries the license of everything it bundles. The licenses go
 # wherever libTAU.a goes, which every build from the store installs, so the
-# check runs in every test build, not only in the package presets.
+# check runs in every test build, not only in the package presets. The headers,
+# the amalgamated tau.h among them, are installed only by a build of the static
+# library (TAU_BUILD_STATIC_LIBRARY), so the check asks for tau.h only there.
 #
 if (TARGET ${TAU_STATIC_LIB_NAME})
 	if ("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
@@ -749,11 +819,17 @@ if (TARGET ${TAU_STATIC_LIB_NAME})
 	else ()
 		set(_tau_sdk_lic_cvc5 OFF)
 	endif ()
+	if (TAU_BUILD_STATIC_LIBRARY)
+		set(_tau_sdk_headers ON)
+	else ()
+		set(_tau_sdk_headers OFF)
+	endif ()
 	add_test(NAME test_sdk_licenses
 		COMMAND ${CMAKE_COMMAND}
 			"-DBUILD_DIR=${PROJECT_BINARY_DIR}"
 			"-DPREFIX=${CMAKE_CURRENT_BINARY_DIR}/sdk-licenses"
 			"-DWITH_CVC5=${_tau_sdk_lic_cvc5}"
+			"-DWITH_HEADERS=${_tau_sdk_headers}"
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_sdk_licenses.cmake")
 	set_tests_properties(test_sdk_licenses PROPERTIES TIMEOUT 600)
 endif ()
@@ -782,6 +858,114 @@ add_test(NAME test_cvc5_recipe_args
 	COMMAND ${CMAKE_COMMAND}
 		"-DRECIPE=${PROJECT_SOURCE_DIR}/scripts/dep/common/cvc5.sh"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/packaging/check_cvc5_recipe_args.cmake")
+
+#
+# The fold shapes AGENTS.md forbids, each of which crashes a compiler or
+# instantiates a member for every BA. A check of the source text, so it runs in
+# every test build.
+#
+add_test(NAME test_fold_shapes
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/fold_shapes"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_fold_shapes.cmake")
+
+#
+# Every logging channel the code names is in the LOG_ENABLED_CHANNELS list of
+# src/logging.h. A check of the source text, so it runs in every test build.
+#
+add_test(NAME test_log_channels
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/lint/check_log_channels.cmake")
+
+#
+# The node prelude of the wasm CLI (src/tau_stdin_node.pre.js), run against
+# stubs of node's fs and of the Emscripten filesystem, so it needs node but no
+# wasm build. The label node_only keeps the browser suite, which takes an
+# entry whose last argument ends in .js for a wasm test, from running it.
+#
+if (NODE_EXECUTABLE)
+	set(_tau_prelude_node "${NODE_EXECUTABLE}")
+else ()
+	find_program(TAU_NODE_EXECUTABLE NAMES node nodejs)
+	set(_tau_prelude_node "${TAU_NODE_EXECUTABLE}")
+endif ()
+if (_tau_prelude_node)
+	add_test(NAME test_wasm_cli_node_prelude
+		COMMAND "${_tau_prelude_node}"
+			"${CMAKE_CURRENT_SOURCE_DIR}/repl/check_node_prelude.js"
+			"${PROJECT_SOURCE_DIR}/src/tau_stdin_node.pre.js")
+	set_tests_properties(test_wasm_cli_node_prelude PROPERTIES
+		LABELS node_only)
+endif ()
+
+#
+# The BA registry of cmake/tau_bas.cmake, run in script mode over copies of the
+# manifests, so it runs in every test build whatever the pack.
+#
+add_test(NAME test_tau_bas
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/tau_bas"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_tau_bas.cmake")
+
+#
+# The amalgamated tau.h is generated into the build folder, and no copy is in
+# the source tree.
+#
+add_test(NAME test_generated_headers
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DHEADER=${TAU_PACK_INCLUDE_DIR}/tau.h"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_generated_headers.cmake")
+
+#
+# The job counts of cmake/tau-jobs.cmake on fixed machines, through its script
+# mode and through a configure of a project with no language, so it runs in
+# every test build.
+#
+add_test(NAME test_build_jobs
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/build_jobs"
+		"-DGENERATOR=${CMAKE_GENERATOR}"
+		"-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_jobs.cmake")
+
+#
+# The ltlsynt of the LTL suites follows the Spot package each configure
+# resolves, through configures of a project with no language, so it runs in
+# every test build.
+#
+add_test(NAME test_ltlsynt_program
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		"-DWORK=${CMAKE_CURRENT_BINARY_DIR}/ltlsynt_program"
+		"-DGENERATOR=${CMAKE_GENERATOR}"
+		"-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_ltlsynt.cmake")
+
+#
+# The presets of CMakePresets.json as ./dev reads them, a check of the preset
+# files, so it runs in every test build.
+#
+add_test(NAME test_build_presets
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_presets.cmake")
+
+#
+# ./dev and the scripts it runs, with a stub in place of every configure,
+# build, ctest, git and docker call, so it builds nothing and runs in every
+# test build.
+#
+if (TAU_BASH AND CMAKE_HOST_UNIX)
+	add_test(NAME test_dev_scripts
+		COMMAND "${TAU_BASH}"
+			"${CMAKE_CURRENT_SOURCE_DIR}/dev/test_dev_scripts.sh"
+			"${PROJECT_SOURCE_DIR}" "${CMAKE_COMMAND}")
+endif ()
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()

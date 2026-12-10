@@ -57,7 +57,6 @@ CMakeCache.txt
 !tests/repl/normalizer/*
 !tests/repl/satisfiability/*
 src/doctest.h
-src/version_license.h
 src/tau.h
 Testing
 

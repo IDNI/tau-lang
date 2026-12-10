@@ -686,15 +686,17 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 		// Temporal quantifiers stop the scan as well. wff_always/wff_sometimes
 		// are not terms, so select_top_until would otherwise descend into them
 		// and could return an atom from inside a temporal scope; the split
-		// below then replaces that atom everywhere via rewriter::replace and
-		// guards each branch with a time-*independent* copy of it, which is
-		// invalid when the atom's truth varies over time. The fast paths
-		// already decline on such a shape (profile_block_atoms_rec classifies
-		// wff_always as `others`), so only this decomposition path was exposed.
-		// Whether a temporal operator can sit below a first-order quantifier
-		// block at this point is not established -- normalize strips them
-		// first for well-formed input -- so this is a free guard, not a
-		// reproduced bug fix.
+		// below guards each branch with a copy of the atom read at the
+		// current step, which is invalid when the atom's truth varies over
+		// time. The fast paths already decline on such a shape
+		// (profile_block_atoms_rec classifies wff_always as `others`), so
+		// only this decomposition path was exposed. A temporal operator does
+		// sit below a block here: normalize eliminates the quantifiers of a
+		// top-level always/sometimes body with its nested operators in it, as
+		// in `G(ex x ((x = o1[t] || o2[t] = 0) && F(x != o1[t])))`. So the
+		// split replaces the pivot with replace_at_current_step, which keeps
+		// its occurrences below such an operator, where `o1[t]` names
+		// another step.
 		auto stop_at = [](tref n) {
 			return is_quantifier<node>(n)
 				|| is_temporal_quantifier<node>(n)
@@ -817,10 +819,10 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 					" on the variable: atom lifted out of the block as "
 					<< LOG_FM(out_atm);
 				tref gl = syntactic_path_simplification_unsat_on_unchanged_negations
-					<node>(rewriter::replace<node>(
+					<node>(replace_at_current_step<node>(
 						formula, atm, tau::_T()));
 				tref gr = syntactic_path_simplification_unsat_on_unchanged_negations
-					<node>(rewriter::replace<node>(
+					<node>(replace_at_current_step<node>(
 						formula, atm, tau::_F()));
 				used_atms.insert(atm);
 				TAU_TRY(tref pl, anti_prenex_block<node>(gl, block,
@@ -856,14 +858,22 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 			size_t active_vars = 0;
 			for (tref v : block) if (!el.skip(v)) ++active_vars;
 			if (an.kind == boole_atom_case::unique_zero
-				&& active_vars == 1)
+				&& active_vars == 1
+				// A witness reading a stream at the current step
+				// (`o1[t]`) means another step under a temporal
+				// operator, which binds the time anew, one reading
+				// any stream means another path under `A` or `E`,
+				// and no witness goes under `-`: the general split
+				// below takes such an atom instead.
+				&& !moves_witness_out_of_context<node>(
+					pivot_var, an.cofactor_0, formula))
 			{
 				LOG_DEBUG << "Step 2h gamma1, the pivot's term has a unique"
 					" zero: the T-branch takes the witness "
 					<< LOG_FM(an.cofactor_0);
 				const tref bf_pivot = tau::get(tau::bf,
 					tau::trim_right_sibling(pivot_var));
-				tref wl = rewriter::replace<node>(
+				tref wl = replace_at_current_step<node>(
 					formula, atm, tau::_T());
 				wl = rewriter::replace<node>(
 					wl, bf_pivot, an.cofactor_0);
@@ -882,7 +892,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 				tref wr = syntactic_path_simplification_unsat_on_unchanged_negations
 					<node>(tau::build_wff_and(
 						tau::build_wff_neg(atm),
-						rewriter::replace<node>(
+						replace_at_current_step<node>(
 							formula, atm, tau::_F())));
 				used_atms.insert(atm);
 				TAU_TRY(tref rr, anti_prenex_block<node>(wr, block,
@@ -906,9 +916,11 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 		// survives into the recursion and keeps atoms alive that the
 		// decomposition then splits on for nothing.
 		tref l = syntactic_path_simplification_unsat_on_unchanged_negations
-			<node>(rewriter::replace<node>(formula, atm, tau::_T()));
+			<node>(replace_at_current_step<node>(
+				formula, atm, tau::_T()));
 		tref fb = syntactic_path_simplification_unsat_on_unchanged_negations
-			<node>(rewriter::replace<node>(formula, atm, tau::_F()));
+			<node>(replace_at_current_step<node>(
+				formula, atm, tau::_F()));
 		if (tau::get(l) == tau::get(fb)) {
 			LOG_DEBUG << "Both branches of the pivot coincide: no split needed";
 			TAU_TRY(tref res, anti_prenex_block(
