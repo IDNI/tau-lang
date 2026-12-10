@@ -144,20 +144,34 @@ add_repl_test(evaluator_paths-subst_duplicate_pattern_uninferred_input
 	"Duplicate match pattern in substitution \\(value=a\\).*Type inference failed"
 	NO_FAIL_REGEX)
 
-# `valid` of a full-LTL formula is UNKNOWN when ltlsynt gives no verdict.
+# When ltlsynt gives no verdict, `valid`, `sat` and `ltl` answer with the
+# error that says so, and add no line of their own after it: a command that
+# asks another passes its error on. Each case asks for the cause (the stub
+# exits 2) followed by that error, and refuses a verdict.
+set(_exit2 "the command exited with an unexpected code \\(exit code=2[^\n]*\nltlsynt produced no verdict; the realizability of this specification is UNKNOWN")
 add_raw_repl_test(evaluator_paths-valid_full_ltl_without_verdict
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
-	"UNKNOWN: validity of this full-LTL formula could not be decided"
-	FAIL_REGEX "Aborted|core dumped")
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
+	"${_exit2}"
+	FAIL_REGEX "%[0-9]+: [TF]|validity of this full-LTL formula could not be decided|synthesis backend failed|Aborted|core dumped"
+	REQUIRES shstub)
+add_raw_repl_test(evaluator_paths-sat_full_ltl_without_verdict
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
+	"${_exit2}"
+	FAIL_REGEX "synthesis backend failed|%[0-9]+: [TF]|Aborted|core dumped" REQUIRES shstub)
+add_raw_repl_test(evaluator_paths-ltl_full_ltl_without_verdict
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"ltl (o1[t] = 1) U (o1[t] = 0)\""
+	"${_exit2}"
+	FAIL_REGEX "synthesis backend failed|\nREALIZABLE|\nUNREALIZABLE|Aborted|core dumped"
+	REQUIRES shstub)
 
 # A tool missing from PATH runs from the spot-bin directory, where the
-# failing stub makes the verdict UNKNOWN; a tool on PATH that cannot be
-# executed is a failed spawn, never a verdict.
+# failing stub gives no verdict; a tool on PATH that cannot be executed is a
+# failed spawn, never a verdict.
 if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(evaluator_paths-ltlsynt_from_spot_bin
 		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
-		"UNKNOWN: the synthesis backend failed"
-		FAIL_REGEX ": T|Aborted|core dumped")
+		"${_exit2}"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 	# spot-bin comes before PATH: the failing stub on PATH is not run
 	if(TAU_SPOT_BIN AND NOT WIN32)
 		add_raw_repl_test(evaluator_paths-spot_bin_before_path
@@ -167,8 +181,9 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	endif()
 	add_raw_repl_test(evaluator_paths-ltlsynt_not_executable
 		"d=$(mktemp -d) && printf '#!/bin/sh\\nexit 0\\n' > \"$d/ltlsynt\" && chmod 644 \"$d/ltlsynt\" && TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=$d ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\"; r=$?; rm -rf \"$d\"; exit $r"
-		"UNKNOWN: the synthesis backend failed"
-		FAIL_REGEX ": T|Aborted|core dumped" REQUIRES hostfs)
+		"failed to spawn the command \\(Permission denied\\)[^\n]*\nltlsynt produced no verdict"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped"
+		REQUIRES hostfs shstub)
 endif()
 
 # A spec path naming a directory cannot be read, by `tau <spec>` and by

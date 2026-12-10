@@ -1781,22 +1781,12 @@ result<bool> api<node>::realizable(tref fm) {
 		// formula is realizable exactly when it is satisfiable. A verdict
 		// the LTL(ABA) pipeline does not give, as for a fixed step under
 		// F, is then taken from sat.
-		// The pipeline leaves the closing UNKNOWN line of a refused shape to
-		// this caller, which adds it only when sat gives no verdict either.
+		// A refused shape is an error that names its cause, passed on
+		// when sat gives no verdict either.
 		const bool sat_decides = is_formula(fm)
 					&& !atom_has_any_input<node>(fm);
 		auto pipeline = [&] {
-			ltl_refusal_closed_by_caller_scope closing(sat_decides);
 			return is_ltl_aba_realizable<node>(target, 0, true);
-		};
-		auto closed = [&](result<bool>&& verdict) -> result<bool> {
-			if (!sat_decides || verdict.has_value()
-				|| !report_has_code(verdict.report(),
-					code::unsupported_operation)) return std::move(verdict);
-			result<bool> c;
-			c.merge(std::move(verdict));
-			return c.with_error(code::solver_error,
-				messages::unknown_realizability_unsupported_shape);
 		};
 		auto by_sat = [&](result<bool>& verdict) -> std::optional<bool> {
 			if (verdict.has_value() || !sat_decides) return std::nullopt;
@@ -1816,7 +1806,7 @@ result<bool> api<node>::realizable(tref fm) {
 			// realizability procedure directly.
 			auto verdict = pipeline();
 			if (auto v = by_sat(verdict)) return r.with_assert_check_value(*v);
-			return checked(closed(std::move(verdict)));
+			return checked(std::move(verdict));
 		} else if (auto s = is_formula(fm) ? sat_prepared(fm) : result<bool>();
 			s.has_value() && !s.value()) {
 			// unsat(fm) => unrealizable(fm): reject without running
@@ -1829,7 +1819,6 @@ result<bool> api<node>::realizable(tref fm) {
 		// construction for.
 		auto verdict = pipeline();
 		if (auto v = by_sat(verdict)) return r.with_assert_check_value(*v);
-		verdict = closed(std::move(verdict));
 		return realizability_has_game_operators<node>(target)
 			? checked(std::move(verdict)) : adopt(std::move(verdict));
 	});
@@ -2237,8 +2226,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			? std::optional<bool>(whole.value()) : std::nullopt;
 		r.merge(std::move(whole));
 		++checks;
-		if (!decided) return r.with_error(code::solver_error, "UNKNOWN: "
-			"the specification gets no verdict, so it has no core");
+		// the error of the decision says why the spec has no core
+		if (!decided) return pass_on_no_verdict(r);
 		if (*decided) return r.with_assert_check_value(trefs{});
 		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
 		// so what stays is subset-minimal (bar undecided sub-checks).
@@ -2332,10 +2321,9 @@ result<bool> api<node>::valid_spec(tref fm) {
 					main = always_of_bare_conjuncts<node>(main);
 			auto s = sat(inputs_as_outputs<node>(tau::build_wff_neg(main)));
 			if (!s.has_value()) {
+				// the error of sat says why it gave no verdict
 				r.merge(std::move(s));
-				return r.with_error(code::solver_error,
-					"UNKNOWN: validity of this full-LTL formula could not "
-					"be decided");
+				return pass_on_no_verdict(r);
 			}
 			return r.with_assert_check_value(!s.value());
 		}

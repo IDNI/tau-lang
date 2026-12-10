@@ -38,6 +38,18 @@ foreach(mode IN ITEMS atoms subformulas hybrid)
 		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
 		REQUIRES qlt ltlsynt)
 endforeach()
+# The refusal is the error, which every command passes on with no UNKNOWN
+# line of its own: no limit of the user stopped it. Without an input,
+# realizable asks sat as well, which refuses the shape too.
+set(_no_prop "the LTL skeleton has no proposition for a wff_all over streams under a temporal operator; realizability could not be decided")
+foreach(_cmd realizable sat ltl)
+	add_repl_test(ltl_decisions-quantifier_under_temporal_${_cmd}_passes_its_error_on
+		"${_cmd} G (all x (F (i1[t] = x)))" "${_no_prop}"
+		NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|\nREALIZABLE|UNREALIZABLE|Aborted|core dumped")
+endforeach()
+add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on
+	"realizable F (all x G (o1[t]:bv[8] = x:bv[8]))" "${_no_prop}"
+	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped" REQUIRES bv)
 # a positional atom under F reads one value of the trace: a latch bit takes
 # it at its step and keeps it
 add_repl_test(ltl_decisions-positional_under_F_latched
