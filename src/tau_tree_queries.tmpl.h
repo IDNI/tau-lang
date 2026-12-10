@@ -204,6 +204,74 @@ bool contains(tref fm, tref sub_fm) {
 	return is_contained;
 }
 
+/** @internal @copydoc reads_stream_at_relative_time @endinternal */
+template <NodeType node>
+bool reads_stream_at_relative_time(tref term) {
+	using tau = tree<node>;
+	return tau::get(term).find_top([](tref n) {
+		const tau& t = tau::get(n);
+		if (!t.is(tau::io_var)) return false;
+		// The children of an io variable are its name and its offset.
+		// One built without an offset has no second child, which
+		// is_io_initial would read: it names no step, so it counts as
+		// a read at a relative time.
+		const tref offset = t.child(1);
+		return !offset || !tau::get(offset).has_child()
+			|| !tau::get(offset)[0].is_integer();
+	}) != nullptr;
+}
+
+/** @internal @copydoc moves_witness_out_of_context @endinternal */
+template <NodeType node>
+bool moves_witness_out_of_context(tref var, tref term, tref scope) {
+	using tau = tree<node>;
+	// The operators by how far from the place of the quantifier they read
+	// their operand: 1 at other steps of the path (G, F, U, R, W, S, T),
+	// 2 on other paths (A, E), 3 in another game (the semantic negation).
+	auto reads_at = [](tref n) {
+		const tau& t = tau::get(n);
+		if (t.is(tau::wff_semantic_neg)) return 3;
+		if (t.is(tau::wff_A) || t.is(tau::wff_E)) return 2;
+		return is_temporal_quantifier<node>(n) ? 1 : 0;
+	};
+	// The first of these the term must stay out of, by what it holds: a
+	// read at a relative time or a reference 1, a read at a fixed step 2,
+	// and 3 otherwise,
+	// since no term goes under a semantic negation.
+	int barrier = 3;
+	auto census = [&barrier](tref n) {
+		const tau& t = tau::get(n);
+		if (t.is(tau::io_var)) // without an offset: at no step, see above
+			barrier = std::min(barrier, t.child(1) ? 2 : 1);
+		else if (t.is(tau::offset))
+			barrier = std::min(barrier,
+				t.has_child() && t[0].is_integer() ? 2 : 1);
+		// A reference stands for a body that is not in the term. One
+		// whose definition is known is expanded before these passes, so
+		// one that is still here has none yet, and a later one may read
+		// a stream at the current step: `k() := o1[t]`.
+		else if (t.is(tau::bf_ref) || t.is(tau::wff_ref)) barrier = 1;
+		return barrier > 1;
+	};
+	pre_order<node>(term).search_unique(census);
+	// Only the outermost such operators of the scope are searched for var:
+	// when it is not under one, it is under none nested in that one. So
+	// each node of the scope is visited once, however deep they nest.
+	std::unordered_set<tref> seen;
+	trefs todo{ scope };
+	while (!todo.empty()) {
+		const tref n = todo.back();
+		todo.pop_back();
+		if (!seen.insert(n).second) continue;
+		if (reads_at(n) >= barrier) {
+			if (contains<node>(n, var)) return true;
+			continue;
+		}
+		for (tref c : tau::get(n).children()) todo.push_back(c);
+	}
+	return false;
+}
+
 /** @internal @copydoc is_point_term @endinternal */
 template <NodeType node>
 bool is_point_term(size_t ba_type, tref term) {

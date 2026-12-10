@@ -219,6 +219,14 @@ bool pack_type_solves_extreme(size_t ba_type) {
 	return out;
 }
 
+/// @brief @p BA gives a hint for a decision left open over a formula:
+/// `tau_undecided_hint(const BA*, const Node*, tref)`, found by
+/// argument-dependent lookup. A named concept, since AGENTS.md keeps a
+/// requires-expression out of a per-element lambda (gcc 13 crashes on it).
+template <typename Node, typename BA>
+concept ba_has_undecided_hint = requires(const BA* ba, const Node* n, tref f) {
+	tau_undecided_hint(ba, n, f); };
+
 /**
  * @brief What to try when a decision over @p fm was left open: the hint of
  * the first type of the pack that has one for @p fm, else empty.
@@ -231,14 +239,22 @@ template <typename Node>
 std::string pack_undecided_hint(tref fm) {
 	std::string out;
 	pack_visit_all<Node>([&]<typename BA>() {
-		if constexpr (requires(const BA* ba, const Node* n, tref f) {
-			tau_undecided_hint(ba, n, f); })
+		if constexpr (ba_has_undecided_hint<Node, BA>)
 			if (out.empty()) out = tau_undecided_hint(
 				static_cast<const BA*>(nullptr),
 				static_cast<const Node*>(nullptr), fm);
 	});
 	return out;
 }
+
+/// @brief @p BA gives the extreme of several variables in an order of
+/// tuples: `tau_solve_extreme_in_order(const BA*, const Node*, form,
+/// maximum, order)`, found by argument-dependent lookup. A named concept,
+/// for the reason of ba_has_undecided_hint.
+template <typename Node, typename BA, typename Form>
+concept ba_has_solve_extreme_in_order = requires(const BA* ba,
+	const Node* n, Form f, bool m, const trefs& o) {
+	tau_solve_extreme_in_order(ba, n, f, m, o); };
 
 /**
  * @brief Asks the owner of @p ba_type for a greatest or a least model of
@@ -258,9 +274,7 @@ result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 	using answer_t = result<std::optional<Solution>>;
 	auto out = pack_owner_apply<Node>(ba_type,
 		[&]<typename BA>() -> std::optional<answer_t> {
-			if constexpr (requires(const BA* ba, const Node* n, Form f,
-				bool m, const trefs& o) {
-					tau_solve_extreme_in_order(ba, n, f, m, o); })
+			if constexpr (ba_has_solve_extreme_in_order<Node, BA, Form>)
 			{
 				using owner_t = typename decltype(
 					tau_solve_extreme_in_order(
@@ -299,9 +313,26 @@ result<std::optional<Solution>> pack_solve_extreme(size_t ba_type, Form form,
 		trefs{});
 }
 
-/** @brief `true` when some BA in the pack can solve @p form at all. */
+/** @brief How many BAs of @p Node's pack declare `can_solve` and
+ * `sat_status`; pack_can_solve and pack_sat_status allow one. */
+template <typename Node>
+constexpr std::size_t pack_theory_solver_count() {
+	return []<std::size_t... Is>(std::index_sequence<Is...>) {
+		return (std::size_t{0} + ... + std::size_t{
+			ba_has_can_solve<Node,
+				std::tuple_element_t<Is, typename Node::bas_tuple>>
+			|| ba_has_sat_status<Node,
+				std::tuple_element_t<Is, typename Node::bas_tuple>>});
+	}(std::make_index_sequence<std::tuple_size_v<typename Node::bas_tuple>>{});
+}
+
+/** @brief `true` when some BA in the pack can solve @p form at all. The BA
+ * that says so is the one pack_sat_status asks: a second declarer is
+ * refused at compile time, so no build answers by pack order. */
 template <typename Node, typename Form>
 bool pack_can_solve(Form form) {
+	static_assert(pack_theory_solver_count<Node>() <= 1,
+		"two BAs declare can_solve or sat_status");
 	bool out = false;
 	pack_visit_all<Node>([&]<typename BA>() {
 		if constexpr (ba_has_can_solve<Node, BA>)
@@ -342,6 +373,8 @@ bool pack_has_preprocessing_residue(Form form) {
  */
 template <typename Node, typename Form>
 std::optional<bool> pack_sat_status(Form form) {
+	static_assert(pack_theory_solver_count<Node>() <= 1,
+		"two BAs declare can_solve or sat_status");
 	return pack_first_owner<Node>([&]<typename BA>() -> std::optional<bool> {
 		if constexpr (ba_has_sat_status<Node, BA>)
 			return ba_descriptor<BA, Node>::sat_status(form);
@@ -849,6 +882,28 @@ std::optional<int> pack_dense_order_compare(size_t ba_type, tref a, tref b) {
 }
 
 /**
+ * @brief The points of the dense-order type @p ba_type that stand for all
+ * of its points in @p fm: one point of each cell the endpoints of the
+ * constants of @p fm cut the order into, simplest first. nullopt when the
+ * type does not list them or its owner cannot.
+ */
+template <typename Node>
+std::optional<std::vector<tref>> pack_dense_order_candidates(size_t ba_type,
+	tref fm)
+{
+	using list = std::optional<std::vector<tref>>;
+	auto out = pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<list> {
+			if constexpr (ba_has_dense_order_candidates<Node, BA>)
+				return std::optional<list>(std::in_place,
+					ba_descriptor<BA, Node>::dense_order_candidates(
+						ba_type, fm));
+			return std::nullopt;
+		});
+	return out ? *out : list{};
+}
+
+/**
  * @brief The names the constant @p c of @p ba_type leaves open (the named
  * endpoints of a dense order), read from its value: empty for a type whose
  * constants name none, nullopt when @p c is not a constant its owner reads.
@@ -896,6 +951,7 @@ tref pack_dense_order_between(size_t ba_type, tref lo, tref hi) {
 		}).value_or(nullptr);
 }
 
+
 /**
  * @brief `true` when the BA owning @p ba_type is a non-aba omega-categorical BA.
  *
@@ -911,6 +967,14 @@ bool pack_type_is_non_aba_omcat(size_t ba_type) {
 		}).value_or(false);
 }
 
+/// @brief @p BA's descriptor reads a bare `0` or `1` of one of its types as
+/// one of its points: `bare_end_point(ba_type, one)`. A named concept, for
+/// the reason of ba_has_undecided_hint.
+template <typename Node, typename BA>
+concept ba_has_bare_end_point = requires(size_t t, bool b) {
+	{ ba_descriptor<BA, Node>::bare_end_point(t, b) }
+		-> std::convertible_to<tref>; };
+
 /**
  * @brief The point a bare `0` (@p one false) or `1` written in a term of
  * @p ba_type stands for, when the type's descriptor reads it as one of its
@@ -921,9 +985,7 @@ template <typename Node>
 tref pack_bare_end_point(size_t ba_type, bool one) {
 	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires(size_t t, bool b) {
-				{ ba_descriptor<BA, Node>::bare_end_point(t, b) }
-					-> std::convertible_to<tref>; })
+			if constexpr (ba_has_bare_end_point<Node, BA>)
 				return ba_descriptor<BA, Node>::bare_end_point(
 					ba_type, one);
 			else return std::optional<tref>{ nullptr };
@@ -1232,6 +1294,49 @@ bool pack_type_family_incomplete(size_t ba_type, tref type_tree) {
 					.has_value();
 			return std::nullopt;
 		}).value_or(false);
+}
+
+/**
+ * @brief The parameter (width) of the type @p ba_type whose tree is
+ * @p type_tree: nullopt when the owner has no parameterized family or the
+ * type is its bare family.
+ */
+template <typename Node>
+std::optional<unsigned short> pack_type_width(size_t ba_type, tref type_tree) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<unsigned short> {
+			if constexpr (ba_has_type_tree_for<Node, BA>)
+				return ba_descriptor<BA, Node>::type_param(type_tree);
+			return std::nullopt;
+		});
+}
+
+/**
+ * @brief The type id of the member of width @p width of the family of
+ * @p ba_type; nullopt when the owner has no parameterized family.
+ */
+template <typename Node>
+std::optional<size_t> pack_type_with_width(size_t ba_type, unsigned short width) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<size_t> {
+			if constexpr (ba_has_type_tree_for<Node, BA>)
+				return ba_descriptor<BA, Node>::type_id_for(width);
+			return std::nullopt;
+		});
+}
+
+/**
+ * @brief The largest width the owner of @p ba_type allows a term under
+ * `overflow off` (ba_has_max_width), 0xffff when it sets none.
+ */
+template <typename Node>
+size_t pack_type_max_width(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<size_t> {
+			if constexpr (ba_has_max_width<Node, BA>)
+				return ba_descriptor<BA, Node>::max_width();
+			return std::nullopt;
+		}).value_or(0xffff);
 }
 
 /**

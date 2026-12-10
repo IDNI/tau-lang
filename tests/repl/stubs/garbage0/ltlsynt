@@ -1,5 +1,6 @@
 #!/bin/sh
 # Test stub standing in for Spot's ltlsynt: exit 0 with output that is not a
-# verdict line (SY-R4). Must be UNKNOWN, never UNREALIZABLE.
+# verdict line. Must be UNKNOWN, never UNREALIZABLE
+# (test_repl-ctl_star_cmd.cmake, ltl_cmd-garbage_output_is_unknown).
 echo "this is not a verdict"
 exit 0

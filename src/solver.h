@@ -26,14 +26,21 @@ namespace idni::tau_lang {
 /// `find_minimal_solution`, whose Boole expansion is exponential in the
 /// variables (GitHub #121). `var = constant` conjuncts
 /// are read off before the count. Default 8; SIZE_MAX = unlimited (0
-/// through the setter and the option); set via `api::set_lgrs_max_vars`,
-/// `--lgrs-max-vars` or the REPL option `lgrsmaxvars`.
+/// through the setter and the option); set via `api::set_lgrs_max_vars` or
+/// the option `lgrs-max-vars` (`--lgrs-max-vars`, `set lgrs-max-vars`,
+/// `TAU_LGRS_MAX_VARS`).
 inline size_t lgrs_max_vars = 8;
 
 /// How many times a solver call gave up on a value because building it
 /// passed `max_constant_size`; `solve` reads it to tell that apart from a
 /// system without solutions.
 inline size_t constant_size_hits = 0;
+
+/// How many times the atomless solver built a value that failed its own
+/// check against the inequalities it was built for. None of them was
+/// identically 0, so a solution exists: `solve` reads the count to answer
+/// unknown, never unsat.
+inline size_t unbuilt_value_hits = 0;
 
 /**
  * @brief The free variables of @p fm whose type is a point type: a type whose
@@ -101,12 +108,16 @@ result<std::optional<solution<node>>> solve_minterm_system(
  *
  * Over an atomless type it delegates to solve_inequality_system_atomless;
  * otherwise it tries every choice of one non-zero minterm per inequality
- * with solve_minterm_system, which is exponential in the variables.
+ * with solve_minterm_system, which is exponential in the variables. Both
+ * read a row alike: `l != r` as `l + r != 0`, T as no constraint, F as one
+ * no value meets.
  * @tparam node Tree node type.
- * @param system The inequality system to solve.
+ * @param system The inequality system to solve; an atom may be `l != r`, T
+ * or F.
  * @param options The solver options; `type_id` selects the algebra.
- * @return A solution (empty for an empty system); nullopt when no choice
- * of minterms is solved; an error from a BA splitter.
+ * @return A solution (empty for an empty system); nullopt when some
+ * inequality is identically zero or no choice of minterms is solved; an
+ * error when a row is not a disequality, or from a BA splitter.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_inequality_system(
@@ -124,11 +135,13 @@ result<std::optional<solution<node>>> solve_inequality_system(
  * `max_constant_size` gives up on it and counts it in `constant_size_hits`.
  *
  * @tparam node Tree node type.
- * @param system The inequality system to solve; an atom may be `l != r`.
+ * @param system The inequality system to solve; an atom may be `l != r`, T
+ * or F.
  * @param options The solver options.
  * @return A solution (empty for an empty system); nullopt when some
  * inequality is identically zero, when no witness could be built, or when a
- * value was given up for its size; an error from a BA splitter.
+ * value was given up for its size; an error when a row is not a
+ * disequality, or from a BA splitter.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_inequality_system_atomless(
@@ -158,8 +171,13 @@ result<std::optional<solution<node>>> solve_system(
  * For a non-ABA omega-categorical type, whose variables are points, the
  * owning BA's point solver (`omcat_solve_inequality_system`) answers the
  * whole system, and its model is checked against every atom before it is
- * returned. Equalities are squeezed into one. Ordering atoms are left out
- * of the system and checked against its solution afterwards.
+ * returned. Otherwise an atom is solved as written: for a type without
+ * arithmetic, `l = r` and `l != r` are brought to `l + r = 0` and
+ * `l + r != 0` first. Equalities are squeezed into one. Ordering atoms are
+ * left out of the system and checked against its solution afterwards; when
+ * that solution fails one, the system is solved again once for each
+ * variable of the ordering atoms the solution assigns, kept off the value it
+ * gave, and the first solution that meets every ordering atom is taken.
  * @tparam node Tree node type.
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
@@ -218,19 +236,24 @@ tref var, tref term);
  * off the single-variable assignments of each and partitioning its atoms
  * by type. In general mode the first clause with a solution answers; in
  * minimum and maximum mode every clause is solved and the answer is one no
- * other clause's solution lies strictly below (above). A pure-equality
- * bitvector clause gets a ground zero of each equation (the least one in
- * `solver_mode::minimum`), so every value is a constant a caller can commit
- * as a model; `lgrs` returns the reproductive solution instead. Reads
+ * other clause's extreme lies strictly below (above), then the answer is
+ * checked against the whole formula: while it has a solution strictly
+ * beyond the answer, in the order of each variable's type, the answer
+ * moves to the extreme of those. In general mode a pure-equality bitvector
+ * clause gets a ground zero of each equation, so every value is a constant
+ * a caller can commit as a model (min and max of a bitvector go to its
+ * theory solver); `lgrs` returns the reproductive solution instead. Reads
  * `lgrs_max_vars` and `max_constant_size`, and `constant_size_hits` to tell
- * a value given up for its size from unsatisfiability.
+ * a value given up for its size from unsatisfiability, `unbuilt_value_hits`
+ * a value that failed its own check.
  * @tparam node Tree node type.
  * @param form The tau form to solve; `always`/`sometimes` wrappers of an
  * atom are accepted, the full-LTL operators are not.
  * @param options The solver options; `type_id` is set per partition.
  * @return The solution. Errors: `code::unsat` when no clause has a
- * solution; `code::solver_error` when a value was given up for its size or
- * a point solver cannot decide; `code::unsupported_operation` for a
+ * solution; `code::solver_error` when a value was given up for its size
+ * or a point solver cannot decide; `code::internal_error` when a value
+ * built failed its own check (no `code::unsat` then); `code::unsupported_operation` for a
  * full-LTL operator or a clause the solver cannot handle;
  * `code::invalid_argument` for a null @p form; `code::internal_error` when
  * normalization fails.
