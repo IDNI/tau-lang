@@ -57,6 +57,11 @@ endif()
 # A cached nanobind_DIR wins over PATHS, so a reconfigure with another
 # interpreter would keep the nanobind of the former one.
 set(nanobind_DIR "${nanobind_ROOT}" CACHE PATH "nanobind of Python_EXECUTABLE" FORCE)
+# nanobind keeps a cached module suffix unless the SOABI of FindPython has
+# three parts, which a Windows one (cp314-win_amd64) has not, so a reconfigure
+# with another interpreter would name the module for the former one.
+unset(NB_SUFFIX CACHE)
+unset(NB_SUFFIX_S CACHE)
 find_package(nanobind CONFIG REQUIRED NO_DEFAULT_PATH
 	PATHS "${nanobind_ROOT}" NO_CMAKE_FIND_ROOT_PATH)
 
