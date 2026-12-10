@@ -50,8 +50,7 @@ template <typename node_t>
 bool owner_casts(size_t ba_type) {
 	return pack_owner_apply<node_t>(ba_type, []<typename BA>()
 		-> std::optional<bool> {
-			return requires(tref s, size_t t) {
-				ba_term_hooks<BA, node_t>::term_cast(s, t); };
+			return ba_has_term_cast_hook<node_t, BA>;
 		}).value_or(false);
 }
 
