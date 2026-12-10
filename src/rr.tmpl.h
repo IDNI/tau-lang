@@ -18,21 +18,25 @@ template<NodeType node>
 rr<node>::rr(){}
 
 // Content-based weak ordering of two optional tree handles, comparing
-// the trees themselves, never the handle addresses. Convention: nullptr
-// orders first — an empty handle is less than any non-empty one, and two
-// empty handles are equivalent. rr::operator<=> relies on this so rrs
-// with unset main or rule slots compare without dereferencing them.
+// the trees themselves, never the handle addresses. Convention: a missing
+// tree orders first -- a null handle, or one that holds a null tref
+// (htree::null()), is less than any handle of a tree, and two such
+// handles are equivalent, as rr_hash hashes them alike. rr::operator<=>
+// relies on this so rrs with unset main or rule slots compare without
+// dereferencing them.
 template <NodeType node>
 std::weak_ordering compare_trees(const htref& a, const htref& b) {
-	if (a && b) {
-		const auto& a_tree = tree<node>::get(a->get());
-		const auto& b_tree = tree<node>::get(b->get());
+	const tref ta = a ? a->get() : nullptr;
+	const tref tb = b ? b->get() : nullptr;
+	if (ta && tb) {
+		const auto& a_tree = tree<node>::get(ta);
+		const auto& b_tree = tree<node>::get(tb);
 		if (a_tree < b_tree) return std::weak_ordering::less;
 		if (b_tree < a_tree) return std::weak_ordering::greater;
 		return std::weak_ordering::equivalent;
-	} else if (a) {
+	} else if (ta) {
 		return std::weak_ordering::greater;
-	} else if (b)
+	} else if (tb)
 		return std::weak_ordering::less;
 	return std::weak_ordering::equivalent;
 }

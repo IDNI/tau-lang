@@ -63,7 +63,7 @@ add_repl_test(get_cmd-max_cover_products_zero_is_unlimited
 	"set max-cover-products 0. get max-cover-products"
 	"max-cover-products: *0")
 
-# specsizewarn set-then-disable round trip (0 prints as `off`).
+# spec-size-warn set, then turned off with 0, reads back 0.
 add_repl_test(get_cmd-spec_size_warn_off_roundtrip
 	"set spec-size-warn 4096. set spec-size-warn 0. get spec-size-warn"
 	"spec-size-warn: *0")

@@ -19,7 +19,11 @@ SAT = [
 ]
 # (formula, realizable over infinite traces, over finite traces)
 REALIZABLE = [
-	("G(o1[t]:bv[1] = i1[t+1]:bv[1])", False, True),
+	# A plain read is strong: past the end of a finite trace it is false, so
+	# the system cannot end the trace before it must predict i1.
+	("G(o1[t]:bv[1] = i1[t+1]:bv[1])", False, False),
+	# The starred read is weak: true past the end, so ending the trace wins.
+	("G(o1[t]:bv[1] = i1[t+1*]:bv[1])", False, True),
 	("G(i1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 1))", True, True),
 	("G(F(i1[t]:bv[1] = 1))", False, False),
 ]
