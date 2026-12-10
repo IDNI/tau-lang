@@ -705,12 +705,14 @@ add_multiline_repl_test(sat_cmd-every_value_proof_ignores_a_session_stream
 	"%[0-9]+: F[\r\n]|depends on the value of an uninterpreted constant"
 	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0 && <:c>:sbf = 1\\nq\\n"
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
-# ... and leaves the session's declaration as it was: the declared output
-# is still an output after the proof (right T; F if the proof's input had
-# taken its place). The query before is T or the refusal; the pattern reads
-# the answer that follows the last command.
+# A session cannot declare a stream of the proof's names (`w_` is
+# reserved), and a verdict refuses one as run does
+# (test_repl-refuses_like_run.cmake), so no command after the proof reads
+# one: the realizable command is refused by the name and gives no F. The
+# query before is T or the refusal; the pattern reads what follows the
+# last command.
 add_multiline_repl_test(sat_cmd-every_value_proof_keeps_the_session_stream
-	"realizable G[(]w_ps0_p_c[[]t[]]:sbf = 0[)][^%]*%[0-9]+: T[\r\n]"
+	"realizable G[(]w_ps0_p_c[[]t[]]:sbf = 0[)][^%]*Stream name uses a reserved internal prefix [(]name=w_ps0_p_c[)]"
 	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0\\nrealizable G(w_ps0_p_c[t]:sbf = 0)\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
 # A run's input is read as what it denotes: this value is F for every value
