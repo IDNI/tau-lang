@@ -1483,7 +1483,7 @@ result<tref> api<node>::normalize_term(tref term) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
 		LOG_TRACE << "normalize_term/term: " << LOG_FM(term);
-		TAU_TRY(term, simplify(term));
+		TAU_TRY(term, simplify(join_registered_definitions<node>(term)));
 		LOG_DEBUG << "Term after type inference and simplification: "
 			<< LOG_FM(term);
 		TAU_TRY(auto nso_rr, get_nso_rr(term));
@@ -2839,9 +2839,10 @@ result<tref> refuse_undecided_calls_with_defs(tref fm) {
 	return r.with_value(given);
 }
 
-// @p fm, a formula or a spec root, as a spec root whose definitions also
-// hold the registered definitions its calls use, and those their bodies
-// call; @p fm itself when it calls none. A registered head is untyped
+// @p fm, a formula, a term or a spec root whose main is a formula, as a
+// spec root whose definitions also hold the registered definitions its
+// calls use, and those their bodies call; @p fm itself when it calls none
+// or is a spec root whose main is a term. A registered head is untyped
 // (get_definition), and a call that inference types no longer matches it:
 // joined, the two are typed together, as a spec types its own definitions
 // and the REPL its session definitions. A head the spec defines itself
@@ -2856,7 +2857,8 @@ tref join_registered_definitions(tref fm) {
 	if (registered.empty()) return fm;
 	const bool spec = tau::get(fm).is(tau::spec);
 	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
-	if (!main || !tau::get(main).is(tau::wff)) return fm;
+	if (!main || !(tau::get(main).is(tau::wff)
+		|| tau::get(main).is(tau::bf))) return fm;
 	trefs defs;
 	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
 	// an offset-free call of an indexed family is its fixpoint call
@@ -2917,7 +2919,7 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 			// place: the normalizer eliminates the quantifiers before
 			// it expands the registered definitions.
 			TAU_TRY(tref checked, refuse_undecided_calls_with_defs<node>(e));
-			// a formula comes back a formula, its calls applied
+			// a formula or a term comes back as such, its calls applied
 			if (joined != expr && !tau::get(expr).is(tau::spec)) {
 				TAU_TRY(checked, apply_defs(subtree_set<node>{}, checked));
 			}

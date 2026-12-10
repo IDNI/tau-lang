@@ -1468,9 +1468,9 @@ struct api {
 	static result<tref> pin_main(tref expr, bool negate = false);
 	/// simplify_as_written(), pin_main() and the construction hooks. The
 	/// registered definitions (get_definition) that @p expr calls are typed
-	/// with it: a formula comes back with them applied, a spec root with
-	/// them among its own definitions, which it keeps for a head it
-	/// defines itself.
+	/// with it: a formula or a term comes back with them applied, a spec
+	/// root whose main is a formula with them among its own definitions,
+	/// which it keeps for a head it defines itself.
 	static result<tref> simplify_keeping_warm_ups(tref expr,
 		bool negate = false);
 
