@@ -29,10 +29,12 @@ using tau    = tree<node_t>;
 using tau_api = api<node_t>;
 
 std::mutex g_mtx;
-std::string g_last_error;
-std::string g_step_result;
-std::string g_output_vars_result;
-std::string g_input_vars_result;
+// Per thread: the lock ends when an entry point returns, before the caller
+// has copied the string it returned (ctypes runs other threads meanwhile).
+thread_local std::string g_last_error;
+thread_local std::string g_step_result;
+thread_local std::string g_output_vars_result;
+thread_local std::string g_input_vars_result;
 
 bool g_logging_disabled = false;
 void disable_logging_once() {
@@ -56,9 +58,19 @@ void init_once() {
 	g_init_error = "init: " + oss.str();
 }
 
-// The lock of an entry point, with the engine initialized.
+// The engine's options, one repository for every thread: idni::options() is
+// the calling thread's own, and tau_init declares the options into the one
+// current on its thread.
+idni::options_repository& engine_options() {
+	static idni::options_repository repo;
+	return repo;
+}
+
+// The lock of an entry point, with the engine's options current on the
+// calling thread and the engine initialized.
 struct engine_lock {
 	std::lock_guard<std::mutex> lg{ g_mtx };
+	idni::options_scope options{ engine_options() };
 	engine_lock() {
 		disable_logging_once();
 		init_once();
@@ -278,6 +290,13 @@ interpreter<node_t>* find_interpreter(int64_t handle) {
 	return nullptr;
 }
 
+// Sets the last error to the parse error of @p formula, with its hint.
+void set_parse_error(const char* formula) {
+	g_last_error = "parse error";
+	auto hint = classify_parse_error<node_t>(formula);
+	if (!hint.empty()) g_last_error += ": " + hint;
+}
+
 // The realizability verdict of the spec, as the nanobind module and the
 // string api give it; nullopt when it has none, with the reason in
 // g_last_error and @p parse_failed set when the spec does not parse.
@@ -288,11 +307,8 @@ std::optional<bool> realizable_verdict(const char* formula,
 	if (r.has_value()) return r.value();
 	parse_failed = report_has_code(r.report(),
 		idni::tau_lang::code::parse_error);
-	if (parse_failed) {
-		g_last_error = "parse error";
-		auto hint = classify_parse_error<node_t>(formula);
-		if (!hint.empty()) g_last_error += ": " + hint;
-	} else set_internal_error(r);
+	if (parse_failed) set_parse_error(formula);
+	else set_internal_error(r);
 	return std::nullopt;
 }
 
@@ -317,7 +333,6 @@ extern "C" int tau_lang_decide(const char* formula) {
 }
 
 extern "C" const char* tau_lang_last_error(void) {
-	std::lock_guard<std::mutex> lg(g_mtx);
 	return g_last_error.c_str();
 }
 
@@ -331,24 +346,22 @@ extern "C" int64_t tau_lang_synthesize(const char* formula) {
 			g_last_error = "null formula pointer";
 			return TAU_LTL_SYNTH_INTERNAL_ERR;
 		}
-		// 1. Parse and check realizability
-		bool parse_failed = false;
-		auto real = realizable_verdict(formula, parse_failed);
-		if (!real) return parse_failed ? TAU_LTL_SYNTH_PARSE_ERROR
-			: TAU_LTL_SYNTH_INTERNAL_ERR;
-		if (!*real) {
-			g_last_error = "formula is unrealizable";
-			return TAU_LTL_SYNTH_UNREALIZABLE;
-		}
-
-		// 2. Create an interpreter (Mealy machine) via the high-level API
+		// get_interpreter decides realizability itself: it refuses an
+		// unrealizable spec with code::unsat.
 		auto interp_opt = tau_api::get_interpreter(std::string(formula));
 		if (!interp_opt.has_value()) {
+			const auto& rep = interp_opt.report();
+			if (report_has_code(rep, idni::tau_lang::code::parse_error)) {
+				set_parse_error(formula);
+				return TAU_LTL_SYNTH_PARSE_ERROR;
+			}
+			if (report_has_code(rep, idni::tau_lang::code::unsat)) {
+				g_last_error = "formula is unrealizable";
+				return TAU_LTL_SYNTH_UNREALIZABLE;
+			}
 			set_internal_error(interp_opt);
 			return TAU_LTL_SYNTH_INTERNAL_ERR;
 		}
-
-		// 3. Store in the global map
 		int64_t handle = g_next_handle.fetch_add(1);
 		g_interpreters[handle] = std::make_unique<interpreter<node_t>>(
 			std::move(interp_opt.value()));
@@ -467,10 +480,10 @@ const tau_api::count_limit* find_limit(const char* name) {
 	return nullptr;
 }
 
-std::string g_names_result;
-std::string g_algorithm_result;
-std::string g_option_result;
-std::string g_option_names_result;
+thread_local std::string g_names_result;
+thread_local std::string g_algorithm_result;
+thread_local std::string g_option_result;
+thread_local std::string g_option_names_result;
 
 // Sets the last error to the report of the failed @p r.
 template <typename Result>

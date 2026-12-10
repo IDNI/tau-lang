@@ -92,20 +92,21 @@ add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 
 # An sbf stream read only against constants takes the classes of the
 # comparisons as codes: o1 meets its goal below X at step 0, and o2 is Y
-# after each step whose i1 was X.
+# after each step whose i1 was X. Any nonzero value below X is right for
+# o1 (`X Y'`, or `X x1'` with the splitter's fresh variable).
 add_data_game_run_test(class_codes_run
 	"run 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
-	"o1\\[0\\] := X Y'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
+	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
 # the same moves without a Mealy view, decoded from the classes
 add_data_game_run_test(class_codes_without_mealy_view
 	"set ltl-mealy-max-states 0\\nrun 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
-	"o1\\[0\\] := X Y'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
+	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
 # a Mealy view past the edge cap is dropped, and the moves are played directly
 add_data_game_run_test(mealy_edge_cap_plays_moves_directly
 	"set ltl-mealy-max-edges 1\\nrun 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
-	"o1\\[0\\] := X Y'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
+	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
 
 # A dense order with two inputs read at one step: o1 is placed between them.
@@ -137,12 +138,14 @@ add_data_game_run_test(revision_starts_from_value_codes
 	"o1\\[3\\] := 2\n.*Updated specification[^\n]*\n.*o1\\[4\\] := 1\n.*o1\\[5\\] := 2\n.*o1\\[6\\] := 1"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
-# values played, and o2 stays below the last i1. Over atoms: with a subformula
-# per proposition the abstraction decides the spec, and a safety run restarts
-# at a revision instead of playing on from the values played.
+# values played, and o2 stays below the last i1 (at step 3 the value the
+# splitter gives, with its fresh atom x1, in its canonical text). Over
+# atoms: with a subformula per proposition the abstraction decides the spec,
+# and a safety run restarts at a revision instead of playing on from the
+# values played.
 add_data_game_run_test(revision_starts_from_formula_regions
 	"run 7 steps (always (u[t] = i2[t] && (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
-	"Updated specification[^\n]*\n.*o2\\[3\\] := X Y Z \\| X Y' Z'\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
+	"Updated specification[^\n]*\n.*o2\\[3\\] := X Y x1 \\| X Y' Z'\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
 	"does not keep|is not won from|no strategy|unsat"
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
 # the same over class codes: o2 stays nonzero, and Y after an i1 of X
@@ -150,6 +153,30 @@ add_data_game_run_test(revision_starts_from_class_codes
 	"run 7 steps (always u[t] = i2[t] && (i1[t-1]:sbf = {X}:sbf -> o2[t]:sbf = {Y}:sbf)) && (sometimes o1[t]:sbf < {X}:sbf && o1[t]:sbf != 0).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways (o2[t]:sbf != 0).\\nF.\\nF.\\nF.\\nq\\n"
 	"Updated specification[^\n]*\n.*o2\\[3\\] := Y\n.*o2\\[4\\] := Y"
 	"does not keep|is not won from|o2\\[[3-6]\\] := 0|no strategy|unsat")
+
+# The revision of a safety run reads the always part and the goals of an
+# update clause from its conjuncts: an operator nested in another stays in
+# that operator's body, and the revised specification, which nests one, is
+# played by the data game. The update goes to the data game before the
+# clause loop, which has no continuation for it: neither refusal of that
+# loop is printed. G (o3 = 1 -> F (o1 = 0)) holds with o3 = 0, so the
+# running o1 = 1 stays.
+set(DG_CLAUSE_LOOP_REFUSALS "nested in an always or sometimes clause cannot be executed|no alternative of the specification part has an executable continuation")
+add_data_game_run_test(revision_keeps_the_spec_beside_a_nested_goal
+	"run 5 steps u[t] = i1[t] && o1[t]:bv[1] = 1.\\nG (o3[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 0)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification[^\n]*\n.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
+	"o1\\[[1-4]\\] := 0|no update was performed|No solution found|UNKNOWN|${DG_CLAUSE_LOOP_REFUSALS}")
+# the F below the implication is no goal of the revised specification
+add_data_game_run_test(revision_adds_no_nested_goal
+	"run 3 steps u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1].\\nG (i2[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)).\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
+	"Updated specification[^\n]*i2\\[t\\]"
+	"Updated specification[^\n]*\\) && F o1\\[t\\]:bv\\[1\\] = 1[\r\n]|no update was performed|${DG_CLAUSE_LOOP_REFUSALS}")
+# F G (o1 = 1) has no always part: o2 = o1 and o1[2] = 0 stay, and o1 is 1
+# for ever after some step
+add_data_game_run_test(revision_keeps_the_spec_beside_an_eventual_always
+	"run 5 steps u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1] && o1[2]:bv[1] = 0.\\nF G (o1[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification[^\n]*\n.*(o1\\[2\\] := 0[\r\n].*o2\\[2\\] := 0|o2\\[2\\] := 0[\r\n].*o1\\[2\\] := 0).*o2\\[4\\] :="
+	"o1\\[2\\] := 1|no update was performed|No solution found|UNKNOWN|${DG_CLAUSE_LOOP_REFUSALS}")
 
 # A state may hold how the last values compare and not the values themselves,
 # so an input a later move reads one step back is read at its own step.
@@ -173,14 +200,38 @@ add_repl_test(ltl_data_game-complementary_atoms_meet_the_goal
 
 # A game the data game cannot read leaves it undecided, and the abstraction
 # decides: an acceptance that is no parity condition, a state with two
-# colours, a start state the system owns, an environment label over an
-# output, a label over a prop outside the AP table, and one that does not
-# parse (tests/repl/stubs/odd_ltlsynt).
+# colours of which the condition has one, a start state the system owns, an
+# environment label over an output, a label over a prop outside the AP
+# table, and one that does not parse (tests/repl/stubs/odd_ltlsynt).
 if(NOT WIN32)
-	foreach(_game streett multi env_start foreign ap_index bad_label)
+	foreach(_game no_parity multi env_start foreign ap_index bad_label)
 		add_raw_repl_test(ltl_data_game-unreadable_game_${_game}
 			"TAU_STUB_LTLSYNT=${_game} TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
 			"\\[ltl_aba\\] REALIZABLE\n.*: T"
 			FAIL_REGEX "REALIZABLE \\(data game\\)|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	endforeach()
+	# A construction that gives no game leaves the data game to the next
+	# one, and its error stays as a warning: acd fails here, and the game
+	# of sd decides. In the second case sd names the parity condition of
+	# G F p0 Streett 1.
+	add_raw_repl_test(ltl_data_game-failed_construction_asks_the_next
+		"TAU_STUB_LTLSYNT=acd_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+		"REALIZABLE \\(data game\\)\n.*produced no game.*: T"
+		FAIL_REGEX "UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
+	add_raw_repl_test(ltl_data_game-failed_construction_streett_game_decides
+		"TAU_STUB_LTLSYNT=acd_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:bv[2] > i1[t]:bv[2]))\""
+		"UNREALIZABLE \\(data game\\)\n.*produced no game.*: F"
+		FAIL_REGEX "UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
+	# When no construction gives a game, the error of each is told.
+	add_raw_repl_test(ltl_data_game-every_failed_construction_is_told
+		"TAU_STUB_LTLSYNT=game_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+		"\\[ltl_aba\\] REALIZABLE\n.*produced no game.*produced no game.*: T"
+		FAIL_REGEX "REALIZABLE \\(data game\\)|UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
 endif()
+
+# An output that keeps moving towards a bound takes the simplest rational of
+# the gap left. With midpoints its denominator doubled at every step.
+add_repl_test(ltl_data_game-qlt_run_towards_a_bound_keeps_going
+	"run 200 steps G (F ((o1[t]:qlt != o1[t-1]:qlt) && (o1[t]:qlt < {5}:qlt)))"
+	"o1\\[199\\] := "
+	FAIL_REGEX "no outputs in its move" REQUIRES ltlsynt TIMEOUT 120)

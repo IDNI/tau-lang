@@ -4,7 +4,9 @@
 // past its capacity, and leave the table, its memos and its handle table
 // describing exactly what they did before, so work that fits stays correct
 // once the flag is lowered. A dedicated 16-entry table (idW = 4) is filled
-// for real here; it is separate from the default hbdd<Bool> one.
+// for real here; it is separate from the default hbdd<Bool> one. A
+// collection after a full table frees what no handle holds, and the
+// questions asked then get the answers of a table that never filled.
 
 #include "test_init.h"
 #include "backends/bdds/bdd_handle.h"
@@ -52,6 +54,45 @@ hbdd<Bool, small> small_equal_pairs(uint_t n) {
 struct flag_guard {
 	~flag_guard() { bdd_node_table_exhausted = false; }
 };
+
+// Two engines for the collection: one fills its table and is collected,
+// the other never fills, and both are asked the same questions.
+constexpr auto filled = bdd_options::create(7, 12);
+constexpr auto fresh = bdd_options::create(8, 12);
+
+using clauses = std::set<std::pair<Bool, std::vector<int_t>>>;
+
+// The clauses of eight functions over variables 1..8, and five verdicts.
+// A bdd's clauses do not depend on the ids its nodes got.
+template <bdd_options O>
+std::pair<std::vector<clauses>, std::vector<bool>> answers() {
+	using h = bdd_handle<Bool, O>;
+	auto x = [](uint_t v) { return h::bit(true, v); };
+	const auto f = (x(1) & ~x(4)) | (x(2) & x(7) & ~x(3))
+		| (x(3) ^ x(8)) | (x(5) & x(6) & ~x(1));
+	const auto p = x(1) ^ x(2) ^ x(3) ^ x(4);
+	std::vector<clauses> c;
+	for (const auto& q : { f, p, f & ~p, f->ex(2), f->all(3), f->sub0(5),
+		p->compose({ { 4, x(8) } }), f->splitter(splitter_type::upper) })
+		c.push_back(q->dnf());
+	std::vector<bool> v{ (f & ~f) == h::hfalse, (f | ~f) == h::htrue,
+		(p ^ (x(4) ^ x(3) ^ x(2) ^ x(1))) == h::hfalse,
+		(f & p) == (p & f), f->ex(1)->all(2) == f->all(2)->ex(1) };
+	return { c, v };
+}
+
+// Grouped equal pairs over variables past 20, until the table is full.
+template <bdd_options O>
+void fill_table() {
+	using h = bdd_handle<Bool, O>;
+	for (uint_t n = 1; n <= 12 && !bdd_node_table_exhausted; ++n) {
+		hbdd<Bool, O> f = h::htrue;
+		for (uint_t i = 1; i <= n; ++i) {
+			auto x = h::bit(true, 20 + i), y = h::bit(true, 20 + n + i);
+			f = f & ((x & y) | (~x & ~y));
+		}
+	}
+}
 
 } // namespace
 
@@ -146,6 +187,35 @@ TEST_CASE("a node the full table cannot hold gets the interned zero") {
 	CHECK(bdd_node_table_exhausted);
 	CHECK(h.get() == sh::hfalse.get());
 	CHECK(h == sh::hfalse);
+}
+
+TEST_CASE("after a collection the answers are those of a table that never filled") {
+	flag_guard g;
+	bdd_init<Bool, fresh>();
+	bdd_init<Bool, filled>();
+	using fh = bdd_handle<Bool, filled>;
+	using fe = bdd<Bool, filled>;
+	const auto expected = answers<fresh>();
+	// held across the collections: its nodes must stay as they are
+	const auto held = fh::bit(true, 1) ^ fh::bit(true, 2) ^ fh::bit(true, 3);
+	const clauses held_clauses = held->dnf();
+	for (int pass = 0; pass != 2; ++pass) {
+		CAPTURE(pass);
+		fill_table<filled>();
+		REQUIRE(bdd_node_table_exhausted);
+		CHECK(fe::V.size() == size_t{ 1 } << filled.idW);
+		CHECK(fe::free_ids.empty());
+		bdd_node_table_exhausted = false;
+		collect_bdd_tables();
+		// what is left: the constants and the nodes of held
+		CHECK(fe::V.size() - fe::free_ids.size() <= 4);
+		CHECK(fe::and_memo.empty());
+		CHECK(held->dnf() == held_clauses);
+		CHECK((fh::bit(true, 1) ^ fh::bit(true, 2) ^ fh::bit(true, 3))
+			== held);
+		CHECK(answers<filled>() == expected);
+		CHECK_FALSE(bdd_node_table_exhausted);
+	}
 }
 
 } // TEST_SUITE

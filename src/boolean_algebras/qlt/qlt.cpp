@@ -7,16 +7,33 @@
 
 namespace idni::tau_lang {
 
-using exact_rational::int128;
+const char* const qlt_not_a_point_message = "A qlt constant holds one "
+	"rational. Use qint for sets of [a,b) intervals, or compare the point "
+	"with the endpoints.";
+
+// The refusal of top, bot and bottom, and of a set with one of them as an
+// end. They name the greatest and the least element of a Boolean algebra; a
+// qlt value is a point of a dense order, which has neither. Nothing here may
+// advise a form that is refused itself: `{top}:qlt`, or a comparison with
+// top.
+static const char* const qlt_no_top_message = "A qlt constant holds one "
+	"rational. The type qlt is not a Boolean algebra, so it has no top and "
+	"no bottom. Use qint for sets of rationals, where top is all of them and "
+	"bot is none.";
+
+// The refusal of a set with an infinite end or part: a comparison with an
+// infinity is refused too (`{inf}:qlt`), so it is not advised.
+static const char* const qlt_no_infinity_message = "A qlt constant holds one "
+	"rational, and an infinity is none. Use qint for sets of rationals, rays "
+	"among them.";
 
 // --- qlt_rational ---
 
 void qlt_rational::normalise() {
 	if (is_sym()) return; // symbolic: no reduction
-	int128 num = p, den = q;
-	if (den < 0) num = -num, den = -den;
-	int128 g = exact_rational::gcd(num, den);
-	p = (long long) (num / g), q = (long long) (den / g);
+	if (q.sign() < 0) p = -p, q = -q;
+	// gcd is 0 only for 0/0, which is not a rational
+	if (big_int g = gcd(p, q); g > 1) p /= g, q /= g;
 }
 
 bool qlt_rational::operator==(const qlt_rational& o) const {
@@ -36,35 +53,132 @@ bool qlt_rational::operator<(const qlt_rational& o) const {
 	if (neg_inf) return !o.neg_inf;
 	if (o.pos_inf) return !pos_inf;
 	if (pos_inf || o.neg_inf) return false;
-	// Cross-multiplication overflows long long for parse-reachable
-	// magnitudes (~9.2e18); widen to __int128.
-	return (int128) p * o.q < (int128) o.p * q;
+	// q and o.q are positive
+	if (q == o.q) return p < o.p;
+	return p * o.q < o.p * q;
 }
 
-// num/den as a qlt_rational; nullopt when it does not fit.
-static std::optional<qlt_rational> qlt_from_wide(int128 num, int128 den) {
-	auto f = exact_rational::reduce(num, den);
-	if (!f) return std::nullopt;
-	return qlt_rational(f->p, f->q);
+qlt_rational qlt_rational::midpoint(const qlt_rational& o) const {
+	return qlt_rational(p * o.q + o.p * q, 2 * q * o.q);
 }
 
-std::optional<qlt_rational> qlt_rational::midpoint(const qlt_rational& o) const {
-	// The unreduced cross products overflow long long for large operands.
-	return qlt_from_wide((int128) p * o.q + (int128) o.p * q,
-		(int128) 2 * q * o.q);
+// The greatest integer not above p/q, q > 0.
+static big_int qlt_floor_div(const big_int& p, const big_int& q) {
+	big_int f = p / q;
+	if (p.sign() < 0 && !(p % q).is_zero()) f -= 1;
+	return f;
 }
 
-std::optional<qlt_rational> qlt_rational::add(const qlt_rational& o) const {
-	return qlt_from_wide((int128) p * o.q + (int128) o.p * q,
-		(int128) q * o.q);
+std::optional<qlt_rational> qlt_rational::simplest_between(
+	const qlt_rational& o) const
+{
+	if (!is_finite() || !o.is_finite() || !(*this < o)) return std::nullopt;
+	// lo = lp/lq < hi = hp/hq, denominators positive. Each round either
+	// finds an integer strictly inside, or writes the gap as f + 1/y with
+	// y strictly between 1/(hi - f) and 1/(lo - f) and goes on with y: the
+	// partial quotients of the continued fraction, as in Euclid's
+	// algorithm, kept unreduced until the end.
+	big_int lp = p, lq = q, hp = o.p, hq = o.q;
+	std::vector<big_int> parts;
+	big_int last;
+	for (bool top = true;; top = false) {
+		const big_int f = qlt_floor_div(lp, lq);
+		const big_int f1 = f + 1;
+		if (f1 * hq < hp) {
+			// integers lie strictly inside; at the top the one nearest
+			// to 0, inside a quotient (always positive) the least
+			if (top && f.sign() < 0) {
+				big_int t = qlt_floor_div(hp, hq);
+				if (t * hq == hp) t -= 1;
+				last = t.sign() < 0 ? t : big_int(0);
+			} else last = f1;
+			break;
+		}
+		parts.push_back(f);
+		const big_int lr = lp - f * lq; // lo - f = lr/lq in [0, 1)
+		const big_int hr = hp - f * hq; // hi - f = hr/hq in (0, 1]
+		if (lr.is_zero()) {
+			// y above hq/hr only: the least integer above it
+			last = qlt_floor_div(hq, hr) + 1;
+			break;
+		}
+		// y strictly between hq/hr and lq/lr
+		big_int nlp = hq, nlq = hr, nhp = lq, nhq = lr;
+		lp = std::move(nlp), lq = std::move(nlq);
+		hp = std::move(nhp), hq = std::move(nhq);
+	}
+	big_int P = std::move(last), Q = 1;
+	for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+		big_int np = *it * P + Q;
+		Q = std::move(P);
+		P = std::move(np);
+	}
+	return qlt_rational(std::move(P), std::move(Q));
+}
+
+qlt_rational qlt_rational::add(const qlt_rational& o) const {
+	if (q == o.q) return qlt_rational(p + o.p, q);
+	return qlt_rational(p * o.q + o.p * q, q * o.q);
 }
 
 std::string qlt_rational::to_string() const {
 	if (!sym.empty()) return sym;
 	if (pos_inf) return "+inf";
 	if (neg_inf) return "-inf";
-	if (q == 1) return std::to_string(p);
-	return std::to_string(p) + "/" + std::to_string(q);
+	if (q == 1) return p.to_string();
+	return p.to_string() + "/" + q.to_string();
+}
+
+// The largest exponent a decimal literal may carry (`1e10000`): its value
+// is exact, and a larger one would build numbers of more digits than any
+// specification needs.
+static constexpr long long qlt_max_exponent = 10000;
+
+// A decimal number with an optional sign, fraction and exponent, exactly:
+// "12", "+3", "-1.5", ".5", "5.", "2e-3", "1.25E+2"; nullopt for any other
+// text or an exponent beyond qlt_max_exponent.
+static std::optional<std::pair<big_int, big_int>> qlt_parse_decimal(
+	std::string_view t)
+{
+	size_t i = 0;
+	bool negative = false;
+	if (i < t.size() && (t[i] == '+' || t[i] == '-'))
+		negative = t[i++] == '-';
+	std::string digits;
+	long long scale = 0; // digits after the point
+	bool dot = false;
+	for (; i < t.size(); ++i) {
+		const char c = t[i];
+		if (c == '.') {
+			if (dot) return std::nullopt;
+			dot = true;
+		} else if (c >= '0' && c <= '9') {
+			digits.push_back(c);
+			if (dot) ++scale;
+		} else break;
+	}
+	if (digits.empty()) return std::nullopt;
+	long long exp = 0;
+	if (i < t.size() && (t[i] == 'e' || t[i] == 'E')) {
+		++i;
+		bool eneg = false;
+		if (i < t.size() && (t[i] == '+' || t[i] == '-'))
+			eneg = t[i++] == '-';
+		if (i == t.size()) return std::nullopt;
+		for (; i < t.size(); ++i) {
+			if (t[i] < '0' || t[i] > '9') return std::nullopt;
+			exp = exp * 10 + (t[i] - '0');
+			if (exp > qlt_max_exponent) return std::nullopt;
+		}
+		if (eneg) exp = -exp;
+	}
+	if (i != t.size()) return std::nullopt;
+	big_int num = *big_int::from_string(digits), den = 1;
+	if (negative) num = -num;
+	const long long shift = exp - scale;
+	if (shift > 0) num *= big_int::pow(10, (unsigned) shift);
+	else den = big_int::pow(10, (unsigned) -shift);
+	return std::make_pair(std::move(num), std::move(den));
 }
 
 bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
@@ -85,11 +199,74 @@ bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
 	if (auto sides = exact_rational::split_fraction(t);
 		sides && !sides->second.empty() && sides->second[0] == '-')
 		return false;
-	auto f = exact_rational::parse_number(t);
-	if (!f) return false;
-	out = qlt_rational(f->p, f->q);
+	// A decimal number, or a fraction a/b of two
+	auto sides = exact_rational::split_fraction(t);
+	auto a = qlt_parse_decimal(sides ? sides->first : std::string_view(t));
+	if (!a) return false;
+	if (!sides) {
+		out = qlt_rational(std::move(a->first), std::move(a->second));
+		return true;
+	}
+	auto b = qlt_parse_decimal(sides->second);
+	if (!b || b->first.is_zero()) return false;
+	out = qlt_rational(a->first * b->second, a->second * b->first);
 	return true;
 }
+
+std::optional<qlt_rational> qlt_rational_from_numeral(const std::string& text)
+{
+	qlt_rational r;
+	if (!qlt_rational::parse(text, r) || !r.is_finite()) return std::nullopt;
+	return r;
+}
+
+// The greatest integer not above r (r.q > 0).
+static qlt_rational qlt_floor_int(const qlt_rational& r) {
+	return qlt_rational(qlt_floor_div(r.p, r.q), 1);
+}
+
+std::optional<qlt_rational> qlt_pick_point(
+	const std::optional<qlt_rational>& lo,
+	const std::optional<qlt_rational>& hi,
+	const std::vector<qlt_rational>& used)
+{
+	// only numeric bounds: a named point or an infinity has no place.
+	// A named point in use is refused too: its value is not known, so no
+	// pick is known to differ from it (c may be 0).
+	if ((lo && !lo->is_finite()) || (hi && !hi->is_finite()))
+		return std::nullopt;
+	for (const auto& u : used) if (u.is_sym()) return std::nullopt;
+	auto is_used = [&](const qlt_rational& r) {
+		return std::find(used.begin(), used.end(), r) != used.end();
+	};
+	auto inside = [&](const qlt_rational& r) {
+		return (!lo || *lo < r) && (!hi || r < *hi);
+	};
+	qlt_rational c = lo
+		? qlt_floor_int(*lo).add(qlt_rational(1, 1))
+		: hi ? qlt_floor_int(*hi).add(qlt_rational(hi->q == 1 ? -1 : 0, 1))
+		: qlt_rational(0, 1);
+	const qlt_rational step(lo || !hi ? 1 : -1, 1);
+	for (size_t i = 0; i <= used.size() && inside(c); ++i, c = c.add(step))
+		if (!is_used(c)) return c;
+	// An unbounded side has a free integer among the first ones past it;
+	// bounded on both sides, take the simplest rational of the gap, and
+	// when it is in use the simplest of each part beside it, breadth
+	// first. Each value in use splits one gap, so at most 2 |used| + 1
+	// gaps are looked at.
+	if (!lo || !hi) return std::nullopt;
+	std::vector<std::pair<qlt_rational, qlt_rational>> gaps{ { *lo, *hi } };
+	for (size_t k = 0; k < gaps.size(); ++k) {
+		const auto [a, b] = gaps[k];
+		auto m = a.simplest_between(b);
+		if (!m) continue;
+		if (!is_used(*m)) return m;
+		gaps.push_back({ a, *m });
+		gaps.push_back({ *m, b });
+	}
+	return std::nullopt;
+}
+
 
 // --- semantic endpoint comparison ---
 
@@ -501,56 +678,44 @@ qlt qlt::normalise(std::vector<qlt_piece> ps) {
 
 // --- parsing helpers ---
 
-result<qlt> qlt_eval_interval(
-	const qlt_parser::tree::traverser& interval_node)
-{
-	result<qlt> r;
+// The words the grammar reads as a set and never as the name of a point:
+// `{top}:qlt` is refused, so no message may advise writing it.
+static bool qlt_reserved_word(const std::string& name) {
+	return name == "top" || name == "bot" || name == "bottom";
+}
+
+// Whether the parse node @p x holds top, bot or bottom: the keyword of a
+// qlt_top or qlt_bot node, or a singleton or an end spelled so. The nodes
+// say it, not the text: a keyword keeps no terminals (the grammar trims
+// them), and the terminals of a union run together (`top | 1/0` reads
+// `top1/0`).
+static bool qlt_holds_set_word(const qlt_parser::tree::traverser& x) {
 	using tt = qlt_parser::tree::traverser;
 	using type = qlt_parser::nonterminal;
+	const auto nt = x | tt::nonterminal;
+	if (nt == type::qlt_top || nt == type::qlt_bot) return true;
+	if (nt == type::singleton || nt == type::endpoint)
+		return qlt_reserved_word(std::string(x | tt::terminals));
+	for (const auto& c : (x | tt::children)())
+		if (qlt_holds_set_word(c)) return true;
+	return false;
+}
 
-	auto children = (interval_node | tt::children)();
-
-	std::vector<std::string> endpoints;
-	qlt_bound lo_b = qlt_bound::OPEN, hi_b = qlt_bound::OPEN;
-	bool found_bracket = false;
-
-	for (auto& child : children) {
-		auto child_nt = child | tt::nonterminal;
-		if      (child_nt == type::interval_cc) { lo_b = qlt_bound::CLOSED; hi_b = qlt_bound::CLOSED; found_bracket = true; }
-		else if (child_nt == type::interval_co) { lo_b = qlt_bound::CLOSED; hi_b = qlt_bound::OPEN;   found_bracket = true; }
-		else if (child_nt == type::interval_oc) { lo_b = qlt_bound::OPEN;   hi_b = qlt_bound::CLOSED; found_bracket = true; }
-		else if (child_nt == type::interval_oo) { lo_b = qlt_bound::OPEN;   hi_b = qlt_bound::OPEN;   found_bracket = true; }
-		else {
-			auto ep = child | tt::terminals;
-			if (!ep.empty()) endpoints.push_back(ep);
-		}
+// Whether the parse node @p x holds an infinity: a singleton or an end that
+// reads as +inf or -inf, or the name minf, which is kept for one.
+static bool qlt_holds_infinity(const qlt_parser::tree::traverser& x) {
+	using tt = qlt_parser::tree::traverser;
+	using type = qlt_parser::nonterminal;
+	const auto nt = x | tt::nonterminal;
+	if (nt == type::singleton || nt == type::endpoint) {
+		qlt_rational v;
+		return qlt_rational::parse(std::string(x | tt::terminals), v)
+			&& (v.is_pos_inf() || v.is_neg_inf()
+				|| (v.is_sym() && v.sym == "minf"));
 	}
-
-	if (endpoints.size() < 2 || !found_bracket)
-		return r.with_error(code::parse_error,
-			"qlt interval needs a bracket and two endpoints");
-
-	qlt_rational lo_r, hi_r;
-	for (size_t i = 0; i < 2; ++i)
-		if (!qlt_rational::parse(endpoints[i], i ? hi_r : lo_r))
-			return r.with_error(code::parse_error,
-				"Not a rational or a name in a qlt interval",
-				{{label::value, endpoints[i]}});
-
-	// An infinity is never a member, so its bound is open whatever the
-	// bracket: [-inf, 0] and (-inf, 0] are one constant.
-	if (lo_r.is_neg_inf() || lo_r.is_pos_inf()) lo_b = qlt_bound::OPEN;
-	if (hi_r.is_neg_inf() || hi_r.is_pos_inf()) hi_b = qlt_bound::OPEN;
-
-	if (!lo_r.is_sym() && !hi_r.is_sym()
-		&& (hi_r < lo_r || (lo_r == hi_r && !(lo_b == qlt_bound::CLOSED
-			&& hi_b == qlt_bound::CLOSED))))
-		return r.with_error(code::parse_error,
-			"Empty qlt interval",
-			{{label::value, endpoints[0] + ", " + endpoints[1]}});
-
-	return r.with_value(qlt{{ { qlt_endpoint{lo_r, lo_b},
-		qlt_endpoint{hi_r, hi_b} } }});
+	for (const auto& c : (x | tt::children)())
+		if (qlt_holds_infinity(c)) return true;
+	return false;
 }
 
 result<qlt> qlt_eval_parse_tree(
@@ -571,7 +736,10 @@ result<qlt> qlt_eval_parse_tree(
 			return v.with_error(code::parse_error,
 				"Not a rational or a name as a qlt singleton",
 				{{label::value, s}});
-		if (val.is_pos_inf() || val.is_neg_inf())
+		// minf is kept for an infinity, as inf is one: a name minf
+		// now would change its meaning if infinities are ever added
+		if (val.is_pos_inf() || val.is_neg_inf()
+			|| (val.is_sym() && val.sym == "minf"))
 			return v.with_error(code::parse_error,
 				"An infinity is not a qlt singleton",
 				{{label::value, s}});
@@ -582,12 +750,6 @@ result<qlt> qlt_eval_parse_tree(
 	};
 
 	switch (nt) {
-	case type::qlt_top:
-		return r.with_value(qlt::top());
-
-	case type::qlt_bot:
-		return r.with_value(qlt::bottom());
-
 	case type::qlt_singleton: {
 		auto children = (n | tt::children)();
 		if (children.empty())
@@ -595,34 +757,65 @@ result<qlt> qlt_eval_parse_tree(
 		return eval_singleton(children[0]);
 	}
 
+	// A qlt value is one rational: the grammar still reads the set forms
+	// of the earlier language, so that they are refused with a hint.
 	case type::qlt_interval: {
-		auto children = (n | tt::children)();
-		if (children.empty())
-			return r.with_error(code::parse_error, "Empty qlt interval");
-		return qlt_eval_interval(children[0]);
-	}
-
-	case type::qlt_union: {
-		// qlt_union children = [interval or singleton, qlt]
-		auto children = (n | tt::children)();
-		if (children.size() < 2)
+		// a closed interval of one point, [2,2], names that point:
+		// refused too (interval syntax is for qint), saying how to
+		// write the point, unless that writing is refused itself
+		// ([top,top]: `{top}:qlt` is a set word, not a name)
+		// the interval node holds its two endpoints and the label of
+		// its brackets (interval_cc for [a, b])
+		auto iv = n | tt::only_child;
+		std::vector<tt> ends;
+		bool closed = false;
+		for (const auto& c : (iv | tt::children)()) {
+			const auto cnt = c | tt::nonterminal;
+			if (cnt == type::endpoint) ends.push_back(c);
+			else if (cnt == type::interval_cc) closed = true;
+		}
+		// an end that is top, bot or bottom: neither the point nor a
+		// comparison with the ends can be advised
+		for (const auto& e : ends) {
+			qlt_rational v;
+			if (qlt_rational::parse(e | tt::terminals, v)
+				&& v.is_sym() && qlt_reserved_word(v.sym))
+				return r.with_error(code::parse_error,
+					qlt_no_top_message);
+		}
+		// an infinite end: a comparison with it is refused as well
+		if (qlt_holds_infinity(n))
 			return r.with_error(code::parse_error,
-				"qlt union needs two operands");
-
-		// A leading `top` or `bot` is the keyword it is at the tail of a
-		// union, not a name.
-		const bool singleton = (children[0] | tt::nonterminal) == type::singleton;
-		const std::string first = singleton
-			? std::string(children[0] | tt::terminals) : std::string();
-		if (first == "top") return r.with_value(qlt::top());
-		if (first == "bot" || first == "bottom")
-			return qlt_eval_parse_tree(children[1]);
-		TAU_TRY(auto left, singleton ? eval_singleton(children[0])
-			: qlt_eval_interval(children[0]));
-		TAU_TRY(auto right, qlt_eval_parse_tree(children[1]));
-
-		return r.with_value(left | right);
+				qlt_no_infinity_message);
+		if (closed) {
+			qlt_rational a, b;
+			if (ends.size() == 2
+				&& qlt_rational::parse(ends[0] | tt::terminals, a)
+				&& qlt_rational::parse(ends[1] | tt::terminals, b)
+				&& a == b && (a.is_finite()
+					|| (a.is_sym() && a.sym != "minf")))
+			{
+				const std::string pt = a.to_string();
+				return r.with_error(code::parse_error,
+					"A qlt constant holds one rational: write "
+					"the point as {" + pt + "}:qlt. Interval "
+					"syntax is for sets of the type qint.");
+			}
+		}
+		return r.with_error(code::parse_error, qlt_not_a_point_message);
 	}
+	// top, bot and bottom are elements of a Boolean algebra, and qlt is
+	// none: they stay refused (infinities, if they are ever added, are
+	// spelled inf and minf, not top and bot)
+	case type::qlt_top:
+	case type::qlt_bot:
+		return r.with_error(code::parse_error, qlt_no_top_message);
+	case type::qlt_union:
+		// a union with top, bot or bottom in it: comparing the point with
+		// its parts is no advice either
+		return r.with_error(code::parse_error, qlt_holds_set_word(n)
+			? qlt_no_top_message : qlt_holds_infinity(n)
+			? qlt_no_infinity_message : qlt_not_a_point_message);
 
 	default:
 		return r.with_error(code::internal_error,
@@ -666,34 +859,32 @@ qlt qlt_splitter(const qlt& x, splitter_type /*st*/) {
 	}
 
 	if (lo_val.is_neg_inf()) {
-		// Take (-inf, hi - 1); the piece when hi - 1 does not fit
+		// Take (-inf, hi - 1)
 		auto mid = hi_val.add(qlt_rational(-1, 1));
-		if (!mid) return qlt{{ p }};
 		return qlt{{ { qlt_endpoint{qlt_rational::make_neg_inf(), qlt_bound::OPEN},
-		                  qlt_endpoint{*mid, qlt_bound::OPEN} } }};
+		                  qlt_endpoint{mid, qlt_bound::OPEN} } }};
 	}
 
 	if (hi_val.is_pos_inf()) {
-		// Take [lo, lo + 1); the piece when lo + 1 does not fit
+		// Take [lo, lo + 1)
 		auto mid = lo_val.add(qlt_rational(1, 1));
-		if (!mid) return qlt{{ p }};
 		return qlt{{ { p.lo,
-		                  qlt_endpoint{*mid, qlt_bound::OPEN} } }};
+		                  qlt_endpoint{mid, qlt_bound::OPEN} } }};
 	}
 
-	// Both finite: use midpoint; the piece when it does not fit
+	// Both finite: use midpoint
 	auto mid = lo_val.midpoint(hi_val);
 	// If lo == mid or mid == hi (degenerate), just return the piece
-	if (!mid || *mid <= lo_val || *mid >= hi_val)
+	if (mid <= lo_val || mid >= hi_val)
 		return qlt{{ p }};
 
-	return qlt{{ { p.lo, qlt_endpoint{*mid, qlt_bound::OPEN} } }};
+	return qlt{{ { p.lo, qlt_endpoint{mid, qlt_bound::OPEN} } }};
 }
 
 qlt qlt_splitter_one() {
-	// A fixed non-zero, non-full element: (0, 1)
-	return qlt{{ { qlt_endpoint{qlt_rational(0,1), qlt_bound::OPEN},
-	                  qlt_endpoint{qlt_rational(1,1), qlt_bound::OPEN} } }};
+	// A qlt value is one rational: the point 1/2, not a set
+	const qlt_endpoint half{qlt_rational(1, 2), qlt_bound::CLOSED};
+	return qlt{{ { half, half } }};
 }
 
 } // namespace idni::tau_lang

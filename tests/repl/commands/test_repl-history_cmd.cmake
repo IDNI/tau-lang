@@ -73,6 +73,10 @@ add_repl_test(history_ref_in_formula-missing "T. sat (%5) && T."
 add_repl_test(history_ref_in_formula-remainder_kept
 	"solve x:bv[8] % {3}:bv[8] = {1}:bv[8] && x:bv[8] < {5}:bv[8]."
 	"x := \\{ [14] \\}:bv\\[8\\]")
+# A history reference on a piped line of the interactive REPL reaches tau as
+# written.
+add_multiline_repl_test(history_ref_in_formula-piped_lines "%2: T[\r\n]"
+	"G (o1[t]:sbf = 1)." "valid (%1) <-> (G (o1[t]:sbf = 1)).")
 add_repl_test(history_ref_in_formula-whole_argument_term "ab cd. n %1."
 	"%2: [abcd]+")
 

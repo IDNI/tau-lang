@@ -98,6 +98,12 @@ add_repl_test(normalize_cmd-self_negating_recurrence_bf
 add_repl_test(normalize_cmd-self_negating_recurrence_wff
 	"g[0](y) := F. g[n](y) := !g[n](y). normalize g[5](1)"
 	"oscillates without reaching a normal form" NO_FAIL_REGEX)
+# The same oscillation reached through the fixed point of a recurrence: each
+# enumeration step applies the rules until they settle, and an oscillating
+# definition never does.
+add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
+	"f(x) := f(x)'. g[0](x) := f(x). g[n](x) := g[n-1](x). normalize g(y)"
+	"oscillates without reaching a normal form" NO_FAIL_REGEX)
 
 # The corrected form from the same thread, referring to the previous step,
 # normalizes to 1. It used to print "Failed to translate the formula to cvc5: 1"
@@ -199,16 +205,14 @@ add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
 add_repl_test(normalize_cmd_definition_chain_forward  "n (s:bv[8] = { 215 }:bv[8] ^ { 24 }:bv[8] ^ { 53 }:bv[8] ^ { 55 }:bv[8]) && (l:bv[8] = { 0 }:bv[8] + s:bv[8]) && (n:bv[8] = (l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) ^ ((l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) >> { 5 }:bv[8])) && (d:bv[8] = (n:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8]) && (({ 53 }:bv[8] + d:bv[8] > { 42 }:bv[8]) || (w:bv[8] = { 42 }:bv[8])) && (({ 53 }:bv[8] + d:bv[8] !> { 42 }:bv[8]) || (w:bv[8] = { 53 }:bv[8] + d:bv[8]))" "w = { 58 }:bv")
 add_repl_test(normalize_cmd_definition_chain_reversed "n (d:bv[8] = (n:bv[8] % { 6 }:bv[8]) + { 1 }:bv[8]) && (n:bv[8] = (l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) ^ ((l:bv[8] ^ (l:bv[8] << { 3 }:bv[8])) >> { 5 }:bv[8])) && (l:bv[8] = { 0 }:bv[8] + s:bv[8]) && (s:bv[8] = { 215 }:bv[8] ^ { 24 }:bv[8] ^ { 53 }:bv[8] ^ { 55 }:bv[8]) && (({ 53 }:bv[8] + d:bv[8] > { 42 }:bv[8]) || (w:bv[8] = { 42 }:bv[8])) && (({ 53 }:bv[8] + d:bv[8] !> { 42 }:bv[8]) || (w:bv[8] = { 53 }:bv[8] + d:bv[8]))" "w = { 58 }:bv")
 
-# GitHub #188: the typed 0 and 1 of qlt are the ends of the order, not points,
-# so a point variable never equals either; every path (the equality hook, the
-# substitution heuristic, the interval collector) agrees.
-add_repl_test(normalize_cmd-qlt_end_is_no_point_ex
-	"normalize ex x:qlt (x = 1 && all y:qlt (y < x))" ": F")
-add_repl_test(normalize_cmd-qlt_end_is_no_point_all
-	"normalize all x:qlt (x < 1) && ex y:qlt (y = 1)" ": F")
-add_repl_test(normalize_cmd-qlt_var_eq_end "normalize x:qlt = 1" ": F")
-add_repl_test(normalize_cmd-qlt_var_neq_end "normalize x:qlt != 0" ": T")
-add_repl_test(normalize_cmd-qlt_all_below_end "normalize all x:qlt (x < 1)" ": T")
+# GitHub #188: the order of qlt has no ends, so no point is above or below
+# every other one. (A bare 0 or 1 in a qlt term is refused, see ba_constants.)
+add_repl_test(normalize_cmd-qlt_no_greatest_point
+	"normalize ex x:qlt all y:qlt (y <= x)" ": F")
+add_repl_test(normalize_cmd-qlt_no_least_point
+	"normalize ex x:qlt all y:qlt (x <= y)" ": F")
+add_repl_test(normalize_cmd-qlt_always_a_greater_point
+	"normalize all x:qlt ex y:qlt (x < y)" ": T")
 
 # GitHub #189: a closed conjunct that does not mention the variable under
 # elimination (here the inner scope, folded to `ex z F`) is not dropped by the
@@ -220,11 +224,11 @@ add_repl_test(normalize_cmd-qlt_nested_equiv_valid
 add_repl_test(normalize_cmd-qlt_nested_xor_unsat
 	"normalize ex x:qlt ex z:qlt all w:qlt (((x != w) && ((x > w) || (z > x))) ^^ (z < x))" ": F")
 
-# GitHub #187: a compound term holding a qlt variable is no bound on it, so
-# `(x & {3}) < {1}` is not read as `x < {1}`, which contradicts `x > {5}`. It
-# is read as the set it denotes: empty for x = 6, below every point.
-add_repl_test(normalize_cmd-qlt_compound_term_is_no_bound
-	"normalize ex x:qlt ((x & {3}:qlt) < {1}:qlt && x > {5}:qlt)" ": T")
+# GitHub #187: a compound term over a qlt variable is a type error now: qlt
+# is no Boolean algebra.
+add_repl_test(normalize_cmd-qlt_compound_term_is_refused
+	"normalize ex x:qlt ((x & {3}:qlt) < {1}:qlt && x > {5}:qlt)"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # GitHub #183: Boole's elimination law does not hold for arithmetic, so a
 # bitvector variable under `-` keeps its binder for the solver paths
@@ -315,141 +319,133 @@ add_repl_test(normalize_cmd-tau_absolute_time_one "set charvar off. normalize { 
 add_repl_test(normalize_cmd-tau_absolute_time_fixed_point_zero "set charvar off. normalize { (always (o2[0] = 0 && o2[t] = 1)) && (always o1[t-2] = 0) }:tau = 0" ": F")
 add_repl_test(normalize_cmd-tau_absolute_time_constraint_zero "set charvar off. normalize { (always ([t < 2] -> i1[t] = 0)) && (always ((o4[t-2] = 1 && o1[t] = o4[t-2]) -> o1[t] = 1)) }:tau = 0" ": F")
 
-# GitHub #197: a qlt variable y is a point, so `p & y` for the point p is p or
-# 0 by whether y is p, and no value makes both meets nonzero.
+# GitHub #197: a qlt variable y is a point; the meets of the earlier set
+# language read as comparisons: `({3} & y) != 0` is `y = {3}`, `({3} & y')
+# != 0` is `y != {3}`, and `({[0,1]} & y') != 0` holds for every y.
 add_repl_test(normalize_cmd-qlt_point_meet_ex
-	"normalize ex y:qlt ((({3}:qlt & y) != 0) && (({3}:qlt & y') != 0))" ": F")
+	"normalize ex y:qlt (y = {3}:qlt && y != {3}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_point_meet_valid
-	"valid all y:qlt ((({3}:qlt & y) = 0) || (({3}:qlt & y') = 0))" ": T")
+	"valid all y:qlt (y != {3}:qlt || y = {3}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_point_meet_sat
-	"sat ex y:qlt ((({3}:qlt & y) != 0) && (({3}:qlt & y') != 0))" ": F")
+	"sat ex y:qlt (y = {3}:qlt && y != {3}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_point_meet_one_side
-	"normalize ex y:qlt ((({3}:qlt & y) != 0) && (({3}:qlt & y') = 0))" ": T")
+	"normalize ex y:qlt (y = {3}:qlt && y = {3}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_point_meet_all_either
-	"normalize all y:qlt ((({3}:qlt & y) != 0) || (({3}:qlt & y') != 0))" ": T")
+	"normalize all y:qlt (y = {3}:qlt || y != {3}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_point_meet_subst_same
-	"normalize (({3}:qlt & {3}:qlt) != 0) && (({3}:qlt & {3}:qlt') != 0)" ": F")
+	"normalize {3}:qlt = {3}:qlt && {3}:qlt != {3}:qlt" ": F")
 add_repl_test(normalize_cmd-qlt_point_meet_subst_other
-	"normalize (({3}:qlt & {5}:qlt) != 0) && (({3}:qlt & {5}:qlt') != 0)" ": F")
+	"normalize {3}:qlt = {5}:qlt && {3}:qlt != {5}:qlt" ": F")
 # A point witness decides an existential, a point counterexample a universal.
 add_repl_test(normalize_cmd-qlt_interval_meet_ex
-	"normalize ex y:qlt ((({[0,1]}:qlt & y) != 0) && (({[0,1]}:qlt & y') != 0))" ": T")
+	"normalize ex y:qlt ({0}:qlt <= y && y <= {1}:qlt && ex z:qlt ({0}:qlt <= z && z <= {1}:qlt && z != y))" ": T")
 add_repl_test(normalize_cmd-qlt_interval_meet_all
-	"normalize all y:qlt ((({[0,1]}:qlt & y) = 0) || (({[0,1]}:qlt & y') = 0))" ": F")
+	"normalize all y:qlt (y < {0}:qlt || y > {1}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_two_points_meet_ex
-	"normalize ex y:qlt ((({3}:qlt & y) != 0) && (({5}:qlt & y') != 0))" ": T")
+	"normalize ex y:qlt (y = {3}:qlt && y != {5}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_two_points_meet_all
-	"normalize all y:qlt ((({3}:qlt & y) = 0) || (({5}:qlt & y') = 0))" ": F")
+	"normalize all y:qlt (y != {3}:qlt || y = {5}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_point_interval_meet_ex
-	"normalize ex y:qlt ((({3}:qlt & y) != 0) && (({[0,1]}:qlt & y') != 0))" ": T")
+	"normalize ex y:qlt (y = {3}:qlt && ex z:qlt ({0}:qlt <= z && z <= {1}:qlt && z != y))" ": T")
 add_repl_test(normalize_cmd-qlt_point_interval_meet_all
-	"normalize all y:qlt ((({3}:qlt & y) = 0) || (({[0,1]}:qlt & y') = 0))" ": F")
+	"normalize all y:qlt (y != {3}:qlt)" ": F")
 # A point is not both 3 and 5, whatever x is, and a point above 5 is not 3.
 add_repl_test(normalize_cmd-qlt_two_points_meet_both
-	"normalize ex y:qlt ((({3}:qlt & y) != 0) && (({5}:qlt & y) != 0))" ": F")
+	"normalize ex y:qlt (y = {3}:qlt && y = {5}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_point_meet_open
-	"normalize ex y:qlt ((({3}:qlt & y) != 0) && (({3}:qlt & y') != 0) && ((x:qlt & y) != 0))" ": F")
+	"normalize ex y:qlt (y = {3}:qlt && y != {3}:qlt && x:qlt = y)" ": F")
 add_repl_test(normalize_cmd-qlt_point_meet_order
-	"normalize ex y:qlt (y > {5}:qlt && ({3}:qlt & y) = 0)" ": T")
+	"normalize ex y:qlt (y > {5}:qlt && y != {3}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_point_meet_order_empty
-	"normalize ex y:qlt (y < {1}:qlt && y > {5}:qlt && ({3}:qlt & y) != 0)" ": F")
-# Without the atomless law a qlt disequation still decides: excluding finitely
-# many values leaves one, and the necessary condition's F stands.
+	"normalize ex y:qlt (y < {1}:qlt && y > {5}:qlt && y = {3}:qlt)" ": F")
+# Excluding finitely many values leaves one, and the necessary condition's F
+# stands.
 add_repl_test(normalize_cmd-qlt_excluded_values_ex
-	"normalize ex o:qlt (o != {[0,1]}:qlt && o != i:qlt)" ": T")
+	"normalize ex o:qlt (o != {0}:qlt && o != i:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_excluded_vars_ex
 	"normalize ex x:qlt (x != a:qlt && x != b:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_pinned_and_excluded_ex
-	"normalize ex b:qlt (b != {[0,1]}:qlt && (b & {[0,1]}:qlt' | b' & {[0,1]}:qlt) = 0)" ": F")
+	"normalize ex b:qlt (b != {0}:qlt && b = {0}:qlt)" ": F")
 
-# qlt variables are points and qlt constants sets of points: `c & x != 0` says
-# that x lies in c, `x = c` that c is the point x, and `x & y' = 0` that x is
-# y. A quantifier is decided by one point per cell of the constants' endpoints.
-add_repl_test(normalize_cmd-qlt_points_equals_interval
-	"normalize ex x:qlt (x = {[0,1]}:qlt)" ": F")
+# qlt variables and constants are points. A quantifier is decided by one point
+# per cell of the constants' endpoints.
+add_repl_test(normalize_cmd-qlt_points_equals_two_points
+	"normalize ex x:qlt (x = {0}:qlt && x = {1}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_points_equals_point
 	"normalize ex x:qlt (x = {1/2}:qlt)" ": T")
-add_repl_test(normalize_cmd-qlt_points_inclusion_is_equality
-	"normalize ex x:qlt ex y:qlt (x & y' = 0 && x != y)" ": F")
-add_repl_test(normalize_cmd-qlt_points_inclusion_residual
-	"normalize ex x:qlt (x & y:qlt' = 0 && x & z:qlt' = 0 && y != z)" ": F")
+add_repl_test(normalize_cmd-qlt_points_equal_and_not
+	"normalize ex x:qlt ex y:qlt (x = y && x != y)" ": F")
+add_repl_test(normalize_cmd-qlt_points_equality_residual
+	"normalize ex x:qlt (x = y:qlt && x = z:qlt && y != z)" ": F")
 add_repl_test(normalize_cmd-qlt_points_interval_cell_ex
-	"normalize ex x:qlt (({[0,1]}:qlt & x != 0) && x > {1/2}:qlt)" ": T")
+	"normalize ex x:qlt ({0}:qlt <= x && x <= {1}:qlt && x > {1/2}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_points_interval_cell_all
-	"normalize all x:qlt (({(0,1)}:qlt & x != 0) -> x < {1}:qlt)" ": T")
+	"normalize all x:qlt (({0}:qlt < x && x < {1}:qlt) -> x < {1}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_points_interval_cell_all_f
-	"normalize all x:qlt (({[0,1]}:qlt & x != 0) -> x < {1}:qlt)" ": F")
+	"normalize all x:qlt (({0}:qlt <= x && x <= {1}:qlt) -> x < {1}:qlt)" ": F")
 # x = 3 lies in [2, 4], which holds other points too.
 add_repl_test(normalize_cmd-qlt_points_membership_f
-	"normalize ex x:qlt (({3}:qlt & x != 0) && ({[2,4]}:qlt & x' = 0))" ": F")
+	"normalize ex x:qlt (x = {3}:qlt && all z:qlt (({2}:qlt <= z && z <= {4}:qlt) -> z = x))" ": F")
 add_repl_test(normalize_cmd-qlt_points_membership_t
-	"normalize ex x:qlt (({3}:qlt & x != 0) && ({[2,4]}:qlt & x' != 0))" ": T")
-add_repl_test(normalize_cmd-qlt_points_proper_part
-	"normalize ex x:qlt (x != 0 && x' != 0)" ": T")
+	"normalize ex x:qlt (x = {3}:qlt && ex z:qlt ({2}:qlt <= z && z <= {4}:qlt && z != x))" ": T")
 add_repl_test(normalize_cmd-qlt_points_two_vars_order
-	"normalize ex x:qlt ex y:qlt (x < y && {[0,1]}:qlt & x != 0 && {[2,3]}:qlt & y != 0)" ": T")
+	"normalize ex x:qlt ex y:qlt (x < y && {0}:qlt <= x && x <= {1}:qlt && {2}:qlt <= y && y <= {3}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_points_two_vars_order_f
-	"normalize ex x:qlt ex y:qlt (x > y && {[0,1]}:qlt & x != 0 && {[2,3]}:qlt & y != 0)" ": F")
+	"normalize ex x:qlt ex y:qlt (x > y && {0}:qlt <= x && x <= {1}:qlt && {2}:qlt <= y && y <= {3}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_points_all_ex
-	"normalize all x:qlt ex y:qlt (x < y && {[0,1]}:qlt & y != 0)" ": F")
-# With one other free variable the answer is the set of its points that work.
+	"normalize all x:qlt ex y:qlt (x < y && {0}:qlt <= y && y <= {1}:qlt)" ": F")
+# With one other free variable the answer is a formula over it: comparisons
+# of its point with the ends of the cells that work.
 add_repl_test(normalize_cmd-qlt_points_residual_membership
-	"normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" ": y\\{ \\(-inf, 1\\) \\}:qlt != 0")
-add_repl_test(normalize_cmd-qlt_points_residual_meet
-	"normalize ex x:qlt (x = y:qlt & {3}:qlt)" ": \\{ 3 \\}:qlt y != 0")
+	"normalize ex x:qlt (x > y:qlt && (x = {0}:qlt || x = {1}:qlt))" "%[0-9]+: [^\\n]*y < \\{ 1 \\}:qlt" FAIL_REGEX "inf|Error")
+add_repl_test(normalize_cmd-qlt_points_residual_point
+	"normalize ex x:qlt (x = y:qlt && (y = {3}:qlt || y = {5}:qlt) && x != {5}:qlt)" "y = \\{ 3 \\}:qlt|\\{ 3 \\}:qlt = y" FAIL_REGEX "inf|Error")
 add_repl_test(normalize_cmd-qlt_points_qelim
-	"qelim ex x:qlt (x = {[0,1]}:qlt)" ": F")
+	"qelim ex x:qlt (x = {0}:qlt && x = {1}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_points_sat
-	"sat ex x:qlt (x = {[0,1]}:qlt)" ": F")
+	"sat ex x:qlt (x = {0}:qlt && x = {1}:qlt)" ": F")
 
-# An order against a constant reads every point of it: x < c holds when x is
-# below every point of c, x > c when above every point, and between two
-# constants every point of the left side against every point of the right.
-add_repl_test(normalize_cmd-qlt_order_constants_lt_open
-	"normalize {[0,1]}:qlt < {(1,2)}:qlt" ": T")
-add_repl_test(normalize_cmd-qlt_order_constants_lt_closed
-	"normalize {[0,1]}:qlt < {[1,2)}:qlt" ": F")
-add_repl_test(normalize_cmd-qlt_order_constants_lteq
-	"normalize {[0,1]}:qlt <= {[1,2)}:qlt" ": T")
-add_repl_test(normalize_cmd-qlt_order_constants_lteq_self
-	"normalize {[0,1]}:qlt <= {[0,1]}:qlt" ": F")
+# The order of the earlier set language (every point of one side against every
+# point of the other) is written with quantified points.
+add_repl_test(normalize_cmd-qlt_order_sets_lt_open
+	"normalize all a:qlt all b:qlt (({0}:qlt <= a && a <= {1}:qlt && {1}:qlt < b && b < {2}:qlt) -> a < b)" ": T")
+add_repl_test(normalize_cmd-qlt_order_sets_lt_closed
+	"normalize all a:qlt all b:qlt (({0}:qlt <= a && a <= {1}:qlt && {1}:qlt <= b && b < {2}:qlt) -> a < b)" ": F")
+add_repl_test(normalize_cmd-qlt_order_sets_lteq
+	"normalize all a:qlt all b:qlt (({0}:qlt <= a && a <= {1}:qlt && {1}:qlt <= b && b < {2}:qlt) -> a <= b)" ": T")
+add_repl_test(normalize_cmd-qlt_order_sets_lteq_self
+	"normalize all a:qlt all b:qlt (({0}:qlt <= a && a <= {1}:qlt && {0}:qlt <= b && b <= {1}:qlt) -> a <= b)" ": F")
 add_repl_test(normalize_cmd-qlt_order_constants_point_self
 	"normalize {1}:qlt <= {1}:qlt" ": T")
-add_repl_test(normalize_cmd-qlt_order_constants_gt_union
-	"normalize {[0,1] | [5,6]}:qlt > {(-1,0)}:qlt" ": T")
-add_repl_test(normalize_cmd-qlt_order_constants_gteq_union
-	"normalize {[0,1] | [5,6]}:qlt >= {[2,3]}:qlt" ": F")
+add_repl_test(normalize_cmd-qlt_order_sets_gt_union
+	"normalize all a:qlt all b:qlt (((({0}:qlt <= a && a <= {1}:qlt) || ({5}:qlt <= a && a <= {6}:qlt)) && {-1}:qlt < b && b < {0}:qlt) -> a > b)" ": T")
+add_repl_test(normalize_cmd-qlt_order_sets_gteq_union
+	"normalize all a:qlt all b:qlt (((({0}:qlt <= a && a <= {1}:qlt) || ({5}:qlt <= a && a <= {6}:qlt)) && {2}:qlt <= b && b <= {3}:qlt) -> a >= b)" ": F")
 add_repl_test(normalize_cmd-qlt_order_lt_open
-	"normalize ex x:qlt (x < {(0,1)}:qlt && x >= {0}:qlt)" ": T")
+	"normalize ex x:qlt (x <= {0}:qlt && x >= {0}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_order_lt_closed
-	"normalize ex x:qlt (x < {[0,1]}:qlt && x >= {0}:qlt)" ": F")
+	"normalize ex x:qlt (x < {0}:qlt && x >= {0}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_order_lteq_open
-	"normalize ex x:qlt ({0}:qlt < x && x <= {(0,1]}:qlt)" ": F")
+	"normalize ex x:qlt ({0}:qlt < x && x <= {0}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_order_lteq_below
-	"normalize ex x:qlt ({-1}:qlt < x && x <= {(0,1]}:qlt)" ": T")
-add_repl_test(normalize_cmd-qlt_order_gt_union_closed
-	"normalize ex x:qlt (x > {(0,1) | [2,3]}:qlt && x <= {3}:qlt)" ": F")
-add_repl_test(normalize_cmd-qlt_order_gt_union_open
-	"normalize ex x:qlt (x > {(0,1) | [2,3)}:qlt && x <= {3}:qlt)" ": T")
+	"normalize ex x:qlt ({-1}:qlt < x && x <= {0}:qlt)" ": T")
+add_repl_test(normalize_cmd-qlt_order_gt_closed
+	"normalize ex x:qlt (x > {3}:qlt && x <= {3}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_order_gteq_closed
-	"normalize ex x:qlt (x >= {[0,1]}:qlt && x < {1}:qlt)" ": F")
-add_repl_test(normalize_cmd-qlt_order_gteq_open
-	"normalize ex x:qlt (x >= {[0,1)}:qlt && x <= {1}:qlt)" ": T")
-add_repl_test(normalize_cmd-qlt_order_not_total
-	"normalize all x:qlt (x > {(0,1)}:qlt || x <= {(0,1)}:qlt)" ": F")
+	"normalize ex x:qlt (x >= {3}:qlt && x <= {3}:qlt)" ": T")
+add_repl_test(normalize_cmd-qlt_order_is_total
+	"normalize all x:qlt (x > {1}:qlt || x <= {1}:qlt)" ": T")
 add_repl_test(normalize_cmd-qlt_order_residual
-	"normalize ex x:qlt (x > y:qlt && x < {(0, 1)}:qlt)" ": y\\{ \\(-inf, 0\\) \\}:qlt != 0")
+	"normalize ex x:qlt (x > y:qlt && x <= {0}:qlt)" ": y < \\{ 0 \\}:qlt" FAIL_REGEX "inf|Error")
 
-# A named endpoint is an unknown rational: a comparison is decided only when it
+# A named point is an unknown rational: a comparison is decided only when it
 # has the same truth wherever the name lies, and otherwise kept.
 add_repl_test(normalize_cmd-qlt_named_neq_kept
-	"normalize {c}:qlt != {0}:qlt" "%1[^%]*: [^TF]" FAIL_REGEX "%1[^%]*: [TF]\n")
-add_repl_test(normalize_cmd-qlt_named_meet_kept
-	"normalize ({c}:qlt & {0}:qlt) = 0" "%1[^%]*: [^TF]" FAIL_REGEX "%1[^%]*: [TF]\n")
+	"normalize {c}:qlt != {0}:qlt" "%1[^%]*: \\{ c \\}:qlt != \\{ 0 \\}:qlt[\r\n]")
+add_repl_test(normalize_cmd-qlt_named_eq_kept
+	"normalize {c}:qlt = {0}:qlt" "%1[^%]*: \\{ c \\}:qlt = \\{ 0 \\}:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_self
 	"normalize {c}:qlt = {c}:qlt" "%1[^%]*: T")
-add_repl_test(normalize_cmd-qlt_named_self_meet
-	"normalize ({c}:qlt & {c}:qlt') = 0" "%1[^%]*: T")
 add_repl_test(normalize_cmd-qlt_named_order_self
 	"normalize {c}:qlt < {c}:qlt" "%1[^%]*: F")
 add_repl_test(normalize_cmd-qlt_named_ex_point
@@ -460,9 +456,9 @@ add_repl_test(normalize_cmd-qlt_named_ex_either
 add_repl_test(normalize_cmd-qlt_named_and_finite_uniform
 	"normalize ex x:qlt (x > {c}:qlt && x > {0}:qlt)" "%1[^%]*: T")
 add_repl_test(normalize_cmd-qlt_named_and_finite_kept
-	"normalize ex x:qlt (x < {c}:qlt && x > {0}:qlt)" "%1[^%]*: ex ")
+	"normalize ex x:qlt (x < {c}:qlt && x > {0}:qlt)" "%1[^%]*: \\{ 0 \\}:qlt < \\{ c \\}:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_residual
-	"normalize ex x:qlt (x > y:qlt && x < {c}:qlt)" "%1[^%]*: y\\{ \\(-inf, c\\) \\}:qlt != 0")
+	"normalize ex x:qlt (x > y:qlt && x < {c}:qlt)" "%1[^%]*: y < \\{ c \\}:qlt" FAIL_REGEX "inf|Error")
 # A formula of such comparisons alone is decided whole: it holds when it holds
 # wherever the names lie.
 add_repl_test(normalize_cmd-qlt_named_ground_either
@@ -470,37 +466,32 @@ add_repl_test(normalize_cmd-qlt_named_ground_either
 add_repl_test(normalize_cmd-qlt_named_ground_both
 	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: F")
 add_repl_test(normalize_cmd-qlt_named_ground_kept
-	"normalize {c}:qlt < {d}:qlt" "%1[^%]*: [^TF]" FAIL_REGEX "%1[^%]*: [TF]\n")
-# An interval between two names is empty when they are out of order, so its
-# emptiness is kept; a single named point is never empty.
-add_repl_test(normalize_cmd-qlt_named_interval_empty_kept
-	"normalize {(c, d)}:qlt = 0" "%1[^%]*: [^TF]" FAIL_REGEX "%1[^%]*: [TF]\n")
-add_repl_test(normalize_cmd-qlt_named_interval_nonempty_kept
-	"normalize {[c, d]}:qlt != 0" "%1[^%]*: [^TF]" FAIL_REGEX "%1[^%]*: [TF]\n")
-add_repl_test(normalize_cmd-qlt_named_interval_empty_or_ordered
-	"normalize {(c, d)}:qlt = 0 || {c}:qlt < {d}:qlt" "%1[^%]*: T")
-add_repl_test(normalize_cmd-qlt_named_interval_empty_and_ordered
-	"normalize {(c, d)}:qlt = 0 && {c}:qlt < {d}:qlt" "%1[^%]*: F")
-add_repl_test(normalize_cmd-qlt_named_point_not_empty
-	"normalize {[c, c]}:qlt = 0" "%1[^%]*: F")
-# The pieces named here sort after [0,10], so the outermost pieces of the set
-# end at 3 while it reaches 10. Past qlt-cells-max-params names the order is
-# kept; with the names placed it is decided F.
+	"normalize {c}:qlt < {d}:qlt" "%1[^%]*: \\{ c \\}:qlt < \\{ d \\}:qlt[\r\n]")
+# A point between two names exists when they are in order: a formula over the
+# names, kept.
+add_repl_test(normalize_cmd-qlt_named_between_kept
+	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt))" "%1[^%]*: \\{ c \\}:qlt !< \\{ d \\}:qlt[\r\n]")
+add_repl_test(normalize_cmd-qlt_named_between_closed_kept
+	"normalize ex x:qlt ({c}:qlt <= x && x <= {d}:qlt)" "%1[^%]*: \\{ d \\}:qlt !< \\{ c \\}:qlt[\r\n]")
+# a named point always exists: the old `{[c, c]}:qlt = 0` is F
+add_repl_test(normalize_cmd-qlt_named_point_exists
+	"normalize !(ex x:qlt (x = {c}:qlt))" "%1[^%]*: F")
+add_repl_test(normalize_cmd-qlt_named_between_or_ordered
+	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt)) || {c}:qlt < {d}:qlt" "%1[^%]*: T")
+add_repl_test(normalize_cmd-qlt_named_between_and_unordered
+	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt)) && {c}:qlt < {d}:qlt" "%1[^%]*: F")
+# [0,10] reaches past 5 whatever the named interval (a,1) is; with no cap on
+# the names the cells decide it with three names too.
 add_repl_test(normalize_cmd-qlt_named_inner_pieces_lt
-	"normalize {[0,10] | (a,1) | (b,2) | (c,3)}:qlt < {5}:qlt"
-	"%1[^%]*: [^T]" FAIL_REGEX "%1[^%]*: T\n")
-add_repl_test(normalize_cmd-qlt_named_inner_pieces_gt
-	"normalize {5}:qlt > {[0,10] | (a,1) | (b,2) | (c,3)}:qlt"
-	"%1[^%]*: [^T]" FAIL_REGEX "%1[^%]*: T\n")
+	"normalize all x:qlt ((({0}:qlt <= x && x <= {10}:qlt) || ({a}:qlt < x && x < {1}:qlt)) -> x < {5}:qlt)"
+	"%1[^%]*: F")
 add_repl_test(normalize_cmd-qlt_named_inner_pieces_lt_placed
-	"set qlt-cells-max-params 0. normalize {[0,10] | (a,1) | (b,2) | (c,3)}:qlt < {5}:qlt"
+	"set qlt-cells-max-params 0. normalize all x:qlt ((({0}:qlt <= x && x <= {10}:qlt) || ({a}:qlt < x && x < {1}:qlt) || ({b}:qlt < x && x < {2}:qlt) || ({c}:qlt < x && x < {3}:qlt)) -> x < {5}:qlt)"
 	"%[0-9]+[^%]*: F")
 
-# The cell decisions keep their binder past qlt-cells-max-params parameters.
+# With qlt-cells-max-params 0 (no cap) the cells take any number of names.
 add_repl_test(normalize_cmd-qlt_cells_max_params_zero_is_unlimited
-	"set qlt-cells-max-params 0. normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" "%[0-9]+[^%]*: y\\{ \\(-inf, 1\\) \\}:qlt != 0")
-add_repl_test(normalize_cmd-qlt_cells_budget_spent
-	"set qlt-cells-budget 1. normalize ex x:qlt ((({3}:qlt & x) != 0) && (({5}:qlt & x) != 0))" "%[0-9]+[^%]*: ex ")
+	"set qlt-cells-max-params 0. normalize ex x:qlt (x > {a}:qlt && x < {b}:qlt && x != {c}:qlt) || {b}:qlt <= {a}:qlt" "%[0-9]+[^%]*: T")
 
 
 # GitHub #148: an existential pinned to one point by non-strict bounds becomes
@@ -560,3 +551,9 @@ add_repl_test(normalize_cmd-cycle_within_a_round_wff
 
 # A reference no definition rewrites is a settled answer.
 add_repl_test(normalize_cmd-undefined_reference_settles "n u(y)" ": u\\(y\\)" TIMEOUT 30)
+
+# A capture is an unknown as a variable is: a free one stays in the normal
+# form, and a quantifier binds one as it binds a variable.
+add_repl_test(normalize_cmd-free_captures "n \\$c = 0 && \\$d != 0"
+	"%[0-9]+: (\\$d != 0 && \\$c = 0|\\$c = 0 && \\$d != 0)")
+add_repl_test(normalize_cmd-bound_capture "n ex \\$c (\\$c = 0)" "%[0-9]+: T")

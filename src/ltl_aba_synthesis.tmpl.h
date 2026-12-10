@@ -25,10 +25,10 @@ namespace idni::tau_lang {
 // `api::set_ltl_timeout_sec`, or the environment variable TAU_LTL_TIMEOUT.
 
 // ltlsynt_available() is declared in ltl_aba.h and used throughout the test
-// suites as a doctest::skip() gate; it delegates to the backend so there is
-// exactly one PATH probe.
+// suites as a doctest::skip() gate; it delegates to the backend's one probe,
+// which runs under ltl-timeout and again when spot-bin changes.
 /** @internal @copydoc ltlsynt_available @endinternal */
-inline bool ltlsynt_available() { return available(); }
+inline bool ltlsynt_available() { return available(ltl_timeout_sec()); }
 
 // The ltlsynt options of a verdict, from ltl-synth-algo, ltl-decompose,
 // ltl-simplification and ltl-verify-strategy.
@@ -40,12 +40,14 @@ inline synthesis_options ltlsynt_options() {
 }
 
 // The constructions a parity game is asked with, in order: ltl-synth-algo
-// first, then acd, which usually gives the smallest parity game, then sd,
-// which always gives one.
+// first, then acd, which usually gives the smallest parity game, then ps and
+// ds, which translate to a parity automaton. sd is asked only as
+// ltl-synth-algo: Spot 2.16.3 builds a game the system loses for some
+// realizable formulas with it, and nothing checks the winner of a game.
 inline std::vector<std::string> ltlsynt_game_algorithms() {
 	std::vector<std::string> algos;
 	if (!ltl_synth_algo_param.empty()) algos.push_back(ltl_synth_algo_param);
-	for (const char* a : { "acd", "sd" })
+	for (const char* a : { "acd", "ps", "ds" })
 		if (ltl_synth_algo_param != a) algos.emplace_back(a);
 	return algos;
 }
@@ -313,8 +315,8 @@ inline result<synth_game> call_ltlsynt_game(
 	const std::vector<std::string>& outs,
 	const std::string& algo)
 {
-	// ltlsynt's default construction may name the condition Streett, which
-	// is no parity game.
+	// ltlsynt's default construction may give a condition that is no
+	// parity condition.
 	if (algo.empty()) {
 		result<synth_game> game;
 		for (const auto& a : ltlsynt_game_algorithms()) {
@@ -330,7 +332,9 @@ inline result<synth_game> call_ltlsynt_game(
 	// parsed under the same state and cube caps.
 	// A bounded_cache in runtime-bound mode (`set cache-bound`, 0 =
 	// unbounded, FIFO eviction). Callers get their own copy of the
-	// cached entry.
+	// cached entry. One cache for the process, read and written without a
+	// lock: the engine runs one call at a time, whichever thread makes it
+	// (api.h), and api::reset empties it through the hook below.
 	static bounded_cache<std::string, synth_game> cache{&cache_bound};
 	static const bool reset_registered =
 		(on_reset([] { cache.clear(); }), true);

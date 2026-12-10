@@ -1,6 +1,15 @@
-cmake_minimum_required(VERSION 3.22.1 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+
+# VERSION and LICENSE.md reach the build only through the configure (here and
+# in version_license()), so an edit of either configures again.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md")
+	set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+		"${CMAKE_CURRENT_SOURCE_DIR}/LICENSE.md")
+endif()
 
 # Read version from file and strip prerelease information for cmake project VERSION property
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" TAU_VERSION)
@@ -124,7 +133,6 @@ endif()
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # Export compile commands (clangd)
 
-include(GNUInstallDirs)
 include(FetchContent)
 
 # The vendored shared helpers warn when the parser's copies have moved on.
@@ -148,7 +156,15 @@ set(TAU_STORE_KEEP "2" CACHE STRING
 	"Store entries to keep per dependency and variant (target, compiler, flags), by last use (0 disables eviction)")
 
 option(PARSER_MEASURE              "Measure parser performance"            OFF)
-option(TAU_CACHE                   "Cache costly computations"             OFF)
+# A cache whose TAU_CACHE has the help text "Cache costly computations" was
+# written while the build type chose the value and the option's OFF was never
+# read; that OFF is no choice of the user's, so the default replaces it. Do not
+# drop this while such caches may be kept (./dev preset --keep-cache).
+get_property(_tau_cache_help CACHE TAU_CACHE PROPERTY HELPSTRING)
+if(_tau_cache_help STREQUAL "Cache costly computations" AND NOT TAU_CACHE)
+	set(TAU_CACHE ON CACHE BOOL "Cache costly computations (default ON)" FORCE)
+endif()
+option(TAU_CACHE                   "Cache costly computations (default ON)" ON)
 option(TAU_USE_PORTABLE_HASH       "Hash strings with MurmurHash64A, the same on every platform" ON)
 option(TAU_LOG_LINES               "Log file and line numbers"             OFF)
 option(TAU_LOG_LINE_PATHS          "Log file with a path and line numbers" OFF)
@@ -156,9 +172,7 @@ option(TAU_LOG_CHANNELS            "Enable Debug and Trace logging channels" OFF
 option(TAU_LOG_TRACE_TESTS         "Trace logging severity for tests"      OFF)
 option(TAU_BUILD_DOC               "Build documentation"                   OFF)
 option(TAU_BUILD_STATIC_LIBRARY    "Build static library"                  OFF)
-option(TAU_BUILD_SHARED_LIBRARY    "Build shared library"                  OFF)
 option(TAU_BUILD_EXECUTABLE        "Build executable"                      OFF)
-option(TAU_BUILD_SHARED_EXECUTABLE "Build shared executable"               OFF)
 option(TAU_BUILD_EMSCRIPTEN        "Build for Emscripten"                  OFF)
 option(TAU_BUILD_TESTS             "Build all tests"                       OFF)
 option(TAU_BUILD_UNIT_TESTS        "Build unit tests"                      OFF)
@@ -224,6 +238,11 @@ option(TAU_DONT_USE_FTXUI          "Disable FTXUI-based REPL (fall back to legac
 # same directory-scope variables, so ordering relative to project() doesn't
 # matter here.
 include(tau-shared-resolve)
+# The build, heavy and test jobs. cmake/tau-jobs.cmake replaces
+# TAU_BUILD_JOBS_RESOLVED with the count of the rule ./dev preset prints; it
+# comes before cmake/tau-deps.cmake, which hands that count to the store
+# producers.
+include(tau-jobs)
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/external/parser/cmake/parser-bash.cmake")
 if(NOT TAU_BASH)
@@ -249,9 +268,7 @@ set_property(CACHE TAU_LOG_CHANNELS            PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_LOG_TRACE_TESTS         PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_DOC               PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_STATIC_LIBRARY    PROPERTY STRINGS "OFF" "ON")
-set_property(CACHE TAU_BUILD_SHARED_LIBRARY    PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_EXECUTABLE        PROPERTY STRINGS "OFF" "ON")
-set_property(CACHE TAU_BUILD_SHARED_EXECUTABLE PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_EMSCRIPTEN        PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_TESTS             PROPERTY STRINGS "OFF" "ON")
 set_property(CACHE TAU_BUILD_UNIT_TESTS        PROPERTY STRINGS "OFF" "ON")
@@ -288,7 +305,7 @@ if(TAU_BUILD_REPL_TESTS)
 	set(TAU_BUILD_EXECUTABLE ON)
 endif()
 
-# SW-20: the benchmark tests run the executable through valgrind.
+# tests/CMakeLists.txt adds the benchmark tests only beside the executable.
 if(TAU_BUILD_BENCHMARK)
 	set(TAU_BUILD_EXECUTABLE ON)
 endif()
@@ -306,12 +323,8 @@ if(TAU_BUILD_REPL_WASM)
 	set(TAU_BUILD_STATIC_LIBRARY ON)
 endif()
 
-if(TAU_BUILD_SHARED_LIBRARY)
-	set(TAU_BUILD_PIC ON)
-endif()
 
-if(NOT TAU_BUILD_STATIC_LIBRARY AND NOT TAU_BUILD_SHARED_LIBRARY
-	AND NOT TAU_BUILD_EXECUTABLE AND NOT TAU_BUILD_SHARED_EXECUTABLE
+if(NOT TAU_BUILD_STATIC_LIBRARY AND NOT TAU_BUILD_EXECUTABLE
 	AND NOT TAU_BUILD_UNIT_TESTS AND NOT TAU_BUILD_INTEGRATION
 	AND NOT TAU_BUILD_API_TESTS AND NOT TAU_BUILD_REPL_TESTS
 	AND NOT TAU_BUILD_BENCHMARK)
@@ -389,26 +402,21 @@ if(TAU_BUILD_REPL_WASM AND NOT TAU_WASM_PTHREADS)
 		"TAU_BUILD_REPL_WASM=ON requires TAU_WASM_PTHREADS=ON.")
 endif()
 
-# emcc requires every linked object to agree on -pthread (shared vs
-# non-shared wasm memory), so this goes on the global flags -- ahead of
-# add_subdirectory(src) and js/repl's FTXUI build -- rather than as a
-# target_compile_options() on tau_repl alone. Boost is a prebuilt dependency,
-# so it gets its own pthread-enabled dist instead (TAU_BOOST_PTHREAD below).
+# emcc requires every linked object to agree on -pthread (shared or
+# non-shared wasm memory), so this goes on the global flags rather than on
+# tau_repl alone: they reach every target of this build, and the store
+# packages built for the target (Boost, FTXUI, the parser SDK) take them as
+# their compile flags, which their ids record.
 if(TAU_WASM_PTHREADS)
 	string(APPEND CMAKE_C_FLAGS " -pthread")
 	string(APPEND CMAKE_CXX_FLAGS " -pthread")
 	string(APPEND CMAKE_EXE_LINKER_FLAGS " -pthread")
 endif()
 
-# Every wasm-linked object must agree on the exception-encoding setting
-# (WASM_LEGACY_EXCEPTIONS; see cmake/tau-common.cmake's target_setup(), which
-# carries -fwasm-exceptions and this flag for tau's own targets). That alone
-# does not reach FTXUI's FetchContent build or libtauparser -- add_subdirectory
-# (external/parser) below defines its own target_setup(), of the same name but
-# a different signature, in external/parser/cmake/target_setup.cmake; it wins
-# for the parser's own targets since it is (re-)included after
-# tau-common.cmake's is defined. So this goes on the global flags too, ahead
-# of both, the same way -pthread does above.
+# Every wasm-linked object must agree on the exception encoding as well
+# (WASM_LEGACY_EXCEPTIONS). target_setup() in cmake/tau-common.cmake carries
+# -fwasm-exceptions and this flag for tau's own targets only, so it goes on
+# the global flags too, for the same reach as -pthread above.
 if(EMSCRIPTEN)
 	string(APPEND CMAKE_C_FLAGS " -sWASM_LEGACY_EXCEPTIONS=0")
 	string(APPEND CMAKE_CXX_FLAGS " -sWASM_LEGACY_EXCEPTIONS=0")
@@ -418,21 +426,7 @@ endif()
 #
 # Fine tuning definitions according to build type and options
 #
-if(CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-	set(TAU_BUILD_BENCHMARK ON)
-	set(TAU_CACHE ON)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
-	set(TAU_BUILD_BENCHMARK OFF)
-	set(TAU_CACHE OFF)
-#	set(TAU_LOG_TRACE_TESTS ON)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Release")
-	set(TAU_BUILD_BENCHMARK OFF)
-	set(TAU_CACHE ON)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Devel")
-	set(TAU_BUILD_BENCHMARK OFF)
-	set(TAU_CACHE ON)
-elseif(CMAKE_BUILD_TYPE STREQUAL "Coverage")
-	set(TAU_BUILD_BENCHMARK OFF)
+if(CMAKE_BUILD_TYPE STREQUAL "Coverage")
 	message(STATUS "Building with coverage information")
 	# Directory options, not CMAKE_<LANG>_FLAGS: the store producers take those
 	# flags, and an instrumented dependency embeds absolute .gcda paths.
@@ -444,7 +438,6 @@ elseif(CMAKE_BUILD_TYPE STREQUAL "Coverage")
 	# repl tests drive the `tau` executable, so it has to be built too
 	set(TAU_BUILD_REPL_TESTS ON)
 	set(TAU_BUILD_EXECUTABLE ON)
-	set(TAU_BUILD_BENCHMARK OFF)
 endif()
 
 #
@@ -471,8 +464,17 @@ endif()
 #
 # Defining available definitions
 #
+# tau_string_hash.h hashes with MurmurHash64A unless TAU_USE_STD_HASH is
+# defined. The definitions below reach the library and everything that links
+# it, the SDK and both Python bindings among them, so all hash alike.
+if(TAU_USE_PORTABLE_HASH)
+	set(TAU_USE_STD_HASH OFF)
+else()
+	set(TAU_USE_STD_HASH ON)
+endif()
 set(TAU_DEFINITIONS
 	TAU_CACHE
+	TAU_USE_STD_HASH
 	TAU_LOG_LINES
 	TAU_LOG_LINE_PATHS
 	TAU_LOG_CHANNELS
@@ -485,10 +487,8 @@ message(STATUS "TAU_LOG_LINE_PATHS: ${TAU_LOG_LINE_PATHS}")
 message(STATUS "TAU_LOG_CHANNELS: ${TAU_LOG_CHANNELS}")
 message(STATUS "TAU_LOG_TRACE_TESTS: ${TAU_LOG_TRACE_TESTS}")
 message(STATUS "TAU_BUILD_STATIC_LIBRARY: ${TAU_BUILD_STATIC_LIBRARY}")
-message(STATUS "TAU_BUILD_SHARED_LIBRARY: ${TAU_BUILD_SHARED_LIBRARY}")
 message(STATUS "TAU_BUILD_EXECUTABLE: ${TAU_BUILD_EXECUTABLE}")
 message(STATUS "TAU_ARTIFACT_PREINST: ${TAU_ARTIFACT_PREINST}")
-message(STATUS "TAU_BUILD_SHARED_EXECUTABLE: ${TAU_BUILD_SHARED_EXECUTABLE}")
 message(STATUS "TAU_BUILD_TESTS: ${TAU_BUILD_TESTS}")
 message(STATUS "TAU_BUILD_UNIT_TESTS: ${TAU_BUILD_UNIT_TESTS}")
 message(STATUS "TAU_BUILD_INTEGRATION: ${TAU_BUILD_INTEGRATION}")
@@ -497,8 +497,8 @@ message(STATUS "TAU_BUILD_REPL_TESTS: ${TAU_BUILD_REPL_TESTS}")
 message(STATUS "TAU_BUILD_BA_TESTS: ${TAU_BUILD_BA_TESTS}")
 message(STATUS "TAU_BUILD_BENCHMARK: ${TAU_BUILD_BENCHMARK}")
 message(STATUS "TAU_TEST_MEASURE: ${TAU_TEST_MEASURE}")
-# TAU_BUILD_JOBS_REASON is only set when TAU_BUILD_JOBS_RESOLVED came from
-# auto-detection (see tau-resolve.cmake); empty otherwise (explicit -D/env).
+# TAU_BUILD_JOBS_REASON is set when cmake/tau-jobs.cmake computed
+# TAU_BUILD_JOBS_RESOLVED, and empty for a count -D or the environment gave.
 if(TAU_BUILD_JOBS_REASON)
 	message(STATUS "TAU_BUILD_JOBS: ${TAU_BUILD_JOBS_RESOLVED} (${TAU_BUILD_JOBS_REASON})")
 else()
@@ -527,7 +527,12 @@ message(STATUS "CMAKE_CXX_COMPILER: ${CMAKE_CXX_COMPILER}")
 message(STATUS "CMAKE_CXX_COMPILER_VERSION: ${CMAKE_CXX_COMPILER_VERSION}")
 message(STATUS "CMAKE_CXX_STANDARD: ${CMAKE_CXX_STANDARD}")
 
-set(CMAKE_INSTALL_PREFIX "${TAU_SHARED_PREFIX_RESOLVED}" CACHE PATH "Install prefix" FORCE)
+# An install goes to the shared prefix unless the user gave one.
+# GNUInstallDirs derives the library folder from the prefix, so it comes after.
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+	set(CMAKE_INSTALL_PREFIX "${TAU_SHARED_PREFIX_RESOLVED}" CACHE PATH "Install prefix" FORCE)
+endif()
+include(GNUInstallDirs)
 message(STATUS "CMAKE_INSTALL_PREFIX: ${CMAKE_INSTALL_PREFIX}")
 message(STATUS "CMAKE_INSTALL_BINDIR: ${CMAKE_INSTALL_BINDIR}")
 message(STATUS "CMAKE_INSTALL_LIBDIR: ${CMAKE_INSTALL_LIBDIR}")
@@ -778,7 +783,7 @@ add_custom_target(tau_parsers ALL DEPENDS ${TAU_GENERATED_PARSER_HEADERS})
 if(TAU_ADDRESS_SANITIZER)
 	if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address")
-		set(CMAKE_LINKER_FLAGS "${CMAKE_LINKER_FLAGS} -fsanitize=address")
+		add_link_options(-fsanitize=address)
 	elseif(MSVC)
 		# /Zi and /DEBUG give a report its file names and line numbers. The
 		# container annotations are off: the store packages are built
@@ -819,20 +824,14 @@ include(tau-pack-shards)
 # being forced. A mismatch is a hard error that names both fixes.
 tau_parser_packages_check_lto("${TAU_LTO}")
 
-# external/parser keeps its own compile-option table (it is not LTO'd by
-# default), so when tau LTO-compiles, mixing LTO and non-LTO objects in the
-# same COMDAT groups breaks gold's LTO plugin at link time. Force the parser
-# static lib to LTO-compile too whenever tau does, to keep everything uniform.
-if (TARGET tauparser_static AND TAU_LTO_COMPILE_FLAGS AND
-	(COMPILE_OPTIONS MATCHES "flto" OR COMPILE_OPTIONS MATCHES "/GL"))
-	target_compile_options(tauparser_static PRIVATE "${TAU_LTO_COMPILE_FLAGS}")
-endif()
-
 #
 # Adding src dir
 #
 message(STATUS "Building src")
 add_subdirectory("src")
+if(TARGET ${TAU_STATIC_LIB_NAME})
+	tau_check_interface_definitions(${TAU_STATIC_LIB_NAME})
+endif()
 
 #
 # Testing
@@ -1052,10 +1051,9 @@ if("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
 		# Plain cmake --install: bundle the cvc5 closure beside the executable so
 		# the relative CMAKE_INSTALL_RPATH finds it. Without this the absolute
 		# store path from the link would be the only way libcvc5 resolves. An
-		# SDK-only install (no executable, no shared library) needs no runtime
-		# copy: its consumer resolves cvc5 through find_dependency.
-		if(TAU_BUILD_EXECUTABLE OR TAU_BUILD_SHARED_EXECUTABLE
-				OR TAU_BUILD_SHARED_LIBRARY)
+		# SDK-only install (no executable) needs no runtime copy: its
+		# consumer resolves cvc5 through find_dependency.
+		if(TAU_BUILD_EXECUTABLE)
 			if (WIN32)
 				install_cvc5("${TAU_PKG_DESTINATION}" "${TAU_PKG_COMPONENT}" "Windows")
 			elseif (APPLE)

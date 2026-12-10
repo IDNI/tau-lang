@@ -6,7 +6,8 @@
 # This Dockerfile contains the following stages (--target <stage>):
 # - base: contains the base system with installed system dependencies
 # - Linux branch is:
-#   - deps: dependencies (cvc5)
+#   - deps: oras, which reads the remote store, and the Python 3.14 venv the
+#     binding builds against; the store packages resolve in the *-resolve stages
 #   - linux-resolve: resolves every Linux store package once, for build and asan
 #   - build: builds tau executable and runs tests
 #   - packages: creates a release packages (deb and rpm)
@@ -15,11 +16,14 @@
 #   - testnet: runs the tau-testnet suite on that wheel, compiling nothing
 #   - asan: builds and runs the tests with the address sanitizer
 #   - linux-devel: builds and runs the devel suite, with asserts live
+#   - linux-external-ba: builds a pack with the out-of-tree BA of
+#     tests/external_ba and runs its suites
 #   - linux-gcc: builds the library with gcc
 #   - runner: provides a deb based image with installed tau package
 #   - rpm-runner: provides an rpm based image with installed tau package
 # - Windows branch is:
-#   - w64-deps: dependencies built with mingw-w64 (cvc5 and boost)
+#   - w64-deps: adds wine and replaces Ubuntu's mingw-w64 with GCC 16; the
+#     Windows store packages resolve in w64-build-resolve
 #   - w64-build: builds tau executable for Windows, and (TESTS=yes) runs its suite under wine
 #   - w64-packages: creates a release packages (installer and zip file)
 # - WebAssembly branch is (see AGENTS.md's WebAssembly section for the constraints):
@@ -39,11 +43,11 @@
 #   build runs the tests on top of build-compile, so the tau-wheel stage can
 #   reuse the compiled tree without running the tau suite
 
-# use --build-arg BUILD_JOBS=N to set the number of build jobs (default is 5, 0 is for half of the available logical CPU cores)
+# use --build-arg BUILD_JOBS=N to set the number of build and test jobs (default is 5)
 # use --build-arg BUILD_PRESET="debug" for building of the debugging version (build stage)
 # use --build-arg PRESET_FAMILY="-gcc" to build and package the gcc family (build and packages stages)
 # use --build-arg TESTS="no" to skip running tests (build, w64-build, wasm-node, wasm-browser)
-# use --build-arg NIGHTLY="yes" to build a nightly package (packages and w64-packages stages)
+# use --build-arg NIGHTLY="yes" to build a nightly package (packages, w64-packages, wasm-sdk-packages and wasm-npm stages)
 
 # Use BUILD_KIT=1 (install docker-buildx) to avoid rebuilds of unnecessary stages
 
@@ -57,7 +61,8 @@
 
 # --rm flag is used to remove the container after it exits
 
-# Number of build jobs (0 to use all available logical CPU cores)
+# Number of build and test jobs: the -DTAU_BUILD_JOBS of ./dev preset and the
+# -j of ctest, so a positive number
 ARG BUILD_JOBS=5
 
 # ============================================================
@@ -71,7 +76,9 @@ FROM ubuntu:24.04@sha256:224a1869083a311ef3f13648a154ba79832fbef6364d31493642ca0
 # Install dependencies
 # nanobind never reaches the system Python: the deps stage makes the shared
 # Python 3.14 venv the binding builds against.
-RUN echo "(BUILD) -- Installing dependencies" && \
+RUN printf '%s\n' 'Acquire::Retries "5";' \
+	> /etc/apt/apt.conf.d/80-tau-retries && \
+	echo "(BUILD) -- Installing dependencies" && \
 	apt-get update && apt-get install -y \
 	bash wget git gnupg nsis rpm ninja-build bison ccache curl ca-certificates unzip time \
 	python3-pip python3-venv python3-dev \
@@ -180,7 +187,8 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 	TAU_PARSER_COMMIT=${TAU_PARSER_COMMIT}
 
 # The HTTP oracle in nlang links libcurl.
-RUN apt-get update && apt-get install -y --no-install-recommends libcurl4-openssl-dev
+RUN (apt-get update --error-on=any || { sleep 5 && apt-get update --error-on=any; }) \
+	&& apt-get install -y --no-install-recommends libcurl4-openssl-dev
 
 ARG BUILD_JOBS=5
 # Argument PRESET_FAMILY=-gcc builds and packages the gcc family (the
@@ -221,10 +229,10 @@ RUN --mount=type=secret,id=gh_token \
 
 FROM linux-resolve AS build-resolve
 
-# Argument NIGHTLY=yes is used to build nightly packages (works only if RELEASE=yes)
+# Argument NIGHTLY=yes builds nightly packages: VERSION becomes its first line
+# followed by -YYYY-MM-DD, the date of the build
 ARG NIGHTLY=no
 
-# if NIGHTLY is set to yes, then add .YYYY-MM-DD to the first line of the VERSION file
 RUN if [ "$NIGHTLY" = "yes" ]; then \
 	echo -n "$(head -n 1 VERSION)-$(date --iso)" > VERSION; \
 fi
@@ -511,6 +519,23 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 	ccache --show-stats
 
 # ------------------------------------------------------------
+# Build a pack of tau, sbf and the out-of-tree BA of tests/external_ba, the one
+# BA that registers with tau_register_ba, and run every suite the pack can run
+# (scripts/test-external-ba.sh). Its configure takes ccache by itself and the
+# store packages linux-resolve resolved, so the stage mounts no publish secret.
+
+FROM linux-resolve AS linux-external-ba
+
+ARG BUILD_JOBS=5
+
+RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
+	--mount=type=secret,id=gh_token \
+	echo "(BUILD) -- Building and testing the out-of-tree BA" && \
+	scripts/with-gh-token scripts/test-external-ba.sh \
+		build/external-ba ${BUILD_JOBS} && \
+	ccache --show-stats
+
+# ------------------------------------------------------------
 # Resolve the store packages of the gcc build, which no other Linux stage
 # uses: a gcc configure builds its packages with gcc, so their ids differ from
 # the clang ones. The launchers and the preset match linux-gcc, so the ids
@@ -552,9 +577,10 @@ RUN --mount=type=cache,target=/root/.ccache,sharing=locked \
 # ============================================================
 
 # ------------------------------------------------------------
-# Runner image
+# Runner image. The runner bases are pinned by digest, like base, so a rebuild
+# installs the package into the same system.
 
-FROM debian:trixie-slim AS runner
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runner
 
 # Copy the tau deb package
 COPY --from=packages /root/.tau/packages/*.deb /
@@ -572,9 +598,9 @@ CMD []
 # ------------------------------------------------------------
 # RPM runner image
 
-FROM fedora:40 AS rpm-runner
+FROM fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c AS rpm-runner
 
-# Copy the tau deb package
+# Copy the tau rpm package
 COPY --from=packages /root/.tau/packages/*.rpm /
 
 # Install it and remove the package
@@ -670,10 +696,10 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 	TAU_PARSER_GIT_COMMIT_HASH=${TAU_PARSER_GIT_COMMIT_HASH} \
 	TAU_PARSER_COMMIT=${TAU_PARSER_COMMIT}
 
-# Argument NIGHTLY=yes is used to build nightly packages (works only if RELEASE=yes)
+# Argument NIGHTLY=yes builds nightly packages: VERSION becomes its first line
+# followed by -YYYY-MM-DD, the date of the build
 ARG NIGHTLY=no
 
-# if NIGHTLY is set to yes, then add .YYYY-MM-DD to the first line of the VERSION file
 RUN if [ "$NIGHTLY" = "yes" ]; then \
 	echo -n "$(head -n 1 VERSION)-$(date --iso)" > VERSION; \
 fi
@@ -1104,7 +1130,8 @@ ENV TAU_GIT_DESCRIBED=${TAU_GIT_DESCRIBED} \
 	TAU_PARSER_GIT_COMMIT_HASH=${TAU_PARSER_GIT_COMMIT_HASH} \
 	TAU_PARSER_COMMIT=${TAU_PARSER_COMMIT}
 
-# if NIGHTLY is set to yes, then add .YYYY-MM-DD to the first line of the VERSION file
+# Argument NIGHTLY=yes builds nightly packages: VERSION becomes its first line
+# followed by -YYYY-MM-DD, the date of the build
 ARG NIGHTLY=no
 RUN if [ "$NIGHTLY" = "yes" ]; then \
 	echo -n "$(head -n 1 VERSION)-$(date --iso)" > VERSION; \
