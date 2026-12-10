@@ -394,8 +394,7 @@ static result<atom_verdict> qlt_atom_holds_in_type3(
 // open atom as holding, so the encoding would win `F(a && u)` wherever `a`
 // alone holds, and Algorithm B has no later check of its strategy on the data.
 // Returns whether every T_3 type decides every atom (false when there is no
-// T_3 type, or a 1-type has no long long witness); an error when the
-// constants cannot be collected.
+// T_3 type); an error when the constants cannot be collected.
 template <NodeType node>
 static result<bool> alg_a_can_classify(
     tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
@@ -404,10 +403,6 @@ static result<bool> alg_a_can_classify(
 	TAU_TRY(auto a_constants, omcat::collect_qlt_constants<node>(fm));
 	auto a_T3        = omcat::enumerate_qlt_T3(a_constants);
 	if (a_T3.empty()) return r.with_value(false);
-	// An atom is judged at a type's witness; a type without one would be
-	// counted as holding every atom (qlt_type_A_bitmasks).
-	for (const auto& t1 : omcat::enumerate_qlt_T1(a_constants))
-		if (!t1.realize()) return r.with_value(false);
 	for (auto& [f, _] : atoms)
 		for (auto& t : a_T3) {
 			TAU_TRY(auto h,
@@ -1126,12 +1121,10 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 					omcat::qlt_type1 t1;
 					t1.pos = pos;
 					t1.constants = constants;
-					auto w = t1.realize();
-					if (!w) { built_ok = false; break; }
-					omcat::rational v = *w;
-					std::string lit = std::to_string(v.p)
+					const omcat::rational v = t1.realize();
+					std::string lit = v.p.to_string()
 						+ (v.q == 1 ? std::string()
-						   : "/" + std::to_string(v.q));
+						   : "/" + v.q.to_string());
 					// Text-parse route: wff start symbol,
 					// io classification resolved by name.
 					std::string expr = var + "[t]:qlt = {"

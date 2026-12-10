@@ -1,12 +1,13 @@
-"""The REPL socket (/ws/repl) once its REPL has exited.
+"""The REPL socket (/ws/repl): the REPL's arguments, an interrupt, and the
+session once its REPL has exited.
 
 Run from the repository root:
 
     python -m unittest -v ide.test_server_repl
 
 A fake tau (a small python script) stands in for the binary, so no build is
-needed: it answers each command with `%1: T`, exits at `quit.` and closes its
-input at `close-input.`. The test
+needed: its banner names its arguments, it answers each command with `%1: T`,
+exits at `quit.` and on SIGINT and closes its input at `close-input.`. The test
 talks to the app over ASGI directly, so that a message that never comes
 fails the test instead of blocking it.
 """
@@ -30,8 +31,11 @@ class ReplSocketTests(unittest.IsolatedAsyncioTestCase):
         fake = self.dir / "tau"
         fake.write_text(
             f"#!{sys.executable}\n"
-            "import sys\n"
-            "print('Tau banner')\n"
+            "import signal, sys\n"
+            "def interrupted(*_):\n"
+            "    print('SIGINT', flush=True); sys.exit(130)\n"
+            "signal.signal(signal.SIGINT, interrupted)\n"
+            "print('Tau banner, args:', ' '.join(sys.argv[1:]))\n"
             "sys.stdout.write('tau> '); sys.stdout.flush()\n"
             "import os, time\n"
             "for line in sys.stdin:\n"
@@ -93,6 +97,20 @@ class ReplSocketTests(unittest.IsolatedAsyncioTestCase):
             out += d["data"]
             if d["type"] == kind and text in out:
                 return out
+
+    async def test_the_repl_prints_no_timing_report(self):
+        banner = await self._until("output", "tau> ")
+        self.assertIn("args: --color false --benchmarks false", banner)
+
+    async def test_an_interrupt_signals_the_repl(self):
+        # Ctrl+C in the pane: tau ends on SIGINT, and so does the session
+        await self._until("output", "tau> ")
+        await self.to_app.put({"type": "websocket.receive",
+                               "text": json.dumps({"type": "interrupt"})})
+        await self._until("output", "SIGINT")
+        await self._until("exit")
+        m = await self._next()
+        self.assertEqual(m["type"], "websocket.close", m)
 
     async def test_quit_ends_the_session(self):
         # the REPL exits at quit: the server says so and closes the socket

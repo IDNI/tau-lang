@@ -49,6 +49,7 @@
 
 #if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
 #define TAU_HAS_BOUNDED_CALL 1
+#include "child_processes.h"
 #include <cerrno>
 #include <csignal>
 #include <cstring>
@@ -146,6 +147,7 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 		::_exit(w == 1 ? 0 : 1);
 	}
 	::close(fd[1]);
+	live_child listed(pid);
 	bool answered = false, timed_out = false;
 	for (;;) {
 		// rounded up, so the child is never killed before the bound
@@ -163,6 +165,7 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	}
 	::close(fd[0]);
 	if (!answered) ::kill(pid, SIGKILL);
+	listed.release();
 	int st = 0;
 	while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
 	if (answered) return finish(bounded_outcome::done);

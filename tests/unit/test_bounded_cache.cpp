@@ -30,6 +30,7 @@
 #include <map>
 #include <random>
 #include <sstream>
+#include <type_traits>
 #include <vector>
 
 using idni::tau_lang::bounded_cache;
@@ -42,6 +43,10 @@ namespace {
 int compute(int k) { return k * k; }
 
 } // namespace
+
+// A copy would keep a queue of iterators into the map of its source.
+static_assert(!std::is_copy_constructible_v<bounded_cache<int, int>>);
+static_assert(!std::is_copy_assignable_v<bounded_cache<int, int>>);
 
 TEST_SUITE("bounded_cache — correctness") {
 
@@ -148,6 +153,38 @@ TEST_SUITE("bounded_cache — correctness") {
 		bc.emplace(200, compute(200));
 		CHECK(bc.size() == 16);
 		CHECK(bc.evictions() == 1);
+	}
+
+	TEST_CASE("erase by iterator keeps the FIFO order of the rest") {
+		bounded_cache<int, int, std::less<int>, 4> bc;
+		for (int i = 0; i < 4; ++i) bc.emplace(i, compute(i));
+		bc.erase(bc.find(1));
+		CHECK(bc.size() == 3);
+		bc.emplace(10, compute(10));
+		CHECK(bc.evictions() == 0);
+		// 0 is the oldest entry left, then 2: 1 left the queue with its
+		// entry.
+		bc.emplace(11, compute(11));
+		CHECK(!bc.contains(0));
+		CHECK(bc.contains(2));
+		bc.emplace(12, compute(12));
+		CHECK(!bc.contains(2));
+		CHECK(bc.contains(3));
+		CHECK(bc.evictions() == 2);
+	}
+
+	TEST_CASE("clear empties the queue with the map") {
+		std::size_t bound = 2;
+		bounded_cache<int, int> bc{&bound};
+		bc.emplace(0, compute(0));
+		bc.emplace(1, compute(1));
+		bc.clear();
+		CHECK(bc.empty());
+		for (int i = 5; i < 8; ++i) bc.emplace(i, compute(i));
+		CHECK(bc.evictions() == 1);
+		CHECK(!bc.contains(5));
+		CHECK(bc.contains(6));
+		CHECK(bc.contains(7));
 	}
 
 	TEST_CASE("verdict equivalence: bounded vs unbounded on streaming workload") {

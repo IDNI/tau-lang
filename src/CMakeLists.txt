@@ -73,8 +73,6 @@ include(tau-shared-version-license)
 version_license(
 	"${PROJECT_SOURCE_DIR}/cmake/version_license.cpp.template"
 	"${CMAKE_CURRENT_BINARY_DIR}/version_license.cpp")
-# a checkout configured before the move still holds the header it generated
-file(REMOVE "${CMAKE_CURRENT_SOURCE_DIR}/version_license.h")
 
 set(TAU_SOURCES
 	${TAU_GENERATED_PARSER_SOURCES}
@@ -86,14 +84,32 @@ set(TAU_SOURCES
 	"${CMAKE_CURRENT_BINARY_DIR}/version_license.cpp"
 )
 
+# The start-up check of the cvc5 library version (backends/cvc5/cvc5_version.h)
+# compares what the loaded library reports with the version of the headers this
+# build compiles against. Only this translation unit carries the version.
+if("cvc5" IN_LIST TAU_BA_REQUIRED_PACKAGES)
+	if(NOT cvc5_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+")
+		message(FATAL_ERROR
+			"cannot read the cvc5 version: cvc5_VERSION is '${cvc5_VERSION}'")
+	endif()
+	list(APPEND TAU_SOURCES backends/cvc5/cvc5_version.cpp)
+	set_source_files_properties(backends/cvc5/cvc5_version.cpp PROPERTIES
+		COMPILE_DEFINITIONS "TAU_CVC5_BUILD_VERSION=\"${cvc5_VERSION}\"")
+endif()
+
 
 set(CLI_SOURCES
 	main.cpp
 )
 
 set(TAU_HEADER_TEMPLATE ${CMAKE_CURRENT_SOURCE_DIR}/tau.h.in)
-set(TAU_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/tau.h)
+# Generated beside the tau_pack.h it includes, in each build folder: every
+# target that includes tau.h has that folder on its include path.
+set(TAU_HEADER ${TAU_PACK_INCLUDE_DIR}/tau.h)
 set(TAU_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
+# Builds of older commits generate tau.h into src/. There an #include "tau.h"
+# of a file in src/ finds that copy before any include path, so it goes.
+file(REMOVE "${CMAKE_CURRENT_SOURCE_DIR}/tau.h")
 
 message(STATUS "TAU_HEADER_TEMPLATE: ${TAU_HEADER_TEMPLATE}")
 message(STATUS "TAU_HEADER: ${TAU_HEADER}")
@@ -116,29 +132,6 @@ add_custom_target(tau_header ALL DEPENDS ${TAU_HEADER})
 # a file-level DEPENDS across directory scopes is not enough for Unix Makefiles
 add_dependencies(tau_header tau_parsers)
 
-#
-# object library
-#
-add_library(${TAU_OBJECT_LIB_NAME} OBJECT)
-target_sources(${TAU_OBJECT_LIB_NAME} PRIVATE ${TAU_SOURCES})
-target_setup(${TAU_OBJECT_LIB_NAME})
-target_link_libraries(${TAU_OBJECT_LIB_NAME} tauparser ${TAU_BOOST_LIBS} ${TAU_BA_LINK_LIBS})
-if (TAU_BUILD_PIC AND NOT MSVC)
-	target_compile_options(${TAU_OBJECT_LIB_NAME} PRIVATE -fPIC)
-endif()
-target_include_directories(${TAU_OBJECT_LIB_NAME} PUBLIC
-	$<BUILD_INTERFACE:${TAU}/src>
-	$<BUILD_INTERFACE:${TAU}/parser>
-)
-add_dependencies(${TAU_OBJECT_LIB_NAME} tau_header)
-
-# Nothing links the object library: the static and shared libraries each compile
-# TAU_SOURCES themselves, and no other target references it.  Left in the default
-# build it recompiles the whole source set -- including the heaviest full-stack
-# TUs -- for a result no target consumes, which is also what exhausted memory in
-# parallel builds.  Still buildable on demand:
-#   cmake --build <dir> --target TAUo
-exclude(${TAU_OBJECT_LIB_NAME})
 
 #
 # static library
@@ -181,9 +174,8 @@ if(NOT TAU_BUILD_STATIC_LIBRARY)
 endif()
 
 # `tau compile` links this library as the emitted artifact's tau_prebuilt, so
-# only here -- not the object or shared libraries -- pre-instantiates the
-# artifact pack templates (src/artifact_pack.def) the artifact's main.cpp
-# extern-declares, when TAU_ARTIFACT_PREINST is on. A layered build's shards
+# it pre-instantiates the artifact pack templates (src/artifact_pack.def) the
+# artifact's main.cpp extern-declares, when TAU_ARTIFACT_PREINST is on. A layered build's shards
 # instantiate them already (src/pack_instances.def).
 if(TAU_ARTIFACT_PREINST AND NOT TAU_PACK_LAYERED)
 	target_sources(${TAU_STATIC_LIB_NAME} PRIVATE instantiate_artifact_pack.cpp)
@@ -428,7 +420,7 @@ if(TAU_BUILD_STATIC_LIBRARY)
 		DESTINATION ${TAU_SDK_INSTALL_ROOT}/include
 		COMPONENT "Library"
 		FILES_MATCHING PATTERN "*.generated.h")
-	install(FILES "${TAU_PACK_INCLUDE_DIR}/tau_pack.h"
+	install(FILES "${TAU_PACK_INCLUDE_DIR}/tau_pack.h" "${TAU_HEADER}"
 		DESTINATION ${TAU_SDK_INSTALL_ROOT}/include
 		COMPONENT "Library")
 	# tau_compile.tmpl.h includes this generated header, so an installed SDK
@@ -522,28 +514,6 @@ if(TAU_BUILD_STATIC_LIBRARY)
 	endif()
 endif()
 
-#
-# shared library
-#
-add_library(${TAU_SHARED_LIB_NAME} SHARED)
-add_library(${namespace}::${TAU_SHARED_LIB_NAME} ALIAS ${TAU_SHARED_LIB_NAME})
-target_sources(${TAU_SHARED_LIB_NAME} PRIVATE ${TAU_SOURCES})
-target_link_libraries(${TAU_SHARED_LIB_NAME} tauparser ${TAU_BOOST_LIBS} ${TAU_BA_LINK_LIBS})
-target_include_directories(${TAU_SHARED_LIB_NAME} PUBLIC
-	$<BUILD_INTERFACE:${TAU}/src>
-	$<BUILD_INTERFACE:${TAU}/parser>
-	$<INSTALL_INTERFACE:.>
-)
-set_target_properties(${TAU_SHARED_LIB_NAME} PROPERTIES
-	EXPORT_NAME ${TAU_SHARED_LIB_NAME}
-	PUBLIC_HEADER "${TAU_HEADERS}"
-)
-add_dependencies(${TAU_SHARED_LIB_NAME} tau_header)
-tau_heavy_pool(${TAU_SHARED_LIB_NAME})
-
-if(NOT TAU_BUILD_SHARED_LIBRARY)
-	exclude(${TAU_SHARED_LIB_NAME})
-endif()
 
 #
 # executable
@@ -605,25 +575,6 @@ if(TAU_BUILD_EXECUTABLE)
 	endif()
 endif(TAU_BUILD_EXECUTABLE)
 
-#
-# executable using shared library
-#
-if(TAU_BUILD_SHARED_EXECUTABLE)
-        add_executable(${TAU_EXE_SHARED_NAME})
-        target_sources(${TAU_EXE_SHARED_NAME} PRIVATE ${CLI_SOURCES})
-        target_setup(${TAU_EXE_SHARED_NAME})
-        target_link_libraries(${TAU_EXE_SHARED_NAME} ${TAU_SHARED_LIB_NAME} ${TAU_BA_LINK_LIBS})
-	target_include_directories(${TAU_EXE_SHARED_NAME} PUBLIC
-		$<BUILD_INTERFACE:${TAU}/src>
-		$<BUILD_INTERFACE:${TAU}/parser>
-	)
-	add_dependencies(${TAU_EXE_SHARED_NAME} tau_header)
-	if(TAU_PARSER_HAS_FTXUI_DEP)
-		target_link_libraries(${TAU_EXE_SHARED_NAME}
-			ftxui::screen ftxui::dom ftxui::component)
-		target_compile_definitions(${TAU_EXE_SHARED_NAME} PRIVATE TAU_PARSER_HAS_FTXUI)
-	endif()
-endif(TAU_BUILD_SHARED_EXECUTABLE)
 
 #
 # install

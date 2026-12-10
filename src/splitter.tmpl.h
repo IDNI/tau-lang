@@ -188,11 +188,12 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 		return tau::_0(find_ba_type<node>(path));
 	};
 	auto reverse_split_coeff = [&](tref coeff) {
-		// We need to split the negated constant
-		coeff = tau::build_bf_neg(coeff);
-		DBG(assert(is<node>(tau::trim(coeff), tau::ba_constant));)
+		// Split the negated constant; a failed split keeps the
+		// coefficient as it is.
+		const tref neg = tau::build_bf_neg(coeff);
+		DBG(assert(is<node>(tau::trim(neg), tau::ba_constant));)
 		auto s_opt = r.merge_take(
-			tau_splitter<BAs...>(tau::get(coeff)[0], st));
+			tau_splitter<BAs...>(tau::get(neg)[0], st));
 		if (!s_opt.has_value()) return coeff;
 		// Negate again to get the reversed splitter
 		return tau::build_bf_neg(*s_opt);
