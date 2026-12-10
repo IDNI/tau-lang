@@ -286,23 +286,23 @@ add_repl_test(normalize_cmd-issue185_juxtaposed_min_sat
 # A shift by a literal and a subtraction with nothing growing around it
 # get no cast.
 add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_is_pinned
-	"%1: z !< \\(bv\\[8\\]\\) \\(x<<y\\)\n.*%1: z !< \\(bv\\[8\\]\\) \\(x<<y\\)\n"
+	"%1: z !< \\(bv\\[8\\]\\) \\(x:bv\\[8\\]<<y:bv\\[8\\]\\)\n.*%1: z !< \\(bv\\[8\\]\\) \\(x:bv\\[8\\]<<y:bv\\[8\\]\\)\n"
 	"n x:bv[8] << y <= z"
 	"n z:bv[8] !< (bv[8]) (x:bv[8] << y:bv[8])"
 	FLAGS --bv-widening REQUIRES bv)
 add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_under_sum_is_pinned
-	"%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x<<\\(bv\\[9\\]\\) y\\)\\+\\(bv\\[9\\]\\) z\\)\n.*%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x<<\\(bv\\[9\\]\\) y\\)\\+\\(bv\\[9\\]\\) z\\)\n"
+	"%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x:bv\\[8\\]<<\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n.*%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x:bv\\[8\\]<<\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n"
 	"n (x:bv[8] << y) + z <= k"
 	"n (bv[9]) k:bv[8] !< (bv[9]) (((bv[9]) x:bv[8] << (bv[9]) y:bv[8]) + (bv[9]) z:bv[8])"
 	FLAGS --bv-widening REQUIRES bv)
 add_multiline_repl_test(normalize_cmd-bv_widened_subtraction_under_sum_is_pinned
-	"%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x-\\(bv\\[9\\]\\) y\\+\\(bv\\[9\\]\\) z\\)\n.*%1: \\(bv\\[9\\]\\) k !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x-\\(bv\\[9\\]\\) y\\+\\(bv\\[9\\]\\) z\\)\n"
+	"%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x:bv\\[8\\]-\\(bv\\[9\\]\\) y:bv\\[8\\]\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n.*%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x:bv\\[8\\]-\\(bv\\[9\\]\\) y:bv\\[8\\]\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n"
 	"n (x:bv[8] - y) + z <= k"
 	"n (bv[9]) k:bv[8] !< (bv[9]) ((bv[9]) x:bv[8] - (bv[9]) y:bv[8] + (bv[9]) z:bv[8])"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
 	"n x:bv[8] << {3}:bv[8] <= z"
-	"%1: \\(bv\\[11\\]\\) z !< \\(bv\\[11\\]\\) x<<\\{ 3 \\}:bv\\[11\\]\n"
+	"%1: \\(bv\\[11\\]\\) z:bv\\[8\\] !< \\(bv\\[11\\]\\) x:bv\\[8\\]<<\\{ 3 \\}:bv\\[11\\]\n"
 	FLAGS --bv-widening REQUIRES bv)
 # a written amount past size_t is a literal too: it shifts every bit out at
 # any width the pass can choose, and the side gets no cast

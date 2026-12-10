@@ -215,9 +215,8 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 	TEST_CASE("an undecided spec has no core") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
-			auto core = tau_api::unsat_core((realizability
-				? std::string("(fex x (x + <:y>:bv[4])) = 0")
-				: undecided_a) + ".", realizability);
+			auto core = tau_api::unsat_core(undecided_a + ".",
+				realizability);
 			CHECK(!core.has_value());
 			CHECK(report_has_code(core.report(), code::solver_error));
 			const std::string text = report_str(core);
