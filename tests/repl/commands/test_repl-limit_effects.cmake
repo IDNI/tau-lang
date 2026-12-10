@@ -6,49 +6,72 @@ include(tau_repl_pack)
 # Each give-up branch is driven to fire with a cap of 1 on a workload that
 # needs more. Workloads verified by hand 2026-08-17.
 #
-# NOT covered here, deliberately: to_unbounded_continuation's flag-search
-# give-up (satisfiability.tmpl.h SO-1). It only fires on a satisfiable spec
-# whose eventual flag stays unraisable past the boundary -- GitHub-#70-class
-# mixed tau/bv specs measured at 12-271 s. Every small `sometimes` spec
-# raises its flag immediately, and unsat specs are caught by the pre-loop
-# is_run_satisfiable check before the capped loop begins.
-#
 
-# find_fixpoint_phi: a lookback-2 always-spec needs at least 2 phi steps, so
-# a cap of 1 must give up (loudly) and still terminate. A give-up is no
-# verdict: the query must end in an error, never print `%1: T` or `%1: F`
-# (the partial phi used to be decided as if it were the continuation).
-add_repl_test(limit_effect-max_fixpoint_steps_giveup
-	"sat always o1[t] = o1[t-2]"
-	"find_fixpoint_phi: exceeded 1 steps" NO_TRACE
-	FLAGS --max-fixpoint-steps 1 FAIL_REGEX ": T|: F")
-add_repl_test(limit_effect-max_fixpoint_steps_giveup_is_an_error
-	"sat always o1[t] = o1[t-2]"
-	"gave up before reaching a result" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-fixpoint-steps 1)
+# The fixpoint searches of the temporal normalization have no step cap: the
+# time and memory limits bound them. An always part that reads 501 steps
+# back needs 501 unrolling steps before its fixpoint test, more than the 500
+# the former cap allowed, and the search takes them. Under a time limit the
+# same query says that the limit was reached, and gives no verdict. That
+# case tells the two apart only in a fast build: a Release build of the
+# former cap gave up at 0.6 s, before the limit of a second, but a slower
+# build reaches the limit first with the cap too.
+add_repl_test(limit_effect-fixpoint_search_past_500_steps
+	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "exceeded|gave up|[Ee]rror|UNKNOWN|%[0-9]+: F|%[2-9]"
+	TIMEOUT 300 REQUIRES bv)
+add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
+	"sat always o1[t]:bv[1] = o1[t-501]:bv[1]"
+	"time limit reached" NO_TRACE FAIL_REGEX "%1: [TF]|exceeded"
+	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES bv)
 
-# The verdict memo is keyed on the formula; a budget change between two
-# queries must drop it. With the cap raised back to unlimited the same
-# spec, asked again in the same session, must be decided (`: T`) instead
-# of answered from the first query's give-up.
-add_repl_test(limit_effect-max_fixpoint_steps_memo_dropped_on_change
-	"set max-fixpoint-steps 1. sat always o1[t] = o1[t-2]. set max-fixpoint-steps 0. sat always o1[t] = o1[t-2]"
-	": T" NO_FAIL_REGEX NO_TRACE)
+# A time point is a 32-bit integer, and step k of the search stands at the
+# time point after the fixed steps of the spec plus k. Past 2147483647 the
+# sum wrapped around to negative time points, and the search never ended;
+# it says now that it needs a time point Tau does not represent.
+add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point
+	"sat always o1[t]:bv[1] = (o1[t-5]:bv[1] ^ o1[2147483640]:bv[1])"
+	"needs time point 2147483648, past 2147483647" NO_TRACE
+	FAIL_REGEX "%1: [TF]" TIMEOUT 60 REQUIRES bv)
 
-# This workload needs a handful of steps, so it completes under the
-# shipped cap of 500 without ever reaching it.
-add_repl_test(limit_effect-max_fixpoint_steps_default_completes
-	"sat always o1[t] = o1[t-2]"
-	": T" NO_TRACE FAIL_REGEX "exceeded")
-add_repl_test(limit_effect-max_fixpoint_steps_cli_zero_unlimited
-	"get max-fixpoint-steps"
-	"max-fixpoint-steps: *0" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-fixpoint-steps 0)
-
-# The same cap reached through the REPL `set` instead of the CLI flag.
-add_repl_test(limit_effect-max_fixpoint_steps_via_set
-	"set max-fixpoint-steps 1. sat always o1[t] = o1[t-2]"
-	"find_fixpoint_phi: exceeded 1 steps" NO_FAIL_REGEX NO_TRACE)
+# The searches start from sums of time points as well: the step after the
+# last fixed step of the spec, and the lookback past it. With a fixed step
+# at 2147483647 these sums wrapped around before any search began, and
+# `always (o1[t] = 0 && o1[2147483647] = 1)`, which asks o1 to be both 0
+# and 1 at that step, was answered T. Each such sum is checked where it is
+# made, and the command names the time point it needs (or answers F, once
+# Tau represents that time point). With the fixed step at 10, the same
+# spec is the control: it is unsat.
+add_repl_test(limit_effect-fixed_step_at_the_last_time_point
+	"sat always (o1[t]:bv[1] = 0 && o1[2147483647]:bv[1] = 1)"
+	"needs time point 2147483648, past 2147483647|%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
+add_repl_test(limit_effect-fixed_step_at_10
+	"sat always (o1[t]:bv[1] = 0 && o1[10]:bv[1] = 1)"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%[0-9]+: T|[Ee]rror"
+	TIMEOUT 60 REQUIRES bv)
+# A lookback of 5 past a fixed step at 2147483642 starts the phi search
+# at 2147483648.
+add_repl_test(limit_effect-lookback_past_a_fixed_step_near_the_last
+	"sat always o1[t]:bv[1] = (o1[t-5]:bv[1] ^ o1[2147483642]:bv[1])"
+	"needs time point 2147483648, past 2147483647" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES bv)
+# The same sums before the search for the step by which a sometimes part
+# holds: a fixed step at 2147483647 in the always part (answered T) or in
+# the sometimes part (no answer within a minute), and a sometimes part
+# that reads 2147483647 steps back (a debug build stopped on an assertion).
+add_repl_test(limit_effect-sometimes_beside_a_fixed_step_at_the_last
+	"sat (always (o1[t]:bv[1] = 0 && o1[2147483647]:bv[1] = 1)) && (sometimes o1[t]:bv[1] = 0)"
+	"needs time point [0-9]+, past 2147483647|%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
+add_repl_test(limit_effect-sometimes_with_a_fixed_step_at_the_last
+	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes (o1[t]:bv[1] = 1 && o1[2147483647]:bv[1] = 0))"
+	"needs time point [0-9]+, past 2147483647|%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
+add_repl_test(limit_effect-sometimes_reading_back_to_the_last
+	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes o1[t-2147483647]:bv[1] = 1)"
+	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F" TIMEOUT 60 REQUIRES bv)
 
 # Definition expansion: g needs one pass per nesting level forever.
 add_repl_test(limit_effect-max_def_passes_giveup
@@ -126,13 +149,6 @@ add_repl_test(limit_effect-max_consistency_subsets_via_set
 	"set max-consistency-subsets 1. sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
 	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
 	REQUIRES ltlsynt)
-
-# A fixpoint cap gives no verdict, and its message names the option as the
-# REPL spells it.
-add_repl_test(limit_effect-max_fixpoint_steps_message
-	"set max-fixpoint-steps 1. sat always o1[t]:bv[2] > o1[t-1]:bv[2]"
-	"exceeded 1 steps without reaching a fixpoint.*set max-fixpoint-steps"
-	FAIL_REGEX "fixpointsteps|: [TF]\n" NO_TRACE REQUIRES bv)
 
 # qlt-t3-cap: a cap of 1 on two data atoms takes the ABA-oracle path, with the
 # verdict of the encoded one.

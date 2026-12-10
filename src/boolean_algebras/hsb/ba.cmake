@@ -7,6 +7,7 @@ set(TAU_BA_REQUIRES_PACKAGES cvc5)
 set(TAU_BA_TESTS
 	tests/test_hsb.cpp
 	tests/test_hsb_grammar.cpp
+	tests/test_hsb_limit_polls.cpp
 	tests/test_hsb_normalizer.cpp
 	tests/test_hsb_splitter.cpp
 	tests/test_integration-satisfiability-hsb.cpp

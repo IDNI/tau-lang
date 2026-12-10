@@ -269,14 +269,6 @@ NB_MODULE(tau, m) {
 		{ "set_block_squeeze_cap", &tau_api::set_block_squeeze_cap,
 			"Operand-set size above which block squeezing declines "
 			"(--block-squeeze-cap); 0 = unlimited." },
-		{ "set_max_fixpoint_steps", &tau_api::set_max_fixpoint_steps,
-			"Temporal-normalization fixpoint steps "
-			"(--max-fixpoint-steps); default 500, 0 = unlimited." },
-		{ "set_max_flag_search_steps",
-			&tau_api::set_max_flag_search_steps,
-			"Eventual-flag search steps past the flag boundary "
-			"(--max-flag-search-steps); default 500, "
-			"0 = unlimited." },
 		{ "set_max_def_passes", &tau_api::set_max_def_passes,
 			"Definition-expansion passes (--max-def-passes); "
 			"0 = unlimited." },
@@ -505,7 +497,7 @@ NB_MODULE(tau, m) {
 		"Live interned tree node count, what set_tref_budget caps.");
 
 	// Every option of the options repository, core and BA, by the name
-	// it has on the command line (max-fixpoint-steps, bv-widening).
+	// it has on the command line (time-limit, bv-widening).
 	m.def("option_names", []() { return idni::options().names(); },
 		"Names of every option this build declares.");
 	m.def("set_option",

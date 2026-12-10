@@ -214,6 +214,7 @@ struct cell_decomposition {
 	/// above x[@p i], and the path is LRA-feasible
 	void run(tref f, int i) {
 		if (over) return;
+		poll_limits();
 		switch (kind_of(f)) {
 		case hsb::kind::bot: return;
 		case hsb::kind::top:
@@ -417,6 +418,7 @@ inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
 	std::vector<detail::hsb_cell> cells;
 	cells.reserve(dec.cells.size());
 	for (const auto& clause : dec.cells) {
+		poll_limits();
 		cells.push_back(detail::to_cell(clause, dim));
 		detail::drop_redundant(cells.back(), dim);
 	}

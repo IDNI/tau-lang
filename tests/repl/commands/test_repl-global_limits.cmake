@@ -112,7 +112,7 @@ if(NOT WIN32)
 	# unwinding of the work, and 0.5 s to the end, which only writes the
 	# output, hold on a runner seven times as slow.
 	add_raw_repl_test(global_limits-time_answered_and_ended_at_once
-		"${_timing} 30 1 0.5 ${TAU_RUN} --max-fixpoint-steps 0 --time-limit 30 -e \"sat always o1[t]:bv[1] = o1[t-2000]:bv[1]\""
+		"${_timing} 30 1 0.5 ${TAU_RUN} --time-limit 30 -e \"sat always o1[t]:bv[1] = o1[t-2000]:bv[1]\""
 		"limit timing: within the margins"
 		FAIL_REGEX "past a margin|no message|%[0-9]+: [TF]"
 		TIMEOUT 120 REQUIRES bv)

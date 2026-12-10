@@ -680,7 +680,7 @@ The external C++ API. Template specializations live in `api.tmpl.h`, `api.tmpl.s
   in `src/tau_options.h`, the options of the executable in `src/cli_options.h`.
 - An option has one name for the command line, the REPL, the environment and
   the bindings. The environment variable is `TAU_` plus the name in upper case,
-  with `-` as `_` (`max-fixpoint-steps` reads `TAU_MAX_FIXPOINT_STEPS`).
+  with `-` as `_` (`time-limit` reads `TAU_TIME_LIMIT`).
   The options of the executable alone read no variable, except `color`, `cxx`
   and `sdk-dir`.
 - A bad value of a variable is an error, and tau exits with 1. The CLI warns

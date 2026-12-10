@@ -240,21 +240,6 @@ struct api {
 	 */
 	static void set_block_squeeze_cap(size_t n);
 	/**
-	 * @brief Cap the temporal-normalization fixpoint searches
-	 * (`find_fixpoint_phi`/`find_fixpoint_chi`); default 500, 0 = unlimited.
-	 *
-	 * Reaching the cap is an error without a verdict.
-	 */
-	static void set_max_fixpoint_steps(size_t n);
-	/**
-	 * @brief Cap the eventual-flag search past the flag boundary in
-	 * `to_unbounded_continuation`; default 500, 0 = unlimited.
-	 *
-	 * Reaching the cap is an error without a verdict, not a proof of
-	 * unsatisfiability.
-	 */
-	static void set_max_flag_search_steps(size_t n);
-	/**
 	 * @brief Cap definition-expansion passes in
 	 * `expand_defs_until_settled`; 0 = unlimited (default). Reaching the
 	 * cap is an error.
@@ -558,12 +543,6 @@ struct api {
 	/// The effective operand-set size above which block squeezing declines
 	/// (default and 0 = unlimited).
 	static size_t get_block_squeeze_cap();
-	/// The effective temporal-normalization fixpoint cap
-	/// (default 500, 0 = unlimited).
-	static size_t get_max_fixpoint_steps();
-	/// The effective eventual-flag search cap
-	/// (default 500, 0 = unlimited).
-	static size_t get_max_flag_search_steps();
 	/// The effective definition-expansion pass cap
 	/// (default and 0 = unlimited).
 	static size_t get_max_def_passes();
