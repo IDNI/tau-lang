@@ -438,12 +438,13 @@ add_repl_test(normalize_cmd-qlt_order_is_total
 add_repl_test(normalize_cmd-qlt_order_residual
 	"normalize ex x:qlt (x > y:qlt && x <= {0}:qlt)" ": y < \\{ 0 \\}:qlt" FAIL_REGEX "inf|Error")
 
-# A named point is an unknown rational: a comparison is decided only when it
-# has the same truth wherever the name lies, and otherwise kept.
+# A named point is the constant of its name (`<:c>:qlt`), whose value belongs
+# to the model: normalization decides a comparison that has the same truth for
+# every value of c, and keeps the others.
 add_repl_test(normalize_cmd-qlt_named_neq_kept
-	"normalize {c}:qlt != {0}:qlt" "%1[^%]*: \\{ c \\}:qlt != \\{ 0 \\}:qlt[\r\n]")
+	"normalize {c}:qlt != {0}:qlt" "%1[^%]*: <:c>:qlt != \\{ 0 \\}:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_eq_kept
-	"normalize {c}:qlt = {0}:qlt" "%1[^%]*: \\{ c \\}:qlt = \\{ 0 \\}:qlt[\r\n]")
+	"normalize {c}:qlt = {0}:qlt" "%1[^%]*: <:c>:qlt = \\{ 0 \\}:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_self
 	"normalize {c}:qlt = {c}:qlt" "%1[^%]*: T")
 add_repl_test(normalize_cmd-qlt_named_order_self
@@ -456,23 +457,27 @@ add_repl_test(normalize_cmd-qlt_named_ex_either
 add_repl_test(normalize_cmd-qlt_named_and_finite_uniform
 	"normalize ex x:qlt (x > {c}:qlt && x > {0}:qlt)" "%1[^%]*: T")
 add_repl_test(normalize_cmd-qlt_named_and_finite_kept
-	"normalize ex x:qlt (x < {c}:qlt && x > {0}:qlt)" "%1[^%]*: \\{ 0 \\}:qlt < \\{ c \\}:qlt[\r\n]")
+	"normalize ex x:qlt (x < {c}:qlt && x > {0}:qlt)" "%1[^%]*: \\{ 0 \\}:qlt < <:c>:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_residual
-	"normalize ex x:qlt (x > y:qlt && x < {c}:qlt)" "%1[^%]*: y < \\{ c \\}:qlt" FAIL_REGEX "inf|Error")
-# A formula of such comparisons alone is decided whole: it holds when it holds
-# wherever the names lie.
+	"normalize ex x:qlt (x > y:qlt && x < {c}:qlt)" "%1[^%]*: y < <:c>:qlt" FAIL_REGEX "inf|Error")
+# A formula of such comparisons alone that holds for every value of the names
+# is T.
 add_repl_test(normalize_cmd-qlt_named_ground_either
 	"normalize {c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt" "%1[^%]*: T")
+# Over the constants of two names an order cycle is kept, as it is over two
+# variables (it was F); sat answers F (test_repl-qlt_named_points.cmake,
+# qlt_named-order_cycle).
 add_repl_test(normalize_cmd-qlt_named_ground_both
-	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: F")
+	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: [^TF]"
+	FAIL_REGEX "%1[^%]*: [TF][\r\n]|Error")
 add_repl_test(normalize_cmd-qlt_named_ground_kept
-	"normalize {c}:qlt < {d}:qlt" "%1[^%]*: \\{ c \\}:qlt < \\{ d \\}:qlt[\r\n]")
+	"normalize {c}:qlt < {d}:qlt" "%1[^%]*: <:c>:qlt < <:d>:qlt[\r\n]")
 # A point between two names exists when they are in order: a formula over the
 # names, kept.
 add_repl_test(normalize_cmd-qlt_named_between_kept
-	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt))" "%1[^%]*: \\{ c \\}:qlt !< \\{ d \\}:qlt[\r\n]")
+	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt))" "%1[^%]*: <:c>:qlt !< <:d>:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_between_closed_kept
-	"normalize ex x:qlt ({c}:qlt <= x && x <= {d}:qlt)" "%1[^%]*: \\{ d \\}:qlt !< \\{ c \\}:qlt[\r\n]")
+	"normalize ex x:qlt ({c}:qlt <= x && x <= {d}:qlt)" "%1[^%]*: <:d>:qlt !< <:c>:qlt[\r\n]")
 # a named point always exists: the old `{[c, c]}:qlt = 0` is F
 add_repl_test(normalize_cmd-qlt_named_point_exists
 	"normalize !(ex x:qlt (x = {c}:qlt))" "%1[^%]*: F")

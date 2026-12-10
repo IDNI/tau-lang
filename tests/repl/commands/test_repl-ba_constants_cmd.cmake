@@ -59,12 +59,13 @@ add_repl_test(ba_qlt-data_game_capped_keeps_its_verdict
 	"realizable F(i1[t-1]:qlt < i1[t]:qlt)" ": F" FLAGS --ltl-data-game-max-nodes 8
 	REQUIRES ltlsynt)
 
-# A comparison over names stays open unless it has one truth wherever the
-# names lie, and it stays a comparison of the points.
+# A comparison over names stays open unless it has one truth for every value
+# of the names, and it stays a comparison of the points. A named point is the
+# constant of its name, so it is spelled with the name (`<:c>:qlt`).
 add_repl_test(ba_qlt-names_may_coincide "n {c}:qlt = {d}:qlt"
-	"\\{ [cd] \\}:qlt = \\{ [cd] \\}:qlt" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+	"<:[cd]>:qlt = <:[cd]>:qlt" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
 add_repl_test(ba_qlt-names_may_differ "n {c}:qlt != {d}:qlt"
-	"\\{ [cd] \\}:qlt != \\{ [cd] \\}:qlt" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+	"<:[cd]>:qlt != <:[cd]>:qlt" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
 add_repl_test(ba_qlt-names_keep_a_law "n {c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt" ": T")
 
 # qlt is no Boolean algebra: &, |, ', ^ and juxtaposition are type errors,
@@ -133,7 +134,7 @@ add_repl_test(ba_qlt-onf_keeps_a_point_disequation "onf x:qlt (x:qlt != {2}:qlt)
 add_repl_test(ba_qlt-binder_of_points "qelim ex y ex w all z (y:qlt = z:qlt || y = w:qlt)"
 	"%[0-9]+: T" NO_TRACE)
 add_repl_test(ba_qlt-qelim_gives_comparisons "qelim ex x:qlt (x > y:qlt && x < {c}:qlt)"
-	"%[0-9]+: y < \\{ c \\}:qlt" FAIL_REGEX "inf|Error" NO_TRACE)
+	"%[0-9]+: y < <:c>:qlt" FAIL_REGEX "inf|Error" NO_TRACE)
 add_repl_test(ba_qlt-qelim_gives_comparisons_of_two_runs
 	"qelim ex x:qlt ((x = y:qlt || x > {3}:qlt) && (y < {1}:qlt || y > {2}:qlt))"
 	"%[0-9]+: .*y < \\{ 1 \\}:qlt" FAIL_REGEX "inf|Error" NO_TRACE)
@@ -357,13 +358,13 @@ add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
 	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 
-# Three named points are one more than a decision ranges over by default
-# (qlt-cells-max-params 2): the message names the option and the value, and
-# with it the answer is T.
-add_repl_test(ba_qlt-three_named_points_name_the_option
+# Three named points are three constants, decided as `<:c>`, `<:d>` and
+# `<:e>` are: no cap of qlt-cells-max-params applies (the answer was
+# "UNKNOWN: ... a qlt decision ranges over at most 2 named points
+# (qlt-cells-max-params) and this one has 3; try --qlt-cells-max-params 3").
+add_repl_test(ba_qlt-three_named_points_need_no_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
-	"UNKNOWN: normalization could not decide [^\r\n]*: a qlt decision ranges over at most 2 named points [(]qlt-cells-max-params[)] and this one has 3; try --qlt-cells-max-params 3"
-	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "UNKNOWN|Error|Assertion")
 add_repl_test(ba_qlt-control-three_named_points_with_the_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"%1: T[\r\n]" FLAGS --qlt-cells-max-params 3 NO_TRACE)
@@ -554,7 +555,7 @@ add_repl_test(ba_qlt-control-subst_folds_what_it_makes_typeable
 	"%1: T[\r\n]" NO_TRACE NO_FAIL_REGEX)
 # A typed 1 is a cell end: c below 1 depends on c.
 add_repl_test(ba_qlt-named_below_typed_one_stays
-	"subst ({c}:qlt < x:qlt) [x:qlt / 1]" "%[0-9]+: \\{ c \\}:qlt < \\{ 1 \\}:qlt[\r\n]"
+	"subst ({c}:qlt < x:qlt) [x:qlt / 1]" "%[0-9]+: <:c>:qlt < \\{ 1 \\}:qlt[\r\n]"
 	NO_TRACE)
 # History keeps the types of its variables.
 add_repl_test(ba_qlt-history_keeps_variable_types
@@ -572,10 +573,13 @@ add_repl_test(ba_qlt-qelim_weak_bounds_with_an_exclusion
 add_repl_test(ba_qlt-qelim_weak_bounds_residual_has_no_binder
 	"qelim ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)"
 	"%[0-9]+: " NO_TRACE FAIL_REGEX "%[0-9]+: [^\r\n]*ex |Error")
-# solve goes on past a path its point solver cannot decide.
-add_repl_test(ba_qlt-solve_past_an_undecided_path
-	"solve x:qlt > {c}:qlt || x > {5}:qlt" "x := \\{ 6 \\}:qlt" NO_TRACE
-	FAIL_REGEX "UNKNOWN")
+# The point solver gives a named point a value: the first path is solved,
+# with c below x (it could not decide that path, and solve went on to the
+# second, x := 6).
+add_repl_test(ba_qlt-solve_a_path_over_a_named_point
+	"solve x:qlt > {c}:qlt || x > {5}:qlt"
+	"solution: \\{[\r\n]+[ \t]*(x := \\{ 1 \\}:qlt[\r\n]+[ \t]*<:c>:qlt := \\{ 0 \\}:qlt|<:c>:qlt := \\{ 0 \\}:qlt[\r\n]+[ \t]*x := \\{ 1 \\}:qlt)[\r\n]+\\}"
+	NO_TRACE FAIL_REGEX "UNKNOWN|no solution|Assertion")
 # A residual over a named point is equivalent to the quantified formula.
 add_repl_test(ba_qlt-qelim_residual_is_equivalent
 	"valid (ex x:qlt (x > y:qlt && x < {c}:qlt)) <-> y < {c}:qlt" "%[0-9]+: T" NO_TRACE)
