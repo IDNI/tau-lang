@@ -50,8 +50,9 @@ namespace idni::tau_lang {
 /**
  * @brief Cap on live interned tree nodes; 0 = unlimited (the default).
  *
- * Runtime parameter by policy (`--tref-budget`, REPL `set trefbudget`,
- * `api::set_tref_budget`). Read through @ref tref_budget.
+ * Runtime parameter by policy: the option `tref-budget` (`--tref-budget`,
+ * `set tref-budget`, `TAU_TREF_BUDGET`) and `api::set_tref_budget`. Read
+ * through @ref tref_budget.
  */
 inline size_t tref_budget_param = 0;
 
@@ -59,9 +60,10 @@ inline size_t tref_budget_param = 0;
  * @brief Percentage of @ref tref_budget at which the store counts as
  * "approaching the limit" and a sweep is worth forcing.
  *
- * Runtime parameter by policy (`--tref-budget-soft`, REPL `set
- * trefbudgetsoft`, `api::set_tref_budget_soft_percent`). Default 75. Read
- * through @ref tref_budget_soft_percent.
+ * Runtime parameter by policy: the option `tref-budget-soft`
+ * (`--tref-budget-soft`, `set tref-budget-soft`, `TAU_TREF_BUDGET_SOFT`) and
+ * `api::set_tref_budget_soft_percent`. Default 75. Read through
+ * @ref tref_budget_soft_percent.
  */
 inline size_t tref_budget_soft_param = 75;
 
@@ -176,16 +178,19 @@ inline int& with_budget_depth() {
  * The work that filled the table computed with F in place of the nodes that
  * did not fit (see @ref bdd_node_table_exhausted), and its unknown values may
  * sit in any tree cache. The bdd memos, handle tables and constant caches took
- * no write meanwhile, so emptying the tree caches and lowering the flag is
- * enough: the next unit of work runs normally, and fails the same way only if
- * it too needs a new node. Call it only where no reference into a cache is
- * held, that is, between units of work.
+ * no write meanwhile. Emptying the tree caches, lowering the flag and freeing
+ * the bdd handles and nodes nothing else holds (collect_bdd_tables) readies
+ * the process: the next unit of work fails the same way only if it needs more
+ * nodes than the live ones leave free. Call it only where no reference into a
+ * cache and no bdd reference outside a handle is held, that is, between units
+ * of work.
  */
 template <NodeType node>
 bool take_bdd_node_table_exhausted() {
 	if (!bdd_node_table_exhausted) return false;
 	tree<node>::clear_caches();
 	bdd_node_table_exhausted = false;
+	collect_bdd_tables();
 	return true;
 }
 
@@ -245,9 +250,14 @@ std::invoke_result_t<F> with_budget(F&& f) {
 		return refused;
 	}
 	budget_scope<node> scope;
-	++depth;
-	auto r = f();
-	--depth;
+	// The depth comes back down when f leaves by an exception too (cvc5's
+	// API throws), or no later call would ever be the outermost.
+	struct depth_guard {
+		int& d;
+		explicit depth_guard(int& d) : d(d) { ++d; }
+		~depth_guard() { --d; }
+	};
+	auto r = [&] { depth_guard inside(depth); return f(); }();
 	if (depth == 0) append_pending_report(r);
 	// A query that passed its time budget left an answer missing, and what
 	// read it computed nothing to trust.
@@ -256,7 +266,10 @@ std::invoke_result_t<F> with_budget(F&& f) {
 		r.append(take_time_budget_report());
 		// the caches may hold what was computed from the missing answer
 		tree<node>::clear_caches();
-		bdd_node_table_exhausted = false;
+		if (bdd_node_table_exhausted) {
+			bdd_node_table_exhausted = false;
+			collect_bdd_tables();
+		}
 		return r;
 	}
 	if (!bdd_node_table_exhausted) return r;

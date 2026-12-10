@@ -48,7 +48,8 @@ struct hoa_automaton {
  * @param hoa_text the HOA output of `ltlsynt` or `autfilt`
  * @return the automaton, or the `parse_error` of `hoa_scan::scan` under an
  * `internal_error`: the text is not a HOA automaton, a line it reads is
- * malformed, or its state count is above the length of the text.
+ * malformed, a body line is neither a state nor an edge with a label, or
+ * its state count is above the length of the text.
  */
 result<hoa_automaton> parse_hoa(const std::string& hoa_text);
 

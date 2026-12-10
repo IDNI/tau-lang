@@ -1,6 +1,8 @@
 #!/bin/bash
 
-# Script to compile and run a specific test with GDB debugger
+# Builds one test in the debug-tests preset (build/debug), then runs it under
+# gdb; the options after the name go to gdb. A REPL case runs the command line
+# ctest has for it.
 # Usage: ./dev gdb <test_name> [gdb_options]
 # Examples:
 #   ./dev gdb test_bool
@@ -9,13 +11,11 @@
 #   ./dev gdb test_api-tref_api
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
-
-# Initialize DEP_VARS (dep_shared_prefix needs it declared as an associative
-# array); this script has no -D options of its own, so no args are passed.
-dep_entry
+cd "${REPO_ROOT}" || exit 1
 
 TEST_CMD="gdb"
 TEST_OPTS_LABEL="gdb_options"
+TEST_PRESET="debug-tests"
 test_common_usage_extra() {
 	echo ""
 }
@@ -25,13 +25,8 @@ echo ""
 echo "Running test with GDB: $TEST_NAME"
 echo ""
 
-# Set LD_LIBRARY_PATH for tests that require the CVC5 shared library
-CVC5_DIST="$(dep_shared_prefix)/cvc5/dist"
-export LD_LIBRARY_PATH="${CVC5_DIST}/lib:${CVC5_DIST}/lib64:${LD_LIBRARY_PATH:-}"
-
 if [[ "$TEST_NAME" =~ ^test_repl- ]]; then
-	# Run REPL test with GDB
-	cmd=$(ctest --test-dir build-Debug --output-on-failure -N -V -R "^${TEST_NAME}$" | grep "Test command: " | sed 's/.*"-c"[[:space:]]*//; s/^"//; s/"$//')
+	cmd=$(ctest --preset "${TEST_PRESET}" --output-on-failure -N -V -R "^${TEST_NAME}$" | grep "Test command: " | sed 's/.*"-c"[[:space:]]*//; s/^"//; s/"$//')
 	# $cmd is a shell command line from ctest and may contain quoted
 	# arguments with spaces, so it stays inside the script text for the
 	# inner shell to parse. The extra gdb options arrive as positional
@@ -40,14 +35,11 @@ if [[ "$TEST_NAME" =~ ^test_repl- ]]; then
 	exit $?
 fi
 
-# Find the test executable in build-Debug directory
-TEST_EXECUTABLE="./build-Debug/$TEST_NAME"
-
-if [ ! -f "$TEST_EXECUTABLE" ]; then
-	echo "Error: Test executable not found at $TEST_EXECUTABLE"
+TEST_EXECUTABLE="./$(preset_binary_dir "${TEST_PRESET}")/${TEST_TARGET}"
+if [ -z "$TEST_TARGET" ] || [ ! -f "$TEST_EXECUTABLE" ]; then
+	echo "Error: no test executable for $TEST_NAME at $TEST_EXECUTABLE"
 	exit 1
 fi
 
-# Run the test with GDB
 gdb --args "$TEST_EXECUTABLE" "$@"
 exit $?

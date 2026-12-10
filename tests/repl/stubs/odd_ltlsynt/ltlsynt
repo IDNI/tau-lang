@@ -14,6 +14,10 @@
 #   wrong_strategy_default  for a strategy asked without `--algo=`,
 #                       REALIZABLE with a machine that allows every letter
 #   wrong_strategy_always   the same for every `--algo=`
+#   buchi_strategy_default  for a strategy asked without `--algo=` over one
+#                       output, REALIZABLE with a machine that may keep the
+#                       output false for ever and whose acceptance condition
+#                       `Inf(0)` rejects that run
 # The other names make `--print-game-hoa` print a game over the props p0
 # (input), p1 and p2 (outputs):
 #   streett    an acceptance that is no parity condition
@@ -34,7 +38,9 @@ d_outs=no
 aiger=no
 verify=no
 algo=no
+outs=
 for a in "$@"; do
+	case "$a" in --outs=*) outs=${a#--outs=} ;; esac
 	case "$a" in
 		--print-game-hoa) game=yes ;;
 		--aiger) aiger=yes ;;
@@ -59,6 +65,16 @@ if [ $game = no ] && [ $aiger = no ]; then
 		printf 'acc-name: all\nAcceptance: 0 t\n--BODY--\nState: 0\n'
 		printf '[t] 0\n--END--\n'
 		exit 0
+	fi
+	if [ "$TAU_STUB_LTLSYNT" = buchi_strategy_default ] && [ $algo = no ] \
+		&& [ -n "$outs" ]; then
+		case "$outs" in *,*) ;; *)
+			printf 'REALIZABLE\nHOA: v1\nStates: 1\nStart: 0\n'
+			printf 'AP: 1 "%s"\n' "$outs"
+			printf 'acc-name: Buchi\nAcceptance: 1 Inf(0)\n--BODY--\n'
+			printf 'State: 0\n[!0] 0\n[0] 0 {0}\n--END--\n'
+			exit 0 ;;
+		esac
 	fi
 fi
 if [ $aiger = yes ]; then

@@ -47,6 +47,13 @@ if(NOT WIN32)
 		"TAU_STUB_LTLSYNT=wrong_strategy_always ${_odd_ltlsynt} ${TAU_RUN} -e \"set ltl-verify-strategy true. ${_recur}\""
 		"no construction of it gave a strategy that satisfies the formula.*internal error: a step of the decision failed"
 		FAIL_REGEX "%[0-9]+: T|Aborted|core dumped" REQUIRES ltlsynt bv)
+	# A machine is run as its graph, whatever acceptance condition it
+	# states: one whose only violating run the condition `Inf(0)` rejects
+	# keeps the output false for ever when run, and is not used.
+	add_raw_repl_test(ltl_size-strategy_checked_without_its_acceptance
+		"TAU_STUB_LTLSYNT=buchi_strategy_default ${_odd_ltlsynt} ${TAU_RUN} -e \"set ltl-verify-strategy true. ${_recur}\""
+		"ltlsynt_rejected_strategies.*%1: T"
+		FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES ltlsynt bv)
 	add_raw_repl_test(ltl_size-wrong_strategy_unchecked_by_default
 		"TAU_STUB_LTLSYNT=wrong_strategy_always ${_odd_ltlsynt} ${TAU_RUN} -e \"${_recur}\""
 		"%1: T"
