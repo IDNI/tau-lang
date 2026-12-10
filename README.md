@@ -4968,7 +4968,9 @@ error (UNKNOWN), never a false answer.
 * `ltl-self-check-steps`: steps of the run that checks a realizable verdict,
 whichever procedure gave it (`realizable`, `sat`, CTL\*, the folding of
 `-ψ`). The program `run` makes of the specification is run on generated
-inputs and each top-level clause is read on the trace. A clause the trace
+inputs, and each top-level clause of the formula the decision decides is
+read on the trace from the step the decision starts it (see
+[Lookback initialization](#lookback-initialization)). A clause the trace
 leaves open (an `always` it does not break, a `sometimes` it does not meet)
 counts as kept. Three findings make the answer an internal error, in which
 Tau contradicts itself and asks for a bug report: a violated clause, which no

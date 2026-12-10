@@ -352,18 +352,17 @@ add_repl_test(sat_cmd-warm_up_split_always_temporal_body_realizable "realizable 
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body_normalize "normalize ${_split}" "F o1\\[t\\]:tau != 0")
 # The next two specifications are T only when their merged always part
 # starts one step in, at its deepest lookback, as the decision starts it.
-# The program of that T, as `run` makes it, reads the always parts from step
-# 0 and breaks one there, so Tau contradicts itself and the self-check says
-# so. The start-at-zero cutover starts every clause at step 0 and answers F
-# for both. The self-check needs ltlsynt to make that program; without it
-# the self-check does not run and `sat` answers T, so both need ltlsynt.
+# The program of that T, as `run` makes it, keeps each clause from that
+# step, and the self-check reads each clause of the decided formula from it.
+# The start-at-zero cutover starts every clause at step 0 and answers F
+# for both.
 add_repl_test(sat_cmd-warm_up_split_always_under_or "sat (G(o1[t] = 0)) && ((G(o2[t-1] = 1)) || (G(o3[t] = 1 && o1[t] = 1))) && (F(o1[t] != 0))"
-	"Tau contradicts itself: [^\n]*violates the specification when run"
-	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted" REQUIRES ltlsynt)
+	"%1: T" FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
 set(_absorbed "((G(o1[t] = 0)) || ((G(o1[t] = 0)) && (G(o2[t-1] = 1)))) && (G(o3[t] = 1 && o1[0] = 1))")
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}"
-	"Tau contradicts itself: [^\n]*violates the specification when run"
-	FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted" REQUIRES ltlsynt)
+	"%1: T" FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed_normalize "normalize ${_absorbed}" "o2\\[t-1\\]")
 add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" ": F")
