@@ -107,6 +107,26 @@ add_multiline_repl_test(interpreter_paths-data_game_update_sometimes_always
 	STDIN "run 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nsometimes (always o2[t]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Assertion|Aborted|nested in an always" REQUIRES ltlsynt)
 
+# An update written at step 2 of a safety run adds o2, which reads i2 one
+# step back (lookback) or holds under a time constraint that is always true
+# (clock). From step 3 on, the kept o1 = i2 and the new o2 both hold: i2 is
+# 0, 0, 1, 1, 0, so o1 is 1 and 0 at steps 3 and 4, and o2 is 1 at both.
+set(_revision_bits "${CMAKE_CURRENT_BINARY_DIR}/revision_bits.in")
+file(WRITE "${_revision_bits}" "0\n0\n1\n1\n0\n")
+foreach(_kind lookback clock)
+	if(_kind STREQUAL "lookback")
+		set(_update "G((o2[t]:bv[1] = 1) <-> (i2[t-1]:bv[1] = 1))")
+	else()
+		set(_update "G(([t > 0] || [t = 0]) && (o2[t]:bv[1] = 1))")
+	endif()
+	add_multiline_repl_test(interpreter_paths-revision_first_step_${_kind}
+		"Updated specification.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1"
+		"i2:bv[1] := in file(\"${_revision_bits}\")."
+		"run 5 steps (G (u[t] = i1[t])) && (G (o1[t]:bv[1] = i2[t]:bv[1]))."
+		"F." "F." "${_update}." "F." "F."
+		REQUIRES bv ltlsynt hostfs)
+endforeach()
+
 # --- step inputs ---------------------------------------------------------------
 # A value that does not parse is reported and the same step is asked again,
 # with a step budget as without one.
