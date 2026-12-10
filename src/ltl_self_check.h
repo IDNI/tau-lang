@@ -64,18 +64,20 @@ using eval_memo = std::map<std::pair<tref, int_t>, tv>;
 // The check's interpreter reads and writes memory only: every stream of the
 // session, a tuple stream by its root, is remapped to an in-memory one. A
 // file stream would be opened as for a run, which empties an output file the
-// user's own run wrote. Building an interpreter stores its remaps in the
-// session's io context, so the context's own remaps are put back when the
-// check ends, also on unwinding.
+// user's own run wrote. Building an interpreter stores its streams, their
+// types and its remaps in the session's definitions, so these are put back
+// as they were when the check ends, also on unwinding: a stream the checked
+// formula leaves untyped, read as tau there, would refuse a later
+// specification that types it otherwise.
 template <NodeType node>
 struct memory_streams_scope {
+	definitions<node>& defs;
+	typename definitions<node>::snapshot saved;
 	io_context<node>& ctx;
-	input_streams_remap saved_inputs;
-	output_streams_remap saved_outputs;
 	interpreter_options options;
 	memory_streams_scope()
-		: ctx(*definitions<node>::instance().get_io_context()),
-		saved_inputs(ctx.input_remaps), saved_outputs(ctx.output_remaps)
+		: defs(definitions<node>::instance()), saved(defs.save()),
+		ctx(*defs.get_io_context())
 	{
 		for (const auto& [v, _] : ctx.inputs)
 			options.input_remaps[get_var_name<node>(v->get())]
@@ -90,10 +92,7 @@ struct memory_streams_scope {
 				= std::make_shared<vector_output_stream>();
 		}
 	}
-	~memory_streams_scope() {
-		ctx.input_remaps = std::move(saved_inputs);
-		ctx.output_remaps = std::move(saved_outputs);
-	}
+	~memory_streams_scope() { defs.restore(std::move(saved)); }
 	memory_streams_scope(const memory_streams_scope&) = delete;
 	memory_streams_scope& operator=(const memory_streams_scope&) = delete;
 };
