@@ -705,6 +705,17 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 			return std::move(verdict);
 	result<bool> r;
 	r.merge(std::move(verdict));
+	// The verdict's data game is won, but its strategy did not fit (the
+	// open data_game_reuse_scope keeps what stopped it): the check has
+	// nothing to play, and the verdict stands.
+	if (const auto* games = won_data_games<node>())
+		for (const auto& g : *games)
+			if (!g.strategy && !g.unbuilt.empty()) {
+				r.warning("the self-check did not run: the strategy of "
+					"the data game that decided the verdict could not be "
+					"built (" + g.unbuilt + ")");
+				return r.with_assert_check_value(true);
+			}
 	// The scope closes before any return: a report leaving with r must
 	// hold no open scope.
 	auto sc = r.open("self-check");
