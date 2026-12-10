@@ -150,7 +150,9 @@ bool realizability_has_game_operators(tref fm) {
 // starts at its own lookback (ltl_skeleton_with_testers).
 
 // The names the value of @p f depends on: its streams, its other free
-// variables and its uninterpreted constants.
+// variables, its uninterpreted constants and the named endpoints of its
+// constants ({b}, {[a, +inf)}), each one value the specification leaves
+// open.
 template <NodeType node>
 static std::set<std::string> formula_value_names(tref f) {
 	using tau = tree<node>;
@@ -162,6 +164,10 @@ static std::set<std::string> formula_value_names(tref f) {
 			names.insert("v:" + tau::get(v).to_str());
 	for (tref u : tau::get(f).select_all(is_uconst<node>))
 		names.insert("c:" + tau::get(u).to_str());
+	for (tref c : tau::get(f).select_all(is<node, tau::ba_constant>))
+		if (auto named = pack_constant_names<node>(
+			tau::get(c).get_ba_type(), c))
+				for (const auto& n : *named) names.insert("n:" + n);
 	return names;
 }
 
