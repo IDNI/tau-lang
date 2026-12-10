@@ -23,7 +23,8 @@
 // when a part is not compiled, during the warm-up, when a value the terms
 // read is not in memory, when an evaluation does not reduce to a constant,
 // and when a path with inequations is solvable but neither extreme solution
-// satisfies them.
+// satisfies them. Such a step runs exactly as without skolem-run: the probe
+// of the alternatives is skipped only for a step the terms decide.
 
 #ifndef __IDNI__TAU__SKOLEM_STEP_TMPL_H__
 #define __IDNI__TAU__SKOLEM_STEP_TMPL_H__
@@ -316,11 +317,6 @@ struct skolem_step_provider : solve_step_provider<node> {
 		return c;
 	}
 
-	// Whether the terms decide `part` (it is compiled): only then does the
-	// step skip the probe of first_solvable_alternative, whose solver calls
-	// also number the fresh constants (<:splitN>) a tau part gets.
-	bool decides(tref part) { return get(part)->eligible; }
-
 	enum class outcome { solved, none, fallback };
 
 	// Evaluates the compiled part at step `t` under `mem`.
@@ -382,21 +378,18 @@ struct skolem_step_provider : solve_step_provider<node> {
 		return outcome::none;
 	}
 
-	result<std::optional<solution<node>>> produce(
+	// The terms' decision of step `t`: the outputs of every part, an empty
+	// solution inside when no branch of a part applies (the step has no
+	// solution), or nullopt when the solver must decide the step.
+	std::optional<std::optional<solution<node>>> evaluate_step(
 		const trefs& step_spec, const assignment<node>& memory,
-		int_t time_point, int_t formula_time_point) override
+		int_t time_point, int_t formula_time_point)
 	{
-		result<std::optional<solution<node>>> r;
-		auto general = [&]() {
-			++by_solver;
-			return base::produce(step_spec, memory, time_point,
-				formula_time_point);
-		};
-		if (time_point != formula_time_point) return general();
+		if (time_point != formula_time_point) return std::nullopt;
 		std::vector<std::shared_ptr<compiled>> parts;
 		for (tref part : step_spec) {
 			auto c = get(part);
-			if (!c->eligible) return general();
+			if (!c->eligible) return std::nullopt;
 			parts.push_back(c);
 		}
 		assignment<node> local_memory = memory;
@@ -404,10 +397,9 @@ struct skolem_step_provider : solve_step_provider<node> {
 		for (const auto& c : parts) {
 			solution<node> out;
 			switch (evaluate(*c, local_memory, time_point, out)) {
-			case outcome::fallback: return general();
+			case outcome::fallback: return std::nullopt;
 			case outcome::none:
-				++by_terms;
-				return r.with_value(std::nullopt);
+				return std::optional<solution<node>>();
 			case outcome::solved: break;
 			}
 			for (auto& [var, v] : out) {
@@ -415,12 +407,58 @@ struct skolem_step_provider : solve_step_provider<node> {
 				all.emplace(var, v);
 			}
 		}
+		return std::optional<solution<node>>(std::move(all));
+	}
+
+	// The terms' decision of the step, taken before the probe
+	// (decide_step) and kept for produce: nullopt when the solver decides.
+	struct decided_step {
+		int_t time_point;
+		trefs parts;
+		std::optional<std::optional<solution<node>>> e;
+	};
+	std::optional<decided_step> decided;
+
+	// Called by interpreter::step before the probe of the alternatives,
+	// when every part has one alternative: whether the terms decide the
+	// step. Only then is the probe skipped. Otherwise the step runs as
+	// without skolem-run, the probe and then the solver, so it makes the
+	// same solver calls, and the fresh constants they number (<:splitN>)
+	// and the ledger of fresh atomless values stay the same.
+	bool decide_step(const trefs& parts, const assignment<node>& memory,
+		int_t time_point, int_t formula_time_point)
+	{
+		auto e = evaluate_step(parts, memory, time_point,
+			formula_time_point);
+		const bool decides = e.has_value();
+		decided = decided_step{ time_point, parts, std::move(e) };
+		return decides;
+	}
+
+	result<std::optional<solution<node>>> produce(
+		const trefs& step_spec, const assignment<node>& memory,
+		int_t time_point, int_t formula_time_point) override
+	{
+		result<std::optional<solution<node>>> r;
+		std::optional<std::optional<solution<node>>> e;
+		if (decided && decided->time_point == time_point
+			&& decided->parts == step_spec)
+			e = std::move(decided->e);
+		else e = evaluate_step(step_spec, memory, time_point,
+			formula_time_point);
+		decided.reset();
+		if (!e) {
+			++by_solver;
+			return base::produce(step_spec, memory, time_point,
+				formula_time_point);
+		}
 		++by_terms;
+		if (!*e) return r.with_value(std::nullopt);
 		if (verify) {
-			if (check(step_spec, memory, all, time_point)) ++verified;
+			if (check(step_spec, memory, **e, time_point)) ++verified;
 			else ++verify_failed;
 		}
-		return r.with_value(std::optional<solution<node>>(std::move(all)));
+		return r.with_value(std::move(*e));
 	}
 };
 

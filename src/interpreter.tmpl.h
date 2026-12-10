@@ -2380,15 +2380,24 @@ interpreter<node>::step(const assignment<node>& values)
 	flat_step_spec.reserve(step_spec.size());
 	{
 		auto sc = r.open("select_alternatives");
+		// skolem-run: when every part has one alternative and the terms
+		// decide the step, the provider has its outputs (or knows it has
+		// none) and the probe is skipped; otherwise the step probes and
+		// solves as without the option
+		bool skip_probe = false;
+		if (skolem_run && final_system)
+			if (auto sk = std::dynamic_pointer_cast<
+				skolem_step_provider<node>>(provider_))
+			{
+				trefs parts;
+				for (const trefs& alts : step_spec)
+					if (alts.size() == 1) parts.push_back(alts[0]);
+				if (parts.size() == step_spec.size())
+					skip_probe = sk->decide_step(parts, memory,
+						time_point, formula_time_point);
+			}
 		for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
 			const trefs& part_alts = step_spec[part_idx];
-			// skolem-run: for a part the terms decide, the provider
-			// decides whether the step solves
-			bool skip_probe = false;
-			if (skolem_run && final_system && part_alts.size() == 1)
-				if (auto sk = std::dynamic_pointer_cast<
-					skolem_step_provider<node>>(provider_))
-					skip_probe = sk->decides(part_alts[0]);
 			auto pick = skip_probe ? std::optional<size_t>(0)
 				: r.merge_take(first_solvable_alternative(part_idx))
 				.value_or(std::nullopt);
