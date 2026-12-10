@@ -10,7 +10,10 @@
 #include <limits>
 #include <compare>
 #include <functional>
+#include <deque>
 #include <map>
+#include <mutex>
+#include <shared_mutex>
 #include <numeric>
 #include <optional>
 #include <sstream>
@@ -135,8 +138,10 @@ struct hsb_halfspace {
 /// Index 0 is reserved (hsb_node uses data = 0 as the "no data" sentinel):
 /// real halfspaces are 1-indexed; slot 0 holds an inert dummy entry.
 struct hsb_halfspace_pool {
-	/// Insert h AS-IS and return its pool index; an existing index is
-	/// returned only for a structurally equal halfspace. NOTE:
+	/// Insert h, its trailing zero coefficients trimmed, and return its
+	/// pool index: a halfspace has one dimension and one hash however it
+	/// was written. An existing index is returned only for a structurally
+	/// equal halfspace. NOTE:
 	/// no normalization happens here -- normalize_all_leaves runs later,
 	/// so scalar multiples of one constraint (x[0]<0 vs 2x[0]<0) intern
 	/// separately and the pool-index complement shortcuts miss them
@@ -156,8 +161,12 @@ struct hsb_halfspace_pool {
 	static size_t size();
 
 private:
-	inline static std::vector<hsb_halfspace> pool_;
+	// A deque keeps the references get() hands out valid while the pool
+	// grows; the lock makes the pool safe for two interpreters on two
+	// threads (the bindings).
+	inline static std::deque<hsb_halfspace> pool_;
 	inline static std::map<hsb_halfspace, size_t> index_;
+	inline static std::shared_mutex mutex_;
 };
 /// @endcond
 
@@ -316,11 +325,6 @@ struct hsb {
 	/// @brief Returns a human-readable string, e.g. `"(x[0] < 0 | -x[1] <= 0)"`.
 	std::string to_string() const;
 
-	/**
-	 * @brief Recognises the three keywords `"top"`, `"bot"`, `"bottom"`;
-	 *        returns `bottom()` for any other input.
-	 */
-	static hsb from_string(const std::string& s);
 };
 
 /// @brief Stream output operator for hsb.

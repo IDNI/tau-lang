@@ -32,7 +32,8 @@ namespace idni::tau_lang {
 //
 // When every stream takes a code (a two-element type, a type read only
 // through equalities or complements, one with few elements, a modular
-// type or a dense order, see code_window), a region is a BDD over the codes
+// type, a dense order, or the classes of the constants it is read against,
+// see code_window and class_code), a region is a BDD over the codes
 // of the window's values (code_regions); otherwise it is a formula whose
 // quantifiers
 // the normalizer eliminates (formula_regions), and one it leaves standing
@@ -168,6 +169,10 @@ struct formula_regions {
 	// them, when the elimination fails.
 	tref norm(tref f) {
 		if (failed) return tau::_F();
+		if (ltl_data_game_past_deadline()) {
+			failed = true;
+			return tau::_F();
+		}
 		const auto& t = tau::get(f);
 		if (t.equals_T() || t.equals_F()) return f;
 		if (auto it = normal.find(f); it != normal.end()) return it->second;
@@ -223,6 +228,10 @@ struct formula_regions {
 		const auto& t = tau::get(f);
 		if (t.equals_F()) return true;
 		if (t.equals_T()) return false;
+		if (ltl_data_game_past_deadline()) {
+			failed = true;
+			return true;
+		}
 		if (closed_type) {
 			tref q = f;
 			for (tref v : tau::get(f).get_free_vars())
@@ -561,6 +570,7 @@ static bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 			"o__code" + std::to_string(j)), tid);
 	};
 	auto decided_false = [&](tref f) {
+		if (ltl_data_game_past_deadline()) return false;
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		bool decided = sat.has_value();
 		bool value = decided && !sat.value();
@@ -651,6 +661,7 @@ static std::optional<trefs> finite_elements(size_t tid, size_t max,
 		return els;
 	};
 	auto decided_false = [&](tref f) {
+		if (ltl_data_game_past_deadline()) return undecided = true, false;
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) undecided = true;
 		bool value = sat.has_value() && !sat.value();
@@ -728,6 +739,7 @@ static bool class_code(code_window& w, size_t s,
 			f = tau::build_wff_and(f, h.back() ? shapes[i]
 				: tau::build_wff_neg(shapes[i]));
 		}
+		if (ltl_data_game_past_deadline()) return false;
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) {
 			rep.append(std::move(sat).report());
@@ -1212,6 +1224,7 @@ struct code_regions {
 		}
 		region r = data_bdd::F;
 		for (size_t val = 0; val < combinations; ++val) {
+			if (ltl_data_game_past_deadline()) return std::nullopt;
 			subtree_map<node, tref> m;
 			region cube = data_bdd::T;
 			size_t rest = val;
@@ -1517,6 +1530,7 @@ struct code_regions {
 		for (const auto& x : a.v) {
 			edge_base.push_back(labels.size());
 			for (const auto& e : x.edges) {
+				if (ltl_data_game_past_deadline()) return false;
 				std::optional<region> r;
 				for (;;) {
 					const size_t room = bdd.room();
@@ -1855,9 +1869,12 @@ static tref free_output_value(size_t tid) {
 // `depth` values of every stream, which the caller keeps. A step follows the
 // edge the inputs take to a system vertex, asks a solver for outputs in one
 // of that vertex's moves, and follows the edge those outputs take. The
-// values of the steps before step 0 are the strategy's own: every input is 0
-// and the outputs are chosen so that the initial vertex is won, which the
-// system can do whatever the inputs of those steps are.
+// values of the steps before step 0 are the strategy's own, and the outputs
+// are chosen so that the initial vertex is won, which the system can do
+// whatever the inputs of those steps are. Without a view every such input is
+// 0 (input_before_start); the Mealy view (play) takes them from a solution of
+// its history, which for a class-coded input states only its class, so
+// there an input before step 0 is some value of the start's code.
 template <NodeType node>
 struct data_game_strategy {
 	using tau = tree<node>;
@@ -3861,6 +3878,25 @@ static result<data_game_verdict> solve_data_game_once(
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
+	// ltl-timeout bounds the work in tau as it bounds the ltlsynt child:
+	// once the window, then once the labels, every region operation and
+	// the attractor, from the arena on
+	std::optional<std::chrono::steady_clock::time_point> deadline;
+	struct deadline_scope {
+		std::optional<std::chrono::steady_clock::time_point> outer
+			= ltl_data_game_deadline;
+		std::optional<std::chrono::steady_clock::time_point> start() {
+			ltl_data_game_deadline = outer;
+			const int seconds = ltl_timeout_sec();
+			if (seconds <= 0) return outer;
+			const auto d = std::chrono::steady_clock::now()
+				+ std::chrono::seconds(seconds);
+			if (!outer || d < *outer) ltl_data_game_deadline = d;
+			return ltl_data_game_deadline;
+		}
+		~deadline_scope() { ltl_data_game_deadline = outer; }
+	} in_time;
+	deadline = in_time.start();
 	// every stream is an input or an output, and read at a relative step
 	for (auto& [atom, _] : atoms)
 		for (tref var : tau::get(atom).select_top(is_child<node, tau::io_var>))
@@ -3895,11 +3931,7 @@ static result<data_game_verdict> solve_data_game_once(
 		if (r.report().has_error()) return r;
 		return r.with_value(data_game_verdict::undecided);
 	}
-	// ltl-timeout bounds the solving in tau as it bounds the ltlsynt child
-	std::optional<std::chrono::steady_clock::time_point> deadline;
-	if (const int seconds = ltl_timeout_sec(); seconds > 0)
-		deadline = std::chrono::steady_clock::now()
-			+ std::chrono::seconds(seconds);
+	deadline = in_time.start();
 	LOG_DEBUG << "Data game arena built from the ltlsynt game: "
 		<< arena.v.size() << " vertices, solved over "
 		<< (window ? "BDD codes" : "formula regions")
