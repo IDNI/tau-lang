@@ -260,16 +260,6 @@ void collect_parameters(tref fm,
 	}
 }
 
-// The part of a stream name that spells the parameter @p name: its
-// letters and digits, every other character as `_`, no leading `_`.
-inline std::string parameter_stream_suffix(const std::string& name) {
-	std::string s;
-	for (char ch : name)
-		if (std::isalnum((unsigned char) ch)) s += ch;
-		else if (!s.empty()) s += '_';
-	return s;
-}
-
 // The variable of a value key: the key itself, or the variable under a
 // `bf` (program_set_parameter::constant, build_bf_uconst).
 template <NodeType node>
@@ -569,9 +559,8 @@ program_set_expr<node> program_set_with_values(const program_set_expr<node>& e,
 /** @internal @copydoc compile_program_set @endinternal */
 template <NodeType node>
 result<program_set_compiled<node>> compile_program_set(
-	const program_set_expr<node>& e, bool universal_parameters)
+	const program_set_expr<node>& e)
 {
-	using tau = tree<node>;
 	result<program_set_compiled<node>> r;
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e));
 	// the selectors in the carrier the literals' types name
@@ -587,39 +576,14 @@ result<program_set_compiled<node>> compile_program_set(
 	program_set_compiled<node> out;
 	program_set_detail::collect_literal_inputs<node>(prepared, out.inputs);
 	out.parameters = program_set_parameters<node>(prepared);
-	auto nnf = nnf_program_set<node>(prepared);
+	const auto nnf = nnf_program_set<node>(prepared);
 	TAU_TRY_VOID(program_set_detail::refuse_complemented_ctl_star<node>(nnf));
 	program_set_detail::compiler<node> c{ out,
 		program_set_detail::positive_literals_start<node>(nnf) };
-	// The hidden input of each parameter stands where the constant stood,
-	// kept at the value the environment picks at step 0. The lag is read
-	// from step 1 on: a lag on a hidden stream gives no warm-up
-	// (body_max_lookback), and a value before step 0 would be the
-	// system's to choose, as a hidden output's is.
-	tref kept = nullptr;
-	if (universal_parameters && !out.parameters.empty()) {
-		subtree_map<node, tref> to_stream;
-		tref step_positive = tau::build_wff_ctn_gt(
-			tau::get(tau::ctnvar, "t"), tau::get(node(tau::num, (size_t) 0)));
-		for (const auto& p : out.parameters) {
-			const std::string w = c.fresh() + "_p_"
-				+ program_set_detail::parameter_stream_suffix(p.name);
-			out.parameter_inputs.push_back(w);
-			tref wname = tau::build_var_name(w);
-			to_stream[p.constant] = build_in_var_at_t<node>(wname, p.type);
-			tref keep = tau::build_wff_always(tau::build_wff_imply(
-				step_positive, tau::build_bf_eq(
-					build_in_var_at_t<node>(wname, p.type),
-					build_in_var_at_t_minus<node>(wname, 1, p.type))));
-			kept = kept ? tau::build_wff_and(kept, keep) : keep;
-		}
-		nnf = program_set_with_values<node>(nnf, to_stream);
-	}
 	if (out.inputs.empty()) {
 		out.input_free = true;
 		out.formula = c.plain(nnf);
 	} else out.formula = c.emit(nnf);
-	if (kept) out.formula = tau::build_wff_imply(kept, out.formula);
 	LOG_DEBUG << "Program-set expression compiled: " << LOG_FM(out.formula);
 	return r.with_value(std::move(out));
 }

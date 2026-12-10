@@ -84,38 +84,6 @@ inline bool is_binary_temporal(temporal_op op) {
 }
 
 /**
- * @brief Check whether a node is a boolean combination (and/or/neg) at the
- * wff level.
- *
- * Also true for `wff_imply`, `wff_equiv` and `wff_xor`.
- * @tparam node Tree node type.
- * @param fm Formula to inspect (may be null).
- * @return `true` iff the root is a wff Boolean connective.
- */
-template <NodeType node>
-bool is_wff_boolean(tref fm) {
-	using tau = tree<node>;
-	if (!fm) return false;
-	const auto& t = tau::get(fm);
-	if (!t.has_child()) return false;
-	auto nt = t[0].value.nt;
-	return nt == tau::wff_and || nt == tau::wff_or || nt == tau::wff_neg
-	    || nt == tau::wff_imply || nt == tau::wff_equiv
-	    || nt == tau::wff_xor;
-}
-
-/**
- * @brief Check whether a node is an atom (non-temporal wff leaf).
- * @tparam node Tree node type.
- * @param fm Formula to inspect.
- * @return `true` iff the root is neither temporal nor a Boolean connective.
- */
-template <NodeType node>
-bool is_atom_leaf(tref fm) {
-	return !is_temporal<node>(fm) && !is_wff_boolean<node>(fm);
-}
-
-/**
  * @brief True iff @p fm is a non-temporal formula: an atom or any Boolean
  * combination of atoms with no temporal operator anywhere inside.
  *
@@ -630,12 +598,6 @@ result<tref> pointwise_revision_temporal(
 {
 	using tau = tree<node>;
 	result<tref> r;
-
-	// NOTE: We do NOT call normalizer<node>() here.
-	// The interpreter (make_interpreter / step) has already normalized
-	// the spec and the update before calling pointwise_revision.
-	// Calling normalizer on an already-normalized safety formula crashes
-	// in always_conjunction → build_wff_and (pre-existing codebase bug).
 
 	// Trivial cases
 	if (tau::get(update).equals_T()) return r.with_value(spec);

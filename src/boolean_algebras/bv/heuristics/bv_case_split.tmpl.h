@@ -145,6 +145,14 @@ tref bv_case_split_quantifiers(tref formula) {
 		}
 		if (!ok || occ.empty()
 			|| tests.size() > bv_case_split_max_tests) return n;
+		// The cells put constants in place of `var`. A constant has one
+		// value at every step and on every path, so it goes under every
+		// temporal operator and path quantifier, but no value goes under
+		// a semantic negation, whose operand is its own game (see
+		// moves_witness_out_of_context): a `-` over a quantified variable
+		// stays undecided.
+		if (moves_witness_out_of_context<node>(var, tests.front(), scope))
+			return n;
 		auto constant_of = [&](const std::string& bits) -> tref {
 			typename node::constant cte = {make_bitvector_value(width, bits)};
 			return tau::get_ba_constant(cte, vtype);

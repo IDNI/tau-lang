@@ -18,7 +18,7 @@ Throughout all the code we use the following tags to denote different types of t
 
 # Building
 
-Check the `README.md` for full platform-specific instructions. Quick build summary:
+Check the `README.md` for full platform-specific instructions, and the "Build Commands" section of [AGENTS.md](AGENTS.md) for every preset and option. Quick build summary:
 
 ## Release build
 
@@ -26,23 +26,22 @@ Check the `README.md` for full platform-specific instructions. Quick build summa
 ./dev preset release-tests
 ```
 
-## Debug build
+`release` builds with `-O3 -DNDEBUG` into `build/release/`. It compiles every `DBG(...)` block out, so an assert never fires there. Verify a change in this build.
+
+## Devel build
 
 ```bash
 ./dev preset devel-tests
 ```
 
-`devel` is the unoptimized build for quick checks. The `debug` presets exist for gdb sessions only.
+`devel` is the unoptimized build for quick checks, into `build/devel/`. It builds with `-O0 -DDEBUG -g0`: `assert()` and every `DBG(...)` block stay live, the `LOG_ENABLED_CHANNELS` list of `src/logging.h` applies as with `-DTAU_LOG_CHANNELS=ON`, and the binary runs slowly. Like `release`, it caches costly computations (`TAU_CACHE=ON`) and builds no benchmarks.
 
-Debug builds enable assertions, disable caching (`TAU_CACHE=OFF`), and
-disable benchmarks. The `DEBUG` preprocessor macro is defined, which
-activates additional logging, `DBG(assert(...))` checks, and symbol
-demangling via `cxxabi.h`.
+The `debug` presets build with `-O0 -DDEBUG -ggdb3` into `build/debug/` and turn caching off (`TAU_CACHE=OFF`). They exist for gdb sessions only: never build, test or verify with them.
 
 ## Other build types
 
-- **`RelWithDebInfo`** — enables `TAU_CACHE`, builds benchmarks.
-- **`Coverage`** — instruments with `--coverage` for `lcov`/`genhtml` reports. Run `make coverage` after `ctest` to generate HTML reports.
+- **`RelWithDebInfo`** (`./dev preset relwithdebinfo`, into `build/relwithdebinfo/`) — `-O3 -DNDEBUG -g`, enables `TAU_CACHE`, builds benchmarks.
+- **`Coverage`** (the `coverage` preset: gcc, into `build/coverage-gcc/`) — instruments with `--coverage` and builds every test suite. `./dev coverage` builds it, runs its tests and writes the `lcov`/`genhtml` report into `build/coverage-gcc/coverage/`.
 
 ## Useful CMake options
 
@@ -50,7 +49,7 @@ demangling via `cxxabi.h`.
 |--------|---------|-------------|
 | `TAU_BUILD_TESTS` | OFF | Build all test targets (unit, integration, API, REPL) |
 | `TAU_BUILD_EXECUTABLE` | ON (if nothing else selected) | Build the `tau` REPL/interpreter |
-| `TAU_BUILD_STATIC_LIBRARY` | OFF | Build `libTAU.a` |
+| `TAU_BUILD_STATIC_LIBRARY` | OFF | Build `libTAU.a` in the default build and install the tau SDK (`libTAU.a`, headers, `TauConfig` and the `tau compile` script) under `<libdir>/tau/sdk/<platform>` |
 | `TAU_BUILD_SHARED_LIBRARY` | OFF | Build `libTAU.so` |
 | `TAU_BUILD_BINDING_PYTHON_NANOBIND` | OFF | Build the nanobind Python binding |
 | `TAU_BUILD_BINDING_PYTHON_CTYPE` | OFF | Build the ctypes Python C ABI shim |
@@ -63,19 +62,25 @@ demangling via `cxxabi.h`.
 The following executables are built from `src/CMakeLists.txt`:
 
 - **`tau`** — the main REPL and interpreter. Reads specs from files or stdin, runs the interactive REPL with command history, normalization, satisfiability checking, and specification execution.
-- **`tau compile`** — the ahead-of-time compiler is a verb of the `tau` binary, not a separate executable. `tau compile spec.tau [-o exe] [-c c++-compiler]` synthesizes the spec, emits `spec.tau.build/` (a driver `main.cpp` plus a `CMakeLists.txt` linking the emitting build's libTAU) and builds a standalone executable that steps the strategy like `tau spec.tau` does. Emitting a C++ header with the synthesized class is the library API (`build_program_desc` + `emit_program`, `src/cpp_codegen.h`).
+- **`tau compile`** — the ahead-of-time compiler is a verb of the `tau` binary, not a separate executable. `tau compile spec.tau [-o exe] [-c c++-compiler]` synthesizes the spec, emits `spec.tau.build/` (a driver `main.cpp` plus a `CMakeLists.txt` that finds the tau SDK, by default the running tau's, and links `TAU::TAU`) and builds a standalone executable that steps the strategy like `tau spec.tau` does. Emitting a C++ header with the synthesized class is the library API (`build_program_desc` + `emit_program`, `src/cpp_codegen.h`).
 
 # Testing
 
-Run the full test suite:
+Build and run the full test suite in `release`, once, before a commit:
 
 ```bash
-cd build && ctest --output-on-failure -j$(nproc)
+./dev preset release-tests run
+```
+
+Run the tests matching a pattern from the project root, in a build of that preset (`devel-tests` while iterating):
+
+```bash
+ctest --preset release-tests -R <pattern> --output-on-failure
 ```
 
 Individual test categories can be enabled separately via `TAU_BUILD_UNIT_TESTS`, `TAU_BUILD_INTEGRATION`, `TAU_BUILD_API_TESTS`, `TAU_BUILD_REPL_TESTS`, and `TAU_BUILD_BENCHMARK`.
 
-The test binary `tau_eval` (in `tests/unit/`) is a reference evaluator used by integration tests for formula evaluation and realizability checks.
+`tau_eval` (`tests/unit/tau_eval.cpp`) is a standalone evaluator for scripted fuzz testing: it prints `REALIZABLE`, `UNREALIZABLE` or `PARSE_ERROR` for one formula. No test uses it, and the default build leaves it out; a build with the unit tests makes it on demand with `cmake --build <build dir> --target tau_eval`.
 
 # Architecture
 

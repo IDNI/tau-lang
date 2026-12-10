@@ -3,6 +3,8 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <thread>
+
 using tau_api = api<node_t>;
 
 namespace {
@@ -79,4 +81,21 @@ TEST_SUITE("Tau API - pending report") {
 		REQUIRE( r.has_value() );
 		CHECK( messages_tagged(r.report(), code::warning).empty() );
 	}
+
+#ifndef __EMSCRIPTEN__
+	// The interactive REPL evaluates each command on a thread of its own,
+	// so the report is the process's, not a thread's: what one thread
+	// leaves pending, the next api call drains, on whatever thread.
+	TEST_CASE("a report noted on another thread reaches the next api result") {
+		take_pending_report();
+		std::thread([] {
+			note_pending_report(error_report("noted on another thread"));
+		}).join();
+		auto r = tau_api::normalize_formula("x = 0");
+		REQUIRE( r.has_value() );
+		CHECK( holds(messages_tagged(r.report(), code::warning),
+			"noted on another thread") );
+		CHECK( take_pending_report().nodes().empty() );
+	}
+#endif
 }
