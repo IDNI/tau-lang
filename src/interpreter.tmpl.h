@@ -5391,16 +5391,7 @@ struct fold_run_history {
 	fold_run_history(int_t from, int_t first_step, int_t clock,
 		sample_fn read)
 		: anchor(from), start(first_step), clock(clock),
-		  sample(std::move(read)), deadline(shared_deadline())
-	{
-		// the fold is the first part of a revision's data game, and
-		// ltl-timeout bounds it as it bounds the game
-		if (const int seconds = ltl_timeout_sec(); seconds > 0) {
-			const auto end = std::chrono::steady_clock::now()
-				+ std::chrono::seconds(seconds);
-			if (!deadline || end < *deadline) deadline = end;
-		}
-	}
+		  sample(std::move(read)), deadline(shared_deadline()) {}
 
 	// @p fm, read from `start` on, with the steps from `anchor` to `start`
 	// read into its past operators; nullptr when those steps leave a value
