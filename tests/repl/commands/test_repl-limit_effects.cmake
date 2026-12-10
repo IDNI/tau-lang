@@ -32,7 +32,7 @@ add_repl_test(limit_effect-fixpoint_search_stops_at_the_time_limit
 # it says now that it needs a time point Tau does not represent.
 add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point
 	"sat always o1[t]:bv[1] = (o1[t-5]:bv[1] ^ o1[2147483640]:bv[1])"
-	"needs time point 2147483648, past 2147483647" NO_TRACE
+	"needs time point 2147483648, past 2147483647|numeric literal is out of range" NO_TRACE
 	FAIL_REGEX "%1: [TF]" TIMEOUT 60 REQUIRES bv)
 
 # Each step of the searches decides a formula over the state of one window
@@ -89,7 +89,7 @@ add_repl_test(limit_effect-flag_search_unreachable_target
 # spec is the control: it is unsat.
 add_repl_test(limit_effect-fixed_step_at_the_last_time_point
 	"sat always (o1[t]:bv[1] = 0 && o1[2147483647]:bv[1] = 1)"
-	"needs time point 2147483648, past 2147483647|%1: F[\r\n]" NO_TRACE
+	"needs time point 2147483648, past 2147483647|%1: F[\r\n]|numeric literal is out of range" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
 add_repl_test(limit_effect-fixed_step_at_10
 	"sat always (o1[t]:bv[1] = 0 && o1[10]:bv[1] = 1)"
@@ -99,7 +99,7 @@ add_repl_test(limit_effect-fixed_step_at_10
 # at 2147483648.
 add_repl_test(limit_effect-lookback_past_a_fixed_step_near_the_last
 	"sat always o1[t]:bv[1] = (o1[t-5]:bv[1] ^ o1[2147483642]:bv[1])"
-	"needs time point 2147483648, past 2147483647" NO_TRACE
+	"needs time point 2147483648, past 2147483647|numeric literal is out of range" NO_TRACE
 	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES bv)
 # The same sums before the search for the step by which a sometimes part
 # holds: a fixed step at 2147483647 in the always part (answered T) or in
@@ -107,14 +107,25 @@ add_repl_test(limit_effect-lookback_past_a_fixed_step_near_the_last
 # that reads 2147483647 steps back (a debug build stopped on an assertion).
 add_repl_test(limit_effect-sometimes_beside_a_fixed_step_at_the_last
 	"sat (always (o1[t]:bv[1] = 0 && o1[2147483647]:bv[1] = 1)) && (sometimes o1[t]:bv[1] = 0)"
-	"needs time point [0-9]+, past 2147483647|%1: F[\r\n]" NO_TRACE
+	"needs time point [0-9]+, past 2147483647|%1: F[\r\n]|numeric literal is out of range" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
 add_repl_test(limit_effect-sometimes_with_a_fixed_step_at_the_last
 	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes (o1[t]:bv[1] = 1 && o1[2147483647]:bv[1] = 0))"
-	"needs time point [0-9]+, past 2147483647|%1: F[\r\n]" NO_TRACE
+	"needs time point [0-9]+, past 2147483647|%1: F[\r\n]|numeric literal is out of range" NO_TRACE
 	FAIL_REGEX "%[0-9]+: T" TIMEOUT 60 REQUIRES bv)
 add_repl_test(limit_effect-sometimes_reading_back_to_the_last
 	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes o1[t-2147483647]:bv[1] = 1)"
+	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]|numeric literal is out of range" NO_TRACE
+	FAIL_REGEX "%[0-9]+: F" TIMEOUT 60 REQUIRES bv)
+# A literal is at most 1073741823, so the cases above stop at the parser.
+# A fixed step and a lookback of that size still reach the last time point
+# together.
+add_repl_test(limit_effect-fixpoint_search_past_the_last_time_point_in_range
+	"sat always o1[t]:bv[1] = (o1[t-1073741823]:bv[1] ^ o1[1073741823]:bv[1])"
+	"needs time point 2147483648, past 2147483647" NO_TRACE
+	FAIL_REGEX "%1: [TF]" TIMEOUT 60 REQUIRES bv)
+add_repl_test(limit_effect-sometimes_reading_back_to_the_last_in_range
+	"sat (always o1[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes o1[t-1073741823]:bv[1] = 1)"
 	"needs time point [0-9]+, past 2147483647|%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "%[0-9]+: F" TIMEOUT 60 REQUIRES bv)
 
