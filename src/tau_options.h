@@ -126,12 +126,6 @@ inline const option_set tau_core_option_set{ {
 		"hand a pure-equality bitvector system with more distinct "
 		"variables than this to the solver instead of solving it "
 		"algebraically per width (0 = unlimited)" },
-	{ "max-fixpoint-steps", "solver", std::size_t{ max_fixpoint_steps },
-		"cap temporal-normalization fixpoint steps (0 = unlimited)" },
-	{ "max-flag-search-steps", "solver",
-		std::size_t{ max_flag_search_steps },
-		"cap the eventual-flag search past the flag boundary; a "
-		"give-up reports an error, not a verdict (0 = unlimited)" },
 	{ "block-squeeze-cap", "solver", std::size_t{ block_squeeze_cap },
 		"skip block squeezing above this operand-set size "
 		"(0 = unlimited)" },
@@ -355,9 +349,6 @@ result<void> bind_core_options(options_repository& repo) {
 		zero_is_unlimited_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("lgrs-max-vars", lgrs_max_vars,
 		zero_is_unlimited_codec{}, hook));
-	TAU_TRY_VOID(repo.bind("max-fixpoint-steps", max_fixpoint_steps, hook));
-	TAU_TRY_VOID(repo.bind("max-flag-search-steps", max_flag_search_steps,
-		hook));
 	TAU_TRY_VOID(repo.bind("block-squeeze-cap", block_squeeze_cap, hook));
 	TAU_TRY_VOID(repo.bind("max-simplify-rounds", max_simplify_rounds,
 		hook));

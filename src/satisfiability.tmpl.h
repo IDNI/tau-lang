@@ -6,9 +6,11 @@
 #include "solver_types.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "heuristics/preprocess_placement.h"
+#include "global_limits.h"
 
 #include <cstdlib>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <set>
@@ -20,26 +22,67 @@
 
 namespace idni::tau_lang {
 
+// Time points are int_t. The temporal normalization makes time points as
+// sums of the time points of a spec: the step after its last fixed step, a
+// lookback past it, the step a search starts from. Each such sum is made in
+// 64 bits and checked where it is made. A sum past the last time point an
+// int_t holds is an error that names the time point needed, where the sum
+// would wrap around to a negative time point and the search would go on
+// from there.
+inline constexpr int64_t last_time_point = std::numeric_limits<int_t>::max();
+
+/// The error for time point @p point, past the last one an int_t holds.
+inline std::string no_time_point(int64_t point) {
+	return "the search needs time point " + std::to_string(point)
+		+ ", past " + std::to_string(last_time_point)
+		+ ", the last one Tau represents";
+}
+
+/// @p point as an int_t, or the error that names it when it is past the
+/// last time point an int_t holds.
+inline result<int_t> checked_time_point(int64_t point) {
+	result<int_t> r;
+	if (point > last_time_point)
+		return r.with_error(code::unsupported_operation,
+			no_time_point(point));
+	return r.with_value(static_cast<int_t>(point));
+}
+
 /// When set, `print_fixpoint_info` writes to std::cerr instead of `LOG_INFO`.
 inline static bool use_debug_output_in_sat = false;
 
-/// Cap on the fixpoint searches in `find_fixpoint_phi`/`find_fixpoint_chi`;
-/// 0 = unlimited. A runtime parameter by policy, never a header constant —
-/// set via `--max-fixpoint-steps` or REPL `set max-fixpoint-steps`, or
-/// `api::set_max_fixpoint_steps`. These searches have no convergence
-/// guarantee, so an unlimited run on a non-converging spec does not
-/// terminate. The shipped default is therefore FINITE (500): reaching it is
-/// an error without a verdict, where an unlimited run may hang
-/// `sat`/`run`/pointwise revision. Pass 0 to opt into unlimited.
-inline size_t max_fixpoint_steps = 500;
-
-/// Cap on `to_unbounded_continuation`'s eventual-flag search past the flag
-/// boundary; 0 = unlimited. Same convergence caveat as `max_fixpoint_steps`, and
-/// reaching it is likewise an error without a verdict. Shipped default 500
-/// (finite, see above); set via `--max-flag-search-steps`, REPL
-/// `set max-flag-search-steps`,
-/// or `api::set_max_flag_search_steps`.
-inline size_t max_flag_search_steps = 500;
+// Why the searches of the temporal normalization end. `find_fixpoint_phi`,
+// `find_fixpoint_chi` and the flag search of `to_unbounded_continuation`
+// have no step cap of their own: they poll the user's time and memory
+// limits (global_limits.h) once per step, and those are their only bounds.
+//
+// - Each fixpoint iterate is a formula over a fixed set of free variables:
+//   the stream positions of one window of the always part, the positions
+//   fixed by the specification and its uninterpreted constants. Its
+//   parameters are the constants of the specification.
+// - The phi iterates only strengthen (one more step to keep the always
+//   part), the chi iterates only weaken (one more chance to force the flags
+//   down) or, without flags, only strengthen. Each is the previous one under
+//   a monotone operator, so the first iterate equivalent to the one before
+//   is the fixpoint. The test is by meaning (`fixpoint_implies`), not by
+//   text.
+// - Every built-in type except nlang has finitely many sets definable over
+//   a fixed number of variables with finitely many constants: bv and Bool
+//   are finite; sbf, tau, qint and hsb are countable atomless Boolean
+//   algebras; a qlt variable is a point of the dense order of the
+//   rationals. Their theories are omega-categorical, so by
+//   Ryll-Nardzewski a monotone chain of such sets becomes constant, and the
+//   search ends. The same argument proves the data game's fixpoints end.
+// - The flag search ends within the step count of chi past the anchor of
+//   chi_inf, as the comment before it says.
+//
+// The argument needs every fixpoint implication decided. An undecided one
+// stops find_fixpoint_phi with an error; find_fixpoint_chi counts it as
+// false and takes another step.
+//
+// The number of steps can still be large: a bv[N] counter takes one step
+// per value. nlang decides its atoms by a language model, whose answers
+// need not form a theory, so for nlang the limits are the bound.
 
 /// Implication and equivalence checks decided over traces
 /// (`trace_check_sat`) and the nodes of the formulas they decided, for
@@ -49,8 +92,8 @@ inline size_t trace_check_decided_nodes = 0;
 
 /**
  * @brief Fingerprint of every runtime parameter that can change a
- * satisfiability or realizability verdict: the two temporal-normalization
- * caps above, the master preprocessing switch, `max_constant_size`, the
+ * satisfiability or realizability verdict: the master preprocessing
+ * switch, `max_constant_size`, the
  * options the algebras of the pack declare (`ba_options_fingerprint`)
  * and the LTL(ABA) knobs (`ltl_verdict_budget_fingerprint`). The verdict
  * memos in this file are keyed on the formula only and drop their entries
@@ -66,8 +109,6 @@ uint64_t verdict_budget_fingerprint() {
 	auto mix = [&seed](uint64_t v) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
-	mix(max_fixpoint_steps);
-	mix(max_flag_search_steps);
 	mix(preprocessing);
 	mix(max_constant_size);
 	return ltl_verdict_budget_fingerprint(
@@ -787,8 +828,10 @@ result<tref> get_uninterpreted_constants_constraints(tref fm, trefs& io_vars, co
 	result<tref> r;
 	// Substitute lookback as current time point
 	int_t look_back = get_max_shift<node>(io_vars);
+	TAU_TRY(const int_t uconst_point,
+		checked_time_point(int64_t{ look_back } + start_time));
 	TAU_TRY(tref uconst_ctns,
-		fm_at_time_point<node>(fm, io_vars, look_back + start_time));
+		fm_at_time_point<node>(fm, io_vars, uconst_point));
 	io_vars = tau::get(uconst_ctns).select_top(is_child<node, tau::io_var>);
 
 	// All io_vars in fm have to refer to constant time positions
@@ -884,8 +927,10 @@ bool fixpoint_implies(auto& r, tref a, tref b, bool* undecided = nullptr) {
  * @return A result carrying the pair `(phi, steps)`: `phi` is the
  * formula at the fixpoint and `steps` is the number of steps taken to
  * reach it. A failed result means the time budget ran out
- * (`time_budget_exhausted`) or the step cap `max_fixpoint_steps` was hit
- * before a fixpoint was reached, or a step could not be built.
+ * (`time_budget_exhausted`), a fixpoint implication went undecided, a
+ * step could not be built, or a step needs a time point past the last
+ * one an int_t holds. The search has no step cap: it polls the user's
+ * limits (see the note at the top of this file).
  * @endinternal
  *
  * @par Example
@@ -908,6 +953,16 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	using tau = tree<node>;
 	result<std::pair<tref, int_t>> r;
 	LOG_TRACE << "find_fixpoint_phi/base_fm: " << LOG_FM(base_fm);
+	// Step k of the search stands at time point time_point + k, an int_t.
+	// A fixed step of the spec near the last time point leaves too few
+	// time points after it: the search says so, where the sum would wrap
+	// around to negative time points and the search would never end.
+	auto past_the_last_time_point = [&](int64_t step) {
+		return int64_t{ time_point } + step > last_time_point;
+	};
+	if (past_the_last_time_point(1))
+		return r.with_error(code::unsupported_operation,
+			no_time_point(int64_t{ time_point } + 1));
 	TAU_TRY(tref phi_at_time, fm_at_time_point<node>(base_fm, io_vars, time_point));
 	tref phi_prev = tau::build_wff_and(ctn_initials, phi_at_time);
 	int_t step_num = 1;
@@ -920,11 +975,9 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	int_t lookback = get_max_shift<node>(io_vars);
 	// Find fix point once all initial conditions have been passed and
 	// the time_point is greater equal the step_num
-	// This search has no convergence guarantee; the global
-	// max_fixpoint_steps (default 500, 0 = unlimited) caps the step count
-	// so a non-converging formula fails with an error instead of hanging
-	// forever. Real specs settle in a handful of steps, so any generous
-	// bound leaves a wide margin.
+	// The iterates only strengthen and form a chain of sets of states
+	// that becomes constant (see the note at the top of this file), so
+	// the search ends; it has no step cap and polls the user's limits.
 	//
 	// The implication is checked on the RAW iterates on purpose:
 	// normalizing the accumulated telescope at every step costs more wall
@@ -946,22 +999,11 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 			return r.with_error(code::solver_error,
 				"the search stopped once a fixpoint implication "
 				"went undecided: every later step asks it again");
-		if (max_fixpoint_steps
-			&& step_num >= (int_t)max_fixpoint_steps) {
-			// A bounded give-up is not a fixpoint: the partial phi
-			// would decide the query with a formula that is neither
-			// the continuation nor a refutation. Surface it as an
-			// error so the caller reports it instead of a verdict
-			// (--max-fixpoint-steps / `set max-fixpoint-steps`;
-			// 0 = unlimited).
-			return r.with_error(code::solver_error,
-				"find_fixpoint_phi: exceeded "
-				+ std::to_string(max_fixpoint_steps)
-				+ " steps without reaching a fixpoint, giving up; "
-				"raise --max-fixpoint-steps (`set max-fixpoint-steps`, "
-				"0 = unlimited) to decide this specification",
-				{{label::limit, max_fixpoint_steps}});
-		}
+		// the user's time and memory limits are the only bounds
+		check_limits();
+		if (past_the_last_time_point(int64_t{ step_num } + 1))
+			return r.with_error(code::unsupported_operation,
+				no_time_point(int64_t{ time_point } + step_num + 1));
 		phi_prev = phi;
 		++step_num;
 
@@ -1011,8 +1053,9 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
  * @return A `result` carrying the pair `(chi, steps)`: `chi` is the
  * normalized fixpoint over constant-time variables anchored at
  * @p time_point, and `steps` is the number of steps taken. A failed
- * result means a normalization failed, the time budget ran out, or the
- * step cap (`max_fixpoint_steps`) was hit before a fixpoint was reached.
+ * result means a normalization failed or the time budget ran out. An
+ * undecided fixpoint implication counts as false, and the search takes
+ * another step. The search has no step cap: it polls the user's limits.
  * @endinternal
  *
  * @par Example
@@ -1034,6 +1077,9 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 	const int_t lookback = get_max_shift<node>(io_vars);
 	const int_t first_state = time_point - lookback;
 	const bool weakening = !tau::get(st).equals_T();
+	// Each step reads the time point after time_point.
+	TAU_TRY(const int_t next_point,
+		checked_time_point(int64_t{ time_point } + 1));
 	TAU_TRY(tref chi_now, fm_at_time_point<node>(chi_base, io_vars,
 								time_point));
 	TAU_TRY(tref st_now, fm_at_time_point<node>(st, io_vars, time_point));
@@ -1041,9 +1087,9 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 	auto step = [&](tref prev) {
 		tref next = shift_state_io_vars<node>(prev, first_state, 1);
 		next = existentially_quantify_output_streams<node>(
-			next, io_vars, time_point + 1, initials);
+			next, io_vars, next_point, initials);
 		next = universally_quantify_input_streams<node>(
-			next, io_vars, time_point + 1, initials);
+			next, io_vars, next_point, initials);
 		if (weakening) next = tau::build_wff_or(st_now, next);
 		return normalize_non_temp<node>(tau::build_wff_and(chi_now, next));
 	};
@@ -1060,8 +1106,8 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 			: " (states that keep the always part): ")
 		<< LOG_FM(chi);
 
-	// Same unbounded-search concern as find_fixpoint_phi above, and
-	// the same cap (global max_fixpoint_steps, default 500, 0 = unlimited).
+	// The iterates only weaken (only strengthen without flags), so, as
+	// for find_fixpoint_phi, the search ends; it polls the user's limits.
 	while (step_num < lookback || !(weakening ? impl(chi, chi_prev)
 						: impl(chi_prev, chi)))
 	{
@@ -1069,18 +1115,7 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 			return r.with_error(code::solver_error,
 				"the search stopped once a solver question went "
 				"unanswered");
-		if (max_fixpoint_steps
-			&& step_num >= (int_t)max_fixpoint_steps) {
-			// Same contract as find_fixpoint_phi: a give-up yields no
-			// result rather than a partial chi.
-			return r.with_error(code::solver_error,
-				"find_fixpoint_chi: exceeded "
-				+ std::to_string(max_fixpoint_steps)
-				+ " steps without reaching a fixpoint, giving up; raise "
-				"--max-fixpoint-steps (`set max-fixpoint-steps`, "
-				"0 = unlimited) to decide this specification",
-				{{label::limit, max_fixpoint_steps}});
-		}
+		check_limits();
 		chi_prev = chi, ++step_num;
 		TAU_TRY(chi, step(chi_prev));
 		LOG_DEBUG << "Chi iterate at step " << step_num << ": "
@@ -1331,8 +1366,9 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
 		// The rule binds no step before the formula's lookback, so the
 		// initial conditions run at least that far: a free flag there
 		// could carry an expired constraint past it.
-		for (int_t t = start_time; t == start_time || t <= start_time
-			+ lookback || is_initial_ctn_phase<node>(ctn, t); ++t)
+		for (int_t t = start_time; t == start_time || int64_t{ t }
+			<= int64_t{ start_time } + lookback
+			|| is_initial_ctn_phase<node>(ctn, t); ++t)
 		{
 			TAU_TRY(tref inits, create_initial(ctn, flag_iovar, t));
 			flag_initials = inits;
@@ -1362,8 +1398,9 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
  * @return A result carrying `F` if the always-part is unsatisfiable at
  * some initial time step; otherwise the unbounded continuation formula
  * (still wrapped in `always` if the recurrence remains open-ended). A
- * failed result means the fixpoint search hit its step cap or a
- * normalization failed.
+ * failed result means the fixpoint search stopped without a fixpoint
+ * (an undecided implication or solver question) or a normalization
+ * failed.
  * @endinternal
  *
  * @par Example
@@ -1399,7 +1436,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
 
 	// Each unrolled step of a U, R, W, S or T body puts that operator
 	// under a quantifier, where no implication is decided: the fixpoint
-	// search would unroll a growing formula up to max_fixpoint_steps.
+	// search would stop at its first implication without a result.
 	if (tau::get(fm).find_top([](tref n) {
 		return is_child<node>(n, tau::wff_until)
 			|| is_child<node>(n, tau::wff_release)
@@ -1440,9 +1477,14 @@ result<tref> always_to_unbounded_continuation(tref fm,
 
 	// Calculate unbound continuation of fm
 	lookback = get_max_shift<node>(io_vars);
-	int_t point_after_inits = get_max_initial<node>(io_vars) + 1;
+	// The step after the last fixed step, and the lookback past it, where
+	// the phi search starts: sums of the time points of the spec.
+	TAU_TRY(const int_t point_after_inits, checked_time_point(
+		int64_t{ get_max_initial<node>(io_vars) } + 1));
+	TAU_TRY(const int_t search_start, checked_time_point(
+		int64_t{ point_after_inits } + lookback));
 	TAU_TRY(auto ubd_ctn_steps, find_fixpoint_phi<node>(fm, flag_initials,
-		io_vars, initials, lookback + point_after_inits));
+		io_vars, initials, search_start));
 	auto [ubd_ctn, steps] = ubd_ctn_steps;
 
 	{
@@ -1456,16 +1498,18 @@ result<tref> always_to_unbounded_continuation(tref fm,
 	// Run phi_inf until all initial conditions are taken into account
 	io_vars = tau::get(ubd_ctn).select_top(is_child<node, tau::io_var>);
 	tref run = tau::_T();
-	const int_t s = start_time + lookback;
+	TAU_TRY(const int_t s, checked_time_point(
+		int64_t{ start_time } + lookback));
 	// // In case no initial condition is being checked
 	// // we still need to check a run once
 	bool conjunct_with_run = true;
-	if (point_after_inits + lookback <= s) {
-		point_after_inits = s + 1 - lookback; // By def of s, this is positive
+	int_t run_end = search_start;
+	if (run_end <= s) {
+		TAU_TRY(run_end, checked_time_point(int64_t{ s } + 1));
 		conjunct_with_run = false;
 	}
 	// variable furthest back needs to pass all initial conditions
-	for (int_t t = s; t < point_after_inits + lookback; ++t) {
+	for (int_t t = s; t < run_end; ++t) {
 		TAU_TRY(tref current_step, fm_at_time_point<node>(ubd_ctn, io_vars, t));
 		run = tau::build_wff_and(run, current_step);
 		LOG_DEBUG << "Run of phi_inf up to time point " << t << ": "
@@ -1684,6 +1728,15 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 								aw_warm_up);
 	}
 
+	// The flags look back over both lookbacks from start_time on, a sum of
+	// the time points of the spec.
+	const int64_t flag_reach =
+		int64_t{ start_time } + max_st_lookback + aw_lookback;
+	if (flag_reach > last_time_point)
+		return r.with_error(code::unsupported_operation,
+			no_time_point(flag_reach));
+	const int_t flag_lookback = max_st_lookback + aw_lookback;
+
 	size_t flag_type = get_ba_type_id<node>(bool_carrier_type<node>());
 	tref ev_assm = tau::_T();
 	tref ev_collection = tau::_0(flag_type);
@@ -1701,7 +1754,7 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		tref ctn_initials = tau::_T(), ctn_assm = tau::_T();
 		TAU_TRY(tref transformed_smt, transform_ctn_to_streams<node>(
 			smt_fms[n], ctn_initials, ctn_assm,
-			max_st_lookback + aw_lookback, start_time,
+			flag_lookback, start_time,
 			reset_ctn_stream && n == 0));
 		smt_fms[n] = transformed_smt;
 		st_io_vars = tau::get(smt_fms[n])
@@ -1713,16 +1766,16 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 		tref eNt_without_lookback = build_out_var_at_t<node>(
 			out, flag_type, "t");
 		tref eNt = build_flag_on_lookback<node>(out, "t",
-						max_st_lookback + aw_lookback);
+						flag_lookback);
 		tref eNt_prev = build_prev_flag_on_lookback<node>(out, "t",
-						max_st_lookback + aw_lookback);
+						flag_lookback);
 		// The flag drops at the step psi below is asked at, never before
 		// it: the drop is an output of its step, chosen before the inputs
 		// of later steps, so a drop k-1 steps before the current step of
 		// a psi of lookback k >= 2 would have to predict the inputs psi
 		// reads there (`sometimes i1[t] <= i1[t-2]` was refuted so). The
 		// flag is then held up before its first possible drop.
-		const int_t lookback = max_st_lookback + aw_lookback;
+		const int_t lookback = flag_lookback;
 		int_t pinned = 1;
 		if (st_lookback >= 2) {
 			const int_t at = lookback - st_lookback;
@@ -1932,7 +1985,7 @@ result<tref> make_initial_run(tref aw, const int_t max_st_lookback,
  * (the `sometimes` clause is unsatisfiable given the always-part), or a
  * formula describing a run in which the flag is raised, conjoined with
  * `original_aw`. A failed result means a normalization cap, the time
- * budget, or a fixpoint- or flag-search-step cap stopped the search before
+ * budget or an undecided fixpoint implication stopped the search before
  * a verdict was reached, or the always part holds a Boolean combination of
  * models.
  * @endinternal
@@ -2021,7 +2074,17 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	// There must not be a constant time constraint at this point
 	DBG(assert(!tau::get(aw).find_top(is<node, tau::constraint>));)
 
-	int_t point_after_inits = get_max_initial<node>(io_vars) + 1;
+	// The time points below are sums of the time points of the spec; the
+	// run goes up to flag_boundary, which bounds them all but the steps of
+	// the last loop, so checking it checks them.
+	const int64_t after_inits =
+		int64_t{ get_max_initial<node>(io_vars) } + 1;
+	const int64_t boundary = std::max(int64_t{ time_point } + after_inits,
+		int64_t{ start_time } + 2 * int64_t{ time_point } + 1) + 1;
+	if (boundary > last_time_point)
+		return r.with_error(code::unsupported_operation,
+			no_time_point(boundary));
+	int_t point_after_inits = static_cast<int_t>(after_inits);
 	// The last step whose instance of the always part reads a fixed step of
 	// a stream of the spec, such as o1[2] from a sometimes body: the run
 	// reaches it even when the flags drop earlier, or that step escapes the
@@ -2068,8 +2131,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		make_initial_run<node>(ori_aw_ctn, max_st_lookback, aw_warm_up));
 	const int_t s = start_time + time_point;
 	// TODO: flag_boundary is upper bound, improve!
-	const int_t flag_boundary =
-		std::max(time_point + point_after_inits, s + time_point + 1) + 1;
+	const int_t flag_boundary = static_cast<int_t>(boundary);
 	// The run, kept as the list of its steps (which
 	// is_run_satisfiable_by_steps decides one time point at a time):
 	// run[0] is the initial run and run[k] the always part at step s+k-1.
@@ -2199,38 +2261,19 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	}
 	// The run reaches a state of chi_inf, the chi iterate of `steps`
 	// steps, so the flags can be forced down within `steps` steps past
-	// the anchor whatever the inputs do, and the search below ends by
-	// then. max_flag_search_steps (default 500; 0 = unlimited) stays as a
-	// bound, and a give-up is an error, not a verdict.
+	// the anchor whatever the inputs do. A flag once down stays down, and
+	// the always part, an unbounded continuation, can be kept at every
+	// later step, so every step from then on forces the flags down and
+	// the search below ends. It has no step cap of its own and polls the
+	// user's limits.
 	LOG_DEBUG << "The run reaches chi_inf: searching the step by which "
 		"the flags are forced down";
-	const bool flag_search_bounded = max_flag_search_steps > 0;
-	const int_t flag_search_limit = flag_boundary + 1
-					+ (int_t)max_flag_search_steps;
 	for (int_t i = s + 1; true; ++i) {
 		if (!time_budget_exhausted().empty())
 			return r.with_error(code::solver_error,
 				"the search stopped once a solver question went "
 				"unanswered");
-		if (flag_search_bounded && i > flag_search_limit) {
-			// A bounded give-up is no verdict: F would read as a proof
-			// of unsatisfiability. Surface it as an error instead.
-			print_fixpoint_info("Temporal normalization of Tau "
-				"specification gave up after " +
-				std::to_string(steps) + " fixpoint steps and " +
-				std::to_string(max_flag_search_steps) +
-				" flag search steps without a result",
-				"", output);
-			return r.with_error(code::solver_error,
-				"to_unbounded_continuation could not raise the "
-				"eventual variable flag past the flag boundary within "
-				"the flag search step limit; giving up without a "
-				"verdict. This is a bounded failure, not a proof of "
-				"unsatisfiability; raise --max-flag-search-steps "
-				"(`set max-flag-search-steps`, 0 = unlimited) to decide this "
-				"specification.",
-				{{label::limit, max_flag_search_steps}});
-		}
+		check_limits();
 		TAU_TRY(tref res, raise_by(i));
 		if (!tau::get(res).equals_F()) {
 			print_fixpoint_info(
@@ -2240,6 +2283,9 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 				TAU_TO_STR(res), output);
 			return r.with_value(res);
 		}
+		if (i == last_time_point)
+			return r.with_error(code::unsupported_operation,
+				no_time_point(int64_t{ i } + 1));
 
 	}
 }
@@ -2296,9 +2342,9 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	using cache_t = std::map<std::pair<tref, int_t>, tref,
 				subtree_pair_less<node, int_t>>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
-	// The continuation depends on the runtime budgets (fixpoint and flag
-	// search steps, the synthesis knobs, the algebras' options); a change
-	// between two queries must not return the first one's result.
+	// The continuation depends on the runtime budgets (the synthesis
+	// knobs, the algebras' options); a change between two queries must
+	// not return the first one's result.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
 	{
@@ -2364,15 +2410,15 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			// If there is an always part, replace it with its unbound continuation
 			auto ubd_res = r.merge_take(always_to_unbounded_continuation<node>(
 							aw_fm, start_time, output));
-			// No value = a bounded give-up (max_fixpoint_steps) or a
+			// No value = a search stopped without a fixpoint (an
+			// undecided implication or solver question) or a
 			// normalization cap: no verdict, so report an error
 			// instead of deciding on a missing continuation.
 			if (!ubd_res) {
 				return r.with_assert_check_error(code::solver_error,
-					"the temporal normalization gave up before "
-					"reaching a result (see --max-fixpoint-steps, "
-					"0 = unlimited); the specification could not "
-					"be decided");
+					"the temporal normalization stopped before "
+					"reaching a result; the specification could "
+					"not be decided");
 			}
 			ubd_aw_fm = *ubd_res;
 			LOG_DEBUG << "Always part replaced by its unbounded "
@@ -2466,9 +2512,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	{
 		auto _s = r.open("unbounded_continuation");
 		if (!tau::get(aw_after_ev).equals_F() && !st.empty()) {
-			// A bounded give-up (max_fixpoint_steps /
-			// max_flag_search_steps) or a normalization cap surfaces as
-			// an error here; `result<tref>` rejects `nullptr` as a value.
+			// A search stopped without a fixpoint (an undecided
+			// implication or solver question) or a normalization cap
+			// surfaces as an error here; `result<tref>` rejects
+			// `nullptr` as a value.
 			TAU_TRY(tref ctn, to_unbounded_continuation<node>(
 					aw_after_ev, st[0], ubd_aw_fm, start_time,
 					ev_t.second, output, aw_warm_up));
@@ -3055,10 +3102,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// that verdict too, or a repeated query re-runs ltlsynt for nothing.
 	static cache_t& undecided = tree<node>::template create_cache<cache_t>();
 	// Both memos are keyed on (formula, start_time) only, while every
-	// runtime budget (max_fixpoint_steps, max_flag_search_steps, the
-	// LTL(ABA) caps and knobs, the algebras' options) can change the
-	// verdict: `sat φ`, `set max-fixpoint-steps 0`, `sat φ` must not return the
-	// first query's answer. Drop the entries whenever the budgets moved.
+	// runtime budget (the LTL(ABA) caps and knobs, the algebras' options)
+	// can change the verdict: `sat φ`, a changed budget, `sat φ` must not
+	// return the first query's answer. Drop the entries whenever the
+	// budgets moved.
 	static uint64_t cache_budget = verdict_budget_fingerprint<node>();
 	if (const uint64_t fp = verdict_budget_fingerprint<node>(); fp != cache_budget)
 	{

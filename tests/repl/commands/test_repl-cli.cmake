@@ -212,23 +212,23 @@ add_raw_repl_test(cli-short_file_still_read_ends_the_run
 # library global the REPL's `get` reads back. One cap, one gc knob (decimal
 # value), and one of the pre-existing interpreter options now readable from
 # the REPL cover the three distinct code paths in main.cpp's apply block.
-add_repl_test(cli-max_fixpoint_steps_flag
-	"get max-fixpoint-steps" "max-fixpoint-steps: *9" NO_TRACE
-	FLAGS --max-fixpoint-steps 9)
+add_repl_test(cli-time_limit_flag
+	"get time-limit" "time-limit: *9" NO_TRACE
+	FLAGS --time-limit 9)
 
 # Without the flag the library's own default (or its TAU_* variable) applies.
-add_repl_test(cli-max_fixpoint_steps_default
-	"get max-fixpoint-steps" "max-fixpoint-steps: *500" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(cli-time_limit_default
+	"get time-limit" "time-limit: *0" NO_FAIL_REGEX NO_TRACE)
 # A TAU_ variable one edit away from the variable of an option is read by
 # nothing: tau names the variable it may stand for, and the option keeps its
 # value.
-add_repl_test(cli-misspelled_option_variable_warns "get max-fixpoint-steps"
-	"name=TAU_MAX_FIXPOINT_STEP expected=TAU_MAX_FIXPOINT_STEPS"
-	FAIL_REGEX "max-fixpoint-steps: *3[^0-9]|Error"
-	ENV TAU_MAX_FIXPOINT_STEP=3 NO_TRACE)
+add_repl_test(cli-misspelled_option_variable_warns "get time-limit"
+	"name=TAU_TIME_LIMI expected=TAU_TIME_LIMIT"
+	FAIL_REGEX "time-limit: *3[^0-9]|Error"
+	ENV TAU_TIME_LIMI=3 NO_TRACE)
 # A TAU_ variable far from the variable of every option gives no warning.
-add_repl_test(cli-other_tau_variable_is_quiet "get max-fixpoint-steps"
-	"max-fixpoint-steps: *[0-9]+" FAIL_REGEX "No option reads|Error"
+add_repl_test(cli-other_tau_variable_is_quiet "get time-limit"
+	"time-limit: *[0-9]+" FAIL_REGEX "No option reads|Error"
 	ENV TAU_BUILD_JOBS=4 NO_TRACE)
 add_repl_test(cli-gc_growth_factor_flag
 	"get gc-growth-factor" "gc-growth-factor: *2.5" NO_TRACE
@@ -255,13 +255,26 @@ add_raw_repl_test(cli-short_t_is_unknown
 # --help lists the new options.
 add_raw_repl_test(cli-help_lists_limit_options
 	"${TAU_RUN} --help"
-	"max-fixpoint-steps" NO_FAIL_REGEX)
+	"time-limit" NO_FAIL_REGEX)
 
-# A flag search that reaches its cap gives no verdict (GitHub #191).
-add_raw_repl_test(cli-help_flag_search_giveup_is_no_verdict
-	"${TAU_RUN} --help"
-	"max-flag-search-steps[^\n]*a give-up reports an error, not a verdict"
-	FAIL_REGEX "reports unsatisfiable")
+# The temporal searches have no step cap of their own: the time and memory
+# limits bound them.
+# The command line refuses the removed options, long and short, and --help
+# lists neither.
+foreach(_test_option IN ITEMS
+	"cli-help_has_no_temporal_step_caps|--help"
+	"cli-max_fixpoint_steps_flag_is_unknown|--max-fixpoint-steps"
+	"cli-max_flag_search_steps_flag_is_unknown|--max-flag-search-steps"
+	"cli-short_fixpoint_flag_is_unknown|-f"
+	"cli-short_flag_search_flag_is_unknown|-F")
+	string(REPLACE "|" ";" _pair "${_test_option}")
+	list(GET _pair 0 _name)
+	list(GET _pair 1 _option)
+	add_test(NAME "test_repl-${_name}" COMMAND "${CMAKE_COMMAND}"
+		"-DTAU=${TAU_LAUNCHER}" "-DOPTION=${_option}"
+		-P "${CMAKE_CURRENT_LIST_DIR}/../check_temporal_cap_cli.cmake")
+	tau_repl_measure_case("test_repl-${_name}")
+endforeach()
 
 # --- every limit flag, long AND short form (2026-08-17 coverage plan) --------
 # Each row: testname|longflag|shortflag|value|get-option|expected-value.
@@ -275,8 +288,6 @@ set(TAU_CLI_LIMIT_ROWS
 	"block_max_splits|block-max-splits|p|512|block-max-splits|512"
 	"block_max_rounds|block-max-rounds|r|33|block-max-rounds|33"
 	"ba_decision_pins|ba-decision-pins|N|77|ba-decision-pins|77"
-	"max_fixpoint_steps|max-fixpoint-steps|f|9|max-fixpoint-steps|9"
-	"max_flag_search_steps|max-flag-search-steps|F|12|max-flag-search-steps|12"
 	"block_squeeze_cap|block-squeeze-cap|z|64|block-squeeze-cap|64"
 	"max_simplify_rounds|max-simplify-rounds|m|1000|max-simplify-rounds|1000"
 	"max_def_passes|max-def-passes|P|40|max-def-passes|40"

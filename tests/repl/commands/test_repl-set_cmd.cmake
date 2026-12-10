@@ -27,18 +27,11 @@ add_repl_test(set_cmd-multiple_in_one_session
 # Each test sets a value and reads it back through the library global the
 # algorithm actually consults, so it proves the whole set->api->get chain.
 
-add_repl_test(set_cmd-max_fixpoint_steps
-	"set max-fixpoint-steps 7. get max-fixpoint-steps" "max-fixpoint-steps: *7")
-add_repl_test(set_cmd-max_fixpoint_steps_zero_unlimited
-	"set max-fixpoint-steps 7. set max-fixpoint-steps 0. get max-fixpoint-steps"
-	"max-fixpoint-steps: *0")
 # A count past the CLI's bound (LONG_MAX) is refused, as the CLI refuses it,
 # never wrapped (2^64 would wrap to 0, which reads as unlimited).
 add_repl_test(set_cmd-count_past_size_max_refused
-	"set max-fixpoint-steps 7. set max-fixpoint-steps 18446744073709551616. get max-fixpoint-steps"
-	"does not take the value.*name=max-fixpoint-steps.*max-fixpoint-steps: *7" NO_FAIL_REGEX)
-add_repl_test(set_cmd-max_flag_search_steps
-	"set max-flag-search-steps 12. get max-flag-search-steps" "max-flag-search-steps: *12")
+	"set max-enum-steps 7. set max-enum-steps 18446744073709551616. get max-enum-steps"
+	"does not take the value.*name=max-enum-steps.*max-enum-steps: *7" NO_FAIL_REGEX)
 add_repl_test(set_cmd-bv_blastdepth
 	"set bv-blastdepth 8. get bv-blastdepth" "bv-blastdepth: *8")
 add_repl_test(set_cmd-block_squeeze_cap
@@ -102,8 +95,8 @@ add_repl_test(set_cmd-bv_case_split_max_growth_zero_unlimited
 	"set bv-case-split-max-growth 7. set bv-case-split-max-growth 0. get bv-case-split-max-growth"
 	"bv-case-split-max-growth: *0" REQUIRES bv)
 # Numeric options reject flag values and non-numbers.
-add_repl_test(set_cmd-max_fixpoint_steps_flag_value_rejected
-	"set max-fixpoint-steps on" "does not take the value.*name=max-fixpoint-steps" NO_FAIL_REGEX)
+add_repl_test(set_cmd-max_enum_steps_flag_value_rejected
+	"set max-enum-steps on" "does not take the value.*name=max-enum-steps" NO_FAIL_REGEX)
 add_repl_test(set_cmd-gc_growth_factor_bad_value_rejected
 	"set gc-growth-factor 1..5" "does not take the value.*name=gc-growth-factor" NO_FAIL_REGEX)
 

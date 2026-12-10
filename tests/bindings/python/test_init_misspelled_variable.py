@@ -19,10 +19,10 @@ def init_warnings(extra):
 		capture_output=True, text=True, check=True).stdout
 
 def main():
-	warned = init_warnings({"TAU_MAX_FIXPOINT_STEP": "5"})
-	assert "TAU_MAX_FIXPOINT_STEP" in warned, warned
-	assert "TAU_MAX_FIXPOINT_STEPS" in warned, warned
-	assert "TAU_MAX_FIXPOINT_STEP" not in init_warnings({}), \
+	warned = init_warnings({"TAU_TIME_LIMI": "5"})
+	assert "TAU_TIME_LIMI" in warned, warned
+	assert "TAU_TIME_LIMIT" in warned, warned
+	assert "TAU_TIME_LIMI" not in init_warnings({}), \
 		"warned without the variable"
 	print("Test passed!")
 
