@@ -543,7 +543,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		static const std::set<size_t> no_wrap_for = {
 			bf_ref, bf_neg, ba_constant, bf_t,
 			bf_f, wff_ref, wff_neg, wff_t, wff_f, constraint, capture,
-			variable, ref_args, start, bf_min, bf_max
+			variable, ref_args, start, bf_min, bf_max, bf_conditional
 		};
 		// priority map (lower number = higher priority)
 		static const std::map<size_t, size_t> prio = {
@@ -572,6 +572,10 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			{ main,                60 },
 			{ ref,                 80 },
 			{ wff_conditional,    400 },
+			{ cbf_conditional,    400 },
+			{ cbf_or,             470 },
+			{ cbf_and,            480 },
+			{ cbf_neg,            500 },
 			{ wff_ex,             430 },
 			{ wff_all,            430 },
 			{ wff_imply,          450 },
@@ -754,6 +758,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case bf_t:              out('1'); break;
 			case wff_f:             out('F'); break;
 			case wff_t:             out('T'); break;
+			case cbf_neg:           out("!"); break;
+			case cbf_conditional:   track_chpos(); break;
 			case wff_neg:           out("!");
 						last_quant_nt = nul; break;
 			case wff_semantic_neg:  out("-");
@@ -895,6 +901,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case inst_group:
 			case subst_group:       track_chpos(); out("["); break;
 			case wff_conditional:   track_chpos(); break;
+			case bf_conditional:    track_chpos(); out("("); break;
 			/*case ba_constant:
 				if (auto first = tau::tt(ref) | tt::first | tt::ref; first) out(first);
 				else out(t.get_bv_constant());
@@ -1041,6 +1048,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case ctn_lteq:          out(" <= "); break;
 			case ctn_lt:            out(" < "); break;
 
+			case cbf_and:           out(" && "); break;
+			case cbf_or:            out(" || "); break;
 			case wff_and:           out(" && ");
 						last_quant_nt = nul; break;
 			case wff_or:            out(" || ");
@@ -1088,6 +1097,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 
 			case cli:               out(". "); break;
 			case wff_conditional:
+			case bf_conditional:
+			case cbf_conditional:
 				if (inc_chpos()) chpos_end(), out(" : ");
 				else out(" ? ");
 				break;
@@ -1135,6 +1146,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case offset:            if (pnt == io_var) out("]");
 						break;
 			case ref_args:
+			case bf_conditional:
 			case bf_min:
 			case bf_max:            out(")"); break;
 			case bf_f:

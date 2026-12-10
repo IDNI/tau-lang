@@ -14,10 +14,29 @@ spec                   => [ definitions ] _ (wff | bf):main _ ['.' _].
 definitions            => (_ (rec_relation | input_def | output_def | type_def) _ '.')+.
 
 spec_multiline         => (_ spec_part _ '.')* _ spec_part [ _ '.' ] _ | _.
-spec_part              => rec_relation | input_def | output_def | type_def | main.
+spec_part              => rec_relation | input_def | output_def | type_def
+                        | overflow_directive | main.
 
-rec_relation           => ref _ ":=" _ (capture | (ref & ~bf_min & ~bf_max) | wff | bf).
+rec_relation           => ref _ ":=" _ (capture | (ref & ~bf_min & ~bf_max) | wff | bf
+                                         | (cbf & ~wff & ~bf)).
+# The body of a function defined by cases: a Boolean combination of
+# formulas in which a term may stand where a formula is expected; the
+# term is a value of the function, taken where the formulas around it
+# hold: `f(x) := (x = 0 && 1) || (x != 0 && x)`. An earlier alternative
+# binds looser, as for wff.
+cbf                    => ('(' _ cbf _ ')')                  :cbf_parenthesis
+                        | (wff _ '?' _ cbf __ ':' __ cbf)    :cbf_conditional
+                        | (cbf _ "||" _ cbf)                 :cbf_or
+                        | (cbf _ "&&" _ cbf)                 :cbf_and
+                        | ('!' _ cbf)                          :cbf_neg
+                        | wff
+                        | bf.
 input_def              => io_var_name [ member_path ] [ typed ] _ ":=" _ "in"    __ stream.
+# `overflow on` (arithmetic wraps at the declared width) or `overflow off`
+# (typed widths: no wrap, arithmetic gives a wider type). It holds from where
+# it stands until the next such directive.
+overflow_directive     => "overflow":overflow_sym __ overflow_mode.
+overflow_mode          => "on":overflow_on | "off":overflow_off.
 output_def             => io_var_name [ member_path ] [ typed ] _ ":=" _ "out"   __ stream.
 stream                 => "file" _ '(' _ q_file_name  _ ')'
                         | "console":console_sym
@@ -112,6 +131,13 @@ wff                    => ('(' _ wff _ ')')                  :wff_parenthesis
 # but they are not boolean functions themselves, they return a T/F wff value
 # and hence, should be considered as wffs
 bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
+                          # a conditional term: the value of the first term
+                          # where the formula holds, of the second where it
+                          # does not; always in parentheses, and the `:` that
+                          # separates the branches stands between spaces (a
+                          # `:` without a space before it is a type
+                          # annotation, as in `({1}:bv[2] : x)`)
+                        | ('(' _ wff _ '?' _ bf __ ':' __ bf _ ')') :bf_conditional
                         |                                     ba_constant
                         |                                     variable
                         | ("fall"     __ q_vars  __ bf)      :bf_fall
@@ -123,7 +149,7 @@ bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | ("max" _ '(' _ bf _ ',' _ bf _ ')') :bf_max
                         | ref                                :bf_ref
                         | ('(' _ type _ ')' _
-                           (bf_parenthesis | ba_constant | variable
+                           (bf_parenthesis | bf_conditional | ba_constant | variable
                            | bf_min | bf_max | bf_ref
                            | bf_t | bf_f | bf_neg | bf_cast | capture
                            | bf_fall | bf_fex)
@@ -144,7 +170,7 @@ bf                     => ('(' _ (bf & ~type) _ ')')          :bf_parenthesis
                         | ('0' [ typed ])                    :bf_f
                         | (bf (_ '&' _ | __) bf)             :bf_and
                           # bf_neg_oprnd can contain only unary operations
-                        | ((bf_parenthesis | ba_constant
+                        | ((bf_parenthesis | bf_conditional | ba_constant
                           | variable | bf_min | bf_max | bf_ref
                           | bf_t | bf_f | bf_neg | capture)
                                 :bf_neg_oprnd _ "'")         :bf_neg
@@ -283,6 +309,8 @@ cli_command            =>
         | ("reset" :reset_sym)                                :reset_cmd
 # fragment selection (default: ltl)
         | ("fragment":fragment_sym __ fragment_name)           :fragment_cmd
+# arithmetic overflow (default: on; see overflow_directive)
+        | overflow_directive                                  :overflow_cmd
 # option commands
         | ("get":get_sym        [__ option_name])             :get_cmd
         | ("set":set_sym         __ option_name
@@ -379,6 +407,7 @@ help_arg               => help_sym | version_sym | quit_sym
                         | nnf_sym  | mnf_sym | onf_sym | qelim_sym
                         | subformulas_sym | select_sym
                         | whatis_sym | reset_sym | fragment_sym
+                        | overflow_sym
                         | ("example" 's'?):examples_sym.
 
 # history
@@ -411,6 +440,7 @@ fm_or_term     => wff | bf.
         inst_args, bf_cmd_arg, wff_cmd_arg, nf_cmd_arg, onf_cmd_arg, spec_arg,
         uconst > uconst_name,
         wff > wff_parenthesis > wff,
+        cbf > cbf_parenthesis > cbf,
         bf > bf_parenthesis > bf,
         bf_neg_oprnd > bf_parenthesis > bf,
         bf_cast_oprnd > bf_parenthesis > bf,

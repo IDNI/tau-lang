@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "boolean_algebras/ba_pack_traits.h"
+#include "overflow_mode.h"
 #include "boolean_algebras/tau/tau_ba.h"
 #include "api.h"
 #include "io_context.h"
@@ -94,6 +95,9 @@ struct repl_evaluator {
 #endif // DEBUG
 		bool experimental        = false; ///< Enable experimental features.
 		logic_fragment fragment   = fragment_ltl; ///< Active logic fragment (LTL or CTL*).
+		/// The session's arithmetic: true after `overflow off` (typed
+		/// widths, no wrap), false after `overflow on` (overflow_mode.h).
+		bool overflow_off = !overflow_on_by_default;
 	};
 
 	/**
@@ -250,6 +254,12 @@ private:
 	/// @brief Store the recurrence relation of @p n and register its head;
 	/// a relation whose relative offset its head cannot bind is rejected.
 	void def_rr_cmd(const tt& n);
+	/**
+	 * @brief The text of the definition @p def, and for a function
+	 * eliminated into formulas at its calls a note with its result type,
+	 * or that the type is decided at each call.
+	 */
+	std::string eliminated_note(tref def) const;
 	/// @brief Print the stored recurrence relation numbered by @p n
 	/// (1-based).
 	void def_print_cmd(const tt& n);
@@ -375,12 +385,22 @@ private:
 	int run_commands(const std::string& src);
 
 	/// @brief @p src with each history reference that stands as a whole
-	/// formula inside a command (`(%1) && T`) replaced by the formula it
-	/// holds, in parentheses, so the formula is read and typed with the
-	/// rest of the command. Nullopt, with the reason printed, when one names
-	/// no entry.
+	/// formula inside a command (`(%1) && T`) checked: it names an entry,
+	/// usable in the session's mode (history_usable). An entry that holds
+	/// a node marked exact, also inside its tau constants
+	/// (off_history_exact), or any entry under `overflow off`, stays a
+	/// reference,
+	/// which make_cli splices as the stored tree; any other is replaced by
+	/// its formula, in parentheses, read and typed with the rest of the
+	/// command, as on devel. Nullopt,
+	/// with the reason printed, when one cannot be used.
 	std::optional<std::string> expand_formula_history_refs(
 		const std::string& src);
+
+	/// @brief Whether the history entry @p entry, named @p ref, may be used
+	/// in the session's mode: under `overflow off`, not when it holds
+	/// arithmetic typed under `overflow on` that can wrap. Prints why not.
+	bool history_usable(tref entry, const std::string& ref) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -403,6 +423,15 @@ private:
 
 	/// @brief Execute `fragment ltl|ctl_star` from @p n.
 	void fragment_cmd(const tt& n);
+
+	/// @brief Execute `overflow on|off` from @p n: the arithmetic of what
+	/// the session reads next (overflow_mode.h).
+	void overflow_cmd(const tt& n);
+
+	/// @brief Turn bv-widening off again, with an error, when an option
+	/// command turned it on under `overflow off`: the two exclude each
+	/// other, whichever comes second is refused.
+	void overflow_widening_guard();
 
 	// history
 	/// @brief Retrieve the history entry @p n references.
@@ -489,6 +518,17 @@ private:
 
 	/// The history, oldest first.
 	std::vector<history> H;
+	/// The last run_commands did not parse or type its commands.
+	bool cli_failed_ = false;
+	/// The typed commands run_commands is running (pinned there), so that
+	/// a `reset` among them keeps what typing found about the definitions
+	/// after it.
+	htref running_cli_;
+	/// The index, in running_cli_, of the command being run.
+	long running_index_ = -1;
+	/// The mode eval planned for the run of commands being typed (make_cli
+	/// types it as a whole in that mode); none outside such a run.
+	std::optional<bool> run_mode_;
 	/// The session's options.
 	options opt{};
 	// Held as htrefs, not raw trefs: interpreter::step() calls maybe_gc(),

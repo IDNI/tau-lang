@@ -798,7 +798,7 @@ The symbols used have the following meaning, where a formula refers to either `l
 | `->`                | right-implication of formulas                           |
 | `ex`                | existential quantification of one or more `variable`s   |
 | `all`               | universal quantification of one or more `variable`s     |
-| `... ? ... : ...`   | if ... then ... else ...                                |
+| `... ? ... : ...`   | if ... then ... else ... (a term in parentheses: see [Conditional terms](#conditional-terms)) |
 | `=`                 | standard equality relation in BA or bitvectors          |
 | `!=`                | standard inequality relation in BA or bitvectors        |
 | `<`                 | standard less relation in BA or bitvectors              |
@@ -821,6 +821,46 @@ precedence to lower):
 `||` > `<->` > `<-` > `->` >
 `ex ... ...` > `all ... ...` > `... ? ... : ...` (see
 [Operator precedence](#operator-precedence)).
+
+### Conditional terms
+
+Where a term is expected, `(c ? t : e)` is the value of `t` where the
+formula `c` holds and of `e` where it does not; the parentheses are part of
+it, and the `:` between the branches stands between spaces (a `:` right
+after a term is a type annotation: `(c ? {1}:bv[2] : x)`). An atom that holds one is read as a case split of that atom, inside any
+negation around it:
+
+```
+sat (x:sbf = 0 ? y:sbf : z:sbf) = w      # (x = 0 && y = w) || (x != 0 && z = w)
+```
+
+The condition is any formula and may speak of values of any type; the two
+branches have one type, the type of their position (`(c ? x:bv[8] : y:sbf)`
+is a type error). Under `overflow off` each atom of the split is typed by
+the width rule, and the two branches must have one width. A conditional
+term may stand in a call argument, in a cast, as a shift amount when both
+branches are constants, nested in another one, and in a function body:
+`f(x) := (x = 0 ? 1 : x)` defines a function by cases, which is eliminated
+at its calls in the same way. It may not stand under `fex`/`fall` or on its
+own as the argument of a term command (`n (c ? t : e)` is refused: it has a
+value only inside a formula).
+
+A function body may also be a Boolean combination of formulas in which a
+term stands where a formula is expected: the term is a value, taken where
+the formulas around it hold.
+
+```
+f(x:bv[2]) := (x = {0}:bv[2] && {1}:bv[2]) || (x != {0}:bv[2] && x)
+```
+
+The body is reduced to cases by a decision diagram over its conditions
+(in the order they are written). A case with no value makes the atom of a
+call false there, and a case with two values takes the one written first
+(the first one that has a value); both get a warning at the definition
+("f has no value when ...", "f has two values ... when ...; the first
+written, ..., is used"), which says "may" when the solver cannot decide
+whether the case can occur. A value under a negation (`!t`), two values
+joined by `&&`, and a case made of conditions only are refused.
 
 Using this notation, a slightly bigger example of a Tau spec would be
 
@@ -2417,6 +2457,142 @@ The checked-multiplication patterns keep their branches: the product itself
 wraps, so no post-hoc `min` can recover it. The
 [exact (widened) arithmetic mode](#exact-widened-arithmetic-mode) below lifts
 exactly this restriction, for callers willing to opt in.
+
+### Typed widths: `overflow off`
+
+The directive `overflow off` makes the width of a bitvector term part of
+its type. `overflow on` is the wrap-around arithmetic described above
+(`1 + 3 = 0` in `bv[2]`). For now `overflow on` is the default, so existing
+specifications keep their meaning. The directive is part of the program,
+not an option of the tool:
+
+* in the REPL and in `-e`, it holds from where it stands until the next
+  `overflow` directive, on the same line too; `reset` restores the default;
+* in a specification file, it is a part of its own (`overflow off.`) and
+  holds for the parts after it;
+* in a tau constant, it is the first part inside the braces:
+  `{ overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau`. A constant
+  without one is read in the mode where the constant stands.
+
+A formula, a definition or a constant is typed once, when it is read. The
+result carries its widths and no mode, so a definition made under
+`overflow off` keeps its exact arithmetic when it is called under
+`overflow on`, and the other way round. `overflow off` cannot be combined
+with `--bv-widening true`.
+
+**The rule.** Under `overflow off` the width `W` of a term follows from its
+syntax:
+
+| Term                                    | Width                                                   |
+|-----------------------------------------|---------------------------------------------------------|
+| a variable, stream or constant of type `bv[n]` | `n`                                              |
+| an untyped constant                     | the width its position gives; an error when none does   |
+| the untyped literal `0` where nothing gives a width | 0: it is the zero of whatever it meets      |
+| `a + b`                                 | `max(W(a), W(b)) + 1`; `W(a)` when `W(b)` is 0 (`a + 0`) |
+| `a * b`                                 | `W(a) + W(b)`                                           |
+| `a << k`, `k` a written constant        | `W(a) + k`                                              |
+| `a >> k`, `k` a written constant        | `W(a)`                                                  |
+| `a / b`                                 | `W(a)`                                                  |
+| `a % b`                                 | `W(b)`                                                  |
+| `min(a, b)`, `max(a, b)`                | `max(W(a), W(b))`                                       |
+| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the operands' width, which must be one         |
+| `(bv[n]) a`                             | `n`: narrowing drops the high bits (the only place bits are dropped), widening zero-extends |
+| `(bv) a`                                | `W(a)`                                                  |
+| `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
+| a call `f(a1, ...)`                     | the type of `r` in `r = body(a1, ...)` (see below)      |
+
+Each operator is computed at a width at which it cannot wrap, its operands
+zero-extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
+{100}:bv[8]` is `{300}:bv[9]`. `n` shows the casts this implies.
+
+Under `overflow off` a function (a definition whose body is a term) is not
+a rewrite rule with one type: it is *eliminated into formulas*. Its body
+gives the formula `r = body`, and a call is replaced, at the atom that holds
+it, by the body with the arguments put in for the parameters. So
+
+```
+overflow off. f(x:bv[8]) := x + 1. sat f(a:bv[8]) = {256}:bv[9]
+```
+
+decides the atom `a + 1 = {256}:bv[9]` (T, with `a = 255`), and the type of
+a call is the type of `r` in `r = body(a)`: here `bv[9]`. The rules that
+follow from this:
+
+* The definition is typed once, as the formula `r = body`: a type error of
+  the body is reported there, and `defs` shows the result type when the
+  parameter types decide it (`bv[9]` above), or says that it is decided at
+  each call (`f(x) := x + 1`).
+* A type written on the head, `f(x:bv[8]):bv[9] := x + 1`, is the result
+  type, checked against the body; a type written on a call,
+  `f(a):bv[9]`, is checked against it too. A typed parameter types its
+  argument: an argument of another width is a type error.
+* An atom that holds a division by 0 is false as a whole and its negation
+  true, as when the body is written in place:
+  `f(x:bv[8]) := {5}:bv[8] / x. valid !(f({0}:bv[8]) = {0}:bv[8])` is T.
+* Bound variables of the body are renamed apart from the arguments, and an
+  argument that is not a variable or a constant, whose parameter occurs
+  more than once in the body, is named once: `A[f(a + b)]` becomes
+  `ex p (p = a + b && A[body(p)])`.
+* A recurrence `f[n](x) := f[n-1](x) + 1` with `f[0](x) := x` is unrolled
+  at a call whose offset is a number. A family has one result type, so this
+  one is a type error (each step adds a bit); write
+  `f[n](x:bv[4]):bv[4] := (bv[4]) (f[n-1](x) + {1}:bv[4])`. A call whose
+  offset is not a number, and a fixed-point call without an offset, are
+  refused.
+* A function keeps the mode of its definition: one defined under `overflow
+  off` and called under `overflow on` is typed by the width rule at the
+  call (its arguments must then have known types), and one defined under
+  `overflow on` keeps its wrapping arithmetic under `overflow off`.
+* A head that matches a pattern (`f({1}:bv[8]) := ...`) stays a rewrite
+  rule of one type, and may not do arithmetic; a call cannot have a
+  fallback, and cannot be a shift amount (that must be a written constant).
+
+These are type errors, each with what to write instead:
+
+* a comparison or an interval whose sides differ in width:
+
+  ```
+  overflow off. sat x:bv[8] + y:bv[8] = z:bv[8]
+
+  the sides of `x:bv[8]+y:bv[8] = z:bv[8]` have widths 9 and 8.
+    Write `(bv[8]) (x:bv[8]+y:bv[8]) = z:bv[8]` to compare modulo 2^8, or `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]` to compare exactly.
+  ```
+
+* a Boolean operator over different widths, a call argument whose type is
+  not its parameter's;
+* a term whose width nothing determines: `x:bv[8] + {3}`, `0 + 0`,
+  `(0 !& 0) * x` (a complement of `0` is all ones of a width nobody gave);
+* a subtraction: the difference of unsigned values can be negative, and
+  signed integer types do not exist yet;
+* a shift, `<<` or `>>`, by anything but one written number: `x << {2}` is
+  fine, `x << y`, `x << f(y)` and `x << ({1} + {1})` are refused, also
+  under a cast. Under `overflow on` a shift by a variable stays as it was;
+* a width over `--bv-max-width` (default 1024).
+
+**Division and remainder by zero.** `x / 0` and `x % 0` have no value.
+Under `overflow off` an atom that holds a division or a remainder is true
+only where every divisor in it is not zero: `y:bv[8] = 0 && x:bv[8] / y = 0`
+is unsatisfiable, and `y:bv[8] = 0 && !(x:bv[8] / y = 0)` is satisfiable.
+The same holds for an argument of a predicate, and inside the body of a
+predicate, whose atoms are typed as any other. A term on its own (`n 0 /
+x:bv[2]`) that divides by 0, or by a term that holds a variable or a call
+and so can be 0, is an error: it has no formula to be false in. Write it
+inside a formula. Under `overflow on` the machine results stay.
+
+**History.** An entry keeps the meaning it had where it was typed. An
+entry typed under `overflow off` (or made from such an entry, or from a
+command that holds a directive) is used as its typed tree in both modes:
+every operator in it is already computed at a width where it cannot wrap.
+An entry whose `+ - * / % << >>` were typed under `overflow on` can wrap:
+under `overflow off` it is refused, as a whole command argument (`sat %1`)
+and inside a formula (`sat (%1) && ...`), with a message that says to use
+it under `overflow on` or to write the formula again. `min` and `max` mean
+the same in both modes.
+
+**A line of several commands.** A line that holds `overflow on|off` or
+`reset` runs command by command: each command is typed in the mode and
+the state the commands before it left, and the line stops at a command
+that does not parse or type.
 
 ### Exact (widened) arithmetic mode
 
@@ -4197,6 +4373,10 @@ corresponds to the repo commit.
   progress, clears the history, the definitions, the input/output streams and
   the caches, and frees the memory nothing uses any more. Options keep their
   values.
+
+* `overflow on|off`: selects the bitvector arithmetic of what follows, until
+  the next `overflow` directive: `on` wraps at the declared width (the
+  default for now), `off` types widths (see [Typed widths](#typed-widths-overflow-off)).
 
 * `fragment ltl|ctl_star` (also spelled `ctl*`): selects the grammar fragment; `ctl_star` adds the
 `A`, `E` and `-` operators (see [CTL\* fragment](#ctl-fragment-and-semantic-negation)).
