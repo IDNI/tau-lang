@@ -89,8 +89,9 @@ result<solution<node>> lgrs(equality equality);
 /**
  * @brief Solves the given minterm system (TABA Corollary 3.2).
  *
- * Makes the coefficients of minterms with distinct exponents disjoint,
- * squeezes the result into one equality and solves it with find_solution.
+ * Makes the coefficients of minterms whose exponents contradict each other
+ * disjoint, squeezes the result into one equality and solves it with
+ * find_solution.
  * @tparam node Tree node type.
  * @param system The minterm system `{m_i != 0}` to solve.
  * @param options The solver options; `type_id` names the algebra, and
