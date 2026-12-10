@@ -301,6 +301,32 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( took < std::chrono::seconds(4) );
 	}
 
+	// A destructor that checks the limits while the limit unwinds the stack
+	// does not throw again, which would end the process.
+	TEST_CASE("a check while a limit unwinds the stack does not throw") {
+		struct checks_when_destroyed {
+			~checks_when_destroyed() { check_limits(); }
+		};
+		const size_t st = time_limit_param;
+		time_limit_param = 1;
+		bool caught = false;
+		{
+			limits_reading read(std::chrono::seconds(2));
+			limits_scope command;
+			REQUIRE( limits_scope::reached() == limit_kind::time );
+			try {
+				checks_when_destroyed checks;
+				check_limits();
+			} catch (const limit_reached& e) {
+				caught = e.kind == limit_kind::time;
+			}
+			// the check after the unwinding throws again
+			CHECK_THROWS_AS( check_limits(), limit_reached );
+		}
+		time_limit_param = st;
+		CHECK( caught );
+	}
+
 	TEST_CASE("ltl algorithm: an unknown word is an error by name") {
 		const std::string saved = ltl_algorithm_param;
 		tau_api::set_ltl_algorithm("");
