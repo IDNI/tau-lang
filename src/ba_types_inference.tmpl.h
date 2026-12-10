@@ -1031,6 +1031,27 @@ std::variant<tref, inference_error, parse_error> update(
 
 				break;
 			}
+			case tau::bf_fall: case tau::bf_fex: {
+				// A functional quantifier denotes a value of its body's
+				// type (its variable's, while the body has none). Left
+				// untyped, it could not be the left operand of
+				// arithmetic, which takes its type from that operand.
+				auto nn = update_default<node>(n, changes);
+				if (!to_be_updated.contains(nt)
+					&& !to_be_updated.contains(tau::typeable_symbol))
+				{
+					if (nn != n) changes.insert_or_assign(n, nn);
+					break;
+				}
+				const auto& q = tau::get(nn);
+				size_t type = tau::get(q.second()).get_ba_type();
+				if (!type) type = tau::get(q.first()).get_ba_type();
+				auto chs = q.get_children();
+				tref updated = tau::get_raw(q.value.ba_retype(type),
+					chs.data(), chs.size());
+				if (updated != n) changes.insert_or_assign(n, updated);
+				break;
+			}
 			case tau::bf_ref: {
 				auto nn = update_default<node>(n, changes);
 				// An atom's scope lists its references (tau::ref): it
