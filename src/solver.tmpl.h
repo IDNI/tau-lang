@@ -1928,7 +1928,9 @@ static result<void> check_point_model(const inequality_system<node>& sys,
 	return r.with_value();
 }
 
-// The owning BA's model of sys, checked against every atom.
+// The owning BA's model of sys, checked against every atom. The point solver
+// answers a model of sys, so a model that misses an atom is a fault of Tau's,
+// in the solver or in the reduction that checks it, and no UNKNOWN.
 template <NodeType node>
 static result<std::optional<solution<node>>> omcat_solve_verified(
 	const inequality_system<node>& sys, const solver_options& options)
