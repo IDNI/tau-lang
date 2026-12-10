@@ -443,7 +443,7 @@ result<std::string> aiger_of(tref fm) {
 	result<std::string> r;
 	TAU_TRY(auto g, bit_game_of<node>(fm));
 	TAU_TRY(auto circuit, synthesize_aiger(g.formula, g.ins, g.outs,
-		ltl_timeout_sec(), ltlsynt_options()));
+		0, ltlsynt_options()));
 	TAU_TRY(bool agreed, same_verdict<node>(fm, circuit.has_value()));
 	(void)agreed;
 	return keep_outputs(*circuit, g.streams);
@@ -469,8 +469,7 @@ result<ltl_aba_solution<node>> bit_machine_of(tref fm) {
 	TAU_TRY(auto g, bit_game_of<node>(fm));
 	auto opts = ltlsynt_options();
 	opts.verify = true;
-	TAU_TRY(auto v, synthesize(g.formula, g.ins, g.outs, ltl_timeout_sec(),
-		opts));
+	TAU_TRY(auto v, synthesize(g.formula, g.ins, g.outs, 0, opts));
 	TAU_TRY(bool agreed, same_verdict<node>(fm, v.realizable));
 	(void)agreed;
 	ltl_aba_solution<node> sol;

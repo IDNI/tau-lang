@@ -29,7 +29,11 @@ static tref protect_bdd_atom(tref v) {
 	using tau = tree<node>;
 	static std::unordered_set<tref> seen;
 	static std::vector<htref> anchors;
-	if (seen.insert(v).second) anchors.push_back(tau::geth(v));
+	if (seen.contains(v)) return v;
+	// the anchor first: a failed allocation leaves the atom unseen, and the
+	// next call anchors it, never seen and not anchored
+	anchors.push_back(tau::geth(v));
+	seen.insert(v);
 	return v;
 }
 

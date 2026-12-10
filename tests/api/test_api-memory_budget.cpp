@@ -7,6 +7,13 @@
 
 using tau_api = api<node_t>;
 
+#ifdef TAU_EXCEPTION_TYPE_NAME
+// What MiniSat, inside cvc5, throws when realloc fails: a class of no
+// standard base that cvc5's installed headers do not declare. Tau tells it
+// by the name of its type, which this declaration shares.
+namespace cvc5::internal::Minisat { class OutOfMemoryException {}; }
+#endif
+
 namespace {
 
 // Every case here moves a global cap, so each restores what it found. The
@@ -20,6 +27,13 @@ struct budget_guard {
 		tref_budget_soft_param = soft;
 	}
 };
+
+// Whether a message of @p rep holds @p text.
+[[maybe_unused]] bool says(const report& rep, std::string_view text) {
+	for (const auto& n : rep.nodes())
+		if (rep.str(n.key).find(text) != std::string::npos) return true;
+	return false;
+}
 
 } // namespace
 
@@ -242,4 +256,42 @@ TEST_SUITE("Tau API - memory budget") {
 		CHECK_FALSE( r.has_value() );
 		CHECK_FALSE( bdd_node_table_exhausted );
 	}
+
+#ifdef TAU_EXCEPTION_TYPE_NAME
+	// A failed allocation in cvc5's SAT solver is the memory limit at each
+	// boundary, as std::bad_alloc is, and the next call is answered. It
+	// passed every boundary before and ended the process, at an operating
+	// system's limit of the address space.
+	TEST_CASE("a failed allocation in cvc5's SAT solver is the memory limit") {
+		budget_guard g;
+		tau_api::set_tref_budget(0);
+		const auto fails = []() -> result<bool> {
+			throw cvc5::internal::Minisat::OutOfMemoryException{};
+		};
+		auto call = with_budget<node_t>(fails);
+		CHECK_FALSE( call.has_value() );
+		CHECK( says(call.report(), "memory limit reached") );
+		auto step = limited_step<node_t>(fails);
+		CHECK_FALSE( step.has_value() );
+		CHECK( says(step.report(), "memory limit reached") );
+		auto build = within_limits(fails);
+		CHECK_FALSE( build.has_value() );
+		CHECK( says(build.report(), "memory limit reached") );
+		auto next = with_budget<node_t>([] {
+			return result<bool>{}.with_value(true);
+		});
+		REQUIRE( next.has_value() );
+		CHECK( next.value() == true );
+	}
+
+	// Any other exception of no standard base still passes the boundary.
+	TEST_CASE("an exception of another type passes the boundary") {
+		budget_guard g;
+		tau_api::set_tref_budget(0);
+		struct other {};
+		CHECK_THROWS_AS( with_budget<node_t>([]() -> result<bool> {
+			throw other{};
+		}), other );
+	}
+#endif // TAU_EXCEPTION_TYPE_NAME
 }

@@ -19,6 +19,7 @@
 #include "tau_memory_budget.h"
 #include "early_time.h"
 
+#include <exception>
 #include <functional>
 #include <map>
 #include <memory>
@@ -265,6 +266,24 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Set when a step stops at the end of an input, which is how a run
 	/// ends. A step that stops on a value it rejected leaves it unset.
 	bool input_ended = false;
+
+	/// Set when a step, a write or an update stopped midway, at a limit of
+	/// its command (global_limits.h) or a failed allocation: the state is
+	/// then that of unfinished work, and the interpreter refuses to go on.
+	bool stopped_midway = false;
+	/// The refusal of an interpreter that stopped midway.
+	static constexpr std::string_view messages_stopped_midway =
+		"the run stopped midway through a step at a limit and cannot go "
+		"on; start it again";
+	/// Marks the interpreter stopped midway when the work it guards ends
+	/// by an exception.
+	struct midway_guard {
+		bool& stopped;
+		int unwinding = std::uncaught_exceptions();
+		~midway_guard() {
+			if (std::uncaught_exceptions() > unwinding) stopped = true;
+		}
+	};
 
 	/**
 	 * @brief Construct with the given components (prefer `make_interpreter`).

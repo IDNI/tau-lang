@@ -320,6 +320,9 @@ result<std::pair<std::optional<assignment<node>>, bool>> interpreter<node>::read
 template <NodeType node>
 result<bool> interpreter<node>::write(const assignment<node>& output_values) {
 	result<bool> r;
+	if (stopped_midway) return r.with_error(code::runtime_error,
+		messages_stopped_midway);
+	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "write/output_values: " << LOG_VAL(output_values);
 	// outputs computed on a full bdd node table are unknown: none is written
 	if (bdd_node_table_exhausted)
@@ -3316,6 +3319,9 @@ interpreter<node>::step(const assignment<node>& values)
 	run_values_scope run_values;
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<step_result> r;
+	if (stopped_midway) return r.with_error(code::runtime_error,
+		messages_stopped_midway);
+	midway_guard midway{ stopped_midway };
 	LOG_TRACE << "step/values: " << LOG_VAL(values);
 	// One report per rejected step-completion probe (fast-path decode,
 	// zero-default check), kept with the candidate it was tried on.
@@ -3698,6 +3704,9 @@ interpreter<node>::step()
 {
 	bool_carrier_scope<node> carrier(bool_carrier_);
 	result<step_result> r;
+	if (stopped_midway) return r.with_error(code::runtime_error,
+		messages_stopped_midway);
+	midway_guard midway{ stopped_midway };
 	if (!r.merge_take(calculate_initial_spec()).value_or(false)) {
 		return r.with_assert_check_error(code::internal_error, "Failed to calculate initial spec");
 	}
@@ -5932,6 +5941,9 @@ result<bool> interpreter<node>::update(tref update) {
 	run_values_scope run_values;
 	LOG_TRACE << "update/update: " << LOG_FM(update);
 	result<bool> r;
+	if (stopped_midway) return r.with_error(code::runtime_error,
+		messages_stopped_midway);
+	midway_guard midway{ stopped_midway };
 	auto plan = r.merge_take(plan_update(update));
 	if (!plan) {
 		// plan_update's report already carries the reason: an
@@ -7612,9 +7624,12 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 	LOG_INFO << "If no input is requested, press ENTER to continue to the next execution step, or type q(uit) to terminate |";
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------\n\n";
 
-	// Continuously perform execution step until user quits
+	// Continuously perform execution step until user quits. Each step, the
+	// writing of its outputs and an update of the spec it makes are each a
+	// command under the limits (global_limits.h), the wait for input
+	// excepted.
 	while (true) {
-		auto step_r = intrprtr.step();
+		auto step_r = limited_step<node>([&] { return intrprtr.step(); });
 		if (!step_r.has_value()) {
 			// End of input is the normal exit. Every other failure
 			// must reach the caller, as in the REPL run loop -- merged
@@ -7638,7 +7653,9 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 
 		// If the user provided empty input for an input stream, quit
 		if (!output.has_value()) break;
-		auto write_r = intrprtr.write(output.value());
+		auto write_r = limited_step<node>([&] {
+			return intrprtr.write(output.value());
+		});
 		if (!write_r.has_value()) {
 			r.merge(std::move(write_r));
 			return r;
@@ -7653,6 +7670,7 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			std::string line;
 			term::enable_getline_mode();
 			if (idle_hook) idle_hook(true);
+			limits_pause waiting;
 			std::getline(std::cin, line);
 			if (idle_hook) idle_hook(false);
 			term::disable_getline_mode();
@@ -7682,7 +7700,9 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 					auto written =
 						implicit_always_update_warnings(intrprtr);
 					[[maybe_unused]] auto verdict =
-						r.merge_take(intrprtr.update(update));
+						r.merge_take(limited_step<node>([&] {
+							return intrprtr.update(update);
+						}));
 					for (const auto& w : written) LOG_WARNING << w;
 					// A broken invariant, not an ordinary
 					// rejection, must stop the loop.

@@ -77,9 +77,9 @@ add_codegen_cli_test(test_codegen_cli-unrealizable_full_ltl
 	"test_codegen_cli-unrealizable_full_ltl.scratch"
 	"compile: spec is UNREALIZABLE(.*\n)*.*EXIT=1" FAIL_REGEX "UNKNOWN")
 
-# ...and one it leaves undecided is UNKNOWN, with the budget that stopped it.
+# ...and one the time limit stops answers that limit, never UNREALIZABLE.
 # The stub answers UNREALIZABLE for the abstraction and outlasts the 1 s
-# ltl-timeout on the data game (tests/repl/stubs/slow_game/ltlsynt.cpp); the
+# time limit on the data game (tests/repl/stubs/slow_game/ltlsynt.cpp); the
 # input atom reads two steps, so no other check decides the spec.
 # The output folder holds the stub alone, with no folder per configuration.
 set(TAU_SLOW_GAME_STUB_DIR "${CMAKE_BINARY_DIR}/stubs/slow_game")
@@ -94,30 +94,22 @@ if(NOT EMSCRIPTEN)
 		target_link_options(tau_stub_slow_game_ltlsynt PRIVATE -static)
 	endif()
 endif()
-add_codegen_cli_test(test_codegen_cli-unknown_is_not_unrealizable
+add_codegen_cli_test(test_codegen_cli-time_limit_is_not_unrealizable
 	"F (o1[t] = 1 && F (i1[t] != i1[t-1]))"
-	"test_codegen_cli-unknown_is_not_unrealizable.scratch"
-	"compile: the realizability of the spec is UNKNOWN.*EXIT=1"
-	FAIL_REGEX "UNREALIZABLE"
-	ENV "TAU_LTL_TIMEOUT=1"
+	"test_codegen_cli-time_limit_is_not_unrealizable.scratch"
+	"time limit reached.*EXIT=1"
+	FAIL_REGEX "UNREALIZABLE|UNKNOWN"
+	ENV "TAU_TIME_LIMIT=1"
 	STUB_PATH "${TAU_SLOW_GAME_STUB_DIR}")
 
-add_codegen_cli_test(test_codegen_cli-unknown_names_the_budget
+# The same limit given as the option: the verb reads the global options
+# (without them the stubbed game call waits out its 60 s).
+add_codegen_cli_test(test_codegen_cli-compile_reads_the_time_limit_option
 	"F (o1[t] = 1 && F (i1[t] != i1[t-1]))"
-	"test_codegen_cli-unknown_names_the_budget.scratch"
-	"killed by the ltl-timeout watchdog"
-	NO_FAIL_REGEX
-	ENV "TAU_LTL_TIMEOUT=1"
-	STUB_PATH "${TAU_SLOW_GAME_STUB_DIR}")
-
-# The same budget given as the option: the verb reads the global options
-# (without them each stubbed game call waits out the 60 s default).
-add_codegen_cli_test(test_codegen_cli-compile_reads_the_ltl_timeout_option
-	"F (o1[t] = 1 && F (i1[t] != i1[t-1]))"
-	"test_codegen_cli-compile_reads_the_ltl_timeout_option.scratch"
-	"compile: the realizability of the spec is UNKNOWN.*EXIT=1"
-	NO_FAIL_REGEX
-	TAU_FLAGS "--ltl-timeout 1"
+	"test_codegen_cli-compile_reads_the_time_limit_option.scratch"
+	"time limit reached.*EXIT=1"
+	FAIL_REGEX "UNKNOWN"
+	TAU_FLAGS "--time-limit 1"
 	STUB_PATH "${TAU_SLOW_GAME_STUB_DIR}"
 	TIMEOUT 30)
 

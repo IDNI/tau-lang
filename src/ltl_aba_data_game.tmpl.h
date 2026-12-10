@@ -169,10 +169,7 @@ struct formula_regions {
 	// them, when the elimination fails.
 	tref norm(tref f) {
 		if (failed) return tau::_F();
-		if (ltl_data_game_past_deadline()) {
-			failed = true;
-			return tau::_F();
-		}
+		check_limits();
 		const auto& t = tau::get(f);
 		if (t.equals_T() || t.equals_F()) return f;
 		if (auto it = normal.find(f); it != normal.end()) return it->second;
@@ -228,10 +225,7 @@ struct formula_regions {
 		const auto& t = tau::get(f);
 		if (t.equals_F()) return true;
 		if (t.equals_T()) return false;
-		if (ltl_data_game_past_deadline()) {
-			failed = true;
-			return true;
-		}
+		check_limits();
 		if (closed_type) {
 			tref q = f;
 			for (tref v : tau::get(f).get_free_vars())
@@ -616,7 +610,7 @@ static bool codes_realized(size_t tid, size_t n, bool orbits, report& rep) {
 			"o__code" + std::to_string(j)), tid);
 	};
 	auto decided_false = [&](tref f) {
-		if (ltl_data_game_past_deadline()) return false;
+		check_limits();
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		bool decided = sat.has_value();
 		bool value = decided && !sat.value();
@@ -707,7 +701,7 @@ static std::optional<trefs> finite_elements(size_t tid, size_t max,
 		return els;
 	};
 	auto decided_false = [&](tref f) {
-		if (ltl_data_game_past_deadline()) return undecided = true, false;
+		check_limits();
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) undecided = true;
 		bool value = sat.has_value() && !sat.value();
@@ -887,7 +881,7 @@ static bool class_code(code_window& w, size_t s,
 			f = tau::build_wff_and(f, h.back() ? shapes[i]
 				: tau::build_wff_neg(shapes[i]));
 		}
-		if (ltl_data_game_past_deadline()) return false;
+		check_limits();
 		auto sat = is_non_temp_nso_satisfiable<node>(f);
 		if (!sat.has_value()) {
 			rep.append(std::move(sat).report());
@@ -1309,6 +1303,42 @@ inline data_bdd::id order_consistent(const code_window& w, data_bdd& bdd,
 }
 
 // Regions as BDDs over the codes of a code_window.
+// The nodes and the memo entries the BDD of a data game over codes may
+// hold, whether a full table is the memory limit reached, and whether the
+// memory limit made the table smaller than the route bound. When formula
+// regions follow (`route`), at most 2^23 nodes, as on devel: codes that need
+// more leave the game to the formula regions, a choice of method that never
+// ends a game or a command (a table that grows past it on gigabytes ends no
+// sooner for any limit). When the codes are the only route (a program's
+// strategy), no such bound: only the limits of the command end them. Under
+// a memory limit, fewer nodes when the limit leaves less: three quarters of
+// what it leaves when the game starts for the nodes and their table (48
+// bytes a node, with room to double), a quarter for the memo (48 bytes an
+// entry). A table full at that size is the memory limit reached: at once
+// with no route to fall back to, and when the formula regions leave the
+// game undecided otherwise. A full memo is emptied, which costs
+// recomputation only.
+struct data_game_bdd_size {
+	size_t nodes, memo;
+	bool memory_bound, memory_capped;
+};
+inline data_game_bdd_size data_game_bdd_caps(bool route) {
+	constexpr size_t default_nodes = size_t{1} << 23;
+	constexpr size_t default_memo = size_t{1} << 25;
+	if (data_game_test_max_nodes)
+		return { data_game_test_max_nodes, default_memo, false, false };
+	if (!limits_memory())
+		return { route ? default_nodes : 0, default_memo, false, false };
+	// what the command may still add
+	const uint64_t room = limits_memory_left();
+	const uint64_t nodes = room / 4 * 3 / 48, memo = room / 4 / 48;
+	const size_t fit = (size_t)std::clamp<uint64_t>(nodes, 1024,
+		data_bdd::max_ids - 1);
+	return { route ? std::min(fit, default_nodes) : fit,
+		(size_t)std::clamp<uint64_t>(memo, 1024, default_memo), !route,
+		route && fit < default_nodes };
+}
+
 template <NodeType node>
 struct code_regions {
 	using tau = tree<node>;
@@ -1320,6 +1350,10 @@ struct code_regions {
 	// failed, for a reason other than a full table
 	bool declined = false;
 	bool failed = false;
+	// gave up for want of nodes, with the table full
+	bool ran_out = false;
+	// Whether the codes gave up for want of nodes.
+	bool out_of_room() const { return ran_out || (failed && !declined); }
 	// Reports of the checks that answer through `failed`; merged by the caller.
 	report rep;
 	std::vector<region> labels;           // per vertex, per edge
@@ -1329,12 +1363,18 @@ struct code_regions {
 	// codes whose class the constants let exist (availability)
 	std::map<std::pair<size_t, size_t>, region> available;
 
-	// 0 for either cap is no bound; for the nodes, as many as an id names
+	// the most value combinations `tabulate` substitutes for a comparison
+	size_t tabulate_max;
+
+	// 0 for either cap is no bound; for the nodes, as many as an id names.
+	// With `route`, formula regions follow, and a comparison of more than
+	// data_game_tabulate_max value combinations is left to them.
 	code_regions(const arena& ar, const code_window& win, size_t max_nodes,
-		size_t max_memo)
+		size_t max_memo, bool route)
 		: a(ar), w(win), bdd(max_nodes && max_nodes < data_bdd::max_ids
 			? max_nodes : data_bdd::max_ids, max_memo,
-			data_bdd::memo_policy::clear) {}
+			data_bdd::memo_policy::clear),
+		tabulate_max(route ? data_game_tabulate_max : SIZE_MAX) {}
 
 	// The region operations data_game_solver calls, as in formula_regions.
 	region top() { return data_bdd::T; }
@@ -1497,7 +1537,8 @@ struct code_regions {
 
 	// A comparison over streams whose codes are their values, tabulated by
 	// substituting each combination of values and normalizing; nullopt
-	// beyond 4096 combinations.
+	// past tabulate_max combinations, where the game takes formula regions
+	// instead.
 	std::optional<region> tabulate(tref cmp) {
 		if (auto vs = tau::get(cmp).select_top(is_child<node, tau::io_var>);
 			!vs.empty() && !w.streams[w.index.at(get_var_name<node>(vs[0]))]
@@ -1517,14 +1558,14 @@ struct code_regions {
 			else for (const auto& e : w.streams[s].values)
 				x.values.push_back(e->get());
 			if (x.values.empty()) return std::nullopt;
+			if (combinations > tabulate_max / x.values.size())
+				return std::nullopt;
 			combinations *= x.values.size();
-			if (const size_t cap = ltl_data_game_max_combinations();
-				cap && combinations > cap) return std::nullopt;
 			vars.push_back(std::move(x));
 		}
 		region r = data_bdd::F;
 		for (size_t val = 0; val < combinations; ++val) {
-			if (ltl_data_game_past_deadline()) return std::nullopt;
+			check_limits();
 			subtree_map<node, tref> m;
 			region cube = data_bdd::T;
 			size_t rest = val;
@@ -1849,15 +1890,19 @@ struct code_regions {
 		for (const auto& x : a.v) {
 			edge_base.push_back(labels.size());
 			for (const auto& e : x.edges) {
-				if (ltl_data_game_past_deadline()) return false;
+				check_limits();
 				std::optional<region> r;
 				for (;;) {
 					const size_t room = bdd.room();
 					r = eval(e.label);
 					if (!out_of_nodes()) break;
 					collect([](auto&&) {});
-					if (!bdd.worth_redoing(room)) return false;
+					if (!bdd.worth_redoing(room)) {
+						ran_out = !declined;
+						return false;
+					}
 				}
+				if (bdd.full && !declined) ran_out = true;
 				if (!r || bdd.full) return false;
 				labels.push_back(*r);
 			}
@@ -1911,7 +1956,10 @@ struct code_regions {
 			r = quantify_step(r, k, false, true);
 			r = quantify_step(r, k, true, false);
 		}
-		if (bdd.full) return std::nullopt;
+		if (bdd.full) {
+			ran_out = !declined;
+			return std::nullopt;
+		}
 		return r;
 	}
 	// Whether, at each step before step 0 and whatever its inputs, some
@@ -1973,7 +2021,8 @@ struct data_game_solver {
 	std::vector<std::vector<size_t>> preds;
 	std::vector<int> priority, owner;
 	std::vector<size_t> edges;
-	// past it the regions fail, which leaves the game undecided
+	// the deadline of the command: past it the command reaches its time
+	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
 
 	// `rounds` caps the rounds of each attractor (0: no cap) and
@@ -2080,12 +2129,9 @@ struct data_game_solver {
 				if (!dirty[i]) continue;
 				dirty[i] = false;
 				if (r.empty(G[i])) continue;
-				if (deadline && std::chrono::steady_clock::now() >= *deadline) {
-					if constexpr (collects) r.declined = true;
-					r.failed = true;
-					ltl_data_game_timed_out = true;
-					break;
-				}
+				// the deadline is the command's: the command ends
+				if (deadline && std::chrono::steady_clock::now() >= *deadline)
+					reach_limit(limit_kind::time);
 				const bool recorded = moves && owner[i] == 1;
 				std::vector<region> before;
 				if constexpr (collects) {
@@ -4204,7 +4250,9 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // uninterpreted constants decide the game, it has no strategy, and
 // `constants_condition` takes the condition on the constants it is won
 // for: W(p), set also when the question whether some value satisfies it
-// is left undecided.
+// is left undecided. With `codes_only`, no formula regions follow, in this
+// call or after it (a program's strategy): no bound of the method then
+// gives the codes up, and only the limits of the command end them.
 template <NodeType node>
 static result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
@@ -4212,29 +4260,10 @@ static result<data_game_verdict> solve_data_game_once(
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
-	htref* constants_condition = nullptr)
+	htref* constants_condition = nullptr, bool codes_only = false)
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
-	// ltl-timeout bounds the work in tau as it bounds the ltlsynt child:
-	// once the window, then once the labels, every region operation and
-	// the attractor, from the arena on
-	std::optional<std::chrono::steady_clock::time_point> deadline;
-	struct deadline_scope {
-		std::optional<std::chrono::steady_clock::time_point> outer
-			= ltl_data_game_deadline;
-		std::optional<std::chrono::steady_clock::time_point> start() {
-			ltl_data_game_deadline = outer;
-			const int seconds = ltl_timeout_sec();
-			if (seconds <= 0) return outer;
-			const auto d = std::chrono::steady_clock::now()
-				+ std::chrono::seconds(seconds);
-			if (!outer || d < *outer) ltl_data_game_deadline = d;
-			return ltl_data_game_deadline;
-		}
-		~deadline_scope() { ltl_data_game_deadline = outer; }
-	} in_time;
-	deadline = in_time.start();
 	// Every stream an atom reads is an input or an output, read at a step
 	// relative to t: the pipeline reads a fixed step through a stream of
 	// its own before the game (the step counter and its latches, the holds
@@ -4294,16 +4323,24 @@ static result<data_game_verdict> solve_data_game_once(
 		if (r.report().has_error()) return r;
 		return r.with_value(data_game_verdict::undecided);
 	}
-	deadline = in_time.start();
+	// the time limit of the command bounds the solving in tau as it bounds
+	// the ltlsynt child (global_limits.h): the window, the labels, every
+	// region operation and the attractor check it
+	const std::optional<std::chrono::steady_clock::time_point> deadline =
+		limits_deadline();
 	LOG_DEBUG << "Data game arena built from the ltlsynt game: "
 		<< arena.v.size() << " vertices, solved over "
 		<< (window ? "BDD codes" : "formula regions")
 		<< (formulas && window ? ", then formula regions" : "");
 	const bool keep = strategy != nullptr;
 	std::optional<bool> wins;
+	// the codes ran out of a table the memory limit made smaller than the
+	// bound of the route
+	bool codes_capped_out = false;
 	if (window) {
-		code_regions<node> codes(arena, *window,
-			ltl_data_game_max_nodes(), ltl_data_game_max_memo());
+		const data_game_bdd_size size = data_game_bdd_caps(!codes_only);
+		code_regions<node> codes(arena, *window, size.nodes, size.memo,
+			!codes_only);
 		if (codes.init()) {
 			// a class code that reads a constant gives no strategy: its
 			// classes and moves are played with the constants' values in
@@ -4342,6 +4379,10 @@ static result<data_game_verdict> solve_data_game_once(
 				}
 			}
 			if (keep_codes && wins && *wins && !codes.failed) {
+				// the plays of the strategy grow the table past the
+				// bound of the route: only the limits end them
+				codes.bdd.max_nodes = data_bdd::max_ids;
+				codes.bdd.grow_freely();
 				auto st = std::make_shared<code_strategy<node>>(
 					*window, std::move(codes.bdd));
 				describe_strategy<node>(*st, arena, atoms);
@@ -4362,31 +4403,26 @@ static result<data_game_verdict> solve_data_game_once(
 			}
 		}
 		drops.append(std::move(codes.rep));
+		// with no route to fall back to, a table full at the size the
+		// memory limit left it is that limit reached
+		if (size.memory_bound && codes.out_of_room())
+			reach_limit(limit_kind::memory);
+		codes_capped_out = size.memory_capped && codes.out_of_room();
 	}
 	// codes the BDD cannot hold leave the game to the formulas, and those
 	// with quantifiers the normalizer leaves standing to a type whose owner
 	// decides them whole
 	std::vector<std::optional<size_t>> modes{ std::nullopt };
-	const size_t closed_seconds = ltl_closed_regions_timeout();
-	if (auto t = closed_decision_type<node>(atoms); t && closed_seconds)
-		modes.push_back(t);
+	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
 	for (auto mode : modes) {
 		if (wins || !formulas) break;
-		// The decisions of closed regions share one time budget,
-		// ltl_closed_regions_timeout(), each taking at most a quarter of
-		// it, and one that passes either fails them, and only them:
-		// nothing else reads its missing answer. A question these regions
-		// can answer at all is answered in seconds, one they cannot keeps
-		// cvc5 busy past any budget, so the quarter ends the latter early.
-		std::optional<time_budget_handled> budget;
-		if (mode) budget.emplace(std::chrono::seconds(closed_seconds),
-			std::chrono::milliseconds(closed_seconds * 250));
+		// The questions of closed regions are bounded as all others: by
+		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
 		data_game_solver solver(regions, arena,
 			ltl_data_fixpoint_rounds(), keep, deadline);
 		auto w = solver.solve_all();
 		if (w) wins = regions.reached(w->sys[arena.init]);
-		if (budget && budget->ran_out()) wins.reset();
 		// a region that keeps quantifiers gives no moves to play
 		if (keep && wins && *wins && !mode) {
 			auto st = std::make_shared<formula_strategy<node>>();
@@ -4404,6 +4440,10 @@ static result<data_game_verdict> solve_data_game_once(
 		}
 		drops.append(std::move(regions.rep));
 	}
+	// the memory limit kept the codes from the game, and the formula
+	// regions did not decide it: that limit is reached, not UNKNOWN
+	if (!wins && formulas && codes_capped_out)
+		reach_limit(limit_kind::memory);
 	LOG_DEBUG << "Data game solved on " << arena.v.size() << " vertices: "
 		<< (wins ? (*wins ? "system wins" : "environment wins")
 			: "undecided");
@@ -4457,11 +4497,12 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	const std::vector<std::pair<tref, std::string>>& atoms,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
-	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr)
+	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
+	bool codes_only = false)
 {
 	auto* games = won_data_games<node>();
 	if (!games) return solve_data_game_once<node>(skeleton, atoms,
-		input_props, output_props, formulas, strategy);
+		input_props, output_props, formulas, strategy, nullptr, codes_only);
 	auto same = [&](const won_data_game<node>& g) {
 		return g.formulas == formulas && g.skeleton == skeleton
 			&& g.input_props == input_props
@@ -4485,7 +4526,7 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	}
 	std::shared_ptr<data_game_strategy<node>> won;
 	auto verdict = solve_data_game_once<node>(skeleton, atoms, input_props,
-		output_props, formulas, &won);
+		output_props, formulas, &won, nullptr, codes_only);
 	if (strategy) *strategy = std::move(won);
 	else if (won) {
 		won_data_game<node> g{ skeleton, {}, input_props, output_props,

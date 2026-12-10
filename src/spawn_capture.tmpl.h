@@ -39,6 +39,7 @@ extern char** environ;
 #endif
 
 #include "child_processes.h"
+#include "global_limits.h"
 #include "self_exe_path.h"
 
 namespace idni::tau_lang {
@@ -330,28 +331,74 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	ResumeThread(pi.hThread);
 	CloseHandle(pi.hThread);
 
+	// The watchdog ends the child at its own timeout, or when the command
+	// reaches a limit (global_limits.h): it checks those every 50 ms.
 	spawn_watchdog_stop done;
 	std::atomic<bool> watchdog_fired{false};
+	std::atomic<limit_kind> stopped_for{limit_kind::none};
 	std::thread killer;
-	if (timeout_sec > 0) {
+	const child_limits command = child_limits::of_command();
+	if (timeout_sec > 0 || command.bound()) {
 		HANDLE proc = pi.hProcess;
-		killer = std::thread([proc, job, timeout_sec, &done,
-			&watchdog_fired]()
+		killer = std::thread([proc, job, timeout_sec, command, &done,
+			&watchdog_fired, &stopped_for]()
 		{
-			if (!done.wait_for(std::chrono::seconds(timeout_sec))) return;
-			if (job ? TerminateJobObject(job, 128 + 15)
-				: TerminateProcess(proc, 128 + 15))
-				watchdog_fired.store(true);
+			using clock = std::chrono::steady_clock;
+			const auto own = clock::now() + std::chrono::seconds(
+				timeout_sec > 0 ? timeout_sec : 0);
+			const auto step = command.bound()
+				? std::chrono::milliseconds(50)
+				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
+			// the whole tree of the child when it is in its job
+			auto terminate = [&] {
+				return job ? TerminateJobObject(job, 128 + 15)
+					: TerminateProcess(proc, 128 + 15);
+			};
+			for (;;) {
+				if (!done.wait_for(step)) return;
+				// nothing may leave this thread: a measure that fails
+				// for want of memory reaches the memory limit
+				limit_kind k = limit_kind::none;
+				try {
+					k = command.check(command.memory
+						? windows_private_bytes(proc) : 0);
+				} catch (...) {
+					if (command.memory) k = limit_kind::memory;
+				}
+				if (k != limit_kind::none) {
+					if (terminate()) stopped_for.store(k);
+					return;
+				}
+				if (timeout_sec > 0 && clock::now() >= own) {
+					if (terminate()) watchdog_fired.store(true);
+					return;
+				}
+			}
 		});
 	}
 
 	std::string out;
 	char buf[4096];
 	DWORD got = 0;
-	for (;;) {
-		if (!ReadFile(rd, buf, sizeof(buf), &got, nullptr) || got == 0)
-			break;
-		out.append(buf, buf + got);
+	try {
+		for (;;) {
+			if (!ReadFile(rd, buf, sizeof(buf), &got, nullptr)
+				|| got == 0)
+				break;
+			out.append(buf, buf + got);
+		}
+	} catch (...) {
+		// the output does not fit: the child ends, with its job, and the
+		// watchdog with it
+		if (!job || !TerminateJobObject(job, 128 + 15))
+			TerminateProcess(pi.hProcess, 128 + 15);
+		CloseHandle(rd);
+		done.stop();
+		if (killer.joinable()) killer.join();
+		WaitForSingleObject(pi.hProcess, INFINITE);
+		if (job) CloseHandle(job);
+		CloseHandle(pi.hProcess);
+		throw;
 	}
 	CloseHandle(rd);
 
@@ -372,6 +419,11 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 
 	// the flag, not the code: a child may exit 143 on its own
 	int exit_code = (int)ec;
+	if (const limit_kind k = stopped_for.load(); k != limit_kind::none) {
+		LOG_DEBUG << "Subprocess " << argv[0] << " stopped: "
+			<< limit_message(k);
+		reach_limit(k);
+	}
 	if (watchdog_fired.load())
 		return r.with_error(code::runtime_error,
 			"the command was killed by the timeout watchdog",
@@ -615,17 +667,44 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	// The group dies with tau (child_processes.h).
 	live_child listed(-pid);
 
-	// Watchdog thread: after timeout_sec seconds SIGTERM the child's
-	// process group, and SIGKILL it when it is still running 2 s later
-	// (a child may ignore SIGTERM). The group stays valid until the child
-	// is reaped, which happens only after the watchdog stops.
+	// Watchdog thread: after timeout_sec seconds, or when the command
+	// reaches a limit (global_limits.h), which it checks every 50 ms,
+	// SIGTERM the child's process group, and SIGKILL it when it is still
+	// running 2 s later (a child may ignore SIGTERM). The group stays valid
+	// until the child is reaped, which happens only after the watchdog
+	// stops.
 	spawn_watchdog_stop done;
 	std::atomic<bool> fired{false};
+	std::atomic<limit_kind> stopped_for{limit_kind::none};
 	std::thread killer;
-	if (timeout_sec > 0) {
-		killer = std::thread([pid, timeout_sec, &done, &fired]() {
-			if (!done.wait_for(std::chrono::seconds(timeout_sec))) return;
-			fired.store(true);
+	const child_limits command = child_limits::of_command();
+	if (timeout_sec > 0 || command.bound()) {
+		killer = std::thread([pid, timeout_sec, command, &done, &fired,
+			&stopped_for]()
+		{
+			using clock = std::chrono::steady_clock;
+			const auto own = clock::now() + std::chrono::seconds(
+				timeout_sec > 0 ? timeout_sec : 0);
+			const auto step = command.bound()
+				? std::chrono::milliseconds(50)
+				: std::chrono::milliseconds(int64_t{ timeout_sec } * 1000);
+			for (;;) {
+				if (!done.wait_for(step)) return;
+				// nothing may leave this thread: a measure that fails
+				// for want of memory reaches the memory limit
+				limit_kind k = limit_kind::none;
+				try {
+					k = command.check(command.memory
+						? child_memory_bytes(pid, false) : 0);
+				} catch (...) {
+					if (command.memory) k = limit_kind::memory;
+				}
+				if (k != limit_kind::none) { stopped_for.store(k); break; }
+				if (timeout_sec > 0 && clock::now() >= own) {
+					fired.store(true);
+					break;
+				}
+			}
 			::kill(-pid, SIGTERM);
 			if (done.wait_for(std::chrono::seconds(2)))
 				::kill(-pid, SIGKILL);
@@ -635,12 +714,24 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	// Drain pipe.
 	std::string out;
 	std::array<char, 4096> buf;
-	for (;;) {
-		ssize_t n = ::read(pipefd[0], buf.data(), buf.size());
-		if (n > 0) out.append(buf.data(), buf.data() + n);
-		else if (n == 0) break;
-		else if (errno == EINTR) continue;
-		else break;
+	try {
+		for (;;) {
+			ssize_t n = ::read(pipefd[0], buf.data(), buf.size());
+			if (n > 0) out.append(buf.data(), buf.data() + n);
+			else if (n == 0) break;
+			else if (errno == EINTR) continue;
+			else break;
+		}
+	} catch (...) {
+		// the output does not fit: the child's group ends, the watchdog
+		// stops, and the child is reaped
+		::kill(-pid, SIGKILL);
+		::close(pipefd[0]);
+		done.stop();
+		if (killer.joinable()) killer.join();
+		int st = 0;
+		while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+		throw;
 	}
 	::close(pipefd[0]);
 
@@ -666,6 +757,12 @@ inline result<std::string> spawn_capture(const std::vector<std::string>& argv,
 	LOG_DEBUG << "Subprocess " << argv[0] << " exited with status " << status
 		<< ", " << out.size() << " bytes on stdout";
 
+	// the command reached a limit: it ends here, as a whole
+	if (const limit_kind k = stopped_for.load(); k != limit_kind::none) {
+		LOG_DEBUG << "Subprocess " << argv[0] << " stopped: "
+			<< limit_message(k);
+		reach_limit(k);
+	}
 	if (fired.load())
 		return r.with_error(code::runtime_error,
 			"the command was killed by the timeout watchdog",
