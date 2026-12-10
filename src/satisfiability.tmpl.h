@@ -69,7 +69,10 @@ inline static bool use_debug_output_in_sat = false;
 //   without the test: the operator is a function of the iterate.
 // - Both searches normalize each iterate, so it speaks about the state
 //   alone, and a step costs what the state costs, not what the steps
-//   before it cost.
+//   before it cost. Once the normalizer keeps a quantifier of a phi
+//   iterate, find_fixpoint_phi builds the later iterates without
+//   normalizing them: each would hold that quantifier again, under one
+//   more.
 // - Every built-in type except nlang has finitely many sets definable over
 //   a fixed number of variables with finitely many constants: bv and Bool
 //   are finite; sbf, tau, qint and hsb are countable atomless Boolean
@@ -596,7 +599,9 @@ tref shift_state_io_vars(tref fm, int_t from, int_t delta) {
  * positions that move to @p next_point are then bound.
  * `find_fixpoint_phi` and `find_fixpoint_chi` conjoin the result with the
  * step at the time point before @p next_point and normalize it, so every iterate is a formula over the state alone and
- * does not grow with the number of steps.
+ * does not grow with the number of steps. An iterate `find_fixpoint_phi`
+ * leaves unnormalized also binds positions from @p next_point on; they
+ * move with the state, so they stay apart from the positions bound here.
  * @tparam node Tree node type.
  * @param prev Iterate over constant time points.
  * @param io_vars IO variable nodes of the step.
@@ -906,8 +911,10 @@ bool fixpoint_implies(auto& r, tref a, tref b, bool* undecided = nullptr) {
  * moved one step forward (`quantified_next_state`). `phi_n` holds exactly
  * in the states from which the always part can be kept for `n` more
  * steps. Every iterate is normalized, so its size stays bounded by the
- * state and does not grow with `n`. `phi_n` is equivalent to the
- * unrolling `phi@tp && Q (phi@tp+1 && Q (phi@tp+2 && ...))` of `n` steps.
+ * state and does not grow with `n`, until a normalized iterate keeps a
+ * quantifier the normalizer could not eliminate; the later iterates are
+ * left unnormalized. `phi_n` is equivalent to the unrolling
+ * `phi@tp && Q (phi@tp+1 && Q (phi@tp+2 && ...))` of `n` steps.
  *
  * Each step keeps the always part for one more step, so the iterates only
  * strengthen and the fixpoint is reached once `phi_n -> phi_{n+1}`. The
@@ -926,12 +933,13 @@ bool fixpoint_implies(auto& r, tref a, tref b, bool* undecided = nullptr) {
  * @param time_point Time step at which the state is anchored; the initial
  * conditions must all lie before @p time_point minus the lookback.
  * @return A result carrying the pair `(phi, steps)`: `phi` is the
- * normalized formula at the fixpoint and `steps` is the number of steps
- * taken to reach it. A failed result means the time budget ran out
- * (`time_budget_exhausted`), a fixpoint implication went undecided, a
- * step could not be built or normalized, or the steps need a time point
- * past the last one an int_t holds. The search has no step cap: it polls
- * the user's limits (see the note at the top of this file).
+ * formula at the fixpoint, normalized unless an iterate kept a quantifier,
+ * and `steps` is the number of steps taken to reach it. A failed result
+ * means the time budget ran out (`time_budget_exhausted`), a fixpoint
+ * implication went undecided, a step could not be built or normalized, or
+ * the steps need a time point past the last one an int_t holds. The search
+ * has no step cap: it polls the user's limits (see the note at the top of
+ * this file).
  * @endinternal
  *
  * @par Example
@@ -973,10 +981,31 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
 	const int_t first_state = time_point - lookback;
 	TAU_TRY(tref phi_now, fm_at_time_point<node>(base_fm, io_vars,
 								time_point));
-	auto step = [&](tref prev) {
-		return normalize_non_temp<node>(tau::build_wff_and(phi_now,
+	// A normalized iterate that keeps a quantifier is not a formula over
+	// the state alone: the normalizer could not eliminate what a step binds
+	// (an open arithmetic scope, say). The next iterate holds it again,
+	// under the quantifier of its own step, so normalizing would go through
+	// the whole unrolling once more at every step, which costs more than
+	// the fixpoint test on the unrolling saves. The later iterates are
+	// built without normalizing.
+	bool normalize_steps = true;
+	auto step = [&](tref prev) -> result<tref> {
+		tref next = tau::build_wff_and(phi_now,
 			quantified_next_state<node>(prev, io_vars, initials,
-						first_state, next_point)));
+						first_state, next_point));
+		if (!normalize_steps) {
+			result<tref> rr;
+			return rr.with_value(next);
+		}
+		auto normed = normalize_non_temp<node>(next);
+		if (normed.has_value() && tau::get(normed.value())
+				.find_top(is_quantifier<node>))
+		{
+			LOG_DEBUG << "A phi iterate keeps a quantifier: the later "
+				"iterates are not normalized";
+			normalize_steps = false;
+		}
+		return normed;
 	};
 	TAU_TRY(tref phi_prev, normalize_non_temp<node>(
 				tau::build_wff_and(ctn_initials, phi_now)));
