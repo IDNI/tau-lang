@@ -7111,10 +7111,12 @@ interpreter<node>::admissible_outputs(size_t max_results)
 		};
 		auto solve_res = solve<node>(current_form, opts);
 		if (!solve_res.has_value()
-			&& report_has_code(solve_res.report(), code::unsat))
+			&& report_fails_only_with(solve_res.report(), code::unsat))
 		{
 			// Enumeration exhaustion: solve() reports ordinary
-			// code::unsat once the candidate space runs out. That is
+			// code::unsat alone once the candidate space runs out (a
+			// value given up for its size adds code::solver_error,
+			// and the space may hold more). That is
 			// the normal way this loop ends, not a solver failure, so
 			// it folds in demoted -- like a rejected candidate --
 			// instead of failing the call and discarding results.

@@ -2872,6 +2872,10 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // variable either, which is all the check asks; and the check is no question
 // the point solver can always decide: over a named point it answers UNKNOWN
 // (`solve --min ({c}:qlt <= x:qlt)` gives x := { c }:qlt).
+//
+// A check beyond the candidate that gave up on a value for its size leaves
+// open whether a solution lies beyond it: its code::unsat goes back, and
+// solve answers it with the budget message.
 template <NodeType node>
 static result<solution<node>> solve_form(tref form, solver_options options) {
 	using tau = tree<node>;
@@ -2889,9 +2893,14 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		tref beyond = beyond_solution<node>(form, cand, options.mode);
 		if (!beyond) return r.with_value(std::move(cand));
 		tref narrowed = tau::build_wff_and(form, beyond);
+		const size_t hits = constant_size_hits;
 		auto above = solve_paths<node>(narrowed, any);
 		if (!above.has_value()) {
-			if (!report_has_code(above.report(), code::unsat)) {
+			const bool gave_up = constant_size_hits != hits;
+			if (gave_up) LOG_DEBUG << "A value beyond the candidate was "
+				"given up for its size, the candidate is not known to "
+				"be extreme: " << LOG_VAL(cand);
+			if (gave_up || !report_has_code(above.report(), code::unsat)) {
 				r.merge(std::move(above));
 				return r;
 			}
@@ -2935,7 +2944,8 @@ result<solution<node>> solve(tref form, solver_options options) {
 		return out.with_error(code::internal_error,
 			messages::built_value_failed_its_check);
 	}
-	// a value was given up for its size: the system may have a solution
+	// a value was given up for its size: the system may have a solution,
+	// or one beyond the candidate of a minimum or maximum
 	result<solution<node>> out;
 	out.merge(std::move(r));
 	return out.with_error(code::solver_error,

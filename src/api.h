@@ -1359,8 +1359,9 @@ struct api {
 	/// @param mode     Solver strategy: general, maximum or minimum (see
 	///                 `solver_mode`).
 	/// @return A map from variable names (or trefs/htrefs) to their
-	///         solution values, or a structured error (code::unsat when no
-	///         solution exists) on failure.
+	///         solution values, or a structured error (code::unsat alone
+	///         when no solution exists; code::solver_error beside it when
+	///         a value passed max-constant-size) on failure.
 	static result<std::map<std::string, std::string>> solve(
 		const std::string& formula,
 		solver_mode mode = solver_mode::general);
