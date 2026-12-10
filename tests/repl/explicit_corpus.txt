@@ -30,11 +30,14 @@ sat T refused | ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[
 # result again)
 sat T | F (o1[t-1]=o1[t]) && ((G o3[t]=0) || (G o2[t]=0))
 sat T | (G o1[t+1]=0) || (G o2[t]=0)
-# fourth review: a forward read beside a time constraint in a disjunction
-sat F refused | (G [t>=0]) || (G ([t<5] && o1[t+1]=0))
+# fourth review: a forward read beside a time constraint in a disjunction.
+# T: `G [t>=0]` holds at every step; delayed to `G [t>=1]`, it starts at
+# step 1 with its clause
+sat T refused | (G [t>=0]) || (G ([t<5] && o1[t+1]=0))
 # fifth review: a forward read beside an alternative with a time constraint
-# and no read
-sat T refused | (F [t<0]) || (F ([t<0] && o1[t+1]=0))
+# and no read. F: `[t<0]` holds at no step; delayed to `F [t<1]`, it starts
+# at step 1 with its clause
+sat F refused | (F [t<0]) || (F ([t<0] && o1[t+1]=0))
 # sixth review: a call hides the clock of its definition
 sat T refused | h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))
 # sixth review: the forward read is in another top-level conjunct
