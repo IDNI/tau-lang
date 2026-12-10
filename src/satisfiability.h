@@ -183,12 +183,20 @@ bool disjunction_needs_game(tref fm, tref normalized);
  * combinations of models the safety pipeline cannot read) go to the
  * LTL(ABA) realizability check; the rest is normalized and each DNF path is
  * decided by `transform_to_execution`. With `TAU_CACHE` the verdict is
- * memoized per (formula, start time) unless @p output is set, and the memo
- * is dropped when `verdict_budget_fingerprint` changes.
+ * memoized per (formula, start time, @p clause_aw_warm_up) unless @p output
+ * is set, and the memo is dropped when `verdict_budget_fingerprint` changes.
  * @tparam node Tree node type.
  * @param fm Tau formula to test; must not be null.
  * @param start_time Starting time step (default: 0).
  * @param output When `true`, print diagnostic messages (default: `false`).
+ * @param clause_aw_warm_up Lookback of the always part of the clause @p fm
+ * is a part of (default: 0, which leaves the answer of `sat` as it is): on
+ * the safety route the always statements of @p fm are asked from
+ * @p start_time plus the greater of it and their own lookback, as
+ * `transform_to_execution` asks them. The pointwise revision decides one
+ * part of an update clause at a time. The LTL(ABA) check decides @p fm from
+ * its own lookback, a stronger question: its `true` holds with the warm-up
+ * too, its `false` may not.
  * @return `true` if the formula is satisfiable: it can be executed
  * indefinitely whatever the inputs (README "Satisfiability"), which for
  * full LTL (U/R/W/S/T, nested temporal operators) is realizability; an
@@ -216,7 +224,7 @@ bool disjunction_needs_game(tref fm, tref normalized);
  */
 template <NodeType node>
 result<bool> is_tau_formula_sat(tref fm, const int_t start_time = 0,
-	const bool output = false);
+	const bool output = false, const int_t clause_aw_warm_up = 0);
 
 
 /**

@@ -4497,11 +4497,13 @@ result<tref> interpreter<node>::get_executable_spec(
 /** @internal @copydoc interpreter::compute_part_continuations @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs& ctns,
-	const int_t start_time, std::vector<std::pair<htref, htref>>* chosen)
+	const int_t start_time, std::vector<std::pair<htref, htref>>* chosen,
+	const int_t aw_warm_up)
 {
 	result<bool> r;
 	LOG_TRACE << "compute_part_continuations/alts: " << LOG_VAL(alts);
 	LOG_TRACE << "compute_part_continuations/start_time: " << start_time;
+	LOG_TRACE << "compute_part_continuations/aw_warm_up: " << aw_warm_up;
 	// Uninterpreted constants are solved per alternative here; a model is
 	// baked into the alternative it was solved on, so each alternative
 	// stays self-consistent even when the chosen values differ.
@@ -4555,7 +4557,8 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		tref clause_t = alt->get();
 		// With @p chosen a constant solved in an earlier alternative is
 		// read at its value here: one value for the whole run.
-		auto ctn_r = get_executable_spec(clause_t, start_time, chosen);
+		auto ctn_r = get_executable_spec(clause_t, start_time, chosen,
+			aw_warm_up);
 		if (!ctn_r.has_value()) {
 			// The executability transform judges universal
 			// executability over all inputs, so it rejects a
@@ -5203,6 +5206,11 @@ result<typename interpreter<node>::update_plan>
 				"the continuation partition out of step; refusing "
 				"the update");
 		}
+		// Every always statement of the clause starts at the deepest
+		// lookback of any (README "Lookback initialization"), also in a
+		// part that reads less far back: the parts it revises and those
+		// it adds are decided from there.
+		const int_t aw_warm_up = always_lookback_of_clause<node>(clause);
 		union_find_with_sets<decltype(stream_comp), node> uf(stream_comp);
 		auto upd_partition = create_spec_partition(clause, uf);
 		// Merge current output_partition into uf
@@ -5305,7 +5313,8 @@ result<typename interpreter<node>::update_plan>
 					<< " by " << LOG_FM(collected_updates[i]);
 				auto revision_r = pointwise_revision(
 					current_spec[i].first,
-					collected_updates[i], time_point);
+					collected_updates[i], time_point, true,
+					nullptr, aw_warm_up);
 				// nullopt when no update clause yields a sat
 				// revision or the definitions in a clause do
 				// not settle; without a revised part the
@@ -5375,9 +5384,11 @@ result<typename interpreter<node>::update_plan>
 					"unchanged";
 			}
 			if (!need_recompute) continue;
+			// A part recomputed here holds a part of the clause: a
+			// merge joins two parts only through one.
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
 			auto cpc_r = compute_part_continuations(current_spec[i].first,
-				current_ubd_ctn[i], time_point, &chosen);
+				current_ubd_ctn[i], time_point, &chosen, aw_warm_up);
 			update_failures.emplace_back(part_before_cpc,
 				std::move(cpc_r).report());
 			if (!cpc_r.has_value()) {
@@ -5391,7 +5402,6 @@ result<typename interpreter<node>::update_plan>
 		if (!update_valid) continue;
 		// Here, all pointwise revisions were successful
 		// We now add the remaining update parts left in upd_partition
-		const int_t aw_warm_up = always_lookback_of_clause<node>(clause);
 		for (auto& upd : upd_partition) {
 			tref clause_t = upd.first->get();
 			auto new_ubd_ctn_r = get_executable_spec(clause_t, time_point,
@@ -6319,7 +6329,7 @@ static tref pwr_always_part(tref clause) {
 template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	const htrefs& alts_in, tref update, const int_t start_time,
-	bool check_goals, tref* revised_clause)
+	bool check_goals, tref* revised_clause, const int_t aw_warm_up)
 {
 	// the update clause the returned alternatives are revised by
 	auto revised_by = [&](tref c) {
@@ -6331,6 +6341,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	LOG_TRACE << "pointwise_revision/alts_in: " << LOG_VAL(alts_in);
 	LOG_TRACE << "pointwise_revision/update: " << LOG_FM(update);
 	LOG_TRACE << "pointwise_revision/start_time: " << start_time;
+	LOG_TRACE << "pointwise_revision/aw_warm_up: " << aw_warm_up;
 	// One report per revision probe, kept with the clause it was tried
 	// on. A probe is a rejected candidate only when this call still
 	// returns a revised value; when no clause revises at all, the
@@ -6467,7 +6478,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		// Check if the update by itself is sat from current time point onwards
 		// taking the memory into account
 		TAU_TRY(bool clause_sat, pwr_memo_sat<node>(clause,
-			start_time, &memo));
+			start_time, &memo, aw_warm_up));
 		if (!clause_sat) {
 			LOG_DEBUG << "Update clause unsat from step " << start_time
 				<< ", skipped: " << LOG_FM(clause);
@@ -6546,7 +6557,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				build_wff_and<node>(sts));
 			if (!check_goals) return r.with_value(with);
 			TAU_TRY(bool sat, pwr_memo_sat<node>(with,
-				start_time, &memo));
+				start_time, &memo, aw_warm_up));
 			return r.with_value(sat ? with : base);
 		};
 
@@ -6624,7 +6635,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				tau::build_wff_or(live_bodies)),
 				build_wff_and<node>(upd_sometime));
 			TAU_TRY(bool plain_ok, pwr_memo_sat<node>(gate,
-				start_time, &memo));
+				start_time, &memo, aw_warm_up));
 			LOG_DEBUG << "Gate, the update with the aligned spec bodies, is "
 				<< (plain_ok ? "sat: " : "unsat: ") << LOG_FM(gate);
 			if (!plain_ok && !upd_always) {
@@ -6673,7 +6684,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// the steps where they cooperate.
 				{
 					auto live = is_tau_formula_sat<node>(
-						inputs_as_outputs<node>(alt), start_time);
+						inputs_as_outputs<node>(alt), start_time,
+						false, aw_warm_up);
 					if (live.has_value()) {
 						bool alive = live.value();
 						r.merge(std::move(live));
