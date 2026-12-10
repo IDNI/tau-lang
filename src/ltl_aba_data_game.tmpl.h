@@ -141,7 +141,8 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 //
 // With `closed_type`, a type whose owner decides closed formulas over it
 // whatever their quantifier prefix (pack_decide_closed), and every stream of
-// that type, a region keeps its quantifiers and is never normalized: its
+// a type that owner holds, a region keeps its quantifiers and is never
+// normalized: its
 // emptiness is the truth of its existential closure, and the steps before
 // step 0 are decided the same way. Every question such regions ask is one
 // such decision, whose missing answer fails the regions.
@@ -4208,14 +4209,21 @@ static void describe_strategy(data_game_strategy<node>& st,
 	st.reset();
 }
 
-// The type of every stream the atoms read, when they all have one and its
-// owner decides closed formulas over it (formula_regions::closed_type).
+// A type of the streams the atoms read, when one owner holds the types of
+// them all and decides closed formulas over them (formula_regions::
+// closed_type). Several types of one owner only when the owner says that it
+// decides a formula over several of its types at once
+// (pack_type_decides_closed_across_types), as bv does over several widths:
+// the warm-up marker of pin_written_warm_ups, a stream of the Boolean
+// carrier type, sits beside the streams of a specification that reads an
+// earlier step.
 template <NodeType node>
 static std::optional<size_t> closed_decision_type(
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
-	std::optional<size_t> tid;
+	std::optional<size_t> tid, owner;
+	bool several = false;
 	for (auto& [atom, _] : atoms) {
 		// a constant is no variable these decisions close over
 		if (reads_constant<node>(atom)) return std::nullopt;
@@ -4223,11 +4231,15 @@ static std::optional<size_t> closed_decision_type(
 			is_child<node, tau::io_var>))
 		{
 			const size_t t = find_ba_type<node>(v);
-			if (tid && *tid != t) return std::nullopt;
-			tid = t;
+			const auto o = pack_owner_index<node>(t);
+			if (!o || (owner && *owner != *o)) return std::nullopt;
+			if (!tid) tid = t, owner = o;
+			else if (t != *tid) several = true;
 		}
 	}
 	if (!tid || !pack_type_decides_closed<node>(*tid)) return std::nullopt;
+	if (several && !pack_type_decides_closed_across_types<node>(*tid))
+		return std::nullopt;
 	return tid;
 }
 
@@ -4252,7 +4264,10 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // for: W(p), set also when the question whether some value satisfies it
 // is left undecided. With `codes_only`, no formula regions follow, in this
 // call or after it (a program's strategy): no bound of the method then
-// gives the codes up, and only the limits of the command end them.
+// gives the codes up, and only the limits of the command end them. With
+// `needs_strategy` too, a verdict that comes with no strategy is not
+// sought: the regions that keep their quantifiers, which give no moves to
+// play, are not asked.
 template <NodeType node>
 static result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
@@ -4260,7 +4275,8 @@ static result<data_game_verdict> solve_data_game_once(
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
-	htref* constants_condition = nullptr, bool codes_only = false)
+	htref* constants_condition = nullptr, bool codes_only = false,
+	bool needs_strategy = true)
 {
 	using tau = tree<node>;
 	result<data_game_verdict> r;
@@ -4416,6 +4432,9 @@ static result<data_game_verdict> solve_data_game_once(
 	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
 	for (auto mode : modes) {
 		if (wins || !formulas) break;
+		// The regions that keep quantifiers give no moves to play, so a
+		// caller that needs the strategy does not ask them.
+		if (mode && keep && needs_strategy) break;
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
@@ -4525,8 +4544,10 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 		return r.with_value(data_game_verdict::realizable);
 	}
 	std::shared_ptr<data_game_strategy<node>> won;
+	// The strategy of a game won here is kept for a later caller, which
+	// needs it; this call needs it only when it asks for it.
 	auto verdict = solve_data_game_once<node>(skeleton, atoms, input_props,
-		output_props, formulas, &won, nullptr, codes_only);
+		output_props, formulas, &won, nullptr, codes_only, strategy != nullptr);
 	if (strategy) *strategy = std::move(won);
 	else if (won) {
 		won_data_game<node> g{ skeleton, {}, input_props, output_props,

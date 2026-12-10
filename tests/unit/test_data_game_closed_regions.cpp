@@ -1,0 +1,191 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// The data game over formula regions, when the normalizer leaves a
+// quantifier standing and the streams have several types of one owner that
+// decides closed formulas over its types together: the game is played
+// again on regions that keep their quantifiers, and decided by that owner.
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+#include "ltl_aba.h"
+
+#include <algorithm>
+#include <map>
+
+using namespace idni::tau_lang;
+
+namespace {
+
+// The skeleton and atoms of the LTL(ABA) pipeline for the formula @p fm.
+ltl_aba_solution<node_t> solution_of(tref fm) {
+	REQUIRE(fm != nullptr);
+	ltl_aba_solution<node_t> partial;
+	auto m = solve_ltl_aba<node_t>(fm, &partial);
+	REQUIRE(m.has_value());
+	ltl_aba_solution<node_t> s = m.value() ? *m.value() : partial;
+	REQUIRE_FALSE(s.game_skeleton.empty());
+	return s;
+}
+
+// The main formula of @p spec with the warm-up markers of its written
+// lookbacks pinned (pin_written_warm_ups), normalized, as the realizability
+// check reads it.
+tref pinned_main(const std::string& spec) {
+	tau_spec<node_t> sp;
+	REQUIRE(sp.parse(spec));
+	sp.keep_warm_ups();
+	auto built = sp.get();
+	REQUIRE(built.has_value());
+	auto nso_rr = get_nso_rr<node_t>(built.value());
+	REQUIRE(nso_rr.has_value());
+	auto nf = api<node_t>::normalize_formula(nso_rr.value().main->get());
+	REQUIRE(nf.has_value());
+	return nf.value();
+}
+
+// The type of each stream the atoms of @p s read, by name.
+std::map<std::string, size_t> stream_types(const ltl_aba_solution<node_t>& s) {
+	std::map<std::string, size_t> types;
+	for (const auto& [atom, _] : s.atoms)
+		for (tref v : tree<node_t>::get(atom).select_top(
+			is_child<node_t, tree<node_t>::io_var>))
+				types[get_var_name<node_t>(v)] = find_ba_type<node_t>(v);
+	return types;
+}
+
+// The verdict of the data game over formula regions on @p s: the game over
+// codes is left undecided, so the formulas decide. With @p strategy, the
+// caller asks for the strategy too.
+//
+// The table of the game over codes has one node. The environment of this
+// test sets that (tests/unit/CMakeLists.txt), under each name the hook has
+// had, so that no name of its variable is written here: a branch that
+// renames the variable still compiles this file. The game over codes alone
+// must then be undecided, which a hook no longer read would fail.
+std::optional<data_game_verdict> on_formula_regions(
+	const ltl_aba_solution<node_t>& s,
+	std::shared_ptr<data_game_strategy<node_t>>* strategy = nullptr)
+{
+	auto codes = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+		s.input_props, s.output_props, false);
+	REQUIRE(codes.has_value());
+	REQUIRE(codes.value() == data_game_verdict::undecided);
+	auto v = solve_data_game<node_t>(s.game_skeleton, s.atoms,
+		s.input_props, s.output_props, true, strategy);
+	REQUIRE(v.has_value());
+	if (v.value() == data_game_verdict::undecided) return std::nullopt;
+	return v.value();
+}
+
+std::optional<data_game_verdict> on_formula_regions(const std::string& spec) {
+	return on_formula_regions(solution_of(spec_main(spec)));
+}
+
+// The until of the cases below, over bv[1] and bv[2], and the same or
+// i1 = 0 infinitely often.
+const std::string until_spec = "G((o3[t]:bv[1] = 0) U "
+	"(o2[t]:bv[2] < i1[t]:bv[2])).";
+const std::string until_or_spec = "G((o3[t]:bv[1] = 0) U "
+	"(o2[t]:bv[2] < i1[t]:bv[2])) || G(F(i1[t]:bv[2] = {0}:bv[2])).";
+
+} // namespace
+
+TEST_SUITE("data game: closed regions over one owner") {
+
+	// The normalizer leaves `ex b (b < i1)` standing. The streams are of
+	// bv[1] and bv[2], two types of bv, which decides closed formulas over
+	// both at once. The environment keeps i1 at 0, so o2 < i1 never holds
+	// and the until fails.
+	TEST_CASE("two bv widths: an unrealizable game is decided"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto v = on_formula_regions(until_spec);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::unrealizable);
+	}
+
+	// The same until, or i1 = 0 infinitely often. With o2 = 0 and o3 = 0
+	// at every step, either i1 is 0 infinitely often, or from some step on
+	// it is never 0 and o2 < i1 holds at every step.
+	TEST_CASE("two bv widths: a realizable game is decided"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto v = on_formula_regions(until_or_spec);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::realizable);
+	}
+
+	// Every stream the specification writes is of bv[2]. Its second clause
+	// reads i1 two steps back and holds for every bv[2] value, so
+	// normalization folds it away, and pin_written_warm_ups keeps its
+	// warm-up in Tau's marker o__warmup, a stream of the Boolean carrier
+	// type bv[1]. The marker is what makes the atoms read two types of bv;
+	// the game is the unrealizable until of the first case.
+	TEST_CASE("a lookback that folds away leaves the marker, and the game "
+		"is decided" * doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(pinned_main("G((o3[t]:bv[2] = 0) U "
+			"(o2[t]:bv[2] < i1[t]:bv[2])) && "
+			"G(i1[t-2]:bv[2] <= {3}:bv[2])."));
+		const auto types = stream_types(s);
+		const auto marker = std::ranges::find_if(types, [](const auto& p) {
+			return p.first.starts_with("o__warmup"); });
+		REQUIRE(marker != types.end());
+		REQUIRE(types.contains("i1"));
+		CHECK(marker->second != types.at("i1"));
+		// bv says that it decides a formula over several of its types
+		CHECK(pack_type_decides_closed_across_types<node_t>(types.at("i1")));
+		CHECK(closed_decision_type<node_t>(s.atoms).has_value());
+		auto v = on_formula_regions(s);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::unrealizable);
+	}
+
+	// The until of the first case with o3 of sbf: no one owner holds the
+	// types of the streams, so no owner is asked the closed regions. If
+	// anything decides the game, it is unrealizable.
+	TEST_CASE("streams of two owners take no closed regions"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main("G((o3[t]:sbf = 0) U "
+			"(o2[t]:bv[2] < i1[t]:bv[2]))."));
+		const auto types = stream_types(s);
+		REQUIRE(types.contains("o3"));
+		REQUIRE(types.contains("i1"));
+		CHECK(pack_owner_index<node_t>(types.at("o3"))
+			!= pack_owner_index<node_t>(types.at("i1")));
+		CHECK_FALSE(closed_decision_type<node_t>(s.atoms).has_value());
+		auto v = on_formula_regions(s);
+		if (v.has_value())
+			CHECK(v.value() == data_game_verdict::unrealizable);
+	}
+
+	// The closed regions take their own time budget, which must not
+	// outlive one the caller set: with the caller's already passed, they
+	// are not asked, and the game stays undecided.
+	TEST_CASE("the closed regions end within a budget the caller set"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(until_or_spec));
+		time_budget_handled caller(std::chrono::nanoseconds(1));
+		CHECK_FALSE(on_formula_regions(s).has_value());
+	}
+
+	// A region that keeps quantifiers is no move to play. A caller that
+	// needs the strategy, as the execution of a specification does, gets
+	// either one it can play or no verdict; asked for the verdict alone,
+	// even where won games keep their strategies, the game is decided.
+	TEST_CASE("a won game on closed regions gives a strategy or is not won "
+		"for a caller that needs one" * doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(until_or_spec));
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto v = on_formula_regions(s, &strategy);
+		CHECK((v.has_value() ? *v == data_game_verdict::realizable
+			&& strategy != nullptr : strategy == nullptr));
+		data_game_reuse_scope<node_t> scope;
+		auto w = on_formula_regions(s);
+		REQUIRE(w.has_value());
+		CHECK(w.value() == data_game_verdict::realizable);
+	}
+}
