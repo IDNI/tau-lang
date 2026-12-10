@@ -288,6 +288,25 @@ inline void hide_step_pause(const report& rep) {
 				nodes[i].printed = true;
 }
 
+/// @brief Keep the UNKNOWN lines of an attempt out of the prints of @p rep,
+/// once another route has decided what the attempt left open.
+///
+/// An undecided answer closes with a line that says UNKNOWN. When a later
+/// route decides the question, the attempt's report joins the answer as a
+/// rejected candidate, its errors demoted to warnings
+/// (append_rejected_candidate), and a print would show its UNKNOWN line
+/// beside the verdict, as a second answer that contradicts it. The line
+/// stays in the report, where a reprint shows it; the attempt's other
+/// lines still print.
+/// @param rep The report of the attempt.
+inline void hide_superseded_unknowns(const report& rep) {
+	const auto& nodes = rep.nodes();
+	for (size_t i = 0; i < nodes.size(); ++i)
+		if ((diag::is_error(nodes[i].tag) || diag::is_warning(nodes[i].tag))
+			&& rep.str(nodes[i].key).starts_with("UNKNOWN"))
+				nodes[i].printed = true;
+}
+
 /// @brief Collapses newlines and caps the length of value text quoted in a
 /// diagnostic message, so a whole spec pasted as an input value does not
 /// flood the report.
