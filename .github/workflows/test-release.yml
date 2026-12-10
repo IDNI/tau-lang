@@ -352,6 +352,7 @@ jobs:
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
             --build-arg TAU_BAS=${{ env.PACK }} \
+            --build-arg TAU_PYTHON_EXTRA=3.15 \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-deps \
             --cache-from type=gha,scope=tau-base
@@ -831,6 +832,7 @@ jobs:
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --build-arg TAU_BUILD_CODEGEN_TESTS=${{ env.TAU_BUILD_CODEGEN_TESTS }} \
+            --build-arg TAU_PYTHON_EXTRA=3.15 \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-linux-arm64-deps
         env:
@@ -1017,6 +1019,12 @@ jobs:
           ./dev preset ${{ inputs.build_type || 'release' }}-all run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DTAU_REQUIRE_LTLSYNT=ON ${{ matrix.options }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The suite above ran the binding under Python 3.14. The same tree runs
+      # its tests again under 3.15, rebuilding only the module.
+      - name: Run the binding tests under Python 3.15
+        if: matrix.shard == 'integration'
+        run: scripts/ci/binding-python-pass.sh ${{ inputs.build_type || 'release' }}-all 3.15
 
       - name: Show the ccache statistics
         if: always()
@@ -1228,6 +1236,12 @@ jobs:
           ./dev preset ${{ inputs.build_type || 'release' }}-all run -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DTAU_REQUIRE_LTLSYNT=ON ${{ matrix.options }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The suite above ran the binding under Python 3.14. The same tree runs
+      # its tests again under 3.15, rebuilding only the module.
+      - name: Run the binding tests under Python 3.15
+        if: matrix.shard == 'integration'
+        run: scripts/ci/binding-python-pass.sh ${{ inputs.build_type || 'release' }}-all 3.15
 
       - name: Show the ccache statistics
         if: always()
@@ -1473,6 +1487,11 @@ jobs:
             "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
+      # The suite above ran the binding under Python 3.14. The same tree runs
+      # its tests again under 3.15, rebuilding only the module.
+      - name: Run the binding tests under Python 3.15
+        run: scripts/ci/binding-python-pass.sh "$PRESET" 3.15
+
       - name: Show the ccache statistics
         if: always()
         run: ccache --show-stats
@@ -1716,6 +1735,11 @@ jobs:
             -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded \
             "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG /OPT:REF /OPT:ICF" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      # The suite above ran the binding under Python 3.14. The same tree runs
+      # its tests again under 3.15, rebuilding only the module.
+      - name: Run the binding tests under Python 3.15
+        run: scripts/ci/binding-python-pass.sh "$PRESET" 3.15
 
       - name: Show the ccache statistics
         if: always()

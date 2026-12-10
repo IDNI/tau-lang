@@ -4275,8 +4275,8 @@ the running specification is kept when it stays satisfiable). If the result is n
 the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
 kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 
-Note that in the step after an update was successfully applied, the new specification starts
-running as if it was started at time step 0 shifted to the correct time step to match the overall
+When the safety interpreter plays an update, the new specification starts in the next step
+as if it was started at time step 0 shifted to the correct time step to match the overall
 history. This means, in particular, that streams with lookback `k` only become solvable once the
 specification has continued for at least `k` steps. For example, updating a specification in
 step `s` with `o1[t] = i1[t-1]` means that in the next step `o1[s+1]` is unspecified.
@@ -4295,6 +4295,11 @@ written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` f
 step 5 on both hold. A run whose
 strategy comes from the data game is revised differently: its game starts from the values
 already played, so its clauses hold from the revision step on (see the data game above).
+A safety run also sends an update to the data game if it introduces at least one output,
+every output it mentions is new, and it either reads a running input's past value or contains
+a time constraint. The game's strategy plays the retained clauses and the extension from the
+first revised step. If no revised candidate is accepted, the run continues with its previous
+specification.
 
 An update that no clause of a safety run plays, such as a disjunction whose disjunct the
 system must pick by the inputs or a temporal operator nested in another, is handed to the
