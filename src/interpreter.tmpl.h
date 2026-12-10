@@ -2085,19 +2085,17 @@ post_normalization:
 			print_chosen_constants<node>(i.constants_, constant_order);
 			return r.with_assert_check_value(std::move(i));
 		};
-		// ltl-compositional: the parts that share no output each play
-		// their own data-game strategy, when every part has one. So does
-		// a spec that reads more stream positions than a verdict decides
-		// whole (ltl_split_verdict_above): one game over all the parts
-		// grows exponentially with them, and the self-check of a verdict
-		// runs this same program.
-		if ((ltl_compositional_param
-			|| stream_positions<node>(spec) > ltl_split_verdict_above)
-			&& !witness_ltl_route
-			&& !counter_route && !disjunction_route)
-			if (trefs parts = ltl_output_groups<node>(spec);
-				!parts.empty())
-		{
+		// The parts of the specification that share no output
+		// (ltl_output_groups), each with its own data-game strategy: empty
+		// unless every part has one. The reports of the parts go to
+		// part_reports, and a part without a strategy to failed_part.
+		std::vector<report> part_reports;
+		tref failed_part = nullptr;
+		auto part_providers = [&]() {
+			std::vector<std::shared_ptr<data_game_step_provider<node>>>
+				providers;
+			trefs parts = ltl_output_groups<node>(spec);
+			if (parts.empty()) return providers;
 			// The data game plays a part with a game operator and an
 			// output; any other part joins such a part.
 			auto writes = [](tref part) {
@@ -2115,45 +2113,81 @@ post_normalization:
 					games.front() = tau::build_wff_and(games.front(),
 						part);
 			}
-			parts = games.size() > 1 ? games : trefs{};
-			std::vector<std::shared_ptr<data_game_step_provider<node>>>
-				providers;
-			std::vector<report> part_reports;
-			for (tref part : parts) {
+			if (games.size() < 2) return providers;
+			for (tref part : games) {
 				std::shared_ptr<data_game_strategy<node>> part_strategy;
 				bool part_unrealizable = false;
 				auto got = ltl_to_safety_formula_full<node>(part,
 					&part_strategy, false, &part_unrealizable);
-				if (!got.has_value() || !part_strategy) {
-					providers.clear();
-					part_reports.push_back(std::move(got).report());
-					report parts_rep;
-					for (report& rep : part_reports)
-						parts_rep.append(std::move(rep));
-					append_rejected_candidate(r, "a part of the "
-						"specification has no data-game strategy; it "
-						"runs as a whole", TAU_TO_STR(part),
-						std::move(parts_rep));
-					break;
-				}
+				const bool made = got.has_value() && part_strategy;
 				part_reports.push_back(std::move(got).report());
+				if (!made) {
+					failed_part = part;
+					providers.clear();
+					return providers;
+				}
 				providers.push_back(std::make_shared<
 					data_game_step_provider<node>>(
 						std::move(part_strategy), part));
 			}
-			if (!providers.empty()) {
-				LOG_DEBUG << "Each output group plays its own data-game "
-					"strategy: " << LOG_VAL(parts);
+			return providers;
+		};
+		auto play_parts = [&](std::vector<std::shared_ptr<
+			data_game_step_provider<node>>> providers)
+		{
+			LOG_DEBUG << "Each output group plays its own data-game "
+				"strategy";
+			for (report& rep : part_reports) r.append(std::move(rep));
+			part_reports.clear();
+			return play_game(std::make_shared<
+				composite_step_provider<node>>(
+					std::move(providers)), std::nullopt);
+		};
+		// ltl-compositional: the parts that share no output each play
+		// their own data-game strategy, when every part has one. So does
+		// a spec that reads more stream positions than a verdict decides
+		// whole (ltl_split_verdict_above): one game over all the parts
+		// grows exponentially with them. Below that the whole spec plays
+		// first, and the parts play when it gives no strategy (below):
+		// the route of the verdict (decide_ltl_aba_realizable), so the
+		// self-check of a verdict runs this same program.
+		const bool parts_first = ltl_compositional_param
+			|| stream_positions<node>(spec) > ltl_split_verdict_above;
+		const bool may_split = !witness_ltl_route && !counter_route
+			&& !disjunction_route;
+		if (parts_first && may_split) {
+			if (auto providers = part_providers(); !providers.empty())
+				return play_parts(std::move(providers));
+			if (failed_part) {
+				report parts_rep;
 				for (report& rep : part_reports)
-					r.append(std::move(rep));
-				return play_game(std::make_shared<
-					composite_step_provider<node>>(
-						std::move(providers)), std::nullopt);
+					parts_rep.append(std::move(rep));
+				append_rejected_candidate(r, "a part of the "
+					"specification has no data-game strategy; it "
+					"runs as a whole", TAU_TO_STR(failed_part),
+					std::move(parts_rep));
 			}
+			part_reports.clear();
 		}
 		auto full = by_game ? std::move(*by_game)
 			: ltl_to_safety_formula_full<node>(spec, &data_strategy,
 				counter_route || disjunction_route, &unrealizable);
+		// The whole spec gives no strategy: the parts are tried second, as
+		// the verdict tries them, and play when each gives one. The whole
+		// is then a rejected candidate; otherwise its answer stands, and
+		// the reports of the parts are dropped.
+		if (!parts_first && may_split
+			&& (!full.has_value()
+				|| (!data_strategy && !std::get<0>(full.value()))))
+		{
+			if (auto providers = part_providers(); !providers.empty()) {
+				append_rejected_candidate(r, "the specification as one "
+					"game has no strategy; its parts each play their "
+					"own", TAU_TO_STR(spec), std::move(full).report());
+				return play_parts(std::move(providers));
+			}
+			part_reports.clear();
+		}
 		if (!full.has_value()) {
 			// No strategy refutes the spec only when it was shown
 			// unrealizable on the way. Any other failure (a give-up, a
