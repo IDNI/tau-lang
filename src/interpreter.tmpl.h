@@ -4913,10 +4913,16 @@ result<typename interpreter<node>::update_plan>
 		return r;
 	}
 	// An update that only adds outputs and reads a running input before
-	// its step, or names a time constraint, is played by the data game,
-	// which starts from the values the run played. The safety plan would
-	// start every part at the deepest lookback, and so leave even a kept
-	// part that reads only the current step unplayed at the first step.
+	// its step is played by the data game, which starts from the values
+	// the run played. The safety plan would start every part at the
+	// deepest lookback, and so leave even a kept part that reads only the
+	// current step unplayed at the first step. The game reads a time
+	// constraint at its own step, which counts the revision step as 0
+	// (data_game_step_provider::offset), so an update beside a time
+	// constraint, its own or a running part's, keeps the safety plan.
+	auto has_time_constraint = [](tref fm) {
+		return tau::get(fm).find_top(is<node, tau::constraint>) != nullptr;
+	};
 	auto extends_from_history = [&] {
 		bool new_output = false, past_input = false;
 		for (tref v : tau::get(update).select_top(
@@ -4931,8 +4937,8 @@ result<typename interpreter<node>::update_plan>
 				new_output = true;
 			}
 		}
-		return new_output && (past_input || tau::get(update).find_top(
-			is<node, tau::constraint>) != nullptr);
+		return new_output && past_input && !has_time_constraint(update)
+			&& !has_time_constraint(current_spec_fm());
 	};
 	if (time_point > 0 && extends_from_history()) {
 		LOG_DEBUG << "The update adds outputs that read the run before "
