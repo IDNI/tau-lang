@@ -1,5 +1,6 @@
 # EditorConfig — https://editorconfig.org
-# Matches the existing tau-ltl code style.
+# The indentation each kind of tracked file uses. A file matching several
+# sections takes the last one, so CMakeLists.txt comes after *.txt.
 
 root = true
 
@@ -13,13 +14,17 @@ trim_trailing_whitespace = true
 indent_style = tab
 tab_width = 8
 
-[*.{py,yml,yaml,json,md,txt,cmake}]
+[*.{py,yml,yaml,md,txt}]
 indent_style = space
 indent_size = 4
 
+[*.{cmake,json}]
+indent_style = tab
+indent_size = tab
+
 [CMakeLists.txt]
-indent_style = space
-indent_size = 4
+indent_style = tab
+indent_size = tab
 
 [Makefile]
 indent_style = tab

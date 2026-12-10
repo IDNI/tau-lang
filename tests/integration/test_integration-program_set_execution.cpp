@@ -4,6 +4,9 @@
 // specification is played, its hidden prediction and selector outputs
 // solved and never printed. One input i1, one visible output o1, type sbf.
 
+#include <algorithm>
+#include <functional>
+
 #include "test_integration-interpreter_helper.h"
 
 namespace {
@@ -18,9 +21,11 @@ tref term_or_fail(const char* src) {
 }
 
 // The sbf constant a printed value denotes, so that values compare by value
-// and not by the spelling the printer chose.
+// and not by the spelling the printer chose. A value printed with its braces
+// and type is read as it is.
 std::string sbf_value(const std::string& v) {
-	tref bf = tau::get("{" + v + "}:sbf", parse_bf()).value_or(nullptr);
+	const std::string src = v.starts_with("{") ? v : "{" + v + "}:sbf";
+	tref bf = tau::get(src, parse_bf()).value_or(nullptr);
 	REQUIRE( bf );
 	return tau::get(bf).to_str();
 }
@@ -99,32 +104,62 @@ TEST_SUITE("program_set execution") {
 		CHECK( std::ranges::count(*out, sbf_value("1")) >= 1 );
 	}
 
-	// S3: every realizable case runs; the active obligations hold on a
-	// fixed input.
+	// S3: every realizable case runs on a fixed input. Where a plain operand
+	// obliges the four values written, they hold the obligation; a
+	// complement and an eventuality oblige no finite prefix of one fixed
+	// input, so those cases are checked to run and to write.
 	PS_CASE("S3 the realizable cases run") {
-		const char* cases[] = {
-			"{ always o1[t]:sbf = i1[t]:sbf }:tau'",
-			"{ always (i1[t]:sbf = 1 || [t > 0]) }:tau'",
-			"{ always ((i1[t]:sbf != 0 && i1[t]:sbf != 1) -> o1[t]:sbf != i1[t]:sbf) }:tau'"
-			" & { always ((i1[t]:sbf != 0 && i1[t]:sbf != 1) -> o1[t]:sbf != i1[t]:sbf') }:tau'",
-			"{ sometimes o1[t]:sbf = 1 }:tau & { always sometimes o1[t]:sbf = 1 }:tau'",
-			"{ always (i1[t]:sbf != 0 -> sometimes o1[t]:sbf = 1) }:tau"
-			" & { sometimes o1[t]:sbf = 1 }:tau'",
-			"{ always o1[t]:sbf = o1[t-1]:sbf }:tau",
-			"{ always (o1[t]:sbf = 1 || [t > 0]) }:tau"
-			" & { always o1[t]:sbf = o1[t-1]:sbf }:tau'",
-			"{ always o1[t]:sbf = i1[t-2]:sbf }:tau",
-			"{ (always o1[t]:sbf = o1[t-1]:sbf)"
-			" && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau",
+		const strings in = { "1", "0", "1", "0", "0", "1" };
+		const std::string one = sbf_value("1");
+		using obligation = std::function<bool(const strings&)>;
+		const obligation none;
+		const obligation all_equal = [](const strings& o) {
+			return std::adjacent_find(o.begin(), o.end(),
+				std::not_equal_to<>()) == o.end();
 		};
-		strings in = { "1", "0", "1", "0", "0", "1" };
-		for (const char* c : cases) {
-			CAPTURE( c );
+		const std::vector<std::pair<const char*, obligation>> cases = {
+			{ "{ always o1[t]:sbf = i1[t]:sbf }:tau'", none },
+			// a term that names no o1 writes nothing to it
+			{ "{ always (i1[t]:sbf = 1 || [t > 0]) }:tau'",
+				[](const strings& o) { return o.empty(); } },
+			{ "{ always ((i1[t]:sbf != 0 && i1[t]:sbf != 1) -> o1[t]:sbf != i1[t]:sbf) }:tau'"
+			  " & { always ((i1[t]:sbf != 0 && i1[t]:sbf != 1) -> o1[t]:sbf != i1[t]:sbf') }:tau'",
+				none },
+			{ "{ sometimes o1[t]:sbf = 1 }:tau & { always sometimes o1[t]:sbf = 1 }:tau'",
+				none },
+			{ "{ always (i1[t]:sbf != 0 -> sometimes o1[t]:sbf = 1) }:tau"
+			  " & { sometimes o1[t]:sbf = 1 }:tau'", none },
+			// o1 keeps its value
+			{ "{ always o1[t]:sbf = o1[t-1]:sbf }:tau", all_equal },
+			// o1 is 1 at step 0
+			{ "{ always (o1[t]:sbf = 1 || [t > 0]) }:tau"
+			  " & { always o1[t]:sbf = o1[t-1]:sbf }:tau'",
+				[&](const strings& o) {
+					return !o.empty() && o[0] == one; } },
+			// o1 repeats i1 two steps later
+			{ "{ always o1[t]:sbf = i1[t-2]:sbf }:tau",
+				[&](const strings& o) {
+					return o.size() == 4
+						&& o[2] == sbf_value(in[0])
+						&& o[3] == sbf_value(in[1]); } },
+			// i1 is 1 at step 0, so o1 is 1 then and keeps it
+			{ "{ (always o1[t]:sbf = o1[t-1]:sbf)"
+			  " && (always (i1[t]:sbf = 1 -> o1[t]:sbf = 1)) }:tau",
+				[&](const strings& o) {
+					return std::ranges::all_of(o,
+						[&](const std::string& v) {
+							return v == one; }); } },
+		};
+		for (const auto& [c, holds] : cases) {
+			const std::string term = c;
+			CAPTURE( term );
 			auto out = run_term(c, in, 4);
 			CHECK( out.has_value() );
-			// a term that names no o1 writes nothing to it
-			if (out && std::string(c).find("o1") != std::string::npos)
+			if (!out) continue;
+			CAPTURE( *out );
+			if (term.find("o1") != std::string::npos)
 				CHECK( out->size() == 4 );
+			if (holds) CHECK( holds(*out) );
 		}
 	}
 
@@ -159,7 +194,8 @@ TEST_SUITE("program_set execution") {
 			REQUIRE( o );
 			fed.push_back(tau::get(in).to_str());
 			got.push_back(tau::get(o).to_str());
-			if (tau::get(o).to_str() != tau::get(in).to_str()) broken = true;
+			if (sbf_value(tau::get(o).to_str())
+				!= sbf_value(tau::get(in).to_str())) broken = true;
 			// the hidden outputs are kept out of the step's map
 			predicted = value_of(ip.memory, "w_ps0_d_i1", k);
 			REQUIRE( predicted );

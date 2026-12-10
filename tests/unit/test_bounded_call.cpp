@@ -3,9 +3,14 @@
 #include "test_init.h"
 #include "bounded_call.h"
 
+#include <cerrno>
 #include <cstdlib>
 #include <sstream>
 #include <thread>
+#ifdef __linux__
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#endif
 
 using namespace idni::tau_lang;
 
@@ -71,6 +76,32 @@ TEST_SUITE("bounded_call") {
 
 #ifdef TAU_HAS_BOUNDED_CALL
 	TEST_CASE("the child does not outlive its parent") {
+#ifdef __linux__
+		// An orphan is handed to the nearest subreaper, else to process 1.
+		// Where process 1 never waits for its children (a container started
+		// without an init), the killed child stays a zombie, and kill(pid, 0)
+		// still succeeds on a zombie: the check below then failed although
+		// the child was dead. So this process adopts the orphan and reaps it.
+		// The setting found is put back when the case ends, also when a
+		// REQUIRE below ends it early.
+		struct adopt_orphans {
+			int before = 0;
+			bool on = false;
+			adopt_orphans() {
+				on = ::prctl(PR_GET_CHILD_SUBREAPER, &before) == 0
+					&& ::prctl(PR_SET_CHILD_SUBREAPER, 1) == 0;
+			}
+			~adopt_orphans() {
+				// a setting that cannot be put back would change every
+				// later case of this process: stop here rather than go on
+				if (on && ::prctl(PR_SET_CHILD_SUBREAPER, before) != 0)
+					std::abort();
+			}
+		} adopt;
+		// Where the kernel or a sandbox refuses the setting (before
+		// Linux 3.4, or EPERM), the case goes on as it did before: it
+		// then sees a child that process 1 reaps.
+#endif
 		int p[2];
 		REQUIRE( ::pipe(p) == 0 );
 		const pid_t helper = ::fork();
@@ -91,12 +122,25 @@ TEST_SUITE("bounded_call") {
 		::waitpid(helper, nullptr, 0);
 		bool gone = false;
 		for (int i = 0; i < 50 && !gone; ++i) {
-			gone = ::kill(child, 0) != 0;
+			// ESRCH alone means the child is gone: a probe refused with
+			// EPERM (a sandbox) is a child that still runs
+			gone = ::kill(child, 0) != 0 && errno == ESRCH;
+#ifdef __linux__
+			gone = gone || (adopt.on
+				&& ::waitpid(child, nullptr, WNOHANG) == child);
+#endif
 			if (!gone) std::this_thread::sleep_for(
 				std::chrono::milliseconds(100));
 		}
 		CHECK( gone );
-		if (!gone) ::kill(child, SIGKILL);
+		if (!gone) {
+			::kill(child, SIGKILL);
+#ifdef __linux__
+			// adopted above: do not leave a zombie
+			if (adopt.on)
+				while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR);
+#endif
+		}
 		::close(p[0]); ::close(p[1]);
 	}
 #endif

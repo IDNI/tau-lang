@@ -159,7 +159,8 @@ trefs ltl_output_groups(tref fm) {
 			if (body_max_lookback<node>(b) < start) {
 				if (tref a = lookback_anchor<node>(b, start))
 					b = tau::build_wff_and(b, a);
-				else if (reads_step(b)) return {};
+				else if (tau::get(b).find_top(is<node, tau::constraint>))
+					return {};
 			}
 			part.push_back(tau::build_wff_always(b));
 		}

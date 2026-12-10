@@ -2,7 +2,8 @@
 #
 # See demos/README.md for how to run this script.
 ## Run without OPENAI_API_KEY, ANTHROPIC_API_KEY and TAU_NLANG_API_KEY to see
-## the keyless answers; with a key, the oracle calls its provider's service.
+## what the structure decides alone; with a key, the oracle calls its
+## provider's service.
 
 # An nlang element is a phrase. The Boolean operations compose phrases and
 # need no oracle. nothing and everything are bottom and top:
@@ -12,23 +13,24 @@
 { mammals }:nlang'
 n { nothing }:nlang
 n { everything }:nlang
+
+# Deciding whether a phrase is empty, universal or equal to another takes the
+# oracle. Without a key such a question has no answer: it is UNKNOWN, and the
+# message says why. Normalizing a phrase asks whether it is empty, and an
+# equality of two distinct phrases asks the same:
+
 n { mammals }:nlang | { nothing }:nlang
-
-# Deciding whether two phrases denote the same set takes the oracle. Without a
-# key every such question gets the conservative answer: not empty, not
-# universal, not equivalent. A warning, printed once, says so (it appears at
-# the first nlang element above). The equality of two distinct phrases
-# therefore fails here, whatever a model would say:
-
 sat { mammals }:nlang = { birds }:nlang
 
 # The same phrase is equal to itself, and a phrase meets its own complement in
-# bottom, on the structure of the phrases alone:
+# bottom, on the structure of the phrases alone (the questions the oracle
+# could not answer on the way are reported, and the structure decides):
 
 sat { mammals }:nlang = { mammals }:nlang
 sat { mammals }:nlang & { mammals }:nlang' = { nothing }:nlang
 
-# solve answers with a phrase:
+# solve answers with a phrase once the oracle has said the phrase is not
+# empty; without a key that question, too, is UNKNOWN:
 
 solve x:nlang = { mammals }:nlang
 
@@ -65,8 +67,7 @@ get nlang-max-tokens
 disable nlang-fallback
 enable nlang-fallback
 
-# A verdict about phrases that are not structurally equal is reliable only with
-# a key: put it in TAU_NLANG_API_KEY, or in the key of the provider, before
-# starting tau.
+# A verdict about phrases that are not structurally equal needs a key: put it
+# in TAU_NLANG_API_KEY, or in the key of the provider, before starting tau.
 
 quit
