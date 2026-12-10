@@ -52,6 +52,23 @@ add_repl_test(functional_quantifiers-mixed_qelim_ex_fex
 add_repl_test(functional_quantifiers-mixed_qelim_ex_fall
 	"qelim ex y ((fall y (x | y)) & y) = 0" ": T")
 
+# Bitvector arithmetic under fex: x = 3 is a witness, since adding x to every
+# 2-bit y gives every 2-bit value, whose join is 3. Predicate blasting
+# (preprocessing) answered F: it took x + y out of the binder, where y is
+# free. Neither setting may answer F. Until fex over arithmetic is decided,
+# both answer UNKNOWN.
+foreach(_pre false true)
+	add_repl_test(functional_quantifiers-bv_sum_under_fex-preprocessing_${_pre}
+		"valid ex x:bv[2] ((fex y:bv[2] (x + y)) = x)" "UNKNOWN|%[0-9]+: T"
+		FLAGS -c false --preprocessing ${_pre} --bv-widening false NO_TRACE
+		FAIL_REGEX "%[0-9]+: F" REQUIRES bv)
+endforeach()
+# x + 1 reads no bound variable, and blasting it answered F as well.
+add_repl_test(functional_quantifiers-bv_sum_beside_bound_variable
+	"valid all x:bv[2] ((fex y:bv[2] (y & (x + 1))) = x + 1)" "UNKNOWN|%[0-9]+: T"
+	FLAGS -c false --preprocessing true --bv-widening false NO_TRACE
+	FAIL_REGEX "%[0-9]+: F" REQUIRES bv)
+
 # false validity controls
 add_repl_test(functional_quantifiers-invalid_fex
 	"valid (fex x (x & y)) = 0" ": F")
