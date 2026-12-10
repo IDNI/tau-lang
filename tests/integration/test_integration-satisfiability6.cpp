@@ -1237,6 +1237,64 @@ TEST_SUITE("satisfiability argument guards and limits") {
 			code::invalid_argument) );
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
+	// A run that starts near the last time point Tau represents, 2147483647:
+	// the flag of the sometimes part is up until the step after the counter,
+	// 0 at the start, reaches 31. The search for the step that forces it
+	// down probes steps ahead of the last one it tried; it finds the step at
+	// the last time point, and when the counter needs a later one it says
+	// which time point that is, as trying each step in turn does, where the
+	// sum of a probe would wrap around to a negative time point. Each case
+	// runs under a time limit of two minutes, which it ends well within.
+	static tref counter_from(const std::string& start) {
+		return spec_or_fail(("(always o1[t]:bv[5] = o1[t-1]:bv[5] "
+			"+ {1}:bv[5]) && (sometimes o1[t]:bv[5] = {31}:bv[5]) "
+			"&& o1[" + start + "]:bv[5] = {0}:bv[5].").c_str());
+	}
+	static std::string why(const result<bool>& res) {
+		std::string out;
+		for (size_t i = 0; i < res.report().nodes().size(); ++i)
+			if (auto m = res.report().format_message(i); !m.empty())
+				out += m + "\n";
+		if (res.has_value()) out += "verdict " + std::to_string(res.value());
+		return out;
+	}
+	// is_tau_formula_sat from @p start, or "time limit reached"
+	static std::string sat_from(const std::string& start) {
+		const size_t saved = time_limit_param;
+		time_limit_param = 120;
+		std::string out;
+		{
+			limits_scope command;
+			try {
+				out = why(is_tau_formula_sat<node_t>(
+					counter_from(start), std::stoi(start), false));
+			} catch (const limit_reached&) {
+				out = "time limit reached";
+			}
+		}
+		time_limit_param = saved;
+		return out;
+	}
+
+	TEST_CASE("the flag search finds the step at the last time point") {
+		// 31 reached at 2147483646, the flag down at 2147483647
+		const std::string out = sat_from("2147483615");
+		INFO( out );
+		CHECK( out.ends_with("verdict 1") );
+		CHECK( out.find("needs time point") == std::string::npos );
+	}
+
+	TEST_CASE("the flag search needs a time point past the last one") {
+		// 31 reached at 2147483658, past the last time point
+		const std::string out = sat_from("2147483627");
+		INFO( out );
+		CHECK( out.find("the search needs time point 2147483648, past "
+			"2147483647") != std::string::npos );
+		CHECK( out.find("verdict") == std::string::npos );
+	}
+#endif
+
 	TEST_CASE("implication between CTL* formulas is not decided") {
 		tref ctl = spec_or_fail("A (always o5[t]:tau = 0).");
 		REQUIRE( ctl != nullptr );
@@ -1360,6 +1418,41 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
 			initials, 2);
 		CHECK( rejected_with(res, code::solver_error) );
+	}
+
+	// Every phi iterate of an always part that reads 501 steps back is the
+	// same formula over two stream positions: the search sees that tree
+	// again at its first step and ends where the fixpoint test is first
+	// made, with the step count of the unrolling.
+	TEST_CASE("find_fixpoint_phi: a long lookback keeps an iterate of the state") {
+		tref fm = spec_always_body("always o1[t] = o1[t-501].");
+		trefs io_vars = io_vars_of(fm);
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
+			initials, 501);
+		REQUIRE( res.has_value() );
+		CHECK( res.value().second == 500 );
+		std::set<int_t> time_points;
+		for (tref v : io_vars_of(res.value().first))
+			time_points.insert(get_io_time_point<node_t>(v));
+		CHECK( time_points == std::set<int_t>{ 0, 501 } );
+	}
+
+	// o3 stays 0, so o2 must be 0 one step earlier and o1 two steps
+	// earlier: the iterates strengthen twice before the fixpoint.
+	TEST_CASE("find_fixpoint_phi: the iterates strengthen until the fixpoint") {
+		tref fm = spec_always_body("always (o2[t] = o1[t-1] && "
+			"o3[t] = o2[t-1] && o3[t] = 0).");
+		trefs io_vars = io_vars_of(fm);
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
+			initials, 1);
+		REQUIRE( res.has_value() );
+		CHECK( res.value().second == 2 );
+		tref zero = spec_always_body("always (o1[1] = 0 && o2[1] = 0).");
+		auto implied = is_nso_impl<node_t>(res.value().first, zero);
+		REQUIRE( implied.has_value() );
+		CHECK( implied.value() );
 	}
 
 	TEST_CASE("print_fixpoint_info writes to stderr in debug output mode") {
