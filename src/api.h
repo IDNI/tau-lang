@@ -350,7 +350,7 @@ struct api {
 	static void set_max_cover_products(size_t n);
 	/** @brief Set the largest region of fresh values, in tree nodes, the
 	 * solver keeps across the steps of a run; past it values come from the
-	 * general solver. Default 2000, 0 = unlimited. */
+	 * general solver. Default 0 = unlimited. */
 	static void set_max_constant_size(size_t n);
 	/**
 	 * @brief Choose the omcat synthesis algorithm: `"A"`, `"B"`, `"D"` or
@@ -590,7 +590,7 @@ struct api {
 	/// (default 256, 0 = unlimited).
 	static size_t get_max_cover_products();
 	/// The effective fresh-value region cap, in tree nodes
-	/// (default 2000, 0 = unlimited).
+	/// (default 0 = unlimited).
 	static size_t get_max_constant_size();
 	/// The effective omcat synthesis algorithm (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
