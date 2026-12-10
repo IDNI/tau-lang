@@ -508,7 +508,7 @@ cmake step), not in a dedicated code.  A spec without a strategy is called UNREA
 only when `realizable` would answer F; when realizability is undecided the
 message says UNKNOWN and names the budget or the reason that stopped it.
 The global options, the budgets among them, are given before the verb
-(`tau --ltl-timeout 120 compile spec.tau`).  A spec `run` cannot execute is
+(`tau --time-limit 120 compile spec.tau`).  A spec `run` cannot execute is
 refused the same way.  An Algorithm-B verdict over the `qlt` type (see the
 synthesis algorithms below), whose strategy is over bookkeeping bits rather
 than the data, is not such a spec: `run` and `tau compile` solve it again by
@@ -1171,7 +1171,8 @@ first strategy that satisfies the formula is taken. When none does, ltlsynt
 has answered REALIZABLE without a strategy that shows it, and the command
 ends with an internal error, never with UNKNOWN. So does a check that cannot
 be made; a missing `ltlfilt`, `ltl2tgba` or `autfilt` is a configuration
-error. The report counts rejected strategies as
+error. A command that reaches its time or memory limit during the check
+answers that limit. The report counts rejected strategies as
 `ltlsynt_rejected_strategies`. The check is made once, when a strategy is
 built, never while a specification runs; it costs about 20 ms per strategy
 on small formulas. The counter-strategy that `ltl-witness` prints is not
@@ -1279,9 +1280,8 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    UNREALIZABLE or UNKNOWN answer of (4) and (5). When a quantifier stays
    and every stream is of one bitvector type, the game is played once more
    on formulas that keep their quantifiers, each region decided whole on
-   the bits of its values or by the solver, all of them within
-   `--ltl-closed-regions-timeout` (20 seconds, each question at most a
-   quarter of it); such a game gives a verdict but no strategy to `run`. The steps before step 0
+   the bits of its values or by the solver, within the limits of the
+   command; such a game gives a verdict but no strategy to `run`. The steps before step 0
    are played like any other step, their inputs by the environment and
    their outputs by the system. The game answers UNKNOWN only when a
    quantifier cannot be eliminated or decided, or a fixpoint reaches the
@@ -1424,14 +1424,13 @@ bare stream (`(o1 | {9}) = i1`), and a comparison with a named endpoint
 data subformula whose other comparisons the types decide: every type has to
 decide every proposition.
 
-**Synthesis timeout**: by default, `ltlsynt` gets 60 seconds to solve the
-propositional skeleton, and the data game tau solves after it gets 60 seconds
-more; a game that does not end in time answers UNKNOWN. The option
-`ltl-timeout` sets the limit, and `0` disables it. Give it as `--ltl-timeout 120`, as `set ltl-timeout 120` in the
-REPL, or as the environment variable `TAU_LTL_TIMEOUT`:
+**Time and memory of synthesis**: `ltlsynt` and the data game run until they
+end, unless the command has a limit (see
+[Time and memory limits](#time-and-memory-limits)). A command that reaches
+its limit answers which limit it reached, never UNKNOWN:
 
 ```bash
-TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
+tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 ```
 
 **LTL synthesis options.** Each row is an option of the options repository
@@ -1439,23 +1438,18 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `ltl-timeout` | 60 | Wall-clock limit in seconds for each `ltlsynt` call and each data game (0 = no limit). At most 86400 (one day): a larger value is stored as 86400, without a message. |
 | `ltl-qe-max-vars` | 2 | Free-variable cap for the omcat (`qlt`) existential quantifier-elimination fast path (0 = off). Values above 2 enable a fast path that is not sound. Keep the default. |
 | `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
 | `ltl-hoa-max-states` | 4194304 (2^22) | No effect: a state count of an `ltlsynt` HOA above the length of its text is a garbled header, and no number decides whether a HOA is read. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
-| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check gives that limit's own error, except `ltl-timeout`: a check that does not finish within it checks nothing, and a warning says so beside the verdict. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (`ltl-data-game-max-nodes`, `ltl-data-fixpoint-rounds`, a time limit) leaves the verdict as it is, the check does not run, and a warning says what stopped it. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
+| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check gives that limit's own error. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, `ltl-data-fixpoint-rounds`, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
 | `ltl-window-max-paths` | 4096 | Strategy paths the multi-step window oracle examines per check (0 = unlimited). A hit cap gives UNKNOWN. |
-| `ltl-closed-regions-timeout` | 20 | Seconds the data game may spend on regions that keep their quantifiers, all their questions together, each question at most a quarter of it (0 = no such attempt). Past either bound that attempt is undecided. |
-| `ltl-data-game-max-nodes` | 8388608 (2^23) | Live nodes of the BDD a data game over codes builds (0 = unlimited). A full table leaves the game undecided; one that fills only while the strategy of a decided game is built leaves the verdict as it is. 2^23 nodes and their tables take about 1 GB. |
-| `ltl-data-game-max-memo` | 33554432 (2^25) | Operation memo entries of the same BDD (0 = unlimited). A memo that reaches the cap is emptied. This costs recomputation, never a verdict. |
 | `max-consistency-subsets` | 4096 | k-ary consistency subset checks per proposition group in LTL(ABA) synthesis (0 = unlimited). A fired cap keeps a REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN. |
 | `max-cover-products` | 256 | Literal products the ABA oracle's mixed-type coverage check may expand (0 = unlimited). Beyond it the syntactic verdict stands. |
-| `ltl-data-game-max-combinations` | 4096 | Value combinations the data game tabulates for one comparison its circuits do not encode (0 = unlimited). Past it the comparison has no code, and the game falls back to formula regions or is undecided. |
 | `ltl-max-observations` | 8 | Observation props whose impossible joint values the synthesis skeleton assumes away, at 3^n feasibility checks. Beyond it nothing is assumed, which leaves the environment moves no data produces. At most 30, and 0 means 30. |
 | `ltl-mealy-max-states` | 4096 | States of the Mealy view a data-game strategy is played through. Past it the moves are played directly (0 = no view). |
 | `ltl-mealy-max-edges` | 65536 | Edges of that Mealy view (0 = no view). |
@@ -1477,16 +1471,122 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
 | `compile-build-timeout` | 3600 | Seconds the cmake build of `tau compile` may take. Past it the build is stopped and the compile fails (0 = no timeout). On Linux and macOS the whole build is stopped. On Windows only the cmake process `tau compile` started is stopped, and the compilers it launched can run to their end. |
 
+### Time and memory limits
+
+Two options bound a command, and they are the only bounds a user sets on its
+time and memory:
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `time-limit` | 0 | Seconds a command may take (0 = no limit; at most 31622400, a year of 366 days). |
+| `memory-limit` | 0 | Megabytes a command may add to what tau holds when it starts, the programs it starts counted whole (0 = no limit; at most 1073741824). |
+
+A command that reaches a limit stops and answers `time limit reached` or
+`memory limit reached`, as an error, in place of its answer. A limit never
+makes it answer UNKNOWN, and it never ends tau: the session goes on, and the
+caches the interrupted command filled are emptied once, in the REPL after
+its answer is written and before the next line is read. A tau in which a
+command reached a limit ends without destroying the store it built, so that
+it ends as soon as its output is written. A failed allocation counts
+as reaching the memory limit, also with no limit set. The memory limit bounds
+what a command adds, not what tau holds: tau does not give back all the
+memory a command took, and a limit on the whole would refuse every later
+command. So over a session tau may come to hold more than the limit, each
+command adding at most the limit to it.
+
+A command is:
+
+- a REPL command. `get`, `set`, `help`, `version`, `enable`, `disable`,
+  `toggle`, `reset`, `clear` and `quit` are not bounded;
+- a step of `run`, the writing of its outputs, an update of the
+  specification it makes, and the setup before its first step. The time a
+  step waits for input does not count. A run whose step a limit stopped
+  midway does not go on: its state is that of the unfinished step, and the
+  API answers each later step of it with an error;
+- a call of the C++ API or of the bindings;
+- `tau gen` or `tau compile` of one spec.
+
+The time counts from the start of the command. A program the command starts
+(`ltlsynt`, `autfilt`, the cmake build of `tau compile`, a process that
+decides a bitvector question) gets what is left of it, and all the memory
+that program holds counts in what the command adds, measured every 50 ms.
+The programs it starts in turn, such as the compilers of the build, are not
+counted. tau checks the limits as the work goes, not by a limit of the
+operating system, and measures the memory of the process at most every
+20 ms:
+
+| Platform | Memory of tau | Memory of a program it starts |
+|----------|---------------|-------------------------------|
+| Linux | resident pages no file backs (`/proc/self/statm`) | the same; for a forked process of tau, the pages it wrote and does not share (`/proc/PID/smaps_rollup`) |
+| macOS | physical footprint (`task_info`) | physical footprint (`proc_pid_rusage`) |
+| Windows | private bytes (`GetProcessMemoryInfo`) | private bytes |
+| WebAssembly | bytes allocated on the heap (`mallinfo`) | no programs |
+
+On every platform the tables tau sizes itself, the BDDs and the tree store,
+are counted as they grow, and what a command adds is never less than what it
+adds to them. When a data game decides a verdict, its BDD over codes holds
+at most 8,388,608 nodes, and its codes tabulate at most 4096 value
+combinations for one comparison, as before; past either the game is played
+on formulas instead, a change of route that never ends the game. The
+strategy of a decided game is built after its verdict, on the same table:
+moves that do not fit it are read on the formulas, and when they do not fit
+there either the verdict stands without a strategy. Under a
+memory limit that leaves less room the table is smaller, and if the formulas
+then leave the game undecided the answer is `memory limit reached`. The game
+a program plays (`compile`) has no such bound: only the limits end it. Under
+either limit every bitvector question cvc5 decides runs in a process of its
+own, so that the limit can stop it, where tau can start one (not in
+WebAssembly, nor from the library or the bindings on Windows); a question
+with neither quantifiers nor products can take as long as any. cvc5 in tau's own process cannot be stopped: a question
+it decides there, and the model of a satisfiable one (solved again in tau's
+process once its own process has answered), are checked against the limits
+only when it answers.
+
+The time of a command counts from when tau starts to read it. The REPL reads
+a whole line, such as `set time-limit 1. solve ...`, before any of its
+commands runs, and each command counts a share of that reading in
+proportion to the length of its text: no command counts the reading of
+another's text, and a limit set on the line bounds the commands after it,
+their reading included. A command whose share alone reaches its time limit
+answers `time limit reached` without starting. The parser stops reading a
+line once that reading alone has taken the time limit in force when it
+started: the line answers `time limit reached`, and none of its commands
+runs. In a command, as a value of type `tau` a step of `run` reads or a
+text an API call parses, the parser stops reading at the command's limit,
+and the command answers that limit. Only the reading stops early: the
+parser's report of the error in a text it stopped reading, and the tree it
+builds of a text it read whole, are not stopped. The memory the reading
+takes is not counted: the memory of a command is what it adds once it is
+read.
+
+```bash
+tau --time-limit 60 --memory-limit 4096 -e "realizable G (F (o1[t] = i1[t]))."
+TAU_TIME_LIMIT=60 tau spec.tau
+```
+
+and in the REPL `set time-limit 60`, `set memory-limit 4096`.
+
+These options of earlier versions are gone, and a name of them is an unknown
+option: `ltl-timeout` (and its `-T`), `ltl-closed-regions-timeout`,
+`ltl-data-game-max-nodes`, `ltl-data-game-max-memo` and
+`ltl-data-game-max-combinations`. The two limits bound what they bounded.
+The defaults of `ltl-data-game-max-nodes` and
+`ltl-data-game-max-combinations` stay as the bounds of the route above, and
+that of `ltl-data-game-max-memo` as the size of a memo that is emptied when
+full.
+`bv-solve-timeout` and `compile-build-timeout` stay, each the bound of its own
+part of a command.
+
 ### Options and the environment
 
 Every limit, flag and algebra option of tau is an option of the options
 repository. An option has one name on every surface:
 
-- the command line: `--max-fixpoint-steps 1000`
-- the REPL: `set max-fixpoint-steps 1000`, `get max-fixpoint-steps`
-- the environment: `TAU_MAX_FIXPOINT_STEPS=1000`
-- the C++ API: `idni::options().set_text("max-fixpoint-steps", "1000")`
-- the bindings: `set_option("max-fixpoint-steps", "1000")` in Python and
+- the command line: `--max-enum-steps 1000`
+- the REPL: `set max-enum-steps 1000`, `get max-enum-steps`
+- the environment: `TAU_MAX_ENUM_STEPS=1000`
+- the C++ API: `idni::options().set_text("max-enum-steps", "1000")`
+- the bindings: `set_option("max-enum-steps", "1000")` in Python and
   JavaScript
 
 The variable of an option is `TAU_` plus the name in upper case, with `-` as
@@ -1534,15 +1634,13 @@ The limits of the engine:
 | `ba-decision-pins` | 4096 (0 = none) |
 | `cqe-max-clauses` | 0 (unlimited) |
 | `lgrs-max-vars` | 8 |
-| `max-fixpoint-steps` | 500 |
-| `max-flag-search-steps` | 500 |
 | `block-squeeze-cap` | 0 (unlimited) |
 | `max-simplify-rounds` | 0 (unlimited) |
 | `max-def-passes` | 0 (unlimited) |
 | `max-enum-steps` | 0 (unlimited) |
 | `max-probe-steps` | 10000 |
 | `max-rewrite-rounds` | 0 (unlimited) |
-| `max-constant-size` | 2000 |
+| `max-constant-size` | 0 (unlimited) |
 | `cache-bound` | 4096 (0 = unbounded) |
 | `bf-dependence-max-nodes` | 65536 |
 | `log-max-nodes` | 10000 |
@@ -2082,8 +2180,8 @@ is not empty: its always part has one start, step 1 (see the rules of the
 warm-up under [Satisfiability](#satisfiability)).
 Every complement of a constant over inputs adds one atom per input stream to
 the formula `ltlsynt` decides, and a union adds one, so the game grows with
-each of them: a union of eight complements of a copier already runs into
-`ltl-timeout` and answers `UNKNOWN`. The setting
+each of them: a union of eight complements of a copier already takes
+`ltlsynt` more than a minute. The setting
 `ba-complement trace` restores the previous reading of `'`, `|` and `^` as the
 negation, disjunction and exclusive or of the specifications.
 
@@ -4375,10 +4473,7 @@ Whereas the REPL specific options are:
 | -d, --debug        | debug mode (builds with `DEBUG`: devel and debug)      |
 
 and the limit options, which bound the engine's iterative searches. The
-table names each default. The two temporal-normalization caps
-(`--max-fixpoint-steps`, `--max-flag-search-steps`) ship at `500`
-because those searches have no termination guarantee — unlimited turns a
-non-converging spec from a loud give-up into a hang (pass `0` to opt in);
+table names each default;
 `0` means unlimited for every cap except where the table says otherwise
 (`--ba-decision-pins`, `--ltl-mealy-max-*` and `--compile-max-table-edges`
 read it as none, `--spec-size-warn` as off); and the two gc knobs keep their
@@ -4398,8 +4493,6 @@ over the variable:
 | -N, --ba-decision-pins        | decided tau-algebra rows whose key tree is kept alive across the step sweep (default 4096; 0 = none) |
 | -Q, --cqe-max-clauses         | cap the DNF clauses complete quantifier elimination may distribute one scope into (default 0; 0 = unlimited) |
 | -g, --lgrs-max-vars           | hand a pure-equality bitvector system with more distinct variables than this to the solver instead of squeezing it per width and computing a ground solution algebraically, whose Boole expansion is exponential in them (default 8; 0 = unlimited) |
-| -f, --max-fixpoint-steps      | cap temporal-normalization fixpoint steps; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
-| -F, --max-flag-search-steps   | cap the eventual-flag search past the flag boundary; a give-up reports an error, not a verdict (default 500; 0 = unlimited) |
 | -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 0; 0 = unlimited) |
 | -m, --max-simplify-rounds     | cap bitvector simplification rewrite rounds (default 0; 0 = unlimited) |
 | -P, --max-def-passes          | cap definition-expansion passes (default 0; 0 = unlimited)    |
@@ -4412,9 +4505,10 @@ over the variable:
 | -C, --tref-budget-soft        | percentage of `--tref-budget` at which a sweep is forced regardless of the gc growth trigger (default 75) |
 | -j, --max-consistency-subsets | cap k-ary consistency subset checks per atom group in LTL(ABA) synthesis (default 4096; 0 = unlimited) |
 | -n, --max-cover-products      | cap the ABA oracle's mixed-type coverage expansion (default 256; 0 = unlimited) |
-| -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 2000; 0 = unlimited) |
+| -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 0; 0 = unlimited) |
 | -A, --cache-bound             | bound the string-keyed synthesis caches, FIFO eviction (default 4096; 0 = unbounded) |
-| -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call and each data game (default 60; 0 = no watchdog; at most 86400) |
+|     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
+|     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
 | -k, --ltl-qe-max-vars         | free-variable cap of the omcat QE fast path; above 2 is not sound (default 2; 0 = off) |
 | -Y, --ltl-hoa-max-states      | no effect: a garbled state count of an ltlsynt HOA is one above the length of its text (default 4194304) |
@@ -4428,10 +4522,6 @@ over the variable:
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 |     --ltl-data-fixpoint-rounds | cap the rounds of one data fixpoint (a strategy checked against the data, a data game over formulas); the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
 | -O, --ltl-window-max-paths    | cap the strategy paths the multi-step window oracle examines per check (default 4096; 0 = unlimited) |
-|     --ltl-closed-regions-timeout | cap in seconds the data game's attempt on regions that keep their quantifiers, each question at most a quarter of it (default 20; 0 = no such attempt) |
-|     --ltl-data-game-max-nodes | cap the live nodes of the BDD of a data game over codes; a full table leaves the game undecided (default 8388608; 0 = unlimited) |
-|     --ltl-data-game-max-memo  | cap the operation memo entries of the BDD of a data game over codes; a full memo is emptied (default 33554432; 0 = unlimited) |
-|     --ltl-data-game-max-combinations | cap the value combinations the data game tabulates for one comparison its circuits do not encode (default 4096; 0 = unlimited) |
 |     --ltl-max-observations    | cap the observation props whose impossible joint values the synthesis skeleton assumes away (default 8; at most 30, 0 = 30) |
 |     --ltl-mealy-max-states    | most states of the Mealy view a data-game strategy is played through (default 4096; 0 = no view) |
 |     --ltl-mealy-max-edges     | most edges of the Mealy view a data-game strategy is played through (default 65536; 0 = no view) |
@@ -4753,7 +4843,7 @@ by default. The word is read in any case, and an empty text is `auto`.
 The other session options are counts. They take a number through
 `set <option> <n>`. A count above the largest the option holds is refused,
 never wrapped. `0` means unlimited, except where the entry below says
-otherwise: `spec-size-warn` and `ltl-closed-regions-timeout` read `0` as off,
+otherwise: `spec-size-warn` reads `0` as off,
 `ba-decision-pins` as none, `gc-min-size` as no floor, `ltl-qe-max-vars` as
 off, `ltl-max-observations` as 30 and `ltl-data-fixpoint-rounds` as 4096.
 `gc-growth-factor` takes a decimal,
@@ -4784,15 +4874,6 @@ given a ground solution algebraically (`find_solution`, or
 `find_minimal_solution` in minimum mode), whose Boole expansion is
 exponential in the variables. `var = constant` conjuncts are read off before
 the count. 8 by default.
-
-* `max-fixpoint-steps`: temporal-normalization fixpoint step cap. Default
-500. The search has no convergence guarantee, so unlimited (`0`) hangs on a
-non-converging spec instead of a loud give-up. A give-up is reported as an
-error ("gave up before reaching a result"), never as a `T`/`F` verdict.
-
-* `max-flag-search-steps`: cap on the eventual-flag search past the flag
-boundary. Default 500, for the same reason as `max-fixpoint-steps`. A give-up
-is an error too, not an unsatisfiable verdict.
 
 * `block-squeeze-cap`: operand-set size above which block squeezing
 declines. Unlimited by default.
@@ -4856,14 +4937,18 @@ oracle. 256 by default.
 * `max-constant-size`: largest region of fresh values, in tree nodes, that a
 run keeps across steps. Each value a run commits shrinks the region, which
 grows with it. Past the cap the run stops tracking it, and new values come
-from the general solver. 2000 by default, 0 = unlimited.
+from the general solver. 0 by default = unlimited.
 
 * `cache-bound`: bound on the string-keyed synthesis caches, with FIFO
 eviction. 4096 by default. 0 = unbounded.
 
-* `ltl-timeout`: wall-clock cap in seconds on each `ltlsynt` call and each
-data game. 60 by default. 0 disables the watchdog. At most 86400 (one day): a
-larger value is stored as 86400, without a message.
+* `time-limit`: seconds a command may take; past them it answers `time limit
+reached` (see [Time and memory limits](#time-and-memory-limits)). 0 by
+default, no limit.
+
+* `memory-limit`: megabytes a command may add to what tau holds, the
+programs it starts counted whole; past them it answers `memory limit reached`. 0 by default, no
+limit.
 
 * `ltl-qe-max-vars`: free-variable cap of the omcat quantifier-elimination
 fast path. 2 by default. Values above 2 enable a fast path that is not sound.
@@ -4891,9 +4976,7 @@ correct strategy produces ("the program of that verdict violates the
 specification when run"); a run that stops before its last step ("could not
 run step N: <reason>"); and a program the check cannot build ("could not be
 built: <reason>"). A time or memory limit met during the check is no finding:
-the answer is that limit's own error, except for `ltl-timeout`, which bounds
-the check as a whole: a check that does not finish within it checks nothing,
-and a warning says so beside the verdict.
+the answer is that limit's own error.
 The strategy of a data game is built after the game's verdict, so building it
 changes no verdict; when that strategy does not fit, the check does not run
 and a warning says what stopped it. 64 by default. 0 = no check.
@@ -4925,25 +5008,6 @@ fixpoint over formulas need not converge. On the cap the verdict is UNKNOWN.
 * `ltl-window-max-paths`: cap on the strategy paths the multi-step window
 oracle examines per check. 4096 by default. 0 = unlimited. A hit cap also
 answers UNKNOWN.
-
-* `ltl-closed-regions-timeout`: seconds the data game may spend on regions
-that keep their quantifiers, all their questions together, each question at
-most a quarter of it. 20 by default. 0 skips the attempt. Past either bound
-that attempt is undecided, and the other routes continue to decide.
-
-* `ltl-data-game-max-nodes`: cap on the live nodes of the BDD a data game
-over codes builds. 8388608 (2^23) by default. 0 = unlimited. A full table
-leaves the game undecided; one that fills only while the strategy of a
-decided game is built leaves the verdict as it is.
-
-* `ltl-data-game-max-memo`: cap on the operation memo entries of that BDD.
-33554432 (2^25) by default. 0 = unlimited. A memo that reaches the cap is
-emptied, which costs only recomputation.
-
-* `ltl-data-game-max-combinations`: cap on the value combinations the data
-game tabulates for one comparison its circuits do not encode. 4096 by
-default. 0 = unlimited. Past it the comparison has no code, and the game
-falls back to formula regions or is undecided.
 
 * `ltl-max-observations`: cap on the observation props whose impossible
 joint values the synthesis skeleton assumes away, at 3^n feasibility checks.
@@ -5604,8 +5668,8 @@ state, freeing every tree node no `htref` holds. Global switches such as
 `set_indenting`, `set_highlighting`, `set_colors`, `set_ltl_propositions` and
 `set_severity` mirror the command line options, and every runtime limit has a
 setter of the same name as its option (`set_block_max_splits`,
-`set_max_fixpoint_steps`, `set_ba_decision_pins`, ...) and a getter beside it
-(`get_max_fixpoint_steps()`, ...) that reads back the value in force, with a
+`set_max_enum_steps`, `set_ba_decision_pins`, ...) and a getter beside it
+(`get_max_enum_steps()`, ...) that reads back the value in force, with a
 cap read as 0 when unlimited. `tau_init()` declares every option. A program
 then reads the environment with `idni::options().load_env("TAU_")`. The `tau`
 executable, a compiled program and the bindings do this at start. `count_limits()` lists every numeric limit as a
@@ -5660,10 +5724,10 @@ print(o_stream.get_values())   # ['T', 'F', 'T']
 ```
 
 The module also carries the api's runtime budgets and engine switches under
-the same names (`tau.set_max_fixpoint_steps(1000)`, `tau.set_tref_budget(n)`,
-`tau.set_ltl_timeout_sec(120)`, `tau.set_preprocessing(False)`, ...), a
-getter for each budget (`tau.get_max_fixpoint_steps()`,
-`tau.get_ltl_timeout_sec()`, `tau.get_gc_growth_factor()`, ...) and every
+the same names (`tau.set_max_enum_steps(1000)`, `tau.set_tref_budget(n)`,
+`tau.set_time_limit(120)`, `tau.set_preprocessing(False)`, ...), a
+getter for each budget (`tau.get_max_enum_steps()`,
+`tau.get_time_limit()`, `tau.get_gc_growth_factor()`, ...) and every
 option by name (`tau.option_names()`, `tau.set_option("bv-widening", "on")`,
 `tau.set_option("nlang-provider", "anthropic")`, `tau.get_option(name)`,
 each returning a `tau.result` that carries the text the option reads).
@@ -5681,7 +5745,7 @@ through its C ABI (`tau_lang_set_limit`, `tau_lang_get_limit`,
 `tau_lang_limit_names`, and the `tau_lang_set_*` / `tau_lang_get_*` pairs of
 the gc growth factor, the `ltlsynt` timeout and the synthesis algorithm). Its
 `tau_lang.py` spells them like the nanobind module
-(`tau_lang.set_max_fixpoint_steps(1000)`,
+(`tau_lang.set_max_enum_steps(1000)`,
 `tau_lang.get_limit("ltl_hoa_max_states")`). Every option, the ones the
 algebras declare included, is reached by its command-line name through
 `tau_lang_set_option`, `tau_lang_get_option` and `tau_lang_option_names`
@@ -5696,26 +5760,23 @@ and `tau_lang.reset()` releases every machine. The JavaScript
 
 The JavaScript module of the WebAssembly build ([`bindings/js`](bindings/js))
 carries the same budgets and switches under the same snake_case names
-(`tau.set_max_fixpoint_steps(1000)`, `tau.set_tref_budget(n)`,
+(`tau.set_max_enum_steps(1000)`, `tau.set_tref_budget(n)`,
 `tau.set_preprocessing(false)`, `tau.set_max_constant_size(n)`,
 `tau.set_bf_dependence_max_nodes(n)`, `tau.tref_count()`, ...), reads each budget
 back with the getter of the same name (`tau.get_max_constant_size()`,
-`tau.get_max_fixpoint_steps()`, `tau.get_gc_growth_factor()`, ...), and
+`tau.get_max_enum_steps()`, `tau.get_gc_growth_factor()`, ...), and
 carries every option by name (`tau.option_names()`,
 `tau.set_option("qlt-t3-cap", "5")`, `tau.set_option("qlt-cells-budget", "0")`,
 `tau.get_option(name)`, which return the text the option reads, or `null`
 with the reason in `tau.get_last_error()` for an unknown name or a bad text).
 The WebAssembly build cannot run `ltlsynt`, so the options of that route and
-of the data game played on its game (`set_ltl_timeout_sec`,
-`set_ltl_algorithm`, `set_ltl_hoa_max_states`,
+of the data game played on its game (`set_ltl_algorithm`, `set_ltl_hoa_max_states`,
 `set_ltl_ctl_star_tableau_max_states`, `set_ltl_data_fixpoint_rounds`,
 `set_ltl_self_check_steps`, `set_ltl_strategy_max_states`,
 `set_ltl_fixed_step_split_max_bits`, `set_ltl_max_game_aps`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,
 `set_ltl_verify_strategy`,
 `set_ltl_guard_max_cubes`,
-`set_ltl_window_max_paths`, `set_ltl_closed_regions_timeout`,
-`set_ltl_data_game_max_nodes`, `set_ltl_data_game_max_memo`,
-`set_ltl_data_game_max_combinations`, `set_ltl_max_observations`,
+`set_ltl_window_max_paths`, `set_ltl_max_observations`,
 `set_ltl_mealy_max_states`, `set_ltl_mealy_max_edges`,
 `set_compile_max_table_edges` and `set_compile_build_timeout`) have no
 counterpart there. [`bindings/js/tests/budgets.js`](bindings/js/tests/budgets.js) shows
@@ -5746,13 +5807,10 @@ This is a short list of known issues that will be fixed in a subsequent release:
   * Equalities between variables are propagated only through plain
     conjunctions and disjunctions, not under quantifiers, temporal operators,
     `->`, `<->`, `^^` or `?:`, so such formulas can grow before they simplify.
-* Several searches are bounded rather than complete. The satisfiability
-  fixpoint search and the eventual-flag search stop after 500 steps by default
-  and report an error instead of an answer (`--max-fixpoint-steps` /
-  `set max-fixpoint-steps`, `--max-flag-search-steps` /
-  `set max-flag-search-steps`; 0 = unlimited). Such a bound is a limit on the
-  search, not a proof about the input. The fixpoint enumeration of recurrence
-  relations is unbounded by default: a recurrence whose steps keep growing does
+* The satisfiability fixpoint search and the eventual-flag search have no
+  step cap: on every built-in algebra but `nlang` they reach their fixpoint,
+  and the time limit and the memory limit bound them. The fixpoint enumeration
+  of recurrence relations is unbounded by default: a recurrence whose steps keep growing does
   not terminate unless a cap is set with `--max-enum-steps` /
   `set max-enum-steps`.
 * Fixpoint calculation is not supported for recurrence relations with more than

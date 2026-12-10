@@ -2,8 +2,8 @@
 """
 Test script checking the LTL decisions the binding exposes: realizable and
 sat of each of U, R, W, S, T and G(F) both ways, a liveness guarantee under
-an assumption, the strategy export to a file, and the UNKNOWN of an ltlsynt
-the ltl-timeout watchdog kills.
+an assumption, the strategy export to a file, and the time limit an
+ltlsynt that never answers reaches.
 """
 
 import os
@@ -51,8 +51,9 @@ def test_strategy_export():
 		assert "--END--" in hoa, hoa[-80:]
 
 # An ltlsynt that answers --version and then never answers: the run is
-# killed after ltl-timeout seconds, and the verdict is UNKNOWN, not F.
-def test_timeout_is_unknown(real):
+# killed at the time limit of the call, which answers that limit, neither a
+# verdict nor UNKNOWN; the next call is answered as before.
+def test_time_limit_is_reached(real):
 	with tempfile.TemporaryDirectory() as d:
 		slow = os.path.join(d, "ltlsynt")
 		# the probes tau makes before it trusts an ltlsynt (only they pass
@@ -64,16 +65,19 @@ def test_timeout_is_unknown(real):
 		os.chmod(slow, stat.S_IRWXU)
 		# spot-bin is searched before PATH
 		saved_bin = tau.get_option("spot-bin").value
-		saved_timeout = tau.get_option("ltl-timeout").value
 		assert tau.set_option("spot-bin", d)
 		try:
-			assert tau.set_option("ltl-timeout", "1")
+			assert tau.set_option("time-limit", "1")
 			r = tau.realizable("F(o3[t] = 1).")
 		finally:
 			assert tau.set_option("spot-bin", saved_bin)
-			assert tau.set_option("ltl-timeout", saved_timeout)
+			assert tau.set_option("time-limit", "0")
 		assert not r, f"a verdict: {r.value!r}"
-		assert any("UNKNOWN" in e for e in r.report.errors), r.report.errors
+		assert any("time limit reached" in e for e in r.report.errors), \
+			r.report.errors
+		assert not any("UNKNOWN" in e for e in r.report.errors), \
+			r.report.errors
+	assert verdict(tau.realizable("F(o3[t] = 1).")) is True
 
 def main():
 	real = ltlsynt()
@@ -82,7 +86,7 @@ def main():
 	test_operators()
 	test_strategy_export()
 	if os.name == "posix":
-		test_timeout_is_unknown(real)
+		test_time_limit_is_reached(real)
 	print("Test passed!")
 
 if __name__ == "__main__":

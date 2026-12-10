@@ -150,8 +150,7 @@ static result<void> read_over_finite_traces(std::string& skeleton,
 {
 	result<void> r;
 	if (!ltl_finite_decision) return r;
-	TAU_TRY(skeleton, from_ltlf(skeleton, ltl_alive_prop,
-		ltl_timeout_sec()));
+	TAU_TRY(skeleton, from_ltlf(skeleton, ltl_alive_prop, 0));
 	sol.output_props.emplace_back(ltl_alive_prop);
 	return r;
 }
@@ -693,10 +692,16 @@ static result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
 	}
 	std::optional<std::optional<ltl_aba_solution<node>>> second;
 	{
-		const bool outer = ltl_observed_abstraction;
-		ltl_observed_abstraction = true;
+		// restored however the solving ends: a limit of the command may
+		// unwind through it
+		struct observed_scope {
+			bool outer = ltl_observed_abstraction;
+			observed_scope() { ltl_observed_abstraction = true; }
+			~observed_scope() { ltl_observed_abstraction = outer; }
+			observed_scope(const observed_scope&) = delete;
+			observed_scope& operator=(const observed_scope&) = delete;
+		} observed;
 		second = r.merge_take(solve_ltl_aba<node>(fm));
-		ltl_observed_abstraction = outer;
 	}
 	if (!second) return r;
 	if (!*second) {
@@ -923,9 +928,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	result<bool> r;
 	LOG_TRACE << "is_ltl_aba_realizable/fm: " << LOG_FM(fm);
 	ltl_semantics_scope semantics;
-	// a timeout of an earlier game is not this decision's: the data game
-	// resets the flag only when it runs
-	ltl_data_game_timed_out = false;
 
 	// This function is called directly by api::realizable as well as by
 	// is_tau_formula_sat, so -- like is_tau_formula_sat does for its own
@@ -1114,7 +1116,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	{
 		if (s.game_skeleton.empty()) return std::nullopt;
 		auto sc = r.open("data_game");
-		ltl_data_game_timed_out = false;
 		auto game = solve_data_game<node>(s.game_skeleton, s.atoms,
 			s.input_props, s.output_props, formulas);
 		if (!game.has_value()) {
@@ -1181,16 +1182,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return unrealizable(how);
 	};
 
-	auto timed_out = [&]() -> result<bool> {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (ltl-timeout)";
-		return r.with_error(code::solver_error,
-			"UNKNOWN: the data game did not end within ltl-timeout; "
-			"realizability could not be decided");
-	};
-
 	if (!maybe) {
 		if (auto v = on_data(partial, true, nullptr)) return r.with_value(*v);
-		if (ltl_data_game_timed_out) return timed_out();
 		// only the default path has a game skeleton; the others decide
 		// their own abstraction
 		if (partial.game_skeleton.empty())
@@ -1203,7 +1196,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// for every value of its constants.
 	const bool constants = reads_constant<node>(fm);
 	if (auto v = on_data(*maybe, constants, nullptr)) return r.with_value(*v);
-	if (ltl_data_game_timed_out) return timed_out();
 
 	const ltl_aba_solution<node> abstraction = *maybe;
 	auto refined = refine_or_observe<node>(fm, *maybe, output);
@@ -1213,7 +1205,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	}
 	if (!constants) if (auto v = on_data(abstraction, true, &refined))
 		return r.with_value(*v);
-	if (ltl_data_game_timed_out) return timed_out();
 	auto verdict = r.merge_take(std::move(refined));
 	if (!verdict) return r;
 	if (!*verdict)

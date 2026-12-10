@@ -86,7 +86,7 @@ int64_t tau_lang_reset(void);
 // ---------------------------------------------------------------------------
 
 // A numeric runtime limit, named as the C++ api setter and getter without
-// their set_/get_ prefix (max_fixpoint_steps, ltl_hoa_max_states, ...);
+// their set_/get_ prefix (time_limit, ltl_hoa_max_states, ...);
 // tau_lang_limit_names() lists them. The value read back is the one in
 // force: the one set, else the limit's TAU_* environment variable, else its
 // default; 0 means unlimited where the setter reads it so.
@@ -101,9 +101,6 @@ const char* tau_lang_limit_names(void);
 // The limits that are not a count.
 void tau_lang_set_gc_growth_factor(double factor);
 double tau_lang_get_gc_growth_factor(void);
-// A negative value falls back to TAU_LTL_TIMEOUT or 60.
-void tau_lang_set_ltl_timeout_sec(int64_t seconds);
-int64_t tau_lang_get_ltl_timeout_sec(void);
 // "A", "B", "D" or "auto"; "" falls back to TAU_LTL_ALG.
 void tau_lang_set_ltl_algorithm(const char* algorithm);
 const char* tau_lang_get_ltl_algorithm(void);
@@ -113,7 +110,7 @@ const char* tau_lang_get_ltl_algorithm(void);
 // ---------------------------------------------------------------------------
 
 // Every option of the engine, core and of the algebras, by the name it has on
-// the command line (max-fixpoint-steps, bv-bitblast-qf-max-nodes,
+// the command line (time-limit, bv-bitblast-qf-max-nodes,
 // ba-complement); tau_lang_option_names() lists them. The value is the text
 // the command line takes (a number, on/off, a word) and the text read back is
 // the one in force: the one set, else the option's TAU_* environment

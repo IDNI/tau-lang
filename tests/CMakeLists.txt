@@ -119,6 +119,7 @@ endif()
 # the list are not built and the other entries register disabled.
 set(TAU_SLOW_TESTS
 	test_repl-ltl_sweep
+	test_repl-ltl_env-slow_ltlsynt_waited_for
 	test_pointwise_revision_matrix
 	test_ltl_aba
 	test_ltl_fuzz

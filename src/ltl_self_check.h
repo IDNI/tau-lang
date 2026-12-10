@@ -18,9 +18,6 @@
 #include <random>
 #include <string>
 
-#include "bounded_call.h"
-#include "ltl_aba_limits.h"
-
 namespace idni::tau_lang {
 
 namespace self_check_detail {
@@ -312,8 +309,8 @@ inline std::string failure_text(const report& rep) {
 }
 
 /// Whether @p rep failed on a limit the user sets: time (an error with a
-/// timeout, as the watchdog of ltl-timeout or a bounded call gives it, or a
-/// time budget that ran out) or memory (the tree node budget, --tref-budget).
+/// timeout, as a bounded call gives it, or a time budget that ran out) or
+/// memory (the tree node budget, --tref-budget).
 /// Such a failure says nothing against the verdict.
 template <NodeType node>
 bool user_limit_met(const report& rep) {
@@ -633,51 +630,6 @@ bool self_check_applies(tref fm) {
 }
 
 /**
- * @brief ltl_self_check_finding bounded by `ltl-timeout`: the run goes to a
- * child process (run_bounded), and only a finding of the child, a child
- * that failed, or one that warned is run again in this process for its
- * report. A check that does not finish in time checks nothing: a warning
- * says so and the verdict stands.
- */
-template <NodeType node>
-result<std::optional<self_check_finding>> bounded_ltl_self_check(tref fm,
-	size_t steps, tref program = nullptr)
-{
-	const int seconds = ltl_timeout_sec();
-	if (seconds <= 0 || !bounded_calls_available())
-		return ltl_self_check_finding<node>(fm, steps, program);
-	// The answer byte: bit 0 for a finding, a failed check or a check that
-	// warned (one that could not run, say), which this process runs again
-	// for its report; the rest the count of data games the run reused,
-	// which the report keeps.
-	auto outcome = run_bounded([&]() -> uint8_t {
-		auto checked = ltl_self_check_finding<node>(fm, steps, program);
-		if (!checked.has_value() || checked.value()) return 1;
-		for (const auto& n : checked.report().nodes())
-			if (is_warning(n.tag)) return 1;
-		size_t reused = 0;
-		for (const auto& n : checked.report().nodes())
-			if (n.tag == code::info_count && checked.report().str(n.key)
-				== "data_games_reused")
-					reused += static_cast<size_t>(n.value);
-		return static_cast<uint8_t>(std::min<size_t>(reused, 127) << 1);
-	}, static_cast<uint64_t>(seconds) * 1000);
-	result<std::optional<self_check_finding>> r;
-	if (outcome.status == bounded_outcome::done && !(outcome.value & 1)) {
-		if (const size_t reused = outcome.value >> 1)
-			r.report().count("data_games_reused", reused);
-		return r.with_value(std::nullopt);
-	}
-	if (outcome.status == bounded_outcome::timed_out) {
-		r.warning("the self-check of the verdict did not finish within "
-			"ltl-timeout; the verdict is not checked",
-			{{label::timeout, static_cast<size_t>(seconds)}});
-		return r.with_value(std::nullopt);
-	}
-	return ltl_self_check_finding<node>(fm, steps, program);
-}
-
-/**
  * @brief @p verdict, an answer to "is @p fm realizable?", checked when it is
  * T: @ref ltl_self_check_finding runs the program `run` makes of
  * @p program (the specification as written; @p fm when null) and reads
@@ -685,8 +637,7 @@ result<std::optional<self_check_finding>> bounded_ltl_self_check(tref fm,
  * its last step, or a program that cannot be built turns T into an internal
  * error: Tau contradicts itself (@ref self_check_finding::contradiction). A
  * time or memory limit the user set, met during the check, gives that
- * limit's own error; a check that does not finish within ltl-timeout
- * (@ref bounded_ltl_self_check) leaves T with a warning.
+ * limit's own error.
  *
  * Every answer T to realizability passes here, whatever decided it:
  * `realizable` on each of its routes, `sat`, and the folding of a semantic
@@ -719,7 +670,7 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 	// The scope closes before any return: a report leaving with r must
 	// hold no open scope.
 	auto sc = r.open("self-check");
-	auto found = r.merge_take(bounded_ltl_self_check<node>(fm,
+	auto found = r.merge_take(ltl_self_check_finding<node>(fm,
 		ltl_self_check_steps(), program));
 	sc.close();
 	// a user limit met in the check: its own error

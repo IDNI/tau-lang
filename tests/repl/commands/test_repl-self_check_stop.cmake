@@ -12,8 +12,9 @@
 # accepts the two consistent outcomes: the internal error naming the step,
 # then a run that stops ("Step provider found no solution"), or T and a run
 # that takes every step. The specifications have goals that read an output two or three steps
-# back; on devel their run stops on the Mealy route (`--ltl-data-game-max-nodes
-# 16` caps the data game, which plays the small ones otherwise), so they take
+# back; on devel their run stops on the Mealy route (a node table of 16
+# nodes, TAU_TEST_DATA_GAME_MAX_NODES, a hook of the tests, caps the data
+# game, which plays the small ones otherwise), so they take
 # the first outcome. A later change that starts every clause at step 0
 # fixes that runner fault, and there they take the second. The fail
 # pattern rejects the inconsistent pairs: T beside a run that stops (the old
@@ -36,7 +37,7 @@ add_repl_test(self_check_stop-four_goals_two_back
 add_repl_test(self_check_stop-two_back
 	"realizable G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
 
@@ -45,7 +46,7 @@ add_repl_test(self_check_stop-two_back
 add_repl_test(self_check_stop-three_back
 	"realizable G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-3]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-3]:sbf = {b}:sbf)."
 	"Tau contradicts itself: [^\n]*could not run step 2: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
 
@@ -53,7 +54,7 @@ add_repl_test(self_check_stop-three_back
 add_repl_test(self_check_stop-two_back_bv
 	"realizable G F(o1[t]:bv[2] = {3}:bv[2]) && G F(o1[t-2]:bv[2] = {1}:bv[2]). run 6 steps G F(o1[t]:bv[2] = {3}:bv[2]) && G F(o1[t-2]:bv[2] = {1}:bv[2])."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
 
@@ -62,7 +63,7 @@ add_repl_test(self_check_stop-two_back_bv
 add_repl_test(self_check_stop-unrealizable_cmd
 	"unrealizable G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: F\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
@@ -71,7 +72,7 @@ add_repl_test(self_check_stop-unrealizable_cmd
 add_repl_test(self_check_stop-program_set
 	"realizable { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau. run 6 steps { G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf) }:tau."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_stop_fail}"
 	REQUIRES ltlsynt)
 
@@ -81,7 +82,7 @@ add_repl_test(self_check_stop-program_set
 add_repl_test(self_check_stop-unrealizable_core
 	"unrealizable_core G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf). run 6 steps G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|\nrealizable\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "\nrealizable\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |unrealizable core:|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
@@ -90,7 +91,7 @@ add_repl_test(self_check_stop-unrealizable_core
 add_repl_test(self_check_stop-one_back_stays_realizable
 	"realizable G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-1]:sbf = {b}:sbf)"
 	"%1: T\n"
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "UNKNOWN|contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
@@ -106,7 +107,7 @@ add_repl_test(self_check_stop-unrealizable_spec_stays_unrealizable
 add_repl_test(self_check_stop-check_off_keeps_the_verdict
 	"set ltl-self-check-steps 0. realizable G F(o1[t]:sbf = {a}:sbf) && G F(o1[t-2]:sbf = {b}:sbf)"
 	"%1: T\n"
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "UNKNOWN|contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 

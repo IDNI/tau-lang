@@ -142,7 +142,7 @@ function parseReplCase(cmd) {
 		const e = args.match(/-e\s+"((?:[^"\\]|\\.)*)"/s);
 		if (!e) return null;
 		// Anything left after removing -e/-S trace/2>&1 is a CLI flag with no
-		// browser equivalent (--max-fixpoint-steps, --version, a spec file).
+		// browser equivalent (--time-limit, --version, a spec file).
 		const leftover = args
 			.replace(/-e\s+"(?:[^"\\]|\\.)*"/s, '')
 			.replace(/-S\s+trace/, '')

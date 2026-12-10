@@ -573,12 +573,13 @@ static std::string messages_of(const report& rep) {
 	return out.str();
 }
 
-// The two options the cases below set, restored when a case ends.
+// The node table of the codes (the test hook data_game_test_max_nodes) and
+// the option the cases below set, restored when a case ends.
 struct exec_sc_options {
-	size_t nodes = api<node_t>::get_ltl_data_game_max_nodes();
+	size_t nodes = data_game_test_max_nodes;
 	size_t steps = api<node_t>::get_ltl_self_check_steps();
 	~exec_sc_options() {
-		api<node_t>::set_ltl_data_game_max_nodes(nodes);
+		data_game_test_max_nodes = nodes;
 		api<node_t>::set_ltl_self_check_steps(steps);
 	}
 };
@@ -675,7 +676,7 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		auto on_codes = [&](size_t nodes,
 			std::shared_ptr<data_game_strategy<node_t>>* st)
 		{
-			api<node_t>::set_ltl_data_game_max_nodes(nodes);
+			data_game_test_max_nodes = nodes;
 			auto v = solve_data_game<node_t>(s.game_skeleton, s.atoms,
 				s.input_props, s.output_props, false, st);
 			return v.has_value() ? v.value() : data_game_verdict::undecided;
@@ -698,7 +699,7 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(on_codes(hi, &st) == data_game_verdict::realizable);
 		REQUIRE(st == nullptr);
 		// realizable answers the same with the self-check and without
-		api<node_t>::set_ltl_data_game_max_nodes(hi);
+		data_game_test_max_nodes = hi;
 		auto checked = api<node_t>::realizable(fm.value());
 		api<node_t>::set_ltl_self_check_steps(0);
 		auto unchecked = api<node_t>::realizable(fm.value());
@@ -712,7 +713,7 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(count_of(checked.report(), "data_games_reused") == 0);
 		const std::string warned = warnings_of(checked.report());
 		CHECK(warned.find("self-check did not run") != std::string::npos);
-		CHECK(warned.find("ltl-data-game-max-nodes reached")
+		CHECK(warned.find("the node table of the codes is full")
 			!= std::string::npos);
 	}
 

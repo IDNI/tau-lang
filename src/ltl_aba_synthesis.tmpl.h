@@ -20,15 +20,16 @@
 
 namespace idni::tau_lang {
 
-// The ltlsynt watchdog is the runtime parameter `ltl_timeout_sec_param`
-// (ltl_aba_limits.h): `--ltl-timeout`, REPL `set ltl-timeout`,
-// `api::set_ltl_timeout_sec`, or the environment variable TAU_LTL_TIMEOUT.
+// An ltlsynt call gets what is left of the time limit of the command, and
+// its memory counts in the command's memory limit (spawn_capture,
+// global_limits.h); no call has a bound of its own.
 
 // ltlsynt_available() is declared in ltl_aba.h and used throughout the test
 // suites as a doctest::skip() gate; it delegates to the backend's one probe,
-// which runs under ltl-timeout and again when spot-bin changes.
+// which runs again when spot-bin changes. Like every ltlsynt call it has no
+// bound of its own.
 /** @internal @copydoc ltlsynt_available @endinternal */
-inline bool ltlsynt_available() { return available(ltl_timeout_sec()); }
+inline bool ltlsynt_available() { return available(0); }
 
 // The ltlsynt options of a verdict, from ltl-synth-algo, ltl-decompose,
 // ltl-simplification and ltl-verify-strategy.
@@ -93,7 +94,7 @@ inline void print_env_counter_strategy_witness(report& rep,
 		std::string reason =
 			neg.has_value() ? "ltlsynt found the dual game unrealizable"
 			: report_has_attr(neg.report(), label::timeout)
-				? "ltlsynt did not solve the dual game within ltl-timeout"
+				? "ltlsynt was stopped before it solved the dual game"
 			: "ltlsynt did not solve the dual game, which runs "
 				"--semantics=Moore (Spot >= 2.16)";
 		if (ltl_witness_param) std::fprintf(stderr,
@@ -244,7 +245,8 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
     const ltlsynt_legend& legend)
 {
 	result<std::pair<bool, std::string>> r;
-	int timeout_sec = ltl_timeout_sec();
+	// bounded by the limits of the command alone
+	const int timeout_sec = 0;
 
 	// One ltlsynt process per call. The count rides the report, so a caller
 	// that memoises queries (pointwise revision) can measure how many ran.
@@ -396,7 +398,8 @@ inline result<synth_game> call_ltlsynt_game(
 		+ '\x1e' + std::to_string(ltl_guard_max_cubes());
 	if (auto it = cache.find(key); it != cache.end()) { return r.with_value(it->second); }
 
-	int timeout_sec = ltl_timeout_sec();
+	// bounded by the limits of the command alone
+	const int timeout_sec = 0;
 
 	// A timeout, a missing binary or a usage error is a backend error, not
 	// an empty game a caller would read as UNREALIZABLE. Nothing transient

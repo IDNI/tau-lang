@@ -600,8 +600,9 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	tau_dynamic_context fallback_names;
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
-	auto result = tau_parser::instance()
-		.parse(source.c_str(), source.size(), parse);
+	limited_reading text(source, command_limits_due());
+	auto result = text.parse(tau_parser::instance(), parse);
+	answer_stopped_reading(text);
 	return tree<node>::get(result, options);
 }
 

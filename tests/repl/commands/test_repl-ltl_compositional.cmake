@@ -52,11 +52,13 @@ add_repl_test(ltl_compositional-whole_first_below_8_positions
 # of the T runs that program. Before, `run` played only the whole, and the
 # check, which could not build it ("no strategy was synthesised"), made the
 # T an internal error.
-set(_caps "set ltl-data-game-max-nodes 48. set ltl-data-fixpoint-rounds 1.")
+# The node table of the codes takes 48 nodes (TAU_TEST_DATA_GAME_MAX_NODES,
+# a hook of the tests).
 add_repl_test(ltl_compositional-undecided_whole_runs_by_parts
-	"${_caps} realizable ${_flip1} && ${_flip2}"
+	"set ltl-data-fixpoint-rounds 1. realizable ${_flip1} && ${_flip2}"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: T"
 	FAIL_REGEX "%[0-9]+: F|contradicts itself|Error"
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=48
 	REQUIRES ltlsynt bv TIMEOUT 120)
 
 # parts that share a constant are decided together

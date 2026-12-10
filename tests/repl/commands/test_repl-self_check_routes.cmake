@@ -13,8 +13,9 @@
 # built), then a run that stops (or is refused); or the verdict, then a run
 # that takes every step. The specifications have goals that read
 # an output two steps back; on devel their run stops on the Mealy route
-# (`--ltl-data-game-max-nodes 16` caps the data game, which plays them
-# otherwise), so they take the first outcome. The start-at-zero cutover
+# (a node table of 16 nodes, TAU_TEST_DATA_GAME_MAX_NODES, a hook of the
+# tests, caps the data game, which plays them otherwise), so they take the
+# first outcome. The start-at-zero cutover
 # fixes that runner fault, and there they take the second. The fail pattern
 # rejects the inconsistent pairs: a verdict beside a run that stops (the old
 # answer), and the internal error beside a run that takes every step.
@@ -31,7 +32,7 @@ set(_self_check_routes_fail "%1: T\n.*found no solution|could not run step [0-9]
 add_repl_test(self_check_routes-sat
 	"sat ${_self_check_routes_goals}. run 6 steps ${_self_check_routes_goals}."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_routes_fail}"
 	REQUIRES ltlsynt)
 
@@ -40,7 +41,7 @@ add_repl_test(self_check_routes-sat
 add_repl_test(self_check_routes-unsat
 	"unsat ${_self_check_routes_goals}. run 6 steps ${_self_check_routes_goals}."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: F\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
@@ -49,7 +50,7 @@ add_repl_test(self_check_routes-unsat
 add_repl_test(self_check_routes-ctl_star
 	"fragment ctl_star. realizable A(${_self_check_routes_goals}). run 6 steps A(${_self_check_routes_goals})."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_routes_fail}"
 	REQUIRES ltlsynt)
 
@@ -59,7 +60,7 @@ add_repl_test(self_check_routes-ctl_star
 add_repl_test(self_check_routes-semantic_negation
 	"fragment ctl_star. realizable -(${_self_check_routes_goals}). run 6 steps ${_self_check_routes_goals}."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: F\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
@@ -84,7 +85,7 @@ set(_self_check_routes_pairs "${_self_check_routes_goals} && G F(o2[t]:sbf = {a}
 add_repl_test(self_check_routes-split_verdict
 	"realizable ${_self_check_routes_pairs}. run 6 steps ${_self_check_routes_pairs}."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 64
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=64
 	FAIL_REGEX "${_self_check_routes_fail}"
 	REQUIRES ltlsynt)
 
@@ -96,7 +97,7 @@ set(_self_check_routes_parts "${_self_check_routes_goals} && G F(o2[t]:sbf = {a}
 add_repl_test(self_check_routes-split_verdict_part_without_data_game
 	"realizable ${_self_check_routes_parts}. run 6 steps ${_self_check_routes_parts}."
 	"Tau contradicts itself: [^\n]*could not run step 1: [^\n]+\n.*found no solution|%1: T\n.*o1\\[5\\] := "
-	FLAGS --ltl-data-game-max-nodes 16
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16
 	FAIL_REGEX "${_self_check_routes_fail}"
 	REQUIRES ltlsynt)
 

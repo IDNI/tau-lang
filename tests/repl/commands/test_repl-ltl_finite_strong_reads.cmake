@@ -156,8 +156,7 @@ strong_read_test(past_operand_other_occurrence_starred
 # Already strong before, kept: a since, a fixed step under always, a latched
 # positional atom. The since keeps bv[2]: over bv[1] the base answered T,
 # so it was not strong there. Its left operand reads o1, not a third
-# stream: its data game, which ltl-timeout bounds, took 11 s and takes
-# 1.5 s in an optimized build.
+# stream: its data game took 11 s and takes 1.5 s in an optimized build.
 set(_p "o1[t]:bv[2] = o2[1]:bv[2]")
 strong_read_test(kept_in_since
 	"sat G([t = 0]) && G((${_p}) && ((o1[t]:bv[2] = {1}:bv[2]) S (${_p})))" F)
