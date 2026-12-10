@@ -23,6 +23,24 @@ tref get_hook<node>::unary_cte(const tref* ch, tref r, bool keeps) {
 	return nullptr;
 }
 
+// Whether @p f has the same value at every step of every trace: it reads no
+// stream, no time point, no definition (which may read either), no
+// temporal operator, and no variable but an uninterpreted constant. An
+// uninterpreted constant is rigid: one value for the whole query. An
+// ordinary variable or a capture is not: a substitution or a rule can put
+// a stream in its place (`i (T U (x:sbf = 1)) [x:sbf/o1[t]:sbf]`).
+template <NodeType node>
+static bool is_rigid_wff(tref f) {
+	using tau = tree<node>;
+	return !tau::get(f).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::io_var) || t.is(tau::constraint)
+			|| t.is(tau::ref) || t.is(tau::capture)
+			|| (t.is(tau::variable) && !t.child_is(tau::uconst_name))
+			|| is_temporal_quantifier<node>(n);
+	});
+}
+
 /** @internal @copydoc get_hook::wff_unary_cte @endinternal */
 template <NodeType node>
 tref get_hook<node>::wff_unary_cte(const node& v, const tref* ch, size_t len,
@@ -54,6 +72,16 @@ tref get_hook<node>::wff_binary_temporal(const node& v, const tref* ch,
 	const bool l_t = arg1(ch).is(tau::wff_t), l_f = arg1(ch).is(tau::wff_f);
 	const bool r_t = arg2(ch).is(tau::wff_t), r_f = arg2(ch).is(tau::wff_f);
 	auto rhs = [&]() { return tau::get(arg2_fm(ch).get(), r); };
+	// Rigid operands have one value at every step: `φ U ψ`, `φ R ψ`,
+	// `φ S ψ` and `φ T ψ` are ψ, and `φ W ψ` is `φ || ψ`. So a game never
+	// sees a constant's test as a temporal goal (`T U (<:c>:qlt = {2}:qlt)`
+	// is `<:c>:qlt = {2}:qlt`).
+	if (is_rigid_wff<node>(arg1_fm(ch).get())
+		&& is_rigid_wff<node>(arg2_fm(ch).get()))
+		return nt == tau::wff_weak_until
+			? tau::get(tau::build_wff_or(arg1_fm(ch).get(),
+				arg2_fm(ch).get()), r)
+			: rhs();
 	switch (nt) {
 	case tau::wff_until:      // φ U T = T, φ U F = F
 	case tau::wff_release:    // φ R T = T, φ R F = F
@@ -325,13 +353,20 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 	HOOK_LOGGING(log(R.hook, v, ch, len, r);)
 	const tau& a1 = arg1(ch);
 	const tau& a2 = arg2(ch);
-	const int k1 = a1.is(tau::bf_f) ? 0 : a1.is(tau::bf_t) ? 1 : -1;
-	const int k2 = a2.is(tau::bf_f) ? 0 : a2.is(tau::bf_t) ? 1 : -1;
+	int k1 = a1.is(tau::bf_f) ? 0 : a1.is(tau::bf_t) ? 1 : -1;
+	int k2 = a2.is(tau::bf_f) ? 0 : a2.is(tau::bf_t) ? 1 : -1;
 	if (k1 >= 0 && k2 >= 0) {
 		HOOK_LOGGING(applied(order_rule_text(R, k1, k2, R.pair[k1][k2]));)
 		return R.pair[k1][k2] == order_fold::T ? _T(v, ch, len, r)
 			: _F(v, ch, len, r);
 	}
+	// For the points of an order that is no Boolean algebra (qlt) the
+	// typed 0 and 1 are the rationals 0 and 1, no ends: `x <= 1` is no
+	// Boolean law there (two ends compare as the rationals do, above).
+	if ((k1 >= 0) != (k2 >= 0)
+		&& (pack_type_is_non_aba_omcat<node>(arg1_fm(ch).get_ba_type())
+		|| pack_type_is_non_aba_omcat<node>(arg2_fm(ch).get_ba_type())))
+		k1 = k2 = -1;
 	if (k1 >= 0 || k2 >= 0) {
 		const order_fold f = k1 >= 0 ? R.lhs[k1] : R.rhs[k2];
 		const tau& x = k1 >= 0 ? arg2_fm(ch) : arg1_fm(ch);

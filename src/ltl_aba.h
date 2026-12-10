@@ -519,31 +519,24 @@ template <NodeType node>
 bool has_program_set_stream(tref fm);
 
 /**
- * @brief The uninterpreted constants of @p fm as hidden outputs chosen
- * before step 0 (README "Parameters": under the existential reading "the
- * program chooses the value once, before the first input").
+ * @brief The values of the uninterpreted constants of @p fm for which the
+ * system wins the game of @p fm: a formula over the constants alone.
  *
- * The game asks one question per step, and a constant left in it is chosen
- * anew in each: `(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf
- * = 1)` would be realizable. Each constant `<:c>` of type T, one per name
- * and type, becomes the hidden output `w_psc<T>_<k>`
- * (is_program_set_stream), read as `w_psc<T>_<k>[t-1]` where the constant
- * stood and kept by `always w_psc<T>_<k>[t] = w_psc<T>_<k>[t-1]`, the
- * encoding of a program-set selector
- * (compile_program_set). Its constancy is written back to the deepest
- * lookback of @p fm, where the always part of the specification starts, so
- * that the value is one from before step 0 on. A lag on the hidden stream
- * gives no warm-up (body_max_lookback). A constant whose type is not known
- * is left as it is.
+ * A constant is a symbol of the signature, one value for the whole run,
+ * chosen before step 0 (README "Variables and uninterpreted constants").
+ * The data game over formula regions keeps it a free symbol of every
+ * region, so its regions are functions of the constants; the region won
+ * at the start, with the steps before step 0 played (as
+ * data_quantifier::reached_before_start plays them), is the condition. A
+ * run chooses its values from it once, before its first step, and then
+ * plays the formula with the values in it.
  * @tparam node Tree node type.
- * @param fm Formula the game decides or plays.
- * @param hidden When not null, gets the name and type of each hidden
- * output, in the order of the constants.
- * @return @p fm with its constants frozen; @p fm itself when it has none.
+ * @param fm Formula the game decides.
+ * @return The condition, `F` when the game is lost for every value, or
+ * nullptr when the data game over formulas does not decide @p fm.
  */
 template <NodeType node>
-tref freeze_uninterpreted_constants(tref fm,
-	std::vector<std::pair<std::string, size_t>>* hidden = nullptr);
+result<tref> ltl_constants_condition(tref fm);
 
 /**
  * @brief Decide realizability of a formula that may contain CTL* operators.
