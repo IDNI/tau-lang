@@ -5,6 +5,27 @@
 
 using tau_api = api<node_t>;
 
+namespace {
+
+// Sweeps at every step for one case, and restores the trigger it found also
+// when a REQUIRE ends the case.
+struct sweep_at_every_step {
+	size_t min_size = interpreter<node_t>::gc_min_size;
+	double growth = interpreter<node_t>::gc_growth_factor;
+	sweep_at_every_step() {
+		tau_api::set_gc_min_size(0);
+		tau_api::set_gc_growth_factor(1.0);
+	}
+	~sweep_at_every_step() {
+		tau_api::set_gc_min_size(min_size);
+		tau_api::set_gc_growth_factor(growth);
+	}
+	sweep_at_every_step(const sweep_at_every_step&) = delete;
+	sweep_at_every_step& operator=(const sweep_at_every_step&) = delete;
+};
+
+} // namespace
+
 TEST_SUITE("Tau API - reset") {
 
 	TEST_CASE("frees the nodes nothing holds") {
@@ -71,11 +92,7 @@ TEST_SUITE("Tau API - reset") {
 	// The node store is shared, so a sweep one interpreter starts keeps the
 	// nodes another holds.
 	TEST_CASE("two interpreters revised by one rule survive a sweep") {
-		const auto min_size = interpreter<node_t>::gc_min_size;
-		const auto growth = interpreter<node_t>::gc_growth_factor;
-		// a sweep at every step
-		tau_api::set_gc_min_size(0);
-		tau_api::set_gc_growth_factor(1.0);
+		sweep_at_every_step sweep;
 		const std::string spec = "((!(i0[t] = 0)) ? (u[t] = i0[t] && "
 			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf).";
 		const std::string rule = "always o2[t]:sbf = i1[t]:sbf.";
@@ -99,19 +116,13 @@ TEST_SUITE("Tau API - reset") {
 		run(second.value(), rule);
 		CHECK( run(first.value(), "F")["o2"] == "1" );
 		CHECK( run(second.value(), "F")["o2"] == "1" );
-		tau_api::set_gc_min_size(min_size);
-		tau_api::set_gc_growth_factor(growth);
 	}
 
 	// Each interpreter of the spec mints constants of its own (the
 	// splitter's fresh `split` names), so a pool that keeps them grows with
 	// every interpreter the process builds.
 	TEST_CASE("a dropped interpreter leaves no constant in the pool") {
-		const auto min_size = interpreter<node_t>::gc_min_size;
-		const auto growth = interpreter<node_t>::gc_growth_factor;
-		// a sweep at every step
-		tau_api::set_gc_min_size(0);
-		tau_api::set_gc_growth_factor(1.0);
+		sweep_at_every_step sweep;
 		const std::string spec = "((!(i0[t] = 0)) ? (u[t] = i0[t] && "
 			"o0[t] = 0) : o0[t] = 1) && (o5[t]:sbf = o5[t]:sbf).";
 		const std::string rule = "always o2[t]:sbf = i1[t]:sbf.";
@@ -137,8 +148,21 @@ TEST_SUITE("Tau API - reset") {
 		}
 		CHECK( ba_constants<node_t>::size() <= constants );
 		CHECK( tau_api::tref_count() <= nodes );
-		tau_api::set_gc_min_size(min_size);
-		tau_api::set_gc_growth_factor(growth);
+	}
+
+	TEST_CASE("released tells whether a reset came after the interpreter") {
+		auto i = tau_api::get_interpreter("o9[t]:sbf = i9[t]:sbf.");
+		REQUIRE( i.has_value() );
+		CHECK_FALSE( tau_api::released(i.value()) );
+		tau_api::reset();
+		CHECK( tau_api::released(i.value()) );
+	}
+
+	// A second call only sets the BDDs up again: the type names the first
+	// one registered still parse.
+	TEST_CASE("tau_init may be called again") {
+		REQUIRE( tau_init<node_t>().has_value() );
+		CHECK( tau_api::get_formula("x:sbf = 0").has_value() );
 	}
 #endif // TAU_PACK_HAS_BA_SBF
 }
