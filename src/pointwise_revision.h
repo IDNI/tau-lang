@@ -273,11 +273,10 @@ result<tref> semantic_revise_atoms(tref alpha, tref beta) {
  * within one revision in every build; the cross-revision TAU_CACHE memo
  * inside is_tau_formula_sat itself only exists where TAU_CACHE is on (not
  * in Debug or Coverage builds), so this one is load-bearing there. Keyed
- * by tref identity
- * (hash-consing makes that structural identity); transient, so no
- * GC integration is needed.
+ * by tref identity (hash-consing makes that structural identity), the start
+ * time and the warm-up; transient, so no GC integration is needed.
  */
-using pwr_sat_memo = std::map<std::pair<tref, int_t>, bool>;
+using pwr_sat_memo = std::map<std::tuple<tref, int_t, int_t>, bool>;
 
 /**
  * @brief Memoised `is_tau_formula_sat` for one revision.
@@ -289,19 +288,23 @@ using pwr_sat_memo = std::map<std::pair<tref, int_t>, bool>;
  * @param fm Formula to decide.
  * @param start_time Start time passed through to `is_tau_formula_sat`.
  * @param memo Memo to consult and fill; a null pointer disables memoisation.
+ * @param clause_aw_warm_up Lookback of the always part of the update clause
+ * @p fm is revised by, passed through to `is_tau_formula_sat`.
  * @return The (possibly cached) satisfiability verdict, with
  * `is_tau_formula_sat`'s report merged on a computed verdict.
  */
 template <NodeType node>
-result<bool> pwr_memo_sat(tref fm, const int_t start_time, pwr_sat_memo* memo)
+result<bool> pwr_memo_sat(tref fm, const int_t start_time, pwr_sat_memo* memo,
+	const int_t clause_aw_warm_up = 0)
 {
 	auto compute = [&]() -> result<bool> {
 		result<bool> r;
-		TAU_TRY(bool sat, is_tau_formula_sat<node>(fm, start_time));
+		TAU_TRY(bool sat, is_tau_formula_sat<node>(fm, start_time, false,
+			clause_aw_warm_up));
 		return r.with_value(sat);
 	};
 	if (!memo) return compute();
-	const auto key = std::make_pair(fm, start_time);
+	const auto key = std::make_tuple(fm, start_time, clause_aw_warm_up);
 	if (auto it = memo->find(key); it != memo->end()) {
 		result<bool> r;
 		return r.with_value(it->second);
