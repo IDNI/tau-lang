@@ -86,8 +86,9 @@ inline constexpr size_t ltl_data_fixpoint_rounds_hard = 4096;
 
 /**
  * @brief Steps of the run that checks a realizable verdict of the LTL
- * pipeline (ltl_self_check): a clause the run violates turns the verdict
- * into UNKNOWN.
+ * pipeline (ltl_self_check): a clause the run violates, a run that stops
+ * before its last step, or a program that cannot be built turns the verdict
+ * into an internal error.
  *
  * Runtime parameter by policy (`--ltl-self-check-steps`, REPL
  * `set ltl-self-check-steps`, `api::set_ltl_self_check_steps`); 0 = no

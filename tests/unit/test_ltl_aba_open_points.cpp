@@ -987,6 +987,79 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		}
 	}
 
+	// A self-check that cannot start proves nothing. The stub answers the
+	// first two ltlsynt calls, enough for the verdict (the strategy, and the
+	// game the capped data game reads), and refuses every later one, so the
+	// program the check makes has no strategy ("no strategy was
+	// synthesised"): Tau contradicts itself, and realizable is an internal
+	// error saying the program could not be built. Before, the check found
+	// nothing and the verdict was T. o121 is typed here only: a stream's
+	// type holds for the whole process.
+	TEST_CASE("realizable is an internal error when its check cannot build "
+		"the program" * doctest::skip(!ltlsynt_available()))
+	{
+		const char* refusing_after_two =
+			"#!/bin/sh\n"
+			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
+			"n=$((n + 1)); echo $n > @DIR@/count\n"
+			"[ $n -gt 2 ] && exit 2\n"
+			"exec @REAL_ltlsynt@ \"$@\"\n";
+		path_stubs stubs({{"ltlsynt", refusing_after_two}});
+		const size_t saved = api<node_t>::get_ltl_data_game_max_nodes();
+		api<node_t>::set_ltl_data_game_max_nodes(16);
+		auto rz = api<node_t>::realizable(std::string(
+			"G F (o121[t]:sbf = {a}:sbf) && G F (o121[t-1]:sbf = {b}:sbf)"));
+		api<node_t>::set_ltl_data_game_max_nodes(saved);
+		const std::string text = report_text(rz.report());
+		INFO(text);
+		const auto calls = read_lines(stubs.file("count"));
+		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
+		CHECK_FALSE(rz.has_value());
+		CHECK(report_has_code(rz.report(), code::internal_error));
+		CHECK(text.find("Tau contradicts itself: it found this "
+			"specification realizable, but the program of that verdict "
+			"could not be built: ") != std::string::npos);
+	}
+
+	// A time limit the user set, met while the check builds its program,
+	// shows nothing against the verdict: it is not the internal error of a
+	// finding. The check runs bounded by ltl-timeout
+	// (bounded_ltl_self_check), and one that does not finish in time checks
+	// nothing: a warning says so and the verdict stands. The stub answers
+	// the first two ltlsynt calls, as above, and sleeps through every later
+	// one. Before, the check named the timeout only in the text of an
+	// UNKNOWN. o122 is typed here only.
+	TEST_CASE("a time limit met in the check is no finding"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const char* sleeping_after_two =
+			"#!/bin/sh\n"
+			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
+			"n=$((n + 1)); echo $n > @DIR@/count\n"
+			"[ $n -gt 2 ] && exec sleep 30\n"
+			"exec @REAL_ltlsynt@ \"$@\"\n";
+		path_stubs stubs({{"ltlsynt", sleeping_after_two}});
+		const size_t saved = api<node_t>::get_ltl_data_game_max_nodes();
+		const long saved_timeout = api<node_t>::get_ltl_timeout_sec();
+		api<node_t>::set_ltl_data_game_max_nodes(16);
+		api<node_t>::set_ltl_timeout_sec(2);
+		auto rz = api<node_t>::realizable(std::string(
+			"G F (o122[t]:sbf = {a}:sbf) && G F (o122[t-1]:sbf = {b}:sbf)"));
+		api<node_t>::set_ltl_timeout_sec(saved_timeout);
+		api<node_t>::set_ltl_data_game_max_nodes(saved);
+		const std::string text = report_text(rz.report());
+		INFO(text);
+		const auto calls = read_lines(stubs.file("count"));
+		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
+		REQUIRE(rz.has_value());
+		CHECK(rz.value());
+		CHECK(report_has_attr(rz.report(), tau_lang::label::timeout));
+		CHECK(text.find("the self-check of the verdict did not finish "
+			"within ltl-timeout") != std::string::npos);
+		CHECK_FALSE(report_has_code(rz.report(), code::internal_error));
+		CHECK(text.find("contradicts itself") == std::string::npos);
+	}
+
 	// A reset restarts the revised spec, so its fixed step stays at 6.
 	TEST_CASE("a revised data-game run keeps its fixed steps after reset"
 		* doctest::skip(!ltlsynt_available()))

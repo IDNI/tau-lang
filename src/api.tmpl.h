@@ -1774,8 +1774,11 @@ result<bool> api<node>::realizable(tref fm) {
 			return r.with_assert_check_value(*v);
 		};
 		// A realizable verdict of the LTL pipeline is checked on a run
-		// of the specification (ltl_self_check). The run reads infinite
-		// traces, so a verdict over finite ones is not checked.
+		// of the specification (ltl_self_check_finding): a violated
+		// clause, a run that stops before the horizon, or a program that
+		// cannot be built makes it an internal error, Tau contradicting
+		// itself. The run reads infinite traces, so a verdict over
+		// finite ones is not checked.
 		auto checked = [&](result<bool>&& verdict) -> result<bool> {
 			auto v = r.merge_take(std::move(verdict));
 			if (!v) return std::move(r);
@@ -1790,18 +1793,22 @@ result<bool> api<node>::realizable(tref fm) {
 					~by_parts() { ltl_run_by_parts = false; }
 				} restore;
 				ltl_run_by_parts = ltl_verdict_was_split;
-				auto violated = r.merge_take(bounded_ltl_self_check<node>(fm,
-					ltl_self_check_steps()));
+				auto found = r.merge_take(bounded_ltl_self_check<node>(
+					fm, ltl_self_check_steps()));
 				sc.close();
-				if (!violated) return std::move(r);
-				if (*violated) {
-					return r.with_error(code::solver_error,
-						"UNKNOWN: the strategy found for this "
-						"specification violates it when run, so "
-						"its realizability could not be decided "
-						"(--ltl-self-check-steps)",
-						{{label::value, **violated}});
-				}
+				// a user limit met in the check: its own error
+				if (!found) return std::move(r);
+				// A finding is Tau contradicting itself: the program
+				// the verdict promises breaks the specification, stops
+				// before the horizon, or cannot be built. There is no
+				// verdict to give, and the user is asked to report it.
+				if (*found && (*found)->stopped)
+					return r.with_error(code::internal_error,
+						(*found)->contradiction());
+				if (*found)
+					return r.with_error(code::internal_error,
+						(*found)->contradiction(),
+						{{label::value, (*found)->text}});
 			}
 			return r.with_assert_check_value(*v);
 		};

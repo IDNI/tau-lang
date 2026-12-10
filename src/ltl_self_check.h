@@ -246,30 +246,136 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 
 } // namespace self_check_detail
 
+/// What a self-check found against a realizable verdict: a clause the trace
+/// violates, a run that stopped before the horizon, or a program that could
+/// not be built. Each is Tau contradicting itself: the verdict promises a
+/// program that keeps the specification, and the program built from it does
+/// not. A time or memory limit the user set, met during the check, is no
+/// finding: the check returns that limit's own error instead.
+struct self_check_finding {
+	/// true: the run stopped at @ref step; false: a clause is violated
+	bool stopped = false;
+	/// the step the run could not take (a stop only)
+	int_t step = 0;
+	/// a stop: why the step could not be taken; a violation: the text of
+	/// the violated clause, with the run's length
+	std::string text;
+	/// a stop before the first step: the program could not be built
+	bool not_made = false;
+	/// The finding as one sentence, as `ltl_self_check` returns it.
+	std::string message() const {
+		if (!stopped) return text;
+		if (not_made) return "the synthesized program could not be "
+			"built: " + text;
+		return "the synthesized program could not run step "
+			+ std::to_string(step) + ": " + text;
+	}
+	/// The internal error the finding makes of a realizable verdict: Tau
+	/// contradicts itself, and the user is asked to report it. The error
+	/// names a violated clause by its value (label::value, @ref text).
+	std::string contradiction() const {
+		const std::string what = !stopped
+			? std::string("violates the specification when run")
+			: not_made ? "could not be built: " + text
+			: "could not run step " + std::to_string(step) + ": " + text;
+		return "Tau contradicts itself: it found this specification "
+			"realizable, but the program of that verdict " + what
+			+ ". Please report this as a bug (self-check, "
+			"--ltl-self-check-steps)";
+	}
+};
+
+namespace self_check_detail {
+
+/// Why a step failed, from its report: its last error, which says what
+/// failed, after its first one, which is usually the cause (a value past
+/// the range of a solver, say), when the two differ. Without an error, the
+/// last warning; empty when there is neither.
+inline std::string failure_text(const report& rep) {
+	const auto& ns = rep.nodes();
+	std::optional<size_t> first, last;
+	for (size_t k = 0; k < ns.size(); ++k)
+		if (is_error(ns[k].tag)) {
+			if (!first) first = k;
+			last = k;
+		}
+	if (!last)
+		for (size_t k = ns.size(); k-- > 0; )
+			if (is_warning(ns[k].tag)) return truncate_for_message(
+				rep.format_message(k), 240);
+	if (!last) return {};
+	std::string out = truncate_for_message(rep.format_message(*last), 240);
+	if (const std::string cause = truncate_for_message(
+		rep.format_message(*first), 240); *first != *last && cause != out)
+			out += " (first error: " + cause + ")";
+	return out;
+}
+
+/// Whether @p rep failed on a limit the user sets: time (an error with a
+/// timeout, as the watchdog of ltl-timeout or a bounded call gives it, or a
+/// time budget that ran out) or memory (the tree node budget, --tref-budget).
+/// Such a failure says nothing against the verdict.
+template <NodeType node>
+bool user_limit_met(const report& rep) {
+	return report_has_attr(rep, label::timeout)
+		|| !time_budget_exhausted().empty() || over_tref_budget<node>();
+}
+
+} // namespace self_check_detail
+
 /**
  * @brief Run @p fm for at most @p steps steps on generated inputs and read
  * each top-level clause on the trace.
  *
- * Each input of a step takes `0` or `1` of its type, drawn with a fixed
- * seed, so a check is repeatable. A clause starts at its deepest lookback,
- * the `always` clauses at the deepest of theirs (README "Lookback
- * initialization").
- * @return The text of the first clause the trace violates, with the step
- * count, or nullopt when none is (also when @p fm cannot be executed: the
- * check then has nothing to say).
+ * Each input of a step takes `0` or `1` of its type (a qlt input the
+ * point), drawn with a fixed seed, so a check is repeatable. A clause
+ * starts at its deepest lookback, the `always` clauses at the deepest of
+ * theirs (README "Lookback initialization").
+ *
+ * A run that stops before @p steps steps is a finding of its own: the
+ * strategy the verdict promises could not be played on, so the verdict is
+ * not confirmed. So is a program that cannot be built at all
+ * (`get_interpreter` refuses @p fm): a check that cannot start proves
+ * nothing. A stopped run used to end the check with nothing found, which
+ * let a realizable verdict through whose program `run` cannot execute.
+ * The check finds nothing only when the run takes every step and violates
+ * no clause.
+ *
+ * A build or a step that fails on a time or memory limit the user set
+ * (@ref self_check_detail::user_limit_met), or a run that reaches the soft
+ * mark of the tree node budget, is no finding: the program was not shown
+ * wrong, so the result is an error carrying that limit's own report, unless
+ * the steps taken before it already violate a clause.
+ * @return The first clause the trace violates, else the run's stop;
+ * nullopt when there is neither; an error when a user limit was met.
  */
 template <NodeType node>
-result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
+result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
+	size_t steps)
+{
 	using tau = tree<node>;
 	using namespace self_check_detail;
-	result<std::optional<std::string>> r;
+	result<std::optional<self_check_finding>> r;
 	const htref keep_fm = tau::geth(fm);
-	// the run's report is the check's own business: a run that fails tells
-	// nothing about the verdict
+	// the run's report is the check's own business. A program that cannot
+	// be made is a check that cannot start, which proves nothing either:
+	// a stop before the first step.
 	// declared before the interpreter, which it outlives
 	memory_streams_scope<node> memory_only;
 	auto interp = api<node>::get_interpreter(fm, memory_only.options);
-	if (!interp.has_value()) return r.with_value(std::nullopt);
+	if (!interp.has_value()) {
+		// a user limit met while the program was built shows nothing
+		// against the verdict: the limit's own error is the answer
+		if (user_limit_met<node>(interp.report())) {
+			r.merge(std::move(interp));
+			return r;
+		}
+		self_check_finding not_made{ true, 0,
+			failure_text(interp.report()) };
+		if (not_made.text.empty()) not_made.text = "no reason was given";
+		not_made.not_made = true;
+		return r.with_value(std::move(not_made));
+	}
 	// the strategies the run took from the verdict (data_game_reuse_scope)
 	size_t reused = 0;
 	for (const auto& n : interp.report().nodes())
@@ -290,11 +396,49 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	i.announce_no_output = false;
 	trace<node> tr;
 	std::mt19937 rng(0x5e1fc4ec);
+	// One input value: 0 or 1 of the type, drawn from the seed. A qlt
+	// stream holds points, which `run` reads a typed 0 or 1 as, while the
+	// algebra's 0 and 1 are the empty set and the whole line, which no
+	// step of the program reads: a qlt input takes the point.
+	auto draw = [&rng](size_t type) -> tref {
+		const bool one = rng() & 1;
+		if (auto name = get_ba_type_name<node>(type);
+			name.has_value() && (name.value() == "qlt"
+				|| name.value() == ":qlt"))
+		{
+			auto c = ba_constants<node>::get_input(one ? "1" : "0",
+				get_ba_type_tree<node>(type));
+			if (c.has_value())
+				return build_bf_ba_constant<node>(c.value().first, type);
+		}
+		return one ? tau::_1(type) : tau::_0(type);
+	};
+	// the step the run stopped at, and why
+	std::optional<self_check_finding> stop;
+	// the error of a user limit the run met, which ends it with no finding
+	report limit;
+	auto stop_at = [&stop](int_t step, std::string why) {
+		if (why.empty()) why = "the step gave no reason";
+		stop = self_check_finding{ true, step, std::move(why) };
+	};
 	for (size_t k = 0; k < steps; ++k) {
-		// near the node budget a step sweeps whatever gc_growth_factor says
-		if (over_tref_soft_mark<node>()) break;
+		// near the node budget a step sweeps whatever gc_growth_factor
+		// says, which the trees held here cannot survive: the user's
+		// memory limit is met
+		if (over_tref_soft_mark<node>()) {
+			limit.error(code::runtime_error, "the self-check reached the "
+				"soft mark of the tree node budget (--tref-budget-soft) "
+				"at step " + std::to_string(i.time_point) + ", where it "
+				"cannot sweep");
+			break;
+		}
 		auto needed = api<node>::get_inputs_for_step(i);
-		if (!needed.has_value()) break;
+		if (!needed.has_value()) {
+			if (user_limit_met<node>(needed.report()))
+				limit.append(std::move(needed.report()));
+			else stop_at(i.time_point, failure_text(needed.report()));
+			break;
+		}
 		assignment<node> values;
 		for (const auto& in : needed.value()) {
 			tref var = nullptr;
@@ -305,7 +449,7 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 				}
 			if (!var) break;
 			const size_t type = i.ctx.type_of(var);
-			tref c = (rng() & 1) ? tau::_1(type) : tau::_0(type);
+			tref c = draw(type);
 			values[build_in_var_at_n<node>(in.name,
 				static_cast<int_t>(in.time_point), type)] = c;
 			tr.values[{ in.name, static_cast<int_t>(in.time_point) }]
@@ -313,7 +457,16 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		}
 		const int_t now = i.time_point;
 		auto stepped = i.step(values);
-		if (!stepped.has_value() || !stepped.value().first) break;
+		if (!stepped.has_value()) {
+			if (user_limit_met<node>(stepped.report()))
+				limit.append(std::move(stepped.report()));
+			else stop_at(now, failure_text(stepped.report()));
+			break;
+		}
+		if (!stepped.value().first) {
+			stop_at(now, "the step gave no outputs");
+			break;
+		}
 		for (const auto& [out, val] : *stepped.value().first) {
 			// a step also gives the uninterpreted constants it solved:
 			// they are no value of a stream at a step
@@ -326,7 +479,17 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		}
 		tr.length = now + 1;
 	}
-	if (tr.length == 0) return r.with_value(std::nullopt);
+	// a stop is reported after the clauses: a clause the steps taken
+	// already violate is the stronger finding. A user limit the run met
+	// is no finding: its error is the answer.
+	auto stop_or_limit = [&]() -> result<std::optional<self_check_finding>> {
+		if (limit.has_error()) {
+			r.report().append(std::move(limit));
+			return std::move(r);
+		}
+		return r.with_value(std::move(stop));
+	};
+	if (tr.length == 0) return stop_or_limit();
 	// An input the strategy never read leaves its outputs as they are for
 	// any value of it, so it is drawn here; a clause over it is then read
 	// like the others instead of staying open.
@@ -336,8 +499,7 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		const size_t type = i.ctx.type_of(v->get());
 		for (int_t t = 0; t < tr.length; ++t)
 			if (!tr.values.contains({ name, t }))
-				tr.values[{ name, t }] = tau::geth((rng() & 1)
-					? tau::_1(type) : tau::_0(type));
+				tr.values[{ name, t }] = tau::geth(draw(type));
 	}
 
 	// the clauses as tau reads them: without a future operator the formula
@@ -345,7 +507,7 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	tref spec = keep_fm->get();
 	if (tau::get(spec).is(tau::spec))
 		spec = tau::get(spec).find_top(is<node, tau::wff>);
-	if (!spec) return r.with_value(std::nullopt);
+	if (!spec) return stop_or_limit();
 	// The run chose one value for each uninterpreted constant, and a
 	// comparison is read with it (eval_step). Left free, a constant was
 	// chosen anew in every comparison: `0 = <:c>` passed as satisfiable
@@ -378,31 +540,48 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 		const int_t start = is_always(c) ? always_start : lookback(c);
 		if (start >= tr.length) continue;
 		if (eval<node>(clause, start, tr, memo) == tv::f)
-			return r.with_value(std::string("the run of ")
+			return r.with_value(self_check_finding{ false, tr.length,
+				std::string("the run of ")
 				+ std::to_string(tr.length) + " steps violates "
-				+ truncate_for_message(TAU_TO_STR(c)));
+				+ truncate_for_message(TAU_TO_STR(c)) });
 	}
-	return r.with_value(std::nullopt);
+	return stop_or_limit();
 }
 
 /**
- * @brief ltl_self_check bounded by `ltl-timeout`: the run goes to a child
- * process (run_bounded), and only a violation the child found, or a child
+ * @brief The finding of @ref ltl_self_check_finding as one sentence: the
+ * violated clause, "the synthesized program could not run step N:
+ * <reason>" for a run that stopped, or "the synthesized program could not
+ * be built: <reason>" for one that could not start; nullopt when there is
+ * none.
+ */
+template <NodeType node>
+result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
+	result<std::optional<std::string>> r;
+	auto found = r.merge_take(ltl_self_check_finding<node>(fm, steps));
+	if (!found) return r;
+	if (!*found) return r.with_value(std::nullopt);
+	return r.with_value((*found)->message());
+}
+
+/**
+ * @brief ltl_self_check_finding bounded by `ltl-timeout`: the run goes to a
+ * child process (run_bounded), and only a finding of the child, or a child
  * that failed, is run again in this process for its report. A check that
  * does not finish in time checks nothing: a warning says so and the verdict
  * stands.
  */
 template <NodeType node>
-result<std::optional<std::string>> bounded_ltl_self_check(tref fm,
+result<std::optional<self_check_finding>> bounded_ltl_self_check(tref fm,
 	size_t steps)
 {
 	const int seconds = ltl_timeout_sec();
 	if (seconds <= 0 || !bounded_calls_available())
-		return ltl_self_check<node>(fm, steps);
-	// The answer byte: bit 0 for a violation or a failed check, the rest
+		return ltl_self_check_finding<node>(fm, steps);
+	// The answer byte: bit 0 for a finding or a failed check, the rest
 	// the count of data games the run reused, which the report keeps.
 	auto outcome = run_bounded([&]() -> uint8_t {
-		auto checked = ltl_self_check<node>(fm, steps);
+		auto checked = ltl_self_check_finding<node>(fm, steps);
 		if (!checked.has_value() || checked.value()) return 1;
 		size_t reused = 0;
 		for (const auto& n : checked.report().nodes())
@@ -411,7 +590,7 @@ result<std::optional<std::string>> bounded_ltl_self_check(tref fm,
 					reused += static_cast<size_t>(n.value);
 		return static_cast<uint8_t>(std::min<size_t>(reused, 127) << 1);
 	}, static_cast<uint64_t>(seconds) * 1000);
-	result<std::optional<std::string>> r;
+	result<std::optional<self_check_finding>> r;
 	if (outcome.status == bounded_outcome::done && !(outcome.value & 1)) {
 		if (const size_t reused = outcome.value >> 1)
 			r.report().count("data_games_reused", reused);
@@ -423,7 +602,7 @@ result<std::optional<std::string>> bounded_ltl_self_check(tref fm,
 			{{label::timeout, static_cast<size_t>(seconds)}});
 		return r.with_value(std::nullopt);
 	}
-	return ltl_self_check<node>(fm, steps);
+	return ltl_self_check_finding<node>(fm, steps);
 }
 
 } // namespace idni::tau_lang
