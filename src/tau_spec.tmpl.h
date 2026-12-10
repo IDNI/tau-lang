@@ -310,8 +310,10 @@ template <NodeType node>
 std::pair<bool, std::string> tau_spec<node>::parse_(
 	const std::string& input, size_t part)
 {
-	auto result = tau_parser::instance().parse(input.c_str(), input.size(),
+	limited_reading text(input, command_limits_due());
+	auto result = text.parse(tau_parser::instance(),
 		{ .start = tau_parser::spec_multiline, .dynamic_ctx = &names_ });
+	answer_stopped_reading(text);
 	if (result.found) {
 		TAU_LOG_DEBUG << "Part " << part << " parsed";
 		eof_msg_ = {}; // clear eof

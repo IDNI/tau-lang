@@ -280,10 +280,10 @@ add_multiline_repl_test(ltl_features-qint-weak_until_run
 	STDIN "run 3 steps (o1[t]:qint = ${_q}) W (i1[t]:qint = ${_q}).\\n[5,6)\\n[0,1)\\nq\\nq\\n"
 	FAIL_REGEX "unsat|Error" REQUIRES ltlsynt)
 
-# ltl-timeout bounds the game tau solves as it bounds the ltlsynt child.
-add_repl_test(ltl_features-data_game_within_ltl_timeout
-	"set ltl-timeout 1. realizable F(o1[t-800]:bv[1] = 1)"
-	"UNKNOWN" REQUIRES ltlsynt bv NO_FAIL_REGEX)
+# The time limit bounds the game tau solves as it bounds the ltlsynt child.
+add_repl_test(ltl_features-data_game_within_time_limit
+	"set time-limit 1. realizable F(o1[t-800]:bv[1] = 1)"
+	"time limit reached" REQUIRES ltlsynt bv NO_FAIL_REGEX)
 
 # The run of the check also returns the uninterpreted constants a step
 # solved; read as stream values they crashed the check.

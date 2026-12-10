@@ -219,18 +219,6 @@ void api<node>::set_block_squeeze_cap(size_t n) {
 }
 
 template <NodeType node>
-void api<node>::set_max_fixpoint_steps(size_t n) {
-	option_change_guard<node> guard;
-	max_fixpoint_steps = n;
-}
-
-template <NodeType node>
-void api<node>::set_max_flag_search_steps(size_t n) {
-	option_change_guard<node> guard;
-	max_flag_search_steps = n;
-}
-
-template <NodeType node>
 void api<node>::set_max_def_passes(size_t n) {
 	option_change_guard<node> guard;
 	max_def_passes = n;
@@ -276,6 +264,16 @@ void api<node>::set_tref_budget(size_t n) {
 }
 
 template <NodeType node>
+void api<node>::set_time_limit(size_t seconds) {
+	time_limit_param = std::min(seconds, time_limit_max);
+}
+
+template <NodeType node>
+void api<node>::set_memory_limit(size_t megabytes) {
+	memory_limit_param = std::min(megabytes, memory_limit_max);
+}
+
+template <NodeType node>
 void api<node>::set_tref_budget_soft_percent(size_t pct) {
 	tref_budget_soft_param = api_count_param(pct);
 }
@@ -317,13 +315,6 @@ template <NodeType node>
 void api<node>::set_max_constant_size(size_t n) {
 	option_change_guard<node> guard;
 	max_constant_size = n;
-}
-
-template <NodeType node>
-void api<node>::set_ltl_timeout_sec(long seconds) {
-	option_change_guard<node> guard;
-	ltl_timeout_sec_param = seconds < 0 ? ltl_timeout_sec_default
-		: std::min((size_t) seconds, ltl_timeout_sec_max);
 }
 
 template <NodeType node>
@@ -408,30 +399,6 @@ template <NodeType node>
 void api<node>::set_ltl_window_max_paths(size_t n) {
 	option_change_guard<node> guard;
 	ltl_window_max_paths_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_closed_regions_timeout(size_t seconds) {
-	option_change_guard<node> guard;
-	ltl_closed_regions_timeout_param = api_count_param(seconds);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_data_game_max_nodes(size_t n) {
-	option_change_guard<node> guard;
-	ltl_data_game_max_nodes_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_data_game_max_memo(size_t n) {
-	option_change_guard<node> guard;
-	ltl_data_game_max_memo_param = api_count_param(n);
-}
-
-template <NodeType node>
-void api<node>::set_ltl_data_game_max_combinations(size_t n) {
-	option_change_guard<node> guard;
-	ltl_data_game_max_combinations_param = api_count_param(n);
 }
 
 template <NodeType node>
@@ -556,14 +523,6 @@ template <NodeType node>
 size_t api<node>::get_block_squeeze_cap() { return block_squeeze_cap; }
 
 template <NodeType node>
-size_t api<node>::get_max_fixpoint_steps() { return max_fixpoint_steps; }
-
-template <NodeType node>
-size_t api<node>::get_max_flag_search_steps() {
-	return max_flag_search_steps;
-}
-
-template <NodeType node>
 size_t api<node>::get_max_def_passes() { return max_def_passes; }
 
 template <NodeType node>
@@ -590,6 +549,12 @@ double api<node>::get_gc_growth_factor() {
 
 template <NodeType node>
 size_t api<node>::get_tref_budget() { return tref_budget(); }
+
+template <NodeType node>
+size_t api<node>::get_time_limit() { return time_limit_param; }
+
+template <NodeType node>
+size_t api<node>::get_memory_limit() { return memory_limit_param; }
 
 template <NodeType node>
 size_t api<node>::get_tref_budget_soft_percent() {
@@ -619,9 +584,6 @@ size_t api<node>::get_max_cover_products() { return max_cover_products(); }
 
 template <NodeType node>
 size_t api<node>::get_max_constant_size() { return max_constant_size; }
-
-template <NodeType node>
-long api<node>::get_ltl_timeout_sec() { return ltl_timeout_sec(); }
 
 template <NodeType node>
 std::string api<node>::get_ltl_algorithm() {
@@ -684,26 +646,6 @@ size_t api<node>::get_ltl_window_max_paths() {
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_closed_regions_timeout() {
-	return ltl_closed_regions_timeout();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_data_game_max_nodes() {
-	return ltl_data_game_max_nodes();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_data_game_max_memo() {
-	return ltl_data_game_max_memo();
-}
-
-template <NodeType node>
-size_t api<node>::get_ltl_data_game_max_combinations() {
-	return ltl_data_game_max_combinations();
-}
-
-template <NodeType node>
 size_t api<node>::get_ltl_max_observations() {
 	return ltl_max_observations();
 }
@@ -758,10 +700,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_blast_reentry_depth },
 		{ "block_squeeze_cap", &a::set_block_squeeze_cap,
 			&a::get_block_squeeze_cap },
-		{ "max_fixpoint_steps", &a::set_max_fixpoint_steps,
-			&a::get_max_fixpoint_steps },
-		{ "max_flag_search_steps", &a::set_max_flag_search_steps,
-			&a::get_max_flag_search_steps },
 		{ "max_def_passes", &a::set_max_def_passes, &a::get_max_def_passes },
 		{ "max_enum_steps", &a::set_max_enum_steps, &a::get_max_enum_steps },
 		{ "max_probe_steps", &a::set_max_probe_steps,
@@ -772,6 +710,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_simplify_rounds },
 		{ "gc_min_size", &a::set_gc_min_size, &a::get_gc_min_size },
 		{ "tref_budget", &a::set_tref_budget, &a::get_tref_budget },
+		{ "time_limit", &a::set_time_limit, &a::get_time_limit },
+		{ "memory_limit", &a::set_memory_limit, &a::get_memory_limit },
 		{ "tref_budget_soft_percent", &a::set_tref_budget_soft_percent,
 			&a::get_tref_budget_soft_percent },
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
@@ -808,15 +748,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_data_fixpoint_rounds },
 		{ "ltl_window_max_paths", &a::set_ltl_window_max_paths,
 			&a::get_ltl_window_max_paths },
-		{ "ltl_closed_regions_timeout", &a::set_ltl_closed_regions_timeout,
-			&a::get_ltl_closed_regions_timeout },
-		{ "ltl_data_game_max_nodes", &a::set_ltl_data_game_max_nodes,
-			&a::get_ltl_data_game_max_nodes },
-		{ "ltl_data_game_max_memo", &a::set_ltl_data_game_max_memo,
-			&a::get_ltl_data_game_max_memo },
-		{ "ltl_data_game_max_combinations",
-			&a::set_ltl_data_game_max_combinations,
-			&a::get_ltl_data_game_max_combinations },
 		{ "ltl_max_observations", &a::set_ltl_max_observations,
 			&a::get_ltl_max_observations },
 		{ "ltl_mealy_max_states", &a::set_ltl_mealy_max_states,
@@ -1790,7 +1721,7 @@ result<bool> api<node>::realizable(tref fm) {
 					~by_parts() { ltl_run_by_parts = false; }
 				} restore;
 				ltl_run_by_parts = ltl_verdict_was_split;
-				auto violated = r.merge_take(bounded_ltl_self_check<node>(fm,
+				auto violated = r.merge_take(ltl_self_check<node>(fm,
 					ltl_self_check_steps()));
 				sc.close();
 				if (!violated) return std::move(r);

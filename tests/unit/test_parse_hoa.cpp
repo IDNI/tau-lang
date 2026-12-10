@@ -874,45 +874,45 @@ TEST_SUITE("spawn_capture") {
 		CHECK(report_has_code(r.report(), code::runtime_error));
 	}
 
-	// SY-RT4 / SY-R5: TAU_LTL_TIMEOUT, read as the ltl-timeout option.
-	// The timeout after the environment is loaded with TAU_LTL_TIMEOUT=v,
-	// or nullopt when the option refuses the text.
-	static std::optional<int> timeout_from_env(const char* v) {
-		EnvGuard g("TAU_LTL_TIMEOUT", v);
-		const size_t saved = ltl_timeout_sec_param;
+	// TAU_TIME_LIMIT, read as the time-limit option. The limit after the
+	// environment is loaded with TAU_TIME_LIMIT=v, or nullopt when the
+	// option refuses the text.
+	static std::optional<size_t> time_limit_from_env(const char* v) {
+		EnvGuard g("TAU_TIME_LIMIT", v);
+		const size_t saved = time_limit_param;
 		auto r = idni::options().load_env("TAU_");
-		std::optional<int> out;
-		if (r.has_value()) out = ltl_timeout_sec();
-		ltl_timeout_sec_param = saved;
+		std::optional<size_t> out;
+		if (r.has_value()) out = time_limit_param;
+		time_limit_param = saved;
 		return out;
 	}
-	TEST_CASE("[TIMEOUT-01] unset keeps the 60s default") {
-		unsetenv("TAU_LTL_TIMEOUT");
-		CHECK(ltl_timeout_sec() == 60);
+	TEST_CASE("[TIMEOUT-01] unset keeps no time limit") {
+		unsetenv("TAU_TIME_LIMIT");
+		CHECK(time_limit_param == 0);
 	}
-	TEST_CASE("[TIMEOUT-02] a number is taken verbatim; 0 disables") {
-		CHECK(timeout_from_env("5") == 5);
-		CHECK(timeout_from_env("0") == 0);
+	TEST_CASE("[TIMEOUT-02] a number is taken verbatim; 0 is no limit") {
+		CHECK(time_limit_from_env("5") == 5u);
+		CHECK(time_limit_from_env("0") == 0u);
 	}
 	TEST_CASE("[TIMEOUT-03] text garbage and negatives are an error") {
-		CHECK(!timeout_from_env("abc"));
-		CHECK(!timeout_from_env("12x"));
-		CHECK(!timeout_from_env("-3"));
+		CHECK(!time_limit_from_env("abc"));
+		CHECK(!time_limit_from_env("12x"));
+		CHECK(!time_limit_from_env("-3"));
 		// blank, not empty: an empty value removes the variable on Windows
-		CHECK(!timeout_from_env(" "));
-		CHECK(ltl_timeout_sec() == 60);
+		CHECK(!time_limit_from_env(" "));
+		CHECK(time_limit_param == 0);
 	}
-	// A value past the one-day maximum is clamped. A value that does not fit
-	// size_t is an error.
+	// A value past the maximum is clamped. A value that does not fit size_t
+	// is an error.
 	TEST_CASE("[TIMEOUT-04] range garbage is clamped, never truncated to 0") {
 		if constexpr (sizeof(std::size_t) < 8) {
-			CHECK(!timeout_from_env("4294967296"));
+			CHECK(!time_limit_from_env("4294967296"));
 		} else {
-			CHECK(timeout_from_env("4294967296") == (int)ltl_timeout_sec_max);
+			CHECK(time_limit_from_env("4294967296") == time_limit_max);
 		}
-		CHECK(timeout_from_env("2147483648") == (int)ltl_timeout_sec_max);
-		CHECK(!timeout_from_env("99999999999999999999"));
-		CHECK(timeout_from_env("86400") == 86400);
+		CHECK(time_limit_from_env("2147483648") == time_limit_max);
+		CHECK(!time_limit_from_env("99999999999999999999"));
+		CHECK(time_limit_from_env("86400") == 86400u);
 	}
 
 } // TEST_SUITE("spawn_capture")
