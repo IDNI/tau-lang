@@ -3536,7 +3536,8 @@ ones, and `solve` answers `no solution` when no points satisfy the system
 (`solve x:qlt <= {0}:qlt || x >= {1}:qlt` gives `x := { 2 }:qlt`;
 `solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  A system the solver
 cannot decide (an atom it does not read, a named constant, a spent cell
-budget) answers `UNKNOWN` with the reason, never `no solution`.  Values have
+budget) answers `UNKNOWN` with the reason, never `no solution`.  A function
+symbol without a definition is an error, as for `sat`.  Values have
 no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
 `x := { 9223372036854775808 }:qlt`, and a `run` whose strategy keeps halving
 a gap goes on as long as it is asked to.  With one qlt variable, `--min`
@@ -3563,6 +3564,8 @@ A formula that also has variables of another type is answered when it is one
 conjunction, each type with its own extreme
 (`solve --min (x:qlt >= {0}:qlt && b:sbf = 0)` gives `x := { 0 }:qlt` and
 `b := { 0 }:sbf`); with alternatives it is `UNKNOWN`.
+A formula that folds to `T` constrains no variable, in any type: `solve`
+prints an empty solution block, and every value is a solution.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` refuses the specification: as unrealizable when the
 game decides it, and with `Tau specification is unsat` when its `always` part

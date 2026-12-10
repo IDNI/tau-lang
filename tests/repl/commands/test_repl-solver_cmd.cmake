@@ -124,6 +124,20 @@ add_repl_test(solver_cmd-qlt-solve_system-relational
 	"solve x:qlt = y:qlt && x != y." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-solve-two_points
 	"solve x:qlt = {0}:qlt && x = {1}:qlt." "no solution" NO_FAIL_REGEX)
+# A function symbol without a definition: no model can be given, and solve
+# says so as sat does for the same formula.
+add_repl_test(solver_cmd-qlt-solve-undefined_function
+	"solve x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
+add_repl_test(solver_cmd-qlt-solve-undefined_function_alone
+	"solve x:qlt < g(y:qlt) && g(y:qlt) < {0}:qlt."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
+add_repl_test(solver_cmd-qlt-sat-undefined_function
+	"sat x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]")
 # A system the point solver cannot decide is UNKNOWN, not unsatisfiable, and
 # says why: it does not solve for named points yet.
 add_repl_test(solver_cmd-qlt-solve-undecided_named
