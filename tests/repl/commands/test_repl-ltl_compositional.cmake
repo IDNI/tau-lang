@@ -24,6 +24,28 @@ add_repl_test(ltl_compositional-many_responses_without_setting
 	"ltl_compositional_parts:[^\n]*10.*: T" FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt bv TIMEOUT 60)
 
+# The parts and the whole formula reach the same verdict, with or without
+# the setting and below or above 8 stream positions. With the setting, and
+# above 8 positions without it, the parts go first and decide the
+# conjunction.
+set(_flip1 "(G (F (o1[t]:bv[1] = i1[t-1]:bv[1] && o1[t-1]:bv[1] != i1[t-2]:bv[1])))")
+set(_flip2 "(G (F (o2[t]:bv[1] = i2[t-1]:bv[1] && o2[t-1]:bv[1] != i2[t-2]:bv[1])))")
+set(_flip3 "(G (F (o3[t]:bv[1] = i3[t-1]:bv[1])))")
+add_repl_test(ltl_compositional-parts_first_with_setting
+	"set ltl-compositional on. realizable ${_flip1} && ${_flip2}"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: T"
+	FAIL_REGEX "%[0-9]+: F|Error" REQUIRES ltlsynt bv TIMEOUT 120)
+add_repl_test(ltl_compositional-parts_first_above_8_positions
+	"realizable ${_flip1} && ${_flip2} && ${_flip3}"
+	"ltl_compositional_parts:[^\n]*[^0-9]3[^0-9].*%[0-9]+: T"
+	FAIL_REGEX "%[0-9]+: F|Error" REQUIRES ltlsynt bv TIMEOUT 120)
+# Below 8 positions without the setting the whole formula goes first and
+# decides it: no parts.
+add_repl_test(ltl_compositional-whole_first_below_8_positions
+	"realizable ${_flip1} && ${_flip2}"
+	"%1: T[\r\n]" FAIL_REGEX "ltl_compositional_parts" "%1: F" "UNKNOWN"
+	"Error" REQUIRES ltlsynt bv TIMEOUT 120)
+
 # parts that share a constant are decided together
 add_repl_test(ltl_compositional-shared_constant_keeps_parts_together
 	"realizable (G (o1[t]:qlt > {a}:qlt)) && (F (o1[t]:qlt < {b}:qlt)) && (G (o2[t]:qlt > {b}:qlt)) && (F (o2[t]:qlt < {a}:qlt))"
@@ -40,6 +62,68 @@ add_repl_test(ltl_compositional-unrealizable_part
 add_repl_test(ltl_compositional-part_keeps_clause_start
 	"realizable (always o1[t]:bv[1] = 0 && o2[t]:bv[1] = o2[t-2]:bv[1] && (F (o2[t]:bv[1] = 1))) && (o1[0]:bv[1] = 1) && (G (F (o3[t]:bv[1] = 1)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]3[^0-9].*: T" ${_comp} REQUIRES ltlsynt)
+
+# A part starts where its clause starts in the whole formula (README
+# "Lookback initialization"): every always statement waits for the deepest
+# lookback of any of them, and so does a conjunct with no temporal operator.
+# A part asked from an earlier step is stronger than its conjunct, and its F
+# was the F of the conjunction. Each case is decided with the setting on and
+# off, and both must give the same verdict, that of the whole formula.
+# The T cases are T because of the lookback initialization of README
+# "Lookback initialization": a clause starts at its deepest lookback. Read
+# from step 0 with no lookback initialization, each of them is F, with the
+# setting on and off alike; the F cases stay F.
+function(_compositional_start name verdict formula)
+	if(verdict STREQUAL "T")
+		set(_wrong "%1: F")
+	else()
+		set(_wrong "%1: T")
+	endif()
+	foreach(_order IN ITEMS on off)
+		add_repl_test(ltl_compositional-start_${name}_${_order}
+			"realizable ${formula}"
+			"%1: ${verdict}[\r\n]" NO_TRACE
+			FAIL_REGEX "${_wrong}" "UNKNOWN" "Error"
+			ENV TAU_LTL_COMPOSITIONAL=${_order} REQUIRES ltlsynt)
+	endforeach()
+endfunction()
+# The clause reads t-1, so it starts at step 1, where [t >= 1] holds and
+# o1 = 1 wins (the piece [t >= 1] has no stream to start it at step 1).
+_compositional_start(time_guard_alone T
+	"G ([t >= 1] && F (o1[t-1] = 1))")
+# the guard with an input, decided by the Tau fixpoints
+_compositional_start(time_guard_on_input T
+	"G (([t >= 1] || i1[t] = 0) && F (o1[t-1] = 1))")
+# the guard with a frozen constant, a stream whose lookback does not count
+_compositional_start(time_guard_beside_constant T
+	"G (([t >= 1] || <:c>:sbf = i1[0]:sbf) && F (o1[t-1] = 1))")
+# a fixed step met at step t: o2[0] is not o2[t] from step 1 on
+_compositional_start(fixed_step_against_t T
+	"G (((o2[t] = 0 && o2[0] = 1) || (o2[t] = 1 && o2[0] = 0)) && F (o1[t-1] = 1))")
+# a clause that starts at step 2
+_compositional_start(time_guard_two_steps T
+	"G (([t >= 2] || i1[t] = 0) && F (o1[t-2] = 1))")
+# The guard in an always statement of its own waits for the lookback of the
+# other one.
+_compositional_start(own_statement_on_input T
+	"(G ([t >= 1] || i1[t] = 0)) && (G (F (o1[t-1] = 1)))")
+_compositional_start(own_statement_alone T
+	"(G [t >= 1]) && (G (F (o1[t-1] = 1)))")
+# a conjunct with no temporal operator is an always statement too
+_compositional_start(bare_time_guard T
+	"[t >= 1] && G (F (o1[t-1] = 1))")
+# The same clauses starting at step 1 where the guard asks for step 2: the
+# environment wins at step 1.
+_compositional_start(guard_past_the_start F
+	"G ([t >= 2] && F (o1[t-1] = 1))")
+_compositional_start(guard_on_input_past_the_start F
+	"G (([t >= 2] || i1[t] = 0) && F (o1[t-1] = 1))")
+_compositional_start(own_statement_past_the_start F
+	"(G ([t >= 2] || i1[t] = 0)) && (G (F (o1[t-1] = 1)))")
+# An always statement inside another clause starts with that clause, at
+# step 0: the environment wins there.
+_compositional_start(nested_always_starts_with_its_clause F
+	"(G (F (o1[t-1] = 1))) && (F ([t < 1] && G ([t >= 1] || i1[t] = 0)))")
 
 # A conjunct that reads the step in a time constraint and no stream at a
 # relative step has no stream to carry the start of its clause, so the
