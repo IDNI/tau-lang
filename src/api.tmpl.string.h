@@ -388,12 +388,15 @@ result<tref> api<node>::parse_as_written(const std::string& expr) {
 	}
 	tref parsed = spec.value();
 	r.merge(std::move(spec));
+	// The scope closes before the return: r leaves by a move, after which
+	// the guard would close it in the moved-from report only.
 	auto sc = r.open("rejected candidate");
 	r.warning("the input is not a single formula or term",
 		{{label::value, truncate_for_message(expr)}});
 	report cand = std::move(fot).report();
 	cand.demote_errors_to_warnings();
 	r.append(std::move(cand));
+	sc.close();
 	return r.with_assert_check_value(parsed);
 }
 

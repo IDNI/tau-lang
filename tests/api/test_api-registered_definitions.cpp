@@ -1,0 +1,192 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+
+using tau_api = api<node_t>;
+
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "testing"
+
+namespace {
+
+// Whether a node added to a copy of @p rep lands at the top level: no scope
+// of @p rep is left open. A release build prints such a report too, with
+// every later node nested under the scope.
+bool no_open_scope(const report& rep) {
+	report probe = rep;
+	probe.info("probe");
+	return probe.nodes().back().parent < 0;
+}
+
+// @p rep printed whole. A DBG build asserts on a report with an open scope,
+// and an abort inside doctest's report of a failed check hangs the process,
+// so such a report is named, not printed.
+std::string printed(const report& rep) {
+	if (!no_open_scope(rep)) return "(a report with an open scope)";
+	std::ostringstream os;
+	rep.print(os);
+	return os.str();
+}
+
+// Registers the definitions the cases call, and nothing else.
+void register_definitions() {
+	tau_api::reset_definitions();
+	REQUIRE( tau_api::get_definition("rd_t(x) := T").has_value() );
+	REQUIRE( tau_api::get_definition("rd_z(x) := x = 0").has_value() );
+	REQUIRE( tau_api::get_definition("rd_f(x) := x'").has_value() );
+	REQUIRE( tau_api::get_definition("rd_c(x) := rd_z(x)").has_value() );
+	REQUIRE( tau_api::get_definition("rd_eq(x, y) := x = y").has_value() );
+}
+
+} // namespace
+
+// get_definition registers a definition, and the decision procedures apply
+// it to a formula that calls it, as the REPL does after `rd_t(x) := T.`:
+// `sat rd_t(0)` is T there.
+TEST_SUITE("Tau API - registered definitions") {
+
+	TEST_CASE("sat unsat and valid apply a registered definition") {
+		register_definitions();
+		auto t = tau_api::sat("rd_t(0)");
+		INFO( printed(t.report()) );
+		REQUIRE( t.has_value() );
+		CHECK( t.value() );
+		auto f = tau_api::sat("rd_z(1)");
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		CHECK( !f.value() );
+		auto u = tau_api::unsat("rd_z(1)");
+		REQUIRE( u.has_value() );
+		CHECK( u.value() );
+		auto v = tau_api::valid("rd_z(0)");
+		REQUIRE( v.has_value() );
+		CHECK( v.value() );
+		auto nv = tau_api::valid("rd_z(1)");
+		REQUIRE( nv.has_value() );
+		CHECK( !nv.value() );
+		auto vs = tau_api::valid_spec("rd_z(0)");
+		REQUIRE( vs.has_value() );
+		CHECK( vs.value() );
+		tau_api::reset_definitions();
+	}
+
+	TEST_CASE("a registered function and a definition that calls another") {
+		register_definitions();
+		auto one = tau_api::sat("rd_f(0) = 1");
+		INFO( printed(one.report()) );
+		REQUIRE( one.has_value() );
+		CHECK( one.value() );
+		auto zero = tau_api::sat("rd_f(1) = 1");
+		REQUIRE( zero.has_value() );
+		CHECK( !zero.value() );
+		auto c = tau_api::sat("rd_c(1)");
+		INFO( printed(c.report()) );
+		REQUIRE( c.has_value() );
+		CHECK( !c.value() );
+		auto c0 = tau_api::valid("rd_c(0)");
+		REQUIRE( c0.has_value() );
+		CHECK( c0.value() );
+		tau_api::reset_definitions();
+	}
+
+	TEST_CASE("realizable and unrealizable apply a registered definition") {
+		register_definitions();
+		auto r = tau_api::realizable("rd_t(0)");
+		INFO( printed(r.report()) );
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		auto u = tau_api::unrealizable("rd_z(1)");
+		REQUIRE( u.has_value() );
+		CHECK( u.value() );
+		auto copy = tau_api::realizable("always rd_eq(o1[t], i1[t])");
+		INFO( printed(copy.report()) );
+		REQUIRE( copy.has_value() );
+		CHECK( copy.value() );
+		auto pinned = tau_api::realizable(
+			"always rd_eq(o1[t], i1[t]) && always o1[t] = 0");
+		INFO( printed(pinned.report()) );
+		REQUIRE( pinned.has_value() );
+		CHECK( !pinned.value() );
+		tau_api::reset_definitions();
+	}
+
+	TEST_CASE("the tref and htref overloads apply a registered definition") {
+		register_definitions();
+		auto fm = tau_api::get_formula("rd_z(1)");
+		REQUIRE( fm.has_value() );
+		auto s = tau_api::sat(fm.value());
+		INFO( printed(s.report()) );
+		REQUIRE( s.has_value() );
+		CHECK( !s.value() );
+		auto v = tau_api::valid(fm.value());
+		REQUIRE( v.has_value() );
+		CHECK( !v.value() );
+		auto r = tau_api::realizable(fm.value());
+		REQUIRE( r.has_value() );
+		CHECK( !r.value() );
+		auto h = tau_api::geth_formula("rd_t(0)");
+		REQUIRE( h.has_value() );
+		auto hs = tau_api::sat(h.value());
+		REQUIRE( hs.has_value() );
+		CHECK( hs.value() );
+		tau_api::reset_definitions();
+	}
+
+	// A spec's own definition may call a registered one, and is kept over
+	// a registered one of its head.
+	TEST_CASE("a spec calls a registered definition") {
+		register_definitions();
+		auto own = tau_api::sat("rd_o(x) := rd_z(x). rd_o(1).");
+		INFO( printed(own.report()) );
+		REQUIRE( own.has_value() );
+		CHECK( !own.value() );
+		auto kept = tau_api::sat("rd_z(x) := T. rd_z(1).");
+		INFO( printed(kept.report()) );
+		REQUIRE( kept.has_value() );
+		CHECK( kept.value() );
+		auto core = tau_api::unsat_core("rd_z(1).", false);
+		INFO( printed(core.report()) );
+		REQUIRE( core.has_value() );
+		CHECK( core.value().size() == 1 );
+		tau_api::reset_definitions();
+	}
+
+	// A formula with a trailing '.' is read as a spec, and the formula
+	// reading is reported as a rejected candidate under a scope of its own,
+	// closed before the spec is decided.
+	TEST_CASE("a call with a trailing dot is decided and its report prints") {
+		register_definitions();
+		auto s = tau_api::sat("rd_t(0).");
+		CHECK( no_open_scope(s.report()) );
+		INFO( printed(s.report()) );
+		REQUIRE( s.has_value() );
+		CHECK( s.value() );
+		auto f = tau_api::sat("rd_z(1).");
+		CHECK( no_open_scope(f.report()) );
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		CHECK( !f.value() );
+		auto r = tau_api::realizable("rd_z(1).");
+		CHECK( no_open_scope(r.report()) );
+		INFO( printed(r.report()) );
+		REQUIRE( r.has_value() );
+		CHECK( !r.value() );
+		tau_api::reset_definitions();
+	}
+
+	// A call of no definition stays an error, and the error prints.
+	TEST_CASE("an undefined call is an error that prints") {
+		tau_api::reset_definitions();
+		for (const char* text : { "rd_undefined(0)", "rd_undefined(0)." }) {
+			CAPTURE( text );
+			auto s = tau_api::sat(text);
+			CHECK( !s.has_value() );
+			REQUIRE( no_open_scope(s.report()) );
+			std::ostringstream os;
+			s.report().print(os);
+			CHECK( os.str().find("unresolved function or predicate symbol")
+				!= std::string::npos );
+		}
+	}
+}
