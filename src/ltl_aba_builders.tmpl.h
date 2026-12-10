@@ -182,7 +182,9 @@ inline void define_environment_testers(
 {
 	if (testers.empty()) return;
 	std::string definition = "1";
-	append_tester_constraints(definition, testers);
+	// exact: a state the environment may set off its operator's value
+	// would make a loss no proof
+	append_tester_constraints(definition, testers, true);
 	for (const auto& t : testers) input_props.push_back(t.state_var);
 	for (std::string* s : skeletons)
 		if (!s->empty()) *s = "(" + definition + ") -> (" + *s + ")";
@@ -1241,6 +1243,10 @@ static bool past_testers_predict_inputs(tref fm) {
 // when it meets the formula, and no prediction leaks to it. The operators
 // an identity removes first (rewrite_past_over_future) never reach the
 // testers.
+// Where the formula reads the operator in one polarity only, the system's
+// state bounds it only from the side that polarity needs
+// (append_tester_constraints), and predicts nothing the formula does not
+// need; the environment's definition stays exact.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	// An uninterpreted constant stays in the formula, a free symbol of it:

@@ -404,13 +404,20 @@ past_over_future_case(finite_prediction_past_one
 past_over_future_case(finite_hidden_tester
 	"F (((${_o1} = 1) && [t > 0] && !(O (F (${_i1} = 1)))) || ((${_i1} = 1) && (${_o2} = 1)))" T FINITE)
 
+# Only the hidden testers win `_hidden_win`, which holds on every run: the
+# formula reads `O psi` negated, so the system's tester may stay at or above
+# it, but at 1 the system needs i3 to stay 0, and at 0 it needs `O psi` to
+# be false, and neither can it know. (`(o1 = 1) W (O (F (i1 = 1)))` reads its
+# operator as it is, and the system's tester, which may stay at or below it,
+# wins it: uncovered_weak_until.)
+set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))")
 # The system's testers are tried first, and a loss of theirs decides
 # nothing: no counter-strategy of that game is shown, on stderr
 # (ltl-witness) or to `explain`, and `run`, which plays them, does not call
 # the formula unrealizable. The one shown is the exact game's; with the
 # tester hidden, its dual game, where the system sees the tester, has none.
 add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
-	"set ltl-witness on. realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))"
+	"set ltl-witness on. realizable ${_hidden_win}"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|COUNTER-STRATEGY|UNKNOWN|%1: F"
 	REQUIRES ltlsynt bv)
@@ -426,7 +433,7 @@ add_repl_test(ltl_temporal-past_over_future_explain_the_exact_game
 	REQUIRES ltlsynt bv)
 add_multiline_repl_test(ltl_temporal-past_over_future_run_no_strategy
 	"not executable: no strategy was synthesised"
-	STDIN "run (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1))).\\nq\\nq\\n"
+	STDIN "run ${_hidden_win}.\\nq\\nq\\n"
 	FAIL_REGEX "unrealizable|:= |UNKNOWN"
 	REQUIRES ltlsynt bv)
 # Where the system's testers win, `run` plays their strategy: o3 copies i1.
@@ -437,10 +444,41 @@ add_multiline_repl_test(ltl_temporal-past_over_future_run_system_testers
 	FAIL_REGEX "unsat|not executable|UNKNOWN"
 	REQUIRES ltlsynt bv)
 add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
-	"set ltl-export-strategy hoa. realizable (${_o1} = 1) W (O (F (${_i1} = 1)))"
+	"set ltl-export-strategy hoa. realizable ${_hidden_win}"
 	"%1: T[\r\n]" NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|__hidden|__past|UNKNOWN|%1: F"
 	REQUIRES ltlsynt bv)
+
+# `G((o2 = 1) || !O psi)` with psi `(i2[t-1] = 1) && G (i3 = 0)` is met by
+# o2 = 1 at every step, whatever `O psi` is. The lookback keeps the root
+# identity away, so the past tester decides it. The formula reads `O psi`
+# negated, so the system-owned tester may stay at or above it and never has
+# to predict i3. The second formula is the same clause as a revision at
+# step 1 decides it, after i2 = 1 and i3 = 0 at step 0: either i3 is 1 at
+# some step, or it stays 0 and o2 is 1 at every step.
+set(_pof_psi "(i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)")
+set(_pof_clause "G((o2[t]:bv[1] = 1) || !O(${_pof_psi}))")
+set(_pof_lookback "realizable ${_pof_clause}")
+set(_pof_revision "realizable (G (u[t]:tau = i1[t]:tau && o4[t]:bv[1] = i3[t]:bv[1] && o1[t]:bv[1] = i2[t]:bv[1])) && (((!(H(i3[t]:bv[1] = 0) && G(i3[t]:bv[1] = 0))) && ${_pof_clause}) || (H(i3[t]:bv[1] = 0) && G(i3[t]:bv[1] = 0) && G(o2[t]:bv[1] = 1)))")
+foreach(_case lookback revision)
+	foreach(_mode atoms subformulas hybrid)
+		add_repl_test(ltl_temporal-past_over_future_negated_${_case}_${_mode}
+			"${_pof_${_case}}" "%1: T[\r\n]"
+			FLAGS --ltl-propositions ${_mode} NO_TRACE
+			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
+			REQUIRES ltlsynt bv)
+	endforeach()
+endforeach()
+# `run` plays the system-owned tester: i2 is 1 at step 0, so from step 1 on
+# `O psi` holds while i3 stays 0, and o2 is 1.
+foreach(_mode atoms subformulas hybrid)
+	add_multiline_repl_test(ltl_temporal-past_over_future_negated_run_${_mode}
+		"o2\\[1\\] := 1\n.*o2\\[2\\] := 1"
+		STDIN "run 3 steps ${_pof_clause}.\\n1\\n0\\n0\\n0\\n0\\nq\\n"
+		FLAGS --ltl-propositions ${_mode}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|not executable|o2\\[[12]\\] := 0"
+		REQUIRES ltlsynt bv)
+endforeach()
 
 # An eventuality with a lagged witness, triggered by an input. Whether the
 # environment can block the witness `o1[t] = o1[t-1]` on the trigger step

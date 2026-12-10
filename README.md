@@ -1785,9 +1785,18 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   (`realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))`).
 - **Past over future in `run`**: `run`, compiled programs and the AIGER
   export play the tester of a past operator over a future operand as an
-  output, which has to predict the inputs. Where only the hidden tester of
-  `realizable` wins (see [Full LTL operators](#full-ltl-operators)), as in
-  `(o1[t] = 1) W (O (F (i1[t] = 1)))`, `run` finds no strategy, and says
+  output, which has to predict the inputs. Where the formula reads the
+  operator in one polarity only, the output need only lie on one side of
+  the operator's value: at or below it where the formula reads it as it is,
+  at or above it where the formula reads it negated. So `run` plays
+  `(o1[t] = 1) W (O (F (i1[t] = 1)))` and
+  `G((o2[t] = 1) || !O((i2[t-1] = 1) && G(i3[t] = 0)))`, met by o1 = 1 and
+  o2 = 1 forever. Where only the hidden tester of `realizable` wins (see
+  [Full LTL operators](#full-ltl-operators)), which can happen where the
+  formula reads the operator both ways, under `<->`, `^` or a condition, or
+  where a future operator outside it settles what that side leaves open, as
+  in `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`, which holds on
+  every run, `run` finds no strategy, and says
   that none was synthesised: a loss of the tester as an output proves
   nothing, so `run` does not call the formula unrealizable, and neither
   `ltl-witness` nor `explain` shows that game's counter-strategy. With the

@@ -147,14 +147,17 @@ add_repl_test(self_check_stop-program_not_made
 	REQUIRES ltlsynt bv)
 
 # A win of the hidden testers (README "Past over future in `run`"): the
-# decision hides the tester of `O (F (i1 = 1))` from the system, and
-# o1 = 1 forever meets the formula, so T is right. `run` plays the tester as
-# a system output, which has to predict the inputs, and finds no strategy, so
-# the program of the verdict cannot be built: with the default check, the
-# answer is the internal error. The fix makes `run` play the hidden-tester
-# strategy, and the answer is T again.
+# decision hides the tester of `O psi` from the system, and the formula holds
+# on every run, so T is right. `run` plays the tester as a system output,
+# which may stay at or above `O psi`, read negated here, but has to predict
+# i3 at either value, and finds no strategy, so the program of the verdict
+# cannot be built: with the default check, the answer is the internal error.
+# The fix makes `run` play the hidden-tester strategy, and the answer is T
+# again. (`(o1 = 1) W (O (F (i1 = 1)))`, which reads its operator as it is,
+# is won by the system's tester, which may stay at or below it, and `run`
+# plays it.)
 add_repl_test(self_check_stop-hidden_tester_win
-	"realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))"
+	"realizable G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))"
 	"Tau contradicts itself: [^\n]*could not be built: Tau specification is not executable: no strategy was synthesised"
 	NO_TRACE FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
