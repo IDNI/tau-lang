@@ -361,13 +361,26 @@ struct isolation {
  * unless `x` fails `RE_CHECK`. The MULTIPLE's witness is the lone term of
  * `q`, guarded over the literals it rewrites in the SAFE pass alone.
  *
+ * THE ARM-WISE TEST, over the part's own atoms in both passes, for a
+ * LATTICE WITNESS: one `min` or `max` atom `μ` with affine arms `s`, `t`.
+ * Each other literal holding `x` is a WHOLE SIDE — `x` or `x′` against a
+ * side free of `x`, or a BOUNDARY equation — written `L[x ← μ]`; or has a
+ * DIRECTION, read with no anchor, LOCAL BY RANGE at `[0, 2ⁿ − 1]` and then
+ * at the hull of the arms: UP under `min` and DOWN under `max` it is
+ * written as `L[x ← s]` and `L[x ← t]`, the other direction, through no
+ * monus and no LOCAL BY RANGE sum, as `L[x ← μ]`. Each rewrite passes the
+ * width rule, a half against its arm, a whole one against both. A literal
+ * of no row, a negative tree among them, fails the test. Passed with
+ * `a ∈ {1, 2ⁿ − 1}`, SOLVE is safe; failed, the ALL pass substitutes `μ`
+ * as an unsafe move.
+ *
  * THE TRANSACTION: a part keeps that pass when it fired no unsafe move or
  * left the part FULLY PURE; else `ISOLATE_PART` runs again from the part as
  * it entered, with the SAFE moves alone — FOLD, COUNT, FM, THE MONOTONE MOVE,
  * RANGE RENAME, THE PAIR RULE, SPLIT MIN/MAX, HELLY, WINDOW FM, ANCHORED
  * ENDS, ARCS, ENUMERATE,
  * and SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole part,
- * PROP 3, and the MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows.
+ * a lattice witness by the arm-wise test, PROP 3, and the MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows.
  * ARCS and ENUMERATE build only atoms free of the block; HELLY and
  * WINDOW FM bring no inverse and no mask, a sibling in both starts of a
  * pair taking the sum or difference of its two coefficients there, in
@@ -381,8 +394,8 @@ struct isolation {
  * RENAME's `[g ← x]` and THE PAIR RULE's — enters negative trees and binder
  * units, and CONVERT
  * and SPLIT MIN/MAX rewrite one literal alone, so none of them needs another
- * occurrence read, but for RANGE RENAME's plain bounds and THE PAIR RULE's
- * sums and literal;
+ * occurrence read, but for RANGE RENAME's plain bounds, THE PAIR RULE's
+ * sums and literal and the literals the arm-wise test reads;
  * ENUMERATE reads its constant bounds alone, the MULTIPLE its equation and
  * the occurrences it replaces. COUNT, RENAME, FM, HELLY, WINDOW FM, ANCHORED
  * ENDS and ARCS need every occurrence of their variable read, a scaled one
@@ -404,7 +417,8 @@ struct isolation {
  * keys memoised. Every test on a variable is a scan of its stored
  * occurrences, redone only after a move touched one of its conjuncts. The
  * guard on SOLVE reads cached free-variable sets of the atoms mentioning
- * `x` before anything is dropped or substituted; the MULTIPLE scans the
+ * `x` before anything is dropped or substituted, the arm-wise test one
+ * direction per literal it reads; the MULTIPLE scans the
  * pivot's holders once and builds one form per side it rewrites. Each
  * firing of RANGE RENAME walks the holders of a pivot whose occurrences are
  * unread, unreadable or may bound its operand, once, pruned at subtrees free

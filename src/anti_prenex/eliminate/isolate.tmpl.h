@@ -403,6 +403,8 @@ struct local_anchors {
 	/// bounds' `lo` and `hi` as asked, else at the type's ends? Unset, none.
 	std::function<bool(const arith_form&, bool below, bool above)> one_copy;
 	bool below = false, above = false;
+	/// A trend rested on a monus or on LOCAL BY RANGE's sum.
+	bool summed = false;
 };
 
 template <NodeType node>
@@ -444,6 +446,7 @@ std::optional<trend> monus_trend(const arith_form& f, tref x,
 {
 	const std::optional<form_row> r = monus_of<node>(f);
 	if (!r) return std::nullopt;
+	a.summed = true;
 	return meet(term_trend<node>(r->a, x, a),
 		reversed(term_trend<node>(r->b, x, a)));
 }
@@ -498,6 +501,7 @@ std::optional<trend> range_trend(const arith_form& f, tref x,
 		if (a.one_copy(f, below, above)) {
 			a.below = a.below || below;
 			a.above = a.above || above;
+			a.summed = true;
 			return at->c.le_half() ? t : reversed(t);
 		}
 	return std::nullopt;
@@ -545,12 +549,13 @@ std::optional<direction> literal_direction(const arith_reading<node>& r,
 		reversed(form_trend<node>(r.form(1), x, a)));
 	else if (r.is_equation()) {
 		const arith_form& p = r.form(0);
-		const bool below = a.below, above = a.above;
+		const bool below = a.below, above = a.above, summed = a.summed;
 		t = form_trend<node>(p, x, a);
 		if (t == trend::none) {
 			// `−p` rests on its own certificates.
 			a.below = below;
 			a.above = above;
+			a.summed = summed;
 			t = form_trend<node>(arith_form_scaled(p,
 				-modular_word(p.constant.width(), 1)), x, a);
 		}
@@ -958,6 +963,18 @@ private:
 	/// the rewrite of every atom mentioning the variable @p i in its holders
 	/// that are binder units, or with @p units false in its other holders?
 	bool admitted(size_t i, size_t k, const width_guard<node>& g, bool units);
+	/// A LATTICE WITNESS that passes THE ARM-WISE TEST: its lattice term and
+	/// the receiving literals written as two halves, in holder order; every
+	/// other receiving literal is written whole.
+	struct arm_rows {
+		arith_lattice m;
+		std::vector<size_t> halves;
+	};
+	/// THE ARM-WISE TEST of SOLVE's pin @p g on the variable @p i, the
+	/// conjunct @p k its equation; nothing when its witness is no lattice
+	/// witness or a receiving literal fails it.
+	std::optional<arm_rows> arm_wise(size_t i, size_t k,
+		const width_guard<node>& g);
 	/// SOLVE with `v = 0` on the equation @p o in the conjunct @p k; false,
 	/// nothing touched, when the guard on SOLVE refuses it.
 	bool solve(size_t i, size_t k, const occurrence& o);
@@ -988,6 +1005,8 @@ private:
 	bool arcs(size_t i, const arc_reading& r);
 	/// `[0, 2ⁿ − 1]`, the range that decides nothing.
 	static_range full() const { return { modular_word(width), top }; }
+	/// The HULL of the arms of @p m, `[min(lo s, lo t), max(hi s, hi t)]`.
+	static_range hull(const arith_lattice& m);
 	/// The STATIC RANGE of the form @p f, `var(v)` that of the variable `v`:
 	/// THE ROW TERM first, then THE FORM RULE; nothing when its interval
 	/// passes one copy of `[0, 2ⁿ)`. With @p fixed, its atom is read as its
@@ -1573,6 +1592,80 @@ bool part_isolation<node>::admitted(size_t i, size_t k,
 }
 
 template <NodeType node>
+auto part_isolation<node>::arm_wise(size_t i, size_t k,
+	const width_guard<node>& g) -> std::optional<arm_rows>
+{
+	using tau = tree<node>;
+	const tref x = xs[i];
+	const std::optional<arith_lattice> m = arith_lattice_of<node>(g.t, type);
+	if (!m) return std::nullopt;
+	const width_guard<node> gs(x, m->a), gt(x, m->b);
+	if (!gs.affine || !gt.affine) return std::nullopt;
+	// THE WIDTH GUARD's rule on the literal `c` rewritten by `p`'s witness.
+	auto fits = [x](tref c, const width_guard<node>& p) {
+		return !p.arithmetic || width_admitted(get_free_vars<node>(c).size(),
+			detail::rewritten_width<node>(c, x, p.t));
+	};
+	// No bound anchors a direction: LOCAL BY RANGE reads `x` at `[0, F]`,
+	// then at the hull of the arms, which holds `μ` and both arms.
+	local_anchors a;
+	std::optional<static_range> at_hull;
+	auto in_copy = [&](const arith_form& f, const static_range& at) {
+		return form_range(f, [&](tref v) {
+			return tau::subtree_equals(v, x) ? at : var_range(v);
+		}).has_value();
+	};
+	a.one_copy = [&](const arith_form& f, bool below, bool above) {
+		if (below || above) return false;
+		if (in_copy(f, full())) return true;
+		if (!at_hull) at_hull = hull(*m);
+		return *at_hull != full() && in_copy(f, *at_hull);
+	};
+	auto bare = [x](const arith_form& f, const modular_word& c) {
+		return f.terms.size() == 1 && f.terms[0].m.size() == 1
+			&& f.terms[0].c == c && is_bare<node>(f.terms[0].m[0], x);
+	};
+	const direction spread = m->is_min ? direction::up : direction::down;
+	arm_rows r{ *m, {} };
+	for (size_t h : vs[i].holders) {
+		const read_conjunct<node>& e = cs[h];
+		if (e.c == nullptr || h == k) continue;
+		if (!e.r.is_order_atom() && !e.r.is_equation()) return std::nullopt;
+		const std::span<const occurrence> os = e.r.of(x);
+		// A WHOLE SIDE: `x` or `x′` against a side free of `x`, or a BOUNDARY
+		// equation; any other ring-linear equation has no direction.
+		bool whole = os.empty();
+		if (!whole && e.order) {
+			const arith_form& f = e.r.form(os[0].side);
+			whole = os.size() == 1 && ((bare(f, one) && f.constant.is_zero())
+				|| (bare(f, top) && f.constant == top));
+		} else if (!whole && os[0].kind == occurrence_kind::ring_linear) {
+			const arith_form& p = e.r.form(0);
+			const bool up = bare(p, one);
+			if (!up && !bare(p, top)) return std::nullopt;
+			const modular_word at = up ? -p.constant : p.constant;
+			if (!at.is_zero() && at != top) return std::nullopt;
+			whole = true;
+		}
+		if (!whole) {
+			a.summed = false;
+			const std::optional<direction> d =
+				literal_direction<node>(e.r, x, a);
+			if (!d) return std::nullopt;
+			if (*d == spread) {
+				if (!fits(e.c, gs) || !fits(e.c, gt)) return std::nullopt;
+				r.halves.push_back(h);
+				continue;
+			}
+			// KEPT WHOLE: no `⊞` on the path to `x`.
+			if (a.summed) return std::nullopt;
+		}
+		if (!fits(e.c, g)) return std::nullopt;
+	}
+	return r;
+}
+
+template <NodeType node>
 bool part_isolation<node>::solve(size_t i, size_t k, const occurrence& o) {
 	const tref x = xs[i];
 	const modular_word a = cs[k].r.coefficient(o);
@@ -1580,17 +1673,31 @@ bool part_isolation<node>::solve(size_t i, size_t k, const occurrence& o) {
 		-a.inverse()), type);
 	const width_guard<node> g(x, w);
 	if (!admitted(i, k, g, true)) return false;
+	const bool unit = a == one || a == top;
+	const std::optional<arm_rows> rows = unit && !g.affine
+		? arm_wise(i, k, g) : std::nullopt;
 	// The ALL pass leaves the part's own atoms unguarded, so a SOLVE that
 	// the SAFE pass would refuse there is an unsafe move.
-	const bool safe = (a == one || a == top) && admitted(i, k, g, false);
+	const bool safe = unit && (rows || admitted(i, k, g, false));
 	if (!safe && moves == move_set::safe) return false;
 	if (!safe) unsafe_fired = true;
 	// The one-point rule: `e`'s image is `T`.
 	const std::vector<size_t> hs = vs[i].holders;
 	drop(k);
+	size_t next = 0;
 	for (size_t h : hs) {
-		if (cs[h].c == nullptr) continue;
-		replace(h, subst_var<node>(cs[h].c, x, w, regime::backed));
+		const tref c = cs[h].c;
+		if (c == nullptr) continue;
+		if (rows && next < rows->halves.size() && rows->halves[next] == h) {
+			++next;
+			drop(h);
+			for (tref arm : { rows->m.a, rows->m.b }) {
+				add(subst_var<node>(c, x, arm, regime::backed));
+				if (unsat) return true;
+			}
+			continue;
+		}
+		replace(h, subst_var<node>(c, x, w, regime::backed));
 		if (unsat) return true;
 	}
 	vs[i].in_X = false;
@@ -2468,11 +2575,8 @@ std::optional<typename part_isolation<node>::split_row>
 		r.side = s;
 		if (!accept(r)) continue;
 		// The certificate covers the arms: `μ` read at their hull.
-		const static_range ps = term_range(m->a, var);
-		const static_range qs = term_range(m->b, var);
-		const std::pair<tref, static_range> hull{ a.m[0],
-			{ std::min(ps.lo, qs.lo), std::max(ps.hi, qs.hi) } };
-		if (!form_range(f, var, &hull)) continue;
+		const std::pair<tref, static_range> at{ a.m[0], hull(*m) };
+		if (!form_range(f, var, &at)) continue;
 		r.lift.emplace(a.c, scaled(form_rest{ &f, j }, one));
 		return r;
 	}
@@ -3228,6 +3332,13 @@ static_range part_isolation<node>::var_range(tref v) {
 	if (!vs[j].range_stale) return vs[j].range.value_or(full());
 	const bound_meet m = meet_bounds(j, std::nullopt, true);
 	return m.empty ? full() : m.range;
+}
+
+template <NodeType node>
+static_range part_isolation<node>::hull(const arith_lattice& m) {
+	auto var = [this](tref v) { return var_range(v); };
+	const static_range ps = term_range(m.a, var), qs = term_range(m.b, var);
+	return { std::min(ps.lo, qs.lo), std::max(ps.hi, qs.hi) };
 }
 
 template <NodeType node>

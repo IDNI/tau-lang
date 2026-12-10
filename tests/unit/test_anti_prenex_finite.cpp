@@ -4533,9 +4533,16 @@ TEST_CASE("S21: siblings") {
 }
 
 TEST_CASE("S21: a literal built after a turn") {
+	// y's SOLVE writes its whole-side literals whole, a safe move.
+	auto safe = [](const fixture& f) {
+		bool unsafe = true;
+		REQUIRE(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+	};
 	SUBCASE("y's SOLVE builds max(x, 3) < u") {
 		fixture f = make("ex x ex y (y:bv[8] = max(x:bv[8], { 3 }:bv[8]) "
 			"&& x:bv[8] < a:bv[8] && max(y:bv[8], { 4 }:bv[8]) < u:bv[8]).");
+		safe(f);
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
 		CHECK(bv_equivalent(iso.indep, parse("{ 0 }:bv[8] < a:bv[8] "
@@ -4546,6 +4553,7 @@ TEST_CASE("S21: a literal built after a turn") {
 		fixture f = make("ex y ex x (y:bv[8] = max(x:bv[8], { 3 }:bv[8]) "
 			"&& x:bv[8] < a:bv[8] && y:bv[8] < u:bv[8] "
 			"&& w:bv[8] < y:bv[8]').");
+		safe(f);
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
 		CHECK(!holds(iso.indep, tau::bf_max));
@@ -6890,6 +6898,240 @@ TEST_CASE("S32: a clamp's shift as a window source, then ENUMERATE") {
 	CHECK(kept_in(renamed, f.P[0]));
 	CHECK(!left_holds(renamed, tau::bf_min));
 	CHECK(!left_holds(renamed, tau::bf_shr));
+}
+
+} // TEST_SUITE
+
+// --- ARM-WISE SOLVE ----------------------------------------------------------------
+
+namespace {
+
+/// BRUTE FORCE: `∃y body` over bv[n], parsed.
+tref brute_ex_y(const std::string& body, size_t n) {
+	return parse((brute_text(body, n, "y") + ".").c_str());
+}
+
+/// `y = op(s, t)` over bv[n] in the spelling @p spelling: `y` on the left,
+/// on the right, or with `a = 2ⁿ − 1`, `op(s, t) − y = 0`.
+std::string lattice_eq(const words& b, const std::string& op,
+	const std::string& s, const std::string& t, size_t spelling = 0)
+{
+	const std::string mu = op + "(" + s + ", " + t + ")", y = b.w("y");
+	if (spelling == 0) return y + " = " + mu;
+	if (spelling == 1) return mu + " = " + y;
+	return mu + " - " + y + " = " + b.k(0);
+}
+
+/// SOLVE takes `y` out of `ex y (body)` over bv[n] by THE ARM-WISE TEST: the
+/// ALL pass fires no unsafe move, and the SAFE pass, which refuses a lattice
+/// witness the test fails, eliminates `y`, in agreement with brute force up
+/// to bv[4], else with the source. Its formula comes back.
+tref check_arm_wise(const std::string& body, size_t n) {
+	CAPTURE(body);
+	fixture f = make(("ex y (" + body + ").").c_str());
+	bool unsafe = true;
+	REQUIRE(all_pass(f, &unsafe).has_value());
+	CHECK(!unsafe);
+	const std::optional<tref> r = safe_pass(f);
+	REQUIRE(r.has_value());
+	CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	CHECK(bv_equivalent(*r, n <= 4 ? brute_ex_y(body, n) : f.quantified));
+	return *r;
+}
+
+/// THE ARM-WISE TEST fails on @p src, `y` its first block variable: the
+/// SAFE pass keeps `y`; the ALL pass substitutes the witness as an unsafe
+/// move or, with @p unit, keeps `y` too.
+void check_arm_refused(const std::string& src, bool unit = false) {
+	CAPTURE(src);
+	fixture f = make(src.c_str());
+	const std::optional<tref> s = safe_pass(f);
+	CHECK((!s || ap::free_in<node_t>(*s, f.P[0])));
+	bool unsafe = false;
+	const std::optional<tref> a = all_pass(f, &unsafe);
+	if (unit) {
+		CHECK((!a || ap::free_in<node_t>(*a, f.P[0])));
+		return;
+	}
+	REQUIRE(a.has_value());
+	CHECK(unsafe);
+	CHECK(!ap::free_in<node_t>(*a, f.P[0]));
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: ARM-WISE SOLVE") {
+
+TEST_CASE("S33: the rows against brute force at bv[3] and bv[4]") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const std::string y = b.w("y"), u = b.w("u"), r = b.w("r"),
+			s = b.w("s"), t = b.w("t");
+		// Terms increasing in `y`: a shift, a quotient, a monus, and a sum
+		// LOCAL BY RANGE certifies at `[0, F]`.
+		const std::string shift = "(" + y + " >> " + b.k(1) + ")",
+			quotient = "(" + y + " / " + b.k(3) + ")",
+			monus = "(" + y + " - min(" + y + ", " + r + "))",
+			ranged = "{ 2 }:bv[" + std::to_string(n) + "] * (" + y + " >> "
+				+ b.k(n - 2) + ") + min(" + r + ", " + b.k(1) + ")";
+		for (const std::string op : { "min", "max" }) {
+			const bool is_min = op == "min";
+			// UP under `min` distributes, DOWN under `max`.
+			auto spread = [&](const std::string& p) {
+				return is_min ? b.lt(u, p) : b.lt(p, u); };
+			auto other = [&](const std::string& p) {
+				return is_min ? b.lt(p, u) : b.lt(u, p); };
+			const std::string eq = lattice_eq(b, op, s, t);
+			for (const std::string& lit : {
+				spread(shift), spread(quotient), spread(monus),
+				spread(ranged),
+				// KEPT WHOLE
+				other(shift),
+				// WHOLE SIDE: a bound, a BOUNDARY literal beside a literal
+				// that makes `y` a candidate, a complement beside one that
+				// keeps RENAME off `y′`, and the two absorbed by LATTICE ROWS
+				b.le(y, u), (is_min ? "!(" + y + " = " + b.k(0) + ")"
+					: y + " = " + b.k(0)) + " && " + spread(shift),
+				b.lt(y + "'", u) + " && " + spread(shift), b.le(y, s),
+				b.lt(s, y),
+				// two receiving literals
+				spread(shift) + " && " + other(quotient) })
+			{
+				check_arm_wise(eq + " && " + lit, n);
+			}
+			for (size_t spelling : { size_t{1}, size_t{2} })
+				check_arm_wise(lattice_eq(b, op, s, t, spelling) + " && "
+					+ spread(shift), n);
+			// affine arms
+			check_arm_wise(lattice_eq(b, op, s + " + " + r, b.k(5)) + " && "
+				+ spread(shift), n);
+		}
+	}
+}
+
+TEST_CASE("S33: what is written") {
+	const words b{ 8 };
+	const std::string y = b.w("y"), u = b.w("u"), s = b.w("s"), t = b.w("t");
+	const std::string shift = "(" + y + " >> " + b.k(1) + ")";
+	const std::string eq = lattice_eq(b, "min", s, t);
+	SUBCASE("DISTRIBUTED: one half per arm") {
+		check_atoms(check_arm_wise(eq + " && " + b.lt(u, shift), 8),
+			{ "u:bv[8] < (s:bv[8] >> { 1 }:bv[8]).",
+				"u:bv[8] < (t:bv[8] >> { 1 }:bv[8])." });
+	}
+	SUBCASE("KEPT WHOLE") {
+		check_atoms(check_arm_wise(eq + " && " + b.lt(shift, u), 8),
+			{ "(min(s:bv[8], t:bv[8]) >> { 1 }:bv[8]) < u:bv[8]." });
+	}
+	SUBCASE("a WHOLE SIDE, left to SPLIT MIN/MAX") {
+		check_atoms(check_arm_wise(eq + " && " + b.le(y, u), 8),
+			{ "!(u:bv[8] < min(s:bv[8], t:bv[8]))." });
+	}
+	SUBCASE("a sum LOCAL BY RANGE certifies at [0, F]") {
+		check_atoms(check_arm_wise(eq + " && u:bv[8] < { 2 }:bv[8] * (y:bv[8] "
+			">> { 6 }:bv[8]) + min(r:bv[8], { 1 }:bv[8])", 8),
+			{ "u:bv[8] < { 2 }:bv[8] * (s:bv[8] >> { 6 }:bv[8]) "
+				"+ min(r:bv[8], { 1 }:bv[8]).",
+				"u:bv[8] < { 2 }:bv[8] * (t:bv[8] >> { 6 }:bv[8]) "
+				"+ min(r:bv[8], { 1 }:bv[8])." });
+	}
+	SUBCASE("a sum certified at the hull of the arms") {
+		// `p ∈ [0, 5]` and the arm `4` give the hull `[0, 5]`; `p & c = d`
+		// keeps RANGE RENAME off `p`.
+		fixture f = make("ex y ex p (y:bv[8] = min(p:bv[8], { 4 }:bv[8]) "
+			"&& !({ 5 }:bv[8] < p:bv[8]) && p:bv[8] & c:bv[8] = d:bv[8] "
+			"&& u:bv[8] < { 2 }:bv[8] * y:bv[8] + min(r:bv[8], { 1 }:bv[8])).");
+		bool unsafe = true;
+		REQUIRE(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		check_against_source(isolated(isolate(f)), f);
+		const std::optional<tref> r = safe_pass(f);
+		REQUIRE(r.has_value());
+		CHECK(!ap::free_in<node_t>(*r, f.P[0]));
+	}
+	SUBCASE("an arm variable taken next: RANGE RENAME, then FM") {
+		fixture f = make("ex y ex z (y:bv[8] = min(z:bv[8], t:bv[8]) "
+			"&& u:bv[8] < y:bv[8] && y:bv[8] < v:bv[8]).");
+		const tref r = check_safe_eliminated(f);
+		check_atoms(r, { "u:bv[8] < v:bv[8].",
+			"u:bv[8] + { 1 }:bv[8] < v:bv[8].", "u:bv[8] < t:bv[8]." });
+	}
+	SUBCASE("the reference shape: absorption drops the bound") {
+		fixture f = make("ex s (s:bv[8] = min(b:bv[8] + p:bv[8], c:bv[8]) "
+			"&& !(b:bv[8] + p:bv[8] < s:bv[8]) && s:bv[8] < d:bv[8]).");
+		bool unsafe = true;
+		REQUIRE(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		check_atoms(check_safe_eliminated(f),
+			{ "min(b:bv[8] + p:bv[8], c:bv[8]) < d:bv[8]." });
+	}
+	SUBCASE("the SAFE pass keeps it in a part that does not end pure") {
+		fixture f = make("ex y ex x (y:bv[8] = min(s:bv[8], t:bv[8]) "
+			"&& x:bv[8] * x:bv[8] < y:bv[8]).");
+		bool unsafe = true;
+		REQUIRE(all_pass(f, &unsafe).has_value());
+		CHECK(!unsafe);
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		CHECK(!all_pure(iso));
+		check_against_source(isolated(iso), f);
+	}
+}
+
+TEST_CASE("S33: refused") {
+	const std::string eq = "ex y (y:bv[8] = min(s:bv[8], t:bv[8]) && ";
+	// `μ` in a sum
+	check_arm_refused(eq + "y:bv[8] + r:bv[8] < u:bv[8]).");
+	// a LOCAL literal, anchored below
+	check_arm_refused(eq + "r:bv[8] < y:bv[8] "
+		"&& u:bv[8] < y:bv[8] - r:bv[8]).");
+	// `y` in a unit, in both passes
+	check_arm_refused(eq + "all w (!(w:bv[8] = { 0 }:bv[8]) "
+		"|| y:bv[8] + w:bv[8] = d:bv[8])).", true);
+	// `y` in a negative tree
+	check_arm_refused(eq + "(u:bv[8] < y:bv[8] || !(d:bv[8] = e:bv[8]))).");
+	// non-affine arms: a shift, a chain, the clamp of the reference shape
+	check_arm_refused("ex y (y:bv[8] = min(s:bv[8] >> { 1 }:bv[8], t:bv[8]) "
+		"&& u:bv[8] < y:bv[8] >> { 1 }:bv[8]).");
+	check_arm_refused("ex y (y:bv[8] = min(min(a:bv[8], b:bv[8]), c:bv[8]) "
+		"&& u:bv[8] < y:bv[8] >> { 1 }:bv[8]).");
+	check_arm_refused("ex s (s:bv[8] = min(b:bv[8] + min(q:bv[8], "
+		"{ 7 }:bv[8]), c:bv[8]) && !(b:bv[8] + min(q:bv[8], { 7 }:bv[8]) "
+		"< s:bv[8]) && s:bv[8] < d:bv[8]).");
+	// equations with no direction, `y = u` and `y = s`, beside a literal
+	// that makes `y` a candidate
+	for (const char* e : { "u:bv[8]", "s:bv[8]" })
+		check_arm_refused(eq + "y:bv[8] = " + e
+			+ " && v:bv[8] < y:bv[8] >> { 1 }:bv[8]).");
+	// `2ⁿ⁻¹`, which a row term may read with either sign
+	check_arm_refused(eq + "u:bv[8] < { 128 }:bv[8] * (y:bv[8] "
+		">> { 7 }:bv[8]) + min(r:bv[8], { 1 }:bv[8])).");
+	// a sum certified at no hull: the arm `s` is a bare outer word
+	check_arm_refused("ex y (y:bv[8] = min(s:bv[8], { 4 }:bv[8]) "
+		"&& u:bv[8] < { 2 }:bv[8] * y:bv[8] + min(r:bv[8], { 1 }:bv[8])).");
+	SUBCASE("a half past the width guard") {
+		const std::string src = "ex y (y:bv[8] = min(s:bv[8], a:bv[8] "
+			"+ b:bv[8] + c:bv[8]) && u:bv[8] < y:bv[8] >> { 1 }:bv[8]).";
+		{
+			const knob_guard narrow(ap::pin_width_max, 2);
+			check_arm_refused(src);
+		}
+		check_arm_wise("y:bv[8] = min(s:bv[8], a:bv[8] + b:bv[8] + c:bv[8]) "
+			"&& u:bv[8] < y:bv[8] >> { 1 }:bv[8]", 8);
+	}
+}
+
+TEST_CASE("S33: the ALL pass substitutes what the test refuses") {
+	// The part ends fully pure, so the unsafe move is kept. `y & c = d`
+	// fails RE_CHECK beside the bound, so no RENAME comes first.
+	fixture f = make("ex y (y:bv[8] = min(s:bv[8], t:bv[8]) "
+		"&& y:bv[8] + r:bv[8] < u:bv[8] && y:bv[8] & c:bv[8] = d:bv[8]).");
+	bool unsafe = false;
+	REQUIRE(all_pass(f, &unsafe).has_value());
+	CHECK(unsafe);
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	CHECK(holds(iso.indep, tau::bf_min));
 }
 
 } // TEST_SUITE

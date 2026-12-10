@@ -1014,6 +1014,12 @@ TEST_CASE("WW5: a non-affine witness rewrites no other atom") {
 	CHECK(!ap::try_witness_deep<node_t>(EX, x, f.body).has_value());
 	component k({ x }, f.body);
 	CHECK(!ap::try_witness<node_t>(x, k.psi, k.c).has_value());
+	// Beside a literal the isolation's SOLVE would distribute over the arms.
+	const binders up("ex x (x:bv[8] = min(y:bv[8], a:bv[8]) "
+		"&& u:bv[8] < x:bv[8] >> { 1 }:bv[8]).");
+	CHECK(!ap::try_witness<node_t>(up.vars[0], up.body).has_value());
+	CHECK(!ap::try_witness_deep<node_t>(EX, up.vars[0], up.body)
+		.has_value());
 	// With no other atom mentioning `x`, or a ground witness, it passes.
 	const binders lone("ex x (x:bv[8] = min(y:bv[8], a:bv[8]) "
 		"&& q:bv[8] = b:bv[8] + { 1 }:bv[8]).");

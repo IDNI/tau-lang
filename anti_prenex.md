@@ -919,9 +919,11 @@ A pin of a BOUND variable — `TRY_WITNESS`, `TRY_WITNESS_DEEP`, a case pin,
 `DECOMPOSE_ARMS`'s pin arm, and `ISOLATE_ARITHMETIC`'s SOLVE over the atoms
 its pass names (§7) — passes only if every rewrite is admitted, and
 counts as no pin otherwise: its elimination must substitute every
-occurrence. A reference is no atom here: its arguments are rewritten
-unguarded. Equality propagation, whose pinning conjunct stays, guards per
-atom instead and keeps a refused atom as it stands (§3).
+occurrence. The isolation's SOLVE alone admits a lattice witness,
+arm-wise (§7, the guard on SOLVE); every other pin site refuses it. A
+reference is no atom here: its arguments are rewritten unguarded.
+Equality propagation, whose pinning conjunct stays, guards per atom
+instead and keeps a refused atom as it stands (§3).
 
 ```
 NORMALIZE_OPERATORS(φ):
@@ -3158,12 +3160,14 @@ exchange of a range term for `x`, THE PAIR RULE's exchange of `min(x, y)`
 and `max(x, y)` for `x` and `y`, and ENUMERATE's instances — CONVERT
 replaces one literal by an equivalent one, and SPLIT MIN/MAX one literal by
 an equivalent conjunction, so none of them reads the other occurrences:
-SOLVE with `v = 0` reads its equation alone, ENUMERATE its constant bounds
-alone, SPLIT MIN/MAX the literal it splits alone, THE LIFT ROW beside the
-STATIC RANGES of its terms, RANGE RENAME its
-occurrences outside the copies alone, each as FM reads a bound, on `x` or
-on the operand, and THE PAIR RULE those of its two variables outside the
-copies alone, each on the form of a sum or as the literal `x = y`. THE MULTIPLE
+SOLVE with `v = 0` reads its equation alone, and with a LATTICE WITNESS
+each other literal holding `x` whole, by its DIRECTION (the guard on
+SOLVE, below), ENUMERATE its constant bounds alone, SPLIT MIN/MAX the
+literal it splits alone, THE LIFT ROW beside the STATIC RANGES of its
+terms, RANGE RENAME its occurrences outside the copies alone, each as FM
+reads a bound, on `x` or on the operand, and THE PAIR RULE those of its
+two variables outside the copies alone, each on the form of a sum or as
+the literal `x = y`. THE MULTIPLE
 (SOLVE with `v > 0`, below) replaces `c·x` by an equal term under its
 equation, so it reads its equation and the occurrences it replaces, each
 ring-linear or scaled, and leaves every other one as it is; PROP 3 reads
@@ -3177,9 +3181,10 @@ DIRECTION (below), and no occurrence, and FOLD each literal conjunct by
 the STATIC RANGES of its sides (below).
 
 THE DIRECTION of a literal in `x`, UP or DOWN, is read on demand by THE
-MONOTONE MOVE alone, and RANGE RENAME's stand-back asks it, from the
-literal as it stands. It is no occurrence and changes no fact above: a
-literal with a direction is as unreadable to every other move as it was.
+MONOTONE MOVE and THE ARM-WISE TEST (the guard on SOLVE, below) alone,
+and RANGE RENAME's stand-back asks it, from the literal as it stands. It
+is no occurrence and changes no fact above: a literal with a direction
+is as unreadable to every other move as it was.
 A term is INCREASING in `x` when it is
 - `x` itself;
 - `min(s, t)` or `max(s, t)`, each operand increasing or free of `x`, one
@@ -3419,7 +3424,11 @@ drops as `T`.
 - SOLVE `e`, a ring-linear equation of `x` of least valuation `v`,
   `p = a·x + q`, `t` the lone-term spelling (§3) of `q`:
   - `v = 0`: substitute `x ← w`, `w` the lone-term spelling of `−a⁻¹·q`;
-    `x` leaves `X` — the one-point rule, `e`'s image folding to `T`.
+    `x` leaves `X` — the one-point rule, `e`'s image folding to `T`. A
+    LATTICE WITNESS that passes THE ARM-WISE TEST (the guard on SOLVE,
+    below) is substituted by its arms where a literal distributes: such a
+    literal `L` becomes the two halves `L[x ← s]` and `L[x ← t]`, each its
+    own conjunct, and every other one `L[x ← μ]`.
   - `v > 0`, `a = 2ᵛ·u`, four steps in this order:
     1. COUNT AGAINST THE PIVOT (COUNT, above, `e` the pivot) drops the
        literals below `v` it can.
@@ -4163,6 +4172,55 @@ guarded in the SAFE pass alone. A non-ground `t` puts `≫` into `R`, so the
 mask never enters a unit; a ground witness always passes, so a substitution
 that closes a unit is never refused.
 
+THE ARM-WISE TEST. A LATTICE WITNESS is a `w` of SOLVE with `v = 0` whose
+lone-term spelling is ONE `min` or `max` atom `μ` with operands `s`, `t`,
+each affine by the guard's shape test (§3): a chain arm
+`min(min(a, b), c)` and a clamp in an arm are not. Every other non-affine
+witness is guarded as above. The RECEIVING LITERALS are the conjuncts but
+`e` that hold `x`, each read whole before anything is built. The test
+passes when each one is a literal of one of three rows:
+1. WHOLE SIDE: `x` a whole side of an order atom, read on its form, the
+   complement `x′` included, the other side free of `x`, or a BOUNDARY
+   equation `x = 0` or `x = F` (§3) or its negation, read on its
+   difference, either polarity, or a literal whose form cancels `x`.
+   Written once, `L[x ← μ]`, its rewrite admitted when
+   `|(FV(L) ∖ {x}) ∪ FV(s) ∪ FV(t)| ≤ max(|L|, B)`. SPLIT MIN/MAX takes
+   it at its turns by its own scope, protection and spelling, and RANGE
+   RENAME may take an arm variable first.
+2. DISTRIBUTED: any other literal whose DIRECTION (above) is UP under a
+   `min`, DOWN under a `max`, read with no anchor — LOCAL never
+   certifies, and LOCAL BY RANGE reads `x` at `[0, F]`, then at the HULL
+   of the arms, `[min(lo s, lo t), max(hi s, hi t)]` by their STATIC
+   RANGES, never between bounds. Written as the two halves `L[x ← s]` and
+   `L[x ← t]`, each its own conjunct, each rewrite admitted by the guard
+   as that of an affine witness, `s`, resp. `t`.
+3. KEPT WHOLE: a literal of the other direction, read as in row 2, whose
+   terms reach `x` through no monus and no sum of LOCAL BY RANGE. Written
+   once, `L[x ← μ]`, never as a clause, and admitted as row 1.
+
+Any other receiving literal fails the test: a conjunct that is no literal,
+a negative tree holding `x` among them; a ring-linear (dis)equation of `x`
+that is no BOUNDARY spelling, `x = s` among them, which has no direction;
+a literal with no direction read so, `μ` landing in a sum LOCAL BY RANGE
+does not certify at the hull among them; a literal of row 3's direction
+through a monus or such a sum. A literal with `x` and an arm as its two
+whole sides is a row-1 literal like any other: LATTICE ROWS (§3) fold its
+image to `T`, `F` or a literal over the arms. Exact: for a set `φ` of
+words, `φ(min(s, t)) ≡ φ(s) ∧ φ(t)` for all `s`, `t` iff `φ` is closed
+upward, and dually for `max`; an UP literal is so on the whole line, or,
+certified at the hull, on the hull, which holds `μ`, `s` and `t`. A
+literal written once is the substitution itself.
+
+The units' test is unchanged: a lattice witness is not affine, so a binder
+unit holding `x` refuses it in both passes. The arm-wise test stands in
+for the test over the part's other atoms. Passed, with `a ∈ {1, 2ⁿ − 1}`,
+SOLVE writes the rows in both passes alike and is safe. Failed, or with
+another odd `a`, the SAFE pass refuses it and the ALL pass substitutes
+`x ← μ` in every holder, an unsafe move. Cost: one direction per
+receiving literal, two halves at most; along a chain whose two arms both
+hold the next variable the halves double per SOLVE, the width rule ends
+that at `2^(B − |L|)`, and equal halves are one conjunct.
+
 THE MULTIPLE's witness is `t`, the lone-term spelling of `q`, and the
 rewrites to admit are those of the literals it rewrites. They are the
 part's own, so the ALL pass rewrites them unguarded and the SAFE pass guards
@@ -4194,7 +4252,7 @@ Otherwise the part is isolated again, from the part as it entered, with the
 SAFE moves alone — FOLD, COUNT, FM, THE MONOTONE MOVE, RANGE RENAME, THE PAIR
 RULE, SPLIT MIN/MAX, HELLY, WINDOW FM, ANCHORED ENDS, ARCS,
 ENUMERATE, SOLVE with `v = 0` and `a ∈ {1, 2ⁿ − 1}` guarded over the whole
-part, PROP 3, and the
+part, a lattice witness by THE ARM-WISE TEST, PROP 3, and the
 MULTIPLE with `a ∈ {2ᵛ, 2ⁿ − 2ᵛ}` when PROP 3 follows, guarded over the
 literals it rewrites — which bring no new multiplier, no mask and no atom
 the width guard refuses into an atom holding a variable of `X`. PROP 3
@@ -4215,7 +4273,10 @@ of the formula, `bᵢ × sⱼ`, is kept in a part that does not end fully pure.
 So does ANCHORED ENDS: it brings no inverse and no mask, and its
 instances scale nothing, `bⱼ × x` folding into a constant at the window's
 end.
-COUNT only
+SOLVE by THE ARM-WISE TEST brings no inverse and no mask: every
+atom it writes holds the variables of one receiving literal and of `μ`,
+under the width rule, and a literal written once holds `μ`, whose
+operator the part held in `e` already. COUNT only
 removes literals, so a COUNT that sets literals aside is safe too, COUNT
 against the pivot among them, and so is FOLD, which builds no atom. THE
 MONOTONE MOVE is safe: a direction never passes `×`, nor `⊞` but in
@@ -4808,7 +4869,7 @@ inside it.
 | `EXPAND` | the sum, at unchanged `|X|`: each case drops `D` and gains only disjunctions lying properly inside ONE member — together smaller than `D` — and no complement of another case; the pending disjuncts `S ∖ {D}` are carried untouched, and the case-edge `SIMPLIFY` builds no disjunction node and grows none (the measure, above). A member proven `T` drops `D` outright. The surviving-binder exit and the case budget re-wrap `ψ`, deciding a closed re-wrap by one closed query, and recurse no further: they only cut the case loop short |
 | `FOLD_SMALL_UNITS` (§6) | the unit size: each `PROCESS_NODE` runs on a unit of at most `guard_size_max` nodes, and a fold inside it reaches only units strictly inside that one — the nesting is shallower than `guard_size_max` |
 | `ELIMINATE_BLOCK` pre-steps | `X` shrinks, an X-free conjunct is hoisted, or the clause is decided |
-| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, FOLD at the top of each round and once before the final pass, each literal tried at most once per FOLD and only dropped, none built; each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, its direction reading at most four static ranges per sum LOCAL BY RANGE tries, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, each half of THE LIFT ROW one lattice operator fewer, at most `lift_arms_max` halves of one literal once a LIFT ROW is among its splits, its certificate reading one static range per lattice summand it tries, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, THE MONOTONE MOVE, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
+| `ELIMINATE_FINITE_CLAUSE` (router) | `ISOLATE_ARITHMETIC` first: at most two passes per part, FOLD at the top of each round and once before the final pass, each literal tried at most once per FOLD and only dropped, none built; each candidate tried at most once per pass and each of its moves, THE MONOTONE MOVE, HELLY, WINDOW FM and ANCHORED ENDS included, at most once, SOLVE by the arms of a lattice witness writing at most two halves per receiving literal, the width rule bounding a chain, THE MONOTONE MOVE building one instance per end and literal and the FM_BOUNDS atoms, its direction reading at most four static ranges per sum LOCAL BY RANGE tries, RANGE RENAME at most once per operator above the candidate, a form-level firing removing a lattice or shift atom from every copy, each firing building one mapped bound per bound and at most two FM_BOUNDS guards per pair of bounds; THE PAIR RULE at most once per turn, building one bound; SPLIT MIN/MAX at each turn and once before the final pass, at most once per lattice operator of the literals it takes, each half of a lattice row strictly smaller than its literal, each half of THE ABS ROW holding one distance fewer, each half of THE LIFT ROW one lattice operator fewer, at most `lift_arms_max` halves of one literal once a LIFT ROW is among its splits, its certificate reading one static range per lattice summand it tries, none built, plus RANGE RENAME's test, cached per variable until its holders change, per untried bare operand; then one final pass in which each last variable takes FM, THE MONOTONE MOVE, HELLY, WINDOW FM, ANCHORED ENDS, ARCS or ENUMERATE at most once, its output free of the block — rewrites, no recursion; then one guard test per conjunct — no rewrite, no recursion — then two variable-disjoint sub-clauses, each handed to its engine exactly once; no re-entry into the push |
 | `ELIMINATE_OMCAT_CLAUSE` | each variable leaves `X` once — dropped, decided, eliminated into its residual or re-wrapped; step 1 repeats only while it drops one; no re-entry into the push |
 | swallowed binder units (`ELIMINATE_PURE_FINITE_CLAUSE`, `SOLVE_ARITHMETIC`) | a unit is decided wholesale or re-wrapped, never opened; each enclosing block makes at most one attempt on it (one post-order pass, §4), none when `FINITE_QUERY` skips its open query (§7) — no fixpoint across blocks |
 | `FINITE_TIER2` | one query per variable-disjoint part of the clause — rewrites, no recursion; each part decided or re-wrapped exactly once. An open query's skip test is one walk over the part's ∧/∨/¬ skeleton, units opaque, with one `gave_up` read per unit and one for its re-wrap, and no walk while `gave_up` is empty |
@@ -4844,7 +4905,8 @@ how long a caller waits.
   linear-arithmetic benchmark; a declined conjunct stays the solver's, which
   sees the original.
 - **Word-level moves beyond the isolation are not specified.**
-  `ISOLATE_ARITHMETIC` (§7) solves, converts, renames — an affine form, a
+  `ISOLATE_ARITHMETIC` (§7) solves, a lattice witness by its arms,
+  converts, renames — an affine form, a
   slot, a range term over a variable or one bijection in it, or a
   form-level one, through its plain bounds and level by level, or a pair
   of variables entering through their `min` and `max` — counts, takes plain
@@ -4855,7 +4917,9 @@ how long a caller waits.
   and takes a last variable by
   its arcs or by the values of a small constant range; a part it leaves with a block variable under arithmetic
   goes to the sweep closed and re-wraps open. Not specified: a bound on a
-  variable that also has Boolean content; a variable entering one sum
+  variable that also has Boolean content; a lattice witness spelled as a
+  sum, `x = min(s, t) ⊞ r`, and one whose receiving literals are monotone
+  only between bounds; a variable entering one sum
   through two slots; a complement, a `⊞ k` or an `|p − E|` level of a
   range term above a level that left a bound, which is not monotone in the
   bare variable, and likewise the form-level `t ∸ x` and `|x − E|` beside a

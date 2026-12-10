@@ -599,6 +599,19 @@ TEST_CASE("S9c: a non-affine pin leaves every other atom as it stands") {
 	}
 	CHECK(keeps_y_in_q);
 	CHECK(are_nso_equivalent<node_t>(got, phi));
+	// Beside a literal the isolation's SOLVE would distribute over the arms.
+	const tref up = parse_wff_or_fail("y:bv[8] = min(a:bv[8], b:bv[8]) "
+		"&& u:bv[8] < y:bv[8] >> { 1 }:bv[8]");
+	const tref up_got = simp(up);
+	bool keeps_y_in_u = false;
+	for (tref m : members(up_got)) {
+		CHECK(!(tau::get(m).find_top(is(tau::bf_min))
+			&& tau::get(m).find_top(is(tau::bf_shr))));
+		keeps_y_in_u = keeps_y_in_u || (holds_parsed_var(m, "y:bv[8]")
+			&& holds_parsed_var(m, "u:bv[8]"));
+	}
+	CHECK(keeps_y_in_u);
+	CHECK(are_nso_equivalent<node_t>(up_got, up));
 }
 #endif // TAU_PACK_HAS_BA_BV
 
