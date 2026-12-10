@@ -364,18 +364,6 @@ struct api {
 	 */
 	static void set_ltl_algorithm(const std::string& alg);
 	/**
-	 * @brief Choose how the uninterpreted constants of a program-set
-	 * expression are read (`ltl_parameters_param`, option
-	 * `ltl-parameters`): `"existential"`, the default, lets the program
-	 * choose each value once, before the first input; `"universal"` asks
-	 * the expression to be nonempty for every value, which the program
-	 * may read. See program_set.h.
-	 * @param reading `"existential"` or `"universal"`.
-	 * @return An error for any other word, which leaves the reading as
-	 * it was.
-	 */
-	static result<void> set_ltl_parameters(const std::string& reading);
-	/**
 	 * @brief Choose what one proposition of an LTL skeleton stands for
 	 * (`ltl_propositions_param`, option `ltl-propositions`): `"atoms"`, one
 	 * comparison over a stream; `"subformulas"`, one data subformula, a
@@ -642,9 +630,6 @@ struct api {
 	/// The effective omcat synthesis algorithm (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
-	/// The reading of the parameters of a program-set expression in
-	/// force: `"existential"` (default) or `"universal"`.
-	static std::string get_ltl_parameters();
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
@@ -865,18 +850,18 @@ struct api {
 	/// @copydoc contains(tref,typename node::type)
 	static bool contains(htref expression, typename node::type nt);
 
-	/// Return true if @p expression parses as (or is) a bf term.
-	/// The string overload attempts get_term() and checks for success.
-	static bool is_term(const std::string& expression);
+	/// Whether @p expression parses as a bf term: false when get_term()
+	/// does not parse it. A call refused (the tref budget, a full bdd node
+	/// table) is an error, not an answer.
+	static result<bool> is_term(const std::string& expression);
 	/// Return true if the root node of @p expression is flagged as a term;
 	/// false for a null expression.
 	static bool is_term(tref expression);
 	/// @copydoc is_term(tref)
 	static bool is_term(htref expression);
 
-	/// Return true if @p expression parses as (or is) a wff.
-	/// The string overload attempts get_formula() and checks for success.
-	static bool is_formula(const std::string& expression);
+	/// Whether @p expression parses as a wff, as is_term(const std::string&).
+	static result<bool> is_formula(const std::string& expression);
 	/// Return true if the root node of @p expression has type wff; false
 	/// for a null expression.
 	static bool is_formula(tref expression);
@@ -1170,8 +1155,8 @@ struct api {
 		const program_set_expr<node>& expr);
 	/**
 	 * @brief program_set_realizable with the parameters in @p values
-	 * fixed to them (program_set_with_values): the fixed reading. A
-	 * parameter without a value keeps the reading of `ltl-parameters`.
+	 * fixed to them (program_set_with_values). A parameter without a
+	 * value stays the uninterpreted constant it is.
 	 * @param term A `bf` of type tau, built with the hooks off.
 	 * @param values The value of each fixed parameter, keyed by its
 	 * constant (program_set_parameter::constant, or the `bf` that
@@ -1212,6 +1197,20 @@ struct api {
 	/// input sequence, and the programs with some input sequence reaching
 	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
+	/// The free variables that `sat`, `unsat` and `valid` read as
+	/// uninterpreted constants, by name, each with the name of its
+	/// constant (`x` and `:x` for <:x>).
+	using free_variable_reading =
+		std::vector<std::pair<std::string, std::string>>;
+	/// Append to @p r, the result of a `sat`, `unsat` or `valid` check,
+	/// one warning naming the free variables the check read as constants
+	/// and those constants (@p read, as the check filled it), quantified
+	/// from the outside: universally when @p universal (`valid`), else
+	/// existentially. Nothing when @p read is empty. A specification
+	/// command refuses free variables instead. The REPL's `sat`, `unsat`
+	/// and `valid` call it.
+	static void add_free_variable_warning(const free_variable_reading& read,
+		result<bool>& r, bool universal);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 
@@ -1230,6 +1229,10 @@ struct api {
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
+	/// sat(tref), and in @p read the free variables of the formula it
+	/// decides with the uninterpreted constants it reads them as (a
+	/// variable that simplification removes is not read)
+	static result<bool> sat(tref formula, free_variable_reading& read);
 	/// sat() past its simplify/flatten prefix, for callers (realizable)
 	/// that already simplified and flattened `fm`.
 	static result<bool> sat_prepared(tref fm);
@@ -1240,6 +1243,8 @@ struct api {
 	static result<bool> unsat(const std::string& formula);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(tref formula);
+	/// unsat(tref), filling @p read as sat(tref, free_variable_reading&)
+	static result<bool> unsat(tref formula, free_variable_reading& read);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(htref formula);
 
@@ -1249,6 +1254,8 @@ struct api {
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(tref formula);
+	/// valid(tref), filling @p read as sat(tref, free_variable_reading&)
+	static result<bool> valid(tref formula, free_variable_reading& read);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(htref formula);
 
@@ -1352,7 +1359,12 @@ struct api {
 	static result<interpreter<node>> get_interpreter(
 		tref spec,
 		interpreter_options& options);
-	/// Construct an interpreter from a parsed tau_spec object.
+	/// Construct an interpreter from a parsed tau_spec object. While the
+	/// temporary early-time warnings are on (early_time_warnings_on), a
+	/// read before step 0 adds a warning (early_time_warning); so does the
+	/// string overload, which parses into a tau_spec. A spec whose main was
+	/// given by add(), and the tref overloads, have no tree as written and
+	/// get none.
 	static result<interpreter<node>> get_interpreter(
 		tau_spec<node>& spec);
 	/// Construct an interpreter from a parsed tau_spec with options.
@@ -1514,6 +1526,10 @@ private:
 	/// that is no formula or term, a spec with definitions, reads through
 	/// get_spec_as_written().
 	static result<tref> parse_as_written(const std::string& expr);
+	/// True, with the reason in @p r, when the revision @p psi of
+	/// can_extend() or update() has a free variable as written
+	/// (spec_free_variables); such a revision is not applied.
+	static bool has_free_revision(const std::string& psi, result<bool>& r);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.

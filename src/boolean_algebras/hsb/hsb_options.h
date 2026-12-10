@@ -29,8 +29,8 @@ inline const option_set hsb_option_set{ {
 		"cap the dimension of a half-space literal; a variable past it is "
 		"a parse error (0 = unlimited)" },
 	{ "hsb-max-dnf-clauses", "hsb", std::size_t{ hsb_max_dnf_clauses },
-		"cap the DNF clauses of one hsb normalization or split; past it "
-		"normalization answers UNKNOWN (0 = unlimited)" },
+		"cap the cells of one hsb normal form and the DNF clauses of one "
+		"split; past it normalization answers UNKNOWN (0 = unlimited)" },
 } };
 
 /// Binds each option of @ref hsb_option_set to its field. A cap changes

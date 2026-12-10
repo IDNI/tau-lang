@@ -60,6 +60,25 @@ struct capped_count_codec {
 	}
 };
 
+/// A count in @p min..@p max; any other value is an error, so a value the
+/// option accepts is the value in force.
+struct ranged_count_codec {
+	std::size_t min;
+	std::size_t max;
+	option_value to_value(std::size_t n) const { return n; }
+	result<std::size_t> from_value(const option_value& v) const {
+		result<std::size_t> r;
+		const auto* n = std::get_if<std::size_t>(&v);
+		if (!n) return r.with_error(code::type_error,
+			parser_strings::messages::option_value_kind);
+		if (*n < min || *n > max) return r.with_error(
+			code::invalid_argument, "the value is outside "
+				+ std::to_string(min) + ".." + std::to_string(max),
+			{ { label::value, std::to_string(*n) } });
+		return r.with_value(*n);
+	}
+};
+
 /// @p r with the error of option @p name refusing the value @p text.
 template <typename T>
 [[nodiscard]] result<T>&& option_bad_value(result<T>& r, std::string_view name,
