@@ -1031,9 +1031,9 @@ private:
 	/// constant keeps the value it has, and each constant solved here is
 	/// added. The caller then prints the values (print_chosen_constants);
 	/// without @p chosen they are printed here.
-	/// @param aw_warm_up Lookback of the always part of the specification
-	/// clause @p clause is a part of: its always statements start there
-	/// (transform_to_execution).
+	/// @param aw_warm_up Lookback of the always part of the clause, of the
+	/// specification or of an update, that @p clause is a part of: its
+	/// always statements start there (transform_to_execution).
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
