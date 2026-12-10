@@ -1359,6 +1359,9 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
  * @param start_time Time step at which execution begins.
  * @param output When `true`, print diagnostic fixpoint information via
  * `print_fixpoint_info`.
+ * @param warm_up Lookback of the always part @p fm is a part of, when it
+ * reads further back than @p fm: @p fm is first asked @p warm_up steps
+ * after @p start_time, as that always part is.
  * @return A result carrying `F` if the always-part is unsatisfiable at
  * some initial time step; otherwise the unbounded continuation formula
  * (still wrapped in `always` if the recurrence remains open-ended). A
@@ -1385,7 +1388,7 @@ result<tref> transform_ctn_to_streams(tref fm, tref& flag_initials,
  */
 template <NodeType node>
 result<tref> always_to_unbounded_continuation(tref fm,
-	const int_t start_time, const bool output)
+	const int_t start_time, const bool output, const int_t warm_up = 0)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1413,7 +1416,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
 
 	// Preparation to transform flags to output streams
 	trefs io_vars = tau::get(fm).select_top(is_child<node, tau::io_var>);
-	int_t lookback = get_max_shift<node>(io_vars);
+	int_t lookback = std::max(get_max_shift<node>(io_vars), warm_up);
 	tref flag_initials = tau::_T(), flag_rules = tau::_T();
 	TAU_TRY(tref transformed_fm, transform_ctn_to_streams<node>(
 		fm, flag_initials, flag_rules, lookback, start_time, true));
@@ -1439,7 +1442,7 @@ result<tref> always_to_unbounded_continuation(tref fm,
                     get_io_time_point<node>(io_vars[i]));
 
 	// Calculate unbound continuation of fm
-	lookback = get_max_shift<node>(io_vars);
+	lookback = std::max(get_max_shift<node>(io_vars), warm_up);
 	int_t point_after_inits = get_max_initial<node>(io_vars) + 1;
 	TAU_TRY(auto ubd_ctn_steps, find_fixpoint_phi<node>(fm, flag_initials,
 		io_vars, initials, lookback + point_after_inits));
@@ -2247,7 +2250,7 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 /** @internal @copydoc transform_to_execution @endinternal */
 template <NodeType node>
 result<tref> transform_to_execution(tref fm, const int_t start_time,
-	const bool output)
+	const bool output, const int_t clause_aw_warm_up)
 {
 	result<tref> r;
 	using tau = tree<node>;
@@ -2293,9 +2296,13 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 						TAU_TO_STR(t)) }});
 	}
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, int_t>, tref,
-				subtree_pair_less<node, int_t>>;
+	using cache_t = std::map<std::pair<tref, std::pair<int_t, int_t>>,
+		tref, subtree_pair_less<node, std::pair<int_t, int_t>>>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	auto cache_key = [&](tref f) {
+		return std::make_pair(f,
+			std::make_pair(start_time, clause_aw_warm_up));
+	};
 	// The continuation depends on the runtime budgets (fixpoint and flag
 	// search steps, the synthesis knobs, the algebras' options); a change
 	// between two queries must not return the first one's result.
@@ -2305,7 +2312,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		cache.clear();
 		cache_budget = fp;
 	}
-	if (auto it = cache.find(std::make_pair(fm, start_time));
+	if (auto it = cache.find(cache_key(fm));
 		it != cache.end())
 	{
 		return r.with_assert_check_value(it->second);
@@ -2329,7 +2336,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		for (tref st : sts) {
 			auto single = transform_to_execution<node>(
 				aw ? tau::build_wff_and(aw, st) : st,
-				start_time, false);
+				start_time, false, clause_aw_warm_up);
 			if (!single.has_value()
 				|| !tau::get(single.value()).equals_F())
 			{
@@ -2343,7 +2350,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			LOG_DEBUG << "Sometimes clause unsat with the always part "
 				"alone, the whole clause is unsat: " << LOG_FM(st);
 #ifdef TAU_CACHE
-			cache.emplace(std::make_pair(fm, start_time), tau::_F());
+			cache.emplace(cache_key(fm), tau::_F());
 #endif // TAU_CACHE
 			return r.with_value(tau::_F());
 		}
@@ -2351,11 +2358,12 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 
 	tref aw_fm = tau::get(fm).find_top(is_child<node, tau::wff_always>);
 	// The always part asks nothing before its deepest lookback as written
-	// (README "Lookback initialization"); its unbounded continuation can
-	// read less far back, so the sometimes transformation is given this
-	// lookback explicitly.
-	const int_t aw_warm_up = aw_fm ? get_max_shift<node>(tau::get(aw_fm)
-			.select_top(is_child<node, tau::io_var>)) : 0;
+	// (README "Lookback initialization"), or before that of the clause
+	// fm is a part of; its unbounded continuation can read less far back,
+	// so the sometimes transformation is given this lookback explicitly.
+	const int_t aw_warm_up = aw_fm ? std::max(get_max_shift<node>(
+		tau::get(aw_fm).select_top(is_child<node, tau::io_var>)),
+		clause_aw_warm_up) : 0;
 	std::pair<tref, int_t> ev_t;
 	tref ubd_aw_fm = nullptr;
 	{
@@ -2363,7 +2371,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 		if (aw_fm != nullptr) {
 			// If there is an always part, replace it with its unbound continuation
 			auto ubd_res = r.merge_take(always_to_unbounded_continuation<node>(
-							aw_fm, start_time, output));
+				aw_fm, start_time, output, aw_warm_up));
 			// No value = a bounded give-up (max_fixpoint_steps) or a
 			// normalization cap: no verdict, so report an error
 			// instead of deciding on a missing continuation.
@@ -2389,9 +2397,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 				LOG_TRACE << "transform_to_execution/res: "
 					<< LOG_FM(res);
 #ifdef TAU_CACHE
-				cache.emplace(std::make_pair(
-					elim_aw(ubd_fm), start_time), res);
-				r = cache.emplace(std::make_pair(fm, start_time),
+				cache.emplace(cache_key(elim_aw(ubd_fm)), res);
+				r = cache.emplace(cache_key(fm),
 						     res).first->second;
 #else
 				r = res;
@@ -2417,7 +2424,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 				LOG_TRACE << "transform_to_execution/result: "
 					<< LOG_FM(aw_fm);
 #ifdef TAU_CACHE
-				r = cache.emplace(std::make_pair(fm, start_time),
+				r = cache.emplace(cache_key(fm),
 						     aw_fm).first->second;
 #else
 				r = aw_fm;
@@ -2438,7 +2445,7 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	if (aw_after_ev == nullptr) {
 		tref res = elim_aw(fm);
 #ifdef TAU_CACHE
-		r = cache.emplace(std::make_pair(fm, start_time),
+		r = cache.emplace(cache_key(fm),
 				     res).first->second;
 #else
 		r = res;
@@ -2480,8 +2487,8 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 	res = elim_aw(res);
 	LOG_TRACE << "transform_to_execution/res: " << LOG_FM(res);
 #ifdef TAU_CACHE
-	cache.emplace(std::make_pair(res, start_time), res);
-	r = cache.emplace(std::make_pair(fm, start_time),
+	cache.emplace(cache_key(res), res);
+	r = cache.emplace(cache_key(fm),
 			     res).first->second;
 #else
 	r = res;
