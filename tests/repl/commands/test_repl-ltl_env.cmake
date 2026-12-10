@@ -188,6 +188,10 @@ add_repl_test(ltl_env-qlt_t3_cap_option
 	FLAGS --qlt-t3-cap 12)
 add_repl_test(ltl_env-nlang_http_timeout_option
 	"set nlang-http-timeout 3" "nlang-http-timeout: *3" NO_FAIL_REGEX NO_TRACE)
+# no time limit unless the user sets one
+add_repl_test(ltl_env-nlang_http_timeout_default_is_no_cap
+	"get nlang-http-timeout" "nlang-http-timeout: *0[\r\n]"
+	FAIL_REGEX "nlang-http-timeout: *[1-9]" NO_TRACE)
 add_repl_test(ltl_env-refinement_rounds_flag
 	"get ltl-refinement-rounds" "ltl-refinement-rounds: *5" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-refinement-rounds 5)
