@@ -500,26 +500,20 @@ TEST_SUITE("ltlsynt strategy check") {
 	TEST_CASE("the check uses the transitions the Tau scanner kept" * doctest::skip(!ltlsynt_available())) {
 		const std::string head = "HOA: v1\nStates: 1\nStart: 0\n"
 			"AP: 1 \"p0\"\nAcceptance: 0 t\n--BODY--\nState: 0\n";
+		// A body line that is no state and no edge with a label is refused
+		// by the Tau scanner (hoa_scan), so the check of such a text gives
+		// no verdict, where Spot would read a graph Tau does not run.
 		SUBCASE("an edge between comment delimiters") {
-			// Spot skips the comment; Tau keeps both edges and can
-			// keep p0 false for ever
+			// Spot skips the comment; Tau refuses its lines
 			const auto commented = head + "[0] 0\n/*\n[!0] 0\n*/\n--END--\n";
-			auto graph = parse_hoa(commented);
-			REQUIRE(graph.has_value());
-			REQUIRE(graph.value().edges[0].size() == 2);
-			auto good = strategy_satisfies("G p0", commented, 60);
-			REQUIRE(good.has_value());
-			CHECK_FALSE(good.value());
+			CHECK(parse_hoa(commented).has_error());
+			CHECK(strategy_satisfies("G p0", commented, 60).has_error());
 		}
 		SUBCASE("an indented edge") {
-			// an edge for Spot, a skipped line for Tau
+			// an edge for Spot, a refused body line for Tau
 			const auto indent = head + "[0] 0\n [!0] 0\n--END--\n";
-			auto graph = parse_hoa(indent);
-			REQUIRE(graph.has_value());
-			REQUIRE(graph.value().edges[0].size() == 1);
-			auto total = strategy_answers_every_input(indent, {}, 60);
-			REQUIRE(total.has_value());
-			CHECK_FALSE(total.value());
+			CHECK(parse_hoa(indent).has_error());
+			CHECK(strategy_answers_every_input(indent, {}, 60).has_error());
 		}
 		SUBCASE("an empty guard") {
 			// true for Tau, a malformed label for Spot
