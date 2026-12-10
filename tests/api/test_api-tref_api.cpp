@@ -2,6 +2,8 @@
 
 #include <sstream>
 
+#include <algorithm>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
@@ -383,6 +385,37 @@ TEST_SUITE("Tau API - tref - substitution") {
 		REQUIRE(sub_r.has_value());
 		tref result = sub_r.value();
 		CHECK(tau_api::to_str(result) == "y+1");
+	}
+	// A stream's direction is part of its node: a term parsed alone must
+	// still match the stream inside a formula.
+	TEST_CASE_FIXTURE(api_fixture, "substitute a stream inside a formula") {
+		auto expr_r = tau_api::get_formula("o1[t] = 0");
+		auto o1_r = tau_api::get_term("o1[t]");
+		auto o2_r = tau_api::get_term("o2[t]");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(o1_r.has_value());
+		REQUIRE(o2_r.has_value());
+		auto sub_r = tau_api::substitute(expr_r.value(), o1_r.value(),
+			o2_r.value());
+		REQUIRE(sub_r.has_value());
+		CHECK(tau_api::to_str(sub_r.value()) == "o2[t] = 0");
+		std::map<tref, tref> that_with{ { o1_r.value(), o2_r.value() } };
+		auto map_r = tau_api::substitute(expr_r.value(), that_with);
+		REQUIRE(map_r.has_value());
+		CHECK(tau_api::to_str(map_r.value()) == "o2[t] = 0");
+	}
+	TEST_CASE_FIXTURE(api_fixture, "a pattern that does not occur is a warning") {
+		auto expr_r = tau_api::get_term("x + 1");
+		auto z_r = tau_api::get_term("z");
+		auto y_r = tau_api::get_term("y");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(z_r.has_value());
+		REQUIRE(y_r.has_value());
+		auto sub_r = tau_api::substitute(expr_r.value(), z_r.value(),
+			y_r.value());
+		REQUIRE(sub_r.has_value());
+		CHECK(std::ranges::any_of(sub_r.report().nodes(),
+			[](const auto& n) { return idni::diagnostics::is_warning(n.tag); }));
 	}
 	TEST_CASE_FIXTURE(api_fixture, "substitute map") {
 		auto x_r = tau_api::get_term("x");

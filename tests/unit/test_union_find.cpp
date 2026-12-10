@@ -8,7 +8,7 @@ using namespace idni::tau_lang;
 TEST_SUITE("union_find") {
 
 	TEST_CASE("insert and contains") {
-		union_find_by_rank<int> uf;
+		union_find_by_less<int> uf;
 		uf.insert(1);
 		uf.insert(2);
 		uf.insert(3);
@@ -20,7 +20,7 @@ TEST_SUITE("union_find") {
 	}
 
 	TEST_CASE("merge and connected") {
-		union_find_by_rank<int> uf;
+		union_find_by_less<int> uf;
 		uf.insert(1);
 		uf.insert(2);
 		uf.insert(3);
@@ -32,7 +32,7 @@ TEST_SUITE("union_find") {
 	}
 
 	TEST_CASE("root and path compression") {
-		union_find_by_rank<int> uf;
+		union_find_by_less<int> uf;
 		uf.insert(1);
 		uf.insert(2);
 		uf.insert(3);
@@ -46,7 +46,7 @@ TEST_SUITE("union_find") {
 	}
 
 	TEST_CASE("size after merges and inserts") {
-		union_find_by_rank<int> uf;
+		union_find_by_less<int> uf;
 		uf.insert(1);
 		uf.insert(2);
 		uf.insert(3);
@@ -58,7 +58,7 @@ TEST_SUITE("union_find") {
 	}
 
 	TEST_CASE("connected for non-inserted elements") {
-		union_find_by_rank<int> uf;
+		union_find_by_less<int> uf;
 		CHECK(!uf.connected(1, 2));
 		uf.insert(1);
 		CHECK(!uf.connected(1, 2));
@@ -66,6 +66,16 @@ TEST_SUITE("union_find") {
 		CHECK(!uf.connected(1, 2));
 		uf.merge(1, 2);
 		CHECK(uf.connected(1, 2));
+	}
+
+	// merge(k, k - 1) makes k - 1, the smaller, the parent of k, which is
+	// still a root: the merges build one parent chain from n down to 0.
+	TEST_CASE("a find on a long chain of merges does not recurse") {
+		constexpr int n = 1 << 20;
+		union_find_by_less<int> uf;
+		for (int k = n; k > 0; --k) uf.merge(k, k - 1);
+		CHECK(uf.root(n) == 0);
+		CHECK(uf.connected(n, 0));
 	}
 
 }

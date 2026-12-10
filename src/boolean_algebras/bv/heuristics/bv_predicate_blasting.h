@@ -78,12 +78,12 @@ tref resolve_quantifiers2(tref formula, const typename term_handle<node>::order&
  *
  * Rewrites bitvector formulas into equivalent Boolean formulas containing
  * existentially quantified variables and predicates. Only supports a limited
- * set of bitvector operations, and is all-or-nothing: one atom it cannot
- * blast (an unsupported operation or predicate) leaves the WHOLE formula
- * unchanged, carrying a warning/info report explaining why, rather than
- * mixing blasted and unblasted bv atoms in one result; a genuine internal
- * failure (a non-terminating rewrite) instead carries no value and an error
- * report.
+ * set of bitvector operations, and is all-or-nothing: one bitvector atom it
+ * cannot blast (an unsupported operation or predicate) leaves the WHOLE
+ * formula unchanged, carrying a warning/info report explaining why, rather
+ * than mixing blasted and unblasted bv atoms in one result; a genuine
+ * internal failure (a non-terminating rewrite) instead carries no value and
+ * an error report. An atom of another algebra is kept as it is.
  *
  * See implementation in bv_predicate_blasting.tmpl.h and its companion
  * files bv_predicate_blasting_logic.tmpl.h,
@@ -93,8 +93,8 @@ tref resolve_quantifiers2(tref formula, const typename term_handle<node>::order&
  * @tparam node Node type
  * @param term The formula to blast
  * @return The formula with predicates blasted; @p term unchanged (still a
- * value, with a warning/info report) if any atom could not be blasted, or
- * no value at all (with an error report) on internal failure.
+ * value, with a warning/info report) if any bitvector atom could not be
+ * blasted, or no value at all (with an error report) on internal failure.
  *
  * @par Example
  * @code{.cpp}
@@ -238,13 +238,13 @@ result<tref> bvshr(tref base, tref count, tref shifted);
  * // src/boolean_algebras/bv/tests/test_integration-heuristics-bv_predicate_blasting.cpp).
  * tref fm_ok = get_nso_rr(
  *     "ex x (x = { 3 }:bv[2] && (bv[4]) x = { 3 }:bv[4]).").value().main->get();
- * CHECK( tau::get(normalizer<node_t>(
- *     bv_predicate_blasting<node_t>(fm_ok)).value_or(nullptr)).equals_T() );
+ * CHECK( tau::get(normalizer<node_t>(bv_predicate_blasting<node_t>(fm_ok)
+ *     .value_or(nullptr)).value_or(nullptr)).equals_T() );
  *
  * tref fm_bad = get_nso_rr(
  *     "ex x (x = { 3 }:bv[2] && (bv[4]) x = { 11 }:bv[4]).").value().main->get();
- * CHECK( tau::get(normalizer<node_t>(
- *     bv_predicate_blasting<node_t>(fm_bad)).value_or(nullptr)).equals_F() );
+ * CHECK( tau::get(normalizer<node_t>(bv_predicate_blasting<node_t>(fm_bad)
+ *     .value_or(nullptr)).value_or(nullptr)).equals_F() );
  * @endcode
  */
 template<NodeType node>
@@ -344,8 +344,8 @@ result<tref> bvgt(tref left, tref right);
  * // By construction, bvlteq(l, r) is exactly !bvgt(l, r)
  * auto x = tau::build_bf_variable(bv_type_id<node_t>(4));
  * auto y = tau::build_bf_variable(bv_type_id<node_t>(4));
- * CHECK( tau::get(bvlteq<node_t>(x, y))
- *     == tau::get(tau::build_wff_neg(bvgt<node_t>(x, y))) );
+ * CHECK( tau::get(bvlteq<node_t>(x, y).value_or(nullptr))
+ *     == tau::get(tau::build_wff_neg(bvgt<node_t>(x, y).value_or(nullptr))) );
  * @endcode
  */
 template<NodeType node>
@@ -374,8 +374,8 @@ result<tref> bvlteq(tref left, tref right) {
  * // By construction, bvgteq(l, r) is exactly !bvlt(l, r)
  * auto x = tau::build_bf_variable(bv_type_id<node_t>(4));
  * auto y = tau::build_bf_variable(bv_type_id<node_t>(4));
- * CHECK( tau::get(bvgteq<node_t>(x, y))
- *     == tau::get(tau::build_wff_neg(bvlt<node_t>(x, y))) );
+ * CHECK( tau::get(bvgteq<node_t>(x, y).value_or(nullptr))
+ *     == tau::get(tau::build_wff_neg(bvlt<node_t>(x, y).value_or(nullptr))) );
  * @endcode
  */
 template<NodeType node>
@@ -404,7 +404,8 @@ result<tref> bvgteq(tref left, tref right) {
  * // By construction, bvnlteq(l, r) is exactly bvgt(l, r)
  * auto x = tau::build_bf_variable(bv_type_id<node_t>(4));
  * auto y = tau::build_bf_variable(bv_type_id<node_t>(4));
- * CHECK( tau::get(bvnlteq<node_t>(x, y)) == tau::get(bvgt<node_t>(x, y)) );
+ * CHECK( tau::get(bvnlteq<node_t>(x, y).value_or(nullptr))
+ *     == tau::get(bvgt<node_t>(x, y).value_or(nullptr)) );
  * @endcode
  */
 template<NodeType node>
@@ -428,7 +429,8 @@ result<tref> bvnlteq(tref left, tref right) { return bvgt<node>(left, right); }
  * // By construction, bvngteq(l, r) is exactly bvlt(l, r)
  * auto x = tau::build_bf_variable(bv_type_id<node_t>(4));
  * auto y = tau::build_bf_variable(bv_type_id<node_t>(4));
- * CHECK( tau::get(bvngteq<node_t>(x, y)) == tau::get(bvlt<node_t>(x, y)) );
+ * CHECK( tau::get(bvngteq<node_t>(x, y).value_or(nullptr))
+ *     == tau::get(bvlt<node_t>(x, y).value_or(nullptr)) );
  * @endcode
  */
 template<NodeType node>
@@ -450,7 +452,8 @@ result<tref> bvngteq(tref left, tref right) { return bvlt<node>(left, right); }
  * // By construction, bvnlt(l, r) is exactly bvgteq(l, r)
  * auto x = tau::build_bf_variable(bv_type_id<node_t>(4));
  * auto y = tau::build_bf_variable(bv_type_id<node_t>(4));
- * CHECK( tau::get(bvnlt<node_t>(x, y)) == tau::get(bvgteq<node_t>(x, y)) );
+ * CHECK( tau::get(bvnlt<node_t>(x, y).value_or(nullptr))
+ *     == tau::get(bvgteq<node_t>(x, y).value_or(nullptr)) );
  * @endcode
  */
 template<NodeType node>
@@ -474,7 +477,8 @@ result<tref> bvnlt(tref left, tref right) { return bvgteq<node>(left, right); }
  * // By construction, bvngt(l, r) is exactly bvlteq(l, r)
  * auto x = tau::build_bf_variable(bv_type_id<node_t>(4));
  * auto y = tau::build_bf_variable(bv_type_id<node_t>(4));
- * CHECK( tau::get(bvngt<node_t>(x, y)) == tau::get(bvlteq<node_t>(x, y)) );
+ * CHECK( tau::get(bvngt<node_t>(x, y).value_or(nullptr))
+ *     == tau::get(bvlteq<node_t>(x, y).value_or(nullptr)) );
  * @endcode
  */
 template<NodeType node>

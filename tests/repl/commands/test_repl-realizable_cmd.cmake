@@ -5,19 +5,113 @@ include(add_repl_test)
 # Over atoms that each test a stream of their own (x = c, x != c, x' = c),
 # the abstraction is exact and ltlsynt's verdict needs no data game, whose
 # regions grow with every atom: eight response properties took over a minute.
+# A verdict alone does not show which route gave it, so the cases that mean
+# the abstraction also ask for its line, "(independent propositions)". A
+# formula over more than eight stream positions is split into parts, each
+# with its own line, so these cases also fail on a part decided by another
+# route ("] REALIZABLE (" or "] UNREALIZABLE (" not followed by
+# "independent"), and match the numbered verdict at the end of its line.
+# Each part must be decided by its own success line: eight and seven lines
+# "REALIZABLE (independent propositions)", so that one such line beside
+# bare refinement lines "[ltl_aba] REALIZABLE" fails (fifth review). The
+# T is the last numbered answer: a later one, such as `%1: F`, fails (sixth
+# review).
 add_repl_test(realizable_cmd-independent_props-eight_responses_sat
 	"sat ((((((((G ((o1[t]:bv[1] = {1}:bv[1]) -> (F (o2[t]:bv[1] = {1}:bv[1])))) && (G ((o3[t]:bv[1] = {1}:bv[1]) -> (F (o4[t]:bv[1] = {1}:bv[1]))))) && (G ((o5[t]:bv[1] = {1}:bv[1]) -> (F (o6[t]:bv[1] = {1}:bv[1]))))) && (G ((o7[t]:bv[1] = {1}:bv[1]) -> (F (o8[t]:bv[1] = {1}:bv[1]))))) && (G ((o9[t]:bv[1] = {1}:bv[1]) -> (F (o10[t]:bv[1] = {1}:bv[1]))))) && (G ((o11[t]:bv[1] = {1}:bv[1]) -> (F (o12[t]:bv[1] = {1}:bv[1]))))) && (G ((o13[t]:bv[1] = {1}:bv[1]) -> (F (o14[t]:bv[1] = {1}:bv[1]))))) && (G ((o15[t]:bv[1] = {1}:bv[1]) -> (F (o16[t]:bv[1] = {1}:bv[1])))))"
-	": T" TIMEOUT 60 REQUIRES ltlsynt)
+	"\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|REALIZABLE \\([^i]|%1: T[\r\n].*%[0-9]+: "
+	TIMEOUT 60 REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-independent_props-seven_requests
 	"realizable (((((((G ((i1[t]:bv[1] = {1}:bv[1]) -> (F (o1[t]:bv[1] = {1}:bv[1])))) && (G ((i2[t]:bv[1] = {1}:bv[1]) -> (F (o2[t]:bv[1] = {1}:bv[1]))))) && (G ((i3[t]:bv[1] = {1}:bv[1]) -> (F (o3[t]:bv[1] = {1}:bv[1]))))) && (G ((i4[t]:bv[1] = {1}:bv[1]) -> (F (o4[t]:bv[1] = {1}:bv[1]))))) && (G ((i5[t]:bv[1] = {1}:bv[1]) -> (F (o5[t]:bv[1] = {1}:bv[1]))))) && (G ((i6[t]:bv[1] = {1}:bv[1]) -> (F (o6[t]:bv[1] = {1}:bv[1]))))) && (G ((i7[t]:bv[1] = {1}:bv[1]) -> (F (o7[t]:bv[1] = {1}:bv[1])))))"
-	": T" TIMEOUT 60 REQUIRES ltlsynt)
+	"\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*\\] REALIZABLE \\(independent propositions\\)[^\r\n]*[\r\n].*%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|REALIZABLE \\([^i]|%1: T[\r\n].*%[0-9]+: "
+	TIMEOUT 60 REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-independent_props-unrealizable
 	"realizable (G (o1[t]:bv[1] = {1}:bv[1])) && (F (!(o1[t]:bv[1] = {1}:bv[1])))"
 	": F" REQUIRES ltlsynt)
+# a request the system then stops answering: the abstraction has no
+# strategy, and over independent propositions that is the verdict
+add_repl_test(realizable_cmd-independent_props-unrealizable_by_abstraction
+	"realizable G ((i1[t]:bv[8] = {3}:bv[8]) -> F (o1[t]:bv[8] = {5}:bv[8])) && F (G (o1[t]:bv[8] != {5}:bv[8]))"
+	"UNREALIZABLE \\(independent propositions\\).*: F[\r\n]"
+	REQUIRES ltlsynt)
 # two streams in one atom: the data game still decides
 add_repl_test(realizable_cmd-independent_props-related_streams_unchanged
 	"realizable (G (o1[t]:bv[2] = i1[t]:bv[2])) && (G (F (o1[t]:bv[2] != {0}:bv[2])))"
-	": F" REQUIRES ltlsynt)
+	"UNREALIZABLE \\(data game\\).*: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
+
+# An atom is an independent proposition only if its stream can make it true
+# and can make it false. A qlt stream is one point of the order, so it never
+# equals an interval, the typed 0 or 1, and its complement never equals a
+# point: o1[t] != {[0,1]}:qlt, o1[t]' != {1}:qlt and o1[t]' != 0 always hold.
+# ltlsynt, which sees a free prop, found a strategy whose first move makes
+# the atom false, and the abstraction took it: T where no qlt output can
+# make that move. The data game decides these: F.
+foreach(_cmd sat realizable)
+	add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-${_cmd}
+		"${_cmd} !(T S (o1[t]:qlt != {[0,1]}:qlt))"
+		": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+		REQUIRES ltlsynt)
+endforeach()
+add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-historically
+	"realizable !(H (o1[t]:qlt != {[0,1]}:qlt))"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-independent_props-qlt_complement_never_a_point
+	"sat !(T S (o1[t]:qlt' != {1}:qlt))"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-independent_props-qlt_complement_never_empty
+	"realizable !(T S (o1[t]:qlt' != 0))"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
+# under future operators, and beside atoms that are independent propositions
+add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-until
+	"sat (o2[t]:bv[1] = 1) U (!(o1[t]:qlt != {[0,1]}:qlt))"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-independent_props-qlt_complement_never_a_point-until
+	"realizable !(T U (o1[t]:qlt' != {1}:qlt)) && G F (o2[t]:bv[8] = {3}:bv[8])"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-independent_props-qlt_interval_always_differs-beside_requests
+	"realizable G ((i1[t]:bv[1] = 1) -> F (o2[t]:bv[1] = 1)) && !(H (o1[t]:qlt != {[0,1]}:qlt))"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
+# with named endpoints: an open interval between two names is never a point
+add_repl_test(realizable_cmd-independent_props-qlt_named_open_interval_always_differs
+	"sat !(T S (o1[t]:qlt != {(a,b)}:qlt))"
+	": F" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
+# [a,b] is a point only when a = b, which the check of the atom leaves
+# undecided: an undecided check proves no value, so the abstraction gives no
+# verdict here either, and the answer stays UNKNOWN
+add_repl_test(realizable_cmd-independent_props-qlt_named_interval_undecided
+	"realizable !(T S (o1[t]:qlt != {[a,b]}:qlt))"
+	"\\[ltl_aba\\] UNKNOWN" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|independent propositions" REQUIRES ltlsynt)
+# a point, and the complement of a point for the complemented stream, are
+# met by one value and missed by another: still decided by the abstraction
+add_repl_test(realizable_cmd-independent_props-qlt_point_takes_both_values
+	"sat !(T S (o1[t]:qlt != {1}:qlt))"
+	"\\] REALIZABLE \\(independent propositions\\).*: T[\r\n]"
+	REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-independent_props-qlt_complement_takes_both_values
+	"realizable !(T S (o1[t]:qlt' != {(-inf,1) | (1,+inf)}:qlt))"
+	"\\] REALIZABLE \\(independent propositions\\).*: T[\r\n]"
+	REQUIRES ltlsynt)
+# An algebra whose feasibility is assumed instead of checked, as nlang's is,
+# proves neither value of its atoms: the data game decides, as before. The
+# environment keeps the case away from a real oracle.
+add_repl_test(realizable_cmd-independent_props-nlang_assumed_not_proven
+	"sat !(T S (o1[t]:nlang != {it rains}:nlang))"
+	"\\] REALIZABLE \\(data game\\).*: T[\r\n]" NO_TRACE
+	ENV TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
+		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
+	REQUIRES ltlsynt)
 
 # the realizable command checks if a Tau specification is realizable and
 # prints T or F
@@ -124,8 +218,8 @@ add_repl_test(realizable_cmd-qlt-fast_path-two_inputs_unsat "realizable F(o1[t]:
 # A two-stream comparison reads its whole sides, not only the slot order.
 add_repl_test(realizable_cmd-qlt-fast_path-two_stream_join_unsat "realizable F((o1[t]:qlt | {9}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-qlt-fast_path-two_stream_meet_unsat "realizable F((o1[t]:qlt & {[0,1]}:qlt) = i1[t]:qlt)." ": F" REQUIRES ltlsynt)
-# A type with no long long witness (above LLONG_MAX, or between two
-# adjacent integers at the top) is not judged at a wrong witness.
+# A type whose witness is past long long (above LLONG_MAX, or between two
+# adjacent integers at the top) is judged at that exact witness.
 foreach(_alg A D B)
 	add_repl_test(realizable_cmd-qlt-fast_path-above_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt > {9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
 	add_repl_test(realizable_cmd-qlt-fast_path-below_minus_llong_max_alg_${_alg}_sat "realizable F(o1[t]:qlt < {-9223372036854775807}:qlt)." ": T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
@@ -1115,3 +1209,48 @@ add_multiline_repl_test(realizable_cmd-revision_with_a_constant_is_skipped
 	"no update was performed"
 	STDIN "run 3 steps (u[t] = i1[t]) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "o91\\[[0-9]+\\] :=|rror" REQUIRES ltlsynt)
+
+# A disjunction of always statements over an input has no game operator, yet
+# no single path of the safety pipeline decides it, so the game does
+# (disjunction_needs_game), and the game holds the constant there too. Left
+# free, the constant followed the first input: of these two equivalent
+# specifications the first was answered T, and so was its sat.
+add_repl_test(realizable_cmd-constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t] = <:c>) && (G(i1[0] = 0 && o1[0] = 0) || G(i1[0] != 0 && o1[0] != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-constant_before_the_input_in_one_invariant
+	"realizable G(o1[t] = <:c> && (i1[0] = 0 <-> o1[0] = 0))"
+	": F" FAIL_REGEX ": T")
+add_repl_test(realizable_cmd-sat_constant_before_the_input_under_a_disjunction
+	"sat G(o1[t] = <:c>) && (G(i1[0] = 0 && o1[0] = 0) || G(i1[0] != 0 && o1[0] != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-sbf_constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
+# over bitvectors the free constant gave F with a strategy that "loses
+# against the data"; held, the game decides it
+add_repl_test(realizable_cmd-bv_constant_before_the_input_under_a_disjunction
+	"realizable G(o1[t]:bv[2] = <:c>) && (G(i1[0]:bv[2] = 0 && o1[0]:bv[2] = 0) || G(i1[0]:bv[2] != 0 && o1[0]:bv[2] != 0))"
+	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
+# another output may follow the input beside the constant
+add_repl_test(realizable_cmd-constant_beside_a_disjunction_control
+	"realizable G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o2[0]:sbf = 0) || G(i1[0]:sbf != 0 && o2[0]:sbf != 0))"
+	": T" REQUIRES ltlsynt)
+# run takes the same route (the disjunction route of make_interpreter): it
+# stopped at step 0 with "write: the output key is not an io variable". Both
+# disjuncts give o1[0] = 0, so the constant is 0 at every step.
+add_multiline_repl_test(realizable_cmd-run_holds_the_constant_under_a_disjunction
+	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
+	STDIN "run 3 steps G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o2[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o2[0]:sbf != 0 && o1[0]:sbf = 0)).\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)
+# and it refuses the specification whose constant would follow the input
+add_multiline_repl_test(realizable_cmd-run_refuses_a_constant_after_the_input
+	"Tau specification is unsat"
+	STDIN "run 2 steps G(o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0)).\\n1\\n1\\nq\\nq\\n"
+	FAIL_REGEX ":= |not an io variable" REQUIRES ltlsynt)
+# the route of fixed steps the safety pipeline cannot execute (the step
+# counter) holds the constant as well; it stopped with the same error
+add_multiline_repl_test(realizable_cmd-run_holds_the_constant_beside_fixed_steps
+	"o3\\[0\\] := 0.*o3\\[1\\] := 0.*o3\\[2\\] := 0.*o3\\[3\\] := 0"
+	STDIN "run 4 steps (always o2[1] = 1 && o2[0] = 0 && o2[t] = o1[t-1] && o1[t-1] = 1 && o3[t]:sbf = <:c> && o3[0]:sbf = 0).\\nq\\nq\\n"
+	FAIL_REGEX "not an io variable|rror|unsat" REQUIRES ltlsynt)

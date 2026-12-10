@@ -7,10 +7,9 @@
  * This file declares the anti-prenex conversion API. Template implementations
  * live in antiprenexing.tmpl.h, which -- unlike the usual convention in this
  * codebase -- is NOT included at the bottom of this header. The definitions
- * call back into helpers of normal_forms.tmpl.h and the parts it includes
- * (normalize_atomic_formula_operators, term_boole_decomposition,
- * squeeze_absorb, atm_formula_order_for_quant_elim), most of which have no
- * header declarations of their own. So src/antiprenexing/ is not a standalone
+ * call back into helpers that normal_forms.tmpl.h defines without a
+ * declaration in normal_forms.h, normalize_atomic_formula_operators and
+ * atm_formula_order_for_quant_elim among them. So src/antiprenexing/ is not a standalone
  * module here -- it is a continuation of normal_forms.tmpl.h's internal scope,
  * and antiprenexing.tmpl.h is included by normal_forms.h *after*
  * normal_forms.tmpl.h so those helpers are already in scope.

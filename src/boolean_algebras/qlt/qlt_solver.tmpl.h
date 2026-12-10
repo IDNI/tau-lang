@@ -17,8 +17,8 @@
 
 namespace idni::tau_lang {
 
-// Pick a concrete witness rational from the first non-empty, non-symbolic piece
-// that holds one the representation fits. Returns nullopt if none found.
+// Pick a concrete witness rational from the first non-empty, non-symbolic
+// piece. Returns nullopt if none found.
 template <NodeType node>
 std::optional<qlt_rational> qlt_pick_witness(const qlt& interval) {
 	for (const auto& p : interval.pieces) {
@@ -26,25 +26,18 @@ std::optional<qlt_rational> qlt_pick_witness(const qlt& interval) {
 		const auto& hi = p.hi.val;
 		if (lo.is_sym() || hi.is_sym()) continue;
 		if (lo.is_neg_inf() && hi.is_pos_inf()) return qlt_rational(0, 1);
-		// A ray takes the point one past its endpoint, or the endpoint
-		// itself when that point does not fit and the endpoint is closed.
-		if (lo.is_neg_inf() && hi.is_finite()) {
-			if (auto w = hi.add(qlt_rational(-1, 1)); w) return w;
-			if (p.hi.bound == qlt_bound::CLOSED) return hi;
-			continue;
-		}
-		if (lo.is_finite() && hi.is_pos_inf()) {
-			if (auto w = lo.add(qlt_rational(1, 1)); w) return w;
-			if (p.lo.bound == qlt_bound::CLOSED) return lo;
-			continue;
-		}
+		// A ray takes the point one past its endpoint.
+		if (lo.is_neg_inf() && hi.is_finite())
+			return hi.add(qlt_rational(-1, 1));
+		if (lo.is_finite() && hi.is_pos_inf())
+			return lo.add(qlt_rational(1, 1));
 		// both finite
 		if (lo == hi) {
 			if (p.lo.bound == qlt_bound::CLOSED && p.hi.bound == qlt_bound::CLOSED)
 				return lo;
 			continue; // empty degenerate interval
 		}
-		if (auto m = lo.midpoint(hi); m) return m;
+		return lo.midpoint(hi);
 	}
 	return {};
 }
@@ -82,8 +75,6 @@ inline qlt_rational floor_int(const qlt_rational& r) {
 
 // A rational strictly inside (lo, hi) -- either side optional (unbounded) --
 // not contained in `used`. Integers are preferred for readable models.
-// nullopt when no free rational the representation fits is found: past an
-// unbounded side, or at a midpoint whose reduced form does not fit.
 inline std::optional<qlt_rational> pick_between(
 	const std::optional<qlt_rational>& lo,
 	const std::optional<qlt_rational>& hi,
@@ -95,19 +86,18 @@ inline std::optional<qlt_rational> pick_between(
 	auto inside = [&](const qlt_rational& r) {
 		return (!lo || *lo < r) && (!hi || r < *hi);
 	};
-	std::optional<qlt_rational> c = lo
+	qlt_rational c = lo
 		? floor_int(*lo).add(qlt_rational(1, 1))
 		: hi ? floor_int(*hi).add(qlt_rational(hi->q == 1 ? -1 : 0, 1))
 		: qlt_rational(0, 1);
 	const qlt_rational step(lo || !hi ? 1 : -1, 1);
-	for (size_t i = 0; i <= used.size() && c && inside(*c);
-		++i, c = c->add(step))
-		if (!is_used(*c)) return c;
-	// An unbounded side yields a free integer unless it runs past the
-	// representation; bounded on both sides, bisect towards lo.
+	for (size_t i = 0; i <= used.size() && inside(c); ++i, c = c.add(step))
+		if (!is_used(c)) return c;
+	// An unbounded side has a free integer among the first ones past it;
+	// bounded on both sides, bisect towards lo.
 	if (!lo || !hi) return std::nullopt;
 	auto m = lo->midpoint(*hi);
-	while (m && is_used(*m)) m = lo->midpoint(*m);
+	while (is_used(m)) m = lo->midpoint(m);
 	return m;
 }
 
@@ -410,9 +400,6 @@ static result<std::optional<solution<node>>> qlt_point_search(
 		return false;
 	};
 	if (!check(0) || !search(0)) {
-		if (ev.out_of_range())
-			return undecided("a value lies past the rationals of "
-				"64-bit numerator and denominator", all);
 		if (ev.exhausted())
 			return undecided("the cell budget is spent", all);
 		if (unread) return undecided("an atom it does not read",

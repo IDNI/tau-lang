@@ -112,7 +112,10 @@ inline std::string hsb_halfspace::to_string() const {
 // hsb_halfspace_pool — method definitions
 // =============================================================================
 
-inline size_t hsb_halfspace_pool::insert(const hsb_halfspace& h) {
+inline size_t hsb_halfspace_pool::insert(const hsb_halfspace& h0) {
+	hsb_halfspace h = h0;
+	while (!h.w.empty() && h.w.back().is_zero()) h.w.pop_back();
+	std::unique_lock lock(mutex_);
 	auto it = index_.find(h);
 	if (it != index_.end()) return it->second;
 	// Index 0 is reserved: hsb_node uses data = 0 as the "no data"
@@ -127,6 +130,7 @@ inline size_t hsb_halfspace_pool::insert(const hsb_halfspace& h) {
 
 inline const hsb_halfspace& hsb_halfspace_pool::get(size_t idx) {
 	static const hsb_halfspace empty{};
+	std::shared_lock lock(mutex_);
 	if (idx >= pool_.size()) {
 		DBG(assert(false));
 		return empty;
@@ -139,6 +143,7 @@ inline size_t hsb_halfspace_pool::complement_index(size_t idx) {
 }
 
 inline size_t hsb_halfspace_pool::size() {
+	std::shared_lock lock(mutex_);
 	// Exclude the reserved sentinel entry at index 0.
 	return pool_.empty() ? 0 : pool_.size() - 1;
 }
@@ -370,9 +375,8 @@ inline bool hsb::operator<(const hsb& o) const {
 
 inline std::strong_ordering hsb::operator<=>(const hsb& o) const {
 	if (*this == o) return std::strong_ordering::equal;
-	// Distinct trees can denote the same set and still differ; the tree
-	// order separates whatever the printed text does not.
-	if (auto c = to_string() <=> o.to_string(); c != 0) return c;
+	// The tree order, which stops at the first difference: printing both
+	// trees on every comparison costs the size of the trees.
 	return hsb_detail::tree_order(root_ref(), o.root_ref());
 }
 
@@ -405,16 +409,6 @@ inline std::string hsb::to_string() const {
 	return hsb_detail::to_string_tref(root_ref());
 }
 
-inline hsb hsb::from_string(const std::string& s) {
-	std::string t = s;
-	t.erase(0, t.find_first_not_of(" \t\n\r"));
-	auto last = t.find_last_not_of(" \t\n\r");
-	if (last != std::string::npos) t = t.substr(0, last + 1);
-	if (t == "top") return top();
-	if (t == "bot" || t == "bottom") return bottom();
-	return bottom();
-}
-
 // ── Non-member operators ───────────────────────────────────────────────────────
 
 inline std::ostream& operator<<(std::ostream& os, const hsb& h) {
@@ -443,12 +437,26 @@ namespace hsb_grammar_detail {
 using tt   = hsb_parser::tree::traverser;
 using type = hsb_parser::nonterminal;
 
+// Why a part of a linear expression did not read: the message, the text that
+// did not read and, for a variable past hsb-max-dimension, the cap.
+struct linexpr_refusal {
+	std::string why, text;
+	size_t limit = 0;
+};
+
 // A linear expression: coefficient per variable index, plus a constant.
-// ok is false once a number in it failed to read.
+// refused holds the first part of it that did not read.
 struct linexpr_result {
 	std::map<size_t, hsb_rational> coeffs;
 	hsb_rational bias;
-	bool ok = true;
+	std::optional<linexpr_refusal> refused;
+
+	void refuse(std::string why, std::string text, size_t limit = 0) {
+		if (!refused) refused = { std::move(why), std::move(text), limit };
+	}
+	void refuse(const linexpr_result& part) {
+		if (!refused) refused = part.refused;
+	}
 };
 
 // The exact value of an unsigned integer, decimal or fraction; nullopt for a
@@ -457,15 +465,22 @@ inline std::optional<hsb_rational> parse_unum(const std::string& s) {
 	return hsb_rational::parse(s);
 }
 
-// The index n of a variable node `x[n]`; nullopt when it does not fit or
-// lies past hsb-max-dimension.
-inline std::optional<size_t> eval_var(const tt& v) {
+// The index n of a variable node `x[n]`; nullopt, with the refusal in r, when
+// it does not fit or lies past hsb-max-dimension.
+inline std::optional<size_t> eval_var(const tt& v, linexpr_result& r) {
 	const std::string digits = (v | tt::only_child) | tt::terminals;
 	size_t i = 0;
 	const char* end = digits.data() + digits.size();
 	auto [ptr, ec] = std::from_chars(digits.data(), end, i);
-	if (ec != std::errc{} || ptr != end) return std::nullopt;
-	if (hsb_max_dimension && i >= hsb_max_dimension) return std::nullopt;
+	if (ec != std::errc{} || ptr != end) {
+		r.refuse("the index of an hsb variable does not fit", digits);
+		return std::nullopt;
+	}
+	if (hsb_max_dimension && i >= hsb_max_dimension) {
+		r.refuse("the hsb variable is past hsb-max-dimension", digits,
+			hsb_max_dimension);
+		return std::nullopt;
+	}
 	return i;
 }
 
@@ -476,15 +491,20 @@ inline linexpr_result eval_lterm(const tt& t) {
 	auto ch    = (child | tt::children)();
 	linexpr_result r;
 	// The number of an unsigned-number node, negated when neg; a malformed
-	// one clears r.ok.
+	// one is refused in r.
 	auto num = [&r](const tt& u, bool neg) {
-		auto v = parse_unum(u | tt::terminals);
-		if (!v) { r.ok = false; return hsb_rational{}; }
+		const std::string text = u | tt::terminals;
+		auto v = parse_unum(text);
+		if (!v) {
+			r.refuse(text.find('/') != std::string::npos
+				? "an hsb fraction has a zero denominator"
+				: "an hsb number does not read", text);
+			return hsb_rational{};
+		}
 		return neg ? -*v : *v;
 	};
 	auto set = [&r](const tt& var, hsb_rational c) {
-		if (auto i = eval_var(var)) r.coeffs[*i] = std::move(c);
-		else r.ok = false;
+		if (auto i = eval_var(var, r)) r.coeffs[*i] = std::move(c);
 	};
 	switch (nt) {
 	case type::lt_coeff_var:     set(ch[1], num(ch[0], false));                 break;
@@ -511,7 +531,7 @@ inline linexpr_result eval_linexpr(const tt& t) {
 		auto r = eval_lterm(ch[1]);
 		for (auto& [i, c] : r.coeffs) l.coeffs[i] += c;
 		l.bias += r.bias;
-		l.ok = l.ok && r.ok;
+		l.refuse(r);
 		return l;
 	}
 	case type::le_sub: {
@@ -519,7 +539,7 @@ inline linexpr_result eval_linexpr(const tt& t) {
 		auto r = eval_lterm(ch[1]);
 		for (auto& [i, c] : r.coeffs) l.coeffs[i] -= c;
 		l.bias -= r.bias;
-		l.ok = l.ok && r.ok;
+		l.refuse(r);
 		return l;
 	}
 	case type::le_lterm:
@@ -530,9 +550,9 @@ inline linexpr_result eval_linexpr(const tt& t) {
 }
 
 // The halfspace `le <op> 0`, of dimension one past the highest variable;
-// nullopt when no variable is left or a number failed to read.
+// nullopt when no variable is left or a part did not read.
 inline std::optional<hsb_halfspace> build_halfspace(const linexpr_result& le) {
-	if (!le.ok) return std::nullopt;
+	if (le.refused) return std::nullopt;
 	size_t dim = 0;
 	for (auto& [i, c] : le.coeffs) dim = std::max(dim, i + 1);
 	if (dim == 0) return std::nullopt;
@@ -544,9 +564,10 @@ inline std::optional<hsb_halfspace> build_halfspace(const linexpr_result& le) {
 }
 
 // The formula tree of a parsed hsb literal, built through the simplifying
-// operators. An error for a halfspace whose written strictness does not
-// match its canonical one; no value and no error for a malformed halfspace
-// or an unknown node, which parse_hsb turns into an error.
+// operators. An error naming the cause for a halfspace with a part that does
+// not read, with no variable, or whose written strictness does not match its
+// canonical one; no value and no error for an unknown node, which parse_hsb
+// turns into an error.
 inline result<tref> eval_parse_tree(const tt& t) {
 	result<tref> r;
 	auto n  = t | tt::only_child;
@@ -584,14 +605,27 @@ inline result<tref> eval_parse_tree(const tt& t) {
 		linexpr_result rhs = eval_linexpr(ch[1]);
 		for (auto& [i, c] : rhs.coeffs) lhs.coeffs[i] -= c;
 		lhs.bias -= rhs.bias;
-		lhs.ok = lhs.ok && rhs.ok;
+		lhs.refuse(rhs);
+		if (const auto& no = lhs.refused) {
+			if (no->limit) r.error(code::parse_error, no->why,
+				{{label::value, no->text}, {label::limit, no->limit}});
+			else r.error(code::parse_error, no->why,
+				{{label::value, no->text}});
+			return r;
+		}
 		// A coefficient that cancelled leaves no dimension behind.
 		for (auto it = lhs.coeffs.begin(); it != lhs.coeffs.end(); )
 			if (it->second.is_zero())
 				it = lhs.coeffs.erase(it);
 			else ++it;
 		auto opt_h = build_halfspace(lhs);
-		if (!opt_h) return r;
+		if (!opt_h) {
+			// w = 0 is no half-space: the set is all or nothing
+			r.error(code::parse_error, "an hsb half-space needs a "
+				"variable with a nonzero coefficient, and this one "
+				"has none");
+			return r;
+		}
 		// Strictness is canonical in this algebra (hsb.h): a half-space
 		// whose leading coefficient is positive is open, one whose leading
 		// coefficient is negative is closed, and the other two sets are not

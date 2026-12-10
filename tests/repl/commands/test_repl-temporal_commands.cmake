@@ -87,3 +87,20 @@ add_repl_test(temporal_commands-unrealizable_core_types_its_constants
 add_raw_repl_test(temporal_commands-unrealizable_core_of_constants_reads_back
 	"c=$(${TAU_RUN} -e 'unrealizable_core (1:bv[2] + 1:bv[2]) = 0:bv[2]' 2>&1 | grep 'bv.2.*='); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
 	"core=[^~]*%1: F" FAIL_REGEX "%1: T|no arithmetic" REQUIRES bv)
+# The operand of a cast is typed on its own: the `{ 7 }:bv[3]` beside the
+# cast says nothing of the width of the 1 under it, and printed as
+# `(bv[3]) 1 = { 7 }:bv[3]` the core was refused by type inference.
+add_repl_test(temporal_commands-unrealizable_core_types_a_cast_operand
+	"unrealizable_core (bv[3]) 1:bv[2] = {7}:bv[3]"
+	"\\(bv\\[3\\]\\) 1:bv\\[2\\] = \\{ 7 \\}:bv\\[3\\]" REQUIRES bv)
+add_raw_repl_test(temporal_commands-unrealizable_core_of_a_cast_operand_reads_back
+	"c=$(${TAU_RUN} -e 'unrealizable_core (bv[3]) 1:bv[2] = {7}:bv[3]' 2>&1 | grep '^(bv'); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep -E '^%|Incompatible'"
+	"core=[^~]*%1: F" FAIL_REGEX "%1: T|Incompatible" REQUIRES bv)
+# The cast gives its own type to the atom around it, so a 0 or 1 beside it
+# needs none: 3 extended to 3 bits is not the 3-bit 1, which is 7.
+add_repl_test(temporal_commands-unrealizable_core_cast_types_its_atom
+	"unrealizable_core (bv[3]) 1:bv[2] = 1:bv[3]"
+	"\\(bv\\[3\\]\\) 1:bv\\[2\\] = 1" REQUIRES bv)
+add_raw_repl_test(temporal_commands-unrealizable_core_beside_a_cast_reads_back
+	"c=$(${TAU_RUN} -e 'unrealizable_core (bv[3]) 1:bv[2] = 1:bv[3]' 2>&1 | grep '^(bv'); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep -E '^%|Incompatible'"
+	"core=[^~]*%1: F" FAIL_REGEX "%1: T|Incompatible" REQUIRES bv)
