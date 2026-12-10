@@ -110,10 +110,11 @@ add_repl_test(definitions-call_constant_arg_width_mismatch
 	"Incompatible type information" NO_FAIL_REGEX)
 
 # A reference with no definition at all reaching solve is not an internal
-# error: the solver names the unresolved reference instead.
+# error: solve gives the error sat gives for an unresolved symbol.
 add_repl_test(definitions-solve_unresolved_reference
 	"type Point = {a: sbf, b: sbf}. solve x:Point = x && foo(x.a, x.b) && x.a != 0"
-	"unresolved reference" NO_FAIL_REGEX)
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_FAIL_REGEX)
 set_tests_properties("test_repl-definitions-solve_unresolved_reference" PROPERTIES TIMEOUT 60)
 
 # A definition body brings its own bound variables, numbered per formula, so
