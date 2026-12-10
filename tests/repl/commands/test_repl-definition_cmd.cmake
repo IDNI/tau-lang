@@ -78,6 +78,25 @@ add_repl_test(definitions-whole_tuple_call_arg_type_mismatch
 	"origin(u,v) := (u:sbf = 0 && v = 0). type Point = {a: sbf, b: sbf}. n (p:Point = p) && origin(p)"
 	"disagrees with" NO_FAIL_REGEX)
 set_tests_properties("test_repl-definitions-whole_tuple_call_arg_type_mismatch" PROPERTIES TIMEOUT 60)
+# A definition whose call can never match a definition already given is
+# refused before it is stored, as a mismatched indexed call is: an
+# offset-free (fixed-point) call to an indexed family, and a call to a
+# predicate, which the typed parse alone does not check. The refused
+# definition is not listed.
+add_repl_test(definitions-fixpoint_call_arg_type_mismatch_refused
+	"dfm_b[0](x:tau):tau := 0. dfm_a(x:sbf):sbf := dfm_b(x). defs"
+	"disagrees with the argument types"
+	FAIL_REGEX "[[]2[]] dfm_a")
+set_tests_properties("test_repl-definitions-fixpoint_call_arg_type_mismatch_refused" PROPERTIES TIMEOUT 60)
+add_repl_test(definitions-predicate_call_arg_type_mismatch_refused
+	"dpm_p(x:sbf) := x = 0. dpm_r(x:tau) := dpm_p(x). defs"
+	"disagrees with the argument types"
+	FAIL_REGEX "[[]2[]] dpm_r")
+set_tests_properties("test_repl-definitions-predicate_call_arg_type_mismatch_refused" PROPERTIES TIMEOUT 60)
+# The calls that agree are accepted.
+add_repl_test(definitions-fixpoint_and_predicate_calls_that_agree
+	"dfa_b[0](x:tau):tau := 0. dfa_a(x:tau):tau := dfa_b(x). dfa_p(x:sbf) := x = 0. dfa_r(x:sbf) := dfa_p(x). defs"
+	"[[]4[]] dfa_r[(]x[)] := dfa_p[(]x[)]")
 # A typed constant passed as an argument carries its type on the argument
 # expression, not on the untyped ref_arg around it.
 add_repl_test(definitions-call_constant_arg_type_matches_sbf

@@ -1583,7 +1583,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	std::map<off_signature, size_t> available_function_symbols;
 	// and, for `overflow off`, the types of their parameters
 	std::map<off_signature, std::vector<size_t>> params;
-	if (definition_heads) {
+	// Only a tree with a call or a definition needs them, and the map
+	// costs the size of the registry.
+	if (definition_heads && tau::get(n).find_top(is<node, tau::ref>)) {
 		for (htref func_def : *definition_heads) {
 			const size_t type_id = tau::get(func_def).get_ba_type();
 			if (!unwrap_to_ref<node>(func_def->get())) continue;
