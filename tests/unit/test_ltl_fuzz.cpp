@@ -423,9 +423,6 @@ TEST_SUITE("LTL fuzz (property-based)") {
 
 			++checked;
 			if (tau_r != spot_r) {
-				// One pre-built string: under
-				// DOCTEST_CONFIG_ASSERTION_PARAMETERS_BY_VALUE a
-				// `<<` chain of literals is logged as pointer values.
 				std::ostringstream msg;
 				msg << "Mismatch #" << i << ": tau=" << tau_r
 				    << " spot=" << spot_r

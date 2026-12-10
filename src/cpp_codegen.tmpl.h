@@ -1216,7 +1216,7 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 	out << "#include <cstdint>\n";
 	if (!d.needs_tau_link || !d.atoms.empty()) out << "#include <cstddef>\n";
 	if (!d.needs_tau_link) out << "#include <vector>\n";
-	if (!has_witness) out << "#include <cassert>\n#include <utility>\n#include <string>\n";
+	if (!has_witness) out << "#include <utility>\n#include <string>\n";
 	if (d.needs_tau_link) {
 		// tref + ba_constants<node_t> + ba_descriptor<...> for the witness factory expressions baked into step().
 		out << "#include \"tau_pack.h\"\n";
@@ -1347,14 +1347,12 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 		out << "\t}\n\n";
 
 		if (d.revisable) {
-			out << "\t// Swap the strategy at runtime (PWR). CG-N5: validation\n";
-			out << "\t// is real code, not assert-only -- a malformed strategy\n";
-			out << "\t// is REFUSED (return false, running strategy and state\n";
-			out << "\t// untouched) even under -DNDEBUG, where the asserts\n";
-			out << "\t// compile out. On success the state machine resets to\n";
-			out << "\t// the new initial state -- matching the interpreter's\n";
-			out << "\t// behaviour where a revised spec restarts the unbound\n";
-			out << "\t// continuation from the current time point.\n";
+			out << "\t// Swap the strategy at runtime (PWR). A malformed strategy\n";
+			out << "\t// is refused: revise() returns false and leaves the\n";
+			out << "\t// running strategy and state as they were. On success the\n";
+			out << "\t// state machine restarts at the new initial state, as a\n";
+			out << "\t// revised spec restarts the unbound continuation from the\n";
+			out << "\t// current time point in the interpreter.\n";
 			// Public alias for the strategy type revise()/strategy() trade in,
 			// so callers do not need to spell tau_codegen_detail::strategy.
 			out << "\tusing strategy_type = tau_codegen_detail::strategy;\n";
@@ -1373,7 +1371,6 @@ inline result<bool> emit_program(const program_desc& d, std::ostream& out)
 			out << "\t\t\t\t\t\t&& e.guard.size() == "
 			    << d.inputs.size() + nstepg + nflag << "\n";
 			out << "\t\t\t\t\t\t&& e.dst < new_strat.num_states;\n";
-			out << "\t\tassert(valid && \"revise(): malformed strategy refused\");\n";
 			out << "\t\tif (!valid) return false;\n";
 			out << "\t\tstrat_ = std::move(new_strat);\n";
 			out << "\t\tstate_ = strat_.initial_state;\n";

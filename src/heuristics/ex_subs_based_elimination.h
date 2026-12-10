@@ -23,7 +23,14 @@ namespace idni::tau_lang {
  * Replaces @p var by `t` everywhere except under a quantifier binding @p var,
  * and rebuilds the result with the construction hooks. The substitution is
  * declined when a variable of `t` is re-bound by a quantifier inside
- * @p ex_clause (capture-check). With `TAU_CACHE` the result is memoized per
+ * @p ex_clause (capture-check). An equation whose `t` reads a stream at the
+ * current step (`o1[t]`) offers no witness when @p var occurs under a
+ * temporal operator of @p ex_clause, which binds the time anew: there `t`
+ * names another step. Nor does one whose `t` reads any stream (`i1[1]`)
+ * when @p var occurs under a path quantifier (`A`, `E`), where the stream
+ * is read on another path, and none does when @p var occurs under a
+ * semantic negation (`-`), whose operand is its own game (see
+ * moves_witness_out_of_context). With `TAU_CACHE` the result is memoized per
  * (var, ex_clause) content.
  *
  * @tparam node Tree node type.

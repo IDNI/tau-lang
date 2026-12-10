@@ -37,6 +37,8 @@ const std::vector<std::string>& tau_spec<node>::errors() const {
 template <NodeType node>
 result<tref> tau_spec<node>::get() {
 	result<tref> r;
+	// never the tree of an earlier get()
+	as_written_ = {};
 	auto fail = [&](std::string_view msg) -> result<tref> {
 		TAU_LOG_DEBUG << "Spec not built, parse errors: "
 			<< LOG_VAL(errors_);
@@ -71,7 +73,14 @@ result<tref> tau_spec<node>::get() {
 	std::optional<use_hooks_guard<node>> hooks_off;
 	if (mode_ != build_mode::folded) hooks_off.emplace(false);
 	auto opts = get_options(); // transform to tau tree
+	tref as_written = nullptr;
+	opts.as_written = &as_written;
 	auto parsed = r.merge_take(tau::get(tau_parser::tree::get(ptree), opts));
+	// a main or a definition (or a type definition) given by add() has no
+	// tree as written, so a
+	// parsed tree without it is not the specification: none then
+	if (as_written && !main_ && defs_.empty() && !added_type_def_)
+		as_written_ = tau::geth(as_written);
 	if (!parsed) {
 		// tau::get already attached its own error to r via merge;
 		// errors_ still gets a matching entry for tau_spec's own
@@ -225,6 +234,7 @@ bool tau_spec<node>::add(tref expr) {
 		// (see adt_registry::build) -- keep one stored type_def per
 		// name, or the warning it raises would fire again on every
 		// later part().
+		added_type_def_ = true;
 		size_t name_sid = tt(expr) | tau::new_type_name | tt::data;
 		htrefs& defs = type_defs_;
 		size_t idx = defs.size();
@@ -268,7 +278,8 @@ typename tree<node>::get_options tau_spec<node>::get_options() const {
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
-		.session_type_defs = &type_defs_
+		.session_type_defs = &type_defs_,
+		.warn_implicit_always = warn_implicit_always_
 	};
 }
 template <NodeType node>
@@ -368,6 +379,7 @@ result<tref> tau_spec<node>::build_parse_tree() {
 
 	typename tau::get_options opts = get_options();
 	opts.infer_ba_types = false; // disable type inference for printer
+	opts.warn_implicit_always = false; // the build warns
 	// Feeds a display-only string, so its own signature stays fixed; it
 	// merges the parse call's report into the enclosing r instead.
 	auto ptree_to_str = [&opts, &r](tref n) {

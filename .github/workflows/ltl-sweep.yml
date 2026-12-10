@@ -102,7 +102,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Build tau
         run: ./dev preset release-tau -DTAU_BUILD_JOBS="$(nproc)"
