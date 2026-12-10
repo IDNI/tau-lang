@@ -225,12 +225,18 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::add(tref leaf) {
 	if (inv) leaf = tau::trim2(leaf);
 	// A variable is a decision variable, never a leaf.
 	DBG(assert(!tau::get(leaf).is(tau::variable));)
-	// A constant and its folded complement share the content-smaller node:
-	// `¬{c}` spells as `{¬c}`, so both must be one ref.
-	if (tau::get(leaf).is_ba_constant()) {
-		const tref nc = tau::trim(tau::build_bf_neg(tau::get(tau::bf, leaf)));
-		if (tau::get(nc).is_ba_constant() && tau::subtree_less(nc, leaf))
-			leaf = nc, inv = !inv;
+	// A constant and its complement constant, the algebra's own complement,
+	// share the content-smaller node; an inexact complement shares none.
+	if (const tau& c = tau::get(leaf);
+		c.is_ba_constant() && c.get_ba_type() > 0)
+	{
+		const auto k = ~c.get_ba_constant();
+		if (folds_exactly<node>(k)) {
+			const tref nc = tau::trim(
+				build_bf_ba_constant<node>(k, c.get_ba_type()));
+			if (tau::get(nc).is_ba_constant() && tau::subtree_less(nc, leaf))
+				leaf = nc, inv = !inv;
+		}
 	}
 	protect_bdd_atom<node>(leaf);
 	return ref(tau_term_bdd::get(bdd_node(leaf), nullptr, nullptr), inv);
@@ -549,13 +555,6 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_leaves(
 	std::span<const ref> leaves)
 {
 	using tau = tree<node>;
-	// The typed BA constant a member spells as `{c}` or `{c}′`, else null.
-	auto constant_of = [](tref t) -> const tau* {
-		const tau& u = tau::get(t);
-		const tau& c = u.child_is(tau::bf_neg)
-			? tau::get(tau::trim2(t))[0] : u[0];
-		return c.is_ba_constant() && c.get_ba_type() > 0 ? &c : nullptr;
-	};
 	// Leaves are compared by identity and a product is reached in any
 	// grouping and order, so it is spelled from its members in content
 	// order.
@@ -572,42 +571,9 @@ tau_term_bdd<node>::ref tau_term_bdd<node>::bdd_and_leaves(
 		if (tau::get(t).child_is(tau::bf_neg) && std::binary_search(
 			m.begin(), m.end(), tau::trim2(t), tau::subtree_less))
 			return F;
-	// For the same reason its BA constants are evaluated, by the operations
-	// `cte_and` and `cte_neg` use: one constant member, never inverted.
-	std::optional<typename tau::constant> k;
-	size_t type = 0, n = 0;
-	bool inverted = false;
-	for (tref t : m)
-		if (const tau* c = constant_of(t)) {
-			const bool inv = tau::get(t).child_is(tau::bf_neg);
-			auto v = inv ? ~c->get_ba_constant() : c->get_ba_constant();
-			// Emplaced: a BA constant need not be assignable.
-			if (n++ == 0) k.emplace(std::move(v)), type = c->get_ba_type();
-			else k.emplace(*k & v);
-			inverted = inverted || inv;
-		}
-	const bool evaluated = n > 1 || inverted;
-	// An inexact product is no value of the algebra, so its members stay.
-	const bool kept = evaluated && !folds_exactly<node>(*k);
-	if (evaluated && !kept) {
-		tref c = build_bf_ba_constant<node>(*k, type);
-		if (tau::get(c).equals_0()) return F;
-		std::erase_if(m, [&constant_of](tref t) {
-			return constant_of(t) != nullptr; });
-		if (!tau::get(c).equals_1()) m.insert(std::upper_bound(
-			m.begin(), m.end(), c, tau::subtree_less), c);
-		if (m.empty()) return T;
-	}
 	tref p = m[0];
 	for (size_t i = 1; i < m.size(); ++i) p = tau::build_bf_and(p, m[i]);
-	ref r = add(tau::trim(p));
-	DBG(trefs rm; get_leaves<node>(get_var_term(r), tau::bf_and, rm);)
-	DBG(assert(static_cast<size_t>(std::ranges::count_if(rm,
-		[&constant_of](tref t) { return constant_of(t) != nullptr; }))
-		<= (kept ? n : 1));)
-	DBG(assert(kept || std::ranges::none_of(rm, [&constant_of](tref t) {
-		return constant_of(t) && tau::get(t).child_is(tau::bf_neg); }));)
-	return r;
+	return add(tau::trim(p));
 }
 
 /** @internal @copydoc tau_term_bdd::bdd_and(ref, tref) @endinternal */

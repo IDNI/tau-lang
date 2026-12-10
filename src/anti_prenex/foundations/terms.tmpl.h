@@ -184,9 +184,12 @@ tref resolve_plain_chains(tref n, const keep_functional_fn<node>& keep,
 	return r;
 }
 
-/// A BDD leaf as the node test reads it, its inverter aside: a product of
-/// leaves, a BA constant, or a single anything else.
-enum class leaf_kind : unsigned char { compound, constant, atomic };
+/// A BDD leaf as the node test reads it, its inverter aside: a product or
+/// complement of leaves that is no leaf of constants, a BA constant, a LEAF
+/// OF CONSTANTS (§3: BA constants alone under product and complement, at any
+/// depth), or a single anything else.
+enum class leaf_kind : unsigned char { compound, constant, of_constants,
+	atomic };
 
 /// The kind of the leaf whose `bf` term, as `get_var_term` spells it, is
 /// @p leaf.
@@ -196,34 +199,79 @@ leaf_kind kind_of_leaf(tref leaf) {
 	const tau& u = tau::get(leaf);
 	const tau& own = u.child_is(tau::bf_neg)
 		? tau::get(tau::trim2(leaf))[0] : u[0];
-	if (own.is(tau::bf_and)) return leaf_kind::compound;
 	if (own.is_ba_constant()) return leaf_kind::constant;
-	return leaf_kind::atomic;
+	if (!own.is(tau::bf_and)) return leaf_kind::atomic;
+	auto mixed = [](tref m) {
+		const tau& x = tau::get(m);
+		return !x.is(tau::bf) && !x.is(tau::bf_and) && !x.is(tau::bf_neg)
+			&& !x.is_ba_constant();
+	};
+	return own.find_top(mixed) == nullptr ? leaf_kind::of_constants
+		: leaf_kind::compound;
+}
+
+/// A BDD reference as a test reads it: `cls` is `node_question::zero` or
+/// `one` for `0` and `1`, `constant` for the one BA constant `value`, else 0.
+template <NodeType node>
+struct constant_reading {
+	unsigned char cls = 0;
+	std::optional<typename node::constant> value;
+};
+
+/// @p x read as reached: a terminal as itself, a constant leaf as its
+/// constant, complemented under the inverter, and a leaf of constants as its
+/// term evaluated by `fuse_constants` (§3); the leaf in the BDD stays.
+template <NodeType node>
+constant_reading<node> read_constant(bref<node> x) {
+	using tau = tree<node>;
+	using bdd = tbdd<node>;
+	constant_reading<node> v;
+	if (x == bdd::F || x == bdd::T) {
+		v.cls = x == bdd::F ? node_question::zero : node_question::one;
+		return v;
+	}
+	if (!bdd::leaf(x)) return v;
+	const tref leaf = bdd::get_var_term(x);
+	switch (kind_of_leaf<node>(leaf)) {
+	case leaf_kind::constant: {
+		const tau& u = tau::get(leaf);
+		if (u.child_is(tau::bf_neg)) v.value.emplace(
+			~tau::get(tau::trim2(leaf))[0].get_ba_constant());
+		else v.value.emplace(u[0].get_ba_constant());
+		v.cls = node_question::constant;
+		return v;
+	}
+	case leaf_kind::of_constants: {
+		const tau& e = tau::get(fuse_constants<node>(leaf));
+		if (e.equals_0()) v.cls = node_question::zero;
+		else if (e.equals_1()) v.cls = node_question::one;
+		else if (e.child_is(tau::ba_constant)) {
+			v.value.emplace(e[0].get_ba_constant());
+			v.cls = node_question::constant;
+		}
+		return v;
+	}
+	default: return v;
+	}
 }
 
 /// The node-test class of the BDD @p r (`node_question`): a terminal, a
-/// constant leaf as its BA decides it zero or nonzero, or none.
+/// constant leaf or a leaf of constants as its BA decides the constant read
+/// zero or nonzero, or none.
 template <NodeType node>
 unsigned char class_of(bref<node> r) {
-	using tau = tree<node>;
-	if (r == tbdd<node>::F) return node_question::zero;
-	if (r == tbdd<node>::T) return node_question::one;
-	if (!tbdd<node>::leaf(r)) return 0;
-	const tref leaf = tbdd<node>::get_var_term(r);
-	if (kind_of_leaf<node>(leaf) != leaf_kind::constant) return 0;
-	const tau& u = tau::get(leaf);
-	const bool inverted = u.child_is(tau::bf_neg);
-	const auto c = (inverted ? tau::get(tau::trim2(leaf))[0] : u[0])
-		.get_ba_constant();
+	const constant_reading<node> v = read_constant<node>(r);
+	if (v.cls != node_question::constant) return v.cls;
 	// A failed decision reads as undecided, as the construction hooks read it.
-	const auto z = node::ba::is_zero(inverted ? ~c : c);
+	const auto z = node::ba::is_zero(*v.value);
 	if (!z.has_value()) return 0;
 	return z.value() ? node_question::zero : node_question::constant;
 }
 
 /// OPEN for @p asked: every leaf compound or one same asked value, terminals
-/// included, and one at least compound. `visit_nodes` skips a node met again
-/// under the other inverter, which can only open a test needlessly.
+/// and leaves of constants (as `class_of` reads them) included, and one at
+/// least compound. `visit_nodes` skips a node met again under the other
+/// inverter, which can only open a test needlessly.
 template <NodeType node>
 bool is_open(bref<node> r, unsigned char asked) {
 	using bdd = tbdd<node>;
@@ -243,7 +291,8 @@ bool is_open(bref<node> r, unsigned char asked) {
 		}
 		switch (kind_of_leaf<node>(bdd::get_var_term(x))) {
 		case leaf_kind::compound: return compound = true, true;
-		case leaf_kind::constant: return meet(x);
+		case leaf_kind::constant:
+		case leaf_kind::of_constants: return meet(x);
 		default: return false;
 		}
 	};
@@ -258,53 +307,58 @@ bref<node> bdd_of(tref t) {
 		: tbdd<node>::build_bdd(t);
 }
 
-/// The digits of @p c, a terminal or a BA constant leaf of @p type, as
-/// reached: an inverted leaf's complemented. nullopt for anything else.
-template <NodeType node>
-std::optional<std::string> bits_of(bref<node> c, size_t type, size_t width) {
-	using bdd = tbdd<node>;
-	if (c == bdd::T || c == bdd::F)
-		return std::string(width, c == bdd::T ? '1' : '0');
-	if (class_of<node>(c) != node_question::constant) return std::nullopt;
-	std::optional<std::string> bits = pack_modular_bits<node>(type,
-		bdd::get_var_term(bref<node>(c.b, false)));
-	if (bits && c.inv) for (char& d : *bits) d = d == '0' ? '1' : '0';
-	return bits;
-}
-
 /// What the NONZERO pass reads off a BDD (`node_answer`'s class and atom).
 struct leaf_bounds {
 	bool nonzero = false;
 	tref atom = nullptr;
 };
 
-/// §3 the NONZERO pass over @p r (terms.h, `node_test`). The meet and the
-/// join are the library's own operations on constant leaves, which the leaf
-/// product evaluates.
+/// §3 the NONZERO pass over @p r (terms.h, `node_test`). Each leaf is read
+/// by `read_constant`, and the meet and the join are the algebra's own on
+/// the constants read; no BDD leaf is built for them.
 template <NodeType node>
 leaf_bounds nonzero_pass(bref<node> r, size_t type, size_t width) {
 	using bdd = tbdd<node>;
-	bref<node> meet = bdd::T, join = bdd::F;
+	// The running meet and join, empty while they are the neutral `1` and
+	// `0`; emplaced, as a BA constant need not be assignable.
+	std::optional<typename node::constant> meet, join;
+	bool meet_zero = false;
 	// The join's digits while it is asked for and holds at most one atom.
 	std::optional<std::string> jbits;
 	if (width >= 2) jbits.emplace(width, '0');
-	auto fold = [&](bref<node> v) {
-		meet = bdd::bdd_and(meet, v);
-		if (const bref<node> j = jbits ? bdd::bdd_or(join, v) : join;
-			j != join)
-		{
-			join = j, jbits = bits_of<node>(j, type, width);
-			if (jbits && std::ranges::count(*jbits, '1') > 1) jbits.reset();
+	// False ends the pass with no answer.
+	auto fold = [&](bref<node> x) {
+		const constant_reading<node> v = read_constant<node>(x);
+		if (v.cls == node_question::zero) meet_zero = true;
+		// `1` makes the join all ones, at least two atoms at width ≥ 2.
+		else if (v.cls == node_question::one) jbits.reset();
+		else if (v.cls != node_question::constant) return false;
+		else {
+			if (!meet_zero) {
+				if (meet) meet.emplace(*meet & *v.value);
+				else meet.emplace(*v.value);
+				if (!folds_exactly<node>(*meet)) return false;
+				// Syntactic alone: the semantic test runs once, at the end.
+				meet_zero = node::ba::is_syntactic_zero(*meet);
+			}
+			if (jbits) {
+				if (join) join.emplace(*join | *v.value);
+				else join.emplace(*v.value);
+				if (!folds_exactly<node>(*join)) return false;
+				jbits = pack_modular_bits<node>(type,
+					build_bf_ba_constant<node>(*join, type));
+				if (jbits && std::ranges::count(*jbits, '1') > 1)
+					jbits.reset();
+			}
 		}
-		return meet != bdd::F || jbits.has_value();
+		return !meet_zero || jbits.has_value();
 	};
 	// `visit_nodes` visits a node once, under the inverter it is first reached
 	// by. A node also reached under the other one has a leaf below met as
 	// itself and as its complement, so the meet is 0 and the join 1: stop.
 	std::unordered_map<tref, bool> inverted;
 	auto at_node = [&](bref<node> x, bool is_leaf) {
-		if (is_leaf) return kind_of_leaf<node>(bdd::get_var_term(x))
-			== leaf_kind::constant && fold(x);
+		if (is_leaf) return fold(x);
 		for (bref<node> c : { bdd::child(x, true), bdd::child(x, false) }) {
 			if (c == bdd::T || c == bdd::F) {
 				if (!fold(c)) return false;
@@ -316,7 +370,11 @@ leaf_bounds nonzero_pass(bref<node> r, size_t type, size_t width) {
 	if (r == bdd::T || r == bdd::F) fold(r);
 	else if (!bdd::visit_nodes(r, at_node)) return {};
 	leaf_bounds b;
-	b.nonzero = (class_of<node>(meet) & node_question::nonzero) != 0;
+	// An undecided answer reads as not nonzero, as `class_of` reads it.
+	if (!meet_zero && meet) {
+		const auto z = node::ba::is_zero(*meet);
+		b.nonzero = z.has_value() && !z.value();
+	} else b.nonzero = !meet_zero;
 	if (jbits && std::ranges::count(*jbits, '1') == 1)
 		b.atom = pack_modular_constant<node>(type, *jbits);
 	return b;
@@ -844,6 +902,10 @@ node_answer node_test(tref t, unsigned char asked, size_t width) {
 	// The NONZERO pass reads the term handed back, @p u with the BDD @p b.
 	auto answer = [&](tref u, bref<node> b) {
 		node_answer a{ u, class_of<node>(b) };
+		if (a.cls == node_question::zero && !tau::get(u).equals_0())
+			a.term = tau::_0(find_ba_type<node>(t));
+		else if (a.cls == node_question::one && !tau::get(u).equals_1())
+			a.term = tau::_1(find_ba_type<node>(t));
 		if (a.cls != 0 || !(asked & node_question::meet_nonzero)) return a;
 		const leaf_bounds lb = nonzero_pass<node>(b, find_ba_type<node>(t),
 			width);
@@ -962,7 +1024,9 @@ tref simplify_atom(tref a, regime rg, bool convert) {
 			tref& s = l0 ? r : l;
 			d = node_test<node>(s, node_question::zero
 				| node_question::meet_nonzero, cw);
-			if (d.term != s) s = d.term, res = rebuilt(res, l, r);
+			if (d.term != s && !d.is(node_question::zero
+				| node_question::nonzero))
+				s = d.term, res = rebuilt(res, l, r);
 		} else d = node_test<node>(term_of<node>(res, rg),
 			node_question::zero | node_question::nonzero, cw);
 		if (d.is(node_question::zero)) res = decided(true);

@@ -1761,4 +1761,51 @@ TEST_CASE("S11: the guard on SOLVE") {
 	}
 }
 
+TEST_CASE("S12: a conjunct installed has the BA constants of each leaf fused") {
+	// SOLVE on `x ⊞ 5 = 0` substitutes `x ← 251`, and `251·3′` is 248.
+	const tref y = var8("y");
+	// The members of the leaf `ℓ` of the installed `y·ℓ = 0`, as reached.
+	auto members = [&y](const ap::isolation<node_t>& iso) {
+		REQUIRE(is_child<node_t>(iso.indep, tau::bf_eq));
+		const auto& e = tau::get(iso.indep)[0];
+		const tref l = tau::trim_right_sibling(e.first());
+		const tref r = tau::trim_right_sibling(e.second());
+		REQUIRE(tau::get(l).equals_0() != tau::get(r).equals_0());
+		const tref s = tau::get(l).equals_0() ? r : l;
+		REQUIRE(th::is_bdd_backed(s));
+		const tb::ref b = th::convert_to_handle(s).get();
+		REQUIRE(!tb::leaf(b));
+		CHECK(same(tb::get_var(b), y));
+		CHECK(tb::child(b, false) == tb::F);
+		REQUIRE(tb::leaf(tb::child(b, true)));
+		return get_leaves<node_t>(tb::get_var_term(tb::child(b, true)),
+			tau::bf_and);
+	};
+	auto is_248 = [](tref m) {
+		return pack_modular_bits<node_t>(bv8, fuse_constants<node_t>(m))
+			== std::optional<std::string>("11111000");
+	};
+	SUBCASE("a leaf of constants becomes its constant") {
+		fixture f = make("ex x (x:bv[8] + { 5 }:bv[8] = { 0 }:bv[8] "
+			"&& x:bv[8] & { 3 }:bv[8]' & y:bv[8] = { 0 }:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		const trefs ms = members(iso);
+		REQUIRE(ms.size() == 1);
+		CHECK(is_248(ms[0]));
+	}
+	SUBCASE("a mixed leaf keeps its other member") {
+		fixture f = make("ex x (x:bv[8] + { 5 }:bv[8] = { 0 }:bv[8] "
+			"&& x:bv[8] & { 3 }:bv[8]' & (z:bv[8] + { 1 }:bv[8]) "
+			"& y:bv[8] = { 0 }:bv[8]).");
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		const trefs ms = members(iso);
+		REQUIRE(ms.size() == 2);
+		CHECK(std::ranges::count_if(ms, is_248) == 1);
+		const tref other = is_248(ms[0]) ? ms[1] : ms[0];
+		CHECK(same_list(get_free_vars<node_t>(other), { var8("z") }));
+	}
+}
+
 } // TEST_SUITE

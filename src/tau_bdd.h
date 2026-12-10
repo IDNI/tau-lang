@@ -158,9 +158,9 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	 *  universe; @p h itself when @p h == @p l. */
 	static ref add(tref v, ref h, ref l);
 	/** @brief Canonically insert the leaf for Tau term @p leaf: T for `1`, F
-	 *  for `0`, an inverted leaf for a negation, else a plain leaf. A BA
-	 *  constant whose complement folds to a constant shares one node with
-	 *  it, the content-smaller of the two. */
+	 *  for `0`, an inverted leaf for a negation, else a plain leaf. A typed
+	 *  BA constant and its complement constant, the algebra's own exact
+	 *  complement, share one node, the content-smaller of the two. */
 	static ref add(tref leaf);
 	/** @brief Return the variable of reference @p x; for a leaf, its Tau term
 	 *  (negated when @p x is inverted). */
@@ -259,10 +259,8 @@ struct tau_term_bdd : bintree<tau_bdd_node<node>> {
 	/**
 	 * @brief AND of the leaves @p leaves as one leaf, built once: their
 	 * `bf_and` members sorted into content order and deduplicated; `F` when
-	 * a member meets its complement, `T` when no member is left. Typed BA
-	 * constant members are evaluated, `{c}′` as `{~c}` and all of them into
-	 * one constant: `F` when it is 0, dropped when it is 1. They stay
-	 * members when their algebra cannot evaluate the product exactly.
+	 * a member meets its complement, `T` when no member is left. It
+	 * evaluates nothing: BA constants stay members, an inverted one inverted.
 	 */
 	static ref bdd_and_leaves(std::span<const ref> leaves);
 	/**

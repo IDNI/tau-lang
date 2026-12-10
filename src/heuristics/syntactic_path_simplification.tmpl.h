@@ -160,10 +160,14 @@ std::pair<tref, bool> strip_complement(tref s, size_t type) {
 		return { th::convert_to_tau_node_or_term(h.bdd_not(), type), true };
 	}
 	if (t.child_is(tau::bf_neg)) return { tau::trim2(s), true };
-	if (t.child_is(tau::ba_constant)) {
-		const tref c = tau::build_bf_neg(s);
-		if (tau::get(c).child_is(tau::ba_constant) && tau::subtree_less(c, s))
-			return { c, true };
+	if (t.child_is(tau::ba_constant) && t[0].get_ba_type() > 0) {
+		const tau& k = t[0];
+		const auto nk = ~k.get_ba_constant();
+		if (folds_exactly<node>(nk)) {
+			const tref c = build_bf_ba_constant<node>(nk, k.get_ba_type());
+			if (tau::get(c).child_is(tau::ba_constant)
+				&& tau::subtree_less(c, s)) return { c, true };
+		}
 	}
 	return { s, false };
 }

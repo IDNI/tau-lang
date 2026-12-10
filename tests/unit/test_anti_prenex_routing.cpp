@@ -180,9 +180,11 @@ TEST_CASE("A1: a qint block takes the atomless method") {
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(ap::is_negated_equation<node_t>(got));
-	// the leaf product evaluates the inverted constant (§3)
-	CHECK(matches_wff_mod_and_or(finished(got),
-		"!({[0, 1)}:qint' b:qint = 0)"));
+	// the BDD files the constant or its complement constant, whichever is
+	// content-first, so both sides are read with the complement pushed in
+	CHECK(matches_tree_mod_and_or(fuse_constants<node_t>(finished(got)),
+		fuse_constants<node_t>(parse_wff_or_fail(
+			"!({[0, 1)}:qint' b:qint = 0)"))));
 }
 #endif // TAU_PACK_HAS_BA_QINT
 
@@ -197,8 +199,9 @@ TEST_CASE("A2: an hsb block takes the atomless method") {
 	check_against_source(got, f);
 	CHECK(!holds(got, tau::wff_ex));
 	CHECK(ap::is_negated_equation<node_t>(got));
-	CHECK(matches_wff_mod_and_or(finished(got),
-		"!({x[0] < 0}:hsb' b:hsb = 0)"));
+	CHECK(matches_tree_mod_and_or(fuse_constants<node_t>(finished(got)),
+		fuse_constants<node_t>(parse_wff_or_fail(
+			"!({x[0] < 0}:hsb' b:hsb = 0)"))));
 }
 #endif // TAU_PACK_HAS_BA_HSB
 

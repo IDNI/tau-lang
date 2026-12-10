@@ -882,6 +882,87 @@ TEST_SUITE("BDD xor") {
 	}
 }
 
+TEST_SUITE("BDD leaf product") {
+	using bdd = tau_term_bdd<node_t>;
+
+	TEST_CASE("two different constants stay two members, as reached") {
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		auto leaf = [](const char* s) {
+			return bdd::add(tau::trim(parse_bf_or_fail(s))); };
+		const bdd::ref a = leaf("{3}:bv[8]"), b = leaf("{5}:bv[8]");
+		const bdd::ref p = bdd::bdd_and_leaves(std::array{ a, b });
+		REQUIRE(bdd::leaf(p));
+		REQUIRE(p != bdd::T);
+		REQUIRE(p != bdd::F);
+		trefs got = get_leaves<node_t>(bdd::get_var_term(p), tau::bf_and);
+		trefs want{ bdd::get_var_term(a), bdd::get_var_term(b) };
+		std::ranges::sort(got, tau::subtree_less);
+		std::ranges::sort(want, tau::subtree_less);
+		CHECK(std::ranges::equal(got, want, tau::subtree_equals));
+	}
+
+	TEST_CASE("a constant and its complement constant give F") {
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		const bdd::ref a = bdd::add(tau::trim(parse_bf_or_fail("{3}:bv[8]")));
+		const bdd::ref n = bdd::add(tau::trim(parse_bf_or_fail("{252}:bv[8]")));
+		REQUIRE(n == bdd::bdd_not(a));
+		CHECK(bdd::bdd_and_leaves(std::array{ a, n }) == bdd::F);
+		CHECK(bdd::bdd_and_leaves(std::array{ n, a }) == bdd::F);
+	}
+
+	TEST_CASE("a duplicate member is dropped") {
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		auto leaf = [](const char* s) {
+			return bdd::add(tau::trim(parse_bf_or_fail(s))); };
+		const bdd::ref a = leaf("{3}:bv[8]"), b = leaf("{5}:bv[8]");
+		CHECK(bdd::bdd_and_leaves(std::array{ a, a }) == a);
+		const bdd::ref p = bdd::bdd_and_leaves(std::array{ a, b });
+		CHECK(bdd::bdd_and_leaves(std::array{ p, a }) == p);
+		CHECK(bdd::bdd_and_leaves(std::array{ b, p }) == p);
+	}
+
+	TEST_CASE("the product is one ref in any order and grouping") {
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		auto leaf = [](const char* s) {
+			return bdd::add(tau::trim(parse_bf_or_fail(s))); };
+		const bdd::ref a = leaf("{3}:bv[8]"), b = leaf("{5}:bv[8]"),
+			c = leaf("{12}:bv[8]");
+		const bdd::ref abc = bdd::bdd_and_leaves(std::array{ a, b, c });
+		CHECK(bdd::bdd_and_leaves(std::array{ c, a, b }) == abc);
+		CHECK(bdd::bdd_and_leaves(std::array{ b, c, a }) == abc);
+		CHECK(bdd::bdd_and_leaves(std::array{
+			bdd::bdd_and_leaves(std::array{ a, b }), c }) == abc);
+		CHECK(bdd::bdd_and_leaves(std::array{
+			a, bdd::bdd_and_leaves(std::array{ c, b }) }) == abc);
+		CHECK(get_leaves<node_t>(bdd::get_var_term(abc), tau::bf_and).size()
+			== 3);
+	}
+
+	TEST_CASE("a constant leaf and its complement constant are one node") {
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		const tref c = tau::trim(parse_bf_or_fail("{3}:bv[8]"));
+		const tref nc = tau::trim(parse_bf_or_fail("{252}:bv[8]"));
+		REQUIRE(tau::get(c).is_ba_constant());
+		REQUIRE(tau::get(nc).is_ba_constant());
+		const bdd::ref p = bdd::add(c), np = bdd::add(nc);
+		CHECK(p.b == np.b);
+		CHECK(np == bdd::bdd_not(p));
+		// a spelled complement lands on the same node and edge
+		CHECK(bdd::add(tau::get(tau::bf_neg, tau::get(tau::bf, c))) == np);
+		CHECK(bdd::add(tau::get(tau::bf_neg, tau::get(tau::bf, nc))) == p);
+	}
+}
+
 TEST_SUITE("BDD map_leaves") {
 	using bdd = tau_term_bdd<node_t>;
 

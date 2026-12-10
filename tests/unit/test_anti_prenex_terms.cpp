@@ -1705,16 +1705,17 @@ TEST_CASE("is_linear_arithmetic: what the guard declines") {
 
 // 12. constant leaves ---------------------------------------------------------
 
-TEST_CASE("add: a constant and its folded complement share one node, by either route") {
+TEST_CASE("add: a constant and its complement constant share one node, by either route") {
 	tref c  = tau::trim(bf("{a}:sbf"));
-	tref nc = tau::trim(tau::build_bf_neg(tau::get(tau::bf, c)));
+	tref nc = tau::trim(tau::build_bf_ba_constant(
+		~tau::get(c).get_ba_constant(), tau::get(c).get_ba_type()));
 	REQUIRE(tau::get(c).is_ba_constant());
 	REQUIRE(tau::get(nc).is_ba_constant());
 	REQUIRE(nc != c);
 	const tb::ref p = tb::add(c), np = tb::add(nc);
 	CHECK(np == tb::bdd_not(p));
 	CHECK(tb::add(tau::trim(bf("{a'}:sbf"))) == np);
-	// a negated leaf lands on the folded constant's node and edge
+	// a negated leaf lands on the complement constant's node and edge
 	const auto neg = [](tref k) {
 		return tau::get(tau::bf_neg, tau::get(tau::bf, k)); };
 	CHECK(tb::add(neg(c)) == np);
@@ -1723,5 +1724,90 @@ TEST_CASE("add: a constant and its folded complement share one node, by either r
 	for (const tb::ref r : { p, np })
 		CHECK(tb::build_bdd(tb::to_tau_term(r, type)) == r);
 }
+
+TEST_CASE("add: a tau constant is filed as the content-first of it and its complement constant") {
+	tref c  = tau::trim(bf("{o5[t] = 0.}:tau"));
+	REQUIRE(tau::get(c).is_ba_constant());
+	tref nc = tau::trim(tau::build_bf_ba_constant(
+		~tau::get(c).get_ba_constant(), tau::get(c).get_ba_type()));
+	REQUIRE(tau::get(nc).is_ba_constant());
+	REQUIRE(nc != c);
+	const tb::ref p = tb::add(c);
+	const bool to_complement = tau::subtree_less(nc, c);
+	CHECK(tau::subtree_equals(tb::get_var(tb::ref(p.b, false)),
+		to_complement ? nc : c));
+	CHECK(p.inv == to_complement);
+	CHECK(tb::add(tau::get(tau::bf_neg, tau::get(tau::bf, c)))
+		== tb::bdd_not(p));
+}
+
+// 13. leaves of constants -----------------------------------------------------
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("node_test: a nested leaf of constants is read as its constant") {
+	// (3 ∪ 4)·8 is one leaf, ((3′·4′)′·8), whose constant is 7·8 = 0
+	const tref t = th::convert_to_tau_node_or_term(th(tb::build_bdd(
+		parse_bf_or_fail("({ 3 }:bv[8] | { 4 }:bv[8]) & { 8 }:bv[8]",
+			false))), bv_type_id<node_t>(8));
+	const tb::ref r = tb::build_bdd(t);
+	REQUIRE(tb::leaf(r));
+	REQUIRE(r != tb::T);
+	REQUIRE(r != tb::F);
+	const ap::node_answer a = ap::node_test<node_t>(t,
+		ap::node_question::zero);
+	CHECK(a.is(ap::node_question::zero));
+	// the leaf is the whole term, decided zero: it comes back as `0`
+	CHECK(tau::get(a.term).equals_0());
+}
+
+TEST_CASE("node_test: a term that branches keeps its leaf of constants") {
+	// x·((3 ∪ 4)·8) ∪ x′·y: the leaf (3 ∪ 4)·8 reads 0, but the term
+	// branches, so no test decides it and the leaf stays
+	const tref t = th::convert_to_tau_node_or_term(th(tb::build_bdd(
+		parse_bf_or_fail("x:bv[8] & (({ 3 }:bv[8] | { 4 }:bv[8]) "
+			"& { 8 }:bv[8]) | x:bv[8]' & y:bv[8]", false))),
+		bv_type_id<node_t>(8));
+	const tb::ref r = tb::build_bdd(t);
+	REQUIRE(!tb::leaf(r));
+	REQUIRE(r != tb::build_bdd(parse_bf_or_fail(
+		"x:bv[8]' & y:bv[8]", false)));
+	for (unsigned char q : { ap::node_question::zero,
+		ap::node_question::one })
+	{
+		const ap::node_answer a = ap::node_test<node_t>(t, q);
+		CHECK(a.cls == 0);
+		CHECK(a.term == t);
+	}
+}
+
+TEST_CASE("node_test: x·3 ∪ x′·5 = 4 is F through the NONZERO pass") {
+	// the canonical sum's leaves 3 + 4 and 5 + 4 are leaves of constants,
+	// read as 7 and 1, whose meet 1 is nonzero
+	const tref a = ap::prepare_terms<node_t>(wff(
+		"x:bv[8] & { 3 }:bv[8] | x:bv[8]' & { 5 }:bv[8] = { 4 }:bv[8]"));
+	REQUIRE(th::is_bdd_backed(sides(a).first));
+	const ap::node_answer d = ap::node_test<node_t>(
+		ap::term_of<node_t>(a, ap::regime::backed), ap::node_question::zero
+		| ap::node_question::nonzero);
+	CHECK(d.cls == ap::node_question::meet_nonzero);
+	CHECK(tau::get(ap::simplify_atom<node_t>(a, ap::regime::backed))
+		.equals_F());
+}
+
+TEST_CASE("node_test: a mixed leaf is compound and no test evaluates it") {
+	// 3·4 is 0, but the product holds a reference: never fused by a test
+	const tref z = parse_bf_or_fail(
+		"{ 3 }:bv[8] & { 4 }:bv[8] & r(y):bv[8]", false);
+	REQUIRE(tb::leaf(tb::build_bdd(z)));
+	const ap::node_answer a = ap::node_test<node_t>(z,
+		ap::node_question::zero);
+	CHECK(a.cls == 0);
+	CHECK(!tau::get(a.term).equals_0());
+	// 3·5 is 1, and the NONZERO pass stops at the mixed leaf
+	const tref n = parse_bf_or_fail(
+		"{ 3 }:bv[8] & { 5 }:bv[8] & r(y):bv[8]", false);
+	CHECK(ap::node_test<node_t>(n, ap::node_question::nonzero).cls == 0);
+}
+#endif // TAU_PACK_HAS_BA_BV
 
 } // TEST_SUITE

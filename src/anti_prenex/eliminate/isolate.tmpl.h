@@ -64,6 +64,34 @@ tref boolean_key(tref a, size_t type) {
 		tau::_0(type))), regime::backed);
 }
 
+/// The conjunct @p m with each leaf of the sides of its equations passed
+/// through `fuse_constants` (§7), the BDD rebuilt over the fused leaves as
+/// `spell_arithmetic_leaves` rebuilds it; @p m itself when no leaf changes.
+template <NodeType node>
+tref fuse_leaves(tref m) {
+	using tau = tree<node>;
+	using bdd = tau_term_bdd<node>;
+	using th = term_handle<node>;
+	auto side = [](tref s, size_t type) {
+		const typename bdd::ref b = terms_detail::bdd_of<node>(s);
+		auto fuse = [](tref leaf) { return fuse_constants<node>(leaf); };
+		const typename bdd::ref f = bdd::map_leaves(b, fuse);
+		if (f == b) return s;
+		return th::convert_to_tau_node_or_term(th(f), type);
+	};
+	auto f = [&side](tref n) -> tref {
+		const tau& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.child_is(tau::bf_eq)) return n;
+		const size_t type = find_ba_type<node>(n);
+		const tref l = tau::trim_right_sibling(t[0].first());
+		const tref r = tau::trim_right_sibling(t[0].second());
+		const tref l2 = side(l, type), r2 = side(r, type);
+		if (l2 == l && r2 == r) return n;
+		return build_bf_eq<node>(l2, r2);
+	};
+	return pre_order<node>(m).apply_unique(f, while_is_formula<node>);
+}
+
 } // namespace isolate_detail
 
 template <NodeType node>
@@ -429,9 +457,19 @@ part_isolation<node>::part_isolation(const trefs& conjuncts, const block& Xp,
 	width(pack_modular_width<node>(type)), one(width, 1), top(-one),
 	vs(Xp.size())
 {
+	using tau = tree<node>;
 	std::ranges::sort(xs, subtree_less<node>{});
 	cs.reserve(conjuncts.size());
-	for (tref m : conjuncts) push(tree<node>::trim_right_sibling(m));
+	for (tref m : conjuncts) {
+		m = fuse_leaves<node>(tau::trim_right_sibling(m));
+		if (tau::get(m).equals_T()) continue;
+		// `run` hands back the part only after a move, so `F` counts as one.
+		if (tau::get(m).equals_F()) {
+			unsat = moved = true;
+			return;
+		}
+		push(m);
+	}
 }
 
 template <NodeType node>
@@ -490,7 +528,7 @@ void part_isolation<node>::push(tref m) {
 template <NodeType node>
 void part_isolation<node>::add(tref m) {
 	using tau = tree<node>;
-	m = tau::trim_right_sibling(m);
+	m = fuse_leaves<node>(tau::trim_right_sibling(m));
 	if (tau::get(m).equals_T()) return;
 	if (tau::get(m).equals_F()) {
 		unsat = true;

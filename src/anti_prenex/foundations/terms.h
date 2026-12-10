@@ -207,18 +207,19 @@ tref resolve_functional_quantifiers_plain(tref n,
 
 /// What a §3 NODE TEST asks, as a mask, and what it answers, the class of
 /// the term it hands back: the terminal `0`, the terminal `1`, a BA
-/// constant that is neither, or a term that branches over BA constants whose
-/// MEET, each leaf as reached, is nonzero. Asking `meet_nonzero` runs the
-/// NONZERO pass on a term no other class takes, and opens no test;
-/// `nonzero` asks for any of the last three.
+/// constant that is neither, or a term that branches over BA constants and
+/// leaves of constants whose MEET, each leaf as reached, is nonzero. Asking
+/// `meet_nonzero` runs the NONZERO pass on a term no other class takes, and
+/// opens no test; `nonzero` asks for any of the last three.
 struct node_question {
 	enum : unsigned char { zero = 1, one = 2, constant = 4,
 		meet_nonzero = 8, nonzero = one | constant | meet_nonzero };
 };
 
-/// What `node_test` hands back: the term, rebuilt over its swept leaves when
-/// the test was OPEN and a sweep changed one, and the term's class
-/// (`node_question`), `0` when it is none of the four.
+/// What `node_test` hands back: the term — the typed `0` or `1` when the test
+/// decides it so, else rebuilt over its swept leaves when the test was OPEN
+/// and a sweep changed one — and the term's class (`node_question`), `0` when
+/// it is none of the four.
 struct node_answer {
 	tref term = nullptr;
 	unsigned char cls = 0;
@@ -234,24 +235,31 @@ struct node_answer {
  * @p t — BDD-backed, a single leaf or a constant — of a class @p asked asks
  * for?
  *
- * A leaf is a BA CONSTANT, COMPOUND (a product of leaves) or ATOMIC (a
- * single reference, chain, foreign-typed or arithmetic subterm), each
- * inverted or not. The test is OPEN when every leaf is compound or one same
- * asked value, terminals included, and one at least is compound: each
- * compound leaf then goes through the path sweep, with no table of the
- * test's own, and the term is rebuilt through the leaf product. Otherwise no
- * sweep could change the answer, which is given at once.
+ * A leaf is a BA CONSTANT, a LEAF OF CONSTANTS (BA constants alone under
+ * product and complement, at any depth), COMPOUND (a product or complement
+ * of leaves that is no leaf of constants) or ATOMIC (a single reference,
+ * chain, foreign-typed or arithmetic subterm), each inverted or not. A leaf
+ * of constants is read as a constant leaf is, its term evaluated by
+ * `fuse_constants`; the leaf in the BDD stays. The test is OPEN when every
+ * leaf is compound or one same asked value, terminals included, and one at
+ * least is compound: each compound leaf then goes through the path sweep,
+ * with no table of the test's own, and the term is rebuilt through the leaf
+ * product. Otherwise no sweep could change the answer, which is given at
+ * once.
  *
- * The answer is the class of the term handed back, @p t or its rebuild. A
- * caller testing a CARRIED term keeps the rebuild, one testing a DERIVED
- * term drops it.
+ * The answer is the class of the term handed back: the typed `0` or `1` when
+ * the class is `zero` or `one`, else @p t or its rebuild. A caller testing a
+ * CARRIED term keeps the term handed back, one testing a DERIVED term drops
+ * it.
  *
  * THE NONZERO PASS, when @p asked holds `meet_nonzero` and no other class
- * takes the term handed back: one walk over its BDD, each node once,
- * stopping at the first leaf that is no BA constant or once the meet is
- * `0`. With @p width ≥ 2, the modular width of the term's type, it also
- * reads the join for `node_answer::atom`, and stops on the meet only once
- * the join holds two atoms as well.
+ * takes the term handed back: one walk over its BDD, each node once, the
+ * meet of the leaves taken with the algebra's own meet on the constants
+ * read, stopping at the first leaf that is neither a BA constant nor a leaf
+ * of constants or once the meet is `0`. With @p width ≥ 2, the modular
+ * width of the term's type, it also reads the join, the algebra's own, for
+ * `node_answer::atom`, and stops on the meet only once the join holds two
+ * atoms as well.
  */
 template <NodeType node>
 node_answer node_test(tref t, unsigned char asked, size_t width = 0);
