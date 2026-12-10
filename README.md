@@ -1028,7 +1028,9 @@ are kept together.
 The parts and the whole formula are two ways to the same verdict. When the
 first way leaves the verdict undecided, the other one is tried, so the
 setting and the number of stream positions change only the order of the two
-and the time a verdict takes, not the verdict.
+and the time a verdict takes, not the verdict. `run` follows the same order:
+where the whole formula goes first and gives it no strategy, it plays the
+parts, if each has a data-game strategy.
 
 The conjuncts of an `always` clause are split too. Each one keeps the start
 of its clause, the deepest lookback the clause reads: the part gets the

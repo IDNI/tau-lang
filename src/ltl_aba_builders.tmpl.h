@@ -954,9 +954,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// stream positions: one game over all of them grows exponentially with
 	// the parts. The option and the number of positions thus change the
 	// order and the time, not the verdict.
-	// Where the parts go first, `run` plays them too when each has a
-	// data-game strategy (make_interpreter), and the check of a verdict
-	// runs that program.
+	// `run` takes the same route (make_interpreter): it plays the parts,
+	// when each has a data-game strategy, first where they go first here,
+	// and second where the whole formula gives it no strategy. The check
+	// of a verdict runs that program.
 	if (split && !ltl_compositional_part && !ltl_finite_decision
 		&& realizability_has_game_operators<node>(fm))
 		if (trefs parts = ltl_output_groups<node>(fm); !parts.empty())
