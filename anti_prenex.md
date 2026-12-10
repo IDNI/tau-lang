@@ -1291,8 +1291,8 @@ variable is a variable of the order, so on a backed term the sweep and the
 cofactor check find nothing the reduced BDD has not decided: `SIMPLIFY_TERM`
 is the IDENTITY. A leaf is simplified where it is made — inside its term by
 phases 1 and 2, by the argument hook after a substitution, by the
-constructor for a chain — and never re-spelled after but by an open node
-test (below), for an arithmetic leaf by the arithmetic spelling (below),
+constructor for a chain — and never re-spelled after but by a node test
+(below), for an arithmetic leaf by the arithmetic spelling (below),
 or by the arithmetic isolation (§7), which fuses the BA constants of a
 leaf (below); a term holding references is canonical only up to leaf
 spelling (below). Where an operation meets two leaves, the library's LEAF
@@ -1309,10 +1309,12 @@ CONSTANTS — a leaf whose term holds nothing but BA constants under product
 and complement, at any depth of nesting — is EVALUATED by the test that
 asks about it: `FUSE_CONSTANTS` on the leaf's term gives one constant. The
 evaluated constant answers the test as a constant leaf does; the leaf in
-the BDD is not changed. In a backed term only the arithmetic isolation
-fuses the constants of a leaf: every leaf of the conjuncts it takes in and
-installs passes `FUSE_CONSTANTS`, a leaf of constants so becoming its
-evaluated constant (§7, arithmetic isolation). A test
+the BDD is not changed, unless the leaf is the whole term and the test
+decides it `0` or `1`: the test then hands back that constant as its term.
+No leaf is evaluated in order to replace it. Otherwise, in a backed term
+only the arithmetic isolation fuses the constants of a leaf: every leaf of
+the conjuncts it takes in and installs passes `FUSE_CONSTANTS`, a leaf of
+constants so becoming its evaluated constant (§7, arithmetic isolation). A test
 is answered at once unless each leaf is the asked constant or COMPOUND — a
 product or complement of leaves that is not a leaf of constants — and one
 at least is compound: a constant leaf answers it, a leaf of constants read
@@ -1325,9 +1327,9 @@ discharges to `(r ∪ s)·r′·s′·t = 0`, a product the leaf product cannot 
 and the open test sweeps it to `0`, the atom to `T`. A leaf the sweep
 changes is WRITTEN BACK: the test returns its term rebuilt over the swept
 leaves. A test on a CARRIED term — an atom's `s`, `COF`'s `p`,
-`NEGATIVE_CONDITION`'s `g` — hands the rebuild on, and the caller carries
-it; one on a DERIVED term — `COF`'s union, the sum `l + r` of an atom whose
-sides stay — discards its sweep.
+`NEGATIVE_CONDITION`'s `g` — hands on the term it returns, a rebuild or a
+decided constant, and the caller carries it; one on a DERIVED term — `COF`'s
+union, the sum `l + r` of an atom whose sides stay — discards it.
 Nodes are immutable and the rebuild is part of the test's result, so no
 result depends on history.
 
