@@ -1161,6 +1161,23 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	return r.with_value(true);
 }
 
+// Whether the system owns a past tester of @p fm that would have to predict
+// an input: an S or T whose operands read the future, in a formula that
+// reads an input, while the testers are not the environment's
+// (ltl_past_testers_by_environment). A game the system loses with such a
+// tester proves nothing: its win is a win and its loss a lower bound.
+template <NodeType node>
+static bool system_tester_predicts_input(tref fm) {
+	using tau = tree<node>;
+	const auto& f = tau::get(fm);
+	return !ltl_past_testers_by_environment
+		&& f.find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+				&& past_operands_read_future<node>(t[0]); })
+		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
+}
+
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
 // A past tester whose operands read the future is exact only when it reads
 // no input: the system owns it and would have to predict the input, so its
@@ -1171,7 +1188,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 // reach the testers.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
-	using tau = tree<node>;
 	// An uninterpreted constant stays in the formula, a free symbol of it:
 	// the data game and the strategy check read their regions as functions
 	// of the constants (data_game_solver, strategy_wins_on_data), so each
@@ -1187,13 +1203,7 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			fm = exact;
 		}
 	}
-	const auto& f = tau::get(fm);
-	const bool bounded = !ltl_past_testers_by_environment
-		&& f.find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
-				&& past_operands_read_future<node>(t[0]); })
-		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
+	const bool bounded = system_tester_predicts_input<node>(fm);
 	if (!bounded)
 		return decide_ltl_aba_realizable<node>(fm, start_time, output);
 	auto lower = decide_ltl_aba_realizable<node>(fm, start_time, false);
@@ -1672,6 +1682,10 @@ ltl_to_safety_formula_full(tref fm,
 			std::move(again).report());
 	}
 	TAU_TRY(auto maybe, std::move(maybe_r));
+	// A game the system loses shows `fm` unrealizable only when the system
+	// predicts no input: a past tester over the future of an input is the
+	// system's here, so its loss is a lower bound (is_ltl_aba_realizable).
+	const bool loss_refutes = !system_tester_predicts_input<node>(fm);
 	// With `data_strategy`, execution plays the strategy of the data game
 	// whenever that game decides the formula, in the order the
 	// realizability check asks it: on codes before the abstraction, on
@@ -1691,7 +1705,8 @@ ltl_to_safety_formula_full(tref fm,
 		}
 		data_decided = game.value() != data_game_verdict::undecided;
 		data_unrealizable = game.value() == data_game_verdict::unrealizable;
-		if (unrealizable && data_unrealizable) *unrealizable = true;
+		if (unrealizable && data_unrealizable && loss_refutes)
+			*unrealizable = true;
 		r.merge(std::move(game));
 		return *data_strategy != nullptr;
 	};
@@ -1715,7 +1730,8 @@ ltl_to_safety_formula_full(tref fm,
 		// their own abstraction exactly, as the realizability check
 		// takes them
 		if (unrealizable && game_source.game_skeleton.empty()
-			&& !ltl_verdict_incomplete && !ltl_verdict_undecided)
+			&& !ltl_verdict_incomplete && !ltl_verdict_undecided
+			&& loss_refutes)
 				*unrealizable = true;
 		return none();
 	}

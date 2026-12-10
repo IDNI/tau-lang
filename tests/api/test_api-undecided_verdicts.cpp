@@ -39,6 +39,36 @@ size_t nodes_named(const report& rep, std::string_view msg) {
 	return n;
 }
 
+// @p cs as their numbers ("13 14" for unsat, solver_error), which a failed
+// check prints.
+std::string codes(std::initializer_list<code> cs) {
+	std::string s;
+	for (code c : cs) {
+		if (!s.empty()) s += ' ';
+		s += std::to_string(static_cast<unsigned>(c));
+	}
+	return s;
+}
+
+// The codes of the errors of @p rep, in report order, as codes() writes them.
+std::string error_codes(const report& rep) {
+	std::string s;
+	for (const auto& nd : rep.nodes()) {
+		if (!diag::is_error(nd.tag)) continue;
+		if (!s.empty()) s += ' ';
+		s += std::to_string(static_cast<unsigned>(nd.tag));
+	}
+	return s;
+}
+
+// The message of the last error of @p rep, "" when it has none.
+std::string last_error_message(const report& rep) {
+	std::string msg;
+	for (const auto& nd : rep.nodes())
+		if (diag::is_error(nd.tag)) msg = rep.str(nd.key);
+	return msg;
+}
+
 // Whether a node of @p rep with message @p msg names a candidate.
 bool names_candidate(const report& rep, std::string_view msg) {
 	for (const auto& nd : rep.nodes())
@@ -398,4 +428,289 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		CHECK(!tau::get(c).equals_0());
 		CHECK(!tau::get(c).equals_1());
 	}
+}
+
+// `run` (api::get_interpreter) answers unsat only when every route and every
+// clause of the specification was refuted. A check that gave up, or a
+// refusal, leaves the specification undecided: that failure is the answer,
+// and no error of the result has code unsat, which a host reads as a
+// refutation. Each case names its own streams: the types of a stream stay
+// registered for the rest of the process.
+TEST_SUITE("a run that is not refuted is not unsat") {
+
+	// The parts of a clause, as check_clause_parts checks them in order:
+	// each check succeeds, refutes its part (code unsat) or fails without
+	// refuting it (code solver_error, as a check that gives up). They need
+	// no formula whose check gives up.
+	enum class part_check { ok, refutes, gives_up };
+
+	struct parts_run {
+		std::optional<report> failure;
+		std::vector<size_t> kept;
+		std::vector<size_t> checked;
+	};
+
+	parts_run run_parts(const std::vector<part_check>& checks) {
+		std::vector<size_t> index(checks.size());
+		for (size_t k = 0; k < index.size(); ++k) index[k] = k;
+		parts_run out;
+		out.failure = check_clause_parts(index,
+			[&](size_t k) {
+				out.checked.push_back(k);
+				result<size_t> r;
+				switch (checks[k]) {
+				case part_check::ok: return r.with_value(k);
+				case part_check::refutes: return r.with_error(
+					code::unsat, "part " + std::to_string(k) + " refuted");
+				default: return r.with_error(code::solver_error,
+					"part " + std::to_string(k) + " gave up");
+				}
+			},
+			[&](result<size_t>&& kept) { out.kept.push_back(kept.value()); },
+			[](size_t k) { return "part " + std::to_string(k); });
+		return out;
+	}
+
+	const std::string set_aside
+		= "the specification part did not decide its clause";
+
+	TEST_CASE("check_clause_parts: a refuting part after a part that gave "
+		"up decides the clause, and keeps that part as a warning")
+	{
+		auto r = run_parts({ part_check::gives_up, part_check::refutes });
+		REQUIRE(r.failure.has_value());
+		CHECK(report_fails_only_with(*r.failure, code::unsat));
+		CHECK(error_codes(*r.failure) == codes({ code::unsat }));
+		CHECK(nodes_named(*r.failure, set_aside) == 1);
+		CHECK(nodes_named(*r.failure, "part 0 gave up") == 1);
+	}
+
+	TEST_CASE("check_clause_parts: a refuting part first decides the clause, "
+		"and no later part is checked")
+	{
+		auto r = run_parts({ part_check::refutes, part_check::gives_up });
+		REQUIRE(r.failure.has_value());
+		CHECK(error_codes(*r.failure) == codes({ code::unsat }));
+		CHECK(nodes_named(*r.failure, set_aside) == 0);
+		CHECK(r.checked == std::vector<size_t>{ 0 });
+	}
+
+	TEST_CASE("check_clause_parts: parts that gave up leave the clause "
+		"unrefuted; the first one stands for it, last")
+	{
+		auto r = run_parts({ part_check::ok, part_check::gives_up,
+			part_check::ok, part_check::gives_up });
+		REQUIRE(r.failure.has_value());
+		CHECK(error_codes(*r.failure) == codes({ code::solver_error }));
+		CHECK(last_error_message(*r.failure) == "part 1 gave up");
+		// the other one is kept as a warning
+		CHECK(nodes_named(*r.failure, set_aside) == 1);
+		CHECK(nodes_named(*r.failure, "part 3 gave up") == 1);
+		// every part is checked, and none after a failure is kept
+		CHECK(r.checked == std::vector<size_t>{ 0, 1, 2, 3 });
+		CHECK(r.kept == std::vector<size_t>{ 0 });
+	}
+
+	TEST_CASE("check_clause_parts: executable parts are all kept, in order") {
+		auto r = run_parts({ part_check::ok, part_check::ok,
+			part_check::ok });
+		CHECK(!r.failure.has_value());
+		CHECK(r.kept == std::vector<size_t>{ 0, 1, 2 });
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// A finite decision: x + c takes every value of bv[4] as x does, so
+	// x + c = 0 fails for some x whatever c is, and the clause is refuted.
+	// (fex x (x + c)) = 0, the join of the same values, is false for every
+	// c alike; normalization leaves that form undecided, so no case here
+	// pins its answer.
+	TEST_CASE("a clause refuted over every value of a bv[4] is unsat") {
+		auto i = tau_api::get_interpreter(
+			"always (all x (x + o12[t]:bv[4]) = 0).");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::unsat));
+		CHECK(last_error_message(i.report())
+			== "Tau specification is unsat");
+	}
+
+	// The only clause asks a bitvector question that passes the time
+	// budget the user set (bv-solve-timeout): the check stops there, and
+	// the run has no verdict. The answer is that give-up, no error unsat.
+	TEST_CASE("a clause stopped at the bv time budget is not refuted"
+		* doctest::skip(!bounded_calls_available()
+			&& !bounded_children_available()))
+	{
+		option_text_guard budget("bv-solve-timeout", "3");
+		auto i = tau_api::get_interpreter("always (((o82[t]:bv[32] "
+			"* o82[t]:bv[32]) <= o81[t-1]:bv[32]) && ((o81[t]:bv[32] "
+			"+ o82[t]:bv[32]) < (o81[t-1]:bv[32] + o82[t-1]:bv[32]))).");
+		CHECK(!i.has_value());
+		const std::string errors = error_codes(i.report());
+		CAPTURE(errors);
+		CHECK(!report_has_code(i.report(), code::unsat));
+		CHECK(report_has_code(i.report(), code::solver_error));
+		CHECK(nodes_named(i.report(), "UNKNOWN: a bitvector question "
+			"passed its time budget (bv-solve-timeout, 3 s; 0 = "
+			"unbounded), so no answer is given") >= 1);
+	}
+
+#ifdef TAU_PACK_HAS_BA_SBF
+	// A part that refutes the clause (the input may be 1) decides it whatever
+	// the order of the parts, which the names of the streams decide: unsat,
+	// and no other error beside it. With `o16` and `i16` the part whose
+	// implication is undecided comes first; the run stopped there and said
+	// unsat with that part's errors beside it.
+	TEST_CASE("a refuting part decides the clause after an undecided part") {
+		auto i = tau_api::get_interpreter(
+			"(fex x (x + o16[t]:bv[4])) = 0 && i16[t]:sbf = 0.");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::unsat));
+	}
+
+	// control: with `o13` and `i13` the refuting part comes first
+	TEST_CASE("a refuting part decides the clause before an undecided part") {
+		auto i = tau_api::get_interpreter(
+			"(fex x (x + o13[t]:bv[4])) = 0 && i13[t]:sbf = 0.");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::unsat));
+	}
+#endif // TAU_PACK_HAS_BA_SBF
+#endif // TAU_PACK_HAS_BA_BV
+
+#ifdef TAU_PACK_HAS_BA_SBF
+	// control: a refuted specification is unsat, and unsat alone
+	TEST_CASE("a refuted specification is unsat") {
+		auto i = tau_api::get_interpreter(
+			"o31[t]:sbf != o31[t-1]:sbf && o31[t]:sbf = i31[t]:sbf.");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::unsat));
+	}
+
+	// A refutation nested in a failure that did not decide it refutes
+	// nothing: the solver of the constant found no model within the
+	// constant size budget, said "No solution found" with code unsat, and
+	// then that the budget stopped it. With no budget the run executes
+	// (o1[0] := a'). The run has no verdict, and no error of its report
+	// reads as a refutation; the nested one stays as a warning.
+	TEST_CASE("a give-up holding a nested refutation is not refuted") {
+		option_text_guard size("max-constant-size", "1");
+		auto i = tau_api::get_interpreter("always (o71[t]:sbf = <:c71> "
+			"&& <:c71> != 0 && <:c71> != 1 && <:c71> != {a}:sbf).");
+		CHECK(!i.has_value());
+		CHECK(error_codes(i.report()) == codes({ code::solver_error }));
+		CHECK(nodes_named(i.report(),
+			tau_lang::messages::generated_constant_too_large) == 1);
+		CHECK(nodes_named(i.report(),
+			tau_lang::messages::no_solution_found) == 1);
+	}
+#endif // TAU_PACK_HAS_BA_SBF
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// The system owns the tester of a past operator whose operand reads the
+	// future (F) of an input, so it would have to predict the input: a game
+	// it loses proves nothing, and `realizable` leaves the spec undecided.
+	// Writing 1 at every step keeps the first disjunct. The run said "it is
+	// unrealizable", with code unsat. No strategy is synthesised: the answer
+	// is the undecided route without a safety form.
+	TEST_CASE("a lost game whose tester predicts an input is no refutation"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto i = tau_api::get_interpreter("always ((o62[t]:bv[1] = 1) "
+			"|| !((i63[t]:bv[1] = 1) S ((i62[t]:bv[1] = 1) "
+			"&& F(i63[t]:bv[1] = 1)))).");
+		CHECK(!i.has_value());
+		CHECK(!report_has_code(i.report(), code::unsat));
+		CHECK(last_error_code(i.report()) == code::solver_error);
+		CHECK(last_error_message(i.report()) == "Tau specification is not "
+			"executable: no strategy was synthesised (see `realizable`)");
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
+#ifdef TAU_PACK_HAS_BA_SBF
+	// The LTL route synthesised no strategy and did not show that none
+	// exists: the answer keeps the code of why. It added "no strategy was
+	// synthesised" with code unsat.
+	TEST_CASE("an LTL run refused under the finite semantics") {
+		option_text_guard semantics("ltl-semantics", "finite");
+		auto i = tau_api::get_interpreter(
+			"always (sometimes o41[t]:sbf = 1).");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(), code::invalid_argument));
+		// the refusal itself, not another invalid argument
+		CHECK(nodes_named(i.report(), "ltl-semantics finite decides a "
+			"specification over finite traces only; a run or a program "
+			"follows it over infinite traces, so it needs ltl-semantics "
+			"infinite") == 1);
+	}
+#endif // TAU_PACK_HAS_BA_SBF
+
+	TEST_CASE("an LTL run of a shape the skeleton has no proposition for") {
+		auto i = tau_api::get_interpreter(
+			"always (all x (sometimes i51[t] = x)).");
+		CHECK(!i.has_value());
+		CHECK(report_fails_only_with(i.report(),
+			code::unsupported_operation));
+		// the skeleton's refusal itself, not another unsupported operation
+		CHECK(nodes_named(i.report(), "the LTL skeleton has no proposition "
+			"for a wff_all over streams under a temporal operator; "
+			"realizability could not be decided") == 1);
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// An undecided disjunct beside a refuted one leaves the spec undecided,
+	// in either order: the refutation of the other clause is a warning, and
+	// the answer is the give-up at the time budget the user set for a
+	// bitvector question (bv-solve-timeout). The spec reads no input, so
+	// the safety pipeline decides each disjunct alone.
+	TEST_CASE("an undecided disjunct beside a refuted one is not refuted"
+		* doctest::skip(!bounded_calls_available()
+			&& !bounded_children_available()))
+	{
+		option_text_guard budget("bv-solve-timeout", "3");
+		const std::string undecided = "(always (((o102[t]:bv[32] "
+			"* o102[t]:bv[32]) <= o101[t-1]:bv[32]) && ((o101[t]:bv[32] "
+			"+ o102[t]:bv[32]) < (o101[t-1]:bv[32] + o102[t-1]:bv[32]))))";
+		const std::string refuted = "(always (o103[t]:bv[8] = {0}:bv[8] "
+			"&& o103[t]:bv[8] != o103[t-1]:bv[8]))";
+		for (const std::string& spec : { undecided + " || " + refuted,
+			refuted + " || " + undecided })
+		{
+			CAPTURE(spec);
+			auto i = tau_api::get_interpreter(spec + ".");
+			CHECK(!i.has_value());
+			const std::string errors = error_codes(i.report());
+			CAPTURE(errors);
+			CHECK(!report_has_code(i.report(), code::unsat));
+			CHECK(report_has_code(i.report(), code::solver_error));
+		}
+	}
+
+	// A clause whose two parts both stop at the bv time budget: the report
+	// of the first part stands for the clause, and the other part's report
+	// is kept beside it, as a candidate that did not decide the clause. It
+	// was dropped.
+	TEST_CASE("each failed part of a clause is in its report"
+		* doctest::skip(!bounded_calls_available()
+			&& !bounded_children_available()))
+	{
+		option_text_guard budget("bv-solve-timeout", "3");
+		auto part = [](const std::string& a, const std::string& b) {
+			return "always (((" + b + "[t]:bv[32] * " + b + "[t]:bv[32]) "
+				"<= " + a + "[t-1]:bv[32]) && ((" + a + "[t]:bv[32] + "
+				+ b + "[t]:bv[32]) < (" + a + "[t-1]:bv[32] + " + b
+				+ "[t-1]:bv[32])))";
+		};
+		auto i = tau_api::get_interpreter(part("o111", "o112") + " && "
+			+ part("o114", "o115") + ".");
+		CHECK(!i.has_value());
+		const std::string errors = error_codes(i.report());
+		CAPTURE(errors);
+		CHECK(!report_has_code(i.report(), code::unsat));
+		CHECK(report_has_code(i.report(), code::solver_error));
+		const std::string why
+			= "the specification part did not decide its clause";
+		CHECK(nodes_named(i.report(), why) == 1);
+		CHECK(names_candidate(i.report(), why));
+	}
+#endif // TAU_PACK_HAS_BA_BV
 }
