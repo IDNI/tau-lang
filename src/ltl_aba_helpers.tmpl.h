@@ -775,19 +775,37 @@ static std::vector<tref> collect_hoist_conjuncts(
 // temporal operator encloses it. `!G φ = F !φ`, so an operator gives its
 // operands a mode from its own polarity. `alive`: inside an operand of S or
 // T under a decision over finite traces, where a future operator reads only
-// the steps of the trace (see past_operand_ctx).
+// the steps of the trace (see past_operand_ctx). `both` marks a skeleton
+// that is also read in the other polarity: an operand of `<->` or `^`, or a
+// condition, written once.
 struct skel_ctx {
 	bool pos = true;
 	bool univ = true;
 	bool temporal = false;
 	bool alive = false;
+	bool both = false;
 	/// The context under a negation: polarity flipped, mode kept.
-	skel_ctx neg() const { return { !pos, univ, temporal, alive }; }
+	skel_ctx neg() const {
+		skel_ctx c = *this;
+		c.pos = !pos;
+		return c;
+	}
 	/// The context of a temporal operator's operand whose mode at positive
 	/// polarity is @p operand_univ; marks it as under a temporal operator.
 	skel_ctx scope(bool operand_univ) const {
-		return { pos, pos ? operand_univ : !operand_univ, true, alive };
+		skel_ctx c = *this;
+		c.univ = pos ? operand_univ : !operand_univ;
+		c.temporal = true;
+		return c;
 	}
+	/// The context of a skeleton read in both polarities.
+	skel_ctx both_ways() const {
+		skel_ctx c = *this;
+		c.both = true;
+		return c;
+	}
+	/// The polarity a past tester records (past_temporal_tester).
+	int polarity() const { return both ? 0 : pos ? 1 : -1; }
 };
 
 // The context of an operand of S or T. Over finite traces only the formula
@@ -1401,8 +1419,8 @@ static result<std::string> skeleton_wff_with_testers(
 	case tau::wff_equiv: {
 		tref a = inner.first(), b = inner.second();
 		if (!has_guarded_atom(a) && !has_guarded_atom(b)) {
-			TAU_TRY(auto phi, sk(a, c));
-			TAU_TRY(auto psi, sk(b, c));
+			TAU_TRY(auto phi, sk(a, c.both_ways()));
+			TAU_TRY(auto psi, sk(b, c.both_ways()));
 			return r.with_value("(" + phi + (nt == tau::wff_xor
 				? " ^ " : " <-> ") + psi + ")");
 		}
@@ -1422,7 +1440,7 @@ static result<std::string> skeleton_wff_with_testers(
 		TAU_TRY(auto then_s, sk(inner.second(), c));
 		TAU_TRY(auto else_s, sk(inner.third(), c));
 		if (!has_guarded_atom(cnd)) {
-			TAU_TRY(auto cs, sk(cnd, c));
+			TAU_TRY(auto cs, sk(cnd, c.both_ways()));
 			return r.with_value("((" + cs + " -> " + then_s + ") & (!"
 				+ cs + " -> " + else_s + "))");
 		}
@@ -1487,7 +1505,7 @@ static result<std::string> skeleton_wff_with_testers(
 		std::string svar = past_tester_name('s', testers.size(), future);
 		// Transition: next-step state = current evaluation of the S recurrence
 		std::string eval = "(" + psi_skel + " | (" + phi_skel + " & " + svar + "))";
-		testers.push_back({svar, false, eval, false, future});
+		testers.push_back({svar, false, eval, false, future, c.polarity()});
 		// Return the CURRENT-step evaluation (not the state variable)
 		return r.with_value(eval);
 	}
@@ -1501,7 +1519,8 @@ static result<std::string> skeleton_wff_with_testers(
 		std::string svar = past_tester_name('t', testers.size(), future);
 		// State tracks ¬φ S ¬ψ from the previous step
 		std::string neg_eval = "(!" + psi_skel + " | (!" + phi_skel + " & " + svar + "))";
-		testers.push_back({svar, false, neg_eval, true, future});
+		testers.push_back({svar, false, neg_eval, true, future,
+			c.polarity()});
 		// T = ¬S(¬,¬): negate the current evaluation of the inner S
 		return r.with_value("(!" + neg_eval + ")");
 	}
@@ -1645,16 +1664,26 @@ ltl_skeleton_with_testers(
 }
 
 /** @internal @copydoc append_tester_constraints @endinternal */
-// For each tester appends ` & !state_var & G(X(state_var) <-> transition)`.
+// For each tester appends ` & !state_var & G(X(state_var) <-> transition)`,
+// with `->` for `<->` where the tester is bounded from one side. The state
+// tracks an S, for a T the S of the negations: its polarity is the T's
+// flipped. By induction over the steps and the nesting, every operand then
+// stays on the side its own polarity needs.
 inline void append_tester_constraints(
     std::string& skeleton,
-    const std::vector<past_temporal_tester>& testers)
+    const std::vector<past_temporal_tester>& testers, bool exact)
 {
 	for (const auto& t : testers) {
 		// Initial condition: state_var starts false (strong past semantics)
 		skeleton += " & !" + t.state_var;
+		const std::string next = "X(" + t.state_var + ")";
+		const int tracked = t.negate_output ? -t.polarity : t.polarity;
 		// DFA transition
-		skeleton += " & G(X(" + t.state_var + ") <-> " + t.transition + ")";
+		if (exact || !t.reads_future || tracked == 0)
+			skeleton += " & G(" + next + " <-> " + t.transition + ")";
+		else if (tracked < 0)
+			skeleton += " & G(" + t.transition + " -> " + next + ")";
+		else skeleton += " & G(" + next + " -> " + t.transition + ")";
 	}
 }
 
