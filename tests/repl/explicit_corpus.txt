@@ -39,12 +39,14 @@ sat T refused | (G [t>=0]) || (G ([t<5] && o1[t+1]=0))
 # at step 1 with its clause
 sat F refused | (F [t<0]) || (F ([t<0] && o1[t+1]=0))
 # sixth review: a call hides the clock of its definition
-sat T refused | h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))
+# F: the call expands to [t<0], which holds at no step (#359 and move/fwd-clause-start)
+sat F refused | h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))
 # sixth review: the forward read is in another top-level conjunct
 sat T | ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])
 
 # seventh review: a call reads a stream only through its body
-sat T refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+# F: the call expands to [t<0], which holds at no step (#359 and move/fwd-clause-start)
+sat F refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
 
 # eighth and ninth reviews: a formula with a definition call is refused
@@ -53,9 +55,10 @@ sat T refused | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
 # once the calls are expanded; before, it read these two as T.
 sat F refused | h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))
 sat F refused | h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
-sat T refused | g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
-sat T refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
-sat T refused | h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))
+# The next three are F as well: each call expands to [t<0], which holds at no step
+sat F refused | g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat F refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat F refused | h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(x):=[t=0]. F h(o2[t-1])
 sat F refused | h(x):=F || T. !h(0)
 sat F refused | h(x):=all y:tau y=x. G h(y)
