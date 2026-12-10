@@ -62,11 +62,9 @@ diagnostics reserved(const std::string& name) {
 
 // The refusal of the free variable y.
 diagnostics free_y() {
-	return {
-		{ code::warning, "the variable must be quantified and cannot "
-			"appear free (value=y)" },
-		{ code::invalid_argument,
-			"the specification contains free variables" } };
+	return { { code::invalid_argument, "y is a free variable. A "
+		"specification cannot have one: write <:y> for an uninterpreted "
+		"constant, or bind y with a quantifier." } };
 }
 
 // `run` (get_interpreter of the spec text) refuses text with refusal.
@@ -187,12 +185,16 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	}
 
 	// Controls, the same before and after: an uninterpreted constant keeps
-	// a specification closed, and a variable that normalization folds
-	// away leaves none free, for `run` as for realizable.
+	// a specification closed, for `run` as for realizable. A variable that
+	// normalization folds away is still free as written, where `run` looks
+	// for one (review/ohad-prs, spec_free_variables), and is refused.
 	TEST_CASE("what run takes, realizable decides") {
+		run_refuses("G(o168[t]:sbf = 0) && z:sbf = z:sbf", { {
+			code::invalid_argument, "z is a free variable. A "
+			"specification cannot have one: write <:z> for an "
+			"uninterpreted constant, or bind z with a quantifier." } });
 		for (const std::string text : {
-			"G(o167[t]:sbf = <:c>:sbf)",
-			"G(o168[t]:sbf = 0) && z:sbf = z:sbf" })
+			"G(o167[t]:sbf = <:c>:sbf)" })
 		{
 			CAPTURE(text);
 			auto program = api<node_t>::get_interpreter(text + ".");
@@ -239,7 +241,8 @@ TEST_SUITE("verdicts refuse what run refuses") {
 	TEST_CASE("a stream named like a program set's hidden one is refused") {
 		const std::string text = "G(w_psfoo[t]:bv[2] = y:bv[2]) && "
 			"G(o__warmup[t]:bv[1] = {1}:bv[1])";
-		run_refuses(text, reserved("w_psfoo"));
+		// `run` refuses the free variable y first (review/ohad-prs)
+		run_refuses(text, free_y());
 		auto fm = api<node_t>::get_formula(text);
 		REQUIRE(fm.has_value());
 		const size_t saved = api<node_t>::get_ltl_self_check_steps();
