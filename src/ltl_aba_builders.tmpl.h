@@ -796,6 +796,39 @@ static bool abstraction_is_exact(const ltl_aba_solution<node>& s, R& r) {
 
 // ── is_ltl_aba_realizable ─────────────────────────────────────────────────────
 
+// The formula is_ltl_aba_realizable decides in place of a formula, and the
+// carrier of the hidden 0/1 streams of that decision while this lives: the
+// past operators over future operands that an identity removes rewritten
+// away, and a formula whose only temporal operators are past ones held at
+// every step. Its uninterpreted constants stay in it, free symbols.
+// ltl_explain solves the same formula for its trace.
+template <NodeType node>
+struct ltl_decided_formula {
+	tref fm;
+	bool_carrier_scope<node> carrier;
+	ltl_decided_formula(tref formula, int_t start_time)
+		: fm(formula), carrier(fm)
+	{
+		if (ltl_past_over_future_rewrite) {
+			tref exact = rewrite_past_over_future<node>(fm,
+				start_time == 0);
+			if (exact != fm) {
+				LOG_DEBUG << "Past operators over future operands "
+					"rewritten away: " << LOG_FM(exact);
+				fm = exact;
+			}
+		}
+		// as `run` executes it (ltl_to_safety_formula_full)
+		if (has_past_operators<node>(fm) && !tree<node>::get(fm)
+			.find_top(is_future_temporal_quantifier<node>))
+		{
+			fm = always_of_bare_conjuncts<node>(fm);
+			LOG_DEBUG << "Past-only formula held at every step: "
+				<< LOG_FM(fm);
+		}
+	}
+};
+
 // How many stream positions @p fm reads: streams at steps.
 template <NodeType node>
 static size_t stream_positions(tref fm) {
@@ -882,12 +915,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		    "realizability check without a CTL* reduction; route the "
 		    "formula through is_tau_formula_sat");
 	}
-
-	// A formula whose only temporal operators are past ones holds at every
-	// step, as `run` executes it (ltl_to_safety_formula_full).
-	if (has_past_operators<node>(fm)
-		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
-		fm = always_of_bare_conjuncts<node>(fm);
 
 	// ltl-compositional: the parts sharing no output are realizable each
 	// for itself exactly when the conjunction is (decide_ltl_aba_parts).
@@ -1192,17 +1219,10 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	// the data game and the strategy check read their regions as functions
 	// of the constants (data_game_solver, strategy_wins_on_data), so each
 	// has one value for the whole play, chosen before it, and the skeleton
-	// reads a comparison of constants as one rigid proposition.
-	// the hidden 0/1 streams of this decision, in the carrier its types name
-	bool_carrier_scope<node> carrier(fm);
-	if (ltl_past_over_future_rewrite) {
-		tref exact = rewrite_past_over_future<node>(fm, start_time == 0);
-		if (exact != fm) {
-			LOG_DEBUG << "Past operators over future operands rewritten "
-				"away: " << LOG_FM(exact);
-			fm = exact;
-		}
-	}
+	// reads a comparison of constants as one rigid proposition. The
+	// identities remove the past operators over future operands they cover.
+	ltl_decided_formula<node> decided(fm, start_time);
+	fm = decided.fm;
 	const bool bounded = system_tester_predicts_input<node>(fm);
 	if (!bounded)
 		return decide_ltl_aba_realizable<node>(fm, start_time, output);
@@ -1239,8 +1259,8 @@ result<tref> ltl_constants_condition(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	ltl_verdict_scope verdict_scope;
-	// as decide_ltl_aba_realizable reads it: a formula of past operators
-	// only holds at every step
+	// as is_ltl_aba_realizable reads it (ltl_decided_formula): a formula
+	// of past operators only holds at every step
 	if (has_past_operators<node>(fm)
 		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
 		fm = always_of_bare_conjuncts<node>(fm);
@@ -1976,7 +1996,13 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	// sol stays populated even when solve_ltl_aba returns std::nullopt.
 	ltl_aba_solution<node> sol;
 	std::optional<ltl_aba_solution<node>> maybe;
-	auto maybe_r = solve_ltl_aba<node>(fm, &sol);
+	// the trace solves the formula is_ltl_aba_realizable decides, over the
+	// traces its decision reads
+	auto maybe_r = [&] {
+		ltl_decided_formula<node> decided(fm, 0);
+		ltl_semantics_scope semantics;
+		return solve_ltl_aba<node>(decided.fm, &sol);
+	}();
 	if (!maybe_r.has_value()) {
 		// a refusal of the solving path (unsupported_operation): the
 		// trace ends at it, and the verdict is still the one every other
