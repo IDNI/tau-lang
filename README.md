@@ -1456,7 +1456,7 @@ default 4096) and `hsb-max-dnf-clauses` (cells of one normal form and DNF
 clauses of one split, past it a normalization answers UNKNOWN, default
 1048576). `nlang`
 declares `nlang-http-timeout`
-(seconds per LLM request, default 15) and `nlang-max-tokens` (tokens per
+(seconds per LLM request, default 0 = no cap) and `nlang-max-tokens` (tokens per
 reply of an Anthropic model, default 16000). The options of `bv` are listed
 under [the command line options](#tau--interpreter-and-repl). The tau algebra
 uses the prefix `ba-`: `ba-component-factoring`, `ba-decision-pins` and
@@ -3623,7 +3623,7 @@ takes its default:
 | `nlang-api-key`      | text  | `TAU_NLANG_API_KEY`      | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` by provider |
 | `nlang-effort`       | text  | `TAU_NLANG_EFFORT`       | `low` for the default `anthropic` model, none otherwise |
 | `nlang-max-tokens`   | count | `TAU_NLANG_MAX_TOKENS`   | 16000 (0 = the default) |
-| `nlang-http-timeout` | count | `TAU_NLANG_HTTP_TIMEOUT` | 15 seconds (0 = no cap) |
+| `nlang-http-timeout` | count | `TAU_NLANG_HTTP_TIMEOUT` | 0 = no cap |
 | `nlang-cache-max`    | count | `TAU_NLANG_CACHE_MAX`    | 65536 answers per cache, a full one is emptied (0 = no cap) |
 | `nlang-fallback`     | flag  | `TAU_NLANG_FALLBACK`     | on |
 
@@ -3655,8 +3655,8 @@ takes its default:
   prompt as a JSON string, so its text cannot close the quotes around it.
 - **Changing the provider, endpoint, model or effort drops the cached oracle
   answers**, since an answer of one model is not another's.
-- The 15 second default of `nlang-http-timeout` may be short for a model that
-  thinks before it answers; raise it when requests time out.
+- `nlang-http-timeout` is 0 by default, so a request has no time limit; set it
+  to stop a request that takes too long.
 
 Without a key only the structural layer decides: a constant whose structure
 makes it `nothing` or `everything` (`(A) and (not (A))`, `(A) or (not (A))`)
@@ -3679,9 +3679,9 @@ form the Boolean operations print).  Any other text is a single atom.
 
 **Requirement**: an API key (`nlang-api-key`, `TAU_NLANG_API_KEY`, or the
 provider's `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must be configured for the
-oracle to answer. Each HTTP request is capped by `nlang-http-timeout` (15 s,
-or `TAU_NLANG_HTTP_TIMEOUT`). Without a key a question the structure leaves
-open is UNKNOWN.
+oracle to answer. A request has a time limit only when `nlang-http-timeout`
+(or `TAU_NLANG_HTTP_TIMEOUT`) sets one; by default it has none. Without a key
+a question the structure leaves open is UNKNOWN.
 
 #### `bv` — bit width and unification
 
@@ -4401,7 +4401,7 @@ a question that multiplies or divides two values that are not constants,
 with quantifiers or without, in the solver, which then runs it in a
 separate process stopped at the limit; a
 question stopped there has no answer, so the command asking it answers
-UNKNOWN, naming the limit; 60 by default, `0` runs the solver in the process
+UNKNOWN, naming the limit; 0 by default, which runs the solver in the process
 with no limit), `--bv-widening` (exact, widened bitvector arithmetic
 instead of modular wraparound, off by default) and `--bv-max-width` (cap
 the width widening may compute at; 1024 by default, and `0` sets the
@@ -4939,7 +4939,7 @@ matrix to the solver.
 quantifiers on its bits, and one that multiplies or divides two values that
 are not constants, with quantifiers or without, in the solver. Past it the
 command that asks it answers UNKNOWN.
-60 by default, 0 = no limit.
+0 by default = no limit.
 * `bv-widening`: the
 [exact, widened bitvector arithmetic mode](#exact-widened-arithmetic-mode).
 Off by default.
