@@ -340,8 +340,8 @@ private:
 	/// child, after the options.
 	/// @return The argument as applied, or nullptr after an error.
 	tref solver_cmd_arg(const tt& n) const;
-	/// @brief Print the solution @p res of @p value, "no solution" when it
-	/// is unsat, or the error.
+	/// @brief Print the solution @p res of @p value, "no solution" when
+	/// unsat is its only error, or the error.
 	void print_solver_result(result<subtree_map<node, tref>>& res,
 		tref value);
 	// normal forms
