@@ -19,9 +19,11 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace idni::tau_lang;
@@ -149,6 +151,32 @@ struct path_stubs {
 		std::filesystem::remove_all(dir, ec);
 	}
 	std::string file(const std::string& name) const { return dir + "/" + name; }
+};
+
+// PATH for the lifetime of the object.
+struct path_scope {
+	std::string saved;
+	explicit path_scope(const char* path) {
+		auto old = test_env("PATH");
+		old.print_pending();
+		REQUIRE(old.has_value());
+		saved = old.value().value_or("");
+		setenv("PATH", path, 1);
+	}
+	~path_scope() { setenv("PATH", saved.c_str(), 1); }
+	path_scope(const path_scope&) = delete;
+	path_scope& operator=(const path_scope&) = delete;
+};
+
+// ltl-timeout for the lifetime of the object.
+struct ltl_timeout_scope {
+	size_t saved = ltl_timeout_sec_param;
+	explicit ltl_timeout_scope(long seconds) {
+		api<node_t>::set_ltl_timeout_sec(seconds);
+	}
+	~ltl_timeout_scope() { ltl_timeout_sec_param = saved; }
+	ltl_timeout_scope(const ltl_timeout_scope&) = delete;
+	ltl_timeout_scope& operator=(const ltl_timeout_scope&) = delete;
 };
 
 // Every ltlsynt call is logged, one line of arguments per call, to @DIR@/log.
@@ -405,13 +433,14 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
 		REQUIRE(!atoms.empty());
-		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 5\n"}});
-		api<node_t>::set_ltl_timeout_sec(1);
+		// One ltlfilt call decides every candidate output. The stub waits
+		// a minute, so the bound tells a call killed at the 1 s timeout from
+		// one that runs to its end, on a loaded runner too.
+		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 60\n"}});
+		option_text_guard timeout("ltl-timeout", "1");
 		auto t0 = std::chrono::steady_clock::now();
 		(void) constant_output_realizable<node_t>(fm, atoms);
 		const double elapsed = seconds_since(t0);
-		api<node_t>::set_ltl_timeout_sec(-1);
-		// three candidate outputs in one ltlfilt call: 5 s unbounded
 		INFO("elapsed " << elapsed << " s");
 		CHECK(elapsed < 10.0);
 	}
@@ -434,7 +463,10 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 			[](int) { return true; });
 		const double elapsed = seconds_since(t0);
 		INFO("elapsed " << elapsed << " s");
+		INFO(report_text(r.report()));
 		CHECK_FALSE(r.has_value());
+		// the SIGKILL that follows the ignored SIGTERM is the watchdog's
+		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
 		CHECK(elapsed < 8.0);
 	}
 
@@ -446,6 +478,94 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		INFO(report_text(r.report()));
 		CHECK_FALSE(report_has_attr(r.report(),
 			tau_lang::label::timeout));
+	}
+
+	// The probe of ltlsynt runs again when spot-bin names another folder,
+	// and ltl-timeout stops one that does not answer. PATH holds no Spot.
+	TEST_CASE("the ltlsynt probe follows spot-bin")
+	{
+		{
+			path_stubs found({{"ltlsynt",
+				"#!/bin/sh\necho 'ltlsynt (spot) 2.16.3'\n"}});
+			path_scope no_spot("/nonexistent");
+			CHECK(ltlsynt_available());
+		}
+		{
+			path_stubs none({{"autfilt", "#!/bin/sh\nexit 0\n"}});
+			path_scope no_spot("/nonexistent");
+			CHECK_FALSE(ltlsynt_available());
+		}
+		path_stubs hung({{"ltlsynt", "#!/bin/sh\nexec /bin/sleep 60\n"}});
+		path_scope no_spot("/nonexistent");
+		ltl_timeout_scope one_second(1);
+		const auto t0 = std::chrono::steady_clock::now();
+		// found, though it does not answer
+		CHECK(ltlsynt_available());
+		const double elapsed = seconds_since(t0);
+		INFO("elapsed " << elapsed << " s");
+		CHECK(elapsed < 30.0);
+	}
+
+	// Under ltl-verify-strategy one synthesis request asks the constructions
+	// of ltlsynt in turn, each strategy checked by four more tools, and all
+	// of them share the request's ltl-timeout. Here every strategy fails its
+	// check, which takes a second (ltlfilt), so two constructions at most
+	// fit in 2 s.
+	TEST_CASE("the constructions of a checked strategy share one ltl-timeout")
+	{
+		path_stubs stubs({
+			{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+				"printf 'REALIZABLE\\nHOA: v1\\nStates: 1\\nStart: 0\\n"
+				"AP: 1 \"a\"\\nacc-name: all\\nAcceptance: 0 t\\n"
+				"--BODY--\\nState: 0\\n[t] 0\\n--END--\\n'\n"},
+			{"ltlfilt", "#!/bin/sh\n/bin/sleep 1\necho 'G \"a\"'\n"},
+			{"ltl2tgba", "#!/bin/sh\necho automaton\n"},
+			// the strategy meets a violation: it does not satisfy G a
+			{"autfilt", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in "
+				"--intersect=*) echo 1; exit 0;; esac; done\n"
+				"for a in \"$@\"; do f=\"$a\"; done\n/bin/cat \"$f\"\n"}});
+		synthesis_options opts;
+		opts.check = true;
+		auto r = synthesize("G a", {}, {"a"}, 2, opts);
+		INFO(report_text(r.report()));
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
+		// one ltlsynt call per construction, and a relaunch counted for
+		// each call after the first
+		const size_t calls = count_lines(stubs.file("log"));
+		CHECK(calls <= 2u);
+		size_t relaunches = 0;
+		for (const auto& n : r.report().nodes())
+			if (n.tag == code::info_count
+				&& r.report().str(n.key) == "ltlsynt_relaunches")
+				relaunches += static_cast<size_t>(n.value);
+		CHECK(relaunches + 1 == calls);
+	}
+
+	// The games of Algorithm D are kept in one cache for the process: the
+	// engine runs one call at a time, from whichever thread makes it.
+	TEST_CASE("a game read on one thread is not asked again on another")
+	{
+		// the game ltlsynt prints for d_0
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+			"printf 'HOA: v1\\nStates: 4\\nStart: 0\\nAP: 1 \"d_0\"\\n"
+			"acc-name: all\\nAcceptance: 0 t\\nproperties: trans-labels "
+			"explicit-labels state-acc deterministic\\n"
+			"spot-state-player: 0 0 1 1\\ncontrollable-AP: 0\\n--BODY--\\n"
+			"State: 0\\n[t] 2\\nState: 1\\n[t] 3\\nState: 2\\n[0] 1\\n"
+			"State: 3\\n[t] 1\\n--END--\\n'\n"}});
+		auto ask = [] {
+			return alg_d::call_ltlsynt_game("G (d_0 | X d_0)", {},
+				{ "d_0" });
+		};
+		std::optional<result<alg_d::synth_game>> first, second;
+		std::thread([&] { first.emplace(ask()); }).join();
+		std::thread([&] { second.emplace(ask()); }).join();
+		REQUIRE(first.has_value());
+		REQUIRE(second.has_value());
+		CHECK(first->has_value());
+		CHECK(second->has_value());
+		CHECK(count_lines(stubs.file("log")) == 1u);
 	}
 }
 
@@ -1531,3 +1651,22 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 }
 
 #endif // !_WIN32 && !__EMSCRIPTEN__
+
+// ltl-timeout bounds every step of a data game, not only the attractor: a
+// region check past the deadline fails the game and marks it timed out.
+TEST_SUITE("data game deadline") {
+	TEST_CASE("past ltl-timeout a region check fails the game") {
+		auto f = api<node_t>::get_formula("o1[t]:sbf = 0 && i1[t]:sbf = 0");
+		REQUIRE(f.has_value());
+		data_arena<node_t> arena;
+		formula_regions<node_t> regions(arena);
+		ltl_data_game_timed_out = false;
+		ltl_data_game_deadline = std::chrono::steady_clock::now()
+			- std::chrono::seconds(1);
+		CHECK(regions.empty(f.value()));
+		CHECK(regions.failed);
+		CHECK(ltl_data_game_timed_out);
+		ltl_data_game_deadline.reset();
+		ltl_data_game_timed_out = false;
+	}
+}

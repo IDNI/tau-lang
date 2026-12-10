@@ -2,7 +2,9 @@
 #
 # Each BA declares itself in src/boolean_algebras/<id>/ba.cmake; this file
 # globs those manifests, resolves the ids listed in TAU_BAS into the node<>
-# type, and writes tau_pack.h. Adding an in-tree BA needs no edit here.
+# type, and writes tau_pack.h. Adding an in-tree BA needs no edit here: its
+# manifest puts it in the default pack, after the BAs TAU_BAS_DEFAULT_ORDER
+# names.
 #
 # Reserved id "tau": the wrapper BA. When listed in TAU_BAS the resolver emits
 # node<tau_ba<base...>, base...>, wrapper first; every other enabled id is a
@@ -33,80 +35,135 @@ set(TAU_BOOL_CARRIERS "bv,sbf,bool" CACHE STRING
 set(TAU_BA_INCLUDE_DIRS "")
 
 #
+# Unsets the keys a manifest sets, so that a BA cannot inherit those of the one
+# recorded before it.
+#
+macro(_tau_clear_ba_keys)
+	foreach(_tau_key ID TYPE HEADER SOURCES GRAMMAR TESTS LINK_LIBS
+			REQUIRES_PACKAGES UNSUPPORTED_TARGETS)
+		unset(TAU_BA_${_tau_key})
+	endforeach()
+	foreach(_tau_target ${TAU_BA_KNOWN_TARGETS})
+		unset(TAU_BA_UNSUPPORTED_REASON_${_tau_target})
+	endforeach()
+endmacro()
+
+#
+# Records as TAU_BA_<id>_* the BA whose keys a manifest or tau_register_ba set
+# in the caller's scope; its suites are relative to <dir>. <origin> names the
+# BA in the error that an id taken twice or an unknown target gets.
+#
+macro(_tau_record_ba dir origin)
+	if(TAU_BA_ID IN_LIST _TAU_BA_REGISTERED_IDS)
+		message(FATAL_ERROR "BA id '${TAU_BA_ID}' is registered twice: by "
+			"${TAU_BA_${TAU_BA_ID}_ORIGIN} and by ${origin}")
+	endif()
+	foreach(_tau_target ${TAU_BA_UNSUPPORTED_TARGETS})
+		if(NOT _tau_target IN_LIST TAU_BA_KNOWN_TARGETS)
+			list(JOIN TAU_BA_KNOWN_TARGETS ", " _tau_known)
+			message(FATAL_ERROR "${origin} names the unknown target "
+				"'${_tau_target}' in its unsupported targets; the targets "
+				"are ${_tau_known}")
+		endif()
+	endforeach()
+	list(APPEND _TAU_BA_REGISTERED_IDS "${TAU_BA_ID}")
+	set(TAU_BA_${TAU_BA_ID}_ORIGIN "${origin}")
+	set(TAU_BA_${TAU_BA_ID}_PATH "${dir}")
+	set(TAU_BA_${TAU_BA_ID}_TESTS "${TAU_BA_TESTS}")
+	set(TAU_BA_${TAU_BA_ID}_GRAMMAR "${TAU_BA_GRAMMAR}")
+	# a suite may need algebras beyond its owner; keep each list under the
+	# owner so the next BA cannot inherit it
+	foreach(_tau_test ${TAU_BA_TESTS})
+		get_filename_component(_tau_suite "${_tau_test}" NAME_WE)
+		set(TAU_BA_${TAU_BA_ID}_REQUIRES_${_tau_suite}
+			"${TAU_BA_TEST_REQUIRES_${_tau_suite}}")
+		unset(TAU_BA_TEST_REQUIRES_${_tau_suite})
+	endforeach()
+	set(TAU_BA_${TAU_BA_ID}_HEADER "${TAU_BA_HEADER}")
+	if(TAU_BA_TYPE)
+		set(TAU_BA_${TAU_BA_ID}_TYPE "${TAU_BA_TYPE}")
+	endif()
+	set(TAU_BA_${TAU_BA_ID}_SOURCES "${TAU_BA_SOURCES}")
+	set(TAU_BA_${TAU_BA_ID}_LINK_LIBS "${TAU_BA_LINK_LIBS}")
+	set(TAU_BA_${TAU_BA_ID}_REQUIRES_PACKAGES "${TAU_BA_REQUIRES_PACKAGES}")
+	set(TAU_BA_${TAU_BA_ID}_UNSUPPORTED_TARGETS
+		"${TAU_BA_UNSUPPORTED_TARGETS}")
+	foreach(_tau_target ${TAU_BA_UNSUPPORTED_TARGETS})
+		set(TAU_BA_${TAU_BA_ID}_UNSUPPORTED_REASON_${_tau_target}
+			"${TAU_BA_UNSUPPORTED_REASON_${_tau_target}}")
+	endforeach()
+endmacro()
+
+#
 # Register an out-of-tree BA. Call before tau_resolve_ba_pack().
 #
+# It takes the keys of a manifest: PATH, HEADER and TYPE, and optionally
+# GRAMMAR, SOURCES, TESTS, LINK_LIBS, REQUIRES_PACKAGES, UNSUPPORTED_TARGETS
+# and UNSUPPORTED_REASON_<target>. PATH is the BA's include root, and SOURCES,
+# GRAMMAR and TESTS are relative to it. A suite that needs other algebras says
+# so as in a manifest, with TAU_BA_TEST_REQUIRES_<suite> set before the call.
+#
 macro(tau_register_ba NAME)
-	set(_one_value PATH HEADER TYPE GRAMMAR)
-	set(_multi_value LINK_LIBS REQUIRES_PACKAGES TESTS)
-	cmake_parse_arguments(_reg "" "${_one_value}" "${_multi_value}" ${ARGN})
+	set(_reg_one_value PATH HEADER TYPE GRAMMAR)
+	foreach(_reg_target ${TAU_BA_KNOWN_TARGETS})
+		list(APPEND _reg_one_value UNSUPPORTED_REASON_${_reg_target})
+	endforeach()
+	cmake_parse_arguments(_reg "" "${_reg_one_value}"
+		"SOURCES;TESTS;LINK_LIBS;REQUIRES_PACKAGES;UNSUPPORTED_TARGETS"
+		${ARGN})
+	if(_reg_UNPARSED_ARGUMENTS)
+		list(JOIN _reg_UNPARSED_ARGUMENTS " " _reg_unknown)
+		message(FATAL_ERROR
+			"tau_register_ba(${NAME}): unknown arguments ${_reg_unknown}")
+	endif()
 	if(NOT _reg_PATH OR NOT _reg_HEADER OR NOT _reg_TYPE)
 		message(FATAL_ERROR
 			"tau_register_ba(${NAME}) requires PATH, HEADER, and TYPE")
 	endif()
 	get_filename_component(_reg_PATH "${_reg_PATH}" ABSOLUTE)
-	set(TAU_BA_${NAME}_PATH "${_reg_PATH}")
-	set(TAU_BA_${NAME}_HEADER "${_reg_HEADER}")
-	set(TAU_BA_${NAME}_TYPE "${_reg_TYPE}")
-	set(TAU_BA_${NAME}_SOURCES "")
-	set(TAU_BA_${NAME}_TESTS "${_reg_TESTS}")
-	set(TAU_BA_${NAME}_GRAMMAR "${_reg_GRAMMAR}")
-	list(APPEND _TAU_BA_REGISTERED_IDS "${NAME}")
-	set(TAU_BA_${NAME}_LINK_LIBS "${_reg_LINK_LIBS}")
-	set(TAU_BA_${NAME}_REQUIRES_PACKAGES "${_reg_REQUIRES_PACKAGES}")
+	_tau_clear_ba_keys()
+	set(TAU_BA_ID "${NAME}")
+	set(TAU_BA_TYPE "${_reg_TYPE}")
+	set(TAU_BA_HEADER "${_reg_HEADER}")
+	set(TAU_BA_GRAMMAR "${_reg_GRAMMAR}")
+	set(TAU_BA_TESTS "${_reg_TESTS}")
+	set(TAU_BA_LINK_LIBS "${_reg_LINK_LIBS}")
+	set(TAU_BA_REQUIRES_PACKAGES "${_reg_REQUIRES_PACKAGES}")
+	set(TAU_BA_UNSUPPORTED_TARGETS "${_reg_UNSUPPORTED_TARGETS}")
+	foreach(_reg_target ${TAU_BA_KNOWN_TARGETS})
+		set(TAU_BA_UNSUPPORTED_REASON_${_reg_target}
+			"${_reg_UNSUPPORTED_REASON_${_reg_target}}")
+	endforeach()
+	set(TAU_BA_SOURCES "")
+	foreach(_reg_source ${_reg_SOURCES})
+		if(IS_ABSOLUTE "${_reg_source}")
+			list(APPEND TAU_BA_SOURCES "${_reg_source}")
+		else()
+			list(APPEND TAU_BA_SOURCES "${_reg_PATH}/${_reg_source}")
+		endif()
+	endforeach()
+	_tau_record_ba("${_reg_PATH}"
+		"tau_register_ba(${NAME}) in ${CMAKE_CURRENT_LIST_FILE}")
 	list(APPEND TAU_BA_INCLUDE_DIRS "${_reg_PATH}")
 endmacro()
 
 # A macro, not a function: the loop writes TAU_BA_<id>_* into the caller's
 # scope. `return()` here would leave the calling function, so the guard is an
-# explicit if().
+# explicit if(). The ids of the out-of-tree BAs are in the caller's scope
+# already, so an in-tree BA of the same id fails to record.
 macro(_tau_load_ba_registry)
 	if(NOT _TAU_BA_REGISTRY_LOADED)
 		file(GLOB _tau_manifest_files
 			"${TAU_SOURCE_ROOT}/boolean_algebras/*/ba.cmake")
 		foreach(_mf ${_tau_manifest_files})
-			unset(TAU_BA_ID)
-			unset(TAU_BA_TYPE)
-			unset(TAU_BA_HEADER)
-			unset(TAU_BA_SOURCES)
-			unset(TAU_BA_GRAMMAR)
-			unset(TAU_BA_TESTS)
-			unset(TAU_BA_LINK_LIBS)
-			unset(TAU_BA_REQUIRES_PACKAGES)
-			unset(TAU_BA_UNSUPPORTED_TARGETS)
-			foreach(_t ${TAU_BA_KNOWN_TARGETS})
-				unset(TAU_BA_UNSUPPORTED_REASON_${_t})
-			endforeach()
+			_tau_clear_ba_keys()
 			include(${_mf})
 			if(NOT TAU_BA_ID)
 				message(FATAL_ERROR "ba.cmake missing TAU_BA_ID: ${_mf}")
 			endif()
 			# a manifest's own directory: what its TESTS paths are relative to
-			get_filename_component(TAU_BA_${TAU_BA_ID}_PATH "${_mf}" DIRECTORY)
-			list(APPEND _TAU_BA_REGISTERED_IDS "${TAU_BA_ID}")
-			set(TAU_BA_${TAU_BA_ID}_TESTS "${TAU_BA_TESTS}")
-			set(TAU_BA_${TAU_BA_ID}_GRAMMAR "${TAU_BA_GRAMMAR}")
-			# a suite may need algebras beyond its owner; keep each list under
-			# the owner so the next manifest cannot inherit it
-			foreach(_t ${TAU_BA_TESTS})
-				get_filename_component(_tn "${_t}" NAME_WE)
-				set(TAU_BA_${TAU_BA_ID}_REQUIRES_${_tn}
-					"${TAU_BA_TEST_REQUIRES_${_tn}}")
-				unset(TAU_BA_TEST_REQUIRES_${_tn})
-			endforeach()
-			set(TAU_BA_${TAU_BA_ID}_HEADER "${TAU_BA_HEADER}")
-			if(TAU_BA_TYPE)
-				set(TAU_BA_${TAU_BA_ID}_TYPE "${TAU_BA_TYPE}")
-			endif()
-			set(TAU_BA_${TAU_BA_ID}_SOURCES "${TAU_BA_SOURCES}")
-			set(TAU_BA_${TAU_BA_ID}_LINK_LIBS "${TAU_BA_LINK_LIBS}")
-			set(TAU_BA_${TAU_BA_ID}_REQUIRES_PACKAGES
-				"${TAU_BA_REQUIRES_PACKAGES}")
-			set(TAU_BA_${TAU_BA_ID}_UNSUPPORTED_TARGETS
-				"${TAU_BA_UNSUPPORTED_TARGETS}")
-			foreach(_t ${TAU_BA_UNSUPPORTED_TARGETS})
-				set(TAU_BA_${TAU_BA_ID}_UNSUPPORTED_REASON_${_t}
-					"${TAU_BA_UNSUPPORTED_REASON_${_t}}")
-			endforeach()
+			get_filename_component(_tau_mf_dir "${_mf}" DIRECTORY)
+			_tau_record_ba("${_tau_mf_dir}" "${_mf}")
 		endforeach()
 		set(_TAU_BA_REGISTRY_LOADED TRUE)
 	endif()
@@ -133,16 +190,30 @@ function(_tau_ba_target_support out_unsupported out_reason id target)
 	set(${out_reason} "${_reason}" PARENT_SCOPE)
 endfunction()
 
+# The order of the default pack, and so of its node<>: the BAs wasm supports
+# first, in the order the wasm pack names them. Every other in-tree BA
+# follows them, in id order.
+set(TAU_BAS_DEFAULT_ORDER sbf tau qint qlt nlang bv hsb)
+
 #
-# The default pack: the default list minus every BA whose manifest does not
-# support the store target, one STATUS line per skipped BA. The list starts
-# with the wasm-supported BAs in the order the wasm pack names them.
+# The default pack: every in-tree BA, those of TAU_BAS_DEFAULT_ORDER first,
+# less each BA whose manifest does not support the store target, with one
+# STATUS line per skipped BA. An out-of-tree BA registers after this runs, so
+# it joins a pack only when TAU_BAS names it.
 #
 function(_tau_bas_default_for_target out)
 	_tau_load_ba_registry()
-	set(_all sbf tau qint qlt nlang bv hsb)
+	set(_rest ${_TAU_BA_REGISTERED_IDS})
+	foreach(_id ${TAU_BAS_DEFAULT_ORDER})
+		if(NOT _id IN_LIST _TAU_BA_REGISTERED_IDS)
+			message(FATAL_ERROR "TAU_BAS_DEFAULT_ORDER names '${_id}', which "
+				"no manifest under ${TAU_SOURCE_ROOT}/boolean_algebras declares")
+		endif()
+		list(REMOVE_ITEM _rest "${_id}")
+	endforeach()
+	list(SORT _rest)
 	set(_kept "")
-	foreach(_id ${_all})
+	foreach(_id ${TAU_BAS_DEFAULT_ORDER} ${_rest})
 		_tau_ba_target_support(_unsupported _reason "${_id}" "${TAU_DEPS_TARGET}")
 		if(_unsupported)
 			message(STATUS "skipping ${_id} on ${TAU_DEPS_TARGET}: ${_reason}")
@@ -154,16 +225,12 @@ function(_tau_bas_default_for_target out)
 	set(${out} "${_joined}" PARENT_SCOPE)
 endfunction()
 
-# -DTAU_BAS wins; otherwise the default list minus the BAs whose manifest does
-# not support the store target.
+# -DTAU_BAS wins; otherwise the default pack.
 if(DEFINED TAU_BAS)
 	set(TAU_BAS "${TAU_BAS}" CACHE STRING "Comma-separated enabled BA ids")
-elseif(DEFINED TAU_DEPS_TARGET)
+else()
 	_tau_bas_default_for_target(_tau_default)
 	set(TAU_BAS "${_tau_default}" CACHE STRING
-		"Comma-separated enabled BA ids")
-else()
-	set(TAU_BAS "sbf,tau,qint,qlt,nlang,bv,hsb" CACHE STRING
 		"Comma-separated enabled BA ids")
 endif()
 

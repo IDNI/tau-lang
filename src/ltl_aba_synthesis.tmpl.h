@@ -25,10 +25,10 @@ namespace idni::tau_lang {
 // `api::set_ltl_timeout_sec`, or the environment variable TAU_LTL_TIMEOUT.
 
 // ltlsynt_available() is declared in ltl_aba.h and used throughout the test
-// suites as a doctest::skip() gate; it delegates to the backend so there is
-// exactly one PATH probe.
+// suites as a doctest::skip() gate; it delegates to the backend's one probe,
+// which runs under ltl-timeout and again when spot-bin changes.
 /** @internal @copydoc ltlsynt_available @endinternal */
-inline bool ltlsynt_available() { return available(); }
+inline bool ltlsynt_available() { return available(ltl_timeout_sec()); }
 
 // The ltlsynt options of a verdict, from ltl-synth-algo, ltl-decompose,
 // ltl-simplification and ltl-verify-strategy.
@@ -363,7 +363,9 @@ inline result<synth_game> call_ltlsynt_game(
 	// parsed under the same state and cube caps.
 	// A bounded_cache in runtime-bound mode (`set cache-bound`, 0 =
 	// unbounded, FIFO eviction). Callers get their own copy of the
-	// cached entry.
+	// cached entry. One cache for the process, read and written without a
+	// lock: the engine runs one call at a time, whichever thread makes it
+	// (api.h), and api::reset empties it through the hook below.
 	static bounded_cache<std::string, synth_game> cache{&cache_bound};
 	static const bool reset_registered =
 		(on_reset([] { cache.clear(); }), true);

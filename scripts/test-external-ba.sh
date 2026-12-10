@@ -67,7 +67,8 @@ echo "$out" | sed 's/\x1b\[[0-9;]*m//g' | grep -q ': T' \
 
 echo "== smoke-testing the external BA's own option"
 out="$("$build/tau" -e 'set ext-probe on. get ext-probe' -S trace 2>&1)"
-echo "$out" | sed 's/\x1b\[[0-9;]*m//g' | grep -q 'ext-probe: on' \
+# get prints a flag as true or false, whatever word set it
+echo "$out" | sed 's/\x1b\[[0-9;]*m//g' | grep -q 'ext-probe: true' \
 	|| { echo "FAIL: external BA option did not round-trip"; echo "$out"; exit 1; }
 
 echo "PASS: out-of-tree BA 'ext' built into the pack and answered a query"

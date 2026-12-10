@@ -24,6 +24,7 @@ add_repl_test(fragment_gate-run_blocks_A_by_default
 # (fragment_cmd's unknown-name branch is grammar-unreachable: only
 # `ltl`/`ctl_star` parse as fragment names, so it cannot be black-box
 # tested.)
-add_repl_test(ltl_cmd-realizable "ltl always o1[t] = 1" "REALIZABLE")
+add_repl_test(ltl_cmd-realizable "ltl always o1[t] = 1" "REALIZABLE"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN")
 add_repl_test(ltl_cmd-unrealizable
 	"ltl always (o1[t] = 1 && o1[t] != 1)" "UNREALIZABLE" NO_FAIL_REGEX)
