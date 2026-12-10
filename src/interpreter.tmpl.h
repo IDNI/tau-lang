@@ -5628,6 +5628,14 @@ result<typename interpreter<node>::update_plan>
 			see(get_var_name<node>(v));
 		return next_w;
 	};
+	// Each game below plays its candidate from this step, as
+	// pointwise_revision decides it: after step 0 without the identities
+	// of the past rewrite that hold only at step 0.
+	struct later_step_scope {
+		bool outer = ltl_played_from_later_step;
+		~later_step_scope() { ltl_played_from_later_step = outer; }
+	} later_step;
+	ltl_played_from_later_step = time_point > 0;
 	// the first candidate whose data game is won
 	// A candidate's witnesses enter ctx for its own game only: each
 	// candidate, and the caller, find ctx as it was. The accepted plan

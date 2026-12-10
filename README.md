@@ -1838,6 +1838,18 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   operand of `S` or `T` reads only the steps of the trace, as one outside
   them does: `sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the
   trace has no step with `o2[t] = 1`.
+  `run` and a generated program play the formula with the identities
+  applied. Those that hold at every step, such as `O (G χ)` = `G χ`, apply
+  wherever a clause starts, so `(o1[t-1] = 1) W (O (G (i1[t] = 1)))` runs.
+  Those that hold at step 0 alone, at the root and under a root `always`,
+  apply only when the always part starts at step 0. A lookback in it, such
+  as `i1[t-1]` in an always statement, starts it later (see
+  [Lookback initialization](#lookback-initialization)), so the formula
+  keeps those operators, the system chooses their values as the run goes,
+  and `run` may refuse a formula that `realizable` answers T for. A
+  lookback in a top-level sometimes, until, release or weak until starts
+  only its own clause. A revision made after step 0 gets only the
+  identities that hold at every step, as its decision does.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
