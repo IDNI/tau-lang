@@ -819,9 +819,11 @@ add_repl_test(run_cmd-undecided_disjunct_after_a_refuted_one_is_not_unsat
 	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
 # The system owns the tester of a past operator whose operand reads the
 # future of an input, so it would have to predict the input: a game it loses
-# proves nothing, and `realizable` leaves the spec undecided. Writing 1 at
-# every step keeps the first disjunct. It said "it is unrealizable".
-add_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizable
-	"run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1))))"
-	"Tau specification is not executable: no strategy was synthesised [(]see `realizable`[)]"
-	NO_TRACE FAIL_REGEX "unrealizable|unsat" REQUIRES ltlsynt bv)
+# proves nothing. Writing 1 at every step keeps the first disjunct. It said
+# "it is unrealizable". The formula reads the operator negated, so the
+# system's tester need only stay at or above it (append_tester_constraints)
+# and predicts nothing: `run` plays o2 = 1.
+add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizable
+	"o2\\[0\\] := 1"
+	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\nq\\n"
+	FAIL_REGEX "unrealizable|unsat|not executable|o2\\[0\\] := 0" REQUIRES ltlsynt bv)
