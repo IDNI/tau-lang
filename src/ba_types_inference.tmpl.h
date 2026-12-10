@@ -2114,10 +2114,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	subtree_map<node, tref> transformed;
 	std::optional<std::variant<inference_error, parse_error,
 		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
-	if (auto e = type_free_cast_operand_vars<node>(n, resolver); e) {
-		error = e.value();
-		inference_error_message<node>(error.value(), options.diagnostics);
-	}
+	// Under `overflow off` its width rule types the operand of a cast
+	// (ba_types_inference_off.tmpl.h), and the operand keeps its own width.
+	if (!options.off_state)
+		if (auto e = type_free_cast_operand_vars<node>(n, resolver); e) {
+			error = e.value();
+			inference_error_message<node>(error.value(),
+				options.diagnostics);
+		}
 
 	// ---- `overflow off` (ba_types_inference_off.tmpl.h) ----------------
 	auto* off = static_cast<overflow_off_state<node>*>(options.off_state);
