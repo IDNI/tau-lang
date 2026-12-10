@@ -89,6 +89,17 @@ struct skolem_step_provider : solve_step_provider<node> {
 				"inequation branch\n", why_solver[warm_up],
 				why_solver[not_compiled], why_solver[value_missing],
 				why_solver[not_ground], why_solver[general_branch]);
+		if (std::getenv("TAU_SKOLEM_STATS")) {
+			std::map<std::string, size_t> not_compiled;
+			for (const auto& [part, c] : cache)
+				if (!c->eligible) ++not_compiled[c->why];
+			std::string s;
+			for (const auto& [why, n] : not_compiled)
+				s += (s.empty() ? "" : ", ") + std::to_string(n)
+					+ " " + why;
+			if (!s.empty()) std::fprintf(stderr, "skolem-run: parts "
+				"not compiled: %s\n", s.c_str());
+		}
 	}
 
 	// Whether the values `all` satisfy every part of `step_spec` at `t`.
@@ -217,7 +228,7 @@ struct skolem_step_provider : solve_step_provider<node> {
 	std::shared_ptr<compiled> compile(tref part) {
 		auto c = std::make_shared<compiled>();
 		++compiles;
-		auto no = [&](const char* why) { c->why = why; return c; };
+		auto no = [&](std::string why) { c->why = std::move(why); return c; };
 		if (mentions_ltl_state_var<node>(part)) return no("ltl state");
 		std::optional<size_t> part_type;
 		for (tref b : tau::get(part).select_top(
@@ -233,7 +244,8 @@ struct skolem_step_provider : solve_step_provider<node> {
 			auto tn = get_ba_type_name<node>(tid);
 			if (!tn.has_value()) return no("type");
 			if (!compiled_type(tn.value()))
-				return no("an algebra the terms do not compile");
+				return no("an algebra the terms do not compile ("
+					+ name + tn.value() + ")");
 			// the equations of one type squeeze into one equation; a
 			// part over several types would need a system per type
 			if (part_type && *part_type != tid)
