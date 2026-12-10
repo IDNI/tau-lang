@@ -43,7 +43,7 @@ const COUNT_SETTERS = {
 	set_tref_budget_soft_percent: 75, set_spec_size_warn: 0,
 	set_max_revision_alts: 0, set_max_consistency_subsets: 4096,
 	set_cache_bound: 4096, set_max_cover_products: 256,
-	set_max_constant_size: 2000,
+	set_max_constant_size: 0,
 	set_ltl_qe_max_vars: 0,
 	set_ltl_max_refinement_rounds: 64, set_bf_dependence_max_nodes: 65536,
 	set_log_max_nodes: 10000,
@@ -179,9 +179,9 @@ function growingRun(tau, steps) {
 }
 
 function runMaxConstantSize(tau) {
-	check(tau.get_max_constant_size() === 2000,
+	check(tau.get_max_constant_size() === 0,
 		`get_max_constant_size() -> ${tau.get_max_constant_size()} `
-			+ '(default 2000)');
+			+ '(default 0, unlimited)');
 	tau.set_max_constant_size(300);
 	check(tau.get_max_constant_size() === 300,
 		'get_max_constant_size() reads 300 after set_max_constant_size(300)');
@@ -191,12 +191,12 @@ function runMaxConstantSize(tau) {
 			+ 'set_max_constant_size(0)');
 	tau.set_max_constant_size(1);
 	const capped = growingRun(tau, 3);
-	tau.set_max_constant_size(2000);
+	tau.set_max_constant_size(0);
 	check(capped !== null && capped.includes('constant size budget'),
 		'set_max_constant_size(1) stops the growing run at the budget');
-	check(growingRun(tau, 1) === null,
-		'set_max_constant_size(2000) runs its first step');
-	check(tau.get_max_constant_size() === 2000,
+	check(growingRun(tau, 3) === null,
+		'set_max_constant_size(0) runs three steps');
+	check(tau.get_max_constant_size() === 0,
 		'get_max_constant_size() restored');
 }
 

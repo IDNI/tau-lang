@@ -38,7 +38,7 @@ COUNT_DEFAULTS = {
 	"set_max_flag_search_steps": 500, "set_max_probe_steps": 10000,
 	"set_gc_min_size": 256, "set_tref_budget_soft_percent": 75,
 	"set_max_consistency_subsets": 4096, "set_cache_bound": 4096,
-	"set_max_cover_products": 256, "set_max_constant_size": 2000,
+	"set_max_cover_products": 256,
 	"set_ltl_hoa_max_states": 4194304,
 	"set_ltl_ctl_star_tableau_max_states": 64,
 	"set_ltl_guard_max_cubes": 512, "set_ltl_max_refinement_rounds": 64,

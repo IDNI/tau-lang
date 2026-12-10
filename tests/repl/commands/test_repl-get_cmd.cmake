@@ -52,8 +52,9 @@ add_repl_test(get_cmd-cache_bound_zero_is_unlimited
 	"set cache-bound 0. get cache-bound" "cache-bound: *0")
 # Batch O8: the oracle's mixed-type coverage expansion cap ships
 # FINITE (256); 0 opts into unlimited.
-add_repl_test(get_cmd-max_constant_size_default_finite "get max-constant-size"
-	"max-constant-size: *2000")
+# no size limit unless the user sets one
+add_repl_test(get_cmd-max_constant_size_default_is_no_limit "get max-constant-size"
+	"max-constant-size: *0[\r\n]" FAIL_REGEX "max-constant-size: *[1-9]")
 add_repl_test(get_cmd-max_constant_size_zero_is_unlimited
 	"set max-constant-size 0. get max-constant-size"
 	"max-constant-size: *0")
