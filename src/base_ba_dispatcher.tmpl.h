@@ -49,16 +49,34 @@ tref default_type_for_pack() {
 	using node_t = node<BAs...>;
 	tref best = nullptr;
 	int best_priority = std::numeric_limits<int>::max();
-	(([&] {
+	pack_visit_all<node_t>([&]<typename BA>() {
 		constexpr int priority =
-			ba_descriptor<BAs, node_t>::default_type_priority;
+			ba_descriptor<BA, node_t>::default_type_priority;
 		if (priority < best_priority) {
 			best_priority = priority;
-			best = ba_descriptor<BAs, node_t>::type_tree();
+			best = ba_descriptor<BA, node_t>::type_tree();
 		}
-	})(), ...);
+	});
 	return best;
 }
+
+// The literal of one, or of zero, that the first BA whose type tree matches
+// type_tree gives; nullopt when no BA matches it.
+template <typename Node>
+std::optional<std::string> owner_literal(tref type_tree, bool one) {
+	std::optional<std::string> out;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if (out || !ba_descriptor<BA, Node>::matches_type(type_tree)) return;
+		if (one) out = ba_descriptor<BA, Node>::literal_one(type_tree);
+		else out = ba_descriptor<BA, Node>::literal_zero(type_tree);
+	});
+	return out;
+}
+
+// Not a capability concept of ba_descriptor.h: an atomless BA must declare it.
+template <typename Node, typename BA>
+concept has_splitter_one = requires(tref type_tree) {
+	ba_descriptor<BA, Node>::splitter_one(type_tree); };
 
 } // namespace detail
 
@@ -170,20 +188,14 @@ tref base_ba_dispatcher<BAs...>::default_type() {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<std::string> base_ba_dispatcher<BAs...>::one(const tref type_tree) {
-	std::optional<std::string> out;
-	(void)((ba_descriptor<BAs, node_t>::matches_type(type_tree)
-		? (out = ba_descriptor<BAs, node_t>::literal_one(type_tree), true)
-		: false) || ...);
+	auto out = detail::owner_literal<node_t>(type_tree, true);
 	// A type no BA owns -- the untyped type a bf_t carries, for one -- falls
 	// back to the pack's Boolean carrier asked about its *own* type: "1" from
 	// sbf, and equally "1" from bv[1]. Passing type_tree on instead would ask
 	// a width-dependent literal about a type carrying no width.
-	if constexpr (pack_can_host_bool<node_t>()) if (!out) {
-		const tref carrier = pack_bool_carrier_type<node_t>();
-		(void)((ba_descriptor<BAs, node_t>::matches_type(carrier)
-			? (out = ba_descriptor<BAs, node_t>::literal_one(carrier), true)
-			: false) || ...);
-	}
+	if constexpr (pack_can_host_bool<node_t>()) if (!out)
+		out = detail::owner_literal<node_t>(
+			pack_bool_carrier_type<node_t>(), true);
 	result<std::string> r;
 	if (!out)
 		return r.with_assert_check_error(code::unsupported_operation,
@@ -195,17 +207,11 @@ result<std::string> base_ba_dispatcher<BAs...>::one(const tref type_tree) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<std::string> base_ba_dispatcher<BAs...>::zero(const tref type_tree) {
-	std::optional<std::string> out;
-	(void)((ba_descriptor<BAs, node_t>::matches_type(type_tree)
-		? (out = ba_descriptor<BAs, node_t>::literal_zero(type_tree), true)
-		: false) || ...);
+	auto out = detail::owner_literal<node_t>(type_tree, false);
 	// See one(): an unowned type falls back to the carrier's own literals.
-	if constexpr (pack_can_host_bool<node_t>()) if (!out) {
-		const tref carrier = pack_bool_carrier_type<node_t>();
-		(void)((ba_descriptor<BAs, node_t>::matches_type(carrier)
-			? (out = ba_descriptor<BAs, node_t>::literal_zero(carrier), true)
-			: false) || ...);
-	}
+	if constexpr (pack_can_host_bool<node_t>()) if (!out)
+		out = detail::owner_literal<node_t>(
+			pack_bool_carrier_type<node_t>(), false);
 	result<std::string> r;
 	if (!out)
 		return r.with_assert_check_error(code::unsupported_operation,
@@ -234,17 +240,16 @@ result<std::variant<BAs...>> base_ba_dispatcher<BAs...>::splitter(
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref base_ba_dispatcher<BAs...>::splitter_one(tref type_tree) {
-	std::optional<tref> out;
-	auto try_splitter_one = [&]<typename BA>() -> tref {
-		if constexpr (requires {
-			ba_descriptor<BA, node_t>::splitter_one(type_tree); })
-			return ba_descriptor<BA, node_t>::splitter_one(type_tree);
-		else return nullptr;
-	};
-	(void)((ba_descriptor<BAs, node_t>::matches_type(type_tree)
-		? (out = try_splitter_one.template operator()<BAs>(), true)
-		: false) || ...);
-	return out.value_or(nullptr);
+	tref out = nullptr;
+	bool owned = false;
+	pack_visit_all<node_t>([&]<typename BA>() {
+		if (owned || !ba_descriptor<BA, node_t>::matches_type(type_tree))
+			return;
+		owned = true;
+		if constexpr (detail::has_splitter_one<node_t, BA>)
+			out = ba_descriptor<BA, node_t>::splitter_one(type_tree);
+	});
+	return out;
 }
 
 /** @internal @copydoc base_ba_dispatcher::unpack_tau_ba @endinternal */
@@ -308,11 +313,10 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tref base_ba_dispatcher<BAs...>::simplify_symbol(tref symbol) {
 	const size_t ba_type = tau::get(symbol).get_ba_type();
-	tref out = symbol;
-	(void)((ba_descriptor<BAs, node_t>::owns_type(ba_type)
-		? (out = ba_descriptor<BAs, node_t>::simplify_symbol(symbol), true)
-		: false) || ...);
-	return out;
+	return pack_owner_apply<node_t>(ba_type, [&]<typename BA>()
+		-> std::optional<tref> {
+			return ba_descriptor<BA, node_t>::simplify_symbol(symbol);
+		}).value_or(symbol);
 }
 
 /** @internal @copydoc base_ba_dispatcher::simplify_term @endinternal */
@@ -320,11 +324,12 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 result<tref> base_ba_dispatcher<BAs...>::simplify_term(tref term) {
 	const size_t ba_type = tau::get(term).get_ba_type();
-	result<tref> out{term};
-	(void)((ba_descriptor<BAs, node_t>::owns_type(ba_type)
-		? (out = ba_descriptor<BAs, node_t>::simplify_term(term), true)
-		: false) || ...);
-	return out;
+	auto out = pack_owner_apply<node_t>(ba_type, [&]<typename BA>()
+		-> std::optional<result<tref>> {
+			return ba_descriptor<BA, node_t>::simplify_term(term);
+		});
+	if (!out) return result<tref>{term};
+	return std::move(*out);
 }
 
 // Constant parsing: the owning BA's descriptor parses its own constants.

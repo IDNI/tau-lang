@@ -2,6 +2,8 @@
 
 #include <sstream>
 
+#include <algorithm>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
@@ -384,6 +386,37 @@ TEST_SUITE("Tau API - tref - substitution") {
 		tref result = sub_r.value();
 		CHECK(tau_api::to_str(result) == "y+1");
 	}
+	// A stream's direction is part of its node: a term parsed alone must
+	// still match the stream inside a formula.
+	TEST_CASE_FIXTURE(api_fixture, "substitute a stream inside a formula") {
+		auto expr_r = tau_api::get_formula("o1[t] = 0");
+		auto o1_r = tau_api::get_term("o1[t]");
+		auto o2_r = tau_api::get_term("o2[t]");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(o1_r.has_value());
+		REQUIRE(o2_r.has_value());
+		auto sub_r = tau_api::substitute(expr_r.value(), o1_r.value(),
+			o2_r.value());
+		REQUIRE(sub_r.has_value());
+		CHECK(tau_api::to_str(sub_r.value()) == "o2[t] = 0");
+		std::map<tref, tref> that_with{ { o1_r.value(), o2_r.value() } };
+		auto map_r = tau_api::substitute(expr_r.value(), that_with);
+		REQUIRE(map_r.has_value());
+		CHECK(tau_api::to_str(map_r.value()) == "o2[t] = 0");
+	}
+	TEST_CASE_FIXTURE(api_fixture, "a pattern that does not occur is a warning") {
+		auto expr_r = tau_api::get_term("x + 1");
+		auto z_r = tau_api::get_term("z");
+		auto y_r = tau_api::get_term("y");
+		REQUIRE(expr_r.has_value());
+		REQUIRE(z_r.has_value());
+		REQUIRE(y_r.has_value());
+		auto sub_r = tau_api::substitute(expr_r.value(), z_r.value(),
+			y_r.value());
+		REQUIRE(sub_r.has_value());
+		CHECK(std::ranges::any_of(sub_r.report().nodes(),
+			[](const auto& n) { return idni::diagnostics::is_warning(n.tag); }));
+	}
 	TEST_CASE_FIXTURE(api_fixture, "substitute map") {
 		auto x_r = tau_api::get_term("x");
 		auto y_r = tau_api::get_term("y");
@@ -603,7 +636,8 @@ TEST_SUITE("Tau API - tref - procedures") {
 	TEST_CASE_FIXTURE(api_fixture, "realizable") {
 		// realizable/unrealizable require a plain formula (is_formula()
 		// gates on a wff node), not a full multi-clause spec.
-		auto fm_r = tau_api::get_formula("x = 0");
+		// a specification has no free variable: <:x> is a constant
+		auto fm_r = tau_api::get_formula("<:x> = 0");
 		REQUIRE(fm_r.has_value());
 		auto r = tau_api::realizable(fm_r.value());
 		REQUIRE(r.has_value());
@@ -667,7 +701,7 @@ TEST_SUITE("Tau API - tref - procedures") {
 		// formula has a satisfying trace. Battery covers a
 		// non-temporal formula, G, sometimes, F, and one U shape.
 		const char* formulas[] = {
-			"x = 0",
+			"<:x> = 0",
 			"always o1[t] = 0",
 			"sometimes o1[t] = 0",
 			"F (o1[t] = 1)",

@@ -409,6 +409,40 @@ TEST_SUITE("TauSpecGet") {
 		CHECK( !spec.get().has_value() ); // repeated call: no crash, still an error
 		CHECK( spec.errors().size() == n_errors );
 	}
+
+	// review c02-tree-io-15: as_written() is the tree of the last get(),
+	// and none when a part came from add(), which has no tree as written
+	TEST_CASE("as_written() is the tree of the last get()") {
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("o1[t] = i1[t].") );
+		REQUIRE( spec.get().has_value() );
+		CHECK( spec.as_written() != nullptr );
+		CHECK( !spec.parse(") = (") );
+		CHECK( !spec.get().has_value() );
+		CHECK( spec.as_written() == nullptr );
+	}
+	TEST_CASE("as_written() is none for a main given by add()") {
+		tref fm = get_nso_rr("o1[t] = i1[t].").value().main->get();
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("g(y) := y = 0.") );
+		REQUIRE( spec.add(fm) );
+		REQUIRE( spec.get().has_value() );
+		CHECK( spec.as_written() == nullptr );
+	}
+	TEST_CASE("as_written() is none for a type definition given by add()") {
+		tau_spec<node_t> helper;
+		REQUIRE( helper.parse("type Point = {a:sbf, b:sbf}. T.") );
+		REQUIRE( helper.get().has_value() );
+		REQUIRE( helper.as_written() != nullptr );
+		tref td = tau::get(helper.as_written()).find_top(
+			is<node_t, tau::type_def>);
+		REQUIRE( td != nullptr );
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("T.") );
+		REQUIRE( spec.add(td) );
+		REQUIRE( spec.get().has_value() );
+		CHECK( spec.as_written() == nullptr );
+	}
 }
 
 #ifdef TAU_TEST_MULTILINE_PARSING_BRUTE_FORCE

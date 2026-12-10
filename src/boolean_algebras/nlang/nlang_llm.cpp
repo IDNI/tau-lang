@@ -27,6 +27,45 @@ bool llm_effort_is_valid(std::string_view effort) {
 	return false;
 }
 
+namespace {
+
+// The scheme and the host of a URL, in lower case; both empty when it has
+// no `scheme://`. The host of `[::1]:8080` keeps its brackets.
+std::pair<std::string, std::string> scheme_and_host(std::string_view url) {
+	auto lower = [](std::string_view s) {
+		std::string r(s);
+		for (char& c : r)
+			if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+		return r;
+	};
+	const size_t sep = url.find("://");
+	if (sep == std::string_view::npos) return {};
+	std::string_view rest = url.substr(sep + 3);
+	rest = rest.substr(0, rest.find_first_of("/?#"));
+	if (size_t at = rest.rfind('@'); at != std::string_view::npos)
+		rest = rest.substr(at + 1);
+	if (rest.starts_with('['))
+		rest = rest.substr(0, rest.find(']') + 1);
+	else rest = rest.substr(0, rest.find(':'));
+	return { lower(url.substr(0, sep)), lower(rest) };
+}
+
+bool loopback_host(std::string_view host) {
+	return host == "localhost" || host == "[::1]"
+		|| (host.starts_with("127.")
+			&& host.find_first_not_of("0123456789.")
+				== std::string_view::npos);
+}
+
+} // namespace
+
+bool llm_endpoint_is_valid(std::string_view endpoint) {
+	if (endpoint.empty()) return true;
+	const auto [scheme, host] = scheme_and_host(endpoint);
+	if (host.empty()) return false;
+	return scheme == "https" || (scheme == "http" && loopback_host(host));
+}
+
 llm_options& nlang_llm_options() {
 	static llm_options opts;
 	return opts;
@@ -152,12 +191,18 @@ llm_config llm_config_from_env(const llm_options& opts) {
 	}
 	c.provider = *provider;
 	const bool anthropic = c.provider == llm_provider::anthropic;
-
-	c.api_key = !opts.api_key.empty() ? opts.api_key
-		: env_text(anthropic ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY");
-
-	if (c.endpoint.empty()) c.endpoint = anthropic
+	const char* own = anthropic
 		? llm_default_anthropic_endpoint : llm_default_openai_endpoint;
+
+	// The provider's key from the environment goes to its own host only.
+	const bool own_host = c.endpoint.empty()
+		|| scheme_and_host(c.endpoint) == scheme_and_host(own);
+	c.api_key = !opts.api_key.empty() ? opts.api_key
+		: own_host
+			? env_text(anthropic ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY")
+			: std::string();
+
+	if (c.endpoint.empty()) c.endpoint = own;
 
 	c.model = opts.model;
 	if (c.model.empty() && anthropic) c.model = llm_default_anthropic_model;
