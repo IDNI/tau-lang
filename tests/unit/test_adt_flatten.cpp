@@ -248,6 +248,30 @@ TEST_SUITE("adt flatten") {
 			"ex x:Point (x.a = 0 && ex x:Q x.c = 0).",
 			"ex x.a:bool, x.b:bool (x.a = 0 && ex x.c:bool x.c = 0).");
 	}
+	TEST_CASE("an inner binder of a scalar type hides an outer tuple") {
+		// The inner x is a one-bit variable, not the outer Point.
+		check_flat(PT "ex x:Point (x.a = 0 && ex x:bv[1] x = 1).",
+			"ex x.a:bool, x.b:bool (x.a = 0 && ex x:bv[1] x = 1).");
+	}
+	TEST_CASE("an inner binder without a type hides an outer tuple") {
+		check_flat(PT "ex x:Point (x.a = 0 && ex x x = 1).",
+			"ex x.a:bool, x.b:bool (x.a = 0 && ex x x = 1).");
+	}
+	TEST_CASE("a formal of a scalar type hides a free tuple") {
+		// The body's x is the one-bit formal, not the free Point x, so it
+		// is not a tuple used outside an equality.
+		CHECK(flat(PT "f(x:bv[1]) := x. x:Point = 0.").has_value());
+	}
+	TEST_CASE("a binder hides a variable of its name, not a stream") {
+		auto r = flat(PT "ex o1:bv[1] (o1 = 1 && o1[t]:Point = 0).");
+		REQUIRE(r.has_value());
+		std::string printed = tau::get(r.value()).to_str();
+		CHECK(printed.find("ex o1:bv[1]") != std::string::npos);
+		CHECK(printed.find("o1[t].a") != std::string::npos);
+	}
+	TEST_CASE("a tuple annotation inside a scalar binder of its name fails") {
+		CHECK(flat(PT "ex x:bv[1] (x = 1 && x:Point = 0).").has_error());
+	}
 	TEST_CASE("member access resolves through an outer scope") {
 		// y is typed only in the OUTER binder; the inner quantifier binds
 		// an unrelated z, and y.a in the inner body resolves through the

@@ -291,3 +291,61 @@ add_repl_test(adt-alias_on_constant_solve
 add_repl_test(adt-alias_on_constant_meets_its_target
 	"type byte = bv[8]. n {3}:byte = {3}:bv[8]"
 	": T")
+
+# A binder or a definition formal that is not a tuple hides a tuple variable
+# of its name: inside its scope, the name means the binder. Each case runs
+# once with the binder named x, like the tuple, and once named z. Renaming a
+# bound variable keeps the answer, so both must give the answer of the z
+# spelling.
+foreach(v x z)
+	# The outer x.a can be 0, and the inner two-bit variable can be 2.
+	add_repl_test(adt-scalar_binder_hides_tuple-sat_ex-${v}
+		"type P = {a:sbf}. sat ex x:P (x.a = 0 && (ex ${v}:bv[2] (${v} = {2}:bv[2])))"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# No one-bit value differs from both 0 and 1.
+	add_repl_test(adt-scalar_binder_hides_tuple-sat-${v}
+		"type P = {a:bv[2]}. sat x:P = 0 && (ex ${v}:bv[1] (${v} != 0 && ${v} != 1))"
+		"%1: F[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# Every one-bit value is 0 or 1.
+	add_repl_test(adt-scalar_binder_hides_tuple-valid-${v}
+		"type P = {a:bv[2]}. valid all x:P (x.a = 0 || (all ${v}:bv[1] (${v} = 0 || ${v} = 1)))"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	add_repl_test(adt-scalar_binder_hides_tuple-normalize-${v}
+		"type P = {a:bv[2]}. normalize x:P = 0 && (ex ${v}:bv[1] (${v} != 0 && ${v} != 1))"
+		"%1: F[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# The inner universal holds, so only x.a = 0 is left.
+	add_repl_test(adt-scalar_binder_hides_tuple-solve-${v}
+		"type P = {a:bv[2]}. solve x:P = 0 && (all ${v}:bv[1] (${v} = 0 || ${v} = 1))"
+		"solution: [{][\r\n]+[ \t]+x[.]a := [{] 0 [}]:bv\\[2\\][\r\n]+[}]"
+		NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o solution")
+	# o1 = 0 and a tuple with x.a = 0 meet every step.
+	add_repl_test(adt-scalar_binder_hides_tuple-realizable-${v}
+		"type P = {a:bv[2]}. realizable always (ex x:P (x.a = o1[t]:bv[2] && (all ${v}:bv[1] (${v} = 0 || ${v} = 1))))"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# Some x has x.a != 0, and the inner universal holds, so o1[0] = 1.
+	add_repl_test(adt-scalar_binder_hides_tuple-run-${v}
+		"type P = {a:bv[2]}. o1:tau := out console. run 1 step always (all x:P (x.a = 0 || (o1[t] = 1 <-> (all ${v}:bv[1] (${v} = 0 || ${v} = 1)))))"
+		"o1\\[0\\] := T"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[0\\] := F")
+	# An sbf other than 0 and 1 exists, so the inner universal fails.
+	add_repl_test(adt-scalar_binder_hides_tuple-sbf-${v}
+		"type P = {a:bv[1]}. valid ex x:P (x.a = 0 && (all ${v}:sbf (${v} = 0 || ${v} = 1)))"
+		"%1: F[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# The one-bit identity maps 1 to 1, and the free tuple can be 0.
+	add_repl_test(adt-scalar_binder_hides_tuple-formal-${v}
+		"type P = {a:bv[2]}. f(${v}:bv[1]) := ${v}. sat x:P = 0 && f({1}:bv[1]) = 1"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# A binder without a type hides the tuple too: the inner variable takes
+	# the two-bit type of {2}.
+	add_repl_test(adt-scalar_binder_hides_tuple-unannotated-${v}
+		"type P = {a:bv[2]}. sat x:P = 0 && (ex ${v} (${v} = {2}:bv[2]))"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+endforeach()
