@@ -72,6 +72,39 @@ add_repl_test(global_limits-time_reading_shared
 	"time limit reached.*%[0-9]+: T" NO_TRACE
 	FAIL_REGEX "node type|UNKNOWN" TIMEOUT 60)
 
+# The reading stops at the limit. The parser takes 8 s and more on a fast
+# core to read this conjunction of 320 disequalities. Read as the value of a
+# tau input in the first step of a run, whose limit bounds that reading, it
+# is answered within 3 s of a limit of 1 s: the start of tau, the position
+# the parser was reading and the time a loaded runner adds stay well under
+# it. Read as a line, the parser reports the error of the text it stopped
+# reading before the line is answered, which took up to 4.2 s in a Devel
+# build on a loaded machine. That line holds 640 disequalities, which take
+# four times as long to read and more, and is answered within 10 s.
+set(_longer "x1 != y1")
+foreach(_i RANGE 2 320)
+	string(APPEND _longer " && x${_i} != y${_i}")
+endforeach()
+set(_longest "${_longer}")
+foreach(_i RANGE 321 640)
+	string(APPEND _longest " && x${_i} != y${_i}")
+endforeach()
+if(NOT WIN32)
+	set(_timing "${CMAKE_CURRENT_SOURCE_DIR}/../check_limit_timing.sh")
+	add_raw_repl_test(global_limits-time_reading_stopped
+		"${_timing} 1 10 30 ${TAU_RUN} --time-limit 1 -e \"whatis (${_longest})\""
+		"limit timing: within the margins"
+		FAIL_REGEX "past a margin|no message|node type|%[0-9]+: "
+		TIMEOUT 120)
+	set(_value "${CMAKE_CURRENT_BINARY_DIR}/global_limits_long_tau_value.txt")
+	file(WRITE "${_value}" "${_longer}\n")
+	add_raw_repl_test(global_limits-time_reading_input_stopped
+		"${_timing} 1 3 30 ${TAU_RUN} --time-limit 1 -e \"i1 : tau := in file(\\\"${_value}\\\"). run 1 steps always o1[t]:tau = i1[t]:tau\""
+		"limit timing: within the margins"
+		FAIL_REGEX "past a margin|no message|o1\\[0\\]"
+		TIMEOUT 120)
+endif()
+
 # The session goes on: under the same limit the next command is answered, and
 # a limit reached twice is answered twice
 add_repl_test(global_limits-time_then_answered

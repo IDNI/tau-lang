@@ -277,6 +277,30 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( reading_share(0s, lengths, 0, 3) == 0s );
 	}
 
+	// The parser stops reading at the limit: it takes 8 s and more on a
+	// fast core to read this conjunction of 320 disequalities, and the call
+	// answers the limit of 1 s within 3 s of it, what a loaded machine adds
+	// to the position the parser was reading.
+	TEST_CASE("the time limit stops the reading of a long formula") {
+		using clock = std::chrono::steady_clock;
+		std::string fm = "x1 != y1";
+		for (size_t i = 2; i <= 320; ++i) fm += " && x"
+			+ std::to_string(i) + " != y" + std::to_string(i);
+		const size_t st = time_limit_param;
+		time_limit_param = 1;
+		const auto start = clock::now();
+		auto r = tau_api::sat(fm);
+		const auto took = clock::now() - start;
+		time_limit_param = st;
+		CHECK_FALSE( r.has_value() );
+		bool named = false;
+		for (const auto& n : r.report().nodes())
+			if (r.report().str(n.key).find("time limit reached")
+				!= std::string::npos) named = true;
+		CHECK( named );
+		CHECK( took < std::chrono::seconds(4) );
+	}
+
 	TEST_CASE("ltl algorithm: an unknown word is an error by name") {
 		const std::string saved = ltl_algorithm_param;
 		tau_api::set_ltl_algorithm("");
