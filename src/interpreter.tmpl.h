@@ -5195,10 +5195,11 @@ result<typename interpreter<node>::update_plan>
 		if (!update_valid) continue;
 		// Here, all pointwise revisions were successful
 		// We now add the remaining update parts left in upd_partition
+		const int_t aw_warm_up = always_lookback_of_clause<node>(clause);
 		for (auto& upd : upd_partition) {
 			tref clause_t = upd.first->get();
 			auto new_ubd_ctn_r = get_executable_spec(clause_t, time_point,
-				&chosen);
+				&chosen, aw_warm_up);
 			upd.first = tree<node>::geth(clause_t);
 			if (!new_ubd_ctn_r.has_value()) {
 				LOG_DEBUG << "New update part is not executable: the "
@@ -5597,9 +5598,12 @@ result<typename interpreter<node>::update_plan>
 			std::vector<htrefs> ubt;
 			std::vector<std::pair<htrefs, htref>> parts;
 			bool executable = true;
+			const int_t aw_warm_up =
+				always_lookback_of_clause<node>(clause);
 			for (auto& [part, rep] : partition) {
 				tref part_t = part->get();
-				auto ctn = get_executable_spec(part_t, time_point);
+				auto ctn = get_executable_spec(part_t, time_point,
+					nullptr, aw_warm_up);
 				if (!ctn.has_value()) {
 					failures.emplace_back(clause,
 						std::move(ctn).report());
