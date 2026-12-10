@@ -229,30 +229,23 @@ if(NOT WIN32)
 		FAIL_REGEX "Error|UNREALIZABLE|Aborted|core dumped" REQUIRES ltlsynt qlt)
 endif()
 
-# A qlt atom whose side joins two streams has no T3 encoding; over a dense
-# order o1 below o2 | o3 is always reachable, so the spec is realizable.
-# `a < b` holds when every point of a is below every point of b, so a join
-# on either side is the conjunction of the comparisons with its parts.
-add_repl_test(ltl_refinement-qlt_join_side_is_realizable
+# A join of qlt streams is a type error: qlt is no Boolean algebra. The old
+# reading (a join below or above a point is the conjunction of the
+# comparisons with its parts) is written as that conjunction.
+add_repl_test(ltl_refinement-qlt_join_side_is_refused
 	"realizable F(o1[t]:qlt < (o2[t]:qlt | o3[t]:qlt))"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE REQUIRES qlt)
+add_repl_test(ltl_refinement-qlt_two_bounds_is_realizable
+	"realizable F(o1[t]:qlt < o2[t]:qlt && o1[t]:qlt < o3[t]:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)
-add_repl_test(ltl_refinement-qlt_join_side_lteq_is_realizable
-	"realizable F(o1[t]:qlt <= (o2[t]:qlt | o3[t]:qlt))"
+add_repl_test(ltl_refinement-qlt_two_lower_bounds_lteq_is_realizable
+	"realizable F(o1[t]:qlt <= o2[t]:qlt && o1[t]:qlt <= o3[t]:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)
-add_repl_test(ltl_refinement-qlt_join_left_side_is_realizable
-	"realizable F((o1[t]:qlt | o2[t]:qlt) < o3[t]:qlt)"
-	": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)
-add_repl_test(ltl_refinement-qlt_join_below_its_part_is_unrealizable
-	"realizable F((o1[t]:qlt | o2[t]:qlt) < o1[t]:qlt)"
+add_repl_test(ltl_refinement-qlt_below_itself_is_unrealizable
+	"realizable F(o1[t]:qlt < o3[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < o1[t]:qlt)"
 	": F" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt qlt)
-add_repl_test(ltl_refinement-qlt_join_side_sat
-	"sat ex x ex y ex z x:qlt < y:qlt | z:qlt"
-	": T" FAIL_REGEX "UNKNOWN" REQUIRES qlt)
-add_repl_test(ltl_refinement-qlt_join_below_its_part_unsat
-	"sat ex x ex y (x:qlt | y:qlt) < x"
-	": F" FAIL_REGEX "UNKNOWN" REQUIRES qlt)
-add_repl_test(ltl_refinement-qlt_join_side_is_a_conjunction
-	"valid all x all y all z (x:qlt < (y:qlt | z:qlt)) <-> (x < y && x < z)"
+add_repl_test(ltl_refinement-qlt_two_bounds_sat
+	"sat ex x ex y ex z (x:qlt < y:qlt && x < z:qlt)"
 	": T" FAIL_REGEX "UNKNOWN" REQUIRES qlt)
 
 # `ltl-export-strategy dot` with an autfilt that fails prints the HOA text
@@ -291,4 +284,11 @@ if(NOT WIN32)
 		"TAU_STUB_LTLSYNT=lying_input TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
 		"violates always \\(!i1\\[t\\]:bv\\[1\\] = 1 \\|\\| o1"
 		FAIL_REGEX "Assertion|Aborted|core dumped|%[0-9]+[^\n]*: T" REQUIRES ltlsynt bv)
+	# the self-check runs under ltl-timeout: a run whose interpreter takes
+	# long to build leaves the verdict unchecked, with a warning, instead of
+	# running on long after the verdict was found
+	add_raw_repl_test(ltl_refinement-self_check_is_bounded_by_ltl_timeout
+		"${TAU_RUN} --ltl-timeout 3 -e \"realizable (always (o4[t]:sbf = o4[t-1] && o4[t-1] = o4[t-2] && o4[t-2] = o4[t-3])) && o1[0]:sbf = 1 && o1[2]:sbf = 0 && (always (o4[t-1] o1[t]' = 0 && o4[t-1]' o1[t] = 0 && o2[t]:sbf = o2[t-2]:sbf)) && (sometimes o3[t]:sbf = 1)\""
+		"%1: T"
+		FAIL_REGEX "Assertion|Aborted|core dumped" REQUIRES ltlsynt)
 endif()

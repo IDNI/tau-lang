@@ -1,0 +1,93 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// The overflow warnings of a realizability check (README, "Overflow
+// warnings") through the api: the string `realizable` and `unrealizable` add
+// them to their report, and `add_overflow_warnings` adds them to the report
+// of a check made otherwise.
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+
+#include <string>
+
+using tau_api = api<node_t>;
+
+#ifdef TAU_PACK_HAS_BA_BV
+namespace {
+
+constexpr const char* divisor_warning = "overflow: the divisor is 0";
+
+bool warns(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (rep.str(n.key).find(divisor_warning) != std::string::npos)
+			return true;
+	return false;
+}
+
+} // namespace
+
+TEST_SUITE("Tau API - overflow warnings") {
+
+	TEST_CASE("a division the inputs can make by 0 warns") {
+		const std::string spec
+			= "always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]";
+		auto r = tau_api::realizable(spec);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		CHECK( warns(r.report()) );
+		auto u = tau_api::unrealizable(spec);
+		REQUIRE( u.has_value() );
+		CHECK_FALSE( u.value() );
+		CHECK( warns(u.report()) );
+	}
+
+	TEST_CASE("a guarded division does not warn") {
+		auto r = tau_api::realizable("always ((i2[t]:bv[8] != {0}:bv[8] "
+			"&& o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]) "
+			"|| (i2[t]:bv[8] = {0}:bv[8] && o1[t]:bv[8] = {0}:bv[8]))");
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		CHECK_FALSE( warns(r.report()) );
+	}
+
+	// The guard stands inside the binder of the divisor.
+	TEST_CASE("a divisor a quantifier binds does not warn") {
+		auto r = tau_api::realizable("always (ex x x:bv[8] != {0}:bv[8] "
+			"&& o1[t]:bv[8] = i1[t]:bv[8] / x)");
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		CHECK_FALSE( warns(r.report()) );
+	}
+
+	TEST_CASE("the literal 0 as divisor warns, another literal does not") {
+		auto zero = tau_api::realizable(
+			"always o1[t]:bv[8] = i1[t]:bv[8] / {0}:bv[8]");
+		REQUIRE( zero.has_value() );
+		CHECK( warns(zero.report()) );
+		auto two = tau_api::realizable(
+			"always o1[t]:bv[8] = i1[t]:bv[8] / {2}:bv[8]");
+		REQUIRE( two.has_value() );
+		CHECK_FALSE( warns(two.report()) );
+	}
+
+	TEST_CASE("add_overflow_warnings adds them to a check of a tree") {
+		auto fm = tau_api::get_formula(
+			"always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]");
+		REQUIRE( fm.has_value() );
+		auto r = tau_api::realizable(fm.value());
+		REQUIRE( r.has_value() );
+		CHECK_FALSE( warns(r.report()) );
+		tau_api::add_overflow_warnings(fm.value(), r);
+		CHECK( r.has_value() );
+		CHECK( warns(r.report()) );
+	}
+
+	TEST_CASE("the option overflow-warnings turns them off") {
+		option_text_guard off("overflow-warnings", "off");
+		auto r = tau_api::realizable(
+			"always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]");
+		REQUIRE( r.has_value() );
+		CHECK_FALSE( warns(r.report()) );
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV

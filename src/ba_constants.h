@@ -103,6 +103,18 @@ struct ba_constants {
 	static result<constant> get(size_t constant_id);
 
 	/**
+	 * @brief True when a tree node may carry the pool id @p constant_id
+	 * under the type @p type_id: the id's own type, or a type its
+	 * constant fits (ba_constant_fits_type). An id outside the pool has
+	 * no constant to compare and fits.
+	 *
+	 * The tree asks this for every constant node it makes, so that no
+	 * node gives a constant a type that does not hold it (a qint
+	 * interval's id under qlt would print as a qlt set).
+	 */
+	static bool fits(size_t constant_id, size_t type_id);
+
+	/**
 	 * @brief Parse a constant from its source representation.
 	 *
 	 * Calls the BA parser for @p type_tree to convert @p constant_source into a

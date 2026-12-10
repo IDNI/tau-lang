@@ -335,16 +335,16 @@ add_repl_test(run_cmd-ltl_aba_execution-g6_05_w_5steps_variant
 #   run is strategy_exec-exec_sbf_01) ──────────────────────────────────────
 add_repl_test(run_cmd-ltl_aba_execution-g7_02_sbf_g_xorz_5steps
 	"o1:sbf := out console. run 5 steps G (o1[t]:sbf = {X | Z}:sbf)."
-	"o1\\[0\\] := X \\| X' Z[\r\n].*o1\\[1\\] := X \\| X' Z[\r\n].*o1\\[2\\] := X \\| X' Z[\r\n].*o1\\[3\\] := X \\| X' Z[\r\n].*o1\\[4\\] := X \\| X' Z[\r\n]")
+	"o1\\[0\\] := X \\| Z[\r\n].*o1\\[1\\] := X \\| Z[\r\n].*o1\\[2\\] := X \\| Z[\r\n].*o1\\[3\\] := X \\| Z[\r\n].*o1\\[4\\] := X \\| Z[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_03_sbf_g_compound_6steps
 	"o1:sbf := out console. run 6 steps G (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[0\\] := X \\| X' Y Z[\r\n].*o1\\[1\\] := X \\| X' Y Z[\r\n].*o1\\[2\\] := X \\| X' Y Z[\r\n].*o1\\[3\\] := X \\| X' Y Z[\r\n].*o1\\[4\\] := X \\| X' Y Z[\r\n].*o1\\[5\\] := X \\| X' Y Z[\r\n]")
+	"o1\\[0\\] := X \\| Y Z[\r\n].*o1\\[1\\] := X \\| Y Z[\r\n].*o1\\[2\\] := X \\| Y Z[\r\n].*o1\\[3\\] := X \\| Y Z[\r\n].*o1\\[4\\] := X \\| Y Z[\r\n].*o1\\[5\\] := X \\| Y Z[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_04_sbf_g_xandy_7steps
 	"o1:sbf := out console. run 7 steps G (o1[t]:sbf = {X & Y}:sbf)."
 	"o1\\[0\\] := X Y[\r\n].*o1\\[1\\] := X Y[\r\n].*o1\\[2\\] := X Y[\r\n].*o1\\[3\\] := X Y[\r\n].*o1\\[4\\] := X Y[\r\n].*o1\\[5\\] := X Y[\r\n].*o1\\[6\\] := X Y[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_05_sbf_g_compound_4steps
 	"o1:sbf := out console. run 4 steps G (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[0\\] := X \\| X' Y Z[\r\n].*o1\\[1\\] := X \\| X' Y Z[\r\n].*o1\\[2\\] := X \\| X' Y Z[\r\n].*o1\\[3\\] := X \\| X' Y Z[\r\n]")
+	"o1\\[0\\] := X \\| Y Z[\r\n].*o1\\[1\\] := X \\| Y Z[\r\n].*o1\\[2\\] := X \\| Y Z[\r\n].*o1\\[3\\] := X \\| Y Z[\r\n]")
 
 # ── Group 8: sbf G input mirroring (input value not asserted -> reuse ${SBFONES}) ──
 add_repl_test(run_cmd-ltl_aba_execution-g8_01_sbf_mirror_3steps
@@ -386,10 +386,10 @@ add_repl_test(run_cmd-ltl_aba_execution-g10_01_sbf_f_xandy_4steps
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_02_sbf_f_compound_5steps
 	"o1:sbf := out console. run 5 steps F (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[[0-9]+\\] := X \\| X' Y Z[\r\n]" REQUIRES ltlsynt)
+	"o1\\[[0-9]+\\] := X \\| Y Z[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_03_sbf_u_4steps
 	"o1:sbf := out console. run 4 steps (o1[t]:sbf = {X & Y}:sbf) until (o1[t]:sbf = {X | Z}:sbf)."
-	"o1\\[[0-9]+\\] := X \\| X' Z[\r\n]" REQUIRES ltlsynt)
+	"o1\\[[0-9]+\\] := X \\| Z[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_04_sbf_w_5steps
 	"o1:sbf := out console. run 5 steps (o1[t]:sbf = {X | (Y & Z)}:sbf) weak_until (o1[t]:sbf = {X & Y}:sbf)."
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
@@ -634,7 +634,7 @@ add_raw_repl_test(run_cmd-issue107_bv_command_controller
 # An incomplete sbf value ("x |") keeps the prompt open (the sbf-parser
 # unexpected-end check in awaiting_more_input); the next line completes it.
 add_multiline_repl_test(run_cmd-sbf_multiline_value
-	"o1\\[0\\] := x \\| x' y"
+	"o1\\[0\\] := x \\| y[\r\n]"
 	NO_FAIL_REGEX STDIN "run always o1[t]:sbf = i1[t]\\nx |\\ny\\nq\\nq\\n")
 
 # ── MIRROR: F and sometimes are one operator, so both spellings mirror ───────
@@ -678,15 +678,16 @@ add_repl_test(run_cmd-warm_up_tautology_sometimes
 add_repl_test(run_cmd-two_outputs_share_an_input_value
 	"i1:tau := in file(\\\"${TF}/tau-xyz_disjunction-length_1.in\\\"). o1:tau := out console. o2:tau := out console. run 1 steps (always (i1[t] = o2[t])) && (sometimes (i1[t] = o1[t]))."
 	"o1\\[0\\] := .*<:x>.*o2\\[0\\] := .*<:x>" REQUIRES ltlsynt hostfs)
-# The values of this run grow with every step; past maxconstantsize the solver
-# gives up with a message instead of overflowing the stack.
+# The values of this run grow with every step; past the option
+# `max-constant-size` the solver gives up with a message instead of overflowing the stack.
 add_repl_test(run_cmd-value_past_constant_size_budget
 	"i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
 	"o1\\[6\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
 # Over inputs pinned to 0 the values of the same run stay small DNFs: each
 # complement and conjunction drops its repeated and absorbed disjuncts. Which
 # values the solver picks depends on the platform, so the budget is set
-# explicitly above the default; the case above checks the default one.
+# explicitly above the default; the case above runs with a budget of 256
+# (test_repl-run_cmd-tau_values.cmake).
 add_repl_test(run_cmd-values_stay_within_constant_size_budget
 	"set max-constant-size 4096. i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
 	"o1\\[9\\] := " FAIL_REGEX "Error|passed the constant size budget" REQUIRES hostfs)
@@ -716,16 +717,16 @@ add_repl_test(run_cmd-fixed_positions_quiet
 # over the variables s, t, e, p; a bare `run 1 steps` continues the run.
 add_multiline_repl_test(run_cmd-one_step_count
 	"o1\\[0\\] := 5.*o1\\[1\\] := 7"
-	FAIL_REGEX "must be quantified|no run to continue"
+	FAIL_REGEX "free variable|no run to continue"
 	STDIN "run 1 steps G o1[t]:bv[8] = i1[t]:bv[8]\\n5\\nrun 1 steps\\n7\\nq\\n")
 add_multiline_repl_test(run_cmd-one_step_count_singular
 	"o1\\[0\\] := 5"
-	FAIL_REGEX "must be quantified"
+	FAIL_REGEX "free variable"
 	STDIN "run 1 step G o1[t]:bv[8] = i1[t]:bv[8]\\n5\\nq\\n")
 # A free variable is refused with its reason as a message, not a metric.
 add_repl_test(run_cmd-free_variable_reason_is_a_message
 	"run o1[t]:bv[8] = x:bv[8]"
-	"cannot appear free \\(value=x"
+	"x is a free variable\\. A specification cannot have one: write <:x>"
 	FAIL_REGEX "free: +0" REQUIRES bv)
 
 # `run 0 steps` runs no step, and a bare `run` then starts the session
