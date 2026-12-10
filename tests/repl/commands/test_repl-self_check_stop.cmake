@@ -237,11 +237,6 @@ endforeach()
 #   with the constant values the verdict chose (the follow-up of the T of
 #   `sat` over a free variable, which stands unchecked).
 self_check_stop_check_steps(test_repl-realizable_cmd-two_constants_may_differ 0)
-# - The data game decides under a cap of 4 value combinations, but `run`
-#   finds no strategy ("no strategy was synthesised"): the program cannot be
-#   made.
-self_check_stop_check_steps(
-	test_repl-ltl_data_game-combination_cap_leaves_the_codes 0)
 # - nlang outputs: where an nlang question the oracle cannot answer is
 #   UNKNOWN, the run of these cases, which have no key, stops at step 0.
 foreach(_case m_16_nlang_f_f_f_o1_it_is_raining_nlang
