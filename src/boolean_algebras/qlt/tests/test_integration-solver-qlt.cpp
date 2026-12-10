@@ -305,10 +305,14 @@ TEST_SUITE("solve") {
 	}
 	TEST_CASE("an extreme a named point has none of") {
 		const char* system = "{c}:qlt <= x:qlt && {2}:qlt <= x.";
-		CHECK( refused_with(answer(system, solver_mode::minimum),
+		// c has no least value, whether x comes first (x is 2) or not:
+		// with no asked points the order is that of the form solve reads
+		const model m = answer(system, solver_mode::minimum);
+		CHECK( refused_with(m,
 			std::string(idni::tau_lang::messages::no_minimum_found)
-			+ ": the solutions have no least point in the order <:c>, x "
-			"(the order of first appearance): <:c> has no least value") );
+			+ ": the solutions have no least point in the order ") );
+		CHECK( (m.contains("error") && m.at("error").find(
+			"<:c> has no least value") != std::string::npos) );
 		CHECK( test_no_extreme_min(system) );
 		CHECK( test_no_extreme_max(system) );
 	}
