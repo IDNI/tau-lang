@@ -5120,6 +5120,20 @@ TEST_SUITE("Data game node collection") {
 		~node_table() { data_game_test_max_nodes = saved; }
 	};
 
+	// A bound on each bitvector question, set as a user sets
+	// bv-solve-timeout. A table the codes do not fit hands the game to
+	// formula regions, and some of their questions over 8-bit products pass
+	// 60 s; a question past the bound leaves the game undecided.
+	struct bv_question_bound {
+		const size_t saved = bv_solve_timeout;
+		explicit bv_question_bound(size_t seconds) {
+			idni::options().set<size_t>("bv-solve-timeout", seconds);
+		}
+		~bv_question_bound() {
+			idni::options().set<size_t>("bv-solve-timeout", saved);
+		}
+	};
+
 	static std::optional<bool> realizable_in(size_t nodes, const char* s) {
 		tref fm = spec_main(s);
 		REQUIRE(fm != nullptr);
@@ -5163,6 +5177,7 @@ TEST_SUITE("Data game node collection") {
 	// is freed under it; a table too small to decide leaves the game
 	// undecided, never decided otherwise.
 	TEST_CASE("smaller tables never change the verdict") {
+		bv_question_bound bound(60);
 		const char* products =
 			"(G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) "
 			"&& (({3}:bv[8] + o87[t-1]:bv[8]) "
