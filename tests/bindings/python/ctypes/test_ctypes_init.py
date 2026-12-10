@@ -34,14 +34,14 @@ def test_bv_spec():
 		== tau.Verdict.REALIZABLE, tau.last_error()
 
 def test_environment_is_read():
-	r = child("print(tau.get_limit('max_fixpoint_steps'))",
-		TAU_MAX_FIXPOINT_STEPS="77")
+	r = child("print(tau.get_limit('time_limit'))",
+		TAU_TIME_LIMIT="77")
 	assert r.stdout.strip() == "77", r
 
 def test_a_bad_variable_is_an_error():
 	r = child("v = tau.decide('always o1[t] = i1[t].')\n"
 		"print(v == tau.Verdict.INTERNAL_ERR)\n"
-		"print(tau.last_error())", TAU_MAX_FIXPOINT_STEPS="many")
+		"print(tau.last_error())", TAU_TIME_LIMIT="many")
 	assert r.stdout.startswith("True\n"), r
 	assert "init" in r.stdout, r
 

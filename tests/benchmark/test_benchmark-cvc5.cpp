@@ -12,9 +12,10 @@ using namespace cvc5;
 
 // cvc5 >= 1.2 deprecated the Solver-based term factory (Solver::mkTerm and
 // friends) in favour of TermManager, and deprecated the default Solver ctor.
-// Follow the production idiom (src/tau.h's `cvc5_term_manager` +
-// `cvc5::Solver solver(cvc5_term_manager)`, mirrored in tests/unit/test_cvc5.cpp):
-// one term manager, every mk* call through it.
+// Follow the production idiom (src/backends/cvc5/cvc5.h's `cvc5_term_manager` +
+// `cvc5::Solver solver(cvc5_term_manager)`, mirrored in
+// src/backends/cvc5/tests/test_cvc5.cpp): one term manager, every mk* call
+// through it.
 static TermManager bench_term_manager;
 
 TEST_SUITE("sample cvc5 programs") {
