@@ -76,19 +76,26 @@ struct synth_game {
 	std::vector<int> state_priority;
 	/// Edge priorities: edge_priority[q][j] = priority of j-th trans from q
 	std::vector<std::vector<int>> edge_priority;
-	/// The acceptance is one of all, Buchi, co-Buchi or parity.
+	/// The acceptance is a parity condition: all, Buchi, co-Buchi or
+	/// parity by name, or another one that is a parity condition for some
+	/// order of its colours (parity_priorities).
 	bool acc_known = false;
 	/// A run that sees no colour infinitely often is accepted.
 	bool acc_accepts_uncolored = false;
-	/// Some state or edge carries more than one colour; the priorities
-	/// above read the first one only.
+	/// Some state or edge carries more than one colour, and no order of
+	/// the colours makes the condition a parity one, or the mark has a
+	/// colour the condition does not: the priorities above read the first
+	/// colour only.
 	bool multi_colored = false;
 };
 
 /// @brief Whether an acceptance condition (`Inf(n)`, `Fin(n)`, `t`, `f`,
-/// `!`, `&`, `|`, parentheses) holds for a run that sees no colour
-/// infinitely often; nullopt when the text does not parse.
-inline std::optional<bool> acceptance_without_colors(const std::string& cond) {
+/// `!`, `&`, `|`, parentheses) holds for a run that sees exactly the colours
+/// of the bits of @p inf infinitely often; nullopt when the text does not
+/// parse, or names a colour past 63 or the complement of a colour set.
+inline std::optional<bool> acceptance_holds(const std::string& cond,
+	uint64_t inf)
+{
 	size_t i = 0;
 	bool failed = false;
 	auto ws = [&] { while (i < cond.size() && std::isspace((unsigned char)cond[i])) ++i; };
@@ -109,10 +116,20 @@ inline std::optional<bool> acceptance_without_colors(const std::string& cond) {
 		for (const char* kw : { "Inf", "Fin" })
 			if (cond.compare(i, 3, kw) == 0) {
 				i += 3;
-				size_t close = cond.find(')', i);
-				if (close == std::string::npos) { failed = true; return false; }
-				i = close + 1;
-				return kw[0] == 'F';
+				ws();
+				if (i >= cond.size() || cond[i] != '(') break;
+				++i;
+				ws();
+				size_t c = 0, digits = 0;
+				for (; i < cond.size() && std::isdigit((unsigned char)cond[i])
+					&& c < 64; ++i, ++digits)
+						c = c * 10 + static_cast<size_t>(cond[i] - '0');
+				ws();
+				if (!digits || c > 63 || i >= cond.size() || cond[i] != ')')
+					break;
+				++i;
+				const bool seen = (inf >> c) & 1;
+				return kw[0] == 'F' ? !seen : seen;
 			}
 		failed = true;
 		return false;
@@ -133,6 +150,61 @@ inline std::optional<bool> acceptance_without_colors(const std::string& cond) {
 	ws();
 	if (failed || i != cond.size()) return std::nullopt;
 	return v;
+}
+
+/// @brief Whether an acceptance condition holds for a run that sees no
+/// colour infinitely often; nullopt when the text does not parse.
+inline std::optional<bool> acceptance_without_colors(const std::string& cond) {
+	return acceptance_holds(cond, 0);
+}
+
+/// @brief Priorities, in the solver's max-odd convention, under which the
+/// acceptance condition @p cond over @p n colours is a parity condition: a
+/// run that sees some colour infinitely often is accepted exactly when the
+/// greatest priority among those colours is odd. Rabin 1 and Streett 1, as
+/// well as all, Buchi, co-Buchi and every flavour of parity, are such
+/// conditions; generalized Buchi is not. nullopt when no order of the
+/// colours makes the condition one, when it does not parse, and past 12
+/// colours, since the search reads the condition on every set of colours.
+inline std::optional<std::vector<int>> parity_priorities(
+	const std::string& cond, int n)
+{
+	if (n < 0 || n > 12) return std::nullopt;
+	const size_t sets = size_t{1} << n;
+	std::vector<char> holds(sets);
+	for (size_t s = 0; s < sets; ++s) {
+		auto v = acceptance_holds(cond, s);
+		if (!v) return std::nullopt;
+		holds[s] = *v;
+	}
+	// From the top down: the next colour is one that decides every set of
+	// the colours left that holds it.
+	std::vector<int> order;
+	for (size_t left = sets - 1; left; ) {
+		int top = -1;
+		for (int c = 0; c < n && top < 0; ++c) {
+			const size_t bit = size_t{1} << c;
+			if (!(left & bit)) continue;
+			bool decides = true;
+			for (size_t s = left; decides; s = (s - 1) & left) {
+				if ((s & bit) && holds[s] != holds[bit]) decides = false;
+				if (!s) break;
+			}
+			if (decides) top = c;
+		}
+		if (top < 0) return std::nullopt;
+		order.push_back(top);
+		left &= ~(size_t{1} << top);
+	}
+	// From the bottom up: a priority grows where the acceptance changes.
+	std::vector<int> prio(static_cast<size_t>(n), 0);
+	int p = -1;
+	for (auto it = order.rbegin(); it != order.rend(); ++it) {
+		const int odd = holds[size_t{1} << *it] ? 1 : 0;
+		p = p < 0 ? odd : (p % 2 == odd ? p : p + 1);
+		prio[static_cast<size_t>(*it)] = p;
+	}
+	return prio;
 }
 
 // ── HOA synthesis game parser ─────────────────────────────────────────────
@@ -227,8 +299,9 @@ inline result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
 				g.player[q] = (*players)[q] != 0;
 		} else if (l.eat("acc-name:")) {
 			// by the exact name: generalized-Buchi and generalized-co-Buchi
-			// contain the plain names, and any other condition (Streett,
-			// Rabin, ...) is left unknown, so the game is refused
+			// contain the plain names; any other condition (Streett,
+			// Rabin, ...) is read by its meaning below, after the
+			// priorities by name
 			auto ws = words(l);
 			if (ws.empty()) return malformed(ln);
 			if (ws[0] == "all") is_all = true;
@@ -263,11 +336,18 @@ inline result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
 		if (acc->front() > INT_MAX) { too_wide = true; return -1; }
 		return static_cast<int>(acc->front());
 	};
+	// every colour of each mark, for a condition read by its meaning below
+	std::vector<std::vector<long>> state_marks(g.num_states);
+	std::vector<std::vector<std::vector<long>>> edge_marks(g.num_states);
 	for (auto& st : scanned.states) {
 		if (int c = colour(st.acc); c >= 0) g.state_color[st.n] = c;
-		for (auto& ed : st.edges)
+		if (hoa_scan::marked(st.acc)) state_marks[st.n] = *st.acc;
+		for (auto& ed : st.edges) {
+			edge_marks[st.n].push_back(hoa_scan::marked(ed.acc)
+				? *ed.acc : std::vector<long>{});
 			g.trans[st.n].emplace_back(std::move(ed.guard), ed.dst,
 				colour(ed.acc));
+		}
 	}
 	if (too_wide)
 		return r.with_error(code::parse_error, "the synthesis game HOA "
@@ -283,7 +363,7 @@ inline result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
 	//     priority that DOMINATES the uncolored (odd) one.  Mapping it to
 	//     0 instead would let any run that also revisits an uncolored
 	//     state have max recurring priority 1 (odd) and be scored sys-win.
-	//   parity/Streett: color → priority directly
+	//   parity: color → priority directly
 	// LG-3: normalize any parity flavor to the solver's max-odd
 	// convention. min flavors reflect (c' = k-1-c, so the min color
 	// becomes the max priority); a flavor whose winning parity lands on
@@ -349,6 +429,48 @@ inline result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
 			}
 		}
 	}
+	// A condition by another name (Rabin 1, Streett 1, ...) or marks of
+	// several colours: when the condition is a parity condition for some
+	// order of its colours, a colour takes its priority in that order, and
+	// a mark the colour of it with the greatest priority, which decides
+	// whenever the mark is seen.
+	if (!g.acc_known || g.multi_colored) {
+		const auto empty = acceptance_without_colors(acc_cond);
+		const auto prio = parity_priorities(acc_cond, g.n_colors);
+		auto named = [&](const std::vector<long>& mark) {
+			return std::ranges::all_of(mark, [&](long c) {
+				return c >= 0 && c < g.n_colors; });
+		};
+		bool read = empty && prio && std::ranges::all_of(state_marks, named);
+		for (const auto& marks : edge_marks)
+			read = read && std::ranges::all_of(marks, named);
+		// the colour of `mark` with the greatest priority, -1 for none
+		auto decider = [&](const std::vector<long>& mark) {
+			int color = -1;
+			for (long c : mark)
+				if (color < 0 || (*prio)[static_cast<size_t>(c)]
+					> (*prio)[static_cast<size_t>(color)])
+						color = static_cast<int>(c);
+			return color;
+		};
+		if (read) {
+			for (size_t q = 0; q < n_states; ++q) {
+				const int c = decider(state_marks[q]);
+				g.state_color[q] = c;
+				g.state_priority[q] = c >= 0
+					? (*prio)[static_cast<size_t>(c)] : 0;
+				for (size_t j = 0; j < g.trans[q].size(); ++j) {
+					const int ec = decider(edge_marks[q][j]);
+					std::get<2>(g.trans[q][j]) = ec;
+					g.edge_priority[q][j] = ec >= 0
+						? (*prio)[static_cast<size_t>(ec)] : -1;
+				}
+			}
+			g.acc_known = true;
+			g.acc_accepts_uncolored = *empty;
+			g.multi_colored = false;
+		}
+	}
 	return r.with_value(std::move(g));
 }
 
@@ -373,7 +495,7 @@ inline result<synth_game> parse_synth_game_hoa(const std::string& hoa_text) {
  * @param outs Output proposition names.
  * @param algo ltlsynt's `--algo=` value; empty asks for a parity game
  * (`acd`, then `ps`, then `ds`; ltlsynt_game_algorithms), since the default
- * construction may give a Streett one.
+ * construction may give a condition that is no parity condition.
  * @return The parsed synthesis game, or an error result.
  */
 result<synth_game> call_ltlsynt_game(
@@ -582,8 +704,8 @@ inline result<product_game> build_product_game(
 			return ap < static_cast<size_t>(n_aps) && ((a >> ap) & 1);
 		});
 	};
-	// Colours of a condition other than all, Buchi, co-Buchi or parity
-	// (Streett, generalized Buchi, ...) are not priorities.
+	// Colours of a condition that is no parity condition (generalized
+	// Buchi, ...) are not priorities.
 	if (G.multi_colored || (!G.acc_known && G.n_colors > 0))
 		return r.with_value(product_game{});
 	// A parsed game's colours sit two above the priority of a run that

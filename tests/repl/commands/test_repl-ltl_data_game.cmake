@@ -200,16 +200,33 @@ add_repl_test(ltl_data_game-complementary_atoms_meet_the_goal
 
 # A game the data game cannot read leaves it undecided, and the abstraction
 # decides: an acceptance that is no parity condition, a state with two
-# colours, a start state the system owns, an environment label over an
-# output, a label over a prop outside the AP table, and one that does not
-# parse (tests/repl/stubs/odd_ltlsynt).
+# colours of which the condition has one, a start state the system owns, an
+# environment label over an output, a label over a prop outside the AP
+# table, and one that does not parse (tests/repl/stubs/odd_ltlsynt).
 if(NOT WIN32)
-	foreach(_game streett multi env_start foreign ap_index bad_label)
+	foreach(_game no_parity multi env_start foreign ap_index bad_label)
 		add_raw_repl_test(ltl_data_game-unreadable_game_${_game}
 			"TAU_STUB_LTLSYNT=${_game} TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
 			"\\[ltl_aba\\] REALIZABLE\n.*: T"
 			FAIL_REGEX "REALIZABLE \\(data game\\)|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	endforeach()
+	# A construction that gives no game leaves the data game to the next
+	# one, and its error stays as a warning: acd fails here, and the game
+	# of sd decides. In the second case sd names the parity condition of
+	# G F p0 Streett 1.
+	add_raw_repl_test(ltl_data_game-failed_construction_asks_the_next
+		"TAU_STUB_LTLSYNT=acd_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+		"REALIZABLE \\(data game\\)\n.*produced no game.*: T"
+		FAIL_REGEX "UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
+	add_raw_repl_test(ltl_data_game-failed_construction_streett_game_decides
+		"TAU_STUB_LTLSYNT=acd_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:bv[2] > i1[t]:bv[2]))\""
+		"UNREALIZABLE \\(data game\\)\n.*produced no game.*: F"
+		FAIL_REGEX "UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
+	# When no construction gives a game, the error of each is told.
+	add_raw_repl_test(ltl_data_game-every_failed_construction_is_told
+		"TAU_STUB_LTLSYNT=game_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
+		"\\[ltl_aba\\] REALIZABLE\n.*produced no game.*produced no game.*: T"
+		FAIL_REGEX "REALIZABLE \\(data game\\)|UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
 endif()
 
 # An output that keeps moving towards a bound takes the simplest rational of
