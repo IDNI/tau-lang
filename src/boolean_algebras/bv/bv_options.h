@@ -85,7 +85,7 @@ inline const option_set bv_option_set{ {
 		"cap in seconds each bitvector question cvc5 may not decide "
 		"quickly (a product, quotient or remainder of two unknown values), "
 		"run in a separate process; past it the answer is unknown "
-		"(0 = unbounded, in the process)" },
+		"(0 = unbounded, in the process; the default)" },
 	{ "bv-widening", "bv", bool{ bv_widening },
 		"exact (widened) bitvector arithmetic instead of modular "
 		"wraparound" },

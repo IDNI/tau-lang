@@ -117,10 +117,10 @@ inline size_t bv_bitblast_max_width = 16;
 /// quotient or remainder of two unknown values; `bv_needs_bound`) of
 /// `bv_formula_sat_status` or `solve_bv`: the query runs in a child process killed at the
 /// bound (bounded_call.h), and a query killed there has no answer, which
-/// makes the command asking it UNKNOWN. Default 60; 0 runs every query in the
-/// process, unbounded. The option `bv-solve-timeout`, whose setter clears
+/// makes the command asking it UNKNOWN. Default 0: no limit, every query runs
+/// in the process; a user-set value bounds it. The option `bv-solve-timeout`, whose setter clears
 /// the caches of decided verdicts when the value changes.
-inline size_t bv_solve_timeout = 60;
+inline size_t bv_solve_timeout = 0;
 
 /**
  * @brief Configure a solver for a quantifier-free decision-only query.
