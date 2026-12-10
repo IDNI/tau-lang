@@ -2298,7 +2298,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 
 	// We gather info about types and scopes while entering nodes
-	auto on_enter = [&](tref n, tref parent) {
+	auto enter_node = [&](tref n, tref parent) {
 		DBG(assert(n != nullptr);)
 
 		// Stop traversal on error
@@ -2712,7 +2712,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 
 	// We update types (changing nodes while leaving them) while closing scopes
-	auto on_leave = [&] (tref n, tref parent) {
+	auto leave_node = [&] (tref n, tref parent) {
 		// We use transformed map to update children if they were any changes
 		// and add the current node if resulted changed.
 		DBG(assert(n != nullptr);)
@@ -3129,6 +3129,29 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (error) report(error.value());
 
 		return;
+	};
+
+	// Each node is rebuilt from the replacements of its own children only.
+	// One subtree can stand in two scopes with two types, as the two x = 0
+	// in ex x:tau (x = 0 && (all x:sbf (x = 0))) do. With one map for the
+	// whole walk, the replacement of the inner one, recorded last, also
+	// replaced the outer one. So each node being visited gets its own map:
+	// leave_node sees the map of the node it leaves as transformed, and the
+	// node's own replacement then goes to its parent's map. A node whose
+	// children enter_node skips gets no leave_node, so it needs no map.
+	// After the walk, transformed is the map of the root.
+	std::vector<subtree_map<node, tref>> child_maps(1);
+	auto on_enter = [&](tref n, tref parent) {
+		if (!enter_node(n, parent)) return false;
+		child_maps.emplace_back();
+		return true;
+	};
+	auto on_leave = [&](tref n, tref parent) {
+		transformed = std::move(child_maps.back());
+		child_maps.pop_back();
+		leave_node(n, parent);
+		if (auto it = transformed.find(n); it != transformed.end())
+			child_maps.back().insert_or_assign(n, it->second);
 	};
 
 	// We visit the tree and return the transformed root if no error happened.
