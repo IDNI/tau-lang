@@ -22,6 +22,10 @@ fi
 script_name="${script_name%.sh}"
 script_path=""
 
+if [[ $script_name == docker ]]; then
+	error "the docker images build with the compilers of their presets; run ./dev docker"
+fi
+
 if [[ -f "scripts/${script_name}.sh" ]]; then
 	script_path="scripts/${script_name}.sh"
 else
@@ -32,11 +36,7 @@ echo "Running: $script_path with clang compiler"
 
 shift
 
-if [[ $script_name == "docker" ]]; then
-	exec "$script_path" "clang" "$@"
-else
-	exec "$script_path" "$@" \
-		-DCMAKE_CXX_COMPILER="$(which clang++)" \
-		-DCMAKE_C_COMPILER="$(which clang)" \
-		-DCMAKE_CXX_SCAN_FOR_MODULES=0
-fi
+exec "$script_path" "$@" \
+	-DCMAKE_CXX_COMPILER="$(which clang++)" \
+	-DCMAKE_C_COMPILER="$(which clang)" \
+	-DCMAKE_CXX_SCAN_FOR_MODULES=0
