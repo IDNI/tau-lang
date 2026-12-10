@@ -208,9 +208,10 @@ bool take_bdd_node_table_exhausted() {
 	return true;
 }
 
-/// Set when the caches could not be emptied after a command a limit
-/// stopped (no memory left to list the live nodes): the next command
-/// empties them before it starts.
+/// Set when the caches were not emptied after a command a limit stopped:
+/// the REPL leaves them to the next line, so that its answer and its end
+/// come at once, and a clear that found no memory to list the live nodes
+/// leaves them too. The next command empties them before it starts.
 inline bool caches_left_after_limit = false;
 
 /**
@@ -312,6 +313,8 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 	if (limited) limits_here.emplace();
 	// whether this call opened the command, so that it is its boundary
 	const bool opened = limited && limits().depth == 1;
+	// whether the boundary of the command empties the caches after a limit
+	const bool boundary_clears = !opened && limits().boundary_clears;
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
 	budget_scope<node> scope;
@@ -352,9 +355,10 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 	if (opened) limits_here.reset();
 	if (depth == 0) append_pending_report(r);
 	// A limit reached: what the interrupted work computed may sit in any
-	// cache, and nothing it left half done is an answer.
+	// cache, and nothing it left half done is an answer. The caches are
+	// emptied once, here unless the boundary of the command does it.
 	if ((depth == 0 || opened) && k != limit_kind::none) {
-		clear_after_limit<node>();
+		if (!boundary_clears) clear_after_limit<node>();
 		return limit_result<R>(k);
 	}
 	// A query that passed its time budget left an answer missing, and what
@@ -391,6 +395,8 @@ std::invoke_result_t<F> limited_step(F&& f) {
 	using R = std::invoke_result_t<F>;
 	limits_scope here;
 	if (limits().depth > 1) return f();
+	// the step empties the caches after a limit, once
+	limits().boundary_clears = true;
 	if (!clear_left_after_limit<node>())
 		return limit_result<R>(limit_kind::memory);
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)

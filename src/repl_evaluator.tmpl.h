@@ -2162,6 +2162,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	if (!control) reading.emplace(read);
 	std::optional<limits_scope> limited;
 	if (!control && command_type != tau::run_cmd) limited.emplace();
+	// this boundary empties the caches after a limit, once
+	if (limited) limits().boundary_clears = true;
 	limit_kind stopped = limited ? limits_scope::reached()
 		: limit_kind::none;
 	// whether this command printed an error, which a limit's then is
@@ -2319,12 +2321,16 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	limited.reset();
 	reading.reset();
 	if (stopped != limit_kind::none) {
-		// what the interrupted work computed may sit in any cache
-		clear_after_limit<node>();
 		result = 0;
 		// an api call of the command printed the limit already
 		if (!error) print_error(code::runtime_error,
 			limit_message(stopped));
+		err.flush();
+		// What the interrupted work computed may sit in any cache. Listing
+		// every node to empty them takes long after a large command: the
+		// next line empties them before it is read, and the session that
+		// ends here does not wait for it.
+		caches_left_after_limit = true;
 		if (command_type == tau::run_cmd) finish_running();
 	}
 	error = error || error_before;
@@ -2481,6 +2487,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		input_started_ = !(r.has_value() && r.value() == 2);
 		return r;
 	}
+	// the caches a command a limit stopped left are emptied before the
+	// line is read; a command that still finds them full is refused
+	clear_left_after_limit<node>();
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
 		// incomplete value: return 2 so more lines accumulate (multiline)

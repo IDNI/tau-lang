@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -195,8 +196,45 @@ void welcome() {
 		<< "For built-in help, type \"help\" or \"help command\".\n\n";
 }
 
+#if !defined(_WIN32) && defined(__GNUC__)
+// gcov's dump of the counters, present only in a build with coverage
+extern "C" void __gcov_dump(void) __attribute__((weak));
+#endif
+
+// A build that checks at exit (the address sanitizer's leak check) or runs
+// under node ends as usual.
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define TAU_FULL_EXIT
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__EMSCRIPTEN__)
+#define TAU_FULL_EXIT
+#endif
+
+/// @brief Ends the process with @p code once its output is written.
+///
+/// A process in which a command reached a limit may hold a large store,
+/// whose destruction at exit takes seconds after the answer: it ends
+/// without the destructors of its static objects. tau_main returned first,
+/// so the objects it made, the REPL and the files it writes among them,
+/// are gone already.
+int end_process(int code) {
+#ifndef TAU_FULL_EXIT
+	if (limit_reached_in_process()) {
+		std::cout.flush(), std::cerr.flush(), std::clog.flush();
+		std::fflush(nullptr);
+#if !defined(_WIN32) && defined(__GNUC__)
+		if (__gcov_dump) __gcov_dump();
+#endif
+		std::_Exit(code);
+	}
+#endif
+	return code;
+}
+
 // TODO (MEDIUM) add command to read input file,...
-/// @brief Entry point of the tau executable.
+/// @brief The work of the tau executable.
 ///
 /// Declares the options, loads the environment and parses the command line
 /// with the options repository, then runs one of: the `gen` / `codegen` or
@@ -204,7 +242,7 @@ void welcome() {
 /// interactive REPL (FTXUI unless `--legacy-repl`).
 /// @return The exit status: 0 on success, 1 on an error; for `--evaluate`,
 /// the REPL's code (0 done, 1 quit or error with error-quits).
-int main(int argc, char** argv) {
+int tau_main(int argc, char** argv) {
 	if (int rc = bounded_child_main(argc, argv); rc >= 0) return rc;
 	enable_bounded_children();
 	auto& repo = idni::options();
@@ -515,4 +553,9 @@ int main(int argc, char** argv) {
 	const int rc = r.run();
 	return rc ? rc : re.exit_code();
 
+}
+
+/// @brief Entry point of the tau executable: tau_main, then end_process.
+int main(int argc, char** argv) {
+	return end_process(tau_main(argc, argv));
 }
