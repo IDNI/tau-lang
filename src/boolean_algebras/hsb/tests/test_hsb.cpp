@@ -17,7 +17,6 @@ using idni::tau_lang::hsb_splitter;
 using idni::tau_lang::hsb_splitter_one;
 using idni::tau_lang::is_hsb_zero;
 using idni::tau_lang::is_hsb_one;
-using idni::tau_lang::normalize_hsb;
 using idni::tau_lang::splitter_type;
 using idni::tau_lang::hsb_rational;
 
@@ -67,12 +66,6 @@ TEST_SUITE("hsb — basic construction") {
 		auto h = make_hs({-1.0}, 0.0);
 		CHECK(h.root_kind() == hsb::kind::halfspace);
 		CHECK(h.root_halfspace().is_strict() == false);
-	}
-
-	TEST_CASE("from_string top/bot") {
-		CHECK(hsb::from_string("top") == hsb::top());
-		CHECK(hsb::from_string("bot") == hsb::bottom());
-		CHECK(hsb::from_string("bottom") == hsb::bottom());
 	}
 
 	TEST_CASE("halfspace with positive bias") {
@@ -213,11 +206,6 @@ TEST_SUITE("hsb — basic construction") {
 		CHECK((ka < kb) == (a < b));
 	}
 
-	TEST_CASE("from_string reads only top and bot; other text is bottom") {
-		CHECK(hsb::from_string("  top ") == hsb::top());
-		CHECK(hsb::from_string("x[0] < 1") == hsb::bottom());
-	}
-
 	TEST_CASE("a halfspace with all-zero weights has no leading sign") {
 		hsb_halfspace h;
 		h.w = { 0, 0 };
@@ -230,6 +218,16 @@ TEST_SUITE("hsb — basic construction") {
 } // TEST_SUITE basic construction
 
 TEST_SUITE("hsb — halfspace pool") {
+
+	// A halfspace has one dimension however it was written: trailing zero
+	// coefficients do not make another constant or another hash.
+	TEST_CASE("trailing zero coefficients are one halfspace") {
+		auto one = make_hs({1.0}, 0.0);
+		auto padded = make_hs({1.0, 0.0}, 0.0);
+		CHECK(one == padded);
+		CHECK(one.content_hash() == padded.content_hash());
+		CHECK(one.root_halfspace().dimension() == 1);
+	}
 
 	using idni::tau_lang::hsb_halfspace_pool;
 
@@ -629,7 +627,7 @@ TEST_SUITE("hsb — is_zero / is_one") {
 		auto a = make_hs({1.0}, 1.0);
 		auto b = make_hs({-1.0}, 2.0);
 		auto both = a & b;
-		auto n = normalize_hsb(both);
+		auto n = normal_form(both);
 		CHECK(n == hsb::bottom());
 	}
 
@@ -710,18 +708,18 @@ TEST_SUITE("hsb — is_zero / is_one") {
 	}
 
 	TEST_CASE("normalize of top is top") {
-		auto n = normalize_hsb(hsb::top());
+		auto n = normal_form(hsb::top());
 		CHECK(n == hsb::top());
 	}
 
 	TEST_CASE("normalize of bot is bot") {
-		auto n = normalize_hsb(hsb::bottom());
+		auto n = normal_form(hsb::bottom());
 		CHECK(n == hsb::bottom());
 	}
 
 	TEST_CASE("normalize of single halfspace preserves non-emptiness") {
 		auto h = make_hs({1.0}, -5.0);
-		auto n = normalize_hsb(h);
+		auto n = normal_form(h);
 		CHECK(is_hsb_zero(n) == false);
 	}
 
@@ -1266,7 +1264,7 @@ TEST_SUITE("hsb — parser") {
 	}
 
 	// A zero denominator used to parse as +inf and build an unbounded
-	// half-space; parse_unum yields NaN and build_halfspace refuses it.
+	// half-space; the parser refuses it, naming the zero denominator.
 	// (hsb literals are half-spaces in the `linexpr < 0` form, so the bias
 	// carries the fraction.)
 	// Both sides of a half-space are linear expressions; the tree walk
@@ -1631,6 +1629,26 @@ TEST_SUITE("hsb — dispatcher") {
 		auto h = make_hs({1.0}, 0.0);
 		node_t::constant v{h};
 		CHECK(dispatcher_t::is_syntactic_one(v) == false);
+	}
+
+	// The syntactic tests read the tree only; the semantic ones ask LRA.
+	TEST_CASE("dispatcher is_syntactic_zero of an unnormalized empty set") {
+		gc_fixture gc;
+		using dispatcher_t = node_t::ba;
+		auto lt0 = make_hs({1.0}, 0.0);   // x[0] < 0
+		auto ge1 = make_hs({-1.0}, 1.0);  // x[0] >= 1
+		auto lt1 = make_hs({1.0}, -1.0);  // x[0] < 1
+		auto ge0 = make_hs({-1.0}, 0.0);  // x[0] >= 0
+		node_t::constant v{lt0 & ge1};
+		CHECK(dispatcher_t::is_syntactic_zero(v) == false);
+		auto z = dispatcher_t::is_zero(v);
+		REQUIRE(z.has_value());
+		CHECK(z.value() == true);
+		node_t::constant u{lt1 | ge0};
+		CHECK(dispatcher_t::is_syntactic_one(u) == false);
+		auto o = dispatcher_t::is_one(u);
+		REQUIRE(o.has_value());
+		CHECK(o.value() == true);
 	}
 
 	TEST_CASE("dispatcher is_syntactic_zero for halfspace") {

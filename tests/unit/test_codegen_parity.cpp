@@ -26,7 +26,9 @@
 //   reported, never asserted. A compile_spec refusal is a real check: the
 //   CLI run must also show no console-stream output. An artifact that runs
 //   successfully but prints no console-stream line is a real failure -- the
-//   one artifact shape is always stream-based.
+//   one artifact shape is always stream-based. TAU_CODEGEN_PARITY_ONLY
+//   names the fixtures to compare; ctest compares a few, one test each
+//   (test_codegen_run_parity-* of tests/CMakeLists.txt).
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -107,6 +109,10 @@ std::vector<stdfs::path> filter_parity_only(std::vector<stdfs::path> fixtures) {
 			[&](const stdfs::path& p) { return p.stem().string() == name; });
 		REQUIRE_MESSAGE(it != fixtures.end(),
 			"TAU_CODEGEN_PARITY_ONLY: no fixture named \"" << name << "\"");
+		// a run of only excluded fixtures would compare nothing and pass
+		REQUIRE_MESSAGE(std::find(excluded_fixtures.begin(),
+			excluded_fixtures.end(), name) == excluded_fixtures.end(),
+			"TAU_CODEGEN_PARITY_ONLY: \"" << name << "\" is excluded");
 		kept.push_back(*it);
 	}
 	return kept;
@@ -480,14 +486,12 @@ TEST_SUITE("codegen_parity") {
 		CHECK_MESSAGE(cli_trace.value(),
 			"CLI-style trace (o1=0, o2=0) should be admissible");
 
-		// "bot" is the order's lower end, not a point a stream can hold.
+		// "bot" is no qlt value (a qlt value is one rational): the trace
+		// does not even read.
 		auto end_trace = trace_is_admissible(spec_src,
 			{ {"o1", 0, "bot"}, {"o2", 0, "0"} });
-		INFO(end_trace.report());
-		REQUIRE(end_trace.has_value());
-		CHECK_MESSAGE(!end_trace.value(),
-			"trace (o1=bot, o2=0) puts a qlt stream at the order's end "
-			"and must be inadmissible");
+		CHECK_MESSAGE(!end_trace.has_value(),
+			"trace (o1=bot, o2=0) holds no qlt value and must be refused");
 
 		// artifact's rendering of the same witness: o1 prints as "-1/2".
 		auto artifact_trace = trace_is_admissible(spec_src,
@@ -541,12 +545,10 @@ TEST_SUITE("codegen_parity") {
 				"per case)");
 			return;
 		}
+		// the switch asks for the comparison, so a missing CLI fails it
 		auto tau_exe = resolve_tau_exe();
-		if (!tau_exe) {
-			MESSAGE("tau CLI binary not found (build a *-tau/*-all preset, "
-				"or set TAU_CODEGEN_TAU_EXE); skipping");
-			return;
-		}
+		REQUIRE_MESSAGE(tau_exe.has_value(), "tau CLI binary not found "
+			"(build a *-tau/*-all preset, or set TAU_CODEGEN_TAU_EXE)");
 		auto dir = codegen_specs_dir();
 		REQUIRE_MESSAGE(dir.has_value(), "codegen_specs directory not found");
 		auto fixtures = filter_parity_only(discover_fixtures(*dir));
@@ -624,7 +626,7 @@ TEST_SUITE("codegen_parity") {
 				// Graded fallback: an exact-text mismatch is not
 				// necessarily a real disagreement -- ask whether each
 				// side's trace is still admissible under the spec (e.g.
-				// qlt's "bot" vs "-1/2" print the same admissible
+				// qlt's "0" vs "-1/2" print the same admissible
 				// witness differently).
 				stdfs::path in_path = spec_path;
 				in_path.replace_extension(".in");
@@ -689,11 +691,8 @@ TEST_SUITE("codegen_parity") {
 			return;
 		}
 		auto tau_exe = resolve_tau_exe();
-		if (!tau_exe) {
-			MESSAGE("tau CLI binary not found (build a *-tau/*-all preset, "
-				"or set TAU_CODEGEN_TAU_EXE); skipping");
-			return;
-		}
+		REQUIRE_MESSAGE(tau_exe.has_value(), "tau CLI binary not found "
+			"(build a *-tau/*-all preset, or set TAU_CODEGEN_TAU_EXE)");
 		auto dir = codegen_specs_dir();
 		REQUIRE_MESSAGE(dir.has_value(), "codegen_specs directory not found");
 		const std::string name = "ltl_lookback_under_eventuality";

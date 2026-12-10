@@ -27,11 +27,13 @@ namespace idni::tau_lang {
 /// its complement, so the region grows with each step of a run, and each
 /// shrink decides the Tau constants it holds. Past the budget the ledger
 /// stops tracking the region and values come from the general solver.
-/// Default 2000; 0 = unlimited; set via `api::set_max_constant_size`,
-/// `--max-constant-size` or the REPL option `maxconstantsize`. Declared here
+/// Default 0 = unlimited, so only a budget the user sets bounds the region;
+/// set via `api::set_max_constant_size` or the option `max-constant-size`
+/// (`--max-constant-size`, `set max-constant-size`,
+/// `TAU_MAX_CONSTANT_SIZE`). Declared here
 /// rather than in solver.h: the verdict fingerprint of satisfiability.tmpl.h
 /// reads it, and that header cannot include solver.h.
-inline size_t max_constant_size = 2000;
+inline size_t max_constant_size = 0;
 
 /**
  * @typedef typed_nso
@@ -232,6 +234,13 @@ struct solver_options {
 	size_t type_id = 0;
 	/// Without a ledger (nullptr) every value comes from the general solver.
 	fresh_element_ledger* ledger = nullptr; /**< Fresh-generator ledger, per interpreter run; nullptr = today's behavior */
+	/// The variables of a point type (qlt) the formula had as the user
+	/// wrote it (see point_variables). The minimum and maximum modes
+	/// answer for these: one that simplification removed is bounded by
+	/// nothing, so a satisfiable formula has no extreme solution. Their
+	/// order (of first appearance) orders the tuples: the extreme of several
+	/// is lexicographic.
+	trefs asked_points = {};
 };
 
 } // namespace idni::tau_lang

@@ -332,7 +332,7 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 		DBG(assert(dnf.size() == 1);)
 		if (dnf.size() == 1) return r.with_value(trace(dnf.begin()->first));
 		return r.with_error(code::internal_error,
-			"bf_boole_normal_form: a reduced formula yielded "
+			"bf_reduced_dnf: a reduced formula yielded "
 			+ std::to_string(dnf.size())
 			+ " coefficients instead of one",
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
@@ -347,12 +347,14 @@ result<tref> bf_reduced_dnf(tref fm, bool make_paths_disjoint) {
 	for (const auto& [coeff, paths] : dnf) {
 		const auto& t = tau::get(coeff);
 		bool is_one = t[0].is(tau::bf_t);
-		if (paths.empty()) {
-			DBG(assert(!is_one);)
-			if (first) reduced_dnf = coeff;
-			else reduced_dnf = tau::build_bf_or(reduced_dnf, coeff);
-			continue;
-		}
+		// assign_and_reduce stops as soon as the paths of a coefficient
+		// cover every assignment, so each coefficient left has a path.
+		DBG(assert(!paths.empty());)
+		if (paths.empty())
+			return r.with_error(code::internal_error,
+				"bf_reduced_dnf: a coefficient has no path left "
+				"after the reduction",
+				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 		for (const auto& path : paths) {
 			bool first_var = true;
 			tref var_path = nullptr;
@@ -780,18 +782,6 @@ tref distribute_normal_forms(tref a, tref b) {
 				? tau::build_bf_and(res, tau::build_bf_or(c1, c2))
 				: tau::build_bf_or(res, tau::build_bf_and(c1, c2));
 	return res;
-}
-
-// The DNF of `d1 && d2` (or `d1 & d2` for bf) for two DNFs of the same kind.
-template <NodeType node>
-tref conjunct_dnfs_to_dnf(tref d1, tref d2) {
-	return distribute_normal_forms<node, false>(d1, d2);
-}
-
-// The CNF of `c1 || c2` (or `c1 | c2` for bf) for two CNFs of the same kind.
-template <NodeType node>
-tref disjunct_cnfs_to_cnf(tref c1, tref c2) {
-	return distribute_normal_forms<node, true>(c1, c2);
 }
 
 } // namespace idni::tau_lang

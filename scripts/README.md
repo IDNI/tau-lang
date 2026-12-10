@@ -53,22 +53,26 @@ Use `--` to pass arguments to `tau` when using presets:
 
 Resolution order:
 
-1. `-DTAU_BUILD_JOBS=N` on the command line (any position)
-2. `TAU_BUILD_JOBS` already in the environment
-3. Half of detected logical CPU cores (auto)
+1. A positive `-DTAU_BUILD_JOBS=N` on the command line (any position)
+2. A positive `TAU_BUILD_JOBS` already in the environment
+3. Computed by [`cmake/tau-jobs.cmake`](../cmake/tau-jobs.cmake) from the
+   cores, the available memory and the compiler
 
-`./dev preset` replaces step 3: [`cmake/tau-jobs.cmake`](../cmake/tau-jobs.cmake)
-computes the build jobs, the heavy jobs (`TAU_HEAVY_JOBS`, the depth of the
-Ninja pool `tau_heavy`) and the test jobs of `run` (`TAU_TEST_JOBS`) from the
-cores, the available memory and the compiler of the preset, and exports the build jobs as
-`TAU_BUILD_JOBS`. Each of the three keeps a `-D` or environment value, and
-`TAU_JOBS_MAX` caps the build and the test jobs.
+Any other `-DTAU_BUILD_JOBS`, `0` among them, asks for step 3 and ignores the
+environment. `./dev preset` and every configure, with or without `./dev`, take
+this rule. `cmake/tau-jobs.cmake` also computes the heavy jobs
+(`TAU_HEAVY_JOBS`, the depth of the Ninja pool `tau_heavy`) and the test jobs of
+`run` (`TAU_TEST_JOBS`). Each of the three keeps a `-D` or environment value,
+and `TAU_JOBS_MAX` caps the build and the test jobs.
 
-`-DTAU_BUILD_JOBS` is stripped before `cmake --preset`; the value is applied via
-the exported environment. The typed spelling `-DTAU_BUILD_JOBS:STRING=N` is not
-stripped, so it also lands in the configure cache. CMake reads
-`$ENV{TAU_BUILD_JOBS}` when the cache value is `0`
-(see [`CMakeLists.txt`](../CMakeLists.txt)).
+`./dev preset` prints the three counts and exports the build jobs as
+`TAU_BUILD_JOBS`; `-DTAU_BUILD_JOBS` is stripped before `cmake --preset`, so the
+configure and the store producers it runs take the exported count. A positive
+count also lands in the configure cache, in the typed spelling
+`-DTAU_BUILD_JOBS:STRING=N`, which the strip leaves; any other run empties
+that cache entry, so a `--keep-cache` configure takes the printed count too.
+A store producer run by hand (`./dev dep-<dep>`) resolves its jobs with the
+parser's rule: `-D`, else the environment, else half the cores.
 
 ## Dual build directories
 
@@ -92,19 +96,26 @@ Legacy wrappers are unchanged. Prefer presets for new work.
 ## Building
 
 - `build [<BUILD_TYPE>] [-v] [--target NAME[,NAME…]] [-G GENERATOR] [<CMAKE_OPTIONS>]`
-- `debug`, `release`, `relwithdebinfo`, `coverage` — shorthand for `build`
+- `debug`, `release`, `relwithdebinfo` — shorthand for `build`
+- `coverage [<CMAKE_OPTIONS>]` — the `coverage` preset (gcc with
+  `--coverage`), its tests, then the lcov report in
+  `build/coverage-gcc/coverage`; it exits with the status of the tests
 - `w64-debug`, `w64-release` — Windows cross-build (MinGW toolchain from parser)
-- `clang <SCRIPT> …` — prefix any build script with clang compilers
+- `clang <SCRIPT> …` — prefix any build script with clang compilers; the
+  docker images take the compilers of their presets, so `clang docker` is
+  refused
 - `dep-oras` — the pinned oras client, verified by sha256, for reading the remote
   store. CI runs it; a local build needs it only with `TAU_STORE_REMOTE` set.
-- `dep-python-venv [-DTAU_PYTHON_ARCH=<arch>]` — the shared Python 3.14.7
-  venv the nanobind binding builds against, on Linux, macOS and Windows (Git
+- `dep-python-venv [-DTAU_PYTHON_VERSION=3.14|3.15] [-DTAU_PYTHON_ARCH=<arch>]`
+  — the shared Python venv the nanobind binding builds against (3.14.10 by
+  default, 3.15.2 with `3.15`), on Linux, macOS and Windows (Git
   Bash). uv fetches the interpreter, the venv lands in
-  `$TAU_SHARED_PREFIX/py314`, and nanobind plus the platform's wheel repair
+  `$TAU_SHARED_PREFIX/py314` (`py315`), and nanobind plus the platform's wheel repair
   tool (auditwheel, delocate or delvewheel) install into it with the venv's
   own pip. The script exports the interpreter as `TAU_PYTHON` to a CI job
-  through `$GITHUB_ENV`. A target arch needs a binfmt handler for that arch
-  on the local host.
+  through `$GITHUB_ENV`. Without `TAU_PYTHON`, `./dev preset` takes this venv,
+  and an arm64 cross preset `$TAU_SHARED_PREFIX/py314-aarch64`. A target arch
+  needs a binfmt handler for that arch on the local host.
 - `dep-cvc5`, `dep-boost`, `dep-curl`, `dep-spot`, `dep-tau-wheel`, `dep-tau-js`
   — the store producers configure runs itself; called by hand only to prefetch.
   Each has one script per target, `scripts/dep/<target>/<dep>.sh`, and one
@@ -179,7 +190,9 @@ optionally test or run `tau` via [`CMakePresets.json`](../CMakePresets.json).
 Default preset name is `release` if omitted.
 
 Presets whose name contains **`package`** run `cpack -C Release` after build.
-**`run`** runs `ctest` for test/all presets, otherwise runs `tau` (args after `--`).
+**`run`** runs `ctest` when a test preset of that name exists, otherwise the
+`tau` of the preset's build folder (args after `--`). The folder and the test
+preset come from `CMakePresets.json` (`cmake/tau-preset-info.cmake`).
 `./dev preset <x> run` builds the preset first and then runs ctest. A direct
 `ctest` runs the built binaries as they are and builds nothing.
 
@@ -211,10 +224,17 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
 
 ## Testing
 
-- `test <TEST_NAME>` — compile and run one test (auto-selects test type)
+- `test <TEST_NAME> [<CTEST_OPTIONS>]` — builds what one test runs in the
+  `devel-tests` preset (`build/devel`): a C++ suite builds its own target, a
+  shard `<suite>-<n>` its suite, a REPL case `tau`, any other test the whole
+  preset. Then ctest runs the test, or every shard of a suite.
 - `test-debug`, `test-release`, `test-relwithdebinfo` — build all tests + ctest
   (pass `-DTAU_BUILD_TESTS=ON` via each script; extra `-D` flags forwarded)
 - `test-wine` — cross-build and run tests under Wine
+- `tests/dev/test_dev_scripts.sh <source dir> <cmake>` (the ctest
+  `test_dev_scripts`) runs `./dev` and these scripts from another directory,
+  with a stub in place of every configure, build, ctest, git and docker call,
+  so it builds nothing.
 - WebAssembly: configure a wasm preset, then `ctest --test-dir build/<folder>
   -j 8` runs every test under node (Emscripten's toolchain sets node as the
   test emulator). The browser presets run their suite in headless Chrome
@@ -244,7 +264,10 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
 
 ## Benchmarking
 
-- `benchmark`, `bench`, `save-benchmarks`
+- `bench [OPTIONS] [PROFILE]` — runs tau under `/usr/bin/time` on every
+  fixture of `tests/benchmark/fixtures/` and stores the results under
+  `tests/benchmark/data/<profile>/<commit>/` (`./dev bench --help` lists the
+  options).
 - `bench-overload [<PRESET>] [<CMAKE_OPTIONS>] [-- <RUN_OVERLOAD_ARGS>]` —
   build the tau CLI and the nanobind module (preset `release-all` by default),
   then run the tau-overload benchmarks (`tests/benchmark/testnet/run_overload.py`)
@@ -281,6 +304,11 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
   records and the list of series. A series is ordered by the commit date of
   its records, not by the date they were measured, and holds one record per
   commit. `ci/tests/` holds their unit tests over synthetic records.
+- `ci/benchmark-report.sh <records dir> <worktree>` — what the report job of
+  the Benchmarks workflow runs: compares and stores every record of the run
+  on `benchmarks-data` and pushes the branch. When the report of another run
+  pushed first, it starts again from the new tip. A comparison that crashes
+  (any exit status but 0 and 2) leaves its record out, and the job fails.
 - The Benchmarks workflow (`.github/workflows/benchmarks.yml`) runs all of this
   on every push to `devel` (not on pushes to `main`), and by hand (`gh workflow run
   benchmarks.yml -f commit=<sha|branch|tag>`) on any commit, whose record
@@ -294,6 +322,12 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
   wheel; the dashboard in `docs/benchmarks/`
   reads the branch at <https://idni.github.io/tau-lang/benchmarks/>.
   `?data=<url>` points the page at another data folder, such as a local one.
+- `ci/tests/test_*.py` — the unit tests of the scripts in `ci/`, and
+  `test_workflows.py`, which checks the workflows for what their schema
+  cannot say (which Test Release jobs wait for an older run and which cancel
+  it). The "Test · CI scripts" job of Test Release runs them all; the
+  Benchmarks report runs the benchmark ones before it stores a record.
+  `python3 -I scripts/ci/tests/test_workflows.py` runs one.
 
 ## Serving the browser REPL
 
@@ -303,7 +337,9 @@ x86 with clang; the `release-arm64-*` presets need `g++-aarch64-linux-gnu` (and
 
 ## Debugging
 
-- `gdb-tau`, `gdb`, `debug-tau`
+- `gdb <TEST_NAME> [<GDB_OPTIONS>]` — builds what the test runs in the
+  `debug-tests` preset (`build/debug`) as `test` does, then runs it under gdb
+- `gdb-tau`, `debug-tau`
 
 ## Dependency store
 
@@ -347,6 +383,7 @@ file:
 ## Docker
 
 See [`docker.sh`](docker.sh) — `docker tau`, `docker packages`, `docker w64-*`, …
+`./dev docker help` lists every action, from the `#:` line above its case.
 
 [`with-gh-token`](with-gh-token) authenticates the cvc5/boost clones and the
 oras pull from the remote store when the image build is passed

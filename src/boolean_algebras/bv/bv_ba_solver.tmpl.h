@@ -554,33 +554,27 @@ bool has_alternating_quantifiers(tref form) {
 }
 
 /**
- * @brief Whether cvc5 may not return on @p t: it holds a quantifier and a
- * product, quotient or remainder of two values neither of which is a
- * constant.
+ * @brief Whether cvc5 may not return on @p t: it holds a product, quotient
+ * or remainder of two values neither of which is a constant.
  *
- * Only such a question goes to a child process. cvc5 decides a
- * quantifier-free one by bit-blasting, and linear arithmetic under
- * quantifiers by its invertibility conditions, both in bounded time; a
+ * Only such a question goes to a child process under bv-solve-timeout, with
+ * binders or without: bit-blasting the product of two open 48-bit values is
+ * factoring (under a limit of the command every question does:
+ * bv_limited_by_command). cvc5 decides linear arithmetic, under quantifiers
+ * by its invertibility conditions, in finite (if not always short) time; a
  * child costs a fork and a copy of every page the solver writes, which the
- * many small quantified questions of tests/benchmark/fixtures/satisfiability
+ * many small linear questions of tests/benchmark/fixtures/satisfiability
  * would pay several times over.
  * @param t Translated cvc5 term of the question.
- * @param quantifier_free The question is decided with its binders dropped
- * (`bv_quantifier_free_decision`): the eager bitblasting of a nonlinear
- * matrix is bounded as its quantified decision is.
- * @return `true` iff @p t is both quantified and nonlinear.
+ * @return `true` iff @p t is nonlinear.
  */
-inline bool bv_needs_bound(const cvc5::Term& t, bool quantifier_free = false)
-{
+inline bool bv_needs_bound(const cvc5::Term& t) {
 	std::unordered_set<uint64_t> seen;
 	std::vector<cvc5::Term> stack{ t };
-	bool quantified = quantifier_free, nonlinear = false;
-	while (!stack.empty() && !(quantified && nonlinear)) {
+	while (!stack.empty()) {
 		cvc5::Term x = stack.back(); stack.pop_back();
 		if (!seen.insert(x.getId()).second) continue;
 		const auto k = x.getKind();
-		if (k == cvc5::Kind::FORALL || k == cvc5::Kind::EXISTS)
-			quantified = true;
 		if (k == cvc5::Kind::BITVECTOR_MULT
 			|| k == cvc5::Kind::BITVECTOR_UDIV
 			|| k == cvc5::Kind::BITVECTOR_UREM)
@@ -588,12 +582,12 @@ inline bool bv_needs_bound(const cvc5::Term& t, bool quantifier_free = false)
 			size_t open = 0;
 			for (size_t i = 0; i < x.getNumChildren(); ++i)
 				if (!x[i].isBitVectorValue()) ++open;
-			if (open > 1) nonlinear = true;
+			if (open > 1) return true;
 		}
 		for (size_t i = 0; i < x.getNumChildren(); ++i)
 			stack.push_back(x[i]);
 	}
-	return quantified && nonlinear;
+	return false;
 }
 
 /// The UNKNOWN message recorded when a bitvector question passes its
@@ -670,6 +664,14 @@ inline std::optional<uint8_t> bv_check_sat_child(const std::string& request) {
 inline const bool bv_check_sat_child_registered =
 	(register_bounded_child("bv-check-sat", &bv_check_sat_child), true);
 
+/// Whether a limit bounds the command (global_limits.h) and a child can
+/// run: every cvc5 question then runs in one, since cvc5 in the process
+/// stops at no limit.
+inline bool bv_limited_by_command() {
+	return limits_bound()
+		&& (bounded_calls_available() || bounded_children_available());
+}
+
 /**
  * @brief The verdict of @p solver's single checkSat; with @p bounded, run in
  * a child process killed at @p deadline.
@@ -688,6 +690,11 @@ inline const bool bv_check_sat_child_registered =
  * @param bounded Whether to run the check in a child process.
  * @param deadline When the child is killed; `time_point::max()` runs the
  * check in-process even when @p bounded.
+ * Under a limit of the command (global_limits.h) every check runs in a
+ * child where one can run, bounded or not: cvc5 in the process stops at no
+ * limit, and a question with no quantifier or product can take it as long
+ * as any (seventeen values of four bits that must all differ). The child
+ * ends at the limit (run_bounded, spawn_capture), and the check with it.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
  * @param quantifier_free Whether @p solver took
  * `config_cvc5_solver_quantifier_free` instead.
@@ -705,20 +712,23 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 			: bv_sat_status::unsat;
 	};
 	using namespace std::chrono;
-	if (!bounded || deadline == steady_clock::time_point::max())
-		return verdict();
-	const auto left = duration_cast<milliseconds>(
-		deadline - steady_clock::now()).count();
+	// cvc5 in the process stops at no limit of the command, so under one
+	// every question runs in a child, where a child can run
+	const bool timed = bounded
+		&& deadline != steady_clock::time_point::max();
+	if (!timed && !bv_limited_by_command()) return verdict();
+	const auto left = timed ? duration_cast<milliseconds>(
+		deadline - steady_clock::now()).count() : INT64_MAX;
 	bounded_outcome out;
 	out.status = bounded_outcome::timed_out;
+	const uint64_t bound = timed ? (uint64_t)left : no_bound_ms;
 	if (left > 0 && bounded_calls_available())
-		out = run_bounded([&] { return (uint8_t)verdict(); },
-			(uint64_t)left);
+		out = run_bounded([&] { return (uint8_t)verdict(); }, bound);
 	else if (left > 0) {
 		auto request = bv_check_sat_request(question, alternating,
 			quantifier_free);
 		if (!request) return verdict();
-		out = run_bounded_child("bv-check-sat", *request, (uint64_t)left);
+		out = run_bounded_child("bv-check-sat", *request, bound);
 	}
 	if (out.status == bounded_outcome::done) {
 		if (out.value <= (uint8_t)bv_sat_status::unknown)
@@ -888,7 +898,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 				auto qf_result = bv_check_sat(qf_solver,
 					qf_expr.value(), false,
 					shared_deadline().has_value()
-						|| bv_needs_bound(qf_expr.value(), true),
+						|| bv_needs_bound(qf_expr.value()),
 					qf_deadline, ran_out, true);
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
@@ -1014,21 +1024,21 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bool alternating,
 	bv_sat_status& status)
 {
-	// A question bv_formula_sat_status would bound is first decided in a
-	// child process under the same budget, since a model cannot cross the
-	// process boundary; only a satisfiable one is then solved here for its
-	// model.
-	if (const auto deadline = bv_question_deadline();
-		deadline != std::chrono::steady_clock::time_point::max()
-		&& (shared_deadline().has_value() || bv_needs_bound(expr)))
-	{
+	// A question bv_formula_sat_status would bound, and under a limit of
+	// the command every question, is first decided in a child process,
+	// since a model cannot cross the process boundary; only a satisfiable
+	// one is then solved here for its model.
+	const auto deadline = bv_question_deadline();
+	const bool timed = deadline != std::chrono::steady_clock::time_point::max()
+		&& (shared_deadline().has_value() || bv_needs_bound(expr));
+	if (timed || bv_limited_by_command()) {
 		cvc5_solver decider;
 		if (alternating)
 			config_cvc5_solver_alternating_quantifiers(decider);
 		config_cvc5_solver(decider, true);
 		decider.assertFormula(expr);
 		bool ran_out = false;
-		status = bv_check_sat(decider, expr, alternating, true, deadline,
+		status = bv_check_sat(decider, expr, alternating, timed, deadline,
 			ran_out);
 		if (status != bv_sat_status::sat) {
 			LOG_DEBUG << "Bitvector system not decided sat within its "

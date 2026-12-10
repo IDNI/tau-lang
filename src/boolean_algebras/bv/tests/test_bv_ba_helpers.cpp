@@ -5,6 +5,32 @@
 
 #include "boolean_algebras/bv/bv_ba.h"
 
+// A process at the memory limit of the operating system (ulimit -v) fails
+// every allocation, so an allocation in a destructor at exit ends it with
+// std::terminate. Every operator new of this suite's process fails once
+// every_new_fails is set, which only a forked child does. Linux only, and
+// not under the address sanitizer, which brings its own operator new.
+#if defined(__linux__) && !defined(__EMSCRIPTEN__) \
+	&& !defined(__SANITIZE_ADDRESS__)
+#	define TAU_TEST_FAILING_NEW
+#	if defined(__has_feature)
+#		if __has_feature(address_sanitizer)
+#			undef TAU_TEST_FAILING_NEW
+#		endif
+#	endif
+#endif
+
+#ifdef TAU_TEST_FAILING_NEW
+#include <cstdlib>
+#include <new>
+namespace { bool every_new_fails = false; }
+void* operator new(std::size_t n) {
+	if (every_new_fails) throw std::bad_alloc();
+	if (void* p = std::malloc(n ? n : 1)) return p;
+	throw std::bad_alloc();
+}
+#endif // TAU_TEST_FAILING_NEW
+
 // SO-2. is_bv_solvable_formula gates every solver shortcut in the normalizer
 // and in anti-prenexing. It used to inspect `variable` nodes only, so a
 // formula whose untranslatable part was something else -- an unresolved
@@ -71,6 +97,99 @@ TEST_SUITE("bv term helpers") {
 		CHECK( normalize_bv(n1) == n1 );
 		// Cache-stable: the same input gives the same term again.
 		CHECK( normalize_bv(sum) == n1 );
+	}
+
+#ifdef TAU_TEST_FAILING_NEW
+	// The cache of normalize_bv holds the last reference to the terms it
+	// was given. Destroying such a term allocates (cvc5 queues its node for
+	// deletion), so a cache destroyed at exit, after the memory limit of the
+	// operating system was reached, ended the process with std::terminate.
+	TEST_CASE("exit allocates nothing for the terms normalize_bv keeps") {
+		std::cout.flush();
+		std::fflush(nullptr);
+		const pid_t pid = fork();
+		REQUIRE( pid >= 0 );
+		if (pid == 0) {
+			std::signal(SIGABRT, SIG_DFL);
+			const cvc5::Sort s = cvc5_term_manager.mkBitVectorSort(8);
+			for (uint32_t i = 0; i < 64; ++i)
+				normalize_bv(cvc5_term_manager.mkTerm(
+					cvc5::Kind::BITVECTOR_ADD, {
+					cvc5_term_manager.mkConst(s,
+						"exit_x" + std::to_string(i)),
+					cvc5_term_manager.mkBitVector(8, i + 1) }));
+			every_new_fails = true;
+			std::exit(0);
+		}
+		int status = 0;
+		REQUIRE( waitpid(pid, &status, 0) == pid );
+		INFO( "wait status " << status );
+		CHECK( (WIFEXITED(status) && WEXITSTATUS(status) == 0) );
+	}
+#endif // TAU_TEST_FAILING_NEW
+}
+
+TEST_SUITE("bv memos stay bounded") {
+
+	// A run builds new bv terms at every step, and cvc5 gives a term it
+	// builds again a new id: memos keyed by terms must not grow with the
+	// length of the run.
+	TEST_CASE("hash_bv_constant and normalize_bv keep at most bv_memo_limit entries") {
+		const size_t n = bv_memo_limit + 1000;
+		for (size_t i = 0; i < n; ++i) {
+			cvc5::Term v = cvc5_term_manager.mkBitVector(32, (uint64_t) i);
+			CHECK( hash_bv_constant(v) == hash_bv_constant(v) );
+			CHECK( normalize_bv(v) == v );
+		}
+		CHECK( bv_hash_memo().size() <= bv_memo_limit );
+#ifdef TAU_CACHE
+		CHECK( bv_normalize_cache().size() <= bv_memo_limit );
+#endif // TAU_CACHE
+		// an emptied memo still gives the same hash
+		cvc5::Term w = cvc5_term_manager.mkBitVector(32, (uint64_t) 7);
+		const auto h = hash_bv_constant(w);
+		bv_hash_memo().clear();
+		CHECK( hash_bv_constant(w) == h );
+	}
+}
+
+TEST_SUITE("bv literals read in many spellings") {
+
+	// The parser keeps the tree of every text it reads. A value read again
+	// in another spelling (leading zeros, spaces, 0x or #x) is read in one
+	// canonical spelling, so it adds no tree, and denotes the same constant.
+	TEST_CASE("spellings of one value add no parser trees") {
+		tref ty = bv_type<node_t>(16);
+		auto value = [&](const std::string& s) {
+			auto r = ba_constants<node_t>::get(s, ty);
+			REQUIRE( r.has_value() );
+			return r.value().first;
+		};
+		const auto five = value("5");
+		CHECK( value("0x5") == five );
+		CHECK( value("#b101") == five );
+		const size_t before = bitvector_parser::tree::node_count();
+		for (size_t i = 1; i <= 300; ++i) {
+			const std::string z(i, '0');
+			CHECK( value(z + "5") == five );
+			CHECK( value("0x" + z + "5") == five );
+			CHECK( value("#b" + z + "101") == five );
+			CHECK( value(" " + z + "5 ") == five );
+			CHECK( value("\t" + z + "5") == five );
+			CHECK( value("\n#x" + z + "5\r") == five );
+		}
+		CHECK( bitvector_parser::tree::node_count() == before );
+	}
+
+	// What does not give a constant is read as written.
+	TEST_CASE("a literal past the width or malformed is still refused") {
+		tref ty = bv_type<node_t>(8);
+		CHECK( !ba_constants<node_t>::get("000256", ty).has_value() );
+		CHECK( !ba_constants<node_t>::get("0x0100", ty).has_value() );
+		CHECK( !ba_constants<node_t>::get("00x5", ty).has_value() );
+		// 0x is #x only at the start of the literal, as before
+		CHECK( !ba_constants<node_t>::get("\t0x05", ty).has_value() );
+		CHECK( ba_constants<node_t>::get("000255", ty).has_value() );
 	}
 }
 
