@@ -891,12 +891,29 @@ a clause starts at its deepest lookback, the rewrite keeps its meaning, also
 under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
 (o1[t] = 1)` read from step 1. A clause that reads nothing at `t` or before
 keeps its later start too: `G(o1[t+1] = 1)` constrains `o1` from step 1 and
-leaves `o1[0]` free. A forward reference in a clause with `S` or `T`
-is refused, since a past operator reads before the clause starts, and so is
-one in the offsets of a recurrence relation. On finite traces a forward
-reference is not rewritten: each comparison reads its value ahead at its own
-step, and a value past the end of the trace makes it false (see
-[Finite traces (LTLf)](#finite-traces-ltlf)).
+leaves `o1[0]` free. In a clause with `S` or `T` each past operator keeps
+to the steps it read before the rewrite: the steps the delay adds stand for
+steps before step 0, where `S` finds no witness and `T` asks nothing, so
+`G((o1[t+1] = 1) S (o2[t] = 1))` is `G((o1[t] = 1) S (o2[t-1] = 1 && [t >=
+1]))` read from step 1. A formula without a future operator holds at every
+step, and each of its conjuncts with `S` or `T` is such a clause:
+`(o1[t+1] = 1) S (o2[t+1] = 1)` is `G((o1[t] = 1) S (o2[t] = 1 && [t >=
+1]))` read from step 1. Such a clause under `E` or `A`, whose path is read
+from step 0, is refused. On finite traces a forward reference is not
+rewritten: each comparison reads its value ahead at its own step, and a
+value past the end of the trace makes it false (see
+[Finite traces (LTLf)](#finite-traces-ltlf)); one inside `S` or `T` is
+refused, since a past operator reads its operands at the current step. The
+semantics are those in force when a command takes the formula, not when
+its line is read: a `set ltl-semantics` earlier on the same line applies,
+and a formula stored in the history, or a definition, is read under the
+semantics of the command that decides it. A formula that calls a
+definition is read with the call expanded, so the clause and the
+definition move together. The result of a command that rewrites a
+formula, such as `normalize` or `dnf`, is the rewritten formula. In a
+specification read whole, such as a file or a string given to the API, a
+definition is read on its own, and one with such a clause is refused. A
+forward reference in the offsets of a recurrence relation is refused.
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
@@ -1418,7 +1435,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it answers UNKNOWN (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
-| `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases, and a wider one answers UNKNOWN (0 = never split, read as at most 16). |
+| `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases. A wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has `S` or `T` (0 = never split, read as at most 16). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
@@ -1762,18 +1779,22 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   fixed step and step `t` together, such as `F(o2[t] = 1 && o3[t] = i1[0])`,
   reads a hidden copy that takes the value of the fixed step at its step and
   keeps it, and before that step the value ahead. In a formula with `S` or
-  `T`, where the value ahead would be a refused forward reference, a later
-  fixed step of a bitvector of at most `ltl-fixed-step-split-max-bits` bits
-  (2 by default) is split into its values instead, one case per value, and
-  a wider one answers UNKNOWN. `ltlsynt` decides a 2-bit split in seconds
-  and does not finish a 3-bit one in minutes.
+  `T`, a later fixed step of a bitvector of at most
+  `ltl-fixed-step-split-max-bits` bits (2 by default) is split into its
+  values instead, one case per value; a wider one reads its held copy as
+  above, and the value ahead delays its clause (see the forward references
+  under [Full LTL operators](#full-ltl-operators)). Over infinite traces
+  the verdict does not depend on the option. Over finite traces a wider
+  one is refused when its clause has `S` or `T`, as a forward reference in
+  such a clause is there. `ltlsynt` decides a 2-bit split in seconds and
+  does not finish a 3-bit one in minutes.
 - **No `X` operator**: `X` is not a keyword. In `G(X o1[t] = 1)` it is read
   as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
   for `Y`); a specification command then refuses the free variable `X`. A next-step
   condition is a forward index, `o1[t+1]` (see [Grammar](#grammar)); a
-  forward index in a clause with `S` or `T` is refused, and so is one in a
-  clause with `E` in a formula that reads an input, since the path of `E` is
-  chosen before the input of the next step.
+  forward index in a clause with `E` in a formula that reads an input is
+  refused, since the path of `E` is chosen before the input of the next
+  step.
 - **Finite traces decide only**: `ltl-semantics finite` reads a specification
   over the finite traces of LTLf for `sat`, `unsat`, `valid`, `realizable` and
   `unrealizable`; `run`, `gen`, `gen --aiger` and CTL\* refuse it, and a
@@ -4337,7 +4358,7 @@ over the variable:
 |     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause answers UNKNOWN (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
-|     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one answers UNKNOWN (default 2; 0 = never split, at most 16) |
+|     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has since or trigger (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 |     --ltl-data-fixpoint-rounds | cap the rounds of one data fixpoint (a strategy checked against the data, a data game over formulas); the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
@@ -4810,8 +4831,10 @@ every assignment of them; a larger game answers UNKNOWN. 30 by default,
 which is also the most, and 0 is read as 30.
 * `ltl-fixed-step-split-max-bits`: the widest bitvector whose later fixed
 step, compared with step `t` in a formula with `S` or `T`, is split into its
-values, one case per value; a wider one answers UNKNOWN. 2 by default, 0
-never splits, and a value above 16 is read as 16.
+values, one case per value; a wider one reads a held copy over infinite
+traces, with the same verdict, and is refused over finite traces when its
+clause has `S` or `T`. 2 by default, 0 never splits, and a value above 16
+is read as 16.
 * `ltl-compositional`: Can be on/off. Decides and runs the parts of a
 conjunction that share no output each for itself (see
 [Compositional synthesis](#compositional-synthesis)). Off by default.

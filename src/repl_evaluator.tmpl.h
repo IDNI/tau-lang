@@ -307,8 +307,20 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
 	// calls stay unapplied as written is read folded instead.
 	if (auto check = get_type_and_arg(arg, true); check
 		&& !tau::get(check.value().second).find_top(is<node, tau::ref>))
-		return check.value().second;
+		return shift_now(check.value().second);
 	return get_any(arg);
+}
+
+/** @internal @copydoc repl_evaluator::shift_now @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::shift_now(tref fm) const {
+	auto shifted = shift_forward_references<node>(fm);
+	if (!shifted.has_value()) {
+		fail(shifted);
+		return nullptr;
+	}
+	return shifted.value();
 }
 
 /** @internal @copydoc repl_evaluator::is_adt_io_def @endinternal */
@@ -396,7 +408,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::pair<size_t, tref>>
 	repl_evaluator<BAs...>::get_type_and_arg(const tt& n,
-		bool as_written) const
+		bool as_written, bool shift) const
 {
 	auto nt = n | tt::nt;
 	tref r = nullptr;
@@ -415,6 +427,8 @@ std::optional<std::pair<size_t, tref>>
 	}
 	r = get_applied(r, as_written);
 	if (!r) return {};
+	// get_spec_as_written shifts the tree read as written once it keeps it
+	if (shift && !as_written && !(r = shift_now(r))) return {};
 	return { { tau::get(r).get_type(), r } };
 }
 
@@ -476,6 +490,8 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// First argument was not a bf so it must be a wff
 	if (!bf_in) in = get_wff(t.second());
 	if (!in) return invalid_argument();
+	// a formula the command line left as written is shifted now
+	if (!(in = shift_now(in))) return nullptr;
 
 	// one simultaneous substitution step: all of a group's pairs, laid out
 	// flat as match/replace successors in `pairs`, applied in a single
@@ -938,7 +954,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	tref arg = n[1].get();
-	auto check = get_type_and_arg(arg);
+	// the formula is stored as it was given, for a later command to shift
+	auto check = get_type_and_arg(arg, false, false);
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
 	const std::string& node_type = tau::get(value).get_type_name();
@@ -981,6 +998,9 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		by_reference = tau::get(fc | tt::ref).is(tau::history);
 	}
 
+	// A formula that does not build has its report printed: the stored
+	// session is not continued in its place.
+	if (!value && (bounded ? (n | tt::third) : (n | tt::second))) return;
 	if (value) {
 		if (reject_unsupported_spec(value)) return;
 		// A run follows infinite traces: a formula read under finite
@@ -2081,6 +2101,10 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		.infer_ba_types = true,
 		.use_default_types = false,
 		.reget_with_hooks = false,
+		// the trace semantics of a forward reference under since or
+		// trigger are those of the command that takes the formula
+		// (get_type_and_arg), not those of the line when it is read
+		.defer_past_forward_shift = true,
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),

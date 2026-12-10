@@ -280,6 +280,17 @@ add_repl_test(ltl_temporal-forward_index_under_e_beside_input_refused
 add_repl_test(ltl_temporal-forward_index_under_e_without_input
 	"fragment ctl_star. realizable E(o1[t+1]:bv[1] = 1)" ": T"
 	REQUIRES ltlsynt bv)
+# Under E or A the body is read on the path the quantifier picks, from step
+# 0, where a since delayed by a forward reference finds no witness: such a
+# clause is refused, not answered F.
+add_repl_test(ltl_temporal-forward_index_under_e_with_since
+	"fragment ctl_star. realizable E((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1))"
+	"not supported under E or A" FAIL_REGEX "%[0-9]+: [TF]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-forward_index_under_a_with_since
+	"fragment ctl_star. realizable A(G((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)))"
+	"not supported under E or A" FAIL_REGEX "%[0-9]+: [TF]"
+	REQUIRES ltlsynt bv)
 
 # A past operator over a future operand reads inputs not given yet. One an
 # identity covers is rewritten away before the testers: `O (G χ)` is `G χ` at
