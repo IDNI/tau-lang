@@ -92,6 +92,9 @@ private:
 	/// @brief The first @p b child of the first @p a child of @p t, or
 	/// `nullptr`: `t() | a | b` without the traverser's vectors.
 	static inline tref grandchild(const tree<node>& t, size_t a, size_t b);
+	/// @brief Whether the two operands in @p ch carry two distinct concrete
+	/// BA types, a type error that no rule may decide or rewrite.
+	static inline bool operand_types_clash(const tref* ch);
 	/// @brief Return the logic-operator child from @p ch.
 	static inline const tree<node>& logic_operator(const tref* ch);
 	/// @brief Return the quantifier child from @p ch.
@@ -111,26 +114,14 @@ private:
 	static tref _1_typed(size_t ba_type, tref r);
 	/// @brief Return the constant @p nt (`bf_f` or `bf_t`) typed by the
 	/// operands of the binary term in @p ch (the one concrete type if only
-	/// one side has it); the raw node if they clash.
-	static tref _cte(typename node::type nt, const node& v, const tref* ch,
-		size_t len, tref r);
+	/// one side has it); the operands must not clash (`operand_types_clash`).
+	static tref _cte(typename node::type nt, const tref* ch, tref r);
 	/// @brief Return `0` typed by the operands of the binary term in @p ch (the
-	/// one concrete type if only one side has it); the raw node if they clash.
-	static tref _0(const node& v, const tref* ch, size_t len, tref r);
+	/// one concrete type if only one side has it); they must not clash.
+	static tref _0(const tref* ch, tref r);
 	/// @brief Return `1` typed by the operands of the binary term in @p ch (the
-	/// one concrete type if only one side has it); the raw node if they clash.
-	static tref _1(const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Return @p truth (`tau::_T()` or `tau::_F()`), unless the two
-	/// operands in @p ch carry distinct concrete BA types, in which case the
-	/// raw node.
-	static tref _truth(tref truth, const node& v, const tref* ch, size_t len,
-		tref r);
-	/// @brief Return `F`, unless the two operands in @p ch carry distinct
-	/// concrete BA types, in which case the raw node.
-	static tref _F(const node& v, const tref* ch, size_t len, tref r);
-	/// @brief Return `T`, unless the two operands in @p ch carry distinct
-	/// concrete BA types, in which case the raw node.
-	static tref _T(const node& v, const tref* ch, size_t len, tref r);
+	/// one concrete type if only one side has it); they must not clash.
+	static tref _1(const tref* ch, tref r);
 	/// @brief Negate the time constraint @p n (`[t op k]`) by flipping its
 	/// comparison; any other shape is wrapped in a `wff_neg`.
 	static tref ctn_neg(const tree<node>& n);
@@ -177,7 +168,7 @@ private:
 	/// @brief `T` or `F` for an operator applied to `T` or `F` in @p ch:
 	/// the operand itself when @p keeps, its negation otherwise; nullptr for
 	/// any other operand.
-	static tref unary_cte(const tref* ch, tref r, bool keeps);
+	static tref unary_cte(const tref* ch, bool keeps);
 	/// @brief Hook for `always`, `sometimes`, the path quantifiers `A` and
 	/// `E`, which keep `T` and `F`, and the semantic negation `-`, which
 	/// swaps them.
@@ -200,7 +191,7 @@ private:
 	/// the complement rewrite does not hold for the operands' types, or a
 	/// `!=` rule does not fold to T or F.
 	static tref order_fold_to(hooks_detail::order_fold f, const tree<node>& x,
-		const node& v, const tref* ch, size_t len, tref r);
+		const tref* ch, tref r);
 	/// @brief Hook for the order comparisons `<`, `!<`, `<=`, `!<=`, `>`,
 	/// `!>`, `>=` and `!>=`: the constant-operand and reflexive rules of
 	/// `hooks_detail::order_rules_of(op)`, then the owning BA's own

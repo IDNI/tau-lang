@@ -27,6 +27,15 @@ tref fm(const char* src) {
 	return f.value();
 }
 
+// Whether @p n is the comparison or the term @p nt of @p a and @p b as
+// written.
+bool kept_as_written(tref n, size_t nt, tref a, tref b) {
+	using tau = tree<node_t>;
+	const tau& t = tau::get(n);
+	return t.child_is(nt) && t[0][0] == tau::get(a)
+		&& t[0][1] == tau::get(b);
+}
+
 } // namespace
 
 TEST_SUITE("hooks: wff_imply") {
@@ -256,5 +265,58 @@ TEST_SUITE("hooks: order comparisons with a constant operand") {
 		CHECK(fm("1 >= x") == fm("T"));
 		CHECK(fm("0 !<= x") == fm("F"));
 		CHECK(fm("x !>= 0") == fm("F"));
+	}
+}
+
+// A comparison or a term `|`, `&`, `^` whose operands carry two distinct
+// concrete types is kept as written, neither decided nor rewritten.
+TEST_SUITE("hooks: comparisons of two concrete types") {
+
+	using tau = tree<node_t>;
+
+	TEST_CASE("{c} = 0 and {c} != 1 are kept") {
+		const size_t t = tau_type_id<node_t>();
+		tref a = parse_bf_or_fail("{a}:sbf");
+		tref zero = tau::build_bf_f_type(t), one = tau::build_bf_t_type(t);
+		CHECK(kept_as_written(tau::build_bf_eq(a, zero), tau::bf_eq,
+			a, zero));
+		CHECK(kept_as_written(tau::build_bf_neq(a, one), tau::bf_neq,
+			a, one));
+	}
+	TEST_CASE("an order comparison with a 0 or 1 side is kept") {
+		const size_t t = tau_type_id<node_t>();
+		tref x = parse_bf_or_fail("x:sbf");
+		tref a = parse_bf_or_fail("{a}:sbf");
+		tref zero = tau::build_bf_f_type(t), one = tau::build_bf_t_type(t);
+		CHECK(kept_as_written(tau::build_bf_lteq(x, zero), tau::bf_lteq,
+			x, zero));
+		CHECK(kept_as_written(tau::build_bf_lt(a, one), tau::bf_lt,
+			a, one));
+	}
+	TEST_CASE("an order comparison of two terms is kept") {
+		tref x = parse_bf_or_fail("x:sbf");
+		tref y = parse_bf_or_fail("y:tau");
+		CHECK(kept_as_written(tau::build_bf_lt(x, y), tau::bf_lt, x, y));
+		CHECK(kept_as_written(tau::build_bf_lteq(x, y), tau::bf_lteq,
+			x, y));
+	}
+	// Neither the operand alone, nor 0, 1, nor its complement.
+	TEST_CASE("|, & and ^ with a 0 or 1 of another type are kept") {
+		const size_t t = tau_type_id<node_t>();
+		tref x = parse_bf_or_fail("x:sbf");
+		for (tref k : { tau::build_bf_f_type(t), tau::build_bf_t_type(t) }) {
+			CHECK(kept_as_written(tau::build_bf_or(x, k), tau::bf_or,
+				x, k));
+			CHECK(kept_as_written(tau::build_bf_or(k, x), tau::bf_or,
+				k, x));
+			CHECK(kept_as_written(tau::build_bf_and(x, k), tau::bf_and,
+				x, k));
+			CHECK(kept_as_written(tau::build_bf_and(k, x), tau::bf_and,
+				k, x));
+			CHECK(kept_as_written(tau::build_bf_xor(x, k), tau::bf_xor,
+				x, k));
+			CHECK(kept_as_written(tau::build_bf_xor(k, x), tau::bf_xor,
+				k, x));
+		}
 	}
 }
