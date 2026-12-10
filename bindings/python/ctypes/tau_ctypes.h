@@ -12,6 +12,11 @@
 extern "C" {
 #endif
 
+// Any thread may call any entry point; the engine runs one call at a time.
+// The last error and every string a call returns belong to the calling
+// thread: a returned string stays valid until that thread's next call into
+// this library, whatever other threads call meanwhile.
+
 // Return codes for tau_lang_decide.
 #define TAU_LTL_REALIZABLE    0
 #define TAU_LTL_UNREALIZABLE  1
@@ -28,8 +33,8 @@ extern "C" {
 // Returns one of the TAU_LTL_* constants above.
 int tau_lang_decide(const char* formula);
 
-// Optional: get a short, human-readable hint for the last failure.
-// Returns a statically-allocated C string; valid until the next call.
+// A short, human-readable hint for the failure of the calling thread's last
+// call, empty after a success.
 const char* tau_lang_last_error(void);
 
 // ---------------------------------------------------------------------------
@@ -48,7 +53,6 @@ int64_t tau_lang_synthesize(const char* formula);
 // Returns a JSON string with the output assignments and the step count,
 //   e.g. {"outputs": {"o1": "{3/4}:qlt"}, "state": 1}.
 // Returns NULL on error (check tau_lang_last_error()).
-// The returned pointer is valid until the next call to this function.
 const char* tau_lang_mealy_step(int64_t handle, const char* input_json);
 
 // Query the output variable names for a synthesized interpreter.
@@ -56,12 +60,12 @@ const char* tau_lang_mealy_step(int64_t handle, const char* input_json);
 // This is static metadata (same for all states); it does NOT return
 // state-dependent admissible values — use mealy_step() to test whether
 // a particular input assignment produces a valid output.
-// Returns NULL on error. Valid until the next call to this function.
+// Returns NULL on error.
 const char* tau_lang_mealy_output_vars(int64_t handle);
 
 // Query the input variable names needed for the next step.
 // Returns a JSON array of input variable names, e.g. ["i1"].
-// Returns NULL on error. Valid until the next call to this function.
+// Returns NULL on error.
 const char* tau_lang_mealy_input_vars(int64_t handle);
 
 // Query the current time step index.
@@ -91,7 +95,7 @@ int tau_lang_set_limit(const char* name, uint64_t value);
 // Writes the value in force to *value and returns 0, or returns -1 when no
 // limit has that name.
 int tau_lang_get_limit(const char* name, uint64_t* value);
-// JSON array of the limit names. Valid until the next call.
+// JSON array of the limit names.
 const char* tau_lang_limit_names(void);
 
 // The limits that are not a count.
@@ -102,7 +106,6 @@ void tau_lang_set_ltl_timeout_sec(int64_t seconds);
 int64_t tau_lang_get_ltl_timeout_sec(void);
 // "A", "B", "D" or "auto"; "" falls back to TAU_LTL_ALG.
 void tau_lang_set_ltl_algorithm(const char* algorithm);
-// Valid until the next call.
 const char* tau_lang_get_ltl_algorithm(void);
 
 // ---------------------------------------------------------------------------
@@ -120,10 +123,9 @@ const char* tau_lang_get_ltl_algorithm(void);
 // not a value of it; a refused text leaves the option as it was.
 int tau_lang_set_option(const char* name, const char* text);
 // The text option @p name reads, or NULL with the reason in
-// tau_lang_last_error() when no option has that name. Valid until the next
-// call.
+// tau_lang_last_error() when no option has that name.
 const char* tau_lang_get_option(const char* name);
-// JSON array of the option names. Valid until the next call.
+// JSON array of the option names.
 const char* tau_lang_option_names(void);
 
 #ifdef __cplusplus

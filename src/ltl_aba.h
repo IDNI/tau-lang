@@ -134,7 +134,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
 	mix(std::hash<std::string>{}(ltl_simplification_param));
-	mix(std::hash<std::string>{}(ltl_parameters_param));
 	mix(std::hash<std::string>{}(ltl_propositions_param));
 	mix(ltl_minimize_strategy_param ? 1 : 0);
 	mix(ltl_verify_strategy_param ? 1 : 0);
@@ -641,7 +640,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output);
  * @tparam node Tree node type.
  * @param fm Formula to rewrite.
  * @param at_start Whether @p fm is read from step 0, which lets the root
- * identities apply.
+ * identities apply. Those under a root always apply only when @p fm reads
+ * no lookback, so that its always statements start at step 0 too.
  * @return The rewritten formula, @p fm itself when no identity applies.
  */
 template <NodeType node>

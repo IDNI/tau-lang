@@ -1,12 +1,14 @@
 # Installs the SDK box (the Library component) of BUILD_DIR into PREFIX and
-# checks that it carries the license of everything it bundles.
+# checks that it carries the license of everything it bundles. WITH_HEADERS
+# says whether the build installs the headers (TAU_BUILD_STATIC_LIBRARY); the
+# box of such a build carries tau.h too.
 #
 #   cmake -DBUILD_DIR=<build> -DPREFIX=<scratch> -DWITH_CVC5=ON|OFF \
-#         -P check_sdk_licenses.cmake
+#         -DWITH_HEADERS=ON|OFF -P check_sdk_licenses.cmake
 
 cmake_minimum_required(VERSION 3.22)
 
-foreach(_var BUILD_DIR PREFIX WITH_CVC5)
+foreach(_var BUILD_DIR PREFIX WITH_CVC5 WITH_HEADERS)
 	if(NOT DEFINED ${_var})
 		message(FATAL_ERROR "check_sdk_licenses: ${_var} is not set")
 	endif()
@@ -60,9 +62,20 @@ if(WITH_CVC5)
 	endif()
 endif()
 
+# A box with headers carries the amalgamated tau.h, which the build generates
+# into its own folder and which the main.cpp of every artifact includes.
+get_filename_component(_box "${_lic}" DIRECTORY)
+set(_no_header FALSE)
+if(WITH_HEADERS AND NOT EXISTS "${_box}/include/tau.h")
+	set(_no_header TRUE)
+endif()
+
 file(REMOVE_RECURSE "${PREFIX}")
 if(_missing)
 	list(JOIN _missing ", " _missing)
 	message(FATAL_ERROR "check_sdk_licenses: missing under ${_lic}: ${_missing}")
+endif()
+if(_no_header)
+	message(FATAL_ERROR "check_sdk_licenses: the box has no include/tau.h")
 endif()
 message(STATUS "check_sdk_licenses: ok")

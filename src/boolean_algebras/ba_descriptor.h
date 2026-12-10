@@ -314,7 +314,9 @@ concept ba_has_bool_carrier_type = ba_has_descriptor_v<Node, BA>
 
 /// @brief @p BA decides a quantifier over its own theory for every value of
 /// the other variables, nullopt when that depends on them:
-/// `omcat_qe(var, body)`.
+/// `omcat_qe(var, body)`, body a conjunction under `ex var` or a
+/// wff_ex/wff_all node binding var itself. A binder of another variable at
+/// the top of body is one of its conjuncts, never the quantifier asked about.
 template <typename Node, typename BA>
 concept ba_has_omcat_qe = ba_has_descriptor_v<Node, BA>
 	&& requires(tref v, tref b) {
