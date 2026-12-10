@@ -2027,8 +2027,23 @@ result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 		std::optional<data_game_reuse_scope<node>> reuse;
 		if (ltl_self_check_steps() && !ltl_finite_semantics())
 			reuse.emplace();
+		auto verdict = sat_prepared(fm);
+		// sat reads a free variable as an uninterpreted constant, which
+		// `run` refuses (spec_free_variables): there is no program of
+		// `run` to check a T on, so the T stands unchecked, and a warning
+		// says so.
+		if (verdict.has_value() && verdict.value() && ltl_self_check_steps()
+			&& !ltl_finite_semantics()
+			&& !spec_free_variables<node>(written).empty())
+		{
+			TAU_TRY(bool v, std::move(verdict));
+			r.warning("this T is not checked on a run of its program "
+				"(self-check): run refuses a specification with a free "
+				"variable");
+			return r.with_assert_check_value(v);
+		}
 		TAU_TRY(bool v, checked_realizable_verdict<node>(written, fm,
-			sat_prepared(fm)));
+			std::move(verdict)));
 		return r.with_assert_check_value(v);
 	});
 }
