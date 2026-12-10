@@ -2,18 +2,18 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the seventeen knobs of the §1 ctx table
+ * @brief Anti-prenexing foundations: the eighteen knobs of the §1 ctx table
  * as process-wide defaults, plain `inline` globals in a dependency-free
  * header.
  *
  * `ctx::for_component` (ctx.h) copies the first six into a component's ctx
- * when the component is set up. The last eleven are read bare wherever they
+ * when the component is set up. The last twelve are read bare wherever they
  * are used. `propagate_growth`, which belongs to `SIMPLIFY`, `pin_width_max`,
  * which belongs to the pin sites, and `absorb_occ_max` and `guard_size_max`,
  * which belong to the result joins, run in every phase, with or without a
  * ctx; `expand_case_max`'s budget spans the components of a call; `arc_max`,
- * `window_fm_atoms_max`, `enum_max` and `lift_arms_max` belong to the
- * arithmetic isolation, which has no ctx;
+ * `window_fm_atoms_max`, `enum_max`, `lift_arms_max` and `test_points_max`
+ * belong to the arithmetic isolation, which has no ctx;
  * `case_literal_bits_max` and `case_bits_max` belong to `EXPAND`'s case
  * order, a pure function of the expanded formula and its block.
  *
@@ -113,6 +113,12 @@ inline size_t enum_max = 4;
 /// ROW off. Not a component knob: read bare, here. Precision, never
 /// soundness.
 inline size_t lift_arms_max = 4;
+
+/// §1 `test_points_max`: the most distinct candidates the isolation's
+/// `TEST POINTS` (§7) takes, `0` among them, and the most forms its reading
+/// gives one term; `0` switches it off. Not a component knob: read bare,
+/// here. Precision, never soundness.
+inline size_t test_points_max = 4;
 
 /// §1 `case_literal_bits_max`: the most bits `EXPAND`'s case order (§6)
 /// charges one conjunct of a member, or the constant bounds of one variable.

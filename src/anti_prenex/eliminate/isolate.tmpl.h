@@ -989,9 +989,17 @@ private:
 	void convert(size_t i, size_t below);
 	/// CONVERT's disequation for @p o in the conjunct @p k.
 	tref converted(size_t k, const occurrence& o);
-	/// The final pass: FM, HELLY or WINDOW FM, ANCHORED ENDS, ARCS or
-	/// ENUMERATE on each LAST candidate.
+	/// The final pass: FM, HELLY or WINDOW FM, ANCHORED ENDS, ARCS,
+	/// ENUMERATE or TEST POINTS on each LAST candidate.
 	void last_moves();
+	/// The end @p u of a bound after strictness: `u ⊞ 1` for a strict lower,
+	/// `u ⊟ 1` for a strict upper.
+	arith_form bound(arith_form u, bool lower, bool strict) const;
+	/// The side `a·x ⊞ t` in `[lo, hi]` as the arc `b·x ⊟ s ≤ d`, `b` the
+	/// lesser of `a` and `⊟a`: its start `s` and length `d`.
+	std::pair<arith_form, arith_form> arc_of(const modular_word& a,
+		const arith_form& t, const arith_form& lo,
+		const arith_form& hi) const;
 	/// THE ARCS of the variable @p i, its guards built; nothing when an
 	/// occurrence is no arc.
 	std::optional<arc_reading> read_arcs(size_t i);
@@ -1051,6 +1059,21 @@ private:
 	std::optional<enum_values> enumerable(size_t i);
 	/// ENUMERATE on the last variable @p i; false as for `arcs`.
 	bool enumerate(size_t i);
+	/// The disjunction over @p values of the instances `x ← v` of the
+	/// holders of the last variable @p i that read it, each SIMPLIFIED: one
+	/// that folds to `T` makes it `T`, one that folds to `F` drops.
+	tref instances(size_t i, std::span<const tref> values);
+	/// TEST POINTS' reading of the plain form @p f: its FORMS in @p x into
+	/// @p out, each `min` or `max` summand holding `x` read at a form of
+	/// either operand, @p atom handed the forms of the two operands of each
+	/// such summand, at any depth. False when `x` lies elsewhere, a form
+	/// holds it with a coefficient other than `0`, `1` or `−1`, or a term
+	/// has more than `test_points_max` forms.
+	template <typename Atom>
+	bool forms_of(const arith_form& f, tref x, std::vector<arith_form>& out,
+		const Atom& atom) const;
+	/// TEST POINTS on the last variable @p i; false as for `arcs`.
+	bool test_points(size_t i);
 	/// The last variable @p i leaves the block for the conjuncts @p out:
 	/// each holder whose form cancels it takes `x ← 0`, the others drop.
 	void replace_holders(size_t i, const trefs& out);
@@ -2787,6 +2810,27 @@ void part_isolation<node>::replace_holders(size_t i, const trefs& out) {
 }
 
 template <NodeType node>
+arith_form part_isolation<node>::bound(arith_form u, bool lower, bool strict)
+	const
+{
+	if (strict) u.constant = u.constant + (lower ? one : top);
+	return u;
+}
+
+template <NodeType node>
+std::pair<arith_form, arith_form> part_isolation<node>::arc_of(
+	const modular_word& a, const arith_form& t, const arith_form& lo,
+	const arith_form& hi) const
+{
+	auto minus = [](const arith_form& p, const arith_form& q) {
+		const arith_signed_form parts[] = { { &p, false }, { &q, true } };
+		return arith_form_sum<node>(parts);
+	};
+	return { a == std::min(a, -a) ? minus(lo, t) : minus(t, hi),
+		minus(hi, lo) };
+}
+
+template <NodeType node>
 std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 	using tau = tree<node>;
 	using kind = occurrence_kind;
@@ -2885,23 +2929,14 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 	};
 	// An end's other side after strictness, its guard emitted: a strict end
 	// at the last value leaves none, which no arc spells.
-	auto bound = [&](const end& n) {
+	auto arc_end = [&](const end& n) {
 		const arith_form& f = cs[n.k].r.form(1 - n.o.side);
 		arith_form u = scaled(form_rest{ &f, f.terms.size() }, one);
-		if (!n.strict) return u;
-		differs(u, n.lower ? top : modular_word(width));
-		return plus(std::move(u), n.lower ? one : top);
+		if (n.strict) differs(u, n.lower ? top : modular_word(width));
+		return bound(std::move(u), n.lower, n.strict);
 	};
 	r.arc.reserve(in.size());
 	r.coefficient.reserve(in.size());
-	// The side `a·x ⊞ t` in `[lo, hi]` as an arc of `b`, the lesser of `a`
-	// and `⊟a`.
-	auto arc_of = [&](const modular_word& a, const arith_form& t,
-		const arith_form& lo, const arith_form& hi)
-	{
-		return std::pair{ a == std::min(a, -a) ? sum(lo, t, true)
-			: sum(t, hi, true), sum(hi, lo, true) };
-	};
 	auto interval = [&](const modular_word& a, const arith_form& t,
 		const arith_form& lo, const arith_form& hi)
 	{
@@ -2913,8 +2948,8 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 	for (const input& h : in) {
 		if (h.other == SIZE_MAX) {
 			const end& n = ends[h.lower ? *h.lower : *h.upper];
-			const arith_form lo = h.lower ? bound(ends[*h.lower]) : zero;
-			const arith_form hi = h.upper ? bound(ends[*h.upper]) : full;
+			const arith_form lo = h.lower ? arc_end(ends[*h.lower]) : zero;
+			const arith_form hi = h.upper ? arc_end(ends[*h.upper]) : full;
 			if (h.lower && h.upper) emit(build_wff_neg<node>(
 				build_bf_lt<node>(term(hi), term(lo))));
 			const modular_word& a = cs[n.k].r.coefficient(n.o);
@@ -3438,7 +3473,6 @@ auto part_isolation<node>::enumerable(size_t i)
 
 template <NodeType node>
 bool part_isolation<node>::enumerate(size_t i) {
-	using tau = tree<node>;
 	const tref x = xs[i];
 	// Each instance would copy a unit holding `x`, nested or not.
 	auto unit_of_x = [x](tref m) {
@@ -3448,24 +3482,195 @@ bool part_isolation<node>::enumerate(size_t i) {
 			unit_of_x)) return false;
 	const std::optional<enum_values> values = enumerable(i);
 	if (!values) return false;
+	trefs at;
+	if (!values->empty) for (modular_word j = values->lo;; j = j + one) {
+		at.push_back(constant(j));
+		if (j == values->hi) break;
+	}
+	replace_holders(i, { instances(i, at) });
+	return true;
+}
+
+template <NodeType node>
+tref part_isolation<node>::instances(size_t i, std::span<const tref> values) {
+	using tau = tree<node>;
+	const tref x = xs[i];
 	std::vector<size_t> body;
 	for (size_t k : vs[i].holders)
 		if (!cs[k].r.of(x).empty()) body.push_back(k);
 	trefs disjuncts, instance;
-	if (!values->empty) for (modular_word j = values->lo;; j = j + one) {
-		const tref v = constant(j);
+	for (tref v : values) {
 		instance.clear();
 		for (size_t k : body) instance.push_back(subst_var<node>(cs[k].c, x,
 			v, regime::backed));
 		const tref r = simplified_and_join<node>(instance);
-		if (tau::get(r).equals_T()) {
-			disjuncts = { r };
-			break;
-		}
+		if (tau::get(r).equals_T()) return r;
 		if (!tau::get(r).equals_F()) disjuncts.push_back(r);
-		if (j == values->hi) break;
 	}
-	replace_holders(i, { simplified_or_join<node>(disjuncts) });
+	return simplified_or_join<node>(disjuncts);
+}
+
+template <NodeType node>
+template <typename Atom>
+bool part_isolation<node>::forms_of(const arith_form& f, tref x,
+	std::vector<arith_form>& out, const Atom& atom) const
+{
+	// The summands but the lattice ones holding `x`, in their order.
+	arith_form base(f.constant);
+	std::vector<std::pair<modular_word, arith_lattice>> lattice;
+	for (const arith_summand& s : f.terms) {
+		if ((s.m.size() == 1 && is_bare<node>(s.m[0], x))
+			|| std::ranges::none_of(s.m, [x](tref a) {
+				return free_in<node>(a, x); }))
+		{
+			base.terms.push_back(s);
+			continue;
+		}
+		std::optional<arith_lattice> m;
+		if (s.m.size() == 1) m = arith_lattice_of<node>(s.m[0], type);
+		if (!m) return false;
+		lattice.emplace_back(s.c, *m);
+	}
+	out.assign(1, std::move(base));
+	std::array<std::vector<arith_form>, 2> ops;
+	std::vector<arith_form> next;
+	for (const auto& [c, m] : lattice) {
+		for (size_t j = 0; j < 2; ++j) {
+			const arith_form* g = arith_form_of<node>(j ? m.b : m.a);
+			if (!g || !forms_of(*g, x, ops[j], atom)) return false;
+		}
+		if (!atom(ops[0], ops[1])) return false;
+		next.clear();
+		for (const arith_form& o : out) for (const auto& op : ops)
+			for (const arith_form& p : op) {
+				const arith_form cp = arith_form_scaled(p, c);
+				const arith_signed_form parts[] = { { &o, false },
+					{ &cp, false } };
+				next.push_back(arith_form_sum<node>(parts));
+				if (next.size() > test_points_max) return false;
+			}
+		out.swap(next);
+	}
+	return std::ranges::all_of(out, [&](const arith_form& g) {
+		return std::ranges::all_of(g.terms, [&](const arith_summand& s) {
+			return s.m.size() != 1 || !is_bare<node>(s.m[0], x)
+				|| s.c == one || s.c == top;
+		});
+	});
+}
+
+template <NodeType node>
+bool part_isolation<node>::test_points(size_t i) {
+	using tau = tree<node>;
+	if (!test_points_max) return false;
+	// That equation is SOLVE's: a SOLVE its guard refused must not come
+	// back through the laxer pair test.
+	if (const var_facts& f = facts(i); f.equation && f.valuation == 0)
+		return false;
+	const tref x = xs[i];
+	const arith_form zero{ modular_word(width) }, full{ top };
+	auto minus = [](const arith_form& p, const arith_form& q) {
+		const arith_signed_form parts[] = { { &p, false }, { &q, true } };
+		return arith_form_sum<node>(parts);
+	};
+	// The coefficient of `x` in a form, `0` when it holds none, and the
+	// form without it.
+	auto unit = [&](const arith_form& f) {
+		std::pair<modular_word, arith_form> r{ modular_word(width),
+			arith_form(f.constant) };
+		for (const arith_summand& s : f.terms)
+			if (s.m.size() == 1 && is_bare<node>(s.m[0], x)) r.first = s.c;
+			else r.second.terms.push_back(s);
+		return r;
+	};
+	// The start of `P < Q`, or of `¬(P < Q)`, as the row of the arcs reads
+	// it; nothing when neither form holds `x` or, setting `opposite`, when
+	// they hold it with opposite signs.
+	bool opposite = false;
+	auto start = [&](const arith_form& P, const arith_form& Q, bool neg)
+		-> std::optional<arith_form>
+	{
+		const auto [a, t] = unit(P);
+		const auto [b, u] = unit(Q);
+		if (a.is_zero() && b.is_zero()) return std::nullopt;
+		if (!a.is_zero() && !b.is_zero()) {
+			if (a != b) {
+				opposite = true;
+				return std::nullopt;
+			}
+			// `y = a·x ⊞ t` against `y ⊞ δ`.
+			const arith_form delta = minus(u, t);
+			return neg ? arc_of(a, t, minus(zero, delta), full).first
+				: arc_of(a, t, zero, minus(full, delta)).first;
+		}
+		// The other side is a bound on the side holding `x`.
+		const bool left = !a.is_zero(), lower = left == neg;
+		const arith_form e = bound(left ? Q : P, lower, !neg);
+		return arc_of(left ? a : b, left ? t : u, lower ? e : zero,
+			lower ? full : e).first;
+	};
+	// `p = 0`, or its negation: the one value, or every other one.
+	auto root = [&](const arith_form& p, bool neg)
+		-> std::optional<arith_form>
+	{
+		const auto [a, t] = unit(p);
+		if (a.is_zero()) return std::nullopt;
+		return arc_of(a, t, neg ? arith_form(one) : zero, neg ? full : zero)
+			.first;
+	};
+	// The distinct candidates, counted as they are collected, and the
+	// conjunct each was first read from.
+	subtree_unordered_set<node> seen;
+	trefs candidates;
+	std::vector<size_t> source;
+	auto collect = [&](const std::optional<arith_form>& s, size_t k) {
+		if (opposite) return false;
+		if (!s) return true;
+		// The terminal, against which the hooks fold `min` and `max`.
+		const tref c = s->terms.empty() && s->constant.is_zero()
+			? tau::_0(type) : arith_form_term<node>(*s, type);
+		if (!seen.insert(c).second) return true;
+		candidates.push_back(c);
+		source.push_back(k);
+		return candidates.size() <= test_points_max;
+	};
+	collect(zero, SIZE_MAX);
+	std::array<std::vector<arith_form>, 2> sides;
+	for (size_t k : vs[i].holders) {
+		const read_conjunct<node>& e = cs[k];
+		if (!e.r.is_order_atom() && !e.r.is_equation()) return false;
+		// A literal whose form cancels `x` takes `x ← 0`.
+		if (e.r.of(x).empty()) continue;
+		auto breakpoints = [&](const std::vector<arith_form>& ps,
+			const std::vector<arith_form>& qs)
+		{
+			for (const arith_form& P : ps) for (const arith_form& Q : qs)
+				for (const bool neg : { false, true })
+					if (!collect(start(P, Q, neg), k)) return false;
+			return true;
+		};
+		const unsigned char n = e.r.is_equation() ? 1 : 2;
+		for (unsigned char s = 0; s < n; ++s) {
+			const arith_form& f = e.r.form(s);
+			if (!forms_of(scaled(form_rest{ &f, f.terms.size() }, one), x,
+				sides[s], breakpoints)) return false;
+		}
+		const bool neg = e.r.negated();
+		if (n == 1) {
+			for (const arith_form& p : sides[0])
+				if (!collect(root(p, neg), k)) return false;
+		} else for (const arith_form& P : sides[0])
+			for (const arith_form& Q : sides[1])
+				if (!collect(start(P, Q, neg), k)) return false;
+	}
+	// THE PAIR TEST of each instance; the first candidate, `0`, widens none.
+	for (size_t k : vs[i].holders) {
+		if (cs[k].r.of(x).empty()) continue;
+		for (size_t c = 1; c < candidates.size(); ++c)
+			if (!merge_admitted<node>(cs[k].c, cs[source[c]].c, x,
+				candidates[c])) return false;
+	}
+	replace_holders(i, { instances(i, candidates) });
 	return true;
 }
 
@@ -3486,7 +3691,7 @@ void part_isolation<node>::last_moves() {
 			if (const std::optional<arc_reading> r = read_arcs(i);
 				r && (pair_atoms(i, *r) || anchored_ends(i, *r)
 					|| (arc_max && arcs(i, *r)))) continue;
-		if (enum_max) enumerate(i);
+		if (!(enum_max && enumerate(i))) test_points(i);
 	}
 }
 
