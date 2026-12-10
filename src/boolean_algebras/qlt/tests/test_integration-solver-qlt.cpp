@@ -213,10 +213,11 @@ TEST_SUITE("solve") {
 	// "No extreme" is that answer and no other: an UNKNOWN carries the
 	// same code and is none (the helper took any solver error).
 	TEST_CASE("an UNKNOWN is not the answer that no extreme exists") {
-		const char* system = "x:qlt < {a}:qlt && x < {b}:qlt && "
-			"x < {c}:qlt.";
+		const char* system = "(x:qlt >= {0}:qlt && b:sbf = 0) || "
+			"(x >= {1}:qlt && b = 1).";
 		CHECK( refused_with(answer(system, solver_mode::minimum),
-			"UNKNOWN: a qlt decision ranges over at most 2 named points") );
+			"UNKNOWN: --min and --max of a formula with variables of "
+			"the type :qlt and of another type") );
 		CHECK_FALSE( test_no_extreme_min(system) );
 		CHECK_FALSE( test_no_extreme_max(system) );
 	}
@@ -281,33 +282,39 @@ TEST_SUITE("solve") {
 			"(the order of first appearance): y has no greatest value") );
 	}
 
-	// A named point is a rational whose value is not known: the answer
-	// that holds for every value of the names is given (these answered
-	// UNKNOWN), and one that changes with them says that it does.
-	TEST_CASE("extremes that hold wherever a named point lies") {
+	// A named point `{c}` is the constant `<:c>`, whose value belongs to
+	// the model: one of the variables of the extreme, in the order of its
+	// first appearance. On the tip before, the answer was the one that held
+	// wherever c lay (`x := c` for `{c} <= x`), or UNKNOWN when it changed
+	// with c.
+	TEST_CASE("a named point is one of the variables of an extreme") {
 		CHECK( test_no_extreme_min("x:qlt < {c}:qlt && y:qlt = {0}:qlt.") );
 		CHECK( test_no_extreme_min("x:qlt < {c}:qlt && y:qlt = {0}:qlt "
 			"&& z:qlt = {0}:qlt.") );
+		CHECK( test_no_extreme_min("x:qlt < {a}:qlt && x < {b}:qlt.") );
 		CHECK( test_no_extreme_max("{c}:qlt < x:qlt.") );
-		CHECK( answer("{c}:qlt <= x:qlt.", solver_mode::minimum)
-			== model{ { "x", "c" } } );
-		CHECK( answer("{c}:qlt <= x:qlt && x <= {c}:qlt && y:qlt = {3}:qlt.",
-			solver_mode::maximum) == model{ { "x", "c" }, { "y", "3" } } );
+		// no x is least for every c: c has no least value
+		CHECK( test_no_extreme_min("{c}:qlt <= x:qlt.") );
+		const model m = answer("{c}:qlt <= x:qlt && x <= {c}:qlt && "
+			"y:qlt = {3}:qlt && x <= {5}:qlt.", solver_mode::maximum);
+		CHECK( m.size() == 3 );
+		CHECK( (m.contains("x") && m.at("x") == "5") );
+		CHECK( (m.contains("y") && m.at("y") == "3") );
+		CHECK( std::ranges::any_of(m, [](const auto& kv) {
+			return kv.first.starts_with("<:c>") && kv.second == "5"; }) );
 	}
-	TEST_CASE("an extreme that changes with a named point is unknown") {
+	TEST_CASE("an extreme a named point has none of") {
 		const char* system = "{c}:qlt <= x:qlt && {2}:qlt <= x.";
-		CHECK( refused_with(answer(system, solver_mode::minimum),
-			"UNKNOWN: the answer depends on where the named points lie") );
-		CHECK_FALSE( test_no_extreme_min(system) );
-		// the other end does not depend on c: nothing above
+		// c has no least value, whether x comes first (x is 2) or not:
+		// with no asked points the order is that of the form solve reads
+		const model m = answer(system, solver_mode::minimum);
+		CHECK( refused_with(m,
+			std::string(idni::tau_lang::messages::no_minimum_found)
+			+ ": the solutions have no least point in the order ") );
+		CHECK( (m.contains("error") && m.at("error").find(
+			"<:c> has no least value") != std::string::npos) );
+		CHECK( test_no_extreme_min(system) );
 		CHECK( test_no_extreme_max(system) );
-	}
-	TEST_CASE("more named points than the cap name the option") {
-		CHECK( refused_with(answer("x:qlt < {a}:qlt && x < {b}:qlt && "
-			"x < {c}:qlt.", solver_mode::minimum),
-			"UNKNOWN: a qlt decision ranges over at most 2 named points "
-			"(qlt-cells-max-params) and this one has 3; try "
-			"--qlt-cells-max-params 3") );
 	}
 
 	// Beside a variable of another type the points keep their extreme:
@@ -620,9 +627,10 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 			tau::build_bf_lt(q1(), x()) }).has_value() );
 	}
 
-	TEST_CASE("a named point declines") {
-		// a named point is one point, but not a known one
-		CHECK( !dlo({ atom("x : qlt < {a}:qlt.") }).has_value() );
+	TEST_CASE("a named point is a variable of the ordering") {
+		// a named point is the constant of its name, which the model
+		// gives a value (it declined)
+		CHECK( solved_and_satisfied({ atom("x : qlt < {a}:qlt.") }) );
 	}
 
 	TEST_CASE("an atom outside the ordering fragment declines") {
