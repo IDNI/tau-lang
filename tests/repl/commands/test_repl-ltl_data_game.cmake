@@ -186,7 +186,7 @@ add_raw_repl_test(ltl_data_game-input_read_later_through_lookback
 # empty set, which prints `bot` and is no value of qlt (qlt has no bottom).
 add_multiline_repl_test(ltl_data_game-qlt_free_output_is_a_point
 	"o1\\[0\\] := 0\n.*o1\\[1\\] := 2\n.*o1\\[2\\] := 0\n"
-	FLAGS --ltl-data-game-max-nodes 1
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1
 	FAIL_REGEX ":= bot|:= top|not executable"
 	STDIN "run 3 steps F(o1[t]:qlt = i1[1]:qlt).\\n{2}:qlt\\nq\\n"
 	REQUIRES ltlsynt)
