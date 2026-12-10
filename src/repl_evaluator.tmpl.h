@@ -2936,6 +2936,17 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			// (reading_share) and what expanding its references took
 			read_before_ = reading_share(read, lengths, i, commands.size())
 				+ (clock::now() - expanding);
+			// The command is read again after the commands before it ran,
+			// so the time limit in force now (a `set time-limit` earlier on
+			// the line, say) bounds that reading too: it stops once the
+			// command's time, from the share it already counted, is spent,
+			// as limits_scope counts the command's own time.
+			reading_deadline_ = time_limit_param
+				? std::optional((clock::now() - read_before_)
+					+ std::chrono::seconds(static_cast<
+						std::chrono::seconds::rep>(std::min(
+							time_limit_param, time_limit_max))))
+				: std::nullopt;
 			quit = run_commands(*one);
 			expanding = clock::now();
 			if (quit == 1 || (error && opt.error_quits)
