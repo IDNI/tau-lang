@@ -561,6 +561,10 @@ private:
 	/// before run_commands parses it: run_commands takes it, and it counts
 	/// in the time limits of the commands of that text (reading_share).
 	std::chrono::steady_clock::duration read_before_{};
+	/// When the reading of the line eval() reads stops: its start and the
+	/// time limit in force then; none without a time limit. A line read past
+	/// it answers that limit, and none of its commands runs.
+	std::optional<std::chrono::steady_clock::time_point> reading_deadline_;
 	// the first input may start with a UTF-8 byte order mark
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.

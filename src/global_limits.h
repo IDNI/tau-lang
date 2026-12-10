@@ -448,6 +448,18 @@ inline void poll_limits() {
 	check_limits();
 }
 
+/// Whether a limit of the command is reached now, noted as reached as
+/// @ref check_limits notes it, but without throwing: for code an exception
+/// must not leave, as the parser's reading (limited_reading.h). False
+/// outside a command. A failed allocation while measuring is the memory
+/// limit, as in a command.
+inline bool limits_due() noexcept {
+	try { check_limits(); }
+	catch (const limit_reached&) { return true; }
+	catch (...) { note_memory_exhausted(); return true; }
+	return false;
+}
+
 /// The deadline of the command; nullopt without a time limit or outside a
 /// command.
 inline std::optional<limits_state::clock::time_point> limits_deadline() {

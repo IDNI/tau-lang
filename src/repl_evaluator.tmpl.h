@@ -1818,9 +1818,17 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 			filt += src[i++];
 		}
 	}
-	tau_parser::result result = tau_parser::instance()
-		.parse(filt.c_str(), filt.size(),
-			{ .start = tau::cli, .dynamic_ctx = &names });
+	limited_reading text(filt, deadline_due(reading_deadline_));
+	tau_parser::result result = text.parse(tau_parser::instance(),
+		{ .start = tau::cli, .dynamic_ctx = &names });
+	// a line read past the time limit runs none of its commands
+	if (text.stopped()) {
+		error = true;
+		r.error(code::runtime_error,
+			std::string(limit_message(limit_kind::time)));
+		r.print(err);
+		return r;
+	}
 	if (!result.found) {
 		auto msg = result.parse_error
 			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
@@ -2524,16 +2532,28 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	// Reading the line counts in the time limits of its commands: this
 	// first reading and run_commands' parse, each command its share, and
 	// the expansion of a command's references, that command's.
+	// The parser stops reading the line once the reading alone has taken
+	// the time limit in force when it started (limited_reading.h).
 	using clock = std::chrono::steady_clock;
 	const auto reading = clock::now();
+	reading_deadline_ = time_limit_param
+		? std::optional(reading + std::chrono::seconds(static_cast<
+			std::chrono::seconds::rep>(
+				std::min(time_limit_param, time_limit_max))))
+		: std::nullopt;
 	const std::string filt = filter_cli_source(src);
+	std::optional<limited_reading> filt_text;
 	std::optional<tau_parser::result> parsed;
 	std::vector<std::array<size_t, 2>> refs;
 	if (filt.find('%') != std::string::npos) {
-		parsed.emplace(tau_parser::instance().parse(filt.c_str(),
-			filt.size(), { .start = tau::cli, .dynamic_ctx = &names }));
-		if (parsed->found) collect_formula_history_refs(
-			parsed->get_shaped_tree2(), false, refs);
+		filt_text.emplace(filt, deadline_due(reading_deadline_));
+		parsed.emplace(filt_text->parse(tau_parser::instance(),
+			{ .start = tau::cli, .dynamic_ctx = &names }));
+		// a line read past the limit is answered by make_cli, whose
+		// reading stops at once
+		if (parsed->found && !filt_text->stopped())
+			collect_formula_history_refs(
+				parsed->get_shaped_tree2(), false, refs);
 	}
 	auto expanding = clock::now();
 	const auto read = expanding - reading;

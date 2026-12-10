@@ -1482,10 +1482,16 @@ commands runs, and each command counts a share of that reading in
 proportion to the length of its text: no command counts the reading of
 another's text, and a limit set on the line bounds the commands after it,
 their reading included. A command whose share alone reaches its time limit
-answers `time limit reached` without starting. The reading is not stopped
-midway: a line the parser takes longer than the limit to read is answered
-once it is read. The memory the reading takes is not counted: the memory of
-a command is what it adds once it is read.
+answers `time limit reached` without starting. The parser stops reading a
+line once that reading alone has taken the time limit in force when it
+started: the line answers `time limit reached`, and none of its commands
+runs. In a command, as a value of type `tau` a step of `run` reads or a
+text an API call parses, the parser stops reading at the command's limit,
+and the command answers that limit. Only the reading stops early: the
+parser's report of the error in a text it stopped reading, and the tree it
+builds of a text it read whole, are not stopped. The memory the reading
+takes is not counted: the memory of a command is what it adds once it is
+read.
 
 ```bash
 tau --time-limit 60 --memory-limit 4096 -e "realizable G (F (o1[t] = i1[t]))."

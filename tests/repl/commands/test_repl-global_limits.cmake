@@ -52,8 +52,8 @@ add_repl_test(global_limits-time_until
 # than the square of the number of conjuncts: it reads this conjunction of
 # 120 disequalities in 4 to 6 s on a 2.4 GHz core (60 of them in 1 s), and
 # `whatis` does little more, so only the reading can pass a limit of 1 s.
-# The reading is not stopped midway: the answer comes once it ends. A parser
-# that reads the conjunction within the limit needs a longer one here.
+# A parser that reads the conjunction within the limit needs a longer one
+# here.
 set(_long "x1 != y1")
 foreach(_i RANGE 2 120)
 	string(APPEND _long " && x${_i} != y${_i}")
