@@ -17,7 +17,7 @@ include(add_repl_test)
 set(_refuses_like_run_marker "{2}:bv[2]")
 set(_refuses_like_run_marked "%1: \\{ 2 \\}:bv\\[2\\]")
 set(_refuses_like_run_fail "%[0-9]+: [TF]|%2: |UNKNOWN|contradicts itself|ssert|Segmentation|Aborted")
-set(_refuses_like_run_free "the variable must be quantified and cannot appear free \\(value=y\\)\nthe specification contains free variables")
+set(_refuses_like_run_free "y is a free variable\\. A specification cannot have one: write <:y> for an uninterpreted constant, or bind y with a quantifier\\.")
 set(_refuses_like_run_reserved "Stream name uses a reserved internal prefix \\(name=o__warmup\\)")
 
 # add_refuses_like_run_test(<name> <command> <spec> <error> [add_repl_test options])
@@ -79,7 +79,7 @@ endforeach()
 # internal error of the check.
 add_repl_test(refuses_like_run-sat_free_variable_unchecked
 	"sat G(o1[t]:sbf = x). run 2 steps G(o1[t]:sbf = x)."
-	"not checked on a run of its program[^\n]*\n(.*\n)?%1: T\n.*the specification contains free variables"
+	"not checked on a run of its program[^\n]*\n(.*\n)?%1: T\n.*x is a free variable\\. A specification cannot have one"
 	FAIL_REGEX "contradicts itself|%1: F|%2: |UNKNOWN|ssert|Segmentation|Aborted")
 
 # Controls, the same before and after: an uninterpreted constant keeps the
@@ -114,15 +114,24 @@ add_repl_test(refuses_like_run-valid_generated_marker_unchecked
 # A program set's hidden streams are named w_ps...; a stream the user names
 # so is refused as `run` refuses it, and with it the rest of the
 # specification is checked. Before: T with the check off, the internal
-# error with it on.
+# error with it on. The free variable y is refused first, by `run` and by
+# the commands that refuse one (review/ohad-prs); sat and valid read y as
+# a constant, so they refuse the stream name, and `run` then y.
 set(_program_set_prefix "G(w_psfoo[t]:bv[2] = y:bv[2]) && G(o__warmup[t]:bv[2] = {1}:bv[2])")
 set(_refuses_like_run_w_ps "Stream name uses a reserved internal prefix \\(name=w_psfoo\\)")
-foreach(cmd realizable unrealizable_core sat valid)
+foreach(cmd realizable unrealizable_core)
 	add_refuses_like_run_test(${cmd}_program_set_prefix ${cmd}
-		"${_program_set_prefix}" "${_refuses_like_run_w_ps}" REQUIRES bv)
+		"${_program_set_prefix}" "${_refuses_like_run_free}" REQUIRES bv)
+endforeach()
+foreach(cmd sat valid)
+	add_repl_test(refuses_like_run-${cmd}_program_set_prefix
+		"${cmd} ${_program_set_prefix}. ${_refuses_like_run_marker}. run 2 steps ${_program_set_prefix}."
+		"${_refuses_like_run_w_ps}\n(.*\n)?${_refuses_like_run_marked}\n(.*\n)?${_refuses_like_run_free}\n"
+		FAIL_REGEX "${_refuses_like_run_fail}"
+		NO_TRACE REQUIRES bv)
 endforeach()
 add_refuses_like_run_test(realizable_program_set_prefix_unchecked realizable
-	"${_program_set_prefix}" "${_refuses_like_run_w_ps}"
+	"${_program_set_prefix}" "${_refuses_like_run_free}"
 	FLAGS --ltl-self-check-steps 0 REQUIRES bv)
 
 # The whole input is checked, its definitions too, as a spec file is: a

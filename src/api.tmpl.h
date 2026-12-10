@@ -2023,15 +2023,23 @@ result<bool> api<node>::sat(tref fm, free_variable_reading& read) {
 		// variable is not: sat decides open formulas (README "Variables
 		// and uninterpreted constants").
 		TAU_TRY([[maybe_unused]] bool accepted, run_accepts(fm, false));
-		auto v = r.merge_take(decide_sat(fm));
+		auto v = r.merge_take(decide_sat(fm, read));
 		if (!v) return r;
 		return r.with_assert_check_value(*v);
 	});
 }
 
-/** @internal @copydoc api::decide_sat @endinternal */
+/** @internal @copydoc api::decide_sat(tref, tref) @endinternal */
 template <NodeType node>
 result<bool> api<node>::decide_sat(tref fm, tref program) {
+	free_variable_reading read;
+	return decide_sat(fm, read, program);
+}
+
+template <NodeType node>
+result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
+	tref program)
+{
 	return with_budget<node>([&] {
 		result<bool> r;
 		// the specification as written: the check runs the program `run`
@@ -2778,6 +2786,9 @@ template <NodeType node>
 bool api<node>::run_leaves_free(tref spec) {
 	spec = run_input_of<node>(spec);
 	if (!spec) return false;
+	// run refuses a free variable of the specification as written
+	// (spec_free_variables) before it normalizes it
+	if (!spec_free_variables<node>(spec).empty()) return true;
 	auto normalized = run_normal_form_if_open<node>(spec);
 	if (!normalized.has_value() || !normalized.value()) return false;
 	auto free = has_free_vars<node>(normalized.value());

@@ -1590,6 +1590,10 @@ private:
 	/// of conjuncts unsat_core tries (see decide_realizable). A T is
 	/// checked on the program `run` makes of @p program, @p fm when null.
 	static result<bool> decide_sat(tref fm, tref program = nullptr);
+	/// decide_sat(tref, tref), filling @p read as
+	/// sat(tref, free_variable_reading&)
+	static result<bool> decide_sat(tref fm, free_variable_reading& read,
+		tref program = nullptr);
 	/// valid_spec() of @p fm without its check of the user's input, which
 	/// valid() and valid_spec() make first.
 	static result<bool> decide_valid(tref fm);
