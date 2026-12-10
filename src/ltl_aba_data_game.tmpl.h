@@ -4235,12 +4235,20 @@ static result<data_game_verdict> solve_data_game_once(
 		~deadline_scope() { ltl_data_game_deadline = outer; }
 	} in_time;
 	deadline = in_time.start();
-	// every stream is an input or an output, and read at a relative step
+	// Every stream an atom reads is an input or an output, read at a step
+	// relative to t: the pipeline reads a fixed step through a stream of
+	// its own before the game (the step counter and its latches, the holds
+	// of hold_fixed_steps_beside_relative).
 	for (auto& [atom, _] : atoms)
 		for (tref var : tau::get(atom).select_top(is_child<node, tau::io_var>))
 			if (is_io_initial<node>(var)
 				|| io_var_direction<node>(tau::trim(var)) == 0)
-					return r.with_value(data_game_verdict::undecided);
+					return r.with_error(code::internal_error,
+						"the data game was given an atom that reads a "
+						"fixed step or a stream that is neither an input "
+						"nor an output",
+						{{label::value, truncate_for_message(
+							tau::get(atom).to_str())}});
 	// Reports of the deciders this call tries; a caller that decides demotes
 	// the rest to warnings.
 	report drops;
@@ -4252,16 +4260,33 @@ static result<data_game_verdict> solve_data_game_once(
 		if (r.report().has_error()) return r;
 		return r.with_value(data_game_verdict::undecided);
 	}
-	// A construction may name the condition Rabin or Streett, which the
-	// solver does not read; the next one is then tried.
+	// A construction that fails, times out, or gives a game no arena is
+	// read from leaves the game to the next one. Each failed construction
+	// is a rejected candidate: a warning once an arena is built, an error
+	// of the game when none is.
 	data_arena<node> arena;
 	bool built = false;
+	std::vector<std::pair<std::string, report>> failed;
 	for (const auto& algo : ltlsynt_game_algorithms()) {
-		TAU_TRY(auto game, alg_d::call_ltlsynt_game(skeleton, input_props,
-			output_props, algo));
-		if ((built = build_data_arena<node>(arena, game, atoms))) break;
+		auto game = alg_d::call_ltlsynt_game(skeleton, input_props,
+			output_props, algo);
+		if (!game.has_value()) {
+			LOG_DEBUG << "Data game: ltlsynt --algo=" << algo
+				<< " gives no game";
+			// without ltlsynt no construction gives a game
+			const bool missing = report_has_code(game.report(),
+				code::not_found);
+			failed.emplace_back(algo, std::move(game).report());
+			if (missing) break;
+			continue;
+		}
+		if ((built = build_data_arena<node>(arena, game.value(), atoms)))
+			break;
 		arena = {};
 	}
+	for (auto& [algo, rep] : failed)
+		append_rejected_candidate(r, "ltlsynt gave no game with this "
+			"construction", "--algo=" + algo, std::move(rep), built);
 	if (!built) {
 		LOG_DEBUG << "Data game undecided: no ltlsynt game construction "
 			"gives an arena the solver reads";
