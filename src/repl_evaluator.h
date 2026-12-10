@@ -13,6 +13,7 @@
 #define __IDNI__TAU__REPL_EVALUATOR_H__
 
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <ostream>
@@ -361,8 +362,12 @@ private:
 	/// history. A command other than a control command (quit, clear, help,
 	/// version, get, set, enable, disable, toggle, reset) is refused while
 	/// the tref budget is exceeded.
+	/// @param read The time reading the command took, its share of the
+	/// reading of its line (reading_share): it counts in the command's time
+	/// limit.
 	/// @return 1 for `quit`, 0 otherwise.
-	int eval_cmd(const tt& n);
+	int eval_cmd(const tt& n,
+		std::chrono::steady_clock::duration read = {});
 
 	/// @brief Print an "invalid argument" error and return `nullptr`.
 	tref invalid_argument() const;
@@ -382,13 +387,18 @@ private:
 	/// @brief Parse @p src as a REPL command line, with the session's ADT
 	/// types, and infer its BA types. A parse error is printed here and sets
 	/// `error`.
+	/// @param lengths When given, receives the length of the text of each
+	/// command of the line, in order.
 	/// @return The command line tree; a null value when @p src ends before
 	/// the command does (more input is needed); an error on a parse
 	/// failure.
-	result<tref> make_cli(const std::string& src);
+	result<tref> make_cli(const std::string& src,
+		std::vector<size_t>* lengths = nullptr);
 
 	/// @brief Parse, then run, the commands of @p src (the part of eval()
-	/// after a `run` answer is ruled out).
+	/// after a `run` answer is ruled out). The time reading @p src took,
+	/// read_before_ and its parse here, counts in the time limits of its
+	/// commands, each its share (reading_share).
 	/// @return eval()'s code: 0, 1 to quit, 2 when more input is needed.
 	int run_commands(const std::string& src);
 
@@ -594,6 +604,14 @@ private:
 	std::unique_ptr<run_session> running;
 	/// What the next eval() call answers, while a `run` waits.
 	std::optional<pending_request> pending;
+	/// The time eval() took to read the text it hands run_commands next,
+	/// before run_commands parses it: run_commands takes it, and it counts
+	/// in the time limits of the commands of that text (reading_share).
+	std::chrono::steady_clock::duration read_before_{};
+	/// When the reading of the line eval() reads stops: its start and the
+	/// time limit in force then; none without a time limit. A line read past
+	/// it answers that limit, and none of its commands runs.
+	std::optional<std::chrono::steady_clock::time_point> reading_deadline_;
 	// the first input may start with a UTF-8 byte order mark
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.

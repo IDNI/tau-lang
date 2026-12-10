@@ -17,6 +17,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "global_limits.h"
+
 namespace idni::tau_lang {
 
 // A reduced ordered BDD without complement edges; node 0 is false and node 1
@@ -112,10 +114,14 @@ struct data_bdd {
 
 	// Fills the table once the time `t` passes.
 	void stop_at(clock::time_point t) { deadline = t; }
-	// Whether the deadline passed; it then fills the table.
+	// Whether the deadline passed; it then fills the table. Every 2^14
+	// calls it also checks the limits of the command (global_limits.h),
+	// which end the work at once.
 	bool passed_deadline() {
-		if (deadline == clock::time_point::max() || until_clock--) return late;
+		if (until_clock--) return late;
 		until_clock = 1u << 14;
+		check_limits();
+		if (deadline == clock::time_point::max()) return late;
 		if (clock::now() >= deadline) late = full = true;
 		return late;
 	}

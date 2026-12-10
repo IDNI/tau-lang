@@ -57,6 +57,29 @@ if(NOT WIN32)
 		"TAU_STUB_LTLSYNT=wrong_strategy_always ${_odd_ltlsynt} ${TAU_RUN} -e \"${_recur}\""
 		"%1: T"
 		FAIL_REGEX "UNKNOWN|ltlsynt_rejected_strategies|Aborted|core dumped" REQUIRES ltlsynt bv)
+	# A strategy check that the time limit stops answers that limit, as any
+	# other step does, and not that the check failed: the stub's autfilt
+	# sleeps through the check against the formula (`--intersect=`) or
+	# through the check against the inputs (`--is-complete`). The same
+	# command without the sleep answers within the same limit, so the limit
+	# is reached in the check.
+	set(_checked "G(F(o1[t]:bv[1] = 1 || i1[t]:bv[1] = 1))")
+	foreach(_case "formula;ltl;(^|\n)REALIZABLE" "inputs;sat;%[0-9]+: T")
+		list(GET _case 0 _against)
+		list(GET _case 1 _cmd)
+		list(GET _case 2 _answer)
+		set(_limited "${TAU_RUN} --time-limit 10 -e \"set ltl-verify-strategy true. ${_cmd} ${_checked}\"")
+		add_raw_repl_test(ltl_size-check_against_${_against}_reaches_the_time_limit
+			"TAU_STUB_LTLSYNT=check_${_against}_sleeps ${_odd_ltlsynt} ${_limited}"
+			"time limit reached"
+			FAIL_REGEX "UNKNOWN|internal error|could not be checked|REALIZABLE|%[0-9]+: [TF]|Aborted|core dumped"
+			TIMEOUT 120 REQUIRES ltlsynt bv)
+		add_raw_repl_test(ltl_size-check_against_${_against}_within_the_time_limit
+			"${_odd_ltlsynt} ${_limited}"
+			"${_answer}"
+			FAIL_REGEX "UNKNOWN|internal error|limit reached|Aborted|core dumped"
+			TIMEOUT 120 REQUIRES ltlsynt bv)
+	endforeach()
 endif()
 
 add_repl_test(ltl_size-minimize_set_get
