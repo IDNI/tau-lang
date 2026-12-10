@@ -25,12 +25,13 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Largest state count accepted from an `ltlsynt` HOA strategy; a
- * larger count is treated as a garbled header (SY-R3), not an automaton.
+ * @brief No effect, kept so that a script that sets it still runs: a
+ * garbled state count of an `ltlsynt` HOA is one above the length of its
+ * text (hoa_scan::scan), and no number decides whether a HOA is read.
  *
- * Runtime parameter by policy (`--ltl-hoa-max-states`, REPL
- * `set ltl-hoa-max-states`, `api::set_ltl_hoa_max_states`); 0 = unlimited.
- * Default 2^22. Read through @ref ltl_hoa_max_states.
+ * Runtime parameter (`--ltl-hoa-max-states`, REPL
+ * `set ltl-hoa-max-states`, `api::set_ltl_hoa_max_states`). Default 2^22.
+ * Read through @ref ltl_hoa_max_states.
  */
 inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 
@@ -312,8 +313,8 @@ inline std::string ltl_export_strategy_file_param;
 inline std::string ltl_simplification_param;
 
 /// `ltl-synth-algo`: the construction of `ltlsynt --algo=` for a verdict.
-/// The parity game of the data game tries it before acd and sd. Empty
-/// keeps the default of ltlsynt.
+/// The parity game of the data game tries it before acd, ps and ds. sd is
+/// asked as acd (sd_not_asked_warning). Empty keeps the default of ltlsynt.
 inline std::string ltl_synth_algo_param;
 
 /// `ltl-decompose`: `ltlsynt --decompose=` for a verdict, yes or no. The
@@ -337,8 +338,9 @@ inline bool ltl_verify_strategy_param = false;
  * @brief Most states a strategy of ltlsynt may keep, after the
  * minimisation of `ltl-minimize-strategy`.
  *
- * Above it the strategy is asked again with `--simplify=bwoa-sat`; a
- * strategy still above it answers UNKNOWN. Runtime parameter by policy
+ * Above it the strategy is asked again with `--simplify=bwoa-sat`, and the
+ * smaller is kept; a strategy still above it is used, with a warning. A
+ * method choice: the verdict never depends on it. Runtime parameter by policy
  * (`--ltl-strategy-max-states`, REPL `set ltl-strategy-max-states`,
  * `api::set_ltl_strategy_max_states`); 0 = no bound. Read through
  * @ref ltl_strategy_max_states.

@@ -265,16 +265,17 @@ State: 0
 			"HOA: v1\nStates: 1\nStart: -1" + tail).has_error());
 		CHECK(alg_d::parse_synth_game_hoa(
 			"HOA: v1\nStates: 1\nStart: x" + tail).has_error());
-		// The state cap is the runtime parameter ltl_hoa_max_states.
+		// A count above the length of the text is garbled; ltl-hoa-max-states
+		// bounds nothing, so a game above it is read.
+		CHECK(alg_d::parse_synth_game_hoa(
+			"HOA: v1\nStates: 100000\nStart: 0" + tail).has_error());
 		const size_t saved = ltl_hoa_max_states_param;
 		ltl_hoa_max_states_param = 3;
-		CHECK(alg_d::parse_synth_game_hoa(
-			"HOA: v1\nStates: 4\nStart: 0" + tail).has_error());
-		auto ok3_r = alg_d::parse_synth_game_hoa(
-			"HOA: v1\nStates: 3\nStart: 0" + tail);
-		REQUIRE(ok3_r.has_value());
-		CHECK(ok3_r.value().num_states == 3);
+		auto ok4_r = alg_d::parse_synth_game_hoa(
+			"HOA: v1\nStates: 4\nStart: 0" + tail);
 		ltl_hoa_max_states_param = saved;
+		REQUIRE(ok4_r.has_value());
+		CHECK(ok4_r.value().num_states == 4);
 	}
 
 	TEST_CASE("[ALG-D-32c] the parser reads more atomic propositions than "
@@ -1511,6 +1512,64 @@ TEST_SUITE("[Algorithm D: product game construction]") {
 
 } // TEST_SUITE("[Algorithm D: product game construction]")
 
+
+// With --algo=sd, Spot 2.16.3 answers UNREALIZABLE for some realizable
+// formulas, and the game it builds for them is one the environment wins.
+// Neither answer carries a strategy to check, so tau asks acd where
+// ltl-synth-algo names sd, with a warning.
+TEST_SUITE("[Algorithm D: sd decides no verdict and no game]") {
+
+	static bool system_wins_sd(const alg_d::synth_game& g) {
+		std::vector<omcat::qlt_type3> T3(1);
+		auto pg = alg_d::build_product_game(g, 1, T3, {0}, 0, 0);
+		REQUIRE(pg.has_value());
+		return pg.value().n_states > 0 && alg_d::zielonka_win_player1(
+			pg.value()).count(pg.value().init) != 0;
+	}
+
+	static std::string printed(const report& rep) {
+		std::ostringstream os;
+		rep.print(os);
+		return os.str();
+	}
+
+	// c holds at every step, a from the second on, and b follows i, so
+	// F a holds at every step and the system wins. --algo=sd answers
+	// UNREALIZABLE; acd, ps, ds, lar and lar.old answer REALIZABLE.
+	static const char* sd_wrong =
+		"G(F a | !F b) & G c & G(c <-> X a) & G(c -> (b <-> i))";
+
+	TEST_CASE("a verdict asked with sd is that of acd"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		synthesis_options sd;
+		sd.algo = "sd";
+		auto r = synthesize(sd_wrong, { "i" }, { "a", "b", "c" }, 60, sd);
+		const std::string text = printed(r.report());
+		INFO(text);
+		REQUIRE(r.has_value());
+		CHECK(r.value().realizable);
+		CHECK(text.find("so the verdict is that of --algo=acd")
+			!= std::string::npos);
+	}
+
+	TEST_CASE("a game asked with sd is that of acd"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto g = synthesize_game(sd_wrong, { "i" }, { "a", "b", "c" }, 60,
+			"sd");
+		const std::string text = printed(g.report());
+		INFO(text);
+		REQUIRE(g.has_value());
+		CHECK(text.find("so the game is that of --algo=acd")
+			!= std::string::npos);
+		auto game = alg_d::parse_synth_game_hoa(g.value());
+		REQUIRE(game.has_value());
+		CHECK(game.value().acc_known);
+		CHECK(!game.value().multi_colored);
+		CHECK(system_wins_sd(game.value()));
+	}
+}
 
 // ── LG-12 / AL-N4: one initial-memory convention, (F) ρ₀ = type_of(0) ────────
 //

@@ -1830,10 +1830,14 @@ result<bool> api<node>::realizable(tref fm) {
 			if (verdict.has_value() || !sat_decides) return std::nullopt;
 			auto s = sat_prepared(fm);
 			if (!s.has_value()) return std::nullopt;
+			// the answer is the one of sat: the closing line of the
+			// pipeline, and a tool it lacked, would read as its word
+			report pipeline = std::move(verdict).report();
+			hide_replaced_route_closing(pipeline);
 			append_rejected_candidate(r, "the LTL(ABA) pipeline gave no "
 				"verdict; the formula reads no input, so it is decided "
 				"by its satisfiability", TAU_TO_STR(target),
-				std::move(verdict).report());
+				std::move(pipeline));
 			return r.merge_take(std::move(s));
 		};
 		if (has_ctl_star_operators<node>(fm)) {
@@ -2265,8 +2269,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			? std::optional<bool>(whole.value()) : std::nullopt;
 		r.merge(std::move(whole));
 		++checks;
-		if (!decided) return r.with_error(code::solver_error, "UNKNOWN: "
-			"the specification gets no verdict, so it has no core");
+		if (!decided) return close_without_verdict(r, "UNKNOWN: the "
+			"specification gets no verdict, so it has no core");
 		if (*decided) return r.with_assert_check_value(trefs{});
 		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
 		// so what stays is subset-minimal (bar undecided sub-checks).
@@ -2361,7 +2365,7 @@ result<bool> api<node>::valid_spec(tref fm) {
 			auto s = sat(inputs_as_outputs<node>(tau::build_wff_neg(main)));
 			if (!s.has_value()) {
 				r.merge(std::move(s));
-				return r.with_error(code::solver_error,
+				return close_without_verdict(r,
 					"UNKNOWN: validity of this full-LTL formula could not "
 					"be decided");
 			}

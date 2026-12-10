@@ -228,9 +228,10 @@ add_repl_test(ltl_features-explain_without_counter_strategy
 	"explain always o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0"
 	"no counter-strategy: ltlsynt did not decide the core" REQUIRES ltlsynt)
 
-# a cap that fires in one decision leaves the next one its verdict
+# a bound that one decision's strategy exceeds keeps that verdict, and the
+# next one's
 add_multiline_repl_test(ltl_features-cap_does_not_reach_next_decision
-	"above ltl-strategy-max-states \\(1\\).*: F"
+	"above ltl-strategy-max-states \\(1\\).*: T.*: F"
 	"set ltl-strategy-max-states 1"
 	"realizable (G(o1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 0))) && (G(o1[t]:bv[1] = 0 -> F(o1[t]:bv[1] = 1)))"
 	"set ltl-strategy-max-states 0"

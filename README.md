@@ -1162,10 +1162,12 @@ is, for each i, that no run of the strategy satisfies `A && !Ci`
 negated formula, which for a large one takes far longer than synthesis.
 
 A strategy that fails is not used: ltlsynt is asked again with its other
-constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), the
-first strategy that satisfies the formula is taken, and when none does the
-answer is UNKNOWN. So is the answer when the check cannot be made, for
-instance within `ltl-timeout`. The report counts rejected strategies as
+constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), and the
+first strategy that satisfies the formula is taken. When none does, ltlsynt
+has answered REALIZABLE without a strategy that shows it, and the command
+ends with an internal error, never with UNKNOWN. So does a check that cannot
+be made; a missing `ltlfilt`, `ltl2tgba` or `autfilt` is a configuration
+error. The report counts rejected strategies as
 `ltlsynt_rejected_strategies`. The check is made once, when a strategy is
 built, never while a specification runs; it costs about 20 ms per strategy
 on small formulas. The counter-strategy that `ltl-witness` prints is not
@@ -1180,10 +1182,10 @@ strategy it came from. ltlsynt already reduces its strategies by bisimulation
 (`ltl-simplification bisim` or `bwoa`), so the option shrinks mainly the
 strategies of `ltl-simplification no`.
 
-`ltl-strategy-max-states n` bounds the states of a strategy, after that
-minimisation. A larger strategy is asked again with `--simplify=bwoa-sat`, and
-one still above the bound answers UNKNOWN, since a smaller strategy may exist
-that ltlsynt did not find.
+`ltl-strategy-max-states n` asks for a strategy of at most `n` states, after
+that minimisation. A larger strategy is asked again with `--simplify=bwoa-sat`,
+and the smaller is kept; one still above the bound is used, with a warning.
+The verdict never depends on the bound.
 
 ### Realizability algorithm
 
@@ -1239,10 +1241,10 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    when its strategy wins against the data and UNKNOWN otherwise.
 6. The **data game** decides exactly. `ltlsynt --print-game-hoa` prints
    the parity game of the skeleton of (2), without any constraint the
-   later steps add (`--algo=acd`, or `--algo=sd` when that construction
-   fails or gives a condition that is no parity condition; a parity
-   condition by another name, such as `Rabin 1` or `Streett 1`, is read
-   as one), and that game is played on the data: at every step the
+   later steps add (`--algo=acd`, or `--algo=ps`, then `--algo=ds`, when
+   that construction fails or gives a condition that is no parity
+   condition; a parity condition by another name, such as `Rabin 1` or
+   `Streett 1`, is read as one), and that game is played on the data: at every step the
    environment picks the inputs after the history is fixed, the system
    then picks the outputs, and each atom of a move is read on those
    values. The winning regions are sets of histories (the last values of
@@ -1359,8 +1361,16 @@ formula), and under Moore semantics `REALIZABLE` for some unrealizable ones
 another source has these defects. A build from source keeps an `ltlsynt` of
 the `PATH` only when it is Spot 2.16 or later and passes a probe of each
 defect; otherwise configure builds the patched Spot 2.16.3 and the build uses
-it through `spot-bin`. With an unpatched `ltlsynt`, `set ltl-synth-algo acd`
-avoids the faulty construction and `set ltl-decompose no` the decomposition.
+it through `spot-bin`. Tau runs the same probes on the `ltlsynt` it finds
+before it uses a verdict of it, once per file that passes them, and runs no
+`ltlsynt` that fails one: the command then ends with a configuration error
+that names the file and the probe it failed, and the next call probes the
+file again. Set `spot-bin` to the folder of a patched Spot,
+such as the one of the package.
+
+An `ltlsynt` that gives no verdict, or a strategy tau cannot read, ends the
+command with an internal error, never with UNKNOWN; a missing `ltlsynt` is a
+configuration error.
 
 #### Synthesis algorithms
 
@@ -1428,7 +1438,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-timeout` | 60 | Wall-clock limit in seconds for each `ltlsynt` call and each data game (0 = no limit). At most 86400 (one day): a larger value is stored as 86400, without a message. |
 | `ltl-qe-max-vars` | 2 | Free-variable cap for the omcat (`qlt`) existential quantifier-elimination fast path (0 = off). Values above 2 enable a fast path that is not sound. Keep the default. |
 | `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
-| `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
+| `ltl-hoa-max-states` | 4194304 (2^22) | No effect: a state count of an `ltlsynt` HOA above the length of its text is a garbled header, and no number decides whether a HOA is read. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
@@ -1451,11 +1461,11 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
 | `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
-| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. Any other word is an error. |
+| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd`, `ps` and `ds`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. `sd` is asked as `acd`, with a warning: with it, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas, and builds for them a game the environment wins. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
-| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
-| `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it answers UNKNOWN (0 = no bound). |
+| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, the command ends with an internal error, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
+| `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it is used, with a warning; the verdict never depends on it (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases. A wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has `S` or `T` (0 = never split, read as at most 16). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
@@ -4363,11 +4373,11 @@ over the variable:
 | -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call and each data game (default 60; 0 = no watchdog; at most 86400) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
 | -k, --ltl-qe-max-vars         | free-variable cap of the omcat QE fast path; above 2 is not sound (default 2; 0 = off) |
-| -Y, --ltl-hoa-max-states      | largest state count accepted from an `ltlsynt` HOA strategy (default 4194304; 0 = unlimited) |
+| -Y, --ltl-hoa-max-states      | no effect: a garbled state count of an ltlsynt HOA is one above the length of its text (default 4194304) |
 | -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into in the Algorithm D game (default 512; 0 = unlimited) |
 | -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
 |     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause answers UNKNOWN (default 64; 0 = no check) |
-|     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
+|     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has since or trigger (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
@@ -4390,7 +4400,7 @@ over the variable:
 |     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
 |     --ltl-verify-strategy     | check each strategy against its formula, and ask the other constructions of ltlsynt when it does not satisfy it (default: false) |
 |     --ltl-simplification      | `ltlsynt --simplify`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat`; `none` means `no` (empty = the ltlsynt default) |
-|     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`; the data game tries it first (empty = the ltlsynt default) |
+|     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd` (`sd` is asked as `acd`); the data game tries it first (empty = the ltlsynt default) |
 |     --ltl-decompose           | `ltlsynt --decompose` of a verdict: `yes` or `no` (empty = the ltlsynt default) |
 |     --ltl-semantics           | read a temporal formula over infinite traces or over the finite traces of LTLf, whose end the system chooses: infinite or finite (default infinite) |
 |     --ltl-propositions        | what one proposition of an LTL skeleton stands for: a comparison over a stream, a data subformula, or a data subformula split into its comparisons when another proposition holds one of them: atoms, subformulas or hybrid (default hybrid) |
@@ -4814,8 +4824,9 @@ larger value is stored as 86400, without a message.
 * `ltl-qe-max-vars`: free-variable cap of the omcat quantifier-elimination
 fast path. 2 by default. Values above 2 enable a fast path that is not sound.
 
-* `ltl-hoa-max-states`: largest state count accepted from an `ltlsynt` HOA
-strategy. 4194304 by default. 0 = unlimited.
+* `ltl-hoa-max-states`: no effect. A state count of an `ltlsynt` HOA above
+the length of its text is a garbled header, and no number decides whether a
+strategy is read. 4194304 by default.
 
 * `ltl-guard-max-cubes`: cap on the DNF cubes a HOA guard may expand into in
 the Algorithm D product game. 512 by default. 0 = unlimited.
@@ -4832,10 +4843,10 @@ produces, turns the verdict into UNKNOWN. A clause the trace leaves open (an
 `always` it does not break, a `sometimes` it does not meet) counts as kept.
 64 by default. 0 = no check.
 
-* `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` may
+* `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` should
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
-`--simplify=bwoa-sat`, and one still above the bound answers UNKNOWN. 0 by
-default, no bound.
+`--simplify=bwoa-sat`, and the smaller is kept; one still above the bound is
+used, with a warning. The verdict never depends on it. 0 by default, no bound.
 * `ltl-max-game-aps`: the most atomic propositions of the product game of
 Algorithm D (`ltl-alg D` and the qlt semantic revision), which enumerates
 every assignment of them; a larger game answers UNKNOWN. 30 by default,

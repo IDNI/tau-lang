@@ -205,7 +205,8 @@ foreach(_tau_repl_test ${_tau_repl_tests})
 		set(_tau_repl_env "")
 	endif()
 	list(PREPEND _tau_repl_env "OPENAI_API_KEY=" "ANTHROPIC_API_KEY=")
-	if(TAU_SPOT_BIN)
+	# a case that sets TAU_SPOT_BIN (a stub folder) keeps its own
+	if(TAU_SPOT_BIN AND NOT _tau_repl_env MATCHES "TAU_SPOT_BIN=")
 		list(APPEND _tau_repl_env "TAU_SPOT_BIN=${TAU_SPOT_BIN}")
 	endif()
 	set_tests_properties("${_tau_repl_test}" PROPERTIES

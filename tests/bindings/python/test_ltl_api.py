@@ -2,7 +2,7 @@
 """
 Test script checking the LTL verdicts of the binding that
 test_ltl_decisions_api.py leaves out: valid over U, W, S and T, and the
-UNKNOWN of a spec when no backend is found at all.
+configuration error of a spec when no backend is found at all.
 """
 
 import os
@@ -25,7 +25,8 @@ def test_valid():
 
 def test_no_backend_gives_no_verdict():
 	# Without ltlsynt the realizability of a full-LTL spec is not decided:
-	# the result is an error, never the verdict False.
+	# the result is a configuration error, never the verdict False, and
+	# never UNKNOWN.
 	path, spot_bin = os.environ.get("PATH", ""), tau.get_option("spot-bin")
 	assert spot_bin, "no spot-bin option"
 	os.environ["PATH"] = ""
@@ -36,7 +37,9 @@ def test_no_backend_gives_no_verdict():
 			assert not r and r.value is None, \
 				f"{command.__name__}: {r.value!r}"
 			errors = [str(e) for e in r.report.errors]
-			assert any("UNKNOWN" in e for e in errors), \
+			assert any("configuration error" in e for e in errors), \
+				f"{command.__name__}: {errors}"
+			assert not any("UNKNOWN" in e for e in errors), \
 				f"{command.__name__}: {errors}"
 	finally:
 		os.environ["PATH"] = path
