@@ -7121,60 +7121,74 @@ hoa_automaton interpreter<node>::determinise() const {
 template <NodeType node>
 std::vector<std::vector<size_t>>
 interpreter<node>::boundary_traces(int n, int max_length) const {
-	std::vector<std::vector<size_t>> traces;
-	if (n <= 0 || max_length <= 0) return traces;
-	if (!cached_solution.has_value() || cached_solution_stale_) return traces;
+	if (n <= 0 || max_length <= 0) return {};
+	if (!cached_solution.has_value() || cached_solution_stale_) return {};
 	const auto& aut = cached_solution->aut;
-	if (aut.num_states == 0) return traces;
-
-	// DFS from initial_state, collect simple paths (no repeated state)
-	// up to max_length. Then sort by length (longest first) and take n.
-	//
-	// "Simple path" rules out cycles, which is what we want for "extremal
-	// before-it-loops" traces. A separate cycle-discovery pass could be
-	// added later if the canonical "longest delay before eventually
-	// fires" semantics requires it (cycles are the natural representation
-	// of unbounded delay).
-	std::vector<std::vector<size_t>> all_paths;
-	std::vector<size_t> stack;
-	std::vector<bool> on_stack(aut.num_states, false);
+	if (aut.num_states == 0) return {};
 	// initial_state is untrusted elsewhere (make_interpreter range
-	// checks it); an out-of-range value would overrun on_stack.
+	// checks it); an out-of-range value would overrun on_path.
 	if (aut.initial_state >= aut.num_states) return {};
 
-	std::function<void(size_t, int)> dfs = [&](size_t u, int depth) {
-		stack.push_back(u);
-		on_stack[u] = true;
+	// The distinct successors of each state in increasing order: the
+	// depth-first search below then meets the simple paths from the
+	// initial state in increasing lexicographic order, each prefix before
+	// its extensions.
+	std::vector<std::vector<size_t>> succ(aut.num_states);
+	for (size_t u = 0; u < aut.num_states && u < aut.edges.size(); ++u) {
+		for (const auto& e : aut.edges[u])
+			if (e.dst < aut.num_states) succ[u].push_back(e.dst);
+		std::ranges::sort(succ[u]);
+		succ[u].erase(std::unique(succ[u].begin(), succ[u].end()),
+			succ[u].end());
+	}
 
-		// Always record current path (non-empty).
-		all_paths.push_back(stack);
-
-		// Stop deepening at max_length or if no outgoing edges.
-		if (depth + 1 < max_length
-		    && u < aut.edges.size()
-		    && !aut.edges[u].empty()) {
-			for (const auto& e : aut.edges[u]) {
-				if (e.dst >= aut.num_states) continue;
-				if (on_stack[e.dst]) continue;  // skip cycles
-				dfs(e.dst, depth + 1);
-			}
-		}
-
-		on_stack[u] = false;
-		stack.pop_back();
+	// The n best paths met so far, longest first, ties in lexicographic
+	// order. A path met later is lexicographically larger than every kept
+	// one, so it takes a place only by being strictly longer than the last,
+	// and once the last is as long as a simple path can be, nothing later
+	// takes a place and the search stops.
+	const auto longest_first = [](const std::vector<size_t>& a,
+		const std::vector<size_t>& b)
+	{
+		if (a.size() != b.size()) return a.size() > b.size();
+		return a < b;
 	};
-
-	dfs(aut.initial_state, 0);
-
-	// Sort: longest first; ties by lexicographic state tuple.
-	std::sort(all_paths.begin(), all_paths.end(),
-		[](const std::vector<size_t>& a, const std::vector<size_t>& b) {
-			if (a.size() != b.size()) return a.size() > b.size();
-			return a < b;
-		});
-	if (all_paths.size() > (size_t)n)
-		all_paths.resize((size_t)n);
-	return all_paths;
+	std::set<std::vector<size_t>, decltype(longest_first)>
+		best(longest_first);
+	const size_t keep = static_cast<size_t>(n);
+	const size_t longest = std::min(static_cast<size_t>(max_length),
+		aut.num_states);
+	std::vector<size_t> path{ aut.initial_state };
+	const auto offer = [&] {
+		if (best.size() < keep) best.insert(path);
+		else if (path.size() > std::prev(best.end())->size()) {
+			best.erase(std::prev(best.end()));
+			best.insert(path);
+		}
+		return best.size() == keep
+			&& std::prev(best.end())->size() >= longest;
+	};
+	// next[k]: the index of the next successor of path[k] to try
+	std::vector<size_t> next{ 0 };
+	std::vector<bool> on_path(aut.num_states, false);
+	on_path[aut.initial_state] = true;
+	bool done = offer();
+	while (!done && !path.empty()) {
+		const size_t u = path.back();
+		size_t i = next.back();
+		if (path.size() < longest)
+			while (i < succ[u].size() && on_path[succ[u][i]]) ++i;
+		if (path.size() < longest && i < succ[u].size()) {
+			const size_t v = succ[u][i];
+			next.back() = i + 1;
+			path.push_back(v), next.push_back(0), on_path[v] = true;
+			done = offer();
+			continue;
+		}
+		on_path[u] = false;
+		path.pop_back(), next.pop_back();
+	}
+	return std::vector<std::vector<size_t>>(best.begin(), best.end());
 }
 
 // ── commit_realiser ───────────────────────────────────────────────────────────
