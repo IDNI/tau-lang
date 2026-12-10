@@ -146,6 +146,19 @@ add_repl_test(self_check_stop-program_not_made
 	FAIL_REGEX "%1: T\n.*not executable|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 
+# A win of the hidden testers (README "Past over future in `run`"): the
+# decision hides the tester of `O (F (i1 = 1))` from the system, and
+# o1 = 1 forever meets the formula, so T is right. `run` plays the tester as
+# a system output, which has to predict the inputs, and finds no strategy, so
+# the program of the verdict cannot be built: with the default check, the
+# answer is the internal error. The fix makes `run` play the hidden-tester
+# strategy, and the answer is T again.
+add_repl_test(self_check_stop-hidden_tester_win
+	"realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))"
+	"Tau contradicts itself: [^\n]*could not be built: Tau specification is not executable: no strategy was synthesised"
+	NO_TRACE FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
+
 # Existing tests whose program cannot take every step of the check, or
 # cannot be made at all. Their subject is the verdict of a decision
 # procedure, which stays T, so they read it with the check off (or shorter
@@ -193,6 +206,33 @@ foreach(_case complement_nonempty intersection_nonempty union_with_nonempty)
 	self_check_stop_check_steps(
 		test_repl-program_set-past_over_future_${_case} 0)
 endforeach()
+#   The same where an identity decides the formula (`O (G χ)` is `G χ`; a
+#   disjunct `O (F χ)` under an always part that starts at step 0): the
+#   decision rewrites it, `run` does not; it plays the tester as an output
+#   and finds no strategy ("no strategy was synthesised").
+self_check_stop_check_steps(
+	test_repl-ltl_decisions-ltl_past_over_future_rewritten 0)
+self_check_stop_check_steps(
+	test_repl-ltl_once_rewrite_clause_start-lookback_only_in_sometimes 0)
+# - A past operator over a future operand that no identity covers, won by
+#   the hidden testers: `run` plays each tester as a system output, which
+#   has to predict the inputs, and finds no strategy, so the program cannot
+#   be made (the case hidden_tester_win above). The fix makes `run` play the
+#   hidden-tester strategy.
+foreach(_case uncovered_weak_until uncovered_since
+	uncovered_definition_decides since_implies_output since_or_output
+	trigger_implies_output input_since_implies_copy witness_of_a_win
+	strategy_of_a_hidden_win)
+	self_check_stop_check_steps(
+		test_repl-ltl_temporal-past_over_future_${_case} 0)
+endforeach()
+# - Two constants that may differ: `run` chooses the values of the constants
+#   again, from the condition of the game, and refuses to choose sbf
+#   constants that must differ, whose values have no order to choose the
+#   least by, so the program cannot be made. The fix checks the program
+#   with the constant values the verdict chose (the follow-up of the T of
+#   `sat` over a free variable, which stands unchecked).
+self_check_stop_check_steps(test_repl-realizable_cmd-two_constants_may_differ 0)
 # - The data game decides under a cap of 4 value combinations, but `run`
 #   finds no strategy ("no strategy was synthesised"): the program cannot be
 #   made.

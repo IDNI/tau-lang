@@ -1786,7 +1786,11 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   `(o1[t] = 1) W (O (F (i1[t] = 1)))`, `run` finds no strategy, and says
   that none was synthesised: a loss of the tester as an output proves
   nothing, so `run` does not call the formula unrealizable, and neither
-  `ltl-witness` nor `explain` shows that game's counter-strategy.
+  `ltl-witness` nor `explain` shows that game's counter-strategy. With the
+  default self-check (`ltl-self-check-steps`), `realizable` of such a
+  hidden-tester win is the internal error that the program of the verdict
+  could not be built ("no strategy was synthesised"), until `run` plays the
+  hidden-tester strategy; `set ltl-self-check-steps 0` shows the verdict.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
