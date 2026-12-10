@@ -6685,3 +6685,211 @@ TEST_CASE("S31: left whole") {
 
 } // TEST_SUITE
 
+// --- WINDOW FM WITH MIN/MAX SIDES --------------------------------------------------
+
+namespace {
+
+/// @p r is a disjunction whose disjuncts are, one for one, conjunctions of
+/// atoms equivalent to those of @p want.
+void check_disjuncts(tref r,
+	const std::vector<std::vector<const char*>>& want)
+{
+	CHECK(is_child<node_t>(r, tau::wff_or));
+	const trefs got = ap::members<node_t>(r);
+	CHECK(got.size() == want.size());
+	for (const std::vector<const char*>& w : want) {
+		CAPTURE(w.front());
+		trefs atoms;
+		for (const char* a : w) atoms.push_back(parse(a));
+		CHECK(std::ranges::any_of(got, [&atoms](tref d) {
+			const trefs cs = ap::isolate_detail::conjuncts_of<node_t>(d);
+			return cs.size() == atoms.size()
+				&& std::ranges::all_of(atoms, [&cs](tref a) {
+					return std::ranges::any_of(cs, [a](tref m) {
+						return bv_equivalent(m, a); }); });
+		}));
+	}
+}
+
+} // namespace
+
+TEST_SUITE("anti_prenex/eliminate/isolate: WINDOW FM with min/max sides") {
+
+TEST_CASE("S32: a constant operand folds into one constant window") {
+	// The window `x ≤ min(5, 3)`, or `x ≤ 5` beside arcs on `min(x, 3)`,
+	// which RANGE RENAME maps through the bound: either way `x ≤ 3`.
+	const std::string x = "x:bv[4]", m = "min(x:bv[4], { 3 }:bv[4])";
+	auto check_window = [&](const std::function<std::string(
+		const std::string&)>& arcs, std::initializer_list<const char*> written)
+	{
+		for (const std::string& body : {
+			"!(min({ 5 }:bv[4], { 3 }:bv[4]) < " + x + ") && " + arcs(x),
+			"!({ 5 }:bv[4] < " + x + ") && " + arcs(m) })
+		{
+			CAPTURE(body);
+			const auto iso = arcs_off(body);
+			REQUIRE(conjunctive(iso));
+			CHECK(bv_equivalent(isolated(*iso), brute_ex_x(body, 4)));
+			check_atoms(iso->indep, written);
+		}
+	};
+	SUBCASE("unit arcs: HELLY") {
+		check_window([](const std::string& g) {
+			return "!({ 2 }:bv[4] < " + g + " + a:bv[4]) "
+				"&& !({ 1 }:bv[4] < " + g + " + b:bv[4])"; },
+			{ "a:bv[4] - b:bv[4] + { 1 }:bv[4] < { 4 }:bv[4].",
+				"a:bv[4] + { 3 }:bv[4] < { 6 }:bv[4].",
+				"b:bv[4] + { 3 }:bv[4] < { 5 }:bv[4]." });
+	}
+	SUBCASE("a scaled arc: WINDOW FM") {
+		// `3·3 + 5 = 2ⁿ − 2`: the arcs miss at `t = 6` alone.
+		check_window([](const std::string& g) {
+			return "!({ 5 }:bv[4] < " + g + " * { 3 }:bv[4] + t:bv[4])"; },
+			{ "!(t:bv[4] = { 6 }:bv[4])." });
+	}
+	SUBCASE("two arcs that always meet: T") {
+		check_window([](const std::string& g) {
+			return "!({ 7 }:bv[4] < " + g + " * { 3 }:bv[4] + t:bv[4])"; }, {});
+	}
+}
+
+TEST_CASE("S32: the symbolic window, unit and LAST: ARCS") {
+	// `∀w ≤ 5. ¬(9 < min(w, t) ⊞ r)` arrives as its cube, which RANGE RENAME
+	// maps to `w ≤ 5 ∧ w ≤ t ∧ 9 < w ⊞ r`; ARCS writes `9 < r ∨ (s ≤ 5 ∧
+	// s ≤ t)`, `s = 10 ⊟ r`.
+	const std::string cube = "!({ 5 }:bv[4] < w:bv[4]) "
+		"&& !(t:bv[4] < w:bv[4]) && { 9 }:bv[4] < w:bv[4] + r:bv[4]";
+	const tref expected = parse("{ 9 }:bv[4] < r:bv[4] "
+		"|| (!({ 5 }:bv[4] < { 10 }:bv[4] - r:bv[4]) "
+		"&& !(t:bv[4] < { 10 }:bv[4] - r:bv[4])).");
+	CHECK(bv_equivalent(parse((brute_text(cube, 4, "w") + ".").c_str()),
+		expected));
+	for (const std::string& body : { cube, std::string("!({ 5 }:bv[4] "
+		"< w:bv[4]) && { 9 }:bv[4] < min(w:bv[4], t:bv[4]) + r:bv[4]") })
+	{
+		CAPTURE(body);
+		fixture f = make(("ex w (" + body + ").").c_str());
+		const auto iso = isolate(f);
+		CHECK(iso.X.empty());
+		CHECK(iso.conjuncts.empty());
+		check_disjuncts(iso.indep, { { "{ 9 }:bv[4] < r:bv[4]." },
+			{ "!({ 5 }:bv[4] < { 10 }:bv[4] - r:bv[4]).",
+				"!(t:bv[4] < { 10 }:bv[4] - r:bv[4])." } });
+		const knob_guard no_arcs(ap::arc_max, 0);
+		const auto kept = ap::isolate_arithmetic<node_t>(f.conjuncts, f.P);
+		CHECK((!kept || kept_in(*kept, f.P[0])));
+	}
+	SUBCASE("under ∀, through the driver") {
+		const tref phi = parse("all w ({ 5 }:bv[4] < w:bv[4] "
+			"|| !({ 9 }:bv[4] < min(w:bv[4], t:bv[4]) + r:bv[4])).");
+		const tref got = ap::anti_prenex<node_t>(phi).value();
+		CHECK(binder_count(got) == 0);
+		CHECK(bv_equivalent(got, tau::build_wff_neg(expected)));
+		CHECK(invariant_4(got));
+	}
+}
+
+TEST_CASE("S32: the symbolic window declines") {
+	// a coefficient other than ±1
+	check_declined("ex w (!({ 5 }:bv[4] < w:bv[4]) && !(t:bv[4] < w:bv[4]) "
+		"&& { 9 }:bv[4] < w:bv[4] * { 3 }:bv[4] + r:bv[4]).");
+	// `w` not LAST: `y` stays under its product
+	check_declined("ex w ex y (!({ 5 }:bv[4] < w:bv[4]) "
+		"&& !(t:bv[4] < w:bv[4]) && { 9 }:bv[4] < w:bv[4] + y:bv[4] "
+		"&& y:bv[4] * y:bv[4] = e:bv[4]).");
+}
+
+TEST_CASE("S32: a lattice term in a sum, its conjunctive half") {
+	// `t ≫ 6` and `min(r, 1)` have ranges: THE LIFT ROW splits the literal,
+	// and THE MONOTONE MOVE takes `x` at `3` out of `¬(2 × x ⊞ min(r, 1) < 5)`.
+	const std::string body = "!({ 2 }:bv[8] * min(x:bv[8], t:bv[8] "
+		">> { 6 }:bv[8]) + min(r:bv[8], { 1 }:bv[8]) < { 5 }:bv[8]) "
+		"&& !({ 3 }:bv[8] < x:bv[8])";
+	check_lift(body, 8);
+	fixture f = make(ex_x(body).c_str());
+	const auto iso = monotone_isolate(f);
+	check_eliminated(iso, f);
+	const char* const half = "!({ 2 }:bv[8] * (t:bv[8] >> { 6 }:bv[8]) "
+		"+ min(r:bv[8], { 1 }:bv[8]) < { 5 }:bv[8]).";
+	check_atoms(iso.indep, { half,
+		"!(min(r:bv[8], { 1 }:bv[8]) + { 6 }:bv[8] < { 5 }:bv[8])." });
+	CHECK(bv_equivalent(iso.indep, parse(half)));
+}
+
+TEST_CASE("S32: THE LIFT ROW declines, another move takes x") {
+	SUBCASE("a bare outer word under the lattice term: THE MONOTONE MOVE") {
+		// `min(x, t)` lies in `[0, 3]` under `x ≤ 3`: LOCAL BY RANGE gives
+		// the sum a direction, and the move takes `x` at `3`.
+		const std::string body = "!({ 2 }:bv[8] * min(x:bv[8], t:bv[8]) "
+			"+ min(r:bv[8], { 1 }:bv[8]) < { 5 }:bv[8]) "
+			"&& !({ 3 }:bv[8] < x:bv[8])";
+		check_no_lift(body, 8);
+		fixture f = make(ex_x(body).c_str());
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!({ 2 }:bv[8] * min({ 3 }:bv[8], t:bv[8]) "
+			"+ min(r:bv[8], { 1 }:bv[8]) < { 5 }:bv[8])." });
+	}
+	SUBCASE("a bare outer word in the rest: RANGE RENAME, then ENUMERATE") {
+		const std::string body = "!({ 2 }:bv[8] * min(x:bv[8], t:bv[8] "
+			">> { 6 }:bv[8]) + r:bv[8] < { 5 }:bv[8]) "
+			"&& !({ 3 }:bv[8] < x:bv[8])";
+		check_no_lift(body, 8);
+		fixture f = make(ex_x(body).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_disjuncts(iso.indep, { { "!(r:bv[8] < { 5 }:bv[8])." },
+			{ "!(r:bv[8] + { 2 }:bv[8] < { 5 }:bv[8]).",
+				"!(t:bv[8] >> { 6 }:bv[8] = { 0 }:bv[8])." },
+			{ "!(r:bv[8] + { 4 }:bv[8] < { 5 }:bv[8]).",
+				"!(t:bv[8] >> { 6 }:bv[8] < { 2 }:bv[8])." },
+			{ "!(r:bv[8] + { 6 }:bv[8] < { 5 }:bv[8]).",
+				"!(t:bv[8] >> { 6 }:bv[8] < { 3 }:bv[8])." } });
+		const knob_guard off(ap::enum_max, 0);
+		CHECK(kept_in(isolate(f), f.P[0]));
+	}
+	SUBCASE("the other polarity: THE MONOTONE MOVE at x ← 0") {
+		const std::string body = "{ 2 }:bv[8] * min(x:bv[8], t:bv[8] "
+			">> { 6 }:bv[8]) + min(r:bv[8], { 1 }:bv[8]) < { 5 }:bv[8] "
+			"&& !({ 3 }:bv[8] < x:bv[8])";
+		check_no_lift(body, 8);
+		fixture f = make(ex_x(body).c_str());
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		CHECK(tau::get(iso.indep).equals_T());
+	}
+}
+
+TEST_CASE("S32: constant breakpoints decline") {
+	for (const char* op : { "min", "max" })
+		check_declined(("ex x (!({ 3 }:bv[8] < x:bv[8] + a:bv[8]) "
+			"&& !({ 4 }:bv[8] < " + std::string(op) + "(x:bv[8], { 5 }:bv[8]) "
+			"+ b:bv[8])).").c_str());
+}
+
+TEST_CASE("S32: an L1 sum with ranges on the positions declines") {
+	// The arms of `|x − p|`, spelled `x ⊞ p ⊟ 2 × min(x, p)`, lie in one copy
+	// only at `x = p`.
+	check_declined("ex x ex y (!({ 4 }:bv[8] < x:bv[8] + min(p:bv[8], "
+		"{ 7 }:bv[8]) - { 2 }:bv[8] * min(x:bv[8], min(p:bv[8], { 7 }:bv[8])) "
+		"+ y:bv[8] + min(q:bv[8], { 7 }:bv[8]) - { 2 }:bv[8] * min(y:bv[8], "
+		"min(q:bv[8], { 7 }:bv[8]))) && !({ 7 }:bv[8] < x:bv[8]) "
+		"&& !({ 7 }:bv[8] < y:bv[8])).");
+}
+
+TEST_CASE("S32: a clamp's shift as a window source, then ENUMERATE") {
+	// RANGE RENAME reads `min(x, 9) ≫ 2` as one range term, `x ≤ 2`.
+	fixture f = make("ex x ((min(x:bv[8], { 9 }:bv[8]) >> { 2 }:bv[8]) "
+		"* (min(x:bv[8], { 9 }:bv[8]) >> { 2 }:bv[8]) = a:bv[8]).");
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	check_disjuncts(iso.indep, { { "a:bv[8] = { 0 }:bv[8]." },
+		{ "a:bv[8] = { 1 }:bv[8]." }, { "a:bv[8] = { 4 }:bv[8]." } });
+	const knob_guard off(ap::enum_max, 0);
+	const auto renamed = isolate(f);
+	CHECK(kept_in(renamed, f.P[0]));
+	CHECK(!left_holds(renamed, tau::bf_min));
+	CHECK(!left_holds(renamed, tau::bf_shr));
+}
+
+} // TEST_SUITE
