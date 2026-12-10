@@ -29,6 +29,18 @@ add_repl_test(ltl_refinement-window_path_cap_is_unknown_then_data_game
 	"UNKNOWN \\(window oracle path cap\\).*UNREALIZABLE \\(data game\\).*: F"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+# The products game of "smaller tables never change the verdict"
+# (tests/unit/test_ltl_aba.cpp) in a table of 2^11 nodes: the abstraction's
+# strategy cannot be checked against the data, and the data game over
+# formulas decides the game realizable. The UNKNOWN line that closed the
+# abstraction's attempt is no answer beside that verdict, so it is not
+# printed with it.
+add_repl_test(ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt
+	"realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))"
+	"\\[ltl_aba\\] REALIZABLE \\(data game\\).*%[0-9]+: T"
+	NO_TRACE FAIL_REGEX "UNKNOWN:|could not be decided|Error"
+	REQUIRES ltlsynt
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=2048)
 # one fixpoint round decides neither the strategy on the data nor the data
 # game over formulas; the spec reads no input, so its satisfiability decides
 add_repl_test(ltl_refinement-data_fixpoint_cap_is_unknown
