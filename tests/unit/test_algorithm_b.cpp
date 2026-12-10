@@ -291,28 +291,27 @@ TEST_SUITE("[Algorithm B: integration]") {
 	TEST_CASE("[ALG-B-20] a subformula a T_3 type leaves open is declined"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		// a compound side with a stream on each side: the output is in
-		// [5,6] and below the input, which stays at 0
-		const char* compound = "G F ((o1[t]:qlt < i1[t]:qlt)"
-			" && (o1[t]:qlt & {[5,6]}:qlt = o1[t]:qlt)).";
-		// the complement of a point is no point
-		const char* complement = "G F ((o1[t]:qlt < i1[t]:qlt)"
-			" && (o1[t]:qlt' = i1[t]:qlt)).";
 		// a named endpoint: wherever it lies, the input stays below it
 		const char* named = "G F ((o1[t]:qlt < i1[t]:qlt)"
 			" && (o1[t]:qlt > {a}:qlt)).";
+		INFO(std::string(named));
+		CHECK(qlt_driver_declines(named));
+		CHECK_FALSE(alg_b_realizable(named));
+		// The bounds of the earlier set spelling `o1 & {[5,6]} = o1` are
+		// comparisons, which every T_3 type decides: the verdicts stay.
+		// The output is in [5,6] and below the input, which stays at 0.
+		const char* bounded = "G F ((o1[t]:qlt < i1[t]:qlt)"
+			" && {5}:qlt <= o1[t]:qlt && o1[t]:qlt <= {6}:qlt).";
 		// no input: the output is in [5,6] and below 0
 		const char* output_only = "G F ((o1[t]:qlt < {0}:qlt)"
-			" && (o1[t]:qlt & {[5,6]}:qlt = o1[t]:qlt)).";
-		for (const char* s : { compound, complement, named, output_only }) {
+			" && {5}:qlt <= o1[t]:qlt && o1[t]:qlt <= {6}:qlt).";
+		for (const char* s : { bounded, output_only }) {
 			INFO(std::string(s));
-			CHECK(qlt_driver_declines(s));
 			CHECK_FALSE(alg_b_realizable(s));
 		}
 		// 5 or 6 differs from the input
 		const char* winnable = "G F ((o1[t]:qlt != i1[t]:qlt)"
-			" && (o1[t]:qlt & {[5,6]}:qlt = o1[t]:qlt)).";
-		CHECK(qlt_driver_declines(winnable));
+			" && {5}:qlt <= o1[t]:qlt && o1[t]:qlt <= {6}:qlt).";
 		CHECK(alg_b_realizable(winnable));
 	}
 

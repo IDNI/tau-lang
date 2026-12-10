@@ -28,12 +28,15 @@
 #include <vector>
 
 // A single linear pass over the lines of the text: a strategy of a few
-// hundred states runs to megabytes, so the reader must stay linear. It is
-// tolerant only of what it does not read: an unknown printable line is
-// skipped, and everything after the exact `--END--` line is ignored (SY-4).
-// A line it does read must be well formed: a `States:`, `Start:`, `AP:` or
-// `State:` line, an edge (a line that starts with `[`) and a marker (a line
-// that starts with `-`). `--BODY--` is required, an edge must follow a
+// hundred states runs to megabytes, so the reader must stay linear. In the
+// header it skips an unknown printable line, and everything after the exact
+// `--END--` line is ignored. A line it does read must be well formed: a
+// `States:`, `Start:`, `AP:` or `State:` line, an edge (a line that starts
+// with `[`) and a marker (a line that starts with `-`). In the body a line
+// that is not blank is a `State:` line or an edge with its label: an edge
+// line without a label of its own (implicit labels, or a state label) is a
+// transition the reader cannot read, so it refuses the text rather than
+// lose the transition. `--BODY--` is required, an edge must follow a
 // `State:` line, and a byte outside printable ASCII, tab and CR refuses the
 // text. A CR before the '\n' is dropped, and a header line that starts with
 // a blank continues the line before it, as Spot wraps a long item.
@@ -121,8 +124,8 @@ struct line {
 	}
 };
 
-// A line skipped as unknown: empty, or not starting with '-' or '[', and
-// printable or tab throughout.
+// A header line skipped as unknown: empty, or not starting with '-' or '[',
+// and printable or tab throughout.
 inline bool skippable(std::string_view s) {
 	if (s.empty()) return true;
 	if (s[0] == '-' || s[0] == '[') return false;
@@ -263,9 +266,10 @@ struct automaton {
  * @return The automaton, or a `code::parse_error` when the text is not an
  * automaton, a line it reads is malformed, a header count is out of
  * range, the AP count does not match the names, a state or transition
- * target is outside the state table, an edge comes before any state, or an
+ * target is outside the state table, an edge comes before any state, an
  * edge label is not a label (`hoa_label::read`) or names a proposition
- * outside the AP table.
+ * outside the AP table, or a body line that is not blank is neither a
+ * `State:` line nor an edge with a label.
  */
 inline result<automaton> scan(const std::string& hoa_text,
 	std::string_view what)
@@ -387,7 +391,12 @@ inline result<automaton> scan(const std::string& hoa_text,
 					"its AP table", ln);
 			aut.states.back().edges.push_back({ std::string(ed->guard),
 				static_cast<size_t>(ed->dst), std::move(ed->acc) });
-		} else if (!skippable(ln)) return not_hoa(ln);
+		} else if (!ln.empty() && (ln[0] == '[' || ln[0] == '-'))
+			return not_hoa(ln);
+		else if (ln.find_first_not_of(" \t") != std::string_view::npos)
+			return error(" has a body line that is neither a `State:` line "
+				"nor an edge with a label (an implicit label or a state "
+				"label is not read)", ln);
 	}
 	return r.with_value(std::move(aut));
 }

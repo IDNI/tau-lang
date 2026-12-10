@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22.1 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
 if(NOT CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
 	message(STATUS
 		"${PROJECT_NAME} as a subproject of [${CMAKE_PROJECT_NAME}]")
@@ -22,7 +22,6 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 	message(STATUS "CMAKE_CXX_COMPILER ${CMAKE_CXX_COMPILER}")
 endif ()
 
-set(CMAKE_VERBOSE_MAKEFILE true CACHE BOOL "")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(USED_CMAKE_GENERATOR
 	"${CMAKE_GENERATOR}" CACHE STRING "Expose CMAKE_GENERATOR" FORCE
@@ -44,8 +43,7 @@ endif()
 set(TAU_LTO_COMPILE_FLAGS "")
 set(TAU_LTO_COMPILE "")
 set(TAU_LTO_LINK "")
-if (TAU_LTO AND (TAU_BUILD_EXECUTABLE OR TAU_BUILD_SHARED_EXECUTABLE
-	OR TAU_BUILD_SHARED_LIBRARY OR TAU_BUILD_BINDING_PYTHON_NANOBIND
+if (TAU_LTO AND (TAU_BUILD_EXECUTABLE OR TAU_BUILD_BINDING_PYTHON_NANOBIND
 	OR TAU_BUILD_BINDING_PYTHON_CTYPE)
 	AND NOT EMSCRIPTEN)
 	if(TAU_IS_GNU_OR_CLANG)
@@ -208,8 +206,6 @@ function(target_setup target)
 	endif()
 	target_compile_options(${target} PRIVATE "${COMPILE_OPTIONS}")
 	target_compile_definitions_if(${target} PRIVATE "${TAU_DEFINITIONS}")
-	target_compile_definitions(${target} PRIVATE
-		TAU_USE_PORTABLE_HASH=$<BOOL:${TAU_USE_PORTABLE_HASH}>)
 	target_compile_features(${target} PRIVATE cxx_std_23)
 	# grammars are compiled ahead of time, so tau never parses .tgf at runtime
 	target_compile_definitions(${target} PRIVATE TAU_PARSER_NO_TGF)
@@ -266,6 +262,34 @@ function(target_setup target)
 	)
 endfunction()
 
+# Fails the configure when <target> compiles with a definition its interface
+# does not carry: whatever links it (an artifact of `tau compile`, the Python
+# bindings) compiles the same headers, and with another definition another
+# inline function or layout. target_setup adds NOMINMAX and its two
+# neighbours for the Windows headers of tau's own sources only.
+function(tau_check_interface_definitions target)
+	get_target_property(_private ${target} COMPILE_DEFINITIONS)
+	get_target_property(_interface ${target} INTERFACE_COMPILE_DEFINITIONS)
+	if(NOT _private)
+		set(_private "")
+	endif()
+	if(NOT _interface)
+		set(_interface "")
+	endif()
+	set(_missing "")
+	foreach(_def IN LISTS _private)
+		if(NOT _def MATCHES "^(NOMINMAX|WIN32_LEAN_AND_MEAN|_CRT_DECLARE_NONSTDC_NAMES=0)$"
+				AND NOT _def IN_LIST _interface)
+			list(APPEND _missing "${_def}")
+		endif()
+	endforeach()
+	if(_missing)
+		message(FATAL_ERROR "${target} compiles with ${_missing}, which its "
+			"interface does not carry, so what links it would compile its "
+			"headers otherwise; give the definition through TAU_DEFINITIONS")
+	endif()
+endfunction()
+
 # exclude target from all and default
 function(exclude target)
 	set_target_properties(${target} PROPERTIES
@@ -275,11 +299,8 @@ function(exclude target)
 endfunction()
 
 # target names
-set(TAU_OBJECT_LIB_NAME "${PROJECT_LIB_NAME}o")
 set(TAU_STATIC_LIB_NAME "${PROJECT_LIB_NAME}_static")
-set(TAU_SHARED_LIB_NAME "${PROJECT_LIB_NAME}")
 set(TAU_EXECUTABLE_NAME "${PROJECT_NAME}")
-set(TAU_EXE_SHARED_NAME "${PROJECT_NAME}_shared")
 
 # The platform of this build: the build folder name `./dev preset` uses, which
 # names the SDK box's install root.

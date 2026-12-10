@@ -13,12 +13,12 @@ using tau_api = api<node_t>;
 TEST_SUITE("Tau API - string") {
 	TEST_CASE_FIXTURE(api_fixture, "Querying") {
 		for (const auto& term : terms) {
-			CHECK(tau_api::is_term(term));
-			CHECK(!tau_api::is_formula(term));
+			CHECK(tau_api::is_term(term).value_or(false));
+			CHECK(!tau_api::is_formula(term).value_or(true));
 		}
 		for (const auto& formula : formulas) {
-			CHECK(!tau_api::is_term(formula));
-			CHECK(tau_api::is_formula(formula));
+			CHECK(!tau_api::is_term(formula).value_or(true));
+			CHECK(tau_api::is_formula(formula).value_or(false));
 		}
 	}
 
@@ -54,15 +54,15 @@ TEST_SUITE("Tau API - string") {
 	// neighbouring string overloads (substitute, dnf, cnf, nnf, ...).
 	TEST_CASE_FIXTURE(api_fixture, "sat/unsat/realizable/unrealizable/valid on well-formed input") {
 		CHECK(tau_api::sat("x = 0").value());
-		CHECK(tau_api::realizable("x = 0").value());
+		CHECK(tau_api::realizable("<:x> = 0").value());
 		CHECK(!tau_api::unsat("x = 0").value());
-		CHECK(!tau_api::unrealizable("x = 0").value());
+		CHECK(!tau_api::unrealizable("<:x> = 0").value());
 
 		// a genuine contradiction
 		CHECK(!tau_api::sat("x = 0 && x != 0").value());
 		CHECK(tau_api::unsat("x = 0 && x != 0").value());
-		CHECK(!tau_api::realizable("x = 0 && x != 0").value());
-		CHECK(tau_api::unrealizable("x = 0 && x != 0").value());
+		CHECK(!tau_api::realizable("<:x> = 0 && <:x> != 0").value());
+		CHECK(tau_api::unrealizable("<:x> = 0 && <:x> != 0").value());
 
 		// a tautology
 		CHECK(tau_api::valid("x = x").value());
@@ -143,8 +143,8 @@ TEST_SUITE("Tau API - string - malformed input") {
 
 	TEST_CASE_FIXTURE(api_fixture, "is_term / is_formula reject malformed input") {
 		for (const auto& s : malformed) {
-			CHECK(!tau_api::is_term(s));
-			CHECK(!tau_api::is_formula(s));
+			CHECK(!tau_api::is_term(s).value_or(true));
+			CHECK(!tau_api::is_formula(s).value_or(true));
 		}
 	}
 
@@ -156,6 +156,12 @@ TEST_SUITE("Tau API - string - malformed input") {
 				.has_value());
 			CHECK(!tau_api::apply_all_defs(s).has_value());
 		}
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "substitute a stream inside a formula") {
+		auto r = tau_api::substitute("o1[t] = 0", "o1[t]", "o2[t]");
+		REQUIRE(r.has_value());
+		CHECK(r.value() == "o2[t] = 0");
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "substitute rejects malformed input") {
@@ -508,6 +514,74 @@ TEST_SUITE("Tau API - string - execution") {
 		CHECK(tau_api::current_spec(i) == spec);
 	}
 
+	// A revision is a specification: one with a free variable is refused
+	// with the reason, and nothing moves.
+	TEST_CASE("an update with a free variable is refused") {
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("x is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "o2[t] = x")));
+		CHECK(refused(tau_api::update(i, "o2[t] = x")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	// The revision is read as written: `x = x` names x although it folds to
+	// T. The tip before applied it.
+	TEST_CASE("an update with a folded free variable is refused") {
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto refused = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return verdict.has_value() && !verdict.value()
+				&& os.str().find("x is a free variable")
+					!= std::string::npos;
+		};
+		CHECK(refused(tau_api::can_extend(i, "x:sbf = x:sbf")));
+		CHECK(refused(tau_api::update(i, "x:sbf = x:sbf")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
+	// A revision that is a term, not a formula, is a parse error, as the
+	// contract of can_extend and update says, also when it has a free
+	// variable. The tip before answered false with the free-variable
+	// warning.
+	TEST_CASE("an update that is a term is a parse error") {
+		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].");
+		REQUIRE(maybe_i.has_value());
+		auto& i = maybe_i.value();
+		const size_t revision = tau_api::spec_revision(i);
+		const std::string spec = tau_api::current_spec(i);
+		auto parse_error = [](const auto& verdict) {
+			std::ostringstream os;
+			os << verdict.report();
+			INFO(os.str());
+			return !verdict.has_value()
+				&& report_has_code(verdict.report(),
+					code::parse_error);
+		};
+		CHECK(parse_error(tau_api::can_extend(i, "y:sbf")));
+		CHECK(parse_error(tau_api::update(i, "y:sbf")));
+		CHECK(tau_api::spec_revision(i) == revision);
+		CHECK(tau_api::current_spec(i) == spec);
+	}
+
 	TEST_CASE("with remapped streams") {
 
 		// Remap input and output streams from default console to custom streams
@@ -665,13 +739,13 @@ TEST_SUITE("Tau API - string - normal form success paths") {
 			CAPTURE(s);
 			auto d = tau_api::dnf(s);
 			REQUIRE( d.has_value() );
-			CHECK( tau_api::is_formula(*d) );
+			CHECK( tau_api::is_formula(*d).value_or(false) );
 			auto c = tau_api::cnf(s);
 			REQUIRE( c.has_value() );
-			CHECK( tau_api::is_formula(*c) );
+			CHECK( tau_api::is_formula(*c).value_or(false) );
 			auto n = tau_api::nnf(s);
 			REQUIRE( n.has_value() );
-			CHECK( tau_api::is_formula(*n) );
+			CHECK( tau_api::is_formula(*n).value_or(false) );
 		}
 	}
 
@@ -687,18 +761,18 @@ TEST_SUITE("Tau API - string - normal form success paths") {
 	TEST_CASE_FIXTURE(api_fixture, "normalize_term returns a re-parseable term") {
 		auto t = tau_api::normalize_term("x & x");
 		REQUIRE( t.has_value() );
-		CHECK( tau_api::is_term(*t) );
+		CHECK( tau_api::is_term(*t).value_or(false) );
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "syntactic simplification success paths") {
 		auto term = tau_api::syntactic_term_simplification("x & x");
 		REQUIRE( term.has_value() );
-		CHECK( tau_api::is_term(*term) );
+		CHECK( tau_api::is_term(*term).value_or(false) );
 
 		auto fm = tau_api::syntactic_formula_simplification(
 			"x = 0 && x = 0");
 		REQUIRE( fm.has_value() );
-		CHECK( tau_api::is_formula(*fm) );
+		CHECK( tau_api::is_formula(*fm).value_or(false) );
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "simplify success path") {
@@ -714,7 +788,7 @@ TEST_SUITE("Tau API - string - quantifier handling success paths") {
 	TEST_CASE_FIXTURE(api_fixture, "anti_prenex returns a re-parseable formula") {
 		auto a = tau_api::anti_prenex("ex x (x = 0 && y = 0)");
 		REQUIRE( a.has_value() );
-		CHECK( tau_api::is_formula(*a) );
+		CHECK( tau_api::is_formula(*a).value_or(false) );
 	}
 
 	// eliminate_quantifiers chains apply_all_defs -> anti_prenex ->
@@ -722,7 +796,7 @@ TEST_SUITE("Tau API - string - quantifier handling success paths") {
 	TEST_CASE_FIXTURE(api_fixture, "eliminate_quantifiers removes the quantifier") {
 		auto r = tau_api::eliminate_quantifiers("ex x x = 0");
 		REQUIRE( r.has_value() );
-		CHECK( tau_api::is_formula(*r) );
+		CHECK( tau_api::is_formula(*r).value_or(false) );
 		CHECK( r->find("ex ") == std::string::npos );
 
 		auto r2 = tau_api::eliminate_quantifiers("all x (x = 0 || x != 0)");
@@ -736,7 +810,7 @@ TEST_SUITE("Tau API - string - substitution success paths") {
 	TEST_CASE_FIXTURE(api_fixture, "substitute one term for another") {
 		auto r = tau_api::substitute("x + y", "x", "z");
 		REQUIRE( r.has_value() );
-		CHECK( tau_api::is_term(*r) );
+		CHECK( tau_api::is_term(*r).value_or(false) );
 		CHECK( r->find('z') != std::string::npos );
 		CHECK( r->find('x') == std::string::npos );
 	}
@@ -746,7 +820,7 @@ TEST_SUITE("Tau API - string - substitution success paths") {
 		auto r = tau_api::substitute("x + y",
 			std::map<std::string, std::string>{ {"x", "z"}, {"y", "w"} });
 		REQUIRE( r.has_value() );
-		CHECK( tau_api::is_term(*r) );
+		CHECK( tau_api::is_term(*r).value_or(false) );
 		CHECK( r->find('z') != std::string::npos );
 		CHECK( r->find('w') != std::string::npos );
 	}
@@ -850,6 +924,19 @@ TEST_SUITE("Tau API - string - solving success paths") {
 		REQUIRE( s.value().size() == 1 );
 		CHECK( s.value().begin()->first == "x" );
 		CHECK( s.value().begin()->second == "0" );
+	}
+
+	// An equation that folds to T or F (here already while it is parsed) is
+	// answered: T by the identity on the free variables left (none here),
+	// F by code::unsat. devel 4641b3a1b refused both as invalid arguments.
+	TEST_CASE_FIXTURE(api_fixture, "lgrs answers an equation that folds to T or F") {
+		auto t = tau_api::lgrs("x:sbf = x:sbf");
+		REQUIRE( t.has_value() );
+		CHECK( t.value().empty() );
+		auto f = tau_api::lgrs("{a}:sbf = 0:sbf");
+		REQUIRE( !f.has_value() );
+		CHECK( report_has_code(f.report(), code::unsat) );
+		CHECK( !report_has_code(f.report(), code::invalid_argument) );
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "solve and lgrs reject a temporal formula alike") {
@@ -1252,8 +1339,8 @@ TEST_SUITE("Tau API - string - sat/valid decide plain formulas") {
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "SAT-1: realizable decides") {
-		CHECK( tau_api::realizable("x = 0 || x != 0").value() );
-		CHECK( tau_api::unrealizable("x = 0 && x != 0").value() );
+		CHECK( tau_api::realizable("<:x> = 0 || <:x> != 0").value() );
+		CHECK( tau_api::unrealizable("<:x> = 0 && <:x> != 0").value() );
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV

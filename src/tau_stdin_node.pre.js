@@ -5,6 +5,8 @@ if (typeof process !== 'undefined' && process.versions && process.versions.node)
     var tau_stdin_pos = 0;
     var tau_stdin_len = 0;
     var tau_stdin_eof = false;
+    // what a read waits on while a non-blocking stdin has no data yet
+    var tau_stdin_pause = new Int32Array(new SharedArrayBuffer(4));
     Module['stdin'] = function () {
       if (tau_stdin_eof) {
         return null;
@@ -19,6 +21,8 @@ if (typeof process !== 'undefined' && process.versions && process.versions.node)
             return null;
           }
           if (e.code === 'EAGAIN') {
+            // 10 ms, so the wait does not spin
+            Atomics.wait(tau_stdin_pause, 0, 0, 10);
             continue;
           }
           throw e;
@@ -39,11 +43,26 @@ if (typeof process !== 'undefined' && process.versions && process.versions.node)
   //
   // This leaves the batch stdin contract above untouched: readSync still
   // returns null only on real EOF, a NUL byte is still a data byte, and
-  // EAGAIN still continues.
+  // EAGAIN still waits and tries again.
   var tau_host_fs = require('fs');
+  // On Windows the root "/" of NODEFS is the root of the drive of the
+  // working directory, so a path on that drive takes its POSIX form there
+  // (C:\a\b is /a/b). A path on another drive stays as given.
+  var tau_drive = process.platform === 'win32'
+    ? process.cwd().slice(0, 2).toUpperCase() : '';
+  var tau_posix_path = function (path) {
+    if (tau_drive && /^[A-Za-z]:[\\/]/.test(path)
+        && path.slice(0, 2).toUpperCase() === tau_drive)
+      return path.slice(2).replace(/\\/g, '/');
+    return path;
+  };
+  // An absolute argument names a host path whether it exists or not (an
+  // output path does not exist yet), so it is reached through /host.
   var tau_host_arg = function (arg) {
-    return (arg && arg.charAt(0) === '/' && tau_host_fs.existsSync(arg))
-      ? '/host' + arg : arg;
+    if (!arg) return arg;
+    var path = tau_posix_path(arg);
+    return (path.charAt(0) === '/' && path !== '/host'
+        && path.indexOf('/host/') !== 0) ? '/host' + path : arg;
   };
   Module['arguments'] = (Module['arguments'] || process.argv.slice(2))
     .map(tau_host_arg);
@@ -53,7 +72,7 @@ if (typeof process !== 'undefined' && process.versions && process.versions.node)
   Module['preRun'].push(function () {
     FS.mkdir('/host');
     FS.mount(NODEFS, { root: '/' }, '/host');
-    FS.chdir('/host' + process.cwd());
+    FS.chdir('/host' + tau_posix_path(process.cwd()));
 
     // Transparent full-root fallback. A spec string can carry an absolute host
     // path (e.g. `in file("/home/.../x.in")`) that the VFS does not hold. On a
