@@ -20,6 +20,7 @@ set(TESTS
 	ba_types
 	ba_types_inference
 	bounded_cache
+	repl_history_file
 	bounded_call
 	spawn_capture
 	data_bdd

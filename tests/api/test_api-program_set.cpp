@@ -59,7 +59,10 @@ TEST_SUITE("Tau API - program sets") {
 		CHECK_FALSE( none.value() );
 	}
 
-	TEST_CASE("program_set_realizable reads a term of type tau") {
+	// The program of a term with an input is decided by a game, which
+	// ltlsynt plays.
+	TEST_CASE("program_set_realizable reads a term of type tau"
+		* doctest::skip(!ltlsynt_available())) {
 		auto copy = tau_api::program_set_realizable(term_of(
 			"{ always o1[t]:sbf = i1[t]:sbf }:tau'"));
 		REQUIRE( copy.has_value() );

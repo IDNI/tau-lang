@@ -244,6 +244,21 @@ class Nightlies(unittest.TestCase):
         self.assertIn("run: scripts/ci/prune-nightlies.sh 14", prune)
         self.assertRegex(prune, r"(?m)^ +continue-on-error: true$")
 
+    def test_the_scheduled_run_packages_the_head_of_devel(self):
+        steps = steps_of(WORKFLOWS / "nightly-packages.yml")
+        target = [s for s in steps if re.search(r"(?m)^ +- id: target$", s)]
+        self.assertEqual(len(target), 1)
+        self.assertIn('if [ "${{ github.event_name }}" = schedule ]; then', target[0])
+        self.assertRegex(target[0], r"(?m)^ +ref=devel$")
+        self.assertIn('gh api "repos/${REPO}/commits/${ref}" --jq .sha', target[0])
+        check = [s for s in steps if re.search(r"(?m)^ +- id: should_run$", s)]
+        self.assertEqual(len(check), 1)
+        self.assertIn("SHA: ${{ steps.target.outputs.sha }}", check[0])
+        name = [s for s in steps if "scripts/ci/name-run.sh name" in s]
+        self.assertEqual(len(name), 1)
+        self.assertIn('name-run.sh name "${{ steps.target.outputs.sha }}" '
+                      '"${{ steps.target.outputs.ref }}"', name[0])
+
 
 class Dependabot(unittest.TestCase):
     """Dependabot proposes the updates of the pinned actions once a month, in
