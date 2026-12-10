@@ -2789,6 +2789,11 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	// hold a reference or two commands, so no other line is parsed twice.
 	const std::string filt = filter_cli_source(src);
 	std::vector<std::array<size_t, 2>> refs, commands;
+	// A line that holds `overflow off`, or a directive or a `reset` in an
+	// `off` session, stops at a command that does not parse or type
+	// (844454914); on any other line a refused command does not stop the
+	// commands after it (review c16-04).
+	bool stops_at_refusal = false;
 	if (filt.find('%') != std::string::npos
 		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
 	{
@@ -2798,6 +2803,8 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			tref t = parsed.get_shaped_tree2();
 			collect_formula_history_refs(t, false, refs);
 			collect_cli_command_spans(t, commands);
+			stops_at_refusal = cli_has_overflow_off(t)
+				|| (opt.overflow_off && cli_has_mode_command(t));
 		}
 	}
 	int quit = 0;
@@ -2818,11 +2825,15 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			auto one = cmd.find('%') == std::string::npos
 				? std::optional<std::string>(cmd)
 				: expand_formula_history_refs(cmd);
+			// Two stops stay for review c16-04 (David's) to settle: a
+			// missing history reference stops the line, and so does a
+			// command that does not parse or type on a line that stops at
+			// a refusal. Any other refused command does not stop the
+			// commands after it, unless --error-quits is set.
 			if (!one) { error = true; break; }
 			quit = run_commands(*one);
-			// a command that does not parse, type or run does not stop
-			// the commands after it, unless --error-quits is set
-			if (quit == 1 || (error && opt.error_quits)) break;
+			if (quit == 1 || (error && opt.error_quits)
+				|| (stops_at_refusal && cli_failed_)) break;
 		}
 		expanded_history_refs_.clear();
 		whole_input_ = whole;
