@@ -25,8 +25,10 @@
 //
 // `bounded_cache<K, V, Cmp, Max>` adds a hard upper bound: when an
 // insert would push size past the bound, the oldest entry (by FIFO insert
-// order) is evicted first.  The eviction queue is kept as a
-// `std::list<iterator>`, so insert and eviction are amortised O(1).
+// order) is evicted first.  The eviction queue is a `std::list<iterator>`
+// with an index from each entry to its place in it: an insert costs
+// O(log n), as in std::map, plus O(1) for the queue, and an eviction or an
+// erase takes its entry out of the queue in O(1).
 //
 // FIFO rather than LRU: the bookkeeping is cheaper (no list splice on
 // every `find` hit), and on the synthesis workloads hot formulas keep
@@ -57,8 +59,10 @@
 #define __IDNI__TAU__BOUNDED_CACHE_H__
 
 #include <cstddef>
+#include <iterator>
 #include <list>
 #include <map>
+#include <unordered_map>
 #include <utility>
 
 namespace idni::tau_lang {
@@ -110,6 +114,10 @@ struct bounded_cache {
 	/// pointer selects compile-time mode.
 	explicit bounded_cache(const std::size_t* runtime_bound)
 		: runtime_bound_(runtime_bound) {}
+
+	// A copy's queue would hold iterators into the map of its source.
+	bounded_cache(const bounded_cache&) = delete;
+	bounded_cache& operator=(const bounded_cache&) = delete;
 
 	// --- queries ----------------------------------------------------
 
@@ -180,35 +188,26 @@ struct bounded_cache {
 	}
 
 	/// @brief Erase the entry for @p k; returns the number erased (0 or 1).
-	/// O(n) scan of the FIFO queue when tracked.
 	std::size_t erase(const K& k) {
 		auto it = map_.find(k);
 		if (it == map_.end()) return 0;
-		// Drop from FIFO queue too if we track it.
-		if (tracked()) {
-			for (auto qit = order_.begin(); qit != order_.end(); ++qit) {
-				if (*qit == it) { order_.erase(qit); break; }
-			}
-		}
-		map_.erase(it);
+		erase(it);
 		return 1;
 	}
 
 	/// @brief Erase the entry at @p it and return the following iterator.
-	/// O(n) scan of the FIFO queue when tracked.
 	iterator erase(iterator it) {
-		if (tracked()) {
-			for (auto qit = order_.begin(); qit != order_.end(); ++qit) {
-				if (*qit == it) { order_.erase(qit); break; }
-			}
-		}
+		if (tracked()) dequeue(it);
 		return map_.erase(it);
 	}
 
 	/// @brief Remove every entry (and the FIFO queue when tracked).
 	void clear() {
 		map_.clear();
-		if (tracked()) order_.clear();
+		if (tracked()) {
+			order_.clear();
+			position_.clear();
+		}
 	}
 
 	// --- introspection (used by tests/unit/test_bounded_cache.cpp) --
@@ -227,13 +226,23 @@ private:
 	void on_insert(iterator it) {
 		if (!tracked()) return; // unbounded, compile-time mode
 		order_.push_back(it);
+		position_.emplace(&*it, std::prev(order_.end()));
 		const std::size_t b = bound();
 		if (b == 0) return; // unbounded right now; keep the queue
 		while (map_.size() > b && !order_.empty()) {
 			iterator victim = order_.front();
 			order_.pop_front();
+			position_.erase(&*victim);
 			map_.erase(victim);
 			++evictions_;
+		}
+	}
+
+	// Take the entry @p it out of the FIFO queue.
+	void dequeue(iterator it) {
+		if (auto p = position_.find(&*it); p != position_.end()) {
+			order_.erase(p->second);
+			position_.erase(p);
 		}
 	}
 
@@ -243,6 +252,11 @@ private:
 	// across insert/erase (only the erased iterator is invalidated),
 	// so this is sound.
 	std::list<iterator> order_;
+
+	// The place of each entry in order_, by the address of the entry,
+	// which std::map keeps until the entry is erased.
+	std::unordered_map<const value_type*,
+		typename std::list<iterator>::iterator> position_;
 
 	const std::size_t* runtime_bound_ = nullptr;
 

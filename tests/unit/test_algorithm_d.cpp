@@ -11,8 +11,11 @@
 //              ALG-D-10..XX (Phase 2 product game correctness).
 
 #include "test_init.h"
+#include <algorithm>
+#include <random>
 #include <set>
 #include <sstream>
+#include <vector>
 #include "test_tau_helpers.h"
 #include "ltl_aba.h"
 #include "algorithm_d_game.h"
@@ -42,6 +45,62 @@ static bool eval_label(const std::string& g, int bits, int n_aps) {
 	return hoa_label::eval(*e, [&](size_t ap) {
 		return ap < static_cast<size_t>(n_aps) && ((bits >> ap) & 1);
 	});
+}
+
+// The states of a small game that player 1 wins, from the definition.
+// Parity games are positionally determined: player 1 wins from s iff one of
+// its positional strategies wins the play from s against every positional
+// strategy of player 0. Under two positional strategies the play ends in a
+// dead end, which its owner loses, or goes round a cycle, which player 1
+// wins iff the highest priority on it is odd.
+static std::set<size_t> win_player1_by_strategies(
+	const alg_d::product_game& pg)
+{
+	const size_t n = pg.n_states;
+	// the successor each state takes: the strategies of both players
+	std::vector<size_t> choice(n, 0);
+	auto won_by_1 = [&](size_t s) {
+		std::vector<size_t> seen(n, n), path;
+		for (size_t u = s; ; u = pg.succs[u][choice[u]]) {
+			if (pg.succs[u].empty()) return pg.player[u] == 0;
+			if (seen[u] < n) {
+				int top = -1;
+				for (size_t i = seen[u]; i < path.size(); ++i)
+					top = std::max(top, pg.priority[path[i]]);
+				return top % 2 == 1;
+			}
+			seen[u] = path.size();
+			path.push_back(u);
+		}
+	};
+	// the states where each player chooses, and the next strategy of one
+	// player, counted like the digits of a number; false after the last
+	std::vector<size_t> chooses[2];
+	for (size_t u = 0; u < n; ++u)
+		if (!pg.succs[u].empty())
+			chooses[static_cast<size_t>(pg.player[u])].push_back(u);
+	auto next = [&](const std::vector<size_t>& states) {
+		for (size_t u : states) {
+			if (++choice[u] < pg.succs[u].size()) return true;
+			choice[u] = 0;
+		}
+		return false;
+	};
+	std::set<size_t> W1;
+	for (size_t s = 0; s < n; ++s) {
+		std::fill(choice.begin(), choice.end(), 0);
+		do {
+			bool every = true;
+			do every = won_by_1(s);
+			while (every && next(chooses[0]));
+			for (size_t u : chooses[0]) choice[u] = 0;
+			if (every) {
+				W1.insert(s);
+				break;
+			}
+		} while (next(chooses[1]));
+	}
+	return W1;
 }
 
 // ── Phase 1: guard evaluator and HOA game parser (regression) ────────────
@@ -457,8 +516,10 @@ State: 0
 		CHECK(g.aps[0] == "my_ap");
 	}
 
-	TEST_CASE("[ALG-D-39] stray non-transition body line is skipped without "
-	          "corrupting transition order") {
+	// In a body every line is a state or an edge, and a game read without
+	// one of its lines may lack a transition, so the game is refused.
+	TEST_CASE("[ALG-D-39] a body line that is no state and no edge is "
+	          "refused") {
 		std::string hoa = R"(HOA: v1
 States: 2
 Start: 0
@@ -470,15 +531,7 @@ not a transition line
 [1] 0
 --END--
 )";
-		auto g_r = alg_d::parse_synth_game_hoa(hoa);
-		REQUIRE(g_r.has_value());
-		alg_d::synth_game g = g_r.value();
-		REQUIRE(g.trans.size() == 2u);
-		REQUIRE(g.trans[0].size() == 2u);
-		CHECK(std::get<0>(g.trans[0][0]) == "0");
-		CHECK(std::get<1>(g.trans[0][0]) == 1);
-		CHECK(std::get<0>(g.trans[0][1]) == "1");
-		CHECK(std::get<1>(g.trans[0][1]) == 0);
+		CHECK(alg_d::parse_synth_game_hoa(hoa).has_error());
 	}
 
 	TEST_CASE("[ALG-D-41] Spot's dotted 'spot.state-player' header assigns "
@@ -566,7 +619,9 @@ State: 3
 		CHECK_FALSE(alg_d::acceptance_without_colors("Rabin").has_value());
 	}
 
-	TEST_CASE("[ALG-D-62] a parity acceptance is known, a Streett one is not") {
+	TEST_CASE("[ALG-D-62] a parity acceptance is known, a generalized "
+		"Buchi one is not")
+	{
 		auto game = [](const std::string& acc) {
 			auto r = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 1\n"
 				"Start: 0\nAP: 1 \"p0\"\n" + acc + "--BODY--\n"
@@ -584,9 +639,98 @@ State: 3
 			"Acceptance: 3 Fin(2) & (Inf(1) | Fin(0))\n");
 		CHECK(parity.acc_known);
 		CHECK(parity.acc_accepts_uncolored);
+		// Streett 1 is the parity condition max odd 2 by another name
 		auto streett = game("acc-name: Streett 1\n"
 			"Acceptance: 2 Fin(0) | Inf(1)\n");
-		CHECK_FALSE(streett.acc_known);
+		CHECK(streett.acc_known);
+		CHECK(streett.acc_accepts_uncolored);
+		auto buchi2 = game("acc-name: generalized-Buchi 2\n"
+			"Acceptance: 2 Inf(0)&Inf(1)\n");
+		CHECK_FALSE(buchi2.acc_known);
+	}
+
+	// ltlsynt names a parity condition of two colours Rabin 1 or Streett 1
+	// (sd does, for F G p0 and for G F p0): each colour takes its place in
+	// the order that makes the condition a parity one, and a mark of
+	// several colours the one that decides it.
+	TEST_CASE("[ALG-D-63] a parity condition by another name gives "
+		"priorities")
+	{
+		auto game = [](const std::string& acc, const std::string& marks) {
+			auto r = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 2\n"
+				"Start: 0\nAP: 1 \"p0\"\n" + acc
+				+ "spot-state-player: 0 1\ncontrollable-AP: 0\n"
+				"--BODY--\nState: 0\n[t] 1\nState: 1\n" + marks
+				+ "--END--\n");
+			REQUIRE(r.has_value());
+			return r.value();
+		};
+		// Fin(0) & Inf(1): colour 0 rejects above all, colour 1 accepts
+		auto rabin = game("acc-name: Rabin 1\nAcceptance: 2 Fin(0) & Inf(1)\n",
+			"[0] 0 {0}\n[!0] 0 {1}\n");
+		CHECK(rabin.acc_known);
+		CHECK_FALSE(rabin.acc_accepts_uncolored);
+		REQUIRE(rabin.edge_priority.size() == 2u);
+		REQUIRE(rabin.edge_priority[1].size() == 2u);
+		CHECK(rabin.edge_priority[1][0] % 2 == 0);
+		CHECK(rabin.edge_priority[1][1] % 2 == 1);
+		CHECK(rabin.edge_priority[1][0] > rabin.edge_priority[1][1]);
+		// a mark of both colours is the rejecting one
+		auto both = game("acc-name: Rabin 1\nAcceptance: 2 Fin(0) & Inf(1)\n",
+			"[t] 0 {0 1}\n");
+		CHECK(both.acc_known);
+		CHECK_FALSE(both.multi_colored);
+		REQUIRE(both.trans[1].size() == 1u);
+		CHECK(std::get<2>(both.trans[1][0]) == 0);
+		CHECK(both.edge_priority[1][0] == rabin.edge_priority[1][0]);
+		// a mark naming a colour the condition does not have stays unread
+		auto stray = game("acc-name: Buchi\nAcceptance: 1 Inf(0)\n",
+			"[t] 0 {0 1}\n");
+		CHECK(stray.multi_colored);
+	}
+
+	// A condition without acc-name is read by its meaning alone: the
+	// priorities of one edge per colour, nullopt when the game is refused.
+	TEST_CASE("[ALG-D-64] the orders that make a condition a parity one") {
+		auto priorities = [](int n, const std::string& cond)
+			-> std::optional<std::vector<int>>
+		{
+			std::string edges;
+			for (int c = 0; c < n; ++c)
+				edges += "[t] 0 {" + std::to_string(c) + "}\n";
+			auto r = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 1\n"
+				"Start: 0\nAP: 1 \"p0\"\nAcceptance: " + std::to_string(n)
+				+ " " + cond + "\n--BODY--\nState: 0\n" + edges
+				+ "--END--\n");
+			REQUIRE(r.has_value());
+			if (!r.value().acc_known || r.value().multi_colored)
+				return std::nullopt;
+			return r.value().edge_priority[0];
+		};
+		// parity max odd 3 keeps its colours as priorities
+		CHECK(priorities(3, "Fin(2) & (Inf(1) | Fin(0))")
+			== std::vector<int>{ 0, 1, 2 });
+		// parity min odd 3 reverses them, its top colour accepting
+		auto min_odd = priorities(3, "Fin(0) & (Inf(1) | Fin(2))");
+		REQUIRE(min_odd.has_value());
+		REQUIRE(min_odd->size() == 3u);
+		CHECK((*min_odd)[0] > (*min_odd)[1]);
+		CHECK((*min_odd)[1] > (*min_odd)[2]);
+		CHECK((*min_odd)[0] % 2 == 0);
+		CHECK((*min_odd)[1] % 2 == 1);
+		// Rabin 1: the rejecting colour 0 above the accepting colour 1
+		CHECK(priorities(2, "Fin(0) & Inf(1)") == std::vector<int>{ 2, 1 });
+		CHECK(priorities(1, "Inf(0)") == std::vector<int>{ 1 });
+		CHECK(priorities(1, "Fin(0)") == std::vector<int>{ 0 });
+		// a colour the condition does not read takes the lowest priority
+		CHECK(priorities(2, "Inf(1)") == std::vector<int>{ 0, 1 });
+		// generalized Buchi, generalized co-Buchi and Rabin 2 are none
+		CHECK_FALSE(priorities(2, "Inf(0) & Inf(1)").has_value());
+		CHECK_FALSE(priorities(2, "Fin(0) | Fin(1)").has_value());
+		CHECK_FALSE(priorities(4, "(Fin(0) & Inf(1)) | (Fin(2) & Inf(3))")
+			.has_value());
+		// the complement of a colour set is not read
+		CHECK_FALSE(priorities(1, "Inf(!0)").has_value());
 	}
 
 	// AL-11 / AL-RT2 (re-port of the pre-rebase [ALG-D-45]): an HOA whose
@@ -631,17 +775,25 @@ State: 3
 		CHECK(g.state_priority[0] == 0);
 	}
 
-	TEST_CASE("[ALG-D-76] a state or an edge with two colours marks the game multi-coloured") {
+	// Under a parity condition a mark of two colours is the colour of it
+	// that decides: here 1, the greater under max odd.
+	TEST_CASE("[ALG-D-76] a state or an edge with two colours takes the colour that decides") {
 		const std::string head = "HOA: v1\nStates: 1\nStart: 0\nAP: 1 \"p0\"\n"
 			"acc-name: parity max odd 2\nAcceptance: 2 Inf(1) | Fin(0)\n--BODY--\n";
 		auto state_r = alg_d::parse_synth_game_hoa(
 			head + "State: 0 {0 1}\n[t] 0\n--END--\n");
 		REQUIRE(state_r.has_value());
-		CHECK(state_r.value().multi_colored);
+		CHECK_FALSE(state_r.value().multi_colored);
+		CHECK(state_r.value().acc_known);
+		CHECK(state_r.value().state_color[0] == 1);
+		CHECK(state_r.value().state_priority[0] % 2 == 1);
 		auto edge_r = alg_d::parse_synth_game_hoa(
 			head + "State: 0\n[t] 0 {0 1}\n--END--\n");
 		REQUIRE(edge_r.has_value());
-		CHECK(edge_r.value().multi_colored);
+		CHECK_FALSE(edge_r.value().multi_colored);
+		REQUIRE(edge_r.value().trans[0].size() == 1u);
+		CHECK(std::get<2>(edge_r.value().trans[0][0]) == 1);
+		CHECK(edge_r.value().edge_priority[0][0] % 2 == 1);
 		auto one_r = alg_d::parse_synth_game_hoa(
 			head + "State: 0 {1}\n[t] 0 {0}\n--END--\n");
 		REQUIRE(one_r.has_value());
@@ -699,8 +851,10 @@ State: 3
 		// trans-acc is a property, not a word anywhere in the header
 		CHECK_FALSE(game("name: \"trans-acc\"\n").value().trans_acc);
 		CHECK(game("properties: trans-labels trans-acc\n").value().trans_acc);
-		// an unknown body line is skipped
-		CHECK(game("", "State: 0\nnote\n[t] 0\n").has_value());
+		// an unknown header line is skipped, an unknown body line refused,
+		// as the strategy reader does (test_parse_hoa.cpp, HOA-11)
+		CHECK(game("note: x\n").has_value());
+		CHECK(game("", "State: 0\nnote\n[t] 0\n").has_error());
 	}
 
 	TEST_CASE("[ALG-D-79] Buchi and co-Buchi edges of another colour take the other priority") {
@@ -1074,6 +1228,68 @@ State: 1
 		CHECK(!W1.count(1));
 		CHECK(!W1.count(2));
 		CHECK(W1.count(3));
+	}
+
+	// Games of one to seven states, with dead ends, either player at each
+	// state and priorities 0 to 3: the winning region of player 1 is the
+	// one the positional strategies give.
+	TEST_CASE("[ALG-D-84] Zielonka agrees with the positional strategies of small games") {
+		std::mt19937 rng(20261204);
+		auto below = [&](size_t k) {
+			return std::uniform_int_distribution<size_t>(0, k - 1)(rng);
+		};
+		// games where each player wins some state
+		size_t split = 0;
+		for (int g = 0; g < 2000; ++g) {
+			alg_d::product_game pg;
+			const size_t n = 1 + below(7);
+			pg.n_states = n;
+			pg.player.resize(n);
+			pg.priority.resize(n);
+			pg.succs.resize(n);
+			std::ostringstream text;
+			for (size_t u = 0; u < n; ++u) {
+				pg.player[u] = static_cast<int>(below(2));
+				pg.priority[u] = static_cast<int>(below(4));
+				// a dead end about once in ten, else one or two successors
+				const size_t r = below(10);
+				const size_t k = r == 0 ? 0 : r < 5 ? 1 : std::min<size_t>(2, n);
+				while (pg.succs[u].size() < k) {
+					const size_t v = below(n);
+					if (std::find(pg.succs[u].begin(), pg.succs[u].end(), v)
+						== pg.succs[u].end()) pg.succs[u].push_back(v);
+				}
+				text << u << ":" << pg.player[u] << "/" << pg.priority[u]
+					<< "->";
+				for (size_t v : pg.succs[u]) text << v << ",";
+				text << " ";
+			}
+			const std::string game = text.str();
+			CAPTURE(game);
+			const auto W1 = win_player1_by_strategies(pg);
+			CHECK(alg_d::zielonka_win_player1(pg) == W1);
+			if (!W1.empty() && W1.size() < n) ++split;
+		}
+		// about a quarter here; the draws of another standard library differ
+		CHECK(split >= 200);
+	}
+
+	// A chain of environment states u -> u + 1 that ends in a dead end: the
+	// environment is forced to the end, so the system wins every state. The
+	// attractor of the dead end takes one state at a time, and the solver
+	// still reads each state and each edge a bounded number of times.
+	TEST_CASE("[ALG-D-85] the solver's work on a chain into a dead end is linear") {
+		const size_t n = 8000;
+		alg_d::product_game pg;
+		pg.n_states = n;
+		pg.player.assign(n, 0);
+		pg.priority.assign(n, 0);
+		pg.succs.resize(n);
+		for (size_t u = 0; u + 1 < n; ++u) pg.succs[u] = { u + 1 };
+		alg_d::zielonka_impl::solver s(pg);
+		CHECK(s.win_player1().size() == n);
+		// n states and n - 1 edges
+		CHECK(s.work <= 8 * n);
 	}
 
 	// ── LS-10: call_ltlsynt_game's input mechanism ───────────────────────
@@ -1632,5 +1848,75 @@ TEST_SUITE("[Algorithm D: system choices and product game edge cases]") {
 		CHECK(pg.succs[0].empty());
 		// an env dead end loses for env
 		CHECK(alg_d::zielonka_win_player1(pg).count(0));
+	}
+}
+
+TEST_SUITE("[Algorithm D: the constructions of the parity game]") {
+
+	// The system wins the game from its start, played with no D
+	// proposition: every output is free, as in the plain synthesis game.
+	static bool system_wins(const alg_d::synth_game& g) {
+		std::vector<omcat::qlt_type3> T3(1);
+		auto pg = alg_d::build_product_game(g, 1, T3, {0}, 0, 0);
+		REQUIRE(pg.has_value());
+		return pg.value().n_states > 0 && alg_d::zielonka_win_player1(
+			pg.value()).count(pg.value().init) != 0;
+	}
+
+	TEST_CASE("sd is asked for a parity game only as ltl-synth-algo") {
+		const std::string saved = ltl_synth_algo_param;
+		ltl_synth_algo_param.clear();
+		const auto order = ltlsynt_game_algorithms();
+		ltl_synth_algo_param = "sd";
+		const auto asked = ltlsynt_game_algorithms();
+		ltl_synth_algo_param = saved;
+		CHECK(order == std::vector<std::string>{ "acd", "ps", "ds" });
+		CHECK(asked == std::vector<std::string>{ "sd", "acd", "ps", "ds" });
+	}
+
+	// A realizable formula of the suite: Spot 2.16.3 builds, with
+	// --algo=sd, a game of it that the environment wins.
+	TEST_CASE("each construction of the order gives a game the system wins"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const std::string f =
+			"(G((((((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) & "
+			"o__ltl_ctr_latch0__) | (!(!((!o__ltl_ctr0__ & "
+			"!o__ltl_ctr1__))) & F((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) & "
+			"o__ltl_ctr_latch0__))) & ((1 | p2) | (p0 & __past_s0))) | "
+			"(!(((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) & "
+			"o__ltl_ctr_latch0__) | (!(!((!o__ltl_ctr0__ & "
+			"!o__ltl_ctr1__))) & F((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) & "
+			"o__ltl_ctr_latch0__))) & ((0 | p2) | (p0 & __past_s1)))))) & "
+			"!o__ltl_ctr0__ & !o__ltl_ctr1__ & G(X(o__ltl_ctr0__) <-> "
+			"((!o__ltl_ctr0__ & o__ltl_ctr1__ & o__ltl_ctr0__) | "
+			"(!(!o__ltl_ctr0__ & o__ltl_ctr1__) & (o__ltl_ctr0__ ^ (1))))) "
+			"& G(X(o__ltl_ctr1__) <-> ((!o__ltl_ctr0__ & o__ltl_ctr1__ & "
+			"o__ltl_ctr1__) | (!(!o__ltl_ctr0__ & o__ltl_ctr1__) & "
+			"(o__ltl_ctr1__ ^ (1 & o__ltl_ctr0__))))) & G((o__ltl_ctr0__ & "
+			"!o__ltl_ctr1__) -> (o__ltl_ctr_latch0__ <-> p3)) & "
+			"G((!((!o__ltl_ctr0__ & !o__ltl_ctr1__))) -> "
+			"(o__ltl_ctr_latch0__ <-> X(o__ltl_ctr_latch0__))) & !__past_s0 "
+			"& G(X(__past_s0) <-> ((1 | p2) | (p0 & __past_s0))) & "
+			"!__past_s1 & G(X(__past_s1) <-> ((0 | p2) | (p0 & __past_s1)))";
+		const std::vector<std::string> ins{ "p3" };
+		const std::vector<std::string> outs{ "p0", "p2", "o__ltl_ctr0__",
+			"o__ltl_ctr1__", "o__ltl_ctr_latch0__", "__past_s0",
+			"__past_s1" };
+		const std::string saved = ltl_synth_algo_param;
+		ltl_synth_algo_param.clear();
+		for (const auto& algo : ltlsynt_game_algorithms()) {
+			INFO("--algo=" << algo);
+			auto g = alg_d::call_ltlsynt_game(f, ins, outs, algo);
+			REQUIRE(g.has_value());
+			CHECK(g.value().acc_known);
+			CHECK(!g.value().multi_colored);
+			CHECK(system_wins(g.value()));
+		}
+		// the game the order gives
+		auto first = alg_d::call_ltlsynt_game(f, ins, outs);
+		ltl_synth_algo_param = saved;
+		REQUIRE(first.has_value());
+		CHECK(system_wins(first.value()));
 	}
 }

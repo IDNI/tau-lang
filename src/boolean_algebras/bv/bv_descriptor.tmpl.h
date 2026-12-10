@@ -303,6 +303,14 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	static bool widening_state() { return bv_widening; }
 
 	/**
+	 * @brief The largest width `overflow off` may give a bitvector term:
+	 * the option bv-max-width, and never more than a type can carry.
+	 */
+	static size_t max_width() {
+		return std::min<size_t>(bv_max_width, 0xffff);
+	}
+
+	/**
 	 * @brief Set bv's OWN preprocessing switch (`bv_blasting`), not the
 	 * core master `preprocessing`.
 	 *

@@ -11,8 +11,8 @@
 // The page keeps its own build directory because its link settings conflict
 // with the node targets, so the case list and the page are two directories.
 //
-// A case the page cannot replay is skipped, never failed: no `-e`, echo or
-// printf input to extract, an extra CLI flag, or the ctest label browser_skip
+// A case the page cannot replay is skipped, never failed: no `-e` or printf
+// input to extract, an extra CLI flag, or the ctest label browser_skip
 // tests/repl/add_repl_test.cmake sets for ENV, hostfs and ltlsynt cases. A
 // label, because ctest 3.x exports only its own properties to json-v1.
 //
@@ -85,43 +85,50 @@ function printUsage() {
 
 // Unescapes a printf(1) format string as the shell left it in the ctest
 // command: the suite writes "\\n" so printf turns it into a newline, and the
-// command string this reads still holds the two characters.
+// command string this reads still holds the two characters. A %% is a %, as
+// add_multiline_repl_test writes the % of a payload.
 function unescapePrintf(s) {
-	return s.replace(/\\(n|t|\\|[0-7]{1,3})/g, (_, e) => (e === 'n' ? '\n'
-		: e === 't' ? '\t' : e === '\\' ? '\\'
-			: String.fromCharCode(parseInt(e, 8))));
+	return s.replace(/\\(n|t|\\|x[0-9a-fA-F]{1,2}|[0-7]{1,3})|%%/g, (m, e) => {
+		if (m === '%%') return '%';
+		if (e === 'n') return '\n';
+		if (e === 't') return '\t';
+		if (e === '\\') return '\\';
+		if (e[0] === 'x') return String.fromCharCode(parseInt(e.slice(1), 16));
+		return String.fromCharCode(parseInt(e, 8));
+	});
 }
 
-// Unescapes \" and \\ inside a double-quoted shell word (the `-e "<cmd>"`
-// form). A REPL command's own quotes reach CMake already escaped.
+// Unescapes \", \\ and \$ inside a double-quoted shell word (the
+// `-e "<cmd>"` form), left to right as the shell does. A REPL command's own
+// quotes and dollar signs (a capture `$c`) reach CMake already escaped.
 function unescapeQuoted(s) {
-	return s.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+	return s.replace(/\\(["\\$])/g, '$1');
 }
+
+// The launcher word of a command line: the path of tau-run, bare, or in single
+// quotes when the build directory holds a space (tau_repl_shell_word in
+// tests/repl/tau_repl_pack.cmake).
+const TAU_RUN_WORD = String.raw`(?:\S*tau-run|'(?:[^']|'\\'')*tau-run')`;
 
 // The invocation must be only the node build's tau-run launcher plus exactly
 // <extra>: a shell prefix (an env assignment, a redirect) or an extra flag is
 // a CLI the page cannot reproduce.
 function plainReplTail(tail, extra) {
-	const m = tail.match(/^\S*tau-run(?:\s(.*))?$/s);
+	const m = tail.match(new RegExp(`^${TAU_RUN_WORD}(?:\\s(.*))?$`, 's'));
 	return m !== null && (m[1] || '').trim() === extra;
 }
 
 // Extracts the REPL input lines a ctest command replays, or null when the
 // case needs something a browser page cannot give it (a CLI flag, an env
-// variable, a host process). Three forms, matching tests/repl/add_repl_test.cmake:
+// variable, a host process). Two forms, matching tests/repl/add_repl_test.cmake:
 //
-//   echo "<cmd>. q" | <tau-run>                    -> one line, "<cmd>. q"
 //   printf '<line>\n...' | <tau-run> -X            -> one line per printf line
 //   <tau-run> -e "<cmd>" [-S trace] [2>&1]         -> one line, "<cmd>"
 //
 // `trace` reproduces -S trace: the page starts at the default (info)
 // severity, so the runner sends "set severity trace" first.
 function parseReplCase(cmd) {
-	let m = cmd.match(/^echo\s+"((?:[^"\\]|\\.)*)"\s*\|\s*(.*)$/s);
-	if (m) return plainReplTail(m[2], '')
-		? { lines: [unescapeQuoted(m[1])], trace: false } : null;
-
-	m = cmd.match(/^printf\s+'((?:[^'\\]|\\.)*)'\s*\|\s*(.*)$/s);
+	let m = cmd.match(/^printf\s+'((?:[^'\\]|\\.)*)'\s*\|\s*(.*)$/s);
 	if (m) {
 		if (!plainReplTail(m[2], '-X')) return null;
 		const lines = unescapePrintf(m[1]).split('\n');
@@ -129,13 +136,13 @@ function parseReplCase(cmd) {
 		return { lines, trace: false };
 	}
 
-	m = cmd.match(/^\S*tau-run\s+(.*)$/s);
+	m = cmd.match(new RegExp(`^${TAU_RUN_WORD}\\s+(.*)$`, 's'));
 	if (m) {
 		const args = m[1];
 		const e = args.match(/-e\s+"((?:[^"\\]|\\.)*)"/s);
 		if (!e) return null;
 		// Anything left after removing -e/-S trace/2>&1 is a CLI flag with no
-		// browser equivalent (--max-fixpoint-steps, --version, a spec file).
+		// browser equivalent (--time-limit, --version, a spec file).
 		const leftover = args
 			.replace(/-e\s+"(?:[^"\\]|\\.)*"/s, '')
 			.replace(/-S\s+trace/, '')

@@ -149,8 +149,7 @@ static result<void> read_over_finite_traces(std::string& skeleton,
 {
 	result<void> r;
 	if (!ltl_finite_decision) return r;
-	TAU_TRY(skeleton, from_ltlf(skeleton, ltl_alive_prop,
-		ltl_timeout_sec()));
+	TAU_TRY(skeleton, from_ltlf(skeleton, ltl_alive_prop, 0));
 	sol.output_props.emplace_back(ltl_alive_prop);
 	return r;
 }
@@ -170,10 +169,66 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	// data atoms).  The skeleton generation intercepts S/T and emits
 	// DFA state variables + constraints instead.
 	ltl_aba_solution<node> sol;
+	// The guards of reads past the end of a finite trace read the hidden
+	// stream that is 1 at every step of the trace (guard_reads_past_end).
+	// Its definition is conjoined here, past any negation of the formula
+	// a decision made, and the LTLf reading relativises it to the trace.
+	// A formula read under finite semantics and decided over infinite
+	// traces loses its guards when it is inferred again; a path that does
+	// not infer it gets the definition too (every step exists there).
+	if (tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::io_var)
+			&& get_var_name<node>(n) == ltl_alive_stream; }))
+	{
+		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
+		use_hooks_guard<node> hooks_off(false);
+		fm = tau::build_wff_and(fm, tau::build_wff_always(tau::build_bf_eq(
+			build_out_var_at_t<node>(build_var_name<node>(
+				ltl_alive_stream), type),
+			build_bf_t_type<node>(type))));
+	}
+	// A negated comparison that can read outside the trace is the negation
+	// of the atomic one (`a != b` is `!(a = b)`), true where the atomic one
+	// is false for a missing value. Written so, every comparison the
+	// skeleton and the latches read is atomic, and they read it strongly.
+	if (ltl_finite_decision) {
+		use_hooks_guard<node> hooks_off(false);
+		subtree_map<node, tref> m;
+		for (tref c : tau::get(fm).select_all([](tref n) {
+			return is_negated_comparison<node>(n)
+				&& reads_outside_trace<node>(n); }))
+		{
+			const auto& op = tau::get(c)[0];
+			tref a = op.first(), b = op.second();
+			// on a total order `<` is the atomic relation, so `<=` and
+			// `>=` are negations of it (is_negated_comparison)
+			tref atomic = nullptr;
+			switch (op.value.nt) {
+			case tau::bf_neq:   atomic = tau::build_bf_eq(a, b); break;
+			case tau::bf_nlt:   atomic = tau::build_bf_lt(a, b); break;
+			case tau::bf_ngt:   atomic = tau::build_bf_lt(b, a); break;
+			case tau::bf_nlteq: atomic = tau::build_bf_lteq(a, b); break;
+			case tau::bf_ngteq: atomic = tau::build_bf_lteq(b, a); break;
+			case tau::bf_lteq:  atomic = tau::build_bf_lt(b, a); break;
+			case tau::bf_gteq:  atomic = tau::build_bf_lt(a, b); break;
+			case tau::bf_interval: {
+				// a <= b <= c is !(b < a) && !(c < b)
+				tref mid = op.second(), hi = op.third();
+				m[c] = tau::build_wff_and(
+					tau::build_wff_neg(tau::build_bf_lt(mid, a)),
+					tau::build_wff_neg(tau::build_bf_lt(hi, mid)));
+				continue;
+			}
+			default: continue;
+			}
+			m[c] = tau::build_wff_neg(atomic);
+		}
+		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
+	}
 	TAU_TRY(fm, hold_fixed_steps_beside_relative<node>(fm));
 	TAU_TRY(fm, merge_complementary_atoms<node>(fm));
 	sol.atoms = extract_data_atoms<node>(fm);
-	if (partial_out) partial_out->atoms = sol.atoms;
 
 	// Split into maximal top-level conjuncts and pick out the ones whose
 	// atoms are all positional (max-position hoisting); the positional
@@ -182,6 +237,20 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	std::vector<tref> hoist_conjuncts = collect_hoist_conjuncts<node>(fm,
 		sol.atoms, latch_atoms);
 	const bool latch_positional = !latch_atoms.empty();
+
+	// Keep occurrence times in the skeleton. Intern each data proposition
+	// at the step when all its operands exist, sharing it with any ordinary
+	// comparison that reads the same data there.
+	if (observation_delay<node>(fm) > 0) {
+		auto occurrences = std::move(sol.atoms);
+		sol.atoms.clear();
+		for (const auto& [a, name] : occurrences) {
+			const int_t d = observation_delay<node>(a);
+			record_proposition<node>(d ? delay_part<node>(a, d) : a,
+				sol.atoms);
+		}
+	}
+	if (partial_out) partial_out->atoms = sol.atoms;
 
 	// Past operators (S, T) require the ppLTLTT temporal tester encoding
 	// in the default path. ltl_skeleton(), which the propositional fast
@@ -194,8 +263,11 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	// which those fast paths do not have, so they are not offered the formula.
 	// Same for a formula needing a __step_ge guard: ltl_skeleton(), which the
 	// fast paths use, never drives one.
+	// A constant is chosen once, before step 0, which a synthesis per step
+	// does not know: such a formula takes the default path.
 	if (ltl_propositional_synthesis && !has_past && !ltl_finite_decision
-		&& !latch_positional && collect_all_step_guards<node>(fm).empty())
+		&& !latch_positional && collect_all_step_guards<node>(fm).empty()
+		&& !reads_constant<node>(fm))
 	{
 		TAU_TRY(auto claim, pack_try_propositional_synthesis<node>(
 			fm, sol.atoms));
@@ -307,7 +379,14 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	}
 	if (partial_out) partial_out->atoms = sol.atoms;
 	TAU_TRY_VOID(read_over_finite_traces<node>(skel, sol));
-	sol.skeleton = std::move(skel) + step_counter_extra;
+	// A comparison of constants has one truth value for the whole play: the
+	// constants are chosen once, before step 0. The data game reads it as
+	// written, a condition on the constants, which every step shares.
+	std::string rigid;
+	for (const auto& [f, name] : sol.atoms)
+		if (is_constant_comparison<node>(f))
+			rigid += " & (G(" + name + ") | G(!" + name + "))";
+	sol.skeleton = std::move(skel) + step_counter_extra + rigid;
 	std::string game_skeleton = sol.skeleton;
 
 	// Cross-step shift-chain constraints: tie shifted instances of the same
@@ -580,10 +659,16 @@ static result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
 	}
 	std::optional<std::optional<ltl_aba_solution<node>>> second;
 	{
-		const bool outer = ltl_observed_abstraction;
-		ltl_observed_abstraction = true;
+		// restored however the solving ends: a limit of the command may
+		// unwind through it
+		struct observed_scope {
+			bool outer = ltl_observed_abstraction;
+			observed_scope() { ltl_observed_abstraction = true; }
+			~observed_scope() { ltl_observed_abstraction = outer; }
+			observed_scope(const observed_scope&) = delete;
+			observed_scope& operator=(const observed_scope&) = delete;
+		} observed;
 		second = r.merge_take(solve_ltl_aba<node>(fm));
-		ltl_observed_abstraction = outer;
 	}
 	if (!second) return r;
 	if (!*second) {
@@ -622,8 +707,9 @@ static bool input_atoms_read_one_step(
 
 // The stream an atom tests on its own, or nullptr: the atom reads one
 // stream at step t and nothing else, by an equation or inequation of the
-// stream, or of its complement, with a constant. Such an atom holds for some
-// value of its stream and fails for another.
+// stream, or of its complement, with a constant. The shape alone does not
+// say that the atom holds for some value of its stream and fails for
+// another (atom_takes_both_values).
 template <NodeType node>
 static tref independent_atom_stream(tref atom) {
 	using tau = tree<node>;
@@ -656,14 +742,45 @@ static tref independent_atom_stream(tref atom) {
 	return v;
 }
 
+// Whether some value of its stream makes `atom` true and another makes it
+// false, both proven by the oracle that checks the moves of a strategy
+// (aba_existential_feasibility). The stream ranges over the values it can
+// take, which need not be the whole algebra: a qlt stream is one point of
+// the order, so o1[t] != {[0,1]}:qlt, o1[t] != 1 and, for the complemented
+// stream, o1[t]' != {1}:qlt hold for every value of o1, and their prop has
+// no false move. A check that fails or stays undecided proves nothing, and
+// neither does an algebra whose feasibility is assumed instead of checked
+// (pack_type_output_always_satisfiable); the report of a check goes to `r`,
+// its errors as warnings.
+template <NodeType node, typename R>
+static bool atom_takes_both_values(tref atom, R& r) {
+	using tau = tree<node>;
+	if (pack_type_output_always_satisfiable<node>(find_ba_type<node>(atom)))
+		return false;
+	auto proven = [&r](tref f) {
+		auto checked = aba_existential_feasibility<node>(f);
+		const bool yes = checked.has_value() && checked.value().has_value()
+			&& *checked.value();
+		report rep = std::move(checked).report();
+		rep.demote_errors_to_warnings();
+		r.append(std::move(rep));
+		return yes;
+	};
+	return proven(atom) && proven(tau::build_wff_neg(atom));
+}
+
 // Whether the abstraction of `s` is exact: its atoms are independent
-// propositions, each testing a stream of its own (independent_atom_stream),
-// and its skeleton has no consistency, shift, observation, step-guard or
-// counter constraint. Every valuation of the props is then the image of some
-// data, step by step, so the verdict of ltlsynt on the props, realizable or
-// not, is the verdict on the data.
-template <NodeType node>
-static bool abstraction_is_exact(const ltl_aba_solution<node>& s) {
+// propositions, each testing a stream of its own (independent_atom_stream)
+// and taking both truth values over it (atom_takes_both_values), and its
+// skeleton has no consistency, shift, observation, step-guard or counter
+// constraint. Every valuation of the props is then the image of some data,
+// step by step, so the verdict of ltlsynt on the props, realizable or not,
+// is the verdict on the data. The consistency constraints do not stand in
+// for the second condition: for an output atom they test only whether it
+// can be true, so a strategy may still need a false value of an atom that
+// is always true.
+template <NodeType node, typename R>
+static bool abstraction_is_exact(const ltl_aba_solution<node>& s, R& r) {
 	if (s.atoms.empty() || !s.consistency_constraints.empty()
 		|| !s.shift_chain_constraints.empty()
 		|| !s.observation_props.empty() || !s.step_guard_ks.empty()
@@ -676,6 +793,9 @@ static bool abstraction_is_exact(const ltl_aba_solution<node>& s) {
 		if (!v || !streams.insert(get_var_name<node>(v)).second)
 			return false;
 	}
+	// the solver is asked only once the shapes have passed
+	for (const auto& [atom, _] : s.atoms)
+		if (!atom_takes_both_values<node>(atom, r)) return false;
 	return true;
 }
 
@@ -817,16 +937,44 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		&& no_bool_combs()) {
 		LOG_DEBUG << "Safety formula (no full-LTL operator, no Boolean "
 			"combination of models): decided by the Tau fixpoints";
+		// A part of a split conjunction starts at the lookback its
+		// anchor reads (ltl_output_groups), a tautology the Tau fixpoints
+		// fold before they read the lookback: the part would start at
+		// its own lookback, and a time constraint or a fixed step in it
+		// be asked too early. Its warm-up is pinned as that of a written
+		// formula is.
+		tref decided = fm;
+		if (ltl_compositional_part) {
+			auto pinned = r.merge_take(pin_written_warm_ups<node>(fm));
+			if (!pinned) return backend_failed();
+			decided = *pinned;
+		}
 		// An error here (e.g. transform_to_execution's multiple-sometimes
 		// refusal) is undecided, not a decided "not realizable" -- do not
 		// let has_value()==false collapse silently into `false`.
-		auto sat_opt = r.merge_take(is_tau_formula_sat<node>(fm, start_time, output));
+		auto sat_opt = r.merge_take(is_tau_formula_sat<node>(decided,
+			start_time, output));
 		if (!sat_opt) return backend_failed();
 		return r.with_value(*sat_opt);
 	}
 
 	ltl_verdict_scope verdict_scope;
 	auto unrealizable = [&](const char* how) {
+		// The abstractions read a comparison of an input with a constant
+		// as the environment's proposition, set step by step: their loss
+		// is no proof when the system chooses the constant. Only the data
+		// game, which keeps the constant one symbol, refutes such a
+		// formula (on_data returns its verdict itself).
+		if (reads_constant<node>(fm)) {
+			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
+				<< ", but the formula reads an uninterpreted constant the "
+				"abstraction does not hold at one value)";
+			return r.with_error(code::solver_error, std::string(
+				"UNKNOWN: the abstraction has no winning strategy, but it "
+				"lets the environment set a comparison with an "
+				"uninterpreted constant step by step, and the data game "
+				"did not decide; realizability could not be decided"));
+		}
 		if (auto why = ltl_verdict_unknown_cause()) {
 			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
 				<< ", but " << *why << ")";
@@ -860,7 +1008,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// verdict needs no data game, whose regions grow with every atom: a
 	// conjunction of n response properties G(a -> F b) took seconds from
 	// n = 6 on, minutes from n = 7, all of it in the data game.
-	if (abstraction_is_exact<node>(maybe ? *maybe : partial)) {
+	if (abstraction_is_exact<node>(maybe ? *maybe : partial, r)) {
 		if (!maybe) return unrealizable("independent propositions");
 		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (independent "
 			"propositions)";
@@ -876,7 +1024,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	{
 		if (s.game_skeleton.empty()) return std::nullopt;
 		auto sc = r.open("data_game");
-		ltl_data_game_timed_out = false;
 		auto game = solve_data_game<node>(s.game_skeleton, s.atoms,
 			s.input_props, s.output_props, formulas);
 		if (!game.has_value()) {
@@ -943,24 +1090,20 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return unrealizable(how);
 	};
 
-	auto timed_out = [&]() -> result<bool> {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (ltl-timeout)";
-		return r.with_error(code::solver_error,
-			"UNKNOWN: the data game did not end within ltl-timeout; "
-			"realizability could not be decided");
-	};
-
 	if (!maybe) {
 		if (auto v = on_data(partial, true, nullptr)) return r.with_value(*v);
-		if (ltl_data_game_timed_out) return timed_out();
 		// only the default path has a game skeleton; the others decide
 		// their own abstraction
 		if (partial.game_skeleton.empty())
 			return unrealizable("propositional");
 		return unrealizable_on_sound_abstraction("propositional", partial);
 	}
-	if (auto v = on_data(*maybe, false, nullptr)) return r.with_value(*v);
-	if (ltl_data_game_timed_out) return timed_out();
+	// An atom that reads a constant takes a code of the BDD only as a
+	// class code with conditions on the constants (class_code); otherwise
+	// such a formula is played on formula regions at once, which decide it
+	// for every value of its constants.
+	const bool constants = reads_constant<node>(fm);
+	if (auto v = on_data(*maybe, constants, nullptr)) return r.with_value(*v);
 
 	const ltl_aba_solution<node> abstraction = *maybe;
 	auto refined = refine_or_observe<node>(fm, *maybe, output);
@@ -968,9 +1111,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		r.merge(std::move(refined));
 		return r.with_value(true);
 	}
-	if (auto v = on_data(abstraction, true, &refined))
+	if (!constants) if (auto v = on_data(abstraction, true, &refined))
 		return r.with_value(*v);
-	if (ltl_data_game_timed_out) return timed_out();
 	auto verdict = r.merge_take(std::move(refined));
 	if (!verdict) return r;
 	if (!*verdict)
@@ -989,9 +1131,11 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	using tau = tree<node>;
-	// a constant is one value for the whole play, chosen before it
-	if (realizability_has_game_operators<node>(fm))
-		fm = freeze_uninterpreted_constants<node>(fm);
+	// An uninterpreted constant stays in the formula, a free symbol of it:
+	// the data game and the strategy check read their regions as functions
+	// of the constants (data_game_solver, strategy_wins_on_data), so each
+	// has one value for the whole play, chosen before it, and the skeleton
+	// reads a comparison of constants as one rigid proposition.
 	// the hidden 0/1 streams of this decision, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
 	if (ltl_past_over_future_rewrite) {
@@ -1036,6 +1180,92 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	return r.with_error(code::solver_error,
 		"UNKNOWN: a past operator over a future operand makes the verdict "
 		"depend on an input not given yet, and its two bounds differ");
+}
+
+/** @internal @copydoc ltl_constants_condition @endinternal */
+template <NodeType node>
+result<tref> ltl_constants_condition(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	ltl_verdict_scope verdict_scope;
+	// as decide_ltl_aba_realizable reads it: a formula of past operators
+	// only holds at every step
+	if (has_past_operators<node>(fm)
+		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
+		fm = always_of_bare_conjuncts<node>(fm);
+	// the identities is_ltl_aba_realizable applies first
+	bool_carrier_scope<node> carrier(fm);
+	if (ltl_past_over_future_rewrite)
+		fm = rewrite_past_over_future<node>(fm, true);
+	// A past tester over a future operand that reads an input is exact
+	// only for the system (the lower bound); given to the environment
+	// it gives the upper bound. As in is_ltl_aba_realizable, a loss of
+	// the lower bound is no proof: the condition is then undecided
+	// unless the upper bound loses too.
+	const auto& f = tau::get(fm);
+	const bool bounded = !ltl_past_testers_by_environment
+		&& f.find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+				&& past_operands_read_future<node>(t[0]); })
+		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
+	// the verdict, the strategy of a game won over formulas, and the
+	// condition of a game decided over class codes that read the constants
+	using played = std::tuple<data_game_verdict,
+		std::shared_ptr<data_game_strategy<node>>, htref>;
+	auto play = [&]() -> std::optional<played> {
+		ltl_aba_solution<node> partial;
+		auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
+		if (!solved) return std::nullopt;
+		const ltl_aba_solution<node>& s = *solved ? **solved : partial;
+		if (s.game_skeleton.empty()) return played{
+			data_game_verdict::undecided,
+			std::shared_ptr<data_game_strategy<node>>{}, htref{} };
+		// atoms without a constant: any value wins where the game is won
+		std::shared_ptr<data_game_strategy<node>> won;
+		htref condition;
+		auto game = r.merge_take(solve_data_game_once<node>(s.game_skeleton,
+			s.atoms, s.input_props, s.output_props, true, &won,
+			&condition));
+		if (!game) return std::nullopt;
+		return played{ *game, std::move(won), condition };
+	};
+	auto lower = play();
+	if (!lower) return r;
+	if (std::get<0>(*lower) == data_game_verdict::unrealizable) {
+		if (!bounded) return r.with_value(tau::_F());
+		struct environment_scope {
+			environment_scope() { ltl_past_testers_by_environment = true; }
+			~environment_scope() { ltl_past_testers_by_environment = false; }
+		} scope;
+		auto upper = play();
+		if (upper && std::get<0>(*upper) == data_game_verdict::unrealizable)
+			return r.with_value(tau::_F());
+		return r.with_value(nullptr);
+	}
+	auto& [verdict, won, by_codes] = *lower;
+	if (verdict != data_game_verdict::realizable)
+		return r.with_value(nullptr);
+	// won over class codes whose comparisons read the constants: the game
+	// is won exactly for the values that satisfy the condition its codes
+	// give (code_regions::condition_formula)
+	if (by_codes) {
+		LOG_DEBUG << "The values of the constants the game is won for, "
+			"from its class codes: " << LOG_FM(by_codes->get());
+		return r.with_value(by_codes->get());
+	}
+	// won over BDD codes that read no constant: the game is won for every
+	// value of the constants
+	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
+	if (!st) return r.with_value(tau::_T());
+	if (!st->won_init) return r.with_value(nullptr);
+	data_quantifier<node> dq;
+	tref q = dq.before_start(st->won_init->get());
+	tref condition = q ? dq.eliminate(q) : nullptr;
+	r.append(std::move(dq.rep));
+	if (condition) LOG_DEBUG << "The values of the constants the game is "
+		"won for: " << LOG_FM(condition);
+	return r.with_value(condition);
 }
 
 // ── Multi-state Mealy → safety formula ───────────────────────────────────────
@@ -1367,8 +1597,12 @@ ltl_to_safety_formula_full(tref fm,
 	}
 
 	// A pure-past spec rerouted here (no lookback of its own) is an
-	// invariant, as on the fast path: every step, not only step 0.
-	if (!realizability_has_game_operators<node>(std::get<0>(since_trigger)))
+	// invariant, as on the fast path: every step, not only step 0. A past
+	// operator over a future one, as in `H (F a)`, compiles to a tree
+	// without game operators but is not pure past: it is asked at its
+	// start, as the decision reads it (decide_ltl_aba_realizable).
+	if (!realizability_has_game_operators<node>(std::get<0>(since_trigger))
+		&& !tau::get(fm).find_top(is_future_temporal_quantifier<node>))
 		fm = wrap_always(fm);
 	ltl_aba_solution<node> partial;
 	auto maybe_r = solve_ltl_aba<node>(fm, &partial);

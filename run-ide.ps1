@@ -77,7 +77,8 @@ function Fix-UnorderedDense {
 
 # ---- Find tau binary -------------------------------------------------------
 function Find-TauBinary {
-    foreach ($d in @("build-Release", "build-Debug", "build-RelWithDebInfo", "build")) {
+    foreach ($d in @("build-Release", "build\release-msvc", "build\release-msvc-arm64",
+                     "build-Debug", "build-RelWithDebInfo", "build")) {
         $p = Join-Path $ScriptDir "$d\tau.exe"
         if (Test-Path $p) { return $p }
         $p2 = Join-Path $ScriptDir "$d\tau"
@@ -164,4 +165,6 @@ Write-Host ""
 Info "Press Ctrl+C to stop the server."
 Write-Host ""
 
-& $Python -m ide.server --host $BindHost --port $Port
+$serverArgs = @("-m", "ide.server", "--host", $BindHost, "--port", $Port)
+if ($tauBin) { $serverArgs += @("--tau-binary", $tauBin) }
+& $Python @serverArgs
