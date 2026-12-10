@@ -397,12 +397,12 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D gates") {
 		}
 	}
 
-	TEST_CASE("Algorithm D does not realize a contradiction on top"
+	TEST_CASE("Algorithm D does not realize a contradiction on a point"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		ltl_alg_scope alg("D");
 		auto r = op_realizable(
-			"F (o13[t]:qlt = {top}:qlt) && G (o13[t]:qlt != {top}:qlt).");
+			"F (o13[t]:qlt = {1}:qlt) && G (o13[t]:qlt != {1}:qlt).");
 		REQUIRE(r.has_value());
 		CHECK_FALSE(r.value());
 	}

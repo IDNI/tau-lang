@@ -182,17 +182,21 @@ add_repl_test(program_set-unrealizable_recurrence_is_zero
 # quantified. The option ltl-parameters, which read it universally, is gone.
 set(_masked "{ always (i1[t]:sbf & <:c> = 0) }:tau")
 set(_equal_c "{ always o1[t]:sbf = <:c> }:tau")
-# parameter_as_in_a_specification, parameter_read_by_the_program,
-# parameter_constant_one and run_with_a_parameter are controls: devel gives
-# the same answers.
+# parameter_as_in_a_specification, parameter_read_by_the_program and
+# run_with_a_parameter are controls: devel gives the same answers.
 add_repl_test(program_set-parameter_as_in_a_specification
 	"realizable ${_masked}" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 add_repl_test(program_set-parameter_read_by_the_program
 	"realizable ${_equal_c}" "%1: T\n" NO_TRACE REQUIRES ltlsynt sbf)
 program_set_verdict(parameter_shared_by_two_leaves
 	"realizable ${_equal_c} & { always o1[t]:sbf != <:c> }:tau" F)
-add_repl_test(program_set-parameter_constant_one
-	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" "%1: F\n"
+# The constant outside and inside the block is one symbol: the set is
+# empty exactly when c != 1, which some value satisfies.
+add_repl_test(program_set-parameter_constant_one_some_value
+	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0" "%1: T\n"
+	NO_TRACE REQUIRES sbf)
+add_repl_test(program_set-parameter_constant_one_fixed_value
+	"sat { always (o1[t]:sbf = <:c> && o1[t]:sbf = 1) }:tau = 0 && <:c>:sbf = 1" "%1: F\n"
 	NO_TRACE REQUIRES sbf)
 # The description of the constant is the one line `ltl` gives it; the old
 # description and the option's name fail the case.

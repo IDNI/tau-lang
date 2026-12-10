@@ -38,6 +38,9 @@ function(tau_repl_check_case test regex)
 		if("${regex}" MATCHES "^: [TF]$")
 			string(APPEND regex "[\r\n]")
 		endif()
+		# ctest reads the property as a list and passes a case when any
+		# element matches, so a `;` of the message must not split it.
+		string(REPLACE ";" "\\;" regex "${regex}")
 		set_tests_properties("${test}" PROPERTIES PASS_REGULAR_EXPRESSION "${regex}")
 	endif()
 	if(_tau_FAIL_REGEX)

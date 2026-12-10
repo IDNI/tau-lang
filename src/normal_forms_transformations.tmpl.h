@@ -62,6 +62,10 @@ tref norm_equation(tref eq) {
 	tau e = tau::get(eq);
 	// TODO (MEDIUM) check if the equation already equals/not equals 0, in which
 	// case we don't need to transform it
+	// Points of an order that is no Boolean algebra (qlt) have no xor.
+	if ((e.child_is(tau::bf_eq) || e.child_is(tau::bf_neq))
+		&& pack_type_is_non_aba_omcat<node>(
+			tau::get(e[0].first()).get_ba_type())) return eq;
 	if (e.child_is(tau::bf_eq)) {
 		return tau::build_bf_eq_0(tau::build_bf_xor(e[0].first(), e[0].second()));
 	} else if (e.child_is(tau::bf_neq)) {
@@ -95,6 +99,10 @@ template<NodeType node>
 tref norm_trimmed_equation(tref eq) {
 	using tau = tree<node>;
 	tau e = tau::get(eq);
+	// Points of an order that is no Boolean algebra (qlt) have no xor.
+	if ((e.is(tau::bf_eq) || e.is(tau::bf_neq))
+		&& pack_type_is_non_aba_omcat<node>(
+			tau::get(e.first()).get_ba_type())) return eq;
 	if (e.is(tau::bf_eq)) {
 		return tau::trim(tau::build_bf_eq_0(tau::build_bf_xor(e.first(), e.second())));
 	} else if (e.is(tau::bf_neq)) {

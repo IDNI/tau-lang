@@ -92,20 +92,21 @@ add_repl_test(ltl_data_game-node_cap_leaves_the_code_game
 
 # An sbf stream read only against constants takes the classes of the
 # comparisons as codes: o1 meets its goal below X at step 0, and o2 is Y
-# after each step whose i1 was X.
+# after each step whose i1 was X. Any nonzero value below X is right for
+# o1 (`X Y'`, or `X x1'` with the splitter's fresh variable).
 add_data_game_run_test(class_codes_run
 	"run 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
-	"o1\\[0\\] := X Y'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
+	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
 # the same moves without a Mealy view, decoded from the classes
 add_data_game_run_test(class_codes_without_mealy_view
 	"set ltl-mealy-max-states 0\\nrun 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
-	"o1\\[0\\] := X Y'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
+	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
 # a Mealy view past the edge cap is dropped, and the moves are played directly
 add_data_game_run_test(mealy_edge_cap_plays_moves_directly
 	"set ltl-mealy-max-edges 1\\nrun 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
-	"o1\\[0\\] := X Y'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
+	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
 
 # A dense order with two inputs read at one step: o1 is placed between them.
@@ -137,12 +138,14 @@ add_data_game_run_test(revision_starts_from_value_codes
 	"o1\\[3\\] := 2\n.*Updated specification[^\n]*\n.*o1\\[4\\] := 1\n.*o1\\[5\\] := 2\n.*o1\\[6\\] := 1"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
-# values played, and o2 stays below the last i1. Over atoms: with a subformula
-# per proposition the abstraction decides the spec, and a safety run restarts
-# at a revision instead of playing on from the values played.
+# values played, and o2 stays below the last i1 (at step 3 the value the
+# splitter gives, with its fresh atom x1, in its canonical text). Over
+# atoms: with a subformula per proposition the abstraction decides the spec,
+# and a safety run restarts at a revision instead of playing on from the
+# values played.
 add_data_game_run_test(revision_starts_from_formula_regions
 	"run 7 steps (always (u[t] = i2[t] && (o2[t]:sbf < i1[t-1]:sbf || i1[t-1]:sbf = 0))) && (sometimes (o1[t]:sbf < i1[t]:sbf && o1[t]:sbf != 0 || i1[t]:sbf = 0)).\\n{X}\\n{Y}\\nF.\\n{X}\\nalways o2[t]:sbf != {Z}:sbf.\\n{Y}\\nF.\\n{X}\\nF.\\n{Y}\\nF.\\n{X}\\nF.\\nq\\n"
-	"Updated specification[^\n]*\n.*o2\\[3\\] := X Y Z \\| X Y' Z'\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
+	"Updated specification[^\n]*\n.*o2\\[3\\] := X Y x1 \\| X Y' Z'\n.*o2\\[4\\] := 0\n.*o2\\[5\\] := 0\n.*o2\\[6\\] := 0"
 	"does not keep|is not won from|no strategy|unsat"
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
 # the same over class codes: o2 stays nonzero, and Y after an i1 of X
@@ -225,3 +228,10 @@ if(NOT WIN32)
 		"\\[ltl_aba\\] REALIZABLE\n.*produced no game.*produced no game.*: T"
 		FAIL_REGEX "REALIZABLE \\(data game\\)|UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
 endif()
+
+# An output that keeps moving towards a bound takes the simplest rational of
+# the gap left. With midpoints its denominator doubled at every step.
+add_repl_test(ltl_data_game-qlt_run_towards_a_bound_keeps_going
+	"run 200 steps G (F ((o1[t]:qlt != o1[t-1]:qlt) && (o1[t]:qlt < {5}:qlt)))"
+	"o1\\[199\\] := "
+	FAIL_REGEX "no outputs in its move" REQUIRES ltlsynt TIMEOUT 120)
