@@ -4297,9 +4297,10 @@ step 5 on both hold. A run whose
 strategy comes from the data game is revised differently: its game starts from the values
 already played, so its clauses hold from the revision step on (see the data game above).
 A safety run also sends an update to the data game if it introduces at least one output,
-every output it mentions is new, and it either reads a running input's past value or contains
-a time constraint. The game's strategy plays the retained clauses and the extension from the
-first revised step. If no revised candidate is accepted, the run continues with its previous
+every output it mentions is new, it reads a running input's past value, and neither the update
+nor the running specification contains a time constraint, which the game would read at its own
+step, counting the revision step as 0. The game's strategy plays the retained clauses and the
+extension from the first revised step. If no revised candidate is accepted, the run continues with its previous
 specification.
 
 An update that no clause of a safety run plays, such as a disjunction whose disjunct the
