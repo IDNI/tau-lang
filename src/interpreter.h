@@ -1031,12 +1031,16 @@ private:
 	/// constant keeps the value it has, and each constant solved here is
 	/// added. The caller then prints the values (print_chosen_constants);
 	/// without @p chosen they are printed here.
+	/// @param aw_warm_up Lookback of the always part of the specification
+	/// clause @p clause is a part of: its always statements start there
+	/// (transform_to_execution).
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
 	static result<tref> get_executable_spec(tref& clause,
 		const int_t start_time = 0,
-		std::vector<std::pair<htref, htref>>* chosen = nullptr);
+		std::vector<std::pair<htref, htref>>* chosen = nullptr,
+		const int_t aw_warm_up = 0);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives. Alternatives that are not executable are dropped from
