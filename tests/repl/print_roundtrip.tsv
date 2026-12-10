@@ -145,7 +145,8 @@ ok	w		(X = 0) W (Y = 0)
 ok	w		(X = 0) since (Y = 0)
 ok	w		(X = 0) R (Y = 0)
 # the inputs of the review of the printer branches, on their own paths
-known qlt echo:equiv n:equiv	b		{[top,top]}:qlt	echo n
+# {[top,top]}:qlt (known qlt: its echo was an equivalent text) is gone: a
+# qlt value is one rational, and a set constant under :qlt is refused.
 known types n:tree dnf:tree	b		{7}:bv[3]	n
 known tuple session echo:session echo:unread n:session n:unread dnf:session dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
 known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo

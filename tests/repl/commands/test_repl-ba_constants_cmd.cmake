@@ -4,10 +4,12 @@
 
 include(add_repl_test)
 
-# qlt: satisfiability verdicts and the interval printed form
+# qlt: satisfiability verdicts; a qlt value is one rational, so an interval
+# is refused with a hint to qint
 add_repl_test(ba_qlt-sat_neq "sat x : qlt != {0}:qlt" ": T")
 add_repl_test(ba_qlt-unsat "sat x : qlt = {0}:qlt && x : qlt != {0}:qlt" ": F")
-add_repl_test(ba_qlt-interval_print "n {(0, 1)}:qlt x = 0" "\\(0, 1\\)")
+add_repl_test(ba_qlt-interval_is_refused "n {(0, 1)}:qlt = x:qlt"
+	"A qlt constant holds one rational. Use qint for sets" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # qint
 add_repl_test(ba_qint-sat "sat x : qint != {0}:qint" ": T")
@@ -36,14 +38,13 @@ add_repl_test(ba_qint-solve_past_the_endpoints_is_unknown
 	"solve x:qint != 0 && (x & {[0, 1/9223372036854775807)}:qint') = 0 && x != {[0, 1/9223372036854775807)}:qint"
 	"UNKNOWN: no splitter" FAIL_REGEX "no solution")
 
-# A printed union reads back whichever piece is a singleton.
-add_repl_test(ba_qlt-singleton_leads_a_union
-	"n { 0 | (1, 2) }:qlt" "\\{ 0 \\| \\(1, 2\\) \\}:qlt")
-add_repl_test(ba_qlt-name_leads_a_union
-	"n { c | (1, 2) }:qlt" "\\{ \\(1, 2\\) \\| c \\}:qlt")
-add_repl_test(ba_qlt-leading_top_is_the_keyword "n { top | (1, 2) }:qlt" ": 1")
-add_repl_test(ba_qlt-leading_bot_is_the_keyword
-	"n { bot | (1, 2) }:qlt" "\\{ \\(1, 2\\) \\}:qlt")
+# A union, top and bot are sets, not points: refused.
+add_repl_test(ba_qlt-union_is_refused "n { 0 | (1, 2) }:qlt = x:qlt"
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-top_is_refused "n { top }:qlt = x:qlt"
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-bot_is_refused "n { bot }:qlt = x:qlt"
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # `all` over a bound by another variable: the interval of the constants is
 # full and says nothing.
@@ -59,26 +60,589 @@ add_repl_test(ba_qlt-data_game_capped_keeps_its_verdict
 	REQUIRES ltlsynt)
 
 # A comparison over names stays open unless it has one truth wherever the
-# names lie, and an operation that depends on them stays a term.
-add_repl_test(ba_qlt-names_may_coincide "n {c}:qlt = {d}:qlt" "= 0"
-	FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
-add_repl_test(ba_qlt-names_may_differ "n {c}:qlt != {d}:qlt" "!= 0"
-	FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
-add_repl_test(ba_qlt-xor_of_names_stays_a_term
-	"n {c}:qlt ^ {d}:qlt" "\\(-inf, d\\) \\| \\(d, \\+inf\\)" NO_TRACE)
-add_repl_test(ba_qlt-complement_of_names_stays_a_term
-	"n ({[c, d]}:qlt' & {[0, 1]}:qlt) = {[0, 1]}:qlt" "\\[c, d\\] \\}:qlt'"
-	FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
-add_repl_test(ba_qlt-all_over_a_complement_of_names_stays
-	"n all x (({[c, d]}:qlt' & x:qlt) != 0)" "\\[c, d\\] \\}:qlt'"
-	FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+# names lie, and it stays a comparison of the points.
+add_repl_test(ba_qlt-names_may_coincide "n {c}:qlt = {d}:qlt"
+	"\\{ [cd] \\}:qlt = \\{ [cd] \\}:qlt" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
+add_repl_test(ba_qlt-names_may_differ "n {c}:qlt != {d}:qlt"
+	"\\{ [cd] \\}:qlt != \\{ [cd] \\}:qlt" FAIL_REGEX "%[0-9]+: [TF]" NO_TRACE)
 add_repl_test(ba_qlt-names_keep_a_law "n {c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt" ": T")
 
-# A constant covering all of Q is the typed 1, the upper end of the order.
-add_repl_test(ba_qlt-full_constant_is_the_upper_end
-	"n {[0,1]}:qlt < {(-inf,+inf)}:qlt" ": T")
-add_repl_test(ba_qlt-full_constant_of_two_pieces_is_the_upper_end
-	"n all x (x:qlt <= {(-inf, 5) | [3, +inf)}:qlt)" ": T")
+# qlt is no Boolean algebra: &, |, ', ^ and juxtaposition are type errors,
+# also where a hook would erase them (x & x).
+add_repl_test(ba_qlt-xor_is_refused "n {c}:qlt ^ {d}:qlt"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-complement_is_refused "n x:qlt' = {c}:qlt"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-meet_with_itself_is_refused "n x:qlt & x = {0}:qlt"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-juxtaposition_is_refused "n x:qlt y = {0}:qlt"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-join_is_refused "n (x:qlt | {1}:qlt) <= {0}:qlt"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+# A bare 0 or 1 in a qlt term is the rational, the value of {0}:qlt and
+# {1}:qlt (it was the empty set and all of Q before, so `x:qlt != 0` was
+# always true).
+add_repl_test(ba_qlt-bare_zero_is_the_rational "sat x:qlt = 0 && x = {0}:qlt" ": T")
+add_repl_test(ba_qlt-bare_zero_is_no_other_rational "sat x:qlt = 0 && x != {0}:qlt" ": F")
+add_repl_test(ba_qlt-bare_ends_are_ordered "valid 0:qlt < 1:qlt" ": T")
+add_repl_test(ba_qlt-bare_one_is_the_rational "valid {1}:qlt = 1:qlt" ": T")
+add_repl_test(ba_qlt-neq_zero_is_satisfiable "sat x:qlt != 0" ": T")
+add_repl_test(ba_qlt-neq_zero_has_a_nonzero_witness "solve x:qlt != 0"
+	"x := \\{ [^0 ][^}]* \\}:qlt" FAIL_REGEX "x := \\{ 0 \\}:qlt|Error")
+add_repl_test(ba_qlt-zero_and_not_zero "sat x:qlt = 0 && x:qlt != 0" ": F")
+add_repl_test(ba_qlt-neq_zero_stays_a_comparison "n x:qlt != 0"
+	"%[0-9]+: x != \\{ 0 \\}:qlt" FAIL_REGEX "%[0-9]+: [TF]|Error" NO_TRACE)
+add_repl_test(ba_qlt-braced_zero_is_the_rational "n x:qlt != {0}:qlt && x = {0}:qlt"
+	": F")
+
+# The wrong answers of the set-valued qlt (devel a67e8080a), each now refused
+# or answered for points.
+add_repl_test(ba_qlt-was_wrong-empty_open_interval_of_a_name "n {(c,c)}:qlt != x:qlt"
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-was_wrong-reversed_ray_of_a_name "n {(c,-inf)}:qlt != x:qlt"
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-was_wrong-complement_below_itself "n x:qlt' <= x'"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-was_wrong-qelim_of_a_join "qelim ex x ((x:qlt | {1}:qlt) <= {0}:qlt)"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-was_wrong-qelim_of_a_complement "qelim ex x:qlt (x' !<= x)"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-was_wrong-top_leads_a_bad_union "n {top | 1/0}:qlt = x:qlt"
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-was_wrong-lgrs_of_points "lgrs x:qlt = y"
+	"lgrs solves equations of a Boolean algebra, and the type :qlt is not one"
+	NO_TRACE FAIL_REGEX "x\\|y")
+add_repl_test(ba_qlt-was_wrong-binder_of_sets "qelim ex y ex w all z (y:qlt & (z:qlt | w:qlt) != {0}:qlt)"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-lgrs_of_named_points "lgrs {c}:qlt = {d}:qlt"
+	"lgrs solves equations of a Boolean algebra, and the type :qlt is not one"
+	NO_TRACE FAIL_REGEX "solution")
+add_repl_test(ba_qlt-fex_is_refused "n fex x:qlt x"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+add_repl_test(ba_qlt-fall_is_refused "n fall x:qlt x"
+	"The type :qlt is not a Boolean algebra" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+# (Control since round 4: 54291fffe refuses it too; the fail pattern was
+# widened then to any stored result.)
+add_repl_test(ba_qlt-subst_builds_no_set "subst x:sbf' [x:sbf / {2}:qlt]"
+	"Substitution rejected|The type :qlt is not a Boolean algebra|Incompatible type"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|\\(-inf|Assertion|Segmentation")
+add_repl_test(ba_qlt-onf_keeps_a_point_equation "onf x:qlt (x:qlt = {2}:qlt)"
+	"%[0-9]+: \\{ 2 \\}:qlt <= x && x <= \\{ 2 \\}:qlt[\r\n]" NO_TRACE)
+add_repl_test(ba_qlt-onf_keeps_a_point_disequation "onf x:qlt (x:qlt != {2}:qlt)"
+	"%[0-9]+: x < \\{ 2 \\}:qlt \\|\\| \\{ 2 \\}:qlt < x[\r\n]" NO_TRACE)
+add_repl_test(ba_qlt-binder_of_points "qelim ex y ex w all z (y:qlt = z:qlt || y = w:qlt)"
+	"%[0-9]+: T" NO_TRACE)
+add_repl_test(ba_qlt-qelim_gives_comparisons "qelim ex x:qlt (x > y:qlt && x < {c}:qlt)"
+	"%[0-9]+: y < \\{ c \\}:qlt" FAIL_REGEX "inf|Error" NO_TRACE)
+add_repl_test(ba_qlt-qelim_gives_comparisons_of_two_runs
+	"qelim ex x:qlt ((x = y:qlt || x > {3}:qlt) && (y < {1}:qlt || y > {2}:qlt))"
+	"%[0-9]+: .*y < \\{ 1 \\}:qlt" FAIL_REGEX "inf|Error" NO_TRACE)
+
+# Interval syntax is for qint, also for an interval of one point; the
+# refusal says how to write the point (`valid {[2,2]}:qlt = {2}:qlt` was T on
+# devel). lgrs refuses an equation of points and names solve.
+add_repl_test(ba_qlt-one_point_interval_names_the_point "valid {[2,2]}:qlt = {2}:qlt"
+	"write the point as \\{2\\}:qlt" NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-one_point_interval_of_a_name "n {[c,c]}:qlt = x:qlt"
+	"write the point as \\{c\\}:qlt" NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-lgrs_of_points_names_solve "lgrs x:qlt = y"
+	"Use solve to find points that satisfy an equation of points" NO_TRACE
+	FAIL_REGEX "x\\|y|Assertion")
+
+# solve --min / --max of one qlt variable: a closed bound is the extreme, an
+# open bound or none gives no extreme though solutions exist (devel answered
+# a witness for both, e.g. -3 for the minimum of x < -2, 2 for the least
+# point of x >= 7/4). With several variables the extreme is lexicographic,
+# the variables in the order of their first appearance (see below).
+foreach(_c
+	"min@@({7/4}:qlt <= x:qlt)@@x := \\{ 7/4 \\}:qlt[\r\n]"
+	"max@@(x:qlt = {7/4}:qlt || x = {-5/3}:qlt)@@x := \\{ 7/4 \\}:qlt[\r\n]"
+	"max@@({0}:qlt < x:qlt && x <= {1/2}:qlt)@@x := \\{ 1/2 \\}:qlt[\r\n]"
+	"min@@({-5/2}:qlt <= x:qlt && x <= {-1/2}:qlt)@@x := \\{ -5/2 \\}:qlt[\r\n]"
+	"min@@({9223372036854775807}:qlt <= x:qlt)@@x := \\{ 9223372036854775807 \\}:qlt[\r\n]"
+	"min@@(x:qlt < {-2}:qlt)@@Solutions exist, but no minimum solution was found"
+	"max@@(x:qlt < {-2}:qlt)@@Solutions exist, but no maximum solution was found"
+	"min@@(x:qlt < {0}:qlt || x = {2}:qlt)@@Solutions exist, but no minimum solution was found"
+	"min@@({1/3}:qlt < x:qlt && x < {2/3}:qlt)@@Solutions exist, but no minimum solution was found"
+	"min@@(x:qlt < {0}:qlt && x > {1}:qlt)@@no solution"
+	"min@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]"
+	"max@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
+	"min@@({0}:qlt <= x:qlt && x < y:qlt && y <= {1}:qlt)@@Solutions exist, but no minimum solution was found"
+	"max@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _m)
+	list(GET _p 1 _f)
+	list(GET _p 2 _rx)
+	string(MD5 _h "${_m}${_f}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	if(_rx MATCHES "^x :=")
+		set(_fail "Error|Assertion|UNKNOWN|no solution|exist")
+	else()
+		set(_fail "x :=|Assertion")
+	endif()
+	add_repl_test(ba_qlt-solve_${_m}_${_h} "solve --${_m} ${_f}" "${_rx}"
+		NO_TRACE FAIL_REGEX "${_fail}")
+endforeach()
+
+# Round 5. --min and --max answer for the variables the user wrote. A qlt
+# variable that simplification removes (`x <= x`, or a quantifier that makes
+# its atom true) is bounded by nothing: no extreme, though solutions exist.
+# Each of the first five printed the empty solution `solution: { }`, or the
+# other variable alone.
+set(_qlt_unbounded "no minimum solution was found: nothing bounds the variable")
+add_repl_test(ba_qlt-solve_min_of_a_variable_nothing_bounds
+	"solve --min (x:qlt <= x)" "Solutions exist, but no minimum solution was found: nothing bounds the variable"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_max_of_a_variable_a_quantifier_frees
+	"solve --max (ex y:qlt (x:qlt < y))" "Solutions exist, but no maximum solution was found: nothing bounds the variable"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_nothing_bounds_one_of_two
+	"solve --min (x:qlt <= x && y:qlt = {0}:qlt)" "${_qlt_unbounded}"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_nothing_bounds_typed_by_the_option
+	"solve --min --qlt (x <= x)" "${_qlt_unbounded}"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_nothing_bounds_beside_another_type
+	"solve --min (x:qlt <= x && b:sbf = 0)" "${_qlt_unbounded}"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+# The same through a history entry: the entry is the formula as stored, and
+# the variable that its folded form has lost is still asked for. Each printed
+# a solution without x (`solution: { y := { 0 }:qlt }`, `solution: { }`).
+add_repl_test(ba_qlt-solve_min_of_a_stored_variable_nothing_bounds
+	"x:qlt <= x && y:qlt = {0}:qlt. solve --min %1"
+	"Solutions exist, but no minimum solution was found: nothing bounds the variable"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_max_of_a_stored_variable_alone_nothing_bounds
+	"x:qlt <= x. solve --max %1"
+	"Solutions exist, but no maximum solution was found: nothing bounds the variable"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+# Control (the tip before says the same): without a solution there is none
+# to be extreme.
+add_repl_test(ba_qlt-control-solve_min_nothing_bounds_no_solution
+	"solve --min (x:qlt <= x && y:qlt = {0}:qlt && y = {1}:qlt)" "no solution[\r\n]"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN|exist")
+# A formula with a qlt variable and a variable of another type went to the
+# witness solver, which gave any model as the extreme: (1, 0) for the first,
+# which has no minimum, and 1 and -1 for the bounds 0 of the next two. One
+# conjunction is answered type by type; alternatives are UNKNOWN.
+add_repl_test(ba_qlt-solve_min_mixed_types_open_bound
+	"solve --min (x:qlt > 0 && b:sbf = 0)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_mixed_types_closed_bound
+	"solve --min (x:qlt >= {0}:qlt && b:sbf = 0)" "x := \\{ 0 \\}:qlt[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
+add_repl_test(ba_qlt-solve_max_mixed_types_closed_bound
+	"solve --max (x:qlt <= {0}:qlt && b:sbf = 0)" "x := \\{ 0 \\}:qlt[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
+# Control (the tip before prints it too): the value of the other type stays.
+add_repl_test(ba_qlt-control-solve_min_mixed_types_keeps_the_other_value
+	"solve --min (x:qlt >= {0}:qlt && b:sbf = 0)" "b := \\{ 0 \\}:sbf[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
+add_repl_test(ba_qlt-solve_min_mixed_types_alternatives_are_unknown
+	"solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))"
+	"UNKNOWN: --min and --max of a formula with variables of the type :qlt and of another type"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
+
+# --min and --max of several qlt variables are lexicographic, the variables
+# in the order of their first appearance in the text (as the language owner
+# suggested on 5 December): the first variable least (greatest), then the next.
+# Componentwise has no extreme here, and the tip before answered UNKNOWN for
+# each. The same formula with its variables in the other order follows that
+# order. A model is matched whole, in the order solve prints it (by the
+# variables' nodes, not their names: x, z, y for the three).
+foreach(_c
+	"min_x_first@@min@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
+	"min_y_first@@min@@((y:qlt = {1}:qlt && x:qlt = {0}:qlt) || (y = {0}:qlt && x = {1}:qlt))@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]"
+	"max_y_first@@max@@((y:qlt = {1}:qlt && x:qlt = {0}:qlt) || (y = {0}:qlt && x = {1}:qlt))@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
+	"min_x_first_three@@min@@((x:qlt = {0}:qlt && y:qlt = {2}:qlt && z:qlt = {1}:qlt) || (x = {0}:qlt && y = {1}:qlt && z = {2}:qlt) || (x = {1}:qlt && y = {0}:qlt && z = {0}:qlt))@@solution: \\{[\r\n]+[ \t]*x := \\{ 0 \\}:qlt[\r\n]+[ \t]*z := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+\\}")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _m)
+	list(GET _p 2 _f)
+	list(GET _p 3 _rx)
+	add_repl_test(ba_qlt-solve_lex_${_n} "solve --${_m} ${_f}" "${_rx}"
+		NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+endforeach()
+# A variable written only inside a call of a term definition appears where
+# the call is: y first here. The order put it after x (`x := { 0 }:qlt`,
+# `y := { 1 }:qlt`).
+foreach(_c
+	"one_call@@((f(y) = {0}:qlt && x:qlt = {1}:qlt) || (f(y) = {1}:qlt && x = {0}:qlt))@@x@@1@@y@@0"
+	"two_calls@@((f(y) = {0}:qlt && f(x) = {1}:qlt) || (f(y) = {1}:qlt && f(x) = {0}:qlt))@@x@@1@@y@@0"
+	"two_calls_ab@@((f(b) = {0}:qlt && f(a) = {1}:qlt) || (f(b) = {1}:qlt && f(a) = {0}:qlt))@@a@@1@@b@@0")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _f)
+	list(GET _p 2 _v1)
+	list(GET _p 3 _x1)
+	list(GET _p 4 _v2)
+	list(GET _p 5 _x2)
+	add_repl_test(ba_qlt-solve_lex_min_first_appearance_in_a_call_${_n}
+		"f(a:qlt) := a. solve --min ${_f}"
+		"solution: \\{[\r\n]+[ \t]*(${_v1} := \\{ ${_x1} \\}:qlt[\r\n]+[ \t]*${_v2} := \\{ ${_x2} \\}:qlt|${_v2} := \\{ ${_x2} \\}:qlt[\r\n]+[ \t]*${_v1} := \\{ ${_x1} \\}:qlt)[\r\n]+\\}"
+		NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+endforeach()
+# A lexicographic extreme may not exist though every variable is bounded: an
+# open bound on the first variable, or on the second once the first is at
+# its extreme. The answer says which variable has none.
+add_repl_test(ba_qlt-solve_lex_min_open_bound_of_the_first
+	"solve --min ({0}:qlt < x:qlt && x <= {1}:qlt && {0}:qlt <= y:qlt && y <= {1}:qlt)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_lex_max_open_bound_of_the_second
+	"solve --max (x:qlt <= {1}:qlt && {0}:qlt <= y:qlt && y < x)"
+	"Solutions exist, but no maximum solution was found: the solutions have no greatest point in the order x, y [(]the order of first appearance[)]: y has no greatest value once x is greatest"
+	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
+# Control (the tip before says the same): the other order has its maximum.
+add_repl_test(ba_qlt-control-solve_lex_max_closed_bounds_y_first
+	"solve --max (y:qlt <= {1}:qlt && {0}:qlt <= x:qlt && x <= y)"
+	"x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
+
+# A named point is a rational whose value is not known. --min and --max
+# answer what holds for every value of the names: nothing below `x < {c}`
+# whatever c is, and c itself for `{c} <= x`. What changes with the names
+# stays UNKNOWN and says so. The first four answered UNKNOWN (a constant is
+# a named point).
+add_repl_test(ba_qlt-solve_min_below_a_named_point
+	"solve --min (x:qlt < {c}:qlt && y:qlt = 0)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_below_a_named_point_three_variables
+	"solve --min (x:qlt < {c}:qlt && y:qlt = 0 && z:qlt = 0)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y, z [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_max_above_a_named_point
+	"solve --max ({c}:qlt < x:qlt)"
+	"Solutions exist, but no maximum solution was found: the solutions have no greatest point here"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+add_repl_test(ba_qlt-solve_min_is_a_named_point
+	"solve --min ({c}:qlt <= x:qlt)" "x := \\{ c \\}:qlt[\r\n]"
+	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
+add_repl_test(ba_qlt-solve_min_depends_on_a_named_point
+	"solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)"
+	"UNKNOWN: the answer depends on where the named points lie"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|exist")
+# Past the cap on named points the answer names the option and the value to
+# try, and with that value it is given.
+add_repl_test(ba_qlt-solve_min_three_named_points_name_the_option
+	"solve --min (x:qlt < {a}:qlt && x < {b}:qlt && x < {c}:qlt)"
+	"UNKNOWN: a qlt decision ranges over at most 2 named points [(]qlt-cells-max-params[)] and this one has 3; try --qlt-cells-max-params 3"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|exist")
+add_repl_test(ba_qlt-solve_min_three_named_points_with_the_option
+	"solve --min (x:qlt < {a}:qlt && x < {b}:qlt && x < {c}:qlt)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
+	FLAGS --qlt-cells-max-params 3 NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+# Control (the tip before says the same): a bound stated twice and excluded.
+add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
+	"solve --min --qlt (x>=1 && x>=1 && x!=1)"
+	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
+
+# The two refusals that are sound say what to do. Three named points are one
+# more than a decision ranges over by default: the message names the option
+# and the value, and with it the answer is T (the message was `normalization
+# could not decide ...; satisfiability could not be decided` alone). The point
+# solver does not solve for named points: it says so (it said that it `could
+# not decide the system`).
+add_repl_test(ba_qlt-three_named_points_name_the_option
+	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
+	"UNKNOWN: normalization could not decide [^\r\n]*: a qlt decision ranges over at most 2 named points [(]qlt-cells-max-params[)] and this one has 3; try --qlt-cells-max-params 3"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-control-three_named_points_with_the_option
+	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
+	"%1: T[\r\n]" FLAGS --qlt-cells-max-params 3 NO_TRACE)
+add_repl_test(ba_qlt-solve_says_named_points_are_not_solved_for
+	"solve (({c}:qlt < {d}:qlt && x:qlt = {2}:qlt) || ({d}:qlt <= {c}:qlt && x = {2}:qlt))"
+	"UNKNOWN: solve does not solve for named points yet"
+	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
+
+# top, bot and bottom name the greatest and the least element of a Boolean
+# algebra, and qlt is not one: they stay refused, and the refusal says so,
+# with the qint hint for sets. It advises nothing that is refused itself:
+# `{[top,top]}:qlt` advised writing `{top}:qlt`, and `{top}:qlt` and
+# `{[0,top)}:qlt` advised comparing the point with the ends.
+set(_qlt_no_top "A qlt constant holds one rational[.] The type qlt is not a Boolean algebra, so it has no top and no bottom[.] Use qint for sets of rationals, where top is all of them and bot is none[.]")
+foreach(_w top bot bottom)
+	add_repl_test(ba_qlt-one_point_interval_of_${_w}_gives_the_qint_hint
+		"n {[${_w},${_w}]}:qlt = x:qlt" "${_qlt_no_top}"
+		NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+	add_repl_test(ba_qlt-${_w}_is_no_qlt_value_and_qlt_is_no_ba
+		"n {${_w}}:qlt = x:qlt" "${_qlt_no_top}"
+		NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+endforeach()
+add_repl_test(ba_qlt-interval_to_top_advises_no_comparison
+	"n {[0,top)}:qlt = x:qlt" "${_qlt_no_top}"
+	NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+# minf is kept for an infinity, as inf is: `{minf}:qlt` was a named point
+# (`%1: x = { minf }:qlt`), and `{[minf,minf]}:qlt` advised writing it.
+add_repl_test(ba_qlt-minf_is_no_named_point
+	"n {minf}:qlt = x:qlt" "An infinity is not a qlt singleton [(]value=minf[)]"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+add_repl_test(ba_qlt-one_point_interval_of_minf_advises_no_point
+	"n {[minf,minf]}:qlt = x:qlt" "A qlt constant holds one rational"
+	NO_TRACE FAIL_REGEX "write the point|%[0-9]+:|Assertion")
+# An interval or a union with an infinite end or part advised comparing the
+# point with the ends, but a comparison with `{inf}:qlt` is refused: the
+# refusal now says that an infinity is no rational, with the qint hint.
+foreach(_s "[inf,inf]" "[-inf,-inf]" "[0,+inf)" "(-inf,0]" "(0, inf) | 5" "[minf,0)")
+	string(MD5 _h "${_s}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(ba_qlt-infinite_end_advises_no_comparison_${_h}
+		"n {${_s}}:qlt = x:qlt"
+		"A qlt constant holds one rational, and an infinity is none[.] Use qint for sets of rationals, rays among them[.]"
+		NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+endforeach()
+# A union with one of the three words in it, before or after another part:
+# the same refusal (it advised comparing the point with the ends).
+foreach(_u "top | 1/0" "1/2 | bot" "(0, 1) | bottom")
+	string(MD5 _h "${_u}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(ba_qlt-union_with_a_set_word_advises_no_comparison_${_h}
+		"n {${_u}}:qlt = x:qlt" "${_qlt_no_top}"
+		NO_TRACE FAIL_REGEX "write the point|compare the point|%[0-9]+:|Assertion")
+endforeach()
+# Control (the tip before says the same): a union of points is refused as a
+# set, with the advice to compare the point with the ends.
+add_repl_test(ba_qlt-control-union_of_points_names_qint
+	"n {1 | 2}:qlt = x:qlt" "A qlt constant holds one rational[.] Use qint for sets of \\[a,b\\) intervals, or compare the point with the endpoints[.]"
+	NO_TRACE FAIL_REGEX "%[0-9]+:|Assertion")
+
+# No operation joins a qlt point and a qint set: the term has one type.
+add_repl_test(ba_qlt-no_operation_with_qint "n x:qlt < y:qint"
+	"Incompatible type information in y, expected :qlt, found :qint"
+	NO_FAIL_REGEX NO_TRACE)
+
+# The same input gives the same answer in every session: two constants whose
+# hashes collide are ordered by value, not by which was interned first.
+add_repl_test(ba_qlt-deterministic_after_12
+	"n {12}:qlt. solve x:qlt < {12}:qlt || x < {7018744543/2}:qlt"
+	"x := \\{ 11 \\}:qlt" NO_TRACE)
+add_repl_test(ba_qlt-deterministic_after_7018744543_2
+	"n {7018744543/2}:qlt. solve x:qlt < {12}:qlt || x < {7018744543/2}:qlt"
+	"x := \\{ 11 \\}:qlt" NO_TRACE)
+# A one-point interval of a name `top` is no value: refused, so no `top`
+# can be written to an output file.
+add_repl_test(ba_qlt-run_refuses_an_interval_output "run 1 step o[t]={[top,top]}:qlt."
+	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
+
+# A qlt value written to a stream file reads back as the same value, and a
+# result kept in history reads back as itself.
+foreach(_v "-3/7" "5/2")
+	string(REPLACE "/" "_" _n "${_v}")
+	string(REPLACE "-" "m" _n "${_n}")
+	add_repl_test(ba_qlt-file_round_trip_${_n}
+		"o:qlt := out file(\\\"qlt_rt_${_n}.out\\\"). run 1 step always o[t] = {${_v}}:qlt. i:qlt := in file(\\\"qlt_rt_${_n}.out\\\"). p:qlt := out console. run 1 step always p[t] = i[t]."
+		"p\\[0\\] := ${_v}" NO_TRACE REQUIRES hostfs)
+endforeach()
+add_repl_test(ba_qlt-history_round_trip_negative
+	"n {-3/7}:qlt = x:qlt. n %1 && x != {-3/7}:qlt" "%2: F" NO_TRACE)
+add_repl_test(ba_qlt-history_round_trip_named
+	"n {c}:qlt = y:qlt. n %1 && y != {c}:qlt" "%2: F" NO_TRACE)
+
+# Substitution runs no hook before the type check: a bare 0 put in a qlt
+# position is the rational, and a meet of two equal points is refused, not
+# collapsed to the point by idempotence.
+add_repl_test(ba_qlt-subst_bare_zero_is_the_rational
+	"subst ({0}:qlt = x:qlt) [x:qlt / 0]" "%[0-9]+: T[\r\n]" NO_TRACE)
+add_repl_test(ba_qlt-subst_meet_of_equal_points_is_refused
+	"subst x:sbf & y:sbf [x:sbf / {2}:qlt, y:sbf / {2}:qlt]"
+	"Substitution rejected|The type :qlt is not a Boolean algebra|Incompatible type"
+	NO_TRACE FAIL_REGEX "%[0-9]+:")
+# The arithmetic makes the input fail inference, so it is substituted as
+# parsed; the meet of points is refused there too (it was folded to T).
+add_repl_test(ba_qlt-subst_uninferred_meet_of_points_is_refused
+	"subst (a+b=c && x:sbf & y:sbf = z:sbf) [a+b=c/T, x:sbf/{2}:qlt, y:sbf/{2}:qlt, z:sbf/{2}:qlt]"
+	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
+# Round 5. The result of every substitution is typed as a whole before any
+# hook folds it, whatever the type of a point comes from: a definition, the
+# other side of an equation, a history entry, a stream, a tuple member, a
+# variable outside a quantifier. In each case below the input cannot be typed
+# in full (`a+b=c` has no width), and the tip before stored a result: `T`, or
+# a formula with the meet folded away, or a join or a complement of points.
+# No result line and no history entry may appear (`%` and a digit).
+set(_qlt_refused "The type :qlt is not a Boolean algebra")
+set(_qlt_stored "%[0-9]|Assertion|Segmentation")
+add_repl_test(ba_qlt-subst_meet_of_definition_calls_is_refused
+	"k() := {2}:qlt. i (a+b=c || x:sbf & y:sbf = z:sbf) [x:sbf/k(),y:sbf/k(),z:sbf/k()]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_typed_by_the_other_side_is_refused
+	"subst (a+b=c && x & y=z) [a+b=c/T,x/1,y/1,z/1:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_typed_by_a_variable_is_refused
+	"s (a+b=c || x & x = z) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-inst_meet_typed_by_a_variable_is_refused
+	"i (a+b=c || x & x = z) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_join_put_beside_a_point_is_refused
+	"s (a+b=c || x = z:qlt) [x / u | v]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_complement_put_beside_a_point_is_refused
+	"s (a+b=c || x = z:qlt) [x / u']. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_typed_by_a_stream_is_refused
+	"s (a+b=c || x & x = z) [z/i1[t]:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_under_a_quantifier_is_refused
+	"s (a+b=c || ex v (v & v = z)) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+# The REPL parses a command without the hooks, so that nothing is folded
+# before the types are known; but the renaming of bound variables at the end
+# of the parse ran with them and folded what is under a quantifier: the meet
+# above was gone before the substitution, and the result was stored. Each of
+# these stored `%1: a+b = c || (ex b1 b1 = w)` (or `all`).
+add_repl_test(ba_qlt-inst_meet_under_a_quantifier_is_refused
+	"i (a+b=c || ex v (v & v = z)) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_meet_under_all_is_refused
+	"s (a+b=c || all v (v & v = z)) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+add_repl_test(ba_qlt-subst_join_under_a_quantifier_is_refused
+	"s (a+b=c || ex v (v | v = z)) [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+# The same formula entered on its own is stored unfolded, so a substitution
+# into the history entry meets the meet too (it stored `%2`).
+add_repl_test(ba_qlt-subst_into_a_stored_meet_under_a_quantifier_is_refused
+	"a+b=c || ex v (v & v = z). s %1 [z/w:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "%2|Assertion|Segmentation")
+# Control (the tip before answers the same): an input that is typed in full
+# is folded under a quantifier as elsewhere.
+add_repl_test(ba_qlt-control-subst_folds_a_typed_input_under_a_quantifier
+	"s (ex v (v & v = z)) [z/w]" "%1: ex b1 b1 = w[\r\n]" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(ba_qlt-subst_meet_beside_a_tuple_member_is_refused
+	"type P = {a: qlt, b: sbf}. s (a+b=c || ex p:P (z = p.a)) [z / u & u]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "${_qlt_stored}")
+# The first command stores the point `w`; the substitution may store nothing.
+add_repl_test(ba_qlt-subst_meet_typed_by_a_history_entry_is_refused
+	"w:qlt. s (a+b=c || x & x = z) [z/%1]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "%2|Assertion|Segmentation")
+# Two steps: a result that cannot be typed in full is kept as built, so the
+# meet is still there when the second step makes it a meet of points (the
+# first step folded `1 & 1` and the second answered T).
+add_repl_test(ba_qlt-subst_untyped_result_is_not_folded
+	"s (a+b=c && x & y = z) [x/1,y/1]"
+	"%1: a\\+b = c && 1[ &]*1 = z[\r\n]" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(ba_qlt-subst_meet_typed_in_a_second_step_is_refused
+	"s (a+b=c && x & y = z) [x/1,y/1]. s %1 [a+b=c/T, z/1:qlt]. history"
+	"${_qlt_refused}" NO_TRACE FAIL_REGEX "%2|Assertion|Segmentation")
+# Controls (the tip before answers the same): a comparison of points in an
+# input that cannot be typed is kept, and a result the substitution makes
+# typeable in full is folded.
+add_repl_test(ba_qlt-control-subst_keeps_a_point_comparison
+	"s (a+b=c || x < z) [z/w:qlt]"
+	"%1: a\\+b = c \\|\\| x < w[\r\n]" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(ba_qlt-control-subst_folds_what_it_makes_typeable
+	"subst (a+b=c && x & y=z) [a+b=c/T,x/1,y/1,z/1:sbf]"
+	"%1: T[\r\n]" NO_TRACE NO_FAIL_REGEX)
+# A typed 1 is a cell end: c below 1 depends on c.
+add_repl_test(ba_qlt-named_below_typed_one_stays
+	"subst ({c}:qlt < x:qlt) [x:qlt / 1]" "%[0-9]+: \\{ c \\}:qlt < \\{ 1 \\}:qlt[\r\n]"
+	NO_TRACE)
+# History keeps the types of its variables.
+add_repl_test(ba_qlt-history_keeps_variable_types
+	"x:qlt <= y:qlt || y <= x. valid %1. valid %1 && T"
+	"%2: T[^%]*%[23]: T" NO_TRACE FAIL_REGEX ": F[\r\n]")
+# Named points: one-sided bounds always leave a point, and a single closed
+# bound with an excluded point has its exact residual.
+add_repl_test(ba_qlt-qelim_three_named_lower_bounds
+	"qelim ex x:qlt (x > {a}:qlt && x > {b}:qlt && x > {c}:qlt)" "%[0-9]+: T[\r\n]" NO_TRACE)
+add_repl_test(ba_qlt-qelim_weak_bounds_with_an_exclusion
+	"valid (ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)) <-> (a <= c && b <= c && (c != d || (a < c && b < c)))"
+	"%[0-9]+: T" NO_TRACE)
+# The fail pattern reads the line of the answer only: the browser REPL suite
+# matches the whole terminal, where the command, with its `ex `, is echoed.
+add_repl_test(ba_qlt-qelim_weak_bounds_residual_has_no_binder
+	"qelim ex x:qlt (a:qlt <= x && b:qlt <= x && x <= c:qlt && x != d:qlt)"
+	"%[0-9]+: " NO_TRACE FAIL_REGEX "%[0-9]+: [^\r\n]*ex |Error")
+# solve goes on past a path its point solver cannot decide.
+add_repl_test(ba_qlt-solve_past_an_undecided_path
+	"solve x:qlt > {c}:qlt || x > {5}:qlt" "x := \\{ 6 \\}:qlt" NO_TRACE
+	FAIL_REGEX "UNKNOWN")
+# A residual over a named point is equivalent to the quantified formula.
+add_repl_test(ba_qlt-qelim_residual_is_equivalent
+	"valid (ex x:qlt (x > y:qlt && x < {c}:qlt)) <-> y < {c}:qlt" "%[0-9]+: T" NO_TRACE)
+
+# Two shapes that gave a wrong T with an interval under :qlt (devel): the
+# interval is refused now, and with a point the three algorithms agree.
+add_repl_test(ba_qlt-interval_bounds_on_two_eventualities_refused
+	"realizable F(i1[t]:qlt <= {[0,2]}:qlt) || F(i1[t]:qlt >= {[0,2]}:qlt)"
+	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
+add_repl_test(ba_qlt-interval_negated_order_refused
+	"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {[0,2]}:qlt))"
+	"A qlt constant holds one rational" NO_TRACE FAIL_REGEX "%[0-9]+:")
+foreach(_alg A B D)
+	add_repl_test(ba_qlt-point_bounds_on_two_eventualities_alg_${_alg}
+		"realizable F(i1[t]:qlt <= {1}:qlt) || F(i1[t]:qlt >= {1}:qlt)"
+		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
+	add_repl_test(ba_qlt-point_negated_order_alg_${_alg}
+		"realizable G(o1[t]:qlt = i1[t]:qlt) && G(i1[t]:qlt = {1}:qlt -> F(o1[t]:qlt !< {1}:qlt))"
+		"%[0-9]+: T" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
+	add_repl_test(ba_qlt-point_strict_order_unrealizable_alg_${_alg}
+		"realizable F(i1[t]:qlt < {1}:qlt) || F(i1[t]:qlt > {1}:qlt)"
+		"%[0-9]+: F" ENV TAU_LTL_ALG=${_alg} REQUIRES ltlsynt)
+endforeach()
+
+# Algorithm D synthesises a specification without inputs; its strategy (over
+# d_0, d_1, ...) realizes a value in each type, and the self-check replays it
+# for 64 steps: a value outside its bounds would answer UNKNOWN.
+# Controls: the four answer T on 54291fffe too, and no wrong output of them
+# is known.
+foreach(_f
+	"F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)"
+	"F(o1[t]:qlt > {1/5}:qlt && o1[t] < {2/3}:qlt && o1[t] != {3/8}:qlt)"
+	"G(F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)) && G(F(o1[t]:qlt < {-1000}:qlt))"
+	"G(F(o1[t]:qlt > {7018744543/2}:qlt && o1[t] < {3509372272}:qlt))")
+	string(MD5 _h "${_f}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(ba_qlt-control-alg_D_pure_output_replayed_${_h} "realizable ${_f}"
+		"%[0-9]+: T[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt NO_TRACE
+		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
+endforeach()
+# `realizable` and its replay accept a strategy whose output is 0 for ever:
+# on a finite trace an eventuality that is not met stays open, it is not
+# violated. So each strategy is also run, its outputs go to a file, and a
+# second run reads them back and marks with p = 1 the steps at which the
+# eventuality holds, p = 0 the others: a step with p = 1 must be among those
+# played, for each eventuality of the formula. An output of zeros gives p = 0
+# at every step. Controls as well: the strategies of 54291fffe meet them.
+foreach(_c
+	"gap@@4@@F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)@@i[t] > {1/5}:qlt && i[t] < {1/4}:qlt"
+	"gap_less_a_point@@4@@F(o1[t]:qlt > {1/5}:qlt && o1[t] < {2/3}:qlt && o1[t] != {3/8}:qlt)@@i[t] > {1/5}:qlt && i[t] < {2/3}:qlt && i[t] != {3/8}:qlt"
+	"recurring_gap@@6@@G(F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)) && G(F(o1[t]:qlt < {-1000}:qlt))@@i[t] > {1/5}:qlt && i[t] < {1/4}:qlt"
+	"recurring_ray@@6@@G(F(o1[t]:qlt > {1/5}:qlt && o1[t] < {1/4}:qlt)) && G(F(o1[t]:qlt < {-1000}:qlt))@@i[t] < {-1000}:qlt"
+	"gap_of_big_numbers@@4@@G(F(o1[t]:qlt > {7018744543/2}:qlt && o1[t] < {3509372272}:qlt))@@i[t] > {7018744543/2}:qlt && i[t] < {3509372272}:qlt")
+	string(REPLACE "@@" ";" _p "${_c}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _k)
+	list(GET _p 2 _f)
+	list(GET _p 3 _e)
+	add_repl_test(ba_qlt-control-alg_D_run_meets_${_n}
+		"o1:qlt := out file(\\\"qlt_d_${_n}.out\\\"). run ${_k} steps ${_f}. i:qlt := in file(\\\"qlt_d_${_n}.out\\\"). p:qlt := out console. run ${_k} steps always ((${_e}) -> p[t] = {1}:qlt) && (!(${_e}) -> p[t] = {0}:qlt)."
+		"p\\[[0-9]+\\] := 1[\r\n]" ENV TAU_LTL_ALG=D REQUIRES ltlsynt hostfs NO_TRACE
+		FAIL_REGEX "Error|UNKNOWN|violates|Assertion|Segmentation")
+endforeach()
+
+# Equivalent spellings that disagreed on devel with a complement or a
+# union under :qlt (Astra's temporal identities): refused where the non-point
+# is built. With points, the spellings agree.
+add_repl_test(ba_qlt-identity_complement_single_F_refused "realizable F(i[t]:qlt'<=i[t])."
+	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
+add_repl_test(ba_qlt-identity_complement_G_F_refused "realizable G(F(i[t]:qlt'<=i[t]||i[t]'>=i[t]))."
+	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
+add_repl_test(ba_qlt-identity_union_refused "sat F((i[t]:qlt|{1})>={0})."
+	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")
+foreach(_f "F(i[t]:qlt <= {0}:qlt)" "F F(i[t]:qlt <= {0}:qlt)" "T U (i[t]:qlt <= {0}:qlt)")
+	string(MD5 _h "${_f}")
+	string(SUBSTRING "${_h}" 0 6 _h)
+	add_repl_test(ba_qlt-identity_point_eventually_${_h} "realizable ${_f}" "%[0-9]+: F"
+		NO_TRACE REQUIRES ltlsynt)
+endforeach()
+add_repl_test(ba_qlt-identity_point_G_F_fused
+	"realizable G(F(i1[t]:qlt <= {0}:qlt || i1[t]:qlt >= {0}:qlt))" "%[0-9]+: T" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(ba_qlt-identity_point_G_F_split
+	"realizable G(F(i1[t]:qlt <= {0}:qlt) || F(i1[t]:qlt >= {0}:qlt))" "%[0-9]+: T" NO_TRACE REQUIRES ltlsynt)
 
 # hsb
 add_repl_test(ba_hsb-sat "sat x : hsb != 0" ": T")

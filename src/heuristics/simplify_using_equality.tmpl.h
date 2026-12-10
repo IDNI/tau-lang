@@ -361,6 +361,14 @@ bool simplify_using_equality_add_raw_equality(auto& uf, tref eq) {
 template <NodeType node>
 bool simplify_using_equality_add_equality(auto& uf, tref eq) {
 	using tau = tree<node>;
+	// A named point of a dense order (`{c}:qlt`) is one rational that is
+	// not known, so it may be any other constant: an equation with one
+	// joins no class, whose distinct constants would refute it.
+	for (tref k : tau::get(eq).select_all(is<node, tau::ba_constant>))
+		if (size_t ty = tau::get(k).get_ba_type();
+			pack_type_is_non_aba_omcat<node>(ty))
+			if (auto names = pack_constant_names<node>(ty, k);
+				names && !names->empty()) return true;
 	if (const tau& c = tau::get(eq)[0]; c[1].equals_0()) {
 		tref func = push_negation_in<node, false>(c.first());
 		bool valid = true;

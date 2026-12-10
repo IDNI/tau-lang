@@ -165,6 +165,24 @@ result<bool> var_free_holds(tref eq) {
 			? tau::build_bf_eq(c.first(), c.second())
 			: tau::build_bf_neq(c.first(), c.second());
 	}
+	// A comparison of a tau constant that does not fold to T or F is
+	// undecided, and so is the solution: either the constant's emptiness
+	// is a condition on an uninterpreted constant that cannot be given
+	// (the tau leaf stays), or rebuilding it put that condition in its
+	// place (no tau leaf left, an atom over the constant instead). Taking
+	// it as holding accepted `A = 0` and `A != 0` together.
+	auto reads_tau_or_constant = [](tref t) {
+		return tau::get(t).find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return (x.is_ba_constant()
+					&& is_tau_type<node>(x.get_ba_type()))
+				|| is_uconst<node>(n); }) != nullptr;
+	};
+	if (!tau::get(v).equals_T() && !tau::get(v).equals_F()
+		&& (reads_tau_or_constant(eq) || reads_tau_or_constant(v)))
+		return r.with_error(code::unsupported_operation,
+			"a comparison of a tau constant is undecided",
+			{{label::value, tau::get(v).to_str()}});
 	return r.with_value(!tau::get(v).equals_F());
 }
 
@@ -891,12 +909,11 @@ result<tref> atomless_coefficient_splitter(tref cte, const solver_options& optio
 	return r.with_value(sr);
 }
 
-// Bad-splitter fallback for a ba_constant coefficient: conjoins a fresh
-// uninterpreted constant into cte (tau_splitter with splitter_type::bad).
-// get_new_uninterpreted_constant's process-wide per-family floor
-// (normalizer.tmpl.h) keeps the minted name globally fresh even though
-// tau_splitter's temporal path only scans the clause it injects into.
-// The caller (atomless_choose_value) still verifies properness itself.
+// Bad-splitter fallback for a ba_constant coefficient: conjoins a test of
+// an output stream the constant does not read into cte (tau_splitter with
+// splitter_type::bad). A tau constant is closed, so the stream needs to be
+// fresh for that constant only. The caller (atomless_choose_value) still
+// verifies properness itself.
 template <NodeType node>
 result<tref> atomless_bad_splitter(tref cte) {
 	using tau = tree<node>;
@@ -1309,8 +1326,28 @@ result<std::optional<tref>> atomless_choose_value(
 	// Defensive re-check: every row must be satisfied by construction above.
 	for (const auto& [c0, c1] : cofactors) {
 		if (!is_and_zero(x, c1)) continue;
-		if (is_and_zero(red_not(x), c0))
+		if (is_and_zero(red_not(x), c0)) {
+			if (failed) return r;
+			if (oversized) {
+				++constant_size_hits;
+				return r.with_value(std::nullopt);
+			}
+			// No row is identically 0, so over an atomless algebra a
+			// value exists (TABA cor. Multivariate-BFs-over); this one
+			// was built wrong, by an operation on the representatives
+			// that broke a Boolean law. A tau value does: the always
+			// parts of a clause share one start, so a conjunction can
+			// start an operand's always part later than it started
+			// alone. Over finite traces `C & ~S`, for the bad split S
+			// of a clause C that ends before its always part starts,
+			// is C again. The caller sees a rejected candidate, as
+			// before; `solve` reads the count and reports an
+			// internal error.
+			LOG_DEBUG << "The value built for " << LOG_FM(var)
+				<< " fails a row it was built for: " << LOG_FM(x);
+			++unbuilt_value_hits;
 			return r.with_value(std::nullopt);
+		}
 	}
 	if (failed) return r;
 	if (oversized) { ++constant_size_hits; return r.with_value(std::nullopt); }
@@ -2140,6 +2177,61 @@ result<bool> solution_below(const solution<node>& a, const solution<node>& b,
 	return r.with_value(true);
 }
 
+/** @internal @copydoc point_variables @endinternal */
+template <NodeType node>
+trefs point_variables(tref fm, size_t untyped_as) {
+	using tau = tree<node>;
+	trefs out;
+	if (!fm) return out;
+	// in the order of their first appearance in the text, which orders the
+	// tuples of --min and --max (lexicographic): a pre-order walk that, unlike
+	// get_free_vars_appearance_order, enters the arguments of a call
+	// (`f(y) = {0}:qlt && x = {1}:qlt` asks y first); a variable bound by a
+	// quantifier in scope is not free. Any other free variable after them.
+	trefs all;
+	std::multiset<tref, subtree_less<node>> scoped;
+	auto down = [&](tref n) {
+		if (tau::get(n).is(tau::variable)) {
+			if (!scoped.contains(n)
+				&& !subtree_vec_contains<node>(all, n))
+				all.push_back(n);
+			return false;
+		}
+		if (is_quantifier<node>(n) || is_functional_quantifier<node>(n))
+			scoped.insert(tau::trim(n));
+		return true;
+	};
+	auto up = [&](tref n) {
+		if (is_quantifier<node>(n) || is_functional_quantifier<node>(n))
+			if (auto it = scoped.find(tau::trim(n)); it != scoped.end())
+				scoped.erase(it);
+	};
+	auto every = [](tref) { return true; };
+	pre_order<node>(fm).visit_unique(down, every, up);
+	for (tref v : get_free_vars<node>(fm))
+		if (!subtree_vec_contains<node>(all, v)) all.push_back(v);
+	for (tref v : all) {
+		size_t type = tau::get(v).get_ba_type();
+		if (!type || type == untyped_type_id<node>()) type = untyped_as;
+		if (type && pack_type_is_non_aba_omcat<node>(type))
+			out.push_back(v);
+	}
+	return out;
+}
+
+// The name a variable is known by whatever type its node carries, to tell
+// whether a variable the user wrote is still in a formula.
+template <NodeType node>
+static std::string variable_key(tref var) {
+	return tree<node>::get(untype<node>(var)).to_str();
+}
+
+// The entry point (below): solve_paths, and in minimum and maximum mode the
+// check of the extreme against the whole formula. The point modes below
+// call it for a part of the formula.
+template <NodeType node>
+static result<solution<node>> solve_form(tref form, solver_options options);
+
 // The solutions of the formula, path by path (solve_form checks an extreme
 // one against the whole formula).
 // Reports why solve failed: a null form is code::invalid_argument, a
@@ -2152,15 +2244,44 @@ result<bool> solution_below(const solution<node>& a, const solution<node>& b,
 // that path, so every path is solved and the answer is one no other path's
 // extreme lies strictly below (minimum) or above (maximum). A formula with a
 // solution but no extreme one found is code::solver_error, never no solution.
+// @p whole_extreme, when given, is set when the answer is the extreme of the
+// whole formula over a point type (below), which solve_form need not check.
 template <NodeType node>
-static result<solution<node>> solve_paths(tref form, solver_options options) {
+static result<solution<node>> solve_paths(tref form, solver_options options,
+	bool* whole_extreme = nullptr)
+{
 	result<solution<node>> r;
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	if (!form) {
 		return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 	}
+	// The minimum and maximum modes answer for the variables the user
+	// wrote. One of a point type that the formula no longer has was removed
+	// by simplification (`x <= x`, `ex y (x < y)`): nothing bounds it, every
+	// point is a value of it, and a satisfiable formula has no least and no
+	// greatest solution. An empty solution would say that one was found.
+	auto unbounded_point = [&](tref f) -> tref {
+		if (options.mode == solver_mode::general
+			|| options.asked_points.empty()) return nullptr;
+		std::set<std::string> present;
+		for (tref v : get_free_vars<node>(f))
+			present.insert(variable_key<node>(v));
+		for (tref v : options.asked_points)
+			if (!present.contains(variable_key<node>(v))) return v;
+		return nullptr;
+	};
+	auto no_extreme_of = [&](tref var) {
+		const bool maximum = options.mode == solver_mode::maximum;
+		return r.with_error(code::solver_error,
+			std::string(maximum ? messages::no_maximum_found
+				: messages::no_minimum_found)
+			+ ": nothing bounds the variable, so the solutions have no "
+			+ (maximum ? "greatest" : "least") + " point",
+			{{label::value, variable_key<node>(var)}});
+	};
 	if (tau::get(form).equals_T()) {
+		if (tref var = unbounded_point(form)) return no_extreme_of(var);
 		return r.with_assert_check_value(solution<node>());
 	}
 	if (tau::get(form).equals_F()) {
@@ -2193,6 +2314,100 @@ static result<solution<node>> solve_paths(tref form, solver_options options) {
 			: options.mode == solver_mode::minimum ? "minimum"
 			: "general")
 		<< " mode, path by path, the normalized formula: " << LOG_FM(form);
+	if (tref var = unbounded_point(form)) {
+		// no extreme, unless there is no solution at all
+		solver_options any = options;
+		any.mode = solver_mode::general;
+		any.asked_points.clear();
+		auto found = solve_form<node>(form, any);
+		if (!found.has_value()) return found;
+		return no_extreme_of(var);
+	}
+	// A type whose values are the points of an order (qlt) answers --min
+	// and --max for the whole formula: the path loop below takes any model
+	// of a path as its extreme, which a dense order does not give.
+	if (options.mode != solver_mode::general) {
+		const bool maximum = options.mode == solver_mode::maximum;
+		const trefs free_vars = get_free_vars<node>(form);
+		// the point type of the formula, and whether every variable has it
+		size_t t0 = 0;
+		for (tref var : free_vars)
+			if (const size_t t = find_ba_type<node>(var);
+				t && pack_type_is_non_aba_omcat<node>(t)
+				&& pack_type_solves_extreme<node>(t)) { t0 = t; break; }
+		const bool pure = t0 && std::ranges::all_of(free_vars,
+			[&](tref var) { return find_ba_type<node>(var) == t0; });
+		if (pure) {
+			TAU_TRY(auto whole, (pack_solve_extreme<node,
+				solution<node>>(t0, form, maximum,
+				options.asked_points)));
+			if (!whole) return r.with_assert_check_error(code::unsat,
+				messages::no_solution_found);
+			if (whole_extreme) *whole_extreme = true;
+			return r.with_assert_check_value(std::move(*whole));
+		}
+		// Variables of the point type beside variables of other types.
+		// The path loop below gives the points of a path any model as
+		// its extreme, so it is not asked. One conjunction splits by
+		// type, since no atom relates a point to a value of another
+		// type: the extreme of the whole is the extreme of the point
+		// atoms beside the extreme of the rest, in every reading of an
+		// order of mixed solutions. Alternatives would need that order,
+		// which is not settled: UNKNOWN.
+		if (t0) {
+			solver_options plain = options;
+			plain.asked_points.clear();
+			trefs paths;
+			for (tref path : expression_paths<node>(form)) {
+				paths.push_back(path);
+				if (paths.size() > 1) break;
+			}
+			if (paths.size() > 1) {
+				// no solution at all, or undecided, comes first
+				solver_options any = plain;
+				any.mode = solver_mode::general;
+				auto found = solve_form<node>(form, any);
+				if (!found.has_value()) return found;
+				auto type_nm = ba_types<node>::name(t0);
+				return r.with_error(code::solver_error,
+					"UNKNOWN: --min and --max of a formula with "
+					"variables of the type " + (type_nm.has_value()
+						? type_nm.value() : std::string("INVALID"))
+					+ " and of another type are answered for one "
+					"conjunction; this formula has alternatives, and "
+					"which order of solutions over several types is "
+					"meant is not settled",
+					{{label::value, truncate_for_message(
+						tau::get(form).to_str())}});
+			}
+			trefs points, rest;
+			if (!paths.empty())
+				for (tref conj : get_cnf_wff_clauses<node>(paths[0])) {
+					if (tau::get(conj).equals_T()) continue;
+					(find_ba_type<node>(conj) == t0 ? points : rest)
+						.push_back(conj);
+				}
+			if (!points.empty()) {
+				// the rest first: without a model of it there is no
+				// solution, whatever the points have
+				solution<node> all;
+				if (!rest.empty()) {
+					auto others = solve_form<node>(
+						tau::build_wff_and(rest), plain);
+					if (!others.has_value()) return others;
+					all = std::move(others).value();
+				}
+				TAU_TRY(auto low, (pack_solve_extreme<node,
+					solution<node>>(t0, tau::build_wff_and(points),
+					maximum, options.asked_points)));
+				if (!low) return r.with_assert_check_error(code::unsat,
+					messages::no_solution_found);
+				for (const auto& [var, value] : *low) all[var] = value;
+				if (whole_extreme) *whole_extreme = true;
+				return r.with_assert_check_value(std::move(all));
+			}
+		}
+	}
 	// The extreme of one owner's whole formula holds over every path, which
 	// comparing the extremes of its paths cannot give: they can be
 	// incomparable while a solution of one path lies below that of another.
@@ -2228,6 +2443,10 @@ static result<solution<node>> solve_paths(tref form, solver_options options) {
 		if (!hi_below) extreme = std::move(cand);
 		return r.with_value();
 	};
+	// A path the point solver of a non-aba type cannot decide (a named
+	// point) does not stop the search: another path may have a model.
+	// Its error is the answer only when no path has one.
+	std::optional<result<std::optional<solution<node>>>> undecided;
 	auto _s = r.open("expression_paths");
 	for (tref path : expression_paths<node>(form)) {
 		// collect assignments, i.e. variable = expression
@@ -2364,8 +2583,11 @@ static result<solution<node>> solve_paths(tref form, solver_options options) {
 		for (auto& [type, conjs] : type_partition) {
 			LOG_DEBUG << "Solving the atoms of type " << LOG_BA_TYPE(type)
 				<< ": " << LOG_VAL(conjs);
-			// The options for the solver depend on the equation type
+			// The options for the solver depend on the equation type.
+			// The variables asked for are the whole formula's: the atoms
+			// of one type do not hold them all.
 			solver_options op = options;
+			op.asked_points.clear();
 			TAU_TRY(tref type_tree, ba_types<node>::type_tree(type));
 			op.type_id = get_ba_type_id<node>(type_tree);
 			if (pack_type_has_arith_ops<node>(type_tree)) {
@@ -2502,8 +2724,14 @@ static result<solution<node>> solve_paths(tref form, solver_options options) {
 				// A path the point solver cannot decide makes the
 				// whole answer unknown.
 				if (pack_type_is_non_aba_omcat<node>(type)) {
-					TAU_TRY(auto points, omcat_solve_verified<node>(
-						order_atoms[type], op));
+					auto points_r = omcat_solve_verified<node>(
+						order_atoms[type], op);
+					if (!points_r.has_value()) {
+						if (!undecided)
+							undecided.emplace(std::move(points_r));
+						skip = true; break;
+					}
+					auto points = std::move(points_r).value();
 					if (!points) {
 						LOG_DEBUG << "Point solver found no model";
 						skip = true; break;
@@ -2584,6 +2812,14 @@ static result<solution<node>> solve_paths(tref form, solver_options options) {
 				? messages::no_minimum_found
 				: messages::no_maximum_found);
 	}
+	if (undecided) {
+		LOG_DEBUG << "No path has a solution, and one was undecided";
+		r.merge(std::move(*undecided));
+		if (!r.has_error()) r.error(code::solver_error,
+			"UNKNOWN: the point solver could not decide a path, "
+			"and no other path has a solution");
+		return r;
+	}
 	LOG_DEBUG << "No path has a solution, the formula is unsat";
 	return r.with_assert_check_error(code::unsat, messages::no_solution_found);
 }
@@ -2629,11 +2865,20 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // moves to the extreme of those solutions. A formula whose solutions beyond
 // the candidate have no extreme, or that moves more than
 // solve_extreme_rounds times, has no extreme found (code::solver_error).
+//
+// An extreme solve_paths took of the whole formula over a point type (qlt)
+// is not checked. It is least or greatest in the order of tuples of the
+// variables, so no solution lies strictly beyond it in the order of each
+// variable either, which is all the check asks; and the check is no question
+// the point solver can always decide: over a named point it answers UNKNOWN
+// (`solve --min ({c}:qlt <= x:qlt)` gives x := { c }:qlt).
 template <NodeType node>
 static result<solution<node>> solve_form(tref form, solver_options options) {
 	using tau = tree<node>;
-	auto first = solve_paths<node>(form, options);
-	if (options.mode == solver_mode::general || !first.has_value())
+	bool whole_extreme = false;
+	auto first = solve_paths<node>(form, options, &whole_extreme);
+	if (options.mode == solver_mode::general || !first.has_value()
+		|| whole_extreme)
 		return first;
 	result<solution<node>> r;
 	solution<node> cand = first.value();
@@ -2676,9 +2921,20 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
 	const size_t hits = constant_size_hits;
+	const size_t unbuilt = unbuilt_value_hits;
 	auto r = solve_form<node>(form, options);
-	if (r.has_value() || constant_size_hits == hits
-		|| !report_has_code(r.report(), code::unsat)) return r;
+	if (r.has_value() || !report_has_code(r.report(), code::unsat))
+		return r;
+	if (constant_size_hits == hits) {
+		if (unbuilt_value_hits == unbuilt) return r;
+		// a value the solver built failed its check: a defect of the
+		// solver, not an undecided system. The unsat
+		// verdict of r is left out, or a caller would still read it as
+		// no solution.
+		result<solution<node>> out;
+		return out.with_error(code::internal_error,
+			messages::built_value_failed_its_check);
+	}
 	// a value was given up for its size: the system may have a solution
 	result<solution<node>> out;
 	out.merge(std::move(r));

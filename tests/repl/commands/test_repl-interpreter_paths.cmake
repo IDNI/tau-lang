@@ -248,10 +248,14 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # --- uninterpreted constants and revisions ------------------------------------------------
 # The constraint on an uninterpreted constant is solved with the part that
 # outputs it: o1 is nonzero, as <:a> is.
+# Changed by the least-model rule (6 December, open to Ohad): a constant of
+# type tau that must not be 0 and is otherwise free has no order of its
+# values to take the least of, and the run is refused (devel ran it with a
+# value the solver picked).
 add_multiline_repl_test(interpreter_paths-uconst_constraint_holds_in_outputs
-	"o1\\[0\\] := "
+	"values have no order to choose the least of the others by"
 	STDIN "run 2 steps always o1[t] = <:a> && <:a> != 0.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] := F\n")
+	FAIL_REGEX "o1\\[0\\] := |<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
 
 # Keeping the running goal o2 = 1 beside the update o2 = 3 loses from the
 # values already played, so the goal gives way and o2 is 3 from step 4.
