@@ -5,6 +5,7 @@
 
 #include <sstream>
 #include <string>
+#include <vector>
 
 using namespace idni::tau_lang;
 
@@ -82,5 +83,29 @@ TEST_SUITE("tau_diagnostics") {
 		CHECK( ss.str().find("the update failed") != std::string::npos );
 		CHECK( ss.str().find(tau_lang::messages::auto_continue_is_false)
 			== std::string::npos );
+	}
+	TEST_CASE("the messages of a rejected candidate are hidden from print") {
+		report r;
+		report cand;
+		cand.error(code::unsat, "the candidate failed");
+		append_rejected_candidate(r, "the candidate lost", "c",
+			std::move(cand));
+		r.warning("the result warns");
+		std::vector<std::string> hidden;
+		hide_rejected_candidates(r, [&](const std::string& m) {
+			hidden.push_back(m);
+		});
+		REQUIRE( hidden.size() == 1 );
+		CHECK( hidden[0].find("the candidate failed") != std::string::npos );
+		report outer;
+		outer.append(r);
+		std::stringstream ss;
+		outer.print(ss);
+		CHECK( ss.str().find("the candidate failed") == std::string::npos );
+		CHECK( ss.str().find("the candidate lost") != std::string::npos );
+		CHECK( ss.str().find("the result warns") != std::string::npos );
+		std::stringstream again;
+		outer.reprint(again);
+		CHECK( again.str().find("the candidate failed") != std::string::npos );
 	}
 }
