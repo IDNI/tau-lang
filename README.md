@@ -1159,8 +1159,8 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    type of at most 16 values (`bv[2]` .. `bv[4]`, read in any way, with
    arithmetic too), has a bitvector type of at most 16 bits (`bv[5]` ..
    `bv[16]`, each value its bits, and the comparisons, bitwise operators,
-   `+`, `-`, shifts, `min`, `max` and, while it stays small, `*` circuits
-   over them), or has a dense order (`qlt`) read through `=`, `!=`, `<`,
+   `+`, `-`, shifts, `min`, `max` and, while they stay small, `*`, `/` and
+   `%` circuits over them), or has a dense order (`qlt`) read through `=`, `!=`, `<`,
    `<=`, `>` and `>=` (each history then only matters up to its *order
    type*, how its values and the constants of the formula compare, of
    which there are finitely many; a stream of a dense order takes these
