@@ -139,6 +139,17 @@ add_raw_repl_test(ltl_cmd-no_spot_is_a_configuration_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
 	"configuration error" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped")
 
+# A verdict whose program needs ltlsynt, which this installation cannot start
+# (Spot off PATH here; a WebAssembly build has no process model at all): the
+# self-check cannot run, which shows nothing against the verdict. The verdict
+# stands, with a warning, and is not an internal error.
+add_raw_repl_test(sat-self_check_without_spot_keeps_the_verdict
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"sat F (o1[t] = 1)\""
+	": T" FAIL_REGEX "contradicts itself|Aborted|core dumped")
+add_raw_repl_test(sat-self_check_without_spot_says_so
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"sat F (o1[t] = 1)\""
+	"self-check did not run" FAIL_REGEX "contradicts itself|Aborted|core dumped")
+
 # A REALIZABLE line followed by a garbled HOA must not become a REALIZABLE
 # verdict with the oracle skipped; it is an internal error.
 add_raw_repl_test(sat-garbled_hoa_is_an_internal_error

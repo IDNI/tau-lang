@@ -2086,8 +2086,14 @@ post_normalization:
 			return r.with_assert_check_value(std::move(i));
 		};
 		// ltl-compositional: the parts that share no output each play
-		// their own data-game strategy, when every part has one.
-		if ((ltl_compositional_param || ltl_run_by_parts) && !witness_ltl_route
+		// their own data-game strategy, when every part has one. So does
+		// a spec that reads more stream positions than a verdict decides
+		// whole (ltl_split_verdict_above): one game over all the parts
+		// grows exponentially with them, and the self-check of a verdict
+		// runs this same program.
+		if ((ltl_compositional_param
+			|| stream_positions<node>(spec) > ltl_split_verdict_above)
+			&& !witness_ltl_route
 			&& !counter_route && !disjunction_route)
 			if (trefs parts = ltl_output_groups<node>(spec);
 				!parts.empty())

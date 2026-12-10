@@ -954,6 +954,9 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// stream positions: one game over all of them grows exponentially with
 	// the parts. The option and the number of positions thus change the
 	// order and the time, not the verdict.
+	// Where the parts go first, `run` plays them too when each has a
+	// data-game strategy (make_interpreter), and the check of a verdict
+	// runs that program.
 	if (split && !ltl_compositional_part && !ltl_finite_decision
 		&& realizability_has_game_operators<node>(fm))
 		if (trefs parts = ltl_output_groups<node>(fm); !parts.empty())
@@ -964,11 +967,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			if (!by_parts)
 				return decide_ltl_aba_realizable<node>(fm, start_time,
 					output, false);
-			auto v = decide_ltl_aba_parts<node>(parts, start_time, output);
-			// the run that checks the verdict plays the parts too
-			if (v.has_value() && v.value() && !ltl_compositional_param)
-				ltl_verdict_was_split = true;
-			return v;
+			return decide_ltl_aba_parts<node>(parts, start_time, output);
 		};
 		auto first = decide(parts_first);
 		if (first.has_value()) {
@@ -2917,6 +2916,12 @@ bool has_semantic_negation(tref fm) {
 	}) != nullptr;
 }
 
+// The check of a realizable verdict on the program `run` makes
+// (ltl_self_check.h).
+template <NodeType node>
+result<bool> checked_realizable_verdict(tref program, tref fm,
+	result<bool>&& verdict);
+
 // Folds every `-ψ` to a constant. `-ψ` is a closed statement about ψ's own
 // game ("ψ has no winning system strategy"), decided by determinacy from ψ's
 // realizability verdict. Under a temporal operator or a path quantifier it
@@ -2935,8 +2940,15 @@ static result<tref> resolve_semantic_negations(tref fm) {
 	const auto& op = t[0];
 	auto nt = op.value.nt;
 	if (nt == tau::wff_semantic_neg) {
-		TAU_TRY(bool real, is_ctl_star_realizable<node>(
-			op.child(0), 0, false));
+		// A realizable ψ makes `-ψ` false: that T is checked as
+		// `realizable` checks its own, on a run of ψ's program, which
+		// plays the strategy of the verdict's data game.
+		std::optional<data_game_reuse_scope<node>> reuse;
+		if (ltl_self_check_steps() && !ltl_finite_semantics())
+			reuse.emplace();
+		TAU_TRY(bool real, checked_realizable_verdict<node>(op.child(0),
+			op.child(0), is_ctl_star_realizable<node>(
+				op.child(0), 0, false)));
 		return r.with_value(real ? tau::_F() : tau::_T());
 	}
 	// data quantifiers bind variables a folded body would lose

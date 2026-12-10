@@ -94,6 +94,7 @@ include(test_repl-realizable_cmd.cmake)
 include(test_repl-constant_solve.cmake)
 include(test_repl-unrealizable_cmd.cmake)
 include(test_repl-self_check_stop.cmake)
+include(test_repl-self_check_routes.cmake)
 include(test_repl-spec_free_variable.cmake)
 # AP-35: solver_cmd.cmake (not solve_cmd.cmake -- no such file ever existed,
 # which is why the commented-out include below never worked) already
