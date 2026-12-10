@@ -20,6 +20,7 @@
 //   EXEC-MS : Mealy strategies over no input (G F, and an alternation of 2 states)
 //   EXEC-VER: values a formula fixes, and the self-check's reading of a run
 //   EXEC-SC : the self-check of `realizable` plays the verdict's strategy
+//   EXEC-SCE: the self-check reads a formula on a partial trace
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -617,5 +618,45 @@ TEST_SUITE("EXEC-SC: the self-check plays the strategy of the verdict") {
 		CHECK(count_of(again.report(), "data_games_reused") == 0);
 		REQUIRE(second != nullptr);
 		CHECK(second != first);
+	}
+}
+
+// The self-check reads a formula at a step of a trace that has no row for a
+// stream it names. A time constraint can decide it anyway, and then the
+// formula is false or true, not open.
+TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
+
+	static self_check_detail::tv read_at(const char* src, int_t t) {
+		io_context<node_t> ctx;
+		ctx.add_output("o9", sbf_type_id<node_t>(),
+			std::make_shared<vector_output_stream>());
+		auto nso = get_nso_rr<node_t>(ctx,
+			tau::get(src).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		tref fm = nso.value().main->get();
+		REQUIRE(fm != nullptr);
+		if (!tau::get(fm).is(tau::wff))
+			fm = tau::get(fm).find_top(is<node_t, tau::wff>);
+		REQUIRE(fm != nullptr);
+		self_check_detail::trace<node_t> tr;
+		tr.length = 2;
+		self_check_detail::eval_memo memo;
+		return self_check_detail::eval<node_t>(fm, t, tr, memo);
+	}
+
+	TEST_CASE("[EXEC-SCE-01] a false time constraint decides a "
+		"conjunction over a missing row")
+	{
+		using self_check_detail::tv;
+		CHECK(read_at("[t = 0] && o9[9]:sbf = <:c>.", 1) == tv::f);
+		CHECK(read_at("[t = 0] && o9[9]:sbf = <:c>.", 0) == tv::open);
+	}
+
+	TEST_CASE("[EXEC-SCE-02] a true time constraint decides a "
+		"disjunction over a missing row")
+	{
+		using self_check_detail::tv;
+		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 0) == tv::t);
+		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 1) == tv::open);
 	}
 }

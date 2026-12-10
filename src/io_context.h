@@ -26,12 +26,10 @@ namespace idni::tau_lang {
 /**
  * @brief True for a hidden stream of a program-set expression: the
  * prediction outputs `w_ps<n>_d_<input>` and the selector outputs
- * `w_ps<n>_b` that compile_program_set adds (program_set.h); also the
- * outputs `w_psc<type>_<k>` that hold the uninterpreted constants of a game
- * specification (freeze_uninterpreted_constants). They are solved by the
- * system and never written. A lag on such a stream gives no clause a
- * warm-up (see body_max_lookback): an output was chosen before the step it
- * is read at.
+ * `w_ps<n>_b` that compile_program_set adds (program_set.h). They are
+ * solved by the system and never written. A lag on such a stream gives no
+ * clause a warm-up (see body_max_lookback): an output was chosen before
+ * the step it is read at.
  * @param name Stream name.
  * @return `true` iff @p name is a program-set stream.
  */
@@ -606,6 +604,14 @@ struct adt_tuple_reader {
 	result<std::string> leaf(size_t time_point,
 		const std::vector<size_t>& path);
 	/**
+	 * @brief The value of one member at @p time_point was refused (it
+	 * parsed, but the reader of the stream does not take it): the whole
+	 * row is, since its members are one value. The memo of the time point
+	 * is dropped and the physical row is refused, so the step entered
+	 * again reads the next row, a correction, for every member.
+	 */
+	void reject(size_t time_point);
+	/**
 	 * @brief The group's single physical stream.
 	 *
 	 * For callers that need to see past this reader to introspect the
@@ -671,6 +677,9 @@ struct adt_member_input_stream : public serialized_constant_input_stream {
 	virtual std::optional<std::string> get(size_t time_point) override;
 	/** @brief Sequential variant: reads at an internally tracked, self-advancing time point. */
 	virtual std::optional<std::string> get() override;
+	/** @brief The member's value at @p time_point was refused: the reader
+	 *  refuses the whole row (adt_tuple_reader::reject). */
+	virtual void reject(size_t time_point) override;
 private:
 	size_t next_time_point = 0;
 };

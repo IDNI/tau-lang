@@ -1219,12 +1219,55 @@ std::string api<node>::to_str(tref expression) {
 // Substitution
 // ------------------------------------------------------------
 
+// The one place every substitution passes: the two overloads below end here,
+// and the REPL's `s` and `i` and the handle and string overloads end in one
+// of them. @p r holds the result as built with hooks off, so nothing in it
+// is folded yet. It is typed as a whole by the inference every parsed input
+// passes (without default types, as this API parses), and that inference
+// refuses a Boolean operator on points (qlt) wherever the type of the
+// operands comes from: an annotation, a definition, a history entry, the
+// other side of an equation. Only the typed result is rebuilt with the hooks.
+// A result that cannot be typed is an error and no tree: the hooks would
+// fold `{2}:qlt & {2}:qlt` to `{2}:qlt` and `k() & k() = k()` to T.
+template <NodeType node>
+void type_then_fold(result<tref>& r) {
+	using tau = tree<node>;
+	if (!r.has_value() || !r.value()) return;
+	tref built = r.value();
+	auto& defs = definitions<node>::instance();
+	tref typed = infer_ba_types<node>(built, defs.get_global_scope(),
+		defs.get_definition_heads(), { .use_defaults = false,
+			.diagnostics = &r.report() }).first;
+	if (!typed) {
+		// an error drops the value r holds
+		r.error(code::type_error,
+			"Substitution rejected: the result is not well-typed",
+			{{label::value, truncate_for_message(
+				tau::get(built).to_str())}});
+		return;
+	}
+	// A result its text does not type in full is returned as built, not
+	// folded, as the REPL keeps it: the hooks would fold an untyped `x & x`
+	// as a Boolean meet, and a later substitution that makes x a qlt point
+	// would meet no meet to refuse (`x & x = z` with z / w gave `x = w`,
+	// and then w / {2}:qlt gave `x = { 2 }:qlt`).
+	if (tau::get(typed).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::variable) && (t.get_ba_type() == 0
+			|| t.get_ba_type() == untyped_type_id<node>());
+	})) { r = typed; return; }
+	r = tau::reget(typed);
+}
+
 template <NodeType node>
 result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 	return with_budget<node>([&] {
 		result<tref> r;
 		if (!expr || !that || !with)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// built with hooks off, then typed as a whole and folded
+		// (type_then_fold)
+		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
 		LOG_TRACE << "substitute/expr: " << LOG_FM(expr);
 		LOG_TRACE << "substitute/that: " << LOG_FM(that);
 		LOG_TRACE << "substitute/with: " << LOG_FM(with);
@@ -1247,6 +1290,8 @@ result<tref> api<node>::substitute(tref expr, tref that, tref with) {
 			if (s == expr && that != with)
 				r.warning("the pattern does not occur in the expression");
 		}
+		hooks_off.reset();
+		type_then_fold<node>(r);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -1258,6 +1303,9 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		result<tref> r;
 		if (!expr)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+		// built with hooks off, then typed as a whole and folded
+		// (type_then_fold)
+		std::optional<use_hooks_guard<node>> hooks_off(std::in_place, false);
 		// Validate every pair the way the single-pair overload does and
 		// collect the pairs into a structurally keyed map (matching compares
 		// subtrees, not pointers), then apply them all in one simultaneous
@@ -1283,6 +1331,8 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 		tref s = tau::get(expr).substitute(changes);
 		if (!s) r.error(code::internal_error, "Substitution failed");
 		else    r = s;
+		hooks_off.reset();
+		type_then_fold<node>(r);
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
@@ -2367,10 +2417,19 @@ result<tref> formula_to_solve(tref fm) {
 	return r.with_assert_check_value(a);
 }
 
-// Solve: apply defs, reject temporal quantifiers, then run the solver.
+// Solve for the variables @p fm has as it is given.
 template <NodeType node>
 result<subtree_map<node, tref>> api<node>::solve(
 	tref fm, solver_mode mode)
+{
+	return solve(fm, mode, mode == solver_mode::general ? trefs{}
+		: point_variables<node>(fm));
+}
+
+// Solve: apply defs, reject temporal quantifiers, then run the solver.
+template <NodeType node>
+result<subtree_map<node, tref>> api<node>::solve(
+	tref fm, solver_mode mode, const trefs& asked_points)
 {
 	return with_budget<node>([&] {
 		result<subtree_map<node, tref>> r;
@@ -2383,11 +2442,46 @@ result<subtree_map<node, tref>> api<node>::solve(
 				splitter_one(tau_type<node>()),
 			.mode = mode
 		};
+		options.asked_points = asked_points;
 		// Use the fully-expanded formula (a) so function/predicate refs are
 		// resolved before reaching type-specific solvers.
 		TAU_TRY_OR(r, tau_lang::solve<node>(a, options), code::internal_error,
 			"tau_lang::solve returned neither a value nor an error");
 		DBG(assert(r.is_well_formed());)
+		// A value of type tau is built from conjunctions of specifications
+		// whose clause starts are implicit, so it may not mean what the
+		// solver took it to mean: over finite traces the test of step 0
+		// that splits a clause with a lookback is lost in a conjunction,
+		// and the solver gave values that `sat` rejects. A solution with a
+		// value of type tau is checked against the formula, and one that
+		// fails the check is not given: that is a defect of the solver
+		// (`code::internal_error`). A check that stops on an error of its
+		// own, such as a limit the user set, gives that error.
+		// The solution is put in for every occurrence of its variables, so
+		// a formula with a quantifier, whose bound variable may share a
+		// solved variable's name (`fall b (a | b)` beside `b = 1`), is not
+		// checked.
+		if (r.has_value() && !tree<node>::get(a).find_top(
+				is_logical_or_functional_quant<node>)
+			&& std::ranges::any_of(r.value(),
+			[](const auto& kv) {
+				return is_tau_type<node>(find_ba_type<node>(kv.second));
+			}))
+		{
+			auto held = normalize_non_temp<node>(
+				rewriter::replace<node>(a, r.value()));
+			result<subtree_map<node, tref>> out;
+			if (!held.has_value()) {
+				out.merge(std::move(held));
+				if (out.has_error()) return out;
+				return out.with_error(code::internal_error,
+					messages::solution_failed_its_check);
+			}
+			if (!held.value()
+				|| !tree<node>::get(held.value()).equals_T())
+				return out.with_error(code::internal_error,
+					messages::solution_failed_its_check);
+		}
 		return r;
 	});
 }
@@ -2400,14 +2494,49 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		using tt = tau::traverser;
 		LOG_TRACE << "lgrs/equation: " << LOG_FM(equation);
 		TAU_TRY(tref a, formula_to_solve<node>(equation));
+		// A reproductive solution is a construction of Boolean algebras:
+		// a variable whose values are the points of an order (qlt) has
+		// none, and the BA one would bind it to a set (`x|y`).
+		trefs typed_parts = get_free_vars<node>(a);
+		for (tref k : tau::get(a).select_all(
+			is<node, tau::ba_constant>)) typed_parts.push_back(k);
+		for (tref v : typed_parts)
+			if (size_t ty = tau::get(v).get_ba_type();
+				pack_type_is_non_aba_omcat<node>(ty))
+			{
+				auto nm = ba_types<node>::name(ty);
+				return r.with_error(code::invalid_argument,
+					"lgrs solves equations of a Boolean algebra, "
+					"and the type " + (nm.has_value() ? nm.value()
+						: std::string("INVALID"))
+					+ " is not one. Use solve to find points "
+					"that satisfy an equation of points",
+					{{ label::value, TAU_TO_STR(v) }});
+			}
+		// The solver takes every node whose first child is a variable for a
+		// variable to solve for, and `fex x f` and `fall x f` hold their bound
+		// variable there. Expand them by Boole's expansion first, as the
+		// normalizer does (exact for a Boolean body; one with arithmetic, a
+		// cast, min/max or a function reference keeps its quantifier and is
+		// refused below).
+		a = eliminate_functional_quantifiers<node>(a);
 		tref eq = apply_all_xor_def<node>(norm_all_equations<node>(a));
-		// A valid equation normalizes to T, which every assignment solves
-		// (tau_lang::lgrs gives the identity); an unsatisfiable one to F,
-		// which has no zero.
-		if (eq && tau::get(eq).equals_T())
-			return tau_lang::lgrs<node>(eq);
+		// A formula that folds to T or F has no equation left to solve.
+		// Every assignment solves T: its LGRS is the identity on the free
+		// variables of the argument (none when the caller folded it
+		// already). No assignment solves F.
 		if (eq && tau::get(eq).equals_F())
-			return r.with_error(code::unsat, messages::no_solution_found);
+			return r.with_assert_check_error(code::unsat,
+				messages::no_solution_found);
+		if (eq && tau::get(eq).equals_T()) {
+			subtree_map<node, tref> identity;
+			for (tref v : get_free_vars<node>(equation)) {
+				tref x = tau::get(tau::bf, v);
+				identity[x] = x;
+			}
+			LOG_DEBUG << "Equation is T, LGRS is the identity";
+			return r.with_assert_check_value(std::move(identity));
+		}
 		tref equality = tt(eq) | tau::bf_eq | tt::ref;
 		if (!eq || !equality)
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
@@ -2418,6 +2547,13 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 			tau::get(equality)[1].find_top(is_non_boolean_term<node>))
 			return r.with_assert_check_error(code::invalid_argument,
 				"Found non-Boolean operation in equation");
+		// a functional quantifier the expansion kept (its body is not Boolean)
+		// would be solved for as if it were a variable
+		if (tau::get(equality)[0].find_top(is_functional_quantifier<node>) ||
+			tau::get(equality)[1].find_top(is_functional_quantifier<node>))
+			return r.with_assert_check_error(code::invalid_argument,
+				"Found a functional quantifier over a non-Boolean body in "
+				"equation");
 
 		LOG_DEBUG << "Equation to solve by LGRS, normalized with xor "
 			"expanded: " << LOG_FM(eq);
@@ -2487,6 +2623,11 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		// Assign the remaps into the global io_context only after every
 		// validation step succeeds, so a failed call leaves it unchanged.
 		auto& ctx = *definitions<node>::instance().get_io_context();
+		// The specification as the caller gave it, before pin_main and
+		// the hooks rebuild it: the values of its uninterpreted constants
+		// are chosen from this text, and a `{ }` block that reads one is
+		// still in it (constant_choice_texts).
+		constant_choice_text_scope<node> choice_text(spec);
 		// Before pin_main rebuilds the spec, whose hooks rewrite the time
 		// constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
@@ -2553,6 +2694,12 @@ result<interpreter<node>> api<node>::get_interpreter(
 		if (auto names = spec_free_variables<node>(written); !names.empty())
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
+		// The values of the uninterpreted constants are chosen from the
+		// specification as written, and a `{ }` block that reads one is
+		// still in it: a specification file and the string entry reach
+		// here with nothing folded yet (constant_choice_texts). A caller
+		// that has the text itself (the REPL's run) gave it already.
+		constant_choice_text_scope<node> choice_text(written);
 		// The interpreter would solve such an output and never write it.
 		// As written: the warm-ups pinned below are named this way too, and
 		// any stream: only the prefixes i and o tell an input from an output.

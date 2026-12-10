@@ -15,6 +15,7 @@ include(test_repl-get_set_extended_cmd.cmake)
 include(test_repl-set_cmd.cmake)
 include(test_repl-ba_options.cmake)
 include(test_repl-fragment_cmd.cmake)
+include(test_repl-overflow_cmd.cmake)
 include(test_repl-ctl_star_cmd.cmake)
 include(test_repl-ltl_decisions_cmd.cmake)
 include(test_repl-ltl_execution_cmd.cmake)
@@ -45,6 +46,7 @@ include(test_repl-ltl_compositional.cmake)
 include(test_repl-ltl_operator_matrix.cmake)
 include(test_repl-ltl_trivial_formulas.cmake)
 include(test_repl-ltl_refinement.cmake)
+include(test_repl-ltl_finite_past_over_future.cmake)
 include(test_repl-ltl_data_game.cmake)
 include(test_repl-self_check_files.cmake)
 include(test_repl-program_set.cmake)
@@ -89,6 +91,7 @@ include(test_repl-path_simplification_under_temporal.cmake)
 include(test_repl-unsat_cmd.cmake)
 include(test_repl-print_binder_names.cmake)
 include(test_repl-realizable_cmd.cmake)
+include(test_repl-constant_solve.cmake)
 include(test_repl-unrealizable_cmd.cmake)
 include(test_repl-spec_free_variable.cmake)
 # AP-35: solver_cmd.cmake (not solve_cmd.cmake -- no such file ever existed,
@@ -99,6 +102,7 @@ include(test_repl-spec_free_variable.cmake)
 # ba_type_id" inside print_solver_cmd_solution; solve_cmd was passing it a
 # grammar nonterminal instead of a BA type id. Fixed, and covered here.
 include(test_repl-solver_cmd.cmake)
+include(test_repl-sbf_splitter_names.cmake)
 # issue-60: `lgrs` used to abort on every equation tried (bf, bv, with/without
 # cvc5) -- an assertion failure in tree<node>::child_tree, hit inside
 # api<node>::lgrs(tref), which indexed the wff rather than the bf_eq when
@@ -106,6 +110,8 @@ include(test_repl-solver_cmd.cmake)
 # BA-type-id defect. Both fixed; see also the "lgrs" test in
 # tests/api/test_api-tref_api.cpp for the API-level view.
 include(test_repl-lgrs_cmd.cmake)
+include(test_repl-lgrs_trivial_equation.cmake)
+include(test_repl-lgrs_bound_variables.cmake)
 include(test_repl-normalize_cmd.cmake)
 include(test_repl-quantifier_under_temporal.cmake)
 include(test_repl-qelim_cmd.cmake)
@@ -119,6 +125,7 @@ include(test_repl-functional_quantifiers.cmake)
 include(test_repl-print_binder_types.cmake)
 include(test_repl-run_cmd.cmake)
 include(test_repl-run_cmd-crash_regression.cmake)
+include(test_repl-run_cmd-tau_values.cmake)
 include(test_repl-load_growth.cmake)
 include(test_repl-output_prefer.cmake)
 
@@ -141,6 +148,7 @@ include(test_repl-print_roundtrip.cmake)
 
 # history and definitions commands
 include(test_repl-history_cmd.cmake)
+include(test_repl-sbf_canonical_print.cmake)
 include(test_repl-definition_cmd.cmake)
 include(test_repl-definition_symbolic_call.cmake)
 include(test_repl-uconst_binding.cmake)

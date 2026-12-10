@@ -20,10 +20,10 @@ namespace idni::tau_lang {
 /**
  * @brief Return a "bad" splitter for @p fm.
  *
- * Conjoins `c != 0`, for a fresh uninterpreted tau constant `c`, to the left
- * disjunct of the first `wff_or` found in post-order, or to @p fm as a whole
- * when it has no disjunction. The result implies @p fm but is only trivially
- * smaller. Assumes @p fm is fully normalized by the normalizer.
+ * Conjoins `o__split<n>[t]:tau = 0` to @p fm, for the least n such that @p fm
+ * does not read `o__split<n>` (a function of @p fm alone). The result implies
+ * @p fm but is only trivially smaller. Assumes @p fm is fully normalized by the
+ * normalizer.
  * @tparam BAs Boolean-algebra type pack.
  * @param fm Formula to produce a bad splitter for (defaults to `T`).
  * @return The bad splitter; never `nullptr`.
