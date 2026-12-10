@@ -238,6 +238,51 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// Read as a term. After `rd_f(x) := x'.` the REPL gives 1 for
+	// `dnf rd_f(0) | 0` and `normalize rd_f(0)`, and y'z for
+	// `dnf rd_f(y) & z`, and `cnf`, `nnf`, `mnf` and `normalize` alike.
+	TEST_CASE("the term normal forms apply a registered function") {
+		register_definitions();
+		using term_form = result<tref> (*)(tref);
+		const std::pair<const char*, term_form> forms[] = {
+			{ "dnf", &tau_api::dnf }, { "cnf", &tau_api::cnf },
+			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf },
+			{ "normalize_term", &tau_api::normalize_term } };
+		auto zero = tau_api::get_term("rd_f(0)");
+		REQUIRE( zero.has_value() );
+		auto yz = tau_api::get_term("rd_f(y) & z");
+		REQUIRE( yz.has_value() );
+		for (const auto& [name, form] : forms) {
+			CAPTURE( name );
+			auto one = form(zero.value());
+			INFO( printed(one.report()) );
+			REQUIRE( one.has_value() );
+			CHECK( matches_bf_mod_and_or(one.value(), "1") );
+			auto y = form(yz.value());
+			INFO( printed(y.report()) );
+			REQUIRE( y.has_value() );
+			CHECK( matches_bf_mod_and_or(y.value(), "y'z") );
+		}
+		auto s = tau_api::normalize_term("rd_f(0)");
+		INFO( printed(s.report()) );
+		REQUIRE( s.has_value() );
+		CHECK( s.value() == "1" );
+		tau_api::reset_definitions();
+	}
+
+	// The REPL has no command of its own for the Boole normal form; its
+	// `normalize rd_f(0)` is 1.
+	TEST_CASE("boole_normal_form applies a registered function") {
+		register_definitions();
+		auto zero = tau_api::get_term("rd_f(0)");
+		REQUIRE( zero.has_value() );
+		auto one = tau_api::boole_normal_form(zero.value());
+		INFO( printed(one.report()) );
+		REQUIRE( one.has_value() );
+		CHECK( matches_bf_mod_and_or(one.value(), "1") );
+		tau_api::reset_definitions();
+	}
+
 	// A call of no definition stays an error, and the error prints.
 	TEST_CASE("an undefined call is an error that prints") {
 		tau_api::reset_definitions();
