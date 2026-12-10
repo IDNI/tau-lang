@@ -250,3 +250,27 @@ add_multiline_repl_test(ltl_decisions-fixed_and_relative_comparison_run
 	FAIL_REGEX "o__ltl|UNKNOWN|Error"
 	STDIN "run 4 steps G(F(o3[t]:bv[2] = i1[1]:bv[2])) && G(o2[t]:bv[2] = o3[t]:bv[2]).\\n{3}\\nq\\n"
 	REQUIRES ltlsynt)
+
+# Two propositions over named qlt endpoints decide alike under every
+# ltl-propositions mode. In r2, m2 and r2e the environment must keep i1
+# between {b} and {0} infinitely often and i2 between {1} and {b} always,
+# which asks b < 0 and b > 1: no b meets both, so the system wins whatever
+# it does. The negation of v1 asks the same of o1 and o2, so no trace
+# violates v1. The propositions share only {b}. A check of one comparison
+# over {b} alone stays undecided and is shown as a warning; the verdict
+# must not be UNKNOWN.
+set(_named_assumption "(always sometimes (i1[t]:qlt > {b}:qlt && i1[t]:qlt < {0}:qlt) && always (i2[t]:qlt < {b}:qlt && i2[t]:qlt > {1}:qlt)) -> always (o1[t]:qlt < {0}:qlt && o1[t]:qlt > {1}:qlt)")
+set(_named_r2 "realizable ${_named_assumption}")
+set(_named_m2 "realizable ${_named_assumption} && always (o3[t]:sbf = i3[t]:sbf)")
+set(_named_r2e "realizable ${_named_assumption} && always (o3[t]:qlt < {(b, 5)}:qlt)")
+set(_named_v1 "valid sometimes always (o1[t]:qlt <= {b}:qlt || o1[t]:qlt >= {0}:qlt) || sometimes (o2[t]:qlt >= {b}:qlt || o2[t]:qlt <= {1}:qlt)")
+set(_named_unknown "UNKNOWN:[^\n]*(realizability|validity)[^\n]*could not be decided")
+foreach(_spec r2 m2 r2e v1)
+	foreach(_mode atoms subformulas hybrid)
+		add_repl_test(ltl_decisions-qlt_named_endpoint_${_spec}_${_mode}
+			"${_named_${_spec}}" "%1: T"
+			FLAGS --ltl-propositions ${_mode}
+			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_named_unknown}|%1: F"
+			REQUIRES ltlsynt qlt)
+	endforeach()
+endforeach()
