@@ -1,14 +1,14 @@
 #
 # clear command
 #
-# Coverage-driven addition (2026-08-01). The include existed but was commented
-# out. `clear` emits terminal control sequences rather than text, so the
-# assertion is simply that the REPL survives it and goes on to process the next
-# command -- which is what the eval_cmd clear arm has to guarantee.
+# `clear` emits terminal control sequences rather than text, and on a pipe it
+# emits nothing, so the case checks that the REPL reads it without an error and
+# goes on to the next command: the regex is the output of `version`, which
+# starts a line, where the welcome banner names the framework mid-line.
 #
 
 include(add_repl_test)
 
 add_multiline_repl_test(clear_cmd
-	"Tau Language Framework"
+	"(^|\n)Tau Language Framework version[^\n]*\nalgebras: "
 	STDIN "clear\\nversion\\nq\\n")

@@ -709,9 +709,33 @@ TEST_SUITE("qlt interval collector") {
 		CHECK( sat("x : qlt > {5}:qlt && ex y : qlt (y > {1}:qlt).")
 			== true );
 	}
-	TEST_CASE("a conjunct on another free variable is the caller's") {
-		CHECK( sat("x : qlt > {5}:qlt && a : qlt < {0}:qlt.") == true );
+	// The answer holds for every value of the other variables (the
+	// contract of omcat_qe in ba_descriptor.h), so a conjunct on another
+	// free variable is decided with the rest: x > 5 && a < 0 holds for
+	// some a only, and has no answer.
+	TEST_CASE("a conjunct on another free variable is decided with the rest") {
+		CHECK_FALSE( sat("x : qlt > {5}:qlt && a : qlt < {0}:qlt.").has_value() );
 		CHECK( sat("x : qlt > {5}:qlt && x : qlt < {3}:qlt && a : qlt < {0}:qlt.")
+			== false );
+	}
+	// A non-empty interval of x proves nothing while a conjunct without x
+	// may be false: here for every value of y.
+	TEST_CASE("a conjunct of another variable that is false for every value") {
+		CHECK( sat("x : qlt > {3}:qlt && all z : qlt (z : qlt < y : qlt).")
+			== false );
+		CHECK( sat("ex x : qlt (x : qlt > {3}:qlt"
+			" && all z : qlt (z : qlt < y : qlt)).") == false );
+	}
+	TEST_CASE("control: a conjunct of another variable that always holds") {
+		CHECK( sat("x : qlt > {3}:qlt && ex z : qlt (z : qlt < y : qlt).")
+			== true );
+	}
+	TEST_CASE("control: an empty interval refutes whatever the other conjunct") {
+		CHECK( sat("x : qlt > {3}:qlt && x : qlt < {2}:qlt"
+			" && y : qlt < {2}:qlt.") == false );
+	}
+	TEST_CASE("control: all over an interval short of Q is F") {
+		CHECK( sat("all x : qlt (x : qlt > {3}:qlt && y : qlt < {2}:qlt).")
 			== false );
 	}
 
@@ -761,7 +785,9 @@ TEST_SUITE("pick witness") {
 
 	TEST_CASE("below the least long long") {
 		auto op = interval(neg_inf, qlt_bound::OPEN, least, qlt_bound::OPEN);
-		CHECK(!qlt_pick_witness<node_t>(op));
+		auto wo = qlt_pick_witness<node_t>(op);
+		REQUIRE(wo);
+		CHECK(inside(op, *wo));
 		auto closed = interval(neg_inf, qlt_bound::OPEN,
 			least, qlt_bound::CLOSED);
 		auto w = qlt_pick_witness<node_t>(closed);
@@ -771,7 +797,9 @@ TEST_SUITE("pick witness") {
 
 	TEST_CASE("above the greatest long long") {
 		auto op = interval(greatest, qlt_bound::OPEN, pos_inf, qlt_bound::OPEN);
-		CHECK(!qlt_pick_witness<node_t>(op));
+		auto wo = qlt_pick_witness<node_t>(op);
+		REQUIRE(wo);
+		CHECK(inside(op, *wo));
 		auto closed = interval(greatest, qlt_bound::CLOSED,
 			pos_inf, qlt_bound::OPEN);
 		auto w = qlt_pick_witness<node_t>(closed);
@@ -783,7 +811,8 @@ TEST_SUITE("pick witness") {
 		// The midpoint's reduced denominator exceeds long long.
 		auto q = interval(qlt_rational(1, 4000000009), qlt_bound::OPEN,
 			qlt_rational(1, 4000000007), qlt_bound::OPEN);
-		if (auto w = qlt_pick_witness<node_t>(q); w)
-			CHECK(inside(q, *w));
+		auto w = qlt_pick_witness<node_t>(q);
+		REQUIRE(w);
+		CHECK(inside(q, *w));
 	}
 }

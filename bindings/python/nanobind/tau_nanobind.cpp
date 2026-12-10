@@ -25,6 +25,7 @@
 #include "tau_pack.h"
 #include "preferences.h"
 #include "cli_options.h"
+#include "env_names.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -181,6 +182,10 @@ NB_MODULE(tau, m) {
 		auto init = idni::tau_lang::tau_init<node_t>();
 		if (init.has_value())
 			init.merge(idni::options().load_env("TAU_"));
+		// a misspelled TAU_ variable is read by nothing: init_report
+		// names it beside the variable meant, as the CLI warns at start
+		if (init.has_value()) init.merge(idni::tau_lang::
+			misspelled_option_variables(idni::options(), "TAU_"));
 		init_report = make_py_report(init.report());
 		init_failed = !init.has_value();
 	}
@@ -224,8 +229,8 @@ NB_MODULE(tau, m) {
 			raise_if_init_failed();
 			return to_py_result(set_severity_text(level));
 		}, "level"_a,
-		"The lowest level of the engine's own output: trace, debug, info "
-		"or error, the CLI's --severity. error silences the info lines "
+		"The lowest level of the engine's own output: trace, debug, info, "
+		"warning or error, the CLI's --severity. error silences the info lines "
 		"a run prints. Returns a result carrying the word; no value, and "
 		"the reason in the report, for any other word.");
 
@@ -312,9 +317,9 @@ NB_MODULE(tau, m) {
 			"(--max-cover-products); default "
 			"TAU_MAX_COVER_PRODUCTS or 256, 0 = unlimited." },
 		{ "set_max_constant_size", &tau_api::set_max_constant_size,
-			"No effect: the values the solver builds are not bounded "
-			"in size (--max-constant-size); kept so that callers "
-			"setting it still run." },
+			"Largest region of fresh values, in tree nodes, a run "
+			"keeps across steps (--max-constant-size); default 2000, "
+			"0 = unlimited." },
 		{ "set_ltl_qe_max_vars", &tau_api::set_ltl_qe_max_vars,
 			"Free-variable cap of the omcat QE fast path "
 			"(--ltl-qe-max-vars); above 2 is not sound, 0 turns it "
@@ -450,9 +455,6 @@ NB_MODULE(tau, m) {
 		"The ltlsynt watchdog in seconds in force; 0 = off.");
 	m.def("get_ltl_algorithm", &tau_api::get_ltl_algorithm,
 		"The omcat synthesis algorithm in force: A, B, D or auto.");
-	m.def("get_ltl_parameters", &tau_api::get_ltl_parameters,
-		"The reading of the parameters of a program-set expression in "
-		"force: existential or universal.");
 	m.def("get_ltl_propositions", &tau_api::get_ltl_propositions,
 		"What one proposition of an LTL skeleton stands for: atoms, "
 		"subformulas or hybrid.");
@@ -508,16 +510,6 @@ NB_MODULE(tau, m) {
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
 		"algorithm"_a, "Omcat synthesis algorithm: A, B, D or auto "
 		"(--ltl-alg); the empty string reads as auto.");
-	m.def("set_ltl_parameters",
-		[](const std::string& reading) {
-			raise_if_init_failed();
-			return to_py_result(tau_api::set_ltl_parameters(reading));
-		}, "reading"_a,
-		"How the uninterpreted constants of a program-set expression are "
-		"read (--ltl-parameters): existential, the program chooses each "
-		"value once, or universal, the expression must be nonempty for "
-		"every value, which the program may read. Returns a result; any "
-		"other word is an error that leaves the reading as it was.");
 	m.def("set_ltl_propositions",
 		[](const std::string& mode) {
 			raise_if_init_failed();
@@ -698,8 +690,9 @@ NB_MODULE(tau, m) {
 	};
 
 	// Interpreter bindings.
+	// No constructor: an interpreter comes from get_interpreter. One bound
+	// from another interpreter would move it out and leave that one empty.
 	nb::class_<interpreter_t>(m, "interpreter")
-		.def(nb::init<interpreter_t&&>())
 		.def_ro("time_point", &interpreter_t::time_point)
 		.def_prop_ro("released", [](const interpreter_t& self) {
 			return tau_api::released(self);

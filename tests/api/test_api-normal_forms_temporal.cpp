@@ -161,3 +161,24 @@ TEST_SUITE("normal forms of temporal formulas") {
 		}
 	}
 }
+
+// The string flavour of onf, which the tref and htref suites test only in
+// theirs.
+TEST_SUITE("onf of the string api") {
+
+	TEST_CASE("onf of a formula is equivalent to it") {
+		const std::string f = "x = 0 && (y = 1 || x' = y)";
+		auto nf_r = tau_api::onf(f, "x");
+		REQUIRE_MESSAGE(nf_r.has_value(), nf_r.report());
+		CAPTURE(nf_r.value());
+		auto eq_r = tau_api::valid(p(f) + " <-> " + p(nf_r.value()));
+		REQUIRE(eq_r.has_value());
+		CHECK(eq_r.value());
+	}
+
+	TEST_CASE("onf refuses a term for the formula and a formula for the "
+		"variable") {
+		CHECK_FALSE(tau_api::onf("x | y", "x").has_value());
+		CHECK_FALSE(tau_api::onf("x = 0", "x = 0").has_value());
+	}
+}

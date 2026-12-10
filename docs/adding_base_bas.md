@@ -19,6 +19,12 @@ The BAs of a build are its *pack*, resolved at configure time:
 ./dev preset devel -DTAU_BAS=sbf,tau         # smallest useful pack
 ```
 
+Without `-DTAU_BAS` the pack is every BA under `src/boolean_algebras/`: first
+the ids `TAU_BAS_DEFAULT_ORDER` in `cmake/tau_bas.cmake` names, in that order,
+then any other in id order, less the BAs that do not support the target
+(below). A new in-tree BA thus joins the default pack with no edit outside its
+directory. An out-of-tree BA joins a pack only when `-DTAU_BAS` names it.
+
 `cmake/tau_bas.cmake` globs `src/boolean_algebras/*/ba.cmake`, resolves the
 listed ids, and generates `tau_pack.h` into the build tree:
 
@@ -64,8 +70,8 @@ reason is printed:
 ```
 
 Naming such a BA in an explicit `-DTAU_BAS=` is a fatal error carrying the same
-reason. The manifest stays in place, so a target that supports the BA still
-gets it. `bv` and `hsb` name `wasm32-emscripten` because cvc5 links the host
+reason, and so is a manifest naming a target outside the list. The manifest
+stays in place, so a target that supports the BA still gets it. `bv` and `hsb` name `wasm32-emscripten` because cvc5 links the host
 GMP, so a wasm build is not distributable; `nlang` names `wasm32-emscripten`
 because curl has no wasm port.
 
@@ -237,7 +243,7 @@ need solver or LTL types, which sit beside their single consumer:
 | `output_always_satisfiable_by_system` | that a system can always meet an output constraint by choosing its output | owner |
 | `literal_incomplete(src)` | whether a partly-typed literal is truncated rather than malformed, so the REPL keeps reading | owner, by type tree |
 | `print_constant(os, x)`, `hash_constant(x)` | how to render / hash a constant when your own `operator<<` / `std::hash` are not what Tau should use (bv prints SMT-LIB and hashes by creation id). `hash_constant` must return `std::uint64_t`, the same value on every platform, because `std::hash` returns `size_t`. Another return type fails `ba_descriptor_complete` and a `static_assert` in `node::hashit`. On x86_64 Linux `size_t` is `std::uint64_t`, so there a `size_t` result still passes | the constant's own alternative, at the point of use |
-| `constant_size(x)` | how many tree nodes a constant carries when operations on constants build ever larger ones (the wrapper embeds a whole spec); the tests measure the values the solver builds by it | the constant's own alternative, at the point of use |
+| `constant_size(x)` | how many tree nodes a constant carries when operations on constants build ever larger ones (the wrapper embeds a whole spec); `max_constant_size` bounds the values the solver builds by it | the constant's own alternative, at the point of use |
 | `declared_options()`, `bind_options(repo)` | your `option_set`, which the pack declares in the repository, and the binding of each option to its field, so the command line, the REPL, the API and `TAU_<TYPE>_<NAME>` write the field (see below). Each option is named `<type_name>-<name>`: the pack checks this in `tau_init()` and stops the program on a wrong name. The tau algebra alone uses the prefix `ba` instead | every declarer, in pack order, stopping at the first failure |
 | `set_charvar(bool)` | keep your grammar in step with core's var/charvar mode | every declarer |
 | `set_ba_component_factoring(bool)`, `ba_component_factoring_enabled()` | your own component-factoring switch; today only the wrapper declares one | every declarer / any |
@@ -277,7 +283,9 @@ decision narrows it with, answers null for no candidate instead). When writing
 one, test the capability's concept with
 `if constexpr` inside `pack_visit_all` or `pack_owner_apply`: a `?:` in a fold
 expression instantiates both arms for every BA, and a `requires`-expression
-nested in the fold's lambda crashes gcc 13.
+nested in the fold's lambda crashes gcc 13. The ctest `test_fold_shapes`
+(`tests/lint/check_fold_shapes.cmake`) rejects both, and a lambda expression
+called in a fold pattern, which crashes clang 17 and 19.
 
 ### Options
 
@@ -380,19 +388,32 @@ includes.
 Keep the directory anywhere and register it before the pack resolves:
 
 ```cmake
+set(TAU_BA_TEST_REQUIRES_test_<id>_mixed bv)   # as in a manifest
 tau_register_ba(<id>
     PATH    /abs/path/to/<id>
     HEADER  <id>.h
     TYPE    <value type>
     GRAMMAR parser/<id>.tgf
-    TESTS   tests/test_<id>.cpp)
+    SOURCES <id>.cpp
+    TESTS   tests/test_<id>.cpp tests/test_<id>_mixed.cpp
+    LINK_LIBS <targets…>
+    REQUIRES_PACKAGES <packages…>
+    UNSUPPORTED_TARGETS wasm32-emscripten
+    UNSUPPORTED_REASON_wasm32-emscripten "the reason")
 ```
+
+The keys are those of a manifest, and only `PATH`, `HEADER` and `TYPE` are
+required. `PATH` is on the include path, and `SOURCES`, `GRAMMAR` and `TESTS`
+are relative to it. A suite that needs another algebra says so before the
+call, as a manifest does. An id that another BA has, in-tree or out-of-tree,
+an unknown key and an unknown target are errors.
 
 Pass that file to the configure as `-DTAU_EXTERNAL_BAS=/abs/path/register.cmake`.
 `tests/external_ba/` is a complete working example, built and run in one command
 by `scripts/test-external-ba.sh`, which configures from scratch, builds every
 suite the pack can run, and checks the algebra against the descriptor contract
-before smoke-running the CLI.
+before smoke-running the CLI. The Test Release workflow runs it on Linux
+x86_64.
 
 ## Constants and grammar
 

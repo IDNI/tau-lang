@@ -10,17 +10,17 @@
 // budget is also observed through what it changes: the tree-node budget
 // refuses a call, and the fixpoint-step cap makes a query that needs more
 // steps give up instead of answering. The give-up workload is the one of the
-// REPL test test_repl-limit_effect-max_fixpoint_steps_giveup. The constant
-// size option bounds nothing, as the REPL test
-// test_repl-run_cmd-max_constant_size_does_not_stop_a_run checks: the growing
-// run below goes on under it.
+// REPL test test_repl-limit_effect-max_fixpoint_steps_giveup; the constant size
+// budget's is the one of
+// test_repl-run_cmd-value_past_constant_size_budget.
 //
-// Needs no native binary.
+// Needs no native binary. Without TAU_WASM_JS it loads the tau.js of the
+// package it is copied into (<package>/tests), as `npm test` runs it.
 
 const path = require('path');
 
 const WASM_JS = process.env.TAU_WASM_JS
-	|| path.join(__dirname, '..', '..', '..', 'build', 'emscripten', 'tau.js');
+	|| path.join(__dirname, '..', 'tau.js');
 
 let failed = false;
 let checked = 0;
@@ -140,6 +140,17 @@ function runColors(tau) {
 		'set_colors(true) colors the diagnostic');
 }
 
+// The severity takes the words of the CLI's -S, and refuses any other word
+// instead of reading it as another level.
+function runSeverity(tau) {
+	for (const word of ['trace', 'debug', 'info', 'warning', 'error'])
+		check(tau.set_severity(word) === true, `set_severity('${word}')`);
+	check(tau.set_severity('loud') === false
+		&& tau.get_last_error().includes('loud'),
+		"set_severity('loud') is refused, naming the word");
+	tau.set_severity('info');
+}
+
 function runFixpointSteps(tau) {
 	const spec = 'always o1[t] = o1[t-2]';
 	tau.set_max_fixpoint_steps(1);
@@ -181,9 +192,8 @@ function runMaxConstantSize(tau) {
 	tau.set_max_constant_size(1);
 	const capped = growingRun(tau, 3);
 	tau.set_max_constant_size(2000);
-	check(capped === null,
-		'set_max_constant_size(1) does not stop the growing run: '
-			+ capped);
+	check(capped !== null && capped.includes('constant size budget'),
+		'set_max_constant_size(1) stops the growing run at the budget');
 	check(growingRun(tau, 1) === null,
 		'set_max_constant_size(2000) runs its first step');
 	check(tau.get_max_constant_size() === 2000,
@@ -235,6 +245,7 @@ tauModule().then((tau) => {
 		runEverySetter(tau);
 		runTrefBudget(tau);
 		runColors(tau);
+		runSeverity(tau);
 		runFixpointSteps(tau);
 		runMaxConstantSize(tau);
 		runOptions(tau);

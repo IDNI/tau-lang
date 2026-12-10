@@ -30,6 +30,47 @@ def _read_file(path: Path, max_chars: int = 0) -> str:
         return ""
 
 
+# The worked examples of the system prompt, as (title, code): each a REPL
+# command or a specification that the IDE's tests run through tau.
+PROMPT_EXAMPLES: list[tuple[str, str]] = [
+    ("Mirror input — output always equals input",
+     "i1 := in console.\no1 := out console.\nalways o1[t] = i1[t]."),
+    ("Safety — output is never zero",
+     "i1 := in console.\no1 := out console.\nalways o1[t] != 0."),
+    ("Liveness — output eventually becomes 1",
+     "i1 := in console.\no1 := out console.\nsometimes o1[t] = 1."),
+    ("Initial value and lookback — output keeps its first value",
+     "i1 := in console.\no1 := out console.\n"
+     "o1[0] = 1 && always o1[t] = o1[t-1]."),
+    ("Multi-output with temporal constraint",
+     "i1 := in console.\no1 := out console.\no2 := out console.\n"
+     "G (o1[t]:tau = i1[t]:tau && o2[t]:tau = 0)."),
+    ("Satisfiability check (REPL command)", "sat ex x x = 0."),
+    ("Quantifier elimination", "qelim ex x (x & y = x && x != 0)."),
+    ("LTL with delay/lookback",
+     "i1 := in console.\no1 := out console.\nG (o1[t]:tau = i1[t-1]:tau)."),
+    ("CTL* fragment (requires: fragment ctl_star)",
+     "fragment ctl_star.\nA G (o1[t] = 1)."),
+    ("Substitution", "subst x & y [x / 1]."),
+    ("Normal form conversion", "dnf (x = 0 || y = 0) && z = 0."),
+    ("Type-annotated specification",
+     "i1:bv[8] := in console.\no1:bv[8] := out console.\n"
+     "always o1[t]:bv[8] = i1[t]:bv[8]."),
+    ("Solve for the free variables", "solve x & y = 0 && x != 0."),
+    ("Interval constraint", "sat ex x ({1/4}:qlt <= x <= {3/4}:qlt)."),
+    ("Function definition and use",
+     "f(x, y) := x & y'.\ni1 := in console.\ni2 := in console.\n"
+     "o1 := out console.\nalways o1[t] = f(i1[t], i2[t])."),
+]
+
+
+def _render_examples() -> str:
+    """PROMPT_EXAMPLES as the prompt lists them."""
+    return "\n\n".join(
+        f"Example {n}: {title}\n" + "\n".join("  " + line for line in code.splitlines())
+        for n, (title, code) in enumerate(PROMPT_EXAMPLES, 1))
+
+
 def build_system_prompt() -> str:
     """Assemble a comprehensive system prompt for Tau code generation."""
     grammar = _read_file(REPO_ROOT / "parser" / "tau.tgf")
@@ -74,8 +115,12 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - Bitwise: & (and), | (or), ^ (xor), ' (complement/negation),
      !& (nand), !| (nor), !^ (xnor)
    - Shift: <<, >>
-   - Constants: 1 (top/true), 0 (bottom/false) — optionally typed: 1:bv, 0:sbf
-   - BA constants: {{source}} (e.g., {{a}}, {{0}}, {{x + y}})
+   - Constants: 1 (top/true), 0 (bottom/false) of every type — optionally
+     typed: 1:bv[8], 0:sbf
+   - BA constants: {{source}}:type, the source read in that type (e.g.,
+     {{X}}:sbf, {{1/2}}:qlt, {{5}}:bv[8]); without the annotation a constant
+     takes the type of the typed terms around it, else tau, whose constants
+     are Tau specifications: {{ o1[t] = 0 }}:tau
    - Variables: identifier (e.g., x, y, myvar)
    - I/O variables: name[offset] (e.g., o1[t], i1[t-1])
    - Captures: $name
@@ -87,10 +132,14 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - Interval: bf <= bf <= bf
 
 5. TYPE SYSTEM
-   - Types: bv (bitvector), sbf (symbolic boolean function),
-     qlt (rational interval), qint (integer), nlang (natural language), tau
-   - Type annotations: expr:type or expr:type[subtype]
-   - I/O streams are typed: "o1:bv := out console."
+   - Types: bv[N] (bitvectors of N bits, e.g. bv[8]), sbf (symbolic Boolean
+     functions), qint (rational intervals), qlt (dense linear order over the
+     rationals), hsb (half-open polyhedra), nlang (natural language),
+     tau (Tau specifications)
+   - A term with no type annotation, and no typed term to take one from, is
+     of type tau
+   - Type annotations: expr:type, e.g. x:sbf, o1[t]:bv[8]
+   - I/O streams are typed: "o1:bv[8] := out console."
 
 6. STATEMENT TERMINATOR
    - Every statement/command MUST end with "." (period)
@@ -100,6 +149,7 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - sat <expr>. — check satisfiability
    - valid <expr>. — check validity (tautology)
    - unsat <expr>. — check unsatisfiability
+   - realizable <spec>. / unrealizable <spec>. — check realizability
    - solve [--min|--max] [--type] <wff>. — find satisfying assignment
    - normalize <expr>. — normalize a formula
    - dnf/cnf/nnf/mnf <expr>. — normal form conversions
@@ -110,7 +160,7 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
    - whatis <expr>. — type inspection
    - run <spec>. — execute a specification
    - lgrs <wff>. — least general residual solution
-   - fragment ltl | ctl_star — switch grammar fragment
+   - fragment ltl. / fragment ctl_star. — switch grammar fragment
 
 8. RECURRENCE RELATIONS
    - Define named relations: name(args) := expr.
@@ -128,82 +178,25 @@ LANGUAGE SEMANTICS & RULES (CRITICAL — read every point)
 IDIOMATIC TAU EXAMPLES (study these carefully for style and patterns)
 ═══════════════════════════════════════════════════════════════════════════════
 
-Example 1: Mirror input — output always equals input
-  i1 := in console.
-  o1 := out console.
-  always o1[t] = i1[t].
-
-Example 2: Safety — output is never zero
-  i1 := in console.
-  o1 := out console.
-  always o1[t] != 0.
-
-Example 3: Liveness — output eventually becomes 1
-  i1 := in console.
-  o1 := out console.
-  sometimes o1[t] = 1.
-
-Example 4: Recurrence relation — output follows a pattern
-  i1 := in console.
-  o1 := out console.
-  o1[0] = 1 && o1[t] = o1[t-1].
-
-Example 5: Multi-output with temporal constraint
-  i1 := in console.
-  o1 := out console.
-  o2 := out console.
-  G (o1[t]:tau = i1[t]:tau && o2[t]:tau = 0).
-
-Example 6: Satisfiability check (REPL command)
-  sat ex x x = {{0}}.
-
-Example 7: Boolean formula with quantifier elimination
-  qelim ex x (x = {{0}} && x != {{1}}).
-
-Example 8: LTL with delay/lookback
-  i1 := in console.
-  o1 := out console.
-  G (o1[t]:tau = i1[t-1]:tau).
-
-Example 9: CTL* fragment (requires: fragment ctl_star)
-  fragment ctl_star
-  A G (o1[t] = 1).
-
-Example 10: Substitution
-  subst (x && y) [x / {{1}}].
-
-Example 11: Normal form conversion
-  dnf (x || y) && z.
-
-Example 12: Type-annotated specification
-  i1:bv := in console.
-  o1:bv := out console.
-  always o1[t]:bv = i1[t]:bv.
-
-Example 13: Solve for a variable
-  solve ex x (x & y = {{0}}).
-
-Example 14: Interval constraint
-  ex x ({{0}} <= x <= {{1}}).
-
-Example 15: Heterogeneous function declaration and use
-  func dynamic f : bv, bv -> bv.
-  always o1[t] = f(i1[t], i2[t]).
+{_render_examples()}
 
 ═══════════════════════════════════════════════════════════════════════════════
 COMMON MISTAKES TO AVOID
 ═══════════════════════════════════════════════════════════════════════════════
 
 - ALWAYS end statements with "." — forgetting the period is the #1 error
-- BA constants use curly braces: {{0}}, {{1}}, {{a}} — not bare 0/1 for constants
-  (bare 0/1 are bf_f/bf_t, which is the Boolean bottom/top element)
+- 0 and 1 are the bottom and top of every type: write x = 0, not x = {{0}}
+- A constant in braces needs a type, its own or that of a typed term beside
+  it: {{X}}:sbf or x:sbf = {{X}}; with neither it is read as a Tau
+  specification (type tau)
+- A bitvector type names its width: bv[8], not bv
 - I/O variables need brackets: o1[t], not o1 or o1(t)
 - Use ":=" for definitions, not "="
 - "=" is equality comparison (relational), ":=" is assignment/definition
 - Single-letter temporal ops (G, F, U, R, W, S, T) are case-sensitive
 - "T" alone means True (wff_t), "F" alone means False (wff_f) — don't confuse
   with the temporal operator "F" (which requires an argument: "F wff")
-- Complement uses postfix ': x' means NOT x (bf_neg), not x'
+- Complement is postfix: x' is NOT x (bf_neg)
 - Use "!" for wff negation, "'" for bf complement
 - Type annotations use ":" not "::" — e.g., "x:bv" not "x::bv"
 - "always" and "G" are synonyms, "sometimes" and "F" are synonyms,

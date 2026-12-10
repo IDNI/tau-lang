@@ -76,6 +76,8 @@ function(add_compile_test test_name spec_file)
 	add_test(NAME "${_test}"
 		COMMAND ${CMAKE_COMMAND} ${_args} ${_tau_ARGS} -P "${_tau_CHECKER}")
 	if(_tau_PASS_REGEX)
+		# One pattern: ctest would split it at a `;` (add_repl_test.cmake).
+		string(REPLACE ";" "\\;" _tau_PASS_REGEX "${_tau_PASS_REGEX}")
 		set_tests_properties("${_test}" PROPERTIES
 			PASS_REGULAR_EXPRESSION "${_tau_PASS_REGEX}")
 	endif()
