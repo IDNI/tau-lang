@@ -95,8 +95,12 @@ result<tref> guard_to_aba(
 // decide. A caller that adds a constraint or drops a product on
 // infeasibility reads undecided as feasible (the `_feasible` functions); a
 // caller that accepts an edge on feasibility reads it as infeasible
-// (`aba_existential_proven_feasible`). Either way an UNREALIZABLE verdict
-// may rest on it, so reading undecided sets ltl_verdict_undecided.
+// (`aba_existential_proven_feasible`). An UNREALIZABLE verdict may rest on
+// either reading, so it sets ltl_verdict_undecided. It may not where the
+// infeasible answer would only add a guarantee of the system or merge two
+// propositions of the system: read as feasible, the check leaves the
+// system a move the data may refuse, and a system that loses with that
+// move loses without it. Such a caller passes `marks` false.
 
 // ── Mechanism 1(a) shadow crosscheck (ocLTL runtime-alignment design) ───────
 //
@@ -486,13 +490,13 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	return r.with_value(result);
 }
 
-// The decided answer of a feasibility check, or `undecided` with
-// ltl_verdict_undecided set when the check gave no answer or failed. A
-// failed check is a rejected candidate: the verdict it leaves incomplete
-// is reported as UNKNOWN.
+// The decided answer of a feasibility check, or `undecided` when the check
+// gave no answer or failed, which then sets ltl_verdict_undecided unless
+// @p marks is false. A failed check is a rejected candidate: the verdict
+// it leaves incomplete is reported as UNKNOWN.
 template <NodeType node>
 static result<bool> feasibility_or(tref fm,
-	result<std::optional<bool>>&& checked, bool undecided)
+	result<std::optional<bool>>&& checked, bool undecided, bool marks = true)
 {
 	result<bool> r;
 	if (checked.has_value()) {
@@ -502,15 +506,16 @@ static result<bool> feasibility_or(tref fm,
 		append_rejected_candidate(r, "the feasibility check failed",
 			TAU_TO_STR(fm), std::move(checked).report());
 	}
-	ltl_verdict_undecided = true;
+	if (marks) ltl_verdict_undecided = true;
 	return r.with_value(undecided);
 }
 
-// aba_existential_feasibility, reading undecided as feasible.
+// aba_existential_feasibility, reading undecided as feasible; @p marks as
+// for feasibility_or.
 template <NodeType node>
-static result<bool> aba_existential_feasible(tref fm) {
+static result<bool> aba_existential_feasible(tref fm, bool marks = true) {
 	return feasibility_or<node>(fm,
-		aba_existential_feasibility<node>(fm), true);
+		aba_existential_feasibility<node>(fm), true, marks);
 }
 
 // aba_existential_feasibility, reading undecided as infeasible.
@@ -590,11 +595,12 @@ static result<std::optional<bool>> aba_synthesis_feasibility(tref fm) {
 	return r.with_value(result);
 }
 
-// aba_synthesis_feasibility, reading undecided as feasible.
+// aba_synthesis_feasibility, reading undecided as feasible; @p marks as
+// for feasibility_or.
 template <NodeType node>
-static result<bool> aba_synthesis_feasible(tref fm) {
+static result<bool> aba_synthesis_feasible(tref fm, bool marks = true) {
 	return feasibility_or<node>(fm,
-		aba_synthesis_feasibility<node>(fm), true);
+		aba_synthesis_feasibility<node>(fm), true, marks);
 }
 
 // Unified feasibility dispatch.
@@ -612,17 +618,17 @@ static result<bool> aba_synthesis_feasible(tref fm) {
 //
 // Callers still compute `pure_input` and `has_input` themselves (each has a
 // different fast path: single-atom uses is_pure_input_atom; pair uses both),
-// so this helper takes them as parameters.
+// so this helper takes them as parameters; `marks` as for feasibility_or.
 template <NodeType node>
 static result<bool> aba_feasible_dispatch(tref fm, bool pure_input,
-	bool has_input) {
-	if (pure_input) return aba_existential_feasible<node>(fm);
+	bool has_input, bool marks = true) {
+	if (pure_input) return aba_existential_feasible<node>(fm, marks);
 	size_t ti = find_ba_type<node>(fm);
 	if (pack_type_is_non_aba_omcat<node>(ti) && !has_input)
-		return aba_existential_feasible<node>(fm);
+		return aba_existential_feasible<node>(fm, marks);
 	if (pack_type_output_always_satisfiable<node>(ti) && !has_input)
-		return aba_existential_feasible<node>(fm);
-	return aba_synthesis_feasible<node>(fm);
+		return aba_existential_feasible<node>(fm, marks);
+	return aba_synthesis_feasible<node>(fm, marks);
 }
 
 // ── ABA oracle: check if a strategy guard is ABA-feasible ────────────────────
@@ -1237,7 +1243,8 @@ static result<void> extend_consistency_positive_k_ary_walk(
 				return;
 			}
 			++checks_spent;
-			auto feas_r = aba_synthesis_feasible<node>(prefix_body);
+			auto feas_r = aba_synthesis_feasible<node>(prefix_body,
+				/*marks=*/false);
 			bool feasible = feas_r.has_value() && feas_r.value();
 			r.append(std::move(feas_r).report());
 			if (!feasible) {
@@ -1344,7 +1351,7 @@ static result<void> extend_consistency_positive_k_ary_mus(
 	};
 	auto feasible_checked = [&](tref t) {
 		++checks_spent;
-		auto fr = aba_synthesis_feasible<node>(t);
+		auto fr = aba_synthesis_feasible<node>(t, /*marks=*/false);
 		bool v = fr.has_value() && fr.value();
 		r.append(std::move(fr).report());
 		return v;
@@ -1524,7 +1531,7 @@ static result<void> extend_consistency_positive_k_ary(
 		tref all = tau::_T();
 		for (const auto& a : atoms)
 			all = tau::build_wff_and(all, a.first);
-		auto feas_r = aba_synthesis_feasible<node>(all);
+		auto feas_r = aba_synthesis_feasible<node>(all, /*marks=*/false);
 		bool feasible = feas_r.has_value() && feas_r.value();
 		r.append(std::move(feas_r).report());
 		if (feasible) return r;
@@ -1553,8 +1560,8 @@ static result<void> add_shift_chain_constraints(
 	using tau = tree<node>;
 	result<void> r;
 	int solver_calls = 0, emitted = 0;
-	auto feas = [&](tref f) {
-		auto fr = aba_existential_feasible<node>(f);
+	auto feas = [&](tref f, bool marks) {
+		auto fr = aba_existential_feasible<node>(f, marks);
 		bool v = fr.has_value() && fr.value();
 		r.append(std::move(fr).report());
 		return v;
@@ -1593,11 +1600,19 @@ static result<void> add_shift_chain_constraints(
 				tref lo_aligned = rewriter::replace<node>(lo, align);
 				tref not_lo = tau::build_wff_neg(lo_aligned);
 				tref not_hi = tau::build_wff_neg(hi);
+				// each constraint below forbids exactly the
+				// combinations read infeasible
+				const bool assumption = is_pure_input_atom<node>(lo)
+					&& is_pure_input_atom<node>(hi);
 
-				bool pp = feas(tau::build_wff_and(lo_aligned, hi));
-				bool pn = feas(tau::build_wff_and(lo_aligned, not_hi));
-				bool np = feas(tau::build_wff_and(not_lo, hi));
-				bool nn = feas(tau::build_wff_and(not_lo, not_hi));
+				bool pp = feas(tau::build_wff_and(lo_aligned, hi),
+					assumption);
+				bool pn = feas(tau::build_wff_and(lo_aligned, not_hi),
+					assumption);
+				bool np = feas(tau::build_wff_and(not_lo, hi),
+					assumption);
+				bool nn = feas(tau::build_wff_and(not_lo, not_hi),
+					assumption);
 				solver_calls += 4;
 
 				std::string x_hi = hi_prop;
@@ -1617,7 +1632,7 @@ static result<void> add_shift_chain_constraints(
 				else
 					continue; // e.g. all four satisfiable -- instances stay independent
 
-				if (is_pure_input_atom<node>(lo) && is_pure_input_atom<node>(hi)) {
+				if (assumption) {
 					if (!input_assumptions.empty()) input_assumptions += " && ";
 					input_assumptions += constraint;
 				} else {
@@ -1666,6 +1681,9 @@ static result<tref> merge_complementary_atoms(tref fm) {
 		-> result<bool>
 	{
 		result<bool> r;
+		// x and y read the same streams: two input atoms kept apart
+		// leave the environment a move
+		const bool marks = is_pure_input_atom<node>(x);
 		// The caller matched the indexed streams, so both predicates
 		// can be tested on the same history at their observation step.
 		if (const int_t d = observation_delay<node>(x)) {
@@ -1674,12 +1692,12 @@ static result<tref> merge_complementary_atoms(tref fm) {
 		}
 		if (!skip_first) {
 			TAU_TRY(bool first, aba_existential_feasible<node>(
-				tau::build_wff_and(x, y)));
+				tau::build_wff_and(x, y), marks));
 			if (first) return r.with_value(false);
 		}
 		TAU_TRY(bool second, aba_existential_feasible<node>(
 			tau::build_wff_and(tau::build_wff_neg(x),
-				tau::build_wff_neg(y))));
+				tau::build_wff_neg(y)), marks));
 		return r.with_value(!second);
 	};
 	// the members of a class, each with whether it agrees with the first
@@ -1748,8 +1766,8 @@ static result<void> add_consistency_constraints(
 {
 	using tau = tree<node>;
 	result<void> r;
-	auto feas = [&](tref f) {
-		auto fr = aba_existential_feasible<node>(f);
+	auto feas = [&](tref f, bool marks = true) {
+		auto fr = aba_existential_feasible<node>(f, marks);
 		bool v = fr.has_value() && fr.value();
 		r.append(std::move(fr).report());
 		return v;
@@ -1786,7 +1804,8 @@ static result<void> add_consistency_constraints(
 				if (!feasible) {
 					auto fr = aba_feasible_dispatch<node>(
 						atoms[i].first,
-						/*pure_input=*/false, is_mixed);
+						/*pure_input=*/false, is_mixed,
+						/*marks=*/false);
 					feasible = fr.has_value() && fr.value();
 					r.append(std::move(fr).report());
 				}
@@ -1805,6 +1824,9 @@ static result<void> add_consistency_constraints(
 			// Syntactic fast path (ground_eq_pair_syntactically_infeasible):
 			// two distinct ground equalities over the same stream/shift are
 			// provably infeasible without a solver call.
+			const bool both_pure_input =
+				is_pure_input_atom<node>(atoms[i].first)
+				&& is_pure_input_atom<node>(atoms[j].first);
 			bool infeasible;
 			if (ground_eq_pair_syntactically_infeasible<node>(
 			        atoms[i].first, atoms[j].first)) {
@@ -1818,14 +1840,12 @@ static result<void> add_consistency_constraints(
 				bool has_input = atom_has_any_input<node>(atoms[i].first)
 				              || atom_has_any_input<node>(atoms[j].first);
 				auto fr = aba_feasible_dispatch<node>(conj, pure_input,
-					has_input);
+					has_input, /*marks=*/both_pure_input);
 				bool feasible = fr.has_value() && fr.value();
 				r.append(std::move(fr).report());
 				infeasible = !feasible;
 			}
 			if (infeasible) {
-				bool both_pure_input = is_pure_input_atom<node>(atoms[i].first)
-				                    && is_pure_input_atom<node>(atoms[j].first);
 				std::string c = "G(!(" + atoms[i].second
 				              + " && " + atoms[j].second + "))";
 				if (both_pure_input) {
@@ -1878,7 +1898,7 @@ static result<void> add_consistency_constraints(
 					if (skeleton.find(c) != std::string::npos
 					    || input_assumptions.find(c) != std::string::npos)
 						return;
-					if (feas(combo)) return;
+					if (feas(combo, /*marks=*/in_i)) return;
 					if (in_i) {
 						if (!input_assumptions.empty())
 							input_assumptions += " && ";
@@ -1919,7 +1939,8 @@ static result<void> add_consistency_constraints(
 			if (!propositions_interact<node>(atoms[i].first, atoms[j].first))
 				continue;
 			tref conj = tau::build_wff_and(atoms[i].first, neg_pj);
-			auto feas_r = aba_synthesis_feasible<node>(conj);
+			auto feas_r = aba_synthesis_feasible<node>(conj,
+				/*marks=*/false);
 			bool feasible = feas_r.has_value() && feas_r.value();
 			r.append(std::move(feas_r).report());
 			if (!feasible) {
