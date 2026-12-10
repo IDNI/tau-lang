@@ -1738,6 +1738,10 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   operator's value chosen by the system, and with it chosen by the
   environment. `realizable` answers when the bounds agree and UNKNOWN when
   they differ, so such a formula the system can win may stay UNKNOWN.
+  Over finite traces (`ltl-semantics finite`) a future operator in an
+  operand of `S` or `T` reads only the steps of the trace, as one outside
+  them does: `sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the
+  trace has no step with `o2[t] = 1`.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
@@ -2448,6 +2452,110 @@ wraps, so no post-hoc `min` can recover it. The
 [exact (widened) arithmetic mode](#exact-widened-arithmetic-mode) below lifts
 exactly this restriction, for callers willing to opt in.
 
+### Typed widths: `overflow off`
+
+The directive `overflow off` makes the width of a bitvector term part of
+its type. `overflow on` is the wrap-around arithmetic described above
+(`1 + 3 = 0` in `bv[2]`). For now `overflow on` is the default, so existing
+specifications keep their meaning. The directive is part of the program,
+not an option of the tool:
+
+* in the REPL and in `-e`, it holds from where it stands until the next
+  `overflow` directive, on the same line too; `reset` restores the default;
+* in a specification file, it is a part of its own (`overflow off.`) and
+  holds for the parts after it;
+* in a tau constant, it is the first part inside the braces:
+  `{ overflow off. all x:bv[8] ((bv[9]) x <= x + x) }:tau`. A constant
+  without one is read in the mode where the constant stands.
+
+A formula, a definition or a constant is typed once, when it is read. The
+result carries its widths and no mode, so a definition made under
+`overflow off` keeps its exact arithmetic when it is called under
+`overflow on`, and the other way round. `overflow off` cannot be combined
+with `--bv-widening true`.
+
+**The rule.** Under `overflow off` the width `W` of a term follows from its
+syntax:
+
+| Term                                    | Width                                                   |
+|-----------------------------------------|---------------------------------------------------------|
+| a variable, stream or constant of type `bv[n]` | `n`                                              |
+| an untyped constant                     | the width its position gives; an error when none does   |
+| the untyped literal `0` where nothing gives a width | 0: it is the zero of whatever it meets      |
+| `a + b`                                 | `max(W(a), W(b)) + 1`; `W(a)` when `W(b)` is 0 (`a + 0`) |
+| `a * b`                                 | `W(a) + W(b)`                                           |
+| `a << k`, `k` a written constant        | `W(a) + k`                                              |
+| `a >> k`, `k` a written constant        | `W(a)`                                                  |
+| `a / b`                                 | `W(a)`                                                  |
+| `a % b`                                 | `W(b)`                                                  |
+| `min(a, b)`, `max(a, b)`                | `max(W(a), W(b))`                                       |
+| `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the operands' width, which must be one         |
+| `(bv[n]) a`                             | `n`: narrowing drops the high bits (the only place bits are dropped), widening zero-extends |
+| `(bv) a`                                | `W(a)`                                                  |
+| `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
+| a call `f(a1, ...)`                     | the type of `f`, which each argument must have          |
+
+Each operator is computed at a width at which it cannot wrap, its operands
+zero-extended: `x:bv[8] + y:bv[8]` is a `bv[9]`, and `{200}:bv[8] +
+{100}:bv[8]` is `{300}:bv[9]`. `n` shows the casts this implies.
+
+A function is a Boolean function: one type for its result and all its
+parameters, as under `overflow on`, and a type written on the head,
+`f(x):bv[8] := x'`, types the parameters too. Under `overflow off` a
+function cannot do arithmetic, a present limitation: a definition whose
+head or body holds `+`, `-`, `*`, `/`, `%`, `<<` or `>>` is refused (Boolean
+operators, complement, casts, `min` and `max` are fine). Write a predicate,
+which is a formula and may do arithmetic, `p(a:bv[8], r:bv[16]) := a * a =
+r`, or write the expression in place. A function defined under `overflow
+on` keeps its arithmetic when called under `overflow off`.
+
+These are type errors, each with what to write instead:
+
+* a comparison or an interval whose sides differ in width:
+
+  ```
+  overflow off. sat x:bv[8] + y:bv[8] = z:bv[8]
+
+  the sides of `x:bv[8]+y:bv[8] = z:bv[8]` have widths 9 and 8.
+    Write `(bv[8]) (x:bv[8]+y:bv[8]) = z:bv[8]` to compare modulo 2^8, or `x:bv[8]+y:bv[8] = (bv[9]) z:bv[8]` to compare exactly.
+  ```
+
+* a Boolean operator over different widths, a call argument whose type is
+  not its parameter's;
+* a term whose width nothing determines: `x:bv[8] + {3}`, `0 + 0`,
+  `(0 !& 0) * x` (a complement of `0` is all ones of a width nobody gave);
+* a subtraction: the difference of unsigned values can be negative, and
+  signed integer types do not exist yet;
+* a shift, `<<` or `>>`, by anything but one written number: `x << {2}` is
+  fine, `x << y`, `x << f(y)` and `x << ({1} + {1})` are refused, also
+  under a cast. Under `overflow on` a shift by a variable stays as it was;
+* a width over `--bv-max-width` (default 1024).
+
+**Division and remainder by zero.** `x / 0` and `x % 0` have no value.
+Under `overflow off` an atom that holds a division or a remainder is true
+only where every divisor in it is not zero: `y:bv[8] = 0 && x:bv[8] / y = 0`
+is unsatisfiable, and `y:bv[8] = 0 && !(x:bv[8] / y = 0)` is satisfiable.
+The same holds for an argument of a predicate, and inside the body of a
+predicate, whose atoms are typed as any other. A term on its own (`n 0 /
+x:bv[2]`) that divides by 0, or by a term that holds a variable or a call
+and so can be 0, is an error: it has no formula to be false in. Write it
+inside a formula. Under `overflow on` the machine results stay.
+
+**History.** An entry keeps the meaning it had where it was typed. An
+entry typed under `overflow off` (or made from such an entry, or from a
+command that holds a directive) is used as its typed tree in both modes:
+every operator in it is already computed at a width where it cannot wrap.
+An entry whose `+ - * / % << >>` were typed under `overflow on` can wrap:
+under `overflow off` it is refused, as a whole command argument (`sat %1`)
+and inside a formula (`sat (%1) && ...`), with a message that says to use
+it under `overflow on` or to write the formula again. `min` and `max` mean
+the same in both modes.
+
+**A line of several commands.** A line that holds `overflow on|off` or
+`reset` runs command by command: each command is typed in the mode and
+the state the commands before it left, and the line stops at a command
+that does not parse or type.
+
 ### Exact (widened) arithmetic mode
 
 Everything above is *modular*: intermediate results wrap silently at the
@@ -3142,15 +3250,65 @@ closed. Note that when executing a specification containing uninterpreted consta
 they are currently assigned a default value in a suitable way and the specification
 is then executed with those assignments.
 
-A constant is one value for the whole run, which the program chooses once,
-before the first input. In a specification the game decides (one with a
-liveness part or another full LTL operator, or a disjunction of always
-statements among which the program picks by the inputs), each constant is
-held in a hidden output chosen before step 0 and never written:
+An uninterpreted constant is one symbol for the whole query: inside a
+constant of type tau, at any depth and in the bodies of its definitions, it
+denotes the value it denotes outside. Once that value is fixed, a tau
+constant that reads it is empty or not, so `{ <:c>:sbf != 0 }:tau != 0`
+says `<:c> != 0`, and the formula around the block reads it as that
+condition:
+
+```
+tau> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0
+%1: F
+tau> sat { <:c>:sbf != 0 }:tau = 0
+%2: T
+```
+
+A block that reads no stream, no time point and no temporal operator is 1
+when its formula holds at the value of the constant and 0 otherwise, so a comparison that reads it is the case split on
+that formula: `<:c>:tau = { <:c>:tau = 0 }:tau` is unsatisfiable, since the
+block is 1 at `<:c> = 0` and 0 at every other value.
+
+For a block with streams, the condition is computed for the part without
+streams, and
+for a block whose part with streams is nonempty for every value of the
+constant or for none. A block that reads the constant together with
+streams and is nonempty for some values only (`{ always (i1[t]:sbf & <:c> =
+0) }:tau`, nonempty only for `<:c> = 0`) is not supported yet: a decision
+that needs its condition answers `UNKNOWN`, a run whose specification
+keeps such a block is refused before its first step, and an update whose
+block reads a constant the update brings is declined. Neither is a
+condition given where the part with
+streams reads the constant under a path quantifier `A`/`E` or a semantic
+negation, through a complement or union over inputs, or where the
+constant is of type `qlt` beside a temporal operator over streams: there
+the answer is `UNKNOWN` too. Over finite traces (`ltl-semantics finite`)
+an always part is kept whole, since the program may end the trace before
+it starts.
+
+A formula that reads no stream, no time point and no definition, only
+constants, has one value at every step: `U`, `R`, `S` and `T` of such
+operands are their right operand (`T U (<:c>:qlt = {2}:qlt)` is
+`<:c>:qlt = {2}:qlt`), and `φ W ψ` is `φ || ψ`.
+
+A constant is one value for the whole run, which a run fixes once,
+before the first input. A specification the game decides, one with a
+liveness part or another full LTL operator, keeps each constant as one
+symbol: the game is decided for every value of the constants at once, and
+`realizable` asks whether some value lets the system win.
 `(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf = 1)` is
-unrealizable, since no one value is both 0 and 1, and so is
-`(G o1[t]:sbf = <:c>) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))`,
-whose constant would have to follow the first input.
+unrealizable, since no one value is both 0 and 1. `run` chooses the values
+before the first step, from those the game is won for, prints them
+(`<:c> := ...`) and plays the specification with them.
+The values are chosen with the conditions of the blocks of the
+specification in them: `run` of a specification with
+`{ <:c>:bv[8] != {0}:bv[8] }:tau != 0` gives `<:c>` the least value other
+than 0, `{ 1 }:bv[8]` (over `sbf` the same block leaves no least value,
+and the run is refused). A run reads its inputs and updates at the values
+it has chosen. An input or update whose `{ }` block reads a constant of
+the run is refused, since the block is decided when the input is read,
+before the run's value is put in it; so is an input that reaches a constant
+of the run only through a definition of the session.
 
 ## **Type system**
 
@@ -3188,106 +3346,130 @@ are all valid typed elements.
 
 `qlt` represents the first-order theory of the rationals under `<`: a dense
 linear order without endpoints.  This theory is ω-categorical, decidable, and
-admits quantifier elimination, which is why tau-lang supports it.  Every
-definable set is a finite Boolean combination of open/half-open/closed
-intervals with rational endpoints.
+admits quantifier elimination, which is why tau-lang supports it.  `qlt` is
+not a Boolean algebra: its quantifiers are decided by qlt's own elimination
+(`qlt_omcat_qe`), not by the Boolean-algebra pipeline.
 
-tau-lang treats `qlt` specially: its quantifiers are decided by qlt's own
-elimination (`qlt_omcat_qe`), not by the Boolean-algebra pipeline (the
-comparison hooks `<`, `>`, `≤`, `≥` have their own semantics, and `bf_*`
-Boolean-function rewrites do not apply).
-
-Elements are written as interval expressions inside `{...}:qlt`:
+A `qlt` value is one rational number.  A constant is a rational, for
+example `{1/2}:qlt`, or a name in braces.  A number needs no braces where the
+grammar reads numbers without them (`x:qlt < 1/2`, `x:qlt = 0.5`,
+`x:qlt > 3`; see numbers without braces): it is the same rational:
 
 ```
-{ (0,1) }:qlt          # open interval between 0 and 1
-{ [0.5,2) }:qlt        # half-open interval; 0.5 parses as 1/2
-{ (-inf,0) }:qlt       # everything less than 0
-{ (0,1) | [3,5) }:qlt  # union of two intervals
-{ 0.45 }:qlt           # singleton constant (decimal accepted)
-{ 1/3 }:qlt            # singleton constant (rational form)
+{ 1/3 }:qlt            # the rational 1/3
+{ 0.45 }:qlt           # a decimal: the rational 9/20
+{ 2e-3 }:qlt           # an exponent: the rational 1/500
+{ c }:qlt              # a named point: one rational that is not known
+0, 1                   # in a qlt term, the rationals 0 and 1
 ```
 
-Endpoints are exact rationals.  The special symbols `-inf` and `+inf`
-represent the extended line endpoints.  Parentheses `(`, `)` exclude the
-endpoint; brackets `[`, `]` include it.  Rational (`p/q`), decimal (`0.d…`)
-and exponent (`2e-3`) literal syntaxes are accepted, and a numerator or
-denominator may have any number of digits: `{1/3}`,
-`{0.000000000000000000000000000001}` and `{123456789012345678901234567890}`
-are exact.  An exponent beyond 10000 is a parse error.
+Constants are exact rationals.  Rational (`p/q`), decimal (`0.d…`) and
+exponent (`2e-3`) literals are accepted, and a numerator or denominator may
+have any number of digits: `{1/3}`, `{0.000000000000000000000000000001}` and
+`{123456789012345678901234567890}` are exact.  An exponent beyond 10000 is a
+parse error.  A bare `0` or `1` in a `qlt` term is the rational, the same
+value as `{0}:qlt` and `{1}:qlt`: `x:qlt != 0` says that `x` is not zero.
 
-A `qlt` variable or stream stands for one point of the order, while a
-constant `{...}:qlt` stands for a set of points.  Where a term combines a
-variable `x` with constants, `x` reads as the set holding just its point:
+An interval, a union, `top`, `bot` and the infinities are sets or ends, not
+rationals, and are refused under `:qlt`:
 
-* `c & x != 0` says that `x` lies in `c`, and `c & x = 0` that it does not;
-  `c & x' != 0` says that `c` holds a point other than `x`;
-* `x = c` holds only when `c` is the single point `x`, so
-  `ex x (x = {[0,1]}:qlt)` is `F` and `ex x (x = {1/2}:qlt)` is `T`;
-* `x = 0` and `x = 1` never hold: the typed `0` and `1` are the ends of the
-  order, below and above every point;
-* `x & y' = 0` says that `x` is `y`, and `x & y = 0` that it is not;
-* `<`, `<=`, `>`, `>=` compare points.
+```
+tau> n {[0,1)}:qlt = x:qlt
+A qlt constant holds one rational. Use qint for sets of [a,b) intervals, or compare the point with the endpoints.
+```
 
-A quantifier over a `qlt` variable is decided by cells: the finite endpoints
-of the constants cut the rationals into the endpoints, the open gaps between
-them and the two rays beyond them, and every point of one cell satisfies the
-same atoms.  One point per cell therefore decides `ex` (some cell satisfies
-the body) and `all` (every cell does), exactly.  So
-`ex x ((({3}:qlt & x) != 0) && (({5}:qlt & x) != 0))` is `F` (no point is
-both 3 and 5) and `all x ((({(0,1)}:qlt & x) != 0) -> x < {1}:qlt)` is `T`.
-With one other free variable `y` the result is the set of the points of `y`
-for which the body holds: `ex x (x > y && ({[0,1]}:qlt & x) != 0)` is
-`y{ (-inf, 1) }:qlt != 0`.  An order atom between two variables is
-eliminated by the dense-order rules (`ex x (a < x && x < b)` is `a < b`).
-When none of these applies the binder stays.  A decision by cells evaluates
-at most `--qlt-cells-budget` instances and ranges over at most
-`--qlt-cells-max-params` other free variables or named endpoints; past either
-it is left open (the binder stays, `solve` answers `UNKNOWN`).
+`top`, `bot` and `bottom` name the greatest and the least element of a Boolean
+algebra, and `qlt` is not one: `{top}:qlt`, an interval with one of them as an
+end, and a union with one of them are refused with "A qlt constant holds one
+rational. The type qlt is not a Boolean algebra, so it has no top and no
+bottom. Use qint for sets of rationals, where top is all of them and bot is
+none."
+
+A set of rationals made of half-open intervals `[a,b)` and rays is a value of
+`qint`.  Membership of a `qlt` point in a set is written as comparisons with
+the endpoints: `x` in `[0,1)` is `{0}:qlt <= x && x < {1}:qlt`, and `x` in
+`(0,1) | [3,5)` is `({0}:qlt < x && x < {1}:qlt) || ({3}:qlt <= x && x < {5}:qlt)`.
+No operation combines a `qlt` term with a `qint` term.
+
+What applies to `qlt` terms: `=`, `!=`, `<`, `<=`, `>`, `>=` (and the
+negated `!<` and so on), quantifiers over `qlt` variables, and the formula
+connectives.  `&`, `|`, `'`, `^`, juxtaposition, `fex` and `fall` are type errors:
+
+```
+tau> n x:qlt & y = {0}:qlt
+The type :qlt is not a Boolean algebra: its values are points, and &, |, ', ^, fex and fall do not apply to them. Compare points with =, !=, <, <=, > and >=. (value=xy)
+```
+
+The order is total and has no ends: `all x:qlt (x > {1}:qlt || x <= {1}:qlt)`
+is `T`, `ex x:qlt all y:qlt (y <= x)` is `F`, and
+`all x:qlt ex y:qlt (x < y)` is `T`.
+
+A quantifier over a `qlt` variable is decided by cells: the constants cut
+the rationals into the constants themselves, the open gaps between them and
+the two rays beyond them, and every point of one cell satisfies the same
+atoms.  One point per cell therefore decides `ex` (some cell satisfies the
+body) and `all` (every cell does), exactly.  So
+`ex x:qlt (x = {3}:qlt && x = {5}:qlt)` is `F` and
+`all x:qlt (({0}:qlt < x && x < {1}:qlt) -> x < {1}:qlt)` is `T`.  An order
+atom between two variables is eliminated by the dense-order rules
+(`ex x (a < x && x < b)` is `a < b`).  With one other free variable `y` the
+result is a formula over `y`, the comparisons of `y` with the ends of the
+cells where the body holds: `ex x:qlt (x > y:qlt && x <= {1}:qlt)` is
+`y < { 1 }:qlt`.  When none of these applies the binder stays.  A decision by
+cells evaluates at most `--qlt-cells-budget` instances and ranges over at most
+`--qlt-cells-max-params` other free variables or names; past either it is
+left open (the binder stays, `solve` answers `UNKNOWN`). An `UNKNOWN` over
+more names than that says so and gives the value to try
+(`try --qlt-cells-max-params 3`).
 
 `solve`, `run` and a program of `tau compile` give every `qlt` variable or
-output one rational, never `top`, `bot` or an interval: qlt's own solver
-picks the values, preferring simple ones, and `solve` answers `no solution`
-when no points satisfy the system (`solve {(0, 1)}:qlt x = 0` gives
-`x := { 0 }:qlt`; `solve x:qlt = {[0, 1]}:qlt` has no solution).  A system
-the solver cannot decide (an atom it does not read, a constant with a named
-endpoint, a spent cell budget) answers `UNKNOWN` with the reason, never
-`no solution`.  Values have no size limit: `solve x:qlt >
-{9223372036854775807}:qlt` gives `x := { 9223372036854775808 }:qlt`, and a
-`run` whose strategy keeps halving a gap goes on as long as it is asked to.  Points have
-no least or greatest choice, so `--min` and `--max` give a point as well.
-No point sits at an end of the order, so `x:qlt != 0` and `x:qlt != 1` fold to
-`T`.  A formula that folds to `T` constrains no variable, in any type: `solve`
-prints an empty solution block, and every value is a solution.
+output one rational: qlt's own solver picks the values, preferring simple
+ones, and `solve` answers `no solution` when no points satisfy the system
+(`solve x:qlt <= {0}:qlt || x >= {1}:qlt` gives `x := { 2 }:qlt`;
+`solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  A system the solver
+cannot decide (an atom it does not read, a named constant, a spent cell
+budget) answers `UNKNOWN` with the reason, never `no solution`.  Values have
+no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
+`x := { 9223372036854775808 }:qlt`, and a `run` whose strategy keeps halving
+a gap goes on as long as it is asked to.  With one qlt variable, `--min`
+and `--max` give the least or greatest solution when one exists
+(`solve --min ({7/4}:qlt <= x:qlt)` gives `x := { 7/4 }:qlt`) and say that
+none exists when the solutions have an open bound or none
+(`solve --min (x:qlt < {-2}:qlt)`). With two or three qlt variables the
+order of solutions is lexicographic, the variables taken in the order of
+their first appearance in the formula as written: the first variable least
+(greatest), then the next one with the first fixed, and so on.
+`solve --min ((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))`
+gives `x := { 0 }:qlt` and `y := { 1 }:qlt`; the same formula written with
+`y` first gives `x := { 1 }:qlt` and `y := { 0 }:qlt`. Such an extreme may
+not exist although every variable is bounded: the answer then names the
+variable that has none (`solve --min ({0}:qlt < x:qlt && x <= {1}:qlt &&
+{0}:qlt <= y:qlt && y <= {1}:qlt)`: x has no least value).
+They answer for the variables as written: a qlt variable that nothing
+constrains (`solve --min (x:qlt <= x)`) ranges over all rationals, so no
+extreme exists. With a named point they give the answer that holds wherever
+the name lies (`solve --min (x:qlt < {c}:qlt)` has no minimum,
+`solve --min ({c}:qlt <= x:qlt)` gives `x := { c }:qlt`) and answer `UNKNOWN`
+when it changes with the name (`solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)`).
+A formula that also has variables of another type is answered when it is one
+conjunction, each type with its own extreme
+(`solve --min (x:qlt >= {0}:qlt && b:sbf = 0)` gives `x := { 0 }:qlt` and
+`b := { 0 }:sbf`); with alternatives it is `UNKNOWN`.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` refuses the specification: as unrealizable when the
 game decides it, and with `Tau specification is unsat` when its `always` part
 alone does, as for `always i1[t]:qlt < {1}:qlt`.
 
-A constant may name an endpoint (`{c}:qlt`, `{(c0, c1)}:qlt`): the name is an
-unknown rational.  A comparison or a quantifier over such constants is decided
-only when it has the same truth wherever the names lie among the other
-endpoints, so `{c}:qlt = {c}:qlt` is `T` and `ex x (x = {c}:qlt)` is `T`, while
-`{c}:qlt != {0}:qlt` and `({c}:qlt & {0}:qlt) = 0` stay as they are (c may be
-0).  An interval between names is empty when they are out of order, so
-`{(c, d)}:qlt = 0` stays as it is, while `{[c, c]}:qlt = 0` is `F`.  An
-operation whose result would depend on where a name lies is kept as a
-term instead of being folded into one constant.  A formula made of such
-comparisons alone is decided whole, by the same rule:
+A named constant `{c}:qlt` is one rational whose value is not known, and two
+names may be the same rational.  A comparison or a quantifier over names is
+decided only when it has the same truth wherever the names lie among the
+other constants, so `{c}:qlt = {c}:qlt` is `T` and `ex x:qlt (x = {c}:qlt)`
+is `T`, while `{c}:qlt != {0}:qlt` and `{c}:qlt = {d}:qlt` stay as they are.
+A result that depends on where a name lies is a formula over the names:
+`ex x:qlt (x > y:qlt && x < {c}:qlt)` is `y < { c }:qlt`.  A formula made of
+such comparisons alone is decided whole, by the same rule:
 `{c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt` is `T`, while `{c}:qlt < {d}:qlt`
 stays.
-
-An order atom against a constant reads every point of it: `x < c` holds when
-`x` is below every point of `c` (below `inf c`, or at it when `c` does not
-hold it), `x <= c` when `x` is at most every point, and `x > c`, `x >= c`
-dually against `sup c`; for a constant that is one point this is the usual
-order.  Between two constants every point of the left side is compared with
-every point of the right, so `{[0,1]}:qlt <= {[0,1]}:qlt` is `F`.  Such a
-comparison is not total: `x >= c` is not the negation of `x < c`, and core
-keeps the two apart.  An empty constant is the typed `0`, which stays the
-order's lower end, and a constant covering all of Q is the typed `1`, which
-stays the order's upper end, however its pieces are written: `{[0,1]}:qlt <
-{(-inf,+inf)}:qlt` and `x <= {(-inf, 5) | [3, +inf)}:qlt` are `T`.
 
 #### `qint` — atomless Boolean algebra of rational intervals
 
@@ -4360,6 +4542,10 @@ corresponds to the repo commit.
   the caches, and frees the memory nothing uses any more. Options keep their
   values.
 
+* `overflow on|off`: selects the bitvector arithmetic of what follows, until
+  the next `overflow` directive: `on` wraps at the declared width (the
+  default for now), `off` types widths (see [Typed widths](#typed-widths-overflow-off)).
+
 * `fragment ltl|ctl_star` (also spelled `ctl*`): selects the grammar fragment; `ctl_star` adds the
 `A`, `E` and `-` operators (see [CTL\* fragment](#ctl-fragment-and-semantic-negation)).
 
@@ -4851,7 +5037,13 @@ A pair whose match pattern does not occur in the input is reported with a
 warning instead of silently leaving the input unchanged. An input that cannot
 be type-inferred at all (e.g. bitvector arithmetic without width annotations)
 is matched as parsed, so `s a + b = c [a / d]` substitutes `a` even though
-the expression carries no type information.
+the expression carries no type information. Its result is still typed as a
+whole, as far as the annotations in it determine the types, before anything
+in it is simplified: a conflict is rejected, and so is `&`, `|`, `'` or `^` on
+terms that the result makes `qlt` points
+(`s (a + b = c || x & x = z) [z / w:qlt]`). A result that can then be typed in
+full is simplified and stored like any other; one that cannot is stored as
+built, without simplification.
 Several bracket groups may follow the input: each group is applied to the
 result of the previous one, while the pairs inside a group stay simultaneous.
 So `s a | c [a / b] [b / d]` chains — the `b` introduced by the first group
@@ -4916,7 +5108,13 @@ variables. The available options are:
   variable always gets one point (see the `qlt` section).
 
 * `lgrs <repl_memory|tau>`: computes a least general reproductive
-solution (LGRS) for the given equation.
+solution (LGRS) for the given equation. An equation, or any formula, that
+simplifies to `T` (`lgrs x:sbf = x:sbf`) gets the identity on its free
+variables, `x := x`, and one that simplifies to `F`
+(`lgrs (z:sbf ^ z:sbf) = 1:sbf`) gets `no solution`, as any other
+unsatisfiable equation does. Through a definition the argument is simplified
+before `lgrs` sees its variables, and `T` gives an empty solution block: every
+value is a solution.
 
 * `normalize|n <repl_memory|rr|ref|tau|term>`: normalizes the given expression. See
 the TABA book for details.
@@ -5484,9 +5682,8 @@ This is a short list of known issues that will be fixed in a subsequent release:
   functions over {0,1}) are supported.
 * **Term algebras**: support for term algebras (theory of trees) as a concrete
   domain — decidable ω-categorical theories admitting quantifier elimination.
-* **`qlt` and `qint`**: decide the cases `qlt` leaves open today — constants
-  with named endpoints and order atoms against a constant that is not a
-  single point, which answer `UNKNOWN` — and
+* **`qlt` and `qint`**: decide the cases `qlt` leaves open today — systems
+  over named points, which `solve` answers `UNKNOWN` — and
   extend the reactive-synthesis oracle over `qint`.
 * **Algorithm D with inputs**: Algorithm D solves the `qlt` product game as a
   parity game (Zielonka's algorithm over the priorities of the acceptance

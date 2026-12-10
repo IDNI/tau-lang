@@ -159,7 +159,7 @@ TEST_SUITE("sbf binding") {
 			"v|0", "v|1", "0|v", "1|v", "v|v", "v|w"
 		};
 		vector<string> expecteds = {
-			"v", "1", "v", "1", "v", "v | v' w"
+			"v", "1", "v", "1", "v", "v | w"
 		};
 		for (size_t i = 0; i != SAMPLES_SIZE; ++i) {
 			stringstream ss;
@@ -203,9 +203,8 @@ TEST_SUITE("sbf binding") {
 	TEST_CASE("sbf all syntax") {
 	 	const char* sample = "z' | x b (1'^(a b) | 0+c | a) ^ d "
 					"| d^e&1";
-		string expected = "a b d e' x z | a b d' x z | a' b c d e'"
-			" x z | a' b c d' x z | a' b c' d x z | a' b c' d' e x "
-			"z | b' d x z | b' d' e x z | d x' z | d' e x' z | z'";
+		string expected = "a b e' x | a' c' e | b c e' x | b' e | d e' | "
+			"d' e | e x' | z'";
 		stringstream ss;
 		ss << parse_and_unpack(sample);
 		CHECK(ss.str() == expected);

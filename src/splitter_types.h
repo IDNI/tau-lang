@@ -19,8 +19,8 @@ namespace idni::tau_lang {
  * - `middle` — about half of x (for sbf: keep about half the clauses).
  * - `upper` — a large splitter (for sbf: drop one clause of x); the default.
  * - `bad` — skip the structural attempts and split with a fresh symbol not
- *   occurring in x (for sbf: a new variable; for Tau formulas: a fresh
- *   uninterpreted constant, see tau_bad_splitter()).
+ *   occurring in x (for sbf: a new variable; for Tau formulas: a stream
+ *   x does not read, see tau_bad_splitter()).
  */
 enum class splitter_type {
 	lower, middle, upper, bad

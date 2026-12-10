@@ -1148,3 +1148,154 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(result == spec_tref);
 	}
 }
+
+// ============================================================================
+// IAX-CONST: uninterpreted constants across a revision
+// ============================================================================
+
+// A constant is one value for the whole run, chosen once (README
+// "Uninterpreted constants"): a revision reads it at the value the run chose.
+TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
+
+	// The run kept its part as written, and a revision solved it again with
+	// the update: <:c>, chosen 0, went on as 1.
+	TEST_CASE("[IAX-CONST-01] an update reads a constant at the value the "
+		"run chose")
+	{
+		auto i = make("always o1[t]:sbf = <:c>.");
+		REQUIRE(i.has_value());
+		REQUIRE(i->step().has_value());
+		auto first = i->accumulator_state("o1");
+		REQUIRE(first.has_value());
+		CHECK(first.value() == "0");
+		// the run keeps the value beside the part, which it keeps as
+		// written: with the value in it a part can lose a stream
+		const auto chosen = i->chosen_constants();
+		REQUIRE(chosen.size() == 1);
+		CHECK(tau::get(chosen.begin()->second).to_str() == "0");
+		const std::string before = i->current_spec();
+
+		// o2 would need the constant to be 1
+		tref contradicts = parse_formula(
+			"(always o2[t]:sbf = <:c>) && o2[0]:sbf = 1");
+		REQUIRE(contradicts != nullptr);
+		auto ce = i->can_extend(contradicts);
+		auto up = i->update(contradicts);
+		REQUIRE(ce.has_value());
+		REQUIRE(up.has_value());
+		CHECK_FALSE(ce.value());
+		CHECK_FALSE(up.value());
+		CHECK(report_text(up).find("the run has chosen")
+			!= std::string::npos);
+		CHECK(i->current_spec() == before);
+
+		// an update that agrees with the value is applied
+		tref agrees = parse_formula("always o2[t]:sbf = <:c>");
+		REQUIRE(agrees != nullptr);
+		auto ok = i->update(agrees);
+		REQUIRE(ok.has_value());
+		CHECK(ok.value());
+		REQUIRE(i->step().has_value());
+		auto o1 = i->accumulator_state("o1");
+		auto o2 = i->accumulator_state("o2");
+		REQUIRE(o1.has_value());
+		REQUIRE(o2.has_value());
+		CHECK(o1.value() == "0");
+		CHECK(o2.value() == "0");
+	}
+
+	// a constant an update names first is chosen with that update, and the
+	// next update reads it
+	TEST_CASE("[IAX-CONST-02] a constant chosen at an update is kept") {
+		auto i = make("always o1[t]:sbf = 0.");
+		REQUIRE(i.has_value());
+		REQUIRE(i->step().has_value());
+		tref brings = parse_formula("always o2[t]:sbf = <:c>");
+		REQUIRE(brings != nullptr);
+		auto first = i->update(brings);
+		REQUIRE(first.has_value());
+		CHECK(first.value());
+		REQUIRE(i->step().has_value());
+		auto o2 = i->accumulator_state("o2");
+		REQUIRE(o2.has_value());
+		CHECK(o2.value() == "0");
+
+		tref contradicts = parse_formula(
+			"(always o3[t]:sbf = <:c>) && o3[0]:sbf = 1");
+		REQUIRE(contradicts != nullptr);
+		auto ce = i->can_extend(contradicts);
+		REQUIRE(ce.has_value());
+		CHECK_FALSE(ce.value());
+		// can_extend chose nothing: the constant is still the one of the
+		// first update
+		tref agrees = parse_formula("always o3[t]:sbf = <:c>");
+		REQUIRE(agrees != nullptr);
+		auto second = i->update(agrees);
+		REQUIRE(second.has_value());
+		CHECK(second.value());
+		REQUIRE(i->step().has_value());
+		auto o3 = i->accumulator_state("o3");
+		REQUIRE(o3.has_value());
+		CHECK(o3.value() == "0");
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// A run the data game plays holds the constant in a hidden output; an
+	// update naming the constant was skipped whatever it asked. Its streams
+	// are bitvectors, so a pack without bv leaves it out.
+	TEST_CASE("[IAX-CONST-03] a revision of a game run reads a held constant "
+		"at its value" * doctest::skip(!ltlsynt_available()))
+	{
+		auto i = make("(always o1[t]:bv[1] = <:c>) "
+			"&& (sometimes o1[t]:bv[1] = 0).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->plays_data_game());
+		REQUIRE(i->step().has_value());
+		tref contradicts = parse_formula("(always o2[t]:bv[1] = <:c>) "
+			"&& o2[0]:bv[1] = {1}:bv[1]");
+		REQUIRE(contradicts != nullptr);
+		auto ce = i->can_extend(contradicts);
+		REQUIRE(ce.has_value());
+		CHECK_FALSE(ce.value());
+		tref agrees = parse_formula("always o2[t]:bv[1] = <:c>");
+		REQUIRE(agrees != nullptr);
+		auto up = i->update(agrees);
+		REQUIRE(up.has_value());
+		CHECK(up.value());
+		CHECK(report_text(up).find("the run has chosen")
+			!= std::string::npos);
+		REQUIRE(i->step().has_value());
+		auto o2 = i->accumulator_state("o2");
+		REQUIRE(o2.has_value());
+		CHECK(o2.value() == "0");
+	}
+#endif
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// The string entry: a `{ }` block that reads a constant is the
+	// condition it places on the constant (c != 0 at step 1), and the run
+	// chooses c from it with the rest, as the REPL's `run` does. Folded with
+	// the constant free, the block was gone and the run chose <:c> := 0
+	// against it; the named values alone refused the run. Its stream is a
+	// bitvector and its run is synthesized, so a pack without bv or a build
+	// without ltlsynt (wasm) leaves it out.
+	TEST_CASE("[IAX-CONST-04] the string entry reads a block that reads "
+		"a constant as its condition"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto i = api<node_t>::get_interpreter(std::string(
+			"always (o1[t]:bv[8] = <:c> "
+			"&& ([t = 1] -> { <:c>:bv[8] != {0}:bv[8] }:tau != 0))."));
+		REQUIRE(i.has_value());
+		auto& run = i.value();
+		REQUIRE(run.step().has_value());
+		auto first = run.accumulator_state("o1");
+		REQUIRE(first.has_value());
+		CHECK(first.value() != "0");
+		REQUIRE(run.step().has_value());
+		auto second = run.accumulator_state("o1");
+		REQUIRE(second.has_value());
+		CHECK(second.value() == first.value());
+	}
+#endif
+}
