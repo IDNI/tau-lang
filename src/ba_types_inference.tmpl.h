@@ -509,6 +509,25 @@ std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
 	return bad;
 }
 
+// @p n with each constant that its type reads as a constant symbol, not a
+// value (pack_constant_symbol: a qlt named point `{c}`), replaced by the
+// uninterpreted constant it is (`<:c>` of its type): one constant per name,
+// however it is written, whose value belongs to the model.
+template<NodeType node>
+tref constants_as_symbols(tref n) {
+	using tau = tree<node>;
+	subtree_map<node, tref> symbols;
+	for (tref c : tau::get(n).select_all(is<node, tau::ba_constant>)) {
+		const size_t type = tau::get(c).get_ba_type();
+		if (!type) continue;
+		if (auto name = pack_constant_symbol<node>(type, c))
+			symbols.emplace(c, tau::get(
+				tau::build_bf_uconst("", *name, type)).first());
+	}
+	if (symbols.empty()) return n;
+	return rewriter::replace<node>(n, symbols);
+}
+
 // The refusal of point_type_misuse: a bare 0 or 1 (@p bare), or a Boolean
 // operator, in a term of the point type named @p type_name.
 inline std::string point_type_misuse_message(const std::string& type_name,
@@ -2788,6 +2807,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		return tau::use_hooks = using_hooks,
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
+	new_n = constants_as_symbols<node>(new_n);
 
 	auto n_global_scope = resolver.current_types();
 

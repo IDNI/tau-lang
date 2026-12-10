@@ -315,8 +315,8 @@ inline result<synth_game> call_ltlsynt_game(
 	const std::vector<std::string>& outs,
 	const std::string& algo)
 {
-	// ltlsynt's default construction may name the condition Streett, which
-	// is no parity game.
+	// ltlsynt's default construction may give a condition that is no
+	// parity condition.
 	if (algo.empty()) {
 		result<synth_game> game;
 		for (const auto& a : ltlsynt_game_algorithms()) {

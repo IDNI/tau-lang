@@ -921,6 +921,21 @@ std::optional<std::vector<std::string>> pack_constant_names(size_t ba_type,
 }
 
 /**
+ * @brief The name of the uninterpreted constant that the constant @p c of
+ * @p ba_type stands for, when its type reads it as a constant symbol rather
+ * than a value (a qlt named point `{c}` is `<:c>`); nullopt otherwise.
+ */
+template <typename Node>
+std::optional<std::string> pack_constant_symbol(size_t ba_type, tref c) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::string> {
+			if constexpr (ba_has_constant_symbol<Node, BA>)
+				return ba_descriptor<BA, Node>::constant_symbol(c);
+			return std::nullopt;
+		});
+}
+
+/**
  * @brief A point of the dense-order type @p ba_type above @p lo and below
  * @p hi (nullptr for no bound); nullptr when a bound is not a point or the
  * type is not a dense order.

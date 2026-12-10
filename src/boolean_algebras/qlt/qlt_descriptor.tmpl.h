@@ -250,6 +250,26 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	}
 
 	/**
+	 * @brief The name of the constant symbol the qlt constant @p c is: a
+	 * named point `{c}` is a rational whose value is not known, a constant
+	 * symbol whose value belongs to the model, the same constant as the
+	 * uninterpreted constant `<:c>` of the type (one constant per name).
+	 * @return The name; nullopt for a rational, or a node that is no qlt
+	 * constant.
+	 */
+	static std::optional<std::string> constant_symbol(tref c) {
+		const auto& t = tau::get(c);
+		const auto& x = t.is(tau::bf) && t.has_child() ? t[0] : t;
+		if (!x.is_ba_constant()) return std::nullopt;
+		auto v = x.get_ba_constant();
+		if (!std::holds_alternative<qlt>(v)) return std::nullopt;
+		const qlt& q = std::get<qlt>(v);
+		if (!tau_constant_is_value(q) || !q.pieces[0].lo.val.is_sym())
+			return std::nullopt;
+		return q.pieces[0].lo.val.sym;
+	}
+
+	/**
 	 * @brief The order of two qlt singleton constants. `0` and `1` are the
 	 * order's sentinels below and above every point, not points, so they
 	 * compare as nothing here.
