@@ -2091,13 +2091,21 @@ static result<void> add_consistency_constraints(
 // Each such x[k] gets a hidden output stream h of its type that copies it at
 // step k and keeps it: G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] =
 // h[t-1]). From step k on the comparison reads h[t]; at a step j before k it
-// reads x[t+(k-j)]. On a finite trace the skeleton delays that observation
-// until its last operand arrives. Its clause is still evaluated at j.
-// The name starts with o__ltl_ctr, so execution keeps the stream internal.
-// A past tester cannot read a future proposition. A later fixed step of a
-// bitvector of at most ltl-fixed-step-split-max-bits bits can be split into the
-// values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)), whose
-// x[k] = v the step counter latches.
+// reads x[t+(k-j)], the value k-j steps later. Over infinite traces
+// shift_forward_references delays its clause as it does one written so, so
+// a strategy never commits to an input before the environment gives it; on
+// a finite trace the skeleton delays that observation until its last
+// operand arrives, and its clause is still evaluated at j. The name starts
+// with o__ltl_ctr, so execution keeps the stream internal. A past tester
+// cannot read a future proposition: in a formula with since or trigger
+// (over finite traces, inside one), a comparison reading a later fixed step
+// of a bitvector of at most ltl-fixed-step-split-max-bits bits is split into
+// the values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)),
+// whose x[k] = v the step counter latches. Over infinite traces both
+// readings decide alike: a wider one reads its held copy, and its clause is
+// delayed with each past operator kept to the steps it read
+// (keep_past_ranges). Over finite traces a wider one inside since or
+// trigger is refused.
 // Returns @p fm unchanged when it has no such comparison.
 template <NodeType node>
 static result<tref> hold_fixed_steps_beside_relative(tref fm) {
