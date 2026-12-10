@@ -763,3 +763,65 @@ add_repl_test(run_cmd-rejected_candidates_print_nothing_in_benchmarks
 	"o1\\[0\\] := 4[^0-9].*rejected candidate"
 	FLAGS --preprocessing true NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
+
+# A finite decision: x + c takes every value of bv[4] as x does, so the
+# clause fails for some x whatever c is. (fex x (x + c)) = 0, the join of the
+# same values, is false for every c alike; normalization leaves that form
+# undecided, so no case pins its answer.
+add_repl_test(run_cmd-clause_refuted_over_every_bv_value_is_unsat
+	"run 1 step always (all x (x + o1[t]:bv[4]) = 0)"
+	"Specification part reduces to false\nTau specification is unsat"
+	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided" REQUIRES bv)
+# A run whose only clause stops at the time budget the user set for a
+# bitvector question (bv-solve-timeout) is not refuted: the answer is the
+# give-up.
+add_repl_test(run_cmd-clause_stopped_at_the_bv_time_budget_is_not_unsat
+	"run 1 step always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32])))"
+	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	FLAGS --bv-solve-timeout 3 NO_TRACE
+	FAIL_REGEX "unsat|unrealizable|:= " TIMEOUT 120 REQUIRES bv)
+# A part that refutes the clause (the input may be 1) decides it whatever the
+# order of the parts, which the names of the streams decide: the run is
+# unsat, its refutation right before the verdict. With `o1` and `i1` the part
+# whose implication is undecided comes first: the run printed its give-up,
+# then unsat, and now keeps that give-up, before the refutation, as a warning.
+# With `o1` and `i2` the refuting part comes first (a control), and no other
+# part is checked.
+add_repl_test(run_cmd-refuting_part_after_an_undecided_part_is_unsat
+	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0"
+	"Specification part reduces to false\nTau specification is unsat"
+	NO_TRACE REQUIRES bv sbf)
+add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
+	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0"
+	"reduces to false.*Tau specification is unsat"
+	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv sbf)
+# A refuted clause still makes the run unsat (a control), with no give-up
+# beside it.
+add_repl_test(run_cmd-refuted_clause_is_unsat
+	"run 3 steps o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf = i1[t]:sbf"
+	"Tau specification is unsat" NO_TRACE
+	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf)
+# An undecided disjunct beside a refuted one leaves the spec undecided, in
+# either order: the answer is the give-up at the time budget the user set for
+# a bitvector question. The spec reads no input, so the safety pipeline
+# decides each disjunct alone.
+set(_run_cmd_undecided "(always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32]))))")
+set(_run_cmd_refuted "(always (o3[t]:bv[8] = {0}:bv[8] && o3[t]:bv[8] != o3[t-1]:bv[8]))")
+add_repl_test(run_cmd-undecided_disjunct_before_a_refuted_one_is_not_unsat
+	"run 1 step ${_run_cmd_undecided} || ${_run_cmd_refuted}"
+	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	FLAGS --bv-solve-timeout 3 NO_TRACE
+	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
+add_repl_test(run_cmd-undecided_disjunct_after_a_refuted_one_is_not_unsat
+	"run 1 step ${_run_cmd_refuted} || ${_run_cmd_undecided}"
+	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	FLAGS --bv-solve-timeout 3 NO_TRACE
+	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
+# The system owns the tester of a past operator whose operand reads the
+# future of an input, so it would have to predict the input: a game it loses
+# proves nothing, and `realizable` leaves the spec undecided. Writing 1 at
+# every step keeps the first disjunct. It said "it is unrealizable".
+add_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizable
+	"run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1))))"
+	"Tau specification is not executable: no strategy was synthesised [(]see `realizable`[)]"
+	NO_TRACE FAIL_REGEX "unrealizable|unsat" REQUIRES ltlsynt bv)
