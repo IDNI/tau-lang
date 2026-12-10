@@ -63,6 +63,16 @@ add_data_game_run_test(widened_bv5_class_codes
 	"o1\\[0\\] := 21\n.*o2\\[0\\] := 8\n.*o2\\[2\\] := 8"
 	"unrealizable|no strategy|not executable")
 
+# A shift by a variable amount keeps the width of its atom when the game
+# replaces the input by a value. At one bit i1 << i1 is 0 whatever i1 is, so
+# the input 1 for ever falsifies both disjuncts. Widened again after the
+# replacement, 1 << 1 was 2 at two bits, and the specification realizable.
+add_repl_test(ltl_data_game-widened_variable_shift_keeps_its_width
+	"realizable F(i1[t]:bv[1] << i1[t]:bv[1] != 0 || i1[t]:bv[1] = 0)"
+	"UNREALIZABLE \\(data game\\)\n.*%1: F\n" NO_TRACE
+	FLAGS --bv-widening
+	FAIL_REGEX "\\] REALIZABLE|UNKNOWN|Error|%[0-9]+: T" REQUIRES ltlsynt)
+
 # The bits of a modular type: shifts, min and max are circuits too.
 add_data_game_run_test(bv_shift_min_max
 	"run 2 steps (sometimes ((o1[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && (o2[t]:bv[4] >> {1}:bv[4]) = {1}:bv[4] && min(o3[t]:bv[4], i1[t]:bv[4]) = {0}:bv[4] && max(o4[t]:bv[4], i1[t]:bv[4]) = {15}:bv[4])) && (always o5[t]:bv[4] = o5[t-1]:bv[4]).\\n1\\nq\\n"
