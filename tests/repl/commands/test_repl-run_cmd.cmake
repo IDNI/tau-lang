@@ -585,6 +585,24 @@ add_multiline_repl_test(run_cmd-quit_finishes_run
 	"run:"
 	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nq\\n")
 
+# --- functional quantifiers over bitvector arithmetic -----------------------
+# A functional quantifier over bitvector arithmetic is decided bit by bit
+# (bit i of fex x f is 1 when some value of x makes bit i of f 1), so the
+# fixpoint implication of the run's temporal search is decided. x + o1[t]
+# takes every value as x does: its join has every bit set, and the spec is
+# refuted. x * o1[t] has join 0 exactly when o1[t] = 0, which the run
+# plays. Both implications used to be left undecided: the first run printed
+# a give-up before its unsat, and the second answered unsat although o1 = 0
+# satisfies it.
+add_repl_test(run_cmd-fex_over_arithmetic_refuted
+	"run 1 step always ((fex x (x + o1[t]:bv[4])) = 0)"
+	"Tau specification is unsat"
+	FAIL_REGEX "UNKNOWN|could not be decided|gave up|Error" NO_TRACE REQUIRES bv)
+add_repl_test(run_cmd-fex_over_arithmetic_played
+	"run 2 steps always ((fex x (x * o1[t]:bv[4])) = 0)"
+	"o1\\[0\\] := 0[^0-9].*o1\\[1\\] := 0[^0-9]"
+	FAIL_REGEX "UNKNOWN|could not be decided|gave up|unsat|Error" NO_TRACE REQUIRES bv)
+
 # --- a specification that cannot be run -------------------------------------
 # run_cmd returns early when the argument does not yield a formula or an
 # interpreter; the REPL must stay usable rather than crash or hang.

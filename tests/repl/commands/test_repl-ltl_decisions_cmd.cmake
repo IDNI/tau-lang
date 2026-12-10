@@ -176,17 +176,26 @@ add_repl_test(ltl_decisions-issue131_sbf_term "ltl x:sbf" "Invalid formula" NO_F
 add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl <:x>:bv[1] = <:x>:bv[1]" "[^N]REALIZABLE" REQUIRES ltlsynt)
 
 # An atom normalization cannot decide leaves the verdict UNKNOWN, and the
-# UNKNOWN names the undecided check, not a consistency cap.
-add_repl_test(ltl_decisions_cmd-undecided_fall_names_the_feasibility_check
-	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
+# UNKNOWN names the undecided check, not a consistency cap. The atom places a
+# rational between two named endpoints, whose order normalization leaves
+# undecided.
+add_repl_test(ltl_decisions_cmd-undecided_atom_names_the_feasibility_check
+	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
-	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt bv)
+	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt qlt)
 # An undecided atom beside a capped consistency walk: the UNKNOWN names both
 # causes, and the options of the cap.
-add_repl_test(ltl_decisions_cmd-undecided_fall_and_cap_name_both
-	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F((fall x (o5[t]:bv[8] + x:bv[8])) = i2[t]:bv[8])"
+add_repl_test(ltl_decisions_cmd-undecided_atom_and_cap_name_both
+	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:qlt > {c}:qlt && o5[t]:qlt < {d}:qlt)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer and a consistency cap skipped checks \\(--max-consistency-subsets / --max-cover-products\\); realizability could not be decided"
-	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
+	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt)
+# A functional quantifier over bitvector arithmetic is decided: the meet of
+# o1 + x over x is 0, so the spec asks for i1 = 0 once, which the
+# environment can refuse forever.
+add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
+	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
+	"%1: F"
+	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt bv)
 
 # A fixed step later than the step that reads it is read when the run
 # reaches it: the latch holds it from that step on, so the program has to

@@ -397,6 +397,14 @@ add_repl_test(solver_cmd-bv_through_def_rev
 	"g(y:bv[16]) := y:bv[16]. solve g({ 2 }:bv[16]) = y:bv[16]"
 	"y := \\{ 2 \\}:bv\\[16\\]")
 
+# A functional quantifier over bitvector arithmetic is decided bit by bit:
+# the join of x * o1 over x is 0 exactly when o1 is 0. It used to have no
+# solution.
+add_repl_test(solver_cmd-fex_over_arithmetic
+	"solve (fex x (x * o1:bv[4])) = 0"
+	"o1 := (\\{ 0 \\}|0[^0-9])"
+	FAIL_REGEX "no solution|UNKNOWN|Error" REQUIRES bv)
+
 # solve takes a formula: a term argument is rejected instead of the whole line
 # being stored as a term (`solve x` used to print `%1: solvex`)
 add_repl_test(solver_cmd-term_rejected "solve x" "Invalid formula" NO_FAIL_REGEX)
