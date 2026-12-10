@@ -4326,7 +4326,11 @@ static result<data_game_verdict> solve_data_game_once(
 			if (missing) break;
 			continue;
 		}
-		if ((built = build_data_arena<node>(arena, game.value(), atoms)))
+		// A construction that ltlsynt gave up on (ltlsynt_give_up_line)
+		// gives the game of the next one (synthesize_game), with a warning
+		// that names both: it is kept, as the report of a failed one is.
+		auto read = r.merge_take(std::move(game));
+		if ((built = build_data_arena<node>(arena, *read, atoms)))
 			break;
 		arena = {};
 	}
