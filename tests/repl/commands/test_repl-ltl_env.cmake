@@ -1,5 +1,5 @@
 #
-# LT-27 / SY-RT4: the diagnostic environment paths of the ltlsynt call.
+# The diagnostic environment paths of the ltlsynt call.
 # Each one is observed through the REPL `ltl` command with the variable
 # set for that single invocation.  NOTE: never use `(.*\n)*` to bridge two
 # markers here -- the HOA dump is long enough that ctest's regex engine
@@ -30,7 +30,8 @@ add_repl_test(ltl_env-export_dot
 add_repl_test(ltl_env-export_off_by_default
 	"ltl F (o1[t] = 1)"
 	"REALIZABLE" NO_TRACE
-	FAIL_REGEX "=== STRATEGY" REQUIRES ltlsynt)
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|=== STRATEGY|UNREALIZABLE|UNKNOWN"
+	REQUIRES ltlsynt)
 
 # TAU_LTL_WITNESS=1 on an UNREALIZABLE spec prints the environment's
 # counter-strategy (the negated, role-swapped game is realizable): for
@@ -57,11 +58,11 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 		OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 	set(_no_moore "ltlsynt did not solve the dual game, which runs --semantics=Moore \\(Spot >= 2.16\\)")
 	add_raw_repl_test(ltl_env-witness_old_ltlsynt_says_why
-		"TAU_SPOT_BIN=${_old} PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_LTL_WITNESS=1 ${TAU_RUN} -e \"ltl F (i1[t] = 1)\""
+		"TAU_SPOT_BIN=\"${_old}\" PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_LTL_WITNESS=1 ${TAU_RUN} -e \"ltl F (i1[t] = 1)\""
 		"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\nnone: ${_no_moore}"
 		FAIL_REGEX "HOA: v1" REQUIRES ltlsynt)
 	add_raw_repl_test(ltl_env-explain_old_ltlsynt_says_why
-		"TAU_SPOT_BIN=${_old} PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"explain (G(o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1))\""
+		"TAU_SPOT_BIN=\"${_old}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"explain (G(o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1))\""
 		"unrealizable core:.*no counter-strategy: ${_no_moore}"
 		FAIL_REGEX "(^|\n)environment counter-strategy:" REQUIRES ltlsynt bv)
 
@@ -85,7 +86,7 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 		file(CHMOD "${_dir}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
 			OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 		add_raw_repl_test(ltl_env-witness_${_fake}_dual_says_why
-			"TAU_SPOT_BIN=${_dir} PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_LTL_WITNESS=1 ${TAU_RUN} -e \"set ltl-timeout 2. ltl F (i1[t] = 1)\""
+			"TAU_SPOT_BIN=\"${_dir}\" PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_LTL_WITNESS=1 ${TAU_RUN} -e \"set ltl-timeout 2. ltl F (i1[t] = 1)\""
 			"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\nnone: ${_why}"
 			FAIL_REGEX "HOA: v1" REQUIRES ltlsynt)
 	endforeach()
