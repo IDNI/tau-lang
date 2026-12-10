@@ -106,7 +106,8 @@ add_repl_test(ltl_features-explain
 	"explain (G(o2[t]:bv[1] = 1)) && (G(o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 0)) && (F(o1[t]:bv[1] = 1))"
 	"unrealizable core:.*environment counter-strategy:\n.*p[0-9] := " REQUIRES ltlsynt)
 add_repl_test(ltl_features-explain_realizable
-	"explain G(o1[t]:bv[1] = i1[t]:bv[1])" "realizable" REQUIRES ltlsynt)
+	"explain G(o1[t]:bv[1] = i1[t]:bv[1])" "realizable"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unrealizable|UNKNOWN" REQUIRES ltlsynt)
 # a core the safety pipeline decides has no counter-strategy of ltlsynt
 add_repl_test(ltl_features-explain_without_counter_strategy
 	"explain always o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0"

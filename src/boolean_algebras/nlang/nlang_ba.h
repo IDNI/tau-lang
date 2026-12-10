@@ -73,38 +73,51 @@ template <NodeType node> size_t nlang_type_id();
  */
 inline size_t nlang_http_timeout_sec = 15;
 
+/// The most answers each oracle cache keeps; a full cache is emptied
+/// before the next answer goes in. Bound to `nlang-cache-max`; 0 = no cap.
+inline size_t nlang_cache_max_entries = 65536;
+
 // --- LLM API helpers (implemented in nlang_ba.cpp, linked via libTAU) ---
-// The oracles answer from a process-wide cache first. Without an API key,
-// or when the request fails or the status is not 2xx, they warn once on
-// stderr and give the conservative default without caching it; an empty or
-// unrecognised reply is a cached false.
+// The oracles answer from a process-wide cache first. A question the oracle
+// does not answer (no API key, a failed request, a status that is not 2xx,
+// a reply without an answer) is an UNKNOWN error, never a default, and is
+// not cached. Each statement goes into the prompt as a JSON string, so its
+// text cannot close the quotes around it.
 
 /**
  * @brief Send one chat-completion request to the configured endpoint.
  *
  * Blocking; bounded by nlang_http_timeout_sec.
  * @param prompt The user message.
- * @return The reply's content, or nullopt when no API key is set, the
- * request fails or the status is not 2xx (the last two warn once on stderr).
+ * @return The reply's content; an UNKNOWN error that says why when no API
+ * key is set, the request fails, the status is not 2xx or the reply holds
+ * no text.
  */
-std::optional<std::string> llm_query(const std::string& prompt);
+result<std::string> llm_query(const std::string& prompt);
 /// @brief Ask the oracle whether @p description is a contradiction.
-/// @return true for "nothing", false for "everything", else the oracle's yes.
-bool llm_is_empty(const std::string& description);
+/// @return true for "nothing", false for "everything", else the oracle's
+/// yes or no; an UNKNOWN error when it gives neither.
+result<bool> llm_is_empty(const std::string& description);
 /// @brief Ask the oracle whether @p description is a tautology.
-/// @return true for "everything", false for "nothing", else the oracle's yes.
-bool llm_is_universal(const std::string& description);
+/// @return true for "everything", false for "nothing", else the oracle's
+/// yes or no; an UNKNOWN error when it gives neither.
+result<bool> llm_is_universal(const std::string& description);
 /// @brief Ask the oracle whether @p a and @p b are logically equivalent.
 /// @return true for equal strings; false when exactly one is "nothing" or
-/// "everything"; else the oracle's yes (cached for the unordered pair).
-bool llm_equivalent(const std::string& a, const std::string& b);
+/// "everything"; else the oracle's yes or no (cached for the unordered
+/// pair); an UNKNOWN error when it gives neither.
+result<bool> llm_equivalent(const std::string& a, const std::string& b);
 /**
  * @brief Ask the oracle for a statement strictly stronger than @p description.
  * @return "nothing" for "nothing", "it is raining" for "everything", else
- * the oracle's reply trimmed of blanks and dots, or `description + " and
- * specifically so"` when there is no key or no reply.
+ * the oracle's reply trimmed of blanks and dots; an UNKNOWN error when
+ * there is no reply or it is empty.
  */
-std::string llm_stronger_statement(const std::string& description);
+result<std::string> llm_stronger_statement(const std::string& description);
+/// @brief How many requests the oracle has sent to an endpoint so far.
+size_t llm_request_count();
+/// @brief @p s as a JSON string literal, quotes included.
+std::string llm_json_string(const std::string& s);
 /// @brief Number of oracle answers the process-wide cache holds.
 size_t llm_cache_size();
 // llm_decompose declared after nlang_ba struct (return type needs nlang_ba::fptr)
@@ -142,8 +155,11 @@ struct nlang_ba {
 		static fptr mk_top() {
 			auto p = std::make_shared<formula>(); p->k = kind::top; return p;
 		}
-		/// New atom with proposition @p s (taken as is, even "nothing").
+		/// New atom with proposition @p s; "nothing" and "everything" are
+		/// bottom and top, which print the same.
 		static fptr mk_atom(std::string s) {
+			if (s == "nothing") return mk_bot();
+			if (s == "everything") return mk_top();
 			auto p = std::make_shared<formula>();
 			p->k = kind::atom; p->atom_str = std::move(s); return p;
 		}
@@ -175,6 +191,23 @@ struct nlang_ba {
 			case kind::or_:  return "(" + lhs->to_string() + ") or (" + rhs->to_string() + ")";
 			}
 			return "";
+		}
+
+		/// Structural order of two trees: kind, then atom text, then the
+		/// operands; equal exactly when struct_eq is.
+		std::strong_ordering struct_cmp(const formula& o) const {
+			if (auto c = k <=> o.k; c != 0) return c;
+			switch (k) {
+			case kind::bot:
+			case kind::top:  return std::strong_ordering::equal;
+			case kind::atom: return atom_str <=> o.atom_str;
+			case kind::not_: return inner->struct_cmp(*o.inner);
+			case kind::and_:
+			case kind::or_:
+				if (auto c = lhs->struct_cmp(*o.lhs); c != 0) return c;
+				return rhs->struct_cmp(*o.rhs);
+			}
+			return std::strong_ordering::equal;
 		}
 
 		/// Structural (syntactic) equality of two trees.
@@ -272,8 +305,8 @@ struct nlang_ba {
 	/// Semantic equivalence: structural equality first, then llm_equivalent
 	/// on the printed forms (blocking I/O, bounded by nlang_http_timeout_sec).
 	/// Never for container keys or pooling identity.
-	bool semantically_equal(const nlang_ba& o) const {
-		if (fm->struct_eq(*o.fm)) return true;
+	result<bool> semantically_equal(const nlang_ba& o) const {
+		if (fm->struct_eq(*o.fm)) return result<bool>{true};
 		return llm_equivalent(to_string(), o.to_string());
 	}
 
@@ -285,10 +318,14 @@ struct nlang_ba {
 	/// Negation of `*this == b`.
 	bool operator!=(bool b) const { return !(*this == b); }
 
-	/// Order by printed form; a total order, not the algebra's order.
-	bool operator<(const nlang_ba& o) const { return to_string() < o.to_string(); }
-	/// Three-way comparison by printed form.
-	auto operator<=>(const nlang_ba& o) const { return to_string() <=> o.to_string(); }
+	/// The structural order: a total order that agrees with operator==,
+	/// not the algebra's order. The printed form is not injective (an atom
+	/// may print like a compound), so it does not order.
+	bool operator<(const nlang_ba& o) const { return std::is_lt(*this <=> o); }
+	/// Three-way comparison by structure (formula::struct_cmp).
+	std::strong_ordering operator<=>(const nlang_ba& o) const {
+		return fm->struct_cmp(*o.fm);
+	}
 
 	/// The canonical text of the formula (formula::to_string).
 	std::string to_string() const { return fm->to_string(); }
@@ -303,11 +340,11 @@ inline std::ostream& operator<<(std::ostream& os, const nlang_ba& n) {
  * @brief Decompose a natural-language statement into a formula tree with
  * the oracle (llm_query), cached per statement.
  * @param s The statement.
- * @return Bottom for "nothing", top for "everything"; `mk_atom(s)` when no
- * API key is set (not cached) or the reply has no JSON object; a malformed
- * subobject becomes the atom @p s in place.
+ * @return Bottom for "nothing", top for "everything"; `mk_atom(s)` when the
+ * reply has no JSON object; a malformed subobject becomes the atom @p s in
+ * place; an UNKNOWN error when the oracle does not answer.
  */
-nlang_ba::fptr llm_decompose(const std::string& s);
+result<nlang_ba::fptr> llm_decompose(const std::string& s);
 /**
  * @brief The formula tree an LLM decomposition reply spells.
  *
@@ -326,84 +363,105 @@ void llm_clear_cache();
  * @brief Whether @p f is top (@p one) or bottom (not @p one), by structure.
  *
  * A meet is bottom and a join top when a side is, or when one side is the
- * complement of the other; the other operator needs both sides. With
- * @p oracle, an atom and a meet (join for top) that structure leaves open
- * are asked to llm_is_empty / llm_is_universal; without it they answer
- * false.
+ * complement of the other; the other operator needs both sides. An atom,
+ * and a meet (join for top) that structure leaves open, answer false.
  */
-inline bool nlang_is_constant(const nlang_ba::fptr& f, bool one, bool oracle) {
+inline bool nlang_syntactic_is_constant(const nlang_ba::fptr& f, bool one) {
 	using K = nlang_ba::formula::kind;
-	auto ask = [&](const std::string& s) {
-		return oracle && (one ? llm_is_universal(s) : llm_is_empty(s));
-	};
 	switch (f->k) {
 	case K::bot:  return !one;
 	case K::top:  return one;
-	case K::atom: return ask(f->atom_str);
-	case K::not_: return nlang_is_constant(f->inner, !one, oracle);
+	case K::atom: return false;
+	case K::not_: return nlang_syntactic_is_constant(f->inner, !one);
 	case K::and_:
 	case K::or_:
 		if ((f->k == K::and_) == one)
-			return nlang_is_constant(f->lhs, one, oracle)
-				&& nlang_is_constant(f->rhs, one, oracle);
-		if (nlang_is_constant(f->lhs, one, oracle)
-			|| nlang_is_constant(f->rhs, one, oracle)) return true;
-		if (f->lhs->is_complement_of(*f->rhs)) return true;
-		return ask(f->to_string());
+			return nlang_syntactic_is_constant(f->lhs, one)
+				&& nlang_syntactic_is_constant(f->rhs, one);
+		return nlang_syntactic_is_constant(f->lhs, one)
+			|| nlang_syntactic_is_constant(f->rhs, one)
+			|| f->lhs->is_complement_of(*f->rhs);
 	}
 	return false;
 }
 
-/// Whether @p f is bottom: structural where possible, else llm_is_empty on
-/// an atom or on an unresolved conjunction.
-inline bool nlang_struct_is_empty(const nlang_ba::fptr& f) {
-	return nlang_is_constant(f, false, true);
-}
-
-/// Whether @p f is top: structural where possible, else llm_is_universal on
-/// an atom or on an unresolved disjunction.
-inline bool nlang_struct_is_one(const nlang_ba::fptr& f) {
-	return nlang_is_constant(f, true, true);
+/**
+ * @brief Whether @p f is top (@p one) or bottom (not @p one): by structure
+ * where it decides, else by the oracle (llm_is_universal / llm_is_empty)
+ * on the printed formula.
+ * @return The answer; an UNKNOWN error when the oracle gives none.
+ */
+inline result<bool> nlang_is_constant(const nlang_ba::fptr& f, bool one) {
+	using K = nlang_ba::formula::kind;
+	if (nlang_syntactic_is_constant(f, one)) return result<bool>{true};
+	// a side that is the other constant decides without the oracle
+	if (nlang_syntactic_is_constant(f, !one)) return result<bool>{false};
+	if (f->k == K::not_) return nlang_is_constant(f->inner, !one);
+	const std::string s = f->to_string();
+	return one ? llm_is_universal(s) : llm_is_empty(s);
 }
 
 // --- free functions expected by the dispatcher ---
 
-// The dispatcher's is_syntactic_zero/one contract is a cheap check on the
-// normalization hot path, so these probes are oracle-free: atoms and
-// unresolved compounds answer false instead of costing an HTTPS round-trip
-// per uncached atom. Oracle-backed emptiness/universality stays in
-// normalize_nlang below, which folds contradictions/tautologies to bot/top so
-// later syntactic probes see them structurally.
-
-/// Whether @p f is bottom by structure alone (no oracle).
-inline bool nlang_syntactic_is_empty(const nlang_ba::fptr& f) {
-	return nlang_is_constant(f, false, false);
-}
-
-/// Whether @p f is top by structure alone (no oracle).
-inline bool nlang_syntactic_is_one(const nlang_ba::fptr& f) {
-	return nlang_is_constant(f, true, false);
-}
-
-/// Oracle-free zero test of @p x (nlang_syntactic_is_empty).
+/// Whether @p x is bottom by structure alone (no oracle).
 inline bool is_nlang_zero(const nlang_ba& x) {
-	return nlang_syntactic_is_empty(x.fm);
+	return nlang_syntactic_is_constant(x.fm, false);
 }
 
-/// Oracle-free one test of @p x (nlang_syntactic_is_one).
+/// Whether @p x is top by structure alone (no oracle).
 inline bool is_nlang_one(const nlang_ba& x) {
-	return nlang_syntactic_is_one(x.fm);
+	return nlang_syntactic_is_constant(x.fm, true);
 }
 
-/// Normalize: reduce contradictions to bottom, tautologies to top, else @p x.
-/// Structural checks are tried first; the oracle is only asked about atoms
-/// and unresolved compounds (nlang_struct_is_empty / nlang_struct_is_one).
-inline nlang_ba normalize_nlang(const nlang_ba& x) {
-	using K = nlang_ba::formula::kind;
-	if (x.fm->k == K::bot || x.fm->k == K::top) return x;
-	if (nlang_struct_is_empty(x.fm)) return nlang_ba::bottom();
-	if (nlang_struct_is_one(x.fm))   return nlang_ba::top();
-	return x;
+/// @p f with each atom replaced by its decomposition (llm_decompose).
+/// @return The formula; an UNKNOWN error when the oracle gives no answer.
+inline result<nlang_ba::fptr> nlang_decompose_atoms(const nlang_ba::fptr& f) {
+	using F = nlang_ba::formula;
+	using K = F::kind;
+	using R = result<nlang_ba::fptr>;
+	R r;
+	switch (f->k) {
+	case K::bot: case K::top: return r.with_value(f);
+	case K::atom: return llm_decompose(f->atom_str);
+	case K::not_: {
+		auto inner = nlang_decompose_atoms(f->inner);
+		if (inner.has_error()) { r.merge(std::move(inner)); return r; }
+		return r.with_value(F::mk_not(inner.value()));
+	}
+	case K::and_: case K::or_: {
+		auto l = nlang_decompose_atoms(f->lhs);
+		if (l.has_error()) { r.merge(std::move(l)); return r; }
+		auto rr = nlang_decompose_atoms(f->rhs);
+		if (rr.has_error()) { r.merge(std::move(rr)); return r; }
+		return r.with_value(f->k == K::and_
+			? F::mk_and(l.value(), rr.value())
+			: F::mk_or(l.value(), rr.value()));
+	}
+	}
+	return r.with_value(f);
+}
+
+/// Normalize: reduce contradictions to bottom, tautologies to top, else the
+/// formula with its atoms decomposed. Structure decides first, with no
+/// oracle; then the atoms are decomposed and the oracle is asked about the
+/// rest, so a constant leaves the process only when a decision needs it.
+/// @return The normal form; an UNKNOWN error when the oracle gives no answer.
+inline result<nlang_ba> normalize_nlang(const nlang_ba& x) {
+	result<nlang_ba> r;
+	if (nlang_syntactic_is_constant(x.fm, false))
+		return r.with_value(nlang_ba::bottom());
+	if (nlang_syntactic_is_constant(x.fm, true))
+		return r.with_value(nlang_ba::top());
+	auto fm = nlang_decompose_atoms(x.fm);
+	if (fm.has_error()) { r.merge(std::move(fm)); return r; }
+	const nlang_ba y = nlang_ba::from_fm(fm.value());
+	auto empty = nlang_is_constant(y.fm, false);
+	if (empty.has_error()) { r.merge(std::move(empty)); return r; }
+	if (empty.value()) return r.with_value(nlang_ba::bottom());
+	auto full = nlang_is_constant(y.fm, true);
+	if (full.has_error()) { r.merge(std::move(full)); return r; }
+	if (full.value()) return r.with_value(nlang_ba::top());
+	return r.with_value(y);
 }
 
 /// Symbol simplification hook; nlang has none, so @p sym is returned.
@@ -413,13 +471,22 @@ inline tref simplify_nlang_term(tref t) { return t; }
 
 /// Splitter: return a logically stronger statement implying @p x.
 /// Bottom for bottom; the left operand of a disjunction (A <= A|B);
-/// otherwise the atom llm_stronger_statement gives. The splitter type is
-/// ignored.
-inline nlang_ba nlang_splitter(const nlang_ba& x, splitter_type /*st*/) {
+/// otherwise the atom llm_stronger_statement gives, or its UNKNOWN error.
+/// The splitter type is ignored.
+inline result<nlang_ba> nlang_splitter(const nlang_ba& x,
+	splitter_type /*st*/)
+{
 	using K = nlang_ba::formula::kind;
-	if (x.fm->k == K::bot) return nlang_ba::bottom();
-	if (x.fm->k == K::or_) { nlang_ba r; r.fm = x.fm->lhs; return r; }
-	return nlang_ba{llm_stronger_statement(x.to_string())};
+	result<nlang_ba> r;
+	if (x.fm->k == K::bot) return r.with_value(nlang_ba::bottom());
+	if (x.fm->k == K::or_) {
+		nlang_ba lhs;
+		lhs.fm = x.fm->lhs;
+		return r.with_value(std::move(lhs));
+	}
+	auto stronger = llm_stronger_statement(x.to_string());
+	if (stronger.has_error()) { r.merge(std::move(stronger)); return r; }
+	return r.with_value(nlang_ba{stronger.value()});
 }
 
 /// A fixed non-trivial contingent proposition (neither tautology nor contradiction).
@@ -501,15 +568,10 @@ inline std::optional<nlang_ba::fptr> parse_nlang_grammar(const std::string& s) {
  * structural formula in canonical form (see nlang_ba::formula::to_string()).
  * Surrounding braces and quotes are stripped.
  *
- * Parsing order:
- *   1. Grammar: handles canonical structural forms (nothing, everything,
- *      not (...), (...) and (...), (...) or (...), bare atoms).
- *   2. If grammar yields a bare atom, llm_decompose is tried to split it
- *      into a compound formula (handles "A and B" natural language input).
- *   3. llm_decompose on the whole string when the grammar fails (e.g.
- *      unbalanced parens).
- *
- * May query the oracle (blocking I/O).
+ * The grammar reads the canonical structural forms (nothing, everything,
+ * not (...), (...) and (...), (...) or (...)); any other text, unbalanced
+ * parentheses included, is one atom. Parsing asks no oracle: a constant or
+ * an input value leaves the process only when a decision needs it.
  * @tparam BAs The Boolean algebras of the node pack.
  * @param src The constant's source text.
  * @return The constant with the nlang type; a parse error only for an empty
@@ -529,18 +591,8 @@ result<typename node<BAs...>::constant_with_type> parse_nlang(
 	}
 
 	nlang_ba::fptr fm;
-	if (auto gr = parse_nlang_grammar(s); gr) {
-		fm = *gr;
-		// Bare atom from grammar — let DeepSeek try to find compound structure
-		// (handles natural language like "A and B" without explicit parentheses).
-		if (fm->k == nlang_ba::formula::kind::atom) {
-			auto decomposed = llm_decompose(fm->atom_str);
-			if (decomposed->k != nlang_ba::formula::kind::atom)
-				fm = decomposed;
-		}
-	} else {
-		fm = llm_decompose(s);
-	}
+	if (auto gr = parse_nlang_grammar(s); gr) fm = *gr;
+	else fm = nlang_ba::formula::mk_atom(s);
 
 	return r.with_value(typename node<BAs...>::constant_with_type{
 		std::variant<BAs...>{ nlang_ba::from_fm(std::move(fm)) },

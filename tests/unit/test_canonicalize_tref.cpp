@@ -107,4 +107,96 @@ TEST_SUITE("matches_tree_mod_and_or") {
 		tref fm = tau::get("x = 0 || y = 0", parse_wff()).value_or(nullptr);
 		CHECK_FALSE(matches_wff_mod_and_or(fm, "x = 0 || y = 0 || z = 0"));
 	}
+
+	// ── nesting across connectives ──────────────────────────────────────
+	// An operand of the same connective splices in (associativity); one of
+	// the other connective keeps its own place, so the pairs below differ.
+
+	TEST_CASE("negative: a disjunction under a conjunction is no conjunct list") {
+		tref fm = tau::get("x = 0 && (y = 0 || z = 0)", parse_wff()).value_or(nullptr);
+		CHECK_FALSE(matches_wff_mod_and_or(fm, "x = 0 && y = 0 && z = 0"));
+	}
+
+	TEST_CASE("negative: a conjunction under a disjunction is no disjunct list") {
+		tref fm = tau::get("(x = 0 && y = 0) || z = 0", parse_wff()).value_or(nullptr);
+		CHECK_FALSE(matches_wff_mod_and_or(fm, "x = 0 || y = 0 || z = 0"));
+	}
+
+	TEST_CASE("negative: exclusive or does not match its complement") {
+		tref fm = tau::get("(x = 0 && y != 0) || (x != 0 && y = 0)",
+			parse_wff()).value_or(nullptr);
+		CHECK_FALSE(matches_wff_mod_and_or(fm,
+			"(x = 0 && y = 0) || (x != 0 && y != 0)"));
+	}
+
+	TEST_CASE("negative: a bf or under a bf and is no product of three") {
+		tref fm = tau::get("x & (y | z)", parse_bf()).value_or(nullptr);
+		CHECK_FALSE(matches_bf_mod_and_or(fm, "x & y & z"));
+	}
+
+	TEST_CASE("a nested chain of the same connective still matches") {
+		tref fm = tau::get("(x = 0 && y = 0) && z = 0", parse_wff()).value_or(nullptr);
+		CHECK(matches_wff_mod_and_or(fm, "x = 0 && (y = 0 && z = 0)"));
+		tref bf = tau::get("x & (y & z)", parse_bf()).value_or(nullptr);
+		CHECK(matches_bf_mod_and_or(bf, "(x & y) & z"));
+	}
+
+	// ── the identity of a node ──────────────────────────────────────────
+	// A node is compared as the tree identifies it: its type and the
+	// direction of a stream count.
+
+#ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("negative: the same formula over another width does not match") {
+		tref fm = tau::get("x:bv[8] = 0", parse_wff()).value_or(nullptr);
+		CHECK(matches_wff_mod_and_or(fm, "x:bv[8] = 0"));
+		CHECK_FALSE(matches_wff_mod_and_or(fm, "x:bv[16] = 0"));
+	}
+
+	TEST_CASE("negative: the same formula over another algebra does not match") {
+		tref fm = tau::get("x:sbf = 0", parse_wff()).value_or(nullptr);
+		CHECK(matches_wff_mod_and_or(fm, "x:sbf = 0"));
+		CHECK_FALSE(matches_wff_mod_and_or(fm, "x:bv[8] = 0"));
+	}
+#endif
+
+	TEST_CASE("negative: an output does not match the same stream read as an input") {
+		tref out = get_nso_rr("o1[t] = 0.").value().main->get();
+		auto as_input = [](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::io_var)
+				? t.replace_value(t.value.replace_data(1)) : n;
+		};
+		tref in = pre_order<node_t>(out).apply_unique(as_input);
+		REQUIRE(in != out);
+		CHECK_FALSE(matches_tree_mod_and_or(out, in));
+	}
+
+	TEST_CASE("a stream parsed bare matches the resolved stream it names") {
+		// a bare parse leaves the direction unset; the name gives it
+		tref fm = get_nso_rr("o1[t] = 0.").value().main->get();
+		const std::string printed = tau::get(fm).to_str();
+		CHECK(matches_wff_mod_and_or(fm, printed.c_str()));
+	}
+
+	// ── what a failed comparison prints ─────────────────────────────────
+	// doctest prints the result of a comparison when its check fails: the
+	// actual formula, the expected one and both keys.
+
+	TEST_CASE("a mismatch prints the actual formula and the expected one") {
+		tref fm = tau::get("x = 0 || y = 0", parse_wff()).value_or(nullptr);
+		auto m = matches_wff_mod_and_or(fm, "x = 0 || z = 0");
+		CHECK_FALSE(m);
+		std::ostringstream os;
+		os << m;
+		const std::string text = os.str();
+		CAPTURE(text);
+		const size_t actual = text.find("actual:");
+		const size_t expected = text.find("expected:");
+		REQUIRE(actual != std::string::npos);
+		REQUIRE(expected != std::string::npos);
+		CHECK(text.find("y = 0", actual) < expected);
+		CHECK(text.find("z = 0", expected) != std::string::npos);
+		CHECK(text.find("key of the actual:") != std::string::npos);
+		CHECK(text.find("key of the expected:") != std::string::npos);
+	}
 }

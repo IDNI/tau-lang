@@ -64,6 +64,24 @@ TEST_SUITE("interpreter") {
 		CHECK(!maybe_i.has_value());
 	}
 
+	// The public run() builds its interpreter itself; it refuses a free
+	// variable as get_interpreter does.
+	TEST_CASE("run(tref) refuses a free variable") {
+		io_context<node_t> ctx;
+		ctx.add_output("o1", tau_type_id<node_t>(),
+			std::make_shared<vector_output_stream>());
+		auto nso = get_nso_rr<node_t>(ctx,
+			tree<node_t>::get("o1[t] = x.").value_or(nullptr));
+		REQUIRE(nso.has_value());
+		tref fm = nso.value().main->get();
+		REQUIRE(fm != nullptr);
+		auto ran = run<node_t>(fm, ctx, 1);
+		CHECK(!ran.has_value());
+		std::ostringstream os;
+		ran.print(os);
+		CHECK(os.str().find("x is a free variable") != std::string::npos);
+	}
+
 	TEST_CASE("get_interpreter(tref) rejects an unsatisfiable formula") {
 		auto fm_r = tau_api::get_formula(
 			"o[t]:tau = i[t]:tau && o[t]:tau != i[t]:tau");
