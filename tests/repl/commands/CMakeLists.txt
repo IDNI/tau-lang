@@ -98,6 +98,7 @@ include(test_repl-run_cmd.cmake)
 include(test_repl-run_cmd-crash_regression.cmake)
 include(test_repl-load_growth.cmake)
 include(test_repl-output_prefer.cmake)
+include(test_repl-skolem_run.cmake)
 
 # substitution and instantiation commands
 include(test_repl-instantiation_cmd.cmake)
