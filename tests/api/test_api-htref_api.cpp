@@ -570,7 +570,7 @@ TEST_SUITE("Tau API - htref - decisions") {
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "realizable and unrealizable") {
-		for (const char* src : { "T", "F", "x = 0" }) {
+		for (const char* src : { "T", "F", "<:x> = 0" }) {
 			CAPTURE(src);
 			auto fm = tau_api::geth_formula(src);
 			REQUIRE(fm.has_value());

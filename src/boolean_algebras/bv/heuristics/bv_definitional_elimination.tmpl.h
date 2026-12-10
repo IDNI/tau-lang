@@ -492,6 +492,20 @@ tref bv_definitional_block_elimination(tref root, subtree_set<node>* settled) {
 					&& term_vars.contains(tau::get(n).child(0)); })) { captured = true; break; }
 		}
 		if (captured) { decline("a witness would be captured by a binder in the scope"); continue; }
+		// A witness reading a stream at the current step (`o1[t]`) is
+		// captured as well when x occurs under a temporal operator of the
+		// scope: the operator binds the time anew, and there `t` names
+		// another step. So is one reading any stream (`i1[1]`) when x
+		// occurs under `A` or `E`, which read it on other paths, and any
+		// witness when x occurs under `-`, whose operand is its own game.
+		if (std::ranges::any_of(d.defs, [&](const dclause& dc) {
+			return moves_witness_out_of_context<node>(bx.var,
+				dc.c, d.scope); }))
+		{
+			decline("a witness would be read at another step, on another "
+				"path or in another game");
+			continue;
+		}
 		// rest: the conjuncts of the scope free of x; psi: the readers
 		std::vector<tref> cs; conjuncts(d.scope, cs);
 		std::vector<tref> rest;

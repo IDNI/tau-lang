@@ -23,11 +23,18 @@ namespace idni::tau_lang {
  * @brief True when the definition heads @p a and @p b are one head up to the
  * names of their parameters: equal node for node, with a one-to-one renaming
  * between their variables, so `f(x)` matches `f(y)` and not `f(x, x)` `f(x, y)`.
+ * An uninterpreted constant is a symbol of the signature, never renamed:
+ * `p(<:c>')` and `p(<:d>')` are two heads, as a head matches a call by
+ * the constant's name.
  */
 template <NodeType node>
 bool same_definition_head(tref a, tref b) {
 	using tau = tree<node>;
 	std::map<tref, tref> forward, backward;
+	// a constant is compared by its name, never renamed
+	auto is_uconst = [](const tau& t) {
+		return t.is(tau::variable) && t.child_is(tau::uconst_name);
+	};
 	std::function<bool(tref, tref)> same = [&](tref x, tref y) {
 		const auto& nx = tau::get(x);
 		const auto& ny = tau::get(y);
@@ -35,6 +42,12 @@ bool same_definition_head(tref a, tref b) {
 			// a variable's name is below it, so only its type can differ here
 			if (!(nx.is(tau::variable) && ny.is(tau::variable))) return false;
 		}
+		// only the names of two constants are compared: a constant
+		// written with its type (`<:c>:tau`) keeps the type as a child
+		if (is_uconst(nx) || is_uconst(ny))
+			return is_uconst(nx) && is_uconst(ny)
+				&& tau::get(nx.first()).value
+					== tau::get(ny.first()).value;
 		if ((nx.is(tau::variable) || nx.is(tau::capture))
 			&& !is_io_var<node>(x) && !is_io_var<node>(y))
 		{
