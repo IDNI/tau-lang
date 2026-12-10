@@ -58,10 +58,18 @@ struct skolem_step_provider : solve_step_provider<node> {
 		std::vector<htref> params;
 	};
 
+	enum class outcome { solved, none, fallback };
+
 	// spec part tree -> its compiled form; the htref keys keep them alive
 	subtree_map<node, std::shared_ptr<compiled>> cache;
 	std::vector<htref> pinned;
 	size_t by_terms = 0, by_solver = 0, compiles = 0, eligible_parts = 0;
+	// why a step went to the solver (TAU_SKOLEM_STATS)
+	enum reason : size_t { warm_up, not_compiled, value_missing,
+		not_ground, general_branch, reasons };
+	size_t why_solver[reasons] = {};
+	reason last_reason = warm_up;
+	outcome fall(reason w) { last_reason = w; return outcome::fallback; }
 	size_t verified = 0, verify_failed = 0;
 	// TAU_SKOLEM_VERIFY: check every step the terms decide against the step
 	// formula (substitute and normalize, as the solver path would)
@@ -74,6 +82,13 @@ struct skolem_step_provider : solve_step_provider<node> {
 				"verified %zu, verification failed %zu\n",
 				by_terms, by_solver, compiles, eligible_parts,
 				verified, verify_failed);
+		if (std::getenv("TAU_SKOLEM_STATS"))
+			std::fprintf(stderr, "skolem-run: solver steps: %zu "
+				"warm-up, %zu part not compiled, %zu value not in "
+				"memory, %zu evaluation not ground, %zu general "
+				"inequation branch\n", why_solver[warm_up],
+				why_solver[not_compiled], why_solver[value_missing],
+				why_solver[not_ground], why_solver[general_branch]);
 	}
 
 	// Whether the values `all` satisfy every part of `step_spec` at `t`.
@@ -317,8 +332,6 @@ struct skolem_step_provider : solve_step_provider<node> {
 		return c;
 	}
 
-	enum class outcome { solved, none, fallback };
-
 	// Evaluates the compiled part at step `t` under `mem`.
 	outcome evaluate(const compiled& c, const assignment<node>& mem, int_t t,
 		solution<node>& out)
@@ -326,9 +339,9 @@ struct skolem_step_provider : solve_step_provider<node> {
 		subtree_map<node, tref> vals;
 		for (const auto& ph : c.params) {
 			auto at = update_to_time_point<node>(ph->get(), t);
-			if (!at.has_value()) return outcome::fallback;
+			if (!at.has_value()) return fall(value_missing);
 			auto it = mem.find(at.value());
-			if (it == mem.end()) return outcome::fallback;
+			if (it == mem.end()) return fall(value_missing);
 			vals.emplace(ph->get(), it->second);
 		}
 		auto ground = [&](tref term, const subtree_map<node, tref>& m)
@@ -341,17 +354,17 @@ struct skolem_step_provider : solve_step_provider<node> {
 		for (const auto& br : c.branches) {
 			if (br.cond) {
 				auto e = ground(br.cond->get(), vals);
-				if (!e) return outcome::fallback;
+				if (!e) return fall(not_ground);
 				if (!tau::get(*e).equals_0()) continue; // path unsolvable
 			}
 			subtree_map<node, tref> with = vals;
 			std::vector<std::pair<tref, tref>> got;
 			for (size_t i = 0; i < br.vars.size(); ++i) {
 				auto v = ground(br.terms[i]->get(), vals);
-				if (!v) return outcome::fallback;
+				if (!v) return fall(not_ground);
 				if (br.frees[i]) {
 					auto z = ground(br.frees[i]->get(), vals);
-					if (!z) return outcome::fallback;
+					if (!z) return fall(not_ground);
 					if (tau::get(*z).equals_0()) v = tau::_0(
 						find_ba_type<node>(br.vars[i]->get()));
 				}
@@ -361,16 +374,17 @@ struct skolem_step_provider : solve_step_provider<node> {
 			bool ok = true;
 			for (const auto& g : br.neqs) {
 				auto e = ground(g->get(), with);
-				if (!e) return outcome::fallback;
+				if (!e) return fall(not_ground);
 				if (tau::get(*e).equals_0()) { ok = false; break; }
 			}
 			if (!ok) {
-				if (br.fallback_if_solvable) return outcome::fallback;
+				if (br.fallback_if_solvable)
+					return fall(general_branch);
 				continue;
 			}
 			for (auto& [var, v] : got) {
 				auto at = update_to_time_point<node>(var, t);
-				if (!at.has_value()) return outcome::fallback;
+				if (!at.has_value()) return fall(value_missing);
 				out.emplace(at.value(), v);
 			}
 			return outcome::solved;
@@ -385,11 +399,17 @@ struct skolem_step_provider : solve_step_provider<node> {
 		const trefs& step_spec, const assignment<node>& memory,
 		int_t time_point, int_t formula_time_point)
 	{
-		if (time_point != formula_time_point) return std::nullopt;
+		if (time_point != formula_time_point) {
+			last_reason = warm_up;
+			return std::nullopt;
+		}
 		std::vector<std::shared_ptr<compiled>> parts;
 		for (tref part : step_spec) {
 			auto c = get(part);
-			if (!c->eligible) return std::nullopt;
+			if (!c->eligible) {
+				last_reason = not_compiled;
+				return std::nullopt;
+			}
 			parts.push_back(c);
 		}
 		assignment<node> local_memory = memory;
@@ -449,6 +469,7 @@ struct skolem_step_provider : solve_step_provider<node> {
 		decided.reset();
 		if (!e) {
 			++by_solver;
+			++why_solver[last_reason];
 			return base::produce(step_spec, memory, time_point,
 				formula_time_point);
 		}
