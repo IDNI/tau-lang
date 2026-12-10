@@ -918,11 +918,14 @@ TEST_SUITE("LTL(ABA) open points: validity") {
 
 TEST_SUITE("LTL(ABA) open points: execution") {
 
+	// The safety route refutes the spec of the two counter-route cases
+	// (o32[1] = 1, yet o32[1] = o31[0] = 0), whose temporal part reads
+	// fixed steps: the counter route is tried after it.
 	TEST_CASE("the counter route reports an undecided spec as unknown") {
 		path_stubs stubs({{"ltlsynt", mute_ltlsynt}});
 		io_context<node_t> ctx;
 		auto nso = get_nso_rr<node_t>(ctx, tau::get("always o32[1] = 1 && "
-			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 1.")
+			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 0.")
 			.value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto i = interpreter<node_t>::make_interpreter(
@@ -939,7 +942,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		path_stubs stubs({{"ltlsynt", refuting_ltlsynt}});
 		io_context<node_t> ctx;
 		auto nso = get_nso_rr<node_t>(ctx, tau::get("always o32[1] = 1 && "
-			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 1.")
+			"o32[0] = 0 && o32[t] = o31[t-1] && o31[t-1] = 0.")
 			.value_or(nullptr));
 		REQUIRE(nso.has_value());
 		auto i = interpreter<node_t>::make_interpreter(
