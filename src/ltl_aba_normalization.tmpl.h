@@ -2326,7 +2326,9 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 // A binary step counter guards each hoisted conjunct C (collect_hoist_
 // conjuncts) at its own max position k_max: io_var x[j] in C becomes x[t]
 // (j==k_max) or x[t-(k_max-j)], reparsed as C', guarded by
-// G(minterm(k_max) -> C').
+// G(minterm(k_max) -> C'). C' holds the instances of C at the steps its
+// clause asks, from @p hoist_starts (clause_start_of) on: a time constraint
+// has no effect before its clause starts.
 // A relativized atom identical to an existing one, natural or produced by
 // an earlier conjunct, merges into it: one prop per relativized atom, free
 // outside the steps whose guards name it.
@@ -2347,6 +2349,7 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 template <NodeType node>
 static result<std::string> apply_step_counter_encoding(
     const std::vector<tref>& hoist_conjuncts,
+    const std::vector<int_t>& hoist_starts,
     const trefs& latch_atoms,
     std::vector<std::pair<tref, std::string>>& latched,
     std::vector<std::pair<tref, std::string>>& atoms,
@@ -2572,10 +2575,11 @@ static result<std::string> apply_step_counter_encoding(
 			return "1";
 		}
 	};
-	// C holds at every step (it sits under G, or is a bare clause), and
-	// its positional atoms are fixed, so only its time constraints vary:
-	// each kind is constant past its numeral, so the steps up to the
-	// largest numeral and the one after it cover every step.
+	// C holds at every step its clause asks, from @p start on (it sits
+	// under G, or is a bare clause), and its positional atoms are fixed, so
+	// only its time constraints vary: each kind is constant past its
+	// numeral, so the steps from start up to the largest numeral and the
+	// one after it cover every step.
 	// The guard is asked at step km, where the counter equals km and the
 	// positional atoms are read. Over finite traces the instance of step s
 	// binds exactly the traces that have step s: the guard is appended to
@@ -2586,8 +2590,8 @@ static result<std::string> apply_step_counter_encoding(
 	// whether the trace has step s. Without that, `G([t = 0] || i1[0] = 1)`
 	// asked its step-1 instance of a trace the system ends at step 0. A
 	// value of a step past the end is read as on every trace.
-	auto guard_skel = [&](tref C, int_t km, std::string& before)
-		-> result<std::string>
+	auto guard_skel = [&](tref C, int_t km, int_t start,
+		std::string& before) -> result<std::string>
 	{
 		result<std::string> rr;
 		int_t last = -1;
@@ -2606,13 +2610,16 @@ static result<std::string> apply_step_counter_encoding(
 		// instance is left out (`[t > 1000]` would nest a quadratic number
 		// of X otherwise)
 		std::set<std::string> seen;
-		for (ctn_step = 0; ctn_step <= last + 1; ++ctn_step) {
+		for (ctn_step = std::min(start, last + 1); ctn_step <= last + 1;
+			++ctn_step)
+		{
 			std::string s = build_guard_skel(C);
 			if (ltl_finite_decision) {
 				// an instance that always holds binds nothing
 				if (s == "1" || !seen.insert(s).second) continue;
-				// with no time constraint the one instance is step 0's
-				const int_t at = last < 0 ? 0 : ctn_step;
+				// with no time constraint the one instance is step 0's;
+				// the one past the numerals is first asked at start
+				const int_t at = last < 0 ? 0 : std::max(ctn_step, start);
 				if (at < km) {
 					before += " & G((" + minterm(at) + ") -> ("
 						+ std::string(ltl_alive_prop) + " -> "
@@ -2707,7 +2714,8 @@ static result<std::string> apply_step_counter_encoding(
 		// Guard the whole conjunct (its Boolean shape, atoms substituted
 		// with their resolved props) at k_max.
 		std::string before;
-		TAU_TRY(std::string guarded, guard_skel(C, km, before));
+		TAU_TRY(std::string guarded, guard_skel(C, km, hoist_starts[c],
+			before));
 		extra += " & G((" + minterm(km) + ") -> " + guarded + ")" + before;
 	}
 

@@ -1177,6 +1177,26 @@ static int_t skeleton_clause_start(tref fm) {
 		body_max_lookback<node>(fm));
 }
 
+// The start of the clause of @p fm that holds @p c, the earliest one when
+// several do. The clauses are the operands of the top-level conjunctions,
+// disjunctions and parentheses, as ltl_skeleton_with_testers splits them.
+template <NodeType node>
+static int_t clause_start_of(tref fm, tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis))
+		return clause_start_of<node>(t[0].first(), c);
+	int_t start = -1;
+	if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or))
+		for (size_t i = 0; i < t[0].children_size(); ++i) {
+			tref x = t[0].child(i);
+			if (!contains<node>(x, c)) continue;
+			const int_t k = clause_start_of<node>(x, c);
+			start = start < 0 ? k : std::min(start, k);
+		}
+	return start < 0 ? skeleton_clause_start<node>(fm) : start;
+}
+
 // Skeleton generation with temporal tester collection.
 // When encountering S/T nodes, creates a DFA tester entry and returns
 // the state variable name (or its negation for T) instead of the
