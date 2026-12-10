@@ -15,6 +15,7 @@
 #include <unordered_map>
 
 #include "tau.h"
+#include "cli_options.h"
 
 using namespace idni;
 using namespace idni::tau_lang;
@@ -70,11 +71,17 @@ solver_mode parse_solver_mode(const std::string& mode) {
 	return solver_mode::general;
 }
 
-boost::log::trivial::severity_level parse_severity(const std::string& lvl) {
-	if (lvl == "trace") return boost::log::trivial::trace;
-	if (lvl == "debug") return boost::log::trivial::debug;
-	if (lvl == "error") return boost::log::trivial::error;
-	return boost::log::trivial::info;
+// Sets the severity from one of the words of the CLI's -S. False, with the
+// reason as the last error, for any other word.
+bool js_set_severity(const std::string& word) {
+	g_last_error.clear();
+	auto level = severity_codec{}.from_value(word);
+	if (!level.has_value()) {
+		set_last_error(level);
+		return false;
+	}
+	tau_api::set_severity(level.value());
+	return true;
 }
 
 // The value of the api call @p call made, as @p to_val renders it, or null
@@ -349,10 +356,7 @@ EMSCRIPTEN_BINDINGS(tau) {
 	emscripten::function("set_indenting", &tau_api::set_indenting);
 	emscripten::function("set_highlighting", &tau_api::set_highlighting);
 	emscripten::function("set_colors", &tau_api::set_colors);
-	emscripten::function("set_severity", optional_override(
-		[](const std::string& lvl) {
-			tau_api::set_severity(parse_severity(lvl));
-		}));
+	emscripten::function("set_severity", &js_set_severity);
 
 	for (const count_setter& s : count_setters) {
 		emscripten::function(s.name, s.set);

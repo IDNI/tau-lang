@@ -2,11 +2,15 @@
 
 source "$(dirname "${BASH_SOURCE[0]}")/env"
 
-PRESET_RUN_BIN="tau"
 cd "${REPO_ROOT}"
 
 normalize_args "$@"
 [[ -z $PRESET ]] && PRESET="release"
+
+# -v: cmake --build reads VERBOSE and prints every command of the build.
+if [[ $VERBOSE == 1 ]]; then
+	export VERBOSE
+fi
 
 # The build, heavy and test jobs, from the cores and the memory
 # (cmake/tau-jobs.cmake); a -D on the command line or the environment variable
@@ -30,41 +34,90 @@ fi
 echo "Jobs: build ${build_jobs}, heavy ${heavy_jobs}, test ${test_jobs}"
 export TAU_BUILD_JOBS="${build_jobs}"
 
-# resolve_jobs drops -DTAU_BUILD_JOBS from the configure arguments and exports it
-# instead, so the cache keeps its empty default and every later reconfigure
-# re-resolves the count. The typed spelling survives that drop and is cached.
-# A test preset's `run` is taken out here: the tests run below with the test
-# jobs, where devrc would run them with the build jobs.
-run_tests=0
-if [[ $RUN == run ]] && { [[ $PRESET == *test* ]] || [[ $PRESET == *-all ]] \
-		|| [[ $PRESET == *-all-* ]] || [[ $PRESET == all ]]; }; then
-	run_tests=1
+# What `run` runs comes from CMakePresets.json: the tests, with the test jobs,
+# when a test preset of this name exists, else the tau of the preset's build
+# folder. A package preset runs cpack (preset_entry), and `run` adds nothing.
+preset_info="$(tau_preset_info "${PRESET}")"
+run_mode=""
+if [[ $RUN == run && $PRESET != *package* ]]; then
+	if [[ $(tau_preset_value "$preset_info" test_preset) == 1 ]]; then
+		run_mode=tests
+	else
+		run_mode=program
+	fi
 fi
+
+# An arm64 cross preset builds the binding for its target, so it takes the
+# target venv ./dev dep-python-venv -DTAU_PYTHON_ARCH=aarch64 makes; without
+# one TAU_PYTHON stays empty, and cmake/toolchains/aarch64-linux-gnu.cmake
+# takes the interpreter of the multiarch layout.
+if [[ -z ${TAU_PYTHON:-} \
+		&& $(tau_preset_value "$preset_info" toolchain) == aarch64-linux-gnu.cmake ]]; then
+	case "$(uname -m)" in
+		aarch64|arm64) ;;
+		*)
+			dep_python() {
+				local version python
+				version="$(tau_python_version)"
+				python="${TAU_SHARED_PREFIX:-${HOME}/.tau}/py${version%%.*}${version#*.}-aarch64/bin/python3"
+				if [ -x "$python" ]; then
+					printf '%s' "$python"
+				fi
+			}
+			;;
+	esac
+fi
+
+# The build jobs printed above are the ones devrc and the configure take.
+# resolve_jobs drops -DTAU_BUILD_JOBS from the configure arguments and exports
+# it instead; a positive count also reaches the configure cache in the typed
+# spelling, which survives that drop. Any other -DTAU_BUILD_JOBS, 0 among them,
+# asked for the computed count, so it is left out, and the typed spelling
+# empties a cached count, so the configure reads the exported one.
+# `run` is taken out here and handled below.
+jobs_cached="-DTAU_BUILD_JOBS:STRING="
 preset_args=()
 after_dashes=0
 for arg in "$@"; do
 	if [[ $arg == -- ]]; then
 		after_dashes=1
-	elif [[ $after_dashes == 0 && $run_tests == 1 && $arg == run ]]; then
-		continue
+	elif [[ $after_dashes == 0 ]]; then
+		case "$arg" in
+			run)
+				continue
+				;;
+			-DTAU_BUILD_JOBS=*)
+				if [[ ${arg#-DTAU_BUILD_JOBS=} =~ ^[1-9][0-9]*$ ]]; then
+					jobs_cached="-DTAU_BUILD_JOBS:STRING=${arg#-DTAU_BUILD_JOBS=}"
+					preset_args+=("$arg")
+				fi
+				continue
+				;;
+		esac
 	fi
 	preset_args+=("$arg")
-	case "$arg" in
-		-DTAU_BUILD_JOBS=*)
-			[[ $after_dashes == 0 ]] \
-				&& preset_args+=("-DTAU_BUILD_JOBS:STRING=${arg#-DTAU_BUILD_JOBS=}")
-			;;
-	esac
 done
-preset_entry ${preset_args[@]+"${preset_args[@]}"} || exit $?
+preset_entry "$jobs_cached" ${preset_args[@]+"${preset_args[@]}"} || exit $?
 
-if [[ $run_tests == 1 ]]; then
-	echo "Running tests (${test_jobs} jobs)"
-	ctest --preset "${PRESET}" -j "${test_jobs}" --output-on-failure
-	status=$?
-	if [[ $status -ne 0 ]]; then
-		echo "Running tests failed"
-		exit $status
-	fi
-	echo "All tests passed"
-fi
+case "$run_mode" in
+	tests)
+		echo "Running tests (${test_jobs} jobs)"
+		ctest --preset "${PRESET}" -j "${test_jobs}" --output-on-failure
+		status=$?
+		if [[ $status -ne 0 ]]; then
+			echo "Running tests failed"
+			exit $status
+		fi
+		echo "All tests passed"
+		;;
+	program)
+		build_dir="$(tau_preset_value "$preset_info" binary_dir)"
+		program_args=(${DEV_PROGRAM[@]+"${DEV_PROGRAM[@]}"})
+		if [[ ${program_args[0]:-} == -- ]]; then
+			program_args=("${program_args[@]:1}")
+		fi
+		echo "Running ${build_dir}/tau"
+		"./${build_dir}/tau" ${program_args[@]+"${program_args[@]}"}
+		exit $?
+		;;
+esac

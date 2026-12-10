@@ -148,6 +148,30 @@ add_data_game_run_test(revision_starts_from_class_codes
 	"Updated specification[^\n]*\n.*o2\\[3\\] := Y\n.*o2\\[4\\] := Y"
 	"does not keep|is not won from|o2\\[[3-6]\\] := 0|no strategy|unsat")
 
+# The revision of a safety run reads the always part and the goals of an
+# update clause from its conjuncts: an operator nested in another stays in
+# that operator's body, and the revised specification, which nests one, is
+# played by the data game. The update goes to the data game before the
+# clause loop, which has no continuation for it: neither refusal of that
+# loop is printed. G (o3 = 1 -> F (o1 = 0)) holds with o3 = 0, so the
+# running o1 = 1 stays.
+set(DG_CLAUSE_LOOP_REFUSALS "nested in an always or sometimes clause cannot be executed|no alternative of the specification part has an executable continuation")
+add_data_game_run_test(revision_keeps_the_spec_beside_a_nested_goal
+	"run 5 steps u[t] = i1[t] && o1[t]:bv[1] = 1.\\nG (o3[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 0)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification[^\n]*\n.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
+	"o1\\[[1-4]\\] := 0|no update was performed|No solution found|UNKNOWN|${DG_CLAUSE_LOOP_REFUSALS}")
+# the F below the implication is no goal of the revised specification
+add_data_game_run_test(revision_adds_no_nested_goal
+	"run 3 steps u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1].\\nG (i2[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)).\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
+	"Updated specification[^\n]*i2\\[t\\]"
+	"Updated specification[^\n]*\\) && F o1\\[t\\]:bv\\[1\\] = 1[\r\n]|no update was performed|${DG_CLAUSE_LOOP_REFUSALS}")
+# F G (o1 = 1) has no always part: o2 = o1 and o1[2] = 0 stay, and o1 is 1
+# for ever after some step
+add_data_game_run_test(revision_keeps_the_spec_beside_an_eventual_always
+	"run 5 steps u[t] = i1[t] && o2[t]:bv[1] = o1[t]:bv[1] && o1[2]:bv[1] = 0.\\nF G (o1[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification[^\n]*\n.*(o1\\[2\\] := 0[\r\n].*o2\\[2\\] := 0|o2\\[2\\] := 0[\r\n].*o1\\[2\\] := 0).*o2\\[4\\] :="
+	"o1\\[2\\] := 1|no update was performed|No solution found|UNKNOWN|${DG_CLAUSE_LOOP_REFUSALS}")
+
 # A state may hold how the last values compare and not the values themselves,
 # so an input a later move reads one step back is read at its own step.
 add_raw_repl_test(ltl_data_game-input_read_later_through_lookback

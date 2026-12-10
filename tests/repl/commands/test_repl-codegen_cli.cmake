@@ -26,6 +26,12 @@ function(add_codegen_cli_test test_name spec_text scratch_stem pass_regex)
 	cmake_parse_arguments(PARSE_ARGV 4 _tau "NO_FAIL_REGEX;COMPILES"
 		"NO_LTLSYNT;STUB_PATH;TAU_FLAGS;PROGRAM_STDIN;TIMEOUT"
 		"FAIL_REGEX;REQUIRES;ENV")
+	# `tau compile` exits 0 only after it built the artifact with the host
+	# compiler, so a case that expects EXIT=0 carries the compile weight.
+	if("${pass_regex}" MATCHES "EXIT=0" AND NOT _tau_COMPILES)
+		message(FATAL_ERROR "${test_name}: a case that expects EXIT=0 "
+			"builds an artifact and passes COMPILES")
+	endif()
 	list(APPEND _tau_REQUIRES subprocess)
 	tau_repl_gate_case("${test_name}" spec_text)
 	set(_args "-DTAU=${TAU_LAUNCHER}" "-DSPEC_TEXT=${spec_text}"
@@ -56,9 +62,10 @@ endfunction()
 
 add_codegen_cli_test(test_codegen_cli-always_one_emits "always o1[t] = 1"
 	"test_codegen_cli-always_one.scratch"
-	"compiled:(.*\n)*.*EXIT=0" FAIL_REGEX "EXIT=1")
+	"compiled:(.*\n)*.*EXIT=0" FAIL_REGEX "EXIT=1"
+	TIMEOUT 900 COMPILES)
 
-add_codegen_cli_test(test_codegen_cli-unrealizable_exit_3
+add_codegen_cli_test(test_codegen_cli-unrealizable_exits_1
 	"always (o1[t] = 1 && o1[t] = 0)"
 	"test_codegen_cli-unrealizable.scratch"
 	"compile: spec is UNREALIZABLE(.*\n)*.*EXIT=1" NO_FAIL_REGEX)
@@ -109,7 +116,7 @@ add_codegen_cli_test(test_codegen_cli-compile_reads_the_time_limit_option
 # With no synthesis backend the verb must fail. It must not claim
 # UNREALIZABLE, which the solver returns only for a decided spec. An empty
 # PATH and TAU_SPOT_BIN hide ltlsynt on POSIX and on Windows without a stub.
-add_codegen_cli_test(test_codegen_cli-backend_failure_exit_4 "F (o1[t] = 1)"
+add_codegen_cli_test(test_codegen_cli-backend_failure_exits_1 "F (o1[t] = 1)"
 	"test_codegen_cli-backend_failure.scratch"
 	"ltlsynt not found(.*\n)*.*EXIT=1" FAIL_REGEX "UNREALIZABLE|terminate called"
 	NO_LTLSYNT "${CMAKE_BINARY_DIR}/test_codegen_cli-backend_failure.no-ltlsynt")

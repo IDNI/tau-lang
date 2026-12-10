@@ -42,14 +42,27 @@ result<std::string> parse_apply_print(const std::string& expr, P&& parse,
 // get_* function, delegates to the tref overload, and serializes
 // the result back to a string (or returns a structured error on failure).
 
+// A parse that fails answers false; a call the budgets refused carries
+// their runtime_error and answers nothing.
 template <NodeType node>
-bool api<node>::is_term(const std::string& term) {
-	return get_term(term).has_value();
+static result<bool> parses_as(result<tref>&& parsed) {
+	result<bool> r;
+	if (parsed.has_value()) return r.with_value(true);
+	if (report_has_code(parsed.report(), code::runtime_error)) {
+		r.merge(std::move(parsed));
+		return r;
+	}
+	return r.with_value(false);
 }
 
 template <NodeType node>
-bool api<node>::is_formula(const std::string& formula) {
-	return get_formula(formula).has_value();
+result<bool> api<node>::is_term(const std::string& term) {
+	return parses_as<node>(get_term(term));
+}
+
+template <NodeType node>
+result<bool> api<node>::is_formula(const std::string& formula) {
+	return parses_as<node>(get_formula(formula));
 }
 
 // Using definitions
@@ -377,6 +390,12 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	result<tref> r;
 	// a spec file: its definitions, then the main formula
 	TAU_TRY(tref spec, get_spec_as_written(expr));
+	// with its definitions, which are applied below
+	warn_implicit_always<node>(spec, r);
+	quiet_implicit_always quiet;
+	if (auto names = spec_free_variables<node>(spec); !names.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message(names));
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
 	TAU_TRY(fm, prepare_realizability(fm));
@@ -388,6 +407,8 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 	return with_budget<node>([&] {
 		result<std::string> r;
 		TAU_TRY(tref fm, bit_spec(expr));
+		// bit_spec warned about the spec as written
+		quiet_implicit_always quiet;
 		TAU_TRY(auto circuit, aiger_of<node>(fm));
 		return r.with_value(std::move(circuit));
 	});
@@ -561,6 +582,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
+		// the tau_spec overload adds the early-time warning
 		r = get_interpreter(spec, options);
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -650,8 +672,11 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. Only the
 	// report is wanted here -- step()'s own value is the outputs map, not
 	// the embedded revision's verdict -- so merge it in and drop the value.
-	if (tref update = get_update<node>(i, output.value()); update)
+	if (tref update = get_update<node>(i, output.value()); update) {
+		auto written = implicit_always_update_warnings<node>(i);
 		r.merge(i.update(update));
+		for (const auto& w : written) TAU_LOG_WARNING << w;
+	}
 	else warn_if_update_dropped<node>(i, output.value());
 
 	if (pause && !auto_continue) {
@@ -808,12 +833,28 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
 }
 
 template <NodeType node>
+bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
+	// As written: get_formula folds `x = x` to T before plan_update looks.
+	auto written = parse_as_written(psi);
+	if (!written.has_value() || !written.value()) return false;
+	const auto names = spec_free_variables<node>(written.value());
+	if (names.empty()) return false;
+	// as plan_update rejects it: no candidate accepts the revision
+	r.warning(spec_free_variables_message(names)
+		+ " The update is not applied.");
+	return true;
+}
+
+template <NodeType node>
 result<bool> api<node>::can_extend(interpreter<node>& i,
 	const std::string& psi)
 {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a parse error first, as the contract says; then the free
+		// variables of the revision as written
 		TAU_TRY(tref formula, get_formula(psi));
+		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
 		auto verdict = r.merge_take(i.can_extend(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);
@@ -824,7 +865,11 @@ template <NodeType node>
 result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a parse error first, as the contract says; then the free
+		// variables of the revision as written
 		TAU_TRY(tref formula, get_formula(psi));
+		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
+		warn_implicit_always<node>(formula, r);
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);

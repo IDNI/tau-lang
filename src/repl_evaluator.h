@@ -272,6 +272,17 @@ private:
 	/// or formula, its BA type.
 	/// @return The argument as applied, or nullptr when it has none.
 	tref whatis_cmd(const tt& n);
+	/// @brief Execute `explicit` on @p n: print the specification with the
+	/// start each statement has today written into it
+	/// (rewrite_explicit_time), read as `valid` reads it when @p as_valid;
+	/// a formula with a definition call is refused. Nothing is stored in
+	/// the history.
+	void explicit_cmd(const tt& n, bool as_valid);
+	/// @brief While the early-time warnings are on (early_time.h), print
+	/// the warning about the first read of the command being evaluated that
+	/// the early-time rule makes false, on its tree as written; a history
+	/// reference is read as the formula it holds.
+	void early_time_warn_cmd() const;
 
 	// Tau API
 	// The commands below that return a tref return the result to store in
@@ -280,10 +291,11 @@ private:
 	/// @brief Normalize the formula or term in @p n.
 	tref normalize_cmd(const tt& n);
 	/// @brief Decide the specification in @p n with @p decide, one of
-	/// sat, unsat, valid, realizable and unrealizable of the api.
+	/// sat, unsat, valid, realizable and unrealizable of the api. A
+	/// specification command (@p spec) refuses free variables first.
 	/// @return T or F.
 	template <typename F>
-	tref verdict_cmd(const tt& n, F&& decide);
+	tref verdict_cmd(const tt& n, F&& decide, bool spec = false);
 	/// @brief The unrealizable core of the specification in @p n, for
 	/// `unrealizable_core` and `explain`.
 	/// @return The core; nullopt once the command is answered: the spec was
@@ -400,6 +412,14 @@ private:
 	/// a stream at a fixed position before step 0.
 	/// @return True when @p fm is rejected; false for a null @p fm.
 	bool reject_unsupported_spec(tref fm) const;
+	/// @brief The command argument @p arg as written: a history reference
+	/// is the entry it names; nullptr when there is none.
+	tref written_arg(tref arg) const;
+	/// @brief Specification gate: print an error naming the free variables
+	/// of the argument @p arg as written (spec_free_variables). A term is
+	/// left to the command, which refuses it or compiles it.
+	/// @return True when @p arg is rejected.
+	bool reject_free_variables(tref arg) const;
 
 	/// @brief Execute `fragment ltl|ctl_star` from @p n.
 	void fragment_cmd(const tt& n);
@@ -411,8 +431,9 @@ private:
 	/// error printed) when it does not exist.
 	history_ref history_retrieve(const tt& n, bool silent = false) const;
 	/// @brief Append @p value to the history unless it equals the last
-	/// entry, and print the last entry when `print_history_store` is on.
-	void history_store(tref value);
+	/// entry (always when @p new_position, as `select` asks), and print
+	/// the last entry when `print_history_store` is on.
+	void history_store(tref value, bool new_position = false);
 	/// @brief Print the history entry @p mem at 0-based position @p id of
 	/// @p size entries, as `%id+1`, and also its relative index when
 	/// @p print_relative_index.
@@ -530,6 +551,11 @@ private:
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	/// The command line as written (before forward references are
+	/// shifted), from the last make_cli(); and the command of it that
+	/// eval_cmd() is evaluating.
+	htref cli_as_written_;
+	tref cmd_as_written_ = nullptr;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
 	// resume, instead of treating the (empty) submit as a stream value.
 	bool run_abort_ = false;

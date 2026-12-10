@@ -34,7 +34,6 @@ set(TAU_ENV_LIMIT_ROWS
 	"time_limit|TAU_TIME_LIMIT|7|time-limit|7|time-limit|9"
 	"memory_limit|TAU_MEMORY_LIMIT|700|memory-limit|700|memory-limit|900"
 	"ltl_max_observations|TAU_LTL_MAX_OBSERVATIONS|7|ltl-max-observations|7|ltl-max-observations|9"
-	"ltl_parameters|TAU_LTL_PARAMETERS|universal|ltl-parameters|universal|ltl-parameters|existential"
 	"ltl_propositions|TAU_LTL_PROPOSITIONS|atoms|ltl-propositions|atoms|ltl-propositions|subformulas"
 	"ltl_data_fixpoint_rounds|TAU_LTL_DATA_FIXPOINT_ROUNDS|7|ltl-data-fixpoint-rounds|7|ltl-data-fixpoint-rounds|9"
 	"ltl_self_check_steps|TAU_LTL_SELF_CHECK_STEPS|7|ltl-self-check-steps|7|ltl-self-check-steps|9"
@@ -96,8 +95,6 @@ add_env_error_test(limit_env-garbage_count_is_an_error
 	TAU_MAX_FIXPOINT_STEPS=abc)
 add_env_error_test(limit_env-garbage_real_is_an_error
 	TAU_GC_GROWTH_FACTOR=abc)
-add_env_error_test(limit_env-garbage_parameters_reading_is_an_error
-	TAU_LTL_PARAMETERS=sometimes)
 add_env_error_test(limit_env-garbage_bv_option_is_an_error
 	TAU_BV_DEFELIM_MAX_ATOMS=-3 REQUIRES bv)
 

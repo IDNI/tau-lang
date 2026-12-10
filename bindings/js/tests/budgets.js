@@ -14,12 +14,13 @@
 // budget's is the one of
 // test_repl-run_cmd-value_past_constant_size_budget.
 //
-// Needs no native binary.
+// Needs no native binary. Without TAU_WASM_JS it loads the tau.js of the
+// package it is copied into (<package>/tests), as `npm test` runs it.
 
 const path = require('path');
 
 const WASM_JS = process.env.TAU_WASM_JS
-	|| path.join(__dirname, '..', '..', '..', 'build', 'emscripten', 'tau.js');
+	|| path.join(__dirname, '..', 'tau.js');
 
 let failed = false;
 let checked = 0;
@@ -138,6 +139,17 @@ function runColors(tau) {
 		'set_colors(true) colors the diagnostic');
 }
 
+// The severity takes the words of the CLI's -S, and refuses any other word
+// instead of reading it as another level.
+function runSeverity(tau) {
+	for (const word of ['trace', 'debug', 'info', 'warning', 'error'])
+		check(tau.set_severity(word) === true, `set_severity('${word}')`);
+	check(tau.set_severity('loud') === false
+		&& tau.get_last_error().includes('loud'),
+		"set_severity('loud') is refused, naming the word");
+	tau.set_severity('info');
+}
+
 function runFixpointSteps(tau) {
 	const spec = 'always o1[t] = o1[t-2]';
 	tau.set_max_fixpoint_steps(1);
@@ -232,6 +244,7 @@ tauModule().then((tau) => {
 		runEverySetter(tau);
 		runTrefBudget(tau);
 		runColors(tau);
+		runSeverity(tau);
 		runFixpointSteps(tau);
 		runMaxConstantSize(tau);
 		runOptions(tau);

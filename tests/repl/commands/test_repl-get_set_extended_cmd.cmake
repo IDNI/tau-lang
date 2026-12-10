@@ -104,11 +104,6 @@ foreach(_opt ltl-timeout ltl-closed-regions-timeout ltl-data-game-max-nodes
 	add_raw_repl_test(help_set_does_not_list_${_opt}
 		"${TAU_RUN} -e 'help set'" "time-limit" FAIL_REGEX "${_opt}")
 endforeach()
-add_repl_test(get_cmd-ltl_parameters "get ltl-parameters" "ltl-parameters: *existential")
-add_repl_test(set_cmd-ltl_parameters "set ltl-parameters universal" "ltl-parameters: *universal")
-add_repl_test(set_cmd-ltl_parameters_bad_word "set ltl-parameters sometimes"
-	"does not take the value \\(name=ltl-parameters value=sometimes\\)" NO_FAIL_REGEX)
-add_repl_test(help_set_lists_ltl_parameters "help set" "ltl-parameters")
 add_repl_test(get_cmd-ltl_propositions "get ltl-propositions"
 	"ltl-propositions: *hybrid")
 add_repl_test(set_cmd-ltl_propositions "set ltl-propositions atoms"
