@@ -153,7 +153,9 @@ struct tau_ba {
 	 * whose main is the term `{main}:tau'` (program_set.h), since a program
 	 * is outside a specification when one input path breaks it; the term is
 	 * compiled when the element is decided, where the inputs of the whole
-	 * expression are known. Under `ba-complement=trace`, the NNF of
+	 * expression are known. When the hooks reduce that term to one tau
+	 * constant, `0` or `1`, the result is that element, the zero element
+	 * or the one element. Under `ba-complement=trace`,
 	 * `¬main`, with the implicit `always` of `main` made explicit; the
 	 * recurrence relations are kept.
 	 *
@@ -166,7 +168,10 @@ struct tau_ba {
 	 * @brief Conjunction of the main formulas (implicit `always` explicit), with
 	 * the recurrence relations of both operands merged: the intersection
 	 * of the two sets of programs. When an operand is an expression
-	 * element, the expression element of the term `a & b`.
+	 * element, the expression element of the term `a & b`, or the element
+	 * that term reduces to, as for `operator~`. Otherwise two operands with
+	 * the same recurrence relations whose mains are each other's negation
+	 * give the zero element.
 	 *
 	 * @param other The right operand.
 	 * @return The meet of the two elements.
@@ -175,10 +180,13 @@ struct tau_ba {
 
 	/**
 	 * @brief Union. The expression element of the term `a | b`
-	 * (program_set.h): a program is in the union when it is in one operand
+	 * (program_set.h), or the element that term reduces to, as for
+	 * `operator~`: a program is in the union when it is in one operand
 	 * for every input, which the disjunction does not say. Under
 	 * `ba-complement=trace`, the disjunction of the main formulas (implicit
-	 * `always` explicit), with the recurrence relations of both operands merged.
+	 * `always` explicit), with the recurrence relations of both operands
+	 * merged; two operands with the same recurrence relations whose mains
+	 * are each other's negation give the one element.
 	 *
 	 * @param other The right operand.
 	 * @return The join of the two elements.
@@ -188,7 +196,10 @@ struct tau_ba {
 	/**
 	 * @brief Symmetric difference (exclusive or): like `operator|`, the
 	 * exclusive or of the main formulas (implicit `always` explicit), with the
-	 * recurrence relations merged, or the expression element of `a ^ b`.
+	 * recurrence relations merged, or the expression element of `a ^ b`, or
+	 * the element that term reduces to; under `ba-complement=trace`, two
+	 * operands with the same recurrence relations whose mains are each
+	 * other's negation give the one element.
 	 *
 	 * @param other The right operand.
 	 * @return The symmetric difference of the two elements.

@@ -15,7 +15,7 @@ using namespace idni::tau_lang;
 namespace {
 
 // The nonemptiness verdict of the program-set expression @p term spells,
-// parsed with the hooks off (on, two tau constants fold into one).
+// parsed with the hooks off, so it is compiled as written.
 std::optional<bool> nonempty(const char* term) {
 	tref t = nullptr;
 	{

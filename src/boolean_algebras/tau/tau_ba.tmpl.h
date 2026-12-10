@@ -89,24 +89,25 @@ static bool has_input_term(const tau_ba<BAs...>& x) {
 		&& reads_input<BAs...>(element_term_tree(x));
 }
 
-// The term of the element: its own, else the constant `{main}:tau`, built
-// with the hooks off so that it stays a leaf.
+// The term of the element: its own, else the constant `{x}:tau`, which the
+// hooks turn into `0` or `1` when the main of x is literally F or T.
 template <typename... BAs>
 static tref element_term(const tau_ba<BAs...>& x) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	if (tref t = element_term_tree(x); t) return t;
-	use_hooks_guard<node> hooks_off(false);
 	return tau::get(tau::bf, tau::get_ba_constant(
 		typename node::constant(x), tau_type<node>()));
 }
 
-// The constant the term @p t is, when it is one tau constant.
+// The element the term @p t is, when it is one tau constant, `0` or `1`.
 template <typename... BAs>
 static std::optional<tau_ba<BAs...>> constant_of_term(tref t) {
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
 	const auto& n = tau::get(t);
+	if (n.equals_0()) return tau_ba<BAs...>(tau::_F());
+	if (n.equals_1()) return tau_ba<BAs...>(tau::_T());
 	if (n.has_child() && n[0].is_ba_constant()
 		&& is_tau_type<node>(n[0].get_ba_type()))
 	{
@@ -116,15 +117,17 @@ static std::optional<tau_ba<BAs...>> constant_of_term(tref t) {
 	return std::nullopt;
 }
 
-// The term of the complement of @p x: a double complement is the element.
+// Whether @p x and @p y carry the same recurrence relations and their
+// placed mains @p lhs and @p rhs are each other's negation.
 template <typename... BAs>
-static tref complement_term(const tau_ba<BAs...>& x) {
+static bool complementary_mains(const tau_ba<BAs...>& x,
+	const tau_ba<BAs...>& y, tref lhs, tref rhs)
+{
 	using node = typename tau_ba<BAs...>::node;
 	using tau = tree<node>;
-	use_hooks_guard<node> hooks_off(false);
-	tref t = element_term(x);
-	if (tau::get(t).child_is(tau::bf_neg)) return tau::get(t)[0].first();
-	return tau::build_bf_neg(t);
+	return x.nso_rr.rec_relations == y.nso_rr.rec_relations
+		&& tau::subtree_equals(to_nnf<node>(lhs),
+			to_nnf<node>(tau::build_wff_neg(rhs)));
 }
 
 } // namespace tau_ba_detail
@@ -164,26 +167,24 @@ auto tau_ba<BAs...>::operator<=>(const tau_ba<BAs...>&) const = default;
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
-	// Push the negation in at the end in order to keep normalized forms
-	// after double negation of formulas
 	tref main = nso_rr.main->get();
 	// The negation of the specification is not the complement of its set
 	// of programs: one input path breaking it puts a program outside. The
 	// term `{x}:tau'` is kept beside the negation, and decides once the
 	// expression it ends up in reads an input (program_set.h).
 	if (ba_complement_program()) {
-		tref t = tau_ba_detail::complement_term(*this);
+		tref t = tau::build_bf_neg(tau_ba_detail::element_term(*this));
 		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
-		auto nmain = to_nnf<node>(tau::build_wff_neg(
-			place_implicit_always<node>(main).value_or(main)));
+		auto nmain = tau::build_wff_neg(
+			place_implicit_always<node>(main).value_or(main));
 		return tau_ba<BAs...>(nso_rr.rec_relations, nmain, t);
 	}
 	// The Boolean operator contract is total: a failed placement
 	// falls back to the unplaced main by definition, not as a
 	// dropped report.
 	// TODO (HIGH) dropped error: the operand's placement report -- operator~ returns a plain tau_ba, which cannot carry it.
-	auto nmain = tau::geth(to_nnf<node>(tau::build_wff_neg(
-		place_implicit_always<node>(main).value_or(main))));
+	auto nmain = tau::geth(tau::build_wff_neg(
+		place_implicit_always<node>(main).value_or(main)));
 	auto nrec_relations = nso_rr.rec_relations;
 	return tau_ba<BAs...>(nrec_relations, nmain);
 }
@@ -201,12 +202,14 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 	// The intersection of two sets of programs is the conjunction of the
 	// specifications; an operand that came from a term keeps the term.
 	if (ba_complement_program() && (term || other.term)) {
-		use_hooks_guard<node> hooks_off(false);
+		tref t = tau::build_bf_and(tau_ba_detail::element_term(*this),
+			tau_ba_detail::element_term(other));
+		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
 		return tau_ba<BAs...>(rewriter::merge(nso_rr.rec_relations,
-			other.nso_rr.rec_relations), tau::build_wff_and(lhs, rhs),
-			tau::build_bf_and(tau_ba_detail::element_term(*this),
-				tau_ba_detail::element_term(other)));
+			other.nso_rr.rec_relations), tau::build_wff_and(lhs, rhs), t);
 	}
+	if (tau_ba_detail::complementary_mains(*this, other, lhs, rhs))
+		return tau_ba<BAs...>(tau::_F());
 	auto nmain = tau::geth(tau::build_wff_and(lhs, rhs));
 	auto nrec_relations =
 		rewriter::merge(nso_rr.rec_relations, other.nso_rr.rec_relations);
@@ -228,12 +231,16 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 	// beside the disjunction, compiled with a selector when it decides
 	// (program_set.h).
 	if (ba_complement_program()) {
-		use_hooks_guard<node> hooks_off(false);
+		tref t = tau::build_bf_or(tau_ba_detail::element_term(*this),
+			tau_ba_detail::element_term(other));
+		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
 		return tau_ba<BAs...>(rewriter::merge(nso_rr.rec_relations,
-			other.nso_rr.rec_relations), tau::build_wff_or(lhs, rhs),
-			tau::build_bf_or(tau_ba_detail::element_term(*this),
-				tau_ba_detail::element_term(other)));
+			other.nso_rr.rec_relations), tau::build_wff_or(lhs, rhs), t);
 	}
+	// Only under the trace reading: once a main reads an input, a set and
+	// the set of its negation need not cover every program.
+	if (tau_ba_detail::complementary_mains(*this, other, lhs, rhs))
+		return tau_ba<BAs...>(tau::_T());
 	auto nmain = tau::geth(tau::build_wff_or(lhs, rhs));
 	auto nrec_relations = rewriter::merge(nso_rr.rec_relations,
 					      other.nso_rr.rec_relations);
@@ -253,12 +260,15 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	// The symmetric difference holds a complement and a union: the term
 	// is kept beside it like theirs (program_set.h).
 	if (ba_complement_program()) {
-		use_hooks_guard<node> hooks_off(false);
+		tref t = build_bf_xor<node>(tau_ba_detail::element_term(*this),
+			tau_ba_detail::element_term(other));
+		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t)) return *c;
 		return tau_ba<BAs...>(rewriter::merge(nso_rr.rec_relations,
-			other.nso_rr.rec_relations), tau::build_wff_xor(lhs, rhs),
-			build_bf_xor<node>(tau_ba_detail::element_term(*this),
-				tau_ba_detail::element_term(other)));
+			other.nso_rr.rec_relations), tau::build_wff_xor(lhs, rhs), t);
 	}
+	// Only under the trace reading, as in operator|.
+	if (tau_ba_detail::complementary_mains(*this, other, lhs, rhs))
+		return tau_ba<BAs...>(tau::_T());
 	auto nmain = tau::geth(tau::build_wff_xor(lhs, rhs));
 	rewriter::rules nrec_relations = rewriter::merge(nso_rr.rec_relations,
 						other.nso_rr.rec_relations);
@@ -627,7 +637,7 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	if (!nso_rr.main) return result<bool>{}.with_value(false);
 	// every program is in the set when none is in its complement
 	if (tau_ba_detail::has_input_term(*this))
-		return term_is_zero<BAs...>(tau_ba_detail::complement_term(*this));
+		return term_is_zero<BAs...>(tau::build_bf_neg(term->get()));
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
 	return cached_tau_ba_predicate(*this, cache,
@@ -769,7 +779,10 @@ result<tref> normalize_for_splitter(const rr<node>& nso_rr) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool is_tau_syntactic_one(const tau_ba<BAs...>& fm) {
-	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T();
+	// the hooks fold the main of `{S} | {!S}` to T, while over an input
+	// that union need not hold every program
+	return tree<node<tau_ba<BAs...>, BAs...>>::get(fm.nso_rr.main).equals_T()
+		&& !tau_ba_detail::has_input_term(fm);
 }
 
 /// Purely syntactic check: the main formula is literally F. No rec

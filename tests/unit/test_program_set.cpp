@@ -161,8 +161,7 @@ TEST_SUITE("program_set refusals") {
 
 TEST_SUITE("program_set of a term") {
 
-	// The term is parsed with the hooks off: on, two tau constants fold
-	// into one.
+	// The term is parsed with the hooks off, so it is compiled as written.
 	tref term_or_fail(const char* s) {
 		use_hooks_guard<node_t> hooks_off(false);
 		tref t = tau::get(s, parse_bf()).value_or(nullptr);

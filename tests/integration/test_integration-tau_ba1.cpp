@@ -292,8 +292,8 @@ TEST_SUITE("operators: implicit always of the operands") {
 			" && ((always o4[t] = 0) || (sometimes o5[t] = 0))") );
 		tau_t a(parse_wff_or_fail("always o1[t] = 0"));
 		tau_t b(parse_wff_or_fail("sometimes o1[t] != 0"));
-		CHECK( matches_wff_mod_and_or(main_of(a & b),
-			"(always o1[t] = 0) && (sometimes o1[t] != 0)") );
+		// mains that are each other's negation meet in zero
+		CHECK( is_tau_syntactic_zero(a & b) );
 	}
 
 	TEST_CASE("an operand holding only since is under one always") {
@@ -306,19 +306,13 @@ TEST_SUITE("operators: implicit always of the operands") {
 			std::optional<tau_ba_trace_scope> trace;
 			if (!program) trace.emplace();
 			REQUIRE( ba_complement_program() == program );
-			CHECK( matches_wff_mod_and_or(main_of(~s),
-				"sometimes ((o1[t] != 0) trigger (o2[t] != 0))") );
+			CHECK( matches_tree_mod_and_or(main_of(~s),
+				tau::build_wff_neg(placed)) );
 			CHECK( matches_wff_mod_and_or(main_of(s | f),
 				"(always ((o1[t] = 0) S (o2[t] = 0)))"
 				" || (sometimes o3[t] = 0)") );
-			// the program reading builds the exclusive or with the
-			// hooks off
-			tref xored = nullptr;
-			{
-				use_hooks_guard<node_t> hooks(!program);
-				xored = tau::build_wff_xor(placed, main_of(f));
-			}
-			CHECK( matches_tree_mod_and_or(main_of(s + f), xored) );
+			CHECK( matches_tree_mod_and_or(main_of(s + f),
+				tau::build_wff_xor(placed, main_of(f))) );
 		}
 	}
 
@@ -347,7 +341,8 @@ TEST_SUITE("operators: implicit always of the operands") {
 			REQUIRE( ba_complement_program() == program );
 			tref n = main_of(~x);
 			CHECK( !tau::get(n).find_top(is_temporal_quantifier<node_t>) );
-			CHECK( matches_wff_mod_and_or(n, "x != 0") );
+			CHECK( matches_tree_mod_and_or(n,
+				tau::build_wff_neg(parse_wff_or_fail("x = 0"))) );
 		}
 		tref c = main_of(x & y);
 		CHECK( !tau::get(c).find_top(is_temporal_quantifier<node_t>) );

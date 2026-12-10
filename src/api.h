@@ -1084,9 +1084,9 @@ struct api {
 	 * @brief Compile a program-set expression (program_set.h): a term of
 	 * type tau whose constants are specifications, `'` the complement of
 	 * a set of programs, `&` the intersection, `|` the union, `^` the
-	 * symmetric difference. The term is read as written, so it has to be
-	 * built with the construction hooks off (use_hooks_guard), which
-	 * otherwise fold two tau constants into one.
+	 * symmetric difference. The construction hooks leave the Boolean
+	 * operations of tau constants spelled and apply only laws that keep
+	 * the set, so the term may be built with them on.
 	 * @param term A `bf` of type tau.
 	 * @return The compiled specification with its hidden streams, or the
 	 * error of a term that is no such expression.
@@ -1100,7 +1100,7 @@ struct api {
 	 * causal program is in it. Decided as the realizability of the
 	 * compiled specification (program_set_compile); realizable(tref) asks
 	 * this for a term of type tau.
-	 * @param term A `bf` of type tau, built with the hooks off.
+	 * @param term A `bf` of type tau.
 	 * @return `true` iff the set has a program, or an error when the
 	 * expression is refused or the verdict could not be obtained.
 	 */
