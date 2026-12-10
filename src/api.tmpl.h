@@ -336,12 +336,6 @@ result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_qe_max_vars(size_t n) {
-	option_change_guard<node> guard;
-	ltl_qe_max_vars_param = n;
-}
-
-template <NodeType node>
 void api<node>::set_ltl_hoa_max_states(size_t n) {
 	option_change_guard<node> guard;
 	ltl_hoa_max_states_param = api_count_param(n);
@@ -597,9 +591,6 @@ std::string api<node>::get_ltl_propositions() {
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_qe_max_vars() { return ltl_qe_max_vars(); }
-
-template <NodeType node>
 size_t api<node>::get_ltl_hoa_max_states() { return ltl_hoa_max_states(); }
 
 template <NodeType node>
@@ -724,8 +715,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_cover_products },
 		{ "max_constant_size", &a::set_max_constant_size,
 			&a::get_max_constant_size },
-		{ "ltl_qe_max_vars", &a::set_ltl_qe_max_vars,
-			&a::get_ltl_qe_max_vars },
 		{ "ltl_hoa_max_states", &a::set_ltl_hoa_max_states,
 			&a::get_ltl_hoa_max_states },
 		{ "ltl_ctl_star_tableau_max_states",

@@ -304,9 +304,8 @@ static bool qlt_order_conj_unsat(tref fm) {
 
 #ifdef TAU_CACHE
 // The decided answers of one feasibility check, named by `Tag`. The verdict
-// depends on the QE free-variable cap and on how the algebras decide the
-// atoms, so a change of the verdict budgets or of the pack's options
-// clears it.
+// depends on how the algebras decide the atoms, so a change of the verdict
+// budgets or of the pack's options clears it.
 template <NodeType node, typename Tag>
 static subtree_unordered_map<node, bool>& feasibility_cache() {
 	using cache_t = subtree_unordered_map<node, bool>;
@@ -383,17 +382,16 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 		// emptiness and joint emptiness coincide and the fast path is exact.
 		// Above that we fall through to the general solver.
 		//
-		// The cap is a runtime parameter, not a compile-time constant:
-		// `--ltl-qe-max-vars` / `set ltl-qe-max-vars` /
-		// `api::set_ltl_qe_max_vars` / TAU_LTL_QE_MAX_VARS (default 2;
-		// see ltl_qe_max_vars() in ltl_aba_limits.h).
+		// The cap is fixed at 2, the default of the option that set it
+		// before (ltl-qe-max-vars), so no setting changes which path
+		// answers.
 
 		// Joint check first: it is the only thing that catches a
 		// transitivity chain, and it is exact when it fires.
 		if (qlt_order_conj_unsat<node>(fm)) return false;
 
 		const trefs& free_vars = tau::get(fm).get_free_vars();
-		const size_t qe_max_vars = ltl_qe_max_vars();
+		constexpr size_t qe_max_vars = 2;
 		if (!free_vars.empty() && free_vars.size() <= qe_max_vars) {
 			bool all_omcat = true;
 			for (tref v : free_vars)

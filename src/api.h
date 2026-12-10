@@ -371,12 +371,6 @@ struct api {
 	 */
 	static result<void> set_ltl_propositions(const std::string& mode);
 	/**
-	 * @brief Free-variable cap of the omcat quantifier-elimination fast
-	 * path (`ltl_qe_max_vars_param`); values above 2 re-enable a fast path
-	 * that is not sound. Default 2, and 0 turns the fast path off.
-	 */
-	static void set_ltl_qe_max_vars(size_t n);
-	/**
 	 * @brief Largest state count accepted from an `ltlsynt` HOA strategy
 	 * (`ltl_hoa_max_states_param`); Default 2^22, 0 = unlimited.
 	 */
@@ -598,9 +592,6 @@ struct api {
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
-	/// The effective free-variable cap of the omcat QE fast path
-	/// (default 2, 0 = off).
-	static size_t get_ltl_qe_max_vars();
 	/// The effective largest accepted HOA state count
 	/// (default 2^22, 0 = unlimited).
 	static size_t get_ltl_hoa_max_states();

@@ -320,10 +320,6 @@ NB_MODULE(tau, m) {
 			"Largest region of fresh values, in tree nodes, a run "
 			"keeps across steps (--max-constant-size); default 0 = "
 			"unlimited." },
-		{ "set_ltl_qe_max_vars", &tau_api::set_ltl_qe_max_vars,
-			"Free-variable cap of the omcat QE fast path "
-			"(--ltl-qe-max-vars); above 2 is not sound, 0 turns it "
-			"off; default TAU_LTL_QE_MAX_VARS or 2." },
 		{ "set_ltl_hoa_max_states", &tau_api::set_ltl_hoa_max_states,
 			"Largest state count accepted from an ltlsynt HOA "
 			"strategy (--ltl-hoa-max-states); 0 = unlimited." },
