@@ -1385,7 +1385,7 @@ TAU_LTL_TIMEOUT=120 tau -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
-| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check gives that limit's own error. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
+| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check gives that limit's own error, except `ltl-timeout`: a check that does not finish within it checks nothing, and a warning says so beside the verdict. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
@@ -4610,7 +4610,9 @@ strategy produces ("the program of that verdict violates the specification
 when run"); a run that stops before its last step ("could not run step N:
 <reason>"); and a program the check cannot build ("could not be built:
 <reason>"). A time or memory limit met during the check is no finding: the
-answer is that limit's own error.
+answer is that limit's own error, except for `ltl-timeout`, which bounds the
+check as a whole: a check that does not finish within it checks nothing, and
+a warning says so beside the verdict.
 64 by default. 0 = no check.
 
 * `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` may

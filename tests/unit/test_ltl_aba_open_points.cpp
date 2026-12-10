@@ -880,12 +880,14 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	}
 
 	// A time limit the user set, met while the check builds its program,
-	// shows nothing against the verdict: the answer is that limit's own
-	// error, not the internal error of a finding. The stub answers the
-	// first two ltlsynt calls, as above, and sleeps through every later
-	// one, which the watchdog of ltl-timeout ends. Before, the check named
-	// the timeout only in the text of an UNKNOWN. o122 is typed here only.
-	TEST_CASE("a time limit met in the check gives its own error"
+	// shows nothing against the verdict: it is not the internal error of a
+	// finding. The check runs bounded by ltl-timeout
+	// (bounded_ltl_self_check), and one that does not finish in time checks
+	// nothing: a warning says so and the verdict stands. The stub answers
+	// the first two ltlsynt calls, as above, and sleeps through every later
+	// one. Before, the check named the timeout only in the text of an
+	// UNKNOWN. o122 is typed here only.
+	TEST_CASE("a time limit met in the check is no finding"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		const char* sleeping_after_two =
@@ -907,8 +909,11 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		INFO(text);
 		const auto calls = read_lines(stubs.file("count"));
 		INFO("ltlsynt calls: " << (calls.empty() ? "none" : calls.front()));
-		CHECK_FALSE(rz.has_value());
+		REQUIRE(rz.has_value());
+		CHECK(rz.value());
 		CHECK(report_has_attr(rz.report(), tau_lang::label::timeout));
+		CHECK(text.find("the self-check of the verdict did not finish "
+			"within ltl-timeout") != std::string::npos);
 		CHECK_FALSE(report_has_code(rz.report(), code::internal_error));
 		CHECK(text.find("contradicts itself") == std::string::npos);
 	}

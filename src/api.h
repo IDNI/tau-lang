@@ -415,7 +415,9 @@ struct api {
 	 * pipeline (`ltl_self_check_steps_param`); a clause the run violates,
 	 * a run that stops before its last step, or a program that cannot be
 	 * built makes the answer an internal error (Tau contradicts itself); a
-	 * time or memory limit met during the check gives its own error.
+	 * time or memory limit met during the check gives its own error, and a
+	 * check that does not finish within ltl-timeout leaves the verdict with
+	 * a warning.
 	 * Default 64, 0 = no check.
 	 */
 	static void set_ltl_self_check_steps(size_t n);
