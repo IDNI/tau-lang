@@ -199,6 +199,23 @@ add_repl_test(normalize_cmd-arith_on_type_without_arith_ops_rejected
 add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
 	"n (bv[8]) x:bv[4] = y" "y")
 
+# A cast to the type its operand already has is the operand. x = 0 and
+# x != 0 contradict each other, so the sat answers are F; 5/2 lies between
+# 2 and 3. Each atom types x itself: an occurrence inside a cast does not
+# type the occurrences outside it.
+add_repl_test(normalize_cmd-identity_cast_qlt
+	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x < y" NO_TRACE FAIL_REGEX "Error|[(]qlt[)]")
+add_repl_test(normalize_cmd-identity_cast_sbf_sat
+	"sat (sbf) x:sbf = 0 && x:sbf != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
+add_repl_test(normalize_cmd-identity_cast_qint_sat
+	"sat (qint) x:qint = 0 && x:qint != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
+add_repl_test(normalize_cmd-identity_cast_qlt_solve
+	"solve (qlt) x:qlt < {3}:qlt && x > {2}:qlt" "x := \\{ 5/2 \\}:qlt" NO_TRACE
+	FAIL_REGEX "Error|UNKNOWN")
+# bitvectors folded their own identity casts already: the control
+add_repl_test(normalize_cmd-identity_cast_bv
+	"n (bv[8]) x:bv[8] = {0}:bv[8]" "%1[^%]*: x = 0" NO_TRACE FAIL_REGEX "Error|[(]bv")
+
 # GitHub #120: a chain of bitvector definitions read by two guards folds to
 # constants in either conjunct order (the equality propagation orders the
 # assignments by dependency).
