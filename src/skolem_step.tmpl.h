@@ -13,11 +13,17 @@
 // solve_system tries them. A step then evaluates the conditions and terms on
 // the step's values instead of normalizing and solving the step formula.
 //
-// Only sbf parts whose streams are all read relative to t are compiled. A
-// step falls back to the general solver (solve_step_provider) when a part is
-// not compiled, during the warm-up, when a value the terms read is not in
-// memory, when an evaluation does not reduce to a constant, and when a path
-// with inequations is solvable but neither extreme solution satisfies them.
+// Parts over one of the Boolean algebras sbf, tau and qint whose streams are
+// all read relative to t are compiled: their equations by the successive
+// elimination above, which is algebra-generic, and their inequations by the
+// two extreme branches. The general branch of a path with inequations needs a
+// splitter (tau, qint: solve_inequality_system_atomless) or minterm systems
+// (sbf), which stay with the solver. bv, qlt and the other algebras are not
+// compiled. A step falls back to the general solver (solve_step_provider)
+// when a part is not compiled, during the warm-up, when a value the terms
+// read is not in memory, when an evaluation does not reduce to a constant,
+// and when a path with inequations is solvable but neither extreme solution
+// satisfies them.
 
 #ifndef __IDNI__TAU__SKOLEM_STEP_TMPL_H__
 #define __IDNI__TAU__SKOLEM_STEP_TMPL_H__
@@ -90,6 +96,14 @@ struct skolem_step_provider : solve_step_provider<node> {
 			}
 		}
 		return true;
+	}
+
+	// The algebras the terms compile: Boolean algebras that solve_system
+	// solves by its extreme solutions first. bv (arithmetic, cvc5), qlt
+	// (points) and the others stay with the solver.
+	static bool compiled_type(std::string tn) {
+		if (!tn.empty() && tn[0] == ':') tn.erase(0, 1);
+		return tn == "sbf" || tn == "tau" || tn == "qint";
 	}
 
 	static std::optional<tref> reduce(tref t) {
@@ -189,6 +203,7 @@ struct skolem_step_provider : solve_step_provider<node> {
 		++compiles;
 		auto no = [&](const char* why) { c->why = why; return c; };
 		if (mentions_ltl_state_var<node>(part)) return no("ltl state");
+		std::optional<size_t> part_type;
 		for (tref b : tau::get(part).select_top(
 			is_child<node, tau::variable>))
 		{
@@ -198,10 +213,16 @@ struct skolem_step_provider : solve_step_provider<node> {
 			if (is_io_initial<node>(v)) return no("a fixed step");
 			const std::string& name = get_var_name<node>(v);
 			if (name == "u" || name == "this") return no("u or this");
-			auto tn = get_ba_type_name<node>(find_ba_type<node>(b));
+			const size_t tid = find_ba_type<node>(b);
+			auto tn = get_ba_type_name<node>(tid);
 			if (!tn.has_value()) return no("type");
-			if (tn.value() != "sbf" && tn.value() != ":sbf")
-				return no("not sbf");
+			if (!compiled_type(tn.value()))
+				return no("an algebra the terms do not compile");
+			// the equations of one type squeeze into one equation; a
+			// part over several types would need a system per type
+			if (part_type && *part_type != tid)
+				return no("streams of more than one type");
+			part_type = tid;
 		}
 		if (tau::get(part).find_top(is_temporal_quantifier<node>))
 			return no("temporal operator");

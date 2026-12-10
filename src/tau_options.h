@@ -297,7 +297,7 @@ inline const option_set tau_core_option_set{ {
 	{ "skolem-run", "run", false,
 		"PROTOTYPE: solve each step formula once for the outputs, as "
 		"terms of the inputs and earlier values, and evaluate the terms "
-		"at every step (sbf only)" },
+		"at every step (sbf, tau and qint)" },
 	{ "step-definitional-propagation", "run", true,
 		"propagate the constants a step formula determines before its "
 		"paths are enumerated" },
