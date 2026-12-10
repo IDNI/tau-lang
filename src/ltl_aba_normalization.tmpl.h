@@ -657,9 +657,8 @@ struct guard_product {
 
 // Whether the propositions @p a and @p b can constrain each other. Under
 // `ltl-propositions atoms` the comparisons of one type are taken to; under
-// `subformulas` two formulas that share no stream, variable,
-// uninterpreted constant or named endpoint are independent, whatever their
-// types.
+// `subformulas` two formulas that share no stream, variable or
+// uninterpreted constant are independent, whatever their types.
 template <NodeType node>
 static bool propositions_interact(tref a, tref b) {
 	if (!ltl_subformula_propositions())
