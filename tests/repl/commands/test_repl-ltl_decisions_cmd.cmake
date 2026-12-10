@@ -91,6 +91,37 @@ add_repl_test(ltl_decisions-valid_F_input_F
 add_repl_test(ltl_decisions-valid_sometimes_input_tautology_T
 	"valid sometimes (i1[t] = i1[t])" ": T" REQUIRES ltlsynt)
 
+# ltl explains the formula realizable decides: O (G (i1 = 1)) is G (i1 = 1)
+# at every step, an identity realizable applies before any past tester
+set(_ltl_w_o_g "ltl (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))")
+set(_ltl_w_o_g_props
+	"  p0  :=  o1\\[t\\]:bv\\[1\\] = 1\n  p1  :=  i1\\[t\\]:bv\\[1\\] = 1\n\nInput propositions:  p1\n")
+add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
+	"${_ltl_w_o_g}"
+	"${_ltl_w_o_g_props}Output propositions: p0\n.*\nLTL skeleton: \\(\\(p0 W G\\(p1\\)\\)\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX "__past|Error|UNREALIZABLE" REQUIRES ltlsynt bv)
+# over finite traces the trace reads the skeleton as the decision does, up
+# to the end of the trace the system chooses (__alive)
+add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
+	"${_ltl_w_o_g}"
+	"${_ltl_w_o_g_props}Output propositions: p0, __alive\n.*\nLTL skeleton: __alive & \\(\\(!__alive \\| p0\\) W G\\(!__alive \\| p1\\)\\) & F!__alive & \\(__alive W G!__alive\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX "__past|Error|UNREALIZABLE"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+# ltl explains a formula over a constant as realizable decides it: the
+# constant stays in its atoms, a free symbol, with no stream of its own
+add_repl_test(ltl_decisions-ltl_constant_stays_free
+	"ltl (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
+	"  p0  :=  o1\\[t\\]:sbf = <:c>:sbf\n  p1  :=  o1\\[t\\]:sbf = 0\n.*\nLTL skeleton: \\(G\\(p0\\)\\) & \\(F\\(p1\\)\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt)
+
+# ltl explains a formula whose only temporal operators are past ones as
+# realizable decides it, at every step: H and O of an input agree at step 0
+# only, so no strategy holds them equal and the first round finds none
+add_repl_test(ltl_decisions-ltl_past_only_held_at_every_step
+	"ltl (H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1))"
+	"LTL skeleton: \\(G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
+	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv)
+
 # normal forms keep U / R / W / S / T and CTL* scopes as opaque literals
 add_repl_test(ltl_decisions-dnf_keeps_until
 	"dnf (o1[t] = 1 || o2[t] = 1) until (o3[t] = 1)"
