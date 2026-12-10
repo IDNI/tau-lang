@@ -267,7 +267,7 @@ Tests use the **doctest** framework (`src/doctest.h`). Test organization uses `T
 
 `tests/CMakeLists.txt` keeps a `TAU_SKIP_TESTS` cache list of C++ suites that are not built by default because REPL tests cover the same ground; pass `-DTAU_SKIP_TESTS=` (empty) to build and run them too.
 
-A `Debug` build multiplies every ctest `TIMEOUT` by `TAU_TEST_TIME_SCALE` (default 10 there, 1 elsewhere) and runs the REPL cases with `TAU_LTL_TIMEOUT` at 60 s times the scale, unless a case sets it (`cmake/tau-test-time-scale.cmake`).
+A `Debug` build multiplies every ctest `TIMEOUT` by `TAU_TEST_TIME_SCALE` (default 10 there, 1 elsewhere) (`cmake/tau-test-time-scale.cmake`). No REPL case runs under a time or memory limit unless it sets one (`TAU_TIME_LIMIT`, `--time-limit`, `set time-limit`, and the same for `memory-limit`).
 
 `TAU_SLOW_TESTS` in the same file lists the tests that take minutes each. ctest starts them first, and `-DTAU_TEST_SKIP_SLOW=ON` leaves them out: their C++ suites are not built and their other entries register disabled.
 
@@ -680,7 +680,7 @@ The external C++ API. Template specializations live in `api.tmpl.h`, `api.tmpl.s
   in `src/tau_options.h`, the options of the executable in `src/cli_options.h`.
 - An option has one name for the command line, the REPL, the environment and
   the bindings. The environment variable is `TAU_` plus the name in upper case,
-  with `-` as `_` (`max-fixpoint-steps` reads `TAU_MAX_FIXPOINT_STEPS`).
+  with `-` as `_` (`time-limit` reads `TAU_TIME_LIMIT`).
   The options of the executable alone read no variable, except `color`, `cxx`
   and `sdk-dir`.
 - A bad value of a variable is an error, and tau exits with 1. The CLI warns
@@ -695,6 +695,8 @@ The external C++ API. Template specializations live in `api.tmpl.h`, `api.tmpl.s
 - The library raises no exception. Every error travels in a `result<T>` report.
   `result<T>` lives in `external/parser/src/utility/diagnostics.h`. The tau
   helpers and the `TAU_TRY` macros live in `src/tau_diagnostics.h`.
+- `limit_reached` (`src/global_limits.h`) is the one exception, and it never
+  leaves an `api` entry or a binding.
 - Never add a new `throw` site. Do not wrap a failed `result<T>` in an exception
   for a caller that still throws.
 - A `result<T>` that reaches a function which still throws changes that

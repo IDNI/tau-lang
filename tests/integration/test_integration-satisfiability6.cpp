@@ -1301,10 +1301,34 @@ TEST_SUITE("satisfiability argument guards and limits") {
 			code::unsupported_operation) );
 	}
 
-	// The delay chain needs at least four unrolling steps (see
-	// find_fixpoint_chi above), so a cap of two gives up with an error
-	// instead of a partial continuation.
-	TEST_CASE("find_fixpoint_chi gives up at the fixpoint step limit") {
+	// The chi search has no step cap either. Its first fixpoint test comes
+	// after as many steps as the lookback, so a lookback of 501 takes it
+	// past step 500, where the former cap (max-fixpoint-steps, 500 by
+	// default) gave up. An identity kept as written, with the hooks off,
+	// keeps the window of 501 steps while every iterate is T, so the search
+	// is cheap. A sat query rarely reaches the chi search: the flags of its
+	// sometimes part can most often be forced down at the first step.
+	TEST_CASE("the chi search takes the steps it needs past step 500") {
+		trefs io = spec_io_vars("always o1[t-501] = 0.");
+		REQUIRE(io.size() == 1);
+		tref term = tau::get(tau::bf, io.front());
+		tref identity;
+		{
+			use_hooks_guard<node_t> keep_identity(false);
+			identity = tau::build_bf_eq(term, term);
+		}
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_chi<node_t>(identity, tau::_T(), io,
+			initials, 501);
+		REQUIRE(res.has_value());
+		CHECK(res.value().second == 500);
+		CHECK(tau::get(res.value().first).equals_T());
+	}
+
+	// The delay chain needs more than two unrolling steps (see
+	// find_fixpoint_chi above); the search has no step cap and reaches
+	// the fixpoint.
+	TEST_CASE("find_fixpoint_chi takes the steps its fixpoint needs") {
 		tref chi_base = spec_always_body("always (o2[t] = o1[t-1] && "
 			"o3[t] = o2[t-1] && o4[t] = o3[t-1]).");
 		tref st = spec_always_body("always o4[t] = 1.");
@@ -1312,14 +1336,13 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		REQUIRE( st != nullptr );
 		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
 		std::set<std::pair<std::string, int_t>> initials;
-		const size_t saved = max_fixpoint_steps;
-		max_fixpoint_steps = 2;
 		auto weakened = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
 			initials, 1);
-		max_fixpoint_steps = saved;
-		CHECK( rejected_with(weakened, code::solver_error) );
+		REQUIRE( weakened.has_value() );
+		CHECK( weakened.value().second > 2 );
+		CHECK( !tau::get(weakened.value().first).equals_F() );
 		// without a target the continuation strengthens instead, and the
-		// chain still reaches its fixpoint within the default cap
+		// chain reaches its fixpoint too
 		auto plain = find_fixpoint_chi<node_t>(chi_base, tau::_T(), io_vars,
 			initials, 1);
 		REQUIRE( plain.has_value() );
@@ -1337,6 +1360,41 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
 			initials, 2);
 		CHECK( rejected_with(res, code::solver_error) );
+	}
+
+	// Every phi iterate of an always part that reads 501 steps back is the
+	// same formula over two stream positions: the search sees that tree
+	// again at its first step and ends where the fixpoint test is first
+	// made, with the step count of the unrolling.
+	TEST_CASE("find_fixpoint_phi: a long lookback keeps an iterate of the state") {
+		tref fm = spec_always_body("always o1[t] = o1[t-501].");
+		trefs io_vars = io_vars_of(fm);
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
+			initials, 501);
+		REQUIRE( res.has_value() );
+		CHECK( res.value().second == 500 );
+		std::set<int_t> time_points;
+		for (tref v : io_vars_of(res.value().first))
+			time_points.insert(get_io_time_point<node_t>(v));
+		CHECK( time_points == std::set<int_t>{ 0, 501 } );
+	}
+
+	// o3 stays 0, so o2 must be 0 one step earlier and o1 two steps
+	// earlier: the iterates strengthen twice before the fixpoint.
+	TEST_CASE("find_fixpoint_phi: the iterates strengthen until the fixpoint") {
+		tref fm = spec_always_body("always (o2[t] = o1[t-1] && "
+			"o3[t] = o2[t-1] && o3[t] = 0).");
+		trefs io_vars = io_vars_of(fm);
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_phi<node_t>(fm, tau::_T(), io_vars,
+			initials, 1);
+		REQUIRE( res.has_value() );
+		CHECK( res.value().second == 2 );
+		tref zero = spec_always_body("always (o1[1] = 0 && o2[1] = 0).");
+		auto implied = is_nso_impl<node_t>(res.value().first, zero);
+		REQUIRE( implied.has_value() );
+		CHECK( implied.value() );
 	}
 
 	TEST_CASE("print_fixpoint_info writes to stderr in debug output mode") {

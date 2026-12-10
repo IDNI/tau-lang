@@ -30,6 +30,8 @@
 #include "defs.h"
 #include "tau_string_hash.h"
 #include "tau_diagnostics.h"
+#include "global_limits.h"
+#include "limited_reading.h"
 #include "tau_parser.generated.h"
 
 namespace idni::tau_lang {

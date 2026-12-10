@@ -681,6 +681,40 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 #endif
 }
 
+// A variable of qlt is a point, which only qlt's own point solver gives. That
+// solver checks its model itself, so a model failing an atom of the system is
+// a defect of the solver: an internal error, not a system it cannot decide.
+TEST_SUITE("point solver contract") {
+
+	tref atom(const char* src) {
+		return get_nso_rr<node_t>(tau::get(src).value_or(nullptr))
+			.value().main->get();
+	}
+
+	TEST_CASE("every BA whose variables are points has a point solver") {
+		static_assert(ba_has_omcat_solve_inequality_system<node_t, qlt>);
+		CHECK( pack_type_is_non_aba_omcat<node_t>(
+			ba_types<node_t>::id(qlt_type<node_t>())) );
+	}
+
+	TEST_CASE("a model that fails an atom is an internal error") {
+		const size_t type_id = ba_types<node_t>::id(qlt_type<node_t>());
+		tref gt = atom("x : qlt > {1}:qlt.");
+		tref x = tau::get(gt)[0].first();
+		inequality_system<node_t> sys;
+		sys.insert(gt);
+		solution<node_t> wrong;
+		wrong[x] = qlt_point_constant<node_t>(qlt_rational(0, 1), type_id);
+		auto r = check_point_model<node_t>(sys, wrong);
+		REQUIRE_FALSE( r.has_value() );
+		CHECK( report_has_code(r.report(), code::internal_error) );
+		CHECK_FALSE( report_has_code(r.report(), code::solver_error) );
+		solution<node_t> right;
+		right[x] = qlt_point_constant<node_t>(qlt_rational(2, 1), type_id);
+		CHECK( check_point_model<node_t>(sys, right).has_value() );
+	}
+}
+
 // Fourier-Motzkin elimination of an existential qlt variable bounded on both
 // sides by other terms: every lower bound meets every upper bound, strictly
 // iff either bound is strict. A body outside the fragment gives nullptr.

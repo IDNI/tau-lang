@@ -2,9 +2,9 @@
 
 // Test stub standing in for Spot's ltlsynt: every synthesis call answers
 // UNREALIZABLE at once, and every --print-game-hoa call outlasts any small
-// ltl-timeout, so the data game is never built. With an input atom reading
-// several steps, no check can then decide the spec: it is UNKNOWN. A program
-// and not a script, so a Windows build starts it as ltlsynt.exe.
+// time limit, so the data game is never built. With an input atom reading
+// several steps, no check can then decide the spec within the limit. A
+// program and not a script, so a Windows build starts it as ltlsynt.exe.
 
 #include <chrono>
 #include <cstdio>

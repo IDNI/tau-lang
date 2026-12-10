@@ -182,9 +182,9 @@ result<std::optional<solution<node>>> solve_system(
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
  * @return A solution; nullopt when none is found, which with ordering atoms
- * means unsolved rather than unsat; a `code::solver_error` error when the
- * owner of a non-ABA omega-categorical type has no point solver or its model
- * fails an atom.
+ * means unsolved rather than unsat; a `code::internal_error` error when the
+ * point solver's model fails an atom (every BA whose variables are points
+ * has a point solver, which the solver checks as it compiles).
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,
@@ -255,7 +255,8 @@ tref var, tref term);
  * (beside the `code::unsat` of the search it stopped, also the check for a
  * solution beyond a minimum or maximum) or a point solver cannot decide;
  * `code::internal_error` when a value built failed its own check (no
- * `code::unsat` then); `code::unsupported_operation` for a
+ * `code::unsat` then) or a point solver's model fails an atom;
+ * `code::unsupported_operation` for a
  * full-LTL operator or a clause the solver cannot handle;
  * `code::invalid_argument` for a null @p form; `code::internal_error` when
  * normalization fails.

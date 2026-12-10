@@ -706,11 +706,12 @@ std::variant<tref, inference_error, parse_error> update_ba_constant(
 	auto type = std::get<std::optional<size_t>>(resolved);
 	if (!type || type.value() == untyped_type_id<node>()) return n;
 	if (tau::get(n).data() == 0) {
-		auto saved_hooks = tau::use_hooks;
-		tau::use_hooks = true;
-		auto parsed = tau::get_ba_constant_from_source(
-			tau::get(n).first_tree().get_string_id(), type.value());
-		tau::use_hooks = saved_hooks;
+		auto parsed = [&] {
+			use_hooks_guard<node> hooks_on(true);
+			return tau::get_ba_constant_from_source(
+				tau::get(n).first_tree().get_string_id(),
+				type.value());
+		}();
 		if (!parsed.has_value() || parsed.value() == nullptr)
 			return parse_error{canonize<node>(n), type.value(),
 				parse_detail(std::move(parsed))};
@@ -1715,9 +1716,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	LOG_TRACE << "infer_ba_types/n: " << LOG_FM(n);
 	LOG_DEBUG << "Inferring the BA types of: " << LOG_FM(n);
 
-	// We restore the original value of use_hooks at the end of the function
-	auto using_hooks = tau::use_hooks;
-	tau::use_hooks = false;
+	// off for the call, and restored however it ends: an error, or a limit
+	// of the command thrown through it
+	use_hooks_guard<node> hooks_off(false);
 
 	type_inference_options options = user_options;
 
@@ -2746,7 +2747,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// We visit the tree and return the transformed root if no error happened.
 	// If an error happened we return nullptr.
 	pre_order<node>(n).visit(on_enter, idni::all, on_leave, on_between);
-	if (error) return tau::use_hooks = using_hooks,
+	if (error) return
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	// We add to the transformed map the untyping of the bf_t's and the bf_f's.
 	// ...some code here...
@@ -2755,7 +2756,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	LOG_DEBUG << "Scopes typed, retyping the operators and references of: "
 		<< LOG_VAL(new_n);
 
-	if (new_n == nullptr) return tau::use_hooks = using_hooks,
+	if (new_n == nullptr) return
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	auto updated = update<node>(resolver, new_n, { tau::typeable_symbol, tau::bf_ref }, options);
 	if (!std::holds_alternative<tref>(updated)) {
@@ -2785,7 +2786,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			else LOG_ERROR << msg << ", in " << tau::get(err->element) << ".\n";
 		} else inference_error_message<node>(std::get<parse_error>(updated),
 			options.diagnostics);
-		return tau::use_hooks = using_hooks,
+		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
 
@@ -2804,7 +2805,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(bad->first))}});
 		else LOG_ERROR << msg << ", in " << tau::get(bad->first) << ".\n";
-		return tau::use_hooks = using_hooks,
+		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
 	new_n = constants_as_symbols<node>(new_n);
@@ -2814,7 +2815,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	LOG_DEBUG << "BA types inferred: " << LOG_VAL(new_n);
 	LOG_TRACE << "infer_ba_types/new_n: " << LOG_VAL(new_n);
 
-	tau::use_hooks = using_hooks;
 	return std::pair<tref, subtree_map<node, size_t>>{ new_n, std::move(n_global_scope) };
 }
 
