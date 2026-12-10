@@ -323,9 +323,40 @@ static subtree_unordered_map<node, bool>& feasibility_cache() {
 }
 #endif // TAU_CACHE
 
+// The reports, as warnings, of the satisfiability checks that gave no answer
+// in the current ltl_undecided_checks_scope. They explain only an UNKNOWN
+// that rests on such a check (ltl_verdict_undecided), which takes them with
+// take_undecided_checks; a decision that reaches a verdict drops them.
+inline thread_local report ltl_undecided_checks;
+inline thread_local size_t ltl_undecided_checks_depth = 0;
+
+// Holds ltl_undecided_checks for one decision, beside its ltl_verdict_scope:
+// a nested scope passes its reports on to the enclosing one, the outermost
+// drops them.
+struct ltl_undecided_checks_scope {
+	report outer = std::exchange(ltl_undecided_checks, report{});
+	ltl_undecided_checks_scope() { ++ltl_undecided_checks_depth; }
+	~ltl_undecided_checks_scope() {
+		if (--ltl_undecided_checks_depth) {
+			outer.append(std::move(ltl_undecided_checks));
+			ltl_undecided_checks = std::move(outer);
+		} else ltl_undecided_checks = report{};
+	}
+	ltl_undecided_checks_scope(const ltl_undecided_checks_scope&) = delete;
+	ltl_undecided_checks_scope& operator=(
+		const ltl_undecided_checks_scope&) = delete;
+};
+
+// Moves the reports of the undecided checks of the current scope to @p r.
+template <typename R>
+static void take_undecided_checks(R& r) {
+	r.append(std::exchange(ltl_undecided_checks, report{}));
+}
+
 // is_non_temp_nso_satisfiable of `f`, its report appended to `r`; nullopt
-// when it gives no answer, whose errors are then warnings: a later, larger
-// budget may decide it.
+// when it gives no answer. A later check may still decide the formula, so
+// that report is no part of `r`: its errors, as warnings, wait in
+// ltl_undecided_checks for an UNKNOWN that rests on them.
 template <NodeType node, typename R>
 static std::optional<bool> decided_satisfiability(tref f, R& r) {
 	auto sat = is_non_temp_nso_satisfiable<node>(f);
@@ -336,7 +367,12 @@ static std::optional<bool> decided_satisfiability(tref f, R& r) {
 	}
 	report cand = std::move(sat).report();
 	cand.demote_errors_to_warnings();
-	r.append(std::move(cand));
+	for (size_t i = 0; i < cand.nodes().size(); ++i)
+		if (cand.nodes()[i].tag == code::warning)
+			LOG_DEBUG << "Satisfiability check undecided: "
+				<< cand.format_message(i);
+	if (ltl_undecided_checks_depth)
+		ltl_undecided_checks.append(std::move(cand));
 	return std::nullopt;
 }
 
