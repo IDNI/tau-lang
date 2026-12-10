@@ -282,11 +282,12 @@ add_repl_test(early_time-explicit_refuses_forward_read_beside_alternatives
 	"not rewritten: a forward read beside an always statement" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 # fourth review: a forward read beside a time constraint in a disjunction.
-# F today; the formula kept as it is means T from step 0 (its first
-# alternative holds at every step)
+# T: the first alternative holds at every step. The lowering delays the
+# clause, and its first alternative, `G [t >= 1]`, starts at step 1 with
+# the rest
 add_repl_test(early_time-forward_read_beside_time_constraint_verdict_today
 	"sat (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
-	"%1: F[\r\n]" NO_TRACE)
+	"%1: T[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_time_constraint
 	"explicit (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an always statement"
@@ -342,13 +343,12 @@ set_tests_properties(test_repl-early_time-explicit_corpus_checker_second_numbere
 	PROPERTIES PASS_REGULAR_EXPRESSION "G o8\\[t\\] = 0: today several verdicts")
 
 # fifth review: a forward read beside an alternative that holds a time
-# constraint and reads no stream, with no always alternative. T today: the
-# lowering delays the clause, the left alternative becomes `F [t < 1]` and
-# starts at step 0. The formula kept as it is means F from step 0 (`[t < 0]`
-# never holds), so the rewrite refuses it
+# constraint and reads no stream, with no always alternative. F: `[t < 0]`
+# never holds. The lowering delays the clause, and its left alternative,
+# `F [t < 1]`, starts at step 1 with the rest
 add_repl_test(early_time-forward_read_beside_unread_constraint_verdict_today
 	"sat (F [t<0]) || (F ([t<0] && o1[t+1]=0))"
-	"%1: T[\r\n]" NO_TRACE)
+	"%1: F[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_unread_constraint
 	"explicit (F [t<0]) || (F ([t<0] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint"
