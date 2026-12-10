@@ -1388,6 +1388,43 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 		data_arena<node_t> b;
 		CHECK_FALSE(build_data_arena<node_t>(b, game(1), {}));
 	}
+
+	// sd names a parity condition of two colours Rabin 1 (for F G p0): the
+	// arena is read, the rejecting colour above the accepting one
+	TEST_CASE("a game whose parity condition is named Rabin 1 builds an "
+		"arena")
+	{
+		auto g = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 2\n"
+			"Start: 0\nAP: 1 \"p0\"\nacc-name: Rabin 1\n"
+			"Acceptance: 2 Fin(0) & Inf(1)\nspot-state-player: 0 1\n"
+			"controllable-AP: 0\n--BODY--\nState: 0\n[t] 1\nState: 1\n"
+			"[0] 0 {0}\n[!0] 0 {1}\n--END--\n");
+		REQUIRE(g.has_value());
+		data_arena<node_t> a;
+		REQUIRE(build_data_arena<node_t>(a, g.value(), {}));
+		int rejecting = -1, accepting = -1;
+		for (const auto& v : a.v)
+			if (v.priority > 1)
+				(v.priority % 2 ? accepting : rejecting) = v.priority;
+		CHECK(rejecting > accepting);
+		CHECK(accepting % 2 == 1);
+	}
+
+	// The pipeline reads every fixed step through a stream of its own
+	// before the game; an atom that still reads one is a gap of the
+	// pipeline, an internal error.
+	TEST_CASE("an atom at a fixed step is an internal error of the data "
+		"game")
+	{
+		auto atom = api<node_t>::get_formula("o1[0]:bv[1] = 1");
+		REQUIRE(atom.has_value());
+		const std::vector<std::pair<tref, std::string>> atoms{
+			{ atom.value(), "p0" } };
+		auto r = solve_data_game<node_t>("G(F(p0))", atoms, {}, { "p0" },
+			true);
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+	}
 }
 
 TEST_SUITE("LTL(ABA) open points: feasibility helpers") {
