@@ -237,6 +237,9 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	trefs latch_atoms;
 	std::vector<tref> hoist_conjuncts = collect_hoist_conjuncts<node>(fm,
 		sol.atoms, latch_atoms);
+	std::vector<int_t> hoist_starts;
+	for (tref c : hoist_conjuncts)
+		hoist_starts.push_back(clause_start_of<node>(fm, c));
 	const bool latch_positional = !latch_atoms.empty();
 
 	// Keep occurrence times in the skeleton. Intern each data proposition
@@ -323,7 +326,7 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	// no-op (returns "") when the formula has no positional atoms.
 	std::vector<std::pair<tref, std::string>> latched;
 	TAU_TRY(std::string step_counter_extra, apply_step_counter_encoding<node>(
-		hoist_conjuncts, latch_atoms, latched, sol.atoms,
+		hoist_conjuncts, hoist_starts, latch_atoms, latched, sol.atoms,
 		sol.input_props, sol.output_props,
 		sol.counter_highest_initial_pos, sol.counter_relativized_props,
 		sol.counter_gated_props, sol.counter_bits));
