@@ -410,8 +410,10 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 		sol.game_skeleton = game_skeleton
 			+ sol.skeleton.substr(constraints_end);
 	if (!environment_testers.empty()) {
+		// exact: a state the environment may set off its operator's
+		// value would make a loss no proof
 		std::string definition = "1";
-		append_tester_constraints(definition, environment_testers);
+		append_tester_constraints(definition, environment_testers, true);
 		for (const auto& t : environment_testers)
 			sol.input_props.push_back(t.state_var);
 		for (std::string* s : { &sol.skeleton, &sol.game_skeleton })
@@ -1108,7 +1110,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
 // A past tester whose operands read the future is exact only when it reads
 // no input: the system owns it and would have to predict the input, so its
-// win is a win and its loss a lower bound. Given to the environment under
+// win is a win and its loss a lower bound. Where the formula reads the
+// operator in one polarity only, the system's state only bounds it from the
+// side that polarity needs (append_tester_constraints), and predicts nothing
+// the formula does not need. Given to the environment under
 // `definition -> formula`, the prediction leaks to the system instead, so a
 // loss there is a proof. Between the two the verdict stays open. The
 // operators an identity removes first (rewrite_past_over_future) never
