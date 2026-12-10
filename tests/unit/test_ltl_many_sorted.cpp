@@ -1,8 +1,12 @@
-// 250 nontrivial many-sorted LTL realizability tests.
-// Every formula mixes at least 2 data-sort types (qlt, bv, sbf, hsb, qint, tau).
-// Tests cover all 15 type-pairs, diverse triples, 4/5/6-type combos,
-// and a rich mix of temporal operators (G, F, U, R, S) with cross-type
-// implications, past references, negation, and input-output interaction.
+// 260 many-sorted LTL realizability tests. Every formula holds at least two
+// data sorts (qlt, bv, sbf, hsb, qint, tau); the cases cover all 15 sort
+// pairs, triples and 4/5/6-sort combinations, with G, F, U, R and S, past
+// references and negation. Most UNREAL verdicts come from a contradiction
+// among the atoms of one sort, with the atoms of the other sorts beside it.
+// A game across sorts, where an input of one sort decides what an output of
+// another sort must do, is the point of MS-0013, MS-0024, MS-0057, MS-0065
+// and of the block from MS-0251 on, where each UNREAL game has a REAL twin
+// that differs only in who controls the deciding stream.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -112,8 +116,9 @@ TEST_CASE("[MS-0012] qlt+qint: temporal nesting F(G) across types" * doctest::sk
 	CHECK(realizable(fm));
 }
 
-TEST_CASE("[MS-0013] qlt+qint: UNREAL — qlt forces impossible range") {
-	const char* fm = "G (o1[t]:qlt = {1/2}:qlt && o1[t]:qlt = {2/3}:qlt).";
+// The environment plays i1 = [0, 1), which asks o1 for two values at once.
+TEST_CASE("[MS-0013] qlt+qint: UNREAL — a qint input forces a qlt contradiction") {
+	const char* fm = "G (i1[t]:qint = {[0, 1)}:qint -> (o1[t]:qlt = {1/2}:qlt && o1[t]:qlt = {2/3}:qlt)).";
 	REQUIRE(spec_main(fm) != nullptr);
 	CHECK_FALSE(realizable(fm));
 }
@@ -186,8 +191,9 @@ TEST_CASE("[MS-0023] bv+qint: G both constant") {
 	CHECK(realizable(fm));
 }
 
-TEST_CASE("[MS-0024] bv+qint: UNREAL — bv contradicts itself") {
-	const char* fm = "G (o1[t]:bv[8] = {42}:bv[8] && o1[t]:bv[8] = {0}:bv[8]).";
+// The environment plays i1 = [0, 1), which asks o1 for two values at once.
+TEST_CASE("[MS-0024] bv+qint: UNREAL — a qint input forces a bv contradiction") {
+	const char* fm = "G (i1[t]:qint = {[0, 1)}:qint -> (o1[t]:bv[8] = {42}:bv[8] && o1[t]:bv[8] = {0}:bv[8])).";
 	REQUIRE(spec_main(fm) != nullptr);
 	CHECK_FALSE(realizable(fm));
 }
@@ -406,8 +412,9 @@ TEST_CASE("[MS-0056] qlt+bv+sbf: G(F) on all three types" * doctest::skip(!ltlsy
 	CHECK(realizable(fm));
 }
 
-TEST_CASE("[MS-0057] qlt+bv+sbf: UNREAL — G constant then F different" * doctest::skip(!ltlsynt_available())) {
-	const char* fm = "(G (o1[t]:qlt = {0}:qlt)) && (F (o1[t]:qlt = {1}:qlt)).";
+// The environment keeps i1 = X, so o1 stays 0 and never becomes 1.
+TEST_CASE("[MS-0057] qlt+bv+sbf: UNREAL — an sbf input holds a qlt output constant, F wants it changed" * doctest::skip(!ltlsynt_available())) {
+	const char* fm = "(G (i1[t]:sbf = {X}:sbf -> o1[t]:qlt = {0}:qlt)) && (G (i1[t]:sbf != {X}:sbf -> o2[t]:bv[8] = {0}:bv[8])) && (F (o1[t]:qlt = {1}:qlt)).";
 	REQUIRE(spec_main(fm) != nullptr);
 	CHECK_FALSE(realizable(fm));
 }
@@ -456,8 +463,9 @@ TEST_CASE("[MS-0064] qlt+bv+hsb: past reference on qlt, G on bv+hsb") {
 	CHECK(realizable(fm));
 }
 
-TEST_CASE("[MS-0065] qlt+bv+hsb: UNREAL — qlt always positive but F requires negative" * doctest::skip(!ltlsynt_available())) {
-	const char* fm = "(G (o1[t]:qlt > {0}:qlt)) && (F (o1[t]:qlt < {0}:qlt)).";
+// The environment keeps i1 = 0, so o1 stays positive and never negative.
+TEST_CASE("[MS-0065] qlt+bv+hsb: UNREAL — a bv input keeps a qlt output positive, F wants it negative" * doctest::skip(!ltlsynt_available())) {
+	const char* fm = "(G (i1[t]:bv[8] = {0}:bv[8] -> o1[t]:qlt > {0}:qlt)) && (G (o3[t]:hsb = {top}:hsb)) && (F (o1[t]:qlt < {0}:qlt)).";
 	REQUIRE(spec_main(fm) != nullptr);
 	CHECK_FALSE(realizable(fm));
 }
@@ -476,7 +484,7 @@ TEST_CASE("[MS-0067] qlt+bv+qint: F liveness three types" * doctest::skip(!ltlsy
 	CHECK(realizable(fm));
 }
 
-TEST_CASE("[MS-0068] qlt+bv+qint: UNREAL — qlt contradiction") {
+TEST_CASE("[MS-0068] qlt+bv: UNREAL — qlt contradiction") {
 	const char* fm = "G (o1[t]:qlt = {1/2}:qlt && o1[t]:qlt = {2/3}:qlt && o2[t]:bv[8] = {42}:bv[8]).";
 	REQUIRE(spec_main(fm) != nullptr);
 	CHECK_FALSE(realizable(fm));
@@ -532,7 +540,7 @@ TEST_CASE("[MS-0076] qlt+bv+tau: Until on qlt with G on bv+tau" * doctest::skip(
 	CHECK(realizable(fm));
 }
 
-TEST_CASE("[MS-0077] qlt+bv+tau: UNREAL — bv forever 0 and F requires non-0" * doctest::skip(!ltlsynt_available())) {
+TEST_CASE("[MS-0077] qlt+bv: UNREAL — bv forever 0 and F requires non-0" * doctest::skip(!ltlsynt_available())) {
 	const char* fm = "(G (o1[t]:qlt > {0}:qlt && o2[t]:bv[8] = {0}:bv[8])) && (F (o2[t]:bv[8] != {0}:bv[8])).";
 	REQUIRE(spec_main(fm) != nullptr);
 	CHECK_FALSE(realizable(fm));
@@ -1649,6 +1657,85 @@ TEST_CASE("[MS-0249] 6-type: complex implication with disjunction and negation")
 
 TEST_CASE("[MS-0250] 6-type: comprehensive six-type with varied temporal ops" * doctest::skip(!ltlsynt_available())) {
 	const char* fm = "(G (o1[t]:qlt > {0}:qlt && o1[t]:qlt < {1}:qlt && o3[t]:sbf = {X & Y}:sbf && o4[t]:hsb = {top}:hsb && o6[t]:tau = {T.}:tau)) && (F (o2[t]:bv[8] = {#b10110101}:bv[8])) && ((o5[t]:qint = {[0, 1)}:qint) until (o5[t]:qint = {[1/4, 3/4)}:qint)).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK(realizable(fm));
+}
+
+// ============================================================================
+// Games across sorts: 10 tests (MS-0251 .. MS-0260)
+// An input of one sort decides what an output of another sort must do. Each
+// UNREAL game has a REAL twin that differs only in who controls the deciding
+// stream (the environment's i1 there, the system's o2 here): reading an input
+// as an output, or the reverse, fails one of the two.
+// ============================================================================
+
+// The environment plays i1 != X, which forces o1 = 2 against o1 != 2.
+TEST_CASE("[MS-0251] sbf+bv: UNREAL game — an sbf input forces a forbidden bv output") {
+	const char* fm = "G ((i1[t]:sbf = {X}:sbf -> o1[t]:bv[8] = {1}:bv[8]) && (i1[t]:sbf != {X}:sbf -> o1[t]:bv[8] = {2}:bv[8]) && o1[t]:bv[8] != {2}:bv[8]).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK_FALSE(realizable(fm));
+}
+
+// Twin of MS-0251: the system plays o2 = X and o1 = 1.
+TEST_CASE("[MS-0252] sbf+bv: REAL twin — the system holds the sbf stream") {
+	const char* fm = "G ((o2[t]:sbf = {X}:sbf -> o1[t]:bv[8] = {1}:bv[8]) && (o2[t]:sbf != {X}:sbf -> o1[t]:bv[8] = {2}:bv[8]) && o1[t]:bv[8] != {2}:bv[8]).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK(realizable(fm));
+}
+
+// The environment plays i1 != 0, which forces o1 = Y against o1 != Y.
+TEST_CASE("[MS-0253] bv+sbf: UNREAL game — a bv input forces a forbidden sbf output") {
+	const char* fm = "G ((i1[t]:bv[8] = {0}:bv[8] -> o1[t]:sbf = {X}:sbf) && (i1[t]:bv[8] != {0}:bv[8] -> o1[t]:sbf = {Y}:sbf) && o1[t]:sbf != {Y}:sbf).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK_FALSE(realizable(fm));
+}
+
+// Twin of MS-0253: the system plays o2 = 0 and o1 = X.
+TEST_CASE("[MS-0254] bv+sbf: REAL twin — the system holds the bv stream") {
+	const char* fm = "G ((o2[t]:bv[8] = {0}:bv[8] -> o1[t]:sbf = {X}:sbf) && (o2[t]:bv[8] != {0}:bv[8] -> o1[t]:sbf = {Y}:sbf) && o1[t]:sbf != {Y}:sbf).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK(realizable(fm));
+}
+
+// The environment keeps i1 > 0, so o1 stays 1 and never reaches 3.
+TEST_CASE("[MS-0255] qlt+bv: UNREAL game — a qlt input holds a bv output away from its goal" * doctest::skip(!ltlsynt_available())) {
+	const char* fm = "(G (i1[t]:qlt > {0}:qlt -> o1[t]:bv[8] = {1}:bv[8])) && (F (o1[t]:bv[8] = {3}:bv[8])).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK_FALSE(realizable(fm));
+}
+
+// Twin of MS-0255: the system plays o2 = 0, which frees o1 to reach 3.
+TEST_CASE("[MS-0256] qlt+bv: REAL twin — the system holds the qlt stream" * doctest::skip(!ltlsynt_available())) {
+	const char* fm = "(G (o2[t]:qlt > {0}:qlt -> o1[t]:bv[8] = {1}:bv[8])) && (F (o1[t]:bv[8] = {3}:bv[8])).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK(realizable(fm));
+}
+
+// The environment plays X once, then never Y: o1 must stay 0, so the
+// response 7 never comes.
+TEST_CASE("[MS-0257] sbf+bv: UNREAL game — an sbf request whose bv response the input forbids" * doctest::skip(!ltlsynt_available())) {
+	const char* fm = "(G (i1[t]:sbf = {X}:sbf -> F (o1[t]:bv[8] = {7}:bv[8]))) && (G (o1[t]:bv[8] = {0}:bv[8] || i1[t]:sbf = {Y}:sbf)).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK_FALSE(realizable(fm));
+}
+
+// Twin of MS-0257: the system never plays X, and o1 stays 0.
+TEST_CASE("[MS-0258] sbf+bv: REAL twin — the system holds the sbf requests" * doctest::skip(!ltlsynt_available())) {
+	const char* fm = "(G (o2[t]:sbf = {X}:sbf -> F (o1[t]:bv[8] = {7}:bv[8]))) && (G (o1[t]:bv[8] = {0}:bv[8] || o2[t]:sbf = {Y}:sbf)).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK(realizable(fm));
+}
+
+// The system answers every bv input in the sbf output.
+TEST_CASE("[MS-0259] bv+sbf: REAL game — the sbf output follows the bv input") {
+	const char* fm = "G ((i1[t]:bv[8] = {0}:bv[8] -> o1[t]:sbf = {X}:sbf) && (i1[t]:bv[8] != {0}:bv[8] -> o1[t]:sbf = {Y}:sbf)).";
+	REQUIRE(spec_main(fm) != nullptr);
+	CHECK(realizable(fm));
+}
+
+// The system answers each sbf request at once.
+TEST_CASE("[MS-0260] sbf+bv: REAL game — a bv response to every sbf request" * doctest::skip(!ltlsynt_available())) {
+	const char* fm = "G (i1[t]:sbf = {X}:sbf -> F (o1[t]:bv[8] = {7}:bv[8])).";
 	REQUIRE(spec_main(fm) != nullptr);
 	CHECK(realizable(fm));
 }

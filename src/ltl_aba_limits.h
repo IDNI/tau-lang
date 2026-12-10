@@ -15,6 +15,7 @@
 
 #include "logging.h"
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstddef>
 #include <optional>
@@ -195,8 +196,9 @@ inline constexpr size_t ltl_max_observations_hard = 30;
 
 /// The bounds of the Mealy view a data-game strategy is played through
 /// (`code_strategy::build_mealy`); past either the moves are played directly,
-/// and 0 builds no view. Set via `--ltl-mealy-max-states` /
-/// `--ltl-mealy-max-edges`, REPL `ltlmealymaxstates` / `ltlmealymaxedges`,
+/// and 0 builds no view. Set via the options `ltl-mealy-max-states` and
+/// `ltl-mealy-max-edges` (`--ltl-mealy-max-states`, `set ltl-mealy-max-states`,
+/// `TAU_LTL_MEALY_MAX_STATES`, and the same for the edges) or
 /// `api::set_ltl_mealy_max_states` / `api::set_ltl_mealy_max_edges`
 /// (defaults 4096 and 65536).
 inline size_t data_game_mealy_max_states = 4096;
@@ -206,8 +208,10 @@ inline size_t data_game_mealy_max_edges = size_t{1} << 16;
 /// The most edges of a Mealy view `tau gen` / `tau compile` carries as a
 /// table: past a few hundred edges the C++ compiler takes longer over the
 /// table than over the program that solves the spec as it runs. 0 carries
-/// none. Set via `--compile-max-table-edges`, REPL `compilemaxtableedges`
-/// or `api::set_compile_max_table_edges` (default 400).
+/// none. Set via the option `compile-max-table-edges`
+/// (`--compile-max-table-edges`, `set compile-max-table-edges`,
+/// `TAU_COMPILE_MAX_TABLE_EDGES`) or `api::set_compile_max_table_edges`
+/// (default 400).
 inline size_t compile_max_table_edges = 400;
 
 /// Seconds the cmake build `tau compile` runs may take before it is stopped
@@ -229,8 +233,10 @@ inline size_t compile_build_timeout = 3600;
 inline size_t ltl_max_game_aps_param = 30;
 
 /**
- * @brief Wall-clock cap, in seconds, on each external Spot call
- * (`ltlsynt`, and the `ltlfilt` tautology check); 0 disables the watchdog.
+ * @brief Wall-clock cap, in seconds, on each synthesis request; 0 disables
+ * the watchdog. The constructions a request asks `ltlsynt` for and the tools
+ * that check a strategy share it, each tool getting the time left, so one
+ * verdict takes at most this long; so does the `ltlfilt` tautology check.
  *
  * Runtime parameter by policy (`--ltl-timeout`, REPL `set ltl-timeout`,
  * `api::set_ltl_timeout_sec`). Default @ref ltl_timeout_sec_default, at most
@@ -339,13 +345,6 @@ inline size_t ltl_fixed_step_split_max_bits_param = 2;
 /// infinite traces, `finite` over the finite traces of LTLf, whose end the
 /// system chooses. Read through @ref ltl_finite_semantics.
 inline std::string ltl_semantics_param = "infinite";
-
-/// `ltl-parameters`: how the uninterpreted constants of a program-set
-/// expression are read (program_set.h). `existential` lets the program
-/// choose each value once, before the first input; `universal` asks the
-/// expression to be nonempty for every value, which the program may read.
-/// Read through @ref ltl_universal_parameters.
-inline std::string ltl_parameters_param = "existential";
 
 /// `ltl-propositions`: what one proposition of the LTL skeleton stands for.
 /// `atoms` gives each comparison over a stream its own proposition;
@@ -457,12 +456,6 @@ inline size_t ltl_fixed_step_split_max_bits() {
 /// True when `ltl-semantics` asks for the finite traces of LTLf.
 inline bool ltl_finite_semantics() { return ltl_semantics_param == "finite"; }
 
-/// True when `ltl-parameters` asks for the universal reading of the
-/// parameters of a program-set expression.
-inline bool ltl_universal_parameters() {
-	return ltl_parameters_param == "universal";
-}
-
 /// True when `ltl-propositions` gives a data subformula one proposition:
 /// `subformulas` or `hybrid`.
 inline bool ltl_subformula_propositions() {
@@ -508,6 +501,18 @@ struct ltl_semantics_scope {
 
 /// The proposition of an LTLf skeleton that holds on the finite trace.
 inline constexpr const char* ltl_alive_prop = "__alive";
+
+/// The hidden output stream that is 1 at every step of a finite trace. A
+/// comparison that can read past the end is guarded by a read of it at the
+/// same distance (guard_reads_past_end), so that a step past the end makes
+/// the comparison false (a plain read) or true (a starred read) whatever
+/// the normalizer later does to the comparison itself.
+inline constexpr const char* ltl_alive_stream = "o__ltl_alive";
+
+/// Whether @p name is a hidden stream of the finite-trace guards.
+inline bool is_ltl_guard_stream(const std::string& name) {
+	return name == ltl_alive_stream;
+}
 
 /**
  * @brief Effective cap on the rounds of one data fixpoint, within
@@ -609,6 +614,26 @@ inline thread_local bool ltl_past_over_future_rewrite = true;
  * would follow it read the same steps with no bound, so the decision stops.
  */
 inline thread_local bool ltl_data_game_timed_out = false;
+
+/**
+ * @brief While a data game is solved, when its `ltl-timeout` passes. Every
+ * step of the game that can take long reads it through
+ * @ref ltl_data_game_past_deadline.
+ */
+inline thread_local std::optional<std::chrono::steady_clock::time_point>
+	ltl_data_game_deadline;
+
+/**
+ * @brief Whether the data game being solved is past its `ltl-timeout`; sets
+ * @ref ltl_data_game_timed_out when it is.
+ */
+inline bool ltl_data_game_past_deadline() {
+	if (!ltl_data_game_deadline
+		|| std::chrono::steady_clock::now() < *ltl_data_game_deadline)
+			return false;
+	ltl_data_game_timed_out = true;
+	return true;
+}
 
 /**
  * @brief Set by a caller that decides the formula some other way when the

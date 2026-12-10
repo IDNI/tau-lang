@@ -30,9 +30,11 @@
 #	include "tau.h"
 #endif // DEBUG
 #include "cli_options.h"
+#include "env_names.h"
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "tau_compile.h"
+#include "repl_history_file.h"
 // a layered build instantiates the pack's templates in libTAU (-DTAU_PACK_SHARDS)
 #include "pack_extern.h"
 
@@ -216,6 +218,7 @@ int main(int argc, char** argv) {
 	auto env = repo.load_env("TAU_");
 	env.print_pending();
 	if (!env.has_value()) return 1;
+	misspelled_option_variables(repo, "TAU_").print_pending();
 
 	vector<string> args;
 	for (int i = 0; i < argc; i++) args.push_back(argv[i]);
@@ -254,6 +257,7 @@ int main(int argc, char** argv) {
 	tau_api::set_charvar(repo.get<bool>("charvar"));
 	tau_api::set_highlighting(repo.get<bool>("highlighting"));
 	tau_api::set_indenting(repo.get<bool>("indenting"));
+	pretty_printer_all_types = repo.get<bool>("print-types");
 
 	if (cmd == "gen" || cmd == "codegen") {
 		if (files.empty())
@@ -474,22 +478,32 @@ int main(int argc, char** argv) {
 		auto on = repo.set_text("color", "true");
 		on.print_pending();
 	}
+#if defined(_WIN32) && !defined(__CYGWIN__)
+	const bool typed = _isatty(_fileno(stdin));
+#else
+	const bool typed = isatty(STDIN_FILENO);
+#endif
+	// Only a session typed at a terminal keeps a history: a piped stdin
+	// neither reads nor grows the file (an empty path opens no file), and
+	// the file keeps its newest entries.
+	const string history = typed ? ".tau_history" : "";
+	if (typed) trim_history_file(history, repl_history_max_entries);
 	welcome();
 #ifdef TAU_PARSER_HAS_FTXUI
 	bool use_ftxui = !repo.get<bool>("legacy-repl");
 #ifdef TAU_WASM_NODE_CLI
 	// repl_ftxui runs interactive under Emscripten whatever stdin is, and
 	// waits forever after the first line of a piped stdin.
-	if (!isatty(STDIN_FILENO)) use_ftxui = false;
+	if (!typed) use_ftxui = false;
 #endif
 	if (use_ftxui) {
-		repl_ftxui<decltype(re)> rftx(re, "tau> ", ".tau_history");
+		repl_ftxui<decltype(re)> rftx(re, "tau> ", history);
 		re.reprompt();
 		const int rc = rftx.run();
 		return rc ? rc : re.exit_code();
 	}
 #endif
-	repl<decltype(re)> r(re, "tau> ", ".tau_history");
+	repl<decltype(re)> r(re, "tau> ", history);
 	re.reprompt();
 	const int rc = r.run();
 	return rc ? rc : re.exit_code();
