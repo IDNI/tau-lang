@@ -46,6 +46,10 @@ struct synthesis_options {
 	/// `timeout_sec`, and when none does the call is an error. Not applied
 	/// with `aiger` or `verify`, where ltlsynt checks for itself.
 	bool check = false;
+	/// `--unobservable-ins=`: inputs the strategy does not see. It reads the
+	/// other inputs only and must win whatever values these take. Only the
+	/// names listed here are hidden, whatever the names of the inputs.
+	std::vector<std::string> unobservable_ins = {};
 };
 
 /// Verdict of an `ltlsynt` synthesis call. `hoa` is non-empty only when
@@ -113,11 +117,13 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// killed is not repeated.
 ///
 /// @param formula LTL formula in Spot syntax.
-/// @param ins Input proposition names (`--ins=`, omitted when empty).
+/// @param ins Input proposition names (`--ins=`, omitted when empty); those
+/// of `opts.unobservable_ins` go as `--unobservable-ins=` instead.
 /// @param outs Output proposition names (`--outs=`, omitted when empty).
-/// When the two lists exceed a command line, only the shorter goes; when
-/// that one is empty or does not fit either, ltlsynt is not started and
-/// the result is an error.
+/// When the lists exceed a command line, the longer of `--ins=` and
+/// `--outs=` is left out and only the shorter goes; when that one is empty
+/// or does not fit either, ltlsynt is not started and the result is an
+/// error.
 /// @param timeout_sec Wall-clock limit in seconds of the whole call, `<= 0`
 /// for none: every ltlsynt call (the constructions asked again, and with
 /// `opts.check` every construction) and every tool of a check share it,
@@ -142,11 +148,14 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// passed as `--algo=`. The game is printed with `--polarity=no`,
 /// `--decompose=no`, `--global-equivalence=no` and `--bypass=no`, so it is
 /// the single, unsimplified arena over every proposition, with the exact
-/// letter language of the formula.
+/// letter language of the formula. The inputs of @p unobservable_ins go as
+/// `--unobservable-ins=`, as in `synthesize`; the printed game leaves them
+/// out.
 result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,
-	const std::string& algo = {});
+	const std::string& algo = {},
+	const std::vector<std::string>& unobservable_ins = {});
 
 /// Run `autfilt --dot` on HOA text (written to a temporary file) and return
 /// the rendered dot text; an error when autfilt is missing, times out

@@ -39,6 +39,17 @@ inline synthesis_options ltlsynt_options() {
 	return opts;
 }
 
+// ltlsynt_options() for a game over @p input_props: the testers among them
+// that the system does not see (hidden_tester_props) go as
+// `--unobservable-ins=`.
+inline synthesis_options ltlsynt_options(
+	const std::vector<std::string>& input_props)
+{
+	synthesis_options opts = ltlsynt_options();
+	opts.unobservable_ins = hidden_tester_props(input_props);
+	return opts;
+}
+
 // The constructions a parity game is asked with, in order: ltl-synth-algo
 // first, then acd, which usually gives the smallest parity game, then ps and
 // ds, which translate to a parity automaton. sd is asked only as
@@ -63,13 +74,15 @@ inline std::vector<std::string> ltlsynt_game_algorithms() {
 // those outputs: the dual game is Moore. The witness also goes into the
 // report, with the atom each prop stands for; when there is none, the
 // reason takes its place, so `ltl-witness` and `explain` never go silent.
+// A game whose loss decides nothing (ltl_witness_suppressed) shows none.
 inline void print_env_counter_strategy_witness(report& rep,
 	const std::string& ltl_formula,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props,
 	const ltlsynt_legend& legend, int timeout_sec)
 {
-	if (!ltl_witness_param && !ltl_witness_into_report) return;
+	if (ltl_witness_suppressed
+		|| (!ltl_witness_param && !ltl_witness_into_report)) return;
 	auto moore = ltlsynt_options();
 	moore.moore = true;
 	// a side channel: the counter-strategy is printed, never run
@@ -188,7 +201,7 @@ inline result<void> bound_strategy(std::string& hoa,
 	auto states = minimized_strategy(hoa);
 	if (!states || bound == 0 || *states <= bound) return r;
 	if (ltl_simplification_param.find("sat") == std::string::npos) {
-		synthesis_options opts = ltlsynt_options();
+		synthesis_options opts = ltlsynt_options(input_props);
 		opts.simplify = "bwoa-sat";
 		TAU_TRY(auto again, synthesize(ltl_formula, input_props,
 			output_props, timeout_sec, opts));
@@ -228,7 +241,7 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 	// usage error, no recognized verdict line) is forwarded as an error
 	// here, never read as a decided UNREALIZABLE.
 	TAU_TRY(auto verdict, synthesize(ltl_formula, input_props, output_props,
-		timeout_sec, ltlsynt_options()));
+		timeout_sec, ltlsynt_options(input_props)));
 
 	if (!verdict.realizable) {
 		LOG_DEBUG << "The ltlsynt verdict: UNREALIZABLE, no strategy for the "
@@ -358,7 +371,7 @@ inline result<synth_game> call_ltlsynt_game(
 	// an empty game a caller would read as UNREALIZABLE. Nothing transient
 	// is cached.
 	TAU_TRY(auto hoa, synthesize_game(phi_prop, ins, outs, timeout_sec,
-		algo));
+		algo, hidden_tester_props(ins)));
 
 	// Insert-then-copy: the freshly inserted entry is the newest in FIFO
 	// order, so an eviction triggered by this insert can only remove

@@ -874,6 +874,27 @@ example `G(o1[t] = 1 -> once i1[t] = 1)` says that every grant `o1` follows a
 request `i1`.
 A formula with past operators is decided through temporal testers (the ppLTLTT encoding)
 that carry each `S` and `T` to the synthesis engine as a state proposition.
+An operand of `S` or `T` may read the future, as in `O (F (i1[t] = 1))`; in a
+formula that reads an input, the operator's value at a step then depends on
+inputs not given yet. Its tester is then an input the program does not see,
+fixed by the tester's definition, so the verdict is exact:
+`(o1[t] = 1) W (O (F (i1[t] = 1)))` is realizable (o1 = 1 forever meets it),
+while `G([t > 0] -> ((o1[t] = 1) <-> O (F (i1[t] = 1))))` is not, since at
+step 1 the program would have to know whether i1 is ever 1. Over finite
+traces (`ltl-semantics finite`) a future operator in an operand of `S` or
+`T` reads only the steps of the trace, as one outside them does:
+`sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the trace has no step
+with `o2[t] = 1`. Identities
+remove some of these operators before the testers: `φ S ψ` is ψ when ψ stays
+true once true (`G χ`, `F χ` with such a χ, and their Boolean combinations),
+`φ T ψ` is ψ when ψ held before whenever it holds (`F χ`, `G χ` with such a
+χ, and their combinations), so `O (G χ)` is `G χ` and `H (F χ)` is `F χ` at
+every step; at the root of the formula, where time starts, `φ S ψ`, `φ T ψ`,
+`O ψ` and `H ψ` are ψ; and under a root-level `always`, `G(α -> O ψ)` is
+`(!α) W ψ` and `G(α -> H ψ)` is `G((F α) -> ψ)`, when the always part reads
+no lookback: one that does starts its always statements at that lookback
+(see [Lookback initialization](#lookback-initialization)), while `O ψ` there
+still sees the steps before it, so the testers decide it.
 `run` executes a pure past formula with a lookback of its own as a safety
 formula, with each `S` compiled to an auxiliary output stream.
 
@@ -1748,25 +1769,14 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   under a temporal operator that the normalizer does not eliminate has no
   proposition in the skeleton, so the answer is UNKNOWN
   (`realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))`).
-- **Past over future**: a past operator with a future operator in an operand,
-  in a formula that reads an input, is decided exactly where an identity
-  removes it before the testers: `φ S ψ` is ψ when ψ stays true once true
-  (`G χ`, `F χ` with such a χ, and their Boolean combinations), `φ T ψ` is ψ
-  when ψ held before whenever it holds (`F χ`, `G χ` with such a χ, and their
-  combinations), so `O (G χ)` is `G χ` and `H (F χ)` is `F χ` at every step;
-  at the root of the formula, where time starts, `φ S ψ`, `φ T ψ`, `O ψ` and
-  `H ψ` are ψ; and under a root-level `always`, `G(α -> O ψ)` is `(!α) W ψ`
-  and `G(α -> H ψ)` is `G((F α) -> ψ)`. So
-  `(o1[t] = 1) W (O (G (i1[t] = 1)))` is `(o1[t] = 1) W (G (i1[t] = 1))`,
-  realizable. A shape no identity covers, such as
-  `(o1[t] = 1) W (O (F (i1[t] = 1)))`, is read through two bounds: with the
-  operator's value chosen by the system, and with it chosen by the
-  environment. `realizable` answers when the bounds agree and UNKNOWN when
-  they differ, so such a formula the system can win may stay UNKNOWN.
-  Over finite traces (`ltl-semantics finite`) a future operator in an
-  operand of `S` or `T` reads only the steps of the trace, as one outside
-  them does: `sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the
-  trace has no step with `o2[t] = 1`.
+- **Past over future in `run`**: `run`, compiled programs and the AIGER
+  export play the tester of a past operator over a future operand as an
+  output, which has to predict the inputs. Where only the hidden tester of
+  `realizable` wins (see [Full LTL operators](#full-ltl-operators)), as in
+  `(o1[t] = 1) W (O (F (i1[t] = 1)))`, `run` finds no strategy, and says
+  that none was synthesised: a loss of the tester as an output proves
+  nothing, so `run` does not call the formula unrealizable, and neither
+  `ltl-witness` nor `explain` shows that game's counter-strategy.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
@@ -1973,11 +1983,11 @@ with some input sequence and some step where it outputs a nonzero value.
 A constant with no temporal operator is read as its `always`, as a
 specification is, so `{ o1[t] = i1[t] }:tau` and `{ always o1[t] = i1[t] }:tau`
 are one set. A past operator over a future operand inside a constant is read
-as `realizable` reads it: exact where one of its identities removes it, as
-in `{ (o1[t] = 1) W (O (G (i1[t] = 1))) }:tau'`, whose `O (G χ)` is `G χ`,
-and UNKNOWN through the two bounds otherwise (see
-[Known LTL limitations](#known-ltl-limitations)). Inside a run the Boolean
-operations on tau-typed stream values keep the previous reading.
+as `realizable` reads it, exactly (see
+[Full LTL operators](#full-ltl-operators)): in
+`{ (o1[t] = 1) W (O (G (i1[t] = 1))) }:tau'` an identity makes `O (G χ)`
+`G χ`. Inside a run the Boolean operations on tau-typed stream values keep
+the previous reading.
 
 `sometimes χ` has one reading everywhere: the programs that reach χ whatever
 the inputs do, which is `F χ` under the game. The complement of `always ψ` is

@@ -3647,11 +3647,12 @@ static result<std::optional<tref>> first_unforced_claim(
 // ── Past over future: exact rewrites ─────────────────────────────────────────
 //
 // A past operator whose operand reads the future is compiled into a tester
-// the system sets without knowing the inputs to come, so is_ltl_aba_realizable
-// reads it through two bounds. The identities below remove such an operator
-// and keep the language of the formula, so the verdict stays exact. The
-// positions are the steps of a trace, which starts at step 0: there is no
-// step before it, and `φ S ψ`, `φ T ψ`, `O ψ` and `H ψ` are ψ at step 0.
+// whose value depends on the inputs to come, so is_ltl_aba_realizable hides
+// it from the system when the formula reads an input. The identities below
+// remove such an operator and keep the language of the formula, so it needs
+// no tester. The positions are the steps of a trace, which starts at step
+// 0: there is no step before it, and `φ S ψ`, `φ T ψ`, `O ψ` and `H ψ` are
+// ψ at step 0.
 
 template <NodeType node>
 static bool is_antipersistent(tref fm);
