@@ -1849,11 +1849,21 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   `H ψ` are ψ; and under a root-level `always`, `G(α -> O ψ)` is `(!α) W ψ`
   and `G(α -> H ψ)` is `G((F α) -> ψ)`. So
   `(o1[t] = 1) W (O (G (i1[t] = 1)))` is `(o1[t] = 1) W (G (i1[t] = 1))`,
-  realizable. A shape no identity covers, such as
-  `(o1[t] = 1) W (O (F (i1[t] = 1)))`, is read through two bounds: with the
-  operator's value chosen by the system, and with it chosen by the
-  environment. `realizable` answers when the bounds agree and UNKNOWN when
-  they differ, so such a formula the system can win may stay UNKNOWN.
+  realizable. A shape no identity covers is read through two bounds: with
+  the operator's value chosen by the system, and with it chosen by the
+  environment. Where the formula reads the operator in one polarity only,
+  the system's value need only lie on one side of it: at or below it where
+  the formula reads it as it is, at or above it where the formula reads it
+  negated. So `(o1[t] = 1) W (O (F (i1[t] = 1)))` and
+  `G((o2[t] = 1) || !O((i2[t-1] = 1) && G(i3[t] = 0)))`, met by o1 = 1 and
+  o2 = 1 forever, are realizable, and `run` executes the second. `realizable`
+  answers when the bounds agree and UNKNOWN when they differ. They can
+  differ where the formula reads the operator both ways, under `<->`, `^` or
+  a condition, as in
+  `G([t > 0] -> ((o1[t] = 1) <-> O([t = 0] && F(i1[t] = 1))))`, and where a
+  future operator outside it settles what the side leaves open, as in
+  `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`, which holds on
+  every run.
   Over finite traces (`ltl-semantics finite`) a future operator in an
   operand of `S` or `T` reads only the steps of the trace, as one outside
   them does: `sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the
@@ -2078,7 +2088,7 @@ specification is, so `{ o1[t] = i1[t] }:tau` and `{ always o1[t] = i1[t] }:tau`
 are one set. A past operator over a future operand inside a constant is read
 as `realizable` reads it: exact where one of its identities removes it, as
 in `{ (o1[t] = 1) W (O (G (i1[t] = 1))) }:tau'`, whose `O (G χ)` is `G χ`,
-and UNKNOWN through the two bounds otherwise (see
+and otherwise through the two bounds, UNKNOWN where they differ (see
 [Known LTL limitations](#known-ltl-limitations)). Inside a run the Boolean
 operations on tau-typed stream values keep the previous reading.
 
