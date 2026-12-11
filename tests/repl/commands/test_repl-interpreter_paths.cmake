@@ -129,9 +129,10 @@ foreach(_kind lookback clock)
 endforeach()
 # The same kind of update beside a running time constraint: [t > 3] counts
 # the steps of the run, so o1 is 1 at steps 4 and 5 after the revision too.
+# The game asks i1 and i2 at every step from the revision on.
 add_multiline_repl_test(interpreter_paths-revision_keeps_running_clock
 	"Updated specification.*o1\\[4\\] := 1\n.*o1\\[5\\] := 1"
-	STDIN "run 6 steps always (u[t] = i1[t] && ([t > 3] -> o1[t]:sbf = 1) && o3[t]:sbf = i2[t]:sbf).\\nF.\\n1\\nalways (o2[t]:sbf = i2[t-1]:sbf).\\n0\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
+	STDIN "run 6 steps always (u[t] = i1[t] && ([t > 3] -> o1[t]:sbf = 1) && o3[t]:sbf = i2[t]:sbf).\\nF.\\n1\\nalways (o2[t]:sbf = i2[t-1]:sbf).\\n0\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[45]\\] := 0|no update was performed")
 
 # --- the clock of an update ----------------------------------------------------

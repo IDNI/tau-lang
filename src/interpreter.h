@@ -947,7 +947,9 @@ private:
 	/// from the values of the steps already played when its game without
 	/// warm-up is won from them. A stream the run never had takes 0 there.
 	/// The update reads the run before this step in its past operators,
-	/// and a running part the run since it started (read_history).
+	/// and a running part the run since it started (read_history). Every
+	/// part reads its time constraints on the run's clock, which the game
+	/// moves onto its own, counted from this step.
 	/// A revision lost from those values is skipped. A revised spec the
 	/// game does not decide,
 	/// whose strategy another route gives as a safety formula of one
@@ -955,8 +957,9 @@ private:
 	result<update_plan> plan_data_game_update(tref update);
 
 	/// @brief The update as the step at `time_point` reads it: its fixed
-	/// steps counted from `time_point`, the values in memory substituted,
-	/// normalized.
+	/// steps and its time constraints counted from `time_point` (the step
+	/// it takes effect at is its step 0) and so on the run's clock, the
+	/// values in memory substituted, normalized.
 	/// @param update The update.
 	/// @return The prepared update; nullptr, with a warning, when the
 	/// update reads a step below 0 or a value memory does not hold.
