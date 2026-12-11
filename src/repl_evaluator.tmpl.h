@@ -108,7 +108,9 @@ repl_evaluator<BAs...>::history_ref repl_evaluator<BAs...>::history_retrieve(
 {
 	if (auto pos = get_history_index(n, H.size(), silent); pos.has_value())
 		return { { H[pos.value()], pos.value() } };
-	print_error(code::invalid_argument, "History location does not exist");
+	if (!silent)
+		print_error(code::invalid_argument,
+			"History location does not exist");
 	return {};
 }
 
@@ -151,11 +153,19 @@ void repl_evaluator<BAs...>::history_list_cmd() {
 /** @internal @copydoc repl_evaluator::history_store @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-void repl_evaluator<BAs...>::history_store(tref o) {
+void repl_evaluator<BAs...>::history_store(tref o, bool new_position) {
 	auto v = tau::geth(o);
-	// do not add into history if the last history value is the same
-	if (!(H.size() && H.back() == v))
+	// do not add into history if the last history value is the same,
+	// unless the command promises a new position (`select`): the
+	// numbers of later positions would otherwise depend on what the
+	// previous command stored. The entry keeps the texts of the command
+	// that stored it first, so that a later command that prints the same
+	// entry does not change what a reference to it reads
+	if (new_position || !(H.size() && H.back() == v)) {
 		H.push_back(v);
+		H_texts.resize(H.size());
+		H_texts.back() = command_texts_;
+	}
 	if (opt.print_history_store)
 		print_history(H.back(), H.size() - 1, H.size(), false);
 }
@@ -192,7 +202,9 @@ tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 	else if (tau::get(n).is(tau::history)) {
 		if (auto check = history_retrieve(n); check) {
 			const auto& h = check.value().first;
-			if (tau::get(h).is(nt)) return h->get();
+			if (tau::get(h).is(nt))
+				return history_usable(h->get(), tau::get(n).to_str())
+					? h->get() : nullptr;
 			else if (!suppress_error)
 				print_error(code::invalid_argument,
 					"Argument has a wrong type");
@@ -285,12 +297,30 @@ tref repl_evaluator<BAs...>::get_any(tref arg) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
+	// A history entry this mode cannot use is refused once here: both
+	// readings below would refuse it, each with the message.
+	if (tau::get(arg).is(tau::history))
+		if (auto h = history_retrieve(tt(arg), true); h
+			&& !history_usable(h.value().first->get(),
+				tau::get(arg).to_str())) return nullptr;
 	// Definitions are matched on the folded specification: one whose
 	// calls stay unapplied as written is read folded instead.
 	if (auto check = get_type_and_arg(arg, true); check
 		&& !tau::get(check.value().second).find_top(is<node, tau::ref>))
-		return check.value().second;
+		return shift_now(check.value().second);
 	return get_any(arg);
+}
+
+/** @internal @copydoc repl_evaluator::shift_now @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::shift_now(tref fm) const {
+	auto shifted = shift_forward_references<node>(fm);
+	if (!shifted.has_value()) {
+		fail(shifted);
+		return nullptr;
+	}
+	return shifted.value();
 }
 
 /** @internal @copydoc repl_evaluator::is_adt_io_def @endinternal */
@@ -378,7 +408,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::pair<size_t, tref>>
 	repl_evaluator<BAs...>::get_type_and_arg(const tt& n,
-		bool as_written) const
+		bool as_written, bool shift) const
 {
 	auto nt = n | tt::nt;
 	tref r = nullptr;
@@ -387,6 +417,8 @@ std::optional<std::pair<size_t, tref>>
 		case tau::history:
 			if (auto check = history_retrieve(n); check) {
 				auto [value, _] = check.value();
+				if (!history_usable(value->get(),
+					tau::get(n | tt::ref).to_str())) return {};
 				nt = tt(value) | tt::nt;
 				r = value->get();
 				break;
@@ -395,6 +427,8 @@ std::optional<std::pair<size_t, tref>>
 	}
 	r = get_applied(r, as_written);
 	if (!r) return {};
+	// get_spec_as_written shifts the tree read as written once it keeps it
+	if (shift && !as_written && !(r = shift_now(r))) return {};
 	return { { tau::get(r).get_type(), r } };
 }
 
@@ -456,15 +490,69 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// First argument was not a bf so it must be a wff
 	if (!bf_in) in = get_wff(t.second());
 	if (!in) return invalid_argument();
+	// a formula the command line left as written is shifted now
+	if (!(in = shift_now(in))) return nullptr;
 
 	// one simultaneous substitution step: all of a group's pairs, laid out
 	// flat as match/replace successors in `pairs`, applied in a single
 	// pass over `in`, so no pair's replacement is ever re-matched by
 	// another pair of the same group
+	// A variable that `select` took out of its binder keeps the binder's
+	// number, which is what lets `s %1 [%2 / %]` put an edited selection
+	// back under it (help select). Put into another expression, the number
+	// could be bound there: `select 3 all z (z = 0). i (all y (x = y))
+	// [x/%]` read `all y (y = y)`, now or after a later step puts a binder
+	// around it (the binders of a result are renumbered after every
+	// substitution, so any of them may take the number). `step` refuses
+	// such a step instead; the capture-avoiding renumbering that would let
+	// it answer is open.
+	auto is_binder = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff_all) || t.is(tau::wff_ex)
+			|| t.is(tau::bf_fall) || t.is(tau::bf_fex);
+	};
+	auto number_of = [](tref v) {
+		return bound_var_id(get_var_name<node>(v));
+	};
+	// the numbers a binder of the node @p n (wff_all, ...) binds
+	auto bound_by = [&number_of](tref n) {
+		std::set<int_t> ids;
+		const auto& t = tau::get(n);
+		for (size_t i = 0; i + 1 < t.children_size(); ++i)
+			for (tref v : t[i].select_all(is<node, tau::variable>))
+				if (auto id = number_of(v)) ids.insert(*id);
+		return ids;
+	};
+	// the numbers of the variables of @p n that no binder around them binds
+	std::function<void(tref, const std::set<int_t>&, std::set<int_t>&)>
+		collect_free = [&](tref n, const std::set<int_t>& bound,
+			std::set<int_t>& out)
+	{
+		const auto& t = tau::get(n);
+		if (t.is(tau::variable)) {
+			if (auto id = number_of(n); id && !bound.contains(*id))
+				out.insert(*id);
+			return;
+		}
+		if (is_binder(n)) {
+			std::set<int_t> inner = bound;
+			inner.merge(bound_by(n));
+			collect_free(t.child(t.children_size() - 1), inner, out);
+			return;
+		}
+		for (size_t i = 0; i < t.children_size(); ++i)
+			collect_free(t.child(i), bound, out);
+	};
+	auto free_numbers = [&collect_free](tref x) {
+		std::set<int_t> out;
+		if (x) collect_free(x, {}, out);
+		return out;
+	};
 	auto substitute_step = [&](tref in, bool in_typed, const trefs& pairs) -> tref {
 		DBG(assert(pairs.size() >= 2 && pairs.size() % 2 == 0);)
 		// structurally keyed so a re-parsed duplicate pattern is caught
 		subtree_map<node, tref> changes;
+		std::vector<std::pair<tref, tref>> resolved;
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2) {
 			tref thiz, with;
 			if (bf_in) {
@@ -480,6 +568,46 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 					with = get_wff(pairs[i + 1]);
 			}
 			if (!thiz || !with) return invalid_argument();
+			resolved.emplace_back(thiz, with);
+		}
+		// Refuse a step that could capture a selected variable (see
+		// above): the result has a binder that the renumbering after the
+		// step may give a free number, and the input holds one, or a
+		// replacement holds one its own pattern does not hold (no
+		// put-back).
+		auto has_binder = [](tref x) {
+			return tau::get(x).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::wff_all) || t.is(tau::wff_ex); })
+				!= nullptr;
+		};
+		bool binder = has_binder(in);
+		for (const auto& pr : resolved)
+			binder = binder || has_binder(pr.second);
+		auto refuse = [&](int_t k) -> tref {
+			print_error(code::unsupported_operation,
+				"this substitution puts a variable that select took "
+				"out of its binder (printed b" + std::to_string(k)
+				+ " in its selection) where a binder could capture "
+				"it; put the selection back where it came from with "
+				"subst %1 [%2 / %], or write the expression with a "
+				"variable of your own");
+			return nullptr;
+		};
+		if (binder) {
+			// a pattern that holds k may match one occurrence of it
+			// and leave another to the renumbering: any free k of
+			// the input is refused (a put-back input has none)
+			if (const auto fn = free_numbers(in); !fn.empty())
+				return refuse(*fn.begin());
+			for (const auto& pr : resolved) {
+				const std::set<int_t> keep = free_numbers(pr.first);
+				for (int_t k : free_numbers(pr.second))
+					if (!keep.contains(k)) return refuse(k);
+			}
+		}
+		for (size_t p = 0; p < resolved.size(); ++p) {
+			tref thiz = resolved[p].first, with = resolved[p].second;
 			// only the match side needs the inferred,
 			// type-annotated form (matching is type-id sensitive);
 			// the replacement is left as parsed so an unannotated
@@ -499,6 +627,48 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				thiz = tau::trim(thiz), with = tau::trim(with),
 				raw = tau::trim(raw);
 			auto add_change = [&](tref key, tref val) {
+				// Under `overflow off` a term has one type: a typed
+				// replacement of another type is refused here, before a
+				// cast in the rebuilt formula can hide or fold the
+				// mismatch away; and a replacement that divides by a
+				// term would bring a division whose atom has no
+				// condition `d != 0`.
+				if (opt.overflow_off) {
+					const size_t kt = find_ba_type<node>(key),
+						vt = find_ba_type<node>(val);
+					bool mismatch = false;
+					if (kt && vt && !is_untyped<node>(kt)
+						&& !is_untyped<node>(vt) && kt != vt)
+					{
+						auto u = unify<node>(kt, vt);
+						mismatch = !u.has_value()
+							|| u.value() != kt;
+						if (!u.has_value()) note_pending_failure(
+							std::move(u));
+					}
+					if (mismatch) {
+						print_error(code::type_error,
+							"Substitution rejected: the result is not "
+							"well-typed: the replacement's type differs "
+							"from the type of what it replaces",
+							{{label::value, truncate_for_message(
+								tau::get(val).to_str())}});
+						return false;
+					}
+					if (tau::get(val).find_top([](tref x) {
+						return tau::get(x).is(tau::bf_div)
+							|| tau::get(x).is(tau::bf_mod); }))
+					{
+						print_error(code::type_error,
+							"Substitution rejected: under overflow off "
+							"a replacement may not divide, since the "
+							"formula it goes into has no condition "
+							"that the divisor is not 0",
+							{{label::value, truncate_for_message(
+								tau::get(val).to_str())}});
+						return false;
+					}
+				}
 				if (!changes.emplace(key, val).second) {
 					print_error(code::invalid_argument,
 						"Duplicate match pattern in substitution",
@@ -545,36 +715,52 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 			else for (tref occ : occs)
 				if (!add_change(occ, with)) return nullptr;
 		}
-		auto r_res = tau_api::substitute(in,
-			std::map<tref, tref>(changes.begin(), changes.end()));
+		// Substituted with hooks off: a hook could fold the result
+		// before the type check sees it (a meet of two equal qlt points
+		// collapsing to the point, a bare 0 read as a Boolean zero).
+		// The API types the result as a whole, as far as its text
+		// determines the types, and refuses it when it cannot (the one
+		// place of that check: type_then_fold). The hooks stay off
+		// here, so what comes back is typed and not folded.
+		auto r_res = [&] {
+			use_hooks_guard<node> hooks_off(false);
+			return tau_api::substitute(in, std::map<tref, tref>(
+				changes.begin(), changes.end()));
+		}();
 		print_benchmarks(r_res);
 		if (!r_res.has_value()) { fail(r_res); return nullptr; }
 		print_warnings(r_res.report());
 		tref r = r_res.value();
-		// Reject a result that no longer type-checks (e.g. an sbf
-		// subterm replaced by a bv one, or mismatched bv widths)
-		// instead of storing an ill-typed expression that every later
-		// inference-running command would fail on. Untyped expressions
+		if (!r) return r;
+		// The hooks run only on a result that is typed in full, with
+		// the default types. For an input that was typed, a result that
+		// is not (an sbf subterm replaced by a bv one, mismatched bv
+		// widths) is rejected instead of stored: every later command
+		// that runs inference would fail on it. Untyped expressions
 		// carry the default type and unannotated replacements are
 		// resolved by inference against their context, so only
-		// genuinely conflicting annotations are rejected. An input
-		// that already failed inference is left to the old behavior.
-		if (r && in_typed) {
-			auto inferred_r = tau_api::infer(r);
-			if (!inferred_r.has_value()) {
-				fail(inferred_r);
-				print_error(code::type_error,
-					"Substitution rejected: the result is not well-typed",
-					{{label::value, truncate_for_message(
-						tau::get(r).to_str())}});
-				return nullptr;
-			}
-			// keep the fully inferred result so the next group
-			// and later type-id sensitive commands (further
-			// subst, n, sat, ...) see resolved types
-			r = inferred_r.value();
+		// genuinely conflicting annotations are rejected.
+		auto inferred_r = tau_api::infer(r);
+		if (!inferred_r.has_value()) {
+			// An input that could not be typed in full (`a + b = c`
+			// without a width) may give a result that cannot be
+			// either: it is kept as built. No hook runs on it, so
+			// nothing in it is folded before a later substitution
+			// completes its types and it is checked again as a
+			// whole.
+			if (!in_typed) return r;
+			fail(inferred_r);
+			print_error(code::type_error,
+				"Substitution rejected: the result is not well-typed",
+				{{label::value, truncate_for_message(
+					tau::get(r).to_str())}});
+			return nullptr;
 		}
-		return r;
+		// keep the fully inferred result so the next group and later
+		// type-id sensitive commands (further subst, n, sat, ...) see
+		// resolved types
+		r = inferred_r.value();
+		return r ? tau::reget(r) : r;
 	};
 	auto step = [&](tref in, const trefs& pairs) -> tref {
 		// infer_for_match hides inference failures, but whether the
@@ -603,6 +789,13 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// delegates here) rewrites the previous group's result
 	for (size_t g = 2; in && g < sz; ++g)
 		in = step(in, tau::get(t.child(g)).get_children());
+	// a substitution must not put a constant where a variable is bound
+	if (auto [c, where] = in ? bound_uconst<node>(in)
+		: std::pair<tref, const char*>{}; c)
+	{
+		print_error(code::type_error, bound_uconst_message<node>(c, where));
+		return nullptr;
+	}
 	return in;
 }
 
@@ -621,6 +814,15 @@ tref repl_evaluator<BAs...>::inst_cmd(const tt& n) {
 		for (size_t i = 0; i + 1 < pairs.size(); i += 2)
 			if (!tau::get(pairs[i])[0].is(tau::variable))
 				return invalid_argument();
+			// a constant is not a variable to instantiate
+			else if (tau::get(pairs[i])[0].child_is(tau::uconst_name)) {
+				print_error(code::invalid_argument, "inst replaces a "
+					"variable; " + tau::get(tau::get(tau::variable,
+					tau::get(pairs[i])[0].first())).to_str()
+					+ " is a constant. "
+					"Use subst to replace a constant.");
+				return nullptr;
+			}
 	}
 	return subst_cmd(n);
 }
@@ -732,11 +934,14 @@ void repl_evaluator<BAs...>::reset_cmd() {
 	const bool was_running = (bool)running;
 	finish_running();
 	H.clear();
+	H_texts.clear();
 	rr_defs.clear();
 	io_defs.clear();
 	type_defs.clear();
 	names = {};
 	opt.fragment = fragment_ltl;
+	opt.overflow_off = !overflow_on_by_default;
+	arith_overflow_off = opt.overflow_off;
 	const size_t freed = api<node>::reset();
 	out << "Session reset: " << (was_running ? "run stopped, " : "")
 		<< "history, definitions, IO streams and caches cleared, "
@@ -749,7 +954,8 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	tref arg = n[1].get();
-	auto check = get_type_and_arg(arg);
+	// the formula is stored as it was given, for a later command to shift
+	auto check = get_type_and_arg(arg, false, false);
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
 	const std::string& node_type = tau::get(value).get_type_name();
@@ -784,11 +990,27 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 
 	// Formula is the 3rd child when a count was given, else the 2nd.
 	tref value = nullptr;
-	if (auto fc = bounded ? (n | tt::third) : (n | tt::second))
+	// the specification is a history reference, not a formula
+	bool by_reference = false;
+	if (auto fc = bounded ? (n | tt::third) : (n | tt::second)) {
+		if (reject_free_variables(fc | tt::ref)) return;
 		value = get_spec_as_written(fc | tt::ref);
+		by_reference = tau::get(fc | tt::ref).is(tau::history);
+	}
 
+	// A formula that does not build has its report printed: the stored
+	// session is not continued in its place.
+	if (!value && (bounded ? (n | tt::third) : (n | tt::second))) return;
 	if (value) {
 		if (reject_unsupported_spec(value)) return;
+		// A run follows infinite traces: a formula read under finite
+		// semantics gets the infinite reading of its reads here, as a
+		// decision gets it when it infers the formula again.
+		if (!ltl_finite_routing()) {
+			auto shifted = shift_forward_references<node>(value);
+			if (!shifted.has_value()) { fail(shifted); return; }
+			value = shifted.value();
+		}
 		TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
 		// The tau_spec path resolves the io_vars of LTL and safety
 		// formulas. IN-N5: the definition bodies are conjoined into the
@@ -801,6 +1023,26 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		result<interpreter<node>> gi;
 		{
 			auto s = setup_rep.open("setup");
+			// The values of the uninterpreted constants are chosen
+			// from the specification as written (determinism: the
+			// text decides, not the order normalization leaves), and
+			// its `{ }` blocks are checked there. A history reference
+			// stands for the texts its entry came from (command_texts_):
+			// the stored result is folded, and ordered by the session.
+			// Those texts come first: a reference inside a formula
+			// (`(%1) && ...`) is read as the printed form of the stored
+			// result, whose order of values follows the session, and the
+			// texts the entry came from must decide before it. Then the
+			// command as typed, then the specification read from it.
+			trefs texts;
+			for (size_t i = 1; i < command_texts_.size(); ++i)
+				texts.push_back(command_texts_[i]->get());
+			if (!command_texts_.empty())
+				texts.push_back(command_texts_.front()->get());
+			if (!by_reference) texts.push_back(value);
+			if (texts.empty()) texts.push_back(value);
+			constant_choice_text_scope<node> choice_text(
+				std::move(texts), true);
 			gi = tau_api::get_interpreter(spec);
 		}
 		if (!gi.has_value()) {
@@ -852,6 +1094,7 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	TAU_LOG_TRACE << "ltl_cmd/n: " << TAU_LOG_FM(n.value());
 
+	if (reject_free_variables(n[1].get())) return;
 	tref value = get_spec_as_written(n[1].get());
 	if (!value) return;
 	// IN-N5: `ltl` is fragment-gated like the other formula commands.
@@ -880,16 +1123,9 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 		for (const auto& b : c.selectors)
 			out << "  " << b << ": the selector of a union, constant from "
 				"before step 0 (0 the first operand, else the second)\n";
-		for (size_t i = 0; i < c.parameters.size(); ++i) {
-			out << "  <" << c.parameters[i].name << ">: a parameter";
-			if (i < c.parameter_inputs.size())
-				out << ", the hidden input " << c.parameter_inputs[i]
-					<< ", picked by the environment at step 0 and kept "
-					"(ltl-parameters universal)";
-			else out << ", one value the program chooses "
-				"(ltl-parameters existential)";
-			out << "\n";
-		}
+		for (const auto& p : c.parameters)
+			out << "  <" << p.name << ">: an uninterpreted constant, "
+				"kept in the literals\n";
 		out << "compiled specification: " << tau::get(c.formula) << "\n";
 	}
 
@@ -1300,11 +1536,11 @@ void repl_evaluator<BAs...>::memory_cmd() {
 /** @internal @copydoc repl_evaluator::solver_cmd_arg @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n) const {
+tref repl_evaluator<BAs...>::solver_cmd_arg(const tt& n, bool as_written) const {
 	tref arg = n.value_tree().first();
 	while (tau::get(arg).has_right_sibling())
 		arg = tau::get(arg).right_sibling();
-	return get_any(arg);
+	return as_written ? get_spec_as_written(arg) : get_any(arg);
 }
 
 /** @internal @copydoc repl_evaluator::print_solver_result @endinternal */
@@ -1315,7 +1551,10 @@ void repl_evaluator<BAs...>::print_solver_result(
 {
 	print_benchmarks(res);
 	if (!res.has_value()) {
-		if (report_has_code(res.report(), code::unsat))
+		// a part the solver could not decide is no proof of unsat
+		if (report_has_code(res.report(), code::unsat)
+			&& !report_has_code(res.report(),
+				code::unsupported_operation))
 			out << "no solution\n";
 		else fail(res);
 		return;
@@ -1348,6 +1587,21 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			"parentheses to pass an option: solve --min (x = y)");
 		return;
 	}
+	// --min and --max answer for the variables the user wrote: those of a
+	// point type are read from the argument as parsed, before a
+	// simplification removes one that nothing constrains (`x <= x`). A
+	// history entry is the formula it stores, as stored: `value` is its
+	// folded form, where `x <= x` is T already.
+	const auto mode = get_solver_cmd_mode<node>(n.value());
+	tref written = n.value_tree().first();
+	while (tau::get(written).has_right_sibling())
+		written = tau::get(written).right_sibling();
+	if (tau::get(written).is(tau::history)) {
+		if (auto entry = history_retrieve(tt(written), true); entry)
+			written = entry.value().first->get();
+		else written = value;
+	}
+	size_t untyped_as = 0;
 	if (tref t = get_solver_cmd_type<node>(n.value())) {
 		const size_t id = get_ba_type_id<node>(t);
 		if (!pack_owns_ba_type<node>(id)) {
@@ -1380,8 +1634,11 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			if (!typed.has_value()) { fail(typed); return; }
 			value = typed.value();
 		}
+		untyped_as = id;
 	}
-	auto res = tau_api::solve(value, get_solver_cmd_mode<node>(n.value()));
+	auto res = mode == solver_mode::general ? tau_api::solve(value, mode)
+		: tau_api::solve(value, mode,
+			point_variables<node>(written, untyped_as));
 	print_solver_result(res, value);
 }
 
@@ -1391,15 +1648,49 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::lgrs_cmd(const tt& n) {
 	tref value = solver_cmd_arg(n);
 	if (!value) return;
+	// An argument that folded to T lost its variables: read it again as
+	// written, so that its identity keeps them (`lgrs x = x` gives x := x).
+	// Only then, so that an argument that cannot be read reports once.
+	if (tau::get(value).equals_T())
+		if (tref written = solver_cmd_arg(n, true); written) value = written;
 	auto res = tau_api::lgrs(value);
 	print_solver_result(res, value);
+}
+
+/** @internal @copydoc repl_evaluator::written_arg @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+tref repl_evaluator<BAs...>::written_arg(tref arg) const {
+	if (!arg || !tau::get(arg).is(tau::history)) return arg;
+	auto check = history_retrieve(tt(arg), true);
+	return check ? check.value().first->get() : nullptr;
+}
+
+/** @internal @copydoc repl_evaluator::reject_free_variables @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::reject_free_variables(tref arg) const {
+	tref written = written_arg(arg);
+	if (!written) return false;
+	// a term is no formula: the command says so (a program-set
+	// expression is checked as its compiled specification)
+	tref main = written;
+	if (tau::get(main).is(tau::spec))
+		main = tt(main) | tau::main | tt::first | tt::ref;
+	if (!main || tau::get(main).is(tau::bf)) return false;
+	const auto names = spec_free_variables<node>(written);
+	if (names.empty()) return false;
+	print_error(code::invalid_argument, spec_free_variables_message(names));
+	return true;
 }
 
 /** @internal @copydoc repl_evaluator::verdict_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 template <typename F>
-tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide) {
+tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide, bool spec) {
+	// as written: folding and expansion may drop a free variable
+	if (spec && reject_free_variables(n[1].get())) return nullptr;
 	tref value = get_spec_as_written(n[1].get());
 	if (!value || reject_unsupported_spec(value)) return nullptr;
 	auto res = decide(value);
@@ -1413,6 +1704,7 @@ tref repl_evaluator<BAs...>::verdict_cmd(const tt& n, F&& decide) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<trefs> repl_evaluator<BAs...>::unrealizable_core(const tt& n) {
+	if (reject_free_variables(n[1].get())) return {};
 	tref value = get_spec_as_written(n[1].get());
 	if (!value || reject_unsupported_spec(value)) return {};
 	// The core of a GR(1) A -> G keeps A whole and minimizes the
@@ -1491,7 +1783,11 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 		~capture() { ltl_witness_into_report = false; }
 	} restore;
 	ltl_witness_into_report = true;
-	auto verdict = tau_api::realizable(tau::build_wff_and(*core));
+	// the specification gave its warnings when its core was found
+	auto verdict = [&] {
+		quiet_implicit_always quiet;
+		return tau_api::realizable(tau::build_wff_and(*core));
+	}();
 	print_benchmarks(verdict);
 	const auto& rep = verdict.report();
 	for (const auto& d : rep.nodes()) {
@@ -1531,6 +1827,19 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			"as in f[n](x), or use a fixed offset",
 			{{label::value, truncate_for_message(tau::get(def).to_str())},
 			 {label::name, truncate_for_message(tau::get(ref).to_str())}});
+		return;
+	}
+	// Checked against the registered definitions before it is stored,
+	// as the api checks one: a case whose types disagree with its
+	// family's, or a call that can never match the definition it calls,
+	// refuses it -- an offset-free (fixed-point) call to an indexed
+	// family and a call to a predicate included, which the typed parse
+	// does not check (validate_new_definition).
+	if (auto checked = validate_new_definition<node>(
+		definitions<node>::instance().get_sym_defs(),
+		t[0].get(), t[1].get()); !checked.has_value())
+	{
+		fail(checked);
 		return;
 	}
 	// A definition of a head already defined replaces it in place, as
@@ -1670,6 +1979,55 @@ inline void collect_cli_command_spans(tref n,
 	for (tref c : t.get_children()) collect_cli_command_spans(c, out);
 }
 
+/// Whether a command of the parse tree @p n changes how the commands after
+/// it are typed: `overflow on|off` or `reset` (which also drops the
+/// declared streams and definitions).
+inline bool cli_has_mode_command(tref n) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return false;
+	if (t.get_nt() == tau_parser::cli_command) {
+		for (tref c : t.get_children()) {
+			const auto& ct = tau_parser::tree::get(c);
+			if (ct.is_nt() && (ct.get_nt() == tau_parser::overflow_cmd
+				|| ct.get_nt() == tau_parser::reset_cmd)) return true;
+		}
+		return false;
+	}
+	for (tref c : t.get_children())
+		if (cli_has_mode_command(c)) return true;
+	return false;
+}
+
+/// Whether a command of the parse tree @p n is the directive `overflow off`.
+inline bool cli_has_overflow_off(tref n) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return false;
+	if (t.get_nt() == tau_parser::overflow_off) return true;
+	for (tref c : t.get_children())
+		if (cli_has_overflow_off(c)) return true;
+	return false;
+}
+
+/// The parse-tree nodes of the commands of @p n, in order.
+inline void collect_cli_commands(tref n, std::vector<tref>& out) {
+	const auto& t = tau_parser::tree::get(n);
+	if (!t.is_nt()) return;
+	if (t.get_nt() == tau_parser::cli_command) { out.push_back(n); return; }
+	for (tref c : t.get_children()) collect_cli_commands(c, out);
+}
+
+/// Whether the command @p c of a parse tree is a command of the kind @p nt.
+template <typename NT>
+inline bool cli_command_is(tref c, NT nt) {
+	const auto& t = tau_parser::tree::get(c);
+	if (!t.is_nt() || t.get_nt() != tau_parser::cli_command) return false;
+	for (tref x : t.get_children()) {
+		const auto& xt = tau_parser::tree::get(x);
+		if (xt.is_nt() && xt.get_nt() == nt) return true;
+	}
+	return false;
+}
+
 /// @p src without ascii char 22, as the REPL reads a command line.
 inline std::string filter_cli_source(const std::string& src) {
 	std::string filt;
@@ -1682,10 +2040,10 @@ inline std::string filter_cli_source(const std::string& src) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
-	const std::string& src)
+	const std::string& src, size_t start)
 {
 	tau_parser::result parsed = tau_parser::instance().parse(src.c_str(),
-		src.size(), { .start = tau::cli, .dynamic_ctx = &names });
+		src.size(), { .start = start, .dynamic_ctx = &names });
 	if (!parsed.found) return src; // make_cli reports it
 	std::vector<std::array<size_t, 2>> refs;
 	collect_formula_history_refs(parsed.get_shaped_tree2(), false, refs);
@@ -1698,27 +2056,82 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		const bool relative = ref.size() == 1 || ref[1] == '-';
 		const std::string digits = ref.substr(relative
 			? std::min<size_t>(2, ref.size()) : 1);
-		size_t k = 0;
-		// c is a digit (history_id => digits), so c - '0' is 0 to 9
-		for (char c : digits)
-			k = k > (std::numeric_limits<size_t>::max() - 9) / 10
-				? std::numeric_limits<size_t>::max()
-				: k * 10 + static_cast<size_t>(c - '0');
+		// c is a digit (history_id => digits), so c - '0' is 0 to 9;
+		// above max_history_position the position is refused as tree::get
+		// refuses it, whatever the history holds
+		uint64_t k64 = 0;
+		for (char c : digits) {
+			k64 = k64 * 10 + static_cast<uint64_t>(c - '0');
+			if (k64 > max_history_position) {
+				print_error(code::out_of_range,
+					history_position_out_of_range(),
+					{{label::value, digits}});
+				return std::nullopt;
+			}
+		}
+		const size_t k = static_cast<size_t>(k64);
 		const size_t size = H.size();
 		if ((relative && k >= size) || (!relative && (k == 0 || k > size))) {
 			out_history_missing(ref);
 			return std::nullopt;
 		}
 		const size_t pos = relative ? size - k - 1 : k - 1;
-		out.replace(b, e - b, "(" + tau::get(H[pos]->get()).to_str() + ")");
+		if (!history_usable(H[pos]->get(), ref)) return std::nullopt;
+		expanded_history_refs_.push_back(pos);
+		// Under `overflow off`, and for an entry that holds a node marked
+		// exact, also inside its tau constants (off_history_exact), the
+		// reference stays: make_cli splices the stored tree in its place
+		// (history_lookup). Any other entry under
+		// `overflow on` is read with the command, as devel reads it. The
+		// choice depends on the entry's tree alone, never on how, where or
+		// after what it was stored.
+		if (opt.overflow_off || off_history_exact<node>(H[pos]->get())) {
+			if (start == tau::cli) continue;
+			// A tau value a run reads (tau::spec) goes to its stream as
+			// text, never through make_cli: a reference left in it would
+			// reach the run raw. Printed as text the entry would lose
+			// what keeps it exact, so the value is refused and asked again.
+			print_error(code::invalid_argument, "a history reference in "
+				"a value a run reads is not read under `overflow off`, or "
+				"for an entry that holds an exact node: write the value",
+				{{label::value, ref}});
+			return std::nullopt;
+		}
+		// with every type written out: the text is parsed again, and
+		// an untyped variable would take the default type there
+		print_all_types_scope all_types;
+		const std::string text = tau::get(H[pos]->get()).to_str();
+		out.replace(b, e - b, "(" + text + ")");
 	}
 	return out;
+}
+
+/** @internal @copydoc repl_evaluator::history_usable @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::history_usable(tref entry,
+	const std::string& ref) const
+{
+	// An exact tree (typed under `overflow off`) computes every operator
+	// at a width where it cannot wrap: as a tree it means the same under
+	// `overflow on`. A tree typed under `overflow on` whose arithmetic can
+	// wrap (`+ - * / % << >>`, not marked exact) means modular arithmetic,
+	// which `overflow off` does not give: it is used under `overflow on`
+	// only. min and max mean the same in both modes.
+	if (!opt.overflow_off || !off_has_modular_arith<node>(entry))
+		return true;
+	print_error(code::type_error, "the history entry " + ref
+		+ " holds arithmetic typed under `overflow on`, which can wrap: "
+		"use it under `overflow on`, or write the formula again");
+	return false;
 }
 
 /** @internal @copydoc repl_evaluator::make_cli @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
+result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
+	std::vector<size_t>* lengths)
+{
 	result<tref> r;
 	// Remove ascii char 22 only; '#' comments are handled by the grammar,
 	// which tells them from `#` inside a {#b...} constant.
@@ -1731,9 +2144,26 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 			filt += src[i++];
 		}
 	}
-	tau_parser::result result = tau_parser::instance()
-		.parse(filt.c_str(), filt.size(),
-			{ .start = tau::cli, .dynamic_ctx = &names });
+	// The line is typed under the session's arithmetic, or, for a run that
+	// eval planned, under the run's mode (which a `reset` at its start may
+	// have changed), as a whole.
+	arith_overflow_off = run_mode_ ? *run_mode_ : opt.overflow_off;
+	struct planned_scope {
+		bool saved = arith_planned_run;
+		explicit planned_scope(bool on) { arith_planned_run = on; }
+		~planned_scope() { arith_planned_run = saved; }
+	} planned(run_mode_.has_value());
+	limited_reading text(filt, deadline_due(reading_deadline_));
+	tau_parser::result result = text.parse(tau_parser::instance(),
+		{ .start = tau::cli, .dynamic_ctx = &names });
+	// a line read past the time limit runs none of its commands
+	if (text.stopped()) {
+		error = true;
+		r.error(code::runtime_error,
+			std::string(limit_message(limit_kind::time)));
+		r.print(err);
+		return r;
+	}
 	if (!result.found) {
 		auto msg = result.parse_error
 			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
@@ -1753,19 +2183,46 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src) {
 		return r.with_value(nullptr); // Unexpected eof, continue with reading input
 	}
 	auto t = result.get_shaped_tree2();
+	if (lengths) {
+		std::vector<std::array<size_t, 2>> spans;
+		collect_cli_command_spans(t, spans);
+		for (const auto& [b, e] : spans) lengths->push_back(e - b);
+	}
 	auto& defs = definitions<node>::instance();
+	// a history reference standing as a formula is the stored tree itself
+	// (expand_formula_history_refs checked that it may be used here)
+	const std::function<tref(tref)> history_lookup = [this](tref h) -> tref {
+		auto check = history_retrieve(tt(h));
+		return check ? check.value().first->get() : nullptr;
+	};
+	tref as_written = nullptr;
 	typename tau::get_options opts = {
 		.infer_ba_types = true,
 		.use_default_types = false,
 		.reget_with_hooks = false,
+		// the trace semantics of a forward reference under since or
+		// trigger are those of the command that takes the formula
+		// (get_type_and_arg), not those of the line when it is read
+		.defer_past_forward_shift = true,
 		.definition_heads = defs.get_definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
-		.session_type_defs = &type_defs
+		.session_type_defs = &type_defs,
+		.as_written = &as_written,
+		.warn_implicit_always = true,
+		.history_lookup = &history_lookup
 	};
+	// Type inference records the streams and types it reads in the
+	// session as it goes: a line it refuses must leave the session as it
+	// was.
+	const io_context<node> io_before = *defs.get_io_context();
+	const subtree_map<node, size_t> scope_before = *defs.get_global_scope();
 	tref bound = r.merge_take(tau::get(tau_parser::tree::get(t), opts))
 		.value_or(nullptr);
+	cli_as_written_ = as_written ? tau::geth(as_written) : htref{};
 	if (!bound) {
+		*defs.get_io_context() = io_before;
+		*defs.get_global_scope() = scope_before;
 		error = true;
 		if (!r.has_error())
 			r.error(code::parse_error, messages::failed_to_parse_spec);
@@ -1794,11 +2251,12 @@ std::optional<std::string> option_name_str(
 }
 
 /// @brief Whether @p spec is an option of a REPL session: an option of the
-/// owners solver, ltl, gc, run and ui, or of a BA of the pack. The options of
+/// owners limits, solver, ltl, gc, run and ui, or of a BA of the pack. The options of
 /// the command line alone (global, cli) are not.
 template <NodeType node>
 bool is_session_option(const option_spec& spec) {
-	for (std::string_view owner : { "solver", "ltl", "gc", "run", "ui" })
+	for (std::string_view owner : { "limits", "solver", "ltl", "gc", "run",
+		"ui" })
 		if (spec.owner == owner) return true;
 	return std::ranges::any_of(pack_ba_option_specs<node>(),
 		[&](const option_spec& ba) { return ba.owner == spec.owner; });
@@ -1956,10 +2414,83 @@ void repl_evaluator<BAs...>::fragment_cmd(const tt& n) {
 	}
 }
 
+/** @internal @copydoc repl_evaluator::overflow_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::overflow_cmd(const tt& n) {
+	const bool off = (bool)(n | tau_parser::overflow_directive
+		| tau_parser::overflow_mode | tau_parser::overflow_off);
+	if (off && pack_widening_active<node>()) {
+		print_error(code::invalid_argument, "`overflow off` cannot be used "
+			"while the option bv-widening is true, which widens the "
+			"arithmetic by itself. Turn it off with `set bv-widening off`, "
+			"or keep `overflow on`");
+		return;
+	}
+	opt.overflow_off = off;
+	arith_overflow_off = off;
+	out << "overflow: " << (off ? "off" : "on") << "\n";
+}
+
+/** @internal @copydoc repl_evaluator::overflow_widening_guard @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::overflow_widening_guard() {
+	if (!opt.overflow_off || !pack_widening_active<node>()) return;
+	print_error(code::invalid_argument, "the option bv-widening cannot be "
+		"on under `overflow off`, which types the widths itself; it is "
+		"off again. Write `overflow on` first");
+	auto off = idni::options().set_text("bv-widening", "false");
+	off.print_pending();
+}
+
+/** @internal @copydoc repl_evaluator::early_time_warn_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::early_time_warn_cmd() const {
+	if (!early_time_warnings_on() || !cmd_as_written_) return;
+	tref cmd = cmd_as_written_;
+	subtree_map<node, tref> held;
+	// a missing history entry is reported by the command itself: looked up
+	// here without a message (review c16-03: it was reported a third time)
+	for (tref h : tau::get(cmd).select_top(is<node, tau::history>))
+		if (auto pos = get_history_index(tt(h), H.size(), true); pos)
+			held[h] = H[pos.value()]->get();
+	if (!held.empty()) cmd = rewriter::replace<node>(cmd, held);
+	if (auto w = early_time_warning<node>(cmd); !w.empty())
+		print_warning(w);
+}
+
+/** @internal @copydoc repl_evaluator::explicit_cmd @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::explicit_cmd(const tt& n, bool as_valid) {
+	// the argument as written: a forward reference is still one there
+	tref arg = n[1].get();
+	if (cmd_as_written_) {
+		const auto& c = tau::get(tau::get(cmd_as_written_).first());
+		if ((c.is(tau::explicit_cmd) || c.is(tau::explicit_valid_cmd))
+			&& c.children_size() > 1)
+			arg = c.child(1);
+	}
+	if (tau::get(arg).is(tau::history)) {
+		auto v = history_retrieve(tt(arg));
+		if (!v) { error = true; return; }
+		arg = v.value().first->get();
+	}
+	// a call of a definition, stored in the session or not, is refused
+	// (rewrite_explicit_time)
+	auto res = rewrite_explicit_time<node>(arg, as_valid);
+	if (!res.has_value()) { fail(res); return; }
+	out << early_time_str<node>(res.value()) << "\n";
+}
+
 /** @internal @copydoc repl_evaluator::eval_cmd @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
+int repl_evaluator<BAs...>::eval_cmd(const tt& n,
+	std::chrono::steady_clock::duration read)
+{
 	auto command = n | tt::only_child;
 	auto command_type = command | tt::nt;
 	// Refuse before the command runs, not after: a command allowed to
@@ -1971,11 +2502,13 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	// session at its budget recovers. Gating `quit` strands the user in a
 	// REPL they cannot leave, and gating `set`/`clear` takes away the two
 	// ways to get back under the cap.
+	bool control = false;
 	switch (command_type) {
 	case tau::quit_cmd: case tau::clear_cmd: case tau::help_cmd:
 	case tau::version_cmd: case tau::get_cmd: case tau::set_cmd:
 	case tau::enable_cmd: case tau::disable_cmd: case tau::toggle_cmd:
 	case tau::reset_cmd: case tau::comment:
+		control = true;
 		break;
 	default:
 		if (over_tref_budget<node>()) {
@@ -1985,13 +2518,75 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 		}
 	}
 	budget_scope<node> budget;
+	// The time and memory limits (global_limits.h) bound the whole command
+	// and every api call in it. A run is bounded step by step: its setup
+	// and each of its steps are api calls, each a command of its own. The
+	// control commands are exempt, as from the budget above.
+	// the caches a stopped command could not empty are emptied first; a
+	// command that cannot have them emptied is refused
+	if (!control && !clear_left_after_limit<node>()) {
+		error = true;
+		print_error(code::runtime_error,
+			limit_message(limit_kind::memory));
+		return 0;
+	}
+	// The reading of the command counts in its time limit: the scope
+	// opened here takes it, and for a run the first command it opens, its
+	// setup or its next step. A reading taking all of the time stops the
+	// command before it starts.
+	std::optional<limits_reading> reading;
+	if (!control) reading.emplace(read);
+	std::optional<limits_scope> limited;
+	if (!control && command_type != tau::run_cmd) limited.emplace();
+	// this boundary empties the caches after a limit, once
+	if (limited) limits().boundary_clears = true;
+	limit_kind stopped = limited ? limits_scope::reached()
+		: limit_kind::none;
+	// whether this command printed an error, which a limit's then is
+	const bool error_before = error;
+	error = false;
 #ifdef DEBUG
 	if (opt.debug_repl) {
 		// out << "command: " << command << "\n";
 		command.value_tree().print_tree(out << "tree: ") << "\n";
 	}
 #endif // DEBUG
+	// The command as the user wrote it (typed, no construction hook run),
+	// then the texts of the history entries it refers to: what a history
+	// entry it stores came from (H_texts).
+	command_texts_.clear();
+	command_texts_.push_back(tau::geth(command.value()));
+	{
+		auto add_entry = [&](size_t pos) {
+			if (pos >= H.size()) return;
+			if (pos < H_texts.size() && !H_texts[pos].empty())
+				for (const htref& t : H_texts[pos])
+					command_texts_.push_back(t);
+			else command_texts_.push_back(H[pos]);
+		};
+		for (tref h : tau::get(command.value()).select_all(
+			is<node, tau::history>))
+			if (auto pos = get_history_index(tt(h), H.size(), true))
+				add_entry(pos.value());
+		for (size_t pos : expanded_history_refs_) add_entry(pos);
+	}
+	// the early-time rule (early_time.h): the commands that take a
+	// specification warn about a read the rule makes false, while its
+	// warnings are switched on
+	switch (command_type) {
+	case tau::sat_cmd: case tau::valid_cmd: case tau::unsat_cmd:
+	case tau::realizable_cmd: case tau::unrealizable_cmd:
+	case tau::unrealizable_core_cmd: case tau::explain_cmd:
+	case tau::run_cmd: case tau::ltl_cmd: case tau::normalize_cmd:
+	case tau::dnf_cmd: case tau::cnf_cmd: case tau::nnf_cmd:
+	case tau::mnf_cmd: case tau::onf_cmd: case tau::qelim_cmd:
+	case tau::solve_cmd: case tau::lgrs_cmd: case tau::def_rr_cmd:
+		early_time_warn_cmd();
+		break;
+	default: break;
+	}
 	tref result = 0;
+	if (stopped == limit_kind::none) try {
 	switch (command_type) {
 	case tau::quit_cmd:           return out << "Quit.\n", 1;
 	case tau::clear_cmd:
@@ -2003,14 +2598,18 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::help_cmd:           help_cmd(command); break;
 	case tau::version_cmd:        version_cmd(); break;
 	case tau::get_cmd:            get_cmd(command); break;
-	case tau::set_cmd:            set_cmd(command); break;
+	case tau::set_cmd:            set_cmd(command);
+					overflow_widening_guard(); break;
 	case tau::enable_cmd:         update_bool_opt_cmd(command,
-					[](bool& b){ return b = true; }); break;
+					[](bool& b){ return b = true; });
+					overflow_widening_guard(); break;
 	case tau::disable_cmd:        update_bool_opt_cmd(command,
 					[](bool& b){ return b = false; });break;
 	case tau::toggle_cmd:         update_bool_opt_cmd(command,
-					[](bool& b){ return b = !b; }); break;
+					[](bool& b){ return b = !b; });
+					overflow_widening_guard(); break;
 	case tau::fragment_cmd:       fragment_cmd(command); break;
+	case tau::overflow_cmd:       overflow_cmd(command); break;
 	case tau::history_list_cmd:   history_list_cmd(); break;
 	case tau::history_print_cmd:  history_print_cmd(command); break;
 	case tau::history_store_cmd:  history_store_cmd(command); break;
@@ -2027,29 +2626,43 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::subst_cmd:          result = subst_cmd(command); break;
 	case tau::inst_cmd:           result = inst_cmd(command); break;
 	// formula checks
+	// the warning names the free variables the check read as constants,
+	// with the constants it read them as
 	case tau::sat_cmd: result = verdict_cmd(command,
 		[](tref v) {
-			auto r = tau_api::sat(v);
+			typename tau_api::free_variable_reading read;
+			auto r = tau_api::sat(v, read);
 			tau_api::add_sometimes_input_hint(v, r);
+			tau_api::add_free_variable_warning(read, r, false);
 			return r;
 		}); break;
 	case tau::valid_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::valid(v); }); break;
+		[](tref v) {
+			typename tau_api::free_variable_reading read;
+			auto r = tau_api::valid(v, read);
+			tau_api::add_free_variable_warning(read, r, true);
+			return r;
+		}); break;
 	case tau::unsat_cmd: result = verdict_cmd(command,
-		[](tref v) { return tau_api::unsat(v); }); break;
+		[](tref v) {
+			typename tau_api::free_variable_reading read;
+			auto r = tau_api::unsat(v, read);
+			tau_api::add_free_variable_warning(read, r, false);
+			return r;
+		}); break;
 	case tau::realizable_cmd: result = verdict_cmd(command,
 		[](tref v) {
 			auto r = tau_api::realizable(v);
 			tau_api::add_overflow_warnings(v, r);
 			return r;
-		}); break;
+		}, true); break;
 	case tau::unrealizable_cmd: result = verdict_cmd(command,
 		[](tref v) {
 			auto r = tau_api::realizable(v);
 			tau_api::add_overflow_warnings(v, r);
 			if (r.has_value()) r = !r.value();
 			return r;
-		}); break;
+		}, true); break;
 	case tau::unrealizable_core_cmd: unrealizable_core_cmd(command); break;
 	case tau::explain_cmd:        explain_cmd(command); break;
 	// normal forms
@@ -2085,12 +2698,41 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	case tau::select_cmd:         result = select_cmd(command); break;
 	// type inspection and session management
 	case tau::whatis_cmd:         result = whatis_cmd(command); break;
+	case tau::explicit_cmd:       explicit_cmd(command, false); break;
+	case tau::explicit_valid_cmd: explicit_cmd(command, true); break;
 	case tau::reset_cmd:          reset_cmd(); break;
 	case tau::comment:            break;
 	// error handling
 	default: error = true; out << std::endl;
 		print_error(code::invalid_argument, "Unknown command");
 	}
+	} catch (const limit_reached& e) { stopped = e.kind, result = 0; }
+	catch (const std::bad_alloc&) {
+		stopped = limit_kind::memory, result = 0;
+	} catch (...) {
+		if (!handling_sat_solver_out_of_memory()) throw;
+		stopped = limit_kind::memory, result = 0;
+	}
+	if (stopped == limit_kind::none && limited)
+		stopped = limits_scope::reached();
+	// The command ends here: what follows (cleaning up, printing, the
+	// history) is no work of it, and throws no limit.
+	limited.reset();
+	reading.reset();
+	if (stopped != limit_kind::none) {
+		result = 0;
+		// an api call of the command printed the limit already
+		if (!error) print_error(code::runtime_error,
+			limit_message(stopped));
+		err.flush();
+		// What the interrupted work computed may sit in any cache. Listing
+		// every node to empty them takes long after a large command: the
+		// next line empties them before it is read, and the session that
+		// ends here does not wait for it.
+		caches_left_after_limit = true;
+		if (command_type == tau::run_cmd) finish_running();
+	}
+	error = error || error_before;
 	// The api reports a full bdd node table itself; this catches the
 	// commands that reach the bdds around it.
 	if (take_bdd_node_table_exhausted<node>()) {
@@ -2112,7 +2754,9 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n) {
 	if (opt.debug_repl && result) tau::get(result).print_tree(
 		out << "result tree: ") << "\n";
 #endif // DEBUG
-	if (result) history_store(result);
+	// `select` stores at a new memory position (README "Subformula
+	// selection"), even when the last position holds the same expression
+	if (result) history_store(result, command_type == tau::select_cmd);
 	return 0;
 }
 
@@ -2138,6 +2782,9 @@ repl_evaluator<BAs...>::repl_evaluator(options opt, std::ostream& out,
 template <typename... BAs>
 requires BAsPack<BAs...>
 repl_evaluator<BAs...>::~repl_evaluator() {
+	// the mode is the process's: a later parse outside this session reads
+	// with the default
+	arith_overflow_off = !overflow_on_by_default;
 	auto& repo = idni::options();
 	// the unbind leaves the last field value, which the reset clears, so a
 	// later evaluator starts from its own options
@@ -2181,6 +2828,8 @@ void repl_evaluator<BAs...>::bind_repl_options() {
 		bind("highlighting", repo.bind("highlighting",
 			pretty_printer_highlighting));
 		bind("indenting", repo.bind("indenting", pretty_printer_indenting));
+		bind("print-types", repo.bind("print-types",
+			pretty_printer_all_types));
 	}
 	res.report().print_pending(err);
 }
@@ -2240,6 +2889,14 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		input_started_ = !(r.has_value() && r.value() == 2);
 		return r;
 	}
+	// The session's mode holds while this input is read and run, and the
+	// process's mode is the default again after it: an independent parse
+	// in the same process (the API) does not inherit the session's
+	// `overflow off`.
+	overflow_mode_scope session_mode(opt.overflow_off);
+	// the caches a command a limit stopped left are emptied before the
+	// line is read; a command that still finds them full is refused
+	clear_left_after_limit<node>();
 	// while a `run` session is pending, src is its answer, not a new command
 	if (pending) {
 		// incomplete value: return 2 so more lines accumulate (multiline)
@@ -2263,7 +2920,31 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				&& (src == "q" || src == "quit"));
 		if (!run_abort_ && !stop
 			&& req.kind == pending_request::stream_value)
-			req.stream->set(src);
+		{
+			// A history reference in a tau value is the formula it
+			// holds, as in a command: read raw, `%1` reached the run as
+			// a formula no constant check could see into. One that
+			// names no entry is reported and the value asked again.
+			std::optional<std::string> value = src;
+			if (req.type_tree && is_tau_type<node>(req.type_tree)
+				&& src.find('%') != std::string::npos)
+			{
+				value = expand_formula_history_refs(src, tau::spec);
+				// the entries the value names are the value's: no command
+				// reads them as the texts it came from
+				expanded_history_refs_.clear();
+			}
+			if (!value) {
+				pending = req;
+				error = true;
+				out << "\n", out.flush();
+				if (opt.error_quits)
+					return idni::diagnostics::result<int>(1);
+				reprompt();
+				return idni::diagnostics::result<int>(0);
+			}
+			req.stream->set(*value);
+		}
 		run_abort_ = false;
 		if (stop) finish_running();
 		else {
@@ -2283,33 +2964,103 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		return idni::diagnostics::result<int>(0);
 	}
 	error = false;
-	// A history reference inside a formula is replaced by the formula it
-	// holds before its command is read (expand_formula_history_refs). A
-	// line holding one runs command by command: a reference may name what
-	// an earlier command of the same line stored.
-	// Only a line with a `%` can hold one, so no other line is parsed twice.
+	// A line runs command by command. Each command is read and typed after
+	// the commands before it have run, as if it stood on a line of its own:
+	// it knows their definitions, streams and history entries, but takes
+	// no type from a variable of another command. A history reference
+	// inside a formula is replaced by the formula it holds before its
+	// command is read (expand_formula_history_refs), so it may name what an
+	// earlier command of the same line stored.
+	// Only a line with a `%`, or with a `.` before its last character, can
+	// hold a reference or two commands, so no other line is parsed twice.
+	// Reading the line counts in the time limits of its commands: this
+	// first reading and run_commands' parse, each command its share, and
+	// the expansion of a command's references, that command's.
+	// The parser stops reading the line once the reading alone has taken
+	// the time limit in force when it started (limited_reading.h).
+	using clock = std::chrono::steady_clock;
+	const auto reading = clock::now();
+	reading_deadline_ = time_limit_param
+		? std::optional(reading + std::chrono::seconds(static_cast<
+			std::chrono::seconds::rep>(
+				std::min(time_limit_param, time_limit_max))))
+		: std::nullopt;
 	const std::string filt = filter_cli_source(src);
-	std::optional<tau_parser::result> parsed;
-	std::vector<std::array<size_t, 2>> refs;
-	if (filt.find('%') != std::string::npos) {
-		parsed.emplace(tau_parser::instance().parse(filt.c_str(),
-			filt.size(), { .start = tau::cli, .dynamic_ctx = &names }));
-		if (parsed->found) collect_formula_history_refs(
-			parsed->get_shaped_tree2(), false, refs);
+	std::optional<limited_reading> filt_text;
+	std::vector<std::array<size_t, 2>> refs, commands;
+	// A line that holds `overflow off`, or a directive or a `reset` in an
+	// `off` session, stops at a command that does not parse or type
+	// (844454914); on any other line a refused command does not stop the
+	// commands after it (review c16-04).
+	bool stops_at_refusal = false;
+	if (filt.find('%') != std::string::npos
+		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
+	{
+		filt_text.emplace(filt, deadline_due(reading_deadline_));
+		auto parsed = filt_text->parse(tau_parser::instance(),
+			{ .start = tau::cli, .dynamic_ctx = &names });
+		// a line read past the limit is answered by make_cli, whose
+		// reading stops at once
+		if (parsed.found && !filt_text->stopped()) {
+			tref t = parsed.get_shaped_tree2();
+			collect_formula_history_refs(t, false, refs);
+			collect_cli_command_spans(t, commands);
+			stops_at_refusal = cli_has_overflow_off(t)
+				|| (opt.overflow_off && cli_has_mode_command(t));
+		}
 	}
+	auto expanding = clock::now();
+	const auto read = expanding - reading;
+	read_before_ = read;
 	int quit = 0;
-	if (refs.empty()) quit = run_commands(src);
+	// each command reads the entries its own formulas name, and none that
+	// an earlier line or a run's input named
+	expanded_history_refs_.clear();
+	if (refs.empty() && commands.size() < 2) quit = run_commands(src);
 	else {
-		std::vector<std::array<size_t, 2>> commands;
-		collect_cli_command_spans(parsed->get_shaped_tree2(), commands);
+		// A directive (`overflow on|off`) or a `reset` is a command like
+		// any other: it has run when the next command is read, which is
+		// typed in the mode and with the streams it left (make_cli reads
+		// the session's mode).
+		// the length of each command's text: its share of the reading
+		std::vector<size_t> lengths;
+		for (const auto& [b, e] : commands) lengths.push_back(e - b);
 		const bool whole = whole_input_;
 		whole_input_ = true; // each is one complete command
-		for (const auto& [b, e] : commands) {
-			auto one = expand_formula_history_refs(filt.substr(b, e - b));
+		for (size_t i = 0; i < commands.size(); ++i) {
+			const auto [b, e] = commands[i];
+			const std::string cmd = filt.substr(b, e - b);
+			expanded_history_refs_.clear();
+			auto one = cmd.find('%') == std::string::npos
+				? std::optional<std::string>(cmd)
+				: expand_formula_history_refs(cmd);
+			// Two stops stay for review c16-04 (David's) to settle: a
+			// missing history reference stops the line, and so does a
+			// command that does not parse or type on a line that stops at
+			// a refusal. Any other refused command does not stop the
+			// commands after it, unless --error-quits is set.
 			if (!one) { error = true; break; }
+			// the command counts its share of the reading of the line
+			// (reading_share) and what expanding its references took
+			read_before_ = reading_share(read, lengths, i, commands.size())
+				+ (clock::now() - expanding);
+			// The command is read again after the commands before it ran,
+			// so the time limit in force now (a `set time-limit` earlier on
+			// the line, say) bounds that reading too: it stops once the
+			// command's time, from the share it already counted, is spent,
+			// as limits_scope counts the command's own time.
+			reading_deadline_ = time_limit_param
+				? std::optional((clock::now() - read_before_)
+					+ std::chrono::seconds(static_cast<
+						std::chrono::seconds::rep>(std::min(
+							time_limit_param, time_limit_max))))
+				: std::nullopt;
 			quit = run_commands(*one);
-			if (quit == 1 || (error && opt.error_quits)) break;
+			expanding = clock::now();
+			if (quit == 1 || (error && opt.error_quits)
+				|| (stops_at_refusal && cli_failed_)) break;
 		}
+		expanded_history_refs_.clear();
 		whole_input_ = whole;
 	}
 	if (quit == 2) return idni::diagnostics::result<int>(2);
@@ -2324,9 +3075,18 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 template <typename... BAs>
 requires BAsPack<BAs...>
 int repl_evaluator<BAs...>::run_commands(const std::string& src) {
+	// The parser reads the whole line before any of its commands runs:
+	// each command counts its share of the reading in its time limit
+	// (reading_share), with its share of what eval() read before.
+	using clock = std::chrono::steady_clock;
+	const auto reading = clock::now();
+	std::vector<size_t> lengths;
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
-	tref cli = make_cli(src).value_or(nullptr);
+	tref cli = make_cli(src, &lengths).value_or(nullptr);
+	cli_failed_ = !cli && error;
+	const auto read = std::exchange(read_before_, clock::duration{})
+		+ (clock::now() - reading);
 	// parsing builds the bdds of sbf constants: a line whose constants did
 	// not fit in the node table is not run
 	if (take_bdd_node_table_exhausted<node>()) {
@@ -2342,9 +3102,17 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	auto tau_spec = tt(cli);
 	int quit = 0;
 	if (tau_spec) {
-		auto commands = tau_spec || tau::cli_command;
-		for (const auto& cmd : commands())
-			if (quit = eval_cmd(cmd); quit == 1) break;
+		// the same commands as written, in the same order
+		htref aw_pin = cli_as_written_;
+		trefs aw = aw_pin ? (tt(aw_pin->get()) || tau::cli_command
+			|| tt::refs) : trefs{};
+		const auto commands = (tau_spec || tau::cli_command)();
+		for (size_t i = 0; i < commands.size(); ++i) {
+			cmd_as_written_ = i < aw.size() ? aw[i] : nullptr;
+			if (quit = eval_cmd(commands[i], reading_share(read, lengths,
+				i, commands.size())); quit == 1) break;
+		}
+		cmd_as_written_ = nullptr;
 	} else if (!error) return 2;
 	return quit;
 }
@@ -2444,6 +3212,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 
 		<< "Inspection commands:\n"
 		<< "  whatis                  show the inferred type of a Tau expression\n"
+		<< "  explicit                write the start of each statement into a specification\n"
+		<< "  explicit_valid          the same, reading the specification as valid does\n"
 		<< "\n"
 
 		<< "Substitution and instantiation command:\n"
@@ -2458,6 +3228,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "Fragment selection:\n"
 		<< "  fragment ltl            use default LTL fragment (no A/E/-)\n"
 		<< "  fragment ctl_star       enable CTL* fragment (adds A, E, - operators)\n"
+		<< "\n"
+
+		<< "Arithmetic:\n"
+		<< "  overflow on             bitvector arithmetic wraps at the declared width (default for now)\n"
+		<< "  overflow off            typed widths: no wrap, arithmetic gives a wider type\n"
 		<< "\n"
 
 		<< "Settings commands:\n"
@@ -2568,7 +3343,11 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< "a selection is a Tau expression like any other: with a formula at %1,\n"
 		<< "'select 3 %1' stores its third subformula at %2, 'qelim %' eliminates the quantifiers\n"
-		<< "of the selection, and 'subst %1 [%2 / %]' puts the result back into the formula\n";
+		<< "of the selection, and 'subst %1 [%2 / %]' puts the result back into the formula\n"
+		<< "\n"
+		<< "a selected variable whose binder stays behind is free and prints as b1, b2, ...;\n"
+		<< "subst and inst refuse to put it where a binder could capture it, except when\n"
+		<< "putting back the selection it came from (the pattern holds it)\n";
 		break;
 	case tau::ltl_sym: out
 		<< "the ltl command prints the full LTL(ABA) translation pipeline\n"
@@ -2627,6 +3406,17 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  fragment ltl            default LTL fragment (F, G, U, R, W, S, T)\n"
 		<< "  fragment ctl_star       CTL* fragment, adds the A, E and - operators\n";
 		break;
+	case tau::overflow_sym: out
+		<< "the overflow directive selects the bitvector arithmetic of what follows it\n\n"
+		<< "usage:\n"
+		<< "  overflow on             arithmetic wraps at the declared width (1 + 3 = 0 in bv[2])\n"
+		<< "  overflow off            typed widths: a sum is one bit wider than its widest\n"
+		<< "                          operand, a product as wide as its operands together,\n"
+		<< "                          nothing wraps, comparing different widths is a type\n"
+		<< "                          error and every change of width is a written cast\n\n"
+		<< "it holds from where it stands until the next overflow directive, on a line,\n"
+		<< "in a session and in a specification file\n";
+		break;
 	case tau::memory_sym: out
 		<< "the memory command prints the running interpreter's current\n"
 		<< "memory: the variable-to-value map retained across `run` steps\n"
@@ -2665,6 +3455,24 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "  lgrs <repl_history>     computes a LGRS for the equation stored at the specified repl history position\n"
 		<< "\n";
 		break;
+	case tau::explicit_sym: out
+		<< "the explicit command prints a specification with the step each of its\n"
+		<< "statements starts at today written into it: a guard [t > k-1] or a\n"
+		<< "forward shift of every stream offset, so that no stream is read at a\n"
+		<< "step before 0 (see Lookback initialization in the README)\n"
+		<< "\n"
+		<< "usage:\n"
+		<< "  explicit <tau>           prints the given specification rewritten\n"
+		<< "  explicit <repl_history>  prints the specification stored at the given history position rewritten\n"
+		<< "\n"
+		<< "explicit reads the specification as sat, realizable and run read it;\n"
+		<< "explicit_valid reads it as valid does, by the clauses of its negation\n"
+		<< "\n"
+		<< "a formula that calls a definition (of the specification or stored,\n"
+		<< "a recurrence too) is refused: expand the calls by hand, or write the\n"
+		<< "formula without them\n";
+		break;
+	case tau::explicit_valid_sym: help(tau::explicit_sym); break;
 	case tau::whatis_sym: out
 		<< "the whatis command shows the inferred type of a Tau expression\n"
 		<< "\n"

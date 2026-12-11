@@ -71,7 +71,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -79,7 +79,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # --load is needed: the container-driver builder does not populate the
       # local image store. Packages land in ~/.tau/packages.
@@ -122,7 +122,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -130,7 +130,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # --load is needed: the container-driver builder does not populate the
       # local image store. Packages land in ~/.tau/packages.
@@ -162,8 +162,13 @@ jobs:
   # manylinux, so the file name carries the glibc floor, not linux_x86_64.
   linux-x86_64-wheel:
     needs: run-name
-    name: Linux x86_64 · wheel
+    name: Linux x86_64 · wheel (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 170
     env:
       BUILD_JOBS: 4
@@ -173,7 +178,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -181,7 +186,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # The tau-wheel stage builds the module, packs the wheel and exports it
       # with its store id. The wheel stamps its zip entries with the commit time.
@@ -191,6 +196,7 @@ jobs:
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
             --build-arg TESTS=no \
             --build-arg TAU_WHEEL_EPOCH="$(git log -1 --format=%ct)" \
+            --build-arg TAU_PYTHON_VERSION=${{ matrix.python }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-deps
@@ -206,7 +212,7 @@ jobs:
       # The check runs under the interpreter the wheel is built for, the pinned
       # venv of dep-python-venv; the runner's python3 is an older version.
       - name: Set up the Python the wheel is built for
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Check the wheel contents
         run: |
@@ -217,7 +223,7 @@ jobs:
       - name: Upload the x86_64 wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-linux-x86_64-wheel
+          name: packages-linux-x86_64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # The native arm64 packages are built on an arm host, in the same container
@@ -237,13 +243,13 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Build image with release packages
         run: |
@@ -281,13 +287,13 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
             env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
 
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       - name: Build image with release packages (gcc)
         run: |
@@ -316,8 +322,13 @@ jobs:
   # arm64 tag.
   linux-arm64-wheel:
     needs: run-name
-    name: Linux arm64 · wheel
+    name: Linux arm64 · wheel (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04-arm
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 120
     env:
       BUILD_JOBS: 4
@@ -327,7 +338,7 @@ jobs:
           submodules: recursive
 
       # A full producer build log passes the BuildKit step log limits.
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: |
             env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
@@ -335,7 +346,7 @@ jobs:
 
       # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
       # does not expose to run: steps
-      - uses: crazy-max/ghaction-github-runtime@v4
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # The tau-wheel stage builds the module, packs the wheel and exports it
       # with its store id. The wheel stamps its zip entries with the commit time.
@@ -345,6 +356,7 @@ jobs:
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
             --build-arg TESTS=no \
             --build-arg TAU_WHEEL_EPOCH="$(git log -1 --format=%ct)" \
+            --build-arg TAU_PYTHON_VERSION=${{ matrix.python }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-deps
@@ -360,7 +372,7 @@ jobs:
       # The check runs under the interpreter the wheel is built for, the pinned
       # venv of dep-python-venv; the runner's python3 is an older version.
       - name: Set up the Python the wheel is built for
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Check the wheel contents
         run: |
@@ -371,7 +383,7 @@ jobs:
       - name: Upload the arm64 wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-linux-arm64-wheel
+          name: packages-linux-arm64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # The Intel macOS package, on its own runner, as the arm64 one.
@@ -410,7 +422,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The key ends in the commit, so each run saves a new entry and
       # restores the newest one of an earlier commit.
@@ -467,8 +481,13 @@ jobs:
   # The Intel macOS wheel. delocate retags it macosx_*_x86_64.
   macos-x86_64-wheel:
     needs: run-name
-    name: macOS x86_64 · wheel
+    name: macOS x86_64 · wheel (Python ${{ matrix.python }})
     runs-on: macos-15-intel
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     env:
       # macos-15-intel runners are 4-core x86_64
@@ -485,7 +504,7 @@ jobs:
           echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
 
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
@@ -503,7 +522,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The wheel stamps its zip entries with this time, so a rebuild is byte-identical.
       - name: Set the wheel time
@@ -516,14 +537,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.ccache
-          key: ccache-macos-15-intel-x86_64-wheel-${{ github.sha }}
+          key: ccache-macos-15-intel-x86_64-wheel-py${{ matrix.python }}-${{ github.sha }}
           restore-keys: |
-            ccache-macos-15-intel-x86_64-wheel-
+            ccache-macos-15-intel-x86_64-wheel-py${{ matrix.python }}-
 
       - name: Build the macOS wheel
         run: |
           ccache --zero-stats
-          ./dev preset release-binding-python --target tau_wheel -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+          ./dev preset release-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Show the ccache statistics
@@ -560,7 +581,7 @@ jobs:
       - name: Upload the macOS wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-darwin-x86_64-wheel
+          name: packages-darwin-x86_64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   macos:
@@ -601,7 +622,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The key ends in the commit, so each run saves a new entry and
       # restores the newest one of an earlier commit.
@@ -662,8 +685,13 @@ jobs:
   # resolves from the store with AppleClang.
   macos-wheel:
     needs: run-name
-    name: macOS arm64 · wheel
+    name: macOS arm64 · wheel (Python ${{ matrix.python }})
     runs-on: macos-15
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     env:
       # macos-15 runners are 3-core arm64
@@ -682,7 +710,7 @@ jobs:
       # The venv carries the interpreter, nanobind and delocate, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
@@ -700,7 +728,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The wheel stamps its zip entries with this time, so a rebuild is byte-identical.
       - name: Set the wheel time
@@ -713,14 +743,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.ccache
-          key: ccache-macos-15-arm64-wheel-${{ github.sha }}
+          key: ccache-macos-15-arm64-wheel-py${{ matrix.python }}-${{ github.sha }}
           restore-keys: |
-            ccache-macos-15-arm64-wheel-
+            ccache-macos-15-arm64-wheel-py${{ matrix.python }}-
 
       - name: Build the macOS wheel
         run: |
           ccache --zero-stats
-          ./dev preset release-binding-python --target tau_wheel -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+          ./dev preset release-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Show the ccache statistics
@@ -759,7 +789,7 @@ jobs:
       - name: Upload the macOS wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-darwin-arm64-wheel
+          name: packages-darwin-arm64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # tau.exe with its DLLs and licenses, as an NSIS installer with the SDK box
@@ -780,10 +810,10 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The MSVC headers and libraries come from the developer command prompt.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -819,7 +849,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with MSYS2 UCRT64 g++ (nothing
       # links it); the runner ships MSYS2 but not always this toolchain.
@@ -861,8 +893,13 @@ jobs:
   # dependency store. delvewheel bundles the cvc5 DLLs into the wheel.
   windows-msvc-wheel:
     needs: run-name
-    name: Windows x86_64 · wheel
+    name: Windows x86_64 · wheel (Python ${{ matrix.python }})
     runs-on: windows-latest
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     defaults:
       run:
@@ -874,15 +911,15 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       # The MSVC headers and libraries come from the developer command prompt.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: x64
 
@@ -911,7 +948,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with MSYS2 UCRT64 g++ (nothing
       # links it); the runner ships MSYS2 but not always this toolchain.
@@ -926,7 +965,7 @@ jobs:
 
       - name: Build the MSVC wheel
         run: |
-          ./dev preset release-msvc-binding-python --target tau_wheel \
+          ./dev preset release-msvc-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} \
             -DPython_EXECUTABLE="$TAU_PYTHON" -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       - name: Save the dependency store (~/.tau/store)
@@ -953,7 +992,7 @@ jobs:
       - name: Upload the MSVC wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-windows-x86_64-msvc-wheel
+          name: packages-windows-x86_64-msvc-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # tau.exe with its DLLs and licenses, as an NSIS installer with the SDK box
@@ -975,12 +1014,12 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The MSVC headers and libraries come from the developer command
       # prompt. The action passes arch to vcvarsall.bat, which selects the
       # native arm64 tools.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: arm64
 
@@ -1017,7 +1056,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with the MSYS2 CLANGARM64 clang
       # (nothing links it); the runner ships MSYS2 but not this toolchain.
@@ -1057,8 +1098,13 @@ jobs:
 
   windows-arm64-msvc-wheel:
     needs: run-name
-    name: Windows arm64 · wheel
+    name: Windows arm64 · wheel (Python ${{ matrix.python }})
     runs-on: windows-11-arm
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     defaults:
       run:
@@ -1070,17 +1116,17 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: seanmiddleditch/gha-setup-ninja@v6
+      - uses: seanmiddleditch/gha-setup-ninja@3b1f8f94a2f8254bd26914c4ab9474d4f0015f67 # v6
 
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       # The MSVC headers and libraries come from the developer command
       # prompt. The action passes arch to vcvarsall.bat, which selects the
       # native arm64 tools.
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
         with:
           arch: arm64
 
@@ -1109,7 +1155,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The Spot package is a host tool built with the MSYS2 CLANGARM64 clang
       # (nothing links it); the runner ships MSYS2 but not this toolchain.
@@ -1124,7 +1172,7 @@ jobs:
 
       - name: Build the MSVC wheel
         run: |
-          ./dev preset release-msvc-arm64-binding-python --target tau_wheel \
+          ./dev preset release-msvc-arm64-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} \
             -DPython_EXECUTABLE="$TAU_PYTHON" -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       - name: Save the dependency store (~/.tau/store)
@@ -1151,7 +1199,7 @@ jobs:
       - name: Upload the MSVC wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-windows-arm64-msvc-wheel
+          name: packages-windows-arm64-msvc-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   publish:
@@ -1183,7 +1231,9 @@ jobs:
         run: ./dev dep-oras
 
       - name: Log in to the dependency store
-        run: oras login "${TAU_STORE_REMOTE%%/*}" -u "${{ github.actor }}" -p "${{ secrets.GITHUB_TOKEN }}"
+        env:
+          ORAS_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$ORAS_PASSWORD" | oras login "${TAU_STORE_REMOTE%%/*}" -u "$GITHUB_ACTOR" --password-stdin
 
       # The packages ship the GPLv3 Spot tools, so the release also carries
       # their Corresponding Source, and the MSYS2 source of the runtime DLLs
@@ -1208,9 +1258,13 @@ jobs:
         run: ls -la packages/
 
       - name: Create Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: "${{ env.version }}"
+          # A draft has no tag: publishing it creates the tag at this commit,
+          # the one the packages were built from, else at the head of the
+          # default branch at that time.
+          target_commitish: "${{ github.sha }}"
           name: "Tau Language Framework ${{ env.version }}"
           body: "Tau Language Framework ${{ env.version }} release ${{ env.date_iso }} commit ${{ github.sha }}"
           draft: true

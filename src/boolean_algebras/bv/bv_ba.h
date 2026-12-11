@@ -110,16 +110,19 @@ inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
-/// values outgrows any useful budget. The option `bv-bitblast-max-width`.
+/// values outgrows any useful budget. A formula holding fex or fall is taken
+/// at any width (unless 0), since cvc5 decides those poorly. The option
+/// `bv-bitblast-max-width`.
 inline size_t bv_bitblast_max_width = 16;
 
-/// Wall-clock budget, in seconds, of one quantified cvc5 decision of
+/// Wall-clock budget, in seconds, of one nonlinear cvc5 decision (a product,
+/// quotient or remainder of two unknown values; `bv_needs_bound`) of
 /// `bv_formula_sat_status` or `solve_bv`: the query runs in a child process killed at the
 /// bound (bounded_call.h), and a query killed there has no answer, which
-/// makes the command asking it UNKNOWN. Default 60; 0 runs every query in the
-/// process, unbounded. The option `bv-solve-timeout`, whose setter clears
+/// makes the command asking it UNKNOWN. Default 0: no limit, every query runs
+/// in the process; a user-set value bounds it. The option `bv-solve-timeout`, whose setter clears
 /// the caches of decided verdicts when the value changes.
-inline size_t bv_solve_timeout = 60;
+inline size_t bv_solve_timeout = 0;
 
 /**
  * @brief Configure a solver for a quantifier-free decision-only query.
@@ -274,9 +277,10 @@ using bv_eval_memo = subtree_unordered_map<node, std::unordered_map<size_t, bv>>
 
 /**
  * @brief Memoised worker behind the overload above; caches tref -> term
- * keyed by (tref, ctx). @p ctx identifies the enclosing wff_all/wff_ex
- * instance (0 at top level, else a fresh value from @p ctx_counter minted
- * per quantifier entry) so memo entries don't leak across quantifier scopes.
+ * keyed by (tref, ctx). @p ctx identifies the enclosing binder instance
+ * (wff_all, wff_ex, bf_fall or bf_fex; 0 at top level, else a fresh value
+ * from @p ctx_counter minted per binder entry) so memo entries don't leak
+ * across quantifier scopes.
  *
  * @param form Node to translate.
  * @param vars Bound variable terms, as in the overload above.
@@ -543,6 +547,14 @@ requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
 	tref type_tree);
 
+/// parse_bv of @p normalized, a spelling of @p src with the #b/#x prefixes;
+/// @p src names the literal in a report.
+template<typename...BAs>
+requires BAsPack<BAs...>
+result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
+		const std::string& src, const std::string& normalized,
+		tref type_tree);
+
 // -----------------------------------------------------------------------------
 // Basic Boolean algebra infrastructure
 
@@ -559,12 +571,26 @@ result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& sr
  * sound (the cache exists only with TAU_CACHE). The solver is deliberately
  * leaked: do not make it an owned static object, which could be destroyed
  * after the global cvc5_term_manager it references and crashes at exit.
+ * The cache is leaked too: destroying a cvc5::Term allocates (cvc5 queues
+ * the node for deletion), and at exit after an allocation failed, with the
+ * memory still at the operating system's limit, that allocation fails in a
+ * destructor and ends the process with std::terminate.
  *
  * @param fm A bv term.
  * @return The simplified term, equivalent to @p fm. */
+#ifdef TAU_CACHE
+/// The cache of normalize_bv. It keeps its terms alive, so it is emptied
+/// once it holds bv_memo_limit entries: a run normalizes new terms at every
+/// step.
+inline std::unordered_map<cvc5::Term, cvc5::Term>& bv_normalize_cache() {
+	static auto& cache = *new std::unordered_map<cvc5::Term, cvc5::Term>();
+	return cache;
+}
+#endif // TAU_CACHE
+
 inline cvc5::Term normalize_bv(const cvc5::Term& fm) {
 #ifdef TAU_CACHE
-	static std::unordered_map<cvc5::Term, cvc5::Term> cache;
+	auto& cache = bv_normalize_cache();
 	if (auto it = cache.find(fm); it != cache.end()) return it->second;
 #endif // TAU_CACHE
 	static cvc5::Solver* solver = [] {
@@ -575,6 +601,7 @@ inline cvc5::Term normalize_bv(const cvc5::Term& fm) {
 	// Use general simplification procedure
 	cvc5::Term res = solver->simplify(fm);
 #ifdef TAU_CACHE
+	if (cache.size() >= bv_memo_limit) cache.clear();
 	cache.emplace(fm, res);
 #endif // TAU_CACHE
 	return res;

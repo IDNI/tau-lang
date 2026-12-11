@@ -53,23 +53,27 @@ add_repl_test(evaluator_paths-set_error_points_at_the_terminator
 add_repl_test(evaluator_paths-set_phi_option_error_points_at_the_terminator
 	"set phi-delta-crosscheck on;" "Unexpected ';' at 1:28" NO_FAIL_REGEX)
 add_repl_test(evaluator_paths-set_many_dash_option_error_points_at_the_terminator
-	"set ltl-data-game-max-nodes 1;" "Unexpected ';' at 1:30" NO_FAIL_REGEX)
+	"set ltl-fixed-step-split-max-bits 1;" "Unexpected ';' at 1:36" NO_FAIL_REGEX)
 
 # `tau gen` refuses a spec with a free variable.
 add_raw_repl_test(evaluator_paths-gen_free_variable
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = x.\\n' > $d/s.tau && ${TAU_RUN} gen $d/s.tau -o $d/out; r=$?; rm -rf $d; exit $r"
-	"the specification contains free variables" NO_FAIL_REGEX REQUIRES hostfs)
+	"d=$(mktemp -d) && printf 'o1[t]:sbf = x.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
+	"x is a free variable\\. A specification cannot have one: write <:x>" NO_FAIL_REGEX REQUIRES hostfs)
+# A spec `tau gen` refuses leaves no output directory behind.
+add_raw_repl_test(evaluator_paths-gen_refused_spec_leaves_no_output_dir
+	"d=$(mktemp -d) && printf 'this is not a spec ((\\n' > \"$d/bad.tau\" && ${TAU_RUN} gen \"$d/bad.tau\" -o \"$d/out\"; r=$?; if [ -e \"$d/out\" ]; then echo 'gen left the output dir'; fi; rm -rf \"$d\"; exit $r"
+	"[Ff]ailed to parse|[Ss]yntax [Ee]rror|[Uu]nexpected" FAIL_REGEX "gen left the output dir" REQUIRES hostfs)
 
 # `tau gen` names an output directory it cannot create or read. Windows
 # makes /dev/null/out a directory of the current drive.
 if(NOT WIN32)
 	add_raw_repl_test(evaluator_paths-gen_output_dir_not_creatable
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && ${TAU_RUN} gen $d/s.tau -o /dev/null/out; r=$?; rm -rf $d; exit $r"
-		"gen: cannot create output dir /dev/null/out" NO_FAIL_REGEX REQUIRES hostfs)
+		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o /dev/null/out; r=$?; rm -rf \"$d\"; exit $r"
+		"gen: cannot create output dir (/host)?/dev/null/out" NO_FAIL_REGEX REQUIRES hostfs)
 endif()
 # skipped (exit 77) where the permission bits do not keep the reader out
 add_raw_repl_test(evaluator_paths-gen_output_dir_not_readable
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir $d/out && chmod 000 $d/out && if ls $d/out >/dev/null 2>&1; then chmod 755 $d/out; rm -rf $d; exit 77; fi; ${TAU_RUN} gen $d/s.tau -o $d/out; r=$?; chmod 755 $d/out; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && chmod 000 \"$d/out\" && if ls \"$d/out\" >/dev/null 2>&1; then chmod 755 \"$d/out\"; rm -rf \"$d\"; exit 77; fi; ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; chmod 755 \"$d/out\"; rm -rf \"$d\"; exit $r"
 	"gen: cannot read .*/out: " NO_FAIL_REGEX REQUIRES hostfs)
 if(TEST test_repl-evaluator_paths-gen_output_dir_not_readable)
 	set_tests_properties(test_repl-evaluator_paths-gen_output_dir_not_readable
@@ -81,20 +85,20 @@ endif()
 # marker): each case puts a directory, or a plain file, where gen writes. A
 # `.` matches the separator, which is `\` on Windows.
 foreach(_case
-		"main_cpp|mkdir $d/out/main.cpp|gen: cannot write main.cpp in .*.out"
-		"cmakelists|mkdir $d/out/CMakeLists.txt|gen: cannot write CMakeLists.txt in .*.out"
-		"presets|mkdir $d/out/CMakePresets.json|gen: cannot write .*.out.CMakePresets.json"
-		"toolchains|touch $d/out/cmake|gen: cannot create .*.out.cmake.toolchains"
-		"platforms|mkdir $d/out/platforms.json|gen: cannot write .*.out.platforms.json"
-		"mingw_toolchain|mkdir -p $d/out/cmake/toolchains/mingw-w64-x86_64.cmake|gen: cannot write .*.out.cmake.toolchains.mingw-w64-x86_64.cmake"
-		"arm64_toolchain|mkdir -p $d/out/cmake/toolchains/aarch64-linux-gnu.cmake|gen: cannot write .*.out.cmake.toolchains.aarch64-linux-gnu.cmake"
-		"marker|rm $d/out/.tau-artifact && mkdir $d/out/.tau-artifact|gen: cannot write .*.out..tau-artifact")
+		"main_cpp|mkdir \"$d/out/main.cpp\"|gen: cannot write main.cpp in .*.out"
+		"cmakelists|mkdir \"$d/out/CMakeLists.txt\"|gen: cannot write CMakeLists.txt in .*.out"
+		"presets|mkdir \"$d/out/CMakePresets.json\"|gen: cannot write .*.out.CMakePresets.json"
+		"toolchains|touch \"$d/out/cmake\"|gen: cannot create .*.out.cmake.toolchains"
+		"platforms|mkdir \"$d/out/platforms.json\"|gen: cannot write .*.out.platforms.json"
+		"mingw_toolchain|mkdir -p \"$d/out/cmake/toolchains/mingw-w64-x86_64.cmake\"|gen: cannot write .*.out.cmake.toolchains.mingw-w64-x86_64.cmake"
+		"arm64_toolchain|mkdir -p \"$d/out/cmake/toolchains/aarch64-linux-gnu.cmake\"|gen: cannot write .*.out.cmake.toolchains.aarch64-linux-gnu.cmake"
+		"marker|rm \"$d/out/.tau-artifact\" && mkdir \"$d/out/.tau-artifact\"|gen: cannot write .*.out..tau-artifact")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _what)
 	list(GET _case 1 _block)
 	list(GET _case 2 _regex)
 	add_raw_repl_test(evaluator_paths-gen_cannot_write_${_what}
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir $d/out && touch $d/out/.tau-artifact && ${_block} && ${TAU_RUN} gen $d/s.tau -o $d/out; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && touch \"$d/out/.tau-artifact\" && ${_block} && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 		"${_regex}" NO_FAIL_REGEX REQUIRES hostfs)
 endforeach()
 
@@ -107,7 +111,7 @@ foreach(_preset "" "--preset release")
 		set(_name compile_sdk_without_script)
 	endif()
 	add_raw_repl_test(evaluator_paths-${_name}
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir $d/sdk && touch $d/sdk/TauConfig.cmake && ${TAU_RUN} compile ${_preset} --sdk-dir $d/sdk $d/s.tau -o $d/prog; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir \"$d/sdk\" && touch \"$d/sdk/TauConfig.cmake\" && ${TAU_RUN} compile ${_preset} --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
 		"compile: the SDK has no cmake/tau-compile.cmake at .*/sdk" NO_FAIL_REGEX
 		REQUIRES hostfs subprocess)
 endforeach()
@@ -140,20 +144,35 @@ add_repl_test(evaluator_paths-subst_duplicate_pattern_uninferred_input
 	"Duplicate match pattern in substitution \\(value=a\\).*Type inference failed"
 	NO_FAIL_REGEX)
 
-# `valid` of a full-LTL formula is UNKNOWN when ltlsynt gives no verdict.
+# When ltlsynt gives no verdict, `valid`, `sat` and `ltl` answer with the
+# error that says so, and add no line of their own after it: a command that
+# asks another passes its error on. Each case asks for the cause (the stub
+# exits 2) followed by that error, and refuses a verdict.
+set(_exit2 "the command exited with an unexpected code \\(exit code=2[^\n]*\nltlsynt produced no verdict; the realizability of this specification is UNKNOWN")
 add_raw_repl_test(evaluator_paths-valid_full_ltl_without_verdict
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
-	"UNKNOWN: validity of this full-LTL formula could not be decided"
-	FAIL_REGEX "Aborted|core dumped")
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
+	"${_exit2}"
+	FAIL_REGEX "%[0-9]+: [TF]|validity of this full-LTL formula could not be decided|synthesis backend failed|Aborted|core dumped"
+	REQUIRES shstub)
+add_raw_repl_test(evaluator_paths-sat_full_ltl_without_verdict
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
+	"${_exit2}"
+	FAIL_REGEX "synthesis backend failed|%[0-9]+: [TF]|Aborted|core dumped" REQUIRES shstub)
+add_raw_repl_test(evaluator_paths-ltl_full_ltl_without_verdict
+	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${CMAKE_CURRENT_SOURCE_DIR}/../stubs\":$PATH ${TAU_RUN} -e \"ltl (o1[t] = 1) U (o1[t] = 0)\""
+	"${_exit2}"
+	FAIL_REGEX "synthesis backend failed|\nREALIZABLE|\nUNREALIZABLE|Aborted|core dumped"
+	REQUIRES shstub)
 
 # A tool missing from PATH runs from the spot-bin directory, where the
-# failing stub makes the verdict UNKNOWN; a tool on PATH that cannot be
-# executed is a failed spawn, never a verdict.
+# failing stub gives no verdict; a tool on PATH that cannot be executed is
+# never a verdict: Linux looks for an executable of PATH and finds none,
+# posix_spawnp elsewhere fails to start it.
 if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 	add_raw_repl_test(evaluator_paths-ltlsynt_from_spot_bin
 		"TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=/nonexistent ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\""
-		"UNKNOWN: the synthesis backend failed"
-		FAIL_REGEX ": T|Aborted|core dumped")
+		"${_exit2}"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 	# spot-bin comes before PATH: the failing stub on PATH is not run
 	if(TAU_SPOT_BIN AND NOT WIN32)
 		add_raw_repl_test(evaluator_paths-spot_bin_before_path
@@ -162,9 +181,10 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 			FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES ltlsynt)
 	endif()
 	add_raw_repl_test(evaluator_paths-ltlsynt_not_executable
-		"d=$(mktemp -d) && printf '#!/bin/sh\\nexit 0\\n' > $d/ltlsynt && chmod 644 $d/ltlsynt && TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=$d ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\"; r=$?; rm -rf $d; exit $r"
-		"UNKNOWN: the synthesis backend failed"
-		FAIL_REGEX ": T|Aborted|core dumped" REQUIRES hostfs)
+		"d=$(mktemp -d) && printf '#!/bin/sh\\nexit 0\\n' > \"$d/ltlsynt\" && chmod 644 \"$d/ltlsynt\" && TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=$d ${TAU_RUN} -e \"sat (o1[t] = 1) U (o1[t] = 0)\"; r=$?; rm -rf \"$d\"; exit $r"
+		"the command was not found \\(name=ltlsynt\\)[^\n]*\nltlsynt not found|failed to spawn the command \\(Permission denied\\)[^\n]*\nltlsynt produced no verdict"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped"
+		REQUIRES hostfs shstub)
 endif()
 
 # A spec path naming a directory cannot be read, by `tau <spec>` and by
@@ -172,18 +192,18 @@ endif()
 # directory as an empty file.
 if(NOT EMSCRIPTEN)
 	add_raw_repl_test(evaluator_paths-run_spec_is_a_directory
-		"d=$(mktemp -d) && mkdir $d/s.tau && ${TAU_RUN} $d/s.tau; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && mkdir \"$d/s.tau\" && ${TAU_RUN} \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 		"Cannot open file .*/s.tau" NO_FAIL_REGEX REQUIRES hostfs)
 endif()
 foreach(_verb gen compile import-tlsf)
 	add_raw_repl_test(evaluator_paths-${_verb}_spec_is_a_directory
-		"d=$(mktemp -d) && mkdir $d/s.tau && ${TAU_RUN} ${_verb} $d/s.tau; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && mkdir \"$d/s.tau\" && ${TAU_RUN} ${_verb} \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 		"Cannot open file: .*/s.tau" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 endforeach()
 
 # `tau gen --aiger` names the circuit file it cannot write.
 add_raw_repl_test(evaluator_paths-gen_aiger_cannot_write
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau -o $d/no_dir/c.aag; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/no_dir/c.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 	"Cannot write file: .*/no_dir/c.aag" NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
 
 # `ltl-export-strategy` takes `hoa`, `dot` or nothing.
@@ -197,7 +217,7 @@ add_repl_test(evaluator_paths-ltl_export_strategy_unknown_format
 # node mount of a wasm build does not pass the refusal of /dev/full on.
 if(NOT EMSCRIPTEN)
 	add_raw_repl_test(evaluator_paths-gen_presets_on_a_full_disk
-		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir $d/out && touch $d/out/.tau-artifact && ln -s /dev/full $d/out/CMakePresets.json && ${TAU_RUN} gen $d/s.tau -o $d/out; r=$?; rm -rf $d; exit $r"
+		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir \"$d/out\" && touch \"$d/out/.tau-artifact\" && ln -s /dev/full \"$d/out/CMakePresets.json\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
 		"gen: cannot write .*.out.CMakePresets.json" NO_FAIL_REGEX REQUIRES hostfs)
 endif()
 if(TEST test_repl-evaluator_paths-gen_presets_on_a_full_disk)
@@ -236,14 +256,14 @@ foreach(_case IN LISTS _ep_cases)
 	list(GET _case 1 _script)
 	list(GET _case 2 _regex)
 	add_raw_repl_test(evaluator_paths-compile_${_what}
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/sdk/cmake && touch $d/sdk/TauConfig.cmake $d/sdk/tau-sdk-deps.cmake && cp ${_ep_scripts}/${_script}.cmake $d/sdk/cmake/tau-compile.cmake && ${TAU_RUN} compile --sdk-dir $d/sdk $d/s.tau -o $d/prog; r=$?; cat $d/s.tau.build/compile.log; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" && touch \"$d/sdk/TauConfig.cmake\" \"$d/sdk/tau-sdk-deps.cmake\" && cp \"${_ep_scripts}/${_script}.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog\"; r=$?; cat \"$d/s.tau.build/compile.log\"; rm -rf \"$d\"; exit $r"
 		"${_regex}" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 endforeach()
 
 # A program that cannot replace the output (a directory with content there)
 # stays beside it under its temporary name, and compile says so.
 add_raw_repl_test(evaluator_paths-compile_output_is_a_directory
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/sdk/cmake $d/prog/keep && touch $d/sdk/TauConfig.cmake && cp ${_ep_scripts}/native.cmake $d/sdk/cmake/tau-compile.cmake && ${TAU_RUN} compile --sdk-dir $d/sdk $d/s.tau -o $d/prog; [ -f $d/prog.tau-build ] && echo BUILT_LEFT_BESIDE; rm -rf $d"
+	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" \"$d/prog/keep\" && touch \"$d/sdk/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog\"; [ -f \"$d/prog.tau-build\" ] && echo BUILT_LEFT_BESIDE; rm -rf \"$d\""
 	"compile: cannot move [^\n]*prog\\.tau-build to [^\n]*prog .*the program is left there.*BUILT_LEFT_BESIDE"
 	FAIL_REGEX "produced no" REQUIRES hostfs subprocess)
 
@@ -265,8 +285,8 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT CMAKE_HOST_WIN32)
 			"multiarch_box||lib/x86_64-linux-gnu/tau/sdk/box/lib/cmake/Tau|true|compiled: "
 			"preset_multiarch_box|--preset release|lib/x86_64-linux-gnu/tau/sdk/release/lib/cmake/Tau|true|compiled: "
 			"preset_platform_tree|--preset release|release/sdk|true|compiled: .*sdk=[^\n]*/release/sdk"
-			"preset_marked_box|--preset release|bin/cmake/Tau|printf 'release\\r\\n' > $d/bin/cmake/Tau/cmake/tau-this-platform.txt|compiled: "
-			"preset_box_marked_for_another_platform|--preset release|bin/cmake/Tau|printf 'debug\\n' > $d/bin/cmake/Tau/cmake/tau-this-platform.txt|no SDK for release. install tau-sdk or build it with ./dev preset release"
+			"preset_marked_box|--preset release|bin/cmake/Tau|printf 'release\\r\\n' > \"$d/bin/cmake/Tau/cmake/tau-this-platform.txt\"|compiled: "
+			"preset_box_marked_for_another_platform|--preset release|bin/cmake/Tau|printf 'debug\\n' > \"$d/bin/cmake/Tau/cmake/tau-this-platform.txt\"|no SDK for release. install tau-sdk or build it with ./dev preset release"
 			"no_box||unused|true|no SDK for this platform. install tau-sdk${_ep_family} or build it with ./dev preset release${_ep_family}")
 		string(REPLACE "|" ";" _case "${_case}")
 		list(GET _case 0 _what)
@@ -275,7 +295,7 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT CMAKE_HOST_WIN32)
 		list(GET _case 3 _marker)
 		list(GET _case 4 _regex)
 		add_raw_repl_test(evaluator_paths-compile_${_what}
-			"d=$(mktemp -d ${CMAKE_BINARY_DIR}/tau-prefix.XXXXXX) && mkdir $d/bin && { ln ${_ep_tau} $d/bin/tau 2>/dev/null || cp ${_ep_tau} $d/bin/tau; } && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > $d/s.tau && mkdir -p $d/${_box}/cmake && touch $d/${_box}/TauConfig.cmake && cp ${_ep_scripts}/native.cmake $d/${_box}/cmake/tau-compile.cmake && ${_marker} && $d/bin/tau compile ${_preset} $d/s.tau -o $d/prog; r=$?; cat $d/s.tau.build/compile.log; rm -rf $d; exit $r"
+			"d=$(mktemp -d \"${CMAKE_BINARY_DIR}/tau-prefix.XXXXXX\") && mkdir \"$d/bin\" && { ln \"${_ep_tau}\" \"$d/bin/tau\" 2>/dev/null || cp \"${_ep_tau}\" \"$d/bin/tau\"; } && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/${_box}/cmake\" && touch \"$d/${_box}/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/${_box}/cmake/tau-compile.cmake\" && ${_marker} && \"$d/bin/tau\" compile ${_preset} \"$d/s.tau\" -o \"$d/prog\"; r=$?; cat \"$d/s.tau.build/compile.log\"; rm -rf \"$d\"; exit $r"
 			"${_regex}" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 	endforeach()
 endif()
@@ -284,7 +304,7 @@ endif()
 # native Windows tau cannot open the /dev/full of its shell.
 if(NOT EMSCRIPTEN AND NOT WIN32)
 	add_raw_repl_test(evaluator_paths-gen_aiger_on_a_full_disk
-		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > $d/s.tau && ${TAU_RUN} gen --aiger -o /dev/full $d/s.tau; r=$?; rm -rf $d; echo exit=$r"
+		"[ -w /dev/full ] || exit 77; d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger -o /dev/full \"$d/s.tau\"; r=$?; rm -rf \"$d\"; echo exit=$r"
 		"Cannot write file: /dev/full.*exit=1" NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
 	if(TEST test_repl-evaluator_paths-gen_aiger_on_a_full_disk)
 		set_tests_properties(test_repl-evaluator_paths-gen_aiger_on_a_full_disk PROPERTIES SKIP_RETURN_CODE 77)
@@ -299,22 +319,22 @@ endif()
 
 # A key never reaches generated source.
 add_raw_repl_test(evaluator_paths-gen_replays_no_credential
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > $d/s.tau && TAU_NLANG_API_KEY=sekret ${TAU_RUN} --nlang-api-key sekret gen $d/s.tau -o $d/out > /dev/null; grep -c -E 'sekret|api-key|spot-bin' $d/out/main.cpp; rm -rf $d; echo end"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > \"$d/s.tau\" && TAU_NLANG_API_KEY=sekret ${TAU_RUN} --nlang-api-key sekret gen \"$d/s.tau\" -o \"$d/out\" > /dev/null; grep -c -E 'sekret|api-key|spot-bin' \"$d/out/main.cpp\"; rm -rf \"$d\"; echo end"
 	"^0\nend" NO_FAIL_REGEX REQUIRES hostfs bv nlang subprocess)
 
 # `gen` applies -S and --charvar as a run does.
 add_raw_repl_test(evaluator_paths-gen_severity_error_prints_no_info
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > $d/s.tau && ${TAU_RUN} -S error gen $d/s.tau; echo exit=$?; rm -rf $d"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > \"$d/s.tau\" && ${TAU_RUN} -S error gen \"$d/s.tau\"; echo exit=$?; rm -rf \"$d\""
 	"exit=0" FAIL_REGEX "generated:|Temporal normalization" REQUIRES hostfs bv subprocess)
 add_raw_repl_test(evaluator_paths-gen_charvar_false
-	"d=$(mktemp -d) && printf 'always (ex abc (abc = i1[t]:sbf && o1[t]:sbf = abc)).\\n' > $d/s.tau && ${TAU_RUN} --charvar false gen $d/s.tau; echo exit=$?; rm -rf $d"
+	"d=$(mktemp -d) && printf 'always (ex abc (abc = i1[t]:sbf && o1[t]:sbf = abc)).\\n' > \"$d/s.tau\" && ${TAU_RUN} --charvar false gen \"$d/s.tau\"; echo exit=$?; rm -rf \"$d\""
 	"exit=0" REQUIRES hostfs subprocess)
 # The generated program replays what it was generated under, and only that.
 add_raw_repl_test(evaluator_paths-gen_replays_options
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > $d/s.tau && ${TAU_RUN} --bv-widening true --charvar false gen $d/s.tau -o $d/out > /dev/null && grep -E 'set_text|set_charvar' $d/out/main.cpp; rm -rf $d"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > \"$d/s.tau\" && ${TAU_RUN} --bv-widening true --charvar false gen \"$d/s.tau\" -o \"$d/out\" > /dev/null && grep -E 'set_text|set_charvar' \"$d/out/main.cpp\"; rm -rf \"$d\""
 	"set_text\\(\"bv-widening\", \"true\"\\).*set_charvar\\(false\\)" NO_FAIL_REGEX REQUIRES hostfs bv subprocess)
 add_raw_repl_test(evaluator_paths-gen_replays_no_default_option
-	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > $d/s.tau && ${TAU_RUN} gen $d/s.tau -o $d/out > /dev/null; grep -c -E 'set_text|set_charvar' $d/out/main.cpp; rm -rf $d; echo end"
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[8] = i1[t]:bv[8]).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" > /dev/null; grep -c -E 'set_text|set_charvar' \"$d/out/main.cpp\"; rm -rf \"$d\"; echo end"
 	"^0\nend" NO_FAIL_REGEX REQUIRES hostfs bv subprocess)
 
 # --json is gone with print_json

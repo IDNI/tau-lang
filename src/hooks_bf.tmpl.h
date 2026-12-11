@@ -11,6 +11,12 @@ namespace idni::tau_lang {
 
 namespace hooks_detail {
 
+/// @brief @p BA's term hooks retype the constant of a cast:
+/// `term_cast(symbol, ba_type)`.
+template <typename node_t, typename BA>
+concept ba_has_term_cast_hook = requires(tref symbol, size_t ba_type) {
+	ba_term_hooks<BA, node_t>::term_cast(symbol, ba_type); };
+
 /**
  * @brief Cast @p symbol to @p ba_type through the BA owning that type.
  *
@@ -25,12 +31,27 @@ template <typename node_t>
 tref try_term_cast(tref symbol, size_t ba_type) {
 	return pack_owner_apply<node_t>(ba_type, [&]<typename BA>()
 		-> std::optional<tref> {
-			if constexpr (requires(tref s, size_t t) {
-				ba_term_hooks<BA, node_t>::term_cast(s, t); })
+			if constexpr (ba_has_term_cast_hook<node_t, BA>)
 				return ba_term_hooks<BA, node_t>::term_cast(
 					symbol, ba_type);
 			return std::nullopt;
 		}).value_or(nullptr);
+}
+
+/**
+ * @brief Whether the BA owning @p ba_type defines its own cast hook.
+ *
+ * Such a BA decides every cast to its types itself: for bitvectors a cast
+ * to the operand's own width can be a boundary, as in `(bv[8]) (x * y)`
+ * under widening, where the product inside wraps and the sum outside does
+ * not.
+ */
+template <typename node_t>
+bool owner_casts(size_t ba_type) {
+	return pack_owner_apply<node_t>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			return ba_has_term_cast_hook<node_t, BA>;
+		}).value_or(false);
 }
 
 } // namespace hooks_detail
@@ -503,8 +524,10 @@ tref get_hook<node>::term_xor(const node& v, const tref* ch, size_t len, tref r)
 	return tau::get_raw(v, ch, len, r);
 }
 
-// Simplify a cast of a constant: (T) constant -> constant of type T, through
-// the BA owning T; an untyped target or a declined cast keeps the raw node.
+// Simplify a cast: a cast to the type its operand already has is the operand,
+// in every type whose BA has no cast hook of its own; (T) constant ->
+// constant of type T, through the BA owning T; an untyped target or a
+// declined cast keeps the raw node.
 template <NodeType node>
 tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r) {
 	HOOK_LOGGING(log("term_cast", v, ch, len, r);)
@@ -514,6 +537,17 @@ tref get_hook<node>::term_cast(const node& v, const tref* ch, size_t len, tref r
 	size_t target_type_id = tau::get(ch[0]).get_ba_type();
 	if (target_type_id == 0) {
 		return tau::get_raw(v, ch, len, r);
+	}
+
+	// (T) x:T := x, the operand being the cast's bf child, unless the BA
+	// owning T casts on its own (owner_casts)
+	if (tref operand = tau::get(ch[0]).first(); operand
+		&& tau::get(operand).is(tau::bf)
+		&& tau::get(operand).get_ba_type() == target_type_id
+		&& !hooks_detail::owner_casts<node>(target_type_id))
+	{
+		HOOK_LOGGING(applied("(T) $X:T := $X.");)
+		return tau::get(operand, r);
 	}
 
 	// Build the raw symbol first
@@ -548,21 +582,9 @@ tref get_hook<node>::cte(const node& v, const tref* ch, size_t len, tref right){
 	return tau::get_raw(v, ch, len, right);
 }
 
-// False when the owning BA reports the folded constant @p c as inexact; the
-// fold then keeps its term (see ba_has_exact_constant).
-template <NodeType node>
-static bool folds_exactly(const auto& c) {
-	return std::visit([](const auto& a) {
-		using BA = std::decay_t<decltype(a)>;
-		if constexpr (ba_has_exact_constant<node, BA>)
-			return static_cast<bool>(
-				ba_descriptor<BA, node>::exact_constant(a));
-		else return true;
-	}, c);
-}
-
 // Fold the constant @p c, built from the operand constants, to one
-// normalized constant of type @p type; an inexact result keeps the raw node.
+// normalized constant of type @p type; for a non-aba omega-categorical type
+// (qlt) the raw node is kept instead.
 template <NodeType node>
 tref get_hook<node>::cte_fold(const node& v, const tref* ch, size_t len,
 	tref right, const typename node::constant& c, size_t type)
@@ -579,7 +601,11 @@ tref get_hook<node>::cte_fold(const node& v, const tref* ch, size_t len,
 	auto nr = node::ba::normalize(c);
 	if (!nr.has_value()) note_pending_failure(std::move(nr));
 	auto n = nr.has_value() ? nr.value() : c;
-	if (!folds_exactly<node>(n)) return tau::get_raw(v, ch, len, right);
+	// The points of an order that is no Boolean algebra (qlt) are never
+	// folded into a set: the operation stays a term, which the type check
+	// refuses where it is written and elimination reads where it is built.
+	if (pack_type_is_non_aba_omcat<node>(type))
+		return tau::get_raw(v, ch, len, right);
 	return build_bf_ba_constant<node>(n, type, right);
 }
 
@@ -593,6 +619,9 @@ tref get_hook<node>::cte_binary(const node& v, const tref* ch, size_t len,
 	HOOK_LOGGING(log("cte_binary", v, ch, len, right);)
 	auto type_l = arg1(ch).get_ba_type();
 	auto type = type_l ? type_l : arg2(ch).get_ba_type();
+	// a point type (qlt) has no Boolean operation: nothing is computed
+	if (pack_type_is_non_aba_omcat<node>(type))
+		return tau::get_raw(v, ch, len, right);
 	return cte_fold(v, ch, len, right, op(arg1(ch).get_ba_constant(),
 		arg2(ch).get_ba_constant()), type);
 }
@@ -603,6 +632,8 @@ tref get_hook<node>::cte_neg(const node& v, const tref* ch, size_t len,
 	tref right)
 {
 	HOOK_LOGGING(log("cte_neg", v, ch, len, right);)
+	if (pack_type_is_non_aba_omcat<node>(arg1(ch).get_ba_type()))
+		return tau::get_raw(v, ch, len, right);
 	return cte_fold(v, ch, len, right, ~arg1(ch).get_ba_constant(),
 		arg1(ch).get_ba_type());
 }

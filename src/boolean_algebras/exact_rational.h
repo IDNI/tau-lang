@@ -4,8 +4,9 @@
  * @file exact_rational.h
  * @brief The exact arithmetic the rational endpoints of qint and qlt share:
  * a 128-bit intermediate, the reduction of a quotient to a 64-bit fraction,
- * the reader of a decimal number or a fraction of two, and the placement of
- * the point in a terminating decimal, which hsb prints with too.
+ * the reader of a decimal number or a fraction of two, at 64 bits and at
+ * any size, and the placement of the point in a terminating decimal, which
+ * hsb prints with too.
  */
 
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__EXACT_RATIONAL_H__
@@ -21,6 +22,8 @@
 #if defined(_MSC_VER)
 #	include <__msvc_int128.hpp>
 #endif
+
+#include "boolean_algebras/big_int.h"
 
 namespace idni::tau_lang::exact_rational {
 
@@ -162,6 +165,75 @@ inline std::optional<fraction> parse_number(std::string_view s) {
 	auto a = parse_decimal(sides->first), b = parse_decimal(sides->second);
 	if (!a || !b || b->p == 0) return std::nullopt;
 	return reduce((int128) a->p * b->q, (int128) a->q * b->p);
+}
+
+/// The largest exponent a decimal literal read at any size may carry
+/// (`1e10000`): its value is exact, and a larger one would build numbers of
+/// more digits than any specification needs.
+inline constexpr long long max_big_exponent = 10000;
+
+/// A decimal number with an optional sign, fraction and exponent, exactly,
+/// at any size: "12", "+3", "-1.5", ".5", "5.", "2e-3", "1.25E+2", as a
+/// numerator and a positive denominator, not reduced; nullopt for any other
+/// text or an exponent beyond max_big_exponent.
+inline std::optional<std::pair<big_int, big_int>> parse_big_decimal(
+	std::string_view t)
+{
+	size_t i = 0;
+	bool negative = false;
+	if (i < t.size() && (t[i] == '+' || t[i] == '-'))
+		negative = t[i++] == '-';
+	std::string digits;
+	long long scale = 0; // digits after the point
+	bool dot = false;
+	for (; i < t.size(); ++i) {
+		const char c = t[i];
+		if (c == '.') {
+			if (dot) return std::nullopt;
+			dot = true;
+		} else if (c >= '0' && c <= '9') {
+			digits.push_back(c);
+			if (dot) ++scale;
+		} else break;
+	}
+	if (digits.empty()) return std::nullopt;
+	long long exp = 0;
+	if (i < t.size() && (t[i] == 'e' || t[i] == 'E')) {
+		++i;
+		bool eneg = false;
+		if (i < t.size() && (t[i] == '+' || t[i] == '-'))
+			eneg = t[i++] == '-';
+		if (i == t.size()) return std::nullopt;
+		for (; i < t.size(); ++i) {
+			if (t[i] < '0' || t[i] > '9') return std::nullopt;
+			exp = exp * 10 + (t[i] - '0');
+			if (exp > max_big_exponent) return std::nullopt;
+		}
+		if (eneg) exp = -exp;
+	}
+	if (i != t.size()) return std::nullopt;
+	big_int num = *big_int::from_string(digits), den = 1;
+	if (negative) num = -num;
+	const long long shift = exp - scale;
+	if (shift > 0) num *= big_int::pow(10, (unsigned) shift);
+	else den = big_int::pow(10, (unsigned) -shift);
+	return std::make_pair(std::move(num), std::move(den));
+}
+
+/// A decimal number (parse_big_decimal) or a fraction a/b of two, exactly,
+/// at any size, after the blanks around @p s are trimmed: a numerator and a
+/// nonzero denominator, not reduced; nullopt for any other text or a zero
+/// denominator.
+inline std::optional<std::pair<big_int, big_int>> parse_big_number(
+	std::string_view s)
+{
+	auto t = trim(s);
+	auto sides = split_fraction(t);
+	auto a = parse_big_decimal(sides ? sides->first : t);
+	if (!a || !sides) return a;
+	auto b = parse_big_decimal(sides->second);
+	if (!b || b->first.is_zero()) return std::nullopt;
+	return std::make_pair(a->first * b->second, a->second * b->first);
 }
 
 /// The terminating decimal whose digits, without the point, are @p digits

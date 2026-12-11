@@ -21,8 +21,9 @@ namespace idni::tau_lang {
 /// A recurrence whose normalized steps are all distinct (e.g. one that keeps
 /// growing) iterates forever when unlimited, and each iteration runs a full
 /// normalization plus up to `previous.size()` equivalence proofs; real
-/// recurrences settle in single-digit steps. Set via `--max-enum-steps`,
-/// REPL `enumsteps`, or `api::set_max_enum_steps`.
+/// recurrences settle in single-digit steps. Set by the option
+/// `max-enum-steps` (`--max-enum-steps`, `set max-enum-steps`,
+/// `TAU_MAX_ENUM_STEPS`) or `api::set_max_enum_steps`.
 inline size_t max_enum_steps = 0;
 
 /// Cap on the untyped saturation probe `calculate_fixed_point` runs over a
@@ -31,7 +32,8 @@ inline size_t max_enum_steps = 0;
 /// cross-family type-blocked mutual recursion) never stabilizes, so the
 /// default is a finite 10000 rather than unlimited; the effective cap is the
 /// smaller of this and a finite `max_enum_steps`. Runtime parameter by
-/// policy: set via `--max-probe-steps`, REPL `probesteps`, or
+/// policy: set by the option `max-probe-steps` (`--max-probe-steps`,
+/// `set max-probe-steps`, `TAU_MAX_PROBE_STEPS`) or
 /// `api::set_max_probe_steps`.
 inline size_t max_probe_steps = 10000;
 
@@ -182,28 +184,15 @@ result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
 	TAU_TRY(form, resolve_quantifiers<node>(form));
 	LOG_DEBUG << "After scoping out independent conjuncts and resolving "
 		"quantifiers: " << LOG_FM(form);
-	// Mark variables used as an argument of an unresolved predicate
-	// reference (`wff_ref`), or entangled with one through a shared atom,
-	// so they are not Boole-decomposed.
-	//
-	// NOTE: this is currently a no-op in every case measured. The block
-	// machinery already refuses to eliminate across an unresolved
-	// reference at *conjunct* granularity -- eliminate_block_over_clause
-	// reserves unrecognised conjuncts (and their variables' components)
-	// per conjunct, independent conjuncts are split out before it applies,
-	// and
-	// ex_subs_based_elimination still substitutes a unique witness. So
-	// `ex y ex z (q(y) && z = 0)` already eliminates z and keeps y
-	// without this skip, and all five probe formulas normalize
-	// identically with and without it. It is retained as a guard for
-	// shapes the conjunct-level checks might miss; if it never earns its
-	// keep, drop it and the two traversals it costs per pass.
-	//
-	// Recomputed before each pass: the set is keyed on tref nodes of the
-	// tree being scanned, and `form` is rebuilt in between.
+	// Anti-prenexing runs twice, each pass over its own analysis of the
+	// formula (`analyse_formula`). The analysis freezes a variable used as
+	// an argument of an unresolved predicate reference (`wff_ref`), or
+	// entangled with one through a shared atom, so it is not
+	// Boole-decomposed. It is keyed on the nodes of the tree the previous
+	// pass rebuilt.
 	//
 	// The two passes are not collapsible into one: either single-pass
-	// variant fails `test_integration-interpreter`'s "nested conditionals
+	// variant fails `test_integration-interpreter-bv`'s "nested conditionals
 	// over mixed tau/bv streams stay sat". The second pass depends on the
 	// first having already run, on a formula whose non-bv structure is
 	// resolved. The analysis cannot replace that staging: `blasteable` is
@@ -448,7 +437,9 @@ result<tref> normalize(tref form) {
 // the join of f over all x (`fex x f`) f(0) | f(1) and the meet (`fall x f`)
 // f(0) & f(1). The rewrite is exact only for a Boolean body; arithmetic,
 // casts, min/max and function references (whose bodies are not visible here)
-// keep the quantifier, and the closed residue is then reported undecided.
+// keep the quantifier. Over bitvectors the solver then decides it bit by bit
+// (bv_eval_node); a function reference left in the body declines there, and
+// a closed residue over one is reported undecided.
 // Post-order, so an inner fex/fall is gone before its enclosing one is checked.
 /** @internal @copydoc eliminate_functional_quantifiers @endinternal */
 template <NodeType node>
@@ -809,8 +800,8 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
  * fall back to their negative answer, which is the conservative direction for
  * every current caller
  * (`api::is_valid` reports "not valid", `simplify_temporal_clause` declines to
- * eliminate a part, `find_fixpoint_phi`/`chi` keep unrolling until their step
- * cap) -- and say so loudly instead of silently.
+ * eliminate a part, `find_fixpoint_chi` takes one more step) -- and say so
+ * loudly instead of silently.
  *
  * A negative answer is not conservative for every public decision: read by
  * `sat` it is F for a satisfiable formula, read by `valid` it is T for a
@@ -884,6 +875,9 @@ std::string undecided_message(const char* what, tref normalized) {
 	ss << "UNKNOWN: normalization could not decide "
 		<< tree<node>::get(normalized).to_str() << "; " << what
 		<< " could not be decided";
+	// a type that knows what to try says so (qlt: its cap on named points)
+	if (const std::string hint = pack_undecided_hint<node>(normalized);
+		!hint.empty()) ss << ": " << hint;
 	return ss.str();
 }
 
@@ -891,7 +885,10 @@ std::string undecided_message(const char* what, tref normalized) {
 // comparisons each equating/dis-equating one free `capture` variable to its
 // algebra's own zero. Existential closure distributes over such a
 // conjunction, so it is unsatisfiable only if some capture carries both
-// `=0` and `!=0`; any other shape returns nullopt (bail to the general path).
+// `=0` and `!=0`. That holds in a Boolean algebra, which has 0 and an
+// element besides it; a variable of a non-ABA omega-categorical type is a
+// point, which its algebra decides. Any other shape or type returns nullopt
+// (bail to the general path).
 template <NodeType node>
 std::optional<bool> lean_capture_conjunction_sat(tref n) {
 	using tau = tree<node>;
@@ -907,13 +904,17 @@ std::optional<bool> lean_capture_conjunction_sat(tref n) {
 		if (nt != tau::bf_eq && nt != tau::bf_neq) return false;
 		trefs fv = get_free_vars<node>(f);
 		if (fv.size() != 1 || !tau::get(fv[0]).is(tau::capture)) return false;
+		const size_t type = find_ba_type<node>(f);
+		if (pack_type_is_non_aba_omcat<node>(type)) return false;
 		tref var = fv[0];
+		// get_free_vars names the capture node; an operand is the `bf`
+		// above it.
 		tref lhs = t[0].first(), rhs = t[0].second();
-		bool var_is_lhs = tau::subtree_equals(lhs, var);
-		bool var_is_rhs = tau::subtree_equals(rhs, var);
+		bool var_is_lhs = tau::subtree_equals(tau::trim(lhs), var);
+		bool var_is_rhs = tau::subtree_equals(tau::trim(rhs), var);
 		if (var_is_lhs == var_is_rhs) return false; // not a bare-var compare
 		tref other = var_is_lhs ? rhs : lhs;
-		if (!tau::subtree_equals(other, tau::_0(find_ba_type<node>(f))))
+		if (!tau::subtree_equals(other, tau::_0(type)))
 			return false;
 		auto& [eq, neq] = seen[var];
 		(nt == tau::bf_eq ? eq : neq) = true;
@@ -923,6 +924,36 @@ std::optional<bool> lean_capture_conjunction_sat(tref n) {
 	for (auto& [var, flags] : seen)
 		if (flags.first && flags.second) return false; // x=0 and x!=0
 	return true;
+}
+
+// The existential closure of n over its free variables and captures. A
+// capture is an unknown as a variable is, and lean_capture_conjunction_sat
+// reads it so; the binders take variables only, so each capture becomes a
+// fresh variable of the type of the term it stands for.
+template <NodeType node>
+tref existential_closure(tref n) {
+	using tau = tree<node>;
+	const trefs free_vars = get_free_vars<node>(n);
+	trefs vars;
+	subtree_map<node, tref> fresh;
+	for (tref v : free_vars) {
+		if (!tau::get(v).is(tau::capture)) {
+			vars.push_back(v);
+			continue;
+		}
+		// A capture may be untyped; the `bf` above it carries the type.
+		size_t type = tau::get(v).get_ba_type();
+		if (!type)
+			if (tref b = tau::get(n).find_top([&v](tref m) {
+				return tau::get(m).is(tau::bf)
+					&& tau::subtree_equals(tau::trim(m), v); }))
+				type = tau::get(b).get_ba_type();
+		tref var = tau::build_variable(type);
+		fresh.emplace(v, var);
+		vars.push_back(var);
+	}
+	if (!fresh.empty()) n = rewriter::replace<node>(n, fresh);
+	return tau::build_wff_ex_many(vars, n);
 }
 
 /** @internal @copydoc is_non_temp_nso_satisfiable @endinternal */
@@ -946,10 +977,8 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 		return r.with_assert_check_value(*lean);
 	}
 
-	tref nn = n;
-	const trefs& vars = fm.get_free_vars();
-	nn = tau::build_wff_ex_many(vars, nn);
-	TAU_TRY_OR(tref normalized, normalize_non_temp<node>(nn),
+	TAU_TRY_OR(tref normalized,
+		normalize_non_temp<node>(existential_closure<node>(n)),
 		code::internal_error, "non-temporal normalization failed");
 
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
@@ -982,10 +1011,8 @@ result<bool> is_non_temp_nso_unsat(tref n) {
 	DBG(assert(!tau::get(n).find_top(is<node, tau::wff_sometimes>));)
 
 	LOG_TRACE << "is_non_temp_nso_unsat/n: " << LOG_FM(n);
-	tref nn = n;
-	const trefs& vars = get_free_vars<node>(nn);
-	nn = tau::build_wff_ex_many(vars, nn);
-	TAU_TRY_OR(tref normalized, normalize_non_temp<node>(nn),
+	TAU_TRY_OR(tref normalized,
+		normalize_non_temp<node>(existential_closure<node>(n)),
 		code::internal_error, "non-temporal normalization failed");
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 	if (!check_decided<node>("is_non_temp_nso_unsat", normalized, false))
@@ -1160,9 +1187,9 @@ result<bool> nso_impl(tref n1, tref n2, const char* who,
 
 	// GitHub #82: decide the implication per connected component rather
 	// than closing the whole `n1 -> n2` over every free variable in one
-	// piece. `find_fixpoint_phi`'s iterates are top-level conjunctions
-	// whose atoms fall into many variable-disjoint components (one per
-	// accumulated clause), and one monolithic normalization of them is
+	// piece. The iterates of the temporal fixpoint searches can be
+	// top-level conjunctions whose atoms fall into many variable-disjoint
+	// components, and one monolithic normalization of them is
 	// exponential in the component count. Group the conjuncts of BOTH
 	// sides together by shared variables; with P = /\ P_c and Q = /\ Q_c
 	// over the resulting components c (variable-disjoint by
@@ -1317,7 +1344,12 @@ bool are_bf_equal(tref n1, tref n2) {
 		return true;
 	}
 
-	tref bf_equal_fm = tau::build_bf_eq_0(tau::build_bf_xor(n1, n2));
+	// Terms of an order that is no Boolean algebra (qlt) have no xor: their
+	// equality is the point equation itself.
+	const bool points = pack_type_is_non_aba_omcat<node>(find_ba_type<node>(n1))
+		|| pack_type_is_non_aba_omcat<node>(find_ba_type<node>(n2));
+	tref bf_equal_fm = points ? tau::build_bf_eq(n1, n2)
+		: tau::build_bf_eq_0(tau::build_bf_xor(n1, n2));
 	const trefs& vars = get_free_vars<node>(bf_equal_fm);
 	bf_equal_fm = tau::build_wff_all_many(vars, bf_equal_fm);
 	LOG_DEBUG << "Equality to decide: " << LOG_FM(bf_equal_fm);
@@ -2317,6 +2349,44 @@ bool is_well_founded(const rr<node>& nso_rr,
 
 /**
  * @internal
+ * @brief The rules of @p defs that a fixed point call of @p call_sig reaches:
+ * those of its own relation and, transitively, those of every relation their
+ * bodies reference. A body reference without offsets (a fixed point call)
+ * also reaches the indexed relation of its name and arity.
+ * @return @p defs with the other rules left out, and its main kept.
+ * @endinternal
+ */
+template <NodeType node>
+rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
+	using tau = tree<node>;
+	std::set<rr_sig> reached{ call_sig };
+	auto is_reached = [&reached](rr_sig head) {
+		if (reached.contains(head)) return true;
+		head.offset_arity = 0;
+		return reached.contains(head);
+	};
+	const size_t n = defs.rec_relations.size();
+	std::vector<bool> taken(n, false);
+	for (bool grew = true; grew; ) {
+		grew = false;
+		for (size_t ri = 0; ri != n; ++ri) {
+			const auto& [head, body] = defs.rec_relations[ri];
+			if (taken[ri] || !is_reached(
+				get_rr_sig<node>(tau::trim(head->get())))) continue;
+			taken[ri] = grew = true;
+			for (tref ref : tau::get(body->get()).select_all(
+				is<node, tau::ref>))
+					reached.insert(get_rr_sig<node>(ref));
+		}
+	}
+	rewriter::rules rules;
+	for (size_t ri = 0; ri != n; ++ri)
+		if (taken[ri]) rules.push_back(defs.rec_relations[ri]);
+	return rr<node>(rules, defs.main);
+}
+
+/**
+ * @internal
  * @brief Iterates the recurrence relation to find a fixed point starting from `max_lookback`.
  *
  *  Applies all rules at each step until the result stabilizes (fixed point) or
@@ -2324,20 +2394,21 @@ bool is_well_founded(const rr<node>& nso_rr,
  *  tells a type-blocked residual reference from an uninterpreted one is
  *  bounded by `max_probe_steps`.
  * @tparam node Tree node type.
- * @param nso_rr The recurrence relation driving the iteration.
+ * @param defs The definitions the call can use.
  * @param form The main formula template to enumerate.
  * @param nt The non-terminal type (e.g. `wff` or `bf`) determining normalization and equivalence checks.
  * @param offset_arity The number of offsets in the main formula's reference.
  * @param fallback The formula to return when a loop (no fixed point) is
  * detected: a formula of type @p nt, or a `first_sym` / `last_sym` node to
  * return the first or last value of the loop instead.
- * @param call_sig The signature of the call being resolved, when known --
- * narrows the type-mismatch check below to this call's own rules instead of
- * every rule in @p nso_rr. Absent (the default) checks every rule.
+ * @param call_sig The signature of the call being resolved, when known:
+ * only the rules of @p defs the call reaches (see rules_reached_by_call)
+ * drive the iteration, and the type-mismatch check reads its own rules.
+ * Absent (the default), every rule of @p defs is used.
  * @return The fixed-point formula; on a loop, @p fallback (or the loop value it
  * selects). An error on any failure: a fallback or rule type mismatch, a
- * relation that is not well-founded, the step cap, a call no rule ever applies
- * to, a residual reference a type mismatch blocks, or a failed normalization
+ * relation that is not well-founded, the step cap, a call no rule applies to
+ * past the fixed-offset rules, a residual reference a type mismatch blocks, or a failed normalization
  * of a step.
  *
  * @par Example
@@ -2357,12 +2428,16 @@ bool is_well_founded(const rr<node>& nso_rr,
  * @endinternal
  */
 template <NodeType node>
-result<tref> calculate_fixed_point(const rr<node>& nso_rr,
+result<tref> calculate_fixed_point(const rr<node>& defs,
 	tref form, typename node::type nt, size_t offset_arity,
 	tref fallback, std::optional<rr_sig> call_sig = {})
 {
 	using tau = tree<node>;
 	result<tref> r;
+	// Only the rules the call reaches decide it: another relation's rule
+	// would move the first enumerated index, or fail the cycle check.
+	const rr<node> nso_rr = call_sig
+		? rules_reached_by_call<node>(defs, call_sig.value()) : defs;
 	LOG_TRACE << "calculate_fixed_point/nso_rr: " << LOG_RR(nso_rr);
 	LOG_TRACE << "calculate_fixed_point/form: " << LOG_FM(form);
 	LOG_DEBUG << "Calculating the fixed point of the call: " << LOG_FM(form);
@@ -2379,6 +2454,23 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 	if (std::string why; !is_well_founded<node>(nso_rr, &why))
 		return r.with_error(code::type_error, why,
 			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+	// The relative rule must be one of the called relation: with initial
+	// conditions alone it has nothing to enumerate, whatever the relations
+	// it reaches have.
+	auto is_own_relative_rule = [&call_sig](const auto& rule) {
+		tref head = rule.first->get();
+		if (get_rr_sig<node>(tau::trim(head)) != call_sig.value())
+			return false;
+		for (const auto& [ot, _] : get_ref_info<node>(
+			get_ref<node>(head)).second)
+				if (ot == tau::capture) return true;
+		return false;
+	};
+	if (call_sig && std::ranges::none_of(nso_rr.rec_relations,
+		is_own_relative_rule))
+			return r.with_error(code::type_error, "the recurrence "
+				"relation has no rules other than initial conditions",
+				{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 
 	// `nt` (the call site's type) must match every rule of this call's
 	// signature, not every rule in `nso_rr` -- the latter is the whole
@@ -2483,15 +2575,6 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		max_enum_steps ? max_enum_steps : unlimited);
 	subtree_unordered_set<node> legit_uninterpreted;
 
-	// Whether any rule application has ever rewritten an enumerated step.
-	// A rule with a capture offset matches every index from its lookback
-	// on, and a fixed-offset rule only indices up to max_lookback, so if
-	// nothing fired at the first two steps nothing ever will: the call
-	// does not reach its definitions at all (typically a kind or type
-	// mismatch between the call site and the stored rules), and enumerating
-	// bare `name[i](args)` refs would never end.
-	bool ever_changed = false;
-
 	for (size_t i = max_lookback; ; i++) {
 		++steps;
 		if (max_enum_steps && steps > max_enum_steps) {
@@ -2507,8 +2590,24 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 		}
 		current = build_enumerated_main_step<node>(
 							form, i, offset_arity);
-		bool changed;
+		// Past max_lookback no fixed-offset rule matches the call, and
+		// whether a capture-offset rule matches it does not depend on the
+		// index: if no rule rewrites this step, none rewrites any later one,
+		// and enumerating bare `name[i](args)` refs would never end.
+		bool step_changed = false, changed;
+		// A definition that oscillates (`f(x) := f(x)'`, whose `''` the
+		// hooks fold back) changes the step in every round without
+		// settling: a revisited step, or max_def_passes rounds, ends it.
+		subtree_unordered_set<node> step_states;
+		step_states.insert(current);
+		size_t rounds = 0;
 		do { // apply rec relation rules and check for cycle dependency
+			if (max_def_passes && rounds++ == max_def_passes)
+				return r.with_error(code::solver_error,
+					def_passes_message,
+					{{label::limit, max_def_passes},
+					 {label::value, truncate_for_message(
+						TAU_TO_STR(current))}});
 			changed = false;
 			for (size_t ri = 0;
 				ri != nso_rr.rec_relations.size(); ++ri)
@@ -2520,16 +2619,25 @@ result<tref> calculate_fixed_point(const rr<node>& nso_rr,
 				auto prev = current;
 				current = nso_rr_apply<node>(rule, prev);
 				if (tau::get(current) != tau::get(prev)) changed = true,
-					ever_changed = true;
+					step_changed = true;
 			}
+			if (changed && !step_states.insert(current).second)
+				return r.with_error(code::solver_error,
+					"definition expansion oscillates without "
+					"reaching a normal form; the definitions in use "
+					"are most likely non-terminating for this "
+					"argument",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(form))}});
 		} while (changed);
 
-		if (!ever_changed && i > max_lookback) {
+		if (!step_changed && i > max_lookback) {
 			return r.with_error(code::type_error,
 				"calculate_fixed_point: no recurrence rule applies "
-				"to the call; it does not match its definitions "
-				"(kind or type mismatch between the call site and "
-				"the rules); giving up.",
+				"to the call past its fixed-offset rules; it does "
+				"not match its definitions (an argument, kind or "
+				"type mismatch between the call site and the "
+				"rules); giving up.",
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(current))}});
 		}

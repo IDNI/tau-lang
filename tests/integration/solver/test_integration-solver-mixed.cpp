@@ -26,8 +26,8 @@ TEST_SUITE("solve") {
 		return ::test_no_solution(system, type);
 	}
 
-	TEST_CASE("qint + qlt: {[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0") {
-		const char* system = "{[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0.";
+	TEST_CASE("qint + qlt: {[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt") {
+		const char* system = "{[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt.";
 		CHECK( test_solve(system) );
 	}
 
@@ -36,18 +36,38 @@ TEST_SUITE("solve") {
 		CHECK( test_solve(system) );
 	}
 
-	TEST_CASE("qlt + hsb: {(0, 1)}:qlt x != 0 && {x[0] < 0}:hsb a != 0") {
-		const char* system = "{(0, 1)}:qlt x != 0 && {x[0] < 0}:hsb a != 0.";
+	TEST_CASE("qlt + hsb: {0}:qlt < x:qlt && x < {1}:qlt && {x[0] < 0}:hsb a != 0") {
+		const char* system = "{0}:qlt < x:qlt && x < {1}:qlt && {x[0] < 0}:hsb a != 0.";
 		CHECK( test_solve(system) );
 	}
 
 	TEST_CASE("qint + qlt + hsb: three independent typed constraints") {
-		const char* system = "{[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0 && {x[0] < 0}:hsb a != 0.";
+		const char* system = "{[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt && {x[0] < 0}:hsb a != 0.";
 		CHECK( test_solve(system) );
 	}
 
 	TEST_CASE("unsatisfiable: qint x = 0 && qint x != 0 (mixed system)") {
-		const char* system = "{[0, 1)}:qint x = 0 && {(0, 1)}:qlt y != 0 && {[0, 1)}:qint x != 0.";
+		const char* system = "{[0, 1)}:qint x = 0 && {0}:qlt < y:qlt && y < {1}:qlt && {[0, 1)}:qint x != 0.";
 		CHECK( test_no_solution(system) );
+	}
+}
+
+// The point solver of a type whose variables are points is asked only for
+// such a type, and its model is checked against every atom. A type without a
+// point solver, or a model that misses an atom, is a fault of Tau's, not a
+// question left undecided: the answer is an internal error, never UNKNOWN.
+TEST_SUITE("verified point solver") {
+
+	TEST_CASE("a type without a point solver is an internal error") {
+		// tau is a Boolean algebra, whose solve never asks for points
+		inequality_system<node_t> sys;
+		sys.insert(get_nso_rr<node_t>(tau::get("x : tau != 0.")
+			.value_or(nullptr)).value().main->get());
+		solver_options options;
+		options.type_id = ba_types<node_t>::id(tau_type<node_t>());
+		auto sol = omcat_solve_verified<node_t>(sys, options);
+		REQUIRE( !sol.has_value() );
+		CHECK( report_has_code(sol.report(), code::internal_error) );
+		CHECK( !report_has_code(sol.report(), code::solver_error) );
 	}
 }

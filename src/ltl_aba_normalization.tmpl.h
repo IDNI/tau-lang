@@ -304,9 +304,8 @@ static bool qlt_order_conj_unsat(tref fm) {
 
 #ifdef TAU_CACHE
 // The decided answers of one feasibility check, named by `Tag`. The verdict
-// depends on the QE free-variable cap and on how the algebras decide the
-// atoms, so a change of the verdict budgets or of the pack's options
-// clears it.
+// depends on how the algebras decide the atoms, so a change of the verdict
+// budgets or of the pack's options clears it.
 template <NodeType node, typename Tag>
 static subtree_unordered_map<node, bool>& feasibility_cache() {
 	using cache_t = subtree_unordered_map<node, bool>;
@@ -323,9 +322,40 @@ static subtree_unordered_map<node, bool>& feasibility_cache() {
 }
 #endif // TAU_CACHE
 
+// The reports, as warnings, of the satisfiability checks that gave no answer
+// in the current ltl_undecided_checks_scope. They explain only an UNKNOWN
+// that rests on such a check (ltl_verdict_undecided), which takes them with
+// take_undecided_checks; a decision that reaches a verdict drops them.
+inline thread_local report ltl_undecided_checks;
+inline thread_local size_t ltl_undecided_checks_depth = 0;
+
+// Holds ltl_undecided_checks for one decision, beside its ltl_verdict_scope:
+// a nested scope passes its reports on to the enclosing one, the outermost
+// drops them.
+struct ltl_undecided_checks_scope {
+	report outer = std::exchange(ltl_undecided_checks, report{});
+	ltl_undecided_checks_scope() { ++ltl_undecided_checks_depth; }
+	~ltl_undecided_checks_scope() {
+		if (--ltl_undecided_checks_depth) {
+			outer.append(std::move(ltl_undecided_checks));
+			ltl_undecided_checks = std::move(outer);
+		} else ltl_undecided_checks = report{};
+	}
+	ltl_undecided_checks_scope(const ltl_undecided_checks_scope&) = delete;
+	ltl_undecided_checks_scope& operator=(
+		const ltl_undecided_checks_scope&) = delete;
+};
+
+// Moves the reports of the undecided checks of the current scope to @p r.
+template <typename R>
+static void take_undecided_checks(R& r) {
+	r.append(std::exchange(ltl_undecided_checks, report{}));
+}
+
 // is_non_temp_nso_satisfiable of `f`, its report appended to `r`; nullopt
-// when it gives no answer, whose errors are then warnings: a later, larger
-// budget may decide it.
+// when it gives no answer. A later check may still decide the formula, so
+// that report is no part of `r`: its errors, as warnings, wait in
+// ltl_undecided_checks for an UNKNOWN that rests on them.
 template <NodeType node, typename R>
 static std::optional<bool> decided_satisfiability(tref f, R& r) {
 	auto sat = is_non_temp_nso_satisfiable<node>(f);
@@ -336,7 +366,12 @@ static std::optional<bool> decided_satisfiability(tref f, R& r) {
 	}
 	report cand = std::move(sat).report();
 	cand.demote_errors_to_warnings();
-	r.append(std::move(cand));
+	for (size_t i = 0; i < cand.nodes().size(); ++i)
+		if (cand.nodes()[i].tag == code::warning)
+			LOG_DEBUG << "Satisfiability check undecided: "
+				<< cand.format_message(i);
+	if (ltl_undecided_checks_depth)
+		ltl_undecided_checks.append(std::move(cand));
 	return std::nullopt;
 }
 
@@ -383,17 +418,16 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 		// emptiness and joint emptiness coincide and the fast path is exact.
 		// Above that we fall through to the general solver.
 		//
-		// The cap is a runtime parameter, not a compile-time constant:
-		// `--ltl-qe-max-vars` / `set ltl-qe-max-vars` /
-		// `api::set_ltl_qe_max_vars` / TAU_LTL_QE_MAX_VARS (default 2;
-		// see ltl_qe_max_vars() in ltl_aba_limits.h).
+		// The cap is fixed at 2, the default of the option that set it
+		// before (ltl-qe-max-vars), so no setting changes which path
+		// answers.
 
 		// Joint check first: it is the only thing that catches a
 		// transitivity chain, and it is exact when it fires.
 		if (qlt_order_conj_unsat<node>(fm)) return false;
 
 		const trefs& free_vars = tau::get(fm).get_free_vars();
-		const size_t qe_max_vars = ltl_qe_max_vars();
+		constexpr size_t qe_max_vars = 2;
 		if (!free_vars.empty() && free_vars.size() <= qe_max_vars) {
 			bool all_omcat = true;
 			for (tref v : free_vars)
@@ -401,11 +435,33 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 					tree<node>::get(v).get_ba_type()))
 						{ all_omcat = false; break; }
 			if (all_omcat) {
+				// Each variable is asked first about the conjuncts
+				// that mention it, and the closed ones: a conjunct of
+				// another variable alone is that variable's question,
+				// and the owner answers for every value of the other
+				// variables. Answers true for every variable mean fm
+				// is satisfiable (fix the variables from last to
+				// first, each by its own answer: a conjunct holds once
+				// its first variable is fixed); one false means it is
+				// not. Without an answer there, the variable is asked
+				// about the whole of fm, as before: a true or a false
+				// for every value of the others decides fm by itself.
+				const trefs conjs = get_cnf_wff_clauses<node>(fm);
 				bool all_determined = true;
 				for (tref v : free_vars) {
-					if (auto sat = pack_omcat_qe<node>(
-						tree<node>::get(v).get_ba_type(), v, fm);
-						sat)
+					const size_t type = tree<node>::get(v).get_ba_type();
+					trefs mine;
+					for (tref c : conjs)
+						if (contains<node>(c, v)
+							|| get_free_vars<node>(c).empty())
+								mine.push_back(c);
+					auto sat = pack_omcat_qe<node>(type, v,
+						tau::build_wff_and(mine));
+					if (!sat && mine.size() < conjs.size()) {
+						sat = pack_omcat_qe<node>(type, v, fm);
+						if (sat) return *sat;
+					}
+					if (sat)
 					{
 						if (!*sat) return false;
 					} else { all_determined = false; break; }
@@ -1273,9 +1329,13 @@ static result<void> extend_consistency_positive_k_ary_mus(
 			if (mask & (1u << i)) body = tau::build_wff_and(body, atom_at(i).first);
 		return body;
 	};
+	// The masks are plain integers, so these loops build no node and the
+	// polls of the tree store do not reach them: with 22 atoms they take
+	// millions of steps, and each polls the limits of the command itself.
 	auto for_each_submask = [](uint32_t mask, auto&& f) {
 		uint32_t sub = mask;
 		while (true) {
+			poll_limits();
 			f(sub);
 			if (sub == 0) break;
 			sub = (sub - 1) & mask;
@@ -1378,6 +1438,7 @@ static result<void> extend_consistency_positive_k_ary_mus(
 		uint32_t mask = (1u << k) - 1;
 		const uint32_t last = mask << (n - k);
 		while (true) {
+			poll_limits();
 			if (!explored[mask]) process_seed(mask);
 			if (mask == last) break;
 			uint32_t c = mask & (~mask + 1u);
@@ -1643,6 +1704,12 @@ static result<tref> merge_complementary_atoms(tref fm) {
 		-> result<bool>
 	{
 		result<bool> r;
+		// The caller matched the indexed streams, so both predicates
+		// can be tested on the same history at their observation step.
+		if (const int_t d = observation_delay<node>(x)) {
+			x = delay_part<node>(x, d);
+			y = delay_part<node>(y, d);
+		}
 		if (!skip_first) {
 			TAU_TRY(bool first, aba_existential_feasible<node>(
 				tau::build_wff_and(x, y)));
@@ -1674,6 +1741,13 @@ static result<tref> merge_complementary_atoms(tref fm) {
 				TAU_TRY(equal, partition(a, tau::build_wff_neg(f), false));
 			}
 			if (!complement && !equal) continue;
+			// Over finite traces two atomic comparisons that read
+			// outside the trace are both false there: complements on the
+			// data (`x < y` and `x >= y`, `x = 0` and `x = 1` over bv[1])
+			// are not each other's negation, so only equal ones merge.
+			if (!equal && ltl_finite_decision
+				&& (reads_outside_trace<node>(a)
+					|| reads_outside_trace<node>(f))) continue;
 			c.members.emplace_back(a, equal);
 			placed = true;
 			break;
@@ -2020,15 +2094,21 @@ static result<void> add_consistency_constraints(
 // Each such x[k] gets a hidden output stream h of its type that copies it at
 // step k and keeps it: G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] =
 // h[t-1]). From step k on the comparison reads h[t]; at a step j before k it
-// reads x[t+(k-j)], the value k-j steps later, and shift_forward_references
-// delays its clause as it does one written so. A strategy thus never commits
-// to an input before the environment gives it. The name starts with
-// o__ltl_ctr, so the run and the generated program keep the stream internal.
-// A forward reference is refused in a clause with since or trigger, so in
-// a formula with one, a comparison reading a later fixed step of a
-// bitvector of at most ltl-fixed-step-split-max-bits bits is split into the
-// values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)), whose
-// x[k] = v the step counter latches.
+// reads x[t+(k-j)], the value k-j steps later. Over infinite traces
+// shift_forward_references delays its clause as it does one written so, so
+// a strategy never commits to an input before the environment gives it; on
+// a finite trace the skeleton delays that observation until its last
+// operand arrives, and its clause is still evaluated at j. The name starts
+// with o__ltl_ctr, so execution keeps the stream internal. A past tester
+// cannot read a future proposition: in a formula with since or trigger
+// (over finite traces, inside one), a comparison reading a later fixed step
+// of a bitvector of at most ltl-fixed-step-split-max-bits bits is split into
+// the values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)),
+// whose x[k] = v the step counter latches. Over infinite traces both
+// readings decide alike: a wider one reads its held copy, and its clause is
+// delayed with each past operator kept to the steps it read
+// (keep_past_ranges). Over finite traces a wider one inside since or
+// trigger is refused.
 // Returns @p fm unchanged when it has no such comparison.
 template <NodeType node>
 static result<tref> hold_fixed_steps_beside_relative(tref fm) {
@@ -2080,10 +2160,11 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		if (!type.starts_with(":bv[") || type.back() != ']') return 0;
 		return (int_t) std::stoi(type.substr(4, type.size() - 5));
 	};
-	const bool has_past = tau::get(fm).find_top([](tref n) {
+	auto is_past = [](tref n) {
 		const auto& t = tau::get(n);
 		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
-	}) != nullptr;
+	};
+	const auto past = tau::get(fm).select_top(is_past);
 	// c with each of its fixed steps replaced by each value it can take
 	auto split_values = [&](tref c) -> result<tref> {
 		result<tref> rr;
@@ -2106,8 +2187,12 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				if (!is_value) return rr;
 				auto term = rr.merge_take(parse(constant, tau::bf));
 				if (!term) return rr;
+				// v is the stream's variable, whose parent is a bf: the
+				// value takes its place, not the bf around the value,
+				// which would leave a bf inside a bf
+				const tref value_node = tau::get(*term).first();
 				for (tref cs : cases) {
-					subtree_map<node, tref> m{ { v, *term } };
+					subtree_map<node, tref> m{ { v, value_node } };
 					next.push_back(tau::build_wff_and(*is_value,
 						rewriter::replace<node>(cs, m)));
 				}
@@ -2123,8 +2208,26 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	struct held { std::string name, type, hold; int_t k; tref var; };
 	std::map<std::string, held> holds; // by "name[k]"
 	subtree_map<node, tref> rewritten;
+	// Over finite traces only the occurrences inside a since or trigger
+	// are split: an occurrence of the same comparison outside them reads
+	// its held copy, as it would without the past operator, so that a
+	// value past the end of the trace reads alike whatever the past
+	// operator holds.
+	subtree_map<node, tref> split_in_past;
+	// whether @p c occurs in @p n outside every since and trigger: a walk,
+	// not a rewrite, which hooks could fold (G(c || T) to T)
+	std::function<bool(tref, tref)> outside_past = [&](tref n, tref c) {
+		if (tau::subtree_equals(n, c)) return true;
+		if (is_past(n)) return false;
+		const auto& t = tau::get(n);
+		for (size_t i = 0; i < t.children_size(); ++i)
+			if (outside_past(t.child(i), c)) return true;
+		return false;
+	};
 	for (tref c : comparisons) {
-		if (has_past) {
+		if (std::ranges::any_of(past, [&](tref p) {
+			return !ltl_finite_decision || contains<node>(p, c);
+		})) {
 			bool later = false, small = true;
 			for (tref v : tau::get(c).select_top(
 				is_child<node, tau::io_var>))
@@ -2136,12 +2239,21 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 					&& (size_t) w <= ltl_fixed_step_split_max_bits();
 			}
 			if (later && small) {
-				TAU_TRY(rewritten[c], split_values(c));
+				TAU_TRY(tref split, split_values(c));
 				LOG_DEBUG << "Comparison of a fixed step and step t split "
 					"into the values of the fixed step: "
-					<< LOG_FM(rewritten[c]);
-				continue;
-			}
+					<< LOG_FM(split);
+				if (!ltl_finite_decision) {
+					rewritten[c] = split;
+					continue;
+				}
+				split_in_past[c] = split;
+				if (!outside_past(fm, c)) continue;
+			} else if (later && ltl_finite_decision)
+				return r.with_error(code::unsupported_operation,
+					"a forward reference [t+k] in a clause with since or "
+					"trigger is not supported",
+					{{label::value, truncate_for_message(TAU_TO_STR(c))}});
 		}
 		std::vector<std::pair<tref, std::string>> fixed; // node, key
 		int_t K = 0;
@@ -2190,7 +2302,14 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 		LOG_DEBUG << "Comparison of a fixed step and step t read through "
 			"held copies: " << LOG_FM(read);
 	}
-	tref out = rewriter::replace<node>(fm, rewritten);
+	tref out = fm;
+	if (!split_in_past.empty()) {
+		subtree_map<node, tref> in_past;
+		for (tref p : past)
+			in_past[p] = rewriter::replace<node>(p, split_in_past);
+		out = rewriter::replace<node>(out, in_past);
+	}
+	out = rewriter::replace<node>(out, rewritten);
 	for (auto& [key, h] : holds) {
 		const std::string k = std::to_string(h.k);
 		const std::string hold_t = h.hold + "[t]" + h.type;
@@ -2199,6 +2318,10 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 			+ hold_t + " = " + h.hold + "[t-1]" + h.type + ")", tau::wff));
 		out = tau::build_wff_and(out, def);
 	}
+	// An infinite trace has the entire delayed suffix. Execution uses that
+	// reindexing to schedule its lookbacks. A finite trace may end within
+	// the delay, so only the prefix comparison gets a next operator.
+	if (ltl_finite_decision) return r.with_value(out);
 	return shift_forward_references<node>(out);
 }
 
@@ -2206,7 +2329,9 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 // A binary step counter guards each hoisted conjunct C (collect_hoist_
 // conjuncts) at its own max position k_max: io_var x[j] in C becomes x[t]
 // (j==k_max) or x[t-(k_max-j)], reparsed as C', guarded by
-// G(minterm(k_max) -> C').
+// G(minterm(k_max) -> C'). C' holds the instances of C at the steps its
+// clause asks, from @p hoist_starts (clause_start_of) on: a time constraint
+// has no effect before its clause starts.
 // A relativized atom identical to an existing one, natural or produced by
 // an earlier conjunct, merges into it: one prop per relativized atom, free
 // outside the steps whose guards name it.
@@ -2227,6 +2352,7 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 template <NodeType node>
 static result<std::string> apply_step_counter_encoding(
     const std::vector<tref>& hoist_conjuncts,
+    const std::vector<int_t>& hoist_starts,
     const trefs& latch_atoms,
     std::vector<std::pair<tref, std::string>>& latched,
     std::vector<std::pair<tref, std::string>>& atoms,
@@ -2361,6 +2487,36 @@ static result<std::string> apply_step_counter_encoding(
 	// constraint reads `ctn_step`; any other leaf sets `bad_leaf`.
 	int_t ctn_step = 0;
 	tref bad_leaf = nullptr;
+	// Over finite traces the instances are folded where a constant decides
+	// them, so that an instance that always holds is left out (guard_skel):
+	// a time constraint with a large numeral would otherwise ask whether
+	// the trace reaches that step. Infinite traces keep the text as it was.
+	const bool fold = ltl_finite_decision;
+	auto is_const = [&](const std::string& x) {
+		return fold && (x == "1" || x == "0");
+	};
+	auto negated = [&](const std::string& x) -> std::string {
+		if (is_const(x)) return x == "1" ? "0" : "1";
+		return "!" + x;
+	};
+	// a -> b, folded
+	auto implied = [&](const std::string& a, const std::string& b)
+		-> std::string
+	{
+		if (is_const(a)) return a == "1" ? b : "1";
+		if (is_const(b)) return b == "1" ? "1" : negated(a);
+		return "(" + a + " -> " + b + ")";
+	};
+	// a <-> b (or a ^ b when differ), folded
+	auto same = [&](const std::string& a, const std::string& b, bool differ)
+		-> std::string
+	{
+		if (is_const(a) && is_const(b))
+			return (a == b) != differ ? "1" : "0";
+		if (is_const(a)) return (a == "1") != differ ? b : negated(b);
+		if (is_const(b)) return (b == "1") != differ ? a : negated(a);
+		return "(" + a + (differ ? " ^ " : " <-> ") + b + ")";
+	};
 	std::function<std::string(tref)> build_guard_skel = [&](tref n) -> std::string {
 		for (size_t oi = 0; oi < orig_pos_atoms.size(); ++oi)
 			if (tau::subtree_equals(orig_pos_atoms[oi], n)) return orig_prop[oi];
@@ -2372,33 +2528,47 @@ static result<std::string> apply_step_counter_encoding(
 		case tau::wff_t: return "1";
 		case tau::wff_f: return "0";
 		case tau::wff_neg:
-			return "!" + build_guard_skel(inner.first());
+			return negated(build_guard_skel(inner.first()));
 		case tau::wff_and:
 		case tau::wff_or: {
 			// N-ary: every child, not only the first two
-			const std::string op = nt == tau::wff_and ? " & " : " | ";
-			std::string out;
+			const bool conj = nt == tau::wff_and;
+			const std::string op = conj ? " & " : " | ";
+			std::vector<std::string> cs;
 			for (size_t i = 0; i < inner.children_size(); ++i)
-				out += (i ? op : "") + build_guard_skel(inner.child(i));
+				cs.push_back(build_guard_skel(inner.child(i)));
+			if (fold) {
+				const std::string unit = conj ? "1" : "0";
+				if (std::ranges::find(cs, conj ? "0" : "1") != cs.end())
+					return conj ? "0" : "1";
+				std::erase(cs, unit);
+				if (cs.empty()) return unit;
+				if (cs.size() == 1) return cs[0];
+			}
+			std::string out;
+			for (size_t i = 0; i < cs.size(); ++i)
+				out += (i ? op : "") + cs[i];
 			return "(" + out + ")";
 		}
 		case tau::wff_xor:
-			return "(" + build_guard_skel(inner.first())
-			     + " ^ " + build_guard_skel(inner.second()) + ")";
 		case tau::wff_imply:
-			return "(" + build_guard_skel(inner.first())
-			     + " -> " + build_guard_skel(inner.second()) + ")";
 		case tau::wff_equiv:
-			return "(" + build_guard_skel(inner.first())
-			     + " <-> " + build_guard_skel(inner.second()) + ")";
-		case tau::wff_rimply:
-			return "(" + build_guard_skel(inner.second())
-			     + " -> " + build_guard_skel(inner.first()) + ")";
-		case tau::wff_conditional:
-			return "((" + build_guard_skel(inner.first())
-			     + " -> " + build_guard_skel(inner.second())
-			     + ") & (!" + build_guard_skel(inner.first())
-			     + " -> " + build_guard_skel(inner.third()) + "))";
+		case tau::wff_rimply: {
+			// operands in written order: the first leaf with no constant
+			// is the one the refusal names
+			const std::string a = build_guard_skel(inner.first());
+			const std::string b = build_guard_skel(inner.second());
+			if (nt == tau::wff_xor) return same(a, b, true);
+			if (nt == tau::wff_equiv) return same(a, b, false);
+			return nt == tau::wff_imply ? implied(a, b) : implied(b, a);
+		}
+		case tau::wff_conditional: {
+			const std::string c = build_guard_skel(inner.first());
+			const std::string a = build_guard_skel(inner.second());
+			const std::string b = build_guard_skel(inner.third());
+			if (is_const(c)) return c == "1" ? a : b;
+			return "((" + c + " -> " + a + ") & (!" + c + " -> " + b + "))";
+		}
 		case tau::constraint:
 			return ctn_holds_at<node>(t.first(), ctn_step) ? "1" : "0";
 		default:
@@ -2408,11 +2578,24 @@ static result<std::string> apply_step_counter_encoding(
 			return "1";
 		}
 	};
-	// C holds at every step (it sits under G, or is a bare clause), and
-	// its positional atoms are fixed, so only its time constraints vary:
-	// each kind is constant past its numeral, so the steps up to the
-	// largest numeral and the one after it cover every step.
-	auto guard_skel = [&](tref C) -> result<std::string> {
+	// C holds at every step its clause asks, from @p start on (it sits
+	// under G, or is a bare clause), and its positional atoms are fixed, so
+	// only its time constraints vary: each kind is constant past its
+	// numeral, so the steps from start up to the largest numeral and the
+	// one after it cover every step.
+	// The guard is asked at step km, where the counter equals km and the
+	// positional atoms are read. Over finite traces the instance of step s
+	// binds exactly the traces that have step s: the guard is appended to
+	// the skeleton after its LTLf translation (read_over_finite_traces),
+	// so it reads the alive proposition itself. An instance of a step s
+	// below km is asked at step s and reads the atoms km - s steps later
+	// (@p before); one of a step s from km on is asked at km and reads
+	// whether the trace has step s. Without that, `G([t = 0] || i1[0] = 1)`
+	// asked its step-1 instance of a trace the system ends at step 0. A
+	// value of a step past the end is read as on every trace.
+	auto guard_skel = [&](tref C, int_t km, int_t start,
+		std::string& before) -> result<std::string>
+	{
 		result<std::string> rr;
 		int_t last = -1;
 		for (tref ctn : tau::get(C).select_top(is<node, tau::constraint>)) {
@@ -2420,12 +2603,38 @@ static result<std::string> apply_step_counter_encoding(
 			last = std::max(last, get_payload_int<node>(
 				ct[0][0].is(tau::num) ? ct[0][0] : ct[0][1]));
 		}
+		auto next = [](std::string x, int_t n) {
+			for (int_t i = 0; i < n; ++i) x = "X(" + x + ")";
+			return x;
+		};
 		std::string out;
-		for (ctn_step = 0; ctn_step <= last + 1; ++ctn_step) {
+		// over finite traces an instance binds from its earliest step: a
+		// trace that has a later step has the earlier one, so a repeated
+		// instance is left out (`[t > 1000]` would nest a quadratic number
+		// of X otherwise)
+		std::set<std::string> seen;
+		for (ctn_step = std::min(start, last + 1); ctn_step <= last + 1;
+			++ctn_step)
+		{
 			std::string s = build_guard_skel(C);
+			if (ltl_finite_decision) {
+				// an instance that always holds binds nothing
+				if (s == "1" || !seen.insert(s).second) continue;
+				// with no time constraint the one instance is step 0's;
+				// the one past the numerals is first asked at start
+				const int_t at = last < 0 ? 0 : std::max(ctn_step, start);
+				if (at < km) {
+					before += " & G((" + minterm(at) + ") -> ("
+						+ std::string(ltl_alive_prop) + " -> "
+						+ next(s, km - at) + "))";
+					continue;
+				}
+				s = "(" + next(ltl_alive_prop, at - km) + " -> " + s + ")";
+			}
 			if (last < 0) { out = std::move(s); break; }
 			out += (out.empty() ? "" : " & ") + s;
 		}
+		if (out.empty()) out = "1";
 		if (bad_leaf) return rr.with_error(code::unsupported_operation,
 			"step-counter encoding: a conjunct with a fixed-position atom "
 			"holds a subformula that is no atom of it; realizability could "
@@ -2507,8 +2716,10 @@ static result<std::string> apply_step_counter_encoding(
 
 		// Guard the whole conjunct (its Boolean shape, atoms substituted
 		// with their resolved props) at k_max.
-		TAU_TRY(std::string guarded, guard_skel(C));
-		extra += " & G((" + minterm(km) + ") -> " + guarded + ")";
+		std::string before;
+		TAU_TRY(std::string guarded, guard_skel(C, km, hoist_starts[c],
+			before));
+		extra += " & G((" + minterm(km) + ") -> " + guarded + ")" + before;
 	}
 
 	if (!latch_atoms.empty()) {
@@ -3266,6 +3477,7 @@ static result<void> assume_observation_consistency(
 			for (size_t m = mask; m; m &= m - 1) ++bits;
 			if (bits != k) continue;
 			for (size_t val = 0; val < (size_t{1} << n); ++val) {
+				poll_limits();
 				if ((val & ~mask) != 0 || covered(mask, val)) continue;
 				tref conj = tau::_T();
 				std::vector<std::pair<std::string, bool>> lits;
@@ -3619,9 +3831,12 @@ static tref separate_once_under_always(tref body) {
 
 // One bottom-up pass of the identities over @p fm. @p at_start holds while
 // no temporal operator stands above @p fm, where a formula is read at step
-// 0 alone.
+// 0 alone. @p always_at_start holds when an `always` there is asked from
+// step 0 too (rewrite_past_over_future).
 template <NodeType node>
-static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
+static tref rewrite_past_over_future_rec(tref fm, bool at_start,
+	bool always_at_start)
+{
 	using tau = tree<node>;
 	const auto& t = tau::get(fm);
 	if (!t.is(tau::wff) || !t.has_child()) return fm;
@@ -3642,7 +3857,8 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 	for (size_t i = 0; i < op.children_size(); ++i) {
 		tref c = op.child(i);
 		tref nc = tau::get(c).is(tau::wff)
-			? rewrite_past_over_future_rec<node>(c, at_start && boolean)
+			? rewrite_past_over_future_rec<node>(c, at_start && boolean,
+				always_at_start)
 			: c;
 		if (nc != c) changed = true;
 		kids.push_back(nc);
@@ -3665,7 +3881,7 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 		if (at_start && is_read_at_one_step<node>(psi)) return psi;
 		return out;
 	}
-	if (nt == tau::wff_always && at_start) {
+	if (nt == tau::wff_always && at_start && always_at_start) {
 		tref body = oop.first();
 		if (tref sep = separate_once_under_always<node>(body)) return sep;
 		// G(c1 && c2) is G c1 && G c2
@@ -3675,7 +3891,8 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 		bool any = false;
 		for (size_t i = 0; i < bt[0].children_size(); ++i) {
 			tref g = tau::build_wff_always(bt[0].child(i));
-			tref s = rewrite_past_over_future_rec<node>(g, true);
+			tref s = rewrite_past_over_future_rec<node>(g, true,
+				always_at_start);
 			if (s != g) any = true;
 			parts.push_back(s);
 		}
@@ -3688,9 +3905,39 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start) {
 template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start) {
 	if (!has_past_operators<node>(fm)) return fm;
+	// The identities for `always` at the root read it from step 0: a past
+	// operator under it sees every step from 0 on, and so does the `W` or
+	// the `G` that replaces it only when asked at 0. The always statements
+	// of a formula, with its bare conjuncts, start together at the deepest
+	// lookback k they read (README "Lookback initialization"), while `O ψ`
+	// there still sees the steps before k, so `G(β || O ψ)` asked from k is
+	// no `β W ψ` asked at k: `realizable G(([t >= 1] && i1[t-1] = 1) ||
+	// O(F [t = 0]))` became F. Such a formula keeps its `always`, for the
+	// past testers. A top-level sometimes, until, release or weak until is
+	// a clause of its own, whose lookback does not move that start. The
+	// written lookback decides, before an identity drops one.
+	int_t k = 0;
+	std::function<void(tref)> always_part = [&](tref n) {
+		const auto& t = tree<node>::get(n);
+		if (t.child_is(tree<node>::wff_and)) {
+			for (size_t i = 0; i < t[0].children_size(); ++i)
+				always_part(t[0].child(i));
+			return;
+		}
+		if (t.child_is(tree<node>::wff_parenthesis))
+			return always_part(t[0].first());
+		if (t.child_is(tree<node>::wff_sometimes)
+			|| t.child_is(tree<node>::wff_until)
+			|| t.child_is(tree<node>::wff_release)
+			|| t.child_is(tree<node>::wff_weak_until)) return;
+		k = std::max(k, body_max_lookback<node>(n));
+	};
+	if (at_start) always_part(fm);
+	const bool always_at_start = at_start && k == 0;
 	// every identity removes a past operator and adds none
 	for (;;) {
-		tref next = rewrite_past_over_future_rec<node>(fm, at_start);
+		tref next = rewrite_past_over_future_rec<node>(fm, at_start,
+			always_at_start);
 		if (next == fm || !has_past_operators<node>(next)) return next;
 		fm = next;
 	}

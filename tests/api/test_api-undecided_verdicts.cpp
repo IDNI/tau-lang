@@ -4,7 +4,8 @@
 // decide must give no verdict (an UNKNOWN error), never T or F -- a negative
 // fallback made `sat` of a satisfiable formula F and `valid` of its
 // falsifiable negation T. The shapes reported there, a qlt order chain and
-// the functional quantifiers fex / fall, are decided outright.
+// the functional quantifiers fex / fall, are decided outright, over a
+// Boolean body and over bitvector arithmetic.
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
@@ -47,21 +48,20 @@ bool names_candidate(const report& rep, std::string_view msg) {
 	return false;
 }
 
-#ifdef TAU_PACK_HAS_BA_BV
-// Two formulas normalization leaves undecided: a functional quantifier over
-// a bv arithmetic body.
-const std::string undecided_a = "(fex x (x + y:bv[4])) = 0";
-const std::string undecided_b = "(fex x (x * w:bv[4])) = 1";
-#endif // TAU_PACK_HAS_BA_BV
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_QLT)
+// Two formulas normalization leaves undecided: a rational between two named
+// endpoints, whose order it does not decide.
+const std::string undecided_a = "(ex u:qlt (u > {c}:qlt && u < {d}:qlt))";
+const std::string undecided_b = "(ex w:qlt (w > {e}:qlt && w < {f}:qlt))";
+#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_QLT
 
 } // namespace
 
-#ifdef TAU_PACK_HAS_BA_BV
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_QLT)
 TEST_SUITE("an undecided formula gives no verdict (issue #141)") {
 
-	// A functional quantifier over a bv arithmetic body stays undecided.
 	TEST_CASE("sat, unsat and valid report UNKNOWN") {
-		const std::string fm = "(fex x (x + y:bv[4])) = 0";
+		const std::string fm = undecided_a;
 		CHECK(!verdict("sat", fm).has_value());
 		CHECK(!verdict("unsat", fm).has_value());
 		CHECK(!verdict("valid", "!(" + fm + ")").has_value());
@@ -69,7 +69,7 @@ TEST_SUITE("an undecided formula gives no verdict (issue #141)") {
 
 	// One satisfiable disjunct decides the disjunction.
 	TEST_CASE("a satisfiable disjunct outweighs an undecided one") {
-		check_verdict("sat", "(fex x (x + y:bv[4])) = 0 || z = 0", true);
+		check_verdict("sat", undecided_a + " || z = 0", true);
 	}
 
 	// Two undecided disjuncts and no satisfiable one: no verdict, and the
@@ -191,12 +191,18 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 	TEST_CASE("an undecided sub-check keeps its conjunct and warns") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
-			auto core = tau_api::unsat_core("a & b = 1 && a | b = 0"
-				" && (fex x (x * y:bv[4])) = 0.", realizability);
+			// a specification has no free variable: realizability reads
+			// uninterpreted constants
+			auto core = realizability
+				? tau_api::unsat_core("<:a> & <:b> = 1 && <:a> | <:b> = 0"
+					" && " + undecided_a + ".", true)
+				: tau_api::unsat_core("a & b = 1 && a | b = 0"
+					" && " + undecided_a + ".", false);
 			REQUIRE(core.has_value());
 			CAPTURE(core_str(core.value()));
-			CHECK(core.value() == std::vector<std::string>{
-				"ab = 1", "a|b = 0" });
+			CHECK(core.value() == (realizability
+				? std::vector<std::string>{ "<:a><:b> = 1", "<:a>|<:b> = 0" }
+				: std::vector<std::string>{ "ab = 1", "a|b = 0" }));
 			CHECK(report_str(core).find("no verdict for a subset")
 				!= std::string::npos);
 			CHECK(names_candidate(core.report(),
@@ -204,7 +210,8 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		}
 	}
 
-	// No verdict for the whole spec is an error, not an empty core.
+	// No verdict for the whole spec is an error, not an empty core: the
+	// error of the decision, passed on with no line of the core's own.
 	TEST_CASE("an undecided spec has no core") {
 		for (bool realizability : { false, true }) {
 			CAPTURE(realizability);
@@ -212,12 +219,15 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 				realizability);
 			CHECK(!core.has_value());
 			CHECK(report_has_code(core.report(), code::solver_error));
-			CHECK(report_str(core).find("has no core")
+			const std::string text = report_str(core);
+			CAPTURE(text);
+			CHECK(text.find("normalization could not decide")
 				!= std::string::npos);
+			CHECK(text.find("has no core") == std::string::npos);
 		}
 	}
 }
-#endif // TAU_PACK_HAS_BA_BV
+#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_QLT
 
 TEST_SUITE("functional quantifiers are evaluated (issue #141)") {
 
@@ -242,6 +252,28 @@ TEST_SUITE("functional quantifiers are evaluated (issue #141)") {
 		check_verdict("valid", "(fex x (fall z (x | z))) = 1", true);
 		check_verdict("valid", "(fall x (fex z (x & z))) = 0", true);
 	}
+
+#ifdef TAU_PACK_HAS_BA_BV
+	// Over bitvector arithmetic, bit i of fex x f is 1 when some value of x
+	// makes bit i of f 1, and bit i of fall x f when every value does.
+	TEST_CASE("over bitvector arithmetic") {
+		// x + y takes every value as x does: the join is 1, the meet 0
+		check_verdict("sat", "(fex x (x + y:bv[4])) = 0", false);
+		check_verdict("unsat", "(fex x (x + y:bv[4])) = 0", true);
+		check_verdict("valid", "(fex x (x + y:bv[4])) != 0", true);
+		check_verdict("valid", "(fall x (x + y:bv[4])) = 0", true);
+		// x * w is 0 for every x exactly when w is 0
+		check_verdict("sat", "(fex x (x * w:bv[4])) = 0", true);
+		check_verdict("valid", "(fex x (x * w:bv[4])) = 0", false);
+		check_verdict("valid", "(fex x (x * w:bv[4])) = 0 -> w = 0",
+			true);
+		// the two formulas the undecided suite used before: decided
+		check_verdict("sat", "(fex x (x + y:bv[4])) = 0"
+			" || (fex x (x * w:bv[4])) = 1", true);
+		check_verdict("valid", "(fex x (x + y:bv[4])) = 0"
+			" && (fex x (x * w:bv[4])) = 1", false);
+	}
+#endif // TAU_PACK_HAS_BA_BV
 }
 
 #ifdef TAU_PACK_HAS_BA_QLT
@@ -326,7 +358,13 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 	struct failing_constant {
 		using tau = tree<node_t>;
 		size_t type = get_ba_type_id<node_t>(tau_type<node_t>());
-		size_t old_rounds = max_rewrite_rounds;
+		// A member, so it restores the rounds also when the REQUIRE of the
+		// constructor ends it, where the destructor of this object never
+		// runs.
+		struct rounds_guard {
+			size_t saved = max_rewrite_rounds;
+			~rounds_guard() { max_rewrite_rounds = saved; }
+		} rounds;
 		use_hooks_guard<node_t> hooks_off{false};
 		tref constant_bf = nullptr;
 		tref bf = nullptr;
@@ -342,7 +380,6 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 			bf = tau::build_bf_and(constant_bf,
 				tau::get(tau::bf, tau::build_variable("a", type)));
 		}
-		~failing_constant() { max_rewrite_rounds = old_rounds; }
 	};
 
 	TEST_CASE("bf_reduce_canonical reports the failure") {

@@ -255,6 +255,9 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		if (!can_solve(form)) return std::nullopt;
 		return sat_status(form);
 	}
+	/// decide_closed reads a formula over several widths at once: each
+	/// width is a sort of its own in the bits and in cvc5.
+	static constexpr bool decides_closed_across_types = true;
 
 	/**
 	 * @brief Predicate-blast @p n; returns it unchanged unless BOTH the
@@ -301,6 +304,14 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	 * just @ref widen_arithmetic.
 	 */
 	static bool widening_state() { return bv_widening; }
+
+	/**
+	 * @brief The largest width `overflow off` may give a bitvector term:
+	 * the option bv-max-width, and never more than a type can carry.
+	 */
+	static size_t max_width() {
+		return std::min<size_t>(bv_max_width, 0xffff);
+	}
 
 	/**
 	 * @brief Set bv's OWN preprocessing switch (`bv_blasting`), not the

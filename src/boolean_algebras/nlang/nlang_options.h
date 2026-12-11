@@ -48,7 +48,10 @@ struct nlang_secret_codec {
 inline const option_set nlang_option_set{ {
 	{ "nlang-http-timeout", "nlang", std::size_t{ nlang_http_timeout_sec },
 		"cap each LLM oracle HTTP request at this many seconds "
-		"(0 = no cap)" },
+		"(0 = no cap, the default)" },
+	{ "nlang-cache-max", "nlang", std::size_t{ nlang_cache_max_entries },
+		"cap each LLM oracle answer cache at this many entries; a full "
+		"cache is emptied (0 = no cap)" },
 	{ "nlang-max-tokens", "nlang", std::size_t{ llm_default_max_tokens },
 		"cap each LLM oracle reply at this many tokens, anthropic only "
 		"(0 = the default)" },
@@ -59,13 +62,15 @@ inline const option_set nlang_option_set{ {
 		"LLM oracle API, openai or anthropic (empty = detected from the "
 		"endpoint and the keys, else openai)" },
 	{ "nlang-endpoint", "nlang", std::string{},
-		"LLM oracle API base URL (empty = the provider's)" },
+		"LLM oracle API base URL, https or http on this machine (empty = "
+		"the provider's)" },
 	{ "nlang-model", "nlang", std::string{},
 		"LLM oracle model (empty = none for openai and claude-opus-5-5 "
 		"for anthropic)" },
 	{ "nlang-api-key", "nlang", std::string{},
 		"LLM oracle API key, read back as set or unset (empty = "
-		"OPENAI_API_KEY or ANTHROPIC_API_KEY by provider)" },
+		"OPENAI_API_KEY or ANTHROPIC_API_KEY by provider, for the "
+		"provider's own endpoint only)" },
 	{ "nlang-effort", "nlang", std::string{},
 		"anthropic effort: low, medium, high, xhigh or max (empty = low "
 		"for the default model)" },
@@ -81,12 +86,16 @@ inline result<void> nlang_bind_options(options_repository& repo) {
 	const option_hook answers = ba_option_hook(llm_clear_cache);
 	TAU_TRY_VOID(repo.bind("nlang-http-timeout", nlang_http_timeout_sec,
 		hook));
+	TAU_TRY_VOID(repo.bind("nlang-cache-max", nlang_cache_max_entries,
+		hook));
 	TAU_TRY_VOID(repo.bind("nlang-max-tokens", o.max_tokens, hook));
 	TAU_TRY_VOID(repo.bind("nlang-fallback", o.fallback, hook));
 	TAU_TRY_VOID(repo.bind("nlang-provider", o.provider,
 		checked_word_codec<nlang_provider_is_valid>{ "nlang-provider" },
 		answers));
-	TAU_TRY_VOID(repo.bind("nlang-endpoint", o.endpoint, answers));
+	TAU_TRY_VOID(repo.bind("nlang-endpoint", o.endpoint,
+		checked_word_codec<llm_endpoint_is_valid>{ "nlang-endpoint" },
+		answers));
 	TAU_TRY_VOID(repo.bind("nlang-model", o.model, answers));
 	TAU_TRY_VOID(repo.bind("nlang-api-key", o.api_key,
 		nlang_secret_codec{}, hook));

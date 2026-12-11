@@ -22,6 +22,10 @@ Example — Mealy machine synthesis and stepping
     outputs = mealy_step(handle, {})
     print(outputs)  # {"outputs": {"o1": "{1/2}:qlt"}, "state": 1}
     mealy_free(handle)
+
+Every function may be called from any thread; the engine runs one call at a
+time, and :func:`last_error` reads the failure of the calling thread's last
+call.
 """
 
 # TODO (MEDIUM): decide fate of ctypes binding. Throw away ctypes binding in favor of nanobind?
@@ -150,10 +154,6 @@ def _load() -> ctypes.CDLL:
     _LIB.tau_lang_set_gc_growth_factor.restype = None
     _LIB.tau_lang_get_gc_growth_factor.argtypes = []
     _LIB.tau_lang_get_gc_growth_factor.restype = c_double
-    _LIB.tau_lang_set_ltl_timeout_sec.argtypes = [c_int64]
-    _LIB.tau_lang_set_ltl_timeout_sec.restype = None
-    _LIB.tau_lang_get_ltl_timeout_sec.argtypes = []
-    _LIB.tau_lang_get_ltl_timeout_sec.restype = c_int64
     _LIB.tau_lang_set_ltl_algorithm.argtypes = [c_char_p]
     _LIB.tau_lang_set_ltl_algorithm.restype = None
     _LIB.tau_lang_get_ltl_algorithm.argtypes = []
@@ -180,7 +180,7 @@ def decide(formula: str) -> Verdict:
 
 
 def last_error() -> str:
-    """Short message describing the most recent non-realizability result."""
+    """Why the calling thread's last call failed; empty after a success."""
     lib = _load()
     p = lib.tau_lang_last_error()
     return p.decode("utf-8", errors="replace") if p else ""
@@ -301,7 +301,7 @@ def reset() -> int:
 # ---------------------------------------------------------------------------
 #
 # Every numeric limit of the C++ api is reachable by name, and as
-# set_<name>(n) / get_<name>() like the nanobind module: set_max_fixpoint_steps,
+# set_<name>(n) / get_<name>() like the nanobind module: set_time_limit,
 # get_ltl_hoa_max_states, ... A limit reads back the value in force: the one
 # set, else its TAU_* environment variable, else its default.
 
@@ -336,15 +336,6 @@ def get_gc_growth_factor() -> float:
     return _load().tau_lang_get_gc_growth_factor()
 
 
-def set_ltl_timeout_sec(seconds: int) -> None:
-    """ltlsynt watchdog; 0 = off, negative = TAU_LTL_TIMEOUT or 60."""
-    _load().tau_lang_set_ltl_timeout_sec(seconds)
-
-
-def get_ltl_timeout_sec() -> int:
-    return _load().tau_lang_get_ltl_timeout_sec()
-
-
 def set_ltl_algorithm(algorithm: str) -> None:
     """A, B, D or auto; "" falls back to TAU_LTL_ALG."""
     _load().tau_lang_set_ltl_algorithm(algorithm.encode("utf-8"))
@@ -359,7 +350,7 @@ def get_ltl_algorithm() -> str:
 # ---------------------------------------------------------------------------
 #
 # Every option of the engine, core and of the algebras, by its command-line
-# name (max-fixpoint-steps, bv-bitblast-qf-max-nodes, ba-complement), set and
+# name (time-limit, bv-bitblast-qf-max-nodes, ba-complement), set and
 # read as the text the command line takes. The limits above are the numeric
 # options of the C++ api under their api names.
 

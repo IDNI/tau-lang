@@ -17,13 +17,17 @@
 #include "ba_reading.h"
 #include "output_preferences.h"
 #include "tau_memory_budget.h"
+#include "early_time.h"
 
+#include <exception>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <optional>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -53,6 +57,55 @@ using assignment = subtree_map<node, tref>;
 
 /** @brief System of equations to solve, keyed by BA type identifier. */
 using system = std::map<size_t, tref>;
+
+/**
+ * @brief The values a run played at every step from 0 on, the inputs read
+ * and the outputs chosen, one column per stream. A revision reads the run
+ * before it through its past operators (fold_run_history), while the
+ * interpreter's memory keeps only what a step can still read. Each value
+ * is kept once, by its handle, which the tree GC keeps without a walk; a
+ * column holds one index per step.
+ * @tparam node Tree node type.
+ */
+template <NodeType node>
+struct run_history {
+	/// The value of stream (name, type, input) at @p step, as memory held
+	/// it; nullptr when the run did not play the stream there.
+	tref value(const std::string& name, size_t tid, bool input, int_t step)
+		const
+	{
+		auto it = columns.find({ name, tid, input });
+		if (it == columns.end() || step < it->second.first) return nullptr;
+		const auto& at = it->second.at;
+		const size_t i = (size_t)(step - it->second.first);
+		if (i >= at.size() || !at[i]) return nullptr;
+		return values[at[i] - 1]->get();
+	}
+	/// Keeps @p v as the value of the stream at @p step.
+	void record(const std::string& name, size_t tid, bool input,
+		int_t step, tref v)
+	{
+		auto& c = columns[{ name, tid, input }];
+		if (c.at.empty()) c.first = step;
+		if (step < c.first) return;
+		const size_t i = (size_t)(step - c.first);
+		if (c.at.size() <= i) c.at.resize(i + 1, 0);
+		auto [it, added] = index.emplace(v, (uint32_t)values.size() + 1);
+		if (added) values.push_back(tree<node>::geth(v));
+		c.at[i] = it->second;
+	}
+	void clear() { columns.clear(); values.clear(); index.clear(); }
+private:
+	struct column {
+		/// the step of at[0]
+		int_t first = 0;
+		/// per step, 1 + the index of its value in `values`; 0 for none
+		std::vector<uint32_t> at;
+	};
+	std::map<std::tuple<std::string, size_t, bool>, column> columns;
+	std::vector<htref> values;
+	std::unordered_map<tref, uint32_t> index;
+};
 
 template <NodeType node>
 struct api;
@@ -199,9 +252,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	 *
 	 * When nonzero, update() logs a WARNING whenever the stored
 	 * specification exceeds this many printed characters. 0 disables the
-	 * check (the default). Set via `--spec-size-warn`, REPL
-	 * `specsizewarn` or `api::set_spec_size_warn`; a runtime parameter by
-	 * policy, never a header constant.
+	 * check (the default). Set via the option `spec-size-warn`
+	 * (`--spec-size-warn`, `set spec-size-warn`, `TAU_SPEC_SIZE_WARN`) or
+	 * `api::set_spec_size_warn`; a runtime parameter by policy, never a
+	 * header constant.
 	 */
 	static inline size_t spec_size_warn_threshold = 0;
 
@@ -216,7 +270,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * the last one (the newest update clause, the part's universally
 	 * executable anchor) are kept and the middle preference tiers are
 	 * dropped with a WARNING. 0 disables the cap (the default). Set via
-	 * `--max-revision-alts`, REPL `revisionalts` or
+	 * the option `max-revision-alts` (`--max-revision-alts`,
+	 * `set max-revision-alts`, `TAU_MAX_REVISION_ALTS`) or
 	 * `api::set_max_revision_alts`; a runtime parameter by policy, never a
 	 * header constant.
 	 */
@@ -233,8 +288,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * the step normalizes the formula once, substitutes every top-level
 	 * `o = c` with c a constant and repeats until no new constant appears,
 	 * carrying the values into the solution; an identity on the solution
-	 * set. On by default; disabled via `--step-definitional-propagation=false`,
-	 * the REPL option `stepprop` or `api::set_step_definitional_propagation`.
+	 * set. On by default; disabled via the option
+	 * `step-definitional-propagation` (`--step-definitional-propagation=false`,
+	 * `set step-definitional-propagation off`,
+	 * `TAU_STEP_DEFINITIONAL_PROPAGATION`) or
+	 * `api::set_step_definitional_propagation`.
 	 */
 	static inline bool definitional_propagation = true;
 
@@ -266,6 +324,24 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Set when a step stops at the end of an input, which is how a run
 	/// ends. A step that stops on a value it rejected leaves it unset.
 	bool input_ended = false;
+
+	/// Set when a step, a write or an update stopped midway, at a limit of
+	/// its command (global_limits.h) or a failed allocation: the state is
+	/// then that of unfinished work, and the interpreter refuses to go on.
+	bool stopped_midway = false;
+	/// The refusal of an interpreter that stopped midway.
+	static constexpr std::string_view messages_stopped_midway =
+		"the run stopped midway through a step at a limit and cannot go "
+		"on; start it again";
+	/// Marks the interpreter stopped midway when the work it guards ends
+	/// by an exception.
+	struct midway_guard {
+		bool& stopped;
+		int unwinding = std::uncaught_exceptions();
+		~midway_guard() {
+			if (std::uncaught_exceptions() > unwinding) stopped = true;
+		}
+	};
 
 	/**
 	 * @brief Construct with the given components (prefer `make_interpreter`).
@@ -345,7 +421,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * @return The step's outputs (always present on success) and whether
 	 * @p values was non-empty; an `unsat` error when a spec part or the step
 	 * provider finds no solution. Advances the time point on success and
-	 * may run the tree-node gc (see gc_min_size).
+	 * may run the tree-node gc (see gc_min_size). A failed step leaves the
+	 * memory as it was, so a step at the same time point may follow. The
+	 * report of a completed step keeps the paths and probes it rejected,
+	 * but no print shows their messages: they go to the debug log
+	 * (hide_rejected_candidates).
 	 *
 	 * Lifetime of the returned map (IN-M1): its nodes are owned by the
 	 * tree store and kept alive by the interpreter until the SECOND
@@ -523,6 +603,69 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// found; an error when entries match but none serialises.
 	result<std::string> accumulator_state(const std::string& name) const;
 
+	/// @brief The uninterpreted constants the run has chosen, each with its
+	/// value: chosen once, before the first step, when the run was built
+	/// (README "Variables and uninterpreted constants"). Substituted in a
+	/// formula, they give it as the run reads it.
+	assignment<node> chosen_constants() const;
+
+	/// @brief The value of an input as the run reads it: each
+	/// uninterpreted constant it names, inside its `{ }` blocks too, at
+	/// the value the run chose.
+	result<tref> read_input_constants(tref value);
+
+	/// @brief Whether the run can read the tau-typed input whose text as
+	/// written is @p as_written (local definitions and main formula): an
+	/// error when it names a constant the run has chosen with another
+	/// type, or one the specification reads that the run has no value for.
+	/// read() refuses such an input and asks for another; the run goes on.
+	result<bool> check_input_constants(tref as_written) const;
+
+	/// @brief The value of the tau-typed input whose text as written is
+	/// @p as_written, when a local definition of it reads a constant the
+	/// run has chosen: the text with the values in it and its definitions
+	/// applied. The value parsed from the line keeps its definitions apart
+	/// from its main formula, where no reader of the value finds the
+	/// constant. nullptr when no definition reads one.
+	tref input_definitions_at_the_values(tref as_written, size_t type) const;
+
+	/// @brief The text as written of an input of the current step that is
+	/// false as the run reads it (its constants at the run's values) and
+	/// names a stream as written; nullptr when there is none.
+	tref input_false_at_the_values() const;
+	/// The inputs of the current step whose value was built from their text
+	/// (input_definitions_at_the_values), each with its main as written.
+	std::vector<std::pair<htref, htref>> inputs_from_text_;
+	/// Each tau-typed input of this step that names an uninterpreted
+	/// constant, as read() built it, with the main formula of its text as
+	/// written (no construction hook run). Cleared with inputs_from_text_,
+	/// after step() has moved it to run_input_texts_.
+	std::vector<std::pair<htref, htref>> inputs_texts_;
+	/// Every such input of the run so far, by the formula the run read
+	/// (with its values in), with the main formula of its text as written:
+	/// an update, at the step it arrives or later, takes the order of its
+	/// values from its own text (plan_update, input_texts_of). Kept for
+	/// the whole run.
+	std::vector<std::pair<htref, htref>> run_input_texts_;
+	/// The texts as written of the inputs @p fm came from
+	/// (run_input_texts_): the one the run read as @p fm, else those that
+	/// name an uninterpreted constant @p fm reads, in the order they came.
+	/// Read for the order of values only, never for streams.
+	trefs input_texts_of(tref fm) const;
+
+	/// @brief The input @p fm came from as written, before the run's values
+	/// of its constants were put in it (read_input_constants); nullptr
+	/// when @p fm is no such input of the current step.
+	tref input_as_written(tref fm) const;
+	/// The tau inputs of the current step as read and as written.
+	std::vector<std::pair<htref, htref>> inputs_as_written_;
+
+	/// @brief Choose a value for @p var, an uninterpreted constant an input
+	/// names before the run has chosen it, and keep it. The owner has not
+	/// ruled on this case; the value is 0 of its type, as for a constant
+	/// a specification leaves free. The one place that choice is made.
+	result<bool> choose_constant_at_first_sight(tref var);
+
 	/// @brief Whether the data game's strategy chooses this run's outputs.
 	/// Its Mealy view, when it has one, is then `cached_solution`.
 	bool plays_data_game() const;
@@ -622,6 +765,9 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
 	assignment<node> memory;
+	/// Every value committed, from step 0 on: the run a revision reads
+	/// (record_history, read_history).
+	run_history<node> history_;
 	/// The next step to execute.
 	int_t time_point = 0;
 	/// The input streams, per io var.
@@ -711,6 +857,16 @@ private:
 	/// next sweep so a host may still read it while feeding the next step
 	/// (IN-M1, see step()'s lifetime note).
 	assignment<node> last_outputs_;
+	/// The uninterpreted constants the run has chosen and their values,
+	/// as the solver keyed them: by get_executable_spec for a part, or
+	/// before the first step from the values the game is won for
+	/// (make_interpreter, ltl_constants_condition).
+	std::vector<std::pair<htref, htref>> constants_;
+	/// The names of the uninterpreted constants in the order they first
+	/// occur in the text of the specification and of its updates: the
+	/// order the chosen values are printed in, whatever order the solver
+	/// or a partition of the specification gives them.
+	std::vector<std::string> constant_order_;
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
@@ -743,6 +899,15 @@ private:
 		// Mealy view.
 		std::shared_ptr<step_provider<node>> provider;
 		std::optional<ltl_aba_solution<node>> solution;
+		// The constants chosen once the update is applied: those the
+		// run had chosen, and the ones the update brought.
+		std::vector<std::pair<htref, htref>> constants;
+		/// The io context with the streams the candidate registers;
+		/// update() makes it the interpreter's.
+		std::optional<io_context<node>> ctx;
+		/// The CTL* witness outputs (name, type id) the candidate adds;
+		/// update() registers them in the session's io context.
+		std::vector<std::pair<std::string, size_t>> witnesses;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
@@ -757,6 +922,28 @@ private:
 			  outputs(std::move(o)), input_sources(std::move(is)),
 			  output_sources(std::move(os)), spec_str(std::move(str)) {}
 	};
+	/// @brief The streams of a candidate specification, opened without
+	/// changing the interpreter.
+	struct candidate_streams {
+		input_streams<node>  inputs;
+		output_streams<node> outputs;
+		subtree_map<node, size_t> input_sources;
+		subtree_map<node, size_t> output_sources;
+		/// `ctx` with the console streams the candidate adds.
+		io_context<node> ctx;
+	};
+	/// @brief Collect, validate and open the streams of the candidate
+	/// formulas @p fms: inputs before outputs, and a new output file is
+	/// refused when an input of the run or of the candidate reads it. The
+	/// streams the run has stay open (keep_run_streams): every caller opens
+	/// a revision. Leaves the interpreter, `ctx` included, unchanged.
+	/// @return The streams, or the report of the first that fails.
+	result<candidate_streams> open_candidate_streams(const trefs& fms);
+	/// @brief The plan made of @p cs and the other parts of an update.
+	update_plan make_update_plan(std::vector<htrefs>&& ubt,
+		std::vector<std::pair<htrefs, htref>>&& spec,
+		union_find_with_sets<decltype(stream_comp), node>&& partition,
+		candidate_streams&& cs, std::string&& spec_str);
 	/// @brief Dry-run the pointwise revision of the running spec by
 	/// @p update: the first update clause that yields an entirely
 	/// executable revised spec (with its streams resolvable) wins. An
@@ -772,6 +959,8 @@ private:
 	/// plan_update, and the data game is solved again for the revised spec,
 	/// from the values of the steps already played when its game without
 	/// warm-up is won from them. A stream the run never had takes 0 there.
+	/// The update reads the run before this step in its past operators,
+	/// and a running part the run since it started (read_history).
 	/// A revision lost from those values is skipped. A revised spec the
 	/// game does not decide,
 	/// whose strategy another route gives as a safety formula of one
@@ -923,15 +1112,33 @@ private:
 	///        that was just completed, before it was advanced.
 	void prune_memory(int_t completed_time_point);
 
+	/// @brief Keep in history_ the values memory holds for @p step, the
+	/// step just completed.
+	void record_history(int_t step);
+
+	/// @brief @p fm, read from the step at `time_point` on, with what the
+	/// run played since step @p anchor read into its past operators
+	/// (fold_run_history), its time constraints counting from step
+	/// @p clock; nullptr, with the reason in the report, when those steps
+	/// leave a value it reads unknown.
+	result<tref> read_history(tref fm, int_t anchor, int_t clock);
+
 	/// @brief The executable form (unbounded continuation) of a spec clause.
 	/// Solves the clause's uninterpreted constants and substitutes their
 	/// model into both the clause and the result.
 	/// @param clause The clause; rewritten in place with that model.
 	/// @param start_time Time point the clause starts at.
+	/// @param chosen When not null, the constants chosen so far with their
+	/// values: they are substituted in @p clause before it is solved, so a
+	/// constant keeps the value it has, and each constant solved here is
+	/// added. The caller then prints the values (print_chosen_constants);
+	/// without @p chosen they are printed here.
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
-	static result<tref> get_executable_spec(tref& clause, const int_t start_time = 0);
+	static result<tref> get_executable_spec(tref& clause,
+		const int_t start_time = 0,
+		std::vector<std::pair<htref, htref>>* chosen = nullptr);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives. Alternatives that are not executable are dropped from
@@ -939,7 +1146,15 @@ private:
 	/// @return An error when no alternative survives; the report carries
 	/// why each dropped alternative was rejected either way.
 	static result<bool> compute_part_continuations(htrefs& alts, htrefs& ctns,
-		const int_t start_time);
+		const int_t start_time,
+		std::vector<std::pair<htref, htref>>* chosen = nullptr);
+
+	/// @brief Add the streams the run has to the streams of a revision. A
+	/// revision does not end a stream: the specification it builds on reads
+	/// the constants at their values, and a value can drop a stream from a
+	/// formula (G(o1[t] & <:c> = 0) at <:c> := 0 is T).
+	void keep_run_streams(subtree_map<node, size_t>& outs,
+		subtree_map<node, size_t>& ins) const;
 
 	/// @brief Apply the pointwise revision algorithm to a part's ordered
 	/// alternatives (I1). Conjoins @p update into every alternative; when
@@ -950,11 +1165,15 @@ private:
 	/// when they stay satisfiable with it; false keeps them unchecked, for
 	/// a caller that decides each alternative itself and falls back to
 	/// the one without them.
+	/// @param revised_clause When not null, receives the update clause the
+	/// returned alternatives were revised by (the whole update on the
+	/// temporal route), or nullptr when none is returned.
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
-		tref update, const int_t start_time, bool check_goals = true);
+		tref update, const int_t start_time, bool check_goals = true,
+		tref* revised_clause = nullptr);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time
@@ -1026,6 +1245,13 @@ tref unpack_tau_constant(tref constant);
  */
 template <NodeType node>
 result<bool> has_free_vars(tref fm);
+
+/**
+ * @brief The free variables of the specification @p spec as written
+ * (spec_free_variable_names), with the global definitions it calls.
+ */
+template <NodeType node>
+std::vector<std::string> spec_free_variables(tref spec);
 
 /**
  * @brief Update formula @p f to reflect time point @p t.

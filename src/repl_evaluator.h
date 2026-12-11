@@ -13,6 +13,7 @@
 #define __IDNI__TAU__REPL_EVALUATOR_H__
 
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <memory>
 #include <ostream>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "boolean_algebras/ba_pack_traits.h"
+#include "overflow_mode.h"
 #include "boolean_algebras/tau/tau_ba.h"
 #include "api.h"
 #include "io_context.h"
@@ -94,6 +96,9 @@ struct repl_evaluator {
 #endif // DEBUG
 		bool experimental        = false; ///< Enable experimental features.
 		logic_fragment fragment   = fragment_ltl; ///< Active logic fragment (LTL or CTL*).
+		/// The session's arithmetic: true after `overflow off` (typed
+		/// widths, no wrap), false after `overflow on` (overflow_mode.h).
+		bool overflow_off = !overflow_on_by_default;
 	};
 
 	/**
@@ -272,6 +277,17 @@ private:
 	/// or formula, its BA type.
 	/// @return The argument as applied, or nullptr when it has none.
 	tref whatis_cmd(const tt& n);
+	/// @brief Execute `explicit` on @p n: print the specification with the
+	/// start each statement has today written into it
+	/// (rewrite_explicit_time), read as `valid` reads it when @p as_valid;
+	/// a formula with a definition call is refused. Nothing is stored in
+	/// the history.
+	void explicit_cmd(const tt& n, bool as_valid);
+	/// @brief While the early-time warnings are on (early_time.h), print
+	/// the warning about the first read of the command being evaluated that
+	/// the early-time rule makes false, on its tree as written; a history
+	/// reference is read as the formula it holds.
+	void early_time_warn_cmd() const;
 
 	// Tau API
 	// The commands below that return a tref return the result to store in
@@ -280,10 +296,11 @@ private:
 	/// @brief Normalize the formula or term in @p n.
 	tref normalize_cmd(const tt& n);
 	/// @brief Decide the specification in @p n with @p decide, one of
-	/// sat, unsat, valid, realizable and unrealizable of the api.
+	/// sat, unsat, valid, realizable and unrealizable of the api. A
+	/// specification command (@p spec) refuses free variables first.
 	/// @return T or F.
 	template <typename F>
-	tref verdict_cmd(const tt& n, F&& decide);
+	tref verdict_cmd(const tt& n, F&& decide, bool spec = false);
 	/// @brief The unrealizable core of the specification in @p n, for
 	/// `unrealizable_core` and `explain`.
 	/// @return The core; nullopt once the command is answered: the spec was
@@ -326,8 +343,10 @@ private:
 	void lgrs_cmd(const tt& n);
 	/// @brief The argument of the `solve` or `lgrs` command @p n: its last
 	/// child, after the options.
+	/// @param as_written The argument as written (get_spec_as_written), not
+	/// folded, so that `lgrs x = x` keeps its variable.
 	/// @return The argument as applied, or nullptr after an error.
-	tref solver_cmd_arg(const tt& n) const;
+	tref solver_cmd_arg(const tt& n, bool as_written = false) const;
 	/// @brief Print the solution @p res of @p value, "no solution" when it
 	/// is unsat, or the error.
 	void print_solver_result(result<subtree_map<node, tref>>& res,
@@ -343,8 +362,12 @@ private:
 	/// history. A command other than a control command (quit, clear, help,
 	/// version, get, set, enable, disable, toggle, reset) is refused while
 	/// the tref budget is exceeded.
+	/// @param read The time reading the command took, its share of the
+	/// reading of its line (reading_share): it counts in the command's time
+	/// limit.
 	/// @return 1 for `quit`, 0 otherwise.
-	int eval_cmd(const tt& n);
+	int eval_cmd(const tt& n,
+		std::chrono::steady_clock::duration read = {});
 
 	/// @brief Print an "invalid argument" error and return `nullptr`.
 	tref invalid_argument() const;
@@ -364,23 +387,41 @@ private:
 	/// @brief Parse @p src as a REPL command line, with the session's ADT
 	/// types, and infer its BA types. A parse error is printed here and sets
 	/// `error`.
+	/// @param lengths When given, receives the length of the text of each
+	/// command of the line, in order.
 	/// @return The command line tree; a null value when @p src ends before
 	/// the command does (more input is needed); an error on a parse
 	/// failure.
-	result<tref> make_cli(const std::string& src);
+	result<tref> make_cli(const std::string& src,
+		std::vector<size_t>* lengths = nullptr);
 
 	/// @brief Parse, then run, the commands of @p src (the part of eval()
-	/// after a `run` answer is ruled out).
+	/// after a `run` answer is ruled out). The time reading @p src took,
+	/// read_before_ and its parse here, counts in the time limits of its
+	/// commands, each its share (reading_share).
 	/// @return eval()'s code: 0, 1 to quit, 2 when more input is needed.
 	int run_commands(const std::string& src);
 
 	/// @brief @p src with each history reference that stands as a whole
-	/// formula inside a command (`(%1) && T`) replaced by the formula it
-	/// holds, in parentheses, so the formula is read and typed with the
-	/// rest of the command. Nullopt, with the reason printed, when one names
-	/// no entry.
+	/// formula inside a command (`(%1) && T`) checked: it names an entry,
+	/// usable in the session's mode (history_usable). An entry that holds
+	/// a node marked exact, also inside its tau constants
+	/// (off_history_exact), or any entry under `overflow off`, stays a
+	/// reference,
+	/// which make_cli splices as the stored tree; any other is replaced by
+	/// its formula, in parentheses, read and typed with the rest of the
+	/// command, as on devel. Nullopt,
+	/// with the reason printed, when one cannot be used. @p start is what
+	/// @p src is read as: a command line, or (tau::spec) a tau value a run
+	/// reads from the console, which make_cli never reads, so there a
+	/// reference that would stay is refused instead.
 	std::optional<std::string> expand_formula_history_refs(
-		const std::string& src);
+		const std::string& src, size_t start = tau::cli);
+
+	/// @brief Whether the history entry @p entry, named @p ref, may be used
+	/// in the session's mode: under `overflow off`, not when it holds
+	/// arithmetic typed under `overflow on` that can wrap. Prints why not.
+	bool history_usable(tref entry, const std::string& ref) const;
 
 	/// @brief Report that the history reference @p ref names no entry.
 	void out_history_missing(const std::string& ref) const;
@@ -400,9 +441,26 @@ private:
 	/// a stream at a fixed position before step 0.
 	/// @return True when @p fm is rejected; false for a null @p fm.
 	bool reject_unsupported_spec(tref fm) const;
+	/// @brief The command argument @p arg as written: a history reference
+	/// is the entry it names; nullptr when there is none.
+	tref written_arg(tref arg) const;
+	/// @brief Specification gate: print an error naming the free variables
+	/// of the argument @p arg as written (spec_free_variables). A term is
+	/// left to the command, which refuses it or compiles it.
+	/// @return True when @p arg is rejected.
+	bool reject_free_variables(tref arg) const;
 
 	/// @brief Execute `fragment ltl|ctl_star` from @p n.
 	void fragment_cmd(const tt& n);
+
+	/// @brief Execute `overflow on|off` from @p n: the arithmetic of what
+	/// the session reads next (overflow_mode.h).
+	void overflow_cmd(const tt& n);
+
+	/// @brief Turn bv-widening off again, with an error, when an option
+	/// command turned it on under `overflow off`: the two exclude each
+	/// other, whichever comes second is refused.
+	void overflow_widening_guard();
 
 	// history
 	/// @brief Retrieve the history entry @p n references.
@@ -411,8 +469,9 @@ private:
 	/// error printed) when it does not exist.
 	history_ref history_retrieve(const tt& n, bool silent = false) const;
 	/// @brief Append @p value to the history unless it equals the last
-	/// entry, and print the last entry when `print_history_store` is on.
-	void history_store(tref value);
+	/// entry (always when @p new_position, as `select` asks), and print
+	/// the last entry when `print_history_store` is on.
+	void history_store(tref value, bool new_position = false);
 	/// @brief Print the history entry @p mem at 0-based position @p id of
 	/// @p size entries, as `%id+1`, and also its relative index when
 	/// @p print_relative_index.
@@ -447,11 +506,12 @@ private:
 	/// printed) when the spec does not build.
 	tref get_applied(tref arg, bool as_written = false) const;
 	/// @brief The argument @p n, or the history entry it names, applied by
-	/// get_applied().
+	/// get_applied() and, when @p shift and not @p as_written, shifted by
+	/// shift_now().
 	/// @return Its node type (the grammar nonterminal, e.g. wff or bf) and
 	/// the applied tree, or nullopt on failure.
 	std::optional<std::pair<size_t, tref>> get_type_and_arg(
-		const tt& n, bool as_written = false) const;
+		const tt& n, bool as_written = false, bool shift = true) const;
 	/// @brief @p n when it is a @p nt node, or the history entry it names
 	/// when that is one.
 	/// @param suppress_error Do not print "wrong type".
@@ -468,6 +528,12 @@ private:
 	/// specification: every literal as written, so that each clause keeps
 	/// its warm-up (pin_written_warm_ups).
 	tref get_spec_as_written(tref arg) const;
+	/// @brief @p fm with its forward references shifted under the trace
+	/// semantics in force now (shift_forward_references), which a command
+	/// line is parsed without for a clause with since or trigger
+	/// (defer_past_forward_shift).
+	/// @return The shifted tree, or nullptr with the report printed.
+	tref shift_now(tref fm) const;
 	/// @brief Infer @p n's BA types and rebuild it through the hooks, so it
 	/// can be matched against a command's result. Returns @p n if
 	/// inference fails.
@@ -489,6 +555,25 @@ private:
 
 	/// The history, oldest first.
 	std::vector<history> H;
+	/// For each history entry, the texts it came from as the user wrote
+	/// them: the command that stored it, and the texts of the entries that
+	/// command referred to. A stored result is folded and normalized, in an
+	/// order that follows the session; a `run` of a history reference
+	/// chooses the values of its uninterpreted constants from these texts
+	/// and checks their `{ }` blocks (constant_choice_texts).
+	std::vector<htrefs> H_texts;
+	/// The texts of the command being evaluated: the command as written,
+	/// then the texts of the history entries it refers to.
+	htrefs command_texts_;
+	/// The history entries the command being evaluated names inside a
+	/// formula (expand_formula_history_refs), by position. Cleared for
+	/// each command and after a run's input is expanded (eval).
+	std::vector<size_t> expanded_history_refs_;
+	/// The last run_commands did not parse or type its commands.
+	bool cli_failed_ = false;
+	/// The mode eval planned for the run of commands being typed (make_cli
+	/// types it as a whole in that mode); none outside such a run.
+	std::optional<bool> run_mode_;
 	/// The session's options.
 	options opt{};
 	// Held as htrefs, not raw trefs: interpreter::step() calls maybe_gc(),
@@ -526,10 +611,23 @@ private:
 	std::unique_ptr<run_session> running;
 	/// What the next eval() call answers, while a `run` waits.
 	std::optional<pending_request> pending;
+	/// The time eval() took to read the text it hands run_commands next,
+	/// before run_commands parses it: run_commands takes it, and it counts
+	/// in the time limits of the commands of that text (reading_share).
+	std::chrono::steady_clock::duration read_before_{};
+	/// When the reading of the line eval() reads stops: its start and the
+	/// time limit in force then; none without a time limit. A line read past
+	/// it answers that limit, and none of its commands runs.
+	std::optional<std::chrono::steady_clock::time_point> reading_deadline_;
 	// the first input may start with a UTF-8 byte order mark
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	/// The command line as written (before forward references are
+	/// shifted), from the last make_cli(); and the command of it that
+	/// eval_cmd() is evaluating.
+	htref cli_as_written_;
+	tref cmd_as_written_ = nullptr;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
 	// resume, instead of treating the (empty) submit as a stream value.
 	bool run_abort_ = false;

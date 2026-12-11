@@ -1,6 +1,6 @@
 #
 # The options that steer the feasibility checks of the LTL(ABA) pipeline
-# (phi-delta-crosscheck, ltl-qe-max-vars, ltl-max-observations) leave every
+# (phi-delta-crosscheck, ltl-max-observations) leave every
 # verdict as it is, and the step-counter encoding of fixed-position atoms
 # tells a stream from a longer name ending in it. The AIGER export turns
 # each comparison of bv[1] terms into a Boolean formula over the bits of
@@ -26,17 +26,37 @@ add_repl_test(ltl_normalization-phi_delta_crosscheck_ineligible_shape
 	"set phi-delta-crosscheck true. realizable G(F(o1[t]:sbf = 1)) && G(F(o1[t]:sbf = 0))"
 	": T" REQUIRES ltlsynt)
 
-# With no variable eliminated on its own, the solver decides each check;
-# with three, the order chain o1 < o2 < o3 < 0 < 5 < o1 is still refused.
-add_repl_test(ltl_normalization-qe_max_vars_zero_until_realizable
-	"set ltl-qe-max-vars 0. realizable (o1[t]:qlt > {0}:qlt) U (o1[t]:qlt < {0}:qlt)"
+# The free-variable bound of the qlt fast path of the feasibility checks is
+# fixed at 2, the default it had; the option that moved it, ltl-qe-max-vars,
+# is gone. Setting it, reading it or passing it as a flag is refused as an
+# unknown option, and nothing is set or answered.
+add_repl_test(ltl_normalization-qe_max_vars_set_is_unknown
+	"set ltl-qe-max-vars 3" "Unknown option \\(name=ltl-qe-max-vars\\)"
+	NO_TRACE FAIL_REGEX "ltl-qe-max-vars: |%[0-9]+: ")
+add_repl_test(ltl_normalization-qe_max_vars_get_is_unknown
+	"get ltl-qe-max-vars" "Unknown option \\(name=ltl-qe-max-vars\\)"
+	NO_TRACE FAIL_REGEX "ltl-qe-max-vars: |%[0-9]+: ")
+# A refused flag ends tau with exit status 1 before any command runs.
+add_raw_repl_test(ltl_normalization-qe_max_vars_flag_is_unknown
+	"out=$(${TAU_RUN} --ltl-qe-max-vars 3 -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 [^\r\n]*Unknown option \\(name=--ltl-qe-max-vars\\)"
+	FAIL_REGEX "exit=[02-9]|%[0-9]+: ")
+add_raw_repl_test(ltl_normalization-qe_max_vars_short_flag_is_unknown
+	"out=$(${TAU_RUN} -k 3 -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 [^\r\n]*Unknown option \\(name=-k\\)"
+	FAIL_REGEX "exit=[02-9]|%[0-9]+: ")
+# Controls: the order chain o1 < o2 < o3 < 0 < 5 < o1 over three outputs is
+# refused, an output below two other outputs that differ is satisfiable, and
+# an until over one output is realizable.
+add_repl_test(ltl_normalization-qe_three_variable_order_chain_unrealizable
+	"realizable G F(o1[t]:qlt < o2[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < {0}:qlt && o1[t]:qlt > {5}:qlt)"
+	": F" REQUIRES qlt ltlsynt)
+add_repl_test(ltl_normalization-qe_three_variable_sat
+	"sat G(o1[t]:qlt < o2[t]:qlt && o1[t]:qlt < o3[t]:qlt && o2[t]:qlt != o3[t]:qlt)"
+	": T" FAIL_REGEX ": F|UNKNOWN" REQUIRES qlt ltlsynt)
+add_repl_test(ltl_normalization-qe_one_variable_until_realizable
+	"realizable (o1[t]:qlt > {0}:qlt) U (o1[t]:qlt < {0}:qlt)"
 	": T" REQUIRES qlt ltlsynt)
-add_repl_test(ltl_normalization-qe_max_vars_zero_order_chain_unrealizable
-	"set ltl-qe-max-vars 0. realizable G F(o1[t]:qlt < o2[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < {0}:qlt && o1[t]:qlt > {5}:qlt)"
-	": F" REQUIRES qlt ltlsynt)
-add_repl_test(ltl_normalization-qe_max_vars_three_order_chain_unrealizable
-	"set ltl-qe-max-vars 3. realizable G F(o1[t]:qlt < o2[t]:qlt && o2[t]:qlt < o3[t]:qlt && o3[t]:qlt < {0}:qlt && o1[t]:qlt > {5}:qlt)"
-	": F" REQUIRES qlt ltlsynt)
 
 # Past the observation cap no combination of observations is assumed away:
 # the observed abstraction stays open and the data decides the verdict.
@@ -52,7 +72,7 @@ add_repl_test(ltl_normalization-fixed_position_inside_longer_name
 # `tau gen --aiger` writes the circuit of `spec`, then the case prints it.
 function(add_aiger_circuit_test name spec expected)
 	add_raw_repl_test(aiger-${name}
-		"d=$(mktemp -d) && printf '${spec}\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau && cat $d/s.aag; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf '${spec}\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
 		"${expected}" REQUIRES hostfs bv ltlsynt)
 endfunction()
 
@@ -135,7 +155,7 @@ if(NOT WIN32)
 	set(_odd_ltlsynt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	function(add_odd_aiger_test name expected)
 		add_raw_repl_test(aiger-${name}
-			"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] >= i1[t]:bv[1])\\n' > $d/s.tau && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger $d/s.tau; r=$?; ls $d; rm -rf $d; exit $r"
+			"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] >= i1[t]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=${name} ${_odd_ltlsynt} ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
 			"${expected}" FAIL_REGEX "s\\.aag|Aborted|core dumped"
 			REQUIRES hostfs bv ltlsynt)
 	endfunction()
@@ -144,7 +164,7 @@ if(NOT WIN32)
 	add_odd_aiger_test(aiger_unverified "ltlsynt did not verify the AIGER circuit")
 	add_odd_aiger_test(aiger_unrealizable "the AIGER export and `realizable` disagree on this specification; nothing is emitted \\(value=realizable says T\\)")
 	add_raw_repl_test(aiger-machine_unverified_follows_run
-		"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > $d/s.tau && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine $d/s.tau -o $d/out && grep -q get_interpreter $d/out/main.cpp && echo SOLVING; r=$?; rm -rf $d; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && TAU_STUB_LTLSYNT=machine_unverified ${_odd_ltlsynt} ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
 		"--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy.*SOLVING|SOLVING.*--machine: the spec has no bit machine to play[^\n]*\n[^\n]*ltlsynt did not verify the strategy"
 		FAIL_REGEX "Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
 endif()

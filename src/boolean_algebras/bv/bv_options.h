@@ -71,7 +71,8 @@ inline const option_set bv_option_set{ {
 		"declines (0 = unlimited)" },
 	{ "bv-bitblast-max-width", "bv", std::size_t{ bv_bitblast_max_width },
 		"widest bit-vector a formula may hold to be decided on its bits "
-		"instead of by cvc5 (0 = always cvc5)" },
+		"instead of by cvc5; a formula with fex or fall is tried on its "
+		"bits at any width (0 = always cvc5)" },
 	{ "bv-bitblast-max-nodes", "bv", std::size_t{ bv_bitblast_max_nodes },
 		"cap the BDD nodes in use at once when a bitvector formula of at "
 		"most bv-bitblast-max-width bits is decided on its bits, before "
@@ -82,9 +83,10 @@ inline const option_set bv_option_set{ {
 		"of a closed bitvector formula is decided on its bits, before "
 		"cvc5's quantifier-free solver takes it (0 = always cvc5)" },
 	{ "bv-solve-timeout", "bv", std::size_t{ bv_solve_timeout },
-		"cap in seconds each quantified bitvector question cvc5 decides, "
+		"cap in seconds each bitvector question cvc5 may not decide "
+		"quickly (a product, quotient or remainder of two unknown values), "
 		"run in a separate process; past it the answer is unknown "
-		"(0 = unbounded, in the process)" },
+		"(0 = unbounded, in the process; the default)" },
 	{ "bv-widening", "bv", bool{ bv_widening },
 		"exact (widened) bitvector arithmetic instead of modular "
 		"wraparound" },

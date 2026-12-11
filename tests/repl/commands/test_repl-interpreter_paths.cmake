@@ -66,9 +66,10 @@ add_raw_repl_test(interpreter_paths-atomless_decode_three_distinct_sbf
 # update is not applied, and a conflicting one replaces the o1 part while the
 # part u[t] = i1[t], which shares no output with it, is kept. A build with
 # DEBUG prints the normalization of the update between its value and the
-# revision.
+# revision. The update o1[t] = 1 may print as o1[t]:tau' = 0, the same
+# formula.
 add_multiline_repl_test(interpreter_paths-readme_pwr_minimal_example
-	"Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau' = 0\\).*u\\[1\\] *:= F.*u\\[2\\] *:= always o1\\[t\\]:tau = 0\n(\nTemporal normalization[^\n]*\n[^\n]*\n\n)?Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 0\\).*o1\\[3\\] := F.*o1\\[4\\] := F"
+	"Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && (o1\\[t\\]:tau' = 0|o1\\[t\\]:tau = 1)\\).*u\\[1\\] *:= F.*u\\[2\\] *:= always o1\\[t\\]:tau = 0\n(\nTemporal normalization[^\n]*\n[^\n]*\n\n)?Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 0\\).*o1\\[3\\] := F.*o1\\[4\\] := F"
 	STDIN "run 5 steps u[t] = i1[t].\\no1[t] = 1.\\no2[t] = 0 && o2[t] = 1.\\no1[t] = 0.\\nF.\\nF.\\nq\\nq\\n")
 # An update relating o1 and o2 joins their two parts into one: the revised
 # specification keeps the update, and from the next step o1 equals o2.
@@ -106,6 +107,25 @@ add_multiline_repl_test(interpreter_paths-data_game_update_sometimes_always
 	STDIN "run 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nsometimes (always o2[t]:bv[1] = 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Assertion|Aborted|nested in an always" REQUIRES ltlsynt)
 
+# An update written at step 2 of a safety run adds o2, which reads i2 one
+# step back. From step 3 on, the kept o1 = i2 and the new o2 both hold: i2
+# is 0, 0, 1, 1, 0, so o1 is 1 and 0 at steps 3 and 4, and o2 is 1 at both.
+set(_revision_bits "${CMAKE_CURRENT_BINARY_DIR}/revision_bits.in")
+file(WRITE "${_revision_bits}" "0\n0\n1\n1\n0\n")
+add_multiline_repl_test(interpreter_paths-revision_first_step_lookback
+	"Updated specification.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1"
+	"i2:bv[1] := in file(\"${_revision_bits}\")."
+	"run 5 steps (G (u[t] = i1[t])) && (G (o1[t]:bv[1] = i2[t]:bv[1]))."
+	"F." "F." "G((o2[t]:bv[1] = 1) <-> (i2[t-1]:bv[1] = 1))." "F." "F."
+	REQUIRES bv ltlsynt hostfs)
+# The same kind of update beside a running time constraint keeps the safety
+# plan: [t > 3] counts the steps of the run, so o1 is 1 at steps 4 and 5
+# after the revision too. The restart asks no i1 at its first step, 3.
+add_multiline_repl_test(interpreter_paths-revision_keeps_running_clock
+	"Updated specification.*o1\\[4\\] := 1\n.*o1\\[5\\] := 1"
+	STDIN "run 6 steps always (u[t] = i1[t] && ([t > 3] -> o1[t]:sbf = 1) && o3[t]:sbf = i2[t]:sbf).\\nF.\\n1\\nalways (o2[t]:sbf = i2[t-1]:sbf).\\n0\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[45]\\] := 0|no update was performed")
+
 # --- step inputs ---------------------------------------------------------------
 # A value that does not parse is reported and the same step is asked again,
 # with a step budget as without one.
@@ -118,14 +138,14 @@ add_multiline_repl_test(interpreter_paths-step_budget_rejected_value_reasks
 # With no input to read, the run of a specification file asks to continue
 # after each step; q ends it.
 add_raw_repl_test(interpreter_paths-spec_file_idle_quit
-	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > $d/s.tau && printf '\\n\\nq\\n' | ${TAU_RUN} $d/s.tau; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"o1\\[2\\] := T"
 	FAIL_REGEX "Execution step: 3|Error" REQUIRES hostfs)
 
 # A tuple-typed console input of a specification file is read as one wire
 # literal from stdin and echoed back through the tuple output.
 add_raw_repl_test(interpreter_paths-spec_file_tuple_console_input
-	"d=$(mktemp -d) && printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\no[t] = i[t].\\n' > $d/p.tau && printf '{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} $d/p.tau -q; r=$?; rm -rf $d; exit $r"
+	"d=$(mktemp -d) && printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\no[t] = i[t].\\n' > \"$d/p.tau\" && printf '{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} \"$d/p.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
 	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}"
 	REQUIRES hostfs)
 
@@ -172,8 +192,9 @@ add_multiline_repl_test(interpreter_paths-data_game_update_output_file_cannot_op
 # revision does not replay: no update, and o1 keeps alternating.
 add_multiline_repl_test(interpreter_paths-data_game_revision_undecided_under_node_cap
 	"the updated specification could not be decided; no update was performed.*o1\\[3\\] := 1\n.*o1\\[4\\] := 0\n"
-	STDIN "set ltl-data-game-max-nodes 128\\nrun 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4].\\nF.\\nF.\\nq\\nq\\n"
-	REQUIRES ltlsynt)
+	STDIN "run 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o5[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4].\\nF.\\nF.\\nq\\nq\\n"
+	REQUIRES ltlsynt
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
 
 # --- revisions of a compositional run ------------------------------------------------
 # The second revision reads o2 two steps back, before the first revised
@@ -227,7 +248,7 @@ add_multiline_repl_test(interpreter_paths-data_game_output_file_cannot_open
 # node mount of a wasm build does not pass the refusal of /dev/full on.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
 	add_raw_repl_test(interpreter_paths-spec_file_output_write_fails
-		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > $d/s.tau && printf '\\n\\nq\\n' | ${TAU_RUN} $d/s.tau; rm -rf $d; exit 0"
+		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; rm -rf \"$d\"; exit 0"
 		"failed to write to the output stream \\(name=o1\\).*Execution stopped on a failed step"
 		NO_FAIL_REGEX REQUIRES hostfs)
 endif()
@@ -247,10 +268,14 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # --- uninterpreted constants and revisions ------------------------------------------------
 # The constraint on an uninterpreted constant is solved with the part that
 # outputs it: o1 is nonzero, as <:a> is.
+# Changed by the least-model rule (6 December, open to Ohad): a constant of
+# type tau that must not be 0 and is otherwise free has no order of its
+# values to take the least of, and the run is refused (devel ran it with a
+# value the solver picked).
 add_multiline_repl_test(interpreter_paths-uconst_constraint_holds_in_outputs
-	"o1\\[0\\] := "
+	"values have no order to choose the least of the others by"
 	STDIN "run 2 steps always o1[t] = <:a> && <:a> != 0.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] := F\n")
+	FAIL_REGEX "o1\\[0\\] := |<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |Assertion|Segmentation fault|terminate called")
 
 # Keeping the running goal o2 = 1 beside the update o2 = 3 loses from the
 # values already played, so the goal gives way and o2 is 3 from step 4.
@@ -272,8 +297,9 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_reads_new_input
 # at step 2 and the clause holds again from step 3, o1 alternating and o4 = 1.
 add_multiline_repl_test(interpreter_paths-mealy_revision_restarts_its_lookback
 	"Updated specification[^\n]*\n.*o4\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 1\n.*o4\\[5\\] := 1\n|Updated specification[^\n]*\n.*o4\\[2\\] := 0\n.*o1\\[3\\] := 0\n.*o4\\[3\\] := 1\n.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"
-	STDIN "set ltl-data-game-max-nodes 16\\nrun 6 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	REQUIRES ltlsynt)
+	STDIN "run 6 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o4[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	REQUIRES ltlsynt
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=16)
 # the same restart in a safety run: o1[3] and o4[3] are free, step 4 holds
 add_multiline_repl_test(interpreter_paths-safety_revision_restarts_its_lookback
 	"Updated specification.*o1\\[4\\] := 1\n.*o4\\[4\\] := 1\n.*o1\\[5\\] := 0\n.*o4\\[5\\] := 1\n"

@@ -1,0 +1,63 @@
+# The corpus of check_explicit_verdicts.cmake: `<command> <verdict today>
+# [refused] | <formula>`. Each verdict was read from devel a67e8080a.
+sat T | G o1[t-1] = 0
+sat T | (G o1[t] = 1) && (G o2[t] = o2[t-2])
+sat T | (G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])
+sat T | (G o1[t] = o1[t-1]) && (F o2[t-2] = 1)
+sat F | (G o1[t-1] = 0) && (G o1[t] = 1)
+sat T | (G o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+sat T | !(F o1[t-2] = 0) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+sat F | (G [t > 0]) || (G ([t = 0] && o2[t-1] = 0))
+sat T | G (o2[0] = 0 && o2[t] = o2[t-1])
+sat F | (G (o2[0] = 0 && o2[t] = o2[t-1])) && (F ([t = 0] && o2[t] = 1))
+sat T | G (o1[t] = 1 -> O (o2[t-1] = 1))
+sat T | G ([t > 0] -> (o1[t-1] = 0 S o1[t] = 1))
+sat F | !((o1[t-2] = 0) U (o2[t] = 1)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+sat F | ((G o1[t-2] = 1) || (G o2[t-2] = 1)) && (G o3[t-2] = 0) && (F ([t = 0] && o3[t] = 1))
+valid F | ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))
+# review c14-04: the engine does not start a negated sometimes with the
+# always part beside U, R, W or a past operator
+sat F refused | !(F ((o1[t-2] = 0) U (o2[t] = 1))) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+sat F refused | !(F o1[t-2] = 0) && ((o2[t] = 1) U (o2[t] = 0)) && (G o3[t] = 0) && (F ([t = 0] && o3[t] = 1))
+# a clause starts its always statements together across a disjunction
+sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
+sat T refused | ((G o3[t] = 0) || (G o2[t] = 0)) && ((G o1[t-2] = 0) || (G o4[t-2] = 0)) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))
+# second review: a negated sometimes nested in a statement
+sat F refused | (G !F ((o1[t-1]=0) U (o2[t]=1))) && (G o3[t]=0) && F ([t=0] && o3[t]=1)
+# second review: a forward read beside alternatives
+sat T refused | ((G o3[t]=0) || (G o2[t]=0)) && (G o1[t+2]=0) && F ([t=0] && o3[t]=1 && o2[t]=1)
+# third review: rewritten twice, the same (the corpus check rewrites each
+# result again)
+sat T | F (o1[t-1]=o1[t]) && ((G o3[t]=0) || (G o2[t]=0))
+sat T | (G o1[t+1]=0) || (G o2[t]=0)
+# fourth review: a forward read beside a time constraint in a disjunction
+sat F refused | (G [t>=0]) || (G ([t<5] && o1[t+1]=0))
+# fifth review: a forward read beside an alternative with a time constraint
+# and no read
+sat T refused | (F [t<0]) || (F ([t<0] && o1[t+1]=0))
+# sixth review: a call hides the clock of its definition
+sat T refused | h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))
+# sixth review: the forward read is in another top-level conjunct
+sat T | ((F [t=0]) || (F [t=1])) && F(o1[t-1]=o1[t])
+
+# seventh review: a call reads a stream only through its body
+sat T refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat T refused | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
+
+# eighth and ninth reviews: a formula with a definition call is refused
+# The next two are F: the calls expand to [t<0] && o2[t]=0, and [t<0] holds
+# at no step. Since #359 the REPL shifts a formula that calls a definition
+# once the calls are expanded; before, it read these two as T.
+sat F refused | h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))
+sat F refused | h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat T refused | g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat T refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+sat T refused | h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))
+sat T refused | h(x):=[t=0]. F h(o2[t-1])
+sat F refused | h(x):=F || T. !h(0)
+sat F refused | h(x):=all y:tau y=x. G h(y)
+sat T refused | p(x:sbf):=x=0. x!=0 && p(0:sbf)
+sat F refused | keep(x:bv[1]):=T. keep(o1[t]:bv[1]) && o1[t]!=0 && o1[t]!=1
+sat T refused | h(x):=F. h(x):=T. G h(0)
+sat F refused | k(0):=F. k(x):=T. G k(0&1)
+sat T refused | h(x):=x. F([t=0] && h(o1[t-1])=o1[t-1])

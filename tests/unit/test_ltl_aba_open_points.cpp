@@ -19,9 +19,11 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace idni::tau_lang;
@@ -133,6 +135,45 @@ struct path_stubs {
 		std::filesystem::remove_all(dir, ec);
 	}
 	std::string file(const std::string& name) const { return dir + "/" + name; }
+};
+
+// PATH for the lifetime of the object.
+struct path_scope {
+	std::string saved;
+	explicit path_scope(const char* path) {
+		auto old = test_env("PATH");
+		old.print_pending();
+		REQUIRE(old.has_value());
+		saved = old.value().value_or("");
+		setenv("PATH", path, 1);
+	}
+	~path_scope() { setenv("PATH", saved.c_str(), 1); }
+	path_scope(const path_scope&) = delete;
+	path_scope& operator=(const path_scope&) = delete;
+};
+
+// A command under a time limit of @p seconds for the lifetime of the
+// object; @p reached records the limit the work in it reached.
+struct time_limited_command {
+	size_t saved = time_limit_param;
+	std::optional<limits_scope> command;
+	explicit time_limited_command(size_t seconds) {
+		api<node_t>::set_time_limit(seconds);
+		command.emplace();
+	}
+	~time_limited_command() {
+		command.reset();
+		time_limit_param = saved;
+	}
+	// Runs @p f in the command; the limit it reached, none when it ended.
+	template <typename F>
+	limit_kind run(F&& f) {
+		try { (void) f(); }
+		catch (const limit_reached& e) { return e.kind; }
+		return limit_kind::none;
+	}
+	time_limited_command(const time_limited_command&) = delete;
+	time_limited_command& operator=(const time_limited_command&) = delete;
 };
 
 // Every ltlsynt call is logged, one line of arguments per call, to @DIR@/log.
@@ -369,12 +410,12 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D gates") {
 		}
 	}
 
-	TEST_CASE("Algorithm D does not realize a contradiction on top"
+	TEST_CASE("Algorithm D does not realize a contradiction on a point"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		ltl_alg_scope alg("D");
 		auto r = op_realizable(
-			"F (o13[t]:qlt = {top}:qlt) && G (o13[t]:qlt != {top}:qlt).");
+			"F (o13[t]:qlt = {1}:qlt) && G (o13[t]:qlt != {1}:qlt).");
 		REQUIRE(r.has_value());
 		CHECK_FALSE(r.value());
 	}
@@ -382,22 +423,32 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D gates") {
 
 TEST_SUITE("LTL(ABA) open points: Spot processes") {
 
-	TEST_CASE("constant-output fast path honours the LTL timeout"
+	// The ltlfilt call gets what is left of the time limit of the command,
+	// and the command ends when it is reached.
+	TEST_CASE("constant-output fast path honours the time limit"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		tref fm = spec_main("F (o15[t]:qlt > {0}:qlt).");
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
 		REQUIRE(!atoms.empty());
-		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 5\n"}});
-		api<node_t>::set_ltl_timeout_sec(1);
+		// One ltlfilt call decides every candidate output. The stub waits
+		// a minute, so the bound tells a call stopped at the 1 s time limit
+		// from one that runs to its end, on a loaded runner too.
+		path_stubs stubs({{"ltlfilt", "#!/bin/sh\nexec sleep 60\n"}});
+		api<node_t>::set_time_limit(1);
 		auto t0 = std::chrono::steady_clock::now();
-		(void) constant_output_realizable<node_t>(fm, atoms);
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			try { (void) constant_output_realizable<node_t>(fm, atoms); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
 		const double elapsed = seconds_since(t0);
-		api<node_t>::set_ltl_timeout_sec(-1);
-		// three candidate outputs in one ltlfilt call: 5 s unbounded
+		api<node_t>::set_time_limit(0);
 		INFO("elapsed " << elapsed << " s");
-		CHECK(elapsed < 10.0);
+		CHECK(reached == limit_kind::time);
+		CHECK(elapsed < 4.0);
 	}
 
 	TEST_CASE("tautology check takes a formula beyond the argument limit"
@@ -418,7 +469,10 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 			[](int) { return true; });
 		const double elapsed = seconds_since(t0);
 		INFO("elapsed " << elapsed << " s");
+		INFO(report_text(r.report()));
 		CHECK_FALSE(r.has_value());
+		// the SIGKILL that follows the ignored SIGTERM is the watchdog's
+		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
 		CHECK(elapsed < 8.0);
 	}
 
@@ -430,6 +484,118 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		INFO(report_text(r.report()));
 		CHECK_FALSE(report_has_attr(r.report(),
 			tau_lang::label::timeout));
+	}
+
+	// The probe of ltlsynt runs again when spot-bin names another folder,
+	// and the time limit of the command stops one that does not answer.
+	// PATH holds no Spot.
+	TEST_CASE("the ltlsynt probe follows spot-bin")
+	{
+		{
+			path_stubs found({{"ltlsynt",
+				"#!/bin/sh\necho 'ltlsynt (spot) 2.16.3'\n"}});
+			path_scope no_spot("/nonexistent");
+			CHECK(ltlsynt_available());
+		}
+		{
+			path_stubs none({{"autfilt", "#!/bin/sh\nexit 0\n"}});
+			path_scope no_spot("/nonexistent");
+			CHECK_FALSE(ltlsynt_available());
+		}
+		path_stubs hung({{"ltlsynt", "#!/bin/sh\nexec /bin/sleep 60\n"}});
+		path_scope no_spot("/nonexistent");
+		const auto t0 = std::chrono::steady_clock::now();
+		limit_kind reached = limit_kind::none;
+		{
+			time_limited_command one_second(1);
+			reached = one_second.run([] { return ltlsynt_available(); });
+		}
+		const double elapsed = seconds_since(t0);
+		INFO("elapsed " << elapsed << " s");
+		CHECK(reached == limit_kind::time);
+		CHECK(elapsed < 30.0);
+	}
+
+	// Under ltl-verify-strategy one synthesis request asks the constructions
+	// of ltlsynt in turn, each strategy checked by four more tools, and all
+	// of them share the timeout of the request. Here every strategy fails its
+	// check, which takes a second (ltlfilt), so two constructions at most
+	// fit in 2 s.
+	const std::map<std::string, std::string> rejected_strategy_tools{
+		{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+			"printf 'REALIZABLE\\nHOA: v1\\nStates: 1\\nStart: 0\\n"
+			"AP: 1 \"a\"\\nacc-name: all\\nAcceptance: 0 t\\n"
+			"--BODY--\\nState: 0\\n[t] 0\\n--END--\\n'\n"},
+		{"ltlfilt", "#!/bin/sh\n/bin/sleep 1\necho 'G \"a\"'\n"},
+		{"ltl2tgba", "#!/bin/sh\necho automaton\n"},
+		// the strategy meets a violation: it does not satisfy G a
+		{"autfilt", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in "
+			"--intersect=*) echo 1; exit 0;; esac; done\n"
+			"for a in \"$@\"; do f=\"$a\"; done\n/bin/cat \"$f\"\n"}};
+
+	TEST_CASE("the constructions of a checked strategy share one timeout")
+	{
+		path_stubs stubs(rejected_strategy_tools);
+		synthesis_options opts;
+		opts.check = true;
+		auto r = synthesize("G a", {}, {"a"}, 2, opts);
+		INFO(report_text(r.report()));
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_attr(r.report(), tau_lang::label::timeout));
+		// one ltlsynt call per construction, and a relaunch counted for
+		// each call after the first
+		const size_t calls = count_lines(stubs.file("log"));
+		CHECK(calls <= 2u);
+		size_t relaunches = 0;
+		for (const auto& n : r.report().nodes())
+			if (n.tag == code::info_count
+				&& r.report().str(n.key) == "ltlsynt_relaunches")
+				relaunches += static_cast<size_t>(n.value);
+		CHECK(relaunches + 1 == calls);
+	}
+
+	// Inside a command they share its time limit the same way, and the
+	// command reaches it.
+	TEST_CASE("the constructions of a checked strategy share the time limit")
+	{
+		path_stubs stubs(rejected_strategy_tools);
+		synthesis_options opts;
+		opts.check = true;
+		limit_kind reached = limit_kind::none;
+		{
+			time_limited_command two_seconds(2);
+			reached = two_seconds.run([&] {
+				return synthesize("G a", {}, {"a"}, 0, opts);
+			});
+		}
+		CHECK(reached == limit_kind::time);
+		CHECK(count_lines(stubs.file("log")) <= 2u);
+	}
+
+	// The games of Algorithm D are kept in one cache for the process: the
+	// engine runs one call at a time, from whichever thread makes it.
+	TEST_CASE("a game read on one thread is not asked again on another")
+	{
+		// the game ltlsynt prints for d_0
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+			"printf 'HOA: v1\\nStates: 4\\nStart: 0\\nAP: 1 \"d_0\"\\n"
+			"acc-name: all\\nAcceptance: 0 t\\nproperties: trans-labels "
+			"explicit-labels state-acc deterministic\\n"
+			"spot-state-player: 0 0 1 1\\ncontrollable-AP: 0\\n--BODY--\\n"
+			"State: 0\\n[t] 2\\nState: 1\\n[t] 3\\nState: 2\\n[0] 1\\n"
+			"State: 3\\n[t] 1\\n--END--\\n'\n"}});
+		auto ask = [] {
+			return alg_d::call_ltlsynt_game("G (d_0 | X d_0)", {},
+				{ "d_0" });
+		};
+		std::optional<result<alg_d::synth_game>> first, second;
+		std::thread([&] { first.emplace(ask()); }).join();
+		std::thread([&] { second.emplace(ask()); }).join();
+		REQUIRE(first.has_value());
+		REQUIRE(second.has_value());
+		CHECK(first->has_value());
+		CHECK(second->has_value());
+		CHECK(count_lines(stubs.file("log")) == 1u);
 	}
 }
 
@@ -519,8 +685,11 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		CHECK(n2 == 0);
 	}
 
+	// A rational between two named endpoints: normalization leaves the
+	// order of the endpoints undecided.
 	TEST_CASE("an undecided atom is feasible, not infeasible") {
-		tref fm = spec_main("F ((fex x (x * o19[t]:bv[4])) = 1).");
+		tref fm = spec_main("F (o19[t]:qlt > {c}:qlt"
+			" && o19[t]:qlt < {d}:qlt).");
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
 		REQUIRE(atoms.size() == 1);
@@ -546,6 +715,25 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		CHECK_FALSE(proven.value());
 		CHECK(ltl_verdict_undecided);
 		CHECK_FALSE(ltl_verdict_incomplete);
+		ltl_verdict_undecided = false;
+	}
+
+	// A functional quantifier over bitvector arithmetic is decided bit by
+	// bit: o19 = 1 makes x * o19 take every value, so the join is 1.
+	TEST_CASE("an atom with a functional quantifier over arithmetic is decided") {
+		tref fm = spec_main("F ((fex x (x * o19[t]:bv[4])) = 1).");
+		REQUIRE(fm != nullptr);
+		auto atoms = extract_data_atoms<node_t>(fm);
+		REQUIRE(atoms.size() == 1);
+		tref atom = atoms[0].first;
+		auto sat = is_non_temp_nso_satisfiable<node_t>(atom);
+		REQUIRE(sat.has_value());
+		CHECK(sat.value());
+		ltl_verdict_undecided = false;
+		auto proven = aba_existential_proven_feasible<node_t>(atom);
+		REQUIRE(proven.has_value());
+		CHECK(proven.value());
+		CHECK_FALSE(ltl_verdict_undecided);
 		ltl_verdict_undecided = false;
 	}
 }
@@ -1268,6 +1456,43 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 		data_arena<node_t> b;
 		CHECK_FALSE(build_data_arena<node_t>(b, game(1), {}));
 	}
+
+	// sd names a parity condition of two colours Rabin 1 (for F G p0): the
+	// arena is read, the rejecting colour above the accepting one
+	TEST_CASE("a game whose parity condition is named Rabin 1 builds an "
+		"arena")
+	{
+		auto g = alg_d::parse_synth_game_hoa("HOA: v1\nStates: 2\n"
+			"Start: 0\nAP: 1 \"p0\"\nacc-name: Rabin 1\n"
+			"Acceptance: 2 Fin(0) & Inf(1)\nspot-state-player: 0 1\n"
+			"controllable-AP: 0\n--BODY--\nState: 0\n[t] 1\nState: 1\n"
+			"[0] 0 {0}\n[!0] 0 {1}\n--END--\n");
+		REQUIRE(g.has_value());
+		data_arena<node_t> a;
+		REQUIRE(build_data_arena<node_t>(a, g.value(), {}));
+		int rejecting = -1, accepting = -1;
+		for (const auto& v : a.v)
+			if (v.priority > 1)
+				(v.priority % 2 ? accepting : rejecting) = v.priority;
+		CHECK(rejecting > accepting);
+		CHECK(accepting % 2 == 1);
+	}
+
+	// The pipeline reads every fixed step through a stream of its own
+	// before the game; an atom that still reads one is a gap of the
+	// pipeline, an internal error.
+	TEST_CASE("an atom at a fixed step is an internal error of the data "
+		"game")
+	{
+		auto atom = api<node_t>::get_formula("o1[0]:bv[1] = 1");
+		REQUIRE(atom.has_value());
+		const std::vector<std::pair<tref, std::string>> atoms{
+			{ atom.value(), "p0" } };
+		auto r = solve_data_game<node_t>("G(F(p0))", atoms, {}, { "p0" },
+			true);
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+	}
 }
 
 TEST_SUITE("LTL(ABA) open points: feasibility helpers") {
@@ -1389,3 +1614,23 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 }
 
 #endif // !_WIN32 && !__EMSCRIPTEN__
+
+// The time limit of the command bounds every step of a data game, not only
+// the attractor: a region check past the deadline ends the command.
+TEST_SUITE("data game deadline") {
+	TEST_CASE("past the time limit a region check ends the command") {
+		auto f = api<node_t>::get_formula("o1[t]:sbf = 0 && i1[t]:sbf = 0");
+		REQUIRE(f.has_value());
+		data_arena<node_t> arena;
+		formula_regions<node_t> regions(arena);
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = std::chrono::steady_clock::now()
+				- std::chrono::seconds(1);
+			try { (void) regions.empty(f.value()); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		CHECK(reached == limit_kind::time);
+	}
+}

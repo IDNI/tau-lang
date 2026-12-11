@@ -8,6 +8,12 @@ include(add_repl_test)
 add_repl_test(solver_cvc5_cmd "solve x : bv[16] % { 2 } = { 1 }"
 	"x := \\{ 1 \\}:bv\\[16\\]")
 
+# max-constant-size is 0 by default, which bounds nothing: set to 1, it made
+# the solver give up on the value it built and answer "no solution".
+add_repl_test(solver_cmd-max_constant_size_keeps_the_solution
+	"solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"solution: \\{[^}]*x := " FAIL_REGEX "no solution|constant size budget|rror")
+
 # ---------------------------------------------------------------------------
 
 # hsb -- tests/integration/solver/test_integration-solver-hsb.cpp
@@ -92,89 +98,99 @@ add_repl_test(solver_cmd-qint-solve-unsatisfiable
 
 # qlt -- src/boolean_algebras/qlt/tests/test_integration-solver-qlt.cpp
 #
-# A qlt variable is a point and a qlt constant a set of points, so every value
-# solve gives a qlt variable is one rational.
-
-# A disequation from an end of the order holds for every point, so it folds to
-# T and leaves no variable: an empty solution, every value is one.
-add_repl_test(solver_cmd-qlt-folded_disequation_constrains_nothing
-	"solve x:qlt != 0." "solution: \\{" FAIL_REGEX ":=")
+# A qlt variable and a qlt constant are points, so every value solve gives a
+# qlt variable is one rational.
+# A model with two variables is matched whole: each assignment, and no other.
+# (Controls since round 4 of the qlt branch: 54291fffe gives these models
+# too; the patterns were widened from one assignment to the whole model.)
 add_repl_test(solver_cmd-qlt-find_solution-one_var
-	"solve {(0, 1)}:qlt x = 0." "x := \\{ 0 \\}:qlt")
+	"solve x:qlt <= {0}:qlt || x >= {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-find_solution-two_vars
-	"solve {(0, 1)}:qlt x | {[1, 2)}:qlt y = 0." "solution: \\{")
-add_repl_test(solver_cmd-qlt-find_solution-complement
-	"solve {(0, 1)}:qlt x | {(0, 1)}:qlt' y = 0." "y := \\{ 1/2 \\}:qlt")
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && (y:qlt < {1}:qlt || y >= {2}:qlt)." "solution: \\{[\r\n]+[ \t]*x := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]+\\}")
+add_repl_test(solver_cmd-qlt-find_solution-inside_and_outside
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && {0}:qlt < y:qlt && y < {1}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 2 \\}:qlt[\r\n]+[ \t]*y := \\{ 1/2 \\}:qlt[\r\n]+\\}")
 
 # x would lie in (0, 1) and outside it.
 add_repl_test(solver_cmd-qlt-ineq_system-complement
-	"solve {(0, 1)}:qlt x != 0 && {(0, 1)}:qlt' x != 0." "no solution" NO_FAIL_REGEX)
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && (x <= {0}:qlt || x >= {1}:qlt)." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-ineq_system-two_vars
-	"solve {(0, 1)}:qlt x != 0 && {[1, 2)}:qlt y != 0." "solution: \\{")
-# No point is the empty set or the whole order, so any point will do.
-add_repl_test(solver_cmd-qlt-ineq_system-generic_complement
-	"solve x : qlt != 0 && (x : qlt)' != 0." "x := \\{ 0 \\}:qlt")
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && {1}:qlt <= y:qlt && y < {2}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 1/2 \\}:qlt[\r\n]+[ \t]*y := \\{ 3/2 \\}:qlt[\r\n]+\\}")
 
 add_repl_test(solver_cmd-qlt-solve_system-basic
-	"solve {(0, 1)}:qlt x = 0 && {(0, 1)}:qlt' x != 0." "solution: \\{")
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && !({0}:qlt < x && x < {1}:qlt)." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve_system-shared_coeff
-	"solve {(0, 1)}:qlt x | {(0, 1)}:qlt y = 0 && {[1, 2)}:qlt y != 0." "solution: \\{")
-# x & y' = 0 says x = y for points, so the symmetric difference is 0.
+	"solve (x:qlt <= {0}:qlt || x >= {1}:qlt) && (y:qlt <= {0}:qlt || y >= {1}:qlt) && {1}:qlt <= y && y < {2}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ 3 \\}:qlt[\r\n]+[ \t]*y := \\{ 3/2 \\}:qlt[\r\n]+\\}")
 add_repl_test(solver_cmd-qlt-solve_system-relational
-	"solve x : qlt & (y : qlt)' = 0 && (x : qlt & (y : qlt)' | (x : qlt)' & y : qlt != 0)." "no solution" NO_FAIL_REGEX)
-# A variable equals a constant only when the constant is one point.
-add_repl_test(solver_cmd-qlt-solve-equals_interval
-	"solve x:qlt = {[0, 1]}:qlt." "no solution" NO_FAIL_REGEX)
-# A compound side of an order atom is the set it denotes: x & {3} is empty
-# for every x above 5, and an empty side is below every point.
-add_repl_test(solver_cmd-qlt-solve-compound_side
-	"solve (x:qlt & {3}:qlt) < {1}:qlt && x > {5}:qlt." "x := \\{ 6 \\}:qlt")
-# A system the point solver cannot decide is UNKNOWN, not unsatisfiable.
+	"solve x:qlt = y:qlt && x != y." "no solution" NO_FAIL_REGEX)
+add_repl_test(solver_cmd-qlt-solve-two_points
+	"solve x:qlt = {0}:qlt && x = {1}:qlt." "no solution" NO_FAIL_REGEX)
+# A function symbol without a definition: no model can be given, and solve
+# says so as sat does for the same formula.
+add_repl_test(solver_cmd-qlt-solve-undefined_function
+	"solve x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
+add_repl_test(solver_cmd-qlt-solve-undefined_function_alone
+	"solve x:qlt < g(y:qlt) && g(y:qlt) < {0}:qlt."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
+add_repl_test(solver_cmd-qlt-sat-undefined_function
+	"sat x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]")
+# A system the point solver cannot decide is UNKNOWN, not unsatisfiable, and
+# says why: it does not solve for named points yet.
 add_repl_test(solver_cmd-qlt-solve-undecided_named
-	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: the qlt point solver could not decide" NO_FAIL_REGEX)
-# No rational of 64-bit numerator and denominator lies above the greatest one:
-# the system is UNKNOWN, not unsatisfiable.
-add_repl_test(solver_cmd-qlt-solve-past_greatest_rational
-	"solve x:qlt > {9223372036854775807}:qlt." "UNKNOWN: the qlt point solver could not decide the system: a value lies past the rationals" NO_FAIL_REGEX)
-# x >= c puts x at or above every point of c.
-add_repl_test(solver_cmd-qlt-solve-gteq_interval
-	"solve x:qlt >= {[0,1]}:qlt && x < {2}:qlt." "x := \\{ 1 \\}:qlt")
-add_repl_test(solver_cmd-qlt-solve-gt_halfopen
-	"solve x:qlt > {[0,1)}:qlt && x <= {1}:qlt." "x := \\{ 1 \\}:qlt")
-add_repl_test(solver_cmd-qlt-solve-lt_interval
-	"solve x:qlt < {(0,1)}:qlt && x > {-1}:qlt." "x := \\{ 0 \\}:qlt")
-# A spent cell budget leaves the system undecided, not unsatisfiable.
-add_repl_test(solver_cmd-qlt-solve-budget_spent
-	"solve {3}:qlt & x:qlt != 0 && {5}:qlt & x != 0." "UNKNOWN: the qlt point solver could not decide the system: the cell budget is spent"
-	FLAGS --qlt-cells-budget 1 NO_FAIL_REGEX)
-add_repl_test(solver_cmd-qlt-solve-budget_enough
-	"solve {3}:qlt & x:qlt != 0 && {5}:qlt & x != 0." "no solution" NO_FAIL_REGEX)
-# The model prefers the smaller magnitude, also against a numerator of
-# -9223372036854775808, whose magnitude does not fit a long long.
-add_repl_test(solver_cmd-qlt-solve-simplest_past_least_numerator
-	"solve (x:qlt & {[-9223372036854775808/3,-9223372036854775808/3] | [1/3,1/3]}:qlt) != 0."
-	"x := \\{ 1/3 \\}:qlt")
+	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: solve does not solve for named points yet[.] A named point is a rational whose value is not known" NO_TRACE FAIL_REGEX "solution: |:=|Assertion|Segmentation")
+# Rationals have no size limit: the point past the greatest long long is a
+# value like any other. Each witness is the solver's pick (the first integer
+# past a lower bound, else the simplest rational of a gap), a function of the
+# input alone; the cases past long long in test_integration-solver-qlt accept
+# any point.
+add_repl_test(solver_cmd-qlt-solve-past_greatest_long_long
+	"solve x:qlt > {9223372036854775807}:qlt." "x := \\{ 9223372036854775808 \\}:qlt[\r\n]")
+add_repl_test(solver_cmd-qlt-solve-thirty_fractional_digits
+	"solve x:qlt = {0.000000000000000000000000000001}:qlt."
+	"x := \\{ 1/1000000000000000000000000000000 \\}:qlt[\r\n]")
+add_repl_test(solver_cmd-qlt-solve-between_close_reciprocals
+	"solve x:qlt > {1/4000000009}:qlt && x < {1/4000000007}:qlt."
+	"x := \\{ 1/4000000008 \\}:qlt[\r\n]")
+# 1/2 is excluded: the simplest rational of the gap is in use, so the
+# simplest of a part beside it is taken.
+add_repl_test(solver_cmd-qlt-excluded_value_takes_a_part_beside_it
+	"solve x:qlt > {4611686018427387903/9223372036854775807}:qlt && x < {1}:qlt && x != {1/2}:qlt."
+	"x := \\{ [0-9]+/[0-9]+ \\}:qlt" FAIL_REGEX "UNKNOWN|no solution|rror|x := \\{ 1/2 \\}")
+add_repl_test(solver_cmd-qlt-solve-gteq_point
+	"solve x:qlt >= {1}:qlt && x < {2}:qlt." "x := \\{ (1|3/2) \\}:qlt[\r\n]")
+add_repl_test(solver_cmd-qlt-solve-gteq_and_lteq
+	"solve x:qlt >= {1}:qlt && x <= {1}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
+add_repl_test(solver_cmd-qlt-solve-lteq_point
+	"solve x:qlt <= {0}:qlt && x > {-1}:qlt." "x := \\{ (0|-1/2) \\}:qlt[\r\n]")
+add_repl_test(solver_cmd-qlt-solve-two_choices_each
+	"solve (x:qlt = {3}:qlt || x = {4}:qlt) && (x = {5}:qlt || x = {6}:qlt)." "no solution" NO_FAIL_REGEX)
+# A numerator of -9223372036854775808, whose magnitude does not fit a long
+# long, is a value like any other.
+add_repl_test(solver_cmd-qlt-solve-past_least_numerator
+	"solve x:qlt = {-9223372036854775808/3}:qlt || x = {1/3}:qlt."
+	"x := \\{ (1/3|-9223372036854775808/3) \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-equals_point
 	"solve x:qlt = {1/2}:qlt." "x := \\{ 1/2 \\}:qlt")
 add_repl_test(solver_cmd-qlt-solve-membership_and_order
-	"solve x:qlt < y:qlt && {[0, 1]}:qlt & y != 0 && x != {0}:qlt." "x := \\{ -1 \\}:qlt")
+	"solve x:qlt < y:qlt && {0}:qlt <= y && y <= {1}:qlt && x != {0}:qlt." "solution: \\{[\r\n]+[ \t]*x := \\{ -1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1/2 \\}:qlt[\r\n]+\\}")
 
 add_repl_test(solver_cmd-qlt-solve-neq0
-	"solve x : qlt != 0." "solution: \\{")
-# The typed 0 and 1 are the ends of the qlt order, not points, so `x != 0`
-# and `x != 1` constrain nothing and every mode solves them.
+	"solve x : qlt != {0}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
+# Q has no least or greatest point: no extreme, though solutions exist.
 add_repl_test(solver_cmd-qlt-solve-neq0-min
-	"solve --min (x : qlt != 0)." "solution: \\{")
+	"solve --min (x : qlt != {0}:qlt)." "Solutions exist, but no minimum solution was found"
+	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0-max
-	"solve --max (x : qlt != 0)." "solution: \\{")
+	"solve --max (x : qlt != {0}:qlt)." "Solutions exist, but no maximum solution was found"
+	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0_neq1
-	"solve x : qlt != 0 && x : qlt != 1." "solution: \\{")
-add_repl_test(solver_cmd-qlt-solve-neq0_neq1-min
-	"solve --min (x : qlt != 0 && x : qlt != 1)." "solution: \\{")
-add_repl_test(solver_cmd-qlt-solve-neq0_neq1-max
-	"solve --max (x : qlt != 0 && x : qlt != 1)." "solution: \\{")
+	"solve x : qlt != {0}:qlt && x : qlt != {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
 add_repl_test(solver_cmd-qlt-solve-unsatisfiable
-	"solve x : qlt = 0 && x : qlt != 0." "no solution" NO_FAIL_REGEX)
+	"solve x : qlt = {0}:qlt && x : qlt != {0}:qlt." "no solution" NO_FAIL_REGEX)
 
 # Regression: <= normalizes to a negated ordering atom (bf_nlteq); the omcat
 # gate must still route it to qlt's own solver instead of falling through to
@@ -201,19 +217,19 @@ add_repl_test(solver_cmd-qlt-solve-inconsistent_cycle
 # mixed -- tests/integration/solver/test_integration-solver-mixed.cpp
 
 add_repl_test(solver_cmd-mixed-qint_qlt
-	"solve {[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0." "solution: \\{") # mixed.cpp:32-35
+	"solve {[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt." "solution: \\{") # mixed.cpp:32-35
 add_repl_test(solver_cmd-mixed-hsb_qint
 	"solve {x[0] < 0}:hsb a != 0 && {[0, 1)}:qint b != 0." "solution: \\{") # mixed.cpp:37-40
 add_repl_test(solver_cmd-mixed-qlt_hsb
-	"solve {(0, 1)}:qlt x != 0 && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:42-45
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:42-45
 add_repl_test(solver_cmd-mixed-three_way
-	"solve {[0, 1)}:qint x != 0 && {(0, 1)}:qlt y != 0 && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:47-50
+	"solve {[0, 1)}:qint x != 0 && {0}:qlt < y:qlt && y < {1}:qlt && {x[0] < 0}:hsb a != 0." "solution: \\{") # mixed.cpp:47-50
 add_repl_test(solver_cmd-mixed-unsatisfiable
-	"solve {[0, 1)}:qint x = 0 && {(0, 1)}:qlt y != 0 && {[0, 1)}:qint x != 0." "no solution" NO_FAIL_REGEX) # mixed.cpp:52-55
+	"solve {[0, 1)}:qint x = 0 && {0}:qlt < y:qlt && y < {1}:qlt && {[0, 1)}:qint x != 0." "no solution" NO_FAIL_REGEX) # mixed.cpp:52-55
 
 # NOT migrated: mixed.cpp asserts semantics, so it cannot see a type LABEL.
 add_repl_test(solver_cmd-mixed-per_binding_type
-	"solve {(0, 1)}:qlt x != 0 && {x[0] < 0}:hsb a != 0." "a := \\{ top \\}:hsb[^0-9A-Za-z]")
+	"solve {0}:qlt < x:qlt && x < {1}:qlt && {x[0] < 0}:hsb a != 0." "a := \\{ top \\}:hsb[^0-9A-Za-z]")
 
 # sbf -- tests/integration/solver/test_integration-solver-sbf.cpp
 
@@ -238,6 +254,12 @@ add_repl_test(lgrs_cmd-sbf-or
 	"lgrs x | y = 0." "solution: \\{") # sbf.cpp:77-80
 add_repl_test(lgrs_cmd-sbf-and
 	"lgrs x & y = 0." "solution: \\{") # sbf.cpp:82-85
+# a valid equation is solved by every assignment, and an unsatisfiable one
+# has no zero: neither is a malformed command
+add_repl_test(lgrs_cmd-valid_equation_is_the_identity
+	"lgrs x:sbf = x" "solution: \\{" FAIL_REGEX "Invalid argument")
+add_repl_test(lgrs_cmd-equation_with_no_zero_has_no_solution
+	"lgrs {a}:sbf = 0" "No solution" NO_FAIL_REGEX)
 
 # solve_minterm_system (:88-120) -- conjoined with && into one solve call
 add_repl_test(solver_cmd-sbf-minterm_system-disjoint_coeff
@@ -375,6 +397,14 @@ add_repl_test(solver_cmd-bv_through_def_rev
 	"g(y:bv[16]) := y:bv[16]. solve g({ 2 }:bv[16]) = y:bv[16]"
 	"y := \\{ 2 \\}:bv\\[16\\]")
 
+# A functional quantifier over bitvector arithmetic is decided bit by bit:
+# the join of x * o1 over x is 0 exactly when o1 is 0. It used to have no
+# solution.
+add_repl_test(solver_cmd-fex_over_arithmetic
+	"solve (fex x (x * o1:bv[4])) = 0"
+	"o1 := (\\{ 0 \\}|0[^0-9])"
+	FAIL_REGEX "no solution|UNKNOWN|Error" REQUIRES bv)
+
 # solve takes a formula: a term argument is rejected instead of the whole line
 # being stored as a term (`solve x` used to print `%1: solvex`)
 add_repl_test(solver_cmd-term_rejected "solve x" "Invalid formula" NO_FAIL_REGEX)
@@ -421,6 +451,31 @@ add_repl_test(solver_cmd-type_option-agrees "solve --sbf (x:sbf != 0)" ":sbf"
 add_repl_test(solver_cmd-type_option-conflict "solve --sbf (x:bv[8] != 0)"
 	"solve names a type the formula contradicts" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
 
+# --min and --max answer an extreme of the whole formula: a path whose
+# solutions have no extreme, or another extreme of a path, is not lost.
+add_repl_test(solver_cmd-max_of_a_union_without_maximum
+	"solve --max (x:sbf = 0 || x != 1)" "no maximum solution was found"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-min_of_a_union_without_minimum
+	"solve --min (x:sbf = 1 || x != 0)" "no minimum solution was found"
+	NO_FAIL_REGEX)
+add_repl_test(solver_cmd-max_moves_past_a_path_extreme
+	"solve --max ((x:sbf = 0 && y:sbf = {a}:sbf) || (x & y = 0 && x | y = 1))"
+	"solution: \\{" FAIL_REGEX "x := \\{ 0 \\}:sbf[^\r\n]*y := \\{ a \\}|y := \\{ a \\}:sbf[^\r\n]*x := \\{ 0 \\}|Error")
+# a bitvector compares by number on every path, whatever the disjunct order
+add_repl_test(solver_cmd-bv_max_over_paths_with_another_type
+	"solve --max ((x:bv[4] = {1}:bv[4] && y:sbf = 0) || (x = {2}:bv[4] && y = 0))"
+	"x := \\{ 2 \\}:bv\\[4\\]")
+add_repl_test(solver_cmd-bv_max_over_paths_with_another_type_swapped
+	"solve --max ((x:bv[4] = {2}:bv[4] && y:sbf = 0) || (x = {1}:bv[4] && y = 0))"
+	"x := \\{ 2 \\}:bv\\[4\\]")
+add_repl_test(solver_cmd-bv_min_over_paths_with_another_type
+	"solve --min ((x:bv[4] = {2}:bv[4] && y:sbf = 0) || (x = {1}:bv[4] && y = 0))"
+	"x := \\{ 1 \\}:bv\\[4\\]")
+add_repl_test(solver_cmd-bv_max_beyond_a_bounded_path
+	"solve --max ((x:bv[4] <= {5}:bv[4] && y:sbf = 0) || (x = {8}:bv[4] && y = 0))"
+	"x := \\{ 8 \\}:bv\\[4\\]")
+
 # --min and --max on bitvector atoms give the numeric extreme, on every route
 # to the bv solver.
 add_repl_test(solver_cmd-bv_min_disequation "solve --min (x:bv[3] != 0)"
@@ -455,3 +510,182 @@ add_repl_test(solver_cmd-no_maximum "solve --max (x:sbf != 1 && {a}:sbf <= x)"
 	"Solutions exist, but no maximum solution was found" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-sbf_min_unsat "solve --min (x:sbf = {a}:sbf && x = {a}:sbf')"
 	"no solution" NO_FAIL_REGEX)
+
+# A value of type tau strictly between 0 and 1 is a set of programs that
+# tests a stream of its own, never an uninterpreted constant: a constant is
+# one value of the signature, so a test of it holds of every program or of
+# none, and the value would be 0 or 1.
+add_repl_test(solver_cmd-tau_value_between_0_and_1_tests_a_stream
+	"solve x:tau != 0 && x != 1" "x := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
+add_repl_test(solver_cmd-tau_constant_between_0_and_1_tests_a_stream
+	"solve <:c>:tau != 0 && <:c> != 1" "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split|rror")
+add_repl_test(solver_cmd-tau_value_between_0_and_1_captures_no_name
+	"solve <:split2>:tau != 0 && <:split2> != 1" "<:split2>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ [^<]*\\}:tau" FAIL_REGEX "<:split2> = 0|rror")
+# The nine cases below that pin the witness `F o__split1[t]:tau != 0` (from
+# after_a_declared_stream to round_trip) test determinism across sessions and
+# commands, which needs one fixed value. The value is fixed by rule:
+# `x != 0 && x != 1` asks for a part of 1, the solver splits 1 with the
+# splitter of one, tau_bad_splitter of T, which conjoins
+# `o__split<n>[t]:tau = 0` (an always clause) for the least n such that the
+# formula does not read o__split<n>; T reads no stream, so n = 1, and x is the
+# complement of that split. These cases change when the splitter's
+# construction or that naming rule changes, not otherwise.
+#
+# The stream the value tests is of the engine's o__split family, whatever the
+# session declared: after `o1:sbf := out console.` the value tests o__split1,
+# not the declared o1 read as a tau stream (as e5315aa5a printed).
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_a_declared_stream
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
+	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nq\\n"
+	FAIL_REGEX "o1\\[t\\]:tau|<:split|rror")
+# Determinism: the witness is a function of the formula and the declared
+# streams, the same in a fresh session and after other lines.
+add_repl_test(solver_cmd-tau_value_between_0_and_1_fresh_session
+	"solve x:tau != 0 && x != 1" "x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau")
+# The same solve twice in one session gives the same witness: a split was
+# a fresh constant from a process-wide counter (<:split2>, then <:split4>).
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_same_twice
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau[^~]*x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
+	STDIN "solve x != 0 && x != 1\\nsolve x != 0 && x != 1\\nq\\n"
+	FAIL_REGEX "<:split|rror|Assert|Abort")
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_other_lines
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
+	STDIN "sat x = 0\\nsolve <:c>:tau != 0 && <:c> != 1\\nsat {G o3[t]:tau = 0}:tau != 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
+	FAIL_REGEX "<:split|rror")
+# Determinism (audit rank 10): the values a run builds between 0 and 1 are
+# the same after zero, one and twenty earlier commands, at all five steps.
+add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_no_primer
+	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
+	STDIN "run 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
+add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_one_primer
+	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
+	STDIN "solve T.\\nrun 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
+add_multiline_repl_test(run_cmd-tau_values_between_0_and_1_twenty_primers
+	"o1\\[0\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[1\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[2\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[3\\] := F o__split1\\[t\\]:tau != 0[\r\n]+.*o1\\[4\\] := F o__split1\\[t\\]:tau != 0[\r\n]"
+	STDIN "solve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nsolve T.\\nsolve x:tau != 0 && x != 1.\\nrun 5 steps G (o1[t]:tau != 0 && o1[t]:tau != 1)\\nq\\n" FAIL_REGEX "<:split|rror")
+
+
+# Determinism: a stream the session registered implicitly (`sat G o1[t]...`)
+# does not change the name either.
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_after_an_implicit_stream
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau"
+	STDIN "sat G o1[t]:sbf = 0\\nsolve x:tau != 0 && x != 1\\nq\\n"
+	FAIL_REGEX "<:split|rror|Assert|Abort")
+# Round trip: the printed witness, entered again, is a tau value strictly
+# between 0 and 1 in the same session.
+add_multiline_repl_test(solver_cmd-tau_value_between_0_and_1_round_trip
+	"x := \\{ F o__split1\\[t\\]:tau != 0 \\}:tau.*%[0-9]+: T[\r\n]"
+	STDIN "o1:sbf := out console.\\nsolve x:tau != 0 && x != 1\\nsat {F o__split1[t]:tau != 0}:tau != 0 && {F o__split1[t]:tau != 0}:tau != 1\\nq\\n"
+	FAIL_REGEX "%[0-9]+: F|rror|Assert|Abort|Incompatible")
+
+# Over finite traces the clause of C = {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau
+# ends at step 0, before its always part starts at step 1. Its bad split
+# S = F(o__split1[t]:tau = 0 && [t = 0]) && C is a solution of both commands
+# below (the control after them checks S with the stream renamed). The solver
+# builds the rest of C as the conjunction C & ~S, whose always parts share the
+# start of the always part of C (step 1, implicit clause starts), so that
+# conjunction is C again and the value fails its own check. A solution exists,
+# so the answer is an internal error, a defect of the solver, never no
+# solution and never UNKNOWN: 0fc5ba3f2 printed no solution.
+# Once clause starts are no longer implicit, C & ~S keeps its meaning, and
+# these cases should then expect a solution.
+# The expected answer is an error report, which prints red, so the fail
+# pattern replaces the default one.
+# Each of these decides a tau value over finite traces through the synthesis
+# backend, so a build without ltlsynt (wasm) skips them.
+add_repl_test(solver_cmd-tau_value_below_a_clause_ending_at_step_0_is_not_unsat
+	"set ltl-semantics finite. solve x:tau != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
+	"The value the solver built for a variable failed its own check"
+	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
+	"set ltl-semantics finite. solve x:tau != 0 && x & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && x != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
+	"The value the solver built for a variable failed its own check"
+	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
+# Control (passes before and after the fix): S, its stream renamed os1, is
+# nonzero, below C and not C, so both commands above have a solution.
+add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control
+	"set ltl-semantics finite. sat {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau != 0 && {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && {F(os1[t]:tau = 0 && [t = 0]) && G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
+	"%[0-9]+: T[\r\n]" FAIL_REGEX "%[0-9]+: F|UNKNOWN|rror|Assert|Abort"
+	REQUIRES ltlsynt)
+
+# Over finite traces two values split inside a clause with a lookback (the
+# clause itself, and one that ends at step 0) lose the split's test of step
+# 0 when they are conjoined (implicit clause starts): 8a8cfbe88 printed x
+# and y with x & y not 0, which `sat` rejects on the same binary (devel gave
+# UNKNOWN for the second). The solution is checked against the formula
+# before it is given, so the answer is an internal error, a defect of the
+# solver, and not UNKNOWN; so is a value below another below such a clause.
+set(_sp_fail "UNKNOWN|x := |y := |no solution[\r\n]|Assert|Abort|Segmentation")
+foreach(_case "lookback@{G o1[t-1]:sbf = 1}:tau" "ending_at_step_0@{G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau")
+	string(REPLACE "@" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _clause)
+	add_repl_test(solver_cmd-tau_values_split_inside_a_clause_${_name}_are_checked
+		"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = ${_clause}"
+		"The solution the solver built does not satisfy the formula"
+		FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
+endforeach()
+add_repl_test(solver_cmd-tau_value_below_a_value_below_a_lookback_clause_is_checked
+	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x < {G o1[t-1]:sbf = 1}:tau && y < x"
+	"The solution the solver built does not satisfy the formula"
+	FAIL_REGEX "${_sp_fail}" REQUIRES ltlsynt)
+# CONTROL: over infinite traces the split keeps its meaning (an always
+# guard), and the same command has a solution, which passes the check.
+add_repl_test(solver_cmd-control_tau_values_split_inside_a_lookback_clause_infinite
+	"solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau"
+	"(x := [^\r\n]+[\r\n]+[^\r\n]*y := |y := [^\r\n]+[\r\n]+[^\r\n]*x := )"
+	FAIL_REGEX "UNKNOWN|no solution|rror|Assert|Abort")
+
+# The split stream is the least o__split<n> the formula does not read: a value
+# below a constant that reads o__split1 (of type sbf) tests o__split2. Devel
+# printed a fresh constant <:splitN> instead.
+add_repl_test(solver_cmd-tau_value_below_a_constant_reading_o__split1_tests_o__split2
+	"solve x:tau != 0 && x < {G o__split1[t]:sbf = 0}:tau"
+	"x := \\{ [^\r\n]*o__split2\\[t\\]:tau[^\r\n]*\\}:tau[\r\n]"
+	FAIL_REGEX "o__split1\\[t\\]:tau|o__split3|<:split|rror|Assert|Abort")
+
+# A function or predicate symbol that no definition applies to has no
+# meaning, so solve can give neither a model nor "no solution". It gives the
+# error sat gives for the same formula, in every type. (devel: bv answered
+# "no solution", the Boolean algebras a model holding f(1), qlt UNKNOWN.)
+add_repl_test(solver_cmd-undefined_symbol-bv
+	"solve x:bv[8] < f(y:bv[8])."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-sbf
+	"solve x:sbf = f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-sbf_neq
+	"solve x:sbf != f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-qint
+	"solve x:qint = f(y:qint)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-tau
+	"solve x:tau = f(y:tau)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-qlt
+	"solve x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-predicate
+	"solve p(x:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-lgrs
+	"lgrs x:sbf = f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+# Controls: with a definition the symbol is read through it. y = 1 forces
+# x = y' = 0; y = 3 forces x = 3 + 1 = 4. Each command of a line is typed
+# on its own, so a definition names the type its body does not.
+add_repl_test(solver_cmd-defined_symbol-sbf
+	"f(y:sbf) := y'. solve x:sbf = f(y:sbf) && y = 1."
+	"x := \\{ 0 \\}:sbf")
+add_repl_test(solver_cmd-defined_symbol-bv
+	"f(y) := y + {1}:bv[8]. solve x:bv[8] = f(y:bv[8]) && y = {3}:bv[8]."
+	"x := \\{ 4 \\}:bv\\[8\\]")

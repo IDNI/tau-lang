@@ -42,14 +42,27 @@ result<std::string> parse_apply_print(const std::string& expr, P&& parse,
 // get_* function, delegates to the tref overload, and serializes
 // the result back to a string (or returns a structured error on failure).
 
+// A parse that fails answers false; a call the budgets refused carries
+// their runtime_error and answers nothing.
 template <NodeType node>
-bool api<node>::is_term(const std::string& term) {
-	return get_term(term).has_value();
+static result<bool> parses_as(result<tref>&& parsed) {
+	result<bool> r;
+	if (parsed.has_value()) return r.with_value(true);
+	if (report_has_code(parsed.report(), code::runtime_error)) {
+		r.merge(std::move(parsed));
+		return r;
+	}
+	return r.with_value(false);
 }
 
 template <NodeType node>
-bool api<node>::is_formula(const std::string& formula) {
-	return get_formula(formula).has_value();
+result<bool> api<node>::is_term(const std::string& term) {
+	return parses_as<node>(get_term(term));
+}
+
+template <NodeType node>
+result<bool> api<node>::is_formula(const std::string& formula) {
+	return parses_as<node>(get_formula(formula));
 }
 
 // Using definitions
@@ -137,11 +150,18 @@ result<std::string> api<node>::apply_defs(
 		result<std::string> r;
 		subtree_set<node> tdefs;
 		trefs heads;
+		// The definitions given apply here, not the registered ones, so
+		// these are read without the registered heads, and the
+		// expression with the given heads alone: a registered definition
+		// of the same name, of other types, refuses neither.
+		const std::vector<htref> no_heads;
+		std::vector<htref> given_heads;
 		// A definition that fails to parse fails the call: the tref-level
 		// apply_defs skips a null definition, which would hide it. The
 		// definitions apply to this call only; they are not registered in
 		// the global definition store.
 		for (const std::string& def : defs) {
+			definition_heads_scope<node> scope(&no_heads);
 			auto d = r.merge_take(tau::get(def,
 				get_options<node>(tau::rec_relation, true)));
 			if (!d) {
@@ -152,8 +172,13 @@ result<std::string> api<node>::apply_defs(
 				"Failed to parse definition");
 			tdefs.insert(*d);
 			heads.push_back(tau::get(*d).first());
+			given_heads.push_back(tau::geth(heads.back()));
 		}
-		TAU_TRY(tref parsed, read_for_defs<node>(expr, heads));
+		tref parsed = nullptr;
+		{
+			definition_heads_scope<node> scope(&given_heads);
+			TAU_TRY(parsed, read_for_defs<node>(expr, heads));
+		}
 		TAU_TRY(tref a, apply_defs(tdefs, parsed));
 		return r.with_assert_check_value(applied_to_str<node>(a));
 	});
@@ -176,6 +201,29 @@ result<std::string> api<node>::apply_all_defs(const std::string& expr) {
 // Substitution
 // ------------------------------------------------------------
 
+// An argument of a substitution as written: typed as far as its text says,
+// and nothing in it folded. get_formula_or_term simplifies, and the hooks
+// fold an untyped `x & x` as a Boolean meet before the substitution can make
+// it a meet of qlt points; the result is typed as a whole and folded by the
+// tree overloads (type_then_fold), as the REPL's input is.
+template <NodeType node>
+result<tref> substitution_argument(const std::string& text) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto as_written = get_options<node>(tau::fm_or_term, true);
+	as_written.reget_with_hooks = false;
+	TAU_TRY(tref e, tau::get(text, as_written));
+	if (!e) return r.with_assert_check_error(code::parse_error,
+		"Failed to parse formula or term");
+	e = tau::trim(e);
+	if (tau::get(e).is(tau::wff))
+		e = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), e);
+	if (!e) return r.with_assert_check_error(code::internal_error,
+		"Failed to parse formula or term");
+	return r.with_assert_check_value(e);
+}
+
 template <NodeType node>
 result<std::string> api<node>::substitute(
 	const std::string& expr,
@@ -184,9 +232,9 @@ result<std::string> api<node>::substitute(
 {
 	return with_budget<node>([&] {
 		result<std::string> r;
-		TAU_TRY(tref e, get_formula_or_term(expr));
-		TAU_TRY(tref t, get_formula_or_term(that));
-		TAU_TRY(tref w, get_formula_or_term(with));
+		TAU_TRY(tref e, substitution_argument<node>(expr));
+		TAU_TRY(tref t, substitution_argument<node>(that));
+		TAU_TRY(tref w, substitution_argument<node>(with));
 		TAU_TRY(tref s, substitute(e, t, w));
 		return r.with_assert_check_value(to_str(s));
 	});
@@ -199,13 +247,13 @@ result<std::string> api<node>::substitute(
 {
 	return with_budget<node>([&] {
 		result<std::string> r;
-		TAU_TRY(tref cur, get_formula_or_term(expr));
+		TAU_TRY(tref cur, substitution_argument<node>(expr));
 		// Parse every pair, then apply them all in one simultaneous pass --
 		// matches the tref overload's semantics (see api.tmpl.h).
 		std::map<tref, tref> parsed;
 		for (auto [that, with] : that_with) {
-			TAU_TRY(tref t, get_formula_or_term(that));
-			TAU_TRY(tref w, get_formula_or_term(with));
+			TAU_TRY(tref t, substitution_argument<node>(that));
+			TAU_TRY(tref w, substitution_argument<node>(with));
 			// Two spellings of one pattern with different replacements
 			// leave no single substitution to apply.
 			if (auto [it, fresh] = parsed.emplace(t, w); !fresh
@@ -377,6 +425,12 @@ result<tref> api<node>::bit_spec(const std::string& expr) {
 	result<tref> r;
 	// a spec file: its definitions, then the main formula
 	TAU_TRY(tref spec, get_spec_as_written(expr));
+	// with its definitions, which are applied below
+	warn_implicit_always<node>(spec, r);
+	quiet_implicit_always quiet;
+	if (auto names = spec_free_variables<node>(spec); !names.empty())
+		return r.with_error(code::invalid_argument,
+			spec_free_variables_message(names));
 	TAU_TRY(auto defs, get_nso_rr(spec));
 	TAU_TRY(tref fm, nso_rr_apply<node>(defs));
 	TAU_TRY(fm, prepare_realizability(fm));
@@ -388,6 +442,8 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 	return with_budget<node>([&] {
 		result<std::string> r;
 		TAU_TRY(tref fm, bit_spec(expr));
+		// bit_spec warned about the spec as written
+		quiet_implicit_always quiet;
 		TAU_TRY(auto circuit, aiger_of<node>(fm));
 		return r.with_value(std::move(circuit));
 	});
@@ -501,8 +557,19 @@ result<std::map<std::string, std::string>> api<node>::solve(
 	solver_mode mode)
 {
 	return with_budget<node>([&] {
-		return get_formula(formula).and_then([mode](tref fm) {
-			return solve(fm, mode).transform(
+		// The variables of a point type as written: get_formula folds,
+		// and a variable that nothing constrains (`x <= x`) is gone
+		// from what it returns.
+		trefs asked;
+		if (mode != solver_mode::general) {
+			auto as_written = get_options<node>(tau::wff, true);
+			as_written.reget_with_hooks = false;
+			auto written = tau::get(formula, as_written);
+			if (written.has_value() && written.value())
+				asked = point_variables<node>(written.value());
+		}
+		return get_formula(formula).and_then([mode, &asked](tref fm) {
+			return solve(fm, mode, asked).transform(
 				[fm](const subtree_map<node, tref>& sol) {
 					return serialize_solution<node>(sol,
 						find_ba_type_or_default<node>(fm));
@@ -561,6 +628,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 			DBG(assert(r.is_well_formed());)
 			return r;
 		}
+		// the tau_spec overload adds the early-time warning
 		r = get_interpreter(spec, options);
 		DBG(assert(r.is_well_formed());)
 		return r;
@@ -650,8 +718,11 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	// Run update if update stream is present and unequal to 0. Only the
 	// report is wanted here -- step()'s own value is the outputs map, not
 	// the embedded revision's verdict -- so merge it in and drop the value.
-	if (tref update = get_update<node>(i, output.value()); update)
+	if (tref update = get_update<node>(i, output.value()); update) {
+		auto written = implicit_always_update_warnings<node>(i);
 		r.merge(i.update(update));
+		for (const auto& w : written) TAU_LOG_WARNING << w;
+	}
 	else warn_if_update_dropped<node>(i, output.value());
 
 	if (pause && !auto_continue) {
@@ -755,6 +826,10 @@ result<std::map<stream_at, std::string>> api<node>::step(
 		TAU_LOG_DEBUG << "Input values of the step at time point "
 			<< i.time_point << ": " << LOG_VAL(values);
 
+		// a limit between the step, its write and its update leaves the
+		// interpreter refusing to go on, as one inside them does; one
+		// before the step, reading the inputs, leaves it as it was
+		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
 		return finish_step(i, std::move(r), i.step(values), interactive);
 	});
 }
@@ -782,13 +857,16 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
 		}
-
+		// a limit between the step, its write and its update leaves the
+		// interpreter refusing to go on, as one inside them does
+		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
 		return finish_step(i, std::move(r), i.step(), pause);
 	});
 }
 
 template <NodeType node>
 result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
+	// each step is a command under the limits, not the whole run
 	return with_budget<node>([&] {
 		result<bool> r;
 		auto ran = r.merge_take(i.run_loop(0, quit_on_idle));
@@ -797,7 +875,20 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
 		else r = true;
 		DBG(assert(r.is_well_formed());)
 		return r;
-	});
+	}, false);
+}
+
+template <NodeType node>
+bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
+	// As written: get_formula folds `x = x` to T before plan_update looks.
+	auto written = parse_as_written(psi);
+	if (!written.has_value() || !written.value()) return false;
+	const auto names = spec_free_variables<node>(written.value());
+	if (names.empty()) return false;
+	// as plan_update rejects it: no candidate accepts the revision
+	r.warning(spec_free_variables_message(names)
+		+ " The update is not applied.");
+	return true;
 }
 
 template <NodeType node>
@@ -806,7 +897,10 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a parse error first, as the contract says; then the free
+		// variables of the revision as written
 		TAU_TRY(tref formula, get_formula(psi));
+		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
 		auto verdict = r.merge_take(i.can_extend(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);
@@ -817,7 +911,11 @@ template <NodeType node>
 result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 	return with_budget<node>([&] {
 		result<bool> r;
+		// a parse error first, as the contract says; then the free
+		// variables of the revision as written
 		TAU_TRY(tref formula, get_formula(psi));
+		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
+		warn_implicit_always<node>(formula, r);
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);

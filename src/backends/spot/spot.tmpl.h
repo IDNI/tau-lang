@@ -10,17 +10,70 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <iomanip>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <thread>
 
 #include "utility/temp_file.h"
+#include "hoa_scan.h"
 
 namespace idni::tau_lang {
+
+// ── the time of a request ────────────────────────────────────────────────
+
+// The wall-clock time of one request that starts several tools: the
+// deadline of the command (limits_deadline(), global_limits.h), and the
+// timeout of the request when its caller gives one. The tools of the
+// request share both: spawn_capture gives each tool what is left of the
+// command's time, and the watchdog of each tool is what the tools before it
+// left of the timeout. A timeout <= 0 bounds nothing; tau's own requests
+// give none.
+struct tool_budget {
+	int seconds;
+	std::chrono::steady_clock::time_point end;
+	explicit tool_budget(int timeout_sec) : seconds(timeout_sec),
+		end(std::chrono::steady_clock::now()
+			+ std::chrono::seconds(std::max(timeout_sec, 0))) {}
+	// The watchdog of the next tool: the seconds left of the timeout,
+	// rounded up, or 0 when it bounds nothing; nullopt once it is spent.
+	// Past the deadline of the command no tool starts: the command reaches
+	// its time limit, which throws limit_reached.
+	std::optional<int> left() const {
+		const auto now = std::chrono::steady_clock::now();
+		if (const auto deadline = limits_deadline();
+			deadline && now >= *deadline)
+				reach_limit(limit_kind::time);
+		if (seconds <= 0) return 0;
+		if (now >= end) return std::nullopt;
+		const auto ms = std::chrono::duration_cast<
+			std::chrono::milliseconds>(end - now).count();
+		// at least 1: a watchdog of 0 would bound nothing
+		return static_cast<int>(std::max<decltype(ms)>(1, (ms + 999) / 1000));
+	}
+};
+
+// spawn_capture with the watchdog @p budget leaves. When nothing is left
+// the tool does not start, and the error carries label::timeout as the
+// kill of a watchdog does.
+inline result<std::string> spawn_within(const tool_budget& budget,
+	const std::vector<std::string>& argv, std::function<bool(int)> exit_ok)
+{
+	const auto left = budget.left();
+	// spawn_capture refuses an empty argv itself
+	if (left || argv.empty())
+		return spawn_capture(argv, left.value_or(0), std::move(exit_ok));
+	result<std::string> r;
+	return r.with_error(code::runtime_error, "the command was not started: "
+		"the time of the request had run out",
+		{{label::name, argv[0]}, {label::timeout, budget.seconds}});
+}
 
 // ── argv / CSV helpers ───────────────────────────────────────────────────
 
@@ -43,8 +96,9 @@ inline constexpr size_t ltlsynt_max_list_chars = 131000;
 
 // Appends --ins= and --outs= to @p argv. When the two do not fit in
 // ltlsynt_max_list_chars, only the shorter goes, since ltlsynt reads every
-// other proposition of the formula as the other kind; an error when even
-// that one does not fit.
+// other proposition of the formula as the other kind; an error when that one
+// does not fit either, or is empty: with neither list ltlsynt sorts the
+// propositions by their first letter.
 inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs)
@@ -53,15 +107,16 @@ inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 	std::string i = ins.empty() ? "" : "--ins=" + csv_join(ins);
 	std::string o = outs.empty() ? "" : "--outs=" + csv_join(outs);
 	if (i.size() + o.size() > ltlsynt_max_list_chars) {
-		std::string& longer = i.size() < o.size() ? o : i;
-		longer.clear();
-		if (i.size() + o.size() > ltlsynt_max_list_chars)
+		const bool ins_shorter = i.size() < o.size();
+		const std::string& shorter = ins_shorter ? i : o;
+		if (shorter.empty() || shorter.size() > ltlsynt_max_list_chars)
 			return r.with_error(code::solver_error,
 				"too many propositions for ltlsynt ("
 				+ std::to_string(ins.size()) + " inputs, "
-				+ std::to_string(outs.size()) + " outputs): even the "
-				"shorter list is longer than a command line may be",
+				+ std::to_string(outs.size()) + " outputs): the list "
+				"ltlsynt needs is longer than a command line may be",
 				{{label::limit, ltlsynt_max_list_chars}});
+		(ins_shorter ? o : i).clear();
 	}
 	if (!i.empty()) argv.push_back(std::move(i));
 	if (!o.empty()) argv.push_back(std::move(o));
@@ -193,14 +248,76 @@ inline std::optional<std::vector<std::string>> violation_formulas(
 	return out;
 }
 
+// What the strategy checks give Spot: the graph Tau runs, and the names
+// of the outputs of @p outputs that are in it.
+struct strategy_check_graph {
+	std::string hoa;
+	std::vector<std::string> outputs;
+};
+
+// The strategy @p hoa as Tau runs it: exactly the states and edges that
+// hoa_scan::scan keeps (parse_hoa gives them to the interpreter), written
+// out as HOA with trivial acceptance and no other header item or mark.
+// Spot reads more of the HOA syntax than the scanner (comments, indented
+// edges), and reads its acceptance condition, which Tau does not: the
+// raw text could make the check judge another graph. An empty guard,
+// which the scanner reads as true, is written `t`. With @p outputs the
+// propositions are named a0, a1, ... in the order of the `AP:` item, so
+// that the projection lists depend on how many outputs the graph has,
+// not on their names or on outputs it does not have. Duplicate AP names,
+// invalid HOA, are refused.
+inline result<strategy_check_graph> graph_for_strategy_check(
+	const std::string& hoa, const std::vector<std::string>* outputs = nullptr)
+{
+	result<strategy_check_graph> r;
+	TAU_TRY(auto graph, hoa_scan::scan(hoa, "the HOA strategy"));
+	strategy_check_graph checked;
+	std::set<std::string> selected;
+	if (outputs) selected.insert(outputs->begin(), outputs->end());
+	std::ostringstream text;
+	text << "HOA: v1\nStates: " << graph.num_states << "\nStart: "
+		<< graph.start << "\nAP: " << graph.aps.size();
+	std::set<std::string_view> seen;
+	for (size_t i = 0; i < graph.aps.size(); ++i) {
+		const auto& ap = graph.aps[i];
+		if (!seen.insert(ap).second)
+			return r.with_error(code::parse_error,
+				"duplicate HOA atomic proposition", {{label::name, ap}});
+		if (outputs) {
+			const auto name = "a" + std::to_string(i);
+			text << ' ' << std::quoted(name);
+			if (selected.contains(ap)) checked.outputs.push_back(name);
+		} else text << ' ' << std::quoted(ap);
+	}
+	text << "\nAcceptance: 0 t\n--BODY--\n";
+	// parse_hoa appends the edges of every block of a state, in order
+	std::vector<std::vector<const hoa_scan::state*>> blocks(
+		graph.num_states);
+	for (const auto& state : graph.states) blocks[state.n].push_back(&state);
+	for (size_t i = 0; i < blocks.size(); ++i) {
+		text << "State: " << i << '\n';
+		for (const auto* block : blocks[i])
+			for (const auto& edge : block->edges) {
+				const std::string_view guard(edge.guard);
+				text << '[' << (guard.find_first_not_of(" \t")
+					== std::string_view::npos ? std::string_view("t")
+					: guard) << "] " << edge.dst << '\n';
+			}
+	}
+	text << "--END--\n";
+	checked.hoa = std::move(text).str();
+	return r.with_value(std::move(checked));
+}
+
+// strategy_satisfies within @p budget, which its tools share.
 inline result<bool> strategy_satisfies(const std::string& formula,
-	const std::string& hoa, int timeout_sec)
+	const std::string& hoa, const tool_budget& budget)
 {
 	result<bool> r;
 	auto zero = [](int c) { return c == 0; };
 	TAU_TRY(auto ftmp, fs::temp_file::create("tau_lang", formula + "\n"));
-	TAU_TRY(auto lbt, spawn_capture({"ltlfilt", "--lbt", "-F",
-		ftmp.path()}, timeout_sec, zero));
+	TAU_TRY(auto lbt, spawn_within(budget, {"ltlfilt", "--lbt", "-F",
+		ftmp.path()}, zero));
 	const auto checks = violation_formulas(lbt_tokens(lbt));
 	if (!checks)
 		return r.with_error(code::solver_error, "ltlfilt printed no "
@@ -210,14 +327,21 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	for (const auto& c : *checks) text += c + "\n";
 	TAU_TRY(auto ctmp, fs::temp_file::create("tau_lang", text));
 	// any automaton of the language will do, so the cheapest translation
-	TAU_TRY(auto automata, spawn_capture({"ltl2tgba", "--any", "--low",
-		"--lbt-input", "-F", ctmp.path()}, timeout_sec, zero));
+	TAU_TRY(auto automata, spawn_within(budget, {"ltl2tgba", "--any",
+		"--low", "--lbt-input", "-F", ctmp.path()}, zero));
 	TAU_TRY(auto atmp, fs::temp_file::create("tau_check", automata));
-	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", hoa));
+	// The strategy is run as its graph: the formula Tau executes follows
+	// every edge and reads no acceptance condition, so every run of the
+	// graph must satisfy the formula, and the check is made on the graph
+	// with trivial acceptance. Under a condition such as `Inf(0)` Spot
+	// would leave out the runs that the condition rejects, which an input
+	// can force.
+	TAU_TRY(auto graph, graph_for_strategy_check(hoa));
+	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph.hoa));
 	// --intersect keeps the automata that share a word with the strategy;
 	// -c counts them, and exits 1 when there are none
-	TAU_TRY(auto count, spawn_capture({"autfilt",
-		"--intersect=" + stmp.path(), "-c", atmp.path()}, timeout_sec,
+	TAU_TRY(auto count, spawn_within(budget, {"autfilt",
+		"--intersect=" + stmp.path(), "-c", atmp.path()},
 		[](int c) { return c == 0 || c == 1; }));
 	while (!count.empty() && std::isspace((unsigned char) count.back()))
 		count.pop_back();
@@ -229,27 +353,61 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	return r.with_value(count == "0");
 }
 
+inline result<bool> strategy_satisfies(const std::string& formula,
+	const std::string& hoa, int timeout_sec)
+{
+	return strategy_satisfies(formula, hoa, tool_budget(timeout_sec));
+}
+
+// `--remove-ap=` arguments that name @p names between them, each of at
+// most @p max_chars characters unless one name alone is longer.
+inline std::vector<std::string> remove_ap_arguments(
+	const std::vector<std::string>& names,
+	size_t max_chars = ltlsynt_max_list_chars)
+{
+	static const std::string option = "--remove-ap=";
+	std::vector<std::string> args;
+	for (const auto& n : names) {
+		if (args.empty() || args.back().size() + 1 + n.size() > max_chars)
+			args.push_back(option + n);
+		else args.back() += "," + n;
+	}
+	return args;
+}
+
+// strategy_answers_every_input within @p budget, which its tools share.
+// @p max_chars: the longest `--remove-ap=` argument of one autfilt call.
 inline result<bool> strategy_answers_every_input(const std::string& hoa,
-	const std::vector<std::string>& outs, int timeout_sec)
+	const std::vector<std::string>& outs, const tool_budget& budget,
+	size_t max_chars)
 {
 	result<bool> r;
 	auto zero = [](int c) { return c == 0; };
-	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", hoa));
-	// Two calls: autfilt tests --is-complete on the automaton it reads,
-	// before its transformations, so the projection is made first.
-	std::vector<std::string> argv{ "autfilt", "--remove-unreachable-states" };
-	if (!outs.empty()) {
-		std::string list;
-		for (const auto& o : outs) list += (list.empty() ? "" : ",") + o;
-		argv.push_back("--remove-ap=" + list);
-	}
-	argv.push_back(stmp.path());
-	TAU_TRY(auto projected, spawn_capture(argv, timeout_sec, zero));
+	// Two kinds of call: autfilt tests --is-complete on the automaton it
+	// reads, before its transformations, so the projection is made first.
+	// The list of outputs must fit a command line (MAX_ARG_STRLEN on
+	// Linux, the whole line on Windows), as the lists of ltlsynt must
+	// (add_proposition_lists): the outputs go under short names, and a
+	// list still too long for one call is projected away over several.
+	TAU_TRY(auto in, graph_for_strategy_check(hoa, &outs));
+	const auto lists = remove_ap_arguments(in.outputs, max_chars);
+	std::string projected = std::move(in.hoa);
+	size_t k = 0;
+	do {
+		TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy",
+			projected));
+		std::vector<std::string> argv{ "autfilt" };
+		if (k == 0) argv.push_back("--remove-unreachable-states");
+		if (k < lists.size()) argv.push_back(lists[k]);
+		argv.push_back(stmp.path());
+		TAU_TRY(auto out, spawn_within(budget, argv, zero));
+		projected = std::move(out);
+	} while (++k < lists.size());
 	TAU_TRY(auto ptmp, fs::temp_file::create("tau_strategy", projected));
 	// --is-complete keeps a complete automaton; -c counts, and exits 1
 	// when none is kept
-	TAU_TRY(auto count, spawn_capture({ "autfilt", "--is-complete", "-c",
-		ptmp.path() }, timeout_sec, [](int c) { return c == 0 || c == 1; }));
+	TAU_TRY(auto count, spawn_within(budget, { "autfilt", "--is-complete",
+		"-c", ptmp.path() }, [](int c) { return c == 0 || c == 1; }));
 	while (!count.empty() && std::isspace((unsigned char) count.back()))
 		count.pop_back();
 	if (count != "0" && count != "1")
@@ -257,6 +415,21 @@ inline result<bool> strategy_answers_every_input(const std::string& hoa,
 			"autfilt printed no count of automata",
 			{{label::value, truncate_for_message(count)}});
 	return r.with_value(count == "1");
+}
+
+inline result<bool> strategy_answers_every_input(const std::string& hoa,
+	const std::vector<std::string>& outs, int timeout_sec,
+	size_t max_chars)
+{
+	return strategy_answers_every_input(hoa, outs, tool_budget(timeout_sec),
+		max_chars);
+}
+
+inline result<bool> strategy_answers_every_input(const std::string& hoa,
+	const std::vector<std::string>& outs, int timeout_sec)
+{
+	return strategy_answers_every_input(hoa, outs, timeout_sec,
+		ltlsynt_max_list_chars);
 }
 
 // The constructions of ltlsynt (`--algo=`) in the order they are asked for
@@ -275,16 +448,24 @@ inline std::vector<std::string> strategy_constructions(
 // ── public surface ───────────────────────────────────────────────────────
 
 // One ltlsynt call of `synthesize`, on the formula in the file @p path,
-// without the check of `opts.check`. @p exited_without_verdict is set when
-// ltlsynt ran and exited with an error code, neither missing from PATH nor
-// killed by the watchdog.
+// without the check of `opts.check`, under a watchdog of @p watchdog
+// seconds (0 for none). @p watchdog is nullopt once the time of the request,
+// @p timeout_sec, is spent, and then ltlsynt does not start.
+// @p exited_without_verdict is set when ltlsynt ran and exited with an
+// error code, neither missing from PATH nor stopped by the watchdog.
 inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, int timeout_sec,
-	const synthesis_options& opts, bool& exited_without_verdict)
+	const std::vector<std::string>& outs, std::optional<int> watchdog,
+	int timeout_sec, const synthesis_options& opts,
+	bool& exited_without_verdict)
 {
 	result<synthesis_verdict> r;
 	exited_without_verdict = false;
+	if (!watchdog)
+		return r.with_error(code::solver_error, "ltlsynt was not started: "
+			"the time of the request had run out; the realizability of "
+			"this specification is UNKNOWN",
+			{{label::timeout, timeout_sec}});
 
 	std::vector<std::string> argv = {"ltlsynt", "-F", path};
 	if (!r.merge_ok(add_proposition_lists(argv, ins, outs)))
@@ -306,7 +487,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	auto exit_ok = [sat_level](int c) {
 		return c == 0 || c == 1 || (sat_level && c == 2);
 	};
-	auto spawned = spawn_capture(argv, timeout_sec, exit_ok);
+	auto spawned = spawn_capture(argv, *watchdog, exit_ok);
 	if (!spawned.has_value()) {
 		// spawn_capture decided the process-level fact (not found, killed,
 		// exited oddly) and recorded it; this adds what that means for a
@@ -321,9 +502,8 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 				"realizability is UNKNOWN");
 		if (timed_out)
 			return r.with_error(code::solver_error,
-				"ltlsynt produced no verdict, killed by the ltl-timeout "
-				"watchdog (--ltl-timeout / `set ltl-timeout` / "
-				"TAU_LTL_TIMEOUT); the realizability of this "
+				"ltlsynt produced no verdict, killed by its "
+				"watchdog; the realizability of this "
 				"specification is UNKNOWN");
 		return r.with_error(code::solver_error,
 			"ltlsynt produced no verdict; the realizability of this "
@@ -362,24 +542,28 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	// formula grows (Algorithm B with many constants).
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
 
+	// every ltlsynt call and every tool of a check share the time
+	const tool_budget budget(timeout_sec);
 	bool exited = false;
 	synthesis_options used = opts;
-	auto first = synthesize_once(tmp.path(), ins, outs, timeout_sec, opts,
-		exited);
+	auto first = synthesize_once(tmp.path(), ins, outs, budget.left(),
+		timeout_sec, opts, exited);
 	// ltlsynt's default construction, lar, can need more acceptance sets
 	// than Spot allows (32), also for a small formula such as
 	// FG p0 | (GF p0 <-> (F p1 <-> G p2)): ltlsynt then prints "Too many
-	// acceptance sets used" and exits 2 without a verdict. acd and sd build
-	// the automaton another way and decide it; the parity game of the data
-	// game is asked the same way (ltlsynt_game_algorithms). A construction
-	// asked for (ltl-synth-algo) is kept, and a call the watchdog killed is
-	// not repeated.
+	// acceptance sets used" and exits 2 without a verdict. acd, ps and ds
+	// build the automaton another way and decide it; the parity game of the
+	// data game is asked the same way (ltlsynt_game_algorithms). Not sd: it
+	// answers UNREALIZABLE for some realizable formulas, and that answer
+	// carries no strategy to check. A construction asked for
+	// (ltl-synth-algo) is kept, and a call the watchdog killed is not
+	// repeated.
 	if (!first.has_value() && exited && opts.algo.empty())
-		for (const char* algo : { "acd", "sd" }) {
+		for (const char* algo : { "acd", "ps", "ds" }) {
 			synthesis_options again = opts;
 			again.algo = algo;
 			auto next = synthesize_once(tmp.path(), ins, outs,
-				timeout_sec, again, exited);
+				budget.left(), timeout_sec, again, exited);
 			if (next.has_value() || !exited) {
 				if (next.has_value()) used = again;
 				first = std::move(next);
@@ -400,23 +584,38 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		return a.empty() ? std::string("the default construction")
 			: "--algo=" + a;
 	};
+	auto out_of_time = [&]() -> result<synthesis_verdict> {
+		return r.with_error(code::solver_error, "ltlsynt answered "
+			"REALIZABLE, and the time of the request ran out before a "
+			"construction of it gave a strategy that satisfies the "
+			"formula (ltl-verify-strategy); the realizability of this "
+			"specification is UNKNOWN", {{label::timeout, timeout_sec}});
+	};
 	for (size_t k = 0; k < algos.size(); ++k) {
 		synthesis_options now = used;
 		now.algo = algos[k];
-		// each further construction is one more launch of ltlsynt
-		if (k > 0) r.report().count("ltlsynt_relaunches", (size_t) 1);
+		// a further construction is one more launch of ltlsynt, when the
+		// time of the request leaves room for it
+		const auto left = budget.left();
+		if (k > 0) {
+			if (!left) return out_of_time();
+			r.report().count("ltlsynt_relaunches", (size_t) 1);
+		}
 		auto got = k == 0 ? std::move(first) : synthesize_once(tmp.path(),
-			ins, outs, timeout_sec, now, exited);
+			ins, outs, left, timeout_sec, now, exited);
 		if (!got.has_value() || !got.value().realizable) {
 			const bool answered = got.has_value();
+			// a construction the time ran out on leaves none to the next
+			const bool timed_out = !answered
+				&& report_has_attr(got.report(), label::timeout);
 			append_rejected_candidate(r, answered
 				? "ltlsynt answered UNREALIZABLE after REALIZABLE"
 				: "ltlsynt gave no strategy", name(algos[k]),
 				std::move(got).report());
+			if (timed_out) return out_of_time();
 			continue;
 		}
-		auto checked = strategy_satisfies(formula, got.value().hoa,
-			timeout_sec);
+		auto checked = strategy_satisfies(formula, got.value().hoa, budget);
 		if (!checked.has_value()) {
 			// no rejection: the same tools would fail on the strategy
 			// of another construction
@@ -432,7 +631,7 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		// its runs satisfy the formula, and it has a run for every input
 		if (satisfies) {
 			auto answers = strategy_answers_every_input(
-				got.value().hoa, outs, timeout_sec);
+				got.value().hoa, outs, budget, ltlsynt_max_list_chars);
 			if (!answers.has_value()) {
 				r.append(std::move(got).report());
 				r.merge(std::move(answers));
@@ -498,8 +697,7 @@ inline result<std::string> synthesize_game(const std::string& formula,
 		if (timed_out)
 			return r.with_error(code::solver_error,
 				"ltlsynt --print-game-hoa produced no game, killed by "
-				"the ltl-timeout watchdog (--ltl-timeout / "
-				"`set ltl-timeout` / TAU_LTL_TIMEOUT)");
+				"its watchdog");
 		return r.with_error(code::solver_error,
 			"ltlsynt --print-game-hoa produced no game");
 	}
@@ -572,14 +770,17 @@ inline result<std::vector<bool>> are_tautologies(
 	return r.with_value(std::move(taut));
 }
 
-inline bool available() {
-	static const bool avail = [] {
-		auto probe = spawn_capture({"ltlsynt", "--version"}, 0,
-			[](int) { return true; });
-		return probe.has_value() ||
-			!report_has_code(probe.report(), code::not_found);
-	}();
-	return avail;
+inline bool available(int timeout_sec) {
+	// the spot-bin the answer was probed with, and the answer
+	static std::optional<std::pair<std::string, bool>> probed;
+	if (probed && probed->first == spot_bin_param) return probed->second;
+	auto probe = spawn_capture({"ltlsynt", "--version"}, timeout_sec,
+		[](int) { return true; });
+	// a tool the watchdog stopped was found
+	const bool found = probe.has_value()
+		|| !report_has_code(probe.report(), code::not_found);
+	probed.emplace(spot_bin_param, found);
+	return found;
 }
 
 } // namespace idni::tau_lang

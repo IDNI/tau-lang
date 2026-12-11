@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdint>
+#include <optional>
 #include <string>
 
 namespace idni::tau_lang {
@@ -85,6 +87,38 @@ result<size_t> bf_shl_shift_amount(const tree<node>& op) {
 		return r.with_value(ec == std::errc{} ? shift : 0);
 	}
 	return r.with_value(0);
+}
+
+/**
+ * @internal
+ * @brief Tell whether the amount of a shift left is written as a literal.
+ *
+ * A literal is a typed bv constant, a typed top element, or the bottom
+ * element -- the amounts bf_shl_shift_amount reads, including those it
+ * reads as 0 because they are 0 or too large for `size_t`. A shift by a
+ * literal does not depend on the width it runs at: needed_width counts
+ * its growth, or, for an amount past `size_t`, the shift moves every bit
+ * out at any width the pass can choose. Any other amount (a variable, a
+ * term, an untyped constant) is not a literal.
+ *
+ * @tparam node Tree node type.
+ * @param op The `bf_shl` operator node (the child of its `bf` wrapper).
+ * @return `true` iff the amount is a literal.
+ * @endinternal
+ */
+template <NodeType node>
+bool bf_shl_amount_is_literal(const tree<node>& op) {
+	using tau = tree<node>;
+
+	const tau& amount = op[1][0];
+	if (amount.is(tau::bf_f)) return true;
+	const size_t type = amount.get_ba_type();
+	if (type == 0 || !is_bv_type_family<node>(type)) return false;
+	if (amount.is(tau::bf_t)) return true;
+	if (!amount.is_ba_constant()) return false;
+	const auto c = amount.get_ba_constant();
+	const bv* value = std::get_if<bv>(&c);
+	return value && value->isBitVectorValue();
 }
 
 template <NodeType node>
@@ -413,24 +447,26 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
  *      nodes -- so every leaf under a growing operator contributed
  *      strictly less than `W`.
  *
- * The residual false positives are therefore exactly the atoms a user
- * wrote already in the pass's canonical widened form -- every operator
- * typed `bv[W]`, every leaf either a `bv[W]` constant or explicitly cast
- * from something narrower to `bv[W]`, e.g.
- * `(bv[16]) x:bv[8] * (bv[16]) y:bv[8] <= {200}:bv[16]`. Those are
- * *indistinguishable*, node for node, from this pass's own output (nothing
- * in the tree records who built a cast), so treating them as a fixed point
- * is forced by the idempotency requirement itself: the pass's output must
- * be its own fixed point, hence any input that coincides with one is left
- * alone. The cost is bounded and self-inflicted -- the user pinned every
- * operand's width with explicit casts, which is precisely how the default
- * mode is asked for locally -- and it does NOT extend to same-width user
- * casts:
- * `(bv[8]) x:bv[8] * (bv[8]) y:bv[8] <= {200}:bv[8]` has no cast over a
- * narrower operand, so it is not accepted as saturated and still widens to
- * W = 16 as the mode requires. Nor does it affect the common
- * width-pinning idiom `(bv[8]) (x:bv[8] * {255}:bv[8])' <= {200}:bv[8]`:
- * there `W == base_w`, so the guard firing or not makes no difference --
+ * A user can write that shape too: every operator typed `bv[W]`, every
+ * leaf a `bv[W]` constant or a cast from something narrower to `bv[W]`.
+ * Nothing in the tree records who built a cast, so the shape alone is no
+ * evidence that the pass chose `W`, and `W` may be too narrow for the
+ * atom's exact reading: in
+ * `((bv[3]) y:bv[1] + (bv[3]) y:bv[1]) = ((bv[3]) x:bv[2] << (bv[3]) x:bv[2])`
+ * the sum of two three-bit values needs four bits, at which the shift by
+ * a variable amount then runs (for x = 2, y = 0: 0 = 8, where three bits
+ * give 0 = 0). widen_atom therefore also asks `bv_exact_value_bound` that
+ * `W` holds every value of every side exactly -- which the pass's own
+ * output always does, and then computing the atom at `W` is its exact
+ * reading. A user atom of the shape that fails that is widened as
+ * written; one that passes it, e.g.
+ * `(bv[16]) x:bv[8] * (bv[16]) y:bv[8] <= {200}:bv[16]`, is left alone,
+ * which changes no value. Same-width user casts
+ * (`(bv[8]) x:bv[8] * (bv[8]) y:bv[8] <= {200}:bv[8]`) have no cast over a
+ * narrower operand, are never accepted here, and widen to W = 16 as the
+ * mode requires. Nor does any of this affect the common width-pinning
+ * idiom `(bv[8]) (x:bv[8] * {255}:bv[8])' <= {200}:bv[8]`: there
+ * `W == base_w`, so the guard firing or not makes no difference --
  * needed_width's own `W == base_w` path returns the atom unchanged either
  * way.
  *
@@ -503,6 +539,117 @@ result<bool> is_side_saturated_at(tref side, size_t W, bool& saw_widening_cast) 
 	}
 }
 
+/**
+ * @internal
+ * @brief Bound the bits the value of an atom side uses, when computing the
+ * side at any width at least that bound gives its exact value.
+ *
+ * widen_atom's idempotency guard takes an atom of the widened shape
+ * (`is_side_saturated_at`) as widened only when every side has a bound no
+ * larger than the atom's width `W`: then computing the atom at `W` is its
+ * exact reading. The pass's own output always has such a bound, since it
+ * was elaborated at the width needed_width gives the operands the casts
+ * wrap, and a side the pass leaves width-dependent is under a cast
+ * (`keep_bv_side_widths`). A user atom of the same shape need not have
+ * one: the shape is no evidence that the pass chose `W`.
+ *
+ * A cast is a boundary: its value is below 2^min(operand width, cast
+ * width); an operand of unknown width (a tree never run through type
+ * inference) counts at the cast's width. A constant counts the bits of
+ * its value, a bare variable `W`. Above them, `bf_add`, `bf_mul` and a
+ * shift by a literal amount grow as in needed_width, and `bf_shr`,
+ * `bf_mod`, `bf_min`, `bf_max`, `bf_and`, `bf_or` and `bf_xor` never
+ * exceed their widest operand. The operations whose value depends on the
+ * width they run at (`bv_width_dependence`: a shift by a variable amount,
+ * `bf_sub`, `bf_div`, a complement) have no bound outside a cast, nor has
+ * a subterm the pass does not see through.
+ *
+ * @tparam node Tree node type.
+ * @param bf_node A `bf` side of an atom, or a subterm of one.
+ * @param W The atom's width.
+ * @return The bound, or `std::nullopt` for none. Returns no value when a
+ * width cannot be looked up.
+ * @endinternal
+ */
+template <NodeType node>
+result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W) {
+	using tau = tree<node>;
+	using bound = std::optional<size_t>;
+	result<bound> r;
+
+	const tau& op = tau::get(bf_node)[0];
+	auto add = [](size_t a, size_t b) {
+		return a > SIZE_MAX - b ? SIZE_MAX : a + b;
+	};
+	switch (op.value.nt) {
+	case tau::bf_parenthesis:
+		return bv_exact_value_bound<node>(op.child(0), W);
+	case tau::variable:
+		return r.with_value(W);
+	case tau::bf_f:
+		return r.with_value(0);
+	case tau::bf_t:
+	case tau::ba_constant: {
+		const size_t type = op.get_ba_type();
+		if (type == 0 || !is_bv_type_family<node>(type))
+			return r.with_value(std::nullopt);
+		TAU_TRY(size_t w, get_bv_width<node>(type));
+		if (op.is(tau::bf_t)) return r.with_value(w);
+		const auto c = op.get_ba_constant();
+		const bv* value = std::get_if<bv>(&c);
+		if (!value || !value->isBitVectorValue()) return r.with_value(w);
+		const std::string bits = value->getBitVectorValue(2);
+		const size_t first = bits.find('1');
+		return r.with_value(first == std::string::npos
+			? 0 : bits.size() - first);
+	}
+	case tau::bf_cast: {
+		const size_t type = op.get_ba_type();
+		if (type == 0 || !is_bv_type_family<node>(type))
+			return r.with_value(std::nullopt);
+		TAU_TRY(size_t cast_width, get_bv_width<node>(type));
+		TAU_TRY(size_t operand_width, bf_cast_operand_width<node>(op));
+		return r.with_value(operand_width == 0 ? cast_width
+			: std::min(operand_width, cast_width));
+	}
+	case tau::bf_add:
+	case tau::bf_mul:
+	case tau::bf_shl:
+	case tau::bf_shr:
+	case tau::bf_mod:
+	case tau::bf_min:
+	case tau::bf_max:
+	case tau::bf_and:
+	case tau::bf_or:
+	case tau::bf_xor: {
+		TAU_TRY(bound l, bv_exact_value_bound<node>(op.child(0), W));
+		TAU_TRY(bound rhs, bv_exact_value_bound<node>(op.child(1), W));
+		if (!l || !rhs) return r.with_value(std::nullopt);
+		switch (op.value.nt) {
+		case tau::bf_add:
+			return r.with_value(add(std::max(*l, *rhs), 1));
+		case tau::bf_mul:
+			return r.with_value(add(*l, *rhs));
+		case tau::bf_shl: {
+			// a variable amount: the shift runs at the width it is given
+			if (!bf_shl_amount_is_literal<node>(op))
+				return r.with_value(std::nullopt);
+			TAU_TRY(size_t shift, bf_shl_shift_amount<node>(op));
+			return r.with_value(add(*l, shift));
+		}
+		case tau::bf_shr:
+		case tau::bf_mod:
+			return r.with_value(*l);
+		default:
+			return r.with_value(std::max(*l, *rhs));
+		}
+	}
+	default:
+		// bf_sub, bf_div, a complement, or an opaque subterm
+		return r.with_value(std::nullopt);
+	}
+}
+
 template <NodeType node>
 result<tref> widen_atom(tref atom) {
 	using tau = tree<node>;
@@ -511,6 +658,11 @@ result<tref> widen_atom(tref atom) {
 	const tau& n = tau::get(atom);
 	const size_t atom_type = n.get_ba_type();
 	if (!is_bv_type_family<node>(atom_type)) return r.with_value(atom); // not bv: no-op
+	// An atom typed under `overflow off` is exact already: its arithmetic
+	// carries the exact mark (the node's `ext` bit, ba_types_inference_off
+	// .tmpl.h). Widening it again would change its meaning.
+	if (n.find_top([](tref x) { return tau::get(x).value.ext != 0; }))
+		return r.with_value(atom);
 
 	TAU_TRY(size_t base_w, get_bv_width<node>(atom_type));
 	const bool is_interval = n.value.nt == tau::bf_interval;
@@ -524,7 +676,11 @@ result<tref> widen_atom(tref atom) {
 	// fresh uniformly-typed one like `{16}*{16} <= {10}`), this atom is
 	// already in the pass's canonical "extend-all" widened form -- return
 	// it unchanged rather than letting needed_width recompute (and inflate)
-	// it below.
+	// it below. A user can write that shape too, so the atom is taken as
+	// widened only when its width also holds every value of its sides
+	// exactly (bv_exact_value_bound), as the pass's own output always does;
+	// otherwise the user's casts are not a width the pass chose, and the
+	// atom is widened as written.
 	{
 		bool all_saturated = true, saw_widening_cast = false;
 		for (size_t i = 0; i < nsides && all_saturated; ++i) {
@@ -532,7 +688,13 @@ result<tref> widen_atom(tref atom) {
 				saw_widening_cast));
 			if (!saturated) all_saturated = false;
 		}
-		if (all_saturated && saw_widening_cast) return r.with_value(atom);
+		bool exact = all_saturated && saw_widening_cast;
+		for (size_t i = 0; i < nsides && exact; ++i) {
+			TAU_TRY(std::optional<size_t> bound,
+				bv_exact_value_bound<node>(n.child(i), base_w));
+			exact = bound.has_value() && *bound <= base_w;
+		}
+		if (exact) return r.with_value(atom);
 	}
 
 	// Step 2: needed_width on every side; any opaque side (returns 0,
@@ -582,6 +744,165 @@ result<tref> widen_atom(tref atom) {
 	return r.with_value(tau::get(n.get_type(), new_sides[0], new_sides[1]));
 }
 
+/**
+ * @internal
+ * @brief The operations of an atom side, outside its casts, whose result
+ * depends on the width the atom is computed at.
+ *
+ * `needed_width` counts each of them with the width of an operand, but at
+ * the atom's width `W` their result can use every bit of `W`.
+ * @endinternal
+ */
+struct bv_width_dependence {
+	/// `a << v` for an amount not written as a literal (a variable): it
+	/// executes at `W` and wraps there. Once `v` is replaced by a value it
+	/// is a shift by a literal, which grows by that value
+	/// (`bf_shl_amount_is_literal`).
+	bool shift = false;
+	/// `a - b`, which wraps at `W` for `a < b`; `a / b`, all ones at `W`
+	/// for `b = 0`; a complement (`'`, `!&`, `!|`, `!^`) taken at `W`.
+	bool fill = false;
+	/// a subterm the pass does not see through (`bf_ref`, `capture`, ...)
+	bool opaque = false;
+};
+
+/**
+ * @internal
+ * @brief Find the operations of an atom side whose result depends on the
+ * width the atom is computed at (`bv_width_dependence`).
+ *
+ * A cast is a boundary and is not looked into: what it wraps keeps its own
+ * widths already.
+ *
+ * @tparam node Tree node type.
+ * @param bf_node A `bf` side of an atom, or a subterm of one.
+ * @return What was found.
+ * @endinternal
+ */
+template <NodeType node>
+result<bv_width_dependence> bv_width_dependence_of(tref bf_node) {
+	using tau = tree<node>;
+	result<bv_width_dependence> r;
+	bv_width_dependence found;
+
+	const tau& op = tau::get(bf_node)[0];
+	switch (op.value.nt) {
+	case tau::variable:
+	case tau::ba_constant:
+	case tau::bf_t:
+	case tau::bf_f:
+	case tau::bf_cast:
+		return r.with_value(found);
+	case tau::bf_shl: {
+		found.shift = !bf_shl_amount_is_literal<node>(op);
+		break;
+	}
+	case tau::bf_sub:
+	case tau::bf_div:
+	case tau::bf_neg:
+	case tau::bf_nand:
+	case tau::bf_nor:
+	case tau::bf_xnor:
+		found.fill = true;
+		break;
+	case tau::bf_parenthesis:
+	case tau::bf_add:
+	case tau::bf_mul:
+	case tau::bf_mod:
+	case tau::bf_shr:
+	case tau::bf_min:
+	case tau::bf_max:
+	case tau::bf_and:
+	case tau::bf_or:
+	case tau::bf_xor:
+		break;
+	default:
+		found.opaque = true;
+		return r.with_value(found);
+	}
+	// an operator over one or two `bf` operands
+	const size_t operands = std::min<size_t>(op.children_size(), 2);
+	for (size_t i = 0; i < operands; ++i) {
+		TAU_TRY(bv_width_dependence below,
+			bv_width_dependence_of<node>(op.child(i)));
+		found.shift = found.shift || below.shift;
+		found.fill = found.fill || below.fill;
+		found.opaque = found.opaque || below.opaque;
+	}
+	return r.with_value(found);
+}
+
+/**
+ * @internal
+ * @brief Keep the width of the sides of an atom whose value depends on it:
+ * put each under one cast to the width it has.
+ *
+ * Four operations do not compute, at the atom's width `W`, a result of the
+ * width `needed_width` counts for them (`bv_width_dependence`): a shift by
+ * a variable amount executes at `W` and wraps there, a subtraction below 0
+ * wraps at `W`, a division by 0 and a complement taken at `W` fill it. All
+ * four are the documented meaning of the mode. But what such a side
+ * computes then depends on `W`, and nothing kept `W`: the interpreter and
+ * the data game replace the variables of the elaborated formula by values
+ * and normalize it again, and the pass chose the width anew. `i1 << i1` at
+ * one bit is 0 for `i1 = 1`; with `i1` replaced, `1 << 1` is a shift by a
+ * literal, which the pass computes exactly, as 2 at two bits. A ground
+ * `(0 - 3) + 1`, which no hook folds, has no cast left for
+ * `is_side_saturated_at` to know the atom by, and took one more bit on
+ * every pass.
+ *
+ * A cast is a boundary: what it wraps is not widened again and keeps its
+ * width through substitution. The cast added here is to the width the side
+ * already has, so it changes no value. A side that shifts by a variable
+ * amount gets it also in an atom that needed no widening, where the amount
+ * turning into a literal is the one thing that can grow. The other three
+ * matter only in an atom the pass has just elaborated at a width above its
+ * own (@p elaborated): otherwise no operator in the atom grows, and none
+ * can after a substitution. A side that is a cast already, the truncated
+ * side of an assignment among them, has its boundary.
+ *
+ * @tparam node Tree node type.
+ * @param atom A comparison, equation or interval node, as `widen_atom`
+ * returned it.
+ * @param elaborated Whether `widen_atom` has just rebuilt the atom at a
+ * width above its own.
+ * @return The atom with those sides under a cast, or @p atom itself (same
+ * tref) when it is not bv-family, no side needs one, or some side holds a
+ * subterm the pass does not see through.
+ * @endinternal
+ */
+template <NodeType node>
+result<tref> keep_bv_side_widths(tref atom, bool elaborated) {
+	using tau = tree<node>;
+	result<tref> r;
+
+	const tau& n = tau::get(atom);
+	if (!is_bv_type_family<node>(n.get_ba_type())) return r.with_value(atom);
+	const bool is_interval = n.value.nt == tau::bf_interval;
+	const size_t nsides = is_interval ? 3 : 2;
+	trefs sides;
+	sides.reserve(nsides);
+	bool kept = false;
+	for (size_t i = 0; i < nsides; ++i) {
+		tref side = n.child(i);
+		TAU_TRY(bv_width_dependence found,
+			bv_width_dependence_of<node>(side));
+		if (found.opaque) return r.with_value(atom);
+		if (found.shift || (found.fill && elaborated)) {
+			size_t type = tau::get(side).get_ba_type();
+			if (type == 0) type = tau::get(side)[0].get_ba_type();
+			if (type == 0 || !is_bv_type_family<node>(type))
+				return r.with_value(atom);
+			side = build_bf_cast<node>(side, type);
+			kept = true;
+		}
+		sides.push_back(side);
+	}
+	if (!kept) return r.with_value(atom);
+	if (is_interval) return r.with_value(tau::get(n.get_type(), sides));
+	return r.with_value(tau::get(n.get_type(), sides[0], sides[1]));
+}
+
 template <NodeType node>
 result<tref> widen_bv_arithmetic(tref fm) {
 	using tau = tree<node>;
@@ -619,7 +940,11 @@ result<tref> widen_bv_arithmetic(tref fm) {
 	for (tref atom : atoms) {
 		// Width cap: TAU_TRY propagates widen_atom's own report on failure.
 		TAU_TRY(auto widened, widen_atom<node>(atom));
-		if (widened != atom) changes[atom] = widened;
+		// The sides whose value depends on the width they were given keep
+		// it, also in an atom widen_atom had nothing to do on.
+		TAU_TRY(tref kept, keep_bv_side_widths<node>(widened,
+			widened != atom));
+		if (kept != atom) changes[atom] = kept;
 	}
 	if (changes.empty()) return r.with_value(fm); // every atom was already a no-op
 

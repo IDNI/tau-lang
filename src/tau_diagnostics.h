@@ -49,10 +49,17 @@ struct messages {
 		= "an input and an output stream name the same file";
 	static constexpr sv auto_continue_is_false = "Auto continue is false";
 	static constexpr sv no_solution_found = "No solution found";
+	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv generated_constant_too_large = "A value the "
-		"solver built passed the constant size budget (maxconstantsize, "
-		"--max-constant-size; 0 = unlimited), so no solution was found "
+		"solver built passed the constant size budget (option "
+		"max-constant-size, 0 = unlimited), so no solution was found "
 		"within it";
+	static constexpr sv built_value_failed_its_check = "The value the "
+		"solver built for a variable failed its own check against the "
+		"inequalities";
+	static constexpr sv solution_failed_its_check = "The solution the "
+		"solver built does not satisfy the formula when checked; it is "
+		"not given";
 	static constexpr sv invalid_arguments = "Invalid argument(s)";
 	static constexpr sv normalization_failed = "Normalization failed";
 	static constexpr sv failed_to_apply_definitions
@@ -90,19 +97,9 @@ struct messages {
 		= "Failed to read step input";
 	static constexpr sv algorithm_d_no_verdict
 		= "Algorithm D: the product game could not be built; no verdict";
-	static constexpr sv unknown_realizability_no_verdict
-		= "UNKNOWN: the synthesis backend failed or produced no "
-		  "verdict; realizability could not be decided";
-	static constexpr sv unknown_realizability_unsupported_shape
-		= "UNKNOWN: the LTL(ABA) pipeline does not support the shape "
-		  "of this formula (see above); realizability could not be "
-		  "decided";
-	static constexpr sv unknown_realizability_timed_out
-		= "UNKNOWN: the synthesis backend failed, timed out or "
-		  "refused the formula; realizability could not be decided";
-	static constexpr sv unknown_ctl_star_no_reduction
-		= "UNKNOWN: the CTL* formula has no reduction to LTL; "
-		  "realizability could not be decided";
+	static constexpr sv decision_without_verdict_or_error
+		= "internal error: a decision returned neither a verdict nor "
+		  "an error";
 	static constexpr sv unknown_ctl_star_e_witness
 		= "UNKNOWN: the CTL* reduction is unrealizable, but an E "
 		  "witness is encoded more strictly than E (over a past "
@@ -110,9 +107,6 @@ struct messages {
 		  "several steps past --ltl-ctl-star-tableau-max-states, it "
 		  "shares its directions with the witnesses of the other "
 		  "steps); realizability could not be decided";
-	static constexpr sv unknown_satisfiability_no_verdict
-		= "UNKNOWN: the synthesis backend failed or produced no "
-		  "verdict; satisfiability could not be decided";
 	static constexpr sv non_temporal_normalization_failed
 		= "non-temporal normalization failed";
 	static constexpr sv a_e_both_polarity_unsound
@@ -122,12 +116,17 @@ struct messages {
 		= "the Boolean-algebra type id is invalid";
 	static constexpr sv ba_option_without_type_prefix
 		= "The option of the algebra does not carry its type prefix";
+	static constexpr sv env_variable_of_no_option
+		= "No option reads this environment variable, one edit away "
+		  "from the variable of an option";
 };
 
 /// @brief Gates per-rule application/hit accounting in nso_rr_apply(rule, tref),
 /// which the normalizer flushes into its report; off by default since it costs
 /// a map lookup per rewrite. The CLI sets it from its "benchmarks" option, so a
-/// benchmark run (file spec or REPL) also gets rule counts.
+/// benchmark run (file spec or REPL) also gets rule counts. Process-wide, not
+/// per thread: main() sets it on its own thread, and the interactive REPL
+/// evaluates each command on a thread of its own.
 inline bool rule_counting = false;
 
 /// @brief The reports of work whose signature carries no channel: a
@@ -136,6 +135,9 @@ inline bool rule_counting = false;
 /// boundary drains them: `with_budget` (tau_memory_budget.h) appends them to
 /// the result of the operation, demoted to warnings when that result has no
 /// error of its own, and the REPL evaluator prints them after each command.
+/// Process-wide, not per thread, as @ref rule_counting is: one thread uses
+/// it at a time, under the threading contract of api.h, but not always the
+/// same thread.
 inline report& pending_report() {
 	static report rep;
 	return rep;
@@ -173,6 +175,19 @@ void append_pending_report(result<T>& r) {
 	if (pending.nodes().empty()) return;
 	if (!r.has_error()) pending.demote_errors_to_warnings();
 	r.append(std::move(pending));
+}
+
+/// @brief Ends @p r, into which a decision that gave no verdict was merged:
+/// the error of that decision says why, and is passed on alone, with no line
+/// of the caller's own after it. A decision that gave neither a verdict nor
+/// an error broke the contract of result: an internal error, never UNKNOWN.
+/// @param r The result the failed decision was merged into.
+/// @return @p r, failed.
+template <typename T>
+result<T> pass_on_no_verdict(result<T>& r) {
+	if (r.has_error()) return std::move(r);
+	return r.with_error(code::internal_error,
+		messages::decision_without_verdict_or_error);
 }
 
 /// @brief Whether @p rep carries a node tagged @p c.
@@ -274,6 +289,25 @@ inline void hide_step_pause(const report& rep) {
 				nodes[i].printed = true;
 }
 
+/// @brief Keep the UNKNOWN lines of an attempt out of the prints of @p rep,
+/// once another route has decided what the attempt left open.
+///
+/// An undecided answer closes with a line that says UNKNOWN. When a later
+/// route decides the question, the attempt's report joins the answer as a
+/// rejected candidate, its errors demoted to warnings
+/// (append_rejected_candidate), and a print would show its UNKNOWN line
+/// beside the verdict, as a second answer that contradicts it. The line
+/// stays in the report, where a reprint shows it; the attempt's other
+/// lines still print.
+/// @param rep The report of the attempt.
+inline void hide_superseded_unknowns(const report& rep) {
+	const auto& nodes = rep.nodes();
+	for (size_t i = 0; i < nodes.size(); ++i)
+		if ((diag::is_error(nodes[i].tag) || diag::is_warning(nodes[i].tag))
+			&& rep.str(nodes[i].key).starts_with("UNKNOWN"))
+				nodes[i].printed = true;
+}
+
 /// @brief Collapses newlines and caps the length of value text quoted in a
 /// diagnostic message, so a whole spec pasted as an input value does not
 /// flood the report.
@@ -307,10 +341,39 @@ template <typename R>
 void append_rejected_candidate(R& r, std::string_view why,
 	std::string_view candidate, report&& cand, bool demote = true)
 {
-	auto sc = r.open("rejected candidate");
+	auto sc = r.open(messages::rejected_candidate);
 	r.info(why, {{label::value, truncate_for_message(candidate)}});
 	if (demote) cand.demote_errors_to_warnings();
 	r.append(std::move(cand));
+}
+
+/// @brief Keeps the messages of the rejected candidates in @p rep out of
+/// every later print of it, and of a report it is appended to.
+///
+/// A search that reached its result keeps the report of each candidate it
+/// rejected on the way (append_rejected_candidate): the benchmarks still
+/// show its scope, why it lost and its time. The errors and warnings inside
+/// tell why a candidate lost, not what the result is, so no print shows
+/// them; @p each takes the text of each one instead, for the debug log.
+/// Only reprint shows them again.
+/// @param rep The report of a search that reached its result.
+/// @param each Called with the text of each message it hides, in order.
+template <typename F>
+void hide_rejected_candidates(const report& rep, F&& each) {
+	const auto& nodes = rep.nodes();
+	// nodes are in pre-order: a parent comes before its children
+	std::vector<bool> inside(nodes.size(), false);
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		inside[i] = (n.parent >= 0 && static_cast<size_t>(n.parent) < i
+				&& inside[static_cast<size_t>(n.parent)])
+			|| rep.str(n.key) == messages::rejected_candidate;
+		if (!inside[i] || n.printed
+			|| !(diag::is_error(n.tag) || diag::is_warning(n.tag)))
+				continue;
+		each(rep.format_message(i));
+		n.printed = true;
+	}
 }
 
 } // namespace idni::tau_lang

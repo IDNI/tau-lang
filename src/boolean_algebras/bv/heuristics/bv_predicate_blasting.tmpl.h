@@ -31,13 +31,8 @@ static std::pair<tref, tref> get_bvmul_arguments(tref term) {
 	auto left = tau::get(term).child(0);
 	auto right = tau::get(term).child(1);
 
-	auto tl = tau::trim(left), tr = tau::trim(right);
-	if (tau::get(tl).is_ba_constant() && is_bv_constant<node>(tl)) {
-		return std::make_pair(right, left);
-	}
-	if (tau::get(tr).is_ba_constant() && is_bv_constant<node>(tr)) {
-		return std::make_pair(left, right);
-	}
+	if (tref cl = as_bv_constant<node>(left)) return std::make_pair(right, cl);
+	if (tref cr = as_bv_constant<node>(right)) return std::make_pair(left, cr);
 
 	// None of the factors is constant, we cannot blast this multiplication.
 	return std::make_pair(nullptr, nullptr);
@@ -69,10 +64,7 @@ static std::pair<tref, tref> get_arguments(tref term) {
 	auto left = tau::get(term).child(0);
 	auto right = tau::get(term).child(1);
 
-	auto tr = tau::trim(right);
-	if (tau::get(tr).is_ba_constant() && is_bv_constant<node>(tr)) {
-		return std::make_pair(left, right);
-	}
+	if (tref cr = as_bv_constant<node>(right)) return std::make_pair(left, cr);
 
 	// Divisor/modulo/count is not constant, we cannot blast this division/modulo/shift.
 	return std::make_pair(nullptr, nullptr);
@@ -301,18 +293,21 @@ static std::optional<typename tau_term_bdd<node>::ref> build_wff_bdd(tref f,
  * so their term-AND is identically zero. (Sanity check: phi = "bit 0 of V
  * is 1"; the term route yields bit(V,0) wrapped `= 0`, asserting the
  * opposite.) This instead rebuilds the disjunction of guarded branches at
- * the formula level: for a decision on leaf v = bit(V, i) with branches
- * high/low, ( !(v=0) && high ) || ( (v=0) && low ), using the same
- * zero-test atom shape blasting already builds elsewhere (is_bit_zero /
- * is_bit_one). Memoized by BDD ref.
+ * the formula level: for a decision on leaf v = bit(V, i), of mask m, with
+ * branches high/low, ( (v=m) && high ) || ( (v=0) && low ), the atoms
+ * is_bit_one and is_bit_zero build. Both are equations:
+ * `eliminate_block_over_clause` keeps the binder of a bitvector variable
+ * over a disequation. Memoized by BDD ref.
  *
  * @tparam node Node type
  * @param x BDD reference to convert
+ * @param masks The mask of each decision variable, a bit of a variable
  * @param memo BDD ref -> wff memo
  * @return The equivalent wff
  */
 template<NodeType node>
 static tref bdd_to_wff(typename tau_term_bdd<node>::ref x,
+	const subtree_unordered_map<node, tref>& masks,
 	std::unordered_map<typename tau_term_bdd<node>::ref, tref>& memo)
 {
 	using tau = tree<node>;
@@ -322,12 +317,15 @@ static tref bdd_to_wff(typename tau_term_bdd<node>::ref x,
 	if (x == tbdd::F) return _F<node>();
 	if (const auto it = memo.find(x); it != memo.end()) return it->second;
 
-	tref v = tau::get(tau::bf, tbdd::get_var(x));
-	tref hw = bdd_to_wff<node>(tbdd::get_high(x), memo);
-	tref lw = bdd_to_wff<node>(tbdd::get_low(x), memo);
+	tref b = tbdd::get_var(x);
+	tref v = tau::get(tau::bf, b);
+	tref hw = bdd_to_wff<node>(tbdd::get_high(x), masks, memo);
+	tref lw = bdd_to_wff<node>(tbdd::get_low(x), masks, memo);
 
-	tref pos = tau::build_wff_neg(tau::build_bf_eq_0(v)); // is_bit_one shape
-	tref neg = tau::build_bf_eq_0(v);                     // is_bit_zero shape
+	const auto mask = masks.find(b);
+	tref pos = mask != masks.end() ? tau::build_bf_eq(v, mask->second)
+		: tau::build_wff_neg(tau::build_bf_eq_0(v));
+	tref neg = tau::build_bf_eq_0(v);
 	const tau& hwt = tau::get(hw);
 	const tau& lwt = tau::get(lw);
 	tref res;
@@ -417,18 +415,17 @@ static void collect_bdd_support(typename tau_term_bdd<node>::ref x,
  * paths; no value at all only on a genuine internal failure
  *
  * @par Example
- * This is internal plumbing shared by every `*_predicate` function
- * (`eq_predicate`, `lt_predicate`, ...) and by `bvadd`/`bvsub`/`bvmul`/
- * `bvdiv`/`bvmod`/`bved` to close over the fresh carry/borrow/quotient-style
- * variables their constraints introduce. Conceptually: given `vars = [c0,
- * c1]` (two fresh carry variables) and a `subformula` whose highest existing
- * numeric variable id is, say, `5`, this wraps `subformula` in `ex c1 (ex c0
- * (subformula[c0 -> "6", c1 -> "7"]))`, then immediately eliminates both
- * quantifiers via `resolve_quantifiers2` (BDD-based, since blasted
- * arithmetic commonly introduces many disjuncts) rather than leaving them
- * in the result. See @ref bvadd's example: the two carry variables its
- * bit-recurrence introduces are exactly the kind of `vars` this function
- * closes over.
+ * Internal plumbing of the `*_predicate` functions (`eq_predicate`,
+ * `lt_predicate`, ...): it closes over the fresh variables that
+ * `atomic_blasting` and the constraints of `bvadd`/`bvsub`/`bvmul`/`bvdiv`/
+ * `bvmod` introduce. Given `vars = [v0, v1]` (say the sum of one `bvadd` and
+ * its carry, a bitvector whose bit i is the carry into bit i) and a
+ * `subformula` whose highest numeric variable id is `5`, it builds
+ * `ex v0 (ex v1 (subformula))` and renames `v1` to `6` and `v0` to `7`: the
+ * last variable is the innermost and is numbered first. It then eliminates
+ * both quantifiers, through `resolve_quantifiers2` or, when that leaves them,
+ * bit by bit over the term BDD; when the bit-level elimination declines or
+ * passes `bv-blasting-max-nodes`, they stay in the result.
  */
 template<NodeType node>
 static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
@@ -537,6 +534,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 	typename term_handle<node>::order bit_ord;
 	subtree_set<node> aux_bits;
 	subtree_unordered_map<node, tref> bit_owner;
+	subtree_unordered_map<node, tref> bit_masks;
 	int_t rank = 0;
 	for (size_t i = 0; i < max_bitwidth; ++i)
 		for (const auto& [w, bw] : widths)
@@ -546,6 +544,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 				tref b = tau::trim(bit_r);
 				bit_ord.emplace(b, rank++);
 				bit_owner.emplace(b, w);
+				bit_masks.emplace(b, bit_mask_cte<node>(i, bw));
 				if (aux_images.contains(w)) aux_bits.insert(b);
 			}
 
@@ -865,7 +864,7 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
 		batch_start = j + 1;
 	}
 	std::unordered_map<typename tbdd::ref, tref> wff_memo;
-	tref eliminated = bdd_to_wff<node>(running, wff_memo);
+	tref eliminated = bdd_to_wff<node>(running, bit_masks, wff_memo);
 	LOG_TRACE << "quantify_aux_vars/eliminated: " << LOG_FM(eliminated);
 	return r.with_value(eliminated);
 }
@@ -880,7 +879,11 @@ static result<tref> quantify_aux_vars(const trefs& vars, tref subformula) {
  * @param term The term to blast
  * @param changes Map of subtree replacements
  * @param vars Vector to collect introduced variables
- * @return The blasted predicate, or nullptr on error
+ * @return The pair (constraint, rewritten term): the constraint conjoins the
+ * definitions of the fresh variables (null when the term has no arithmetic
+ * to blast), the rewritten term has each blasted operation replaced by its
+ * variable; both null when an operation declines to blast; no value, with
+ * an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -900,6 +903,33 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 
 	tref predicate = nullptr;
 	result<ret_t> r;
+
+	// The walk below replaces each operation by a fresh variable, and the
+	// caller constrains and quantifies that variable outside the atom. That
+	// is wrong for an operation under fex or fall. In `fex y (x + y)` the
+	// constraint reads y outside its binder, where y is free. In
+	// `fex y (y & (x + 1))` the fresh variable stays under the binder, and
+	// the steps after blasting split on it there. Both answered F for valid
+	// formulas. Such an atom is declined, so the formula is not blasted.
+	auto is_rewritten = [](tref n) {
+		switch (tau::get(n).get_type()) {
+			case tau::bf_add: case tau::bf_sub: case tau::bf_mul:
+			case tau::bf_div: case tau::bf_mod: case tau::bf_shl:
+			case tau::bf_shr: case tau::bf_min: case tau::bf_max:
+			case tau::bf_cast: return true;
+			default: return false;
+		}
+	};
+	auto binder_with_operation = [&is_rewritten](tref n) {
+		return is_functional_quantifier<node>(n)
+			&& tau::get(n).find_top(is_rewritten) != nullptr;
+	};
+	if (tau::get(term).find_top(binder_with_operation)) {
+		r.warning("bv predicate blasting: an operation under fex or "
+			"fall, declining to blast");
+		return r.with_value(ret_t{ nullptr, nullptr });
+	}
+
 	auto type_id = tau::get(term).get_ba_type();
 
 	// Traversal control only, set directly from each step's own outcome
@@ -1067,7 +1097,7 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 			case tau::bf_min: case tau::bf_max: {
 				auto left = lookup(tau::get(t).child(0));
 				auto right = lookup(tau::get(t).child(1));
-				auto result = tau::build_variable(type_id);
+				auto result = tau::build_variable(result_type_of(t));
 				auto bf_result = tau::get(tau::bf, result);
 				vars.push_back(result);
 				changes[t] = result;
@@ -1089,9 +1119,9 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
 	};
 
 	post_order<node>(term).search_unique(f);
-	// A null pair means this whole atomic could not be blasted; with_value
-	// drops it in favor of r's own error when unresolved traces back to a
-	// genuine nso_rr_apply failure rather than an ordinary decline.
+	// A failed step left its error in r, which goes out without a value; a
+	// decline gives the null pair.
+	if (r.has_error()) return r;
 	if (unresolved) return r.with_value(ret_t{ nullptr, nullptr });
 	// We reconstruct the original bf and wrap it
 	auto modified = rewriter::replace<node>(term, changes);
@@ -1111,7 +1141,10 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
  * for `eq_predicate` and `neq_predicate`.
  * @tparam node Tree node type.
  * @param atomic The atomic `=`/`!=` comparison to blast.
- * @return The blasted predicate, or `nullptr` on error.
+ * @param complement Whether to blast the other relation, `!=` for `=` and
+ * `=` for `!=`, of the same operands.
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure.
  *
  * @par Example
  * @code{.cpp}
@@ -1126,7 +1159,9 @@ static result<std::pair<tref /* predicate */, tref /* transformed */>> atomic_bl
  * @endinternal
  */
 template<NodeType node>
-static result<tref> keep_comparison_predicate(tref atomic) {
+static result<tref> keep_comparison_predicate(tref atomic,
+	bool complement = false)
+{
 	using tau = tree<node>;
 
 	subtree_map<node, tref> changes;
@@ -1137,8 +1172,15 @@ static result<tref> keep_comparison_predicate(tref atomic) {
 	if (!blasted) return r.with_value(nullptr);
 
 	// If the atomic contains no blastable arithmetic, predicate is null and
-	// the (unchanged) atomic itself is the result.
+	// the (unchanged) atomic itself is the result. Its complement is the
+	// other relation; a comparison the hooks folded is negated instead.
 	auto wff_blasted = tau::get(tau::wff, blasted);
+	if (const auto& cmp = tau::get(blasted); complement)
+		wff_blasted = cmp.is(tau::bf_eq)
+			? tau::build_bf_neq(cmp.child(0), cmp.child(1))
+			: cmp.is(tau::bf_neq)
+			? tau::build_bf_eq(cmp.child(0), cmp.child(1))
+			: tau::build_wff_neg(wff_blasted);
 	TAU_TRY(auto quantified, quantify_aux_vars<node>(vars, predicate
 		? tau::build_wff_and(predicate, wff_blasted)
 		: wff_blasted));
@@ -1150,7 +1192,8 @@ static result<tref> keep_comparison_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic equality predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1173,7 +1216,8 @@ static result<tref> eq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic inequality predicate
- * @return The resulting predicate term, or nullptr on error
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1189,12 +1233,63 @@ static result<tref> neq_predicate(tref atomic) {
 	return keep_comparison_predicate<node>(atomic);
 }
 
+/// @internal The order an ordering atom asserts of its left operand against
+/// its right one; a negated ordering asserts the complementary order.
+enum class bv_order { lt, gt, lteq, gteq };
+
+/**
+ * @internal
+ * @brief Blasts an ordering atom over bitvectors in the order @p order.
+ *
+ * `atomic_blasting` rewrites the arithmetic of @p atomic, and the two
+ * operands it leaves are compared through the `_bvlt` recurrence, either
+ * way round; a non-strict order adds their equality as a disjunct. Every
+ * order stays a positive recurrence: negated, the recurrence would test the
+ * bits of a quantified operand in disequations, and
+ * `eliminate_block_over_clause` keeps the binder of a bitvector variable
+ * over a disequation.
+ *
+ * @tparam node Node type
+ * @param atomic The ordering atom
+ * @param order The order it asserts
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
+ * @endinternal
+ */
+template<NodeType node>
+static result<tref> ordering_predicate(tref atomic, bv_order order) {
+	using tau = tree<node>;
+
+	subtree_map<node, tref> changes;
+	trefs vars;
+	result<tref> r;
+
+	TAU_TRY(auto blasting, atomic_blasting<node>(atomic, vars, changes));
+	auto [predicate, blasted] = blasting;
+	if (!blasted) return r.with_value(nullptr);
+
+	auto left = tau::get(blasted).child(0);
+	auto right = tau::get(blasted).child(1);
+	const bool greater = order == bv_order::gt || order == bv_order::gteq;
+	TAU_TRY(auto applied, greater ? bvgt<node>(left, right)
+		: bvlt<node>(left, right));
+	if (!applied) return r.with_value(nullptr);
+	if (order == bv_order::lteq || order == bv_order::gteq)
+		applied = tau::build_wff_or(applied, tau::build_bf_eq(left, right));
+
+	TAU_TRY(auto quantified, quantify_aux_vars<node>(vars, predicate
+		? tau::build_wff_and(predicate, applied)
+		: applied));
+	return r.with_value(quantified);
+}
+
 /**
  * @brief Blasts a less-than predicate over bitvectors.
  *
  * @tparam node Node type
  * @param atomic The atomic less-than predicate
- * @return The resulting predicate term, or nullptr on error
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1209,25 +1304,7 @@ static result<tref> neq_predicate(tref atomic) {
  */
 template<NodeType node>
 static result<tref> lt_predicate(tref atomic) {
-	using tau = tree<node>;
-
-	subtree_map<node, tref> changes;
-	trefs vars;
-	result<tref> r;
-
-	TAU_TRY(auto blasting, atomic_blasting<node>(atomic, vars, changes));
-	auto [predicate, blasted] = blasting;
-	if (!blasted) return r.with_value(nullptr);
-
-	auto left = tau::get(blasted).child(0);
-	auto right = tau::get(blasted).child(1);
-	TAU_TRY(auto applied, bvlt<node>(left, right));
-	if (!applied) return r.with_value(nullptr);
-
-	TAU_TRY(auto quantified, quantify_aux_vars<node>(vars, predicate
-		? tau::build_wff_and(predicate, applied)
-		: applied));
-	return r.with_value(quantified);
+	return ordering_predicate<node>(atomic, bv_order::lt);
 }
 
 /**
@@ -1235,7 +1312,8 @@ static result<tref> lt_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic greater-than predicate
- * @return The resulting predicate term, or nullptr on error
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1248,25 +1326,7 @@ static result<tref> lt_predicate(tref atomic) {
  */
 template<NodeType node>
 static result<tref> gt_predicate(tref atomic) {
-	using tau = tree<node>;
-
-	subtree_map<node, tref> changes;
-	trefs vars;
-	result<tref> r;
-
-	TAU_TRY(auto blasting, atomic_blasting<node>(atomic, vars, changes));
-	auto [predicate, blasted] = blasting;
-	if (!blasted) return r.with_value(nullptr);
-
-	auto left = tau::get(blasted).child(0);
-	auto right = tau::get(blasted).child(1);
-	TAU_TRY(auto applied, bvgt<node>(left, right));
-	if (!applied) return r.with_value(nullptr);
-
-	TAU_TRY(auto quantified, quantify_aux_vars<node>(vars, predicate
-		? tau::build_wff_and(predicate, applied)
-		: applied));
-	return r.with_value(quantified);
+	return ordering_predicate<node>(atomic, bv_order::gt);
 }
 
 /**
@@ -1274,7 +1334,8 @@ static result<tref> gt_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic less-than-or-equal predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1288,12 +1349,7 @@ static result<tref> gt_predicate(tref atomic) {
  */
 template<NodeType node>
 static result<tref> lteq_predicate(tref atomic) {
-	using tau = tree<node>;
-
-	result<tref> r;
-	TAU_TRY(auto inner, gt_predicate<node>(atomic));
-	if (!inner) return r.with_value(nullptr);
-	return r.with_value(tau::build_wff_neg(inner));
+	return ordering_predicate<node>(atomic, bv_order::lteq);
 }
 
 /**
@@ -1301,7 +1357,8 @@ static result<tref> lteq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic greater-than-or-equal predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1314,12 +1371,7 @@ static result<tref> lteq_predicate(tref atomic) {
  */
 template<NodeType node>
 static result<tref> gteq_predicate(tref atomic) {
-	using tau = tree<node>;
-
-	result<tref> r;
-	TAU_TRY(auto inner, lt_predicate<node>(atomic));
-	if (!inner) return r.with_value(nullptr);
-	return r.with_value(tau::build_wff_neg(inner));
+	return ordering_predicate<node>(atomic, bv_order::gteq);
 }
 
 /**
@@ -1327,7 +1379,8 @@ static result<tref> gteq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic not-less-than predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1341,12 +1394,7 @@ static result<tref> gteq_predicate(tref atomic) {
  */
 template<NodeType node>
 static result<tref> nlt_predicate(tref atomic) {
-	using tau = tree<node>;
-
-	result<tref> r;
-	TAU_TRY(auto inner, lt_predicate<node>(atomic));
-	if (!inner) return r.with_value(nullptr);
-	return r.with_value(tau::build_wff_neg(inner));
+	return ordering_predicate<node>(atomic, bv_order::gteq);
 }
 
 /**
@@ -1354,7 +1402,8 @@ static result<tref> nlt_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic not-greater-than predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1369,12 +1418,7 @@ static result<tref> nlt_predicate(tref atomic) {
  */
 template<NodeType node>
 static result<tref> ngt_predicate(tref atomic) {
-	using tau = tree<node>;
-
-	result<tref> r;
-	TAU_TRY(auto inner, gt_predicate<node>(atomic));
-	if (!inner) return r.with_value(nullptr);
-	return r.with_value(tau::build_wff_neg(inner));
+	return ordering_predicate<node>(atomic, bv_order::lteq);
 }
 
 /**
@@ -1382,7 +1426,8 @@ static result<tref> ngt_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic not-less-than-or-equal predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1404,7 +1449,8 @@ static result<tref> nlteq_predicate(tref atomic) {
  *
  * @tparam node Node type
  * @param atomic The atomic not-greater-than-or-equal predicate
- * @return The resulting predicate term
+ * @return The blasted predicate; a null tree when the atom declines to
+ * blast; no value, with an error report, on failure
  *
  * @par Example
  * @code{.cpp}
@@ -1456,15 +1502,72 @@ static bool has_non_bv_operand(tref atomic) {
 }
 
 /**
+ * @internal
+ * @brief Sorts the comparison atoms of @p f by how the elimination of their
+ * quantifiers reads them: negated under an odd number of negations and
+ * universal binders, since a universal block is eliminated through its dual
+ * `ex x !phi`, and as they are otherwise.
+ *
+ * An atom reached both ways, or under a connective that reads its operands
+ * both ways (an equivalence, an exclusive or, a temporal operator), lands in
+ * both sets.
+ *
+ * @tparam node Node type
+ * @param f The formula to walk
+ * @param negated The atoms read negated
+ * @param plain The atoms read as they are
+ * @endinternal
+ */
+template<NodeType node>
+static void atom_polarity(tref f, subtree_set<node>& negated,
+	subtree_set<node>& plain)
+{
+	using tau = tree<node>;
+	subtree_set<node> seen[2];
+	std::vector<std::pair<tref, bool>> todo{ { f, false } };
+	while (!todo.empty()) {
+		auto [n, neg] = todo.back();
+		todo.pop_back();
+		if (!seen[neg].insert(n).second) continue;
+		const auto& t = tau::get(n);
+		switch (t.get_type()) {
+			case tau::bf_eq: case tau::bf_neq: case tau::bf_lt:
+			case tau::bf_gt: case tau::bf_lteq: case tau::bf_gteq:
+			case tau::bf_nlt: case tau::bf_ngt: case tau::bf_nlteq:
+			case tau::bf_ngteq: case tau::bf_interval:
+				(neg ? negated : plain).insert(n);
+				break;
+			case tau::bf: break;
+			case tau::wff: case tau::wff_and: case tau::wff_or:
+				for (tref c : t.children()) todo.emplace_back(c, neg);
+				break;
+			case tau::wff_neg: todo.emplace_back(t.first(), !neg); break;
+			case tau::wff_ex: todo.emplace_back(t.second(), neg); break;
+			case tau::wff_all: todo.emplace_back(t.second(), !neg); break;
+			case tau::wff_imply:
+				todo.emplace_back(t.first(), !neg);
+				todo.emplace_back(t.second(), neg);
+				break;
+			default:
+				for (tref c : t.children()) {
+					todo.emplace_back(c, neg);
+					todo.emplace_back(c, !neg);
+				}
+		}
+	}
+}
+
+/**
  * @brief Recursively blasts all bitvector formulas in a formula.
  *
  * Traverses the formula, replacing atomic bitvector predicates with their blasted forms.
  *
  * @tparam node Node type
  * @param term The formula to blast
- * @return The formula with predicates blasted; @p term unchanged (still a
- * value) when some atom cannot be blasted (all-or-nothing); no value with an
- * error report on a genuine internal failure
+ * @return The formula with predicates blasted, atoms of other algebras kept
+ * as they are; @p term unchanged (still a value) when some bitvector atom
+ * cannot be blasted (all-or-nothing); no value with an error report on a
+ * genuine internal failure
  *
  * @par Example
  * @code{.cpp}
@@ -1484,11 +1587,32 @@ static result<tref> wff_predicate_blasting(tref term) {
 	result<tref> r;
 	LOG_TRACE << "wff_predicate_blasting/term: " << LOG_FM(term);
 
-	// All-or-nothing: bv reasoning still needs every bv atom, so ANY atom
+	// All-or-nothing: bv reasoning still needs every bv atom, so ANY bv atom
 	// that cannot be blasted, decline or failure, stops the whole walk.
 	// Traversal control only, set directly from each
 	// atom's own outcome below -- never derived by reading r's report back.
 	bool unresolved = false;
+
+	// The blasted tests of an atom are equations, and the elimination of a
+	// bitvector variable keeps its binder over a disequation. An atom the
+	// elimination reads negated therefore blasts as the negation of its
+	// complement, whose tests come out of that negation as equations.
+	subtree_set<node> negated, plain;
+	atom_polarity<node>(term, negated, plain);
+	auto read_negated = [&](tref atomic) {
+		return negated.contains(atomic) && !plain.contains(atomic);
+	};
+	// The operations atomic_blasting rewrites.
+	auto is_blasted_arithmetic = [](tref n) {
+		switch (tau::get(n).get_type()) {
+			case tau::bf_add: case tau::bf_sub: case tau::bf_shl:
+			case tau::bf_shr: case tau::bf_mul: case tau::bf_div:
+			case tau::bf_mod: case tau::bf_cast: case tau::bf_min:
+			case tau::bf_max:
+				return true;
+			default: return false;
+		}
+	};
 
 	auto f = [&](tref t) {
 		auto nt = tau::get(t).get_type();
@@ -1507,7 +1631,11 @@ static result<tref> wff_predicate_blasting(tref term) {
 				changes[t] = new_t;
 		};
 
-		auto blast = [&](tref atomic, const auto& blaster) -> tref {
+		// complement blasts the complementary comparison of the same
+		// operands.
+		auto blast = [&](tref atomic, const auto& blaster,
+			const auto& complement) -> tref
+		{
 				// Decline cleanly (no change to this atom) rather than
 				// hand a mixed-type atom to machinery that assumes every
 				// operand is bv-typed -- see has_non_bv_operand.
@@ -1519,11 +1647,20 @@ static result<tref> wff_predicate_blasting(tref term) {
 					unresolved = true;
 					return t;
 				}
+				// An = or != without arithmetic stays as it is, and so
+				// does it read negated: blasting must leave its own output
+				// unchanged, or the re-entry of anti-prenexing on it never
+				// ends.
+				const auto& at = tau::get(atomic);
+				const bool flip = read_negated(atomic)
+					&& ((!at.is(tau::bf_eq) && !at.is(tau::bf_neq))
+						|| at.find_top(is_blasted_arithmetic));
 				// merge_take always folds the blaster's report into r, so
 				// a genuine nso_rr_apply failure travels out with it
 				// already explained; a value-less decline gets its own
 				// note here since the child left none.
-				auto v = r.merge_take(blaster(atomic));
+				auto v = r.merge_take(flip ? complement(atomic)
+					: blaster(atomic));
 				if (!v) { unresolved = true; return t; } // failure: child's report already merged
 				if (!*v) {
 					LOG_DEBUG << "Atom declined to blast: " << LOG_FM(atomic);
@@ -1532,92 +1669,122 @@ static result<tref> wff_predicate_blasting(tref term) {
 					unresolved = true;
 					return t;
 				}
+				tref blasted = flip ? tau::build_wff_neg(*v) : *v;
 				// The atomic being replaced sits under a wff node and
 				// the blasters return wff-level trees, so strip the
 				// wff wrapper to avoid wff { wff { ... } } nestings
 				// that defeat hook-based simplification.
-				changes[t] = tau::trim(*v);
-				return *v;
+				changes[t] = tau::trim(blasted);
+				return blasted;
+		};
+		auto complement_comparison = [](tref atomic) {
+			return keep_comparison_predicate<node>(atomic, true);
 		};
 
-		// The ordering relations (<, >, <=, >=, their negations, and the
-		// ternary interval) are bitvector-specific bit-recurrences here:
-		// they unconditionally treat their operands as bitvectors (see
-		// bvlt/bvgt/... in bv_predicate_blasting_comparisons.tmpl.h).
-		// Other BA types (qlt, sbf, tau, hsb, nlang, ...) reuse these
-		// same node kinds for their own orderings, already resolved by
-		// their own ba_wff_hooks specialization. Only dispatch to the bv
-		// blasters when at least one operand actually carries a bv BA-type.
+		// Other BA types (qlt, sbf, tau, hsb, nlang, ...) reuse these node
+		// kinds for their own comparisons, already resolved by their own
+		// ba_wff_hooks specialization, and such an atom is kept as it is.
+		// An equality, a disequality or an interval goes to the bv
+		// blasters when some operand carries a bv BA-type.
+		auto has_bv_operand = [&]() {
+			for (tref c : tau::get(t).children())
+				if (is_bv_type_family<node>(tau::get(c).get_ba_type()))
+					return true;
+			return false;
+		};
+		// The ordering blasters are bit-recurrences that read the
+		// bitwidth from the LEFT operand (see bvlt/bvgt/... in
+		// bv_predicate_blasting_comparisons.tmpl.h), so an ordering goes
+		// to them only when its left operand carries the bv type. Keeping
+		// a half-typed atom is conservative; type unification stamps both
+		// sides on every real path.
 		auto is_bv_operands = [&]() {
-			// The ordering blasters read the bitwidth from the
-			// LEFT operand, so the left one must actually carry the
-			// bv type -- an OR-gate admitted left-untyped/right-bv
-			// atoms. Declining such a half-typed atom to rebuild_default
-			// is conservative; type unification stamps both sides on
-			// every real path.
 			tref l = tau::get(t).child(0);
 			return is_bv_type_family<node>(tau::get(l).get_ba_type());
 		};
 
+		// An ordering blaster reads only the operands of its atom, so the
+		// blaster of the complementary order blasts the complement.
 		switch (nt) {
-			case tau::bf_eq: { blast(t, eq_predicate<node>); break; }
-			case tau::bf_neq: { blast(t, neq_predicate<node>); break; }
+			case tau::bf_eq: {
+				if (has_bv_operand()) blast(t, eq_predicate<node>,
+					complement_comparison);
+				else rebuild_default();
+				break;
+			}
+			case tau::bf_neq: {
+				if (has_bv_operand()) blast(t, neq_predicate<node>,
+					complement_comparison);
+				else rebuild_default();
+				break;
+			}
 			case tau::bf_lt: {
-				if (is_bv_operands()) blast(t, lt_predicate<node>);
+				if (is_bv_operands()) blast(t, lt_predicate<node>,
+					gteq_predicate<node>);
 				else rebuild_default();
 				break;
 			}
 			case tau::bf_gt: {
-				if (is_bv_operands()) blast(t, gt_predicate<node>);
+				if (is_bv_operands()) blast(t, gt_predicate<node>,
+					lteq_predicate<node>);
 				else rebuild_default();
 				break;
 			}
 			case tau::bf_lteq: {
-				if (is_bv_operands()) blast(t, lteq_predicate<node>);
+				if (is_bv_operands()) blast(t, lteq_predicate<node>,
+					gt_predicate<node>);
 				else rebuild_default();
 				break;
 			}
 			case tau::bf_gteq: {
-				if (is_bv_operands()) blast(t, gteq_predicate<node>);
+				if (is_bv_operands()) blast(t, gteq_predicate<node>,
+					lt_predicate<node>);
 				else rebuild_default();
 				break;
 			}
 			case tau::bf_nlt: {
-				if (is_bv_operands()) blast(t, nlt_predicate<node>);
+				if (is_bv_operands()) blast(t, nlt_predicate<node>,
+					lt_predicate<node>);
 				else rebuild_default();
 				break;
 			}
 			case tau::bf_ngt: {
-				if (is_bv_operands()) blast(t, ngt_predicate<node>);
+				if (is_bv_operands()) blast(t, ngt_predicate<node>,
+					gt_predicate<node>);
 				else rebuild_default();
 				break;
 			}
 			case tau::bf_nlteq: {
-				if (is_bv_operands()) blast(t, nlteq_predicate<node>);
+				if (is_bv_operands()) blast(t, nlteq_predicate<node>,
+					lteq_predicate<node>);
 				else rebuild_default();
 				break;
 			}
 			case tau::bf_ngteq: {
-				if (is_bv_operands()) blast(t, ngteq_predicate<node>);
+				if (is_bv_operands()) blast(t, ngteq_predicate<node>,
+					gteq_predicate<node>);
 				else rebuild_default();
 				break;
 			}
 			case tau::bf_interval: {
-				tref lo  = tau::get(t)[0].get();
-				tref mid = tau::get(t)[1].get();
-				tref hi  = tau::get(t)[2].get();
-				if (!is_bv_type_family<node>(tau::get(lo).get_ba_type())
-					&& !is_bv_type_family<node>(tau::get(mid).get_ba_type())
-					&& !is_bv_type_family<node>(tau::get(hi).get_ba_type())) {
+				if (!has_bv_operand()) {
 					rebuild_default();
 					break;
 				}
+				tref lo  = tau::get(t)[0].get();
+				tref mid = tau::get(t)[1].get();
+				tref hi  = tau::get(t)[2].get();
 				// a <= b <= c is equivalent to (a <= b) && (b <= c);
 				// blast each comparison separately and conjoin the results.
+				// Read negated, it is the negation of its complement,
+				// (a > b) || (b > c).
+				const bool flip = read_negated(t);
 				tref lo_le_mid = tau::get(tau::bf_lteq, lo, mid);
 				tref mid_le_hi = tau::get(tau::bf_lteq, mid, hi);
-				auto left  = r.merge_take(lteq_predicate<node>(lo_le_mid));
-				auto right = r.merge_take(lteq_predicate<node>(mid_le_hi));
+				const auto bound = flip ? gt_predicate<node>
+					: lteq_predicate<node>;
+				auto left  = r.merge_take(bound(lo_le_mid));
+				auto right = r.merge_take(bound(mid_le_hi));
 				// Failure: child reports already merged above.
 				if (!left || !right) { unresolved = true; break; }
 				if (!*left || !*right) {
@@ -1626,7 +1793,9 @@ static result<tref> wff_predicate_blasting(tref term) {
 					unresolved = true;
 					break;
 				}
-				changes[t] = tau::trim(tau::build_wff_and(*left, *right));
+				changes[t] = tau::trim(flip
+					? tau::build_wff_neg(tau::build_wff_or(*left, *right))
+					: tau::build_wff_and(*left, *right));
 				break;
 			}
 			default: {
@@ -1641,12 +1810,17 @@ static result<tref> wff_predicate_blasting(tref term) {
 
 	post_order<node>(term).search_unique(f);
 
+	// A failed atom left its error in r, which goes out without a value.
+	if (r.has_error()) {
+		LOG_DEBUG << "Predicate blasting failed on an atom of: "
+			<< LOG_FM(term);
+		return r;
+	}
 	if (unresolved) {
 		LOG_DEBUG << "Predicate blasting is all-or-nothing, formula left "
 			"unblasted: " << LOG_FM(term);
-		// with_value: dropped in favor of a merged error on genuine
-		// failure; otherwise this is an ordinary decline, and the
-		// untouched term (not nullptr) is the legitimate value.
+		// An ordinary decline: the untouched term (not nullptr) is the
+		// legitimate value.
 		return r.with_value(term);
 	}
 

@@ -17,6 +17,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "global_limits.h"
+
 namespace idni::tau_lang {
 
 // A reduced ordered BDD without complement edges; node 0 is false and node 1
@@ -112,10 +114,14 @@ struct data_bdd {
 
 	// Fills the table once the time `t` passes.
 	void stop_at(clock::time_point t) { deadline = t; }
-	// Whether the deadline passed; it then fills the table.
+	// Whether the deadline passed; it then fills the table. Every 2^14
+	// calls it also checks the limits of the command (global_limits.h),
+	// which end the work at once.
 	bool passed_deadline() {
-		if (deadline == clock::time_point::max() || until_clock--) return late;
+		if (until_clock--) return late;
 		until_clock = 1u << 14;
+		check_limits();
+		if (deadline == clock::time_point::max()) return late;
 		if (clock::now() >= deadline) late = full = true;
 		return late;
 	}
@@ -470,6 +476,33 @@ inline bool mul(data_bdd& bdd, const bits& x, const bits& y, size_t cap,
 		out = add(bdd, out, part);
 		if (bdd.full || bdd.size() > cap) return false;
 	}
+	return true;
+}
+
+// x / y and x % y by restoring division, with the semantics of the
+// bitvector algebra (unsigned, as SMT-LIB's bvudiv and bvurem): by 0 every
+// bit of the quotient is set and the remainder is x. False when more than
+// `cap` nodes are live on the way, since a quotient may grow the table
+// exponentially.
+inline bool divide(data_bdd& bdd, const bits& x, const bits& y, size_t cap,
+	bits& quotient, bits& remainder)
+{
+	const size_t n = x.size();
+	// The partial remainder takes one bit more than the operands: before
+	// each shift it is below y, or y is 0 and it holds the high bits of x,
+	// so the shift keeps it below 2^(n+1).
+	bits r(n + 1, data_bdd::F), d = y;
+	d.push_back(data_bdd::F);
+	quotient.assign(n, data_bdd::F);
+	for (size_t i = n; i-- > 0; ) {
+		for (size_t j = n; j > 0; --j) r[j] = r[j - 1];
+		r[0] = x[i];
+		const data_bdd::id fits = bdd.neg(less(bdd, r, d));
+		r = select(bdd, fits, sub(bdd, r, d), r);
+		quotient[i] = fits;
+		if (bdd.full || bdd.size() > cap) return false;
+	}
+	remainder.assign(r.begin(), r.begin() + static_cast<std::ptrdiff_t>(n));
 	return true;
 }
 

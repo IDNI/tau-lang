@@ -1,0 +1,4 @@
+# The corpus of the second self-test of check_explicit_verdicts.cmake:
+# explicit_mock_tau.cmake answers this `sat` with `%1: F` and `%2: T`,
+# which is no single verdict F.
+sat F | G o9[t] = 0

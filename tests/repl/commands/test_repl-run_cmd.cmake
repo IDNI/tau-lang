@@ -335,16 +335,16 @@ add_repl_test(run_cmd-ltl_aba_execution-g6_05_w_5steps_variant
 #   run is strategy_exec-exec_sbf_01) ──────────────────────────────────────
 add_repl_test(run_cmd-ltl_aba_execution-g7_02_sbf_g_xorz_5steps
 	"o1:sbf := out console. run 5 steps G (o1[t]:sbf = {X | Z}:sbf)."
-	"o1\\[0\\] := X \\| X' Z[\r\n].*o1\\[1\\] := X \\| X' Z[\r\n].*o1\\[2\\] := X \\| X' Z[\r\n].*o1\\[3\\] := X \\| X' Z[\r\n].*o1\\[4\\] := X \\| X' Z[\r\n]")
+	"o1\\[0\\] := X \\| Z[\r\n].*o1\\[1\\] := X \\| Z[\r\n].*o1\\[2\\] := X \\| Z[\r\n].*o1\\[3\\] := X \\| Z[\r\n].*o1\\[4\\] := X \\| Z[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_03_sbf_g_compound_6steps
 	"o1:sbf := out console. run 6 steps G (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[0\\] := X \\| X' Y Z[\r\n].*o1\\[1\\] := X \\| X' Y Z[\r\n].*o1\\[2\\] := X \\| X' Y Z[\r\n].*o1\\[3\\] := X \\| X' Y Z[\r\n].*o1\\[4\\] := X \\| X' Y Z[\r\n].*o1\\[5\\] := X \\| X' Y Z[\r\n]")
+	"o1\\[0\\] := X \\| Y Z[\r\n].*o1\\[1\\] := X \\| Y Z[\r\n].*o1\\[2\\] := X \\| Y Z[\r\n].*o1\\[3\\] := X \\| Y Z[\r\n].*o1\\[4\\] := X \\| Y Z[\r\n].*o1\\[5\\] := X \\| Y Z[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_04_sbf_g_xandy_7steps
 	"o1:sbf := out console. run 7 steps G (o1[t]:sbf = {X & Y}:sbf)."
 	"o1\\[0\\] := X Y[\r\n].*o1\\[1\\] := X Y[\r\n].*o1\\[2\\] := X Y[\r\n].*o1\\[3\\] := X Y[\r\n].*o1\\[4\\] := X Y[\r\n].*o1\\[5\\] := X Y[\r\n].*o1\\[6\\] := X Y[\r\n]")
 add_repl_test(run_cmd-ltl_aba_execution-g7_05_sbf_g_compound_4steps
 	"o1:sbf := out console. run 4 steps G (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[0\\] := X \\| X' Y Z[\r\n].*o1\\[1\\] := X \\| X' Y Z[\r\n].*o1\\[2\\] := X \\| X' Y Z[\r\n].*o1\\[3\\] := X \\| X' Y Z[\r\n]")
+	"o1\\[0\\] := X \\| Y Z[\r\n].*o1\\[1\\] := X \\| Y Z[\r\n].*o1\\[2\\] := X \\| Y Z[\r\n].*o1\\[3\\] := X \\| Y Z[\r\n]")
 
 # ── Group 8: sbf G input mirroring (input value not asserted -> reuse ${SBFONES}) ──
 add_repl_test(run_cmd-ltl_aba_execution-g8_01_sbf_mirror_3steps
@@ -386,16 +386,49 @@ add_repl_test(run_cmd-ltl_aba_execution-g10_01_sbf_f_xandy_4steps
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_02_sbf_f_compound_5steps
 	"o1:sbf := out console. run 5 steps F (o1[t]:sbf = {X | (Y & Z)}:sbf)."
-	"o1\\[[0-9]+\\] := X \\| X' Y Z[\r\n]" REQUIRES ltlsynt)
+	"o1\\[[0-9]+\\] := X \\| Y Z[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_03_sbf_u_4steps
 	"o1:sbf := out console. run 4 steps (o1[t]:sbf = {X & Y}:sbf) until (o1[t]:sbf = {X | Z}:sbf)."
-	"o1\\[[0-9]+\\] := X \\| X' Z[\r\n]" REQUIRES ltlsynt)
+	"o1\\[[0-9]+\\] := X \\| Z[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_04_sbf_w_5steps
 	"o1:sbf := out console. run 5 steps (o1[t]:sbf = {X | (Y & Z)}:sbf) weak_until (o1[t]:sbf = {X & Y}:sbf)."
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
 add_repl_test(run_cmd-ltl_aba_execution-g10_05_sbf_gf_6steps
 	"o1:sbf := out console. run 6 steps G (F (o1[t]:sbf = {X & Y}:sbf))."
 	"o1\\[[0-9]+\\] := X Y[\r\n]" REQUIRES ltlsynt)
+
+# A shift by a variable amount is computed at the width of its atom and may
+# wrap there (README, the caveats of widening): at one bit i1 << i1 is 0 for
+# i1 = 1, so o1 is 0. The interpreter replaced i1 by its value and normalized
+# again: the shift, now by a literal, was widened to two bits, where 1 << 1
+# is 2, and o1 came out 1.
+add_multiline_repl_test(run_cmd-bv_widened_variable_shift_keeps_its_width
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening REQUIRES bv
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (i1[t]:bv[1] << i1[t]:bv[1] = 0))\\n1\\nq\\n")
+add_multiline_repl_test(run_cmd-bv_modular_variable_shift
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening=false REQUIRES bv
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (i1[t]:bv[1] << i1[t]:bv[1] = 0))\\n1\\nq\\n")
+# The same for a subtraction that goes below 0, which wraps at the width of
+# its atom: 16 bits here, where (0 - 3) + 1 is 65534, the value of the right
+# side, so the comparison holds and o1 is 0. With every input replaced by its
+# value no cast was left in the atom, and a second pass widened it to 17
+# bits, where 131070 <= 65534 is false.
+set(_wrapped_sub "(i1[t]:bv[8] - i2[t]:bv[8]) + i3[t]:bv[8] <= ((i4[t]:bv[8] << {8}:bv[8]) | i5[t]:bv[8])")
+add_multiline_repl_test(run_cmd-bv_widened_subtraction_keeps_its_width
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening REQUIRES bv
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n1\\n255\\n254\\nq\\n")
+# modular: (0 - 3) + 1 = 254 at 8 bits, and 255 << 8 is 0, so 254 <= 254
+add_multiline_repl_test(run_cmd-bv_modular_subtraction
+	"o1\\[0\\] := 0"
+	FAIL_REGEX "o1\\[0\\] := 1|Error"
+	FLAGS --bv-widening=false REQUIRES bv
+	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n1\\n255\\n254\\nq\\n")
 
 # Group 11: bv G constant outputs (the 4-step G(o1 = {#b10110101}) run is
 #   strategy_exec-exec_bv_01, size-only; do NOT assert 181, see the note in
@@ -552,6 +585,24 @@ add_multiline_repl_test(run_cmd-quit_finishes_run
 	"run:"
 	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nq\\n")
 
+# --- functional quantifiers over bitvector arithmetic -----------------------
+# A functional quantifier over bitvector arithmetic is decided bit by bit
+# (bit i of fex x f is 1 when some value of x makes bit i of f 1), so the
+# fixpoint implication of the run's temporal search is decided. x + o1[t]
+# takes every value as x does: its join has every bit set, and the spec is
+# refuted. x * o1[t] has join 0 exactly when o1[t] = 0, which the run
+# plays. Both implications used to be left undecided: the first run printed
+# a give-up before its unsat, and the second answered unsat although o1 = 0
+# satisfies it.
+add_repl_test(run_cmd-fex_over_arithmetic_refuted
+	"run 1 step always ((fex x (x + o1[t]:bv[4])) = 0)"
+	"Tau specification is unsat"
+	FAIL_REGEX "UNKNOWN|could not be decided|gave up|Error" NO_TRACE REQUIRES bv)
+add_repl_test(run_cmd-fex_over_arithmetic_played
+	"run 2 steps always ((fex x (x * o1[t]:bv[4])) = 0)"
+	"o1\\[0\\] := 0[^0-9].*o1\\[1\\] := 0[^0-9]"
+	FAIL_REGEX "UNKNOWN|could not be decided|gave up|unsat|Error" NO_TRACE REQUIRES bv)
+
 # --- a specification that cannot be run -------------------------------------
 # run_cmd returns early when the argument does not yield a formula or an
 # interpreter; the REPL must stay usable rather than crash or hang.
@@ -634,7 +685,7 @@ add_raw_repl_test(run_cmd-issue107_bv_command_controller
 # An incomplete sbf value ("x |") keeps the prompt open (the sbf-parser
 # unexpected-end check in awaiting_more_input); the next line completes it.
 add_multiline_repl_test(run_cmd-sbf_multiline_value
-	"o1\\[0\\] := x \\| x' y"
+	"o1\\[0\\] := x \\| y[\r\n]"
 	NO_FAIL_REGEX STDIN "run always o1[t]:sbf = i1[t]\\nx |\\ny\\nq\\nq\\n")
 
 # ── MIRROR: F and sometimes are one operator, so both spellings mirror ───────
@@ -678,18 +729,26 @@ add_repl_test(run_cmd-warm_up_tautology_sometimes
 add_repl_test(run_cmd-two_outputs_share_an_input_value
 	"i1:tau := in file(\\\"${TF}/tau-xyz_disjunction-length_1.in\\\"). o1:tau := out console. o2:tau := out console. run 1 steps (always (i1[t] = o2[t])) && (sometimes (i1[t] = o1[t]))."
 	"o1\\[0\\] := .*<:x>.*o2\\[0\\] := .*<:x>" REQUIRES ltlsynt hostfs)
-# The values of this run grow with every step; past maxconstantsize the solver
-# gives up with a message instead of overflowing the stack.
+# The values of this run grow with every step; past the option
+# `max-constant-size`, set here to 256, the solver gives up with a message.
 add_repl_test(run_cmd-value_past_constant_size_budget
-	"i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
-	"o1\\[6\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
+	"set max-constant-size 256. i1:tau := in file(\\\"${TF}/tau-nonzero_a1_to_a10-length_10.in\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
+	"o1\\[1\\] := .*passed the constant size budget" REQUIRES hostfs NO_FAIL_REGEX)
 # Over inputs pinned to 0 the values of the same run stay small DNFs: each
 # complement and conjunction drops its repeated and absorbed disjuncts. Which
 # values the solver picks depends on the platform, so the budget is set
-# explicitly above the default; the case above checks the default one.
+# above the 256 of the case above.
 add_repl_test(run_cmd-values_stay_within_constant_size_budget
 	"set max-constant-size 4096. i1:tau := in file(\\\"${A2J}\\\"). o1:tau := out console. run 10 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1 && o1[t] != i1[t])."
 	"o1\\[9\\] := " FAIL_REGEX "Error|passed the constant size budget" REQUIRES hostfs)
+# max-constant-size is 0 by default, which bounds nothing: set to 1, it
+# stopped this run at step 1, the solver giving up on a fresh value.
+add_repl_test(run_cmd-max_constant_size_does_not_stop_a_run
+	"o1:tau := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
+	"o1\\[2\\] := " FAIL_REGEX "rror|constant size budget|no solvable alternative")
+add_repl_test(run_cmd-max_constant_size_does_not_stop_a_run_sbf
+	"o1:sbf := out console. run 3 steps always (o1[t] != o1[t-1] && o1[t] != 0 && o1[t] != 1)."
+	"o1\\[2\\] := " FAIL_REGEX "rror|constant size budget|no solvable alternative")
 
 # a bounded run leaves its session stored: `run N steps` continues it from
 # where it stopped, `memory` shows what it keeps, `stop` discards it
@@ -716,16 +775,16 @@ add_repl_test(run_cmd-fixed_positions_quiet
 # over the variables s, t, e, p; a bare `run 1 steps` continues the run.
 add_multiline_repl_test(run_cmd-one_step_count
 	"o1\\[0\\] := 5.*o1\\[1\\] := 7"
-	FAIL_REGEX "must be quantified|no run to continue"
+	FAIL_REGEX "free variable|no run to continue"
 	STDIN "run 1 steps G o1[t]:bv[8] = i1[t]:bv[8]\\n5\\nrun 1 steps\\n7\\nq\\n")
 add_multiline_repl_test(run_cmd-one_step_count_singular
 	"o1\\[0\\] := 5"
-	FAIL_REGEX "must be quantified"
+	FAIL_REGEX "free variable"
 	STDIN "run 1 step G o1[t]:bv[8] = i1[t]:bv[8]\\n5\\nq\\n")
 # A free variable is refused with its reason as a message, not a metric.
 add_repl_test(run_cmd-free_variable_reason_is_a_message
 	"run o1[t]:bv[8] = x:bv[8]"
-	"cannot appear free \\(value=x"
+	"x is a free variable\\. A specification cannot have one: write <:x>"
 	FAIL_REGEX "free: +0" REQUIRES bv)
 
 # `run 0 steps` runs no step, and a bare `run` then starts the session
@@ -745,3 +804,20 @@ add_raw_repl_test(run_cmd-file_row_kept_across_console_prompt
 	"printf '1\\n2\\n3\\n' > run_cmd_rows.txt && printf 'i1 : bv[8] := in file(\"run_cmd_rows.txt\").\\ni2 : bv[8] := in console.\\no1 : bv[8] := out console.\\no2 : bv[8] := out console.\\nrun 2 steps (o1[t] = i1[t]) && (o2[t] = i2[t])\\n7\\n8\\nquit\\n' | ${TAU_RUN} -X; rm -f run_cmd_rows.txt"
 	"o1\\[0\\] := 1[^0-9].*o2\\[0\\] := 7[^0-9].*o1\\[1\\] := 2[^0-9].*o2\\[1\\] := 8[^0-9]"
 	FAIL_REGEX "stream has ended" REQUIRES hostfs bv)
+
+# A step keeps the report of each path and probe it rejected on its way to
+# its values, but none of their messages reaches the user: they go to the
+# debug log. With preprocessing each step of this bitvector run rejects
+# paths whose solver answers "No solution found". The run prints its
+# outputs and nothing of those, with the benchmarks off (warnings go to
+# stderr) and on (the step reports go to stdout).
+add_repl_test(run_cmd-rejected_candidates_print_nothing
+	"run 3 steps G(ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4])"
+	"o1\\[0\\] := 4[^0-9].*o1\\[1\\] := 14[^0-9].*o1\\[2\\] := 14[^0-9]"
+	FLAGS --preprocessing true --benchmarks false NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)
+add_repl_test(run_cmd-rejected_candidates_print_nothing_in_benchmarks
+	"run 1 steps G(ex y:bv[4] o1[t]:bv[4] = y * { 2 }:bv[4] && y > o1[t-1]:bv[4])"
+	"o1\\[0\\] := 4[^0-9].*rejected candidate"
+	FLAGS --preprocessing true NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found" REQUIRES bv)

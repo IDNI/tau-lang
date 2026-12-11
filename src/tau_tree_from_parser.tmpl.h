@@ -1,11 +1,87 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include "tau_tree.h"
+#include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "from_parser"
 
 namespace idni::tau_lang {
+
+/// The largest step, offset, index, width or count of a specification: half
+/// the range of int_t, so that the sum of two of them is exact.
+inline constexpr uint64_t max_count_literal = static_cast<uint64_t>(
+	std::numeric_limits<int_t>::max() / 2);
+/// The largest history position, `%N`: one that size_t holds on every
+/// target, wasm32 included.
+inline constexpr uint64_t max_history_position =
+	std::numeric_limits<uint32_t>::max();
+/// What a literal above max_count_literal is refused with.
+inline const std::string& count_out_of_range() {
+	static const std::string m = "numeric literal is out of range: a step, "
+		"offset, index, width or count is at most "
+		+ std::to_string(max_count_literal);
+	return m;
+}
+/// What a history position above max_history_position is refused with.
+inline const std::string& history_position_out_of_range() {
+	static const std::string m = "numeric literal is out of range: a history "
+		"position is at most " + std::to_string(max_history_position);
+	return m;
+}
+
+// The uninterpreted constant <:c> that @p root binds, with a description of
+// the binding, or nullptr when there is none. A constant is a symbol of the
+// signature: binding it would make a second object of the same name. It is
+// bound when it stands as the variable of a quantifier (ex, all, fex, fall)
+// or as a whole argument of a definition head, a formal parameter. A
+// constant elsewhere in a head (inside a pattern, an offset or a fallback)
+// or in the index of a bound stream variable binds nothing.
+template <NodeType node>
+std::pair<tref, const char*> bound_uconst(tref root) {
+	using tau = tree<node>;
+	auto as_uconst = [](tref t) -> tref {
+		if (tau::get(t).is(tau::bf) && tau::get(t).children_size() == 1)
+			t = tau::get(t).first();
+		return tau::get(t).is(tau::variable)
+			&& tau::get(t).child_is(tau::uconst_name) ? t : nullptr;
+	};
+	auto binders = tau::get(root).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::wff_all) || t.is(tau::wff_ex)
+			|| t.is(tau::bf_fall) || t.is(tau::bf_fex)
+			|| t.is(tau::rec_relation);
+	});
+	for (tref b : binders) {
+		const auto& t = tau::get(b);
+		if (!t.is(tau::rec_relation)) {
+			if (tref c = as_uconst(t.first()))
+				return { c, "by a quantifier" };
+			continue;
+		}
+		// the head's own reference, not one in a pattern of it
+		tref ref = tau::get(t.first()).is(tau::ref) ? t.first()
+			: tau::get(t.first()).find_top(is<node, tau::ref>);
+		tref args = ref ? tau::get(ref).find_top(is<node, tau::ref_args>)
+			: nullptr;
+		if (args) for (tref arg : tau::get(args).get_children())
+			if (tref c = as_uconst(tau::get(arg).is(tau::ref_arg)
+					&& tau::get(arg).children_size() == 1
+					? tau::get(arg).first() : arg))
+				return { c, "as a parameter of a definition" };
+	}
+	return { nullptr, nullptr };
+}
+
+// The error for the constant @p c that bound_uconst found bound @p where.
+template <NodeType node>
+std::string bound_uconst_message(tref c, const char* where) {
+	using tau = tree<node>;
+	return "The constant "
+		+ TAU_TO_STR(tau::get(tau::variable, tau::get(c).first()))
+		+ " cannot be bound " + where + ": a constant is a symbol of "
+		"the signature and names one object everywhere. Use a variable.";
+}
 
 //------------------------------------------------------------------------------
 // Transformer from tau_parser::tree
@@ -131,13 +207,34 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			return x;
 		};
 
+		// A step, an offset, an index, a width or a count is read back as
+		// an int_t (get_payload_int, get_integer) and added to others, as
+		// a lookback to a step. A larger literal used to be cut to 32 bits
+		// without a word: `F [t = 2147483648]` was asked at step
+		// -2147483648. Half the range keeps the sum of two of them exact.
+		// The value of the digits child <d>, or 0 after reporting the
+		// literal as written with <message> when it is above <max>.
+		auto checked_digits = [&r, &m_get](tref d, uint64_t max,
+			const std::string& message) -> uint64_t
+		{
+			const uint64_t value = m_get(d).data();
+			if (value <= max) return value;
+			r.error(code::out_of_range, message, {{label::value,
+				tau_parser::tree::get(d).get_terminals()}});
+			return 0;
+		};
+		auto checked_count = [&checked_digits](tref d) -> uint64_t {
+			return checked_digits(d, max_count_literal,
+				count_out_of_range());
+		};
+
 		// takes data value from a preprocessed digit subnode
 		// and negates if '-' sign is parsed (if children size == 2)
-		auto process_integer = [&ptr, &m_get]() -> int_t {
+		auto process_integer = [&ptr, &checked_count]() -> int_t {
 			trefs ch = ptr.get_children(); // 1 or 2
 			bool neg = ch.size() == 2;
-			int_t i = get_payload_int<node>( // get data from child 0 or 1
-				m_get(ch[neg]));
+			int_t i = static_cast<int_t>(checked_count(
+				ch[neg])); // data of child 0 or 1
 			return neg ? -i : i;
 		};
 
@@ -176,26 +273,22 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				//  - node::data is a bitfield narrower than 64
 				//    bits, so the node constructor would truncate
 				//    anything above node::data_mask.
-				// Both are reported as a parse failure. The
-				// value is read at 64 bits and must also fit
-				// size_t, the type node data is read back as:
-				// on wasm32 size_t has 32 bits.
+				// The digits are a step, an offset, an index,
+				// a width or a count (num, integer), or a
+				// history position (history_id), and each of
+				// those refuses a literal above its own bound,
+				// far below data_mask, with the literal as
+				// written. A literal that does not parse at 64
+				// bits or fit the node is kept as data_mask,
+				// above every bound, so that its parent
+				// refuses it with the same message on every
+				// target.
+				static_assert(node::data_mask > max_history_position
+					&& max_history_position > max_count_literal);
 				const std::string ds = ptr.get_terminals();
-				uint64_t value = 0;
-				bool fits = false;
+				uint64_t value = node::data_mask;
 				if (auto v = parse_whole_integer<uint64_t>(ds))
-					value = *v, fits = true;
-				if (!fits || value > node::data_mask
-					|| value > std::numeric_limits<size_t>::max())
-				{
-					// Keep producing a node so that the rest
-					// of the traversal stays well formed; the
-					// error discards the whole tree.
-					r.error(code::out_of_range,
-						"numeric literal is out of range",
-						{{label::value, ds}});
-					value = 0;
-				}
+					if (*v < node::data_mask) value = *v;
 				x = getx_data(value);
 				break;
 			}
@@ -205,8 +298,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 			// digital terminals (same as is_digital_nt())
 			case num:
+				x = getx_data(checked_count(ptr.only_child()));
+				break;
 			case history_id:
-				x = getx_data(m_get(ptr.only_child()).data());
+				x = getx_data(checked_digits(ptr.only_child(),
+					max_history_position,
+					history_position_out_of_range()));
 				break;
 
 			case tau_parser::type: {
@@ -300,6 +397,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					if (m_ref(c)) ch.push_back(m_ref(c));
 				}
 				x = getx(ch);
+				// a history reference standing as a formula: the stored
+				// tree, as it is typed
+				if (nt == wff && options.history_lookup && ch.size() == 1
+					&& tree<node>::get(ch[0]).is(tree<node>::history))
+				{
+					tref stored = (*options.history_lookup)(ch[0]);
+					if (!stored) r.error(code::invalid_argument,
+						"the history reference cannot be used here");
+					else x = stored;
+				}
 
 				// update io_context by stream's input_def or output_def
 				if ((nt == input_def || nt == output_def)
@@ -324,7 +431,14 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (r.has_error()) return r;
 		if (m.find(ptr.get()) == m.end()) return r.with_value(nullptr);
 		transformed = m_ref(ptr.get());
+		if (options.as_written) *options.as_written = transformed;
 		LOG_DEBUG << "Parse tree transformed into: " << LOG_VAL(transformed);
+
+		if (auto [c, where] = bound_uconst<node>(transformed); c) {
+			r.error(code::type_error,
+				bound_uconst_message<node>(c, where));
+			return r;
+		}
 
 		if (options.flatten_adts) {
 			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,
@@ -375,8 +489,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
 		transformed = unnest_nested_always<node>(transformed);
+		// before the bare conjuncts beside a future operator are scoped
+		if (options.warn_implicit_always)
+			warn_implicit_always_of_input<node>(transformed, r);
 		transformed = scope_bare_clauses<node>(transformed);
-		TAU_TRY(transformed, shift_forward_references<node>(transformed));
+		{
+			std::optional<defer_past_forward_shift_scope> defer;
+			if (options.defer_past_forward_shift) defer.emplace();
+			TAU_TRY(transformed,
+				shift_forward_references<node>(transformed));
+		}
 
 		//Check for semantic errors in expression
 		TAU_TRY(bool sem_error, has_semantic_error<node>(transformed));
@@ -418,8 +540,17 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	// As final step, convert the bound variables to a canonical numbered representation
 	// This only makes sense in combination with type inference since
 	// otherwise quantified variables cannot be correctly caught.
-	if (options.infer_ba_types)
+	// The renaming rebuilds every node above a bound variable, so it runs
+	// with the hooks only when the parse asked for them: a parse without
+	// them (the REPL's) would otherwise fold what is under a quantifier and
+	// nothing else, before the types are known (`ex v (v & v = z)` became
+	// `ex v (v = z)`, and a later substitution of a qlt point for z met no
+	// meet to refuse).
+	if (options.infer_ba_types) {
+		std::optional<use_hooks_guard<node>> hooks_off;
+		if (!options.reget_with_hooks) hooks_off.emplace(false);
 		transformed = canonize_quantifier_ids<node>(transformed);
+	}
 	LOG_TRACE << "get/transformed: " << LOG_VAL(transformed);
 	return r.with_value(transformed);
 }
@@ -469,8 +600,9 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	tau_dynamic_context fallback_names;
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
-	auto result = tau_parser::instance()
-		.parse(source.c_str(), source.size(), parse);
+	limited_reading text(source, command_limits_due());
+	auto result = text.parse(tau_parser::instance(), parse);
+	answer_stopped_reading(text);
 	return tree<node>::get(result, options);
 }
 

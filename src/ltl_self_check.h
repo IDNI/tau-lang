@@ -35,17 +35,72 @@ inline tv tv_and(tv a, tv b) {
 }
 inline tv tv_or(tv a, tv b) { return tv_not(tv_and(tv_not(a), tv_not(b))); }
 
-// The values a run gave each stream, by name and step.
+// The values a run gave each stream, by name and step, and the values it
+// chose for its uninterpreted constants (interpreter::chosen_constants).
 template <NodeType node>
 struct trace {
 	std::map<std::pair<std::string, int_t>, htref> values;
 	int_t length = 0;
+	assignment<node> constants;
 };
+
+// Whether fm reads an uninterpreted constant the run has given no value:
+// one the normalized specification no longer reads, so the run never chose
+// it.
+template <NodeType node>
+bool reads_free_constant(tref fm, const trace<node>& tr) {
+	using tau = tree<node>;
+	if (!tau::get(fm).find_top(is_uconst<node>)) return false;
+	tref bound = tr.constants.empty() ? fm
+		: rewriter::replace<node>(fm, tr.constants);
+	return tau::get(bound).find_top(is_uconst<node>) != nullptr;
+}
 
 // The values eval has given, by formula and step, for one trace. A past
 // operator reads every step before its own, so without them a nesting of
-// depth d under an `always` costs length^(d+1) evaluations.
-using eval_memo = std::map<std::pair<tref, int_t>, tv>;
+// depth d under an `always` costs length^(d+1) evaluations. It also counts
+// the reads of formulas without a temporal operator on a step that got an
+// answer, and those whose decision gave none.
+struct eval_memo : std::map<std::pair<tref, int_t>, tv> {
+	size_t decided = 0, undecided = 0;
+};
+
+// The check's interpreter reads and writes memory only: every stream of the
+// session, a tuple stream by its root, is remapped to an in-memory one. A
+// file stream would be opened as for a run, which empties an output file the
+// user's own run wrote. Building an interpreter stores its remaps in the
+// session's io context, so the context's own remaps are put back when the
+// check ends, also on unwinding.
+template <NodeType node>
+struct memory_streams_scope {
+	io_context<node>& ctx;
+	input_streams_remap saved_inputs;
+	output_streams_remap saved_outputs;
+	interpreter_options options;
+	memory_streams_scope()
+		: ctx(*definitions<node>::instance().get_io_context()),
+		saved_inputs(ctx.input_remaps), saved_outputs(ctx.output_remaps)
+	{
+		for (const auto& [v, _] : ctx.inputs)
+			options.input_remaps[get_var_name<node>(v->get())]
+				= std::make_shared<vector_input_stream>();
+		for (const auto& [v, _] : ctx.outputs)
+			options.output_remaps[get_var_name<node>(v->get())]
+				= std::make_shared<vector_output_stream>();
+		for (const auto& [root, layout] : ctx.adt_streams) {
+			if (layout.is_input) options.input_remaps[dict(root)]
+				= std::make_shared<vector_input_stream>();
+			else options.output_remaps[dict(root)]
+				= std::make_shared<vector_output_stream>();
+		}
+	}
+	~memory_streams_scope() {
+		ctx.input_remaps = std::move(saved_inputs);
+		ctx.output_remaps = std::move(saved_outputs);
+	}
+	memory_streams_scope(const memory_streams_scope&) = delete;
+	memory_streams_scope& operator=(const memory_streams_scope&) = delete;
+};
 
 template <NodeType node>
 tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo);
@@ -58,6 +113,12 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	if (n.equals_T()) return tv::t;
 	if (n.equals_F()) return tv::f;
 	if (!n.has_child()) return tv::open;
+	// A part without a temporal operator that reads a constant the run
+	// has no value for is read whole, below: its comparisons read one
+	// value of the constant, and split up each would choose its own
+	// (`<:c> = 0 && <:c> = 1` read as true).
+	const bool whole = !n.find_top(is_child_temporal_quantifier<node>)
+		&& reads_free_constant<node>(fm, tr);
 	const auto& op = n[0];
 	auto sub = [&](size_t i, int_t at) {
 		return eval<node>(op.child(i), at, tr, memo);
@@ -79,7 +140,7 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 		}
 		return tv::open;
 	};
-	switch (op.get_type()) {
+	if (!whole) switch (op.get_type()) {
 	case tau::wff_neg: return tv_not(sub(0, t));
 	case tau::wff_and: {
 		tv v = tv::t;
@@ -143,22 +204,82 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// a formula without a temporal operator: its streams and time
 	// constraints read at step t
 	if (n.find_top(is_child_temporal_quantifier<node>)) return tv::open;
+	// With arithmetic widening on, an atom's meaning depends on its shape
+	// (bv_widening.h, widen_atom): an equation with a stream on one side
+	// keeps the low bits of the other side, one between two terms
+	// compares them exactly, and a shift grows by a written amount but
+	// not by a stream's. A value written in place of a stream changes the
+	// shape: with 254, 255 and 255, `o1[t] = i1[t] + i2[t]` becomes
+	// `{254} = {255} + {255}`, false, where the decision and the run read
+	// the clause as true. So with widening on, a stream of a type with
+	// arithmetic stays, an equation pins it to its value, and the clause
+	// reads as the decision reads it. Widening reads no other type, and
+	// a pin can be wrong there: a qlt variable is a point, while the
+	// check draws an input as its type's 0 or 1, which no point equals.
+	// A value written in place reads the same as the stream otherwise.
+	const bool widening = pack_widening_active<node>();
 	subtree_map<node, tref> m;
+	// a stream the trace has no row for: the formula may still be decided
+	// by the rest, a time constraint above all (`[t = 0] && o9[9] = <:c>`
+	// is false at step 1)
+	bool missing = false;
+	trefs pins;
 	for (tref v : n.select_top(is_child<node, tau::io_var>)) {
 		const int_t at = is_io_initial<node>(v) ? get_io_time_point<node>(v)
 			: t - get_io_var_shift<node>(v);
 		auto it = tr.values.find({ get_var_name<node>(v), at });
-		if (at < 0 || it == tr.values.end()) return tv::open;
-		m[v] = tau::trim(it->second->get());
+		if (at < 0 || it == tr.values.end()) { missing = true; continue; }
+		tref value = it->second->get();
+		if (widening && pack_type_has_arith_ops<node>(
+				tau::get(value).get_ba_type()))
+			pins.push_back(build_bf_eq<node>(tau::get(tau::bf, v),
+				value));
+		else m[v] = tau::trim(value);
 	}
 	for (tref c : n.select_top(is<node, tau::constraint>))
 		m[c] = tau::trim(ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F());
+	// the constants at the values the run chose
+	for (const auto& [c, v] : tr.constants) m[c] = v;
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
-	if (tau::get(ground).equals_T()) return tv::t;
-	if (tau::get(ground).equals_F()) return tv::f;
-	auto sat = is_non_temp_nso_satisfiable<node>(ground);
-	if (!sat.has_value()) return tv::open;
-	return sat.value() ? tv::t : tv::f;
+	if (tau::get(ground).equals_T() || tau::get(ground).equals_F()) {
+		++memo.decided;
+		return tau::get(ground).equals_T() ? tv::t : tv::f;
+	}
+	if (missing) {
+		++memo.undecided;
+		return tv::open;
+	}
+	// the pinned streams read as the decision reads them
+	auto pinned = [&](tref f) {
+		if (pins.empty()) return f;
+		trefs all = pins;
+		all.push_back(f);
+		return tau::build_wff_and(all);
+	};
+	auto sat = is_non_temp_nso_satisfiable<node>(pinned(ground));
+	if (!sat.has_value()) {
+		++memo.undecided;
+		return tv::open;
+	}
+	if (!sat.value()) {
+		++memo.decided;
+		return tv::f;
+	}
+	// A constant without a value is one value for the whole run, not one
+	// per comparison: the part is true when it holds for every value,
+	// false when for none, and open otherwise.
+	if (!tau::get(ground).find_top(is_uconst<node>)) {
+		++memo.decided;
+		return tv::t;
+	}
+	auto refuted = is_non_temp_nso_satisfiable<node>(
+		pinned(tau::build_wff_neg(ground)));
+	if (!refuted.has_value() || refuted.value()) {
+		++memo.undecided;
+		return tv::open;
+	}
+	++memo.decided;
+	return tv::t;
 }
 
 // fm's value at step t of tr.
@@ -192,6 +313,8 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	const htref keep_fm = tau::geth(fm);
 	// the run's report is the check's own business: a run that fails tells
 	// nothing about the verdict
+	// declared before the interpreter, which it outlives
+	memory_streams_scope<node> memory_only;
 	struct building_scope {
 		building_scope() {
 			ltl_self_check_building = true;
@@ -201,7 +324,7 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	};
 	auto interp = [&] {
 		building_scope building;
-		return api<node>::get_interpreter(fm);
+		return api<node>::get_interpreter(fm, memory_only.options);
 	}();
 	if (ltl_self_check_game_too_large) {
 		ltl_self_check_game_too_large = false;
@@ -295,6 +418,16 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	if (tau::get(spec).is(tau::spec))
 		spec = tau::get(spec).find_top(is<node, tau::wff>);
 	if (!spec) return r.with_value(std::nullopt);
+	// The run chose one value for each uninterpreted constant, and a
+	// comparison is read with it (eval_step). Left free, a constant was
+	// chosen anew in every comparison: `0 = <:c>` passed as satisfiable
+	// beside the conjunct `<:c> = 1`, and under a negated `once` that read
+	// as a violation of a specification the run keeps. The clauses and
+	// their start steps are taken from the formula as written: with the
+	// values substituted first, `(H [t = 0] || F (<:c> != 0)) &&
+	// G(<:c> = 0)` lost its future operator and its `H` was read at every
+	// step.
+	tr.constants = i.chosen_constants();
 	const bool has_future = tau::get(spec).find_top(
 		is_future_temporal_quantifier<node>) != nullptr;
 	trefs clauses = has_future ? get_cnf_wff_clauses<node>(spec)
@@ -311,17 +444,25 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	for (tref c : clauses)
 		if (is_always(c)) always_start = std::max(always_start, lookback(c));
 	eval_memo memo;
+	// how many reads the check decided, and how many it could not
+	auto counted = [&]() -> decltype(r)& {
+		if (memo.decided)
+			r.report().count("self_check_reads", memo.decided);
+		if (memo.undecided) r.report().count(
+			"self_check_reads_undecided", memo.undecided);
+		return r;
+	};
 	for (tref c : clauses) {
 		tref clause = is_always(c) && !tau::get(c).child_is(tau::wff_always)
 			? tau::build_wff_always(c) : c;
 		const int_t start = is_always(c) ? always_start : lookback(c);
 		if (start >= tr.length) continue;
 		if (eval<node>(clause, start, tr, memo) == tv::f)
-			return r.with_value(std::string("the run of ")
+			return counted().with_value(std::string("the run of ")
 				+ std::to_string(tr.length) + " steps violates "
 				+ truncate_for_message(TAU_TO_STR(c)));
 	}
-	return r.with_value(std::nullopt);
+	return counted().with_value(std::nullopt);
 }
 
 } // namespace idni::tau_lang

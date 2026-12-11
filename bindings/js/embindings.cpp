@@ -15,6 +15,7 @@
 #include <unordered_map>
 
 #include "tau.h"
+#include "cli_options.h"
 
 using namespace idni;
 using namespace idni::tau_lang;
@@ -70,11 +71,17 @@ solver_mode parse_solver_mode(const std::string& mode) {
 	return solver_mode::general;
 }
 
-boost::log::trivial::severity_level parse_severity(const std::string& lvl) {
-	if (lvl == "trace") return boost::log::trivial::trace;
-	if (lvl == "debug") return boost::log::trivial::debug;
-	if (lvl == "error") return boost::log::trivial::error;
-	return boost::log::trivial::info;
+// Sets the severity from one of the words of the CLI's -S. False, with the
+// reason as the last error, for any other word.
+bool js_set_severity(const std::string& word) {
+	g_last_error.clear();
+	auto level = severity_codec{}.from_value(word);
+	if (!level.has_value()) {
+		set_last_error(level);
+		return false;
+	}
+	tau_api::set_severity(level.value());
+	return true;
 }
 
 // The value of the api call @p call made, as @p to_val renders it, or null
@@ -243,14 +250,17 @@ val js_option_names() {
 // assumed into the skeleton it is given, and every bound of the data game
 // played on its game (closed regions, BDD nodes and memo, tabulated values,
 // the Mealy view and the table `tau compile` carries of it) have nothing to
-// act on. The two LTL(ABA) budgets that act before or without ltlsynt
-// (set_ltl_qe_max_vars, set_ltl_max_refinement_rounds) are bound.
+// act on. The LTL(ABA) budget that acts before or without ltlsynt
+// (set_ltl_max_refinement_rounds) is bound.
 struct count_setter {
 	const char* name;
 	void (*set)(size_t);
 	size_t (*get)();
 };
 constexpr count_setter count_setters[] = {
+	{ "set_time_limit", &tau_api::set_time_limit, &tau_api::get_time_limit },
+	{ "set_memory_limit", &tau_api::set_memory_limit,
+		&tau_api::get_memory_limit },
 	{ "set_block_max_splits", &tau_api::set_block_max_splits,
 		&tau_api::get_block_max_splits },
 	{ "set_block_max_rounds", &tau_api::set_block_max_rounds,
@@ -261,10 +271,6 @@ constexpr count_setter count_setters[] = {
 		&tau_api::get_lgrs_max_vars },
 	{ "set_block_squeeze_cap", &tau_api::set_block_squeeze_cap,
 		&tau_api::get_block_squeeze_cap },
-	{ "set_max_fixpoint_steps", &tau_api::set_max_fixpoint_steps,
-		&tau_api::get_max_fixpoint_steps },
-	{ "set_max_flag_search_steps", &tau_api::set_max_flag_search_steps,
-		&tau_api::get_max_flag_search_steps },
 	{ "set_max_def_passes", &tau_api::set_max_def_passes,
 		&tau_api::get_max_def_passes },
 	{ "set_max_enum_steps", &tau_api::set_max_enum_steps,
@@ -290,8 +296,6 @@ constexpr count_setter count_setters[] = {
 		&tau_api::get_max_cover_products },
 	{ "set_max_constant_size", &tau_api::set_max_constant_size,
 		&tau_api::get_max_constant_size },
-	{ "set_ltl_qe_max_vars", &tau_api::set_ltl_qe_max_vars,
-		&tau_api::get_ltl_qe_max_vars },
 	{ "set_ltl_max_refinement_rounds", &tau_api::set_ltl_max_refinement_rounds,
 		&tau_api::get_ltl_max_refinement_rounds },
 	{ "set_bf_dependence_max_nodes", &tau_api::set_bf_dependence_max_nodes,
@@ -346,10 +350,7 @@ EMSCRIPTEN_BINDINGS(tau) {
 	emscripten::function("set_indenting", &tau_api::set_indenting);
 	emscripten::function("set_highlighting", &tau_api::set_highlighting);
 	emscripten::function("set_colors", &tau_api::set_colors);
-	emscripten::function("set_severity", optional_override(
-		[](const std::string& lvl) {
-			tau_api::set_severity(parse_severity(lvl));
-		}));
+	emscripten::function("set_severity", &js_set_severity);
 
 	for (const count_setter& s : count_setters) {
 		emscripten::function(s.name, s.set);

@@ -5,6 +5,8 @@
 #include "backends/cvc5/cvc5_term_text.h"
 #include "bounded_child.h"
 
+#include <limits>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "bv_ba_solver"
 
@@ -37,13 +39,14 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 // Memoised worker. Caches tref -> cvc5::Term, keyed by (tref, ctx).
 //
 // A subtree's translation isn't context-free: `variable` resolves through
-// `vars`, mutated (save/restore) by wff_all/wff_ex, which can shadow the
-// same tref -- so a plain per-tref cache would replay a translation under
-// the wrong binding.
+// `vars`, mutated (save/restore) by the binders (wff_all, wff_ex, bf_fall,
+// bf_fex), which can shadow the same tref -- so a plain per-tref cache would
+// replay a translation under the wrong binding.
 //
 // `ctx` identifies the enclosing binder instance instead (0 at top level,
-// else a fresh ctx_counter value per binder entry). Each wff_all/wff_ex
-// node is entered at most once per call, so every subtree reached while
+// else a fresh ctx_counter value per binder entry). Each binder that binds
+// is entered at most once per call (one that declines binds nothing, and a
+// new entry gets a new context), so every subtree reached while
 // that instance is live sees the same `vars` -- memoizing per (tref, ctx)
 // is sound even under shadowing.
 template <NodeType node>
@@ -80,7 +83,10 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		case tau::wff: case tau::bf: case tau::bf_parenthesis:
 		case tau::ctnvar:
 			return wrap;
-		case tau::wff_all: case tau::wff_ex:	return binder;
+		// a functional quantifier binds its variable as these do; up
+		// makes its join or meet over the values of the variable
+		case tau::wff_all: case tau::wff_ex:
+		case tau::bf_fall: case tau::bf_fex:	return binder;
 		case tau::wff_neg: case tau::bf_neg: case tau::bf_cast:
 			return unary;
 		case tau::wff_and: case tau::wff_or:
@@ -282,7 +288,8 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		}
 		tref v = tau::get(n).first();
 		// a bound "variable" that is not one (variable capture in
-		// substitution) binds nothing; the body is taken as it is
+		// substitution) binds nothing; the body is taken as it is,
+		// and a functional quantifier declines (see up)
 		if (!is<node>(v, tau::variable)) return true;
 		// a binder whose width cannot be read is dropped like an unbound
 		// capture; the report of an invalid id waits for the next boundary
@@ -325,11 +332,15 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 			// the body is the second child; the first is the bound
 			// variable, which resolves through vars to its own term
 			const std::optional<bv>& body = vals[base + cs - 1];
+			const bool functional = nt == tau::bf_fex
+				|| nt == tau::bf_fall;
 			if (binders.empty() || binders.back().var
 				!= tau::get(n).first())
 			{
-				// bound nothing (see down), so no quantifier
-				res = body;
+				// bound nothing (see down), so no quantifier; a
+				// functional quantifier has no value without the
+				// values of its variable, so it declines
+				if (!functional) res = body;
 				break;
 			}
 			const binding b = binders.back();
@@ -337,7 +348,17 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 			ctxs.pop_back();
 			if (b.outer) vars[b.var] = b.outer.value();
 			else vars.erase(b.var);
-			if (body) res = nt == tau::wff_all
+			if (!body) break;
+			// fex is the join and fall the meet of the body over
+			// every value of the variable, bit by bit
+			if (functional) {
+				if (body.value().getSort().isBitVector())
+					res = nt == tau::bf_fex
+						? make_bitvector_join_over(b.x, body.value())
+						: make_bitvector_meet_over(b.x, body.value());
+				break;
+			}
+			res = nt == tau::wff_all
 				? make_term_forall({ b.x }, body.value())
 				: make_term_exists({ b.x }, body.value());
 			break;
@@ -539,9 +560,15 @@ bool has_blasting_residue(tref form) {
  * over bitvectors; `bv_formula_sat_status` turns that default off when this
  * predicate holds. A formula whose quantifiers all point the same way, or whose
  * two kinds sit in unrelated branches, does not need it.
+ *
+ * A functional quantifier (`fex`, `fall`) counts as both kinds: bv_eval_node
+ * decides each bit of it by a quantifier in the condition of a selection,
+ * which holds in both polarities, so it alternates with every quantifier
+ * around it and inside it.
  * @tparam node Tree node type.
  * @param form Formula to inspect.
- * @return `true` if some `wff_all` has a `wff_ex` below it, or vice versa.
+ * @return `true` if some `wff_all` has a `wff_ex` below it, or vice versa,
+ * or a functional quantifier has a quantifier of any kind above or below it.
  */
 template <NodeType node>
 bool has_alternating_quantifiers(tref form) {
@@ -550,37 +577,41 @@ bool has_alternating_quantifiers(tref form) {
 		if (tau::get(q).find_top(is<node, tau::wff_ex>)) return true;
 	for (tref q : tau::get(form).select_all(is<node, tau::wff_ex>))
 		if (tau::get(q).find_top(is<node, tau::wff_all>)) return true;
+	auto any_quantifier = [](tref n) {
+		return is_quantifier<node>(n) || is_functional_quantifier<node>(n);
+	};
+	// the body of a quantifier is its second child, the first its variable
+	for (tref q : tau::get(form).select_all(is_functional_quantifier<node>))
+		if (tau::get(tau::get(q).second()).find_top(any_quantifier))
+			return true;
+	for (tref q : tau::get(form).select_all(is_quantifier<node>))
+		if (tau::get(tau::get(q).second()).find_top(
+			is_functional_quantifier<node>)) return true;
 	return false;
 }
 
 /**
- * @brief Whether cvc5 may not return on @p t: it holds a quantifier and a
- * product, quotient or remainder of two values neither of which is a
- * constant.
+ * @brief Whether cvc5 may not return on @p t: it holds a product, quotient
+ * or remainder of two values neither of which is a constant.
  *
- * Only such a question goes to a child process. cvc5 decides a
- * quantifier-free one by bit-blasting, and linear arithmetic under
- * quantifiers by its invertibility conditions, both in bounded time; a
+ * Only such a question goes to a child process under bv-solve-timeout, with
+ * binders or without: bit-blasting the product of two open 48-bit values is
+ * factoring (under a limit of the command every question does:
+ * bv_limited_by_command). cvc5 decides linear arithmetic, under quantifiers
+ * by its invertibility conditions, in finite (if not always short) time; a
  * child costs a fork and a copy of every page the solver writes, which the
- * many small quantified questions of tests/benchmark/fixtures/satisfiability
+ * many small linear questions of tests/benchmark/fixtures/satisfiability
  * would pay several times over.
  * @param t Translated cvc5 term of the question.
- * @param quantifier_free The question is decided with its binders dropped
- * (`bv_quantifier_free_decision`): the eager bitblasting of a nonlinear
- * matrix is bounded as its quantified decision is.
- * @return `true` iff @p t is both quantified and nonlinear.
+ * @return `true` iff @p t is nonlinear.
  */
-inline bool bv_needs_bound(const cvc5::Term& t, bool quantifier_free = false)
-{
+inline bool bv_needs_bound(const cvc5::Term& t) {
 	std::unordered_set<uint64_t> seen;
 	std::vector<cvc5::Term> stack{ t };
-	bool quantified = quantifier_free, nonlinear = false;
-	while (!stack.empty() && !(quantified && nonlinear)) {
+	while (!stack.empty()) {
 		cvc5::Term x = stack.back(); stack.pop_back();
 		if (!seen.insert(x.getId()).second) continue;
 		const auto k = x.getKind();
-		if (k == cvc5::Kind::FORALL || k == cvc5::Kind::EXISTS)
-			quantified = true;
 		if (k == cvc5::Kind::BITVECTOR_MULT
 			|| k == cvc5::Kind::BITVECTOR_UDIV
 			|| k == cvc5::Kind::BITVECTOR_UREM)
@@ -588,12 +619,21 @@ inline bool bv_needs_bound(const cvc5::Term& t, bool quantifier_free = false)
 			size_t open = 0;
 			for (size_t i = 0; i < x.getNumChildren(); ++i)
 				if (!x[i].isBitVectorValue()) ++open;
-			if (open > 1) nonlinear = true;
+			if (open > 1) return true;
+		}
+		// a quantifier in the condition of a selection, which is how
+		// fex and fall translate (one per bit), is not linear arithmetic
+		// under quantifiers: nothing bounds cvc5's instantiation on it,
+		// so such a question is bounded as a quantified nonlinear one
+		if (k == cvc5::Kind::ITE) {
+			const auto c = x[0].getKind();
+			if (c == cvc5::Kind::FORALL || c == cvc5::Kind::EXISTS)
+				return true;
 		}
 		for (size_t i = 0; i < x.getNumChildren(); ++i)
 			stack.push_back(x[i]);
 	}
-	return quantified && nonlinear;
+	return false;
 }
 
 /// The UNKNOWN message recorded when a bitvector question passes its
@@ -670,6 +710,14 @@ inline std::optional<uint8_t> bv_check_sat_child(const std::string& request) {
 inline const bool bv_check_sat_child_registered =
 	(register_bounded_child("bv-check-sat", &bv_check_sat_child), true);
 
+/// Whether a limit bounds the command (global_limits.h) and a child can
+/// run: every cvc5 question then runs in one, since cvc5 in the process
+/// stops at no limit.
+inline bool bv_limited_by_command() {
+	return limits_bound()
+		&& (bounded_calls_available() || bounded_children_available());
+}
+
 /**
  * @brief The verdict of @p solver's single checkSat; with @p bounded, run in
  * a child process killed at @p deadline.
@@ -688,6 +736,11 @@ inline const bool bv_check_sat_child_registered =
  * @param bounded Whether to run the check in a child process.
  * @param deadline When the child is killed; `time_point::max()` runs the
  * check in-process even when @p bounded.
+ * Under a limit of the command (global_limits.h) every check runs in a
+ * child where one can run, bounded or not: cvc5 in the process stops at no
+ * limit, and a question with no quantifier or product can take it as long
+ * as any (seventeen values of four bits that must all differ). The child
+ * ends at the limit (run_bounded, spawn_capture), and the check with it.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
  * @param quantifier_free Whether @p solver took
  * `config_cvc5_solver_quantifier_free` instead.
@@ -705,20 +758,23 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 			: bv_sat_status::unsat;
 	};
 	using namespace std::chrono;
-	if (!bounded || deadline == steady_clock::time_point::max())
-		return verdict();
-	const auto left = duration_cast<milliseconds>(
-		deadline - steady_clock::now()).count();
+	// cvc5 in the process stops at no limit of the command, so under one
+	// every question runs in a child, where a child can run
+	const bool timed = bounded
+		&& deadline != steady_clock::time_point::max();
+	if (!timed && !bv_limited_by_command()) return verdict();
+	const auto left = timed ? duration_cast<milliseconds>(
+		deadline - steady_clock::now()).count() : INT64_MAX;
 	bounded_outcome out;
 	out.status = bounded_outcome::timed_out;
+	const uint64_t bound = timed ? (uint64_t)left : no_bound_ms;
 	if (left > 0 && bounded_calls_available())
-		out = run_bounded([&] { return (uint8_t)verdict(); },
-			(uint64_t)left);
+		out = run_bounded([&] { return (uint8_t)verdict(); }, bound);
 	else if (left > 0) {
 		auto request = bv_check_sat_request(question, alternating,
 			quantifier_free);
 		if (!request) return verdict();
-		out = run_bounded_child("bv-check-sat", *request, (uint64_t)left);
+		out = run_bounded_child("bv-check-sat", *request, bound);
 	}
 	if (out.status == bounded_outcome::done) {
 		if (out.value <= (uint8_t)bv_sat_status::unknown)
@@ -815,6 +871,10 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 			// the quantified path. The existential identity has no such
 			// condition: the free variables simply stay free.
 			bool eligible = has_ex || get_free_vars<node>(form).empty();
+			// a functional quantifier is a binder of both kinds (see
+			// has_alternating_quantifiers): it takes the quantified path
+			if (tau::get(form).find_top(is_functional_quantifier<node>))
+				eligible = false;
 			subtree_map<node, int> bound;
 			std::vector<std::pair<tref, bool>> stack{{form, false}};
 			while (!stack.empty() && eligible) {
@@ -888,7 +948,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 				auto qf_result = bv_check_sat(qf_solver,
 					qf_expr.value(), false,
 					shared_deadline().has_value()
-						|| bv_needs_bound(qf_expr.value(), true),
+						|| bv_needs_bound(qf_expr.value()),
 					qf_deadline, ran_out, true);
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
@@ -943,9 +1003,18 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// The bits and cvc5 share the question's time budget: one they
 	// cannot decide within it is unknown.
 	const auto deadline = bv_question_deadline();
+	// A fex or fall is one quantifier per bit of its body. cvc5 cannot show
+	// that no value of the variable sets a bit (or, for fall, that every
+	// value does): `(fex x (x + x:bv[17])) = 131070` passes its time budget.
+	// On the bits each is one quantification of a circuit, so a question
+	// that holds one is tried there at any width; the node budget and the
+	// time budget still bound it.
+	const size_t bits_width = bv_bitblast_max_width
+		&& tau::get(form).find_top(is_functional_quantifier<node>)
+		? std::numeric_limits<size_t>::max() : bv_bitblast_max_width;
 	if (bv_bitblast_max_nodes) {
 		bool late = false;
-		if (auto v = cvc5_bitblast_sat(expr.value(), bv_bitblast_max_width,
+		if (auto v = cvc5_bitblast_sat(expr.value(), bits_width,
 			bv_bitblast_max_nodes, deadline, &late))
 		{
 			LOG_DEBUG << "Decided on the bits (BDD): "
@@ -1014,21 +1083,21 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bool alternating,
 	bv_sat_status& status)
 {
-	// A question bv_formula_sat_status would bound is first decided in a
-	// child process under the same budget, since a model cannot cross the
-	// process boundary; only a satisfiable one is then solved here for its
-	// model.
-	if (const auto deadline = bv_question_deadline();
-		deadline != std::chrono::steady_clock::time_point::max()
-		&& (shared_deadline().has_value() || bv_needs_bound(expr)))
-	{
+	// A question bv_formula_sat_status would bound, and under a limit of
+	// the command every question, is first decided in a child process,
+	// since a model cannot cross the process boundary; only a satisfiable
+	// one is then solved here for its model.
+	const auto deadline = bv_question_deadline();
+	const bool timed = deadline != std::chrono::steady_clock::time_point::max()
+		&& (shared_deadline().has_value() || bv_needs_bound(expr));
+	if (timed || bv_limited_by_command()) {
 		cvc5_solver decider;
 		if (alternating)
 			config_cvc5_solver_alternating_quantifiers(decider);
 		config_cvc5_solver(decider, true);
 		decider.assertFormula(expr);
 		bool ran_out = false;
-		status = bv_check_sat(decider, expr, alternating, true, deadline,
+		status = bv_check_sat(decider, expr, alternating, timed, deadline,
 			ran_out);
 		if (status != bv_sat_status::sat) {
 			LOG_DEBUG << "Bitvector system not decided sat within its "

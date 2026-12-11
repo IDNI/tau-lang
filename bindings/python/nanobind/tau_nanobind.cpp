@@ -25,6 +25,7 @@
 #include "tau_pack.h"
 #include "preferences.h"
 #include "cli_options.h"
+#include "env_names.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -181,6 +182,10 @@ NB_MODULE(tau, m) {
 		auto init = idni::tau_lang::tau_init<node_t>();
 		if (init.has_value())
 			init.merge(idni::options().load_env("TAU_"));
+		// a misspelled TAU_ variable is read by nothing: init_report
+		// names it beside the variable meant, as the CLI warns at start
+		if (init.has_value()) init.merge(idni::tau_lang::
+			misspelled_option_variables(idni::options(), "TAU_"));
 		init_report = make_py_report(init.report());
 		init_failed = !init.has_value();
 	}
@@ -224,8 +229,8 @@ NB_MODULE(tau, m) {
 			raise_if_init_failed();
 			return to_py_result(set_severity_text(level));
 		}, "level"_a,
-		"The lowest level of the engine's own output: trace, debug, info "
-		"or error, the CLI's --severity. error silences the info lines "
+		"The lowest level of the engine's own output: trace, debug, info, "
+		"warning or error, the CLI's --severity. error silences the info lines "
 		"a run prints. Returns a result carrying the word; no value, and "
 		"the reason in the report, for any other word.");
 
@@ -238,6 +243,14 @@ NB_MODULE(tau, m) {
 		const char* doc;
 	};
 	static constexpr count_setter count_setters[] = {
+		{ "set_time_limit", &tau_api::set_time_limit,
+			"Seconds one call may take (--time-limit); past them it "
+			"answers that its time limit is reached. 0 = none." },
+		{ "set_memory_limit", &tau_api::set_memory_limit,
+			"Megabytes one call may add to what tau holds, the "
+			"processes it runs counted whole (--memory-limit); past "
+			"them it answers that its memory limit is reached. "
+			"0 = none." },
 		{ "set_block_max_splits", &tau_api::set_block_max_splits,
 			"Per-block Boole-decomposition split budget in "
 			"anti-prenexing (--block-max-splits); 0 = unlimited." },
@@ -256,14 +269,6 @@ NB_MODULE(tau, m) {
 		{ "set_block_squeeze_cap", &tau_api::set_block_squeeze_cap,
 			"Operand-set size above which block squeezing declines "
 			"(--block-squeeze-cap); 0 = unlimited." },
-		{ "set_max_fixpoint_steps", &tau_api::set_max_fixpoint_steps,
-			"Temporal-normalization fixpoint steps "
-			"(--max-fixpoint-steps); default 500, 0 = unlimited." },
-		{ "set_max_flag_search_steps",
-			&tau_api::set_max_flag_search_steps,
-			"Eventual-flag search steps past the flag boundary "
-			"(--max-flag-search-steps); default 500, "
-			"0 = unlimited." },
 		{ "set_max_def_passes", &tau_api::set_max_def_passes,
 			"Definition-expansion passes (--max-def-passes); "
 			"0 = unlimited." },
@@ -313,12 +318,8 @@ NB_MODULE(tau, m) {
 			"TAU_MAX_COVER_PRODUCTS or 256, 0 = unlimited." },
 		{ "set_max_constant_size", &tau_api::set_max_constant_size,
 			"Largest region of fresh values, in tree nodes, a run "
-			"keeps across steps (--max-constant-size); default 2000, "
-			"0 = unlimited." },
-		{ "set_ltl_qe_max_vars", &tau_api::set_ltl_qe_max_vars,
-			"Free-variable cap of the omcat QE fast path "
-			"(--ltl-qe-max-vars); above 2 is not sound, 0 turns it "
-			"off; default TAU_LTL_QE_MAX_VARS or 2." },
+			"keeps across steps (--max-constant-size); default 0 = "
+			"unlimited." },
 		{ "set_ltl_hoa_max_states", &tau_api::set_ltl_hoa_max_states,
 			"Largest state count accepted from an ltlsynt HOA "
 			"strategy (--ltl-hoa-max-states); 0 = unlimited." },
@@ -351,8 +352,10 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_fixed_step_split_max_bits,
 			"Widest bitvector whose later fixed step, compared with "
 			"step t under since or trigger, is split into its values "
-			"(--ltl-fixed-step-split-max-bits); a wider one answers "
-			"UNKNOWN. Default 2, 0 = never split, at most 16." },
+			"(--ltl-fixed-step-split-max-bits); a wider one reads a "
+			"held copy over infinite traces, with the same verdict, "
+			"and is refused over finite traces when its clause has since "
+			"or trigger. Default 2, 0 = never split, at most 16." },
 		{ "set_ltl_max_game_aps",
 			&tau_api::set_ltl_max_game_aps,
 			"Most atomic propositions of the product game of "
@@ -368,28 +371,6 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_window_max_paths,
 			"Strategy paths the multi-step window oracle examines "
 			"per check (--ltl-window-max-paths); 0 = unlimited." },
-		{ "set_ltl_closed_regions_timeout",
-			&tau_api::set_ltl_closed_regions_timeout,
-			"Seconds the data game may spend on regions that keep "
-			"their quantifiers, each question at most a quarter of "
-			"it (--ltl-closed-regions-timeout); default 20, 0 = no "
-			"such attempt." },
-		{ "set_ltl_data_game_max_nodes",
-			&tau_api::set_ltl_data_game_max_nodes,
-			"Live nodes of the BDD of a data game over codes "
-			"(--ltl-data-game-max-nodes); a full table leaves the "
-			"game undecided. 0 = unlimited." },
-		{ "set_ltl_data_game_max_memo",
-			&tau_api::set_ltl_data_game_max_memo,
-			"Operation memo entries of the BDD of a data game over "
-			"codes (--ltl-data-game-max-memo); a full memo is "
-			"emptied. 0 = unlimited." },
-		{ "set_ltl_data_game_max_combinations",
-			&tau_api::set_ltl_data_game_max_combinations,
-			"Value combinations the data game tabulates for one "
-			"comparison its circuits do not encode "
-			"(--ltl-data-game-max-combinations); default 4096, "
-			"0 = unlimited." },
 		{ "set_ltl_max_observations",
 			&tau_api::set_ltl_max_observations,
 			"Observation props whose impossible joint values the "
@@ -446,13 +427,8 @@ NB_MODULE(tau, m) {
 	}
 	m.def("get_gc_growth_factor", &tau_api::get_gc_growth_factor,
 		"The gc growth factor in force.");
-	m.def("get_ltl_timeout_sec", &tau_api::get_ltl_timeout_sec,
-		"The ltlsynt watchdog in seconds in force; 0 = off.");
 	m.def("get_ltl_algorithm", &tau_api::get_ltl_algorithm,
 		"The omcat synthesis algorithm in force: A, B, D or auto.");
-	m.def("get_ltl_parameters", &tau_api::get_ltl_parameters,
-		"The reading of the parameters of a program-set expression in "
-		"force: existential or universal.");
 	m.def("get_ltl_propositions", &tau_api::get_ltl_propositions,
 		"What one proposition of an LTL skeleton stands for: atoms, "
 		"subformulas or hybrid.");
@@ -501,23 +477,9 @@ NB_MODULE(tau, m) {
 	m.def("set_gc_growth_factor", &tau_api::set_gc_growth_factor,
 		"factor"_a, "Growth factor of the interpreter's gc trigger "
 		"(--gc-growth-factor); default 1.5, <= 0 disables gc.");
-	m.def("set_ltl_timeout_sec", &tau_api::set_ltl_timeout_sec,
-		"seconds"_a, "Wall-clock cap on each ltlsynt call and each data game "
-		"(--ltl-timeout); 0 disables the watchdog, a negative value "
-		"restores the default 60.");
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
 		"algorithm"_a, "Omcat synthesis algorithm: A, B, D or auto "
 		"(--ltl-alg); the empty string reads as auto.");
-	m.def("set_ltl_parameters",
-		[](const std::string& reading) {
-			raise_if_init_failed();
-			return to_py_result(tau_api::set_ltl_parameters(reading));
-		}, "reading"_a,
-		"How the uninterpreted constants of a program-set expression are "
-		"read (--ltl-parameters): existential, the program chooses each "
-		"value once, or universal, the expression must be nonempty for "
-		"every value, which the program may read. Returns a result; any "
-		"other word is an error that leaves the reading as it was.");
 	m.def("set_ltl_propositions",
 		[](const std::string& mode) {
 			raise_if_init_failed();
@@ -533,7 +495,7 @@ NB_MODULE(tau, m) {
 		"Live interned tree node count, what set_tref_budget caps.");
 
 	// Every option of the options repository, core and BA, by the name
-	// it has on the command line (max-fixpoint-steps, bv-widening).
+	// it has on the command line (time-limit, bv-widening).
 	m.def("option_names", []() { return idni::options().names(); },
 		"Names of every option this build declares.");
 	m.def("set_option",
@@ -698,8 +660,9 @@ NB_MODULE(tau, m) {
 	};
 
 	// Interpreter bindings.
+	// No constructor: an interpreter comes from get_interpreter. One bound
+	// from another interpreter would move it out and leave that one empty.
 	nb::class_<interpreter_t>(m, "interpreter")
-		.def(nb::init<interpreter_t&&>())
 		.def_ro("time_point", &interpreter_t::time_point)
 		.def_prop_ro("released", [](const interpreter_t& self) {
 			return tau_api::released(self);

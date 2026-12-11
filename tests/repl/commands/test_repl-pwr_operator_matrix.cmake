@@ -6,7 +6,9 @@
 # one operator on both sides come first, then the pairs of two operators that
 # revise() handles by a case of its own, then a clause the update does not
 # touch, which the revision keeps, and the updates with U, R, W, S or T that
-# only the data game plays, and the CTL* fragment.
+# only the data game plays, and the CTL* fragment. An update with H reads
+# the steps before it, where the spec held o1 at 0, so H (o1 = 1) holds at
+# no step it covers: that update is unsat and the run keeps the spec.
 #
 
 include(add_repl_test)
@@ -26,6 +28,17 @@ function(pwr_run name spec update regex)
 endfunction()
 
 set(_o1_after "o1\\[2\\] := 1.*o1\\[3\\] := 1.*o1\\[4\\] := 1")
+
+# pwr_unsat(<name> <spec> <update>): as pwr_run, for an update that holds at
+# no step it covers once it reads the steps before it; o1 stays 0. The `;`
+# of the refusal is written `[;]`, so that it does not split the pattern.
+function(pwr_unsat name spec update)
+	add_multiline_repl_test(pwr_matrix-${name}
+		"the updated specification is unsat[;] no update was performed.*o1\\[2\\] := 0.*o1\\[3\\] := 0.*o1\\[4\\] := 0"
+		STDIN "run 5 steps (always u[t] = i1[t]) && (${spec}).\\nF.\\n${update}.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+		FAIL_REGEX "Error|UNKNOWN|Updated specification" REQUIRES ltlsynt)
+endfunction()
+
 set(_o12_at_2 "o1\\[2\\] := 1\n.*o2\\[2\\] := 1\n")
 
 # one operator on both sides
@@ -33,7 +46,7 @@ pwr_run(G_G "G(${_z})" "G(${_one})" "${_o1_after}")
 pwr_run(F_G "F(${_z})" "G(${_one})" "${_o1_after}")
 pwr_run(GF_G "G(F(${_z}))" "G(${_one})" "${_o1_after}")
 pwr_run(O_O "G(O(${_z}))" "G(O(${_one}))" "o1\\[2\\] := 1")
-pwr_run(H_H "G(H(${_z}))" "G(H(${_one}))" "${_o1_after}")
+pwr_unsat(H_H "G(H(${_z}))" "G(H(${_one}))")
 pwr_run(U_U "(${_z}) U (${_z2})" "(${_one}) U (${_one2})" "o1\\[2\\] := 1")
 pwr_run(R_R "(${_z}) R (${_z2})" "(${_one}) R (${_one2})" "${_o12_at_2}")
 pwr_run(W_W "(${_z}) W (${_z2})" "(${_one}) W (${_one2})" "o1\\[2\\] := 1")
@@ -67,12 +80,37 @@ pwr_run(G_GS "G(${_z})" "G((${_one}) S (${_one2}))" "${_o12_at_2}")
 pwr_run(G_GU "G(${_z})" "G((${_one}) U (${_one2}))" "o1\\[2\\] := 1")
 pwr_run(G_GR "G(${_z})" "G((${_one}) R (${_one2}))" "${_o12_at_2}")
 pwr_run(G_GO "G(${_z})" "G(O(${_one}))" "o1\\[2\\] := 1")
-pwr_run(G_GH "G(${_z})" "G(H(${_one}))" "o1\\[2\\] := 1.*o1\\[3\\] := 1")
+pwr_unsat(G_GH "G(${_z})" "G(H(${_one}))")
 pwr_run(G_S "G(${_z})" "(${_one}) S (${_one2})" "${_o12_at_2}")
 pwr_run(G_T "G(${_z})" "(${_one}) T (${_one2})" "${_o12_at_2}")
 # an update on another output adds its part and keeps the spec
 pwr_run(G_GT_other_output "G(o2[t]:bv[1] = 0)" "G((${_one}) T (${_one}))"
 	"o1\\[2\\] := 1\n.*o2\\[2\\] := 0\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 0")
+
+# A pwr_unsat row passes only on the refusal and the play after it together.
+# A `;` in its pattern would split CTest's PASS_REGULAR_EXPRESSION into
+# alternatives, each enough alone: the refusal without the play after it, or
+# the play after another refusal. Each row is checked against both.
+foreach(_row H_H G_GH)
+	if(NOT TEST test_repl-pwr_matrix-${_row})
+		continue()
+	endif()
+	get_test_property(test_repl-pwr_matrix-${_row} PASS_REGULAR_EXPRESSION
+		_patterns)
+	set(_partial no)
+	foreach(_pattern IN LISTS _patterns)
+		foreach(_transcript IN ITEMS "the updated specification is unsat"
+			"another reason: no update was performed\no1[2] := 0\no1[3] := 0\no1[4] := 0")
+			if("${_transcript}" MATCHES "${_pattern}")
+				set(_partial yes)
+			endif()
+		endforeach()
+	endforeach()
+	add_test(NAME test_repl-pwr_matrix-${_row}-refusal_whole
+		COMMAND ${CMAKE_COMMAND} -E echo "accepts a partial refusal: ${_partial}")
+	set_tests_properties(test_repl-pwr_matrix-${_row}-refusal_whole PROPERTIES
+		PASS_REGULAR_EXPRESSION "accepts a partial refusal: no")
+endforeach()
 
 # The CTL* fragment: an A in the update is played as the LTL formula it
 # reduces to, a spec with an E gives way to a realizable update, and an E
@@ -105,3 +143,50 @@ pwr_run_ctl_star(ctl_EG_E_other_output "E(G(${_z}))"
 pwr_run_ctl_star(ctl_keep_EF_EG "(G(o2[t]:bv[1] = 1)) && (E(F(${_z})))"
 	"E(G(${_one}))"
 	"o1\\[2\\] := 1\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1")
+
+# An update with two always statements that the normalizer keeps apart (one
+# nests a sometimes) is revised with both: the revision read the first one
+# only and dropped `G o5 = 1`, so o5 kept its old value 0. The update is read
+# at step 1 and holds from step 2: every value from there on is matched whole.
+# The revised spec is one always that holds both recurring goals, the running
+# `F o1 = 1` and the update's `F o6 = 1`, as written, in either order.
+set(_o5_is_1 "o5\\[2\\] := 1[\r\n].*o5\\[3\\] := 1[\r\n].*o5\\[4\\] := 1[\r\n]")
+set(_o5_not_1 "o5\\[[2-4]\\] := ([^1\r\n]|1[^\r\n])")
+set(_gf1 "F o1\\[t\\]:bv\\[1\\] = 1")
+set(_gf6 "F o6\\[t\\]:bv\\[1\\] = 1")
+set(_o1_o6_recur "Updated specification \\([0-9]+ chars\\): always \\(([^()\n]*${_gf1}[^()\n]*${_gf6}|[^()\n]*${_gf6}[^()\n]*${_gf1})[^()\n]*\\)[\r\n]")
+add_multiline_repl_test(pwr_matrix-update_keeps_its_second_always
+	"${_o1_o6_recur}.*${_o5_is_1}"
+	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o5[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1)).\\nF.\\n(G F (o6[t]:bv[1] = 1)) && G (o5[t]:bv[1] = 1).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|${_o5_not_1}" REQUIRES ltlsynt)
+# a control, which devel passes too: the same update in the other order kept
+# both already
+add_multiline_repl_test(pwr_matrix-update_keeps_its_first_always
+	"${_o1_o6_recur}.*${_o5_is_1}"
+	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o5[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1)).\\nF.\\nG (o5[t]:bv[1] = 1) && (G F (o6[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|${_o5_not_1}" REQUIRES ltlsynt)
+# three always statements: devel kept the first only, so o2 stayed 0 and o4
+# was never written; the revised spec is one always that holds `F o3 = 1`
+add_multiline_repl_test(pwr_matrix-update_keeps_its_three_always
+	"Updated specification \\([0-9]+ chars\\): always \\([^()\n]*F o3\\[t\\]:bv\\[1\\] = 1[^()\n]*\\)[\r\n].*o2\\[2\\] := 1[\r\n].*o4\\[2\\] := 1[\r\n].*o2\\[3\\] := 1[\r\n].*o4\\[3\\] := 1[\r\n].*o2\\[4\\] := 1[\r\n].*o4\\[4\\] := 1[\r\n]"
+	STDIN "run 5 steps (always u[t] = i1[t]) && (G (o2[t]:bv[1] = 0)).\\nF.\\n(G F (o3[t]:bv[1] = 1)) && (G (o2[t]:bv[1] = 1)) && (G (o4[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|o[24]\\[[2-4]\\] := ([^1\r\n]|1[^\r\n])" REQUIRES ltlsynt)
+# The parts of the running spec that the update does not touch join the
+# data game's fallback candidate after it is built. `G (o1 = 0)` refutes the
+# running `F (o1 = 1)`, and the fallback gave up every goal of the
+# alternative, the untouched `F (o4 = 1)` among them: o4 was never 1 again.
+set(_o4_goal "Updated specification[^\n]*F o4\\[t\\]:bv\\[1\\](' = 0| = 1)[^\n]*\n")
+set(_o4_once ".*o4\\[[1-4]\\] := 1[\r\n]")
+set(_o1_not_0 "o1\\[[1-4]\\] := ([^0\r\n]|0[^\r\n])")
+set(_o4_goals "(always u[t] = i1[t]) && F(o1[t]:bv[1] = 0) && F(o1[t]:bv[1] = 1) && F(o4[t]:bv[1] = 1)")
+add_multiline_repl_test(pwr_matrix-game_fallback_keeps_an_untouched_goal
+	"${_o4_goal}${_o4_once}"
+	STDIN "run 5 steps ${_o4_goals}.\\nG(o1[t]:bv[1] = 0).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed|${_o1_not_0}" REQUIRES ltlsynt)
+# the same through a disjunctive update: the revision by its first clause
+# `G (o1 = 0)` gives the fallback, which kept no `F (o4 = 1)` either; devel
+# installed the whole update with it
+add_multiline_repl_test(pwr_matrix-game_fallback_of_a_disjunct_keeps_an_untouched_goal
+	"${_o4_goal}${_o4_once}"
+	STDIN "run 5 steps ${_o4_goals}.\\nG(o1[t]:bv[1] = 0) || (F(o5[t]:bv[1] = 1) && F(o6[t]:bv[1] = 1) && F(o7[t]:bv[1] = 1)).\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|UNKNOWN|no update was performed" REQUIRES ltlsynt)

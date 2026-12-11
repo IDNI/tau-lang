@@ -1,5 +1,5 @@
 #
-# IN-R1 / LA-N2 / IN-N13 regressions through the REPL (api-mediated path).
+# Regressions of the api-mediated path, through the REPL.
 #
 # Before the fix, normalize() rewrote every topmost non-always temporal
 # operator into `sometimes(first operand)`: binary operators lost their right
@@ -41,7 +41,7 @@ add_repl_test(ctl_star-valid_tautology_not_F
 	"fragment ctl_star. valid (A (always o1[t] = 1)) -> (A (F o1[t] = 1))"
 	"cannot be decided" NO_TRACE FAIL_REGEX "%1: F")
 
-# CTL* verdicts through the api path (IN-R7): A constrains its body.
+# CTL* verdicts through the api path: A constrains its body.
 # realizable decides realizability; sat of A χ agrees with sat of χ.
 add_repl_test(ctl_star-realizable_A_F_input
 	"fragment ctl_star. realizable A (F i1[t] = 1)" ": F" REQUIRES ltlsynt)
@@ -62,7 +62,7 @@ add_repl_test(ctl_star-realizable_E_always_input_both_values
 # a past operator under E keeps the all-paths encoding: undecided, not F
 add_repl_test(ctl_star-realizable_E_since_undecided
 	"fragment ctl_star. realizable E ((i1[t] = 1) since (i1[t] = 0))"
-	"could not be decided" NO_FAIL_REGEX)
+	"could not be decided" NO_FAIL_REGEX REQUIRES ltlsynt)
 # negative A / E are decided through their duals
 add_repl_test(ctl_star-sat_neg_A_through_dual
 	"fragment ctl_star. sat !(A (F o1[t] = 1))" ": T" REQUIRES ltlsynt)
@@ -74,6 +74,12 @@ add_repl_test(ctl_star-sat_semneg_realizable_body
 # a past-free -ψ under a temporal operator is the same constant
 add_repl_test(ctl_star-sat_semneg_under_G
 	"fragment ctl_star. sat G (-(F i1[t] = 1))" ": T" REQUIRES ltlsynt)
+# an update -ψ whose ψ is realizable reduces to F: the run keeps its
+# specification and says why
+add_multiline_repl_test(ctl_star-semneg_update_reduces_to_f
+	"the update reduces to F; no update was performed"
+	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nF.\\n-(always o1[t]:sbf = 0).\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|below 0|Updated specification")
 add_repl_test(ctl_star-sat_always_A_output
 	"fragment ctl_star. sat always (A (o1[t] = 1))" ": T")
 # unsound placements are refused with a diagnostic, not answered
@@ -93,8 +99,8 @@ add_repl_test(fragment_gate-qelim_blocks_A_by_default
 # CTL*-bodied definition is already rejected at definition time, so that
 # gate is defense-in-depth with no black-box reproducer.)
 
-# IN-R3 / LA-M3: in the ctl_star fragment, `ltl` reduces A and reports an
-# undecided E, instead of printing "skeleton: 1" REALIZABLE (P3 / P10)
+# In the ctl_star fragment, `ltl` reduces A and reports an undecided E,
+# instead of printing "skeleton: 1" REALIZABLE.
 add_repl_test(ltl_cmd-ctl_star_A_F_output_reduced
 	"fragment ctl_star. ltl A (F o1[t] = 1)" "CTL\\* reduced to LTL" REQUIRES ltlsynt)
 add_repl_test(ltl_cmd-ctl_star_A_F_input_unrealizable
@@ -105,7 +111,7 @@ add_repl_test(ltl_cmd-ctl_star_e_over_past_not_realizable
 	"fragment ctl_star. ltl E ((i1[t] = 1) since (i1[t] = 0))"
 	"UNKNOWN" NO_TRACE FAIL_REGEX "skeleton: 1|^REALIZABLE")
 
-# IN-R4 / IN-RT7: a backend that fails (usage/internal error, exit 2) must
+# A backend that fails (usage/internal error, exit 2) must
 # produce a diagnostic and a live REPL, not a dead process; the second
 # command proves the REPL survived.
 add_raw_repl_test(ltl_cmd-backend_failure_is_unknown
@@ -128,26 +134,47 @@ if(CMAKE_CROSSCOMPILING_EMULATOR AND WIN32 AND NOT CMAKE_HOST_WIN32)
 endif()
 add_raw_repl_test(ltl_cmd-no_spot_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
+	"ltlsynt not found; install Spot"
+	FAIL_REGEX "UNREALIZABLE|\nREALIZABLE|synthesis backend failed|timed out or refused|Aborted|core dumped")
+# `valid`, `sat` and `realizable` of a full-LTL formula ask ltlsynt through
+# other decisions, and pass its error on with no line of their own. No
+# script stands in for a tool here, so these run on every platform: a wasm
+# module, which starts no process, finds no ltlsynt either.
+foreach(_cmd valid sat realizable)
+	if(_cmd STREQUAL "realizable")
+		set(_fm "F (o1[t] = i1[t])")
+	else()
+		set(_fm "(o1[t] = 1) U (o1[t] = 0)")
+	endif()
+	add_raw_repl_test(${_cmd}-no_spot_passes_its_error_on
+		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} ${_fm}\""
+		"ltlsynt not found; install Spot"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|could not be decided|Aborted|core dumped")
+endforeach()
 
-# LA-8: a REALIZABLE line followed by a garbled HOA must not become a
-# REALIZABLE verdict with the oracle skipped (P4)
+# A REALIZABLE line followed by a garbled HOA must not become a REALIZABLE
+# verdict with the oracle skipped.
 add_raw_repl_test(sat-garbled_hoa_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"fragment ctl_star. sat E (F o1[t] = 1)\""
-	"UNKNOWN" FAIL_REGEX ": T|Aborted|core dumped")
+	"the HOA strategy is not a HOA automaton"
+	FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 
-# SY-R4: exit 0 with no verdict line is UNKNOWN, not UNREALIZABLE
+# Exit 0 with no verdict line is UNKNOWN, not UNREALIZABLE.
 add_raw_repl_test(ltl_cmd-garbage_output_is_unknown
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"UNKNOWN" FAIL_REGEX "UNREALIZABLE|Aborted|core dumped")
+	"ltlsynt output carried no verdict line"
+	FAIL_REGEX "UNREALIZABLE|\nREALIZABLE|synthesis backend failed|Aborted|core dumped"
+	REQUIRES shstub)
 
-# SY-R1: the Algorithm-D game path classifies backend failures too. The
+# The Algorithm-D game path classifies backend failures too: its error
+# stays in the report, and the formula reads no input, so sat decides it. The
 # environment prefix keeps the case on bash rather than the ENVIRONMENT
 # property, so it registers through the raw helper; REQUIRES qlt carries the
 # pack gate the command text used to name by hand.
 add_raw_repl_test(realizable-alg_d_no_verdict_is_unknown
 	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
-	"UNKNOWN" FAIL_REGEX "Aborted|core dumped" REQUIRES qlt)
+	"ltlsynt --print-game-hoa produced no game.*%1: T"
+	FAIL_REGEX "%[0-9]+: F|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*
 # reducer -- the A node was handed to the solver as a G spec and the run
@@ -195,8 +222,17 @@ add_repl_test(ctl_star-qint_A_always_realizable
 add_repl_test(ctl_star-tableau_cap_change_decides_again
 	"fragment ctl_star. set ltl-ctl-star-tableau-max-states 1. realizable (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0)). set ltl-ctl-star-tableau-max-states 64. realizable (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0))"
 	"UNKNOWN: the CTL\\* reduction is unrealizable.*%1[^\r\n]*: F" NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
-# A refused reduction says so, not that a budget ran out.
+# A refused reduction says so, not that a budget ran out, and `ltl` and
+# `unrealizable_core` pass its error on with no UNKNOWN line of their own: no
+# limit of the user stopped them.
 add_repl_test(ctl_star-ltl_refused_reduction_is_no_timeout
 	"fragment ctl_star. ltl F(A(G(o1[t]:bv[1] = 1)))"
-	"UNKNOWN: the CTL\\* formula has no reduction to LTL"
-	NO_TRACE FAIL_REGEX "timed out" REQUIRES ltlsynt bv)
+	"A under an existential or eventual context [^\n]*refusing rather than answering vacuously\nthe CTL\\* formula has no sound reduction to LTL"
+	NO_TRACE FAIL_REGEX "timed out|UNKNOWN|REALIZABLE|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
+foreach(_cmd ltl unrealizable_core)
+	add_repl_test(ctl_star-${_cmd}_refused_reduction_passes_its_error_on
+		"fragment ctl_star. ${_cmd} F (A (o1[t] = 1))"
+		"A under an existential or eventual context [^\n]*refusing rather than answering vacuously\nthe CTL\\* formula has no sound reduction to LTL"
+		NO_TRACE FAIL_REGEX "UNKNOWN|REALIZABLE|has no core|Aborted|core dumped")
+endforeach()

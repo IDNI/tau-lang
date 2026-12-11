@@ -24,9 +24,14 @@ namespace idni::tau_lang {
 /// Element of the bv Boolean algebra: a cvc5 term of bitvector sort.
 using bv = cvc5::Term;
 
+/// Creates the term manager below, after checking that the loaded cvc5
+/// library is the release Tau was built against; on a mismatch it prints
+/// both versions and ends the process (cvc5_version.cpp).
+cvc5::TermManager& make_cvc5_term_manager();
+
 /// The one term manager every bv term is created in; never destroyed, so
 /// terms stay valid until process exit.
-inline cvc5::TermManager& cvc5_term_manager = *new cvc5::TermManager();
+inline cvc5::TermManager& cvc5_term_manager = make_cvc5_term_manager();
 /// How many cvc5 solvers this process has created.
 inline std::atomic<size_t> cvc5_solvers_created{ 0 };
 
@@ -52,18 +57,32 @@ inline size_t default_bv_size = 16;
  * default `std::hash<cvc5::Term>` is the term's creation id, which would make
  * that order, and the witness picked for an output the spec leaves free,
  * depend on which terms the process created before. This hashes the term's
- * printed form instead, memoized per term id in a process-wide map that only
- * grows with distinct terms. It is bv's `ba_descriptor::hash_constant` (see
- * bv_descriptor.tmpl.h); every other BA falls back to `std::hash<BA>`.
+ * printed form instead, memoized per term id in a process-wide map
+ * (bv_hash_memo). cvc5 gives a term it builds again, after it was freed, a
+ * new id, so a run builds new ids at every step: the map is emptied once it
+ * holds bv_memo_limit entries. It is bv's `ba_descriptor::hash_constant`
+ * (see bv_descriptor.tmpl.h); every other BA falls back to `std::hash<BA>`.
  *
  * @param t The constant; may be a null term.
  * @return 0 for a null term, else the string hash of `t.toString()`.
  */
+/// Most entries a process-wide memo of bv terms keeps before it is emptied
+/// (hash_bv_constant, normalize_bv): keyed by terms a run builds at every
+/// step, an unbounded memo grows for as long as the run goes on.
+inline constexpr size_t bv_memo_limit = size_t{1} << 16;
+
+/// The memo of hash_bv_constant: term id to hash.
+inline std::unordered_map<uint64_t, std::uint64_t>& bv_hash_memo() {
+	static std::unordered_map<uint64_t, std::uint64_t> memo;
+	return memo;
+}
+
 inline std::uint64_t hash_bv_constant(const cvc5::Term& t) {
 	if (t.isNull()) return 0;
-	static std::unordered_map<uint64_t, std::uint64_t> memo;
+	auto& memo = bv_hash_memo();
 	const uint64_t id = t.getId();
 	if (auto it = memo.find(id); it != memo.end()) return it->second;
+	if (memo.size() >= bv_memo_limit) memo.clear();
 	return memo.emplace(id,
 		tau_string_hash(t.toString())).first->second;
 }
@@ -188,6 +207,18 @@ inline cvc5::Term make_bitvector_max(const cvc5::Term& lhs, const cvc5::Term& rh
 inline cvc5::Term make_bitvector_zero_extend(const cvc5::Term& t, size_t extra_bits);
 /// Bits `hi..lo` of `t`, inclusive.
 inline cvc5::Term make_bitvector_extract(const cvc5::Term& t, size_t hi, size_t lo);
+// Functional quantifiers: the join (`fex`) or meet (`fall`) of the
+// bitvector term `body` over every value of the bound variable `var`.
+/// Join of `body` over every value of `var`: bit i is set exactly when some
+/// value of `var` sets bit i of `body`. `var` must come from
+/// make_bitvector_var.
+inline cvc5::Term make_bitvector_join_over(const cvc5::Term& var,
+	const cvc5::Term& body);
+/// Meet of `body` over every value of `var`: bit i is set exactly when every
+/// value of `var` sets bit i of `body`. `var` must come from
+/// make_bitvector_var.
+inline cvc5::Term make_bitvector_meet_over(const cvc5::Term& var,
+	const cvc5::Term& body);
 // Bitvector constants of width `size`. String forms parse `str`/`value`
 // in `base`; the value must fit in `size` bits. bottom_elem is the
 // all-zeros value, top_elem the all-ones value, one the value 1.
