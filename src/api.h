@@ -371,8 +371,8 @@ struct api {
 	 */
 	static result<void> set_ltl_propositions(const std::string& mode);
 	/**
-	 * @brief Largest state count accepted from an `ltlsynt` HOA strategy
-	 * (`ltl_hoa_max_states_param`); Default 2^22, 0 = unlimited.
+	 * @brief No effect (`ltl_hoa_max_states_param`): a garbled state count
+	 * of an `ltlsynt` HOA is one above the length of its text.
 	 */
 	static void set_ltl_hoa_max_states(size_t n);
 	/**
@@ -401,16 +401,21 @@ struct api {
 	 */
 	static void set_ltl_data_fixpoint_rounds(size_t n);
 	/**
-	 * @brief Steps of the run that checks a realizable verdict of the LTL
-	 * pipeline (`ltl_self_check_steps_param`); a clause the run violates
-	 * turns the verdict into UNKNOWN. Default 64, 0 = no check.
+	 * @brief Steps of the run that checks a realizable or satisfiable
+	 * verdict (`ltl_self_check_steps_param`); a clause the run violates,
+	 * a run that stops before its last step, or a program that cannot be
+	 * built makes the answer an internal error (Tau contradicts itself); a
+	 * time or memory limit met during the check gives its own error, and a
+	 * program or setting it needs that is missing leaves the verdict
+	 * unchecked, with a warning. Default 64, 0 = no check.
 	 */
 	static void set_ltl_self_check_steps(size_t n);
 	/**
 	 * @brief Most states of a strategy of ltlsynt, after the minimisation
 	 * of `ltl-minimize-strategy` (`ltl_strategy_max_states_param`). Above
 	 * it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy
-	 * still above it answers UNKNOWN. Default 0 = no bound.
+	 * still above it is used, with a warning: the verdict never depends on
+	 * it. Default 0 = no bound.
 	 */
 	static void set_ltl_strategy_max_states(size_t n);
 	/**
@@ -1058,12 +1063,49 @@ struct api {
 	/// Merges top-level G-conjuncts before normalization; unsat(fm)
 	/// implies unrealizable(fm), so a non-full-LTL formula sat() decides
 	/// unsatisfiable is rejected without running the LTL realizability
-	/// pipeline.
+	/// pipeline. A specification `run` refuses as the user's error, a
+	/// stream named with a reserved internal prefix or a free variable, is
+	/// refused first, with the error `run` gives (code::invalid_argument).
 	static result<bool> realizable(const std::string& spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(tref spec);
 	/// @copydoc realizable(const std::string&)
 	static result<bool> realizable(htref spec);
+	/**
+	 * @brief realizable() of @p spec, without its check of the user's
+	 * input (run_accepts): for a specification Tau built from an input
+	 * already checked, such as the core unsat_core found or the bit
+	 * specification of an AIGER export.
+	 *
+	 * The streams Tau names itself, a program set's hidden streams (w_ps...)
+	 * and the marker of a kept warm-up (o__warmup), bear the names `run`
+	 * refuses from the user, so such a specification is not checked again.
+	 */
+	static result<bool> decide_realizable(tref spec);
+	/**
+	 * @brief Whether `run` takes @p spec as far as the errors of the user
+	 * go that it refuses a specification for before it builds a program
+	 * (get_interpreter(tau_spec&)): a stream of @p spec as written, its
+	 * main formula and every definition given with it, called or not,
+	 * that bears a name Tau keeps for its own streams, and, with
+	 * @p free_variables, a variable that the normal form `run` builds its
+	 * program from leaves free.
+	 *
+	 * realizable() and unsat_core() of realizability ask both, sat(),
+	 * valid(), valid_spec() and unsat_core() of satisfiability the reserved
+	 * names only: they decide open formulas. Each asks once, of the input
+	 * the user gave, and refuses such a specification before it decides
+	 * it, with the error `run` gives: the same code (invalid_argument),
+	 * message and offending name. Every stream of @p spec is read as the
+	 * user's: what Tau builds of the input (a program set's compiled
+	 * specification, a prepared formula with the marker of a kept warm-up)
+	 * is decided by decide_realizable() and its kin, unchecked. A term of
+	 * type tau, which `run` compiles itself, is taken. The REPL's `ltl`
+	 * asks both before it explains a specification.
+	 * @return true; `run`'s error for a refused specification, and the
+	 * error `run` gives where it cannot build that normal form.
+	 */
+	static result<bool> run_accepts(tref spec, bool free_variables);
 	/**
 	 * @brief The AIGER circuit (`aag`) of a controller for the spec file
 	 * text @p spec (definitions, then the main formula), whose streams
@@ -1075,13 +1117,20 @@ struct api {
 	/**
 	 * @brief The formula of the spec file text @p spec that aiger and
 	 * `tau gen --machine` synthesize a controller of: the main formula with
-	 * its definitions applied, prepared as realizable prepares it.
+	 * its definitions applied, prepared as realizable prepares it. The
+	 * text is first checked as realizable checks it (run_accepts), as
+	 * written: a refused name that simplification would fold away is
+	 * refused too.
 	 */
 	static result<tref> bit_spec(const std::string& spec);
 	/// The formula realizable(spec) decides: the spec simplified with the
 	/// warm-ups it is written with, its always statements merged into one
 	/// always part, then normalized. The REPL's `ltl` explains this one.
 	static result<tref> realizability_target(tref spec);
+	/// The formula the decision procedures get from a prepared spec:
+	/// realizability_target() after its prefix. The self-check reads the
+	/// clauses of a realizable verdict in it.
+	static result<tref> realizability_target_of(tref prepared);
 
 	/**
 	 * @brief Compile a program-set expression (program_set.h): a term of
@@ -1178,12 +1227,20 @@ struct api {
 	/// universally under `sometimes` too, so `sometimes i1[t] = 1` is
 	/// unsatisfiable. For full LTL the verdict is realizability, and
 	/// realizable(fm) implies sat(fm). A spec root (what get_spec yields)
-	/// is unwrapped to its main formula with its definitions applied.
+	/// is unwrapped to its main formula with its definitions applied. A
+	/// call of a registered definition (get_definition) is applied too, in
+	/// a formula as in a spec root, as unsat, valid and realizable do.
 	/// Merges top-level G-conjuncts before checking; a formula with a
 	/// stream variable and no temporal quantifier is read as its implicit
 	/// `always`, so a one-step solver answer only decides unsat. A closed
 	/// formula that normalization leaves undecided is an error whose
-	/// message starts with "UNKNOWN:" (`code::solver_error`), never false.
+	/// message starts with "UNKNOWN:" (`code::solver_error`, or the
+	/// configuration error `code::not_found` when the nlang oracle has no
+	/// key), never false.
+	/// A stream named with a reserved internal prefix is refused with the
+	/// error `run` gives. A free variable is decided; a T of a formula with
+	/// one cannot be self-checked, since `run` refuses it: where the check
+	/// applies (self_check_applies), the T carries a warning that says so.
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
@@ -1265,8 +1322,9 @@ struct api {
 	/// @param mode     Solver strategy: general, maximum or minimum (see
 	///                 `solver_mode`).
 	/// @return A map from variable names (or trefs/htrefs) to their
-	///         solution values, or a structured error (code::unsat when no
-	///         solution exists) on failure.
+	///         solution values, or a structured error (code::unsat alone
+	///         when no solution exists; code::solver_error beside it when
+	///         a value passed max-constant-size) on failure.
 	static result<std::map<std::string, std::string>> solve(
 		const std::string& formula,
 		solver_mode mode = solver_mode::general);
@@ -1316,7 +1374,12 @@ struct api {
 	/// cannot be compiled (code::solver_error). A time constraint that
 	/// never holds once its clause applies adds a warning. On success the
 	/// remaps of the options (none here) are written into the global
-	/// io_context; a failed call leaves it unchanged.
+	/// io_context; a failed call leaves it unchanged. Every overload
+	/// applies the registered definitions (get_definition) the
+	/// specification calls, keeping its own for a head it defines, and
+	/// the interpreter keeps the registered definitions as they are now:
+	/// one registered later changes neither its steps nor a revision
+	/// given to update() or can_extend().
 	static result<interpreter<node>> get_interpreter(
 		const std::string& spec);
 	/// Construct an interpreter with explicit I/O stream remapping,
@@ -1420,7 +1483,9 @@ struct api {
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
-	/// Apply a pointwise revision to @p i's running specification.
+	/// Apply a pointwise revision to @p i's running specification. A
+	/// registered definition `psi` calls is read as it was when @p i was
+	/// built (get_interpreter), here and in can_extend().
 	/// @return The verdict: true iff the revision was accepted and
 	///         committed; false leaves @p i exactly as it was. The report
 	///         carries the rejection reason, or a parse error for `psi`.
@@ -1454,7 +1519,10 @@ struct api {
 		std::optional<size_t> default_type = std::nullopt);
 
 	/// Infer types and apply local simplifications (e.g. 1 & 0 → 0,
-	/// canonical quantifier IDs, reget in post-order).
+	/// canonical quantifier IDs, reget in post-order). A call of a
+	/// registered definition (get_definition) stays a call, typed as its
+	/// head is, so apply_all_defs() still applies it; so does a call that
+	/// anti_prenex() or a syntactic simplification gives back.
 	static result<std::string> simplify(const std::string& expr,
 						bool use_defaults = true);
 	/// @copydoc simplify(const std::string&,bool)
@@ -1469,7 +1537,11 @@ struct api {
 	/// (pin_written_warm_ups). With @p negate the clauses are read under
 	/// a negation, for a procedure that decides the negation of @p expr.
 	static result<tref> pin_main(tref expr, bool negate = false);
-	/// simplify_as_written(), pin_main() and the construction hooks.
+	/// simplify_as_written(), pin_main() and the construction hooks. The
+	/// registered definitions (get_definition) that @p expr calls are typed
+	/// with it: a formula or a term comes back with them applied, a spec
+	/// root whose main is a formula with them among its own definitions,
+	/// which it keeps for a head it defines itself.
 	static result<tref> simplify_keeping_warm_ups(tref expr,
 		bool negate = false);
 
@@ -1506,8 +1578,23 @@ private:
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.
 	static result<tref> prepare_realizability(tref spec);
-	/// The formula the decision procedures get from a prepared spec.
-	static result<tref> realizability_target_of(tref prepared);
+	/// sat() of @p fm without its check of the user's input: for a
+	/// formula Tau built, such as the negation valid decides or a subset
+	/// of conjuncts unsat_core tries (see decide_realizable). A T is
+	/// checked on the program `run` makes of @p program, @p fm when null.
+	static result<bool> decide_sat(tref fm, tref program = nullptr);
+	/// decide_sat(tref, tref), filling @p read as
+	/// sat(tref, free_variable_reading&)
+	static result<bool> decide_sat(tref fm, free_variable_reading& read,
+		tref program = nullptr);
+	/// valid_spec() of @p fm without its check of the user's input, which
+	/// valid() and valid_spec() make first.
+	static result<bool> decide_valid(tref fm);
+	/// Whether the normal form `run` builds its program from leaves a
+	/// variable of @p spec free, the error `run` refuses it for; false
+	/// when that normal form cannot be built, which the self-check then
+	/// reports.
+	static bool run_leaves_free(tref spec);
 };
 
 

@@ -110,18 +110,17 @@ revision_reads_history(open_value_read_at_its_step
 	"o2\\[[56]\\] := 1|no update was performed")
 
 # A lookback in the update: `O ((i2[t-1] = 1) && G (i3 = 0))` holds from
-# step 2 on while i3 stays 0, since i2 is 1 at step 0, so the update should
-# be accepted and o2 be 1 at steps 2 to 4. A formula with a lookback keeps
-# its root always from the identities of rewrite_past_over_future, and the
-# two bounds of the past tester differ: the step that reads the update finds
-# no solvable alternative, and the run ends there. The case pins that end,
-# which writes no wrong value, until the two bounds agree here; it then
-# expects o2 = 1 at steps 2 to 4.
+# step 2 on while i3 stays 0, since i2 is 1 at step 0, so the update is
+# accepted and o2 is 1 at steps 2 to 4. A formula with a lookback keeps its
+# root always from the identities of rewrite_past_over_future, so the past
+# tester decides it. The formula reads that operator negated, so the system
+# bounds the tester from one side and needs no prediction of i3: the two
+# bounds agree.
 revision_reads_history(lookback_beside_past_over_future
 	"${_u} && ${_o1} && ${_o4}" 5
 	"F.\\n1\\n0\\nG((o2[t]:bv[1] = 1) || !O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\n"
-	"its two bounds differ\n.*no solvable alternative"
-	"o2\\[[0-9]+\\] := |Updated specification")
+	"o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
+	"o2\\[[0-9]+\\] := 0|no update was performed|its two bounds differ|no solvable alternative")
 
 # `i2[t-1] = 1` is false at step 0, which reads step -1, and its negation
 # `i2[t-1] != 1` is true there, so `O (i2[t-1] != 1)` holds from step 2 on

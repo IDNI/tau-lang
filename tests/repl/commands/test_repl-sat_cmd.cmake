@@ -350,9 +350,19 @@ add_repl_test(sat_cmd-warm_up_split_always_temporal_body_joint "sat ${_joint}" "
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body "sat ${_split}" ": T" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body_realizable "realizable ${_split}" ": T" REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_temporal_body_normalize "normalize ${_split}" "F o1\\[t\\]:tau != 0")
-add_repl_test(sat_cmd-warm_up_split_always_under_or "sat (G(o1[t] = 0)) && ((G(o2[t-1] = 1)) || (G(o3[t] = 1 && o1[t] = 1))) && (F(o1[t] != 0))" ": T")
+# The next two specifications are T only when their merged always part
+# starts one step in, at its deepest lookback, as the decision starts it.
+# The program of that T, as `run` makes it, keeps each clause from that
+# step, and the self-check reads each clause of the decided formula from it.
+# The start-at-zero cutover starts every clause at step 0 and answers F
+# for both.
+add_repl_test(sat_cmd-warm_up_split_always_under_or "sat (G(o1[t] = 0)) && ((G(o2[t-1] = 1)) || (G(o3[t] = 1 && o1[t] = 1))) && (F(o1[t] != 0))"
+	"%1: T" FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
 set(_absorbed "((G(o1[t] = 0)) || ((G(o1[t] = 0)) && (G(o2[t-1] = 1)))) && (G(o3[t] = 1 && o1[0] = 1))")
-add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}" ": T")
+add_repl_test(sat_cmd-warm_up_split_always_not_absorbed "sat ${_absorbed}"
+	"%1: T" FAIL_REGEX "contradicts itself|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
 add_repl_test(sat_cmd-warm_up_split_always_not_absorbed_normalize "normalize ${_absorbed}" "o2\\[t-1\\]")
 add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" ": F")
 add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" ": F")
@@ -416,13 +426,18 @@ add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"sat G((fex x (x:bv[8] + o1[t]:bv[8])) = 0)"
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
 # A fixpoint implication normalization leaves undecided stops the temporal
-# search at once, and the answer is UNKNOWN. The implication places a
-# rational between two named endpoints, whose order normalization does not
-# decide.
+# search at once, and the answer is UNKNOWN. The implication reads a tau
+# block that reads a constant together with a stream, nonempty for <:c> = 0
+# only, whose condition no decision computes yet.
 add_repl_test(sat_cmd-undecided_implication_stops_the_search
-	"sat (o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"sat (o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:sbf & <:c>:sbf = 0) }:tau)"
 	"the search stopped once a fixpoint implication went undecided"
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt)
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES sbf)
+# A rational between two named points is decided: sat reads some value of
+# each point, and c < d leaves room for o1.
+add_repl_test(sat_cmd-stream_between_named_points_is_sat
+	"sat (o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"%1: T" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES qlt)
 # Closed formulas over fex and fall, under ex and all, at several widths.
 foreach(_case
 		"fex_add_ex_bv4|normalize ex b (fex x (x + b:bv[4])) = 0|%1: F"
@@ -742,12 +757,14 @@ add_multiline_repl_test(sat_cmd-every_value_proof_ignores_a_session_stream
 	"%[0-9]+: F[\r\n]|depends on the value of an uninterpreted constant"
 	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0 && <:c>:sbf = 1\\nq\\n"
 	FAIL_REGEX "%[0-9]+: T|Assert|Abort" REQUIRES ltlsynt sbf)
-# ... and leaves the session's declaration as it was: the declared output
-# is still an output after the proof (right T; F if the proof's input had
-# taken its place). The query before is T or the refusal; the pattern reads
-# the answer that follows the last command.
+# A session cannot declare a stream of the proof's names (`w_` is
+# reserved), and a verdict refuses one as run does
+# (test_repl-refuses_like_run.cmake), so no command after the proof reads
+# one: the realizable command is refused by the name and gives no F. The
+# query before is T or the refusal; the pattern reads what follows the
+# last command.
 add_multiline_repl_test(sat_cmd-every_value_proof_keeps_the_session_stream
-	"realizable G[(]w_ps0_p_c[[]t[]]:sbf = 0[)][^%]*%[0-9]+: T[\r\n]"
+	"realizable G[(]w_ps0_p_c[[]t[]]:sbf = 0[)][^%]*Stream name uses a reserved internal prefix [(]name=w_ps0_p_c[)]"
 	STDIN "w_ps0_p_c:sbf := out console.\\nsat {G(i1[t]:sbf & <:c>:sbf = 0)}:tau != 0\\nrealizable G(w_ps0_p_c[t]:sbf = 0)\\nq\\n"
 	FAIL_REGEX "%[0-9]+: F|Assert|Abort" REQUIRES ltlsynt sbf)
 # A run's input is read as what it denotes: this value is F for every value

@@ -2035,6 +2035,8 @@ struct data_game_solver {
 	// the deadline of the command: past it the command reaches its time
 	// limit
 	std::optional<std::chrono::steady_clock::time_point> deadline;
+	// whether an attractor reached the cap of its rounds
+	bool capped = false;
 
 	// `rounds` caps the rounds of each attractor (0: no cap) and
 	// `keep_strategy` records the system's strategy.
@@ -2132,7 +2134,7 @@ struct data_game_solver {
 		for (size_t round = 0; !r.failed; ++round) {
 			if (max_rounds && round >= max_rounds) {
 				if constexpr (collects) r.declined = true;
-				r.failed = true;
+				r.failed = capped = true;
 				break;
 			}
 			bool changed = false;
@@ -4308,16 +4310,19 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 
 // Decides the realizability of `skeleton` over `atoms` on the data; over
 // formula regions only when `formulas` is set. With `strategy`, a won game
-// also gives the system's strategy there. When class codes that read
-// uninterpreted constants decide the game, it has no strategy, and
-// `constants_condition` takes the condition on the constants it is won
-// for: W(p), set also when the question whether some value satisfies it
-// is left undecided. With `codes_only`, no formula regions follow, in this
-// call or after it (a program's strategy): no bound of the method then
-// gives the codes up, and only the limits of the command end them. With
-// `needs_strategy` too, a verdict that comes with no strategy is not
-// sought: the regions that keep their quantifiers, which give no moves to
-// play, are not asked.
+// also gives the system's strategy there. The strategy is built after the
+// verdict, so the verdict is the same whether one is asked for or not,
+// `needs_strategy` aside (below); one that does not fit leaves the verdict
+// as it is, and `unbuilt` then says what stopped it.
+// When class codes that read uninterpreted constants decide the game, it
+// has no strategy, and `constants_condition` takes the condition on the
+// constants it is won for: W(p), set also when the question whether some
+// value satisfies it is left undecided. With `codes_only`, no formula
+// regions follow, in this call or after it (a program's strategy): no bound
+// of the method then gives the codes up, and only the limits of the command
+// end them. With `needs_strategy` too, a verdict that comes with no
+// strategy is not sought: the regions that keep their quantifiers, which
+// give no moves to play, are not asked.
 template <NodeType node>
 static result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
@@ -4325,7 +4330,8 @@ static result<data_game_verdict> solve_data_game_once(
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
-	htref* constants_condition = nullptr, bool codes_only = false,
+	htref* constants_condition = nullptr,
+	std::string* unbuilt = nullptr, bool codes_only = false,
 	bool needs_strategy = true)
 {
 	using tau = tree<node>;
@@ -4375,7 +4381,11 @@ static result<data_game_verdict> solve_data_game_once(
 			if (missing) break;
 			continue;
 		}
-		if ((built = build_data_arena<node>(arena, game.value(), atoms)))
+		// A construction that ltlsynt gave up on (ltlsynt_give_up_line)
+		// gives the game of the next one (synthesize_game), with a warning
+		// that names both: it is kept, as the report of a failed one is.
+		auto read = r.merge_take(std::move(game));
+		if ((built = build_data_arena<node>(arena, *read, atoms)))
 			break;
 		arena = {};
 	}
@@ -4398,8 +4408,45 @@ static result<data_game_verdict> solve_data_game_once(
 		<< arena.v.size() << " vertices, solved over "
 		<< (window ? "BDD codes" : "formula regions")
 		<< (formulas && window ? ", then formula regions" : "");
+	// The verdict is decided without the system's moves: they hold nodes
+	// and formulas of their own, which a game that fits without them can
+	// run out of. A strategy asked for is built after the verdict, by
+	// solving the won game again with the moves recorded, so whether one
+	// is asked for, or fits, changes no verdict.
 	const bool keep = strategy != nullptr;
+	bool have_strategy = false;
+	// what kept the strategy of a won game from being built
+	std::string missing;
+	auto note_missing = [&](const std::string& why) {
+		if (missing.find(why) == std::string::npos)
+			missing += (missing.empty() ? "" : "; ") + why;
+	};
+	// The won game solved again on `regions` with the moves recorded;
+	// nullopt when they do not fit, after saying what stopped them
+	// (`other` when no bound did). The build runs under the limits of the
+	// command, as the verdict does; the budget of a question it asks that
+	// runs out fails the strategy, not the verdict.
+	auto build = [&](auto& regions, size_t rounds, auto&& other) {
+		time_budget_handled budget;
+		data_game_solver solver(regions, arena, rounds, true, deadline);
+		auto b = solver.solve_all();
+		std::string why;
+		if (budget.ran_out()) why = time_budget_exhausted();
+		else if (!b) why = solver.capped
+			? "ltl-data-fixpoint-rounds reached" : other();
+		// the moves of a build that does not reach the start play nothing
+		else if (!regions.reached(b->sys[arena.init])) why = other();
+		if (!why.empty()) {
+			b.reset();
+			LOG_DEBUG << "Data game won, but its strategy could not be "
+				"built: " << why;
+			note_missing(why);
+		}
+		return b;
+	};
 	std::optional<bool> wins;
+	// whether class codes that read a constant decided the game
+	bool constants_won = false;
 	// the codes ran out of a table the memory limit made smaller than the
 	// bound of the route
 	bool codes_capped_out = false;
@@ -4413,7 +4460,7 @@ static result<data_game_verdict> solve_data_game_once(
 			// them, a game of its own (ltl_constants_condition)
 			const bool keep_codes = keep && !window->constants;
 			// a finite lattice: every fixpoint ends without a cap
-			data_game_solver solver(codes, arena, 0, keep_codes, deadline);
+			data_game_solver solver(codes, arena, 0, false, deadline);
 			auto w = solver.solve_all();
 			std::optional<data_bdd::id> won;
 			if (w && !window->constants)
@@ -4444,7 +4491,15 @@ static result<data_game_verdict> solve_data_game_once(
 							tau::get(cond).to_str()) } });
 				}
 			}
-			if (keep_codes && wins && *wins && !codes.failed) {
+			// such a game is won with no strategy, and is not solved again
+			// on the formulas for one
+			if (won) constants_won = true;
+			auto b = keep_codes && wins && *wins
+				? build(codes, 0, [&] { return codes.declined
+					? "a move reads past the code window"
+					: "the node table of the codes is full"; })
+				: std::nullopt;
+			if (b) {
 				// the plays of the strategy grow the table past the
 				// bound of the route: only the limits end them
 				codes.bdd.max_nodes = data_bdd::max_ids;
@@ -4459,15 +4514,20 @@ static result<data_game_verdict> solve_data_game_once(
 						codes.labels.begin()
 							+ static_cast<std::ptrdiff_t>(codes.edge_base[i]
 								+ arena.v[i].edges.size()));
-					st->moves.push_back(w->moves[i]);
+					st->moves.push_back(b->moves[i]);
 				}
-				st->won_init = w->sys[arena.init];
+				st->won_init = b->sys[arena.init];
 				// without a Mealy view the moves are played directly
 				st->build_mealy(data_game_mealy_max_states,
 					data_game_mealy_max_edges);
 				*strategy = st;
+				have_strategy = true;
 			}
 		}
+		// codes that ran out of nodes before a verdict leave the strategy
+		// to the formula regions
+		if (keep && !wins && codes.out_of_room())
+			note_missing("the node table of the codes is full");
 		drops.append(std::move(codes.rep));
 		// with no route to fall back to, a table full at the size the
 		// memory limit left it is that limit reached
@@ -4481,19 +4541,38 @@ static result<data_game_verdict> solve_data_game_once(
 	std::vector<std::optional<size_t>> modes{ std::nullopt };
 	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
 	for (auto mode : modes) {
-		if (wins || !formulas) break;
+		// a game won on the codes whose strategy did not fit them is
+		// solved on the formulas for its moves alone, which regions that
+		// keep quantifiers do not give
+		const bool moves_only = wins && *wins && keep && !have_strategy
+			&& !constants_won;
+		if (!formulas || (wins && !moves_only) || (moves_only && mode))
+			break;
 		// The regions that keep quantifiers give no moves to play, so a
 		// caller that needs the strategy does not ask them.
 		if (mode && keep && needs_strategy) break;
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
-		data_game_solver solver(regions, arena,
-			ltl_data_fixpoint_rounds(), keep, deadline);
-		auto w = solver.solve_all();
-		if (w) wins = regions.reached(w->sys[arena.init]);
-		// a region that keeps quantifiers gives no moves to play
-		if (keep && wins && *wins && !mode) {
+		const size_t rounds = ltl_data_fixpoint_rounds();
+		if (!moves_only) {
+			data_game_solver solver(regions, arena, rounds, false,
+				deadline);
+			auto w = solver.solve_all();
+			if (w) wins = regions.reached(w->sys[arena.init]);
+		}
+		// a region that keeps quantifiers gives no moves to play; the
+		// build reads the eliminations of the verdict's regions back
+		auto b = keep && wins && *wins && !mode
+			? build(regions, rounds, [] { return "the moves could not "
+				"be read on the formula regions"; })
+			: std::nullopt;
+		// so a game won there has no strategy, whatever stopped the codes
+		// and the regions before
+		if (keep && mode && wins && *wins)
+			note_missing("the game was won on regions that keep their "
+				"quantifiers, which give no moves to play");
+		if (b) {
 			auto st = std::make_shared<formula_strategy<node>>();
 			describe_strategy<node>(*st, arena, atoms);
 			for (size_t i = 0; i < arena.v.size(); ++i) {
@@ -4501,14 +4580,17 @@ static result<data_game_verdict> solve_data_game_once(
 				for (const auto& e : arena.v[i].edges)
 					st->labels.back().push_back(tau::geth(e.label));
 				st->moves.emplace_back();
-				for (tref m : w->moves[i])
+				for (tref m : b->moves[i])
 					st->moves.back().push_back(tau::geth(m));
 			}
-			st->won_init = tau::geth(w->sys[arena.init]);
+			st->won_init = tau::geth(b->sys[arena.init]);
 			*strategy = st;
+			have_strategy = true;
 		}
 		drops.append(std::move(regions.rep));
 	}
+	if (unbuilt && keep && wins && *wins && !have_strategy)
+		*unbuilt = missing;
 	// the memory limit kept the codes from the game, and the formula
 	// regions did not decide it: that limit is reached, not UNKNOWN
 	if (!wins && formulas && codes_capped_out)
@@ -4528,7 +4610,8 @@ static result<data_game_verdict> solve_data_game_once(
 		: data_game_verdict::unrealizable);
 }
 
-// A won data game and its strategy, kept by a data_game_reuse_scope.
+// A won data game and its strategy, kept by a data_game_reuse_scope; with
+// no strategy, `unbuilt` says what kept it from being built.
 template <NodeType node>
 struct won_data_game {
 	std::string skeleton;
@@ -4536,6 +4619,7 @@ struct won_data_game {
 	std::vector<std::string> input_props, output_props;
 	bool formulas = false;
 	std::shared_ptr<data_game_strategy<node>> strategy;
+	std::string unbuilt;
 };
 
 template <NodeType node>
@@ -4548,7 +4632,8 @@ std::vector<won_data_game<node>>*& won_data_games() {
 // call that asks the same game for its strategy takes it instead of solving
 // the game again. api::realizable opens one, so that its self-check plays
 // the strategy of the verdict. A strategy is handed out once: a run plays
-// it, and a played strategy holds the state of its play.
+// it, and a played strategy holds the state of its play. A won game whose
+// strategy could not be built is kept without one, with what stopped it.
 template <NodeType node>
 struct data_game_reuse_scope {
 	std::vector<won_data_game<node>> games;
@@ -4557,6 +4642,13 @@ struct data_game_reuse_scope {
 	~data_game_reuse_scope() { won_data_games<node>() = outer; }
 	data_game_reuse_scope(const data_game_reuse_scope&) = delete;
 	data_game_reuse_scope& operator=(const data_game_reuse_scope&) = delete;
+	// What kept the strategy of a game won in this scope from being
+	// built; empty when every won game has its strategy.
+	std::string unbuilt() const {
+		for (const auto& g : games)
+			if (!g.strategy && !g.unbuilt.empty()) return g.unbuilt;
+		return {};
+	}
 };
 
 // solve_data_game_once, except that inside a data_game_reuse_scope a game
@@ -4567,11 +4659,12 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
-	bool codes_only = false)
+	std::string* unbuilt = nullptr, bool codes_only = false)
 {
 	auto* games = won_data_games<node>();
 	if (!games) return solve_data_game_once<node>(skeleton, atoms,
-		input_props, output_props, formulas, strategy, nullptr, codes_only);
+		input_props, output_props, formulas, strategy, nullptr, unbuilt,
+		codes_only);
 	auto same = [&](const won_data_game<node>& g) {
 		return g.formulas == formulas && g.skeleton == skeleton
 			&& g.input_props == input_props
@@ -4589,19 +4682,24 @@ static result<data_game_verdict> solve_data_game(const std::string& skeleton,
 			"is reused";
 		if (strategy) {
 			*strategy = std::move(it->strategy);
+			if (unbuilt) *unbuilt = it->unbuilt;
 			games->erase(it);
 		}
 		return r.with_value(data_game_verdict::realizable);
 	}
 	std::shared_ptr<data_game_strategy<node>> won;
+	std::string why;
 	// The strategy of a game won here is kept for a later caller, which
 	// needs it; this call needs it only when it asks for it.
 	auto verdict = solve_data_game_once<node>(skeleton, atoms, input_props,
-		output_props, formulas, &won, nullptr, codes_only, strategy != nullptr);
-	if (strategy) *strategy = std::move(won);
-	else if (won) {
+		output_props, formulas, &won, nullptr, &why, codes_only,
+		strategy != nullptr);
+	if (strategy) {
+		*strategy = std::move(won);
+		if (unbuilt) *unbuilt = std::move(why);
+	} else if (won || !why.empty()) {
 		won_data_game<node> g{ skeleton, {}, input_props, output_props,
-			formulas, std::move(won) };
+			formulas, std::move(won), std::move(why) };
 		for (const auto& [atom, prop] : atoms)
 			g.atoms.emplace_back(tree<node>::geth(atom), prop);
 		games->push_back(std::move(g));

@@ -157,8 +157,8 @@ inline const option_set tau_core_option_set{ {
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"omcat synthesis algorithm: A, B, D or auto" },
 	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },
-		"largest state count accepted from an ltlsynt HOA strategy "
-		"(0 = unlimited)" },
+		"no effect: a garbled state count of an ltlsynt HOA is one above "
+		"the length of its text" },
 	{ "ltl-ctl-star-tableau-max-states", "ltl",
 		std::size_t{ ltl_ctl_star_tableau_max_states_param },
 		"cap the states of the tableau that decides a CTL* E asked at "
@@ -174,8 +174,11 @@ inline const option_set tau_core_option_set{ {
 		"the cap answers UNKNOWN (0 = unlimited)" },
 	{ "ltl-self-check-steps", "ltl",
 		std::size_t{ ltl_self_check_steps_param },
-		"steps of the run that checks a realizable verdict of the LTL "
-		"pipeline; a violated clause answers UNKNOWN (0 = no check)" },
+		"steps of the run of the program that checks a realizable or "
+		"satisfiable verdict; a violated clause, a run that stops before "
+		"them, or a program that cannot be built is an internal error; "
+		"a formula that looks back as many steps or more is not checked, "
+		"with a warning (0 = no check)" },
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
 		"decide and run the parts of a conjunction that share no output "
 		"each for itself (off by default)" },
@@ -223,8 +226,9 @@ inline const option_set tau_core_option_set{ {
 		"ltlsynt --simplify: no, bisim, bwoa, sat, bisim-sat or "
 		"bwoa-sat; none means no (empty = the ltlsynt default)" },
 	{ "ltl-synth-algo", "ltl", std::string(),
-		"ltlsynt --algo of a verdict: sd, ds, ps, lar, lar.old or acd; "
-		"the data game tries it first (empty = the ltlsynt default)" },
+		"ltlsynt --algo of a verdict: ds, ps, lar, lar.old or acd (sd is "
+		"asked as acd); the data game tries it first (empty = the ltlsynt "
+		"default)" },
 	{ "ltl-decompose", "ltl", std::string(),
 		"ltlsynt --decompose of a verdict: yes or no "
 		"(empty = the ltlsynt default)" },
@@ -236,8 +240,8 @@ inline const option_set tau_core_option_set{ {
 	{ "ltl-strategy-max-states", "ltl",
 		std::size_t{ ltl_strategy_max_states_param },
 		"most states of a strategy; above it ltlsynt is asked again with "
-		"--simplify=bwoa-sat, and a strategy still above it answers "
-		"UNKNOWN (0 = no bound)" },
+		"--simplify=bwoa-sat, and a strategy still above it is used, with "
+		"a warning (0 = no bound)" },
 	{ "ltl-fixed-step-split-max-bits", "ltl",
 		std::size_t{ ltl_fixed_step_split_max_bits_param },
 		"widest bitvector whose later fixed step, compared with step t "

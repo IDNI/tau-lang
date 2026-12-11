@@ -237,8 +237,12 @@ TEST_SUITE("program_set lookback of one literal") {
 	PS_CASE("K8' the positive literal alone is empty") {
 		CHECK( nonempty("{ always (i1[t]:sbf = 1 || [t > 0]) }:tau") == F );
 	}
-	// One specification has one always part, started at its deepest
-	// lookback: the same statements in one literal are not asked at step 0.
+	// One specification has one always part, which the decision starts at
+	// its deepest lookback: the same statements in one literal are not
+	// asked at step 0, and the decision answers T. The program of that T,
+	// as `run` makes it, starts each part of the clause with that always
+	// part, so the self-check keeps the T. The start-at-zero cutover asks
+	// both statements at step 0 and rewrites both cases.
 	PS_CASE("K9 the one-literal spelling keeps one warm-up") {
 		CHECK( nonempty("{ (always o1[t]:sbf = o1[t-1]:sbf)"
 			" && (always (i1[t]:sbf = 1 || [t > 0])) }:tau") == T );
