@@ -352,8 +352,10 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_fixed_step_split_max_bits,
 			"Widest bitvector whose later fixed step, compared with "
 			"step t under since or trigger, is split into its values "
-			"(--ltl-fixed-step-split-max-bits); a wider one answers "
-			"UNKNOWN. Default 2, 0 = never split, at most 16." },
+			"(--ltl-fixed-step-split-max-bits); a wider one reads a "
+			"held copy over infinite traces, with the same verdict, "
+			"and is refused over finite traces when its clause has since "
+			"or trigger. Default 2, 0 = never split, at most 16." },
 		{ "set_ltl_max_game_aps",
 			&tau_api::set_ltl_max_game_aps,
 			"Most atomic propositions of the product game of "

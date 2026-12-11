@@ -420,7 +420,8 @@ bool ctn_holds_from(tref constraint, int_t start) {
  * statement another; a clause is enforced from the deepest lookback it reads
  * (README.md, "Lookback initialization"), so a guard such as `[t = 0]` in a
  * clause reading `o1[t-1]` has no effect. A clause with no lookback is not
- * checked.
+ * checked, nor is a constraint under since or trigger, which the operator
+ * also reads at earlier steps.
  * @tparam node Tree node type.
  * @tparam R A result or report type with a `warning(msg, attrs)` member.
  * @param fm Formula as written; may be null (nothing is checked).
@@ -437,20 +438,33 @@ void warn_dead_time_constraints(tref fm, R& r) {
 				is_child<node, tau::io_var>)) io_vars.push_back(v);
 		const int_t start = get_max_shift<node>(io_vars);
 		if (start == 0) return;
-		for (tref p : parts)
-			for (tref ctn : tau::get(p).select_top(
-				is<node, tau::constraint>))
-				if (!ctn_holds_from<node>(ctn, start))
-					r.warning("this time constraint never "
-						"holds: its clause reads "
-						+ std::to_string(start) + " steps "
-						"back, so it applies from step "
-						+ std::to_string(start) + " on, and "
-						"the constraint has no effect; a "
-						"fixed position such as o1[0] "
-						"constrains an earlier step",
-						{{label::value, truncate_for_message(
-							TAU_TO_STR(ctn))}});
+		// a constraint under since or trigger is also read at the
+		// earlier steps the operator looks back at, where it may hold
+		trefs ctns;
+		std::function<void(tref)> outside_past = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::constraint)) {
+				if (std::ranges::find(ctns, n) == ctns.end())
+					ctns.push_back(n);
+				return;
+			}
+			if (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+				return;
+			for (tref c : t.get_children()) outside_past(c);
+		};
+		for (tref p : parts) outside_past(p);
+		for (tref ctn : ctns)
+			if (!ctn_holds_from<node>(ctn, start))
+				r.warning("this time constraint never "
+					"holds: its clause reads "
+					+ std::to_string(start) + " steps "
+					"back, so it applies from step "
+					+ std::to_string(start) + " on, and "
+					"the constraint has no effect; a "
+					"fixed position such as o1[0] "
+					"constrains an earlier step",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(ctn))}});
 	};
 	check(tau::get(fm).select_top(is_child<node, tau::wff_always>));
 	for (tref st : tau::get(fm).select_top(

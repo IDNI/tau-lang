@@ -344,6 +344,17 @@ void conjuncts(tref w, trefs& out) {
 	} else out.push_back(w);
 }
 
+// The disjuncts of w, through `||` and parentheses.
+template <NodeType node>
+void disjuncts(tref w, trefs& out) {
+	using tau = tree<node>;
+	if (op_is<node>(w, tau::wff_or)) {
+		const auto& o = tau::get(op_of<node>(w));
+		disjuncts<node>(o.child(0), out);
+		disjuncts<node>(o.child(1), out);
+	} else out.push_back(w);
+}
+
 // The deepest lookback read anywhere under n.
 template <NodeType node>
 size_t deepest_lookback(tref n) {
@@ -611,6 +622,31 @@ struct plan {
 	void refuse(const std::string& why) { if (refused.empty()) refused = why; }
 };
 
+// Under finite semantics a trace can end before the guard of a statement
+// opens, and the guard then drops its fixed initializers (`o1[0] = 0`),
+// which rule 5 of "Lookback initialization" asks during the warm-up too.
+// A top-level always keeps them in an always of its own (always_from with
+// split). r is the guarded form of s, another always statement, or a
+// sometimes read negatively (negated): it is refused when s holds one.
+template <NodeType node>
+tref without_initializers(tref s, tref r, bool negated, plan<node>& p) {
+	using tau = tree<node>;
+	if (!p.finite || r == s) return r;
+	// the conjuncts of the body; of a negated sometimes, the disjuncts
+	// of its operand, which are the conjuncts of its negation
+	trefs cs;
+	if (negated) disjuncts<node>(tau::get(op_of<node>(s)).first(), cs);
+	else conjuncts<node>(always_body<node>(s), cs);
+	for (tref c : cs)
+		if (step_free<node>(c) && tau::get(c).find_top(is<node, tau::io_var>))
+		{
+			p.refuse("a fixed initializer in an always statement that is"
+				" not a top-level always under finite semantics");
+			break;
+		}
+	return r;
+}
+
 // s started as today; pos is the polarity s is read with.
 template <NodeType node>
 tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
@@ -620,8 +656,11 @@ tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 	if (kind == start_kind::always) {
 		if (p.K == 0) return s;
 		if (p.all_shift) return shift_forward<node>(s, p.K);
-		if (is_f) return sometimes_from<node>(s, p.K);
-		return always_from<node>(s, p.K, top && !p.finite);
+		if (is_f) return without_initializers<node>(s,
+			sometimes_from<node>(s, p.K), true, p);
+		if (top) return always_from<node>(s, p.K, true);
+		return without_initializers<node>(s, always_from<node>(s, p.K),
+			false, p);
 	}
 	const size_t k = deepest_lookback<node>(s);
 	if (k == 0) return s;
@@ -631,8 +670,11 @@ tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 	if (kind == start_kind::own && top && !p.finite && !p.no_shift
 		&& shiftable<node>(s))
 		return shift_forward<node>(s, k);
-	if (is_g) return always_from<node>(s, k);
-	if (is_f) return sometimes_from<node>(s, k);
+	// a G read positively, or an F read negatively, in an alternative
+	if (is_g) return pos ? without_initializers<node>(s,
+		always_from<node>(s, k), false, p) : always_from<node>(s, k);
+	if (is_f) return pos ? sometimes_from<node>(s, k)
+		: without_initializers<node>(s, sometimes_from<node>(s, k), true, p);
 	if (p.finite) {
 		p.refuse("an until, release or weak_until statement that reads back"
 			" under finite semantics");

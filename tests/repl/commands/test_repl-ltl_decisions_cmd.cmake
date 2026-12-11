@@ -208,6 +208,28 @@ add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
 	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
 	"%1: F"
 	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt bv)
+# The checks that gave no answer explain that UNKNOWN: each is named ahead of
+# the closing line.
+add_repl_test(ltl_decisions_cmd-undecided_atom_lists_the_undecided_checks
+	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"UNKNOWN: normalization could not decide .*UNKNOWN: unrealizable only because a feasibility check gave no answer"
+	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt)
+# A feasibility check that gives no answer is an attempt: when the decision
+# reaches a verdict all the same, nothing of it prints, on stdout or stderr
+# (ctest matches both). `{0} & {b}` over qlt is such a check.
+add_repl_test(ltl_decisions_cmd-undecided_check_before_sat_verdict_is_silent
+	"sat (G (i1[t]:qlt = {0} && i1[t] = {b})) -> G (o1[t]:qlt = {1})"
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: F|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt qlt)
+add_repl_test(ltl_decisions_cmd-undecided_check_before_realizable_verdict_is_silent
+	"realizable (G (i1[t]:qlt = {0} && i1[t] = {b})) -> G (o1[t]:qlt = {1})"
+	": T" NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: F|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt qlt)
+# The data game decides an abstraction whose feasibility checks went undecided.
+add_repl_test(ltl_decisions_cmd-undecided_check_before_data_game_verdict_is_silent
+	"realizable G (F (o1[t]:qlt = {0} && o1[t] = {b})) && G (o1[t]:qlt != {0})"
+	": F" NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: T|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	REQUIRES ltlsynt qlt)
 
 # A fixed step later than the step that reads it is read when the run
 # reaches it: the latch holds it from that step on, so the program has to
@@ -243,7 +265,9 @@ add_repl_test(ltl_decisions-positional_under_since_realizable
 	": T" FAIL_REGEX "past over future|UNKNOWN" REQUIRES ltlsynt)
 # a later fixed step compared with step t under since is split into its
 # values up to ltl-fixed-step-split-max-bits bits; past it, or with the
-# option at 0, the value ahead is a refused forward reference
+# option at 0, it reads its held copy and, before its step, the value
+# ahead, which delays the clause. Over infinite traces the verdict does not
+# depend on the option.
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_split
 	"realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
 	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
@@ -271,13 +295,56 @@ add_multiline_repl_test(ltl_decisions-fixed_step_split_run
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_three_bits_default
 	"realizable (o1[t]:bv[3] = i1[1]:bv[3]) S (o2[t]:bv[3] = {1})"
-	"forward reference.*not supported" NO_FAIL_REGEX REQUIRES ltlsynt)
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_no_split
 	"set ltl-fixed-step-split-max-bits 0. realizable G((o1[t]:bv[1] = i1[1]:bv[1]) S (o2[t]:bv[1] = 1))"
-	"forward reference.*not supported" NO_FAIL_REGEX REQUIRES ltlsynt)
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_too_wide
 	"realizable (o1[t]:bv[4] = i1[1]:bv[4]) S (o2[t]:bv[4] = {1})"
-	"forward reference.*not supported" NO_FAIL_REGEX REQUIRES ltlsynt)
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+# From step 1 on, o1 differs from i1[1]: the system reads i1[1] at step 1
+# and can, while it cannot read i1[2] then. The same verdicts with the
+# split (one bit, the default) and without it (one bit with the option at
+# 0, and three bits, past the default).
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_when_given
+	"realizable G((o1[t]:bv[1] != i1[1]:bv[1]) S ([t = 0]))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_when_given_no_split
+	"set ltl-fixed-step-split-max-bits 0. realizable G((o1[t]:bv[1] != i1[1]:bv[1]) S ([t = 0]))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_when_given_three_bits
+	"realizable G((o1[t]:bv[3] != i1[1]:bv[3]) S ([t = 0]))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early
+	"realizable G((o1[t]:bv[1] != i1[2]:bv[1]) S ([t = 0]))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_no_split
+	"set ltl-fixed-step-split-max-bits 0. realizable G((o1[t]:bv[1] != i1[2]:bv[1]) S ([t = 0]))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_read_too_early_three_bits
+	"realizable G((o1[t]:bv[3] != i1[2]:bv[3]) S ([t = 0]))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+# Over finite traces a wider one is refused, never answered T: the
+# environment sets i2[0] = 0, so the since holds at step 0 on every trace,
+# which a clause delayed past a trace that ends there would not ask.
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_since_finite_three_bits
+	"realizable G(!((o1[t]:bv[3] = i1[1]:bv[3]) S (i2[t]:bv[3] = {0}:bv[3])))"
+	"not supported|: F" FAIL_REGEX ": T"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt)
+# under trigger every step up to now must hold: at step 0 o1[0] must
+# differ from i1[2], which the environment then sets equal
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_trigger_three_bits
+	"realizable G((o2[t]:bv[3] = {1}:bv[3]) T (o1[t]:bv[3] != i1[2]:bv[3]))"
+	": F" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+# the steps before 2 are excused, and from step 2 on the system knows i1[2]
+add_repl_test(ltl_decisions-fixed_step_beside_t_under_trigger_three_bits_excused
+	"realizable G((o2[t]:bv[3] = {1}:bv[3]) T (o1[t]:bv[3] != i1[2]:bv[3] || [t < 2]))"
+	": T" FAIL_REGEX "forward reference|UNKNOWN" REQUIRES ltlsynt)
+# run plays it: from step 2 on o1 is i1[2], read when given
+add_multiline_repl_test(ltl_decisions-fixed_step_beside_t_under_trigger_three_bits_run
+	"o1\\[2\\] := 5.*o1\\[3\\] := 5"
+	STDIN "i1:bv[3] := in console.\\no1:bv[3] := out console.\\no2:bv[3] := out console.\\nrun 4 steps G((o2[t]:bv[3] = {1}:bv[3]) T (o1[t]:bv[3] = i1[2]:bv[3] || [t < 2])).\\n5\\nq\\nq\\n"
+	FAIL_REGEX "forward reference|not executable|Syntax Error|rror" REQUIRES ltlsynt)
 
 # A comparison of a fixed step with step t reads a hidden held copy of the
 # fixed step from its step on, and the value ahead before it.
