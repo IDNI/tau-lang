@@ -70,4 +70,23 @@ _dep_cvc5_target_setup() {
 	fi
 }
 
+# cvc5 builds CaDiCaL with the bare CMAKE_CXX_COMPILER and its own flags, so
+# a cross build from x86 would link an x86 libcadical.a. The target flag goes
+# into those flags; assume-unchanged keeps the version free of "-modified".
+_dep_cvc5_target_prebuild() {
+	dep_target_is_cross linux-arm64 || return 0
+	local f="$1/cmake/FindCaDiCaL.cmake"
+	local old='set(CaDiCaL_CXXFLAGS "-fPIC -O3 -DNDEBUG -DQUIET -std=c++11")'
+	if [ "$(grep -cF "$old" "$f")" != 1 ]; then
+		echo "dep-cvc5: expected one CaDiCaL_CXXFLAGS line in ${f}" >&2
+		return 1
+	fi
+	sed -i 's|-std=c++11")$|-std=c++11 --target=aarch64-linux-gnu")|' "$f" \
+		&& grep -qF -- '--target=aarch64-linux-gnu")' "$f" \
+		&& git -C "$1" update-index --assume-unchanged cmake/FindCaDiCaL.cmake \
+		&& { git -C "$1" update-index -q --refresh >/dev/null 2>&1 || true; } \
+		&& git -C "$1" diff-index --quiet HEAD \
+		|| { echo "dep-cvc5: cannot add the target to CaDiCaL's flags" >&2; return 1; }
+}
+
 source "$(dirname "${BASH_SOURCE[0]}")/../common/cvc5.sh"
