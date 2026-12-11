@@ -57,8 +57,12 @@ bool reads_free_constant(tref fm, const trace<node>& tr) {
 
 // The values eval has given, by formula and step, for one trace. A past
 // operator reads every step before its own, so without them a nesting of
-// depth d under an `always` costs length^(d+1) evaluations.
-using eval_memo = std::map<std::pair<tref, int_t>, tv>;
+// depth d under an `always` costs length^(d+1) evaluations. It also counts
+// the reads of formulas without a temporal operator on a step that got an
+// answer, and those whose decision gave none.
+struct eval_memo : std::map<std::pair<tref, int_t>, tv> {
+	size_t decided = 0, undecided = 0;
+};
 
 // The check's interpreter reads and writes memory only: every stream of the
 // session, a tuple stream by its root, is remapped to an in-memory one. A
@@ -199,36 +203,81 @@ tv eval_step(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 	// a formula without a temporal operator: its streams and time
 	// constraints read at step t
 	if (n.find_top(is_child_temporal_quantifier<node>)) return tv::open;
+	// With arithmetic widening on, an atom's meaning depends on its shape
+	// (bv_widening.h, widen_atom): an equation with a stream on one side
+	// keeps the low bits of the other side, one between two terms
+	// compares them exactly, and a shift grows by a written amount but
+	// not by a stream's. A value written in place of a stream changes the
+	// shape: with 254, 255 and 255, `o1[t] = i1[t] + i2[t]` becomes
+	// `{254} = {255} + {255}`, false, where the decision and the run read
+	// the clause as true. So with widening on, a stream of a type with
+	// arithmetic stays, an equation pins it to its value, and the clause
+	// reads as the decision reads it. Widening reads no other type, and
+	// a pin can be wrong there: a qlt variable is a point, while the
+	// check draws an input as its type's 0 or 1, which no point equals.
+	// A value written in place reads the same as the stream otherwise.
+	const bool widening = pack_widening_active<node>();
 	subtree_map<node, tref> m;
 	// a stream the trace has no row for: the formula may still be decided
 	// by the rest, a time constraint above all (`[t = 0] && o9[9] = <:c>`
 	// is false at step 1)
 	bool missing = false;
+	trefs pins;
 	for (tref v : n.select_top(is_child<node, tau::io_var>)) {
 		const int_t at = is_io_initial<node>(v) ? get_io_time_point<node>(v)
 			: t - get_io_var_shift<node>(v);
 		auto it = tr.values.find({ get_var_name<node>(v), at });
 		if (at < 0 || it == tr.values.end()) { missing = true; continue; }
-		m[v] = tau::trim(it->second->get());
+		tref value = it->second->get();
+		if (widening && pack_type_has_arith_ops<node>(
+				tau::get(value).get_ba_type()))
+			pins.push_back(build_bf_eq<node>(tau::get(tau::bf, v),
+				value));
+		else m[v] = tau::trim(value);
 	}
 	for (tref c : n.select_top(is<node, tau::constraint>))
 		m[c] = tau::trim(ctn_holds_at<node>(c, t) ? tau::_T() : tau::_F());
 	// the constants at the values the run chose
 	for (const auto& [c, v] : tr.constants) m[c] = v;
 	tref ground = m.empty() ? fm : rewriter::replace<node>(fm, m);
-	if (tau::get(ground).equals_T()) return tv::t;
-	if (tau::get(ground).equals_F()) return tv::f;
-	if (missing) return tv::open;
-	auto sat = is_non_temp_nso_satisfiable<node>(ground);
-	if (!sat.has_value()) return tv::open;
-	if (!sat.value()) return tv::f;
+	if (tau::get(ground).equals_T() || tau::get(ground).equals_F()) {
+		++memo.decided;
+		return tau::get(ground).equals_T() ? tv::t : tv::f;
+	}
+	if (missing) {
+		++memo.undecided;
+		return tv::open;
+	}
+	// the pinned streams read as the decision reads them
+	auto pinned = [&](tref f) {
+		if (pins.empty()) return f;
+		trefs all = pins;
+		all.push_back(f);
+		return tau::build_wff_and(all);
+	};
+	auto sat = is_non_temp_nso_satisfiable<node>(pinned(ground));
+	if (!sat.has_value()) {
+		++memo.undecided;
+		return tv::open;
+	}
+	if (!sat.value()) {
+		++memo.decided;
+		return tv::f;
+	}
 	// A constant without a value is one value for the whole run, not one
 	// per comparison: the part is true when it holds for every value,
 	// false when for none, and open otherwise.
-	if (!tau::get(ground).find_top(is_uconst<node>)) return tv::t;
+	if (!tau::get(ground).find_top(is_uconst<node>)) {
+		++memo.decided;
+		return tv::t;
+	}
 	auto refuted = is_non_temp_nso_satisfiable<node>(
-		tau::build_wff_neg(ground));
-	if (!refuted.has_value() || refuted.value()) return tv::open;
+		pinned(tau::build_wff_neg(ground)));
+	if (!refuted.has_value() || refuted.value()) {
+		++memo.undecided;
+		return tv::open;
+	}
+	++memo.decided;
 	return tv::t;
 }
 
@@ -369,17 +418,25 @@ result<std::optional<std::string>> ltl_self_check(tref fm, size_t steps) {
 	for (tref c : clauses)
 		if (is_always(c)) always_start = std::max(always_start, lookback(c));
 	eval_memo memo;
+	// how many reads the check decided, and how many it could not
+	auto counted = [&]() -> decltype(r)& {
+		if (memo.decided)
+			r.report().count("self_check_reads", memo.decided);
+		if (memo.undecided) r.report().count(
+			"self_check_reads_undecided", memo.undecided);
+		return r;
+	};
 	for (tref c : clauses) {
 		tref clause = is_always(c) && !tau::get(c).child_is(tau::wff_always)
 			? tau::build_wff_always(c) : c;
 		const int_t start = is_always(c) ? always_start : lookback(c);
 		if (start >= tr.length) continue;
 		if (eval<node>(clause, start, tr, memo) == tv::f)
-			return r.with_value(std::string("the run of ")
+			return counted().with_value(std::string("the run of ")
 				+ std::to_string(tr.length) + " steps violates "
 				+ truncate_for_message(TAU_TO_STR(c)));
 	}
-	return r.with_value(std::nullopt);
+	return counted().with_value(std::nullopt);
 }
 
 } // namespace idni::tau_lang

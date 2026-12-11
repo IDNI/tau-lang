@@ -178,4 +178,42 @@ TEST_SUITE("quantifier-free bitvector decision") {
 		CHECK(norm("!(ex x:bv[4] (x:bv[4] > { 15 }:bv[4]))", true) == "T");
 		CHECK(norm("!(ex x:bv[4] (x:bv[4] > { 15 }:bv[4]))", false) == "T");
 	}
+
+	// A functional quantifier is a binder of both kinds: its translation
+	// holds a quantifier per bit, which no quantifier-free logic takes.
+	// Under an existential closure, past the width the bits decide, the
+	// pass would hand those quantifiers to the quantifier-free solver. It
+	// must decline, and the quantified path decides the formula. Called
+	// directly, as above, so the normalizer cannot decide it first.
+	TEST_CASE("left alone: a functional quantifier") {
+		for (const char* w : { "4", "24" }) {
+			CAPTURE(w);
+			const std::string t = std::string(":bv[") + w + "]";
+			qf_config c(true);
+			const size_t before = bv_quantifier_free_decisions;
+			// x + b takes every value as x does: its join is never 0
+			auto ex_fm = parse_wff_or_fail("ex b" + t + " ((fex x" + t
+				+ " (x" + t + " + b" + t + ")) = { 0 }" + t + ")");
+			REQUIRE(ex_fm);
+			auto ex_r = bv_formula_sat_status<node_t>(ex_fm).value();
+			REQUIRE(ex_r.has_value());
+			CHECK(ex_r.value() == bv_sat_status::unsat);
+			auto all_fm = parse_wff_or_fail("all b" + t + " ((fex x" + t
+				+ " (x" + t + " + b" + t + ")) != { 0 }" + t + ")");
+			REQUIRE(all_fm);
+			auto all_r = bv_formula_sat_status<node_t>(all_fm).value();
+			REQUIRE(all_r.has_value());
+			CHECK(all_r.value() == bv_sat_status::sat);
+			CHECK(bv_quantifier_free_decisions == before);
+		}
+		// it alternates with a quantifier around it, and alone it does not
+		auto around = parse_wff_or_fail("ex b:bv[4] ((fex x:bv[4]"
+			" (x:bv[4] + b:bv[4])) = { 0 }:bv[4])");
+		REQUIRE(around);
+		CHECK(has_alternating_quantifiers<node_t>(around));
+		auto alone = parse_wff_or_fail("(fex x:bv[4] (x:bv[4]"
+			" + { 1 }:bv[4])) = { 0 }:bv[4]");
+		REQUIRE(alone);
+		CHECK(!has_alternating_quantifiers<node_t>(alone));
+	}
 }

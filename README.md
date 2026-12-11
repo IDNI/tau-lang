@@ -1235,8 +1235,8 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    type of at most 16 values (`bv[2]` .. `bv[4]`, read in any way, with
    arithmetic too), has a bitvector type of at most 16 bits (`bv[5]` ..
    `bv[16]`, each value its bits, and the comparisons, bitwise operators,
-   `+`, `-`, shifts, `min`, `max` and, while it stays small, `*` circuits
-   over them), or has a dense order (`qlt`) read through `=`, `!=`, `<`,
+   `+`, `-`, shifts, `min`, `max` and, while they stay small, `*`, `/` and
+   `%` circuits over them), or has a dense order (`qlt`) read through `=`, `!=`, `<`,
    `<=`, `>` and `>=` (each history then only matters up to its *order
    type*, how its values and the constants of the formula compare, of
    which there are finitely many; a stream of a dense order takes these
@@ -1403,7 +1403,6 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `ltl-qe-max-vars` | 2 | Free-variable cap for the omcat (`qlt`) existential quantifier-elimination fast path (0 = off). Values above 2 enable a fast path that is not sound. Keep the default. |
 | `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
 | `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
@@ -1836,9 +1835,6 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
 
 ### Known LTL limitations
 
-- **fall/fex over arithmetic**: a functional quantifier that normalization
-  cannot expand, such as `fall x (o1[t]:bv[8] + x:bv[8])`, has no
-  proposition in the LTL skeleton, so the answer is UNKNOWN.
 - **Data quantifiers under temporal operators**: an `ex` or `all` over streams
   under a temporal operator that the normalizer does not eliminate has no
   proposition in the skeleton, so the answer is UNKNOWN
@@ -1872,6 +1868,18 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   operand of `S` or `T` reads only the steps of the trace, as one outside
   them does: `sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the
   trace has no step with `o2[t] = 1`.
+  `run` and a generated program play the formula with the identities
+  applied. Those that hold at every step, such as `O (G χ)` = `G χ`, apply
+  wherever a clause starts, so `(o1[t-1] = 1) W (O (G (i1[t] = 1)))` runs.
+  Those that hold at step 0 alone, at the root and under a root `always`,
+  apply only when the always part starts at step 0. A lookback in it, such
+  as `i1[t-1]` in an always statement, starts it later (see
+  [Lookback initialization](#lookback-initialization)), so the formula
+  keeps those operators, the system chooses their values as the run goes,
+  and `run` may refuse a formula that `realizable` answers T for. A
+  lookback in a top-level sometimes, until, release or weak until starts
+  only its own clause. A revision made after step 0 gets only the
+  identities that hold at every step, as its decision does.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
@@ -2239,7 +2247,7 @@ A verdict that cannot be decided is reported as UNKNOWN (an error, never a T
 or F answer). This covers a backend failure, a resource cap that gave up, an
 `E` over inputs whose path formula holds a past operator, or whose tableau
 exceeds `ltl-ctl-star-tableau-max-states`, in the CTL\* fragment, and a closed formula that normalization
-leaves undecided, such as a functional quantifier over arithmetic (see
+leaves undecided, such as a functional quantifier over a function reference (see
 [Boolean functions](#boolean-functions)). When one disjunct of a formula is
 satisfiable, the answer is still decided, even if another disjunct is
 undecided. A problem whose decision diagrams outgrow the node table ends with
@@ -2322,8 +2330,12 @@ values of `x`. Over a Boolean body in an atomic formula, normalization evaluates
 expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
 `f[x:=0] & f[x:=1]`, innermost first. A body with arithmetic, a cast,
 `min`/`max`, a function reference or a quantifier that remains keeps the functional
-quantifier as an atomic term, and a closed formula over it is reported as
-UNKNOWN,
+quantifier as an atomic term. Over bitvectors the solver decides such a term bit
+by bit: bit `i` of `fex x f` is 1 when some value of `x` makes bit `i` of `f` 1,
+and bit `i` of `fall x f` is 1 when every value does. So `(fex x (x + y:bv[4])) = 0`
+is unsatisfiable, since `x + y` takes every value as `x` does. A function
+reference left in the body is not decided, and a closed formula over it is
+reported as UNKNOWN,
 * the conjunction operator `&` may be omitted between two operands, so `xy` is
 the same as `x & y`,
 * `function` is the non-terminal symbol used to incorporate function definitions (see the subsection
@@ -3567,7 +3579,8 @@ ones, and `solve` answers `no solution` when no points satisfy the system
 (`solve x:qlt <= {0}:qlt || x >= {1}:qlt` gives `x := { 2 }:qlt`;
 `solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  A system the solver
 cannot decide (an atom it does not read, a named constant, a spent cell
-budget) answers `UNKNOWN` with the reason, never `no solution`.  Values have
+budget) answers `UNKNOWN` with the reason, never `no solution`.  A function
+symbol without a definition is an error, as for `sat`.  Values have
 no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
 `x := { 9223372036854775808 }:qlt`, and a `run` whose strategy keeps halving
 a gap goes on as long as it is asked to.  With one qlt variable, `--min`
@@ -3594,6 +3607,8 @@ A formula that also has variables of another type is answered when it is one
 conjunction, each type with its own extreme
 (`solve --min (x:qlt >= {0}:qlt && b:sbf = 0)` gives `x := { 0 }:qlt` and
 `b := { 0 }:sbf`); with alternatives it is `UNKNOWN`.
+A formula that folds to `T` constrains no variable, in any type: `solve`
+prints an empty solution block, and every value is a solution.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` refuses the specification: as unrealizable when the
 game decides it, and with `Tau specification is unsat` when its `always` part
@@ -4305,8 +4320,8 @@ the running specification is kept when it stays satisfiable). If the result is n
 the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
 kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 
-Note that in the step after an update was successfully applied, the new specification starts
-running as if it was started at time step 0 shifted to the correct time step to match the overall
+When the safety interpreter plays an update, the new specification starts in the next step
+as if it was started at time step 0 shifted to the correct time step to match the overall
 history. This means, in particular, that streams with lookback `k` only become solvable once the
 specification has continued for at least `k` steps. For example, updating a specification in
 step `s` with `o1[t] = i1[t-1]` means that in the next step `o1[s+1]` is unspecified.
@@ -4325,6 +4340,12 @@ written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` f
 step 5 on both hold. A run whose
 strategy comes from the data game is revised differently: its game starts from the values
 already played, so its clauses hold from the revision step on (see the data game above).
+A safety run also sends an update to the data game if it introduces at least one output,
+every output it mentions is new, it reads a running input's past value, and neither the update
+nor the running specification contains a time constraint, which the game would read at its own
+step, counting the revision step as 0. The game's strategy plays the retained clauses and the
+extension from the first revised step. If no revised candidate is accepted, the run continues with its previous
+specification.
 
 An update that no clause of a safety run plays, such as a disjunction whose disjunct the
 system must pick by the inputs or a temporal operator nested in another, is handed to the
@@ -4333,6 +4354,29 @@ from the revision step on, as a run that started with that specification would. 
 with `U`, `R`, `W`, `S` or `T` (`O` and `H` read as `S`), under `G` or not, always goes to the
 data game. When the game refutes every alternative of the revision, it plays `update` itself
 with the parts it does not touch.
+
+A specification starts at step 0, and an update holds from the step it takes effect at. A
+past operator in `update` (`O`, `H`, `S`, `T`) reads the steps the run played before that
+step, as a lookback such as `i1[t-1]` does, and a past operator of the running specification
+reads the steps since that specification started. The revision of the data game reads those
+steps into the formula: after `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))`
+written to `u` at step 1 asks `o2 = 1` from step 2 on, and a running clause
+`G((o2[t] = 1) || !O(i2[t] = 1))` asks the same once a revision keeps it. An equation or order
+comparison that reads a step before step 0, or a value the run did not keep (the input of a
+step whose strategy did not ask for it, or a stream new to the run), is false there, and its
+negation true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]` are false, and
+`i2[t-1] != 1` is true, as are `<=` and `>=` on bit vectors and rationals, which negate `>`
+and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). A time constraint reads
+the clock of its formula: an update's clock counts the step it takes effect at as 0, so
+`[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2. A past operator whose
+operand reads the future may be left open by the steps played: after `i2[0] = 1` and `i3 = 0`
+at steps 0 and 1, `O((i2[t] = 1) && G(i3[t] = 0))` holds from step 2 on exactly when
+`G(i3[t] = 0)` holds at step 2, and the revision is split on that formula, which a later
+revision reads at step 2 again. What the revision then decides reads no step before its own
+through a past operator, so it is decided and played from that step as a specification is from
+step 0, lookbacks or not, with the identities of past operators over future operands that hold
+at step 0 (see [Known LTL limitations](#known-ltl-limitations)). The run keeps one value per
+stream and step for this.
 
 In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
 universal context is `χ`) before the update is played. An `E` in `update` is played as
@@ -4460,7 +4504,6 @@ over the variable:
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
-| -k, --ltl-qe-max-vars         | free-variable cap of the omcat QE fast path; above 2 is not sound (default 2; 0 = off) |
 | -Y, --ltl-hoa-max-states      | largest state count accepted from an `ltlsynt` HOA strategy (default 4194304; 0 = unlimited) |
 | -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into in the Algorithm D game (default 512; 0 = unlimited) |
 | -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
@@ -4518,7 +4561,8 @@ on by default), `--bv-blasting-max-nodes` (the BDD nodes one predicate
 blasting may build before it declines; 500000 by default, `0` = unlimited),
 `--bv-bitblast-max-width` (the widest bitvector a question may hold to be
 decided on the bits of its values instead of by the solver; 16 by default,
-`0` leaves every question to the solver), `--bv-bitblast-max-nodes` (the BDD
+`0` leaves every question to the solver; a question with `fex` or `fall` is
+tried on the bits at any width), `--bv-bitblast-max-nodes` (the BDD
 nodes a question over bitvectors of at most `--bv-bitblast-max-width` bits
 may keep in use at once when Tau decides it on the bits of its values, before
 the solver takes it instead; 1048576 by default, `0`
@@ -4800,8 +4844,8 @@ The other session options are counts. They take a number through
 `set <option> <n>`. A count above the largest the option holds is refused,
 never wrapped. `0` means unlimited, except where the entry below says
 otherwise: `spec-size-warn` reads `0` as off,
-`ba-decision-pins` as none, `gc-min-size` as no floor, `ltl-qe-max-vars` as
-off, `ltl-max-observations` as 30 and `ltl-data-fixpoint-rounds` as 4096.
+`ba-decision-pins` as none, `gc-min-size` as no floor,
+`ltl-max-observations` as 30 and `ltl-data-fixpoint-rounds` as 4096.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the stored value.
@@ -4905,9 +4949,6 @@ default, no limit.
 * `memory-limit`: megabytes a command may add to what tau holds, the
 programs it starts counted whole; past them it answers `memory limit reached`. 0 by default, no
 limit.
-
-* `ltl-qe-max-vars`: free-variable cap of the omcat quantifier-elimination
-fast path. 2 by default. Values above 2 enable a fast path that is not sound.
 
 * `ltl-hoa-max-states`: largest state count accepted from an `ltlsynt` HOA
 strategy. 4194304 by default. 0 = unlimited.
@@ -5044,6 +5085,8 @@ binders are all of one kind without quantifiers. On by default.
 before it declines. 500000 by default, 0 = unlimited.
 * `bv-bitblast-max-width`: the widest bitvector a question may hold to be
 decided on its bits. 16 by default. 0 leaves every question to the solver.
+A question with `fex` or `fall` is tried on its bits at any width, within
+`bv-bitblast-max-nodes`: the solver often cannot decide one.
 * `bv-bitblast-max-nodes`: the BDD budget, in nodes in use at once, of the
 decision on the bits of values of at most `bv-bitblast-max-width` bits.
 1048576 by default. 0 leaves every question to the solver.

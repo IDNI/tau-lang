@@ -5294,6 +5294,45 @@ TEST_SUITE("ltl_explain diagnostics") {
 		}
 	}
 
+	// A decision that gives no verdict says why in its error, which the
+	// explanation passes on with no line of its own; one that gives neither
+	// a verdict nor an error broke its contract, an internal error, never an
+	// UNKNOWN. The invariant goes to the decision after the safety pipeline,
+	// the refused round after its trace; neither runs a tool, so the merge
+	// is checked on every platform.
+	TEST_CASE("the error of a decision with no verdict is passed on alone") {
+		for (const char* s : { "always o1[t] = 0",
+			"G (all x (F (o1[t] = x)))" })
+		{
+			CAPTURE(s);
+			tref fm = parse_wff_or_fail(s);
+			REQUIRE(fm != nullptr);
+			for (bool error : { true, false }) {
+				CAPTURE(error);
+				std::ostringstream oss;
+				auto r = ltl_explain<node_t>(fm, oss,
+					[error]() -> result<bool> {
+						result<bool> v;
+						if (error) return v.with_error(
+							code::solver_error,
+							"the decision failed (test)");
+						return v;
+					});
+				std::ostringstream rep;
+				r.report().print(rep);
+				const std::string text = rep.str();
+				CAPTURE(text);
+				CHECK_FALSE(r.has_value());
+				CHECK(text.find("UNKNOWN") == std::string::npos);
+				CHECK((text.find("the decision failed (test)")
+					!= std::string::npos) == error);
+				CHECK(report_has_code(r.report(),
+					code::internal_error) == !error);
+				CHECK(oss.str().find("REALIZABLE") == std::string::npos);
+			}
+		}
+	}
+
 	// A term is not a formula, so it never reaches the backends as one.
 	TEST_CASE("a term is an invalid argument, not a verdict") {
 		tref eq = parse_wff_or_fail("x = 0");

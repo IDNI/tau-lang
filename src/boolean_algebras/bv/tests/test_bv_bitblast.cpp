@@ -221,6 +221,65 @@ TEST_SUITE("cvc5_bitblast_sat") {
 	}
 }
 
+TEST_SUITE("functional quantifiers in cvc5 terms") {
+
+	// fex x f and fall x f, as make_bitvector_join_over and
+	// make_bitvector_meet_over build them, are the OR and the AND of f over
+	// the values of x: for random bodies over 4-bit values, with the free
+	// constants x and y of the generator, no model tells them apart, on the
+	// bits and in cvc5.
+	TEST_CASE("join and meet are the OR and the AND over every value") {
+		constexpr size_t W = formula_gen::W;
+		formula_gen gen(20261208);
+		size_t compared = 0;
+		for (size_t i = 0; i < 60; ++i) {
+			const cvc5::Term v = make_bitvector_var(bv_sort(W),
+				"j" + std::to_string(i));
+			gen.scope.push_back(v);
+			const cvc5::Term body = gen.term(3);
+			gen.scope.pop_back();
+			cvc5::Term any = body.substitute(v, make_bitvector_value(W, 0));
+			cvc5::Term every = any;
+			for (uint64_t u = 1; u < (uint64_t{1} << W); ++u) {
+				const cvc5::Term at = body.substitute(v,
+					make_bitvector_value(W, u));
+				any = make_bitvector_or(any, at);
+				every = make_bitvector_and(every, at);
+			}
+			const std::vector<cvc5::Term> differ{
+				make_term_distinct(make_bitvector_join_over(v, body), any),
+				make_term_distinct(make_bitvector_meet_over(v, body), every) };
+			for (const cvc5::Term& d : differ) {
+				CAPTURE(d.toString());
+				CHECK( cvc5_bitblast_sat(d, 16, size_t{1} << 20)
+					== std::optional<bool>(false) );
+				if (const auto ref = cvc5_sat(d)) {
+					++compared;
+					CHECK( !*ref );
+				}
+			}
+		}
+		CHECK( compared > 60 );
+	}
+
+	// Past the width the bits take, cvc5 decides alone: the join of the
+	// even 32-bit values has every bit but the lowest.
+	TEST_CASE("cvc5 decides a join wider than the bits take") {
+		const cvc5::Term x = make_bitvector_var(bv_sort(32), "wx");
+		const cvc5::Term even = make_bitvector_join_over(x,
+			make_bitvector_mul(x, make_bitvector_value(32, 2)));
+		const cvc5::Term other = make_term_distinct(even,
+			make_bitvector_value(32, 0xfffffffeu));
+		CHECK( !cvc5_bitblast_sat(other, 16, size_t{1} << 20) );
+		CHECK( cvc5_sat(other) == std::optional<bool>(false) );
+		const cvc5::Term zero_meet = make_term_equal(
+			make_bitvector_meet_over(x, make_bitvector_add(x,
+				make_bitvector_value(32, 1))),
+			make_bitvector_value(32, 0));
+		CHECK( cvc5_sat(zero_meet) == std::optional<bool>(true) );
+	}
+}
+
 TEST_SUITE("bounded bitvector decision") {
 
 	using tau = tree<node_t>;

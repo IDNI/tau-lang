@@ -190,7 +190,10 @@ tref widen_term(tref bf_node, size_t base_w, size_t W);
  * @return `atom` unchanged (same tref) when: its own BA type is not
  *   bv-family (nothing to elaborate); every side is ALREADY uniformly
  *   expressed at the atom's own current width and at least one leaf is
- *   pinned there by a `(bv[W])` cast over a strictly narrower operand
+ *   pinned there by a `(bv[W])` cast over a strictly narrower operand,
+ *   and `W` holds every value of every side exactly
+ *   (`bv_exact_value_bound`: the pass's own output always does, a user
+ *   atom of that shape may not, and is then widened as written)
  *   (`is_side_saturated_at` -- the idempotency guard for the
  *   extend-all-sides shapes: re-running `needed_width` on an
  *   already-widened comparison/interval/both-compound-equality atom would
@@ -257,11 +260,23 @@ result<tref> widen_atom(tref atom);
  * replacement map entirely, so an all-unchanged formula also short-circuits
  * to the `fm`-unchanged fast path).
  *
+ * A side of an atom whose value depends on the width it runs at keeps that
+ * width: it is put under one cast to it, which changes no value and, being
+ * a boundary, stops a later pass from choosing the width again. That is a
+ * side that shifts by a variable amount (`a << v` executes at the atom's
+ * width and may wrap there), in any atom, and one that subtracts, divides
+ * or complements, in an atom elaborated above its own width (`a - b` wraps
+ * there for `a < b`, `a / 0` and a complement fill it). Without the cast
+ * `i1 << i1` at one bit, 0 for `i1 = 1`, turned into the literal shift
+ * `1 << 1` once the interpreter had replaced `i1` by its value, and the next
+ * pass computed that exactly, as 2 at two bits.
+ *
  * @tparam node Tree node type.
  * @param fm A `wff`-nonterminal (or any other) node ref to rewrite.
  * @return `fm` unchanged (same tref) when `bv_widening` is off or no atom
  *   needs rewriting; otherwise `fm` with every changed bv atom replaced by
- *   its `widen_atom` result. Returns no value, carrying `widen_atom`'s own
+ *   its `widen_atom` result, the sides above under their cast. Returns no
+ *   value, carrying `widen_atom`'s own
  *   error report, the moment any one atom's required width exceeds
  *   `bv_max_width` -- callers should treat that the same
  *   way they treat a failed normalization.

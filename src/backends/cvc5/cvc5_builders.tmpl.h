@@ -170,6 +170,40 @@ inline Term make_bitvector_extract(const Term& t, size_t hi, size_t lo) {
 	return cvc5_term_manager.mkTerm(op, {t});
 }
 
+// The join (`join` set) or the meet of `body` over every value of `var`, one
+// quantifier per bit: the union over i of ite(Q var (body & 2^i != 0), 2^i,
+// 0), Q exists for the join and forall for the meet. Each condition reads
+// one bit of `body`, so the BDD decision (cvc5_bitblast_sat) quantifies that
+// bit's circuit alone, and cvc5 sees each bit as a quantified formula of
+// its own.
+inline Term make_bitvector_over_all_values(const Term& var, const Term& body,
+	bool join)
+{
+	const uint32_t w = body.getSort().getBitVectorSize();
+	const Term zero = cvc5_term_manager.mkBitVector(w, 0);
+	Term acc;
+	for (uint32_t i = 0; i < w; ++i) {
+		std::string digits(w, '0');
+		digits[w - 1 - i] = '1';
+		const Term bit = cvc5_term_manager.mkBitVector(w, digits, 2);
+		const Term set = make_term_distinct(
+			make_bitvector_and(body, bit), zero);
+		const Term sel = cvc5_term_manager.mkTerm(Kind::ITE, {
+			join ? make_term_exists(var, set)
+				: make_term_forall(var, set), bit, zero });
+		acc = acc.isNull() ? sel : make_bitvector_or(acc, sel);
+	}
+	return acc;
+}
+
+inline Term make_bitvector_join_over(const Term& var, const Term& body) {
+	return make_bitvector_over_all_values(var, body, true);
+}
+
+inline Term make_bitvector_meet_over(const Term& var, const Term& body) {
+	return make_bitvector_over_all_values(var, body, false);
+}
+
 inline bool bitvector_literal_fits(const size_t size, const std::string& str,
 		const size_t base) {
 	if (size == 0 || size > UINT32_MAX || str.empty()) return false;

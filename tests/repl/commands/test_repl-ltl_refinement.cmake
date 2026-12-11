@@ -170,7 +170,7 @@ add_repl_test(ltl_refinement-ltl_ctl_star_explains_the_tableau_reduction
 # `ltl` refuses an A under an eventually, as `realizable` does
 add_repl_test(ltl_refinement-ltl_a_under_eventually_is_unknown
 	"fragment ctl_star. ltl F(A(G(o1[t]:bv[1] = 1)))"
-	"A under an existential or eventual context.*UNKNOWN"
+	"A under an existential or eventual context.*no sound reduction to LTL"
 	NO_FAIL_REGEX REQUIRES ltlsynt)
 
 # An ltlfilt that prints no LTLf translation, and answers each tautology
@@ -179,8 +179,8 @@ if(NOT WIN32)
 	set(_odd_ltlfilt "TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlfilt PATH=${TAU_STORE_SPOT_PATH}$PATH")
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_ltlf_translation_is_unknown
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"set ltl-semantics finite. realizable F(o1[t]:bv[1] = 1)\""
-		"ltlfilt printed no formula for an LTLf formula.*UNKNOWN"
-		FAIL_REGEX "%[0-9]+: [TF]|Aborted|core dumped" REQUIRES ltlsynt)
+		"ltlfilt printed no formula for an LTLf formula"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES ltlsynt)
 	# no constant output is proven, so Algorithm B decides
 	add_raw_repl_test(ltl_refinement-ltlfilt_without_tautology_leaves_algorithm_b
 		"${_odd_ltlfilt} ${TAU_RUN} -e \"realizable F(o1[t]:qlt > {0}:qlt || i1[t]:qlt > {1}:qlt)\" -S trace"
@@ -217,11 +217,11 @@ add_repl_test(ltl_refinement-positional_conjunct_with_eventually_needs_the_atom
 # unrealizable other part decides it.
 add_repl_test(ltl_refinement-compositional_undecided_part_is_unknown
 	"set ltl-compositional on. realizable (G(all x (F(o1[t]:bv[1] = x)))) && (G(F(o2[t]:bv[1] = 1)))"
-	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*UNKNOWN|UNKNOWN.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*could not be decided|could not be decided.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"
 	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
 add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
 	"set ltl-compositional on. realizable (G(all x (F(o6[t]:bv[1] = x)))) && (o5[t]:bv[1] = 1 U i5[t]:bv[1] = 1)"
-	"UNKNOWN.*: F|: F.*UNKNOWN"
+	"could not be decided.*: F|: F.*could not be decided"
 	FAIL_REGEX "%[0-9]+: T|Error"
 	REQUIRES ltlsynt)
 
@@ -235,11 +235,11 @@ add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
 # `ltl` of an invariant whose bitvector question passes its time budget
-# gives no verdict.
+# gives no verdict, and says that the budget is why.
 add_repl_test(ltl_refinement-ltl_invariant_past_its_budget_is_unknown
 	"ltl always ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16] && (i1[t]:bv[16] * o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))"
-	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*UNKNOWN: the synthesis backend failed or produced no verdict|UNKNOWN: the synthesis backend failed or produced no verdict.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
-	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]" TIMEOUT 120)
+	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*a bitvector question passed its time budget|a bitvector question passed its time budget.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
+	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed" TIMEOUT 120)
 
 # ltlsynt refusing the strategy Algorithm D asks for, after its game was won,
 # leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)
