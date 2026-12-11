@@ -382,6 +382,53 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// simplify, anti_prenex and the syntactic simplifications apply no
+	// definition, as the REPL keeps `rd_z(1)` and `rd_f(0)` as written. The
+	// call they give back is one apply_all_defs still applies a registered
+	// definition to: F for rd_z(1) and 1 for rd_f(0), as the REPL's
+	// `normalize rd_z(1)` and `normalize rd_f(0)`.
+	TEST_CASE("a registered call comes back from simplify as it was called") {
+		register_definitions();
+		using pass = result<tref> (*)(tref);
+		const std::pair<const char*, pass> formula_passes[] = {
+			{ "simplify", [](tref x) { return tau_api::simplify(x); } },
+			{ "anti_prenex", &tau_api::anti_prenex },
+			{ "syntactic_formula_simplification",
+				&tau_api::syntactic_formula_simplification } };
+		auto z = tau_api::get_formula("rd_z(1)");
+		REQUIRE( z.has_value() );
+		for (const auto& [name, p] : formula_passes) {
+			CAPTURE( name );
+			auto s = p(z.value());
+			INFO( printed(s.report()) );
+			REQUIRE( s.has_value() );
+			CHECK( tau::get(s.value()).find_top(is<node_t, tau::ref>) );
+			auto a = tau_api::apply_all_defs(s.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( tau::get(a.value()).equals_F() );
+		}
+		const std::pair<const char*, pass> term_passes[] = {
+			{ "simplify", [](tref x) { return tau_api::simplify(x); } },
+			{ "syntactic_term_simplification",
+				&tau_api::syntactic_term_simplification } };
+		auto f = tau_api::get_term("rd_f(0)");
+		REQUIRE( f.has_value() );
+		for (const auto& [name, p] : term_passes) {
+			CAPTURE( name );
+			auto s = p(f.value());
+			INFO( printed(s.report()) );
+			REQUIRE( s.has_value() );
+			CHECK( tau::get(s.value()).find_top(is<node_t, tau::ref>) );
+			auto a = tau_api::apply_all_defs(s.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+			CHECK( tau::get(a.value()).to_str() == "1" );
+		}
+		tau_api::reset_definitions();
+	}
+
 	// A call of no definition stays an error, and the error prints.
 	TEST_CASE("an undefined call is an error that prints") {
 		tau_api::reset_definitions();
