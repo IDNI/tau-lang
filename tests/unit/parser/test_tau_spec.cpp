@@ -302,6 +302,16 @@ TEST_SUITE("TauSpecRedefinition") {
 		CHECK( tau::get(defs[0]).to_str() == "f(x) := x'." );
 		CHECK( tau::get(defs[1]).to_str() == "g(x) := T." );
 	}
+
+	TEST_CASE("a head with other parameter names is the same head") {
+		tref fm = get_spec_multiline<node_t>({
+			"f(x) := x.", "f(y) := y'.", "f(a) = a." });
+		REQUIRE( fm != nullptr );
+		trefs defs = tt(fm) | tau::definitions || tau::rec_relation
+			|| tt::refs;
+		REQUIRE( defs.size() == 1 );
+		CHECK( tau::get(defs[0]).to_str() == "f(y) := y'." );
+	}
 }
 
 TEST_SUITE("TauSpecGet") {
