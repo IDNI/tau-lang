@@ -125,6 +125,38 @@ TEST_CASE("without a key equivalence is decided by the text alone or UNKNOWN") {
 	nlang_llm_options() = saved;
 }
 
+// The name the configuration error of rep gives: a code::not_found node
+// that names what is not set up; nullopt when rep has none.
+static std::optional<std::string> configuration_named(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (n.tag == code::not_found)
+			if (auto name = node_attr_text(rep, n, label::name))
+				return name;
+	return std::nullopt;
+}
+
+// No answer for want of a key is a configuration error that names the
+// option, which the self-check of a verdict reads; a request that fails is
+// UNKNOWN alone.
+TEST_CASE("without a key the error names nlang-api-key") {
+	scoped_env no_openai{ "OPENAI_API_KEY", "" };
+	scoped_env no_anthropic{ "ANTHROPIC_API_KEY", "" };
+	scoped_env no_tau{ "TAU_NLANG_API_KEY", "" };
+	const llm_options saved = nlang_llm_options();
+	nlang_llm_options() = {};
+	nlang_llm_options().provider = "openai";
+	auto q = llm_query("ping");
+	CHECK( q.has_error() );
+	CHECK( configuration_named(q.report())
+		== std::optional<std::string>{ "nlang-api-key" } );
+	CHECK( configuration_named(llm_is_empty("the sky is green").report())
+		== std::optional<std::string>{ "nlang-api-key" } );
+	nlang_llm_options() = saved;
+	failing_endpoint ep;
+	auto failed = llm_query("ping");
+	CHECK( unknown(failed.report()) );
+	CHECK( !configuration_named(failed.report()) );
+}
 
 // An atom that reads "nothing" is bottom, and the order agrees with ==.
 TEST_CASE("the order of nlang values agrees with equality") {

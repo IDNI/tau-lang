@@ -9,6 +9,9 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#ifdef TAU_PACK_HAS_BA_NLANG
+#include "boolean_algebras/nlang/nlang_llm.h"
+#endif
 
 #include <algorithm>
 #include <sstream>
@@ -127,4 +130,34 @@ TEST_SUITE("self-check of every route") {
 		CHECK(off.value());
 		CHECK_FALSE(self_checked(off.report()));
 	}
+
+#ifdef TAU_PACK_HAS_BA_NLANG
+	// The program of an nlang output asks the oracle at step 0. With no
+	// API key it gets no answer, for want of a setting the user makes:
+	// no contradiction, so the verdict stands, with a warning that it is
+	// not checked and why. Before: the internal error, "could not run
+	// step 0". An endpoint of this machine takes no provider's key from
+	// the environment, and the suite's environment sets none.
+	TEST_CASE("a program that needs the nlang key leaves its verdict "
+		"unchecked" * doctest::skip(!ltlsynt_available()))
+	{
+		const llm_options saved = nlang_llm_options();
+		nlang_llm_options() = {};
+		nlang_llm_options().endpoint = "http://127.0.0.1:9";
+		auto fm = api<node_t>::get_formula(
+			"!(T S (o150[t]:nlang != {it rains}:nlang))");
+		REQUIRE(fm.has_value());
+		auto r = api<node_t>::sat(fm.value());
+		nlang_llm_options() = saved;
+		const std::string printed = report_of(r.report());
+		INFO(printed);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(self_checked(r.report()));
+		CHECK(printed.find("the self-check did not run, so the verdict is "
+			"not checked: the program of this verdict needs nlang-api-key, "
+			"which is missing or not set up here") != std::string::npos);
+		CHECK(printed.find("contradicts itself") == std::string::npos);
+	}
+#endif
 }
