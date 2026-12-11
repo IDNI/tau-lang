@@ -1368,7 +1368,12 @@ struct api {
 	/// cannot be compiled (code::solver_error). A time constraint that
 	/// never holds once its clause applies adds a warning. On success the
 	/// remaps of the options (none here) are written into the global
-	/// io_context; a failed call leaves it unchanged.
+	/// io_context; a failed call leaves it unchanged. Every overload
+	/// applies the registered definitions (get_definition) the
+	/// specification calls, keeping its own for a head it defines, and
+	/// the interpreter keeps the registered definitions as they are now:
+	/// one registered later changes neither its steps nor a revision
+	/// given to update() or can_extend().
 	static result<interpreter<node>> get_interpreter(
 		const std::string& spec);
 	/// Construct an interpreter with explicit I/O stream remapping,
@@ -1472,7 +1477,9 @@ struct api {
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
-	/// Apply a pointwise revision to @p i's running specification.
+	/// Apply a pointwise revision to @p i's running specification. A
+	/// registered definition `psi` calls is read as it was when @p i was
+	/// built (get_interpreter), here and in can_extend().
 	/// @return The verdict: true iff the revision was accepted and
 	///         committed; false leaves @p i exactly as it was. The report
 	///         carries the rejection reason, or a parse error for `psi`.
@@ -1506,7 +1513,10 @@ struct api {
 		std::optional<size_t> default_type = std::nullopt);
 
 	/// Infer types and apply local simplifications (e.g. 1 & 0 → 0,
-	/// canonical quantifier IDs, reget in post-order).
+	/// canonical quantifier IDs, reget in post-order). A call of a
+	/// registered definition (get_definition) stays a call, typed as its
+	/// head is, so apply_all_defs() still applies it; so does a call that
+	/// anti_prenex() or a syntactic simplification gives back.
 	static result<std::string> simplify(const std::string& expr,
 						bool use_defaults = true);
 	/// @copydoc simplify(const std::string&,bool)
@@ -1523,9 +1533,9 @@ struct api {
 	static result<tref> pin_main(tref expr, bool negate = false);
 	/// simplify_as_written(), pin_main() and the construction hooks. The
 	/// registered definitions (get_definition) that @p expr calls are typed
-	/// with it: a formula comes back with them applied, a spec root with
-	/// them among its own definitions, which it keeps for a head it
-	/// defines itself.
+	/// with it: a formula or a term comes back with them applied, a spec
+	/// root whose main is a formula with them among its own definitions,
+	/// which it keeps for a head it defines itself.
 	static result<tref> simplify_keeping_warm_ups(tref expr,
 		bool negate = false);
 
