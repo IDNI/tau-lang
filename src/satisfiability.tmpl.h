@@ -2026,6 +2026,19 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 			"predicate symbol: no definition applies to it",
 			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 	}
+	// The unrolling below reads fm as a clause: it takes the always and the
+	// sometimes statements it finds in fm as the statements of fm. One
+	// below a negation, an implication, an equivalence, an exclusive or or a
+	// conditional is no statement of fm -- !(always X) is not always X --
+	// and deciding fm with it read as one decides another formula. Such a
+	// formula is normalized first (is_tau_formula_sat does) or belongs to
+	// the LTL(ABA) pipeline.
+	if (!temporal_layer_is_positive<node>(fm))
+		return r.with_error(code::unsupported_operation,
+			"a temporal operator below a negation or another connective "
+			"than a conjunction cannot be executed by the "
+			"always/sometimes unrolling",
+			{{ label::value, truncate_for_message(TAU_TO_STR(fm)) }});
 	// The flag-based unrolling below decides an always part and sometimes
 	// clauses whose bodies hold no temporal operator. A nesting such as
 	// `sometimes (always ...)` belongs to the LTL(ABA) pipeline.
@@ -2497,6 +2510,27 @@ tref inputs_as_outputs(tref fm) {
 		flip.emplace(v, tau::get(node::output_variable(), ch));
 	}
 	return flip.empty() ? fm : rewriter::replace<node>(fm, flip);
+}
+
+/** @internal @copydoc temporal_layer_is_positive @endinternal */
+template <NodeType node>
+bool temporal_layer_is_positive(tref fm) {
+	using tau = tree<node>;
+	trefs todo{ fm };
+	while (!todo.empty()) {
+		tref n = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.has_child()) continue;
+		if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
+			todo.push_back(t[0].first());
+			todo.push_back(t[0].second());
+		} else if (!is_child_temporal_quantifier<node>(n)
+			&& !is_child_quantifier<node>(n)
+			&& t.find_top(is_temporal_quantifier<node>))
+				return false;
+	}
+	return true;
 }
 
 // Whether the paths of `fm` can be enumerated by for_each_static_path: no io
@@ -3169,8 +3203,13 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 				}
 			}
 			// the unrolling decides the safety fragment only; a clause
-			// sat routes to the LTL pipeline is decided there
-			if (sat_has_ltl_operators<node>(clause)) {
+			// sat routes to the LTL pipeline is decided there. So is a
+			// path of a formula kept as written that has a temporal
+			// operator below a negation: the unrolling refuses it, and
+			// is_tau_formula_sat normalizes it first.
+			if (sat_has_ltl_operators<node>(clause)
+				|| !temporal_layer_is_positive<node>(clause))
+			{
 				auto sat = is_tau_formula_sat<node>(clause, start_time,
 					output);
 				if (!sat.has_value()) {
