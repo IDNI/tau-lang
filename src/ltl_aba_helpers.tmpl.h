@@ -1162,6 +1162,41 @@ static std::set<int_t> skeleton_step_guards(tref fm) {
 		: collect_all_step_guards<node>(fm);
 }
 
+// The step from which the skeleton asks the clause @p fm: its deepest
+// lookback, the warm-up of README "Lookback initialization", or step 0
+// under ltl_skeleton_without_warm_up. A clause with no temporal operator,
+// such as the root witness of a CTL* E, has no step guard but reads its
+// lookback all the same. The parts of a split conjunction take their start
+// from it too (ltl_output_groups), so that they start where the whole
+// formula does.
+template <NodeType node>
+static int_t skeleton_clause_start(tref fm) {
+	if (ltl_skeleton_without_warm_up) return 0;
+	const auto ks = collect_step_guards<node>(fm);
+	return std::max(ks.empty() ? 0 : *ks.rbegin(),
+		body_max_lookback<node>(fm));
+}
+
+// The start of the clause of @p fm that holds @p c, the earliest one when
+// several do. The clauses are the operands of the top-level conjunctions,
+// disjunctions and parentheses, as ltl_skeleton_with_testers splits them.
+template <NodeType node>
+static int_t clause_start_of(tref fm, tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis))
+		return clause_start_of<node>(t[0].first(), c);
+	int_t start = -1;
+	if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or))
+		for (size_t i = 0; i < t[0].children_size(); ++i) {
+			tref x = t[0].child(i);
+			if (!contains<node>(x, c)) continue;
+			const int_t k = clause_start_of<node>(x, c);
+			start = start < 0 ? k : std::min(start, k);
+		}
+	return start < 0 ? skeleton_clause_start<node>(fm) : start;
+}
+
 // Skeleton generation with temporal tester collection.
 // When encountering S/T nodes, creates a DFA tester entry and returns
 // the state variable name (or its negation for T) instead of the
@@ -1626,12 +1661,7 @@ ltl_skeleton_with_testers(
 			// the top-level conjunction is the skeleton, written bare
 			return r.with_value(top && conj ? out : "(" + out + ")");
 		}
-		// a clause with no temporal operator, such as the root witness of
-		// a CTL* E, has no step guard but reads its lookback all the same
-		const auto ks = collect_step_guards<node>(n);
-		const int_t k = ltl_skeleton_without_warm_up ? 0
-			: std::max(ks.empty() ? 0 : *ks.rbegin(),
-				body_max_lookback<node>(n));
+		const int_t k = skeleton_clause_start<node>(n);
 		// A literal at fixed steps in the always part holds at the steps it
 		// names, warm-up included (rule 5 of "Lookback initialization"),
 		// and is asked on a finite trace that ends before them, where a

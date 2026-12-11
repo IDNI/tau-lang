@@ -245,7 +245,9 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_fixed_step_split_max_bits_param },
 		"widest bitvector whose later fixed step, compared with step t "
 		"under since or trigger, is split into its values; a wider one "
-		"answers UNKNOWN (0 = never split, at most 16)" },
+		"reads a held copy over infinite traces, with the same verdict, "
+		"and is refused over finite traces when its clause has since or "
+		"trigger (0 = never split, at most 16)" },
 	{ "ltl-max-game-aps", "ltl",
 		std::size_t{ ltl_max_game_aps_param },
 		"most atomic propositions of the product game of Algorithm D "

@@ -48,7 +48,7 @@ struct nlang_secret_codec {
 inline const option_set nlang_option_set{ {
 	{ "nlang-http-timeout", "nlang", std::size_t{ nlang_http_timeout_sec },
 		"cap each LLM oracle HTTP request at this many seconds "
-		"(0 = no cap)" },
+		"(0 = no cap, the default)" },
 	{ "nlang-cache-max", "nlang", std::size_t{ nlang_cache_max_entries },
 		"cap each LLM oracle answer cache at this many entries; a full "
 		"cache is emptied (0 = no cap)" },
