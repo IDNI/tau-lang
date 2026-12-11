@@ -1071,9 +1071,12 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			return std::nullopt;
 		}
 		if (attempt) {
+			// the game answers what the attempt left open: the UNKNOWN
+			// that closed the attempt is no answer beside its verdict
+			report tried = std::move(*attempt).report();
+			hide_superseded_unknowns(tried);
 			append_rejected_candidate(r, "the abstraction gave no verdict the "
-				"data confirms", tau::get(fm).to_str(),
-				std::move(*attempt).report());
+				"data confirms", tau::get(fm).to_str(), std::move(tried));
 		}
 		const bool wins = game.value() == data_game_verdict::realizable;
 		r.merge(std::move(game));
