@@ -23,9 +23,11 @@ add_error_quits_test(unsat "${_osc} unsat f(1) = 0" "${_osc_error}")
 add_error_quits_test(realizable "${_osc} realizable f(1) = 0" "${_osc_error}")
 add_error_quits_test(unrealizable "${_osc} unrealizable f(1) = 0" "${_osc_error}")
 add_error_quits_test(normalize "${_osc} n f(1) = 0" "${_osc_error}")
+# A core is looked for only in a specification that sat and realizable
+# accept, so these fail with the same error.
 add_error_quits_test(unrealizable_core "${_osc} unrealizable_core f(1) = 0"
-	"has no core")
-add_error_quits_test(explain "${_osc} explain f(1) = 0" "has no core")
+	"${_osc_error}")
+add_error_quits_test(explain "${_osc} explain f(1) = 0" "${_osc_error}")
 add_error_quits_test(run_setup "${_osc} run f(1) = 0" "${_osc_error}")
 add_error_quits_test(run_no_session "run" "no run to continue")
 
