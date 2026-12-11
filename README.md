@@ -1702,7 +1702,7 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   and does not finish a 3-bit one in minutes.
 - **No `X` operator**: `X` is not a keyword. In `G(X o1[t] = 1)` it is read
   as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
-  for `Y`). A next-step
+  for `Y`); a specification command then refuses the free variable `X`. A next-step
   condition is a forward index, `o1[t+1]` (see [Grammar](#grammar)); a
   forward index in a clause with `S` or `T` is refused, and so is one in a
   clause with `E` in a formula that reads an input, since the path of `E` is
@@ -3051,6 +3051,21 @@ a Tau specification has to be a closed formula, in order to be executable, varia
 in this context must appear under the scope of a quantifier.
 In the Tau REPL, however, you can also work with
 open formulas (i.e. when variables are not quantified).
+
+A command that treats its formula as a specification (`realizable`,
+`unrealizable`, `unrealizable_core`, `explain`, `ltl`, `run`, a spec file,
+`gen` and `compile`) refuses a free variable and names it: write `<:x>` for
+an uninterpreted constant, or bind `x` with a quantifier. The check reads
+the specification as written, with the definitions it calls, so a variable
+that simplification would drop (`x = x`) still counts. A `{ }` constant of
+type `tau` is folded when it is parsed: a variable that folding removes
+there is not reported, as it cannot change the answer. `sat`, `unsat` and
+`valid` read a free variable `x` as the uninterpreted constant `<:x>`, one
+value for the whole trace: existentially quantified from the outside for
+`sat` and `unsat`, universally for `valid`; each says so in a warning, which
+names the variables of the formula decided (a variable that simplification
+removes is not named). When the formula already has `<:x>`, the free `x` is
+read as another constant, `<:x_1>`, and the warning names it.
 
 ### Uninterpreted constants
 
@@ -5280,8 +5295,8 @@ This is a short list of known issues that will be fixed in a subsequent release:
 * LTL-specific:
   * Write the time index on every stream: `G(o1[t]:sbf = i1[t]:sbf)`. Without
     it `o1` and `i1` are ordinary variables, not streams: `G(o1:sbf = i1:sbf)`
-    is accepted, but `run` refuses it ("the specification contains free
-    variables").
+    parses, but `realizable`, `run` and the other specification commands
+    refuse it ("i1, o1 are free variables").
 * `tau gen` / `tau compile` do not cover every specification `run` executes.
   They refuse, among others, a data-game strategy that reads values before
   step 0, outputs that need witness solving at run time, pointwise revision

@@ -1212,6 +1212,20 @@ struct api {
 	/// input sequence, and the programs with some input sequence reaching
 	/// χ are the complement `{ always !χ }:tau'`. The REPL's `sat` calls it.
 	static void add_sometimes_input_hint(tref spec, result<bool>& r);
+	/// The free variables that `sat`, `unsat` and `valid` read as
+	/// uninterpreted constants, by name, each with the name of its
+	/// constant (`x` and `:x` for <:x>).
+	using free_variable_reading =
+		std::vector<std::pair<std::string, std::string>>;
+	/// Append to @p r, the result of a `sat`, `unsat` or `valid` check,
+	/// one warning naming the free variables the check read as constants
+	/// and those constants (@p read, as the check filled it), quantified
+	/// from the outside: universally when @p universal (`valid`), else
+	/// existentially. Nothing when @p read is empty. A specification
+	/// command refuses free variables instead. The REPL's `sat`, `unsat`
+	/// and `valid` call it.
+	static void add_free_variable_warning(const free_variable_reading& read,
+		result<bool>& r, bool universal);
 	/// @copydoc unrealizable(const std::string&)
 	static result<bool> unrealizable(htref spec);
 
@@ -1230,6 +1244,10 @@ struct api {
 	static result<bool> sat(const std::string& formula);
 	/// @copydoc sat(const std::string&)
 	static result<bool> sat(tref formula);
+	/// sat(tref), and in @p read the free variables of the formula it
+	/// decides with the uninterpreted constants it reads them as (a
+	/// variable that simplification removes is not read)
+	static result<bool> sat(tref formula, free_variable_reading& read);
 	/// sat() past its simplify/flatten prefix, for callers (realizable)
 	/// that already simplified and flattened `fm`.
 	static result<bool> sat_prepared(tref fm);
@@ -1240,6 +1258,8 @@ struct api {
 	static result<bool> unsat(const std::string& formula);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(tref formula);
+	/// unsat(tref), filling @p read as sat(tref, free_variable_reading&)
+	static result<bool> unsat(tref formula, free_variable_reading& read);
 	/// @copydoc unsat(const std::string&)
 	static result<bool> unsat(htref formula);
 
@@ -1249,6 +1269,8 @@ struct api {
 	static result<bool> valid(const std::string& formula);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(tref formula);
+	/// valid(tref), filling @p read as sat(tref, free_variable_reading&)
+	static result<bool> valid(tref formula, free_variable_reading& read);
 	/// @copydoc valid(const std::string&)
 	static result<bool> valid(htref formula);
 
@@ -1514,6 +1536,10 @@ private:
 	/// that is no formula or term, a spec with definitions, reads through
 	/// get_spec_as_written().
 	static result<tref> parse_as_written(const std::string& expr);
+	/// True, with the reason in @p r, when the revision @p psi of
+	/// can_extend() or update() has a free variable as written
+	/// (spec_free_variables); such a revision is not applied.
+	static bool has_free_revision(const std::string& psi, result<bool>& r);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.
