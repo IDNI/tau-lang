@@ -4,6 +4,11 @@
 # path:symptom ...` shows exactly those symptoms today; the fix of the
 # cause removes them. The ok lines are commands of the REPL tests whose
 # printed texts read back, and cases of the printer reviews.
+# known stream-session: the check runs unrelated commands before the
+# formula, on its line; one of them, `G (o3[t] = 1)`, gives the stream o3
+# the type tau, which the session keeps for a later command (one input is
+# the same as separate lines, #373), so the formula's o3 prints with :tau or
+# is refused. The same holds with those commands on a line of their own.
 ok	w		a & 0 = 0
 ok	b		i & o1[0]:tau
 ok	b		x & 1
@@ -13,7 +18,7 @@ ok	w		x' & 0 = 0
 ok	w		x & 0' = 0
 ok	w		x & 1 = 0
 ok	w		i & o1[0]:sbf = 0
-ok	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
+known stream-session echo:session n:session dnf:session	w	xmin(a:bv[2],b:bv[2]):bv[2] := 0:bv[2].	G (x:bv[2] & min(o2[t]:bv[2],o3[t]:bv[2])' = 0)
 ok	w		G (x:bv[8] & (bv[8]) o2[t]:bv[4] = { 3 }:bv[8])
 # a complement of a cast printed as the cast of a complement
 ok	b		((bv[4]) i[0]:bv[2])'
@@ -34,7 +39,7 @@ ok	w		(E x) = 0
 ok	w		(O x) = 0
 ok	w		(H x) = 0
 ok	w		a l w a y s x = 0
-known session n:session	w		o n c e x = 0
+ok	w		o n c e x = 0
 ok	w		ex x (G x) = 0
 ok	w		x G = 0 && x != 0
 # a fallback that takes in the text after it
@@ -55,8 +60,8 @@ known undecided n:equiv	w		(fall y:bv[2] (y+{1}:bv[2])) = y:bv[2]
 # commands of the REPL tests
 ok	w		(G((o2[t-2] != 1) && (o2[t] = 0))) -> (G(o2[t] = 0))
 ok	w		(G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))
-ok	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
-ok	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
+known stream-session echo:session	w		((G(F(o1[t] = 1))) && (G(o3[t-2] != 0))) -> (G(F(o1[t] = 1)))
+known stream-session echo:session	w		(G((o1[t] != 1) && (o3[t-1] != 1))) -> (G(o1[t] != 1))
 ok	w		x:bv[8] = {0x1F}:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]
 ok	w		ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]
@@ -70,7 +75,7 @@ ok	w	f(x) := x = 0. f(y) := y = 1.	f(0)
 ok	w	f(x) := x. f(x) := x'.	f(a) = a
 ok	w	f(x) := x = 0. f(y) := y = 1.	f(1)
 ok	w	g(x:sbf) := x:sbf.	g({a}:sbf) = {a}:sbf
-known session echo:session n:session dnf:session	w	t(a) := (ex c (a = c)).	all x (t(x))
+ok	w	t(a) := (ex c (a = c)).	all x (t(x))
 ok	w		always (always o1[t] = 0 && always o2[t] = 0)
 ok	w		(G(o1[t+1]:bv[1] = 1)) && ((o2[t+1]:bv[1] = 0) U (o1[t+1]:bv[1] = 0))
 ok	w		(G(o1[t+1]:bv[1] = 1)) && (F(o1[t+1]:bv[1] = 0))
@@ -78,7 +83,7 @@ ok	w		always (always o1[t] = 0 && always o1[t] != 0)
 ok	w		((fall y (x | y)) & y) = x & y
 ok	w		(fex x (fall x (x | y))) = y
 ok	w		(fex p p) = 1
-known session echo:session dnf:session	w		(fex x (x & a | x' & b)) = a | b
+ok	w		(fex x (x & a | x' & b)) = a | b
 ok	b		ab cd
 ok	w		ex x all y x=y
 ok	w		(a|b)x = 0
@@ -148,7 +153,7 @@ ok	w		(X = 0) R (Y = 0)
 # {[top,top]}:qlt (known qlt: its echo was an equivalent text) is gone: a
 # qlt value is one rational, and a set constant under :qlt is refused.
 known types n:tree dnf:tree	b		{7}:bv[3]	n
-known tuple session echo:session echo:unread n:session n:unread dnf:session dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
+known tuple echo:unread n:unread dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
 known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
 known command-name echo:unread	b		d & e & f & s	echo
 ok	w		ex x:bv[1] x<b2147483647	qelim
