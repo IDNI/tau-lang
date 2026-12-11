@@ -884,6 +884,8 @@ inline typename tree<node>::get_options get_options(typename node::type start, b
 	typename tree<node>::get_options options;
 	options.parse.start = static_cast<size_t>(start);
 	options.use_default_types = false;
+	options.warn_implicit_always = start == node::type::wff
+		|| start == node::type::fm_or_term;
 	if (!simplified) {
 		options.infer_ba_types = false;
 		options.reget_with_hooks = false;
@@ -2046,7 +2048,11 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 				use_hooks_guard<node> hooks_off(false);
 				conj = tau::build_wff_and(part);
 			}
-			auto v = realizability ? realizable(conj) : sat(conj);
+			// the whole specification, decided below, gave its warnings
+			auto v = [&] {
+				quiet_implicit_always quiet;
+				return realizability ? realizable(conj) : sat(conj);
+			}();
 			if (!v.has_value()) {
 				r.warning("no verdict for a subset of "
 					+ std::to_string(part.size())
@@ -2314,6 +2320,7 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		// constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
 		warn_next_operator_names<node>(spec, r);
+		warn_implicit_always<node>(spec, r);
 		TAU_TRY(spec, pin_main(spec));
 		spec = tau::reget(spec);
 		TAU_TRY(auto nso_rr, get_nso_rr(spec));
@@ -2362,6 +2369,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 		}
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
+		warn_implicit_always<node>(written, r);
 		// The interpreter would solve such an output and never write it.
 		// As written: the warm-ups pinned below are named this way too, and
 		// any stream: only the prefixes i and o tell an input from an output.
@@ -2534,6 +2542,7 @@ result<tref> api<node>::simplify_keeping_warm_ups(tref expr, bool negate) {
 		TAU_TRY(tref inferred, simplify_as_written(expr));
 		warn_dead_time_constraints<node>(inferred, r);
 		warn_next_operator_names<node>(inferred, r);
+		warn_implicit_always<node>(inferred, r);
 		TAU_TRY(tref pinned, pin_main(inferred, negate));
 		tref e = canonize_quantifier_ids<node>(tau::reget(pinned));
 		if (!e) r.error(code::internal_error, "Simplification failed");
