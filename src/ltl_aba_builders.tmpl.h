@@ -1217,6 +1217,35 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		"depend on an input not given yet, and its two bounds differ");
 }
 
+// The values of the constants of @p fm for which the strategy of its
+// abstraction @p sol, refined as realizable refines it (refine_or_observe),
+// wins on the data: the condition the steps before step 0 put on the
+// histories that strategy wins from (strategy_wins_on_data). nullptr when
+// the strategy is not shown to win.
+template <NodeType node>
+static result<tref> strategy_constants_condition(tref fm,
+	ltl_aba_solution<node> sol)
+{
+	result<tref> r;
+	auto refined = r.merge_take(refine_or_observe<node>(fm, sol, false));
+	if (!refined) return r;
+	if (!*refined) return r.with_value(nullptr);
+	size_t rounds = 0;
+	tref won_init = nullptr;
+	auto verdict = r.merge_take(strategy_wins_on_data<node>(sol,
+		ltl_data_fixpoint_rounds(), rounds, &won_init));
+	if (!verdict) return r;
+	if (*verdict != strategy_data_verdict::wins || !won_init)
+		return r.with_value(nullptr);
+	data_quantifier<node> dq;
+	tref q = dq.before_start(won_init);
+	tref condition = q ? dq.eliminate(q) : nullptr;
+	r.append(std::move(dq.rep));
+	if (condition) LOG_DEBUG << "The values of the constants the strategy "
+		"of the abstraction wins for: " << LOG_FM(condition);
+	return r.with_value(condition);
+}
+
 /** @internal @copydoc ltl_constants_condition @endinternal */
 template <NodeType node>
 result<tref> ltl_constants_condition(tref fm) {
@@ -1244,10 +1273,12 @@ result<tref> ltl_constants_condition(tref fm) {
 			return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
 				&& past_operands_read_future<node>(t[0]); })
 		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
-	// the verdict, the strategy of a game won over formulas, and the
-	// condition of a game decided over class codes that read the constants
+	// the verdict, the strategy of a game won over formulas, the
+	// condition of a game decided over class codes that read the
+	// constants, and the abstraction when it has a strategy
 	using played = std::tuple<data_game_verdict,
-		std::shared_ptr<data_game_strategy<node>>, htref>;
+		std::shared_ptr<data_game_strategy<node>>, htref,
+		std::optional<ltl_aba_solution<node>>>;
 	auto play = [&]() -> std::optional<played> {
 		ltl_aba_solution<node> partial;
 		auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
@@ -1255,7 +1286,8 @@ result<tref> ltl_constants_condition(tref fm) {
 		const ltl_aba_solution<node>& s = *solved ? **solved : partial;
 		if (s.game_skeleton.empty()) return played{
 			data_game_verdict::undecided,
-			std::shared_ptr<data_game_strategy<node>>{}, htref{} };
+			std::shared_ptr<data_game_strategy<node>>{}, htref{},
+			std::move(*solved) };
 		// atoms without a constant: any value wins where the game is won
 		std::shared_ptr<data_game_strategy<node>> won;
 		htref condition;
@@ -1263,7 +1295,8 @@ result<tref> ltl_constants_condition(tref fm) {
 			s.atoms, s.input_props, s.output_props, true, &won,
 			&condition));
 		if (!game) return std::nullopt;
-		return played{ *game, std::move(won), condition };
+		return played{ *game, std::move(won), condition,
+			std::move(*solved) };
 	};
 	auto lower = play();
 	if (!lower) return r;
@@ -1278,7 +1311,26 @@ result<tref> ltl_constants_condition(tref fm) {
 			return r.with_value(tau::_F());
 		return r.with_value(nullptr);
 	}
-	auto& [verdict, won, by_codes] = *lower;
+	auto& [verdict, won, by_codes, abstraction] = *lower;
+	// A region of the formula game keeps a quantifier the normalizer
+	// cannot eliminate (the system's outputs, which the environment's
+	// attractor quantifies universally, beside a constant): realizable
+	// then plays the strategy of the abstraction against the data, which
+	// quantifies the outputs existentially, and the values of the
+	// constants that strategy wins for keep the formula.
+	if (verdict == data_game_verdict::undecided && abstraction) {
+		auto by_strategy = strategy_constants_condition<node>(fm,
+			std::move(*abstraction));
+		if (by_strategy.has_value() && by_strategy.value()) {
+			tref condition = by_strategy.value();
+			r.append(std::move(by_strategy).report());
+			return r.with_value(condition);
+		}
+		append_rejected_candidate(r, "the strategy of the abstraction is "
+			"not shown to win on the data for some values of the "
+			"constants", TAU_TO_STR(fm), std::move(by_strategy).report());
+		return r.with_value(nullptr);
+	}
 	if (verdict != data_game_verdict::realizable)
 		return r.with_value(nullptr);
 	// won over class codes whose comparisons read the constants: the game

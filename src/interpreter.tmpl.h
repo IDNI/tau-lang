@@ -1875,9 +1875,9 @@ post_normalization:
 				return r.with_assert_check_error(code::solver_error,
 					"UNKNOWN: the values of the uninterpreted constants, "
 					"chosen once before the first step, could not be "
-					"computed (the data game over formulas does not "
-					"decide the specification), so it cannot be "
-					"executed");
+					"computed (neither the data game over formulas nor "
+					"the strategy of the abstraction decides the "
+					"specification), so it cannot be executed");
 			}
 			{
 				report rep = std::move(cond_r).report();
