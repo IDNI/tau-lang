@@ -135,7 +135,7 @@ TEST_SUITE("rec relations fixed point") {
 		// Each family is internally consistent on its own (validate_rr_
 		// case_types, 2a, passes both -- a single case per family has
 		// nothing to disagree with): `a`'s one case requires its
-		// argument :sbf, `b`'s requires :tau. A same-index mutual
+		// argument :bool, `b`'s requires :tau. A same-index mutual
 		// reference here (`a[n](x):=b[n](x)`, `b[n](x):=a[n](x)`, no
 		// "-1") would be rejected earlier by the PRE-EXISTING
 		// is_well_founded cyclic check -- see "detect cycle indirect"
@@ -151,46 +151,24 @@ TEST_SUITE("rec relations fixed point") {
 		// uninterpreted, not an error); step 2 reaches `a[2](x)` ->
 		// `b[1](x)` where `b[n]`'s pattern DOES structurally cover the
 		// position (its own decrement, 1-1=0, is valid) but x's type
-		// (:sbf, from `a`) blocks `b[n]`'s (:tau) pattern -- exactly
+		// (:bool, from `a`) blocks `b[n]`'s (:tau) pattern -- exactly
 		// the defect calculate_fixed_point's residual-ref guard (2b)
-		// exists to catch, exercising its untyped-probe/attribution
-		// path end to end (unlike the uncommitted Step-6 sanity check,
-		// this is now committed coverage for that branch). The whole
-		// binary is TIMEOUT-bounded at the ctest level
+		// exists to catch. The call-type check of the definitions
+		// (validate_rr_call_types) rejects such a pair before any
+		// expansion. The whole binary is
+		// TIMEOUT-bounded at the ctest level
 		// (tests/integration/CMakeLists.txt) so a regression that made
-		// this (or the guard's own saturation cap, sized for a
-		// genuinely diverging probe that this well-founded, naturally-
-		// terminating shape does not exercise) hang would fail by
-		// timeout rather than hanging ctest, mirroring how the REPL
-		// tests bound their own pre-fix-hang reproducers.
+		// this hang would fail by timeout rather than hanging ctest,
+		// mirroring how the REPL tests bound their own pre-fix-hang
+		// reproducers.
 		const char* sample =
-			"a[n](x:sbf) := b[n-1](x)."
+			"a[n](x:bool) := b[n-1](x)."
 			"b[n](x:tau) := a[n-1](x)."
 			"a(x).";
+		auto r = get_nso_rr(sample);
+		CHECK( !r.has_value() );
+		CHECK( report_fails_only_with(r.report(), code::type_error) );
 		CHECK( fp_test_fail(sample) );
-	}
-
-	TEST_CASE("probe cap exhausted still reports the blocked rule") {
-		// Same shape as above, but with the untyped probe capped at a
-		// single step (the max_probe_steps global behind api::set_max_probe_steps,
-		// --max-probe-steps / REPL probesteps): the probe rewrites once,
-		// hits the cap and is treated as diverging, so the verdict comes
-		// from the exhausted-probe branch of calculate_fixed_point rather
-		// than from natural stabilization. Either way the enumeration
-		// gives up (nullptr), which is what fp_test_fail checks. The cap
-		// is restored so the other cases keep the shipped default.
-		const size_t saved = max_probe_steps;
-		max_probe_steps = 1;
-		const char* sample =
-			"a[n](x:sbf) := b[n-1](x)."
-			"b[n](x:tau) := a[n-1](x)."
-			"a(x).";
-		CHECK( fp_test_fail(sample) );
-		// An unlimited cap (0) must not change the verdict either: the
-		// probe on this well-founded shape stabilizes on its own.
-		max_probe_steps = 0;
-		CHECK( fp_test_fail(sample) );
-		max_probe_steps = saved;
 	}
 }
 
@@ -254,4 +232,55 @@ TEST_SUITE("rec relations well foundedness") {
 		CHECK_THROWS( fp_test_fail(sample) );
 		logging::trace();
 	}*/
+}
+
+// A call that its definition can never match for the types of its arguments
+// is an error that names the call and the definition.
+TEST_SUITE("a definition that never matches its call names the right case") {
+
+	std::string report_str(const auto& r) {
+		std::ostringstream os;
+		os << r.report();
+		return os.str();
+	}
+
+	// The rules of spec @p s, which must be valid on its own.
+	rewriter::rules rules_of(const char* s) {
+		auto part = get_nso_rr(s);
+		REQUIRE( part.has_value() );
+		return part.value().rec_relations;
+	}
+
+	// The family's first case, read without type inference, pins no type
+	// for its parameter; the second gives it bool. The message names the
+	// case that gives the type, never the first one.
+	TEST_CASE("the call-type check names the case that types the parameter") {
+		typename tau::get_options raw;
+		raw.parse.start = tau::rec_relation;
+		raw.infer_ba_types = false;
+		raw.reget_with_hooks = false;
+		raw.use_default_types = false;
+		auto base = tau::get("ct_q[0](x) := T", raw);
+		REQUIRE( base.has_value() );
+		REQUIRE( base.value() );
+		const auto& b = tau::get(base.value());
+		rr<node_t> defs(rewriter::rules{
+			{ tau::geth(b.first()), tau::geth(b.second()) } },
+			(htref) nullptr);
+		for (const auto& rule : rules_of(
+			"ct_q[n](x:bool) := ct_q[n-1](x). ct_q(z:bool)."))
+				defs.rec_relations.push_back(rule);
+		auto main = get_nso_rr("ct_q(y:tau).");
+		REQUIRE( main.has_value() );
+		defs.main = main.value().main;
+		auto r = validate_rr_call_types<node_t>(defs);
+		const std::string text = report_str(r);
+		INFO(text);
+		CHECK( !r.has_value() );
+		CHECK( report_fails_only_with(r.report(), code::type_error) );
+		CHECK( text.find("the call ct_q(y) with an argument of type tau "
+			"where the definition ct_q[n](x) := ct_q[n-1](x) takes bool")
+			!= std::string::npos );
+		CHECK( text.find("ct_q[0](x) := T") == std::string::npos );
+	}
 }

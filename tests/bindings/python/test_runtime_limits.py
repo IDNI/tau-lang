@@ -2,12 +2,16 @@
 """
 Test script checking the runtime budgets and engine switches the binding
 exposes: every setter accepts a value, the tree-node budget refuses a call,
-and every option reads back by name what was set.
+a call past its memory limit answers that limit, the options the two limits
+replace are gone, and every option reads back by name what was set.
 """
+
+import sys
 
 import tau_loader as tau
 
 COUNT_SETTERS = (
+	"set_time_limit", "set_memory_limit",
 	"set_block_max_splits", "set_block_max_rounds", "set_cqe_max_clauses",
 	"set_lgrs_max_vars", "set_block_squeeze_cap", "set_max_fixpoint_steps",
 	"set_max_flag_search_steps", "set_max_def_passes", "set_max_enum_steps",
@@ -23,9 +27,7 @@ COUNT_SETTERS = (
 	"set_ltl_strategy_max_states", "set_ltl_fixed_step_split_max_bits",
 	"set_ltl_max_game_aps",
 	"set_ltl_window_max_paths",
-	"set_ltl_closed_regions_timeout", "set_ba_decision_pins",
-	"set_ltl_data_game_max_nodes", "set_ltl_data_game_max_memo",
-	"set_ltl_data_game_max_combinations", "set_ltl_max_observations",
+	"set_ba_decision_pins", "set_ltl_max_observations",
 	"set_ltl_mealy_max_states", "set_ltl_mealy_max_edges",
 	"set_compile_max_table_edges", "set_compile_build_timeout",
 	"set_bf_dependence_max_nodes", "set_max_blast_reentry_depth",
@@ -47,10 +49,6 @@ COUNT_DEFAULTS = {
 	"set_ltl_fixed_step_split_max_bits": 2,
 	"set_ltl_max_game_aps": 30,
 	"set_ltl_window_max_paths": 4096, "set_ba_decision_pins": 4096,
-	"set_ltl_closed_regions_timeout": 20,
-	"set_ltl_data_game_max_nodes": 8388608,
-	"set_ltl_data_game_max_memo": 33554432,
-	"set_ltl_data_game_max_combinations": 4096,
 	"set_ltl_max_observations": 8, "set_ltl_mealy_max_states": 4096,
 	"set_ltl_mealy_max_edges": 65536, "set_compile_max_table_edges": 400,
 	"set_compile_build_timeout": 3600,
@@ -85,10 +83,6 @@ def test_every_setter_takes_a_value():
 	tau.set_gc_growth_factor(2.0)
 	assert tau.get_gc_growth_factor() == 2.0
 	tau.set_gc_growth_factor(1.5)
-	tau.set_ltl_timeout_sec(30)
-	assert tau.get_ltl_timeout_sec() == 30
-	tau.set_ltl_timeout_sec(-1)
-	assert tau.get_ltl_timeout_sec() == 60
 	tau.set_ltl_algorithm("B")
 	assert tau.get_ltl_algorithm() == "B"
 	tau.set_ltl_algorithm("")
@@ -117,6 +111,53 @@ def test_tref_budget_refuses_a_call():
 	tau.set_tref_budget(0)
 	assert not refused and refused.report.has_error, repr(refused)
 	assert verdict(tau.sat(SPEC)) is True
+
+# Two 128-bit outputs below 2^64 whose product is the prime 2^127 - 1: no
+# solver refutes this in a reasonable time, and the search grows by many
+# megabytes a second, so a call past 16 MB answers that limit. The next
+# call, under the same limit, answers as before. Streams of their own: the
+# type of a stream holds for every later call of the process, and SPEC's o1
+# is a tau stream.
+_W = "bv[128]"
+_HALF = "{18446744073709551616}:" + _W
+FACTORS = (f"always (o5[t]:{_W} * o6[t]:{_W} = "
+	f"{{170141183460469231731687303715884105727}}:{_W}"
+	f" && o5[t]:{_W} > {{1}}:{_W} && o6[t]:{_W} > {{1}}:{_W}"
+	f" && o5[t]:{_W} < {_HALF} && o6[t]:{_W} < {_HALF}).")
+
+# A time limit too, so that a search that grew less than thought fails the
+# test at once instead of running on. The library on Windows starts no
+# process of its own for a question, and cvc5 in the process stops at no
+# limit: the test is for the platforms that fork.
+def test_memory_limit_is_answered():
+	if sys.platform == "win32":
+		return
+	tau.set_memory_limit(16)
+	tau.set_time_limit(30)
+	try:
+		r = tau.sat(FACTORS)
+		after = tau.sat(SPEC)
+	finally:
+		tau.set_memory_limit(0)
+		tau.set_time_limit(0)
+	assert not r, f"a verdict: {r.value!r}"
+	assert any("memory limit reached" in e for e in r.report.errors), \
+		r.report.errors
+	assert not any("UNKNOWN" in e for e in r.report.errors), \
+		r.report.errors
+	assert verdict(after) is True
+
+# The options the two limits replace are gone, as unknown options.
+def test_removed_options_are_unknown():
+	for name in ("ltl-timeout", "ltl-closed-regions-timeout",
+			"ltl-data-game-max-nodes", "ltl-data-game-max-memo",
+			"ltl-data-game-max-combinations"):
+		assert not tau.get_option(name), name
+		assert not tau.set_option(name, "1"), name
+		assert not hasattr(tau, "set_" + name.replace("-", "_")), name
+	assert not hasattr(tau, "set_ltl_timeout_sec")
+	assert verdict(tau.get_option("time-limit")) == "0"
+	assert verdict(tau.get_option("memory-limit")) == "0"
 
 def test_nlang_text_options(names):
 	if "nlang-model" not in names:
@@ -163,6 +204,8 @@ def test_options():
 def main():
 	test_every_setter_takes_a_value()
 	test_tref_budget_refuses_a_call()
+	test_memory_limit_is_answered()
+	test_removed_options_are_unknown()
 	test_options()
 	print("Test passed!")
 

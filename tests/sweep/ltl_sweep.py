@@ -378,7 +378,7 @@ def run_tau(f, cmds=CMDS, env_extra=None, opts=()):
     if env_extra:
         env.update(env_extra)
     try:
-        r = subprocess.run([TAU, '--color', 'false', '--benchmarks', 'false', '--ltl-timeout', '30', *opts],
+        r = subprocess.run([TAU, '--color', 'false', '--benchmarks', 'false', '--time-limit', '30', *opts],
                            input=inp, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                            timeout=TIMEOUT_SEC, preexec_fn=lim, env=env)
     except subprocess.TimeoutExpired:
@@ -568,7 +568,7 @@ def run_one(f, pat):
     rec = {'f': f, 'txt': t, 'pat': pat, 'bad': []}
     script = f'run {RUN_STEPS} steps {t}\n' + ''.join(f'{x}\n' for x in inputs(pat)) + 'quit\n'
     try:
-        r = subprocess.run([TAU, '-X', '--color', 'false', '--benchmarks', 'false', '--ltl-timeout', '30'],
+        r = subprocess.run([TAU, '-X', '--color', 'false', '--benchmarks', 'false', '--time-limit', '30'],
                            input=script, capture_output=True, text=True, timeout=TIMEOUT_SEC,
                            preexec_fn=lim)
     except subprocess.TimeoutExpired:

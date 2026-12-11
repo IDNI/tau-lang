@@ -65,15 +65,16 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 		"unrealizable core:.*no counter-strategy: ${_no_moore}"
 		FAIL_REGEX "(^|\n)environment counter-strategy:" REQUIRES ltlsynt bv)
 
-	# The two other reasons: the dual game answered unrealizable, and the dual
-	# game outlived ltl-timeout. Each fake answers the verdict game itself.
+	# The two other ends: the dual game answered unrealizable, and the dual
+	# game outlived the time limit of the command, which then answers that
+	# limit. Each fake answers the verdict game itself.
 	foreach(_fake unreal slow)
 		if(_fake STREQUAL "unreal")
 			set(_moore "\techo UNREALIZABLE; exit 1;;\n")
-			set(_why "ltlsynt found the dual game unrealizable")
+			set(_why "=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\nnone: ltlsynt found the dual game unrealizable")
 		else()
 			set(_moore "\texec sleep 30;;\n")
-			set(_why "ltlsynt did not solve the dual game within ltl-timeout")
+			set(_why "time limit reached")
 		endif()
 		set(_dir "${CMAKE_CURRENT_BINARY_DIR}/${_fake}_dual_ltlsynt")
 		file(WRITE "${_dir}/ltlsynt"
@@ -85,9 +86,39 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 		file(CHMOD "${_dir}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
 			OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
 		add_raw_repl_test(ltl_env-witness_${_fake}_dual_says_why
-			"TAU_SPOT_BIN=${_dir} PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_LTL_WITNESS=1 ${TAU_RUN} -e \"set ltl-timeout 2. ltl F (i1[t] = 1)\""
-			"=== ENV COUNTER-STRATEGY \\(UNREAL witness\\) ===\nnone: ${_why}"
+			"TAU_SPOT_BIN=${_dir} PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_LTL_WITNESS=1 ${TAU_RUN} -e \"set time-limit 2. ltl F (i1[t] = 1)\""
+			"${_why}"
 			FAIL_REGEX "HOA: v1" REQUIRES ltlsynt)
+	endforeach()
+
+	# An ltlsynt that takes 62 s on each call, past the 60 s ltl-timeout
+	# that once answered UNKNOWN for this formula: with no limit the command
+	# waits for it and answers the verdict (two calls, about two minutes);
+	# under a time limit it ends the call at the limit, and answers that
+	# limit.
+	foreach(_case
+			"waited_for||%[0-9]+: T|UNKNOWN|limit reached|900"
+			"reaches_the_time_limit|--time-limit 3|time limit reached|UNKNOWN|%[0-9]+: [TF]|120")
+		string(REPLACE "|" ";" _f "${_case}")
+		list(GET _f 0 _name)
+		list(GET _f 1 _flags)
+		list(GET _f 2 _pass)
+		list(GET _f -1 _timeout)
+		list(SUBLIST _f 3 -1 _fail)
+		list(REMOVE_AT _fail -1)
+		string(REPLACE ";" "|" _fail "${_fail}")
+		set(_late "${CMAKE_CURRENT_BINARY_DIR}/late_ltlsynt_${_name}")
+		file(WRITE "${_late}/ltlsynt"
+			"#!/bin/sh\n"
+			"case \"$1\" in --version) exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\";; esac\n"
+			"sleep 62\n"
+			"exec \"${TAU_LTLSYNT_PROGRAM}\" \"$@\"\n")
+		file(CHMOD "${_late}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
+			OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+		add_raw_repl_test(ltl_env-slow_ltlsynt_${_name}
+			"TAU_SPOT_BIN=${_late} PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} ${_flags} -e \"realizable G (F (o1[t]:bv[1] = 1))\""
+			"${_pass}" FAIL_REGEX "${_fail}" TIMEOUT ${_timeout}
+			REQUIRES ltlsynt bv)
 	endforeach()
 endif()
 
@@ -141,20 +172,35 @@ add_repl_test(ltl_env-game_cache_follows_hoa_state_cap
 	NO_TRACE FAIL_REGEX "ltl-hoa-max-states: *1[^[]*\\[ltl_aba\\] REALIZABLE \\(data game\\)"
 	REQUIRES ltlsynt)
 
-# TAU_LTL_TIMEOUT garbage is an error.
-add_env_error_test(ltl_env-timeout_garbage_is_an_error TAU_LTL_TIMEOUT=abc)
+# The two limits of a command: garbage in their variables is an error.
+add_env_error_test(ltl_env-time_limit_garbage_is_an_error TAU_TIME_LIMIT=abc)
+add_env_error_test(ltl_env-memory_limit_garbage_is_an_error
+	TAU_MEMORY_LIMIT=abc)
 
 # A variable writes its option when tau starts: the value shows through
 # `get`, and the CLI flag, written after it, wins when both are given.
-add_repl_test(ltl_env-timeout_env_is_the_fallback
-	"get ltl-timeout" "ltl-timeout: *5" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_TIMEOUT=5)
-add_repl_test(ltl_env-timeout_flag_beats_env
-	"get ltl-timeout" "ltl-timeout: *9" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-timeout 9 ENV TAU_LTL_TIMEOUT=5)
-add_repl_test(ltl_env-timeout_flag_rejects_garbage
-	"get ltl-timeout" "does not take the value.*name=ltl-timeout" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-timeout abc)
+add_repl_test(ltl_env-time_limit_default_is_none
+	"get time-limit" "time-limit: *0" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(ltl_env-memory_limit_default_is_none
+	"get memory-limit" "memory-limit: *0" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(ltl_env-time_limit_env_is_the_fallback
+	"get time-limit" "time-limit: *5" NO_FAIL_REGEX NO_TRACE
+	ENV TAU_TIME_LIMIT=5)
+add_repl_test(ltl_env-time_limit_flag_beats_env
+	"get time-limit" "time-limit: *9" NO_FAIL_REGEX NO_TRACE
+	FLAGS --time-limit 9 ENV TAU_TIME_LIMIT=5)
+add_repl_test(ltl_env-time_limit_flag_rejects_garbage
+	"get time-limit" "does not take the value.*name=time-limit" NO_FAIL_REGEX NO_TRACE
+	FLAGS --time-limit abc)
+add_repl_test(ltl_env-memory_limit_env_is_the_fallback
+	"get memory-limit" "memory-limit: *512" NO_FAIL_REGEX NO_TRACE
+	ENV TAU_MEMORY_LIMIT=512)
+add_repl_test(ltl_env-memory_limit_flag_beats_env
+	"get memory-limit" "memory-limit: *1024" NO_FAIL_REGEX NO_TRACE
+	FLAGS --memory-limit 1024 ENV TAU_MEMORY_LIMIT=512)
+add_repl_test(ltl_env-memory_limit_set
+	"set memory-limit 300. get memory-limit" "memory-limit: *300"
+	NO_FAIL_REGEX NO_TRACE)
 add_repl_test(ltl_env-alg_env_is_the_fallback
 	"get ltl-alg" "ltl-alg: *D" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_ALG=D)
@@ -163,10 +209,13 @@ add_repl_test(ltl_env-alg_flag_beats_env
 	FLAGS --ltl-alg A ENV TAU_LTL_ALG=D)
 add_env_error_test(ltl_env-alg_garbage_is_an_error TAU_LTL_ALG=C)
 add_env_error_test(ltl_env-qe_garbage_is_an_error TAU_LTL_QE_MAX_VARS=abc)
-# A value above one day clamps.
-add_repl_test(ltl_env-timeout_env_clamps
-	"get ltl-timeout" "ltl-timeout: *86400" NO_TRACE
-	ENV TAU_LTL_TIMEOUT=100000)
+# A value above the most clamps: 366 days, and 2^30 MB.
+add_repl_test(ltl_env-time_limit_env_clamps
+	"get time-limit" "time-limit: *31622400" NO_TRACE
+	ENV TAU_TIME_LIMIT=100000000)
+add_repl_test(ltl_env-memory_limit_env_clamps
+	"get memory-limit" "memory-limit: *1073741824" NO_TRACE
+	ENV TAU_MEMORY_LIMIT=99999999999)
 add_repl_test(ltl_env-qe_env_is_the_fallback
 	"get ltl-qe-max-vars" "ltl-qe-max-vars: *4" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_QE_MAX_VARS=4)
@@ -193,20 +242,6 @@ add_repl_test(ltl_env-refinement_rounds_flag
 add_repl_test(ltl_env-window_max_paths_flag
 	"get ltl-window-max-paths" "ltl-window-max-paths: *0" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-window-max-paths 0)
-add_repl_test(ltl_env-closed_regions_timeout_flag
-	"get ltl-closed-regions-timeout" "ltl-closed-regions-timeout: *7" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-closed-regions-timeout 7)
-add_repl_test(ltl_env-closed_regions_timeout_default
-	"get ltl-closed-regions-timeout" "ltl-closed-regions-timeout: *20" NO_FAIL_REGEX NO_TRACE)
-add_repl_test(ltl_env-closed_regions_timeout_set
-	"set ltl-closed-regions-timeout 0. get ltl-closed-regions-timeout"
-	"ltl-closed-regions-timeout: *0" NO_FAIL_REGEX NO_TRACE)
-add_repl_test(ltl_env-closed_regions_timeout_env_is_the_fallback
-	"get ltl-closed-regions-timeout" "ltl-closed-regions-timeout: *5" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_CLOSED_REGIONS_TIMEOUT=5)
-add_repl_test(ltl_env-closed_regions_timeout_flag_beats_env
-	"get ltl-closed-regions-timeout" "ltl-closed-regions-timeout: *9" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_CLOSED_REGIONS_TIMEOUT=5 FLAGS --ltl-closed-regions-timeout 9)
 add_repl_test(ltl_env-pwr_semantic_flag
 	"get pwr-semantic" "pwr-semantic: *true" NO_FAIL_REGEX NO_TRACE
 	FLAGS --pwr-semantic)
@@ -255,29 +290,6 @@ add_repl_test(ltl_env-window_max_paths_env_is_the_fallback
 add_repl_test(ltl_env-window_max_paths_flag_beats_env
 	"get ltl-window-max-paths" "ltl-window-max-paths: *12" NO_FAIL_REGEX NO_TRACE
 	ENV TAU_LTL_WINDOW_MAX_PATHS=0 FLAGS --ltl-window-max-paths 12)
-add_repl_test(ltl_env-data_game_max_nodes_flag
-	"get ltl-data-game-max-nodes" "ltl-data-game-max-nodes: *0" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-data-game-max-nodes 0)
-add_repl_test(ltl_env-data_game_max_nodes_env_is_the_fallback
-	"get ltl-data-game-max-nodes" "ltl-data-game-max-nodes: *4096" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_DATA_GAME_MAX_NODES=4096)
-add_repl_test(ltl_env-data_game_max_nodes_flag_beats_env
-	"get ltl-data-game-max-nodes" "ltl-data-game-max-nodes: *12" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_DATA_GAME_MAX_NODES=4096 FLAGS --ltl-data-game-max-nodes 12)
-add_repl_test(ltl_env-data_game_max_nodes_flag_rejects_garbage
-	"get ltl-data-game-max-nodes" "does not take the value.*name=ltl-data-game-max-nodes" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-data-game-max-nodes abc)
-add_repl_test(ltl_env-data_game_max_memo_flag
-	"get ltl-data-game-max-memo" "ltl-data-game-max-memo: *0" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-data-game-max-memo 0)
-add_repl_test(ltl_env-data_game_max_memo_env_is_the_fallback
-	"get ltl-data-game-max-memo" "ltl-data-game-max-memo: *4096" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_DATA_GAME_MAX_MEMO=4096)
-add_repl_test(ltl_env-data_game_max_memo_flag_beats_env
-	"get ltl-data-game-max-memo" "ltl-data-game-max-memo: *12" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_DATA_GAME_MAX_MEMO=4096 FLAGS --ltl-data-game-max-memo 12)
-add_env_error_test(ltl_env-data_game_max_memo_garbage_is_an_error
-	TAU_LTL_DATA_GAME_MAX_MEMO=abc)
 # The consistency-subset and coverage-product caps read the environment too.
 add_repl_test(ltl_env-consistency_subsets_env_is_the_fallback
 	"get max-consistency-subsets" "max-consistency-subsets: *7" NO_FAIL_REGEX NO_TRACE
@@ -369,6 +381,7 @@ add_repl_test(ltl_env-synth_algo_set_lar_old_realizable
 # prints it, warns about unused options and exits 2.
 foreach(_level sat bisim-sat bwoa-sat)
 	add_repl_test(ltl_env-simplification_${_level}_keeps_ltlsynt_verdict
-		"set ltl-data-game-max-nodes 1. set ltl-simplification ${_level}. realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))"
-		": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv)
+		"set ltl-simplification ${_level}. realizable (G(F(i1[t]:bv[1] = 1))) -> (G(F(o1[t]:bv[1] = 1)))"
+		": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv
+		ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 endforeach()

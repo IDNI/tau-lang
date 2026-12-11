@@ -150,10 +150,6 @@ def _load() -> ctypes.CDLL:
     _LIB.tau_lang_set_gc_growth_factor.restype = None
     _LIB.tau_lang_get_gc_growth_factor.argtypes = []
     _LIB.tau_lang_get_gc_growth_factor.restype = c_double
-    _LIB.tau_lang_set_ltl_timeout_sec.argtypes = [c_int64]
-    _LIB.tau_lang_set_ltl_timeout_sec.restype = None
-    _LIB.tau_lang_get_ltl_timeout_sec.argtypes = []
-    _LIB.tau_lang_get_ltl_timeout_sec.restype = c_int64
     _LIB.tau_lang_set_ltl_algorithm.argtypes = [c_char_p]
     _LIB.tau_lang_set_ltl_algorithm.restype = None
     _LIB.tau_lang_get_ltl_algorithm.argtypes = []
@@ -334,15 +330,6 @@ def set_gc_growth_factor(factor: float) -> None:
 
 def get_gc_growth_factor() -> float:
     return _load().tau_lang_get_gc_growth_factor()
-
-
-def set_ltl_timeout_sec(seconds: int) -> None:
-    """ltlsynt watchdog; 0 = off, negative = TAU_LTL_TIMEOUT or 60."""
-    _load().tau_lang_set_ltl_timeout_sec(seconds)
-
-
-def get_ltl_timeout_sec() -> int:
-    return _load().tau_lang_get_ltl_timeout_sec()
 
 
 def set_ltl_algorithm(algorithm: str) -> None:

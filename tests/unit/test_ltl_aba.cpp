@@ -4847,11 +4847,11 @@ TEST_SUITE("Data game strategy") {
 			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
 			"|| i1[t-1]:bv[1] = 1))).");
 		REQUIRE(fm != nullptr);
-		const size_t saved = ltl_data_game_max_nodes_param;
-		ltl_data_game_max_nodes_param = 1;
+		const size_t saved = data_game_test_max_nodes;
+		data_game_test_max_nodes = 1;
 		std::shared_ptr<data_game_strategy<node_t>> data;
 		auto r = ltl_to_safety_formula_full<node_t>(fm, &data);
-		ltl_data_game_max_nodes_param = saved;
+		data_game_test_max_nodes = saved;
 		REQUIRE(r.has_value());
 		REQUIRE(data != nullptr);
 		CHECK(std::dynamic_pointer_cast<formula_strategy<node_t>>(data)
@@ -5002,11 +5002,11 @@ TEST_SUITE("Data game strategy") {
 TEST_SUITE("Data game node collection") {
 
 	struct node_table {
-		const size_t saved = ltl_data_game_max_nodes_param;
+		const size_t saved = data_game_test_max_nodes;
 		explicit node_table(size_t n) {
-			ltl_data_game_max_nodes_param = n;
+			data_game_test_max_nodes = n;
 		}
-		~node_table() { ltl_data_game_max_nodes_param = saved; }
+		~node_table() { data_game_test_max_nodes = saved; }
 	};
 
 	static std::optional<bool> realizable_in(size_t nodes, const char* s) {
@@ -5968,7 +5968,7 @@ TEST_SUITE("[LT-4] qlt existential feasibility is joint, not per-variable") {
 TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 
 	// A failed ltlsynt -- in particular exit 143, which is 128 + SIGTERM,
-	// exactly what the TAU_LTL_TIMEOUT watchdog sends -- is no
+	// exactly what the spawn_capture watchdog sends -- is no
 	// UNREALIZABLE verdict.
 	//
 	// The exit-code convention lives entirely inside spawn_capture

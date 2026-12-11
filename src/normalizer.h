@@ -425,8 +425,8 @@ result<bool> is_nso_impl(tref n1, tref n2);
  *      a block-local re-elimination of each surviving quantifier block,
  *      adopted only when it leaves no quantifier.
  *   4. Application of registered function/predicate definitions until none
- *      applies (bounded by `max_def_passes`; an oscillating or unbounded
- *      expansion is an error).
+ *      applies (an oscillating expansion is an error; one that keeps growing
+ *      runs until a limit of the command).
  *   5. A formula left without temporal quantifiers goes to the owning BA's
  *      ground decision; one with a full-LTL or CTL* operator is returned as
  *      is; otherwise temporal layer simplification removes implied
@@ -457,8 +457,8 @@ result<tref> normalize_with_temp_simp(tref fm);
  * @brief Normalize a Boolean function that has no recurrence relation.
  *
  * Applies `syntactic_path_simplification` followed by `bf_reduced_dnf`.
- * Also resolves any present function/predicate definitions iteratively
- * (bounded by `max_def_passes`).
+ * Also resolves any present function/predicate definitions iteratively, as
+ * `normalize_with_temp_simp` does.
  * @tparam node Tree node type.
  * @param bf Boolean function (without recurrence relations).
  * @return Normalized Boolean function in reduced DNF, or the error of the

@@ -109,12 +109,35 @@ add_repl_test(normalize_cmd-prior_step_recurrence_no_cvc5_error
 	"g[0](y) := 0. g[n](y) := g[n-1](y)'. normalize g[5](1)"
 	"1")
 
-# A definition set whose unfolding grows instead of oscillating is not covered
-# here: no revisit check can catch it, only repeat_all's round cap, which is
-# unbounded pending the runtime parameter it is marked TODO (HIGH) for. Once a
-# finite cap exists, `g(x) := h(g(x)). normalize g(1)` reports
-# "did not reach a fixpoint" and belongs here (see the matching skipped case in
-# tests/unit/test_execution.cpp).
+# A definition set whose unfolding grows instead of oscillating has no normal
+# form, and no revisit check can catch it: it runs until a limit of the
+# command.
+add_repl_test(normalize_cmd-growing_definition_time_limit
+	"g(x) := g(x) & x. n g(y)"
+	"time limit reached" FAIL_REGEX "%1: " FLAGS --time-limit 1 TIMEOUT 60)
+
+# Definitions that rewrite each other in a cycle (b to c, c to b) have no
+# normal form for the argument, also inside a step of a recurrence: the
+# rewriting of the step comes back to a form it had already reached, and it
+# would repeat that cycle forever. The answer is the error of a definition
+# expansion that oscillates, as for `normalize b(1)`, at once and well before
+# the time limit. The rounds of rewriting a step used to repeat forever, and
+# with nothing new to build the time limit was never checked: --time-limit 4
+# did not stop it. The ctest TIMEOUT (set for every build type) bounds that.
+# The second case closes its cycle over three rounds (c(1), d(1), b(1), c(1)).
+# The `.` before "the definitions" stands for the `;` of the message.
+add_repl_test(normalize_cmd-rewrite_cycle_in_recurrence_step
+	"p[n](x) := b(x). p[0](x) := F. b(x) := c(x). c(x) := b(x). normalize p(1)"
+	"definition expansion oscillates without reaching a normal form. the definitions in use are most likely non-terminating for this argument \\(value=b\\(1\\)\\)"
+	NO_TRACE FAIL_REGEX "%1: |time limit reached|UNKNOWN" FLAGS --time-limit 4)
+add_repl_test(normalize_cmd-rewrite_cycle_in_recurrence_step_three_rounds
+	"p[n](x) := b(x). p[0](x) := F. d(x) := b(x). c(x) := d(x). b(x) := c(x). normalize p(1)"
+	"definition expansion oscillates without reaching a normal form. the definitions in use are most likely non-terminating for this argument \\(value=c\\(1\\)\\)"
+	NO_TRACE FAIL_REGEX "%1: |time limit reached|UNKNOWN" FLAGS --time-limit 4)
+set_tests_properties(
+	"test_repl-normalize_cmd-rewrite_cycle_in_recurrence_step"
+	"test_repl-normalize_cmd-rewrite_cycle_in_recurrence_step_three_rounds"
+	PROPERTIES TIMEOUT 60)
 
 # A definition whose head and body are both untyped is classified as a
 # predicate relation, so its head used to be recorded as a wff reference. Every
@@ -542,9 +565,10 @@ add_repl_test(normalize_cmd-typed_mutual_definitions
 add_repl_test(normalize_cmd-typed_mutual_definitions_reordered
 	"h2(x):sbf := x'. g2(x):sbf := h2(g2(x)). n g2(y:sbf) = 0"
 	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+# max-def-passes no longer bounds the expansion: it ends as without it.
 add_repl_test(normalize_cmd-typed_mutual_definitions_capped
 	"set max-def-passes 1. g2(x):sbf := h2(g2(x)). h2(x):sbf := x'. n g2(y:sbf)"
-	"did not settle within the pass cap" NO_FAIL_REGEX TIMEOUT 30)
+	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_definition_terminates
 	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)" ": y" TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_definition_redefined

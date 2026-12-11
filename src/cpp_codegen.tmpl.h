@@ -788,9 +788,10 @@ result<ltl_aba_solution<node>> playable_table_solution(
 		reason = "the solution carries no game skeleton to refine it by";
 	else {
 		std::shared_ptr<data_game_strategy<node>> strategy;
+		// a program plays codes only: no formula regions follow
 		TAU_TRY(auto verdict, solve_data_game<node>(sol.game_skeleton,
 			sol.atoms, sol.input_props, sol.output_props, false,
-			&strategy));
+			&strategy, true));
 		if (strategy && strategy->view)
 			return r.with_value(*strategy->view);
 		reason = verdict == data_game_verdict::undecided
