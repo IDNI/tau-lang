@@ -11,6 +11,7 @@
 
 #include "tau_tree.h"
 #include "ba_constants.h"
+#include "boolean_algebras/big_int.h"
 #include "splitter_types.h"
 #include "boolean_algebras/qint/parser/qint_parser.generated.h"
 
@@ -25,7 +26,8 @@ template <NodeType node> size_t qint_type_id();
 // -----------------------------------------------------------------------------
 // qint — atomless Boolean algebra of left-closed right-open intervals [a, b)
 // on the extended rational line. Constant syntax accepts rationals (1/3),
-// decimals (0.25, 1e3) and integers; every endpoint is kept exactly.
+// decimals (0.25, 1e3) and integers; every endpoint is kept exactly, at any
+// size, so every nonempty element has a nonempty proper part.
 //
 // Represented as std::map<qint_rational, qint_rational> where each entry
 // {lo -> hi} encodes the interval [lo, hi).  The map is kept sorted by lo and
@@ -40,27 +42,25 @@ template <NodeType node> size_t qint_type_id();
 // -----------------------------------------------------------------------------
 
 /**
- * @brief An exact endpoint: p/q in lowest terms with q > 0, or an infinity,
- * encoded as q == 0 with p = +1 or -1.
- *
- * A literal or a split whose exact value does not fit a 64-bit numerator and
- * denominator is rejected rather than rounded.
+ * @brief An exact endpoint of any size: p/q in lowest terms with q > 0, or an
+ * infinity, encoded as q == 0 with p = +1 or -1.
  */
 struct qint_rational {
-	long long p = 0, q = 1;
+	big_int p = 0, q = 1;
 
 	/// @brief Zero.
 	qint_rational() = default;
 	/// @brief The integer @p n.
 	qint_rational(long long n) : p(n), q(1) {}
+	/// @brief The integer @p n.
+	qint_rational(big_int n) : p(std::move(n)), q(1) {}
 	/**
 	 * @brief The rational @p num / @p den, reduced to lowest terms.
 	 *
 	 * Use pos_inf() / neg_inf() for the infinities.
-	 * @return nullopt when @p den is 0 or the reduced value does not fit a
-	 *         64-bit numerator and denominator.
+	 * @return nullopt when @p den is 0.
 	 */
-	static std::optional<qint_rational> fraction(long long num, long long den);
+	static std::optional<qint_rational> fraction(big_int num, big_int den);
 
 	/// @brief The endpoint +inf.
 	static qint_rational pos_inf() { qint_rational r; r.p = 1; r.q = 0; return r; }
@@ -68,18 +68,18 @@ struct qint_rational {
 	static qint_rational neg_inf() { qint_rational r; r.p = -1; r.q = 0; return r; }
 
 	/// @brief True for either infinity.
-	bool is_inf()     const noexcept { return q == 0; }
+	bool is_inf()     const noexcept { return q.is_zero(); }
 	/// @brief True for +inf.
-	bool is_pos_inf() const noexcept { return q == 0 && p > 0; }
+	bool is_pos_inf() const noexcept { return is_inf() && p.sign() > 0; }
 	/// @brief True for -inf.
-	bool is_neg_inf() const noexcept { return q == 0 && p < 0; }
+	bool is_neg_inf() const noexcept { return is_inf() && p.sign() < 0; }
 
 	/// @brief Exact equality; sound because values are kept reduced.
-	bool operator==(const qint_rational& o) const noexcept {
+	bool operator==(const qint_rational& o) const {
 		return p == o.p && q == o.q;
 	}
 	/// @brief Numeric order on the extended line: -inf < finite < +inf.
-	std::strong_ordering operator<=>(const qint_rational& o) const noexcept;
+	std::strong_ordering operator<=>(const qint_rational& o) const;
 };
 
 namespace qint_detail {
@@ -89,11 +89,11 @@ namespace qint_detail {
  *
  * Accepts, after trimming whitespace: `+inf`/`inf`/`+infinity`/`infinity`,
  * `-inf`/`-infinity`, integers, decimals with an optional exponent (1.5,
- * .5, 2e-3), and a fraction of two such numbers.
+ * .5, 2e-3), and a fraction of two such numbers, at any size.
  * @param s Endpoint text.
  * @param out Set to the value on success, untouched otherwise.
- * @return False when @p s is malformed, divides by zero, or its exact value
- *         does not fit a 64-bit numerator and denominator.
+ * @return False when @p s is malformed, divides by zero, or carries an
+ *         exponent past exact_rational::max_big_exponent.
  */
 bool parse_endpoint(const std::string& s, qint_rational& out);
 
@@ -124,9 +124,9 @@ struct qint {
 	bool is_full()  const noexcept;
 
 	/// @brief Set equality (the representation is canonical).
-	bool operator==(const qint& o) const noexcept;
+	bool operator==(const qint& o) const;
 	/// @brief Negation of operator==(const qint&).
-	bool operator!=(const qint& o) const noexcept;
+	bool operator!=(const qint& o) const;
 	/// @brief Compare with a Boolean constant: true means top, false bottom.
 	bool operator==(bool b)        const noexcept;
 	/// @brief Negation of operator==(bool).
@@ -134,9 +134,9 @@ struct qint {
 
 	/// @brief Ordering for use in ordered containers (lexicographic on map
 	/// entries); not the BA order.
-	bool operator<(const qint& o) const noexcept;
+	bool operator<(const qint& o) const;
 	/// @brief Three-way form of operator<, consistent with operator==.
-	std::strong_ordering operator<=>(const qint& o) const noexcept;
+	std::strong_ordering operator<=>(const qint& o) const;
 
 	/// @brief Union.
 	qint operator|(const qint& o) const;
@@ -175,12 +175,9 @@ tref simplify_qint_term(tref t);
  * @brief A splitter of @p x: a piece of its first interval [l, h).
  *
  * Returns [l, h-1) when l is -inf, [l, l+1) when h is +inf, [-inf, 0) for
- * top, and [l, midpoint) otherwise; bottom for bottom. Unlike sbf_splitter
- * (which honors every splitter_type and always makes progress), this
- * splitter ignores @p st and MAY RETURN @p x's first interval UNCHANGED when
- * the cut (h-1, l+1 or the midpoint) does not fit a 64-bit numerator and
- * denominator. Callers looping "split until proper subset" must guard
- * against a fixpoint.
+ * top, and [l, midpoint) otherwise; bottom for bottom. Every cut is exact,
+ * so the piece is a nonempty proper part of any nonempty @p x. Ignores
+ * @p st.
  * @param x Element to split.
  * @param st Ignored.
  */

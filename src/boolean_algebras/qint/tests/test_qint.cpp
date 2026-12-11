@@ -22,6 +22,7 @@ using idni::tau_lang::splitter_type;
 using idni::tau_lang::qint_eval_parse_tree;
 
 using idni::tau_lang::qint_rational;
+using idni::tau_lang::big_int;
 
 static constexpr double POS_INF =  std::numeric_limits<double>::infinity();
 static constexpr double NEG_INF = -std::numeric_limits<double>::infinity();
@@ -634,28 +635,41 @@ TEST_CASE("splitter of [0, +inf) is subset of [0, +inf)") {
 	CHECK(is_qint_zero(s & ~a));
 }
 
-TEST_CASE("splitter of [-inf, LLONG_MIN) is the input, not a degenerate interval") {
-	// hi - 1 does not fit at hi == LLONG_MIN: no proper sub-element is
-	// representable, so the splitter must return the input unchanged
-	auto a = qi(qint_rational::neg_inf(),
-		qint_rational(std::numeric_limits<long long>::min()));
+TEST_CASE("splitter of [-inf, LLONG_MIN) is a proper part") {
+	// hi - 1 is past 64 bits at hi == LLONG_MIN and is kept exactly
+	constexpr long long min = std::numeric_limits<long long>::min();
+	auto a = qi(qint_rational::neg_inf(), qint_rational(min));
 	auto s = qint_splitter(a, splitter_type::upper);
-	CHECK(s == a);
+	CHECK(s == qi(qint_rational::neg_inf(),
+		qint_rational(big_int(min) - 1)));
 	CHECK_FALSE(s.is_empty());
-	CHECK(s.intervals.size() == 1);
-	CHECK(piece(s, 0).first < piece(s, 0).second); // non-degenerate
+	CHECK_FALSE((a & ~s).is_empty());
+	CHECK((s & ~a).is_empty());
 }
 
-TEST_CASE("splitter of [LLONG_MAX, +inf) is the input, not a degenerate interval") {
-	// lo + 1 does not fit at lo == LLONG_MAX: no proper sub-element is
-	// representable, so the splitter must return the input unchanged
-	auto a = qi(qint_rational(std::numeric_limits<long long>::max()),
-		qint_rational::pos_inf());
+TEST_CASE("splitter of [LLONG_MAX, +inf) is a proper part") {
+	// lo + 1 is past 64 bits at lo == LLONG_MAX and is kept exactly
+	constexpr long long max = std::numeric_limits<long long>::max();
+	auto a = qi(qint_rational(max), qint_rational::pos_inf());
 	auto s = qint_splitter(a, splitter_type::upper);
-	CHECK(s == a);
+	CHECK(s == qi(qint_rational(max), qint_rational(big_int(max) + 1)));
 	CHECK_FALSE(s.is_empty());
-	CHECK(s.intervals.size() == 1);
-	CHECK(piece(s, 0).first < piece(s, 0).second); // non-degenerate
+	CHECK_FALSE((a & ~s).is_empty());
+	CHECK((s & ~a).is_empty());
+}
+
+TEST_CASE("splitting the part split off goes on past 64 bits") {
+	// each cut halves [0, 2^-k): 2^-100 is far past a 64-bit denominator
+	auto x = qi(qint_rational(0), qint_rational(1));
+	for (int k = 0; k < 100; ++k) {
+		auto s = qint_splitter(x, splitter_type::upper);
+		REQUIRE_FALSE(s.is_empty());
+		REQUIRE_FALSE((x & ~s).is_empty());
+		REQUIRE((s & ~x).is_empty());
+		x = s;
+	}
+	CHECK(x == qi(qint_rational(0),
+		*qint_rational::fraction(1, big_int::pow(2, 100))));
 }
 
 TEST_CASE("splitter of [-inf, 0) still splits properly (not saturated)") {
@@ -890,13 +904,22 @@ TEST_CASE("decimals, exponents and fractions parse exactly") {
 	CHECK(ep("+inf").is_pos_inf());
 }
 
-TEST_CASE("a value that does not fit exactly is rejected, not rounded") {
+TEST_CASE("a malformed endpoint is rejected") {
 	CHECK(rejects("1/0"));
-	CHECK(rejects("1e40"));
-	CHECK(rejects("0.00000000000000000000000000000000000000001"));
-	CHECK(rejects("99999999999999999999"));
 	CHECK(rejects("1.2.3"));
 	CHECK(rejects("abc"));
+	CHECK(rejects("1e10001"));
+}
+
+TEST_CASE("endpoints past 64 bits parse exactly") {
+	CHECK(ep("1e40") == qint_rational(big_int::pow(10, 40)));
+	CHECK(ep("0.00000000000000000000000000000000000000001")
+		== *qint_rational::fraction(1, big_int::pow(10, 41)));
+	CHECK(ep("99999999999999999999")
+		== qint_rational(*big_int::from_string("99999999999999999999")));
+	CHECK(ep("1e40") < ep("10000000000000000000000000000000000000001"));
+	CHECK(ep("1/3e30") == *qint_rational::fraction(1,
+		3 * big_int::pow(10, 30)));
 }
 
 TEST_CASE("endpoints print as integers, terminating decimals or p/q") {
@@ -925,13 +948,14 @@ TEST_CASE("trailing fractional zeros do not count against a literal") {
 	CHECK(ep("0.0") == qint_rational(0));
 }
 
-TEST_CASE("a fraction with a zero denominator or out of range is rejected") {
+TEST_CASE("a fraction with a zero denominator is rejected") {
 	constexpr long long min = std::numeric_limits<long long>::min();
 	constexpr long long max = std::numeric_limits<long long>::max();
 	CHECK_FALSE(qint_rational::fraction(1, 0));
 	CHECK_FALSE(qint_rational::fraction(0, 0));
-	CHECK_FALSE(qint_rational::fraction(min, -1));
-	CHECK_FALSE(qint_rational::fraction(1, min));
+	CHECK(qint_rational::fraction(min, -1) == qint_rational(-big_int(min)));
+	CHECK(qint_rational::fraction(1, min)
+		== qint_rational::fraction(-1, -big_int(min)));
 	CHECK(qint_rational::fraction(min, 1) == qint_rational(min));
 	CHECK(qint_rational::fraction(max, -1) == qint_rational(-max));
 	CHECK(qint_rational::fraction(6, -4) == fr(-3, 2));
