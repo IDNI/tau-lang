@@ -36,6 +36,22 @@ const std::vector<std::string>& tau_spec<node>::errors() const {
 
 template <NodeType node>
 result<tref> tau_spec<node>::get() {
+	// The build records the streams and types it reads in the session as
+	// it goes, before its later checks: a spec it refuses must leave the
+	// session as it was, as a refused REPL line does.
+	auto& defs = definitions<node>::instance();
+	const io_context<node> io_before = *defs.get_io_context();
+	const subtree_map<node, size_t> scope_before = *defs.get_global_scope();
+	auto r = build();
+	if (r.has_error()) {
+		*defs.get_io_context() = io_before;
+		*defs.get_global_scope() = scope_before;
+	}
+	return r;
+}
+
+template <NodeType node>
+result<tref> tau_spec<node>::build() {
 	result<tref> r;
 	// never the tree of an earlier get()
 	as_written_ = {};
