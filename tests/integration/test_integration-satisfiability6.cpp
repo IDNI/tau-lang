@@ -678,6 +678,41 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( is_run_satisfiable<node_t>(out_run).value() );
 	}
 
+	// is_run_satisfiable_by_steps walks every time point from the latest
+	// step down to the earliest. Between a step at 0 and one at 10^9 no
+	// time point carries a step or a variable, so the walk builds no node
+	// there; the time limit of the command must still stop it, within a
+	// few seconds of the limit, with limit_reached as every search does.
+	TEST_CASE("is_run_satisfiable_by_steps: the time limit stops the walk "
+		"across time points with no step")
+	{
+		tref first = tau::trim2(spec_or_fail("always o1[0] = 0."));
+		tref last = tau::trim2(spec_or_fail("always o1[1000000000] = 1."));
+		REQUIRE( first != nullptr );
+		REQUIRE( last != nullptr );
+		const size_t saved = time_limit_param;
+		time_limit_param = 2;
+		const auto start = std::chrono::steady_clock::now();
+		std::string out = "no limit reached";
+		{
+			limits_scope command;
+			try {
+				auto res = is_run_satisfiable_by_steps<node_t>(
+					{ first, last });
+				out = res.has_value() ? "verdict " + std::to_string(
+					res.value()) : "error";
+			} catch (const limit_reached& e) {
+				out = std::string(limit_message(e.kind));
+			}
+		}
+		time_limit_param = saved;
+		const auto secs = std::chrono::duration_cast<std::chrono::seconds>(
+			std::chrono::steady_clock::now() - start).count();
+		INFO( out << " after " << secs << " s" );
+		CHECK( out == std::string(limit_message(limit_kind::time)) );
+		CHECK( secs < 10 );
+	}
+
 	// Closes: `get_lookback_after_normalization` (src/satisfiability.tmpl.h:67)
 	// had no test; `get_max_shift`/`get_max_initial` had no direct test on a
 	// hand-built io_var vector either. Case from the doc example at

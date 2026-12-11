@@ -34,8 +34,11 @@ namespace idni::tau_lang {
  * output of the child.
  * @param kind A job registered with register_bounded_child.
  * @param request The text the job reads.
- * @param timeout_ms Wall-clock bound in milliseconds, counted from the call.
+ * @param timeout_ms Wall-clock bound in milliseconds, counted from the call;
+ * @ref no_bound_ms for none.
  * @return The outcome, with the answer in `value` when `status == done`.
+ * When the command reaches a limit first, spawn_capture ends the child and
+ * throws `limit_reached`.
  */
 inline bounded_outcome run_bounded_child(const std::string& kind,
 	const std::string& request, uint64_t timeout_ms)
@@ -59,8 +62,11 @@ inline bounded_outcome run_bounded_child(const std::string& kind,
 		out.rep.append(std::move(tmp).report());
 		return finish(bounded_outcome::failed);
 	}
-	// whole seconds, rounded up, so the child is never killed before the bound
-	const uint64_t secs = (timeout_ms + 999) / 1000;
+	// whole seconds, rounded up, so the child is never killed before the
+	// bound; with no bound only the limits of the command end it
+	// (spawn_capture)
+	const uint64_t secs = timeout_ms == no_bound_ms ? 0
+		: timeout_ms / 1000 + (timeout_ms % 1000 != 0);
 	spawn_options opts;
 	opts.stdin_path = tmp.value().path();
 	auto r = spawn_capture({ bounded_child_program(),

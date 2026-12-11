@@ -42,6 +42,11 @@ struct spawn_options {
 /// reported as a signal death with `label::timeout` attached. A failed
 /// report carries the captured output as `label::value`.
 ///
+/// Within a command the child also gets what is left of the command's time
+/// limit, and the memory it holds counts in the command's memory limit
+/// (global_limits.h): when the command reaches either, the child is ended
+/// and reaped, and this throws `limit_reached`.
+///
 /// A bare `argv[0]` is looked up in `spot-bin`, then in the Spot folder of
 /// an installed package (`libexec/tau/spot`), then on PATH; a tool
 /// found nowhere is a `code::not_found` error. An empty `argv` is a

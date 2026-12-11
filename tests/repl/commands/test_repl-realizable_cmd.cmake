@@ -1006,20 +1006,13 @@ endif()
 # at 0, so o1 * o2 != 0 needs o1 != 0, and o1 <= 0 * o1 never holds.
 add_repl_test(realizable_cmd-data_game_bv_closed_regions_wide_product
 	"realizable (G (i1[t]:bv[16] != (o1[t]:bv[16] * o2[t]:bv[16]))) && (G (F (o1[t]:bv[16] <= (i1[t]:bv[16] * o1[t]:bv[16]))))" ": F")
-# with the attempt on closed regions switched off, the same game is undecided
-add_repl_test(realizable_cmd-data_game_bv_closed_regions_off
-	"realizable (G (i1[t]:bv[16] != (o1[t]:bv[16] * o2[t]:bv[16]))) && (G (F (o1[t]:bv[16] <= (i1[t]:bv[16] * o1[t]:bv[16]))))"
-	"the strategy|UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF]"
-	FLAGS --ltl-closed-regions-timeout 0)
 # no inputs: the system picks every value, products of two 12-bit values of
 # different steps among them; its slowest question needs 6 to 8 s alone and
-# over 10 s under a loaded test run, so the case gives the attempt 240 s, a
-# quarter of which (60 s) bounds each question. ltl-timeout 0: the whole game
+# over 10 s under a loaded test run. With no limit the game is decided: it
 # takes 100 s in release and 130 s unoptimized alone, and more under load.
 add_repl_test(realizable_cmd-data_game_bv_closed_regions_product_of_steps
 	"realizable (always ((({955}:bv[12] * o1[t-2]:bv[12]) <= o1[t-1]:bv[12]) && (({2982}:bv[12] + o1[t]:bv[12]) <= o1[t]:bv[12]))) && (sometimes ((o1[t-1]:bv[12] = {424}:bv[12]) && ({1900}:bv[12] != o1[t-1]:bv[12]))) && (sometimes ((o1[t-2]:bv[12] * o1[t-1]:bv[12]) <= o1[t-1]:bv[12]))"
-	": T" TIMEOUT 900 ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt
-	FLAGS --ltl-closed-regions-timeout 240)
+	": T" TIMEOUT 900 FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
 
 # A consistency question with a product of two 12-bit values, and one with
 # products of 8-bit values of different steps, stop on their time budget
@@ -1053,10 +1046,10 @@ add_repl_test(realizable_cmd-data_game_small_type_equalities
 
 # The data game reads a skeleton of more than 30 propositions (33 here); only
 # the product game of Algorithm D enumerates their assignments and is capped.
-# ltl-timeout 0: an unoptimized build needs minutes for this game.
+# An unoptimized build needs minutes for this game.
 add_repl_test(realizable_cmd-data_game_many_props
 	"realizable G(F(o1[t]:bv[8] = i1[t]:bv[8])) && G(i1[t]:bv[8] = {1}:bv[8] -> o1[t]:bv[8] != {1}:bv[8]) && G(i1[t]:bv[8] = {2}:bv[8] -> o1[t]:bv[8] != {2}:bv[8]) && G(i1[t]:bv[8] = {3}:bv[8] -> o1[t]:bv[8] != {3}:bv[8]) && G(i1[t]:bv[8] = {4}:bv[8] -> o1[t]:bv[8] != {4}:bv[8]) && G(i1[t]:bv[8] = {5}:bv[8] -> o1[t]:bv[8] != {5}:bv[8]) && G(i1[t]:bv[8] = {6}:bv[8] -> o1[t]:bv[8] != {6}:bv[8]) && G(i1[t]:bv[8] = {7}:bv[8] -> o1[t]:bv[8] != {7}:bv[8]) && G(i1[t]:bv[8] = {8}:bv[8] -> o1[t]:bv[8] != {8}:bv[8]) && G(i1[t]:bv[8] = {9}:bv[8] -> o1[t]:bv[8] != {9}:bv[8]) && G(i1[t]:bv[8] = {10}:bv[8] -> o1[t]:bv[8] != {10}:bv[8]) && G(i1[t]:bv[8] = {11}:bv[8] -> o1[t]:bv[8] != {11}:bv[8]) && G(i1[t]:bv[8] = {12}:bv[8] -> o1[t]:bv[8] != {12}:bv[8]) && G(i1[t]:bv[8] = {13}:bv[8] -> o1[t]:bv[8] != {13}:bv[8]) && G(i1[t]:bv[8] = {14}:bv[8] -> o1[t]:bv[8] != {14}:bv[8]) && G(i1[t]:bv[8] = {15}:bv[8] -> o1[t]:bv[8] != {15}:bv[8]) && G(i1[t]:bv[8] = {16}:bv[8] -> o1[t]:bv[8] != {16}:bv[8])"
-	"UNREALIZABLE \\(data game\\)" ENV TAU_LTL_TIMEOUT=0 REQUIRES ltlsynt)
+	"UNREALIZABLE \\(data game\\)" REQUIRES ltlsynt)
 
 # The self-check of a realizable sbf verdict plays the data game's strategy,
 # and decoding a step's values substitutes the values decided so far into
