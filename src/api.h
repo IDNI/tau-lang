@@ -387,11 +387,12 @@ struct api {
 	 */
 	static result<void> set_gr1_implication(const std::string& meaning);
 	/**
-	 * @brief Seconds the GR(1) fixpoints may take for one game
-	 * (`gr1_timeout_param`, option `gr1-timeout`); past them gr1-route
-	 * auto falls back to ltlsynt. Default 5, 0 = unlimited.
+	 * @brief Backward steps the GR(1) fixpoints may take for one game
+	 * under gr1-route auto (`gr1_auto_max_steps_param`, option
+	 * `gr1-auto-max-steps`); past them auto falls back to ltlsynt.
+	 * Default 1000, 0 = no bound.
 	 */
-	static void set_gr1_timeout(size_t seconds);
+	static void set_gr1_auto_max_steps(size_t steps);
 	/**
 	 * @brief Largest state count accepted from an `ltlsynt` HOA strategy
 	 * (`ltl_hoa_max_states_param`); Default 2^22, 0 = unlimited.
@@ -628,8 +629,9 @@ struct api {
 	/// What `A -> G` means to the GR(1) engine: `"plain"` (default) or
 	/// `"strict"`.
 	static std::string get_gr1_implication();
-	/// The seconds the GR(1) fixpoints may take for one game (default 5).
-	static size_t get_gr1_timeout();
+	/// The backward steps the GR(1) fixpoints may take for one game under
+	/// gr1-route auto (default 1000, 0 = no bound).
+	static size_t get_gr1_auto_max_steps();
 	/// The effective largest accepted HOA state count
 	/// (default 2^22, 0 = unlimited).
 	static size_t get_ltl_hoa_max_states();

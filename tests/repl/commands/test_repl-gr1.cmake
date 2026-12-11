@@ -50,6 +50,13 @@ add_repl_test(gr1-sat_section_2_4_sample
 	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FAIL_REGEX "${_no_spot}" REQUIRES bv)
 add_repl_test(gr1-auto_is_the_default "realizable ${_arb3}"
 	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FAIL_REGEX "ltlsynt_calls" REQUIRES bv)
+# A budget of one backward step makes the fixpoints give up under auto,
+# which falls back to ltlsynt; native has no step budget.
+add_repl_test(gr1-auto_falls_back_past_its_steps "realizable ${_arb3}"
+	"\\[ltl_aba\\] REALIZABLE" FLAGS --gr1-auto-max-steps 1 REQUIRES ltlsynt bv)
+add_repl_test(gr1-native_has_no_step_budget "realizable ${_arb3}"
+	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FLAGS --gr1-route native --gr1-auto-max-steps 1
+	FAIL_REGEX "ltlsynt_calls" REQUIRES bv)
 add_repl_test(gr1-ltl_prints_the_decomposition
 	"ltl ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))"
 	"assumptions:.*guarantees:.*\\[gr1\\] REALIZABLE" REQUIRES bv)

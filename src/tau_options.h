@@ -269,9 +269,9 @@ inline const option_set tau_core_option_set{ {
 	{ "gr1-implication", "ltl", std::string("plain"),
 		"meaning of A -> G for GR(1): plain implication, or the strict "
 		"one of GR(1) tools (keep G's safety until A's breaks)" },
-	{ "gr1-timeout", "ltl", std::size_t{ gr1_timeout_param },
-		"seconds the GR(1) fixpoints may take for one game; past them "
-		"gr1-route auto falls back to ltlsynt (0 = unlimited)" },
+	{ "gr1-auto-max-steps", "ltl", std::size_t{ gr1_auto_max_steps_param },
+		"backward steps the GR(1) fixpoints may take for one game under "
+		"gr1-route auto, which then falls back to ltlsynt (0 = no bound)" },
 	// gc
 	{ "gc-min-size", "gc", std::size_t{ 256 },
 		"tree-node count floor before gc may trigger" },
@@ -446,7 +446,8 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("gr1-implication", gr1_implication_param,
 		word_set_codec{ "gr1-implication", { "plain", "strict" } },
 		hook));
-	TAU_TRY_VOID(repo.bind("gr1-timeout", gr1_timeout_param, hook));
+	TAU_TRY_VOID(repo.bind("gr1-auto-max-steps", gr1_auto_max_steps_param,
+		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,
 		real_codec{ "gc-growth-factor" }, hook));

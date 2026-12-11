@@ -128,6 +128,32 @@ TEST_SUITE("gr1 solve_gr1") {
 			{ "i1[t]:sbf = 1" }), 1);
 		CHECK( tau::get(sol.stages.win).equals_F() );
 	}
+
+	// gr1-auto-max-steps bounds the backward steps of gr1-route auto only
+	TEST_CASE("the step budget of auto gives up; native has none") {
+		struct restore {
+			std::string route = gr1_route_param;
+			size_t steps = gr1_auto_max_steps_param;
+			~restore() {
+				gr1_route_param = route;
+				gr1_auto_max_steps_param = steps;
+			}
+		} keep;
+		gr1_auto_max_steps_param = 1;
+		auto s = shape_of("o2[t]:sbf = o1[t-1]:sbf && o3[t]:sbf = o2[t-1]:sbf "
+			"&& o4[t]:sbf = o3[t-1]:sbf", { "o4[t]:sbf = 1" });
+		std::set<std::pair<std::string, int_t>> initials;
+		gr1_route_param = "auto";
+		auto r = solve_gr1<node_t>(s, initials, 3);
+		REQUIRE( !r.has_value() );
+		std::ostringstream why;
+		r.report().print(idni::diagnostics::sinks{
+			.error = &why, .warning = &why, .info = {} },
+			term::colors(false));
+		CHECK( why.str().find("gr1-auto-max-steps") != std::string::npos );
+		gr1_route_param = "native";
+		CHECK( solve_gr1<node_t>(s, initials, 3).has_value() );
+	}
 }
 
 static gr1_shape<node_t> recognized(const char* spec) {

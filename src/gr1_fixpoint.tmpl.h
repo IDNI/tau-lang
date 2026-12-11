@@ -12,13 +12,6 @@ namespace idni::tau_lang {
 
 namespace gr1_detail {
 
-// The end of the time gr1-timeout gives one game, from now.
-inline std::optional<std::chrono::steady_clock::time_point> gr1_deadline() {
-	if (!gr1_timeout_param) return std::nullopt;
-	return std::chrono::steady_clock::now()
-		+ std::chrono::seconds(gr1_timeout_param);
-}
-
 // The closed formula of @p fm read at step @p t and before: every step from
 // @p t down to 0 quantified as a step is, all inputs then some outputs, the
 // earliest step outermost, and the positions before step 0 outside them.
@@ -80,7 +73,10 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 		TAU_TRY(tref a_at, at(a));
 		waits.push_back(tau::build_wff_neg(a_at));
 	}
+	// the backward steps taken, which gr1-route auto bounds
+	size_t steps = 0;
 	auto pre = [&](tref x) {
+		++steps;
 		return controllable_pre<node>(x, shape.io_vars, initials,
 			time_point, mode);
 	};
@@ -88,11 +84,13 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 	auto impl = [&](tref a, tref b) {
 		return fixpoint_implies<node>(r, a, b, &undecided);
 	};
-	const auto deadline = gr1_deadline();
+	const size_t budget = gr1_route_param == "auto"
+		? gr1_auto_max_steps_param : 0;
 	auto stopped = [&]() -> std::optional<std::string> {
-		if (deadline && std::chrono::steady_clock::now() > *deadline)
-			return "solve_gr1: the GR(1) fixpoints passed gr1-timeout ("
-				+ std::to_string(gr1_timeout_param) + " s)";
+		if (budget && steps > budget)
+			return "solve_gr1: the GR(1) fixpoints took more than "
+				"gr1-auto-max-steps (" + std::to_string(budget)
+				+ ") backward steps";
 		if (!time_budget_exhausted().empty())
 			return "the search stopped once a solver question went "
 				"unanswered";
@@ -199,6 +197,7 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 		sol.stages.win = z;
 		r.report().count("gr1_rounds", (size_t)sol.rounds);
 		r.report().count("gr1_stages", stages);
+		r.report().count("gr1_steps", steps);
 		LOG_DEBUG << "The environment's region after " << sol.rounds
 			<< " rounds: " << LOG_FM(z);
 		return r.with_value(std::move(sol));
@@ -288,6 +287,7 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 	sol.stages.win = z;
 	r.report().count("gr1_rounds", (size_t)sol.rounds);
 	r.report().count("gr1_stages", stages);
+	r.report().count("gr1_steps", steps);
 	LOG_DEBUG << "Winning region after " << sol.rounds << " rounds: "
 		<< LOG_FM(z);
 	LOG_TRACE << "solve_gr1/win: " << LOG_FM(z);

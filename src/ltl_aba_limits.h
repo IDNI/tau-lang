@@ -331,10 +331,12 @@ inline std::string gr1_route_param = "auto";
 /// safety of A breaks, as GR(1) tools read it.
 inline std::string gr1_implication_param = "plain";
 
-/// `gr1-timeout`: the seconds the GR(1) fixpoints may take for one game,
-/// checked between their steps; past them gr1-route=auto falls back to
-/// ltlsynt and gr1-route=native answers UNKNOWN. 0 = unlimited.
-inline size_t gr1_timeout_param = 5;
+/// `gr1-auto-max-steps`: the backward steps the GR(1) fixpoints may take
+/// for one game under gr1-route=auto, which then hands the specification to
+/// ltlsynt. A count, so the route does not depend on the machine.
+/// gr1-route=native has no such bound: the user's time and memory limits
+/// end it. 0 = no bound.
+inline size_t gr1_auto_max_steps_param = 1000;
 
 /// `phi-delta-crosscheck`: compare the closed form of Φ_Δ against the
 /// solver on matching shapes. It changes logging only, never a verdict.

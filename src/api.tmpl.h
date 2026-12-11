@@ -360,9 +360,9 @@ result<void> api<node>::set_gr1_implication(const std::string& meaning) {
 }
 
 template <NodeType node>
-void api<node>::set_gr1_timeout(size_t seconds) {
+void api<node>::set_gr1_auto_max_steps(size_t steps) {
 	option_change_guard<node> guard;
-	gr1_timeout_param = api_count_param(seconds);
+	gr1_auto_max_steps_param = api_count_param(steps);
 }
 
 template <NodeType node>
@@ -637,8 +637,8 @@ std::string api<node>::get_gr1_implication() {
 }
 
 template <NodeType node>
-size_t api<node>::get_gr1_timeout() {
-	return gr1_timeout_param;
+size_t api<node>::get_gr1_auto_max_steps() {
+	return gr1_auto_max_steps_param;
 }
 
 template <NodeType node>
@@ -782,7 +782,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_ltl_max_refinement_rounds },
 		{ "ltl_self_check_steps", &a::set_ltl_self_check_steps,
 			&a::get_ltl_self_check_steps },
-		{ "gr1_timeout", &a::set_gr1_timeout, &a::get_gr1_timeout },
+		{ "gr1_auto_max_steps", &a::set_gr1_auto_max_steps,
+			&a::get_gr1_auto_max_steps },
 		{ "ltl_self_check_max_game_states",
 			&a::set_ltl_self_check_max_game_states,
 			&a::get_ltl_self_check_max_game_states },

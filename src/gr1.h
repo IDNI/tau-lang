@@ -108,9 +108,9 @@ result<std::optional<gr1_shape<node>>> recognize_gr1(tref fm);
 
 /**
  * @brief Solve the game of @p shape over the window at @p time_point.
- * @return The stages of the last outer round; an error on gr1-timeout or
- * an undecided implication. The user's time and memory limits end the
- * command (check_limits).
+ * @return The stages of the last outer round; an error past
+ * gr1-auto-max-steps under gr1-route auto, or on an undecided implication.
+ * The user's time and memory limits end the command (check_limits).
  */
 template <NodeType node>
 result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
