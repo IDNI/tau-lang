@@ -54,6 +54,9 @@ if(NOT _tau_nanobind_probe EQUAL 0 OR nanobind_ROOT STREQUAL "")
 		"'${Python_EXECUTABLE} -m pip install nanobind==3.0.1', or set "
 		"TAU_PYTHON to a Python ${TAU_PYTHON_VERSION} interpreter that has it.")
 endif()
+# A cached nanobind_DIR wins over PATHS, so a reconfigure with another
+# interpreter would keep the nanobind of the former one.
+set(nanobind_DIR "${nanobind_ROOT}" CACHE PATH "nanobind of Python_EXECUTABLE" FORCE)
 find_package(nanobind CONFIG REQUIRED NO_DEFAULT_PATH
 	PATHS "${nanobind_ROOT}" NO_CMAKE_FIND_ROOT_PATH)
 
