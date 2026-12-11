@@ -163,6 +163,28 @@ add_repl_test(self_check_stop-hidden_tester_win
 	NO_TRACE FAIL_REGEX "%1: [TF]|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 
+# A program that needs what the user has not set up proves nothing against
+# its verdict. The program of an nlang output asks the oracle at step 0, and
+# with no API key the oracle gives no answer, for want of that setting. That
+# is no contradiction: the verdict stands, and a warning says it is not
+# checked and why. Before: the internal error, "could not run step 0".
+set(_self_check_no_nlang_key TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT=
+	TAU_NLANG_MODEL= TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY=
+	TAU_NLANG_EFFORT=)
+set(_self_check_unchecked_nlang "the self-check did not run, so the verdict is not checked: the program of this verdict needs nlang-api-key, which is missing or not set up here\n")
+add_repl_test(self_check_stop-nlang_without_a_key_sat_stands
+	"sat !(T S (o1[t]:nlang != {it rains}:nlang))"
+	"${_self_check_unchecked_nlang}.*%1: T\n" NO_TRACE
+	ENV ${_self_check_no_nlang_key}
+	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
+add_repl_test(self_check_stop-nlang_without_a_key_realizable_stands
+	"realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))"
+	"${_self_check_unchecked_nlang}.*%1: T\n" NO_TRACE
+	ENV ${_self_check_no_nlang_key}
+	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt)
+
 # Existing tests whose program cannot take every step of the check, or
 # cannot be made at all. Their subject is the verdict of a decision
 # procedure, which stays T, so they read it with the check off (or shorter
@@ -237,11 +259,3 @@ endforeach()
 #   with the constant values the verdict chose (the follow-up of the T of
 #   `sat` over a free variable, which stands unchecked).
 self_check_stop_check_steps(test_repl-realizable_cmd-two_constants_may_differ 0)
-# - nlang outputs: where an nlang question the oracle cannot answer is
-#   UNKNOWN, the run of these cases, which have no key, stops at step 0.
-foreach(_case m_16_nlang_f_f_f_o1_it_is_raining_nlang
-	m_17_nlang_g_f_o1_the_sun_is_shining_nlang
-	m_18_nlang_o1_it_is_raining_u_g_f_o2_the_sun_is_shining)
-	self_check_stop_check_steps(
-		test_repl-realizable_cmd-by_grammar-shape_${_case} 0)
-endforeach()
