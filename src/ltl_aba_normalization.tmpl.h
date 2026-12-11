@@ -2361,6 +2361,36 @@ static result<std::string> apply_step_counter_encoding(
 	// constraint reads `ctn_step`; any other leaf sets `bad_leaf`.
 	int_t ctn_step = 0;
 	tref bad_leaf = nullptr;
+	// Over finite traces the instances are folded where a constant decides
+	// them, so that an instance that always holds is left out (guard_skel):
+	// a time constraint with a large numeral would otherwise ask whether
+	// the trace reaches that step. Infinite traces keep the text as it was.
+	const bool fold = ltl_finite_decision;
+	auto is_const = [&](const std::string& x) {
+		return fold && (x == "1" || x == "0");
+	};
+	auto negated = [&](const std::string& x) -> std::string {
+		if (is_const(x)) return x == "1" ? "0" : "1";
+		return "!" + x;
+	};
+	// a -> b, folded
+	auto implied = [&](const std::string& a, const std::string& b)
+		-> std::string
+	{
+		if (is_const(a)) return a == "1" ? b : "1";
+		if (is_const(b)) return b == "1" ? "1" : negated(a);
+		return "(" + a + " -> " + b + ")";
+	};
+	// a <-> b (or a ^ b when differ), folded
+	auto same = [&](const std::string& a, const std::string& b, bool differ)
+		-> std::string
+	{
+		if (is_const(a) && is_const(b))
+			return (a == b) != differ ? "1" : "0";
+		if (is_const(a)) return (a == "1") != differ ? b : negated(b);
+		if (is_const(b)) return (b == "1") != differ ? a : negated(a);
+		return "(" + a + (differ ? " ^ " : " <-> ") + b + ")";
+	};
 	std::function<std::string(tref)> build_guard_skel = [&](tref n) -> std::string {
 		for (size_t oi = 0; oi < orig_pos_atoms.size(); ++oi)
 			if (tau::subtree_equals(orig_pos_atoms[oi], n)) return orig_prop[oi];
@@ -2372,33 +2402,47 @@ static result<std::string> apply_step_counter_encoding(
 		case tau::wff_t: return "1";
 		case tau::wff_f: return "0";
 		case tau::wff_neg:
-			return "!" + build_guard_skel(inner.first());
+			return negated(build_guard_skel(inner.first()));
 		case tau::wff_and:
 		case tau::wff_or: {
 			// N-ary: every child, not only the first two
-			const std::string op = nt == tau::wff_and ? " & " : " | ";
-			std::string out;
+			const bool conj = nt == tau::wff_and;
+			const std::string op = conj ? " & " : " | ";
+			std::vector<std::string> cs;
 			for (size_t i = 0; i < inner.children_size(); ++i)
-				out += (i ? op : "") + build_guard_skel(inner.child(i));
+				cs.push_back(build_guard_skel(inner.child(i)));
+			if (fold) {
+				const std::string unit = conj ? "1" : "0";
+				if (std::ranges::find(cs, conj ? "0" : "1") != cs.end())
+					return conj ? "0" : "1";
+				std::erase(cs, unit);
+				if (cs.empty()) return unit;
+				if (cs.size() == 1) return cs[0];
+			}
+			std::string out;
+			for (size_t i = 0; i < cs.size(); ++i)
+				out += (i ? op : "") + cs[i];
 			return "(" + out + ")";
 		}
 		case tau::wff_xor:
-			return "(" + build_guard_skel(inner.first())
-			     + " ^ " + build_guard_skel(inner.second()) + ")";
 		case tau::wff_imply:
-			return "(" + build_guard_skel(inner.first())
-			     + " -> " + build_guard_skel(inner.second()) + ")";
 		case tau::wff_equiv:
-			return "(" + build_guard_skel(inner.first())
-			     + " <-> " + build_guard_skel(inner.second()) + ")";
-		case tau::wff_rimply:
-			return "(" + build_guard_skel(inner.second())
-			     + " -> " + build_guard_skel(inner.first()) + ")";
-		case tau::wff_conditional:
-			return "((" + build_guard_skel(inner.first())
-			     + " -> " + build_guard_skel(inner.second())
-			     + ") & (!" + build_guard_skel(inner.first())
-			     + " -> " + build_guard_skel(inner.third()) + "))";
+		case tau::wff_rimply: {
+			// operands in written order: the first leaf with no constant
+			// is the one the refusal names
+			const std::string a = build_guard_skel(inner.first());
+			const std::string b = build_guard_skel(inner.second());
+			if (nt == tau::wff_xor) return same(a, b, true);
+			if (nt == tau::wff_equiv) return same(a, b, false);
+			return nt == tau::wff_imply ? implied(a, b) : implied(b, a);
+		}
+		case tau::wff_conditional: {
+			const std::string c = build_guard_skel(inner.first());
+			const std::string a = build_guard_skel(inner.second());
+			const std::string b = build_guard_skel(inner.third());
+			if (is_const(c)) return c == "1" ? a : b;
+			return "((" + c + " -> " + a + ") & (!" + c + " -> " + b + "))";
+		}
 		case tau::constraint:
 			return ctn_holds_at<node>(t.first(), ctn_step) ? "1" : "0";
 		default:
@@ -2412,7 +2456,19 @@ static result<std::string> apply_step_counter_encoding(
 	// its positional atoms are fixed, so only its time constraints vary:
 	// each kind is constant past its numeral, so the steps up to the
 	// largest numeral and the one after it cover every step.
-	auto guard_skel = [&](tref C) -> result<std::string> {
+	// The guard is asked at step km, where the counter equals km and the
+	// positional atoms are read. Over finite traces the instance of step s
+	// binds exactly the traces that have step s: the guard is appended to
+	// the skeleton after its LTLf translation (read_over_finite_traces),
+	// so it reads the alive proposition itself. An instance of a step s
+	// below km is asked at step s and reads the atoms km - s steps later
+	// (@p before); one of a step s from km on is asked at km and reads
+	// whether the trace has step s. Without that, `G([t = 0] || i1[0] = 1)`
+	// asked its step-1 instance of a trace the system ends at step 0. A
+	// value of a step past the end is read as on every trace.
+	auto guard_skel = [&](tref C, int_t km, std::string& before)
+		-> result<std::string>
+	{
 		result<std::string> rr;
 		int_t last = -1;
 		for (tref ctn : tau::get(C).select_top(is<node, tau::constraint>)) {
@@ -2420,12 +2476,35 @@ static result<std::string> apply_step_counter_encoding(
 			last = std::max(last, get_payload_int<node>(
 				ct[0][0].is(tau::num) ? ct[0][0] : ct[0][1]));
 		}
+		auto next = [](std::string x, int_t n) {
+			for (int_t i = 0; i < n; ++i) x = "X(" + x + ")";
+			return x;
+		};
 		std::string out;
+		// over finite traces an instance binds from its earliest step: a
+		// trace that has a later step has the earlier one, so a repeated
+		// instance is left out (`[t > 1000]` would nest a quadratic number
+		// of X otherwise)
+		std::set<std::string> seen;
 		for (ctn_step = 0; ctn_step <= last + 1; ++ctn_step) {
 			std::string s = build_guard_skel(C);
+			if (ltl_finite_decision) {
+				// an instance that always holds binds nothing
+				if (s == "1" || !seen.insert(s).second) continue;
+				// with no time constraint the one instance is step 0's
+				const int_t at = last < 0 ? 0 : ctn_step;
+				if (at < km) {
+					before += " & G((" + minterm(at) + ") -> ("
+						+ std::string(ltl_alive_prop) + " -> "
+						+ next(s, km - at) + "))";
+					continue;
+				}
+				s = "(" + next(ltl_alive_prop, at - km) + " -> " + s + ")";
+			}
 			if (last < 0) { out = std::move(s); break; }
 			out += (out.empty() ? "" : " & ") + s;
 		}
+		if (out.empty()) out = "1";
 		if (bad_leaf) return rr.with_error(code::unsupported_operation,
 			"step-counter encoding: a conjunct with a fixed-position atom "
 			"holds a subformula that is no atom of it; realizability could "
@@ -2507,8 +2586,9 @@ static result<std::string> apply_step_counter_encoding(
 
 		// Guard the whole conjunct (its Boolean shape, atoms substituted
 		// with their resolved props) at k_max.
-		TAU_TRY(std::string guarded, guard_skel(C));
-		extra += " & G((" + minterm(km) + ") -> " + guarded + ")";
+		std::string before;
+		TAU_TRY(std::string guarded, guard_skel(C, km, before));
+		extra += " & G((" + minterm(km) + ") -> " + guarded + ")" + before;
 	}
 
 	if (!latch_atoms.empty()) {
