@@ -3575,15 +3575,14 @@ intervals `[a, b)` over the rationals on the extended real line.  Elements
 are finite unions of such intervals.  The sentinels `-inf` and `+inf` are
 supported as endpoints.
 
-Every endpoint is an exact rational with a 64-bit numerator and denominator,
-so `1/3` and `0.3333333333333333` are different endpoints.  Rational (`1/4`),
-decimal (`0.25`, `2e-3`) and integer endpoint syntaxes are accepted, plus
-`-inf`/`+inf`; a literal whose exact value does not fit is rejected rather
-than rounded.  An endpoint prints as an integer, a terminating decimal or
-`p/q`.  Inside `{...}:qint`, a bare `0` and `1` are the algebraic bottom
-and top; any other bare number is rejected, because `qint` has no points --
-write an interval such as `[n, n+1)` instead.  `solve` answers `UNKNOWN`,
-never `no solution`, when the value it needs has an endpoint past 64 bits.
+Every endpoint is an exact rational of any size, so `1/3` and
+`0.3333333333333333` are different endpoints, and every nonempty element
+has a nonempty proper part.  Rational (`1/4`), decimal (`0.25`, `2e-3`)
+and integer endpoint syntaxes are accepted, plus `-inf`/`+inf`; a literal
+whose exponent is past 10000 is rejected.  An endpoint prints as an integer,
+a terminating decimal or `p/q`.  Inside `{...}:qint`, a bare `0` and `1`
+are the algebraic bottom and top; any other bare number is rejected, because
+`qint` has no points -- write an interval such as `[n, n+1)` instead.
 
 Elements are written as interval expressions inside `{...}:qint`:
 
