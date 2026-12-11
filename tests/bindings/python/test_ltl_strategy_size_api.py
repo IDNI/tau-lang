@@ -18,6 +18,9 @@ ALTERNATION = ("G(o1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 0)) && "
 	"G(o2[t]:bv[1] = 0 -> F(o2[t]:bv[1] = 1)).")
 
 def test_strategy_size():
+	# the size of a strategy is ltlsynt's: the GR(1) engine decides the
+	# alternation first, with a strategy of its own
+	assert tau.set_option("gr1-route", "off")
 	assert tau.set_option("ltl-minimize-strategy", "true")
 	try:
 		assert verdict(tau.realizable(ALTERNATION)) is True
@@ -41,6 +44,7 @@ def test_strategy_size():
 			for e in r.report.errors), r.report.errors
 	finally:
 		tau.set_ltl_strategy_max_states(0)
+		assert tau.set_option("gr1-route", "auto")
 	assert tau.get_ltl_strategy_max_states() == 0
 
 def main():

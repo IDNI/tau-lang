@@ -282,6 +282,25 @@ set(TAU_REPL_LTLSYNT_ROUTE_TESTS
 	test_repl-realizable_cmd-data_game_many_props
 	test_repl-limit_effect-qlt_t3_cap_falls_back
 	test_repl-strategy_exec-sq1_01_f_g_o1_eq0_exports_hoa
+	test_repl-realizable-no_spot_passes_its_error_on
+	test_repl-ltl_size-strategy_checked_without_its_acceptance
+	test_repl-ltl_size-check_against_formula_reaches_the_time_limit
+	test_repl-ltl_size-check_against_formula_within_the_time_limit
+	test_repl-ltl_size-check_against_inputs_reaches_the_time_limit
+	test_repl-ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt
+	test_repl-ltl_data_game-widened_variable_shift_keeps_its_width
+	test_repl-ltl_data_game-node_bound_falls_back_to_formulas
+	test_repl-ltl_data_game-unreadable_game_no_parity
+	test_repl-ltl_data_game-failed_construction_asks_the_next
+	test_repl-ltl_data_game-failed_construction_streett_game_decides
+	test_repl-ltl_data_game-every_failed_construction_is_told
+	test_repl-ltl_data_game-bv_quotient_remainder_circuits
+	test_repl-ltl_data_game-bv_remainder_chain_unrealizable
+	test_repl-ltl_data_game-bv_quotient_chain_unrealizable
+	test_repl-realizable_cmd-independent_props-eight_responses_sat
+	test_repl-realizable_cmd-independent_props-seven_requests
+	test_repl-realizable_cmd-independent_props-related_streams_unchanged
+	test_repl-ltl_features-assume_guarantee_arbiter_of_five_clients
 )
 foreach(_tau_repl_test ${TAU_REPL_LTLSYNT_ROUTE_TESTS})
 	if(TEST "${_tau_repl_test}")
