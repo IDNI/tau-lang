@@ -520,17 +520,31 @@ struct bv_widening_scope {
 
 TEST_SUITE("bv widening: fit-gated constant folding") {
 
-	TEST_CASE("add: wrap declined when bv_widening is on") {
+	// Under bv_widening a constant sum, product or shift left takes more
+	// bits than its operands, so it waits for the widening pass, whether or
+	// not it fits (bv_widening_holds_folds); inside the pass it folds when
+	// it fits and stays symbolic when it would wrap.
+
+	TEST_CASE("add: a sum waits for the pass when bv_widening is on") {
 		bv_widening_scope widen;
-		tref src = parse_bf_or_fail("{200}:bv[8] + {100}:bv[8]"); // 300 wraps to 44 at bv[8]
+		tref fits = parse_bf_or_fail("{100}:bv[8] + {50}:bv[8]"); // 150 fits at bv[8]
+		CHECK(tau::get(fits).find_top(is<node_t, tau::bf_add>) != nullptr);
+		tref wraps = parse_bf_or_fail("{200}:bv[8] + {100}:bv[8]"); // 300 wraps to 44 at bv[8]
+		CHECK(tau::get(wraps).find_top(is<node_t, tau::bf_add>) != nullptr);
+	}
+
+	TEST_CASE("add: in the pass a fit folds and a wrap is declined") {
+		bv_widening_scope widen;
+		bv_widening_pass_scope pass;
+		CHECK(parse_bf_or_fail("{100}:bv[8] + {50}:bv[8]") == parse_bf_or_fail("{150}:bv[8]"));
+		tref src = parse_bf_or_fail("{200}:bv[8] + {100}:bv[8]");
 		CHECK(tau::get(src).find_top(is<node_t, tau::bf_add>) != nullptr);
 	}
 
-	TEST_CASE("add: fit still folds when bv_widening is on") {
+	TEST_CASE("add: x + 0 waits for the pass when bv_widening is on") {
 		bv_widening_scope widen;
-		tref src = parse_bf_or_fail("{100}:bv[8] + {50}:bv[8]"); // 150 fits at bv[8]
-		CHECK(tau::get(src).find_top(is<node_t, tau::bf_add>) == nullptr);
-		CHECK(src == parse_bf_or_fail("{150}:bv[8]"));
+		tref src = parse_bf_or_fail("x:bv[8] + {0}:bv[8]"); // 9 bits, x 8
+		CHECK(tau::get(src).find_top(is<node_t, tau::bf_add>) != nullptr);
 	}
 
 	TEST_CASE("add: wrap still folds modularly when bv_widening is off") {
@@ -544,6 +558,7 @@ TEST_SUITE("bv widening: fit-gated constant folding") {
 	}
 
 	TEST_CASE("sub: fit still folds when bv_widening is on") {
+		// a difference takes no more bits than its operands
 		bv_widening_scope widen;
 		tref src = parse_bf_or_fail("{200}:bv[8] - {100}:bv[8]"); // 100, no underflow
 		CHECK(tau::get(src).find_top(is<node_t, tau::bf_sub>) == nullptr);
@@ -554,55 +569,59 @@ TEST_SUITE("bv widening: fit-gated constant folding") {
 		CHECK(parse_bf_or_fail("{200}:bv[8] - {201}:bv[8]") == parse_bf_or_fail("{255}:bv[8]"));
 	}
 
-	TEST_CASE("mul: wrap declined when bv_widening is on") {
+	TEST_CASE("mul: a product waits for the pass when bv_widening is on") {
 		bv_widening_scope widen;
-		tref src = parse_bf_or_fail("{16}:bv[8] * {16}:bv[8]"); // 256 wraps to 0 at bv[8]
-		CHECK(tau::get(src).find_top(is<node_t, tau::bf_mul>) != nullptr);
+		for (const char* p : { "{15}:bv[8] * {15}:bv[8]", "{16}:bv[8] * {16}:bv[8]",
+			"{16}:bv[8] * {0}:bv[8]", "{0}:bv[8] * {16}:bv[8]" })
+		{
+			tref src = parse_bf_or_fail(p);
+			CHECK(tau::get(src).find_top(is<node_t, tau::bf_mul>) != nullptr);
+		}
 	}
 
-	TEST_CASE("mul: fit still folds when bv_widening is on") {
+	TEST_CASE("mul: in the pass a fit and a zero factor fold, a wrap is declined") {
 		bv_widening_scope widen;
-		tref src = parse_bf_or_fail("{15}:bv[8] * {15}:bv[8]"); // 225 fits at bv[8]
-		CHECK(tau::get(src).find_top(is<node_t, tau::bf_mul>) == nullptr);
-		CHECK(src == parse_bf_or_fail("{225}:bv[8]"));
+		bv_widening_pass_scope pass;
+		CHECK(parse_bf_or_fail("{15}:bv[8] * {15}:bv[8]") == parse_bf_or_fail("{225}:bv[8]"));
+		CHECK(parse_bf_or_fail("{51}:bv[8] * {5}:bv[8]") == parse_bf_or_fail("1:bv[8]")); // 255 exactly
+		CHECK(parse_bf_or_fail("{16}:bv[8] * {0}:bv[8]") == parse_bf_or_fail("0:bv[8]"));
+		CHECK(parse_bf_or_fail("{0}:bv[8] * {16}:bv[8]") == parse_bf_or_fail("0:bv[8]"));
+		tref src = parse_bf_or_fail("{128}:bv[8] * {2}:bv[8]"); // 256 wraps to 0
+		CHECK(tau::get(src).find_top(is<node_t, tau::bf_mul>) != nullptr);
 	}
 
 	TEST_CASE("mul: wrap still folds modularly when bv_widening is off") {
 		CHECK(parse_bf_or_fail("{16}:bv[8] * {16}:bv[8]") == parse_bf_or_fail("0:bv[8]"));
 	}
 
-	TEST_CASE("shl: wrap declined when bv_widening is on") {
+	TEST_CASE("shl: a shift waits for the pass when bv_widening is on") {
 		bv_widening_scope widen;
-		tref src = parse_bf_or_fail("{129}:bv[8] << {1}:bv[8]"); // 258 wraps to 2 at bv[8]
+		tref src = parse_bf_or_fail("{1}:bv[8] << {2}:bv[8]"); // 4 fits at bv[8]
 		CHECK(tau::get(src).find_top(is<node_t, tau::bf_shl>) != nullptr);
 	}
 
-	TEST_CASE("shl: fit still folds when bv_widening is on") {
+	TEST_CASE("shl: in the pass a fit folds and a wrap is declined") {
 		bv_widening_scope widen;
-		tref src = parse_bf_or_fail("{1}:bv[8] << {2}:bv[8]"); // 4 fits at bv[8]
-		CHECK(tau::get(src).find_top(is<node_t, tau::bf_shl>) == nullptr);
-		CHECK(src == parse_bf_or_fail("{4}:bv[8]"));
+		bv_widening_pass_scope pass;
+		CHECK(parse_bf_or_fail("{1}:bv[8] << {2}:bv[8]") == parse_bf_or_fail("{4}:bv[8]"));
+		CHECK(parse_bf_or_fail("{1}:bv[8] << {7}:bv[8]") == parse_bf_or_fail("{128}:bv[8]"));
+		tref src = parse_bf_or_fail("{1}:bv[8] << {8}:bv[8]"); // 256 wraps to 0
+		CHECK(tau::get(src).find_top(is<node_t, tau::bf_shl>) != nullptr);
+		src = parse_bf_or_fail("{129}:bv[8] << {1}:bv[8]"); // 258 wraps to 2
+		CHECK(tau::get(src).find_top(is<node_t, tau::bf_shl>) != nullptr);
 	}
 
 	TEST_CASE("shl: wrap still folds modularly when bv_widening is off") {
 		CHECK(parse_bf_or_fail("{129}:bv[8] << {1}:bv[8]") == parse_bf_or_fail("{2}:bv[8]"));
 	}
 
-	TEST_CASE("mul: a zero factor folds even when bv_widening is on") {
-		// c2 == 0 can never overflow (the product is 0), so the round-trip
-		// check is skipped and the fold happens exactly as when off --
-		// whichever side the zero is on.
-		bv_widening_scope widen;
-		CHECK(parse_bf_or_fail("{16}:bv[8] * {0}:bv[8]") == parse_bf_or_fail("0:bv[8]"));
-		CHECK(parse_bf_or_fail("{0}:bv[8] * {16}:bv[8]") == parse_bf_or_fail("0:bv[8]"));
-	}
-
-	TEST_CASE("add: an exact fit at the top still folds when bv_widening is on") {
+	TEST_CASE("add: in the pass an exact fit at the top folds") {
 		// 128 + 127 = 255 is bv[8]'s largest value: no overflow, so it
 		// folds (to the canonical top element), while the top element
 		// plus anything nonzero wraps and is declined -- the fit gate
 		// reads the top element as the constant 255 it is.
 		bv_widening_scope widen;
+		bv_widening_pass_scope pass;
 		CHECK(parse_bf_or_fail("{128}:bv[8] + {127}:bv[8]") == parse_bf_or_fail("1:bv[8]"));
 		tref src = parse_bf_or_fail("1:bv[8] + {10}:bv[8]"); // 255 + 10 = 265 wraps to 9
 		CHECK(tau::get(src).find_top(is<node_t, tau::bf_add>) != nullptr);
@@ -615,25 +634,59 @@ TEST_SUITE("bv widening: fit-gated constant folding") {
 		bv_widening = prev;
 	}
 
-	TEST_CASE("mul: an exact fit at the top still folds when bv_widening is on") {
-		bv_widening_scope widen;
-		CHECK(parse_bf_or_fail("{51}:bv[8] * {5}:bv[8]") == parse_bf_or_fail("1:bv[8]")); // 255 exactly
-		tref src = parse_bf_or_fail("{128}:bv[8] * {2}:bv[8]"); // 256 wraps to 0
-		CHECK(tau::get(src).find_top(is<node_t, tau::bf_mul>) != nullptr);
-	}
-
-	TEST_CASE("shl: a fit that lands on the top bit still folds when bv_widening is on") {
-		bv_widening_scope widen;
-		CHECK(parse_bf_or_fail("{1}:bv[8] << {7}:bv[8]") == parse_bf_or_fail("{128}:bv[8]"));
-		tref src = parse_bf_or_fail("{1}:bv[8] << {8}:bv[8]"); // 256 wraps to 0
-		CHECK(tau::get(src).find_top(is<node_t, tau::bf_shl>) != nullptr);
-	}
-
 	TEST_CASE("div, mod and shr are never gated: they cannot overflow") {
 		bv_widening_scope widen;
 		CHECK(parse_bf_or_fail("{200}:bv[8] / {3}:bv[8]") == parse_bf_or_fail("{66}:bv[8]"));
 		CHECK(parse_bf_or_fail("{200}:bv[8] % {3}:bv[8]") == parse_bf_or_fail("{2}:bv[8]"));
 		CHECK(parse_bf_or_fail("{200}:bv[8] >> {3}:bv[8]") == parse_bf_or_fail("{25}:bv[8]"));
+	}
+
+	TEST_CASE("div: x / 0 is the top only when x fits its type") {
+		// a quotient by 0 is the largest value of the dividend's width
+		bv_widening_scope widen;
+		CHECK(parse_bf_or_fail("x:bv[8] / {0}:bv[8]") == parse_bf_or_fail("1:bv[8]"));
+		tref src = parse_bf_or_fail("(x:bv[8] + y:bv[8]) / {0}:bv[8]"); // 9 bits
+		CHECK(tau::get(src).find_top(is<node_t, tau::bf_div>) != nullptr);
+	}
+}
+
+TEST_SUITE("bv widening: folds that depend on the width") {
+
+	// A complement and the top element are those of the width the atom is
+	// computed at, unknown until the pass; with widening off they fold.
+
+	TEST_CASE("x | x' and x ^ x' wait for the pass when bv_widening is on") {
+		bv_widening_scope widen;
+		tref o = parse_bf_or_fail("x:bv[8] | x:bv[8]'");
+		CHECK(tau::get(o).find_top(is<node_t, tau::bf_or>) != nullptr);
+		tref x = parse_bf_or_fail("x:bv[8] ^ x:bv[8]'");
+		CHECK(tau::get(x).find_top(is<node_t, tau::bf_xor>) != nullptr);
+	}
+
+	TEST_CASE("x | x' and x ^ x' fold in the pass and with widening off") {
+		CHECK(parse_bf_or_fail("x:bv[8] | x:bv[8]'") == parse_bf_or_fail("1:bv[8]"));
+		bv_widening_scope widen;
+		bv_widening_pass_scope pass;
+		CHECK(parse_bf_or_fail("x:bv[8] | x:bv[8]'") == parse_bf_or_fail("1:bv[8]"));
+		CHECK(parse_bf_or_fail("x:bv[8] ^ x:bv[8]'") == parse_bf_or_fail("1:bv[8]"));
+	}
+
+	TEST_CASE("a complement of a constant waits for the pass") {
+		bv_widening_scope widen;
+		tref src = parse_bf_or_fail("{3}:bv[8]'");
+		CHECK(tau::get(src).find_top(is<node_t, tau::bf_neg>) != nullptr);
+		bv_widening_pass_scope pass;
+		CHECK(parse_bf_or_fail("{3}:bv[8]'") == parse_bf_or_fail("{252}:bv[8]"));
+	}
+
+	TEST_CASE("1 | X and X & 1 fold only when X fits its type") {
+		bv_widening_scope widen;
+		CHECK(parse_bf_or_fail("1:bv[8] | x:bv[8]") == parse_bf_or_fail("1:bv[8]"));
+		CHECK(parse_bf_or_fail("x:bv[8] & 1:bv[8]") == parse_bf_or_fail("x:bv[8]"));
+		tref o = parse_bf_or_fail("1:bv[8] | (x:bv[8] + y:bv[8])");
+		CHECK(tau::get(o).find_top(is<node_t, tau::bf_or>) != nullptr);
+		tref a = parse_bf_or_fail("(x:bv[8] + y:bv[8]) & 1:bv[8]");
+		CHECK(tau::get(a).find_top(is<node_t, tau::bf_and>) != nullptr);
 	}
 }
 

@@ -103,6 +103,9 @@ tref term_add(tref symbol) {
 	using tau = tree<node>;
 	using namespace bv_hooks_detail;
 	auto add_consts = [&](const bv& c1, const bv& c2, size_t type_id) -> tref {
+		// A sum takes one bit more than its operands under widening, which
+		// the folded constant would not take (bv_widening_holds_folds).
+		if (bv_widening_holds_folds()) return symbol;
 		bv res = normalize_bv(make_bitvector_add(c1, c2));
 		// Unsigned add overflow iff the wrapped result is less than either
 		// operand (here c1). Under bv_widening, leave the node symbolic so
@@ -113,9 +116,11 @@ tref term_add(tref symbol) {
 		}
 		return build_bv_constant<node>(res, type_id);
 	};
-	// 0 + X and X + 0
-	if (lhs_value<node>(symbol).is(tau::bf_f)) return rhs<node>(symbol);
-	if (rhs_value<node>(symbol).is(tau::bf_f)) return lhs<node>(symbol);
+	// 0 + X and X + 0, which take one bit more than X under widening
+	if (!bv_widening_holds_folds()) {
+		if (lhs_value<node>(symbol).is(tau::bf_f)) return rhs<node>(symbol);
+		if (rhs_value<node>(symbol).is(tau::bf_f)) return lhs<node>(symbol);
+	}
 	return fold_bv_operands<node>(symbol, add_consts);
 }
 
@@ -142,8 +147,9 @@ tref term_sub(tref symbol) {
 		DBG(assert(is_bv_type_family<node>(c2.get_ba_type()));)
 		return tau::_0(c2.get_ba_type());
 	}
-	// {const}' - X  (bitwise complement of constant minus something)
-	if (c1.is(tau::bf_neg)) {
+	// {const}' - X  (bitwise complement of constant minus something); under
+	// widening the complement is of a width not known yet
+	if (c1.is(tau::bf_neg) && !bv_widening_holds_folds()) {
 		// c1 is bf_neg, so left operand is bf(bf_neg(bf(const)))
 		// c1[0] is bf(const), c1[0][0] is the inner constant
 		const tau& inner = c1[0][0];
@@ -165,8 +171,9 @@ tref term_sub(tref symbol) {
 				return build_bv_constant<node>(neg_c1, type_id);
 		}
 	}
-	// X - X
-	if (c1 == c2) return tau::_0(c2.get_ba_type());
+	// X - X, unless X needs more bits than its type under widening
+	if (c1 == c2 && !bv_widening_exceeds_type<node>(lhs<node>(symbol)))
+		return tau::_0(c2.get_ba_type());
 	// X - 0
 	if (c2.is(tau::bf_f)) return lhs<node>(symbol);
 	return fold_bv_operands<node>(symbol, sub_consts);
@@ -178,6 +185,9 @@ tref term_mul(tref symbol) {
 	using tau = tree<node>;
 	using namespace bv_hooks_detail;
 	auto mul_consts = [&](const bv& c1, const bv& c2, size_t type_id) -> tref {
+		// A product takes the bits of both operands under widening, which
+		// the folded constant would not take (bv_widening_holds_folds).
+		if (bv_widening_holds_folds()) return symbol;
 		bv res = normalize_bv(make_bitvector_mul(c1, c2));
 		// Wrapped iff the product does not round-trip through division by
 		// c2 (c2 == 0 never overflows: the product is trivially 0). Under
@@ -200,6 +210,8 @@ tref term_mul(tref symbol) {
 	};
 	const tau& c1 = lhs_value<node>(symbol);
 	const tau& c2 = rhs_value<node>(symbol);
+	// The folds below drop the bits the product takes under widening.
+	if (bv_widening_holds_folds()) return symbol;
 	// 0 * X and X * 0
 	if (c1.is(tau::bf_f)) return tau::_0(c2.get_ba_type());
 	if (c2.is(tau::bf_f)) return tau::_0(c1.get_ba_type());
@@ -227,8 +239,10 @@ tref term_div(tref symbol) {
 	const tau& c2 = rhs_value<node>(symbol);
 	// 1 / 0 is top
 	if (c1.is(tau::bf_t) && c2.is(tau::bf_f)) return tau::_1(c2.get_ba_type());
-	// X / 0 is top, 0 / 0 too (cvc5: bvudiv(0,0) = all_ones)
-	if (c2.is(tau::bf_f)) return tau::_1(c1.get_ba_type());
+	// X / 0 is top, 0 / 0 too (cvc5: bvudiv(0,0) = all_ones); under widening
+	// the largest value of the width of X, the top only when X fits its type
+	if (c2.is(tau::bf_f) && !bv_widening_exceeds_type<node>(lhs<node>(symbol)))
+		return tau::_1(c1.get_ba_type());
 	// 0 / 1 is 0 (the divisor is all ones, never zero)
 	if (c1.is(tau::bf_f) && c2.is(tau::bf_t)) return tau::_0(c2.get_ba_type());
 	// 0 / X for a symbolic X is 0 only when X != 0 and all ones when X = 0
@@ -283,6 +297,9 @@ tref term_shl(tref symbol) {
 	using tau = tree<node>;
 	using namespace bv_hooks_detail;
 	auto shl_consts = [&](const bv& c1, const bv& c2, size_t type_id) -> tref {
+		// A shift takes the bits of its amount under widening, which the
+		// folded constant would not take (bv_widening_holds_folds).
+		if (bv_widening_holds_folds()) return symbol;
 		bv res = normalize_bv(make_bitvector_shl(c1, c2));
 		// Wrapped iff the shift does not round-trip through the same shift
 		// right. Under bv_widening, leave the node symbolic for the later
@@ -296,8 +313,10 @@ tref term_shl(tref symbol) {
 	};
 	// X << 0
 	if (rhs_value<node>(symbol).is(tau::bf_f)) return lhs<node>(symbol);
-	// 0 << X is 0, and cannot overflow
-	if (lhs_value<node>(symbol).is(tau::bf_f))
+	// 0 << X is 0, and cannot overflow; under widening it keeps the bits a
+	// literal amount gives it
+	if (lhs_value<node>(symbol).is(tau::bf_f)
+		&& !bv_widening_exceeds_type<node>(symbol))
 		return tau::_0(rhs_value<node>(symbol).get_ba_type());
 	return fold_bv_operands<node>(symbol, shl_consts);
 }
@@ -535,12 +554,17 @@ tref term_min(tref symbol) {
 	const tau& c2 = rhs_value<node>(symbol);
 	auto first = [&symbol]() { return lhs<node>(symbol); };
 	auto second = [&symbol]() { return rhs<node>(symbol); };
-	// min(0, X) and min(X, 0) are 0
-	if (c1.is(tau::bf_f)) return first();
-	if (c2.is(tau::bf_f)) return second();
-	// min(1, X) is X and min(X, 1) is X
-	if (c1.is(tau::bf_t)) return second();
-	if (c2.is(tau::bf_t)) return first();
+	// min(0, X) and min(X, 0) are 0; min(1, X) and min(X, 1) are X. Under
+	// widening the typed 1 bounds X, and X can be dropped, only when X fits
+	// its type.
+	if (c1.is(tau::bf_f) || c1.is(tau::bf_t)) {
+		if (bv_widening_exceeds_type<node>(second())) return symbol;
+		return c1.is(tau::bf_f) ? first() : second();
+	}
+	if (c2.is(tau::bf_f) || c2.is(tau::bf_t)) {
+		if (bv_widening_exceeds_type<node>(first())) return symbol;
+		return c2.is(tau::bf_f) ? second() : first();
+	}
 	// min(X, X) is X
 	if (c1 == c2) return first();
 	// min({ ... }, { ... })
@@ -567,9 +591,12 @@ tref term_max(tref symbol) {
 	const tau& c2 = rhs_value<node>(symbol);
 	auto first = [&symbol]() { return lhs<node>(symbol); };
 	auto second = [&symbol]() { return rhs<node>(symbol); };
-	// max(1, X) and max(X, 1) are 1
-	if (c1.is(tau::bf_t)) return first();
-	if (c2.is(tau::bf_t)) return second();
+	// max(1, X) and max(X, 1) are 1, unless X needs more bits than its type
+	// under widening
+	if (c1.is(tau::bf_t))
+		return bv_widening_exceeds_type<node>(second()) ? symbol : first();
+	if (c2.is(tau::bf_t))
+		return bv_widening_exceeds_type<node>(first()) ? symbol : second();
 	// max(0, X) is X and max(X, 0) is X
 	if (c1.is(tau::bf_f)) return second();
 	if (c2.is(tau::bf_f)) return first();

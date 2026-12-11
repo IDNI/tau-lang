@@ -3086,9 +3086,14 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 			}
 			for (tref g : sys) {
 				all = tau::build_wff_and(all, g);
+				// a side of a widened atom is of the width the atom
+				// runs at, and its complement no value of the type
 				for (tref side : { tau::get(g)[0].first(),
 					tau::get(g)[0].second() })
-					if (get_free_vars<node>(side).empty()) {
+					if (const size_t st = tau::get(side).get_ba_type();
+						get_free_vars<node>(side).empty()
+						&& (st == 0 || st == tid))
+					{
 						TAU_TRY(tref neg_side, normalize_ba<node>(
 							tau::build_bf_neg(side)));
 						candidates.push_back(neg_side);

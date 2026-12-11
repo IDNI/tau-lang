@@ -14,6 +14,7 @@ set(TAU_BA_TESTS
 	tests/test_bv_limit_polls.cpp
 	tests/test_bv_overflow_oracle.cpp
 	tests/test_bv_widening.cpp
+	tests/test_bv_widening_oracle.cpp
 	tests/test_integration-blasting_correctness_check1.cpp
 	tests/test_integration-blasting_correctness_check2.cpp
 	tests/test_integration-blasting_correctness_check3.cpp

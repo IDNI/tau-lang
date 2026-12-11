@@ -1556,7 +1556,10 @@ result<tref> api<node>::anti_prenex(tref fm) {
 		if (!fm) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
-		TAU_TRY(auto simplified, simplify(fm));
+		// Anti-prenexing substitutes and inverts arithmetic as it is
+		// written, so an atom must be widened first when widening is on.
+		TAU_TRY(auto widened, pack_widen_arithmetic<node>(fm));
+		TAU_TRY(auto simplified, simplify(widened));
 		TAU_TRY(auto a, tau_lang::anti_prenex<node>(simplified));
 		r = a;
 		DBG(assert(r.is_well_formed());)
@@ -1577,10 +1580,17 @@ result<tref> api<node>::eliminate_quantifiers(tref fm) {
 			return r.with_assert_check_error(code::invalid_argument, "Invalid formula");
 		}
 		TAU_TRY(auto expanded, apply_all_defs(fm));
+		// The elimination substitutes and inverts arithmetic as it is
+		// written, so the atoms are widened first when widening is on, as
+		// the normalizer widens what it decides.
+		TAU_TRY(expanded, pack_widen_arithmetic<node>(expanded));
 		TAU_TRY(auto applied, simplify(expanded));
 		applied = eliminate_functional_quantifiers<node>(applied);
 		TAU_TRY(auto prenexed, tau_lang::anti_prenex<node>(applied));
 		TAU_TRY(auto e, resolve_quantifiers<node>(prenexed));
+		// The substitutions of the elimination build atoms whose folds
+		// wait for the widening pass; the pass gives them their folds.
+		TAU_TRY(e, pack_widen_arithmetic<node>(e));
 		r = e;
 		DBG(assert(r.is_well_formed());)
 		return r;

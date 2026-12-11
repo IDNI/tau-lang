@@ -22,16 +22,18 @@
  *  - `bf_mul`: `l + r` (the product of an l-bit and an r-bit value fits in
  *    `l + r` bits).
  *  - `bf_div`, `bf_mod`: `l` (the left/dividend operand's width; the result
- *    magnitude is bounded by the dividend).
+ *    magnitude is bounded by the dividend, and `widen_term` clamps a
+ *    quotient by 0 to `2^l - 1`).
  *  - `bf_min`, `bf_max`, `bf_and`, `bf_or`, `bf_xor`, `bf_nand`, `bf_nor`,
  *    `bf_xnor`: `max(l, r)` (bitwise/selection ops never grow beyond the
  *    wider operand).
  *  - `bf_neg`: `l` (bitwise complement does not change the width).
  *  - `bf_shr`: `l` (a right shift never grows the needed width).
  *  - `bf_shl`: `l + k` where `k` is the shift amount when it is a literal
- *    bitvector constant, else `0` (a variable shift amount executes at
- *    width `l` and may wrap -- the elaboration pass cannot know `k` ahead
- *    of time).
+ *    bitvector constant or a closed constant expression, else `0` (a
+ *    variable shift amount executes at the atom's width and may wrap --
+ *    the elaboration pass cannot know `k` ahead of time). An amount past
+ *    `size_t` saturates the width at `SIZE_MAX`, past every cap.
  *  - anything else (e.g. `bf_ref`, `capture`): opaque -- returns `0`.
  *
  * Any `0` returned by a child call propagates: an operator with an opaque
@@ -65,6 +67,69 @@ inline bool bv_widening = false;
 inline constexpr size_t bv_max_width_default = 1024;
 /// @copydoc bv_max_width_default
 inline size_t bv_max_width = bv_max_width_default;
+
+/// The widest bitvector type, `bv[65535]`.
+inline constexpr size_t bv_type_max_width = 0xffff;
+
+/// The width the pass may compute at: `bv_max_width`, and never more than
+/// a type can carry.
+inline size_t bv_width_cap() {
+	return bv_max_width < bv_type_max_width ? bv_max_width
+		: bv_type_max_width;
+}
+
+/// How many widening passes (`widen_bv_arithmetic`) are rebuilding atoms.
+/// NOT thread-safe, as `bv_widening`.
+inline size_t bv_widening_pass_depth = 0;
+
+/// @brief Marks the scope of one widening pass, in which the folds held by
+/// `bv_widening_holds_folds` fire again.
+struct bv_widening_pass_scope {
+	/// Enter the pass.
+	bv_widening_pass_scope() { ++bv_widening_pass_depth; }
+	/// Leave the pass.
+	~bv_widening_pass_scope() { --bv_widening_pass_depth; }
+	bv_widening_pass_scope(const bv_widening_pass_scope&) = delete;
+	bv_widening_pass_scope& operator=(const bv_widening_pass_scope&) = delete;
+};
+
+/**
+ * @brief Whether a construction-time fold that changes the width or a value
+ * the widening pass reads must wait: widening is on and no pass is running.
+ *
+ * The pass computes an atom at the width `W` its arithmetic needs, and a
+ * complement, the top element, a subtraction below 0 and a quotient by 0
+ * take their value from the width they run at. A fold made before the pass,
+ * at the declared width, would give them another one: `X | X'` folded to
+ * the typed `1` is the top of the declared width, not of `W`, and `x + 0`
+ * folded to `x` takes the bit the sum needs away from `W`. Such a fold
+ * leaves the term as written; the pass rebuilds the atom at `W`, where the
+ * fold is exact.
+ *
+ * @return `true` iff `bv_widening` is on and no pass is rebuilding.
+ */
+inline bool bv_widening_holds_folds() {
+	return bv_widening && bv_widening_pass_depth == 0;
+}
+
+/**
+ * @brief Whether a term needs more bits than its type while folds wait
+ * (`bv_widening_holds_folds`).
+ *
+ * A fold that reads the top element of a type as an upper bound of the
+ * term (`1 | X := 1`, `X > 1 := F`) or that drops the term
+ * (`X - X := 0`) is exact under widening only when the term fits its type.
+ * A term the pass cannot see through (a call, a capture) may fit or not
+ * once it is expanded, so it counts as not fitting.
+ *
+ * @tparam node Tree node type.
+ * @param bf A `bf` node.
+ * @return `true` iff folds wait, @p bf is of a bitvector type, and its
+ * arithmetic needs more bits than that type has (`needed_width`, the widest
+ * of its nodes), or the pass cannot see through it.
+ */
+template <NodeType node>
+bool bv_widening_exceeds_type(tref bf);
 
 /**
  * @brief Compute the exact-result bitwidth needed to evaluate a `bf` subtree
@@ -187,8 +252,11 @@ tref widen_term(tref bf_node, size_t base_w, size_t W);
  *   node itself, *not* the enclosing `wff` wrapper that `build_bf_eq`
  *   (etc.) puts around it. Its two (three for `bf_interval`) children are
  *   `bf`-nonterminal sides.
- * @return `atom` unchanged (same tref) when: its own BA type is not
- *   bv-family (nothing to elaborate); every side is ALREADY uniformly
+ * @return `atom` unchanged when its own BA type is not bv-family (nothing
+ *   to elaborate), or carries the exact mark of `overflow off`; and
+ *   `atom` built again with the folds held while it was built
+ *   (bv_widening_holds_folds), the same tref when it had none, when:
+ *   every side is ALREADY uniformly
  *   expressed at the atom's own current width and at least one leaf is
  *   pinned there by a `(bv[W])` cast over a strictly narrower operand,
  *   and `W` holds every value of every side exactly
@@ -209,9 +277,9 @@ tref widen_term(tref bf_node, size_t base_w, size_t W);
  *   type back down to `base_w` -- the saturation guard above never matches
  *   that shape, because its untouched bare side is never "saturated").
  *   Returns no value, carrying a `code::out_of_range` error (the `{label::limit,
- *   ...}`/`{label::width, ...}` attrs give the cap and the required width),
- *   when the computed `W` exceeds `bv_max_width` (the cap itself is
- *   inclusive, `W == bv_max_width` is allowed).
+ *   ...}`/`{label::width, ...}` attrs give the cap and the required width,
+ *   which a width past `size_t` leaves out), when the computed `W` exceeds
+ *   the cap `bv_width_cap()` (the cap itself is inclusive).
  *
  * @par Example
  * @code{.cpp}

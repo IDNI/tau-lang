@@ -304,11 +304,11 @@ add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
 	"n x:bv[8] << {3}:bv[8] <= z"
 	"%1: \\(bv\\[11\\]\\) z:bv\\[8\\] !< \\(bv\\[11\\]\\) x:bv\\[8\\]<<\\{ 3 \\}:bv\\[11\\]\n"
 	FLAGS --bv-widening REQUIRES bv)
-# a written amount past size_t is a literal too: it shifts every bit out at
-# any width the pass can choose, and the side gets no cast
-add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_is_not_pinned
+# a written amount past size_t is a literal too, whose exact shift needs a
+# width past every cap: the cap error, and no normal form
+add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_is_the_cap_error
 	"n x:bv[65] << {18446744073709551616}:bv[65] <= z"
-	"%1: z !< x<<\\{ 18446744073709551616 \\}:bv\\[65\\]\n"
+	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+:"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
 	"n x:bv[8] - y <= z" "%1: z !< x-y\n"
