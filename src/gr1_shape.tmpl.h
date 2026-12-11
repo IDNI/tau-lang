@@ -357,12 +357,12 @@ result<std::optional<gr1_shape<node>>> recognize_gr1(tref fm) {
 		// gives with the monitor unset (held: set), when that step counts.
 		tref first = build_out_var_at_n<node>(n, from - 1, mtype);
 		tref v = m.kind == monitor_plan::held ? tau::_T() : tau::_F();
-		if (from - 1 >= m.start) {
+		if (from > m.start) {
 			TAU_TRY(v, fm_at_time_point<node>(first_value,
 				io_vars_in<node>(first_value), from - 1));
 		}
 		for (tref l : m.fixed) {
-			if (get_max_initial<node>(io_vars_in<node>(l)) > from - 1)
+			if (get_max_initial<node>(io_vars_in<node>(l)) >= from)
 				late_literal = true;
 			v = tau::build_wff_and(v, l);
 		}
