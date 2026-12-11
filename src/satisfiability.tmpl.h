@@ -1591,9 +1591,34 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
 						max_st_lookback + aw_lookback);
 		tref eNt_prev = build_prev_flag_on_lookback<node>(out, "t",
 						max_st_lookback + aw_lookback);
+		// The flag drops at the step psi below is asked at, never before
+		// it: the drop is an output of its step, chosen before the inputs
+		// of later steps, so a drop k-1 steps before the current step of
+		// a psi of lookback k >= 2 would have to predict the inputs psi
+		// reads there (`sometimes i1[t] <= i1[t-2]` was refuted so). The
+		// flag is then held up before its first possible drop.
+		const int_t lookback = max_st_lookback + aw_lookback;
+		int_t pinned = 1;
+		if (st_lookback >= 2) {
+			const int_t at = lookback - st_lookback;
+			eNt = at == 0 ? build_out_var_at_t<node>(out, flag_type, "t")
+				: build_out_var_at_t_minus<node>(out,
+					static_cast<size_t>(at), flag_type, "t");
+			eNt_prev = build_out_var_at_t_minus<node>(out,
+				static_cast<size_t>(at + 1), flag_type, "t");
+			pinned = st_lookback;
+		}
 
-		tref eN0_is_not_zero = tau::build_bf_neq_0(
-			build_out_var_at_n<node>(out, start_time, flag_type));
+		// The flag is up at step start_time + pinned - 1, the step the
+		// first instance of the always part (at start_time +
+		// max(lookback, 1), to_unbounded_continuation) reads as eNt_prev.
+		// No instance reads an earlier step of the flag, and from this one
+		// on the rules below govern it, so this one atom holds the flag up
+		// before its first possible drop. An atom for each earlier step
+		// would add nothing but a cost: every step of the run and every
+		// iterate of the fixpoint search would carry them all.
+		tref eN0_is_not_zero = tau::build_bf_neq_0(build_out_var_at_n<node>(
+			out, start_time + pinned - 1, flag_type));
 		tref eNt_is_zero          = tau::build_bf_eq_0(eNt);
 		// tref eNt_is_not_zero      = tau::build_bf_neq_0(eNt);
 		tref eNt_prev_is_zero     = tau::build_bf_eq_0(eNt_prev);
@@ -1816,9 +1841,27 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		if (is_io_initial<node>(v) && get_var_name<node>(v)[0] != '_')
 			last_fixed_step = std::max(last_fixed_step,
 				get_io_time_point<node>(v) + time_point);
-	// Shift flags in order to match lookback of always part
-	st_flags = shift_io_vars_in_fm<node>(
-					st_flags, st_io_vars, time_point - 1);
+	// Shift flags in order to match lookback of always part: each flag
+	// is asked at the newest step the always part reads it, the step
+	// whose instance decides its drop (transform_to_eventual_variables),
+	// that is time_point - 1 steps back unless its sometimes clause looks
+	// back two steps or more.
+	for (tref v : st_io_vars) {
+		if (is_io_initial<node>(v)) continue;
+		const std::string name = get_var_name<node>(v);
+		int_t newest = time_point - 1;
+		bool found = false;
+		for (tref w : io_vars)
+			if (!is_io_initial<node>(w)
+				&& get_var_name<node>(w) == name)
+			{
+				const int_t back = get_io_var_shift<node>(w);
+				newest = found ? std::min(newest, back) : back;
+				found = true;
+			}
+		st_flags = shift_io_vars_in_fm<node>(st_flags, trefs{ v },
+			newest - get_io_var_shift<node>(v));
+	}
 	st_io_vars = tau::get(st_flags).select_top(is_child<node, tau::io_var>);
 	LOG_DEBUG << "Sometimes flags to force down, aligned with the always "
 		"lookback " << time_point << ": " << LOG_FM(st_flags);
