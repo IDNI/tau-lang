@@ -1627,12 +1627,20 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		const bool relative = ref.size() == 1 || ref[1] == '-';
 		const std::string digits = ref.substr(relative
 			? std::min<size_t>(2, ref.size()) : 1);
-		size_t k = 0;
-		// c is a digit (history_id => digits), so c - '0' is 0 to 9
-		for (char c : digits)
-			k = k > (std::numeric_limits<size_t>::max() - 9) / 10
-				? std::numeric_limits<size_t>::max()
-				: k * 10 + static_cast<size_t>(c - '0');
+		// c is a digit (history_id => digits), so c - '0' is 0 to 9;
+		// above max_history_position the position is refused as tree::get
+		// refuses it, whatever the history holds
+		uint64_t k64 = 0;
+		for (char c : digits) {
+			k64 = k64 * 10 + static_cast<uint64_t>(c - '0');
+			if (k64 > max_history_position) {
+				print_error(code::out_of_range,
+					history_position_out_of_range(),
+					{{label::value, digits}});
+				return std::nullopt;
+			}
+		}
+		const size_t k = static_cast<size_t>(k64);
 		const size_t size = H.size();
 		if ((relative && k >= size) || (!relative && (k == 0 || k > size))) {
 			out_history_missing(ref);

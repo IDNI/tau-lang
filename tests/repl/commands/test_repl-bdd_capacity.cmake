@@ -20,7 +20,7 @@ add_repl_test(bdd_capacity-overflow_is_no_verdict
 set(_bdd_session "${CMAKE_CURRENT_BINARY_DIR}/bdd_capacity_session.tau")
 file(WRITE "${_bdd_session}" "${TAU_BDD_FULL_SAT}\n${TAU_BDD_FULL_SAT}\nsat {x0}:sbf != 0\nsat x = 0 && x != 0\nquit\n")
 add_raw_repl_test(bdd_capacity-session_continues
-	"${TAU_RUN} -S error < ${_bdd_session} 2>&1"
+	"${TAU_RUN} -S error < \"${_bdd_session}\" 2>&1"
 	"bdd node table exhausted.*bdd node table exhausted.*%1[^:]*: T.*%2[^:]*: F"
 	FAIL_REGEX "%1[^:]*: F")
 
