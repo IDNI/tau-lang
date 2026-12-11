@@ -49,6 +49,7 @@ struct messages {
 		= "an input and an output stream name the same file";
 	static constexpr sv auto_continue_is_false = "Auto continue is false";
 	static constexpr sv no_solution_found = "No solution found";
+	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv generated_constant_too_large = "A value the "
 		"solver built passed the constant size budget (option "
 		"max-constant-size, 0 = unlimited), so no solution was found "
@@ -340,10 +341,39 @@ template <typename R>
 void append_rejected_candidate(R& r, std::string_view why,
 	std::string_view candidate, report&& cand, bool demote = true)
 {
-	auto sc = r.open("rejected candidate");
+	auto sc = r.open(messages::rejected_candidate);
 	r.info(why, {{label::value, truncate_for_message(candidate)}});
 	if (demote) cand.demote_errors_to_warnings();
 	r.append(std::move(cand));
+}
+
+/// @brief Keeps the messages of the rejected candidates in @p rep out of
+/// every later print of it, and of a report it is appended to.
+///
+/// A search that reached its result keeps the report of each candidate it
+/// rejected on the way (append_rejected_candidate): the benchmarks still
+/// show its scope, why it lost and its time. The errors and warnings inside
+/// tell why a candidate lost, not what the result is, so no print shows
+/// them; @p each takes the text of each one instead, for the debug log.
+/// Only reprint shows them again.
+/// @param rep The report of a search that reached its result.
+/// @param each Called with the text of each message it hides, in order.
+template <typename F>
+void hide_rejected_candidates(const report& rep, F&& each) {
+	const auto& nodes = rep.nodes();
+	// nodes are in pre-order: a parent comes before its children
+	std::vector<bool> inside(nodes.size(), false);
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		inside[i] = (n.parent >= 0 && static_cast<size_t>(n.parent) < i
+				&& inside[static_cast<size_t>(n.parent)])
+			|| rep.str(n.key) == messages::rejected_candidate;
+		if (!inside[i] || n.printed
+			|| !(diag::is_error(n.tag) || diag::is_warning(n.tag)))
+				continue;
+		each(rep.format_message(i));
+		n.printed = true;
+	}
 }
 
 } // namespace idni::tau_lang

@@ -1,6 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-#include <limits>
+#include <algorithm>
 #include <ostream>
 #include <vector>
 
@@ -13,57 +13,54 @@ namespace idni::tau_lang {
 // qint_rational — exact endpoints
 // =============================================================================
 
-using exact_rational::int128;
-
 namespace {
 
-// The exact rational num/den, or nullopt when den is 0 or the reduced value
-// does not fit a 64-bit numerator and denominator.
-std::optional<qint_rational> make_rational(int128 num, int128 den) {
-	auto f = exact_rational::reduce(num, den);
-	if (!f) return std::nullopt;
+// The exact rational num/den in lowest terms, or nullopt when den is 0.
+std::optional<qint_rational> make_rational(big_int num, big_int den) {
+	if (den.is_zero()) return std::nullopt;
+	if (den.sign() < 0) num = -num, den = -den;
+	// gcd is 0 only for 0/0, excluded above
+	if (big_int g = gcd(num, den); g > 1) num /= g, den /= g;
 	qint_rational r;
-	r.p = f->p, r.q = f->q;
+	r.p = std::move(num), r.q = std::move(den);
 	return r;
 }
 
+// The exact rational num/den in lowest terms; den is not 0.
+qint_rational exact(big_int num, big_int den) {
+	return *make_rational(std::move(num), std::move(den));
+}
+
 // a + b for finite a and an integer b, exactly.
-std::optional<qint_rational> add_int(const qint_rational& a, long long b) {
-	return make_rational((int128) a.p + (int128) b * a.q, a.q);
+qint_rational add_int(const qint_rational& a, long long b) {
+	return exact(a.p + big_int(b) * a.q, a.q);
 }
 
 // The midpoint of two finite rationals, exactly.
-std::optional<qint_rational> midpoint(const qint_rational& a,
-	const qint_rational& b)
-{
-	// The reduced denominators are at most 2^63, so the doubled product of
-	// two of them could overflow; reduce the sum over lcm(a.q, b.q) instead.
-	int128 g = exact_rational::gcd(a.q, b.q);
-	int128 l = (int128) a.q / g * b.q;
-	int128 num = (int128) a.p * (l / a.q) + (int128) b.p * (l / b.q);
-	if (num % 2 == 0) return make_rational(num / 2, l);
-	if (l > std::numeric_limits<int128>::max() / 2) return std::nullopt;
-	return make_rational(num, l * 2);
+qint_rational midpoint(const qint_rational& a, const qint_rational& b) {
+	return exact(a.p * b.q + b.p * a.q, 2 * a.q * b.q);
 }
 
 } // namespace
 
-std::optional<qint_rational> qint_rational::fraction(long long num,
-	long long den)
+std::optional<qint_rational> qint_rational::fraction(big_int num,
+	big_int den)
 {
-	return make_rational(num, den);
+	return make_rational(std::move(num), std::move(den));
 }
 
 std::strong_ordering qint_rational::operator<=>(
-	const qint_rational& o) const noexcept
+	const qint_rational& o) const
 {
 	if (is_inf() || o.is_inf()) {
 		// -inf < finite < +inf; an infinity's p is its sign
-		const int a = is_inf() ? (p > 0 ? 1 : -1) : 0;
-		const int b = o.is_inf() ? (o.p > 0 ? 1 : -1) : 0;
+		const int a = is_inf() ? p.sign() : 0;
+		const int b = o.is_inf() ? o.p.sign() : 0;
 		return a <=> b;
 	}
-	return (int128) p * o.q <=> (int128) o.p * q;
+	// q and o.q are positive
+	if (q == o.q) return p <=> o.p;
+	return p * o.q <=> o.p * q;
 }
 
 // =============================================================================
@@ -81,40 +78,32 @@ bool parse_endpoint(const std::string& s, qint_rational& out) {
 	if (t == "-inf" || t == "-infinity")
 		{ out = qint_rational::neg_inf(); return true; }
 
-	auto f = exact_rational::parse_number(t);
+	auto f = exact_rational::parse_big_number(t);
 	if (!f) return false;
-	out.p = f->p, out.q = f->q;
+	out = exact(std::move(f->first), std::move(f->second));
 	return true;
 }
 
 std::string endpoint_to_string(const qint_rational& v) {
-	if (v.is_inf()) return v.p > 0 ? "+inf" : "-inf";
-	if (v.q == 1) return std::to_string(v.p);
+	if (v.is_inf()) return v.p.sign() > 0 ? "+inf" : "-inf";
+	if (v.q == 1) return v.p.to_string();
+	const std::string fraction = v.p.to_string() + "/" + v.q.to_string();
 	// A denominator of the form 2^a 5^b terminates in decimal.
-	long long d = v.q;
-	int twos = 0, fives = 0;
-	while (d % 2 == 0) d /= 2, ++twos;
-	while (d % 5 == 0) d /= 5, ++fives;
-	if (d != 1) return std::to_string(v.p) + "/" + std::to_string(v.q);
+	big_int d = v.q;
+	size_t twos = 0, fives = 0;
+	while ((d % 2).is_zero()) d /= 2, ++twos;
+	while ((d % 5).is_zero()) d /= 5, ++fives;
+	if (d != 1) return fraction;
 	// p / (2^twos 5^fives) == p 2^(digits-twos) 5^(digits-fives) / 10^digits
-	const int digits = std::max(twos, fives);
-	int128 scaled = (int128) v.p;
-	const auto too_long = [&](int factor, int times) {
-		for (int i = 0; i < times; ++i) {
-			scaled *= factor;
-			if (exact_rational::abs(scaled)
-				> exact_rational::max_decimal_mantissa) return true;
-		}
-		return false;
-	};
-	// A decimal parse_decimal could not read back prints as the fraction.
-	if (too_long(2, digits - twos) || too_long(5, digits - fives))
-		return std::to_string(v.p) + "/" + std::to_string(v.q);
-	int128 mag = exact_rational::abs(scaled);
-	std::string s;
-	while (mag > 0) { s.insert(s.begin(), char('0' + (int) (mag % 10))); mag /= 10; }
-	return exact_rational::place_decimal_point(std::move(s), (size_t) digits,
-		scaled < 0);
+	const size_t digits = std::max(twos, fives);
+	const big_int scaled = v.p * big_int::pow(2, (unsigned) (digits - twos))
+		* big_int::pow(5, (unsigned) (digits - fives));
+	// A decimal of more digits than a 64-bit literal held prints as the
+	// shorter fraction, as it did then; both read back exactly.
+	const big_int mag = abs(scaled);
+	if (mag > big_int::pow(2, 123)) return fraction;
+	return exact_rational::place_decimal_point(mag.to_string(), digits,
+		scaled.sign() < 0);
 }
 
 } // namespace qint_detail
@@ -135,18 +124,18 @@ bool qint::is_full() const noexcept {
 	return it->first.is_neg_inf() && it->second.is_pos_inf();
 }
 
-bool qint::operator==(const qint& o) const noexcept {
+bool qint::operator==(const qint& o) const {
 	return intervals == o.intervals;
 }
-bool qint::operator!=(const qint& o) const noexcept { return !(*this == o); }
+bool qint::operator!=(const qint& o) const { return !(*this == o); }
 bool qint::operator==(bool b)        const noexcept { return b ? is_full() : is_empty(); }
 bool qint::operator!=(bool b)        const noexcept { return !(*this == b); }
 
-bool qint::operator<(const qint& o) const noexcept {
+bool qint::operator<(const qint& o) const {
 	return intervals < o.intervals;
 }
 
-std::strong_ordering qint::operator<=>(const qint& o) const noexcept {
+std::strong_ordering qint::operator<=>(const qint& o) const {
 	if (*this == o) return std::strong_ordering::equal;
 	return *this < o ? std::strong_ordering::less : std::strong_ordering::greater;
 }
@@ -235,25 +224,13 @@ qint qint_splitter(const qint& x, splitter_type /*st*/) {
 	if (x.is_empty()) return qint::bottom();
 	const auto& [lo, hi] = *x.intervals.begin();
 	if (lo.is_inf() && hi.is_inf()) return qint{{ {lo, qint_rational(0)} }};
-	// A cut that does not fit leaves no smaller piece to return: the element
-	// comes back unchanged, as the contract above allows.
-	if (lo.is_inf()) {
-		auto cut = add_int(hi, -1);
-		if (!cut) return qint{{ {lo, hi} }};
-		return qint{{ {lo, *cut} }};
-	}
-	if (hi.is_inf()) {
-		auto cut = add_int(lo, 1);
-		if (!cut) return qint{{ {lo, hi} }};
-		return qint{{ {lo, *cut} }};
-	}
-	auto mid = midpoint(lo, hi);
-	if (!mid) return qint{{ {lo, hi} }};
-	return qint{{ {lo, *mid} }};
+	if (lo.is_inf()) return qint{{ {lo, add_int(hi, -1)} }};
+	if (hi.is_inf()) return qint{{ {lo, add_int(lo, 1)} }};
+	return qint{{ {lo, midpoint(lo, hi)} }};
 }
 
 qint qint_splitter_one() {
-	return qint{{ {qint_rational(0), *make_rational(1, 2)} }};
+	return qint{{ {qint_rational(0), exact(1, 2)} }};
 }
 
 // =============================================================================
@@ -336,9 +313,16 @@ result<qint> qint_eval_parse_tree(
 }
 
 std::uint64_t qint_hash(const qint& d) noexcept {
+	// a part that fits a long long hashes as the 64-bit endpoints did, so
+	// the orders that follow hashes stay as they were
+	auto part = [](const big_int& v) -> std::uint64_t {
+		return v.fits_long_long() ? (std::uint64_t) v.to_long_long()
+			: v.hash();
+	};
 	std::uint64_t seed = d.intervals.size();
 	for (auto& [lo, hi] : d.intervals)
-		idni::hash_combine(seed, lo.p, lo.q, hi.p, hi.q);
+		idni::hash_combine(seed, part(lo.p), part(lo.q), part(hi.p),
+			part(hi.q));
 	return seed;
 }
 
