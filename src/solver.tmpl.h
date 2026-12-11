@@ -1307,11 +1307,12 @@ result<std::optional<tref>> atomless_choose_value(
 		if (!split_done) {
 			LOG_DEBUG << "No splitter separates the representatives of "
 				<< LOG_FM(b);
-			// The law gives a further part, which this element may have no
-			// representation for, so a value exists although none was built.
-			return r.with_error(code::solver_error, "UNKNOWN: no splitter "
-				"separates the values of a variable, as the part needed "
-				"cannot be represented", {{label::value,
+			// An atomless type has a nonempty proper part of every nonzero
+			// element, and its splitter must return one: a value exists, so
+			// failing to build it is a defect of the type, not an answer.
+			return r.with_error(code::internal_error, "internal error: the "
+				"splitter of an atomless type returned no proper part of "
+				"a nonzero element", {{label::value,
 					truncate_for_message(TAU_TO_STR(b))}});
 		}
 	}
