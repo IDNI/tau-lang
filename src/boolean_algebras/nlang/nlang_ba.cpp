@@ -25,10 +25,12 @@ static result<std::string> answer_text(std::string text) {
 
 // The UNKNOWN error of an oracle question that got no answer, saying why.
 template <typename T>
-static result<T> no_answer(const std::string& why) {
+static result<T> no_answer(const std::string& why,
+	std::initializer_list<idni::diagnostics::attr_in> extra = {})
+{
 	result<T> r;
 	return r.with_error(code::solver_error,
-		"UNKNOWN: the nlang oracle gave no answer (" + why + ")");
+		"UNKNOWN: the nlang oracle gave no answer (" + why + ")", extra);
 }
 
 static const char* const no_key_reason = "no API key: set nlang-api-key, "
@@ -239,10 +241,18 @@ result<std::string> llm_query(const std::string& prompt) {
 	curl_slist_free_all(headers);
 	curl_easy_cleanup(curl);
 
-	if (res != CURLE_OK)
-		return no_answer<std::string>(std::string("the request failed: ")
+	if (res != CURLE_OK) {
+		const std::string why = std::string("the request failed: ")
 			+ curl_easy_strerror(res) + "; the time limit is "
-			"nlang-http-timeout");
+			"nlang-http-timeout";
+		// a request stopped by nlang-http-timeout met a time limit the
+		// user set, which the error carries as a bounded call's does
+		// (curl's own connect timeout is none)
+		if (res == CURLE_OPERATION_TIMEDOUT && nlang_http_timeout_sec > 0)
+			return no_answer<std::string>(why,
+				{{label::timeout, nlang_http_timeout_sec}});
+		return no_answer<std::string>(why);
+	}
 	if (status < 200 || status >= 300)
 		return no_answer<std::string>("the endpoint answered HTTP "
 			+ std::to_string(status) + "; an endpoint that needs a model "
