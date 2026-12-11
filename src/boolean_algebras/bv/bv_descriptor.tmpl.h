@@ -306,12 +306,25 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	static bool widening_state() { return bv_widening; }
 
 	/**
+	 * @brief Whether a fold whose value depends on the width (a complement,
+	 * the top element) waits for the widening pass
+	 * (`bv_widening_holds_folds`).
+	 */
+	static bool widening_holds_folds() { return bv_widening_holds_folds(); }
+
+	/**
+	 * @brief Whether the term @p t needs more bits than its type while folds
+	 * wait for the widening pass (`bv_widening_exceeds_type`).
+	 */
+	static bool widening_exceeds_type(tref t) {
+		return bv_widening_exceeds_type<node_t>(t);
+	}
+
+	/**
 	 * @brief The largest width `overflow off` may give a bitvector term:
 	 * the option bv-max-width, and never more than a type can carry.
 	 */
-	static size_t max_width() {
-		return std::min<size_t>(bv_max_width, 0xffff);
-	}
+	static size_t max_width() { return bv_width_cap(); }
 
 	/**
 	 * @brief Set bv's OWN preprocessing switch (`bv_blasting`), not the

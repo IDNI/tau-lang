@@ -1,7 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 // Elimination of definitional existentials (boolean_algebras/bv/heuristics/
-// bv_definitional_elimination.h, opt-in via bv_definitional_elimination).
+// bv_definitional_elimination.h, on by default; the option
+// bv-definitional-elimination turns it off).
 // Every step is an identity on the formula, so normalization with the switch
 // on must agree with the pipeline without it -- where a total definition is
 // found and substituted, where the definition is unread and the quantifier

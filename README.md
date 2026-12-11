@@ -2770,8 +2770,8 @@ comparison, an interval), the mode computes, bottom-up, the minimum width
 | `a + b`                                  | `max(width(a), width(b)) + 1`                               |
 | `a - b`                                  | `max(width(a), width(b))`                                   |
 | `a * b`                                  | `width(a) + width(b)`                                       |
-| `a / b`, `a % b`                         | `width(a)` (a quotient or remainder never exceeds the dividend) |
-| `a << k` (`k` a constant)                | `width(a) + k`                                              |
+| `a / b`, `a % b`                         | `width(a)` (a quotient or remainder never exceeds the dividend; a quotient by 0 is `2^width(a) - 1`, the largest value of that width) |
+| `a << k` (`k` a constant, or an expression of constants such as `{1} + {2}`) | `width(a) + k`                  |
 | `a >> k`, `a >> v` (either kind of shift right) | `width(a)`                                          |
 | `a << v` (`v` a variable)                | `width(a)` — see caveat below                              |
 | `min(a, b)`, `max(a, b)`                 | `max(width(a), width(b))`                                   |
@@ -2779,7 +2779,10 @@ comparison, an interval), the mode computes, bottom-up, the minimum width
 
 `W` is the largest of these over the whole atom. Every leaf is upcast once
 to `bv[W]` by zero-extension and every operator is retyped `bv[W]`; there is
-no interior truncation anywhere. The only place a result is ever cut back
+no interior truncation anywhere. A quotient by 0 is clamped to the largest
+value of its dividend's width rather than taking all ones of `W`, so
+`x:bv[3] / y` is 7 for `y = 0` in every atom, as `x / {0}:bv[3]` is, and the
+`+` in `(x / y) + {1}` never wraps. The only place a result is ever cut back
 down is an equality with exactly one bare variable/stream side (an
 "assignment"): there, the *other* side is computed at `W` and then cast
 down, truncating, to the variable's own declared width — so
@@ -2868,15 +2871,27 @@ arithmetic, and the next normalizing command that receives them widens them.
 
 **Normalization.** `n` is the command that shows what the pass did: each
 leaf appears under its zero-extending cast, every operator is retyped, and
-an assignment keeps its truncating outer cast. Two details of the printed
+an assignment keeps its truncating outer cast. Three details of the printed
 form are worth knowing:
 
-* A constant product that would wrap is not folded while the mode is on, so
-  `n { 16 }:bv[8] * { 16 }:bv[8]` prints the product itself instead of `0`.
-  Inside an atom the same product is computed exactly: `n { 16 }:bv[8] *
-  { 16 }:bv[8] <= { 200 }:bv[8]` is `F` with the mode on and `T` without it,
-  while `n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]` is `x = 0` in both modes,
+* A constant sum, product or shift left is not folded while the mode is
+  on, so `n { 16 }:bv[8] * { 16 }:bv[8]` prints the product itself instead
+  of `0`, and `n { 1 }:bv[8] + { 1 }:bv[8]` the sum. Inside an atom the
+  same product is computed exactly: `n { 16 }:bv[8] * { 16 }:bv[8] <=
+  { 200 }:bv[8]` is `F` with the mode on and `T` without it, while
+  `n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]` is `x = 0` in both modes,
   because an assignment truncates the exact 256 back to 8 bits.
+* More generally, a simplification that would change the width an atom is
+  computed at, or a value that depends on that width, waits until the atom
+  is widened, and is then made at `W`: an atom is decided as written.
+  `x + 0` keeps the bit its `+` needs, `(x + y) | (x + y)'` is the top of
+  `W`, not of the declared type, and `x:bv[8] + y:bv[8] > {255}:bv[8]`
+  stays a comparison of the exact sum. So fixing a variable to a constant
+  changes no verdict: `({200}:bv[8] + {0}:bv[8]) - {201}:bv[8] = {255}:bv[8]`
+  and `x:bv[8] = {0}:bv[8] && ({200}:bv[8] + x) - {201}:bv[8] = {255}:bv[8]`
+  are both `F`, the subtraction wrapping at `W = 9` in both. A bare term,
+  which has no atom to widen, keeps such arithmetic as written:
+  `n x:bv[8] + 0` prints `x+0`.
 * Definitions are expanded first and widened afterwards, so a call whose
   body carries the arithmetic is widened like inline arithmetic: with
   `fn(a:bv[8]) := a * a.`, `n fn(x) <= { 200 }:bv[8]` prints
@@ -3034,7 +3049,11 @@ bv-widening: required width exceeds bv-max-width (limit=8 width=16)
 
 `sat`, `valid` and the other decisions print no verdict, and a `run` or an
 update of a specification that would exceed the cap is refused with the same
-error.
+error. The cap is never more than the widest bitvector type, `bv[65535]`,
+whatever the option says: past it the error says that the required width
+exceeds the widest bitvector type. A shift whose exact width does not fit
+in 64 bits, such as `x:bv[64] << {18446744073709551615}:bv[64]`, is past
+both, and its error gives no width.
 
 **Cost.** The mode is inert — identical performance — when off. When on,
 a ground or lightly-quantified spec runs about as fast as the default mode;

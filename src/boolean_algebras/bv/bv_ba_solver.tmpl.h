@@ -215,6 +215,17 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		const std::optional<bv>& b) -> std::optional<bv>
 	{
 		if (!a || !b) return std::nullopt;
+		// cvc5 throws on an operation over bitvectors of two widths, and
+		// the terms of one atom are of one type, so such a tree is an
+		// internal error, reported here
+		if (a->getSort().isBitVector() && b->getSort().isBitVector()
+			&& a->getSort().getBitVectorSize()
+				!= b->getSort().getBitVectorSize())
+		{
+			r.error(code::internal_error, "bv_eval_node: an operation "
+				"over bitvectors of different widths");
+			return std::nullopt;
+		}
 		const bv& l = a.value();
 		const bv& r = b.value();
 		switch (nt) {
@@ -375,7 +386,8 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 	auto all = [](tref) { return true; };
 	pre_order<node>(root).visit(down, all, up);
 	DBG(assert(vals.size() == 1);)
-	if (r.has_error()) return r; // combine1's classifier-drift branch fired
+	// combine1's classifier-drift branch or combine2's mixed widths fired
+	if (r.has_error()) return r;
 	if (vals.empty() || !vals.front()) return r; // ordinary decline
 	return r.with_value(vals.front().value());
 }

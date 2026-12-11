@@ -367,6 +367,11 @@ tref get_hook<node>::wff_order(const node& v, const tref* ch, size_t len, tref r
 		&& (pack_type_is_non_aba_omcat<node>(arg1_fm(ch).get_ba_type())
 		|| pack_type_is_non_aba_omcat<node>(arg2_fm(ch).get_ba_type())))
 		k1 = k2 = -1;
+	// Under widening the typed 1 is the top of the declared type, not of the
+	// width a term that needs more bits is compared at.
+	if ((k1 == 1 || k2 == 1)
+		&& hooks_detail::exceeds_type<node>(k1 >= 0 ? arg2_fm(ch) : arg1_fm(ch)))
+		k1 = k2 = -1;
 	if (k1 >= 0 || k2 >= 0) {
 		const order_fold f = k1 >= 0 ? R.lhs[k1] : R.rhs[k2];
 		const tau& x = k1 >= 0 ? arg2_fm(ch) : arg1_fm(ch);

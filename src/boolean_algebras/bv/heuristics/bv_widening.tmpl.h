@@ -11,30 +11,103 @@
 
 namespace idni::tau_lang {
 
+template <NodeType node>
+result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W);
+
 /**
  * @internal
- * @brief Read the literal shift amount of a `bf_shl` operator node, or `0`
- * when it is not a usable literal.
+ * @brief Read a literal shift amount.
  *
- * A variable shift amount executes at the left operand's width and may
- * wrap (see the `bf_shl` rule in bv_widening.h), so it reads as `0`
- * growth. A shift amount too large to fit `size_t` (an exceedingly wide
- * bitvector literal) is treated the same way.
+ * A literal is a typed bv constant, a typed top element, or the bottom
+ * element. The all-ones value of a bv type is canonicalized to the top
+ * element `bf_t` at construction time (tests/unit/test_bv_ba_hooks.cpp, "an
+ * all-ones literal is the top element"), and zero to `bf_f`, so both are
+ * read as the values they stand for: `2^w - 1` for the top's own declared
+ * width `w`, and 0. An untyped top carries no width and is no literal.
  *
- * A constant amount does not always survive as a `ba_constant`: the
- * all-ones value of a bv type is canonicalized to the *top element*
- * `bf_t` at construction time (tests/unit/test_bv_ba_hooks.cpp, "an all-ones
- * literal is the top element": `{255}:bv[8]` and `1:bv[8]` are the same node), and
- * the zero to `bf_f`. A `bf_t` amount is just as literal as a
- * `ba_constant` -- `2^w - 1` for its own declared width `w` -- and is read
- * as such here, otherwise `x << { 255 }:bv[8]` would silently fall into
- * the "no known growth" branch and be widened to 8 instead of the exact
- * `l + 255` the `bf_shl` rule requires. An *untyped* `bf_t` (the
- * plain Boolean top, `ba_type == 0`) carries no width, so its value is
- * unknown here and it is treated as non-constant. A `bf_f` amount needs no
- * case of its own: it is a literal zero, whose growth is the `0` the
- * fallthrough already returns (and `term_shl` folds `X << 0` to `X` at
- * construction anyway, in bv_ba_hooks.tmpl.h).
+ * @tparam node Tree node type.
+ * @param amount The amount's value node (the child of its `bf` wrapper).
+ * @return The amount; `SIZE_MAX` for an amount `size_t` cannot hold, which
+ * no width can take; nullopt when the amount is no literal. Returns no
+ * value when a typed bv amount's bitwidth cannot be looked up.
+ * @endinternal
+ */
+template <NodeType node>
+result<std::optional<size_t>> bv_literal_shift_amount(const tree<node>& amount) {
+	using tau = tree<node>;
+	result<std::optional<size_t>> r;
+
+	if (amount.is(tau::bf_f)) return r.with_value(0);
+	const size_t type = amount.get_ba_type();
+	if (type == 0 || !is_bv_type_family<node>(type))
+		return r.with_value(std::nullopt);
+	if (amount.is(tau::bf_t)) {
+		TAU_TRY(size_t w, get_bv_width<node>(type));
+		if (w >= sizeof(size_t) * 8) return r.with_value(SIZE_MAX);
+		return r.with_value((static_cast<size_t>(1) << w) - 1);
+	}
+	if (!amount.is_ba_constant()) return r.with_value(std::nullopt);
+	const auto c = amount.get_ba_constant();
+	const bv* value = std::get_if<bv>(&c);
+	if (!value || !value->isBitVectorValue()) return r.with_value(std::nullopt);
+	const std::string digits = value->getBitVectorValue(10);
+	size_t shift = 0;
+	const auto [_, ec] = std::from_chars(digits.data(),
+		digits.data() + digits.size(), shift);
+	return r.with_value(ec == std::errc{} ? shift : SIZE_MAX);
+}
+
+/**
+ * @internal
+ * @brief The value of a closed shift amount.
+ *
+ * Under widening a constant sum, product or shift left is not folded
+ * before the pass (bv_widening_holds_folds), so an amount written
+ * `{1} + {1}` stays a sum. When it holds no variable and no operation whose
+ * value depends on the width it runs at (`bv_exact_value_bound` bounds
+ * it), its value is that of a constant: it is folded at a width that holds
+ * it and read as a literal.
+ *
+ * @tparam node Tree node type.
+ * @param amount The amount's `bf` node.
+ * @return The value; `SIZE_MAX` for one `size_t` cannot hold, or one whose
+ * bound passes the width cap; nullopt when the amount is none of the
+ * above. Returns no value when a width cannot be looked up.
+ * @endinternal
+ */
+template <NodeType node>
+result<std::optional<size_t>> bv_closed_shift_amount(tref amount) {
+	using tau = tree<node>;
+	result<std::optional<size_t>> r;
+
+	const tau& a = tau::get(amount);
+	if (a.find_top(is<node, tau::variable>))
+		return r.with_value(std::nullopt);
+	TAU_TRY(std::optional<size_t> bound,
+		bv_exact_value_bound<node>(amount, 0));
+	const size_t type = a.get_ba_type();
+	if (!bound || type == 0 || !is_bv_type_family<node>(type))
+		return r.with_value(std::nullopt);
+	// a value of more bits than the cap is past every width
+	if (*bound > bv_width_cap()) return r.with_value(SIZE_MAX);
+	TAU_TRY(size_t w, get_bv_width<node>(type));
+	bv_widening_pass_scope pass;
+	tref folded = tau::reget(*bound > w
+		? widen_term<node>(amount, w, *bound) : amount);
+	return bv_literal_shift_amount<node>(tau::get(folded)[0]);
+}
+
+/**
+ * @internal
+ * @brief Read the shift amount of a `bf_shl` operator node, or `0` when
+ * it has no known value.
+ *
+ * A literal is read as its value (bv_literal_shift_amount), and so is a
+ * closed amount (bv_closed_shift_amount). Any other amount, a variable one
+ * among them, executes at the width the atom runs at and may wrap there
+ * (see the `bf_shl` rule in bv_widening.h), so it reads as `0` growth. An
+ * amount `size_t` cannot hold reads as `SIZE_MAX`, which takes every width
+ * past the cap: its exact value is past any width the pass can compute at.
  *
  * `op` is the operator node directly under a `bf` wrapper (i.e. `n[0]`
  * for the `bf` node whose operator is `bf_shl`). Its second child (`op[1]`)
@@ -45,80 +118,49 @@ namespace idni::tau_lang {
  *
  * @tparam node Tree node type.
  * @param op The `bf_shl` operator node (the child of its `bf` wrapper).
- * @return The literal amount, or `0` for a variable amount, an untyped
- * constant, or an amount too large to be represented (`w >= 64` top
- * element, or a literal past `size_t`). Returns no value when
- * a typed bv amount's bitwidth cannot be looked up.
+ * @return The amount, `SIZE_MAX` for one past `size_t`, or `0` for an
+ * amount without a known value. Returns no value when a typed bv amount's
+ * bitwidth cannot be looked up.
  * @endinternal
  */
 template <NodeType node>
 result<size_t> bf_shl_shift_amount(const tree<node>& op) {
-	using tau = tree<node>;
 	result<size_t> r;
 
-	const tau& amount = op[1][0];
-	const size_t amount_type = amount.get_ba_type();
-	const bool typed_bv = amount_type > 0
-		&& is_bv_type_family<node>(amount_type);
-
-	// The top element is the literal 2^w - 1 for its own declared width w.
-	if (amount.is(tau::bf_t)) {
-		if (!typed_bv) return r.with_value(0); // untyped: no width, not a known constant
-		TAU_TRY(size_t w, get_bv_width<node>(amount_type));
-		// 2^w - 1 is not representable in size_t for w >= 64 (and the
-		// resulting width would be astronomically past any usable
-		// bv_max_width anyway): fall into the same "no known growth"
-		// fallback an amount past `size_t` takes, rather
-		// than wrapping around to a small -- silently under-widening --
-		// amount.
-		if (w >= sizeof(size_t) * 8) return r.with_value(0);
-		return r.with_value((static_cast<size_t>(1) << w) - 1);
-	}
-
-	if (amount.is_ba_constant() && typed_bv) {
-		const auto c = amount.get_ba_constant();
-		const bv* value = std::get_if<bv>(&c);
-		if (!value || !value->isBitVectorValue()) return r.with_value(0);
-		const std::string digits = value->getBitVectorValue(10);
-		size_t shift = 0;
-		const auto [_, ec] = std::from_chars(digits.data(),
-			digits.data() + digits.size(), shift);
-		// too large for size_t: no known growth
-		return r.with_value(ec == std::errc{} ? shift : 0);
-	}
-	return r.with_value(0);
+	TAU_TRY(std::optional<size_t> literal,
+		bv_literal_shift_amount<node>(op[1][0]));
+	if (literal) return r.with_value(*literal);
+	TAU_TRY(std::optional<size_t> closed,
+		bv_closed_shift_amount<node>(op.child(1)));
+	return r.with_value(closed.value_or(0));
 }
 
 /**
  * @internal
- * @brief Tell whether the amount of a shift left is written as a literal.
+ * @brief Tell whether the amount of a shift left has a known value.
  *
- * A literal is a typed bv constant, a typed top element, or the bottom
- * element -- the amounts bf_shl_shift_amount reads, including those it
- * reads as 0 because they are 0 or too large for `size_t`. A shift by a
- * literal does not depend on the width it runs at: needed_width counts
- * its growth, or, for an amount past `size_t`, the shift moves every bit
- * out at any width the pass can choose. Any other amount (a variable, a
- * term, an untyped constant) is not a literal.
+ * Such an amount is a literal or a closed amount, the amounts
+ * bf_shl_shift_amount reads, including those it reads as 0 or as
+ * `SIZE_MAX`. A shift by it does not depend on the width it runs at:
+ * needed_width counts its growth, or, for an amount past `size_t`, the
+ * width-cap error stops the pass. Any other amount (a variable, a term over
+ * one, an untyped constant) has no known value.
  *
  * @tparam node Tree node type.
  * @param op The `bf_shl` operator node (the child of its `bf` wrapper).
- * @return `true` iff the amount is a literal.
+ * @return `true` iff the amount has a known value. Returns no value when a
+ * width cannot be looked up.
  * @endinternal
  */
 template <NodeType node>
-bool bf_shl_amount_is_literal(const tree<node>& op) {
-	using tau = tree<node>;
-
-	const tau& amount = op[1][0];
-	if (amount.is(tau::bf_f)) return true;
-	const size_t type = amount.get_ba_type();
-	if (type == 0 || !is_bv_type_family<node>(type)) return false;
-	if (amount.is(tau::bf_t)) return true;
-	if (!amount.is_ba_constant()) return false;
-	const auto c = amount.get_ba_constant();
-	const bv* value = std::get_if<bv>(&c);
-	return value && value->isBitVectorValue();
+result<bool> bf_shl_amount_is_literal(const tree<node>& op) {
+	result<bool> r;
+	TAU_TRY(std::optional<size_t> literal,
+		bv_literal_shift_amount<node>(op[1][0]));
+	if (literal) return r.with_value(true);
+	TAU_TRY(std::optional<size_t> closed,
+		bv_closed_shift_amount<node>(op.child(1)));
+	return r.with_value(closed.has_value());
 }
 
 template <NodeType node>
@@ -136,6 +178,10 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 
 	auto rec = [&](size_t i) -> result<size_t> {
 		return needed_width<node>(op.child(i), base_w, maxW);
+	};
+	// a width past size_t (a shift by an amount past it) stays past it
+	auto plus = [](size_t a, size_t b) {
+		return a > SIZE_MAX - b ? SIZE_MAX : a + b;
 	};
 
 	size_t w = 0;
@@ -173,7 +219,7 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 		TAU_TRY(size_t l, rec(0));
 		TAU_TRY(size_t rhs, rec(1));
 		if (l == 0 || rhs == 0) return r.with_value(0);
-		w = std::max(l, rhs) + 1;
+		w = plus(std::max(l, rhs), 1);
 		break;
 	}
 	case tau::bf_sub: {
@@ -187,7 +233,7 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 		TAU_TRY(size_t l, rec(0));
 		TAU_TRY(size_t rhs, rec(1));
 		if (l == 0 || rhs == 0) return r.with_value(0);
-		w = l + rhs;
+		w = plus(l, rhs);
 		break;
 	}
 	case tau::bf_div:
@@ -229,8 +275,9 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 		TAU_TRY(size_t l, rec(0));
 		TAU_TRY(size_t rhs, rec(1));
 		if (l == 0 || rhs == 0) return r.with_value(0);
-		TAU_TRY(size_t shift, bf_shl_shift_amount<node>(op)); // 0 when the amount is not a literal
-		w = l + shift;
+		// 0 when the amount has no known value
+		TAU_TRY(size_t shift, bf_shl_shift_amount<node>(op));
+		w = plus(l, shift);
 		break;
 	}
 	default:
@@ -238,6 +285,21 @@ result<size_t> needed_width(tref bf_node, size_t base_w, size_t& maxW) {
 	}
 	maxW = std::max(maxW, w);
 	return r.with_value(w);
+}
+
+template <NodeType node>
+bool bv_widening_exceeds_type(tref bf) {
+	using tau = tree<node>;
+	if (!bv_widening_holds_folds()) return false;
+	const size_t type = tau::get(bf).get_ba_type();
+	if (type == 0 || !is_bv_type_family<node>(type)) return false;
+	auto width = get_bv_width<node>(type);
+	// a width that cannot be read is reported where the term is solved
+	if (!width.has_value()) return false;
+	size_t widest = 0;
+	auto needed = needed_width<node>(bf, width.value(), widest);
+	if (!needed.has_value()) return false;
+	return needed.value() == 0 || widest > width.value();
 }
 
 /**
@@ -302,7 +364,23 @@ tref widen_term(tref bf_node, size_t base_w, size_t W) {
 		// rebuild_bf_op's first parameter is strongly typed, and an
 		// unscoped enum only converts implicitly *to* an integral type,
 		// never the other way around.
-		return rebuild_bf_op<node>(op.get_type(), l, r, wide_tid);
+		tref rebuilt = rebuild_bf_op<node>(op.get_type(), l, r, wide_tid);
+		if (!op.is(tau::bf_div)) return rebuilt;
+		// A quotient by 0 is the largest value of the dividend's width
+		// (needed_width gives `a / b` that width): at W it would be all
+		// ones of W. So the quotient is clamped to that value, which no
+		// quotient by another divisor exceeds.
+		size_t widest = 0;
+		auto dividend = needed_width<node>(op.child(0), base_w, widest);
+		if (!dividend.has_value() || dividend.value() == 0
+				|| dividend.value() >= W)
+			return rebuilt;
+		const size_t width = dividend.value();
+		typename node::constant top = { normalize_bv(
+			make_bitvector_zero_extend(make_bitvector_top_elem(width),
+				W - width)) };
+		return rebuild_bf_op<node>(tau::bf_min, rebuilt,
+			tau::build_bf_ba_constant(top, wide_tid), wide_tid);
 	}
 	}
 }
@@ -432,12 +510,15 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
  *      every other operator's rule returns at most its widest child, so
  *      needed_width recomputes exactly `W` and widen_atom's own
  *      `W == base_w` check already returns the atom unchanged.
- *  (2) A growing operator whose operands are all constants folds away at
- *      construction (`term_add`/`term_mul`/`term_shl` all fold constant
- *      pairs, and at `W` the exact result fits by construction, so the
- *      overflow fit-gate never keeps it symbolic) -- an all-constant atom
- *      collapses to T/F during elaboration and never survives to re-entry.
- *      So a surviving growing operator has a non-constant leaf under it.
+ *  (2) A growing operator whose operands are all constants folds away
+ *      when the pass rebuilds it (`term_add`/`term_mul`/`term_shl` fold
+ *      constant pairs inside the pass, and at `W` the exact result fits by
+ *      construction, so the overflow fit-gate never keeps it symbolic). Its
+ *      operands may stay non-constant without a variable: a subtraction
+ *      below 0, which no fold takes, in `({1} - {2}) + {1}`. Such a side
+ *      is left under a cast to its width (keep_bv_side_widths), which this
+ *      guard does not read past. So a surviving growing operator outside a
+ *      cast has a non-constant leaf under it.
  *  (3) That leaf is a `(bv[W])` cast over a variable of the atom's own
  *      pre-widening base width, or over a user cast of declared width
  *      `wu`. In both cases the operand's width is strictly below `W`:
@@ -632,8 +713,8 @@ result<std::optional<size_t>> bv_exact_value_bound(tref bf_node, size_t W) {
 			return r.with_value(add(*l, *rhs));
 		case tau::bf_shl: {
 			// a variable amount: the shift runs at the width it is given
-			if (!bf_shl_amount_is_literal<node>(op))
-				return r.with_value(std::nullopt);
+			TAU_TRY(bool known, bf_shl_amount_is_literal<node>(op));
+			if (!known) return r.with_value(std::nullopt);
 			TAU_TRY(size_t shift, bf_shl_shift_amount<node>(op));
 			return r.with_value(add(*l, shift));
 		}
@@ -667,6 +748,13 @@ result<tref> widen_atom(tref atom) {
 	TAU_TRY(size_t base_w, get_bv_width<node>(atom_type));
 	const bool is_interval = n.value.nt == tau::bf_interval;
 	const size_t nsides = is_interval ? 3 : 2;
+	// The folds held while the atom was built (bv_widening_holds_folds)
+	// fire when it is built again at the width it keeps or the pass gives
+	// it, and inside its casts and opaque subterms, which compute as in the
+	// default mode: every node is computed at its own width there, so the
+	// folds are exact. The result is a fixed point of the pass.
+	bv_widening_pass_scope pass;
+	auto settled = [](tref a) { return tau::reget(a); };
 
 	// Step 1: idempotency guard (see is_side_saturated_at's doc comment): if every
 	// side is ALREADY uniformly expressed at the atom's own current width
@@ -694,7 +782,7 @@ result<tref> widen_atom(tref atom) {
 				bv_exact_value_bound<node>(n.child(i), base_w));
 			exact = bound.has_value() && *bound <= base_w;
 		}
-		if (exact) return r.with_value(atom);
+		if (exact) return r.with_value(settled(atom));
 	}
 
 	// Step 2: needed_width on every side; any opaque side (returns 0,
@@ -704,17 +792,24 @@ result<tref> widen_atom(tref atom) {
 	for (size_t i = 0; i < nsides; ++i) {
 		sides[i] = n.child(i);
 		TAU_TRY(size_t w, needed_width<node>(sides[i], base_w, maxW));
-		if (w == 0) return r.with_value(atom);
+		if (w == 0) return r.with_value(settled(atom));
 	}
 
-	// Step 3: W == base_w -> nothing to elaborate; W > bv_max_width ->
-	// cap error.
+	// Step 3: W == base_w -> nothing to elaborate; W past the cap
+	// (bv_width_cap) -> cap error.
 	const size_t W = maxW;
-	if (W == base_w) return r.with_value(atom);
-	if (W > bv_max_width)
-		return r.with_error(code::out_of_range,
-			"bv-widening: required width exceeds bv-max-width",
-			{{ label::limit, bv_max_width }, { label::width, W }});
+	if (W == base_w) return r.with_value(settled(atom));
+	const size_t cap = bv_width_cap();
+	const char* exceeds = cap < bv_max_width
+		? "bv-widening: required width exceeds the widest bitvector type"
+		: "bv-widening: required width exceeds bv-max-width";
+	// SIZE_MAX: a shift by an amount past size_t, whose width has no value
+	if (W == SIZE_MAX)
+		return r.with_error(code::out_of_range, exceeds,
+			{{ label::limit, cap }});
+	if (W > cap)
+		return r.with_error(code::out_of_range, exceeds,
+			{{ label::limit, cap }, { label::width, W }});
 
 	// Step 4: bf_eq/bf_neq with exactly one bare-storage side --
 	// truncating "assignment" semantics: the bare side is untouched, the
@@ -730,7 +825,7 @@ result<tref> widen_atom(tref atom) {
 				bv_type_id<node>(base_w));
 			tref l = bare0 ? sides[0] : truncated;
 			tref rhs = bare0 ? truncated : sides[1];
-			return r.with_value(tau::get(n.get_type(), l, rhs));
+			return r.with_value(settled(tau::get(n.get_type(), l, rhs)));
 		}
 	}
 
@@ -740,8 +835,10 @@ result<tref> widen_atom(tref atom) {
 	new_sides.reserve(nsides);
 	for (size_t i = 0; i < nsides; ++i)
 		new_sides.push_back(widen_term<node>(sides[i], base_w, W));
-	if (is_interval) return r.with_value(tau::get(n.get_type(), new_sides));
-	return r.with_value(tau::get(n.get_type(), new_sides[0], new_sides[1]));
+	if (is_interval)
+		return r.with_value(settled(tau::get(n.get_type(), new_sides)));
+	return r.with_value(settled(
+		tau::get(n.get_type(), new_sides[0], new_sides[1])));
 }
 
 /**
@@ -794,7 +891,8 @@ result<bv_width_dependence> bv_width_dependence_of(tref bf_node) {
 	case tau::bf_cast:
 		return r.with_value(found);
 	case tau::bf_shl: {
-		found.shift = !bf_shl_amount_is_literal<node>(op);
+		TAU_TRY(bool known, bf_shl_amount_is_literal<node>(op));
+		found.shift = !known;
 		break;
 	}
 	case tau::bf_sub:
@@ -909,6 +1007,8 @@ result<tref> widen_bv_arithmetic(tref fm) {
 
 	result<tref> r;
 	if (!bv_widening) return r.with_value(fm); // pass fully inert when the flag is off
+	// the folds held before the pass fire on the atoms it rebuilds
+	bv_widening_pass_scope pass;
 
 	// The full bv-family atom nt set widen_atom knows how to elaborate --
 	// the comparison alternatives of `wff` in parser/tau.tgf.

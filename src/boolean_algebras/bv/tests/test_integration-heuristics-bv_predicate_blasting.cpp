@@ -1703,6 +1703,21 @@ TEST_SUITE("aux var elimination") {
 			"ex x (x = { 2 }:bv[2] && x + { 1 }:bv[2] != { 3 }:bv[2])") == "F");
 	}
 
+	TEST_CASE("bv[2] arithmetic under != alone, built under bv widening") {
+		// Under widening the zero test `R ^ 1` against the top element is
+		// not folded to `R'` (bv_widening_holds_folds), and the top
+		// element is sliced like any constant: every aux var still goes.
+		struct widening_on {
+			bool prev = bv_widening;
+			widening_on() { bv_widening = true; }
+			~widening_on() { bv_widening = prev; }
+		} on;
+		tref blasted = blast_formula(
+			"ex x (x = { 1 }:bv[2] && x + { 1 }:bv[2] != { 3 }:bv[2])");
+		REQUIRE(blasted != nullptr);
+		CHECK(count_wff_ex(blasted) == 1);
+	}
+
 	// Mixed equation + disequation over the same blasted arithmetic, bv[2].
 	// x + 1 = 2 has the unique solution x=1 (mod 4, addition is a bijection
 	// in x for a fixed addend: checking all four values, 0+1=1, 1+1=2,

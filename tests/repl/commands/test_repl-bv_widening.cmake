@@ -1,0 +1,139 @@
+#
+# Exact (widened) bitvector arithmetic, `--bv-widening`: an atom is decided
+# as written. A simplification made while the formula is built, at the
+# declared width, waits until the widening pass has fixed the width the atom
+# is computed at (bv_widening_holds_folds in
+# src/boolean_algebras/bv/heuristics/bv_widening.h), so a complement and the
+# top element are those of that width, and a variable fixed to a constant
+# gives the verdict of the constant. Each widened case has its modular twin
+# where the two answers differ.
+#
+
+include(add_repl_test)
+
+# X | X' and X ^ X' are the top of the width X is computed at: (x + x) needs
+# 9 bits, and the top of 9 bits is above 255.
+add_repl_test(bv_widening-or_with_complement_is_the_top_of_w
+	"sat ex x (((x:bv[8] + x) | (x + x)') > {255}:bv[8])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-xor_with_complement_is_the_top_of_w
+	"sat ex x (((x:bv[8] + x) ^ (x + x)') > {255}:bv[8])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-or_with_complement_modular
+	"sat ex x (((x:bv[8] + x) | (x + x)') > {255}:bv[8])" ": F" REQUIRES bv)
+
+# A comparison with the top of the declared type compares the exact value:
+# x + y reaches 510.
+add_repl_test(bv_widening-sum_above_the_declared_top
+	"sat ex x ex y ((x:bv[8] + y:bv[8]) > {255}:bv[8])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-sum_at_least_the_declared_top
+	"sat ex x ex y ((x:bv[8] + y:bv[8]) >= {255}:bv[8])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-sum_not_bounded_by_the_declared_top
+	"valid all x all y ((x:bv[8] + y:bv[8]) <= {255}:bv[8])" ": F"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-fixed_sum_above_the_declared_top
+	"sat x:bv[8] = {255}:bv[8] && y:bv[8] = {1}:bv[8] && (x + y) > {255}:bv[8]"
+	": T" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-sum_above_the_declared_top_modular
+	"sat ex x ex y ((x:bv[8] + y:bv[8]) > {255}:bv[8])" ": F" REQUIRES bv)
+
+# A complement is taken at W whether or not its operand folds to a constant
+# first: (x + y) - (x + y) is 0 at 3 bits, its complement 7, as for the
+# variable s equal to x; x * 0 is 0 at 4 bits, its complement 15.
+add_repl_test(bv_widening-complement_of_a_zero_difference
+	"sat ex x ex y (((x:bv[2] + y:bv[2]) - (x + y))' > { 3 }:bv[2])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_zero_difference_hidden
+	"sat ex x ex y ex s (s = x && ((x:bv[2] + y:bv[2]) - (s:bv[2] + y))' > { 3 }:bv[2])"
+	": T" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_zero_product
+	"sat ex x ((x:bv[2] * { 0 }:bv[2])' <= { 3 }:bv[2])" ": F"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_zero_product_hidden
+	"sat ex x ex z (z = {0}:bv[2] && (x:bv[2] * z:bv[2])' <= { 3 }:bv[2])"
+	": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-complement_of_a_constant_sum
+	"sat ({1}:bv[2] + {1}:bv[2])' = {1}:bv[2]" ": F"
+	FLAGS --bv-widening REQUIRES bv)
+
+# A subtraction below 0 wraps at W, which the sum gives 9 bits whether its
+# addend is the constant 0 or a variable equal to it.
+add_repl_test(bv_widening-ground_subtraction_wraps_at_w
+	"sat ({200}:bv[8] + {0}:bv[8]) - {201}:bv[8] = {255}:bv[8]" ": F"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-fixed_subtraction_wraps_at_w
+	"sat ex x:bv[8] (x = {0}:bv[8] && ({200}:bv[8] + x) - {201}:bv[8] = {255}:bv[8])"
+	": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-ground_subtraction_above_the_declared_top
+	"sat ({200}:bv[8] + {0}:bv[8]) - {201}:bv[8] > {255}:bv[8]" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-ground_subtraction_modular
+	"sat ({200}:bv[8] + {0}:bv[8]) - {201}:bv[8] = {255}:bv[8]" ": T"
+	REQUIRES bv)
+
+# A quotient by 0 is the largest value of the dividend's width, for a zero
+# variable as for the literal 0, so the sum above it never wraps.
+add_repl_test(bv_widening-quotient_by_a_zero_variable_plus_one
+	"valid all x all y ((x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[3])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_by_zero_plus_one
+	"valid all x ((x:bv[3] / {0}:bv[3]) + {1}:bv[3] >= {1}:bv[3])" ": T"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_masked_by_the_top_plus_one
+	"valid all x all y (((x:bv[3] / y:bv[3]) & 1:bv[3]) + {1}:bv[3] >= {1}:bv[3])"
+	": T" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_by_a_zero_variable_is_never_zero_plus_one
+	"sat ex x ex y (y:bv[2] = { 0 }:bv[2] && x:bv[2] / y + { 1 }:bv[2] = { 0 }:bv[2])"
+	": F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_by_a_zero_variable_reaches_four
+	"sat ex x ex y (y = { 0 }:bv[2] && x:bv[2] / y:bv[2] + { 1 }:bv[2] > { 3 }:bv[2])"
+	": T" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-quotient_by_a_zero_variable_modular
+	"valid all x all y ((x:bv[3] / y:bv[3]) + {1}:bv[3] >= {1}:bv[3])" ": F"
+	REQUIRES bv)
+
+# A shift amount of constants is read as its value: 1 << (1 + 1) is 4, and
+# x << (1 + 2) is 0 only for x = 0.
+add_repl_test(bv_widening-shift_by_a_constant_sum
+	"sat 1:bv[1] << (1:bv[1] + 1:bv[1]) = 0" ": F"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-shift_by_a_constant_sum_is_exact
+	"sat ex x (x:bv[8] << ({ 1 }:bv[8] + { 2 }:bv[8]) = {0}:bv[8] && x != {0}:bv[8])"
+	": F" FLAGS --bv-widening REQUIRES bv)
+# An amount past 2^64 needs a width past every cap: an error, no verdict.
+add_repl_test(bv_widening-shift_amount_past_size_t_is_the_cap_error
+	"sat x:bv[64] << {18446744073709551615}:bv[64] != 0"
+	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+: [TF]"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-shift_amount_below_2_64_is_the_cap_error
+	"sat x:bv[64] << {18446744073709551614}:bv[64] != 0"
+	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+: [TF]"
+	FLAGS --bv-widening REQUIRES bv)
+# The cap is never wider than the widest bitvector type.
+add_repl_test(bv_widening-cap_is_the_widest_type
+	"set bv-max-width 200000. sat x:bv[40000] * y:bv[40000] = {3}:bv[40000]"
+	"required width exceeds the widest bitvector type"
+	FAIL_REGEX "out of range|%[0-9]+: [TF]" FLAGS --bv-widening REQUIRES bv)
+
+# qelim decides the quantifiers of the widened atoms, as sat does.
+add_repl_test(bv_widening-qelim_successor_of_a_value
+	"qelim ex x:bv[8] (x + {1}:bv[8] = {0}:bv[8])" ": F"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-qelim_keeps_the_truncation
+	"qelim ex x:bv[8] (x = y:bv[8] + z:bv[8] && x > {5}:bv[8]). sat (%1) && y = {128}:bv[8] && z = {128}:bv[8]"
+	"%2: F" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(bv_widening-qelim_successor_of_a_value_modular
+	"qelim ex x:bv[8] (x + {1}:bv[8] = {0}:bv[8])" ": T" REQUIRES bv)
+
+# An output coded by the class of its value takes a value of its type: any of
+# 1..255, never the 9-bit complement of 1.
+add_repl_test(bv_widening-class_coded_output_keeps_to_its_type
+	"run 3 steps G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[8])"
+	"o1\\[0\\] := (25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]?)\r?\n"
+	FAIL_REGEX "Error|terminate|:= 0\r?\n|:= 25[6-9]|:= 2[6-9][0-9]|:= [3-9][0-9][0-9]"
+	FLAGS --bv-widening REQUIRES ltlsynt bv)
+add_repl_test(bv_widening-class_coded_strategy_checks_without_abort
+	"realizable G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[8])" ": T"
+	FAIL_REGEX "Error|terminate|UNKNOWN" FLAGS --bv-widening REQUIRES ltlsynt bv)

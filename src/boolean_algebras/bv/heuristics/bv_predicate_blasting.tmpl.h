@@ -92,7 +92,8 @@ using bit_slice_memo = std::unordered_map<std::pair<tref, size_t>,
  * another reconstructed bf_and/bf_or would let that flattening shatter it
  * into its raw (unregistered) variable and mask constant. Combining BDD
  * refs directly, one leaf at a time, avoids ever re-emitting such a term.
- * At a bv constant leaf, evaluates bit i directly to the T/F terminal.
+ * At a bv constant leaf, the top or the bottom element, evaluates bit i
+ * directly to the T/F terminal.
  * Declines (value holds std::nullopt) on anything else -- casts, unresolved
  * recurrence calls, non-bv content -- rather than guess; a genuine failure
  * (bit<node>'s own nso_rr_apply erroring) is a no-value result instead,
@@ -169,6 +170,15 @@ static result<std::optional<typename tau_term_bdd<node>::ref>> bit_slice(
 			std::string bv_str = cte.getBitVectorValue();
 			if (i >= bv_str.size()) break;
 			res = (bv_str[bv_str.size() - 1 - i] == '1') ? tbdd::T : tbdd::F;
+			break;
+		}
+		// the top and the bottom element: every bit 1, every bit 0
+		case tau::bf_t: case tau::bf_f: {
+			const size_t type = tau::get(t).get_ba_type();
+			if (type == 0 || !is_bv_type_family<node>(type)) break;
+			TAU_TRY(size_t width, get_bv_width<node>(type));
+			if (i >= width) break;
+			res = tau::get(t).is(tau::bf_t) ? tbdd::T : tbdd::F;
 			break;
 		}
 		default: break;
