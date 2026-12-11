@@ -546,6 +546,10 @@ template <NodeType node>
 tref freeze_uninterpreted_constants(tref fm,
 	std::vector<std::pair<std::string, size_t>>* hidden = nullptr);
 
+/// Give a past-only specification its implicit invariant as written.
+template <NodeType node>
+tref always_of_past_only(tref fm);
+
 /**
  * @brief Decide realizability of a formula that may contain CTL* operators.
  *
