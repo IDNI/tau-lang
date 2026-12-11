@@ -62,20 +62,20 @@ endfunction()
 
 add_codegen_cli_test(test_codegen_cli-always_one_emits "always o1[t] = 1"
 	"test_codegen_cli-always_one.scratch"
-	"compiled:(.*\n)*.*EXIT=0" FAIL_REGEX "EXIT=1"
+	"compiled:.*EXIT=0" FAIL_REGEX "EXIT=1"
 	TIMEOUT 900 COMPILES)
 
 add_codegen_cli_test(test_codegen_cli-unrealizable_exits_1
 	"always (o1[t] = 1 && o1[t] = 0)"
 	"test_codegen_cli-unrealizable.scratch"
-	"compile: spec is UNREALIZABLE(.*\n)*.*EXIT=1" NO_FAIL_REGEX)
+	"compile: spec is UNREALIZABLE.*EXIT=1" NO_FAIL_REGEX)
 
 # The message follows the three-valued verdict. A spec with no strategy that
 # `realizable` decides F keeps UNREALIZABLE...
 add_codegen_cli_test(test_codegen_cli-unrealizable_full_ltl
 	"G (o1[t] = 0) && F (o1[t] = 1)"
 	"test_codegen_cli-unrealizable_full_ltl.scratch"
-	"compile: spec is UNREALIZABLE(.*\n)*.*EXIT=1" FAIL_REGEX "UNKNOWN")
+	"compile: spec is UNREALIZABLE.*EXIT=1" FAIL_REGEX "UNKNOWN")
 
 # ...and one the time limit stops answers that limit, never UNREALIZABLE.
 # The stub answers UNREALIZABLE for the abstraction and outlasts the 1 s
@@ -118,7 +118,7 @@ add_codegen_cli_test(test_codegen_cli-compile_reads_the_time_limit_option
 # PATH and TAU_SPOT_BIN hide ltlsynt on POSIX and on Windows without a stub.
 add_codegen_cli_test(test_codegen_cli-backend_failure_exits_1 "F (o1[t] = 1)"
 	"test_codegen_cli-backend_failure.scratch"
-	"configuration error: ltlsynt is neither in spot-bin(.*\n)*.*EXIT=1"
+	"configuration error: ltlsynt is neither in spot-bin.*EXIT=1"
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN|terminate called"
 	NO_LTLSYNT "${CMAKE_BINARY_DIR}/test_codegen_cli-backend_failure.no-ltlsynt")
 
