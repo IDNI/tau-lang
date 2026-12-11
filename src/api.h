@@ -390,7 +390,7 @@ struct api {
 	 * @brief Backward steps the GR(1) fixpoints may take for one game
 	 * under gr1-route auto (`gr1_auto_max_steps_param`, option
 	 * `gr1-auto-max-steps`); past them auto falls back to ltlsynt.
-	 * Default 1000, 0 = no bound.
+	 * Default 64, 0 = no bound.
 	 */
 	static void set_gr1_auto_max_steps(size_t steps);
 	/**
@@ -630,7 +630,7 @@ struct api {
 	/// `"strict"`.
 	static std::string get_gr1_implication();
 	/// The backward steps the GR(1) fixpoints may take for one game under
-	/// gr1-route auto (default 1000, 0 = no bound).
+	/// gr1-route auto (default 64, 0 = no bound).
 	static size_t get_gr1_auto_max_steps();
 	/// The effective largest accepted HOA state count
 	/// (default 2^22, 0 = unlimited).

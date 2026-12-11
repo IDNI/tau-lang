@@ -335,8 +335,9 @@ inline std::string gr1_implication_param = "plain";
 /// for one game under gr1-route=auto, which then hands the specification to
 /// ltlsynt. A count, so the route does not depend on the machine.
 /// gr1-route=native has no such bound: the user's time and memory limits
-/// end it. 0 = no bound.
-inline size_t gr1_auto_max_steps_param = 1000;
+/// end it. The default is twice the steps the GR(1) cases of the suite
+/// take; a step can take a second. 0 = no bound.
+inline size_t gr1_auto_max_steps_param = 64;
 
 /// `phi-delta-crosscheck`: compare the closed form of Φ_Δ against the
 /// solver on matching shapes. It changes logging only, never a verdict.

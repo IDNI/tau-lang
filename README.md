@@ -1391,7 +1391,7 @@ their number.
 |--------|---------|-------------|
 | `gr1-route` | `auto` | `auto`: the GR(1) engine decides first, and `gr1-auto-max-steps` or an error falls back to `ltlsynt`. `native`: never `ltlsynt`, and no step budget; an error answers UNKNOWN, and `run` plays the strategy of the game. `off`: the `ltlsynt` route. |
 | `gr1-implication` | `plain` | The meaning of `A -> G` (see [Assume-guarantee specifications](#assume-guarantee-specifications)). |
-| `gr1-auto-max-steps` | 1000 | Backward steps the fixpoints may take for one game under `auto`, a count so the route does not depend on the machine (0 = no bound). `native` has no such bound: the user's time and memory limits end it. |
+| `gr1-auto-max-steps` | 64 | Backward steps the fixpoints may take for one game under `auto`, a count so the route does not depend on the machine (0 = no bound). `native` has no such bound: the user's time and memory limits end it. |
 
 Under `auto`, `run`, the self-check of a verdict and `tau compile` keep the
 `ltlsynt` route: the strategy of the game reads every input of a step and
@@ -1472,7 +1472,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
 | `ltl-self-check-max-game-states` | 1000 | States of the game above which the self-check of a realizable verdict is skipped, so that checking a verdict never costs more than deciding it; the report counts `self_check_skipped` and the verdict stands. 0 = unlimited. |
-| `gr1-route`, `gr1-implication`, `gr1-auto-max-steps` | `auto`, `plain`, 1000 | The GR(1) engine (see [GR(1) specifications without Spot](#gr1-specifications-without-spot)). |
+| `gr1-route`, `gr1-implication`, `gr1-auto-max-steps` | `auto`, `plain`, 64 | The GR(1) engine (see [GR(1) specifications without Spot](#gr1-specifications-without-spot)). |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
@@ -4566,7 +4566,7 @@ over the variable:
 |     --ltl-self-check-max-game-states | states of the game above which the self-check of a realizable verdict is skipped (default 1000; 0 = unlimited) |
 |     --gr1-route               | decide GR(1)-shaped specifications with tau's own fixpoints: `auto` (fall back to ltlsynt), `native` (never ltlsynt), `off` (default `auto`) |
 |     --gr1-implication         | meaning of `A -> G` for GR(1): `plain` implication, or the `strict` one of GR(1) tools (default `plain`) |
-|     --gr1-auto-max-steps      | backward steps the GR(1) fixpoints may take for one game under `auto`, which then falls back to ltlsynt (default 1000; 0 = no bound) |
+|     --gr1-auto-max-steps      | backward steps the GR(1) fixpoints may take for one game under `auto`, which then falls back to ltlsynt (default 64; 0 = no bound) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has since or trigger (default 2; 0 = never split, at most 16) |
