@@ -979,6 +979,12 @@ tautology `x[t-k] = x[t-k]` on one of its streams. In `run`, a part without
 a temporal game operator, or without an output, joins another part, since the
 data game plays only parts that have both.
 
+A conjunct that reads the step in a time constraint and no stream at a
+relative step has no stream for that tautology: beside a conjunct that
+reads `t-1`, `[t >= 1]` holds from the start of the clause on, and as a part
+of its own it would fail at step 0. Such a conjunction is decided, and run,
+whole.
+
 An update of such a run revises only the parts that share an output with
 it. The other parts keep their strategies and their states. `run` plays
 every part with the data game, so a revised part that the data game does not
