@@ -339,13 +339,6 @@ inline size_t ltl_fixed_step_split_max_bits_param = 2;
 /// system chooses. Read through @ref ltl_finite_semantics.
 inline std::string ltl_semantics_param = "infinite";
 
-/// `ltl-parameters`: how the uninterpreted constants of a program-set
-/// expression are read (program_set.h). `existential` lets the program
-/// choose each value once, before the first input; `universal` asks the
-/// expression to be nonempty for every value, which the program may read.
-/// Read through @ref ltl_universal_parameters.
-inline std::string ltl_parameters_param = "existential";
-
 /// `ltl-propositions`: what one proposition of the LTL skeleton stands for.
 /// `atoms` gives each comparison over a stream its own proposition;
 /// `subformulas` gives one to each data subformula, a largest subformula
@@ -455,12 +448,6 @@ inline size_t ltl_fixed_step_split_max_bits() {
 
 /// True when `ltl-semantics` asks for the finite traces of LTLf.
 inline bool ltl_finite_semantics() { return ltl_semantics_param == "finite"; }
-
-/// True when `ltl-parameters` asks for the universal reading of the
-/// parameters of a program-set expression.
-inline bool ltl_universal_parameters() {
-	return ltl_parameters_param == "universal";
-}
 
 /// True when `ltl-propositions` gives a data subformula one proposition:
 /// `subformulas` or `hybrid`.
