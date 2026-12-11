@@ -3,7 +3,7 @@
 Every notable change to Tau, version by version, written for people who use
 the language rather than for people who develop it.
 
-Last generated on 2026-12-08, from the `main` branch.
+Last generated on 2026-12-11, from the `main` branch.
 
 > **Note on completeness.** The repository has the version tags `v0.7-alpha`
 > and `v0.8.5`. The `nightly-*` tags are dated development builds, not
@@ -45,6 +45,7 @@ Changes from v0.8.5 to the v0.8.6 release.
 - On an Apple Silicon Mac, a solver package built locally no longer breaks the code signature of its arithmetic library, which made macOS kill every process that loaded Tau. (PRs: none / Issues: [#212](https://github.com/IDNI/tau-lang/issues/212) / Commits: [58c3d5ad](https://github.com/IDNI/tau-lang/commit/58c3d5ad2457e82e753ef6cd3204cce18a850aa9))
 - Tau no longer crashes on Windows arm64 in the normalizer and the type inference: on MSVC its syntax tree was larger than the node it views, so a copy read past the end of a node. (PRs: none / Issues: none / Commits: [373a6b99](https://github.com/IDNI/tau-lang/commit/373a6b992c6b2d38b99bca6b762eb9abedd99f63))
 - Turning colours off now reaches every part of the program that prints a formula. (PRs: none / Issues: none / Commits: [03b4e52e](https://github.com/IDNI/tau-lang/commit/03b4e52e13d4445a1fe6aa441f489096b5cf5676))
+- On Windows, a Python module built from source imports from the build folder: the solver's DLLs are copied beside it, since Python does not look for them on `PATH`, and a module rebuilt for Python 3.15 in a folder that built one for 3.14 is named for 3.15 instead of keeping the 3.14 name, which 3.15 does not import. (PRs: none / Issues: none / Commits: [de0a5d63](https://github.com/IDNI/tau-lang/commit/de0a5d639d7bd0d3f93f31f80df50f77de490fef), [8d654662](https://github.com/IDNI/tau-lang/commit/8d6546624aeb9befdf4fc90cda517e79a678d692))
 
 ### Performance
 
@@ -61,6 +62,8 @@ Changes from v0.8.5 to the v0.8.6 release.
 - Continuous integration scales each run to its trigger, keeps the compiler caches in the registry, runs the slow tests first and on every push, tests the Python binding under 3.14 and 3.15, and packages the head of `devel` every night. (PRs: none / Issues: none / Commits: [e7ebfcea](https://github.com/IDNI/tau-lang/commit/e7ebfcea2e66ababf929641594c27cf8ba225e76), [38b30117](https://github.com/IDNI/tau-lang/commit/38b301177835c537c3a4ce92536b7a7b01872aa0), [9623309e](https://github.com/IDNI/tau-lang/commit/9623309e08d216770c038801fd9822194e5238c9), [e8bb5ccb](https://github.com/IDNI/tau-lang/commit/e8bb5ccbb64a83b391b41ef8f714669f6702d52e), [ad1bade1](https://github.com/IDNI/tau-lang/commit/ad1bade1b4826a39fb43d5bee4d1dacd3bd211ce), [30e3fad4](https://github.com/IDNI/tau-lang/commit/30e3fad4d9dde1ad86c84a97b7e493b70e47a9bf))
 - The tests that build a program are bounded by their own time limit and take at most half of the test jobs, a debug build scales the time limits of the tests, the slowest suite runs as two tests, and the browser REPL suite restarts Chrome when it dies. (PRs: none / Issues: none / Commits: [814cac12](https://github.com/IDNI/tau-lang/commit/814cac1222f15f076d81cc59f29fdff1ed5fdd82), [54479afc](https://github.com/IDNI/tau-lang/commit/54479afc133ae1b2a973f5193b67526bda4b81a3), [04739f60](https://github.com/IDNI/tau-lang/commit/04739f6065c9574623d83a71b16cbbedc08a50d0), [3df6dfd5](https://github.com/IDNI/tau-lang/commit/3df6dfd5a7c07eb1f94c300740b6f705972b7ff7), [359cadf2](https://github.com/IDNI/tau-lang/commit/359cadf285a9e5956dc0be77fef73eb5504686a5), [21242cc8](https://github.com/IDNI/tau-lang/commit/21242cc8cfd013cc53beeefe1fc7b9dd1ebdbd13), [f41642ef](https://github.com/IDNI/tau-lang/commit/f41642ef79c2f5d874fdf1fb9b17123db4c2011c))
 - A comment in Algorithm B says why its implication is sound, and a test pins it. (PRs: none / Issues: none / Commits: [8ec8bd02](https://github.com/IDNI/tau-lang/commit/8ec8bd02558028c8dc465703cdd8fd53d5b7116b))
+- The MSVC `-all` presets build the Python binding, so the Windows jobs test it under 3.14 and 3.15; the Windows arm64 runner unpacks ccache with `tar` when it has no `unzip`, and macOS installs the pinned ccache release, checked by its sha256, instead of a Homebrew formula that could build LLVM from source. (PRs: none / Issues: none / Commits: [71bf67fb](https://github.com/IDNI/tau-lang/commit/71bf67fbc3c07286434db8cec24089008dc87982), [d6d6720c](https://github.com/IDNI/tau-lang/commit/d6d6720c73dba5f4a3901062d1225c6a42ca76d6), [7251b128](https://github.com/IDNI/tau-lang/commit/7251b1281754f88a6f914bd73d97374a0b07810c))
+- The arm64 solver and Spot packages of the store cross build from x86: CaDiCaL is compiled for aarch64 instead of the host, and the Spot tools are stripped with the aarch64 `strip`. (PRs: none / Issues: none / Commits: [d4720ba6](https://github.com/IDNI/tau-lang/commit/d4720ba66e467151709d39f3c557f7143943cf81))
 
 ## [v0.8.5](https://github.com/IDNI/tau-lang/releases/tag/v0.8.5)
 
