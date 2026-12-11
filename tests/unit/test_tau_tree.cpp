@@ -990,10 +990,19 @@ TEST_SUITE("extractor/builder direct coverage") {
 	}
 
 	TEST_CASE("build_bf_cast wraps the operand in a typed cast node") {
-		tref x = build_bf_variable<node_t>("x", tau_type_id<node_t>());
+		// an untyped operand: the cast is no identity
+		tref x = build_bf_variable<node_t>("x");
 		tref cast = build_bf_cast<node_t>(x, tau_type_id<node_t>());
 		REQUIRE( cast != nullptr );
 		CHECK( tau::get(cast).find_top(is<node_t, tau::bf_cast>) );
+	}
+
+	TEST_CASE("build_bf_cast to the operand's own type is the operand") {
+		tref x = build_bf_variable<node_t>("x", tau_type_id<node_t>());
+		tref cast = build_bf_cast<node_t>(x, tau_type_id<node_t>());
+		REQUIRE( cast != nullptr );
+		CHECK( !tau::get(cast).find_top(is<node_t, tau::bf_cast>) );
+		CHECK( cast == x );
 	}
 
 	TEST_CASE("build_bf_interval desugars to x <= y && y <= z") {

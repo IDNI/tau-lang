@@ -156,9 +156,6 @@ inline const option_set tau_core_option_set{ {
 		"(0 = unlimited)" },
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"omcat synthesis algorithm: A, B, D or auto" },
-	{ "ltl-qe-max-vars", "ltl", std::size_t{ ltl_qe_max_vars_param },
-		"free-variable cap of the omcat QE fast path; above 2 is not "
-		"sound (0 = off)" },
 	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },
 		"largest state count accepted from an ltlsynt HOA strategy "
 		"(0 = unlimited)" },
@@ -367,7 +364,6 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-alg", ltl_algorithm_param,
 		ltl_algorithm_codec{}, hook));
-	TAU_TRY_VOID(repo.bind("ltl-qe-max-vars", ltl_qe_max_vars_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-hoa-max-states", ltl_hoa_max_states_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-ctl-star-tableau-max-states",

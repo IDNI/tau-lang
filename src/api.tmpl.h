@@ -336,12 +336,6 @@ result<void> api<node>::set_ltl_propositions(const std::string& mode) {
 }
 
 template <NodeType node>
-void api<node>::set_ltl_qe_max_vars(size_t n) {
-	option_change_guard<node> guard;
-	ltl_qe_max_vars_param = n;
-}
-
-template <NodeType node>
 void api<node>::set_ltl_hoa_max_states(size_t n) {
 	option_change_guard<node> guard;
 	ltl_hoa_max_states_param = api_count_param(n);
@@ -597,9 +591,6 @@ std::string api<node>::get_ltl_propositions() {
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_qe_max_vars() { return ltl_qe_max_vars(); }
-
-template <NodeType node>
 size_t api<node>::get_ltl_hoa_max_states() { return ltl_hoa_max_states(); }
 
 template <NodeType node>
@@ -724,8 +715,6 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 			&a::get_max_cover_products },
 		{ "max_constant_size", &a::set_max_constant_size,
 			&a::get_max_constant_size },
-		{ "ltl_qe_max_vars", &a::set_ltl_qe_max_vars,
-			&a::get_ltl_qe_max_vars },
 		{ "ltl_hoa_max_states", &a::set_ltl_hoa_max_states,
 			&a::get_ltl_hoa_max_states },
 		{ "ltl_ctl_star_tableau_max_states",
@@ -791,6 +780,32 @@ void api<node>::set_severity(boost::log::trivial::severity_level level) {
 // Parsing
 // ------------------------------------------------------------
 
+/// The definition heads the api's parses type their calls against in place
+/// of the registered ones, while a definition_heads_scope lives; null
+/// otherwise.
+template <NodeType node>
+const std::vector<htref>*& api_parse_definition_heads() {
+	static thread_local const std::vector<htref>* heads = nullptr;
+	return heads;
+}
+
+/// Makes the api's parses type their calls against @p heads alone while it
+/// lives (apply_defs reads the definitions it is given, and its expression,
+/// without the registered ones).
+template <NodeType node>
+struct definition_heads_scope {
+	explicit definition_heads_scope(const std::vector<htref>* heads)
+		: saved(api_parse_definition_heads<node>())
+	{
+		api_parse_definition_heads<node>() = heads;
+	}
+	~definition_heads_scope() { api_parse_definition_heads<node>() = saved; }
+	definition_heads_scope(const definition_heads_scope&) = delete;
+	definition_heads_scope& operator=(const definition_heads_scope&) = delete;
+private:
+	const std::vector<htref>* saved;
+};
+
 /// Build a get_options struct for tree<node>::get() based on the parse
 /// start symbol and the simplified flag.  When simplified=false, BA type
 /// inference and rewriting hooks are both disabled.
@@ -805,6 +820,14 @@ inline typename tree<node>::get_options get_options(typename node::type start, b
 		options.infer_ba_types = false;
 		options.reget_with_hooks = false;
 	}
+	// the types of the registered definitions, as the REPL's parse has
+	// them: a call that disagrees with one is a type error, not a call
+	// that never matches (a recursive pair of two types made the fixed
+	// point enumerate without end); while a definition_heads_scope lives,
+	// the heads it gives instead
+	const std::vector<htref>* heads = api_parse_definition_heads<node>();
+	options.definition_heads = heads ? heads
+		: definitions<node>::instance().get_definition_heads();
 	return options;
 }
 
@@ -941,8 +964,26 @@ result<size_t> api<node>::add_definition(tref head, tref body) {
 		if (!head || !body) {
 			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
 		}
+		auto& defs = definitions<node>::instance();
+		// Checked before it is stored, as the REPL checks one: typed
+		// against the registered heads -- a definition read raw
+		// (simplified = false) or built by hand is typed for the check
+		// only, and stored as given -- then against the registered
+		// rules (validate_new_definition). A refused definition leaves
+		// the store as it was.
+		auto inferred = infer_ba_types<node>(
+			tau::get(tau::rec_relation, head, body), nullptr,
+			defs.get_definition_heads(),
+			{ .use_defaults = false, .diagnostics = &r.report() });
+		if (!inferred.first)
+			return r.with_assert_check_error(code::type_error,
+				"type inference produced no tree");
+		const auto& typed = tau::get(inferred.first);
+		TAU_TRY(bool valid, validate_new_definition<node>(
+			defs.get_sym_defs(), typed.first(), typed.second()));
+		(void)valid;
 		// AP1-6: 1-based, so the first definition is not 0.
-		return r.with_assert_check_value(definitions<node>::instance().add(
+		return r.with_assert_check_value(defs.add(
 			tau::geth(head), tau::geth(body)) + 1);
 	});
 }
@@ -1740,22 +1781,12 @@ result<bool> api<node>::realizable(tref fm) {
 		// formula is realizable exactly when it is satisfiable. A verdict
 		// the LTL(ABA) pipeline does not give, as for a fixed step under
 		// F, is then taken from sat.
-		// The pipeline leaves the closing UNKNOWN line of a refused shape to
-		// this caller, which adds it only when sat gives no verdict either.
+		// A refused shape is an error that names its cause, passed on
+		// when sat gives no verdict either.
 		const bool sat_decides = is_formula(fm)
 					&& !atom_has_any_input<node>(fm);
 		auto pipeline = [&] {
-			ltl_refusal_closed_by_caller_scope closing(sat_decides);
 			return is_ltl_aba_realizable<node>(target, 0, true);
-		};
-		auto closed = [&](result<bool>&& verdict) -> result<bool> {
-			if (!sat_decides || verdict.has_value()
-				|| !report_has_code(verdict.report(),
-					code::unsupported_operation)) return std::move(verdict);
-			result<bool> c;
-			c.merge(std::move(verdict));
-			return c.with_error(code::solver_error,
-				messages::unknown_realizability_unsupported_shape);
 		};
 		auto by_sat = [&](result<bool>& verdict) -> std::optional<bool> {
 			if (verdict.has_value() || !sat_decides) return std::nullopt;
@@ -1775,7 +1806,7 @@ result<bool> api<node>::realizable(tref fm) {
 			// realizability procedure directly.
 			auto verdict = pipeline();
 			if (auto v = by_sat(verdict)) return r.with_assert_check_value(*v);
-			return checked(closed(std::move(verdict)));
+			return checked(std::move(verdict));
 		} else if (auto s = is_formula(fm) ? sat_prepared(fm) : result<bool>();
 			s.has_value() && !s.value()) {
 			// unsat(fm) => unrealizable(fm): reject without running
@@ -1788,7 +1819,6 @@ result<bool> api<node>::realizable(tref fm) {
 		// construction for.
 		auto verdict = pipeline();
 		if (auto v = by_sat(verdict)) return r.with_assert_check_value(*v);
-		verdict = closed(std::move(verdict));
 		return realizability_has_game_operators<node>(target)
 			? checked(std::move(verdict)) : adopt(std::move(verdict));
 	});
@@ -2196,8 +2226,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 			? std::optional<bool>(whole.value()) : std::nullopt;
 		r.merge(std::move(whole));
 		++checks;
-		if (!decided) return r.with_error(code::solver_error, "UNKNOWN: "
-			"the specification gets no verdict, so it has no core");
+		// the error of the decision says why the spec has no core
+		if (!decided) return pass_on_no_verdict(r);
 		if (*decided) return r.with_assert_check_value(trefs{});
 		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
 		// so what stays is subset-minimal (bar undecided sub-checks).
@@ -2291,10 +2321,9 @@ result<bool> api<node>::valid_spec(tref fm) {
 					main = always_of_bare_conjuncts<node>(main);
 			auto s = sat(inputs_as_outputs<node>(tau::build_wff_neg(main)));
 			if (!s.has_value()) {
+				// the error of sat says why it gave no verdict
 				r.merge(std::move(s));
-				return r.with_error(code::solver_error,
-					"UNKNOWN: validity of this full-LTL formula could not "
-					"be decided");
+				return pass_on_no_verdict(r);
 			}
 			return r.with_assert_check_value(!s.value());
 		}
@@ -2331,7 +2360,8 @@ result<bool> api<node>::valid_spec(tref fm) {
 // ------------------------------------------------------------
 
 // The argument of solve and lgrs: a formula, simplified, with its
-// definitions applied and no temporal quantifier.
+// definitions applied, no symbol left without a definition, and no temporal
+// quantifier.
 template <NodeType node>
 result<tref> formula_to_solve(tref fm) {
 	using tau = tree<node>;
@@ -2342,6 +2372,13 @@ result<tref> formula_to_solve(tref fm) {
 			"Invalid formula");
 	TAU_TRY(tref simplified, api<node>::simplify(fm));
 	TAU_TRY(tref a, api<node>::apply_all_defs(simplified));
+	// A function or predicate symbol still present has no definition that
+	// applies to it. It has no meaning, so there is neither a model nor a
+	// refutation: the error is the one satisfiability gives, in every type.
+	if (tref ref = tau::get(a).find_top(is<node, tau::ref>))
+		return r.with_error(code::not_found, "unresolved function or "
+			"predicate symbol: no definition applies to it",
+			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 	if (tau::get(a).find_top(is_temporal_quantifier<node>))
 		return r.with_assert_check_error(code::invalid_argument,
 			"Found temporal quantifier in formula");

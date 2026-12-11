@@ -78,6 +78,25 @@ add_repl_test(definitions-whole_tuple_call_arg_type_mismatch
 	"origin(u,v) := (u:sbf = 0 && v = 0). type Point = {a: sbf, b: sbf}. n (p:Point = p) && origin(p)"
 	"disagrees with" NO_FAIL_REGEX)
 set_tests_properties("test_repl-definitions-whole_tuple_call_arg_type_mismatch" PROPERTIES TIMEOUT 60)
+# A definition whose call can never match a definition already given is
+# refused before it is stored, as a mismatched indexed call is: an
+# offset-free (fixed-point) call to an indexed family, and a call to a
+# predicate, which the typed parse alone does not check. The refused
+# definition is not listed.
+add_repl_test(definitions-fixpoint_call_arg_type_mismatch_refused
+	"dfm_b[0](x:tau):tau := 0. dfm_a(x:sbf):sbf := dfm_b(x). defs"
+	"disagrees with the argument types"
+	FAIL_REGEX "[[]2[]] dfm_a")
+set_tests_properties("test_repl-definitions-fixpoint_call_arg_type_mismatch_refused" PROPERTIES TIMEOUT 60)
+add_repl_test(definitions-predicate_call_arg_type_mismatch_refused
+	"dpm_p(x:sbf) := x = 0. dpm_r(x:tau) := dpm_p(x). defs"
+	"disagrees with the argument types"
+	FAIL_REGEX "[[]2[]] dpm_r")
+set_tests_properties("test_repl-definitions-predicate_call_arg_type_mismatch_refused" PROPERTIES TIMEOUT 60)
+# The calls that agree are accepted.
+add_repl_test(definitions-fixpoint_and_predicate_calls_that_agree
+	"dfa_b[0](x:tau):tau := 0. dfa_a(x:tau):tau := dfa_b(x). dfa_p(x:sbf) := x = 0. dfa_r(x:sbf) := dfa_p(x). defs"
+	"[[]4[]] dfa_r[(]x[)] := dfa_p[(]x[)]")
 # A typed constant passed as an argument carries its type on the argument
 # expression, not on the untyped ref_arg around it.
 add_repl_test(definitions-call_constant_arg_type_matches_sbf
@@ -91,10 +110,11 @@ add_repl_test(definitions-call_constant_arg_width_mismatch
 	"Incompatible type information" NO_FAIL_REGEX)
 
 # A reference with no definition at all reaching solve is not an internal
-# error: the solver names the unresolved reference instead.
+# error: solve gives the error sat gives for an unresolved symbol.
 add_repl_test(definitions-solve_unresolved_reference
 	"type Point = {a: sbf, b: sbf}. solve x:Point = x && foo(x.a, x.b) && x.a != 0"
-	"unresolved reference" NO_FAIL_REGEX)
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_FAIL_REGEX)
 set_tests_properties("test_repl-definitions-solve_unresolved_reference" PROPERTIES TIMEOUT 60)
 
 # A definition body brings its own bound variables, numbered per formula, so
@@ -124,6 +144,44 @@ add_repl_test(definitions-head_var_as_ref_arg
 	"q0(b) := (0 != b). q2(a) := q0(a). valid q2(1)" ": T")
 add_repl_test(definitions-head_var_as_ref_arg-false
 	"q0(b) := (0 != b). q2(a) := q0(a). valid q2(0)" ": F")
+
+# A fex or fall in a body may bind the name of a parameter. Below that binder
+# the name is the bound variable, so only the free occurrences of the
+# parameter take the argument. All of them used to take it: f(0) below became
+# 0' & (fex x 0), which is 0, so the query answered F.
+set(_shadow_ok "%[0-9]+: T[\r\n]")
+set(_shadow_bad "%[0-9]+: F|${TAU_REPL_DEFAULT_FAIL_REGEX}")
+add_repl_test(definitions-fex_binder_shadows_parameter
+	"f(x:sbf) := x' & (fex x:sbf x). valid f(0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+add_repl_test(definitions-fall_binder_shadows_parameter
+	"f(x:sbf) := x' | (fall x:sbf x). valid f(1:sbf) = 0"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# The same with the parameter's type left to inference.
+add_repl_test(definitions-fex_binder_shadows_untyped_parameter
+	"f(x) := x' & (fex x:sbf x). valid f(0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# The control: a binder of another name hides nothing.
+add_repl_test(definitions-fex_binder_other_name
+	"f(q:sbf) := q' & (fex x:sbf x). valid f(0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# A binder hides only the parameter of its own name: y takes its argument
+# below fex x.
+add_repl_test(definitions-fex_binder_shadows_one_parameter
+	"f(x:sbf, y:sbf) := (fex x:sbf x & y) | x. valid f(0:sbf, 1:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# The bound name handed to another definition is the bound variable too.
+add_repl_test(definitions-fex_binder_shadows_ref_arg
+	"g(y:sbf) := y. f(x:sbf) := x' & (fex x:sbf g(x)). valid f(0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+# A predicate's body, and a recurrence relation, which calculate_fixed_point
+# unrolls one rule at a time.
+add_repl_test(definitions-fex_binder_shadows_predicate_parameter
+	"p(x:sbf) := (fex x:sbf x) = 1 && x = 0. valid p(0:sbf)"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
+add_repl_test(definitions-rec_fex_binder_shadows_parameter
+	"g[0](x:sbf) := x'. g[n](x:sbf) := g[n-1](x) & (fex x:sbf x). valid g[1](0:sbf) = 1"
+	"${_shadow_ok}" NO_TRACE FAIL_REGEX "${_shadow_bad}")
 
 # The same two defects on a recurrence relation, which is unrolled by
 # calculate_fixed_point one rule at a time rather than through nso_rr_apply's

@@ -42,7 +42,6 @@ const COUNT_SETTERS = {
 	set_max_revision_alts: 0, set_max_consistency_subsets: 4096,
 	set_cache_bound: 4096, set_max_cover_products: 256,
 	set_max_constant_size: 0,
-	set_ltl_qe_max_vars: 0,
 	set_ltl_max_refinement_rounds: 64, set_bf_dependence_max_nodes: 65536,
 	set_log_max_nodes: 10000,
 	set_ba_decision_pins: 4096,
@@ -101,6 +100,14 @@ function runEverySetter(tau) {
 		check(tau['get' + name.slice(3)] === undefined,
 			`get${name.slice(3)} is not bound (no ltlsynt)`);
 	}
+	// ltl-qe-max-vars is gone: no setter or getter, and no option of the name.
+	check(tau.set_ltl_qe_max_vars === undefined
+		&& tau.get_ltl_qe_max_vars === undefined,
+		'set_ltl_qe_max_vars and get_ltl_qe_max_vars are not bound');
+	check(!tau.option_names().includes('ltl-qe-max-vars')
+		&& tau.set_option('ltl-qe-max-vars', '3') === null
+		&& tau.get_option('ltl-qe-max-vars') === null,
+		'ltl-qe-max-vars is no option');
 }
 
 function runTrefBudget(tau) {

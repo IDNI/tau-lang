@@ -223,18 +223,6 @@ inline size_t ltl_max_game_aps_param = 30;
  */
 inline std::string ltl_algorithm_param = "auto";
 
-/**
- * @brief Free-variable cap of the per-variable omcat quantifier-elimination
- * fast path in `aba_existential_feasible`; above it the joint solver decides.
- *
- * With at most two free variables the per-variable check is exact; values
- * above 2 re-enable a fast path that is NOT sound and exist only for
- * measurement, and 0 turns the fast path off. Runtime parameter by policy
- * (`--ltl-qe-max-vars`, REPL `set ltl-qe-max-vars`, `api::set_ltl_qe_max_vars`).
- * Default 2. Read through @ref ltl_qe_max_vars.
- */
-inline size_t ltl_qe_max_vars_param = 2;
-
 /// `ltl-witness`: on UNREALIZABLE, print the environment's winning
 /// strategy (HOA) to stderr.
 inline bool ltl_witness_param = false;
@@ -361,9 +349,6 @@ inline std::string ltl_algorithm_choice() {
 	}
 	return "";
 }
-
-/// Effective free-variable cap of the omcat QE fast path; 0 turns it off.
-inline size_t ltl_qe_max_vars() { return ltl_qe_max_vars_param; }
 
 /**
  * @brief Effective largest state count accepted from an `ltlsynt` HOA
@@ -566,28 +551,13 @@ inline thread_local bool ltl_past_testers_by_environment = false;
 inline thread_local bool ltl_past_over_future_rewrite = true;
 
 /**
- * @brief Set by a caller that decides the formula some other way when the
- * LTL(ABA) pipeline refuses its shape. The refusal then carries only its
- * cause, and the caller adds the closing UNKNOWN line
- * (messages::unknown_realizability_unsupported_shape) itself when the other
- * way gives no verdict either.
+ * @brief Set while a revision made after step 0 decides formulas that read
+ * the run before it in their past operators (fold_run_history in
+ * interpreter.tmpl.h): no past operator of them reads a step before the
+ * revision's, so is_ltl_aba_realizable applies the identities of
+ * rewrite_past_over_future that hold at step 0 at the revision's step.
  */
-inline thread_local bool ltl_refusal_closed_by_caller = false;
-
-/** @brief Sets ltl_refusal_closed_by_caller while alive, when @p on. */
-struct ltl_refusal_closed_by_caller_scope {
-	bool outer = ltl_refusal_closed_by_caller;
-	explicit ltl_refusal_closed_by_caller_scope(bool on) {
-		ltl_refusal_closed_by_caller = outer || on;
-	}
-	~ltl_refusal_closed_by_caller_scope() {
-		ltl_refusal_closed_by_caller = outer;
-	}
-	ltl_refusal_closed_by_caller_scope(
-		const ltl_refusal_closed_by_caller_scope&) = delete;
-	ltl_refusal_closed_by_caller_scope& operator=(
-		const ltl_refusal_closed_by_caller_scope&) = delete;
-};
+inline thread_local bool ltl_past_from_start_time = false;
 
 /**
  * @brief Clears ltl_verdict_incomplete and ltl_verdict_undecided for one
@@ -670,6 +640,15 @@ inline thread_local bool ltl_propositional_synthesis = true;
  * literal by it. The step guards of time constraints still count steps.
  */
 inline thread_local bool ltl_skeleton_without_warm_up = false;
+
+/**
+ * @brief Set while the game of a revision made after step 0 is built. Its
+ * formula is played from the step of the revision, and the decision of a
+ * revision (is_tau_formula_sat at that step) applies only the identities of
+ * rewrite_past_over_future that hold at every step, so
+ * ltl_to_safety_formula_full applies only those too.
+ */
+inline thread_local bool ltl_played_from_later_step = false;
 
 /**
  * @brief Set while one part of a compositional decision is decided, so the

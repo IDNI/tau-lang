@@ -207,6 +207,18 @@ inline cvc5::Term make_bitvector_max(const cvc5::Term& lhs, const cvc5::Term& rh
 inline cvc5::Term make_bitvector_zero_extend(const cvc5::Term& t, size_t extra_bits);
 /// Bits `hi..lo` of `t`, inclusive.
 inline cvc5::Term make_bitvector_extract(const cvc5::Term& t, size_t hi, size_t lo);
+// Functional quantifiers: the join (`fex`) or meet (`fall`) of the
+// bitvector term `body` over every value of the bound variable `var`.
+/// Join of `body` over every value of `var`: bit i is set exactly when some
+/// value of `var` sets bit i of `body`. `var` must come from
+/// make_bitvector_var.
+inline cvc5::Term make_bitvector_join_over(const cvc5::Term& var,
+	const cvc5::Term& body);
+/// Meet of `body` over every value of `var`: bit i is set exactly when every
+/// value of `var` sets bit i of `body`. `var` must come from
+/// make_bitvector_var.
+inline cvc5::Term make_bitvector_meet_over(const cvc5::Term& var,
+	const cvc5::Term& body);
 // Bitvector constants of width `size`. String forms parse `str`/`value`
 // in `base`; the value must fit in `size` bits. bottom_elem is the
 // all-zeros value, top_elem the all-ones value, one the value 1.

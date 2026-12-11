@@ -371,12 +371,6 @@ struct api {
 	 */
 	static result<void> set_ltl_propositions(const std::string& mode);
 	/**
-	 * @brief Free-variable cap of the omcat quantifier-elimination fast
-	 * path (`ltl_qe_max_vars_param`); values above 2 re-enable a fast path
-	 * that is not sound. Default 2, and 0 turns the fast path off.
-	 */
-	static void set_ltl_qe_max_vars(size_t n);
-	/**
 	 * @brief Largest state count accepted from an `ltlsynt` HOA strategy
 	 * (`ltl_hoa_max_states_param`); Default 2^22, 0 = unlimited.
 	 */
@@ -600,9 +594,6 @@ struct api {
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
-	/// The effective free-variable cap of the omcat QE fast path
-	/// (default 2, 0 = off).
-	static size_t get_ltl_qe_max_vars();
 	/// The effective largest accepted HOA state count
 	/// (default 2^22, 0 = unlimited).
 	static size_t get_ltl_hoa_max_states();
@@ -738,7 +729,9 @@ struct api {
 	static result<htref> geth_spec(const std::string& spec);
 
 	/// Parse a recursive definition (rec_relation) and register it
-	/// in the global definitions store.
+	/// in the global definitions store, checked as @ref add_definition
+	/// checks one. With @p simplified false it is read and stored raw,
+	/// and typed for the check only.
 	/// @return Parsed tree, or a structured error on failure.
 	static result<tref> get_definition(const std::string& definition, bool simplified = true);
 	/// @copydoc get_definition
@@ -762,11 +755,18 @@ struct api {
 
 	/// Register a definition from pre-parsed head and body tree nodes.
 	/// Both are converted to htref internally and added to the global
-	/// definitions store.
+	/// definitions store. Before that the definition is typed against the
+	/// registered ones (a raw head and body for this check only; they are
+	/// stored as given) and checked against them: a type error, a case
+	/// whose argument types disagree with the registered cases of its
+	/// family, or a call that can never match the definition it calls
+	/// (an offset-free call to an indexed family and a call to a predicate
+	/// included) refuses it with a type_error and leaves the store as it
+	/// was.
 	/// @return The 1-based definition id (>0) on success (AP1-6: ids are
 	///         1-based precisely so the first definition is distinguishable
 	///         from failure), or a structured error if either argument is
-	///         nullptr.
+	///         nullptr or the definition is refused.
 	static result<size_t> add_definition(tref head, tref body);
 	/// Drop every registered definition, stream declaration and stream
 	/// type. Stream types are process-global and the first spec that
@@ -850,7 +850,10 @@ struct api {
 	/// registering it in the global store, and fails on the first one that
 	/// does not parse; it reads @p expression untyped, so a call still
 	/// matches an untyped definition head, and returns the main formula of
-	/// a spec.
+	/// a spec. It reads the definitions without the heads of the
+	/// registered ones, and @p expression with the heads of the given
+	/// ones alone, so a registered definition of the same name does not
+	/// type them.
 	/// @return The rewritten expression, or a structured error on failure
 	///         (invalid_argument for a null expression).
 	static result<std::string> apply_defs(

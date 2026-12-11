@@ -60,29 +60,29 @@ add_repl_test(quantifier_under_temporal-qlt_witness_stays_off_inner_always
 # constant and cannot be both 0 and 1.
 add_repl_test(quantifier_under_temporal-bv_constant_stream_sat_not_true
 	"sat G(ex x:bv[8] (o1[t]:bv[8] = x && G(o2[t]:bv[8] = x))) && F(o1[t]:bv[8] = {0}:bv[8]) && F(o1[t]:bv[8] = {1}:bv[8])"
-	"UNKNOWN|%[0-9]+: F[\r\n]"
+	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # o2 settles on the value o1 has at each step: o1 is constant again.
 add_repl_test(quantifier_under_temporal-bv_settling_stream_sat_not_true
 	"sat G(ex x:bv[8] (o1[t]:bv[8] = x && F(G(o2[t]:bv[8] = x)))) && F(o1[t]:bv[8] = {0}:bv[8]) && F(o1[t]:bv[8] = {1}:bv[8])"
-	"UNKNOWN|%[0-9]+: F[\r\n]"
+	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # o1 = 0, 1, 0, ... and o2 = 1 - o1: o2 takes o1's value of each step at the
 # next one, and never equals o1 at the same step.
 add_repl_test(quantifier_under_temporal-bv_later_value_sat_not_false
 	"sat G(ex x:bv[8] (o1[t]:bv[8] = x && F(o2[t]:bv[8] = x))) && G(o2[t]:bv[8] != o1[t]:bv[8])"
-	"UNKNOWN|%[0-9]+: T[\r\n]"
+	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: T[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: F[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # o1 keeps its value from each step on, so it is constant.
 add_repl_test(quantifier_under_temporal-sbf_constant_stream_sat_not_true
 	"sat G(ex x:sbf (o1[t]:sbf = x && G(o1[t]:sbf = x))) && F(o1[t]:sbf = 0) && F(o1[t]:sbf != 0)"
-	"UNKNOWN|%[0-9]+: F[\r\n]"
+	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # With o3 never 0, x is o1[t] and o2 keeps it from each step on: o1 is
 # constant.
 add_repl_test(quantifier_under_temporal-unique_zero_sat_not_true
 	"sat G(ex x:sbf ((x ^ o1[t]:sbf = 0 || o3[t]:sbf = 0) && G(o2[t]:sbf = x))) && G(o3[t]:sbf != 0) && F(o1[t]:sbf = 0) && F(o1[t]:sbf != 0)"
-	"UNKNOWN|%[0-9]+: F[\r\n]"
+	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 
 # Controls. Without a temporal operator in the scope the witness is still
@@ -168,7 +168,7 @@ add_repl_test(quantifier_under_temporal-witness_stays_off_semantic_negation
 	NO_TRACE FAIL_REGEX "%1: T[\r\n]" "Error")
 add_repl_test(quantifier_under_temporal-semantic_negation_sat_not_true
 	"fragment ctl_star. sat G(ex x:sbf (x = o1[0]:sbf && -(o1[0]:sbf != x)))"
-	"UNKNOWN|%[0-9]+: F[\r\n]"
+	"could not be decided|no sound reduction to LTL|UNKNOWN|%[0-9]+: F[\r\n]"
 	NO_TRACE FAIL_REGEX "%[0-9]+: T[\r\n]" "Error" TIMEOUT 120 REQUIRES ltlsynt)
 # A `-` over a quantified variable is not decided: the answer is UNKNOWN. A
 # constant put in its place would decide it by reading the variable as a
@@ -176,11 +176,11 @@ add_repl_test(quantifier_under_temporal-semantic_negation_sat_not_true
 # free x is F: the game chooses x itself, and `x != 0` is realizable.
 add_repl_test(quantifier_under_temporal-constant_witness_stays_off_semantic_negation
 	"fragment ctl_star. sat G(ex x:sbf (x = 0 && -(x != 0)))"
-	"UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Error")
+	"no sound reduction to LTL|UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Error")
 # The case split of a bitvector variable puts constants in its place too.
 add_repl_test(quantifier_under_temporal-case_split_stays_off_semantic_negation
 	"fragment ctl_star. sat G(ex x:bv[2] (-(x = {1}:bv[2])))"
-	"UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Error")
+	"no sound reduction to LTL|UNKNOWN" NO_TRACE FAIL_REGEX "%[0-9]+: [TF][\r\n]" "Error")
 add_repl_test(quantifier_under_temporal-free_variable_under_semantic_negation
 	"fragment ctl_star. sat G(x:sbf = 0 && -(x:sbf != 0))"
 	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)

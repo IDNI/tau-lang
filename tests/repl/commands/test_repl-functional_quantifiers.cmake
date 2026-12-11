@@ -52,6 +52,23 @@ add_repl_test(functional_quantifiers-mixed_qelim_ex_fex
 add_repl_test(functional_quantifiers-mixed_qelim_ex_fall
 	"qelim ex y ((fall y (x | y)) & y) = 0" ": T")
 
+# Bitvector arithmetic under fex: x = 3 is a witness, since adding x to every
+# 2-bit y gives every 2-bit value, whose join is 3. Predicate blasting
+# (preprocessing) answered F: it took x + y out of the binder, where y is
+# free. Neither setting may answer F. Until fex over arithmetic is decided,
+# both answer UNKNOWN.
+foreach(_pre false true)
+	add_repl_test(functional_quantifiers-bv_sum_under_fex-preprocessing_${_pre}
+		"valid ex x:bv[2] ((fex y:bv[2] (x + y)) = x)" "UNKNOWN|%[0-9]+: T"
+		FLAGS -c false --preprocessing ${_pre} --bv-widening false NO_TRACE
+		FAIL_REGEX "%[0-9]+: F" REQUIRES bv)
+endforeach()
+# x + 1 reads no bound variable, and blasting it answered F as well.
+add_repl_test(functional_quantifiers-bv_sum_beside_bound_variable
+	"valid all x:bv[2] ((fex y:bv[2] (y & (x + 1))) = x + 1)" "UNKNOWN|%[0-9]+: T"
+	FLAGS -c false --preprocessing true --bv-widening false NO_TRACE
+	FAIL_REGEX "%[0-9]+: F" REQUIRES bv)
+
 # false validity controls
 add_repl_test(functional_quantifiers-invalid_fex
 	"valid (fex x (x & y)) = 0" ": F")
@@ -65,6 +82,23 @@ add_repl_test(functional_quantifiers-closed_fall
 	"valid (fall p p) = 0" ": T")
 add_repl_test(functional_quantifiers-closed_fex_fall
 	"valid (fex x fall y (x | y)) = 1" ": T")
+
+# A fex or fall is a value of its body's type, so it can be an operand of
+# arithmetic, on either side. Type inference used to leave it untyped and
+# refused it as the left operand: "The type :untyped has no arithmetic
+# operations".
+add_repl_test(functional_quantifiers-fex_left_of_addition
+	"valid all x:bv[2] ((fex y:bv[2] (y & x)) + 1 = x + 1)" ": T"
+	FLAGS -c false NO_TRACE REQUIRES bv)
+add_repl_test(functional_quantifiers-fall_left_of_subtraction
+	"valid all x:bv[4] ((fall y:bv[4] (y | x)) - { 3 }:bv[4] = x - { 3 }:bv[4])" ": T"
+	FLAGS -c false NO_TRACE REQUIRES bv)
+add_repl_test(functional_quantifiers-fex_right_of_addition
+	"valid all x:bv[2] (1 + (fex y:bv[2] (y & x)) = x + 1)" ": T"
+	FLAGS -c false NO_TRACE REQUIRES bv)
+add_repl_test(functional_quantifiers-fex_left_of_addition_false
+	"valid all x:bv[2] ((fex y:bv[2] (y & x)) + 1 = x)" ": F"
+	FLAGS -c false NO_TRACE REQUIRES bv)
 
 # the t of a stream offset is not taken for a binder named t
 add_repl_test(functional_quantifiers-offset_not_renamed

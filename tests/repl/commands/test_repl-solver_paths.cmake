@@ -165,3 +165,135 @@ add_repl_test(solver_paths-trailing_operator_hint
 	"sat o1[t]:bv[1] = 1 &&"
 	"hint: the input ends with '&&', which needs an operand after it"
 	FAIL_REGEX "spec terminator" NO_TRACE)
+
+# A free variable in a cast operand is one element with its occurrences
+# outside the cast: one variable, one type. Truth tables by enumeration over
+# x in {0, 1}.
+# (bv[1]) x:bv[1] = 0 && x = 1: F, F.
+add_repl_test(cast_operand_shares_scope-sat
+	"sat (bv[1])x:bv[1]=0 && x=1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(cast_operand_shares_scope-solve
+	"solve (bv[1])x:bv[1]=0 && x=1" "no solution"
+	FAIL_REGEX ":= ")
+# with || the formula is valid: T, T
+add_repl_test(cast_operand_shares_scope-valid
+	"valid (bv[1])x:bv[1]=0 || x=1"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# the annotation after the cast types the operand too, in both orders: T, F
+add_repl_test(cast_operand_shares_scope-annotation_after
+	"sat (bv[1])x=0 && x:bv[1]=0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# (control: devel gives the same)
+add_repl_test(cast_operand_shares_scope-annotation_before
+	"sat x:bv[1]=0 && (bv[1])x=0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# a 0 in an operand takes the type of the operand: products 0, 0
+add_repl_test(cast_operand_shares_scope-constant_in_operand
+	"valid (bv[2])(x:bv[1]*0)=0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# two types for one free variable is a type error
+add_repl_test(cast_operand_shares_scope-two_widths
+	"sat (bv[2])x:bv[1]=0 && x:bv[2]=1" "Incompatible type information"
+	FAIL_REGEX ": [TF]")
+# A stream in a cast operand is the same stream outside: o1 is one bit,
+# always 0 and always 1 at once is impossible.
+add_repl_test(cast_operand_shares_scope-stream_sat
+	"sat G((bv[1])o1[t]:bv[1]=0 && o1[t]=1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(cast_operand_shares_scope-stream_realizable
+	"realizable G((bv[1])o1[t]:bv[1]=0 && o1[t]=1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# The width an atom gives x outside the cast reaches the operand:
+# truth table T, F.
+add_repl_test(cast_operand_shares_scope-inferred_width
+	"sat (bv[1])x=0 && x=0:bv[1]"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# A fex binder of the same name is another variable: the free x keeps its
+# width and the bound x its own type (devel: T). x = 0 holds for x = 0, and
+# fex x x is 1. The cast widens x, so it stays in the formula: inference
+# types a free variable and a fex binder of one name together, which a
+# cast to the operand's own type, once folded, would show.
+add_repl_test(cast_operand_shares_scope-fex_binder_of_the_name
+	"sat (bv[2])x:bv[1]=0 && (fex x:sbf x)!=0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
+# A name is one symbol by lexical binding. An uninterpreted constant is one
+# symbol everywhere: c is one bit, 0 and 1 at once (devel: T).
+add_repl_test(cast_operand_shares_scope-constant
+	"sat (bv[1])<:c>:bv[1]=0 && <:c>=1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(cast_operand_shares_scope-constant_annotated_after
+	"sat <:c>=1 && (bv[1])<:c>:bv[1]=0"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# A bound variable: its annotation outside the cast types the operand
+# (devel: x untyped). Truth table T, F.
+add_repl_test(cast_operand_shares_scope-bound
+	"sat ex x ((bv[1])x=0 && x:bv[1]=0)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# (control: devel gives the same)
+add_repl_test(cast_operand_shares_scope-bound_contradiction
+	"sat ex x ((bv[1])x:bv[1]=0 && x=1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# A variable of a definition: its annotation in the body types the operand.
+add_repl_test(cast_operand_shares_scope-definition
+	"p(y) := (bv[1])y:bv[1]=0 && y=1. sat p(z:bv[1])"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# two types for one bound variable is a type error too
+add_repl_test(cast_operand_shares_scope-bound_two_widths
+	"sat ex x ((bv[2])x:bv[1]=0 && x:bv[2]=1)" "Incompatible type information"
+	FAIL_REGEX "%1:")
+
+# The same with a cast to the variable's own type, at a wider width: x is one
+# byte, and x = 0 && x != 0 has no model (devel: T, and normalize printed
+# x != 0 && x = 0 with two different x).
+add_repl_test(cast_operand_shares_scope-same_type_sat
+	"sat (bv[8]) x:bv[8] = 0 && x != 0"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(cast_operand_shares_scope-same_type_solve
+	"solve (bv[8]) x:bv[8] = 0 && x != 0" "no solution"
+	FAIL_REGEX ":= ")
+# with || every byte satisfies it: T
+add_repl_test(cast_operand_shares_scope-same_type_valid
+	"valid (bv[8]) x:bv[8] = 0 || x != 0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
+# A variable that ex or all binds elsewhere is another variable: the free x
+# is one bit and 0, and ex x:sbf x = 1 holds on its own (renamed: T).
+add_repl_test(cast_operand_shares_scope-logical_binder_of_the_name
+	"sat (bv[1]) x = 0 && x:bv[1] = 0 && (ex x:sbf x = 1)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# Two members of one name are two variables: x.a = 0 and x.b = 1 is a model.
+add_repl_test(cast_operand_shares_scope-two_members
+	"sat ((bv[2])x.a:bv[1]=0 && x.b:sbf=1)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# one member inside and outside the cast is one variable: 0 and 1 at once
+# is impossible (control)
+add_repl_test(cast_operand_shares_scope-one_member
+	"sat ((bv[2])x.a:bv[1]=0 && x.a=1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# A cast inside an operand gives its neighbouring 0 its type: anything times
+# 0 is 0.
+add_repl_test(cast_operand_shares_scope-nested_cast_constant
+	"valid (bv[4])(((bv[2])x:bv[1])*0)=0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")

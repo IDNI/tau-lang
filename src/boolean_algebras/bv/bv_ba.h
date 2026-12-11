@@ -110,7 +110,9 @@ inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 
 /// Widest bit-vector the BDD decision takes; a formula with a wider one goes
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
-/// values outgrows any useful budget. The option `bv-bitblast-max-width`.
+/// values outgrows any useful budget. A formula holding fex or fall is taken
+/// at any width (unless 0), since cvc5 decides those poorly. The option
+/// `bv-bitblast-max-width`.
 inline size_t bv_bitblast_max_width = 16;
 
 /// Wall-clock budget, in seconds, of one nonlinear cvc5 decision (a product,
@@ -275,9 +277,10 @@ using bv_eval_memo = subtree_unordered_map<node, std::unordered_map<size_t, bv>>
 
 /**
  * @brief Memoised worker behind the overload above; caches tref -> term
- * keyed by (tref, ctx). @p ctx identifies the enclosing wff_all/wff_ex
- * instance (0 at top level, else a fresh value from @p ctx_counter minted
- * per quantifier entry) so memo entries don't leak across quantifier scopes.
+ * keyed by (tref, ctx). @p ctx identifies the enclosing binder instance
+ * (wff_all, wff_ex, bf_fall or bf_fex; 0 at top level, else a fresh value
+ * from @p ctx_counter minted per binder entry) so memo entries don't leak
+ * across quantifier scopes.
  *
  * @param form Node to translate.
  * @param vars Bound variable terms, as in the overload above.

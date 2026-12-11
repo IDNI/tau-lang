@@ -253,6 +253,23 @@ void collect_cast_widths(tref t, std::vector<size_t>& out) {
 	for (tref ch : n.get_children()) collect_cast_widths(ch, out);
 }
 
+// @p fm with each variable of @p values (written with its type, "x:bv[8]")
+// replaced by its constant ("{ 5 }:bv[8]"), the way the interpreter and the
+// data game replace a stream by its value. No variable is left afterwards.
+tref with_values(tref fm,
+	std::initializer_list<std::pair<const char*, const char*>> values)
+{
+	subtree_map<node_t, tref> m;
+	for (const auto& [var, value] : values)
+		m[parse_bf_or_fail(var)] = parse_bf_or_fail(value);
+	tref ground = rewriter::replace<node_t>(fm, m);
+	REQUIRE(ground != nullptr);
+	INFO("with values: " << tree<node_t>::get(ground).to_str());
+	REQUIRE(tree<node_t>::get(ground).find_top(is<node_t>(tau::variable))
+		== nullptr);
+	return ground;
+}
+
 // Sets bv_max_width for the lifetime of the enclosing scope and restores
 // whatever value it had before, even on a REQUIRE-failure stack unwind --
 // mirrors bv_widening_scope in test_bv_ba_hooks.cpp (see the memory note on
@@ -601,6 +618,192 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 		tref w2 = widen_atom<node_t>(w).value_or(nullptr);
 		REQUIRE(w2 != nullptr);
 		CHECK(w2 == w);
+	}
+
+	// A side whose value depends on the width of its atom -- it shifts by
+	// a variable amount, or subtracts -- is put under one cast to that
+	// width by the pass: a cast is a boundary, so the width chosen stays
+	// when the variables are later replaced by values and the formula is
+	// normalized again.
+	TEST_CASE("a shift by a variable amount is pinned at the atom's width") {
+		bv_widening_scope widen;
+		// W == base_w: nothing to widen, the side still gets its cast
+		tref src = parse_wff_or_fail("x:bv[8] << y <= z");
+		tref atom = find_atom(src, tau::bf_lteq);
+		// widen_atom itself has nothing to do
+		CHECK(widen_atom<node_t>(atom).value_or(nullptr) == atom);
+		tref out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		CHECK(out != src);
+		const auto& w = tree<node_t>::get(find_atom(out, tau::bf_lteq));
+		INFO("elaborated atom: " << w.to_str());
+		CHECK(w.get_ba_type() == bv_type_id<node_t>(8));
+		const auto& pinned = tree<node_t>::get(w.child(0))[0];
+		REQUIRE(pinned.value.nt == tau::bf_cast);
+		CHECK(get_bv_width<node_t>(pinned.get_ba_type()).value() == 8);
+		// the shift under it is the one that was written
+		CHECK(tree<node_t>::subtree_equals(pinned.child(0),
+			tree<node_t>::get(atom).child(0)));
+		// the other side has nothing that wraps, and is left as it is
+		CHECK(tree<node_t>::get(w.child(1))[0].value.nt == tau::variable);
+		// a second pass leaves the formula alone
+		CHECK(widen_bv_arithmetic<node_t>(out).value_or(nullptr) == out);
+	}
+
+	TEST_CASE("a shift by a variable amount under a sum is pinned at W") {
+		bv_widening_scope widen;
+		tref src = parse_wff_or_fail("(x:bv[8] << y) + z <= k");
+		tref out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		const auto& w = tree<node_t>::get(find_atom(out, tau::bf_lteq));
+		INFO("elaborated atom: " << w.to_str());
+		CHECK(w.get_ba_type() == bv_type_id<node_t>(9));
+		// the whole side, sum included: the sum can wrap at W above a
+		// shift that did
+		const auto& pinned = tree<node_t>::get(w.child(0))[0];
+		REQUIRE(pinned.value.nt == tau::bf_cast);
+		CHECK(get_bv_width<node_t>(pinned.get_ba_type()).value() == 9);
+		const auto& sum = tree<node_t>::get(pinned.child(0))[0];
+		CHECK(sum.value.nt == tau::bf_add);
+		CHECK(sum.get_ba_type() == bv_type_id<node_t>(9));
+		CHECK(widen_bv_arithmetic<node_t>(out).value_or(nullptr) == out);
+	}
+
+	TEST_CASE("a shift by a variable amount beside a bare variable is pinned by one cast") {
+		bv_widening_scope widen;
+		tref src = parse_wff_or_fail("o:bv[8] = x << y");
+		tref out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		CHECK(out != src);
+		const auto& w = tree<node_t>::get(find_atom(out, tau::bf_eq));
+		INFO("elaborated atom: " << w.to_str());
+		// one side is the bare variable, the other one cast to 8 bits
+		// over the shift
+		const bool var0 =
+			tree<node_t>::get(w.child(0))[0].value.nt == tau::variable;
+		const auto& pinned = tree<node_t>::get(w.child(var0 ? 1 : 0))[0];
+		CHECK(tree<node_t>::get(w.child(var0 ? 0 : 1))[0].value.nt
+			== tau::variable);
+		REQUIRE(pinned.value.nt == tau::bf_cast);
+		CHECK(get_bv_width<node_t>(pinned.get_ba_type()).value() == 8);
+		CHECK(tree<node_t>::get(pinned.child(0))[0].value.nt == tau::bf_shl);
+		CHECK(widen_bv_arithmetic<node_t>(out).value_or(nullptr) == out);
+	}
+
+	TEST_CASE("a subtraction under an operator that grows is pinned at W") {
+		bv_widening_scope widen;
+		tref src = parse_wff_or_fail("(x:bv[8] - y) + z <= k");
+		tref out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		const auto& w = tree<node_t>::get(find_atom(out, tau::bf_lteq));
+		INFO("elaborated atom: " << w.to_str());
+		const auto& pinned = tree<node_t>::get(w.child(0))[0];
+		REQUIRE(pinned.value.nt == tau::bf_cast);
+		CHECK(get_bv_width<node_t>(pinned.get_ba_type()).value() == 9);
+		CHECK(tree<node_t>::get(pinned.child(0))[0].value.nt == tau::bf_add);
+		// the side without a subtraction gets its leaf cast only
+		const auto& other = tree<node_t>::get(w.child(1))[0];
+		REQUIRE(other.value.nt == tau::bf_cast);
+		CHECK(tree<node_t>::get(other.child(0))[0].value.nt == tau::variable);
+		CHECK(widen_bv_arithmetic<node_t>(out).value_or(nullptr) == out);
+	}
+
+	TEST_CASE("what is exact, or cannot grow, is not pinned") {
+		bv_widening_scope widen;
+		// a subtraction with nothing growing around it: W == base_w
+		tref src = parse_wff_or_fail("x:bv[8] - y <= z");
+		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
+		// a shift by a literal is exact: widened, no cast around the side
+		src = parse_wff_or_fail("x:bv[8] << { 3 }:bv[8] <= z");
+		tref out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		CHECK(tree<node_t>::get(tree<node_t>::get(
+			find_atom(out, tau::bf_lteq)).child(0))[0].value.nt == tau::bf_shl);
+		// so is a sum: one cast per leaf, none around the side
+		src = parse_wff_or_fail("x:bv[8] + y <= z");
+		out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		CHECK(tree<node_t>::get(tree<node_t>::get(
+			find_atom(out, tau::bf_lteq)).child(0))[0].value.nt == tau::bf_add);
+		// a shift under a cast keeps its own width already
+		src = parse_wff_or_fail("(bv[8]) (x:bv[8] << y:bv[8]) <= z:bv[8]");
+		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
+		// an atom the pass does not see through is left as written (no
+		// type inference: a capture takes no type, see "opaque side")
+		src = tree<node_t>::get("(((bv[8]) x) << $X) + ((bv[8]) y) <= z",
+			tau::get_options{ .parse = { .start = tau::wff },
+				.infer_ba_types = false }).value_or(nullptr);
+		REQUIRE(src != nullptr);
+		REQUIRE(is_bv_type_family<node_t>(tree<node_t>::get(
+			find_atom(src, tau::bf_lteq)).get_ba_type()));
+		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
+		// with widening off the pass does nothing at all
+		bv_widening = false;
+		src = parse_wff_or_fail("x:bv[8] << y <= z");
+		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
+		bv_widening = true;
+	}
+
+	// A written amount too large for size_t is a literal too. needed_width
+	// gives it no growth, so the shift runs at the atom's width, where it
+	// moves every bit out at any width the pass can choose: its value does
+	// not depend on the width, and the side gets no cast.
+	TEST_CASE("a shift by a literal past size_t is not pinned") {
+		bv_widening_scope widen;
+		tref src = parse_wff_or_fail(
+			"x:bv[65] << { 18446744073709551616 }:bv[65] <= z");
+		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
+		src = parse_wff_or_fail(
+			"(x:bv[65] << { 18446744073709551616 }:bv[65]) + y <= z");
+		tref out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		const auto& w = tree<node_t>::get(find_atom(out, tau::bf_lteq));
+		INFO("elaborated atom: " << w.to_str());
+		CHECK(w.get_ba_type() == bv_type_id<node_t>(66));
+		CHECK(tree<node_t>::get(w.child(0))[0].value.nt == tau::bf_add);
+		CHECK(widen_bv_arithmetic<node_t>(out).value_or(nullptr) == out);
+	}
+
+	// A cast the user writes is not a width the pass chose. Every leaf of
+	// these atoms is a cast to the atom's width over a narrower operand,
+	// the shape of an atom the pass has widened. But the sum of two
+	// three-bit values needs four bits, at which the shift by a variable
+	// amount then runs, and the product of two three-bit values six: the
+	// atoms are widened, not taken as widened (and the shift pinned at
+	// three bits).
+	TEST_CASE("user casts at the atom's width are not its chosen width") {
+		bv_widening_scope widen;
+		tref src = parse_wff_or_fail("((bv[3]) y:bv[1] + (bv[3]) y:bv[1])"
+			" = (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2])");
+		tref wide = widen_atom<node_t>(find_atom(src, tau::bf_eq))
+			.value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		INFO("elaborated atom: " << tree<node_t>::get(wide).to_str());
+		CHECK(tree<node_t>::get(wide).get_ba_type() == bv_type_id<node_t>(4));
+		tref out = widen_bv_arithmetic<node_t>(src).value_or(nullptr);
+		REQUIRE(out != nullptr);
+		CHECK(tree<node_t>::get(find_atom(out, tau::bf_eq)).get_ba_type()
+			== bv_type_id<node_t>(4));
+		CHECK(widen_bv_arithmetic<node_t>(out).value_or(nullptr) == out);
+
+		src = parse_wff_or_fail(
+			"(bv[3]) y:bv[2] * (bv[3]) y:bv[2] = { 1 }:bv[3]");
+		wide = widen_atom<node_t>(find_atom(src, tau::bf_eq)).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		CHECK(tree<node_t>::get(wide).get_ba_type() == bv_type_id<node_t>(6));
+	}
+
+	// What the user pinned stays as written: a shift under a cast the user
+	// wrote runs at the cast's width, and an atom whose width holds every
+	// value of its sides exactly needs no widening.
+	TEST_CASE("user casts that hold every value exactly are left as written") {
+		bv_widening_scope widen;
+		tref src = parse_wff_or_fail("((bv[3]) y:bv[1] + (bv[3]) y:bv[1])"
+			" = (bv[3]) (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2])");
+		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
+		src = parse_wff_or_fail(
+			"(bv[16]) x:bv[8] * (bv[16]) y:bv[8] <= { 200 }:bv[16]");
+		CHECK(widen_bv_arithmetic<node_t>(src).value_or(nullptr) == src);
 	}
 
 	TEST_CASE("bf_interval: all three sides extended together") {
@@ -1304,6 +1507,148 @@ TEST_SUITE("bv widening - end-to-end semantics (cvc5)") {
 		const tref val = sol.value().begin()->second;
 		CHECK(std::get<bv>(tree<node_t>::get(val)[0].get_ba_constant())
 			.getBitVectorValue(10) == "250");
+	}
+
+	// The interpreter and the data game replace the variables of an
+	// elaborated formula by values and normalize it again. A shift by a
+	// variable amount runs at the width of its atom and may wrap there: at
+	// one bit x << x is 0 for x = 1. With x replaced by 1 the shift is one
+	// by a literal, which the pass computes exactly -- 2, at two bits --
+	// unless the width chosen for the symbolic atom stays.
+	TEST_CASE("a shift by a variable amount keeps its width under substitution") {
+		bv_widening_scope widen;
+		tref fm = parse_wff_or_fail("x:bv[1] << x = 0");
+		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		CHECK( is_bv_formula_valid<node_t>(wide) ); // 0 << 0 = 0, 1 << 1 = 0
+
+		tref ground = with_values(wide, { { "x:bv[1]", "1:bv[1]" } });
+		tref again = widen_bv_arithmetic<node_t>(ground).value_or(nullptr);
+		CHECK(again == ground);
+		CHECK( is_bv_formula_valid<node_t>(again) );
+	}
+
+	TEST_CASE("a shift by a variable amount under a sum keeps its width under substitution") {
+		bv_widening_scope widen;
+		// W = 9. For x = 255, y = 1, z = 10: 510 + 10 wraps to 8 <= 9.
+		// Widened again at 10 bits it would be 520 <= 9.
+		tref fm = parse_wff_or_fail("(x:bv[8] << y) + z <= k");
+		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		tref ground = with_values(wide, { { "x:bv[8]", "1:bv[8]" },
+			{ "y:bv[8]", "{ 1 }:bv[8]" }, { "z:bv[8]", "{ 10 }:bv[8]" },
+			{ "k:bv[8]", "{ 9 }:bv[8]" } });
+		tref again = widen_bv_arithmetic<node_t>(ground).value_or(nullptr);
+		CHECK(again == ground);
+		CHECK( is_bv_formula_valid<node_t>(again) );
+		// some inputs known, the others not yet: the same
+		tref partly = rewriter::replace<node_t>(wide, subtree_map<node_t, tref>{
+			{ parse_bf_or_fail("x:bv[8]"), parse_bf_or_fail("{ 3 }:bv[8]") },
+			{ parse_bf_or_fail("y:bv[8]"), parse_bf_or_fail("{ 8 }:bv[8]") } });
+		CHECK(widen_bv_arithmetic<node_t>(partly).value_or(nullptr) == partly);
+	}
+
+	// The same for a subtraction that goes below 0, which wraps at the
+	// width of its atom.
+	TEST_CASE("a subtraction under a sum keeps its width under substitution") {
+		bv_widening_scope widen;
+		// W = 9. For x = 0, y = 3, z = 1: (509 + 1) >> 2 = 127 <= 127.
+		// Widened again at 10 bits it would be (1021 + 1) >> 2 = 255.
+		tref fm = parse_wff_or_fail("((x:bv[8] - y) + z) >> { 2 }:bv[8] <= k");
+		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		tref ground = with_values(wide, { { "x:bv[8]", "0:bv[8]" },
+			{ "y:bv[8]", "{ 3 }:bv[8]" }, { "z:bv[8]", "{ 1 }:bv[8]" },
+			{ "k:bv[8]", "{ 127 }:bv[8]" } });
+		tref again = widen_bv_arithmetic<node_t>(ground).value_or(nullptr);
+		CHECK(again == ground);
+		CHECK( is_bv_formula_valid<node_t>(again) );
+	}
+
+	// A complement and a division by zero fill the width they are taken
+	// at, and a sum above them can wrap there: the side stays as widened
+	// when its variables are replaced, and keeps the value it has at W = 9.
+	TEST_CASE("a complement or a division under a sum stays as widened under substitution") {
+		bv_widening_scope widen;
+		// at 9 bits 5' = 506, and 506 + 10 = 516 wraps to 4 <= 7
+		tref fm = parse_wff_or_fail("x:bv[8]' + y <= z");
+		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		tref ground = with_values(wide, { { "x:bv[8]", "{ 5 }:bv[8]" },
+			{ "y:bv[8]", "{ 10 }:bv[8]" }, { "z:bv[8]", "{ 7 }:bv[8]" } });
+		CHECK(widen_bv_arithmetic<node_t>(ground).value_or(nullptr) == ground);
+		CHECK( is_bv_formula_valid<node_t>(ground) );
+
+		// at 9 bits 9 / 0 = 511, and 511 + 1 = 512 wraps to 0 <= 7
+		fm = parse_wff_or_fail("x:bv[8] / y + z <= k");
+		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		ground = with_values(wide, { { "x:bv[8]", "{ 9 }:bv[8]" },
+			{ "y:bv[8]", "0:bv[8]" }, { "z:bv[8]", "{ 1 }:bv[8]" },
+			{ "k:bv[8]", "{ 7 }:bv[8]" } });
+		CHECK(widen_bv_arithmetic<node_t>(ground).value_or(nullptr) == ground);
+		CHECK( is_bv_formula_valid<node_t>(ground) );
+
+		// Values whose comparison a wrong width changes. At 9 bits
+		// 250' + 1 = 262 <= 255 + 10; at 10 bits 250' + 1 = 774.
+		fm = parse_wff_or_fail("x:bv[8]' + y <= z + k");
+		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		ground = with_values(wide, { { "x:bv[8]", "{ 250 }:bv[8]" },
+			{ "y:bv[8]", "{ 1 }:bv[8]" }, { "z:bv[8]", "{ 255 }:bv[8]" },
+			{ "k:bv[8]", "{ 10 }:bv[8]" } });
+		CHECK(widen_bv_arithmetic<node_t>(ground).value_or(nullptr) == ground);
+		CHECK( is_bv_formula_valid<node_t>(ground) );
+		// At 9 bits 255 < 9 / 0 + 0 = 511; at 8 bits 9 / 0 + 0 = 255.
+		fm = parse_wff_or_fail("k:bv[8] < x / y + z");
+		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		ground = with_values(wide, { { "x:bv[8]", "{ 9 }:bv[8]" },
+			{ "y:bv[8]", "0:bv[8]" }, { "z:bv[8]", "0:bv[8]" },
+			{ "k:bv[8]", "{ 255 }:bv[8]" } });
+		CHECK(widen_bv_arithmetic<node_t>(ground).value_or(nullptr) == ground);
+		CHECK( is_bv_formula_valid<node_t>(ground) );
+	}
+
+	// A ground side that subtracts below 0 under a sum: no hook folds it,
+	// and with no cast in it every further pass took the atom for a fresh
+	// one and gave it one more bit, changing what the subtraction wraps to.
+	TEST_CASE("a ground subtraction under a sum is widened once") {
+		bv_widening_scope widen;
+		tref fm = parse_wff_or_fail(
+			"((0:bv[3] - { 3 }:bv[3]) + { 1 }:bv[3]) >> { 2 }:bv[3] = { 3 }:bv[3]");
+		tref once = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(once != nullptr);
+		INFO("widened once: " << tree<node_t>::get(once).to_str());
+		// at W = 4: 0 - 3 = 13, and (13 + 1) >> 2 = 3. At 5 bits it
+		// would be (29 + 1) >> 2 = 7.
+		CHECK( is_bv_formula_valid<node_t>(once) );
+		tref twice = widen_bv_arithmetic<node_t>(once).value_or(nullptr);
+		CHECK(twice == once);
+	}
+
+	// A cast the user writes is not a width the pass chose (see the case
+	// in "atom elaboration shapes"). For x = 2, y = 0 the sum is 0 and the
+	// shift 8 at the four bits the sum needs; taken at three bits, the
+	// shift wrapped to 0 too. And no three-bit y but 1 squares to 1
+	// exactly, though 3 * 3 wraps to 1 at three bits.
+	TEST_CASE("user casts at the atom's width do not decide its width") {
+		bv_widening_scope widen;
+		tref fm = parse_wff_or_fail("((bv[3]) y:bv[1] + (bv[3]) y:bv[1])"
+			" != (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2])");
+		tref wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		tref ground = with_values(wide, { { "x:bv[2]", "{ 2 }:bv[2]" },
+			{ "y:bv[1]", "0:bv[1]" } });
+		tref again = widen_bv_arithmetic<node_t>(ground).value_or(nullptr);
+		REQUIRE(again != nullptr);
+		CHECK( is_bv_formula_valid<node_t>(again) );
+
+		fm = parse_wff_or_fail("(bv[3]) y:bv[2] * (bv[3]) y:bv[2] != { 1 }:bv[3]"
+			" || y:bv[2] = { 1 }:bv[2]");
+		wide = widen_bv_arithmetic<node_t>(fm).value_or(nullptr);
+		REQUIRE(wide != nullptr);
+		CHECK( is_bv_formula_valid<node_t>(wide) );
 	}
 
 	TEST_CASE("subtraction underflow wraps at W (D1)") {
