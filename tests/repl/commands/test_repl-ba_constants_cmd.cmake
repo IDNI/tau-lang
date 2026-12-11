@@ -32,11 +32,12 @@ add_repl_test(ba_qint-long_decimal_reads_back
 	"\\[0, 0.00000000000000088817841970012523233890533447265625\\)")
 add_repl_test(ba_qint-trailing_zeros_fit
 	"n { [0, 1.0000000000000000000000000000000000000000) }:qint" "\\[0, 1\\)")
-# The witness needs an endpoint past 64 bits: sat answers T, so solve must not
-# claim there is none.
-add_repl_test(ba_qint-solve_past_the_endpoints_is_unknown
+# The witness needs an endpoint past 64 bits, which qint holds exactly: solve
+# finds it.
+add_repl_test(ba_qint-solve_past_64_bit_endpoints
 	"solve x:qint != 0 && (x & {[0, 1/9223372036854775807)}:qint') = 0 && x != {[0, 1/9223372036854775807)}:qint"
-	"UNKNOWN: no splitter" FAIL_REGEX "no solution")
+	"x := \\{ \\[1/18446744073709551614, 1/9223372036854775807\\) \\}:qint"
+	FAIL_REGEX "no solution|UNKNOWN|rror")
 
 # A union, top and bot are sets, not points: refused.
 add_repl_test(ba_qlt-union_is_refused "n { 0 | (1, 2) }:qlt = x:qlt"

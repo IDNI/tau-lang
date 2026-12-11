@@ -448,6 +448,41 @@ TEST_SUITE("rewrite_explicit_time") {
 			== "always ([t > 0] -> i1[t-1] = 0)." );
 		CHECK( rewritten("F o1[t-1] = 1") == "F ([t > 0] && o1[t-1] = 1)." );
 		CHECK( rewritten("(o1[t] = 0) U (o1[t-1] = 1)") == "ERROR" );
+
+		// typed: the sat calls fix the type of o1 for the later cases
+		const std::string source = "G (o1[0]:sbf = 0 && o1[t]:sbf = "
+			"o1[t-1]:sbf) && F ([t = 0] && o1[t]:sbf != 0)";
+		const auto out = rewritten(source);
+		CAPTURE(out);
+		CHECK( out == "always o1[0]:sbf = 0 && always ([t > 0] -> "
+			"o1[t]:sbf = o1[t-1]:sbf) && F ([t = 0] && o1[t]:sbf != 0)." );
+		CHECK( rewritten(out) == out );
+		if (ltlsynt_available()) {
+			auto before = api<node_t>::sat(source);
+			auto after = api<node_t>::sat(out);
+			REQUIRE( before.has_value() );
+			REQUIRE( after.has_value() );
+			CHECK_FALSE( before.value() );
+			CHECK_FALSE( after.value() );
+		}
+		// The same initializer in an alternative of a disjunction and in
+		// a sometimes read negatively: there it keeps no always of its
+		// own, and the guard would drop it on a one-step trace (both
+		// rewrites answered T, the formulas F).
+		for (const char* src : { "((G (o1[0] = 0 && o1[t] = o1[t-1])) || "
+			"(G o2[t] = 1)) && F ([t = 0] && o1[t] != 0 && o2[t] != 1)",
+			"!(F (o1[0] != 0 || o1[t] != o1[t-1])) && "
+			"F ([t = 0] && o1[t] != 0)" })
+		{
+			CAPTURE(src);
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			REQUIRE( !r.has_value() );
+			std::stringstream os;
+			r.report().print(os);
+			CHECK( os.str().find("not rewritten: a fixed initializer in an "
+				"always statement that is not a top-level always under "
+				"finite semantics") != std::string::npos );
+		}
 	}
 
 	TEST_CASE("the operand of H is guarded as well as the witness of O") {
@@ -455,6 +490,19 @@ TEST_SUITE("rewrite_explicit_time") {
 		CAPTURE(r);
 		CHECK( r.find("T S ([t > 0] && o1[t-1] = 1)") != std::string::npos );
 		CHECK( r.find("[t > 0] && !(T S") != std::string::npos );
+	}
+
+	// infinite traces reach every step: the guarded initializer is asked
+	TEST_CASE("an initializer in an alternative is guarded on infinite "
+		"traces") {
+		CHECK( rewritten("((G (o1[0] = 0 && o1[t] = o1[t-1])) || "
+			"(G o2[t] = 1)) && F ([t = 0] && o1[t] != 0 && o2[t] != 1)")
+			== "(always ([t > 0] -> o1[0] = 0 && o1[t] = o1[t-1]) || "
+			"always o2[t] = 1) && F ([t = 0] && o1[t] != 0 && "
+			"o2[t] != 1)." );
+		CHECK( rewritten("!(F (o1[0] != 0 || o1[t] != o1[t-1])) && "
+			"F ([t = 0] && o1[t] != 0)") == "!F ([t > 0] && (o1[0] != 0 || "
+			"o1[t] != o1[t-1])) && F ([t = 0] && o1[t] != 0)." );
 	}
 
 	TEST_CASE("a fixed initializer keeps a G of its own") {
