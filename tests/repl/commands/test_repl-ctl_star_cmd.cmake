@@ -245,5 +245,5 @@ foreach(_case "realizable;T" "unrealizable;F")
 endforeach()
 add_raw_repl_test(realizable-no_spot_with_input_is_a_configuration_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
-	"configuration error:[^\n]*ltlsynt[^\n]*\n(.*\n)*configuration error: a tool the decision runs[^\n]*no verdict is given"
+	"configuration error:[^\n]*ltlsynt[^\n]*\n(.*\n)*configuration error: a tool or a setting the decision needs[^\n]*no verdict is given"
 	FAIL_REGEX "UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")

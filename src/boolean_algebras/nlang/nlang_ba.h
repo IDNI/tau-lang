@@ -81,8 +81,10 @@ inline size_t nlang_cache_max_entries = 65536;
 // The oracles answer from a process-wide cache first. A question the oracle
 // does not answer (no API key, a failed request, a status that is not 2xx,
 // a reply without an answer) is an UNKNOWN error, never a default, and is
-// not cached. Each statement goes into the prompt as a JSON string, so its
-// text cannot close the quotes around it.
+// not cached. Without a key the error is also a configuration error: its
+// code is `code::not_found` and it names `nlang-api-key`
+// (missing_configuration). Each statement goes into the prompt as a JSON
+// string, so its text cannot close the quotes around it.
 
 /**
  * @brief Send one chat-completion request to the configured endpoint.
@@ -90,8 +92,8 @@ inline size_t nlang_cache_max_entries = 65536;
  * Blocking; bounded by nlang_http_timeout_sec.
  * @param prompt The user message.
  * @return The reply's content; an UNKNOWN error that says why when no API
- * key is set, the request fails, the status is not 2xx or the reply holds
- * no text.
+ * key is set (a configuration error that names `nlang-api-key`), the
+ * request fails, the status is not 2xx or the reply holds no text.
  */
 result<std::string> llm_query(const std::string& prompt);
 /// @brief Ask the oracle whether @p description is a contradiction.

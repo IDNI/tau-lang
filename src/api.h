@@ -411,8 +411,9 @@ struct api {
 	 * verdict (`ltl_self_check_steps_param`); a clause the run violates,
 	 * a run that stops before its last step, or a program that cannot be
 	 * built makes the answer an internal error (Tau contradicts itself); a
-	 * time or memory limit met during the check gives its own error.
-	 * Default 64, 0 = no check.
+	 * time or memory limit met during the check gives its own error, and a
+	 * program or setting it needs that is missing leaves the verdict
+	 * unchecked, with a warning. Default 64, 0 = no check.
 	 */
 	static void set_ltl_self_check_steps(size_t n);
 	/**
@@ -1230,7 +1231,9 @@ struct api {
 	/// stream variable and no temporal quantifier is read as its implicit
 	/// `always`, so a one-step solver answer only decides unsat. A closed
 	/// formula that normalization leaves undecided is an error whose
-	/// message starts with "UNKNOWN:" (`code::solver_error`), never false.
+	/// message starts with "UNKNOWN:" (`code::solver_error`, or the
+	/// configuration error `code::not_found` when the nlang oracle has no
+	/// key), never false.
 	/// A stream named with a reserved internal prefix is refused with the
 	/// error `run` gives. A free variable is decided; a T of a formula with
 	/// one cannot be self-checked, since `run` refuses it: where the check
