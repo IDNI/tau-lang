@@ -290,3 +290,15 @@ add_raw_repl_test(realizable-no_spot_with_input_is_a_configuration_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
 	"${_no_spot_error}"
 	FAIL_REGEX "no verdict is given|UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
+# Its conjunction is decided as one game and then part by part, or part by
+# part first with ltl-compositional, and both routes ask ltlsynt: the error
+# they share is given once.
+set(_no_spot_twice "(ltlsynt is neither|cannot start other programs).*(ltlsynt is neither|cannot start other programs)")
+foreach(_case "one_game_first;" "parts_first;set ltl-compositional on. ")
+	list(GET _case 0 _name)
+	list(GET _case 1 _set)
+	add_raw_repl_test(realizable-no_spot_with_input_${_name}_error_is_given_once
+		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_set}realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
+		"${_no_spot_error}"
+		FAIL_REGEX "${_no_spot_twice}|no verdict is given|UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
+endforeach()
