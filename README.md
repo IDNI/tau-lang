@@ -2685,10 +2685,15 @@ and inside a formula (`sat (%1) && ...`), with a message that says to use
 it under `overflow on` or to write the formula again. `min` and `max` mean
 the same in both modes.
 
-**A line of several commands.** A line that holds `overflow on|off` or
-`reset` runs command by command: each command is typed in the mode and
-the state the commands before it left, and the line stops at a command
-that does not parse or type.
+**A line of several commands.** Its commands run one by one, as under
+"Basic REPL commands": each is typed in the mode and the state the
+commands before it left, after an `overflow on|off` or a `reset` among
+them as after any other command. A line that holds `overflow off` (or,
+in an `overflow off` session, a directive or a `reset`) stops at a command
+that does not parse or type. On any other line a command refused when it
+is typed or run does not stop the commands after it, unless
+`--error-quits` is set. A line that does not parse runs none of its
+commands.
 
 ### Exact (widened) arithmetic mode
 
@@ -4641,6 +4646,12 @@ which is also what you get if the project was configured with
 An input may span several lines. While it is incomplete, each further line
 starts with the continuation prompt `...>`, aligned with the end of the
 `tau>` prompt.
+
+An input may hold several commands, separated by `.`. They run one by one,
+each read and typed as if it stood on a line of its own. A later command
+knows the definitions, streams and history entries of the earlier ones. It
+takes no type from a variable of another command: after
+`normalize x:bv[3] = 1.` the command `normalize x:bv[8] = 1` types its own `x`.
 
 The Tau REPL provides a set of basic commands that allow you to obtain help,
 version information, exit the REPL and clear the screen. The syntax of
