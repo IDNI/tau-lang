@@ -212,8 +212,9 @@ add_repl_test(ltl_refinement-positional_conjunct_with_eventually_needs_the_atom
 	"realizable (G(o1[0]:bv[1] = 1 || (F([t > 3] && o2[t]:bv[1] = 0)))) && (G(o2[t]:bv[1] = 1)) && (G(o1[t]:bv[1] = 0))"
 	": F" REQUIRES ltlsynt)
 
-# ltl-compositional with an undecided part: a realizable other part leaves
-# the conjunction undecided, an unrealizable one decides it.
+# ltl-compositional with an undecided part: with a realizable other part
+# the conjunction is tried as one game, which leaves it undecided too; an
+# unrealizable other part decides it.
 add_repl_test(ltl_refinement-compositional_undecided_part_is_unknown
 	"set ltl-compositional on. realizable (G(all x (F(o1[t]:bv[1] = x)))) && (G(F(o2[t]:bv[1] = 1)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*UNKNOWN|UNKNOWN.*ltl_compositional_parts:[^\n]*[^0-9]2[^0-9]"

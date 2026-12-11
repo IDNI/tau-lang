@@ -155,6 +155,48 @@ add_repl_test(definitions-rec_quant_body_no_capture
 add_repl_test(definitions-rec_quant_body_fixed_point
 	"${_rec_g}. normalize g(0)" ": T")
 
+# A fixed point call needs a recurrence of the relation it calls. h has only
+# its initial condition, so its call has nothing to enumerate and is refused,
+# with g defined beside it as without; g's own call is still answered. The
+# recurrence of g used to count for h, and the enumeration of h(1) never
+# ended, so a hang here ends at the test's timeout.
+set(_rec_init_only "h[0](y) := y = 0")
+set(_rec_init_only_refused
+	"the recurrence relation has no rules other than initial conditions [(]value=h[(]1[)][)]")
+add_repl_test(definitions-fixed_point_initial_condition_only
+	"${_rec_init_only}. normalize h(1)"
+	"${_rec_init_only_refused}" FAIL_REGEX "%[0-9]+: "
+	TIMEOUT 60)
+add_repl_test(definitions-fixed_point_needs_its_own_recurrence
+	"g[n](y) := g[n-1](y) || y = 0. g[0](y) := F. ${_rec_init_only}. normalize h(1). normalize g(0)"
+	"${_rec_init_only_refused}[^%]*%1: T[\r\n]" FAIL_REGEX "%[0-9]+: F|%2: "
+	TIMEOUT 60)
+
+# The value of a fixed point call comes from its own relation and the ones it
+# reaches. h alternates F, T, F, ... from h[0], so the first value of its loop
+# is F. g and c do not reach h: g's initial condition at 5 used to move the
+# enumeration of h to start at 5 (giving T), and c's cycle used to refuse the
+# call as cyclic.
+set(_rec_alt "h[n](y) := !h[n-1](y). h[0](y) := F")
+add_repl_test(definitions-fixed_point_alternating_first
+	"${_rec_alt}. n h(1) fallback first" ": F")
+add_repl_test(definitions-fixed_point_unrelated_initial_condition
+	"${_rec_alt}. g[5](y) := F. n h(1) fallback first" ": F")
+add_repl_test(definitions-fixed_point_unrelated_cycle
+	"${_rec_alt}. c[n](y) := c[n](y) || y = 0. n h(1) fallback first" ": F")
+
+# Past its initial condition no rule of h covers the argument 1 (h[n] is
+# defined at 0 only), so h(1) is refused instead of enumerated without end;
+# h(0) is T at every index. The initial condition firing at index 0 used to
+# hide that no rule fires later.
+set(_rec_at_zero "h[n](0) := T. h[0](y) := y = 0")
+add_repl_test(definitions-fixed_point_argument_uncovered
+	"${_rec_at_zero}. normalize h(1)"
+	"no recurrence rule applies to the call past its fixed-offset rules.* giving up. [(]value=h[[]1[]][(]1[)][)]"
+	FAIL_REGEX "%[0-9]+: " TIMEOUT 60)
+add_repl_test(definitions-fixed_point_argument_covered
+	"${_rec_at_zero}. normalize h(0)" ": T")
+
 # A definition without arguments (issue #196): k() takes its type from its
 # atom or its definition, as a call with arguments takes it from them. Left
 # untyped, it never matched the typed head of k and was answered F.
