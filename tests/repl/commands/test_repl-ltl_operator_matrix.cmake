@@ -165,8 +165,8 @@ add_repl_test(ltl_operators-witness_keeps_input_up
 	"ENV COUNTER-STRATEGY.*\n  p0 := i1\\[t\\]:bv\\[1\\] = 0\n.*AP: [0-9]+ \"p0\".*\n\\[!0\\] 0\n--END--"
 	REQUIRES ltlsynt)
 
-# An ltlsynt that never answers: the ltl-timeout watchdog kills it, and every
-# command reports UNKNOWN, none a verdict.
+# An ltlsynt that never answers: the time limit of the command ends it, and
+# every command answers that limit, none a verdict.
 if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 	set(_slow "${CMAKE_CURRENT_BINARY_DIR}/slow_ltlsynt")
 	file(WRITE "${_slow}/ltlsynt"
@@ -175,24 +175,24 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_REPL_LTLSYNT_USABLE)
 		"sleep 30\n")
 	file(CHMOD "${_slow}/ltlsynt" PERMISSIONS OWNER_READ OWNER_WRITE
 		OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-	set(_unknown "the realizability of this specification is UNKNOWN")
+	set(_limit "time limit reached")
 	# the formula reads an input: without one realizable answers as sat,
 	# which needs no ltlsynt
 	foreach(_cmd realizable unrealizable)
-		add_raw_repl_test(ltl_operators-timeout_${_cmd}_unknown
-			"TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-timeout 1. ${_cmd} F(o1[t]:bv[1] = i1[t]:bv[1])\""
-			"${_unknown}.*UNKNOWN: the synthesis backend"
-			FAIL_REGEX ": [TF]\n" REQUIRES ltlsynt)
+		add_raw_repl_test(ltl_operators-time_limit_${_cmd}
+			"TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set time-limit 1. ${_cmd} F(o1[t]:bv[1] = i1[t]:bv[1])\""
+			"${_limit}"
+			FAIL_REGEX ": [TF]\n|UNKNOWN" REQUIRES ltlsynt)
 	endforeach()
-	add_raw_repl_test(ltl_operators-timeout_run_unknown
-		"TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set ltl-timeout 1. run 2 steps F(${_o}).\""
-		"${_unknown}.*no strategy was synthesised"
-		FAIL_REGEX "is unrealizable|o1\\[0\\] :=" REQUIRES ltlsynt)
+	add_raw_repl_test(ltl_operators-time_limit_run
+		"TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"set time-limit 1. run 2 steps F(${_o}).\""
+		"${_limit}"
+		FAIL_REGEX "is unrealizable|o1\\[0\\] :=|UNKNOWN" REQUIRES ltlsynt)
 	foreach(_verb gen compile)
-		add_raw_repl_test(ltl_operators-timeout_${_verb}_unknown
-			"d=$(mktemp -d) && printf 'G(F(${_o}))\\n' > \"$d/s.tau\" && cd \"$d\" && TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_LTL_TIMEOUT=1 ${TAU_RUN} ${_verb} s.tau; r=$?; rm -rf \"$d\"; exit $r"
-			"${_unknown}.*no strategy was synthesised"
-			FAIL_REGEX "is unrealizable" REQUIRES ltlsynt hostfs)
+		add_raw_repl_test(ltl_operators-time_limit_${_verb}
+			"d=$(mktemp -d) && printf 'G(F(${_o}))\\n' > \"$d/s.tau\" && cd \"$d\" && TAU_SPOT_BIN=\"${_slow}\" PATH=${TAU_STORE_SPOT_PATH}$PATH TAU_TIME_LIMIT=1 ${TAU_RUN} ${_verb} s.tau; r=$?; rm -rf \"$d\"; exit $r"
+			"${_limit}"
+			FAIL_REGEX "is unrealizable|UNKNOWN" REQUIRES ltlsynt hostfs)
 	endforeach()
 endif()
 

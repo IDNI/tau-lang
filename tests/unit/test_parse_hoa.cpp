@@ -494,6 +494,66 @@ TEST_SUITE("ltlsynt strategy check") {
 		CHECK_FALSE(marks.value());
 	}
 
+	// The check reads the graph Tau runs: the transitions hoa_scan::scan
+	// keeps, which parse_hoa gives the interpreter. Spot reads some valid
+	// HOA differently.
+	TEST_CASE("the check uses the transitions the Tau scanner kept" * doctest::skip(!ltlsynt_available())) {
+		const std::string head = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 1 \"p0\"\nAcceptance: 0 t\n--BODY--\nState: 0\n";
+		// A body line that is no state and no edge with a label is refused
+		// by the Tau scanner (hoa_scan), so the check of such a text gives
+		// no verdict, where Spot would read a graph Tau does not run.
+		SUBCASE("an edge between comment delimiters") {
+			// Spot skips the comment; Tau refuses its lines
+			const auto commented = head + "[0] 0\n/*\n[!0] 0\n*/\n--END--\n";
+			CHECK(parse_hoa(commented).has_error());
+			CHECK(strategy_satisfies("G p0", commented, 60).has_error());
+		}
+		SUBCASE("an indented edge") {
+			// an edge for Spot, a refused body line for Tau
+			const auto indent = head + "[0] 0\n [!0] 0\n--END--\n";
+			CHECK(parse_hoa(indent).has_error());
+			CHECK(strategy_answers_every_input(indent, {}, 60).has_error());
+		}
+		SUBCASE("an empty guard") {
+			// true for Tau, a malformed label for Spot
+			const auto empty_guard = head + "[ ] 0\n--END--\n";
+			auto unconstrained = strategy_satisfies("G p0", empty_guard, 60);
+			REQUIRE(unconstrained.has_value());
+			CHECK_FALSE(unconstrained.value());
+		}
+	}
+
+	TEST_CASE("projection preserves the graph when the output list is absent or wrapped" * doctest::skip(!ltlsynt_available())) {
+		const std::string head = "HOA: v1\r\nStates: 1\r\nStart: 0\r\n";
+		SUBCASE("an indented header after a wrapped AP item") {
+			// the renaming took ` Acceptance: 0 t` into the AP item and
+			// dropped it, and Spot refused the text
+			const auto wrapped = head + "AP: 2 \"i\"\r\n \"o\"\r\n Acceptance: 0 t\r\n"
+				"--BODY--\r\nState: 0\r\n[0&1] 0\r\n[!0&!1] 0\r\n--END--\r\n";
+			auto ok = strategy_answers_every_input(wrapped, { "o" }, 60);
+			REQUIRE(ok.has_value());
+			CHECK(ok.value());
+		}
+		SUBCASE("no AP item and an output name longer than an argument") {
+			// every requested output was projected, in one argument
+			// above MAX_ARG_STRLEN on Linux
+			const auto no_aps = head + "Acceptance: 0 t\n--BODY--\nState: 0\n[t] 0\n--END--\n";
+			auto absent = strategy_answers_every_input(no_aps, { std::string(160000, 'o') }, 60);
+			REQUIRE(absent.has_value());
+			CHECK(absent.value());
+		}
+		SUBCASE("duplicate AP names") {
+			// Renaming must never turn two references to the same
+			// proposition into independent variables. Duplicate
+			// declarations are invalid HOA.
+			const auto duplicate = head + "AP: 2 \"o\" \"o\"\nAcceptance: 0 t\n"
+				"--BODY--\nState: 0\n[0&!1] 0\n--END--\n";
+			auto duplicated = strategy_answers_every_input(duplicate, { "o" }, 60);
+			CHECK_FALSE(duplicated.has_value());
+		}
+	}
+
 	// For this formula the default construction of Spot 2.16 answers
 	// REALIZABLE with a strategy that keeps b false and leaves a and c
 	// free, whose run !a !b !c for ever violates it; Spot 2.16.3 gives a
@@ -570,28 +630,6 @@ TEST_SUITE("ltlsynt proposition lists") {
 	// given and the arguments that hold them.
 	TEST_CASE("the outputs of a strategy check go under short names, in lists that fit") {
 		using v = std::vector<std::string>;
-		// the AP item may be wrapped; only it changes
-		const std::string hoa = "HOA: v1\nStates: 1\nStart: 0\n"
-			"AP: 3 \"in\" \"out one\"\n \"out2\"\nacc-name: all\n"
-			"Acceptance: 0 t\n--BODY--\nState: 0\n[0&1&!2] 0\n--END--\n";
-		auto in = short_output_names(hoa, { "out2", "absent", "out one" });
-		CHECK(in.hoa == "HOA: v1\nStates: 1\nStart: 0\n"
-			"AP: 3 \"a0\" \"a1\" \"a2\"\nacc-name: all\n"
-			"Acceptance: 0 t\n--BODY--\nState: 0\n[0&1&!2] 0\n--END--\n");
-		CHECK(in.remove == v{ "a1", "a2" });
-		// CRLF line ends, and an AP line after --BODY-- is none
-		auto crlf = short_output_names("HOA: v1\r\nAP: 1 \"o\"\r\n"
-			"--BODY--\r\n", { "o" });
-		CHECK(crlf.hoa == "HOA: v1\r\nAP: 1 \"a0\"\n--BODY--\r\n");
-		CHECK(crlf.remove == v{ "a0" });
-		const std::string none = "HOA: v1\n--BODY--\nAP: 1 \"o\"\n";
-		auto as_is = short_output_names(none, { "o" });
-		CHECK(as_is.hoa == none);
-		CHECK(as_is.remove == v{ "o" });
-		// an item that cannot be read leaves the text and the names
-		const std::string odd = "HOA: v1\nAP: 2 \"o\"\n--BODY--\n";
-		CHECK(short_output_names(odd, { "o" }).hoa == odd);
-
 		CHECK(remove_ap_arguments({}).empty());
 		CHECK(remove_ap_arguments({ "a1", "a2", "a3" }, 18)
 			== v{ "--remove-ap=a1,a2", "--remove-ap=a3" });
@@ -874,45 +912,45 @@ TEST_SUITE("spawn_capture") {
 		CHECK(report_has_code(r.report(), code::runtime_error));
 	}
 
-	// SY-RT4 / SY-R5: TAU_LTL_TIMEOUT, read as the ltl-timeout option.
-	// The timeout after the environment is loaded with TAU_LTL_TIMEOUT=v,
-	// or nullopt when the option refuses the text.
-	static std::optional<int> timeout_from_env(const char* v) {
-		EnvGuard g("TAU_LTL_TIMEOUT", v);
-		const size_t saved = ltl_timeout_sec_param;
+	// TAU_TIME_LIMIT, read as the time-limit option. The limit after the
+	// environment is loaded with TAU_TIME_LIMIT=v, or nullopt when the
+	// option refuses the text.
+	static std::optional<size_t> time_limit_from_env(const char* v) {
+		EnvGuard g("TAU_TIME_LIMIT", v);
+		const size_t saved = time_limit_param;
 		auto r = idni::options().load_env("TAU_");
-		std::optional<int> out;
-		if (r.has_value()) out = ltl_timeout_sec();
-		ltl_timeout_sec_param = saved;
+		std::optional<size_t> out;
+		if (r.has_value()) out = time_limit_param;
+		time_limit_param = saved;
 		return out;
 	}
-	TEST_CASE("[TIMEOUT-01] unset keeps the 60s default") {
-		unsetenv("TAU_LTL_TIMEOUT");
-		CHECK(ltl_timeout_sec() == 60);
+	TEST_CASE("[TIMEOUT-01] unset keeps no time limit") {
+		unsetenv("TAU_TIME_LIMIT");
+		CHECK(time_limit_param == 0);
 	}
-	TEST_CASE("[TIMEOUT-02] a number is taken verbatim; 0 disables") {
-		CHECK(timeout_from_env("5") == 5);
-		CHECK(timeout_from_env("0") == 0);
+	TEST_CASE("[TIMEOUT-02] a number is taken verbatim; 0 is no limit") {
+		CHECK(time_limit_from_env("5") == 5u);
+		CHECK(time_limit_from_env("0") == 0u);
 	}
 	TEST_CASE("[TIMEOUT-03] text garbage and negatives are an error") {
-		CHECK(!timeout_from_env("abc"));
-		CHECK(!timeout_from_env("12x"));
-		CHECK(!timeout_from_env("-3"));
+		CHECK(!time_limit_from_env("abc"));
+		CHECK(!time_limit_from_env("12x"));
+		CHECK(!time_limit_from_env("-3"));
 		// blank, not empty: an empty value removes the variable on Windows
-		CHECK(!timeout_from_env(" "));
-		CHECK(ltl_timeout_sec() == 60);
+		CHECK(!time_limit_from_env(" "));
+		CHECK(time_limit_param == 0);
 	}
-	// A value past the one-day maximum is clamped. A value that does not fit
-	// size_t is an error.
+	// A value past the maximum is clamped. A value that does not fit size_t
+	// is an error.
 	TEST_CASE("[TIMEOUT-04] range garbage is clamped, never truncated to 0") {
 		if constexpr (sizeof(std::size_t) < 8) {
-			CHECK(!timeout_from_env("4294967296"));
+			CHECK(!time_limit_from_env("4294967296"));
 		} else {
-			CHECK(timeout_from_env("4294967296") == (int)ltl_timeout_sec_max);
+			CHECK(time_limit_from_env("4294967296") == time_limit_max);
 		}
-		CHECK(timeout_from_env("2147483648") == (int)ltl_timeout_sec_max);
-		CHECK(!timeout_from_env("99999999999999999999"));
-		CHECK(timeout_from_env("86400") == 86400);
+		CHECK(time_limit_from_env("2147483648") == time_limit_max);
+		CHECK(!time_limit_from_env("99999999999999999999"));
+		CHECK(time_limit_from_env("86400") == 86400u);
 	}
 
 } // TEST_SUITE("spawn_capture")

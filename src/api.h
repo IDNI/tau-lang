@@ -240,21 +240,6 @@ struct api {
 	 */
 	static void set_block_squeeze_cap(size_t n);
 	/**
-	 * @brief Cap the temporal-normalization fixpoint searches
-	 * (`find_fixpoint_phi`/`find_fixpoint_chi`); default 500, 0 = unlimited.
-	 *
-	 * Reaching the cap is an error without a verdict.
-	 */
-	static void set_max_fixpoint_steps(size_t n);
-	/**
-	 * @brief Cap the eventual-flag search past the flag boundary in
-	 * `to_unbounded_continuation`; default 500, 0 = unlimited.
-	 *
-	 * Reaching the cap is an error without a verdict, not a proof of
-	 * unsatisfiability.
-	 */
-	static void set_max_flag_search_steps(size_t n);
-	/**
 	 * @brief Cap definition-expansion passes in
 	 * `expand_defs_until_settled`; 0 = unlimited (default). Reaching the
 	 * cap is an error.
@@ -307,6 +292,25 @@ struct api {
 	 */
 	static void set_tref_budget(size_t n);
 	/**
+	 * @brief The time limit of a command, in seconds; 0 sets none, the
+	 * default (`time_limit_param`, global_limits.h). A command is an api
+	 * call made outside any other, a REPL command, the setup of a run or
+	 * one of its steps; the Spot tools and solver processes it starts get
+	 * what is left of it. A command that reaches it fails with the error
+	 * "time limit reached" and gives no verdict. Values above a year
+	 * clamp.
+	 */
+	static void set_time_limit(size_t seconds);
+	/**
+	 * @brief The memory limit of a command, in MB; 0 sets none, the
+	 * default (`memory_limit_param`, global_limits.h). It bounds what
+	 * the command adds to the memory of the process, and all of the
+	 * processes it runs; a command that reaches it fails with the error
+	 * "memory limit reached" and gives no verdict, as does one where an
+	 * allocation fails.
+	 */
+	static void set_memory_limit(size_t megabytes);
+	/**
 	 * @brief Percentage of the tref budget at which the store counts as
 	 * approaching its cap and the interpreter sweeps regardless of its
 	 * own growth trigger. Default 75; 0 or a value above 100 reads as 75,
@@ -346,16 +350,8 @@ struct api {
 	static void set_max_cover_products(size_t n);
 	/** @brief Set the largest region of fresh values, in tree nodes, the
 	 * solver keeps across the steps of a run; past it values come from the
-	 * general solver. Default 2000, 0 = unlimited. */
+	 * general solver. Default 0 = unlimited. */
 	static void set_max_constant_size(size_t n);
-	/**
-	 * @brief Wall-clock cap in seconds on each external Spot call
-	 * (`ltlsynt`, `autfilt`, `ltlfilt`, `ltl2tgba`; `ltl_timeout_sec_param`); 0 disables
-	 * the watchdog,
-	 * a negative value restores the default 60. Values above one day
-	 * (86400) clamp.
-	 */
-	static void set_ltl_timeout_sec(long seconds);
 	/**
 	 * @brief Choose the omcat synthesis algorithm: `"A"`, `"B"`, `"D"` or
 	 * `"auto"` (`ltl_algorithm_param`); default `"auto"`, and the empty string
@@ -426,8 +422,10 @@ struct api {
 	/**
 	 * @brief Widest bitvector whose later fixed step, compared with step t
 	 * in a formula with since or trigger, is split into its values
-	 * (`ltl_fixed_step_split_max_bits_param`); a wider one answers
-	 * UNKNOWN. Default 2, 0 = never split, read as at most 16.
+	 * (`ltl_fixed_step_split_max_bits_param`); a wider one reads a held
+	 * copy over infinite traces, with the same verdict, and is refused over
+	 * finite traces when its clause has since or trigger. Default 2, 0 =
+	 * never split, read as at most 16.
 	 */
 	static void set_ltl_fixed_step_split_max_bits(size_t n);
 	/**
@@ -442,32 +440,6 @@ struct api {
 	 * UNKNOWN. Default 4096, 0 = unlimited.
 	 */
 	static void set_ltl_window_max_paths(size_t n);
-	/**
-	 * @brief Seconds the data game may spend on regions that keep their
-	 * quantifiers, all their questions together, each taking at most a
-	 * quarter of it (`ltl_closed_regions_timeout_param`); past either that
-	 * attempt is undecided. Default 20, and 0 skips the attempt.
-	 */
-	static void set_ltl_closed_regions_timeout(size_t seconds);
-	/**
-	 * @brief Cap on the live nodes of the BDD a data game over codes
-	 * builds (`ltl_data_game_max_nodes_param`); a full table makes the
-	 * game undecided. Default 2^23, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_nodes(size_t n);
-	/**
-	 * @brief Cap on the operation memo entries of the BDD a data game over
-	 * codes builds (`ltl_data_game_max_memo_param`); the memo is emptied
-	 * when it reaches the cap. Default 2^25, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_memo(size_t n);
-	/**
-	 * @brief Cap on the value combinations the data game tabulates for one
-	 * comparison its circuits do not encode
-	 * (`ltl_data_game_max_combinations_param`); past it the comparison has
-	 * no code. Default 4096, 0 = unlimited.
-	 */
-	static void set_ltl_data_game_max_combinations(size_t n);
 	/**
 	 * @brief Cap on the observation props whose impossible joint values the
 	 * synthesis skeleton assumes away (`ltl_max_observations_param`); at
@@ -573,12 +545,6 @@ struct api {
 	/// The effective operand-set size above which block squeezing declines
 	/// (default and 0 = unlimited).
 	static size_t get_block_squeeze_cap();
-	/// The effective temporal-normalization fixpoint cap
-	/// (default 500, 0 = unlimited).
-	static size_t get_max_fixpoint_steps();
-	/// The effective eventual-flag search cap
-	/// (default 500, 0 = unlimited).
-	static size_t get_max_flag_search_steps();
 	/// The effective definition-expansion pass cap
 	/// (default and 0 = unlimited).
 	static size_t get_max_def_passes();
@@ -603,6 +569,10 @@ struct api {
 	/// The effective live tree-node cap (default and 0 =
 	/// unlimited).
 	static size_t get_tref_budget();
+	/// The time limit of a command in seconds (default 0 = none).
+	static size_t get_time_limit();
+	/// The memory limit of a command in MB (default 0 = none).
+	static size_t get_memory_limit();
 	/// The effective soft mark of the tref budget, in percent
 	/// (default 75, always in 1..100).
 	static size_t get_tref_budget_soft_percent();
@@ -622,11 +592,8 @@ struct api {
 	/// (default 256, 0 = unlimited).
 	static size_t get_max_cover_products();
 	/// The effective fresh-value region cap, in tree nodes
-	/// (default 2000, 0 = unlimited).
+	/// (default 0 = unlimited).
 	static size_t get_max_constant_size();
-	/// The effective ltlsynt watchdog in seconds
-	/// (default 60, 0 = off, at most 86400).
-	static long get_ltl_timeout_sec();
 	/// The effective omcat synthesis algorithm (default and an
 	/// unrecognised value read `"auto"`): `"A"`, `"B"`, `"D"` or `"auto"`.
 	static std::string get_ltl_algorithm();
@@ -660,18 +627,6 @@ struct api {
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
-	/// The effective data game's closed-regions budget in seconds
-	/// (default 20, 0 = no attempt).
-	static size_t get_ltl_closed_regions_timeout();
-	/// The effective data game's BDD node cap
-	/// (default 2^23, 0 = unlimited).
-	static size_t get_ltl_data_game_max_nodes();
-	/// The effective data game's BDD memo cap
-	/// (default 2^25, 0 = unlimited).
-	static size_t get_ltl_data_game_max_memo();
-	/// The effective data game's tabulated-combination cap
-	/// (default 4096, 0 = unlimited).
-	static size_t get_ltl_data_game_max_combinations();
 	/// The effective observation prop cap (default 8,
 	/// always in 1..30: 0 reads as 30).
 	static size_t get_ltl_max_observations();
@@ -1316,14 +1271,28 @@ struct api {
 	static result<subtree_map<node, tref>> solve(
 		tref formula,
 		solver_mode mode = solver_mode::general);
+	/// Solve @p formula, a form of a formula whose variables of a point
+	/// type (qlt) were @p asked_points when it was written (see
+	/// point_variables). The minimum and maximum modes answer for these:
+	/// one that @p formula no longer has is bounded by nothing, and a
+	/// satisfiable formula then has no extreme solution
+	/// (code::solver_error). The two-argument overload takes them from
+	/// @p formula itself.
+	static result<subtree_map<node, tref>> solve(
+		tref formula,
+		solver_mode mode,
+		const trefs& asked_points);
 	/// @copydoc solve(const std::string&,solver_mode)
 	static result<std::map<htref, htref>> solve(
 		htref formula,
 		solver_mode mode = solver_mode::general);
 
-	/// Compute the Least General Recursive Solution (LGRS) for a
+	/// Compute the Least General Reproductive Solution (LGRS) for a
 	/// Boolean equation.  The equation must be a single bf_eq equality
-	/// with no non-Boolean operations.
+	/// with no non-Boolean operations, or a formula that folds to T or F:
+	/// T gets the identity on the free variables of the argument (each
+	/// mapped to itself; none when parsing folded it already), F gets
+	/// code::unsat.
 	/// @return A map from variables to their LGRS values, or a structured
 	///         error (code::unsat when no solution exists) on invalid input.
 	static result<std::map<std::string, std::string>> lgrs(

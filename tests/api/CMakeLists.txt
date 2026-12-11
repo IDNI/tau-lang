@@ -5,6 +5,7 @@ set(TESTS
 	htref_api
 	string_api
 	limits
+	limit_entries
 	memory_budget
 	reset
 	ltl_execution

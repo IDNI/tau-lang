@@ -14,8 +14,9 @@
 #define __IDNI__TAU__LTL_ABA_LIMITS_H__
 
 #include "logging.h"
+#include "read_env.h"
 #include <algorithm>
-#include <chrono>
+#include <cstdlib>
 #include <cctype>
 #include <cstddef>
 #include <optional>
@@ -130,51 +131,32 @@ inline constexpr size_t overflow_warnings_max = 8;
 inline size_t ltl_window_max_paths_param = 4096;
 
 /**
- * @brief Seconds the data game may spend on regions that keep their
- * quantifiers (formula_regions::closed_type), all their questions together,
- * each taking at most a quarter of it; past either that attempt is
- * undecided, and the game with it.
- *
- * Runtime parameter by policy (`--ltl-closed-regions-timeout`, REPL
- * `set ltl-closed-regions-timeout`, `api::set_ltl_closed_regions_timeout`);
- * 0 skips the attempt. Default 20. Read through
- * @ref ltl_closed_regions_timeout.
- */
-inline size_t ltl_closed_regions_timeout_param = 20;
-
-/**
- * @brief Most nodes live at once in the BDD of a data game over codes
- * (`code_regions`); a full table makes the game undecided, never a verdict.
- * A product of two bitvector streams wider than 4 bits needs millions of
- * nodes; 2^23 nodes and their tables take about 1 GB.
- *
- * Runtime parameter by policy (`--ltl-data-game-max-nodes`, REPL
- * `set ltl-data-game-max-nodes`, `api::set_ltl_data_game_max_nodes`);
- * 0 = unlimited. Default 2^23. Read through @ref ltl_data_game_max_nodes.
- */
-inline size_t ltl_data_game_max_nodes_param = size_t{1} << 23;
-
-/**
- * @brief Most entries of the operation memo of a data game's BDD; the memo
- * is emptied when it reaches the cap, which costs recomputation only.
- *
- * Runtime parameter by policy (`--ltl-data-game-max-memo`, REPL
- * `set ltl-data-game-max-memo`, `api::set_ltl_data_game_max_memo`);
- * 0 = unlimited. Default 2^25. Read through @ref ltl_data_game_max_memo.
- */
-inline size_t ltl_data_game_max_memo_param = size_t{1} << 25;
-
-/**
  * @brief Most value combinations the data game tabulates for one comparison
  * its circuits do not encode (`tabulate`); past it the comparison has no
- * code, and the game falls back to formula regions or is undecided.
+ * code, and the game takes formula regions for it.
  *
- * Runtime parameter by policy (`--ltl-data-game-max-combinations`, REPL
- * `set ltl-data-game-max-combinations`,
- * `api::set_ltl_data_game_max_combinations`); 0 = unlimited. Default 4096.
- * Read through @ref ltl_data_game_max_combinations.
+ * A choice of method, not a limit: one normalization per combination is
+ * cheaper than the formula regions only for few combinations: the 2^24 of
+ * three 8-bit values would hold a command for hours, where the formula
+ * regions ask one question for the comparison. The default of the removed
+ * option `ltl-data-game-max-combinations`; no option sets it.
  */
-inline size_t ltl_data_game_max_combinations_param = 4096;
+inline constexpr size_t data_game_tabulate_max = 4096;
+
+/**
+ * @brief A hook of the tests: most live nodes of the BDD of a data game over
+ * codes, so few that the codes do not fit and the game is decided on
+ * formulas. 0, the default, leaves the table to data_game_bdd_caps (2^23
+ * nodes, or what the memory limit of the command leaves). No option sets
+ * it: a test sets it, or the environment variable
+ * TAU_TEST_DATA_GAME_MAX_NODES when tau starts.
+ */
+inline size_t data_game_test_max_nodes = [] {
+	auto v = read_env("TAU_TEST_DATA_GAME_MAX_NODES");
+	if (!v.has_value() || !v.value()) return size_t{0};
+	return static_cast<size_t>(std::strtoull(v.value()->c_str(), nullptr,
+		10));
+}();
 
 /**
  * @brief Most observation props whose impossible joint values the skeleton
@@ -230,24 +212,6 @@ inline size_t compile_build_timeout = 3600;
  * Read through @ref ltl_max_game_aps.
  */
 inline size_t ltl_max_game_aps_param = 30;
-
-/**
- * @brief Wall-clock cap, in seconds, on each synthesis request; 0 disables
- * the watchdog. The constructions a request asks `ltlsynt` for and the tools
- * that check a strategy share it, each tool getting the time left, so one
- * verdict takes at most this long; so does the `ltlfilt` tautology check.
- *
- * Runtime parameter by policy (`--ltl-timeout`, REPL `set ltl-timeout`,
- * `api::set_ltl_timeout_sec`). Default @ref ltl_timeout_sec_default, at most
- * @ref ltl_timeout_sec_max: the setter and the option clamp a larger value.
- * Read through @ref ltl_timeout_sec.
- */
-inline constexpr size_t ltl_timeout_sec_default = 60;
-/// @copydoc ltl_timeout_sec_default
-inline size_t ltl_timeout_sec_param = ltl_timeout_sec_default;
-
-/// Largest accepted `ltl_timeout_sec_param`: one day.
-inline constexpr size_t ltl_timeout_sec_max = 86400;
 
 /**
  * @brief Synthesis algorithm override for the omcat (qlt) encodings:
@@ -330,12 +294,16 @@ inline size_t ltl_strategy_max_states_param = 0;
  * formula with since or trigger, is split into its values.
  *
  * Such a comparison c(x[k]) becomes OR_v (x[k] = v && c(v)), one case per
- * value, so each bit doubles the cases. A wider one would need a forward
- * reference, which a clause with since or trigger refuses, and answers
- * UNKNOWN. Runtime parameter by policy (`--ltl-fixed-step-split-max-bits`,
+ * value, so each bit doubles the cases. A wider one reads a held copy of
+ * x[k] and, before step k, the value ahead, which delays its clause; over
+ * infinite traces the verdict is the same either way, only the encoding
+ * differs, and over finite traces a clause with since or trigger that reads
+ * ahead is refused. Runtime
+ * parameter by policy (`--ltl-fixed-step-split-max-bits`,
  * REPL `set ltl-fixed-step-split-max-bits`,
- * `api::set_ltl_fixed_step_split_max_bits`); 0 = never split. Default 2:
- * ltlsynt does not finish the game of a 3-bit split in minutes.
+ * `api::set_ltl_fixed_step_split_max_bits`);
+ * 0 = never split. Default 2: ltlsynt does not finish the game of a 3-bit
+ * split in minutes.
  * Read through @ref ltl_fixed_step_split_max_bits.
  */
 inline size_t ltl_fixed_step_split_max_bits_param = 2;
@@ -358,14 +326,6 @@ inline std::string ltl_propositions_param = "hybrid";
 /// solver on matching shapes. It changes logging only, never a verdict.
 inline bool phi_delta_crosscheck_param = false;
 
-
-/**
- * @brief Effective `ltlsynt` watchdog in seconds (0 = disabled).
- * @return The timeout in seconds, in [0, @ref ltl_timeout_sec_max].
- */
-inline int ltl_timeout_sec() {
-	return (int) std::min(ltl_timeout_sec_param, ltl_timeout_sec_max);
-}
 
 /**
  * @brief The synthesis algorithm @p v names, upper-cased: `"A"`, `"B"`,
@@ -498,6 +458,35 @@ struct ltl_semantics_scope {
 	ltl_semantics_scope& operator=(const ltl_semantics_scope&) = delete;
 };
 
+/// True when a formula rewritten now is read over finite traces: inside a
+/// decision over finite traces, or outside every decision (when a command
+/// runs) under `ltl-semantics finite`.
+inline bool ltl_finite_reading() {
+	return ltl_finite_decision || ltl_finite_routing();
+}
+
+/// True while the forward references of a parsed command line are shifted
+/// (get_options::defer_past_forward_shift). shift_forward_references then
+/// leaves as written a formula whose clause with since or trigger reads
+/// ahead: whether that clause is delayed or refused depends on the trace
+/// semantics, and a `set ltl-semantics` on the same line runs after the
+/// parse, as do the commands that decide a formula the line stores. It
+/// leaves a formula that calls a definition, and the body of a definition,
+/// as written too, as their since and trigger meet only once the calls are
+/// expanded. The command that takes the formula shifts it.
+inline thread_local bool defer_past_forward_shift = false;
+
+/// The extent of a shift that sets defer_past_forward_shift.
+struct defer_past_forward_shift_scope {
+	bool saved = defer_past_forward_shift;
+	defer_past_forward_shift_scope() { defer_past_forward_shift = true; }
+	~defer_past_forward_shift_scope() { defer_past_forward_shift = saved; }
+	defer_past_forward_shift_scope(
+		const defer_past_forward_shift_scope&) = delete;
+	defer_past_forward_shift_scope& operator=(
+		const defer_past_forward_shift_scope&) = delete;
+};
+
 /// The proposition of an LTLf skeleton that holds on the finite trace.
 inline constexpr const char* ltl_alive_prop = "__alive";
 
@@ -528,38 +517,6 @@ inline size_t ltl_data_fixpoint_rounds() {
  * check (0 = unlimited).
  */
 inline size_t ltl_window_max_paths() { return ltl_window_max_paths_param; }
-
-/**
- * @brief Effective budget, in seconds, of the data game's regions that keep
- * their quantifiers (0 = no such attempt).
- */
-inline size_t ltl_closed_regions_timeout() {
-	return ltl_closed_regions_timeout_param;
-}
-
-/**
- * @brief Effective cap on the live nodes of a data game's BDD
- * (0 = unlimited).
- */
-inline size_t ltl_data_game_max_nodes() {
-	return ltl_data_game_max_nodes_param;
-}
-
-/**
- * @brief Effective cap on the operation memo entries of a data game's BDD
- * (0 = unlimited).
- */
-inline size_t ltl_data_game_max_memo() {
-	return ltl_data_game_max_memo_param;
-}
-
-/**
- * @brief Effective cap on the value combinations the data game tabulates per
- * comparison (0 = unlimited).
- */
-inline size_t ltl_data_game_max_combinations() {
-	return ltl_data_game_max_combinations_param;
-}
 
 /**
  * @brief Effective cap on the observation props whose joint values are
@@ -607,32 +564,6 @@ inline thread_local bool ltl_past_testers_by_environment = false;
  * read the original formula that way.
  */
 inline thread_local bool ltl_past_over_future_rewrite = true;
-
-/**
- * @brief Set when the last data game ran past `ltl-timeout`. The checks that
- * would follow it read the same steps with no bound, so the decision stops.
- */
-inline thread_local bool ltl_data_game_timed_out = false;
-
-/**
- * @brief While a data game is solved, when its `ltl-timeout` passes. Every
- * step of the game that can take long reads it through
- * @ref ltl_data_game_past_deadline.
- */
-inline thread_local std::optional<std::chrono::steady_clock::time_point>
-	ltl_data_game_deadline;
-
-/**
- * @brief Whether the data game being solved is past its `ltl-timeout`; sets
- * @ref ltl_data_game_timed_out when it is.
- */
-inline bool ltl_data_game_past_deadline() {
-	if (!ltl_data_game_deadline
-		|| std::chrono::steady_clock::now() < *ltl_data_game_deadline)
-			return false;
-	ltl_data_game_timed_out = true;
-	return true;
-}
 
 /**
  * @brief Set by a caller that decides the formula some other way when the
@@ -747,8 +678,11 @@ inline thread_local bool ltl_skeleton_without_warm_up = false;
 inline thread_local bool ltl_compositional_part = false;
 
 /// A formula reading more than this many stream positions has its verdict
-/// decided part by part where it splits, also without `ltl-compositional`:
-/// one game over all of them grows exponentially with the parts.
+/// decided part by part first where it splits, also without
+/// `ltl-compositional`: one game over all of them grows exponentially with
+/// the parts. Not a limit: when the parts leave the verdict open the whole
+/// formula is tried, and the other way round, so it orders the two ways and
+/// changes no verdict.
 inline constexpr size_t ltl_split_verdict_above = 8;
 
 /// Set when a verdict was reached part by part without `ltl-compositional`,

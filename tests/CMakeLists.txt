@@ -119,6 +119,7 @@ endif()
 # the list are not built and the other entries register disabled.
 set(TAU_SLOW_TESTS
 	test_repl-ltl_sweep
+	test_repl-ltl_env-slow_ltlsynt_waited_for
 	test_pointwise_revision_matrix
 	test_ltl_aba
 	test_ltl_fuzz
@@ -138,6 +139,10 @@ option(TAU_TEST_SKIP_SLOW "Leave out the tests of TAU_SLOW_TESTS" OFF)
 # runs once. test_ltl_aba: the second test starts at "smaller tables never
 # change the verdict", which takes over half of the suite's release time.
 set(TAU_TEST_SHARDS_test_ltl_aba 1-496 497-)
+# test_bv_overflow_oracle: one test per doctest case (the parts of the
+# oracle), each well inside the default timeout.
+set(TAU_TEST_SHARDS_test_bv_overflow_oracle
+	1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 9-9 10-10 11-)
 
 # _tau_test_shards(<suite> <out_names> <out_args>): the tests <suite> registers
 # and, for each, its doctest arguments joined by commas.
@@ -464,9 +469,10 @@ function(_tau_add_test_target N src work_dir)
 	# on the CI hardware, and test_ltl_fuzz's three property runs take
 	# 400-550 s alone in a -O0 build, so any parallel load tips it over;
 	# test_pointwise_revision_matrix revises 324 pairs of shapes three
-	# times over, 360 s in a release build.
+	# times over, 360 s in a release build. test_bv_overflow_oracle decides
+	# thousands of small bitvector formulas per shard, minutes each at -O0.
 	# Everything else gets the default.
-	if("${N}" MATCHES "^test_(ltl_aba|ltl_soundness_regression|ltl_fuzz|pointwise_revision_matrix)$")
+	if("${N}" MATCHES "^test_(ltl_aba|ltl_soundness_regression|ltl_fuzz|pointwise_revision_matrix|bv_overflow_oracle)$")
 		set(_TAU_TEST_TIMEOUT 1500)
 	else()
 		set(_TAU_TEST_TIMEOUT 600)

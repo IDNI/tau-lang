@@ -191,7 +191,10 @@ bool contains(tref fm, tref sub_fm) {
 		return it->second;
 #endif // TAU_CACHE
 	bool is_contained = false;
+	// A search builds no node, so it polls the limits of the command
+	// itself: it may walk a formula of millions of nodes.
 	auto has_sub_fm = [&sub_fm, &is_contained](tref n) {
+		poll_limits();
 		if (tree<node>::subtree_equals(n, sub_fm))
 			return is_contained = true, false;
 		return true;
@@ -276,8 +279,22 @@ bool moves_witness_out_of_context(tref var, tref term, tref scope) {
 template <NodeType node>
 bool is_point_term(size_t ba_type, tref term) {
 	using tau = tree<node>;
-	if (tau::get(term).child_is(tau::variable)) return true;
-	return pack_dense_order_compare<node>(ba_type, term, term) == 0;
+	const auto& t = tau::get(term);
+	if (t.child_is(tau::variable)) return true;
+	// the typed 0 and 1 of a point type are its rationals 0 and 1
+	if ((t.child_is(tau::bf_t) || t.child_is(tau::bf_f))
+		&& pack_type_is_non_aba_omcat<node>(ba_type)) return true;
+	if (!t.has_child() || !t[0].is_ba_constant()) return false;
+	// a constant of an algebra that says which of its constants are
+	// values (qlt: one exact rational or one named point) is a point
+	// exactly when it is one, not when its order compares it equal to
+	// itself (an inexact singleton did)
+	return std::visit([&](const auto& x) {
+		if constexpr (requires { tau_constant_is_value(x); })
+			return tau_constant_is_value(x);
+		else return pack_dense_order_compare<node>(ba_type, term, term)
+			== 0;
+	}, t[0].get_ba_constant());
 }
 
 /** @internal @copydoc order_is_total @endinternal */

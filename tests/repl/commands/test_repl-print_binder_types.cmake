@@ -29,8 +29,13 @@ add_repl_test(print_binder_types-typed_by_a_cast
 	"ex x:bv[2] x=(bv[2])i[0]:bv[1]"
 	"%1: ex b1 b1 = [(]bv\\[2\\][)] i\\[0\\]:bv\\[1\\]")
 # the transform hunt: dnf of a qlt binder printed it untyped, and the text
-# read back over tau is satisfiable where the formula is not
-add_repl_test(print_binder_types-dnf_qlt_binder "dnf ex x:qlt x<x'"
-	"%1: ex b1:qlt b1 < b1'" REQUIRES qlt)
+# read back over tau is satisfiable where the formula is not. A qlt value
+# is one rational and has no complement (#323), so the formula compares two
+# points, which a total order makes comparable and a Boolean algebra need
+# not (`sat ex x ex y !(x <= y) && !(y <= x)` over tau is T)
+add_repl_test(print_binder_types-dnf_qlt_binder
+	"dnf ex x:qlt ex y:qlt !(x <= y) && !(y <= x)"
+	"%1: ex b[0-9]+:qlt, b[0-9]+:qlt " REQUIRES qlt)
 add_repl_test(print_binder_types-dnf_qlt_binder_reads_back
-	"dnf ex x:qlt x<x'. sat (%1)" "%2: F[\r\n]" REQUIRES qlt)
+	"dnf ex x:qlt ex y:qlt !(x <= y) && !(y <= x). sat (%1)" "%2: F[\r\n]"
+	REQUIRES qlt)

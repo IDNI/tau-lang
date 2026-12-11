@@ -167,7 +167,9 @@ std::string early_time_warning(tref spec);
  *   `[t > k-1] && x` on the right of `S`, the left of `T` and under `O`.
  * - under `--ltl-semantics finite` nothing is shifted (a trace can end
  *   before the shifted obligation), and U, R and W that read back are
- *   refused.
+ *   refused, and so is an always statement (or a negated sometimes) that
+ *   holds a fixed initializer and is not a top-level always: a trace can
+ *   end before its guard opens, and the guard would drop the initializer.
  *
  * A formula that calls a definition (one of @p spec or one stored apart,
  * a recurrence included) is refused, naming the first call: neither

@@ -258,6 +258,9 @@ struct count_setter {
 	size_t (*get)();
 };
 constexpr count_setter count_setters[] = {
+	{ "set_time_limit", &tau_api::set_time_limit, &tau_api::get_time_limit },
+	{ "set_memory_limit", &tau_api::set_memory_limit,
+		&tau_api::get_memory_limit },
 	{ "set_block_max_splits", &tau_api::set_block_max_splits,
 		&tau_api::get_block_max_splits },
 	{ "set_block_max_rounds", &tau_api::set_block_max_rounds,
@@ -268,10 +271,6 @@ constexpr count_setter count_setters[] = {
 		&tau_api::get_lgrs_max_vars },
 	{ "set_block_squeeze_cap", &tau_api::set_block_squeeze_cap,
 		&tau_api::get_block_squeeze_cap },
-	{ "set_max_fixpoint_steps", &tau_api::set_max_fixpoint_steps,
-		&tau_api::get_max_fixpoint_steps },
-	{ "set_max_flag_search_steps", &tau_api::set_max_flag_search_steps,
-		&tau_api::get_max_flag_search_steps },
 	{ "set_max_def_passes", &tau_api::set_max_def_passes,
 		&tau_api::get_max_def_passes },
 	{ "set_max_enum_steps", &tau_api::set_max_enum_steps,
