@@ -5554,7 +5554,11 @@ The public C++ API is [`src/api.h`](src/api.h). All operations are exposed as
 static methods on `api<node>`, and cover parsing (`get_spec`, `get_formula`,
 `get_term`, `get_definition`, ...), printing, substitution and instantiation,
 the logical procedures, the normal forms and the execution of specifications
-(`get_interpreter`, `get_inputs_for_step`, `step`). `unsat_core` returns a
+(`get_interpreter`, `get_inputs_for_step`, `step`). `get_interpreter` applies
+a definition registered with `get_definition` to a call of it, as the REPL's
+`run` applies a session definition. An interpreter keeps the definitions
+registered when it was built: one registered later changes neither its steps
+nor a revision given to `update` or `can_extend`. `unsat_core` returns a
 subset-minimal set of a specification's top-level conjuncts that is already
 unrealizable (or unsatisfiable), and `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as

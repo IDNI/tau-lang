@@ -882,6 +882,22 @@ bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
 	return true;
 }
 
+// The revision @p formula of @p i with the definitions registered when @p i
+// was built (interpreter::registered_definitions) applied, each typed with
+// its calls (join_registered_definitions).
+template <NodeType node>
+result<tref> revision_with_definitions(const interpreter<node>& i,
+	tref formula)
+{
+	result<tref> r;
+	const tref joined = join_registered_definitions<node>(formula,
+		i.registered_definitions);
+	if (joined == formula) return r.with_value(formula);
+	TAU_TRY(tref typed, api<node>::simplify(joined));
+	TAU_TRY(tref applied, api<node>::apply_defs(subtree_set<node>{}, typed));
+	return r.with_value(applied);
+}
+
 template <NodeType node>
 result<bool> api<node>::can_extend(interpreter<node>& i,
 	const std::string& psi)
@@ -892,6 +908,7 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 		// variables of the revision as written
 		TAU_TRY(tref formula, get_formula(psi));
 		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
+		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.can_extend(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);
@@ -907,6 +924,7 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 		TAU_TRY(tref formula, get_formula(psi));
 		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
 		warn_implicit_always<node>(formula, r);
+		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.update(formula));
 		if (!verdict) return r;
 		return r.with_assert_check_value(*verdict);
