@@ -839,8 +839,8 @@ jobs:
       # package supplies the tools.
       - name: Install the binding venv, coreutils, and ccache
         run: |
-          brew install coreutils ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          brew install coreutils
+          scripts/ci/install-ccache-macos.sh
           ./dev dep-python-venv
 
       - name: Install oras for the compiler cache
@@ -1026,8 +1026,8 @@ jobs:
 
       - name: Install the binding venv, spot, coreutils, and ccache
         run: |
-          brew install spot coreutils ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          brew install spot coreutils
+          scripts/ci/install-ccache-macos.sh
           ./dev dep-python-venv
 
       - name: Install oras for the compiler cache
