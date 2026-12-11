@@ -4415,7 +4415,12 @@ static result<data_game_verdict> solve_data_game_once(
 	// is asked for, or fits, changes no verdict.
 	const bool keep = strategy != nullptr;
 	bool have_strategy = false;
+	// what kept the strategy of a won game from being built
 	std::string missing;
+	auto note_missing = [&](const std::string& why) {
+		if (missing.find(why) == std::string::npos)
+			missing += (missing.empty() ? "" : "; ") + why;
+	};
 	// The won game solved again on `regions` with the moves recorded;
 	// nullopt when they do not fit, after saying what stopped them
 	// (`other` when no bound did). The build runs under the limits of the
@@ -4435,8 +4440,7 @@ static result<data_game_verdict> solve_data_game_once(
 			b.reset();
 			LOG_DEBUG << "Data game won, but its strategy could not be "
 				"built: " << why;
-			if (missing.find(why) == std::string::npos)
-				missing += (missing.empty() ? "" : "; ") + why;
+			note_missing(why);
 		}
 		return b;
 	};
@@ -4520,6 +4524,10 @@ static result<data_game_verdict> solve_data_game_once(
 				have_strategy = true;
 			}
 		}
+		// codes that ran out of nodes before a verdict leave the strategy
+		// to the formula regions
+		if (keep && !wins && codes.out_of_room())
+			note_missing("the node table of the codes is full");
 		drops.append(std::move(codes.rep));
 		// with no route to fall back to, a table full at the size the
 		// memory limit left it is that limit reached
@@ -4559,6 +4567,11 @@ static result<data_game_verdict> solve_data_game_once(
 			? build(regions, rounds, [] { return "the moves could not "
 				"be read on the formula regions"; })
 			: std::nullopt;
+		// so a game won there has no strategy, whatever stopped the codes
+		// and the regions before
+		if (keep && mode && wins && *wins)
+			note_missing("the game was won on regions that keep their "
+				"quantifiers, which give no moves to play");
 		if (b) {
 			auto st = std::make_shared<formula_strategy<node>>();
 			describe_strategy<node>(*st, arena, atoms);
