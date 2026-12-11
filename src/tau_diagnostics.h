@@ -103,8 +103,8 @@ struct messages {
 		= "UNKNOWN: the synthesis backend failed or produced no "
 		  "verdict; realizability could not be decided";
 	static constexpr sv no_verdict_configuration
-		= "configuration error: a tool the decision runs is missing or "
-		  "not trusted (see above), so no verdict is given";
+		= "configuration error: a tool or a setting the decision needs "
+		  "is missing or not trusted (see above), so no verdict is given";
 	static constexpr sv no_verdict_internal
 		= "internal error: a step of the decision failed (see above), so "
 		  "no verdict is given";
@@ -275,10 +275,34 @@ inline bool report_has_attr(const report& rep, idni::int_t lbl) {
 	return report_attr_value(rep, lbl).has_value();
 }
 
+/// @brief Whether node @p n of @p rep is a configuration error: a
+/// `code::not_found` node that names (`label::name`) what the user has not
+/// set up, a program missing or not trusted as spawn_capture and the Spot
+/// backend name it, or a setting such as the API key of the nlang oracle.
+/// @param rep The report owning @p n.
+/// @param n A node of @p rep.
+/// @return True when @p n is such an error.
+inline bool names_missing_configuration(const report& rep,
+	const diag::node& n)
+{
+	return n.tag == code::not_found
+		&& node_attr_value(rep, n, label::name).has_value();
+}
+
+/// @brief The name of the first program or setting @p rep finds missing
+/// (names_missing_configuration).
+/// @param rep The report to search.
+/// @return The name, or nullopt when @p rep holds no configuration error.
+inline std::optional<std::string> missing_configuration(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (names_missing_configuration(rep, n))
+			return node_attr_text(rep, n, label::name);
+	return std::nullopt;
+}
+
 /// @brief Closes a decision that got no verdict with the error that names
-/// its cause in the report of @p r: a configuration error when a program
-/// the decision runs is missing or not trusted (a `code::not_found` node
-/// naming the program, as spawn_capture and the Spot backend report it),
+/// its cause in the report of @p r: a configuration error when something
+/// the decision needs is missing or not trusted (missing_configuration),
 /// an internal error when a step failed (`code::internal_error`), and
 /// @p undecided for any other cause. The first two are never UNKNOWN.
 /// @param r The result of the decision, which holds the cause.
@@ -290,11 +314,9 @@ result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
 	const std::string& prefix = {})
 {
 	const report& rep = r.report();
-	for (const auto& n : rep.nodes())
-		if (n.tag == code::not_found
-			&& node_attr_value(rep, n, label::name))
-				return r.with_error(code::not_found, prefix
-					+ std::string(messages::no_verdict_configuration));
+	if (missing_configuration(rep))
+		return r.with_error(code::not_found, prefix
+			+ std::string(messages::no_verdict_configuration));
 	if (report_has_code(rep, code::internal_error))
 		return r.with_error(code::internal_error, prefix
 			+ std::string(messages::no_verdict_internal));
@@ -303,16 +325,15 @@ result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
 
 /// @brief Keeps out of the print of a route that another route replaced
 /// what would read as the final word on the question the other route
-/// answers: the line close_without_verdict closed the route with, and a
-/// program the route found missing or not trusted (a `code::not_found` node
-/// naming it), which that answer did not need. The other errors of the
-/// route still print, as warnings (append_rejected_candidate).
+/// answers: the line close_without_verdict closed the route with, and what
+/// the route found missing or not trusted (names_missing_configuration),
+/// which that answer did not need. The other errors of the route still
+/// print, as warnings (append_rejected_candidate).
 /// @param rep The report of the replaced route.
 inline void hide_replaced_route_closing(const report& rep) {
 	for (const auto& n : rep.nodes()) {
 		const auto msg = rep.str(n.key);
-		if ((n.tag == code::not_found
-				&& node_attr_value(rep, n, label::name))
+		if (names_missing_configuration(rep, n)
 			|| msg == messages::no_verdict_configuration
 			|| msg == messages::no_verdict_internal
 			|| msg == messages::unknown_realizability_no_verdict)

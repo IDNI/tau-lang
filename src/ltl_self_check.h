@@ -248,7 +248,9 @@ tv eval(tref fm, int_t t, const trace<node>& tr, eval_memo& memo) {
 /// not be built. Each is Tau contradicting itself: the verdict promises a
 /// program that keeps the specification, and the program built from it does
 /// not. A time or memory limit the user set, met during the check, is no
-/// finding: the check returns that limit's own error instead.
+/// finding: the check returns that limit's own error instead. Nor is a
+/// program or a setting the program needs and the user has not set up
+/// (missing_configuration): the check then leaves a warning.
 struct self_check_finding {
 	/// true: the run stopped at @ref step; false: a clause is violated
 	bool stopped = false;
@@ -318,16 +320,17 @@ bool user_limit_met(const report& rep) {
 		|| !time_budget_exhausted().empty() || over_tref_budget<node>();
 }
 
-/// The name of a tool the check's program needs that could not be started,
-/// when @p rep says so: a WebAssembly build has no process model, and a tool
-/// missing from PATH fails the same way (spawn_capture's and bounded_child's
-/// code::not_found, which names the program). nullopt otherwise.
-inline std::optional<std::string> tool_not_started(const report& rep) {
-	for (const auto& n : rep.nodes())
-		if (n.tag == code::not_found)
-			if (auto name = node_attr_text(rep, n, label::name))
-				return name;
-	return std::nullopt;
+/// The warning of a check that stopped at @p step, before or during the
+/// run, because the program needs @p what, which is not set up here.
+inline std::string unchecked_for_configuration(int_t step,
+	const std::string& what)
+{
+	const std::string why = ": the program of this verdict needs " + what
+		+ ", which is missing or not set up here";
+	if (step == 0) return "the self-check did not run, so the verdict is "
+		"not checked" + why;
+	return "the self-check stopped at step " + std::to_string(step)
+		+ ", so the verdict is checked on the steps before it only" + why;
 }
 
 } // namespace self_check_detail
@@ -358,10 +361,13 @@ inline std::optional<std::string> tool_not_started(const report& rep) {
  * nothing. A stopped run used to end the check with nothing found, which
  * let a realizable verdict through whose program `run` cannot execute.
  * The check finds nothing only when the run takes every step and violates
- * no clause, or when the program needs a tool this build or installation
- * cannot start (no process model, or the tool missing from PATH): then the
- * check cannot run here, which shows nothing against the verdict, and it
- * leaves a warning that names the tool.
+ * no clause, or when the program needs a program or a setting the user has
+ * not set up (missing_configuration: a tool this build or installation
+ * cannot start, such as ltlsynt missing from PATH or any tool without a
+ * process model, or the API key of the nlang oracle), at its build or at a
+ * step: the check cannot go on here, which shows nothing against the
+ * verdict, and it leaves a warning that names what is missing. A clause the
+ * steps taken before already violate is still a finding.
  *
  * A build or a step that fails on a time or memory limit the user set
  * (@ref self_check_detail::user_limit_met), or a run that reaches the soft
@@ -369,7 +375,8 @@ inline std::optional<std::string> tool_not_started(const report& rep) {
  * wrong, so the result is an error carrying that limit's own report, unless
  * the steps taken before it already violate a clause.
  * @return The first clause the trace violates, else the run's stop;
- * nullopt when there is neither; an error when a user limit was met.
+ * nullopt when there is neither, or when the check stopped for what is not
+ * set up; an error when a user limit was met.
  */
 template <NodeType node>
 result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
@@ -415,12 +422,11 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 			r.merge(std::move(interp));
 			return r;
 		}
-		// a tool the program needs that cannot be started here: the
-		// check cannot run, which shows nothing against the verdict
-		if (auto tool = tool_not_started(interp.report())) {
-			r.warning("the self-check did not run: the program of this "
-				"verdict needs " + *tool + ", which cannot be started "
-				"here");
+		// a program or a setting the program needs that the user has not
+		// set up: the check cannot run, which shows nothing against the
+		// verdict
+		if (auto what = missing_configuration(interp.report())) {
+			r.warning(unchecked_for_configuration(0, *what));
 			return r.with_value(std::nullopt);
 		}
 		self_check_finding not_made{ true, 0,
@@ -470,6 +476,9 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	std::optional<self_check_finding> stop;
 	// the error of a user limit the run met, which ends it with no finding
 	report limit;
+	// the step that needed what the user has not set up, and its name,
+	// which end the run with no finding
+	std::optional<std::pair<int_t, std::string>> unset;
 	auto stop_at = [&stop](int_t step, std::string why) {
 		if (why.empty()) why = "the step gave no reason";
 		stop = self_check_finding{ true, step, std::move(why) };
@@ -489,6 +498,8 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		if (!needed.has_value()) {
 			if (user_limit_met<node>(needed.report()))
 				limit.append(std::move(needed.report()));
+			else if (auto what = missing_configuration(needed.report()))
+				unset.emplace(i.time_point, std::move(*what));
 			else stop_at(i.time_point, failure_text(needed.report()));
 			break;
 		}
@@ -513,6 +524,8 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		if (!stepped.has_value()) {
 			if (user_limit_met<node>(stepped.report()))
 				limit.append(std::move(stepped.report()));
+			else if (auto what = missing_configuration(stepped.report()))
+				unset.emplace(now, std::move(*what));
 			else stop_at(now, failure_text(stepped.report()));
 			break;
 		}
@@ -534,11 +547,17 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	}
 	// a stop is reported after the clauses: a clause the steps taken
 	// already violate is the stronger finding. A user limit the run met
-	// is no finding: its error is the answer.
+	// is no finding: its error is the answer. Nor is what the user has not
+	// set up: a warning says so.
 	auto stop_or_limit = [&]() -> result<std::optional<self_check_finding>> {
 		if (limit.has_error()) {
 			r.report().append(std::move(limit));
 			return std::move(r);
+		}
+		if (unset) {
+			r.warning(unchecked_for_configuration(unset->first,
+				unset->second));
+			return r.with_value(std::nullopt);
 		}
 		return r.with_value(std::move(stop));
 	};
@@ -654,7 +673,9 @@ bool self_check_applies(tref fm) {
  * its last step, or a program that cannot be built turns T into an internal
  * error: Tau contradicts itself (@ref self_check_finding::contradiction). A
  * time or memory limit the user set, met during the check, gives that
- * limit's own error.
+ * limit's own error. A program or a setting the program needs and the user
+ * has not set up (missing_configuration) leaves the verdict as it is, with a
+ * warning that it was not checked and why.
  *
  * Every answer T to realizability passes here, whatever decided it:
  * `realizable` on each of its routes, `sat`, and the folding of a semantic

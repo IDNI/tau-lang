@@ -34,6 +34,17 @@ static result<T> no_answer(const std::string& why) {
 static const char* const no_key_reason = "no API key: set nlang-api-key, "
 	"TAU_NLANG_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY";
 
+// The error of a question asked with no API key: no answer, as no_answer
+// says, for want of a setting. It is a configuration error that names the
+// option (missing_configuration), which a failed request is not.
+static result<std::string> no_key_answer() {
+	result<std::string> r;
+	return r.with_error(code::not_found,
+		std::string("UNKNOWN: the nlang oracle gave no answer (")
+			+ no_key_reason + ")",
+		{{label::name, "nlang-api-key"}});
+}
+
 // --- cURL helpers ---
 
 // curl write callback: appends the received bytes to *out.
@@ -193,7 +204,7 @@ size_t llm_request_count() { return llm_requests.load(); }
 
 result<std::string> llm_query(const std::string& prompt) {
 	const llm_config cfg = llm_config_from_env();
-	if (!cfg.has_key()) return no_answer<std::string>(no_key_reason);
+	if (!cfg.has_key()) return no_key_answer();
 	++llm_requests;
 
 	CURL* curl = curl_easy_init();

@@ -89,7 +89,9 @@ inline constexpr size_t ltl_data_fixpoint_rounds_hard = 4096;
  * @brief Steps of the run that checks a realizable verdict, whichever
  * procedure gave it (checked_realizable_verdict): a clause the run of the
  * program `run` makes violates, a run that stops before its last step, or a
- * program that cannot be built turns the verdict into an internal error.
+ * program that cannot be built turns the verdict into an internal error,
+ * unless what stopped it is a program or setting that is missing
+ * (missing_configuration): the verdict then stands, with a warning.
  *
  * Runtime parameter by policy (`--ltl-self-check-steps`, REPL
  * `set ltl-self-check-steps`, `api::set_ltl_self_check_steps`); 0 = no
