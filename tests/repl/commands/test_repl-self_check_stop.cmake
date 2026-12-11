@@ -220,6 +220,13 @@ self_check_stop_check_steps(
 #   fixes).
 self_check_stop_check_steps(
 	test_repl-realizable_cmd-data_game_bv_closed_regions_product_of_steps 0)
+# - A table of 2^11 nodes (TAU_TEST_DATA_GAME_MAX_NODES) leaves the strategy
+#   of the abstraction unchecked against the data, and the data game decides
+#   T. `run` under the same table does not play that game's strategy and
+#   finds none, so the program cannot be made. Without the cap the check
+#   plays the data game's strategy and passes.
+self_check_stop_check_steps(
+	test_repl-ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt 0)
 # - A past operator over a future operand: the decision rewrites it
 #   (rewrite_past_over_future), `run` does not and finds the specification
 #   unrealizable, so the program cannot be made (the case above).

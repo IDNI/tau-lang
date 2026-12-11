@@ -135,10 +135,13 @@ if(CMAKE_CROSSCOMPILING_EMULATOR AND WIN32 AND NOT CMAKE_HOST_WIN32)
 		string(APPEND _no_spot_path ":${_emulator_dir}")
 	endif()
 endif()
+# The error names what to install, or, in a build with no process model
+# (WebAssembly), the build.
+set(_no_spot_error "configuration error: (ltlsynt is neither in spot-bin|this build of tau \\(WebAssembly\\) cannot start other programs)")
 add_raw_repl_test(ltl_cmd-no_spot_is_a_configuration_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"ltlsynt not found; install Spot"
-	FAIL_REGEX "UNREALIZABLE|\nREALIZABLE|synthesis backend failed|timed out or refused|Aborted|core dumped")
+	"${_no_spot_error}"
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE|\nREALIZABLE|synthesis backend failed|timed out or refused|Aborted|core dumped")
 # `valid`, `sat` and `realizable` of a full-LTL formula ask ltlsynt through
 # other decisions, and pass its error on with no line of their own. No
 # script stands in for a tool here, so these run on every platform: a wasm
@@ -151,9 +154,18 @@ foreach(_cmd valid sat realizable)
 	endif()
 	add_raw_repl_test(${_cmd}-no_spot_passes_its_error_on
 		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} ${_fm}\""
-		"ltlsynt not found; install Spot"
-		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|could not be decided|Aborted|core dumped")
+		"${_no_spot_error}"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|could not be decided|no verdict is given|UNKNOWN|Aborted|core dumped")
 endforeach()
+# The decisions that `valid` asks give their error once, and it is the last
+# line: no decision adds a line of its own after it. What may follow is only
+# the timings a Devel build prints (a name, a colon and a value).
+if(NOT EMSCRIPTEN)
+	add_raw_repl_test(valid-no_spot_error_is_the_last_line
+		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"valid (o1[t] = 1) U (o1[t] = 0)\""
+		"configuration error: ltlsynt is neither in spot-bin[^\n]*\n([ \t]*[a-z_]+:[^\n]*\n)*\n*$"
+		FAIL_REGEX "ltlsynt is neither.*ltlsynt is neither|%[0-9]+: [TF]|no verdict is given|UNKNOWN|Aborted|core dumped")
+endif()
 
 # A verdict whose program needs ltlsynt, which this installation cannot start
 # (Spot off PATH here; a WebAssembly build has no process model at all): the
@@ -170,25 +182,27 @@ add_raw_repl_test(sat-self_check_without_spot_says_so
 # verdict with the oracle skipped; it is an internal error.
 add_raw_repl_test(sat-garbled_hoa_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"fragment ctl_star. sat E (F o1[t] = 1)\""
-	"the HOA strategy is not a HOA automaton"
-	FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
+	"the HOA strategy is not a HOA automaton[^\n]*\ninternal error: the strategy ltlsynt printed is not one tau reads"
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 
 # Exit 0 with no verdict line is an internal error, not UNREALIZABLE.
 add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"ltlsynt output carried no verdict line"
-	FAIL_REGEX "UNREALIZABLE|\nREALIZABLE|synthesis backend failed|Aborted|core dumped"
+	"internal error: the output of ltlsynt carried no verdict line"
+	FAIL_REGEX "UNKNOWN|UNREALIZABLE|\nREALIZABLE|synthesis backend failed|Aborted|core dumped"
 	REQUIRES shstub)
 
 # The Algorithm-D game path classifies backend failures too: its error
-# stays in the report, and the formula reads no input, so sat decides it. The
-# environment prefix keeps the case on bash rather than the ENVIRONMENT
-# property, so it registers through the raw helper; REQUIRES qlt carries the
-# pack gate the command text used to name by hand.
+# stays in the report, and the formula reads no input, so sat decides it.
+# The self-check of that T builds the program, which needs the game the stub
+# does not print, so the answer is an internal error. The environment prefix
+# keeps the case on bash rather than the ENVIRONMENT property, so it
+# registers through the raw helper; REQUIRES qlt carries the pack gate the
+# command text used to name by hand.
 add_raw_repl_test(realizable-alg_d_no_verdict_is_an_internal_error
 	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
-	"ltlsynt --print-game-hoa produced no game.*%1: T"
-	FAIL_REGEX "%[0-9]+: F|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
+	"ltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game\n.*Tau contradicts itself: [^\n]*could not be built"
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*
 # reducer -- the A node was handed to the solver as a G spec and the run
@@ -274,5 +288,5 @@ foreach(_case "realizable;T" "unrealizable;F")
 endforeach()
 add_raw_repl_test(realizable-no_spot_with_input_is_a_configuration_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
-	"configuration error:[^\n]*ltlsynt[^\n]*\n(.*\n)*configuration error: a tool or a setting the decision needs[^\n]*no verdict is given"
-	FAIL_REGEX "UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
+	"${_no_spot_error}"
+	FAIL_REGEX "no verdict is given|UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
