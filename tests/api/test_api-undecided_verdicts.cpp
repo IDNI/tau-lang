@@ -78,16 +78,47 @@ bool names_candidate(const report& rep, std::string_view msg) {
 	return false;
 }
 
-#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_QLT)
-// Two formulas normalization leaves undecided: a rational between two named
-// endpoints, whose order it does not decide.
-const std::string undecided_a = "(ex u:qlt (u > {c}:qlt && u < {d}:qlt))";
-const std::string undecided_b = "(ex w:qlt (w > {e}:qlt && w < {f}:qlt))";
-#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_QLT
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)
+// Two formulas normalization leaves undecided: a tau block that reads a
+// constant together with a stream, nonempty for one value of the constant
+// only, whose condition no decision computes yet.
+const std::string undecided_a =
+	"({ always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)";
+const std::string undecided_b =
+	"({ always (i2[t]:sbf & <:e>:sbf = 0) }:tau != 0)";
+#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF
+
+#ifdef TAU_PACK_HAS_BA_QLT
+// Rationals between two named points, which sat reads as some value of each
+// point: c < d (e < f) leaves room for u (w).
+const std::string between_a = "(ex u:qlt (u > {c}:qlt && u < {d}:qlt))";
+const std::string between_b = "(ex w:qlt (w > {e}:qlt && w < {f}:qlt))";
+#endif // TAU_PACK_HAS_BA_QLT
 
 } // namespace
 
-#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_QLT)
+#ifdef TAU_PACK_HAS_BA_QLT
+TEST_SUITE("a rational between two named points is decided") {
+
+	TEST_CASE("sat, unsat and valid give the verdict of c < d") {
+		check_verdict("sat", between_a, true);
+		check_verdict("unsat", between_a, false);
+		check_verdict("valid", "!(" + between_a + ")", false);
+		check_verdict("sat", between_a + " || " + between_b, true);
+		check_verdict("valid", between_a + " && " + between_b, false);
+		check_verdict("sat", "{c}:qlt >= {d}:qlt && " + between_a, false);
+	}
+
+	TEST_CASE("a satisfiable spec between two named points has an empty core")
+	{
+		auto core = tau_api::unsat_core(between_a + ".", false);
+		REQUIRE(core.has_value());
+		CHECK(core.value().empty());
+	}
+}
+#endif // TAU_PACK_HAS_BA_QLT
+
+#if defined(TAU_PACK_HAS_BA_BV) && defined(TAU_PACK_HAS_BA_SBF)
 TEST_SUITE("an undecided formula gives no verdict (issue #141)") {
 
 	TEST_CASE("sat, unsat and valid report UNKNOWN") {
@@ -257,7 +288,7 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		}
 	}
 }
-#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_QLT
+#endif // TAU_PACK_HAS_BA_BV && TAU_PACK_HAS_BA_SBF
 
 TEST_SUITE("functional quantifiers are evaluated (issue #141)") {
 

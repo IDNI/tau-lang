@@ -827,11 +827,11 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		CHECK(n2 == 0);
 	}
 
-	// A rational between two named endpoints: normalization leaves the
-	// order of the endpoints undecided.
+	// A tau block that reads a constant together with a stream, nonempty
+	// for `<:c> = 0` only: no decision computes its condition yet.
 	TEST_CASE("an undecided atom is feasible, not infeasible") {
-		tref fm = spec_main("F (o19[t]:qlt > {c}:qlt"
-			" && o19[t]:qlt < {d}:qlt).");
+		tref fm = spec_main("F (o19[t]:tau & { always (i1[t]:sbf"
+			" & <:c>:sbf = 0) }:tau != 0).");
 		REQUIRE(fm != nullptr);
 		auto atoms = extract_data_atoms<node_t>(fm);
 		REQUIRE(atoms.size() == 1);
@@ -857,6 +857,26 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		CHECK_FALSE(proven.value());
 		CHECK(ltl_verdict_undecided);
 		CHECK_FALSE(ltl_verdict_incomplete);
+		ltl_verdict_undecided = false;
+	}
+
+	// A rational between two named points: some values of the points
+	// (c < d) leave room for it, so the atom is feasible and proven so.
+	TEST_CASE("an atom between two named points is feasible") {
+		tref fm = spec_main("F (o19[t]:qlt > {c}:qlt"
+			" && o19[t]:qlt < {d}:qlt).");
+		REQUIRE(fm != nullptr);
+		auto atoms = extract_data_atoms<node_t>(fm);
+		REQUIRE(atoms.size() == 1);
+		tref atom = atoms[0].first;
+		auto sat = is_non_temp_nso_satisfiable<node_t>(atom);
+		REQUIRE(sat.has_value());
+		CHECK(sat.value());
+		ltl_verdict_undecided = false;
+		auto proven = aba_existential_proven_feasible<node_t>(atom);
+		REQUIRE(proven.has_value());
+		CHECK(proven.value());
+		CHECK_FALSE(ltl_verdict_undecided);
 		ltl_verdict_undecided = false;
 	}
 
