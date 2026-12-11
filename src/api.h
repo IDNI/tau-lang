@@ -1313,7 +1313,12 @@ struct api {
 	/// cannot be compiled (code::solver_error). A time constraint that
 	/// never holds once its clause applies adds a warning. On success the
 	/// remaps of the options (none here) are written into the global
-	/// io_context; a failed call leaves it unchanged.
+	/// io_context; a failed call leaves it unchanged. Every overload
+	/// applies the registered definitions (get_definition) the
+	/// specification calls, keeping its own for a head it defines, and
+	/// the interpreter keeps the registered definitions as they are now:
+	/// one registered later changes neither its steps nor a revision
+	/// given to update() or can_extend().
 	static result<interpreter<node>> get_interpreter(
 		const std::string& spec);
 	/// Construct an interpreter with explicit I/O stream remapping,
@@ -1417,7 +1422,9 @@ struct api {
 	static result<bool> can_extend(interpreter<node>& i,
 		const std::string& psi);
 
-	/// Apply a pointwise revision to @p i's running specification.
+	/// Apply a pointwise revision to @p i's running specification. A
+	/// registered definition `psi` calls is read as it was when @p i was
+	/// built (get_interpreter), here and in can_extend().
 	/// @return The verdict: true iff the revision was accepted and
 	///         committed; false leaves @p i exactly as it was. The report
 	///         carries the rejection reason, or a parse error for `psi`.

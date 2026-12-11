@@ -1270,6 +1270,10 @@ result<tref> api<node>::substitute(tref expr, std::map<tref, tref> that_with) {
 }
 
 template <NodeType node>
+rewriter::rules registered_definitions_called(tref fm,
+	const rewriter::rules& registered);
+
+template <NodeType node>
 tref join_registered_definitions(tref fm);
 
 // A normal form of @p expr: simplified with the registered definitions it
@@ -2539,6 +2543,8 @@ result<interpreter<node>> interpreter_of(const rr<node>& nso_rr,
 	TAU_TRY_OR(r, interpreter<node>::make_interpreter(normalized, candidate),
 		code::solver_error,
 		"the specification could not be compiled");
+	r.value().registered_definitions =
+		definitions<node>::instance().get_sym_defs();
 	ctx.input_remaps = std::move(candidate.input_remaps);
 	ctx.output_remaps = std::move(candidate.output_remaps);
 	DBG(assert(r.is_well_formed());)
@@ -2575,6 +2581,12 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		if (auto names = spec_free_variables<node>(spec); !names.empty())
 			return r.with_error(code::invalid_argument,
 				spec_free_variables_message(names));
+		// typed again, with the registered definitions it calls
+		if (tref joined = join_registered_definitions<node>(spec);
+			joined != spec)
+		{
+			TAU_TRY(spec, simplify_as_written(joined));
+		}
 		// A run follows infinite traces: a formula read under finite
 		// semantics gets the infinite reading of its reads here, as a
 		// decision gets it when it infers the formula again.
@@ -2649,7 +2661,22 @@ result<interpreter<node>> api<node>::get_interpreter(
 			"Stream name uses a reserved internal prefix",
 			{{label::name, get_var_name<node>(reserved)}});
 		spec.keep_warm_ups();
-		TAU_TRY(auto nso_rr, spec.get_nso_rr());
+		TAU_TRY(tref built, spec.get());
+		// The registered definitions it calls are added to a copy, as the
+		// REPL's run adds its session definitions: typed with their calls
+		// (join_registered_definitions).
+		if (const rewriter::rules called =
+			registered_definitions_called<node>(built,
+				definitions<node>::instance().get_sym_defs());
+			!called.empty())
+		{
+			tau_spec<node> with_called = spec;
+			for (const auto& [head, body] : called)
+				with_called.add(tau::get(tau::rec_relation,
+					head->get(), body->get()));
+			TAU_TRY(built, with_called.get());
+		}
+		TAU_TRY(auto nso_rr, get_nso_rr(built));
 		TAU_TRY_OR(r, interpreter_of<node>(nso_rr, ctx, options),
 			code::solver_error,
 			"the specification could not be compiled");
@@ -2839,26 +2866,22 @@ result<tref> refuse_undecided_calls_with_defs(tref fm) {
 	return r.with_value(given);
 }
 
-// @p fm, a formula, a term or a spec root whose main is a formula, as a
-// spec root whose definitions also hold the registered definitions its
-// calls use, and those their bodies call; @p fm itself when it calls none
-// or is a spec root whose main is a term. A registered head is untyped
-// (get_definition), and a call that inference types no longer matches it:
-// joined, the two are typed together, as a spec types its own definitions
-// and the REPL its session definitions. A head the spec defines itself
-// keeps its own definition.
+// The definitions of @p registered that @p fm, a formula, a term or a spec
+// root whose main is a formula, calls, and those their bodies call; none
+// for a head the spec defines itself, or when @p fm is a spec root whose
+// main is a term.
 template <NodeType node>
-tref join_registered_definitions(tref fm) {
+rewriter::rules registered_definitions_called(tref fm,
+	const rewriter::rules& registered)
+{
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
-	if (!fm || !tau::get(fm).find_top(is<node, tau::ref>)) return fm;
-	const rewriter::rules registered =
-		definitions<node>::instance().get_sym_defs();
-	if (registered.empty()) return fm;
+	if (!fm || registered.empty()
+		|| !tau::get(fm).find_top(is<node, tau::ref>)) return {};
 	const bool spec = tau::get(fm).is(tau::spec);
 	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
 	if (!main || !(tau::get(main).is(tau::wff)
-		|| tau::get(main).is(tau::bf))) return fm;
+		|| tau::get(main).is(tau::bf))) return {};
 	trefs defs;
 	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
 	// an offset-free call of an indexed family is its fixpoint call
@@ -2875,7 +2898,6 @@ tref join_registered_definitions(tref fm) {
 	std::vector<bool> joined(registered.size(), false);
 	std::set<rr_sig> seen;
 	trefs todo{ fm };
-	bool any = false;
 	while (!todo.empty()) {
 		tref n = todo.back();
 		todo.pop_back();
@@ -2888,17 +2910,47 @@ tref join_registered_definitions(tref fm) {
 				tref h = unwrap_to_ref<node>(registered[i].first->get());
 				if (joined[i] || !h
 					|| !defines(get_rr_sig<node>(h), sig)) continue;
-				joined[i] = any = true;
+				joined[i] = true;
 				todo.push_back(registered[i].second->get());
 			}
 		}
 	}
-	if (!any) return fm;
+	rewriter::rules called;
 	for (size_t i = 0; i < registered.size(); ++i)
-		if (joined[i]) defs.push_back(tau::get(tau::rec_relation,
-			registered[i].first->get(), registered[i].second->get()));
+		if (joined[i]) called.push_back(registered[i]);
+	return called;
+}
+
+// @p fm, a formula, a term or a spec root whose main is a formula, as a
+// spec root whose definitions also hold the definitions of @p registered
+// that it calls (registered_definitions_called); @p fm itself when it
+// calls none. A registered head is untyped (get_definition), and a call
+// that inference types no longer matches it: joined, the two are typed
+// together, as a spec types its own definitions and the REPL its session
+// definitions.
+template <NodeType node>
+tref join_registered_definitions(tref fm, const rewriter::rules& registered)
+{
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	const rewriter::rules called =
+		registered_definitions_called<node>(fm, registered);
+	if (called.empty()) return fm;
+	const bool spec = tau::get(fm).is(tau::spec);
+	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
+	trefs defs;
+	if (spec) defs = tt(fm) | tau::definitions || tt::children || tt::refs;
+	for (const auto& [head, body] : called)
+		defs.push_back(tau::get(tau::rec_relation, head->get(), body->get()));
 	return tau::get(tau::spec, tau::get(tau::definitions, defs),
 		tau::get(tau::main, main));
+}
+
+// join_registered_definitions with the definitions registered now.
+template <NodeType node>
+tref join_registered_definitions(tref fm) {
+	return join_registered_definitions<node>(fm,
+		definitions<node>::instance().get_sym_defs());
 }
 
 template <NodeType node>
