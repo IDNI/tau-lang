@@ -891,12 +891,29 @@ a clause starts at its deepest lookback, the rewrite keeps its meaning, also
 under `U`, `R` and `W`: `(o1[t] = 0) U (o1[t+1] = 1)` is `(o1[t-1] = 0) U
 (o1[t] = 1)` read from step 1. A clause that reads nothing at `t` or before
 keeps its later start too: `G(o1[t+1] = 1)` constrains `o1` from step 1 and
-leaves `o1[0]` free. A forward reference in a clause with `S` or `T`
-is refused, since a past operator reads before the clause starts, and so is
-one in the offsets of a recurrence relation. On finite traces a forward
-reference is not rewritten: each comparison reads its value ahead at its own
-step, and a value past the end of the trace makes it false (see
-[Finite traces (LTLf)](#finite-traces-ltlf)).
+leaves `o1[0]` free. In a clause with `S` or `T` each past operator keeps
+to the steps it read before the rewrite: the steps the delay adds stand for
+steps before step 0, where `S` finds no witness and `T` asks nothing, so
+`G((o1[t+1] = 1) S (o2[t] = 1))` is `G((o1[t] = 1) S (o2[t-1] = 1 && [t >=
+1]))` read from step 1. A formula without a future operator holds at every
+step, and each of its conjuncts with `S` or `T` is such a clause:
+`(o1[t+1] = 1) S (o2[t+1] = 1)` is `G((o1[t] = 1) S (o2[t] = 1 && [t >=
+1]))` read from step 1. Such a clause under `E` or `A`, whose path is read
+from step 0, is refused. On finite traces a forward reference is not
+rewritten: each comparison reads its value ahead at its own step, and a
+value past the end of the trace makes it false (see
+[Finite traces (LTLf)](#finite-traces-ltlf)); one inside `S` or `T` is
+refused, since a past operator reads its operands at the current step. The
+semantics are those in force when a command takes the formula, not when
+its line is read: a `set ltl-semantics` earlier on the same line applies,
+and a formula stored in the history, or a definition, is read under the
+semantics of the command that decides it. A formula that calls a
+definition is read with the call expanded, so the clause and the
+definition move together. The result of a command that rewrites a
+formula, such as `normalize` or `dnf`, is the rewritten formula. In a
+specification read whole, such as a file or a string given to the API, a
+definition is read on its own, and one with such a clause is refused. A
+forward reference in the offsets of a recurrence relation is refused.
 
 Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
@@ -977,13 +994,18 @@ part is: each strategy reads the inputs and writes only its own outputs.
   && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0))))
 ```
 
-Without the setting, `realizable` and `sat` still decide part by part a
+Without the setting, `realizable` and `sat` still decide part by part first a
 formula that reads more than 8 stream positions and splits this way: one game
 over all the parts grows exponentially with their number (ten independent
 `G (i_k = 1 -> F o_k = 1)` took over a minute as one game, and take less than
 a second part by part). The check of a realizable verdict then runs the
 parts. `run` is not affected. Parts that share an uninterpreted constant, a
 free variable or a named constant of a dense order are kept together.
+
+The parts and the whole formula are two ways to the same verdict. When the
+first way leaves the verdict undecided, the other one is tried, so the
+setting and the number of stream positions change only the order of the two
+and the time a verdict takes, not the verdict.
 
 The conjuncts of an `always` clause are split too. Each one keeps the start
 of its clause, the deepest lookback the clause reads: the part gets the
@@ -1108,8 +1130,9 @@ not satisfy the formula. With `ltl-verify-strategy true` Tau checks each
 strategy against the formula it asked for: no run of the strategy may
 violate it. A run is any path through the transitions of the machine: Tau
 follows every transition when it executes a strategy and reads no acceptance
-condition, so the check removes the condition first
-(`autfilt --strip-acceptance`). **The check is off by default; turn it on where running a wrong
+condition, so the check is made on the states and transitions Tau reads from
+the strategy, written out with trivial acceptance (Spot alone would read
+some HOA text differently, e.g. an edge inside a comment). **The check is off by default; turn it on where running a wrong
 strategy is not acceptable.** For a formula `A -> (C1 && ... && Cm)` that
 is, for each i, that no run of the strategy satisfies `A && !Ci`
 (`ltlfilt` splits the formula, `ltl2tgba` translates each part and
@@ -1407,7 +1430,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
 | `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it answers UNKNOWN (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
-| `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases, and a wider one answers UNKNOWN (0 = never split, read as at most 16). |
+| `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases. A wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has `S` or `T` (0 = never split, read as at most 16). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
@@ -1553,7 +1576,7 @@ default 4096) and `hsb-max-dnf-clauses` (cells of one normal form and DNF
 clauses of one split, past it a normalization answers UNKNOWN, default
 1048576). `nlang`
 declares `nlang-http-timeout`
-(seconds per LLM request, default 15) and `nlang-max-tokens` (tokens per
+(seconds per LLM request, default 0 = no cap) and `nlang-max-tokens` (tokens per
 reply of an Anthropic model, default 16000). The options of `bv` are listed
 under [the command line options](#tau--interpreter-and-repl). The tau algebra
 uses the prefix `ba-`: `ba-component-factoring`, `ba-decision-pins` and
@@ -1852,18 +1875,22 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   fixed step and step `t` together, such as `F(o2[t] = 1 && o3[t] = i1[0])`,
   reads a hidden copy that takes the value of the fixed step at its step and
   keeps it, and before that step the value ahead. In a formula with `S` or
-  `T`, where the value ahead would be a refused forward reference, a later
-  fixed step of a bitvector of at most `ltl-fixed-step-split-max-bits` bits
-  (2 by default) is split into its values instead, one case per value, and
-  a wider one answers UNKNOWN. `ltlsynt` decides a 2-bit split in seconds
-  and does not finish a 3-bit one in minutes.
+  `T`, a later fixed step of a bitvector of at most
+  `ltl-fixed-step-split-max-bits` bits (2 by default) is split into its
+  values instead, one case per value; a wider one reads its held copy as
+  above, and the value ahead delays its clause (see the forward references
+  under [Full LTL operators](#full-ltl-operators)). Over infinite traces
+  the verdict does not depend on the option. Over finite traces a wider
+  one is refused when its clause has `S` or `T`, as a forward reference in
+  such a clause is there. `ltlsynt` decides a 2-bit split in seconds and
+  does not finish a 3-bit one in minutes.
 - **No `X` operator**: `X` is not a keyword. In `G(X o1[t] = 1)` it is read
   as a variable `X` conjoined with `o1[t]`, and a warning says so (the same
   for `Y`); a specification command then refuses the free variable `X`. A next-step
   condition is a forward index, `o1[t+1]` (see [Grammar](#grammar)); a
-  forward index in a clause with `S` or `T` is refused, and so is one in a
-  clause with `E` in a formula that reads an input, since the path of `E` is
-  chosen before the input of the next step.
+  forward index in a clause with `E` in a formula that reads an input is
+  refused, since the path of `E` is chosen before the input of the next
+  step.
 - **Finite traces decide only**: `ltl-semantics finite` reads a specification
   over the finite traces of LTLf for `sat`, `unsat`, `valid`, `realizable` and
   `unrealizable`; `run`, `gen`, `gen --aiger` and CTL\* refuse it, and a
@@ -3717,7 +3744,7 @@ takes its default:
 | `nlang-api-key`      | text  | `TAU_NLANG_API_KEY`      | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` by provider |
 | `nlang-effort`       | text  | `TAU_NLANG_EFFORT`       | `low` for the default `anthropic` model, none otherwise |
 | `nlang-max-tokens`   | count | `TAU_NLANG_MAX_TOKENS`   | 16000 (0 = the default) |
-| `nlang-http-timeout` | count | `TAU_NLANG_HTTP_TIMEOUT` | 15 seconds (0 = no cap) |
+| `nlang-http-timeout` | count | `TAU_NLANG_HTTP_TIMEOUT` | 0 = no cap |
 | `nlang-cache-max`    | count | `TAU_NLANG_CACHE_MAX`    | 65536 answers per cache, a full one is emptied (0 = no cap) |
 | `nlang-fallback`     | flag  | `TAU_NLANG_FALLBACK`     | on |
 
@@ -3749,8 +3776,8 @@ takes its default:
   prompt as a JSON string, so its text cannot close the quotes around it.
 - **Changing the provider, endpoint, model or effort drops the cached oracle
   answers**, since an answer of one model is not another's.
-- The 15 second default of `nlang-http-timeout` may be short for a model that
-  thinks before it answers; raise it when requests time out.
+- `nlang-http-timeout` is 0 by default, so a request has no time limit; set it
+  to stop a request that takes too long.
 
 Without a key only the structural layer decides: a constant whose structure
 makes it `nothing` or `everything` (`(A) and (not (A))`, `(A) or (not (A))`)
@@ -3773,9 +3800,9 @@ form the Boolean operations print).  Any other text is a single atom.
 
 **Requirement**: an API key (`nlang-api-key`, `TAU_NLANG_API_KEY`, or the
 provider's `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must be configured for the
-oracle to answer. Each HTTP request is capped by `nlang-http-timeout` (15 s,
-or `TAU_NLANG_HTTP_TIMEOUT`). Without a key a question the structure leaves
-open is UNKNOWN.
+oracle to answer. A request has a time limit only when `nlang-http-timeout`
+(or `TAU_NLANG_HTTP_TIMEOUT`) sets one; by default it has none. Without a key
+a question the structure leaves open is UNKNOWN.
 
 #### `bv` — bit width and unification
 
@@ -4425,7 +4452,7 @@ over the variable:
 |     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause answers UNKNOWN (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
-|     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one answers UNKNOWN (default 2; 0 = never split, at most 16) |
+|     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has since or trigger (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 |     --ltl-data-fixpoint-rounds | cap the rounds of one data fixpoint (a strategy checked against the data, a data game over formulas); the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
@@ -4490,7 +4517,7 @@ a question that multiplies or divides two values that are not constants,
 with quantifiers or without, in the solver, which then runs it in a
 separate process stopped at the limit; a
 question stopped there has no answer, so the command asking it answers
-UNKNOWN, naming the limit; 60 by default, `0` runs the solver in the process
+UNKNOWN, naming the limit; 0 by default, which runs the solver in the process
 with no limit), `--bv-widening` (exact, widened bitvector arithmetic
 instead of modular wraparound, off by default) and `--bv-max-width` (cap
 the width widening may compute at; 1024 by default, and `0` sets the
@@ -4889,8 +4916,10 @@ every assignment of them; a larger game answers UNKNOWN. 30 by default,
 which is also the most, and 0 is read as 30.
 * `ltl-fixed-step-split-max-bits`: the widest bitvector whose later fixed
 step, compared with step `t` in a formula with `S` or `T`, is split into its
-values, one case per value; a wider one answers UNKNOWN. 2 by default, 0
-never splits, and a value above 16 is read as 16.
+values, one case per value; a wider one reads a held copy over infinite
+traces, with the same verdict, and is refused over finite traces when its
+clause has `S` or `T`. 2 by default, 0 never splits, and a value above 16
+is read as 16.
 * `ltl-compositional`: Can be on/off. Decides and runs the parts of a
 conjunction that share no output each for itself (see
 [Compositional synthesis](#compositional-synthesis)). Off by default.
@@ -5005,7 +5034,7 @@ matrix to the solver.
 quantifiers on its bits, and one that multiplies or divides two values that
 are not constants, with quantifiers or without, in the solver. Past it the
 command that asks it answers UNKNOWN.
-60 by default, 0 = no limit.
+0 by default = no limit.
 * `bv-widening`: the
 [exact, widened bitvector arithmetic mode](#exact-widened-arithmetic-mode).
 Off by default.
