@@ -382,6 +382,19 @@ inline std::string unchecked_for_configuration(int_t step,
 		+ ", so the verdict is checked on the steps before it only" + why;
 }
 
+/// The warning of a check that does not run because the formula looks
+/// @p lookback steps back, as far as the @p steps steps of the check or
+/// further.
+inline std::string unchecked_for_lookback(int_t lookback, size_t steps) {
+	auto counted = [](auto n) {
+		return std::to_string(n) + (n == 1 ? " step" : " steps");
+	};
+	return "the self-check did not run, so the verdict is not checked: the "
+		"formula looks " + counted(lookback) + " back, and the check runs "
+		+ counted(steps) + "; set ltl-self-check-steps above "
+		+ std::to_string(lookback) + " to check it";
+}
+
 } // namespace self_check_detail
 
 /**
@@ -423,9 +436,13 @@ inline std::string unchecked_for_configuration(int_t step,
  * mark of the tree node budget, is no finding: the program was not shown
  * wrong, so the result is an error carrying that limit's own report, unless
  * the steps taken before it already violate a clause.
+ * A formula that looks back @p steps steps or more is not checked: the
+ * clause that reads that far starts after the last step. A warning says so,
+ * and the program is not built.
  * @return The first clause the trace violates, else the run's stop;
- * nullopt when there is neither, or when the check stopped for what is not
- * set up; an error when a user limit was met.
+ * nullopt when there is neither, when the check stopped for what is not
+ * set up, or when it did not run for the lookback; an error when a user
+ * limit was met.
  */
 template <NodeType node>
 result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
@@ -450,6 +467,21 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// a stop before the first step.
 	// declared before the interpreter, which it outlives
 	memory_streams_scope<node> memory_only;
+	// The formula the decision decides, whose clauses are read on the
+	// trace below. A clause starts at its deepest lookback, so where the
+	// formula looks back as far as the check runs, or further, the clause
+	// that does is never read. Then the check does not run, and its
+	// program, whose cost grows with that lookback, is not built.
+	auto target = api<node>::realizability_target_of(keep_fm->get());
+	const htref keep_target = target.has_value() && target.value()
+		? tau::geth(target.value()) : nullptr;
+	if (keep_target) {
+		const int_t lookback = body_max_lookback<node>(keep_target->get());
+		if (lookback > 0 && static_cast<size_t>(lookback) >= steps) {
+			r.warning(unchecked_for_lookback(lookback, steps));
+			return r.with_value(std::nullopt);
+		}
+	}
 	// A program set's compiled specification, with its hidden streams
 	// (w_ps..., compile_program_set), is no text `run` is given: `run`
 	// takes the term of type tau and compiles it itself (make_interpreter),
@@ -633,7 +665,6 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	// with a pinned warm-up and the delay of a lowered forward read.
 	// Without a future operator the formula is one invariant, and a bare
 	// top-level conjunct beside one is an `always`.
-	auto target = api<node>::realizability_target_of(keep_fm->get());
 	if (!target.has_value()) {
 		// a user limit met here is no finding either
 		if (user_limit_met<node>(target.report()) || limit.has_error()) {
@@ -644,7 +675,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		return r;
 	}
 	// the decision gave the report of the same normalization
-	tref spec = target.value();
+	tref spec = keep_target ? keep_target->get() : nullptr;
 	if (spec && tau::get(spec).is(tau::spec))
 		spec = tau::get(spec).find_top(is<node, tau::wff>);
 	if (!spec) return stop_or_limit();
@@ -741,8 +772,9 @@ bool self_check_applies(tref fm) {
  * negation `-ψ`. So `sat` and `realizable` take the same check.
  *
  * Not checked: F, an error, `ltl-self-check-steps 0`, finite semantics
- * (a run reads infinite traces), and a formula that reads no stream, which
- * no program runs.
+ * (a run reads infinite traces), a formula that reads no stream, which
+ * no program runs, and, with a warning, one that looks back as many steps
+ * as the check runs or more.
  */
 template <NodeType node>
 result<bool> checked_realizable_verdict(tref program, tref fm,

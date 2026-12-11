@@ -176,8 +176,9 @@ inline const option_set tau_core_option_set{ {
 		std::size_t{ ltl_self_check_steps_param },
 		"steps of the run of the program that checks a realizable or "
 		"satisfiable verdict; a violated clause, a run that stops before "
-		"them, or a program that cannot be built is an internal error "
-		"(0 = no check)" },
+		"them, or a program that cannot be built is an internal error; "
+		"a formula that looks back as many steps or more is not checked, "
+		"with a warning (0 = no check)" },
 	{ "ltl-compositional", "ltl", bool{ ltl_compositional_param },
 		"decide and run the parts of a conjunction that share no output "
 		"each for itself (off by default)" },
