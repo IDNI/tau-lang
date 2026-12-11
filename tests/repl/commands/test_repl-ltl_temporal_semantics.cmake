@@ -306,40 +306,161 @@ add_repl_test(ltl_temporal-forward_index_under_a_with_since
 	"not supported under E or A" FAIL_REGEX "%[0-9]+: [TF]"
 	REQUIRES ltlsynt bv)
 
-# A past operator over a future operand reads inputs not given yet. One an
-# identity covers is rewritten away before the testers: `O (G χ)` is `G χ` at
-# every step, so the first two are `(o1 = 1) W (G (i1 = 1))`, met by o1 = 1
-# forever, and `(G (o1 = 1)) || (G (i1 = 1))`, met by its first disjunct; the
-# third is `G (i1 = 1)`, which the environment breaks.
-add_repl_test(ltl_temporal-past_over_future_persistent_under_weak_until
-	"realizable (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))" ": T"
-	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-past_over_future_persistent_in_disjunction
-	"realizable (G (o1[t]:bv[1] = 1)) || (O (G (i1[t]:bv[1] = 1)))" ": T"
-	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-past_over_future_persistent_at_root
-	"realizable O (G (i1[t]:bv[1] = 1))" ": F"
-	REQUIRES ltlsynt bv)
+# A past operator over a future operand reads inputs not given yet. Each case
+# below pins the verdict line of its one command, and fails on the other
+# verdict, on UNKNOWN, on an error and on a counter-strategy: every case runs
+# with ltl-witness, so a realizable one must print none, and an
+# unrealizable one none of the system's own testers (`__past_s`, `__past_t`),
+# whose loss decides nothing. FINITE reads the formula over finite traces.
+function(past_over_future_case name formula verdict)
+	cmake_parse_arguments(PARSE_ARGV 3 _pof "FINITE" "" "")
+	if(verdict STREQUAL "T")
+		set(_wrong "%1: F|COUNTER-STRATEGY")
+	else()
+		set(_wrong "%1: T|__past_[st]")
+	endif()
+	set(_env "")
+	if(_pof_FINITE)
+		set(_env ENV TAU_LTL_SEMANTICS=finite)
+	endif()
+	add_repl_test(ltl_temporal-past_over_future_${name}
+		"set ltl-witness on. realizable ${formula}" "%1: ${verdict}[\r\n]"
+		NO_TRACE ${_env}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|${_wrong}"
+		REQUIRES ltlsynt bv)
+endfunction()
+
+set(_o1 "o1[t]:bv[1]")
+set(_o2 "o2[t]:bv[1]")
+set(_o3 "o3[t]:bv[1]")
+set(_i1 "i1[t]:bv[1]")
+
+# One an identity covers is rewritten away before the testers: `O (G χ)` is
+# `G χ` at every step, so the first two are `(o1 = 1) W (G (i1 = 1))`, met
+# by o1 = 1 forever, and `(G (o1 = 1)) || (G (i1 = 1))`, met by its first
+# disjunct; the third is `G (i1 = 1)`, which the environment breaks.
+past_over_future_case(persistent_under_weak_until
+	"(${_o1} = 1) W (O (G (${_i1} = 1)))" T)
+past_over_future_case(persistent_in_disjunction
+	"(G (${_o1} = 1)) || (O (G (${_i1} = 1)))" T)
+past_over_future_case(persistent_at_root "O (G (${_i1} = 1))" F)
 # `O (F χ)` is `F χ` at step 0 and under a root-level always, where
-# `G(α -> O ψ)` is `(!α) W ψ`: o1 = 0 forever meets it.
-add_repl_test(ltl_temporal-past_over_future_once_sometimes_at_root
-	"realizable O (F (i1[t]:bv[1] = 1))" ": F"
+# `G(α -> O ψ)` is `(!α) W ψ`: o1 = 0 forever meets it. At the root, `O ψ`
+# is ψ also beside an input.
+past_over_future_case(once_sometimes_at_root "O (F (${_i1} = 1))" F)
+past_over_future_case(separated_under_always
+	"G ((${_o1} = 1) -> O (F (${_i1} = 1)))" T)
+past_over_future_case(once_at_root_beside_input
+	"(O (G (${_o1} = 1))) && (G (${_o2} = ${_i1}))" T)
+past_over_future_case(no_input "O (G (${_o1} = 1))" T)
+# No identity covers `O (F χ)` under a weak until or an equivalence, nor
+# `S` over `F χ` beside a disjunct. Their testers are inputs the program does
+# not see, fixed by their definitions, so each verdict is exact. `O (F χ)`
+# holds at a step exactly when χ holds at some step, so the first formula
+# means what its pure-future twin, the second, means: o1 = 1 forever meets
+# both, and the third. The fourth asks o1 = 1 at step 1 exactly when i1 = 1
+# at some step, which the environment settles only later.
+past_over_future_case(uncovered_weak_until
+	"(${_o1} = 1) W (O (F (${_i1} = 1)))" T)
+past_over_future_case(uncovered_weak_until_twin
+	"(${_o1} = 1) W (F (${_i1} = 1))" T)
+past_over_future_case(uncovered_since
+	"G (((${_o2} = 1) S (F (${_i1} = 1))) || (${_o1} = 1))" T)
+past_over_future_case(uncovered_prediction
+	"G ([t > 0] -> ((${_o1} = 1) <-> O (F (${_i1} = 1))))" F)
+# after i1 = 1 at the step before, O (F (i1 = 1)) holds, and o1 = 1 follows;
+# a tester the definition did not fix could be false there
+past_over_future_case(uncovered_definition_decides
+	"G ((i1[t-1]:bv[1] = 1) -> ((${_o1} = 1) <-> O (F (${_i1} = 1))))" T)
+# The system's own testers win when the future operand reads only outputs,
+# and no identity covers it: the input of the other conjunct makes the
+# formula read an input, so they are tried first, and their win stands.
+past_over_future_case(system_testers_win
+	"((${_o1} = 1) W (O (F (${_o2} = 1)))) && (G (${_o3} = ${_i1}))" T)
+# S over F and T over G of an input, beside an output the system sets at
+# every step: o2 = 1 (or 3), or o1 = i1, meets each of the first four
+# whatever the testers hold. The environment wins the next two: alone, the
+# operator needs a 2 the environment never sends; as an equivalence, o2 must
+# say at step 0 whether a 2 ever comes. The system's own testers decide the
+# last, whose future operand reads o2.
+foreach(_case
+	"since_implies_output#G(((o1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2])) -> o2[t]:bv[2] = {1}:bv[2])#T"
+	"since_or_output#G(((o1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2])) || o2[t]:bv[2] = {1}:bv[2])#T"
+	"trigger_implies_output#G(((o1[t]:bv[2] = {1}:bv[2]) T G(i1[t]:bv[2] != {2}:bv[2])) -> o2[t]:bv[2] = {3}:bv[2])#T"
+	"input_since_implies_copy#G(((i1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2])) -> o1[t]:bv[2] = i1[t]:bv[2])#T"
+	"since_alone#G((o1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2]))#F"
+	"since_equivalence#G(o2[t]:bv[2] = {1}:bv[2] <-> ((o1[t]:bv[2] = {1}:bv[2]) S F(i1[t]:bv[2] = {2}:bv[2])))#F"
+	"since_over_output#G(((o1[t]:bv[2] = {1}:bv[2]) S F(o2[t]:bv[2] = i1[t]:bv[2])) -> o3[t]:bv[2] = {1}:bv[2])#T")
+	string(REPLACE "#" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _formula)
+	list(GET _parts 2 _verdict)
+	past_over_future_case(${_name} "${_formula}" ${_verdict})
+endforeach()
+
+# Over finite traces the system ends the trace, and a future operator in a
+# past operand reads only the steps of the trace. Where the system may end
+# the trace when it likes, its own testers win: it ends at step 0, or keeps
+# o1 = 1 to the end. A goal after step 1 makes them predict the inputs, and
+# the hidden testers decide: o1 = 1 to the end meets the weak until, while
+# o1 at step 1 cannot say whether i1 = 1 at a later step of the trace. In
+# the last the system answers a 1 of i1 with o2 = 1, and after two steps of
+# 0 sets o1 = 1 and ends the trace: no step of it has i1 = 1, and a 1 after
+# the end must not make `O (F (i1 = 1))` true at step 1.
+past_over_future_case(finite_weak_until
+	"(${_o1} = 1) W (O (F (${_i1} = 1)))" T FINITE)
+past_over_future_case(finite_prediction_ends_at_zero
+	"G ([t > 0] -> ((${_o1} = 1) <-> O (F (${_i1} = 1))))" T FINITE)
+past_over_future_case(finite_weak_until_past_one
+	"((${_o1} = 1) W (O (F (${_i1} = 1)))) && (F ((${_o2} = 1) && [t > 1]))" T FINITE)
+past_over_future_case(finite_prediction_past_one
+	"(G ([t > 0] -> ((${_o1} = 1) <-> O (F (${_i1} = 1))))) && (F ((${_o2} = 1) && [t > 1]))" F FINITE)
+past_over_future_case(finite_hidden_tester
+	"F (((${_o1} = 1) && [t > 0] && !(O (F (${_i1} = 1)))) || ((${_i1} = 1) && (${_o2} = 1)))" T FINITE)
+
+# Only the hidden testers win `_hidden_win`, which holds on every run: the
+# formula reads `O psi` negated, so the system's tester may stay at or above
+# it, but at 1 the system needs i3 to stay 0, and at 0 it needs `O psi` to
+# be false, and neither can it know. (`(o1 = 1) W (O (F (i1 = 1)))` reads its
+# operator as it is, and the system's tester, which may stay at or below it,
+# wins it: uncovered_weak_until.)
+set(_hidden_win "G(!O((i2[t-1]:bv[1] = 1) && G(i3[t]:bv[1] = 0)) || G(i3[t]:bv[1] = 0))")
+# The system's testers are tried first, and a loss of theirs decides
+# nothing: no counter-strategy of that game is shown, on stderr
+# (ltl-witness) or to `explain`, and `run`, which plays them, does not call
+# the formula unrealizable. The one shown is the exact game's; with the
+# tester hidden, its dual game, where the system sees the tester, has none.
+add_repl_test(ltl_temporal-past_over_future_witness_of_a_win
+	"set ltl-witness on. realizable ${_hidden_win}"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|COUNTER-STRATEGY|UNKNOWN|%1: F"
 	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-past_over_future_separated_under_always
-	"realizable G ((o1[t]:bv[1] = 1) -> O (F (i1[t]:bv[1] = 1)))" ": T"
+add_repl_test(ltl_temporal-past_over_future_witness_of_the_exact_game
+	"set ltl-witness on. realizable G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
+	"none: ltlsynt found the dual game unrealizable" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|__past_s|UNKNOWN|%1: T"
 	REQUIRES ltlsynt bv)
-# No identity covers `O (F χ)` under a weak until. The weak until reads it
-# positively, so the system-owned tester may stay at or below it, and o1 = 1
-# forever meets the formula.
-add_repl_test(ltl_temporal-past_over_future_uncovered_under_weak_until
-	"realizable (o1[t]:bv[1] = 1) W (O (F (i1[t]:bv[1] = 1)))" "%1: T[\r\n]"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|%1: F"
+add_repl_test(ltl_temporal-past_over_future_explain_the_exact_game
+	"explain G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
+	"no counter-strategy: ltlsynt found the dual game unrealizable" NO_TRACE
+	FAIL_REGEX "__past_s|UNKNOWN|Error"
 	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-past_over_future_lower_bound_wins
-	"realizable (O (G (o1[t]:bv[1] = 1))) && (G (o2[t]:bv[1] = i1[t]:bv[1]))" ": T"
+add_multiline_repl_test(ltl_temporal-past_over_future_run_no_strategy
+	"not executable: no strategy was synthesised"
+	STDIN "run ${_hidden_win}.\\nq\\nq\\n"
+	FAIL_REGEX "unrealizable|:= |UNKNOWN"
 	REQUIRES ltlsynt bv)
-add_repl_test(ltl_temporal-past_over_future_no_input
-	"realizable O (G (o1[t]:bv[1] = 1))" ": T"
+# Where the system's testers win, `run` plays their strategy: o3 copies i1.
+# The strategy of a win of the hidden testers reads no tester.
+add_multiline_repl_test(ltl_temporal-past_over_future_run_system_testers
+	"o3\\[0\\] := 1\n.*o3\\[1\\] := 0\n.*o3\\[2\\] := 1"
+	STDIN "run ((${_o1} = 1) W (O (F (${_o2} = 1)))) && (G (${_o3} = ${_i1})).\\n1\\n0\\n1\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|UNKNOWN"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-past_over_future_strategy_of_a_hidden_win
+	"set ltl-export-strategy hoa. realizable ${_hidden_win}"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|__hidden|__past|UNKNOWN|%1: F"
 	REQUIRES ltlsynt bv)
 
 # `G((o2 = 1) || !O psi)` with psi `(i2[t-1] = 1) && G (i3 = 0)` is met by

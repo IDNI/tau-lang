@@ -260,15 +260,27 @@ add_repl_test(realizable_cmd-fixed_step_under_f-g_agrees
 # ltlsynt's default construction (lar) needs more acceptance sets than Spot
 # allows for this formula, which goes to ltlsynt as written (it has U), and
 # exits without a verdict; asked again with acd, ltlsynt decides it. A
-# construction asked for with ltl-synth-algo is kept.
+# construction asked for with ltl-synth-algo chooses how the verdict is
+# found, not the verdict: it is replaced the same way, with a warning.
 set(_overflow "((T U (G (o1[t]:bv[1] = {0}:bv[1]))) || ((G (T U (o1[t]:bv[1] = {1}:bv[1]))) <-> ((T U (o2[t]:bv[1] = {0}:bv[1])) <-> (G (o2[t]:bv[1] = o1[t]:bv[1])))))")
 add_repl_test(realizable_cmd-default_construction_overflow
 	"realizable ${_overflow}" ": T" FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-default_construction_overflow-sat
 	"sat ${_overflow}" ": T" FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-default_construction_overflow-lar_kept
-	"set ltl-synth-algo lar. realizable ${_overflow}" "UNKNOWN"
-	FAIL_REGEX "%[0-9]+: [TF]" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-default_construction_overflow-lar_falls_back
+	"set ltl-synth-algo lar. realizable ${_overflow}"
+	"with the construction --algo=lar \\(Too many acceptance sets used[^)]*\\), so the verdict is that of --algo=acd.*%[0-9]+: T"
+	FAIL_REGEX "UNKNOWN|internal error|Error" REQUIRES ltlsynt)
+# Under a SAT level of ltl-simplification, ltlsynt exits 2 also after a
+# verdict, so the exit code does not tell a construction that gave up; what
+# ltlsynt wrote on stderr does, as above.
+add_repl_test(realizable_cmd-default_construction_overflow-sat_simplification
+	"set ltl-simplification bwoa-sat. realizable ${_overflow}" ": T"
+	FAIL_REGEX "UNKNOWN|internal error|Error" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-default_construction_overflow-lar_falls_back-sat_simplification
+	"set ltl-simplification bwoa-sat. set ltl-synth-algo lar. realizable ${_overflow}"
+	"with the construction --algo=lar \\(Too many acceptance sets used[^)]*\\), so the verdict is that of --algo=acd.*%[0-9]+: T"
+	FAIL_REGEX "UNKNOWN|internal error|Error" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_no_loopback "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t] = 0))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_tau "realizable (sometimes (o1[t]:bv[4] = { 0 } || o2[t-2] = o2[t]))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-mixed-simple_sometimes_loopback_in_bv "realizable (sometimes (o1[t]:bv[4] = o1[t-2] || o2[t] = 0))." ": T" REQUIRES ltlsynt)
@@ -1344,11 +1356,18 @@ add_repl_test(realizable_cmd-control_self_check_off_same_verdict
 	"set ltl-self-check-steps 0. realizable G(!(O(o1[t]:sbf = <:c>))) && G(o1[t]:sbf = 0) && G(<:c>:sbf = 1)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
 # the clauses are taken from the formula as written, and a comparison reads
-# the chosen value when it is evaluated
+# the chosen value when it is evaluated. The verdict is T: `H [t = 0]` holds
+# at step 0, and its conjunct has a future operator, so it is read at step 0.
+# The formula reads no stream, so no program runs it and the self-check does
+# not apply to it (self_check_applies): the answer is T unchecked. `run`
+# chooses c = 0 and plays the formula with the value in it,
+# `(H [t = 0] || F (0 != 0)) && G (0 = 0)`: there the future operator is
+# gone, `H [t = 0]` is read as `G (H [t = 0])`, and `run` finds the
+# specification unrealizable, as the development branch's `run` does.
 # CONTROL: the development branch gives this answer too.
 add_repl_test(realizable_cmd-control_self_check_classifies_before_the_constant_value
 	"realizable (H [t = 0] || F (<:c>:sbf != 0)) && G(<:c>:sbf = 0)"
-	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
+	": T" FAIL_REGEX "UNKNOWN|: F|contradicts itself" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-self_check_reads_a_free_constant_once
 	"realizable G(!O(<:c>:sbf = 0 && <:c>:sbf = 1)) && G(o1[t]:sbf = 0)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)

@@ -368,6 +368,19 @@ TEST_SUITE("Tau API - string - execution") {
 		tau_api::reset_definitions();
 	}
 
+	// A clause with a forward reference is read one step later, and so is
+	// a statement of it that reads no stream: `F [t<0]` becomes `F [t<1]`
+	// and starts at step 1, where it does not hold.
+	TEST_CASE("a statement that reads no stream starts with its clause") {
+		const std::string never = "(F [t<0]) || (F ([t<0] && o1[t+1] = 0))";
+		CHECK( !tau_api::sat(never).value() );
+		CHECK( tau_api::unsat(never).value() );
+		CHECK( tau_api::valid("!(" + never + ")").value() );
+		CHECK( tau_api::sat("(G [t>=0]) || (G ([t<5] && o1[t+1] = 0))")
+			.value() );
+		tau_api::reset_definitions();
+	}
+
 	TEST_CASE("using get_inputs_for_step") {
 
 		// Make the interpreter for a given specification as a string

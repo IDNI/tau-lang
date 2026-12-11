@@ -319,9 +319,10 @@ foreach(_w 2 8)
 		REQUIRES ltlsynt bv)
 endforeach()
 # CONTROL: a constant of a modular type wider than 8 bits is not read bit by
-# bit; the formula regions decide the game, as without class conditions.
-# The case pins the answer only: bit conditions over bv[16] gave T too, in
-# some 60 s, and no time limit is tested.
+# bit. The formula regions leave the game undecided, and the abstraction's
+# strategy, played against the data, decides it (run_wide_modular_constants
+# below). The case pins the answer only: bit conditions over bv[16] gave T
+# too, in some 60 s, and no time limit is tested.
 add_repl_test(constant_solve-control_wide_modular_constant
 	"realizable G(o1[t]:bv[16] > <:x>:bv[16]) && G(o2[t]:bv[16] < <:y>:bv[16]) && F(o1[t]:bv[16] = {5}:bv[16]) && F(o2[t]:bv[16] = {300}:bv[16])"
 	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
@@ -350,12 +351,38 @@ add_multiline_repl_test(constant_solve-run_order_stream_beside_a_constant_condit
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt sbf qlt)
 # CONTROL: two bv[8] constants, or one read by several streams, are more
-# bits than the code game takes (max_constant_bits in all, one stream):
-# the formula regions decide, as on the named values (with the bits, 30 to
-# 90 s; the answer is pinned, not the time).
+# bits than the code game takes (max_constant_bits in all, one stream). The
+# formula regions leave the game undecided, and the abstraction's strategy,
+# played against the data, decides it (with the bits, 30 to 90 s; the answer
+# is pinned, not the time).
 add_repl_test(constant_solve-control_two_byte_constants
 	"realizable G(o1[t]:bv[8] = <:x>:bv[8]) && G(o2[t]:bv[8] = <:y>:bv[8]) && F(o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8])"
 	"%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
+# A run takes its values from the condition realizable decided T on. For
+# control_two_byte_constants, control_wide_modular_constant and the shape
+# with an input below, the data game over formula regions leaves the game
+# undecided: a region keeps a bitvector quantifier beside a constant that
+# the normalizer does not eliminate. realizable then plays the abstraction's
+# strategy against the data, and the run takes the least values that
+# strategy wins for, in the order of the text: x = 0 and y + 1 = x make y
+# the all-ones value, printed 1 (o2 is 255); x = 0 and 300 < y give
+# y = 301; x = 0, x = y + 1 and 3 < y give the all-ones y again.
+set(_cs_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|not executable|Assertion|Segmentation fault|terminate called")
+add_multiline_repl_test(constant_solve-run_two_byte_constants
+	"<:x>:bv\\[8\\] := 0[\r\n]+<:y>:bv\\[8\\] := 1[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 255[\r\n].*o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 255[\r\n]"
+	STDIN "run 2 steps G(o1[t]:bv[8] = <:x>:bv[8]) && G(o2[t]:bv[8] = <:y>:bv[8]) && F(o1[t]:bv[8] = o2[t]:bv[8] + {1}:bv[8]).\\nq\\nq\\n"
+	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
+add_multiline_repl_test(constant_solve-run_wide_modular_constants
+	"<:x>:bv\\[16\\] := 0[\r\n]+<:y>:bv\\[16\\] := \\{ 301 \\}:bv\\[16\\][\r\n].*o1\\[0\\] := 5[\r\n]+o2\\[0\\] := 300[\r\n].*o1\\[1\\] := [1-9][0-9]*[\r\n]+o2\\[1\\] := (300|[12]?[0-9]?[0-9])[\r\n]"
+	STDIN "run 2 steps G(o1[t]:bv[16] > <:x>:bv[16]) && G(o2[t]:bv[16] < <:y>:bv[16]) && F(o1[t]:bv[16] = {5}:bv[16]) && F(o2[t]:bv[16] = {300}:bv[16]).\\nq\\nq\\n"
+	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
+set(_cs_input "G(o1[t]:bv[8] = <:x>:bv[8] && o2[t]:bv[8] = i1[t]:bv[8]) && F(o1[t]:bv[8] = <:y>:bv[8] + {1}:bv[8]) && G(<:y>:bv[8] > {3}:bv[8])")
+add_repl_test(constant_solve-control_constants_beside_an_input
+	"realizable ${_cs_input}" "%1: T\n" NO_TRACE REQUIRES ltlsynt bv)
+add_multiline_repl_test(constant_solve-run_constants_beside_an_input
+	"<:x>:bv\\[8\\] := 0[\r\n]+<:y>:bv\\[8\\] := 1[\r\n].*o1\\[0\\] := 0[\r\n]+o2\\[0\\] := 5[\r\n].*o1\\[1\\] := 0[\r\n]+o2\\[1\\] := 6[\r\n]"
+	STDIN "run 2 steps ${_cs_input}.\\n{5}:bv[8]\\n{6}:bv[8]\\nq\\nq\\n"
+	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
 # An input that reaches a constant of the run only through a definition of
 # the session is refused and asked for again (block review, 6 December). The
 # run read its values into the input as written, and p(1) became `1 = c`

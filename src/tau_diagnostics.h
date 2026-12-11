@@ -5,8 +5,10 @@
 
 #include "utility/diagnostics.h"
 #include "parser_strings.h"
+#include <algorithm>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace idni::tau_lang {
 
@@ -100,6 +102,12 @@ struct messages {
 	static constexpr sv decision_without_verdict_or_error
 		= "internal error: a decision returned neither a verdict nor "
 		  "an error";
+	static constexpr sv no_verdict_configuration
+		= "configuration error: a tool or a setting the decision needs "
+		  "is missing or not trusted (see above), so no verdict is given";
+	static constexpr sv no_verdict_internal
+		= "internal error: a step of the decision failed (see above), so "
+		  "no verdict is given";
 	static constexpr sv unknown_ctl_star_e_witness
 		= "UNKNOWN: the CTL* reduction is unrealizable, but an E "
 		  "witness is encoded more strictly than E (over a past "
@@ -199,6 +207,20 @@ inline bool report_has_code(const report& rep, code c) {
 	return false;
 }
 
+/// @brief Whether @p rep carries an error tagged @p c and no error of any
+/// other code, so a check expecting that one failure cannot pass on another:
+/// a solve that gave up on a value for its size fails with code::unsat and
+/// code::solver_error, which says nothing about a solution.
+inline bool report_fails_only_with(const report& rep, code c) {
+	bool found = false;
+	for (const auto& n : rep.nodes()) {
+		if (!diag::is_error(n.tag)) continue;
+		if (n.tag != c) return false;
+		found = true;
+	}
+	return found;
+}
+
 /// @brief The raw value of attr @p lbl on node @p n.
 /// The one place that indexes a node's attrs by label; every other lookup
 /// below is built on this.
@@ -251,6 +273,65 @@ inline std::optional<int64_t> report_attr_value(const report& rep,
 /// @return True when the attr is found.
 inline bool report_has_attr(const report& rep, idni::int_t lbl) {
 	return report_attr_value(rep, lbl).has_value();
+}
+
+/// @brief Whether node @p n of @p rep is a configuration error: a
+/// `code::not_found` node that names (`label::name`) what the user has not
+/// set up, a program missing or not trusted as spawn_capture and the Spot
+/// backend name it, or a setting such as the API key of the nlang oracle.
+/// @param rep The report owning @p n.
+/// @param n A node of @p rep.
+/// @return True when @p n is such an error.
+inline bool names_missing_configuration(const report& rep,
+	const diag::node& n)
+{
+	return n.tag == code::not_found
+		&& node_attr_value(rep, n, label::name).has_value();
+}
+
+/// @brief The name of the first program or setting @p rep finds missing
+/// (names_missing_configuration).
+/// @param rep The report to search.
+/// @return The name, or nullopt when @p rep holds no configuration error.
+inline std::optional<std::string> missing_configuration(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (names_missing_configuration(rep, n))
+			return node_attr_text(rep, n, label::name);
+	return std::nullopt;
+}
+
+/// @brief Closes a decision that got no verdict with the error that names
+/// its cause in the report of @p r: a configuration error when something
+/// the decision needs is missing or not trusted (missing_configuration),
+/// an internal error when a step failed (`code::internal_error`), and
+/// @p undecided for any other cause. The first two are never UNKNOWN.
+/// @param r The result of the decision, which holds the cause.
+/// @param undecided The message of a decision left undecided.
+/// @param prefix Put before the message of the first two.
+/// @return @p r with the closing error.
+template <typename T>
+result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
+	const std::string& prefix = {})
+{
+	const report& rep = r.report();
+	if (missing_configuration(rep))
+		return r.with_error(code::not_found, prefix
+			+ std::string(messages::no_verdict_configuration));
+	if (report_has_code(rep, code::internal_error))
+		return r.with_error(code::internal_error, prefix
+			+ std::string(messages::no_verdict_internal));
+	return r.with_error(code::solver_error, undecided);
+}
+
+/// @brief Keeps out of the print of a route that another route replaced
+/// what the route found missing or not trusted
+/// (names_missing_configuration), which the answer of the other route did
+/// not need and would read as its final word. The other errors of the
+/// route still print, as warnings (append_rejected_candidate).
+/// @param rep The report of the replaced route.
+inline void hide_replaced_route_configuration(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (names_missing_configuration(rep, n)) n.printed = true;
 }
 
 /// @brief Whether a step stopped because it needs input.
@@ -323,6 +404,55 @@ inline std::string truncate_for_message(std::string_view v,
 	for (char c : v) s += (c == '\n' || c == '\r') ? ' ' : c;
 	if (s.size() > max_len) s = s.substr(0, max_len) + "...";
 	return s;
+}
+
+/// @brief Turns each error of @p rep tagged @p c into a warning; its
+/// message, attrs and place in the tree stay, and so do the other errors.
+///
+/// A failure whose report holds a refutation (code::unsat) that did not
+/// decide it, as a search that found no model before a budget stopped it,
+/// passes it on as a warning: no error of its report then reads as one.
+/// The report is rebuilt node by node, as the parser's report has no way
+/// to change one tag in place. Call it on a report with no open scope.
+/// @param rep The report.
+/// @param c The code of the errors to demote.
+inline void demote_errors_with_code(report& rep, code c) {
+	const auto& nodes = rep.nodes();
+	if (std::ranges::none_of(nodes, [c](const auto& n) {
+		return n.tag == c; })) return;
+	report out;
+	// a key of rep in out: a static one is shared, a dynamic one is
+	// interned again
+	auto key_of = [&](idni::int_t k) {
+		return k < 0 ? out.intern_dynamic(rep.str(k)) : k;
+	};
+	const auto& attrs = rep.attrs();
+	// the nodes of rep that are open in out: a node's parent comes before
+	// it, and its subtree right after it
+	std::vector<int32_t> open;
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		while (!open.empty() && open.back() != n.parent)
+			out.pop_node(), open.pop_back();
+		std::vector<diag::attr_in> extra;
+		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
+			const attr& at = attrs[a];
+			if (idni::parser_strings::is_text_label(at.key))
+				extra.emplace_back(at.key, rep.str(
+					static_cast<idni::int_t>(at.value)));
+			else {
+				diag::attr_in in(at);
+				in.key = key_of(at.key);
+				extra.push_back(in);
+			}
+		}
+		out.push_node(n.tag == c ? code::warning : n.tag, key_of(n.key),
+			n.value, extra);
+		out.nodes().back().printed = n.printed;
+		open.push_back(static_cast<int32_t>(i));
+	}
+	while (!open.empty()) out.pop_node(), open.pop_back();
+	rep = std::move(out);
 }
 
 /// @brief Appends the report of a candidate that lost a search to @p r,

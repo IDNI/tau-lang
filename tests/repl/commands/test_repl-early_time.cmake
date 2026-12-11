@@ -260,6 +260,15 @@ add_repl_test(early_time-explicit_split_initializer_kept
 add_repl_test(early_time-alternative_beside_always_part_verdict_today
 	"sat ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
 	": T" NO_TRACE)
+# realizable starts the clauses as sat does, and the self-check reads the
+# program of its T from the same steps: `G o3` or `G o2` from step 2, the
+# witnesses at step 0
+add_repl_test(early_time-alternative_beside_always_part_realizable
+	"realizable ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
+	"%1: T" FAIL_REGEX "contradicts itself" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(early_time-alternative_beside_always_part_realizable_bv
+	"realizable ((G o3[t]:bv[1] = 0) || (G o2[t]:bv[1] = 0)) && (G o1[t]:bv[1] = i1[t-2]:bv[1]) && (F ([t = 0] && o3[t]:bv[1] = 1)) && (F ([t = 0] && o2[t]:bv[1] = 1))"
+	"%1: T" FAIL_REGEX "contradicts itself" NO_TRACE REQUIRES ltlsynt bv)
 add_repl_test(early_time-explicit_refuses_alternative_beside_always_part
 	"explicit ((G o3[t] = 0) || (G o2[t] = 0)) && (G o1[t-2] = 0) && (F ([t = 0] && o3[t] = 1)) && (F ([t = 0] && o2[t] = 1))"
 	"not rewritten: always statements that share a clause across a disjunction" FAIL_REGEX "${_after_refusal}" NO_TRACE)
@@ -282,11 +291,17 @@ add_repl_test(early_time-explicit_refuses_forward_read_beside_alternatives
 	"not rewritten: a forward read beside an always statement" FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 # fourth review: a forward read beside a time constraint in a disjunction.
-# F today; the formula kept as it is means T from step 0 (its first
-# alternative holds at every step)
+# T: the first alternative holds at every step. The lowering delays the
+# clause, and its first alternative, `G [t >= 1]`, starts at step 1 with
+# the rest
 add_repl_test(early_time-forward_read_beside_time_constraint_verdict_today
 	"sat (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
-	"%1: F[\r\n]" NO_TRACE)
+	"%1: T[\r\n]" NO_TRACE)
+# run plays it: the first alternative writes no output
+add_multiline_repl_test(early_time-forward_read_beside_time_constraint_run
+	"Execution step: 2[\r\n]+currently no output is specified"
+	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+1]=0)).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|Error")
 add_repl_test(early_time-explicit_refuses_forward_read_beside_time_constraint
 	"explicit (G [t>=0]) || (G ([t<5] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an always statement"
@@ -342,23 +357,22 @@ set_tests_properties(test_repl-early_time-explicit_corpus_checker_second_numbere
 	PROPERTIES PASS_REGULAR_EXPRESSION "G o8\\[t\\] = 0: today several verdicts")
 
 # fifth review: a forward read beside an alternative that holds a time
-# constraint and reads no stream, with no always alternative. T today: the
-# lowering delays the clause, the left alternative becomes `F [t < 1]` and
-# starts at step 0. The formula kept as it is means F from step 0 (`[t < 0]`
-# never holds), so the rewrite refuses it
+# constraint and reads no stream, with no always alternative. F: `[t < 0]`
+# never holds. The lowering delays the clause, and its left alternative,
+# `F [t < 1]`, starts at step 1 with the rest
 add_repl_test(early_time-forward_read_beside_unread_constraint_verdict_today
 	"sat (F [t<0]) || (F ([t<0] && o1[t+1]=0))"
-	"%1: T[\r\n]" NO_TRACE)
+	"%1: F[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_unread_constraint
 	"explicit (F [t<0]) || (F ([t<0] && o1[t+1]=0))"
 	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint"
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
-# sixth review: a call hides the clock of its definition. T today, F from
-# step 0 (`h(0)` is `[t < 0]`); kept unchanged before
+# sixth review: a call hides the clock of its definition. F from step 0
+# (`h(0)` is `[t < 0]`); T before #359 and move/fwd-clause-start
 add_repl_test(early_time-forward_read_beside_call_verdict_today
 	"sat h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
-	"%1: T[\r\n]" NO_TRACE)
+	"%1: F[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_call
 	"explicit h(x) := [t<0]. (F h(0)) || (F ([t<0] && o1[t+1]=0))"
 	"${_calls}h\\(0\\)${_calls_end}"
@@ -374,12 +388,12 @@ add_multiline_repl_test(early_time-explicit_forward_read_in_another_conjunct_twi
 	FAIL_REGEX "not rewritten|Assertion|core dumped")
 
 
-# seventh review: `h(o2[t])` with `h(x) := [t < 0]` reads no stream (T
-# today, F from step 0; kept unchanged before). A call is refused since the
+# seventh review: `h(o2[t])` with `h(x) := [t < 0]` reads no stream (F from
+# step 0; T before #359 and move/fwd-clause-start). A call is refused since the
 # ninth review, also `h(0)` with `h(x) := x = 0` (rewritten up to 953b123fa)
 add_repl_test(early_time-forward_read_beside_unused_argument_verdict_today
 	"sat h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
-	"%1: T[\r\n]" NO_TRACE)
+	"%1: F[\r\n]" NO_TRACE)
 add_repl_test(early_time-explicit_refuses_forward_read_beside_unused_argument
 	"explicit h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))"
 	"${_calls}h\\(o2\\[t\\]\\)${_calls_end}"

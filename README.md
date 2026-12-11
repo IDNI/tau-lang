@@ -874,6 +874,27 @@ example `G(o1[t] = 1 -> once i1[t] = 1)` says that every grant `o1` follows a
 request `i1`.
 A formula with past operators is decided through temporal testers (the ppLTLTT encoding)
 that carry each `S` and `T` to the synthesis engine as a state proposition.
+An operand of `S` or `T` may read the future, as in `O (F (i1[t] = 1))`; in a
+formula that reads an input, the operator's value at a step then depends on
+inputs not given yet. Its tester is then an input the program does not see,
+fixed by the tester's definition, so the verdict is exact:
+`(o1[t] = 1) W (O (F (i1[t] = 1)))` is realizable (o1 = 1 forever meets it),
+while `G([t > 0] -> ((o1[t] = 1) <-> O (F (i1[t] = 1))))` is not, since at
+step 1 the program would have to know whether i1 is ever 1. Over finite
+traces (`ltl-semantics finite`) a future operator in an operand of `S` or
+`T` reads only the steps of the trace, as one outside them does:
+`sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the trace has no step
+with `o2[t] = 1`. Identities
+remove some of these operators before the testers: `φ S ψ` is ψ when ψ stays
+true once true (`G χ`, `F χ` with such a χ, and their Boolean combinations),
+`φ T ψ` is ψ when ψ held before whenever it holds (`F χ`, `G χ` with such a
+χ, and their combinations), so `O (G χ)` is `G χ` and `H (F χ)` is `F χ` at
+every step; at the root of the formula, where time starts, `φ S ψ`, `φ T ψ`,
+`O ψ` and `H ψ` are ψ; and under a root-level `always`, `G(α -> O ψ)` is
+`(!α) W ψ` and `G(α -> H ψ)` is `G((F α) -> ψ)`, when the always part reads
+no lookback: one that does starts its always statements at that lookback
+(see [Lookback initialization](#lookback-initialization)), while `O ψ` there
+still sees the steps before it, so the testers decide it.
 `run` executes a pure past formula with a lookback of its own as a safety
 formula, with each `S` compiled to an auxiliary output stream.
 
@@ -998,14 +1019,18 @@ Without the setting, `realizable` and `sat` still decide part by part first a
 formula that reads more than 8 stream positions and splits this way: one game
 over all the parts grows exponentially with their number (ten independent
 `G (i_k = 1 -> F o_k = 1)` took over a minute as one game, and take less than
-a second part by part). The check of a realizable verdict then runs the
-parts. `run` is not affected. Parts that share an uninterpreted constant, a
-free variable or a named constant of a dense order are kept together.
+a second part by part). `run` plays the parts too, each with its own
+data-game strategy (with a part that has none it plays the whole), and the
+check of a realizable verdict runs that same program. Parts that share an
+uninterpreted constant, a free variable or a named constant of a dense order
+are kept together.
 
 The parts and the whole formula are two ways to the same verdict. When the
 first way leaves the verdict undecided, the other one is tried, so the
 setting and the number of stream positions change only the order of the two
-and the time a verdict takes, not the verdict.
+and the time a verdict takes, not the verdict. `run` follows the same order:
+where the whole formula goes first and gives it no strategy, it plays the
+parts, if each has a data-game strategy.
 
 The conjuncts of an `always` clause are split too. Each one keeps the start
 of its clause, the deepest lookback the clause reads: the part gets the
@@ -1141,11 +1166,13 @@ is, for each i, that no run of the strategy satisfies `A && !Ci`
 negated formula, which for a large one takes far longer than synthesis.
 
 A strategy that fails is not used: ltlsynt is asked again with its other
-constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), the
-first strategy that satisfies the formula is taken, and when none does the
-answer is UNKNOWN. So is the answer when the check cannot be made. A
-command that reaches its time or memory limit during the check answers that
-limit. The report counts rejected strategies as
+constructions (`--algo=`: `acd`, `ps`, `ds`, `sd`, `lar.old`, `lar`), and the
+first strategy that satisfies the formula is taken. When none does, ltlsynt
+has answered REALIZABLE without a strategy that shows it, and the command
+ends with an internal error, never with UNKNOWN. So does a check that cannot
+be made; a missing `ltlfilt`, `ltl2tgba` or `autfilt` is a configuration
+error. A command that reaches its time or memory limit during the check
+answers that limit. The report counts rejected strategies as
 `ltlsynt_rejected_strategies`. The check is made once, when a strategy is
 built, never while a specification runs; it costs about 20 ms per strategy
 on small formulas. The counter-strategy that `ltl-witness` prints is not
@@ -1160,10 +1187,10 @@ strategy it came from. ltlsynt already reduces its strategies by bisimulation
 (`ltl-simplification bisim` or `bwoa`), so the option shrinks mainly the
 strategies of `ltl-simplification no`.
 
-`ltl-strategy-max-states n` bounds the states of a strategy, after that
-minimisation. A larger strategy is asked again with `--simplify=bwoa-sat`, and
-one still above the bound answers UNKNOWN, since a smaller strategy may exist
-that ltlsynt did not find.
+`ltl-strategy-max-states n` asks for a strategy of at most `n` states, after
+that minimisation. A larger strategy is asked again with `--simplify=bwoa-sat`,
+and the smaller is kept; one still above the bound is used, with a warning.
+The verdict never depends on the bound.
 
 ### Realizability algorithm
 
@@ -1219,10 +1246,10 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    when its strategy wins against the data and UNKNOWN otherwise.
 6. The **data game** decides exactly. `ltlsynt --print-game-hoa` prints
    the parity game of the skeleton of (2), without any constraint the
-   later steps add (`--algo=acd`, or `--algo=sd` when that construction
-   fails or gives a condition that is no parity condition; a parity
-   condition by another name, such as `Rabin 1` or `Streett 1`, is read
-   as one), and that game is played on the data: at every step the
+   later steps add (`--algo=acd`, or `--algo=ps`, then `--algo=ds`, when
+   that construction fails or gives a condition that is no parity
+   condition; a parity condition by another name, such as `Rabin 1` or
+   `Streett 1`, is read as one), and that game is played on the data: at every step the
    environment picks the inputs after the history is fixed, the system
    then picks the outputs, and each atom of a move is read on those
    values. The winning regions are sets of histories (the last values of
@@ -1338,8 +1365,16 @@ formula), and under Moore semantics `REALIZABLE` for some unrealizable ones
 another source has these defects. A build from source keeps an `ltlsynt` of
 the `PATH` only when it is Spot 2.16 or later and passes a probe of each
 defect; otherwise configure builds the patched Spot 2.16.3 and the build uses
-it through `spot-bin`. With an unpatched `ltlsynt`, `set ltl-synth-algo acd`
-avoids the faulty construction and `set ltl-decompose no` the decomposition.
+it through `spot-bin`. Tau runs the same probes on the `ltlsynt` it finds
+before it uses a verdict of it, once per file that passes them, and runs no
+`ltlsynt` that fails one: the command then ends with a configuration error
+that names the file and the probe it failed, and the next call probes the
+file again. Set `spot-bin` to the folder of a patched Spot,
+such as the one of the package.
+
+An `ltlsynt` that gives no verdict, or a strategy tau cannot read, ends the
+command with an internal error, never with UNKNOWN; a missing `ltlsynt` is a
+configuration error.
 
 #### Synthesis algorithms
 
@@ -1404,10 +1439,10 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | Option | Default | Description |
 |--------|---------|-------------|
 | `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
-| `ltl-hoa-max-states` | 4194304 (2^22) | Largest state count accepted from an `ltlsynt` HOA strategy (0 = unlimited). A larger count is read as a garbled header. |
+| `ltl-hoa-max-states` | 4194304 (2^22) | No effect: a state count of an `ltlsynt` HOA above the length of its text is a garbled header, and no number decides whether a HOA is read. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
-| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict of the LTL pipeline: the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed), and a top-level clause the run violates turns the verdict into UNKNOWN, since the strategy found is then not one of the specification. The run plays the strategy of the verdict's data game, without solving that game again. Any other strategy is synthesized again by the interpreter of the run. 0 = no check. |
+| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, `ltl-data-fixpoint-rounds`, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. So does a game won on formulas that keep their quantifiers, which gives no strategy. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
 | `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
@@ -1423,11 +1458,11 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-export-strategy-file` | _empty_ | A path. tau also writes the HOA strategy to that file on success. |
 | `spot-bin` | _empty_ | A directory searched for `ltlsynt`, `autfilt`, `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`. |
 | `ltl-simplification` | _ltlsynt default_ | Given to `ltlsynt --simplify=`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat` (`none` is read as `no`). Any other word is an error. The SAT levels minimise the strategy ltlsynt found; they do not search for the smallest strategy. Spot 2.16 ends every SAT level with exit code 2 after a warning about unused internal options; tau then reads the verdict ltlsynt printed before it. |
-| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd` and `sd`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. Any other word is an error. |
+| `ltl-synth-algo` | _ltlsynt default_ | Given to `ltlsynt --algo=` when ltlsynt decides a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd`. The parity game of the data game is asked with it first, then with `acd`, `ps` and `ds`; a construction that fails leaves the game to the next, and its error is a warning once one gives the game. `sd` is asked as `acd`, with a warning: with it, Spot 2.16.3 answers UNREALIZABLE for some realizable formulas, and builds for them a game the environment wins. It chooses how a verdict is found, never the verdict: when the construction gives up on a formula because it needs more acceptance sets than Spot allows, the next one answers (`acd`, then `ps`, then `ds`), with a warning. Any other word is an error. |
 | `ltl-decompose` | _ltlsynt default_ | Given to `ltlsynt --decompose=` when ltlsynt decides a verdict: `yes` or `no` (`none` is read as `no`). The parity game of the data game is never decomposed. Any other word is an error. |
 | `ltl-minimize-strategy` | false | Merge the bisimilar states of each strategy ltlsynt returns (see [Strategy size](#strategy-size)). |
-| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and none that does answers UNKNOWN (see [Strategy verification](#strategy-verification)). |
-| `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it answers UNKNOWN (0 = no bound). |
+| `ltl-verify-strategy` | false | Check each strategy ltlsynt returns against its formula; one that does not satisfy it is asked again with the other constructions of ltlsynt, and when none gives one that does, the command ends with an internal error, never with UNKNOWN (see [Strategy verification](#strategy-verification)). |
+| `ltl-strategy-max-states` | 0 | Most states of a strategy, after `ltl-minimize-strategy`. Above it ltlsynt is asked again with `--simplify=bwoa-sat`, and a strategy still above it is used, with a warning; the verdict never depends on it (0 = no bound). |
 | `ltl-max-game-aps` | 30 | Most atomic propositions of the product game of Algorithm D (`ltl-alg D` and the qlt semantic revision), whose assignments it enumerates; a larger game answers UNKNOWN (at most 30, 0 = 30). |
 | `ltl-fixed-step-split-max-bits` | 2 | Widest bitvector whose later fixed step, compared with step `t` in a formula with `S` or `T`, is split into its values; each bit doubles the cases. A wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has `S` or `T` (0 = never split, read as at most 16). |
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
@@ -1491,7 +1526,10 @@ are counted as they grow, and what a command adds is never less than what it
 adds to them. When a data game decides a verdict, its BDD over codes holds
 at most 8,388,608 nodes, and its codes tabulate at most 4096 value
 combinations for one comparison, as before; past either the game is played
-on formulas instead, a change of route that never ends the game. Under a
+on formulas instead, a change of route that never ends the game. The
+strategy of a decided game is built after its verdict, on the same table:
+moves that do not fit it are read on the formulas, and when they do not fit
+there either the verdict stands without a strategy. Under a
 memory limit that leaves less room the table is smaller, and if the formulas
 then leave the game undecided the answer is `memory limit reached`. The game
 a program plays (`compile`) has no such bound: only the limits end it. Under
@@ -1568,8 +1606,9 @@ encodings accept, default 20, at most 30), `qlt-const-output-max`
 (constant-output assignments the fast path in front of Algorithm B
 enumerates, default 100), `qlt-cells-budget` (formula instances one decision
 by cells evaluates before it is left open, default 65536) and
-`qlt-cells-max-params` (other free variables, and named endpoints, such a
-decision ranges over, default 2). `hsb` declares `hsb-max-dimension`
+`qlt-cells-max-params` (other free variables, uninterpreted constants and
+named points among them, such a decision ranges over, default 2). `hsb`
+declares `hsb-max-dimension`
 (dimension of a half-space literal, a variable past it is a parse error,
 default 4096) and `hsb-max-dnf-clauses` (cells of one normal form and DNF
 clauses of one split, past it a normalization answers UNKNOWN, default
@@ -1839,47 +1878,38 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   under a temporal operator that the normalizer does not eliminate has no
   proposition in the skeleton, so the answer is UNKNOWN
   (`realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))`).
-- **Past over future**: a past operator with a future operator in an operand,
-  in a formula that reads an input, is decided exactly where an identity
-  removes it before the testers: `φ S ψ` is ψ when ψ stays true once true
-  (`G χ`, `F χ` with such a χ, and their Boolean combinations), `φ T ψ` is ψ
-  when ψ held before whenever it holds (`F χ`, `G χ` with such a χ, and their
-  combinations), so `O (G χ)` is `G χ` and `H (F χ)` is `F χ` at every step;
-  at the root of the formula, where time starts, `φ S ψ`, `φ T ψ`, `O ψ` and
-  `H ψ` are ψ; and under a root-level `always`, `G(α -> O ψ)` is `(!α) W ψ`
-  and `G(α -> H ψ)` is `G((F α) -> ψ)`. So
-  `(o1[t] = 1) W (O (G (i1[t] = 1)))` is `(o1[t] = 1) W (G (i1[t] = 1))`,
-  realizable. A shape no identity covers is read through two bounds: with
-  the operator's value chosen by the system, and with it chosen by the
-  environment. Where the formula reads the operator in one polarity only,
-  the system's value need only lie on one side of it: at or below it where
-  the formula reads it as it is, at or above it where the formula reads it
-  negated. So `(o1[t] = 1) W (O (F (i1[t] = 1)))` and
-  `G((o2[t] = 1) || !O((i2[t-1] = 1) && G(i3[t] = 0)))`, met by o1 = 1 and
-  o2 = 1 forever, are realizable, and `run` executes the second. `realizable`
-  answers when the bounds agree and UNKNOWN when they differ. They can
-  differ where the formula reads the operator both ways, under `<->`, `^` or
-  a condition, as in
-  `G([t > 0] -> ((o1[t] = 1) <-> O([t = 0] && F(i1[t] = 1))))`, and where a
-  future operator outside it settles what the side leaves open, as in
-  `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`, which holds on
-  every run.
-  Over finite traces (`ltl-semantics finite`) a future operator in an
-  operand of `S` or `T` reads only the steps of the trace, as one outside
-  them does: `sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` is `F`, since the
-  trace has no step with `o2[t] = 1`.
-  `run` and a generated program play the formula with the identities
-  applied. Those that hold at every step, such as `O (G χ)` = `G χ`, apply
-  wherever a clause starts, so `(o1[t-1] = 1) W (O (G (i1[t] = 1)))` runs.
-  Those that hold at step 0 alone, at the root and under a root `always`,
-  apply only when the always part starts at step 0. A lookback in it, such
-  as `i1[t-1]` in an always statement, starts it later (see
+- **Past over future in `run`**: `run`, compiled programs and the AIGER
+  export play the formula with the identities of
+  [Full LTL operators](#full-ltl-operators) applied. Those that hold at
+  every step, such as `O (G χ)` = `G χ`, apply wherever a clause starts, so
+  `(o1[t-1] = 1) W (O (G (i1[t] = 1)))` runs. Those that hold at step 0
+  alone, at the root and under a root `always`, apply only when the always
+  part starts at step 0. A lookback in it, such as `i1[t-1]` in an always
+  statement, starts it later (see
   [Lookback initialization](#lookback-initialization)), so the formula
-  keeps those operators, the system chooses their values as the run goes,
-  and `run` may refuse a formula that `realizable` answers T for. A
-  lookback in a top-level sometimes, until, release or weak until starts
-  only its own clause. A revision made after step 0 gets only the
-  identities that hold at every step, as its decision does.
+  keeps those operators. A lookback in a top-level sometimes, until,
+  release or weak until starts only its own clause. A revision made after
+  step 0 gets only the identities that hold at every step, as its decision
+  does. They play the tester of a past operator over a future operand that
+  remains as an output, which has to predict the inputs. Where the formula
+  reads the operator in one polarity only, the output need only lie on one
+  side of the operator's value: at or below it where the formula reads it
+  as it is, at or above it where the formula reads it negated. So `run` plays
+  `(o1[t] = 1) W (O (F (i1[t] = 1)))` and
+  `G((o2[t] = 1) || !O((i2[t-1] = 1) && G(i3[t] = 0)))`, met by o1 = 1 and
+  o2 = 1 forever. Where only the hidden tester of `realizable` wins (see
+  [Full LTL operators](#full-ltl-operators)), which can happen where the
+  formula reads the operator both ways, under `<->`, `^` or a condition, or
+  where a future operator outside it settles what that side leaves open, as
+  in `G(!O((i2[t-1] = 1) && G(i3[t] = 0)) || G(i3[t] = 0))`, which holds on
+  every run, `run` finds no strategy, and says
+  that none was synthesised: a loss of the tester as an output proves
+  nothing, so `run` does not call the formula unrealizable, and neither
+  `ltl-witness` nor `explain` shows that game's counter-strategy. With the
+  default self-check (`ltl-self-check-steps`), `realizable` of such a
+  hidden-tester win is the internal error that the program of the verdict
+  could not be built ("no strategy was synthesised"), until `run` plays the
+  hidden-tester strategy; `set ltl-self-check-steps 0` shows the verdict.
 - **Fixed steps beside relative time**: a fixed step (`i1[0]`, `o1[0]`) reads
   one value of the run, and it mixes with relative time (`o1[t]`) under any
   temporal operator: `F(o1[0] = 1 && o1[t] = 0)` and
@@ -2086,11 +2116,11 @@ with some input sequence and some step where it outputs a nonzero value.
 A constant with no temporal operator is read as its `always`, as a
 specification is, so `{ o1[t] = i1[t] }:tau` and `{ always o1[t] = i1[t] }:tau`
 are one set. A past operator over a future operand inside a constant is read
-as `realizable` reads it: exact where one of its identities removes it, as
-in `{ (o1[t] = 1) W (O (G (i1[t] = 1))) }:tau'`, whose `O (G χ)` is `G χ`,
-and otherwise through the two bounds, UNKNOWN where they differ (see
-[Known LTL limitations](#known-ltl-limitations)). Inside a run the Boolean
-operations on tau-typed stream values keep the previous reading.
+as `realizable` reads it, exactly (see
+[Full LTL operators](#full-ltl-operators)): in
+`{ (o1[t] = 1) W (O (G (i1[t] = 1))) }:tau'` an identity makes `O (G χ)`
+`G χ`. Inside a run the Boolean operations on tau-typed stream values keep
+the previous reading.
 
 `sometimes χ` has one reading everywhere: the programs that reach χ whatever
 the inputs do, which is `F χ` under the game. The complement of `always ψ` is
@@ -3370,6 +3400,14 @@ a Tau specification has to be a closed formula, in order to be executable, varia
 in this context must appear under the scope of a quantifier.
 In the Tau REPL, however, you can also work with
 open formulas (i.e. when variables are not quantified).
+`run` refuses a specification in which a variable is left free, and so do
+`realizable`, `unrealizable`, `unrealizable_core`, `explain`, `ltl` and
+`gen --aiger`, with the same error, before any verdict. `sat`, `unsat` and
+`valid` decide open formulas. A T of `sat` on one cannot be checked on a run
+of its program, since `run` refuses it: where the check would run
+(`ltl-self-check-steps` above 0, infinite traces, and a formula that reads a
+stream), the T stands unchecked and a warning says so; elsewhere no check
+runs on any T.
 
 A command that treats its formula as a specification (`realizable`,
 `unrealizable`, `unrealizable_core`, `explain`, `ltl`, `run`, a spec file,
@@ -3397,7 +3435,8 @@ The syntax is mentioned above in subsection [Boolean functions](#boolean-functio
 The appearance of an uninterpreted constant within a Tau specification keeps the specification
 closed. Note that when executing a specification containing uninterpreted constants
 they are currently assigned a default value in a suitable way and the specification
-is then executed with those assignments.
+is then executed with those assignments. A named point `{c}:qlt` of the type
+`qlt` is the constant `<:c>:qlt` (see the type `qlt` below).
 
 An uninterpreted constant is one symbol for the whole query: inside a
 constant of type tau, at any depth and in the bodies of its definitions, it
@@ -3508,7 +3547,7 @@ grammar reads numbers without them (`x:qlt < 1/2`, `x:qlt = 0.5`,
 { 1/3 }:qlt            # the rational 1/3
 { 0.45 }:qlt           # a decimal: the rational 9/20
 { 2e-3 }:qlt           # an exponent: the rational 1/500
-{ c }:qlt              # a named point: one rational that is not known
+{ c }:qlt              # a named point: the constant <:c>:qlt, one rational
 0, 1                   # in a qlt term, the rationals 0 and 1
 ```
 
@@ -3576,17 +3615,17 @@ output one rational: qlt's own solver picks the values, preferring simple
 ones, and `solve` answers `no solution` when no points satisfy the system
 (`solve x:qlt <= {0}:qlt || x >= {1}:qlt` gives `x := { 2 }:qlt`;
 `solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  A system the solver
-cannot decide (an atom it does not read, a named constant, a spent cell
-budget) answers `UNKNOWN` with the reason, never `no solution`.  A function
-symbol without a definition is an error, as for `sat`.  Values have
+cannot decide (an atom it does not read, a spent cell budget) answers
+`UNKNOWN` with the reason, never `no solution`.  A function symbol
+without a definition is an error, as for `sat`.  Values have
 no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
 `x := { 9223372036854775808 }:qlt`, and a `run` whose strategy keeps halving
 a gap goes on as long as it is asked to.  With one qlt variable, `--min`
 and `--max` give the least or greatest solution when one exists
 (`solve --min ({7/4}:qlt <= x:qlt)` gives `x := { 7/4 }:qlt`) and say that
 none exists when the solutions have an open bound or none
-(`solve --min (x:qlt < {-2}:qlt)`). With two or three qlt variables the
-order of solutions is lexicographic, the variables taken in the order of
+(`solve --min (x:qlt < {-2}:qlt)`). With several qlt variables the order
+of solutions is lexicographic, the variables taken in the order of
 their first appearance in the formula as written: the first variable least
 (greatest), then the next one with the first fixed, and so on.
 `solve --min ((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))`
@@ -3597,10 +3636,12 @@ variable that has none (`solve --min ({0}:qlt < x:qlt && x <= {1}:qlt &&
 {0}:qlt <= y:qlt && y <= {1}:qlt)`: x has no least value).
 They answer for the variables as written: a qlt variable that nothing
 constrains (`solve --min (x:qlt <= x)`) ranges over all rationals, so no
-extreme exists. With a named point they give the answer that holds wherever
-the name lies (`solve --min (x:qlt < {c}:qlt)` has no minimum,
-`solve --min ({c}:qlt <= x:qlt)` gives `x := { c }:qlt`) and answer `UNKNOWN`
-when it changes with the name (`solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)`).
+extreme exists. A named point is a constant whose value is part of the
+solution, so it is one of the variables, in the order of its first
+appearance: `solve --max ({c}:qlt <= x:qlt && x <= {3}:qlt)` gives
+`x := { 3 }:qlt` and `<:c>:qlt := { 3 }:qlt`, and
+`solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)` has no minimum, since c
+has no least value.
 A formula that also has variables of another type is answered when it is one
 conjunction, each type with its own extreme
 (`solve --min (x:qlt >= {0}:qlt && b:sbf = 0)` gives `x := { 0 }:qlt` and
@@ -3612,16 +3653,24 @@ strategy exists, `run` refuses the specification: as unrealizable when the
 game decides it, and with `Tau specification is unsat` when its `always` part
 alone does, as for `always i1[t]:qlt < {1}:qlt`.
 
-A named constant `{c}:qlt` is one rational whose value is not known, and two
-names may be the same rational.  A comparison or a quantifier over names is
-decided only when it has the same truth wherever the names lie among the
-other constants, so `{c}:qlt = {c}:qlt` is `T` and `ex x:qlt (x = {c}:qlt)`
-is `T`, while `{c}:qlt != {0}:qlt` and `{c}:qlt = {d}:qlt` stay as they are.
-A result that depends on where a name lies is a formula over the names:
-`ex x:qlt (x > y:qlt && x < {c}:qlt)` is `y < { c }:qlt`.  A formula made of
-such comparisons alone is decided whole, by the same rule:
-`{c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt` is `T`, while `{c}:qlt < {d}:qlt`
-stays.
+A named constant `{c}:qlt` is the uninterpreted constant `<:c>:qlt` (see
+[Uninterpreted constants](#uninterpreted-constants)): one rational, a
+constant symbol whose value belongs to the model, and printed `<:c>:qlt`
+(a name that starts with `_`, which `<...>` does not take, prints as
+`{ _x }:qlt`).
+The two spellings name one constant, and two names may be the same
+rational.  `sat`, `solve`, `run` and `realizable` ask whether some value
+serves: `sat {c}:qlt < {0}:qlt` is `T` and `valid {c}:qlt < {0}:qlt` is
+`F`; `solve x:qlt > {c}:qlt` gives `x := { 1 }:qlt` and
+`<:c>:qlt := { 0 }:qlt`; `solve x:qlt = {c}:qlt && x != <:c>:qlt` has no
+solution; and `run` chooses the value once, before the first step.
+Normalization decides what holds for every value and keeps what holds for
+some values only, so `{c}:qlt = {c}:qlt` is `T` and
+`ex x:qlt (x = {c}:qlt)` is `T`, while `{c}:qlt != {0}:qlt` and
+`{c}:qlt = {d}:qlt` stay as they are.  A result that depends on the value
+is a formula over the constant: `ex x:qlt (x > y:qlt && x < {c}:qlt)` is
+`y < <:c>:qlt`.  `{c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt` is `T`, while
+`{c}:qlt < {d}:qlt` stays.
 
 #### `qint` — atomless Boolean algebra of rational intervals
 
@@ -3805,11 +3854,14 @@ takes its default:
 - **Changing the provider, endpoint, model or effort drops the cached oracle
   answers**, since an answer of one model is not another's.
 - `nlang-http-timeout` is 0 by default, so a request has no time limit; set it
-  to stop a request that takes too long.
+  to stop a request that takes too long. A request it stops gets no answer.
+  It is a time limit like the others: met during the self-check of a verdict
+  (`ltl-self-check-steps`), it gives its own error.
 
 Without a key only the structural layer decides: a constant whose structure
 makes it `nothing` or `everything` (`(A) and (not (A))`, `(A) or (not (A))`)
-is decided, and any other question is UNKNOWN. A question the structure of
+is decided, and any other question is UNKNOWN, a configuration error that
+names `nlang-api-key`. A question the structure of
 the phrases settles needs no oracle and keeps its answer: `{nothing}:nlang = 0`
 and `{mammals}:nlang = {mammals}:nlang` are `T` without a key.
 
@@ -4397,7 +4449,14 @@ function of the same name.
 
 Tau keeps some stream names for its own outputs, and `run` and a stream
 definition refuse a specification that uses one: names starting with `w_`, `o__ltl_s`, `o__ltl_ms`, `o__ltl_ctr`, `_e` or `_f`,
-and the name `o__warmup`.
+and the name `o__warmup`. `realizable`, `unrealizable`, `unrealizable_core`,
+`explain`, `ltl`, `sat`, `unsat`, `valid` and `gen --aiger` refuse it with the
+same error, before any verdict. Each reads its input in full and as written: the
+main formula and every definition given with it, called or not, before
+simplification could fold the name away. A definition entered in the REPL is
+refused when it is entered. A name Tau gives its own streams, such as the
+`o__warmup` of a warm-up it keeps, is never the user's: the input is checked
+once, before Tau adds any.
 
 # **Command line interface**
 
@@ -4504,11 +4563,11 @@ over the variable:
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
-| -Y, --ltl-hoa-max-states      | largest state count accepted from an `ltlsynt` HOA strategy (default 4194304; 0 = unlimited) |
+| -Y, --ltl-hoa-max-states      | no effect: a garbled state count of an ltlsynt HOA is one above the length of its text (default 4194304) |
 | -U, --ltl-guard-max-cubes     | cap the DNF cubes a HOA guard may expand into in the Algorithm D game (default 512; 0 = unlimited) |
 | -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
-|     --ltl-self-check-steps    | steps of the run that checks a realizable verdict of the LTL pipeline; a violated clause answers UNKNOWN (default 64; 0 = no check) |
-|     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it answers UNKNOWN (default 0; 0 = no bound) |
+|     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
+|     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has since or trigger (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
@@ -4527,7 +4586,7 @@ over the variable:
 |     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
 |     --ltl-verify-strategy     | check each strategy against its formula, and ask the other constructions of ltlsynt when it does not satisfy it (default: false) |
 |     --ltl-simplification      | `ltlsynt --simplify`: `no`, `bisim`, `bwoa`, `sat`, `bisim-sat` or `bwoa-sat`; `none` means `no` (empty = the ltlsynt default) |
-|     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `sd`, `ds`, `ps`, `lar`, `lar.old` or `acd`; the data game tries it first (empty = the ltlsynt default) |
+|     --ltl-synth-algo          | `ltlsynt --algo` of a verdict: `ds`, `ps`, `lar`, `lar.old` or `acd` (`sd` is asked as `acd`); the data game tries it first (empty = the ltlsynt default) |
 |     --ltl-decompose           | `ltlsynt --decompose` of a verdict: `yes` or `no` (empty = the ltlsynt default) |
 |     --ltl-semantics           | read a temporal formula over infinite traces or over the finite traces of LTLf, whose end the system chooses: infinite or finite (default infinite) |
 |     --ltl-propositions        | what one proposition of an LTL skeleton stands for: a comparison over a stream, a data subformula, or a data subformula split into its comparisons when another proposition holds one of them: atoms, subformulas or hybrid (default hybrid) |
@@ -4950,8 +5009,9 @@ default, no limit.
 programs it starts counted whole; past them it answers `memory limit reached`. 0 by default, no
 limit.
 
-* `ltl-hoa-max-states`: largest state count accepted from an `ltlsynt` HOA
-strategy. 4194304 by default. 0 = unlimited.
+* `ltl-hoa-max-states`: no effect. A state count of an `ltlsynt` HOA above
+the length of its text is a garbled header, and no number decides whether a
+strategy is read. 4194304 by default.
 
 * `ltl-guard-max-cubes`: cap on the DNF cubes a HOA guard may expand into in
 the Algorithm D product game. 512 by default. 0 = unlimited.
@@ -4961,17 +5021,37 @@ realizability check. Each round blocks an infeasible strategy edge and runs
 `ltlsynt` again. 64 by default. 0 = unlimited. On the cap the verdict is an
 error (UNKNOWN), never a false answer.
 
-* `ltl-self-check-steps`: steps of the run that checks a realizable verdict
-of the LTL pipeline. The specification is run on generated inputs and each
-top-level clause is read on the trace: a violation, which no correct strategy
-produces, turns the verdict into UNKNOWN. A clause the trace leaves open (an
-`always` it does not break, a `sometimes` it does not meet) counts as kept.
+* `ltl-self-check-steps`: steps of the run that checks a realizable verdict,
+whichever procedure gave it (`realizable`, `sat`, CTL\*, the folding of
+`-ψ`). The program `run` makes of the specification is run on generated
+inputs, and each top-level clause of the formula the decision decides is
+read on the trace from the step the decision starts it (see
+[Lookback initialization](#lookback-initialization)). A clause the trace
+leaves open (an `always` it does not break, a `sometimes` it does not meet)
+counts as kept. Three findings make the answer an internal error, in which
+Tau contradicts itself and asks for a bug report: a violated clause, which no
+correct strategy produces ("the program of that verdict violates the
+specification when run"); a run that stops before its last step ("could not
+run step N: <reason>"); and a program the check cannot build ("could not be
+built: <reason>"). A time or memory limit met during the check is no finding:
+the answer is that limit's own error. The time limit of an nlang request
+(`nlang-http-timeout`) is one. Nor is a program or setting the run
+needs that is missing or not set up here, such as `ltlsynt` or the key of the
+nlang oracle: the verdict stands, and a warning says that it was not checked,
+or on which steps it was, and what was missing.
+The strategy of a data game is built after the game's verdict, so building it
+changes no verdict; when that strategy does not fit, or the game was won on
+formulas that keep their quantifiers, which give no strategy, the check does
+not run and a warning says what stopped it. Nor does it run for a formula
+that looks back as many steps as the check runs, or more: the clause that
+reads that far starts after the last step. A warning names the lookback and
+the steps.
 64 by default. 0 = no check.
 
-* `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` may
+* `ltl-strategy-max-states`: the most states a strategy of `ltlsynt` should
 keep, after `ltl-minimize-strategy`. A larger strategy is asked again with
-`--simplify=bwoa-sat`, and one still above the bound answers UNKNOWN. 0 by
-default, no bound.
+`--simplify=bwoa-sat`, and the smaller is kept; one still above the bound is
+used, with a warning. The verdict never depends on it. 0 by default, no bound.
 * `ltl-max-game-aps`: the most atomic propositions of the product game of
 Algorithm D (`ltl-alg D` and the qlt semantic revision), which enumerates
 every assignment of them; a larger game answers UNKNOWN. 30 by default,
@@ -5649,7 +5729,11 @@ The public C++ API is [`src/api.h`](src/api.h). All operations are exposed as
 static methods on `api<node>`, and cover parsing (`get_spec`, `get_formula`,
 `get_term`, `get_definition`, ...), printing, substitution and instantiation,
 the logical procedures, the normal forms and the execution of specifications
-(`get_interpreter`, `get_inputs_for_step`, `step`). `unsat_core` returns a
+(`get_interpreter`, `get_inputs_for_step`, `step`). `get_interpreter` applies
+a definition registered with `get_definition` to a call of it, as the REPL's
+`run` applies a session definition. An interpreter keeps the definitions
+registered when it was built: one registered later changes neither its steps
+nor a revision given to `update` or `can_extend`. `unsat_core` returns a
 subset-minimal set of a specification's top-level conjuncts that is already
 unrealizable (or unsatisfiable), and `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as
@@ -5837,9 +5921,7 @@ This is a short list of known issues that will be fixed in a subsequent release:
   functions over {0,1}) are supported.
 * **Term algebras**: support for term algebras (theory of trees) as a concrete
   domain — decidable ω-categorical theories admitting quantifier elimination.
-* **`qlt` and `qint`**: decide the cases `qlt` leaves open today — systems
-  over named points, which `solve` answers `UNKNOWN` — and
-  extend the reactive-synthesis oracle over `qint`.
+* **`qint`**: extend the reactive-synthesis oracle over `qint`.
 * **Algorithm D with inputs**: Algorithm D solves the `qlt` product game as a
   parity game (Zielonka's algorithm over the priorities of the acceptance
   `ltlsynt` prints) for output-only formulas; under `ltl-alg D` a formula with

@@ -536,11 +536,15 @@ bool has_program_set_stream(tref fm);
  * at the start, with the steps before step 0 played (as
  * data_quantifier::reached_before_start plays them), is the condition. A
  * run chooses its values from it once, before its first step, and then
- * plays the formula with the values in it.
+ * plays the formula with the values in it. Where that game is undecided,
+ * the condition is that of the strategy of the abstraction, played against
+ * the data as realizable plays it: the values that strategy wins for, which
+ * keep the formula, though other values may keep it too.
  * @tparam node Tree node type.
  * @param fm Formula the game decides.
  * @return The condition, `F` when the game is lost for every value, or
- * nullptr when the data game over formulas does not decide @p fm.
+ * nullptr when neither the data game over formulas nor the strategy of the
+ * abstraction decides @p fm.
  */
 template <NodeType node>
 result<tref> ltl_constants_condition(tref fm);
@@ -636,7 +640,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output);
  *   `G(α -> O F χ)` is `(!α) W (F χ)` and `G(α -> H G χ)` is
  *   `G((F α) -> G χ)`.
  * A past operator over a future operand that no identity covers stays, and
- * is_ltl_aba_realizable decides it through its two bounds.
+ * is_ltl_aba_realizable decides it through its testers, which the system
+ * does not see.
  * @tparam node Tree node type.
  * @param fm Formula to rewrite.
  * @param at_start Whether @p fm is read from step 0, which lets the root
@@ -815,7 +820,10 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
  * operators, which is otherwise returned as its own safety formula.
  * @param unrealizable Optional sink, set when a procedure deciding the
  * formula exactly (the data game, or an algebra's own synthesis) proves
- * that no strategy exists.
+ * that no strategy exists. A formula whose past operator over a future
+ * operand reads an input leaves it unset: its tester is the system's
+ * here, which must predict the input, so no game here decides it
+ * (is_ltl_aba_realizable hides that tester from the system).
  * @return {safety formula or nullptr, optional solution, unanchored
  * auxiliary output names}; an error when the strategy cannot be
  * synthesised or encoded as a safety formula and the data game gives none.

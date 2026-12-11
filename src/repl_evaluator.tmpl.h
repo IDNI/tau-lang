@@ -303,6 +303,17 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
 		if (auto h = history_retrieve(tt(arg), true); h
 			&& !history_usable(h.value().first->get(),
 				tau::get(arg).to_str())) return nullptr;
+	// The command's input in full, as written: a stream named with a
+	// prefix Tau keeps for its own streams is refused, as `run` refuses it
+	// in a spec file, in the main formula and in a definition given with
+	// it, called or not, before simplification could fold it away. What
+	// is returned is the main formula alone, the definitions applied.
+	if (auto named = reserved_stream_refusal<node>(arg);
+		!named.has_value())
+	{
+		fail(named);
+		return nullptr;
+	}
 	// Definitions are matched on the folded specification: one whose
 	// calls stay unapplied as written is read folded instead.
 	if (auto check = get_type_and_arg(arg, true); check
@@ -996,6 +1007,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		if (reject_free_variables(fc | tt::ref)) return;
 		value = get_spec_as_written(fc | tt::ref);
 		by_reference = tau::get(fc | tt::ref).is(tau::history);
+		// a specification given and refused: no run to continue
+		if (!value) return;
 	}
 
 	// A formula that does not build has its report printed: the stored
@@ -1099,6 +1112,16 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	if (!value) return;
 	// IN-N5: `ltl` is fragment-gated like the other formula commands.
 	if (reject_unsupported_spec(value)) return;
+	// `ltl` explains the formula realizable decides and gives its verdict,
+	// so it refuses what realizable refuses, as `run` refuses it, before
+	// it explains anything: otherwise its trace ended in the refusal and
+	// an UNKNOWN.
+	if (auto accepted = tau_api::run_accepts(value, true);
+		!accepted.has_value())
+	{
+		fail(accepted);
+		return;
+	}
 
 	TAU_LOG_DEBUG << "Spec to decide by LTL synthesis: " << TAU_LOG_FM(value);
 
@@ -1150,9 +1173,10 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 			result<bool> r;
 			TAU_TRY(tref target,
 				tau_api::realizability_target(value));
+			// value was checked above
 			auto e = r.merge_take(ltl_explain<node>(target,
 				explained, [&] {
-					return tau_api::realizable(value); }));
+					return tau_api::decide_realizable(value); }));
 			table_filled = bdd_node_table_exhausted;
 			if (e) r = *e;
 			return r;
@@ -1522,10 +1546,9 @@ void repl_evaluator<BAs...>::print_solver_result(
 {
 	print_benchmarks(res);
 	if (!res.has_value()) {
-		// a part the solver could not decide is no proof of unsat
-		if (report_has_code(res.report(), code::unsat)
-			&& !report_has_code(res.report(),
-				code::unsupported_operation))
+		// a part the solver could not decide (code::unsupported_operation)
+		// is no proof of unsat
+		if (report_fails_only_with(res.report(), code::unsat))
 			out << "no solution\n";
 		else fail(res);
 		return;
@@ -1712,10 +1735,12 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 		~capture() { ltl_witness_into_report = false; }
 	} restore;
 	ltl_witness_into_report = true;
-	// the specification gave its warnings when its core was found
+	// The core is Tau's, of an input unsat_core checked: a program set's
+	// conjuncts read its hidden streams, which `run` refuses from the user.
+	// The specification gave its warnings when its core was found.
 	auto verdict = [&] {
 		quiet_implicit_always quiet;
-		return tau_api::realizable(tau::build_wff_and(*core));
+		return tau_api::decide_realizable(tau::build_wff_and(*core));
 	}();
 	print_benchmarks(verdict);
 	const auto& rep = verdict.report();
@@ -1756,6 +1781,16 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			"as in f[n](x), or use a fixed offset",
 			{{label::value, truncate_for_message(tau::get(def).to_str())},
 			 {label::name, truncate_for_message(tau::get(ref).to_str())}});
+		return;
+	}
+	// A stream named with a prefix Tau keeps for its own streams is
+	// refused here, as a stream definition refuses it and as `run` refuses
+	// it in a spec file: every later specification of the session is
+	// assembled with this definition.
+	if (auto named = reserved_stream_refusal<node>(def);
+		!named.has_value())
+	{
+		fail(named);
 		return;
 	}
 	// Checked against the registered definitions before it is stored,
