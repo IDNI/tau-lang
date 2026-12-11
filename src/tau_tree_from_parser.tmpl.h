@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include "tau_tree.h"
+#include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "from_parser"
@@ -396,6 +397,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 					if (m_ref(c)) ch.push_back(m_ref(c));
 				}
 				x = getx(ch);
+				// a history reference standing as a formula: the stored
+				// tree, as it is typed
+				if (nt == wff && options.history_lookup && ch.size() == 1
+					&& tree<node>::get(ch[0]).is(tree<node>::history))
+				{
+					tref stored = (*options.history_lookup)(ch[0]);
+					if (!stored) r.error(code::invalid_argument,
+						"the history reference cannot be used here");
+					else x = stored;
+				}
 
 				// update io_context by stream's input_def or output_def
 				if ((nt == input_def || nt == output_def)
@@ -482,7 +493,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (options.warn_implicit_always)
 			warn_implicit_always_of_input<node>(transformed, r);
 		transformed = scope_bare_clauses<node>(transformed);
-		TAU_TRY(transformed, shift_forward_references<node>(transformed));
+		{
+			std::optional<defer_past_forward_shift_scope> defer;
+			if (options.defer_past_forward_shift) defer.emplace();
+			TAU_TRY(transformed,
+				shift_forward_references<node>(transformed));
+		}
 
 		//Check for semantic errors in expression
 		TAU_TRY(bool sem_error, has_semantic_error<node>(transformed));
@@ -524,8 +540,17 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	// As final step, convert the bound variables to a canonical numbered representation
 	// This only makes sense in combination with type inference since
 	// otherwise quantified variables cannot be correctly caught.
-	if (options.infer_ba_types)
+	// The renaming rebuilds every node above a bound variable, so it runs
+	// with the hooks only when the parse asked for them: a parse without
+	// them (the REPL's) would otherwise fold what is under a quantifier and
+	// nothing else, before the types are known (`ex v (v & v = z)` became
+	// `ex v (v = z)`, and a later substitution of a qlt point for z met no
+	// meet to refuse).
+	if (options.infer_ba_types) {
+		std::optional<use_hooks_guard<node>> hooks_off;
+		if (!options.reget_with_hooks) hooks_off.emplace(false);
 		transformed = canonize_quantifier_ids<node>(transformed);
+	}
 	LOG_TRACE << "get/transformed: " << LOG_VAL(transformed);
 	return r.with_value(transformed);
 }
@@ -575,8 +600,9 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	tau_dynamic_context fallback_names;
 	auto parse = options.parse;
 	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
-	auto result = tau_parser::instance()
-		.parse(source.c_str(), source.size(), parse);
+	limited_reading text(source, command_limits_due());
+	auto result = text.parse(tau_parser::instance(), parse);
+	answer_stopped_reading(text);
 	return tree<node>::get(result, options);
 }
 

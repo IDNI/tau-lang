@@ -45,8 +45,11 @@ sat T refused | h(x) := [t<0]. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(x) := x = 0. (F h(0)) || (F o1[t+1]=0)
 
 # eighth and ninth reviews: a formula with a definition call is refused
-sat T refused | h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))
-sat T refused | h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
+# The next two are F: the calls expand to [t<0] && o2[t]=0, and [t<0] holds
+# at no step. Since #359 the REPL shifts a formula that calls a definition
+# once the calls are expanded; before, it read these two as T.
+sat F refused | h(x):=[t<0] && o2[t]=x. (F h(0)) || (F ([t<0] && o1[t+1]=0))
+sat F refused | h(o2[t]):=[t<0] && o2[t]=0. (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | g(y):=[t<0]. h(x):=g(x). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h(x):=[t<0] && (ex x (x=0)). (F h(o2[t])) || (F ([t<0] && o1[t+1]=0))
 sat T refused | h[0](x,y):=[t<0] && x=0. h[n](x,y):=h[n-1](y,x). (F h[1](o2[t],0)) || (F ([t<0] && o1[t+1]=0))

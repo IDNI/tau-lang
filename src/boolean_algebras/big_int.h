@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <compare>
 #include <concepts>
 #include <cstdint>
@@ -194,7 +195,9 @@ public:
 	friend std::pair<big_int, big_int> divmod(const big_int& a,
 		const big_int& b)
 	{
-		if (b.is_zero()) throw std::domain_error("big_int: division by 0");
+		// a precondition: no caller divides by 0 (the readers refuse a
+		// zero denominator)
+		assert(!b.is_zero());
 		// neither is the least long long, so a / b does not overflow
 		if (a.mag_.empty() && b.mag_.empty())
 			return { big_int(a.small_ / b.small_),

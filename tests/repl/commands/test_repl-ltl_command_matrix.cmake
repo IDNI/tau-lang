@@ -75,20 +75,21 @@ add_ltl_matrix_run_test(run_response_follows_input
 	"o1\\[0\\] := 1\n.*o1\\[3\\] := 1"
 	"o1\\[[03]\\] := 0|unsat|not executable")
 
-# A spec no check decides within the ltl-timeout is UNKNOWN, not F: the stub
-# answers UNREALIZABLE for the abstraction and outlasts the timeout on the
-# data game (tests/repl/stubs/slow_game/ltlsynt.cpp), and the input
+# A spec no check decides within the time limit answers that limit, not F:
+# the stub answers UNREALIZABLE for the abstraction and outlasts the limit
+# on the data game (tests/repl/stubs/slow_game/ltlsynt.cpp), and the input
 # comparison, under its own F so it is a proposition of its own whatever
-# ltl-propositions says, reads two steps. `run` refuses it without a verdict.
+# ltl-propositions says, reads two steps. `run` gives no verdict either.
 if(TARGET tau_stub_slow_game_ltlsynt)
-	set(_slow "TAU_LTL_TIMEOUT=1 TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${TAU_SLOW_GAME_STUB_DIR}\":$PATH")
+	set(_slow "TAU_TIME_LIMIT=1 TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=\"${TAU_SLOW_GAME_STUB_DIR}\":$PATH")
 	foreach(cmd realizable unrealizable)
-		add_raw_repl_test(ltl_matrix-${cmd}_undecided_is_unknown
+		add_raw_repl_test(ltl_matrix-${cmd}_past_the_time_limit
 			"${_slow} ${TAU_RUN} -e \"${cmd} F (o1[t] = 1 && F (i1[t] != i1[t-1]))\""
-			"UNKNOWN" FAIL_REGEX "%1: [TF]|Aborted|core dumped" TIMEOUT 60)
+			"time limit reached"
+			FAIL_REGEX "%1: [TF]|UNKNOWN|Aborted|core dumped" TIMEOUT 60)
 	endforeach()
-	add_raw_repl_test(ltl_matrix-run_undecided_gives_no_verdict
+	add_raw_repl_test(ltl_matrix-run_past_the_time_limit_gives_no_verdict
 		"printf 'run F (o1[t] = 1 && F (i1[t] != i1[t-1])).\\n0\\n1\\nq\\nq\\n' | ${_slow} ${TAU_RUN}"
-		"not executable: no strategy"
-		FAIL_REGEX "unsat|unrealizable|:= |Aborted|core dumped" TIMEOUT 60)
+		"time limit reached"
+		FAIL_REGEX "unsat|unrealizable|:= |UNKNOWN|Aborted|core dumped" TIMEOUT 60)
 endif()

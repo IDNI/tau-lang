@@ -323,9 +323,40 @@ static subtree_unordered_map<node, bool>& feasibility_cache() {
 }
 #endif // TAU_CACHE
 
+// The reports, as warnings, of the satisfiability checks that gave no answer
+// in the current ltl_undecided_checks_scope. They explain only an UNKNOWN
+// that rests on such a check (ltl_verdict_undecided), which takes them with
+// take_undecided_checks; a decision that reaches a verdict drops them.
+inline thread_local report ltl_undecided_checks;
+inline thread_local size_t ltl_undecided_checks_depth = 0;
+
+// Holds ltl_undecided_checks for one decision, beside its ltl_verdict_scope:
+// a nested scope passes its reports on to the enclosing one, the outermost
+// drops them.
+struct ltl_undecided_checks_scope {
+	report outer = std::exchange(ltl_undecided_checks, report{});
+	ltl_undecided_checks_scope() { ++ltl_undecided_checks_depth; }
+	~ltl_undecided_checks_scope() {
+		if (--ltl_undecided_checks_depth) {
+			outer.append(std::move(ltl_undecided_checks));
+			ltl_undecided_checks = std::move(outer);
+		} else ltl_undecided_checks = report{};
+	}
+	ltl_undecided_checks_scope(const ltl_undecided_checks_scope&) = delete;
+	ltl_undecided_checks_scope& operator=(
+		const ltl_undecided_checks_scope&) = delete;
+};
+
+// Moves the reports of the undecided checks of the current scope to @p r.
+template <typename R>
+static void take_undecided_checks(R& r) {
+	r.append(std::exchange(ltl_undecided_checks, report{}));
+}
+
 // is_non_temp_nso_satisfiable of `f`, its report appended to `r`; nullopt
-// when it gives no answer, whose errors are then warnings: a later, larger
-// budget may decide it.
+// when it gives no answer. A later check may still decide the formula, so
+// that report is no part of `r`: its errors, as warnings, wait in
+// ltl_undecided_checks for an UNKNOWN that rests on them.
 template <NodeType node, typename R>
 static std::optional<bool> decided_satisfiability(tref f, R& r) {
 	auto sat = is_non_temp_nso_satisfiable<node>(f);
@@ -336,7 +367,12 @@ static std::optional<bool> decided_satisfiability(tref f, R& r) {
 	}
 	report cand = std::move(sat).report();
 	cand.demote_errors_to_warnings();
-	r.append(std::move(cand));
+	for (size_t i = 0; i < cand.nodes().size(); ++i)
+		if (cand.nodes()[i].tag == code::warning)
+			LOG_DEBUG << "Satisfiability check undecided: "
+				<< cand.format_message(i);
+	if (ltl_undecided_checks_depth)
+		ltl_undecided_checks.append(std::move(cand));
 	return std::nullopt;
 }
 
@@ -1295,9 +1331,13 @@ static result<void> extend_consistency_positive_k_ary_mus(
 			if (mask & (1u << i)) body = tau::build_wff_and(body, atom_at(i).first);
 		return body;
 	};
+	// The masks are plain integers, so these loops build no node and the
+	// polls of the tree store do not reach them: with 22 atoms they take
+	// millions of steps, and each polls the limits of the command itself.
 	auto for_each_submask = [](uint32_t mask, auto&& f) {
 		uint32_t sub = mask;
 		while (true) {
+			poll_limits();
 			f(sub);
 			if (sub == 0) break;
 			sub = (sub - 1) & mask;
@@ -1400,6 +1440,7 @@ static result<void> extend_consistency_positive_k_ary_mus(
 		uint32_t mask = (1u << k) - 1;
 		const uint32_t last = mask << (n - k);
 		while (true) {
+			poll_limits();
 			if (!explored[mask]) process_seed(mask);
 			if (mask == last) break;
 			uint32_t c = mask & (~mask + 1u);
@@ -2055,13 +2096,21 @@ static result<void> add_consistency_constraints(
 // Each such x[k] gets a hidden output stream h of its type that copies it at
 // step k and keeps it: G([t = k] -> h[t] = x[t]) && G([t > k] -> h[t] =
 // h[t-1]). From step k on the comparison reads h[t]; at a step j before k it
-// reads x[t+(k-j)]. On a finite trace the skeleton delays that observation
-// until its last operand arrives. Its clause is still evaluated at j.
-// The name starts with o__ltl_ctr, so execution keeps the stream internal.
-// A past tester cannot read a future proposition. A later fixed step of a
-// bitvector of at most ltl-fixed-step-split-max-bits bits can be split into the
-// values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)), whose
-// x[k] = v the step counter latches.
+// reads x[t+(k-j)], the value k-j steps later. Over infinite traces
+// shift_forward_references delays its clause as it does one written so, so
+// a strategy never commits to an input before the environment gives it; on
+// a finite trace the skeleton delays that observation until its last
+// operand arrives, and its clause is still evaluated at j. The name starts
+// with o__ltl_ctr, so execution keeps the stream internal. A past tester
+// cannot read a future proposition: in a formula with since or trigger
+// (over finite traces, inside one), a comparison reading a later fixed step
+// of a bitvector of at most ltl-fixed-step-split-max-bits bits is split into
+// the values of the fixed step instead, c(x[k]) = OR_v (x[k] = v && c(v)),
+// whose x[k] = v the step counter latches. Over infinite traces both
+// readings decide alike: a wider one reads its held copy, and its clause is
+// delayed with each past operator kept to the steps it read
+// (keep_past_ranges). Over finite traces a wider one inside since or
+// trigger is refused.
 // Returns @p fm unchanged when it has no such comparison.
 template <NodeType node>
 static result<tref> hold_fixed_steps_beside_relative(tref fm) {
@@ -2282,7 +2331,9 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 // A binary step counter guards each hoisted conjunct C (collect_hoist_
 // conjuncts) at its own max position k_max: io_var x[j] in C becomes x[t]
 // (j==k_max) or x[t-(k_max-j)], reparsed as C', guarded by
-// G(minterm(k_max) -> C').
+// G(minterm(k_max) -> C'). C' holds the instances of C at the steps its
+// clause asks, from @p hoist_starts (clause_start_of) on: a time constraint
+// has no effect before its clause starts.
 // A relativized atom identical to an existing one, natural or produced by
 // an earlier conjunct, merges into it: one prop per relativized atom, free
 // outside the steps whose guards name it.
@@ -2303,6 +2354,7 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 template <NodeType node>
 static result<std::string> apply_step_counter_encoding(
     const std::vector<tref>& hoist_conjuncts,
+    const std::vector<int_t>& hoist_starts,
     const trefs& latch_atoms,
     std::vector<std::pair<tref, std::string>>& latched,
     std::vector<std::pair<tref, std::string>>& atoms,
@@ -2528,10 +2580,11 @@ static result<std::string> apply_step_counter_encoding(
 			return "1";
 		}
 	};
-	// C holds at every step (it sits under G, or is a bare clause), and
-	// its positional atoms are fixed, so only its time constraints vary:
-	// each kind is constant past its numeral, so the steps up to the
-	// largest numeral and the one after it cover every step.
+	// C holds at every step its clause asks, from @p start on (it sits
+	// under G, or is a bare clause), and its positional atoms are fixed, so
+	// only its time constraints vary: each kind is constant past its
+	// numeral, so the steps from start up to the largest numeral and the
+	// one after it cover every step.
 	// The guard is asked at step km, where the counter equals km and the
 	// positional atoms are read. Over finite traces the instance of step s
 	// binds exactly the traces that have step s: the guard is appended to
@@ -2542,8 +2595,8 @@ static result<std::string> apply_step_counter_encoding(
 	// whether the trace has step s. Without that, `G([t = 0] || i1[0] = 1)`
 	// asked its step-1 instance of a trace the system ends at step 0. A
 	// value of a step past the end is read as on every trace.
-	auto guard_skel = [&](tref C, int_t km, std::string& before)
-		-> result<std::string>
+	auto guard_skel = [&](tref C, int_t km, int_t start,
+		std::string& before) -> result<std::string>
 	{
 		result<std::string> rr;
 		int_t last = -1;
@@ -2562,13 +2615,16 @@ static result<std::string> apply_step_counter_encoding(
 		// instance is left out (`[t > 1000]` would nest a quadratic number
 		// of X otherwise)
 		std::set<std::string> seen;
-		for (ctn_step = 0; ctn_step <= last + 1; ++ctn_step) {
+		for (ctn_step = std::min(start, last + 1); ctn_step <= last + 1;
+			++ctn_step)
+		{
 			std::string s = build_guard_skel(C);
 			if (ltl_finite_decision) {
 				// an instance that always holds binds nothing
 				if (s == "1" || !seen.insert(s).second) continue;
-				// with no time constraint the one instance is step 0's
-				const int_t at = last < 0 ? 0 : ctn_step;
+				// with no time constraint the one instance is step 0's;
+				// the one past the numerals is first asked at start
+				const int_t at = last < 0 ? 0 : std::max(ctn_step, start);
 				if (at < km) {
 					before += " & G((" + minterm(at) + ") -> ("
 						+ std::string(ltl_alive_prop) + " -> "
@@ -2663,7 +2719,8 @@ static result<std::string> apply_step_counter_encoding(
 		// Guard the whole conjunct (its Boolean shape, atoms substituted
 		// with their resolved props) at k_max.
 		std::string before;
-		TAU_TRY(std::string guarded, guard_skel(C, km, before));
+		TAU_TRY(std::string guarded, guard_skel(C, km, hoist_starts[c],
+			before));
 		extra += " & G((" + minterm(km) + ") -> " + guarded + ")" + before;
 	}
 
@@ -3422,6 +3479,7 @@ static result<void> assume_observation_consistency(
 			for (size_t m = mask; m; m &= m - 1) ++bits;
 			if (bits != k) continue;
 			for (size_t val = 0; val < (size_t{1} << n); ++val) {
+				poll_limits();
 				if ((val & ~mask) != 0 || covered(mask, val)) continue;
 				tref conj = tau::_T();
 				std::vector<std::pair<std::string, bool>> lits;

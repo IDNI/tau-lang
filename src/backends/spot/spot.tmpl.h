@@ -14,8 +14,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <iomanip>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <thread>
 
@@ -27,19 +29,28 @@ namespace idni::tau_lang {
 // ── the time of a request ────────────────────────────────────────────────
 
 // The wall-clock time of one request that starts several tools: the
-// watchdog of each tool gets what the tools before it left. A timeout <= 0
-// bounds nothing.
+// deadline of the command (limits_deadline(), global_limits.h), and the
+// timeout of the request when its caller gives one. The tools of the
+// request share both: spawn_capture gives each tool what is left of the
+// command's time, and the watchdog of each tool is what the tools before it
+// left of the timeout. A timeout <= 0 bounds nothing; tau's own requests
+// give none.
 struct tool_budget {
 	int seconds;
 	std::chrono::steady_clock::time_point end;
 	explicit tool_budget(int timeout_sec) : seconds(timeout_sec),
 		end(std::chrono::steady_clock::now()
 			+ std::chrono::seconds(std::max(timeout_sec, 0))) {}
-	// The watchdog of the next tool: the seconds left, rounded up, or 0
-	// when nothing is bounded; nullopt once the time is spent.
+	// The watchdog of the next tool: the seconds left of the timeout,
+	// rounded up, or 0 when it bounds nothing; nullopt once it is spent.
+	// Past the deadline of the command no tool starts: the command reaches
+	// its time limit, which throws limit_reached.
 	std::optional<int> left() const {
-		if (seconds <= 0) return 0;
 		const auto now = std::chrono::steady_clock::now();
+		if (const auto deadline = limits_deadline();
+			deadline && now >= *deadline)
+				reach_limit(limit_kind::time);
+		if (seconds <= 0) return 0;
 		if (now >= end) return std::nullopt;
 		const auto ms = std::chrono::duration_cast<
 			std::chrono::milliseconds>(end - now).count();
@@ -237,6 +248,67 @@ inline std::optional<std::vector<std::string>> violation_formulas(
 	return out;
 }
 
+// What the strategy checks give Spot: the graph Tau runs, and the names
+// of the outputs of @p outputs that are in it.
+struct strategy_check_graph {
+	std::string hoa;
+	std::vector<std::string> outputs;
+};
+
+// The strategy @p hoa as Tau runs it: exactly the states and edges that
+// hoa_scan::scan keeps (parse_hoa gives them to the interpreter), written
+// out as HOA with trivial acceptance and no other header item or mark.
+// Spot reads more of the HOA syntax than the scanner (comments, indented
+// edges), and reads its acceptance condition, which Tau does not: the
+// raw text could make the check judge another graph. An empty guard,
+// which the scanner reads as true, is written `t`. With @p outputs the
+// propositions are named a0, a1, ... in the order of the `AP:` item, so
+// that the projection lists depend on how many outputs the graph has,
+// not on their names or on outputs it does not have. Duplicate AP names,
+// invalid HOA, are refused.
+inline result<strategy_check_graph> graph_for_strategy_check(
+	const std::string& hoa, const std::vector<std::string>* outputs = nullptr)
+{
+	result<strategy_check_graph> r;
+	TAU_TRY(auto graph, hoa_scan::scan(hoa, "the HOA strategy"));
+	strategy_check_graph checked;
+	std::set<std::string> selected;
+	if (outputs) selected.insert(outputs->begin(), outputs->end());
+	std::ostringstream text;
+	text << "HOA: v1\nStates: " << graph.num_states << "\nStart: "
+		<< graph.start << "\nAP: " << graph.aps.size();
+	std::set<std::string_view> seen;
+	for (size_t i = 0; i < graph.aps.size(); ++i) {
+		const auto& ap = graph.aps[i];
+		if (!seen.insert(ap).second)
+			return r.with_error(code::parse_error,
+				"duplicate HOA atomic proposition", {{label::name, ap}});
+		if (outputs) {
+			const auto name = "a" + std::to_string(i);
+			text << ' ' << std::quoted(name);
+			if (selected.contains(ap)) checked.outputs.push_back(name);
+		} else text << ' ' << std::quoted(ap);
+	}
+	text << "\nAcceptance: 0 t\n--BODY--\n";
+	// parse_hoa appends the edges of every block of a state, in order
+	std::vector<std::vector<const hoa_scan::state*>> blocks(
+		graph.num_states);
+	for (const auto& state : graph.states) blocks[state.n].push_back(&state);
+	for (size_t i = 0; i < blocks.size(); ++i) {
+		text << "State: " << i << '\n';
+		for (const auto* block : blocks[i])
+			for (const auto& edge : block->edges) {
+				const std::string_view guard(edge.guard);
+				text << '[' << (guard.find_first_not_of(" \t")
+					== std::string_view::npos ? std::string_view("t")
+					: guard) << "] " << edge.dst << '\n';
+			}
+	}
+	text << "--END--\n";
+	checked.hoa = std::move(text).str();
+	return r.with_value(std::move(checked));
+}
+
 // strategy_satisfies within @p budget, which its tools share.
 inline result<bool> strategy_satisfies(const std::string& formula,
 	const std::string& hoa, const tool_budget& budget)
@@ -258,16 +330,14 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	TAU_TRY(auto automata, spawn_within(budget, {"ltl2tgba", "--any",
 		"--low", "--lbt-input", "-F", ctmp.path()}, zero));
 	TAU_TRY(auto atmp, fs::temp_file::create("tau_check", automata));
-	// The strategy is run as its graph: parse_hoa keeps the states and the
-	// edges and reads no `Acceptance:` line, and the formula tau executes
-	// follows every edge. So every run of the graph must satisfy the
-	// formula, and the check is made with the acceptance condition
-	// removed. Under a condition such as `Inf(0)` Spot would leave out the
-	// runs that the condition rejects, which an input can force.
-	TAU_TRY(auto rtmp, fs::temp_file::create("tau_strategy", hoa));
-	TAU_TRY(auto graph, spawn_within(budget, {"autfilt",
-		"--strip-acceptance", rtmp.path()}, zero));
-	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph));
+	// The strategy is run as its graph: the formula Tau executes follows
+	// every edge and reads no acceptance condition, so every run of the
+	// graph must satisfy the formula, and the check is made on the graph
+	// with trivial acceptance. Under a condition such as `Inf(0)` Spot
+	// would leave out the runs that the condition rejects, which an input
+	// can force.
+	TAU_TRY(auto graph, graph_for_strategy_check(hoa));
+	TAU_TRY(auto stmp, fs::temp_file::create("tau_strategy", graph.hoa));
 	// --intersect keeps the automata that share a word with the strategy;
 	// -c counts them, and exits 1 when there are none
 	TAU_TRY(auto count, spawn_within(budget, {"autfilt",
@@ -289,48 +359,6 @@ inline result<bool> strategy_satisfies(const std::string& formula,
 	return strategy_satisfies(formula, hoa, tool_budget(timeout_sec));
 }
 
-// The `AP:` item of the header of HOA text: the bytes it takes, the lines
-// that continue it included, and its names.
-struct ap_header {
-	size_t begin, end;
-	std::vector<std::string> names;
-};
-
-// The `AP:` item of @p hoa; nullopt when the header has none that
-// hoa_scan::ap_line reads.
-inline std::optional<ap_header> find_ap_header(const std::string& hoa) {
-	const std::string_view text(hoa);
-	auto line_at = [&](size_t i, size_t& next) {
-		size_t eol = text.find('\n', i);
-		next = eol == std::string_view::npos ? text.size() : eol + 1;
-		std::string_view ln = text.substr(i, (eol == std::string_view::npos
-			? text.size() : eol) - i);
-		if (!ln.empty() && ln.back() == '\r') ln.remove_suffix(1);
-		return ln;
-	};
-	for (size_t i = 0, next = 0; i < text.size(); i = next) {
-		std::string_view ln = line_at(i, next);
-		if (ln == "--BODY--") break;
-		if (ln.rfind("AP:", 0) != 0) continue;
-		std::string item(ln);
-		// a header line that starts with a blank continues the item
-		size_t end = next;
-		while (end < text.size() && hoa_scan::blank(text[end])) {
-			std::string_view more = line_at(end, end);
-			const size_t b = more.find_first_not_of(" \t");
-			if (b != std::string_view::npos)
-				item += " " + std::string(more.substr(b));
-		}
-		auto ap = hoa_scan::ap_line(item);
-		if (!ap || ap->first < 0
-			|| ap->second.size() < static_cast<size_t>(ap->first))
-				return std::nullopt;
-		ap->second.resize(static_cast<size_t>(ap->first));
-		return ap_header{ i, end, std::move(ap->second) };
-	}
-	return std::nullopt;
-}
-
 // `--remove-ap=` arguments that name @p names between them, each of at
 // most @p max_chars characters unless one name alone is longer.
 inline std::vector<std::string> remove_ap_arguments(
@@ -347,35 +375,6 @@ inline std::vector<std::string> remove_ap_arguments(
 	return args;
 }
 
-// What strategy_answers_every_input gives autfilt: the strategy with its
-// propositions renamed a0, a1, ... in the order of its `AP:` item, and the
-// new names of those among @p outs. Edge labels name propositions by
-// their number, so only that item changes. The length of the list then
-// depends on how many outputs the strategy has, not on how they are called
-// or on outputs it does not have. When the text has no `AP:` item that can
-// be read, it is left as it is and all of @p outs are to remove.
-struct projection_input {
-	std::string hoa;
-	std::vector<std::string> remove;
-};
-
-inline projection_input short_output_names(const std::string& hoa,
-	const std::vector<std::string>& outs)
-{
-	auto ap = find_ap_header(hoa);
-	if (!ap) return { hoa, outs };
-	const std::set<std::string> out_set(outs.begin(), outs.end());
-	projection_input in;
-	std::string item = "AP: " + std::to_string(ap->names.size());
-	for (size_t k = 0; k < ap->names.size(); ++k) {
-		const std::string name = "a" + std::to_string(k);
-		item += " \"" + name + "\"";
-		if (out_set.count(ap->names[k])) in.remove.push_back(name);
-	}
-	in.hoa = hoa.substr(0, ap->begin) + item + "\n" + hoa.substr(ap->end);
-	return in;
-}
-
 // strategy_answers_every_input within @p budget, which its tools share.
 // @p max_chars: the longest `--remove-ap=` argument of one autfilt call.
 inline result<bool> strategy_answers_every_input(const std::string& hoa,
@@ -390,8 +389,8 @@ inline result<bool> strategy_answers_every_input(const std::string& hoa,
 	// Linux, the whole line on Windows), as the lists of ltlsynt must
 	// (add_proposition_lists): the outputs go under short names, and a
 	// list still too long for one call is projected away over several.
-	auto in = short_output_names(hoa, outs);
-	const auto lists = remove_ap_arguments(in.remove, max_chars);
+	TAU_TRY(auto in, graph_for_strategy_check(hoa, &outs));
+	const auto lists = remove_ap_arguments(in.outputs, max_chars);
 	std::string projected = std::move(in.hoa);
 	size_t k = 0;
 	do {
@@ -464,8 +463,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	exited_without_verdict = false;
 	if (!watchdog)
 		return r.with_error(code::solver_error, "ltlsynt was not started: "
-			"the ltl-timeout of the request had run out (--ltl-timeout / "
-			"`set ltl-timeout` / TAU_LTL_TIMEOUT); the realizability of "
+			"the time of the request had run out; the realizability of "
 			"this specification is UNKNOWN",
 			{{label::timeout, timeout_sec}});
 
@@ -504,9 +502,8 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 				"realizability is UNKNOWN");
 		if (timed_out)
 			return r.with_error(code::solver_error,
-				"ltlsynt produced no verdict, killed by the ltl-timeout "
-				"watchdog (--ltl-timeout / `set ltl-timeout` / "
-				"TAU_LTL_TIMEOUT); the realizability of this "
+				"ltlsynt produced no verdict, killed by its "
+				"watchdog; the realizability of this "
 				"specification is UNKNOWN");
 		return r.with_error(code::solver_error,
 			"ltlsynt produced no verdict; the realizability of this "
@@ -589,9 +586,9 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	};
 	auto out_of_time = [&]() -> result<synthesis_verdict> {
 		return r.with_error(code::solver_error, "ltlsynt answered "
-			"REALIZABLE, and ltl-timeout ran out before a construction of "
-			"it gave a strategy that satisfies the formula "
-			"(ltl-verify-strategy); the realizability of this "
+			"REALIZABLE, and the time of the request ran out before a "
+			"construction of it gave a strategy that satisfies the "
+			"formula (ltl-verify-strategy); the realizability of this "
 			"specification is UNKNOWN", {{label::timeout, timeout_sec}});
 	};
 	for (size_t k = 0; k < algos.size(); ++k) {
@@ -700,8 +697,7 @@ inline result<std::string> synthesize_game(const std::string& formula,
 		if (timed_out)
 			return r.with_error(code::solver_error,
 				"ltlsynt --print-game-hoa produced no game, killed by "
-				"the ltl-timeout watchdog (--ltl-timeout / "
-				"`set ltl-timeout` / TAU_LTL_TIMEOUT)");
+				"its watchdog");
 		return r.with_error(code::solver_error,
 			"ltlsynt --print-game-hoa produced no game");
 	}

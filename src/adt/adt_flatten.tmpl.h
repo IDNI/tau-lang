@@ -286,6 +286,13 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 		trefs new_kids{ tau::build_var_name(name) };
 		for (size_t i = 1; i < kids.size(); ++i) new_kids.push_back(kids[i]);
 		head_node = tau::get(tau::io_var, new_kids);
+	} else if (head && tau::get(head).is(tau::uconst_name)) {
+		// A member of an uninterpreted constant is an uninterpreted
+		// constant: one value for the whole query, a symbol of the
+		// signature. Built as a var_name it became a free variable
+		// `:c.a`, which a game reads step by step.
+		head_node = tau::get(tau::uconst_name,
+			name.starts_with(":") ? name : ":" + name);
 	} else {
 		head_node = tau::build_var_name(name);
 	}

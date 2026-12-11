@@ -48,13 +48,13 @@ option from its text and gives the text it reads after the write.
 unknown name or a bad text, with the reason in `get_last_error()`.
 
 ```js
-tau.set_option('max-fixpoint-steps', '1000');
-console.log(tau.get_option('max-fixpoint-steps')); // '1000'
+tau.set_option('time-limit', '60');
+console.log(tau.get_option('time-limit')); // '60'
 ```
 
 Under Node.js the module reads the `TAU_` environment variables when it loads.
 The variable of an option is `TAU_` plus the option name in upper case, with
-`_` for `-` (`max-fixpoint-steps` reads `TAU_MAX_FIXPOINT_STEPS`). A bad value
+`_` for `-` (`time-limit` reads `TAU_TIME_LIMIT`). A bad value
 does not stop the load. The module keeps the reason in `get_last_error()`, and
 then every engine call fails with that reason. So check `get_last_error()`
 once, right after the load. The text is empty after a clean load, and it can

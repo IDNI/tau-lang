@@ -189,6 +189,29 @@ result<std::string> api<node>::apply_all_defs(const std::string& expr) {
 // Substitution
 // ------------------------------------------------------------
 
+// An argument of a substitution as written: typed as far as its text says,
+// and nothing in it folded. get_formula_or_term simplifies, and the hooks
+// fold an untyped `x & x` as a Boolean meet before the substitution can make
+// it a meet of qlt points; the result is typed as a whole and folded by the
+// tree overloads (type_then_fold), as the REPL's input is.
+template <NodeType node>
+result<tref> substitution_argument(const std::string& text) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto as_written = get_options<node>(tau::fm_or_term, true);
+	as_written.reget_with_hooks = false;
+	TAU_TRY(tref e, tau::get(text, as_written));
+	if (!e) return r.with_assert_check_error(code::parse_error,
+		"Failed to parse formula or term");
+	e = tau::trim(e);
+	if (tau::get(e).is(tau::wff))
+		e = resolve_io_vars<node>(
+			*definitions<node>::instance().get_io_context(), e);
+	if (!e) return r.with_assert_check_error(code::internal_error,
+		"Failed to parse formula or term");
+	return r.with_assert_check_value(e);
+}
+
 template <NodeType node>
 result<std::string> api<node>::substitute(
 	const std::string& expr,
@@ -197,9 +220,9 @@ result<std::string> api<node>::substitute(
 {
 	return with_budget<node>([&] {
 		result<std::string> r;
-		TAU_TRY(tref e, get_formula_or_term(expr));
-		TAU_TRY(tref t, get_formula_or_term(that));
-		TAU_TRY(tref w, get_formula_or_term(with));
+		TAU_TRY(tref e, substitution_argument<node>(expr));
+		TAU_TRY(tref t, substitution_argument<node>(that));
+		TAU_TRY(tref w, substitution_argument<node>(with));
 		TAU_TRY(tref s, substitute(e, t, w));
 		return r.with_assert_check_value(to_str(s));
 	});
@@ -212,13 +235,13 @@ result<std::string> api<node>::substitute(
 {
 	return with_budget<node>([&] {
 		result<std::string> r;
-		TAU_TRY(tref cur, get_formula_or_term(expr));
+		TAU_TRY(tref cur, substitution_argument<node>(expr));
 		// Parse every pair, then apply them all in one simultaneous pass --
 		// matches the tref overload's semantics (see api.tmpl.h).
 		std::map<tref, tref> parsed;
 		for (auto [that, with] : that_with) {
-			TAU_TRY(tref t, get_formula_or_term(that));
-			TAU_TRY(tref w, get_formula_or_term(with));
+			TAU_TRY(tref t, substitution_argument<node>(that));
+			TAU_TRY(tref w, substitution_argument<node>(with));
 			// Two spellings of one pattern with different replacements
 			// leave no single substitution to apply.
 			if (auto [it, fresh] = parsed.emplace(t, w); !fresh
@@ -522,8 +545,19 @@ result<std::map<std::string, std::string>> api<node>::solve(
 	solver_mode mode)
 {
 	return with_budget<node>([&] {
-		return get_formula(formula).and_then([mode](tref fm) {
-			return solve(fm, mode).transform(
+		// The variables of a point type as written: get_formula folds,
+		// and a variable that nothing constrains (`x <= x`) is gone
+		// from what it returns.
+		trefs asked;
+		if (mode != solver_mode::general) {
+			auto as_written = get_options<node>(tau::wff, true);
+			as_written.reget_with_hooks = false;
+			auto written = tau::get(formula, as_written);
+			if (written.has_value() && written.value())
+				asked = point_variables<node>(written.value());
+		}
+		return get_formula(formula).and_then([mode, &asked](tref fm) {
+			return solve(fm, mode, asked).transform(
 				[fm](const subtree_map<node, tref>& sol) {
 					return serialize_solution<node>(sol,
 						find_ba_type_or_default<node>(fm));
@@ -780,6 +814,10 @@ result<std::map<stream_at, std::string>> api<node>::step(
 		TAU_LOG_DEBUG << "Input values of the step at time point "
 			<< i.time_point << ": " << LOG_VAL(values);
 
+		// a limit between the step, its write and its update leaves the
+		// interpreter refusing to go on, as one inside them does; one
+		// before the step, reading the inputs, leaves it as it was
+		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
 		return finish_step(i, std::move(r), i.step(values), interactive);
 	});
 }
@@ -807,13 +845,16 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 		if (!r.merge_take(i.calculate_initial_spec()).value_or(false)) {
 			return r.with_assert_check_error(code::internal_error, messages::failed_to_calculate_initial_spec);
 		}
-
+		// a limit between the step, its write and its update leaves the
+		// interpreter refusing to go on, as one inside them does
+		typename interpreter<node>::midway_guard midway{ i.stopped_midway };
 		return finish_step(i, std::move(r), i.step(), pause);
 	});
 }
 
 template <NodeType node>
 result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
+	// each step is a command under the limits, not the whole run
 	return with_budget<node>([&] {
 		result<bool> r;
 		auto ran = r.merge_take(i.run_loop(0, quit_on_idle));
@@ -822,7 +863,7 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
 		else r = true;
 		DBG(assert(r.is_well_formed());)
 		return r;
-	});
+	}, false);
 }
 
 template <NodeType node>

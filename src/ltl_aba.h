@@ -95,9 +95,8 @@ inline size_t max_consistency_subsets() {
  */
 inline size_t max_cover_products() { return max_cover_products_param; }
 
-// The ltlsynt watchdog, the algorithm choice and the QE cap
-// (`ltl_timeout_sec_param`, `ltl_algorithm_param`, `ltl_qe_max_vars_param`
-// and their accessors) live in ltl_aba_limits.h so the qlt plugin headers,
+// The algorithm choice and the QE cap (`ltl_algorithm_param`,
+// `ltl_qe_max_vars_param` and their accessors) live in ltl_aba_limits.h so the qlt plugin headers,
 // which are compiled before this header is complete, can read them.
 
 /**
@@ -118,7 +117,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	};
 	mix(max_consistency_subsets());
 	mix(max_cover_products());
-	mix((size_t) ltl_timeout_sec());
 	mix(std::hash<std::string>{}(ltl_algorithm_choice()));
 	mix(ltl_qe_max_vars());
 	mix(ltl_hoa_max_states());
@@ -126,10 +124,7 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(ltl_max_refinement_rounds());
 	mix(ltl_data_fixpoint_rounds());
 	mix(ltl_window_max_paths());
-	mix(ltl_closed_regions_timeout());
-	mix(ltl_data_game_max_nodes());
-	mix(ltl_data_game_max_memo());
-	mix(ltl_data_game_max_combinations());
+	mix(data_game_test_max_nodes);
 	mix(ltl_max_observations());
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
@@ -532,31 +527,24 @@ template <NodeType node>
 bool has_program_set_stream(tref fm);
 
 /**
- * @brief The uninterpreted constants of @p fm as hidden outputs chosen
- * before step 0 (README "Parameters": under the existential reading "the
- * program chooses the value once, before the first input").
+ * @brief The values of the uninterpreted constants of @p fm for which the
+ * system wins the game of @p fm: a formula over the constants alone.
  *
- * The game asks one question per step, and a constant left in it is chosen
- * anew in each: `(G o1[t]:sbf = <:c>) && (F o1[t]:sbf = 0) && (F o1[t]:sbf
- * = 1)` would be realizable. Each constant `<:c>` of type T, one per name
- * and type, becomes the hidden output `w_psc<T>_<k>`
- * (is_program_set_stream), read as `w_psc<T>_<k>[t-1]` where the constant
- * stood and kept by `always w_psc<T>_<k>[t] = w_psc<T>_<k>[t-1]`, the
- * encoding of a program-set selector
- * (compile_program_set). Its constancy is written back to the deepest
- * lookback of @p fm, where the always part of the specification starts, so
- * that the value is one from before step 0 on. A lag on the hidden stream
- * gives no warm-up (body_max_lookback). A constant whose type is not known
- * is left as it is.
+ * A constant is a symbol of the signature, one value for the whole run,
+ * chosen before step 0 (README "Variables and uninterpreted constants").
+ * The data game over formula regions keeps it a free symbol of every
+ * region, so its regions are functions of the constants; the region won
+ * at the start, with the steps before step 0 played (as
+ * data_quantifier::reached_before_start plays them), is the condition. A
+ * run chooses its values from it once, before its first step, and then
+ * plays the formula with the values in it.
  * @tparam node Tree node type.
- * @param fm Formula the game decides or plays.
- * @param hidden When not null, gets the name and type of each hidden
- * output, in the order of the constants.
- * @return @p fm with its constants frozen; @p fm itself when it has none.
+ * @param fm Formula the game decides.
+ * @return The condition, `F` when the game is lost for every value, or
+ * nullptr when the data game over formulas does not decide @p fm.
  */
 template <NodeType node>
-tref freeze_uninterpreted_constants(tref fm,
-	std::vector<std::pair<std::string, size_t>>* hidden = nullptr);
+result<tref> ltl_constants_condition(tref fm);
 
 /**
  * @brief Decide realizability of a formula that may contain CTL* operators.
@@ -664,20 +652,21 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  * @brief The parts of a conjunction that share no output, for
  * ltl-compositional.
  *
- * A clause is a top-level conjunct, which the skeleton starts at its
- * deepest lookback. An always clause is split conjunct by conjunct, each
- * conjunct under an always of its own with the literal `x[t-k] = x[t-k]`
- * on one of its streams at the clause's deepest lookback k, so it starts
- * where the clause did. Every piece joins the part of its outputs; inputs
- * join no parts. The Tau fixpoints fold that literal, so a part they
- * decide has its warm-up pinned first (decide_ltl_aba_realizable).
+ * A clause is a top-level conjunct. The always clauses form one always
+ * part, which starts at the deepest lookback k of any of them (README
+ * "Lookback initialization"). An always clause is split conjunct by
+ * conjunct, each conjunct under an always of its own with the literal
+ * `x[t-k] = x[t-k]` on one of its streams, so it starts with the always
+ * part. Every piece joins the part of its outputs; inputs join no parts.
+ * The Tau fixpoints fold that literal, so a part they decide has its
+ * warm-up pinned first (decide_ltl_aba_realizable).
  * @tparam node Tree node type.
  * @param fm Formula to split.
  * @return The parts, or none when @p fm has fewer than two, calls a
  * definition, has CTL* operators, reads a relative step outside a
- * temporal operator, or has an always conjunct that starts later than its
- * own lookback and reads the step in a time constraint with no stream at a
- * relative step to carry the literal.
+ * temporal operator, or has a piece that reads the step in a time
+ * constraint, has no stream at a relative step to start it with the always
+ * part, and would start earlier without one.
  */
 template <NodeType node>
 trefs ltl_output_groups(tref fm);

@@ -2281,6 +2281,61 @@ static tref delay_part(tref part, int_t delta) {
 	return m.empty() ? part : rewriter::replace<node>(part, m);
 }
 
+// `part`, read `delta` steps later by delay_part, with each since and
+// trigger kept to the steps it ranged over before the delay. A past
+// operator reads every step from step 0 on, and the first `delta` steps of
+// the delayed part stand for steps before step 0, which it never read: a
+// since takes no witness there (its right operand gets `[tvar >= delta]`)
+// and a trigger asks nothing there (its right operand gets `[tvar <
+// delta]`). Every later step reads what the step `delta` earlier read.
+template <NodeType node>
+static tref keep_past_ranges(tref part, int_t delta, const std::string& tvar) {
+	using tau = tree<node>;
+	auto is_past = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
+	};
+	if (delta <= 0 || !tau::get(part).find_top(is_past)) return part;
+	tref ctn = tau::get(tau::ctnvar, tvar);
+	tref num = tau::get_num(static_cast<uint64_t>(delta));
+	tref from = tau::build_wff_ctn_gteq(ctn, num);
+	tref before = tau::build_wff_ctn_lt(ctn, num);
+	// inner operators first, so that an outer one keeps their guards
+	std::function<tref(tref)> keep = [&](tref n) -> tref {
+		const auto& t = tau::get(n);
+		if (!t.find_top(is_past)) return n;
+		trefs ch;
+		bool changed = false;
+		for (size_t i = 0; i < t.children_size(); ++i) {
+			ch.push_back(keep(t.child(i)));
+			changed = changed || ch.back() != t.child(i);
+		}
+		tref m = changed ? tau::get(t.value, ch) : n;
+		if (!is_past(m)) return m;
+		const auto& op = tau::get(m)[0];
+		return tau::get(m).child_is(tau::wff_since)
+			? tau::build_wff_since(op.first(),
+				tau::build_wff_and(op.second(), from))
+			: tau::build_wff_trigger(op.first(),
+				tau::build_wff_or(op.second(), before));
+	};
+	return keep(part);
+}
+
+// The time variable of the first relative io variable of `part`, `t` when
+// it reads fixed positions only.
+template <NodeType node>
+static std::string relative_time_variable(tref part) {
+	using tau = tree<node>;
+	for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) continue;
+		const auto& off = tau::get(io_var_node<node>(v))[1][0];
+		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
+		return get_var_name<node>(shifted ? off.first() : off.get());
+	}
+	return "t";
+}
+
 // Whether `part` reads some relative io variable at `t` or before.
 template <NodeType node>
 static bool reads_now_or_before(tref part) {
@@ -2310,23 +2365,56 @@ static tref anchor_at_now(tref part, size_t i, bool statement) {
 	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
 }
 
-// shift_forward_references on one outermost formula. The `always` clauses
-// whose bodies have no temporal operator share one start, the deepest
-// lookback among them, so they are delayed together by the furthest forward
-// reference among them; any other top-level clause is delayed alone, and
-// each statement in it starts at its own lookback. A statement read `delta`
-// steps later starts `delta` steps later, so each keeps its meaning.
+// shift_forward_references on one outermost formula, the body of a
+// definition when `in_definition`. The `always` clauses whose bodies have no
+// temporal operator share one start, the deepest lookback among them, so
+// they are delayed together by the furthest forward reference among them;
+// any other top-level clause is delayed alone, and each statement in it
+// starts at its own lookback. A statement read `delta` steps later starts
+// `delta` steps later, so each keeps its meaning.
 template <NodeType node>
-static result<tref> shift_forward_references_of_wff(tref fm) {
+static result<tref> shift_forward_references_of_wff(tref fm,
+	bool in_definition)
+{
 	using tau = tree<node>;
 	result<tref> r;
 	// the written literals must reach the decision procedures unfolded
 	use_hooks_guard<node> hooks_off(false);
 	if (max_forward_offset<node>(fm) == 0) return r.with_value(fm);
-	// without a future operator the formula is one invariant
-	trefs conjuncts = tau::get(fm).find_top(
-		is_future_temporal_quantifier<node>)
+	// A command line leaves a formula that calls a definition as written:
+	// its command shifts it with the calls expanded, so that a clause moves
+	// with the definitions it calls, and sees their since and trigger.
+	if (defer_past_forward_shift
+		&& tau::get(fm).find_top(is<node, tau::ref>))
+		return r.with_value(fm);
+	auto has_past = [](tref c) {
+		return tau::get(c).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.child_is(tau::wff_since)
+				|| t.child_is(tau::wff_trigger); }) != nullptr;
+	};
+	// Without a future operator the formula is one invariant. A conjunct of
+	// it with since or trigger is read as a clause of its own, from its own
+	// lookback, so the anchor of its delay must sit in its body: each
+	// conjunct is written out as `always`, as scope_bare_clauses does beside
+	// a future operator. A refusal names the conjunct as written.
+	const bool future = tau::get(fm).find_top(
+		is_future_temporal_quantifier<node>) != nullptr;
+	const bool bare_past = !future && has_past(fm);
+	trefs conjuncts = future || bare_past
 		? get_cnf_wff_clauses<node>(fm) : trefs{ fm };
+	subtree_map<node, tref> written;
+	if (bare_past) for (tref& c : conjuncts) {
+		if (tau::get(c).equals_T() || tau::get(c).equals_F()) continue;
+		tref a = tau::build_wff_always(c);
+		written[a] = c;
+		c = a;
+	}
+	auto as_written = [&](tref c) {
+		auto it = written.find(c);
+		return truncate_for_message(TAU_TO_STR(
+			it == written.end() ? c : it->second));
+	};
 	auto is_temporal = [](tref n) {
 		return tau::get(n).find_top(is_temporal_quantifier<node>) != nullptr;
 	};
@@ -2367,17 +2455,49 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 		always_now = always_now || reads_now_or_before<node>(c);
 		if (!first_always && reads_relative_stream(c)) first_always = c;
 	}
+	// A clause with since or trigger is delayed or refused by the trace
+	// semantics (below), which a command line does not know while it is
+	// parsed: the formula is left as written for the command that takes it.
+	if (defer_past_forward_shift)
+		for (tref c : conjuncts)
+			if ((is_always(c) ? always_ahead
+					: max_forward_offset<node>(c)) > 0
+				&& has_past(c))
+				return r.with_value(fm);
 	for (tref& c : conjuncts) {
 		const bool aw = is_always(c);
 		const int_t delta = aw ? always_ahead : max_forward_offset<node>(c);
 		if (delta == 0) continue;
-		if (tau::get(c).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger);
-		})) return r.with_error(code::unsupported_operation,
-			"a forward reference [t+k] in a clause with since or "
-			"trigger is not supported",
-			{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+		// A definition shifted on its own is delayed apart from the
+		// clause that calls it, and the steps it adds to a since or a
+		// trigger would be read inside that clause: it is refused, as it
+		// was. A command line defers it instead (shift_forward_references).
+		if (in_definition && has_past(c))
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported in a definition, other than "
+				"one given at the REPL",
+				{{label::value, as_written(c)}});
+		// Over finite traces the delayed clause asks nothing at the steps
+		// the trace may end within, which drops obligations of the steps
+		// before them, such as a since that holds at step 0. A clause with
+		// since or trigger is refused there, as it was.
+		if (ltl_finite_reading() && has_past(c))
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported over finite traces",
+				{{label::value, as_written(c)}});
+		// Under E or A the body is read on the path the quantifier
+		// picks, from step 0: the delay would leave a since or a trigger
+		// there without the start its anchor gives elsewhere.
+		if (tau::get(c).find_top([&](tref n) {
+				const auto& t = tau::get(n);
+				return (t.child_is(tau::wff_E)
+					|| t.child_is(tau::wff_A)) && has_past(n); }))
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported under E or A",
+				{{label::value, as_written(c)}});
 		// The delay would choose the path of an E after the environment
 		// gave the input of the step it is delayed to. With no input the
 		// tree is one path, so the delay keeps the meaning.
@@ -2400,10 +2520,24 @@ static result<tref> shift_forward_references_of_wff(tref fm) {
 				if (!reads_now_or_before<node>(st))
 					anchored[st] = anchor_at_now<node>(st,
 						body_of(st), true);
-			if (!anchored.empty())
+			// so does a disjunct outside every statement, such as a
+			// since or a trigger beside one: it starts at its own
+			// lookback, which the delay must move with it. One under E
+			// or A is read on the path the quantifier picks, and an
+			// anchor outside the quantifier would leave its scope.
+			for (tref d : get_dnf_wff_clauses<node>(c))
+				if (!tau::get(d).find_top(
+						is_future_temporal_quantifier<node>)
+					&& !reads_now_or_before<node>(d))
+					anchored[d] = anchor_at_now<node>(d, 0, false);
+			if (auto whole = anchored.find(c); whole != anchored.end())
+				c = whole->second;
+			else if (!anchored.empty())
 				c = rewriter::replace<node>(c, anchored);
 		}
-		c = delay_part<node>(c, delta);
+		// a since or a trigger keeps to the steps it read before
+		c = keep_past_ranges<node>(delay_part<node>(c, delta), delta,
+			relative_time_variable<node>(c));
 	}
 	tref out = conjuncts[0];
 	for (size_t i = 1; i < conjuncts.size(); ++i)
@@ -2458,18 +2592,22 @@ result<tref> shift_forward_references(tref fm) {
 	// past the end of the trace is false. Delaying the clause instead
 	// would drop the steps that read past the end. A past tester reads
 	// its operands at the current step, so a forward read inside since or
-	// trigger is refused as on infinite traces.
+	// trigger is refused, where infinite traces delay its clause. A command
+	// line leaves such a formula as written: its command reads it under the
+	// trace semantics in force when it runs (defer_past_forward_shift).
 	if (ltl_finite_routing()) {
 		for (tref p : tau::get(fm).select_all([](tref n) {
 			const auto& t = tau::get(n);
 			return t.child_is(tau::wff_since)
 				|| t.child_is(tau::wff_trigger); }))
-			if (tau::get(p).find_top(is<node, tau::fwd_shift>))
+			if (tau::get(p).find_top(is<node, tau::fwd_shift>)) {
+				if (defer_past_forward_shift) return r.with_value(fm);
 				return r.with_error(code::unsupported_operation,
 					"a forward reference [t+k] in a clause with "
-					"since or trigger is not supported",
-					{{label::value, truncate_for_message(
+					"since or trigger is not supported over finite "
+					"traces", {{label::value, truncate_for_message(
 						TAU_TO_STR(p))}});
+			}
 		warn_reads_outside_trace<node>(fm, r, true, false);
 		return r.with_value(guard_reads_past_end<node>(fm));
 	}
@@ -2490,9 +2628,17 @@ result<tref> shift_forward_references(tref fm) {
 			m[b] = tau::_1(tau::get(b).get_ba_type());
 		if (!m.empty()) fm = rewriter::replace<node>(fm, m);
 	}
+	// the bodies of the definitions in fm
+	trefs bodies;
+	for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>))
+		bodies.push_back(tau::get(d).second());
 	subtree_map<node, tref> changes;
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
-		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w));
+		const bool body = std::ranges::find(bodies, w) != bodies.end();
+		// A command line leaves a definition as written: the command
+		// that calls it shifts it with the formula it is expanded in.
+		if (body && defer_past_forward_shift) continue;
+		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w, body));
 		if (s != w) changes[w] = s;
 	}
 	return r.with_value(changes.empty() ? fm

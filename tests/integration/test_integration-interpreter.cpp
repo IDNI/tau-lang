@@ -367,15 +367,12 @@ TEST_SUITE("Execution") {
 				"always o2[-2]:tau o1[-1]:tau = o3[t]:tau",
 			}, { "F" }, { "F" }
 		};
-		std::vector<strings> o3_expected = {
-			{
-				"<:y> = 0 && <:x> = 0",
-				"<:x> = 0 && <:y> = 0",
-			}, {
-				"<:y> = 0 && <:x> = 0",
-				"<:x> = 0 && <:y> = 0",
-			}
-		};
+		// A block that reads only constants is 1 or 0 by their values (one
+		// value of a constant in the whole formula): o1[2] = { <:x> = 0 }
+		// is a condition on x, the run takes x := 0 and y := 0 (the least
+		// values), and both blocks are 1. On devel o3 was the block
+		// `<:y> = 0 && <:x> = 0`, each constant read apart from the run.
+		std::vector<strings> o3_expected = { { "T" }, { "T" } };
 		io_context<node_t> ctx;
 		auto i1 = std::make_shared<vector_input_stream>(i1_values);
 		auto o3 = std::make_shared<vector_output_stream>();
@@ -386,6 +383,9 @@ TEST_SUITE("Execution") {
 		auto maybe_i = run<node_t>(spec, ctx, 5);
 		CHECK( maybe_i.has_value() );
 		auto o3_values = o3->get_values();
+		std::stringstream o3_text;
+		for (const auto& v : o3_values) o3_text << v << " | ";
+		INFO("o3: " << o3_text.str());
 		CHECK( values_match_mod_and_or(o3_values, o3_expected) );
 		auto u_values = u->get_values();
 		CHECK( values_match_mod_and_or(u_values, u_expected) );
@@ -617,12 +617,10 @@ TEST_SUITE("Execution") {
 			// as a conditional alternative: the executability check
 			// rejects it at delivery, and it loses to the update at
 			// each step where the inputs tell the relations apart.
-			// Both reports are kept demoted to warnings.
-			const bool apart = in[0] == "1" && in[1] == "0";
-			CHECK( res.warnings == std::string(
-				"Specification part reduces to false\n")
-				+ (apart ? "No solution found\nNo solution found\n"
-					: "") );
+			// The rejection at delivery stays a warning. A step that
+			// lost the alternative found its values all the same, so
+			// why the alternative lost goes to the debug log only.
+			CHECK( res.warnings == "Specification part reduces to false\n" );
 		}
 	}
 

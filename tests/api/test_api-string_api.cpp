@@ -73,6 +73,27 @@ TEST_SUITE("Tau API - string") {
 
 	// A spec with definitions reads as the Python binding reads it; a
 	// formula without its trailing '.' still reads as before.
+	TEST_CASE_FIXTURE(api_fixture, "a definition with a forward reference under since is refused") {
+		// Read on its own, the definition would be delayed apart from the
+		// clause that calls it, which would then start a step late and
+		// leave o1[0] free: T where the answer is F.
+		auto r = tau_api::sat("fwd_since_def() := (o2[t+1]:bv[1] = 1) "
+			"S (o3[t]:bv[1] = 1). (always o1[t]:bv[1] = 0 "
+			"&& fwd_since_def()) && (o1[0]:bv[1] = 1).");
+		CHECK(!r.has_value());
+	}
+
+	// A refused spec leaves the session as it was: the types it read its
+	// streams with do not reach a later formula.
+	TEST_CASE_FIXTURE(api_fixture, "a refused spec leaves no stream type behind") {
+		CHECK(!tau_api::sat("refused_since_def() := (oleft[t+1]:bv[1] = 1) "
+			"S (oright[t]:bv[1] = 1). always refused_since_def().")
+			.has_value());
+		auto r = tau_api::substitute("oleft[t] = 0", "oleft[t]", "oright[t]");
+		REQUIRE(r.has_value());
+		CHECK(r.value() == "oright[t] = 0");
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "the decision procedures read a spec with definitions") {
 		const char* unsat_spec = "fd(x) := x'. always od[t] = fd(od[t]).";
 		const char* sat_spec = "fd(x) := x'. always od[t] = fd(id[t]).";
@@ -924,6 +945,19 @@ TEST_SUITE("Tau API - string - solving success paths") {
 		REQUIRE( s.value().size() == 1 );
 		CHECK( s.value().begin()->first == "x" );
 		CHECK( s.value().begin()->second == "0" );
+	}
+
+	// An equation that folds to T or F (here already while it is parsed) is
+	// answered: T by the identity on the free variables left (none here),
+	// F by code::unsat. devel 4641b3a1b refused both as invalid arguments.
+	TEST_CASE_FIXTURE(api_fixture, "lgrs answers an equation that folds to T or F") {
+		auto t = tau_api::lgrs("x:sbf = x:sbf");
+		REQUIRE( t.has_value() );
+		CHECK( t.value().empty() );
+		auto f = tau_api::lgrs("{a}:sbf = 0:sbf");
+		REQUIRE( !f.has_value() );
+		CHECK( report_has_code(f.report(), code::unsat) );
+		CHECK( !report_has_code(f.report(), code::invalid_argument) );
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "solve and lgrs reject a temporal formula alike") {
