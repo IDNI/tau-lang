@@ -1458,7 +1458,10 @@ struct api {
 		std::optional<size_t> default_type = std::nullopt);
 
 	/// Infer types and apply local simplifications (e.g. 1 & 0 → 0,
-	/// canonical quantifier IDs, reget in post-order).
+	/// canonical quantifier IDs, reget in post-order). A call of a
+	/// registered definition (get_definition) stays a call, typed as its
+	/// head is, so apply_all_defs() still applies it; so does a call that
+	/// anti_prenex() or a syntactic simplification gives back.
 	static result<std::string> simplify(const std::string& expr,
 						bool use_defaults = true);
 	/// @copydoc simplify(const std::string&,bool)
