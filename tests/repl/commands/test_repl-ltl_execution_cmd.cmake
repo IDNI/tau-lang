@@ -168,6 +168,15 @@ add_ltl_run_test(mealy_strategy_revision_keeps_update_stream
 # prints rationals, never the type's 0 or 1 (bot, top) or an interval.
 set(QLT_NO_POINT ":= bot|:= top|:= [[(]|not executable|unsat")
 
+# qlt values have no size limit. The strategy of this realizable spec keeps
+# halving a gap, and a run of it stopped at step 65 with "Step provider
+# found no solution" when rationals were 64-bit (found by a fuzzer). Step
+# 79 is reached and holds a positive rational, which ends its line.
+add_ltl_run_test(qlt_points_past_64_bit_rationals
+	"run 80 steps (G ((o2[t]:qlt > {1}:qlt) && ((o1[t-1]:qlt = o2[t]:qlt) || ({0}:qlt > o2[t]:qlt)))) && (G (F ({0}:qlt != o2[t-1]:qlt))).\\nq\\n"
+	"o2\\[79\\]( : [a-z]+)? := [1-9][0-9]*(/[1-9][0-9]*)?[\r\n]"
+	"${QLT_NO_POINT}|Step provider|no solvable|no solution|Error")
+
 # the safety pipeline: a disequality with the previous step
 add_ltl_run_test(qlt_points_safety_disequality
 	"run 3 steps always o1[t]:qlt != o1[t-1]:qlt.\\nq\\n"
