@@ -985,10 +985,17 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		LOG_DEBUG << (parts_first ? "Undecided part by part: deciding the "
 			"conjunction as one game" : "Undecided as one game: deciding "
 			"the conjunction part by part");
+		auto second = decide(!parts_first);
+		// A tool or setting the first route lacked is said by the second
+		// when it lacks it too, and is not the word of an answer that did
+		// not need it.
+		report tried = std::move(first).report();
+		if (second.has_value() || missing_configuration(second.report()))
+			hide_replaced_route_configuration(tried);
 		append_rejected_candidate(r, parts_first ? "the conjunction part by "
 			"part" : "the conjunction as one game", TAU_TO_STR(fm),
-			std::move(first).report());
-		auto verdict = r.merge_take(decide(!parts_first));
+			std::move(tried));
+		auto verdict = r.merge_take(std::move(second));
 		if (!verdict) return r;
 		return r.with_value(*verdict);
 	}
