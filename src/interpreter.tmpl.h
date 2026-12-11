@@ -3003,8 +3003,9 @@ template <NodeType node>
 struct data_game_step_provider : step_provider<node> {
 	// The strategy played.
 	std::shared_ptr<data_game_strategy<node>> strategy;
-	// The spec the strategy was solved for, its fixed steps absolute; a
-	// revision revises it.
+	// The spec the strategy was solved for, its fixed steps and its time
+	// constraints absolute (the game read both from `offset`); a revision
+	// revises it.
 	htref spec;
 	// The absolute step the strategy's step 0 is: a revision re-solves
 	// the game from the step it is made at.
@@ -4110,6 +4111,35 @@ static tref decide_time_constraints(tref f, const int_t t) {
 	return values.empty() ? f : rewriter::replace<node>(f, values);
 }
 
+// @p f with its time constraints moved onto a clock whose step 0 is step
+// @p by of theirs: the step g of the new clock is the step g - by of the old,
+// so `[t > c]` becomes `[t > c + by]`, and `[c > t]` `[c + by > t]`. An update
+// moves onto the run's clock (by the step it takes effect at), and a revision
+// onto its game's (by minus that step). A constraint whose numeral the move
+// takes below 0 reads only steps past its numeral from step 0 on, where every
+// kind of constraint is constant: it is that constant, T or F.
+template <NodeType node>
+static tref shift_time_constraints(tref f, const int_t by) {
+	using tau = tree<node>;
+	if (!by) return f;
+	subtree_map<node, tref> moved;
+	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
+		const auto& rel = tau::get(c)[0];
+		const bool num_left = rel[0].is(tau::num);
+		const int_t k = get_payload_int<node>(num_left ? rel[0] : rel[1]);
+		if (k + by < 0) {
+			moved.emplace(c, tau::trim(ctn_holds_at<node>(c, k + 1)
+				? tau::_T() : tau::_F()));
+			continue;
+		}
+		tref num = tau::get_num(static_cast<uint64_t>(k + by));
+		tref var = num_left ? rel.second() : rel.first();
+		moved.emplace(c, tau::get(tau::constraint, tau::get(rel.get_type(),
+			num_left ? trefs{ num, var } : trefs{ var, num })));
+	}
+	return moved.empty() ? f : rewriter::replace<node>(f, moved);
+}
+
 /** @internal @copydoc interpreter::update_to_time_point @endinternal */
 template <NodeType node>
 result<tref> interpreter<node>::update_to_time_point(
@@ -4919,16 +4949,12 @@ result<typename interpreter<node>::update_plan>
 		return r;
 	}
 	// An update that only adds outputs and reads a running input before
-	// its step is played by the data game, which starts from the values
-	// the run played. The safety plan would start every part at the
-	// deepest lookback, and so leave even a kept part that reads only the
-	// current step unplayed at the first step. The game reads a time
-	// constraint at its own step, which counts the revision step as 0
-	// (data_game_step_provider::offset), so an update beside a time
-	// constraint, its own or a running part's, keeps the safety plan.
-	auto has_time_constraint = [](tref fm) {
-		return tau::get(fm).find_top(is<node, tau::constraint>) != nullptr;
-	};
+	// its step, or names a time constraint, is played by the data game,
+	// which starts from the values the run played. The safety plan would
+	// start every part at the deepest lookback, and so leave even a kept
+	// part that reads only the current step unplayed at the first step.
+	// The game moves every time constraint onto its own clock
+	// (plan_data_game_update), so each part keeps its clock there.
 	auto extends_from_history = [&] {
 		bool new_output = false, past_input = false;
 		for (tref v : tau::get(update).select_top(
@@ -4943,8 +4969,8 @@ result<typename interpreter<node>::update_plan>
 				new_output = true;
 			}
 		}
-		return new_output && past_input && !has_time_constraint(update)
-			&& !has_time_constraint(current_spec_fm());
+		return new_output && (past_input || tau::get(update).find_top(
+			is<node, tau::constraint>) != nullptr);
 	};
 	if (time_point > 0 && extends_from_history()) {
 		LOG_DEBUG << "The update adds outputs that read the run before "
@@ -5326,7 +5352,11 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		return r.with_value(nullptr);
 	}
 	// the constant time positions in update are seen relative to
-	// time_point, i.e. time point 0 is shifted to time_point
+	// time_point, i.e. time point 0 is shifted to time_point. So are its
+	// time constraints: an update's clock counts the step it takes effect
+	// at as 0, and the revised specification reads every constraint on the
+	// run's clock, where the running parts keep theirs.
+	update = shift_time_constraints<node>(update, time_point);
 	trefs io_vars = tau::get(update).select_top(is_child<node, tau::io_var>);
 	tref shifted = shift_const_io_vars_in_fm<node>(update, io_vars,
 		time_point);
@@ -5989,13 +6019,15 @@ result<typename interpreter<node>::update_plan>
 	TAU_TRY(tref shifted_update, prepare_update_at_time_point(update));
 	if (!shifted_update) return r;
 	// The revision reads the run before it (fold_run_history): the update
-	// the steps from 0, its time constraints counting from this step, and
-	// a running part the steps since it started, from which its time
-	// constraints count.
+	// the steps from 0, and a running part the steps since it started. Each
+	// reads its time constraints on the run's clock: a running part's
+	// count from step 0 (a revision keeps them there), and the update's
+	// were moved there from the step it takes effect at
+	// (prepare_update_at_time_point).
 	{
 		bool unread = false;
-		auto read = [&](tref fm, int_t anchor, int_t clock) {
-			auto got = read_history(fm, anchor, clock);
+		auto read = [&](tref fm, int_t anchor) {
+			auto got = read_history(fm, anchor, 0);
 			tref out = got.has_value() ? got.value() : nullptr;
 			r.append(std::move(got).report());
 			if (!out) unread = true;
@@ -6003,8 +6035,8 @@ result<typename interpreter<node>::update_plan>
 		};
 		trefs parts;
 		for (const auto& [fm, anchor] : started)
-			if (tref p = read(fm, anchor, anchor)) parts.push_back(p);
-		tref read_update = read(shifted_update, 0, (int_t)time_point);
+			if (tref p = read(fm, anchor)) parts.push_back(p);
+		tref read_update = read(shifted_update, 0);
 		if (unread) {
 			r.warning("the revision cannot read the steps of the run "
 				"before it; no update was performed");
@@ -6102,6 +6134,9 @@ result<typename interpreter<node>::update_plan>
 	else failures.emplace_back(revised_part, std::move(revision_r).report());
 	// The game counts the steps from the one the revision is made at: a
 	// fixed step moves back by time_point, and one before it is refused.
+	// So does every time constraint, which the candidate holds on the
+	// run's clock: `[t > 3]` of a part running from step 0 is `[t > 1]`
+	// in a game played from step 2.
 	auto rebase = [&](tref fm) -> tref {
 		subtree_map<node, tref> changes;
 		for (tref v : tau::get(fm).select_top(
@@ -6117,7 +6152,8 @@ result<typename interpreter<node>::update_plan>
 				? build_in_var_at_n<node>(name, tp, type)
 				: build_out_var_at_n<node>(name, tp, type)));
 		}
-		return rewriter::replace<node>(fm, changes);
+		return shift_time_constraints<node>(
+			rewriter::replace<node>(fm, changes), -(int_t)time_point);
 	};
 	auto fold_failures = [&]() {
 		for (auto& [candidate, rep] : failures) {
@@ -6199,11 +6235,14 @@ result<typename interpreter<node>::update_plan>
 	// another route gives as a safety formula (the qlt synthesis of a
 	// plain safety update, say): the run then executes that formula, from
 	// the revision step on, as make_interpreter does. The formula counts
-	// its fixed steps from the revision step, like the game.
+	// its fixed steps and its time constraints from the revision step,
+	// like the game; the safety plan reads both on the run's clock.
 	auto safety_plan = [&](tref alt, tref safety_fm,
 		std::optional<ltl_aba_solution<node>>&& sol)
 		-> std::optional<update_plan>
 	{
+		safety_fm = shift_time_constraints<node>(safety_fm,
+			(int_t)time_point);
 		trefs fixed = tau::get(safety_fm).select_top(
 			is_child<node, tau::io_var>);
 		tref absolute = shift_const_io_vars_in_fm<node>(safety_fm, fixed,

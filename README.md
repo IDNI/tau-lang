@@ -4274,7 +4274,12 @@ In case `update` is satisfiable, the following steps are performed:
 1) `update` can refer to previous memory positions by using negative numbers in a stream index,
 for example `o1[-k]`. Let `t` be the current time point of execution. Then `o1[-k]` is replaced with
 the value at `o1[t-k]`. If no such memory position is present, no update is performed. Furthermore,
-`t-k` must not be below 0. After replacing all such streams with
+`t-k` must not be below 0. A time constraint of `update` counts in the same way:
+its step 0 is the step `update` takes effect at. Written to `u` at step 1, an update takes effect at
+step 2, and its `[t > 3]` holds from step 6 on. The revised specification reads every time constraint
+on the clock of the run, which starts at step 0, so it states that one as `[t > 5]`; the time
+constraints of the running specification keep their steps. The safety plan and the data game read
+them alike. After replacing all such streams with
 the respective value from the memory, it is checked again if `update` is satisfiable given these memory references.
 If it is unsatisfiable, no update is performed. Otherwise, we move to the next step:
 2) The running specification is stored as **parts**: the clauses that share an output stream
@@ -4331,9 +4336,8 @@ step 5 on both hold. A run whose
 strategy comes from the data game is revised differently: its game starts from the values
 already played, so its clauses hold from the revision step on (see the data game above).
 A safety run also sends an update to the data game if it introduces at least one output,
-every output it mentions is new, it reads a running input's past value, and neither the update
-nor the running specification contains a time constraint, which the game would read at its own
-step, counting the revision step as 0. The game's strategy plays the retained clauses and the
+every output it mentions is new, and it either reads a running input's past value or contains a
+time constraint. The game's strategy plays the retained clauses and the
 extension from the first revised step. If no revised candidate is accepted, the run continues with its previous
 specification.
 
@@ -4358,7 +4362,10 @@ negation true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]`
 `i2[t-1] != 1` is true, as are `<=` and `>=` on bit vectors and rationals, which negate `>`
 and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). A time constraint reads
 the clock of its formula: an update's clock counts the step it takes effect at as 0, so
-`[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2. A past operator whose
+`[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2 (the revised specification
+states it as `[t < 3]`), and a running specification keeps its own clock, so its `[t > 3]` holds from
+step 4 on whichever step a revision is made at. The game counts its steps from the revision step and
+reads each constraint moved onto its clock. A past operator whose
 operand reads the future may be left open by the steps played: after `i2[0] = 1` and `i3 = 0`
 at steps 0 and 1, `O((i2[t] = 1) && G(i3[t] = 0))` holds from step 2 on exactly when
 `G(i3[t] = 0)` holds at step 2, and the revision is split on that formula, which a later
