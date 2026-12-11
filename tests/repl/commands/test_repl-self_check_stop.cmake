@@ -185,6 +185,26 @@ add_repl_test(self_check_stop-nlang_without_a_key_realizable_stands
 	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
+# A data game won only on the regions that keep their quantifiers has no
+# strategy: such a region gives no moves to play. In a table of 2^11 nodes
+# the codes of the products game of ltl_refinement run out, the normalized
+# regions leave the game open, and the regions that keep their quantifiers
+# decide it. `run` cannot play that verdict, so the check does not run: the
+# verdict stands, and the warning says what stopped the strategy. Without
+# the cap the game has a strategy, and the check plays it.
+set(_self_check_products "realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))")
+add_repl_test(self_check_stop-won_on_closed_regions_is_not_checked
+	"${_self_check_products}"
+	"the self-check did not run: the strategy of the data game that decided the verdict could not be built \\(the node table of the codes is full; the game was won on regions that keep their quantifiers, which give no moves to play\\)\n.*%1: T\n"
+	NO_TRACE ENV TAU_TEST_DATA_GAME_MAX_NODES=2048
+	FAIL_REGEX "contradicts itself|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
+add_repl_test(self_check_stop-won_on_codes_is_checked
+	"${_self_check_products}"
+	"data_games_reused: +1\n.*%1: T\n" NO_TRACE
+	FAIL_REGEX "self-check did not run|contradicts itself|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)
+
 # A formula that looks back as many steps as the check runs, or more, is not
 # checked: the clause that reads that far starts after the last step of the
 # check. The program is not built either. The verdict stands, and a warning
@@ -242,13 +262,6 @@ self_check_stop_check_steps(
 #   fixes).
 self_check_stop_check_steps(
 	test_repl-realizable_cmd-data_game_bv_closed_regions_product_of_steps 0)
-# - A table of 2^11 nodes (TAU_TEST_DATA_GAME_MAX_NODES) leaves the strategy
-#   of the abstraction unchecked against the data, and the data game decides
-#   T. `run` under the same table does not play that game's strategy and
-#   finds none, so the program cannot be made. Without the cap the check
-#   plays the data game's strategy and passes.
-self_check_stop_check_steps(
-	test_repl-ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt 0)
 # - A past operator over a future operand: the decision rewrites it
 #   (rewrite_past_over_future), `run` does not and finds the specification
 #   unrealizable, so the program cannot be made (the case above).
