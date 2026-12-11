@@ -2690,12 +2690,10 @@ the same in both modes.
 **A line of several commands.** Its commands run one by one, as under
 "Basic REPL commands": each is typed in the mode and the state the
 commands before it left, after an `overflow on|off` or a `reset` among
-them as after any other command. A line that holds `overflow off` (or,
-in an `overflow off` session, a directive or a `reset`) stops at a command
-that does not parse or type. On any other line a command refused when it
-is typed or run does not stop the commands after it, unless
-`--error-quits` is set. A line that does not parse runs none of its
-commands.
+them as after any other command. A command refused when it is typed or
+run, or one that names a history entry that does not exist, does not stop
+the commands after it, unless `--error-quits` is set. A line that does not
+parse runs none of its commands.
 
 ### Exact (widened) arithmetic mode
 
@@ -4271,16 +4269,18 @@ If `update` is not satisfiable, it normalizes to `F` and no update is applied.
 
 In case `update` is satisfiable, the following steps are performed:
 
-1) `update` can refer to previous memory positions by using negative numbers in a stream index,
-for example `o1[-k]`. Let `t` be the current time point of execution. Then `o1[-k]` is replaced with
-the value at `o1[t-k]`. If no such memory position is present, no update is performed. Furthermore,
-`t-k` must not be below 0. A time constraint of `update` counts in the same way:
+1) `update` can refer to the steps the run played by using negative numbers in a stream index,
+for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
+writes it to `u`. Then `o1[-k]` is replaced with the value of `o1` at step `t-k`: `o1[-1]` is the
+value of the step that wrote the update. The run keeps every value it played, so `k` may reach past
+the lookback of the specification; when the run has no value of `o1` at step `t-k`, or `t-k` is
+below 0, no update is performed. A time constraint of `update` counts from the same step:
 its step 0 is the step `update` takes effect at. Written to `u` at step 1, an update takes effect at
 step 2, and its `[t > 3]` holds from step 6 on. The revised specification reads every time constraint
 on the clock of the run, which starts at step 0, so it states that one as `[t > 5]`; the time
 constraints of the running specification keep their steps. The safety plan and the data game read
 them alike. After replacing all such streams with
-the respective value from the memory, it is checked again if `update` is satisfiable given these memory references.
+the respective value, it is checked again if `update` is satisfiable given these memory references.
 If it is unsatisfiable, no update is performed. Otherwise, we move to the next step:
 2) The running specification is stored as **parts**: the clauses that share an output stream
 form one part. Only the parts that share an output with `update` are revised; the others, among them
