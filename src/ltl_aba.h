@@ -536,11 +536,15 @@ bool has_program_set_stream(tref fm);
  * at the start, with the steps before step 0 played (as
  * data_quantifier::reached_before_start plays them), is the condition. A
  * run chooses its values from it once, before its first step, and then
- * plays the formula with the values in it.
+ * plays the formula with the values in it. Where that game is undecided,
+ * the condition is that of the strategy of the abstraction, played against
+ * the data as realizable plays it: the values that strategy wins for, which
+ * keep the formula, though other values may keep it too.
  * @tparam node Tree node type.
  * @param fm Formula the game decides.
  * @return The condition, `F` when the game is lost for every value, or
- * nullptr when the data game over formulas does not decide @p fm.
+ * nullptr when neither the data game over formulas nor the strategy of the
+ * abstraction decides @p fm.
  */
 template <NodeType node>
 result<tref> ltl_constants_condition(tref fm);
