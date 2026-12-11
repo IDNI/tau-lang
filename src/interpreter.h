@@ -704,6 +704,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Partition of spec: per part the ordered alternative formulas with a
 	/// representative for its set of output streams.
 	std::vector<std::pair<htrefs, htref>> original_spec;
+	/// The registered definitions (definitions<node>) as they were when
+	/// api::get_interpreter built the interpreter: the ones a revision
+	/// given to api::update or api::can_extend calls.
+	rewriter::rules registered_definitions;
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
 	assignment<node> memory;
