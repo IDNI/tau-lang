@@ -564,4 +564,106 @@ TEST_CASE("pwr/warm-up: the clause's lookback starts the part it decides") {
 	CHECK( in_clause.value() );
 }
 
+#ifdef TAU_PACK_HAS_BA_BV
+// The fold stops at the user's limits. A time budget that has run out
+// before it starts lets it read no sample.
+TEST_CASE("pwr/history: the fold stops when the time budget has run out") {
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
+	size_t reads = 0;
+	time_budget_handled budget(std::chrono::seconds(0));
+	fold_run_history<node_t> fold(0, 2, 2, [&](tref, int_t) -> tref {
+		++reads;
+		return nullptr;
+	});
+	CHECK_FALSE( fold(fm) );
+	CHECK( reads == 0 );
+	CHECK( fold.failure.find("time budget") != std::string::npos );
+}
+
+// A memory budget reached while the fold reads the steps stops it at the
+// next step.
+TEST_CASE("pwr/history: the fold stops when the memory budget is reached") {
+	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
+	struct restore_cap {
+		size_t saved = tref_budget_param;
+		~restore_cap() { tref_budget_param = saved; }
+	} restore;
+	tref_budget_param = 0;
+	fold_run_history<node_t> fold(0, 2, 2, [](tref, int_t) -> tref {
+		tref_budget_param = 1;
+		return nullptr;
+	});
+	CHECK_FALSE( fold(fm) );
+	CHECK( fold.failure.find("memory budget") != std::string::npos );
+}
+
+// The number of disjuncts of @p f, its disjunctions flattened.
+size_t count_disjuncts(tref f) {
+	const auto& t = tau::get(f);
+	if (!t.child_is(tau::wff_or)) return 1;
+	size_t n = 0;
+	for (size_t i = 0; i < t[0].children_size(); ++i)
+		n += count_disjuncts(t[0].child(i));
+	return n;
+}
+
+// A revision reads the steps of the run before it into the update
+// (fold_run_history). Here the update is read at step 2, after steps 0 and
+// 1, and the run kept no sample of its streams there, so `!=` holds at both.
+// Clause j, `(o2j = 1) || !O ((i2 != 0) && G (ij != 1))`, leaves the value
+// of its `O` at step 1 open: `G (ij != 1)` from step 2 on, which no step
+// before knows. The update is split on every such value, (h && fm[h := T])
+// || (!h && fm[h := F]), so n clauses give 2^n disjuncts, under one `G` or
+// each under its own, and no number of values stops the reading. More than
+// 4 values were refused.
+TEST_CASE("pwr/history: every value left open is split on") {
+	auto clause = [](size_t j) {
+		const std::string s = std::to_string(j);
+		return "((o2" + s + "[t]:bv[1] = 1) || !O((i2[t]:bv[1] != 0) && G(i"
+			+ s + "[t]:bv[1] != 1)))";
+	};
+	for (const bool apart : { false, true })
+		for (size_t n = 1; n <= 7; ++n) {
+			std::string update;
+			for (size_t j = 3; j < n + 3; ++j) {
+				if (!update.empty()) update += " && ";
+				update += apart ? "G" + clause(j) : clause(j);
+			}
+			if (!apart) update = "G(" + update + ")";
+			CAPTURE( update );
+			fold_run_history<node_t> fold(0, 2, 2,
+				[](tref, int_t) -> tref { return nullptr; });
+			tref out = fold(spec_or_fail((update + ".").c_str()));
+			CHECK( fold.failure == "" );
+			REQUIRE( out );
+			CHECK( count_disjuncts(out) == (size_t{ 1 } << n) );
+		}
+}
+
+// A value left open can sit inside the value of another past operator. In
+// `O ((i2 != 0) && F ((i3 != 0) && O ((i4 != 0) && G (i5 != 1))))`, read as
+// above, the inner `O` leaves `G (i5 != 1)` from step 2 on open, and the
+// value of the outer `O` at step 1 reads the inner one from step 2 on. The
+// update is split on the inner value, and the outer one is read under each
+// choice for it; the inner `O` stands beside the outer one in the second
+// update too. The reading was refused: "a past operator over the future
+// inside another is left open by the steps before".
+TEST_CASE("pwr/history: a value left open inside another is split on") {
+	const std::string inner = "O((i4[t]:bv[1] != 0) && G(i5[t]:bv[1] != 1))";
+	const std::string outer = "O((i2[t]:bv[1] != 0) && F((i3[t]:bv[1] != 0) && "
+		+ inner + "))";
+	const std::string clause = "G((o2[t]:bv[1] = 1) || !" + outer + ")";
+	for (const std::string& update : { clause,
+		clause + " && G((o3[t]:bv[1] = 1) || !" + inner + ")" })
+	{
+		CAPTURE( update );
+		fold_run_history<node_t> fold(0, 2, 2,
+			[](tref, int_t) -> tref { return nullptr; });
+		tref out = fold(spec_or_fail((update + ".").c_str()));
+		CHECK( fold.failure == "" );
+		CHECK( out );
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 }

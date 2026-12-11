@@ -316,10 +316,15 @@ jobs:
   # extension and the bundled cvc5 runtime are all x86_64. auditwheel retags it
   # manylinux, so the file name carries the glibc floor, not linux_x86_64.
   linux-x86_64-wheel:
-    name: Linux x86_64 · wheel
+    name: Linux x86_64 · wheel (Python ${{ matrix.python }})
     needs: [ check_date, check_tests ]
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: ubuntu-24.04
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 170
     env:
       BUILD_JOBS: 4
@@ -348,6 +353,7 @@ jobs:
             --build-arg TESTS=no \
             --build-arg NIGHTLY=yes \
             --build-arg TAU_WHEEL_EPOCH="$(git log -1 --format=%ct)" \
+            --build-arg TAU_PYTHON_VERSION=${{ matrix.python }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-deps
@@ -363,7 +369,7 @@ jobs:
       # The check runs under the interpreter the wheel is built for, the pinned
       # venv of dep-python-venv; the runner's python3 is an older version.
       - name: Set up the Python the wheel is built for
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Check the wheel contents
         run: |
@@ -374,7 +380,7 @@ jobs:
       - name: Upload the x86_64 wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-linux-x86_64-wheel
+          name: packages-linux-x86_64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # The native arm64 packages are built on an arm host, in the same container
@@ -474,10 +480,15 @@ jobs:
   # produce. The platform tag is the interpreter's, so the file name carries the
   # arm64 tag.
   linux-arm64-wheel:
-    name: Linux arm64 · wheel
+    name: Linux arm64 · wheel (Python ${{ matrix.python }})
     needs: [ check_date, check_tests ]
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: ubuntu-24.04-arm
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 120
     env:
       BUILD_JOBS: 4
@@ -506,6 +517,7 @@ jobs:
             --build-arg TESTS=no \
             --build-arg NIGHTLY=yes \
             --build-arg TAU_WHEEL_EPOCH="$(git log -1 --format=%ct)" \
+            --build-arg TAU_PYTHON_VERSION=${{ matrix.python }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-deps
@@ -521,7 +533,7 @@ jobs:
       # The check runs under the interpreter the wheel is built for, the pinned
       # venv of dep-python-venv; the runner's python3 is an older version.
       - name: Set up the Python the wheel is built for
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Check the wheel contents
         run: |
@@ -532,7 +544,7 @@ jobs:
       - name: Upload the arm64 wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-linux-arm64-wheel
+          name: packages-linux-arm64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # The Intel macOS package, on its own runner, as the arm64 one.
@@ -634,10 +646,15 @@ jobs:
 
   # The Intel macOS wheel. delocate retags it macosx_*_x86_64.
   macos-x86_64-wheel:
-    name: macOS x86_64 · wheel
+    name: macOS x86_64 · wheel (Python ${{ matrix.python }})
     needs: [ check_date, check_tests ]
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: macos-15-intel
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     env:
       # macos-15-intel runners are 4-core x86_64
@@ -658,7 +675,7 @@ jobs:
         run: printf '%s' "$(head -n 1 VERSION)-$(date +%F)" > VERSION
 
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
@@ -691,14 +708,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.ccache
-          key: ccache-macos-15-intel-x86_64-wheel-${{ github.sha }}
+          key: ccache-macos-15-intel-x86_64-wheel-py${{ matrix.python }}-${{ github.sha }}
           restore-keys: |
-            ccache-macos-15-intel-x86_64-wheel-
+            ccache-macos-15-intel-x86_64-wheel-py${{ matrix.python }}-
 
       - name: Build the macOS wheel
         run: |
           ccache --zero-stats
-          ./dev preset release-binding-python --target tau_wheel -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+          ./dev preset release-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Show the ccache statistics
@@ -735,7 +752,7 @@ jobs:
       - name: Upload the macOS wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-darwin-x86_64-wheel
+          name: packages-darwin-x86_64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   macos:
@@ -843,10 +860,15 @@ jobs:
   # macosx_*_arm64. nanobind and delocate come from pip. The cvc5 runtime
   # resolves from the store with AppleClang.
   macos-wheel:
-    name: macOS arm64 · wheel
+    name: macOS arm64 · wheel (Python ${{ matrix.python }})
     needs: [ check_date, check_tests ]
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: macos-15
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     env:
       # macos-15 runners are 3-core arm64
@@ -869,7 +891,7 @@ jobs:
       # The venv carries the interpreter, nanobind and delocate, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
@@ -902,14 +924,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.ccache
-          key: ccache-macos-15-arm64-wheel-${{ github.sha }}
+          key: ccache-macos-15-arm64-wheel-py${{ matrix.python }}-${{ github.sha }}
           restore-keys: |
-            ccache-macos-15-arm64-wheel-
+            ccache-macos-15-arm64-wheel-py${{ matrix.python }}-
 
       - name: Build the macOS wheel
         run: |
           ccache --zero-stats
-          ./dev preset release-binding-python --target tau_wheel -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+          ./dev preset release-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Show the ccache statistics
@@ -948,7 +970,7 @@ jobs:
       - name: Upload the macOS wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-darwin-arm64-wheel
+          name: packages-darwin-arm64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # tau.exe with its DLLs and licenses, as an NSIS installer with the SDK box
@@ -1056,10 +1078,15 @@ jobs:
   # The MSVC wheel needs the developer command prompt for clang-cl and the MSVC
   # dependency store. delvewheel bundles the cvc5 DLLs into the wheel.
   windows-msvc-wheel:
-    name: Windows x86_64 · wheel
+    name: Windows x86_64 · wheel (Python ${{ matrix.python }})
     needs: [ check_date, check_tests ]
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: windows-latest
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     defaults:
       run:
@@ -1076,7 +1103,7 @@ jobs:
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       # The MSVC headers and libraries come from the developer command prompt.
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
@@ -1125,7 +1152,7 @@ jobs:
 
       - name: Build the MSVC wheel
         run: |
-          ./dev preset release-msvc-binding-python --target tau_wheel \
+          ./dev preset release-msvc-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} \
             -DPython_EXECUTABLE="$TAU_PYTHON" -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       - name: Save the dependency store (~/.tau/store)
@@ -1152,7 +1179,7 @@ jobs:
       - name: Upload the MSVC wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-windows-x86_64-msvc-wheel
+          name: packages-windows-x86_64-msvc-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # tau.exe with its DLLs and licenses, as an NSIS installer with the SDK box
@@ -1262,10 +1289,15 @@ jobs:
           if-no-files-found: error
 
   windows-arm64-msvc-wheel:
-    name: Windows arm64 · wheel
+    name: Windows arm64 · wheel (Python ${{ matrix.python }})
     needs: [ check_date, check_tests ]
     if: ${{ needs.check_date.outputs.should_run != 'false' }}
     runs-on: windows-11-arm
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     defaults:
       run:
@@ -1282,7 +1314,7 @@ jobs:
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       # The MSVC headers and libraries come from the developer command
       # prompt. The action passes arch to vcvarsall.bat, which selects the
@@ -1333,7 +1365,7 @@ jobs:
 
       - name: Build the MSVC wheel
         run: |
-          ./dev preset release-msvc-arm64-binding-python --target tau_wheel \
+          ./dev preset release-msvc-arm64-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} \
             -DPython_EXECUTABLE="$TAU_PYTHON" -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       - name: Save the dependency store (~/.tau/store)
@@ -1360,7 +1392,7 @@ jobs:
       - name: Upload the MSVC wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-windows-arm64-msvc-wheel
+          name: packages-windows-arm64-msvc-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # A nightly publishes every package job that passed. A failed job does not
@@ -1415,17 +1447,23 @@ jobs:
           path: packages
 
       - name: Download the Linux arm64 wheel
-        if: needs.linux-arm64-wheel.result == 'success'
+        if: needs.linux-arm64-wheel.result != 'skipped'
+        # A wheel per Python minor; a failed one leaves only the others.
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: packages-linux-arm64-wheel
+          pattern: packages-linux-arm64-wheel-py*
+          merge-multiple: true
           path: packages
 
       - name: Download the Linux x86_64 wheel
-        if: needs.linux-x86_64-wheel.result == 'success'
+        if: needs.linux-x86_64-wheel.result != 'skipped'
+        # A wheel per Python minor; a failed one leaves only the others.
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: packages-linux-x86_64-wheel
+          pattern: packages-linux-x86_64-wheel-py*
+          merge-multiple: true
           path: packages
 
       - name: Download the macOS arm64 packages
@@ -1436,10 +1474,13 @@ jobs:
           path: packages
 
       - name: Download the macOS arm64 wheel
-        if: needs.macos-wheel.result == 'success'
+        if: needs.macos-wheel.result != 'skipped'
+        # A wheel per Python minor; a failed one leaves only the others.
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: packages-darwin-arm64-wheel
+          pattern: packages-darwin-arm64-wheel-py*
+          merge-multiple: true
           path: packages
 
       - name: Download the macOS x86_64 packages
@@ -1450,10 +1491,13 @@ jobs:
           path: packages
 
       - name: Download the macOS x86_64 wheel
-        if: needs.macos-x86_64-wheel.result == 'success'
+        if: needs.macos-x86_64-wheel.result != 'skipped'
+        # A wheel per Python minor; a failed one leaves only the others.
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: packages-darwin-x86_64-wheel
+          pattern: packages-darwin-x86_64-wheel-py*
+          merge-multiple: true
           path: packages
 
       - name: Download the Windows MSVC packages
@@ -1471,17 +1515,23 @@ jobs:
           path: packages
 
       - name: Download the MSVC wheel
-        if: needs.windows-msvc-wheel.result == 'success'
+        if: needs.windows-msvc-wheel.result != 'skipped'
+        # A wheel per Python minor; a failed one leaves only the others.
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: packages-windows-x86_64-msvc-wheel
+          pattern: packages-windows-x86_64-msvc-wheel-py*
+          merge-multiple: true
           path: packages
 
       - name: Download the arm64 MSVC wheel
-        if: needs.windows-arm64-msvc-wheel.result == 'success'
+        if: needs.windows-arm64-msvc-wheel.result != 'skipped'
+        # A wheel per Python minor; a failed one leaves only the others.
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
-          name: packages-windows-arm64-msvc-wheel
+          pattern: packages-windows-arm64-msvc-wheel-py*
+          merge-multiple: true
           path: packages
 
       - name: Require at least one package

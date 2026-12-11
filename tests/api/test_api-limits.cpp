@@ -375,19 +375,23 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( tau_api::get_ltl_propositions() == "atoms" );
 	}
 
-	TEST_CASE("ltl QE cap: environment and setter write one value") {
-		const size_t saved = ltl_qe_max_vars_param;
-		CHECK( ltl_qe_max_vars() == saved );
-		CHECK( load_env_with("TAU_LTL_QE_MAX_VARS", "4") );
-		CHECK( ltl_qe_max_vars() == 4 );
-		CHECK_FALSE( load_env_with("TAU_LTL_QE_MAX_VARS", "abc") );
-		CHECK( ltl_qe_max_vars() == 4 );
-		tau_api::set_ltl_qe_max_vars(3);
-		CHECK( ltl_qe_max_vars() == 3 );
-		// 0 turns the fast path off.
-		tau_api::set_ltl_qe_max_vars(0);
-		CHECK( ltl_qe_max_vars() == 0 );
-		ltl_qe_max_vars_param = saved;
+	// ltl-qe-max-vars is gone: the api has no setter or getter of it,
+	// count_limits() no entry, the option registry no option, and its
+	// variable is not read (a garbage value is no error).
+	template <typename A>
+	static constexpr bool has_ltl_qe_max_vars =
+		requires { A::set_ltl_qe_max_vars(size_t{ 2 }); }
+		|| requires { A::get_ltl_qe_max_vars(); };
+
+	TEST_CASE("ltl-qe-max-vars is on no surface") {
+		CHECK_FALSE( has_ltl_qe_max_vars<tau_api> );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string(l.name) != "ltl_qe_max_vars" );
+		CHECK_FALSE( idni::options().set_text("ltl-qe-max-vars", "3")
+			.has_value() );
+		CHECK_FALSE( idni::options().get_text("ltl-qe-max-vars")
+			.has_value() );
+		CHECK( load_env_with("TAU_LTL_QE_MAX_VARS", "abc") );
 	}
 
 	TEST_CASE("ltl game caps write their parameters verbatim") {

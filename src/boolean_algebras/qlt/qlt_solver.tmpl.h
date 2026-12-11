@@ -313,8 +313,11 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 // named point `{c}` is the uninterpreted constant `<:c>` by then (type
 // inference, constants_as_symbols): a variable of the search like any
 // other, which the model gives a value. An error says the search could not
-// decide: an atom qlt_point_eval does not read, a variable of another type,
-// a constant that is not one rational, or a spent budget.
+// decide: a constant that is not one rational, or a spent budget. A
+// function or predicate symbol without a definition is the error
+// satisfiability gives for it. Type checking keeps variables of other types
+// out of a qlt atom, and qlt_point_eval reads every other atom of a qlt
+// system, so either one reaching the search is an internal error.
 template <NodeType node>
 static result<std::optional<solution<node>>> qlt_point_search(
 	const inequality_system<node>& sys, const solver_options& options)
@@ -328,7 +331,18 @@ static result<std::optional<solution<node>>> qlt_point_search(
 				"decide the system: ") + why,
 			{{label::value, truncate_for_message(TAU_TO_STR(at))}});
 	};
+	auto internal = [&](const char* what, tref at) {
+		return r.with_error(code::internal_error,
+			std::string("the qlt point solver met ") + what,
+			{{label::value, truncate_for_message(TAU_TO_STR(at))}});
+	};
 	const tref all = tau::build_wff_and(trefs(sys.begin(), sys.end()));
+	// A function or predicate symbol still present has no definition that
+	// applies to it: no model can be given.
+	if (tref ref = tau::get(all).find_top(is<node, tau::ref>))
+		return r.with_error(code::not_found, "unresolved function or "
+			"predicate symbol: no definition applies to it",
+			{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 	auto ends = eval::ends_of(all);
 	if (!ends) return undecided("a constant is not one rational", all);
 	trefs vars;
@@ -345,8 +359,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 		size_t last = 0;
 		for (tref v : get_free_vars<node>(a)) {
 			if (!eval::is_point_var(v))
-				return undecided("a variable is not of the qlt "
-					"type", a);
+				return internal("a variable of another type", a);
 			last = std::max(last, index_of(v) + 1);
 		}
 		if (due.size() <= last) due.resize(last + 1);
@@ -379,7 +392,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 	if (!check(0) || !search(0)) {
 		if (ev.exhausted())
 			return undecided("the cell budget is spent", all);
-		if (unread) return undecided("an atom it does not read",
+		if (unread) return internal("an atom it does not read",
 			unread);
 		return r.with_value(std::nullopt);
 	}

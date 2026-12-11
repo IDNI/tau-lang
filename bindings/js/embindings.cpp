@@ -250,8 +250,8 @@ val js_option_names() {
 // assumed into the skeleton it is given, and every bound of the data game
 // played on its game (closed regions, BDD nodes and memo, tabulated values,
 // the Mealy view and the table `tau compile` carries of it) have nothing to
-// act on. The two LTL(ABA) budgets that act before or without ltlsynt
-// (set_ltl_qe_max_vars, set_ltl_max_refinement_rounds) are bound.
+// act on. The LTL(ABA) budget that acts before or without ltlsynt
+// (set_ltl_max_refinement_rounds) is bound.
 struct count_setter {
 	const char* name;
 	void (*set)(size_t);
@@ -296,8 +296,6 @@ constexpr count_setter count_setters[] = {
 		&tau_api::get_max_cover_products },
 	{ "set_max_constant_size", &tau_api::set_max_constant_size,
 		&tau_api::get_max_constant_size },
-	{ "set_ltl_qe_max_vars", &tau_api::set_ltl_qe_max_vars,
-		&tau_api::get_ltl_qe_max_vars },
 	{ "set_ltl_max_refinement_rounds", &tau_api::set_ltl_max_refinement_rounds,
 		&tau_api::get_ltl_max_refinement_rounds },
 	{ "set_bf_dependence_max_nodes", &tau_api::set_bf_dependence_max_nodes,

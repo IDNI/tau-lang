@@ -99,25 +99,15 @@ struct messages {
 		= "Failed to read step input";
 	static constexpr sv algorithm_d_no_verdict
 		= "Algorithm D: the product game could not be built; no verdict";
-	static constexpr sv unknown_realizability_no_verdict
-		= "UNKNOWN: the synthesis backend failed or produced no "
-		  "verdict; realizability could not be decided";
+	static constexpr sv decision_without_verdict_or_error
+		= "internal error: a decision returned neither a verdict nor "
+		  "an error";
 	static constexpr sv no_verdict_configuration
 		= "configuration error: a tool or a setting the decision needs "
 		  "is missing or not trusted (see above), so no verdict is given";
 	static constexpr sv no_verdict_internal
 		= "internal error: a step of the decision failed (see above), so "
 		  "no verdict is given";
-	static constexpr sv unknown_realizability_unsupported_shape
-		= "UNKNOWN: the LTL(ABA) pipeline does not support the shape "
-		  "of this formula (see above); realizability could not be "
-		  "decided";
-	static constexpr sv unknown_realizability_timed_out
-		= "UNKNOWN: the synthesis backend failed, timed out or "
-		  "refused the formula; realizability could not be decided";
-	static constexpr sv unknown_ctl_star_no_reduction
-		= "UNKNOWN: the CTL* formula has no reduction to LTL; "
-		  "realizability could not be decided";
 	static constexpr sv unknown_ctl_star_e_witness
 		= "UNKNOWN: the CTL* reduction is unrealizable, but an E "
 		  "witness is encoded more strictly than E (over a past "
@@ -125,9 +115,6 @@ struct messages {
 		  "several steps past --ltl-ctl-star-tableau-max-states, it "
 		  "shares its directions with the witnesses of the other "
 		  "steps); realizability could not be decided";
-	static constexpr sv unknown_satisfiability_no_verdict
-		= "UNKNOWN: the synthesis backend failed or produced no "
-		  "verdict; satisfiability could not be decided";
 	static constexpr sv non_temporal_normalization_failed
 		= "non-temporal normalization failed";
 	static constexpr sv a_e_both_polarity_unsound
@@ -196,6 +183,19 @@ void append_pending_report(result<T>& r) {
 	if (pending.nodes().empty()) return;
 	if (!r.has_error()) pending.demote_errors_to_warnings();
 	r.append(std::move(pending));
+}
+
+/// @brief Ends @p r, into which a decision that gave no verdict was merged:
+/// the error of that decision says why, and is passed on alone, with no line
+/// of the caller's own after it. A decision that gave neither a verdict nor
+/// an error broke the contract of result: an internal error, never UNKNOWN.
+/// @param r The result the failed decision was merged into.
+/// @return @p r, failed.
+template <typename T>
+result<T> pass_on_no_verdict(result<T>& r) {
+	if (r.has_error()) return std::move(r);
+	return r.with_error(code::internal_error,
+		messages::decision_without_verdict_or_error);
 }
 
 /// @brief Whether @p rep carries a node tagged @p c.
@@ -324,21 +324,14 @@ result<T>&& close_without_verdict(result<T>& r, std::string_view undecided,
 }
 
 /// @brief Keeps out of the print of a route that another route replaced
-/// what would read as the final word on the question the other route
-/// answers: the line close_without_verdict closed the route with, and what
-/// the route found missing or not trusted (names_missing_configuration),
-/// which that answer did not need. The other errors of the route still
-/// print, as warnings (append_rejected_candidate).
+/// what the route found missing or not trusted
+/// (names_missing_configuration), which the answer of the other route did
+/// not need and would read as its final word. The other errors of the
+/// route still print, as warnings (append_rejected_candidate).
 /// @param rep The report of the replaced route.
-inline void hide_replaced_route_closing(const report& rep) {
-	for (const auto& n : rep.nodes()) {
-		const auto msg = rep.str(n.key);
-		if (names_missing_configuration(rep, n)
-			|| msg == messages::no_verdict_configuration
-			|| msg == messages::no_verdict_internal
-			|| msg == messages::unknown_realizability_no_verdict)
-				n.printed = true;
-	}
+inline void hide_replaced_route_configuration(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (names_missing_configuration(rep, n)) n.printed = true;
 }
 
 /// @brief Whether a step stopped because it needs input.
@@ -374,6 +367,25 @@ inline void hide_step_pause(const report& rep) {
 	for (size_t i = 0; i < nodes.size(); ++i)
 		if (nodes[i].tag == code::invalid_state
 			&& rep.str(nodes[i].key) == messages::auto_continue_is_false)
+				nodes[i].printed = true;
+}
+
+/// @brief Keep the UNKNOWN lines of an attempt out of the prints of @p rep,
+/// once another route has decided what the attempt left open.
+///
+/// An undecided answer closes with a line that says UNKNOWN. When a later
+/// route decides the question, the attempt's report joins the answer as a
+/// rejected candidate, its errors demoted to warnings
+/// (append_rejected_candidate), and a print would show its UNKNOWN line
+/// beside the verdict, as a second answer that contradicts it. The line
+/// stays in the report, where a reprint shows it; the attempt's other
+/// lines still print.
+/// @param rep The report of the attempt.
+inline void hide_superseded_unknowns(const report& rep) {
+	const auto& nodes = rep.nodes();
+	for (size_t i = 0; i < nodes.size(); ++i)
+		if ((diag::is_error(nodes[i].tag) || diag::is_warning(nodes[i].tag))
+			&& rep.str(nodes[i].key).starts_with("UNKNOWN"))
 				nodes[i].printed = true;
 }
 

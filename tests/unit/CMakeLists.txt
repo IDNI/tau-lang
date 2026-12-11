@@ -58,6 +58,7 @@ set(TESTS
 	algorithm_d
 	ltl_aba_open_points
 	ltl_aba_limit_polls
+	data_game_closed_regions
 	cli_options
 	cvc5_version
 	platform_macros
@@ -95,6 +96,18 @@ set(TESTS
 foreach(X IN LISTS TESTS)
 	add("test_${X}")
 endforeach()
+
+# The data game over formula regions is played with a table of one node for
+# the game over codes, so that the formulas decide. The test hook that sets
+# it is TAU_LTL_DATA_GAME_MAX_NODES while ltl-data-game-max-nodes is an
+# option and TAU_TEST_DATA_GAME_MAX_NODES once it is not; each build reads
+# its own and passes over the other. The test checks that the codes alone
+# leave its games undecided.
+if(TEST test_data_game_closed_regions)
+	set_property(TEST test_data_game_closed_regions APPEND PROPERTY
+		ENVIRONMENT TAU_LTL_DATA_GAME_MAX_NODES=1
+			TAU_TEST_DATA_GAME_MAX_NODES=1)
+endif()
 
 # codegen_parity's compile+run comparison needs the tau CLI, which unit-only
 # presets don't build; bake its path in when the target exists (TAU_CODEGEN_TAU_EXE

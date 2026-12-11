@@ -212,7 +212,6 @@ add_repl_test(ltl_env-alg_flag_beats_env
 	"get ltl-alg" "ltl-alg: *A" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-alg A ENV TAU_LTL_ALG=D)
 add_env_error_test(ltl_env-alg_garbage_is_an_error TAU_LTL_ALG=C)
-add_env_error_test(ltl_env-qe_garbage_is_an_error TAU_LTL_QE_MAX_VARS=abc)
 # A value above the most clamps: 366 days, and 2^30 MB.
 add_repl_test(ltl_env-time_limit_env_clamps
 	"get time-limit" "time-limit: *31622400" NO_TRACE
@@ -220,12 +219,14 @@ add_repl_test(ltl_env-time_limit_env_clamps
 add_repl_test(ltl_env-memory_limit_env_clamps
 	"get memory-limit" "memory-limit: *1073741824" NO_TRACE
 	ENV TAU_MEMORY_LIMIT=99999999999)
-add_repl_test(ltl_env-qe_env_is_the_fallback
-	"get ltl-qe-max-vars" "ltl-qe-max-vars: *4" NO_FAIL_REGEX NO_TRACE
-	ENV TAU_LTL_QE_MAX_VARS=4)
-add_repl_test(ltl_env-qe_flag_beats_env
-	"get ltl-qe-max-vars" "ltl-qe-max-vars: *3" NO_FAIL_REGEX NO_TRACE
-	FLAGS --ltl-qe-max-vars 3 ENV TAU_LTL_QE_MAX_VARS=4)
+# ltl-qe-max-vars is gone, and so is its variable: nothing reads it.
+add_repl_test(ltl_env-qe_env_is_not_read "sat T" ": T" NO_TRACE
+	ENV TAU_LTL_QE_MAX_VARS=abc
+	FAIL_REGEX "ltl-qe-max-vars|TAU_LTL_QE_MAX_VARS")
+# A number in it is not taken either: no option of `get` reads it.
+add_repl_test(ltl_env-qe_env_number_is_not_read "get" "time-limit: " NO_TRACE
+	ENV TAU_LTL_QE_MAX_VARS=7919
+	FAIL_REGEX "7919|ltl-qe-max-vars|TAU_LTL_QE_MAX_VARS")
 # BA-declared knobs promoted from header constants. The option exists only
 # when its algebra is in the pack, so each is gated on its own BA.
 # Without REQUIRES: where ltlsynt must exist, its absence fails here instead of
@@ -256,10 +257,6 @@ add_repl_test(ltl_env-pwr_semantic_flag
 add_repl_test(ltl_env-qlt_const_output_max_flag
 	"get qlt-const-output-max" "qlt-const-output-max: *3" NO_FAIL_REGEX NO_TRACE
 	FLAGS --qlt-const-output-max 3)
-# The -K short flag belongs to --ba-component-factoring; --ltl-qe-max-vars is -k.
-add_repl_test(ltl_env-qe_short_flag_is_lowercase_k
-	"get ltl-qe-max-vars" "ltl-qe-max-vars: *3" NO_FAIL_REGEX NO_TRACE
-	FLAGS -k 3)
 
 # Every runtime limit of the pipeline carries all three surfaces: a CLI flag,
 # a REPL option and a TAU_* environment variable. The variable shows through

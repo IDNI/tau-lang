@@ -493,9 +493,10 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 	bool output, bool* lost = nullptr)
 {
 	result<bool> r;
+	// Called where a call gave no verdict: its error, already in r, says
+	// why.
 	auto backend_failed = [&]() -> result<bool> {
-		return close_without_verdict(r,
-			messages::unknown_realizability_no_verdict);
+		return pass_on_no_verdict(r);
 	};
 
 	// Trivially realizable: no states produced. parse_hoa refuses a
@@ -849,7 +850,7 @@ struct ltl_decided_formula {
 	{
 		if (ltl_past_over_future_rewrite) {
 			tref exact = rewrite_past_over_future<node>(fm,
-				start_time == 0);
+				start_time == 0 || ltl_past_from_start_time);
 			if (exact != fm) {
 				LOG_DEBUG << "Past operators over future operands "
 					"rewritten away: " << LOG_FM(exact);
@@ -930,12 +931,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	ltl_semantics_scope semantics;
 
 	// This function is called directly by api::realizable as well as by
-	// is_tau_formula_sat, so -- like is_tau_formula_sat does for its own
-	// callers -- it brands every undecided exit UNKNOWN itself rather than
-	// leaving it to whichever caller happens to print the report.
+	// is_tau_formula_sat. Called where a call gave no verdict: its error,
+	// already in r, says why, and goes to every caller as it is.
 	auto backend_failed = [&]() -> result<bool> {
-		return close_without_verdict(r,
-			messages::unknown_realizability_no_verdict);
+		return pass_on_no_verdict(r);
 	};
 
 	// Backstop: a `wff_semantic_neg`, `A` or `E` that reaches
@@ -1082,16 +1081,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		auto sc = r.open("ltl_abstraction");
 		return r.merge_take(solve_ltl_aba<node>(fm, &partial));
 	}();
-	if (!maybe_opt) {
-		// a refused shape names its cause, which the closing line repeats
-		if (report_has_code(r.report(), code::unsupported_operation)) {
-			// the cause is an error of r, so r is a failed result
-			if (ltl_refusal_closed_by_caller) return r;
-			return r.with_error(code::solver_error,
-				messages::unknown_realizability_unsupported_shape);
-		}
-		return backend_failed();
-	}
+	// a refused shape is an error that names its cause
+	if (!maybe_opt) return backend_failed();
 	auto maybe = std::move(*maybe_opt);
 	LOG_DEBUG << "Abstraction solved, winning strategy found: "
 		<< LOG_VAL(maybe.has_value());
@@ -1128,9 +1119,12 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			return std::nullopt;
 		}
 		if (attempt) {
+			// the game answers what the attempt left open: the UNKNOWN
+			// that closed the attempt is no answer beside its verdict
+			report tried = std::move(*attempt).report();
+			hide_superseded_unknowns(tried);
 			append_rejected_candidate(r, "the abstraction gave no verdict the "
-				"data confirms", tau::get(fm).to_str(),
-				std::move(*attempt).report());
+				"data confirms", tau::get(fm).to_str(), std::move(tried));
 		}
 		const bool wins = game.value() == data_game_verdict::realizable;
 		r.merge(std::move(game));
@@ -1604,6 +1598,30 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 
 // ── ltl_to_safety_formula_full ────────────────────────────────────────────────
 
+// The step the always part of @p fm starts at: the deepest lookback of its
+// top-level conjuncts but the sometimes, until, release and weak until
+// ones, each of which is a clause of its own (README "Lookback
+// initialization"). The identities of rewrite_past_over_future that hold
+// at step 0 alone apply where no temporal operator stands above them,
+// that is, in this part.
+template <NodeType node>
+static int_t always_part_start(tref fm) {
+	using tau = tree<node>;
+	const auto& t = tau::get(fm);
+	if (t.child_is(tau::wff_parenthesis))
+		return always_part_start<node>(t[0].first());
+	if (t.child_is(tau::wff_and)) {
+		int_t k = 0;
+		for (size_t i = 0; i < t[0].children_size(); ++i)
+			k = std::max(k, always_part_start<node>(t[0].child(i)));
+		return k;
+	}
+	if (t.child_is(tau::wff_sometimes) || t.child_is(tau::wff_until)
+		|| t.child_is(tau::wff_release)
+		|| t.child_is(tau::wff_weak_until)) return 0;
+	return body_max_lookback<node>(fm);
+}
+
 /** @internal @copydoc ltl_to_safety_formula_full @endinternal */
 template <NodeType node>
 result<std::tuple<tref, std::optional<ltl_aba_solution<node>>,
@@ -1631,10 +1649,37 @@ ltl_to_safety_formula_full(tref fm,
 			"ltl-semantics infinite");
 	ltl_verdict_scope verdict_scope;
 	ltl_undecided_checks_scope undecided_checks;
-	// The testers of a past operator over a future operand are the
-	// system's here, and must predict the inputs: a loss of this game
-	// proves nothing (is_ltl_aba_realizable decides with them hidden), so
-	// it neither sets @p unrealizable nor shows a counter-strategy.
+	// The decision rewrites away the past operators over future operands
+	// that an identity removes (is_ltl_aba_realizable). Compiled, such an
+	// operator is a tester the system owns, which would have to predict
+	// the inputs: `(o1 = 1) W (O (G (i1 = 1)))` is realizable, as
+	// `(o1 = 1) W (G (i1 = 1))`, while its tester loses. The run plays the
+	// formula the decision decides. The identities that hold at every
+	// step, such as `O (G χ)` = `G χ`, apply wherever a clause starts.
+	// Those that hold at step 0 alone apply when the formula is played
+	// from step 0 and its always part starts there: a lookback there
+	// starts that part later, while a past operator in it still sees the
+	// steps before. A revision made later (ltl_played_from_later_step)
+	// gets only the every-step ones, as its decision does.
+	if (ltl_past_over_future_rewrite && tau::get(fm).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		return (t.child_is(tau::wff_since) || t.child_is(tau::wff_trigger))
+			&& past_operands_read_future<node>(t[0]); }))
+	{
+		const bool at_start = !ltl_played_from_later_step
+			&& always_part_start<node>(fm) == 0;
+		tref exact = rewrite_past_over_future<node>(fm, at_start);
+		if (exact != fm) {
+			LOG_DEBUG << "Past operators over future operands rewritten "
+				"away before synthesis: " << LOG_FM(exact);
+			fm = exact;
+		}
+	}
+	// The testers of a past operator over a future operand that no
+	// identity removed are the system's here, and must predict the
+	// inputs: a loss of this game proves nothing (is_ltl_aba_realizable
+	// decides with them hidden), so it neither sets @p unrealizable nor
+	// shows a counter-strategy.
 	const bool predicts = past_testers_predict_inputs<node>(fm);
 	if (predicts) unrealizable = nullptr;
 	ltl_witness_suppressed_scope quiet(predicts);
@@ -1935,9 +1980,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 	if (has_ctl_star_operators<node>(fm)) {
 		auto reduction_r = reduce_ctl_star_deciding<node>(fm);
 		if (!reduction_r.has_value()) {
+			// the error of the reduction says why it has none
 			r.merge(std::move(reduction_r));
-			return r.with_error(code::unsupported_operation,
-				messages::unknown_ctl_star_no_reduction);
+			return pass_on_no_verdict(r);
 		}
 		auto& reduction = *reduction_r;
 		out << "CTL* reduced to LTL: "
@@ -1967,9 +2012,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		auto sat_r = decide ? decide()
 			: is_tau_formula_sat<node>(fm, 0, false);
 		if (!sat_r.has_value()) {
+			// its error says why
 			r.merge(std::move(sat_r));
-			return close_without_verdict(r,
-				messages::unknown_realizability_no_verdict);
+			return pass_on_no_verdict(r);
 		}
 		bool sat = sat_r.value();
 		r.merge(std::move(sat_r));
@@ -1989,9 +2034,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 		auto real = decide ? decide()
 			: is_ltl_aba_realizable<node>(fm, 0, false);
 		if (!real.has_value()) {
+			// its error says why
 			r.merge(std::move(real));
-			return close_without_verdict(r,
-				messages::unknown_realizability_no_verdict);
+			return pass_on_no_verdict(r);
 		}
 		bool realizable = real.value();
 		r.merge(std::move(real));
@@ -2056,9 +2101,9 @@ result<bool> ltl_explain(tref fm, std::ostream& out,
 					    << "\n";
 			return verdict();
 		}
+		// its error says why
 		r.merge(std::move(maybe_r));
-		return close_without_verdict(r,
-			messages::unknown_realizability_timed_out);
+		return pass_on_no_verdict(r);
 	}
 	maybe = std::move(maybe_r.value());
 	r.merge(std::move(maybe_r));
