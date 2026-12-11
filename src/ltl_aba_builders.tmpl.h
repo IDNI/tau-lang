@@ -995,7 +995,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	// the hidden 0/1 streams of this decision, in the carrier its types name
 	bool_carrier_scope<node> carrier(fm);
 	if (ltl_past_over_future_rewrite) {
-		tref exact = rewrite_past_over_future<node>(fm, start_time == 0);
+		tref exact = rewrite_past_over_future<node>(fm,
+			start_time == 0 || ltl_past_from_start_time);
 		if (exact != fm) {
 			LOG_DEBUG << "Past operators over future operands rewritten "
 				"away: " << LOG_FM(exact);
