@@ -39,6 +39,23 @@ void register_definitions() {
 	REQUIRE( tau_api::get_definition("rd_eq(x, y) := x = y").has_value() );
 }
 
+// The values the next step of @p i writes, by stream name, every input of
+// the step given @p input.
+std::map<std::string, std::string> step_with(interpreter<node_t>& i,
+	const std::string& input = "")
+{
+	std::map<stream_at, std::string> assigned;
+	auto inputs = tau_api::get_inputs_for_step(i);
+	REQUIRE( inputs.has_value() );
+	for (const auto& at : inputs.value()) assigned[at] = input;
+	auto outputs = tau_api::step(i, assigned, false);
+	INFO( printed(outputs.report()) );
+	REQUIRE( outputs.has_value() );
+	std::map<std::string, std::string> written;
+	for (const auto& [at, value] : outputs.value()) written[at.name] = value;
+	return written;
+}
+
 } // namespace
 
 // get_definition registers a definition, and the decision procedures apply
@@ -280,6 +297,88 @@ TEST_SUITE("Tau API - registered definitions") {
 		INFO( printed(one.report()) );
 		REQUIRE( one.has_value() );
 		CHECK( matches_bf_mod_and_or(one.value(), "1") );
+		tau_api::reset_definitions();
+	}
+
+	// After `rd_z(x) := x = 0.` the REPL's `run always o1[t] = 0 &&
+	// rd_z(0).` writes o1[0] := F. After `rd_eq(x, y) := x = y.` its
+	// `run always rd_eq(o1[t], i1[t]).` writes T, then F, for the inputs T,
+	// then F.
+	TEST_CASE("get_interpreter applies a registered definition") {
+		register_definitions();
+		auto z = tau_api::get_interpreter("always o1[t] = 0 && rd_z(0).");
+		INFO( printed(z.report()) );
+		REQUIRE( z.has_value() );
+		CHECK( step_with(z.value())["o1"] == "F" );
+		auto copy = tau_api::get_interpreter("always rd_eq(o1[t], i1[t]).");
+		INFO( printed(copy.report()) );
+		REQUIRE( copy.has_value() );
+		CHECK( step_with(copy.value(), "T.")["o1"] == "T" );
+		CHECK( step_with(copy.value(), "F.")["o1"] == "F" );
+		tau_api::reset_definitions();
+	}
+
+	// The REPL's run adds its definitions to a tau_spec, with the main
+	// formula, as a tau_spec built with add() here.
+	TEST_CASE("each get_interpreter overload applies a registered definition") {
+		register_definitions();
+		const char* text = "always rd_eq(o1[t], i1[t]).";
+		tau_spec<node_t> parsed;
+		REQUIRE( parsed.parse(text) );
+		auto as_written = tau_api::get_spec_as_written(text);
+		REQUIRE( as_written.has_value() );
+		tau_spec<node_t> added;
+		REQUIRE( added.add(as_written.value()) );
+		auto tree = tau_api::get_spec(text);
+		REQUIRE( tree.has_value() );
+		std::vector<std::pair<const char*, result<interpreter<node_t>>>> built;
+		built.emplace_back("parsed tau_spec", tau_api::get_interpreter(parsed));
+		built.emplace_back("added tau_spec", tau_api::get_interpreter(added));
+		built.emplace_back("tref", tau_api::get_interpreter(tree.value()));
+		for (auto& [name, i] : built) {
+			CAPTURE( name );
+			INFO( printed(i.report()) );
+			REQUIRE( i.has_value() );
+			CHECK( step_with(i.value(), "T.")["o1"] == "T" );
+			CHECK( step_with(i.value(), "F.")["o1"] == "F" );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// An interpreter runs the definitions registered when it is built. The
+	// REPL's `rd_z(x) := x = 0.`, `run 1 steps always rd_z(o1[t]).`,
+	// `rd_z(x) := x = 1.` and `run 1 steps` write F at both steps.
+	TEST_CASE("an interpreter keeps the definitions it was built with") {
+		register_definitions();
+		auto i = tau_api::get_interpreter("always rd_z(o1[t]).");
+		INFO( printed(i.report()) );
+		REQUIRE( i.has_value() );
+		REQUIRE( tau_api::get_definition("rd_z(x) := x = 1").has_value() );
+		CHECK( step_with(i.value())["o1"] == "F" );
+		CHECK( step_with(i.value())["o1"] == "F" );
+		tau_api::reset_definitions();
+	}
+
+	// A revision reads the definitions the interpreter was built with too:
+	// rd_z(o1[t]) is o1[t] = 0 there, which replaces o1[t] = 1, as the
+	// REPL's run of `u[t] = i1[t] && o1[t] = 1` writes F from the step
+	// after the input o1[t] = 0.
+	TEST_CASE("a revision applies the definitions the interpreter was built with") {
+		register_definitions();
+		auto i = tau_api::get_interpreter("always o1[t] = 1.");
+		INFO( printed(i.report()) );
+		REQUIRE( i.has_value() );
+		REQUIRE( tau_api::get_definition("rd_z(x) := x = 1").has_value() );
+		const char* revision = "always rd_z(o1[t]:tau)";
+		auto extends = tau_api::can_extend(i.value(), revision);
+		INFO( printed(extends.report()) );
+		REQUIRE( extends.has_value() );
+		CHECK( extends.value() );
+		auto updated = tau_api::update(i.value(), revision);
+		INFO( printed(updated.report()) );
+		REQUIRE( updated.has_value() );
+		CHECK( updated.value() );
+		CHECK( step_with(i.value())["o1"] == "F" );
 		tau_api::reset_definitions();
 	}
 
