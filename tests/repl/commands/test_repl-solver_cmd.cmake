@@ -681,9 +681,10 @@ add_repl_test(solver_cmd-undefined_symbol-lgrs
 	"unresolved function or predicate symbol: no definition applies to it"
 	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
 # Controls: with a definition the symbol is read through it. y = 1 forces
-# x = y' = 0; y = 3 forces x = 3 + 1 = 4.
+# x = y' = 0; y = 3 forces x = 3 + 1 = 4. Each command of a line is typed
+# on its own, so a definition names the type its body does not.
 add_repl_test(solver_cmd-defined_symbol-sbf
-	"f(y) := y'. solve x:sbf = f(y:sbf) && y = 1."
+	"f(y:sbf) := y'. solve x:sbf = f(y:sbf) && y = 1."
 	"x := \\{ 0 \\}:sbf")
 add_repl_test(solver_cmd-defined_symbol-bv
 	"f(y) := y + {1}:bv[8]. solve x:bv[8] = f(y:bv[8]) && y = {3}:bv[8]."
