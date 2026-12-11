@@ -403,8 +403,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
@@ -498,8 +497,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       - name: Create the wheel venv
         run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
@@ -596,8 +594,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       # The store is content-addressed; a miss is built with the preset's
       # AppleClang and reused by the next run.
@@ -698,8 +695,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       # The venv carries the interpreter, nanobind and delocate, and the
       # script appends TAU_PYTHON for the build and the wheel check.
