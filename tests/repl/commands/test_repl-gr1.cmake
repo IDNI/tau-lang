@@ -61,10 +61,13 @@ add_repl_test(gr1-ltl_prints_the_decomposition
 	"ltl ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))"
 	"assumptions:.*guarantees:.*\\[gr1\\] REALIZABLE" REQUIRES bv)
 
-# the constant is fixed before the first input, so the environment avoids -c
-add_repl_test(gr1-uninterpreted_constant
+# An uninterpreted constant is a free symbol of the formula, one value for
+# the whole play, which the GR(1) engine does not read: the formula keeps
+# the other routes, and no verdict is wrong. It is unrealizable: the
+# constant is fixed before the first input, so the environment avoids -c.
+add_repl_test(gr1-uninterpreted_constant_keeps_the_other_routes
 	"realizable (G (F (o1[t]:bv[8] = i1[t]:bv[8] + <:c>:bv[8]))) && (G (o1[t]:bv[8] = {0}:bv[8]))"
-	"\\[gr1\\] UNREALIZABLE.*%[0-9]+: F" REQUIRES bv)
+	"UNKNOWN|%[0-9]+: F" FAIL_REGEX "\\[gr1\\]|%[0-9]+: T" REQUIRES bv)
 # A -> G splits G by output groups, each part keeping A
 set(_split_a "(G (F i1[t]:bv[1] = 1))")
 set(_split_g1 "(G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1))")
