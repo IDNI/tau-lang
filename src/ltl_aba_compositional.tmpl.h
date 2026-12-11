@@ -50,8 +50,7 @@ trefs ltl_output_groups(tref fm) {
 	auto io_vars = [](tref n) {
 		return tau::get(n).select_top(is_child<node, tau::io_var>);
 	};
-	// The clauses, as ltl_skeleton_with_testers splits them, each started
-	// at its deepest lookback.
+	// The clauses, as ltl_skeleton_with_testers splits them.
 	trefs clauses;
 	std::function<void(tref)> split = [&](tref n) {
 		if (const auto& t = tau::get(n); t.child_is(tau::wff_and)) {
@@ -60,30 +59,46 @@ trefs ltl_output_groups(tref fm) {
 		} else clauses.push_back(n);
 	};
 	split(fm);
+	auto is_always = [&](tref clause) {
+		return tau::get(peel(clause)).child_is(tau::wff_always);
+	};
+	auto reads_step = [](tref n) {
+		return tau::get(n).find_top(is<node, tau::constraint>) != nullptr;
+	};
+	// The always clauses form one always part, which the whole formula
+	// starts where the skeleton starts their conjunction: at the latest
+	// start of any of them, and so does a conjunct with no temporal
+	// operator (README "Lookback initialization"). The parts take that
+	// start, whatever rule gives it (skeleton_clause_start).
+	int_t start = 0;
+	for (tref clause : clauses) if (is_always(clause))
+		start = std::max(start, skeleton_clause_start<node>(clause));
 	// A piece is a clause, or a conjunct of the body of an always clause,
-	// which then keeps the start of its clause.
-	struct piece { tref fm; int_t start; bool in_always; };
+	// which then starts with the always part.
+	struct piece { tref fm; bool in_always; };
 	std::vector<piece> pieces;
 	for (tref clause : clauses) {
-		const auto ks = collect_step_guards<node>(clause);
-		const int_t k = std::max(ks.empty() ? 0 : *ks.rbegin(),
-			body_max_lookback<node>(clause));
-		// a clause outside any temporal operator reads fixed steps only
-		if (!tau::get(clause).find_top(is_temporal_quantifier<node>))
+		// A clause outside any temporal operator reads fixed steps only,
+		// which hold at every step or at none. One that also reads the
+		// step in a time constraint would be asked from step 0 as a part
+		// of its own, with no stream to start it with the always part:
+		// the conjunction is decided whole.
+		if (!tau::get(clause).find_top(is_temporal_quantifier<node>)) {
 			for (tref v : io_vars(clause))
 				if (!is_io_initial<node>(v)) return {};
-		const auto& t = tau::get(peel(clause));
-		if (!t.child_is(tau::wff_always)) {
-			pieces.push_back({ clause, k, false });
+			if (start > 0 && reads_step(clause)) return {};
+		}
+		if (!is_always(clause)) {
+			pieces.push_back({ clause, false });
 			continue;
 		}
 		std::function<void(tref)> body = [&](tref n) {
 			if (const auto& b = tau::get(peel(n)); b.child_is(tau::wff_and)) {
 				body(b[0].first());
 				body(b[0].second());
-			} else pieces.push_back({ n, k, true });
+			} else pieces.push_back({ n, true });
 		};
-		body(t[0].first());
+		body(tau::get(peel(clause))[0].first());
 	}
 	// The pieces joined by a shared output or a shared constant; inputs and
 	// the warm-up marker of pin_written_warm_ups join none.
@@ -131,16 +146,18 @@ trefs ltl_output_groups(tref fm) {
 		for (size_t i : members) {
 			const piece& p = pieces[i];
 			if (!p.in_always) { part.push_back(p.fm); continue; }
-			// A piece starts where its clause did: the anchor of that
+			// A piece starts with the always part: the anchor of its
 			// lookback on one of its streams starts it there. A piece
 			// with no stream at a relative step has none to anchor.
 			// Reading fixed steps only, it holds at every step or at
 			// none. Reading the step in a time constraint, it would be
-			// asked from step 0, where `[t >= 1]` fails though its
-			// clause starts later: the conjunction stays whole.
+			// asked from step 0, where `[t >= 1]` fails though the
+			// always part starts later: the conjunction is decided whole.
+			// The Tau fixpoints fold the anchor, so a part they decide
+			// has its warm-up pinned first (decide_ltl_aba_realizable).
 			tref b = p.fm;
-			if (body_max_lookback<node>(b) < p.start) {
-				if (tref a = lookback_anchor<node>(b, p.start))
+			if (body_max_lookback<node>(b) < start) {
+				if (tref a = lookback_anchor<node>(b, start))
 					b = tau::build_wff_and(b, a);
 				else if (tau::get(b).find_top(is<node, tau::constraint>))
 					return {};

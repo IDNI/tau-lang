@@ -364,7 +364,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * @p values was non-empty; an `unsat` error when a spec part or the step
 	 * provider finds no solution. Advances the time point on success and
 	 * may run the tree-node gc (see gc_min_size). A failed step leaves the
-	 * memory as it was, so a step at the same time point may follow.
+	 * memory as it was, so a step at the same time point may follow. The
+	 * report of a completed step keeps the paths and probes it rejected,
+	 * but no print shows their messages: they go to the debug log
+	 * (hide_rejected_candidates).
 	 *
 	 * Lifetime of the returned map (IN-M1): its nodes are owned by the
 	 * tree store and kept alive by the interpreter until the SECOND

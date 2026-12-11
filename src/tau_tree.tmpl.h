@@ -450,8 +450,17 @@ tref scope_bare_clauses(tref fm);
  * back and its time constraints k steps later, where k is its furthest
  * forward reference; the `always` clauses, which share one start, move
  * together. A clause starts at its deepest lookback, so it keeps its
- * meaning. Run after scope_bare_clauses. An error for a forward reference in
- * a clause with since or trigger, and for one in the offsets of a reference.
+ * meaning. A since or trigger in a delayed clause keeps to the steps it read
+ * before: the steps the delay adds before them stand for steps before step
+ * 0, where a since finds no witness and a trigger asks nothing. Run after
+ * scope_bare_clauses. An error for a forward reference in the offsets of a
+ * reference, for one in a clause with E over inputs, and for one in a clause
+ * with since or trigger over finite traces (ltl_finite_reading), under E or
+ * A, or in the body of a definition. For a command line
+ * (defer_past_forward_shift) a formula with such a clause, a formula that
+ * calls a definition, and the body of a definition are returned as written,
+ * for the command that takes the formula to shift once its calls are
+ * expanded.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);

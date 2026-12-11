@@ -639,20 +639,21 @@ tref rewrite_past_over_future(tref fm, bool at_start);
  * @brief The parts of a conjunction that share no output, for
  * ltl-compositional.
  *
- * A clause is a top-level conjunct, which the skeleton starts at its
- * deepest lookback. An always clause is split conjunct by conjunct, each
- * conjunct under an always of its own with the literal `x[t-k] = x[t-k]`
- * on one of its streams at the clause's deepest lookback k, so it starts
- * where the clause did. Every piece joins the part of its outputs; inputs
- * join no parts. The Tau fixpoints fold that literal, so a part they
- * decide has its warm-up pinned first (decide_ltl_aba_realizable).
+ * A clause is a top-level conjunct. The always clauses form one always
+ * part, which starts at the deepest lookback k of any of them (README
+ * "Lookback initialization"). An always clause is split conjunct by
+ * conjunct, each conjunct under an always of its own with the literal
+ * `x[t-k] = x[t-k]` on one of its streams, so it starts with the always
+ * part. Every piece joins the part of its outputs; inputs join no parts.
+ * The Tau fixpoints fold that literal, so a part they decide has its
+ * warm-up pinned first (decide_ltl_aba_realizable).
  * @tparam node Tree node type.
  * @param fm Formula to split.
  * @return The parts, or none when @p fm has fewer than two, calls a
  * definition, has CTL* operators, reads a relative step outside a
- * temporal operator, or has an always conjunct that starts later than its
- * own lookback and reads the step in a time constraint with no stream at a
- * relative step to carry the literal.
+ * temporal operator, or has a piece that reads the step in a time
+ * constraint, has no stream at a relative step to start it with the always
+ * part, and would start earlier without one.
  */
 template <NodeType node>
 trefs ltl_output_groups(tref fm);
