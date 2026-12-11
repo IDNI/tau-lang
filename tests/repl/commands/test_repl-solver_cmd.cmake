@@ -124,6 +124,10 @@ add_repl_test(solver_cmd-qlt-solve_system-relational
 	"solve x:qlt = y:qlt && x != y." "no solution" NO_FAIL_REGEX)
 add_repl_test(solver_cmd-qlt-solve-two_points
 	"solve x:qlt = {0}:qlt && x = {1}:qlt." "no solution" NO_FAIL_REGEX)
+# A named point is the constant of its name, and the solution gives it a
+# value (it answered "UNKNOWN: solve does not solve for named points yet").
+add_repl_test(solver_cmd-qlt-solve-named_point
+	"solve x:qlt = {c}:qlt && x > {0}:qlt." "solution: \\{[\r\n]+[ \t]*(x := \\{ 1 \\}:qlt[\r\n]+[ \t]*<:c>:qlt := \\{ 1 \\}:qlt|<:c>:qlt := \\{ 1 \\}:qlt[\r\n]+[ \t]*x := \\{ 1 \\}:qlt)[\r\n]+\\}" NO_TRACE FAIL_REGEX "UNKNOWN|no solution|Assertion|Segmentation")
 # A function symbol without a definition: no model can be given, and solve
 # says so as sat does for the same formula.
 add_repl_test(solver_cmd-qlt-solve-undefined_function
@@ -138,10 +142,6 @@ add_repl_test(solver_cmd-qlt-sat-undefined_function
 	"sat x:qlt < f(y:qlt)."
 	"unresolved function or predicate symbol: no definition applies to it"
 	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]")
-# A system the point solver cannot decide is UNKNOWN, not unsatisfiable, and
-# says why: it does not solve for named points yet.
-add_repl_test(solver_cmd-qlt-solve-undecided_named
-	"solve x:qlt = {c}:qlt && x > {0}:qlt." "UNKNOWN: solve does not solve for named points yet[.] A named point is a rational whose value is not known" NO_TRACE FAIL_REGEX "solution: |:=|Assertion|Segmentation")
 # Rationals have no size limit: the point past the greatest long long is a
 # value like any other. Each witness is the solver's pick (the first integer
 # past a lower bound, else the simplest rational of a gap), a function of the
@@ -459,6 +459,50 @@ add_repl_test(solver_cmd-max_of_a_union_without_maximum
 add_repl_test(solver_cmd-min_of_a_union_without_minimum
 	"solve --min (x:sbf = 1 || x != 0)" "no minimum solution was found"
 	NO_FAIL_REGEX)
+
+# Below { a b } the first clause has solutions ({ a b c }, and so on down), so
+# there is no minimum; above { a b' } there is no maximum. Past the option
+# `max-constant-size` the solver gives up on a value, so whether a solution
+# lies beyond the candidate is not decided: the answer is the budget message,
+# never the candidate as the extreme, and never "no solution".
+add_repl_test(solver_cmd-min_past_constant_size_budget_1
+	"set max-constant-size 1. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-min_past_constant_size_budget_3
+	"set max-constant-size 3. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-max_past_constant_size_budget_1
+	"set max-constant-size 1. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-max_past_constant_size_budget_3
+	"set max-constant-size 3. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-min_without_constant_size_budget
+	"set max-constant-size 0. solve --min (x:sbf != 0 && x != {a}:sbf || x:sbf = {a b}:sbf)"
+	"no minimum solution was found"
+	FAIL_REGEX "solution: \\{|constant size budget")
+add_repl_test(solver_cmd-max_without_constant_size_budget
+	"set max-constant-size 0. solve --max (x:sbf != 1 && x != {a}:sbf || x = {a b'}:sbf)"
+	"no maximum solution was found"
+	FAIL_REGEX "solution: \\{|constant size budget")
+# The same in general mode: the system has solutions, so past the budget the
+# answer is the message and not "no solution", also with the benchmarks off,
+# which print the report only on an error.
+add_repl_test(solver_cmd-general_past_constant_size_budget
+	"set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-general_past_constant_size_budget_benchmarks_off
+	"set benchmarks off. set max-constant-size 1. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"passed the constant size budget"
+	FAIL_REGEX "solution: \\{|[\r\n]no solution[\r\n]")
+add_repl_test(solver_cmd-general_without_constant_size_budget
+	"set max-constant-size 0. solve x:sbf != 0 && x:sbf != 1 && x != {a}:sbf"
+	"solution: \\{" FAIL_REGEX "constant size budget|Error")
 add_repl_test(solver_cmd-max_moves_past_a_path_extreme
 	"solve --max ((x:sbf = 0 && y:sbf = {a}:sbf) || (x & y = 0 && x | y = 1))"
 	"solution: \\{" FAIL_REGEX "x := \\{ 0 \\}:sbf[^\r\n]*y := \\{ a \\}|y := \\{ a \\}:sbf[^\r\n]*x := \\{ 0 \\}|Error")
@@ -601,6 +645,19 @@ add_repl_test(solver_cmd-tau_value_inside_a_clause_ending_at_step_0_is_not_unsat
 	"set ltl-semantics finite. solve x:tau != 0 && x & {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau' = 0 && x != {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau"
 	"The value the solver built for a variable failed its own check"
 	FAIL_REGEX "UNKNOWN|no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
+# solve --min and --max check a candidate by solving the formula narrowed to
+# the solutions beyond it. Below, that check is the first system above, whose
+# value fails its own check, so it proves nothing: C is no minimum and 0 no
+# maximum, since S lies between them. The answer is the internal error of
+# that value. Before, --min gave C and --max gave 0 as the extreme.
+add_repl_test(solver_cmd-tau_min_check_beyond_with_a_failed_value_claims_no_extreme
+	"set ltl-semantics finite. solve --min (x:tau = {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau || (x != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau))"
+	"The value the solver built for a variable failed its own check"
+	FAIL_REGEX "UNKNOWN|x := |no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
+add_repl_test(solver_cmd-tau_max_check_beyond_with_a_failed_value_claims_no_extreme
+	"set ltl-semantics finite. solve --max (x:tau = 0 || (x != 0 && x < {G(o1[t-1]:sbf != o1[t]:sbf && [t = 0])}:tau))"
+	"The value the solver built for a variable failed its own check"
+	FAIL_REGEX "UNKNOWN|x := |no solution[\r\n]|Assert|Abort|Segmentation" REQUIRES ltlsynt)
 # Control (passes before and after the fix): S, its stream renamed os1, is
 # nonzero, below C and not C, so both commands above have a solution.
 add_repl_test(solver_cmd-tau_value_split_of_a_clause_ending_at_step_0_control

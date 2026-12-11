@@ -97,6 +97,16 @@ if(NOT CMAKE_HOST_WIN32 AND TAU_PYTHON3_PROGRAM)
 		"n {it rains and it pours}:nlang"
 		"${_no_answer}the request failed: Timeout was reached"
 		FAIL_REGEX "${_decided}" TIMEOUT 120)
+	# nlang-http-timeout is a time limit the user sets. The program of the
+	# verdict asks the oracle at step 0, so the self-check meets that limit
+	# there, and the answer is the limit's own error, as for any time limit
+	# met during the check, not Tau contradicting itself.
+	add_nlang_stub_test(self_check_meets_the_timeout slow
+		"--nlang-http-timeout 1"
+		"sat !(T S (o1[t]:nlang != {it rains}:nlang))"
+		"${_no_answer}the request failed: Timeout was reached"
+		FAIL_REGEX "contradicts itself|%1: [TF]" TIMEOUT 120
+		REQUIRES ltlsynt)
 endif()
 
 # bv constants written with a 0x, 0X, 0b or 0B prefix read as #x and #b

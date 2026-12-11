@@ -268,7 +268,8 @@ static int get_env_int(const char* name, int def) {
 }
 
 // The run of a realizable formula on random inputs, read clause by clause;
-// the text of a violated clause, or empty.
+// the text of a violated clause or of a run that stopped before its last
+// step, or empty.
 static string run_violation(const string& formula_str) {
 	auto fm = api<node_t>::get_formula(formula_str);
 	if (!fm.has_value()) return {};
@@ -283,7 +284,7 @@ static string run_violation(const string& formula_str) {
 // streams) is skipped; an UNKNOWN is counted and reported, not compared.
 // The verdict is taken without the self-check of `realizable`, and the run
 // of each realizable formula is checked here instead, so a violation fails
-// rather than turning into an UNKNOWN.
+// here rather than turning into the check's internal error.
 static void cross_bv1(uint32_t default_seed, const formula* atoms,
 	int n_atoms, const char* out, bool two, const char* name)
 {

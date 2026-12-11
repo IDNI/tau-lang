@@ -1,0 +1,163 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+// Every answer T to realizability is checked on a run of the program `run`
+// makes of the specification (--ltl-self-check-steps), whichever procedure
+// gave it. Before, only the LTL route of `realizable` ran the check: the
+// whole-query solver, the safety fixpoints, CTL*, `sat`, the folding of a
+// semantic negation and the sat fallback of an input-free formula answered
+// T with no run.
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+#ifdef TAU_PACK_HAS_BA_NLANG
+#include "boolean_algebras/nlang/nlang_llm.h"
+#endif
+
+#include <algorithm>
+#include <sstream>
+#include <string>
+
+using namespace idni::tau_lang;
+
+namespace {
+
+// rep as printed.
+std::string report_of(const report& rep) {
+	std::ostringstream os;
+	rep.print(os);
+	return os.str();
+}
+
+// Whether rep holds the timing scope of a self-check.
+bool self_checked(const report& rep) {
+	return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+		return n.tag == code::info_micros && rep.str(n.key) == "self-check";
+	});
+}
+
+} // namespace
+
+// The streams are named for this file: a stream's type holds for the whole
+// process.
+TEST_SUITE("self-check of every route") {
+
+	TEST_CASE("every route that answers T runs the self-check"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		struct route { const char* name; const char* formula; bool sat; };
+		for (const auto& [name, formula, by_sat] : {
+			// non-temporal and input-free: the whole-query solver
+			route{ "fast path", "o141[0]:bv[8] = {1}:bv[8]", false },
+			// no game operator: the safety fixpoints
+			route{ "safety", "G(o142[t]:bv[1] = i142[t]:bv[1])", false },
+			route{ "CTL*", "A (always o143[t]:bv[1] = 1)", false },
+			route{ "sat", "G(F(o144[t]:bv[2] < {2}:bv[2])) && "
+				"G(F(o144[t]:bv[2] > {0}:bv[2]))", true },
+			route{ "sat of a safety specification",
+				"G(o145[t]:bv[1] = i145[t]:bv[1])", true } })
+		{
+			CAPTURE(name);
+			auto fm = api<node_t>::get_formula(formula);
+			REQUIRE(fm.has_value());
+			auto r = by_sat ? api<node_t>::sat(fm.value())
+				: api<node_t>::realizable(fm.value());
+			INFO(report_of(r.report()));
+			REQUIRE(r.has_value());
+			CHECK(r.value());
+			CHECK(self_checked(r.report()));
+		}
+	}
+
+	// `-ψ` folds to F when ψ is realizable: that T of ψ is checked too.
+	TEST_CASE("the folding of -ψ checks the T of ψ"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto fm = api<node_t>::get_formula("-(G (o146[t]:bv[1] = 1))");
+		REQUIRE(fm.has_value());
+		auto r = api<node_t>::realizable(fm.value());
+		INFO(report_of(r.report()));
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value());
+		CHECK(self_checked(r.report()));
+	}
+
+	// An input-free formula the LTL pipeline gives no verdict for is decided
+	// by its satisfiability, and that T is checked on the program `run`
+	// makes. `run` has none for a data quantifier under F, so the answer is
+	// the internal error of the check, as `run` refuses it. Before: T.
+	TEST_CASE("the sat fallback agrees with run") {
+		const std::string text =
+			"F(all x:bv[8] (o147[t]:bv[8] * x = {0}:bv[8]))";
+		auto fm = api<node_t>::get_formula(text);
+		REQUIRE(fm.has_value());
+		auto r = api<node_t>::realizable(fm.value());
+		INFO(report_of(r.report()));
+		auto program = api<node_t>::get_interpreter(text + ".");
+		INFO(report_of(program.report()));
+		CHECK(r.has_value() == program.has_value());
+		if (!r.has_value()) CHECK(report_of(r.report()).find(
+			"Tau contradicts itself: it found this specification "
+			"realizable, but the program of that verdict could not be "
+			"built") != std::string::npos);
+		else CHECK(r.value());
+	}
+
+	// Controls, the same before and after: an F runs no check, nor does a
+	// formula that reads no stream, which no program runs, nor a check of 0
+	// steps.
+	TEST_CASE("no check where nothing is run") {
+		auto unrealizable = api<node_t>::get_formula(
+			"G(o148[t]:bv[1] = i148[t]:bv[1]) && "
+			"G(o148[t]:bv[1] != i148[t]:bv[1])");
+		REQUIRE(unrealizable.has_value());
+		auto f = api<node_t>::realizable(unrealizable.value());
+		REQUIRE(f.has_value());
+		CHECK_FALSE(f.value());
+		CHECK_FALSE(self_checked(f.report()));
+		auto closed = api<node_t>::get_formula("{1}:bv[8] != {0}:bv[8]");
+		REQUIRE(closed.has_value());
+		auto t = api<node_t>::sat(closed.value());
+		REQUIRE(t.has_value());
+		CHECK(t.value());
+		CHECK_FALSE(self_checked(t.report()));
+		const size_t saved = api<node_t>::get_ltl_self_check_steps();
+		api<node_t>::set_ltl_self_check_steps(0);
+		auto fast = api<node_t>::get_formula("o149[0]:bv[8] = {1}:bv[8]");
+		REQUIRE(fast.has_value());
+		auto off = api<node_t>::realizable(fast.value());
+		api<node_t>::set_ltl_self_check_steps(saved);
+		REQUIRE(off.has_value());
+		CHECK(off.value());
+		CHECK_FALSE(self_checked(off.report()));
+	}
+
+#ifdef TAU_PACK_HAS_BA_NLANG
+	// The program of an nlang output asks the oracle at step 0. With no
+	// API key it gets no answer, for want of a setting the user makes:
+	// no contradiction, so the verdict stands, with a warning that it is
+	// not checked and why. Before: the internal error, "could not run
+	// step 0". An endpoint of this machine takes no provider's key from
+	// the environment, and the suite's environment sets none.
+	TEST_CASE("a program that needs the nlang key leaves its verdict "
+		"unchecked" * doctest::skip(!ltlsynt_available()))
+	{
+		const llm_options saved = nlang_llm_options();
+		nlang_llm_options() = {};
+		nlang_llm_options().endpoint = "http://127.0.0.1:9";
+		auto fm = api<node_t>::get_formula(
+			"!(T S (o150[t]:nlang != {it rains}:nlang))");
+		REQUIRE(fm.has_value());
+		auto r = api<node_t>::sat(fm.value());
+		nlang_llm_options() = saved;
+		const std::string printed = report_of(r.report());
+		INFO(printed);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(self_checked(r.report()));
+		CHECK(printed.find("the self-check did not run, so the verdict is "
+			"not checked: the program of this verdict needs nlang-api-key, "
+			"which is missing or not set up here") != std::string::npos);
+		CHECK(printed.find("contradicts itself") == std::string::npos);
+	}
+#endif
+}

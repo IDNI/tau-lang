@@ -408,7 +408,8 @@ result<bit_game> bit_game_of(tref fm) {
 template <NodeType node>
 result<bool> same_verdict(tref fm, bool realizable) {
 	result<bool> r;
-	TAU_TRY(bool tau_real, api<node>::realizable(fm));
+	// fm is Tau's: the bit specification of an input api::bit_spec checked
+	TAU_TRY(bool tau_real, api<node>::decide_realizable(fm));
 	if (tau_real != realizable)
 		return r.with_error(code::internal_error,
 			"the AIGER export and `realizable` disagree on this "

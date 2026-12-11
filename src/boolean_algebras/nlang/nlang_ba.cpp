@@ -25,14 +25,27 @@ static result<std::string> answer_text(std::string text) {
 
 // The UNKNOWN error of an oracle question that got no answer, saying why.
 template <typename T>
-static result<T> no_answer(const std::string& why) {
+static result<T> no_answer(const std::string& why,
+	std::initializer_list<idni::diagnostics::attr_in> extra = {})
+{
 	result<T> r;
 	return r.with_error(code::solver_error,
-		"UNKNOWN: the nlang oracle gave no answer (" + why + ")");
+		"UNKNOWN: the nlang oracle gave no answer (" + why + ")", extra);
 }
 
 static const char* const no_key_reason = "no API key: set nlang-api-key, "
 	"TAU_NLANG_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY";
+
+// The error of a question asked with no API key: no answer, as no_answer
+// says, for want of a setting. It is a configuration error that names the
+// option (missing_configuration), which a failed request is not.
+static result<std::string> no_key_answer() {
+	result<std::string> r;
+	return r.with_error(code::not_found,
+		std::string("UNKNOWN: the nlang oracle gave no answer (")
+			+ no_key_reason + ")",
+		{{label::name, "nlang-api-key"}});
+}
 
 // --- cURL helpers ---
 
@@ -193,7 +206,7 @@ size_t llm_request_count() { return llm_requests.load(); }
 
 result<std::string> llm_query(const std::string& prompt) {
 	const llm_config cfg = llm_config_from_env();
-	if (!cfg.has_key()) return no_answer<std::string>(no_key_reason);
+	if (!cfg.has_key()) return no_key_answer();
 	++llm_requests;
 
 	CURL* curl = curl_easy_init();
@@ -228,10 +241,18 @@ result<std::string> llm_query(const std::string& prompt) {
 	curl_slist_free_all(headers);
 	curl_easy_cleanup(curl);
 
-	if (res != CURLE_OK)
-		return no_answer<std::string>(std::string("the request failed: ")
+	if (res != CURLE_OK) {
+		const std::string why = std::string("the request failed: ")
 			+ curl_easy_strerror(res) + "; the time limit is "
-			"nlang-http-timeout");
+			"nlang-http-timeout";
+		// a request stopped by nlang-http-timeout met a time limit the
+		// user set, which the error carries as a bounded call's does
+		// (curl's own connect timeout is none)
+		if (res == CURLE_OPERATION_TIMEDOUT && nlang_http_timeout_sec > 0)
+			return no_answer<std::string>(why,
+				{{label::timeout, nlang_http_timeout_sec}});
+		return no_answer<std::string>(why);
+	}
 	if (status < 200 || status >= 300)
 		return no_answer<std::string>("the endpoint answered HTTP "
 			+ std::to_string(status) + "; an endpoint that needs a model "

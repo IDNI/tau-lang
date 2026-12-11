@@ -64,7 +64,7 @@ void check_identity(const char* original, const char* expected) {
 }
 
 // No identity covers @p original: the rewrite keeps a past operator over a
-// future operand, for the two bounds.
+// future operand, for the testers.
 void check_kept(const char* original) {
 	tref o = fm(original);
 	tref r = rewrite_past_over_future<node_t>(o, true);

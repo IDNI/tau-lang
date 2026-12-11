@@ -55,6 +55,41 @@ inline std::vector<std::string> spot_package_dirs() {
 		(exe_dir / "libexec" / "tau" / "spot").string() };
 }
 
+#if defined(__EMSCRIPTEN__)
+// No process model: no tool is ever run.
+inline std::string spot_tool_path(const std::string&) { return {}; }
+#elif !defined(_WIN32) || defined(__CYGWIN__)
+// The file spawn_capture runs for the tool @p name: a name with a slash as
+// it is, else the first executable `name` in spot-bin, in the Spot folder of
+// a package, then on PATH as posix_spawnp reads it (an empty entry is the
+// current folder). Empty when there is none.
+inline std::string spot_tool_path(const std::string& name) {
+	auto runs = [](const std::string& f) {
+		std::error_code ec;
+		return ::access(f.c_str(), X_OK) == 0
+			&& !std::filesystem::is_directory(f, ec);
+	};
+	if (name.find('/') != std::string::npos)
+		return runs(name) ? name : std::string();
+	std::vector<std::string> dirs;
+	if (!spot_bin_param.empty()) dirs.push_back(spot_bin_param);
+	for (auto& dir : spot_package_dirs()) dirs.push_back(std::move(dir));
+	const char* env = std::getenv("PATH");
+	const std::string path = env ? env : "/bin:/usr/bin";
+	for (size_t start = 0; ; ) {
+		const size_t sep = path.find(':', start);
+		std::string dir = path.substr(start,
+			sep == std::string::npos ? std::string::npos : sep - start);
+		dirs.push_back(dir.empty() ? std::string(".") : std::move(dir));
+		if (sep == std::string::npos) break;
+		start = sep + 1;
+	}
+	for (const auto& dir : dirs)
+		if (runs(dir + "/" + name)) return dir + "/" + name;
+	return {};
+}
+#endif
+
 // A report text label needs text: the parser's report cannot hold an empty
 // string under one, so a silent child says so instead.
 inline std::string spawn_output_text(const std::string& out) {
@@ -179,6 +214,14 @@ inline bool win_find_exe(const std::string& name, char* exe, DWORD exe_sz) {
 		}
 	}
 	return false;
+}
+
+// The file spawn_capture runs for the tool @p name (win_find_exe); empty
+// when there is none.
+inline std::string spot_tool_path(const std::string& name) {
+	char exe[MAX_PATH];
+	return win_find_exe(name, exe, MAX_PATH) ? std::string(exe)
+		: std::string();
 }
 
 inline result<std::string> spawn_capture(const std::vector<std::string>& argv,

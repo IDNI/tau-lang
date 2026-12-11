@@ -131,6 +131,37 @@ add_repl_test(ltl_decisions-valid_F_input_F
 add_repl_test(ltl_decisions-valid_sometimes_input_tautology_T
 	"valid sometimes (i1[t] = i1[t])" ": T" REQUIRES ltlsynt)
 
+# ltl explains the formula realizable decides: O (G (i1 = 1)) is G (i1 = 1)
+# at every step, an identity realizable applies before any past tester
+set(_ltl_w_o_g "ltl (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))")
+set(_ltl_w_o_g_props
+	"  p0  :=  o1\\[t\\]:bv\\[1\\] = 1\n  p1  :=  i1\\[t\\]:bv\\[1\\] = 1\n\nInput propositions:  p1\n")
+add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
+	"${_ltl_w_o_g}"
+	"${_ltl_w_o_g_props}Output propositions: p0\n.*\nLTL skeleton: \\(\\(p0 W G\\(p1\\)\\)\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX "__past|Error|UNREALIZABLE" REQUIRES ltlsynt bv)
+# over finite traces the trace reads the skeleton as the decision does, up
+# to the end of the trace the system chooses (__alive)
+add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
+	"${_ltl_w_o_g}"
+	"${_ltl_w_o_g_props}Output propositions: p0, __alive\n.*\nLTL skeleton: __alive & \\(\\(!__alive \\| p0\\) W G\\(!__alive \\| p1\\)\\) & F!__alive & \\(__alive W G!__alive\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX "__past|Error|UNREALIZABLE"
+	ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+# ltl explains a formula over a constant as realizable decides it: the
+# constant stays in its atoms, a free symbol, with no stream of its own
+add_repl_test(ltl_decisions-ltl_constant_stays_free
+	"ltl (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
+	"  p0  :=  o1\\[t\\]:sbf = <:c>:sbf\n  p1  :=  o1\\[t\\]:sbf = 0\n.*\nLTL skeleton: \\(G\\(p0\\)\\) & \\(F\\(p1\\)\\)\n.*\n\nREALIZABLE\n"
+	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt)
+
+# ltl explains a formula whose only temporal operators are past ones as
+# realizable decides it, at every step: H and O of an input agree at step 0
+# only, so no strategy holds them equal and the first round finds none
+add_repl_test(ltl_decisions-ltl_past_only_held_at_every_step
+	"ltl (H (i1[t]:bv[1] = 1)) <-> (O (i1[t]:bv[1] = 1))"
+	"LTL skeleton: \\(G\\([^\n]*\n\nFirst round: ltlsynt found no strategy\n\nUNREALIZABLE\n"
+	FAIL_REGEX "Strategy:|not the first round|Error" REQUIRES ltlsynt bv)
+
 # normal forms keep U / R / W / S / T and CTL* scopes as opaque literals
 add_repl_test(ltl_decisions-dnf_keeps_until
 	"dnf (o1[t] = 1 || o2[t] = 1) until (o3[t] = 1)"
@@ -188,19 +219,31 @@ add_repl_test(ltl_decisions-issue131_sbf_term "ltl x:sbf" "Invalid formula" NO_F
 add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl <:x>:bv[1] = <:x>:bv[1]" "[^N]REALIZABLE" REQUIRES ltlsynt)
 
 # An atom normalization cannot decide leaves the verdict UNKNOWN, and the
-# UNKNOWN names the undecided check, not a consistency cap. The atom places a
-# rational between two named endpoints, whose order normalization leaves
-# undecided.
+# UNKNOWN names the undecided check, not a consistency cap. The atom reads a
+# tau block that reads a constant together with a stream, nonempty for
+# <:c> = 0 only, whose condition no decision computes yet.
 add_repl_test(ltl_decisions_cmd-undecided_atom_names_the_feasibility_check
-	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
-	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt qlt)
+	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt sbf)
 # An undecided atom beside a capped consistency walk: the UNKNOWN names both
 # causes, and the options of the cap.
 add_repl_test(ltl_decisions_cmd-undecided_atom_and_cap_name_both
-	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:qlt > {c}:qlt && o5[t]:qlt < {d}:qlt)"
+	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer and a consistency cap skipped checks \\(--max-consistency-subsets / --max-cover-products\\); realizability could not be decided"
-	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt)
+	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt sbf)
+# A rational between two named points is decided: realizable reads some
+# value of each point, and c < d leaves room for o1.
+add_repl_test(ltl_decisions_cmd-atom_between_named_points_is_decided
+	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"%1: T"
+	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt qlt)
+# Beside that atom, the untils of the cap case are unrealizable: the
+# environment can keep i1, and so o3, away from 1 forever.
+add_repl_test(ltl_decisions_cmd-untils_beside_named_points_are_unrealizable
+	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:qlt > {c}:qlt && o5[t]:qlt < {d}:qlt)"
+	"%1: F"
+	FLAGS -c false --max-consistency-subsets 1 NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt qlt)
 # A functional quantifier over bitvector arithmetic is decided: the meet of
 # o1 + x over x is 0, so the spec asks for i1 = 0 once, which the
 # environment can refuse forever.
@@ -211,9 +254,9 @@ add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
 # The checks that gave no answer explain that UNKNOWN: each is named ahead of
 # the closing line.
 add_repl_test(ltl_decisions_cmd-undecided_atom_lists_the_undecided_checks
-	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"UNKNOWN: normalization could not decide .*UNKNOWN: unrealizable only because a feasibility check gave no answer"
-	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt)
+	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt sbf)
 # A feasibility check that gives no answer is an attempt: when the decision
 # reaches a verdict all the same, nothing of it prints, on stdout or stderr
 # (ctest matches both). `{0} & {b}` over qlt is such a check.
@@ -366,3 +409,63 @@ add_multiline_repl_test(ltl_decisions-fixed_and_relative_comparison_run
 	FAIL_REGEX "o__ltl|UNKNOWN|Error"
 	STDIN "run 4 steps G(F(o3[t]:bv[2] = i1[1]:bv[2])) && G(o2[t]:bv[2] = o3[t]:bv[2]).\\n{3}\\nq\\n"
 	REQUIRES ltlsynt)
+
+# Propositions over the named qlt endpoint {b}, a value the specification
+# leaves open. m1 asks o1 between {b} and {0} infinitely often and o2 between
+# {1} and {b} always, which needs b < 0 and b > 1, so no trace satisfies it
+# (F). m1v is the negation of m1's formula, so it is valid (T). The
+# propositions over o1 and over o2 share only {b}. Under subformulas and
+# hybrid they interact through that name alone. The check of each comparison
+# over {b} alone stays undecided, and each is a check of outputs, so it must
+# not turn the verdict into UNKNOWN. With the sbf conjunct the data game gives
+# no verdict, and the abstraction decides. Under atoms m1v is still UNKNOWN,
+# so it runs under subformulas and hybrid only.
+set(_named_m1 "sat always sometimes (o1[t]:qlt > {b}:qlt && o1[t]:qlt < {0}:qlt) && always (o2[t]:qlt < {b}:qlt && o2[t]:qlt > {1}:qlt) && always sometimes (o3[t]:sbf = 1)")
+set(_named_m1v "valid sometimes always (o1[t]:qlt <= {b}:qlt || o1[t]:qlt >= {0}:qlt) || sometimes (o2[t]:qlt >= {b}:qlt || o2[t]:qlt <= {1}:qlt) || sometimes always (o3[t]:sbf = 0)")
+# The closing line of an undecided decision. A decided run may still print
+# the undecided checks as warnings, which end in "satisfiability could not be
+# decided" and name no verdict.
+set(_undecided_verdict "UNKNOWN:[^\n]*(realizability|validity)[^\n]*could not be decided|UNKNOWN: the synthesis backend failed")
+foreach(_mode atoms subformulas hybrid)
+	add_repl_test(ltl_decisions-qlt_named_endpoint_m1_${_mode}
+		"${_named_m1}" "%1: F"
+		FLAGS --ltl-propositions ${_mode}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_undecided_verdict}|%1: T"
+		REQUIRES ltlsynt qlt)
+endforeach()
+foreach(_mode subformulas hybrid)
+	add_repl_test(ltl_decisions-qlt_named_endpoint_m1v_${_mode}
+		"${_named_m1v}" "%1: T"
+		FLAGS --ltl-propositions ${_mode}
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_undecided_verdict}|%1: F"
+		REQUIRES ltlsynt qlt)
+endforeach()
+
+# An output atom whose check normalization cannot decide: whether some o4
+# meets (fall x (o4 + x)) = 0. The other conjuncts ask o1 > o2 infinitely
+# often and o2 > o1 always, which no trace meets, whatever that atom is. So
+# sat and realizable answer F, and valid of the negation answers T. With the
+# bv[4] conjunct the data game gives no verdict, and the abstraction decides.
+# A check of an output read as feasible only leaves the system a move more,
+# so it must not turn the abstraction's loss into UNKNOWN.
+set(_undecided_output_order "always sometimes (o1[t]:bv[8] > o2[t]:bv[8]) && always (o2[t]:bv[8] > o1[t]:bv[8]) && always ((fall x (o4[t]:bv[8] + x:bv[8])) = {0})")
+set(_undecided_output_sat "sat ${_undecided_output_order} && always sometimes (o3[t]:bv[4] = {1}:bv[4])")
+set(_undecided_output_realizable "realizable ${_undecided_output_order} && always sometimes (o3[t]:bv[4] = i3[t]:bv[4])")
+set(_undecided_output_valid "valid sometimes always (o1[t]:bv[8] <= o2[t]:bv[8]) || sometimes (o1[t]:bv[8] >= o2[t]:bv[8]) || sometimes ((fall x (o4[t]:bv[8] + x:bv[8])) != {0}) || sometimes always (o3[t]:bv[4] != {1}:bv[4])")
+set(_undecided_output_sat_verdict F)
+set(_undecided_output_realizable_verdict F)
+set(_undecided_output_valid_verdict T)
+foreach(_form sat realizable valid)
+	if(_undecided_output_${_form}_verdict STREQUAL "F")
+		set(_other T)
+	else()
+		set(_other F)
+	endif()
+	foreach(_mode atoms subformulas hybrid)
+		add_repl_test(ltl_decisions-undecided_output_check_bv_${_form}_${_mode}
+			"${_undecided_output_${_form}}" "%1: ${_undecided_output_${_form}_verdict}"
+			FLAGS --ltl-propositions ${_mode}
+			FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|${_undecided_verdict}|%1: ${_other}"
+			REQUIRES ltlsynt bv)
+	endforeach()
+endforeach()
