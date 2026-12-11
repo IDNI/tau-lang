@@ -83,13 +83,21 @@ add_sat_lookback_test(control_input_one_never_forced
 # for each of the 800 steps before its first possible drop, and every step
 # of the run the decision walks carried all of them: in a Devel build the
 # answer took 4 to 8 minutes in CI and over 15 minutes on lagrange (devel:
-# 2 to 4 s). Only the TIMEOUT of an optimized build tells the slow answer
-# from the quick one; a Devel build keeps the default timeout. In a Release
-# build on a four-core laptop the case below took 66 s before the fix and
-# 0.05 s after it. `realizable` of the same formula is decided by the data
-# game, which only the time limit of the command bounds.
-add_sat_lookback_test(output_800_back_is_quick
-	"sat F(o1[t-800]:bv[1] = 1)" T TIMEOUT 15)
+# 2 to 4 s). In a Release build on a four-core laptop the case below took
+# 66 s before the fix and 0.05 s after it. `realizable` of the same formula
+# is decided by the data game, which only the time limit of the command
+# bounds. The program the self-check of the T would build solves that data
+# game. The check does not run, since the formula looks back further than
+# the 64 steps of the check, and a warning says so, which the case pins. So
+# the answer is quick in a Devel build too, and the TIMEOUT holds there.
+add_repl_test(sat_lookback_inputs-output_800_back_is_quick
+	"sat F(o1[t-800]:bv[1] = 1)"
+	"the self-check did not run, so the verdict is not checked: the formula looks 800 steps back, and the check runs 64 steps; set ltl-self-check-steps above 800 to check it\n.*%1: T[\r\n]"
+	NO_TRACE FAIL_REGEX "${_sat_lookback_fail}" TIMEOUT 15)
+if(CMAKE_BUILD_TYPE MATCHES "^(Debug|Devel|Coverage)$")
+	set_tests_properties(test_repl-sat_lookback_inputs-output_800_back_is_quick
+		PROPERTIES TIMEOUT 60)
+endif()
 set(_sat_lookback_quick_fail
 	"${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|%1: F")
 # Controls: the same at a small lookback (the realizable one is decided by

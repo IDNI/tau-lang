@@ -185,6 +185,28 @@ add_repl_test(self_check_stop-nlang_without_a_key_realizable_stands
 	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
+# A formula that looks back as many steps as the check runs, or more, is not
+# checked: the clause that reads that far starts after the last step of the
+# check. The program is not built either. The verdict stands, and a warning
+# names the lookback, the steps of the check and the option. With steps past
+# the lookback the check runs and reads the clause: the count of its reads
+# shows it.
+set(_self_check_lookback_70 "the self-check did not run, so the verdict is not checked: the formula looks 70 steps back, and the check runs 70 steps; set ltl-self-check-steps above 70 to check it\n")
+add_repl_test(self_check_stop-lookback_at_the_steps_is_not_checked
+	"sat F(o1[t-70]:bv[1] = 1)"
+	"${_self_check_lookback_70}.*%1: T\n" NO_TRACE
+	FLAGS --ltl-self-check-steps 70
+	FAIL_REGEX "self_check_reads|contradicts itself|%1: F|ssert|Segmentation|Aborted")
+add_repl_test(self_check_stop-lookback_at_the_steps_set_is_not_checked
+	"set ltl-self-check-steps 70. sat F(o1[t-70]:bv[1] = 1)"
+	"${_self_check_lookback_70}.*%1: T\n" NO_TRACE
+	FAIL_REGEX "self_check_reads|contradicts itself|%1: F|ssert|Segmentation|Aborted")
+add_repl_test(self_check_stop-lookback_below_the_steps_is_checked
+	"sat F(o1[t-70]:bv[1] = 1)"
+	"self_check_reads: +[1-9].*%1: T\n" NO_TRACE
+	FLAGS --ltl-self-check-steps 80
+	FAIL_REGEX "self-check did not run|contradicts itself|%1: F|ssert|Segmentation|Aborted")
+
 # Existing tests whose program cannot take every step of the check, or
 # cannot be made at all. Their subject is the verdict of a decision
 # procedure, which stays T, so they read it with the check off (or shorter
