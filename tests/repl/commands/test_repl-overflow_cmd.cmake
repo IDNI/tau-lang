@@ -267,19 +267,18 @@ add_repl_test(overflow_cmd-remainder_by_untyped_zero
 
 # ---- first review of claude-bv-typed-widths ------------------------------
 # a head type is the result type; a parameter without a type is an error
-# review1_function_with_arithmetic and review1_body_with_a_cast (and
-# review2_head_pattern_with_arithmetic, review2_parameter_order) pin the stop
-# of a line with `overflow off`: the definition does not type, so the line
-# stops there and the call after it does not run (no `%N:`). Review c16-04
-# (David's) settles that stop; once such a line goes on after a refused
-# command, the call runs on its own, prints `%1: f(1)` (an undefined call),
-# and these four cases change.
+# In review1_function_with_arithmetic and review1_body_with_a_cast (and
+# review2_head_pattern_with_arithmetic, review2_parameter_order) the
+# definition does not type, and the call after it runs as on a line of its
+# own: f is undefined there, so the call is printed (`%1: f(1)`).
 add_repl_test(overflow_cmd-review1_function_with_arithmetic
 	"overflow off. f(x):bv[8] := x + x. n f({255}:bv[8])"
-	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
+	"under overflow off a function cannot do arithmetic.*%1: f\\(1\\)[\r\n]"
+	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_body_with_a_cast
 	"overflow off. f(x:bv[8]) := (bv[8]) (x + {1}:bv[4]). n f({255}:bv[8])"
-	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
+	"under overflow off a function cannot do arithmetic.*%1: f\\(1\\)[\r\n]"
+	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_argument_of_no_width
 	"overflow off. f(x:bv[8]) := x. n f({200}+{100})"
 	"the width of `[{] 200 [}]` is not determined" ${_err} REQUIRES bv)
@@ -338,14 +337,16 @@ add_repl_test(overflow_cmd-review1_inferred_tau_constant_on_the_line
 	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- second review ---------------------------------------------------------
-# the next two pin the stop of a line with `overflow off` at a definition
-# that does not type (see review1_function_with_arithmetic)
+# in the next two the definition does not type, and the call after it runs
+# (see review1_function_with_arithmetic)
 add_repl_test(overflow_cmd-review2_head_pattern_with_arithmetic
 	"overflow off. f({255}:bv[8]+{1}:bv[8]) := {1}:bv[8]. normalize f({0}:bv[8]) = {1}:bv[8]"
-	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
+	"under overflow off a function cannot do arithmetic.*%1: f\\(0\\) = \\{ 1 \\}:bv\\[8\\][\r\n]"
+	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_parameter_order
 	"overflow off. f(x,y:bv[8]) := (bv[8]) (x+x). n f({255}:bv[8],0)"
-	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
+	"under overflow off a function cannot do arithmetic.*%1: f\\(1, 0\\)[\r\n]"
+	FAIL_REGEX "%2:" REQUIRES bv)
 add_repl_test(overflow_cmd-review2_parameter_type_from_the_body
 	"overflow off. f(x) := x & {255}:bv[8]. normalize f({200}:bv[8]+{100}:bv[8])=f({44}:bv[8])"
 	"has width 9, but the parameter of f has width 8" ${_err} REQUIRES bv)

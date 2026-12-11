@@ -70,6 +70,9 @@ add_repl_test(history_ref_in_formula-relative
 	"G (o1[t]:sbf = 1). F (o1[t]:sbf = 0). sat (%-1) && (%)." "%3: F")
 add_repl_test(history_ref_in_formula-missing "T. sat (%5) && T."
 	"%5[^ ]* does not exist" NO_FAIL_REGEX)
+# A missing entry refuses its command alone: the commands after it run.
+add_repl_test(history_ref_in_formula-missing_does_not_stop_the_line
+	"x = 0. sat (%3) && T. y = 0" "does not exist.*%2: y = 0" NO_FAIL_REGEX)
 add_repl_test(history_ref_in_formula-remainder_kept
 	"solve x:bv[8] % {3}:bv[8] = {1}:bv[8] && x:bv[8] < {5}:bv[8]."
 	"x := \\{ [14] \\}:bv\\[8\\]")

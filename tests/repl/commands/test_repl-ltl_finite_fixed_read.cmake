@@ -105,3 +105,21 @@ finite_read_test(contradicts_frozen_constant_infinite
 	"sat G(o1[t]:sbf = <:x>:sbf) && G(o1[3]:sbf != <:x>:sbf) && F([t = 3])" F infinite)
 finite_read_test(input_predicted_infinite
 	"realizable F([t=0] && o1[t]:bv[1] = i1[1]:bv[1])" F infinite)
+
+# Inside since or trigger over finite traces, a comparison of step t with a
+# later fixed step of a type that is not split into its values is refused,
+# and the message names the comparison as written; for a bitvector too wide
+# to split it names the option of the split. Over infinite traces the
+# clause is delayed and decided.
+add_repl_test(ltl_finite_fixed_read-since_with_later_fixed_step_refused
+	"realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))"
+	"a comparison of step t with a later fixed step inside since or trigger is not supported over finite traces \\(value=o1\\[t\\]:sbf = i1\\[1\\]:sbf\\)"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	FAIL_REGEX "ltl-fixed-step-split-max-bits|forward reference|%[0-9]+: [TF]" REQUIRES ltlsynt)
+add_repl_test(ltl_finite_fixed_read-since_with_wide_fixed_step_names_the_split
+	"realizable G((o1[t]:bv[2] = i1[1]:bv[2]) S (o2[t]:bv[1] = 1))"
+	"not supported over finite traces; a bitvector of at most ltl-fixed-step-split-max-bits bits is split into its values"
+	NO_TRACE ENV TAU_LTL_SEMANTICS=finite TAU_LTL_FIXED_STEP_SPLIT_MAX_BITS=1
+	FAIL_REGEX "forward reference|%[0-9]+: [TF]" REQUIRES ltlsynt bv)
+finite_read_test(since_with_later_fixed_step_infinite
+	"realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))" T infinite)
