@@ -31,6 +31,20 @@ add_repl_test(ltl_temporal-hoisted_time_constraint_output_realizable
 add_repl_test(ltl_temporal-hoisted_time_constraint_later_step_unrealizable
 	"realizable (G([t > 5] || i1[1]:bv[1] = 0)) && (F(o3[t]:bv[1] = 1))"
 	": F" REQUIRES ltlsynt)
+# A hoisted conjunct is asked from the step its clause starts at, as the
+# rest of the clause is, so a time constraint in it has no effect before
+# that step. Each always clause below reads t-1 and starts at step 1, where
+# [t = 0] never holds and [t >= 1] always does.
+add_repl_test(ltl_temporal-hoisted_time_constraint_before_clause_start
+	"realizable (G(([t = 0] -> i1[0] = 0) && o2[t] = o2[t-1])) && (F(o3[t] = 1))"
+	": T" FAIL_REGEX ": F" REQUIRES ltlsynt)
+add_repl_test(ltl_temporal-hoisted_time_constraint_beside_eventually_lookback
+	"realizable G(([t >= 1] || i1[0] = 0) && F(o1[t-1] = 1))"
+	": T" FAIL_REGEX ": F" REQUIRES ltlsynt)
+# the instance of the step the clause starts at is asked
+add_repl_test(ltl_temporal-hoisted_time_constraint_at_clause_start_unrealizable
+	"realizable (G(([t <= 1] -> i1[0] = 0) && o2[t] = o2[t-1])) && (F(o3[t] = 1))"
+	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 
 # Time constraints under full-LTL operators read the absolute step, through
 # the same step guards as the lookback warm-ups.
@@ -279,6 +293,17 @@ add_repl_test(ltl_temporal-forward_index_under_e_beside_input_refused
 	"forward reference" REQUIRES ltlsynt bv NO_FAIL_REGEX)
 add_repl_test(ltl_temporal-forward_index_under_e_without_input
 	"fragment ctl_star. realizable E(o1[t+1]:bv[1] = 1)" ": T"
+	REQUIRES ltlsynt bv)
+# Under E or A the body is read on the path the quantifier picks, from step
+# 0, where a since delayed by a forward reference finds no witness: such a
+# clause is refused, not answered F.
+add_repl_test(ltl_temporal-forward_index_under_e_with_since
+	"fragment ctl_star. realizable E((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1))"
+	"not supported under E or A" FAIL_REGEX "%[0-9]+: [TF]"
+	REQUIRES ltlsynt bv)
+add_repl_test(ltl_temporal-forward_index_under_a_with_since
+	"fragment ctl_star. realizable A(G((o1[t+1]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)))"
+	"not supported under E or A" FAIL_REGEX "%[0-9]+: [TF]"
 	REQUIRES ltlsynt bv)
 
 # A past operator over a future operand reads inputs not given yet. One an

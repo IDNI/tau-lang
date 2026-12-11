@@ -64,14 +64,14 @@ template <NodeType node> size_t nlang_type_id();
 //                       model the user names.
 //   nlang-max-tokens — anthropic; default 16000.
 //   nlang-fallback   — anthropic server-side fallback; on by default.
-//   nlang-http-timeout — seconds per request (default 15, 0 = no cap).
+//   nlang-http-timeout — seconds per request (default 0 = no cap).
 
 /**
  * @brief Wall-clock cap, in seconds, on each LLM HTTP request the nlang
  * oracle makes (curl's CURLOPT_TIMEOUT). Bound to the option
- * `nlang-http-timeout`; 0 = no cap.
+ * `nlang-http-timeout`; the default 0 = no cap.
  */
-inline size_t nlang_http_timeout_sec = 15;
+inline size_t nlang_http_timeout_sec = 0;
 
 /// The most answers each oracle cache keeps; a full cache is emptied
 /// before the next answer goes in. Bound to `nlang-cache-max`; 0 = no cap.

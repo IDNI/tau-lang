@@ -134,13 +134,17 @@ add_repl_test(ba_paths-qlt_qelim_bare_zero_is_a_bound
 add_repl_test(ba_paths-qlt_qelim_below_bare_zero_exists
 	"qelim ex x:qlt (x < 0 && x < y:qlt)" "%1[^\r\n]*: T[\r\n]" NO_TRACE)
 
-# qint endpoints: an exponent scales the mantissa, a value past the range
-# of the representation does not parse, and an interval closes with `)`
+# qint endpoints: an exponent scales the mantissa, a value past 64 bits is
+# kept exactly, an exponent past 10000 does not parse, and an interval closes
+# with `)`
 add_repl_test(ba_paths-qint_exponent_endpoints
 	"n x:qint = {[1.5e2, 2e2)}:qint" "x = { \\[150, 200\\) }:qint")
-add_repl_test(ba_paths-qint_endpoint_out_of_range
+add_repl_test(ba_paths-qint_endpoints_past_64_bits
 	"n x:qint = {[1e30, 2e30)}:qint"
-	"Unable to parse { \\[1e30, 2e30\\) } as a constant of type qint" NO_FAIL_REGEX)
+	"x = { \\[1000000000000000000000000000000, 2000000000000000000000000000000\\) }:qint")
+add_repl_test(ba_paths-qint_exponent_out_of_range
+	"n x:qint = {[1e10001, 2e10001)}:qint"
+	"Unable to parse { \\[1e10001, 2e10001\\) } as a constant of type qint" NO_FAIL_REGEX)
 add_repl_test(ba_paths-qint_closed_interval_is_a_syntax_error
 	"n x:qint = {[1, 2]}:qint" "Syntax Error: Unexpected '\\]'" NO_FAIL_REGEX)
 # an interval whose lower end is not below its upper end is empty

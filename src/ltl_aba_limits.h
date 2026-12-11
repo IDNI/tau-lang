@@ -282,12 +282,16 @@ inline size_t ltl_strategy_max_states_param = 0;
  * formula with since or trigger, is split into its values.
  *
  * Such a comparison c(x[k]) becomes OR_v (x[k] = v && c(v)), one case per
- * value, so each bit doubles the cases. A wider one would need a forward
- * reference, which a clause with since or trigger refuses, and answers
- * UNKNOWN. Runtime parameter by policy (`--ltl-fixed-step-split-max-bits`,
+ * value, so each bit doubles the cases. A wider one reads a held copy of
+ * x[k] and, before step k, the value ahead, which delays its clause; over
+ * infinite traces the verdict is the same either way, only the encoding
+ * differs, and over finite traces a clause with since or trigger that reads
+ * ahead is refused. Runtime
+ * parameter by policy (`--ltl-fixed-step-split-max-bits`,
  * REPL `set ltl-fixed-step-split-max-bits`,
- * `api::set_ltl_fixed_step_split_max_bits`); 0 = never split. Default 2:
- * ltlsynt does not finish the game of a 3-bit split in minutes.
+ * `api::set_ltl_fixed_step_split_max_bits`);
+ * 0 = never split. Default 2: ltlsynt does not finish the game of a 3-bit
+ * split in minutes.
  * Read through @ref ltl_fixed_step_split_max_bits.
  */
 inline size_t ltl_fixed_step_split_max_bits_param = 2;
@@ -437,6 +441,35 @@ struct ltl_semantics_scope {
 	}
 	ltl_semantics_scope(const ltl_semantics_scope&) = delete;
 	ltl_semantics_scope& operator=(const ltl_semantics_scope&) = delete;
+};
+
+/// True when a formula rewritten now is read over finite traces: inside a
+/// decision over finite traces, or outside every decision (when a command
+/// runs) under `ltl-semantics finite`.
+inline bool ltl_finite_reading() {
+	return ltl_finite_decision || ltl_finite_routing();
+}
+
+/// True while the forward references of a parsed command line are shifted
+/// (get_options::defer_past_forward_shift). shift_forward_references then
+/// leaves as written a formula whose clause with since or trigger reads
+/// ahead: whether that clause is delayed or refused depends on the trace
+/// semantics, and a `set ltl-semantics` on the same line runs after the
+/// parse, as do the commands that decide a formula the line stores. It
+/// leaves a formula that calls a definition, and the body of a definition,
+/// as written too, as their since and trigger meet only once the calls are
+/// expanded. The command that takes the formula shifts it.
+inline thread_local bool defer_past_forward_shift = false;
+
+/// The extent of a shift that sets defer_past_forward_shift.
+struct defer_past_forward_shift_scope {
+	bool saved = defer_past_forward_shift;
+	defer_past_forward_shift_scope() { defer_past_forward_shift = true; }
+	~defer_past_forward_shift_scope() { defer_past_forward_shift = saved; }
+	defer_past_forward_shift_scope(
+		const defer_past_forward_shift_scope&) = delete;
+	defer_past_forward_shift_scope& operator=(
+		const defer_past_forward_shift_scope&) = delete;
 };
 
 /// The proposition of an LTLf skeleton that holds on the finite trace.
@@ -624,8 +657,11 @@ inline thread_local bool ltl_played_from_later_step = false;
 inline thread_local bool ltl_compositional_part = false;
 
 /// A formula reading more than this many stream positions has its verdict
-/// decided part by part where it splits, also without `ltl-compositional`:
-/// one game over all of them grows exponentially with the parts.
+/// decided part by part first where it splits, also without
+/// `ltl-compositional`: one game over all of them grows exponentially with
+/// the parts. Not a limit: when the parts leave the verdict open the whole
+/// formula is tried, and the other way round, so it orders the two ways and
+/// changes no verdict.
 inline constexpr size_t ltl_split_verdict_above = 8;
 
 /// Set when a verdict was reached part by part without `ltl-compositional`,

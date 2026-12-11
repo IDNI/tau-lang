@@ -139,7 +139,7 @@ set lgrs-max-vars 8
 # bv-definitional-elimination (on) replaces a quantified variable that an
 # equation defines, here x = y + 1, by its definition before the case split.
 # It changes the route, not the answer. bv-solve-timeout caps in seconds a
-# bitvector question with quantifiers (60 by default, 0 is no limit):
+# bitvector question with quantifiers (0 by default, which is no limit):
 
 valid all y:bv[8] ex x:bv[8] (x:bv[8] = y:bv[8] + {1}:bv[8] && x:bv[8] - y:bv[8] = {1}:bv[8])
 set bv-definitional-elimination off
@@ -147,6 +147,6 @@ valid all y:bv[8] ex x:bv[8] (x:bv[8] = y:bv[8] + {1}:bv[8] && x:bv[8] - y:bv[8]
 set bv-definitional-elimination on
 set bv-solve-timeout 10
 get bv-solve-timeout
-set bv-solve-timeout 60
+set bv-solve-timeout 0
 
 quit

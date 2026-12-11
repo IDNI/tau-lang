@@ -360,6 +360,12 @@ add_repl_test(cli-bv_case_split_max_growth_flag
 add_repl_test(cli-bv_solve_timeout_flag
 	"get bv-solve-timeout" "bv-solve-timeout: *7" NO_TRACE
 	FLAGS --bv-solve-timeout 7)
+# no time limit unless the user sets one
+add_repl_test(cli-bv_solve_timeout_default_is_no_limit
+	"get bv-solve-timeout" "bv-solve-timeout: *0[\r\n]" NO_TRACE
+	FAIL_REGEX "bv-solve-timeout: *[1-9]")
+add_repl_test(cli-bv_solve_timeout_set_value_is_kept
+	"set bv-solve-timeout 7. get bv-solve-timeout" "bv-solve-timeout: *7[\r\n]" NO_TRACE)
 
 # --- preprocessing default (GitHub #74) --------------------------------------
 # The CLI's own option table used to hardcode its own default of `true`, so

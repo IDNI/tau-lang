@@ -129,58 +129,6 @@ std::string qlt_rational::to_string() const {
 	return p.to_string() + "/" + q.to_string();
 }
 
-// The largest exponent a decimal literal may carry (`1e10000`): its value
-// is exact, and a larger one would build numbers of more digits than any
-// specification needs.
-static constexpr long long qlt_max_exponent = 10000;
-
-// A decimal number with an optional sign, fraction and exponent, exactly:
-// "12", "+3", "-1.5", ".5", "5.", "2e-3", "1.25E+2"; nullopt for any other
-// text or an exponent beyond qlt_max_exponent.
-static std::optional<std::pair<big_int, big_int>> qlt_parse_decimal(
-	std::string_view t)
-{
-	size_t i = 0;
-	bool negative = false;
-	if (i < t.size() && (t[i] == '+' || t[i] == '-'))
-		negative = t[i++] == '-';
-	std::string digits;
-	long long scale = 0; // digits after the point
-	bool dot = false;
-	for (; i < t.size(); ++i) {
-		const char c = t[i];
-		if (c == '.') {
-			if (dot) return std::nullopt;
-			dot = true;
-		} else if (c >= '0' && c <= '9') {
-			digits.push_back(c);
-			if (dot) ++scale;
-		} else break;
-	}
-	if (digits.empty()) return std::nullopt;
-	long long exp = 0;
-	if (i < t.size() && (t[i] == 'e' || t[i] == 'E')) {
-		++i;
-		bool eneg = false;
-		if (i < t.size() && (t[i] == '+' || t[i] == '-'))
-			eneg = t[i++] == '-';
-		if (i == t.size()) return std::nullopt;
-		for (; i < t.size(); ++i) {
-			if (t[i] < '0' || t[i] > '9') return std::nullopt;
-			exp = exp * 10 + (t[i] - '0');
-			if (exp > qlt_max_exponent) return std::nullopt;
-		}
-		if (eneg) exp = -exp;
-	}
-	if (i != t.size()) return std::nullopt;
-	big_int num = *big_int::from_string(digits), den = 1;
-	if (negative) num = -num;
-	const long long shift = exp - scale;
-	if (shift > 0) num *= big_int::pow(10, (unsigned) shift);
-	else den = big_int::pow(10, (unsigned) -shift);
-	return std::make_pair(std::move(num), std::move(den));
-}
-
 bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
 	std::string t(exact_rational::trim(s));
 
@@ -200,16 +148,9 @@ bool qlt_rational::parse(const std::string& s, qlt_rational& out) {
 		sides && !sides->second.empty() && sides->second[0] == '-')
 		return false;
 	// A decimal number, or a fraction a/b of two
-	auto sides = exact_rational::split_fraction(t);
-	auto a = qlt_parse_decimal(sides ? sides->first : std::string_view(t));
-	if (!a) return false;
-	if (!sides) {
-		out = qlt_rational(std::move(a->first), std::move(a->second));
-		return true;
-	}
-	auto b = qlt_parse_decimal(sides->second);
-	if (!b || b->first.is_zero()) return false;
-	out = qlt_rational(a->first * b->second, a->second * b->first);
+	auto f = exact_rational::parse_big_number(t);
+	if (!f) return false;
+	out = qlt_rational(std::move(f->first), std::move(f->second));
 	return true;
 }
 
