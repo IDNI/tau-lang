@@ -569,8 +569,6 @@ private:
 	/// formula (expand_formula_history_refs), by position. Cleared for
 	/// each command and after a run's input is expanded (eval).
 	std::vector<size_t> expanded_history_refs_;
-	/// The last run_commands did not parse or type its commands.
-	bool cli_failed_ = false;
 	/// The mode eval planned for the run of commands being typed (make_cli
 	/// types it as a whole in that mode); none outside such a run.
 	std::optional<bool> run_mode_;

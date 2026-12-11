@@ -1943,35 +1943,6 @@ inline void collect_cli_command_spans(tref n,
 	for (tref c : t.get_children()) collect_cli_command_spans(c, out);
 }
 
-/// Whether a command of the parse tree @p n changes how the commands after
-/// it are typed: `overflow on|off` or `reset` (which also drops the
-/// declared streams and definitions).
-inline bool cli_has_mode_command(tref n) {
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return false;
-	if (t.get_nt() == tau_parser::cli_command) {
-		for (tref c : t.get_children()) {
-			const auto& ct = tau_parser::tree::get(c);
-			if (ct.is_nt() && (ct.get_nt() == tau_parser::overflow_cmd
-				|| ct.get_nt() == tau_parser::reset_cmd)) return true;
-		}
-		return false;
-	}
-	for (tref c : t.get_children())
-		if (cli_has_mode_command(c)) return true;
-	return false;
-}
-
-/// Whether a command of the parse tree @p n is the directive `overflow off`.
-inline bool cli_has_overflow_off(tref n) {
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return false;
-	if (t.get_nt() == tau_parser::overflow_off) return true;
-	for (tref c : t.get_children())
-		if (cli_has_overflow_off(c)) return true;
-	return false;
-}
-
 /// The parse-tree nodes of the commands of @p n, in order.
 inline void collect_cli_commands(tref n, std::vector<tref>& out) {
 	const auto& t = tau_parser::tree::get(n);
@@ -2952,11 +2923,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	const std::string filt = filter_cli_source(src);
 	std::optional<limited_reading> filt_text;
 	std::vector<std::array<size_t, 2>> refs, commands;
-	// A line that holds `overflow off`, or a directive or a `reset` in an
-	// `off` session, stops at a command that does not parse or type
-	// (844454914); on any other line a refused command does not stop the
-	// commands after it (review c16-04).
-	bool stops_at_refusal = false;
+	// A command that is refused, when it is read, typed or run, or that
+	// names a history entry that does not exist, does not stop the
+	// commands after it, unless --error-quits is set.
 	if (filt.find('%') != std::string::npos
 		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
 	{
@@ -2969,8 +2938,6 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			tref t = parsed.get_shaped_tree2();
 			collect_formula_history_refs(t, false, refs);
 			collect_cli_command_spans(t, commands);
-			stops_at_refusal = cli_has_overflow_off(t)
-				|| (opt.overflow_off && cli_has_mode_command(t));
 		}
 	}
 	auto expanding = clock::now();
@@ -2998,12 +2965,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			auto one = cmd.find('%') == std::string::npos
 				? std::optional<std::string>(cmd)
 				: expand_formula_history_refs(cmd);
-			// Two stops stay for review c16-04 (David's) to settle: a
-			// missing history reference stops the line, and so does a
-			// command that does not parse or type on a line that stops at
-			// a refusal. Any other refused command does not stop the
-			// commands after it, unless --error-quits is set.
-			if (!one) { error = true; break; }
+			if (!one) {
+				error = true;
+				if (opt.error_quits) break;
+				expanding = clock::now();
+				continue;
+			}
 			// the command counts its share of the reading of the line
 			// (reading_share) and what expanding its references took
 			read_before_ = reading_share(read, lengths, i, commands.size())
@@ -3021,8 +2988,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				: std::nullopt;
 			quit = run_commands(*one);
 			expanding = clock::now();
-			if (quit == 1 || (error && opt.error_quits)
-				|| (stops_at_refusal && cli_failed_)) break;
+			if (quit == 1 || (error && opt.error_quits)) break;
 		}
 		expanded_history_refs_.clear();
 		whole_input_ = whole;
@@ -3048,7 +3014,6 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
 	tref cli = make_cli(src, &lengths).value_or(nullptr);
-	cli_failed_ = !cli && error;
 	const auto read = std::exchange(read_before_, clock::duration{})
 		+ (clock::now() - reading);
 	// parsing builds the bdds of sbf constants: a line whose constants did
