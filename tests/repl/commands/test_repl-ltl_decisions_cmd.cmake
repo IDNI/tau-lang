@@ -219,19 +219,31 @@ add_repl_test(ltl_decisions-issue131_sbf_term "ltl x:sbf" "Invalid formula" NO_F
 add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl <:x>:bv[1] = <:x>:bv[1]" "[^N]REALIZABLE" REQUIRES ltlsynt)
 
 # An atom normalization cannot decide leaves the verdict UNKNOWN, and the
-# UNKNOWN names the undecided check, not a consistency cap. The atom places a
-# rational between two named endpoints, whose order normalization leaves
-# undecided.
+# UNKNOWN names the undecided check, not a consistency cap. The atom reads a
+# tau block that reads a constant together with a stream, nonempty for
+# <:c> = 0 only, whose condition no decision computes yet.
 add_repl_test(ltl_decisions_cmd-undecided_atom_names_the_feasibility_check
-	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
-	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt qlt)
+	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt sbf)
 # An undecided atom beside a capped consistency walk: the UNKNOWN names both
 # causes, and the options of the cap.
 add_repl_test(ltl_decisions_cmd-undecided_atom_and_cap_name_both
-	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:qlt > {c}:qlt && o5[t]:qlt < {d}:qlt)"
+	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer and a consistency cap skipped checks \\(--max-consistency-subsets / --max-cover-products\\); realizability could not be decided"
-	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt)
+	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt sbf)
+# A rational between two named points is decided: realizable reads some
+# value of each point, and c < d leaves room for o1.
+add_repl_test(ltl_decisions_cmd-atom_between_named_points_is_decided
+	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"%1: T"
+	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt qlt)
+# Beside that atom, the untils of the cap case are unrealizable: the
+# environment can keep i1, and so o3, away from 1 forever.
+add_repl_test(ltl_decisions_cmd-untils_beside_named_points_are_unrealizable
+	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:qlt > {c}:qlt && o5[t]:qlt < {d}:qlt)"
+	"%1: F"
+	FLAGS -c false --max-consistency-subsets 1 NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt qlt)
 # A functional quantifier over bitvector arithmetic is decided: the meet of
 # o1 + x over x is 0, so the spec asks for i1 = 0 once, which the
 # environment can refuse forever.
@@ -242,9 +254,9 @@ add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
 # The checks that gave no answer explain that UNKNOWN: each is named ahead of
 # the closing line.
 add_repl_test(ltl_decisions_cmd-undecided_atom_lists_the_undecided_checks
-	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"UNKNOWN: normalization could not decide .*UNKNOWN: unrealizable only because a feasibility check gave no answer"
-	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt)
+	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt sbf)
 # A feasibility check that gives no answer is an attempt: when the decision
 # reaches a verdict all the same, nothing of it prints, on stdout or stderr
 # (ctest matches both). `{0} & {b}` over qlt is such a check.

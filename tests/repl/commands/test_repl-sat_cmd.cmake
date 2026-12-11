@@ -426,13 +426,18 @@ add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"sat G((fex x (x:bv[8] + o1[t]:bv[8])) = 0)"
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
 # A fixpoint implication normalization leaves undecided stops the temporal
-# search at once, and the answer is UNKNOWN. The implication places a
-# rational between two named endpoints, whose order normalization does not
-# decide.
+# search at once, and the answer is UNKNOWN. The implication reads a tau
+# block that reads a constant together with a stream, nonempty for <:c> = 0
+# only, whose condition no decision computes yet.
 add_repl_test(sat_cmd-undecided_implication_stops_the_search
-	"sat (o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"sat (o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:sbf & <:c>:sbf = 0) }:tau)"
 	"the search stopped once a fixpoint implication went undecided"
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt)
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES sbf)
+# A rational between two named points is decided: sat reads some value of
+# each point, and c < d leaves room for o1.
+add_repl_test(sat_cmd-stream_between_named_points_is_sat
+	"sat (o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"%1: T" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES qlt)
 # Closed formulas over fex and fall, under ex and all, at several widths.
 foreach(_case
 		"fex_add_ex_bv4|normalize ex b (fex x (x + b:bv[4])) = 0|%1: F"
