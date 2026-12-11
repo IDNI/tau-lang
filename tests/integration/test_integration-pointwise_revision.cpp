@@ -549,6 +549,21 @@ TEST_CASE("pwr/false-update: u=F leaves spec unchanged") {
 	for (const auto& v : u->get_values()) CHECK( v == "F" );
 }
 
+// The revision decides a part of an update clause with the lookback of the
+// clause's always part as the warm-up of is_tau_formula_sat: the always
+// statements of the part are first asked there. G (o2[t] = 0 && o2[0] = 1)
+// is unsat from step 0 and sat when its always part starts at step 1. Asked
+// without the warm-up first, the memo must not answer the second call.
+TEST_CASE("pwr/warm-up: the clause's lookback starts the part it decides") {
+	tref part = spec_or_fail("always (o2[t] = 0 && o2[0] = 1).");
+	auto alone = is_tau_formula_sat<node_t>(part);
+	REQUIRE( alone.has_value() );
+	CHECK( !alone.value() );
+	auto in_clause = is_tau_formula_sat<node_t>(part, 0, false, 1);
+	REQUIRE( in_clause.has_value() );
+	CHECK( in_clause.value() );
+}
+
 #ifdef TAU_PACK_HAS_BA_BV
 // The fold stops at the user's limits. A time budget that has run out
 // before it starts lets it read no sample.

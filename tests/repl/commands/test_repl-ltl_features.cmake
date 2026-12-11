@@ -69,6 +69,79 @@ add_multiline_repl_test(ltl_features-forward_reference_after_fixed_step_run
 	"o1\\[0\\] := 0\n.*o1\\[1\\] := 1"
 	STDIN "run 2 steps (o1[0]:bv[1] = 0) && (G(o1[t+1]:bv[1] = 1)).\\nq\\nq\\n"
 	FAIL_REGEX "unsat|Error")
+# A statement that reads no stream is read as late as the rest of its
+# clause. In `(F [t<0]) || (F ([t<0] && o1[t+1] = 0))` the clause is read
+# one step later, so `F [t<0]` becomes `F [t<1]`, which must not be asked at
+# step 0: neither alternative holds. Each verdict is the one of the formula
+# read from step 0.
+add_repl_test(ltl_features-forward_reference_beside_unread_sometimes_unsat
+	"sat (F [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_beside_unread_sometimes_unrealizable
+	"realizable (F [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+add_repl_test(ltl_features-forward_reference_beside_unread_sometimes_valid_negation
+	"valid !((F [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0)))"
+	": T" FAIL_REGEX "%[0-9]+: F|Error")
+# run plays the negation; the clause it plays writes no output
+add_multiline_repl_test(ltl_features-forward_reference_beside_unread_sometimes_negation_run
+	"Execution step: 2[\r\n]+currently no output is specified"
+	STDIN "run 3 steps !((F [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|Error")
+add_repl_test(ltl_features-forward_reference_always_beside_unread_sometimes_unsat
+	"sat (F [t<0]) || (G ([t<0] && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error")
+# `G [t>=0]` holds from step 0, and so does `G [t>=1]` from step 1
+add_repl_test(ltl_features-forward_reference_beside_unread_always_sat
+	"sat (G [t>=0]) || (G ([t<5] && o1[t+1]:bv[1] = 0))"
+	": T" FAIL_REGEX "%[0-9]+: F|Error")
+add_repl_test(ltl_features-forward_reference_two_steps_beside_unread_always_sat
+	"sat (G [t>=0]) || (G ([t<5] && o1[t+2]:bv[1] = 0))"
+	": T" FAIL_REGEX "%[0-9]+: F|Error")
+# run plays them: the first alternative writes no output
+add_multiline_repl_test(ltl_features-forward_reference_beside_unread_always_run
+	"Execution step: 2[\r\n]+currently no output is specified"
+	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+1]:bv[1] = 0)).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|Error")
+add_multiline_repl_test(ltl_features-forward_reference_two_steps_beside_unread_always_run
+	"Execution step: 2[\r\n]+currently no output is specified"
+	STDIN "run 3 steps (G [t>=0]) || (G ([t<5] && o1[t+2]:bv[1] = 0)).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|Error")
+add_repl_test(ltl_features-forward_reference_two_steps_beside_unread_sometimes_unsat
+	"sat (F [t<0]) || (F ([t<0] && o1[t+2]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error")
+# the control: `F [t<1]` holds at step 0, so read two steps later it holds
+# at step 2
+add_repl_test(ltl_features-forward_reference_two_steps_beside_unread_sometimes_sat
+	"sat (F [t<1]) || (F ([t<0] && o1[t+2]:bv[1] = 0))"
+	": T" FAIL_REGEX "%[0-9]+: F|Error")
+add_repl_test(ltl_features-forward_reference_beside_unread_until_unsat
+	"sat ([t<0] U [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+add_repl_test(ltl_features-forward_reference_beside_unread_until_sat
+	"sat ([t>=0] U [t=0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))"
+	": T" FAIL_REGEX "%[0-9]+: F|Error" REQUIRES ltlsynt)
+add_multiline_repl_test(ltl_features-forward_reference_beside_unread_until_run
+	"o1\\[0\\] := 0\n.*o1\\[1\\] := 0\n.*o1\\[2\\] := 0"
+	STDIN "run 3 steps ([t>=0] U [t=0]) || (F ([t<0] && o1[t+1]:bv[1] = 0)).\\nq\\nq\\n"
+	FAIL_REGEX "unsat|not executable|Error" REQUIRES ltlsynt)
+add_repl_test(ltl_features-forward_reference_beside_unread_weak_until_unsat
+	"sat ([t<1] W [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+add_repl_test(ltl_features-forward_reference_beside_unread_release_unsat
+	"sat ([t<0] R [t<0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error" REQUIRES ltlsynt)
+add_repl_test(ltl_features-forward_reference_beside_unread_negated_always_unsat
+	"sat !(G [t>=0]) || (F ([t<0] && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error")
+# beside an alternative that reads a stream at t and one ahead, and with a
+# fixed position as the only read
+add_repl_test(ltl_features-forward_reference_unread_beside_read_now_unsat
+	"sat (F [t<0]) || (F ([t<0] && o2[t]:bv[1] = 0 && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error")
+add_repl_test(ltl_features-forward_reference_beside_fixed_position_unsat
+	"sat (F ([t<0] && o2[0]:bv[1] = 0)) || (F ([t<0] && o1[t+1]:bv[1] = 0))"
+	": F" FAIL_REGEX "%[0-9]+: T|Error")
 add_repl_test(ltl_features-forward_reference_under_until_realizable
 	"realizable (o1[t]:bv[1] = 0) U (o1[t+1]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
@@ -228,9 +301,10 @@ add_repl_test(ltl_features-explain_without_counter_strategy
 	"explain always o1[t]:bv[1] = 1 && o1[t]:bv[1] = 0"
 	"no counter-strategy: ltlsynt did not decide the core" REQUIRES ltlsynt)
 
-# a cap that fires in one decision leaves the next one its verdict
+# a bound that one decision's strategy exceeds keeps that verdict, and the
+# next one's
 add_multiline_repl_test(ltl_features-cap_does_not_reach_next_decision
-	"above ltl-strategy-max-states \\(1\\).*: F"
+	"above ltl-strategy-max-states \\(1\\).*: T.*: F"
 	"set ltl-strategy-max-states 1"
 	"realizable (G(o1[t]:bv[1] = 1 -> F(o1[t]:bv[1] = 0))) && (G(o1[t]:bv[1] = 0 -> F(o1[t]:bv[1] = 1)))"
 	"set ltl-strategy-max-states 0"

@@ -935,9 +935,9 @@ result<codegen_result> gen_spec(
 			auto real = is_ctl_star_realizable<Node>(fm, 0, false);
 			if (!real.has_value()) {
 				r.merge(std::move(real));
-				return r.with_error(code::solver_error,
+				return close_without_verdict(r,
 					verb + ": the realizability of the spec is "
-					"UNKNOWN, so no program was built");
+					"UNKNOWN, so no program was built", verb + ": ");
 			}
 			if (!real.value()) return r.with_error(code::unsat,
 				verb + ": spec is UNREALIZABLE");

@@ -260,7 +260,7 @@ struct automaton {
 /**
  * @brief Scan the HOA text of one automaton.
  *
- * The state count is bounded by `ltl_hoa_max_states()`.
+ * The state count is bounded by the length of the text, and by no option.
  * @param hoa_text The HOA text, `--BODY--` included.
  * @param what How the errors name the text, e.g. "the HOA strategy".
  * @return The automaton, or a `code::parse_error` when the text is not an
@@ -324,14 +324,12 @@ inline result<automaton> scan(const std::string& hoa_text,
 	}
 
 	automaton aut;
-	// A strategy with more states than this is not something ltlsynt
-	// produces for any specification this pipeline builds; an absurd
-	// count is a garbled header, not an automaton (SY-R3). Runtime
-	// parameter `ltl_hoa_max_states()` (0 = unlimited).
-	const size_t cap = ltl_hoa_max_states();
-	const long max_states = cap
-		? (long) std::min<size_t>(cap, (size_t) INT_MAX)
-		: INT_MAX;
+	// A reader sizes its tables by the state count, so a count above the
+	// bytes of the text is a garbled header, not an automaton (SY-R3): no
+	// text of that length lists that many states. Any automaton ltlsynt
+	// prints is read, however large; no option bounds it.
+	const long max_states = (long) std::min<size_t>(hoa_text.size(),
+		(size_t) INT_MAX);
 	long start = 0;
 	bool seen_states = false;
 	for (auto& ln : header) {

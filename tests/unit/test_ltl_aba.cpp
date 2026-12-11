@@ -6229,7 +6229,19 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 
 	// synthesize() spawns "ltlsynt" by name, so driving it needs a real
 	// stub in spot-bin; Windows lacks mkdtemp/chmod, and Emscripten's
-	// spawn_capture never runs a spawned command at all.
+	// spawn_capture never runs a spawned command at all. A stub answers
+	// the probes tau makes before it trusts an ltlsynt (ltlsynt_probes in
+	// src/backends/spot/spot.tmpl.h; only they pass -f) as a correct one.
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+	constexpr const char* lx_probe_answers =
+		"if [ \"$1\" = -f ]; then\n"
+		"  case \"$*\" in\n"
+		"  *--semantics=Moore*) echo UNREALIZABLE; exit 1 ;;\n"
+		"  *--verify*) echo REALIZABLE; echo '/*Strategy was verified*/'; exit 0 ;;\n"
+		"  esac\n"
+		"  echo REALIZABLE; exit 0\n"
+		"fi\n";
+#endif
 	TEST_CASE("[LX-06] an accepted exit code with empty stdout is still no verdict"
 	          * doctest::skip(!has_posix_stub_path)) {
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
@@ -6239,7 +6251,7 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 		const std::string stub = std::string(dir) + "/ltlsynt";
 		{
 			std::ofstream s(stub);
-			s << "#!/bin/sh\nexit 1\n";
+			s << "#!/bin/sh\n" << lx_probe_answers << "exit 1\n";
 		}
 		chmod(stub.c_str(), 0755);
 
@@ -6251,17 +6263,18 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 
 		auto r = synthesize("F(p0)", {}, {"p0"}, 0);
 		CHECK(!r.has_value());
-		CHECK(report_has_code(r.report(), code::solver_error));
+		CHECK(report_has_code(r.report(), code::internal_error));
 
 		std::remove(stub.c_str());
 		rmdir(dir);
 #endif
 	}
 
-	// ltlsynt's default construction can run out of acceptance sets and
-	// exit 2 without a verdict; the stub, in spot-bin, answers only under
-	// --algo=acd.
-	TEST_CASE("[LX-07] no verdict under the default construction asks acd"
+	// ltlsynt's default construction can run out of acceptance sets: it
+	// says so on stderr and exits 2 without a verdict. The stub, in
+	// spot-bin, answers only under --algo=acd, and says it ran out unless
+	// the file `quiet` is in its folder.
+	TEST_CASE("[LX-07] a construction that gives up leaves the verdict to acd"
 	          * doctest::skip(!has_posix_stub_path)) {
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 		char tmpl[] = "/tmp/tau_ltl_lx07_XXXXXX";
@@ -6269,12 +6282,17 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 		REQUIRE(dir != nullptr);
 		const std::string stub = std::string(dir) + "/ltlsynt";
 		const std::string calls = std::string(dir) + "/calls";
+		const std::string quiet = std::string(dir) + "/quiet";
 		{
 			std::ofstream s(stub);
-			s << "#!/bin/sh\necho \"$*\" >> " << calls << "\n"
+			s << "#!/bin/sh\n" << lx_probe_answers
+				<< "echo \"$*\" >> " << calls << "\n"
 				"for a in \"$@\"; do\n"
 				"  if [ \"$a\" = --algo=acd ]; then echo UNREALIZABLE; exit 1; fi\n"
-				"done\nexit 2\n";
+				"done\n"
+				"[ -f " << quiet << " ] || echo 'ltlsynt: Too many acceptance "
+				"sets used.  The limit is 32.' >&2\n"
+				"exit 2\n";
 		}
 		chmod(stub.c_str(), 0755);
 
@@ -6295,14 +6313,24 @@ TEST_SUITE("[LT-7] ltlsynt exit codes are not UNREALIZABLE verdicts") {
 		CHECK_FALSE(r.value().realizable);
 		CHECK(lines() == 2);
 
-		// a construction asked for is kept: no second call
+		// a construction asked for is replaced too, with a warning
 		synthesis_options lar;
 		lar.algo = "lar";
-		auto kept = synthesize("F(p0)", {}, {"p0"}, 0, lar);
-		CHECK(!kept.has_value());
-		CHECK(report_has_code(kept.report(), code::solver_error));
-		CHECK(lines() == 3);
+		auto asked = synthesize("F(p0)", {}, {"p0"}, 0, lar);
+		REQUIRE(asked.has_value());
+		CHECK_FALSE(asked.value().realizable);
+		CHECK(report_has_code(asked.report(), code::warning));
+		CHECK(lines() == 4);
 
+		// an exit that says nothing of acceptance sets is no give-up: no
+		// second call
+		std::ofstream(quiet).close();
+		auto failed = synthesize("F(p0)", {}, {"p0"}, 0);
+		CHECK(!failed.has_value());
+		CHECK(report_has_code(failed.report(), code::internal_error));
+		CHECK(lines() == 5);
+
+		std::remove(quiet.c_str());
 		std::remove(calls.c_str());
 		std::remove(stub.c_str());
 		rmdir(dir);

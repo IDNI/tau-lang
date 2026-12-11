@@ -56,9 +56,11 @@ def test_strategy_export():
 def test_time_limit_is_reached(real):
 	with tempfile.TemporaryDirectory() as d:
 		slow = os.path.join(d, "ltlsynt")
+		# the probes tau makes before it trusts an ltlsynt (only they pass
+		# -f) go to the real one
 		with open(slow, "w") as f:
 			f.write("#!/bin/sh\n"
-				f'case "$1" in --version) exec "{real}" "$@";; esac\n'
+				f'case "$1" in --version|-f) exec "{real}" "$@";; esac\n'
 				"sleep 30\n")
 		os.chmod(slow, stat.S_IRWXU)
 		# spot-bin is searched before PATH

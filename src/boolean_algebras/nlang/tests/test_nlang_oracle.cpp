@@ -2,6 +2,12 @@
 
 #include <compare>
 
+#ifndef _WIN32
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 #include "test_init.h"
 #include "tau_pack.h"
 #include "boolean_algebras/nlang/nlang_ba.h"
@@ -44,6 +50,38 @@ struct failing_endpoint {
 		nlang_http_timeout_sec = saved_timeout;
 	}
 };
+
+#ifndef _WIN32
+// Points the oracle at a socket of this machine that takes every
+// connection and never answers, so a request ends at nlang-http-timeout.
+struct silent_endpoint {
+	scoped_env no_proxy_upper{ "NO_PROXY", "*" };
+	scoped_env no_proxy_lower{ "no_proxy", "*" };
+	llm_options saved = nlang_llm_options();
+	size_t saved_timeout = nlang_http_timeout_sec;
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	silent_endpoint() {
+		REQUIRE( fd >= 0 );
+		sockaddr_in a{};
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		socklen_t len = sizeof a;
+		REQUIRE( bind(fd, reinterpret_cast<sockaddr*>(&a), len) == 0 );
+		REQUIRE( listen(fd, 8) == 0 );
+		REQUIRE( getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len)
+			== 0 );
+		nlang_llm_options().api_key = "test-key";
+		nlang_llm_options().endpoint = "http://127.0.0.1:"
+			+ std::to_string(ntohs(a.sin_port));
+		nlang_http_timeout_sec = 1;
+	}
+	~silent_endpoint() {
+		nlang_llm_options() = saved;
+		nlang_http_timeout_sec = saved_timeout;
+		if (fd >= 0) close(fd);
+	}
+};
+#endif
 
 } // namespace
 
@@ -125,6 +163,58 @@ TEST_CASE("without a key equivalence is decided by the text alone or UNKNOWN") {
 	nlang_llm_options() = saved;
 }
 
+// The name the configuration error of rep gives: a code::not_found node
+// that names what is not set up; nullopt when rep has none.
+static std::optional<std::string> configuration_named(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (n.tag == code::not_found)
+			if (auto name = node_attr_text(rep, n, label::name))
+				return name;
+	return std::nullopt;
+}
+
+// No answer for want of a key is a configuration error that names the
+// option, which the self-check of a verdict reads; a request that fails is
+// UNKNOWN alone.
+TEST_CASE("without a key the error names nlang-api-key") {
+	scoped_env no_openai{ "OPENAI_API_KEY", "" };
+	scoped_env no_anthropic{ "ANTHROPIC_API_KEY", "" };
+	scoped_env no_tau{ "TAU_NLANG_API_KEY", "" };
+	const llm_options saved = nlang_llm_options();
+	nlang_llm_options() = {};
+	nlang_llm_options().provider = "openai";
+	auto q = llm_query("ping");
+	CHECK( q.has_error() );
+	CHECK( configuration_named(q.report())
+		== std::optional<std::string>{ "nlang-api-key" } );
+	CHECK( configuration_named(llm_is_empty("the sky is green").report())
+		== std::optional<std::string>{ "nlang-api-key" } );
+	nlang_llm_options() = saved;
+	failing_endpoint ep;
+	auto failed = llm_query("ping");
+	CHECK( unknown(failed.report()) );
+	CHECK( !configuration_named(failed.report()) );
+}
+
+#ifndef _WIN32
+// A request that meets nlang-http-timeout meets a time limit the user set:
+// its error carries label::timeout, as the error of a bounded call does,
+// so the self-check of a verdict reads it as that limit. A request refused
+// at once does not.
+TEST_CASE("a request stopped by nlang-http-timeout carries the timeout") {
+	{
+		silent_endpoint ep;
+		auto q = llm_query("ping");
+		CHECK( q.has_error() );
+		CHECK( unknown(q.report()) );
+		CHECK( report_has_attr(q.report(), label::timeout) );
+	}
+	failing_endpoint ep;
+	auto refused = llm_query("ping");
+	CHECK( unknown(refused.report()) );
+	CHECK( !report_has_attr(refused.report(), label::timeout) );
+}
+#endif
 
 // An atom that reads "nothing" is bottom, and the order agrees with ==.
 TEST_CASE("the order of nlang values agrees with equality") {

@@ -855,6 +855,74 @@ interpreter<node>::interpreter(
 	compute_lookback_and_initial();
 }
 
+// Whether `rep`, the report of a failed check, refutes what was checked: it
+// carries an error, and each error it carries has code unsat. A check that
+// gave up (code solver_error), a refusal or an internal error is no
+// refutation.
+inline bool report_refutes(const report& rep) {
+	bool found = false;
+	for (const auto& n : rep.nodes()) {
+		if (!diag::is_error(n.tag)) continue;
+		if (n.tag != code::unsat) return false;
+		found = true;
+	}
+	return found;
+}
+
+// The code of the last error of `rep`, the error of the failed call itself
+// (the errors of its parts come before it); nullopt when it has none.
+inline std::optional<code> last_error_code(const report& rep) {
+	std::optional<code> last;
+	for (const auto& n : rep.nodes())
+		if (diag::is_error(n.tag)) last = n.tag;
+	return last;
+}
+
+// Checks the parts of one clause in their order: `check` gives a result for
+// a part, `keep` takes each result whose part is executed, and `name` writes
+// a part for the report. Returns the report that stands for the clause when
+// a part fails, nullopt when every part is executable.
+//
+// A part whose check failed without refuting it (it gave up, say) does not
+// end the search for a part that refutes the clause: the parts come in an
+// order the names of the streams decide, and whether the clause is refuted
+// must not depend on it. After such a part, the others are checked only for
+// a refutation and are not kept. The report of a part that refutes the
+// clause stands for it; failing that, the report of the first part that
+// failed. It comes last, after the report of each other failed part, kept
+// as a rejected candidate whose errors are warnings: that part did not
+// decide the clause.
+template <typename Parts, typename Check, typename Keep, typename Name>
+std::optional<report> check_clause_parts(Parts&& parts, Check&& check,
+	Keep&& keep, Name&& name)
+{
+	report out;
+	auto set_aside = [&out](std::string_view part, report&& rep) {
+		append_rejected_candidate(out, "the specification part did not "
+			"decide its clause", part, std::move(rep));
+	};
+	// the first part that failed without a refutation, and its report
+	std::optional<std::pair<std::string, report>> unrefuted;
+	for (auto&& part : parts) {
+		auto checked = check(part);
+		if (checked.has_value()) {
+			if (!unrefuted) keep(std::move(checked));
+			continue;
+		}
+		if (report_refutes(checked.report())) {
+			if (unrefuted) set_aside(unrefuted->first,
+				std::move(unrefuted->second));
+			out.append(std::move(checked).report());
+			return out;
+		}
+		if (unrefuted) set_aside(name(part), std::move(checked).report());
+		else unrefuted.emplace(name(part), std::move(checked).report());
+	}
+	if (!unrefuted) return std::nullopt;
+	out.append(std::move(unrefuted->second));
+	return out;
+}
+
 // Whether a temporal part of `fm` reads a stream at a fixed step (o1[3]).
 template <NodeType node>
 static bool reads_fixed_step_in_temporal_part(tref fm) {
@@ -1523,14 +1591,44 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	return r.with_value(std::move(chosen));
 }
 
+// The lookback of the always part of @p clause, a clause of a safety
+// specification: each of its always statements starts there, also in a part
+// of create_spec_partition that reads less far back.
+template <NodeType node>
+static int_t always_lookback_of_clause(tref clause) {
+	using tau = tree<node>;
+	trefs io_vars;
+	for (tref aw : tau::get(clause).select_top(
+		is_child<node, tau::wff_always>))
+	{
+		trefs vs = tau::get(aw).select_top(is_child<node, tau::io_var>);
+		io_vars.insert(io_vars.end(), vs.begin(), vs.end());
+	}
+	return get_max_shift<node>(io_vars);
+}
+
+// The start time from which to read the uninterpreted constants of the
+// executable form, with io variables @p io_vars, of a part of a clause whose
+// always part reads @p aw_warm_up steps back: the executable is first asked
+// at @p start_time plus the greater of its lookback and @p aw_warm_up.
+template <NodeType node>
+static int_t constants_start_time(const trefs& io_vars,
+	const int_t start_time, const int_t aw_warm_up)
+{
+	return start_time + std::max<int_t>(0,
+		aw_warm_up - get_max_shift<node>(io_vars));
+}
+
 // The condition on the uninterpreted constants under which @p part, a part
-// of a clause of a safety specification, is executable from step 0: what
+// of a clause of a safety specification whose always part reads
+// @p aw_warm_up steps back, is executable from step 0: what
 // get_executable_spec solves for the part. F when the part has no
 // executable form.
 template <NodeType node>
-static tref constants_condition_of_part(tref part) {
+static tref constants_condition_of_part(tref part, const int_t aw_warm_up) {
 	using tau = tree<node>;
-	auto executable = transform_to_execution<node>(part, 0, true);
+	auto executable = transform_to_execution<node>(part, 0, true,
+		aw_warm_up);
 	if (!executable.has_value() || !executable.value()
 		|| tau::get(executable.value()).equals_F()) return tau::_F();
 	trefs io_vars = tau::get(executable.value()).select_top(
@@ -1538,8 +1636,9 @@ static tref constants_condition_of_part(tref part) {
 	for (tref io_var : io_vars)
 		if (is_io_initial<node>(io_var)
 			&& get_io_time_point<node>(io_var) < 0) return tau::_F();
+	const int_t at = constants_start_time<node>(io_vars, 0, aw_warm_up);
 	auto constraints = get_uninterpreted_constants_constraints<node>(
-		executable.value(), io_vars, 0);
+		executable.value(), io_vars, at);
 	return constraints.has_value() && constraints.value()
 		? constraints.value() : tau::_F();
 }
@@ -1766,6 +1865,38 @@ result<interpreter<node>>
 		}
 		fails.clear();
 	};
+	// Folds the reports of the rejected clauses into r when no route
+	// executes the spec, as the answer reads them. With `refuted` (the answer
+	// is unsat), the refutations stay errors and the other failures, which
+	// did not decide the answer, become warnings. Without it (no verdict),
+	// the refutations become warnings and the other failures stay errors,
+	// folded last, so that the answer is theirs: no error of code unsat is
+	// then left to read as a refutation.
+	auto fold_failures = [&](bool refuted,
+		std::initializer_list<std::vector<std::pair<tref, report>>*> lists)
+	{
+		std::vector<std::pair<tref, report>> deciding;
+		for (auto* fails : lists) {
+			for (auto& f : *fails) {
+				if (report_refutes(f.second) == refuted)
+					deciding.push_back(std::move(f));
+				else append_rejected_candidate(r, "the specification "
+					"clause has no executable candidate",
+					TAU_TO_STR(f.first), std::move(f.second), true);
+			}
+			fails->clear();
+		}
+		fold_rejected(deciding, false);
+	};
+	// The answer without a verdict, the error `msg` with code `c` after
+	// the failures folded into r. No error of it reads as a refutation: a
+	// refutation nested in a failure that did not decide the answer (the
+	// solver found no model before a budget stopped it, say) becomes a
+	// warning.
+	auto no_verdict = [&r](code c, std::string_view msg) {
+		demote_errors_with_code(r.report(), code::unsat);
+		return r.with_assert_check_error(c, msg);
+	};
 	// Handle G(phi_A) && G(phi_B) with different BA types:
 	// the normalizer merges them into G(phi_A && phi_B) which breaks on mixed
 	// types.  Normalize each G formula independently then combine.
@@ -1875,9 +2006,9 @@ post_normalization:
 				return r.with_assert_check_error(code::solver_error,
 					"UNKNOWN: the values of the uninterpreted constants, "
 					"chosen once before the first step, could not be "
-					"computed (the data game over formulas does not "
-					"decide the specification), so it cannot be "
-					"executed");
+					"computed (neither the data game over formulas nor "
+					"the strategy of the abstraction decides the "
+					"specification), so it cannot be executed");
 			}
 			{
 				report rep = std::move(cond_r).report();
@@ -1988,13 +2119,17 @@ post_normalization:
 			print_chosen_constants<node>(i.constants_, constant_order);
 			return r.with_assert_check_value(std::move(i));
 		};
-		// ltl-compositional: the parts that share no output each play
-		// their own data-game strategy, when every part has one.
-		if ((ltl_compositional_param || ltl_run_by_parts) && !witness_ltl_route
-			&& !counter_route && !disjunction_route)
-			if (trefs parts = ltl_output_groups<node>(spec);
-				!parts.empty())
-		{
+		// The parts of the specification that share no output
+		// (ltl_output_groups), each with its own data-game strategy: empty
+		// unless every part has one. The reports of the parts go to
+		// part_reports, and a part without a strategy to failed_part.
+		std::vector<report> part_reports;
+		tref failed_part = nullptr;
+		auto part_providers = [&]() {
+			std::vector<std::shared_ptr<data_game_step_provider<node>>>
+				providers;
+			trefs parts = ltl_output_groups<node>(spec);
+			if (parts.empty()) return providers;
 			// The data game plays a part with a game operator and an
 			// output; any other part joins such a part.
 			auto writes = [](tref part) {
@@ -2012,47 +2147,98 @@ post_normalization:
 					games.front() = tau::build_wff_and(games.front(),
 						part);
 			}
-			parts = games.size() > 1 ? games : trefs{};
-			std::vector<std::shared_ptr<data_game_step_provider<node>>>
-				providers;
-			std::vector<report> part_reports;
-			for (tref part : parts) {
+			if (games.size() < 2) return providers;
+			for (tref part : games) {
 				std::shared_ptr<data_game_strategy<node>> part_strategy;
 				bool part_unrealizable = false;
 				auto got = ltl_to_safety_formula_full<node>(part,
 					&part_strategy, false, &part_unrealizable);
-				if (!got.has_value() || !part_strategy) {
-					providers.clear();
-					part_reports.push_back(std::move(got).report());
-					report parts_rep;
-					for (report& rep : part_reports)
-						parts_rep.append(std::move(rep));
-					append_rejected_candidate(r, "a part of the "
-						"specification has no data-game strategy; it "
-						"runs as a whole", TAU_TO_STR(part),
-						std::move(parts_rep));
-					break;
-				}
+				const bool made = got.has_value() && part_strategy;
 				part_reports.push_back(std::move(got).report());
+				if (!made) {
+					failed_part = part;
+					providers.clear();
+					return providers;
+				}
 				providers.push_back(std::make_shared<
 					data_game_step_provider<node>>(
 						std::move(part_strategy), part));
 			}
-			if (!providers.empty()) {
-				LOG_DEBUG << "Each output group plays its own data-game "
-					"strategy: " << LOG_VAL(parts);
+			return providers;
+		};
+		auto play_parts = [&](std::vector<std::shared_ptr<
+			data_game_step_provider<node>>> providers)
+		{
+			LOG_DEBUG << "Each output group plays its own data-game "
+				"strategy";
+			for (report& rep : part_reports) r.append(std::move(rep));
+			part_reports.clear();
+			return play_game(std::make_shared<
+				composite_step_provider<node>>(
+					std::move(providers)), std::nullopt);
+		};
+		// ltl-compositional: the parts that share no output each play
+		// their own data-game strategy, when every part has one. So does
+		// a spec that reads more stream positions than a verdict decides
+		// whole (ltl_split_verdict_above): one game over all the parts
+		// grows exponentially with them. Below that the whole spec plays
+		// first, and the parts play when it gives no strategy (below):
+		// the route of the verdict (decide_ltl_aba_realizable), so the
+		// self-check of a verdict runs this same program.
+		const bool parts_first = ltl_compositional_param
+			|| stream_positions<node>(spec) > ltl_split_verdict_above;
+		const bool may_split = !witness_ltl_route && !counter_route
+			&& !disjunction_route;
+		if (parts_first && may_split) {
+			if (auto providers = part_providers(); !providers.empty())
+				return play_parts(std::move(providers));
+			if (failed_part) {
+				report parts_rep;
 				for (report& rep : part_reports)
-					r.append(std::move(rep));
-				return play_game(std::make_shared<
-					composite_step_provider<node>>(
-						std::move(providers)), std::nullopt);
+					parts_rep.append(std::move(rep));
+				append_rejected_candidate(r, "a part of the "
+					"specification has no data-game strategy; it "
+					"runs as a whole", TAU_TO_STR(failed_part),
+					std::move(parts_rep));
 			}
+			part_reports.clear();
 		}
 		auto full = by_game ? std::move(*by_game)
 			: ltl_to_safety_formula_full<node>(spec, &data_strategy,
 				counter_route || disjunction_route, &unrealizable);
+		// The whole spec gives no strategy: the parts are tried second, as
+		// the verdict tries them, and play when each gives one. The whole
+		// is then a rejected candidate; otherwise its answer stands, and
+		// the reports of the parts are dropped.
+		if (!parts_first && may_split
+			&& (!full.has_value()
+				|| (!data_strategy && !std::get<0>(full.value()))))
+		{
+			if (auto providers = part_providers(); !providers.empty()) {
+				append_rejected_candidate(r, "the specification as one "
+					"game has no strategy; its parts each play their "
+					"own", TAU_TO_STR(spec), std::move(full).report());
+				return play_parts(std::move(providers));
+			}
+			part_reports.clear();
+		}
 		if (!full.has_value()) {
-			fold_rejected(safety_failures, false);
+			// No strategy refutes the spec only when it was shown
+			// unrealizable on the way. Any other failure (a give-up, a
+			// refusal) leaves it undecided: the answer keeps the code of
+			// that failure, never unsat.
+			if (!unrealizable) {
+				// a refutation nested in the failure did not decide it
+				demote_errors_with_code(full.report(), code::unsat);
+				const code failed = last_error_code(full.report())
+					.value_or(code::solver_error);
+				fold_failures(false, { &safety_failures });
+				r.merge(std::move(full));
+				return no_verdict(failed, "Tau specification is not "
+					"executable: no strategy was synthesised (see "
+					"`realizable`)");
+			}
+			fold_failures(true, { &safety_failures });
 			r.merge(std::move(full));
 			return r.with_assert_check_error(code::unsat,
 				"Tau specification is not executable: no strategy "
@@ -2075,23 +2261,27 @@ post_normalization:
 		// unrealizable, undecided or not encodable as a safety formula;
 		// `realizable` tells which
 		if (!safety_spec && (counter_route || disjunction_route)) {
-			fold_rejected(safety_failures, false);
+			// This route decides the spec as given: shown unrealizable,
+			// it is refuted, whatever the safety pipeline left undecided.
+			fold_failures(unrealizable, { &safety_failures });
 			if (unrealizable) return r.with_assert_check_error(
 				code::unsat, "Tau specification is unsat");
-			return r.with_assert_check_error(code::solver_error,
+			return no_verdict(code::solver_error,
 				"UNKNOWN: whether the Tau specification is "
 				"realizable could not be decided, so it cannot "
 				"be executed");
 		}
 		if (!safety_spec && unrealizable) {
-			fold_rejected(safety_failures, false);
+			fold_failures(true, { &safety_failures });
 			return r.with_assert_check_error(code::unsat,
 				"Tau specification is not executable: it is "
 				"unrealizable, no choice of output values keeps "
 				"it for all inputs");
 		}
+		// not shown unrealizable: no verdict
 		if (!safety_spec) {
-			return r.with_assert_check_error(code::unsat,
+			fold_failures(false, { &safety_failures });
+			return no_verdict(code::solver_error,
 				"Tau specification is not executable: no strategy "
 				"was synthesised (see `realizable`)");
 		}
@@ -2132,6 +2322,8 @@ post_normalization:
 		for (tref clause : clauses_to_try) {
 			union_find_with_sets<decltype(stream_comp), node> parts_of(
 				stream_comp);
+			const int_t aw_warm_up =
+				always_lookback_of_clause<node>(clause);
 			tref all_parts = tau::_T();
 			for (auto& [part, out_rep] : create_spec_partition(clause,
 				parts_of))
@@ -2140,7 +2332,8 @@ post_normalization:
 					game_constants);
 				if (!tau::get(part_t).find_top(is_uconst<node>)) continue;
 				all_parts = tau::build_wff_and(all_parts,
-					constants_condition_of_part<node>(part_t));
+					constants_condition_of_part<node>(part_t,
+						aw_warm_up));
 				if (tau::get(all_parts).equals_F()) break;
 			}
 			some_clause = tau::build_wff_or(some_clause, all_parts);
@@ -2162,27 +2355,30 @@ post_normalization:
 		union_find_with_sets<decltype(stream_comp), node> output_partition(stream_comp);
 		auto spec_partition = create_spec_partition(clause, output_partition);
 		std::vector<htrefs> ubt_ctn;
-		bool executable = true;
 		std::vector<std::pair<htref, htref>> clause_constants
 			= spec_constants;
-		for (auto& [spec_part, out_rep] : spec_partition) {
-			tref clause_t = spec_part->get();
-			auto ubd_ctn_part = get_executable_spec(clause_t, 0,
-				&clause_constants);
-			if (!ubd_ctn_part.has_value()) {
-				// Need to try next clause
-				LOG_DEBUG << "Clause rejected, its part has no executable "
-					"spec: " << LOG_FM(clause_t);
-				clause_failures.emplace_back(clause,
-					std::move(ubd_ctn_part).report());
-				executable = false; break;
-			}
-			tref part = ubd_ctn_part.value();
-			r.merge(std::move(ubd_ctn_part));
-			ubt_ctn.push_back({ tree<node>::geth(part) });
-			keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1);
+		const int_t aw_warm_up =
+			always_lookback_of_clause<node>(clause);
+		auto failure = check_clause_parts(spec_partition,
+			[&](const auto& part) {
+				tref clause_t = part.first->get();
+				return get_executable_spec(clause_t, 0, &clause_constants,
+					aw_warm_up);
+			},
+			[&](auto&& checked) {
+				tref part = checked.value();
+				r.merge(std::move(checked));
+				ubt_ctn.push_back({ tree<node>::geth(part) });
+				keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1);
+			},
+			[](const auto& part) { return TAU_TO_STR(part.first->get()); });
+		if (failure) {
+			// Need to try next clause
+			LOG_DEBUG << "Clause rejected, a part has no executable "
+				"spec: " << LOG_FM(clause);
+			clause_failures.emplace_back(clause, std::move(*failure));
+			continue;
 		}
-		if (!executable) continue;
 		// All parts of spec are realizable; each starts with a single
 		// alternative (I1).
 		std::vector<std::pair<htrefs, htref>> spec_parts;
@@ -2283,6 +2479,24 @@ post_normalization:
 		counter_route = true;
 		spec = spec_as_given;
 		goto post_normalization;
+	}
+	// The spec is unsat only when every clause was refuted, and so was each
+	// one of the route tried before. A clause whose check gave up at a
+	// limit, or failed otherwise, leaves the spec undecided: the answer is
+	// then that failure, whose own error comes last.
+	auto refuted = [](const std::vector<std::pair<tref, report>>& fails) {
+		return std::ranges::all_of(fails, [](const auto& f) {
+			return report_refutes(f.second); });
+	};
+	if (!refuted(safety_failures) || !refuted(clause_failures)) {
+		LOG_DEBUG << "No clause of the spec is executable, and not every "
+			"clause was refuted: no verdict";
+		fold_failures(false, { &safety_failures, &clause_failures });
+		// a refutation nested in a failure did not decide it
+		demote_errors_with_code(r.report(), code::unsat);
+		if (r.has_error()) return r;
+		return r.with_assert_check_error(code::internal_error,
+			"a clause of the specification was rejected without a reason");
 	}
 	// Given specification is not realizable
 	LOG_DEBUG << "No clause of the spec is executable: the spec is unsat";
@@ -4244,7 +4458,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 template <NodeType node>
 result<tref> interpreter<node>::get_executable_spec(
 	tref& clause, const int_t start_time,
-	std::vector<std::pair<htref, htref>>* chosen)
+	std::vector<std::pair<htref, htref>>* chosen, const int_t aw_warm_up)
 {
 	result<tref> r;
 	if (!clause) {
@@ -4256,13 +4470,18 @@ result<tref> interpreter<node>::get_executable_spec(
 		clause = read_chosen_constants<node>(clause, *chosen);
 	LOG_TRACE << "get_executable_spec/clause: " << LOG_FM(clause);
 	LOG_TRACE << "get_executable_spec/start_time: " << start_time;
+	LOG_TRACE << "get_executable_spec/aw_warm_up: " << aw_warm_up;
 
 	tref executable;
 	{
 		auto sc = r.open("transform_to_execution");
+		// The code below is given only to a malformed answer (no value
+		// and no error), which refutes nothing: a refutation is the
+		// value F (below).
 		TAU_TRY_OR(executable,
-			transform_to_execution<node>(clause, start_time, true),
-			code::unsat, "Specification part could not be "
+			transform_to_execution<node>(clause, start_time, true,
+				aw_warm_up),
+			code::internal_error, "Specification part could not be "
 			"transformed to an executable form");
 	}
 	LOG_DEBUG << "Executable form of the part (transform_to_execution): "
@@ -4282,8 +4501,10 @@ result<tref> interpreter<node>::get_executable_spec(
 		}
 	}
 	// compute model for uninterpreted constants and solve it
+	const int_t at = constants_start_time<node>(io_vars, start_time,
+		aw_warm_up);
 	TAU_TRY(tref constraints, get_uninterpreted_constants_constraints<node>(
-		executable, io_vars, start_time));
+		executable, io_vars, at));
 	if (tau::get(constraints).equals_F()) {
 		return r.with_assert_check_error(code::unsat,
 			"Uninterpreted-constant constraints are unsatisfiable");
@@ -4321,11 +4542,13 @@ result<tref> interpreter<node>::get_executable_spec(
 /** @internal @copydoc interpreter::compute_part_continuations @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs& ctns,
-	const int_t start_time, std::vector<std::pair<htref, htref>>* chosen)
+	const int_t start_time, std::vector<std::pair<htref, htref>>* chosen,
+	const int_t aw_warm_up)
 {
 	result<bool> r;
 	LOG_TRACE << "compute_part_continuations/alts: " << LOG_VAL(alts);
 	LOG_TRACE << "compute_part_continuations/start_time: " << start_time;
+	LOG_TRACE << "compute_part_continuations/aw_warm_up: " << aw_warm_up;
 	// Uninterpreted constants are solved per alternative here; a model is
 	// baked into the alternative it was solved on, so each alternative
 	// stays self-consistent even when the chosen values differ.
@@ -4379,7 +4602,8 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		tref clause_t = alt->get();
 		// With @p chosen a constant solved in an earlier alternative is
 		// read at its value here: one value for the whole run.
-		auto ctn_r = get_executable_spec(clause_t, start_time, chosen);
+		auto ctn_r = get_executable_spec(clause_t, start_time, chosen,
+			aw_warm_up);
 		if (!ctn_r.has_value()) {
 			// The executability transform judges universal
 			// executability over all inputs, so it rejects a
@@ -5059,6 +5283,11 @@ result<typename interpreter<node>::update_plan>
 				"the continuation partition out of step; refusing "
 				"the update");
 		}
+		// Every always statement of the clause starts at the deepest
+		// lookback of any (README "Lookback initialization"), also in a
+		// part that reads less far back: the parts it revises and those
+		// it adds are decided from there.
+		const int_t aw_warm_up = always_lookback_of_clause<node>(clause);
 		union_find_with_sets<decltype(stream_comp), node> uf(stream_comp);
 		auto upd_partition = create_spec_partition(clause, uf);
 		// Merge current output_partition into uf
@@ -5161,7 +5390,8 @@ result<typename interpreter<node>::update_plan>
 					<< " by " << LOG_FM(collected_updates[i]);
 				auto revision_r = pointwise_revision(
 					current_spec[i].first,
-					collected_updates[i], time_point);
+					collected_updates[i], time_point, true,
+					nullptr, aw_warm_up);
 				// nullopt when no update clause yields a sat
 				// revision or the definitions in a clause do
 				// not settle; without a revised part the
@@ -5231,9 +5461,11 @@ result<typename interpreter<node>::update_plan>
 					"unchanged";
 			}
 			if (!need_recompute) continue;
+			// A part recomputed here holds a part of the clause: a
+			// merge joins two parts only through one.
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
 			auto cpc_r = compute_part_continuations(current_spec[i].first,
-				current_ubd_ctn[i], time_point, &chosen);
+				current_ubd_ctn[i], time_point, &chosen, aw_warm_up);
 			update_failures.emplace_back(part_before_cpc,
 				std::move(cpc_r).report());
 			if (!cpc_r.has_value()) {
@@ -5250,7 +5482,7 @@ result<typename interpreter<node>::update_plan>
 		for (auto& upd : upd_partition) {
 			tref clause_t = upd.first->get();
 			auto new_ubd_ctn_r = get_executable_spec(clause_t, time_point,
-				&chosen);
+				&chosen, aw_warm_up);
 			upd.first = tree<node>::geth(clause_t);
 			if (!new_ubd_ctn_r.has_value()) {
 				LOG_DEBUG << "New update part is not executable: the "
@@ -6261,9 +6493,12 @@ result<typename interpreter<node>::update_plan>
 			std::vector<htrefs> ubt;
 			std::vector<std::pair<htrefs, htref>> parts;
 			bool executable = true;
+			const int_t aw_warm_up =
+				always_lookback_of_clause<node>(clause);
 			for (auto& [part, rep] : partition) {
 				tref part_t = part->get();
-				auto ctn = get_executable_spec(part_t, time_point);
+				auto ctn = get_executable_spec(part_t, time_point,
+					nullptr, aw_warm_up);
 				if (!ctn.has_value()) {
 					failures.emplace_back(clause,
 						std::move(ctn).report());
@@ -6799,7 +7034,7 @@ static tref pwr_always_part(tref clause) {
 template <NodeType node>
 result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	const htrefs& alts_in, tref update, const int_t start_time,
-	bool check_goals, tref* revised_clause)
+	bool check_goals, tref* revised_clause, const int_t aw_warm_up)
 {
 	// the update clause the returned alternatives are revised by
 	auto revised_by = [&](tref c) {
@@ -6811,6 +7046,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	LOG_TRACE << "pointwise_revision/alts_in: " << LOG_VAL(alts_in);
 	LOG_TRACE << "pointwise_revision/update: " << LOG_FM(update);
 	LOG_TRACE << "pointwise_revision/start_time: " << start_time;
+	LOG_TRACE << "pointwise_revision/aw_warm_up: " << aw_warm_up;
 	// One report per revision probe, kept with the clause it was tried
 	// on. A probe is a rejected candidate only when this call still
 	// returns a revised value; when no clause revises at all, the
@@ -6947,7 +7183,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		// Check if the update by itself is sat from current time point onwards
 		// taking the memory into account
 		TAU_TRY(bool clause_sat, pwr_memo_sat<node>(clause,
-			start_time, &memo));
+			start_time, &memo, aw_warm_up));
 		if (!clause_sat) {
 			LOG_DEBUG << "Update clause unsat from step " << start_time
 				<< ", skipped: " << LOG_FM(clause);
@@ -7026,7 +7262,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				build_wff_and<node>(sts));
 			if (!check_goals) return r.with_value(with);
 			TAU_TRY(bool sat, pwr_memo_sat<node>(with,
-				start_time, &memo));
+				start_time, &memo, aw_warm_up));
 			return r.with_value(sat ? with : base);
 		};
 
@@ -7104,7 +7340,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				tau::build_wff_or(live_bodies)),
 				build_wff_and<node>(upd_sometime));
 			TAU_TRY(bool plain_ok, pwr_memo_sat<node>(gate,
-				start_time, &memo));
+				start_time, &memo, aw_warm_up));
 			LOG_DEBUG << "Gate, the update with the aligned spec bodies, is "
 				<< (plain_ok ? "sat: " : "unsat: ") << LOG_FM(gate);
 			if (!plain_ok && !upd_always) {
@@ -7153,7 +7389,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// the steps where they cooperate.
 				{
 					auto live = is_tau_formula_sat<node>(
-						inputs_as_outputs<node>(alt), start_time);
+						inputs_as_outputs<node>(alt), start_time,
+						false, aw_warm_up);
 					if (live.has_value()) {
 						bool alive = live.value();
 						r.merge(std::move(live));
@@ -7649,10 +7886,12 @@ interpreter<node>::admissible_outputs(size_t max_results)
 		};
 		auto solve_res = solve<node>(current_form, opts);
 		if (!solve_res.has_value()
-			&& report_has_code(solve_res.report(), code::unsat))
+			&& report_fails_only_with(solve_res.report(), code::unsat))
 		{
 			// Enumeration exhaustion: solve() reports ordinary
-			// code::unsat once the candidate space runs out. That is
+			// code::unsat alone once the candidate space runs out (a
+			// value given up for its size adds code::solver_error,
+			// and the space may hold more). That is
 			// the normal way this loop ends, not a solver failure, so
 			// it folds in demoted -- like a rejected candidate --
 			// instead of failing the call and discarding results.

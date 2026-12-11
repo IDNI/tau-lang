@@ -16,11 +16,17 @@ set(TESTS
 	implicit_always_warning
 	overflow_warnings
 	program_set
+	registered_definitions
 )
 
 foreach(TEST IN LISTS TESTS)
 	add("test_api-${TEST}")
 endforeach()
+
+# Printing a report with an open scope aborts a DBG build, and an abort
+# inside doctest's report of a failed check hangs the process: a regression
+# fails on this limit instead of the default one.
+set_tests_properties(test_api-registered_definitions PROPERTIES TIMEOUT 120)
 
 include(tau-cross-test-environment)
 tau_set_cross_test_environment()

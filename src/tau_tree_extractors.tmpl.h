@@ -2411,18 +2411,31 @@ static bool reads_now_or_before(tref part) {
 }
 
 // `part` with the written literal `v[t] = v[t]` on its first relative io
-// variable `v`, conjoined at the body of child `i` when `part` is a
-// statement, else at the top. A statement starts at its deepest written
-// lookback (pin_written_warm_ups), so once delayed the literal keeps the
-// start a statement without a reference at `t` or before would lose.
+// variable `v`, or on the first one of `clause` when `part` reads none,
+// conjoined at the body of child `i` when `part` is a statement, else at the
+// top. A statement starts at its deepest written lookback
+// (pin_written_warm_ups), so once delayed the literal keeps the start a
+// statement without a reference at `t` or before would lose; one that reads
+// no relative stream, such as `F [t < 0]`, has its time constraints delayed
+// all the same.
 template <NodeType node>
-static tref anchor_at_now(tref part, size_t i, bool statement) {
+static tref anchor_at_now(tref part, size_t i, bool statement,
+	tref clause = nullptr)
+{
 	using tau = tree<node>;
-	tref v = nullptr;
-	for (tref x : tau::get(part).select_top(is_child<node, tau::io_var>))
-		if (!is_io_initial<node>(x)) { v = x; break; }
+	auto first_relative = [](tref n) -> tref {
+		for (tref x : tau::get(n).select_top(is_child<node, tau::io_var>))
+			if (!is_io_initial<node>(x)) return x;
+		return nullptr;
+	};
+	tref v = first_relative(part);
+	if (!v && clause) v = first_relative(clause);
 	if (!v) return part;
-	tref now = tau::get(tau::bf, delay_part<node>(v, forward_offset<node>(v)));
+	// v at `t`: `x[t+k]` delayed by k, `x[t-k]` by -k
+	const auto& off = tau::get(io_var_node<node>(v))[1][0];
+	const int_t ahead = off.is(tau::shift) ? -get_io_shift<node>(v)
+		: forward_offset<node>(v);
+	tref now = tau::get(tau::bf, delay_part<node>(v, ahead));
 	tref lit = tau::build_bf_eq(now, now);
 	if (!statement) return tau::build_wff_and(part, lit);
 	trefs ch = tau::get(part)[0].get_children();
@@ -2584,7 +2597,7 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 			for (tref st : tau::get(c).select_top(is_statement))
 				if (!reads_now_or_before<node>(st))
 					anchored[st] = anchor_at_now<node>(st,
-						body_of(st), true);
+						body_of(st), true, c);
 			// so does a disjunct outside every statement, such as a
 			// since or a trigger beside one: it starts at its own
 			// lookback, which the delay must move with it. One under E
