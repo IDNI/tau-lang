@@ -1389,7 +1389,7 @@ their number.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `gr1-route` | `auto` | `auto`: the GR(1) engine decides first, and a cap (`max-fixpoint-steps`), `gr1-timeout` or an error falls back to `ltlsynt`. `native`: never `ltlsynt`; the same events answer UNKNOWN, and `run` plays the strategy of the game. `off`: the `ltlsynt` route. |
+| `gr1-route` | `auto` | `auto`: the GR(1) engine decides first, and `gr1-timeout` or an error falls back to `ltlsynt`. `native`: never `ltlsynt`; the same events answer UNKNOWN, and `run` plays the strategy of the game. `off`: the `ltlsynt` route. |
 | `gr1-implication` | `plain` | The meaning of `A -> G` (see [Assume-guarantee specifications](#assume-guarantee-specifications)). |
 | `gr1-timeout` | 5 | Seconds the fixpoints may take for one game, checked between their steps (0 = unlimited). |
 

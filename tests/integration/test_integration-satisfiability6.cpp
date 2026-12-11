@@ -939,24 +939,6 @@ TEST_SUITE("satisfiability helpers") {
 		REQUIRE( v.has_value() );
 		CHECK( tau::get(v.value()).equals_F() );
 	}
-
-	TEST_CASE("transform_to_execution: the flag search gives up at its limit") {
-		struct restore {
-			size_t saved = max_flag_search_steps;
-			~restore() { max_flag_search_steps = saved; }
-		} keep;
-		max_flag_search_steps = 1;
-		// the clause sat decides: the normal form of the spec
-		auto nf = normalizer<node_t>(spec_or_fail("(always o1[t]:bv[4] = "
-			"o1[t-1]:bv[4] + {1}:bv[4]) && o1[0]:bv[4] = {0}:bv[4] && "
-			"(sometimes o1[t]:bv[4] = {10}:bv[4])."));
-		REQUIRE( nf.has_value() );
-		tref fm = nf.value();
-		CHECK( !transform_to_execution<node_t>(fm, 0, false, false).has_value() );
-		auto v = transform_to_execution<node_t>(fm, 0, false, true);
-		REQUIRE( v.has_value() );
-		CHECK( tau::get(v.value()).equals_T() );
-	}
 #endif // TAU_PACK_HAS_BA_BV
 }
 

@@ -50,11 +50,6 @@ add_repl_test(gr1-sat_section_2_4_sample
 	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FAIL_REGEX "${_no_spot}" REQUIRES bv)
 add_repl_test(gr1-auto_is_the_default "realizable ${_arb3}"
 	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" FAIL_REGEX "ltlsynt_calls" REQUIRES bv)
-# a cap of 1 step makes the native fixpoint give up; auto falls back to ltlsynt
-add_repl_test(gr1-auto_falls_back_at_the_cap "realizable ${_arb3}"
-	"\\[ltl_aba\\] REALIZABLE" FLAGS --max-fixpoint-steps 1 REQUIRES ltlsynt bv)
-add_repl_test(gr1-native_reports_unknown_at_the_cap "realizable ${_arb3}"
-	"UNKNOWN" FLAGS --gr1-route native --max-fixpoint-steps 1 NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(gr1-ltl_prints_the_decomposition
 	"ltl ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))"
 	"assumptions:.*guarantees:.*\\[gr1\\] REALIZABLE" REQUIRES bv)

@@ -128,24 +128,6 @@ TEST_SUITE("gr1 solve_gr1") {
 			{ "i1[t]:sbf = 1" }), 1);
 		CHECK( tau::get(sol.stages.win).equals_F() );
 	}
-
-	TEST_CASE("the cap gives up") {
-		struct restore {
-			size_t saved = max_fixpoint_steps;
-			~restore() { max_fixpoint_steps = saved; }
-		} keep;
-		max_fixpoint_steps = 1;
-		auto s = shape_of("o2[t]:sbf = o1[t-1]:sbf && o3[t]:sbf = o2[t-1]:sbf "
-			"&& o4[t]:sbf = o3[t-1]:sbf", { "o4[t]:sbf = 1" });
-		std::set<std::pair<std::string, int_t>> initials;
-		auto r = solve_gr1<node_t>(s, initials, 3);
-		REQUIRE( !r.has_value() );
-		std::ostringstream why;
-		r.report().print(idni::diagnostics::sinks{
-			.error = &why, .warning = &why, .info = {} },
-			term::colors(false));
-		CHECK( why.str().find("max-fixpoint-steps") != std::string::npos );
-	}
 }
 
 static gr1_shape<node_t> recognized(const char* spec) {

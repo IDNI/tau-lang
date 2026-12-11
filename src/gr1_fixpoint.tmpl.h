@@ -19,10 +19,6 @@ inline std::optional<std::chrono::steady_clock::time_point> gr1_deadline() {
 		+ std::chrono::seconds(gr1_timeout_param);
 }
 
-inline bool gr1_over_cap(size_t steps) {
-	return max_fixpoint_steps && steps > (size_t)max_fixpoint_steps;
-}
-
 // The closed formula of @p fm read at step @p t and before: every step from
 // @p t down to 0 quantified as a step is, all inputs then some outputs, the
 // earliest step outermost, and the positions before step 0 outside them.
@@ -106,16 +102,6 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 		return std::nullopt;
 	};
 
-	// the cap of max-fixpoint-steps, worded as find_fixpoint_chi words it
-	auto cap = [&](const char* loop) -> result<gr1_solution<node>> {
-		return r.with_error(code::solver_error, std::string(
-			"solve_gr1: the ") + loop + " fixpoint exceeded "
-			+ std::to_string(max_fixpoint_steps)
-			+ " steps without reaching a fixpoint, giving up; raise "
-			"--max-fixpoint-steps (`set max-fixpoint-steps`, "
-			"0 = unlimited) to decide this specification",
-			{{label::limit, max_fixpoint_steps}});
-	};
 	gr1_solution<node> sol;
 	sol.time_point = time_point;
 	size_t stages = 0;
@@ -143,7 +129,8 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 			std::vector<std::vector<tref>>{ {} });
 		tref z = tau::_F();
 		for (;;) {
-			if (gr1_over_cap((size_t)sol.rounds + 1)) return cap("outer");
+			// the user's time and memory limits are the only bounds
+			check_limits();
 			TAU_TRY(tref pre_z, pre(z));
 			trefs zs;
 			for (size_t j = 0; j < goals.size(); ++j) {
@@ -152,21 +139,21 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 						pre_z)));
 				tref y = tau::_T();
 				std::vector<tref> layers;
-				for (size_t steps = 1;; ++steps) {
+				for (;;) {
 					if (auto why = stopped())
 						return r.with_error(code::solver_error, *why);
-					if (gr1_over_cap(steps)) return cap("middle");
+					check_limits();
 					TAU_TRY(tref pre_y, pre(y));
 					tref stay = tau::build_wff_and(away, pre_y);
 					tref next = tau::_T();
 					std::vector<tref> layer;
 					for (size_t i = 0; i < owed.size(); ++i) {
 						tref x = tau::_F();
-						for (size_t k = 1;; ++k) {
+						for (;;) {
 							if (auto why = stopped())
 								return r.with_error(
 									code::solver_error, *why);
-							if (gr1_over_cap(k)) return cap("inner");
+							check_limits();
 							TAU_TRY(tref pre_x, pre(x));
 							TAU_TRY(tref nx, normalize_non_temp<
 								node>(tau::build_wff_or(broken,
@@ -218,8 +205,8 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 	}
 	tref z = safety;
 	for (;;) {
-		if (gr1_over_cap((size_t)sol.rounds + 1))
-			return cap("outer");
+		// the user's time and memory limits are the only bounds
+		check_limits();
 		TAU_TRY(tref pre_z, pre(z));
 		std::vector<std::vector<tref>> ys;
 		std::vector<std::vector<std::vector<tref>>> xs;
@@ -233,8 +220,7 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 			for (;;) {
 				if (auto why = stopped())
 					return r.with_error(code::solver_error, *why);
-				if (gr1_over_cap(yj.size()))
-					return cap("middle");
+				check_limits();
 				TAU_TRY(tref pre_y, pre(y));
 				tref reach = tau::build_wff_or(goal, pre_y);
 				tref next;
@@ -248,13 +234,12 @@ result<gr1_solution<node>> solve_gr1(const gr1_shape<node>& shape,
 					next = tau::_F();
 					for (size_t i = 0; i < waits.size(); ++i) {
 						tref x = safety;
-						for (size_t k = 1;; ++k) {
+						for (;;) {
 							if (auto why = stopped())
 								return r.with_error(
 									code::solver_error,
 									*why);
-							if (gr1_over_cap(k))
-								return cap("inner");
+							check_limits();
 							TAU_TRY(tref pre_x, pre(x));
 							TAU_TRY(tref nx, normalize_non_temp<
 								node>(tau::build_wff_and(
