@@ -31,6 +31,16 @@ add_error_quits_test(explain "${_osc} explain f(1) = 0" "${_osc_error}")
 add_error_quits_test(run_setup "${_osc} run f(1) = 0" "${_osc_error}")
 add_error_quits_test(run_no_session "run" "no run to continue")
 
+# Under --error-quits a refused command ends the line and tau: a history
+# entry that does not exist inside a formula, and a definition that does not
+# type on an `overflow off` line. No command after it runs (no `%` after the
+# error).
+add_error_quits_test(missing_history_entry "x = 0. sat (%3) && T. y = 0"
+	"does not exist[^%]*$")
+add_error_quits_test(overflow_off_refused_definition
+	"overflow off. f(x):bv[8] := x + x. n f({255}:bv[8])"
+	"cannot do arithmetic[^%]*$" REQUIRES bv)
+
 # A normal form command that fails, here onf of a term.
 add_error_quits_test(onf "onf x x" "Invalid formula")
 

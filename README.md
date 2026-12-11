@@ -2730,12 +2730,10 @@ the same in both modes.
 **A line of several commands.** Its commands run one by one, as under
 "Basic REPL commands": each is typed in the mode and the state the
 commands before it left, after an `overflow on|off` or a `reset` among
-them as after any other command. A line that holds `overflow off` (or,
-in an `overflow off` session, a directive or a `reset`) stops at a command
-that does not parse or type. On any other line a command refused when it
-is typed or run does not stop the commands after it, unless
-`--error-quits` is set. A line that does not parse runs none of its
-commands.
+them as after any other command. A command refused when it is typed or
+run, or one that names a history entry that does not exist, does not stop
+the commands after it, unless `--error-quits` is set. A line that does not
+parse runs none of its commands.
 
 ### Exact (widened) arithmetic mode
 
