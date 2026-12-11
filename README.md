@@ -4331,11 +4331,13 @@ If `update` is not satisfiable, it normalizes to `F` and no update is applied.
 
 In case `update` is satisfiable, the following steps are performed:
 
-1) `update` can refer to previous memory positions by using negative numbers in a stream index,
-for example `o1[-k]`. Let `t` be the current time point of execution. Then `o1[-k]` is replaced with
-the value at `o1[t-k]`. If no such memory position is present, no update is performed. Furthermore,
-`t-k` must not be below 0. After replacing all such streams with
-the respective value from the memory, it is checked again if `update` is satisfiable given these memory references.
+1) `update` can refer to the steps the run played by using negative numbers in a stream index,
+for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
+writes it to `u`. Then `o1[-k]` is replaced with the value of `o1` at step `t-k`: `o1[-1]` is the
+value of the step that wrote the update. The run keeps every value it played, so `k` may reach past
+the lookback of the specification; when the run has no value of `o1` at step `t-k`, or `t-k` is
+below 0, no update is performed. After replacing all such streams with
+the respective value, it is checked again if `update` is satisfiable given these memory references.
 If it is unsatisfiable, no update is performed. Otherwise, we move to the next step:
 2) The running specification is stored as **parts**: the clauses that share an output stream
 form one part. Only the parts that share an output with `update` are revised; the others, among them

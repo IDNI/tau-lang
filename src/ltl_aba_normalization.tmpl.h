@@ -2270,11 +2270,24 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 				}
 				split_in_past[c] = split;
 				if (!outside_past(fm, c)) continue;
-			} else if (later && ltl_finite_decision)
+			} else if (later && ltl_finite_decision) {
+				// a bitvector up to ltl-fixed-step-split-max-bits bits is
+				// split into its values above
+				bool all_bv = true;
+				for (tref v : tau::get(c).select_top(
+					is_child<node, tau::io_var>))
+						if (is_io_initial<node>(v)
+							&& bv_width(type_of(v)) <= 0)
+								all_bv = false;
 				return r.with_error(code::unsupported_operation,
-					"a forward reference [t+k] in a clause with since or "
-					"trigger is not supported",
+					std::string("a comparison of step t with a later fixed "
+					"step inside since or trigger is not supported over "
+					"finite traces")
+					+ (all_bv ? "; a bitvector of at most "
+						"ltl-fixed-step-split-max-bits bits is split into "
+						"its values" : ""),
 					{{label::value, truncate_for_message(TAU_TO_STR(c))}});
+			}
 		}
 		std::vector<std::pair<tref, std::string>> fixed; // node, key
 		int_t K = 0;
