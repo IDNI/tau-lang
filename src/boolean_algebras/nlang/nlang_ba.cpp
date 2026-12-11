@@ -132,39 +132,47 @@ static std::string extract_outermost_json(const std::string& s) {
 
 // The formula a decomposition object spells. A node that is not one of the
 // four shapes becomes the atom of the whole statement.
-static nlang_ba::fptr formula_from_json(const json::value& v,
+static nlang_ba::fptr formula_from_json(tref root,
 	const std::string& fallback_text)
 {
 	using F = nlang_ba::formula;
-	auto text = [&](const char* key) -> std::string {
-		const json::value* m = v.is_object() ? v.find(key) : nullptr;
-		return m && m->is_string() ? m->as_string() : "";
+	// the formula of each object, an inner object before its parent
+	std::unordered_map<tref, nlang_ba::fptr> formulas;
+	auto visit = [&](tref n, tref) {
+		const json::tree& v = json::tree::get(n);
+		if (!v.is_object()) return true;
+		auto text = [&](const char* key) -> std::string {
+			tref m = v.find(key);
+			return m && json::tree::get(m).is_string()
+				? json::tree::get(m).get_string() : "";
+		};
+		auto child = [&](const char* key) -> nlang_ba::fptr {
+			tref m = v.find(key);
+			return m && json::tree::get(m).is_object()
+				? formulas.at(m) : nullptr;
+		};
+		const std::string op = text("op");
+		nlang_ba::fptr f;
+		if (op == "atom") {
+			std::string t = text("text");
+			f = F::mk_atom(t.empty() ? fallback_text : std::move(t));
+		} else if (op == "not") {
+			auto inner = child("inner");
+			f = inner ? F::mk_not(std::move(inner))
+				: F::mk_atom(fallback_text);
+		} else if (op == "and" || op == "or") {
+			auto l = child("left");
+			auto r = child("right");
+			f = !l || !r ? F::mk_atom(fallback_text)
+				: op == "and" ? F::mk_and(std::move(l), std::move(r))
+				: F::mk_or(std::move(l), std::move(r));
+		} else f = F::mk_atom(fallback_text);
+		formulas.insert_or_assign(n, std::move(f));
+		return true;
 	};
-	auto child = [&](const char* key) -> const json::value* {
-		const json::value* m = v.is_object() ? v.find(key) : nullptr;
-		return m && m->is_object() ? m : nullptr;
-	};
-	const std::string op = text("op");
-	if (op == "atom") {
-		std::string t = text("text");
-		return t.empty() ? F::mk_atom(fallback_text)
-			: F::mk_atom(std::move(t));
-	}
-	if (op == "not") {
-		const json::value* inner = child("inner");
-		if (!inner) return F::mk_atom(fallback_text);
-		return F::mk_not(formula_from_json(*inner, fallback_text));
-	}
-	if (op == "and" || op == "or") {
-		const json::value* left = child("left");
-		const json::value* right = child("right");
-		if (!left || !right) return F::mk_atom(fallback_text);
-		auto l = formula_from_json(*left, fallback_text);
-		auto r = formula_from_json(*right, fallback_text);
-		return op == "and" ? F::mk_and(std::move(l), std::move(r))
-		                   : F::mk_or(std::move(l), std::move(r));
-	}
-	return F::mk_atom(fallback_text);
+	post_order<json::node>(root).search(visit);
+	auto it = formulas.find(root);
+	return it != formulas.end() ? it->second : F::mk_atom(fallback_text);
 }
 
 } // namespace
@@ -185,7 +193,7 @@ nlang_ba::fptr llm_parse_decomposition(const std::string& response,
 	using F = nlang_ba::formula;
 	const std::string object = extract_outermost_json(response);
 	if (object.empty()) return F::mk_atom(statement);
-	auto parsed = json::parse(object);
+	auto parsed = json::tree::get(std::string_view(object));
 	if (parsed.has_error() || !parsed.has_value())
 		return F::mk_atom(statement);
 	return formula_from_json(parsed.value(), statement);
