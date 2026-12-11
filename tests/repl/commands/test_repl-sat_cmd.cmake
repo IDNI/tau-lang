@@ -414,16 +414,63 @@ add_repl_test(sat_cmd-y_beside_a_stream_warns
 add_repl_test(sat_cmd-x_without_streams_does_not_warn
 	"sat X = 0" "%1: T" FLAGS -c false NO_TRACE FAIL_REGEX "not an operator")
 
-# A fex over bitvector arithmetic on a stream at t leaves the fixpoint
-# implication undecided: the search stops at once and the answer is UNKNOWN.
-add_repl_test(sat_cmd-fex_bv_arith_stream_at_t_unknown
+# A fex over bitvector arithmetic is decided bit by bit: bit i of fex x f is
+# 1 when some value of x makes bit i of f 1. x + o1[t] takes every value as
+# x does, so its join has every bit set and is never 0, at every width; the
+# fixpoint implication of the temporal search is decided too. Both used to
+# be left undecided (UNKNOWN).
+add_repl_test(sat_cmd-fex_bv_arith_stream_at_t
 	"sat (fex x (x:bv[2] + o1[t]:bv[2])) = 0"
-	"the search stopped once a fixpoint implication went undecided"
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES bv)
-add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t_unknown
+	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
+add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"sat G((fex x (x:bv[8] + o1[t]:bv[8])) = 0)"
+	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
+# A fixpoint implication normalization leaves undecided stops the temporal
+# search at once, and the answer is UNKNOWN. The implication places a
+# rational between two named endpoints, whose order normalization does not
+# decide.
+add_repl_test(sat_cmd-undecided_implication_stops_the_search
+	"sat (o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
 	"the search stopped once a fixpoint implication went undecided"
-	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES bv)
+	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES qlt)
+# Closed formulas over fex and fall, under ex and all, at several widths.
+foreach(_case
+		"fex_add_ex_bv4|normalize ex b (fex x (x + b:bv[4])) = 0|%1: F"
+		"fex_add_all_bv4|normalize all b (fex x (x + b:bv[4])) != 0|%1: T"
+		"fex_mul_ex_bv8|normalize ex b (fex x (x * b:bv[8])) = 0|%1: T"
+		"fex_mul_all_bv8|normalize all b (fex x (x * b:bv[8])) = 0|%1: F"
+		"fex_mul_ex_bv32|normalize ex b (fex x (x * b:bv[32])) = 0|%1: T"
+		"fex_mul_zero_iff_bv4|normalize all b ((fex x (x * b:bv[4])) = 0 -> b = 0)|%1: T"
+		"fall_add_ex_bv8|normalize ex b (fall x (x + b:bv[8])) != 0|%1: F"
+		"fall_add_all_bv2|normalize all b (fall x (x + b:bv[2])) = 0|%1: T"
+		"fex_even_bv16|normalize (fex x (x * { 2 }:bv[16])) = { 65534 }:bv[16]|%1: T"
+		"fex_even_bv32|normalize (fex x (x * { 2 }:bv[32])) = { 4294967294 }:bv[32]|%1: T"
+		"fall_add_bv32|normalize (fall x (x + { 1 }:bv[32])) = 0|%1: T"
+		"fex_min_bv4|normalize (fex x min(x:bv[4], { 5 }:bv[4])) = { 7 }:bv[4]|%1: T"
+		"fex_nested_bv4|normalize (fex x (fex y (x * y:bv[4]))) = 1|%1: T"
+		"fall_of_fex_bv4|normalize (fall y (fex x (x * y:bv[4]))) = 0|%1: T"
+		"sat_fex_mul_bv8|sat (fex x (x * y:bv[8])) = 0|%1: T"
+		"valid_fall_add_bv8|valid (fall x (x + y:bv[8])) = 0|%1: T")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _cmd)
+	list(GET _parts 2 _expect)
+	add_repl_test(sat_cmd-closed_${_name} "${_cmd}" "${_expect}"
+		FAIL_REGEX "UNKNOWN|undecided|Error" NO_TRACE TIMEOUT 60 REQUIRES bv)
+endforeach()
+
+# The join of x + x has bit 0 clear. Above 16 bits cvc5 cannot show that
+# no value of x sets it, and passes its time budget (10 s here); the bits
+# decide it at once.
+foreach(_w_join "17|131070" "32|4294967294")
+	string(REPLACE "|" ";" _parts "${_w_join}")
+	list(GET _parts 0 _w)
+	list(GET _parts 1 _join)
+	add_repl_test(sat_cmd-closed_fex_double_bv${_w}
+		"normalize (fex x (x + x:bv[${_w}])) = { ${_join} }:bv[${_w}]" "%1: T"
+		FLAGS --bv-solve-timeout 10
+		FAIL_REGEX "UNKNOWN|undecided|Error" NO_TRACE TIMEOUT 60 REQUIRES bv)
+endforeach()
 
 # A fixed step under F is checked against the always part at that step, even
 # when the flag of the F drops before it.

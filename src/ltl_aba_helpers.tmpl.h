@@ -165,7 +165,9 @@ bool realizability_has_game_operators(tref fm) {
 // on the data, never by ltlsynt. Inside a temporal operator, the data
 // operands of a conjunction or a disjunction join one subformula; outside
 // every temporal operator they stay apart, because each top-level clause
-// starts at its own lookback (ltl_skeleton_with_testers).
+// starts at its own lookback (ltl_skeleton_with_testers). Under `atoms`, a
+// comparison over constants alone that normalization left standing joins
+// the comparisons of its type beside it (streamless_operand_groups).
 
 // The names the value of @p f depends on: its streams, its other free
 // variables and its uninterpreted constants.
@@ -301,6 +303,21 @@ static trefs same_operator_operands(tref n) {
 	return out;
 }
 
+// The operands @p ops of the conjunction or the disjunction @p n joined into
+// one formula. It is built as written: the hooks would simplify it, and the
+// extraction and the skeleton walker must build the very same tree.
+template <NodeType node>
+static tref join_operands(tref n, const trefs& ops) {
+	using tau = tree<node>;
+	use_hooks_guard<node> hooks_off(false);
+	const bool conj = tau::get(n).child_is(tau::wff_and);
+	tref g = ops[0];
+	for (size_t i = 1; i < ops.size(); ++i)
+		g = conj ? tau::build_wff_and(g, ops[i])
+			: tau::build_wff_or(g, ops[i]);
+	return g;
+}
+
 // The data operands of the conjunction or the disjunction @p n joined into
 // one proposition, or nullptr when @p n has fewer than two of them, none
 // reading a stream, or no other operand (@p n is then a proposition, or
@@ -321,14 +338,68 @@ static tref data_operand_group(tref n) {
 		reads_stream = reads_stream || has_io_var<node>(c);
 	}
 	if (!other || !reads_stream || data.size() < 2) return nullptr;
-	// built as written: the hooks would simplify the group, and the
-	// walker must build the very same tree
-	use_hooks_guard<node> hooks_off(false);
-	tref g = data[0];
-	for (size_t i = 1; i < data.size(); ++i)
-		g = conj ? tau::build_wff_and(g, data[i])
-			: tau::build_wff_or(g, data[i]);
+	tref g = join_operands<node>(n, data);
 	return is_data_proposition<node>(g) ? g : nullptr;
+}
+
+// Whether the operand @p n of a conjunction or a disjunction reads no stream
+// but holds a comparison: a comparison over constants alone that
+// normalization left standing, because it is true or false depending on
+// where a named endpoint lies (`{0}:qlt ^ {b}:qlt != 0`). An operand holding
+// a quantifier, a definition call or a node the skeleton keeps is not one,
+// as no proposition holds them (is_data_proposition).
+template <NodeType node>
+static bool is_streamless_operand(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	return t.has_child() && !has_io_var<node>(n)
+		&& t.find_top([](tref m) { return is_aba_comparison<node>(m); })
+		&& !t.find_top([](tref m) {
+			const auto& x = tau::get(m);
+			return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ex)
+				|| x.child_is(tau::wff_all) || x.child_is(tau::wff_ref);
+		});
+}
+
+// Under `ltl-propositions atoms`, the operands of the conjunction or the
+// disjunction @p n that read no stream (is_streamless_operand), each with
+// the data operands of its type that read streams: one group per type, in
+// the order the operands come, each to be joined into one proposition.
+// Alone, such an operand is no proposition, and the skeleton cannot decide
+// it. Joined, the data oracle reads it with the comparisons beside it, as
+// under `subformulas`. A group holds one type, as every proposition of
+// `atoms` does (independence_classes). A type with no operand reading a
+// stream gets no group.
+template <NodeType node>
+static std::vector<trefs> streamless_operand_groups(tref n) {
+	using tau = tree<node>;
+	std::vector<trefs> groups;
+	const auto& t = tau::get(n);
+	if (ltl_subformula_propositions()
+		|| (!t.child_is(tau::wff_and) && !t.child_is(tau::wff_or)))
+			return groups;
+	const trefs ops = same_operator_operands<node>(n);
+	std::vector<size_t> types;
+	for (tref c : ops)
+		if (is_streamless_operand<node>(c)) {
+			const size_t type = find_ba_type<node>(c);
+			if (std::ranges::find(types, type) == types.end())
+				types.push_back(type);
+		}
+	for (size_t type : types) {
+		trefs group;
+		bool reads_stream = false;
+		for (tref c : ops) {
+			const bool joins = has_io_var<node>(c)
+				? is_data_operand<node>(c)
+				: is_streamless_operand<node>(c);
+			if (!joins || find_ba_type<node>(c) != type) continue;
+			group.push_back(c);
+			reads_stream = reads_stream || has_io_var<node>(c);
+		}
+		if (reads_stream) groups.push_back(std::move(group));
+	}
+	return groups;
 }
 
 // ── extract_data_atoms ────────────────────────────────────────────────────────
@@ -384,6 +455,19 @@ static void collect_atoms(
 		record_proposition<node>(g, atoms);
 		for (tref c : same_operator_operands<node>(n))
 			if (!is_data_operand<node>(c))
+				collect_atoms<node>(c, atoms, true);
+		return;
+	}
+	if (inside_temporal) if (auto groups = streamless_operand_groups<node>(n);
+		!groups.empty())
+	{
+		trefs joined;
+		for (const trefs& g : groups) {
+			record_proposition<node>(join_operands<node>(n, g), atoms);
+			joined.insert(joined.end(), g.begin(), g.end());
+		}
+		for (tref c : same_operator_operands<node>(n))
+			if (std::ranges::find(joined, c) == joined.end())
 				collect_atoms<node>(c, atoms, true);
 		return;
 	}
@@ -1414,12 +1498,31 @@ static result<std::string> skeleton_wff_with_testers(
 				{{label::value, truncate_for_message(TAU_TO_STR(group))}});
 			TAU_TRY(out, guarded_proposition<node>(group, name, c, atoms));
 		}
+		// under `ltl-propositions atoms`, an operand that reads no stream
+		// is one proposition with the comparisons of its type
+		trefs joined;
+		if (c.temporal)
+			for (const trefs& g : streamless_operand_groups<node>(n)) {
+				tref j = join_operands<node>(n, g);
+				auto name = proposition_for<node>(j, atoms);
+				if (name.empty()) return r.with_error(
+					code::unsupported_operation,
+					"the LTL skeleton has no proposition for a group of "
+					"data operands; realizability could not be decided",
+					{{label::value, truncate_for_message(TAU_TO_STR(j))}});
+				TAU_TRY(auto sj, guarded_proposition<node>(j, name, c,
+					atoms));
+				out += (out.empty() ? "" : op) + sj;
+				joined.insert(joined.end(), g.begin(), g.end());
+			}
 		trefs operands;
-		if (group) operands = same_operator_operands<node>(n);
+		if (group || !joined.empty())
+			operands = same_operator_operands<node>(n);
 		else for (size_t i = 0; i < inner.children_size(); ++i)
 			operands.push_back(inner.child(i));
 		for (tref x : operands) {
 			if (group && is_data_operand<node>(x)) continue;
+			if (std::ranges::find(joined, x) != joined.end()) continue;
 			TAU_TRY(auto sx, sk(x, c));
 			out += (out.empty() ? "" : op) + sx;
 		}

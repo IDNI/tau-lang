@@ -678,6 +678,24 @@ TEST_SUITE("qlt joint ordering solver: atom shapes") {
 		CHECK( check_solution<node_t>(atom("x : qlt > {1}:qlt."),
 			sol.value()) );
 	}
+
+	// The solver gives each type its own atoms, and type checking keeps a
+	// variable of another type out of a qlt atom, so the point search
+	// meeting one is a fault of Tau's, not a question left undecided.
+	TEST_CASE("a variable of another type is an internal error") {
+		inequality_system<node_t> sys;
+		sys.insert(atom("x : qlt < y : qlt || y : qlt < x : qlt."));
+		sys.insert(atom("{a}:sbf w != 0."));
+		solver_options options = {
+			.splitter_one = node_t::ba::splitter_one(qlt_type<node_t>()),
+			.mode = solver_mode::general,
+			.type_id = ba_types<node_t>::id(qlt_type<node_t>())
+		};
+		auto sol = qlt_omcat_solve_inequality_system<node_t>(sys, options);
+		REQUIRE( !sol.has_value() );
+		CHECK( report_has_code(sol.report(), code::internal_error) );
+		CHECK( !report_has_code(sol.report(), code::solver_error) );
+	}
 #endif
 }
 

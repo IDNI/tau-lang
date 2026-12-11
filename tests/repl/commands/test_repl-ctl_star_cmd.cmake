@@ -137,7 +137,23 @@ if(CMAKE_CROSSCOMPILING_EMULATOR AND WIN32 AND NOT CMAKE_HOST_WIN32)
 endif()
 add_raw_repl_test(ltl_cmd-no_spot_is_a_configuration_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"configuration error" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped")
+	"ltlsynt not found; install Spot"
+	FAIL_REGEX "UNREALIZABLE|\nREALIZABLE|synthesis backend failed|timed out or refused|Aborted|core dumped")
+# `valid`, `sat` and `realizable` of a full-LTL formula ask ltlsynt through
+# other decisions, and pass its error on with no line of their own. No
+# script stands in for a tool here, so these run on every platform: a wasm
+# module, which starts no process, finds no ltlsynt either.
+foreach(_cmd valid sat realizable)
+	if(_cmd STREQUAL "realizable")
+		set(_fm "F (o1[t] = i1[t])")
+	else()
+		set(_fm "(o1[t] = 1) U (o1[t] = 0)")
+	endif()
+	add_raw_repl_test(${_cmd}-no_spot_passes_its_error_on
+		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_cmd} ${_fm}\""
+		"ltlsynt not found; install Spot"
+		FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|could not be decided|Aborted|core dumped")
+endforeach()
 
 # A verdict whose program needs ltlsynt, which this installation cannot start
 # (Spot off PATH here; a WebAssembly build has no process model at all): the
@@ -154,21 +170,25 @@ add_raw_repl_test(sat-self_check_without_spot_says_so
 # verdict with the oracle skipped; it is an internal error.
 add_raw_repl_test(sat-garbled_hoa_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbled:$PATH ${TAU_RUN} -e \"fragment ctl_star. sat E (F o1[t] = 1)\""
-	"internal error" FAIL_REGEX ": T|UNKNOWN|Aborted|core dumped" REQUIRES shstub)
+	"the HOA strategy is not a HOA automaton"
+	FAIL_REGEX "%[0-9]+: [TF]|synthesis backend failed|Aborted|core dumped" REQUIRES shstub)
 
 # Exit 0 with no verdict line is an internal error, not UNREALIZABLE.
 add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/garbage0:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1\""
-	"internal error" FAIL_REGEX "UNKNOWN|UNREALIZABLE|Aborted|core dumped"
+	"ltlsynt output carried no verdict line"
+	FAIL_REGEX "UNREALIZABLE|\nREALIZABLE|synthesis backend failed|Aborted|core dumped"
 	REQUIRES shstub)
 
-# The Algorithm-D game path classifies backend failures too. The
+# The Algorithm-D game path classifies backend failures too: its error
+# stays in the report, and the formula reads no input, so sat decides it. The
 # environment prefix keeps the case on bash rather than the ENVIRONMENT
 # property, so it registers through the raw helper; REQUIRES qlt carries the
 # pack gate the command text used to name by hand.
 add_raw_repl_test(realizable-alg_d_no_verdict_is_an_internal_error
 	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
-	"internal error" FAIL_REGEX "UNKNOWN|Aborted|core dumped" REQUIRES qlt shstub)
+	"ltlsynt --print-game-hoa produced no game.*%1: T"
+	FAIL_REGEX "%[0-9]+: F|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
 # IN-M9 (Batch 6): `run` of a root-positive A never reached the CTL*
 # reducer -- the A node was handed to the solver as a G spec and the run
@@ -216,11 +236,20 @@ add_repl_test(ctl_star-qint_A_always_realizable
 add_repl_test(ctl_star-tableau_cap_change_decides_again
 	"fragment ctl_star. set ltl-ctl-star-tableau-max-states 1. realizable (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0)). set ltl-ctl-star-tableau-max-states 64. realizable (G(E((F(i1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 1))))) && (G(o1[t]:bv[1] = 0))"
 	"UNKNOWN: the CTL\\* reduction is unrealizable.*%1[^\r\n]*: F" NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
-# A refused reduction says so, not that a budget ran out.
+# A refused reduction says so, not that a budget ran out, and `ltl` and
+# `unrealizable_core` pass its error on with no UNKNOWN line of their own: no
+# limit of the user stopped them.
 add_repl_test(ctl_star-ltl_refused_reduction_is_no_timeout
 	"fragment ctl_star. ltl F(A(G(o1[t]:bv[1] = 1)))"
-	"UNKNOWN: the CTL\\* formula has no reduction to LTL"
-	NO_TRACE FAIL_REGEX "timed out" REQUIRES ltlsynt bv)
+	"A under an existential or eventual context [^\n]*refusing rather than answering vacuously\nthe CTL\\* formula has no sound reduction to LTL"
+	NO_TRACE FAIL_REGEX "timed out|UNKNOWN|REALIZABLE|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
+foreach(_cmd ltl unrealizable_core)
+	add_repl_test(ctl_star-${_cmd}_refused_reduction_passes_its_error_on
+		"fragment ctl_star. ${_cmd} F (A (o1[t] = 1))"
+		"A under an existential or eventual context [^\n]*refusing rather than answering vacuously\nthe CTL\\* formula has no sound reduction to LTL"
+		NO_TRACE FAIL_REGEX "UNKNOWN|REALIZABLE|has no core|Aborted|core dumped")
+endforeach()
 
 # A build that starts no program (WebAssembly) says that it cannot run
 # ltlsynt. Installing Spot would not help there, so it does not advise it.

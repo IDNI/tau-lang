@@ -267,6 +267,13 @@ add_repl_test(overflow_cmd-remainder_by_untyped_zero
 
 # ---- first review of claude-bv-typed-widths ------------------------------
 # a head type is the result type; a parameter without a type is an error
+# review1_function_with_arithmetic and review1_body_with_a_cast (and
+# review2_head_pattern_with_arithmetic, review2_parameter_order) pin the stop
+# of a line with `overflow off`: the definition does not type, so the line
+# stops there and the call after it does not run (no `%N:`). Review c16-04
+# (David's) settles that stop; once such a line goes on after a refused
+# command, the call runs on its own, prints `%1: f(1)` (an undefined call),
+# and these four cases change.
 add_repl_test(overflow_cmd-review1_function_with_arithmetic
 	"overflow off. f(x):bv[8] := x + x. n f({255}:bv[8])"
 	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
@@ -331,6 +338,8 @@ add_repl_test(overflow_cmd-review1_inferred_tau_constant_on_the_line
 	"%1: T[\r\n]" REQUIRES bv)
 
 # ---- second review ---------------------------------------------------------
+# the next two pin the stop of a line with `overflow off` at a definition
+# that does not type (see review1_function_with_arithmetic)
 add_repl_test(overflow_cmd-review2_head_pattern_with_arithmetic
 	"overflow off. f({255}:bv[8]+{1}:bv[8]) := {1}:bv[8]. normalize f({0}:bv[8]) = {1}:bv[8]"
 	"under overflow off a function cannot do arithmetic" ${_err} REQUIRES bv)
@@ -803,20 +812,27 @@ add_repl_test(overflow_cmd-review7_history_after_reset
 	"overflow off. x:bv[2] + {1}:bv[2] = 0. reset. sat %1"
 	"history is empty" FAIL_REGEX "%[0-9]+: [TF]" REQUIRES bv)
 
-# ---- fifth review: under `overflow on` a line is typed as devel types it ----
-# devel types a line as a whole: `x` of the second command is the bv[1] of
-# the first. A `reset` or an `overflow on` on the line, with no `overflow
-# off` anywhere, must not change that.
-add_repl_test(overflow_cmd-review8_reset_on_the_line_keeps_devel_typing
+# ---- fifth review: a `reset` or an `overflow on` on a line ----------------
+# One input is the same as separate lines (#373): each command of a line is
+# typed as if it stood on a line of its own, so `x` of the second command
+# takes no type from the bv[1] of the first, and `valid x = 0 || x = 1`
+# answers F, as alone. A `reset` or an `overflow on` after them changes
+# nothing. (Before #373 these cases pinned devel's T, T, from typing the
+# line as a whole.)
+add_repl_test(overflow_cmd-review8_reset_on_the_line_types_commands_apart
 	"sat x:bv[1] = 0. valid x = 0 || x = 1. reset"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
-add_repl_test(overflow_cmd-review8_overflow_on_on_the_line_keeps_devel_typing
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T|%3:" REQUIRES bv)
+add_repl_test(overflow_cmd-review8_overflow_on_on_the_line_types_commands_apart
 	"sat x:bv[1] = 0. valid x = 0 || x = 1. overflow on"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
-# devel's answer: the stream keeps the width the line was typed with
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T|%3:" REQUIRES bv)
+# A `reset` forgets a stream under `overflow on` as under `overflow off`
+# (review7_reset_forgets_a_one_bit_stream): the command after it is typed
+# after it ran, so o1 has no width, and its sum compared with a bv[8] is
+# refused, as on a line of its own. (Before #373: devel's F, the line typed
+# as a whole with o1 read as bv[1].)
 add_repl_test(overflow_cmd-review8_reset_before_a_stream_under_on
 	"o1:bv[1] := out console. reset. sat (bv[8]) (o1[0]+o1[0]) = {6}:bv[8]"
-	"%1: F[\r\n]" FAIL_REGEX "%1: T|Incompatible|not determined" REQUIRES bv)
+	"Incompatible type information in o1\\[0\\]" FAIL_REGEX "%[0-9]+:" REQUIRES bv)
 # the word `overflow` in a name is not a directive: the entry is read again
 # from its text under `overflow on`, as on devel (which prints `%2: F`: the
 # printed entry loses the width of its binder)
@@ -854,22 +870,24 @@ if(NOT CMAKE_HOST_WIN32)
 endif()
 
 # ---- sixth review ----------------------------------------------------------
-# N1. The commands between two directives (or a `reset`) are typed as one
-# run, as devel types a line: `x` of the second command is the bv[1] of the
-# first, whatever directive or `reset` comes after or before the run.
+# N1. A directive or a `reset` written before or after two commands does not
+# change how they are typed: each is typed as on a line of its own (#373),
+# so the `valid` answers F, as alone, whatever directive (also a refused
+# one) or `reset` comes before or after. (Before #373 these cases pinned
+# T, T: the commands between two directives typed as one run.)
 add_repl_test(overflow_cmd-review9_directive_after_the_run
 	"sat x:bv[1] = 0. valid x = 0 || x = 1. overflow off"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T|%3:" REQUIRES bv)
 add_repl_test(overflow_cmd-review9_refused_directive_before_the_run
 	"set bv-widening on. overflow off. sat x:bv[1] = 0. valid x = 0 || x = 1"
-	"cannot be used while the option bv-widening.*%1: T[\r\n].*%1: T[\r\n]"
-	FAIL_REGEX "%2:|%[0-9]+: F|overflow: off" REQUIRES bv)
+	"cannot be used while the option bv-widening.*%1: T[\r\n].*%2: F[\r\n]"
+	FAIL_REGEX "%1: F|%2: T|%3:|overflow: off" REQUIRES bv)
 add_repl_test(overflow_cmd-review9_reset_before_the_run
 	"overflow off. reset. sat x:bv[1] = 0. valid x = 0 || x = 1"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T|%3:" REQUIRES bv)
 add_repl_test(overflow_cmd-review9_run_under_off
 	"overflow off. sat x:bv[1] = 0. valid x = 0 || x = 1. overflow off"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T|%3:" REQUIRES bv)
 # N2. How an entry is read under `overflow on` depends on its tree alone,
 # not on what else its line held or read: `%1` typed under `on` reads as
 # devel reads it (F), a tau constant with its own `overflow off` on the
@@ -899,36 +917,40 @@ add_repl_test(overflow_cmd-review9_constant_entry_from_off_used_on
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Unable|Incompatible" REQUIRES bv)
 
 # ---- design answers (5 December): runs and history ------------------------
-# Runs are cut only where the effective mode changes between on and off: a
-# `reset` or a directive that changes nothing stays in the run, typed as a
-# whole as devel types a line (T, T in each case, as devel answers the
-# commands without the directives)
+# A `reset` or a directive between two commands acts between them: each
+# command is typed in the mode and the state the commands before it left,
+# as on lines of their own (#373). The `valid` answers F, as alone; after a
+# `reset` the history starts again at %1. (Before #373 these cases pinned
+# T, T: runs cut only where the mode changes, each typed as a whole.)
 add_repl_test(overflow_cmd-review10_reset_in_an_on_run
 	"sat x:bv[1] = 0. reset. valid x = 0 || x = 1. overflow off"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+	"%1: T[\r\n].*Session reset.*%1: F[\r\n]"
+	FAIL_REGEX "%2:|%1: T[\r\n].*%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-review10_no_op_on_in_an_on_run
 	"sat x:bv[1] = 0. overflow on. valid x = 0 || x = 1. overflow off"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T|%3:" REQUIRES bv)
 add_repl_test(overflow_cmd-review10_on_run_after_reset_from_off
 	"overflow off. reset. sat x:bv[1] = 0. overflow on. valid x = 0 || x = 1"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T|%3:" REQUIRES bv)
 add_repl_test(overflow_cmd-review10_refused_directive_in_an_on_run
 	"set bv-widening on. overflow off. sat x:bv[1] = 0. overflow on. valid x = 0 || x = 1"
-	"cannot be used while the option bv-widening.*%1: T[\r\n].*%1: T[\r\n]"
-	FAIL_REGEX "%2:|%[0-9]+: F|overflow: off" REQUIRES bv)
-# what comes before a `reset` does not change what comes after it: the
-# second line answers T, T after a line `overflow off` as after any other
+	"cannot be used while the option bv-widening.*%1: T[\r\n].*%2: F[\r\n]"
+	FAIL_REGEX "%1: F|%2: T|%3:|overflow: off" REQUIRES bv)
+# what comes before a `reset` does not change what comes after it: after a
+# line `overflow off` as after any other, the second line answers T, then
+# F after its second `reset` (history again from %1)
 add_multiline_repl_test(overflow_cmd-review10_reset_after_an_off_session
-	"%1: T[\r\n].*%1: T[\r\n]"
+	"%1: T[\r\n].*Session reset.*%1: F[\r\n]"
 	"overflow off"
 	"reset. sat x:bv[1] = 0. reset. valid x = 0 || x = 1"
-	FAIL_REGEX "%[0-9]+: F|rror" REQUIRES bv)
-# under `off`, a directive that changes nothing does not cut the run either
+	FAIL_REGEX "%2:|%1: T[\r\n].*%1: T[\r\n]|rror" REQUIRES bv)
+# under `off`, a directive that changes nothing between two commands: each
+# typed apart, T then F
 add_multiline_repl_test(overflow_cmd-review10_no_op_off_in_an_off_run
-	"%1: T[\r\n].*%1: T[\r\n]"
+	"%1: T[\r\n].*%2: F[\r\n]"
 	"overflow off"
 	"sat x:bv[1] = 0. overflow off. valid x = 0 || x = 1"
-	FAIL_REGEX "%[0-9]+: F|rror" REQUIRES bv)
+	FAIL_REGEX "%1: F|%2: T|%3:|rror" REQUIRES bv)
 # History: an entry is used as its tree only when it holds a node marked
 # exact (inside its tau constants too); a tau constant typed under `on` is
 # printed and read again, as devel does (devel's F: its printer drops the
@@ -950,23 +972,27 @@ add_repl_test(overflow_cmd-review11_disable_widening_before_the_directive
 add_repl_test(overflow_cmd-review11_toggle_widening_before_the_directive
 	"toggle bv-widening. overflow off. valid x:bv[2] + {1}:bv[2] != 0"
 	"%1: T[\r\n]" FLAGS --bv-widening true FAIL_REGEX "%1: F|rror" REQUIRES bv)
-# 2. An option command that does not touch bv-widening does not cut a run,
-# and a directive refused after `set bv-widening on` stays in it: T, T
+# 2. An option command on the line, and a directive refused after
+# `set bv-widening on`, change nothing in how the commands are typed: each
+# apart (#373), T then F. (Before #373: T, T, one run.)
 add_repl_test(overflow_cmd-review11_other_option_does_not_cut
 	"set charvar false. sat x:bv[1] = 0. overflow on. valid x = 0 || x = 1. overflow off"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F" REQUIRES bv)
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%1: F|%2: T|%3:" REQUIRES bv)
 add_repl_test(overflow_cmd-review11_directive_refused_after_set
 	"set bv-widening on. sat x:bv[1] = 0. overflow off. valid x = 0 || x = 1"
-	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "%2:|%[0-9]+: F|overflow: off" REQUIRES bv)
-# 3. A `reset` that leaves `off` starts the run it belongs to, typed as
-# devel types the line (with the stream type it had): as after an `on`
-# session, T
-add_multiline_repl_test(overflow_cmd-review11_reset_from_off_starts_its_run
-	"%1: T[\r\n]"
+	"%1: T[\r\n].*cannot be used while the option bv-widening.*%2: F[\r\n]"
+	FAIL_REGEX "%1: F|%2: T|%3:|overflow: off" REQUIRES bv)
+# 3. A `reset` that leaves `off` has run when the command after it is
+# typed: that command is typed under `on` with the streams forgotten, so o1
+# has no type and `{1}` is not a constant of the default type tau: refused,
+# as on a line of its own. (Before #373 the reset started a run typed with
+# o1's old width: T.)
+add_multiline_repl_test(overflow_cmd-review11_reset_from_off_forgets_the_stream
+	"Unable to parse [{] 1 [}] as a constant of type tau"
 	"o1:bv[2] := out console"
 	"overflow off"
 	"reset. sat o1[0] + {1} = 0"
-	FAIL_REGEX "%1: F|Unable|rror" REQUIRES bv)
+	FAIL_REGEX "%[0-9]+:" REQUIRES bv)
 # A definition with exact arithmetic inside a tau constant makes the entry
 # exact too: used as its tree under `overflow on` (T)
 add_multiline_repl_test(overflow_cmd-review11_definition_inside_a_constant

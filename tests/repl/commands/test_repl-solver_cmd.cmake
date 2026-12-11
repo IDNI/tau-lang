@@ -128,6 +128,20 @@ add_repl_test(solver_cmd-qlt-solve-two_points
 # value (it answered "UNKNOWN: solve does not solve for named points yet").
 add_repl_test(solver_cmd-qlt-solve-named_point
 	"solve x:qlt = {c}:qlt && x > {0}:qlt." "solution: \\{[\r\n]+[ \t]*(x := \\{ 1 \\}:qlt[\r\n]+[ \t]*<:c>:qlt := \\{ 1 \\}:qlt|<:c>:qlt := \\{ 1 \\}:qlt[\r\n]+[ \t]*x := \\{ 1 \\}:qlt)[\r\n]+\\}" NO_TRACE FAIL_REGEX "UNKNOWN|no solution|Assertion|Segmentation")
+# A function symbol without a definition: no model can be given, and solve
+# says so as sat does for the same formula.
+add_repl_test(solver_cmd-qlt-solve-undefined_function
+	"solve x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
+add_repl_test(solver_cmd-qlt-solve-undefined_function_alone
+	"solve x:qlt < g(y:qlt) && g(y:qlt) < {0}:qlt."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|solution:")
+add_repl_test(solver_cmd-qlt-sat-undefined_function
+	"sat x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]")
 # Rationals have no size limit: the point past the greatest long long is a
 # value like any other. Each witness is the solver's pick (the first integer
 # past a lower bound, else the simplest rational of a gap), a function of the
@@ -382,6 +396,14 @@ add_repl_test(solver_cmd-bv_through_def
 add_repl_test(solver_cmd-bv_through_def_rev
 	"g(y:bv[16]) := y:bv[16]. solve g({ 2 }:bv[16]) = y:bv[16]"
 	"y := \\{ 2 \\}:bv\\[16\\]")
+
+# A functional quantifier over bitvector arithmetic is decided bit by bit:
+# the join of x * o1 over x is 0 exactly when o1 is 0. It used to have no
+# solution.
+add_repl_test(solver_cmd-fex_over_arithmetic
+	"solve (fex x (x * o1:bv[4])) = 0"
+	"o1 := (\\{ 0 \\}|0[^0-9])"
+	FAIL_REGEX "no solution|UNKNOWN|Error" REQUIRES bv)
 
 # solve takes a formula: a term argument is rejected instead of the whole line
 # being stored as a term (`solve x` used to print `%1: solvex`)
@@ -678,3 +700,49 @@ add_repl_test(solver_cmd-tau_value_below_a_constant_reading_o__split1_tests_o__s
 	"solve x:tau != 0 && x < {G o__split1[t]:sbf = 0}:tau"
 	"x := \\{ [^\r\n]*o__split2\\[t\\]:tau[^\r\n]*\\}:tau[\r\n]"
 	FAIL_REGEX "o__split1\\[t\\]:tau|o__split3|<:split|rror|Assert|Abort")
+
+# A function or predicate symbol that no definition applies to has no
+# meaning, so solve can give neither a model nor "no solution". It gives the
+# error sat gives for the same formula, in every type. (devel: bv answered
+# "no solution", the Boolean algebras a model holding f(1), qlt UNKNOWN.)
+add_repl_test(solver_cmd-undefined_symbol-bv
+	"solve x:bv[8] < f(y:bv[8])."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-sbf
+	"solve x:sbf = f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-sbf_neq
+	"solve x:sbf != f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-qint
+	"solve x:qint = f(y:qint)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-tau
+	"solve x:tau = f(y:tau)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-qlt
+	"solve x:qlt < f(y:qlt)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-predicate
+	"solve p(x:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+add_repl_test(solver_cmd-undefined_symbol-lgrs
+	"lgrs x:sbf = f(y:sbf)."
+	"unresolved function or predicate symbol: no definition applies to it"
+	NO_TRACE FAIL_REGEX "no solution|solution:|UNKNOWN")
+# Controls: with a definition the symbol is read through it. y = 1 forces
+# x = y' = 0; y = 3 forces x = 3 + 1 = 4. Each command of a line is typed
+# on its own, so a definition names the type its body does not.
+add_repl_test(solver_cmd-defined_symbol-sbf
+	"f(y:sbf) := y'. solve x:sbf = f(y:sbf) && y = 1."
+	"x := \\{ 0 \\}:sbf")
+add_repl_test(solver_cmd-defined_symbol-bv
+	"f(y) := y + {1}:bv[8]. solve x:bv[8] = f(y:bv[8]) && y = {3}:bv[8]."
+	"x := \\{ 4 \\}:bv\\[8\\]")

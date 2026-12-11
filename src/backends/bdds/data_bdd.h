@@ -479,6 +479,33 @@ inline bool mul(data_bdd& bdd, const bits& x, const bits& y, size_t cap,
 	return true;
 }
 
+// x / y and x % y by restoring division, with the semantics of the
+// bitvector algebra (unsigned, as SMT-LIB's bvudiv and bvurem): by 0 every
+// bit of the quotient is set and the remainder is x. False when more than
+// `cap` nodes are live on the way, since a quotient may grow the table
+// exponentially.
+inline bool divide(data_bdd& bdd, const bits& x, const bits& y, size_t cap,
+	bits& quotient, bits& remainder)
+{
+	const size_t n = x.size();
+	// The partial remainder takes one bit more than the operands: before
+	// each shift it is below y, or y is 0 and it holds the high bits of x,
+	// so the shift keeps it below 2^(n+1).
+	bits r(n + 1, data_bdd::F), d = y;
+	d.push_back(data_bdd::F);
+	quotient.assign(n, data_bdd::F);
+	for (size_t i = n; i-- > 0; ) {
+		for (size_t j = n; j > 0; --j) r[j] = r[j - 1];
+		r[0] = x[i];
+		const data_bdd::id fits = bdd.neg(less(bdd, r, d));
+		r = select(bdd, fits, sub(bdd, r, d), r);
+		quotient[i] = fits;
+		if (bdd.full || bdd.size() > cap) return false;
+	}
+	remainder.assign(r.begin(), r.begin() + static_cast<std::ptrdiff_t>(n));
+	return true;
+}
+
 } // namespace bit_circuits
 
 } // namespace idni::tau_lang

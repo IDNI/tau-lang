@@ -199,6 +199,23 @@ add_repl_test(normalize_cmd-arith_on_type_without_arith_ops_rejected
 add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
 	"n (bv[8]) x:bv[4] = y" "y")
 
+# A cast to the type its operand already has is the operand. x = 0 and
+# x != 0 contradict each other, so the sat answers are F; 5/2 lies between
+# 2 and 3. Each atom types x itself: an occurrence inside a cast does not
+# type the occurrences outside it.
+add_repl_test(normalize_cmd-identity_cast_qlt
+	"n x:qlt < (qlt) y:qlt" "%1[^%]*: x < y" NO_TRACE FAIL_REGEX "Error|[(]qlt[)]")
+add_repl_test(normalize_cmd-identity_cast_sbf_sat
+	"sat (sbf) x:sbf = 0 && x:sbf != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
+add_repl_test(normalize_cmd-identity_cast_qint_sat
+	"sat (qint) x:qint = 0 && x:qint != 0" "%1[^%]*: F" NO_TRACE FAIL_REGEX "Error|UNKNOWN")
+add_repl_test(normalize_cmd-identity_cast_qlt_solve
+	"solve (qlt) x:qlt < {3}:qlt && x > {2}:qlt" "x := \\{ 5/2 \\}:qlt" NO_TRACE
+	FAIL_REGEX "Error|UNKNOWN")
+# bitvectors folded their own identity casts already: the control
+add_repl_test(normalize_cmd-identity_cast_bv
+	"n (bv[8]) x:bv[8] = {0}:bv[8]" "%1[^%]*: x = 0" NO_TRACE FAIL_REGEX "Error|[(]bv")
+
 # GitHub #120: a chain of bitvector definitions read by two guards folds to
 # constants in either conjunct order (the equality propagation orders the
 # assignments by dependency).
@@ -260,6 +277,60 @@ add_repl_test(normalize_cmd-issue185_juxtaposed_min_printed
 	"normalize x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]." "x min\\(x")
 add_repl_test(normalize_cmd-issue185_juxtaposed_min_sat
 	"sat x:bv[2] min(x:bv[2], {2}:bv[2]) = {2}:bv[2]." "%1[^%]*: T")
+
+# With widening, normalize prints the cast that keeps a side at the width
+# its atom was given when the side wraps there: a shift by a variable
+# amount, and a subtraction under an operator that grows. The cast changes
+# no value. The printed formula, parsed afresh with the types of its
+# variables written in (the print leaves them out), normalizes to itself.
+# A shift by a literal and a subtraction with nothing growing around it
+# get no cast.
+add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_is_pinned
+	"%1: z !< \\(bv\\[8\\]\\) \\(x:bv\\[8\\]<<y:bv\\[8\\]\\)\n.*%1: z !< \\(bv\\[8\\]\\) \\(x:bv\\[8\\]<<y:bv\\[8\\]\\)\n"
+	"n x:bv[8] << y <= z"
+	"n z:bv[8] !< (bv[8]) (x:bv[8] << y:bv[8])"
+	FLAGS --bv-widening REQUIRES bv)
+add_multiline_repl_test(normalize_cmd-bv_widened_variable_shift_under_sum_is_pinned
+	"%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x:bv\\[8\\]<<\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n.*%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(\\(bv\\[9\\]\\) x:bv\\[8\\]<<\\(bv\\[9\\]\\) y:bv\\[8\\]\\)\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n"
+	"n (x:bv[8] << y) + z <= k"
+	"n (bv[9]) k:bv[8] !< (bv[9]) (((bv[9]) x:bv[8] << (bv[9]) y:bv[8]) + (bv[9]) z:bv[8])"
+	FLAGS --bv-widening REQUIRES bv)
+add_multiline_repl_test(normalize_cmd-bv_widened_subtraction_under_sum_is_pinned
+	"%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x:bv\\[8\\]-\\(bv\\[9\\]\\) y:bv\\[8\\]\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n.*%1: \\(bv\\[9\\]\\) k:bv\\[8\\] !< \\(bv\\[9\\]\\) \\(\\(bv\\[9\\]\\) x:bv\\[8\\]-\\(bv\\[9\\]\\) y:bv\\[8\\]\\+\\(bv\\[9\\]\\) z:bv\\[8\\]\\)\n"
+	"n (x:bv[8] - y) + z <= k"
+	"n (bv[9]) k:bv[8] !< (bv[9]) ((bv[9]) x:bv[8] - (bv[9]) y:bv[8] + (bv[9]) z:bv[8])"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
+	"n x:bv[8] << {3}:bv[8] <= z"
+	"%1: \\(bv\\[11\\]\\) z:bv\\[8\\] !< \\(bv\\[11\\]\\) x:bv\\[8\\]<<\\{ 3 \\}:bv\\[11\\]\n"
+	FLAGS --bv-widening REQUIRES bv)
+# a written amount past size_t is a literal too: it shifts every bit out at
+# any width the pass can choose, and the side gets no cast
+add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_is_not_pinned
+	"n x:bv[65] << {18446744073709551616}:bv[65] <= z"
+	"%1: z !< x<<\\{ 18446744073709551616 \\}:bv\\[65\\]\n"
+	FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
+	"n x:bv[8] - y <= z" "%1: z !< x-y\n"
+	FLAGS --bv-widening REQUIRES bv)
+# widening off: no cast anywhere
+add_repl_test(normalize_cmd-bv_modular_variable_shift
+	"n (x:bv[8] << y) + z <= k" "%1: k !< \\(x<<y\\)\\+z\n"
+	FLAGS --bv-widening=false REQUIRES bv)
+# A cast the user writes is not a width the pass chose. The sum of two
+# three-bit casts needs four bits, at which the shift by a variable amount
+# runs: for x = 2, y = 0 it is 0 = 8. Under a cast the user wrote around it,
+# the shift runs at three bits, 0 = 0. No three-bit y but 1 squares to 1
+# exactly, though 3 * 3 wraps to 1 at three bits.
+add_repl_test(normalize_cmd-bv_widened_user_casts_are_not_the_chosen_width
+	"n ex x:bv[2] ex y:bv[1] (x = {2}:bv[2] && y = 0 && ((bv[3]) y:bv[1] + (bv[3]) y:bv[1]) = (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2]))"
+	"%1: F\n" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_user_pinned_shift_keeps_its_width
+	"n ex x:bv[2] ex y:bv[1] (x = {2}:bv[2] && y = 0 && ((bv[3]) y:bv[1] + (bv[3]) y:bv[1]) = (bv[3]) (((bv[3]) x:bv[2]) << (bv[3]) x:bv[2]))"
+	"%1: T\n" FLAGS --bv-widening REQUIRES bv)
+add_repl_test(normalize_cmd-bv_widened_user_cast_product_is_exact
+	"n ex y:bv[2] (y != {1}:bv[2] && (bv[3]) y:bv[2] * (bv[3]) y:bv[2] = {1}:bv[3])"
+	"%1: F\n" FLAGS --bv-widening REQUIRES bv)
 
 # GitHub #148: a disequality next to a qlt variable pinned to one value is kept,
 # not dropped as harmless over a dense order.
@@ -523,6 +594,33 @@ add_repl_test(normalize_cmd-quantifier_scope_typed_inside
 add_repl_test(normalize_cmd-quantifier_scope_shadowing
 	"n all x (all x x = 1:sbf)"
 	": F")
+
+# One subtree in two scopes is typed in each scope apart. Below, the outer
+# x = 0 and the inner x = 0 are the same subtree, but the outer x is tau or
+# bv[1] and the inner x is sbf. Each case runs with the outer binder named x
+# and named y. Renaming a bound variable keeps the answer, so both must give
+# the answer of the y spelling.
+foreach(v x y)
+	# The inner universal fails for every outer witness: the sbf 1 is not 0.
+	add_repl_test(normalize_cmd-one_subtree_two_scopes-normalize-${v}
+		"n ex ${v}:tau (${v} = 0 && (all x:sbf (x = 0)))"
+		"%1: F[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# Each variable can be the zero of its own type.
+	add_repl_test(normalize_cmd-one_subtree_two_scopes-sat_ex-${v}
+		"sat ex ${v}:bv[1] (${v} = 0 && (ex x:sbf (x = 0)))"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	add_repl_test(normalize_cmd-one_subtree_two_scopes-valid_ex-${v}
+		"valid ex ${v}:bv[1] (${v} = 0 && (ex x:sbf (x = 0)))"
+		"%1: T[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+	# The one-bit 1 is not 0, so the outer universal fails.
+	add_repl_test(normalize_cmd-one_subtree_two_scopes-sat_all-${v}
+		"sat all ${v}:bv[1] (${v} = 0 && (all x:sbf (x = 0 || x = 1)))"
+		"%1: F[\r\n]"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+endforeach()
 
 # Typed definitions end like untyped ones: a head is one rule whatever its type
 # annotations, and no half-expanded term comes back as an answer.

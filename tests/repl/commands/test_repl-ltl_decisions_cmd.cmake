@@ -10,6 +10,46 @@ include(add_repl_test)
 # skeleton (it used to become the constant 1: REALIZABLE)
 add_repl_test(ltl_decisions-quantifier_under_temporal_undecided
 	"realizable G (all x (F (i1[t] = x)))" "could not be decided" NO_FAIL_REGEX)
+
+# A comparison of constants alone, over a named endpoint such as `b`, is
+# true or false depending on where `b` lies, so normalization leaves it
+# standing. Every value of `ltl-propositions` reads it with the comparisons
+# beside it. Here an output other than 0 falsifies the premise wherever the
+# names lie.
+foreach(mode IN ITEMS atoms subformulas hybrid)
+	add_repl_test(ltl_decisions-named_endpoint_premise-${mode}
+		"realizable (G (o1[t]:qlt = {0} && o1[t] = {b})) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+	add_repl_test(ltl_decisions-named_endpoint_premise_two_outputs-${mode}
+		"realizable (G (o1[t]:qlt = {0} && o2[t]:qlt = {0} && o1[t] = {b})) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+	add_repl_test(ltl_decisions-named_endpoint_premise_two_names-${mode}
+		"realizable (G (o1[t]:qlt = {0} && o1[t] = {b} && o1[t] = {c})) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+	add_repl_test(ltl_decisions-named_endpoint_premise_other_type-${mode}
+		"realizable (G (o1[t]:qlt = {0} && o1[t] = {b} && o2[t]:bv[2] = 1)) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+	add_repl_test(ltl_decisions-named_endpoint_premise_sat-${mode}
+		"sat (G (o1[t]:qlt = {0} && o1[t] = {b})) -> (G (i1[t] = 1))"
+		"%1: T[\r\n]" NO_TRACE FLAGS --ltl-propositions ${mode}
+		REQUIRES qlt ltlsynt)
+endforeach()
+# The refusal is the error, which every command passes on with no UNKNOWN
+# line of its own: no limit of the user stopped it. Without an input,
+# realizable asks sat as well, which refuses the shape too.
+set(_no_prop "the LTL skeleton has no proposition for a wff_all over streams under a temporal operator; realizability could not be decided")
+foreach(_cmd realizable sat ltl)
+	add_repl_test(ltl_decisions-quantifier_under_temporal_${_cmd}_passes_its_error_on
+		"${_cmd} G (all x (F (i1[t] = x)))" "${_no_prop}"
+		NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|\nREALIZABLE|UNREALIZABLE|Aborted|core dumped")
+endforeach()
+add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on
+	"realizable F (all x G (o1[t]:bv[8] = x:bv[8]))" "${_no_prop}"
+	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped" REQUIRES bv)
 # a positional atom under F reads one value of the trace: a latch bit takes
 # it at its step and keeps it
 add_repl_test(ltl_decisions-positional_under_F_latched
@@ -179,23 +219,32 @@ add_repl_test(ltl_decisions-issue131_sbf_term "ltl x:sbf" "Invalid formula" NO_F
 add_repl_test(ltl_decisions-issue131_bv_formula_control "ltl <:x>:bv[1] = <:x>:bv[1]" "[^N]REALIZABLE" REQUIRES ltlsynt)
 
 # An atom normalization cannot decide leaves the verdict UNKNOWN, and the
-# UNKNOWN names the undecided check, not a consistency cap.
-add_repl_test(ltl_decisions_cmd-undecided_fall_names_the_feasibility_check
-	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
+# UNKNOWN names the undecided check, not a consistency cap. The atom places a
+# rational between two named endpoints, whose order normalization leaves
+# undecided.
+add_repl_test(ltl_decisions_cmd-undecided_atom_names_the_feasibility_check
+	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
-	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt bv)
+	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt qlt)
 # An undecided atom beside a capped consistency walk: the UNKNOWN names both
 # causes, and the options of the cap.
-add_repl_test(ltl_decisions_cmd-undecided_fall_and_cap_name_both
-	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F((fall x (o5[t]:bv[8] + x:bv[8])) = i2[t]:bv[8])"
+add_repl_test(ltl_decisions_cmd-undecided_atom_and_cap_name_both
+	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:qlt > {c}:qlt && o5[t]:qlt < {d}:qlt)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer and a consistency cap skipped checks \\(--max-consistency-subsets / --max-cover-products\\); realizability could not be decided"
-	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
+	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt)
+# A functional quantifier over bitvector arithmetic is decided: the meet of
+# o1 + x over x is 0, so the spec asks for i1 = 0 once, which the
+# environment can refuse forever.
+add_repl_test(ltl_decisions_cmd-fall_over_arithmetic_is_decided
+	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
+	"%1: F"
+	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt bv)
 # The checks that gave no answer explain that UNKNOWN: each is named ahead of
 # the closing line.
-add_repl_test(ltl_decisions_cmd-undecided_fall_lists_the_undecided_checks
-	"realizable F((fall x (o1[t]:bv[8] + x:bv[8])) = i1[t]:bv[8])"
-	"UNKNOWN: normalization could not decide .*fall x.*UNKNOWN: unrealizable only because a feasibility check gave no answer"
-	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt bv)
+add_repl_test(ltl_decisions_cmd-undecided_atom_lists_the_undecided_checks
+	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"UNKNOWN: normalization could not decide .*UNKNOWN: unrealizable only because a feasibility check gave no answer"
+	FLAGS -c false NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt qlt)
 # A feasibility check that gives no answer is an attempt: when the decision
 # reaches a verdict all the same, nothing of it prints, on stdout or stderr
 # (ctest matches both). `{0} & {b}` over qlt is such a check.

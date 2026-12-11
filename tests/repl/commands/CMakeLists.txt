@@ -58,6 +58,7 @@ include(test_repl-negated_temporal_disjunction.cmake)
 include(test_repl-solver_paths.cmake)
 include(test_repl-interpreter_paths.cmake)
 include(test_repl-pwr_operator_matrix.cmake)
+include(test_repl-revision_reads_history.cmake)
 include(test_repl-evaluator_paths.cmake)
 include(test_repl-ba_paths.cmake)
 include(test_repl-print_constant_types.cmake)
@@ -161,6 +162,8 @@ include(test_repl-io_definition_cmd.cmake)
 # ADT (algebraic data type) definitions (def_type_cmd) and their effect on
 # normalize/sat/unsat/solve/run once a `type` statement has been accepted.
 include(test_repl-adt.cmake)
+# the variables that fex and fall bind, typed apart from the others
+include(test_repl-functional_binder_types.cmake)
 
 
 # session management and type inspection
@@ -173,6 +176,7 @@ include(test_repl-blasting_equiv.cmake)
 
 # LTL strategy execution
 include(test_repl-strategy_exec.cmake)
+include(test_repl-ltl_run_past_over_future.cmake)
 
 # CLI entry points of the tau executable itself (not REPL commands):
 # --version, the interactive REPL loop, and the specification-file path.

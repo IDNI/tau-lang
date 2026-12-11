@@ -702,10 +702,39 @@ tref get_minterm(minterm m, size_t type_id) {
 }
 
 /**
+ * @brief `true` when the exponents @p a and @p b (sets of literals, see
+ * get_exponent) contradict each other in no variable: none is plain in one
+ * and negated in the other, so the two minterms hold at one point together.
+ */
+template <NodeType node>
+bool exponents_agree(const subtree_set<node>& a, const subtree_set<node>& b) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	// the variable of a literal, as a bf, and whether it is negated
+	auto literal = [](tref lit) -> std::pair<tref, bool> {
+		if (tref v = tt(lit) | tau::bf_neg | tau::bf | tt::ref)
+			return { v, true };
+		return { lit, false };
+	};
+	for (tref la : a) {
+		auto [va, na] = literal(la);
+		for (tref lb : b) {
+			auto [vb, nb] = literal(lb);
+			if (na != nb && tau::subtree_equals(va, vb)) return false;
+		}
+	}
+	return true;
+}
+
+/**
  * @brief One step of minterm-system disjointing: rewrites @p m and the
- * members of @p disjoint so that any two minterms with distinct
- * exponents end up with disjoint, still non-zero coefficients (the five
- * cases in the body; case 4, equal coefficients, needs a splitter).
+ * members of @p disjoint so that any two minterms whose exponents
+ * contradict each other end up with disjoint, still non-zero coefficients
+ * (the five cases in the body; case 4, equal coefficients, needs a
+ * splitter). Minterms whose exponents agree (exponents_agree) are left as
+ * they are: they hold at one point together, so the equation
+ * solve_minterm_system squeezes them into has a zero however their
+ * coefficients overlap.
  *
  * Precondition: @p disjoint is already pairwise disjoint in this sense.
  * @param options type_id selects the algebra of the coefficients;
@@ -731,10 +760,14 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 		const auto& new_m_cte = tau::get(get_constant<node>(new_m, options.type_id));
 		auto new_m_exp = get_exponent<node>(new_m);
 
-		// case 1
-		if (std::ranges::equal(get_exponent<node>(d), new_m_exp, lcrs_tree<node>::subtree_equals)) {
-			LOG_DEBUG << "Case 1, same exponent as " << LOG_FM(new_m)
-				<< ", kept: " << LOG_FM(d);
+		// case 1: exponents that contradict each other in no variable
+		// (the same exponent, or xy' and y'z) need no disjoint
+		// coefficients. A split here would ask a two-element algebra,
+		// which has none, for a split it cannot make, and lose the
+		// solution that sets every variable the way both exponents say.
+		if (exponents_agree<node>(get_exponent<node>(d), new_m_exp)) {
+			LOG_DEBUG << "Case 1, exponent agreeing with that of "
+				<< LOG_FM(new_m) << ", kept: " << LOG_FM(d);
 			new_disjoint.insert(d);
 			continue;
 		}
@@ -826,8 +859,8 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 }
 
 /**
- * @brief Rewrites @p sys so that minterms with distinct exponents have
- * pairwise disjoint coefficients, by folding add_minterm_to_disjoint
+ * @brief Rewrites @p sys so that minterms whose exponents contradict each
+ * other have pairwise disjoint coefficients, by folding add_minterm_to_disjoint
  * over its elements (preparing Corollary 3.2's construction in
  * solve_minterm_system).
  * @return nullopt when a required splitter is missing or degenerate
@@ -1896,7 +1929,9 @@ static result<void> check_point_model(const inequality_system<node>& sys,
 	return r.with_value();
 }
 
-// The owning BA's model of sys, checked against every atom.
+// The owning BA's model of sys, checked against every atom. The point solver
+// answers a model of sys, so a model that misses an atom is a fault of Tau's,
+// in the solver or in the reduction that checks it, and no UNKNOWN.
 template <NodeType node>
 static result<std::optional<solution<node>>> omcat_solve_verified(
 	const inequality_system<node>& sys, const solver_options& options)
