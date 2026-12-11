@@ -994,9 +994,14 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// would call ltlsynt; under gr1-route=auto a failure falls back to it.
 	{
 		auto native = decide_gr1<node>(fm, start_time, output);
-		if (!native.has_value() && gr1_route_param != "native")
+		if (!native.has_value() && gr1_route_param != "native") {
+			// another route answers what the attempt left open: the
+			// UNKNOWN that closed it is no answer beside that verdict
+			report tried = std::move(native).report();
+			hide_superseded_unknowns(tried);
 			append_rejected_candidate(r, "the GR(1) fixpoints gave no "
-				"verdict", TAU_TO_STR(fm), std::move(native).report());
+				"verdict", TAU_TO_STR(fm), std::move(tried));
+		}
 		else {
 			auto v = r.merge_take(std::move(native));
 			if (!v) return backend_failed();
