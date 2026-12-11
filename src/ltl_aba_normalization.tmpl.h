@@ -3376,10 +3376,12 @@ struct data_quantifier {
 enum class strategy_data_verdict { wins, loses, undecided };
 
 // `rounds` receives the number of fixpoint rounds run, at most max_rounds
-// (0 is unlimited).
+// (0 is unlimited). `won_init`, when given, receives R_init of a strategy
+// that wins.
 template <NodeType node>
 static result<strategy_data_verdict> strategy_wins_on_data(
-    const ltl_aba_solution<node>& sol, size_t max_rounds, size_t& rounds)
+    const ltl_aba_solution<node>& sol, size_t max_rounds, size_t& rounds,
+    tref* won_init = nullptr)
 {
 	using tau = tree<node>;
 	result<strategy_data_verdict> r;
@@ -3458,8 +3460,10 @@ static result<strategy_data_verdict> strategy_wins_on_data(
 			strategy_data_verdict::undecided);
 		if (!*reached) return r.with_value(
 			strategy_data_verdict::loses);
-		if (!changed) return r.with_value(
-			strategy_data_verdict::wins);
+		if (!changed) {
+			if (won_init) *won_init = R[aut.initial_state];
+			return r.with_value(strategy_data_verdict::wins);
+		}
 	}
 	return r.with_value(strategy_data_verdict::undecided);
 }
