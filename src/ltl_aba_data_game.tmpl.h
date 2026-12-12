@@ -3885,6 +3885,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	auto view = std::make_shared<ltl_aba_solution<node>>();
 	auto& sol = *view;
 	sol.data_game = true;
+	sol.lookback = (int_t)d;
 	sol.atoms = atoms;
 	std::vector<int> ap_of(atoms.size());
 	for (size_t i = 0; i < atoms.size(); ++i)

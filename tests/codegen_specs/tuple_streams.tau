@@ -1,0 +1,4 @@
+type Point = {a: bv[1], b: bv[1]}.
+i:Point := in console.
+o:Point := out console.
+(always (o[t].b = i[t].b)) && (sometimes (o[t].a = i[t-1].a)).

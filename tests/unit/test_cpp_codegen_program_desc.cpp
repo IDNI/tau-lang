@@ -485,6 +485,43 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
 
+	// Every atom of the view reads the step played, but the strategy
+	// reads two steps back (the warm-up of o1[t-2]): the table starts
+	// from that lookback, as run does.
+	TEST_CASE("compile_spec: a table starts from the lookback of its strategy") {
+		const std::string m = emitted_main(
+			"(G (o2[t]:tau = 1 && o1[t-2]:tau = o1[t-2]:tau)) "
+			"&& (F (o2[t-1]:tau = 0))", "warm_up_lookback");
+		REQUIRE(has(m, "table_step_provider<node_t>::from_start"));
+		CHECK(has(m, "std::move(provider), 2, "));
+	}
+
+	// The flags of an sbf-only spec are sbf values: the table opens the
+	// carrier its strategy was read with, not the pack's.
+	TEST_CASE("compile_spec: a table opens the Boolean carrier of its strategy") {
+		const std::string m = emitted_main(
+			"G (F (o1[t]:sbf = 1)) && G (F (o1[t]:sbf = 0))", "sbf_flags");
+		REQUIRE(has(m, "codegen::strategy strat;"));
+		CHECK(has(m, "bool_carrier_scope<node_t> carrier((size_t)"
+			+ std::to_string(get_ba_type_id<node_t>(sbf_type<node_t>()))
+			+ ");"));
+	}
+
+	// A tuple-typed stream is one stream of tuples, as in run: the layout
+	// names every member, and o.b, which no atom reads, gets no stream.
+	TEST_CASE("compile_spec: a table reads and writes a tuple-typed stream as one") {
+		const std::string m = emitted_main(
+			"type Point = {a: bv[1], b: bv[1]}. i:Point := in console. "
+			"o:Point := out console. (sometimes (o[t].a = i[t-1].a)) "
+			"&& (sometimes ((i[t-1].b = i[t].b || i[t-1].b = 1)))",
+			"tuple_streams");
+		REQUIRE(has(m, "codegen::strategy strat;"));
+		CHECK(has(m, "l.root_name_sid = dict(\"i\");"));
+		CHECK(has(m, "l.root_name_sid = dict(\"o\");"));
+		CHECK(has(m, "build_canonized_io_var<node_t>(\"o.b\")"));
+		CHECK_FALSE(has(m, "ctx.add_output_console(\"o.b\""));
+	}
+
 	// An output atom that also reads its own last value has no constant
 	// witness: o2[t] > o2[t-1] is solved each step for the value o2[t-1]
 	// holds.

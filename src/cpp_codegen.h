@@ -147,6 +147,25 @@ struct stream_desc {
 };
 
 /**
+ * @brief A tuple-typed stream of the spec (io_context::adt_streams) whose
+ * members an atom reads: the program reads and writes it as one tuple per
+ * step, as `run` does.
+ */
+struct adt_stream_desc {
+	/// One flattened member, in the type's order.
+	struct member {
+		std::vector<std::string> path; ///< member names, outer to inner
+		std::string name;              ///< its stream's name, `root.a.b`
+		size_t ba_type = 0;            ///< its base type's id
+	};
+	std::string root;     ///< the stream's name
+	std::string type;     ///< its tuple type's name
+	bool is_input = true;
+	std::string filename; ///< empty for the console
+	std::vector<member> members; ///< every member, read by an atom or not
+};
+
+/**
  * @brief Everything emit_program() (the standalone step() class) and
  * emit_main() (compile_spec's one artifact driver) need, built once from a
  * solved LTL(ABA) strategy.
@@ -161,7 +180,7 @@ struct program_desc {
 	std::vector<std::vector<edge_desc>> edges;  // edges[state] = outgoing
 	bool revisable = false;    // strategy table runtime-replaceable (PWR revise())
 	bool needs_tau_link = false;   // emit_program(): false emits a self-contained class
-	int lookback = 0;            // max relative shift across non-positional atoms
+	int lookback = 0;            // max relative shift across non-positional atoms, at least a data game view's depth
 	int highest_initial_pos = 0; // highest constant position across positional atoms
 	std::vector<atom_desc> atoms; // ground trefs the artifact needs: every input guard atom plus every witness_template output atom, whatever their BA type
 	// One threshold k per "__step_ge<k>" guard prop (ltl_aba_helpers.tmpl.h's
@@ -173,6 +192,11 @@ struct program_desc {
 	// registry snapshot) before anything else.
 	std::vector<ba_type_entry> ba_type_table;
 	std::vector<stream_desc> input_streams, output_streams;
+	std::vector<adt_stream_desc> adt_streams;
+	// The Boolean carrier the strategy was read with (bool_carrier_scope):
+	// a table program opens it again, or it would key a flag of an sbf-only
+	// spec in the pack's carrier.
+	size_t bool_carrier = 0;
 	std::vector<std::string> flag_output_vars; // one var per flag guard slot
 	std::string spec_src; // embedded verbatim for --print-spec; empty = none
 	// The options the spec was generated under, name and text, and charvar:
