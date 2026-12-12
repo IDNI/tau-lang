@@ -113,13 +113,13 @@ function(add_repl_test test_name test_cmd test_regex)
 endfunction()
 
 # `test_cmd` asks a bitvector question that neither the bits nor cvc5 decide
-# within a budget of 3 seconds (--bv-solve-timeout): the answer is UNKNOWN,
-# naming the budget, and never a verdict.
+# within the 3 seconds set by --bv-solve-timeout: the command gives no answer,
+# names that limit, and says UNKNOWN nowhere.
 function(add_repl_budget_test test_name test_cmd)
 	add_repl_test(${test_name} "${test_cmd}"
-		"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+		"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 		FLAGS --bv-solve-timeout 3 NO_TRACE
-		FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 120)
+		FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 120)
 endfunction()
 
 # Sets <out> to <text> with the \xHH and \NNN escapes of printf replaced by

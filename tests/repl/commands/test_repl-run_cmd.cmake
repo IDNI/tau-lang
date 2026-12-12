@@ -847,13 +847,27 @@ add_repl_test(run_cmd-clause_refuted_over_every_bv_value_is_unsat
 	"Specification part reduces to false\nTau specification is unsat"
 	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided" REQUIRES bv)
 # A run whose only clause stops at the time budget the user set for a
-# bitvector question (bv-solve-timeout) is not refuted: the answer is the
-# give-up.
+# bitvector question (bv-solve-timeout) is not refuted: the answer is that
+# limit, and no line says UNKNOWN.
 add_repl_test(run_cmd-clause_stopped_at_the_bv_time_budget_is_not_unsat
 	"run 1 step always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32])))"
-	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 	FLAGS --bv-solve-timeout 3 NO_TRACE
-	FAIL_REGEX "unsat|unrealizable|:= " TIMEOUT 120 REQUIRES bv)
+	FAIL_REGEX "unsat|unrealizable|:= |UNKNOWN" TIMEOUT 120 REQUIRES bv)
+# Whether every input has two factors above 1000 is a question of products
+# the solver does not decide in the 2 seconds the user set: the run stops
+# before its first step and answers with that limit. It said UNKNOWN twice,
+# for the implication the missing answer left undecided and for the limit.
+# The next command is decided anew.
+if(NOT EMSCRIPTEN)
+	set(_product_limit "bitvector time limit reached [(]bv-solve-timeout, 2 s[)]")
+	set(_next_output "o3\\[0\\] := 19[\r\n]")
+	add_repl_test(run_cmd-product_setup_reports_bv_limit_and_recovers
+		"run 3 steps (o1[t]:bv[32] * o2[t]:bv[32] = i1[t]:bv[32]) && (o1[t]:bv[32] > {1000}:bv[32]) && (o2[t]:bv[32] > {1000}:bv[32]). run 1 step G (o3[t]:bv[32] = {19}:bv[32])."
+		"${_product_limit}.*${_next_output}|${_next_output}.*${_product_limit}"
+		FLAGS --bv-widening false --bv-solve-timeout 2 --color false --benchmarks false NO_TRACE
+		FAIL_REGEX "UNKNOWN|[Uu]ninterpreted[- ]constant|unsat|unrealizable|o[12]\\[0\\] :=" TIMEOUT 120 REQUIRES bv)
+endif()
 # A part that refutes the clause (the input may be 1) decides it whatever the
 # order of the parts, which the names of the streams decide: the run is
 # unsat, its refutation right before the verdict. With `o1` and `i1` the part
@@ -876,21 +890,21 @@ add_repl_test(run_cmd-refuted_clause_is_unsat
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf)
 # An undecided disjunct beside a refuted one leaves the spec undecided, in
-# either order: the answer is the give-up at the time budget the user set for
-# a bitvector question. The spec reads no input, so the safety pipeline
+# either order: the answer is the time budget the user set for a bitvector
+# question, which stopped it. The spec reads no input, so the safety pipeline
 # decides each disjunct alone.
 set(_run_cmd_undecided "(always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32]))))")
 set(_run_cmd_refuted "(always (o3[t]:bv[8] = {0}:bv[8] && o3[t]:bv[8] != o3[t-1]:bv[8]))")
 add_repl_test(run_cmd-undecided_disjunct_before_a_refuted_one_is_not_unsat
 	"run 1 step ${_run_cmd_undecided} || ${_run_cmd_refuted}"
-	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 	FLAGS --bv-solve-timeout 3 NO_TRACE
-	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
+	FAIL_REGEX "specification is unsat|:= |UNKNOWN" TIMEOUT 120 REQUIRES bv)
 add_repl_test(run_cmd-undecided_disjunct_after_a_refuted_one_is_not_unsat
 	"run 1 step ${_run_cmd_refuted} || ${_run_cmd_undecided}"
-	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 	FLAGS --bv-solve-timeout 3 NO_TRACE
-	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
+	FAIL_REGEX "specification is unsat|:= |UNKNOWN" TIMEOUT 120 REQUIRES bv)
 # The system owns the tester of a past operator whose operand reads the
 # future of an input, so it would have to predict the input: a game it loses
 # proves nothing. Writing 1 at every step keeps the first disjunct. It said
