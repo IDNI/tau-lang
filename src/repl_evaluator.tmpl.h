@@ -1882,6 +1882,20 @@ void repl_evaluator<BAs...>::def_stream_cmd(const tt& n) {
 			return;
 		}
 	}
+	// A redeclaration replaces the earlier definition of the stream, as
+	// def_type_cmd() does for a type: the last definition wins (README,
+	// "Errors and re-declaration"). Without this, `defs` listed both and
+	// add_session_defs() added both to the spec. A redeclaration the type
+	// check refuses (another type for the name) never gets here. A stream
+	// is named by the string id of its head, as in is_adt_io_def().
+	auto stream_sid = [](tref d) {
+		tref head = tt(d) | tt::first | tt::ref;
+		return head ? tau::get(head).get_string_id() : size_t{0};
+	};
+	if (size_t sid = stream_sid(def); sid)
+		std::erase_if(io_defs, [&](const htref& hd) {
+			return stream_sid(hd->get()) == sid;
+		});
 	io_defs.push_back(tau::geth(def));
 	size_t idx = io_defs.size() - 1;
 	out << "[" << idx + 1 << "] " << tau::get(io_defs[idx]->get()).to_str() << "\n";
