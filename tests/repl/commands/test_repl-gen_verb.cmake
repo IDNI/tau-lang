@@ -88,6 +88,17 @@ add_raw_repl_test(gen_verb-no_spec "${TAU_RUN} gen"
 add_raw_repl_test(gen_verb-empty_spec
 	"d=$(mktemp -d) && : > \"$d/empty.tau\" && ${TAU_RUN} gen \"$d/empty.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"Spec file is empty: .*empty.tau" NO_FAIL_REGEX REQUIRES hostfs)
+# `gen` refuses what `run` refuses: a stream named as Tau names its own.
+add_raw_repl_test(gen_verb-reserved_stream_name_refused
+	"d=$(mktemp -d) && printf 'G(o__warmup[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
+	"Stream name uses a reserved internal prefix \\(name=o__warmup\\)"
+	FAIL_REGEX "exit=0|main.cpp|generated:" REQUIRES hostfs)
+# The SDK an artifact links decides whether its main.cpp extern-declares the
+# artifact pack, so the guard is in the emitted text.
+add_raw_repl_test(gen_verb-artifact_pack_guard_is_emitted
+	"d=$(mktemp -d) && ${TAU_RUN} gen \"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau\" -o \"$d/g\" > /dev/null && grep -A2 '^#ifdef TAU_CODEGEN_ARTIFACT_PREINST' \"$d/g/main.cpp\"; r=$?; rm -rf \"$d\"; exit $r"
+	"#ifdef TAU_CODEGEN_ARTIFACT_PREINST\n#include \"artifact_pack_extern.h\"\n#endif"
+	NO_FAIL_REGEX REQUIRES hostfs bv)
 
 # a table-playing artifact keeps an output's file binding
 add_raw_repl_test(gen_verb-output_file_binding
