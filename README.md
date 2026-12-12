@@ -3141,6 +3141,14 @@ text does not show. So is a call of another definition that passes such an
 argument on to such a head (`q(z)` under `q(x) := p(x)`), or whose body calls
 such a head with a variable of its own (`q(x) := all y p(y)`).
 
+When the heads of two rules match a call, the more specific head applies,
+whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `p(0)`
+before `p(x)`, `h(x, x)` before `h(x, y)`. In general the head with fewer
+relative indices applies, then the head whose arguments hold the larger
+pattern (more symbols other than parameters, and each repeated use of a
+parameter), and on a tie the one defined first, as for `h(0, y)` and
+`h(x, 0)` on `h(0, 0)`.
+
 Furthermore, it is supported to define a function or a predicate by means of a
 recurrence relations. Let's see a small example for such a function definition:
 ```
