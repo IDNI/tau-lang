@@ -159,12 +159,16 @@ bool is_processed(tref n) {
 // reference (`bf` > `bf_ref` > `ref`, `wff` > `wff_ref` > `ref`, and the
 // `wff` > `wff_ref` > `bf` > `bf_ref` > `ref` mix a reclassified head can
 // carry) and returns the `ref` inside, or nullptr if @p n does not wrap one.
+// Only those four kinds are wrappers. An operator with one operand (`!`,
+// `'`, a temporal operator, a path quantifier, `-`) is not: `!q(x)` wraps
+// no reference, and read as one it lost its `!`.
 template<NodeType node>
 tref unwrap_to_ref(tref n) {
 	using tau = tree<node>;
 	while (n && !tau::get(n).is(tau::ref)) {
 		const auto& t = tau::get(n);
-		if (t.children_size() != 1) return nullptr;
+		if (t.children_size() != 1 || !(t.is(tau::bf) || t.is(tau::bf_ref)
+			|| t.is(tau::wff) || t.is(tau::wff_ref))) return nullptr;
 		n = t.first();
 	}
 	return n;
