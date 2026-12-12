@@ -2014,6 +2014,27 @@ size_t get_max_lookback_in_rr(tref form) {
 
 /**
  * @internal
+ * @brief Returns the largest step back `k` of a relative offset `n-k` in
+ * @p form, or 0 if it has none.
+ *
+ * `f[n](x) := f[n-1](x) || !f[n-2](x)` reaches back 2 steps: its step at
+ * index i reads the ones at i-1 and i-2.
+ * @endinternal
+ */
+template <NodeType node>
+size_t get_max_shift_in_rr(tref form) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	size_t max = 0;
+	for (tref offsets : tau::get(form).select_top(is<node, tau::offsets>))
+		for (auto offset : (tt(offsets) || tau::offset)())
+			if (auto num = offset | tau::shift | tau::num; num)
+				max = std::max(max, static_cast<size_t>(num | tt::num));
+	return max;
+}
+
+/**
+ * @internal
  * @brief Builds a new shift node from an existing `shift` reference adjusted to `step - offset`.
  *
  *  Returns the capture node directly when `step == offset`.
@@ -2387,12 +2408,51 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
 
 /**
  * @internal
- * @brief Iterates the recurrence relation to find a fixed point starting from `max_lookback`.
+ * @brief Enumerates the steps of a fixed point call until the state of its
+ * recurrence repeats: a fixed point if the call kept one value over the
+ * repeat, a loop otherwise.
  *
- *  Applies all rules at each step until the result stabilizes (fixed point) or
- *  a loop is detected. Bounded by `max_enum_steps`; the untyped probe that
- *  tells a type-blocked residual reference from an uninterpreted one is
- *  bounded by `max_probe_steps`.
+ *  Each step is the call at an index with every rule applied until none
+ *  applies. The step at i+1 is the call's relative rule at i+1: its values
+ *  up to `max_shift` (the largest step back of the rules) indexes before,
+ *  and the values of the other calls the rule makes. Two equal steps are
+ *  therefore not yet a fixed point: from T, F the steps of
+ *  `f[n] := f[n-1] || !f[n-2]` are T, F, F, T, T, ..., and `rotate(0,0,1)`
+ *  of `rotate[n](x,y,z) := rotate[n-1](y,z,x)` is 1, 0, 0, 1, ....
+ *
+ *  So the enumeration compares states. A template is a call the steps
+ *  depend on, with its arguments: the call itself, and every call a
+ *  template's rule makes, unfolded one rule at a time; a call with
+ *  arguments other than those of the template that makes it stands for
+ *  its relation at fresh variables. The state at i is the class, under
+ *  equivalence, of each template's values at i and at the indexes before
+ *  i that a rule reaches back to it.
+ *
+ *  Why a repeated state decides: past the largest literal index of the
+ *  rules (`max_lookback`) no initial condition applies, and from index
+ *  `max_shift` on every step back lands on an index, so from
+ *  max(max_lookback, max_shift - 1) on the step from one state to the
+ *  next does not depend on the index. It depends on the state alone: the
+ *  arguments hold no reference, so each call a rule makes is a template
+ *  at a lag the state keeps, or at a literal index; equivalent values put
+ *  in the same context are equivalent; and a relation whose rules all
+ *  have distinct variables for parameters, and pass its parameters only
+ *  to such relations, has at any arguments its value at fresh variables
+ *  with the arguments put in. A state seen at j < i thus repeats every
+ *  i - j steps from j on: the call has a fixed point exactly if its value
+ *  stayed the same from j to i. This assumes that each call is rewritten
+ *  by the first rule, in the order the rules are applied, that matches
+ *  it, also a call that another rule brought in during the same round.
+ *
+ *  Rules without such a state (a reference in an argument, several
+ *  indexes, or a relation that selects its rule by its arguments called
+ *  at other arguments) are compared on the call's own last `max_shift`
+ *  values from index `max_lookback + max_shift` on, with a warning: such
+ *  a verdict may come too early.
+ *
+ *  Bounded by `max_enum_steps`; the untyped probe that tells a
+ *  type-blocked residual reference from an uninterpreted one is bounded
+ *  by `max_probe_steps`.
  * @tparam node Tree node type.
  * @param defs The definitions the call can use.
  * @param form The main formula template to enumerate.
@@ -2433,6 +2493,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	tref fallback, std::optional<rr_sig> call_sig = {})
 {
 	using tau = tree<node>;
+	using tt = tau::traverser;
 	result<tref> r;
 	// Only the rules the call reaches decide it: another relation's rule
 	// would move the first enumerated index, or fail the cycle check.
@@ -2492,30 +2553,22 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		}
 	}
 
-	trefs previous;
-	// Identity index over `previous`, so a repeated value is recognised in O(1)
-	// instead of one full normalize_non_temp-based equivalence proof per stored
-	// step. It only *pre-empts* the semantic scan below -- normalization is not
-	// canonical, so two equivalent steps need not be structurally identical and
-	// dropping the semantic check would weaken loop detection.
-	subtree_unordered_set<node> seen;
-	tref current;
-
 	// Termination cap: the global max_enum_steps, 0 = unlimited (see its
 	// doc for why an unlimited run on a growing recurrence never ends).
 	size_t steps = 0;
 
-	size_t max_lookback = 0;
-	std::vector<size_t> lookbacks;
-	for (const auto& rule : nso_rr.rec_relations) {
-		size_t lookback = std::max(
-			get_max_lookback_in_rr<node>(rule.first->get()),
-			get_max_lookback_in_rr<node>(rule.second->get()));
-		lookbacks.push_back(lookback);
-		max_lookback = std::max(max_lookback, lookback);
+	// The largest literal index of the rules, and their largest step back.
+	size_t max_lookback = 0, max_shift = 0;
+	for (const auto& [head, body] : nso_rr.rec_relations) {
+		max_lookback = std::max({ max_lookback,
+			get_max_lookback_in_rr<node>(head->get()),
+			get_max_lookback_in_rr<node>(body->get()) });
+		max_shift = std::max({ max_shift,
+			get_max_shift_in_rr<node>(head->get()),
+			get_max_shift_in_rr<node>(body->get()) });
 	}
-	LOG_DEBUG << "Enumeration starts at the maximum lookback of the rules: "
-		<< LOG_VAL(max_lookback);
+	LOG_DEBUG << "Largest literal index and step back of the rules: "
+		<< LOG_VAL(max_lookback) << ", " << LOG_VAL(max_shift);
 
 	// Families defined by the driving recurrence: the full rr_sig (name,
 	// offset arity, AND ref-arg arity), matching is_functional_ref's
@@ -2575,25 +2628,67 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		max_enum_steps ? max_enum_steps : unlimited);
 	subtree_unordered_set<node> legit_uninterpreted;
 
-	for (size_t i = max_lookback; ; i++) {
-		++steps;
-		if (max_enum_steps && steps > max_enum_steps) {
-			return r.with_error(code::solver_error,
-				"calculate_fixed_point: no fixed point and no "
-				"loop after " + std::to_string(max_enum_steps)
-				+ " enumeration steps (max-enum-steps); giving up. "
-				"This is a bound on the search, not a proof that no "
-				"fixed point exists.",
-				{{label::value, truncate_for_message(
-					TAU_TO_STR(form))},
-				{label::limit, max_enum_steps}});
+	// The state of the recurrence (see the function's doc). A template is
+	// a call the value of the fixed point call depends on: the call
+	// itself (template 0), and every call a template's relative rule
+	// makes, with its arguments. The state at index i holds, for each
+	// template, the classes of its values at i and at the indexes before
+	// i that a rule reaches back to it: `depth` of them.
+	std::vector<tref> tmpl;  // each template's call, at index `discover`
+	std::vector<typename node::type> kinds;  // its wff or bf
+	std::vector<size_t> depth;
+	auto add_template = [&](tref call) {
+		tmpl.push_back(call);
+		kinds.push_back(tau::get(call).get_type());
+		depth.push_back(1);
+		return tmpl.size() - 1;
+	};
+	// @p call, a wrapped reference with one index, at index @p i
+	auto at_index = [](tref call, size_t i) {
+		tref ofs = tt(tau::get(call)[0][0].get()) | tau::offsets | tt::ref;
+		subtree_map<node, tref> changes{{ ofs, tau::get(tau::offsets,
+			trefs{ tau::get(tau::offset,
+				tau::get_integer(static_cast<int_t>(i))) }) }};
+		return rewriter::replace<node>(call, changes);
+	};
+	// @p call with each argument replaced by a fresh variable of its type
+	auto with_fresh_args = [](tref call) {
+		tref args = tt(tau::get(call)[0][0].get()) | tau::ref_args
+			| tt::ref;
+		if (!args) return call;
+		trefs fresh;
+		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
+			const size_t type = tau::get(args)[k].get_ba_type();
+			fresh.push_back(tau::get_typed(tau::ref_arg,
+				tau::build_bf_variable(type), type));
 		}
-		current = build_enumerated_main_step<node>(
-							form, i, offset_arity);
-		// Past max_lookback no fixed-offset rule matches the call, and
-		// whether a capture-offset rule matches it does not depend on the
-		// index: if no rule rewrites this step, none rewrites any later one,
-		// and enumerating bare `name[i](args)` refs would never end.
+		subtree_map<node, tref> changes{
+			{ args, tau::get(tau::ref_args, fresh) }};
+		return rewriter::replace<node>(call, changes);
+	};
+	auto untyped_args = [&strip_types](tref call) {
+		trefs out;
+		if (tref args = tt(tau::get(call)[0][0].get()) | tau::ref_args
+			| tt::ref)
+				for (size_t k = 0;
+					k != tau::get(args).children_size(); ++k)
+						out.push_back(strip_types(
+							tau::get(args)[k].get()));
+		return out;
+	};
+	auto is_call = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.has_child()
+			&& ((t.is(tau::wff) && t[0].is(tau::wff_ref))
+				|| (t.is(tau::bf) && t[0].is(tau::bf_ref)));
+	};
+
+	// The value of template @p q at index @p i: every rule applied to
+	// saturation, the residual references checked, normalized.
+	auto value_at = [&](size_t q, size_t i) -> result<tref> {
+		result<tref> r;
+		tref current = q ? at_index(tmpl[q], i)
+			: build_enumerated_main_step<node>(form, i, offset_arity);
 		bool step_changed = false, changed;
 		// A definition that oscillates (`f(x) := f(x)'`, whose `''` the
 		// hooks fold back) changes the step in every round without
@@ -2609,13 +2704,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 					 {label::value, truncate_for_message(
 						TAU_TO_STR(current))}});
 			changed = false;
-			for (size_t ri = 0;
-				ri != nso_rr.rec_relations.size(); ++ri)
-			{
-				const auto& rule = nso_rr.rec_relations[ri];
-				if (lookbacks[ri] > i) {
-					continue; // skip steps depending on future fixed offsets
-				}
+			for (const auto& rule : nso_rr.rec_relations) {
 				auto prev = current;
 				current = nso_rr_apply<node>(rule, prev);
 				if (tau::get(current) != tau::get(prev)) changed = true,
@@ -2631,7 +2720,18 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 						TAU_TO_STR(form))}});
 		} while (changed);
 
-		if (!step_changed && i > max_lookback) {
+		// Past max_lookback no fixed-offset rule matches the call, and
+		// from max_shift on every step back of a relative rule lands on
+		// an index: whether a relative rule matches the call no longer
+		// depends on the index. If no rule rewrites such a step, none
+		// rewrites any later one, and enumerating bare `name[i](args)`
+		// refs would never end. Below max_shift a relative rule that
+		// reaches back further than i does not apply, and a recurrence
+		// without base rules (`g[n](x) := g[n-2](x)'`) leaves its call at
+		// 0 and 1 as it is.
+		if (q == 0 && !step_changed && i > max_lookback
+			&& i >= max_shift)
+		{
 			return r.with_error(code::type_error,
 				"calculate_fixed_point: no recurrence rule applies "
 				"to the call past its fixed-offset rules; it does "
@@ -2689,12 +2789,6 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			size_t probe_steps = 0;
 			do {
 				probe_changed = false;
-				// Deliberately does not re-check lookbacks[ri] > i (the
-				// main loop's skip for a fixed-offset rule whose literal
-				// offset the enumeration hasn't reached yet): by this
-				// point in the outer loop i >= max_lookback always
-				// holds, so every rule was already eligible above and
-				// stays eligible here.
 				for (const auto& ur : untyped_rules) {
 					tref pprev = probe;
 					probe = nso_rr_apply<node>(ur, probe);
@@ -2744,7 +2838,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				"matches them even untyped: " << LOG_VAL(residuals);
 		}
 
-		if (nt == tau::wff) {
+		if (kinds[q] == tau::wff) {
 			TAU_TRY_OR(current, normalize<node>(current),
 				code::internal_error, "calculate_fixed_point: "
 				"normalization of an enumeration step failed");
@@ -2753,41 +2847,244 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				code::internal_error, "calculate_fixed_point: "
 				"reduction of an enumeration step failed");
 		}
-		LOG_DEBUG << "Step " << LOG_VAL(i) << " expanded and normalized: "
-			<< LOG_FM(current);
+		LOG_DEBUG << "Step " << LOG_VAL(i) << " of template " << LOG_VAL(q)
+			<< " expanded and normalized: " << LOG_FM(current);
+		return r.with_value(current);
+	};
 
-		if (previous.size() && (nt == tau::wff
-			? are_nso_equivalent<node>(current, previous.back())
-			: are_bf_equal<node>(current, previous.back())))
-		{
+	// A reference in an argument, or one with several indexes, hides part
+	// of the state: the calls a step makes then depend on more than the
+	// index and the arguments (`f[n](x) := g[n](h[n-2](x))`).
+	auto hides_state = [](tref n) {
+		for (tref rf : tau::get(n).select_all(is<node, tau::ref>)) {
+			if (get_rr_sig<node>(rf).offset_arity > 1) return true;
+			if (tref args = tt(rf) | tau::ref_args | tt::ref;
+				args && tau::get(args).find_top(is<node, tau::ref>))
+					return true;
+		}
+		return false;
+	};
+	bool certified = !hides_state(form);
+	for (const auto& [head, body] : nso_rr.rec_relations)
+		if (hides_state(head->get()) || hides_state(body->get()))
+			certified = false;
+
+	// The relations whose value at given arguments is not their value at
+	// fresh variables with the arguments put in: one with a rule whose
+	// parameters are not distinct variables (`g[n](0) := T`), or which
+	// hands a parameter of its own to such a relation.
+	std::set<rr_sig> patterned;
+	auto plain_head = [](tref h) {
+		tref args = tt(h) | tau::ref_args | tt::ref;
+		if (!args) return true;
+		std::set<uint64_t> ids;
+		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
+			const auto& a = tau::get(args)[k];
+			if (!a.has_child() || !a[0].has_child()
+				|| !a[0][0].is(tau::capture)
+				|| !ids.insert(a[0][0].data()).second) return false;
+		}
+		return true;
+	};
+	for (const auto& [head, _] : nso_rr.rec_relations)
+		if (tref h = unwrap_to_ref<node>(head->get()); h && !plain_head(h))
+			patterned.insert(get_rr_sig<node>(h));
+	auto hands_parameter = [&patterned](tref body) {
+		for (tref rf : tau::get(body).select_all(is<node, tau::ref>))
+			if (patterned.contains(get_rr_sig<node>(rf)))
+				if (tref args = tt(rf) | tau::ref_args | tt::ref; args
+					&& tau::get(args).find_top(is<node, tau::capture>))
+						return true;
+		return false;
+	};
+	for (bool grew = true; grew; ) {
+		grew = false;
+		for (const auto& [head, body] : nso_rr.rec_relations)
+			if (tref h = unwrap_to_ref<node>(head->get()); h
+				&& !patterned.contains(get_rr_sig<node>(h))
+				&& hands_parameter(body->get()))
+					patterned.insert(get_rr_sig<node>(h)), grew = true;
+	}
+
+	// The templates, found by unfolding one rule at a time from the call
+	// at an index past every literal index by more than every step back:
+	// there a reference at an index above max_lookback is relative, its
+	// lag (discover - index) at most max_shift, and one at or below it is
+	// fixed, the same at every index. A call whose arguments are all
+	// arguments of the template that makes it is a template of its own;
+	// for any other arguments the template is its relation at fresh
+	// variables, which needs a relation that is not patterned.
+	const size_t discover = max_lookback + max_shift + 1;
+	std::map<std::pair<rr_sig, trefs>, size_t> by_args;
+	std::map<rr_sig, size_t> generic;
+	if (certified) {
+		tref call = build_enumerated_main_step<node>(
+			form, discover, offset_arity);
+		std::pair<rr_sig, trefs> key{
+			get_rr_sig<node>(tau::get(call)[0][0].get()),
+			untyped_args(call) };
+		by_args.emplace(std::move(key), add_template(call));
+		kinds[0] = nt;
+	}
+	for (size_t q = 0; certified && q != tmpl.size(); ++q) {
+		// One step: the first rule that rewrites the template.
+		tref step = nullptr;
+		for (const auto& rule : nso_rr.rec_relations)
+			if (tref s = nso_rr_apply<node>(rule, tmpl[q]);
+				tau::get(s) != tau::get(tmpl[q]))
+			{
+				step = s;
+				break;
+			}
+		if (!step) { certified = false; break; }
+		const trefs own = untyped_args(tmpl[q]);
+		for (tref call : tau::get(step).select_all(is_call)) {
+			tref rf = tau::get(call)[0][0].get();
+			const rr_sig sig = get_rr_sig<node>(rf);
+			if (sig.offset_arity == 0) continue; // the same at every index
+			auto ix = tt(rf) | tau::offsets | tau::offset | tau::integer;
+			if (!ix) { certified = false; break; }
+			const int_t at = ix | tt::integer;
+			if (at < 0 || static_cast<size_t>(at) > discover) {
+				certified = false;
+				break;
+			}
+			if (static_cast<size_t>(at) <= max_lookback) continue;
+			trefs args = untyped_args(call);
+			size_t target;
+			if (std::ranges::all_of(args, [&own](tref a) {
+				return std::ranges::find(own, a) != own.end(); }))
+			{
+				std::pair<rr_sig, trefs> key{ sig, std::move(args) };
+				auto [it, fresh] = by_args.try_emplace(
+					std::move(key), tmpl.size());
+				if (fresh) add_template(at_index(call, discover));
+				target = it->second;
+			} else if (patterned.contains(sig)) {
+				certified = false;
+				break;
+			} else {
+				auto [it, fresh] = generic.try_emplace(sig, tmpl.size());
+				if (fresh) add_template(at_index(
+					with_fresh_args(call), discover));
+				target = it->second;
+			}
+			depth[target] = std::max(depth[target],
+				discover - static_cast<size_t>(at));
+		}
+	}
+	// Without the state, the call's own values: as many as its rules
+	// reach back, compared from where each of them has had room to act.
+	if (!certified) {
+		tmpl.assign(1, nullptr);
+		kinds.assign(1, nt);
+		depth.assign(1, std::max<size_t>(max_shift, 1));
+	}
+	// Two states are compared from compare_from on, where the step from
+	// a state to the next no longer depends on the index; the values a
+	// state there holds start at `start`.
+	const size_t compare_from = certified
+		? std::max(max_lookback, max_shift ? max_shift - 1 : 0)
+		: max_lookback + max_shift;
+	const size_t start = std::min(max_lookback,
+		compare_from + 1 - std::ranges::max(depth));
+	std::vector<size_t> first_index(tmpl.size());
+	for (size_t q = 0; q != tmpl.size(); ++q)
+		first_index[q] = q ? compare_from + 1 - depth[q] : start;
+	LOG_DEBUG << "Recurrence state: " << LOG_VAL(tmpl.size())
+		<< " templates, " << LOG_VAL(certified) << ", compared from "
+		<< LOG_VAL(compare_from) << ", enumerated from " << LOG_VAL(start);
+
+	// The class of each template's values: equal trees first, then
+	// equivalence with a representative of each class, the newest first
+	// (normalization is not canonical).
+	std::vector<trefs> reps(tmpl.size());
+	std::vector<subtree_map<node, size_t>> known(tmpl.size());
+	auto class_of = [&](size_t q, tref v) {
+		if (auto it = known[q].find(v); it != known[q].end())
+			return it->second;
+		for (size_t c = reps[q].size(); c-- > 0; )
+			if (kinds[q] == tau::wff
+				? are_nso_equivalent<node>(v, reps[q][c])
+				: are_bf_equal<node>(v, reps[q][c]))
+			{
+				known[q].emplace(v, c);
+				return c;
+			}
+		reps[q].push_back(v);
+		known[q].emplace(v, reps[q].size() - 1);
+		return reps[q].size() - 1;
+	};
+
+	trefs values; // of the call, from `start` on
+	std::vector<std::vector<size_t>> classes(tmpl.size());
+	std::map<std::vector<size_t>, size_t> states; // to its first index
+	for (size_t i = start; ; ++i) {
+		++steps;
+		if (max_enum_steps && steps > max_enum_steps) {
+			return r.with_error(code::solver_error,
+				"calculate_fixed_point: no fixed point and no "
+				"loop after " + std::to_string(max_enum_steps)
+				+ " enumeration steps (max-enum-steps); giving up. "
+				"This is a bound on the search, not a proof that no "
+				"fixed point exists.",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(form))},
+				{label::limit, max_enum_steps}});
+		}
+		for (size_t q = 0; q != tmpl.size(); ++q) {
+			if (i < first_index[q]) continue;
+			TAU_TRY(tref v, value_at(q, i));
+			if (q == 0) values.push_back(v);
+			classes[q].push_back(class_of(q, v));
+		}
+		if (i < compare_from) continue;
+		std::vector<size_t> state;
+		for (size_t q = 0; q != tmpl.size(); ++q)
+			for (size_t l = 0; l != depth[q]; ++l)
+				state.push_back(classes[q][i - l - first_index[q]]);
+		const auto [seen, fresh] = states.emplace(std::move(state), i);
+		if (fresh) continue;
+
+		// The state at i is the one at `from`: the values repeat from
+		// `from` on, every i - from steps.
+		const size_t from = seen->second;
+		bool fixed = true;
+		for (size_t k = from; k != i; ++k)
+			fixed = fixed && classes[0][k - start]
+				== classes[0][i - start];
+		if (!certified)
+			r.warning("calculate_fixed_point: the state of the "
+				"recurrence could not be built (a reference in an "
+				"argument, several indexes, or a relation that "
+				"selects its rule by its arguments), so only the "
+				"last values of the call were compared; the answer "
+				"may come too early",
+				{{label::value, truncate_for_message(
+					TAU_TO_STR(form))}});
+		tref now = values[i - start], before = values[i - 1 - start];
+		if (fixed) {
 			LOG_DEBUG << "Fixed point reached at step " << LOG_VAL(i)
-				<< ": " << LOG_FM(previous.back());
+				<< ": " << LOG_FM(before);
 			LOG_TRACE << "calculate_fixed_point/result: "
-				<< LOG_FM(previous.back());
-			return r.with_value(previous.back());
+				<< LOG_FM(before);
+			return r.with_value(before);
 		}
-		else if (previous.size() > 1 && (seen.contains(current) || (nt == tau::wff
-			? is_nso_equivalent_to_any_of<node>(current, previous)
-			: is_bf_same_to_any_of<node>(current, previous))))
-		{
-			if (last) {
-				LOG_DEBUG << "Loop without fixed point at step "
-					<< LOG_VAL(i) << ", returning its last value: "
-					<< LOG_FM(previous.back());
-				return r.with_value(previous.back());
-			}
-			if (first) {
-				LOG_DEBUG << "Loop without fixed point at step "
-					<< LOG_VAL(i) << ", returning its first value: "
-					<< LOG_FM(current);
-				return r.with_value(current);
-			}
-			LOG_DEBUG << "Loop without fixed point at step " << LOG_VAL(i)
-				<< ", returning the fallback: " << LOG_FM(fallback);
-			return r.with_value(fallback);
+		if (last) {
+			LOG_DEBUG << "Loop without fixed point at step "
+				<< LOG_VAL(i) << ", returning its last value: "
+				<< LOG_FM(before);
+			return r.with_value(before);
 		}
-		previous.push_back(current);
-		seen.insert(current);
+		if (first) {
+			LOG_DEBUG << "Loop without fixed point at step "
+				<< LOG_VAL(i) << ", returning its first value: "
+				<< LOG_FM(now);
+			return r.with_value(now);
+		}
+		LOG_DEBUG << "Loop without fixed point at step " << LOG_VAL(i)
+			<< ", returning the fallback: " << LOG_FM(fallback);
+		return r.with_value(fallback);
 	}
 	// Unreachable: every exit from the loop above is a return. With
 	// `max_enum_steps` 0 (unlimited) the loop ends only on a fixed point, a
