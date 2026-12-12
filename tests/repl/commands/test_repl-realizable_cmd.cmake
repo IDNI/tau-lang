@@ -1166,6 +1166,13 @@ add_repl_test(realizable_cmd-sbf_decode_atom_decided_by_earlier_values
 	"realizable G (F (((o1[t]:sbf | i1[t]:sbf) & (o2[t]:sbf)') != ((o1[t]:sbf)' | o2[t]:sbf)))"
 	": T" FAIL_REGEX "Segmentation|Aborted|core dumped|Error" REQUIRES ltlsynt)
 
+# The self-check runs the specification and reads its clauses on the trace.
+# A time constraint in a clause that reads no step before t gives the run no
+# warm-up, so the trace has o1 = 1 from step 0 on, as the clause asks.
+add_repl_test(realizable_cmd-self_check_time_constraint_without_lookback
+	"realizable always (o1[t]:sbf = 1 && ([t > 2] -> o2[t]:sbf = 1))"
+	": T" FAIL_REGEX "UNKNOWN|violates|contradicts|Error" REQUIRES ltlsynt)
+
 # With bv-widening an output equated with arithmetic keeps the low bits of the
 # exact value (README, "Exact (widened) arithmetic mode"). The self-check
 # reads each clause on the run as the decision does: both inputs at 255 make
