@@ -1128,6 +1128,14 @@ result<std::optional<solution<node>>> atomless_exclusion_system_ledger(
 // across interpreter steps -- the ledger is invisible to
 // interpreter::collect_live_refs's `keep` set, so a plain tref would
 // dangle once a sweep runs.
+//
+// Pins the committed value itself for the rest of the run as well. The
+// ledger knows it by its address (committed_index), and nothing else roots
+// it: the region holds the folded complement, not the value, and a caller
+// such as atomless_decode_coordinates keeps only raw trefs. A sweep would
+// free the node, and the tree store would hand its slot to the next node it
+// builds, which would then read as committed -- its own commit skipped, so
+// the region keeps it and the next mint returns it again.
 template <NodeType node>
 result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 	size_t type)
@@ -1136,6 +1144,7 @@ result<void> ledger_commit_witness(fresh_element_ledger& ledger, tref value,
 	result<void> r;
 	// the region already excludes a value committed before
 	if (ledger.is_committed(value)) return r.with_value();
+	ledger.pin(tau::geth(value));
 	ledger.register_committed(value);
 	if (ledger.exhausted.contains(type)) return r.with_value();
 	auto fresh = ledger.fresh_regions.find(type);
