@@ -2498,19 +2498,13 @@ post_normalization:
 		return r.with_assert_check_error(code::internal_error,
 			"a clause of the specification was rejected without a reason");
 	}
-	// Given specification is not realizable
+	// Given specification is not realizable. Every clause was refuted, so
+	// none failed otherwise: a clause whose constants got no values (the
+	// chooser's error, code::solver_error) is not refuted and was answered
+	// above.
 	LOG_DEBUG << "No clause of the spec is executable: the spec is unsat";
-	// a clause whose constants got no values (the chooser's UNKNOWN) is
-	// undecided, not unsatisfiable
-	const bool undecided = std::ranges::any_of(clause_failures,
-		[](const auto& f) {
-			return report_has_code(f.second, code::solver_error); });
 	fold_rejected(safety_failures, false);
 	fold_rejected(clause_failures, false);
-	if (undecided) return r.with_assert_check_error(code::solver_error,
-		"UNKNOWN: no clause of the specification could be executed, and "
-		"for some the values of the uninterpreted constants were not "
-		"chosen (see above); it is not executed");
 	return r.with_assert_check_error(code::unsat, "Tau specification is unsat");
 }
 

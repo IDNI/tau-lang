@@ -10,6 +10,8 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <sstream>
+
 using tau_api = api<node_t>;
 
 namespace {
@@ -598,7 +600,8 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 
 	// The only clause asks a bitvector question that passes the time
 	// budget the user set (bv-solve-timeout): the check stops there, and
-	// the run has no verdict. The answer is that give-up, no error unsat.
+	// the run has no verdict. The answer is that limit, named last, and no
+	// error unsat.
 	TEST_CASE("a clause stopped at the bv time budget is not refuted"
 		* doctest::skip(!bounded_calls_available()
 			&& !bounded_children_available()))
@@ -612,9 +615,14 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		CAPTURE(errors);
 		CHECK(!report_has_code(i.report(), code::unsat));
 		CHECK(report_has_code(i.report(), code::solver_error));
-		CHECK(nodes_named(i.report(), "UNKNOWN: a bitvector question "
-			"passed its time budget (bv-solve-timeout, 3 s; 0 = "
-			"unbounded), so no answer is given") >= 1);
+		CHECK(last_error_message(i.report())
+			== "bitvector time limit reached (bv-solve-timeout, 3 s)");
+		// what the limit left undecided says UNKNOWN in the report, but
+		// not where it is printed: the answer is the limit
+		std::ostringstream printed;
+		i.report().print_pending(printed);
+		CAPTURE(printed.str());
+		CHECK(printed.str().find("UNKNOWN") == std::string::npos);
 	}
 
 #ifdef TAU_PACK_HAS_BA_SBF

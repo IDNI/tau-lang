@@ -85,8 +85,9 @@ inline const option_set bv_option_set{ {
 	{ "bv-solve-timeout", "bv", std::size_t{ bv_solve_timeout },
 		"cap in seconds each bitvector question cvc5 may not decide "
 		"quickly (a product, quotient or remainder of two unknown values), "
-		"run in a separate process; past it the answer is unknown "
-		"(0 = unbounded, in the process; the default)" },
+		"run in a separate process; past it the command gives no answer "
+		"and reports this limit (0 = unbounded, in the process; the "
+		"default)" },
 	{ "bv-widening", "bv", bool{ bv_widening },
 		"exact (widened) bitvector arithmetic instead of modular "
 		"wraparound" },

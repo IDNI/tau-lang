@@ -235,11 +235,11 @@ add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
 # `ltl` of an invariant whose bitvector question passes its time budget
-# gives no verdict, and says that the budget is why.
-add_repl_test(ltl_refinement-ltl_invariant_past_its_budget_is_unknown
+# gives no verdict, and says that the budget is why, with no UNKNOWN.
+add_repl_test(ltl_refinement-ltl_invariant_reports_bv_time_limit
 	"ltl always ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16] && (i1[t]:bv[16] * o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))"
-	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*a bitvector question passed its time budget|a bitvector question passed its time budget.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
-	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed" TIMEOUT 120)
+	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*bitvector time limit reached|bitvector time limit reached.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
+	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed|UNKNOWN" TIMEOUT 120)
 
 # ltlsynt refusing the strategy Algorithm D asks for, after its game was won,
 # leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)

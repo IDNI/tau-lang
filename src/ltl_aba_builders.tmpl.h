@@ -481,6 +481,16 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	return r.with_value(std::move(sol));
 }
 
+// Whether the line that says the abstraction left realizability undecided
+// is shown beside the verdicts (`output`). Not once a bitvector question of
+// the command has gone unanswered, at its time limit or with its process
+// (time_budget_exhausted): the command answers with that (with_budget), and
+// keeps the UNKNOWN errors of what the missing answer left undecided out of
+// its print, as it cannot keep a line already shown.
+inline bool shows_undecided_line(bool output) {
+	return output && time_budget_exhausted().empty();
+}
+
 // The oracle part of the realizability check, shared with execution: checks
 // every edge of sol's strategy against the ABA (and the window oracle for
 // relations spanning several steps), blocks an infeasible edge and
@@ -542,7 +552,8 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 	// r carries an UNKNOWN-branded error, not a value -- undecided must
 	// never be read as a false verdict, nor be printed as an empty report.
 	auto undecided = [&](const char* why) {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << why << ")";
+		if (shows_undecided_line(output))
+			LOG_INFO << "[ltl_aba] UNKNOWN (" << why << ")";
 		return r.with_error(code::solver_error, std::string("UNKNOWN: ")
 			+ why + "; realizability could not be decided");
 	};
@@ -706,8 +717,9 @@ static result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
 	}
 	if (!second) return r;
 	if (!*second) {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (the strategy loses "
-			"against the data and the observed abstraction has none)";
+		if (shows_undecided_line(output))
+			LOG_INFO << "[ltl_aba] UNKNOWN (the strategy loses against "
+				"the data and the observed abstraction has none)";
 		return r.with_error(code::solver_error,
 			"UNKNOWN: the strategy loses against the data and the observed "
 			"abstraction has none; realizability could not be decided");
@@ -1063,9 +1075,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		// game, which keeps the constant one symbol, refutes such a
 		// formula (on_data returns its verdict itself).
 		if (reads_constant<node>(fm)) {
-			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but the formula reads an uninterpreted constant the "
-				"abstraction does not hold at one value)";
+			if (shows_undecided_line(output))
+				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but the "
+					"formula reads an uninterpreted constant the "
+					"abstraction does not hold at one value)";
 			return r.with_error(code::solver_error, std::string(
 				"UNKNOWN: the abstraction has no winning strategy, but it "
 				"lets the environment set a comparison with an "
@@ -1074,8 +1087,9 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		}
 		if (auto why = ltl_verdict_unknown_cause()) {
 			if (ltl_verdict_undecided) take_undecided_checks(r);
-			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but " << *why << ")";
+			if (shows_undecided_line(output))
+				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but "
+					<< *why << ")";
 			return r.with_error(code::solver_error,
 				ltl_verdict_unknown_message(*why));
 		}
@@ -1153,8 +1167,9 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		const ltl_aba_solution<node>& s) -> result<bool>
 	{
 		if (!input_atoms_read_one_step<node>(s.atoms)) {
-			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but an input atom reads several steps)";
+			if (shows_undecided_line(output))
+				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but an "
+					"input atom reads several steps)";
 			return r.with_error(code::solver_error, std::string(
 				"UNKNOWN: the abstraction has no winning strategy, but "
 				"an input atom reading several steps lets its "
