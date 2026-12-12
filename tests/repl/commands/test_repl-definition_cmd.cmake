@@ -34,6 +34,29 @@ add_repl_test(def_redefinition-keeps_index "f(x) := x. f(x) := x'" "\\[1\\] f\\(
 add_repl_test(def_redefinition-one_listed "f(x) := x. g(x) := T. f(x) := x'. defs"
 	"\\[1\\] f\\(x\\) := x'.*\\[2\\] g" FAIL_REGEX "\\[3\\] [a-z]|Error")
 
+# A specification's own definition of a head is nearer to its calls than the
+# session's, so it wins there.
+add_repl_test(definitions-spec_own_wins-run
+	"rd_z(x) := x = 0. run 2 steps rd_z(x) := x = 1. always rd_z(o1[t])."
+	"o1\\[0\\] := T.*o1\\[1\\] := T" FAIL_REGEX "o1\\[[01]\\] := F|Error")
+add_repl_test(definitions-spec_own_wins-sat
+	"rd_z(x) := x = 0. sat rd_z(x) := x = 1. rd_z(1)."
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error")
+add_repl_test(definitions-spec_own_wins-realizable
+	"rd_z(x) := x = 0. realizable rd_z(x) := x = 1. always (rd_z(o1[t]) && o1[t] != 0)."
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error")
+add_repl_test(definitions-spec_own_wins-one_of_two_heads
+	"rd_a(x) := x = 0. rd_b(x) := x = 0. sat rd_a(x) := x = 1. rd_a(1) && rd_b(0)."
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error")
+add_repl_test(definitions-spec_own_wins-renamed_parameter
+	"rd_z(x) := x = 0. sat rd_z(y) := y = 1. rd_z(1)."
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error")
+# Within a specification too, a later definition of a head replaces an earlier
+# one whose parameters have other names, as a session definition does.
+add_repl_test(definitions-spec_later_wins-renamed_parameter
+	"sat rd_z(x) := x = 0. rd_z(y) := y = 1. rd_z(1)."
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error")
+
 # not existing defs
 add_repl_test(def_print_cmd-0 "g(Y):tau := 1. defs 0" "Definition does not exist.*name=0" NO_FAIL_REGEX)
 add_repl_test(def_print_cmd-3 "g(Y):tau := 1. defs 3" "Definition does not exist.*name=3" NO_FAIL_REGEX)
