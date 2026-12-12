@@ -362,10 +362,14 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 		return limit_result<R>(k);
 	}
 	// A query that passed its time budget left an answer missing, and what
-	// read it computed nothing to trust.
+	// read it computed nothing to trust. The answer is the budget, the last
+	// error, after the reports of the children that gave no answer; what
+	// the missing answer left undecided keeps its UNKNOWN lines in the
+	// report, out of its print.
 	if (depth == 0 && !time_budget_exhausted().empty()) {
-		r.error(code::solver_error, take_time_budget_exhausted());
+		hide_superseded_unknowns(r.report());
 		r.append(take_time_budget_report());
+		r.error(code::solver_error, take_time_budget_exhausted());
 		// the caches may hold what was computed from the missing answer
 		tree<node>::clear_caches();
 		if (bdd_node_table_exhausted) {

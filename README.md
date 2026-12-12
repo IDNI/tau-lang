@@ -4671,8 +4671,9 @@ bitvector question with quantifiers may take on the bits of its values, and
 a question that multiplies or divides two values that are not constants,
 with quantifiers or without, in the solver, which then runs it in a
 separate process stopped at the limit; a
-question stopped there has no answer, so the command asking it answers
-UNKNOWN, naming the limit; 0 by default, which runs the solver in the process
+question stopped there has no answer, so the command asking it gives none
+and reports the limit, `bitvector time limit reached (bv-solve-timeout, N s)`;
+0 by default, which runs the solver in the process
 with no limit), `--bv-widening` (exact, widened bitvector arithmetic
 instead of modular wraparound, off by default) and `--bv-max-width` (cap
 the width widening may compute at; 1024 by default, and `0` sets the
@@ -5214,7 +5215,8 @@ matrix to the solver.
 * `bv-solve-timeout`: the seconds a bitvector question may take: one with
 quantifiers on its bits, and one that multiplies or divides two values that
 are not constants, with quantifiers or without, in the solver. Past it the
-command that asks it answers UNKNOWN.
+command that asks it gives no answer and reports the limit:
+`bitvector time limit reached (bv-solve-timeout, N s)`.
 0 by default = no limit.
 * `bv-widening`: the
 [exact, widened bitvector arithmetic mode](#exact-widened-arithmetic-mode).

@@ -648,12 +648,11 @@ inline bool bv_needs_bound(const cvc5::Term& t) {
 	return false;
 }
 
-/// The UNKNOWN message recorded when a bitvector question passes its
-/// `bv_solve_timeout` budget.
+/// The error that answers a command whose bitvector question passed the
+/// time limit the user set (`bv_solve_timeout`): it names that limit.
 inline std::string bv_solve_timeout_message() {
-	return "UNKNOWN: a bitvector question passed its time budget "
-		"(bv-solve-timeout, " + std::to_string(bv_solve_timeout)
-		+ " s; 0 = unbounded), so no answer is given";
+	return "bitvector time limit reached (bv-solve-timeout, "
+		+ std::to_string(bv_solve_timeout) + " s)";
 }
 
 /// When a question asked now runs out: at the deadline of a scope that
@@ -801,8 +800,8 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	// of work, which turns the missing answer into an error
 	note_time_budget_exhausted(out.status == bounded_outcome::timed_out
 		? bv_solve_timeout_message()
-		: "UNKNOWN: the process deciding a bitvector question ended "
-			"without an answer, so no answer is given",
+		: "the process deciding a bitvector question ended without an "
+			"answer",
 		std::move(out.rep));
 	return bv_sat_status::unknown;
 }
