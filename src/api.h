@@ -284,11 +284,12 @@ struct api {
 	/**
 	 * @brief Cap on live interned tree nodes; 0 = unlimited (default).
 	 *
-	 * Checked on entry to every api call: a call that starts with the
-	 * store already at or above the cap returns an error without doing
-	 * any work, while a call that was allowed to start returns its value
-	 * whatever it does to the store. See `tau_memory_budget.h` for what
-	 * this does and does not bound.
+	 * Checked on entry to every api call made outside any other: a call
+	 * that starts with the store already at or above the cap returns an
+	 * error without doing any work, while a call that was allowed to
+	 * start returns its value whatever it does to the store, the calls
+	 * it makes itself included. See `tau_memory_budget.h` for what this
+	 * does and does not bound.
 	 */
 	static void set_tref_budget(size_t n);
 	/**
