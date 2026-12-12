@@ -561,13 +561,15 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 		// i stays signed for the erase offset below, so the clause
 		// subscripts are converted once here.
 		const size_t i_pos = static_cast<size_t>(i);
-		// First check redundancy between current clause and rest
+		// First check redundancy between current clause and rest: a
+		// clause that implies another one adds no model to fm, so
+		// dropping it leaves fm as it is.
 		bool is_redundant = false;
 		for (size_t j = 0; j < clauses.size(); ++j) {
 			if ((size_t) i == j) continue;
 			LOG_DEBUG << "Redundancy of the clause, checked against "
 				"another clause: " << LOG_FM(clauses[i_pos]);
-			auto impl = is_tau_impl<node>(clauses[j], clauses[i_pos]);
+			auto impl = is_tau_impl<node>(clauses[i_pos], clauses[j]);
 			if (!impl.has_value()) {
 				// An undecided implication keeps the clause.
 				append_rejected_candidate(r, "whether this clause implies "
@@ -590,10 +592,49 @@ result<tref> tau_splitter(tref fm, splitter_type st) {
 		if (!clause.has_value()) return r;
 		auto [splitter, type] = *clause;
 		if (type != splitter_type::bad) {
-			clauses[i_pos] = splitter;
+			// is_splitter compares a temporal split clause with its
+			// clause for satisfiability and equivalence only, so the
+			// disjunction is checked against fm here. It must imply fm.
+			// It is fm again exactly when the other clauses cover what
+			// the split left out: they imply the candidate, so fm
+			// implies it exactly when the split clause's own clause does.
+			trefs split_clauses = clauses;
+			split_clauses[i_pos] = splitter;
+			tref candidate = tau::build_wff_or(split_clauses);
+			auto below = is_tau_impl<node>(candidate, fm);
+			if (!below.has_value()) {
+				// An undecided implication rejects the candidate.
+				append_rejected_candidate(r, "whether the split formula "
+					"implies the formula is undecided",
+					TAU_TO_STR(splitter), std::move(below).report());
+				continue;
+			}
+			const bool implies = below.value();
+			r.merge(std::move(below));
+			if (!implies) {
+				LOG_DEBUG << "The split of the clause does not imply the "
+					"formula, not used: " << LOG_FM(splitter);
+				continue;
+			}
+			auto same = is_tau_impl<node>(clauses[i_pos], candidate);
+			if (!same.has_value()) {
+				// An undecided implication rejects the candidate.
+				append_rejected_candidate(r, "whether the split clause "
+					"leaves the formula as it is is undecided",
+					TAU_TO_STR(splitter), std::move(same).report());
+				continue;
+			}
+			const bool covered = same.value();
+			r.merge(std::move(same));
+			if (covered) {
+				LOG_DEBUG << "The other clauses cover what the split "
+					"of the clause leaves out, not used: "
+					<< LOG_FM(splitter);
+				continue;
+			}
 			LOG_DEBUG << "Clause replaced by its splitter: "
 				<< LOG_FM(splitter);
-			return r.with_value(tau::build_wff_or(clauses));
+			return r.with_value(candidate);
 		}
 	}
 	if (clauses.size() == 1) {
