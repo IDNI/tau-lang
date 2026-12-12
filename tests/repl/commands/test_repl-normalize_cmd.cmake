@@ -129,6 +129,13 @@ add_repl_test(normalize_cmd-prior_step_recurrence_no_cvc5_error
 add_repl_test(normalize_cmd-pred_shaped_def_used_as_argument
 	"foo(a) := bar(a). baz(x) := x. normalize baz(foo(1))"
 	"bar")
+# The same call under `!`: the check for a body that is nothing but a reference
+# read `!bar(a)` as the call `bar(a)`, so the definition was taken for a
+# function whose body is that call, and the result lost its `!` (%1: bar(1)).
+add_repl_test(normalize_cmd-negated_pred_def_used_as_argument
+	"foo(a) := !bar(a). baz(x) := x. normalize baz(foo(1))"
+	"%[0-9]+: !bar\\(1\\)"
+	FAIL_REGEX "%[0-9]+: bar\\(1\\)|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE)
 
 # End-to-end check of the same defect on the script from the issue thread: the
 # `add(int[0](1), x) := x` base case only terminates if `pred` is expanded
