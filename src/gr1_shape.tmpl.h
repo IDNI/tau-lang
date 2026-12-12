@@ -269,8 +269,6 @@ result<std::optional<gr1_shape<node>>> recognize_gr1(tref fm) {
 		return refuse("a time constraint");
 	if (tau::get(fm).find_top(is<node, tau::ref>))
 		return refuse("an unresolved symbol");
-	if (tau::get(fm).find_top(is_uconst<node>))
-		return refuse("an uninterpreted constant");
 	if (has_ctl_star_operators<node>(fm))
 		return refuse("a CTL* operator");
 	for (tref v : io_vars_in<node>(fm)) {

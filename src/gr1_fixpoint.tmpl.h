@@ -337,6 +337,16 @@ result<std::optional<std::vector<tref>>> run_regions(tref region,
 	TAU_TRY(tref closed, normalize_non_temp<node>(close_steps<node>(
 		conj<node>(parts), shape.io_vars, last)));
 	LOG_DEBUG << "The start of the run: " << LOG_FM(closed);
+	// An uninterpreted constant is one value for the whole play, chosen
+	// before the first input: the fixpoints keep it as a parameter, and
+	// the start is won when some value of it wins it.
+	if (tau::get(closed).find_top(is_uconst<node>)) {
+		TAU_TRY(bool some, is_tau_formula_sat<node>(closed));
+		LOG_DEBUG << "Some values of the constants win the start: "
+			<< LOG_VAL(some);
+		if (!some) return r.with_value(std::nullopt);
+		return r.with_value(std::move(regions));
+	}
 	if (tau::get(closed).equals_F()) return r.with_value(std::nullopt);
 	if (!tau::get(closed).equals_T())
 		return r.with_error(code::internal_error,

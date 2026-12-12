@@ -1436,8 +1436,10 @@ program runs without Spot.
 Everything else stays with `ltlsynt`: `U`, `R`, `W`, `S`, `T`, `F G`, other
 nestings, more than one implication (two Streett pairs are not GR(1)), time
 constraints such as `[t < 3]`, program-set streams, CTL\* and
-`ltl-semantics finite`. A frozen uninterpreted constant is taken, as a value
-chosen before the first input.
+`ltl-semantics finite`. An uninterpreted constant is taken: it is one value for
+the whole play, chosen before the first input, and the specification is
+realizable when some value of it wins the game. `run` chooses that value
+before its first step, as for any game, and then plays the game.
 
 #### Synthesis algorithms
 

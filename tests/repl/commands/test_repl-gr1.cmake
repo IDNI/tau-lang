@@ -61,13 +61,17 @@ add_repl_test(gr1-ltl_prints_the_decomposition
 	"ltl ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))"
 	"assumptions:.*guarantees:.*\\[gr1\\] REALIZABLE" REQUIRES bv)
 
-# An uninterpreted constant is a free symbol of the formula, one value for
-# the whole play, which the GR(1) engine does not read: the formula keeps
-# the other routes, and no verdict is wrong. It is unrealizable: the
-# constant is fixed before the first input, so the environment avoids -c.
-add_repl_test(gr1-uninterpreted_constant_keeps_the_other_routes
+# An uninterpreted constant is one value for the whole play, chosen before
+# the first input: the engine keeps it as a parameter of the game and wins
+# when some value of it wins. Here no value does, since the environment,
+# which moves after the choice, avoids -c; with the constant set apart from
+# the inputs, the one value 4 wins.
+add_repl_test(gr1-uninterpreted_constant_chosen_before_the_play_loses
 	"realizable (G (F (o1[t]:bv[8] = i1[t]:bv[8] + <:c>:bv[8]))) && (G (o1[t]:bv[8] = {0}:bv[8]))"
-	"UNKNOWN|%[0-9]+: F" FAIL_REGEX "\\[gr1\\]|%[0-9]+: T" REQUIRES bv)
+	"\\[gr1\\] UNREALIZABLE.*%[0-9]+: F" REQUIRES bv)
+add_repl_test(gr1-uninterpreted_constant_chosen_before_the_play_wins
+	"realizable (G (o1[t]:bv[8] = <:c>:bv[8] + {1}:bv[8])) && (G (F (o1[t]:bv[8] = {5}:bv[8])))"
+	"\\[gr1\\] REALIZABLE.*%[0-9]+: T" REQUIRES bv)
 # A -> G splits G by output groups, each part keeping A
 set(_split_a "(G (F i1[t]:bv[1] = 1))")
 set(_split_g1 "(G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1))")
@@ -104,6 +108,11 @@ add_repl_test(gr1-sbf_unrealizable
 add_raw_repl_test(gr1-run_grants_after_requests
 	"d=$(mktemp -d) && printf '0\\n1\\n0\\n0\\n1\\n1\\n0\\n1\\n' > $d/req.txt && printf 'i1:bv[1] := in file(\"%s\").\\no1:bv[1] := out console.\\nrun 8 steps ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))\\nquit\\n' $d/req.txt | ${TAU_RUN} --benchmarks false --gr1-route native; r=$?; rm -rf $d; exit $r"
 	"o1\\[1\\] := 0.*o1\\[2\\] := 1.*o1\\[3\\] := 0" REQUIRES hostfs bv)
+# run chooses the value of the constant before its first step, then plays
+# the game with it
+add_raw_repl_test(gr1-run_chooses_the_constant_before_the_play
+	"printf 'o1:bv[8] := out console.\\nrun 3 steps (G (o1[t]:bv[8] = <:c>:bv[8] + {1}:bv[8])) && (G (F (o1[t]:bv[8] = {5}:bv[8])))\\nquit\\n' | ${TAU_RUN} --benchmarks false --gr1-route native"
+	"o1\\[0\\] := 5.*o1\\[1\\] := 5.*o1\\[2\\] := 5" REQUIRES bv)
 # a preference for no grant is soft: the strategy's grants stay
 add_raw_repl_test(gr1-run_output_prefer_is_soft
 	"d=$(mktemp -d) && printf '0\\n1\\n0\\n0\\n1\\n1\\n0\\n1\\n' > $d/req.txt && printf 'i1:bv[1] := in file(\"%s\").\\no1:bv[1] := out console.\\nrun 8 steps ((G (F i1[t]:bv[1] = 1))) -> ((G (o1[t]:bv[1] = 1 -> i1[t-1]:bv[1] = 1)) && (G (F o1[t]:bv[1] = 1)))\\nquit\\n' $d/req.txt | ${TAU_RUN} --benchmarks false --gr1-route native --output-prefer o1=0; r=$?; rm -rf $d; exit $r"

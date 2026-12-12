@@ -152,7 +152,7 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite
 add_repl_test(ltl_decisions-ltl_constant_stays_free
 	"ltl (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))"
 	"  p0  :=  o1\\[t\\]:sbf = <:c>:sbf\n  p1  :=  o1\\[t\\]:sbf = 0\n.*\nLTL skeleton: \\(G\\(p0\\)\\) & \\(F\\(p1\\)\\)\n.*\n\nREALIZABLE\n"
-	FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt)
+	FLAGS --gr1-route off FAIL_REGEX ":=  [^\n]*w_[a-z0-9_]+\\[|Error|UNREALIZABLE" REQUIRES ltlsynt)
 
 # ltl explains a formula whose only temporal operators are past ones as
 # realizable decides it, at every step: H and O of an input agree at step 0
