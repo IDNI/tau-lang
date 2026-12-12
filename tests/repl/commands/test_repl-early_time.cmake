@@ -517,3 +517,42 @@ add_repl_test(early_time-explicit_tau_constant_without_call_kept
 	"explicit G (o1[t-1] = {{o2[t] = 0.}:tau != 0.}:tau)"
 	"always o1\\[t\\] = \\{ \\{o2\\[t\\] = 0\\.\\}:tau != 0\\. \\}:tau\\.[\r\n]"
 	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+
+# A { } constant is refused when the specification it holds reads a stream
+# before the current step, read as a tree: in its main formula, in a
+# definition that formula calls, or in a constant inside them. The text
+# test before it refused the index of a recurrence, written or stored
+# (2be6c5d80: "not rewritten: a { } constant that reads back"), a
+# definition no formula calls and the text of another algebra, and it
+# missed a read split by a comment.
+set(_recurrence "\\{ ?f\\[0\\]\\(x\\) := \\(?x = 0\\)?\\. f\\[n\\]\\(x\\) := f\\[n-1\\]\\(x\\)\\. T ?\\}:tau != 0\\.[\r\n]")
+add_repl_test(early_time-explicit_keeps_recurrence_in_a_tau_constant
+	"explicit { f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau != 0"
+	"${_recurrence}"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+# the rewrite of a stored formula is printed from its value, without a
+# final period, on a line of its own: the input and the history entry
+# (`%1: ...`) do not start a line with it
+add_multiline_repl_test(early_time-explicit_keeps_recurrence_in_a_stored_tau_constant
+	"[\r\n]\\{ f\\[0\\]\\(x\\) := \\(?x = 0\\)?\\. f\\[n\\]\\(x\\) := f\\[n-1\\]\\(x\\)\\. T \\}:tau != 0[\r\n]"
+	"{ f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau != 0." "explicit %1"
+	FAIL_REGEX "not rewritten|Assertion|core dumped")
+add_repl_test(early_time-explicit_keeps_tau_constant_with_uncalled_definition
+	"explicit { p(x) := o1[t-1] = x. T }:tau != 0"
+	"\\{ p\\(x\\) := o1\\[t-1\\] = x\\. T \\}:tau != 0\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+add_repl_test(early_time-explicit_keeps_constant_of_another_algebra
+	"explicit G o1[t]:nlang = { o1[t-1] = 0 }:nlang"
+	"always o1\\[t\\](:nlang)? = \\{ o1\\[t-1\\] = 0 \\}:nlang\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE REQUIRES nlang)
+# `sat` of it is T today; read back from step 0 it is F
+add_multiline_repl_test(early_time-explicit_refuses_read_back_split_by_a_comment
+	"not rewritten: a \\{ \\} constant that reads back"
+	"explicit { o1[t # c" "- 1] = 0 }:tau != 0."
+	FAIL_REGEX "${_after_refusal}")
+# the control: a stored constant whose formula calls a definition that
+# reads back (refused on 2be6c5d80 too)
+add_multiline_repl_test(early_time-explicit_refuses_stored_call_that_reads_back
+	"not rewritten: a \\{ \\} constant that reads back"
+	"{ q(x) := o1[t-1] = x. G q(0) }:tau != 0." "explicit %1"
+	FAIL_REGEX "${_after_refusal}")
