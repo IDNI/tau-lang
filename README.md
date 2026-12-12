@@ -4247,6 +4247,19 @@ back outside every statement but beside one, and, on finite traces, an
 not a top-level `always`: a trace can end before its guard opens, and the
 guard would drop the conjunct that the warm-up asks.
 
+A `{ }` constant reads back when the specification it holds reads a stream
+before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
+definition that formula calls, or in a `{ }` constant inside them. Today
+such a specification starts at its deepest read, so `{ o1[t-1] = 0 }:tau
+!= 0` is `T` today and `F` under the early-time rule. A covered read counts
+too, since it moves the start of the rest of the specification and of what
+the constant is combined with: `({ G o1[t] = 0 }:tau & { G ([t > 0] ->
+o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0` is `T` today
+and `F` under the early-time rule. The index of a recurrence
+(`f[n](x) := f[n-1](x)`), a definition in the constant that its formula
+never calls, a comment and the text of a constant of another algebra (such
+as `{ o1[t-1] = 0 }:nlang`) read no stream.
+
 ## **Pointwise revision**
 
 As mentioned in the beginning, pointwise revision refers to the feature to incorporate

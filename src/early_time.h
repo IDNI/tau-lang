@@ -177,7 +177,12 @@ std::string early_time_warning(tref spec);
  * verdicts in every case.
  *
  * Refused besides: a definition that reads back or holds a past operator,
- * a `{ }` constant that reads back, a
+ * a `{ }` constant that reads back (the specification it holds reads a
+ * stream before the current step, `x[t-k]` with k > 0, in its main formula,
+ * in a definition that formula calls or in a constant inside them; today
+ * such a specification starts at its deepest read, and a covered read
+ * counts too, since it moves the start of the rest of the specification
+ * and of what the constant is combined with), a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
  * operator, two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a

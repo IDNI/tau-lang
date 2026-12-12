@@ -51,6 +51,24 @@ std::string rewritten_valid(const std::string& src) {
 		: std::string("ERROR");
 }
 
+// The refusal of the rewrite of the tree t, "" when it is rewritten.
+std::string refusal(tref t) {
+	auto r = rewrite_explicit_time<node_t>(t);
+	if (r.has_value()) return {};
+	std::stringstream os;
+	r.report().print(os);
+	return os.str();
+}
+
+// The tree of `src` after type inference, without the hooks, as the REPL
+// stores a formula: its tau constants hold their specifications as values,
+// as in a history entry (with the hooks, `{ ... }:tau != 0` is folded).
+tref inferred(const std::string& src) {
+	tau::get_options opts{ .reget_with_hooks = false };
+	auto r = tau::get(src, opts);
+	return r.has_value() ? r.value() : nullptr;
+}
+
 // Whether the printed rewrite parses again and covers every read.
 bool rewrite_round_trips(const std::string& src) {
 	std::string out = rewritten(src);
@@ -437,6 +455,76 @@ TEST_SUITE("rewrite_explicit_time") {
 				"definition calls") != std::string::npos );
 		}
 		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
+	}
+
+	// The formula in a `{ }` constant is not rewritten, so a constant that
+	// reads back is refused, a covered read too (today it moves the start
+	// of the rest of the specification). Whether it reads back is read on
+	// the specification it holds, as a tree: a read `x[t-k]`, k > 0, in its
+	// main formula, in a definition that formula calls or in a constant
+	// inside them. A test on its text refused the index of a recurrence,
+	// `f[n-1]`, and missed a read split by a comment.
+	TEST_CASE("a { } constant that reads back is refused") {
+		for (const char* src : {
+			"{ o1[t-1] = 0 }:tau != 0",
+			"{ G ([t > 0] -> o1[t-1] = 0) }:tau != 0",
+			"{ { o1[t-1] = 0 }:tau != 0. }:tau != 0",
+			"{ o1[t # a comment\n - 1] = 0 }:tau != 0",
+			"{ f[0](x) := x = 0. f[n](x) := f[n-1](x). o1[t-2] = 0 }:tau != 0",
+			"G o2[t] = { o1[t-1] = 0 }" })
+		{
+			CAPTURE(src);
+			tref w = written(src);
+			REQUIRE( w != nullptr );
+			CHECK( refusal(w).find("not rewritten: a { } constant that "
+				"reads back") != std::string::npos );
+		}
+	}
+
+	TEST_CASE("a { } constant that reads no stream back is kept") {
+		CHECK( rewritten("{ f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau"
+			" != 0") == "{ f[0](x) := x = 0. f[n](x) := f[n-1](x). T }:tau"
+			" != 0." );
+		for (const char* src : {
+			"{ o1[t-0] = 0 }:tau != 0",
+			"{ o1[t+1] = o1[3] && o1[-1] = 0 }:tau != 0",
+			// a definition that the formula never calls
+			"{ p(x) := o1[t-1] = x. T }:tau != 0",
+			"{ o1[t] = 0 # not o1[t-1]\n }:tau != 0",
+			"{ i1 : tau := in file(\"a[b-1]\"). T }:tau != 0",
+			// the text of a constant of another algebra
+			"G o2[t] = { o1[t-1] = 0 }:sbf" })
+		{
+			CAPTURE(src);
+			tref w = written(src);
+			REQUIRE( w != nullptr );
+			CHECK( refusal(w) == "" );
+		}
+	}
+
+	// A constant that holds its value, as in a history entry, is read from
+	// the specification of the value: its main formula and the definitions
+	// it calls.
+	TEST_CASE("a { } constant is read from the value it holds") {
+		tref called = inferred("{ q(x) := o9[t-1] = x. G q(0) }:tau != 0");
+		tref recurrence = inferred("{ f[0](x) := x = 0. "
+			"f[n](x) := f[n-1](x). G o9[t] = 0 }:tau != 0");
+		tref unused = inferred(
+			"{ q(x) := o9[t-1] = x. G o9[t] = 0 }:tau != 0");
+		REQUIRE( called != nullptr );
+		REQUIRE( recurrence != nullptr );
+		REQUIRE( unused != nullptr );
+		// each still holds its constant
+		CHECK( tau::get(called).find_top(is<node_t, tau::ba_constant>)
+			!= nullptr );
+		CHECK( tau::get(recurrence).find_top(is<node_t, tau::ba_constant>)
+			!= nullptr );
+		CHECK( tau::get(unused).find_top(is<node_t, tau::ba_constant>)
+			!= nullptr );
+		CHECK( refusal(called).find("not rewritten: a { } constant that "
+			"reads back") != std::string::npos );
+		CHECK( refusal(recurrence) == "" );
+		CHECK( refusal(unused) == "" );
 	}
 
 	TEST_CASE("finite traces: guarded, never shifted") {
