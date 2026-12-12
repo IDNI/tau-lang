@@ -302,6 +302,41 @@ TEST_SUITE("Tau API - interpreter calls") {
 		CHECK(o61->get_values() == std::vector<std::string>{ "1", "0" });
 	}
 
+	// A run keeps no report per step: what it returns is as large after
+	// many steps as after a few, and each step's report goes to the
+	// caller's callback once the step is done.
+	TEST_CASE("run keeps no report per step") {
+		auto run_steps = [](const std::string& in, const std::string& out,
+			size_t n)
+		{
+			interpreter_options opts;
+			opts.input_remaps[in] = std::make_shared<vector_input_stream>(
+				std::vector<std::string>(n, "1"));
+			opts.output_remaps[out] = std::make_shared<vector_output_stream>();
+			auto i = tau_api::get_interpreter(
+				out + "[t]:sbf = " + in + "[t]:sbf.", opts);
+			REQUIRE(i.has_value());
+			auto bare = tau_api::run(i.value(), /*quit_on_idle=*/true);
+			REQUIRE_MESSAGE(bare.has_value(), bare.report());
+			return bare.report().nodes().size();
+		};
+		const size_t few = run_steps("i91", "o91", 4);
+		const size_t many = run_steps("i92", "o92", 64);
+		CHECK(many == few);
+
+		interpreter_options opts;
+		opts.input_remaps["i93"] = std::make_shared<vector_input_stream>(
+			std::vector<std::string>{ "1", "0", "1" });
+		opts.output_remaps["o93"] = std::make_shared<vector_output_stream>();
+		auto i = tau_api::get_interpreter("o93[t]:sbf = i93[t]:sbf.", opts);
+		REQUIRE(i.has_value());
+		size_t handed = 0;
+		auto r = tau_api::run(i.value(), /*quit_on_idle=*/true,
+			[&handed](report&&) { ++handed; });
+		REQUIRE_MESSAGE(r.has_value(), r.report());
+		CHECK(handed == 3);
+	}
+
 	TEST_CASE("run reports a step that fails") {
 		interpreter_options opts;
 		opts.input_remaps["i62"] = std::make_shared<failing_input_stream>();

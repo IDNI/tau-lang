@@ -8617,7 +8617,8 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	warn_implicit_always<node>(form, r);
 	TAU_TRY(interpreter<node> intrprtr,
 		interpreter<node>::make_interpreter(form, ctx));
-	auto ran = r.merge_take(intrprtr.run_loop(steps));
+	auto ran = r.merge_take(intrprtr.run_loop(steps, false, {},
+		[&r](report&& step) { r.append(std::move(step)); }));
 	if (!ran || !*ran) {
 		return r.with_assert_check_error(code::runtime_error, "Execution stopped on a failed step");
 	}
@@ -8627,11 +8628,19 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 /** @internal @copydoc interpreter::run_loop @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
-	const std::function<void(bool)>& idle_hook)
+	const std::function<void(bool)>& idle_hook,
+	const std::function<void(report&&)>& step_report)
 {
 	using tau = tree<node>;
 	auto& intrprtr = *this;
 	result<bool> r;
+	// The report of a step that went through leaves the loop once the step
+	// is done: kept in r, a run would hold one per step.
+	auto hand_over = [&](report&& done) {
+		if (step_report) step_report(std::move(done));
+		else done.print_pending(idni::diagnostics::sinks{
+			.error = {}, .warning = &std::cerr, .info = {} });
+	};
 
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------";
 	LOG_INFO << "Please provide requested input, or press ENTER to terminate                                               |";
@@ -8661,19 +8670,24 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			return r;
 		}
 		auto step_val = std::move(step_r.value());
-		r.merge(std::move(step_r));
+		report step_rep = std::move(step_r).report();
 		auto& [output, auto_continue] = step_val;
 
-
 		// If the user provided empty input for an input stream, quit
-		if (!output.has_value()) break;
+		if (!output.has_value()) {
+			hand_over(std::move(step_rep));
+			break;
+		}
 		auto write_r = limited_step<node>([&] {
 			return intrprtr.write(output.value());
 		});
 		if (!write_r.has_value()) {
+			r.append(std::move(step_rep));
 			r.merge(std::move(write_r));
 			return r;
 		}
+		step_rep.append(std::move(write_r).report());
+		hand_over(std::move(step_rep));
 		// If there is no input, ask the user if execution should continue
 		if (!auto_continue && steps == 0) {
 			// -q: stop instead of prompting once the loop goes idle.
@@ -8713,14 +8727,17 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 						<< LOG_FM(update);
 					auto written =
 						implicit_always_update_warnings(intrprtr);
-					[[maybe_unused]] auto verdict =
-						r.merge_take(limited_step<node>([&] {
-							return intrprtr.update(update);
-						}));
+					auto updated = limited_step<node>([&] {
+						return intrprtr.update(update);
+					});
 					for (const auto& w : written) LOG_WARNING << w;
 					// A broken invariant, not an ordinary
 					// rejection, must stop the loop.
-					if (r.report().has_error()) return r;
+					if (updated.report().has_error()) {
+						r.merge(std::move(updated));
+						return r;
+					}
+					hand_over(std::move(updated).report());
 				}
 			}
 		}

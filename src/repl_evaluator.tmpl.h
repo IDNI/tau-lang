@@ -2119,8 +2119,9 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	if (!result.found) {
 		auto msg = result.parse_error
 			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
-		if (opt.error_quits || whole_input_
-			|| msg.find("Syntax Error: Unexpected end")!=0)
+		// a command that ends too early waits for its next line, unless
+		// no line follows
+		if (whole_input_ || msg.find("Syntax Error: Unexpected end") != 0)
 		{
 			std::string hint = classify_parse_error<node>(filt);
 			error = true;
@@ -2918,6 +2919,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		return idni::diagnostics::result<int>(0);
 	}
 	error = false;
+	incomplete_.clear();
 	// A line runs command by command. Each command is read and typed after
 	// the commands before it have run, as if it stood on a line of its own:
 	// it knows their definitions, streams and history entries, but takes
@@ -3012,7 +3014,10 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		expanded_history_refs_.clear();
 		whole_input_ = whole;
 	}
-	if (quit == 2) return idni::diagnostics::result<int>(2);
+	if (quit == 2) {
+		incomplete_ = src;
+		return idni::diagnostics::result<int>(2);
+	}
 	out << "\n", out.flush();
 	if (error && opt.error_quits)
 		return idni::diagnostics::result<int>(quit = 1);
@@ -3075,6 +3080,31 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval_whole(
 	auto r = eval(src);
 	whole_input_ = false;
 	return r;
+}
+
+/** @internal @copydoc repl_evaluator::end_input @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
+	bool console_values)
+{
+	if (!incomplete_.empty())
+		return eval_whole(std::exchange(incomplete_, std::string{}));
+	if (console_values || !pending
+		|| pending->kind != pending_request::stream_value)
+			return idni::diagnostics::result<int>(0);
+	// the prompt names the stream, its step and its type: `i1[0] : sbf := `
+	std::string waiting = pending->label;
+	if (auto e = waiting.rfind(":="); e != std::string::npos)
+		waiting.erase(e);
+	if (auto e = waiting.find_last_not_of(' '); e != std::string::npos)
+		waiting.erase(e + 1);
+	print_error(code::runtime_error, "the run waits for the value of a "
+		"console input, which -e does not read: read the stream from a "
+		"file (in file(...)), or run the specification as a file or in "
+		"the REPL", {{label::value, waiting}});
+	finish_running();
+	return idni::diagnostics::result<int>(opt.error_quits ? 1 : 0);
 }
 
 /** @internal @copydoc repl_evaluator::version_cmd @endinternal */
