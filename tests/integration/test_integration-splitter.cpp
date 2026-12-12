@@ -330,7 +330,7 @@ TEST_SUITE("Tau_splitter_uniter_const") {
 		CHECK(tau::get(names[0]).get_string() == ":split1");
 	}
 
-	// Astra's s2: the untouched `F p` of the old one-part placement covered
+	// The untouched `F p` of the old one-part placement covered
 	// every model of the guarded `G p`. Fails on devel, which placed the
 	// constant in that one part (the split implies the original back).
 	TEST_CASE("bad splitter strictly narrows an eventually clause covering an always clause") {
