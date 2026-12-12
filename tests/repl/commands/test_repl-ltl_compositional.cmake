@@ -57,7 +57,7 @@ add_repl_test(ltl_compositional-whole_first_below_8_positions
 add_repl_test(ltl_compositional-undecided_whole_runs_by_parts
 	"set ltl-data-fixpoint-rounds 1. realizable ${_flip1} && ${_flip2}"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: T"
-	FAIL_REGEX "%[0-9]+: F|contradicts itself|Error"
+	FLAGS --gr1-route off FAIL_REGEX "%[0-9]+: F|contradicts itself|Error"
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=48
 	REQUIRES ltlsynt bv TIMEOUT 120)
 

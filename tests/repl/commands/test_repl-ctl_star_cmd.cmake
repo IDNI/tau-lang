@@ -128,8 +128,10 @@ add_repl_test(ltl_cmd-ctl_star_e_over_past_not_realizable
 # produce a diagnostic and a live REPL, not a dead process; the second
 # command proves the REPL survived. An ltlsynt that gives no verdict is an
 # internal error, never UNKNOWN.
+# The cases of the ltlsynt route below keep that route (TAU_GR1_ROUTE=off,
+# --gr1-route off): under auto the GR(1) engine decides their formulas.
 add_raw_repl_test(ltl_cmd-backend_failure_is_an_internal_error
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
+	"TAU_GR1_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"ltl F o1[t] = 1. sat always o1[t] = 1\""
 	"internal error[^\n]*\n.*: T" FAIL_REGEX "UNKNOWN|REALIZABLE|Aborted|core dumped"
 	REQUIRES shstub)
 
@@ -152,7 +154,7 @@ endif()
 # (WebAssembly), the build.
 set(_no_spot_error "configuration error: (ltlsynt is neither in spot-bin|this build of tau \\(WebAssembly\\) cannot start other programs)")
 add_raw_repl_test(ltl_cmd-no_spot_is_a_configuration_error
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
+	"TAU_GR1_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"ltl F o1[t] = 1\""
 	"${_no_spot_error}"
 	FAIL_REGEX "UNKNOWN|UNREALIZABLE|\nREALIZABLE|synthesis backend failed|timed out or refused|Aborted|core dumped")
 # `valid`, `sat` and `realizable` of a full-LTL formula ask ltlsynt through
@@ -213,7 +215,7 @@ add_raw_repl_test(ltl_cmd-garbage_output_is_an_internal_error
 # registers through the raw helper; REQUIRES qlt carries the pack gate the
 # command text used to name by hand.
 add_raw_repl_test(realizable-alg_d_no_verdict_is_an_internal_error
-	"TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
+	"TAU_GR1_ROUTE=off TAU_LTL_ALG=D TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${CMAKE_CURRENT_SOURCE_DIR}/../stubs:$PATH ${TAU_RUN} -e \"realizable F o1[t]:qlt = {1/2}:qlt\""
 	"ltlsynt --print-game-hoa produced no game\ninternal error: ltlsynt printed no game\n.*Tau contradicts itself: [^\n]*could not be built"
 	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|synthesis backend failed|Aborted|core dumped" REQUIRES qlt shstub)
 
@@ -300,7 +302,7 @@ foreach(_case "realizable;T" "unrealizable;F")
 		FAIL_REGEX "configuration error|no verdict is given|UNKNOWN|Aborted|core dumped")
 endforeach()
 add_raw_repl_test(realizable-no_spot_with_input_is_a_configuration_error
-	"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
+	"TAU_GR1_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
 	"${_no_spot_error}"
 	FAIL_REGEX "no verdict is given|UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
 # Its conjunction is decided as one game and then part by part, or part by
@@ -311,7 +313,7 @@ foreach(_case "one_game_first;" "parts_first;set ltl-compositional on. ")
 	list(GET _case 0 _name)
 	list(GET _case 1 _set)
 	add_raw_repl_test(realizable-no_spot_with_input_${_name}_error_is_given_once
-		"TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_set}realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
+		"TAU_GR1_ROUTE=off TAU_SPOT_BIN= TAU_SHARED_PREFIX= USERPROFILE=/no-home HOME=/no-home PATH=${_no_spot_path} ${TAU_RUN} -e \"${_set}realizable (G(o1[t]:bv[1] = i1[t]:bv[1])) && (F(o2[t]:bv[1] = 1))\""
 		"${_no_spot_error}"
 		FAIL_REGEX "${_no_spot_twice}|no verdict is given|UNKNOWN|%1[^\n]*: [TF]|Aborted|core dumped")
 endforeach()

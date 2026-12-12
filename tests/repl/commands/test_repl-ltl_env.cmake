@@ -173,7 +173,7 @@ add_env_error_test(ltl_env-decompose_garbage_is_an_error
 add_repl_test(ltl_env-hoa_state_cap_decides_nothing
 	"realizable G F (o1[t] = i1[t]). set ltl-hoa-max-states 1. realizable G F (o1[t] = i1[t])."
 	"REALIZABLE \\(data game\\).*ltl-hoa-max-states: *1.*\\[ltl_aba\\] REALIZABLE \\(data game\\)"
-	NO_TRACE FAIL_REGEX "malformed state count|UNKNOWN"
+	FLAGS --gr1-route off NO_TRACE FAIL_REGEX "malformed state count|UNKNOWN"
 	REQUIRES ltlsynt)
 
 # The two limits of a command: garbage in their variables is an error.

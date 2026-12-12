@@ -924,10 +924,10 @@ TEST_SUITE("satisfiability helpers") {
 	TEST_CASE("transform_to_execution: verdict only stops before the flag search") {
 		tref fm = spec_or_fail("o1[0]:bv[4] = {0}:bv[4] && always (o1[t]:bv[4] = "
 			"o1[t-1]:bv[4] + {1}:bv[4]) && sometimes (o1[t]:bv[4] = {15}:bv[4]).");
-		auto v = transform_to_execution<node_t>(fm, 0, false, true);
+		auto v = transform_to_execution<node_t>(fm, 0, false, 0, true);
 		REQUIRE( v.has_value() );
 		CHECK( tau::get(v.value()).equals_T() );
-		auto e = transform_to_execution<node_t>(fm, 0, false, false);
+		auto e = transform_to_execution<node_t>(fm, 0, false, 0, false);
 		REQUIRE( e.has_value() );
 		CHECK( !tau::get(e.value()).equals_T() );
 		CHECK( !tau::get(e.value()).equals_F() );
@@ -935,7 +935,7 @@ TEST_SUITE("satisfiability helpers") {
 
 	TEST_CASE("transform_to_execution: verdict only keeps an unreachable target F") {
 		tref fm = spec_or_fail("always o1[t]:bv[1] = 0 && sometimes o1[t]:bv[1] = 1.");
-		auto v = transform_to_execution<node_t>(fm, 0, false, true);
+		auto v = transform_to_execution<node_t>(fm, 0, false, 0, true);
 		REQUIRE( v.has_value() );
 		CHECK( tau::get(v.value()).equals_F() );
 	}

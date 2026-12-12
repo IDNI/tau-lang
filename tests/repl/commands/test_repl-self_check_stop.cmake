@@ -196,12 +196,12 @@ set(_self_check_products "realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1
 add_repl_test(self_check_stop-won_on_closed_regions_is_not_checked
 	"${_self_check_products}"
 	"the self-check did not run: the strategy of the data game that decided the verdict could not be built \\(the node table of the codes is full; the game was won on regions that keep their quantifiers, which give no moves to play\\)\n.*%1: T\n"
-	NO_TRACE ENV TAU_TEST_DATA_GAME_MAX_NODES=2048
+	NO_TRACE ENV TAU_TEST_DATA_GAME_MAX_NODES=2048 FLAGS --gr1-route off
 	FAIL_REGEX "contradicts itself|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 add_repl_test(self_check_stop-won_on_codes_is_checked
 	"${_self_check_products}"
-	"data_games_reused: +1\n.*%1: T\n" NO_TRACE
+	"data_games_reused: +1\n.*%1: T\n" NO_TRACE FLAGS --gr1-route off
 	FAIL_REGEX "self-check did not run|contradicts itself|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 

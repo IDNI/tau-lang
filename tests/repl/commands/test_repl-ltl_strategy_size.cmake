@@ -21,7 +21,7 @@ add_repl_test(ltl_size-bound_at_size_keeps_verdict
 add_repl_test(ltl_size-bound_below_size_keeps_the_verdict
 	"realizable ${_alternation}"
 	"the strategy has 2 states, above ltl-strategy-max-states \\(1\\).*: T"
-	FAIL_REGEX "UNKNOWN" ENV TAU_LTL_STRATEGY_MAX_STATES=1 REQUIRES ltlsynt bv)
+	FLAGS --gr1-route off FAIL_REGEX "UNKNOWN" ENV TAU_LTL_STRATEGY_MAX_STATES=1 REQUIRES ltlsynt bv)
 add_repl_test(ltl_size-bound_set_get
 	"set ltl-strategy-max-states 5. get ltl-strategy-max-states"
 	"ltl-strategy-max-states: *5" NO_FAIL_REGEX NO_TRACE)

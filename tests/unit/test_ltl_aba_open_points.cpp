@@ -248,6 +248,14 @@ struct ltl_alg_scope {
 	~ltl_alg_scope() { api<node_t>::set_ltl_algorithm(""); }
 };
 
+// Keeps a case on the ltlsynt route, which gr1-route auto passes by for a
+// GR(1)-shaped formula.
+struct ltlsynt_route_scope {
+	std::string saved = gr1_route_param;
+	ltlsynt_route_scope() { gr1_route_param = "off"; }
+	~ltlsynt_route_scope() { gr1_route_param = saved; }
+};
+
 // Algorithm D's product over one memory type in which exactly the
 // D-patterns of `allowed` are feasible; returns whether the system wins.
 bool alg_d_product_wins(const alg_d::synth_game& g, int K,
@@ -676,6 +684,7 @@ TEST_SUITE("ltlsynt outcomes") {
 	// an ltlsynt that answers UNREALIZABLE to every question, the probes
 	// tau asks before it trusts one included
 	TEST_CASE("an ltlsynt that answers the probes wrongly is not run") {
+		ltlsynt_route_scope ltlsynt_route;
 		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho UNREALIZABLE\n"
 			"exit 1\n"}}, false);
 		auto r = api<node_t>::realizable(
@@ -724,6 +733,7 @@ TEST_SUITE("ltlsynt outcomes") {
 	TEST_CASE("an asked construction that gives up leaves the verdict to the "
 		"next, with a warning" * doctest::skip(!ltlsynt_available()))
 	{
+		ltlsynt_route_scope ltlsynt_route;
 		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n"
 			"case \"$*\" in *--algo=lar*)\n") + give_up + ";;\nesac\n"
 			"exec @REAL_ltlsynt@ \"$@\"\n"}});
@@ -777,6 +787,7 @@ TEST_SUITE("ltlsynt outcomes") {
 	TEST_CASE("a strategy above ltl-strategy-max-states keeps its verdict"
 		* doctest::skip(!ltlsynt_available()))
 	{
+		ltlsynt_route_scope ltlsynt_route;
 		api<node_t>::set_ltl_strategy_max_states(1);
 		auto r = api<node_t>::realizable(
 			"G (o84[t]:bv[1] = 1 -> F (o84[t]:bv[1] = 0)) && "
@@ -1093,6 +1104,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	TEST_CASE("realizable is an internal error when its check cannot build "
 		"the program" * doctest::skip(!ltlsynt_available()))
 	{
+		ltlsynt_route_scope ltlsynt_route;
 		const char* refusing_after_two =
 			"#!/bin/sh\n"
 			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
@@ -1126,6 +1138,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	TEST_CASE("a time limit met in the check is no finding"
 		* doctest::skip(!ltlsynt_available()))
 	{
+		ltlsynt_route_scope ltlsynt_route;
 		const char* sleeping_after_two =
 			"#!/bin/sh\n"
 			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
