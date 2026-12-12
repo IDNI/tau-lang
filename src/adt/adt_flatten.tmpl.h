@@ -329,8 +329,11 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 //
 // Collects the LOCAL registry-type annotations of one scope (the region
 // spanned by a quantifier's bound variable and body, or the whole spec for
-// the outermost/global scope), without crossing into a nested quantifier's
-// own scope, NOR into a rec_relation's own scope (a definition's formal
+// the outermost/global scope). Inside a nested quantifier it collects only
+// the names that quantifier does not bind (@p shadowed holds the names the
+// nested quantifiers on the path bind): an annotation types a name in the
+// scope that binds it, or in the global scope when the name is free. It
+// does not cross into a rec_relation's own scope (a definition's formal
 // parameters and body are that definition's own scope, isolated from
 // whatever contains the definitions list -- see
 // adt_flatten_rewrite_rec_relation; without this, a tuple-typed formal's
@@ -343,14 +346,20 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 
 template <NodeType node>
 result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
-		std::map<size_t, adt_scope_entry>& local)
+		std::map<size_t, adt_scope_entry>& local,
+		const std::set<size_t>& shadowed)
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
 	result<bool> r;
 	if (!n) return r.with_value(true);
 	auto t = tau::get(n);
-	if (is_logical_or_functional_quant<node>(n)) return r.with_value(true); // nested scope
+	if (is_logical_or_functional_quant<node>(n)) {
+		std::set<size_t> inner = shadowed;
+		if (tref v = t.first(); tau::get(v).is(tau::variable))
+			inner.insert(adt_flatten_var_key<node>(tau::get(v).first()));
+		return adt_flatten_collect_local<node>(t.second(), reg, local, inner);
+	}
 	if (t.is(tau::rec_relation)) return r.with_value(true); // rec_relation's own scope
 	if (t.is(tau::input_def) || t.is(tau::output_def)) {
 		// An io def's own head/typed are NOT wrapped in a `variable` node
@@ -381,8 +390,8 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 	if (t.is(tau::variable)) {
 		if (tref typed_node = adt_flatten_find_child<node>(n, tau::typed); typed_node) {
 			size_t tname = tt(typed_node) | tau::type | tt::data;
-			if (reg.defines(tname)) {
-				size_t key = adt_flatten_var_key<node>(t.first());
+			size_t key = adt_flatten_var_key<node>(t.first());
+			if (reg.defines(tname) && !shadowed.contains(key)) {
 				auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
 				if (!inserted && it->second.adt_sid != tname) {
 					return r.with_error(code::type_error,
@@ -394,7 +403,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 		return r.with_value(true);
 	}
 	for (tref c : t.get_children()) {
-		result<bool> sub = adt_flatten_collect_local<node>(c, reg, local);
+		result<bool> sub = adt_flatten_collect_local<node>(c, reg, local, shadowed);
 		if (!sub.has_value()) { r.merge(std::move(sub)); return r; }
 	}
 	return r.with_value(true);
@@ -487,10 +496,17 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 	tref body = tau::get(n).second();
 
 	std::map<size_t, adt_scope_entry> local;
-	if (!r.merge_take(adt_flatten_collect_local<node>(bound_var, reg, local)))
+	if (!r.merge_take(adt_flatten_collect_local<node>(bound_var, reg, local, {})))
 		return r;
-	if (!r.merge_take(adt_flatten_collect_local<node>(body, reg, local)))
+	if (!r.merge_take(adt_flatten_collect_local<node>(body, reg, local, {})))
 		return r;
+	// Only the quantifier's own name is scoped to it. Another name annotated
+	// in the body is typed by the scope that binds it, or by the global
+	// scope when it is free, which collected the annotation already.
+	if (tau::get(bound_var).is(tau::variable)) {
+		const size_t own = adt_flatten_var_key<node>(tau::get(bound_var).first());
+		std::erase_if(local, [own](const auto& e) { return e.first != own; });
+	}
 	// Mark this scope's own bound variable (not any other annotation found
 	// while scanning the body) as the one whose flattened occurrences may
 	// stay bare, or as hiding an outer tuple of its name -- see
@@ -694,9 +710,9 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 	tref body = tau::get(n).second();
 
 	std::map<size_t, adt_scope_entry> local;
-	if (!r.merge_take(adt_flatten_collect_local<node>(head, reg, local)))
+	if (!r.merge_take(adt_flatten_collect_local<node>(head, reg, local, {})))
 		return r;
-	if (!r.merge_take(adt_flatten_collect_local<node>(body, reg, local)))
+	if (!r.merge_take(adt_flatten_collect_local<node>(body, reg, local, {})))
 		return r;
 	if (tref ref_args_node = adt_flatten_find_child<node>(head, tau::ref_args); ref_args_node)
 		for (tref ra : tau::get(ref_args_node).get_children()) {
@@ -1209,7 +1225,7 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 
 	adt_scope_stack scopes;
 	std::map<size_t, adt_scope_entry> global;
-	if (!r.merge_take(adt_flatten_collect_local<node>(spec, reg, global)))
+	if (!r.merge_take(adt_flatten_collect_local<node>(spec, reg, global, {})))
 		return r;
 	// A tuple-typed stream an earlier parse declared (a REPL line) carries
 	// no annotation here; its layout names its type, unless this spec
