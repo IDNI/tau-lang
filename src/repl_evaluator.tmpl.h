@@ -350,7 +350,6 @@ requires BAsPack<BAs...>
 bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 	tref main, bool gate) const
 {
-	spec.add(main);
 	// type_defs go first: tau_spec::add records each in the spec's own
 	// session type defs. An io/rr def's ADT annotations were already
 	// resolved when make_cli() parsed its declaration with the session's
@@ -360,6 +359,9 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 		if (gate && reject_unsupported_spec(hd->get())) return false;
 		spec.add(hd->get());
 	}
+	// After the session's relations: tau_spec::get keeps the later of two
+	// definitions of a head, and the command's own is the nearer one.
+	spec.add(main);
 	for (const htref& hd : io_defs) {
 		tref d = hd->get();
 		if (gate && reject_unsupported_spec(d)) return false;

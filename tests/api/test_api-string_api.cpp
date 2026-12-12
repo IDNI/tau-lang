@@ -1500,6 +1500,18 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 		CHECK(c.value() == "y' = 0");
 	}
 
+	// A spec's own definition of a head is nearer to its calls than a
+	// registered one, so it wins there.
+	TEST_CASE_FIXTURE(api_fixture, "a spec's own definition wins over a registered one") {
+		REQUIRE(tau_api::get_definition("str_own_wins(x) := F").has_value());
+		const std::string spec = "str_own_wins(x) := T. str_own_wins(1).";
+		// a verdict missing counts against each check
+		CHECK(tau_api::sat(spec).value_or(false));
+		CHECK_FALSE(tau_api::unsat(spec).value_or(true));
+		CHECK(tau_api::valid(spec).value_or(false));
+		CHECK(tau_api::realizable(spec).value_or(false));
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "pnf reports that it is not implemented") {
 		auto a = tau_api::pnf("(ex x x = 0) && y = 0");
 		CHECK(!a.has_value());

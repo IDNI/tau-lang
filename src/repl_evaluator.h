@@ -492,7 +492,8 @@ private:
 
 	/// @brief Add @p main and the session's stored ADT types, recurrence
 	/// relations and streams to @p spec. A tuple-typed stream is left out:
-	/// its members were registered when it was declared.
+	/// its members were registered when it was declared. A definition in
+	/// @p main replaces the session's definition of the same head.
 	/// @param gate Refuse a relation or stream that reject_unsupported_spec
 	/// refuses.
 	/// @return False when @p gate refused one, with the error printed.

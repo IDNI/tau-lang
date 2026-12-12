@@ -3129,6 +3129,16 @@ not_atom(x : tau) := ex y y < x && y != 0
 chain(x,y,z) := x < y && y < z
 ```
 
+A specification can carry definitions of its own, written before its main
+formula. A later definition of a head there replaces an earlier one, and two
+heads that differ only in the names of their parameters are one head. A
+specification's own definition of a head is nearer to its calls than a
+definition of the same head given in the REPL session (see
+[Functions, predicates and input/output stream variables](#functions-predicates-and-inputoutput-stream-variables))
+or registered through the API (`get_definition`), so its calls reach its own
+definition: after `rd_z(x) := x = 0` in the REPL,
+`sat rd_z(x) := x = 1. rd_z(1).` gives `T`.
+
 Beyond the grammar above, a head may also hold a constant (`p(0) := F`), a
 compound term (`p(x') := T`) or a repeated parameter (`h(x, x) := T`) beside a
 catch-all rule. Such a head is
