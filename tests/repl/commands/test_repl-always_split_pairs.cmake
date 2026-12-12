@@ -177,20 +177,28 @@ add_repl_test(always_split_pairs-time_constraints_run_split
 	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o2\\[4\\] := 1.*o2\\[5\\] := 1"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found")
 # the same for a part an update adds beside a running part with a time
-# constraint, and for two parts an update adds with a sometimes each
+# constraint, and for two parts an update adds with a sometimes each. The
+# constraints of an update count the step it takes effect at as 0. The first
+# update is written to u at step 1 (step 0 starts the flag streams) and
+# takes effect at step 2: o2 is 0 at steps 2 to 5 and 1 from step 6. The
+# second is written at step 0 and takes effect at step 1: o2 is 1 at step 3
+# and o3 at step 5.
 add_multiline_repl_test(always_split_pairs-time_constraint_part_added_by_update
-	"o1\\[0\\] := 1.*Updated specification.*o2\\[4\\] := 1.*o2\\[5\\] := 1"
-	STDIN "run 6 steps always (u[t] = i1[t] && ([t < 2] -> o1[t]:sbf = 1)).\\nalways ([t > 3] -> o2[t]:sbf = 1).\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found|no update was performed")
+	"o1\\[0\\] := 1.*Updated specification.*o2\\[5\\] := 0\n.*o2\\[6\\] := 1\n.*o2\\[7\\] := 1\n"
+	STDIN "run 8 steps always (u[t] = i1[t] && ([t < 2] -> o1[t]:sbf = 1)).\\nalways (([t > 3] -> o2[t]:sbf = 1) && ([t < 4] -> o2[t]:sbf = 0)).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found|no update was performed|o2\\[[2-5]\\] := 1|o2\\[[67]\\] := 0")
 add_multiline_repl_test(always_split_pairs-sometimes_parts_added_by_update
-	"Updated specification.*o2\\[2\\] := 1.*o3\\[4\\] := 1"
+	"Updated specification.*o2\\[3\\] := 1.*o3\\[5\\] := 1"
 	STDIN "run 6 steps always u[t] = i1[t].\\n(sometimes (o2[t]:sbf = 1 && [t = 2])) && (sometimes (o3[t]:sbf = 1 && [t = 4])).\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|No solution found|No valid witness|no update was performed")
 # Two alternatives of one part after a revision, the stronger kept as its
 # always body with its time constraints as written: each step decides them
-# at its own time point. From step 7 on [t >= 7] frees o1 from i2, so the
-# stronger alternative holds again, is chosen, and i2 is not asked.
+# at its own time point. The update is written to u at step 1 and takes
+# effect at step 2, so its [t > 3] holds from step 6 on: at step 5 o1
+# follows i2 = 0, and at step 6, where i2 = 0 again, only the update holds.
+# From step 7 on [t >= 7] frees o1 from i2, so the stronger alternative
+# holds again, is chosen, and i2 is not asked.
 add_multiline_repl_test(always_split_pairs-revised_alternative_time_constraints
-	"Updated specification.*o1\\[5\\] := 1.*o1\\[6\\] := 1.*o1\\[7\\] := 1.*o1\\[8\\] := 1"
-	STDIN "run 9 steps always (u[t] = i1[t] && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n1\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification.*o1\\[5\\] := 0.*o1\\[6\\] := 1.*o1\\[7\\] := 1.*o1\\[8\\] := 1"
+	STDIN "run 9 steps always (u[t] = i1[t] && ([t < 7] -> o1[t]:sbf = i2[t]:sbf)).\\n1\\nalways ([t > 3] -> o1[t]:sbf = 1).\\n1\\nF.\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n0\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|non-equation term|Execution step: 7.*No solution found")
