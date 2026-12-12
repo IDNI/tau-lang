@@ -931,9 +931,8 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 		// exactly the plain-stream last-def-wins outcome) instead of
 		// silently defaulting to 0/console. Same-direction only: an
 		// input layout's id says nothing about an output def's stream.
-		// (A later def with a DIFFERENT tuple type still leaves the
-		// earlier type's member entries in root_map; re-declaration with
-		// a changed type is not otherwise supported/defined.)
+		// (The member entries of the earlier layout leave their map
+		// below, whatever its direction or tuple type.)
 		stream_id = prev->second.stream_id;
 	}
 	// C2: the root's own BA type entry -- if any (e.g. left behind by a
@@ -947,6 +946,20 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	// controls; update_types' guard (io_context.tmpl.h) is what keeps it
 	// from being reinstated afterward within the SAME parse.
 	ctx->types.erase(root_hvar);
+
+	// A redeclaration replaces the earlier definition (README, "Errors and
+	// re-declaration"): the members of an earlier layout of this root leave
+	// its map before this def registers its own, so that a redeclaration in
+	// the other direction does not leave the stream both an input and an
+	// output (a run would read it as an input).
+	if (auto prev = ctx->adt_streams.find(root_sid);
+		prev != ctx->adt_streams.end())
+	{
+		auto& prev_map = prev->second.is_input
+			? ctx->inputs : ctx->outputs;
+		for (const auto& c : prev->second.components)
+			prev_map.erase(c.io_var);
+	}
 
 	adt_stream_layout<node> layout;
 	layout.root_name_sid = root_sid;

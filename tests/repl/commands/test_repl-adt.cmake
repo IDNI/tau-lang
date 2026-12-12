@@ -349,3 +349,10 @@ foreach(v x z)
 		"%1: T[\r\n]"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 endforeach()
+
+# A tuple-typed stream declared as an input and then as an output is an
+# output: the redeclaration takes its members out of the inputs.
+add_repl_test(adt-stream_redeclaration-input_to_output-run
+	"type Point = {a: sbf, b: sbf}. p3:Point := in console. p3:Point := out console. run 1 step always p3[t] = 0"
+	"p3\\[0\\] := \\{ a: \"0\", b: \"0\" \\}"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unsat")
