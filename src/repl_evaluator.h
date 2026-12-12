@@ -347,8 +347,8 @@ private:
 	/// folded, so that `lgrs x = x` keeps its variable.
 	/// @return The argument as applied, or nullptr after an error.
 	tref solver_cmd_arg(const tt& n, bool as_written = false) const;
-	/// @brief Print the solution @p res of @p value, "no solution" when it
-	/// is unsat, or the error.
+	/// @brief Print the solution @p res of @p value, "no solution" when
+	/// unsat is its only error, or the error.
 	void print_solver_result(result<subtree_map<node, tref>>& res,
 		tref value);
 	// normal forms
@@ -569,8 +569,6 @@ private:
 	/// formula (expand_formula_history_refs), by position. Cleared for
 	/// each command and after a run's input is expanded (eval).
 	std::vector<size_t> expanded_history_refs_;
-	/// The last run_commands did not parse or type its commands.
-	bool cli_failed_ = false;
 	/// The mode eval planned for the run of commands being typed (make_cli
 	/// types it as a whole in that mode); none outside such a run.
 	std::optional<bool> run_mode_;

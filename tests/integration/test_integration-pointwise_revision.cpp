@@ -549,6 +549,21 @@ TEST_CASE("pwr/false-update: u=F leaves spec unchanged") {
 	for (const auto& v : u->get_values()) CHECK( v == "F" );
 }
 
+// The revision decides a part of an update clause with the lookback of the
+// clause's always part as the warm-up of is_tau_formula_sat: the always
+// statements of the part are first asked there. G (o2[t] = 0 && o2[0] = 1)
+// is unsat from step 0 and sat when its always part starts at step 1. Asked
+// without the warm-up first, the memo must not answer the second call.
+TEST_CASE("pwr/warm-up: the clause's lookback starts the part it decides") {
+	tref part = spec_or_fail("always (o2[t] = 0 && o2[0] = 1).");
+	auto alone = is_tau_formula_sat<node_t>(part);
+	REQUIRE( alone.has_value() );
+	CHECK( !alone.value() );
+	auto in_clause = is_tau_formula_sat<node_t>(part, 0, false, 1);
+	REQUIRE( in_clause.has_value() );
+	CHECK( in_clause.value() );
+}
+
 #ifdef TAU_PACK_HAS_BA_BV
 // The fold stops at the user's limits. A time budget that has run out
 // before it starts lets it read no sample.
@@ -650,5 +665,37 @@ TEST_CASE("pwr/history: a value left open inside another is split on") {
 	}
 }
 #endif // TAU_PACK_HAS_BA_BV
+
+// An update moves its time constraints onto the clock of the run, and a
+// revision onto the clock of its game (shift_time_constraints): read at
+// step g of the new clock, a constraint holds when it held at step g - by of
+// the old one. One whose numeral the move takes below 0 is the constant it
+// is at every step from 0 on of the new clock.
+TEST_CASE("pwr/clock: time constraints move onto another clock") {
+	use_hooks_guard<node_t> hooks_off(false);
+	const std::vector<node_t::type> rels{ tau::ctn_eq, tau::ctn_neq,
+		tau::ctn_lt, tau::ctn_lteq, tau::ctn_gt, tau::ctn_gteq };
+	for (size_t ri = 0; ri < rels.size(); ++ri)
+	for (bool num_left : { false, true })
+	for (int_t k : { 0, 2, 5 })
+	for (int_t by : { 4, -2, -7 }) {
+		const node_t::type rel = rels[ri];
+		CAPTURE( ri ); CAPTURE( num_left ); CAPTURE( k ); CAPTURE( by );
+		tref var = tau::get(tau::ctnvar, std::string("t"));
+		tref num = tau::get_num(static_cast<uint64_t>(k));
+		tref c = tau::get(tau::constraint, tau::get(rel,
+			num_left ? trefs{ num, var } : trefs{ var, num }));
+		tref moved = shift_time_constraints<node_t>(tau::get(tau::wff, c),
+			by);
+		trefs cs = tau::get(moved).select_top(is<node_t, tau::constraint>);
+		CHECK( cs.empty() == (k + by < 0) );
+		for (int_t g = 0; g <= 12; ++g) {
+			CAPTURE( g );
+			const bool held = ctn_holds_at<node_t>(c, g - by);
+			CHECK( (cs.empty() ? tau::get(moved).equals_T()
+				: ctn_holds_at<node_t>(cs.front(), g)) == held );
+		}
+	}
+}
 
 }

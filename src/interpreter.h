@@ -762,6 +762,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Partition of spec: per part the ordered alternative formulas with a
 	/// representative for its set of output streams.
 	std::vector<std::pair<htrefs, htref>> original_spec;
+	/// The registered definitions (definitions<node>) as they were when
+	/// api::get_interpreter built the interpreter: the ones a revision
+	/// given to api::update or api::can_extend calls.
+	rewriter::rules registered_definitions;
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
 	assignment<node> memory;
@@ -960,7 +964,9 @@ private:
 	/// from the values of the steps already played when its game without
 	/// warm-up is won from them. A stream the run never had takes 0 there.
 	/// The update reads the run before this step in its past operators,
-	/// and a running part the run since it started (read_history).
+	/// and a running part the run since it started (read_history). Every
+	/// part reads its time constraints on the run's clock, which the game
+	/// moves onto its own, counted from this step.
 	/// A revision lost from those values is skipped. A revised spec the
 	/// game does not decide,
 	/// whose strategy another route gives as a safety formula of one
@@ -968,8 +974,9 @@ private:
 	result<update_plan> plan_data_game_update(tref update);
 
 	/// @brief The update as the step at `time_point` reads it: its fixed
-	/// steps counted from `time_point`, the values in memory substituted,
-	/// normalized.
+	/// steps and its time constraints counted from `time_point` (the step
+	/// it takes effect at is its step 0) and so on the run's clock, the
+	/// values in memory substituted, normalized.
 	/// @param update The update.
 	/// @return The prepared update; nullptr, with a warning, when the
 	/// update reads a step below 0 or a value memory does not hold.
@@ -1133,21 +1140,29 @@ private:
 	/// constant keeps the value it has, and each constant solved here is
 	/// added. The caller then prints the values (print_chosen_constants);
 	/// without @p chosen they are printed here.
+	/// @param aw_warm_up Lookback of the always part of the clause, of the
+	/// specification or of an update, that @p clause is a part of: its
+	/// always statements start there (transform_to_execution).
 	/// @return The executable formula; an error when @p clause is null,
 	/// reduces to false, reads a negative fixed position, or its
 	/// uninterpreted constants have no model.
 	static result<tref> get_executable_spec(tref& clause,
 		const int_t start_time = 0,
-		std::vector<std::pair<htref, htref>>* chosen = nullptr);
+		std::vector<std::pair<htref, htref>>* chosen = nullptr,
+		const int_t aw_warm_up = 0);
 
 	/// @brief Recompute the executable continuations of a part's ordered
 	/// alternatives. Alternatives that are not executable are dropped from
 	/// @p alts (they could never fire in step()).
+	/// @param aw_warm_up Lookback of the always part of the update clause
+	/// the part is revised by: the always statements of each alternative
+	/// start there (get_executable_spec).
 	/// @return An error when no alternative survives; the report carries
 	/// why each dropped alternative was rejected either way.
 	static result<bool> compute_part_continuations(htrefs& alts, htrefs& ctns,
 		const int_t start_time,
-		std::vector<std::pair<htref, htref>>* chosen = nullptr);
+		std::vector<std::pair<htref, htref>>* chosen = nullptr,
+		const int_t aw_warm_up = 0);
 
 	/// @brief Add the streams the run has to the streams of a revision. A
 	/// revision does not end a stream: the specification it builds on reads
@@ -1168,12 +1183,17 @@ private:
 	/// @param revised_clause When not null, receives the update clause the
 	/// returned alternatives were revised by (the whole update on the
 	/// temporal route), or nullptr when none is returned.
+	/// @param aw_warm_up Lookback of the always part of the update clause
+	/// @p update is a part of: the satisfiability checks of the factored
+	/// revision ask its always statements from there (is_tau_formula_sat),
+	/// as the restart of the revised specification does (README "Pointwise
+	/// revision details").
 	/// @return The revised ordered alternatives, or a value of
 	/// `std::nullopt` when no update clause yields a satisfiable
 	/// revision; the report carries the probes tried along the way.
 	result<std::optional<htrefs>> pointwise_revision(const htrefs& alts,
 		tref update, const int_t start_time, bool check_goals = true,
-		tref* revised_clause = nullptr);
+		tref* revised_clause = nullptr, const int_t aw_warm_up = 0);
 
 	/// @brief Return those variables in @p vars that still occur, after
 	/// substituting `memory` and simplifying, in a continuation at some time

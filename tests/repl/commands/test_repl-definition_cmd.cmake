@@ -312,3 +312,20 @@ add_repl_test(def_repeated_parameter_is_another_head
 # a constant in the head is another head
 add_repl_test(def_constant_head_is_another_head
 	"k(0) := T. k(x) := F. defs" "\\[2\\] k\\(x\\)" NO_TRACE)
+# a stream redeclaration replaces the earlier definition: defs lists the
+# stream once, with its last definition
+add_repl_test(def_stream_redeclaration-one_listed
+	"o4:sbf := out console. o4:sbf := out console. defs"
+	"Streams:[^\\[]*\\[1\\] o4:sbf := out console\\.[^\\[]*IO variables"
+	FAIL_REGEX "\\[2\\] o4" NO_TRACE)
+# ... also when an input stream is redeclared as an output
+add_repl_test(def_stream_redeclaration-input_to_output
+	"i3:sbf := in console. i3:sbf := out console. defs"
+	"Streams:[^\\[]*\\[1\\] i3:sbf := out console\\.[^\\[]*IO variables"
+	FAIL_REGEX "\\[2\\] i3" NO_TRACE)
+# ... and a run sees only the last definition: a stream declared as an
+# input and then as an output is an output
+add_repl_test(def_stream_redeclaration-input_to_output-run
+	"i3:sbf := in console. i3:sbf := out console. run 2 steps always i3[t]:sbf = 0"
+	"i3\\[1\\] := 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unsat")

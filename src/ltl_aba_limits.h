@@ -26,12 +26,13 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Largest state count accepted from an `ltlsynt` HOA strategy; a
- * larger count is treated as a garbled header (SY-R3), not an automaton.
+ * @brief No effect, kept so that a script that sets it still runs: a
+ * garbled state count of an `ltlsynt` HOA is one above the length of its
+ * text (hoa_scan::scan), and no number decides whether a HOA is read.
  *
- * Runtime parameter by policy (`--ltl-hoa-max-states`, REPL
- * `set ltl-hoa-max-states`, `api::set_ltl_hoa_max_states`); 0 = unlimited.
- * Default 2^22. Read through @ref ltl_hoa_max_states.
+ * Runtime parameter (`--ltl-hoa-max-states`, REPL
+ * `set ltl-hoa-max-states`, `api::set_ltl_hoa_max_states`). Default 2^22.
+ * Read through @ref ltl_hoa_max_states.
  */
 inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 
@@ -85,9 +86,14 @@ inline size_t ltl_data_fixpoint_rounds_param = 64;
 inline constexpr size_t ltl_data_fixpoint_rounds_hard = 4096;
 
 /**
- * @brief Steps of the run that checks a realizable verdict of the LTL
- * pipeline (ltl_self_check): a clause the run violates turns the verdict
- * into UNKNOWN.
+ * @brief Steps of the run that checks a realizable verdict, whichever
+ * procedure gave it (checked_realizable_verdict): a clause the run of the
+ * program `run` makes violates, a run that stops before its last step, or a
+ * program that cannot be built turns the verdict into an internal error,
+ * unless what stopped it is a program or setting that is missing
+ * (missing_configuration): the verdict then stands, with a warning. A
+ * formula that looks back as many steps or more is not checked, with a
+ * warning.
  *
  * Runtime parameter by policy (`--ltl-self-check-steps`, REPL
  * `set ltl-self-check-steps`, `api::set_ltl_self_check_steps`); 0 = no
@@ -242,6 +248,26 @@ inline bool ltl_witness_param = false;
 /// computed into the report as with ltl-witness, without the stderr copy.
 inline thread_local bool ltl_witness_into_report = false;
 
+/// Set while a game whose loss decides nothing is played: the testers of a
+/// past operator over a future operand owned by the system, which must
+/// predict the inputs (is_ltl_aba_realizable, ltl_to_safety_formula_full).
+/// No counter-strategy of it is shown, neither on stderr (ltl-witness) nor
+/// in the report (`explain`), so that the one shown is the deciding game's.
+inline thread_local bool ltl_witness_suppressed = false;
+
+/// Sets ltl_witness_suppressed for its lifetime when @p on.
+struct ltl_witness_suppressed_scope {
+	bool outer = ltl_witness_suppressed;
+	explicit ltl_witness_suppressed_scope(bool on) {
+		ltl_witness_suppressed = outer || on;
+	}
+	~ltl_witness_suppressed_scope() { ltl_witness_suppressed = outer; }
+	ltl_witness_suppressed_scope(const ltl_witness_suppressed_scope&)
+		= delete;
+	ltl_witness_suppressed_scope& operator=(
+		const ltl_witness_suppressed_scope&) = delete;
+};
+
 /// `ltl-export-strategy`: `hoa` or `dot` prints the winning strategy to
 /// stderr. Empty prints nothing.
 inline std::string ltl_export_strategy_param;
@@ -255,8 +281,8 @@ inline std::string ltl_export_strategy_file_param;
 inline std::string ltl_simplification_param;
 
 /// `ltl-synth-algo`: the construction of `ltlsynt --algo=` for a verdict.
-/// The parity game of the data game tries it before acd and sd. Empty
-/// keeps the default of ltlsynt.
+/// The parity game of the data game tries it before acd, ps and ds. sd is
+/// asked as acd (sd_not_asked_warning). Empty keeps the default of ltlsynt.
 inline std::string ltl_synth_algo_param;
 
 /// `ltl-decompose`: `ltlsynt --decompose=` for a verdict, yes or no. The
@@ -280,8 +306,9 @@ inline bool ltl_verify_strategy_param = false;
  * @brief Most states a strategy of ltlsynt may keep, after the
  * minimisation of `ltl-minimize-strategy`.
  *
- * Above it the strategy is asked again with `--simplify=bwoa-sat`; a
- * strategy still above it answers UNKNOWN. Runtime parameter by policy
+ * Above it the strategy is asked again with `--simplify=bwoa-sat`, and the
+ * smaller is kept; a strategy still above it is used, with a warning. A
+ * method choice: the verdict never depends on it. Runtime parameter by policy
  * (`--ltl-strategy-max-states`, REPL `set ltl-strategy-max-states`,
  * `api::set_ltl_strategy_max_states`); 0 = no bound. Read through
  * @ref ltl_strategy_max_states.
@@ -572,15 +599,16 @@ inline thread_local size_t ltl_verdict_scope_depth = 0;
 
 /**
  * @brief The environment owns the past testers that read the future, under
- * `definition -> formula`: the upper bound of is_ltl_aba_realizable.
+ * `definition -> formula`, and the system does not see them: the exact
+ * decision of is_ltl_aba_realizable.
  */
 inline thread_local bool ltl_past_testers_by_environment = false;
 
 /**
  * @brief Whether is_ltl_aba_realizable removes the past operators over
- * future operands that rewrite_past_over_future can, before the two
- * bounds. Off, the testers decide them; the oracle tests of the identities
- * read the original formula that way.
+ * future operands that rewrite_past_over_future can, before the testers.
+ * Off, the testers decide them; the oracle tests of the identities read
+ * the original formula that way.
  */
 inline thread_local bool ltl_past_over_future_rewrite = true;
 
@@ -697,11 +725,6 @@ inline thread_local bool ltl_compositional_part = false;
 /// formula is tried, and the other way round, so it orders the two ways and
 /// changes no verdict.
 inline constexpr size_t ltl_split_verdict_above = 8;
-
-/// Set when a verdict was reached part by part without `ltl-compositional`,
-/// and while the run that checks it plays the parts.
-inline thread_local bool ltl_verdict_was_split = false;
-inline thread_local bool ltl_run_by_parts = false;
 
 /// Set while the self-check builds the interpreter of the run it checks.
 inline thread_local bool ltl_self_check_building = false;

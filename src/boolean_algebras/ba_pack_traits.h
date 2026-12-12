@@ -451,10 +451,12 @@ Form pack_eliminate_definitional_existentials(Form form) {
 // See pack_preprocess_one for why the BA-naming lambda sits in its own
 // function template.
 /// @internal Runs @p BA's `widen_arithmetic` on the value of @p out; an error
-/// in @p out is passed through untouched. @endinternal
+/// in @p out, and a null formula an earlier BA answered, are passed through
+/// untouched. @endinternal
 template <typename Node, typename Form, typename BA>
 result<Form> pack_widen_arithmetic_one(result<Form>&& out) {
 	return std::move(out).and_then([](Form f) -> result<Form> {
+		if (!f) return result<Form>{ f };
 		return ba_descriptor<BA, Node>::widen_arithmetic(f);
 	});
 }
@@ -498,6 +500,42 @@ bool pack_widening_active() {
 			active = active || ba_descriptor<BA, Node>::widening_state();
 	});
 	return active;
+}
+
+/**
+ * @brief Whether the owner of @p ba_type holds a fold whose value depends on
+ * the width its widening computes at (a complement, the top element) until
+ * its widening pass runs.
+ *
+ * Read by the generic construction hooks; false when the owner declares no
+ * such gate.
+ */
+template <typename Node>
+bool pack_widening_holds_folds(size_t ba_type) {
+	return pack_owner_apply<Node>(ba_type, []<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_widening_fold_gate<Node, BA>)
+				return ba_descriptor<BA, Node>::widening_holds_folds();
+			return std::nullopt;
+		}).value_or(false);
+}
+
+/**
+ * @brief Whether the owner of @p ba_type holds a fold that is exact only when
+ * the term @p term fits its type, because @p term needs more bits than its
+ * type until the widening pass runs.
+ *
+ * @p ba_type is the type of @p term, taken separately so this header need
+ * not depend on `tree<Node>`. False when the owner declares no such gate.
+ */
+template <typename Node>
+bool pack_widening_exceeds_type(size_t ba_type, tref term) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<bool> {
+			if constexpr (ba_has_widening_fold_gate<Node, BA>)
+				return ba_descriptor<BA, Node>::widening_exceeds_type(term);
+			return std::nullopt;
+		}).value_or(false);
 }
 
 /**
@@ -932,6 +970,21 @@ std::optional<std::vector<std::string>> pack_constant_names(size_t ba_type,
 			if constexpr (ba_has_constant_names<Node, BA>)
 				return ba_descriptor<BA, Node>::constant_names(c);
 			return std::vector<std::string>{};
+		});
+}
+
+/**
+ * @brief The name of the uninterpreted constant that the constant @p c of
+ * @p ba_type stands for, when its type reads it as a constant symbol rather
+ * than a value (a qlt named point `{c}` is `<:c>`); nullopt otherwise.
+ */
+template <typename Node>
+std::optional<std::string> pack_constant_symbol(size_t ba_type, tref c) {
+	return pack_owner_apply<Node>(ba_type, [&]<typename BA>()
+		-> std::optional<std::string> {
+			if constexpr (ba_has_constant_symbol<Node, BA>)
+				return ba_descriptor<BA, Node>::constant_symbol(c);
+			return std::nullopt;
 		});
 }
 

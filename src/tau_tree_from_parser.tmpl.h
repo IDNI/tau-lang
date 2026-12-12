@@ -253,9 +253,16 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 
 			auto io_var = tau::get(tau::variable,
 				tau::get(tau::io_var, io_definition.first()));
-			(nt == input_def ? options.context->inputs
-					 : options.context->outputs)
-				[tree<node>::geth(io_var)] = stream_id;
+			// A redeclaration replaces the earlier definition (README,
+			// "Errors and re-declaration"). One in the same direction
+			// overwrites the entry; one in the other direction must also
+			// take the stream out of the other map, or the stream is both
+			// an input and an output and a run reads it as an input.
+			auto key = tree<node>::geth(io_var);
+			auto& io_ctx = *options.context;
+			(nt == input_def ? io_ctx.outputs : io_ctx.inputs).erase(key);
+			(nt == input_def ? io_ctx.inputs : io_ctx.outputs)[key]
+				= stream_id;
 		};
 
 		tref x = nullptr; // result of node transformation

@@ -530,6 +530,7 @@ make_table_provider(const ltl_aba_solution<node>& given)
 	}));
 
 	auto [lookback, hip] = compute_auto_continue_bounds<node>(sol.atoms);
+	if (sol.data_game) lookback = std::max(lookback, (int)sol.lookback);
 	// Positional atoms were relativized by apply_step_counter_encoding; the
 	// pre-desugared highest step it recorded wins, as in build_program_desc.
 	if (sol.counter_highest_initial_pos >= 0)

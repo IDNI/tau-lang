@@ -586,3 +586,58 @@ TEST_SUITE("solve_inequality_system") {
 		for (tref eq : system) CHECK( check_solution<node_t>(eq, solution.value()) );
 	}
 }
+
+// A value given up for passing max_constant_size leaves the answer open: solve
+// fails with the budget's code::solver_error, never with a candidate as the
+// extreme and never with the code::unsat of a system without solutions alone.
+TEST_SUITE("solve past max_constant_size") {
+
+	// Restores max_constant_size when a test case leaves.
+	struct max_constant_size_guard {
+		size_t saved = max_constant_size;
+		~max_constant_size_guard() { max_constant_size = saved; }
+	};
+
+	// Below {a b} the first clause has solutions ({a b c}, and so on down),
+	// so there is no minimum; above {a b'} there is no maximum.
+	const std::string below
+		= "x:sbf != 0 && x:sbf != {a}:sbf || x:sbf = {a b}:sbf.";
+	const std::string above
+		= "x:sbf != 1 && x:sbf != {a}:sbf || x:sbf = {a b'}:sbf.";
+	const std::string some = "x:sbf != 0 && x:sbf != 1 && x:sbf != {a}:sbf.";
+
+	void check_budget_error(const std::string& system, solver_mode mode) {
+		auto s = test_solve_result(system,
+			test_solve_options(sbf_type<node_t>(), mode));
+		const std::string text = report_text_of(s);
+		INFO( text );
+		CHECK_FALSE( s.has_value() );
+		CHECK( report_has_code(s.report(), code::solver_error) );
+		CHECK( text.find("passed the constant size budget")
+			!= std::string::npos );
+	}
+
+	TEST_CASE("minimum and maximum past the budget are the budget error") {
+		max_constant_size_guard guard;
+		for (size_t budget : { size_t{ 1 }, size_t{ 3 } }) {
+			CAPTURE( budget );
+			max_constant_size = budget;
+			check_budget_error(below, solver_mode::minimum);
+			check_budget_error(above, solver_mode::maximum);
+		}
+	}
+
+	TEST_CASE("general mode past the budget is the budget error") {
+		max_constant_size_guard guard;
+		max_constant_size = 1;
+		check_budget_error(some, solver_mode::general);
+	}
+
+	TEST_CASE("without the budget: no minimum, no maximum, a solution") {
+		max_constant_size_guard guard;
+		max_constant_size = 0;
+		CHECK( test_no_extreme_min(below, sbf_type<node_t>()) );
+		CHECK( test_no_extreme_max(above, sbf_type<node_t>()) );
+		CHECK( test_solve(some, sbf_type<node_t>()) );
+	}
+}

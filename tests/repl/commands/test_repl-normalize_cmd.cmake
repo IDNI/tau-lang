@@ -304,11 +304,11 @@ add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
 	"n x:bv[8] << {3}:bv[8] <= z"
 	"%1: \\(bv\\[11\\]\\) z:bv\\[8\\] !< \\(bv\\[11\\]\\) x:bv\\[8\\]<<\\{ 3 \\}:bv\\[11\\]\n"
 	FLAGS --bv-widening REQUIRES bv)
-# a written amount past size_t is a literal too: it shifts every bit out at
-# any width the pass can choose, and the side gets no cast
-add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_is_not_pinned
+# a written amount past size_t is a literal too, whose exact shift needs a
+# width past every cap: the cap error, and no normal form
+add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_is_the_cap_error
 	"n x:bv[65] << {18446744073709551616}:bv[65] <= z"
-	"%1: z !< x<<\\{ 18446744073709551616 \\}:bv\\[65\\]\n"
+	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+:"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
 	"n x:bv[8] - y <= z" "%1: z !< x-y\n"
@@ -509,12 +509,13 @@ add_repl_test(normalize_cmd-qlt_order_is_total
 add_repl_test(normalize_cmd-qlt_order_residual
 	"normalize ex x:qlt (x > y:qlt && x <= {0}:qlt)" ": y < \\{ 0 \\}:qlt" FAIL_REGEX "inf|Error")
 
-# A named point is an unknown rational: a comparison is decided only when it
-# has the same truth wherever the name lies, and otherwise kept.
+# A named point is the constant of its name (`<:c>:qlt`), whose value belongs
+# to the model: normalization decides a comparison that has the same truth for
+# every value of c, and keeps the others.
 add_repl_test(normalize_cmd-qlt_named_neq_kept
-	"normalize {c}:qlt != {0}:qlt" "%1[^%]*: \\{ c \\}:qlt != \\{ 0 \\}:qlt[\r\n]")
+	"normalize {c}:qlt != {0}:qlt" "%1[^%]*: <:c>:qlt != \\{ 0 \\}:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_eq_kept
-	"normalize {c}:qlt = {0}:qlt" "%1[^%]*: \\{ c \\}:qlt = \\{ 0 \\}:qlt[\r\n]")
+	"normalize {c}:qlt = {0}:qlt" "%1[^%]*: <:c>:qlt = \\{ 0 \\}:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_self
 	"normalize {c}:qlt = {c}:qlt" "%1[^%]*: T")
 add_repl_test(normalize_cmd-qlt_named_order_self
@@ -527,23 +528,27 @@ add_repl_test(normalize_cmd-qlt_named_ex_either
 add_repl_test(normalize_cmd-qlt_named_and_finite_uniform
 	"normalize ex x:qlt (x > {c}:qlt && x > {0}:qlt)" "%1[^%]*: T")
 add_repl_test(normalize_cmd-qlt_named_and_finite_kept
-	"normalize ex x:qlt (x < {c}:qlt && x > {0}:qlt)" "%1[^%]*: \\{ 0 \\}:qlt < \\{ c \\}:qlt[\r\n]")
+	"normalize ex x:qlt (x < {c}:qlt && x > {0}:qlt)" "%1[^%]*: \\{ 0 \\}:qlt < <:c>:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_residual
-	"normalize ex x:qlt (x > y:qlt && x < {c}:qlt)" "%1[^%]*: y < \\{ c \\}:qlt" FAIL_REGEX "inf|Error")
-# A formula of such comparisons alone is decided whole: it holds when it holds
-# wherever the names lie.
+	"normalize ex x:qlt (x > y:qlt && x < {c}:qlt)" "%1[^%]*: y < <:c>:qlt" FAIL_REGEX "inf|Error")
+# A formula of such comparisons alone that holds for every value of the names
+# is T.
 add_repl_test(normalize_cmd-qlt_named_ground_either
 	"normalize {c}:qlt < {d}:qlt || {d}:qlt <= {c}:qlt" "%1[^%]*: T")
+# Over the constants of two names an order cycle is kept, as it is over two
+# variables (it was F); sat answers F (test_repl-qlt_named_points.cmake,
+# qlt_named-order_cycle).
 add_repl_test(normalize_cmd-qlt_named_ground_both
-	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: F")
+	"normalize {c}:qlt < {d}:qlt && {d}:qlt < {c}:qlt" "%1[^%]*: [^TF]"
+	FAIL_REGEX "%1[^%]*: [TF][\r\n]|Error")
 add_repl_test(normalize_cmd-qlt_named_ground_kept
-	"normalize {c}:qlt < {d}:qlt" "%1[^%]*: \\{ c \\}:qlt < \\{ d \\}:qlt[\r\n]")
+	"normalize {c}:qlt < {d}:qlt" "%1[^%]*: <:c>:qlt < <:d>:qlt[\r\n]")
 # A point between two names exists when they are in order: a formula over the
 # names, kept.
 add_repl_test(normalize_cmd-qlt_named_between_kept
-	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt))" "%1[^%]*: \\{ c \\}:qlt !< \\{ d \\}:qlt[\r\n]")
+	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt))" "%1[^%]*: <:c>:qlt !< <:d>:qlt[\r\n]")
 add_repl_test(normalize_cmd-qlt_named_between_closed_kept
-	"normalize ex x:qlt ({c}:qlt <= x && x <= {d}:qlt)" "%1[^%]*: \\{ d \\}:qlt !< \\{ c \\}:qlt[\r\n]")
+	"normalize ex x:qlt ({c}:qlt <= x && x <= {d}:qlt)" "%1[^%]*: <:d>:qlt !< <:c>:qlt[\r\n]")
 # a named point always exists: the old `{[c, c]}:qlt = 0` is F
 add_repl_test(normalize_cmd-qlt_named_point_exists
 	"normalize !(ex x:qlt (x = {c}:qlt))" "%1[^%]*: F")
@@ -589,6 +594,16 @@ add_repl_test(normalize_cmd-quantifier_scope_typed_inside
 add_repl_test(normalize_cmd-quantifier_scope_shadowing
 	"n all x (all x x = 1:sbf)"
 	": F")
+# An unannotated inner binder is a variable of its own, typed tau: the
+# outer binder of the same name does not give it its type when its scope
+# closes. Renaming the inner binder keeps the answer.
+foreach(v x z)
+	add_repl_test(normalize_cmd-inner_binder_keeps_its_own_type-sat-${v}
+		"sat ex ${v}:bv[1] (${v} = 1 && !(all x (x = 0 || x = 1)))" ": T")
+	add_repl_test(normalize_cmd-inner_binder_keeps_its_own_type-arith-${v}
+		"n ex ${v}:bv[8] (${v} = 1 && ex x (x + x = x))"
+		"The type :tau has no arithmetic operations" NO_FAIL_REGEX)
+endforeach()
 
 # One subtree in two scopes is typed in each scope apart. Below, the outer
 # x = 0 and the inner x = 0 are the same subtree, but the outer x is tau or

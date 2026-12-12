@@ -2,7 +2,7 @@
 """
 Test script checking the size options of a strategy the binding exposes:
 ltl-minimize-strategy keeps a verdict, and set_ltl_strategy_max_states keeps
-it at the size of the strategy and answers UNKNOWN below it.
+it at the size of the strategy and below it, with a warning.
 """
 
 
@@ -39,9 +39,9 @@ def test_strategy_size():
 		assert verdict(tau.realizable(ALTERNATION)) is True
 		tau.set_ltl_strategy_max_states(1)
 		r = tau.realizable(ALTERNATION)
-		assert not r, f"a verdict: {r.value!r}"
-		assert any("ltl-strategy-max-states" in e
-			for e in r.report.errors), r.report.errors
+		assert verdict(r) is True, r.report.errors
+		assert any("ltl-strategy-max-states" in w
+			for w in r.report.warnings), r.report.warnings
 	finally:
 		tau.set_ltl_strategy_max_states(0)
 		assert tau.set_option("gr1-route", "auto")

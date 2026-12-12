@@ -701,6 +701,25 @@ std::optional<std::pair<tref, bool>> point_type_misuse(tref& n) {
 	return bad;
 }
 
+// @p n with each constant that its type reads as a constant symbol, not a
+// value (pack_constant_symbol: a qlt named point `{c}`), replaced by the
+// uninterpreted constant it is (`<:c>` of its type): one constant per name,
+// however it is written, whose value belongs to the model.
+template<NodeType node>
+tref constants_as_symbols(tref n) {
+	using tau = tree<node>;
+	subtree_map<node, tref> symbols;
+	for (tref c : tau::get(n).select_all(is<node, tau::ba_constant>)) {
+		const size_t type = tau::get(c).get_ba_type();
+		if (!type) continue;
+		if (auto name = pack_constant_symbol<node>(type, c))
+			symbols.emplace(c, tau::get(
+				tau::build_bf_uconst("", *name, type)).first());
+	}
+	if (symbols.empty()) return n;
+	return rewriter::replace<node>(n, symbols);
+}
+
 // The refusal of point_type_misuse: a bare 0 or 1 (@p bare), or a Boolean
 // operator, in a term of the point type named @p type_name.
 inline std::string point_type_misuse_message(const std::string& type_name,
@@ -1214,6 +1233,12 @@ std::variant<tref, parse_error> type_annotated_operands(tref n) {
 // - every other node just absorbs child replacements (update_default);
 //   kinds without a case of their own are ignored even if listed.
 // Leaves already typed by a previous infer_ba_types run are skipped.
+// A quantifier nested in @p r that binds a name of the snapshot is walked
+// on its own, with a snapshot without that name: its occurrences of the
+// name belong to its own scope, which retyped them when it closed or left
+// them for the defaults. Walked with the rest, they would take the
+// snapshot's type, as leaves or, the subtree being shared, through the
+// replacement of an outer occurrence.
 // A separate type_environment stack tracks the nearest enclosing atomic
 // formula / rec_relation / ref only to keep the "default typing" log
 // message small. Returns the rewritten root (or @p r unchanged), or the
@@ -1221,16 +1246,32 @@ std::variant<tref, parse_error> type_annotated_operands(tref n) {
 template<NodeType node>
 std::variant<tref, inference_error, parse_error> update(
 		type_scoped_resolver<node>& resolver, tref r,
-		std::initializer_list<size_t> types_to_update,
+		const std::set<size_t>& to_be_updated,
+		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
 	using tau = tree<node>;
 
 	subtree_map<node, tref> changes;
 
 	std::optional<std::variant<inference_error, parse_error>> error = std::nullopt;
-	auto types = resolver.current_types();
-	auto to_be_updated = std::set<size_t>(types_to_update.begin(), types_to_update.end());
 	std::vector type_environment = {r};
+
+	// The snapshot without the names @p q binds, when it binds one.
+	auto without_bound_names = [&](tref q)
+		-> std::optional<subtree_map<node, size_t>>
+	{
+		const auto& t = tau::get(q);
+		if (q == r || !(t.is(tau::wff_all) || t.is(tau::wff_ex)))
+			return std::nullopt;
+		std::optional<subtree_map<node, size_t>> inner;
+		for (tref v : tau::get(t.child(0)).select_all(is<node, tau::variable>)) {
+			tref key = canonize<node>(v);
+			if (!types.contains(key)) continue;
+			if (!inner) inner = types;
+			inner->erase(key);
+		}
+		return inner;
+	};
 
 	// Records the retyped leaf @p updated holds as the replacement of @p n,
 	// or the error it holds.
@@ -1365,7 +1406,16 @@ std::variant<tref, inference_error, parse_error> update(
 	};
 
 	// Solution to not printing the entire tau command tree for default typing
-	auto update_type_env = [&type_environment](tref n) {
+	auto update_type_env = [&](tref n) {
+		if (error) return false;
+		if (auto inner = without_bound_names(n); inner) {
+			auto updated = update<node>(resolver, n, to_be_updated,
+				inner.value(), options);
+			if (take_error(error, updated)) return false;
+			if (tref u = std::get<tref>(updated); u != n)
+				changes.insert_or_assign(n, u);
+			return false;
+		}
 		const tau& n_t = tau::get(n);
 		if (is_atomic_fm<node>(n)) type_environment.push_back(n);
 		else if (n_t.is(tau::rec_relation)) type_environment.push_back(n);
@@ -1384,6 +1434,17 @@ std::variant<tref, inference_error, parse_error> update(
 	}
 	bool root_changed = changes.find(r) != changes.end();
 	return root_changed ? changes[r] : r;
+}
+
+// update() against the snapshot of @p resolver's current scope.
+template<NodeType node>
+std::variant<tref, inference_error, parse_error> update(
+		type_scoped_resolver<node>& resolver, tref r,
+		std::initializer_list<size_t> types_to_update,
+		const type_inference_options& options) {
+	return update<node>(resolver, r,
+		std::set<size_t>(types_to_update.begin(), types_to_update.end()),
+		resolver.current_types(), options);
 }
 
 // Reconciles a scope's merged type with previously recorded function
@@ -3258,6 +3319,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
+	new_n = constants_as_symbols<node>(new_n);
 
 	auto n_global_scope = resolver.current_types();
 	// the renamed variables are bound: none belongs to the global scope

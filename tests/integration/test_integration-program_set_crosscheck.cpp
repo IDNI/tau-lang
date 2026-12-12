@@ -845,13 +845,20 @@ TEST_SUITE("program_set complete-type cross-check") {
 	// and each literal keeps its own warm-up; the compiler merges the two
 	// always clauses and starts both at step 1, where the demand on the
 	// first input is gone. One body with both conjuncts starts at step 1
-	// by the rule and is nonempty.
+	// by the rule, and the compiler answers T. The program of that T, as
+	// `run` makes it, starts each part of the clause with its always part,
+	// at step 1, so the self-check keeps the T. The start-at-zero cutover
+	// asks both statements at step 0 and rewrites the case.
 	PS_CASE("a step-0 demand beside a lagged literal") {
 		tally tl;
 		cross_check("{ always o1[t]:sbf = o1[t-1]:sbf }:tau"
 			" & { always (i1[t]:sbf = 1 || [t > 0]) }:tau", tl, F);
-		cross_check("{ always (o1[t]:sbf = o1[t-1]:sbf"
-			" && (i1[t]:sbf = 1 || [t > 0])) }:tau", tl, T);
 		report_tally("step-0 demands", tl);
+		tref t = parse_term("{ always (o1[t]:sbf = o1[t-1]:sbf"
+			" && (i1[t]:sbf = 1 || [t > 0])) }:tau");
+		REQUIRE( t );
+		auto r = api<node_t>::program_set_realizable(t);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
 	}
 }

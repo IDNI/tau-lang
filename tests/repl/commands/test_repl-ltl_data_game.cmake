@@ -242,21 +242,22 @@ if(NOT WIN32)
 			FAIL_REGEX "REALIZABLE \\(data game\\)|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	endforeach()
 	# A construction that gives no game leaves the data game to the next
-	# one, and its error stays as a warning: acd fails here, and the game
-	# of sd decides. In the second case sd names the parity condition of
-	# G F p0 Streett 1.
+	# one, and its error stays as a warning: the stub's acd gives up as a
+	# construction that needs too many acceptance sets does, ltlsynt is
+	# asked the game of ps instead (synthesize_game), and the warning names
+	# both.
 	add_raw_repl_test(ltl_data_game-failed_construction_asks_the_next
 		"TAU_STUB_LTLSYNT=acd_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
-		"REALIZABLE \\(data game\\)\n.*produced no game.*: T"
+		"REALIZABLE \\(data game\\)\n.*gave up on this formula with the construction --algo=acd [^\n]*so the game is that of --algo=ps.*: T"
 		FAIL_REGEX "UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	add_raw_repl_test(ltl_data_game-failed_construction_streett_game_decides
 		"TAU_STUB_LTLSYNT=acd_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable G(F(o1[t]:bv[2] > i1[t]:bv[2]))\""
-		"UNREALIZABLE \\(data game\\)\n.*produced no game.*: F"
+		"UNREALIZABLE \\(data game\\)\n.*gave up on this formula with the construction --algo=acd [^\n]*so the game is that of --algo=ps.*: F"
 		FAIL_REGEX "UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
 	# When no construction gives a game, the error of each is told.
 	add_raw_repl_test(ltl_data_game-every_failed_construction_is_told
 		"TAU_STUB_LTLSYNT=game_fails TAU_SPOT_BIN=${CMAKE_CURRENT_SOURCE_DIR}/../stubs/odd_ltlsynt PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} -e \"realizable (G(i1[t]:bv[1] = 1 -> o1[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)\""
-		"\\[ltl_aba\\] REALIZABLE\n.*produced no game.*produced no game.*: T"
+		"\\[ltl_aba\\] REALIZABLE\n.*gave no game with this construction[^\n]*--algo=acd.*gave up on the game of this formula.*gave no game with this construction[^\n]*--algo=ps.*gave no game with this construction[^\n]*--algo=ds.*: T"
 		FAIL_REGEX "REALIZABLE \\(data game\\)|UNKNOWN|Error|Aborted|core dumped" REQUIRES ltlsynt)
 endif()
 

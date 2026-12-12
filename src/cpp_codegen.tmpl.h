@@ -788,16 +788,20 @@ result<ltl_aba_solution<node>> playable_table_solution(
 		reason = "the solution carries no game skeleton to refine it by";
 	else {
 		std::shared_ptr<data_game_strategy<node>> strategy;
+		std::string unbuilt;
 		// a program plays codes only: no formula regions follow
 		TAU_TRY(auto verdict, solve_data_game<node>(sol.game_skeleton,
 			sol.atoms, sol.input_props, sol.output_props, false,
-			&strategy, true));
+			&strategy, &unbuilt, true));
 		if (strategy && strategy->view)
 			return r.with_value(*strategy->view);
 		reason = verdict == data_game_verdict::undecided
 			? "the data game does not decide the skeleton"
 			: verdict == data_game_verdict::unrealizable
 			? "the data game finds the skeleton unrealizable"
+			: !strategy && !unbuilt.empty()
+			? "the data game's strategy could not be built (" + unbuilt
+				+ ")"
 			: "the data game's strategy has no Mealy view within its "
 				"bounds";
 	}
@@ -936,6 +940,7 @@ result<program_desc> build_program_desc(
 
 	program_desc d;
 	d.class_name = class_name;
+	d.bool_carrier = get_ba_type_id<node>(bool_carrier_type<node>());
 	d.num_states = sol.aut.num_states;
 	d.initial_state = sol.aut.initial_state;
 	d.revisable = revisable;
@@ -944,6 +949,10 @@ result<program_desc> build_program_desc(
 	d.needs_tau_link = !witness_vars.empty() || !d.atoms.empty();
 	std::tie(d.lookback, d.highest_initial_pos) =
 		compute_auto_continue_bounds<node>(sol.atoms);
+	// The Mealy view's atoms all read the step played; the steps before 0
+	// its strategy reads are the view's own lookback, as in
+	// make_table_provider.
+	if (sol.data_game) d.lookback = std::max(d.lookback, (int)sol.lookback);
 	// Atoms carrying a positional step were rewritten to current-time
 	// equivalents by apply_step_counter_encoding, so the scan above finds
 	// none -- highest_initial_pos comes from the pre-desugared step it
@@ -1037,6 +1046,27 @@ result<program_desc> build_program_desc(
 				}
 				list.push_back(std::move(sd));
 			}
+		// Before the registry snapshot below: the type of a member no atom
+		// reads gets its id here.
+		if (stream_ctx) for (const auto& [root_sid, layout]
+			: stream_ctx->adt_streams)
+		{
+			adt_stream_desc ad;
+			ad.root = dict(root_sid);
+			ad.type = dict(layout.type_sid);
+			ad.is_input = layout.is_input;
+			if (layout.stream_id != 0) ad.filename = dict(layout.stream_id);
+			bool read = false;
+			for (const auto& c : layout.components) {
+				adt_stream_desc::member m;
+				for (size_t sid : c.path) m.path.push_back(dict(sid));
+				m.name = get_var_name<node>(c.io_var->get());
+				m.ba_type = get_ba_type_id<node>(c.base_type);
+				read = read || seen_streams.contains(m.name);
+				ad.members.push_back(std::move(m));
+			}
+			if (read) d.adt_streams.push_back(std::move(ad));
+		}
 	}
 	TAU_TRY(d.ba_type_table, snapshot_ba_type_registry<node>());
 	d.step_guard_ks = sol.step_guard_ks;

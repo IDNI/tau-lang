@@ -303,6 +303,17 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
 		if (auto h = history_retrieve(tt(arg), true); h
 			&& !history_usable(h.value().first->get(),
 				tau::get(arg).to_str())) return nullptr;
+	// The command's input in full, as written: a stream named with a
+	// prefix Tau keeps for its own streams is refused, as `run` refuses it
+	// in a spec file, in the main formula and in a definition given with
+	// it, called or not, before simplification could fold it away. What
+	// is returned is the main formula alone, the definitions applied.
+	if (auto named = reserved_stream_refusal<node>(arg);
+		!named.has_value())
+	{
+		fail(named);
+		return nullptr;
+	}
 	// Definitions are matched on the folded specification: one whose
 	// calls stay unapplied as written is read folded instead.
 	if (auto check = get_type_and_arg(arg, true); check
@@ -996,6 +1007,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 		if (reject_free_variables(fc | tt::ref)) return;
 		value = get_spec_as_written(fc | tt::ref);
 		by_reference = tau::get(fc | tt::ref).is(tau::history);
+		// a specification given and refused: no run to continue
+		if (!value) return;
 	}
 
 	// A formula that does not build has its report printed: the stored
@@ -1099,6 +1112,16 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 	if (!value) return;
 	// IN-N5: `ltl` is fragment-gated like the other formula commands.
 	if (reject_unsupported_spec(value)) return;
+	// `ltl` explains the formula realizable decides and gives its verdict,
+	// so it refuses what realizable refuses, as `run` refuses it, before
+	// it explains anything: otherwise its trace ended in the refusal and
+	// an UNKNOWN.
+	if (auto accepted = tau_api::run_accepts(value, true);
+		!accepted.has_value())
+	{
+		fail(accepted);
+		return;
+	}
 
 	TAU_LOG_DEBUG << "Spec to decide by LTL synthesis: " << TAU_LOG_FM(value);
 
@@ -1179,9 +1202,10 @@ void repl_evaluator<BAs...>::ltl_cmd(const tt& n) {
 			result<bool> r;
 			TAU_TRY(tref target,
 				tau_api::realizability_target(value));
+			// value was checked above
 			auto e = r.merge_take(ltl_explain<node>(target,
 				explained, [&] {
-					return tau_api::realizable(value); }));
+					return tau_api::decide_realizable(value); }));
 			table_filled = bdd_node_table_exhausted;
 			if (e) r = *e;
 			return r;
@@ -1551,10 +1575,9 @@ void repl_evaluator<BAs...>::print_solver_result(
 {
 	print_benchmarks(res);
 	if (!res.has_value()) {
-		// a part the solver could not decide is no proof of unsat
-		if (report_has_code(res.report(), code::unsat)
-			&& !report_has_code(res.report(),
-				code::unsupported_operation))
+		// a part the solver could not decide (code::unsupported_operation)
+		// is no proof of unsat
+		if (report_fails_only_with(res.report(), code::unsat))
 			out << "no solution\n";
 		else fail(res);
 		return;
@@ -1783,10 +1806,12 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 		~capture() { ltl_witness_into_report = false; }
 	} restore;
 	ltl_witness_into_report = true;
-	// the specification gave its warnings when its core was found
+	// The core is Tau's, of an input unsat_core checked: a program set's
+	// conjuncts read its hidden streams, which `run` refuses from the user.
+	// The specification gave its warnings when its core was found.
 	auto verdict = [&] {
 		quiet_implicit_always quiet;
-		return tau_api::realizable(tau::build_wff_and(*core));
+		return tau_api::decide_realizable(tau::build_wff_and(*core));
 	}();
 	print_benchmarks(verdict);
 	const auto& rep = verdict.report();
@@ -1827,6 +1852,16 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 			"as in f[n](x), or use a fixed offset",
 			{{label::value, truncate_for_message(tau::get(def).to_str())},
 			 {label::name, truncate_for_message(tau::get(ref).to_str())}});
+		return;
+	}
+	// A stream named with a prefix Tau keeps for its own streams is
+	// refused here, as a stream definition refuses it and as `run` refuses
+	// it in a spec file: every later specification of the session is
+	// assembled with this definition.
+	if (auto named = reserved_stream_refusal<node>(def);
+		!named.has_value())
+	{
+		fail(named);
 		return;
 	}
 	// Checked against the registered definitions before it is stored,
@@ -1918,6 +1953,20 @@ void repl_evaluator<BAs...>::def_stream_cmd(const tt& n) {
 			return;
 		}
 	}
+	// A redeclaration replaces the earlier definition of the stream, as
+	// def_type_cmd() does for a type: the last definition wins (README,
+	// "Errors and re-declaration"). Without this, `defs` listed both and
+	// add_session_defs() added both to the spec. A redeclaration the type
+	// check refuses (another type for the name) never gets here. A stream
+	// is named by the string id of its head, as in is_adt_io_def().
+	auto stream_sid = [](tref d) {
+		tref head = tt(d) | tt::first | tt::ref;
+		return head ? tau::get(head).get_string_id() : size_t{0};
+	};
+	if (size_t sid = stream_sid(def); sid)
+		std::erase_if(io_defs, [&](const htref& hd) {
+			return stream_sid(hd->get()) == sid;
+		});
 	io_defs.push_back(tau::geth(def));
 	size_t idx = io_defs.size() - 1;
 	out << "[" << idx + 1 << "] " << tau::get(io_defs[idx]->get()).to_str() << "\n";
@@ -1977,35 +2026,6 @@ inline void collect_cli_command_spans(tref n,
 		return;
 	}
 	for (tref c : t.get_children()) collect_cli_command_spans(c, out);
-}
-
-/// Whether a command of the parse tree @p n changes how the commands after
-/// it are typed: `overflow on|off` or `reset` (which also drops the
-/// declared streams and definitions).
-inline bool cli_has_mode_command(tref n) {
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return false;
-	if (t.get_nt() == tau_parser::cli_command) {
-		for (tref c : t.get_children()) {
-			const auto& ct = tau_parser::tree::get(c);
-			if (ct.is_nt() && (ct.get_nt() == tau_parser::overflow_cmd
-				|| ct.get_nt() == tau_parser::reset_cmd)) return true;
-		}
-		return false;
-	}
-	for (tref c : t.get_children())
-		if (cli_has_mode_command(c)) return true;
-	return false;
-}
-
-/// Whether a command of the parse tree @p n is the directive `overflow off`.
-inline bool cli_has_overflow_off(tref n) {
-	const auto& t = tau_parser::tree::get(n);
-	if (!t.is_nt()) return false;
-	if (t.get_nt() == tau_parser::overflow_off) return true;
-	for (tref c : t.get_children())
-		if (cli_has_overflow_off(c)) return true;
-	return false;
 }
 
 /// The parse-tree nodes of the commands of @p n, in order.
@@ -2988,11 +3008,9 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 	const std::string filt = filter_cli_source(src);
 	std::optional<limited_reading> filt_text;
 	std::vector<std::array<size_t, 2>> refs, commands;
-	// A line that holds `overflow off`, or a directive or a `reset` in an
-	// `off` session, stops at a command that does not parse or type
-	// (844454914); on any other line a refused command does not stop the
-	// commands after it (review c16-04).
-	bool stops_at_refusal = false;
+	// A command that is refused, when it is read, typed or run, or that
+	// names a history entry that does not exist, does not stop the
+	// commands after it, unless --error-quits is set.
 	if (filt.find('%') != std::string::npos
 		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
 	{
@@ -3005,8 +3023,6 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			tref t = parsed.get_shaped_tree2();
 			collect_formula_history_refs(t, false, refs);
 			collect_cli_command_spans(t, commands);
-			stops_at_refusal = cli_has_overflow_off(t)
-				|| (opt.overflow_off && cli_has_mode_command(t));
 		}
 	}
 	auto expanding = clock::now();
@@ -3034,12 +3050,12 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			auto one = cmd.find('%') == std::string::npos
 				? std::optional<std::string>(cmd)
 				: expand_formula_history_refs(cmd);
-			// Two stops stay for review c16-04 (David's) to settle: a
-			// missing history reference stops the line, and so does a
-			// command that does not parse or type on a line that stops at
-			// a refusal. Any other refused command does not stop the
-			// commands after it, unless --error-quits is set.
-			if (!one) { error = true; break; }
+			if (!one) {
+				error = true;
+				if (opt.error_quits) break;
+				expanding = clock::now();
+				continue;
+			}
 			// the command counts its share of the reading of the line
 			// (reading_share) and what expanding its references took
 			read_before_ = reading_share(read, lengths, i, commands.size())
@@ -3057,8 +3073,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 				: std::nullopt;
 			quit = run_commands(*one);
 			expanding = clock::now();
-			if (quit == 1 || (error && opt.error_quits)
-				|| (stops_at_refusal && cli_failed_)) break;
+			if (quit == 1 || (error && opt.error_quits)) break;
 		}
 		expanded_history_refs_.clear();
 		whole_input_ = whole;
@@ -3084,7 +3099,6 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
 	tref cli = make_cli(src, &lengths).value_or(nullptr);
-	cli_failed_ = !cli && error;
 	const auto read = std::exchange(read_before_, clock::duration{})
 		+ (clock::now() - reading);
 	// parsing builds the bdds of sbf constants: a line whose constants did

@@ -45,6 +45,21 @@ add_repl_test(ltl_compositional-whole_first_below_8_positions
 	"realizable ${_flip1} && ${_flip2}"
 	"%1: T[\r\n]" FAIL_REGEX "ltl_compositional_parts" "%1: F" "UNKNOWN"
 	"Error" REQUIRES ltlsynt bv TIMEOUT 120)
+# Under these caps the data game decides each part but not the whole
+# formula. Below 8 positions the whole goes first and is undecided, and the
+# parts, tried second, decide the conjunction. `run` takes the same route:
+# the whole gives it no strategy, so it plays the parts, and the self-check
+# of the T runs that program. Before, `run` played only the whole, and the
+# check, which could not build it ("no strategy was synthesised"), made the
+# T an internal error.
+# The node table of the codes takes 48 nodes (TAU_TEST_DATA_GAME_MAX_NODES,
+# a hook of the tests).
+add_repl_test(ltl_compositional-undecided_whole_runs_by_parts
+	"set ltl-data-fixpoint-rounds 1. realizable ${_flip1} && ${_flip2}"
+	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: T"
+	FAIL_REGEX "%[0-9]+: F|contradicts itself|Error"
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=48
+	REQUIRES ltlsynt bv TIMEOUT 120)
 
 # parts that share a constant are decided together
 add_repl_test(ltl_compositional-shared_constant_keeps_parts_together

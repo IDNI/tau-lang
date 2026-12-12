@@ -428,6 +428,10 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 		f << " (expected id " << e.id << ")\\n\");\n"
 		     "\t\t\treturn 2;\n\t\t}\n\t}\n";
 	}
+	f << "\t// the carrier the strategy was read with, for the provider and\n"
+	     "\t// the interpreter built below\n"
+	     "\tbool_carrier_scope<node_t> carrier((size_t)" << d.bool_carrier
+	  << ");\n";
 	f << "\n\tmap<string, tref> atoms;\n";
 	for (auto& a : d.atoms)
 		f << "\tatoms[\"" << a.prop << "\"] = " << a.ground_expr << ";\n";
@@ -519,6 +523,32 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 		else
 			f << "\tctx.add_output_console(\"" << s.name << "\", "
 			  << s.ba_type << ");\n";
+	}
+	// A tuple-typed stream is one stream of tuples, as in `run`: the layout
+	// names every member and groups the members registered above. A member
+	// no atom reads and `run` writes no stream for stays unregistered, so its
+	// tuple is not written either, as in `run`.
+	auto quoted = [](const std::string& s) {
+		return "\"" + idni::escapes::encode(s, idni::escapes::c_like) + "\"";
+	};
+	for (const auto& a : d.adt_streams) {
+		f << "\t{\n\t\tadt_stream_layout<node_t> l;\n"
+		  << "\t\tl.root_name_sid = dict(" << quoted(a.root) << ");\n"
+		  << "\t\tl.type_sid = dict(" << quoted(a.type) << ");\n"
+		  << "\t\tl.is_input = " << (a.is_input ? "true" : "false") << ";\n"
+		  << "\t\tl.stream_id = "
+		  << (a.filename.empty() ? "0" : "dict(" + quoted(a.filename) + ")")
+		  << ";\n";
+		for (const auto& m : a.members) {
+			f << "\t\tl.components.push_back({ {";
+			for (size_t k = 0; k < m.path.size(); ++k)
+				f << (k ? ", " : " ") << "dict(" << quoted(m.path[k]) << ")";
+			f << " }, tree<node_t>::geth(build_canonized_io_var<node_t>("
+			  << quoted(m.name) << ")), get_ba_type_tree<node_t>("
+			  << m.ba_type << ") });\n";
+		}
+		f << "\t\tauto& slot = ctx.adt_streams[l.root_name_sid];\n"
+		     "\t\tslot = std::move(l);\n\t}\n";
 	}
 	f <<
 		"\n\tauto provider = make_shared<table_step_provider<node_t>>(\n"
@@ -935,9 +965,9 @@ result<codegen_result> gen_spec(
 			auto real = is_ctl_star_realizable<Node>(fm, 0, false);
 			if (!real.has_value()) {
 				r.merge(std::move(real));
-				return r.with_error(code::solver_error,
+				return close_without_verdict(r,
 					verb + ": the realizability of the spec is "
-					"UNKNOWN, so no program was built");
+					"UNKNOWN, so no program was built", verb + ": ");
 			}
 			if (!real.value()) return r.with_error(code::unsat,
 				verb + ": spec is UNREALIZABLE");

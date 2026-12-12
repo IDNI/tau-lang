@@ -107,7 +107,10 @@ foreach(_o IN LISTS _outputs)
 endforeach()
 string(REGEX REPLACE "(^|[^A-Za-z0-9_])i([0-9]+\\[)" "\\1oi\\2" _renamed
 	"${SPEC}")
+# The question is whether the trace satisfies the spec; the self-check of a
+# T would make and run a program of that formula, which is no part of it.
 execute_process(COMMAND "${TAU}" --color=false -S error
+		--ltl-self-check-steps 0
 		-e "sat (${_renamed})${_trace}"
 	RESULT_VARIABLE _src OUTPUT_VARIABLE _sout ERROR_VARIABLE _serr
 	TIMEOUT 600)

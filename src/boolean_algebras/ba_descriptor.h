@@ -177,6 +177,19 @@ concept ba_has_widening_state = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::widening_state() }
 			-> std::convertible_to<bool>; };
 
+/// @brief @p BA holds the construction-time folds its widening pass would
+/// read differently until that pass runs: `widening_holds_folds()` for the
+/// folds whose value depends on the width (a complement, the top element),
+/// and `widening_exceeds_type(t)` for those exact only when the term `t`
+/// fits its type.
+template <typename Node, typename BA>
+concept ba_has_widening_fold_gate = ba_has_descriptor_v<Node, BA>
+	&& requires(tref t) {
+		{ ba_descriptor<BA, Node>::widening_holds_folds() }
+			-> std::convertible_to<bool>;
+		{ ba_descriptor<BA, Node>::widening_exceeds_type(t) }
+			-> std::convertible_to<bool>; };
+
 /// @brief @p BA has a switch for its preprocessing pass: `set_preprocessing(b)`.
 template <typename Node, typename BA>
 concept ba_has_set_preprocessing = ba_has_descriptor_v<Node, BA>
@@ -319,6 +332,16 @@ concept ba_has_constant_names = ba_has_descriptor_v<Node, BA>
 	&& requires(tref c) {
 		{ ba_descriptor<BA, Node>::constant_names(c) }
 			-> std::convertible_to<std::optional<std::vector<std::string>>>; };
+
+/// A constant of the type can be a constant symbol rather than a value, as
+/// a qlt named point `{c}`: constant_symbol gives the name of the
+/// uninterpreted constant it is (`<:c>` of the type), nullopt for a value or
+/// a node that is no constant of the type.
+template <typename Node, typename BA>
+concept ba_has_constant_symbol = ba_has_descriptor_v<Node, BA>
+	&& requires(tref c) {
+		{ ba_descriptor<BA, Node>::constant_symbol(c) }
+			-> std::convertible_to<std::optional<std::string>>; };
 
 /// @brief @p BA names which of its types carries a plain 0/1 when that is
 /// not its `type_tree()`: `bool_carrier_type()`.

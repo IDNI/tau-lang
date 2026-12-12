@@ -91,6 +91,18 @@ add_repl_test(adt-solve
 	"type Point = {a: sbf, b: sbf}. solve x:Point = x && x.a = 1 && x.b = 0"
 	"x\\.a := \\{ 1 \\}:sbf")
 
+# The annotation of a free variable types it in the global scope, wherever
+# it is written: inside a quantifier that does not bind it, it still types
+# the occurrences outside.
+add_repl_test(adt-free_variable_annotated_inside_a_quantifier
+	"type Point = {a: sbf, b: sbf}. sat (x != 0) && (ex y (x:Point = 0))" ": F")
+add_repl_test(adt-free_variable_annotated_outside_a_quantifier
+	"type Point = {a: sbf, b: sbf}. sat (x:Point != 0) && (ex y (x = 0))" ": F")
+# One free variable, two tuple types in two quantifiers: a conflict.
+add_repl_test(adt-free_variable_annotated_twice_in_two_quantifiers
+	"type Point = {a: sbf, b: sbf}. type Pair = {c: sbf, d: sbf}. sat (ex y (x:Point = 0)) && (ex z (x:Pair = 0))"
+	"conflicting type annotations for a variable" NO_FAIL_REGEX)
+
 # unknown member access on a registered ADT type is rejected.
 add_repl_test(adt-unknown_member
 	"type Point = {a: sbf, b: sbf}. n ex x:Point (x.c = 0)"
@@ -349,3 +361,10 @@ foreach(v x z)
 		"%1: T[\r\n]"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
 endforeach()
+
+# A tuple-typed stream declared as an input and then as an output is an
+# output: the redeclaration takes its members out of the inputs.
+add_repl_test(adt-stream_redeclaration-input_to_output-run
+	"type Point = {a: sbf, b: sbf}. p3:Point := in console. p3:Point := out console. run 1 step always p3[t] = 0"
+	"p3\\[0\\] := \\{ a: \"0\", b: \"0\" \\}"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unsat")

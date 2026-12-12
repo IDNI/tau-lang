@@ -62,20 +62,20 @@ endfunction()
 
 add_codegen_cli_test(test_codegen_cli-always_one_emits "always o1[t] = 1"
 	"test_codegen_cli-always_one.scratch"
-	"compiled:(.*\n)*.*EXIT=0" FAIL_REGEX "EXIT=1"
+	"compiled:.*EXIT=0" FAIL_REGEX "EXIT=1"
 	TIMEOUT 900 COMPILES)
 
 add_codegen_cli_test(test_codegen_cli-unrealizable_exits_1
 	"always (o1[t] = 1 && o1[t] = 0)"
 	"test_codegen_cli-unrealizable.scratch"
-	"compile: spec is UNREALIZABLE(.*\n)*.*EXIT=1" NO_FAIL_REGEX)
+	"compile: spec is UNREALIZABLE.*EXIT=1" NO_FAIL_REGEX)
 
 # The message follows the three-valued verdict. A spec with no strategy that
 # `realizable` decides F keeps UNREALIZABLE...
 add_codegen_cli_test(test_codegen_cli-unrealizable_full_ltl
 	"G (o1[t] = 0) && F (o1[t] = 1)"
 	"test_codegen_cli-unrealizable_full_ltl.scratch"
-	"compile: spec is UNREALIZABLE(.*\n)*.*EXIT=1" FAIL_REGEX "UNKNOWN")
+	"compile: spec is UNREALIZABLE.*EXIT=1" FAIL_REGEX "UNKNOWN")
 
 # ...and one the time limit stops answers that limit, never UNREALIZABLE.
 # The stub answers UNREALIZABLE for the abstraction and outlasts the 1 s
@@ -118,7 +118,8 @@ add_codegen_cli_test(test_codegen_cli-compile_reads_the_time_limit_option
 # PATH and TAU_SPOT_BIN hide ltlsynt on POSIX and on Windows without a stub.
 add_codegen_cli_test(test_codegen_cli-backend_failure_exits_1 "F (o1[t] = 1)"
 	"test_codegen_cli-backend_failure.scratch"
-	"ltlsynt not found(.*\n)*.*EXIT=1" FAIL_REGEX "UNREALIZABLE|terminate called"
+	"configuration error: ltlsynt is neither in spot-bin.*EXIT=1"
+	FAIL_REGEX "UNREALIZABLE|UNKNOWN|terminate called"
 	NO_LTLSYNT "${CMAKE_BINARY_DIR}/test_codegen_cli-backend_failure.no-ltlsynt")
 
 # only the data game decides this spec: the program plays the Mealy view of
@@ -142,13 +143,14 @@ add_codegen_cli_test(test_codegen_cli-positional_atom_latched
 	REQUIRES ltlsynt TIMEOUT 900 COMPILES)
 
 # a comparison of a fixed step with step t reads a hidden held copy: the
-# program repeats i1[1] and keeps the copy to itself
+# program repeats i1[1] and keeps the copy to itself. The copy is read a
+# step back, so the program asks for i1[1] right after step 0, as `run` does.
 add_codegen_cli_test(test_codegen_cli-fixed_and_relative_comparison_held
 	"G(F(o3[t]:bv[2] = i1[1]:bv[2])) && G(o2[t]:bv[2] = o3[t]:bv[2])"
 	"test_codegen_cli-fixed_and_relative_comparison_held.scratch"
 	"EXIT=0.*o3\\[3\\] := 3"
 	FAIL_REGEX "o__ltl|UNKNOWN|UNREALIZABLE|EXIT=1"
-	PROGRAM_STDIN "\\n3\\n\\n\\n\\n"
+	PROGRAM_STDIN "3\\n\\n\\n\\n"
 	REQUIRES ltlsynt TIMEOUT 900 COMPILES)
 
 # an edge solves a witness atom jointly with the templates of its
@@ -161,3 +163,34 @@ add_codegen_cli_test(test_codegen_cli-template_witness_atom_emitted
 	FAIL_REGEX "map::at|terminate called|EXIT=1"
 	PROGRAM_STDIN "\\n\\n\\n"
 	TIMEOUT 900 COMPILES)
+
+# How an ltlsynt fails, with the compiled stub of the cases above
+# (tests/repl/stubs/slow_game/ltlsynt.cpp, TAU_TEST_SPOT_OUTCOME), so the
+# cases run on every host, Windows included, where the shell stubs of the
+# unit tests do not: an untrusted ltlsynt is a configuration error, one that
+# answers nothing tau reads an internal error, and none gives a verdict. A
+# tau.exe under wine starts no stub (subprocess).
+if(TARGET tau_stub_slow_game_ltlsynt)
+	set(_spot_outcome_cmd "realizable G (i1[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1))")
+	set(_spot_outcome_fail "UNKNOWN|%[0-9]+: [TF]")
+	add_repl_test(spot_outcome-wrong_probe "${_spot_outcome_cmd}"
+		"configuration error: tau does not run the ltlsynt at .*answers UNREALIZABLE for .*patch 0001"
+		FAIL_REGEX "${_spot_outcome_fail}"
+		ENV "TAU_TEST_SPOT_OUTCOME=wrong_probe" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		REQUIRES subprocess bv)
+	add_repl_test(spot_outcome-quiet_exit "${_spot_outcome_cmd}"
+		"internal error: ltlsynt exited without a verdict"
+		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
+		ENV "TAU_TEST_SPOT_OUTCOME=quiet_exit" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		REQUIRES subprocess bv)
+	add_repl_test(spot_outcome-garbled "${_spot_outcome_cmd}"
+		"internal error: the strategy ltlsynt printed is not one tau reads"
+		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
+		ENV "TAU_TEST_SPOT_OUTCOME=garbled" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		REQUIRES subprocess bv)
+	add_repl_test(spot_outcome-all_give_up "${_spot_outcome_cmd}"
+		"internal error: ltlsynt gave up on this formula with every construction asked \\(lar, its default, --algo=acd, --algo=ps, --algo=ds\\)"
+		FAIL_REGEX "${_spot_outcome_fail}|configuration error"
+		ENV "TAU_TEST_SPOT_OUTCOME=all_give_up" "TAU_SPOT_BIN=${TAU_SLOW_GAME_STUB_DIR}"
+		REQUIRES subprocess bv)
+endif()

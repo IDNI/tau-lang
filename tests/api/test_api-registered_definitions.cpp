@@ -1,0 +1,446 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+#include "test_init.h"
+#include "test_tau_helpers.h"
+
+using tau_api = api<node_t>;
+
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "testing"
+
+namespace {
+
+// Whether a node added to a copy of @p rep lands at the top level: no scope
+// of @p rep is left open. A release build prints such a report too, with
+// every later node nested under the scope.
+bool no_open_scope(const report& rep) {
+	report probe = rep;
+	probe.info("probe");
+	return probe.nodes().back().parent < 0;
+}
+
+// @p rep printed whole. A DBG build asserts on a report with an open scope,
+// and an abort inside doctest's report of a failed check hangs the process,
+// so such a report is named, not printed.
+std::string printed(const report& rep) {
+	if (!no_open_scope(rep)) return "(a report with an open scope)";
+	std::ostringstream os;
+	rep.print(os);
+	return os.str();
+}
+
+// Registers the definitions the cases call, and nothing else.
+void register_definitions() {
+	tau_api::reset_definitions();
+	REQUIRE( tau_api::get_definition("rd_t(x) := T").has_value() );
+	REQUIRE( tau_api::get_definition("rd_z(x) := x = 0").has_value() );
+	REQUIRE( tau_api::get_definition("rd_f(x) := x'").has_value() );
+	REQUIRE( tau_api::get_definition("rd_c(x) := rd_z(x)").has_value() );
+	REQUIRE( tau_api::get_definition("rd_eq(x, y) := x = y").has_value() );
+}
+
+// The values the next step of @p i writes, by stream name, every input of
+// the step given @p input.
+std::map<std::string, std::string> step_with(interpreter<node_t>& i,
+	const std::string& input = "")
+{
+	std::map<stream_at, std::string> assigned;
+	auto inputs = tau_api::get_inputs_for_step(i);
+	REQUIRE( inputs.has_value() );
+	for (const auto& at : inputs.value()) assigned[at] = input;
+	auto outputs = tau_api::step(i, assigned, false);
+	INFO( printed(outputs.report()) );
+	REQUIRE( outputs.has_value() );
+	std::map<std::string, std::string> written;
+	for (const auto& [at, value] : outputs.value()) written[at.name] = value;
+	return written;
+}
+
+} // namespace
+
+// get_definition registers a definition, and the decision procedures apply
+// it to a formula that calls it, as the REPL does after `rd_t(x) := T.`:
+// `sat rd_t(0)` is T there.
+TEST_SUITE("Tau API - registered definitions") {
+
+	TEST_CASE("sat unsat and valid apply a registered definition") {
+		register_definitions();
+		auto t = tau_api::sat("rd_t(0)");
+		INFO( printed(t.report()) );
+		REQUIRE( t.has_value() );
+		CHECK( t.value() );
+		auto f = tau_api::sat("rd_z(1)");
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		CHECK( !f.value() );
+		auto u = tau_api::unsat("rd_z(1)");
+		REQUIRE( u.has_value() );
+		CHECK( u.value() );
+		auto v = tau_api::valid("rd_z(0)");
+		REQUIRE( v.has_value() );
+		CHECK( v.value() );
+		auto nv = tau_api::valid("rd_z(1)");
+		REQUIRE( nv.has_value() );
+		CHECK( !nv.value() );
+		auto vs = tau_api::valid_spec("rd_z(0)");
+		REQUIRE( vs.has_value() );
+		CHECK( vs.value() );
+		tau_api::reset_definitions();
+	}
+
+	TEST_CASE("a registered function and a definition that calls another") {
+		register_definitions();
+		auto one = tau_api::sat("rd_f(0) = 1");
+		INFO( printed(one.report()) );
+		REQUIRE( one.has_value() );
+		CHECK( one.value() );
+		auto zero = tau_api::sat("rd_f(1) = 1");
+		REQUIRE( zero.has_value() );
+		CHECK( !zero.value() );
+		auto c = tau_api::sat("rd_c(1)");
+		INFO( printed(c.report()) );
+		REQUIRE( c.has_value() );
+		CHECK( !c.value() );
+		auto c0 = tau_api::valid("rd_c(0)");
+		REQUIRE( c0.has_value() );
+		CHECK( c0.value() );
+		tau_api::reset_definitions();
+	}
+
+	TEST_CASE("realizable and unrealizable apply a registered definition") {
+		register_definitions();
+		auto r = tau_api::realizable("rd_t(0)");
+		INFO( printed(r.report()) );
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		auto u = tau_api::unrealizable("rd_z(1)");
+		REQUIRE( u.has_value() );
+		CHECK( u.value() );
+		auto copy = tau_api::realizable("always rd_eq(o1[t], i1[t])");
+		INFO( printed(copy.report()) );
+		REQUIRE( copy.has_value() );
+		CHECK( copy.value() );
+		auto pinned = tau_api::realizable(
+			"always rd_eq(o1[t], i1[t]) && always o1[t] = 0");
+		INFO( printed(pinned.report()) );
+		REQUIRE( pinned.has_value() );
+		CHECK( !pinned.value() );
+		tau_api::reset_definitions();
+	}
+
+	TEST_CASE("the tref and htref overloads apply a registered definition") {
+		register_definitions();
+		auto fm = tau_api::get_formula("rd_z(1)");
+		REQUIRE( fm.has_value() );
+		auto s = tau_api::sat(fm.value());
+		INFO( printed(s.report()) );
+		REQUIRE( s.has_value() );
+		CHECK( !s.value() );
+		auto v = tau_api::valid(fm.value());
+		REQUIRE( v.has_value() );
+		CHECK( !v.value() );
+		auto r = tau_api::realizable(fm.value());
+		REQUIRE( r.has_value() );
+		CHECK( !r.value() );
+		auto h = tau_api::geth_formula("rd_t(0)");
+		REQUIRE( h.has_value() );
+		auto hs = tau_api::sat(h.value());
+		REQUIRE( hs.has_value() );
+		CHECK( hs.value() );
+		tau_api::reset_definitions();
+	}
+
+	// A spec's own definition may call a registered one, and is kept over
+	// a registered one of its head.
+	TEST_CASE("a spec calls a registered definition") {
+		register_definitions();
+		auto own = tau_api::sat("rd_o(x) := rd_z(x). rd_o(1).");
+		INFO( printed(own.report()) );
+		REQUIRE( own.has_value() );
+		CHECK( !own.value() );
+		auto kept = tau_api::sat("rd_z(x) := T. rd_z(1).");
+		INFO( printed(kept.report()) );
+		REQUIRE( kept.has_value() );
+		CHECK( kept.value() );
+		auto core = tau_api::unsat_core("rd_z(1).", false);
+		INFO( printed(core.report()) );
+		REQUIRE( core.has_value() );
+		CHECK( core.value().size() == 1 );
+		tau_api::reset_definitions();
+	}
+
+	// A formula with a trailing '.' is read as a spec, and the formula
+	// reading is reported as a rejected candidate under a scope of its own,
+	// closed before the spec is decided.
+	TEST_CASE("a call with a trailing dot is decided and its report prints") {
+		register_definitions();
+		auto s = tau_api::sat("rd_t(0).");
+		CHECK( no_open_scope(s.report()) );
+		INFO( printed(s.report()) );
+		REQUIRE( s.has_value() );
+		CHECK( s.value() );
+		auto f = tau_api::sat("rd_z(1).");
+		CHECK( no_open_scope(f.report()) );
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		CHECK( !f.value() );
+		auto r = tau_api::realizable("rd_z(1).");
+		CHECK( no_open_scope(r.report()) );
+		INFO( printed(r.report()) );
+		REQUIRE( r.has_value() );
+		CHECK( !r.value() );
+		tau_api::reset_definitions();
+	}
+
+	// The REPL gives F for `dnf rd_z(1)`, `cnf`, `nnf` and `mnf` alike,
+	// and x = 0 for each of them on rd_z(x).
+	TEST_CASE("the normal forms apply a registered definition") {
+		register_definitions();
+		using normal_form = result<std::string> (*)(const std::string&);
+		const std::pair<const char*, normal_form> forms[] = {
+			{ "dnf", &tau_api::dnf }, { "cnf", &tau_api::cnf },
+			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf } };
+		for (const auto& [name, form] : forms) {
+			CAPTURE( name );
+			auto f = form("rd_z(1)");
+			INFO( printed(f.report()) );
+			REQUIRE( f.has_value() );
+			CHECK( f.value() == "F" );
+			auto x = form("rd_z(x)");
+			INFO( printed(x.report()) );
+			REQUIRE( x.has_value() );
+			CHECK( x.value() == "x = 0" );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// The REPL has no command of its own for the Boole normal form; its
+	// `normalize rd_z(1)` is F.
+	TEST_CASE("boole_normal_form applies a registered definition") {
+		register_definitions();
+		auto f = tau_api::boole_normal_form("rd_z(1)");
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		CHECK( f.value() == "F" );
+		tau_api::reset_definitions();
+	}
+
+	// As the REPL's `normalize rd_z(1)` and `normalize rd_z(x)`.
+	TEST_CASE("normalize_formula applies a registered definition") {
+		register_definitions();
+		auto f = tau_api::normalize_formula("rd_z(1)");
+		INFO( printed(f.report()) );
+		REQUIRE( f.has_value() );
+		CHECK( f.value() == "F" );
+		auto x = tau_api::normalize_formula("rd_z(x)");
+		INFO( printed(x.report()) );
+		REQUIRE( x.has_value() );
+		CHECK( x.value() == "x = 0" );
+		tau_api::reset_definitions();
+	}
+
+	// The REPL's `solve rd_z(x)` and `lgrs rd_z(x)` give x := { F }:tau,
+	// which the string API renders F.
+	TEST_CASE("solve and lgrs apply a registered definition") {
+		register_definitions();
+		const std::map<std::string, std::string> zero{ { "x", "F" } };
+		auto s = tau_api::solve("rd_z(x)");
+		INFO( printed(s.report()) );
+		REQUIRE( s.has_value() );
+		CHECK( s.value() == zero );
+		auto l = tau_api::lgrs("rd_z(x)");
+		INFO( printed(l.report()) );
+		REQUIRE( l.has_value() );
+		CHECK( l.value() == zero );
+		tau_api::reset_definitions();
+	}
+
+	// Read as a term. After `rd_f(x) := x'.` the REPL gives 1 for
+	// `dnf rd_f(0) | 0` and `normalize rd_f(0)`, and y'z for
+	// `dnf rd_f(y) & z`, and `cnf`, `nnf`, `mnf` and `normalize` alike.
+	TEST_CASE("the term normal forms apply a registered function") {
+		register_definitions();
+		using term_form = result<tref> (*)(tref);
+		const std::pair<const char*, term_form> forms[] = {
+			{ "dnf", &tau_api::dnf }, { "cnf", &tau_api::cnf },
+			{ "nnf", &tau_api::nnf }, { "mnf", &tau_api::mnf },
+			{ "normalize_term", &tau_api::normalize_term } };
+		auto zero = tau_api::get_term("rd_f(0)");
+		REQUIRE( zero.has_value() );
+		auto yz = tau_api::get_term("rd_f(y) & z");
+		REQUIRE( yz.has_value() );
+		for (const auto& [name, form] : forms) {
+			CAPTURE( name );
+			auto one = form(zero.value());
+			INFO( printed(one.report()) );
+			REQUIRE( one.has_value() );
+			CHECK( matches_bf_mod_and_or(one.value(), "1") );
+			auto y = form(yz.value());
+			INFO( printed(y.report()) );
+			REQUIRE( y.has_value() );
+			CHECK( matches_bf_mod_and_or(y.value(), "y'z") );
+		}
+		auto s = tau_api::normalize_term("rd_f(0)");
+		INFO( printed(s.report()) );
+		REQUIRE( s.has_value() );
+		CHECK( s.value() == "1" );
+		tau_api::reset_definitions();
+	}
+
+	// The REPL has no command of its own for the Boole normal form; its
+	// `normalize rd_f(0)` is 1.
+	TEST_CASE("boole_normal_form applies a registered function") {
+		register_definitions();
+		auto zero = tau_api::get_term("rd_f(0)");
+		REQUIRE( zero.has_value() );
+		auto one = tau_api::boole_normal_form(zero.value());
+		INFO( printed(one.report()) );
+		REQUIRE( one.has_value() );
+		CHECK( matches_bf_mod_and_or(one.value(), "1") );
+		tau_api::reset_definitions();
+	}
+
+	// After `rd_z(x) := x = 0.` the REPL's `run always o1[t] = 0 &&
+	// rd_z(0).` writes o1[0] := F. After `rd_eq(x, y) := x = y.` its
+	// `run always rd_eq(o1[t], i1[t]).` writes T, then F, for the inputs T,
+	// then F.
+	TEST_CASE("get_interpreter applies a registered definition") {
+		register_definitions();
+		auto z = tau_api::get_interpreter("always o1[t] = 0 && rd_z(0).");
+		INFO( printed(z.report()) );
+		REQUIRE( z.has_value() );
+		CHECK( step_with(z.value())["o1"] == "F" );
+		auto copy = tau_api::get_interpreter("always rd_eq(o1[t], i1[t]).");
+		INFO( printed(copy.report()) );
+		REQUIRE( copy.has_value() );
+		CHECK( step_with(copy.value(), "T.")["o1"] == "T" );
+		CHECK( step_with(copy.value(), "F.")["o1"] == "F" );
+		tau_api::reset_definitions();
+	}
+
+	// The REPL's run adds its definitions to a tau_spec, with the main
+	// formula, as a tau_spec built with add() here.
+	TEST_CASE("each get_interpreter overload applies a registered definition") {
+		register_definitions();
+		const char* text = "always rd_eq(o1[t], i1[t]).";
+		tau_spec<node_t> parsed;
+		REQUIRE( parsed.parse(text) );
+		auto as_written = tau_api::get_spec_as_written(text);
+		REQUIRE( as_written.has_value() );
+		tau_spec<node_t> added;
+		REQUIRE( added.add(as_written.value()) );
+		auto tree = tau_api::get_spec(text);
+		REQUIRE( tree.has_value() );
+		std::vector<std::pair<const char*, result<interpreter<node_t>>>> built;
+		built.emplace_back("parsed tau_spec", tau_api::get_interpreter(parsed));
+		built.emplace_back("added tau_spec", tau_api::get_interpreter(added));
+		built.emplace_back("tref", tau_api::get_interpreter(tree.value()));
+		for (auto& [name, i] : built) {
+			CAPTURE( name );
+			INFO( printed(i.report()) );
+			REQUIRE( i.has_value() );
+			CHECK( step_with(i.value(), "T.")["o1"] == "T" );
+			CHECK( step_with(i.value(), "F.")["o1"] == "F" );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// An interpreter runs the definitions registered when it is built. The
+	// REPL's `rd_z(x) := x = 0.`, `run 1 steps always rd_z(o1[t]).`,
+	// `rd_z(x) := x = 1.` and `run 1 steps` write F at both steps.
+	TEST_CASE("an interpreter keeps the definitions it was built with") {
+		register_definitions();
+		auto i = tau_api::get_interpreter("always rd_z(o1[t]).");
+		INFO( printed(i.report()) );
+		REQUIRE( i.has_value() );
+		REQUIRE( tau_api::get_definition("rd_z(x) := x = 1").has_value() );
+		CHECK( step_with(i.value())["o1"] == "F" );
+		CHECK( step_with(i.value())["o1"] == "F" );
+		tau_api::reset_definitions();
+	}
+
+	// A revision reads the definitions the interpreter was built with too:
+	// rd_z(o1[t]) is o1[t] = 0 there, which replaces o1[t] = 1, as the
+	// REPL's run of `u[t] = i1[t] && o1[t] = 1` writes F from the step
+	// after the input o1[t] = 0.
+	TEST_CASE("a revision applies the definitions the interpreter was built with") {
+		register_definitions();
+		auto i = tau_api::get_interpreter("always o1[t] = 1.");
+		INFO( printed(i.report()) );
+		REQUIRE( i.has_value() );
+		REQUIRE( tau_api::get_definition("rd_z(x) := x = 1").has_value() );
+		const char* revision = "always rd_z(o1[t]:tau)";
+		auto extends = tau_api::can_extend(i.value(), revision);
+		INFO( printed(extends.report()) );
+		REQUIRE( extends.has_value() );
+		CHECK( extends.value() );
+		auto updated = tau_api::update(i.value(), revision);
+		INFO( printed(updated.report()) );
+		REQUIRE( updated.has_value() );
+		CHECK( updated.value() );
+		CHECK( step_with(i.value())["o1"] == "F" );
+		tau_api::reset_definitions();
+	}
+
+	// simplify, anti_prenex and the syntactic simplifications apply no
+	// definition, as the REPL keeps `rd_z(1)` and `rd_f(0)` as written. The
+	// call they give back is one apply_all_defs still applies a registered
+	// definition to: F for rd_z(1) and 1 for rd_f(0), as the REPL's
+	// `normalize rd_z(1)` and `normalize rd_f(0)`.
+	TEST_CASE("a registered call comes back from simplify as it was called") {
+		register_definitions();
+		using pass = result<tref> (*)(tref);
+		const std::pair<const char*, pass> formula_passes[] = {
+			{ "simplify", [](tref x) { return tau_api::simplify(x); } },
+			{ "anti_prenex", &tau_api::anti_prenex },
+			{ "syntactic_formula_simplification",
+				&tau_api::syntactic_formula_simplification } };
+		auto z = tau_api::get_formula("rd_z(1)");
+		REQUIRE( z.has_value() );
+		for (const auto& [name, p] : formula_passes) {
+			CAPTURE( name );
+			auto s = p(z.value());
+			INFO( printed(s.report()) );
+			REQUIRE( s.has_value() );
+			CHECK( tau::get(s.value()).find_top(is<node_t, tau::ref>) );
+			auto a = tau_api::apply_all_defs(s.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( tau::get(a.value()).equals_F() );
+		}
+		const std::pair<const char*, pass> term_passes[] = {
+			{ "simplify", [](tref x) { return tau_api::simplify(x); } },
+			{ "syntactic_term_simplification",
+				&tau_api::syntactic_term_simplification } };
+		auto f = tau_api::get_term("rd_f(0)");
+		REQUIRE( f.has_value() );
+		for (const auto& [name, p] : term_passes) {
+			CAPTURE( name );
+			auto s = p(f.value());
+			INFO( printed(s.report()) );
+			REQUIRE( s.has_value() );
+			CHECK( tau::get(s.value()).find_top(is<node_t, tau::ref>) );
+			auto a = tau_api::apply_all_defs(s.value());
+			INFO( printed(a.report()) );
+			REQUIRE( a.has_value() );
+			CHECK( !tau::get(a.value()).find_top(is<node_t, tau::ref>) );
+			CHECK( tau::get(a.value()).to_str() == "1" );
+		}
+		tau_api::reset_definitions();
+	}
+
+	// A call of no definition stays an error, and the error prints.
+	TEST_CASE("an undefined call is an error that prints") {
+		tau_api::reset_definitions();
+		for (const char* text : { "rd_undefined(0)", "rd_undefined(0)." }) {
+			CAPTURE( text );
+			auto s = tau_api::sat(text);
+			CHECK( !s.has_value() );
+			REQUIRE( no_open_scope(s.report()) );
+			std::ostringstream os;
+			s.report().print(os);
+			CHECK( os.str().find("unresolved function or predicate symbol")
+				!= std::string::npos );
+		}
+	}
+}
