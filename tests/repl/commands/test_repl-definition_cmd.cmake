@@ -49,6 +49,17 @@ add_repl_test(def_output_stream_cmd "data_out:tau := out console" "out console")
 # inserted into the transformed map): the only acceptable outcome is a
 # clean error.
 add_repl_test(def_typed_head_formula_body_cmd "p5(u):sbf := u = 0" "cannot define a function" NO_FAIL_REGEX)
+# So is an operator applied to a call. Reading the operand as a bare call
+# dropped the operator: `p(x):sbf := !q(x)` was stored as `p(x) := q(x)`.
+add_repl_test(def_typed_head_negated_call_cmd
+	"q(x:sbf) := x = 0. p(x):sbf := !q(x). defs"
+	"a formula cannot define a function" FAIL_REGEX "\\[2\\] p\\(" NO_TRACE)
+add_repl_test(def_typed_head_eventual_call_cmd
+	"q(x:sbf) := x = 0. p(x):sbf := sometimes q(x). defs"
+	"a formula cannot define a function" FAIL_REGEX "\\[2\\] p\\(" NO_TRACE)
+add_repl_test(def_typed_head_semantic_negation_call_cmd
+	"q(x:sbf) := x = 0. p(x):sbf := -q(x). defs"
+	"a formula cannot define a function" FAIL_REGEX "\\[2\\] p\\(" NO_TRACE)
 
 # Cases of one recurrence must agree on their argument types. Annotating
 # only the base case used to leave an indexed call silently unexpanded and
