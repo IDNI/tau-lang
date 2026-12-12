@@ -105,11 +105,19 @@ TEST_SUITE("solve: pure bitvector equalities") {
 
 TEST_SUITE("cvc5_solve simple") {
 
+	// The model substituted into the formula normalizes to T.
+	static bool satisfies(tref form, const solution<node_t>& sol) {
+		tref inst = rewriter::replace<node_t>(form, sol);
+		auto r = normalizer<node_t>(inst);
+		return r.has_value() && tau::get(r.value()).equals_T();
+	}
+
 	TEST_CASE("X = { 1 }:bv[16]") {
 		const char* sample = "X = { 1 }:bv[16]";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("X:bv[16] != X") {
@@ -123,14 +131,16 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] + { 0 } > { 0 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("X:bv[16] !> X") {
 		const char* sample = "X:bv[16] !> X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	// take into account modular arithmetic
@@ -138,14 +148,16 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] + { 1 } !> X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("X:bv[16] >= X") {
 		const char* sample = "X:bv[16] >= X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	// take into account modular arithmetic
@@ -153,7 +165,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] >= X + { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("X:bv[16] !>= X") {
@@ -167,14 +180,16 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] + { 1 } !>= X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("X:bv[16] <= X") {
 		const char* sample = "X:bv[16] <= X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	// take into account modular arithmetic
@@ -182,7 +197,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] + { 1 } <= X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("X:bv[16] !<= X") {
@@ -196,7 +212,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] + { 1 } !<= X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("X:bv[16] < X") {
@@ -210,14 +227,16 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] - { 1 } < X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("X:bv[16] !< X") {
 		const char* sample = "X:bv[16] !< X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	// take into account modular arithmetic
@@ -225,14 +244,16 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] - { 1 } !< X";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 	}
 
 	TEST_CASE("variable") {
 		const char* sample = "X:bv[16] = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -240,7 +261,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16]' = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -248,7 +270,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] + { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -256,7 +279,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] - { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -264,7 +288,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] * { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -272,7 +297,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] / { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -280,7 +306,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] % { 2 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -288,7 +315,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] & { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -296,7 +324,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "{ 2 } !& { 1 } = X:bv[16]";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -304,7 +333,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] | { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -312,7 +342,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "{ 2 } !| X:bv[16] = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -320,7 +351,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] ^ { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -328,7 +360,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] !^ { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -336,7 +369,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] << { 1 } = { 2 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 
@@ -344,7 +378,8 @@ TEST_SUITE("cvc5_solve simple") {
 		const char* sample = "X:bv[16] >> { 1 } = { 1 }";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
 		auto solution = solve_bv<node_t>(src).value();
-		CHECK( solution.has_value() );
+		REQUIRE( solution.has_value() );
+		CHECK( satisfies(src, solution.value()) );
 		CHECK( solution.value().size() == 1 );
 	}
 }
