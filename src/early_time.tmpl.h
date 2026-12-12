@@ -1,9 +1,9 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <algorithm>
-#include <regex>
 #include <set>
 #include <sstream>
+#include <variant>
 
 #include "early_time.h"
 
@@ -960,10 +960,106 @@ tref first_call(tref n) {
 	return nullptr;
 }
 
+template <NodeType node>
+bool constant_reads_back(tref c);
+
+// Whether a specification reads a stream before the current step, a read
+// `x[t-k]` with k > 0, covered or not: in its main formula m, in a
+// definition that m calls, directly or through other definitions (defs
+// holds the head and the body of each), or in a `{ }` constant inside them.
+// A call is matched to a definition as the api matches them (defines_call):
+// the same name and number of arguments, and the same number of offsets or
+// none. A definition that no call reaches reads nothing, and the offset of
+// a call such as `f[n-1](x)` indexes a recurrence: it reads no stream.
+template <NodeType node>
+bool spec_reads_back(tref m, const std::vector<std::pair<tref, tref>>& defs)
+{
+	using tau = tree<node>;
+	std::vector<bool> joined(defs.size(), false);
+	std::set<rr_sig> seen;
+	trefs todo{ m };
+	for (size_t i = 0; i < todo.size(); ++i) {
+		const tref n = todo[i];
+		if (deepest_lookback<node>(n) > 0) return true;
+		for (tref c : tau::get(n).select_all(is<node, tau::ba_constant>))
+			if (constant_reads_back<node>(c)) return true;
+		for (tref r : tau::get(n).select_all(is<node, tau::ref>)) {
+			const rr_sig call = get_rr_sig<node>(r);
+			if (!seen.insert(call).second) continue;
+			for (size_t j = 0; j < defs.size(); ++j) {
+				tref h = tau::get(defs[j].first).find_top(
+					is<node, tau::ref>);
+				if (joined[j] || !h) continue;
+				const rr_sig head = get_rr_sig<node>(h);
+				if (head.name != call.name
+					|| head.arg_arity != call.arg_arity
+					|| (head.offset_arity != call.offset_arity
+						&& call.offset_arity != 0)) continue;
+				joined[j] = true;
+				todo.push_back(defs[j].second);
+			}
+		}
+	}
+	return false;
+}
+
+// Whether the `{ }` constant c reads back: the specification it holds reads
+// a stream before the current step (spec_reads_back). A constant of type
+// tau holds one, and so does a constant written without a type, read as
+// first_call reads it; the text of a constant written with the type of
+// another algebra reads no stream (`{ o1[t-1] = 0 }:nlang`). Written text
+// is read as written, and text that does not parse reads nothing. A
+// constant that holds its value, as in a history entry, is read from the
+// value: its main formula with its definitions, and the program-set term it
+// came from.
+template <NodeType node>
+bool constant_reads_back(tref c) {
+	using tau = tree<node>;
+	const auto& t = tau::get(c);
+	const size_t ty = t.get_ba_type();
+	if (ty != 0 && ty != tau_type_id<node>()
+		&& ty != untyped_type_id<node>()) return false;
+	std::vector<std::pair<tref, tref>> defs;
+	if (tref src = t.find_top(is<node, tau::source>)) {
+		if (tref w = t.find_top(is<node, tau::typed>);
+			w && tau::get(w).has_child())
+		{
+			const std::string name = tau::get(w)[0].get_string();
+			if (name != tau::get(tau_type<node>())[0].get_string()
+				&& pack_owns_ba_type_name<node>(name)) return false;
+		}
+		tref aw = nullptr;
+		typename tau::get_options opts{ .infer_ba_types = false,
+			.reget_with_hooks = false, .as_written = &aw };
+		auto parsed = tau::get(tau::get(src).get_string(), opts);
+		if (!parsed.has_value() || !aw) return false;
+		for (tref d : tau::get(aw).select_all(is<node, tau::rec_relation>))
+			if (tau::get(d).children_size() >= 2)
+				defs.emplace_back(tau::get(d).child(0),
+					tau::get(d).child(1));
+		tref m = tau::get(aw).find_top(is<node, tau::main>);
+		return spec_reads_back<node>(m ? m : aw, defs);
+	}
+	if (t.get_ba_constant_id() == 0) return false;
+	bool found = false;
+	std::visit([&](const auto& v) {
+		using BA = std::decay_t<decltype(v)>;
+		if constexpr (is_tau_ba_v<BA>) {
+			for (const auto& [head, body] : v.nso_rr.rec_relations)
+				if (head && body)
+					defs.emplace_back(head->get(), body->get());
+			found = (v.nso_rr.main && spec_reads_back<node>(
+					v.nso_rr.main->get(), defs))
+				|| (v.term && spec_reads_back<node>(
+					v.term->get(), defs));
+		}
+	}, t.get_ba_constant());
+	return found;
+}
+
 // Why spec cannot be rewritten as a whole, "" when it can: a definition
 // that reads back or holds a past operator, a `{ }` constant that reads
-// back, whose formula is text here, and a future operator under a past
-// one.
+// back (constant_reads_back), and a future operator under a past one.
 template <NodeType node>
 std::string refusal_of(tref spec) {
 	using tau = tree<node>;
@@ -981,9 +1077,16 @@ std::string refusal_of(tref spec) {
 		return is_past_op<node>(tree<node>::get(y)); }))
 		if (has_future_op<node>(x))
 			return "a statement under a past operator";
-	static const std::regex lag(R"(\[\s*[A-Za-z_]\w*\s*-\s*[0-9])");
+	// The formula in a `{ }` constant is not rewritten, so a constant that
+	// reads back is refused. Today its specification starts at its deepest
+	// read: `{ o1[t-1] = 0 }:tau != 0` is T today and F under the early-time
+	// rule, and so is `{ { o1[t-1] = 0 }:tau != 0. }:tau != 0`. A covered
+	// read counts too, since it moves the start of the rest of the
+	// specification and of what the constant is combined with: `({ G o1[t]
+	// = 0 }:tau & { G ([t > 0] -> o2[t-1] = 0) }:tau & { F ([t = 0] &&
+	// o1[t] = 1) }:tau) != 0` is T today and F under the early-time rule.
 	for (tref c : tau::get(spec).select_all(is<node, tau::ba_constant>))
-		if (std::regex_search(tau::get(c).to_str(), lag))
+		if (constant_reads_back<node>(c))
 			return "a { } constant that reads back";
 	return {};
 }
