@@ -8,7 +8,8 @@
  * is freed only by a `bintree<node>::gc()` sweep, so the live node count is
  * what a long-running process actually spends. This file caps it.
  *
- * The cap is checked **on entry** to a unit of work, never during it and never
+ * The cap is checked **on entry** to a unit of work, the outermost call (a
+ * call made inside one is part of it), never during it and never
  * after: a call that starts with the store already at its cap is refused
  * before it does anything, and a call that was allowed to start runs to
  * completion and hands back its value even if it ends over the cap. Work that
@@ -47,6 +48,7 @@
 #include <new>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace idni::tau_lang {
 
@@ -174,6 +176,28 @@ inline int& with_budget_depth() {
 	return depth;
 }
 
+/// Whether the work in progress on this thread holds the permission of the
+/// tree node budget already: a REPL command, which is checked once when it
+/// starts, so the api calls it makes are part of it and are not checked
+/// again.
+inline bool& tref_budget_admitted() {
+	static thread_local bool admitted = false;
+	return admitted;
+}
+
+/// Sets @ref tref_budget_admitted for its lifetime: true for a command that
+/// passed the check, false for work inside it that is a command of its own
+/// (a step of a run).
+struct tref_budget_admission {
+	explicit tref_budget_admission(bool admitted)
+		: saved(std::exchange(tref_budget_admitted(), admitted)) {}
+	~tref_budget_admission() { tref_budget_admitted() = saved; }
+	tref_budget_admission(const tref_budget_admission&) = delete;
+	tref_budget_admission& operator=(const tref_budget_admission&) = delete;
+private:
+	bool saved;
+};
+
 /// Bytes an interned tree node takes, with its share of the store's table:
 /// the estimate the memory limit accounts where no measure of the process
 /// exists (global_limits.h).
@@ -240,12 +264,16 @@ bool clear_left_after_limit() noexcept {
 }
 
 /**
- * @brief Refuses @p f when the store is already at its cap, runs it otherwise.
+ * @brief Refuses @p f when it is the outermost call, outside a command
+ * admitted as a whole (@ref tref_budget_admitted), and the store is already
+ * at its cap; runs it otherwise.
  *
  * @p f must return a `result<T>`. A refusal never runs @p f at all, so no
  * value is computed to be thrown away and no report is lost. A call that is
  * allowed to start keeps its value whatever it does to the store: the budget
- * says which calls may begin, not which results are fit to return.
+ * says which calls may begin, not which results are fit to return. So a call
+ * made inside it, or inside an admitted command, however far the work has
+ * grown the store, is never refused.
  *
  * The refusal is deliberately blind to what @p f would have returned. It has
  * to be: an `std::optional<solution>` whose `nullopt` means UNSAT, a `bool`
@@ -300,7 +328,9 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 		note_pending_report(take_time_budget_report());
 		tree<node>::clear_caches();
 	}
-	if (over_tref_budget<node>()) {
+	// Permission is decided once, when the command starts: a call inside
+	// it was allowed to start with it.
+	if (depth == 0 && !tref_budget_admitted() && over_tref_budget<node>()) {
 		std::invoke_result_t<F> refused;
 		refused.error(code::runtime_error, tref_budget_message<node>());
 		return refused;

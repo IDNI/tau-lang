@@ -1217,7 +1217,11 @@ void repl_evaluator<BAs...>::continue_running(
 		// there is a result<T> error on `st`, ended below by the same
 		// genuine-step-failure path as any other step error.
 		result<std::map<stream_at, std::string>> st;
-		st = tau_api::step(running->interp);
+		{
+			// a step is a command of its own, checked when it starts
+			tref_budget_admission step_alone(false);
+			st = tau_api::step(running->interp);
+		}
 
 		if (!st.has_value()) {
 			const bool produced =
@@ -2470,6 +2474,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 			return 0;
 		}
 	}
+	// the command passed: the api calls it makes are part of it
+	tref_budget_admission admitted(true);
 	budget_scope<node> budget;
 	// The time and memory limits (global_limits.h) bound the whole command
 	// and every api call in it. A run is bounded step by step: its setup
