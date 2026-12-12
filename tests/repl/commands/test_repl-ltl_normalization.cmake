@@ -6,8 +6,9 @@
 # each comparison of bv[1] terms into a Boolean formula over the bits of
 # its streams: the circuits below are the ones ltlsynt verifies, and an
 # ltlsynt stub gives the ones it refuses. Past 22 atoms of one type the
-# k-ary consistency pass walks the positive subsets, and an atom false at
-# every step forbids only atoms of its own type.
+# k-ary consistency pass walks the positive subsets, the joint valuations of
+# input atoms are searched as far as the subset cap allows, and an atom false
+# at every step forbids only atoms of its own type.
 #
 
 include(add_repl_test)
@@ -139,6 +140,32 @@ add_repl_test(ltl_normalization-k_ary_forbidden_pairs_spend_no_check
 	"set max-consistency-subsets 3. ltl ${_k_ary_walk_goals}"
 	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
 	FAIL_REGEX "walk capped" NO_TRACE REQUIRES ltlsynt)
+
+# Twenty comparisons of one input, exactly one of which holds at every step:
+# any two can be false together, all twenty cannot. Without the assumption
+# that excludes that valuation, ltlsynt lets the environment keep all twenty
+# false. A cap of 0 sets no bound, and a cap of 2^20 admits the 2^20
+# valuations, so both find the assumption; a group of 20 or more atoms used
+# to be skipped whatever the cap. One round of the data fixpoint keeps the
+# fallback from deciding the formula without the assumption. A cap one below
+# 2^20 still skips the group, says so, and leaves the verdict to the fallback.
+set(_input_partition "F(i1[t]:bv[32] = {0}:bv[32])")
+foreach(_value RANGE 1 18)
+	string(APPEND _input_partition " || F(i1[t]:bv[32] = {${_value}}:bv[32])")
+endforeach()
+string(APPEND _input_partition " || F(i1[t]:bv[32] > {18}:bv[32])")
+foreach(_cap IN ITEMS 0 1048576)
+	add_repl_test(ltl_normalization-input_valuations_cap_${_cap}
+		"set max-consistency-subsets ${_cap}. realizable ${_input_partition}"
+		": T" FLAGS --ltl-data-fixpoint-rounds 1
+		FAIL_REGEX "exceed the consistency subset cap|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+		NO_TRACE REQUIRES ltlsynt)
+endforeach()
+add_repl_test(ltl_normalization-input_valuations_cap_1048575
+	"set max-consistency-subsets 1048575. realizable ${_input_partition}"
+	"20 input atoms of one type exceed the consistency subset cap.*%[0-9]+: T|%[0-9]+: T.*20 input atoms of one type exceed the consistency subset cap"
+	FAIL_REGEX "%[0-9]+: F|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	NO_TRACE REQUIRES ltlsynt)
 
 # An atom kept false at every step forbids only atoms of its own type: the
 # sbf atom beside the bitvector one stays free, and o2 meets the goal.
