@@ -3998,6 +3998,12 @@ Here are some small examples to illustrate the type inference system:
       - the inner `x` is inferred to be of type `sbf`,
       - the outer `x` is inferred to be of the default type `tau`,
       - no type mismatch occurs as both `x` are in different scopes.
+6. `ex x:bv[1] (x = 1 && !(all x (x = 0 || x = 1)))`:
+      - the outer `x` is typed `bv[1]`,
+      - the inner `x` is another element with no type information of its own,
+      so it is of the default type `tau`,
+      - no type mismatch occurs, and the formula is satisfiable, as it is with
+      the outer variable renamed to `z`.
 6. `ex x x = 1 : bv[8]`:
       - the constant `1` is typed as `bv[8]` (it is the all-ones vector `{255}:bv[8]`, see [`0` and `1` in bitvectors](#0-and-1-in-bitvectors)),
       - `x` is inferred to be of the same type as the constant `1`, i.e. `bv[8]`,
@@ -4066,6 +4072,11 @@ annotation:
 ```
 ex l:Line (l.tag = 0 && l.p.a = 0)
 ```
+
+An annotation types a variable in the scope that binds it. The annotation of a
+free variable types it in the whole formula, even when it is written inside a
+quantifier that does not bind it: `sat (x != 0) && (ex y (x:Point = 0))` is
+`F`. Two different tuple types for one free variable are a conflict.
 
 `solve` reports one value per flattened member, not a single tuple value.
 

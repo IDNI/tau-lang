@@ -594,6 +594,16 @@ add_repl_test(normalize_cmd-quantifier_scope_typed_inside
 add_repl_test(normalize_cmd-quantifier_scope_shadowing
 	"n all x (all x x = 1:sbf)"
 	": F")
+# An unannotated inner binder is a variable of its own, typed tau: the
+# outer binder of the same name does not give it its type when its scope
+# closes. Renaming the inner binder keeps the answer.
+foreach(v x z)
+	add_repl_test(normalize_cmd-inner_binder_keeps_its_own_type-sat-${v}
+		"sat ex ${v}:bv[1] (${v} = 1 && !(all x (x = 0 || x = 1)))" ": T")
+	add_repl_test(normalize_cmd-inner_binder_keeps_its_own_type-arith-${v}
+		"n ex ${v}:bv[8] (${v} = 1 && ex x (x + x = x))"
+		"The type :tau has no arithmetic operations" NO_FAIL_REGEX)
+endforeach()
 
 # One subtree in two scopes is typed in each scope apart. Below, the outer
 # x = 0 and the inner x = 0 are the same subtree, but the outer x is tau or
