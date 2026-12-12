@@ -4615,7 +4615,9 @@ The general options are the following:
 
 `-e` takes the whole input: `tau -e 'sat T. sat F'` runs both commands, a
 second `-e` is refused with exit code 1, and a command that ends too early
-(`tau -e 'sat (('`) is a syntax error like any other.
+(`tau -e 'sat (('`) is a syntax error like any other. It gives no value of a
+console input either: a `run` that waits for one is an error, so read such a
+stream from a file, or run the specification as a file or in the REPL.
 
 Whereas the REPL specific options are:
 
@@ -4859,7 +4861,8 @@ which is also what you get if the project was configured with
 
 An input may span several lines. While it is incomplete, each further line
 starts with the continuation prompt `...>`, aligned with the end of the
-`tau>` prompt.
+`tau>` prompt, with or without `--error-quits`. A command that a piped
+input leaves incomplete at its end is a syntax error like any other.
 
 An input may hold several commands, separated by `.`. They run one by one,
 each read and typed as if it stood on a line of its own. A later command

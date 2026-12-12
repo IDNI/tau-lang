@@ -301,6 +301,7 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"#include <chrono>\n"
 		"#include <cstdio>\n"
 		"#include <cstdlib>\n"
+		"#include <functional>\n"
 		"#include <iostream>\n"
 		"#include <map>\n"
 		"#include <memory>\n"
@@ -364,6 +365,15 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"\tif (repo.get<bool>(\"license\")) return cout << license, 0;\n"
 		"\tbool quit_on_idle = repo.get<bool>(\"quit\");\n"
 		"\tbool print_benchmarks = repo.get<bool>(\"benchmarks\");\n"
+		"\t// The warnings of a step print at the step; the benchmarks keep\n"
+		"\t// the timings of every step for the report printed at the end.\n"
+		"\tidni::diagnostics::report step_reports;\n"
+		"\tstd::function<void(idni::diagnostics::report&&)> step_report;\n"
+		"\tif (print_benchmarks)\n"
+		"\t\tstep_report = [&](idni::diagnostics::report&& step) {\n"
+		"\t\t\tstep.print_pending(cerr);\n"
+		"\t\t\tstep_reports.append(std::move(step));\n"
+		"\t\t};\n"
 		;
 }
 
@@ -376,6 +386,7 @@ inline void emit_main_tail(std::ostream& f) {
 		"\tif (print_benchmarks) {\n"
 		"\t\tbool was_enabled = idni::TC.enabled;\n"
 		"\t\tidni::TC.disable();\n"
+		"\t\tstep_reports.print(cerr);\n"
 		"\t\trun_r.report().print(cerr);\n"
 		"\t\tidni::TC.set(was_enabled);\n"
 		"\t\tcerr << \"run: \" << std::chrono::duration<double, std::milli>(\n"
@@ -577,7 +588,7 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 		"\t\treturn 2;\n"
 		"\t}\n"
 		"\tauto run_start = std::chrono::steady_clock::now();\n"
-		"\tauto run_r = interp->run_loop(0, quit_on_idle);\n"
+		"\tauto run_r = interp->run_loop(0, quit_on_idle, {}, step_report);\n"
 		;
 	emit_main_tail(f);
 }
@@ -593,7 +604,8 @@ inline void emit_solving_main(const program_desc& d, std::ostream& f) {
 		"\t\treturn 2;\n"
 		"\t}\n"
 		"\tauto run_start = std::chrono::steady_clock::now();\n"
-		"\tauto run_r = api<node_t>::run(gi.value(), quit_on_idle);\n";
+		"\tauto run_r = api<node_t>::run(gi.value(), quit_on_idle,\n"
+		"\t\tstep_report);\n";
 	emit_main_tail(f);
 }
 

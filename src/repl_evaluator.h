@@ -142,6 +142,20 @@ struct repl_evaluator {
 	 * @return The REPL code of eval(), never 2.
 	 */
 	idni::diagnostics::result<int> eval_whole(const std::string& src);
+	/**
+	 * @brief End the input of the session, once the frontend or `tau -e`
+	 * has no more of it.
+	 *
+	 * A command the input left incomplete is evaluated as the whole input,
+	 * so it runs or is a syntax error like any other. With
+	 * @p console_values false (`tau -e`, which reads no value of a console
+	 * input), a run that waits for such a value is an error, and ends.
+	 * @param console_values Whether the input could give the value of a
+	 * console input stream.
+	 * @return The REPL code of eval_whole(), or 1 when the run that waits
+	 * is an error under `error_quits`, else 0.
+	 */
+	idni::diagnostics::result<int> end_input(bool console_values = true);
 	/** @brief Rebuild the prompt string and push it to the active REPL frontend. */
 	void reprompt();
 
@@ -622,6 +636,9 @@ private:
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	// The text of the command the last eval() found incomplete, which the
+	// next line continues; end_input() evaluates it when none comes.
+	std::string incomplete_;
 	/// The command line as written (before forward references are
 	/// shifted), from the last make_cli(); and the command of it that
 	/// eval_cmd() is evaluating.

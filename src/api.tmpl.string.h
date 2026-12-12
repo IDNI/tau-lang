@@ -871,11 +871,14 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 }
 
 template <NodeType node>
-result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
+result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle,
+	const std::function<void(report&&)>& step_report)
+{
 	// each step is a command under the limits, not the whole run
 	return with_budget<node>([&] {
 		result<bool> r;
-		auto ran = r.merge_take(i.run_loop(0, quit_on_idle));
+		auto ran = r.merge_take(i.run_loop(0, quit_on_idle, {},
+			step_report));
 		if (!ran || !*ran)
 			r.error(code::runtime_error, "Execution stopped on a failed step");
 		else r = true;

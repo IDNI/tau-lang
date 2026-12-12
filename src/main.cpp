@@ -177,7 +177,15 @@ int run_tau_spec(string spec_file) {
 		.error = {}, .warning = &std::cerr, .info = {} });
 	rep.append(std::move(gi).report());
 	bool quit_on_idle = idni::options().get<bool>("quit");
-	auto run_ok = tau_api::run(i, quit_on_idle);
+	// The warnings of a step print at the step; the benchmarks keep the
+	// timings of every step for the report printed at the end.
+	std::function<void(report&&)> step_report;
+	if (benchmarks) step_report = [&rep](report&& step) {
+		step.print_pending(idni::diagnostics::sinks{
+			.error = {}, .warning = &std::cerr, .info = {} });
+		rep.append(std::move(step));
+	};
+	auto run_ok = tau_api::run(i, quit_on_idle, step_report);
 	if (!run_ok.has_value()) run_ok.print(std::cerr);
 	rep.append(std::move(run_ok).report());
 	if (quit_on_idle) TAU_LOG_INFO << "No more inputs provided."
@@ -499,7 +507,10 @@ int tau_main(int argc, char** argv) {
 	const string e = repo.get<string>("evaluate");
 	if (e.size()) {
 		TAU_LOG_DEBUG << "Evaluating the REPL command: " << e;
-		const int quit = re.eval_whole(e).value_or(0);
+		int quit = re.eval_whole(e).value_or(0);
+		// -e is the whole input: a run it left waiting for a console
+		// value gets none
+		if (quit == 0) quit = re.end_input(false).value_or(0);
 		return quit == 1 ? re.exit_code() : quit;
 	}
 	TAU_LOG_DEBUG << "No file or command given, starting the REPL";
@@ -545,12 +556,16 @@ int tau_main(int argc, char** argv) {
 		repl_ftxui<decltype(re)> rftx(re, "tau> ", history);
 		re.reprompt();
 		const int rc = rftx.run();
+		// a command a piped input left incomplete at its end; one typed
+		// at the terminal was abandoned
+		if (!rc && !typed) re.end_input();
 		return rc ? rc : re.exit_code();
 	}
 #endif
 	repl<decltype(re)> r(re, "tau> ", history);
 	re.reprompt();
 	const int rc = r.run();
+	if (!rc && !typed) re.end_input();
 	return rc ? rc : re.exit_code();
 
 }

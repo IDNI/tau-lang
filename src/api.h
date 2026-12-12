@@ -1471,9 +1471,13 @@ struct api {
 	/// @param quit_on_idle  When true, stop instead of prompting once the
 	///   loop goes idle (matches the CLI's `-q`); when false (default),
 	///   prompt interactively.
+	/// @param step_report  Optional callback that takes the report of each
+	///   step once it is done (interpreter::run_loop); without one, the
+	///   warnings of a step print at the step and the rest is dropped.
 	/// @return true when the loop ends; an error without a value
 	///   (code::runtime_error) when a step fails.
-	static result<bool> run(interpreter<node>& i, bool quit_on_idle = false);
+	static result<bool> run(interpreter<node>& i, bool quit_on_idle = false,
+		const std::function<void(report&&)>& step_report = {});
 
 	/// Per-revision realisability pre-check: would merging `psi` with
 	/// @p i's running spec keep it realisable?  Dry-runs the same planner
