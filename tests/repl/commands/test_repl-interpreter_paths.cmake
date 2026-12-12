@@ -158,6 +158,23 @@ add_multiline_repl_test(interpreter_paths-clock_safety_update
 	"Updated specification[^\n]*\\[t <= 3\\][^\n]*\\[t >= 4\\].*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1\n"
 	STDIN "run 7 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nalways (([t > 2] -> o1[t]:sbf = 1) && ([t < 3] -> o1[t]:sbf = 0)).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[23]\\] := 1|o1\\[[4-6]\\] := 0|no update was performed")
+# An update holds from the step it takes effect at, also beside a time
+# constraint that reads no step before t: written at step 0, the update
+# asks o1 = 1 from step 1 on, and its [t > 0], which the revised
+# specification states as [t > 1], asks o2 = 1 from step 2 on.
+add_multiline_repl_test(interpreter_paths-clock_safety_update_first_step
+	"o1\\[0\\] := 0.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o2\\[2\\] := 1"
+	"run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0)."
+	"always (o1[t]:sbf = 1 && ([t > 0] -> o2[t]:sbf = 1))."
+	"F." "F.")
+# A running part keeps its clock at the step a revision takes effect at:
+# the update, written at step 6, takes effect at step 7, where the running
+# [t > 0] still asks o1 = 1 and the update asks o2 = 1.
+add_multiline_repl_test(interpreter_paths-clock_safety_update_after_guard_settles
+	"o1\\[6\\] := 1.*o2\\[6\\] := 0.*Updated specification.*o1\\[7\\] := 1.*o2\\[7\\] := 1.*o1\\[8\\] := 1.*o2\\[8\\] := 1"
+	"run 9 steps G (([t > 0] -> o1[t]:sbf = 1) && u[t] = i1[t] && u[0] = i1[0] && o2[t]:sbf = 0)."
+	"F." "F." "F." "F." "F." "F." "always o2[t]:sbf = 1."
+	"F." "F.")
 # Three clocks in one data-game run: the run's, an update's that takes
 # effect at step 3, and the next update's, at step 5. The first update asks
 # o3 = 0 at its steps 0 and 1 and 1 after, so at steps 3 and 4 and from step
