@@ -79,12 +79,10 @@ inline std::string_view near_command_word(std::string_view word) {
  * first match wins: a bare numeral other than 0 and 1 beside a bitvector
  * operand, a first word one edit away from a REPL command and followed by an
  * argument (`sta T.`), a bracket that is not closed or closes nothing, input
- * that ends with an operator, a missing trailing `.`
- * on formula-like input (one containing `=`, `always` or `sometimes`), an
- * unknown non-numeric type annotation (against the configured pack's type
- * names). The `.` is optional at the end of a command, so its hint comes
- * after the checks that name what is actually missing. Pure: no side
- * effects.
+ * that ends with an operator, an unknown non-numeric type annotation
+ * (against the configured pack's type names). A missing `.` gets no hint:
+ * every start symbol that reaches here takes the final `.` as optional, so
+ * it never causes a parse error. Pure: no side effects.
  * @tparam node Node type supplying `node::ba::type_names()` and
  * `node::ba::types_joined()`.
  * @param formula Raw formula text that failed to parse.
@@ -183,20 +181,6 @@ inline std::string classify_parse_error(const std::string& formula) {
 		if (std::regex_search(formula, m, re_trailing_op))
 			return "the input ends with '" + m[1].str()
 				+ "', which needs an operand after it";
-	}
-
-	// Missing trailing dot, only when the input looks like a formula/spec
-	// (contains '=' or a temporal keyword), so a misspelled REPL command
-	// does not get this hint.
-	{
-		std::string trimmed = formula;
-		size_t end = trimmed.find_last_not_of(" \t\r\n");
-		bool formula_like = formula.find('=') != std::string::npos
-			|| formula.find("always") != std::string::npos
-			|| formula.find("sometimes") != std::string::npos;
-		if (formula_like && end != std::string::npos
-			&& trimmed[end] != '.')
-			return "missing spec terminator '.' at end of formula";
 	}
 
 	// Unknown type annotation; the valid names are the configured pack's.

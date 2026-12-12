@@ -223,10 +223,11 @@ TEST_SUITE("NEG-CONSIST: determinism — same verdict on repeated evaluation") {
 
 TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 
-	TEST_CASE("NEG-HINT-01: missing trailing dot detected") {
-		auto hint = classify_parse_error<node<bas_pack>>("G (o1[t] = 0)");
-		CHECK(!hint.empty());
-		CHECK(hint.find("'.'") != std::string::npos);
+	// The final '.' is optional, so its absence never caused the error.
+	TEST_CASE("NEG-HINT-01: a missing trailing dot gets no hint") {
+		CHECK(classify_parse_error<node<bas_pack>>("G (o1[t] = 0)").empty());
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t] = = 0")
+			.find("'.'") == std::string::npos);
 	}
 
 	TEST_CASE("NEG-HINT-02: a forward time reference [t+k] gets no hint") {

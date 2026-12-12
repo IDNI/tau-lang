@@ -3701,8 +3701,12 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// sat routes to the LTL pipeline is decided there. So is a
 			// path of a formula kept as written that has a temporal
 			// operator below a negation: the unrolling refuses it, and
-			// is_tau_formula_sat normalizes it first.
+			// is_tau_formula_sat normalizes it first. And so is a path
+			// with an E, an A or a semantic negation, which the unrolling
+			// would read as the always and sometimes statements inside
+			// it: E (sometimes x) is not sometimes x.
 			if (sat_has_ltl_operators<node>(clause)
+				|| has_ctl_star_operators<node>(clause)
 				|| !temporal_layer_is_positive<node>(clause))
 			{
 				auto sat = is_tau_formula_sat<node>(clause, start_time,
