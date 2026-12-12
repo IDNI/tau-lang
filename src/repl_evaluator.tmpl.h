@@ -2689,12 +2689,14 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 		TAU_LOG_ERROR << messages::bdd_node_table_exhausted;
 		if (command_type == tau::run_cmd) finish_running();
 	}
-	// likewise a solver query that passed its time budget
+	// likewise a solver query that passed its time budget: the budget is
+	// the answer, as with_budget gives it
 	if (auto m = take_time_budget_exhausted(); !m.empty()) {
 		error = true, result = 0;
 		tau::clear_caches();
-		TAU_LOG_ERROR << m;
-		take_time_budget_report().print_pending(err);
+		hide_superseded_unknowns(pending_report());
+		pending_report().append(take_time_budget_report());
+		pending_report().error(code::solver_error, m);
 		if (command_type == tau::run_cmd) finish_running();
 	}
 	// the reports of the work that had no result to ride

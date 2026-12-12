@@ -14,8 +14,9 @@
  *
  * A bound that passes gives no answer. The owner of the work says so with
  * @ref note_time_budget_exhausted, naming the budget, and the boundary of the
- * unit of work (`with_budget`, the REPL) turns the whole unit into an
- * UNKNOWN error: whatever read the missing answer computed nothing to trust.
+ * unit of work (`with_budget`, the REPL) turns the whole unit into the error
+ * that names the budget: whatever read the missing answer computed nothing
+ * to trust.
  * A caller that reads a missing answer as "undecided" and nothing else can
  * keep its result with @ref time_budget_handled.
  *
