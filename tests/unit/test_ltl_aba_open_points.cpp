@@ -930,8 +930,8 @@ TEST_SUITE("LTL(ABA) open points: consistency constraints") {
 		CHECK(forbids_all(skel));
 	}
 
-	// A named point {c}:qlt is the constant symbol <:c> (R132,
-	// constants_as_symbols), and the skeleton reads a comparison of
+	// A named point {c}:qlt is the constant symbol <:c>
+	// (constants_as_symbols), and the skeleton reads a comparison of
 	// constants as one rigid proposition, so `{c}:qlt > {0}:qlt` is no
 	// stream-free residue: it was refused while {c} was a value.
 	TEST_CASE("a comparison of a named point is a proposition of its constant") {
