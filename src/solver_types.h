@@ -182,7 +182,9 @@ struct fresh_element_ledger {
 	// Marks value as ledger-expressed for the rest of this run, recording a
 	// generator entry (disjoint_from = every value committed before it) so
 	// consult() can still answer a later monotone-scope question about it.
-	// Returns the generator index.
+	// Returns the generator index. The key is the node's address, so the
+	// node must stay rooted while the ledger lives: ledger_commit_witness,
+	// the one caller, pins it first.
 	size_t register_committed(tref value) {
 		trefs committed;
 		committed.reserve(committed_index.size());
@@ -211,8 +213,9 @@ struct fresh_element_ledger {
 	// everything committed (freeness); no entry means "the whole carrier".
 	// A step commits outputs of several types, and a region holds only
 	// values of its own type. Held as htref and reassigned (never mutated)
-	// on every shrink: each new region structurally contains every prior
-	// value, so rooting only the latest is enough.
+	// on every shrink. A region need not contain the committed values (the
+	// complement of a constant folds into a new constant); those are pinned
+	// on their own (ledger_commit_witness).
 	std::map<size_t, htref> fresh_regions;
 
 	// The types whose region outgrew `max_constant_size`: their region is

@@ -3144,7 +3144,6 @@ result<std::optional<solution<node>>> solve_equality_cube(tref fm,
 	for (const auto& [_, v] : sol) {
 		TAU_TRY_VOID(ledger_commit_witness<node>(ledger, v,
 			tau::get(v).get_ba_type()));
-		ledger.pin(tree<node>::geth(v));
 		if (std::none_of(found.begin(), found.end(), [&](const htref& h) {
 			return tau::subtree_equals(h->get(), v); }))
 				found.push_back(tree<node>::geth(v));

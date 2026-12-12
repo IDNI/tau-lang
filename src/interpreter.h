@@ -833,7 +833,7 @@ private:
 	int_t announced_step_ = -1;
 
 	// Freshness ledger for step()'s warm-up direct-decode fallback;
-	// self-pins against GC like table_step_provider's own ledger_.
+	// ledger_commit_witness pins every value committed to it.
 	fresh_element_ledger ledger_;
 
 	/// Solution source step() consults; set by make_interpreter/make_table_interpreter.
