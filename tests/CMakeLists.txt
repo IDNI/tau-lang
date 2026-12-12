@@ -629,16 +629,18 @@ set_property(CACHE TAU_BUILD_UNIT_TESTS PROPERTY STRINGS "OFF" "ON")
 if (TAU_BUILD_UNIT_TESTS)
 	enable_testing()
 	add_subdirectory(unit)
-	# The compiled program against `tau` over the same input tape, for four
+	# The compiled program against `tau` over the same input tape, for six
 	# fixtures of distinct shapes, inputs of three algebras and tapes of
 	# several steps (an output that reads its own past, a lookback of two,
-	# two inputs and two outputs, an eventuality), and for the step-guard
-	# spec. The REPL's compile_run cases compare specs with no input. Each
+	# two inputs and two outputs, an eventuality, a strategy that reads
+	# further back than its atoms, tuple-typed streams), and for the
+	# step-guard spec. The REPL's compile_run cases compare specs with no input. Each
 	# test builds a program, so it counts as a compile test.
 	if (TARGET test_codegen_parity AND TARGET ${TAU_EXECUTABLE_NAME}
 			AND NOT CMAKE_CROSSCOMPILING)
 		foreach(_tau_fixture accumulator_own_past ltl_lookback_depth2
-				ltl_multiio_dual_mirror mixed_input_output_qlt)
+				ltl_multiio_dual_mirror mixed_input_output_qlt
+				warm_up_tautology tuple_streams)
 			_tau_add_codegen_run_parity(${_tau_fixture}
 				"compile+run vs interpreter over the codegen_specs corpus"
 				${_tau_fixture})

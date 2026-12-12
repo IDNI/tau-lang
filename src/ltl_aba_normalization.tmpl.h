@@ -2938,8 +2938,12 @@ struct ltl_aba_solution {
 	// (code_strategy::build_mealy): its atoms are read at the absolute step
 	// played, from step 0 on, and `history`, a conjunction of atoms over
 	// the steps before 0, gives the values the strategy starts from.
+	// `lookback` is the strategy's depth, the steps before 0 it reads: a
+	// play of the view starts that many steps in, as a run of the strategy
+	// does, though its own atoms all read the step played.
 	bool data_game = false;
 	std::vector<tref> history;
+	int_t lookback = 0;
 
 	// False when realizability was decided by a route whose strategy CANNOT
 	// be re-expressed as a safety formula over the user's data atoms:
