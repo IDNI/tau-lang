@@ -74,6 +74,7 @@ struct gr1_step_provider : step_provider<node> {
 		if (!out) return r.with_error(code::internal_error, "no outputs "
 			"keep the run in the winning region of the GR(1) game at "
 			"step " + std::to_string(t));
+		fill_free_hidden(*out, t);
 		keep_hidden(*out, t);
 		return r.with_value(std::move(out));
 	}
@@ -94,6 +95,26 @@ struct gr1_step_provider : step_provider<node> {
 		return std::max<int_t>(0, get_max_initial<node>(tree<node>::get(
 			shape.initial).select_top(is_child<node,
 				tree<node>::io_var>)));
+	}
+	// Gives a hidden output of step @p t that the region leaves free, such
+	// as the warm-up marker of pin_written_warm_ups, its type's zero: a
+	// later window reads it, and any value keeps the step in the region.
+	void fill_free_hidden(solution<node>& out, int_t t) const {
+		using tau = tree<node>;
+		std::set<std::string> given;
+		for (const auto& [var, value] : out)
+			if (tref v = tau::trim(var); is_child<node>(v, tau::io_var))
+				given.insert(get_var_name<node>(v));
+		for (tref v : shape.io_vars) {
+			if (tau::get(v)[0].is_input_variable()) continue;
+			const std::string name = get_var_name<node>(v);
+			if (given.contains(name) || !(is_reserved_stream_name(name)
+				|| name.starts_with("w_ps"))) continue;
+			const size_t type = tau::get(v).get_ba_type();
+			out.emplace(build_out_var_at_n<node>(name, t, type),
+				typed_default_constant<node>(type));
+			given.insert(name);
+		}
 	}
 	// Keeps the values of the hidden streams @p out gives, those of the
 	// steps the window still reads.
