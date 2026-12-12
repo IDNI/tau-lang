@@ -98,6 +98,84 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	return nn;
 }
 
+// Whether rule @p r rewrites the call @p n itself (not a call inside it): its
+// head matches @p n and its body can be built there (a shift below index 0
+// cannot, and then the rule does not apply).
+template <NodeType node>
+bool rule_rewrites_at(const rewriter::rule& r, tref n) {
+	using tau = tree<node>;
+	static const auto is_capture = [](const tref& c) {
+		return tau::get(c).is(node::type::capture);
+	};
+	rewriter::pattern_matcher2<node, decltype(is_capture)> m{ r, is_capture };
+	m(n);
+	const auto it = m.changes.find(n);
+	if (it == m.changes.end()) return false;
+	// Without a match the matcher stores the node rebuilt from its children.
+	const auto& t = tau::get(n);
+	trefs ch;
+	for (tref c : t.children()) ch.push_back(c);
+	return it->second != tau::get(t.value, ch);
+}
+
+// nso_rr_apply(rs[i], n), except at a call that one of the rules rs[j], j in
+// @p earlier, rewrites: that call is theirs and is left as it is. The check
+// is made on the call as the rule sees it, after the calls in its arguments
+// were rewritten, so a call whose arguments only now match an earlier head
+// is left too.
+template <NodeType node>
+tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
+	const std::vector<size_t>& earlier, tref n)
+{
+	using tau = tree<node>;
+	static const auto is_capture = [](const tref& c) {
+		return tau::get(c).is(node::type::capture);
+	};
+	const rewriter::rule ar = alpha_shift_rule_body<node>(rs[i], n);
+	const tref head = rs[i].first->get();
+	auto own_call = [&](const subtree_map<node, tref>& env) {
+		// the call as matched: the head with its parameters bound
+		const tref call = rewriter::replace<node>(head, env);
+		for (size_t j : earlier)
+			if (rule_rewrites_at<node>(rs[j], call)) return false;
+		return true;
+	};
+	// The post-order matcher of rewriter::apply_rule, with a match at a
+	// call that is not the rule's own undone (the node is rebuilt from its
+	// children, as the matcher does when nothing matches). A false from the
+	// matcher ends the traversal, as in apply_rule.
+	struct guarded {
+		rewriter::pattern_matcher2<node, decltype(is_capture)> base;
+		decltype(own_call)& own;
+		bool operator()(tref m) {
+			if (base.changes.contains(m)) return true;
+			if (!base(m)) return false;
+			const auto it = base.changes.find(m);
+			if (it == base.changes.end()) return true;
+			const auto& t = tau::get(m);
+			trefs ch;
+			for (tref c : t.children())
+				ch.push_back(get_cached<node>(c, base.changes));
+			tref rebuilt = tau::get(t.value, ch);
+			if (it->second != rebuilt && !own(base.get_env()))
+				it->second = rebuilt;
+			return true;
+		}
+	} matcher{ { ar, is_capture }, own_call };
+	post_order<node>(n).search_unique(matcher);
+	tref nn = matcher.base.replace_root(n);
+	if (rule_counting) {
+		auto name = to_str<node>(rs[i]);
+		++rule_apply_counts<node>()[name];
+		if (n != nn) ++rule_hit_counts<node>()[name];
+	}
+	if (n != nn) {
+		LOG_DEBUG << "Rule " << LOG_RULE(rs[i]) << " rewrote " << LOG_FM(n)
+			<< " to " << LOG_FM(nn);
+	}
+	return nn;
+}
+
 /** @internal @copydoc nso_rr_apply(const rewriter::rules&, tref) @endinternal */
 template <NodeType node>
 tref nso_rr_apply(const rewriter::rules& rs, tref n) {
@@ -128,12 +206,26 @@ tref nso_rr_apply(const rewriter::rules& rs, tref n) {
 			present.insert(get_rr_sig<node>(ref));
 	};
 	add_sigs(n);
+	// A call belongs to the first rule of the list whose head rewrites it;
+	// the rules of one head signature come most specific first
+	// (order_rules_most_specific_first). So a rule leaves alone a call that
+	// an earlier rule of its signature rewrites. Such a call can show up
+	// after that rule's turn: a body brings it in, or a rewrite of its
+	// arguments makes it match. It is rewritten in the next round.
+	std::unordered_map<rr_sig, std::vector<size_t>> earlier;
 	tref nn = n;
-	for (auto& r : rs) {
-		if (tref h = unwrap_to_ref<node>(r.first->get());
-			h && !present.contains(get_rr_sig<node>(h)))
-				continue;
-		tref next = nso_rr_apply<node>(r, nn);
+	for (size_t i = 0; i < rs.size(); ++i) {
+		const auto& r = rs[i];
+		std::vector<size_t>* same = nullptr;
+		if (tref h = unwrap_to_ref<node>(r.first->get())) {
+			const rr_sig s = get_rr_sig<node>(h);
+			same = &earlier[s];
+			if (!present.contains(s)) { same->push_back(i); continue; }
+		}
+		tref next = same && !same->empty()
+			? nso_rr_apply_unless_earlier<node>(rs, i, *same, nn)
+			: nso_rr_apply<node>(r, nn);
+		if (same) same->push_back(i);
 		if (next != nn) nn = next, add_sigs(r.second->get());
 	}
 
@@ -403,6 +495,69 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	return ret;
 }
 
+// The argument terms of a call or a definition head.
+template <NodeType node>
+trefs ref_arg_terms(tref ref) {
+	using tau = tree<node>;
+	trefs args;
+	const auto& t = tau::get(ref);
+	for (size_t i = 0; i < t.children_size(); ++i)
+		if (const auto& c = t[i]; c.is(tau::ref_args))
+			for (size_t j = 0; j < c.children_size(); ++j)
+				args.push_back(c[j].first());
+	return args;
+}
+
+// The rules @p rs with the rules of each head signature ordered most specific
+// first, each signature's rules kept in the places they had among the other
+// rules. A head comes first when it has fewer relative indices (`f[0]` before
+// `f[n]`: an initial condition before its recurrence), then when its
+// arguments hold more of a pattern: more nodes other than parameters, plus
+// one for each repeated use of a parameter (`p(0)` before `p(x)`, `h(x, x)`
+// before `h(x, y)`). So a head comes before every head it is an instance of:
+// an instance binds a relative index to a number, which lowers the first
+// count, or a parameter of the arguments to a term or to another parameter,
+// which raises the second. Ties keep the order of the definitions.
+// nso_rr_apply(rules) gives each call to the first of the rules whose head
+// rewrites it, so of two heads that match a call the more specific one
+// applies, whatever the order in which they were defined.
+template <NodeType node>
+rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	// (relative indices, pattern size of the arguments)
+	std::vector<std::pair<size_t, size_t>> key(rs.size());
+	std::map<rr_sig, std::vector<size_t>> places;
+	for (size_t i = 0; i < rs.size(); ++i) {
+		tref h = unwrap_to_ref<node>(rs[i].first->get());
+		if (!h) continue;
+		places[get_rr_sig<node>(h)].push_back(i);
+		for (const auto& o : (tt(h) | tau::offsets || tau::offset)())
+			if (o[0].get_type() == tau::capture) ++key[i].first;
+		std::map<size_t, size_t> uses;
+		std::function<void(tref)> count = [&](tref m) {
+			const auto& t = tau::get(m);
+			if (t.is(tau::capture)) { ++uses[t.data()]; return; }
+			++key[i].second;
+			for (tref c : t.children()) count(c);
+		};
+		for (tref a : ref_arg_terms<node>(h)) count(a);
+		for (const auto& u : uses) key[i].second += u.second - 1;
+	}
+	rewriter::rules out = rs;
+	for (const auto& [sig, at] : places) {
+		if (at.size() < 2) continue;
+		std::vector<size_t> order = at;
+		std::ranges::stable_sort(order, [&key](size_t a, size_t b) {
+			if (key[a].first != key[b].first)
+				return key[a].first < key[b].first;
+			return key[a].second > key[b].second;
+		});
+		for (size_t k = 0; k < at.size(); ++k) out[at[k]] = rs[order[k]];
+	}
+	return out;
+}
+
 // The first call in @p fm whose definition rule depends on the values of its
 // arguments, not on their text, or nullptr.
 //
@@ -431,15 +586,7 @@ tref undecided_call(const rewriter::rules& rules, tref fm) {
 		return name_key{ s.name, s.arg_arity };
 	};
 	// the argument terms of a call or a head
-	auto args_of = [](tref ref) {
-		trefs args;
-		const auto& t = tau::get(ref);
-		for (size_t i = 0; i < t.children_size(); ++i)
-			if (const auto& c = t[i]; c.is(tau::ref_args))
-				for (size_t j = 0; j < c.children_size(); ++j)
-					args.push_back(c[j].first());
-		return args;
-	};
+	auto args_of = [](tref ref) { return ref_arg_terms<node>(ref); };
 	auto capture_of = [](tref arg) -> tref {
 		const auto& t = tau::get(arg);
 		if (t.is(tau::capture)) return arg;
@@ -671,6 +818,8 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 	LOG_DEBUG << "Applying the recurrence relations of the spec: "
 		<< LOG_RR(nso_rr);
 	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
+	rr_.rec_relations = order_rules_most_specific_first<node>(
+		rr_.rec_relations);
 	// before the fixpoints, which expand their calls rule by rule
 	{
 		TAU_TRY(tref checked, refuse_undecided_calls<node>(
