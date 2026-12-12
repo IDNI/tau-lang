@@ -2357,9 +2357,10 @@ inline void reset_witness_counter(int first = 0) {
 // Each temporal case is the expansion law of its operator (`G φ = φ ∧ X G φ`,
 // `φ U ψ = ψ ∨ (φ ∧ X(φ U ψ))`, ...) with the now-part shifted one step into
 // the past and the future part left where it is, so no next-step operator is
-// needed. Atoms shift their lookback by one; a fixed-time atom names the same
-// step whatever the position, so it stays. Past operators have no lookback
-// form here and are refused.
+// needed. Atoms shift their lookback by one, and a time constraint its
+// numeral (`[t op k]` at t is `[t op k+1]` at t+1); a fixed-time atom names
+// the same step whatever the position, so it stays. Past operators have no
+// lookback form here and are refused.
 template <NodeType node>
 static result<tref> shift_one_step(tref fm) {
 	using tau = tree<node>;
@@ -2435,6 +2436,14 @@ static result<tref> shift_one_step(tref fm) {
 	case tau::wff_ex: case tau::wff_all:
 		return r.with_error(code::unsupported_operation,
 			"a data quantifier under E has no one-step unfolding");
+	case tau::constraint: {
+		const auto& c = op[0];
+		trefs ch;
+		for (tref x : c.get_children()) ch.push_back(tau::get(x).is(tau::num)
+			? tau::get_num(tau::get(x).get_num() + 1) : x);
+		return r.with_value(tau::get(tau::wff,
+			tau::get(tau::constraint, tau::get(c.value, ch))));
+	}
 	default: {
 		auto io = tau::get(fm).select_top(is_child<node, tau::io_var>);
 		return r.with_value(shift_io_vars_in_fm<node>(fm, io, 1));

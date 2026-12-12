@@ -59,6 +59,19 @@ add_repl_test(ctl_star-realizable_E_F_input
 # 1 and 0; decided on codes within the round cap of a game over formulas
 add_repl_test(ctl_star-realizable_E_always_input_both_values
 	"fragment ctl_star. set ltl-refinement-rounds 4. realizable (E (always i1[t] = 1)) && (E (always i1[t] = 0))" ": F" REQUIRES ltlsynt)
+# The one-step unfolding of an E beside an input stream moves its time
+# constraints with its stream reads: asked at step 0, [t = 0] holds there
+# and [t = 1] does not, with or without the input.
+foreach(_case "t0_output;0;1;T" "t0_input;0;i1[t]:bv[1];T"
+		"t1_output;1;1;F" "t1_input;1;i1[t]:bv[1];F")
+	list(GET _case 0 _name)
+	list(GET _case 1 _k)
+	list(GET _case 2 _rhs)
+	list(GET _case 3 _verdict)
+	add_repl_test(ctl_star-realizable_E_time_constraint_${_name}
+		"fragment ctl_star. realizable (E ([t = ${_k}] && o2[t]:bv[1] = 1)) && G(o1[t]:bv[1] = ${_rhs})"
+		": ${_verdict}" REQUIRES ltlsynt)
+endforeach()
 # a past operator under E keeps the all-paths encoding: undecided, not F
 add_repl_test(ctl_star-realizable_E_since_undecided
 	"fragment ctl_star. realizable E ((i1[t] = 1) since (i1[t] = 0))"
