@@ -2019,16 +2019,18 @@ static result<void> add_consistency_constraints(
 		const auto input_cls = independence_classes<node>(input_fs);
 		for (size_t k = 0; k < inputs.size(); ++k)
 			groups[input_cls[k]].push_back(inputs[k]);
-		// 2^n valuations per group; beyond the subset cap the rest is
-		// left to the verdict-incomplete flag
+		// 2^n valuations per group. A positive cap admits a group when
+		// it covers all 2^n of them; a larger group is skipped, and the
+		// verdict-incomplete flag records that. A cap of 0 admits every
+		// group, and only the limits of the command stop its search.
 		const size_t subset_cap = max_consistency_subsets();
+		constexpr size_t word_bits = std::numeric_limits<size_t>::digits;
 		for (auto& [type, g] : groups) {
 			if (g.size() < 3) continue;
 			const size_t n = g.size();
-			// 2^n valuations: the cap bounds them, and the 20 keeps
-			// an unlimited cap (0) from enumerating a million
-			if (n >= 20 || (subset_cap
-				&& (size_t{1} << n) > subset_cap))
+			// from n = word_bits on, 2^n exceeds every cap
+			if (subset_cap && (n >= word_bits
+				|| (size_t{1} << n) > subset_cap))
 			{
 				LOG_WARNING << "[ltl_aba] " << n << " input atoms of one "
 					"type exceed the consistency subset cap (--max-"
@@ -2038,35 +2040,45 @@ static result<void> add_consistency_constraints(
 				ltl_verdict_incomplete = true;
 				continue;
 			}
-			auto lit = [&](size_t k, bool pos) {
-				return pos ? atoms[g[k]].first
-					: tau::build_wff_neg(atoms[g[k]].first);
-			};
-			for (size_t v = 0; v < (size_t{1} << n); ++v) {
-				// a valuation already excluded by a single or a pair
-				// needs no clause of its own
-				bool covered = false;
-				for (size_t a = 0; a < n && !covered; ++a) {
-					if (!feas(lit(a, v >> a & 1)))
-						covered = true;
-					for (size_t b = a + 1; b < n && !covered; ++b)
-						if (!feas(tau::build_wff_and(
-							lit(a, v >> a & 1),
-							lit(b, v >> b & 1))))
-							covered = true;
+			// Depth first over the valuations, one polarity per atom:
+			// atom n-1 is set first, false before true, so the
+			// valuations come in the order of their bits read as a
+			// number, atom 0 the lowest. A literal infeasible alone or
+			// with one set before it cuts its branch: that single or
+			// pair has its assumption above, and it excludes every
+			// valuation below. These checks read undecided as feasible
+			// and mark nothing, since all they do is send a valuation on
+			// to its joint check, which marks for itself.
+			std::vector<bool> positive(n, false);
+			trefs literals(n);
+			size_t i = n - 1;
+			while (i < n) {
+				poll_limits();
+				tref atom = atoms[g[i]].first;
+				literals[i] = positive[i] ? atom
+					: tau::build_wff_neg(atom);
+				bool covered = !feas(literals[i], /*marks=*/false);
+				for (size_t j = i + 1; j < n && !covered; ++j)
+					covered = !feas(tau::build_wff_and(literals[i],
+						literals[j]), /*marks=*/false);
+				if (!covered && i > 0) {
+					positive[--i] = false;
+					continue;
 				}
-				if (covered) continue;
-				tref all = lit(0, v & 1);
-				std::string text = (v & 1) ? atoms[g[0]].second
-					: "!(" + atoms[g[0]].second + ")";
-				for (size_t k = 1; k < n; ++k) {
-					bool pos = v >> k & 1;
-					all = tau::build_wff_and(all, lit(k, pos));
-					text += " && " + (pos ? atoms[g[k]].second
-						: "!(" + atoms[g[k]].second + ")");
-				}
-				if (!feas(all))
+				if (!covered && !feas(tau::build_wff_and(literals))) {
+					std::string text;
+					for (size_t k = 0; k < n; ++k) {
+						const auto& p = atoms[g[k]].second;
+						if (k) text += " && ";
+						text += positive[k] ? p : "!(" + p + ")";
+					}
 					assume("G(!(" + text + "))");
+				}
+				// the next valuation: the lowest atom from i up that is
+				// still false turns true, and the atoms below it start
+				// again from false; when every one is true, all are done
+				while (i < n && positive[i]) ++i;
+				if (i < n) positive[i] = true;
 			}
 		}
 	}
