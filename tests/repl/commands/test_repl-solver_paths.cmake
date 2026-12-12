@@ -165,6 +165,21 @@ add_repl_test(solver_paths-trailing_operator_hint
 	"sat o1[t]:bv[1] = 1 &&"
 	"hint: the input ends with '&&', which needs an operand after it"
 	FAIL_REGEX "spec terminator" NO_TRACE)
+# The '.' is optional, so a parse error elsewhere gets no hint that it is
+# missing.
+add_repl_test(solver_paths-no_terminator_hint
+	"sat o1[t] = = 0" "Syntax Error: Unexpected '='"
+	FAIL_REGEX "spec terminator" NO_TRACE)
+# A call at a negative index of a recurrence relation is refused, in the main
+# formula as in a definition's head: unfolding it would never end.
+add_repl_test(solver_paths-negative_recurrence_index_in_a_call
+	"f[0](x) := x. f[n](x) := f[n-1](x)'. normalize f[-1](y) = 0"
+	"Index in recurrence relation is negative \\(value=f\\[-1\\]\\(y\\)\\)"
+	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
+add_repl_test(solver_paths-negative_recurrence_index_in_a_predicate_call
+	"p[0](x) := x = 0. p[n](x) := p[n-1](x'). normalize p[-1](y)"
+	"Index in recurrence relation is negative \\(value=p\\[-1\\]\\(y\\)\\)"
+	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
 
 # A free variable in a cast operand is one element with its occurrences
 # outside the cast: one variable, one type. Truth tables by enumeration over
