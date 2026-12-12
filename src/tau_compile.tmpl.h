@@ -307,9 +307,10 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"#include <string>\n"
 		"#include <utility>\n"
 		"#include <vector>\n"
-#ifdef TAU_CODEGEN_ARTIFACT_PREINST
+		// the SDK the artifact links decides, not the tau that emits it
+		"#ifdef TAU_CODEGEN_ARTIFACT_PREINST\n"
 		"#include \"artifact_pack_extern.h\"\n"
-#endif
+		"#endif\n"
 		"using namespace std;\n"
 		"using namespace idni::tau_lang;\n"
 		"using node_t = tau_pack::node_t;\n"
@@ -890,10 +891,13 @@ result<codegen_result> gen_spec(
 		verb + ": failed to parse spec");
 	// the warning `run` gives about a spec with no future operator
 	warn_implicit_always<Node>(spec_tree, r);
-	// As written, as `run` checks it (get_interpreter).
+	// As written, as `run` checks it (get_interpreter): a free variable,
+	// and a stream that bears a name Tau keeps for its own streams.
 	if (auto names = spec_free_variables<Node>(spec_tree); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
+	TAU_TRY([[maybe_unused]] bool accepted,
+		tau_api::run_accepts(spec_tree, false));
 	// Each clause keeps the warm-up it is written with.
 	TAU_TRY(spec_tree, tau_api::pin_main(spec_tree));
 	spec_tree = tree<Node>::reget(spec_tree);
