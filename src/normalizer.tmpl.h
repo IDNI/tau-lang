@@ -189,7 +189,10 @@ result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
 	// an argument of an unresolved predicate reference (`wff_ref`), or
 	// entangled with one through a shared atom, so it is not
 	// Boole-decomposed. It is keyed on the nodes of the tree the previous
-	// pass rebuilt.
+	// pass rebuilt, its bound variables included, and anti_prenex starts by
+	// canonizing the quantifier ids: they are canonized before each
+	// analysis, or a verdict recorded for one binder is read for another
+	// that anti_prenex renames to its name.
 	//
 	// The two passes are not collapsible into one: either single-pass
 	// variant fails `test_integration-interpreter-bv`'s "nested conditionals
@@ -201,6 +204,7 @@ result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
 	// `blast_block` hands to the solver, read only the boolean `el.skip(n)`.
 	{
 		analysis_context<node> ctx1;          // arith_is_solver_owned = true
+		form = canonize_quantifier_ids<node>(form);
 		const eliminability<node> el1 = analyse_formula<node>(form, ctx1);
 		TAU_TRY(form, anti_prenex<node>(form, el1));
 	}
@@ -267,6 +271,7 @@ result<tref> eliminate_arithmetic_and_quantifiers(tref form) {
 	// Boole-decomposition branch the paragraph above asks for.
 	analysis_context<node> ctx2;
 	ctx2.arith_is_solver_owned = !has_foreign_arith_constant<node>(form);
+	form = canonize_quantifier_ids<node>(form);
 	const eliminability<node> el2 = analyse_formula<node>(form, ctx2);
 	TAU_TRY(form, anti_prenex<node>(form, el2));
 	TAU_TRY(form, resolve_quantifiers<node>(form));
