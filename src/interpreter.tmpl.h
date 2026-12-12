@@ -1619,6 +1619,32 @@ static int_t constants_start_time(const trefs& io_vars,
 		aw_warm_up - get_max_shift<node>(io_vars));
 }
 
+// The body of the always statement of @p clause, a part of a clause whose
+// always part reads @p aw_warm_up steps back, when the executable form of
+// @p clause would read its time constraints a step late: when the body names
+// a time constraint and neither it nor the clause reads a step before its
+// own. nullptr otherwise. The transform turns each constraint into a flag
+// stream whose rule reads the flag one step back, and shifts such a body back
+// one step to meet it (always_to_unbounded_continuation), so the executable
+// reads one step back. The interpreter starts every part at the deepest
+// lookback of any (compute_lookback_and_initial), and that lag, which the
+// clause is not written with, would start the run, and the run again at the
+// step an update takes effect at, a step late: o1[0] free in
+// `always (o1[t] = 1 && ([t > 2] -> o2[t] = 1))`, where a clause that reads no
+// step before its own starts at step 0 (README, "Lookback initialization").
+// get_executable_spec plays such a body as written instead, each constraint
+// decided on the run's clock at each step (decide_time_constraints).
+template <NodeType node>
+static tref clock_read_body(tref clause, const int_t aw_warm_up) {
+	using tau = tree<node>;
+	if (aw_warm_up != 0) return nullptr;
+	tref aw = tau::get(clause).find_top(is_child<node, tau::wff_always>);
+	if (!aw || !tau::get(aw).find_top(is<node, tau::constraint>)
+		|| get_max_shift<node>(tau::get(aw).select_top(
+			is_child<node, tau::io_var>)) != 0) return nullptr;
+	return tau::trim2(aw);
+}
+
 // The condition on the uninterpreted constants under which @p part, a part
 // of a clause of a safety specification whose always part reads
 // @p aw_warm_up steps back, is executable from step 0: what
@@ -4319,7 +4345,9 @@ std::pair<trefs, bool> interpreter<node>::build_inputs_for_step(
 // @p f with each time constraint (`[t > 3]`) decided at step @p t. A
 // continuation kept as its always body, without the executability transform
 // that turns the constraints into flag streams (compute_part_continuations),
-// holds them as written, and the solver takes no time constraint.
+// holds them as written, as does the executable of a part whose body reads
+// no step before its own (clock_read_body), and the solver takes no time
+// constraint.
 template <NodeType node>
 static tref decide_time_constraints(tref f, const int_t t) {
 	using tau = tree<node>;
@@ -4508,6 +4536,21 @@ result<tref> interpreter<node>::get_executable_spec(
 	// compute model for uninterpreted constants and solve it
 	const int_t at = constants_start_time<node>(io_vars, start_time,
 		aw_warm_up);
+	// A body whose time constraints the executable reads a step late
+	// (clock_read_body) is played as written, beside the frame the
+	// executable asks at its first step: `at` plus its lookback, the step
+	// the constants are read at below. The steps of the body alone do not
+	// ask what that frame holds: the fixed positions, among them the steps
+	// at which the constraints change (unrolled, with the initial values of
+	// their flags), and the witness of a sometimes statement.
+	const tref body = clock_read_body<node>(clause, aw_warm_up);
+	tref first_frame = nullptr;
+	if (body) {
+		TAU_TRY(const int_t first, checked_time_point(
+			int64_t{ get_max_shift<node>(io_vars) } + at));
+		TAU_TRY(first_frame, fm_at_time_point<node>(executable, io_vars,
+			first));
+	}
 	TAU_TRY(tref constraints, get_uninterpreted_constants_constraints<node>(
 		executable, io_vars, at));
 	if (tau::get(constraints).equals_F()) {
@@ -4516,12 +4559,27 @@ result<tref> interpreter<node>::get_executable_spec(
 	}
 	LOG_DEBUG << "Constraints on the uninterpreted constants: "
 		<< LOG_FM(constraints);
-	if (!tau::get(constraints).equals_T()) {
+	trefs body_constants;
+	if (body) {
+		// normalized, which folds the initial values of the flags: an
+		// input the frame reads only behind a time constraint that is
+		// false there is not asked
+		TAU_TRY(tref frame, normalize_non_temp<node>(first_frame));
+		executable = tau::build_wff_and(frame, body);
+		// a constant the transform folded away may still be read by the
+		// body: it gets its value for the run too
+		body_constants = constants_of<node>(body);
+		LOG_DEBUG << "The always body is played as written, its time "
+			"constraints decided on the run's clock, beside the first "
+			"frame of its executable form: " << LOG_FM(executable);
+	}
+	if (!tau::get(constraints).equals_T() || !body_constants.empty()) {
 		auto sc = r.open("solve_uninterpreted_constants");
 		// the chooser's refusal (UNKNOWN) is kept as it is: the run says
-		// why, rather than calling the specification unsatisfiable
+		// why, rather than calling the specification unsatisfiable. It
+		// chooses the constants of the condition and those of the body.
 		TAU_TRY(auto values, choose_constant_values<node>(constraints,
-			constants_of<node>(constraints)));
+			body_constants));
 		subtree_map<node, tref> model;
 		for (const auto& [c, v] : values) model.emplace(c->get(), v->get());
 
@@ -5178,12 +5236,13 @@ result<typename interpreter<node>::update_plan>
 		return r;
 	}
 	// An update that only adds outputs and reads a running input before
-	// its step, or names a time constraint, is played by the data game,
-	// which starts from the values the run played. The safety plan would
-	// start every part at the deepest lookback, and so leave even a kept
-	// part that reads only the current step unplayed at the first step.
-	// The game moves every time constraint onto its own clock
-	// (plan_data_game_update), so each part keeps its clock there.
+	// its step is played by the data game, which starts from the values
+	// the run played: the safety plan would start every part at the
+	// deepest lookback, and so leave even a kept part that reads only the
+	// current step unplayed at the first step. So is one that only adds
+	// outputs and names a time constraint. The game moves every time
+	// constraint onto its own clock (plan_data_game_update), so each part
+	// keeps its clock there.
 	auto extends_from_history = [&] {
 		bool new_output = false, past_input = false;
 		for (tref v : tau::get(update).select_top(

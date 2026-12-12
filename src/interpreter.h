@@ -1119,7 +1119,12 @@ private:
 
 	/// @brief The executable form (unbounded continuation) of a spec clause.
 	/// Solves the clause's uninterpreted constants and substitutes their
-	/// model into both the clause and the result.
+	/// model into both the clause and the result. A clause whose always
+	/// body names a time constraint and reads, like the clause, no step
+	/// before its own gets that body as written instead of its unbounded
+	/// continuation, beside the frame the continuation asks at its first
+	/// step (clock_read_body): the flags of the continuation read one step
+	/// back, which would start the run a step late.
 	/// @param clause The clause; rewritten in place with that model.
 	/// @param start_time Time point the clause starts at.
 	/// @param chosen When not null, the constants chosen so far with their
