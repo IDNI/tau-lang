@@ -226,7 +226,7 @@ add_repl_budget_test(sat_cmd-bv_budget_asked_twice
 	"sat (G ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ((i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))). sat (G ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ((i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16])))")
 if(TEST "test_repl-sat_cmd-bv_budget_asked_twice")
 	set_tests_properties("test_repl-sat_cmd-bv_budget_asked_twice" PROPERTIES
-		PASS_REGULAR_EXPRESSION "passed its time budget.*passed its time budget")
+		PASS_REGULAR_EXPRESSION "bitvector time limit reached.*bitvector time limit reached")
 endif()
 
 # A ground qlt formula over named endpoints that holds wherever they lie.
