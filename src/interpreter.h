@@ -861,6 +861,43 @@ private:
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
+	/// A top-level `sometimes` statement of the running spec and the step
+	/// its obligation counts from: the start of the run, or the step of
+	/// the revision that last rebuilt its part. A witness counts only
+	/// when it reads no step before that one.
+	struct goal_record {
+		htref goal;
+		int_t start = 0;
+		/// The body held at a step since `start`.
+		bool met = false;
+		/// The body at a step where it read a value not yet played (a
+		/// fixed later step): time constraints evaluated, the memory of
+		/// that step put in. Decided by the later steps.
+		std::vector<htref> waiting;
+	};
+	/// One record per running goal and start (running_goals); a
+	/// revision drops the met ones from the spec it revises.
+	std::vector<goal_record> goal_records_;
+	/// Per part of original_spec, the step its goals count from (0 when
+	/// missing); set by update() and reset().
+	std::vector<int_t> part_goal_start_;
+	/// @brief The top-level `sometimes` statements of the running spec,
+	/// each with the step it counts from: the data game's specs when the
+	/// run plays one, else the parts of original_spec.
+	std::vector<std::pair<tref, int_t>> running_goals() const;
+	/// @brief Keep the records of the running goals only, adding a fresh
+	/// record for a goal or start not seen before.
+	void sync_goal_records();
+	/// @brief Record which goals step @p completed_time_point meets:
+	/// a waiting body decided by the values now in memory, or the body
+	/// at this step. Called at the end of step(), before the memory of
+	/// that step can be pruned.
+	void record_fulfilled_goals(int_t completed_time_point);
+	/// @brief Whether the goal @p st counting from @p start is met.
+	bool goal_fulfilled(tref st, int_t start) const;
+	/// @brief @p alt without its top-level `sometimes` statements that
+	/// are met, counting from @p start.
+	tref drop_fulfilled_goals(tref alt, int_t start) const;
 	/// @brief Run bintree<node>::gc(keep) if the trigger condition is met.
 	/// @param pin Optional caller-held map whose nodes must survive the
 	/// sweep (collect_live_refs cannot see locals).
@@ -899,6 +936,9 @@ private:
 		/// The CTL* witness outputs (name, type id) the candidate adds;
 		/// update() registers them in the session's io context.
 		std::vector<std::pair<std::string, size_t>> witnesses;
+		/// Per part of the revised spec, the step its goals count
+		/// from (plan_update); empty when every part was rebuilt.
+		std::vector<int_t> goal_start;
 		// The union-find's move constructor is explicit, so the members
 		// are direct-initialized here rather than brace-aggregated.
 		update_plan(std::vector<htrefs>&& c,
