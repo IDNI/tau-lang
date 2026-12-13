@@ -1924,13 +1924,18 @@ ltl_to_safety_formula_full(tref fm,
 		auto refined = refine_or_observe<node>(fm, sol, false);
 		if (!refined.has_value()) {
 			on_data(true);
-			if (!has_data()) {
-				r.merge(std::move(refined));
-				return std::move(r);
+			// the data game decides what the refinement left open: it
+			// gives the strategy to play, or shows that none exists. The
+			// UNKNOWN that closed the refinement is then no answer.
+			if (has_data() || data_unrealizable) {
+				report tried = std::move(refined).report();
+				hide_superseded_unknowns(tried);
+				rejected("the ABA refinement of the strategy failed",
+					std::move(tried));
+				return nothing();
 			}
-			rejected("the ABA refinement of the strategy failed",
-				std::move(refined).report());
-			return nothing();
+			r.merge(std::move(refined));
+			return std::move(r);
 		}
 		if (!refined.value()) {
 			LOG_DEBUG << "No strategy survives the ABA refinement";

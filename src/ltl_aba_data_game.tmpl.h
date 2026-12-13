@@ -4322,8 +4322,8 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // regions follow, in this call or after it (a program's strategy): no bound
 // of the method then gives the codes up, and only the limits of the command
 // end them. With `needs_strategy` too, a verdict that comes with no
-// strategy is not sought: the regions that keep their quantifiers, which
-// give no moves to play, are not asked.
+// strategy is not given: the regions that keep their quantifiers give no
+// moves to play, so only the environment's win there decides the game.
 template <NodeType node>
 static result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
@@ -4549,9 +4549,11 @@ static result<data_game_verdict> solve_data_game_once(
 			&& !constants_won;
 		if (!formulas || (wins && !moves_only) || (moves_only && mode))
 			break;
-		// The regions that keep quantifiers give no moves to play, so a
-		// caller that needs the strategy does not ask them.
-		if (mode && keep && needs_strategy) break;
+		// The regions that keep quantifiers give no moves to play: for a
+		// caller that needs the strategy, only the environment's win there
+		// decides the game, as it decides the verdict of a caller that
+		// asks for no strategy.
+		const bool loss_only = mode && keep && needs_strategy;
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
@@ -4561,6 +4563,7 @@ static result<data_game_verdict> solve_data_game_once(
 				deadline);
 			auto w = solver.solve_all();
 			if (w) wins = regions.reached(w->sys[arena.init]);
+			if (loss_only && wins && *wins) wins.reset();
 		}
 		// a region that keeps quantifiers gives no moves to play; the
 		// build reads the eliminations of the verdict's regions back
