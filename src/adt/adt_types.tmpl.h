@@ -173,23 +173,6 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				if (!claim({ std::move(lm) })) return false;
 			}
 
-			// Walk the finished one-level members to the flat leaf list
-			// `members` returns: a base-typed member is already a leaf; a
-			// linking member's leaves are its target's own (already-walked
-			// and cached) leaves, with its own name prefixed onto each path.
-			for (const auto& lm : result.level_members) {
-				if (lm.base_type) {
-					result.members.push_back(adt_member<node>{
-						{ lm.name }, lm.base_type });
-				} else {
-					for (const auto& sm : reg.resolved_.at(lm.adt_type).members) {
-						std::vector<size_t> path{ lm.name };
-						path.insert(path.end(), sm.path.begin(), sm.path.end());
-						result.members.push_back(adt_member<node>{
-							std::move(path), sm.base_type });
-					}
-				}
-			}
 		} else {
 			// Alias case: type_body's children are [type, subtype?]
 			// directly (no `typed` wrapper -- see grammar note above).
@@ -260,7 +243,27 @@ tref adt_registry<node>::alias_target(size_t name_sid) const {
 /** @internal @copydoc adt_registry::members @endinternal */
 template <NodeType node>
 const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid) const {
-	return resolved_.at(name_sid).members;
+	const resolved_type& t = resolved_.at(name_sid);
+	if (!t.members.empty()) return t.members;
+	// Walk the one-level members to the flat leaf list, once: a
+	// base-typed member is already a leaf; a linking member's leaves are
+	// its target's own (walked and kept the same way), with its own name
+	// prefixed onto each path. A link never reaches back to this type
+	// (build refuses a cycle), so the recursion ends.
+	std::vector<adt_member<node>> flat;
+	for (const auto& lm : t.level_members) {
+		if (lm.base_type) {
+			flat.push_back(adt_member<node>{ { lm.name }, lm.base_type });
+			continue;
+		}
+		for (const auto& sm : members(lm.adt_type)) {
+			std::vector<size_t> path{ lm.name };
+			path.insert(path.end(), sm.path.begin(), sm.path.end());
+			flat.push_back(adt_member<node>{ std::move(path), sm.base_type });
+		}
+	}
+	t.members = std::move(flat);
+	return t.members;
 }
 
 /** @internal @copydoc adt_registry::empty @endinternal */

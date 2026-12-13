@@ -414,7 +414,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 
 template <NodeType node>
 result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
-		adt_scope_stack scopes, io_context<node>* ctx);
+		const adt_scope_stack& scopes, io_context<node>* ctx);
 
 // Rule 1 (generic context) / rule 5 (errors): a `variable` node reached
 // anywhere other than as a quantifier's bound variable or a direct bf_eq/
@@ -1021,7 +1021,7 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 // above the root that turns out to be.
 template <NodeType node>
 result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
-		adt_scope_stack scopes, io_context<node>* ctx)
+		const adt_scope_stack& scopes, io_context<node>* ctx)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1045,7 +1045,7 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 	switch (nt) {
 	case tau::wff_all: case tau::wff_ex:
 	case tau::bf_fall:  case tau::bf_fex:
-		return adt_flatten_rewrite_quantifier<node>(n, nt, reg, std::move(scopes), ctx);
+		return adt_flatten_rewrite_quantifier<node>(n, nt, reg, scopes, ctx);
 	case tau::bf_eq: case tau::bf_neq:
 		return adt_flatten_rewrite_equality<node>(n, nt, reg, scopes, ctx);
 	case tau::variable:
@@ -1069,7 +1069,7 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 		// never reached here, see adt_flatten_rewrite_rec_relation.
 		return adt_flatten_rewrite_ref<node>(n, reg, scopes, false, ctx);
 	case tau::rec_relation:
-		return adt_flatten_rewrite_rec_relation<node>(n, reg, std::move(scopes), ctx);
+		return adt_flatten_rewrite_rec_relation<node>(n, reg, scopes, ctx);
 	case tau::def_input_cmd: case tau::def_output_cmd: {
 		// REPL form of an io def. adt_flatten_rewrite_io_def's registration
 		// side effect (ctx->adt_streams plus the per-member ctx->inputs/
