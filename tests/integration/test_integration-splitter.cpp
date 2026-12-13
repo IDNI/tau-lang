@@ -313,6 +313,48 @@ TEST_SUITE("Tau_splitter_coeff") {
 // Every case of this suite that tests the bad splitter of a tau formula, and
 // "a bare conjunct beside an always clause is passed over" below, fails on
 // devel 8a7fdf73c: none is a control (run of 6 December 2026, eSc1).
+// The temporal route splits one DNF clause and keeps the others. Its result
+// must still lie strictly below the formula: a clause another clause
+// implies is the one to drop, and a split whose lost part the other clauses
+// cover gives the formula back. Each case fails on review/ohad-prs
+// 2be6c5d80, where the result was equivalent to the formula.
+TEST_SUITE("Tau_splitter_temporal_clauses") {
+	// G p implies F p. The clause dropped as redundant was F p, the one
+	// implied, and the split of G p then stayed inside F p.
+	TEST_CASE("the clause implied by another one is kept") {
+		auto [fm, s] = get_nso_rr_tau_splitter(
+			"(G (o1[t]:sbf = 0 || o1[t]:sbf = 1)) "
+			"|| (F (o1[t]:sbf = 0 || o1[t]:sbf = 1)).",
+			splitter_type::upper);
+		REQUIRE(fm != nullptr);
+		REQUIRE(s != nullptr);
+		CHECK(sat_or_fail(s));
+		CHECK(is_tau_impl<node_t>(s, fm).value());
+		CHECK_FALSE(is_tau_impl<node_t>(fm, s).value());
+	}
+
+	// Neither clause implies the other. The split of the G clause keeps
+	// one of its two disjuncts and loses the runs that reach the other
+	// value; F of that value covers them. Both variants are asked, so
+	// that one of them covers the lost part whichever disjunct the split
+	// keeps.
+	TEST_CASE("a split whose lost part another clause covers is not used") {
+		for (const char* src : {
+			"(G (o1[t]:sbf = 0 || o1[t]:sbf = 1)) || (F o1[t]:sbf = 1).",
+			"(G (o1[t]:sbf = 0 || o1[t]:sbf = 1)) || (F o1[t]:sbf = 0)." })
+		{
+			CAPTURE(src);
+			auto [fm, s] = get_nso_rr_tau_splitter(src,
+				splitter_type::upper);
+			REQUIRE(fm != nullptr);
+			REQUIRE(s != nullptr);
+			CHECK(sat_or_fail(s));
+			CHECK(is_tau_impl<node_t>(s, fm).value());
+			CHECK_FALSE(is_tau_impl<node_t>(fm, s).value());
+		}
+	}
+}
+
 TEST_SUITE("Tau_splitter_uniter_const") {
 	TEST_CASE("Tau_splitter_tau_uniter_const") {
 		const char *src = "<:split1> = 0.";
