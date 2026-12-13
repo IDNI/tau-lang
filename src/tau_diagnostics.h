@@ -88,6 +88,8 @@ struct messages {
 		= "Solutions exist, but no minimum solution was found";
 	static constexpr sv no_maximum_found
 		= "Solutions exist, but no maximum solution was found";
+	static constexpr sv no_least_solution = "Solutions exist, but there is no least solution";
+	static constexpr sv no_greatest_solution = "Solutions exist, but there is no greatest solution";
 	static constexpr sv bdd_node_table_exhausted
 		= "bdd node table exhausted: a node or variable did not fit, so the result "
 		  "is unknown and no answer is given";
