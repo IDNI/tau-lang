@@ -2753,12 +2753,31 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					LOG_DEBUG << "Arithmetic atoms, solved by the theory "
 						<< "solver of the type";
 					tref theory_form = tau::build_wff_and(remaining);
-					TAU_TRY(auto theory_solution, theory_extreme
+					auto theory_r = theory_extreme
 						? (pack_solve_extreme<node, solution<node>>(type,
 							theory_form,
 							options.mode == solver_mode::maximum))
 						: (pack_solve<node, solution<node>>(type,
-							theory_form)));
+							theory_form));
+					// A path the theory solver could not decide (a
+					// formula it does not read, a question it left
+					// open) is no proof that the path has no model.
+					// In general mode another path may still have one,
+					// and the error is the answer only when none has;
+					// an extreme cannot be certified with a path open.
+					if (!theory_r.has_value()) {
+						if (options.mode != solver_mode::general) {
+							r.merge(std::move(theory_r));
+							if (!r.has_error()) r.error(code::solver_error,
+								"the theory solver did not decide a "
+								"path, so no extreme is certified");
+							return r;
+						}
+						if (!undecided)
+							undecided.emplace(std::move(theory_r));
+						skip = true; break;
+					}
+					auto theory_solution = std::move(theory_r).value();
 					if (theory_solution.has_value()) {
 						for (const auto& [var, value] : read_off)
 							clause_solution[var] = value;
