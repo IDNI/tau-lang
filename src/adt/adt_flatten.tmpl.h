@@ -886,10 +886,12 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	result<tref> r;
 	tref head = tau::get(n).first(); // io def's own var_name (bare, no `variable` wrapper)
 	size_t root_sid = tau::get(head).get_string_id();
-	// A redefinition of this SAME root name under a non-tuple annotation (or
-	// none at all) retires any STALE ctx->adt_streams entry a PRIOR
-	// tuple-typed declaration of the same root left behind.
-	// Without this: (1) repl_evaluator::get_applied's own
+	// A redefinition of this SAME root name under a non-tuple annotation
+	// retires any STALE ctx->adt_streams entry a PRIOR tuple-typed
+	// declaration of the same root left behind, with the member streams
+	// that declaration registered: a redeclaration replaces the earlier
+	// definition (README, "Errors and re-declaration"), so they are no
+	// streams any more. Without this: (1) repl_evaluator::get_applied's own
 	// adt_streams-contains skip (repl_evaluator.tmpl.h) would keep treating
 	// this now-plain stream as an already-registered tuple forever, silently
 	// dropping every later normalize/sat/solve/run reference to it; (2)
@@ -897,15 +899,36 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	// (io_context.tmpl.h) would likewise keep refusing
 	// to (re)type/register the redefined plain stream at all. Harmless when
 	// there was nothing to retire (map::erase on a missing key is a no-op).
-	auto retire_stale_adt_stream = [&] { if (ctx) ctx->adt_streams.erase(root_sid); };
+	auto retire_stale_adt_stream = [&] {
+		if (!ctx) return;
+		auto prev = ctx->adt_streams.find(root_sid);
+		if (prev == ctx->adt_streams.end()) return;
+		auto& prev_map = prev->second.is_input ? ctx->inputs : ctx->outputs;
+		for (const auto& c : prev->second.components) {
+			prev_map.erase(c.io_var);
+			ctx->types.erase(c.io_var);
+		}
+		ctx->adt_streams.erase(prev);
+	};
 
 	tref typed_node = adt_flatten_find_child<node>(n, tau::typed);
-	if (!typed_node) { retire_stale_adt_stream(); return r.with_value(n); } // no annotation at all: nothing to do
+	// Without an annotation the def is a plain stream, unless an earlier
+	// declaration gave the root a tuple type: the stream keeps the type it
+	// was first declared with (README, "Errors and re-declaration"), so it
+	// goes down the tuple path below with the members of its layout.
+	std::vector<adt_member<node>> kept_members;
+	size_t tname = 0;
+	if (!typed_node) {
+		if (!ctx) return r.with_value(n);
+		auto prev = ctx->adt_streams.find(root_sid);
+		if (prev == ctx->adt_streams.end()) return r.with_value(n);
+		tname = prev->second.type_sid;
+		for (const auto& c : prev->second.components)
+			kept_members.push_back(adt_member<node>{ c.path, c.base_type });
+	} else tname = tt(typed_node) | tau::type | tt::data;
+	if (typed_node && !reg.defines(tname)) { retire_stale_adt_stream(); return r.with_value(n); } // ordinary base type: untouched
 
-	size_t tname = tt(typed_node) | tau::type | tt::data;
-	if (!reg.defines(tname)) { retire_stale_adt_stream(); return r.with_value(n); } // ordinary base type: untouched
-
-	if (reg.is_alias(tname)) {
+	if (typed_node && reg.is_alias(tname)) {
 		retire_stale_adt_stream();
 		trefs children;
 		for (tref c : tau::get(n).get_children())
@@ -983,7 +1006,7 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	layout.is_input = is_input;
 	layout.stream_id = stream_id;
 
-	for (const auto& m : reg.members(tname)) {
+	for (const auto& m : typed_node ? reg.members(tname) : kept_members) {
 		std::string name = root_name;
 		for (size_t sid : m.path) name += "." + dict(sid);
 		tref member_var = build_canonized_io_var<node>(name);
