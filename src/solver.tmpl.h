@@ -2300,29 +2300,25 @@ static std::string variable_key(tref var) {
 template <NodeType node>
 static result<solution<node>> solve_form(tref form, solver_options options);
 
-// A model x is a product extreme iff it solves F and bounds every model y
-// coordinate by coordinate. The bound variables of the copy start above
-// every binder in F, including binders left for a theory solver.
-template <NodeType node>
-static tref product_extreme_formula(tref form, const trefs& vars, bool maximum) {
-	using tau = tree<node>;
-	int_t id = max_bound_var_id<node>(form);
-	subtree_map<node, tref> renamed;
-	trefs bounds, rivals;
-	for (tref v : vars) {
-		const size_t type = find_ba_type<node>(v);
-		tref y = tau::build_variable(std::to_string(++id), type);
-		rivals.push_back(y);
-		renamed.emplace(v, y);
-		tref lhs = tau::get(tau::bf, v), rhs = tau::get(tau::bf, y);
-		bounds.push_back(maximum ? tau::build_bf_lteq(rhs, lhs)
-			: tau::build_bf_lteq(lhs, rhs));
+// Whether the failure @p rep says only that solutions exist with no
+// least or greatest one, and if so the reason it gives after the message.
+static std::optional<std::string> no_extreme_reason(const report& rep) {
+	std::optional<std::string> reason;
+	for (const auto& n : rep.nodes()) {
+		if (!diag::is_error(n.tag)) continue;
+		if (n.tag != code::solver_error) return std::nullopt;
+		const std::string text(rep.str(n.key));
+		std::optional<std::string> rest;
+		for (std::string_view m : { messages::no_minimum_found,
+			messages::no_maximum_found, messages::no_least_solution,
+			messages::no_greatest_solution })
+			if (text.starts_with(m)) rest = text.substr(m.size());
+		if (!rest) return std::nullopt;
+		if (auto v = node_attr_text(rep, n, label::value))
+			*rest += " (" + *v + ")";
+		if (!reason) reason = std::move(rest);
 	}
-	tref every = tau::build_wff_imply(rewriter::replace<node>(form, renamed),
-		tau::build_wff_and(bounds));
-	for (tref y : rivals)
-		every = tau::build_wff_all(y, every, false);
-	return tau::build_wff_and(form, every);
+	return reason;
 }
 
 // The solutions of the formula, path by path (solve_form checks an extreme
@@ -2450,22 +2446,157 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			return find_ba_type<node>(v) != type;
 		});
 		if (mixed) {
+			// The product order. A greatest solution g bounds every
+			// solution in every coordinate, so it is also the greatest
+			// solution of the path it lies on. No atom relates values of
+			// two types, so the solutions of a path are the product of
+			// the solutions of its atoms of each type, and g is made of
+			// the extremes of those parts. The solver of one type finds
+			// them: its own order (lexicographic for several points or
+			// bitvectors) extends the product order, so a product
+			// extreme is its extreme too. The candidate is a path
+			// extreme that no other one lies beyond, and g, when it
+			// exists, is that candidate. One question decides it: is
+			// there a solution that the candidate does not bound in some
+			// coordinate? With none, the candidate is g. With one, there
+			// is no g, unless a path was left undecided, which might hold
+			// it. No question has a quantifier, so every formula is
+			// solved path by path, as for a single type.
 			solver_options any = options;
 			any.mode = solver_mode::general;
 			any.asked_points.clear();
-			tref query = product_extreme_formula<node>(form, coords, maximum);
-			auto extreme = solve<node>(query, any);
-			if (extreme.has_value()) {
-				if (whole_extreme) *whole_extreme = true;
-				return extreme;
+			// the types of the coordinates, in their order
+			std::vector<size_t> types;
+			for (tref v : coords)
+				if (const size_t t = find_ba_type<node>(v);
+					std::ranges::find(types, t) == types.end())
+					types.push_back(t);
+			std::optional<solution<node>> best;
+			// the first path left undecided, and the first path whose
+			// solutions have no extreme
+			std::optional<result<solution<node>>> open, lacking;
+			auto keep = [&](solution<node>&& cand) -> result<void> {
+				result<void> r;
+				if (!best) { best = std::move(cand); return r.with_value(); }
+				const auto& [lo, hi] = maximum
+					? std::pair{ &best.value(), &cand }
+					: std::pair{ &cand, &best.value() };
+				TAU_TRY(bool lo_below, solution_below<node>(*lo, *hi,
+					options.mode));
+				if (!lo_below) return r.with_value();
+				TAU_TRY(bool hi_below, solution_below<node>(*hi, *lo,
+					options.mode));
+				if (!hi_below) best = std::move(cand);
+				return r.with_value();
+			};
+			trefs paths;
+			if (tau::get(form).equals_T()) paths.push_back(form);
+			else for (tref path : expression_paths<node>(form))
+				paths.push_back(path);
+			for (tref path : paths) {
+				std::map<size_t, trefs> parts;
+				std::vector<size_t> path_types = types;
+				bool split = true;
+				for (tref clause : get_cnf_wff_clauses<node>(path)) {
+					if (tau::get(clause).equals_T()) continue;
+					size_t t = 0;
+					for (tref v : get_free_vars<node>(clause)) {
+						const size_t vt = find_ba_type<node>(v);
+						if (t && vt != t) split = false;
+						t = vt;
+					}
+					if (!t) t = find_ba_type<node>(clause);
+					if (!t) split = false;
+					if (!split) break;
+					if (std::ranges::find(path_types, t) == path_types.end())
+						path_types.push_back(t);
+					parts[t].push_back(clause);
+				}
+				if (!split) {
+					if (!open) {
+						result<solution<node>> u;
+						open = u.with_error(code::solver_error,
+							"a clause relates variables of different "
+							"types, so its path is not decided",
+							{{label::value, truncate_for_message(
+								tau::get(path).to_str())}});
+					}
+					continue;
+				}
+				solution<node> cand;
+				bool skip = false;
+				for (size_t t : path_types) {
+					solver_options one = options;
+					one.asked_points.clear();
+					std::set<std::string> asked;
+					for (tref v : options.asked_points)
+						if (find_ba_type<node>(v) == t
+							&& asked.insert(variable_key<node>(v)).second)
+							one.asked_points.push_back(v);
+					for (tref v : coords)
+						if (find_ba_type<node>(v) == t && point_coordinate(v)
+							&& asked.insert(variable_key<node>(v)).second)
+							one.asked_points.push_back(v);
+					auto it = parts.find(t);
+					// A type with no atom on this path: a value that is
+					// no point takes the default of the mode (below),
+					// and a point is unbounded.
+					if (it == parts.end() && one.asked_points.empty())
+						continue;
+					tref part = it == parts.end() ? tau::_T()
+						: tau::build_wff_and(it->second);
+					auto e = solve<node>(part, one);
+					if (!e.has_value()) {
+						skip = true;
+						if (report_fails_only_with(e.report(), code::unsat))
+							break;
+						if (no_extreme_reason(e.report())) {
+							if (!lacking) lacking = std::move(e);
+						} else if (!open) open = std::move(e);
+						break;
+					}
+					for (auto& [var, value] : e.value())
+						cand.insert_or_assign(var, value);
+				}
+				if (skip) continue;
+				TAU_TRY_VOID(keep(std::move(cand)));
 			}
-			if (!report_fails_only_with(extreme.report(), code::unsat))
-				return extreme;
-			auto model = solve<node>(form, any);
-			if (!model.has_value()) return model;
-			r.merge(std::move(model));
-			return r.with_error(code::solver_error, maximum
-				? messages::no_greatest_solution : messages::no_least_solution);
+			auto no_extreme = [&](const std::string& why) {
+				return r.with_error(code::solver_error, std::string(maximum
+					? messages::no_greatest_solution
+					: messages::no_least_solution) + why);
+			};
+			if (!best) {
+				if (open) return std::move(*open);
+				if (lacking)
+					return no_extreme(*no_extreme_reason(lacking->report()));
+				return r.with_assert_check_error(code::unsat,
+					messages::no_solution_found);
+			}
+			// A value the candidate leaves out takes the default of the
+			// mode, as solution_below compares it.
+			for (tref v : coords) {
+				tref b = tau::get(tau::bf, v);
+				if (best->contains(b) || point_coordinate(v)) continue;
+				const size_t t = find_ba_type<node>(v);
+				best->emplace(b, maximum ? tau::_1(t) : tau::_0(t));
+			}
+			trefs bounds;
+			for (const auto& [v, value] : *best)
+				bounds.push_back(maximum ? tau::build_bf_lteq(v, value)
+					: tau::build_bf_lteq(value, v));
+			auto rival = solve<node>(tau::build_wff_and(form,
+				tau::build_wff_neg(tau::build_wff_and(bounds))), any);
+			if (rival.has_value()) {
+				if (open) return std::move(*open);
+				return no_extreme(maximum
+					? ": a solution is not below the only candidate"
+					: ": a solution is not above the only candidate");
+			}
+			if (!report_fails_only_with(rival.report(), code::unsat))
+				return rival;
+			if (whole_extreme) *whole_extreme = true;
+			return r.with_assert_check_value(std::move(*best));
 		}
 		if (type && !free_vars.empty() && pack_type_is_non_aba_omcat<node>(type)
 			&& pack_type_solves_extreme<node>(type)) {
