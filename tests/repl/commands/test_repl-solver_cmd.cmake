@@ -58,6 +58,43 @@ add_repl_test(solver_cmd-hsb-solve-neq0_neq1-max
 add_repl_test(solver_cmd-hsb-solve-unsatisfiable
 	"solve a : hsb = 0 && a : hsb != 0." "no solution" NO_FAIL_REGEX) # hsb.cpp:124-126
 
+# The guarded block is {G(o1[t] = 0)} when c is nonzero, else zero.
+# The maximal candidate x=1 therefore still has to satisfy c != 0.
+add_repl_test(solver_cmd-guarded_block_candidate
+	"solve --max (x:tau & { G(o1[t]:sbf = 0) && <:c>:sbf != 0 }:tau != 0)"
+	"solution: \\{[\r\n]+[ \t]*(<:c>:sbf := \\{ 1 \\}:sbf[\r\n]+[ \t]*x := \\{ T \\}:tau|x := \\{ T \\}:tau[\r\n]+[ \t]*<:c>:sbf := \\{ 1 \\}:sbf)"
+	FLAGS --benchmarks=false NO_TRACE REQUIRES sbf ltlsynt)
+add_repl_test(solver_cmd-guarded_block_contradiction
+	"solve x:tau & { G(o1[t]:sbf = 0) && <:c>:sbf != 0 }:tau != 0 && <:c>:sbf = 0"
+	"no solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf ltlsynt)
+
+# Here neither specification has a separate guard on c. Intersecting
+# their program sets exposes the requirement c=0.
+add_repl_test(solver_cmd-coefficients_share_a_parameter
+	"solve x:tau & {G(o1[t]:sbf = <:c>:sbf)}:tau & {G(o1[t]:sbf = 0)}:tau != 0 && <:c>:sbf != 0"
+	"no solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf ltlsynt)
+add_repl_test(solver_cmd-binding_is_shared_inside_a_disjunction
+	"solve --min (x:tau = {G(o1[t]:sbf = 0 || <:c>:sbf != 0)}:tau && <:c>:sbf = 0)"
+	"x := \\{ always o1\\[t\\]:sbf = 0 \\}:tau" FLAGS --benchmarks=false NO_TRACE
+	REQUIRES sbf ltlsynt)
+# At c=1, x=0. At c=0, x is a nonempty set of programs.
+add_repl_test(solver_cmd-incomparable_parameter_fibers
+	"solve --max (x:tau = {G(o1[t]:sbf = 0) && <:c>:sbf = 0}:tau)"
+	"no greatest solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf ltlsynt)
+
+# With tau on both coordinates either maximal tuple is admissible. In both
+# tuples the parameter is assigned once and x is fully specialized.
+add_repl_test(solver_cmd-homogeneous_parameter_fibers
+	"solve --max (x:tau = {G(o1[t]:sbf = 0) && <:c>:tau = 0}:tau)"
+	"<:c>(:tau)? := \\{ [TF] \\}:tau" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := [^\r\n]*<:c>|no greatest|no maximum|no solution|UNKNOWN"
+	REQUIRES sbf ltlsynt)
+
+# At c=0 the block admits a program; at every other c it is empty.
+add_repl_test(solver_cmd-parameter_equal_to_its_own_guarded_block
+	"solve <:c>:tau = {o1[0]:sbf = 0 && <:c>:tau = 0}:tau"
+	"no solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf)
+
 # qint -- tests/integration/solver/test_integration-solver-qint.cpp
 
 add_repl_test(solver_cmd-qint-find_solution-one_var
