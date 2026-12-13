@@ -695,3 +695,20 @@ add_multiline_repl_test(ba_sbf-charvar_toggle_rereads ": T.*set charvar off.*: F
 	"normalize {xy}:sbf = {x}:sbf & {y}:sbf"
 	"set charvar off"
 	"normalize {xy}:sbf = {x}:sbf & {y}:sbf")
+
+# Intern distinct names in small disjunctions to keep every BDD small.
+# The next variable and the first denote different Boolean functions.
+set(_sbf_seed)
+set(_sbf_names)
+foreach(_i RANGE 1 4095)
+	list(APPEND _sbf_names "v${_i}")
+	list(LENGTH _sbf_names _count)
+	if(_count EQUAL 16 OR _i EQUAL 4095)
+		list(JOIN _sbf_names "|" _sum)
+		list(APPEND _sbf_seed "sat {${_sum}}:sbf != 0")
+		set(_sbf_names)
+	endif()
+endforeach()
+add_multiline_repl_test(ba_sbf-variable_4096 "%2: F[\r\n]"
+	${_sbf_seed} "sat {v4096 ^ v1}:sbf = 0"
+	FLAGS --benchmarks=false -S error)

@@ -10,6 +10,7 @@
 
 #include "test_init.h"
 #include "backends/bdds/bdd_handle.h"
+#include "tau_memory_budget.h"
 
 using namespace idni::tau_lang;
 
@@ -97,6 +98,39 @@ void fill_table() {
 } // namespace
 
 TEST_SUITE("bdd node table exhaustion") {
+
+TEST_CASE("the default table grows through a command and collects between calls") {
+	flag_guard g;
+	bdd_init<Bool>();
+	using engine = bdd<Bool>;
+	using handle = bdd_handle<Bool>;
+	auto var = [](uint_t v) { return engine::add(v, engine::T, engine::F); };
+	const auto held = handle::get(engine::add(1, var(2), var(3)));
+	const auto before = engine::Mn.size();
+	// Each pair of child shifts gives a different skeleton. Keep no raw
+	// references across the API boundary, just the one public handle.
+	bool decoded_large_id = false;
+	for (uint_t i = 2; i < 514; ++i) {
+		for (uint_t j = 514; j < 1026; ++j) {
+			const auto ref = engine::add(1, var(i), var(j));
+			if (!decoded_large_id && ref.idx() >= (size_t{1} << 18)) {
+				const auto decoded = engine::get_node(ref);
+				CHECK(decoded.h == var(i));
+				CHECK(decoded.l == var(j));
+				decoded_large_id = true;
+			}
+		}
+	}
+	REQUIRE_FALSE(bdd_node_table_exhausted);
+	REQUIRE(decoded_large_id);
+	REQUIRE(engine::Mn.size() > (size_t{1} << 18));
+	REQUIRE(clear_left_after_limit<node<Bool>>());
+	CHECK(engine::Mn.size() <= before);
+	const auto decoded = held->get();
+	CHECK(decoded.h == var(2));
+	CHECK(decoded.l == var(3));
+	CHECK(handle::get(engine::add(1, var(2), var(3))).get() == held.get());
+}
 
 TEST_CASE("a full table raises the flag and interns nothing more") {
 	flag_guard g;
