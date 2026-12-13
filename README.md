@@ -3679,6 +3679,10 @@ A greatest solution must attain every greatest value. For example,
 `solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))`
 gives `x := { 0 }:qlt` and `b := { 0 }:sbf`. If the only solutions are
 `(0, 1)` and `(1, 0)`, Tau reports that there is no least or greatest solution.
+Beside a variable of another type, several variables of one type also follow
+the product order: `solve --max (x:bv[4] + y:bv[4] = {5}:bv[4] && b:sbf = 0)`
+has no greatest solution, since `(14, 7)` is not below `(15, 6)`, while
+without `b` the answer is `x := 15`, `y := 6`.
 A formula that folds to `T` constrains no variable, in any type: plain `solve`
 prints an empty solution block, and every value is a solution.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
