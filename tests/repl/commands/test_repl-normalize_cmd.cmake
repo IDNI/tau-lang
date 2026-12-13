@@ -756,3 +756,8 @@ add_repl_test(normalize_cmd-block_over_disjoint_parts
 	"n all x1,x2,x3,x4,x5,x6 (((x1:sbf a1:sbf != 0 && c1:sbf = 0) || (x1' b1:sbf != 0 && d1:sbf = 0)) || ((x2:sbf a2:sbf != 0 && c2:sbf = 0) || (x2' b2:sbf != 0 && d2:sbf = 0)) || ((x3:sbf a3:sbf != 0 && c3:sbf = 0) || (x3' b3:sbf != 0 && d3:sbf = 0)) || ((x4:sbf a4:sbf != 0 && c4:sbf = 0) || (x4' b4:sbf != 0 && d4:sbf = 0)) || ((x5:sbf a5:sbf != 0 && c5:sbf = 0) || (x5' b5:sbf != 0 && d5:sbf = 0)) || ((x6:sbf a6:sbf != 0 && c6:sbf = 0) || (x6' b6:sbf != 0 && d6:sbf = 0)))"
 	"%1: [^\r\n]*(a6 b6|b6 a6) != 0" TIMEOUT 60)
 
+# A fallback belongs to a fixed-point call, written without an index: an
+# indexed call with a fallback is refused, not read as the fixed-point call.
+add_repl_test(normalize_cmd-indexed_call_with_fallback_refused
+	"f[0](x) := x = 0. f[n](x) := f[n-1](x'). normalize f[1](y) fallback T"
+	"A fallback applies only to a fixed-point call" NO_FAIL_REGEX)
