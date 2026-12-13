@@ -1228,6 +1228,57 @@ static bool past_testers_predict_inputs(tref fm) {
 		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
 }
 
+// The reads of @p fm of an output at a fixed step before step 0, each as an
+// uninterpreted constant of its type, one per stream and step. A formula
+// command refuses such a read; it is in the text of a Tau constant, as in an
+// update, which reads the steps before the one it takes effect at. Whether
+// such a constant is 0 is decided over a play that starts at step 0. The
+// safety pipeline (transform_to_execution) reads o1[-1] as a value the
+// system chooses before step 0, so before every input of step 0, and once:
+// a lookback read is first asked at the step from which it reaches step 0
+// (README "Lookback initialization"), so no other read of the formula
+// reaches that step. The game reads an uninterpreted constant the same way
+// (some_constants_satisfy), while its step counter and the held copies of a
+// fixed step (hold_fixed_steps_beside_relative) encode steps from step 0
+// on only: the held copy of o1[-1] needs the time constraint [t = -1], which
+// does not parse. An input read before step 0 is the environment's, and
+// the values before step 0 are played in step order, so an output there may
+// follow an input of an earlier step: a formula with such an input read is
+// returned unchanged.
+template <NodeType node>
+static tref output_reads_before_start_as_constants(tref fm) {
+	using tau = tree<node>;
+	trefs before;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v) || get_io_time_point<node>(v) >= 0)
+			continue;
+		if (io_var_direction<node>(tau::get(v).first()) != 2) return fm;
+		before.push_back(v);
+	}
+	if (before.empty()) return fm;
+	// a name no constant of fm has, at any depth of its Tau constants
+	const std::string text = TAU_TO_STR(fm);
+	std::set<std::string> taken;
+	subtree_map<node, tref> constants;
+	for (tref v : before) {
+		if (constants.contains(v)) continue;
+		std::string name = "before_start_" + get_var_name<node>(v) + "_"
+			+ std::to_string(-int64_t{ get_io_time_point<node>(v) });
+		while (taken.contains(name)
+			|| text.find(":" + name + ">") != std::string::npos)
+				name += "_";
+		taken.insert(name);
+		// the variable of the constant takes the place of the variable
+		// of the stream, inside the bf around it
+		constants.emplace(v, tau::get(tau::build_bf_uconst("", name,
+			tau::get(v).get_ba_type())).first());
+	}
+	tref out = rewriter::replace<node>(fm, constants);
+	LOG_DEBUG << "Outputs read before step 0 as uninterpreted constants: "
+		<< LOG_FM(out);
+	return out;
+}
+
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
 // A past tester whose operands read the future has a value at a step that
 // depends on inputs not given yet. The system owns it first: it must then
@@ -1244,6 +1295,7 @@ static bool past_testers_predict_inputs(tref fm) {
 // need; the environment's definition stays exact.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+	fm = output_reads_before_start_as_constants<node>(fm);
 	// An uninterpreted constant stays in the formula, a free symbol of it:
 	// the data game and the strategy check read their regions as functions
 	// of the constants (data_game_solver, strategy_wins_on_data), so each
