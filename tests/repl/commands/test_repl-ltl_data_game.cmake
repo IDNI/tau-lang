@@ -140,11 +140,11 @@ add_repl_test(ltl_data_game-fixpoint_round_cap_leaves_the_formula_game
 # A revision whose game is won from the values already played starts from
 # them: from the revision step on o1 keeps alternating, never 0. The widened
 # bv[2] streams carry value codes. The goal o2 > 1 is met at step 0, so the
-# revision drops it (record_fulfilled_goals): any nonzero alternation is
-# right.
+# revision drops it (record_fulfilled_goals), and o1 may take any nonzero
+# values that alternate from the played o1[3] = 2 on.
 add_data_game_run_test(revision_starts_from_value_codes
 	"set bv-widening on\\nrun 8 steps (always u[t] = i1[t] && o1[t]:bv[2] != o1[t-1]:bv[2]) && (sometimes o2[t]:bv[2] > {1}:bv[2]).\\nF.\\nF.\\nalways o1[t]:bv[2] > {0}:bv[2].\\nF.\\nF.\\nF.\\nq\\n"
-	"o1\\[3\\] := 2\n.*Updated specification[^\n]*\n.*o1\\[4\\] := [1-3]\n.*o1\\[5\\] := [1-3]\n.*o1\\[6\\] := [1-3]\n"
+	"o1\\[3\\] := 2\n.*Updated specification[^\n]*\n.*(o1\\[4\\] := 1\n.*o1\\[5\\] := 2\n.*o1\\[6\\] := [13]|o1\\[4\\] := 1\n.*o1\\[5\\] := 3\n.*o1\\[6\\] := [12]|o1\\[4\\] := 3\n.*o1\\[5\\] := 1\n.*o1\\[6\\] := [23]|o1\\[4\\] := 3\n.*o1\\[5\\] := 2\n.*o1\\[6\\] := [13])\n"
 	"does not keep|is not won from|o1\\[[4-7]\\] := 0|no strategy|unsat")
 # the same over formula regions: the game of the revision is won from the
 # values played, and o2 stays below the last i1 (at step 3 the value the

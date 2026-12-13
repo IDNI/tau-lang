@@ -29,6 +29,19 @@ add_multiline_repl_test(revision_goals-request_after_a_gap_is_answered
 	STDIN "run 7 steps (G((i1[t]:bv[1] = 1 -> u[t] = { F(o2[t]:qlt = i2[-1]:qlt) }:tau) && (i1[t]:bv[1] = 0 -> u[t] = 0)) && G(o3[t]:qlt = i2[t]:qlt)).\\n1\\n17\\n0\\n42\\n1\\n17\\n0\\n42\\n0\\n42\\n0\\n42\\n0\\n42\\nq\\n"
 	FAIL_REGEX "Error|Assertion|Aborted|no update was performed")
 
+# A request that reads the step before its witness, issued again while the
+# first one is still pending: F(o2 = 17 && o2[t-1] = 0) written at step 0
+# takes effect at step 1, and its first possible witness is step 2, which
+# reads o2[1]; written again at step 1, it takes effect at step 2, and its
+# first possible witness is step 3. Both requests are the same formula, so
+# the revised part was the running one, and the run kept the plan that meets
+# the first request at step 2 (o2[1] = 0, o2[2] = 17), which is no witness
+# of the second: o2 stayed 0 from step 3 on.
+add_multiline_repl_test(revision_goals-pending_request_reading_an_earlier_step_is_answered
+	"(o2\\[2\\] := 0\n.*o2\\[3\\] := 17|o2\\[3\\] := 0\n.*o2\\[4\\] := 17|o2\\[4\\] := 0\n.*o2\\[5\\] := 17)\n"
+	STDIN "run 6 steps (G((i1[t]:bv[1] = 1 -> u[t] = { F(o2[t]:qlt = i2[-1]:qlt && o2[t-1]:qlt = {0}:qlt) }:tau) && (i1[t]:bv[1] = 0 -> u[t] = 0)) && G(o3[t]:qlt = i2[t]:qlt)).\\n1\\n17\\n1\\n17\\n0\\n42\\n0\\n42\\n0\\n42\\n0\\n42\\nq\\n"
+	FAIL_REGEX "Error|Assertion|Aborted|no update was performed")
+
 # A goal met at step 1 (o2 = o3 = 1) is no obligation of the revision made
 # then: the revised specification drops it, and step 2 plays the preferred
 # 0s. The run kept the goal and met it again, o1[2], o2[2] and o3[2] all 1.
