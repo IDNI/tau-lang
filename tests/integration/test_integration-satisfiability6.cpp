@@ -1404,6 +1404,11 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		use_debug_output_in_sat = true;
 		print_fixpoint_info("fixpoint message", "fixpoint result", true);
 		print_fixpoint_info("not printed", "not printed", false);
+		{
+			// a check that a decision asks itself prints no trace
+			fixpoint_trace_scope quiet(false);
+			print_fixpoint_info("not printed", "not printed", true);
+		}
 		use_debug_output_in_sat = saved;
 		std::cerr.rdbuf(old);
 		CHECK( captured.str() == "fixpoint message\nfixpoint result\n" );

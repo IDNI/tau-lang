@@ -7,6 +7,12 @@ add_repl_test(overflow_warnings-division_by_zero_forced
 	"realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]"
 	"overflow: the divisor is 0, where the quotient is the maximum of its type, and a run of the specification reaches it[^\n]*the inputs can force it"
 	REQUIRES bv)
+# The checks are the decision's own questions: the trace printed is the one
+# of the specification, without the hidden streams of a check
+add_repl_test(overflow_warnings-checks_print_no_trace
+	"realizable always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]"
+	"overflow: the divisor is 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o_in_i|_e0\\[" REQUIRES bv)
 add_repl_test(overflow_warnings-remainder_by_zero
 	"realizable always o1[t]:bv[8] = i1[t]:bv[8] % i2[t]:bv[8]"
 	"overflow: the divisor is 0, where the remainder is the dividend" REQUIRES bv)
