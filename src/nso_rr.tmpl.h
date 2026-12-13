@@ -105,6 +105,33 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	return nn;
 }
 
+// Whether the pattern @p p can match @p n as pattern_matcher2::match matches
+// it: the same test, except that a capture matches anything, whatever it
+// matched elsewhere. As in match, a node below @p n is read as it is in
+// @p changes when given; @p n itself too unless @p n_as_is. So when this is
+// false, match(p, n) is false. It builds nothing and stops at the first node
+// that differs, so it is a cheap test to run before the matcher.
+template <NodeType node>
+bool may_match(tref p, tref n, const subtree_map<node, tref>* changes,
+	bool n_as_is = false)
+{
+	using tau = tree<node>;
+	const auto& pt = tau::get(p);
+	if (pt.is(node::type::capture)) return true;
+	const auto& nt = tau::get(changes && !n_as_is
+		? get_cached<node>(n, *changes) : n);
+	if (!(pt.value == nt.value)) return false;
+	auto n_it = nt.children().begin();
+	for (tref pc : pt.children()) {
+		if (n_it == nt.children().end()
+			|| (!tau::subtree_equals(pc, *n_it)
+				&& !may_match<node>(pc, *n_it, changes)))
+			return false;
+		++n_it;
+	}
+	return n_it == nt.children().end();
+}
+
 // Whether rule @p r rewrites the call @p n itself (not a call inside it): its
 // head matches @p n and its body can be built there (a shift below index 0
 // cannot, and then the rule does not apply).
@@ -144,6 +171,13 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 		// the call as matched: the head with its parameters bound
 		const tref call = rewriter::replace<node>(head, env);
 		for (size_t j : earlier) {
+			// rule_rewrites_at matches the head on the call as it is
+			// (its matcher has no changes yet), so it is false when the
+			// head cannot match the call: heads of other constant
+			// indices (f[0] and f[1]) or other constant arguments are
+			// told apart here, without building anything.
+			if (!may_match<node>(rs[j].first->get(), call, nullptr))
+				continue;
 			if (rule_counting) ++earlier_rule_checks<node>().heads;
 			if (rule_rewrites_at<node>(rs[j], call)) return false;
 		}
@@ -156,7 +190,16 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 	struct guarded {
 		rewriter::pattern_matcher2<node, decltype(is_capture)> base;
 		decltype(own_call)& own;
+		tref head;
 		bool operator()(tref m) {
+			// The matcher tries the head on m itself (m is not in its
+			// changes then; when it is, the matcher does nothing). When
+			// the head cannot match m, the matcher only rebuilds m from
+			// its children and there is no match to check: most nodes
+			// of a formula leave here, at their first node that
+			// differs from the head, as in rewriter::apply_rule.
+			if (!may_match<node>(head, m, &base.changes, true))
+				return base(m);
 			if (base.changes.contains(m)) return true;
 			if (!base(m)) return false;
 			const auto it = base.changes.find(m);
@@ -171,7 +214,7 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 				it->second = rebuilt;
 			return true;
 		}
-	} matcher{ { ar, is_capture }, own_call };
+	} matcher{ { ar, is_capture }, own_call, ar.first->get() };
 	post_order<node>(n).search_unique(matcher);
 	tref nn = matcher.base.replace_root(n);
 	if (rule_counting) {
