@@ -558,7 +558,7 @@ struct minterm_inequality_system_iterator {
 			minterm_iterators.push_back(range.begin());
 			if (minterm_iterators.back() == range.end()) {
 				exhausted = true;
-				break;
+				return;
 			}
 		}
 		current = make_current_minterm_system();
