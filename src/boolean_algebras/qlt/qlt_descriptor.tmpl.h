@@ -89,6 +89,11 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	using named::bf_constant;
 
 	static constexpr const char* type_name = "qlt";
+	/// The value order for atomless witness selection, independent of pool ids.
+	static std::weak_ordering witness_order(const qlt& x, const qlt& y) {
+		return x <=> y;
+	}
+
 	static constexpr int default_type_priority = 50;
 
 	/** @brief The 64-bit content hash: std::hash<qlt> keeps 32 bits on wasm32. */
