@@ -30,6 +30,12 @@ program_set_verdict(union_cannot_fit_both_inputs
 	"realizable (${_one} | ${_zero}) & { always ((i1[t]:sbf = 1) <-> (o1[t]:sbf = 1)) }:tau" F)
 program_set_verdict(double_complement_is_the_set
 	"realizable ${_copy}'' & ${_copy}'" F)
+# The lag of a complement's hidden prediction stream starts no clause later,
+# so [t = 0] holds where the clause applies: no warning that it never does
+add_repl_test(program_set-complement_time_constraint_not_dead
+	"realizable { always !([t = 0] && i1[t]:sbf = 1) }:tau'" ": T\n" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|never holds"
+	REQUIRES ltlsynt sbf)
 
 # The complement of a literal with no lookback is broken from step 0
 # whatever the other literals read
