@@ -272,6 +272,12 @@ add_repl_test(ba_bv-product_all_coordinates_folded
 	"solve --max (b:bv[4] = b && c:sbf = c)"
 	"(b := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*c := \\{ 1 \\}:sbf|c := \\{ 1 \\}:sbf[\r\n]+[ \t]*b := \\{ 15 \\}:bv\\[4\\])"
 	FLAGS --benchmarks false NO_TRACE)
+# A free capture is no coordinate of the answer and has no type of its
+# own: beside x alone the formula is of one type, and x = 15 is the top.
+add_repl_test(ba_bv-product_free_capture_is_no_coordinate
+	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {15}:bv[4])"
+	"x := \\{ 15 \\}:bv\\[4\\]" FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX "rror|relates variables|no solution|UNKNOWN" REQUIRES bv)
 # Several values of one bitvector type follow the product order too once a
 # variable of another type is present: (15, 6) is the lexicographic greatest
 # of x + y = 5, but (14, 7) is not below it.
