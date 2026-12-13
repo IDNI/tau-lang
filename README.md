@@ -4246,7 +4246,8 @@ The statements a formula joins with `&&` form one clause. Its `always`
 statements and bare conjuncts start together at the deepest lookback `K` of
 any of them. Each is shifted forward by `K` (every stream offset `+ K`) when
 none has a time constraint, a fixed position, a past operator, `A` or `E`.
-Otherwise each is guarded with `always ([t > K-1] -> ...)`,
+Otherwise each is guarded with `always ([t > K-1] -> ...)` (a statement
+with `A` or `E` in it is refused instead, see below),
 also a bare conjunct, and a conjunct such as `o2[0] = 0`, which reads no
 relative stream, keeps an `always` of its own. A `sometimes` statement that
 reads `k` back becomes `sometimes ([t > k-1] && ...)` or is shifted forward
@@ -4275,7 +4276,9 @@ back outside every statement but beside one, and, on finite traces, an
 `until`, `release` or `weak_until` that reads back, and an `always` statement
 (or a negated `sometimes`) that holds a conjunct such as `o2[0] = 0` and is
 not a top-level `always`: a trace can end before its guard opens, and the
-guard would drop the conjunct that the warm-up asks.
+guard would drop the conjunct that the warm-up asks. It also refuses a
+statement with `A` or `E` in it that starts after step 0: its guard would
+put the path operator under `->`, where `A` has no sound reduction to LTL.
 
 A `{ }` constant reads back when the specification it holds reads a stream
 before the current step, `x[t-k]` with `k > 0`: in its main formula, in a

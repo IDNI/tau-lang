@@ -649,7 +649,9 @@ tref without_initializers(tref s, tref r, bool negated, plan<node>& p) {
 
 // s started as today; pos is the polarity s is read with.
 template <NodeType node>
-tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
+tref start_as_today(tref s, start_kind kind, bool top, bool pos,
+	plan<node>& p)
+{
 	using tau = tree<node>;
 	const bool is_g = op_is<node>(s, tau::wff_always) || !has_future_op<node>(s);
 	const bool is_f = op_is<node>(s, tau::wff_sometimes);
@@ -690,6 +692,34 @@ tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 		wff_of<node>(tau::wff_imply, { at_k, s }) });
 	return wff_of<node>(tau::wff_sometimes, { wff_of<node>(tau::wff_and,
 		{ at_k, s }) });
+}
+
+// Whether n holds a path operator, `A` or `E`.
+template <NodeType node>
+bool has_path_op(tref n) {
+	using tau = tree<node>;
+	return tau::get(n).find_top([](tref x) {
+		const auto& t = tau::get(x);
+		return t.is(tau::wff_A) || t.is(tau::wff_E);
+	}) != nullptr;
+}
+
+// s started as today (start_as_today), or refused when that puts a path
+// operator under a guard. A statement with `A` or `E` is never shifted
+// (shiftable), so a start written into it is a guard, and the guard puts
+// the operator under `->` or `&&` inside `G` or `F`: the engine reduces
+// `A o1[t-1] = 0`, a bare conjunct, to `o1[t-1] = 0`, but refuses
+// `G ([t > 0] -> A o1[t-1] = 0)`, where `A` stands in a disjunction, and
+// `!E` there too, which is `A !`. `E` is refused with `A`: a negation
+// around it decides which of the two it is. The rewrite keeps the verdict
+// or refuses.
+template <NodeType node>
+tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
+	tref r = start_as_today<node>(s, kind, top, pos, p);
+	if (r != s && has_path_op<node>(s))
+		p.refuse("a path operator A or E in a statement that starts after "
+			"step 0: its guard would put the operator under ->");
+	return r;
 }
 
 // One pass over w, read with polarity pos. conj: every operator above w is
