@@ -1628,6 +1628,7 @@ The limits of the engine:
 |--------|---------|
 | `spec-size-warn` | 0 (off) |
 | `max-revision-alts` | 0 (unlimited) |
+| `revision-history-steps` | 32 (0 = every step) |
 | `block-max-splits` | 0 (unlimited) |
 | `block-max-rounds` | 0 (unlimited) |
 | `ba-decision-pins` | 4096 (0 = none) |
@@ -4374,9 +4375,10 @@ In case `update` is satisfiable, the following steps are performed:
 1) `update` can refer to the steps the run played by using negative numbers in a stream index,
 for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
 writes it to `u`. Then `o1[-k]` is replaced with the value of `o1` at step `t-k`: `o1[-1]` is the
-value of the step that wrote the update. The run keeps every value it played, so `k` may reach past
-the lookback of the specification; when the run has no value of `o1` at step `t-k`, or `t-k` is
-below 0, no update is performed. A time constraint of `update` counts from the same step:
+value of the step that wrote the update. The run keeps the values of its last 32 steps, so `k` may
+reach past the lookback of the specification up to 32; the option `revision-history-steps` sets
+how many steps it keeps (see [REPL options](#repl-options)). When the run has no value of `o1` at
+step `t-k`, `t-k` is below 0, or `k` is above the steps the run keeps, no update is performed. A time constraint of `update` counts from the same step:
 its step 0 is the step `update` takes effect at. Written to `u` at step 1, an update takes effect at
 step 2, and its `[t > 3]` holds from step 6 on. The revised specification reads every time constraint
 on the clock of the run, which starts at step 0, so it states that one as `[t > 5]`; the time
@@ -4475,7 +4477,9 @@ revision reads at step 2 again. What the revision then decides reads no step bef
 through a past operator, so it is decided and played from that step as a specification is from
 step 0, lookbacks or not, with the identities of past operators over future operands that hold
 at step 0 (see [Known LTL limitations](#known-ltl-limitations)). The run keeps one value per
-stream and step for this.
+stream and step for this, for its last steps only (`revision-history-steps`, 32 by default): a
+revision whose past operators read a step older than those is not performed, and says which
+step it read.
 
 In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
 universal context is `χ`) before the update is played. An `E` in `update` is played as
@@ -4586,6 +4590,7 @@ over the variable:
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 | -a, --max-revision-alts       | cap the revision alternatives kept per specification part, dropping middle preference tiers (default 0; 0 = unlimited) |
+|     --revision-history-steps  | played steps a run keeps for its revisions; an update that reads an older step performs no update (default 32; 0 = every step) |
 | -Z, --pwr-semantic            | enable the semantic (winning-region) fallback of the temporal pointwise revision (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited) |
@@ -5019,6 +5024,12 @@ printed characters. 0 (off) by default.
 
 * `max-revision-alts`: cap on revision alternatives kept per specification
 part. Unlimited by default.
+
+* `revision-history-steps`: the played steps a run keeps for its revisions
+(see [Pointwise revision details](#pointwise-revision-details)). An update
+that reads an older step performs no update. 32 by default; 0 keeps every
+step. A run drops a step once it is older than the last steps the option
+names, so raising it during a run brings back no step already dropped.
 
 * `output-prefer`: soft preferences on the outputs of each step, as
 `stream=value` entries separated by commas, the first the strongest. A value

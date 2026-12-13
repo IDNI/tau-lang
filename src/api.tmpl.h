@@ -114,6 +114,7 @@ uint64_t semantic_options_fingerprint() {
 	mix(pwr_semantic_fallback);
 	mix(interpreter<node>::definitional_propagation);
 	mix(interpreter<node>::max_revision_alts);
+	mix(interpreter<node>::revision_history_steps);
 	mix(pack_ba_component_factoring_enabled<node>());
 	return seed;
 }
@@ -292,6 +293,12 @@ template <NodeType node>
 void api<node>::set_max_revision_alts(size_t n) {
 	option_change_guard<node> guard;
 	interpreter<node>::max_revision_alts = n;
+}
+
+template <NodeType node>
+void api<node>::set_revision_history_steps(size_t n) {
+	option_change_guard<node> guard;
+	interpreter<node>::revision_history_steps = n;
 }
 
 template <NodeType node>
@@ -566,6 +573,11 @@ size_t api<node>::get_max_revision_alts() {
 }
 
 template <NodeType node>
+size_t api<node>::get_revision_history_steps() {
+	return interpreter<node>::revision_history_steps;
+}
+
+template <NodeType node>
 size_t api<node>::get_max_consistency_subsets() {
 	return max_consistency_subsets();
 }
@@ -708,6 +720,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
 		{ "max_revision_alts", &a::set_max_revision_alts,
 			&a::get_max_revision_alts },
+		{ "revision_history_steps", &a::set_revision_history_steps,
+			&a::get_revision_history_steps },
 		{ "max_consistency_subsets", &a::set_max_consistency_subsets,
 			&a::get_max_consistency_subsets },
 		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },

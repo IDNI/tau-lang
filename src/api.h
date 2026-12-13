@@ -331,6 +331,12 @@ struct api {
 	 */
 	static void set_max_revision_alts(size_t n);
 	/**
+	 * @brief The played steps a run keeps for its revisions: an update
+	 * that reads an older step performs no update; 0 = every step,
+	 * default 32.
+	 */
+	static void set_revision_history_steps(size_t n);
+	/**
 	 * @brief Cap the ∀∃-synthesis checks the k-ary consistency-subset
 	 * walk may spend per atom group (LT-17); on the cap the remaining
 	 * subsets are skipped with a warning (sound, at worst a false
@@ -581,6 +587,9 @@ struct api {
 	/// The effective revision alternatives cap per spec part
 	/// (default and 0 = unlimited).
 	static size_t get_max_revision_alts();
+	/// The effective number of played steps a run keeps for its
+	/// revisions (default 32, 0 = every step).
+	static size_t get_revision_history_steps();
 	/// The effective consistency-subset check cap per atom group
 	/// (default 4096, 0 = unlimited).
 	static size_t get_max_consistency_subsets();
