@@ -1354,19 +1354,26 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 				interpreter<node_t>::revision_history_steps = saved;
 			}
 		} restore_steps;
+		// o1 counts the steps: every step plays a value of its own
+		const char* counter =
+			"always o1[t]:bv[8] = o1[t-1]:bv[8] + { 1 }:bv[8].";
 		interpreter<node_t>::revision_history_steps = 3;
-		auto i = make("o1[t] = 1.");
+		auto i = make(counter);
 		REQUIRE(i.has_value());
 		for (int k = 0; k < 10; ++k) REQUIRE(i->step().has_value());
-		// steps 0 to 9 played, 7 to 9 kept
-		CHECK(i->history_.kept_from() == 7);
+		// the last 3 steps played are kept, with their 3 values
+		const int_t last = i->time_point - 1;
+		CHECK(i->history_.kept_from() == last - 2);
 		CHECK(i->history_.kept_values() <= 3);
 		REQUIRE(i->reset().has_value());
 		CHECK(i->history_.kept_from() == 0);
+		CHECK(i->history_.kept_values() == 0);
+		// 0 keeps every step, and the values grow with the steps
 		interpreter<node_t>::revision_history_steps = 0;
-		auto every = make("o1[t] = 1.");
+		auto every = make(counter);
 		REQUIRE(every.has_value());
 		for (int k = 0; k < 10; ++k) REQUIRE(every->step().has_value());
 		CHECK(every->history_.kept_from() == 0);
+		CHECK(every->history_.kept_values() >= 9);
 	}
 }
