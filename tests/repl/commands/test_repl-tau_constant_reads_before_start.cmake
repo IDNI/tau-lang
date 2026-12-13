@@ -58,3 +58,23 @@ add_repl_test(tau_constant_reads_before_start-run_value
 	"run 2 steps G(o1[t]:tau = { always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1]) }:tau && o1[t]:tau != 0)"
 	"o1\\[1\\] := " NO_TRACE
 	FAIL_REGEX "${_before_start_fail}" REQUIRES ltlsynt bv)
+
+# A self-revising run whose third update replaces the driver u by its
+# previous value, `u[t] = o5[-1]`. The revision compares the two values of
+# u, each reading the run before its step 0 (`o3[-1]`, `o5[-1]`, `o6[-1]`)
+# beside the input `this`; that comparison goes to the game. The update
+# issued at step 3 takes effect: o3 counts 0, 0, 1, 2, 3. The pin
+# `o7[4] = 0` reads a fixed step after the revision, as the full example
+# does.
+set(_before_start_driver "G(u[t] = { u[t] = { (o3[-1]:bv[2] = 0 -> o3[t]:bv[2] = {1}:bv[2]) && (o3[-1]:bv[2] = {1}:bv[2] -> o3[t]:bv[2] = {2}:bv[2] && o5[t]:tau = o6[-1]:tau) && (o3[-1]:bv[2] = {2}:bv[2] -> o3[t]:bv[2] = {3}:bv[2] && u[t] = o5[-1]:tau) }:tau }:tau)")
+set(_before_start_running "G(o3[t]:bv[2] = 0 && o5[t]:tau = 1 && o6[t]:tau = this[t]:tau)")
+add_repl_test(tau_constant_reads_before_start-driver_replaced
+	"run 5 steps ${_before_start_running} && ${_before_start_driver}"
+	"o3\\[4\\] := 3" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|no update candidate was accepted"
+	REQUIRES ltlsynt bv)
+add_repl_test(tau_constant_reads_before_start-driver_replaced_pinned
+	"run 5 steps ${_before_start_running} && ${_before_start_driver} && o7[4]:bv[1] = 0"
+	"o3\\[4\\] := 3" NO_TRACE
+	FAIL_REGEX "${_before_start_fail}|no update candidate was accepted"
+	REQUIRES ltlsynt bv)
