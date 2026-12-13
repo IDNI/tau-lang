@@ -2524,7 +2524,13 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					continue;
 				}
 				solution<node> cand;
-				bool skip = false;
+				// A part with no solution empties the path, whatever
+				// another part left undecided or without an extreme,
+				// so every part is asked before the path counts as one
+				// of those.
+				bool skip = false, empty = false;
+				std::optional<result<solution<node>>> path_open,
+					path_lacking;
 				for (size_t t : path_types) {
 					solver_options one = options;
 					one.asked_points.clear();
@@ -2548,17 +2554,26 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					auto e = solve<node>(part, one);
 					if (!e.has_value()) {
 						skip = true;
-						if (report_fails_only_with(e.report(), code::unsat))
+						if (report_fails_only_with(e.report(), code::unsat)) {
+							empty = true;
 							break;
+						}
 						if (no_extreme_reason(e.report())) {
-							if (!lacking) lacking = std::move(e);
-						} else if (!open) open = std::move(e);
-						break;
+							if (!path_lacking) path_lacking = std::move(e);
+						} else if (!path_open) path_open = std::move(e);
+						continue;
 					}
 					for (auto& [var, value] : e.value())
 						cand.insert_or_assign(var, value);
 				}
-				if (skip) continue;
+				if (skip) {
+					if (empty) continue;
+					if (path_open) {
+						if (!open) open = std::move(path_open);
+					} else if (path_lacking && !lacking)
+						lacking = std::move(path_lacking);
+					continue;
+				}
 				TAU_TRY_VOID(keep(std::move(cand)));
 			}
 			auto no_extreme = [&](const std::string& why) {
