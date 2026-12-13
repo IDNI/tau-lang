@@ -282,6 +282,31 @@ TEST_SUITE("data_bdd memo cap") {
 		}
 	}
 
+	TEST_CASE("a shift by an amount of 2^32 or more empties a 64-bit vector") {
+		// x is 64 bits all set; the amount has the single bit j set, so x
+		// moves by 2^j places, and by 64 or more nothing is left. The
+		// amount's bits 32 to 62 once shifted a size_t by j, which a 32-bit
+		// size_t cannot hold.
+		constexpr size_t n = 64;
+		data_bdd bdd(size_t{1} << 16);
+		const bit_circuits::bits x(n, data_bdd::T);
+		for (size_t j = 0; j < n; ++j) {
+			CAPTURE(j);
+			bit_circuits::bits y(n, data_bdd::F);
+			y[j] = data_bdd::T;
+			for (bool left : { true, false }) {
+				CAPTURE(left);
+				const auto r = bit_circuits::shifted(bdd, x, y, left);
+				REQUIRE( r.size() == n );
+				const uint64_t d = j < 7 ? uint64_t{1} << j : n;
+				for (size_t i = 0; i < n; ++i) {
+					const bool set = left ? i >= d : i + d < n;
+					CHECK( r[i] == (set ? data_bdd::T : data_bdd::F) );
+				}
+			}
+		}
+	}
+
 	TEST_CASE("a division that outgrows its cap gives up") {
 		constexpr uint32_t n = nv / 2;
 		data_bdd bdd(size_t{1} << 16);
