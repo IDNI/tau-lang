@@ -64,10 +64,10 @@ add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 # o1 never changes: once it is chosen, the environment keeps i1 at one
 # nonzero value that o1 does not split, so the sometimes never holds. The
-# abstraction's strategy loses against the data and no path can be blocked;
-# the data game on formulas decides, on the regions that keep their
-# quantifiers, that the environment wins. `run` answers as `realizable`
-# does, though it asks the game for a strategy to play.
+# abstraction's strategy loses against the data and its refinement gives no
+# verdict; the data game on formulas then shows that the environment wins.
+# `run` answers as `realizable` does: the failed refinement is no answer
+# beside that.
 set(_unsplit "G(o1[t]:sbf = o1[t-1]:sbf) && G F(i1[t]:sbf != i1[t-1] || i1[t] = 0 || ((i1[t] & o1[t]) != 0 && (i1[t] & o1[t]') != 0))")
 add_repl_test(ltl_refinement-run_lost_strategy_unrealizable_by_data_game
 	"realizable ${_unsplit}"
