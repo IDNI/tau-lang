@@ -22,6 +22,13 @@ std::unordered_map<std::string, size_t>& rule_hit_counts() {
 	return m;
 }
 
+/** @internal @copydoc earlier_rule_checks @endinternal */
+template <NodeType node>
+earlier_rule_check_counts& earlier_rule_checks() {
+	static earlier_rule_check_counts c;
+	return c;
+}
+
 /** @internal @copydoc flush_rule_counts @endinternal */
 template <NodeType node>
 void flush_rule_counts(report& rep) {
@@ -136,8 +143,10 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 	auto own_call = [&](const subtree_map<node, tref>& env) {
 		// the call as matched: the head with its parameters bound
 		const tref call = rewriter::replace<node>(head, env);
-		for (size_t j : earlier)
+		for (size_t j : earlier) {
+			if (rule_counting) ++earlier_rule_checks<node>().heads;
 			if (rule_rewrites_at<node>(rs[j], call)) return false;
+		}
 		return true;
 	};
 	// The post-order matcher of rewriter::apply_rule, with a match at a
@@ -152,6 +161,7 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 			if (!base(m)) return false;
 			const auto it = base.changes.find(m);
 			if (it == base.changes.end()) return true;
+			if (rule_counting) ++earlier_rule_checks<node>().nodes;
 			const auto& t = tau::get(m);
 			trefs ch;
 			for (tref c : t.children())
