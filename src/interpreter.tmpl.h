@@ -5047,6 +5047,41 @@ static bool nests_always_or_sometimes(tref fm) {
 	return false;
 }
 
+// Whether the body of a sometimes statement nests a temporal operator: no
+// single step is a witness of it.
+template <NodeType node>
+static bool goal_body_nests_temporal(tref body) {
+	using tau = tree<node>;
+	return tau::get(body).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::wff) || !t.has_child()) return false;
+		const auto nt = t[0].value.nt;
+		return nt == tau::wff_always || nt == tau::wff_sometimes
+			|| sat_needs_ltl_pipeline(nt);
+	}) != nullptr;
+}
+
+// Whether the obligation of the sometimes statement @p st, issued at a step
+// s, can differ from the same statement issued at a later step t, when no
+// step from s to t-1 met it (goal_body_at). It cannot when the body nests
+// no temporal operator and reads only the step it is taken at, besides
+// played values (put in) and time constraints (on the clock of the run):
+// then a step from t on is a witness of the one exactly when it is a
+// witness of the other. A body that reads an earlier step (t-k) has no
+// witness from s+k or t+k on alike; one that reads a fixed step not yet
+// played may have a witness before t, decided later.
+template <NodeType node>
+static bool goal_depends_on_start(tref st) {
+	using tau = tree<node>;
+	tref body = tau::trim2(st);
+	if (goal_body_nests_temporal<node>(body)) return true;
+	trefs io_vars = tau::get(body).select_top(
+		is_child<node, tau::io_var>);
+	if (get_max_shift<node>(io_vars) > 0) return true;
+	return std::ranges::any_of(io_vars, [](tref v) {
+		return is_io_initial<node>(v); });
+}
+
 // The body of the sometimes statement @p st taken at step @p j, for a goal
 // counting from step @p start: its streams at step j and its time
 // constraints evaluated at j. nullptr when the body nests a temporal
@@ -5058,13 +5093,7 @@ static tref goal_body_at(tref st, int_t j, int_t start) {
 	using tau = tree<node>;
 	if (j < start) return nullptr;
 	tref body = tau::trim2(st);
-	if (tau::get(body).find_top([](tref n) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return false;
-		const auto nt = t[0].value.nt;
-		return nt == tau::wff_always || nt == tau::wff_sometimes
-			|| sat_needs_ltl_pipeline(nt);
-	})) return nullptr;
+	if (goal_body_nests_temporal<node>(body)) return nullptr;
 	trefs io_vars = tau::get(body).select_top(
 		is_child<node, tau::io_var>);
 	if (get_max_shift<node>(io_vars) > j - start) return nullptr;
@@ -5082,11 +5111,19 @@ static tref goal_body_at(tref st, int_t j, int_t start) {
 
 // What a goal body taken at a step (goal_body_at) says after step @p j,
 // with the values of @p memory put in: met (it normalizes to T), waiting
-// (it still reads a stream at a step after j) or not met.
+// (it still reads a stream at a step after j) or not met. A waiting body
+// comes with the earliest later step it reads: nothing before that step
+// can decide it.
 enum class goal_verdict { met, waiting, not_met };
 
+struct goal_decision {
+	goal_verdict verdict;
+	tref fm;
+	int_t due = 0;
+};
+
 template <NodeType node>
-static std::pair<goal_verdict, tref> decide_goal_body(tref fm, int_t j,
+static goal_decision decide_goal_body(tref fm, int_t j,
 	const assignment<node>& memory)
 {
 	using tau = tree<node>;
@@ -5099,9 +5136,13 @@ static std::pair<goal_verdict, tref> decide_goal_body(tref fm, int_t j,
 	}
 	// A stream at a fixed later step is played later; any other value
 	// missing from memory never comes.
+	std::optional<int_t> due;
 	for (tref v : left)
-		if (is_io_initial<node>(v) && get_io_time_point<node>(v) > j)
-			return { goal_verdict::waiting, fm };
+		if (is_io_initial<node>(v)) {
+			const int_t at = get_io_time_point<node>(v);
+			if (at > j && (!due || at < *due)) due = at;
+		}
+	if (due) return { goal_verdict::waiting, fm, *due };
 	return { goal_verdict::not_met, fm };
 }
 
@@ -5171,24 +5212,24 @@ void interpreter<node>::record_fulfilled_goals(int_t completed_time_point) {
 	sync_goal_records();
 	for (goal_record& g : goal_records_) {
 		if (g.met) continue;
-		// first the bodies that waited for a value played now
-		std::vector<htref> still;
-		for (const htref& w : g.waiting) {
-			auto [verdict, fm] = decide_goal_body<node>(w->get(), j,
-				memory);
-			if (verdict == goal_verdict::met) { g.met = true; break; }
-			if (verdict == goal_verdict::waiting)
-				still.push_back(tree<node>::geth(fm));
+		// first the bodies that waited for a value played now; one
+		// whose earliest awaited step is still ahead stays as it is
+		std::vector<std::pair<htref, int_t>> still;
+		for (const auto& [w, due] : g.waiting) {
+			if (due > j) { still.emplace_back(w, due); continue; }
+			auto d = decide_goal_body<node>(w->get(), j, memory);
+			if (d.verdict == goal_verdict::met) { g.met = true; break; }
+			if (d.verdict == goal_verdict::waiting)
+				still.emplace_back(tree<node>::geth(d.fm), d.due);
 		}
 		if (!g.met) {
 			if (tref at = goal_body_at<node>(g.goal->get(), j, g.start)) {
-				auto [verdict, fm] = decide_goal_body<node>(at, j,
-					memory);
-				if (verdict == goal_verdict::met) g.met = true;
-				else if (verdict == goal_verdict::waiting
-					&& std::ranges::none_of(still, [&](const htref& h) {
-						return h->get() == fm; }))
-					still.push_back(tree<node>::geth(fm));
+				auto d = decide_goal_body<node>(at, j, memory);
+				if (d.verdict == goal_verdict::met) g.met = true;
+				else if (d.verdict == goal_verdict::waiting
+					&& std::ranges::none_of(still, [&](const auto& h) {
+						return h.first->get() == d.fm; }))
+					still.emplace_back(tree<node>::geth(d.fm), d.due);
 			}
 		}
 		if (g.met) {
@@ -5623,6 +5664,7 @@ result<typename interpreter<node>::update_plan>
 							unchanged = false;
 							break;
 						}
+				const bool same_text = unchanged;
 				if (!unchanged) {
 					tref old_fm = part_alts_fm<node>(
 						current_spec[i].first);
@@ -5650,6 +5692,47 @@ result<typename interpreter<node>::update_plan>
 							std::move(eq).report());
 					}
 					unchanged = equivalent;
+				}
+				// The running continuation plays the part's goals
+				// from their start; the clause's goals count from
+				// this revision. Kept, it meets a goal of the
+				// clause only when that goal is the same
+				// obligation from either step (see
+				// goal_depends_on_start). A goal that differs
+				// (it reads an earlier step, say) and that the
+				// part holds already, its equal text merged into
+				// the pending one, or that the part implies only
+				// in the semantic fallback, rebuilds the part
+				// from this revision: one witness from here on
+				// then meets both. A part whose always
+				// statements imply the goal (the revision is the
+				// part, without the goal) meets it from any step.
+				if (unchanged && current_goal_start[i]
+					< (int_t)time_point)
+				{
+					trefs clause_cs, part_cs;
+					gather_top_conjuncts<node>(
+						collected_updates[i], clause_cs);
+					for (const htref& alt : current_spec[i].first)
+						gather_top_conjuncts<node>(alt->get(),
+							part_cs);
+					for (tref c : clause_cs) {
+						if (!tau::get(c).child_is(
+							tau::wff_sometimes)
+							|| !goal_depends_on_start<node>(c))
+								continue;
+						if (!same_text || std::ranges::find(
+							part_cs, c) != part_cs.end())
+						{
+							LOG_DEBUG << "The update issues "
+								"again a pending goal that "
+								"counts from its start: the "
+								"part is rebuilt: "
+								<< LOG_FM(c);
+							unchanged = false;
+							break;
+						}
+					}
 				}
 				if (!unchanged) {
 					current_spec[i].first =

@@ -872,8 +872,9 @@ private:
 		bool met = false;
 		/// The body at a step where it read a value not yet played (a
 		/// fixed later step): time constraints evaluated, the memory of
-		/// that step put in. Decided by the later steps.
-		std::vector<htref> waiting;
+		/// that step put in, with the earliest step it still reads.
+		/// Decided once that step is played.
+		std::vector<std::pair<htref, int_t>> waiting;
 	};
 	/// One record per running goal and start (running_goals); a
 	/// revision drops the met ones from the spec it revises.
