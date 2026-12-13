@@ -42,6 +42,18 @@ add_repl_test(solver_paths-bv_read_off_with_unsolvable_theory_part
 	"solve (x:bv[4] = {3}:bv[4] && y:bv[4] + y:bv[4] = {1}:bv[4])"
 	"no solution" NO_TRACE FAIL_REGEX "Error|:= " REQUIRES bv)
 
+# A formula the bitvector solver cannot read (here a free capture, which
+# type inference leaves untyped) says nothing about its solutions: x = 14
+# and $a = 15 satisfy it, so the answer is an error, never no solution.
+add_repl_test(solver_paths-bv_untranslated_is_no_proof_of_no_solution
+	"solve (x:bv[4] > {13}:bv[4] && x < \\$a)"
+	"the bitvector solver cannot read this formula"
+	NO_TRACE FAIL_REGEX "no solution[\r\n]|:= " REQUIRES bv)
+# Another path with a solution still answers.
+add_repl_test(solver_paths-bv_untranslated_path_beside_a_solution
+	"solve ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {1}:bv[4])"
+	"x := \\{ 1 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|Error" REQUIRES bv)
+
 # `A <- B` reads A positively and B negatively, as `B -> A` does.
 add_repl_test(solver_paths-sat_reverse_implication
 	"sat (always o1[t] = o1[t-1]) <- (always o1[t] = 0)" ": T" NO_TRACE)

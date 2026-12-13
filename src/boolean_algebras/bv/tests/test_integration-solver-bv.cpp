@@ -112,6 +112,18 @@ TEST_SUITE("cvc5_solve simple") {
 		return r.has_value() && tau::get(r.value()).equals_T();
 	}
 
+	// A formula the translator does not read says nothing about its
+	// models: the answer is an error, never that there is no model.
+	TEST_CASE("an untranslated formula gives an error, not no solution") {
+		auto src = tau::get("x:bv[4] < f(x)", parse_opts_wff_no_hooks);
+		REQUIRE( src.has_value() );
+		REQUIRE( src.value() );
+		auto s = solve_bv<node_t>(src.value());
+		CHECK( !s.has_value() );
+		CHECK( report_has_code(s.report(), code::unsupported_operation) );
+		CHECK( !report_has_code(s.report(), code::unsat) );
+	}
+
 	TEST_CASE("X = { 1 }:bv[16]") {
 		const char* sample = "X = { 1 }:bv[16]";
 		auto src = tau::get(sample, parse_opts_wff_no_hooks).value_or(nullptr);
