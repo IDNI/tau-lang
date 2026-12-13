@@ -139,6 +139,59 @@ TEST_SUITE("definition expansion skips absent heads (#135)") {
 	}
 }
 
+// A rule leaves alone a call that an earlier rule of its head signature
+// rewrites. That check must cost work only at the calls the rule could
+// match, and try an earlier head only on a call that head could match.
+TEST_SUITE("the check of earlier heads") {
+
+	// Expands @p sample with rule counting on and returns the expanded
+	// main plus the work of the check.
+	static std::pair<tref, earlier_rule_check_counts>
+		expand_counted(const char* sample)
+	{
+		auto maybe = get_nso_rr(sample);
+		REQUIRE( maybe.has_value() );
+		earlier_rule_checks<node_t>() = {};
+		rule_counting = true;
+		auto applied = nso_rr_apply<node_t>(maybe.value());
+		rule_counting = false;
+		auto counts = earlier_rule_checks<node_t>();
+		earlier_rule_checks<node_t>() = {};
+		rule_apply_counts<node_t>().clear();
+		rule_hit_counts<node_t>().clear();
+		REQUIRE( applied.has_value() );
+		return { applied.value(), counts };
+	}
+
+	TEST_CASE("heads with other constant indices are not tried") {
+		// Each call is matched by one head only: the check looks at the
+		// three calls that the guarded rules ec1[1..3] match, and never
+		// tries an earlier head on them.
+		auto [fm, c] = expand_counted(
+			"ec1[0](x) := x = 0."
+			"ec1[1](x) := x = 1."
+			"ec1[2](x) := x != 0."
+			"ec1[3](x) := x != 1."
+			"ec1[3](a) && ec1[1](b) && (c = d || e != f) && ec1[2](g).");
+		CHECK( tau::get(fm).find_top(is<node_t, tau::ref>) == nullptr );
+		CHECK( c.nodes <= 3 );
+		CHECK( c.heads == 0 );
+	}
+
+	TEST_CASE("a head that matches the call is still tried") {
+		// ec2b brings in ec2(0) after the turn of ec2(0) := F: the
+		// catch-all leaves it to ec2(0), which rewrites it next round.
+		auto [fm, c] = expand_counted(
+			"ec2(0) := F."
+			"ec2b(x) := ec2(0)."
+			"ec2(x) := T."
+			"ec2b(y).");
+		CHECK( tau::get(fm).equals_F() );
+		CHECK( c.nodes >= 1 );
+		CHECK( c.heads >= 1 );
+	}
+}
+
 TEST_SUITE("rule counting") {
 
 	TEST_CASE("normalizer: rule_counting gates count nodes in the report") {
