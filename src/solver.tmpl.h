@@ -1849,6 +1849,25 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		if (!parameters.contains(tau::get(tau::bf, v)))
 			ordinary.push_back(v);
 	}
+	const size_t type = find_ba_type<node>(*parameters.begin());
+	auto other_type = [type](tref v) { return find_ba_type<node>(v) != type; };
+	const bool one_type = std::ranges::none_of(parameters, other_type)
+		&& std::ranges::none_of(ordinary, other_type)
+		&& std::ranges::none_of(options.asked_points, other_type);
+	// The extreme over one type is in the order of that type, which for
+	// several points or bitvectors takes the variables as written; the
+	// parameters first (below) is another order. A rigid condition on the
+	// parameters inside a block (a guard) makes the block 1 or 0. When
+	// every parameter a block reads is read in such guards, the formula
+	// split on them reads its parameters only outside blocks, where each
+	// is a variable like any other, and the plain solver answers it in the
+	// order of its type.
+	if (options.mode != solver_mode::general && one_type) {
+		tref exposed = expose_solve_guards<node>(form);
+		subtree_set<node> left;
+		bind_solve_parameters<node>(exposed, {}, &left);
+		if (left.empty()) return solve_plain_form<node>(exposed, options);
+	}
 	// Eliminate the ordinary variables with the algebra coefficients held
 	// fixed. A comparison of coefficients that depends on a parameter
 	// exposes its condition through the comparison hook of its algebra.
@@ -1860,14 +1879,24 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	solver_options po{ .splitter_one = options.splitter_one,
 		.mode = options.mode, .type_id = options.type_id, .ledger = options.ledger };
 	const bool maximum = options.mode == solver_mode::maximum;
-	for (tref p : parameters)
-		if (pack_type_is_non_aba_omcat<node>(find_ba_type<node>(p)))
-			po.asked_points.push_back(tau::trim(p));
 	// The points asked for order the lexicographic extreme of a point
-	// type. The set of parameters iterates in an order of its hashes, so
-	// they are ordered by their printed form, which no session changes.
-	std::ranges::stable_sort(po.asked_points, [](tref a, tref b) {
+	// type: first those the caller asks for, in its order (the order in
+	// which they are written), then any other. The set of parameters
+	// iterates in an order of its hashes, so the others are ordered by
+	// their printed form, which no session changes.
+	for (tref v : options.asked_points)
+		if (parameters.contains(tau::get(tau::bf, v)))
+			po.asked_points.push_back(v);
+	trefs unasked;
+	for (tref p : parameters)
+		if (pack_type_is_non_aba_omcat<node>(find_ba_type<node>(p))
+			&& std::ranges::none_of(po.asked_points, [&](tref v) {
+				return tau::subtree_equals(v, tau::trim(p)); }))
+			unasked.push_back(tau::trim(p));
+	std::ranges::stable_sort(unasked, [](tref a, tref b) {
 		return tau::get(a).to_str() < tau::get(b).to_str(); });
+	po.asked_points.insert(po.asked_points.end(), unasked.begin(),
+		unasked.end());
 	TAU_TRY(auto assigned, solve_plain_form<node>(projection, po));
 	solution<node> values;
 	for (const auto& [key, value] : assigned) {
@@ -1905,11 +1934,12 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	for (const auto& [var, value] : values) model.insert_or_assign(var, value);
 	if (options.mode == solver_mode::general)
 		return r.with_value(std::move(model));
-	const size_t type = find_ba_type<node>(*parameters.begin());
-	auto other_type = [type](tref v) { return find_ba_type<node>(v) != type; };
-	if (std::ranges::none_of(parameters, other_type)
-		&& std::ranges::none_of(ordinary, other_type)
-		&& std::ranges::none_of(options.asked_points, other_type)) {
+	// Several values of a point type or of a bitvector type are ordered
+	// lexicographically, in the order they are written; the model puts
+	// the parameters first.
+	const bool lexicographic = pack_type_is_non_aba_omcat<node>(type)
+		|| pack_type_has_arith_ops<node>(type);
+	if (one_type && (!lexicographic || ordinary.empty())) {
 		// A dominator would improve the parameter projection or, at
 		// the same parameters, improve the fiber model. Each is extreme.
 		return r.with_value(std::move(model));
@@ -1934,12 +1964,20 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	any.mode = solver_mode::general;
 	any.asked_points.clear();
 	auto other = solve<node>(rival, any);
-	if (other.has_value())
-		return r.with_error(code::solver_error, maximum
-			? "no greatest solution" : "no least solution");
+	// Bounding every solution, the model is the product extreme, and so
+	// also the lexicographic one.
 	if (report_fails_only_with(other.report(), code::unsat))
 		return r.with_value(std::move(model));
-	return other;
+	if (!other.has_value()) return other;
+	if (one_type)
+		return r.with_error(code::solver_error, std::string(maximum
+			? messages::no_maximum_found : messages::no_minimum_found)
+			+ ": the variables are ordered as written, and a constant "
+			"read inside a block is solved before them");
+	return r.with_error(code::solver_error, std::string(maximum
+		? messages::no_greatest_solution : messages::no_least_solution)
+		+ (maximum ? ": a solution is not below the only candidate"
+			: ": a solution is not above the only candidate"));
 }
 
 /**
