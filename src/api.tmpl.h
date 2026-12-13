@@ -114,7 +114,6 @@ uint64_t semantic_options_fingerprint() {
 	mix(pwr_semantic_fallback);
 	mix(interpreter<node>::definitional_propagation);
 	mix(interpreter<node>::max_revision_alts);
-	mix(interpreter<node>::revision_history_steps);
 	mix(pack_ba_component_factoring_enabled<node>());
 	return seed;
 }
@@ -297,7 +296,7 @@ void api<node>::set_max_revision_alts(size_t n) {
 
 template <NodeType node>
 void api<node>::set_revision_history_steps(size_t n) {
-	option_change_guard<node> guard;
+	// what a run keeps; no normalization or decision reads it
 	interpreter<node>::revision_history_steps = n;
 }
 

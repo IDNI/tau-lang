@@ -4375,10 +4375,11 @@ In case `update` is satisfiable, the following steps are performed:
 1) `update` can refer to the steps the run played by using negative numbers in a stream index,
 for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
 writes it to `u`. Then `o1[-k]` is replaced with the value of `o1` at step `t-k`: `o1[-1]` is the
-value of the step that wrote the update. The run keeps the values of its last 32 steps, so `k` may
-reach past the lookback of the specification up to 32; the option `revision-history-steps` sets
-how many steps it keeps (see [REPL options](#repl-options)). When the run has no value of `o1` at
-step `t-k`, `t-k` is below 0, or `k` is above the steps the run keeps, no update is performed. A time constraint of `update` counts from the same step:
+value of the step that wrote the update. The run keeps the values of its last
+`revision-history-steps` steps (32 by default, see [REPL options](#repl-options)), so `k` may
+reach past the lookback of the specification up to that many steps. When the run has no value of
+`o1` at step `t-k`, `t-k` is below 0, or `t-k` is older than the steps the run keeps, no update
+is performed. A time constraint of `update` counts from the same step:
 its step 0 is the step `update` takes effect at. Written to `u` at step 1, an update takes effect at
 step 2, and its `[t > 3]` holds from step 6 on. The revised specification reads every time constraint
 on the clock of the run, which starts at step 0, so it states that one as `[t > 5]`; the time
@@ -4477,9 +4478,14 @@ revision reads at step 2 again. What the revision then decides reads no step bef
 through a past operator, so it is decided and played from that step as a specification is from
 step 0, lookbacks or not, with the identities of past operators over future operands that hold
 at step 0 (see [Known LTL limitations](#known-ltl-limitations)). The run keeps one value per
-stream and step for this, for its last steps only (`revision-history-steps`, 32 by default): a
-revision whose past operators read a step older than those is not performed, and says which
-step it read.
+stream and step for this, for its last `revision-history-steps` steps only (32 by default), and
+carries the value of each past operator of the running specification forward from step to step,
+so a revision reads those values whatever steps the run no longer keeps. A past operator of
+`update`, or one of the running specification with a future operator in its operands, reads the
+steps kept: a step older than those has a value the run does not know. When the steps kept settle
+the operator, as `i2[3] = 1` settles `O(i2[t] = 1)` from step 3 on, the revision reads it; when its
+value depends on a step no longer kept, as that of `O(i2[t] = 1)` does when only that step had
+`i2 = 1`, no update is performed, and the run says which step it read.
 
 In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
 universal context is `χ`) before the update is played. An `E` in `update` is played as
@@ -5027,8 +5033,9 @@ part. Unlimited by default.
 
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
-that reads an older step performs no update. 32 by default; 0 keeps every
-step. A run drops a step once it is older than the last steps the option
+that reads an older step, or whose past operators need one, performs no
+update; the past operators of the running specification are carried with the
+run and need none. 32 by default; 0 keeps every step. A run drops a step once it is older than the last steps the option
 names, so raising it during a run brings back no step already dropped.
 
 * `output-prefer`: soft preferences on the outputs of each step, as

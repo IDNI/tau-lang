@@ -303,6 +303,11 @@ NB_MODULE(tau, m) {
 		{ "set_max_revision_alts", &tau_api::set_max_revision_alts,
 			"Revision alternatives kept per specification part "
 			"(--max-revision-alts); 0 = unlimited." },
+		{ "set_revision_history_steps",
+			&tau_api::set_revision_history_steps,
+			"Played steps a run keeps for its revisions "
+			"(--revision-history-steps); default 32, 0 = every "
+			"step." },
 		{ "set_max_consistency_subsets",
 			&tau_api::set_max_consistency_subsets,
 			"k-ary consistency subset checks per atom group in "

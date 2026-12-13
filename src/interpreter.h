@@ -171,6 +171,22 @@ private:
 	int_t kept_from_ = 0;
 };
 
+/**
+ * @brief The value of a past operator (`S` or `T`) at a played step, read
+ * from the step its specification started at. The run carries the past
+ * operators of its running specification forward with it
+ * (carry_past_operators), so a revision reads their value without the
+ * steps the run dropped (revision_history_steps).
+ */
+struct carried_past {
+	/// the step the value is of
+	int_t step = 0;
+	/// 1 true, 0 false, -1 unknown: the steps played leave it so, for
+	/// the reason in `failure`
+	int value = -1;
+	std::string failure;
+};
+
 template <NodeType node>
 struct api;
 
@@ -343,8 +359,13 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * `revision_history_steps` steps (record_history) and drops the
 	 * older ones, so its memory stays bounded on a long run. An update's
 	 * negative position that reads an older step reads a value the run
-	 * does not have, and no update is performed; so is a revision whose
-	 * past operators read such a step (read_history). 0 keeps every step.
+	 * does not have, and no update is performed. The past operators of
+	 * the running specification are carried forward step by step
+	 * (carry_past_operators), so a revision reads them without the
+	 * dropped steps; a past operator a revision reads otherwise (one of
+	 * the update) reads a dropped step as unknown, and no update is
+	 * performed when the value it reads depends on it (read_history).
+	 * 0 keeps every step.
 	 * 32 by default. Set via the option `revision-history-steps`
 	 * (`--revision-history-steps`, `set revision-history-steps`,
 	 * `TAU_REVISION_HISTORY_STEPS`) or `api::set_revision_history_steps`.
@@ -847,6 +868,12 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// (revision_history_steps): the run a revision reads
 	/// (record_history, read_history).
 	run_history<node> history_;
+	/// The values of the past operators of the running specification at
+	/// the last step they were carried to, per operator and the step its
+	/// part started at (carry_past_operators); the handle keeps the
+	/// operator.
+	std::map<std::pair<tref, int_t>, std::pair<htref, carried_past>>
+		past_carry_;
 	/// The next step to execute.
 	int_t time_point = 0;
 	/// The input streams, per io var.
@@ -1193,7 +1220,8 @@ private:
 
 	/// @brief Keep in history_ the values memory holds for @p step, the
 	/// step just completed, and drop the steps older than the last
-	/// revision_history_steps.
+	/// revision_history_steps, once the past operators of the running
+	/// specification are carried to @p step (carry_past_operators).
 	void record_history(int_t step);
 
 	/// @brief The oldest played step a revision at `time_point` reads:
@@ -1201,12 +1229,27 @@ private:
 	/// dropped before (run_history::kept_from).
 	int_t oldest_kept_step() const;
 
+	/// @brief The running parts a revision reads with the steps before it
+	/// (read_history), each with the step it started at: what
+	/// plan_data_game_update revises, every part of a compositional run.
+	std::vector<std::pair<tref, int_t>> parts_read_by_revision();
+
+	/// @brief Carry the value of each past operator of the running parts
+	/// (parts_read_by_revision) to step @p step, from the value it
+	/// carried before and the steps since, which history_ keeps
+	/// (past_carry_). Only an operator with no other temporal operator
+	/// than `S` and `T` inside is carried, and only while each step it
+	/// reads is kept or carried: its value at a step is then true, false
+	/// or unknown whatever step a revision reads it from.
+	void carry_past_operators(int_t step);
+
 	/// @brief @p fm, read from the step at `time_point` on, with what the
 	/// run played since step @p anchor read into its past operators
-	/// (fold_run_history), its time constraints counting from step
-	/// @p clock; nullptr, with the reason in the report, when those steps
-	/// leave a value it reads unknown, or when it reads a step older than
-	/// oldest_kept_step().
+	/// (fold_run_history, from the values past_carry_ holds and the steps
+	/// the run keeps), its time constraints counting from step @p clock;
+	/// nullptr, with the reason in the report, when those steps leave a
+	/// value it reads unknown, a step older than oldest_kept_step()
+	/// among them.
 	result<tref> read_history(tref fm, int_t anchor, int_t clock);
 
 	/// @brief The executable form (unbounded continuation) of a spec clause.
