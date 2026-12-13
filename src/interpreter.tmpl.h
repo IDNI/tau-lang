@@ -3604,10 +3604,12 @@ interpreter<node>::step(const assignment<node>& values)
 		} else {
 			// IN-M2: feed back the spec this step will actually follow
 			// (first solvable alternative per part), not the disjunction,
-			// with the values the run has played in it.
+			// with the values the run has played in it, as an update
+			// written at this step states it.
 			auto packed = node::ba::pack_tau_ba(unsqueeze_always(
-				with_played_values(r.merge_take(executed_spec_fm(true))
-					.value_or(nullptr))));
+				in_update_frame(with_played_values(
+					r.merge_take(executed_spec_fm(true))
+						.value_or(nullptr)))));
 			if (!packed)
 				return r.with_error(code::internal_error,
 					"could not pack the executed spec for `this`");
@@ -7649,6 +7651,27 @@ tref interpreter<node>::with_played_values(tref fm) const {
 			pos)) played.emplace(key, x);
 	}
 	return played.empty() ? fm : rewriter::replace<node>(fm, played);
+}
+
+/** @internal @copydoc interpreter::in_update_frame @endinternal */
+template <NodeType node>
+tref interpreter<node>::in_update_frame(tref fm) const {
+	if (!fm) return fm;
+	// prepare_update_at_time_point moves an update written now by as much
+	// the other way
+	const int_t by = time_point + 1;
+	subtree_map<node, tref> moved;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) continue;
+		const size_t type = tau::get(v).get_ba_type();
+		tref name = get_var_name_node<node>(v);
+		const int_t pos = get_io_time_point<node>(v) - by;
+		moved.emplace(v, tau::trim(tau::get(v).is_input_variable()
+			? build_in_var_at_n<node>(name, pos, type)
+			: build_out_var_at_n<node>(name, pos, type)));
+	}
+	if (!moved.empty()) fm = rewriter::replace<node>(fm, moved);
+	return shift_time_constraints<node>(fm, -by);
 }
 
 // ── reset ─────────────────────────────────────────────────────────────────────

@@ -4367,6 +4367,14 @@ input of step `t`, is replaced by the value the run played there. This happens a
 step 0 has to meet, and from step 1 on it does not: the run played `o1[0]` as 1, which makes the
 constraint `T`.
 
+`this[t]` states the running specification as an update written to `u` at step `t` would state
+it: its step 0 is step `t+1`, the step such an update takes effect at (see step 1 of
+[Pointwise revision details](#pointwise-revision-details)). A stream at the fixed step `p` of the
+running specification is at step `p-t-1` in `this[t]`, so `o1[-1]` there is `o1` at step `t`, and
+a time constraint moves the same way: `[t > 5]` of the running specification is `[t > 3]` in
+`this[1]`. Written to `u`, `this[t]` therefore puts every fixed step and time constraint back on the
+step it was on: `u[t] = this[t]` moves none of them.
+
 ### Pointwise revision details
 
 The following is a detailed explanation of the pointwise revision algorithm. Pointwise revision is performed
@@ -4381,7 +4389,9 @@ In case `update` is satisfiable, the following steps are performed:
 1) `update` can refer to the steps the run played by using negative numbers in a stream index,
 for example `o1[-k]`. Let `t` be the step the update takes effect at, the one after the step that
 writes it to `u`. Then `o1[-k]` is replaced with the value of `o1` at step `t-k`: `o1[-1]` is the
-value of the step that wrote the update. The run keeps every value it played, so `k` may reach past
+value of the step that wrote the update. The `this` stream states the running specification on
+this clock (see [the this input stream](#the-this-input-stream)): written to `u`, it puts every
+fixed step and time constraint back where it was. The run keeps every value it played, so `k` may reach past
 the lookback of the specification; when the run has no value of `o1` at step `t-k`, or `t-k` is
 below 0, no update is performed. A time constraint of `update` counts from the same step:
 its step 0 is the step `update` takes effect at. Written to `u` at step 1, an update takes effect at

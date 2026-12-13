@@ -481,11 +481,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// @brief The current running spec as a tau-syntax string.
 	///
 	/// Reflects whatever the interpreter holds in `original_spec` after any
-	/// pointwise-revision updates: the spec "this[t]" quotes, before the
-	/// values the run played are put in it (with_played_values). A run the
-	/// data game plays reports the spec of its strategy (the conjunction of
-	/// the parts' specs for a compositional run), and `T.` when there is
-	/// none.
+	/// pointwise-revision updates: the spec "this[t]" quotes, on the run's
+	/// clock and before the values the run played are put in it
+	/// (with_played_values, in_update_frame). A run the data game plays
+	/// reports the spec of its strategy (the conjunction of the parts'
+	/// specs for a compositional run), and `T.` when there is none.
 	///
 	/// IN-M2: a part with several revision alternatives is executed by
 	/// step() as its FIRST solvable alternative, not as their disjunction.
@@ -999,6 +999,14 @@ private:
 	/// steps it names. The `this` stream quotes the running spec so, at
 	/// every step, whether or not a revision substituted them before.
 	tref with_played_values(tref fm) const;
+	/// @brief @p fm, read on the run's clock, as an update written at
+	/// `time_point` states it: its step 0 is `time_point + 1`, so a fixed
+	/// step p is p - time_point - 1 (below 0 for a step already reached)
+	/// and a time constraint moves alike. Applying the update moves both
+	/// back (prepare_update_at_time_point), so `u[t] = this[t]` keeps every
+	/// fixed step and time constraint where it is. A `{ }` block keeps the
+	/// steps it names.
+	tref in_update_frame(tref fm) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
 	/// i.e. strongest, position) and apply the max_revision_alts cap.
