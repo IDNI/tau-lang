@@ -56,6 +56,12 @@ add_repl_test(solver_paths-independent_ranges_beside_no_solution
 add_repl_test(solver_paths-independent_ranges_beside_a_solution
 	"solve z:bv[8] + z = {2}:bv[8]${_ranges}" "z := \\{ (1|129) \\}:bv\\[8\\]"
 	NO_TRACE FAIL_REGEX "no solution|Error|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+# A group with no solution answers for the whole formula, also when another
+# group gave up on a value for its size (x needs a value past the budget of
+# 1, and y has no value at all).
+add_repl_test(solver_paths-independent_group_with_no_solution_beside_a_budget
+	"set max-constant-size 1. solve x:sbf != 0 && x != 1 && x != {a}:sbf && y:sbf = {a}:sbf && y = {b}:sbf"
+	"[Nn]o solution" NO_TRACE FAIL_REGEX ":= |constant size budget|rror|UNKNOWN")
 
 # `A <- B` reads A positively and B negatively, as `B -> A` does.
 add_repl_test(solver_paths-sat_reverse_implication
