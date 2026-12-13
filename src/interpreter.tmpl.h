@@ -5676,13 +5676,12 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 // trace. The data game plays the update beside the running specification,
 // whose lookbacks read the values the run played, so the update's own trace
 // is written into it with time constraints on its clock:
-// - an atom that reads `t-k` reads a step that does not exist before step
-//   k: `=`, `<`, `>` and an equation are false there, and the comparisons
-//   that negate one (`!=`, and `<=`, `>=` of an ordered type) true, as
-//   fold_run_history::edge_value reads them. Inside a past operator, which
-//   reads earlier steps than its clause starts at, the atom `a` becomes
-//   `[t >= k] && a` or `[t < k] || a`; elsewhere its clause starts at step
-//   k or later;
+// - the operand of a past operator, which is read at earlier steps than
+//   its clause starts at, is asked from its own deepest lookback k on, as
+//   in a specification (guard_past, the guard the `explicit` command
+//   writes): `[t > k-1] -> x` where the operator asks it at every step
+//   (left of `S`, right of `T`, under `H`), `[t > k-1] && x` where at some
+//   step (right of `S`, left of `T`, under `O`);
 // - a clause starts at its deepest lookback, and its always statements at
 //   the deepest lookback of them all, as at step 0 of a specification
 //   (README "Lookback initialization", and the starts the `explicit`
@@ -5719,46 +5718,10 @@ static tref update_on_its_own_trace(tref fm) {
 		return tau::build_wff_ctn_lt(tau::get(tau::ctnvar, tv), num(k)); };
 	auto at = [&](int_t k) {
 		return tau::build_wff_ctn_eq(tau::get(tau::ctnvar, tv), num(k)); };
-	// the atoms of @p n, each reading what exists of the trace
-	auto guard_all_atoms = [&](tref n) {
-		auto guard = [&](tref a) {
-			const int_t k = lookback(a);
-			if (k == 0) return a;
-			switch (tau::get(a)[0].get_type()) {
-			case tau::bf_neq: case tau::bf_nlt: case tau::bf_ngt:
-			case tau::bf_lteq: case tau::bf_gteq:
-				return tau::build_wff_or(before(k), a);
-			default: return tau::build_wff_and(from(k), a);
-			}
-		};
-		subtree_map<node, tref> guarded;
-		for (tref a : tau::get(n).select_top(is_atomic_fm<node>))
-			if (tref g = guard(a); g != a) guarded.emplace(a, g);
-		// `a <= x <= b` is two comparisons, each with its own reads
-		for (tref c : tau::get(n).select_top([](tref x) {
-			return tau::get(x).is(tau::wff)
-				&& tau::get(x).child_is(tau::bf_interval); }))
-		{
-			if (lookback(c) == 0) continue;
-			const auto& i = tau::get(c)[0];
-			guarded.emplace(c, tau::build_wff_and(
-				guard(tau::build_bf_lteq(i.first(), i.second())),
-				guard(tau::build_bf_lteq(i.second(), i.child(2)))));
-		}
-		return guarded.empty() ? n : rewriter::replace<node>(n, guarded);
-	};
-	// the atoms of the past operators of @p n
-	auto guard_atoms = [&](tref n) {
-		subtree_map<node, tref> guarded;
-		for (tref p : tau::get(n).select_top([](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::wff) && (t.child_is(tau::wff_since)
-				|| t.child_is(tau::wff_trigger)
-				|| t.child_is(tau::wff_once)
-				|| t.child_is(tau::wff_historically)); }))
-			if (tref g = guard_all_atoms(p); g != p) guarded.emplace(p, g);
-		return guarded.empty() ? n : rewriter::replace<node>(n, guarded);
-	};
+	// the operands of the past operators of @p n, each asked from its own
+	// deepest lookback on
+	auto guard_operands = [](tref n) {
+		return early_time_detail::guard_past<node>(n); };
 	auto has_future = [](tref n) {
 		return tau::get(n).find_top(is_future_temporal_quantifier<node>)
 			!= nullptr;
@@ -5798,16 +5761,16 @@ static tref update_on_its_own_trace(tref fm) {
 					start(t[0].second()));
 			else if (!reads_relative(c)) continue;
 			else if (t.child_is(tau::wff_always) || is_always(c)) {
-				tref body = guard_atoms(t.child_is(tau::wff_always)
+				tref body = guard_operands(t.child_is(tau::wff_always)
 					? t[0].first() : c);
 				out = tau::build_wff_always(always_start == 0 ? body
 					: tau::build_wff_or(before(always_start), body));
 			} else if (t.child_is(tau::wff_sometimes)) {
-				tref body = guard_atoms(t[0].first());
+				tref body = guard_operands(t[0].first());
 				out = tau::build_wff_sometimes(k == 0 ? body
 					: tau::build_wff_and(from(k), body));
 			} else {
-				tref body = guard_atoms(c);
+				tref body = guard_operands(c);
 				out = k == 0 ? body : tau::build_wff_sometimes(
 					tau::build_wff_and(at(k), body));
 			}

@@ -4464,20 +4464,26 @@ fixed positions it names (step 1 above), and its lookbacks, such as `i1[t-1]`, a
 operators (`O`, `H`, `S`, `T`) read no step before its step 0. Its clauses start as those of a
 specification do at step 0 (see [Lookback initialization](#lookback-initialization)): a clause
 that looks back `k` steps is asked from `k` steps after the update's step 0, and its `always`
-statements start together. A past operator of the running specification reads the steps
+statements start together, also one that reads no past: in the update
+`G(o2[t] = i2[t-1]) && G(o3[t] = 1)`, `o3` is free at the update's step 0. A past operator of the running specification reads the steps
 since that specification started, and the revision of the data game reads those steps into
 the formula: after `i2[0] = 1`, a running clause `G((o2[t] = 1) || !O(i2[t] = 1))` asks
 `o2 = 1` at every later step, also once a revision keeps it, while the update
 `G((o2[t] = 1) <-> O(i2[t] = 1))` written to `u` at step 1 reads `i2` from step 2 on only, and
 asks `o2 = 0` while `i2` stays 0; written `G((o2[t] = 1) <-> O(i2[-2] = 1))`, it reads step 0
-and asks `o2 = 1`. An equation or order comparison that reads a step that does not exist, before
-step 0 of its formula (for `update`, before the step it takes effect at), or a value the run did
-not keep (the input of a step whose strategy did not ask for it), is false there, and its
-negation true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]` are false, and
+and asks `o2 = 1`. The operand of a past operator of `update` is asked from its own deepest
+lookback on, as in a specification at step 0 (the guard `explicit` writes, see [Reads before
+step 0](#reads-before-step-0-and-the-explicit-command)): a witness of `O`, or of the right side
+of `S`, that looks back `k` steps cannot fire at the first `k` steps of the update, and `H`, or
+the left side of `S`, asks nothing there (and the sides of `T` the other way round). So with `i2 = 1` at every step, the update
+`G((o2[t] = 1) <-> O(i2[t-1] != 1))` asks `o2 = 0`, and `G((o2[t] = 1) <-> H(i2[t-1] = 1))`
+asks `o2 = 1`, from the update's step 1 on, as the same specifications do from step 1. Where
+the revision reads the steps played into a past operator of the running specification, an
+equation or order comparison that reads a step before step 0, or a value the run did not keep
+(the input of a step whose strategy did not ask for it), is false there, and its negation
+true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]` are false, and
 `i2[t-1] != 1` is true, as are `<=` and `>=` on bit vectors and rationals, which negate `>`
-and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). So in the update
-`G((o2[t] = 1) <-> O(i2[t-1] != 1))`, `O` holds from the update's step 1 on, whatever `i2` was
-before. A time constraint reads the clock of its formula: an update's clock counts the step it
+and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). A time constraint reads the clock of its formula: an update's clock counts the step it
 takes effect at as 0, so `[t < 1]` in an update that takes effect at step 2 holds at step 2, the
 first of its trace (the revised specification states it as `[t < 3]`), and a running
 specification keeps its own clock, so its `[t > 3]` holds from
