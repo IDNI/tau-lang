@@ -295,19 +295,23 @@ template <NodeType node>
 rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	using tau = tree<node>;
 	LOG_TRACE << "transform_ref_args_to_captures/nso_rr: " << LOG_RR(nso_rr);
-	// An uninterpreted constant is a symbol of the signature, never a
-	// parameter: in a head, an offset or a shift it matches only itself.
-	auto is_constant = [](const tau& v) {
-		return v.child_is(tau::uconst_name);
+	// An uninterpreted constant is a symbol of the signature and a stream
+	// read at a fixed step one value of the run, never a parameter: in a
+	// head, an offset or a shift each matches only itself. A read at a step
+	// relative to t (`h(o2[t])`) stays a parameter.
+	auto matches_itself = [](tref var) {
+		const auto& v = tau::get(var);
+		return v.child_is(tau::uconst_name)
+			|| (v.child_is(tau::io_var) && is_io_initial<node>(var));
 	};
-	auto transformer = [&is_constant](tref n) -> tref {
+	auto transformer = [&matches_itself](tref n) -> tref {
 		const auto& t = tau::get(n);
 		if (t.is(tau::offset) && t[0].is(tau::variable)
-			&& !is_constant(t[0]))
+			&& !matches_itself(t.first()))
 			return tau::get(tau::offset,
 				tau::get(node(tau::capture, t[0][0].data())));
 		if (t.is(tau::shift) && t[0].is(tau::variable)
-			&& !is_constant(t[0]))
+			&& !matches_itself(t.first()))
 			return tau::get(tau::shift, {
 				tau::get(node(tau::capture, t[0][0].data())),
 				t[0].right_sibling() });
@@ -325,7 +329,7 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 	auto def_transformer = [&](tref n) -> tref {
 		const auto& t = tau::get(n);
 		if (t.is(tau::ref_arg) && t[0][0].is(tau::variable)
-			&& !is_constant(t[0][0]))
+			&& !matches_itself(t[0].first()))
 		{
 			// If we collect head variables, save it; in a body
 			// only a variable the head declared is a pattern hole
@@ -343,7 +347,7 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 			, type);
 		}
 		if (t.is(tau::bf) && t[0].is(tau::variable)
-			&& !is_constant(t[0]))
+			&& !matches_itself(t.first()))
 		{
 			// If we do not collect head variables, check if the
 			// current variable is contained in the head of the rule
@@ -624,7 +628,8 @@ result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm) {
 			"which definition rule applies to this call depends on the "
 			"values of its arguments, which are not constants: a "
 			"definition it uses has a head holding a constant, a "
-			"compound term or a repeated parameter, and such a head is "
+			"stream read at a fixed step, a compound term or a "
+			"repeated parameter, and such a head is "
 			"matched by the text of the arguments; write the heads with "
 			"distinct parameters only and put the case split in the body "
 			"(p(x) := (x = 0 && ...) || (x != 0 && ...))",

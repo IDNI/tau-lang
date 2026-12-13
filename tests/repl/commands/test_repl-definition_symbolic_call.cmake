@@ -1,7 +1,7 @@
 #
 # A definition head holds parameters, but it may also hold a constant
-# (`p(0) := F`), a compound term (`p(x') := T`) or a repeated parameter
-# (`h(x, x) := T`). Such a head is matched by the text of the call's
+# (`p(0) := F`), a stream read at a fixed step (`p(o1[0]) := T`), a
+# compound term (`p(x') := T`) or a repeated parameter (`h(x, x) := T`). Such a head is matched by the text of the call's
 # arguments: `p(z)` matched only the catch-all `p(k)`, so `valid p(z)`
 # answered T although `p(0)` is F. A call whose arguments at such a position
 # are not constants (a variable, bound or free, or a stream read) is now
@@ -56,6 +56,10 @@ symbolic_call_refused(tau_constant_head
 	"p({F}:tau) := F. p(k:tau) := T. valid p(z:tau)")
 symbolic_call_refused(uninterpreted_constant_head
 	"p(<:c>') := T. p(x) := F. valid !p(z)")
+# A stream read at a fixed step in a head matches only itself, not every
+# argument: `p(o1[1])` answered T under `p(o1[0]) := T`.
+symbolic_call_refused(stream_read_head
+	"p(o1[0]:sbf) := T. p(x:sbf) := F. sat p(o1[1]:sbf)")
 
 # A fixpoint call of a recurrence that passes its argument to such a head,
 # and a recurrence whose own head holds a constant.
@@ -76,6 +80,8 @@ symbolic_call_test(through_definition_constant_position
 	"${_zero_first} q(x:sbf) := p(0:sbf) || x = 0. valid q(z:sbf) <-> z:sbf = 0" T)
 symbolic_call_test(repeated_parameter_same_argument
 	"h(x:sbf, x:sbf) := T. h(x:sbf, y:sbf) := F. valid h(a:sbf, a:sbf)" T)
+symbolic_call_test(stream_read_head_constant_argument
+	"p(o1[0]:sbf) := T. p(x:sbf) := F. sat p(0:sbf)" F)
 # An argument that is closed but holds a term binder may have the value of a
 # head's constant under another text: refused, as are variables of the
 # argument, by scope, beside such a binder. Other closed arguments (literals,
