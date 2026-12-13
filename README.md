@@ -3140,8 +3140,8 @@ definition: after `rd_z(x) := x = 0` in the REPL,
 `sat rd_z(x) := x = 1. rd_z(1).` gives `T`.
 
 Beyond the grammar above, a head may also hold a constant (`p(0) := F`), a
-compound term (`p(x') := T`) or a repeated parameter (`h(x, x) := T`) beside a
-catch-all rule. Such a head is
+stream read at a fixed step (`p(o1[0]) := T`), a compound term (`p(x') := T`)
+or a repeated parameter (`h(x, x) := T`) beside a catch-all rule. Such a head is
 matched by the text of a call's arguments, so a call whose arguments there are
 closed terms chooses its rule by their text (`p(0)` is `F`, `p(1)` is `T`). A
 call whose argument there holds a free variable or a stream read (`p(z)`,
