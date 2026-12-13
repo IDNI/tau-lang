@@ -3603,9 +3603,11 @@ interpreter<node>::step(const assignment<node>& values)
 				"which this pack does not contain");
 		} else {
 			// IN-M2: feed back the spec this step will actually follow
-			// (first solvable alternative per part), not the disjunction.
+			// (first solvable alternative per part), not the disjunction,
+			// with the values the run has played in it.
 			auto packed = node::ba::pack_tau_ba(unsqueeze_always(
-				r.merge_take(executed_spec_fm(true)).value_or(nullptr)));
+				with_played_values(r.merge_take(executed_spec_fm(true))
+					.value_or(nullptr))));
 			if (!packed)
 				return r.with_error(code::internal_error,
 					"could not pack the executed spec for `this`");
@@ -7626,6 +7628,27 @@ tref interpreter<node>::chosen_spec_fm() const {
 		else part_fms.push_back(part_alts_fm<node>(alts));
 	}
 	return tau::build_wff_and(part_fms);
+}
+
+/** @internal @copydoc interpreter::with_played_values @endinternal */
+template <NodeType node>
+tref interpreter<node>::with_played_values(tref fm) const {
+	if (!fm) return fm;
+	subtree_map<node, tref> played;
+	// select_top does not enter a `{ }` block, whose steps are its own
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) continue;
+		const int_t pos = get_io_time_point<node>(v);
+		// of time_point, memory holds the inputs the step has read
+		if (pos > time_point) continue;
+		tref key = tau::get(tau::bf, v);
+		if (auto it = memory.find(key); it != memory.end())
+			played.emplace(key, it->second);
+		else if (tref x = history_.value(get_var_name<node>(v),
+			tau::get(v).get_ba_type(), tau::get(v).is_input_variable(),
+			pos)) played.emplace(key, x);
+	}
+	return played.empty() ? fm : rewriter::replace<node>(fm, played);
 }
 
 // ── reset ─────────────────────────────────────────────────────────────────────
