@@ -15,6 +15,12 @@
 // dnf_cnf_to_reduced's {paths, vars} result flips both readings when
 // `is_cnf` is set. `reduce` special-cases both empties on exit.
 
+#include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <optional>
+#include <unordered_map>
+
 namespace idni::tau_lang {
 
 
@@ -65,10 +71,133 @@ inline bool reduce_paths(std::vector<int_t>& i,
 	return false;
 }
 
-// Simplifies `paths` in place: a path subsumed by another (the same decided
-// literals plus further ones) is erased, and two paths differing in one
-// decided literal, one subsuming the rest of the other, are resolved on it.
-inline void join_paths(std::vector<std::vector<int_t>>& paths) {
+// The paths of a DNF (or CNF) as collect_paths gathers them, each one added
+// with the resolution of reduce_paths: a new path is resolved with the first
+// path, in order, that equals it except for the sign of one decided
+// position, and the resolvent is resolved again with the first such path,
+// until none is left. reduce_paths finds that path by comparing it with
+// every path (quadratic in the number of paths, which made the reduce of a
+// large distributed DNF the whole cost of a decision); here a hash of each
+// path, kept up to date as positions become irrelevant, finds the
+// candidates of each decided position directly. The paths, their order
+// and every resolution are the ones reduce_paths gives.
+//
+// Positions hold 1 (positive), -1 (negated) or 2 (irrelevant), as
+// clause_to_vector writes them. A path that is resolved away is left
+// empty in place (the order of the others is kept) and dropped by take().
+class resolving_paths {
+public:
+	enum class added { kept, resolved, constant };
+
+	// Adds @p i as reduce_paths followed by collect_paths' bookkeeping
+	// does: kept as a new path, resolved into the paths, or the paths
+	// became the constant clause (every position irrelevant), after
+	// which there are no paths and nothing more may be added.
+	added add(std::vector<int_t> i) {
+		DBG(assert(std::ranges::all_of(i, [](int_t v) {
+			return v == 1 || v == -1 || v == 2; }));)
+		const uint64_t h = hash_of(i);
+		auto hit = first_resolvent(i, h);
+		if (!hit) {
+			paths_.push_back(std::move(i));
+			hashes_.push_back(h);
+			index(paths_.size() - 1);
+			return added::kept;
+		}
+		// the found path takes the resolvent, then resolves on
+		size_t m = hit->first;
+		if (make_irrelevant(m, hit->second)) return added::constant;
+		while ((hit = first_resolvent(paths_[m], hashes_[m]))) {
+			unindex(hit->first);
+			paths_[hit->first].clear();
+			if (make_irrelevant(m, hit->second))
+				return added::constant;
+		}
+		return added::resolved;
+	}
+
+	// The paths in order, without the ones resolved away.
+	std::vector<std::vector<int_t>> take() {
+		std::erase_if(paths_, [](const auto& v) { return v.empty(); });
+		by_hash_.clear(), hashes_.clear();
+		return std::move(paths_);
+	}
+
+private:
+	static uint64_t position_hash(size_t k, int_t v) {
+		// splitmix64 of the position and its value
+		uint64_t x = (static_cast<uint64_t>(k) << 2)
+			^ static_cast<uint64_t>(v + 1);
+		x += 0x9e3779b97f4a7c15ULL;
+		x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+		x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+		return x ^ (x >> 31);
+	}
+	static uint64_t hash_of(const std::vector<int_t>& v) {
+		uint64_t h = 0;
+		for (size_t k = 0; k < v.size(); ++k) h += position_hash(k, v[k]);
+		return h;
+	}
+	void index(size_t j) { by_hash_[hashes_[j]].push_back(j); }
+	void unindex(size_t j) {
+		auto it = by_hash_.find(hashes_[j]);
+		DBG(assert(it != by_hash_.end());)
+		if (it == by_hash_.end()) return;
+		std::erase(it->second, j);
+		if (it->second.empty()) by_hash_.erase(it);
+	}
+	// Makes position @p pos of path @p m irrelevant; true when the path
+	// then is the constant clause, and the paths are gone.
+	bool make_irrelevant(size_t m, size_t pos) {
+		unindex(m);
+		hashes_[m] += position_hash(pos, 2)
+			- position_hash(pos, paths_[m][pos]);
+		paths_[m][pos] = 2;
+		if (std::ranges::all_of(paths_[m],
+			[](int_t v) { return v == 2; }))
+		{
+			paths_.clear(), hashes_.clear(), by_hash_.clear();
+			return true;
+		}
+		index(m);
+		return false;
+	}
+	// The first path (lowest index) that equals @p i except for the sign
+	// of one decided position, and that position: the path and position
+	// reduce_paths resolves @p i with.
+	std::optional<std::pair<size_t, size_t>> first_resolvent(
+		const std::vector<int_t>& i, uint64_t h) const
+	{
+		std::optional<std::pair<size_t, size_t>> best;
+		for (size_t k = 0; k < i.size(); ++k) {
+			if (i[k] == 2) continue;
+			const uint64_t hk = h - position_hash(k, i[k])
+				+ position_hash(k, -i[k]);
+			auto it = by_hash_.find(hk);
+			if (it == by_hash_.end()) continue;
+			for (size_t j : it->second) {
+				if (best && j >= best->first) continue;
+				const auto& c = paths_[j];
+				if (c.size() != i.size() || c[k] != -i[k]) continue;
+				bool same = true;
+				for (size_t q = 0; q < i.size() && same; ++q)
+					if (q != k && c[q] != i[q]) same = false;
+				if (same) best.emplace(j, k);
+			}
+		}
+		return best;
+	}
+
+	std::vector<std::vector<int_t>> paths_;
+	std::vector<uint64_t> hashes_;
+	std::unordered_map<uint64_t, std::vector<size_t>> by_hash_;
+};
+
+// join_paths by a walk over the positions of each pair of paths: a path
+// subsumed by another (the same decided literals plus further ones) is
+// erased, and two paths differing in one decided literal, one subsuming the
+// rest of the other, are resolved on it.
+inline void join_paths_by_position(std::vector<std::vector<int_t>>& paths) {
 	for (int_t i = 0; i < (int_t)paths.size(); ++i) {
 		for (int_t j = 0; j < (int_t)paths.size(); ++j) {
 			if (i == j) continue;
@@ -144,6 +273,319 @@ inline void join_paths(std::vector<std::vector<int_t>>& paths) {
 		}
 		}
 	}
+}
+
+// join_paths_by_position for many paths, walking only the pairs of paths it
+// acts on.
+//
+// The walk acts on a pair of paths only when the decided positions of one
+// (the general path) are decided in the other (the specific one) and the two
+// differ in at most one of them. So all literals of the general path but at
+// most one are literals of the specific one: of any m + 1 of them, m are.
+//
+// The pairs are found before the walk. A path with five literals or more is
+// indexed under each four of five of its literals (its anchors), a path with
+// two to four literals under each but one of them, and the paths with at
+// most one literal are kept apart; then the general paths of a path are
+// among the paths kept apart and those indexed under up to four of its
+// literals. The anchors are rare literals, one from each of the rarest
+// classes of literals that hold in the same paths, so that few paths share
+// an index entry. In the walk, a path only loses literals. A path that loses
+// one keeps its general paths (a general path decides no position the path
+// lost, and so compares with it as before), and its new specific paths hold
+// one of its two rarest literals (either literal of its one position when
+// that is all it has; every path when it has none): they are found among the
+// paths that held that literal at the start. A pair that no longer acts is
+// dropped when it is read.
+//
+// The walk itself is the one of join_paths_by_position: for each path i in
+// order, the paths acting with it in order, the same action on each, and,
+// after path i changes, the paths acting with it after the current one.
+class acting_pairs_paths {
+public:
+	// Whether the walk over the pairs applies to @p paths and costs less
+	// than comparing every pair: the paths have one length and their
+	// decided positions hold 1 or one other value, as clause_to_vector
+	// writes them (1 and -1).
+	static bool applies(const std::vector<std::vector<int_t>>& paths) {
+		const size_t n = paths.size(), len = n ? paths[0].size() : 0;
+		if (n < 64 || 2 * len + 1 >= (size_t{1} << 16)) return false;
+		std::optional<int_t> other;
+		// the index lookups of each path, at most C(s, 1..4)
+		size_t lookups = 0;
+		for (const auto& path : paths) {
+			if (path.size() != len) return false;
+			size_t s = 0;
+			for (int_t v : path) {
+				if (v == 2) continue;
+				++s;
+				if (v == 1) continue;
+				if (!other) other = v;
+				else if (*other != v) return false;
+			}
+			lookups += s + s * (s - 1) / 2 + s * (s - 1) * (s - 2) / 6
+				+ s * (s - 1) * (s - 2) * (s - 3) / 24;
+		}
+		return lookups < n * n / 8;
+	}
+
+	explicit acting_pairs_paths(std::vector<std::vector<int_t>>& paths)
+		: paths_(paths), n_(paths.size()),
+		len_(n_ ? paths[0].size() : 0), words_((len_ + 63) / 64),
+		decided_(n_ * words_, 0), positive_(n_ * words_, 0),
+		alive_(n_, 1), listed_(2 * len_), rank_(2 * len_), pairs_(n_)
+	{
+		for (size_t i = 0; i < n_; ++i)
+			for (size_t k = 0; k < len_; ++k) {
+				if (paths_[i][k] == 2) continue;
+				const uint64_t bit = uint64_t{1} << (k % 64);
+				decided_[i * words_ + k / 64] |= bit;
+				if (paths_[i][k] == 1)
+					positive_[i * words_ + k / 64] |= bit;
+				listed_[literal(i, k)].push_back(i);
+			}
+		std::vector<size_t> order(2 * len_);
+		for (size_t l = 0; l < order.size(); ++l) order[l] = l;
+		std::ranges::sort(order, [&](size_t a, size_t b) {
+			return listed_[a].size() != listed_[b].size()
+				? listed_[a].size() < listed_[b].size() : a < b; });
+		for (size_t r = 0; r < order.size(); ++r) rank_[order[r]] = r;
+		find_general_paths();
+	}
+
+	void join() {
+		for (size_t i = 0; i < n_; ++i) {
+			if (!alive_[i]) continue;
+			acting(i, npos);
+			for (size_t c = 0; c < acting_.size(); ++c) {
+				const size_t j = acting_[c];
+				const comparison cmp = compare(i, j);
+				DBG(assert(cmp.acts());)
+				if (cmp.dist == 1) {
+					if (!cmp.only_i) {
+						make_irrelevant(j, cmp.pos);
+						if (!cmp.only_j) {
+							alive_[i] = 0;
+							break;
+						}
+					} else {
+						make_irrelevant(i, cmp.pos);
+						acting(i, j);
+						c = npos;
+					}
+				} else if (!cmp.only_i) alive_[j] = 0;
+				else {
+					alive_[i] = 0;
+					break;
+				}
+			}
+		}
+		size_t w = 0;
+		for (size_t i = 0; i < n_; ++i)
+			if (alive_[i]) {
+				if (w != i) paths_[w] = std::move(paths_[i]);
+				++w;
+			}
+		paths_.resize(w);
+	}
+
+private:
+	static constexpr size_t npos = static_cast<size_t>(-1);
+
+	// The comparison of the walk of join_paths_by_position: the decided
+	// positions where two paths differ (dist, 2 standing for more) and
+	// the last of them, and whether a position is decided in the first
+	// path alone (only_i) or in the second alone (only_j).
+	struct comparison {
+		int dist = 0;
+		size_t pos = 0;
+		bool only_i = false, only_j = false;
+		bool acts() const { return dist <= 1 && !(only_i && only_j); }
+	};
+	comparison compare(size_t i, size_t j) const {
+		comparison c;
+		const uint64_t* di = &decided_[i * words_];
+		const uint64_t* dj = &decided_[j * words_];
+		const uint64_t* pi = &positive_[i * words_];
+		const uint64_t* pj = &positive_[j * words_];
+		for (size_t w = 0; w < words_; ++w) {
+			const uint64_t d = di[w] & dj[w] & (pi[w] ^ pj[w]);
+			if (d) {
+				if ((d & (d - 1)) || c.dist) {
+					c.dist = 2;
+					return c;
+				}
+				c.dist = 1;
+				c.pos = 64 * w
+					+ static_cast<size_t>(std::countr_zero(d));
+			}
+			c.only_i |= (di[w] & ~dj[w]) != 0;
+			c.only_j |= (dj[w] & ~di[w]) != 0;
+		}
+		return c;
+	}
+	bool acts(size_t i, size_t j) const { return compare(i, j).acts(); }
+	size_t literal(size_t i, size_t k) const {
+		return 2 * k + (paths_[i][k] == 1 ? 1 : 0);
+	}
+	bool holds(size_t i, size_t lit) const {
+		const int_t v = paths_[i][lit / 2];
+		return v != 2 && (v == 1) == (lit % 2 == 1);
+	}
+	// The literals of path i, rarest first.
+	std::vector<size_t> rarest_literals(size_t i) const {
+		std::vector<size_t> lits;
+		for (size_t k = 0; k < len_; ++k)
+			if (paths_[i][k] != 2) lits.push_back(literal(i, k));
+		std::ranges::sort(lits, [&](size_t a, size_t b) {
+			return rank_[a] < rank_[b]; });
+		return lits;
+	}
+	// The index key of up to four literals.
+	static uint64_t key_of(const size_t* lits, size_t size) {
+		uint64_t k = 0;
+		for (size_t a = 0; a < size; ++a)
+			k = (k << 16) | static_cast<uint64_t>(lits[a] + 1);
+		return k;
+	}
+	void add_pair(size_t i, size_t j) {
+		pairs_[i].push_back(j);
+		pairs_[j].push_back(i);
+	}
+	// The pairs of each path with its general paths (see above).
+	void find_general_paths() {
+		// a literal's class: a hash of the paths it holds in
+		std::vector<uint64_t> lit_class(2 * len_, 0);
+		for (size_t lit = 0; lit < 2 * len_; ++lit)
+			for (size_t i : listed_[lit]) {
+				uint64_t x = i + 0x9e3779b97f4a7c15ULL;
+				x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+				x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+				lit_class[lit] += x ^ (x >> 31);
+			}
+		std::unordered_map<uint64_t, std::vector<size_t>> indexed;
+		std::vector<size_t> shorts;
+		std::vector<char> anchor(2 * len_, 0);
+		for (size_t i = 0; i < n_; ++i) {
+			// the rarest literals, one of each class first
+			std::vector<size_t> lits, rest;
+			std::vector<uint64_t> classes;
+			for (size_t lit : rarest_literals(i)) {
+				if (std::ranges::find(classes, lit_class[lit])
+					!= classes.end()) rest.push_back(lit);
+				else {
+					classes.push_back(lit_class[lit]);
+					lits.push_back(lit);
+				}
+			}
+			lits.insert(lits.end(), rest.begin(), rest.end());
+			if (lits.size() <= 1) {
+				shorts.push_back(i);
+				continue;
+			}
+			const size_t m = std::min<size_t>(lits.size() - 1, 4);
+			lits.resize(m + 1);
+			std::ranges::sort(lits);
+			for (size_t skip = 0; skip <= m; ++skip) {
+				size_t k[4], size = 0;
+				for (size_t a = 0; a <= m; ++a)
+					if (a != skip) k[size++] = lits[a];
+				indexed[key_of(k, size)].push_back(i);
+			}
+			for (size_t lit : lits) anchor[lit] = 1;
+		}
+		for (size_t j = 0; j < n_; ++j) {
+			auto add_from = [&](const std::vector<size_t>& from) {
+				for (size_t g : from)
+					if (g != j && acts(g, j)) add_pair(g, j);
+			};
+			add_from(shorts);
+			std::vector<size_t> l;
+			for (size_t k = 0; k < len_; ++k)
+				if (paths_[j][k] != 2 && anchor[literal(j, k)])
+					l.push_back(literal(j, k));
+			size_t k[4];
+			auto find = [&](size_t size) {
+				if (auto it = indexed.find(key_of(k, size));
+					it != indexed.end()) add_from(it->second);
+			};
+			// the keys of one to four of its literals
+			for (size_t a = 0; a < l.size(); ++a) {
+				k[0] = l[a], find(1);
+				for (size_t b = a + 1; b < l.size(); ++b) {
+					k[1] = l[b], find(2);
+					for (size_t c = b + 1; c < l.size(); ++c) {
+						k[2] = l[c], find(3);
+						for (size_t d = c + 1; d < l.size(); ++d)
+							k[3] = l[d], find(4);
+					}
+				}
+			}
+		}
+	}
+	// The new specific paths of path i, which lost a literal (see above).
+	void find_specific_paths(size_t i) {
+		const std::vector<size_t> lits = rarest_literals(i);
+		std::vector<size_t> from;
+		if (lits.size() >= 2) from = { lits[0], lits[1] };
+		else if (lits.size() == 1)
+			from = { lits[0] & ~size_t{1}, lits[0] | 1 };
+		else {
+			for (size_t j = 0; j < n_; ++j)
+				if (j != i && alive_[j]) add_pair(i, j);
+			return;
+		}
+		for (size_t lit : from) {
+			auto& list = listed_[lit];
+			size_t w = 0;
+			for (size_t j : list) {
+				if (!alive_[j] || !holds(j, lit)) continue;
+				list[w++] = j;
+				if (j != i && acts(i, j)) add_pair(i, j);
+			}
+			list.resize(w);
+		}
+	}
+	void make_irrelevant(size_t i, size_t pos) {
+		paths_[i][pos] = 2;
+		const uint64_t keep = ~(uint64_t{1} << (pos % 64));
+		decided_[i * words_ + pos / 64] &= keep;
+		positive_[i * words_ + pos / 64] &= keep;
+		find_specific_paths(i);
+	}
+	// The paths after @p after (all when npos) that path i acts with, in
+	// order.
+	void acting(size_t i, size_t after) {
+		auto& p = pairs_[i];
+		std::ranges::sort(p);
+		p.erase(std::unique(p.begin(), p.end()), p.end());
+		std::erase_if(p, [&](size_t j) {
+			return !alive_[j] || !acts(i, j); });
+		acting_.clear();
+		for (size_t j : p)
+			if (after == npos || j > after) acting_.push_back(j);
+	}
+
+	std::vector<std::vector<int_t>>& paths_;
+	const size_t n_, len_, words_;
+	// per path: a bit for each decided position, and for each holding 1
+	std::vector<uint64_t> decided_, positive_;
+	std::vector<char> alive_;
+	// the paths that held each literal at the start
+	std::vector<std::vector<size_t>> listed_;
+	// the rank of each literal, rarest first
+	std::vector<size_t> rank_;
+	// the paths each path may act with
+	std::vector<std::vector<size_t>> pairs_;
+	std::vector<size_t> acting_;
+};
+
+// Simplifies `paths` in place: a path subsumed by another (the same decided
+// literals plus further ones) is erased, and two paths differing in one
+// decided literal, one subsuming the rest of the other, are resolved on it.
+inline void join_paths(std::vector<std::vector<int_t>>& paths) {
+	if (acting_pairs_paths::applies(paths)) acting_pairs_paths(paths).join();
+	else join_paths_by_position(paths);
 }
 
 // ------------------------------
@@ -498,6 +940,7 @@ result<std::vector<std::vector<int_t>>> collect_paths(tref new_fm, bool wff,
 	using tau = tree<node>;
 	result<std::vector<std::vector<int_t>>> r;
 	std::vector<std::vector<int_t>> paths;
+	resolving_paths resolved;
 	// unordered_tau_map<int_t, BAs...> var_pos;
 	subtree_map<node, size_t> var_pos;
 	for (size_t k = 0; k < vars.size(); ++k)
@@ -514,17 +957,14 @@ result<std::vector<std::vector<int_t>>> collect_paths(tref new_fm, bool wff,
 		if (std::ranges::all_of(i, [](const auto el) {return el == 2;}))
 			return r.with_value(std::vector<std::vector<int_t>>{});
 		if (all_reductions) {
-			if (!reduce_paths(i, paths, vars.size()))
-				paths.emplace_back(std::move(i));
-			else {
-				std::erase_if(paths,
-					[](const auto& v){return v.empty();});
-				if (paths.empty())
-					return r.with_value(
-						std::vector<std::vector<int_t>>{});
-			}
+			// reduce_paths on each added path, without its scan
+			if (resolved.add(std::move(i))
+				== resolving_paths::added::constant)
+				return r.with_value(
+					std::vector<std::vector<int_t>>{});
 		} else paths.emplace_back(std::move(i));
 	}
+	if (all_reductions) return r.with_value(resolved.take());
 	return r.with_value(std::move(paths));
 }
 
