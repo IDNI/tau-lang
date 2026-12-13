@@ -3655,6 +3655,12 @@ interpreter<node>::step(const assignment<node>& values)
 		auto sc = r.open("select_alternatives");
 		for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
 			const trefs& part_alts = step_spec[part_idx];
+			// A part with one alternative has nothing to choose: probing
+			// it would solve it once more before the provider does.
+			if (part_alts.size() == 1) {
+				flat_step_spec.push_back(part_alts[0]);
+				continue;
+			}
 			auto pick = r.merge_take(first_solvable_alternative(part_idx))
 				.value_or(std::nullopt);
 			if (!pick) {
