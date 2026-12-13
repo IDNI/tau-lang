@@ -167,7 +167,7 @@ TEST_SUITE("undecided emptiness through the wrappers") {
 	}
 }
 
-// The run's value scope counts per thread (Astra's b8): a worker sees 0
+// The run's value scope counts per thread: a worker sees 0
 // while its parent holds the scope, and its own scope does not reach the
 // parent.
 TEST_CASE("the run value scope is counted per thread") {

@@ -2462,8 +2462,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				auto arguments_map = get<typeables_type_id_map<node>>(arguments);
 				// Under `overflow off` a function is a Boolean function: one
 				// type for its result and its parameters, as under
-				// `overflow on`, and it cannot do arithmetic (owner, 2
-				// December): its definition typed for the first time may
+				// `overflow on`, and it cannot do arithmetic (a present
+				// limitation): its definition typed for the first time may
 				// hold no `+ - * / % << >>`.
 				if (off && is_functional_relation<node>(n,
 					available_function_symbols))

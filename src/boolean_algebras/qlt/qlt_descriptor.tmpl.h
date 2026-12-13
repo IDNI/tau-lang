@@ -196,7 +196,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	/**
 	 * @brief What a bare `0` (@p one false) or `1` written in a qlt term
 	 * stands for: the rational 0 or 1, the same value as `{0}:qlt` and
-	 * `{1}:qlt` (ruling of the language owner, 2 December 2026: "0 is just
+	 * `{1}:qlt` (as Ohad suggested: "0 is just
 	 * another rational"). The type check replaces it before any hook sees
 	 * it, so no later step reads it as an end of the order.
 	 *

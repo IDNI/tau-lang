@@ -6,8 +6,8 @@
 # future operator in an operand therefore read the steps after the end of
 # the trace, where nothing constrains the outputs, and
 # `sat F(O(F(o2[t] = 1))) && G(o2[t] = 0)` was T. In an operand of S or T
-# each future operator now reads only the steps of the trace. Found by the
-# differential testing of stream K2 (runs/fuzz/findings-k2.md, finding A).
+# each future operator now reads only the steps of the trace. Found by
+# differential testing.
 #
 
 include(add_repl_test)

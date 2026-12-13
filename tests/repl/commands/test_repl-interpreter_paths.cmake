@@ -335,7 +335,7 @@ add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 # --- uninterpreted constants and revisions ------------------------------------------------
 # The constraint on an uninterpreted constant is solved with the part that
 # outputs it: o1 is nonzero, as <:a> is.
-# Changed by the least-model rule (6 December, open to Ohad): a constant of
+# Changed by the least-model rule: a constant of
 # type tau that must not be 0 and is otherwise free has no order of its
 # values to take the least of, and the run is refused (devel ran it with a
 # value the solver picked).

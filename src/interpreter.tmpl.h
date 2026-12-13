@@ -4821,8 +4821,8 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		// it as written, a label of the input, and 53 cases of the suites
 		// pin that (inputs `<:x> = 0`, `<:y> = 0` copied as distinct
 		// values). Choosing it here (choose_constant_at_first_sight, kept
-		// for the owner's ruling) would read them all as T. Until the
-		// owner rules, it is left as written.
+		// until the rule is settled) would read them all as T. Until it
+		// is settled, it is left as written.
 		continue;
 	}
 	tref read = read_chosen_constants_deep<node>(value, chosen_constants());
