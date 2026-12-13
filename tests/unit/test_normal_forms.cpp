@@ -854,6 +854,73 @@ TEST_SUITE("PathReductionsForManyPaths") {
 		join_paths(paths);
 		CHECK( paths == by_position );
 	}
+
+	TEST_CASE("resolving_paths takes another value by the scan") {
+		// clause_to_vector writes 1, -1 and 2; from a path with another
+		// value on, the paths are reduced by reduce_paths itself
+		std::mt19937 rng(1312);
+		for (size_t trial = 0; trial < 500; ++trial) {
+			const size_t len = 1 + rng() % 8;
+			paths_t added = random_paths(rng, rng() % 40, len,
+				rng() % 4, -1);
+			for (size_t a = added.empty() ? 0 : rng() % added.size();
+				a < added.size(); ++a)
+				for (auto& v : added[a])
+					if (v == -1 && rng() % 2) v = 0;
+			CAPTURE(trial);
+			CHECK( collect_resolving(added) == collect_by_scan(added) );
+		}
+	}
+
+	TEST_CASE("join_paths gives way to the walk over all pairs at a bound") {
+		// at a bound on the pairs kept or on the candidates checked, the
+		// walk over the pairs stops, before its walk or in it, and the
+		// walk over all pairs goes on from the pair it reached
+		std::mt19937 rng(131213);
+		size_t gave_way = 0;
+		for (size_t trial = 0; trial < 600; ++trial) {
+			const size_t len = 1 + rng() % (trial % 5 ? 9 : 40);
+			const size_t n = 2 + rng() % (trial % 4 ? 60 : 300);
+			paths_t paths = random_paths(rng, n, len, rng() % 6, -1);
+			if (trial % 2) paths = collect_by_scan(paths);
+			if (paths.size() < 2) continue;
+			paths_t by_position = paths;
+			join_paths_by_position(by_position);
+			const size_t m = paths.size();
+			acting_pairs_paths walk(paths, rng() % (2 * m + 2),
+				rng() % (m * m / 2 + 2));
+			walk.join();
+			if (walk.gave_way()) ++gave_way;
+			CAPTURE(trial);
+			CHECK( paths == by_position );
+		}
+		CHECK( gave_way > 0 );
+	}
+
+	TEST_CASE("join_paths of many equal or nested paths") {
+		// every pair of equal paths acts, and so does every pair of paths
+		// whose decided positions nest: many more pairs than the walk
+		// visits, and the walk over the pairs gives way at its bound
+		paths_t equal(3000,
+			std::vector<int_t>{ 1, -1, 1, -1, 1, -1, 1, -1, 2, 2 });
+		paths_t nested;
+		for (size_t m = 0; m < (size_t{1} << 10); ++m) {
+			std::vector<int_t> path(11, 2);
+			path[0] = 1;
+			for (size_t b = 0; b < 10; ++b)
+				if (m >> b & 1) path[b + 1] = 1;
+			nested.push_back(std::move(path));
+		}
+		for (paths_t* paths : { &equal, &nested }) {
+			REQUIRE( acting_pairs_paths::applies(*paths) );
+			paths_t by_position = *paths, joined = *paths;
+			join_paths_by_position(by_position);
+			acting_pairs_paths walk(joined);
+			walk.join();
+			CHECK( walk.gave_way() );
+			CHECK( joined == by_position );
+		}
+	}
 }
 
 TEST_SUITE("GetFreeVars") {
