@@ -2482,10 +2482,17 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				return pack_type_solves_extreme<node>(
 					find_ba_type<node>(var)); }))
 		{
-			TAU_TRY(auto whole, (pack_solve_extreme<node, solution<node>>(
+			auto whole = pack_solve_extreme<node, solution<node>>(
 				find_ba_type<node>(free_vars[0]), form,
-				options.mode == solver_mode::maximum)));
-			if (whole) return r.with_assert_check_value(std::move(*whole));
+				options.mode == solver_mode::maximum);
+			// A whole formula the theory solver does not decide (one it
+			// does not read, a question it leaves open) leaves the path
+			// search below, which certifies its own answer.
+			if (whole.has_value()) {
+				auto best = std::move(whole).value();
+				if (best) return r.with_assert_check_value(
+					std::move(*best));
+			}
 			LOG_DEBUG << "Owner has no extreme of the whole formula";
 		}
 	}
@@ -2762,16 +2769,40 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					// A path the theory solver could not decide (a
 					// formula it does not read, a question it left
 					// open) is no proof that the path has no model.
-					// In general mode another path may still have one,
-					// and the error is the answer only when none has;
-					// an extreme cannot be certified with a path open.
+					// Another path may still have one, and the error is
+					// the answer only when none has. In minimum and
+					// maximum mode the candidate of the other paths is
+					// no extreme yet: solve_form asks the whole formula,
+					// this path included, for a solution beyond it, and
+					// answers this error while that stays undecided.
 					if (!theory_r.has_value()) {
-						if (options.mode != solver_mode::general) {
-							r.merge(std::move(theory_r));
-							if (!r.has_error()) r.error(code::solver_error,
-								"the theory solver did not decide a "
-								"path, so no extreme is certified");
-							return r;
+						// The atoms it does read, alone, may already
+						// have no model: dropping an atom only adds
+						// models, so the path then has none.
+						if (report_has_code(theory_r.report(),
+							code::unsupported_operation)
+							&& remaining.size() > 1)
+						{
+							trefs readable;
+							for (tref atom : remaining)
+								if (pack_solve<node, solution<node>>(
+									type, atom).has_value())
+									readable.push_back(atom);
+							if (!readable.empty()
+								&& readable.size() < remaining.size())
+							{
+								auto relaxed = pack_solve<node,
+									solution<node>>(type,
+									tau::build_wff_and(readable));
+								if (relaxed.has_value()
+									&& !relaxed.value())
+								{
+									LOG_DEBUG << "The atoms the theory "
+										<< "solver reads have no model, "
+										<< "the clause is refuted";
+									skip = true; break;
+								}
+							}
 						}
 						if (!undecided)
 							undecided.emplace(std::move(theory_r));
