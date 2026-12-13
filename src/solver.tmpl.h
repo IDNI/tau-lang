@@ -2240,13 +2240,12 @@ result<bool> solution_below(const solution<node>& a, const solution<node>& b,
 	return r.with_value(true);
 }
 
-/** @internal @copydoc point_variables @endinternal */
+// The free coordinates of a solve command in order of first appearance.
 template <NodeType node>
-trefs point_variables(tref fm, size_t untyped_as) {
+static trefs solve_variables(tref fm) {
 	using tau = tree<node>;
-	trefs out;
-	if (!fm) return out;
-	// in the order of their first appearance in the text, which orders the
+	if (!fm) return {};
+	// In the order of their first appearance in the text, which orders the
 	// tuples of --min and --max (lexicographic): a pre-order walk that, unlike
 	// get_free_vars_appearance_order, enters the arguments of a call
 	// (`f(y) = {0}:qlt && x = {1}:qlt` asks y first); a variable bound by a
@@ -2273,8 +2272,15 @@ trefs point_variables(tref fm, size_t untyped_as) {
 	pre_order<node>(fm).visit_unique(down, every, up);
 	for (tref v : get_free_vars<node>(fm))
 		if (!subtree_vec_contains<node>(all, v)) all.push_back(v);
-	for (tref v : all) {
-		size_t type = tau::get(v).get_ba_type();
+	return all;
+}
+
+/** @internal @copydoc point_variables @endinternal */
+template <NodeType node>
+trefs point_variables(tref fm, size_t untyped_as) {
+	trefs out;
+	for (tref v : solve_variables<node>(fm)) {
+		size_t type = tree<node>::get(v).get_ba_type();
 		if (!type || type == untyped_type_id<node>()) type = untyped_as;
 		if (type && pack_type_is_non_aba_omcat<node>(type))
 			out.push_back(v);
@@ -2290,10 +2296,34 @@ static std::string variable_key(tref var) {
 }
 
 // The entry point (below): solve_paths, and in minimum and maximum mode the
-// check of the extreme against the whole formula. The point modes below
-// call it for a part of the formula.
+// check of the extreme against the whole formula.
 template <NodeType node>
 static result<solution<node>> solve_form(tref form, solver_options options);
+
+// A model x is a product extreme iff it solves F and bounds every model y
+// coordinate by coordinate. The bound variables of the copy start above
+// every binder in F, including binders left for a theory solver.
+template <NodeType node>
+static tref product_extreme_formula(tref form, const trefs& vars, bool maximum) {
+	using tau = tree<node>;
+	int_t id = max_bound_var_id<node>(form);
+	subtree_map<node, tref> renamed;
+	trefs bounds, rivals;
+	for (tref v : vars) {
+		const size_t type = find_ba_type<node>(v);
+		tref y = tau::build_variable(std::to_string(++id), type);
+		rivals.push_back(y);
+		renamed.emplace(v, y);
+		tref lhs = tau::get(tau::bf, v), rhs = tau::get(tau::bf, y);
+		bounds.push_back(maximum ? tau::build_bf_lteq(rhs, lhs)
+			: tau::build_bf_lteq(lhs, rhs));
+	}
+	tref every = tau::build_wff_imply(rewriter::replace<node>(form, renamed),
+		tau::build_wff_and(bounds));
+	for (tref y : rivals)
+		every = tau::build_wff_all(y, every, false);
+	return tau::build_wff_and(form, every);
+}
 
 // The solutions of the formula, path by path (solve_form checks an extreme
 // one against the whole formula).
@@ -2308,7 +2338,7 @@ static result<solution<node>> solve_form(tref form, solver_options options);
 // extreme lies strictly below (minimum) or above (maximum). A formula with a
 // solution but no extreme one found is code::solver_error, never no solution.
 // @p whole_extreme, when given, is set when the answer is the extreme of the
-// whole formula over a point type (below), which solve_form need not check.
+// whole formula, which solve_form need not check again.
 template <NodeType node>
 static result<solution<node>> solve_paths(tref form, solver_options options,
 	bool* whole_extreme = nullptr)
@@ -2324,6 +2354,12 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 	// by simplification (`x <= x`, `ex y (x < y)`): nothing bounds it, every
 	// point is a value of it, and a satisfiable formula has no least and no
 	// greatest solution. An empty solution would say that one was found.
+	auto point_coordinate = [](tref v) {
+		const size_t type = find_ba_type<node>(v);
+		// A caller may supply a point read before type inference.
+		return !type || type == untyped_type_id<node>()
+			|| pack_type_is_non_aba_omcat<node>(type);
+	};
 	auto unbounded_point = [&](tref f) -> tref {
 		if (options.mode == solver_mode::general
 			|| options.asked_points.empty()) return nullptr;
@@ -2331,11 +2367,18 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		for (tref v : get_free_vars<node>(f))
 			present.insert(variable_key<node>(v));
 		for (tref v : options.asked_points)
-			if (!present.contains(variable_key<node>(v))) return v;
+			if (point_coordinate(v) && !present.contains(variable_key<node>(v)))
+				return v;
 		return nullptr;
 	};
 	auto no_extreme_of = [&](tref var) {
 		const bool maximum = options.mode == solver_mode::maximum;
+		if (!std::ranges::all_of(options.asked_points, point_coordinate)
+			|| !std::ranges::all_of(get_free_vars<node>(form), point_coordinate))
+			return r.with_error(code::solver_error,
+				std::string(maximum ? messages::no_greatest_solution
+					: messages::no_least_solution) + ": nothing bounds the variable",
+				{{label::value, variable_key<node>(var)}});
 		return r.with_error(code::solver_error,
 			std::string(maximum ? messages::no_maximum_found
 				: messages::no_minimum_found)
@@ -2343,10 +2386,9 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			+ (maximum ? "greatest" : "least") + " point",
 			{{label::value, variable_key<node>(var)}});
 	};
-	if (tau::get(form).equals_T()) {
-		if (tref var = unbounded_point(form)) return no_extreme_of(var);
+	if (tau::get(form).equals_T()
+		&& (options.mode == solver_mode::general || options.asked_points.empty()))
 		return r.with_assert_check_value(solution<node>());
-	}
 	if (tau::get(form).equals_F()) {
 		return r.with_assert_check_error(code::unsat, messages::no_solution_found);
 	}
@@ -2370,6 +2412,8 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				"(U, R, W, S or T) the solver cannot represent");
 		}
 	}
+	const trefs before_normalization = options.mode == solver_mode::general
+		? trefs{} : get_free_vars<node>(form);
 	TAU_TRY_OR(form, normalize_non_temp<node>(form),
 		code::internal_error, "Normalization failed");
 	LOG_DEBUG << "Solving in "
@@ -2386,91 +2430,55 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		if (!found.has_value()) return found;
 		return no_extreme_of(var);
 	}
-	// A type whose values are the points of an order (qlt) answers --min
-	// and --max for the whole formula: the path loop below takes any model
-	// of a path as its extreme, which a dense order does not give.
 	if (options.mode != solver_mode::general) {
 		const bool maximum = options.mode == solver_mode::maximum;
 		const trefs free_vars = get_free_vars<node>(form);
-		// the point type of the formula, and whether every variable has it
-		size_t t0 = 0;
-		for (tref var : free_vars)
-			if (const size_t t = find_ba_type<node>(var);
-				t && pack_type_is_non_aba_omcat<node>(t)
-				&& pack_type_solves_extreme<node>(t)) { t0 = t; break; }
-		const bool pure = t0 && std::ranges::all_of(free_vars,
-			[&](tref var) { return find_ba_type<node>(var) == t0; });
-		if (pure) {
+		// A free coordinate can disappear when an atom folds to T.
+		trefs coords = free_vars;
+		std::set<std::string> present;
+		for (tref v : coords) present.insert(variable_key<node>(v));
+		auto include_missing = [&](const trefs& vars) {
+			for (tref v : vars)
+				if (present.insert(variable_key<node>(v)).second)
+					coords.push_back(v);
+		};
+		include_missing(before_normalization);
+		include_missing(options.asked_points);
+		const size_t type = coords.empty() ? 0
+			: find_ba_type<node>(coords.front());
+		const bool mixed = std::ranges::any_of(coords, [type](tref v) {
+			return find_ba_type<node>(v) != type;
+		});
+		if (mixed) {
+			solver_options any = options;
+			any.mode = solver_mode::general;
+			any.asked_points.clear();
+			tref query = product_extreme_formula<node>(form, coords, maximum);
+			auto extreme = solve<node>(query, any);
+			if (extreme.has_value()) {
+				if (whole_extreme) *whole_extreme = true;
+				return extreme;
+			}
+			if (!report_fails_only_with(extreme.report(), code::unsat))
+				return extreme;
+			auto model = solve<node>(form, any);
+			if (!model.has_value()) return model;
+			r.merge(std::move(model));
+			return r.with_error(code::solver_error, maximum
+				? messages::no_greatest_solution : messages::no_least_solution);
+		}
+		if (type && !free_vars.empty() && pack_type_is_non_aba_omcat<node>(type)
+			&& pack_type_solves_extreme<node>(type)) {
 			TAU_TRY(auto whole, (pack_solve_extreme<node,
-				solution<node>>(t0, form, maximum,
-				options.asked_points)));
+				solution<node>>(type, form, maximum, options.asked_points)));
 			if (!whole) return r.with_assert_check_error(code::unsat,
 				messages::no_solution_found);
 			if (whole_extreme) *whole_extreme = true;
 			return r.with_assert_check_value(std::move(*whole));
 		}
-		// Variables of the point type beside variables of other types.
-		// The path loop below gives the points of a path any model as
-		// its extreme, so it is not asked. One conjunction splits by
-		// type, since no atom relates a point to a value of another
-		// type: the extreme of the whole is the extreme of the point
-		// atoms beside the extreme of the rest, in every reading of an
-		// order of mixed solutions. Alternatives would need that order,
-		// which is not settled: UNKNOWN.
-		if (t0) {
-			solver_options plain = options;
-			plain.asked_points.clear();
-			trefs paths;
-			for (tref path : expression_paths<node>(form)) {
-				paths.push_back(path);
-				if (paths.size() > 1) break;
-			}
-			if (paths.size() > 1) {
-				// no solution at all, or undecided, comes first
-				solver_options any = plain;
-				any.mode = solver_mode::general;
-				auto found = solve_form<node>(form, any);
-				if (!found.has_value()) return found;
-				auto type_nm = ba_types<node>::name(t0);
-				return r.with_error(code::solver_error,
-					"UNKNOWN: --min and --max of a formula with "
-					"variables of the type " + (type_nm.has_value()
-						? type_nm.value() : std::string("INVALID"))
-					+ " and of another type are answered for one "
-					"conjunction; this formula has alternatives, and "
-					"which order of solutions over several types is "
-					"meant is not settled",
-					{{label::value, truncate_for_message(
-						tau::get(form).to_str())}});
-			}
-			trefs points, rest;
-			if (!paths.empty())
-				for (tref conj : get_cnf_wff_clauses<node>(paths[0])) {
-					if (tau::get(conj).equals_T()) continue;
-					(find_ba_type<node>(conj) == t0 ? points : rest)
-						.push_back(conj);
-				}
-			if (!points.empty()) {
-				// the rest first: without a model of it there is no
-				// solution, whatever the points have
-				solution<node> all;
-				if (!rest.empty()) {
-					auto others = solve_form<node>(
-						tau::build_wff_and(rest), plain);
-					if (!others.has_value()) return others;
-					all = std::move(others).value();
-				}
-				TAU_TRY(auto low, (pack_solve_extreme<node,
-					solution<node>>(t0, tau::build_wff_and(points),
-					maximum, options.asked_points)));
-				if (!low) return r.with_assert_check_error(code::unsat,
-					messages::no_solution_found);
-				for (const auto& [var, value] : *low) all[var] = value;
-				if (whole_extreme) *whole_extreme = true;
-				return r.with_assert_check_value(std::move(all));
-			}
-		}
 	}
+	if (tau::get(form).equals_T()) return r.with_value(solution<node>());
+
 	// The extreme of one owner's whole formula holds over every path, which
 	// comparing the extremes of its paths cannot give: they can be
 	// incomparable while a solution of one path lies below that of another.

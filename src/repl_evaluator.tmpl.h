@@ -1583,9 +1583,8 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			"parentheses to pass an option: solve --min (x = y)");
 		return;
 	}
-	// --min and --max answer for the variables the user wrote: those of a
-	// point type are read from the argument as parsed, before a
-	// simplification removes one that nothing constrains (`x <= x`). A
+	// --min and --max use the coordinates as written, including those
+	// removed when a constraint folds to T (such as `x <= x`). A
 	// history entry is the formula it stores, as stored: `value` is its
 	// folded form, where `x <= x` is T already.
 	const auto mode = get_solver_cmd_mode<node>(n.value());
@@ -1597,7 +1596,7 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			written = entry.value().first->get();
 		else written = value;
 	}
-	size_t untyped_as = 0;
+	std::optional<size_t> untyped_as;
 	if (tref t = get_solver_cmd_type<node>(n.value())) {
 		const size_t id = get_ba_type_id<node>(t);
 		if (!pack_owns_ba_type<node>(id)) {
@@ -1632,9 +1631,7 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 		}
 		untyped_as = id;
 	}
-	auto res = mode == solver_mode::general ? tau_api::solve(value, mode)
-		: tau_api::solve(value, mode,
-			point_variables<node>(written, untyped_as));
+	auto res = solve_as_written<node>(value, mode, written, untyped_as);
 	print_solver_result(res, value);
 }
 

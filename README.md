@@ -3673,11 +3673,13 @@ appearance: `solve --max ({c}:qlt <= x:qlt && x <= {3}:qlt)` gives
 `x := { 3 }:qlt` and `<:c>:qlt := { 3 }:qlt`, and
 `solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)` has no minimum, since c
 has no least value.
-A formula that also has variables of another type is answered when it is one
-conjunction, each type with its own extreme
-(`solve --min (x:qlt >= {0}:qlt && b:sbf = 0)` gives `x := { 0 }:qlt` and
-`b := { 0 }:sbf`); with alternatives it is `UNKNOWN`.
-A formula that folds to `T` constrains no variable, in any type: `solve`
+When the free variables have different types, solutions use the product order.
+A least solution must attain the least value of every coordinate at once.
+A greatest solution must attain every greatest value. For example,
+`solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))`
+gives `x := { 0 }:qlt` and `b := { 0 }:sbf`. If the only solutions are
+`(0, 1)` and `(1, 0)`, Tau reports that there is no least or greatest solution.
+A formula that folds to `T` constrains no variable, in any type: plain `solve`
 prints an empty solution block, and every value is a solution.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` refuses the specification: as unrealizable when the
@@ -5383,7 +5385,8 @@ variables. The available options are:
 	* `--min|--minimum`: computes a minimum solution of the system,
 	* `--max|--maximum`: computes a maximum solution of the system. A bitvector
 	  variable gets its numerically least or greatest value, and several
-	  variables are settled one after another, bit by bit. When the formula has
+	  variables of a single bitvector type are settled one after another, bit by bit.
+	  Variables of different types use the product order described above. When the formula has
 	  solutions but no extreme one is found, as in
 	  `solve --min (x:sbf != 0 && x <= {a}:sbf)`, where every solution has a
 	  smaller one, tau says so instead of answering `no solution`,
