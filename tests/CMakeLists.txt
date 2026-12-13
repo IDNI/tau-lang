@@ -120,6 +120,7 @@ endif()
 set(TAU_SLOW_TESTS
 	test_repl-ltl_sweep
 	test_repl-ltl_env-slow_ltlsynt_waited_for
+	test_repl-run_cmd-quoted_spec_compared_each_step
 	test_pointwise_revision_matrix
 	test_ltl_aba
 	test_ltl_fuzz
