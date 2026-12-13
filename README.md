@@ -4359,6 +4359,7 @@ The special stream is called `this` and behaves in the same way as an input stre
 not asked from the user. Instead, the currently running specification is written into the `this` stream at each
 point in time. For example the following specification always prints the currently running specification
 using the output stream `o1`: `u[t] = i1[t] && o1[t] = this[t]`.
+In a run whose strategy comes from the data game, it is the specification that strategy plays.
 
 ### Pointwise revision details
 

@@ -985,8 +985,10 @@ private:
 	/// @brief The running spec as step() executes it: per part its chosen
 	/// alternative when known (@p use_memory picks by solvability under
 	/// the current memory, else the last step's choice), the
-	/// disjunction otherwise. The report carries the per-part
-	/// solvability probes.
+	/// disjunction otherwise; for a run of the data game, which has no
+	/// spec partition, the spec its provider keeps (the conjunction of the
+	/// parts' specs for a compositional run). The report carries the
+	/// per-part solvability probes.
 	result<tref> executed_spec_fm(bool use_memory);
 	/// The spec restricted to the alternatives the last step chose
 	/// (executed_spec_fm(false)); const, reads chosen_alt_ only.

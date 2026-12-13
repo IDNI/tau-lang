@@ -7488,6 +7488,25 @@ result<htrefs> interpreter<node>::finalize_alternatives(const trefs& alts) {
 
 // ── current_spec ──────────────────────────────────────────────────────────────
 
+// The spec a run the data game plays keeps in its provider @p p, which has
+// no spec partition: the conjunction of the parts' specs for a
+// compositional run; nullptr when @p p keeps none.
+template <NodeType node>
+static tref provider_spec_fm(const std::shared_ptr<step_provider<node>>& p) {
+	if (auto dg = std::dynamic_pointer_cast<
+		data_game_step_provider<node>>(p); dg && dg->spec)
+			return dg->spec->get();
+	if (auto comp = std::dynamic_pointer_cast<
+		composite_step_provider<node>>(p); comp)
+	{
+		trefs parts;
+		for (const auto& part : comp->parts)
+			if (part->spec) parts.push_back(part->spec->get());
+		if (!parts.empty()) return build_wff_and<node>(parts);
+	}
+	return nullptr;
+}
+
 /** @internal @copydoc interpreter::current_spec @endinternal */
 template <NodeType node>
 std::string interpreter<node>::current_spec() const {
@@ -7496,19 +7515,8 @@ std::string interpreter<node>::current_spec() const {
 	// matches what `update()` produces when it reports the post-revision
 	// spec to the log.
 	if (original_spec.empty()) {
-		// a run the data game plays keeps its spec in the provider
-		if (auto dg = std::dynamic_pointer_cast<
-			data_game_step_provider<node>>(provider_); dg && dg->spec)
-				return TAU_TO_STR(dg->spec->get());
-		if (auto comp = std::dynamic_pointer_cast<
-			composite_step_provider<node>>(provider_); comp)
-		{
-			trefs parts;
-			for (const auto& part : comp->parts)
-				if (part->spec) parts.push_back(part->spec->get());
-			if (!parts.empty())
-				return TAU_TO_STR(build_wff_and<node>(parts));
-		}
+		if (tref fm = provider_spec_fm<node>(provider_))
+			return TAU_TO_STR(fm);
 		return "T.";
 	}
 	// IN-M2: a multi-alternative part is executed as its first solvable
@@ -7582,6 +7590,10 @@ result<std::optional<size_t>> interpreter<node>::first_solvable_alternative(
 template <NodeType node>
 result<tref> interpreter<node>::executed_spec_fm(bool use_memory) {
 	result<tref> r;
+	// the strategy of a run of the data game plays its provider's spec
+	if (original_spec.empty())
+		if (tref fm = provider_spec_fm<node>(provider_))
+			return r.with_assert_check_value(fm);
 	if (!use_memory) return r.with_assert_check_value(chosen_spec_fm());
 	// Parts are parallel between original_spec (alternatives) and
 	// step_spec/ubt_ctn (their continuations, same order): a chosen
