@@ -910,3 +910,38 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		CHECK_FALSE( s.value().has_value() );
 	}
 }
+
+// ledger_commit_witness registers a committed value under its address
+// (fresh_element_ledger::committed_index), so it must root the node for the
+// rest of the run: a sweep frees every node no handle roots, and the tree
+// store hands a freed slot to the next node it builds, which would then read
+// as committed. atomless_decode_coordinates commits through it with raw
+// trefs only, so the pin has to come from ledger_commit_witness itself.
+//
+// ORDER-SENSITIVE: this suite sweeps the process-wide node table with an
+// empty keep set, so anything a later case in this binary still held as a
+// raw tref would be freed under it. Keep it last in the file.
+TEST_SUITE("ledger_commit_witness roots what it commits") {
+	TEST_CASE("a committed value survives a gc sweep") {
+		const size_t sbf = sbf_type_id<node_t>();
+		tref eq = get_nso_rr<node_t>(tau::get("x : sbf = {a}:sbf.")
+			.value_or(nullptr)).value().main->get();
+		tref a = tau::get(eq).find_top(is_child<node_t, tau::ba_constant>);
+		REQUIRE( a != nullptr );
+		// {a}' folds to one new constant: built here, and held by
+		// nothing but this raw tref.
+		tref v = bf_reduce_canonical<node_t>()(
+			(~tau::get(a)).get()).value();
+		REQUIRE( tau::get(v).child_is(tau::ba_constant) );
+		fresh_element_ledger ledger;
+		auto committed = ledger_commit_witness<node_t>(ledger, v, sbf);
+		REQUIRE( committed.has_value() );
+		REQUIRE( ledger.is_committed(v) );
+		const size_t m_before = tau::m_size();
+		std::unordered_set<tref> keep;
+		bintree<node_t>::gc(keep);
+		// gc() fills `keep` with the survivors only when it sweeps
+		REQUIRE( tau::m_size() < m_before );
+		CHECK( keep.contains(v) );
+	}
+}
