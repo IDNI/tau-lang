@@ -4106,7 +4106,25 @@ ex l:Line (l.tag = 0 && l.p.a = 0)
 An annotation types a variable in the scope that binds it. The annotation of a
 free variable types it in the whole formula, even when it is written inside a
 quantifier that does not bind it: `sat (x != 0) && (ex y (x:Point = 0))` is
-`F`. Two different tuple types for one free variable are a conflict.
+`F`. Two different tuple types for one free variable are a conflict, and so
+are a tuple type and a scalar type (`x:Point = 0 && x:sbf = 0`). A stream and
+a variable of one name are two names: the tuple type of a stream `o[t]` does
+not type a variable `o`.
+
+An annotation after a member path types that member, and it must agree with
+the member's declared type: with `type L = {b: Point}`, `ex x:L (x.b:Point =
+0)` is accepted, while `ex x:Point (x.a:qlt = 0)` is refused. The constants
+`0:Point` and `1:Point` are the 0 and the 1 of the tuple type, and they
+expand to every member as a bare `0` or `1` does.
+
+An uninterpreted constant may have a tuple type: `<:c>:Point` is one constant
+per member, printed `<:c>.a` and `<:c>.b`, and that printed text reads back as
+the same constants.
+
+A member of a tuple prints with its type in a formula, `x.a:bv[1] != 0` for
+`x:K != 0` with `type K = {a:bv[1]}`, since the annotation `x:K` that typed
+it is not in the printed text. A member path at the top level of a command
+must be in parentheses, `sat (x.a:bv[1] != 0)`: a `.` there ends the command.
 
 `solve` reports one value per flattened member, not a single tuple value.
 
@@ -4135,6 +4153,11 @@ replaces the earlier definition after the warning `type 'Dup' redeclared,
 replacing the earlier definition`: the last definition wins. The same holds for repeated stream
 definitions (tuple-typed ones included) — note, however, that a stream name
 keeps the type it was first declared with for the rest of a REPL session.
+A stream and a definition keep the members a tuple type had when they were
+declared: a later declaration of the type does not change the member streams
+a stream reads, and a call expands a tuple argument by the members the
+definition's formal was read with, matched by name, refusing an argument that
+lacks one of them.
 
 ### Tuple-typed streams
 

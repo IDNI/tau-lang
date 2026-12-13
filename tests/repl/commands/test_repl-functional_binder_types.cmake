@@ -47,7 +47,7 @@ add_repl_test(functional_binder_types-fex_stream_beside_free_stream
 	"sat o1[t]:bv[1] = 0 && (fex o1[t]:sbf o1[t]) != 0" "%1: T[\r\n]")
 add_repl_test(functional_binder_types-member_written_names_kept
 	"(x.a:bv[1] = 0 && (fex x.a:sbf x.a) != 0)"
-	"%1: x.a = 0 && fex x.a:sbf x.a != 0[\r\n]")
+	"%1: x\\.a:bv\\[1\\] = 0 && fex x\\.a:sbf x\\.a:sbf != 0[\r\n]")
 add_repl_test(functional_binder_types-stream_written_names_kept
 	"o1[t]:bv[1] = 0 && (fex o1[t]:sbf o1[t]) != 0"
 	"%1: o1\\[t\\]:bv\\[1\\] = 0 && fex o1\\[t\\]:sbf o1\\[t\\]:sbf != 0[\r\n]")

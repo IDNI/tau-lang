@@ -154,6 +154,9 @@ ok	w		(X = 0) R (Y = 0)
 # qlt value is one rational, and a set constant under :qlt is refused.
 known types n:tree dnf:tree	b		{7}:bv[3]	n
 known tuple echo:unread n:unread dnf:unread	w	type P={a:sbf,b:bv[3]}.	x:P=y:P
+# a member of a tuple prints its type, read alone x.a would be tau; the
+# text still reads back in parentheses only, since a dot ends a command
+known tuple n:unread dnf:unread	w	type K={a:bv[1]}.	x:K != 0	n dnf
 known quantifier-list echo:unread	b	f(a,b):=ab.	f(fex x x,fex y y)	echo
 known command-name echo:unread	b		d & e & f & s	echo
 ok	w		ex x:bv[1] x<b2147483647	qelim
