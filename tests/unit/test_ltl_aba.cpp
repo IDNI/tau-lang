@@ -712,6 +712,24 @@ TEST_SUITE("LTL to safety formula (execution)") {
 		CHECK(tau::get(safety)[0].is(tau::wff_always));
 		CHECK(sat(safety));
 	}
+
+	// The abstraction's strategy keeps o1 at 1 while it toggles; blocking
+	// those steps leaves no strategy. The refinement's report is part of
+	// the answer once: a second copy would name its messages and counters
+	// by the texts the first one took.
+	TEST_CASE("a refinement that leaves no strategy is reported once") {
+		tref fm = spec_main("(G (o1[t]:bv[1] != o1[t-1]:bv[1])) && "
+			"(F (G (o1[t]:bv[1] = 1))).");
+		REQUIRE(fm != nullptr);
+		auto full = ltl_to_safety_formula_full<node_t>(fm);
+		REQUIRE(full.has_value());
+		CHECK(std::get<0>(full.value()) == nullptr);
+		const auto& rep = full.report();
+		size_t unnamed = 0;
+		for (const auto& n : rep.nodes())
+			if (n.key < 0 && rep.str(n.key).empty()) ++unnamed;
+		CHECK(unnamed == 0);
+	}
 }
 
 // ── 10. Normalization correctness ─────────────────────────────────────────────
