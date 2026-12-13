@@ -2489,6 +2489,10 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				if (!hi_below) best = std::move(cand);
 				return r.with_value();
 			};
+			// A formula normalized to F has no solution, and no path.
+			if (tau::get(form).equals_F())
+				return r.with_assert_check_error(code::unsat,
+					messages::no_solution_found);
 			trefs paths;
 			if (tau::get(form).equals_T()) paths.push_back(form);
 			else for (tref path : expression_paths<node>(form))
@@ -2496,9 +2500,13 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			for (tref path : paths) {
 				std::map<size_t, trefs> parts;
 				std::vector<size_t> path_types = types;
-				bool split = true;
+				bool split = true, path_false = false;
 				for (tref clause : get_cnf_wff_clauses<node>(path)) {
 					if (tau::get(clause).equals_T()) continue;
+					if (tau::get(clause).equals_F()) {
+						path_false = true;
+						break;
+					}
 					size_t t = 0;
 					for (tref v : get_free_vars<node>(clause)) {
 						const size_t vt = find_ba_type<node>(v);
@@ -2512,6 +2520,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 						path_types.push_back(t);
 					parts[t].push_back(clause);
 				}
+				if (path_false) continue;
 				if (!split) {
 					if (!open) {
 						result<solution<node>> u;
