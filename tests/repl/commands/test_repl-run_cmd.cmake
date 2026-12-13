@@ -949,3 +949,10 @@ add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizabl
 	"o2\\[0\\] := 1"
 	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|o2\\[0\\] := 0" REQUIRES ltlsynt bv)
+
+# A part with one alternative is solved once a step, by the step provider:
+# the selection of alternatives does not solve it first.
+add_repl_test(run_cmd-one_solve_per_part
+	"set benchmarks true. run 1 step (o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16])"
+	"produce_step_solution:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update")

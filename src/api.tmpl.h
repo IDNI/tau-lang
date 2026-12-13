@@ -1809,9 +1809,16 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		auto pipeline = [&] {
 			return is_ltl_aba_realizable<node>(target, 0, true);
 		};
+		// The satisfiability of fm, decided once: the shortcut on an
+		// unsatisfiable formula and by_sat both read it.
+		std::optional<result<bool>> sat_r;
+		auto sat_once = [&]() -> result<bool>& {
+			if (!sat_r) sat_r.emplace(sat_prepared(fm));
+			return *sat_r;
+		};
 		auto by_sat = [&](result<bool>& verdict) -> std::optional<bool> {
 			if (verdict.has_value() || !sat_decides) return std::nullopt;
-			auto s = sat_prepared(fm);
+			result<bool>& s = sat_once();
 			if (!s.has_value()) return std::nullopt;
 			// the answer is the one of sat: a tool the pipeline lacked
 			// would read as its word
@@ -1832,12 +1839,12 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			auto verdict = pipeline();
 			if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
 			return checked(std::move(verdict));
-		} else if (auto s = is_formula(fm) ? sat_prepared(fm) : result<bool>();
-			s.has_value() && !s.value()) {
+		} else if (is_formula(fm) && sat_once().has_value()
+			&& !sat_once().value()) {
 			// unsat(fm) => unrealizable(fm): reject without running
 			// synthesis. An undecided sat (error) is not a decided
 			// false, so it falls through to the real check below.
-			return adopt(std::move(s));
+			return adopt(std::move(*sat_r));
 		}
 		// realizable() needs the real verdict, and only
 		// is_ltl_aba_realizable can report a fragment it has no game
