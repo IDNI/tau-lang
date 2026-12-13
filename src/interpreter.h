@@ -19,6 +19,7 @@
 #include "tau_memory_budget.h"
 #include "early_time.h"
 
+#include <deque>
 #include <exception>
 #include <functional>
 #include <map>
@@ -57,18 +58,22 @@ using assignment = subtree_map<node, tref>;
 using system = std::map<size_t, tref>;
 
 /**
- * @brief The values a run played at every step from 0 on, the inputs read
- * and the outputs chosen, one column per stream. A revision reads the run
- * before it through its past operators (fold_run_history), while the
- * interpreter's memory keeps only what a step can still read. Each value
- * is kept once, by its handle, which the tree GC keeps without a walk; a
- * column holds one index per step.
+ * @brief The values a run played at its last steps, the inputs read and the
+ * outputs chosen, one column per stream. An update reads a played step
+ * through a negative position (prepare_update_at_time_point), and a
+ * revision reads the run before it through its past operators
+ * (fold_run_history), while the interpreter's memory keeps only what a step
+ * can still read. The run keeps the steps from kept_from() on: a step older
+ * than them is one the run does not have (forget_before). Each value is kept
+ * once, by its handle, which the tree GC keeps without a walk, as long as a
+ * kept step holds it; a column holds one index per step.
  * @tparam node Tree node type.
  */
 template <NodeType node>
 struct run_history {
 	/// The value of stream (name, type, input) at @p step, as memory held
-	/// it; nullptr when the run did not play the stream there.
+	/// it; nullptr when the run did not play the stream there or no longer
+	/// keeps the step.
 	tref value(const std::string& name, size_t tid, bool input, int_t step)
 		const
 	{
@@ -79,30 +84,91 @@ struct run_history {
 		if (i >= at.size() || !at[i]) return nullptr;
 		return values[at[i] - 1]->get();
 	}
-	/// Keeps @p v as the value of the stream at @p step.
+	/// Keeps @p v as the value of the stream at @p step, unless the run
+	/// keeps no step that old.
 	void record(const std::string& name, size_t tid, bool input,
 		int_t step, tref v)
 	{
+		if (step < kept_from_) return;
 		auto& c = columns[{ name, tid, input }];
 		if (c.at.empty()) c.first = step;
 		if (step < c.first) return;
 		const size_t i = (size_t)(step - c.first);
 		if (c.at.size() <= i) c.at.resize(i + 1, 0);
-		auto [it, added] = index.emplace(v, (uint32_t)values.size() + 1);
-		if (added) values.push_back(tree<node>::geth(v));
-		c.at[i] = it->second;
+		const uint32_t id = keep(v);
+		if (c.at[i]) release(c.at[i]);
+		c.at[i] = id;
 	}
-	void clear() { columns.clear(); values.clear(); index.clear(); }
+	/// Drops the values of every step before @p step, and each value no
+	/// kept step holds any more: from then on the run keeps no step before
+	/// @p step. A step at or before kept_from() changes nothing.
+	void forget_before(int_t step) {
+		if (step <= kept_from_) return;
+		kept_from_ = step;
+		for (auto it = columns.begin(); it != columns.end();) {
+			auto& c = it->second;
+			while (!c.at.empty() && c.first < step) {
+				if (c.at.front()) release(c.at.front());
+				c.at.pop_front();
+				++c.first;
+			}
+			if (c.at.empty()) it = columns.erase(it);
+			else ++it;
+		}
+	}
+	/// The oldest step the run may still keep: every step before it was
+	/// dropped (forget_before).
+	int_t kept_from() const { return kept_from_; }
+	/// The number of distinct values the kept steps hold.
+	size_t kept_values() const { return index.size(); }
+	void clear() {
+		columns.clear(); values.clear(); refs.clear(); free_ids.clear();
+		index.clear(); kept_from_ = 0;
+	}
 private:
 	struct column {
 		/// the step of at[0]
 		int_t first = 0;
 		/// per step, 1 + the index of its value in `values`; 0 for none
-		std::vector<uint32_t> at;
+		std::deque<uint32_t> at;
 	};
+	/// 1 + the index of @p v in `values`, which it is added to when no
+	/// kept step holds it yet; one more step holds it.
+	uint32_t keep(tref v) {
+		if (auto it = index.find(v); it != index.end()) {
+			++refs[it->second - 1];
+			return it->second;
+		}
+		uint32_t id;
+		if (!free_ids.empty()) {
+			id = free_ids.back();
+			free_ids.pop_back();
+			values[id - 1] = tree<node>::geth(v);
+			refs[id - 1] = 1;
+		} else {
+			values.push_back(tree<node>::geth(v));
+			refs.push_back(1);
+			id = (uint32_t)values.size();
+		}
+		index.emplace(v, id);
+		return id;
+	}
+	/// One step less holds the value @p id; with none left it is dropped
+	/// and its slot reused.
+	void release(uint32_t id) {
+		if (--refs[id - 1]) return;
+		index.erase(values[id - 1]->get());
+		values[id - 1] = htref{};
+		free_ids.push_back(id);
+	}
 	std::map<std::tuple<std::string, size_t, bool>, column> columns;
 	std::vector<htref> values;
+	/// per value, how many kept steps hold it
+	std::vector<size_t> refs;
+	/// the slots of `values` no kept step holds
+	std::vector<uint32_t> free_ids;
 	std::unordered_map<tref, uint32_t> index;
+	int_t kept_from_ = 0;
 };
 
 template <NodeType node>
@@ -269,6 +335,21 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * header constant.
 	 */
 	static inline size_t max_revision_alts = 0;
+
+	/**
+	 * @brief The played steps a run keeps for its revisions.
+	 *
+	 * After each step the run keeps the values of its last
+	 * `revision_history_steps` steps (record_history) and drops the
+	 * older ones, so its memory stays bounded on a long run. An update's
+	 * negative position that reads an older step reads a value the run
+	 * does not have, and no update is performed; so is a revision whose
+	 * past operators read such a step (read_history). 0 keeps every step.
+	 * 32 by default. Set via the option `revision-history-steps`
+	 * (`--revision-history-steps`, `set revision-history-steps`,
+	 * `TAU_REVISION_HISTORY_STEPS`) or `api::set_revision_history_steps`.
+	 */
+	static inline size_t revision_history_steps = 32;
 
 	/**
 	 * @brief Definitional propagation before a step's paths are enumerated.
@@ -762,7 +843,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
 	assignment<node> memory;
-	/// Every value committed, from step 0 on: the run a revision reads
+	/// The values committed at the steps the run keeps
+	/// (revision_history_steps): the run a revision reads
 	/// (record_history, read_history).
 	run_history<node> history_;
 	/// The next step to execute.
@@ -951,7 +1033,9 @@ private:
 	/// from the values of the steps already played when its game without
 	/// warm-up is won from them. A stream the run never had takes 0 there.
 	/// The update reads the run before this step in its past operators,
-	/// and a running part the run since it started (read_history). Every
+	/// and a running part the run since it started (read_history); when
+	/// one reads a step the run no longer keeps, no update is performed.
+	/// Every
 	/// part reads its time constraints on the run's clock, which the game
 	/// moves onto its own, counted from this step.
 	/// A revision lost from those values is skipped. A revised spec the
@@ -966,7 +1050,8 @@ private:
 	/// values in memory substituted, normalized.
 	/// @param update The update.
 	/// @return The prepared update; nullptr, with a warning, when the
-	/// update reads a step below 0 or a value memory does not hold.
+	/// update reads a step below 0, a step older than oldest_kept_step(),
+	/// or a value neither memory nor the history holds.
 	result<tref> prepare_update_at_time_point(tref update);
 
 	/// @brief The index of the first alternative of part @p part whose
@@ -1107,14 +1192,21 @@ private:
 	void prune_memory(int_t completed_time_point);
 
 	/// @brief Keep in history_ the values memory holds for @p step, the
-	/// step just completed.
+	/// step just completed, and drop the steps older than the last
+	/// revision_history_steps.
 	void record_history(int_t step);
+
+	/// @brief The oldest played step a revision at `time_point` reads:
+	/// the run keeps the last revision_history_steps steps, and no step it
+	/// dropped before (run_history::kept_from).
+	int_t oldest_kept_step() const;
 
 	/// @brief @p fm, read from the step at `time_point` on, with what the
 	/// run played since step @p anchor read into its past operators
 	/// (fold_run_history), its time constraints counting from step
 	/// @p clock; nullptr, with the reason in the report, when those steps
-	/// leave a value it reads unknown.
+	/// leave a value it reads unknown, or when it reads a step older than
+	/// oldest_kept_step().
 	result<tref> read_history(tref fm, int_t anchor, int_t clock);
 
 	/// @brief The executable form (unbounded continuation) of a spec clause.

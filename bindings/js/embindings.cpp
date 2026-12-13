@@ -289,6 +289,8 @@ constexpr count_setter count_setters[] = {
 		&tau_api::get_spec_size_warn },
 	{ "set_max_revision_alts", &tau_api::set_max_revision_alts,
 		&tau_api::get_max_revision_alts },
+	{ "set_revision_history_steps", &tau_api::set_revision_history_steps,
+		&tau_api::get_revision_history_steps },
 	{ "set_max_consistency_subsets", &tau_api::set_max_consistency_subsets,
 		&tau_api::get_max_consistency_subsets },
 	{ "set_cache_bound", &tau_api::set_cache_bound, &tau_api::get_cache_bound },

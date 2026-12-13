@@ -4040,6 +4040,21 @@ void interpreter<node>::record_history(int_t step) {
 		history_.record(get_var_name<node>(v), tau::get(v).get_ba_type(),
 			tau::get(v).is_input_variable(), step, value);
 	}
+	// the run keeps its last revision_history_steps steps, from step
+	// + 1 - revision_history_steps to step
+	const size_t keep = revision_history_steps;
+	if (keep && (size_t)step >= keep)
+		history_.forget_before(step + 1 - (int_t)keep);
+}
+
+/** @internal @copydoc interpreter::oldest_kept_step @endinternal */
+template <NodeType node>
+int_t interpreter<node>::oldest_kept_step() const {
+	const size_t keep = revision_history_steps;
+	int_t oldest = history_.kept_from();
+	if (keep && (size_t)time_point > keep)
+		oldest = std::max(oldest, time_point - (int_t)keep);
+	return oldest;
 }
 
 /** @internal @copydoc interpreter::collect_live_refs @endinternal */
@@ -5602,9 +5617,28 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 		return r.with_value(nullptr);
 	}
 	io_vars = tau::get(shifted).select_top(is_child<node, tau::io_var>);
+	// The run keeps its last steps (revision_history_steps): a fixed step
+	// older than them is a value the run does not have, as a step below 0
+	// is, whether or not memory still holds that step for the running
+	// specification.
+	{
+		const int_t oldest = oldest_kept_step();
+		for (tref v : io_vars) {
+			if (!is_io_initial<node>(v)) continue;
+			const int_t pos = get_io_time_point<node>(v);
+			if (pos >= oldest) continue;
+			r.warning("the update reads step " + std::to_string(pos)
+				+ ", before step " + std::to_string(oldest)
+				+ ", the oldest the run keeps (revision-history-steps "
+				+ std::to_string(revision_history_steps)
+				+ "); no update was performed",
+				{{label::value, TAU_TO_STR(v)}});
+			return r.with_value(nullptr);
+		}
+	}
 	// Memory keeps only the rows the running specification still reads; a
 	// fixed step before the current one that it dropped is read from the
-	// run's history, which keeps every row the run played.
+	// run's history, which keeps the steps checked above.
 	subtree_map<node, tref> recorded;
 	for (tref v : io_vars) {
 		if (!is_io_initial<node>(v)) continue;
@@ -6144,15 +6178,32 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 		return r.with_value(fm);
 	// a sample the run did not keep, of a stream it did not have yet or
 	// an input a step did not read, is none: an atom reading it takes its
-	// value at the edge of the run (fold_run_history::edge_value)
+	// value at the edge of the run (fold_run_history::edge_value). A step
+	// older than the ones the run keeps (revision_history_steps) is not
+	// read so: the fold reads no value there, and the revision is not
+	// made.
+	const int_t oldest = oldest_kept_step();
+	std::optional<int_t> dropped;
 	fold_run_history<node> fold(anchor, start, clock,
-		[&](tref v, int_t pos) {
+		[&](tref v, int_t pos) -> tref {
+			if (pos < oldest) {
+				if (!dropped || pos < *dropped) dropped = pos;
+				return nullptr;
+			}
 			tref x = history_.value(get_var_name<node>(v),
 				tau::get(v).get_ba_type(),
 				tau::get(v).is_input_variable(), pos);
 			return x ? tau::trim(x) : nullptr;
 		});
 	tref out = fold(fm);
+	if (dropped) {
+		r.warning("the revision reads step " + std::to_string(*dropped)
+			+ ", before step " + std::to_string(oldest)
+			+ ", the oldest the run keeps (revision-history-steps "
+			+ std::to_string(revision_history_steps) + ")",
+			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+		return r.with_value(nullptr);
+	}
 	if (!out) {
 		r.info("the revision cannot read the steps before it: "
 			+ fold.failure,
