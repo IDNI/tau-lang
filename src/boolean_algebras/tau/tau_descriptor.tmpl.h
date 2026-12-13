@@ -97,6 +97,12 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		return tau_one_condition<BaseBAs...>(x);
 	}
 
+	template <typename Transform>
+	static std::optional<ba_t> map_parameter_formulas(
+		const ba_t& x, const Transform& transform) {
+		return tau_map_parameter_formulas(x, transform);
+	}
+
 	/// Whether the spec embedded in @p x is closed (is_tau_closed).
 	static result<bool> is_closed(const ba_t& x) { return is_tau_closed<BaseBAs...>(x); }
 
