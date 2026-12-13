@@ -243,6 +243,17 @@ add_multiline_repl_test(adt-run_alias_stream
 add_repl_test(adt-type_def_echo_parents
 	"type Tagged = {tag: bv[8]}. type Line of (Tagged) is {p: bv[8]}"
 	"\\[2\\] type Line of \\(Tagged\\) = \\{p:bv\\[8\\]\\}")
+# Only a tuple inherits: a parent list on an alias is refused, whether the
+# parent is missing, the alias itself or a tuple.
+add_repl_test(adt-alias_with_parents-missing
+	"type Broken of (Missing) = sbf"
+	"a type with parents must be a tuple" NO_FAIL_REGEX)
+add_repl_test(adt-alias_with_parents-self
+	"type D of (D) = sbf"
+	"a type with parents must be a tuple" NO_FAIL_REGEX)
+add_repl_test(adt-alias_with_parents-tuple
+	"type T = {a: sbf}. type E of (T) = bv[8]"
+	"a type with parents must be a tuple" NO_FAIL_REGEX)
 
 # R4: alias type_def echo exercises the printer's alias type_body (" = "
 # followed by type + subtype brackets).
