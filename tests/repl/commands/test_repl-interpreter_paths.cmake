@@ -110,11 +110,11 @@ add_multiline_repl_test(interpreter_paths-data_game_update_sometimes_always
 
 # An update written at step 2 of a safety run adds o2, which reads i2 one
 # step back (lookback) or holds under a time constraint that is always true
-# (clock). From step 3 on, the kept o1 = i2 and the new o2 both hold: i2 is
-# 0, 0, 1, 1, 0, so o1 is 1 and 0 at steps 3 and 4, and o2 is 1 at both.
-# The lookback reads no step before step 3, where the update takes effect,
-# so its clause starts at step 4: o2 is free at step 3, where the run picks
-# 0.
+# (clock). The kept o1 = i2 holds from step 3 on: i2 is 0, 0, 1, 1, 0, so o1
+# is 1 and 0 at steps 3 and 4. The clock kind asks o2 = 1 at both. The
+# lookback reads no step before step 3, where the update takes effect, so its
+# clause starts at step 4, where o2 is 1: o2 is free at step 3, where the run
+# picks 0.
 set(_revision_bits "${CMAKE_CURRENT_BINARY_DIR}/revision_bits.in")
 file(WRITE "${_revision_bits}" "0\n0\n1\n1\n0\n")
 foreach(_kind lookback clock)
