@@ -1151,6 +1151,23 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		tref result = apply_preferences<node_t>(spec_tref, po);
 		CHECK(result == spec_tref);
 	}
+
+	// The string entry parses a specification, whose root is no formula to
+	// conjoin a preference with: it strengthens the main formula, its
+	// definitions applied, and the text it returns reads back.
+	TEST_CASE("[IAX-PREF-06] the string entry strengthens the main formula "
+		"of a specification")
+	{
+		preference_order po;
+		po.entries.push_back({"o7", "0"});
+		auto r = api<node_t>::apply_preferences(
+			"lt(x, y) := x = x & y. always lt(o7[t], i7[t]).", po);
+		REQUIRE(r.has_value());
+		INFO("strengthened: " << r.value());
+		CHECK(r.value().find("always o7[t]:tau = 0") != std::string::npos);
+		CHECK(r.value().find("lt(") == std::string::npos);
+		CHECK(api<node_t>::get_spec(r.value()).has_value());
+	}
 }
 
 // ============================================================================

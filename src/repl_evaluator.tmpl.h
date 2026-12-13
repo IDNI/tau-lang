@@ -1745,6 +1745,7 @@ void repl_evaluator<BAs...>::explain_cmd(const tt& n) {
 		return tau_api::decide_realizable(tau::build_wff_and(*core));
 	}();
 	print_benchmarks(verdict);
+	if (!verdict.has_value()) { fail(verdict); return; }
 	const auto& rep = verdict.report();
 	for (const auto& d : rep.nodes()) {
 		if (rep.str(d.key) == "environment counter-strategy") {

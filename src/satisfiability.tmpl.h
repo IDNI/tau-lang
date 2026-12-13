@@ -51,6 +51,22 @@ inline result<int_t> checked_time_point(int64_t point) {
 /// When set, `print_fixpoint_info` writes to std::cerr instead of `LOG_INFO`.
 inline static bool use_debug_output_in_sat = false;
 
+/// Whether `print_fixpoint_info` prints: a check that a decision asks itself
+/// (an overflow check, a subset of an unrealizable core) turns it off, so
+/// the trace printed is the one of the formula decided.
+inline thread_local bool fixpoint_trace_on = true;
+
+/// Sets whether `print_fixpoint_info` prints, while alive.
+struct fixpoint_trace_scope {
+	explicit fixpoint_trace_scope(bool on)
+		: saved(std::exchange(fixpoint_trace_on, on)) {}
+	~fixpoint_trace_scope() { fixpoint_trace_on = saved; }
+	fixpoint_trace_scope(const fixpoint_trace_scope&) = delete;
+	fixpoint_trace_scope& operator=(const fixpoint_trace_scope&) = delete;
+private:
+	bool saved;
+};
+
 // Why the searches of the temporal normalization end. `find_fixpoint_phi`,
 // `find_fixpoint_chi` and the flag search of `to_unbounded_continuation`
 // have no step cap of their own: they poll the user's time and memory
@@ -143,12 +159,13 @@ uint64_t verdict_budget_fingerprint() {
  * true)`, printing that message either via `LOG_INFO` or `std::cerr`
  * depending on the `use_debug_output_in_sat` flag. With the default
  * `output = false` (as used by every example above), the call does
- * nothing.
+ * nothing, and so it does inside a `fixpoint_trace_scope` that turns the
+ * trace off.
  */
 inline void print_fixpoint_info(const std::string& message,
 	const std::string& result, const bool output)
 {
-	if (!output) return;
+	if (!output || !fixpoint_trace_on) return;
 	if (!use_debug_output_in_sat)
 		LOG_INFO << "\n" << message << "\n" << result << "\n\n";
 	else std::cerr << message << "\n" << result << "\n";

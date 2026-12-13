@@ -108,6 +108,8 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 				std::move(text), std::move(what) });
 		}
 	}
+	// the trace printed is the one of the specification, not its checks
+	fixpoint_trace_scope quiet(false);
 	for (const auto& c : checks) {
 		// reached: some trace of the specification has a step where the
 		// operation's case holds and its atom is true there, so the

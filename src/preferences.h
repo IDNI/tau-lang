@@ -55,7 +55,8 @@ struct preference_order {
  * spec, or whose realizability check comes back undecided, is dropped the
  * same way. Runs one realizability check per entry.
  * @tparam node Tree node type.
- * @param spec Specification to strengthen.
+ * @param spec Formula of the specification to strengthen (a `wff`), its
+ * definitions applied.
  * @param po Preferences in priority order.
  * @return The strengthened specification, with types inferred over the
  * whole conjunction; @p spec unchanged when no preference is kept.
@@ -96,22 +97,30 @@ tref apply_preferences(tref spec, const preference_order& po) {
 		// IN-2 / IN-R4: the realizability check can be undecided (backend
 		// failure, or a semantic-negation spec that has no sound
 		// encoding); a preference is optional, so drop it rather than
-		// treat an undecided verdict as a decided one. A CTL* spec is
-		// reduced to LTL first, as api::realizable does.
-		auto r = is_ctl_star_realizable<node>(candidate, 0, false);
-		if (!r.has_value()) {
+		// treat an undecided verdict as a decided one. The candidate is
+		// decided normalized, as `realizable` decides a formula (a CTL*
+		// one reduced to LTL first), but without recording its streams
+		// in the session.
+		auto verdict = [&] {
+			idni::diagnostics::result<bool> r;
+			TAU_TRY(tref nf, normalizer<node>(candidate));
+			TAU_TRY(bool real, is_ctl_star_realizable<node>(nf, 0,
+				false));
+			return r.with_value(real);
+		}();
+		if (!verdict.has_value()) {
 			TAU_LOG_DEBUG << "Preference on " << entry.var_name
 				<< " dropped, realizability could not be decided";
 			// a dropped preference is a warning of the operation, not a
 			// failure; the report waits for the next boundary
-			report dropped = std::move(r).report();
+			report dropped = std::move(verdict).report();
 			dropped.demote_errors_to_warnings();
 			dropped.warning("the preference is dropped: its realizability "
 				"could not be decided", {{label::name, entry.var_name}});
 			note_pending_report(std::move(dropped));
 			continue;
 		}
-		bool ok = r.value();
+		bool ok = verdict.value();
 		if (ok) {
 			result = candidate;
 			TAU_LOG_DEBUG << "Preference kept, the spec stays realizable: "

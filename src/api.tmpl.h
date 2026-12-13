@@ -2286,8 +2286,10 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 				conj = tau::build_wff_and(part);
 			}
 			// the whole specification, decided below, gave its warnings
+			// and its trace
 			auto v = [&] {
 				quiet_implicit_always quiet;
+				fixpoint_trace_scope no_trace(false);
 				return realizability ? decide_realizable(conj)
 					: decide_sat(conj);
 			}();
