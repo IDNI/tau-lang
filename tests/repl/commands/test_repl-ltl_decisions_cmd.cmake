@@ -140,6 +140,13 @@ add_repl_test(ltl_decisions-ltl_past_over_future_rewritten
 	"${_ltl_w_o_g}"
 	"${_ltl_w_o_g_props}Output propositions: p0\n.*\nLTL skeleton: \\(\\(p0 W G\\(p1\\)\\)\\)\n.*\n\nREALIZABLE\n"
 	FAIL_REGEX "__past|Error|UNREALIZABLE" REQUIRES ltlsynt bv)
+# `φ S ψ ≡ ψ` for a persistent ψ drops φ: when φ reads further back than ψ,
+# it keeps the operator, since its lookback starts the clause. This one
+# starts at step 1, where G([t > 0]) holds
+add_repl_test(ltl_decisions-since_identity_keeps_the_start
+	"realizable (o2[t-1]:bv[1] = 1) S (G([t > 0]))" ": T" REQUIRES ltlsynt bv)
+add_repl_test(ltl_decisions-since_identity_keeps_the_start_sat
+	"sat (o2[t-1]:bv[1] = 1) S (G([t > 0]))" ": T" REQUIRES ltlsynt bv)
 # over finite traces the trace reads the skeleton as the decision does, up
 # to the end of the trace the system chooses (__alive)
 add_repl_test(ltl_decisions-ltl_past_over_future_rewritten_finite

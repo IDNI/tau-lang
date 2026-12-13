@@ -1022,6 +1022,13 @@ add_repl_test(realizable_cmd-data_check_observed_copy_then_check
 	"realizable (always o2[0]:bv[1] = 1 && o2[t]:bv[1] = o1[t-1]:bv[1]) && (sometimes i1[t-1]:bv[1] = o1[t-1]:bv[1])" ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-data_check_observed_until_past_input
 	"realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)" ": T" REQUIRES ltlsynt)
+# The claim o1[t] = i1[t-1] cannot be forced whenever its edge fires, since
+# the history has decided i1[t-1]: it gets an observation, and the observed
+# pass decides, before the data game is needed
+add_repl_test(realizable_cmd-observed_pass_decides_until_past_input
+	"realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)" ": T"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN|data game"
+	REQUIRES ltlsynt)
 
 # The synthesis game played on the data decides what the abstraction over
 # the atoms leaves open or rejects: inputs are picked by the environment at

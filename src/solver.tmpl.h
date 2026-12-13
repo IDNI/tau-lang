@@ -2578,13 +2578,10 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		// per owning BA (pack position), the key of its arithmetic partition
 		std::map<size_t, size_t> arith_partition_key;
 		// Partition types
-		bool path_sat = false;
+		bool path_false = false;
 		for (tref conj : get_cnf_wff_clauses<node>(path)) {
 			// If path is T, we skip in order to have empty type_partition
-			if (tau::get(conj).equals_T()) {
-				path_sat = true;
-				continue;
-			}
+			if (tau::get(conj).equals_T()) continue;
 			// Unwrap temporal quantifiers (always/sometimes) to reach the atomic equation
 			{
 				const auto& t = tau::get(conj);
@@ -2593,11 +2590,8 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				else if (t.is(tau::wff) && t[0].is(tau::wff_sometimes))
 					conj = t[0].first();
 			}
-			if (tau::get(conj).equals_T()) {
-				path_sat = true;
-				continue;
-			}
-			if (tau::get(conj).equals_F()) continue;
+			if (tau::get(conj).equals_T()) continue;
+			if (tau::get(conj).equals_F()) { path_false = true; break; }
 			size_t type = find_ba_type<node>(conj);
 			if (!is_atomic_fm<node>(conj) && !(pack_type_has_arith_ops<node>(type) && is_child_quantifier<node>(conj))) {
 				// A ref surviving to this point matched no definition
@@ -2641,7 +2635,11 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				it->second.insert(conj);
 			} else type_partition.emplace(type, subtree_set<node>{conj});
 		}
-		bool theory_sat = false, skip = false;
+		if (path_false) {
+			LOG_DEBUG << "Path has a false conjunct, next path";
+			continue;
+		}
+		bool skip = false;
 		solution<node> clause_solution;
 		for (auto& [type, conjs] : type_partition) {
 			LOG_DEBUG << "Solving the atoms of type " << LOG_BA_TYPE(type)
@@ -2707,14 +2705,12 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					skip = true;
 				}
 				else if (remaining.empty()) {
-					theory_sat = true;
 					for (const auto& [var, value] : read_off)
 						clause_solution[var] = value;
 				} else if (!theory_extreme
 					&& conjs_only_pure_equality<node>(remaining)
 					&& !lgrs_route_too_wide<node>(remaining)) {
 					LOG_DEBUG << "Pure equalities, a ground zero per width";
-					theory_sat = true;
 					for (const auto& [var, value] : read_off)
 						clause_solution[var] = value;
 					// Without arithmetic (a cast counts as arithmetic) no variable
@@ -2751,7 +2747,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 						} else { // no zero; advisory, a later route may solve
 							LOG_DEBUG << "Squeezed equality has no zero: "
 								<< LOG_FM(squeezed.value());
-							theory_sat = false; skip = true; break; }
+							skip = true; break; }
 					}
 				} else if constexpr (pack_has_arithmetic_theory_v<node>) {
 					LOG_DEBUG << "Arithmetic atoms, solved by the theory "
@@ -2764,7 +2760,6 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 						: (pack_solve<node, solution<node>>(type,
 							theory_form)));
 					if (theory_solution.has_value()) {
-						theory_sat = true;
 						for (const auto& [var, value] : read_off)
 							clause_solution[var] = value;
 						for (const auto& [var, value]: theory_solution.value()) {
@@ -2821,42 +2816,40 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			LOG_DEBUG << "Path has no solution, next path";
 			continue;
 		}
-		// It can happen that there is no free variable in bitvector formula
-		// causing empty solutions which are still sat
-		if (!clause_solution.empty() || theory_sat || path_sat) {
-			// Add variables defined by assignments to solution
-			for (auto& [v, a] : var_assignments) {
-				// Apply the found solutions
-				const trefs fv_a = get_free_vars<node>(a);
-				for (tref fv : fv_a) {
-					fv = tau::get(tau::bf, fv);
-					// Skip already solved variables
-					if (clause_solution.contains(fv)) continue;
-					const size_t fv_type = find_ba_type<node>(fv);
-					if (pack_type_is_non_aba_omcat<node>(fv_type))
-						if (tref pt = pack_zero_constant<node>(
-							fv_type); pt)
-						{
-							clause_solution.emplace(fv, pt);
-							continue;
-						}
-					if (options.mode == minimum)
-						clause_solution.emplace(fv, tau::_0(
-							find_ba_type<node>(fv)));
-					else clause_solution.emplace(fv, tau::_1(
+		// Every type partition of the path is solved here: one whose
+		// atoms hold without a variable has the empty solution.
+		// Add variables defined by assignments to solution
+		for (auto& [v, a] : var_assignments) {
+			// Apply the found solutions
+			const trefs fv_a = get_free_vars<node>(a);
+			for (tref fv : fv_a) {
+				fv = tau::get(tau::bf, fv);
+				// Skip already solved variables
+				if (clause_solution.contains(fv)) continue;
+				const size_t fv_type = find_ba_type<node>(fv);
+				if (pack_type_is_non_aba_omcat<node>(fv_type))
+					if (tref pt = pack_zero_constant<node>(
+						fv_type); pt)
+					{
+						clause_solution.emplace(fv, pt);
+						continue;
+					}
+				if (options.mode == minimum)
+					clause_solution.emplace(fv, tau::_0(
 						find_ba_type<node>(fv)));
-				}
-				a = rewriter::replace<node>(a, clause_solution);
-				TAU_TRY(a, bf_reduced_dnf<node>(a));
-				clause_solution.emplace(v, a);
+				else clause_solution.emplace(fv, tau::_1(
+					find_ba_type<node>(fv)));
 			}
-			LOG_DEBUG << "Path solution, assigned variables added: "
-				<< LOG_VAL(clause_solution);
-			if (options.mode == solver_mode::general)
-				return r.with_assert_check_value(
-					std::move(clause_solution));
-			TAU_TRY_VOID(keep_extreme(std::move(clause_solution)));
+			a = rewriter::replace<node>(a, clause_solution);
+			TAU_TRY(a, bf_reduced_dnf<node>(a));
+			clause_solution.emplace(v, a);
 		}
+		LOG_DEBUG << "Path solution, assigned variables added: "
+			<< LOG_VAL(clause_solution);
+		if (options.mode == solver_mode::general)
+			return r.with_assert_check_value(
+				std::move(clause_solution));
+		TAU_TRY_VOID(keep_extreme(std::move(clause_solution)));
 	}
 	if (extreme) {
 		LOG_DEBUG << "Extreme solution over all paths: "

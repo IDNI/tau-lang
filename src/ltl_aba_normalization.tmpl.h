@@ -3586,9 +3586,10 @@ static result<std::vector<std::string>> add_forceability_observations(
 		if (!forceable) return true;
 		auto fr = aba_existential_feasible<node>(tau::build_wff_and(
 			trigger, tau::build_wff_neg(forceable)));
-		bool feasible = fr.has_value() && fr.value();
+		// an undecided check counts as a claim that cannot be forced
+		const bool forced = fr.has_value() && !fr.value();
 		r.append(std::move(fr).report());
-		if (feasible) return true;
+		if (forced) return true;
 		if (!seen.insert(text).second) return false;
 		if (sol.skeleton.find("G(" + text + " -> ") != std::string::npos)
 			return false;
@@ -3914,6 +3915,11 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start,
 	if (nt == tau::wff_since || nt == tau::wff_trigger) {
 		if (!past_operands_read_future<node>(oop)) return out;
 		tref psi = oop.second();
+		// The identities below drop φ. A clause starts at the deepest
+		// lookback it reads (README "Lookback initialization"), so a φ
+		// that reads further back than ψ keeps its operator.
+		if (body_max_lookback<node>(oop.first())
+			> body_max_lookback<node>(psi)) return out;
 		// φ S ψ ≡ ψ for persistent ψ: j = t witnesses ψ@t, and a witness
 		// j <= t gives ψ@t. φ T ψ ≡ ψ for antipersistent ψ: j = t demands
 		// ψ@t, and ψ@t gives ψ at every j <= t. O and H are the cases

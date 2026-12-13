@@ -432,10 +432,14 @@ void warn_dead_time_constraints(tref fm, R& r) {
 	using tau = tree<node>;
 	if (!fm) return;
 	auto check = [&](const trefs& parts) {
+		// a lag on a program set's hidden stream starts no clause later
+		// (body_max_lookback)
 		trefs io_vars;
 		for (tref p : parts)
 			for (tref v : tau::get(p).select_top(
-				is_child<node, tau::io_var>)) io_vars.push_back(v);
+				is_child<node, tau::io_var>))
+				if (!is_program_set_stream(get_var_name<node>(v)))
+					io_vars.push_back(v);
 		const int_t start = get_max_shift<node>(io_vars);
 		if (start == 0) return;
 		// a constraint under since or trigger is also read at the
