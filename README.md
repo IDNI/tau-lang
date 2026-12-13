@@ -1944,7 +1944,8 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
   `unrealizable`; `run`, `gen`, `gen --aiger` and CTL\* refuse it, and a
   realizable verdict is not checked by the `ltl-self-check-steps` run.
 - **CTL\***: `valid` does not decide a formula with `A`, `E` or `-`, and an
-  `A` or `E` with no sound reduction to LTL answers UNKNOWN; see
+  `A` or `E` with no sound reduction to LTL is refused with an error that
+  says so; see
   [CTL\* fragment and semantic negation](#ctl-fragment-and-semantic-negation)
   for which positions reduce.
 - **Nesting depth**: deeply nested formulas may exceed stack or memory limits;
@@ -2009,8 +2010,9 @@ is supported by the encoding:
   rewritten through its dual (`!A χ = E !χ`, `!E χ = A !χ`).
 - Anything that still has no sound encoding -- `A` under an existential or
   eventual context (`||`, `F`, `U`, ...), `A`/`E` on either side of
-  `<->`/`^^` or in the guard of `?:` -- has no sound reduction to LTL, and
-  the answer is UNKNOWN.
+  `<->`/`^^` or in the guard of `?:` -- has no sound reduction to LTL: the
+  command is refused with the error `the CTL* formula has no sound reduction
+  to LTL`, after one that names the reason.
 
 `sat` of a CTL\* formula is `sat` of its encoding, so `sat A φ` and `sat φ`
 agree.  `valid` does not decide formulas
