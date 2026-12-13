@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -449,7 +450,10 @@ inline bits shifted(data_bdd& bdd, const bits& x, const bits& y, bool left) {
 	bits r = x;
 	for (size_t j = 0; j < y.size(); ++j) {
 		bits moved(n, data_bdd::F);
-		if (j < 63 && (size_t{1} << j) < n) {
+		// 2^j as a size_t only while it fits: by more, nothing is left
+		if (j < (size_t) std::numeric_limits<size_t>::digits - 1
+			&& (size_t{1} << j) < n)
+		{
 			const size_t d = size_t{1} << j;
 			for (size_t i = 0; i < n; ++i) {
 				if (left && i >= d) moved[i] = r[i - d];
