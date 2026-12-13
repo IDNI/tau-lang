@@ -545,6 +545,12 @@ add_repl_test(early_time-explicit_keeps_constant_of_another_algebra
 	"explicit G o1[t]:nlang = { o1[t-1] = 0 }:nlang"
 	"always o1\\[t\\](:nlang)? = \\{ o1\\[t-1\\] = 0 \\}:nlang\\.[\r\n]"
 	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE REQUIRES nlang)
+# nor does call-like text in it count as a definition call: it refused
+# the rewrite, naming h(0); both statements shift together
+add_repl_test(early_time-explicit_call_like_text_of_another_algebra
+	"explicit (G o2[t-1] = 0) && (G o1[t]:nlang = { h(0) }:nlang)"
+	"always o2\\[t\\] = 0 && always o1\\[t\\+1\\](:nlang)? = \\{ h\\(0\\) \\}:nlang\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE REQUIRES nlang)
 # `sat` of it is T today; read back from step 0 it is F
 add_multiline_repl_test(early_time-explicit_refuses_read_back_split_by_a_comment
 	"not rewritten: a \\{ \\} constant that reads back"

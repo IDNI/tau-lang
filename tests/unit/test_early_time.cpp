@@ -457,6 +457,26 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
 	}
 
+	// The text of a constant written with the type of another algebra is
+	// no specification: it reads no stream (below), and call-like text in
+	// it is no call. It was read as a formula of tau, and `h(0)` refused
+	// the rewrite as a definition call.
+	TEST_CASE("call-like text in a constant of another algebra is no call") {
+		for (const char* src : { "G o2[t] = { h(0) }:sbf && o3[t-1] = 0",
+			"(G o3[t-1] = 0) && (G o2[t] = { h(0) }:sbf)" })
+		{
+			CAPTURE(src);
+			tref w = written(src);
+			REQUIRE( w != nullptr );
+			CHECK( refusal(w) == "" );
+		}
+		// as a constant of tau it is a call
+		tref w = written("(G o3[t-1] = 0) && (G o2[t] = { h(0) }:tau)");
+		REQUIRE( w != nullptr );
+		CHECK( refusal(w).find("explicit does not rewrite a formula with "
+			"definition calls") != std::string::npos );
+	}
+
 	// The formula in a `{ }` constant is not rewritten, so a constant that
 	// reads back is refused, a covered read too (today it moves the start
 	// of the rest of the specification). Whether it reads back is read on
