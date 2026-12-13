@@ -4761,11 +4761,17 @@ tau import-tlsf <spec.tlsf> [ -o, --output <spec.tau> ]
 SYNTCOMP format, without parameters) to stdout, or to the `-o` path. Each
 input and output becomes a `bv[1]` console stream of the same name, a
 proposition `a` the atom `a[t]:bv[1] = 1` (`a[0]` outside a temporal
-operator) and `X φ` the formula read one step later. The sections combine as
+operator, where each largest formula of such fixed steps is written under
+`always`, which says the same of a formula with one value for the whole run)
+and `X φ` the formula read one step later. The sections combine as
 the Mealy semantics of TLSF says,
 `INITIALLY -> (PRESET && ((G REQUIRE) -> (ASSUME -> ((G ASSERT) && GUARANTEE))))`,
 with an empty section left out. Strict and Moore semantics are refused, and so is a `TARGET` other than Mealy. The
-result can be decided with `realizable` or given to `tau gen --aiger`.
+result can be decided with `realizable` or given to `tau gen --aiger`. As in
+SyFCo, a name is read whole, so `Go` and `grantRead` are signals. A signal
+named like a Tau operator is refused, naming it, and so is one that starts
+with `G`, `F`, `O`, `H`, `A` or `E` before more of its name, since Tau reads
+`Go[t]` as `G o[t]`.
 
 ## When to use which
 
