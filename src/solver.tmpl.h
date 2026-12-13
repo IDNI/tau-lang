@@ -2940,12 +2940,21 @@ inline constexpr size_t solve_extreme_rounds = 32;
  * in @p cand, in the order of its type, and one of them different. A
  * variable @p cand leaves out takes the value of the mode: 1 in maximum
  * mode, 0 in minimum mode. Null when @p form has no free variable.
+ *
+ * A free capture is no variable of the answer, and is left free: bounding
+ * it by a value of the candidate (the default of the mode) would hide a
+ * solution beyond the candidate in its variables that needs another value
+ * of the capture, as x = 11 with $a = 12 in
+ * `(x:bv[4] > {10}:bv[4] && x < $a) || x = {12}:bv[4]`, below x = 12.
  */
 template <NodeType node>
 tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 	using tau = tree<node>;
-	subtree_map<node, tref> values(cand.begin(), cand.end());
+	subtree_map<node, tref> values;
+	for (const auto& [v, m] : cand)
+		if (tau::get(v).child_is(tau::variable)) values.emplace(v, m);
 	for (tref fv : get_free_vars<node>(form)) {
+		if (!tau::get(fv).is(tau::variable)) continue;
 		tref v = tau::get(tau::bf, fv);
 		if (values.contains(v)) continue;
 		const size_t type = find_ba_type<node>(v);
