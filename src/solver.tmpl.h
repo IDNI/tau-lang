@@ -938,7 +938,9 @@ result<tref> atomless_coefficient_splitter(tref cte, const solver_options& optio
 	result<tref> r;
 	TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
 	if (tau::get(cte).equals_1()) return r.with_value(options.splitter_one);
-	TAU_TRY(tref sr, tau_splitter(tau::get(tt(cte) | tau::ba_constant | tt::ref)));
+	tref value = tt(cte) | tau::ba_constant | tt::ref;
+	if (!value) return r.with_value(nullptr);
+	TAU_TRY(tref sr, tau_splitter(tau::get(value)));
 	return r.with_value(sr);
 }
 
@@ -953,7 +955,9 @@ result<tref> atomless_bad_splitter(tref cte) {
 	using tt = tau::traverser;
 	result<tref> r;
 	TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
-	TAU_TRY(tref sr, tau_splitter(tau::get(tt(cte) | tau::ba_constant | tt::ref), splitter_type::bad));
+	tref value = tt(cte) | tau::ba_constant | tt::ref;
+	if (!value) return r.with_value(nullptr);
+	TAU_TRY(tref sr, tau_splitter(tau::get(value), splitter_type::bad));
 	return r.with_value(sr);
 }
 
