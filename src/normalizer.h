@@ -352,8 +352,11 @@ tref get_unbindable_relative_offset(tref head, tref body);
  *
  * A top-level `always` is stripped from each side first. Then:
  *   1. Structural equality answers `true`.
- *   2. When both reach a `ref` through single-child nodes, they are
- *      equivalent only as equal trees; a ref against a non-ref is `false`.
+ *   2. When either reaches a `ref` through single-child nodes (a call,
+ *      or a call under `!`, `F`, `G`, ...), the answer is `false`: such
+ *      a formula is compared as a tree only, by step 1. The call it
+ *      reaches is not the formula, so `!p(x)` is not equivalent to
+ *      `p(x)`.
  *   3. Otherwise `all vars (n1 -> n2)` and `all vars (n2 -> n1)` are
  *      normalized with `normalize_non_temp`.
  *

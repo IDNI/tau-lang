@@ -162,6 +162,20 @@ add_repl_test(normalize_cmd-fp_call_function_loop_default_fallback
 add_repl_test(normalize_cmd-fp_call_function_loop_fallback_last
 	"g[0](x) := 0. g[n](x) := g[n-1](x)'. normalize g(y) fallback last"
 	": 1")
+
+# With no base rule the steps keep the call g[0](x): g[0](x), !g[0](x),
+# g[0](x), ... is a loop, not a fixed point. Two steps were compared by
+# the calls each reaches through single-child nodes, so !g[0](x) was
+# taken for g[0](x) and the search stopped at step 0.
+add_repl_test(normalize_cmd-fp_negated_reference_loop_default_fallback
+	"g[n](x) := !g[n-1](x). normalize g(x)"
+	": F")
+add_repl_test(normalize_cmd-fp_negated_reference_loop_fallback_last
+	"g[n](x) := !g[n-1](x). normalize g(x) fallback last"
+	": !g[[]0[]][(]x[)]")
+add_repl_test(normalize_cmd-fp_negated_reference_loop_fallback_first
+	"g[n](x) := !g[n-1](x). normalize g(x) fallback first"
+	": g[[]0[]][(]x[)]")
 add_repl_test(normalize_cmd-fp_call_function_converging
 	"g[0](x):sbf := 0. g[n](x):sbf := g[n-1](x) | x. normalize g(y:sbf)"
 	": y")
