@@ -318,6 +318,19 @@ add_repl_test(early_time-explicit_finite_guards
 	"explicit G i1[t-1]:bv[1]=0"
 	"always \\(\\[t > 0\\] -> i1\\[t-1\\]" FLAGS --ltl-semantics finite NO_TRACE)
 
+# The formula of a semantic negation is decided on its own, started at its
+# own deepest read: today the reads in it do not start the always part
+# around it, so the first formula is F (o2[0] is 0 and 1). explicit guarded
+# the always part from step 1, which made it T; a read back in the formula
+# of `-` is now refused, as in a { } constant.
+add_repl_test(early_time-semantic_negation_verdict_today
+	"fragment ctl_star. sat (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
+	"%1: F[\r\n]" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(early_time-explicit_refuses_semantic_negation_reading_back
+	"fragment ctl_star. explicit (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
+	"not rewritten: a semantic negation - whose formula reads back"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+
 # The verdicts of explicit over a corpus (review c14-13): today's verdict of
 # each formula, and either a refusal or a rewrite with the same verdict that
 # a second rewrite keeps (tests/repl/check_explicit_verdicts.cmake)
