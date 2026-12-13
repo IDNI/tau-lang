@@ -129,10 +129,18 @@ TEST_SUITE("minterm_inequality_system_iterator") {
 		CHECK ( (it == minterm_inequality_system_iterator<node_t>::end) );
 	}
 
-	// NOTE: the constructor's exhausted-break arm (an inequality whose bf
-	// has no minterms) is unreachable from parsed input -- the
-	// construction hooks fold any identically-zero bf before a bf_neq
-	// over it can survive, so it stays untested as a defensive guard.
+	TEST_CASE("a row with an empty minterm range exhausts the product") {
+		const auto zero = tau::_0(sbf_type_id<node_t>());
+		tref row;
+		{
+			use_hooks_guard<node_t> off(false);
+			row = tau::get(tau::wff, tau::get(tau::bf_neq, zero, zero));
+		}
+		inequality_system<node_t> sys{row};
+		minterm_inequality_system_iterator<node_t> it(sys);
+		CHECK(it == it.end);
+		CHECK(++it == it.end);
+	}
 
 	TEST_CASE("one inequality with one var") {
 		const char* sample = "x != 0.";
