@@ -3195,6 +3195,7 @@ name "(" [ variable ("," variable)* ] ")" [":" type] [ "fallback" fp_fallback ]
 ```
 hence, omitting the `index`. For example, using the recurrence relation `h` from above,
 we can call the fix point by typing into [REPL](#the-tau-repl) `normalize h(x,y,z,w)`.
+A call with an index and a `fallback` clause is refused.
 
 Not all recurrence relations have a fixpoint. The enumeration of the successive
 steps may instead enter a loop, and the optional `fallback` clause says what to

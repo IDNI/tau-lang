@@ -29,6 +29,9 @@ struct parse_error {
 	/// The annotation names a type the pack does not own: nothing was
 	/// parsed.
 	bool unknown_type = false;
+	/// A refusal with a message of its own: nothing was parsed, and the
+	/// message replaces the one of an unparsable constant.
+	std::string message{};
 };
 
 // The parse report of a failed get_ba_constant_from_source, kept for the
@@ -1042,12 +1045,12 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// map unchecked and crash the parent rebuild (update_default) on a null
 	// child. The head's type is what classified this relation as functional,
 	// so say exactly that.
-	if (tau::get(body).is(tau::wff)) {
-		LOG_ERROR << "a formula cannot define a function: the head of `"
-			<< LOG_FM(head) << "` carries a type, so its body must be"
-			" a term; remove the head type to define a predicate";
-		return parse_error{ body, find_ba_type<node>(std::get<tref>(updated)) };
-	}
+	if (tau::get(body).is(tau::wff))
+		return parse_error{ .element = body, .type_id = 0,
+			.message = "a formula cannot define a function: the head of `"
+				+ truncate_for_message(TAU_TO_STR(head)) + "` carries a "
+				"type, so its body must be a term; remove the head type "
+				"to define a predicate" };
 	size_t type = find_ba_type<node>(std::get<tref>(updated));
 	// DBG(assert(!is_untyped<node>(type)));
 	if (is_untyped<node>(type)) return updated;
@@ -1536,6 +1539,10 @@ void inference_error_message(
 
 	if (auto we = std::get_if<width_error>(&error)) {
 		emit(code::type_error, we->message);
+	} else if (std::holds_alternative<parse_error>(error)
+		&& !std::get<parse_error>(error).message.empty())
+	{
+		emit(code::type_error, std::get<parse_error>(error).message);
 	} else if (std::holds_alternative<parse_error>(error)) {
 		auto parse_err = std::get<parse_error>(error);
 		// The element is still untyped here, which its printed suffix says
@@ -2890,7 +2897,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (tref u = std::get<tref>(updated); !u) {
 					// Never insert a null replacement: the parent's
 					// update_default would rebuild with a null child.
-					error = parse_error{ n, 0 };
+					error = parse_error{ .element = n, .type_id = 0,
+						.message = "the definition could not be typed" };
 					break;
 				} else if (u != new_n) transformed.insert_or_assign(n, u);
 				LOG_DEBUG << "Definition typed: "
