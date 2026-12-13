@@ -40,6 +40,9 @@
  *   before step 0), so L is 1 there.
  * - fixed positions `x[3]`, reads at `t` and forward reads `x[t+k]` need
  *   no cover.
+ * - the formula φ of a semantic negation `-φ` is a specification of its
+ *   own, decided by its realizability: its reads are checked from L = 0,
+ *   and they do not move the start of the statement around it.
  *
  * All time variables of a formula name the same step (the engine reads
  * `o1[t]` and `o1[s]` as the same position), so a guard on any of them
@@ -182,7 +185,9 @@ std::string early_time_warning(tref spec);
  * in a definition that formula calls or in a constant inside them; today
  * such a specification starts at its deepest read, and a covered read
  * counts too, since it moves the start of the rest of the specification
- * and of what the constant is combined with), a
+ * and of what the constant is combined with), a semantic negation `-φ`
+ * whose φ reads back (φ is a specification of its own, started at its
+ * deepest read today, and is not rewritten), a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
  * operator, two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a

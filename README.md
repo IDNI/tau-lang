@@ -4229,7 +4229,10 @@ quantifier keep the bound. A past operator does not keep it, because its
 operand is read at earlier steps: write the guard inside it, as in
 `G H ([t > 0] -> o1[t-1] = 0)`. Fixed positions (`o1[3]`), reads at `t`
 and forward reads (`o1[t+1]`) need no cover. All time variables name the
-same step, so `[s > 0]` covers `o1[t-1]` too.
+same step, so `[s > 0]` covers `o1[t-1]` too. The formula `φ` of a semantic
+negation `-φ` is a specification of its own: its reads are covered only by
+a guard inside it, and they do not move the start of the statement around
+it.
 
 The command `explicit <spec>` prints a specification with the start each of
 its statements has today written into it, so that every read is covered
@@ -4269,7 +4272,9 @@ and expanding it both changed the verdict of some formulas.
 
 `explicit` refuses, with "not rewritten: ...", every shape where it cannot
 keep the verdicts: a definition that reads back or holds a past operator, a
-`{ }` constant that reads back, a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
+`{ }` constant that reads back, a semantic negation `-φ` whose `φ` reads
+back (like the specification in a constant, `φ` starts at its own deepest
+read today and is not rewritten), a statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or
 a past operator, two statements in one alternative of a disjunction, a read
 back outside every statement but beside one, and, on finite traces, an
 `until`, `release` or `weak_until` that reads back, and an `always` statement
