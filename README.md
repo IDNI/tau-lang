@@ -3209,6 +3209,16 @@ fp_fallback => "first" | "last" | term | local_spec
 * any term or formula returns that value verbatim (it must have the same type as
   the recurrence relation).
 
+One repeated step is not yet a fixpoint or a loop: the next steps read every
+step the rules reach back to, and the values of the other relations they call,
+so the enumeration stops only when all of these repeat. For example
+`f[0](x) := T`, `f[1](x) := F` and `f[n](x) := f[n-1](x) || !f[n-2](x)` give
+T, F, F, T, T, ..., whose fixpoint is T, and `rotate(0,0,1)` above gives 1, 0,
+0, 1, ..., a loop. When a reference appears in an argument of another, or a
+relation that selects its rule by its arguments is called with arguments that
+change, the enumeration compares the last values of the call only, so its
+answer may come too early.
+
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
 

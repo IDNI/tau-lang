@@ -180,6 +180,52 @@ add_repl_test(normalize_cmd-fp_call_function_converging
 	"g[0](x):sbf := 0. g[n](x):sbf := g[n-1](x) | x. normalize g(y:sbf)"
 	": y")
 
+# A fixed point, or a loop, needs the whole state of the recurrence to
+# repeat, not one value: the next step reads every step the rules look back
+# to, and the values of the other calls the rules make. Each call below
+# repeated a value while that state still differed, and was answered from
+# the repeat.
+#
+# f is T, F, F, T, T, ...: two equal steps before it settles at T.
+add_repl_test(normalize_cmd-fp_equal_steps_before_convergence
+	"f[0](x) := T. f[1](x) := F. f[n](x) := f[n-1](x) || !f[n-2](x). normalize f(x)"
+	"%1: T[\r\n]")
+# f is F, F, T, F, T, T, ...: T at 4 repeats T at 2, then f settles at T.
+add_repl_test(normalize_cmd-fp_repeated_value_before_convergence
+	"f[0](x) := F. f[1](x) := F. f[2](x) := T. f[n](x) := f[n-2](x) || (f[n-1](x) && f[n-3](x)). normalize f(x)"
+	"%1: T[\r\n]")
+# g is 0, 1, 1, 0, 0, 1, ...: a loop of four steps, so the fallback. The
+# loop shows at step 5, whose value is 1; the step before it is 0.
+set(_fp_two_back "g[0](x):sbf := 0. g[1](x):sbf := 1. g[n](x):sbf := g[n-2](x)'")
+add_repl_test(normalize_cmd-fp_two_step_cycle
+	"${_fp_two_back}. normalize g(y:sbf) fallback y:sbf"
+	"%1: y[\r\n]")
+add_repl_test(normalize_cmd-fp_two_step_cycle_first
+	"${_fp_two_back}. normalize g(y:sbf) fallback first"
+	"%1: 1[\r\n]")
+add_repl_test(normalize_cmd-fp_two_step_cycle_last
+	"${_fp_two_back}. normalize g(y:sbf) fallback last"
+	"%1: 0[\r\n]")
+# With no base rule g[0](y) and g[1](y) stay calls: g is g[0](y), g[1](y),
+# g[0](y)', g[1](y)', g[0](y), ...: a loop. A call left at index 1 does not
+# show a mismatch with the rules when the rule reaches back two steps.
+add_repl_test(normalize_cmd-fp_two_step_cycle_without_base_rules
+	"g[n](x):sbf := g[n-2](x)'. normalize g(y:sbf) fallback y:sbf"
+	"%1: y[\r\n]")
+# rotate(0,0,1) is 1, 0, 0, 1, ...: its next value is the one of (0,1,0),
+# not one of its own, so two equal values are not a fixed point.
+add_repl_test(normalize_cmd-fp_rotating_arguments_loop
+	"rotate[0](x,y,z):sbf := x & y | z. rotate[n](x,y,z):sbf := rotate[n-1](y,z,x). normalize rotate(0:sbf,0:sbf,1:sbf) fallback v:sbf"
+	"%1: v[\r\n]")
+# g(1,1,0) is 1, 1, 1, 1, 0, 0, 1, ...: four equal values, then a loop.
+add_repl_test(normalize_cmd-fp_rotating_arguments_two_steps_back
+	"g[0](x,y,z):sbf := x. g[1](x,y,z):sbf := x. g[n](x,y,z):sbf := g[n-2](y,z,x). normalize g(1:sbf,1:sbf,0:sbf) fallback w:sbf"
+	"%1: w[\r\n]")
+# f reads h two steps back, and h turns T at 2: f is F, F, F, F, T, T, ...
+add_repl_test(normalize_cmd-fp_delayed_helper
+	"h[0](x) := F. h[1](x) := F. h[n](x) := T. f[0](x) := F. f[1](x) := F. f[n](x) := h[n-2](x). normalize f(x)"
+	"%1: T[\r\n]")
+
 # The same hang, one step removed: a FUNCTIONAL definition's argument types
 # used to leak into the surrounding scope (open_same_type assigned in the
 # current scope instead of opening one), so after defining g over :sbf y, an
