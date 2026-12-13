@@ -1404,6 +1404,22 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 	return r.with_value(cond ? std::optional<tref>(cond) : std::nullopt);
 }
 
+// The scoped parameters of a block occur in its expanded specification and
+// in the term that records program-set operations on its input streams.
+template <typename... BAs, typename Transform>
+requires BAsPack<BAs...>
+std::optional<tau_ba<BAs...>> tau_map_parameter_formulas(
+	const tau_ba<BAs...>& x, const Transform& transform) {
+	using namespace tau_ba_detail;
+	if (run_values_depth || !x.nso_rr.main || !element_reads_uconst(x))
+		return std::nullopt;
+	tref main = expanded_main(x), term = element_term_tree(x);
+	tref new_main = transform(main);
+	tref new_term = term ? transform(term) : nullptr;
+	if (new_main == main && new_term == term) return std::nullopt;
+	return tau_ba<BAs...>({}, new_main, new_term);
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator==(const tau_ba<BAs...>& other, const bool& b) {
