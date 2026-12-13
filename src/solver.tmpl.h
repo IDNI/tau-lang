@@ -2880,10 +2880,6 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 	return r.with_assert_check_error(code::unsat, messages::no_solution_found);
 }
 
-/// The most rounds solve_form moves an extreme candidate to a solution
-/// strictly beyond it before it answers that no extreme was found.
-inline constexpr size_t solve_extreme_rounds = 32;
-
 /**
  * @brief The formula that holds of the solutions of @p form strictly beyond
  * @p cand: every variable at least (maximum) or at most (minimum) its value
@@ -2919,8 +2915,21 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // solutions have no extreme, and the other extremes of a path, so while
 // the formula has a solution strictly beyond the candidate, the candidate
 // moves to the extreme of those solutions. A formula whose solutions beyond
-// the candidate have no extreme, or that moves more than
-// solve_extreme_rounds times, has no extreme found (code::solver_error).
+// the candidate have no extreme has no extreme found (code::solver_error).
+//
+// The search has no round cap: it ends because the candidates are drawn
+// from a finite set and each one lies strictly beyond the one before, in
+// the order of each variable, so none repeats. A candidate takes its
+// values from the extreme mode of solve_paths only. A Boolean-algebra
+// value comes from find_extreme_solution, a constant an atom reads off, a
+// path assignment or the 0 or 1 of a variable left free: 0, 1 and Boolean
+// operations over the constants of the formula, even in an infinite
+// algebra, so a value of the finite subalgebra those constants generate.
+// The general-mode check beyond the candidate may split a value, but its
+// witness never becomes a candidate. A bitvector has finitely many values.
+// The extreme of a point type (qlt) is a constant of the formula. Narrowing
+// by `beyond` adds only constants of the candidate, which are in that set
+// already, so the set stays the one of the formula given.
 //
 // An extreme solve_paths took of the whole formula over a point type (qlt)
 // is not checked. It is least or greatest in the order of tuples of the
@@ -2948,7 +2957,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	r.merge(std::move(first));
 	solver_options any = options;
 	any.mode = solver_mode::general;
-	for (size_t round = 0; round < solve_extreme_rounds; ++round) {
+	for (;;) {
 		tref beyond = beyond_solution<node>(form, cand, options.mode);
 		if (!beyond) return r.with_value(std::move(cand));
 		tref narrowed = tau::build_wff_and(form, beyond);
@@ -2980,9 +2989,6 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		}
 		cand = std::move(next.value());
 	}
-	return r.with_error(code::solver_error,
-		options.mode == solver_mode::minimum
-			? messages::no_minimum_found : messages::no_maximum_found);
 }
 
 // ------------------------------------------------------------
