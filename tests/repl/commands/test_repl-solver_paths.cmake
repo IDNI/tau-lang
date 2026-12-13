@@ -42,6 +42,21 @@ add_repl_test(solver_paths-bv_read_off_with_unsolvable_theory_part
 	"solve (x:bv[4] = {3}:bv[4] && y:bv[4] + y:bv[4] = {1}:bv[4])"
 	"no solution" NO_TRACE FAIL_REGEX "Error|:= " REQUIRES bv)
 
+# Conjuncts that share no variable are solved apart: the alternatives of
+# one do not multiply those of another. With sixteen independent ranges
+# beside an equation with no solution (z + z is even), the whole formula
+# has 2^16 paths, every one of them without a solution.
+set(_ranges "")
+foreach(_i RANGE 1 16)
+	string(APPEND _ranges " && (x${_i}:bv[8] < {3}:bv[8] || x${_i} > {6}:bv[8])")
+endforeach()
+add_repl_test(solver_paths-independent_ranges_beside_no_solution
+	"solve z:bv[8] + z = {1}:bv[8]${_ranges}" "no solution"
+	NO_TRACE FAIL_REGEX ":= |Error|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+add_repl_test(solver_paths-independent_ranges_beside_a_solution
+	"solve z:bv[8] + z = {2}:bv[8]${_ranges}" "z := \\{ (1|129) \\}:bv\\[8\\]"
+	NO_TRACE FAIL_REGEX "no solution|Error|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+
 # `A <- B` reads A positively and B negatively, as `B -> A` does.
 add_repl_test(solver_paths-sat_reverse_implication
 	"sat (always o1[t] = o1[t-1]) <- (always o1[t] = 0)" ": T" NO_TRACE)
