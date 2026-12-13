@@ -601,6 +601,39 @@ TEST_SUITE("rewrite_explicit_time") {
 			"o2[t-1])") != std::string::npos );
 	}
 
+	// A fixed initializer that compares with a { } constant is one as
+	// well: the engine asks `o2[0] = { 1 }:sbf` during the warm-up, as it
+	// asks `o2[0] = 0`. It was guarded with the rest, and on a finite trace
+	// that ends before the guard opens the guard dropped it: the rewrite of
+	// the formula below was T under finite semantics, the formula F.
+	TEST_CASE("a fixed initializer with a { } constant keeps a G of its own") {
+		const std::string src = "(G (o2[0]:sbf = { 1 }:sbf && o1[t]:sbf = "
+			"o1[t-1]:sbf)) && F ([t = 0] && o2[t]:sbf = 0)";
+		const std::string want = "always o2[0]:sbf = { 1 }:sbf && always "
+			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && F ([t = 0] && "
+			"o2[t]:sbf = 0).";
+		CHECK( rewritten(src) == want );
+		const std::string saved = ltl_semantics_param;
+		struct restore { std::string s; ~restore() {
+			ltl_semantics_param = s; } } r{ saved };
+		ltl_semantics_param = "finite";
+		const auto out = rewritten(src);
+		CAPTURE(out);
+		CHECK( out == want );
+		// in an alternative it keeps no G of its own: refused
+		CHECK( rewritten("((G (o1[0] = { 1 }:sbf && o1[t] = o1[t-1])) || "
+			"(G o2[t] = 1)) && F ([t = 0] && o1[t] = 0 && o2[t] != 1)")
+			== "ERROR" );
+		if (ltlsynt_available()) {
+			auto before = api<node_t>::sat(src);
+			auto after = api<node_t>::sat(out.substr(0, out.size() - 1));
+			REQUIRE( before.has_value() );
+			REQUIRE( after.has_value() );
+			CHECK_FALSE( before.value() );
+			CHECK_FALSE( after.value() );
+		}
+	}
+
 	TEST_CASE("a constant named <:untyped> is printed as it is") {
 		CHECK( rewritten("G o1[t-1]:sbf = <:untyped>:sbf").find(
 			"<:untyped>") != std::string::npos );
