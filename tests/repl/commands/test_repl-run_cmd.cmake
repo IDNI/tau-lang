@@ -770,6 +770,40 @@ add_repl_test(run_cmd-dead_time_constraint_warns
 add_repl_test(run_cmd-fixed_positions_quiet
 	"o1:sbf := out console. run 3 steps always (o1[0] = 1) && ([t >= 1] -> o1[t] = o1[t-1])."
 	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1" FAIL_REGEX "never holds")
+# A time constraint is decided on the clock of the run and gives its clause
+# no warm-up: a clause that reads no step before t starts at step 0 (README,
+# "Lookback initialization"). The safety plan reads a constraint through a
+# hidden flag stream that looks one step back, and that lag used to start
+# every part of the run one step late, so o1[0] was left free.
+add_repl_test(run_cmd-time_constraint_without_lookback
+	"run 4 steps always (o1[t]:sbf = 1 && ([t > 2] -> o2[t]:sbf = 1))."
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1.*o2\\[3\\] := 1")
+# An input read only behind a constraint is asked from the step the
+# constraint holds at: i1 at steps 3 and 4, not before, while o1 is 1 from
+# step 0.
+add_multiline_repl_test(run_cmd-time_constraint_reads_input_when_guard_holds
+	"o1\\[0\\] := 1.*i1\\[3\\] : sbf := .*o2\\[3\\] := 1.*i1\\[4\\] : sbf := .*o2\\[4\\] := 0"
+	"run 5 steps G (([t > 2] -> o2[t]:sbf = i1[t]:sbf) && o1[t]:sbf = 1)."
+	"1" "0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|i1\\[[0-2]\\] :")
+# A constraint that holds later fixes an output at an earlier step: at step
+# 2, [t = 2] asks o1[0] = o1[2] and [t >= 2] asks o1[2] = 1, so o1[0] is 1.
+# The part of o2 beside it starts at step 0.
+add_repl_test(run_cmd-time_constraint_forces_an_earlier_output
+	"run 3 steps G (([t = 2] -> o1[0]:sbf = o1[t]:sbf) && ([t >= 2] -> o1[t]:sbf = 1) && o2[t]:sbf = 1)."
+	"o1\\[0\\] := 1.*o2\\[0\\] := 1.*o2\\[1\\] := 1.*o1\\[2\\] := 1.*o2\\[2\\] := 1")
+# An uninterpreted constant behind a constraint gets one value for the run
+# (sbf's zero), and the clause still starts at step 0.
+add_repl_test(run_cmd-time_constraint_without_lookback_reads_constant
+	"run 3 steps always (o1[t]:sbf = 1 && ([t > 0] -> o2[t]:sbf = <:c>:sbf))."
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o2\\[1\\] := 0.*o1\\[2\\] := 1.*o2\\[2\\] := 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN")
+# Beside a sometimes clause the run starts at step 0 as well, and the
+# witness of the sometimes clause is played.
+add_repl_test(run_cmd-time_constraint_beside_sometimes
+	"run 3 steps (always o4[t]:sbf = 1) && (always ([t > 0] -> o2[t]:sbf = 1)) && sometimes (o3[t]:sbf = 1)."
+	"o3\\[[0-2]\\] := 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[[0-2]\\] := 0|o2\\[[12]\\] := 0")
 # The always statements of a clause start at the deepest lookback of any,
 # also those run decides apart from it: beside `o1[t-1]` or `o2[t-1]`,
 # `[t >= 1]`, `[t < 5] -> o1[t] = 0` and `o1[t] = 0` are first asked at
