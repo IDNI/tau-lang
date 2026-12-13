@@ -1085,6 +1085,17 @@ TEST_SUITE("Normalizer entry points") {
 			main_of("p(x).")) );
 	}
 
+	// A call under a single-child operator is not the call: comparing
+	// only the calls the two formulas reach made !p(x) equivalent to p(x).
+	TEST_CASE("are_nso_equivalent tells a negated call from the call") {
+		tref px = main_of("p(x).");
+		tref npx = main_of("!p(x).");
+		CHECK( !are_nso_equivalent<node_t>(npx, px) );
+		CHECK( !are_nso_equivalent<node_t>(px, npx) );
+		CHECK( are_nso_equivalent<node_t>(npx, main_of("!p(x).")) );
+		CHECK( !are_nso_equivalent<node_t>(npx, main_of("!q(x).")) );
+	}
+
 	// The normalizer cache keys on the formula alone, so this formula is
 	// normalized here first, with blasting on, and nowhere else.
 	TEST_CASE("per-formula preprocessing blasts to an equivalent formula") {

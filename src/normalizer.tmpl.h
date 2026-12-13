@@ -1064,18 +1064,15 @@ bool are_nso_equivalent(tref n1, tref n2) {
 		return true;
 	}
 
-	// equivalence of references
-	tref r1opt = get_ref<node>(n1), r2opt = get_ref<node>(n2);
-	if (r1opt != nullptr && r2opt != nullptr) { // both are refs
-		// Equal calls are equal trees: the signature and the first
-		// offset alone would make p(x) equivalent to p(y).
-		bool equiv = tau::get(r1opt) == tau::get(r2opt);
-		LOG_DEBUG << "Both formulas are references, equivalent iff equal: "
-			<< LOG_VAL(equiv);
-		return equiv;
-	}
-	else if (r1opt != nullptr || r2opt != nullptr) { // one is a ref
-		LOG_DEBUG << "Not equivalent: only one formula is a reference";
+	// A reference is an opaque call. get_ref reaches one through any
+	// chain of single-child nodes (`!`, `F`, `G`, ...), so the call it
+	// finds is not the formula: comparing only the two calls made !p(x)
+	// equivalent to p(x). Such a formula is compared as a tree only,
+	// above; for two different trees `false` is the conservative answer,
+	// as for a direction left undecided below.
+	if (get_ref<node>(n1) != nullptr || get_ref<node>(n2) != nullptr) {
+		LOG_DEBUG << "Not equivalent: a formula over a reference is "
+			"compared as a tree, and the two differ";
 		return false;
 	}
 
