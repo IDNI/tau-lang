@@ -272,6 +272,39 @@ add_repl_test(ba_bv-product_all_coordinates_folded
 	"solve --max (b:bv[4] = b && c:sbf = c)"
 	"(b := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*c := \\{ 1 \\}:sbf|c := \\{ 1 \\}:sbf[\r\n]+[ \t]*b := \\{ 15 \\}:bv\\[4\\])"
 	FLAGS --benchmarks false NO_TRACE)
+# Several values of one bitvector type follow the product order too once a
+# variable of another type is present: (15, 6) is the lexicographic greatest
+# of x + y = 5, but (14, 7) is not below it.
+add_repl_test(ba_bv-product_order_beside_another_type
+	"solve --max (x:bv[4] + y:bv[4] = {5}:bv[4] && b:sbf = 0)"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+# The answer says why: here z has no greatest value.
+add_repl_test(ba_qlt-product_no_greatest_says_why
+	"solve --max (x:sbf & {a}:sbf = 0 && y:bv[4] < {5}:bv[4] && z:qlt < {1}:qlt)"
+	"no greatest solution: the solutions have no greatest point" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=")
+# Each alternative is solved on its own. Asking whether a candidate bounds
+# every solution of a formula with n alternatives in one formula took time
+# exponential in n.
+set(_bv_alternatives "")
+set(_qlt_alternatives "")
+foreach(i RANGE 1 10)
+	math(EXPR _x_top "${i} + 100")
+	math(EXPR _y_top "${i} + 50")
+	if(NOT _bv_alternatives STREQUAL "")
+		string(APPEND _bv_alternatives " || ")
+		string(APPEND _qlt_alternatives " || ")
+	endif()
+	string(APPEND _bv_alternatives "(x:bv[8] >= {${i}}:bv[8] && x <= {${_x_top}}:bv[8] && y:bv[8] >= {${i}}:bv[8] && y <= {${_y_top}}:bv[8])")
+	string(APPEND _qlt_alternatives "(x:bv[8] >= {${i}}:bv[8] && x <= {${_x_top}}:bv[8] && y:qlt >= {${i}}:qlt && y <= {${_y_top}}:qlt)")
+endforeach()
+add_repl_test(ba_bv-product_many_alternatives
+	"solve --max (b:sbf = 0 && (${_bv_alternatives}))"
+	"x := \\{ 110 \\}:bv\\[8\\]" FLAGS --benchmarks false NO_TRACE TIMEOUT 60
+	FAIL_REGEX "y := \\{ ([0-5]?[0-9]|6[1-9]) \\}|b := \\{ 1 \\}|UNKNOWN|rror|no solution")
+add_repl_test(ba_qlt-product_many_alternatives
+	"solve --max (b:sbf = 0 && (${_qlt_alternatives}))"
+	"x := \\{ 110 \\}:bv\\[8\\]" FLAGS --benchmarks false NO_TRACE TIMEOUT 60
+	FAIL_REGEX "y := \\{ ([0-5]?[0-9]|6[1-9]) \\}|b := \\{ 1 \\}|UNKNOWN|rror|no solution")
 
 # --min and --max of several qlt variables are lexicographic, the variables
 # in the order of their first appearance in the text (as the language owner
