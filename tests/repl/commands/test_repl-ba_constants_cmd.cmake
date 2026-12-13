@@ -205,7 +205,7 @@ add_repl_test(ba_qlt-solve_min_nothing_bounds_typed_by_the_option
 	"solve --min --qlt (x <= x)" "${_qlt_unbounded}"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_nothing_bounds_beside_another_type
-	"solve --min (x:qlt <= x && b:sbf = 0)" "${_qlt_unbounded}"
+	"solve --min (x:qlt <= x && b:sbf = 0)" "no least solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 # The same through a history entry: the entry is the formula as stored, and
 # the variable that its folded form has lost is still asked for. Each printed
@@ -226,10 +226,10 @@ add_repl_test(ba_qlt-control-solve_min_nothing_bounds_no_solution
 # A formula with a qlt variable and a variable of another type went to the
 # witness solver, which gave any model as the extreme: (1, 0) for the first,
 # which has no minimum, and 1 and -1 for the bounds 0 of the next two. One
-# conjunction is answered type by type; alternatives are UNKNOWN.
+# conjunction with a closed bound attains its extreme in both coordinates.
 add_repl_test(ba_qlt-solve_min_mixed_types_open_bound
 	"solve --min (x:qlt > 0 && b:sbf = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point"
+	"Solutions exist, but there is no least solution"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_mixed_types_closed_bound
 	"solve --min (x:qlt >= {0}:qlt && b:sbf = 0)" "x := \\{ 0 \\}:qlt[\r\n]"
@@ -241,10 +241,37 @@ add_repl_test(ba_qlt-solve_max_mixed_types_closed_bound
 add_repl_test(ba_qlt-control-solve_min_mixed_types_keeps_the_other_value
 	"solve --min (x:qlt >= {0}:qlt && b:sbf = 0)" "b := \\{ 0 \\}:sbf[\r\n]"
 	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
-add_repl_test(ba_qlt-solve_min_mixed_types_alternatives_are_unknown
-	"solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))"
-	"UNKNOWN: --min and --max of a formula with variables of the type :qlt and of another type"
-	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
+# An open branch can have its bound attained on another branch.
+add_repl_test(ba_qlt-product_least
+	"solve --min ((x:qlt > {1}:qlt && b:sbf != 0) || (x = {1}:qlt && b = 0))"
+	"(x := \\{ 1 \\}:qlt[\r\n]+[ \t]*b := \\{ 0 \\}:sbf|b := \\{ 0 \\}:sbf[\r\n]+[ \t]*x := \\{ 1 \\}:qlt)"
+	FLAGS --benchmarks false NO_TRACE)
+add_repl_test(ba_qlt-product_greatest
+	"solve --max ((x:qlt <= {0}:qlt && b:sbf = 0) || (x = {1}:qlt && b = 1))"
+	"(x := \\{ 1 \\}:qlt[\r\n]+[ \t]*b := \\{ 1 \\}:sbf|b := \\{ 1 \\}:sbf[\r\n]+[ \t]*x := \\{ 1 \\}:qlt)"
+	FLAGS --benchmarks false NO_TRACE)
+# The coordinate extrema occur on different branches.
+add_repl_test(ba_qlt-product_no_least
+	"solve --min ((x:qlt = {0}:qlt && b:sbf = 1) || (x = {1}:qlt && b = 0))"
+	"no least solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+add_repl_test(ba_qlt-product_no_greatest
+	"solve --max ((x:qlt = {0}:qlt && b:sbf = 1) || (x = {1}:qlt && b = 0))"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+# The presence of another type requires both point coordinates to be least,
+# even when the other coordinate folds away.
+add_repl_test(ba_qlt-product_two_points_and_a_free_variable
+	"solve --min (((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt)) && b = b)"
+	"no least solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+add_repl_test(ba_qlt-product_omitted_point_on_one_path
+	"solve --max (b:sbf = 1 || (x:qlt = {0}:qlt && b = 0))"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+add_repl_test(ba_bv-product_without_point_type
+	"solve --max ((x:bv[3] = {1}:bv[3] && b:sbf = 1) || (x = {7}:bv[3] && b = 0))"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+add_repl_test(ba_bv-product_all_coordinates_folded
+	"solve --max (b:bv[4] = b && c:sbf = c)"
+	"(b := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*c := \\{ 1 \\}:sbf|c := \\{ 1 \\}:sbf[\r\n]+[ \t]*b := \\{ 15 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE)
 
 # --min and --max of several qlt variables are lexicographic, the variables
 # in the order of their first appearance in the text (as the language owner
