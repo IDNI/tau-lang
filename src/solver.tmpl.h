@@ -2440,6 +2440,10 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		};
 		include_missing(before_normalization);
 		include_missing(options.asked_points);
+		// A free capture is no variable of the answer (as in
+		// beyond_solution) and has no type of its own: no coordinate.
+		std::erase_if(coords, [](tref v) {
+			return !tau::get(v).is(tau::variable); });
 		const size_t type = coords.empty() ? 0
 			: find_ba_type<node>(coords.front());
 		const bool mixed = std::ranges::any_of(coords, [type](tref v) {
@@ -2509,6 +2513,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					}
 					size_t t = 0;
 					for (tref v : get_free_vars<node>(clause)) {
+						if (!tau::get(v).is(tau::variable)) continue;
 						const size_t vt = find_ba_type<node>(v);
 						if (t && vt != t) split = false;
 						t = vt;
