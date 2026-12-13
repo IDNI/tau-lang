@@ -13,3 +13,12 @@ add_multiline_repl_test(this_stream_data_game-running_spec
 	STDIN "run 2 steps G(F(o1[t]:bv[1] = 1)) && G(o3[t] = this[t]).\\nq\\nq\\n"
 	FAIL_REGEX "o3\\[[01]\\] := T\n|${TAU_REPL_DEFAULT_FAIL_REGEX}|not executable|Assertion|Segmentation fault|terminate called"
 	REQUIRES ltlsynt)
+
+# With ltl-compositional the parts that share no output each play their own
+# strategy, and the running specification is the conjunction of the parts'
+# specifications.
+add_multiline_repl_test(this_stream_data_game-compositional_parts
+	"o3\\[0\\] := always \\([^\n]*F o1\\[t\\]:bv\\[1\\] = 1[^\n]*F o2\\[t\\]:bv\\[1\\] = 1[^\n]*\\)\n.*o3\\[1\\] := always \\([^\n]*F o1\\[t\\]:bv\\[1\\] = 1[^\n]*F o2\\[t\\]:bv\\[1\\] = 1[^\n]*\\)\n"
+	STDIN "set ltl-compositional on\\nrun 2 steps G(F(o1[t]:bv[1] = 1)) && G(F(o2[t]:bv[1] = 1)) && G(o3[t] = this[t]).\\nq\\nq\\n"
+	FAIL_REGEX "o3\\[[01]\\] := T\n|${TAU_REPL_DEFAULT_FAIL_REGEX}|not executable|Assertion|Segmentation fault|terminate called"
+	REQUIRES ltlsynt)
