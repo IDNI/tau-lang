@@ -931,6 +931,20 @@ std::string ref_name(tref r) {
 	return s ? tau::get(s).get_string() : std::string();
 }
 
+// Whether the `{ }` constant t is written with the type of an algebra of
+// the pack other than tau (`{ h(0) }:nlang`, as written, before type
+// inference): its text is no specification, so it holds no call and reads
+// no stream.
+template <NodeType node>
+bool written_in_other_algebra(const tree<node>& t) {
+	using tau = tree<node>;
+	tref w = t.find_top(is<node, tau::typed>);
+	if (!w || !tau::get(w).has_child()) return false;
+	const std::string name = tau::get(w)[0].get_string();
+	return name != tau::get(tau_type<node>())[0].get_string()
+		&& pack_owns_ba_type_name<node>(name);
+}
+
 // The first call of a definition in n, outside the definitions themselves
 // (a head is no call), or nullptr.
 template <NodeType node>
@@ -942,13 +956,15 @@ tref first_call(tref n) {
 	// a `{ }` constant of type tau holds a specification as text: read as
 	// written, its calls count too, in its own constants as well (tenth
 	// review: `{{h(x):=x=0. h(0).}:tau != 0.}:tau` was rewritten). Text
-	// that does not parse holds no call.
+	// that does not parse holds no call, and neither does the text of a
+	// constant written with the type of another algebra
+	// (written_in_other_algebra), as constant_reads_back reads it.
 	if (t.is(tau::ba_constant)) {
 		const size_t ty = t.get_ba_type();
 		if (ty != 0 && ty != tau_type_id<node>()
 			&& ty != untyped_type_id<node>()) return nullptr;
 		tref src = t.find_top(is<node, tau::source>);
-		if (!src) return nullptr;
+		if (!src || written_in_other_algebra<node>(t)) return nullptr;
 		tref aw = nullptr;
 		typename tau::get_options opts{ .infer_ba_types = false,
 			.reget_with_hooks = false, .as_written = &aw };
@@ -1021,13 +1037,7 @@ bool constant_reads_back(tref c) {
 		&& ty != untyped_type_id<node>()) return false;
 	std::vector<std::pair<tref, tref>> defs;
 	if (tref src = t.find_top(is<node, tau::source>)) {
-		if (tref w = t.find_top(is<node, tau::typed>);
-			w && tau::get(w).has_child())
-		{
-			const std::string name = tau::get(w)[0].get_string();
-			if (name != tau::get(tau_type<node>())[0].get_string()
-				&& pack_owns_ba_type_name<node>(name)) return false;
-		}
+		if (written_in_other_algebra<node>(t)) return false;
 		tref aw = nullptr;
 		typename tau::get_options opts{ .infer_ba_types = false,
 			.reget_with_hooks = false, .as_written = &aw };
