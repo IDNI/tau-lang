@@ -3043,9 +3043,13 @@ static std::vector<trefs> independent_conjuncts(tref form) {
 // own alternatives, where the paths of the whole are the product of
 // theirs. Minimum and maximum mode keep the formula whole: they answer for
 // the variables as written, which a group may have lost to a fold.
+//
+// @p decided is set when a group has no solution without having given up on
+// a value for its size or built one that failed its check: then the answer
+// is no solution, whatever another group gave up on.
 template <NodeType node>
 static result<solution<node>> solve_groups(tref form,
-	const solver_options& options)
+	const solver_options& options, bool& decided)
 {
 	if (options.mode != solver_mode::general)
 		return solve_form<node>(form, options);
@@ -3073,13 +3077,24 @@ static result<solution<node>> solve_groups(tref form,
 	for (size_t g = 0; g < groups.size(); ++g) {
 		solver_options part = options;
 		part.asked_points = asked[g];
+		const size_t hits = constant_size_hits;
+		const size_t unbuilt = unbuilt_value_hits;
 		auto r = solve_form<node>(
 			tree<node>::build_wff_and(groups[g]), part);
 		if (r.has_value()) {
 			for (auto& [var, value] : r.value()) all[var] = value;
 			continue;
 		}
-		if (report_fails_only_with(r.report(), code::unsat)) return r;
+		// A group that gave up on a value, or built one that failed its
+		// check, does not know that it has no solution: solve answers it
+		// with the budget message or the internal error, unless another
+		// group has no solution.
+		if (report_fails_only_with(r.report(), code::unsat)
+			&& constant_size_hits == hits && unbuilt_value_hits == unbuilt)
+		{
+			decided = true;
+			return r;
+		}
 		if (!failed) failed.emplace(std::move(r));
 	}
 	if (failed) return std::move(*failed);
@@ -3091,8 +3106,9 @@ template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
 	const size_t hits = constant_size_hits;
 	const size_t unbuilt = unbuilt_value_hits;
-	auto r = solve_groups<node>(form, options);
-	if (r.has_value() || !report_has_code(r.report(), code::unsat))
+	bool decided = false;
+	auto r = solve_groups<node>(form, options, decided);
+	if (r.has_value() || decided || !report_has_code(r.report(), code::unsat))
 		return r;
 	if (constant_size_hits == hits) {
 		if (unbuilt_value_hits == unbuilt) return r;
