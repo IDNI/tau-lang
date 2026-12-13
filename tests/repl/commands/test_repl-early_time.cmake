@@ -404,6 +404,19 @@ add_repl_test(early_time-explicit_call_without_clock_kept
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 
+# A statement with A or E in it is not shifted, and the guard explicit
+# wrote into it put the path operator under `->`, where A has no sound
+# reduction to LTL: sat refused the rewrite of a formula that is F. Such a
+# statement is now refused when it starts after step 0.
+add_repl_test(early_time-path_operator_verdict_today
+	"fragment ctl_star. sat (A (o1[t-1] = 0)) && (F ([t = 0] && o1[t] = 1))"
+	"%1: F[\r\n]" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_path_operator_started_later
+	"fragment ctl_star. explicit (A (o1[t-1] = 0)) && (F ([t = 0] && o1[t] = 1))"
+	"not rewritten: a path operator A or E in a statement that starts after step 0"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+
+
 # Seventh and eighth reviews: reading a call through its definitions
 # missed the clock of each of the five calls below, and 253a7b4e4 printed
 # each formula unchanged (T today, F from step 0); the sixth was guarded to
