@@ -236,6 +236,12 @@ void clear_after_limit() noexcept {
 template <NodeType node>
 bool clear_left_after_limit() noexcept {
 	if (caches_left_after_limit) clear_after_limit<node>();
+	// This boundary also runs before independent API calls, REPL commands
+	// and interpreter steps. Raw references inside BDD operations are gone.
+	if (!caches_left_after_limit) {
+		try { collect_bdd_tables(false); }
+		catch (const std::bad_alloc&) { /* optional sweep, work may proceed */ }
+	}
 	return !caches_left_after_limit;
 }
 

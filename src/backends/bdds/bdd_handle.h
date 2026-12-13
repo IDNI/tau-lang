@@ -116,7 +116,7 @@ hbdd<B, o> operator~(const hbdd<B, o>& x) { return ~(*x); }
 template<typename B, bdd_options o = bdd_options::create()>
 struct bdd_handle {
 	static constexpr bool is_bool = std::is_same_v<B, Bool>;
-	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
+	using bdd_ref = bdd_reference<o.id_bits(), o.shiftW>;
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::unordered_map<bdd_node_t, std::shared_ptr<bdd_handle>> mn_type;
 	typedef std::map<B, std::shared_ptr<bdd_handle>> mb_type;
@@ -189,7 +189,23 @@ struct bdd_handle {
 	/// entries the other handles do not reach (bdd::sweep). Only between
 	/// units of work: a bdd_ref kept anywhere but in a handle may name a
 	/// freed entry afterwards.
-	static void collect() {
+	static void collect(bool force = true) {
+		using engine = bdd<B, o>;
+		static size_t next_sweep = 0;
+		auto entries = [] {
+			return engine::Mn.size() + engine::Mb.size() + Mn().size()
+				+ Mb().size() + engine::and_memo.size() + engine::all_memo.size();
+		};
+		if (!force) {
+			if constexpr (!is_bool || o.fixed_ids) return;
+			else {
+				const auto n = entries();
+				if (n < (size_t{1} << o.idW) || n < next_sweep) return;
+				// An allocation failure during optional maintenance
+				// leaves the engine usable. Retry after more growth.
+				next_sweep = 2 * n;
+			}
+		}
 		std::vector<bdd_ref> roots;
 		auto keep_held = [&roots](auto& table) {
 			std::erase_if(table, [&roots](const auto& e) {
@@ -200,7 +216,26 @@ struct bdd_handle {
 		};
 		keep_held(Mn());
 		if constexpr (!is_bool) keep_held(Mb());
-		bdd<B, o>::sweep(roots);
+		engine::sweep(roots);
+		if (!force) {
+			// A large completed command can leave a much smaller live
+			// table. Release its oversized backing arrays at this sweep.
+			if (engine::V.capacity() / 4 > engine::V.size())
+				engine::V.shrink_to_fit();
+			if (engine::free_ids.capacity() / 4 > engine::free_ids.size())
+				engine::free_ids.shrink_to_fit();
+			auto trim_buckets = [](auto& table) {
+				if (table.bucket_count() / 4 > table.size())
+					table.rehash(table.size());
+			};
+			trim_buckets(Mn());
+			trim_buckets(engine::Mn);
+			trim_buckets(engine::and_memo);
+			trim_buckets(engine::all_memo);
+		}
+		// Charge the next scan to intervening growth. Include holes in
+		// the scan cost when a live handle holds a high-numbered slot.
+		next_sweep = 2 * (entries() + engine::free_ids.size());
 	}
 
 	/// Whether this is the constant zero.
@@ -550,7 +585,7 @@ template<typename B> B get_zero() requires is_sp<B> {
 /// place of a leaf value, so constant references decode to a node like
 /// any other.
 template<typename B, bdd_options o = bdd_options::create()> void bdd_init() {
-	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
+	using bdd_ref = bdd_reference<o.id_bits(), o.shiftW>;
 	using engine = bdd<B, o>;
 
 	if (!engine::V.empty()) return;
