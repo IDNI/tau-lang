@@ -152,9 +152,16 @@ TEST_SUITE("the check of earlier heads") {
 		auto maybe = get_nso_rr(sample);
 		REQUIRE( maybe.has_value() );
 		earlier_rule_checks<node_t>() = {};
-		rule_counting = true;
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		rule_counting = false;
+		// Rules are counted only during the expansion, also when it
+		// throws: the later suites of this program do not count them.
+		struct counting_rules {
+			counting_rules() { rule_counting = true; }
+			~counting_rules() { rule_counting = false; }
+		};
+		auto applied = [&] {
+			counting_rules on;
+			return nso_rr_apply<node_t>(maybe.value());
+		}();
 		auto counts = earlier_rule_checks<node_t>();
 		earlier_rule_checks<node_t>() = {};
 		rule_apply_counts<node_t>().clear();
