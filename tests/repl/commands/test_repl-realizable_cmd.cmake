@@ -1631,16 +1631,20 @@ add_multiline_repl_test(realizable_cmd-constant_value_renamed
 # A member of a constant of a tuple type is a constant too: <:c>.a is one
 # value, chosen before the first input, so it cannot follow i1[0]. It was
 # flattened into a free variable `:c.a`, and these were T (review of the
-# constants group).
+# constants group). An annotation after the member path types the member.
 add_repl_test(realizable_cmd-constant_member_before_the_input
-	"type Pair = {a:sbf, b:sbf}. realizable G(o1[t]:sbf = <:c>.a:Pair) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	"type Pair = {a:sbf, b:sbf}. realizable G(o1[t]:sbf = <:c>.a:sbf) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-sat_constant_member_before_the_input
-	"type Pair = {a:sbf, b:sbf}. sat G(o1[t]:sbf = <:c>.a:Pair) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	"type Pair = {a:sbf, b:sbf}. sat G(o1[t]:sbf = <:c>.a:sbf) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-constant_member_is_a_constant
+	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:sbf)"
+	"<:c>[.]a" FAIL_REGEX "[^<]:c[.]a")
+# the tuple type after a member path is not the member's type
+add_repl_test(realizable_cmd-constant_member_annotated_with_its_tuple_type_refused
 	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"
-	"<:c.a>" FAIL_REGEX "[^<]:c[.]a")
+	"Incompatible type information in <:c>[.]a, expected :sbf, found :Pair" NO_FAIL_REGEX)
 
 # Review of round 2. The value of a constant is a
 # function of the specification alone: the same after either primer, and

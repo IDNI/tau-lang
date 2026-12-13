@@ -2188,6 +2188,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				options.diagnostics);
 		}
 
+	// The top level terms whose scope is open, innermost last: the bf case
+	// of enter_node opens one and that of leave_node closes it.
+	trefs open_terms;
+
 	// ---- `overflow off` (ba_types_inference_off.tmpl.h) ----------------
 	auto* off = static_cast<overflow_off_state<node>*>(options.off_state);
 	// The type a call argument must have: its parameter's, by ref_arg.
@@ -2568,21 +2572,27 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					skip = true;
 					break;
 				}
-				// Otherwise we have to treat it as a global scope. An
-				// outermost bf_cast is a member of this scope too: its
-				// RESULT must agree with the surrounding term, even though
-				// its operand is typed on its own -- see the atomic-formula
-				// case below.
+				// Otherwise the term is a scope of its own, as an atom is
+				// (see the atomic-formula case below): its constants are its
+				// own, so two arguments of one command may hold one constant
+				// with two types (`[x / {0}:sbf, y / {0}:bv[1]]`), while its
+				// variables are those of the enclosing scopes. An outermost
+				// bf_cast is a member of this scope too: its RESULT must
+				// agree with the surrounding term, even though its operand
+				// is typed on its own. The bf case of on_leave closes the
+				// scope.
 				auto typeables = get_scope_typeables<node>(n);
 				if (take_error(error, typeables)) break;
 				auto typeables_map = std::get<typeables_type_id_map<node>>(typeables);
-				if (take_error(error, insert<node>(resolver, {
+				open<node>(resolver, {
 						typeables_map[tau::ref],
-						typeables_map[tau::variable],
 						typeables_map[tau::ba_constant],
 						typeables_map[tau::bf_t],
 						typeables_map[tau::bf_f],
-						typeables_map[tau::bf_cast] }))) break;
+						typeables_map[tau::bf_cast] });
+				open_terms.push_back(n);
+				if (take_error(error, insert<node>(resolver, {
+						typeables_map[tau::variable] }))) break;
 				auto merged_type = merge<node>(resolver, typeables_map);
 				if (take_error(error, merged_type)) break;
 				// Take type definition due to function symbols into account
@@ -3183,12 +3193,24 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						}
 						if (updated != new_n) transformed.insert_or_assign(n, updated);
 					} else {
+						// The term's variables live in the enclosing
+						// scopes (insert never puts a new one in the
+						// term's own), its constants in its own scope,
+						// which wins.
+						auto types = resolver.all_types();
+						for (auto& [k, t] : resolver.current_types())
+							types.insert_or_assign(k, t);
 						auto updated = update<node>(resolver, new_n,
-							{ tau::variable, tau::ba_constant, tau::bf_t, tau::bf_f }, options);
+							std::set<size_t>{ tau::variable, tau::ba_constant,
+								tau::bf_t, tau::bf_f }, types, options);
 						if (!take_update(n, updated)) break;
 					}
 				} else {
 					if (new_n != n) transformed.insert_or_assign(n, new_n);
+				}
+				if (!open_terms.empty() && open_terms.back() == n) {
+					open_terms.pop_back();
+					if (resolver.close()) error = scope_error{n};
 				}
 				break;
 			}

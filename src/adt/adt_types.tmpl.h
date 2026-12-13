@@ -275,4 +275,23 @@ bool adt_registry<node>::declares_locally() const {
 	return declares_locally_;
 }
 
+/** @internal @copydoc adt_registry::pin_stream @endinternal */
+template <NodeType node>
+void adt_registry<node>::pin_stream(size_t root_sid, size_t type_sid,
+	std::vector<adt_member<node>> members)
+{
+	stream_pins_[root_sid] = stream_pin{ type_sid, std::move(members) };
+}
+
+/** @internal @copydoc adt_registry::stream_members @endinternal */
+template <NodeType node>
+const std::vector<adt_member<node>>* adt_registry<node>::stream_members(
+	size_t root_sid, size_t type_sid) const
+{
+	auto it = stream_pins_.find(root_sid);
+	if (it == stream_pins_.end() || it->second.type_sid != type_sid)
+		return nullptr;
+	return &it->second.members;
+}
+
 } // namespace idni::tau_lang
