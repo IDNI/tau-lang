@@ -95,6 +95,26 @@ add_repl_test(solver_cmd-parameter_equal_to_its_own_guarded_block
 	"solve <:c>:tau = {o1[0]:sbf = 0 && <:c>:tau = 0}:tau"
 	"no solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf)
 
+# Several qlt values are ordered as written, also when a block reads one of
+# them: x comes first, so (5, 1) is greater than (1, 5). Written with c
+# first, (1, 5) is the greater.
+add_repl_test(solver_cmd-parameter_in_a_block_keeps_the_written_order
+	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> = {5}:qlt)) && {always (o1[t]:sbf = 0 && <:c>:qlt <= {9}:qlt)}:tau != 0)"
+	"x := \\{ 5 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:qlt)? := \\{ 5 \\}|UNKNOWN|no solution|rror"
+	REQUIRES sbf qlt ltlsynt)
+add_repl_test(solver_cmd-parameter_in_a_block_written_first
+	"solve --max (((<:c>:qlt = {1}:qlt && x:qlt = {5}:qlt) || (x = {1}:qlt && <:c> = {5}:qlt)) && {always (o1[t]:sbf = 0 && <:c>:qlt <= {9}:qlt)}:tau != 0)"
+	"x := \\{ 1 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|rror"
+	REQUIRES sbf qlt ltlsynt)
+# No greatest solution over several types is said in the words of any other
+# such answer: (x = G, c = 0) and (x = 0, c = 1) are incomparable.
+add_repl_test(solver_cmd-parameter_in_a_block_no_greatest_wording
+	"solve --max (x:tau = {always (o1[t]:sbf = 0 && <:c>:sbf = 0)}:tau && <:c>:sbf != {a}:sbf && y:qlt = {0}:qlt)"
+	"Solutions exist, but there is no greatest solution" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX ":= |UNKNOWN|no solution" REQUIRES sbf qlt ltlsynt)
+
 # qint -- tests/integration/solver/test_integration-solver-qint.cpp
 
 add_repl_test(solver_cmd-qint-find_solution-one_var
