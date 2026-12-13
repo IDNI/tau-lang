@@ -16,25 +16,32 @@ namespace detail {
  */
 template<NodeType node>
 void profile_block_atoms_rec(tref n, block_atom_profile<node>& p,
-	bool guards_only = false)
+	bool guards_only, const std::function<bool(tref)>& holds_block_var)
 {
 	using tau = tree<node>;
-	// Neither guard can fire once a non-fast-path atom was seen, or once
-	// both signs are present. Exact for the guards; the counts are then
-	// lower bounds, which is why this is opt-in.
-	if (guards_only && (p.others > 0
-		|| (p.positives > 0 && p.negatives > 0))) return;
+	// Neither guard can fire once a non-fast-path atom was seen, or once a
+	// positive atom over the block meets a negated atom. Exact for the
+	// guards; the counts are then lower bounds, which is why this is
+	// opt-in.
+	if (guards_only && (p.others > 0 || (p.positives > 0
+		&& (p.negatives > 0 || p.free_negatives > 0)))) return;
 	const tau& t = tau::get(n);
 	if (t.child_is(tau::wff_and) || t.child_is(tau::wff_or)) {
-		profile_block_atoms_rec<node>(t[0].first(), p, guards_only);
-		profile_block_atoms_rec<node>(t[0].second(), p, guards_only);
+		profile_block_atoms_rec<node>(t[0].first(), p, guards_only,
+			holds_block_var);
+		profile_block_atoms_rec<node>(t[0].second(), p, guards_only,
+			holds_block_var);
 		return;
 	}
 	// Constants are not atoms.
 	if (t.child_is(tau::wff_t) || t.child_is(tau::wff_f)) return;
-	if (t.child_is(tau::bf_eq)) { ++p.positives; return; }
+	const bool free = holds_block_var && !holds_block_var(n);
+	if (t.child_is(tau::bf_eq)) {
+		++(free ? p.free_positives : p.positives);
+		return;
+	}
 	if (t.child_is(tau::wff_neg) && t[0][0].child_is(tau::bf_eq)) {
-		++p.negatives;
+		++(free ? p.free_negatives : p.negatives);
 		return;
 	}
 	// bf_lt, bf_lteq, wff_ref, a nested quantifier, a negation of any of
@@ -47,7 +54,8 @@ void profile_block_atoms_rec(tref n, block_atom_profile<node>& p,
 /** @internal @copydoc profile_block_atoms @endinternal */
 template<NodeType node>
 block_atom_profile<node> profile_block_atoms(tref formula,
-	const eliminability<node>& el, bool guards_only)
+	const eliminability<node>& el, bool guards_only,
+	const std::function<bool(tref)>& holds_block_var)
 {
 	using tau = tree<node>;
 	block_atom_profile<node> p;
@@ -56,7 +64,8 @@ block_atom_profile<node> profile_block_atoms(tref formula,
 	// eliminable, which would keep every pure-BA bv matrix out of both fast
 	// paths. See `eliminability::has_skip_content`.
 	p.skip_content = el.has_skip_content(formula);
-	detail::profile_block_atoms_rec<node>(formula, p, guards_only);
+	detail::profile_block_atoms_rec<node>(formula, p, guards_only,
+		holds_block_var);
 	// Costs an extra traversal, so it is only paid when the sign census leaves
 	// step 2a's guard otherwise satisfied -- `all_positive()` does not need it
 	// (squeezing `f1 = 0 && f2 = 0` into `f1|f2 = 0` and distributing `ex` over

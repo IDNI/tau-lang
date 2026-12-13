@@ -1633,7 +1633,7 @@ The limits of the engine:
 | `ba-decision-pins` | 4096 (0 = none) |
 | `cqe-max-clauses` | 0 (unlimited) |
 | `lgrs-max-vars` | 8 |
-| `block-squeeze-cap` | 0 (unlimited) |
+| `block-squeeze-cap` | 64 (0 = unlimited) |
 | `max-simplify-rounds` | 0 (unlimited) |
 | `max-def-passes` | 0 (unlimited) |
 | `max-enum-steps` | 0 (unlimited) |
@@ -4649,7 +4649,7 @@ over the variable:
 | -N, --ba-decision-pins        | decided tau-algebra rows whose key tree is kept alive across the step sweep (default 4096; 0 = none) |
 | -Q, --cqe-max-clauses         | cap the DNF clauses complete quantifier elimination may distribute one scope into (default 0; 0 = unlimited) |
 | -g, --lgrs-max-vars           | hand a pure-equality bitvector system with more distinct variables than this to the solver instead of squeezing it per width and computing a ground solution algebraically, whose Boole expansion is exponential in them (default 8; 0 = unlimited) |
-| -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 0; 0 = unlimited) |
+| -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 64; 0 = unlimited) |
 | -m, --max-simplify-rounds     | cap bitvector simplification rewrite rounds (default 0; 0 = unlimited) |
 | -P, --max-def-passes          | cap definition-expansion passes (default 0; 0 = unlimited)    |
 | -E, --max-enum-steps          | cap recurrence-relation enumeration steps (default 0; 0 = unlimited) |
@@ -5045,7 +5045,8 @@ exponential in the variables. `var = constant` conjuncts are read off before
 the count. 8 by default.
 
 * `block-squeeze-cap`: operand-set size above which block squeezing
-declines. Unlimited by default.
+declines and the general elimination runs instead. 64 by default; 0 is
+unlimited.
 
 * `max-simplify-rounds`: bitvector simplification rewrite round cap.
 Unlimited by default.

@@ -748,3 +748,11 @@ add_repl_test(normalize_cmd-undefined_reference_settles "n u(y)" ": u\\(y\\)" TI
 add_repl_test(normalize_cmd-free_captures "n \\$c = 0 && \\$d != 0"
 	"%[0-9]+: (\\$d != 0 && \\$c = 0|\\$c = 0 && \\$d != 0)")
 add_repl_test(normalize_cmd-bound_capture "n ex \\$c (\\$c = 0)" "%[0-9]+: T")
+
+# A block over variable-disjoint parts is eliminated part by part: the parts'
+# results are the result, one small disjunct per part, at once (before: a
+# Shannon expansion over every part, 48 s for six parts).
+add_repl_test(normalize_cmd-block_over_disjoint_parts
+	"n all x1,x2,x3,x4,x5,x6 (((x1:sbf a1:sbf != 0 && c1:sbf = 0) || (x1' b1:sbf != 0 && d1:sbf = 0)) || ((x2:sbf a2:sbf != 0 && c2:sbf = 0) || (x2' b2:sbf != 0 && d2:sbf = 0)) || ((x3:sbf a3:sbf != 0 && c3:sbf = 0) || (x3' b3:sbf != 0 && d3:sbf = 0)) || ((x4:sbf a4:sbf != 0 && c4:sbf = 0) || (x4' b4:sbf != 0 && d4:sbf = 0)) || ((x5:sbf a5:sbf != 0 && c5:sbf = 0) || (x5' b5:sbf != 0 && d5:sbf = 0)) || ((x6:sbf a6:sbf != 0 && c6:sbf = 0) || (x6' b6:sbf != 0 && d6:sbf = 0)))"
+	"%1: [^\r\n]*(a6 b6|b6 a6) != 0" TIMEOUT 60)
+
