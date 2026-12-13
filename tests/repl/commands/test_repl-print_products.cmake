@@ -18,7 +18,7 @@ add_repl_test(print_products-name_and_complemented_call
 	"%1: x min[(]o2\\[t\\]:bv\\[2\\], o3\\[t\\]:bv\\[2\\][)]'")
 add_repl_test(print_products-name_and_cast "a & ((bv[2]) x:bv[4])"
 	"%1: a&[(]bv\\[2\\][)] x")
-# (the cast operand keeps its type with claude-print-cast-operand-type)
+# (the cast operand keeps its type once its printing is fixed)
 add_repl_test(print_products-cast_and_name "((bv[8]) y:bv[4]) x = 0"
 	"%1: [(]bv\\[8\\][)] y(:bv\\[4\\])?&x = 0[\r\n]")
 # the history reference reads the printed text back

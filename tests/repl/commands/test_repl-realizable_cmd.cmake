@@ -1558,7 +1558,7 @@ add_multiline_repl_test(realizable_cmd-patch_false_at_the_chosen_constant_is_dec
 	STDIN "run 3 steps u[t] = i[t] && o[t]:sbf = <:c>.\\nF.\\no[t]:sbf & <:c> != 0.\\nF.\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|pdated specification")
 
-# Review of the named values (Astra, 2 December). 1: an undecided data game
+# Review of the named values. 1: an undecided data game
 # must not become F through an abstraction that lets the environment set a
 # comparison with a constant step by step; c = 0 wins.
 # CONTROL: the development branch gives this answer too (the first branch
@@ -1602,7 +1602,7 @@ add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 1[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[[0-9]\\] *:= 1|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o1\\[[0-9]\\] *:= 0|o1\\[[2-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
-# Under the least-model rule (6 December, open to Ohad) an sbf value other
+# Under the least-model rule an sbf value other
 # than 0 that the condition does not force has no order to be the least
 # by, and the run is refused (UNKNOWN). The cases below pinned one such
 # value in every session; they now expect the refusal in every session.
@@ -1631,7 +1631,7 @@ add_multiline_repl_test(realizable_cmd-constant_value_renamed
 # A member of a constant of a tuple type is a constant too: <:c>.a is one
 # value, chosen before the first input, so it cannot follow i1[0]. It was
 # flattened into a free variable `:c.a`, and these were T (review of the
-# constants group, Astra).
+# constants group).
 add_repl_test(realizable_cmd-constant_member_before_the_input
 	"type Pair = {a:sbf, b:sbf}. realizable G(o1[t]:sbf = <:c>.a:Pair) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
@@ -1642,7 +1642,7 @@ add_repl_test(realizable_cmd-constant_member_is_a_constant
 	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"
 	"<:c.a>" FAIL_REGEX "[^<]:c[.]a")
 
-# Review of round 2 (Astra, 3 December). The value of a constant is a
+# Review of round 2. The value of a constant is a
 # function of the specification alone: the same after either primer, and
 # through a history entry, whose printed order follows the session.
 add_multiline_repl_test(realizable_cmd-constant_value_after_primer_a_via_history
@@ -1686,7 +1686,7 @@ add_multiline_repl_test(realizable_cmd-control_rational_constant_takes_a_rationa
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ -?[0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] := -?[0-9]+(/[0-9]+)?[\r\n].*o\\[1\\] := -?[0-9]+(/[0-9]+)?[\r\n]"
 	STDIN "run 2 steps G(o[t]:qlt = <:c>:qlt && <:c> != {0}:qlt).\\nq\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 0 \\}|o\\[[0-9]\\] *:= 0[\r\n]|o\\[[2-9]\\] *:=|UNKNOWN|rror|unsat|Assertion|Segmentation fault|terminate called")
-# Review of round 3 (Astra, 3 December), items 1, 2 and 4.
+# Review of round 3, items 1, 2 and 4.
 # 1. The same run after a session met a or b first: the condition c != 0
 # && c != 1 reads no written value, and its one path is solved to x1' in
 # both sessions, in either order of the conjuncts. (Sorted by printed form,
@@ -1821,7 +1821,7 @@ add_multiline_repl_test(realizable_cmd-run_input_reads_the_chosen_constant
 	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
 	FAIL_REGEX "rror")
 
-# Determinism (owner, 2 December): the same input prints the same text in
+# Determinism: the same input prints the same text in
 # every run and session. A run prints the values it chose in the order the
 # constants first occur in the text, on the safety route and on the game
 # route, fresh and after other commands, whatever their names.

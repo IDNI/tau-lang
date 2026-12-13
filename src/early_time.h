@@ -6,7 +6,7 @@
  * asks at a step before k, the warning that names them, and the rewrite
  * that writes today's start of each statement into the formula.
  *
- * The rule (language owner, December 2026): every specification starts at
+ * The rule: every specification starts at
  * t = 0, a time constraint is an absolute position, and a data atom that
  * reads back k steps is false at every step t < k, as a whole (so
  * `x[t-1] != 0` is false at step 0 while `!(x[t-1] = 0)` is true there).
@@ -72,8 +72,8 @@ namespace idni::tau_lang {
  * default and on no option, help text or README table, because the engine
  * does not apply the rule yet: the step that does turns the warnings on
  * for good and deletes this switch. It is not an option of the options
- * repository on purpose: the language owner allows one obviously temporary
- * internal switch per development branch (December 2026), and a
+ * repository on purpose: the project allows one obviously temporary
+ * internal switch per development branch, and a
  * new option would change the option set that hosts such as the testnet
  * pin. The variable is read once, so nothing writes the switch while it is
  * read: `1` turns it on, unset, empty or `0` leaves it off, and any other
