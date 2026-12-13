@@ -112,16 +112,21 @@ add_multiline_repl_test(interpreter_paths-data_game_update_sometimes_always
 # step back (lookback) or holds under a time constraint that is always true
 # (clock). From step 3 on, the kept o1 = i2 and the new o2 both hold: i2 is
 # 0, 0, 1, 1, 0, so o1 is 1 and 0 at steps 3 and 4, and o2 is 1 at both.
+# The lookback reads no step before step 3, where the update takes effect,
+# so its clause starts at step 4: o2 is free at step 3, where the run picks
+# 0.
 set(_revision_bits "${CMAKE_CURRENT_BINARY_DIR}/revision_bits.in")
 file(WRITE "${_revision_bits}" "0\n0\n1\n1\n0\n")
 foreach(_kind lookback clock)
 	if(_kind STREQUAL "lookback")
 		set(_update "G((o2[t]:bv[1] = 1) <-> (i2[t-1]:bv[1] = 1))")
+		set(_o2_3 0)
 	else()
 		set(_update "G(([t > 0] || [t = 0]) && (o2[t]:bv[1] = 1))")
+		set(_o2_3 1)
 	endif()
 	add_multiline_repl_test(interpreter_paths-revision_first_step_${_kind}
-		"Updated specification.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1\n.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1"
+		"Updated specification.*o1\\[3\\] := 1\n.*o2\\[3\\] := ${_o2_3}\n.*o1\\[4\\] := 0\n.*o2\\[4\\] := 1"
 		"i2:bv[1] := in file(\"${_revision_bits}\")."
 		"run 5 steps (G (u[t] = i1[t])) && (G (o1[t]:bv[1] = i2[t]:bv[1]))."
 		"F." "F." "${_update}." "F." "F."
@@ -248,26 +253,30 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_undecided_under_nod
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
 
 # --- revisions of a compositional run ------------------------------------------------
-# The second revision reads o2 two steps back, before the first revised
-# part started: o2 differs from o2[t-2] after it.
+# The second revision reads o2 two steps back. It reads no step before the
+# step it takes effect at, step 5, and its clause starts two steps later: o2
+# is free at steps 5 and 6, where the run picks 0, and differs from o2[t-2]
+# from step 7 on.
 add_multiline_repl_test(interpreter_paths-compositional_second_revision_reads_part
-	"Updated specification.*Updated specification[^\n]*o2\\[t-2\\].*o2\\[5\\] := 0\n.*o2\\[6\\] := 1\n"
-	STDIN "run 7 steps (always u[t] = i1[t]) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways (o2[t]:bv[1] = 0 || o2[t-1]:bv[1] = 0).\\nalways o2[t]:bv[1] != o2[t-2]:bv[1].\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	"Updated specification.*Updated specification[^\n]*o2\\[t-2\\].*o2\\[5\\] := 0\n.*o2\\[6\\] := 0\n.*o2\\[7\\] := 1\n.*o2\\[8\\] := 1\n"
+	STDIN "run 9 steps (always u[t] = i1[t]) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways (o2[t]:bv[1] = 0 || o2[t-1]:bv[1] = 0).\\nalways o2[t]:bv[1] != o2[t-2]:bv[1].\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed|not accepted"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
-# a new output no part plays reads 0 before the revision: o5 starts at 1
+# a new output no part plays reads no step before the revision: o5 is free
+# at step 4, where the run picks 0, and alternates from step 5 on
 add_multiline_repl_test(interpreter_paths-compositional_revision_new_lookback_output
-	"Updated specification.*o5\\[4\\] := 1\n.*o5\\[5\\] := 0\n"
+	"Updated specification.*o5\\[4\\] := 0\n.*o5\\[5\\] := 1\n"
 	STDIN "run 6 steps (always u[t] = i1[t]) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways o5[t]:bv[1] != o5[t-1]:bv[1].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed|not accepted"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 
-# The second revision reads i2 two steps back, before the first revised
-# part started and before the run read i2: the values that part started
-# from stand in for them, and o4 follows i2 two steps later.
+# The second revision reads i2 two steps back. It reads no step before the
+# step it takes effect at, step 5, and its clause starts two steps later: o4
+# is free at steps 5 and 6, where the run picks 0, and follows i2 two steps
+# later from step 7 on.
 add_multiline_repl_test(interpreter_paths-compositional_second_revision_reads_input
-	"Updated specification[^\n]*i2\\[t-2\\].*o4\\[6\\] := 1\n"
-	STDIN "run 7 steps (always u[t] = i1[t]) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways o4[t]:bv[1] = i2[t-1]:bv[1].\\nalways o4[t]:bv[1] = i2[t-2]:bv[1].\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
+	"Updated specification[^\n]*i2\\[t-2\\].*o4\\[5\\] := 0\n.*o4\\[6\\] := 0\n.*o4\\[7\\] := 1\n.*o4\\[8\\] := 0\n"
+	STDIN "run 9 steps (always u[t] = i1[t]) && (G (F (o2[t]:bv[1] = 1))) && (G (F (o3[t]:bv[1] = 1 && o3[t-1]:bv[1] = 0))).\\nF.\\nF.\\nalways o4[t]:bv[1] = i2[t-1]:bv[1].\\nalways o4[t]:bv[1] = i2[t-2]:bv[1].\\n1\\nF.\\n1\\nF.\\n0\\nF.\\n1\\nF.\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Error|reads values the run does not keep"
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 
