@@ -1325,10 +1325,12 @@ specification is made as in any run: the parts of the running specification
 that share an output with the update are revised pointwise by it, the other
 parts (the definition of the update stream among them) are kept, and the data
 game is solved again for the revised specification. The game starts from the values already played when it is
-won from them, and its clauses then hold from the revision step on: a
-lookback reads those values, so no clause waits for a warm-up. A stream
-the run never had, input or output, takes the value 0 before the revision
-step. A revision whose game is lost from the values already played is
+won from them, and the clauses of the running specification then hold from
+the revision step on: a lookback of theirs reads those values, so none of
+them waits for a warm-up. The update starts at the revision step as a
+specification starts at step 0: its lookbacks and past operators read no
+step before it, and its clauses wait for their warm-ups (see [Pointwise
+revision details](#pointwise-revision-details)). A revision whose game is lost from the values already played is
 skipped, and the next candidate is tried. When that game does not decide
 the revision, the game with the warm-up of its lookbacks starts from the
 values already played if it is won from them. Otherwise, and when the
@@ -4379,7 +4381,9 @@ value of the step that wrote the update. The run keeps the values of its last
 `revision-history-steps` steps (32 by default, see [REPL options](#repl-options)), so `k` may
 reach past the lookback of the specification up to that many steps. When the run has no value of
 `o1` at step `t-k`, `t-k` is below 0, or `t-k` is older than the steps the run keeps, no update
-is performed. A time constraint of `update` counts from the same step:
+is performed. These fixed positions are the only reads of `update` before the step it takes
+effect at: its relative reads, such as `o1[t-1]`, and its past operators read no step before it
+(see below). A time constraint of `update` counts from the same step:
 its step 0 is the step `update` takes effect at. Written to `u` at step 1, an update takes effect at
 step 2, and its `[t > 3]` holds from step 6 on. The revised specification reads every time constraint
 on the clock of the run, which starts at step 0, so it states that one as `[t > 5]`; the time
@@ -4454,25 +4458,33 @@ with `U`, `R`, `W`, `S` or `T` (`O` and `H` read as `S`), under `G` or not, alwa
 data game. When the game refutes every alternative of the revision, it plays `update` itself
 with the parts it does not touch.
 
-A specification starts at step 0, and an update holds from the step it takes effect at. A
-past operator in `update` (`O`, `H`, `S`, `T`) reads the steps the run played before that
-step, as a lookback such as `i1[t-1]` does, and a past operator of the running specification
-reads the steps since that specification started. The revision of the data game reads those
-steps into the formula: after `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))`
-written to `u` at step 1 asks `o2 = 1` from step 2 on, and a running clause
-`G((o2[t] = 1) || !O(i2[t] = 1))` asks the same once a revision keeps it. An equation or order
-comparison that reads a step before step 0, or a value the run did not keep (the input of a
-step whose strategy did not ask for it, or a stream new to the run), is false there, and its
+A specification starts at step 0, and an update starts at the step it takes effect at, its
+step 0. The steps before that one are outside the trace of `update`: it reads them only at the
+fixed positions it names (step 1 above), and its lookbacks, such as `i1[t-1]`, and its past
+operators (`O`, `H`, `S`, `T`) read no step before its step 0. Its clauses start as those of a
+specification do at step 0 (see [Lookback initialization](#lookback-initialization)): a clause
+that looks back `k` steps is asked from `k` steps after the update's step 0, and its `always`
+statements start together. A past operator of the running specification reads the steps
+since that specification started, and the revision of the data game reads those steps into
+the formula: after `i2[0] = 1`, a running clause `G((o2[t] = 1) || !O(i2[t] = 1))` asks
+`o2 = 1` at every later step, also once a revision keeps it, while the update
+`G((o2[t] = 1) <-> O(i2[t] = 1))` written to `u` at step 1 reads `i2` from step 2 on only, and
+asks `o2 = 0` while `i2` stays 0; written `G((o2[t] = 1) <-> O(i2[-2] = 1))`, it reads step 0
+and asks `o2 = 1`. An equation or order comparison that reads a step that does not exist, before
+step 0 of its formula (for `update`, before the step it takes effect at), or a value the run did
+not keep (the input of a step whose strategy did not ask for it), is false there, and its
 negation true: at step 0, `i2[t-1] = 1`, `i2[t-1] < i3[t]` and `i2[t-1] > i3[t]` are false, and
 `i2[t-1] != 1` is true, as are `<=` and `>=` on bit vectors and rationals, which negate `>`
-and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). A time constraint reads
-the clock of its formula: an update's clock counts the step it takes effect at as 0, so
-`[t < 1]` in an update that takes effect at step 2 holds at steps 0 to 2 (the revised specification
-states it as `[t < 3]`), and a running specification keeps its own clock, so its `[t > 3]` holds from
+and `<` (in a Boolean algebra `x <= y` is the equation `x & y' = 0`). So in the update
+`G((o2[t] = 1) <-> O(i2[t-1] != 1))`, `O` holds from the update's step 1 on, whatever `i2` was
+before. A time constraint reads the clock of its formula: an update's clock counts the step it
+takes effect at as 0, so `[t < 1]` in an update that takes effect at step 2 holds at step 2, the
+first of its trace (the revised specification states it as `[t < 3]`), and a running
+specification keeps its own clock, so its `[t > 3]` holds from
 step 4 on whichever step a revision is made at. The game counts its steps from the revision step and
-reads each constraint moved onto its clock. A past operator whose
+reads each constraint moved onto its clock. A past operator of the running specification whose
 operand reads the future may be left open by the steps played: after `i2[0] = 1` and `i3 = 0`
-at steps 0 and 1, `O((i2[t] = 1) && G(i3[t] = 0))` holds from step 2 on exactly when
+at steps 0 and 1, a running `O((i2[t] = 1) && G(i3[t] = 0))` holds from step 2 on exactly when
 `G(i3[t] = 0)` holds at step 2, and the revision is split on that formula, which a later
 revision reads at step 2 again. What the revision then decides reads no step before its own
 through a past operator, so it is decided and played from that step as a specification is from
@@ -4480,12 +4492,12 @@ step 0, lookbacks or not, with the identities of past operators over future oper
 at step 0 (see [Known LTL limitations](#known-ltl-limitations)). The run keeps one value per
 stream and step for this, for its last `revision-history-steps` steps only (32 by default), and
 carries the value of each past operator of the running specification forward from step to step,
-so a revision reads those values whatever steps the run no longer keeps. A past operator of
-`update`, or one of the running specification with a future operator in its operands, reads the
-steps kept: a step older than those has a value the run does not know. When the steps kept settle
-the operator, as `i2[3] = 1` settles `O(i2[t] = 1)` from step 3 on, the revision reads it; when its
-value depends on a step no longer kept, as that of `O(i2[t] = 1)` does when only that step had
-`i2 = 1`, no update is performed, and the run says which step it read.
+so a revision reads those values whatever steps the run no longer keeps. A past operator of the
+running specification with a future operator in its operands reads the steps kept: a step older
+than those has a value the run does not know. When the steps kept settle the operator, the
+revision reads it; when its value depends on a step no longer kept, no update is performed, and
+the run says which step it read. A past operator of `update` reads no step before the update, so
+the steps the run no longer keeps never leave its value unknown.
 
 In the CTL\* fragment, an `A` in `update` is reduced as in a specification (`A χ` in a
 universal context is `χ`) before the update is played. An `E` in `update` is played as
@@ -5033,9 +5045,9 @@ part. Unlimited by default.
 
 * `revision-history-steps`: the played steps a run keeps for its revisions
 (see [Pointwise revision details](#pointwise-revision-details)). An update
-that reads an older step, or whose past operators need one, performs no
-update; the past operators of the running specification are carried with the
-run and need none. 32 by default; 0 keeps every step. A run drops a step once it is older than the last steps the option
+that reads an older step at a fixed position performs no update, and its past
+operators read no step before it; the past operators of the running
+specification are carried with the run and need none. 32 by default; 0 keeps every step. A run drops a step once it is older than the last steps the option
 names, so raising it during a run brings back no step already dropped.
 
 * `output-prefer`: soft preferences on the outputs of each step, as

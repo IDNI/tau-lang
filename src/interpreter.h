@@ -362,9 +362,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	 * does not have, and no update is performed. The past operators of
 	 * the running specification are carried forward step by step
 	 * (carry_past_operators), so a revision reads them without the
-	 * dropped steps; a past operator a revision reads otherwise (one of
-	 * the update) reads a dropped step as unknown, and no update is
-	 * performed when the value it reads depends on it (read_history).
+	 * dropped steps; one a revision reads otherwise (one with a future
+	 * operator in its operands) reads a dropped step as unknown, and no
+	 * update is performed when the value it reads depends on it
+	 * (read_history). The past operators of an update read no step
+	 * before the update.
 	 * 0 keeps every step.
 	 * 32 by default. Set via the option `revision-history-steps`
 	 * (`--revision-history-steps`, `set revision-history-steps`,
@@ -1059,9 +1061,11 @@ private:
 	/// plan_update, and the data game is solved again for the revised spec,
 	/// from the values of the steps already played when its game without
 	/// warm-up is won from them. A stream the run never had takes 0 there.
-	/// The update reads the run before this step in its past operators,
-	/// and a running part the run since it started (read_history); when
-	/// one reads a step the run no longer keeps, no update is performed.
+	/// A running part reads the run since it started (read_history); when
+	/// it reads a step the run no longer keeps, no update is performed.
+	/// The update reads the run before this step only at the fixed
+	/// positions it names: its relative reads and past operators read no
+	/// step before this one (update_on_its_own_trace).
 	/// Every
 	/// part reads its time constraints on the run's clock, which the game
 	/// moves onto its own, counted from this step.
