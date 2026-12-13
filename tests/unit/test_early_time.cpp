@@ -227,6 +227,17 @@ TEST_SUITE("early_time_uncovered_reads") {
 		CHECK( uncovered("p(x) := [t > 0] -> o1[t-1] = x. G p(0)")
 			.empty() );
 	}
+
+	// The formula of `-φ` is a specification of its own: a guard outside
+	// does not cover its reads, a guard inside does
+	TEST_CASE("the formula of a semantic negation starts on its own") {
+		auto u = uncovered("G ([t > 0] -> -(o1[t-1] = 0))");
+		REQUIRE( u.size() == 1 );
+		CHECK( u[0].lookback == 1 );
+		CHECK( u[0].bound == 0 );
+		CHECK( uncovered("G (o2[t] = 0 && -(G ([t > 0] -> i1[t-1] = 0)))")
+			.empty() );
+	}
 }
 
 TEST_SUITE("early_time_warning") {
@@ -571,6 +582,28 @@ TEST_SUITE("rewrite_explicit_time") {
 				"always statement that is not a top-level always under "
 				"finite semantics") != std::string::npos );
 		}
+	}
+
+	// Today `-φ` is decided apart, φ started at its own deepest read: the
+	// reads in φ do not start the always part around it. sat of the first
+	// formula is F (o2[0] = 0 and o2[0] = 1); guarding the always part from
+	// step 1, as their lookback asked, made it T. A read back in φ is
+	// refused, as in a { } constant; without one, φ is kept as it is: the
+	// statement around it is guarded, not shifted.
+	TEST_CASE("a semantic negation is a specification of its own") {
+		auto r = rewrite_explicit_time<node_t>(written("(G (o2[t] = 0 && "
+			"-(G i1[t-1] = 0))) && F ([t = 0] && o2[t] = 1)"));
+		REQUIRE( !r.has_value() );
+		std::stringstream os;
+		r.report().print(os);
+		CHECK( os.str().find("not rewritten: a semantic negation - whose "
+			"formula reads back") != std::string::npos );
+		CHECK( rewritten("-(o1[t-1] = 0)") == "ERROR" );
+		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
+			"-(always i1[t] = 0)) && F ([t = 0] && o2[t] = 1)." );
+		CHECK( rewritten("(G o2[t-1] = 0) && -(i1[t] = 0)") == "always "
+			"([t > 0] -> o2[t-1] = 0) && always ([t > 0] -> -(i1[t] = 0))." );
 	}
 
 	TEST_CASE("the operand of H is guarded as well as the witness of O") {
