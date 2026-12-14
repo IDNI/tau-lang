@@ -56,7 +56,8 @@ auto lift_htref(F&& f, const H&... handles) {
 // Each method delegates to the corresponding tref overload and wraps
 // the result with tau::geth() to produce a GC-safe shared-pointer handle.
 // A null handle argument is an invalid_argument error (false for the
-// boolean queries).
+// boolean queries), but for a definition given to apply_def or apply_defs,
+// which is skipped.
 
 // Parsing
 // ------------------------------------------------------------
@@ -159,8 +160,9 @@ bool api<node>::is_formula(htref fm) {
 
 template <NodeType node>
 result<htref> api<node>::apply_def(htref def, htref expression) {
-	return lift_htref<node>([](tref def, tref expression) {
-		return apply_def(def, expression); }, def, expression);
+	return with_budget<node>([&] {
+		return apply_defs(std::set<htref>{ def }, expression);
+	});
 }
 
 template <NodeType node>
