@@ -1,10 +1,15 @@
 /**
  * @file tau_tree_builders.h
- * @brief Free-function builder API mirroring `tree<node>` static builders.
+ * @brief Free-function builder API, to which the `tree<node>` static
+ * builders forward.
  *
- * Provides free-function wrappers for every `tree<node>::build_*` static
- * method so callers can use `build_wff_or<node>(l, r)` syntax when they do
- * not have a `tree<node>` object handy.
+ * Each static builder of `tree<node>` (`_0`, `get_T`, `build_wff_or`, ...)
+ * calls the free function of the same name and arguments declared here.
+ * One member has no free twin: `tree<node>::build_shift(const std::string&,
+ * size_t)` builds an untyped variable, while the free `build_shift` by name
+ * takes a type id before the shift. `build_bf_cast`, `build_bf_t_type` and
+ * `build_bf_f_type` by type name and the quantifier-id helpers exist only
+ * here.
  */
 
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
@@ -119,7 +124,7 @@ template <NodeType node> tref build_wff_equiv(tref l, tref r);
 template <NodeType node> tref build_wff_or(tref l, tref r);
 /** @brief Build disjunction over @p wffs; `F` when @p wffs is empty. */
 template <NodeType node> tref build_wff_or(const auto& wffs);
-/** @brief Build `l ^ r`, desugared to `(!l && r) || (!r && l)`. */
+/** @brief Build `l ^^ r`, desugared to `(!l && r) || (!r && l)`. */
 template <NodeType node> tref build_wff_xor(tref l, tref r);
 /**
  * @brief Build `l && r`; when an operand is the canonical `_T()`/`_F()`
