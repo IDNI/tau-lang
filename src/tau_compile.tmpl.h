@@ -596,6 +596,9 @@ inline void emit_solving_main(const program_desc& d, std::ostream& f) {
 		"\t\tgi.print(cerr);\n"
 		"\t\treturn 2;\n"
 		"\t}\n"
+		"\t// the warnings `run` prints before it starts\n"
+		"\tgi.report().print(idni::diagnostics::sinks{\n"
+		"\t\t.error = {}, .warning = &cerr, .info = {} });\n"
 		"\tauto run_start = std::chrono::steady_clock::now();\n"
 		"\tauto run_r = api<node_t>::run(gi.value(), quit_on_idle,\n"
 		"\t\tstep_report);\n";
@@ -894,7 +897,9 @@ result<codegen_result> gen_spec(
 	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
-	// the warning `run` gives about a spec with no future operator
+	// the warnings `run` gives about the spec as written (get_interpreter)
+	warn_dead_time_constraints<Node>(spec_tree, r);
+	warn_next_operator_names<Node>(spec_tree, r);
 	warn_implicit_always<Node>(spec_tree, r);
 	// As written, as `run` checks it (get_interpreter): a free variable,
 	// and a stream that bears a name Tau keeps for its own streams.
