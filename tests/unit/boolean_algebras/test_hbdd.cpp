@@ -317,3 +317,61 @@ TEST_SUITE("checks over hbdd") {
 		CHECK(os.str() == "null");
 	}
 }
+
+TEST_SUITE("the hash of a function by its names") {
+
+	using H = bdd_handle<Bool>;
+	using F = H::name_hash_field;
+
+	hbdd<Bool> named(const char* n) {
+		return H::bit(true, static_cast<uint_t>(var_dict(n)));
+	}
+
+	TEST_CASE("the field arithmetic is arithmetic modulo 2^61 - 1") {
+		CHECK( F::reduce(F::p) == 0 );
+		CHECK( F::reduce(~uint64_t{0}) == 7 );
+		CHECK( F::sub(0, 1) == F::p - 1 );
+		CHECK( F::mul(F::p - 1, F::p - 1) == 1 );
+		CHECK( F::mul(uint64_t{1} << 60, 2) == 1 );
+		// against multiplication by doubling and adding, modulo p
+		auto slow = [](uint64_t a, uint64_t b) {
+			uint64_t r = 0;
+			for (; b; b >>= 1, a = F::add(a, a))
+				if (b & 1) r = F::add(r, a);
+			return r;
+		};
+		uint64_t x = 0x1234567890abcdefULL % F::p,
+			y = 0x0fedcba987654321ULL % F::p;
+		for (int i = 0; i < 1000; ++i) {
+			CHECK( F::mul(x, y) == slow(x, y) );
+			x = (x * 6364136223846793005ULL + 1442695040888963407ULL) % F::p;
+			y = (y ^ (x << 7)) % F::p;
+		}
+	}
+
+	TEST_CASE("the hash is the multilinear polynomial at the points of the names") {
+		const auto p = named("hash-by-names-p"), q = named("hash-by-names-q"),
+			r = named("hash-by-names-r");
+		const uint64_t xp = H::name_point("hash-by-names-p"),
+			xq = H::name_point("hash-by-names-q"),
+			xr = H::name_point("hash-by-names-r");
+		CHECK( H::htrue->hash() == 1 );
+		CHECK( H::hfalse->hash() == 0 );
+		CHECK( p->hash() == xp );
+		// p q' : x_p (1 - x_q)
+		CHECK( (p & ~q)->hash() == F::mul(xp, F::sub(1, xq)) );
+		// a complement is 1 minus the function
+		const auto f = (p & q) | (~p & r);
+		CHECK( (~f)->hash() == F::sub(1, f->hash()) );
+		// p q | p' r : x_p x_q + (1 - x_p) x_r
+		CHECK( f->hash() == F::add(F::mul(xp, xq),
+			F::mul(F::sub(1, xp), xr)) );
+	}
+
+	TEST_CASE("functions that differ hash apart, equal ones alike") {
+		const auto p = named("hash-by-names-p"), q = named("hash-by-names-q");
+		CHECK( (p & q)->hash() != (p | q)->hash() );
+		CHECK( (p ^ q)->hash() != (p & ~q)->hash() );
+		CHECK( ((p & q) | (p & ~q))->hash() == p->hash() );
+	}
+}

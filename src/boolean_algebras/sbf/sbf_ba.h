@@ -184,7 +184,8 @@ inline bool is_sbf_zero(const sbf_ba& x) { return x->is_zero(); }
 
 } // namespace idni::tau_lang
 
-/// Hash of an sbf constant: the hash of its BDD handle.
+/// Hash of an sbf constant: the hash of its BDD handle, by the names of its
+/// variables (bdd_handle::hash).
 template<>
 struct std::hash<idni::tau_lang::hbdd<idni::tau_lang::Bool>> {
 	size_t operator()(const idni::tau_lang::hbdd<idni::tau_lang::Bool>& h)
