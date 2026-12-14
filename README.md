@@ -3450,9 +3450,17 @@ If `charvar` is enabled, a variable is a single letter other than `T` and `F`, f
 an arbitrary sequence of numbers.
 
 If `charvar` is disabled, a variable can be any sequence of letters, numbers and `_`,
-must however be started by a letter other than `T` and `F`. A name that starts with
-`G`, `H`, `O`, `A` or `E` is read as that operator applied to the rest (`Goo = 0` is
-`G (oo = 0)`), so start a longer name with a lower-case letter.
+must however be started by a letter other than `T` and `F`.
+
+With either setting, where a formula can start, a `G`, `H`, `O`, `A` or `E`
+written right before a letter or a digit is read as that operator whenever
+the rest is a formula: `Gx = 0` and `G1 = 0` are `G (x = 0)` and
+`G (1 = 0)` with `charvar` enabled, `Goo = 0` is `G (oo = 0)` with it
+disabled, and `Go1[t] = 0` is `G (o1[t] = 0)` with either; `A` and `E` then
+ask for the CTL\* fragment. Inside a term the same text is read as variables
+are: `x & G1 = 0` reads the variable `G1` with `charvar` enabled, and
+`x & Goo = 0` the variable `Goo` with it disabled. So start a variable of
+more than one character with a lower-case letter.
 
 A variable (or stream variable) of a tuple type may additionally be followed
 by a member path, as in `l.tag` or `s.line.p.a` — see
@@ -3495,6 +3503,11 @@ its values, neither existentially nor universally (the option
 `ltl-parameters`, which read the constants of a program-set expression
 universally, is gone).
 The syntax is mentioned above in subsection [Boolean functions](#boolean-functions).
+The names on both sides of the colon together name the constant, so
+`<foo:c>` and `<:c>` are two different constants. Neither name is a type:
+`<y:sbf>` is the constant named `y:sbf`, typed by its context like
+any other term (`<y:sbf> = {1}:bv[8]` makes it a `bv[8]`), and a type, when
+given, follows the `>`, as in `<:c>:sbf`.
 The appearance of an uninterpreted constant within a Tau specification keeps the specification
 closed. Note that when executing a specification containing uninterpreted constants
 they are currently assigned a default value in a suitable way and the specification
