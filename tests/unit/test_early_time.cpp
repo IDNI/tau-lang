@@ -641,19 +641,17 @@ TEST_SUITE("rewrite_explicit_time") {
 	TEST_CASE("a conjunct with only a { } constant keeps a G of its own") {
 		const std::string src = "G ({ o1[t] = 0 }:tau = 0 && "
 			"o3[t] = o3[t-1])";
+		// on infinite traces the always part is shifted
+		CHECK( rewritten(src).find("o3[t+1] = o3[t]") != std::string::npos );
 		const std::string saved = ltl_semantics_param;
 		struct restore { std::string s; ~restore() {
 			ltl_semantics_param = s; } } r{ saved };
-		for (const char* sem : { "infinite", "finite" }) {
-			ltl_semantics_param = sem;
-			const auto out = rewritten(src);
-			CAPTURE(sem);
-			CAPTURE(out);
-			CHECK( out.rfind("always {", 0) == 0 );
-			CHECK( out.find("}:tau = 0 && always ([t > 0] -> "
-				"o3[t] = o3[t-1]).") != std::string::npos );
-		}
+		ltl_semantics_param = "finite";
 		const auto out = rewritten(src);
+		CAPTURE(out);
+		CHECK( out.rfind("always {", 0) == 0 );
+		CHECK( out.find("}:tau = 0 && always ([t > 0] -> "
+			"o3[t] = o3[t-1]).") != std::string::npos );
 		if (ltlsynt_available()) {
 			auto before = api<node_t>::sat(src);
 			auto after = api<node_t>::sat(out.substr(0, out.size() - 1));
