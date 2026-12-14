@@ -1121,11 +1121,22 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		REQUIRE(spec_tref != nullptr);
 
 		preference_order po;
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		REQUIRE(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		REQUIRE(result.value() == spec_tref);
 	}
 
-	TEST_CASE("[IAX-PREF-02] preference that's a parse failure is silently dropped") {
+	// Whether @p rep keeps the preference named @p named as dropped.
+	bool reports_dropped(const report& rep, const std::string& named) {
+		return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return rep.str(n.key).starts_with("the preference is dropped")
+				&& node_attr_text(rep, n, tau_lang::label::value) == named;
+		});
+	}
+
+	TEST_CASE("[IAX-PREF-02] preference that's a parse failure is dropped, "
+		"and the report names it")
+	{
 		io_context<node_t> ctx;
 		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("o1[t] = 1.").value_or(nullptr));
 		REQUIRE(nso_rr.has_value());
@@ -1134,8 +1145,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		preference_order po;
 		po.entries.push_back({"###invalid_var", "garbage"});
 		// Should not crash; should return spec unchanged (preference dropped).
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		REQUIRE(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		REQUIRE(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "###invalid_var = garbage"));
 	}
 
 	// IN-2 / IN-R4: apply_preferences calls is_ltl_aba_realizable directly;
@@ -1151,8 +1164,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 
 		preference_order po;
 		po.entries.push_back({"o1", "1"});
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		CHECK(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		CHECK(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "o1 = 1"));
 	}
 
 	TEST_CASE("[IAX-PREF-04] CTL* spec (A) drops the preference, no throw") {
@@ -1164,8 +1179,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 
 		preference_order po;
 		po.entries.push_back({"o1", "1"});
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		CHECK(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		CHECK(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "o1 = 1"));
 	}
 
 	// A preference whose value has another type than the spec gives its
@@ -1180,8 +1197,28 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 
 		preference_order po;
 		po.entries.push_back({"o1", "{T.}:tau"});
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		CHECK(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		CHECK(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "o1 = {T.}:tau"));
+	}
+
+	// The clause is built from the stream and the value, each read as one
+	// term: a value that is no single term, as `0) || (T`, is dropped and
+	// adds no clause of its own.
+	TEST_CASE("[IAX-PREF-07] a value that is no single term is dropped") {
+		io_context<node_t> ctx;
+		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("o1[t] = 1.").value_or(nullptr));
+		REQUIRE(nso_rr.has_value());
+		tref spec_tref = nso_rr.value().main->get();
+		REQUIRE(spec_tref != nullptr);
+
+		preference_order po;
+		po.entries.push_back({"o1", "0) || (T"});
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		CHECK(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "o1 = 0) || (T"));
 	}
 
 	// The string entry parses a specification, whose root is no formula to
