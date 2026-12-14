@@ -671,7 +671,9 @@ tref without_initializers(tref s, tref r, bool negated, plan<node>& p) {
 
 // s started as today; pos is the polarity s is read with.
 template <NodeType node>
-tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
+tref start_as_today(tref s, start_kind kind, bool top, bool pos,
+	plan<node>& p)
+{
 	using tau = tree<node>;
 	const bool is_g = op_is<node>(s, tau::wff_always) || !has_future_op<node>(s);
 	const bool is_f = op_is<node>(s, tau::wff_sometimes);
@@ -712,6 +714,70 @@ tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
 		wff_of<node>(tau::wff_imply, { at_k, s }) });
 	return wff_of<node>(tau::wff_sometimes, { wff_of<node>(tau::wff_and,
 		{ at_k, s }) });
+}
+
+// Whether w, read with polarity pos, holds a path operator that a guard
+// written around it could leave without its reduction (start): with
+// universal_only, only an `A` read positively or an `E` read negatively
+// (`!E χ` is `A !χ`); without it, any `A` or `E`. Only the outermost path
+// operators count: below one, the context of the next is the same with
+// the guard and without it. The formula φ of a semantic negation `-φ` is
+// not entered: the engine folds every `-φ` to `T` or `F`, deciding φ on
+// its own, before it reads `A` and `E` (resolve_semantic_negations). Under
+// `<->`, `^^` and the condition of `?:` both polarities are read.
+template <NodeType node>
+bool has_guarded_path_op(tref w, bool pos, bool universal_only) {
+	using tau = tree<node>;
+	const auto& t = tau::get(w);
+	if (t.is(tau::wff_A)) return pos || !universal_only;
+	if (t.is(tau::wff_E)) return !pos || !universal_only;
+	if (t.is(tau::wff_semantic_neg) || t.is(tau::io_var) || t.is(tau::bf)
+		|| t.is(tau::ba_constant) || t.is(tau::constraint)) return false;
+	for (size_t i = 0; i < t.children_size(); ++i) {
+		tref c = t.child(i);
+		const bool both = t.is(tau::wff_equiv) || t.is(tau::wff_xor)
+			|| (t.is(tau::wff_conditional) && i == 0);
+		const bool flip = t.is(tau::wff_neg)
+			|| (t.is(tau::wff_imply) && i == 0)
+			|| (t.is(tau::wff_rimply) && i == 1);
+		if (has_guarded_path_op<node>(c, flip ? !pos : pos, universal_only))
+			return true;
+		if (both && has_guarded_path_op<node>(c, !pos, universal_only))
+			return true;
+	}
+	return false;
+}
+
+// s started as today (start_as_today), or refused when that leaves a path
+// operator without its reduction. A statement with `A` or `E` is never
+// shifted (shiftable), so a start written into it is a guard, which puts
+// the operator under `->` or `&&`:
+// - the engine reduces `A` only where every operator above it is `&&`, `G`
+//   or `A`: `A o1[t-1] = 0`, a bare conjunct, becomes `o1[t-1] = 0`, but
+//   `G ([t > 0] -> A o1[t-1] = 0)` and `G ([t > 0] -> !E o1[t-1] = 0)`
+//   have no reduction. So an `A` read positively, or an `E` read
+//   negatively, is refused.
+// - an `E` read positively, or an `A` read negatively (`E !`), is reduced
+//   in any context, and its encoding depends only on whether it is asked
+//   at more than one step, which a guard inside a `G` or an `F` keeps:
+//   `G (o2[t] = 0 && E F o1[t] = 1)` and `G ([t > 0] -> o2[t] = 0 && E F
+//   o1[t] = 1)` are reduced alike. The guard of any other statement, a
+//   bare conjunct or an until, can wrap a `G` around the operator
+//   (`G ([t > K-1] -> B)`, `G ([t = k] -> S)`), so there every path
+//   operator is refused.
+// An `A` or `E` inside a semantic negation `-φ` is decided with φ, before
+// the guard is read, so it is kept. The rewrite keeps the verdict or
+// refuses.
+template <NodeType node>
+tref start(tref s, start_kind kind, bool top, bool pos, plan<node>& p) {
+	using tau = tree<node>;
+	tref r = start_as_today<node>(s, kind, top, pos, p);
+	const bool g_or_f = op_is<node>(s, tau::wff_always)
+		|| op_is<node>(s, tau::wff_sometimes);
+	if (r != s && has_guarded_path_op<node>(s, pos, g_or_f))
+		p.refuse("a path operator A or E in a statement that starts after "
+			"step 0: its guard would put the operator under ->");
+	return r;
 }
 
 // One pass over w, read with polarity pos. conj: every operator above w is

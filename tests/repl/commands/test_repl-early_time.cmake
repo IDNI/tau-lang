@@ -426,6 +426,36 @@ add_repl_test(early_time-explicit_call_without_clock_kept
 	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 
 
+# A statement with A or E in it is not shifted, and the guard explicit
+# wrote into it put the path operator under `->`, where A has no sound
+# reduction to LTL: sat refused the rewrite of a formula that is F. Such a
+# statement is now refused when it starts after step 0.
+add_repl_test(early_time-path_operator_verdict_today
+	"fragment ctl_star. sat (A (o1[t-1] = 0)) && (F ([t = 0] && o1[t] = 1))"
+	"%1: F[\r\n]" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_path_operator_started_later
+	"fragment ctl_star. explicit (A (o1[t-1] = 0)) && (F ([t = 0] && o1[t] = 1))"
+	"not rewritten: a path operator A or E in a statement that starts after step 0"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+
+# The engine decides `-φ` before it reads A and E, so an A inside a semantic
+# negation stays reduced under the guard: sat of the formula and of its
+# rewrite are both T. So is an E read positively under the guard of an
+# always statement.
+add_repl_test(early_time-explicit_keeps_path_operator_in_semantic_negation
+	"fragment ctl_star. explicit G (o2[t-1] = 0 && -(A (F i1[t] = 1)))"
+	"always \\(\\[t > 0\\] -> o2\\[t-1\\] = 0 && -\\(A F i1\\[t\\] = 1\\)\\)\\."
+	FAIL_REGEX "not rewritten" NO_TRACE)
+add_repl_test(early_time-explicit_keeps_positive_e_under_guard
+	"fragment ctl_star. explicit (G o3[t-1] = 0) && G (o2[t] = 0 && E (F o1[t] = 1))"
+	"always \\(\\[t > 0\\] -> o3\\[t-1\\] = 0\\) && always \\(\\[t > 0\\] -> o2\\[t\\] = 0 && E F o1\\[t\\] = 1\\)\\."
+	FAIL_REGEX "not rewritten" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_negated_e_under_guard
+	"fragment ctl_star. explicit (G o3[t-1] = 0) && G (o2[t] = 0 && !(E (F o1[t] = 1)))"
+	"not rewritten: a path operator A or E in a statement that starts after step 0"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+
+
 # Seventh and eighth reviews: reading a call through its definitions
 # missed the clock of each of the five calls below, and 253a7b4e4 printed
 # each formula unchanged (T today, F from step 0); the sixth was guarded to
