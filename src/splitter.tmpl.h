@@ -51,49 +51,53 @@ result<tref> tau_splitter(const tree<node<BAs...>>& t,
 // If we check a non-temporal Tau formula, it suffices to place it in "fm" and
 // the proposed splitter in "splitter".
 // Returns true when the candidate is satisfiable and not equivalent to what
-// it replaces; false otherwise. A question left undecided (the rewritten
-// clause does not normalize, or its satisfiability or the equivalence is
-// not decided) is no "not a splitter" and no "splitter": its error travels
-// in the report, and the callers stop their search on it.
+// it replaces, both decided; false otherwise. A candidate whose question is
+// left undecided (the rewritten clause does not normalize, or its
+// satisfiability or the equivalence is not decided) is not taken either:
+// accepting it could give a formula equivalent to the one it splits, while
+// skipping it is safe, since every search ends with a candidate this
+// function accepted or with the bad splitter, a splitter by construction.
+// Its error joins the report as a rejected candidate. Once the time budget
+// ran out, the error is the answer, and the callers stop their search.
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> is_splitter(tref fm, tref splitter, tref spec_clause = nullptr) {
 	using node = tau_lang::node<BAs...>;
-	result<bool> r;
-	if (spec_clause) {
-		// We are dealing with a temporal formula
-		// NOTE: temporal upper splitters do not necessarily imply fm; the
-		// implication check below (sat + non-equivalence) is the correct gate.
-		auto new_spec_clause_r = normalize_with_temp_simp<node>(
-			rewriter::replace<node>(spec_clause, fm, splitter));
-		// No value when the definitions in the clause do not settle:
-		// the error is the answer.
-		auto new_spec_clause_opt = r.merge_take(std::move(new_spec_clause_r));
-		if (!new_spec_clause_opt) return r;
-		tref new_spec_clause = *new_spec_clause_opt;
-		auto sat = r.merge_take(is_tau_formula_sat<node>(new_spec_clause));
-		if (sat.has_value() && sat.value()) {
+	auto ask = [&]() -> result<bool> {
+		result<bool> r;
+		if (spec_clause) {
+			// We are dealing with a temporal formula
+			// NOTE: temporal upper splitters do not necessarily imply
+			// fm; the implication check below (sat +
+			// non-equivalence) is the correct gate.
+			// No value when the definitions in the clause do not
+			// settle.
+			TAU_TRY(tref new_spec_clause,
+				normalize_with_temp_simp<node>(rewriter::replace<node>(
+					spec_clause, fm, splitter)));
+			TAU_TRY(bool sat, is_tau_formula_sat<node>(new_spec_clause));
+			if (!sat) return r.with_value(false);
 			LOG_DEBUG << "Satisfiable candidate clause, compared with "
 				"the spec clause: " << LOG_FM(new_spec_clause);
-			auto eq = r.merge_take(
-				are_tau_equivalent<node>(new_spec_clause, spec_clause));
-			if (eq.has_value() && !eq.value())
-				return r.with_value(true);
+			TAU_TRY(bool eq, are_tau_equivalent<node>(
+				new_spec_clause, spec_clause));
+			return r.with_value(!eq);
 		}
-	} else {
 		// We are dealing with a non-temporal formula
-		auto sat = r.merge_take(is_non_temp_nso_satisfiable<node>(splitter));
-		if (sat.has_value() && sat.value()) {
-			auto eq = r.merge_take(
-				are_nso_equivalent<node>(splitter, fm));
-			if (eq.has_value() && !eq.value()) {
-				DBG(auto impl = is_nso_impl<node>(splitter, fm);
-					assert(impl.has_value() && impl.value());)
-				return r.with_value(true);
-			}
-		}
-	}
-	if (r.has_error()) return r;
+		TAU_TRY(bool sat, is_non_temp_nso_satisfiable<node>(splitter));
+		if (!sat) return r.with_value(false);
+		TAU_TRY(bool eq, are_nso_equivalent<node>(splitter, fm));
+		if (eq) return r.with_value(false);
+		DBG(auto impl = is_nso_impl<node>(splitter, fm);
+			assert(impl.has_value() && impl.value());)
+		return r.with_value(true);
+	};
+	auto q = ask();
+	if (q.has_value() || !time_budget_exhausted().empty()) return q;
+	result<bool> r;
+	append_rejected_candidate(r, "whether the candidate splits the formula "
+		"could not be decided, so it is not taken",
+		TAU_TO_STR(splitter), std::move(q).report());
 	return r.with_value(false);
 }
 
