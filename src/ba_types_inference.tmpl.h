@@ -2567,11 +2567,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				// bf_cast is a type boundary: its operand is typed directly
 				// from annotations in on_leave, not via the resolver.
 				if (parent && tau::get(parent).is(tau::bf_cast)) break;
-				// Under `overflow off` a term with arithmetic or a call
-				// is typed by the width rule. The head and the body of a
+				// Under `overflow off` a term with arithmetic, a call or
+				// a cast is typed by the width rule. The head and the body of a
 				// function definition are not: a function has one type,
 				// typed by its own scope below.
-				if (off && off_needs_typing<node>(n)
+				if (off && off_has_arith_or_call<node>(n)
 					&& off_has_capture<node>(n)
 					&& !(parent && tau::get(parent).is(tau::rec_relation)))
 				{
@@ -2731,9 +2731,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			case tau::bf_lt: case tau::bf_nlt:
 			case tau::bf_interval: {
 				// Under `overflow off` an argument, and an atom with
-				// arithmetic or a call, is typed by the width rule when
+				// arithmetic, a call or a cast, is typed by the width rule when
 				// it is left.
-				if (off && off_needs_typing<node>(n)
+				if (off && off_has_arith_or_call<node>(n)
 					&& off_has_capture<node>(n))
 				{
 					error = off_capture_refused(n);
