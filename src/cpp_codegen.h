@@ -309,7 +309,9 @@ result<program_desc> build_program_desc_prop(
  * @return true once the class is written; an unsupported_operation error,
  * with nothing written, when `d` is a data-game Mealy view that reads
  * steps before 0 (a lookback or a history) or has a witness_template
- * output, which only the interpreter's table step provider can drive.
+ * output, which only the interpreter's table step provider can drive; an
+ * invalid_argument error, with nothing written, when an edge gives a
+ * witness to a prop that no witness output of `d` has.
  */
 result<bool> emit_program(const program_desc& d, std::ostream& out);
 

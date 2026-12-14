@@ -462,14 +462,6 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 	for (size_t k = 0; k < d.step_guard_ks.size(); ++k)
 		f << (k ? ", " : "") << d.step_guard_ks[k];
 	f << "};\n";
-	// witness_ctors keys by the field's sanitized cpp_name; edge_witnesses
-	// keys by the real output variable name (table_step_provider's own doc
-	// comment, matching flag_outputs and the output streams) -- map one to
-	// the other.
-	std::map<std::string, std::string> witness_var_of_cpp_name;
-	for (auto& fld : d.outputs)
-		if (fld.kind == field_kind::witness)
-			witness_var_of_cpp_name[fld.cpp_name] = fld.prop;
 	for (size_t s = 0; s < d.num_states; ++s) {
 		if (s >= d.edges.size()) break;
 		for (auto& e : d.edges[s]) {
@@ -493,10 +485,11 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 				  << (e.witness_template_is_counter[k] ? "true" : "false");
 			f << "});\n";
 			f << "\tedge_witnesses[" << s << "].push_back({";
+			// a witness names the prop of its output, the output variable
+			// edge_witnesses is keyed by
 			for (size_t k = 0; k < e.witness_ctors.size(); ++k) {
-				const auto& [cpp_name, expr] = e.witness_ctors[k];
-				f << (k ? ", " : "") << "{\""
-				  << witness_var_of_cpp_name.at(cpp_name) << "\", " << expr
+				const auto& [prop, expr] = e.witness_ctors[k];
+				f << (k ? ", " : "") << "{\"" << prop << "\", " << expr
 				  << "}";
 			}
 			f << "});\n";
