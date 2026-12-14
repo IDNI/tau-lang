@@ -1325,6 +1325,25 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK(tau::get(res.value().first).equals_T());
 	}
 
+	// The chi iterates of o1[t] <= B toward o1[t] != 0, for a tau block B
+	// that reads a constant together with a stream: the step from the
+	// first iterate asks whether B != 0, which no decision computes yet, so
+	// the implication between the first two iterates is undecided. The
+	// iterates are monotone: the search takes another step instead of
+	// stopping, and the next iterate repeats the one before it, which
+	// confirms the fixpoint.
+	TEST_CASE("the chi search steps past an undecided implication") {
+		tref chi_base = spec_always_body("always (o1[t]:tau <= "
+			"{ always (i1[t]:sbf & <:c>:sbf = 0) }:tau).");
+		tref st = spec_always_body("always (o1[t]:tau != 0).");
+		trefs io_vars = io_vars_of(tau::build_wff_and(chi_base, st));
+		std::set<std::pair<std::string, int_t>> initials;
+		auto res = find_fixpoint_chi<node_t>(chi_base, st, io_vars,
+			initials, 1);
+		REQUIRE(res.has_value());
+		CHECK(res.value().second <= 3);
+	}
+
 	// The delay chain needs more than two unrolling steps (see
 	// find_fixpoint_chi above); the search has no step cap and reaches
 	// the fixpoint.

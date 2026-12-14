@@ -1084,6 +1084,46 @@ TEST_SUITE("Normalizer entry points") {
 		CHECK( !are_nso_equivalent<node_t>(npx, main_of("!q(x).")).value() );
 	}
 
+	// A call no rule resolves is a value of its own: the two formulas are
+	// equivalent for every value of p(x). Compared as a tree, a formula
+	// that is a call was "not equivalent" to every other tree.
+	TEST_CASE("are_nso_equivalent reads a call as any value") {
+		tref px = main_of("p(x).");
+		tref split = main_of("(p(x) && x = 0) || (p(x) && x != 0).");
+		REQUIRE( tau::get(px) != tau::get(split) );
+		auto eq = are_nso_equivalent<node_t>(split, px);
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
+		auto qe = are_nso_equivalent<node_t>(split, main_of("q(x)."));
+		REQUIRE( qe.has_value() );
+		CHECK( !qe.value() );
+	}
+
+	// A call of a Boolean function and its Boole expansion are the same
+	// function: g(y) = g(0)y' | g(1)y. Read as values of their own, the
+	// three calls told the two apart, a "not equal" no meaning of g
+	// gives: the normalizer reads a call as a function of its arguments.
+	TEST_CASE("are_bf_equal knows a call by its Boole expansion") {
+		tref fm = main_of("g(y:sbf) = 0:sbf.");
+		tref call = tau::get(fm).find_top(is_child<node_t, tau::bf_ref>);
+		REQUIRE( call != nullptr );
+		tref y = tau::get(call).find_top(is_child<node_t, tau::variable>);
+		REQUIRE( y != nullptr );
+		const size_t type = tau::get(call).get_ba_type();
+		tref at0 = rewriter::replace<node_t>(call, y, tau::_0(type));
+		tref at1 = rewriter::replace<node_t>(call, y, tau::_1(type));
+		tref expansion = tau::build_bf_or(
+			tau::build_bf_and(at0, tau::build_bf_neg(y)),
+			tau::build_bf_and(at1, y));
+		auto eq = are_bf_equal<node_t>(call, expansion);
+		REQUIRE( eq.has_value() );
+		CHECK( eq.value() );
+		// g(y) and g(0) differ where g is the identity
+		auto ne = are_bf_equal<node_t>(call, at0);
+		REQUIRE( ne.has_value() );
+		CHECK( !ne.value() );
+	}
+
 	// The normalizer cache keys on the formula alone, so this formula is
 	// normalized here first, with blasting on, and nowhere else.
 	TEST_CASE("per-formula preprocessing blasts to an equivalent formula") {
