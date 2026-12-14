@@ -203,6 +203,11 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	// scalar annotation on a name a scope types as a tuple.
 	bool is_stream = tau::get(head).is(tau::io_var);
 	adt_scope_key key = adt_flatten_var_key<node>(head);
+	// A stream read as the type it was declared with keeps that tuple
+	// layout, also when its type name was declared again as an alias.
+	auto pinned_as = [&](size_t sid) {
+		return is_stream ? reg.stream_members(key.first, sid) : nullptr;
+	};
 	for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
 		auto f = it->find(key);
 		if (f == it->end()) continue;
@@ -212,7 +217,8 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 			break;
 		}
 		if (!e.adt_sid) continue;
-		if (scalar_annotation && reg.is_tuple(e.adt_sid)) return conflict();
+		if (scalar_annotation && (reg.is_tuple(e.adt_sid) || pinned_as(e.adt_sid)))
+			return conflict();
 		if (!have) { adt_sid = e.adt_sid; is_bound = e.is_binder; have = true; }
 		break;
 	}
@@ -232,7 +238,8 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		r.kind = adt_resolution<node>::k_not_adt;
 		return rep.with_value(std::move(r));
 	}
-	if (reg.is_alias(adt_sid)) {
+	const auto* pinned = pinned_as(adt_sid);
+	if (!pinned && reg.is_alias(adt_sid)) {
 		if (!path_sids.empty()) {
 			return rep.with_error(code::type_error,
 				"member access through a non-tuple type",
@@ -245,7 +252,6 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 
 	// tuple type: resolve path_sids as a prefix against the flat member list,
 	// the one a stream was declared with when the type was declared again
-	const auto* pinned = is_stream ? reg.stream_members(key.first, adt_sid) : nullptr;
 	const auto& mems = pinned ? *pinned : reg.members(adt_sid);
 	std::vector<const adt_member<node>*> cands;
 	for (const auto& m : mems)
@@ -1403,8 +1409,9 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 			return is<node, tau::input_def>(n) || is<node, tau::output_def>(n); }))
 			declared.insert(tau::get(tau::get(d).first()).get_string_id());
 		for (const auto& [root, layout] : ctx->adt_streams) {
-			if (!layout.type_sid || !reg.is_tuple(layout.type_sid)
-				|| declared.contains(root)) continue;
+			// The layout is the stream's tuple type, also when its name
+			// now names another type.
+			if (!layout.type_sid || declared.contains(root)) continue;
 			global.try_emplace(adt_scope_key{ root, true },
 				adt_scope_entry{ layout.type_sid });
 			std::vector<adt_member<node>> members;
