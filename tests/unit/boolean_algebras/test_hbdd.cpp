@@ -395,7 +395,7 @@ TEST_SUITE("the hash of a function by its names") {
 		std::vector<std::string> z;
 		for (int i = 0; i < 20; ++i)
 			z.push_back("hash-cost-z" + std::to_string(i)), named(z.back().c_str());
-		// x_i == y_i over 10 grouped pairs: about 2^11 nodes
+		// x_i == y_i over 10 pairs, met in turn: 31 nodes
 		hbdd<Bool> big = H::htrue;
 		for (int i = 0; i < 10; ++i) {
 			const auto x = named(("hash-cost-x" + std::to_string(i)).c_str()),
