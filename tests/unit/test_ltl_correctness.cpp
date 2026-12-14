@@ -241,9 +241,19 @@ TEST_SUITE("LTL correctness: equivalences") {
 
 	// φ R ψ ≡ ¬(¬φ U ¬ψ) — release/until duality
 	TEST_CASE("[EQUIV-08] (o=0) R (o=1) ≡ ¬(¬(o=0) U ¬(o=1)): same realizability" * doctest::skip(!ltlsynt_available())) {
-		bool r1 = realizable("(o1[t] = 0) release (o1[t] = 1).");
-		bool r2 = realizable("! (! (o1[t] = 0)) until (! (o1[t] = 1)).");
+		const char* release = "(o1[t] = 0) release (o1[t] = 1).";
+		// `!` binds tighter than `until`: the negated until is parenthesized
+		const char* dual = "! ((! (o1[t] = 0)) until (! (o1[t] = 1))).";
+		// the two sides have one negation normal form
+		auto nnf_release = api<node_t>::nnf(spec_or_fail(release));
+		auto nnf_dual = api<node_t>::nnf(spec_or_fail(dual));
+		REQUIRE(nnf_release.has_value());
+		REQUIRE(nnf_dual.has_value());
+		CHECK(matches_tree_mod_and_or(nnf_dual.value(), nnf_release.value()));
+		bool r1 = realizable(release);
+		bool r2 = realizable(dual);
 		CHECK(r1 == r2);
+		CHECK(r1);
 	}
 
 	// G(F(φ)) realizability — phi = 0 and phi = 1 both realizable
