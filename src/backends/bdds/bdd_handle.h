@@ -24,16 +24,29 @@ using hbdd = sp<bdd_handle<B, o>>;
 
 // --- Custom operators for hbdd ---
 // hbdd is a shared_ptr, so these give it value semantics: the
-// comparisons dereference and compare the wrapped handles (i.e. their
-// bdd_ref contents); operator== also asserts the interning invariant
-// that equal contents implies the very same handle object. Comparison
-// against bool tests for the constant one/zero. The logical operators
-// &, | and ~ forward to the handle members below, and both + and ^
-// denote symmetric difference (xor), built from &, | and ~.
-/// Three-way comparison of the wrapped handles (their bdd_ref contents).
+// comparisons dereference and compare the wrapped handles; operator==
+// also asserts the interning invariant that equal contents implies the
+// very same handle object. Comparison against bool tests for the
+// constant one/zero. The logical operators &, | and ~ forward to the
+// handle members below, and both + and ^ denote symmetric difference
+// (xor), built from &, | and ~.
+/**
+ * @brief Three-way comparison of the functions of two handles.
+ *
+ * Over Bool (sbf), an order that depends only on the two functions and the
+ * names of their variables, never on the session's history: by hash(), and
+ * two different functions whose hashes meet by canonical_compare, which
+ * splits them on their names. A tree orders its sbf constants by their
+ * hashes and, when two meet, by this comparison. Over another leaf algebra,
+ * the order of the engine's references.
+ */
 template<typename B, bdd_options o = bdd_options::create()>
-auto operator<=> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
-	return *x <=> *y;
+std::strong_ordering operator<=> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
+	if constexpr (bdd_handle<B, o>::is_bool) {
+		if (*x == *y) return std::strong_ordering::equal;
+		if (const auto c = x->hash() <=> y->hash(); c != 0) return c;
+		return canonical_compare(x, y) <=> 0;
+	} else return *x <=> *y;
 }
 /// Less-than over the wrapped handles.
 template<typename B, bdd_options o = bdd_options::create()>
@@ -131,7 +144,7 @@ struct bdd_handle {
 
 //	bdd_handle();
 	/// The order of the engine's references, which follows the session's
-	/// history; hash() and bdd_canonical.h do not.
+	/// history; hash() and the operator<=> of hbdd over Bool do not.
 	auto operator<=>(const bdd_handle& x) const { return b <=> x.b; }
 	/// Whether the two denote the same function.
 	bool operator==(const bdd_handle& x) const { return b == x.b; }
