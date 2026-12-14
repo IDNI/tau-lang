@@ -441,13 +441,15 @@ inputs, and check its trace against the spec
 (`tests/repl/check_compile_machine.cmake`).
 
 `tau compile -` reads the spec from stdin. With no `-o`, it writes the
-artifact to `a.build/` and the program to `a.out` (`a.exe` on Windows). With
+artifact to `a.build/` and the program to `a.out` (`a.exe` for Windows). With
 `-o <exe>`, it writes the program to `<exe>` and the artifact to
-`<exe>.build/`.
+`<exe>.build/`. A program for Windows (built on Windows, or for a `-w64` or
+`-msvc` `--preset` platform) whose name has no extension gets `.exe`, as gcc
+names it there.
 
 | `tau compile` option | Description |
 |--------|-------------|
-| `-o, --output <path>` | executable path. The default is the spec file path without extension, or `a.out` / `a.exe` for stdin |
+| `-o, --output <path>` | executable path, with `.exe` added for Windows when it has no extension. The default is the spec file path without extension, or `a.out` / `a.exe` for stdin |
 | `-c, --cxx <compiler>` | C++ compiler for the emitted project, of the compiler family that built the SDK (another family is refused at the configure). The default is `TAU_CXX`, else the compiler that built the SDK for a build on this machine (found on the `PATH` by its name when it is not at its recorded path), or the toolchain of a cross `--preset` platform; `--cxx` wins over `TAU_CXX` |
 | `--preset <name>` | target platform or `./dev preset` name. Without it the build is native and uses the SDK of the running tau |
 | `--sdk-dir <dir>` | directory of the tau SDK, the directory that holds `TauConfig.cmake`. The default is `TAU_SDK_DIR`, else the SDK found beside the running tau; `--sdk-dir` wins over `TAU_SDK_DIR` |
@@ -4811,8 +4813,9 @@ directory.  It is an error with several spec files.  `tau compile` runs `gen`.
 Then the SDK script `cmake/tau-compile.cmake` configures and builds the project
 for this machine by default, or for the `--preset` platform, and copies the
 program to `-o <exe>` (`--output`)
-(default: the spec path without its extension, or `a.out` / `a.exe` on Windows
-for stdin).  `tau compile -` writes the artifact to `a.build/`.  `--preset`
+(default: the spec path without its extension, or `a.out` / `a.exe` for
+Windows for stdin; a program for Windows named without an extension gets
+`.exe`).  `tau compile -` writes the artifact to `a.build/`.  `--preset`
 names a platform or a `./dev preset` name.  `-D` and `-G` reach the emitted
 project configure.  The program behaves like `tau <spec.tau>`: it reads inputs,
 prints outputs, and exits when its input closes.  Exit code `0` on success, `1`
