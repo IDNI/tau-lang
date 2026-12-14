@@ -1344,6 +1344,7 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 		CHECK(h.kept_values() == 0);
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV // the counter below is a bv[8] stream
 	TEST_CASE("[IAX-HIST-02] a run keeps its last revision_history_steps "
 		"steps")
 	{
@@ -1376,4 +1377,5 @@ TEST_SUITE("[IAX-HIST: played steps kept]") {
 		CHECK(every->history_.kept_from() == 0);
 		CHECK(every->history_.kept_values() >= 9);
 	}
+#endif // TAU_PACK_HAS_BA_BV
 }
