@@ -307,6 +307,24 @@ TEST_SUITE("data_bdd memo cap") {
 		}
 	}
 
+	TEST_CASE("the distance of a shift is computed only while it fits the word") {
+		// A 32-bit word is the size_t of a 32-bit target: there a bit j of
+		// 32 or more in the amount of a shift of a 64-bit vector once moved
+		// it by 2^(j mod 32) places, and the vector must be emptied.
+		for (size_t j = 0; j < 64; ++j) {
+			CAPTURE(j);
+			const uint32_t d32 = j < 6 ? uint32_t{1} << j : 0;
+			CHECK( bit_circuits::shift_distance<uint32_t>(j, 64) == d32 );
+			const uint64_t d64 = j < 6 ? uint64_t{1} << j : 0;
+			CHECK( bit_circuits::shift_distance<uint64_t>(j, 64) == d64 );
+		}
+		// the largest distance a word holds, below a width it holds
+		CHECK( bit_circuits::shift_distance<uint32_t>(31, ~uint32_t{0})
+			== uint32_t{1} << 31 );
+		CHECK( bit_circuits::shift_distance<uint32_t>(31, uint32_t{1} << 31)
+			== 0 );
+	}
+
 	TEST_CASE("a division that outgrows its cap gives up") {
 		constexpr uint32_t n = nv / 2;
 		data_bdd bdd(size_t{1} << 16);
