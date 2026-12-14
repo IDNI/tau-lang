@@ -587,18 +587,36 @@ TEST_SUITE("rewrite_explicit_time") {
 	// Today `-φ` is decided apart, φ started at its own deepest read: the
 	// reads in φ do not start the always part around it. sat of the first
 	// formula is F (o2[0] = 0 and o2[0] = 1); guarding the always part from
-	// step 1, as their lookback asked, made it T. A read back in φ is
-	// refused, as in a { } constant; without one, φ is kept as it is: the
-	// statement around it is guarded, not shifted.
+	// step 1, as their lookback asked, made it T. φ is rewritten as a
+	// specification of its own, with guards only; without a read back, φ
+	// is kept as it is. The statement around it is guarded, not shifted.
 	TEST_CASE("a semantic negation is a specification of its own") {
-		auto r = rewrite_explicit_time<node_t>(written("(G (o2[t] = 0 && "
-			"-(G i1[t-1] = 0))) && F ([t = 0] && o2[t] = 1)"));
+		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t-1] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
+			"-(always ([t > 0] -> i1[t-1] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)." );
+		// today φ starts at step 1, where its always part (o2[t] = 0)
+		// leaves o2[0] free: φ is realizable and `-φ` is F
+		CHECK( rewritten("G (o3[t] = 0 && -((G (o2[t] = 0 && "
+			"o1[t-1] = 0)) && F ([t = 0] && o2[t] = 1)))") == "always "
+			"(o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) "
+			"&& F ([t = 0] && o2[t] = 1)))." );
+		// nested: each formula on its own
+		CHECK( rewritten("G (o3[t] = 0 && -(G (o2[t] = 0 && "
+			"-(G i1[t-2] = 0))))") == "always (o3[t] = 0 && -(always "
+			"(o2[t] = 0 && -(always ([t > 1] -> i1[t-2] = 0)))))." );
+		// a refusal inside φ refuses the whole
+		auto r = rewrite_explicit_time<node_t>(written("G (o3[t] = 0 && "
+			"-((o1[t-1] = 0) <-> (G o2[t] = 0)))"));
 		REQUIRE( !r.has_value() );
 		std::stringstream os;
 		r.report().print(os);
-		CHECK( os.str().find("not rewritten: a semantic negation - whose "
-			"formula reads back") != std::string::npos );
-		CHECK( rewritten("-(o1[t-1] = 0)") == "ERROR" );
+		CHECK( os.str().find("in the formula of a semantic negation")
+			!= std::string::npos );
+		// a definition is not rewritten: a read back in the formula of a
+		// semantic negation in it refuses
+		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G o2[t] = 0")
+			== "ERROR" );
 		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t] = 0))) && "
 			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
 			"-(always i1[t] = 0)) && F ([t = 0] && o2[t] = 1)." );
