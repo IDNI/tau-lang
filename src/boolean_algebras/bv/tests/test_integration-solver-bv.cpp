@@ -28,6 +28,35 @@ TEST_SUITE("solve: pure bitvector equalities") {
 		return r.has_value() && tau::get(r.value()).equals_T();
 	}
 
+	// A free capture that bitvector comparisons read is bound by an
+	// existential quantifier over the conjuncts that read it alone: the
+	// conjuncts that read no capture stay conjuncts of the formula, which
+	// the solver can split into parts that share no variable.
+	TEST_CASE("a bound capture quantifies only the conjuncts that read it") {
+		// a specification does not parse a free capture: w is put in its
+		// place, then replaced by the capture $a
+		tref form = parse_form("x:bv[8] < { 9 }:bv[8] && y:bv[8] > { 3 }:bv[8] && z:bv[8] < w:bv[8].");
+		tref w = nullptr;
+		for (tref v : get_free_vars<node_t>(form))
+			if (tau::get(v).to_str().starts_with("w")) w = v;
+		REQUIRE( w );
+		form = rewriter::replace<node_t>(form, w, tau::get(tau::capture, "a"));
+		REQUIRE( get_free_vars<node_t>(form).size() == 4 );
+		tref bound = bind_bitvector_captures<node_t>(form);
+		REQUIRE( bound );
+		CHECK( get_free_vars<node_t>(bound).size() == 3 );
+		// x < 9 and y > 3 stay conjuncts, beside the quantified z < $a
+		const trefs conjs = get_cnf_wff_clauses<node_t>(bound);
+		CHECK( conjs.size() == 3 );
+		size_t quantified = 0;
+		for (tref c : conjs)
+			if (tau::get(c).find_top(is_logical_or_functional_quant<node_t>)) {
+				++quantified;
+				CHECK( get_free_vars<node_t>(c).size() == 1 );
+			}
+		CHECK( quantified == 1 );
+	}
+
 	TEST_CASE("twelve variables assigned constants") {
 		std::string src;
 		for (int i = 0; i < 12; ++i)
