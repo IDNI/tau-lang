@@ -2151,9 +2151,9 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 			&& run_leaves_free(written))
 		{
 			TAU_TRY(bool v, std::move(verdict));
-			r.warning("this T is not checked on a run of its program "
-				"(self-check): run refuses a specification with a free "
-				"variable");
+			r.warning("the satisfiability verdict T is not checked on a "
+				"run of its program (self-check): run refuses a "
+				"specification with a free variable");
 			return r.with_assert_check_value(v);
 		}
 		TAU_TRY(bool v, checked_realizable_verdict<node>(written, fm,
