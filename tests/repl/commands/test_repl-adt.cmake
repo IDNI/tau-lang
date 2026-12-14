@@ -422,6 +422,19 @@ add_multiline_repl_test(adt-definition_member_missing_refused
 	"type K={a:sbf,b:sbf}" "f(x:K):sbf := (x.a)" "type K={a:sbf,c:sbf}" "valid (f(x:K)=x.a)"
 	NO_FAIL_REGEX)
 
+# A stream declared on an earlier line keeps its tuple type: an annotation
+# of another tuple type on it is a conflict, as a scalar one is, and not a
+# new type for the stream. A name of its own type is no conflict: o[0] is
+# the input o.a, so o[0] = 0 is not realizable.
+add_multiline_repl_test(adt-stream_annotation_of_another_tuple_type
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type J={c:sbf}" "realizable o[0]:J=0"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(adt-stream_annotation_of_an_alias_of_its_type
+	"%1: F[\r\n]"
+	"type K={a:sbf}" "o:K:=in console" "type Q=K" "realizable o[0]:Q=0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|conflicting")
+
 # A tuple type and a scalar type for one name are refused, as two scalar
 # types for one constant are.
 add_repl_test(adt-tuple_and_scalar_constant_refused
