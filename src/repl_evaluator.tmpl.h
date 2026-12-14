@@ -137,8 +137,9 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_print_cmd(const tt& command) {
 	auto n = command | tau::history;
 	if (!n) return;
-	auto idx = get_history_index(n.value(), H.size());
-	if (idx) print_history(H[idx.value()], idx.value(), H.size());
+	// a location that does not exist is reported as an error
+	if (auto entry = history_retrieve(n.value()))
+		print_history(entry.value().first, entry.value().second, H.size());
 }
 
 /** @internal @copydoc repl_evaluator::history_list_cmd @endinternal */
