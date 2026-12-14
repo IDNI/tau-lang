@@ -132,9 +132,10 @@ add_repl_test(solver_paths-print_left_implication_operand
 add_repl_test(solver_paths-fixpoint_call_met_twice
 	"f[0](x) := x = 0. f[n](x) := f[n-1](x). n f(y) && (z = 0 || f(y))"
 	"%1[^\r\n]*: y = 0[\r\n]" NO_TRACE)
+# valid compares the answer with y = 1, so any spelling of it passes.
 add_repl_test(solver_paths-fixpoint_call_takes_fewer_offsets
-	"g[n, m](x) := x = 0. g[n](x) := x = 1. n g(y)"
-	"%1[^\r\n]*: y' = 0[\r\n]" NO_TRACE)
+	"g[n, m](x) := x = 0. g[n](x) := x = 1. n g(y). valid %1 <-> y = 1"
+	"%2[^\r\n]*: T[\r\n]" NO_TRACE)
 
 # onf takes each disjunct of a disjunction on its own, and leaves an
 # arithmetic atom as it is.

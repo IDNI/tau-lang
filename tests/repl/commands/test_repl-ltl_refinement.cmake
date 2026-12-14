@@ -70,10 +70,12 @@ add_repl_test(ltl_refinement-ltl_traces_an_infeasible_edge
 	": INFEASIBLE.*\\(formula: .*First round: ABA-infeasible transition.*UNREALIZABLE"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
-# without the data game `ltl` shows the safety formula `run` executes
+# without the data game `ltl` shows the safety formula `run` executes, in
+# either spelling of o1 = 1
 add_repl_test(ltl_refinement-ltl_prints_the_safety_formula
 	"ltl F(o1[t]:bv[1] = 1)"
-	"Safety formula: always o1\\[t\\]:bv\\[1\\]' = 0.*REALIZABLE"
+	"Safety formula: always (o1\\[t\\]:bv\\[1\\]' = 0|o1\\[t\\]:bv\\[1\\] = 1)[\r\n].*REALIZABLE"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
