@@ -25,6 +25,19 @@ add_multiline_repl_test(evaluator_paths-run_without_benchmarks_warns
 	STDIN "disable benchmarks\\nrun u[t] = i1[t] && o1[t] = 0.\\no1[t] = 1 && o1[t] = 0.\\n"
 	FAIL_REGEX "Error|read_step_inputs")
 
+# The running specification that the interpreter writes into `this` is not an
+# update rule given on an input: a step where u is 0 does not warn about it.
+add_multiline_repl_test(evaluator_paths-run_this_is_no_dropped_update
+	"o1\\[1\\] := always.*u\\[1\\] *:= F"
+	STDIN "disable benchmarks\\nrun 2 steps always (o1[t]:tau = this[t]:tau && u[t]:tau = 0).\\nq\\n"
+	FAIL_REGEX "Error|solved to 0")
+
+# Beside `this`, the warning names the input that carried the rule.
+add_multiline_repl_test(evaluator_paths-run_dropped_update_names_its_input_beside_this
+	"Warning.*on input stream i1 but the update stream u solved to 0"
+	STDIN "disable benchmarks\\nrun 2 steps always (u[t] = i1[t] && o1[t]:tau = this[t]:tau).\\no2[t] = 0 && o2[t] = 1.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|input stream this")
+
 # A run waiting for its first input holds no binding yet.
 add_repl_test(evaluator_paths-memory_before_the_first_step
 	"run o1[t] = i1[t]. memory"

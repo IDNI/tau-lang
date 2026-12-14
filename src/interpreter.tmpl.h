@@ -8829,6 +8829,9 @@ void warn_if_update_dropped(interpreter<node>& i,
 			!= i.time_point - 1) continue;
 		if (i.ctx.type_of(var)
 			!= get_ba_type_id<node>(tau_type<node>())) continue;
+		// The interpreter itself writes the running specification
+		// into `this` at every step (step()): no rule was given there.
+		if (get_var_name<node>(v) == "this") continue;
 		tref rule = unpack_tau_constant<node>(val);
 		if (!rule || tau::get(rule).equals_F()) continue;
 		// A rule constrains streams; a plain value does not.
