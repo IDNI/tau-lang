@@ -16,6 +16,11 @@ extern "C" {
 // The last error and every string a call returns belong to the calling
 // thread: a returned string stays valid until that thread's next call into
 // this library, whatever other threads call meanwhile.
+// An entry point that fails answers its error value (below) and leaves the
+// reason in tau_lang_last_error(); one without a return value leaves the
+// reason only. When the engine failed to initialize (a bad value of a TAU_*
+// environment variable), every entry point but tau_lang_last_error() fails
+// so, and does nothing.
 
 // Return codes for tau_lang_decide.
 #define TAU_LTL_REALIZABLE    0
@@ -78,7 +83,8 @@ void tau_lang_mealy_free(int64_t handle);
 
 // Return the engine to a fresh state: release every synthesized machine
 // (their handles become invalid), drop the definitions, empty the caches and
-// free every tree node nothing holds. Returns the number of nodes freed.
+// free every tree node nothing holds. Returns the number of nodes freed, or
+// -1 on error.
 int64_t tau_lang_reset(void);
 
 // ---------------------------------------------------------------------------
@@ -95,10 +101,10 @@ int tau_lang_set_limit(const char* name, uint64_t value);
 // Writes the value in force to *value and returns 0, or returns -1 when no
 // limit has that name.
 int tau_lang_get_limit(const char* name, uint64_t* value);
-// JSON array of the limit names.
+// JSON array of the limit names, or NULL on error.
 const char* tau_lang_limit_names(void);
 
-// The limits that are not a count.
+// The limits that are not a count. The getters answer NaN and NULL on error.
 void tau_lang_set_gc_growth_factor(double factor);
 double tau_lang_get_gc_growth_factor(void);
 // "A", "B", "D" or "auto", in any case; "" and any other word read as "auto".
@@ -122,7 +128,7 @@ int tau_lang_set_option(const char* name, const char* text);
 // The text option @p name reads, or NULL with the reason in
 // tau_lang_last_error() when no option has that name.
 const char* tau_lang_get_option(const char* name);
-// JSON array of the option names.
+// JSON array of the option names, or NULL on error.
 const char* tau_lang_option_names(void);
 
 #ifdef __cplusplus
