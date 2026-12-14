@@ -249,6 +249,22 @@ add_repl_test(normalize_cmd-cast_of_tau_stream_rejected
 add_repl_test(normalize_cmd-cast_result_meets_sbf_rejected
 	"n ((bv[8]) x:bv[4]) & y:sbf = 0" "Incompatible type information" NO_FAIL_REGEX)
 
+# A type conflict names the element that conflicts and the element that gave
+# the type it conflicts with, in either order of writing, and never an element
+# with no type of its own (x in the last case).
+add_repl_test(normalize_cmd-type_conflict_names_both_elements
+	"n x:sbf = y:bv[8]"
+	"Incompatible type information in y, expected :sbf, found :bv\\[8\\] \\(x has :sbf\\)"
+	NO_FAIL_REGEX)
+add_repl_test(normalize_cmd-type_conflict_names_both_elements_reversed
+	"n y:bv[8] = x:sbf"
+	"Incompatible type information in y, expected :sbf, found :bv\\[8\\] \\(x has :sbf\\)"
+	NO_FAIL_REGEX)
+add_repl_test(normalize_cmd-type_conflict_names_the_element_that_gave_the_type
+	"n x = y:sbf & z:bv[8]"
+	"Incompatible type information in z, expected :sbf, found :bv\\[8\\] \\(y has :sbf\\)"
+	NO_FAIL_REGEX)
+
 # A constant that does not parse under its type: inference names the
 # constant and the type, and the BA parser says why -- inside a cast's
 # operand too, where the failure used to read as an untyped operand.

@@ -1512,7 +1512,8 @@ std::variant<size_t, inference_error> type_by_function_symbol(
 // parse_error as an unparsable constant (or an annotation naming a type the
 // pack does not own), with the BA parser's own report; scope_error as an
 // improperly closed scope, incomplete_type_error as a family with no
-// parameter, inference_error as an expected/found mismatch.
+// parameter, inference_error as an expected/found mismatch that also names
+// the element that gave the expected type, when one did.
 template <NodeType node>
 void inference_error_message(
 		const std::variant<inference_error, parse_error, incomplete_type_error,
@@ -1592,10 +1593,16 @@ void inference_error_message(
 	} else {
 		DBG(assert(std::holds_alternative<inference_error>(error));)
 		auto inference_err = std::get<inference_error>(error);
+		const std::string expected = type_name_of(inference_err.expected);
+		const std::string found = type_name_of(inference_err.found);
+		// the element that gave the expected type, when one did
+		const std::string source = inference_err.other
+			? " (" + element_of(inference_err.other) + " has "
+				+ expected + ")"
+			: std::string();
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
-			+ ", expected " + type_name_of(inference_err.expected)
-			+ ", found " + type_name_of(inference_err.found));
+			+ ", expected " + expected + ", found " + found + source);
 		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
 		else if (inference_err.detail.has_error())
 			LOG_ERROR << inference_err.detail;
@@ -2166,6 +2173,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		std::visit([&](auto& x) {
 			if constexpr (requires { x.element; })
 				x.element = restored(x.element);
+			if constexpr (requires { x.other; })
+				x.other = restored(x.other);
 		}, e);
 		inference_error_message<node>(e, options.diagnostics);
 	};
