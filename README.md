@@ -1076,7 +1076,7 @@ G (o1[t] = 0) && G (o1[t] = 1).
 G (o1[t-1] = i1[t]).
 ```
 
-Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input stream names.  The declaration of a stream decides whether it is system-controlled (output) or environment-controlled (input); a stream with no declaration takes its direction from the first letter of its name, `i` for an input and `o` for an output.
+Naming convention: `oN` (N = 1, 2, …) are output stream names; `iN` are input stream names.  The declaration of a stream decides whether it is system-controlled (output) or environment-controlled (input), whatever its name; a stream with no declaration takes its direction from its name: `this` and a name starting with a lower-case `i` are inputs, `u` and a name starting with a lower-case `o` are outputs, and any other undeclared name, such as `x1` or `O1`, is refused (see [Streams](#streams)).
 
 #### Finite traces (LTLf)
 
@@ -3342,14 +3342,14 @@ before the current step (`o1[t-1*]`) is not supported yet.
 Whether a stream is an input or an output is determined in one of two ways:
 
 1. by an explicit stream definition (`:= in ...` / `:= out ...`, see below), or
-2. otherwise by its name: a name starting with `i` (or the special name `this`)
-   is an input, and a name starting with `o` (or the special name `u`) is an
-   output.
+2. otherwise by its name: a name starting with a lower-case `i` (or the special
+   name `this`) is an input, and a name starting with a lower-case `o` (or the
+   special name `u`) is an output.
 
-A stream that is neither declared nor matches one of those naming conventions
-cannot be resolved as an input or an output. This is why the conventional names
-`i1`, `i2`, ... and `o1`, `o2`, ... used throughout this document work without any
-declaration.
+A stream that is neither declared nor matches one of those naming conventions,
+such as `x1` or `O1`, is refused as an undefined I/O stream. This is why the
+conventional names `i1`, `i2`, ... and `o1`, `o2`, ... used throughout this
+document work without any declaration.
 
 Both kinds of streams are indexed by time starting at the time step 0. A stream
 associates to each time step a Boolean algebra element matching the type of the stream.
