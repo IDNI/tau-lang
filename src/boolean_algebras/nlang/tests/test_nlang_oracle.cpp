@@ -54,21 +54,23 @@ struct failing_endpoint {
 #ifndef _WIN32
 // Points the oracle at a socket of this machine that takes every
 // connection and never answers, so a request ends at nlang-http-timeout.
+// The socket calls name the global functions: test_init.h brings std into
+// scope, and for an unqualified bind libc++'s std::bind is the better match.
 struct silent_endpoint {
 	scoped_env no_proxy_upper{ "NO_PROXY", "*" };
 	scoped_env no_proxy_lower{ "no_proxy", "*" };
 	llm_options saved = nlang_llm_options();
 	size_t saved_timeout = nlang_http_timeout_sec;
-	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	int fd = ::socket(AF_INET, SOCK_STREAM, 0);
 	silent_endpoint() {
 		REQUIRE( fd >= 0 );
 		sockaddr_in a{};
 		a.sin_family = AF_INET;
 		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 		socklen_t len = sizeof a;
-		REQUIRE( bind(fd, reinterpret_cast<sockaddr*>(&a), len) == 0 );
-		REQUIRE( listen(fd, 8) == 0 );
-		REQUIRE( getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len)
+		REQUIRE( ::bind(fd, reinterpret_cast<sockaddr*>(&a), len) == 0 );
+		REQUIRE( ::listen(fd, 8) == 0 );
+		REQUIRE( ::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &len)
 			== 0 );
 		nlang_llm_options().api_key = "test-key";
 		nlang_llm_options().endpoint = "http://127.0.0.1:"
@@ -78,7 +80,7 @@ struct silent_endpoint {
 	~silent_endpoint() {
 		nlang_llm_options() = saved;
 		nlang_http_timeout_sec = saved_timeout;
-		if (fd >= 0) close(fd);
+		if (fd >= 0) ::close(fd);
 	}
 };
 #endif
@@ -168,7 +170,8 @@ TEST_CASE("without a key equivalence is decided by the text alone or UNKNOWN") {
 static std::optional<std::string> configuration_named(const report& rep) {
 	for (const auto& n : rep.nodes())
 		if (n.tag == code::not_found)
-			if (auto name = node_attr_text(rep, n, label::name))
+			if (auto name = node_attr_text(rep, n,
+					tau_lang::label::name))
 				return name;
 	return std::nullopt;
 }
@@ -207,12 +210,13 @@ TEST_CASE("a request stopped by nlang-http-timeout carries the timeout") {
 		auto q = llm_query("ping");
 		CHECK( q.has_error() );
 		CHECK( unknown(q.report()) );
-		CHECK( report_has_attr(q.report(), label::timeout) );
+		CHECK( report_has_attr(q.report(), tau_lang::label::timeout) );
 	}
 	failing_endpoint ep;
 	auto refused = llm_query("ping");
 	CHECK( unknown(refused.report()) );
-	CHECK( !report_has_attr(refused.report(), label::timeout) );
+	CHECK( !report_has_attr(refused.report(),
+		tau_lang::label::timeout) );
 }
 #endif
 
