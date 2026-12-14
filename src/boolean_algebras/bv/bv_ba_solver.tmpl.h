@@ -675,14 +675,16 @@ inline std::string bv_solve_timeout_message() {
 }
 
 /// When a question asked now runs out: at the deadline of a scope that
-/// shares one, else of `bv_solve_timeout`; never when that budget is 0 or no
-/// child process can bound it.
+/// shares one, else of `bv_solve_timeout`; never when that budget is 0 or
+/// beyond the clock's range, or no child process can bound it.
 inline std::chrono::steady_clock::time_point bv_question_deadline() {
 	if (!bounded_calls_available() && !bounded_children_available())
 		return std::chrono::steady_clock::time_point::max();
 	if (!shared_deadline() && !bv_solve_timeout)
 		return std::chrono::steady_clock::time_point::max();
-	return budget_deadline(std::chrono::seconds(bv_solve_timeout));
+	// seconds of an unsigned count: std::chrono::seconds would wrap a value
+	// of the option above INT64_MAX to a negative budget
+	return budget_deadline(std::chrono::duration<size_t>(bv_solve_timeout));
 }
 
 /**
