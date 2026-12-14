@@ -392,7 +392,10 @@ struct
 	/** @brief Create a typed string terminal with BA type. */
 	static tref get_typed(const node::type& nt, const std::string& str, size_t ba_type_id);
 
-	/** @brief Create a `num` literal node from @p n. */
+	/**
+	 * @brief Create a `num` literal node from @p n. The node keeps only the
+	 * low `node::data_bits` bits of @p n, so @p n must fit them.
+	 */
 	static tref get_num(uint64_t n);
 	/** @brief Create an `integer` literal node from @p i. */
 	static tref get_integer(int_t i);
