@@ -886,3 +886,38 @@ TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
 		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 1) == tv::open);
 	}
 }
+
+// ── EXEC-RST: a reset solves a revised data game again from step 0 ──────────
+
+TEST_SUITE("Strategy execution: reset of a revised data game") {
+
+	// A revision made at step 3 is played by a provider whose step 0 is
+	// step 3. A reset solves its specification again from step 0; when the
+	// game refutes it there, the next step answers unsat, the code a
+	// refutation has everywhere else (make_interpreter), and not the code
+	// of an undecided game.
+	TEST_CASE("[EXEC-RST-01] a revised specification unrealizable from "
+		"step 0 answers unsat after the reset"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		// a strategy to start from: any won game will do
+		tref won = spec_main("G(F(o1[t]:bv[1] = 1)).");
+		REQUIRE(won != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto full = ltl_to_safety_formula_full<node_t>(won, &strategy,
+			true);
+		REQUIRE(full.has_value());
+		REQUIRE(strategy != nullptr);
+		// o1 would have to foresee whether i1 is ever 1 again
+		tref refuted = spec_main(
+			"G(o1[t]:bv[1] = 1 <-> F(i1[t]:bv[1] = 1)).");
+		REQUIRE(refuted != nullptr);
+		data_game_step_provider<node_t> provider(strategy, refuted, 3);
+		provider.reset();
+		assignment<node_t> memory;
+		auto produced = provider.produce({}, memory, 0, 0);
+		REQUIRE_FALSE(produced.has_value());
+		CHECK(last_error_code(produced.report())
+			== std::optional<code>(code::unsat));
+	}
+}
