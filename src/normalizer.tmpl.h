@@ -389,9 +389,13 @@ result<canon_t> temporal_unit_key(tref unit) {
 /// Keeps the first of the equal units among the @p members of an ∧ (@p conj)
 /// or ∨ chain and drops a member of the other connective holding a unit of
 /// the chain; `true` when a unit meets its dual, which decides the chain.
+/// @p deepest is the deepest lookback of an `always` in the whole formula,
+/// @p uniform whether every such `always` has it. In an ∧ chain a dual
+/// decides only from a unit at @p deepest; a member is absorbed only when
+/// @p uniform or by an `always` unit at @p deepest.
 template <NodeType node>
 result<bool> drop_equal_and_absorbed_temporal_units(trefs& members,
-	bool conj)
+	bool conj, int_t deepest, bool uniform)
 {
 	using tau = tree<node>;
 	result<bool> r;
@@ -404,18 +408,26 @@ result<bool> drop_equal_and_absorbed_temporal_units(trefs& members,
 			TAU_TRY(const canon_t k, temporal_unit_key<node>(m));
 			const auto [it, fresh] = seen.try_emplace(k.key, k.flipped);
 			if (!fresh && it->second != k.flipped) {
-				LOG_DEBUG << "A unit meets its dual: " << LOG_FM(m);
-				return r.with_value(true);
-			}
-			if (!fresh) continue;
+				if (!conj
+					|| deepest <= get_deepest_lookback<node>(m))
+				{
+					LOG_DEBUG << "A unit meets its dual: "
+						<< LOG_FM(m);
+					return r.with_value(true);
+				}
+			} else if (!fresh) continue;
 		}
 		members[kept++] = m;
 	}
 	members.resize(kept);
+	// The absorbed member can hold an always that, once the formula is
+	// split into clauses, delays the start of an always of the chain.
 	std::erase_if(members, [&](tref m) {
 		if (!is_child<node>(m, dual)) return false;
 		for (tref u : get_leaves<node>(m, dual)) {
 			if (!is_child_temporal_quantifier<node>(u)) continue;
+			if (!uniform && (!is_child<node>(u, tau::wff_always)
+				|| get_deepest_lookback<node>(u) < deepest)) continue;
 			const auto k = r.merge_take(temporal_unit_key<node>(u));
 			if (!k) return false;
 			const auto it = seen.find(k->key);
@@ -431,8 +443,12 @@ result<bool> drop_equal_and_absorbed_temporal_units(trefs& members,
 /// The ∧ rules: the `always` members merge, a `sometimes` body is simplified
 /// under an `always` body of no greater lookback, an entailed `sometimes` is
 /// dropped; `true` when a `sometimes` member contradicts the `always` member.
+/// An `always` member may start as late as @p deepest, the deepest lookback
+/// of an `always` in the whole formula.
 template <NodeType node, typename norm_t>
-result<bool> simplify_temporal_conjunction(trefs& members, norm_t& norm) {
+result<bool> simplify_temporal_conjunction(trefs& members, norm_t& norm,
+	int_t deepest)
+{
 	using tau = tree<node>;
 	result<bool> r;
 	if (std::ranges::count_if(members, [](tref m) {
@@ -476,7 +492,8 @@ result<bool> simplify_temporal_conjunction(trefs& members, norm_t& norm) {
 	for (size_t g = 0; g < members.size(); ++g) {
 		if (!live_as(g, tau::wff_always)) continue;
 		for (size_t f = 0; f < members.size(); ++f) {
-			if (!live_as(f, tau::wff_sometimes) || lb[g] > lb[f]) continue;
+			if (!live_as(f, tau::wff_sometimes)
+				|| std::max(lb[g], deepest) > lb[f]) continue;
 			const tref b = under(members[g], members[f]);
 			if (tau::get(b).equals_F()) {
 				LOG_DEBUG << "A sometimes member contradicts"
@@ -592,19 +609,24 @@ result<void> simplify_temporal_disjunction(trefs& members, norm_t& norm) {
 /// The rules at the ∧ (@p conj) or ∨ chain @p n: the constant deciding it,
 /// else @p n when no member changed, else the chain of the members left.
 /// @p norm normalizes a merged body; its errors reach its own report only.
+/// @p deepest and @p uniform describe the `always` statements of the whole
+/// formula (`drop_equal_and_absorbed_temporal_units`).
 template <NodeType node, typename norm_t>
-result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm) {
+result<tref> simplify_temporal_chain(tref n, bool conj, norm_t& norm,
+	int_t deepest, bool uniform)
+{
 	using tau = tree<node>;
 	result<tref> r;
 	const tref decided = conj ? tau::_F() : tau::_T();
 	const trefs ms = get_leaves<node>(n, conj ? tau::wff_and : tau::wff_or);
 	trefs members = ms;
 	TAU_TRY(const bool met_dual,
-		drop_equal_and_absorbed_temporal_units<node>(members, conj));
+		drop_equal_and_absorbed_temporal_units<node>(members, conj,
+			deepest, uniform));
 	if (met_dual) return r.with_value(decided);
 	if (conj) {
 		TAU_TRY(const bool contradicted,
-			simplify_temporal_conjunction<node>(members, norm));
+			simplify_temporal_conjunction<node>(members, norm, deepest));
 		if (contradicted) return r.with_value(decided);
 	} else {
 		TAU_TRY_VOID(simplify_temporal_disjunction<node>(members, norm));
@@ -696,6 +718,31 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 	auto push = [](tref n) {
 		return tau::get(n).is(tau::wff) ? push_negation_one_in<node>(n) : n;
 	};
+	// Split into clauses, an always starts at the deepest lookback of the
+	// always statements of its clause, so a start never moves past
+	// `deepest`, and moves at all only when the formula is not `uniform`.
+	int_t deepest = 0;
+	int_t shallowest = std::numeric_limits<int_t>::max();
+	auto note = [&](tref q) {
+		const int_t lb = get_deepest_lookback<node>(q);
+		deepest = std::max(deepest, lb);
+		shallowest = std::min(shallowest, lb);
+		return false;
+	};
+	// Under a negation either operator can turn into an always.
+	auto note_negated = [&](tref n) {
+		return is_child_temporal_quantifier<node>(n) ? note(n) : true;
+	};
+	auto note_always = [&](tref n) {
+		if (is_child<node>(n, tau::wff_always)) return note(n);
+		if (is_child<node>(n, tau::wff_neg)) {
+			pre_order<node>(n).visit_unique(note_negated);
+			return false;
+		}
+		return !is_child<node>(n, tau::wff_sometimes);
+	};
+	pre_order<node>(fm).visit_unique(note_always);
+	const bool uniform = shallowest >= deepest;
 	auto up = [&](tref n, tref parent) -> tref {
 		if (r.has_error() || !tau::get(n).is(tau::wff)) return n;
 		// Past the LTL exit a temporal quantifier is an always or a
@@ -705,8 +752,8 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		if ((!conj && !is_child<node>(n, tau::wff_or))
 			|| is_spine<node>(n, parent)) return n;
 		// norm merges its errors into r without failing the chain's result.
-		const auto res = r.merge_take(
-			simplify_temporal_chain<node>(n, conj, norm));
+		const auto res = r.merge_take(simplify_temporal_chain<node>(
+			n, conj, norm, deepest, uniform));
 		return r.has_error() ? n : *res;
 	};
 	tref res = pre_order<node>(fm).apply(push, layer, up);
@@ -1942,7 +1989,14 @@ static void collect_top_and_conjuncts(tref fm, trefs& out) {
 
 // Rewrite: G(A) && G(B) && ... → G(A && B && ...) at the top level only.
 // Also handles G(A) && G(B) && X, leaving non-G conjuncts unchanged.
-// This is semantically correct: G(A) ∧ G(B) ≡ G(A ∧ B).
+//
+// FIXME (HIGH) README "Lookback initialization" demands that all always
+// statements of a clause start together, at the deepest lookback among them.
+// Read on its own, `G(o1[t] = 0)` fixes o1[0]; beside `G(o2[t-1] = 1)` it no
+// longer does. As a result `G A && G B` does not imply `G A` in general.
+// Each statement should start at its own lookback, with the merge shifting a
+// shallower body back (`G(o1[t-1] = 0)` here). This merge still follows the
+// README.
 //
 // Strips wff_parenthesis wrappers so that `(G A) && (G B)` (spec syntax)
 // is treated identically to `G A && G B`.
@@ -1988,18 +2042,6 @@ inline tref flatten_always_conjuncts(tref fm) {
 
 	// Nothing to merge.
 	if (always_bodies.size() <= 1) return fm;
-
-	// Guard: if any G body itself contains a nested G or sometimes,
-	// merging would produce G(...G(...)...) which the safety pipeline
-	// cannot handle. Leave the formula unchanged; the downstream
-	// normalizer will split it.
-	auto has_nested_temporal = [](tref body) {
-		const auto& bt = tau::get(body);
-		return bt.find_top(is_child<node, tau::wff_always>)
-			|| bt.find_top(is_child<node, tau::wff_sometimes>);
-	};
-	for (tref b : always_bodies)
-		if (has_nested_temporal(b)) return fm;
 
 	// Build G(A && B && ...) from all always bodies.
 	tref combined_body = always_bodies[0];
