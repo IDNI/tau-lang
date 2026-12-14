@@ -136,6 +136,30 @@ add_repl_test(solver_cmd-parameter_fixed_point_is_named
 	"solve <:c>:tau = {always (o1[t]:tau = <:c>:tau)}:tau"
 	"fixed point" FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "does not satisfy the formula|:= " REQUIRES ltlsynt)
+# The block is nonempty for every c, so there is no solution: a definite
+# answer, beside which the notes of the comparison hooks about the branches
+# the route went past are not printed (two stay from the formula as written).
+add_repl_test(solver_cmd-parameter_guards_no_solution_without_notes
+	"solve (x:qlt = <:c>:qlt && {always (o1[t]:sbf = 0 && (o2[t]:sbf = 0 || <:c>:qlt <= {1}:qlt) && (o2[t]:sbf != 0 || <:c>:qlt > {1}:qlt))}:tau = 0)"
+	"[Nn]o solution" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "not supported.*not supported.*not supported|:= |UNKNOWN|rror"
+	REQUIRES sbf qlt ltlsynt)
+
+# A comparison of free captures alone is no comparison of a tau constant:
+# a solution may give the captures any value, and the variables beside them
+# are solved.
+add_repl_test(solver_cmd-capture_equation_beside_a_variable
+	"solve (x:sbf = 0 && \\$a = \\$b)"
+	"x := \\{ 0 \\}:sbf" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "did not reduce|undecided|no solution|UNKNOWN|rror" REQUIRES sbf)
+add_repl_test(solver_cmd-capture_inequality_beside_a_variable
+	"solve (x:sbf != 0 && \\$a != 0)"
+	"x := \\{ 1 \\}:sbf" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "did not reduce|undecided|no solution|UNKNOWN|rror" REQUIRES sbf)
+add_repl_test(solver_cmd-capture_inequality_beside_a_maximum
+	"solve --max (x:sbf = 0 && \\$a != {0}:sbf)"
+	"x := \\{ 0 \\}:sbf" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "did not reduce|undecided|no solution|UNKNOWN|rror" REQUIRES sbf)
 
 # qint -- tests/integration/solver/test_integration-solver-qint.cpp
 
