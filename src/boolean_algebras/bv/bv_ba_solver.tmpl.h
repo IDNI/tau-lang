@@ -56,9 +56,9 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 	using tau = tree<node>;
 	using tt = typename tree<node>::traverser;
 
-	// Carries only a genuine internal failure (see combine1's default
-	// branch below); an ordinary untranslatable-node decline stays a
-	// value-less, error-less result.
+	// Carries only a genuine internal failure (see the default branches of
+	// combine1 and combine2 below); an ordinary untranslatable-node decline
+	// stays a value-less, error-less result.
 	result<bv> r;
 
 	// Walked with the library's pre_order visit, which is iterative: a
@@ -106,6 +106,17 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		}
 	};
 
+	// The width of a type tree. Another algebra's type declines; so does a
+	// bitvector type whose width is missing or out of range, and the
+	// report of that width waits for the next boundary.
+	auto width_or_decline = [](tref type_tree) -> std::optional<size_t> {
+		if (!is_bv_type_family<node>(type_tree)) return std::nullopt;
+		auto width = get_bv_size<node>(type_tree);
+		if (!width.has_value())
+			return note_pending_failure(std::move(width)), std::nullopt;
+		return width.value();
+	};
+
 	auto eval_leaf = [&](tref n, size_t nt) -> std::optional<bv> {
 		switch (nt) {
 		case tau::wff_t: return make_bitvector_true();
@@ -122,8 +133,8 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 			auto type_tree = tau::get(n).get_ba_type_tree();
 			if (!type_tree.has_value())
 				return note_pending_failure(std::move(type_tree)), std::nullopt;
-			auto bv_size = get_bv_size<node>(type_tree.value());
-			if (!bv_size.has_value()) return std::nullopt;
+			auto bv_size = width_or_decline(type_tree.value());
+			if (!bv_size) return std::nullopt;
 			// no builder wrapper for mkConst yet, unlike mkVar
 			auto x = cvc5_term_manager.mkConst(
 				cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(bv_size.value())),
@@ -156,8 +167,8 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 				return note_pending_failure(std::move(type_tree)), std::nullopt;
 			if (!(tt(type_tree.value()) | tau::type | tau::subtype))
 				return std::nullopt;
-			auto bv_size = get_bv_size<node>(type_tree.value());
-			if (!bv_size.has_value()) return std::nullopt;
+			auto bv_size = width_or_decline(type_tree.value());
+			if (!bv_size) return std::nullopt;
 			return make_bitvector_top_elem(bv_size.value());
 		}
 		case tau::bf_f: {
@@ -168,8 +179,8 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 				return note_pending_failure(std::move(type_tree)), std::nullopt;
 			if (!(tt(type_tree.value()) | tau::type | tau::subtype))
 				return std::nullopt;
-			auto bv_size = get_bv_size<node>(type_tree.value());
-			if (!bv_size.has_value()) return std::nullopt;
+			auto bv_size = width_or_decline(type_tree.value());
+			if (!bv_size) return std::nullopt;
 			return make_bitvector_bottom_elem(bv_size.value());
 		}
 		default: return std::nullopt;
@@ -188,8 +199,8 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 			auto type_tree = tau::get(n).get_ba_type_tree();
 			if (!type_tree.has_value())
 				return note_pending_failure(std::move(type_tree)), std::nullopt;
-			auto target_size_r = get_bv_size<node>(type_tree.value());
-			if (!target_size_r.has_value()) return std::nullopt;
+			auto target_size_r = width_or_decline(type_tree.value());
+			if (!target_size_r) return std::nullopt;
 			size_t target_size = target_size_r.value();
 			size_t src_size = l.getSort().getBitVectorSize();
 			if (target_size > src_size)
@@ -226,39 +237,42 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 				"over bitvectors of different widths");
 			return std::nullopt;
 		}
-		const bv& l = a.value();
-		const bv& r = b.value();
+		const bv& lhs = a.value();
+		const bv& rhs = b.value();
 		switch (nt) {
-		case tau::wff_and: return make_term_and(l, r);
-		case tau::wff_or: return make_term_or(l, r);
-		case tau::bf_eq: return make_term_equal(l, r);
-		case tau::bf_neq: return make_term_distinct(l, r);
-		case tau::bf_lteq: return make_term_less_equal(l, r);
-		case tau::bf_nlteq: return make_term_not(make_term_less_equal(l, r));
-		case tau::bf_gt: return make_term_greater(l, r);
-		case tau::bf_ngt: return make_term_not(make_term_greater(l, r));
-		case tau::bf_gteq: return make_term_greater_equal(l, r);
-		case tau::bf_ngteq: return make_term_not(make_term_greater_equal(l, r));
-		case tau::bf_lt: return make_term_less(l, r);
-		case tau::bf_nlt: return make_term_not(make_term_less(l, r));
-		case tau::bf_add: return make_bitvector_add(l, r);
-		case tau::bf_sub: return make_bitvector_sub(l, r);
-		case tau::bf_mul: return make_bitvector_mul(l, r);
-		case tau::bf_div: return make_bitvector_div(l, r);
-		case tau::bf_mod: return make_bitvector_mod(l, r);
-		case tau::bf_and: return make_bitvector_and(l, r);
-		case tau::bf_nand: return make_bitvector_nand(l, r);
-		case tau::bf_or: return make_bitvector_or(l, r);
-		case tau::bf_nor: return make_bitvector_nor(l, r);
-		case tau::bf_xor: return make_bitvector_xor(l, r);
-		case tau::bf_xnor: return make_bitvector_xnor(l, r);
-		case tau::bf_shl: return make_bitvector_shl(l, r);
-		case tau::bf_shr: return make_bitvector_shr(l, r);
-		case tau::bf_min: return make_bitvector_min(l, r);
-		case tau::bf_max: return make_bitvector_max(l, r);
+		case tau::wff_and: return make_term_and(lhs, rhs);
+		case tau::wff_or: return make_term_or(lhs, rhs);
+		case tau::bf_eq: return make_term_equal(lhs, rhs);
+		case tau::bf_neq: return make_term_distinct(lhs, rhs);
+		case tau::bf_lteq: return make_term_less_equal(lhs, rhs);
+		case tau::bf_nlteq: return make_term_not(make_term_less_equal(lhs, rhs));
+		case tau::bf_gt: return make_term_greater(lhs, rhs);
+		case tau::bf_ngt: return make_term_not(make_term_greater(lhs, rhs));
+		case tau::bf_gteq: return make_term_greater_equal(lhs, rhs);
+		case tau::bf_ngteq: return make_term_not(make_term_greater_equal(lhs, rhs));
+		case tau::bf_lt: return make_term_less(lhs, rhs);
+		case tau::bf_nlt: return make_term_not(make_term_less(lhs, rhs));
+		case tau::bf_add: return make_bitvector_add(lhs, rhs);
+		case tau::bf_sub: return make_bitvector_sub(lhs, rhs);
+		case tau::bf_mul: return make_bitvector_mul(lhs, rhs);
+		case tau::bf_div: return make_bitvector_div(lhs, rhs);
+		case tau::bf_mod: return make_bitvector_mod(lhs, rhs);
+		case tau::bf_and: return make_bitvector_and(lhs, rhs);
+		case tau::bf_nand: return make_bitvector_nand(lhs, rhs);
+		case tau::bf_or: return make_bitvector_or(lhs, rhs);
+		case tau::bf_nor: return make_bitvector_nor(lhs, rhs);
+		case tau::bf_xor: return make_bitvector_xor(lhs, rhs);
+		case tau::bf_xnor: return make_bitvector_xnor(lhs, rhs);
+		case tau::bf_shl: return make_bitvector_shl(lhs, rhs);
+		case tau::bf_shr: return make_bitvector_shr(lhs, rhs);
+		case tau::bf_min: return make_bitvector_min(lhs, rhs);
+		case tau::bf_max: return make_bitvector_max(lhs, rhs);
 		default:
-			// see combine1: kind_of and this switch must agree
+			// kind_of said binary but no case here: the two tables have
+			// drifted, reported as in combine1
 			DBG(assert(false);)
+			r.error(code::internal_error,
+				"bv_eval_node: combine2 has no case for a kind_of(binary) node");
 			return std::nullopt;
 		}
 	};
@@ -302,13 +316,18 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 		// substitution) binds nothing; the body is taken as it is,
 		// and a functional quantifier declines (see up)
 		if (!is<node>(v, tau::variable)) return true;
-		// a binder whose width cannot be read is dropped like an unbound
-		// capture; the report of an invalid id waits for the next boundary
+		// a binder whose width cannot be read declines the whole
+		// translation, unvisited: without the binder its variable would be
+		// free. The report of an invalid id waits for the next boundary.
 		auto type_tree = tau::get(v).get_ba_type_tree();
+		std::optional<size_t> bv_size;
 		if (!type_tree.has_value())
-			return note_pending_failure(std::move(type_tree)), true;
-		auto bv_size = get_bv_size<node>(type_tree.value());
-		if (!bv_size.has_value()) return true;
+			note_pending_failure(std::move(type_tree));
+		else bv_size = width_or_decline(type_tree.value());
+		if (!bv_size) {
+			vals.push_back(std::nullopt);
+			return false;	// no value, and no up
+		}
 		bv x = make_bitvector_var(
 			cvc5_term_manager.mkBitVectorSort(static_cast<uint32_t>(bv_size.value())),
 			tau::get(v).to_str());
@@ -386,7 +405,7 @@ result<bv> bv_eval_node(const typename tree<node>::traverser& form, subtree_map<
 	auto all = [](tref) { return true; };
 	pre_order<node>(root).visit(down, all, up);
 	DBG(assert(vals.size() == 1);)
-	// combine1's classifier-drift branch or combine2's mixed widths fired
+	// a combine table drifted from kind_of, or combine2 met two widths
 	if (r.has_error()) return r;
 	if (vals.empty() || !vals.front()) return r; // ordinary decline
 	return r.with_value(vals.front().value());
