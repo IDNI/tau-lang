@@ -387,6 +387,31 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			{ 0, 1 }, { 0, 2 } });
 	}
 
+	// State 0 leads to two complete machines of 11 states each, 1 to 11 and
+	// 12 to 22, with no edge between them: no simple path is longer than 12
+	// states, fewer than the 23 of the machine, and each half holds about
+	// e * 10! simple paths. Once three paths through every state of the
+	// first half are kept, no other path can be longer, and the search
+	// skips the rest.
+	TEST_CASE("[IAX-MEALY-13] boundary_traces does not search the paths "
+		"that cannot be longer than the n kept"
+		* doctest::timeout(10))
+	{
+		auto i = make("o1[t] = 1.");
+		REQUIRE(i.has_value());
+		std::vector<std::pair<size_t, size_t>> edges{ { 0, 1 }, { 0, 12 } };
+		for (size_t base : { size_t{ 1 }, size_t{ 12 } })
+			for (size_t u = base; u < base + 11; ++u)
+				for (size_t v = base; v < base + 11; ++v)
+					if (u != v) edges.emplace_back(u, v);
+		i->cached_solution.emplace();
+		i->cached_solution->aut = machine(23, edges);
+		CHECK(i->boundary_traces(3) == std::vector<std::vector<size_t>>{
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10 },
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11 } });
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 	// Under a data-game node cap of 16 the strategy runs as a two-state
 	// Mealy encoding, whose state current_state reads off the state bits
