@@ -771,8 +771,14 @@ add_repl_test(overflow_cmd-review7_nested_divisions_linear
 # level within would type the innermost 2^24 times)
 add_repl_test(overflow_cmd-nested_casts_typed_later_linear
 	"overflow off. sat ((bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) (bv[3]) x + {1}:bv[3] = {2}:bv[4]) && x = {1}:bv[3]"
-	"%1: T[\r\n]" FLAGS --time-limit 30
-	FAIL_REGEX "%1: F|${_bad}|time limit" REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# The time limit of the case holds in every build: it takes well under a
+# second even unoptimized. (--time-limit is not looked at while a term is
+# typed, so it would not stop the exponential typing.)
+if(TEST "test_repl-overflow_cmd-nested_casts_typed_later_linear")
+	set_tests_properties("test_repl-overflow_cmd-nested_casts_typed_later_linear"
+		PROPERTIES TIMEOUT 120)
+endif()
 # refusal tests with their accepted neighbour, so that refusing too much
 # fails too
 add_repl_test(overflow_cmd-review7_binder_width_in_range_accepted
