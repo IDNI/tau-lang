@@ -506,6 +506,30 @@ add_repl_test(solver_cmd-general_without_constant_size_budget
 add_repl_test(solver_cmd-max_moves_past_a_path_extreme
 	"solve --max ((x:sbf = 0 && y:sbf = {a}:sbf) || (x & y = 0 && x | y = 1))"
 	"solution: \\{" FAIL_REGEX "x := \\{ 0 \\}:sbf[^\r\n]*y := \\{ a \\}|y := \\{ a \\}:sbf[^\r\n]*x := \\{ 0 \\}|Error")
+
+# Path i partitions [0,i) into x and y and puts [i-1,i) in x. To reach it
+# after the first path, x must retain part of the preceding unit interval.
+# The extreme search grows x one interval per round. Every maximal solution
+# has z = [0,33), whatever the partition on the final path. Complementing
+# all the coordinates gives the minimum case.
+set(_max_paths "(x:qint = {[0,1)}:qint & y:qint' && y:qint = 0)")
+set(_min_paths "(x:qint = {[0,1)}:qint' | y:qint' && y:qint = 1)")
+foreach(_end RANGE 2 33)
+	math(EXPR _prev "${_end} - 1")
+	math(EXPR _start "${_end} - 2")
+	set(_full "{[0,${_end})}:qint")
+	set(_prefix "{[0,${_prev})}:qint")
+	set(_unit "{[${_start},${_prev})}:qint")
+	string(APPEND _max_paths " || (x:qint = ${_full} & y:qint' && y:qint <= ${_prefix} && x & ${_unit} != 0)")
+	string(APPEND _min_paths " || (x:qint = ${_full}' | y:qint' && y:qint >= ${_prefix}' && x' & ${_unit} != 0)")
+endforeach()
+add_repl_test(solver_cmd-max_after_32_improvements
+	"solve --max (z:qint = (x:qint | y:qint) && (${_max_paths}))"
+	"z := \\{ \\[0, 33\\) \\}:qint" REQUIRES qint NO_TRACE)
+add_repl_test(solver_cmd-min_after_32_improvements
+	"solve --min (z:qint = (x:qint & y:qint) && (${_min_paths}))"
+	"z := \\{ \\[-inf, 0\\) \\| \\[33, \\+inf\\) \\}:qint" REQUIRES qint NO_TRACE)
+
 # a bitvector compares by number on every path, whatever the disjunct order
 add_repl_test(solver_cmd-bv_max_over_paths_with_another_type
 	"solve --max ((x:bv[4] = {1}:bv[4] && y:sbf = 0) || (x = {2}:bv[4] && y = 0))"
