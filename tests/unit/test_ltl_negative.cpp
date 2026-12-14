@@ -27,13 +27,11 @@ using namespace idni::tau_lang;
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
+// Unwraps is_ltl_aba_realizable. A spec that does not parse and an
+// undecided verdict fail the test rather than reading as unrealizable.
 static bool realizable(const char* s) {
 	do_gc();
-	tref fm = spec_main(s);
-	if (!fm) return false;
-	auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
-	REQUIRE(r.has_value());
-	return r.value();
+	return realizable_or_fail(s);
 }
 
 // ── NEG-PARSE tests ────────────────────────────────────────────────────────────
@@ -163,7 +161,7 @@ TEST_SUITE("NEG-CONSIST: determinism — same verdict on repeated evaluation") {
 	// Helper: evaluate formula N times and check all results match
 	static auto consistent = [](const char* formula, int n = 5) -> bool {
 		tref fm = spec_main(formula);
-		if (!fm) return true; // parse failure is deterministically skipped
+		REQUIRE(fm != nullptr);
 		auto r0 = is_tau_formula_sat<node_t>(fm);
 		// An undecided formula returns an error every time -- that is
 		// stable, not an inconsistency, so compare has_value() first
