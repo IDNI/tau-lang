@@ -62,6 +62,22 @@ add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
 	FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+# o1 never changes: once it is chosen, the environment keeps i1 at one
+# nonzero value that o1 does not split, so the sometimes never holds. The
+# abstraction's strategy loses against the data and its refinement gives no
+# verdict; the data game on formulas then shows that the environment wins.
+# `run` answers as `realizable` does: the failed refinement is no answer
+# beside that.
+set(_unsplit "G(o1[t]:sbf = o1[t-1]:sbf) && G F(i1[t]:sbf != i1[t-1] || i1[t] = 0 || ((i1[t] & o1[t]) != 0 && (i1[t] & o1[t]') != 0))")
+add_repl_test(ltl_refinement-run_lost_strategy_unrealizable_by_data_game
+	"realizable ${_unsplit}"
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\).*%1: F"
+	REQUIRES ltlsynt)
+add_repl_test(ltl_refinement-run_lost_strategy_is_unrealizable
+	"run ${_unsplit}"
+	"Tau specification is not executable: it is unrealizable"
+	FAIL_REGEX "UNKNOWN|no strategy was synthesised"
+	REQUIRES ltlsynt)
 
 # With one k-ary subset checked, the skeleton allows o1 != o2, o2 != o3 and
 # o1 != o3 at once; `ltl` traces the strategy edge the oracle refuses.
