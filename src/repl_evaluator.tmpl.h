@@ -2492,7 +2492,6 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	}
 	// the command passed: the api calls it makes are part of it
 	tref_budget_admission admitted(true);
-	budget_scope<node> budget;
 	// The time and memory limits (global_limits.h) bound the whole command
 	// and every api call in it. A run is bounded step by step: its setup
 	// and each of its steps are api calls, each a command of its own. The
