@@ -776,6 +776,31 @@ add_repl_test(overflow_cmd-three_free_widths_of_a_product
 add_repl_test(overflow_cmd-two_free_widths_two_ways
 	"overflow off. sat x * y = {1}:bv[3]"
 	"is not determined" FAIL_REGEX "%1:" REQUIRES bv)
+# no widths fit (2 W(x) = 2 W(y) + 1 is odd on one side only; a product is
+# one bit wider than itself): not determined at once, as no width is tried
+# up to the cap. The time limit holds in every build: these take well under
+# a second even unoptimized.
+add_repl_test(overflow_cmd-free_widths_of_odd_and_even_sides
+	"overflow off. sat x * x = y * y * {1}:bv[1]"
+	"is not determined" FAIL_REGEX "%1:" REQUIRES bv)
+add_repl_test(overflow_cmd-three_free_widths_of_odd_and_even_sides
+	"overflow off. sat x * x * {1}:bv[1] = y * y * z * z"
+	"is not determined" FAIL_REGEX "%1:" REQUIRES bv)
+add_repl_test(overflow_cmd-three_free_widths_of_a_product_and_one_bit_more
+	"overflow off. sat x * y * z = (x * y * z) * {1}:bv[1]"
+	"is not determined" FAIL_REGEX "%1:" REQUIRES bv)
+add_repl_test(overflow_cmd-four_free_widths_of_a_product_and_one_bit_more
+	"overflow off. sat w * x * y * z = (w * x * y * z) * {1}:bv[1]"
+	"is not determined" FAIL_REGEX "%1:" REQUIRES bv)
+foreach(_case free_widths_of_odd_and_even_sides
+		three_free_widths_of_odd_and_even_sides
+		three_free_widths_of_a_product_and_one_bit_more
+		four_free_widths_of_a_product_and_one_bit_more)
+	if(TEST "test_repl-overflow_cmd-${_case}")
+		set_tests_properties("test_repl-overflow_cmd-${_case}"
+			PROPERTIES TIMEOUT 120)
+	endif()
+endforeach()
 # 31 nested divisions: the guard walk visits each divisor once (twice per
 # level would be 2^31 visits)
 add_repl_test(overflow_cmd-review7_nested_divisions_linear
