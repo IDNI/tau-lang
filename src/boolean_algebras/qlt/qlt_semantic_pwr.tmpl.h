@@ -221,6 +221,8 @@ result<tref> qlt_semantic_pwr_optimal(tref clause, tref update) {
 			"propositional skeleton; fast mode revises",
 			tau::get(clause_and_update).to_str(),
 			std::move(phi_star_skel_r).report());
+		hide_rejected_candidates(r.report(), [](const std::string& m) {
+			LOG_DEBUG << "Fast mode revises instead: " << m; });
 		return r.with_value(nullptr);
 	}
 	std::string phi_star = rename_skeleton_props_to_d(
@@ -241,6 +243,8 @@ result<tref> qlt_semantic_pwr_optimal(tref clause, tref update) {
 		append_rejected_candidate(r, "Algorithm D gave no verdict; fast "
 			"mode revises", tau::get(clause_and_update).to_str(),
 			std::move(alg_result_r).report());
+		hide_rejected_candidates(r.report(), [](const std::string& m) {
+			LOG_DEBUG << "Fast mode revises instead: " << m; });
 		return r.with_value(nullptr);
 	}
 	auto& alg_result = alg_result_r.value();
