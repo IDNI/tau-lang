@@ -7120,8 +7120,11 @@ result<typename interpreter<node>::update_plan>
 				}
 			}
 		}
-		// A stream that cannot be opened rejects this alternative only,
-		// so its report joins the demoted candidate failures.
+		// A stream that cannot be opened is an I/O error, neither a
+		// refutation nor an undecided game: the data game won this
+		// candidate, so a weaker one, which plays only when a stronger
+		// one is refuted, does not take its place. The update is refused
+		// with the error that names the stream.
 		tref revised = whole(alt);
 		// the streams the update names as written, as above
 		trefs fms{ revised };
@@ -7129,12 +7132,13 @@ result<typename interpreter<node>::update_plan>
 			fms.push_back(written);
 		auto opened = open_candidate_streams(fms);
 		if (!opened.has_value()) {
-			failures.emplace_back(alt, std::move(opened).report());
-			undecided = true;
-			r.info("the streams of the revised specification could "
-				"not be opened; the alternative is skipped",
-				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
-			continue;
+			fold_failures();
+			append_rejected_candidate(r, "the streams of the revised "
+				"specification could not be opened",
+				TAU_TO_STR(alt), std::move(opened).report());
+			r.warning("the streams of the updated specification could "
+				"not be opened; no update was performed");
+			return r;
 		}
 		r.append(std::move(opened).report());
 		LOG_DEBUG << "Data game won, its strategy plays the revised spec: "
