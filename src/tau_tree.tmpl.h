@@ -826,15 +826,24 @@ result<tref> tree<node>::get_ba_constant_from_source(
 	TAU_TRY(tref type_tree, ba_types<node>::type_tree(ba_type_id));
 	DBG(assert(ba_type_id > 0);)
 
-	auto cnst = r.merge_take(
-		ba_constants<node>::get(dict(constant_source_sid), type_tree));
+	auto parsed = ba_constants<node>::get(dict(constant_source_sid),
+		type_tree);
+	// neither a value nor an error: no algebra of the pack owns the type
+	const bool unowned = !parsed.has_value() && !parsed.has_error();
+	auto cnst = r.merge_take(std::move(parsed));
 	if (!cnst) {
 		auto nm = r.merge_take(ba_types<node>::name(ba_type_id));
+		const std::string value(dict(constant_source_sid));
+		const std::string type_name = nm.value_or(std::string());
+		// the types of the pack only say something when the type is not
+		// one of them
+		if (unowned) return r.with_error(code::parse_error,
+			"parsing a constant failed for its type",
+			{{label::value, value}, {label::type_name, type_name},
+			 {label::expected, std::string(node::ba::types_joined())}});
 		return r.with_error(code::parse_error,
 			"parsing a constant failed for its type",
-			{{label::value, std::string(dict(constant_source_sid))},
-			 {label::type_name, nm.value_or(std::string())},
-			 {label::expected, std::string(node::ba::types_joined())}});
+			{{label::value, value}, {label::type_name, type_name}});
 	}
 	tref value = get_ba_constant(cnst->first, type_tree);
 	if (!value) return not_a_value_of_type<node>(r, ba_type_id);
