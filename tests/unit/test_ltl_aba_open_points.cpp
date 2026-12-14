@@ -1851,6 +1851,18 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 		CHECK(text.find("the AIGER export takes comparisons of bits only")
 			!= std::string::npos);
 	}
+
+	// ltlsynt lowercases the names of its --ins and --outs lists: a stream
+	// whose name holds an uppercase letter is a proposition of Tau's own,
+	// numbered as the bits meet such names
+	TEST_CASE("a stream named with an uppercase letter is a proposition of "
+		"Tau's own")
+	{
+		auto r = raw_bit_atom("oRead[t]:bv[1] > iWrite[t]:bv[1]");
+		INFO(report_text(r.report()));
+		REQUIRE(r.has_value());
+		CHECK(r.value() == "(\"_u0\" & !\"_u1\")");
+	}
 }
 
 #endif // !_WIN32 && !__EMSCRIPTEN__
