@@ -310,8 +310,9 @@ NB_MODULE(tau, m) {
 			"default TAU_MAX_CONSISTENCY_SUBSETS or 4096, "
 			"0 = unlimited." },
 		{ "set_cache_bound", &tau_api::set_cache_bound,
-			"Bound of the string-keyed synthesis caches "
-			"(--cache-bound); default 4096, 0 = unbounded." },
+			"Bound of the synthesis caches and the verdict memos keyed "
+			"on a start time (--cache-bound); default 4096, "
+			"0 = unbounded." },
 		{ "set_max_cover_products", &tau_api::set_max_cover_products,
 			"The ABA oracle's mixed-type coverage expansion "
 			"(--max-cover-products); default "
