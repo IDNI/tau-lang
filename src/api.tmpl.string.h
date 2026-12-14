@@ -400,15 +400,14 @@ result<tref> api<node>::parse_as_written(const std::string& expr) {
 	}
 	tref parsed = spec.value();
 	r.merge(std::move(spec));
-	// The scope closes before the return: r leaves by a move, after which
-	// the guard would close it in the moved-from report only.
-	auto sc = r.open("rejected candidate");
-	r.warning("the input is not a single formula or term",
-		{{label::value, truncate_for_message(expr)}});
-	report cand = std::move(fot).report();
-	cand.demote_errors_to_warnings();
-	r.append(std::move(cand));
-	sc.close();
+	// The input is read as a specification: why it is no formula is for
+	// the debug log, not a warning about valid input.
+	append_rejected_candidate(r, "the input is not a single formula or term",
+		expr, std::move(fot).report());
+	hide_rejected_candidates(r.report(), [](const std::string& m) {
+		TAU_LOG_DEBUG << "The input is read as a specification, not as "
+			"a formula: " << m;
+	});
 	return r.with_assert_check_value(parsed);
 }
 

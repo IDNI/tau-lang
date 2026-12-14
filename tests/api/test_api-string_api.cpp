@@ -109,6 +109,34 @@ TEST_SUITE("Tau API - string") {
 		CHECK(tau_api::sat("x = 0.").value());
 	}
 
+	// The warnings a print of @p rep shows.
+	std::vector<std::string> printed_warnings(const report& rep) {
+		std::vector<std::string> lines;
+		rep.print(idni::diagnostics::sinks{ .error = {},
+			.warning = [&](std::string_view l) { lines.emplace_back(l); },
+			.info = {} });
+		return lines;
+	}
+
+	// A trailing '.' makes the input a specification: it is decided with
+	// the warnings of the formula alone, and the formula reading that lost
+	// is kept in the report as a rejected candidate.
+	TEST_CASE_FIXTURE(api_fixture, "a specification is decided without a "
+		"warning about its '.'")
+	{
+		auto bare = tau_api::sat("x = 0");
+		auto spec = tau_api::sat("x = 0.");
+		REQUIRE(bare.has_value());
+		REQUIRE(spec.has_value());
+		CHECK(spec.value() == bare.value());
+		CHECK(printed_warnings(spec.report())
+			== printed_warnings(bare.report()));
+		const auto& rep = spec.report();
+		CHECK(std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return rep.str(n.key)
+				== "the input is not a single formula or term"; }));
+	}
+
 	// boole_normal_form(const string&) routed through
 	// get_spec_or_term(), so a one-line formula parsed as a spec node
 	// (spec(main(wff(...)))) rather than a bare wff; that wrapped tree
