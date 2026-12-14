@@ -231,6 +231,23 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(s, "template_is_counter[0].push_back({true, false});"));
 	}
 
+	// A witness goes to the output its edge names, also when two outputs
+	// give the same C++ name (a tuple member o.a beside a stream o_a).
+	TEST_CASE("emit_main writes each witness to the stream of its output") {
+		program_desc d;
+		d.num_states = 1;
+		d.outputs = { { "o.a", "o_a", field_kind::witness },
+			{ "o_a", "o_a", field_kind::witness } };
+		d.edges.resize(1);
+		edge_desc e;
+		e.witness_ctors = { { "o.a", "make_a()" }, { "o_a", "make_b()" } };
+		d.edges[0].push_back(e);
+		std::ostringstream os;
+		compile_detail::emit_main(d, os);
+		CHECK(has(os.str(), "edge_witnesses[0].push_back("
+			"{{\"o.a\", make_a()}, {\"o_a\", make_b()}});"));
+	}
+
 	// ── (a) build_program_desc_prop + emit_program ──────────────────────────
 
 	TEST_CASE("build_program_desc_prop: structural shape") {
