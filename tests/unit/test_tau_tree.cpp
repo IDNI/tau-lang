@@ -1073,6 +1073,20 @@ TEST_SUITE("dict") {
 }
 #endif // DEBUG
 
+TEST_SUITE("dict references") {
+
+	TEST_CASE("a pooled string keeps its address while the pool grows") {
+		const size_t id = dict("dict_reference_probe");
+		const std::string* held = &dict(id);
+		// more new strings than the pool holds: it at least doubles
+		const size_t more = S().size() + 64;
+		for (size_t i = 0; i < more; ++i)
+			dict("dict_reference_filler_" + std::to_string(i));
+		CHECK( &dict(id) == held );
+		CHECK( *held == "dict_reference_probe" );
+	}
+}
+
 // ── get_free_vars: per-subtree cache keeps scope handling intact ─────────────
 //
 // get_free_vars memoizes the free-variable sets of spine subtrees (binders,
