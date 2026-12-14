@@ -820,10 +820,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// ask repeatedly: resolve_quantifiers is a whole-tree pre_order run at
 	// least three times per eliminate_arithmetic_and_quantifiers, and its open-scope
 	// branch asks twice per scope. The answer depends only on `form`: the one
-	// global config_cvc5_solver reads, `cvc5_options`, is fixed at process
-	// start before the first query (documented at its definition -- flipping
-	// it mid-process would serve verdicts computed under the previous option
-	// set), config_cvc5_solver_alternating_quantifiers reads no global at all,
+	// global config_cvc5_solver reads, `cvc5_options`, is mixed into
+	// `semantic_options_fingerprint`, whose change clears this cache,
+	// config_cvc5_solver_alternating_quantifiers reads no global at all,
 	// and the alternation test is a function of the formula -- so the formula
 	// alone is a complete key. Unlike anti_prenex's memo (which had to be
 	// split per `preprocessing` setting) there is nothing else to key on.
