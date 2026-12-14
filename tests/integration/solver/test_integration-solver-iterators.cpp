@@ -939,10 +939,22 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 	TEST_CASE("a path whose ordering atoms are undecided gives way to "
 		"another path")
 	{
+		// alone, the path is undecided
+		tref alone = quad_atom("x:quad != 0 && x:quad < {a}:quad.");
+		auto u = solve<qnode>(alone, quad_options(quad_bf(1)));
+		CHECK_FALSE( u.has_value() );
+		CHECK_FALSE( report_has_code(u.report(), code::unsat) );
+		// the paths are taken in an order of their own: each name and
+		// each order of the two paths
 		for (const char* src : {
 			"(x:quad != 0 && x:quad < {a}:quad) || y:quad != 0.",
-			"y:quad != 0 || (x:quad != 0 && x:quad < {a}:quad)." })
+			"y:quad != 0 || (x:quad != 0 && x:quad < {a}:quad).",
+			"(y:quad != 0 && y:quad < {a}:quad) || x:quad != 0.",
+			"x:quad != 0 || (y:quad != 0 && y:quad < {a}:quad).",
+			"(z:quad != 0 && z:quad < {a}:quad) || b:quad != 0.",
+			"(b:quad != 0 && b:quad < {a}:quad) || z:quad != 0." })
 		{
+			CAPTURE(src);
 			tref fm = quad_atom(src);
 			auto s = solve<qnode>(fm, quad_options(quad_bf(1)));
 			REQUIRE( s.has_value() );
