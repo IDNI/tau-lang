@@ -3894,7 +3894,7 @@ takes its default:
 | `nlang-provider`     | text  | `TAU_NLANG_PROVIDER`     | detected, else `openai` |
 | `nlang-endpoint`     | text  | `TAU_NLANG_ENDPOINT`     | `https://api.openai.com/v1` or `https://api.anthropic.com/v1` |
 | `nlang-model`        | text  | `TAU_NLANG_MODEL`        | `openai`: none, the endpoint picks its own; `anthropic`: `claude-opus-5-5` |
-| `nlang-api-key`      | text  | `TAU_NLANG_API_KEY`      | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` by provider |
+| `nlang-api-key`      | text  | `TAU_NLANG_API_KEY`      | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` by provider, for the provider's own endpoint only |
 | `nlang-effort`       | text  | `TAU_NLANG_EFFORT`       | `low` for the default `anthropic` model, none otherwise |
 | `nlang-max-tokens`   | count | `TAU_NLANG_MAX_TOKENS`   | 16000 (0 = the default) |
 | `nlang-http-timeout` | count | `TAU_NLANG_HTTP_TIMEOUT` | 0 = no cap |
@@ -3902,10 +3902,16 @@ takes its default:
 | `nlang-fallback`     | flag  | `TAU_NLANG_FALLBACK`     | on |
 
 - **Provider detection.** When `nlang-provider` is empty, the provider is
-  `anthropic` when the endpoint names an anthropic host, or when no endpoint
-  is given and `ANTHROPIC_API_KEY` is the only provider key; otherwise it is
-  `openai`. A value other than `openai` or `anthropic` is an error, also in
-  the variable.
+  `anthropic` when the text of the endpoint contains `anthropic`, or when no
+  endpoint is given and `ANTHROPIC_API_KEY` is the only provider key;
+  otherwise it is `openai`. A value other than `openai` or `anthropic` is an
+  error, also in the variable.
+- **Where the key goes.** `nlang-endpoint` takes an `https` URL, or an
+  `http` one to this machine (`localhost`, `127.x.x.x` or `[::1]`); any
+  other is an error, also in the variable. The provider's own
+  `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` goes only to the host of its
+  default endpoint: another endpoint gets the key of `nlang-api-key` and no
+  other, and without one no question is sent to it.
 - **The key is never read back.** `nlang-api-key` is accepted on every
   surface, and every read (`get nlang-api-key`, `get_option`) answers
   `set` or `unset`. A key given on the command line is visible in the
@@ -3954,11 +3960,11 @@ structural layer: `nothing` and `everything` denote bottom and top, and
 `not (φ)`, `(φ) and (ψ)`, `(φ) or (ψ)` compose phrases (this is the canonical
 form the Boolean operations print).  Any other text is a single atom.
 
-**Requirement**: an API key (`nlang-api-key`, `TAU_NLANG_API_KEY`, or the
-provider's `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must be configured for the
-oracle to answer. A request has a time limit only when `nlang-http-timeout`
-(or `TAU_NLANG_HTTP_TIMEOUT`) sets one; by default it has none. Without a key
-a question the structure leaves open is UNKNOWN.
+**Requirement**: an API key (`nlang-api-key`, `TAU_NLANG_API_KEY`, or, for
+the provider's own endpoint, its `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must
+be configured for the oracle to answer. A request has a time limit only
+when `nlang-http-timeout` (or `TAU_NLANG_HTTP_TIMEOUT`) sets one; by default
+it has none. Without a key a question the structure leaves open is UNKNOWN.
 
 #### `bv` — bit width and unification
 
