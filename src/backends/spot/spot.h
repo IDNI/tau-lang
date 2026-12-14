@@ -108,9 +108,10 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// input/output proposition names and return its verdict.
 ///
 /// An error result means no verdict was produced at all -- ltlsynt not on
-/// PATH, stopped by the `timeout_sec` watchdog, a usage/internal error, or
-/// output carrying neither a REALIZABLE nor an UNREALIZABLE line -- and
-/// must never be read as a definitive UNREALIZABLE. The formula goes to
+/// PATH, the time limit of the request (`timeout_sec`) reached, a
+/// usage/internal error, or output carrying neither a REALIZABLE nor an
+/// UNREALIZABLE line -- and must never be read as a definitive
+/// UNREALIZABLE. The formula goes to
 /// ltlsynt through a temporary file. When the construction asked
 /// (`opts.algo`, empty for lar, the default) gives up on the formula
 /// because it needs more acceptance sets than Spot allows, which ltlsynt
@@ -130,13 +131,15 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// `--outs=` is left out and only the shorter goes; when that one is empty
 /// or does not fit either, ltlsynt is not started and the result is an
 /// error.
-/// @param timeout_sec Wall-clock limit in seconds of the whole call, `<= 0`
-/// for none: every ltlsynt call (the constructions asked again, and with
-/// `opts.check` every construction) and every tool of a check share it,
-/// each with a watchdog of what the ones before it left. Once it is spent
-/// the call is an error that carries the timeout. Inside a command they
-/// share its time limit too (global_limits.h): past its deadline no tool
-/// starts, and the command reaches that limit.
+/// @param timeout_sec Wall-clock limit in seconds of the whole call, set by
+/// its caller, `<= 0` for none: the probes of ltlsynt (check_ltlsynt), every
+/// ltlsynt call (the constructions asked again, and with `opts.check` every
+/// construction) and every tool of a check share it, each with a watchdog
+/// of what the ones before it left. Once it is spent, also in the middle of
+/// a check, the call is an error that says the time limit of the request
+/// was reached and carries `label::timeout`. Inside a command they share
+/// its time limit too (global_limits.h): past its deadline no tool starts,
+/// and the command reaches that limit.
 /// @param opts The non-empty fields go to ltlsynt as `--algo=`,
 /// `--decompose=` and `--simplify=`, `moore` as `--semantics=Moore` and
 /// `aiger` as `--aiger --verify`.
@@ -161,7 +164,9 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 /// out. A construction that gives up on the formula for want of acceptance
 /// sets is replaced as in `synthesize`, with a warning, and `sd` is asked as
 /// `acd`, as there: Spot 2.16.3 builds with it, for some realizable
-/// formulas, a game the environment wins.
+/// formulas, a game the environment wins. @p timeout_sec bounds the whole
+/// call as in `synthesize`: the probes of ltlsynt and every construction
+/// asked share it.
 result<std::string> synthesize_game(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, int timeout_sec,

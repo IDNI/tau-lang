@@ -588,6 +588,99 @@ TEST_SUITE("LTL(ABA) open points: Spot processes") {
 		CHECK(count_lines(stubs.file("log")) <= 2u);
 	}
 
+	// The timeout a caller gives a request is a time limit that caller set.
+	// Reached at any step, it is the answer of the request, said as that
+	// limit: never an undecided verdict, and never an internal error.
+	static void says_the_request_time_limit(const report& rep, int seconds) {
+		const std::string text = report_text(rep);
+		INFO(text);
+		CHECK(report_has_attr(rep, tau_lang::label::timeout));
+		CHECK(text.find("the time limit of the request ("
+			+ std::to_string(seconds) + " s) was reached")
+				!= std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+		CHECK(text.find("internal error") == std::string::npos);
+	}
+
+	// A strategy ltlsynt does not satisfy G a: every letter is allowed.
+	const char* const wrong_strategy_text =
+		"printf 'REALIZABLE\\nHOA: v1\\nStates: 1\\nStart: 0\\n"
+		"AP: 1 \"a\"\\nacc-name: all\\nAcceptance: 0 t\\n"
+		"--BODY--\\nState: 0\\n[t] 0\\n--END--\\n'\n";
+
+	TEST_CASE("ltlsynt stopped by the timeout of the request says so")
+	{
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\nexec /bin/sleep 30\n"}});
+		auto r = synthesize("G a", {}, {"a"}, 1);
+		REQUIRE_FALSE(r.has_value());
+		says_the_request_time_limit(r.report(), 1);
+	}
+
+	// The second construction asked for a checked strategy does not answer
+	// in the time the first one left.
+	TEST_CASE("a checked strategy whose next construction runs out of time "
+		"says so")
+	{
+		path_stubs stubs({
+			{"ltlsynt", std::string("#!/bin/sh\n[ -s @DIR@/log ] && "
+				"exec /bin/sleep 30\necho call >> @DIR@/log\n")
+				+ wrong_strategy_text},
+			{"ltlfilt", "#!/bin/sh\necho 'G \"a\"'\n"},
+			{"ltl2tgba", "#!/bin/sh\necho automaton\n"},
+			{"autfilt", "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in "
+				"--intersect=*) echo 1; exit 0;; esac; done\n"
+				"for a in \"$@\"; do f=\"$a\"; done\n/bin/cat \"$f\"\n"}});
+		synthesis_options opts;
+		opts.check = true;
+		auto r = synthesize("G a", {}, {"a"}, 2, opts);
+		REQUIRE_FALSE(r.has_value());
+		says_the_request_time_limit(r.report(), 2);
+	}
+
+	// The check of a strategy is stopped by the timeout of the request: the
+	// request has reached its limit, the check did not fail.
+	TEST_CASE("a strategy check stopped by the timeout of the request says so")
+	{
+		path_stubs stubs({
+			{"ltlsynt", std::string("#!/bin/sh\n") + wrong_strategy_text},
+			{"ltlfilt", "#!/bin/sh\nexec /bin/sleep 30\n"}});
+		synthesis_options opts;
+		opts.check = true;
+		auto r = synthesize("G a", {}, {"a"}, 1, opts);
+		REQUIRE_FALSE(r.has_value());
+		says_the_request_time_limit(r.report(), 1);
+	}
+
+	// The probes of a new ltlsynt and the ltlsynt calls of the request share
+	// its timeout: four probes of 2 s each do not fit in 3 s.
+	TEST_CASE("the probes of ltlsynt share the timeout of the request")
+	{
+		// each probe (only they pass -f) answers as a correct ltlsynt
+		// does, after 2 s
+		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n")
+			+ "[ \"$1\" = -f ] && /bin/sleep 2 >/dev/null 2>&1 </dev/null\n"
+			+ probe_answers + "echo REALIZABLE\n"}}, false);
+		const auto t0 = std::chrono::steady_clock::now();
+		auto r = synthesize("G a", {}, {"a"}, 3);
+		INFO("elapsed " << seconds_since(t0) << " s");
+		REQUIRE_FALSE(r.has_value());
+		says_the_request_time_limit(r.report(), 3);
+	}
+
+	// Every construction of a game gives up after 2 s: within a timeout of
+	// 3 s the second one is stopped, and no third one starts.
+	TEST_CASE("the constructions of a game share the timeout of the request")
+	{
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho call >> @DIR@/log\n"
+			"/bin/sleep 2 >/dev/null 2>&1 </dev/null\n"
+			"echo 'Too many acceptance sets used.  The limit is 32.' >&2\n"
+			"exit 2\n"}});
+		auto g = synthesize_game("G a", {}, {"a"}, 3);
+		REQUIRE_FALSE(g.has_value());
+		says_the_request_time_limit(g.report(), 3);
+		CHECK(count_lines(stubs.file("log")) <= 2u);
+	}
+
 	// The games of Algorithm D are kept in one cache for the process: the
 	// engine runs one call at a time, from whichever thread makes it.
 	TEST_CASE("a game read on one thread is not asked again on another")

@@ -11,7 +11,7 @@ if [ "$1" = -f ]; then
 	exit 0
 fi
 # Test stub standing in for Spot's ltlsynt: exit 0 with output that is not a
-# verdict line. Must be UNKNOWN, never UNREALIZABLE
-# (test_repl-ctl_star_cmd.cmake, ltl_cmd-garbage_output_is_unknown).
+# verdict line. Must be an internal error, never a verdict
+# (test_repl-ctl_star_cmd.cmake, ltl_cmd-garbage_output_is_an_internal_error).
 echo "this is not a verdict"
 exit 0
