@@ -578,12 +578,24 @@ struct off_typer {
 	/// its operands, which are read left to right.
 	int read(tref bfn, size_t s) {
 		frames.clear();
+		// on an error the binders of the quantifiers being read are
+		// popped, as when their bodies are read
+		const size_t stack_depth = bound_stack.size();
+		const size_t segs_depth = bound_segs.size();
+		auto abort = [&] {
+			frames.clear();
+			bound_stack.erase(bound_stack.begin() + stack_depth,
+				bound_stack.end());
+			bound_segs.erase(bound_segs.begin() + segs_depth,
+				bound_segs.end());
+			return -1;
+		};
 		int r = read_one(bfn, s);
 		while (!frames.empty()) {
-			if (err) { frames.clear(); return -1; }
+			if (err) return abort();
 			if (r != pending) read_took(frames.back(), r);
 			auto nx = read_next(frames.back());
-			if (err) { frames.clear(); return -1; }
+			if (err) return abort();
 			if (nx) { r = read_one(nx->first, nx->second); continue; }
 			read_frame done = std::move(frames.back());
 			frames.pop_back();
