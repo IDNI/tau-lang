@@ -621,8 +621,9 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0250_6_type_comprehensive_six_ty
 # EQUIV-01: r1 == r2, and CHECK(r1) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-equiv_01_r1_g_o_eq_0 "realizable G (o1[t] = 0)." ": T")
 add_repl_test(realizable_cmd-ltl_correctness-equiv_01_r2_not_f_not_o_eq_0 "realizable ! F (! (o1[t] = 0))." ": T")
-# EQUIV-03: r1 == r2 (identical spec), and CHECK(r1) -> both T
+# EQUIV-03: F(o=0) == T U (o=0); r1 == r2, and CHECK(r1) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-equiv_03_r1_f_o_eq_0 "realizable F (o1[t] = 0)." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-ltl_correctness-equiv_03_r2_t_until_o_eq_0 "realizable T until (o1[t] = 0)." ": T" REQUIRES ltlsynt)
 # EQUIV-04: r1 == r2, and CHECK(r1) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-equiv_04_r1_g_o_eq_0_and_g_o_eq_0 "realizable G (o1[t] = 0) && G (o1[t] = 0)." ": T")
 # EQUIV-05: r1 == r2, and CHECK(r1) -> both T
@@ -651,11 +652,11 @@ add_repl_test(realizable_cmd-ltl_correctness-equiv_17_r1_g_o_sbf_x_and_y "realiz
 add_repl_test(realizable_cmd-ltl_correctness-equiv_17_r2_not_f_not_o_sbf_x_and_y "realizable ! F (! (o1[t]:sbf = {X & Y}:sbf))." ": T")
 # EQUIV-18: r1 == r2, and CHECK(r1) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-equiv_18_r1_g_o_sbf_x_and_y_and_g_o_sbf_x_and_y "realizable G (o1[t]:sbf = {X & Y}:sbf) && G (o1[t]:sbf = {X & Y}:sbf)." ": T")
-# EQUIV-02/08/11/12: C++ checks r1 == r2 only; both are T (output-controlled).
+# EQUIV-02/08/11/12: r1 == r2, and CHECK(r1) -> both T (output-controlled).
 add_repl_test(realizable_cmd-ltl_correctness-equiv_02_r2_not_f_not_o_eq_1 "realizable ! F (! (o1[t] = 1))." ": T")
 # EQUIV-08: (o=0) R (o=1) == !(!(o=0) U !(o=1)); release satisfied by o=1 forever -> both T.
 add_repl_test(realizable_cmd-ltl_correctness-equiv_08_r1_o_eq_0_release_o_eq_1 "realizable (o1[t] = 0) release (o1[t] = 1)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_correctness-equiv_08_r2_not_not_o_eq_0_until_not_o_eq_1 "realizable ! (! (o1[t] = 0)) until (! (o1[t] = 1))." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-ltl_correctness-equiv_08_r2_not_not_o_eq_0_until_not_o_eq_1 "realizable ! ((! (o1[t] = 0)) until (! (o1[t] = 1)))." ": T" REQUIRES ltlsynt)
 # EQUIV-11: !!G(o=0) == G(o=0); G(o=0) realizable -> both T.
 add_repl_test(realizable_cmd-ltl_correctness-equiv_11_r2_not_not_g_o_eq_0 "realizable ! ! G (o1[t] = 0)." ": T")
 # EQUIV-12: !!F(o=1) == F(o=1); F(o=1) realizable -> both T.
@@ -679,7 +680,7 @@ add_repl_test(realizable_cmd-ltl_correctness-cross_06_safe_o_sbf_x_and_y "realiz
 # CROSS-07: ltl_r == safe_r, and CHECK(ltl_r) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-cross_07_ltl_g_o_bv8_b10110101 "realizable G (o1[t]:bv[8] = {#b10110101}:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_correctness-cross_07_safe_o_bv8_b10110101 "realizable (o1[t]:bv[8] = {#b10110101}:bv[8])." ": T")
-# CROSS-08: C++ checks ltl_r == safe_r only; the title says UNREALIZABLE but nothing asserts it.
+# CROSS-08: ltl_r == safe_r, and CHECK(ltl_r) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-cross_08_ltl_g_o_and_o_eq_0 "realizable G ((o1[t] & o1[t]) = 0)." ": T")
 add_repl_test(realizable_cmd-ltl_correctness-cross_08_safe_o_and_o_eq_0 "realizable ((o1[t] & o1[t]) = 0)." ": T")
 # The adversarial-strategy TEST_SUITE is migrated in test_repl-run_cmd.cmake.
