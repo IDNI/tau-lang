@@ -321,15 +321,25 @@ add_repl_test(early_time-explicit_finite_guards
 # The formula of a semantic negation is decided on its own, started at its
 # own deepest read: today the reads in it do not start the always part
 # around it, so the first formula is F (o2[0] is 0 and 1). explicit guarded
-# the always part from step 1, which made it T; a read back in the formula
-# of `-` is now refused, as in a { } constant.
+# the always part from step 1, which made it T; it now keeps the always
+# part and writes the start of the formula of `-` into it as a guard.
 add_repl_test(early_time-semantic_negation_verdict_today
 	"fragment ctl_star. sat (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
 	"%1: F[\r\n]" NO_TRACE REQUIRES ltlsynt)
-add_repl_test(early_time-explicit_refuses_semantic_negation_reading_back
+add_repl_test(early_time-explicit_semantic_negation_on_its_own
 	"fragment ctl_star. explicit (G (o2[t] = 0 && -(G i1[t-1] = 0))) && (F ([t = 0] && o2[t] = 1))"
-	"not rewritten: a semantic negation - whose formula reads back"
-	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+	"always \\(o2\\[t\\] = 0 && -\\(always \\(\\[t > 0\\] -> i1\\[t-1\\] = 0\\)\\)\\) && F"
+	FAIL_REGEX "not rewritten" NO_TRACE)
+# Today the formula of `-` starts at step 1, where its always part leaves
+# o2[0] free, so it is realizable and the formula is F; from step 0 it
+# would be unrealizable and the formula T. Its rewrite asks the always
+# part from step 1 and is F as well.
+add_repl_test(early_time-semantic_negation_reading_back_verdict_today
+	"fragment ctl_star. sat G (o3[t] = 0 && -((G (o2[t] = 0 && o1[t-1] = 0)) && F ([t = 0] && o2[t] = 1)))"
+	"%1: F[\r\n]" NO_TRACE REQUIRES ltlsynt)
+add_repl_test(early_time-semantic_negation_rewrite_verdict
+	"fragment ctl_star. sat always (o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) && F ([t = 0] && o2[t] = 1)))"
+	"%1: F[\r\n]" NO_TRACE REQUIRES ltlsynt)
 
 # The verdicts of explicit over a corpus (review c14-13): today's verdict of
 # each formula, and either a refusal or a rewrite with the same verdict that
