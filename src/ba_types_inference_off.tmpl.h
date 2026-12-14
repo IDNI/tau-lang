@@ -298,6 +298,11 @@ struct off_typer {
 		bool nonzero_leaf = false;
 		/// A member whose type is not known yet, for the message.
 		tref culprit = nullptr;
+		/// Casts to a bare family (`(bv) a`) whose operand is not typed
+		/// yet: such a cast is as wide as its operand, which may be of
+		/// width 0, so the segment is neither known to be the zero nor
+		/// known not to be.
+		size_t deferred = 0;
 	};
 	std::vector<size_t> up;
 	std::vector<seg_t> segs;
@@ -414,6 +419,7 @@ struct off_typer {
 		up[b] = a;
 		segs[a].zero = segs[a].zero && segs[b].zero;
 		segs[a].nonzero_leaf = segs[a].nonzero_leaf || segs[b].nonzero_leaf;
+		segs[a].deferred += segs[b].deferred;
 		if (!segs[a].culprit) segs[a].culprit = segs[b].culprit;
 		set_type(a, segs[b].type, what);
 	}
@@ -732,18 +738,27 @@ struct off_typer {
 			it.bsegs = bound_snapshot();
 			off_typer sub(resolver, fsyms, st);
 			setup_cast_typer(sub, it);
-			auto [typed, ok] = sub.type_term(operand, 0);
+			// the operand is a term of the cast's family: a family with
+			// arithmetic is what makes an operand of nothing but `0` the
+			// zero of width 0 (`(bv[8]) 0` is 8 bits wide). The cast's
+			// width is not the operand's: `(bv[16]) x:bv[8]`.
+			auto [typed, ok] = sub.type_term(operand,
+				ct ? family_of(ct) : 0);
 			if (sub.err) { fail(*sub.err); return -1; }
+			const bool bare = !ct || type_needs_param<node>(ct);
 			if (!ok) {
 				// the operand's width is not known yet: when the cast
 				// names its width, the operand is typed again once the
 				// rest of the term has typed its variables
 				it.operand = nullptr;
 				it.cast_type = ct;
-				segs[find(s)].nonzero_leaf = true;
+				// a cast of a written width is that wide, never the
+				// zero; a bare one is as wide as its operand
+				if (bare) ++segs[find(s)].deferred;
+				else segs[find(s)].nonzero_leaf = true;
 				if (!segs[find(s)].culprit)
 					segs[find(s)].culprit = sub.culprit_or(operand);
-				if (ct && !type_needs_param<node>(ct)) set_type(s, ct, bfn);
+				if (!bare) set_type(s, ct, bfn);
 				int self = add_item(std::move(it));
 				deferred_casts.push_back(self);
 				return self;
@@ -754,8 +769,16 @@ struct off_typer {
 			if (sub.zero_divisor) zero_divisor = true;
 			size_t ot = tau::get(typed).get_ba_type();
 			it.operand = typed, it.operand_type = ot;
+			// `(bv) a` of an `a` of width 0 (`(bv) 0`) is of width 0
+			// too: the zero of whatever it meets, as `a` is
+			if (bare && sub.operand_zero) {
+				it.cast_type = ct;
+				it.operand_type = 0;
+				if (ct) set_type(s, ct, bfn);
+				return add_item(std::move(it));
+			}
 			// a bare family cast takes the width of its operand
-			if (!ct || type_needs_param<node>(ct)) {
+			if (bare) {
 				if (ct && ot) {
 					auto u = unify<node>(ct, ot);
 					if (u.has_value()) ct = u.value();
@@ -955,7 +978,8 @@ struct off_typer {
 			off_typer sub(resolver, fsyms, st);
 			setup_cast_typer(sub, it);
 			size_t ct = it.cast_type;
-			auto [typed, ok] = sub.type_term(operand, 0);
+			auto [typed, ok] = sub.type_term(operand,
+				ct ? family_of(ct) : 0);
 			if (sub.err) { fail(*sub.err); return; }
 			if (!ok) { pending_cast = true; continue; }
 			for (tref g : sub.guards_out) extra_guards.push_back(g);
@@ -964,12 +988,20 @@ struct off_typer {
 			if (sub.zero_divisor) zero_divisor = true;
 			size_t ot = tau::get(typed).get_ba_type();
 			if (!ct || type_needs_param<node>(ct)) {
-				if (ct && ot) {
-					auto u = unify<node>(ct, ot);
-					if (u.has_value()) ct = u.value();
-					else note_pending_failure(std::move(u));
-				} else ct = ot;
-				set_type(it.seg, ct, it.bf);
+				// the bare cast is no longer open: of width 0 with its
+				// operand (`(bv) (0 / y)`), else as wide as it
+				--segs[find(it.seg)].deferred;
+				if (sub.operand_zero) {
+					if (ct) set_type(it.seg, ct, it.bf);
+				} else {
+					segs[find(it.seg)].nonzero_leaf = true;
+					if (ct && ot) {
+						auto u = unify<node>(ct, ot);
+						if (u.has_value()) ct = u.value();
+						else note_pending_failure(std::move(u));
+					} else ct = ot;
+					set_type(it.seg, ct, it.bf);
+				}
 			}
 			it.operand = typed;
 			it.cast_type = ct;
@@ -1019,7 +1051,8 @@ struct off_typer {
 		if (w == 0) {
 			// the zero fits any width
 			if (!segs[s].type || type_needs_param<node>(segs[s].type)) {
-				if (!segs[s].nonzero_leaf && !segs[s].zero)
+				if (!segs[s].nonzero_leaf && !segs[s].zero
+					&& !segs[s].deferred)
 					return segs[s].zero = true, true;
 			}
 			return false;
@@ -1259,7 +1292,7 @@ struct off_typer {
 				// once its family is known to have arithmetic
 				for (size_t s = 0; s < segs.size(); ++s) {
 					if (find(s) != s || resolved(s)) continue;
-					if (segs[s].nonzero_leaf) continue;
+					if (segs[s].nonzero_leaf || segs[s].deferred) continue;
 					if (!segs[s].type || !off_arith_type<node>(segs[s].type))
 						continue;
 					if (produced(s)) continue;
@@ -1273,7 +1306,8 @@ struct off_typer {
 	/// leaf, or an operator computes it. Backward inference gives a width
 	/// only to such a segment.
 	bool not_zero_only(size_t s) {
-		return segs[find(s)].nonzero_leaf || produced(s);
+		return segs[find(s)].nonzero_leaf || segs[find(s)].deferred
+			|| produced(s);
 	}
 
 	/// Whether segment @p s is the result of a constraint (its width then
