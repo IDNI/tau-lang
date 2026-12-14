@@ -547,7 +547,8 @@ struct bdd_handle {
 	 * of the integers modulo 2^61 - 1. Equal functions over equal names get
 	 * equal hashes in every session; two different functions have
 	 * different polynomials, which meet at that point only by chance.
-	 * Computed once per handle, each node once. Over another leaf algebra,
+	 * Computed once per handle, each node once, and not below a node whose
+	 * function a live handle has hashed already. Over another leaf algebra,
 	 * the hash of the reference.
 	 */
 	std::uint64_t hash() const {
@@ -595,6 +596,16 @@ struct bdd_handle {
 			const bdd_ref x = todo.back();
 			if (known(x)) { todo.pop_back(); continue; }
 			const bdd_node_t n = engine::get_node(x);
+			// a function a live handle has hashed already: its value, so
+			// a function built on a hashed one in a few new nodes is
+			// hashed in as many steps
+			if (auto it = Mn().find(n); it != Mn().end()
+				&& it->second->hashed)
+			{
+				value.emplace(x, it->second->hash_value);
+				todo.pop_back();
+				continue;
+			}
 			const auto h = known(n.h), l = known(n.l);
 			if (!h) todo.push_back(n.h);
 			if (!l) todo.push_back(n.l);
