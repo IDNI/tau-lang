@@ -67,3 +67,16 @@ add_repl_test(ltl_data_fixpoint-strategy_check_runs_to_its_fixpoint
 	FAIL_REGEX "UNKNOWN|%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt
 	ENV "TAU_TEST_DATA_GAME_MAX_NODES=1" "TAU_LTL_DATA_FIXPOINT_ROUNDS=1")
+
+# CONTROL (the code before the change gives this answer too): with no
+# round cap, the time limit of the command bounds a fixpoint. Over formulas
+# (a node table of one node), the environment can lower i1 by one at each
+# step for up to 100 steps, so the regions grow by one value per round for
+# about a hundred rounds; each round eliminates quantifiers over bv[8]. The
+# answer names the limit, or, on a machine fast enough, is the verdict T.
+add_repl_test(ltl_data_fixpoint-control_long_chain_ends_at_the_time_limit
+	"realizable (sometimes (i1[t]:bv[8] >= i1[t-1]:bv[8] || i1[t]:bv[8] > {100}:bv[8])) && (always o1[t]:bv[8] = i1[t]:bv[8])."
+	"time limit reached|%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "UNKNOWN|%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" TIMEOUT 60
+	FLAGS --time-limit 2 REQUIRES ltlsynt
+	ENV "TAU_TEST_DATA_GAME_MAX_NODES=1")
