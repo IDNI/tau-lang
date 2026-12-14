@@ -3296,7 +3296,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< bool_available_options;
 		break;
-	case tau::history_sym: out
+	case tau::history_sym:
+	case tau::abs_history_sym:
+	case tau::rel_history_sym: out
 		<< "the history command shows all stored Tau expressions in the repl history\n"
 		<< "\n"
 		<< "  history or hist                 shows all stored Tau expressions\n"
@@ -3450,7 +3452,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "options:\n"
 		<< "  --min, --minimum                   computes a minimum solution of the system of equations\n"
 		<< "  --max, --maximum                   computes a maximum solution of the system of equations\n"
-		<< "  --<type>                           uses the specified type for the solution (sbf or tau)\n"
+		<< "  --<type>                           uses the specified type for the solution ("
+		<< node::ba::types_joined() << ")\n"
 		<< "\n"
 		<< "every value of the assignment is a constant (lgrs gives the reproductive solution)\n"
 		<< "with an option, put the formula in parentheses: solve --min (x = y)\n"
