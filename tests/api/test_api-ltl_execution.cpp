@@ -270,6 +270,22 @@ bool has_warning(const report& rep) {
 	});
 }
 
+// Whether @p rep holds a warning whose message holds @p text.
+bool has_warning_with(const report& rep, std::string_view text) {
+	return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+		return idni::diagnostics::is_warning(n.tag)
+			&& rep.str(n.key).find(text) != std::string::npos;
+	});
+}
+
+// Takes what is written to std::cerr, where the log writes its warnings,
+// while it lives.
+struct cerr_capture {
+	std::ostringstream text;
+	std::streambuf* saved = std::cerr.rdbuf(text.rdbuf());
+	~cerr_capture() { std::cerr.rdbuf(saved); }
+};
+
 // Restores the color and highlighting switches of the text the engine
 // prints.
 struct colors_guard {
@@ -404,6 +420,29 @@ TEST_SUITE("Tau API - interpreter calls") {
 		auto garbage = tau_api::can_extend(i.value(), ")(");
 		CHECK_FALSE(garbage.has_value());
 		CHECK(garbage.report().has_error());
+	}
+
+	// A revision that gives the running specification up for the update
+	// clause says so in the report of the call that asked for it, and
+	// nowhere else: can_extend replaces nothing, and its caller decides
+	// what to print.
+	TEST_CASE("can_extend reports a revision that drops the spec and logs "
+		"nothing")
+	{
+		auto i = tau_api::get_interpreter("always o74[t]:sbf = 0.");
+		REQUIRE_MESSAGE(i.has_value(), i.report());
+		std::string logged;
+		auto r = [&] {
+			cerr_capture err;
+			auto asked = tau_api::can_extend(i.value(),
+				"F (o74[t]:sbf = 1)");
+			logged = err.text.str();
+			return asked;
+		}();
+		REQUIRE_MESSAGE(r.has_value(), r.report());
+		CHECK(logged.find("accumulated specification") == std::string::npos);
+		CHECK(has_warning_with(r.report(), "the update clause replaces the "
+			"accumulated specification"));
 	}
 
 	TEST_CASE("update commits the revision it accepts, and only that") {
