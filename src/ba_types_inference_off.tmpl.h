@@ -1795,7 +1795,11 @@ struct off_typer {
 			tref operand = tau::get(it.inner).first();
 			off_typer sub(resolver, fsyms, st);
 			setup_cast_typer(sub, it);
-			auto [typed, ok] = sub.type_term(operand, 0);
+			// a term of the cast's family, which makes an operand of
+			// nothing but `0` the zero: such an operand types, and the
+			// term itself is named, as before
+			auto [typed, ok] = sub.type_term(operand,
+				it.cast_type ? family_of(it.cast_type) : 0);
 			(void)typed;
 			if (!ok && !sub.err) return sub.undetermined_member(operand);
 		}
