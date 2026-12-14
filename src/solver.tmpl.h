@@ -2537,16 +2537,21 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				root(k);
 				return k;
 			};
+			// the types of the atoms that read each free capture
+			std::map<std::string, std::set<size_t>> capture_types;
 			auto clause_keys = [&](tref clause) {
 				std::vector<std::string> keys;
+				const size_t ct = find_ba_type<node>(clause);
 				for (tref v : get_free_vars<node>(clause)) {
-					if (!tau::get(v).is(tau::variable))
+					if (!tau::get(v).is(tau::variable)) {
 						keys.push_back("c" + variable_key<node>(v));
+						if (ct && ct != untyped_type_id<node>())
+							capture_types[keys.back()].insert(ct);
+					}
 					else if (const size_t t = find_ba_type<node>(v); t)
 						keys.push_back(type_key(t));
 				}
-				if (const size_t t = find_ba_type<node>(clause); t)
-					keys.push_back(type_key(t));
+				if (ct) keys.push_back(type_key(ct));
 				return keys;
 			};
 			struct path_clauses {
@@ -2599,12 +2604,28 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					if (ts.size() > 1 && std::ranges::any_of(ts,
 						[](size_t t) { return t && t != untyped_type_id<node>()
 							&& pack_type_is_non_aba_omcat<node>(t); }))
+					{
+						// A free capture of the group that atoms of two types
+						// read has no one type: the formula is ill-typed,
+						// which the error says.
+						std::string capture;
+						for (const auto& [k, cts] : capture_types)
+							if (cts.size() > 1 && root(k) == g) {
+								capture = k.substr(1);
+								break;
+							}
+						if (!capture.empty())
+							return r.with_error(code::type_error,
+								"a free capture is compared with values of "
+								"two types, so it has no one type",
+								{{label::value, capture}});
 						return r.with_error(code::unsupported_operation,
 							"--min and --max do not order a value of a "
 							"point type that an atom relates to a value "
 							"of another type",
 							{{label::value, truncate_for_message(
 								tau::get(form).to_str())}});
+					}
 			}
 			for (auto& gr : groups) {
 				std::set<std::string> asked;
