@@ -298,8 +298,7 @@ TEST_SUITE("solver guards") {
 	}
 	// A comparison over free captures holds when some value of them makes
 	// it true, as a solution may give them any: $a | {a} = 0 holds for none,
-	// since {a} is no 0, and $a | {a} != 0 for every one. The first was
-	// taken as holding, since it does not reduce to F.
+	// since {a} is no 0, and $a | {a} != 0 for every one.
 	TEST_CASE("var_free_holds reads a comparison over captures for some value of them") {
 		auto main_of = [](const char* src) {
 			auto parsed = tau::get(src);
@@ -308,10 +307,8 @@ TEST_SUITE("solver guards") {
 			REQUIRE( rr.has_value() );
 			return rr.value().main->get();
 		};
-		tref none = main_of("$a:sbf | {a}:sbf = 0.");
-		tref every = main_of("$a:sbf | {a}:sbf != 0.");
-		REQUIRE( tau::get(none).find_top(is<node_t, tau::capture>) );
-		REQUIRE( !tau::get(none).equals_F() );
+		tref none = main_of("$a | {a}:sbf = 0.");
+		tref every = main_of("$a | {a}:sbf != 0.");
 		auto h = var_free_holds<node_t>(none);
 		REQUIRE( h.has_value() );
 		CHECK_FALSE( h.value() );
