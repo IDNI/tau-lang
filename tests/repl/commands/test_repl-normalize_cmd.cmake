@@ -110,10 +110,11 @@ add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
 # first: a formula with no bitvector content at all passed
 # is_bv_solvable_formula vacuously and was handed to a solver that cannot
 # translate it, making a working normalization look like it had failed.
-# add_repl_test fails the test on any "Error" in the output, which is the point.
+# The case fails on that message.
 add_repl_test(normalize_cmd-prior_step_recurrence_no_cvc5_error
 	"g[0](y) := 0. g[n](y) := g[n-1](y)'. normalize g[5](1)"
-	"1")
+	"%1: 1[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Failed to translate the formula to cvc5")
 
 # A definition set whose unfolding grows instead of oscillating is not covered
 # here: no revisit check can catch it, only repeat_all's round cap, which is
@@ -248,6 +249,22 @@ add_repl_test(normalize_cmd-cast_of_tau_stream_rejected
 add_repl_test(normalize_cmd-cast_result_meets_sbf_rejected
 	"n ((bv[8]) x:bv[4]) & y:sbf = 0" "Incompatible type information" NO_FAIL_REGEX)
 
+# A type conflict names the element that conflicts and the element that gave
+# the type it conflicts with, in either order of writing, and never an element
+# with no type of its own (x in the last case).
+add_repl_test(normalize_cmd-type_conflict_names_both_elements
+	"n x:sbf = y:bv[8]"
+	"Incompatible type information in y, expected :sbf, found :bv\\[8\\] \\(x has :sbf\\)"
+	NO_FAIL_REGEX)
+add_repl_test(normalize_cmd-type_conflict_names_both_elements_reversed
+	"n y:bv[8] = x:sbf"
+	"Incompatible type information in y, expected :sbf, found :bv\\[8\\] \\(x has :sbf\\)"
+	NO_FAIL_REGEX)
+add_repl_test(normalize_cmd-type_conflict_names_the_element_that_gave_the_type
+	"n x = y:sbf & z:bv[8]"
+	"Incompatible type information in z, expected :sbf, found :bv\\[8\\] \\(y has :sbf\\)"
+	NO_FAIL_REGEX)
+
 # A constant that does not parse under its type: inference names the
 # constant and the type, and the BA parser says why -- inside a cast's
 # operand too, where the failure used to read as an untyped operand.
@@ -263,8 +280,9 @@ add_repl_test(normalize_cmd-unparsable_cast_operand_gives_reason
 # rejected by type inference, and the rejection names the type.
 add_repl_test(normalize_cmd-arith_on_type_without_arith_ops_rejected
 	"n x:sbf + y:sbf = 0" "The type :sbf has no arithmetic operations" NO_FAIL_REGEX)
+# The result type of a cast types an untyped sibling: y is bv[8].
 add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
-	"n (bv[8]) x:bv[4] = y" "y")
+	"enable print-types. n (bv[8]) x:bv[4] = y" "%1: [^\r\n]*y:bv\\[8\\]")
 
 # A cast to the type its operand already has is the operand. x = 0 and
 # x != 0 contradict each other, so the sat answers are F; 5/2 lies between
@@ -748,3 +766,16 @@ add_repl_test(normalize_cmd-undefined_reference_settles "n u(y)" ": u\\(y\\)" TI
 add_repl_test(normalize_cmd-free_captures "n \\$c = 0 && \\$d != 0"
 	"%[0-9]+: (\\$d != 0 && \\$c = 0|\\$c = 0 && \\$d != 0)")
 add_repl_test(normalize_cmd-bound_capture "n ex \\$c (\\$c = 0)" "%[0-9]+: T")
+
+# A block over variable-disjoint parts is eliminated part by part: the parts'
+# results are the result, one small disjunct per part, at once (before: a
+# Shannon expansion over every part, 48 s for six parts).
+add_repl_test(normalize_cmd-block_over_disjoint_parts
+	"n all x1,x2,x3,x4,x5,x6 (((x1:sbf a1:sbf != 0 && c1:sbf = 0) || (x1' b1:sbf != 0 && d1:sbf = 0)) || ((x2:sbf a2:sbf != 0 && c2:sbf = 0) || (x2' b2:sbf != 0 && d2:sbf = 0)) || ((x3:sbf a3:sbf != 0 && c3:sbf = 0) || (x3' b3:sbf != 0 && d3:sbf = 0)) || ((x4:sbf a4:sbf != 0 && c4:sbf = 0) || (x4' b4:sbf != 0 && d4:sbf = 0)) || ((x5:sbf a5:sbf != 0 && c5:sbf = 0) || (x5' b5:sbf != 0 && d5:sbf = 0)) || ((x6:sbf a6:sbf != 0 && c6:sbf = 0) || (x6' b6:sbf != 0 && d6:sbf = 0)))"
+	"%1: [^\r\n]*(a6 b6|b6 a6) != 0" TIMEOUT 60)
+
+# A fallback belongs to a fixed-point call, written without an index: an
+# indexed call with a fallback is refused, not read as the fixed-point call.
+add_repl_test(normalize_cmd-indexed_call_with_fallback_refused
+	"f[0](x) := x = 0. f[n](x) := f[n-1](x'). normalize f[1](y) fallback T"
+	"A fallback applies only to a fixed-point call" NO_FAIL_REGEX)

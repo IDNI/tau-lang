@@ -239,14 +239,8 @@ result<tref> transform_io_var(tref io_var, int_t time_point) {
 	int_t shift = get_io_var_shift<node>(io_var);
 	size_t type = tau::get(io_var).get_ba_type();
 	// The input/output data bit is assigned while parsing a *spec*; it is not
-	// derived from the `i`/`o` name prefix. So an io_var that reached here
-	// without going through spec parsing is neither is_input_variable() nor
-	// is_output_variable(), and testing only the former and falling to an
-	// `else` silently rebuilt such a variable as an *output*:
-	// transform_io_var(i1[t-2], 5) returned i1[3] with is_output_variable()
-	// == true. Every production caller does work on spec-parsed trees, which
-	// is exactly why the unclassified case must be reported rather than
-	// defaulted -- it is otherwise a wrong answer nothing reports.
+	// derived from the `i`/`o` name prefix. An unclassified variable is an
+	// error.
 	if (tau::get(io_var).is_input_variable())
 		return r.with_value(tau::trim(build_in_var_at_n<node>(
 			get_var_name_node<node>(io_var), time_point - shift, type)));
@@ -2214,8 +2208,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 
 	// Create the initial phase of the always part. A failed result (as
 	// opposed to an engaged `T`, which just means "no initial segment",
-	// the max_st_lookback == 0 case) is a normalization failure -- a D4
-	// bv-widening cap violation -- and must be propagated like every other
+	// the max_st_lookback == 0 case) is a normalization failure -- a width
+	// cap of the bitvector widening -- and must be propagated like every other
 	// guarded site below: continuing with `run = nullptr` would silently
 	// DROP the initial-run conjuncts and make the remaining search easier,
 	// i.e. answer satisfiable/realizable when it must not.
@@ -3430,7 +3424,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			return pass_on_no_verdict(r);
 		}
 		// Keep the decision's report on the success path too: it carries
-		// the ltlsynt call count, which PWR-R6-01 measures.
+		// the ltlsynt call count, which the case [PWR-R6-01] of
+		// tests/unit/test_pointwise_revision.cpp reads.
 		const bool value = realizable.value();
 		r.merge(std::move(realizable));
 		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
@@ -3701,8 +3696,12 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// sat routes to the LTL pipeline is decided there. So is a
 			// path of a formula kept as written that has a temporal
 			// operator below a negation: the unrolling refuses it, and
-			// is_tau_formula_sat normalizes it first.
+			// is_tau_formula_sat normalizes it first. And so is a path
+			// with an E, an A or a semantic negation, which the unrolling
+			// would read as the always and sometimes statements inside
+			// it: E (sometimes x) is not sometimes x.
 			if (sat_has_ltl_operators<node>(clause)
+				|| has_ctl_star_operators<node>(clause)
 				|| !temporal_layer_is_positive<node>(clause))
 			{
 				auto sat = is_tau_formula_sat<node>(clause, start_time,

@@ -59,7 +59,7 @@ add_repl_test(lgrs_trivial-control_sbf_no_solution "lgrs x:sbf & {a}:sbf = {b}:s
 add_repl_test(lgrs_trivial-control_bv_constant "lgrs x:bv[2] = {1}:bv[2]"
 	"solution: \\{[\r\n]+[^\r\n]*x := \\{ 1 \\}:bv\\[2\\][\r\n]+\\}" NO_TRACE)
 add_repl_test(lgrs_trivial-control_disjunction_refused "lgrs x:sbf = 0 || y:sbf = 0"
-	"Invalid argument" NO_TRACE NO_FAIL_REGEX)
+	"lgrs takes one equation between Boolean terms" NO_TRACE NO_FAIL_REGEX)
 # an argument that cannot be read reports its error once (reading it again as
 # written is only for an argument that folded to T)
 add_repl_test(lgrs_trivial-control_error_once "lgrs %5"

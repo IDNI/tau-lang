@@ -157,9 +157,11 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 		ba_component_factoring = state;
 	}
 
-	/// Set the cap on pinned decided rows, owned by tau_ba.h.
+	/// Set the cap on pinned decided rows, owned by tau_ba.h; the pins
+	/// above it are released at once.
 	static void set_ba_decision_pins(size_t n) {
 		idni::tau_lang::ba_decision_pins = n;
+		trim_decided_key_pins();
 	}
 
 	/// Read the cap on pinned decided rows, owned by tau_ba.h; 0 pins

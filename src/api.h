@@ -188,10 +188,9 @@ struct api {
 	 * @brief Select the cvc5 option set (see `cvc5_option_set`).
 	 *
 	 * Values follow the `cvc5_option_set` enumerators; an out-of-range
-	 * value selects the default `ext_rewrite_no_models`. Must be set before the first solver
-	 * query: `bv_formula_sat_status` memoizes verdicts keyed on the
-	 * formula alone, so a mid-process flip would serve answers computed
-	 * under the previous option set.
+	 * value selects the default `ext_rewrite_no_models`. A change clears
+	 * the verdicts of `bv_formula_sat_status`: `semantic_options_fingerprint`
+	 * mixes the option set in.
 	 */
 	static void set_cvc5_options(int set);
 	/**
@@ -284,11 +283,12 @@ struct api {
 	/**
 	 * @brief Cap on live interned tree nodes; 0 = unlimited (default).
 	 *
-	 * Checked on entry to every api call: a call that starts with the
-	 * store already at or above the cap returns an error without doing
-	 * any work, while a call that was allowed to start returns its value
-	 * whatever it does to the store. See `tau_memory_budget.h` for what
-	 * this does and does not bound.
+	 * Checked on entry to every api call made outside any other: a call
+	 * that starts with the store already at or above the cap returns an
+	 * error without doing any work, while a call that was allowed to
+	 * start returns its value whatever it does to the store, the calls
+	 * it makes itself included. See `tau_memory_budget.h` for what this
+	 * does and does not bound.
 	 */
 	static void set_tref_budget(size_t n);
 	/**
@@ -983,8 +983,12 @@ struct api {
 	/// @copydoc onf(const std::string&, const std::string&)
 	static result<htref> onf(htref formula, htref var);
 
-	/// Prenex normal form is not implemented: every overload reports
-	/// `code::unsupported_operation`. `nnf` and `qelim` are the alternatives.
+	/// Prenex normal form is not implemented: the tref and htref overloads
+	/// report `code::unsupported_operation` for any formula, without typing
+	/// it or applying its definitions, and `code::invalid_argument` for a
+	/// null one. The string overload reads its text first, so a text that
+	/// does not read reports why instead. `nnf` and `qelim` are the
+	/// alternatives.
 	static result<std::string> pnf(const std::string& formula);
 	/// @copydoc pnf(const std::string&)
 	static result<tref> pnf(tref formula);
@@ -1194,8 +1198,11 @@ struct api {
 	/// true, so the atom reads the value Tau gives the operation there; a
 	/// guarded operation (`i2 != 0 && o1 = i1 / i2 || ...`) does not warn.
 	/// For a realizable @p spec the warning says whether a controller can
-	/// avoid the case. Off with `overflow-warnings`; at most
-	/// overflow_warnings_max operations are checked. The REPL's
+	/// avoid the case. A specification is checked as its main formula,
+	/// its definitions applied. A case whose check gives no verdict warns
+	/// that it could not be decided; the reports of the checks join @p r
+	/// with no message of theirs printed. Off with `overflow-warnings`; at
+	/// most overflow_warnings_max operations are checked. The REPL's
 	/// `realizable` and `unrealizable` and the string API call it.
 	static void add_overflow_warnings(tref spec, result<bool>& r);
 	/// Append to @p r, the result of a satisfiability check of @p spec, a
@@ -1471,9 +1478,13 @@ struct api {
 	/// @param quit_on_idle  When true, stop instead of prompting once the
 	///   loop goes idle (matches the CLI's `-q`); when false (default),
 	///   prompt interactively.
+	/// @param step_report  Optional callback that takes the report of each
+	///   step once it is done (interpreter::run_loop); without one, the
+	///   warnings of a step print at the step and the rest is dropped.
 	/// @return true when the loop ends; an error without a value
 	///   (code::runtime_error) when a step fails.
-	static result<bool> run(interpreter<node>& i, bool quit_on_idle = false);
+	static result<bool> run(interpreter<node>& i, bool quit_on_idle = false,
+		const std::function<void(report&&)>& step_report = {});
 
 	/// Per-revision realisability pre-check: would merging `psi` with
 	/// @p i's running spec keep it realisable?  Dry-runs the same planner
@@ -1506,7 +1517,8 @@ struct api {
 	/// Strengthen a spec with operator preferences (lex-priority; see
 	/// preferences.h). Parses @p spec, then applies the ordered
 	/// preferences to its main formula, its definitions applied, dropping
-	/// any that would make the spec unrealisable.
+	/// any that would make the spec unrealisable; the report names each
+	/// dropped preference and says why it was dropped.
 	/// @return The strengthened formula, serialized as a specification
 	///         that parses again, or a structured error if @p spec fails
 	///         to parse.

@@ -83,13 +83,18 @@ template<NodeType node>
 std::variant<size_t, inference_error> type_scoped_resolver<node>::merge(const trefs& ts) {
 	if (ts.empty()) return untyped_type_id<node>();
 	if (ts.size() < 2) return type_id_of(ts[0]);
-	size_t type_id = 0;
+	size_t type_id = type_id_of(ts[0]);
+	// the element whose set last changed the merged type: a conflict names
+	// it beside the element that conflicts
+	tref source = ts[0];
 	for (size_t i = 1; i < ts.size(); ++i) {
 		auto res = merge(ts[0], ts[i]);
 		if (auto* e = std::get_if<inference_error>(&res))
 			return inference_error{ts[i], type_id_of(ts[0]),
-				type_id_of(ts[i]), std::move(e->detail)};
-		type_id = std::get<size_t>(res);
+				type_id_of(ts[i]), std::move(e->detail), source};
+		const size_t merged = std::get<size_t>(res);
+		if (merged != type_id) source = ts[i];
+		type_id = merged;
 	}
 	return type_id;
 }

@@ -27,6 +27,7 @@
 
 #include "tlsf_parser.generated.h"
 #include "tau_diagnostics.h"
+#include "interpreter.h"
 
 namespace idni::tau_lang {
 
@@ -175,8 +176,10 @@ inline bool read_as_operator(const std::string& s) {
 /**
  * @brief The Tau specification of the TLSF basic specification @p text.
  * @return The specification text, with a stream definition per signal; an
- * error for text that is not TLSF basic, for strict or Moore semantics, and
- * for a signal whose name Tau reads as an operator.
+ * error for text that is not TLSF basic, for strict or Moore semantics, for
+ * a signal whose name Tau reads as an operator or keeps for its own streams
+ * (is_reserved_stream_name), and for a signal declared both as an input and
+ * as an output.
  */
 inline result<std::string> tlsf_to_tau(const std::string& text) {
 	using namespace tlsf_detail;
@@ -231,6 +234,10 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 					"as an operator (G, F, O, H, A or E) before the rest "
 					"of the name; rename the signal",
 					{{label::name, a}});
+				if (is_reserved_stream_name(a)) return rv.with_error(
+					code::unsupported_operation,
+					"a TLSF signal bears a name Tau keeps for its own "
+					"streams; rename the signal", {{label::name, a}});
 				into.insert(a);
 			}
 		}
@@ -238,6 +245,11 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 	};
 	TAU_TRY_VOID(signals(nt::inputs, cv.inputs));
 	TAU_TRY_VOID(signals(nt::outputs, cv.outputs));
+	// TLSF declares the inputs and the outputs as two disjoint sets
+	for (const auto& a : cv.outputs)
+		if (cv.inputs.contains(a)) return r.with_error(code::parse_error,
+			"a TLSF signal is declared both as an input and as an "
+			"output", {{label::name, a}});
 	// the formulas of the sections of `kind`, read under `always` when
 	// `temporal`
 	auto section = [&](size_t kind, bool temporal)

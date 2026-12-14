@@ -8,8 +8,8 @@
 #ifndef __IDNI__TAU__DICT_H__
 #define __IDNI__TAU__DICT_H__
 
+#include <deque>
 #include <string>
-#include <vector>
 #include <unordered_map>
 
 // -----------------------------------------------------------------------------
@@ -17,9 +17,15 @@
 
 namespace idni::tau_lang {
 
-/** @brief Return the global string table (index 0 is the empty string). */
-inline std::vector<std::string>& S() {
-	static std::vector<std::string> S{ "" };                // strings
+/**
+ * @brief Return the global string table (index 0 is the empty string).
+ *
+ * A deque, so that adding a string moves none of the strings before it: a
+ * reference that `dict(size_t)` hands out stays valid for the life of the
+ * process.
+ */
+inline std::deque<std::string>& S() {
+	static std::deque<std::string> S{ "" };                 // strings
 	return S;
 }
 
@@ -37,8 +43,8 @@ inline size_t dict(const std::string& s) {
 /**
  * @brief Return the string registered under integer @p id.
  * @param id Id previously returned by `dict(string)`.
- * @return Reference to the corresponding string; it stays valid only until
- * the next registration of a new string.
+ * @return Reference to the corresponding string, valid for the life of the
+ * process: the table only grows, and a new string moves no other.
  * @pre @p id is a registered id; an unknown id asserts in a DEBUG build and
  * reads as the empty string otherwise.
  */

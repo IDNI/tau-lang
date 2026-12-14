@@ -11,6 +11,7 @@
 #include "tau_ctypes.h"
 
 #include <boost/log/core.hpp>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -451,24 +452,26 @@ extern "C" const char* tau_lang_mealy_input_vars(int64_t handle) {
 }
 
 extern "C" int64_t tau_lang_mealy_state(int64_t handle) {
-	engine_lock lock;
-	g_last_error.clear();
-	auto* interp = find_interpreter(handle);
-	return interp ? static_cast<int64_t>(interp->time_point) : -1;
+	return guarded_call<int64_t>(-1, [&]() -> int64_t {
+		auto* interp = find_interpreter(handle);
+		return interp ? static_cast<int64_t>(interp->time_point) : -1;
+	});
 }
 
 extern "C" void tau_lang_mealy_free(int64_t handle) {
-	engine_lock lock;
-	g_interpreters.erase(handle);
+	guarded_call(0, [&] {
+		g_interpreters.erase(handle);
+		return 0;
+	});
 }
 
 extern "C" int64_t tau_lang_reset(void) {
-	engine_lock lock;
-	g_last_error.clear();
-	// The machines go first: an interpreter holds raw trefs the sweep in
-	// api::reset cannot see.
-	g_interpreters.clear();
-	return static_cast<int64_t>(tau_api::reset());
+	return guarded_call<int64_t>(-1, [] {
+		// The machines go first: an interpreter holds raw trefs the
+		// sweep in api::reset cannot see.
+		g_interpreters.clear();
+		return static_cast<int64_t>(tau_api::reset());
+	});
 }
 
 namespace {
@@ -496,93 +499,102 @@ void set_report_error(const Result& r) {
 } // namespace
 
 extern "C" int tau_lang_set_limit(const char* name, uint64_t value) {
-	engine_lock lock;
-	g_last_error.clear();
-	const auto* l = find_limit(name);
-	if (!l) {
-		g_last_error = std::string("no runtime limit named ")
-			+ (name ? name : "(null)");
-		return -1;
-	}
-	l->set(static_cast<size_t>(value));
-	return 0;
+	return guarded_call(-1, [&] {
+		const auto* l = find_limit(name);
+		if (!l) {
+			g_last_error = std::string("no runtime limit named ")
+				+ (name ? name : "(null)");
+			return -1;
+		}
+		l->set(static_cast<size_t>(value));
+		return 0;
+	});
 }
 
 extern "C" int tau_lang_get_limit(const char* name, uint64_t* value) {
-	engine_lock lock;
-	g_last_error.clear();
-	const auto* l = find_limit(name);
-	if (!l) {
-		g_last_error = std::string("no runtime limit named ")
-			+ (name ? name : "(null)");
-		return -1;
-	}
-	if (value) *value = static_cast<uint64_t>(l->get());
-	return 0;
+	return guarded_call(-1, [&] {
+		const auto* l = find_limit(name);
+		if (!l) {
+			g_last_error = std::string("no runtime limit named ")
+				+ (name ? name : "(null)");
+			return -1;
+		}
+		if (value) *value = static_cast<uint64_t>(l->get());
+		return 0;
+	});
 }
 
 extern "C" const char* tau_lang_limit_names(void) {
-	engine_lock lock;
-	std::vector<std::string> names;
-	for (const auto& l : tau_api::count_limits()) names.emplace_back(l.name);
-	g_names_result = build_json_array(names);
-	return g_names_result.c_str();
+	return guarded_call<const char*>(nullptr, [] {
+		std::vector<std::string> names;
+		for (const auto& l : tau_api::count_limits())
+			names.emplace_back(l.name);
+		g_names_result = build_json_array(names);
+		return g_names_result.c_str();
+	});
 }
 
 extern "C" void tau_lang_set_gc_growth_factor(double factor) {
-	engine_lock lock;
-	tau_api::set_gc_growth_factor(factor);
+	guarded_call(0, [&] {
+		tau_api::set_gc_growth_factor(factor);
+		return 0;
+	});
 }
 
 extern "C" double tau_lang_get_gc_growth_factor(void) {
-	engine_lock lock;
-	return tau_api::get_gc_growth_factor();
+	return guarded_call(std::numeric_limits<double>::quiet_NaN(), [] {
+		return tau_api::get_gc_growth_factor();
+	});
 }
 
 extern "C" void tau_lang_set_ltl_algorithm(const char* algorithm) {
-	engine_lock lock;
-	tau_api::set_ltl_algorithm(algorithm ? algorithm : "");
+	guarded_call(0, [&] {
+		tau_api::set_ltl_algorithm(algorithm ? algorithm : "");
+		return 0;
+	});
 }
 
 extern "C" const char* tau_lang_get_ltl_algorithm(void) {
-	engine_lock lock;
-	g_algorithm_result = tau_api::get_ltl_algorithm();
-	return g_algorithm_result.c_str();
+	return guarded_call<const char*>(nullptr, [] {
+		g_algorithm_result = tau_api::get_ltl_algorithm();
+		return g_algorithm_result.c_str();
+	});
 }
 
 extern "C" int tau_lang_set_option(const char* name, const char* text) {
-	engine_lock lock;
-	g_last_error.clear();
-	if (!name || !text) {
-		g_last_error = "null option name or text";
-		return -1;
-	}
-	auto r = idni::options().set_text(name, text);
-	if (!r.has_value()) {
-		set_report_error(r);
-		return -1;
-	}
-	return 0;
+	return guarded_call(-1, [&] {
+		if (!name || !text) {
+			g_last_error = "null option name or text";
+			return -1;
+		}
+		auto r = idni::options().set_text(name, text);
+		if (!r.has_value()) {
+			set_report_error(r);
+			return -1;
+		}
+		return 0;
+	});
 }
 
 extern "C" const char* tau_lang_get_option(const char* name) {
-	engine_lock lock;
-	g_last_error.clear();
-	if (!name) {
-		g_last_error = "null option name";
-		return nullptr;
-	}
-	auto r = idni::options().get_text(name);
-	if (!r.has_value()) {
-		set_report_error(r);
-		return nullptr;
-	}
-	g_option_result = r.value();
-	return g_option_result.c_str();
+	return guarded_call<const char*>(nullptr, [&]() -> const char* {
+		if (!name) {
+			g_last_error = "null option name";
+			return nullptr;
+		}
+		auto r = idni::options().get_text(name);
+		if (!r.has_value()) {
+			set_report_error(r);
+			return nullptr;
+		}
+		g_option_result = r.value();
+		return g_option_result.c_str();
+	});
 }
 
 extern "C" const char* tau_lang_option_names(void) {
-	engine_lock lock;
-	g_option_names_result = build_json_array(idni::options().names());
-	return g_option_names_result.c_str();
+	return guarded_call<const char*>(nullptr, [] {
+		g_option_names_result = build_json_array(idni::options().names());
+		return g_option_names_result.c_str();
+	});
 }

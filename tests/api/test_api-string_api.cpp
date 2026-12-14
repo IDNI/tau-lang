@@ -109,6 +109,34 @@ TEST_SUITE("Tau API - string") {
 		CHECK(tau_api::sat("x = 0.").value());
 	}
 
+	// The warnings a print of @p rep shows.
+	std::vector<std::string> printed_warnings(const report& rep) {
+		std::vector<std::string> lines;
+		rep.print(idni::diagnostics::sinks{ .error = {},
+			.warning = [&](std::string_view l) { lines.emplace_back(l); },
+			.info = {} });
+		return lines;
+	}
+
+	// A trailing '.' makes the input a specification: it is decided with
+	// the warnings of the formula alone, and the formula reading that lost
+	// is kept in the report as a rejected candidate.
+	TEST_CASE_FIXTURE(api_fixture, "a specification is decided without a "
+		"warning about its '.'")
+	{
+		auto bare = tau_api::sat("x = 0");
+		auto spec = tau_api::sat("x = 0.");
+		REQUIRE(bare.has_value());
+		REQUIRE(spec.has_value());
+		CHECK(spec.value() == bare.value());
+		CHECK(printed_warnings(spec.report())
+			== printed_warnings(bare.report()));
+		const auto& rep = spec.report();
+		CHECK(std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return rep.str(n.key)
+				== "the input is not a single formula or term"; }));
+	}
+
 	// boole_normal_form(const string&) routed through
 	// get_spec_or_term(), so a one-line formula parsed as a spec node
 	// (spec(main(wff(...)))) rather than a bare wff; that wrapped tree
@@ -160,7 +188,9 @@ TEST_SUITE("Tau API - string") {
 // instead of asserting/crashing on the null tref that the underlying parse
 // produces.
 TEST_SUITE("Tau API - string - malformed input") {
-	static const strings malformed = { "", "x ) ( invalid !!!", "o[t] =" };
+	// with an unbalanced bracket alone, and one left open under many others
+	static const strings malformed = { "", "x ) ( invalid !!!", "o[t] =",
+		"(", ")", std::string(300, '(') };
 
 	TEST_CASE_FIXTURE(api_fixture, "is_term / is_formula reject malformed input") {
 		for (const auto& s : malformed) {
@@ -215,6 +245,28 @@ TEST_SUITE("Tau API - string - malformed input") {
 			CHECK(!tau_api::eliminate_quantifiers(s).has_value());
 			CHECK(!tau_api::simplify(s).has_value());
 		}
+	}
+
+	// A procedure of formulas reads a term as text that does not parse, and
+	// a procedure of terms a formula; each reads its own kind.
+	TEST_CASE_FIXTURE(api_fixture, "procedures reject a term for a formula "
+		"and a formula for a term")
+	{
+		const std::string term = "x & x", fm = "x = 0 && x = 0";
+		auto refused = [](const auto& r) {
+			return !r.has_value()
+				&& report_has_code(r.report(), code::parse_error);
+		};
+		CHECK(refused(tau_api::normalize_formula(term)));
+		CHECK(refused(tau_api::anti_prenex(term)));
+		CHECK(refused(tau_api::syntactic_formula_simplification(term)));
+		CHECK(refused(tau_api::normalize_term(fm)));
+		CHECK(refused(tau_api::syntactic_term_simplification(fm)));
+		CHECK(tau_api::normalize_formula(fm).has_value());
+		CHECK(tau_api::anti_prenex(fm).has_value());
+		CHECK(tau_api::syntactic_formula_simplification(fm).has_value());
+		CHECK(tau_api::normalize_term(term).has_value());
+		CHECK(tau_api::syntactic_term_simplification(term).has_value());
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "formula checks reject malformed input") {
@@ -926,30 +978,16 @@ TEST_SUITE("Tau API - string - solving success paths") {
 		CHECK( s.value().begin()->second == "0" );
 	}
 
-	// api::lgrs is NOT called here with a single equality such as "x = 0",
-	// because it aborts. That abort is a known pre-existing bug (see the note
-	// on the "lgrs" case in tests/api/test_api-tref_api.cpp) and it is
-	// reachable from the string API too, not only from the tref overload.
-	//
-	// LOCALIZED (2026-08-01): the abort is src/api.tmpl.h:498-499, which does
-	//     tau::get(eq)[0] ... tau::get(eq)[1]
-	// where `eq` is the whole wff. For a single equality that wff has exactly
-	// ONE child, so [1] is null and tree::operator[] -> child_tree() trips
-	// `assert(c != nullptr)` (src/tau_tree.tmpl.h:579). The line above it
-	// already extracted the equality itself into `equality`, whose two
-	// children are the sides being checked for non-Boolean operations.
-	//
-	// Verified by experiment: substituting `equality` for `eq` on those two
-	// lines makes lgrs("x = 0") both stop aborting AND return a solution.
-	// The fix is left to src/ owners -- this is a tests-only change -- but it
-	// is a two-token edit, not the norm_all_equations()/apply_all_xor_def()
-	// preprocessing issue the older note in test_api-tref_api.cpp guesses at.
-	//
-	// A disjunction takes an earlier exit and so is safe to call: `equality`
-	// comes back null (the top node is wff_or, not bf_eq) and lgrs reports
-	// "Invalid argument(s)" gracefully. That guard is what is covered here.
+	// lgrs takes one equation between Boolean terms: a disjunction of two is
+	// an invalid argument, and the message names what lgrs takes.
 	TEST_CASE_FIXTURE(api_fixture, "lgrs rejects a non-equality gracefully") {
-		CHECK( !tau_api::lgrs("x = 0 || y = 0").has_value() );
+		auto r = tau_api::lgrs("x = 0 || y = 0");
+		CHECK( !r.has_value() );
+		CHECK( report_has_code(r.report(), code::invalid_argument) );
+		std::stringstream ss;
+		ss << r.report();
+		CHECK( ss.str().find("lgrs takes one equation between Boolean "
+			"terms") != std::string::npos );
 	}
 
 	// A single equality is the ordinary case: lgrs builds the general
@@ -1515,7 +1553,7 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 	TEST_CASE_FIXTURE(api_fixture, "pnf reports that it is not implemented") {
 		auto a = tau_api::pnf("(ex x x = 0) && y = 0");
 		CHECK(!a.has_value());
-		CHECK(a.report().has_error());
+		CHECK(report_has_code(a.report(), code::unsupported_operation));
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "the geth parsers name what they parse") {

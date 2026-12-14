@@ -34,13 +34,23 @@ void repl_evaluator<BAs...>::print_error(code c, std::string_view msg,
 	error = true;
 }
 
-/** @internal @copydoc repl_evaluator::fail @endinternal */
+/** @internal @copydoc repl_evaluator::fail(const report&) @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::fail(const report& rep) const {
+	// the timings and counts print with the benchmarks only, as on a success
+	if (opt.print_benchmarks) rep.print(err);
+	else rep.print(idni::diagnostics::sinks{
+		.error = &err, .warning = &err, .info = {} });
+	error = true;
+}
+
+/** @internal @copydoc repl_evaluator::fail(const result<T>&) @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 template <typename T>
 void repl_evaluator<BAs...>::fail(const result<T>& res) const {
-	res.print(err);
-	error = true;
+	fail(res.report());
 }
 
 /** @internal @copydoc repl_evaluator::print_warning @endinternal */
@@ -137,8 +147,9 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::history_print_cmd(const tt& command) {
 	auto n = command | tau::history;
 	if (!n) return;
-	auto idx = get_history_index(n.value(), H.size());
-	if (idx) print_history(H[idx.value()], idx.value(), H.size());
+	// a location that does not exist is reported as an error
+	if (auto entry = history_retrieve(n.value()))
+		print_history(entry.value().first, entry.value().second, H.size());
 }
 
 /** @internal @copydoc repl_evaluator::history_list_cmd @endinternal */
@@ -200,16 +211,18 @@ tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 {
 	if (tau::get(n).is(nt)) return n;
 	else if (tau::get(n).is(tau::history)) {
-		if (auto check = history_retrieve(n); check) {
-			const auto& h = check.value().first;
-			if (tau::get(h).is(nt))
-				return history_usable(h->get(), tau::get(n).to_str())
-					? h->get() : nullptr;
-			else if (!suppress_error)
-				print_error(code::invalid_argument,
-					"Argument has a wrong type");
-			return nullptr;
-		}
+		// with suppress_error, a missing entry is left to the reading
+		// that follows, which reports it
+		auto check = history_retrieve(n, suppress_error);
+		if (!check) return nullptr;
+		const auto& h = check.value().first;
+		if (tau::get(h).is(nt))
+			return history_usable(h->get(), tau::get(n).to_str())
+				? h->get() : nullptr;
+		else if (!suppress_error)
+			print_error(code::invalid_argument,
+				"Argument has a wrong type");
+		return nullptr;
 	}
 	if (!suppress_error)
 		print_error(code::invalid_argument, "Argument has a wrong type");
@@ -297,12 +310,14 @@ tref repl_evaluator<BAs...>::get_any(tref arg) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
-	// A history entry this mode cannot use is refused once here: both
-	// readings below would refuse it, each with the message.
-	if (tau::get(arg).is(tau::history))
-		if (auto h = history_retrieve(tt(arg), true); h
-			&& !history_usable(h.value().first->get(),
-				tau::get(arg).to_str())) return nullptr;
+	// A history entry that does not exist, or that this mode cannot use,
+	// is refused once here: both readings below would refuse it, each with
+	// the message.
+	if (tau::get(arg).is(tau::history)) {
+		auto h = history_retrieve(tt(arg));
+		if (!h || !history_usable(h.value().first->get(),
+			tau::get(arg).to_str())) return nullptr;
+	}
 	// The command's input in full, as written: a stream named with a
 	// prefix Tau keeps for its own streams is refused, as `run` refuses it
 	// in a spec file, in the main formula and in a definition given with
@@ -794,7 +809,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				tau::get(in).to_str(), std::move(in_inferred_r).report());
 		} else rep = std::move(in_inferred_r).report();
 		if (r) print_benchmarks(rep), print_warnings(rep);
-		else rep.print(err), error = true;
+		else fail(rep);
 		return r;
 	};
 
@@ -1061,7 +1076,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			gi = tau_api::get_interpreter(spec);
 		}
 		if (!gi.has_value()) {
-			// Surface the setup timing alongside the failure it led to.
+			// With the benchmarks on, the setup timing prints alongside
+			// the failure it led to.
 			gi.append(std::move(setup_rep));
 			fail(gi);
 			return;
@@ -1217,7 +1233,11 @@ void repl_evaluator<BAs...>::continue_running(
 		// there is a result<T> error on `st`, ended below by the same
 		// genuine-step-failure path as any other step error.
 		result<std::map<stream_at, std::string>> st;
-		st = tau_api::step(running->interp);
+		{
+			// a step is a command of its own, checked when it starts
+			tref_budget_admission step_alone(false);
+			st = tau_api::step(running->interp);
+		}
 
 		if (!st.has_value()) {
 			const bool produced =
@@ -1241,10 +1261,9 @@ void repl_evaluator<BAs...>::continue_running(
 				// A genuine step failure, not a wait for input
 				// (including a synthesis backend failure mid-run):
 				// report it and end the run.
-				st.print(err);
+				fail(st);
 				s.close();
 				running.reset();
-				error = true;
 				return;
 			}
 			// a console input stream stopped the step needing a value:
@@ -1330,10 +1349,9 @@ void repl_evaluator<BAs...>::continue_running(
 			if (!running->interp.input_ended
 				&& step_read_failed(st.report()))
 			{
-				st.print(err);
+				fail(st);
 				s.close();
 				running.reset();
-				error = true;
 				return;
 			}
 			// Ended before budget (e.g. input EOF): stop, do not prompt.
@@ -2119,8 +2137,9 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	if (!result.found) {
 		auto msg = result.parse_error
 			.to_str(tau_parser::error::info_lvl::INFO_BASIC);
-		if (opt.error_quits || whole_input_
-			|| msg.find("Syntax Error: Unexpected end")!=0)
+		// a command that ends too early waits for its next line, unless
+		// no line follows
+		if (whole_input_ || msg.find("Syntax Error: Unexpected end") != 0)
 		{
 			std::string hint = classify_parse_error<node>(filt);
 			error = true;
@@ -2175,12 +2194,11 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	if (!bound) {
 		*defs.get_io_context() = io_before;
 		*defs.get_global_scope() = scope_before;
-		error = true;
 		if (!r.has_error())
 			r.error(code::parse_error, messages::failed_to_parse_spec);
 		// eval()'s own result<int> return carries REPL quit codes, not
 		// this report, so print it here where it still has a value.
-		r.print(err);
+		fail(r);
 		return r;
 	}
 	// a parse that succeeds can still warn
@@ -2404,7 +2422,7 @@ void repl_evaluator<BAs...>::early_time_warn_cmd() const {
 	tref cmd = cmd_as_written_;
 	subtree_map<node, tref> held;
 	// a missing history entry is reported by the command itself: looked up
-	// here without a message (review c16-03: it was reported a third time)
+	// here without a message
 	for (tref h : tau::get(cmd).select_top(is<node, tau::history>))
 		if (auto pos = get_history_index(tt(h), H.size(), true); pos)
 			held[h] = H[pos.value()]->get();
@@ -2469,6 +2487,8 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 			return 0;
 		}
 	}
+	// the command passed: the api calls it makes are part of it
+	tref_budget_admission admitted(true);
 	budget_scope<node> budget;
 	// The time and memory limits (global_limits.h) bound the whole command
 	// and every api call in it. A run is bounded step by step: its setup
@@ -2860,8 +2880,20 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		auto req = *pending;
 		pending.reset();
 		error = false;
+		// q or quit, with spaces around it and the period that ends a
+		// command
+		const bool quit_answer = [&src] {
+			auto trim = [](std::string_view s) {
+				const size_t b = s.find_first_not_of(" \t\r\n");
+				return b == std::string_view::npos ? std::string_view{}
+					: s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
+			};
+			std::string_view a = trim(src);
+			if (a.ends_with('.')) a = trim(a.substr(0, a.size() - 1));
+			return a == "q" || a == "quit";
+		}();
 		// A tuple-typed console stream prompts for whole wire literals
-		// ({ ... }); a bare q/quit can never be one (req.type_tree is null
+		// ({ ... }); q or quit can never be one (req.type_tree is null
 		// exactly for tuple prompts -- see continue_running), so accept it
 		// as "end the run" here too. Without this, a piped script has no
 		// way to leave an always-constrained tuple run: q would be fed to
@@ -2871,7 +2903,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			|| ((req.kind == pending_request::continue_or_quit
 				|| (req.kind == pending_request::stream_value
 					&& !req.type_tree))
-				&& (src == "q" || src == "quit"));
+				&& quit_answer);
 		if (!run_abort_ && !stop
 			&& req.kind == pending_request::stream_value)
 		{
@@ -2918,6 +2950,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		return idni::diagnostics::result<int>(0);
 	}
 	error = false;
+	incomplete_.clear();
 	// A line runs command by command. Each command is read and typed after
 	// the commands before it have run, as if it stood on a line of its own:
 	// it knows their definitions, streams and history entries, but takes
@@ -3012,7 +3045,10 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		expanded_history_refs_.clear();
 		whole_input_ = whole;
 	}
-	if (quit == 2) return idni::diagnostics::result<int>(2);
+	if (quit == 2) {
+		incomplete_ = src;
+		return idni::diagnostics::result<int>(2);
+	}
 	out << "\n", out.flush();
 	if (error && opt.error_quits)
 		return idni::diagnostics::result<int>(quit = 1);
@@ -3075,6 +3111,31 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval_whole(
 	auto r = eval(src);
 	whole_input_ = false;
 	return r;
+}
+
+/** @internal @copydoc repl_evaluator::end_input @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+idni::diagnostics::result<int> repl_evaluator<BAs...>::end_input(
+	bool console_values)
+{
+	if (!incomplete_.empty())
+		return eval_whole(std::exchange(incomplete_, std::string{}));
+	if (console_values || !pending
+		|| pending->kind != pending_request::stream_value)
+			return idni::diagnostics::result<int>(0);
+	// the prompt names the stream, its step and its type: `i1[0] : sbf := `
+	std::string waiting = pending->label;
+	if (auto e = waiting.rfind(":="); e != std::string::npos)
+		waiting.erase(e);
+	if (auto e = waiting.find_last_not_of(' '); e != std::string::npos)
+		waiting.erase(e + 1);
+	print_error(code::runtime_error, "the run waits for the value of a "
+		"console input, which -e does not read: read the stream from a "
+		"file (in file(...)), or run the specification as a file or in "
+		"the REPL", {{label::value, waiting}});
+	finish_running();
+	return idni::diagnostics::result<int>(opt.error_quits ? 1 : 0);
 }
 
 /** @internal @copydoc repl_evaluator::version_cmd @endinternal */
@@ -3235,7 +3296,9 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "\n"
 		<< bool_available_options;
 		break;
-	case tau::history_sym: out
+	case tau::history_sym:
+	case tau::abs_history_sym:
+	case tau::rel_history_sym: out
 		<< "the history command shows all stored Tau expressions in the repl history\n"
 		<< "\n"
 		<< "  history or hist                 shows all stored Tau expressions\n"
@@ -3389,7 +3452,8 @@ void repl_evaluator<BAs...>::help(size_t nt) const {
 		<< "options:\n"
 		<< "  --min, --minimum                   computes a minimum solution of the system of equations\n"
 		<< "  --max, --maximum                   computes a maximum solution of the system of equations\n"
-		<< "  --<type>                           uses the specified type for the solution (sbf or tau)\n"
+		<< "  --<type>                           uses the specified type for the solution ("
+		<< node::ba::types_joined() << ")\n"
 		<< "\n"
 		<< "every value of the assignment is a constant (lgrs gives the reproductive solution)\n"
 		<< "with an option, put the formula in parentheses: solve --min (x = y)\n"

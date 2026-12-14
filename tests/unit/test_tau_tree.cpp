@@ -1073,6 +1073,42 @@ TEST_SUITE("dict") {
 }
 #endif // DEBUG
 
+TEST_SUITE("dict references") {
+
+	TEST_CASE("a pooled string keeps its address while the pool grows") {
+		const size_t id = dict("dict_reference_probe");
+		const std::string* held = &dict(id);
+		// more new strings than the pool holds: it at least doubles
+		const size_t more = S().size() + 64;
+		for (size_t i = 0; i < more; ++i)
+			dict("dict_reference_filler_" + std::to_string(i));
+		CHECK( &dict(id) == held );
+		CHECK( *held == "dict_reference_probe" );
+	}
+}
+
+TEST_SUITE("nonterminal categories") {
+
+	TEST_CASE("the terminals that hold a pooled string") {
+		const size_t strings[] = { tau::sym, tau::type, tau::type_name,
+			tau::new_type_name, tau::source, tau::capture, tau::var_name,
+			tau::uconst_name, tau::file_name, tau::ctnvar,
+			tau::option_name, tau::option_value, tau::member_name };
+		for (size_t nt : strings) CHECK( tau::is_string_nt(nt) );
+		const size_t others[] = { tau::bf, tau::wff, tau::variable,
+			tau::io_var, tau::ba_constant, tau::num, tau::integer };
+		for (size_t nt : others) CHECK_FALSE( tau::is_string_nt(nt) );
+	}
+
+	TEST_CASE("the terminals that hold a number") {
+		CHECK( tau::is_digital_nt(tau::num) );
+		CHECK( tau::is_digital_nt(tau::history_id) );
+		const size_t others[] = { tau::integer, tau::var_name,
+			tau::ba_constant, tau::bf };
+		for (size_t nt : others) CHECK_FALSE( tau::is_digital_nt(nt) );
+	}
+}
+
 // ── get_free_vars: per-subtree cache keeps scope handling intact ─────────────
 //
 // get_free_vars memoizes the free-variable sets of spine subtrees (binders,

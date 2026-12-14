@@ -638,6 +638,7 @@ void io_context<node>::clear() {
 	inputs.clear();
 	outputs.clear();
 	adt_streams.clear();
+	adt_formals.clear();
 	input_remaps.clear();
 	output_remaps.clear();
 }

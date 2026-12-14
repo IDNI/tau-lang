@@ -14,7 +14,8 @@ add_repl_test(reset_cmd-clears_history "1. reset. history" "cleared")
 add_repl_test(reset_cmd-clears_defs "g(Y) := T. reset. defs" "Definitions: empty")
 
 # can define again after reset
-add_repl_test(reset_cmd-reuse_after_reset "g(Y) := T. reset. g(Y) := F. defs" "g")
+add_repl_test(reset_cmd-reuse_after_reset "g(Y) := T. reset. g(Y) := F. defs"
+	"Definitions:\n *\\[1\\] g\\(Y\\) := F\\.")
 
 # reset frees the tree nodes the cleared session held
 add_repl_test(reset_cmd-frees_nodes "x = 0 && y = 0. reset" "[0-9]+ tree nodes freed")

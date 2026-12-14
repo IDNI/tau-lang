@@ -81,36 +81,49 @@ return r.with_assert_check_value(e);
 
 `parse_error` malformed input · `invalid_argument` well-formed but rejected ·
 `internal_error` broken engine invariant · `unsat` · `solver_error` ·
-`invalid_state` the interpreter needs input before it can step.
+`invalid_state` a step that stopped: it needs an input value (none was given,
+the input ended, or a value did not read), or it paused because the
+specification does not continue by itself.
 
 Test with `report_has_code(r.report(), code::unsat)`, or
 `step_awaiting_input(r.report())` for that last one. Note a verdict can now be
 absent: `unsat("not a formula")` has no value where it used to answer `true`.
 
-**An empty result is not always a failure.** `api::step()` returns no value and
-no report when the spec asked not to auto-continue — nothing went wrong, there
-is simply nothing further to step. So distinguish the two:
+**A step without a value is not always a failure.** `api::step()` gives no
+value and a `code::invalid_state` error when it stops for input and, with
+`interactive` on (the default), when it pauses because the specification does
+not continue by itself (`messages::auto_continue_is_false`). The paused step
+has run: the interpreter wrote its outputs and moved to the next time point.
+`step(i, inputs, false)` and `step_noninteractive(i)` never pause, and give
+those outputs. Tell a stop from a failure with `step_awaiting_input`, and keep
+the pause out of a print with `hide_step_pause`:
 
 ```cpp
+auto r = tau_api::step(interp);
 if (!r) {
-    if (r.report().has_error()) { /* real failure */ }
-    else                        { /* clean stop, end the run loop */ }
+    if (!step_awaiting_input(r.report())) { /* a failure: print it, end the run */ }
+    else hide_step_pause(r.report());      // a stop: ask for input, or go on
 }
 ```
 
-This is what `main.cpp`'s run loop and the REPL's `continue_running` branch on.
+This is what the REPL's `continue_running` branches on. `main.cpp` has no step
+loop of its own: it calls `api::run`.
 
-**Prefer a default-constructed `result<T>` over `result<std::optional<T>>`.**
-Keep the optional only where a caller must tell "no value" apart from a
-report-free decline, as the descriptor members listed in
-`docs/adding_base_bas.md` do. A `result<T>` already carries three states:
+**No value and no error means what the producer says it means.** A
+`result<T>` carries three states:
 
 - a value and no error means success
-- no value and no error means the legitimate decline above
 - an error in the report means a genuine failure
+- no value and no error means a decline where the contract of the producer
+  allows one (`unify` of two type ids, `src/ba_types.h`, on a conflict), and
+  a malformed result everywhere else: `take_or_error` and `TAU_TRY_OR` turn it
+  into the error they are given, `code::internal_error` in the `api`
 
-Wrapping an optional inside a result duplicates the middle state. Produce
-that state instead with a default-constructed `result<T>`.
+**Prefer a default-constructed `result<T>` over `result<std::optional<T>>`**
+for a decline: wrapping an optional inside a result duplicates the third
+state. Keep the optional only where a caller must tell "no value" apart from a
+report-free decline, as the descriptor members listed in
+`docs/adding_base_bas.md` do.
 
 ## A report with no channel
 
@@ -137,9 +150,11 @@ if (!width.has_value()) return note_pending_failure(std::move(width)), symbol;
 `note_pending_report` a report built by hand. Append on the failure path
 only: a hook runs on every node creation, and its success path must not pay
 for a report nobody made. `with_budget` (`src/tau_memory_budget.h`), which
-every `api` function runs inside, drains the pending report into the result
-of the outermost call, demoted to warnings when that result has a value; the
-REPL evaluator prints what is left after each command.
+the `api` functions that parse, rewrite, decide or step run inside (not the
+setters, the queries such as `to_str` or `released`, `reset` or `bit_spec`),
+drains the pending report into the result of the outermost call, demoted to
+warnings when that result has a value; the REPL evaluator prints what is left
+after each command.
 
 A caller that only needs a name for a printer or a log line asks for one
 that cannot fail (`ba_types::name_or_invalid`) instead of discarding the
@@ -157,10 +172,10 @@ Scopes nest; a `scope_guard` closes on destruction, LIFO.
 
 ```cpp
 {
-    auto g = r.open("normalize");      // info_micros, auto-timed
-    r.count("rewrites", n);            // info_count
-    r.kb("peak", peak_kb);             // info_kb
-}                                      // dtor records elapsed µs
+    auto g = r.open("normalize");          // info_micros, auto-timed
+    r.report().count("rewrites", n);       // info_count
+    r.report().kb("peak", peak_kb);        // info_kb
+}                                          // dtor records elapsed µs
 ```
 
 | call | records |
@@ -170,7 +185,7 @@ Scopes nest; a `scope_guard` closes on destruction, LIFO.
 | `open_if(enable, …)` | same, or a no-op guard when false |
 | `measure(name, f)` | runs `f` in a timed scope, closed before returning |
 | `step(enable, name, f)` | `measure`, conditional |
-| `count(name, v)` / `kb(name, v)` | a counter / a size in KiB |
+| `report().count(name, v)` / `report().kb(name, v)` | a counter / a size in KiB; members of `report`, not of `result` |
 
 `measure` returns what `f` returns, so it wraps an expression in place:
 
@@ -197,9 +212,10 @@ if not r:
 out = r.value                          # or r.unwrap() to raise instead
 ```
 
-Every fallible call in the Python binding returns one `tau.result`: `get_interpreter`, `step`, `can_extend`, `update`, `sat`, `unsat`, `valid`, `realizable` (alias `is_realizable`), `unrealizable`, and `unsat_core`.
+Every fallible call in the Python binding returns one `tau.result`: `get_interpreter`, `get_inputs_for_step`, `step`, `sat`, `unsat`, `valid`, `realizable` (alias `is_realizable`), `unrealizable`, `unsat_core`, `apply_preferences`, `set_option`, `get_option`, `set_severity`, `set_ltl_propositions`, and the interpreter's `reset`, `current_state`, `accumulator_state`, `can_extend`, `admissible_outputs` and `update`.
 Each result carries `.value`, `.report`, `__bool__`, and `unwrap()`.
-The binding never raises.
+Such a call reports its own failure in the result and does not raise it.
+The binding raises a RuntimeError in four places: from an engine call once the engine failed to initialize at import (`init_report()` says why), from a call that has no result on a released interpreter, from `file_input_stream.make` and `file_output_stream.make` on a file they cannot open, and from `unwrap()`.
 An exception carries one string, so it drops the warnings, the infos, and the timing scopes that a report holds.
 
 `.value` is whatever the call produced, already converted to Python, and `None` when the call produced no value.

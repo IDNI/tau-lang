@@ -41,6 +41,21 @@ TEST_SUITE("Tau API - overflow warnings") {
 		CHECK( warns(u.report()) );
 	}
 
+	// With its '.' the formula is a specification, checked as its main
+	// formula.
+	TEST_CASE("a specification warns as the formula it holds") {
+		const std::string spec
+			= "always o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8].";
+		auto r = tau_api::realizable(spec);
+		REQUIRE( r.has_value() );
+		CHECK( r.value() );
+		CHECK( warns(r.report()) );
+		auto u = tau_api::unrealizable(spec);
+		REQUIRE( u.has_value() );
+		CHECK_FALSE( u.value() );
+		CHECK( warns(u.report()) );
+	}
+
 	TEST_CASE("a guarded division does not warn") {
 		auto r = tau_api::realizable("always ((i2[t]:bv[8] != {0}:bv[8] "
 			"&& o1[t]:bv[8] = i1[t]:bv[8] / i2[t]:bv[8]) "

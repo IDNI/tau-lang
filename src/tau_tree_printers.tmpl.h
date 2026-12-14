@@ -1183,7 +1183,15 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					// (constants_as_symbols), printed as one
 					if (nt == uconst_name && s.starts_with(":_"))
 						out("{ " + s.substr(1) + " }");
-					else if (nt == uconst_name) out("<" + s + ">");
+					else if (nt == uconst_name) {
+						// A member of a tuple constant (`:c.a`,
+						// adt_flatten_build_flat_var) prints as
+						// `<:c>.a`, which reads back as that member
+						// (adt_flatten_fold_uconst_member).
+						const size_t dot = s.find('.', s.find(':'));
+						if (dot == std::string::npos) out("<" + s + ">");
+						else out("<" + s.substr(0, dot) + ">" + s.substr(dot));
+					}
 					else out(s);
 				}
 				else if (is_digital_nt(nt)) out(t.data());
@@ -1566,8 +1574,26 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 				// not the sbf one that was printed.
 				const bool constant = t.has_child()
 					&& get(t.first()).is(uconst_name);
+				// A member of a tuple prints its type in a formula: the
+				// annotation that typed it is not in the printed text, and
+				// `x.a` read alone is tau. That holds for a flattened member
+				// (`x.a` from `x:K`, one name with a dot) and for the same
+				// member read back from printed text (`x` and the member
+				// path `.a`). A member printed alone, the name of a
+				// solution, needs none.
+				const tref root = this->get();
+				const bool alone = ref == root || (get(root).is(bf)
+					&& get(root).children_size() == 1
+					&& get(root).first() == ref);
+				bool path = false;
+				for (tref c : t.children())
+					if (get(c).is(member_path)) path = true;
+				const bool member = !alone && t.has_child()
+					&& get(t.first()).is(var_name)
+					&& (path || get(t.first()).get_string().find('.')
+						!= std::string::npos);
 				if (!(pretty_printer_all_types || in_cast || binder
-					|| constant) || !t.has_child()
+					|| constant || member) || !t.has_child()
 					|| get(t.first()).is(io_var) || pnt == offset
 					|| pnt == offsets || pnt == shift
 					|| pnt == fwd_shift) break;

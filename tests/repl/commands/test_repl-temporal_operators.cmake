@@ -51,10 +51,15 @@ add_repl_test(temporal_ops-valid_brackets "valid [] (o1[t] | o1[t]' = 1)" ": T")
 add_repl_test(temporal_ops-unsat_diamond "unsat <> (o1[t] = 1 && o1[t] = 0)" ": T")
 add_repl_test(temporal_ops-realizable_G "realizable G (o1[t] = 1)" ": T")
 add_repl_test(temporal_ops-unrealizable_F_input "unrealizable F (i1[t] = 1)" ": T" REQUIRES ltlsynt)
+# normalize prints [] as always and <> as F, and each case pins that word
+# only: what the operator holds is checked by its meaning, so any spelling of
+# the same formula passes.
 add_repl_test(temporal_ops-normalize_brackets_prints_always
-	"normalize [] (o1[t] = 1 && o1[t] = 1)" "always o1\\[t\\]:tau' = 0")
+	"normalize [] (o1[t] = 1 && o1[t] = 1). valid %1 <-> always o1[t] = 1"
+	"%1: always .*%2: T[\r\n]")
 add_repl_test(temporal_ops-normalize_diamond_prints_F
-	"normalize <> (o1[t] = 1 && o1[t] = 1)" "F o1\\[t\\]:tau' = 0")
+	"normalize <> (o1[t] = 1 && o1[t] = 1). valid %1 <-> sometimes o1[t] = 1"
+	"%1: F .*%2: T[\r\n]")
 
 # ── the binary operators through the deciding commands ──────────────────────
 

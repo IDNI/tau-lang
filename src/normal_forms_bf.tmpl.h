@@ -533,8 +533,8 @@ tref squeeze(tref eq1, tref eq2) {
 }
 
 /**
- * @brief Comparison keys used by the no-var squeeze_absorb overload to
- * decide which "= 0"/"!= 0" conjuncts/disjuncts are related to one another.
+ * @brief Comparison keys used by squeeze_absorb to decide which
+ * "= 0"/"!= 0" conjuncts/disjuncts are related to one another.
  *
  * squeeze_absorb groups clauses by shared free variables via
  * get_free_vars(). Purely self-referential/uninterpreted atoms built from
@@ -632,39 +632,6 @@ tref apply_assms(tref eq, const trefs& A, bool dual = false,
 }
 
 /**
- * @brief Absorbs the single assumption @p assm into @p eq by the rule table
- * of `squeeze_absorb(formula, var)`, when @p eq contains @p var and has only
- * one free variable or shares at least two with @p assm.
- * @param eq Equation `f = 0` or `f != 0`.
- * @param assm Assumption term.
- * @param var The shared variable.
- * @param updates When not null, receives @p eq (before rewriting) when it
- * contains @p var and has the scope's own polarity: the equations that feed
- * the next assumption.
- * @param dual True for the dual scope.
- * @return The rewritten equation, or @p eq unchanged.
- */
-template <NodeType node>
-tref apply_assm_on_var(tref eq, tref assm, tref var, trefs* updates,
-	const bool dual)
-{
-	using tau = tree<node>;
-	DBG(assert(tau::get(eq)[0][1].equals_0());)
-	const trefs& fv = get_free_vars<node>(eq);
-	if (!std::binary_search(fv.begin(), fv.end(), var, tau::subtree_less))
-		return eq;
-	DBG(assert(tau::get(eq).child_is(tau::bf_eq) ||
-		tau::get(eq).child_is(tau::bf_neq));)
-	const bool is_eq_pos = tau::get(eq).child_is(tau::bf_eq);
-	if (updates && is_eq_pos != dual) updates->emplace_back(eq);
-	// Check for overlap between current assumption and eq
-	const trefs& fv_a = get_free_vars<node>(assm);
-	if (fv.size() == 1 || is_ordered_overlap_at_least<node>(2,fv, fv_a))
-		eq = absorb_assm<node>(eq, assm, is_eq_pos, dual);
-	return eq;
-}
-
-/**
  * @brief Replaces each joined class of @p A by the disjunction of its members
  * (from @p joins), dropping the other members, then appends @p additions.
  * @param A The assumptions in scope, rewritten.
@@ -732,41 +699,11 @@ struct over_all_vars {
 	void end_update(scope& A) { update_assms<node>(A, uf, additions); }
 };
 
-/// The policy of `squeeze_absorb(formula, var)`: a scope holds one
-/// assumption term, and the equations containing `var` are related.
-template <NodeType node>
-struct over_var {
-	using tau = tree<node>;
-	using scope = tref;
-	tref var;
-	trefs updates;
-
-	scope initial() const { return tau::_0(find_ba_type<node>(var)); }
-	void begin() {}
-	void note(tref) {}
-	tref key(tref eq) const {
-		const trefs& fv = get_free_vars<node>(eq);
-		return std::binary_search(fv.begin(), fv.end(), var,
-			tau::subtree_less) ? var : nullptr;
-	}
-	bool related(tref, tref) const { return true; }
-	tref apply(tref eq, const scope& A, bool dual) const {
-		return apply_assm_on_var<node>(eq, A, var, nullptr, dual);
-	}
-	void begin_update() { updates.clear(); }
-	tref apply_update(tref eq, const scope& A, bool dual) {
-		return apply_assm_on_var<node>(eq, A, var, &updates, dual);
-	}
-	void end_update(scope& A) {
-		for (tref upd : updates) A = tau::build_bf_or(A, tau::trim2(upd));
-	}
-};
-
 /**
- * @brief The traversal of both `squeeze_absorb` overloads, over the policy
- * @p p (`over_all_vars` or `over_var`), which decides what a scope holds and
- * which equations are related. The facts of a scope serve inside it, below
- * a negation or another connective included, and never outside it.
+ * @brief The traversal of `squeeze_absorb`, over the policy @p p
+ * (`over_all_vars`), which decides what a scope holds and which equations
+ * are related. The facts of a scope serve inside it, below a negation or
+ * another connective included, and never outside it.
  */
 template <NodeType node, typename P>
 tref squeeze_absorb_impl(tref formula, P& p) {
@@ -927,31 +864,6 @@ template<NodeType node>
 tref squeeze_absorb(tref formula) {
 	LOG_TRACE << "squeeze_absorb/formula: " << LOG_FM(formula);
 	squeeze_detail::over_all_vars<node> p;
-	tref squeezed = squeeze_detail::squeeze_absorb_impl<node>(formula, p);
-	LOG_TRACE << "squeeze_absorb/squeezed: " << LOG_FM(squeezed);
-	return squeezed;
-}
-
-/**
- * @brief The procedure collects all = 0 and != 0 equations within scope
- * (conjunction and disjunction respectively) and squeezes
- * those together that share var. Each squeezed formula A is
- * then integrated into terms in scope that share at least 2 variables including
- * var in the following way:
- * - if A is = 0 and given f = 0, we produce f|A = 0
- * - if A is = 0 and given f != 0, we produce f & A' != 0
- * - if A is != 0 and given f != 0, we produce f|A != 0
- * - if A is != 0 and given f = 0, we produce f & A' = 0
- * @tparam node Tree node type
- * @param formula The formula to apply the procedure to
- * @param var The shared variable for squeeze/absorb
- * @return The mutated formula
-*/
-template<NodeType node>
-tref squeeze_absorb(tref formula, tref var) {
-	LOG_TRACE << "squeeze_absorb/formula: " << LOG_FM(formula);
-	LOG_TRACE << "squeeze_absorb/var: " << LOG_FM(var);
-	squeeze_detail::over_var<node> p{ var, {} };
 	tref squeezed = squeeze_detail::squeeze_absorb_impl<node>(formula, p);
 	LOG_TRACE << "squeeze_absorb/squeezed: " << LOG_FM(squeezed);
 	return squeezed;
