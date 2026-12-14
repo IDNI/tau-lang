@@ -167,6 +167,20 @@ add_repl_test(overflow_cmd-remainder_has_the_divisor_width
 add_repl_test(overflow_cmd-min_takes_the_wider
 	"overflow off. sat min(x:bv[8], y:bv[16]) = {300}:bv[16] && x = {255}:bv[8]"
 	"%1: F[\r\n]" REQUIRES bv)
+# a cast of the untyped 0 inside arithmetic: `(bv[8]) 0` is 8 bits wide,
+# `(bv) 0` as wide as 0, the zero of what it meets
+add_repl_test(overflow_cmd-cast_of_zero_in_a_sum
+	"overflow off. sat x:bv[8] + (bv[8]) 0 = {256}:bv[9]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Error|not determined|have widths"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-cast_of_zero_in_a_sum_width
+	"overflow off. sat x:bv[8] + (bv[8]) 0 = {255}:bv[9]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|not determined|have widths"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-bare_cast_of_zero_in_a_sum
+	"overflow off. sat x:bv[8] + (bv) 0 = {255}:bv[8]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|not determined|have widths"
+	REQUIRES bv)
 
 # A block keeps the mode it is written in.
 add_repl_test(overflow_cmd-constant_off_in_on_session
