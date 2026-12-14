@@ -43,6 +43,8 @@
  * - the formula φ of a semantic negation `-φ` is a specification of its
  *   own, decided by its realizability: its reads are checked from L = 0,
  *   and they do not move the start of the statement around it.
+ *   rewrite_explicit_time writes the starts of φ into it as guards, and
+ *   never shifts a statement that holds `-φ`.
  *
  * All time variables of a formula name the same step (the engine reads
  * `o1[t]` and `o1[s]` as the same position), so a guard on any of them
@@ -152,7 +154,8 @@ std::string early_time_warning(tref spec);
  * negated `&&`) is a clause of its own, starting at its own lookback.
  * - the always part with K > 0: when each of its statements is a top-level
  *   bare conjunct or `G B` with a body free of temporal operators, and none
- *   has a time constraint, a fixed position, a past operator, `A` or `E`,
+ *   has a time constraint, a fixed position, a past operator, `A`, `E` or
+ *   a semantic negation,
  *   every one is shifted forward by K (every stream offset
  *   + K). Otherwise every one is guarded: `G ([t > K-1] -> B)`, also a bare
  *   B, with the conjuncts of B that read no relative stream (`o2[0] = 0`)
@@ -185,9 +188,7 @@ std::string early_time_warning(tref spec);
  * in a definition that formula calls or in a constant inside them; today
  * such a specification starts at its deepest read, and a covered read
  * counts too, since it moves the start of the rest of the specification
- * and of what the constant is combined with), a semantic negation `-φ`
- * whose φ reads back (φ is a specification of its own, started at its
- * deepest read today, and is not rewritten), a
+ * and of what the constant is combined with), a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
  * operator, two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a
