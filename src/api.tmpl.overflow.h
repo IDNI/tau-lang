@@ -11,6 +11,9 @@
 
 #include "api.h"
 
+#undef LOG_CHANNEL_NAME
+#define LOG_CHANNEL_NAME "api"
+
 namespace idni::tau_lang {
 
 template <NodeType node>
@@ -24,19 +27,15 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	auto checks_scope = checked.open("overflow checks");
 	auto keep_checks = [&] {
 		checks_scope.close();
-		const auto& nodes = checked.nodes();
 		// the scope alone: nothing was asked
-		if (nodes.size() < 2) return;
-		for (size_t i = 0; i < nodes.size(); ++i)
-			if (diag::is_error(nodes[i].tag)
-				|| diag::is_warning(nodes[i].tag))
-			{
-				TAU_LOG_DEBUG << "Overflow check: "
-					<< checked.format_message(i);
-				nodes[i].printed = true;
-			}
-		checked.demote_errors_to_warnings();
-		r.append(std::move(checked));
+		if (checked.nodes().size() < 2) return;
+		report kept;
+		append_rejected_candidate(kept, "Tau's own questions about the "
+			"operations a run reaches; their answers are the warnings",
+			"overflow checks", std::move(checked));
+		hide_rejected_candidates(kept, [](const std::string& m) {
+			TAU_LOG_DEBUG << "Overflow check: " << m; });
+		r.append(std::move(kept));
 	};
 	// a specification is checked as its main formula, its definitions
 	// applied, as the decision read it
