@@ -449,3 +449,13 @@ add_multiline_repl_test(interpreter_paths-update_realizable_disjunctive_goal
 	"Updated specification.*o2\\[2\\] := 0\n.*o2\\[3\\] := 1\n"
 	STDIN "run 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed" REQUIRES ltlsynt)
+
+# --- a step that gives up --------------------------------------------------------
+# Under a constant size budget of one node the solver gives up on the values
+# of o1: the step fails with the limit as its reason, never as a step whose
+# specification has no solution (unsat).
+add_multiline_repl_test(interpreter_paths-step_give_up_is_no_unsat
+	"max-constant-size"
+	STDIN "run 4 steps always o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t]:sbf != {a}:sbf.\\nq\\n"
+	FAIL_REGEX "found no solution for the current step|has no solvable alternative|No valid witness|Assertion|Segmentation fault|terminate called"
+	FLAGS --max-constant-size 1 REQUIRES sbf)
