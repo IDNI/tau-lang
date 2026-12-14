@@ -991,20 +991,19 @@ tref tree<node>::reget(tref n) {
 
 template <NodeType node>
 bool tree<node>::is_string_nt(size_t nt) {
-	static const std::set<size_t> string_nts{
-		sym, type, type_name, new_type_name, source, capture,
-		var_name, uconst_name, file_name,
-		ctnvar, option_name, option_value, member_name,
-	};
-	return string_nts.contains(nt);
+	switch (nt) {
+		case sym: case type: case type_name: case new_type_name:
+		case source: case capture:
+		case var_name: case uconst_name: case file_name:
+		case ctnvar: case option_name: case option_value: case member_name:
+			return true;
+		default: return false;
+	}
 }
 
 template <NodeType node>
 bool tree<node>::is_digital_nt(size_t nt) {
-	static const std::set<size_t> digital_nts{
-		num, history_id
-	};
-	return digital_nts.contains(nt);
+	return nt == num || nt == history_id;
 }
 
 template <NodeType node>
