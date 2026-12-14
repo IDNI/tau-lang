@@ -674,6 +674,26 @@ TEST_SUITE("[LS-2/LS-16: semantic_pwr_optimal]") {
 		CHECK(keeps_update);
 	}
 
+	// A past operator has no tester-free skeleton, so optimal mode does not
+	// run: the caller falls back to fast mode, and the report of the
+	// skeleton walk stays in the result as a rejected candidate.
+	TEST_CASE("[SPWR-O-06] a skeleton that cannot be built is a rejected candidate") {
+		tref c = spec_main("G (o1[t]:qlt < {1/2}:qlt).");
+		tref u = spec_main("G ((o1[t]:qlt > {0}:qlt) S (o1[t]:qlt > {1}:qlt)).");
+		REQUIRE(c != nullptr);
+		REQUIRE(u != nullptr);
+		auto theta_r = qlt_semantic_pwr_optimal<node_t>(c, u);
+		REQUIRE(theta_r.has_value());
+		CHECK(theta_r.value() == nullptr);
+		const auto& rep = theta_r.report();
+		bool rejected = false;
+		for (const auto& n : rep.nodes())
+			if (rep.str(n.key)
+				== idni::tau_lang::messages::rejected_candidate)
+					rejected = true;
+		CHECK(rejected);
+	}
+
 }
 
 // The comparison atom of a one-atom formula.
