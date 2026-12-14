@@ -1984,18 +1984,17 @@ ltl_to_safety_formula_full(tref fm,
 				std::move(refined).report());
 			return nothing();
 		}
-		const bool survives = refined.value();
-		r.merge(std::move(refined));
-		if (!survives) {
+		if (!refined.value()) {
 			LOG_DEBUG << "No strategy survives the ABA refinement";
-			if (!refined.has_value() && has_data()) {
-				// the data game is the other candidate and it decided
-				append_rejected_candidate(r, "no strategy survives the "
-					"ABA refinement", TAU_TO_STR(fm),
-					std::move(refined).report());
-			} else r.merge(std::move(refined));
-			return none();
+			// the data game on formulas is the other candidate: when it
+			// gives the strategy, the refinement is one it rejects
+			on_data(true);
+			if (has_data()) rejected("no strategy survives the ABA "
+				"refinement", std::move(refined).report());
+			else r.merge(std::move(refined));
+			return nothing();
 		}
+		r.merge(std::move(refined));
 	}
 
 	// Algorithm B decides realizability by a route whose strategy is not
