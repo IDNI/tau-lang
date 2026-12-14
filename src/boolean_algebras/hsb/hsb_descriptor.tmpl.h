@@ -33,6 +33,11 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 
 	/// Type name the pack registers for hsb.
 	static constexpr const char* type_name = "hsb";
+	/// The value order for atomless witness selection, independent of pool ids.
+	static std::weak_ordering witness_order(const hsb& x, const hsb& y) {
+		return x <=> y;
+	}
+
 	/// Default-type priority (lower wins); 50 like every non-core BA.
 	static constexpr int default_type_priority = 50;
 

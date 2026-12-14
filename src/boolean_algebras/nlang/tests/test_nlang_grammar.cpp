@@ -2,6 +2,7 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "solver.h"
 #include "tau_pack.h"
 #include "boolean_algebras/nlang/parser/nlang_parser.generated.h"
 #include "test_grammar_helpers.h"
@@ -302,4 +303,18 @@ TEST_CASE("nlang_splitter_one is neither top nor bottom") {
 	CHECK_FALSE(is_nlang_one(s));
 	CHECK_FALSE(is_nlang_zero(s));
 	CHECK(s.to_string() == "it is raining");
+}
+
+TEST_CASE("the witness order distinguishes nlang values with identical literal text") {
+	// An atom spelled like a compound prints like it; the witness order
+	// of the solver must still tell them apart.
+	nlang_ba a{"a"}, b{"b"};
+	auto compound = a & b;
+	auto atom = nlang_ba::from_fm(nlang_ba::formula::mk_atom(compound.to_string()));
+	REQUIRE(atom != compound);
+	const size_t type = nlang_type_id<node_t>();
+	tref x = tau::build_bf_ba_constant(atom, type);
+	tref y = tau::build_bf_ba_constant(compound, type);
+	REQUIRE(tau::get(x).to_str() == tau::get(y).to_str());
+	CHECK(atomless_stable_sort<node_t>({x, y}) == atomless_stable_sort<node_t>({y, x}));
 }

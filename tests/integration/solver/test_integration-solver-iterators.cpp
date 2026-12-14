@@ -880,6 +880,16 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 	}
 }
 
+TEST_CASE("atomless ordering distinguishes types hidden in the ordinary spelling") {
+	// x:sbf and x:bv[8] print alike; their order must not depend on the
+	// order the solver happened to collect them in.
+	tref a = tau::build_bf_variable("x", sbf_type_id<node_t>());
+	tref b = tau::build_bf_variable("x", bv_type_id<node_t>(8));
+	REQUIRE(tau::get(a).to_str() == tau::get(b).to_str());
+	CHECK(atomless_stable_sort<node_t>({a, b}) ==
+		atomless_stable_sort<node_t>({b, a}));
+}
+
 TEST_SUITE("the ordering branch over a finite algebra") {
 
 	// The rest, x != 0, x' != 0 and y' = 0, holds for y = 1 and x = a or
