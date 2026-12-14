@@ -605,6 +605,10 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( rewritten("G (o3[t] = 0 && -(G (o2[t] = 0 && "
 			"-(G i1[t-2] = 0))))") == "always (o3[t] = 0 && -(always "
 			"(o2[t] = 0 && -(always ([t > 1] -> i1[t-2] = 0)))))." );
+		// a formula that reads no stream back is kept as it is, whatever
+		// its shape (a path operator at its top would be refused)
+		CHECK( rewritten("G (o3[t] = 0 && -(A (F i1[t] = 1)) && "
+			"-(G i1[t-1] = 0))") != "ERROR" );
 		// a second rewrite keeps the first
 		for (const char* src : {
 			"(G (o2[t] = 0 && -(G i1[t-1] = 0))) && F ([t = 0] && o2[t] = 1)",
