@@ -1122,10 +1122,13 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	// ltlsynt calls, as above, and sleeps through every later one, so the
 	// limit is met in the check, which makes the third call. Before, the
 	// check named the timeout only in the text of an UNKNOWN. o122 is typed
-	// here only.
+	// here only. The case above leaves the games of the same formula, but
+	// for the name of the stream, in the synthesis cache, which would spare
+	// the calls this case counts: the reset empties it first.
 	TEST_CASE("a time limit met in the check is no finding"
 		* doctest::skip(!ltlsynt_available()))
 	{
+		api<node_t>::reset();
 		const char* sleeping_after_two =
 			"#!/bin/sh\n"
 			"n=$(cat @DIR@/count 2>/dev/null || echo 0)\n"
