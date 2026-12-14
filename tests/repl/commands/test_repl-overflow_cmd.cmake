@@ -761,6 +761,21 @@ add_repl_test(overflow_cmd-review7_cube_width
 add_repl_test(overflow_cmd-review7_backward_shift_two_variables
 	"overflow off. sat ((x << {1}) << {1}) | ((y << {1}) << {1}) = {12}:bv[4]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# several free widths, each the only one that fits: W(x) + W(y) = 2 and
+# max(W(x), W(y)) + 1 = 2 hold only at W(x) = W(y) = 1
+add_repl_test(overflow_cmd-two_free_widths_of_a_product
+	"overflow off. sat x * y = {1}:bv[2]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-two_free_widths_of_a_sum
+	"overflow off. solve x + y = {2}:bv[2]"
+	"x := [{] 1 [}]:bv\\[1\\]" FAIL_REGEX "${_bad}" REQUIRES bv)
+add_repl_test(overflow_cmd-three_free_widths_of_a_product
+	"overflow off. sat (x * y) * z = {1}:bv[3]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|${_bad}" REQUIRES bv)
+# two ways (1 and 2, 2 and 1): not determined
+add_repl_test(overflow_cmd-two_free_widths_two_ways
+	"overflow off. sat x * y = {1}:bv[3]"
+	"is not determined" FAIL_REGEX "%1:" REQUIRES bv)
 # 31 nested divisions: the guard walk visits each divisor once (twice per
 # level would be 2^31 visits)
 add_repl_test(overflow_cmd-review7_nested_divisions_linear
