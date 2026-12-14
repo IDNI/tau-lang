@@ -2,8 +2,8 @@
 #
 # See demos/README.md for how to run this script.
 ## Formulas using until/release/weak_until/since/trigger or nested liveness
-## (G (F ...)) are decided by calling ltlsynt (from Spot). Without ltlsynt on
-## the PATH those verdicts come back UNKNOWN.
+## (G (F ...)) are decided by calling ltlsynt (from Spot). Without ltlsynt
+## those commands end with a configuration error that names it.
 
 # A temporal formula describes a reactive system: at each time point the
 # environment picks the input streams i1, i2, ..., and the system answers

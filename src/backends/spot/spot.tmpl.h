@@ -60,6 +60,14 @@ struct tool_budget {
 	}
 };
 
+// What a request whose timeout (@p timeout_sec seconds, given by its
+// caller) ran out says: the limit its caller set was reached. That is the
+// answer of the request, never an undecided verdict.
+inline std::string request_time_limit_reached(int timeout_sec) {
+	return "the time limit of the request (" + std::to_string(timeout_sec)
+		+ " s) was reached";
+}
+
 // spawn_capture with the watchdog @p budget leaves. When nothing is left
 // the tool does not start, and the error carries label::timeout as the
 // kill of a watchdog does.
@@ -72,7 +80,7 @@ inline result<std::string> spawn_within(const tool_budget& budget,
 		return spawn_capture(argv, left.value_or(0), std::move(exit_ok));
 	result<std::string> r;
 	return r.with_error(code::runtime_error, "the command was not started: "
-		"the time of the request had run out",
+		+ request_time_limit_reached(budget.seconds),
 		{{label::name, argv[0]}, {label::timeout, budget.seconds}});
 }
 
@@ -212,12 +220,12 @@ inline const std::vector<ltlsynt_probe>& ltlsynt_probes() {
 	return probes;
 }
 
-// How the ltlsynt at @p exe fails the probes, under a watchdog of
-// @p timeout_sec seconds; nullopt when it answers each as a correct
-// ltlsynt does. @p timed_out is set when the watchdog stopped a probe,
+// How the ltlsynt at @p exe fails the probes, which share @p budget;
+// nullopt when it answers each as a correct ltlsynt does. @p timed_out is
+// set when the time of the request stopped a probe, or left none for it,
 // which then says nothing about the tool.
 inline std::optional<std::string> ltlsynt_probe_failure(
-	const std::string& exe, int timeout_sec, bool& timed_out)
+	const std::string& exe, const tool_budget& budget, bool& timed_out)
 {
 	timed_out = false;
 	for (const auto& p : ltlsynt_probes()) {
@@ -230,7 +238,7 @@ inline std::optional<std::string> ltlsynt_probe_failure(
 			+ std::string(p.verdict) + (verify ? " and verifies its "
 				"strategy" : "") + " (Spot 2.16 to 2.16.3 does not "
 				"without patch " + p.patch + ")";
-		auto got = spawn_capture(argv, timeout_sec,
+		auto got = spawn_within(budget, argv,
 			[](int c) { return c == 0 || c == 1; });
 		if (!got.has_value()) {
 			timed_out = report_has_attr(got.report(), label::timeout);
@@ -276,10 +284,11 @@ inline std::string ltlsynt_missing_message() {
 // configuration error (`code::not_found`) naming it. A file that answers
 // the probes is trusted until it changes; one that fails them is probed
 // again at the next call, so a failure that passes (a library installed, a
-// short-lived fault) leaves the process no tool short. The probes run under
-// a watchdog of @p timeout_sec seconds; a probe the watchdog stopped judges
-// nothing and is an error with `label::timeout`.
-inline result<void> check_ltlsynt(int timeout_sec) {
+// short-lived fault) leaves the process no tool short. The probes share
+// @p budget, the time of the request that needs the tool; a probe it
+// stopped judges nothing, and the request has then reached its time limit
+// (an error with `label::timeout`).
+inline result<void> check_ltlsynt(const tool_budget& budget) {
 	result<void> r;
 	const std::string exe = spot_tool_path("ltlsynt");
 	if (exe.empty())
@@ -300,12 +309,13 @@ inline result<void> check_ltlsynt(int timeout_sec) {
 	std::lock_guard guard(lock);
 	if (trusted.contains(key)) return r;
 	bool timed_out = false;
-	auto failure = ltlsynt_probe_failure(exe, timeout_sec, timed_out);
+	auto failure = ltlsynt_probe_failure(exe, budget, timed_out);
 	if (timed_out)
-		return r.with_error(code::solver_error, "the ltlsynt at "
-			+ exe + " was not used: it " + *failure,
+		return r.with_error(code::solver_error, "ltlsynt was not used: "
+			+ request_time_limit_reached(budget.seconds) + " while the "
+			"ltlsynt at " + exe + " was probed",
 			{{label::name, "ltlsynt"}, {label::path, exe},
-			 {label::timeout, timeout_sec}});
+			 {label::timeout, budget.seconds}});
 	if (failure)
 		return r.with_error(code::not_found, "configuration error: tau "
 			"does not run the ltlsynt at " + exe + ", which " + *failure
@@ -314,6 +324,10 @@ inline result<void> check_ltlsynt(int timeout_sec) {
 			{label::path, exe}});
 	trusted.insert(key);
 	return r;
+}
+
+inline result<void> check_ltlsynt(int timeout_sec) {
+	return check_ltlsynt(tool_budget(timeout_sec));
 }
 
 // Spot allows 32 acceptance sets unless it is built with a larger
@@ -703,7 +717,9 @@ inline std::vector<std::string> strategy_constructions(
 // One ltlsynt call of `synthesize`, on the formula in the file @p path,
 // without the check of `opts.check`, under a watchdog of @p watchdog
 // seconds (0 for none). @p watchdog is nullopt once the time of the request,
-// @p timeout_sec, is spent, and then ltlsynt does not start.
+// @p timeout_sec, is spent, and then ltlsynt does not start. Either way the
+// request has reached the time limit its caller set, and the error says so
+// (with `label::timeout`).
 // @p exited_without_verdict is set when ltlsynt ran and exited with an
 // error code, neither missing from PATH nor stopped by the watchdog.
 inline result<synthesis_verdict> synthesize_once(const std::string& path,
@@ -716,8 +732,7 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	exited_without_verdict = false;
 	if (!watchdog)
 		return r.with_error(code::solver_error, "ltlsynt was not started: "
-			"the time of the request had run out; the realizability of "
-			"this specification is UNKNOWN",
+			+ request_time_limit_reached(timeout_sec),
 			{{label::timeout, timeout_sec}});
 
 	std::vector<std::string> argv = {"ltlsynt", "-F", path};
@@ -773,9 +788,9 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 				ltlsynt_missing_message());
 		if (timed_out)
 			return r.with_error(code::solver_error,
-				"ltlsynt produced no verdict, killed by its "
-				"watchdog; the realizability of this "
-				"specification is UNKNOWN");
+				"ltlsynt gave no verdict: "
+				+ request_time_limit_reached(timeout_sec),
+				{{label::timeout, timeout_sec}});
 		return r.with_error(code::internal_error,
 			"internal error: ltlsynt exited without a verdict");
 	}
@@ -828,16 +843,17 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		return r;
 	}
 	result<synthesis_verdict> r;
+	// the probes of ltlsynt, every ltlsynt call and every tool of a check
+	// share the time of the request
+	const tool_budget budget(timeout_sec);
 	// no verdict of an ltlsynt that answers some formulas wrongly
-	TAU_TRY_VOID(check_ltlsynt(timeout_sec));
+	TAU_TRY_VOID(check_ltlsynt(budget));
 
 	// -F path avoids both shell-escaping and the Linux MAX_ARG_STRLEN
 	// limit (131072) that an inline --formula="..." argument hits once a
 	// formula grows (Algorithm B with many constants).
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
 
-	// every ltlsynt call and every tool of a check share the time
-	const tool_budget budget(timeout_sec);
 	bool exited = false;
 	synthesis_options used = opts;
 	auto first = synthesize_once(tmp.path(), ins, outs, budget.left(),
@@ -908,12 +924,19 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		return a.empty() ? std::string("the default construction")
 			: "--algo=" + a;
 	};
+	// The time limit of the request reached before a strategy was checked:
+	// no construction was left to ask, or a check was stopped. That limit
+	// is the answer, never an internal error.
 	auto out_of_time = [&]() -> result<synthesis_verdict> {
 		return r.with_error(code::solver_error, "ltlsynt answered "
-			"REALIZABLE, and the time of the request ran out before a "
-			"construction of it gave a strategy that satisfies the "
-			"formula (ltl-verify-strategy); the realizability of this "
-			"specification is UNKNOWN", {{label::timeout, timeout_sec}});
+			"REALIZABLE, and " + request_time_limit_reached(timeout_sec)
+			+ " before a construction of it gave a strategy that "
+			"satisfies the formula (ltl-verify-strategy)",
+			{{label::timeout, timeout_sec}});
+	};
+	// a check that failed because the time of the request ran out
+	auto stopped = [](const report& rep) {
+		return report_has_attr(rep, label::timeout);
 	};
 	for (size_t k = 0; k < algos.size(); ++k) {
 		synthesis_options now = used;
@@ -943,8 +966,10 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		if (!checked.has_value()) {
 			// no rejection: the same tools would fail on the strategy
 			// of another construction
+			const bool limit = stopped(checked.report());
 			r.append(std::move(got).report());
 			r.merge(std::move(checked));
+			if (limit) return out_of_time();
 			return r.with_error(code::internal_error, "internal error: "
 				"the strategy of ltlsynt could not be checked against "
 				"its formula (ltl-verify-strategy; false uses it "
@@ -957,8 +982,10 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 			auto answers = strategy_answers_every_input(
 				got.value().hoa, outs, budget, ltlsynt_max_list_chars);
 			if (!answers.has_value()) {
+				const bool limit = stopped(answers.report());
 				r.append(std::move(got).report());
 				r.merge(std::move(answers));
+				if (limit) return out_of_time();
 				return r.with_error(code::internal_error, "internal "
 					"error: the strategy of ltlsynt could not be checked "
 					"against its inputs (ltl-verify-strategy; false uses "
@@ -980,16 +1007,23 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 		"that satisfies the formula (ltl-verify-strategy)");
 }
 
-// One ltlsynt call of `synthesize_game`, with the construction @p algo.
+// One ltlsynt call of `synthesize_game`, with the construction @p algo,
+// under a watchdog of what @p budget, the time of the request, leaves.
+// When it leaves nothing, or the watchdog stops ltlsynt, the request has
+// reached the time limit its caller set, and the error says so (with
+// `label::timeout`).
 inline result<std::string> synthesize_game_once(const std::string& formula,
 	const std::vector<std::string>& ins,
-	const std::vector<std::string>& outs, int timeout_sec,
+	const std::vector<std::string>& outs, const tool_budget& budget,
 	const std::string& algo,
 	const std::vector<std::string>& unobservable_ins)
 {
 	result<std::string> r;
-	// no game of an ltlsynt that answers some formulas wrongly
-	TAU_TRY_VOID(check_ltlsynt(timeout_sec));
+	const auto watchdog = budget.left();
+	if (!watchdog)
+		return r.with_error(code::solver_error, "ltlsynt was not started: "
+			+ request_time_limit_reached(budget.seconds),
+			{{label::timeout, budget.seconds}});
 
 	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang_game", formula + "\n"));
 
@@ -1017,7 +1051,7 @@ inline result<std::string> synthesize_game_once(const std::string& formula,
 	TAU_TRY(auto err, fs::temp_file::create("tau_lang_err", ""));
 	spawn_options with_err;
 	with_err.stderr_path = err.path();
-	auto spawned = spawn_capture(argv, timeout_sec, exit_ok, with_err);
+	auto spawned = spawn_capture(argv, *watchdog, exit_ok, with_err);
 	if (!spawned.has_value()) {
 		bool not_found = report_has_code(spawned.report(), code::not_found);
 		bool timed_out = report_has_attr(spawned.report(), label::timeout);
@@ -1034,8 +1068,9 @@ inline result<std::string> synthesize_game_once(const std::string& formula,
 				ltlsynt_missing_message());
 		if (timed_out)
 			return r.with_error(code::solver_error,
-				"ltlsynt --print-game-hoa produced no game, killed by "
-				"its watchdog");
+				"ltlsynt --print-game-hoa printed no game: "
+				+ request_time_limit_reached(budget.seconds),
+				{{label::timeout, budget.seconds}});
 		return r.with_error(code::solver_error,
 			"ltlsynt --print-game-hoa produced no game");
 	}
@@ -1054,7 +1089,12 @@ inline result<std::string> synthesize_game(const std::string& formula,
 		r.warning(sd_not_asked_warning("game"));
 		return r;
 	}
-	auto game = synthesize_game_once(formula, ins, outs, timeout_sec, algo,
+	// the probes of ltlsynt and every construction asked share the time
+	// of the request
+	const tool_budget budget(timeout_sec);
+	// no game of an ltlsynt that answers some formulas wrongly
+	if (result<std::string> r; !r.merge_ok(check_ltlsynt(budget))) return r;
+	auto game = synthesize_game_once(formula, ins, outs, budget, algo,
 		unobservable_ins);
 	std::optional<std::string> why;
 	if (!game.has_value()) why = ltlsynt_give_up(game.report());
@@ -1063,7 +1103,7 @@ inline result<std::string> synthesize_game(const std::string& formula,
 	// next one that does not, with a warning
 	const auto next_algos = constructions_after_give_up(algo);
 	for (const auto& a : next_algos) {
-		auto next = synthesize_game_once(formula, ins, outs, timeout_sec, a,
+		auto next = synthesize_game_once(formula, ins, outs, budget, a,
 			unobservable_ins);
 		if (!next.has_value() && ltlsynt_give_up(next.report())) continue;
 		if (next.has_value())
