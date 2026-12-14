@@ -4247,7 +4247,7 @@ statements and bare conjuncts start together at the deepest lookback `K` of
 any of them. Each is shifted forward by `K` (every stream offset `+ K`) when
 none has a time constraint, a fixed position, a past operator, `A` or `E`.
 Otherwise each is guarded with `always ([t > K-1] -> ...)` (a statement
-with `A` or `E` in it is refused instead, see below),
+with `A` or `E` in it may be refused instead, see below),
 also a bare conjunct, and a conjunct such as `o2[0] = 0`, which reads no
 relative stream, keeps an `always` of its own. A `sometimes` statement that
 reads `k` back becomes `sometimes ([t > k-1] && ...)` or is shifted forward
@@ -4277,8 +4277,13 @@ back outside every statement but beside one, and, on finite traces, an
 (or a negated `sometimes`) that holds a conjunct such as `o2[0] = 0` and is
 not a top-level `always`: a trace can end before its guard opens, and the
 guard would drop the conjunct that the warm-up asks. It also refuses a
-statement with `A` or `E` in it that starts after step 0: its guard would
-put the path operator under `->`, where `A` has no sound reduction to LTL.
+statement that starts after step 0 and holds an `A` read positively or an
+`E` read negatively: its guard would put the path operator under `->`,
+where `A` has no sound reduction to LTL. An `E` read positively (or an `A`
+read negatively) is kept under the guard of an `always` or a `sometimes`
+statement, and refused in any other statement, whose guard can ask it at
+every step. An `A` or `E` inside a semantic negation `-φ` is decided with
+`φ` and does not count.
 
 A `{ }` constant reads back when the specification it holds reads a stream
 before the current step, `x[t-k]` with `k > 0`: in its main formula, in a
