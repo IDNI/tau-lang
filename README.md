@@ -3683,8 +3683,14 @@ Beside a variable of another type, several variables of one type also follow
 the product order: `solve --max (x:bv[4] + y:bv[4] = {5}:bv[4] && b:sbf = 0)`
 has no greatest solution, since `(14, 7)` is not below `(15, 6)`, while
 without `b` the answer is `x := 15`, `y := 6`.
+Values that an atom relates across types, as a cast relates two widths of
+bitvectors, are solved together and follow the same order:
+`solve --max ((bv[8]) x:bv[4] = y:bv[8])` gives `x := 15` and `y := 15`.
 A formula that folds to `T` constrains no variable, in any type: plain `solve`
-prints an empty solution block, and every value is a solution.
+prints an empty solution block, and every value is a solution. With `--min`
+or `--max`, a variable of a Boolean algebra or a bitvector type that the
+formula no longer constrains takes the least or greatest value of its type:
+`solve --max (b:sbf = b)` gives `b := { 1 }:sbf`.
 `always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 1`, `o2 := 0`.  When no
 strategy exists, `run` refuses the specification: as unrealizable when the
 game decides it, and with `Tau specification is unsat` when its `always` part

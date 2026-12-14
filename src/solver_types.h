@@ -238,6 +238,11 @@ struct solver_options {
 	/// coordinate removed by simplification is unbounded. Coordinates
 	/// of other types determine when a tuple uses the product order.
 	trefs asked_points = {};
+	/// Set by the product order of the minimum and maximum modes for the
+	/// atoms of one group of related types: the answer is a solution that
+	/// no other one lies strictly beyond in the order of their solver, and
+	/// the caller checks it in the product order.
+	bool one_group = false;
 };
 
 } // namespace idni::tau_lang
