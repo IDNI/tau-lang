@@ -882,6 +882,21 @@ TEST_SUITE("Tau API - tref - normal forms") {
 		// the negated conjunction into a disjunction of negated atoms
 		CHECK(tau_api::contains(n_r.value(), tau::wff_or));
 	}
+	// pnf is not implemented, which it answers before it types the formula:
+	// read untyped, x has two types here, which typing refuses.
+	TEST_CASE_FIXTURE(api_fixture, "pnf answers that it is not implemented "
+		"without typing the formula")
+	{
+		auto fm_r = tau_api::get_formula("x:sbf = 0 && x:tau = 0", false);
+		REQUIRE(fm_r.has_value());
+		auto p = tau_api::pnf(fm_r.value());
+		CHECK(!p.has_value());
+		CHECK(report_fails_only_with(p.report(),
+			code::unsupported_operation));
+		auto null_p = tau_api::pnf(static_cast<tref>(nullptr));
+		CHECK(!null_p.has_value());
+		CHECK(report_has_code(null_p.report(), code::invalid_argument));
+	}
 }
 
 TEST_SUITE("Tau API - tref - procedures") {

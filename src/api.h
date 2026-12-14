@@ -984,8 +984,12 @@ struct api {
 	/// @copydoc onf(const std::string&, const std::string&)
 	static result<htref> onf(htref formula, htref var);
 
-	/// Prenex normal form is not implemented: every overload reports
-	/// `code::unsupported_operation`. `nnf` and `qelim` are the alternatives.
+	/// Prenex normal form is not implemented: the tref and htref overloads
+	/// report `code::unsupported_operation` for any formula, without typing
+	/// it or applying its definitions, and `code::invalid_argument` for a
+	/// null one. The string overload reads its text first, so a text that
+	/// does not read reports why instead. `nnf` and `qelim` are the
+	/// alternatives.
 	static result<std::string> pnf(const std::string& formula);
 	/// @copydoc pnf(const std::string&)
 	static result<tref> pnf(tref formula);
