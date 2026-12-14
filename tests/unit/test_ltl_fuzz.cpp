@@ -403,7 +403,7 @@ TEST_SUITE("LTL fuzz (property-based)") {
 		if (depth > 5) depth = 5;
 		mt19937  rng(seed);
 
-		int checked = 0, skipped = 0, mismatches = 0;
+		int checked = 0, skipped = 0, unknown = 0, mismatches = 0;
 		for (int i = 0; i < count; ++i) {
 			do_gc();
 			auto f = make_formula(rng, depth);
@@ -414,7 +414,10 @@ TEST_SUITE("LTL fuzz (property-based)") {
 				++skipped; continue;
 			}
 
+			// a formula tau refuses to read is skipped, an undecided one
+			// counted
 			int tau_r  = tau_decide_realizable(f.tau);
+			if (tau_r == -2) { ++unknown; continue; }
 			if (tau_r < 0) { ++skipped; continue; }
 
 			int spot_r = spot_decide("(" + UNTYPED_ASSUME + ") -> (("
@@ -435,9 +438,15 @@ TEST_SUITE("LTL fuzz (property-based)") {
 		}
 		std::ostringstream summary;
 		summary << "Checked " << checked << " formulas, skipped " << skipped
-		        << ", mismatches " << mismatches;
+		        << ", unknown " << unknown << ", mismatches " << mismatches;
 		MESSAGE(summary.str());
 		CHECK(mismatches == 0);
+		// tau's own synthesis runs ltlsynt only where ltlsynt_available();
+		// without it a formula with a future operator is left undecided
+		if (ltlsynt_available()) {
+			CHECK(unknown == 0);
+			CHECK(checked > 0);
+		}
 	}
 
 	// cross_bv1 over one input and one output. The atoms are typed bv[1],
