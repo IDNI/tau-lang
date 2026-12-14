@@ -676,10 +676,11 @@ private:
 	// after i. Both walks reach that pair with the same paths.
 	void by_position(size_t i, size_t j) {
 		size_t from_i = 0, from_j = 0;
-		for (size_t x = 0; x < i; ++x) from_i += alive_[x] ? 1 : 0;
+		for (size_t x = 0; x < i; ++x)
+			if (alive_[x]) ++from_i;
 		if (alive_[i])
 			for (size_t x = 0; x <= j; ++x)
-				from_j += alive_[x] ? 1 : 0;
+				if (alive_[x]) ++from_j;
 		drop_pairs();
 		compact();
 		join_paths_by_position(paths_, from_i, from_j);
