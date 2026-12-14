@@ -173,8 +173,17 @@ result<bool> var_free_holds(tref eq) {
 	// it as holding accepted `A = 0` and `A != 0` together.
 	if (tau::get(v).equals_T()) return r.with_value(true);
 	if (tau::get(v).equals_F()) return r.with_value(false);
+	auto reads_tau_or_constant = [](tref t) {
+		return tau::get(t).find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return (x.is_ba_constant()
+					&& is_tau_type<node>(x.get_ba_type()))
+				|| is_uconst<node>(n); }) != nullptr;
+	};
 	return r.with_error(code::unsupported_operation,
-		"a comparison did not reduce to a truth value",
+		reads_tau_or_constant(eq) || reads_tau_or_constant(v)
+			? "a comparison of a tau constant is undecided"
+			: "a comparison did not reduce to a truth value",
 		{{label::value, tau::get(v).to_str()}});
 }
 
@@ -1816,31 +1825,53 @@ static tref solve_parameter_guard(tref fm, tref& guard, tref truth,
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
+template <NodeType node>
+static result<solution<node>> solve_plain_form(tref form, solver_options options);
+
 // A parameter can constrain the very block it appears in, as in c=A(c).
 // Each branch removes its chosen predicate from all coefficient bodies.
+// @p held is the conjunction of the guards chosen above (nullptr for none):
+// a branch whose guard contradicts them is F, and is not built. The
+// guards are conditions on the parameters alone, so n guards on one
+// parameter leave at most as many branches as the regions they cut, not
+// 2^n. A contradiction that stays undecided keeps its branch.
 template <NodeType node>
-static tref expose_solve_guards(tref fm) {
+static tref expose_solve_guards(tref fm, const solver_options& options,
+	tref held = nullptr)
+{
 	using tau = tree<node>;
 	tref guard = nullptr;
 	solve_parameter_guard<node>(fm, guard, nullptr);
 	if (!guard) return fm;
-	tref yes = solve_parameter_guard<node>(fm, guard, tau::_T());
-	tref no = solve_parameter_guard<node>(fm, guard, tau::_F());
-	return tau::build_wff_or(
-		tau::build_wff_and(guard, expose_solve_guards<node>(yes)),
-		tau::build_wff_and(tau::build_wff_neg(guard), expose_solve_guards<node>(no)));
+	solver_options any = options;
+	any.mode = solver_mode::general;
+	any.asked_points.clear();
+	auto branch = [&](tref chosen, tref truth) -> tref {
+		tref now = held ? tau::build_wff_and(held, chosen) : chosen;
+		// guards that read no parameter inside a block go to the plain
+		// solver, whose no solution is then a proof
+		subtree_set<node> inner;
+		bind_solve_parameters<node>(now, {}, &inner);
+		if (held && inner.empty()) {
+			auto s = solve_plain_form<node>(now, any);
+			if (!s.has_value()
+				&& report_fails_only_with(s.report(), code::unsat))
+				return tau::_F();
+		}
+		return tau::build_wff_and(chosen, expose_solve_guards<node>(
+			solve_parameter_guard<node>(fm, guard, truth), options, now));
+	};
+	return tau::build_wff_or(branch(guard, tau::_T()),
+		branch(tau::build_wff_neg(guard), tau::_F()));
 }
 
+// The formula @p form whose blocks read the uninterpreted constants
+// @p parameters, which solve_form found.
 template <NodeType node>
-static result<solution<node>> solve_plain_form(tref form, solver_options options);
-
-template <NodeType node>
-static result<solution<node>> solve_form(tref form, solver_options options) {
+static result<solution<node>> solve_parameter_form(tref form,
+	solver_options options, const subtree_set<node>& parameters)
+{
 	using tau = tree<node>;
-	subtree_set<node> parameters;
-	if (form) bind_solve_parameters<node>(form, {}, &parameters);
-	if (parameters.empty()) return solve_plain_form<node>(form, options);
-
 	result<solution<node>> r;
 	trefs ordinary;
 	for (tref v : get_free_vars<node>(form)) {
@@ -1855,15 +1886,16 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		&& std::ranges::none_of(ordinary, other_type)
 		&& std::ranges::none_of(options.asked_points, other_type);
 	// The extreme over one type is in the order of that type, which for
-	// several points or bitvectors takes the variables as written; the
-	// parameters first (below) is another order. A rigid condition on the
+	// several points takes the variables as written and for bitvectors
+	// the variable order of the bitvector solver; the parameters first
+	// (below) is another order. A rigid condition on the
 	// parameters inside a block (a guard) makes the block 1 or 0. When
 	// every parameter a block reads is read in such guards, the formula
 	// split on them reads its parameters only outside blocks, where each
 	// is a variable like any other, and the plain solver answers it in the
 	// order of its type.
 	if (options.mode != solver_mode::general && one_type) {
-		tref exposed = expose_solve_guards<node>(form);
+		tref exposed = expose_solve_guards<node>(form, options);
 		subtree_set<node> left;
 		bind_solve_parameters<node>(exposed, {}, &left);
 		if (left.empty()) return solve_plain_form<node>(exposed, options);
@@ -1874,7 +1906,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	tref projection = ordinary.empty() ? form
 		: tau::build_wff_ex_many(ordinary, form);
 	TAU_TRY(projection, normalize_non_temp<node>(projection));
-	projection = expose_solve_guards<node>(projection);
+	projection = expose_solve_guards<node>(projection, options);
 
 	solver_options po{ .splitter_one = options.splitter_one,
 		.mode = options.mode, .type_id = options.type_id, .ledger = options.ledger };
@@ -1904,9 +1936,19 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		if (!parameters.contains(p)) continue;
 		subtree_set<node> unbound;
 		bind_solve_parameters<node>(value, {}, &unbound);
+		// A block that reads the constant it gives a value to, as in
+		// `<:c>:tau = {always (o1[t]:tau = <:c>:tau)}:tau`, asks for a
+		// fixed point of a parameterized set of programs; the projection
+		// gives the block itself as the value, which reads <:c>.
 		if (!unbound.empty() || !get_free_vars<node>(value).empty())
-			return r.with_error(code::internal_error,
-				messages::solution_failed_its_check);
+			return r.with_error(code::unsupported_operation,
+				"the value found for an uninterpreted constant reads an "
+				"uninterpreted constant or a variable (a block that reads "
+				"the constant it defines asks for a fixed point), which "
+				"the solver does not decide yet",
+				{{label::value, truncate_for_message(
+					tau::get(tau::trim(key)).to_str() + " = "
+					+ tau::get(value).to_str())}});
 		values.emplace(p, value);
 	}
 	for (tref p : parameters) {
@@ -1934,9 +1976,10 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	for (const auto& [var, value] : values) model.insert_or_assign(var, value);
 	if (options.mode == solver_mode::general)
 		return r.with_value(std::move(model));
-	// Several values of a point type or of a bitvector type are ordered
-	// lexicographically, in the order they are written; the model puts
-	// the parameters first.
+	// Several values of a point type are ordered lexicographically, in
+	// the order they are written, and several bitvectors in the variable
+	// order of the bitvector solver; the model puts the parameters first,
+	// which is neither in general.
 	const bool lexicographic = pack_type_is_non_aba_omcat<node>(type)
 		|| pack_type_has_arith_ops<node>(type);
 	if (one_type && (!lexicographic || ordinary.empty())) {
@@ -1972,12 +2015,32 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	if (one_type)
 		return r.with_error(code::solver_error, std::string(maximum
 			? messages::no_maximum_found : messages::no_minimum_found)
-			+ ": the variables are ordered as written, and a constant "
-			"read inside a block is solved before them");
+			+ ": the solver of the type orders the variables, and a "
+			"constant read inside a block is solved before them");
 	return r.with_error(code::solver_error, std::string(maximum
 		? messages::no_greatest_solution : messages::no_least_solution)
 		+ (maximum ? ": a solution is not below the only candidate"
 			: ": a solution is not above the only candidate"));
+}
+
+template <NodeType node>
+static result<solution<node>> solve_form(tref form, solver_options options) {
+	subtree_set<node> parameters;
+	if (form) bind_solve_parameters<node>(form, {}, &parameters);
+	if (parameters.empty()) return solve_plain_form<node>(form, options);
+	// Normalizing a formula whose blocks still read a parameter beside
+	// streams, the comparison hooks note that the block's emptiness has
+	// no condition on the parameter they can give, and leave the atom
+	// (pending_report). The route binds the parameters, and splits on
+	// their conditions, before it answers: an answer decided every atom
+	// it rests on, and those notes are about formulas it went past. They
+	// stay only with a failure, which they may explain.
+	report before = take_pending_report();
+	auto out = solve_parameter_form<node>(form, options, parameters);
+	report during = take_pending_report();
+	note_pending_report(std::move(before));
+	if (!out.has_value()) note_pending_report(std::move(during));
+	return out;
 }
 
 /**
