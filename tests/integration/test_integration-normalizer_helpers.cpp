@@ -98,7 +98,7 @@ TEST_SUITE("syntactic simplification of atomic formulas") {
 		tref z = tau::build_variable("z", 0);
 		tref res = syntactic_variable_simplification<node_t>(atom, z).value();
 		CHECK( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, atom) );
+		CHECK( are_nso_equivalent<node_t>(res, atom).value() );
 	}
 
 	// The pass must be meaning-preserving for a variable that does occur.
@@ -107,7 +107,7 @@ TEST_SUITE("syntactic simplification of atomic formulas") {
 		tref x = tau::build_variable("x", 0);
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		CHECK( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, atom) );
+		CHECK( are_nso_equivalent<node_t>(res, atom).value() );
 	}
 
 	TEST_CASE("atomic formula simplification keeps meaning") {
@@ -118,7 +118,7 @@ TEST_SUITE("syntactic simplification of atomic formulas") {
 				atom).value();
 			CAPTURE(s);
 			CHECK( res != nullptr );
-			CHECK( are_nso_equivalent<node_t>(res, atom) );
+			CHECK( are_nso_equivalent<node_t>(res, atom).value() );
 		}
 	}
 
@@ -170,7 +170,7 @@ TEST_SUITE("term Boole decomposition") {
 		tref x = tau::build_variable("x", 0);
 		tref step = term_boole_decomposition<node_t>(term, x);
 		CHECK( step != nullptr );
-		CHECK( are_bf_equal<node_t>(step, term) );
+		CHECK( are_bf_equal<node_t>(step, term).value() );
 	}
 
 	TEST_CASE("full decomposition preserves the function") {
@@ -181,7 +181,7 @@ TEST_SUITE("term Boole decomposition") {
 			REQUIRE( bd_r.has_value() );
 			tref bd = bd_r.value();
 			CHECK( bd != nullptr );
-			CHECK( are_bf_equal<node_t>(bd, term) );
+			CHECK( are_bf_equal<node_t>(bd, term).value() );
 		}
 	}
 }
@@ -227,7 +227,7 @@ TEST_SUITE("non-temporal satisfiability predicates") {
 			tref fm = parse_wff_or_fail(s);
 			tref res = eliminate_arithmetic_and_quantifiers<node_t>(fm).value();
 			CHECK( res != nullptr );
-			CHECK( are_nso_equivalent<node_t>(res, fm) );
+			CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 		}
 	}
 
@@ -475,7 +475,7 @@ TEST_SUITE("syntactic_variable_simplification caching") {
 				atom, x).value();
 			CAPTURE(s);
 			CHECK( tau::get(first) == tau::get(again) );
-			CHECK( are_nso_equivalent<node_t>(first, atom) );
+			CHECK( are_nso_equivalent<node_t>(first, atom).value() );
 		}
 	}
 
@@ -486,8 +486,8 @@ TEST_SUITE("syntactic_variable_simplification caching") {
 			atom, tau::build_variable("x", 0)).value();
 		tref ry = syntactic_variable_simplification<node_t>(
 			atom, tau::build_variable("y", 0)).value();
-		CHECK( are_nso_equivalent<node_t>(rx, atom) );
-		CHECK( are_nso_equivalent<node_t>(ry, atom) );
+		CHECK( are_nso_equivalent<node_t>(rx, atom).value() );
+		CHECK( are_nso_equivalent<node_t>(ry, atom).value() );
 	}
 }
 
@@ -506,7 +506,7 @@ TEST_SUITE("term Boole decomposition over function symbols") {
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	TEST_CASE("two function symbols in one term") {
@@ -515,7 +515,7 @@ TEST_SUITE("term Boole decomposition over function symbols") {
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 }
 
@@ -542,7 +542,7 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
-		CHECK( are_nso_equivalent<node_t>(res, tau::_F()) );
+		CHECK( are_nso_equivalent<node_t>(res, tau::_F()).value() );
 	}
 
 	// Over a bitvector type `<` is a linear order and stays an atom (over a
@@ -559,7 +559,7 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
-		CHECK( are_nso_equivalent<node_t>(res, tau::_F()) );
+		CHECK( are_nso_equivalent<node_t>(res, tau::_F()).value() );
 	}
 
 	// A constant again: both reduced cofactors are 0, so the side is 0.
@@ -573,7 +573,7 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		tref res = syntactic_variable_simplification<node_t>(atom, x).value();
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
-		CHECK( are_nso_equivalent<node_t>(res, tau::_F()) );
+		CHECK( are_nso_equivalent<node_t>(res, tau::_F()).value() );
 	}
 
 	// Same, with both cofactors 1: the side is 1, the largest value.
@@ -588,7 +588,7 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		REQUIRE( res != nullptr );
 		CHECK( !contains<node_t>(res, x) );
 		CHECK( are_nso_equivalent<node_t>(res,
-			parse_wff_or_fail("z:bv[8] < { 255 }:bv[8]")) );
+			parse_wff_or_fail("z:bv[8] < { 255 }:bv[8]")).value() );
 	}
 
 #endif // TAU_PACK_HAS_BA_BV
@@ -636,7 +636,7 @@ TEST_SUITE("boole_normal_form with atoms removed by an earlier split") {
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 }
 
@@ -725,7 +725,7 @@ TEST_SUITE("term Boole decomposition on a variable of the term") {
 			tref step = term_boole_decomposition<node_t>(term, v);
 			REQUIRE( step != nullptr );
 			CHECK( step != term );
-			CHECK( are_bf_equal<node_t>(step, term) );
+			CHECK( are_bf_equal<node_t>(step, term).value() );
 		}
 	}
 
@@ -776,12 +776,12 @@ TEST_SUITE("are_nso_equivalent per component") {
 		auto [a, b] = components(10, false);
 		REQUIRE( a != nullptr );
 		REQUIRE( b != nullptr );
-		CHECK( are_nso_equivalent<node_t>(a, b) );
-		CHECK( are_nso_equivalent<node_t>(b, a) );
+		CHECK( are_nso_equivalent<node_t>(a, b).value() );
+		CHECK( are_nso_equivalent<node_t>(b, a).value() );
 		auto [c, d] = components(10, true);
 		REQUIRE( c != nullptr );
 		REQUIRE( d != nullptr );
-		CHECK( !are_nso_equivalent<node_t>(c, d) );
-		CHECK( !are_nso_equivalent<node_t>(d, c) );
+		CHECK( !are_nso_equivalent<node_t>(c, d).value() );
+		CHECK( !are_nso_equivalent<node_t>(d, c).value() );
 	}
 }

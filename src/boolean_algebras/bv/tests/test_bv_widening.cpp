@@ -2480,16 +2480,18 @@ TEST_SUITE("bv widening - D4 cap propagation through the guarded entry points") 
 		CHECK(!is_non_temp_nso_unsat<node_t>(fm).value_or(false));
 	}
 
-	TEST_CASE("is_nso_impl and are_nso_equivalent answer false") {
+	TEST_CASE("is_nso_impl and are_nso_equivalent report the cap") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
 		tref f1 = parse_wff_or_fail("o:bv[8] = x * y");
 		tref f2 = parse_wff_or_fail("o:bv[8] = x + y");
 		CHECK(!is_nso_impl<node_t>(f1, f2).value_or(false));
-		CHECK(!are_nso_equivalent<node_t>(f1, f2));
+		auto eq = are_nso_equivalent<node_t>(f1, f2);
+		CHECK(!eq.has_value());
+		CHECK(eq.has_error());
 	}
 
-	TEST_CASE("are_bf_equal answers false") {
+	TEST_CASE("are_bf_equal reports the cap") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
 		auto opts = tau::get_options{ .parse = { .start = tau::bf } };
@@ -2497,7 +2499,9 @@ TEST_SUITE("bv widening - D4 cap propagation through the guarded entry points") 
 		tref t2 = tree<node_t>::get("x:bv[8] + y:bv[8]", opts).value_or(nullptr);
 		REQUIRE(t1 != nullptr);
 		REQUIRE(t2 != nullptr);
-		CHECK(!are_bf_equal<node_t>(t1, t2));
+		auto eq = are_bf_equal<node_t>(t1, t2);
+		CHECK(!eq.has_value());
+		CHECK(eq.has_error());
 	}
 
 	// z = 0 is equivalent to z = 0 || (z = 0 && o = x * y), and the cap
