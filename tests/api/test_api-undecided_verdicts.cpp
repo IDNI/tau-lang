@@ -10,6 +10,8 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
+#include <sstream>
+
 using tau_api = api<node_t>;
 
 namespace {
@@ -31,6 +33,16 @@ void check_verdict(const std::string& cmd, const std::string& fm,
 	auto v = verdict(cmd, fm);
 	REQUIRE(v.has_value());
 	CHECK(*v == expected);
+}
+
+// Whether @p cmd applied to @p fm gives no verdict and says so with the
+// UNKNOWN error (code::solver_error): a parse error, a refused budget or an
+// internal error alone is no UNKNOWN.
+bool unknown_verdict(const std::string& cmd, const std::string& fm) {
+	auto r = cmd == "sat" ? tau_api::sat(fm)
+		: cmd == "unsat" ? tau_api::unsat(fm)
+		: tau_api::valid(fm);
+	return !r.has_value() && report_has_code(r.report(), code::solver_error);
 }
 
 // The nodes of @p rep whose message is @p msg.
@@ -123,9 +135,9 @@ TEST_SUITE("an undecided formula gives no verdict (issue #141)") {
 
 	TEST_CASE("sat, unsat and valid report UNKNOWN") {
 		const std::string fm = undecided_a;
-		CHECK(!verdict("sat", fm).has_value());
-		CHECK(!verdict("unsat", fm).has_value());
-		CHECK(!verdict("valid", "!(" + fm + ")").has_value());
+		CHECK(unknown_verdict("sat", fm));
+		CHECK(unknown_verdict("unsat", fm));
+		CHECK(unknown_verdict("valid", "!(" + fm + ")"));
 	}
 
 	// One satisfiable disjunct decides the disjunction.
@@ -394,12 +406,10 @@ TEST_SUITE("qlt order chains are decided (issue #141)") {
 	// A symbolic disequality can empty a variable the other constraints pin
 	// to one point.
 	TEST_CASE("a disequality can empty a pinned variable") {
-		auto v = verdict("sat", "a:qlt <= v:qlt && v:qlt <= a:qlt"
-			" && v:qlt != a:qlt");
-		CHECK(!(v.has_value() && *v));
-		v = verdict("sat", "all a (ex v ({1}:qlt <= v && v <= {1}:qlt"
-			" && v != a:qlt))");
-		CHECK(!(v.has_value() && *v));
+		check_verdict("sat", "a:qlt <= v:qlt && v:qlt <= a:qlt"
+			" && v:qlt != a:qlt", false);
+		check_verdict("sat", "all a (ex v ({1}:qlt <= v && v <= {1}:qlt"
+			" && v != a:qlt))", false);
 		// control: an open interval survives one removed point
 		check_verdict("sat", "all a (ex v (v:qlt > {1}:qlt"
 			" && v != a:qlt))", true);
@@ -598,7 +608,8 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 
 	// The only clause asks a bitvector question that passes the time
 	// budget the user set (bv-solve-timeout): the check stops there, and
-	// the run has no verdict. The answer is that give-up, no error unsat.
+	// the run has no verdict. The answer is that limit, named last, and no
+	// error unsat.
 	TEST_CASE("a clause stopped at the bv time budget is not refuted"
 		* doctest::skip(!bounded_calls_available()
 			&& !bounded_children_available()))
@@ -612,9 +623,14 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		CAPTURE(errors);
 		CHECK(!report_has_code(i.report(), code::unsat));
 		CHECK(report_has_code(i.report(), code::solver_error));
-		CHECK(nodes_named(i.report(), "UNKNOWN: a bitvector question "
-			"passed its time budget (bv-solve-timeout, 3 s; 0 = "
-			"unbounded), so no answer is given") >= 1);
+		CHECK(last_error_message(i.report())
+			== "bitvector time limit reached (bv-solve-timeout, 3 s)");
+		// what the limit left undecided says UNKNOWN in the report, but
+		// not where it is printed: the answer is the limit
+		std::ostringstream printed;
+		i.report().print_pending(printed);
+		CAPTURE(printed.str());
+		CHECK(printed.str().find("UNKNOWN") == std::string::npos);
 	}
 
 #ifdef TAU_PACK_HAS_BA_SBF

@@ -236,7 +236,15 @@ TEST_SUITE("Tau API - htref - using definitions") {
 		CHECK(!tau_api::contains(applied.value(), tau::ref));
 		CHECK(holds(applied, tau_api::apply_def(def.value()->get(),
 			expr.value()->get())));
-		CHECK(is_invalid_argument(tau_api::apply_def(htref{}, expr.value())));
+		// a null definition is skipped, as by the tref overload and by
+		// apply_defs; a null expression is an invalid argument
+		auto plain = tau_api::geth_term("t + 1", false);
+		REQUIRE(plain.has_value());
+		CHECK(holds(tau_api::apply_def(htref{}, plain.value()),
+			tau_api::apply_def(nullptr, plain.value()->get())));
+		CHECK(holds(tau_api::apply_def(htref{}, plain.value()),
+			tau_api::apply_defs(std::set<htref>{ htref{} }, plain.value())
+				.transform([](const htref& h) { return h->get(); })));
 		CHECK(is_invalid_argument(tau_api::apply_def(def.value(), htref{})));
 	}
 

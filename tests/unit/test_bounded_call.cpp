@@ -5,6 +5,7 @@
 
 #include <cerrno>
 #include <cstdlib>
+#include <limits>
 #include <sstream>
 #include <thread>
 #ifdef __linux__
@@ -167,5 +168,23 @@ TEST_SUITE("bounded_call") {
 		note_time_budget_exhausted("first");
 		note_time_budget_exhausted("second");
 		CHECK( take_time_budget_exhausted() == "first" );
+	}
+
+	// 10^10 s is more nanoseconds than the clock counts, and so is the
+	// largest unsigned count of seconds: neither bounds a question.
+	TEST_CASE("a budget beyond the clock's range is no bound") {
+		using clock = std::chrono::steady_clock;
+		REQUIRE( !shared_deadline() );
+		CHECK( budget_deadline(std::chrono::seconds(10'000'000'000))
+			== clock::time_point::max() );
+		CHECK( budget_deadline(std::chrono::duration<uint64_t>(
+			std::numeric_limits<uint64_t>::max()))
+			== clock::time_point::max() );
+		CHECK( budget_deadline(clock::duration::max())
+			== clock::time_point::max() );
+		const auto before = clock::now();
+		const auto minute = budget_deadline(std::chrono::seconds(60));
+		CHECK( minute >= before + std::chrono::seconds(60) );
+		CHECK( minute < clock::time_point::max() );
 	}
 }

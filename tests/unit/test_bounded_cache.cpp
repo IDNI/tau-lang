@@ -30,7 +30,6 @@
 #include <map>
 #include <random>
 #include <sstream>
-#include <type_traits>
 #include <vector>
 
 using idni::tau_lang::bounded_cache;
@@ -42,11 +41,10 @@ namespace {
 // hash/compare cost on big keys.
 int compute(int k) { return k * k; }
 
-} // namespace
+// the runtime bound a cache names as its Bound template argument
+std::size_t test_bound = 3;
 
-// A copy would keep a queue of iterators into the map of its source.
-static_assert(!std::is_copy_constructible_v<bounded_cache<int, int>>);
-static_assert(!std::is_copy_assignable_v<bounded_cache<int, int>>);
+} // namespace
 
 TEST_SUITE("bounded_cache — correctness") {
 
@@ -209,6 +207,39 @@ TEST_SUITE("bounded_cache — correctness") {
 
 		CHECK(unbounded.evictions() == 0);
 		CHECK(bounded.size() <= 256);
+	}
+
+	// create_cache copies its initial cache, and the tree GC moves a
+	// rebuilt default-constructed one in its place
+	TEST_CASE("a copy has its own queue, and a move keeps it") {
+		bounded_cache<int, int, std::less<int>, 3> src;
+		for (int i = 0; i < 3; ++i) src.emplace(i, compute(i));
+		bounded_cache<int, int, std::less<int>, 3> copy(src);
+		copy.emplace(3, compute(3)); // evicts the copy's oldest, 0
+		CHECK(!copy.contains(0));
+		CHECK(src.contains(0));
+		CHECK(src.size() == 3);
+		src.erase(1); // the copy's queue holds nothing of src's map
+		CHECK(copy.contains(1));
+		bounded_cache<int, int, std::less<int>, 3> moved(std::move(copy));
+		moved.emplace(4, compute(4)); // evicts 1, the oldest left
+		CHECK(!moved.contains(1));
+		CHECK(moved.contains(2));
+		CHECK(moved.size() == 3);
+		moved = bounded_cache<int, int, std::less<int>, 3>{};
+		CHECK(moved.empty());
+	}
+
+	TEST_CASE("a default-constructed cache reads the runtime Bound") {
+		bounded_cache<int, int, std::less<int>, 0, &test_bound> bc;
+		for (int i = 0; i < 5; ++i) bc.emplace(i, compute(i));
+		CHECK(bc.size() == 3);
+		test_bound = 4;
+		bc = bounded_cache<int, int, std::less<int>, 0, &test_bound>{};
+		for (int i = 0; i < 5; ++i) bc.emplace(i, compute(i));
+		CHECK(bc.size() == 4);
+		CHECK(!bc.contains(0));
+		test_bound = 3;
 	}
 }
 

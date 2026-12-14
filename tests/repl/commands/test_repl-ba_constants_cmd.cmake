@@ -247,8 +247,8 @@ add_repl_test(ba_qlt-solve_min_mixed_types_alternatives_are_unknown
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
 
 # --min and --max of several qlt variables are lexicographic, the variables
-# in the order of their first appearance in the text (as the language owner
-# suggested on 5 December): the first variable least (greatest), then the next.
+# in the order of their first appearance in the text (as Ohad
+# suggested): the first variable least (greatest), then the next.
 # Componentwise has no extreme here, and the tip before answered UNKNOWN for
 # each. The same formula with its variables in the other order follows that
 # order. A model is matched whole, in the order solve prints it (by the
@@ -646,7 +646,7 @@ foreach(_c
 endforeach()
 
 # Equivalent spellings that disagreed on devel with a complement or a
-# union under :qlt (Astra's temporal identities): refused where the non-point
+# union under :qlt (temporal identities): refused where the non-point
 # is built. With points, the spellings agree.
 add_repl_test(ba_qlt-identity_complement_single_F_refused "realizable F(i[t]:qlt'<=i[t])."
 	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")

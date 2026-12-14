@@ -36,12 +36,14 @@ tref distribute_block_over_atoms(tref formula, const trefs& block);
 
 /// Maximum number of squeezed disjuncts chapter 5 step 2b will produce before
 /// declining and letting the general Boole decomposition run instead; 0 =
-/// unlimited (the default: always squeeze). The cross product of an `∧` of
-/// `∨`s is multiplicative, so a bound caps the fast path's own blow-up — set
-/// it via `--block-squeeze-cap`, REPL `block-squeeze-cap`, or
+/// unlimited. The cross product of an `∧` of `∨`s is multiplicative: k
+/// conjuncts of two disjuncts squeeze into 2^k, each eliminated on its own,
+/// while the general path decides such a matrix at once. The default bound
+/// keeps the fast path for the small products it is fast on — set it via
+/// `--block-squeeze-cap`, REPL `block-squeeze-cap`, or
 /// `api<node>::set_block_squeeze_cap`. Runtime-tunable per the runtime-parameter
 /// policy; NOT thread-safe, like every knob in this pass.
-inline size_t block_squeeze_cap = 0;
+inline size_t block_squeeze_cap = 64;
 
 /**
  * @internal

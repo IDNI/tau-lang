@@ -35,14 +35,17 @@
 
 using namespace idni::tau_lang;
 
-// Parse a tau spec string and construct an interpreter.
+// Parse a tau spec string and construct an interpreter; on a failure the
+// report is printed and no interpreter is given.
 static std::optional<interpreter<node_t>> make(const char* s) {
 	io_context<node_t> ctx;
-	auto nso_rr = get_nso_rr<node_t>(ctx, tau::get(s).value_or(nullptr));
-	if (!nso_rr.has_value()) return {};
+	auto parsed = tau::get(s);
+	if (!parsed.has_value()) { parsed.print(); return {}; }
+	auto nso_rr = get_nso_rr<node_t>(ctx, parsed.value());
+	if (!nso_rr.has_value()) { nso_rr.print(); return {}; }
 	tref spec_tref = nso_rr.value().main->get();
 	auto interp_r = interpreter<node_t>::make_interpreter(spec_tref, ctx);
-	if (!interp_r.has_value()) return {};
+	if (!interp_r.has_value()) { interp_r.print(); return {}; }
 	return std::move(interp_r.value());
 }
 
@@ -188,14 +191,14 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	// are pre-populated into memory by make_interpreter; reset() must
 	// re-seed them (it used to just clear memory, so "back to t=0" was
 	// not the real t=0 state), and current_state()'s aux-bit scan must
-	// survive stepping (IN-N12 guard). Requires ltlsynt on PATH, like
-	// every genuine-synthesis test in this repo.
-	TEST_CASE("[IAX-MEALY-06] reset re-seeds multi-state initial memory") {
+	// survive stepping (IN-N12 guard). A strategy that outputs 0 at one
+	// step and 1 at another needs two states.
+	TEST_CASE("[IAX-MEALY-06] reset re-seeds multi-state initial memory"
+		* doctest::skip(!ltlsynt_available())) {
 		auto i = make("(sometimes o1[t] = 0) && (sometimes o1[t] = 1).");
-		if (!i.has_value()) return; // ltlsynt unavailable: nothing to pin
-		if (!i->cached_solution
-			|| i->cached_solution->aut.num_states <= 1)
-			return; // single-state strategy: nothing to replay
+		REQUIRE(i.has_value());
+		REQUIRE(i->cached_solution.has_value());
+		REQUIRE(i->cached_solution->aut.num_states > 1);
 		CHECK(i->memory.empty());
 		auto first = i->step();
 		REQUIRE(first.has_value());
@@ -214,10 +217,13 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 
 	// IN-N2: the LTL aux state bits (o__ltl_ms*) are encoding artefacts;
 	// they must not be registered as console output streams nor appear in
-	// a step's output map.
-	TEST_CASE("[IAX-MEALY-07] aux state bits are not output streams") {
-		auto i = make("always (F (o1[t] = 0)).");
-		if (!i.has_value()) return; // ltlsynt unavailable
+	// a step's output map. Taking 0 and 1 in turn forever needs two states.
+	TEST_CASE("[IAX-MEALY-07] aux state bits are not output streams"
+		* doctest::skip(!ltlsynt_available())) {
+		auto i = make("(always (F (o1[t] = 0))) && (always (F (o1[t] = 1))).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->cached_solution.has_value());
+		REQUIRE(i->cached_solution->aut.num_states > 1);
 		for (const auto& [var, _] : i->outputs)
 			CHECK(get_var_name<node_t>(var).rfind("o__ltl_", 0)
 				== std::string::npos);
@@ -387,6 +393,31 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			{ 0, 1 }, { 0, 2 } });
 	}
 
+	// State 0 leads to two complete machines of 11 states each, 1 to 11 and
+	// 12 to 22, with no edge between them: no simple path is longer than 12
+	// states, fewer than the 23 of the machine, and each half holds about
+	// e * 10! simple paths. Once three paths through every state of the
+	// first half are kept, no other path can be longer, and the search
+	// skips the rest.
+	TEST_CASE("[IAX-MEALY-13] boundary_traces does not search the paths "
+		"that cannot be longer than the n kept"
+		* doctest::timeout(10))
+	{
+		auto i = make("o1[t] = 1.");
+		REQUIRE(i.has_value());
+		std::vector<std::pair<size_t, size_t>> edges{ { 0, 1 }, { 0, 12 } };
+		for (size_t base : { size_t{ 1 }, size_t{ 12 } })
+			for (size_t u = base; u < base + 11; ++u)
+				for (size_t v = base; v < base + 11; ++v)
+					if (u != v) edges.emplace_back(u, v);
+		i->cached_solution.emplace();
+		i->cached_solution->aut = machine(23, edges);
+		CHECK(i->boundary_traces(3) == std::vector<std::vector<size_t>>{
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 },
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 10 },
+			{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11 } });
+	}
+
 #ifdef TAU_PACK_HAS_BA_BV
 	// Under a data-game node cap of 16 the strategy runs as a two-state
 	// Mealy encoding, whose state current_state reads off the state bits
@@ -476,13 +507,14 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	// part onto ubt_ctn with no matching original_spec entry, so the first
 	// update() on such an interpreter tripped the partition-size assert
 	// (Debug SIGABRT) and, in Release, paired parts with the wrong
-	// continuations from then on. Requires ltlsynt on PATH.
-	TEST_CASE("[IAX-PWR-05] update() on a multi-state Mealy interpreter does not abort") {
-		auto i = make("always (F (o1[t] = 0)).");
-		if (!i.has_value()) return; // ltlsynt unavailable
-		if (!i->cached_solution
-			|| i->cached_solution->aut.num_states <= 1)
-			return; // single-state strategy: the init_out part n/a
+	// continuations from then on. Taking 0 and 1 in turn forever needs two
+	// states.
+	TEST_CASE("[IAX-PWR-05] update() on a multi-state Mealy interpreter does not abort"
+		* doctest::skip(!ltlsynt_available())) {
+		auto i = make("(always (F (o1[t] = 0))) && (always (F (o1[t] = 1))).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->cached_solution.has_value());
+		REQUIRE(i->cached_solution->aut.num_states > 1);
 		REQUIRE(i->ubt_ctn.size() == i->original_spec.size());
 		// a run of the data game's strategy is revised by solving the
 		// game again, whose Mealy view then describes the revised spec
@@ -1089,11 +1121,22 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		REQUIRE(spec_tref != nullptr);
 
 		preference_order po;
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		REQUIRE(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		REQUIRE(result.value() == spec_tref);
 	}
 
-	TEST_CASE("[IAX-PREF-02] preference that's a parse failure is silently dropped") {
+	// Whether @p rep keeps the preference named @p named as dropped.
+	bool reports_dropped(const report& rep, const std::string& named) {
+		return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return rep.str(n.key).starts_with("the preference is dropped")
+				&& node_attr_text(rep, n, tau_lang::label::value) == named;
+		});
+	}
+
+	TEST_CASE("[IAX-PREF-02] preference that's a parse failure is dropped, "
+		"and the report names it")
+	{
 		io_context<node_t> ctx;
 		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("o1[t] = 1.").value_or(nullptr));
 		REQUIRE(nso_rr.has_value());
@@ -1102,8 +1145,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		preference_order po;
 		po.entries.push_back({"###invalid_var", "garbage"});
 		// Should not crash; should return spec unchanged (preference dropped).
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		REQUIRE(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		REQUIRE(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "###invalid_var = garbage"));
 	}
 
 	// IN-2 / IN-R4: apply_preferences calls is_ltl_aba_realizable directly;
@@ -1119,8 +1164,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 
 		preference_order po;
 		po.entries.push_back({"o1", "1"});
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		CHECK(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		CHECK(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "o1 = 1"));
 	}
 
 	TEST_CASE("[IAX-PREF-04] CTL* spec (A) drops the preference, no throw") {
@@ -1132,8 +1179,10 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 
 		preference_order po;
 		po.entries.push_back({"o1", "1"});
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		CHECK(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		CHECK(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "o1 = 1"));
 	}
 
 	// A preference whose value has another type than the spec gives its
@@ -1148,8 +1197,45 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 
 		preference_order po;
 		po.entries.push_back({"o1", "{T.}:tau"});
-		tref result = apply_preferences<node_t>(spec_tref, po);
-		CHECK(result == spec_tref);
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		CHECK(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "o1 = {T.}:tau"));
+	}
+
+	// The clause is built from the stream and the value, each read as one
+	// term: a value that is no single term, as `0) || (T`, is dropped and
+	// adds no clause of its own.
+	TEST_CASE("[IAX-PREF-07] a value that is no single term is dropped") {
+		io_context<node_t> ctx;
+		auto nso_rr = get_nso_rr<node_t>(ctx, tau::get("o1[t] = 1.").value_or(nullptr));
+		REQUIRE(nso_rr.has_value());
+		tref spec_tref = nso_rr.value().main->get();
+		REQUIRE(spec_tref != nullptr);
+
+		preference_order po;
+		po.entries.push_back({"o1", "0) || (T"});
+		auto result = apply_preferences<node_t>(spec_tref, po);
+		REQUIRE(result.has_value());
+		CHECK(result.value() == spec_tref);
+		CHECK(reports_dropped(result.report(), "o1 = 0) || (T"));
+	}
+
+	// The string entry parses a specification, whose root is no formula to
+	// conjoin a preference with: it strengthens the main formula, its
+	// definitions applied, and the text it returns reads back.
+	TEST_CASE("[IAX-PREF-06] the string entry strengthens the main formula "
+		"of a specification")
+	{
+		preference_order po;
+		po.entries.push_back({"o7", "0"});
+		auto r = api<node_t>::apply_preferences(
+			"lt(x, y) := x = x & y. always lt(o7[t], i7[t]).", po);
+		REQUIRE(r.has_value());
+		INFO("strengthened: " << r.value());
+		CHECK(r.value().find("always o7[t]:tau = 0") != std::string::npos);
+		CHECK(r.value().find("lt(") == std::string::npos);
+		CHECK(api<node_t>::get_spec(r.value()).has_value());
 	}
 }
 
@@ -1302,4 +1388,80 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 		CHECK(second.value() == first.value());
 	}
 #endif
+}
+
+// ============================================================================
+// IAX-HIST: the played steps a run keeps (revision_history_steps)
+// ============================================================================
+
+TEST_SUITE("[IAX-HIST: played steps kept]") {
+
+	// Dropping the steps before a step drops their values too: what the
+	// history holds stays bounded by the steps it keeps.
+	TEST_CASE("[IAX-HIST-01] the history keeps only the steps not dropped") {
+		using tau = tree<node_t>;
+		run_history<node_t> h;
+		for (int_t s = 0; s < 100; ++s)
+			h.record("o1", 0, false, s, tau::get_num((uint64_t)s));
+		CHECK(h.kept_values() == 100);
+		h.forget_before(97);
+		CHECK(h.kept_from() == 97);
+		CHECK(h.kept_values() == 3);
+		CHECK(h.value("o1", 0, false, 96) == nullptr);
+		CHECK(h.value("o1", 0, false, 97) == tau::get_num(97));
+		CHECK(h.value("o1", 0, false, 99) == tau::get_num(99));
+		// a value two kept steps hold stays until neither does
+		h.record("i1", 0, true, 98, tau::get_num(99));
+		h.forget_before(99);
+		CHECK(h.kept_values() == 1);
+		CHECK(h.value("i1", 0, true, 98) == nullptr);
+		CHECK(h.value("o1", 0, false, 99) == tau::get_num(99));
+		h.forget_before(100);
+		CHECK(h.kept_values() == 0);
+		CHECK(h.value("o1", 0, false, 99) == nullptr);
+		// an earlier step is not recorded again, and a later one is
+		h.record("o1", 0, false, 99, tau::get_num(1));
+		CHECK(h.value("o1", 0, false, 99) == nullptr);
+		h.record("o1", 0, false, 100, tau::get_num(1));
+		CHECK(h.value("o1", 0, false, 100) == tau::get_num(1));
+		CHECK(h.kept_values() == 1);
+		h.clear();
+		CHECK(h.kept_from() == 0);
+		CHECK(h.kept_values() == 0);
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV // the counter below is a bv[8] stream
+	TEST_CASE("[IAX-HIST-02] a run keeps its last revision_history_steps "
+		"steps")
+	{
+		CHECK(interpreter<node_t>::revision_history_steps == 32);
+		struct restore {
+			size_t saved = interpreter<node_t>::revision_history_steps;
+			~restore() {
+				interpreter<node_t>::revision_history_steps = saved;
+			}
+		} restore_steps;
+		// o1 counts the steps: every step plays a value of its own
+		const char* counter =
+			"always o1[t]:bv[8] = o1[t-1]:bv[8] + { 1 }:bv[8].";
+		interpreter<node_t>::revision_history_steps = 3;
+		auto i = make(counter);
+		REQUIRE(i.has_value());
+		for (int k = 0; k < 10; ++k) REQUIRE(i->step().has_value());
+		// the last 3 steps played are kept, with their 3 values
+		const int_t last = i->time_point - 1;
+		CHECK(i->history_.kept_from() == last - 2);
+		CHECK(i->history_.kept_values() <= 3);
+		REQUIRE(i->reset().has_value());
+		CHECK(i->history_.kept_from() == 0);
+		CHECK(i->history_.kept_values() == 0);
+		// 0 keeps every step, and the values grow with the steps
+		interpreter<node_t>::revision_history_steps = 0;
+		auto every = make(counter);
+		REQUIRE(every.has_value());
+		for (int k = 0; k < 10; ++k) REQUIRE(every->step().has_value());
+		CHECK(every->history_.kept_from() == 0);
+		CHECK(every->history_.kept_values() >= 9);
+	}
+#endif // TAU_PACK_HAS_BA_BV
 }

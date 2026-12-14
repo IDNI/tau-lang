@@ -7,6 +7,8 @@
 // the same name, a proposition `a` the atom `a[t]:bv[1] = 1` under a temporal
 // operator and `a[0]:bv[1] = 1` outside one, since a TLSF formula is read at
 // step 0, and `X φ` the formula φ read one step later (`a[t+1]` or `a[1]`).
+// Each largest formula of such fixed steps is written under `always`, since
+// Tau joins it to a temporal formula only as a conjunct.
 // The sections combine as TLSF's Mealy semantics says:
 //
 //   INITIALLY -> (PRESET && ((G REQUIRE) -> (ASSUME -> ((G ASSERT) && GUARANTEE))))
@@ -20,10 +22,12 @@
 
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "tlsf_parser.generated.h"
 #include "tau_diagnostics.h"
+#include "interpreter.h"
 
 namespace idni::tau_lang {
 
@@ -46,6 +50,27 @@ inline void collect(tref n, size_t k, trefs& out) {
 	}
 }
 
+// Whether the formula n reads a signal.
+inline bool reads_signal(tref n) {
+	if (nt_of(n) == nt::ident) return true;
+	for (tref c : children(n))
+		if (!ptree::get(c).is_t() && reads_signal(c)) return true;
+	return false;
+}
+
+// Whether the formula n holds an operator over time, X aside, which only
+// reads a later step.
+inline bool reads_over_time(tref n) {
+	switch (nt_of(n)) {
+	case nt::f_until: case nt::f_release: case nt::f_weak_until:
+	case nt::f_always: case nt::f_sometimes: return true;
+	default: break;
+	}
+	for (tref c : children(n))
+		if (!ptree::get(c).is_t() && reads_over_time(c)) return true;
+	return false;
+}
+
 inline std::string ident_of(tref n) {
 	trefs names;
 	if (nt_of(n) == nt::name) names.push_back(n);
@@ -56,10 +81,26 @@ inline std::string ident_of(tref n) {
 
 struct converter {
 	std::set<std::string> inputs, outputs;
+	// set while the formula of fixed steps under construction has its
+	// `always`
+	bool fixed = false;
 	// The text of n read `ahead` steps later, under a temporal operator
-	// when `temporal`.
+	// when `temporal`. Tau joins a formula of fixed steps to a temporal one
+	// only as a conjunct, so outside a temporal operator each largest
+	// formula that reads signals at fixed steps only is written under
+	// `always`, which says the same of a formula with one value for the
+	// whole run.
 	result<std::string> fm(tref n, int_t ahead, bool temporal) {
 		result<std::string> r;
+		if (!temporal && !fixed && reads_signal(n)
+			&& !reads_over_time(n))
+		{
+			fixed = true;
+			auto s = fm(n, ahead, false);
+			fixed = false;
+			if (!s.has_value()) return s;
+			return r.with_value("(always " + s.value() + ")");
+		}
 		auto sub = [&](size_t i, int_t a, bool tm) -> result<std::string> {
 			trefs fs;
 			for (tref c : children(n)) if (!ptree::get(c).is_t())
@@ -123,13 +164,22 @@ inline bool reserved(const std::string& s) {
 	return words.contains(s);
 }
 
+// Whether Tau reads the name as a prefix operator applied to the rest of it:
+// `Go[t]` is `G o[t]` there.
+inline bool read_as_operator(const std::string& s) {
+	return s.size() > 1 && std::string_view("GFOHAE").find(s[0])
+		!= std::string_view::npos;
+}
+
 } // namespace tlsf_detail
 
 /**
  * @brief The Tau specification of the TLSF basic specification @p text.
  * @return The specification text, with a stream definition per signal; an
- * error for text that is not TLSF basic, for strict or Moore semantics, and
- * for a signal whose name Tau reads as an operator.
+ * error for text that is not TLSF basic, for strict or Moore semantics, for
+ * a signal whose name Tau reads as an operator or keeps for its own streams
+ * (is_reserved_stream_name), and for a signal declared both as an input and
+ * as an output.
  */
 inline result<std::string> tlsf_to_tau(const std::string& text) {
 	using namespace tlsf_detail;
@@ -178,6 +228,16 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 					code::unsupported_operation,
 					"a TLSF signal is named like a Tau operator",
 					{{label::name, a}});
+				if (read_as_operator(a)) return rv.with_error(
+					code::unsupported_operation,
+					"a TLSF signal starts with a letter that Tau reads "
+					"as an operator (G, F, O, H, A or E) before the rest "
+					"of the name; rename the signal",
+					{{label::name, a}});
+				if (is_reserved_stream_name(a)) return rv.with_error(
+					code::unsupported_operation,
+					"a TLSF signal bears a name Tau keeps for its own "
+					"streams; rename the signal", {{label::name, a}});
 				into.insert(a);
 			}
 		}
@@ -185,6 +245,11 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 	};
 	TAU_TRY_VOID(signals(nt::inputs, cv.inputs));
 	TAU_TRY_VOID(signals(nt::outputs, cv.outputs));
+	// TLSF declares the inputs and the outputs as two disjoint sets
+	for (const auto& a : cv.outputs)
+		if (cv.inputs.contains(a)) return r.with_error(code::parse_error,
+			"a TLSF signal is declared both as an input and as an "
+			"output", {{label::name, a}});
 	// the formulas of the sections of `kind`, read under `always` when
 	// `temporal`
 	auto section = [&](size_t kind, bool temporal)

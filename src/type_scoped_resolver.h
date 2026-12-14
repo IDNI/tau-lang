@@ -39,12 +39,16 @@ struct inference_error {
 	/// a plain conflict, the out-of-range error when an id is invalid. The
 	/// message built from this error appends it.
 	report detail;
+	/// The element whose type is `expected`, when the conflict is between
+	/// two elements of one scope; null otherwise.
+	tref other;
 
-	/// @brief Record a conflict on @p element (must not be null).
+	/// @brief Record a conflict on @p element (must not be null), against
+	/// the type of @p other when one element gave it.
 	inference_error(tref element, size_t expected, size_t found,
-		report detail = {})
+		report detail = {}, tref other = nullptr)
 			: element(element), expected(expected), found(found),
-			detail(std::move(detail)) {
+			detail(std::move(detail)), other(other) {
 		DBG(assert(element != nullptr);)
 	}
 };
@@ -116,14 +120,22 @@ struct type_scoped_resolver {
 	/**
 	 * @brief Merge all type sets in @p ts into a single compatible set.
 	 * @return The unified type id (untyped for an empty @p ts), or
-	 *         `inference_error` on first conflict.
+	 *         `inference_error` on first conflict: on the element that
+	 *         conflicts, with the element of @p ts that gave the merged
+	 *         type as `other`.
 	 */
 	std::variant<size_t, inference_error> merge(const trefs& ts);
 	/** @brief Return the node-to-type-id map for the current (innermost)
 	 * scope; a node with no type reads as untyped and gets that entry. */
 	subtree_map<node, type_id> current_types();
-	/** @brief Return the node-to-type-id map for all active scopes combined;
-	 * a node present in several scopes appears once. */
+	/**
+	 * @brief Return the node-to-type-id map of every node the resolver has
+	 * held, those of closed scopes included, each typed as `type_id_of`
+	 * types it: by the innermost active scope that holds it.
+	 *
+	 * Not a const lookup: a node that only closed scopes hold is registered
+	 * in the global scope, untyped, and listed so.
+	 */
 	subtree_map<node, type_id> all_types();
 
 #ifdef DEBUG

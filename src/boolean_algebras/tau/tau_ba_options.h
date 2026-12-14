@@ -71,7 +71,8 @@ result<void> tau_ba_bind_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ba-component-factoring", ba_component_factoring,
 		ba_option_hook([] { tree<node>::clear_caches(); })));
 	TAU_TRY_VOID(repo.bind("ba-decision-pins", ba_decision_pins,
-		none_is_zero_codec{ "ba-decision-pins" }, ba_option_hook()));
+		none_is_zero_codec{ "ba-decision-pins" },
+		ba_option_hook(trim_decided_key_pins)));
 	TAU_TRY_VOID(repo.bind("ba-complement", ba_complement_param,
 		word_set_codec{ "ba-complement", { "program", "trace" } },
 		ba_option_hook([] { tree<node>::clear_caches(); })));

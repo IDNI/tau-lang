@@ -851,6 +851,14 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	// included, is not asked again: it is no give-up.
 	if (!first.has_value())
 		if (auto why = ltlsynt_give_up(first.report())) {
+			// Each construction that gave up is a rejected candidate,
+			// its errors warnings: left as errors, their
+			// code::unsupported_operation would read as a refused shape
+			// to the decision.
+			const char* gave_up = "ltlsynt gave no verdict with this "
+				"construction";
+			append_rejected_candidate(r, gave_up,
+				construction_name(opts.algo), std::move(first).report());
 			const auto next_algos = constructions_after_give_up(opts.algo);
 			bool decided = false;
 			for (const auto& algo : next_algos) {
@@ -858,32 +866,38 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 				again.algo = algo;
 				auto next = synthesize_once(tmp.path(), ins, outs,
 					budget.left(), timeout_sec, again, exited);
-				if (!next.has_value() && ltlsynt_give_up(next.report()))
+				if (!next.has_value() && ltlsynt_give_up(next.report())) {
+					append_rejected_candidate(r, gave_up,
+						construction_name(algo), std::move(next).report());
 					continue;
+				}
 				if (next.has_value()) {
 					used = again;
 					if (!opts.algo.empty()) next.warning(give_up_warning(
 						opts.algo, *why, "verdict", algo));
+					// the verdict is this construction's: why the ones
+					// before it gave up stays in the report, for a
+					// reprint, and no print shows it
+					hide_rejected_candidates(r.report(),
+						[](const std::string&) {});
 				}
 				first = std::move(next);
 				decided = true;
 				break;
 			}
-			if (!decided) {
-				// the give-ups as warnings: left as errors, their
-				// code::unsupported_operation would read as a refused
-				// shape to the decision
-				report gave_up = std::move(first).report();
-				gave_up.demote_errors_to_warnings();
-				r.append(std::move(gave_up));
+			if (!decided)
 				return r.with_error(code::internal_error,
 					all_gave_up_error(opts.algo, next_algos, *why));
-			}
 		}
 	// ltlsynt checks an AIGER circuit, and a strategy asked with --verify,
 	// itself; an unrealizable answer has no strategy
 	if (!opts.check || opts.aiger || opts.verify || !first.has_value()
-		|| !first.value().realizable) return first;
+		|| !first.value().realizable)
+	{
+		auto answer = r.merge_take(std::move(first));
+		if (!answer) return r;
+		return r.with_value(std::move(*answer));
+	}
 	// The verdict is ltlsynt's, and its strategy is used only when it
 	// satisfies the formula: Spot 2.16 answers some formulas REALIZABLE,
 	// rightly, with a strategy of its default construction that does not.

@@ -29,6 +29,9 @@ struct parse_error {
 	/// The annotation names a type the pack does not own: nothing was
 	/// parsed.
 	bool unknown_type = false;
+	/// A refusal with a message of its own: nothing was parsed, and the
+	/// message replaces the one of an unparsable constant.
+	std::string message{};
 };
 
 // The parse report of a failed get_ba_constant_from_source, kept for the
@@ -159,12 +162,16 @@ bool is_processed(tref n) {
 // reference (`bf` > `bf_ref` > `ref`, `wff` > `wff_ref` > `ref`, and the
 // `wff` > `wff_ref` > `bf` > `bf_ref` > `ref` mix a reclassified head can
 // carry) and returns the `ref` inside, or nullptr if @p n does not wrap one.
+// Only those four kinds are wrappers. An operator with one operand (`!`,
+// `'`, a temporal operator, a path quantifier, `-`) is not: `!q(x)` wraps
+// no reference, and read as one it lost its `!`.
 template<NodeType node>
 tref unwrap_to_ref(tref n) {
 	using tau = tree<node>;
 	while (n && !tau::get(n).is(tau::ref)) {
 		const auto& t = tau::get(n);
-		if (t.children_size() != 1) return nullptr;
+		if (t.children_size() != 1 || !(t.is(tau::bf) || t.is(tau::bf_ref)
+			|| t.is(tau::wff) || t.is(tau::wff_ref))) return nullptr;
 		n = t.first();
 	}
 	return n;
@@ -1038,12 +1045,12 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	// map unchecked and crash the parent rebuild (update_default) on a null
 	// child. The head's type is what classified this relation as functional,
 	// so say exactly that.
-	if (tau::get(body).is(tau::wff)) {
-		LOG_ERROR << "a formula cannot define a function: the head of `"
-			<< LOG_FM(head) << "` carries a type, so its body must be"
-			" a term; remove the head type to define a predicate";
-		return parse_error{ body, find_ba_type<node>(std::get<tref>(updated)) };
-	}
+	if (tau::get(body).is(tau::wff))
+		return parse_error{ .element = body, .type_id = 0,
+			.message = "a formula cannot define a function: the head of `"
+				+ truncate_for_message(TAU_TO_STR(head)) + "` carries a "
+				"type, so its body must be a term; remove the head type "
+				"to define a predicate" };
 	size_t type = find_ba_type<node>(std::get<tref>(updated));
 	// DBG(assert(!is_untyped<node>(type)));
 	if (is_untyped<node>(type)) return updated;
@@ -1505,7 +1512,8 @@ std::variant<size_t, inference_error> type_by_function_symbol(
 // parse_error as an unparsable constant (or an annotation naming a type the
 // pack does not own), with the BA parser's own report; scope_error as an
 // improperly closed scope, incomplete_type_error as a family with no
-// parameter, inference_error as an expected/found mismatch.
+// parameter, inference_error as an expected/found mismatch that also names
+// the element that gave the expected type, when one did.
 template <NodeType node>
 void inference_error_message(
 		const std::variant<inference_error, parse_error, incomplete_type_error,
@@ -1532,6 +1540,10 @@ void inference_error_message(
 
 	if (auto we = std::get_if<width_error>(&error)) {
 		emit(code::type_error, we->message);
+	} else if (std::holds_alternative<parse_error>(error)
+		&& !std::get<parse_error>(error).message.empty())
+	{
+		emit(code::type_error, std::get<parse_error>(error).message);
 	} else if (std::holds_alternative<parse_error>(error)) {
 		auto parse_err = std::get<parse_error>(error);
 		// The element is still untyped here, which its printed suffix says
@@ -1581,10 +1593,16 @@ void inference_error_message(
 	} else {
 		DBG(assert(std::holds_alternative<inference_error>(error));)
 		auto inference_err = std::get<inference_error>(error);
+		const std::string expected = type_name_of(inference_err.expected);
+		const std::string found = type_name_of(inference_err.found);
+		// the element that gave the expected type, when one did
+		const std::string source = inference_err.other
+			? " (" + element_of(inference_err.other) + " has "
+				+ expected + ")"
+			: std::string();
 		emit(code::type_error, "Incompatible type information in "
 			+ element_of(inference_err.element)
-			+ ", expected " + type_name_of(inference_err.expected)
-			+ ", found " + type_name_of(inference_err.found));
+			+ ", expected " + expected + ", found " + found + source);
 		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
 		else if (inference_err.detail.has_error())
 			LOG_ERROR << inference_err.detail;
@@ -2155,6 +2173,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		std::visit([&](auto& x) {
 			if constexpr (requires { x.element; })
 				x.element = restored(x.element);
+			if constexpr (requires { x.other; })
+				x.other = restored(x.other);
 		}, e);
 		inference_error_message<node>(e, options.diagnostics);
 	};
@@ -2183,6 +2203,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 			inference_error_message<node>(error.value(),
 				options.diagnostics);
 		}
+
+	// The top level terms whose scope is open, innermost last: the bf case
+	// of enter_node opens one and that of leave_node closes it.
+	trefs open_terms;
 
 	// ---- `overflow off` (ba_types_inference_off.tmpl.h) ----------------
 	auto* off = static_cast<overflow_off_state<node>*>(options.off_state);
@@ -2458,8 +2482,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				auto arguments_map = get<typeables_type_id_map<node>>(arguments);
 				// Under `overflow off` a function is a Boolean function: one
 				// type for its result and its parameters, as under
-				// `overflow on`, and it cannot do arithmetic (owner, 2
-				// December): its definition typed for the first time may
+				// `overflow on`, and it cannot do arithmetic (a present
+				// limitation): its definition typed for the first time may
 				// hold no `+ - * / % << >>`.
 				if (off && is_functional_relation<node>(n,
 					available_function_symbols))
@@ -2564,21 +2588,27 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					skip = true;
 					break;
 				}
-				// Otherwise we have to treat it as a global scope. An
-				// outermost bf_cast is a member of this scope too: its
-				// RESULT must agree with the surrounding term, even though
-				// its operand is typed on its own -- see the atomic-formula
-				// case below.
+				// Otherwise the term is a scope of its own, as an atom is
+				// (see the atomic-formula case below): its constants are its
+				// own, so two arguments of one command may hold one constant
+				// with two types (`[x / {0}:sbf, y / {0}:bv[1]]`), while its
+				// variables are those of the enclosing scopes. An outermost
+				// bf_cast is a member of this scope too: its RESULT must
+				// agree with the surrounding term, even though its operand
+				// is typed on its own. The bf case of on_leave closes the
+				// scope.
 				auto typeables = get_scope_typeables<node>(n);
 				if (take_error(error, typeables)) break;
 				auto typeables_map = std::get<typeables_type_id_map<node>>(typeables);
-				if (take_error(error, insert<node>(resolver, {
+				open<node>(resolver, {
 						typeables_map[tau::ref],
-						typeables_map[tau::variable],
 						typeables_map[tau::ba_constant],
 						typeables_map[tau::bf_t],
 						typeables_map[tau::bf_f],
-						typeables_map[tau::bf_cast] }))) break;
+						typeables_map[tau::bf_cast] });
+				open_terms.push_back(n);
+				if (take_error(error, insert<node>(resolver, {
+						typeables_map[tau::variable] }))) break;
 				auto merged_type = merge<node>(resolver, typeables_map);
 				if (take_error(error, merged_type)) break;
 				// Take type definition due to function symbols into account
@@ -2876,7 +2906,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (tref u = std::get<tref>(updated); !u) {
 					// Never insert a null replacement: the parent's
 					// update_default would rebuild with a null child.
-					error = parse_error{ n, 0 };
+					error = parse_error{ .element = n, .type_id = 0,
+						.message = "the definition could not be typed" };
 					break;
 				} else if (u != new_n) transformed.insert_or_assign(n, u);
 				LOG_DEBUG << "Definition typed: "
@@ -3179,12 +3210,24 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						}
 						if (updated != new_n) transformed.insert_or_assign(n, updated);
 					} else {
+						// The term's variables live in the enclosing
+						// scopes (insert never puts a new one in the
+						// term's own), its constants in its own scope,
+						// which wins.
+						auto types = resolver.all_types();
+						for (auto& [k, t] : resolver.current_types())
+							types.insert_or_assign(k, t);
 						auto updated = update<node>(resolver, new_n,
-							{ tau::variable, tau::ba_constant, tau::bf_t, tau::bf_f }, options);
+							std::set<size_t>{ tau::variable, tau::ba_constant,
+								tau::bf_t, tau::bf_f }, types, options);
 						if (!take_update(n, updated)) break;
 					}
 				} else {
 					if (new_n != n) transformed.insert_or_assign(n, new_n);
+				}
+				if (!open_terms.empty() && open_terms.back() == n) {
+					open_terms.pop_back();
+					if (resolver.close()) error = scope_error{n};
 				}
 				break;
 			}

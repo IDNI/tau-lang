@@ -92,34 +92,33 @@ endfunction()
 #     [ENV <VAR=value>...] [TIMEOUT <sec>] [FAIL_REGEX <re>] [NO_FAIL_REGEX]
 #     [REQUIRES ltlsynt|hostfs|<ba-id> ...])
 #
-# Runs `tau <flags> -e "<cmd>" -S trace`. NO_TRACE drops `-S trace`.
+# Runs `tau <flags> -e "<cmd>"` at the default severity. At trace severity a
+# build that enables a channel of src/logging.h prints trace lines such as
+# `f/result: T`, which a pass regex can match. NO_TRACE is accepted and
+# changes nothing.
 function(add_repl_test test_name test_cmd test_regex)
 	cmake_parse_arguments(PARSE_ARGV 3 _tau "NO_TRACE;${TAU_REPL_CHECK_OPTIONS}"
 		"${TAU_REPL_CHECK_ONE_VALUE}" "FLAGS;${TAU_REPL_CHECK_MULTI_VALUE}")
 	tau_repl_gate_case("test_repl-${test_name}" test_cmd)
-	set(_trace -S trace)
-	if(_tau_NO_TRACE)
-		set(_trace "")
-	endif()
 	if(CMAKE_HOST_WIN32)
 		tau_repl_unescape_quotes(_cmd "${test_cmd}")
 		add_test(NAME "test_repl-${test_name}"
-			COMMAND ${TAU_LAUNCHER} ${_tau_FLAGS} -e "${_cmd}" ${_trace})
+			COMMAND ${TAU_LAUNCHER} ${_tau_FLAGS} -e "${_cmd}")
 	else()
-		string(JOIN " " _line "${TAU_RUN}" ${_tau_FLAGS} -e "\"${test_cmd}\"" ${_trace})
+		string(JOIN " " _line "${TAU_RUN}" ${_tau_FLAGS} -e "\"${test_cmd}\"")
 		add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${_line}")
 	endif()
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
 endfunction()
 
 # `test_cmd` asks a bitvector question that neither the bits nor cvc5 decide
-# within a budget of 3 seconds (--bv-solve-timeout): the answer is UNKNOWN,
-# naming the budget, and never a verdict.
+# within the 3 seconds set by --bv-solve-timeout: the command gives no answer,
+# names that limit, and says UNKNOWN nowhere.
 function(add_repl_budget_test test_name test_cmd)
 	add_repl_test(${test_name} "${test_cmd}"
-		"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+		"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 		FLAGS --bv-solve-timeout 3 NO_TRACE
-		FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 120)
+		FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 120)
 endfunction()
 
 # Sets <out> to <text> with the \xHH and \NNN escapes of printf replaced by

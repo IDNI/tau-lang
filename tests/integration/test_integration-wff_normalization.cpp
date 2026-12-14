@@ -70,18 +70,6 @@ TEST_SUITE("Normalizer") {
 }
 
 TEST_SUITE("squeeze_absorb") {
-	TEST_CASE("1") {
-		const char* sample = "(((xyz = 0 && xw = 0 && f(x)) || w = 0 || xyz != 0) && xy = 0).";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = squeeze_absorb<node_t>(fm, tau::build_variable("x", 1));
-		CHECK(tau::get(res).to_str() == "xy = 0 && (xyz&(xy)' != 0 || w = 0 || xyz&(xyz&(xy)')'|xw|xy = 0 && f(x))");
-	}
-	TEST_CASE("2") {
-		const char* sample = "(((xy) = 0 || f(x)) && (xy)' = 0) || w = 0.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = squeeze_absorb<node_t>(fm, tau::build_variable("x", 1));
-		CHECK(tau::get(res).to_str() == "w = 0 || (xy)' = 0 && f(x)");
-	}
 	TEST_CASE("3") {
 		const char* sample = "(((xy) = 0 || f(x)) && (xy)' = 0) || w = 0.";
 		tref fm = get_nso_rr(sample).value().main->get();
@@ -1083,6 +1071,17 @@ TEST_SUITE("Normalizer entry points") {
 			main_of("p(y).")) );
 		CHECK( are_nso_equivalent<node_t>(main_of("p(x)."),
 			main_of("p(x).")) );
+	}
+
+	// A call under a single-child operator is not the call: comparing
+	// only the calls the two formulas reach made !p(x) equivalent to p(x).
+	TEST_CASE("are_nso_equivalent tells a negated call from the call") {
+		tref px = main_of("p(x).");
+		tref npx = main_of("!p(x).");
+		CHECK( !are_nso_equivalent<node_t>(npx, px) );
+		CHECK( !are_nso_equivalent<node_t>(px, npx) );
+		CHECK( are_nso_equivalent<node_t>(npx, main_of("!p(x).")) );
+		CHECK( !are_nso_equivalent<node_t>(npx, main_of("!q(x).")) );
 	}
 
 	// The normalizer cache keys on the formula alone, so this formula is

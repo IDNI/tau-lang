@@ -27,18 +27,9 @@ using namespace idni::tau_lang;
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
-// Unwraps is_ltl_aba_realizable. An undecided verdict fails the test
-// rather than reading as unrealizable.
-static bool realizable(const char* s) {
-	tref fm = [&]{
-		auto nso = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
-		return nso.has_value() ? nso.value().main->get() : nullptr;
-	}();
-	if (!fm) return false;
-	auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
-	REQUIRE(r.has_value());
-	return r.value();
-}
+// Unwraps is_ltl_aba_realizable. A spec that does not parse and an
+// undecided verdict fail the test rather than reading as unrealizable.
+static bool realizable(const char* s) { return realizable_or_fail(s); }
 
 // Run formula with given i1 stream for N steps, return o1 values.
 static strings run_with_i1(const char* formula, const strings& i1_vals, size_t n) {
@@ -197,14 +188,16 @@ TEST_SUITE("LTL correctness: equivalences") {
 	}
 
 	TEST_CASE("[EQUIV-02] G(o=1) ≡ ¬F(¬(o=1)): same realizability" * doctest::skip(!ltlsynt_available())) {
-		CHECK(realizable("G (o1[t] = 1).") == realizable("! F (! (o1[t] = 1))."));
+		bool r1 = realizable("G (o1[t] = 1).");
+		bool r2 = realizable("! F (! (o1[t] = 1)).");
+		CHECK(r1 == r2);
+		CHECK(r1);
 	}
 
-	// F(φ) ≡ T U φ (T is wff_t, written as (1=1) or just use the tau constant)
-	TEST_CASE("[EQUIV-03] F(o=0) ≡ F(o=0): trivial self-equivalence" * doctest::skip(!ltlsynt_available())) {
-		// Both parse paths of F(o=0) should agree
+	// F(φ) ≡ T U φ, with T the constant true
+	TEST_CASE("[EQUIV-03] F(o=0) ≡ T U (o=0): same realizability" * doctest::skip(!ltlsynt_available())) {
 		bool r1 = realizable("F (o1[t] = 0).");
-		bool r2 = realizable("F (o1[t] = 0).");
+		bool r2 = realizable("T until (o1[t] = 0).");
 		CHECK(r1 == r2);
 		CHECK(r1);
 	}
@@ -241,9 +234,19 @@ TEST_SUITE("LTL correctness: equivalences") {
 
 	// φ R ψ ≡ ¬(¬φ U ¬ψ) — release/until duality
 	TEST_CASE("[EQUIV-08] (o=0) R (o=1) ≡ ¬(¬(o=0) U ¬(o=1)): same realizability" * doctest::skip(!ltlsynt_available())) {
-		bool r1 = realizable("(o1[t] = 0) release (o1[t] = 1).");
-		bool r2 = realizable("! (! (o1[t] = 0)) until (! (o1[t] = 1)).");
+		const char* release = "(o1[t] = 0) release (o1[t] = 1).";
+		// `!` binds tighter than `until`: the negated until is parenthesized
+		const char* dual = "! ((! (o1[t] = 0)) until (! (o1[t] = 1))).";
+		// the two sides have one negation normal form
+		auto nnf_release = api<node_t>::nnf(spec_or_fail(release));
+		auto nnf_dual = api<node_t>::nnf(spec_or_fail(dual));
+		REQUIRE(nnf_release.has_value());
+		REQUIRE(nnf_dual.has_value());
+		CHECK(matches_tree_mod_and_or(nnf_dual.value(), nnf_release.value()));
+		bool r1 = realizable(release);
+		bool r2 = realizable(dual);
 		CHECK(r1 == r2);
+		CHECK(r1);
 	}
 
 	// G(F(φ)) realizability — phi = 0 and phi = 1 both realizable
@@ -260,12 +263,14 @@ TEST_SUITE("LTL correctness: equivalences") {
 		bool r1 = realizable("G (o1[t] = 0).");
 		bool r2 = realizable("! ! G (o1[t] = 0).");
 		CHECK(r1 == r2);
+		CHECK(r1);
 	}
 
 	TEST_CASE("[EQUIV-12] ¬¬F(o=1) ≡ F(o=1): same realizability" * doctest::skip(!ltlsynt_available())) {
 		bool r1 = realizable("F (o1[t] = 1).");
 		bool r2 = realizable("! ! F (o1[t] = 1).");
 		CHECK(r1 == r2);
+		CHECK(r1);
 	}
 
 	// Contradictory formulas are UNREALIZABLE
@@ -316,13 +321,9 @@ TEST_SUITE("LTL correctness: safety path cross-validation") {
 	// In tau-lang, "always" is the default when no temporal operator is present.
 	// A formula without G/F/U/R/W goes through the original safety synthesis
 	// pipeline in is_tau_formula_sat (sat_has_ltl_operators returns false).
+	// A spec that does not parse and an undecided verdict fail the test.
 	static bool safety_realizable(const char* fm_str) {
-		auto nso = get_nso_rr<node_t>(tau::get(fm_str).value_or(nullptr));
-		if (!nso.has_value()) return false;
-		tref fm = nso.value().main->get();
-		if (!fm) return false;
-		auto r = is_tau_formula_sat<node_t>(fm);
-		return r.has_value() && r.value();
+		return sat_or_fail(fm_str);
 	}
 
 	TEST_CASE("[CROSS-01] G(o=0):tau — LTL path agrees with safety path") {
@@ -374,11 +375,12 @@ TEST_SUITE("LTL correctness: safety path cross-validation") {
 		CHECK(ltl_r);
 	}
 
-	TEST_CASE("[CROSS-08] G(o&&o=0):tau UNREALIZABLE — both paths agree") {
+	TEST_CASE("[CROSS-08] G(o&o=0):tau REALIZABLE — both paths agree") {
 		// o1 & o1 = 0 means o1 = 0 in ABA. This IS realizable (o1=bottom).
 		bool ltl_r  = realizable("G ((o1[t] & o1[t]) = 0).");
 		bool safe_r = safety_realizable("((o1[t] & o1[t]) = 0).");
 		CHECK(ltl_r == safe_r);
+		CHECK(ltl_r);
 	}
 
 } // TEST_SUITE "LTL correctness: safety path cross-validation"

@@ -18,6 +18,7 @@
 #include <memory>
 #include <ostream>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "boolean_algebras/ba_pack_traits.h"
@@ -142,6 +143,20 @@ struct repl_evaluator {
 	 * @return The REPL code of eval(), never 2.
 	 */
 	idni::diagnostics::result<int> eval_whole(const std::string& src);
+	/**
+	 * @brief End the input of the session, once the frontend or `tau -e`
+	 * has no more of it.
+	 *
+	 * A command the input left incomplete is evaluated as the whole input,
+	 * so it runs or is a syntax error like any other. With
+	 * @p console_values false (`tau -e`, which reads no value of a console
+	 * input), a run that waits for such a value is an error, and ends.
+	 * @param console_values Whether the input could give the value of a
+	 * console input stream.
+	 * @return The REPL code of eval_whole(), or 1 when the run that waits
+	 * is an error under `error_quits`, else 0.
+	 */
+	idni::diagnostics::result<int> end_input(bool console_values = true);
 	/** @brief Rebuild the prompt string and push it to the active REPL frontend. */
 	void reprompt();
 
@@ -204,7 +219,8 @@ private:
 	void help(size_t nt) const;
 
 	// history of previous results
-	/// @brief Print the history entry @p command names (`%n` or `%-n`).
+	/// @brief Print the history entry @p command names (`%n` or `%-n`); a
+	/// location that does not exist is an error.
 	void history_print_cmd(const tt& command);
 	/// @brief Store the expression of @p command in the history.
 	void history_store_cmd(const tt& command);
@@ -376,10 +392,13 @@ private:
 	/// and mark the line failed.
 	void print_error(code c, std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
-	/// @brief Print the report of the failed @p res to the REPL's error
-	/// stream and mark the line failed.
+	/// @brief fail() for the report of the failed @p res.
 	template <typename T>
 	void fail(const result<T>& res) const;
+	/// @brief Print the report @p rep of the work that failed to the REPL's
+	/// error stream and mark the line failed. Its timings and counts print
+	/// only with `benchmarks` on.
+	void fail(const report& rep) const;
 	/// @brief Print one command-level warning to the REPL's error stream.
 	void print_warning(std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
@@ -515,8 +534,10 @@ private:
 		const tt& n, bool as_written = false, bool shift = true) const;
 	/// @brief @p n when it is a @p nt node, or the history entry it names
 	/// when that is one.
-	/// @param suppress_error Do not print "wrong type".
-	/// @return The tree, or nullptr when the type does not match.
+	/// @param suppress_error Do not print "wrong type", nor that the history
+	/// entry @p n names does not exist.
+	/// @return The tree, or nullptr when the type does not match or the
+	/// entry does not exist.
 	tref get_(typename node::type nt, tref n, bool suppress_error = false)
 									const;
 	/// @brief get_() for a term (bf).
@@ -622,6 +643,9 @@ private:
 	bool input_started_ = false;
 	// Set by eval_whole: no line follows, so an unexpected end is an error.
 	bool whole_input_ = false;
+	// The text of the command the last eval() found incomplete, which the
+	// next line continues; end_input() evaluates it when none comes.
+	std::string incomplete_;
 	/// The command line as written (before forward references are
 	/// shifted), from the last make_cli(); and the command of it that
 	/// eval_cmd() is evaluating.

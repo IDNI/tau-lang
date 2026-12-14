@@ -177,7 +177,15 @@ int run_tau_spec(string spec_file) {
 		.error = {}, .warning = &std::cerr, .info = {} });
 	rep.append(std::move(gi).report());
 	bool quit_on_idle = idni::options().get<bool>("quit");
-	auto run_ok = tau_api::run(i, quit_on_idle);
+	// The warnings of a step print at the step; the benchmarks keep the
+	// timings of every step for the report printed at the end.
+	std::function<void(report&&)> step_report;
+	if (benchmarks) step_report = [&rep](report&& step) {
+		step.print_pending(idni::diagnostics::sinks{
+			.error = {}, .warning = &std::cerr, .info = {} });
+		rep.append(std::move(step));
+	};
+	auto run_ok = tau_api::run(i, quit_on_idle, step_report);
 	if (!run_ok.has_value()) run_ok.print(std::cerr);
 	rep.append(std::move(run_ok).report());
 	if (quit_on_idle) TAU_LOG_INFO << "No more inputs provided."
@@ -390,24 +398,39 @@ int tau_main(int argc, char** argv) {
 		std::string spec_file = files.front();
 		std::string out_exe = repo.get<std::string>("output");
 		std::string build_dir;
+		const std::string preset = repo.get<std::string>("preset");
+		std::string platform;
+		if (!preset.empty())
+			if (auto pl = compile_detail::preset_platform(preset);
+				pl.has_value()) platform = pl.value();
+		const bool wasm = platform.find("wasm") != std::string::npos;
+#ifdef _WIN32
+		const bool windows_host = true;
+#else
+		const bool windows_host = false;
+#endif
+		// Windows runs a program by its name only with .exe, which gcc
+		// appends to an output named without an extension there
+		const bool windows = !wasm && (windows_host
+			|| platform.find("-w64") != std::string::npos
+			|| platform.find("-msvc") != std::string::npos);
+		const bool named = !out_exe.empty();
 		if (spec_file == "-") {
 			// gcc's names for an input read from stdin: a.out (a.exe on
 			// Windows) beside a.build/.
-			if (out_exe.empty()) {
-#ifdef _WIN32
-				out_exe = "a.exe";
-#else
-				out_exe = "a.out";
-#endif
+			if (!named) {
+				out_exe = windows ? "a.exe" : "a.out";
 				build_dir = "a.build";
 			} else build_dir = out_exe + ".build";
 		} else {
-			if (out_exe.empty()) {
+			if (!named) {
 				std::filesystem::path p(spec_file);
 				out_exe = (p.parent_path() / p.stem()).string();
 			}
 			build_dir = spec_file + ".build";
 		}
+		if (windows && !std::filesystem::path(out_exe).has_extension())
+			out_exe += ".exe";
 
 		std::string src;
 		if (!read_spec_file(spec_file, src))
@@ -434,12 +457,6 @@ int tau_main(int argc, char** argv) {
 				auto cb = fs::weakly_canonical(b, eb);
 				return !ea && !eb && ca == cb;
 			};
-			const std::string preset = repo.get<std::string>("preset");
-			bool wasm = false;
-			if (!preset.empty())
-				if (auto pl = compile_detail::preset_platform(preset);
-					pl.has_value())
-						wasm = pl.value().find("wasm") != std::string::npos;
 			std::vector<std::string> suffixes = { ".tau-build",
 				".tau-build.js", ".tau-build.wasm" };
 			if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
@@ -499,7 +516,10 @@ int tau_main(int argc, char** argv) {
 	const string e = repo.get<string>("evaluate");
 	if (e.size()) {
 		TAU_LOG_DEBUG << "Evaluating the REPL command: " << e;
-		const int quit = re.eval_whole(e).value_or(0);
+		int quit = re.eval_whole(e).value_or(0);
+		// -e is the whole input: a run it left waiting for a console
+		// value gets none
+		if (quit == 0) quit = re.end_input(false).value_or(0);
 		return quit == 1 ? re.exit_code() : quit;
 	}
 	TAU_LOG_DEBUG << "No file or command given, starting the REPL";
@@ -545,12 +565,16 @@ int tau_main(int argc, char** argv) {
 		repl_ftxui<decltype(re)> rftx(re, "tau> ", history);
 		re.reprompt();
 		const int rc = rftx.run();
+		// a command a piped input left incomplete at its end; one typed
+		// at the terminal was abandoned
+		if (!rc && !typed) re.end_input();
 		return rc ? rc : re.exit_code();
 	}
 #endif
 	repl<decltype(re)> r(re, "tau> ", history);
 	re.reprompt();
 	const int rc = r.run();
+	if (!rc && !typed) re.end_input();
 	return rc ? rc : re.exit_code();
 
 }

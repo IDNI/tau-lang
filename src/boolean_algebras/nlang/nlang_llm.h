@@ -97,10 +97,11 @@ struct llm_http_request {
  * and only for an endpoint on the provider's own host: a key the user did
  * not give for another endpoint never goes there.
  *
- * The provider, when the option names none, is `anthropic` when the endpoint
- * names an anthropic host or when `ANTHROPIC_API_KEY` is the only provider
- * key, and `openai` otherwise. An anthropic request needs a model, so it
- * defaults to @ref llm_default_anthropic_model; that default model alone
+ * The provider, when the option names none, is `anthropic` when the text of
+ * the endpoint contains `anthropic`, or when no endpoint is given and
+ * `ANTHROPIC_API_KEY` is the only provider key, and `openai` otherwise. An
+ * anthropic request needs a model, so it defaults to
+ * @ref llm_default_anthropic_model; that default model alone
  * gets effort `low`, since not every model accepts it. The server-side
  * fallback applies to anthropic only. A `max_tokens` of 0 is the default.
  */

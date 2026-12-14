@@ -209,11 +209,10 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 					&& blast_reentry_depth<node>()
 						>= max_blast_reentry_depth)
 				{
-					LOG_ERROR << "blast_block: blast/re-enter"
-						" depth " << max_blast_reentry_depth
-						<< " exceeded on " << LOG_FM(ex_fm)
-						<< "; returning the blasted formula"
-						" without re-entering.";
+					r.warning("quantifier elimination stopped at the "
+						"bv-blastdepth limit of "
+						+ std::to_string(max_blast_reentry_depth)
+						+ ": the blasted scope keeps its quantifiers");
 					return r.with_value(blasted);
 				}
 				blast_reentry_guard<node> depth_guard;
@@ -375,8 +374,10 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 		if (!has_active_var(f)) return nullptr;
 		// guards_only: stop the census as soon as neither fast path can
 		// fire. Exact for all_negated()/all_positive(), which is all this
-		// caller reads.
-		const block_atom_profile<node> prof = profile_block_atoms<node>(f, el, true);
+		// caller reads. An atom without a block variable does not keep
+		// step 2a from distributing the block, which leaves it unbound.
+		const block_atom_profile<node> prof = profile_block_atoms<node>(f, el,
+			true, [&](tref a) { return has_block_var(a); });
 		if (prof.all_negated()) {
 			LOG_DEBUG << "Step 2a, every atom negated: block distributed"
 				" over all connectives of " << LOG_FM(f);
@@ -523,10 +524,9 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 		const tref indep = tau::build_wff_and(conjs);
 		LOG_DEBUG << "Conjunction split, conjuncts under the block: "
 			<< LOG_VAL(dep) << ", independent of it: " << LOG_FM(indep);
-		// GitHub #72: try the dependent part per connected component
+		// GitHub #72: process the dependent part per connected component
 		// under the block's variables -- ex X (A(X1) && B(X2)) with X1,
-		// X2 disjoint is ex X1 A && ex X2 B -- and adopt that only when
-		// every component DECIDES (T or F). Fed to the Boole
+		// X2 disjoint is ex X1 A && ex X2 B. Fed to the Boole
 		// decomposition as one formula, N conjuncts with pairwise
 		// disjoint support are a 2^N Shannon expansion: every branch
 		// carries the other N-1 conjuncts unchanged, nothing ever
@@ -536,13 +536,12 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 		// own, an F component ends the whole conjunction at once and a
 		// T component simply drops out.
 		//
-		// Undecided components are NOT adopted: on a residual (a
-		// component that keeps quantifiers or leaves a formula), the
-		// joint processing below simplifies across components, while
-		// per-component residuals can grow the body many times over (the
-		// nested-block chain a tau constant's complement produces). So
-		// the per-component pass is a decision pre-check, and on
-		// anything undecided the formula falls through untouched.
+		// A component's residual (one that keeps quantifiers or leaves a
+		// formula) can grow the body many times over (the nested-block
+		// chain a tau constant's complement produces), while the joint
+		// processing below simplifies across components. So the
+		// components' results are adopted unless together they outgrow
+		// the dependent part they replace.
 		// Frozen content and references are left out entirely: their
 		// block is re-wrapped verbatim by design (see
 		// process_quantifier_block's all-frozen early-out), and `el`
@@ -560,7 +559,7 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 				LOG_DEBUG << "Dependent part splits into variable-disjoint"
 					" components, each tried on its own (GitHub #72): "
 					<< LOG_VAL(comps);
-				bool all_decided = true;
+				trefs results;
 				for (const trefs& comp : comps) {
 					const tref cf = tau::build_wff_and(comp);
 					const trefs& cvars = get_free_vars<node>(cf);
@@ -575,18 +574,22 @@ result<tref> anti_prenex_block(tref formula, const trefs& block,
 						LOG_DEBUG << "A component is F: the conjunction is F";
 						return r.with_value(_F<node>());
 					}
-					if (!tau::get(cr).equals_T()) {
-						LOG_DEBUG << "A component stays undecided: the dependent"
-							" part is processed as a whole";
-						all_decided = false;
-						break;
-					}
+					results.push_back(cr);
 				}
-				if (all_decided) {
-					LOG_DEBUG << "Every component is T: only the independent"
-						" conjuncts remain";
-					return r.with_value(indep);
+				// ex X (A(X1) && B(X2)) is ex X1 A && ex X2 B, exactly,
+				// so the components' results are the result. A residual
+				// that grew past its input (see above) leaves the
+				// decision to the joint processing below.
+				const tref adopted = tau::build_wff_and(results);
+				if (node_count<node>(adopted)
+					<= 2 * node_count<node>(tau::build_wff_and(dep)))
+				{
+					LOG_DEBUG << "The components' results are adopted: "
+						<< LOG_FM(adopted);
+					return r.with_value(tau::build_wff_and(indep, adopted));
 				}
+				LOG_DEBUG << "The components' results outgrow their input:"
+					" the dependent part is processed as a whole";
 			}
 		}
 		formula = tau::build_wff_and(dep);
@@ -1318,9 +1321,12 @@ result<tref> complete_quantifier_elimination(tref formula) {
 			// explains the decline; a bare cap overflow needs its
 			// own message.
 			if (!r.has_error())
-				LOG_WARNING << "complete_quantifier_elimination: scope of "
-					<< LOG_FM(var) << " would distribute into more than "
-					<< cqe_max_clauses << " clauses; quantifier kept";
+				r.warning("quantifier elimination kept a quantifier "
+					"whose scope would distribute into more than the "
+					"cqe-max-clauses limit of "
+					+ std::to_string(cqe_max_clauses) + " clauses",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(var))}});
 			return n;
 		}
 		LOG_DEBUG << "Quantifier over " << LOG_FM(var) << " eliminated by"
@@ -1771,14 +1777,12 @@ result<tref> process_quantifier_block(const quantifier_block<node>& blk,
 							TAU_TRY(result, anti_prenex<node>(bl,
 								eliminability<node>::arith_only()));
 						} else {
-							LOG_ERROR << "per_block hook:"
-								" blast/re-enter depth "
-								<< max_blast_reentry_depth
-								<< " exceeded on "
-								<< LOG_FM(sub)
-								<< "; returning the"
-								" blasted formula without"
-								" re-entering.";
+							r.warning("quantifier elimination stopped "
+								"at the bv-blastdepth limit of "
+								+ std::to_string(
+									max_blast_reentry_depth)
+								+ ": the blasted scope keeps "
+								"its quantifiers");
 							result = bl;
 						}
 					} else result = bl;
@@ -1930,25 +1934,25 @@ result<tref> process_quantifier_blocks(tref fm, const eliminability<node>& el,
 			return scoped;
 		return m;
 	};
-	// The cap takes the documented graceful give-up (log + return the
-	// formula unprocessed) in every build; do not turn it into an assert,
-	// since a user may set a finite cap through api::set_block_max_rounds.
-	// Read once into a local: a caller retuning it mid-pass would otherwise
-	// move the goalposts between iterations.
+	// The cap counts the rounds that eliminate blocks: the round that
+	// finds none returns the result. Reaching it returns the formula as
+	// processed so far, with a warning in the report; do not turn it into
+	// an assert, since a user may set a finite cap through
+	// api::set_block_max_rounds. Read once into a local: a caller retuning
+	// it mid-pass would otherwise move the goalposts between iterations.
 	const size_t max_rounds = block_max_rounds;
 	size_t rounds = 0;
 	for (;;) {
-		if (++rounds > max_rounds) {
-			LOG_ERROR << "process_quantifier_blocks: no convergence "
-				"after " << max_rounds << " rounds, returning the "
-				"formula unprocessed: " << LOG_FM(fm);
-			return r.with_value(fm);
-		}
 		std::vector<quantifier_block<node>> blocks;
 		select_innermost_blocks<node>(fm, el, done, blocks);
-		LOG_DEBUG << "Round " << LOG_VAL(rounds) << ", innermost blocks to"
-			" eliminate: " << LOG_VAL(blocks.size());
-		if (blocks.empty()) {
+		LOG_DEBUG << "Round " << LOG_VAL(rounds + 1) << ", innermost blocks"
+			" to eliminate: " << LOG_VAL(blocks.size());
+		if (blocks.empty() || ++rounds > max_rounds) {
+			if (!blocks.empty())
+				r.warning("quantifier elimination stopped at the "
+					"block-max-rounds limit of "
+					+ std::to_string(max_rounds) + ": the "
+					"quantifiers left are kept");
 			tref out = post_order<node>(fm).apply_unique(
 				drop_const_quant);
 			LOG_TRACE << "process_quantifier_blocks/out: " << LOG_FM(out);

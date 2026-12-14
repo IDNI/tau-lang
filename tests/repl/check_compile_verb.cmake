@@ -12,6 +12,11 @@ if(NOT TAU OR NOT SPEC OR NOT TMP)
 		"-DEXE_SUFFIX=<.exe|> -P check_compile_verb.cmake")
 endif()
 
+# tau compile names a program for Windows with .exe, a cross one too
+if(PRESET MATCHES "-(w64|msvc)" AND NOT PRESET MATCHES "wasm")
+	set(EXE_SUFFIX ".exe")
+endif()
+
 file(REMOVE_RECURSE "${TMP}")
 file(MAKE_DIRECTORY "${TMP}")
 get_filename_component(_spec_name "${SPEC}" NAME)

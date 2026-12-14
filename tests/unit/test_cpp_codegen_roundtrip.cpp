@@ -120,8 +120,8 @@ std::string compile_and_run(const std::string& header_src,
 
 TEST_SUITE("cpp_codegen_roundtrip") {
 
-	TEST_CASE("echo spec: emit → host C++ compiler → run passes") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("echo spec: emit → host C++ compiler → run passes"
+		* doctest::skip(!has_cxx())) {
 		auto d = build_program_desc_prop(
 			echo_spec(), {"in_sig"}, {"out_sig"}, "echo_ctrl").value();
 		REQUIRE_FALSE(d.needs_tau_link);
@@ -133,8 +133,8 @@ TEST_SUITE("cpp_codegen_roundtrip") {
 
 	// CG-N2 (compiled): the paren'd disjunctive conjunct "(0|1)" must gate
 	// the edge -- with a=F,b=F,c=T the edge must NOT fire.
-	TEST_CASE("[CG-GUARD-02] compiled: parenthesised disjunctive conjunct must gate the edge") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("[CG-GUARD-02] compiled: parenthesised disjunctive conjunct must gate the edge"
+		* doctest::skip(!has_cxx())) {
 		hoa_automaton a;
 		a.num_states = 1;
 		a.initial_state = 0;
@@ -156,8 +156,8 @@ TEST_SUITE("cpp_codegen_roundtrip") {
 	}
 
 	// CG-N9 (compiled): a guard label "f" listed first must never fire.
-	TEST_CASE("[CG-GUARD-03] compiled: guard 'f' must never fire") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("[CG-GUARD-03] compiled: guard 'f' must never fire"
+		* doctest::skip(!has_cxx())) {
 		hoa_automaton a;
 		a.num_states = 2;
 		a.initial_state = 0;
@@ -181,8 +181,8 @@ TEST_SUITE("cpp_codegen_roundtrip") {
 
 	// CG-RT2: multi-state compiled roundtrip -- full cycle plus the
 	// no-matching-edge ok==false path.
-	TEST_CASE("[CG-RT-02] compiled 3-state roundtrip: full cycle + ok=false on no match") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("[CG-RT-02] compiled 3-state roundtrip: full cycle + ok=false on no match"
+		* doctest::skip(!has_cxx())) {
 		hoa_automaton a;
 		a.num_states = 3;
 		a.initial_state = 0;

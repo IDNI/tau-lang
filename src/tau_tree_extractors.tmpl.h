@@ -1447,12 +1447,9 @@ result<bool> has_negative_offset(tref fm) {
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	result<bool> r;
-	auto refs = [](tref n) {
-		return is<node>(n, tau::ref) ||
-		       is<node>(n, tau::bf_ref) ||
-			      is<node>(n, tau::wff_ref);
-	};
-	for (tref ref : tau::get(fm).select_top(refs)) {
+	// every ref, a definition's head and a call inside a formula, whose
+	// ref stands below its bf_ref or wff_ref
+	for (tref ref : tau::get(fm).select_all(is<node, tau::ref>)) {
 		auto offsets = tt(ref) | tau::offsets;
 		if (!offsets) continue;
 		for (tref i : tau::get(offsets | tt::ref).select_top(is<node, tau::integer>)) {

@@ -301,15 +301,17 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"#include <chrono>\n"
 		"#include <cstdio>\n"
 		"#include <cstdlib>\n"
+		"#include <functional>\n"
 		"#include <iostream>\n"
 		"#include <map>\n"
 		"#include <memory>\n"
 		"#include <string>\n"
 		"#include <utility>\n"
 		"#include <vector>\n"
-#ifdef TAU_CODEGEN_ARTIFACT_PREINST
+		// the SDK the artifact links decides, not the tau that emits it
+		"#ifdef TAU_CODEGEN_ARTIFACT_PREINST\n"
 		"#include \"artifact_pack_extern.h\"\n"
-#endif
+		"#endif\n"
 		"using namespace std;\n"
 		"using namespace idni::tau_lang;\n"
 		"using node_t = tau_pack::node_t;\n"
@@ -363,6 +365,15 @@ inline void emit_main_head(const program_desc& d, std::ostream& f) {
 		"\tif (repo.get<bool>(\"license\")) return cout << license, 0;\n"
 		"\tbool quit_on_idle = repo.get<bool>(\"quit\");\n"
 		"\tbool print_benchmarks = repo.get<bool>(\"benchmarks\");\n"
+		"\t// The warnings of a step print at the step; the benchmarks keep\n"
+		"\t// the timings of every step for the report printed at the end.\n"
+		"\tidni::diagnostics::report step_reports;\n"
+		"\tstd::function<void(idni::diagnostics::report&&)> step_report;\n"
+		"\tif (print_benchmarks)\n"
+		"\t\tstep_report = [&](idni::diagnostics::report&& step) {\n"
+		"\t\t\tstep.print_pending(cerr);\n"
+		"\t\t\tstep_reports.append(std::move(step));\n"
+		"\t\t};\n"
 		;
 }
 
@@ -375,6 +386,7 @@ inline void emit_main_tail(std::ostream& f) {
 		"\tif (print_benchmarks) {\n"
 		"\t\tbool was_enabled = idni::TC.enabled;\n"
 		"\t\tidni::TC.disable();\n"
+		"\t\tstep_reports.print(cerr);\n"
 		"\t\trun_r.report().print(cerr);\n"
 		"\t\tidni::TC.set(was_enabled);\n"
 		"\t\tcerr << \"run: \" << std::chrono::duration<double, std::milli>(\n"
@@ -450,14 +462,6 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 	for (size_t k = 0; k < d.step_guard_ks.size(); ++k)
 		f << (k ? ", " : "") << d.step_guard_ks[k];
 	f << "};\n";
-	// witness_ctors keys by the field's sanitized cpp_name; edge_witnesses
-	// keys by the real output variable name (table_step_provider's own doc
-	// comment, matching flag_outputs and the output streams) -- map one to
-	// the other.
-	std::map<std::string, std::string> witness_var_of_cpp_name;
-	for (auto& fld : d.outputs)
-		if (fld.kind == field_kind::witness)
-			witness_var_of_cpp_name[fld.cpp_name] = fld.prop;
 	for (size_t s = 0; s < d.num_states; ++s) {
 		if (s >= d.edges.size()) break;
 		for (auto& e : d.edges[s]) {
@@ -481,10 +485,11 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 				  << (e.witness_template_is_counter[k] ? "true" : "false");
 			f << "});\n";
 			f << "\tedge_witnesses[" << s << "].push_back({";
+			// a witness names the prop of its output, the output variable
+			// edge_witnesses is keyed by
 			for (size_t k = 0; k < e.witness_ctors.size(); ++k) {
-				const auto& [cpp_name, expr] = e.witness_ctors[k];
-				f << (k ? ", " : "") << "{\""
-				  << witness_var_of_cpp_name.at(cpp_name) << "\", " << expr
+				const auto& [prop, expr] = e.witness_ctors[k];
+				f << (k ? ", " : "") << "{\"" << prop << "\", " << expr
 				  << "}";
 			}
 			f << "});\n";
@@ -576,7 +581,7 @@ inline void emit_main(const program_desc& d, std::ostream& f) {
 		"\t\treturn 2;\n"
 		"\t}\n"
 		"\tauto run_start = std::chrono::steady_clock::now();\n"
-		"\tauto run_r = interp->run_loop(0, quit_on_idle);\n"
+		"\tauto run_r = interp->run_loop(0, quit_on_idle, {}, step_report);\n"
 		;
 	emit_main_tail(f);
 }
@@ -591,8 +596,12 @@ inline void emit_solving_main(const program_desc& d, std::ostream& f) {
 		"\t\tgi.print(cerr);\n"
 		"\t\treturn 2;\n"
 		"\t}\n"
+		"\t// the warnings `run` prints before it starts\n"
+		"\tgi.report().print(idni::diagnostics::sinks{\n"
+		"\t\t.error = {}, .warning = &cerr, .info = {} });\n"
 		"\tauto run_start = std::chrono::steady_clock::now();\n"
-		"\tauto run_r = api<node_t>::run(gi.value(), quit_on_idle);\n";
+		"\tauto run_r = api<node_t>::run(gi.value(), quit_on_idle,\n"
+		"\t\tstep_report);\n";
 	emit_main_tail(f);
 }
 
@@ -660,8 +669,8 @@ inline std::string box_platform(const std::filesystem::path& sdk_dir) {
 	return line;
 }
 
-// The package that carries a platform's box: the native box is `tau-sdk`
-// (`tau-sdk-gcc` for the gcc family), a cross one
+// The package that carries a platform's box (tau_sdk_package_suffixes): the
+// native box is `tau-sdk` (`tau-sdk-gcc` for the gcc family), a cross one
 // `tau-sdk-windows-x86_64-mingw`, `tau-sdk-wasm32-emscripten` or
 // `tau-sdk-linux-arm64`, named by the store target. With no platform named,
 // the box is the one of the family that built this tau.
@@ -673,19 +682,8 @@ inline std::string sdk_package_suffix(const std::string& platform) {
 		return {};
 #endif
 	}
-	// A native MSVC box needs no suffix, on x86_64 and on arm64 alike.
-	if (platform.find("-msvc") != std::string::npos) return {};
-	if (platform.size() >= 4
-		&& platform.compare(platform.size() - 4, 4, "-gcc") == 0)
-		return "-gcc";
-	if (platform.size() >= 4
-		&& platform.compare(platform.size() - 4, 4, "-w64") == 0)
-		return "-windows-x86_64-mingw";
-	if (platform.size() >= 6
-		&& platform.compare(platform.size() - 6, 6, "-arm64") == 0)
-		return "-linux-arm64";
-	if (platform.find("wasm") != std::string::npos)
-		return "-wasm32-emscripten";
+	for (const auto& e : tau_sdk_package_suffixes)
+		if (e.platform == platform) return std::string(e.suffix);
 	return {};
 }
 
@@ -888,12 +886,17 @@ result<codegen_result> gen_spec(
 	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
-	// the warning `run` gives about a spec with no future operator
+	// the warnings `run` gives about the spec as written (get_interpreter)
+	warn_dead_time_constraints<Node>(spec_tree, r);
+	warn_next_operator_names<Node>(spec_tree, r);
 	warn_implicit_always<Node>(spec_tree, r);
-	// As written, as `run` checks it (get_interpreter).
+	// As written, as `run` checks it (get_interpreter): a free variable,
+	// and a stream that bears a name Tau keeps for its own streams.
 	if (auto names = spec_free_variables<Node>(spec_tree); !names.empty())
 		return r.with_error(code::invalid_argument,
 			spec_free_variables_message(names));
+	TAU_TRY([[maybe_unused]] bool accepted,
+		tau_api::run_accepts(spec_tree, false));
 	// Each clause keeps the warm-up it is written with.
 	TAU_TRY(spec_tree, tau_api::pin_main(spec_tree));
 	spec_tree = tree<Node>::reget(spec_tree);
