@@ -278,6 +278,12 @@ add_repl_test(ba_bv-product_free_capture_is_no_coordinate
 	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {15}:bv[4])"
 	"x := \\{ 15 \\}:bv\\[4\\]" FLAGS --benchmarks false NO_TRACE
 	FAIL_REGEX "rror|relates variables|no solution|UNKNOWN" REQUIRES bv)
+# A free capture compared with a qlt value and with a bitvector has no one
+# type: the refusal says so, and names the capture.
+add_repl_test(ba_qlt-product_capture_of_two_types_is_named
+	"solve --max (x:qlt <= \\$a && y:bv[4] < \\$a && b:sbf = 0)"
+	"free capture is compared with values of two types[^\r\n]*\\$a" FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX ":= |no solution|UNKNOWN" REQUIRES bv qlt)
 # A cast relates two widths of bitvectors: their atoms are solved together,
 # and the tuple follows the product order. The solutions are (v, v) for
 # v <= 15, and (15, 15) is the greatest.
