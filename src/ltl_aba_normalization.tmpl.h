@@ -188,14 +188,9 @@ template <NodeType node>
 static bool qlt_order_conj_unsat(tref fm) {
 	using tau = tree<node>;
 
-	// Term identity MUST be structural, not tref identity.  `o1[t]:qlt`
-	// occurring in `o1 < o2` and again in `!(o1 < o3)` is the same term but not
-	// necessarily the same tref — that is exactly why the codebase carries
-	// `subtree_map` / `subtree_set` (see extract_data_atoms' "structural
-	// equality (subtree_equals)" note, and `qlt_dlo_qe`, which only detects
-	// `fv < var && var < fv` across two atoms because its endpoint sets are
-	// `subtree_set`).  Keying by raw tref turned the three chain variables into
-	// six disconnected graph nodes, so no cycle could ever close.
+	// Terms are keyed by structure (`subtree_map`), so a term that occurs in
+	// two atoms, `o1[t]:qlt` in `o1 < o2` and in `!(o1 < o3)`, is one node of
+	// the graph.
 	std::vector<tref> terms;
 	subtree_map<node, int> term_idx;
 	auto idx_of = [&](tref n) -> int {
@@ -218,10 +213,8 @@ static bool qlt_order_conj_unsat(tref fm) {
 		// current polarity; anything else is ignored (see the one-directional
 		// note above).  ¬(A ∧ B) is a disjunction and must NOT be split.
 		//
-		// wff_and / wff_or are N-ARY: `A && B && C` is ONE node with three
-		// children, not a nested pair.  Reading only first()/second() silently
-		// dropped every conjunct past the second, which is precisely long
-		// enough to hide a three-variable transitivity chain.
+		// wff_and / wff_or are n-ary: `A && B && C` is one node with three
+		// children, each of them an operand.
 		if ((!neg && op == tau::wff_and) || (neg && op == tau::wff_or)) {
 			const auto& cop = t[0];
 			for (size_t i = 0; i < cop.children_size(); ++i)
@@ -1188,12 +1181,12 @@ static bool ground_eq_pair_syntactically_infeasible(tref a, tref b) {
 
 // Surgical completeness extension of the pairwise + oracle pipeline.
 //
-// The original algorithm is sound (oracle checks each edge) but theoretically
-// incomplete: ltlsynt, given only pairwise constraints, may return a strategy
-// that uses a positive triple (or larger) whose conjunction is ∀∃-infeasible;
-// the oracle then rejects and we return UNREAL — even though a different
-// propositional strategy with only feasible edges may exist for the same
-// formula.
+// The pairwise constraints with the oracle are sound (the oracle checks each
+// edge) but incomplete: ltlsynt, given only pairwise constraints, may return a
+// strategy that uses a positive triple (or larger) whose conjunction is
+// ∀∃-infeasible; the oracle then rejects it and the answer is UNREAL — even
+// though a different propositional strategy with only feasible edges may
+// exist for the same formula.
 //
 // `extend_consistency_positive_k_ary` closes this gap for POSITIVE polarities
 // (the ones ltlsynt would actually use in a guard of an edge that *forces*
@@ -4108,17 +4101,9 @@ static result<tref> compile_since_trigger_rec(
 		// anchor the system sets it to 1 and claims `φ S ψ` through the
 		// `φ ∧ prev` arm although ψ never held. The interpreter seeds the
 		// auxiliary to bv-0 at t = formula_time_point - 1
-		// (`seed_since_aux_bits`) — the same memory pre-population the
-		// Mealy state bits use: single-BA-type, no negative time index.
-		//
-		// Two other anchors do not work:
-		//  - `curr@0 ↔ ψ@0` outside any `always` at absolute time 0 is a
-		//    CROSS-BA-TYPE biconditional (`curr` is in the Boolean
-		//    carrier, ψ in the user's BA); it made the interpreter reject a
-		//    satisfiable spec in Debug and crash in Release.
-		//  - `¬prev` as a non-G initial condition references the negative
-		//    time index `aux[-1]`, which the interpreter's fixpoint
-		//    pipeline mis-treats as a G-unrolled seed.
+		// (`seed_since_aux_bits`), as it pre-populates the Mealy state
+		// bits. A seed and no formula: it stays in one BA type and reads no
+		// negative time index.
 		unanchored_aux.push_back(aux_name);
 
 		// Replace φ S ψ with curr ("since holds now").
