@@ -443,6 +443,18 @@ inline bits select(data_bdd& bdd, data_bdd::id c, const bits& x,
 	return out;
 }
 
+// The distance 2^j a shift moves by when bit j of its amount is set, if it
+// is below the width n; 0 when it is not, so nothing is left. 2^j is
+// computed as a W only while it fits one: a larger 2^j exceeds every width
+// a W holds. W is size_t in shifted(); a test also takes a 32-bit W, the
+// size_t of a 32-bit target.
+template <typename W>
+constexpr W shift_distance(size_t j, W n) {
+	if (j >= (size_t) std::numeric_limits<W>::digits) return 0;
+	const W d = W{1} << j;
+	return d < n ? d : 0;
+}
+
 // x shifted by y: left towards the high bits, else right, logically; by n
 // or more, 0.
 inline bits shifted(data_bdd& bdd, const bits& x, const bits& y, bool left) {
@@ -450,11 +462,7 @@ inline bits shifted(data_bdd& bdd, const bits& x, const bits& y, bool left) {
 	bits r = x;
 	for (size_t j = 0; j < y.size(); ++j) {
 		bits moved(n, data_bdd::F);
-		// 2^j as a size_t only while it fits: by more, nothing is left
-		if (j < (size_t) std::numeric_limits<size_t>::digits - 1
-			&& (size_t{1} << j) < n)
-		{
-			const size_t d = size_t{1} << j;
+		if (const size_t d = shift_distance(j, n); d != 0) {
 			for (size_t i = 0; i < n; ++i) {
 				if (left && i >= d) moved[i] = r[i - d];
 				if (!left && i + d < n) moved[i] = r[i + d];
