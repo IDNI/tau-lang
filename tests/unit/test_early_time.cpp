@@ -387,6 +387,30 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( rewritten("(A o1[t] = 0) && (G o2[t] = 0)") != "ERROR" );
 	}
 
+	// Under the guard of an always or a sometimes statement the engine
+	// still reduces an E read positively and an A read negatively (`E !`),
+	// and an A or E inside a semantic negation, which it decides with the
+	// formula of the negation before it reads the guard: sat of each kept
+	// formula below and of its rewrite agree. An E read negatively there
+	// is `A !` under `->`, which has no reduction.
+	TEST_CASE("a path operator the guard keeps reduced is kept") {
+		for (const char* src : {
+			"G (o2[t-1] = 0 && -(A (F i1[t] = 1)))",
+			"(G o3[t-1] = 0) && G (o2[t] = 0 && -(A (F i1[t] = 1)))",
+			"(G o3[t-1] = 0) && G (o2[t] = 0 && E (F o1[t] = 1))",
+			"(G o3[t-1] = 0) && G (o2[t] = 0 && !(A (F o1[t] = 1)))" })
+		{
+			CAPTURE(src);
+			const std::string out = rewritten(src);
+			CHECK( out != "ERROR" );
+			CHECK( out.find("[t > 0] ->") != std::string::npos );
+		}
+		CHECK( rewritten("(G o3[t-1] = 0) && G (o2[t] = 0 && "
+			"!(E (F o1[t] = 1)))") == "ERROR" );
+		CHECK( rewritten("(G o3[t-1] = 0) && G (o2[t] = 0 && "
+			"(A (F o1[t] = 1) <-> o4[t] = 0))") == "ERROR" );
+	}
+
 	// Beside U, R, W or a past operator the engine does not start a
 	// negated sometimes with the always part (review c14-04): `sat` of the
 	// first formula is F today, and a rewrite that guards `G o3` from step 2
