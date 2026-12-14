@@ -2028,10 +2028,35 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// verify them against the solution (ordering_atoms_hold). When it fails
 	// one, a solution of the rest that meets them gives some variable of
 	// the ordering atoms another value: each such variable in turn is kept
-	// off its value and the rest solved again, once. A system that only a
-	// solution further away meets declines: callers treat "no solution
-	// found" as unsolved, not unsat.
+	// off its value and the rest solved again, once. These tries are no
+	// search of all solutions, so when none of them meets the ordering
+	// atoms the system is undecided: an error, never nullopt, which
+	// solve_paths reads as no solution. Only a rest without solutions
+	// refutes the system, since every solution of the system solves it.
+	//
+	// The ordering atoms that reach this point are those of a type whose
+	// algebra defines its order itself (the wff_<op> hooks; every other
+	// type's comparison is built as its Boolean-lattice equation). Of the
+	// types with arithmetic that order is the order of the numbers, which
+	// the theory solver of the type decides: it answers the whole system,
+	// as solve_paths asks it.
 	if (has_ordering) {
+		if constexpr (pack_has_arithmetic_theory_v<node>) {
+			if (!normalize_atoms) {
+				tref whole = tau::build_wff_and(
+					trefs(eqs.begin(), eqs.end()));
+				LOG_DEBUG << "Ordering atoms of a type with arithmetic, "
+					<< "solved by the theory solver of the type: "
+					<< LOG_FM(whole);
+				if (options.mode == solver_mode::general)
+					return pack_solve<node, solution<node>>(
+						options.type_id, whole);
+				if (pack_type_solves_extreme<node>(options.type_id))
+					return pack_solve_extreme<node, solution<node>>(
+						options.type_id, whole,
+						options.mode == solver_mode::maximum);
+			}
+		}
 		equation_system<node> rest;
 		rest.first = system.first;
 		inequality_system<node> ords;
@@ -2071,8 +2096,13 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 			return r.with_value(std::move(alt));
 		}
 		LOG_DEBUG << "No solution of the rest tried meets the ordering "
-			<< "atoms, giving up";
-		return r.with_value(std::nullopt);
+			<< "atoms, the system is undecided";
+		return r.with_error(code::solver_error,
+			"no solution the solver tried of the other atoms meets the "
+			"order comparisons, whose order the algebra of their type "
+			"defines; whether the system has a solution is not decided",
+			{{label::value, truncate_for_message(TAU_TO_STR(
+				tau::build_wff_and(trefs(ords.begin(), ords.end()))))}});
 	}
 	return solve_system<node>(system, options);
 }
