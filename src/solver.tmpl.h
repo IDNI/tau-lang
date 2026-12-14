@@ -3048,6 +3048,76 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 // result-based API
 // ------------------------------------------------------------
 
+// A free capture is no variable of the answer (beyond_solution): a
+// solution may give it any value. api::solve binds them before it solves. Type inference leaves it untyped, so the
+// bitvector solver cannot read it. One that comparisons of a single
+// bitvector type read as one of their two sides, and nowhere else, is a
+// value of that type: the formula is solved as `ex v F`, with a variable v
+// of that type in its place, and the answer does not give it. A capture
+// read inside a term (an operand of arithmetic, a call, a cast), or by
+// comparisons of two types, stays as written.
+template <NodeType node>
+static tref bind_bitvector_captures(tref form) {
+	using tau = tree<node>;
+	if (!form) return form;
+	std::set<std::string> free_names;
+	for (tref v : get_free_vars<node>(form))
+		if (tau::get(v).is(tau::capture)) free_names.insert(tau::get(v).to_str());
+	if (free_names.empty()) return form;
+	// the types of the comparisons that read each capture as a side, and
+	// the sides; the captures read anywhere else
+	std::map<std::string, std::set<size_t>> types;
+	std::map<std::string, std::set<tref>> sides;
+	std::set<std::string> elsewhere;
+	for (tref atom : tau::get(form).select_all([](tref n) {
+		return is_atomic_fm<node>(n); }))
+	{
+		const size_t t = find_ba_type<node>(atom);
+		const auto& cmp = tau::get(atom)[0];
+		for (tref side : { cmp.first(), cmp.second() }) {
+			const auto& s = tau::get(side);
+			if (s.is(tau::bf) && s.child_is(tau::capture)) {
+				const std::string name = tau::get(s.first()).to_str();
+				types[name].insert(t);
+				sides[name].insert(side);
+				continue;
+			}
+			for (tref c : s.select_all(is<node, tau::capture>))
+				elsewhere.insert(tau::get(c).to_str());
+		}
+	}
+	std::set<std::string> bound;
+	for (const auto& [name, ts] : types)
+		if (free_names.contains(name) && !elsewhere.contains(name)
+			&& ts.size() == 1 && *ts.begin()
+			&& *ts.begin() != untyped_type_id<node>()
+			&& pack_type_has_arith_ops<node>(*ts.begin()))
+			bound.insert(name);
+	// A capture read outside every comparison stays after the
+	// replacement: it is not bound.
+	while (!bound.empty()) {
+		subtree_map<node, tref> changes;
+		trefs vars;
+		for (const auto& name : bound) {
+			const size_t t = *types.at(name).begin();
+			// named as the capture, a name no variable written can have;
+			// the quantifier renames it
+			tref var = build_variable<node>(name, t);
+			vars.push_back(var);
+			for (tref side : sides.at(name))
+				changes.emplace(side, tau::get_typed(tau::bf, var, t));
+		}
+		tref replaced = rewriter::replace<node>(form, changes);
+		std::set<std::string> left;
+		for (tref c : tau::get(replaced).select_all(is<node, tau::capture>))
+			if (bound.contains(tau::get(c).to_str()))
+				left.insert(tau::get(c).to_str());
+		if (left.empty()) return build_wff_ex_many<node>(vars, replaced);
+		for (const auto& name : left) bound.erase(name);
+	}
+	return form;
+}
+
 /** @internal @copydoc solve(tref, solver_options) @endinternal */
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
