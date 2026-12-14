@@ -195,6 +195,16 @@ def test_options():
 	assert verdict(tau.set_option("bv-defelim-max-atoms", "5")) == "5"
 	assert verdict(tau.set_option("bv-defelim-max-atoms", saved)) == saved
 
+# ltl-guard-max-cubes is gone (a HOA label is read into all its cubes): no
+# setter or getter, and no option of the name.
+def test_ltl_guard_max_cubes_is_gone():
+	for name in ("set_ltl_guard_max_cubes", "get_ltl_guard_max_cubes"):
+		assert not hasattr(tau, name), name
+	refused = tau.set_option("ltl-guard-max-cubes", "3")
+	assert not refused and refused.report.has_error, repr(refused)
+	assert not tau.get_option("ltl-guard-max-cubes")
+	assert "ltl-guard-max-cubes" not in tau.option_names()
+
 # ltl-qe-max-vars is gone: no setter or getter, and no option of the name.
 def test_ltl_qe_max_vars_is_gone():
 	for name in ("set_ltl_qe_max_vars", "get_ltl_qe_max_vars"):
@@ -210,6 +220,7 @@ def main():
 	test_memory_limit_is_answered()
 	test_removed_options_are_unknown()
 	test_options()
+	test_ltl_guard_max_cubes_is_gone()
 	test_ltl_qe_max_vars_is_gone()
 	print("Test passed!")
 

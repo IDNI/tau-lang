@@ -101,6 +101,15 @@ function runEverySetter(tau) {
 		check(tau['get' + name.slice(3)] === undefined,
 			`get${name.slice(3)} is not bound (no ltlsynt)`);
 	}
+	// ltl-guard-max-cubes is gone (a HOA label is read into all its cubes):
+	// no setter or getter, and no option of the name.
+	check(tau.set_ltl_guard_max_cubes === undefined
+		&& tau.get_ltl_guard_max_cubes === undefined,
+		'set_ltl_guard_max_cubes and get_ltl_guard_max_cubes are not bound');
+	check(!tau.option_names().includes('ltl-guard-max-cubes')
+		&& tau.set_option('ltl-guard-max-cubes', '3') === null
+		&& tau.get_option('ltl-guard-max-cubes') === null,
+		'ltl-guard-max-cubes is no option');
 	// ltl-qe-max-vars is gone: no setter or getter, and no option of the name.
 	check(tau.set_ltl_qe_max_vars === undefined
 		&& tau.get_ltl_qe_max_vars === undefined,
