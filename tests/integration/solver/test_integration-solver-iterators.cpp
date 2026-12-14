@@ -521,6 +521,22 @@ TEST_SUITE("find_solution and solve_system edges") {
 	}
 }
 
+TEST_CASE("the atomless splitter ladder declines a nonconstant coefficient") {
+	const auto ty = sbf_type_id<node_t>();
+	tref term = tau::build_bf_variable("x", ty);
+	solver_options options{ .type_id = ty };
+	SUBCASE("coefficient") {
+		auto s = atomless_coefficient_splitter<node_t>(term, options);
+		REQUIRE(s.has_value());
+		CHECK(s.value() == nullptr);
+	}
+	SUBCASE("bad") {
+		auto s = atomless_bad_splitter<node_t>(term);
+		REQUIRE(s.has_value());
+		CHECK(s.value() == nullptr);
+	}
+}
+
 TEST_SUITE("atomless_choose_value_ledger declines") {
 
 	static tref sbf_one() {
