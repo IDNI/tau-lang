@@ -12,6 +12,13 @@
  *   pretty-printing, and query helpers
  * - Printer, query and printer free functions
  * - `std::hash<node<BAs...>>` specialization
+ *
+ * Threading contract: the tree layer keeps process-wide state without
+ * synchronization: the `use_hooks` flag (`use_hooks_guard`), the string
+ * pool of `dict`, the cache of nonterminal name hashes, the pool of
+ * interned free-variable sets and the counter of the fresh names of
+ * `build_variable(type_id)`. One thread at a time builds or reads trees,
+ * as `api.h` asks of the whole library.
  */
 
 #ifndef __IDNI__TAU__TAU_TREE_H__
@@ -1472,7 +1479,8 @@ inline void sweep_interned_free_vars() {
  * returns included: leaving hooks disabled corrupts every tree built
  * afterwards in the process. Assigning `true` unconditionally at the end is
  * wrong too: it force-enables hooks for a caller that had deliberately
- * disabled them.
+ * disabled them. The flag is not per thread: while a guard turns the hooks
+ * off, every thread builds its trees without them.
  *
  * @par Example
  * @code
