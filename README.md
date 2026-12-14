@@ -4525,6 +4525,12 @@ exception is during pointwise revision in order to allow access to previous stre
 as explained in step 1 above. A specification, unlike an update, cannot read a stream at a
 fixed position before step 0: `sat`, `run` and the other formula commands refuse `o1[-1]`
 with "the stream position o1[-1]:tau is before step 0, which no run plays".
+Such a read stays in the text of a `:tau` constant, as in an update. When the game
+decides whether such a constant is 0, or compares two of them, each output it reads at a
+fixed step before step 0 is one value the system chooses before the play: the constant
+is not 0 when some choice of those values lets the system win. So two update values are
+equal exactly when they agree for every choice of the values before step 0. The game does
+not yet decide such a constant when it also reads an input at a fixed step before step 0.
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
