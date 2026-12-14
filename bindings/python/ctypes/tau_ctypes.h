@@ -101,7 +101,7 @@ const char* tau_lang_limit_names(void);
 // The limits that are not a count.
 void tau_lang_set_gc_growth_factor(double factor);
 double tau_lang_get_gc_growth_factor(void);
-// "A", "B", "D" or "auto"; "" falls back to TAU_LTL_ALG.
+// "A", "B", "D" or "auto", in any case; "" and any other word read as "auto".
 void tau_lang_set_ltl_algorithm(const char* algorithm);
 const char* tau_lang_get_ltl_algorithm(void);
 

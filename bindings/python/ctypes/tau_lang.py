@@ -337,7 +337,7 @@ def get_gc_growth_factor() -> float:
 
 
 def set_ltl_algorithm(algorithm: str) -> None:
-    """A, B, D or auto; "" falls back to TAU_LTL_ALG."""
+    """A, B, D or auto, in any case; "" and any other word read as auto."""
     _load().tau_lang_set_ltl_algorithm(algorithm.encode("utf-8"))
 
 
