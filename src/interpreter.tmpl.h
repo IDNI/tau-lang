@@ -7187,9 +7187,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				out.push_back(rev);
 			}
 			if (out.empty()) {
-				if (failed) LOG_WARNING << "No update performed: "
-					"the temporal revision could not be built "
-					"for any alternative\n";
+				if (failed) r.warning("the temporal revision could "
+					"not be built for any alternative");
 				return r.with_assert_check_value(std::nullopt);
 			}
 			// Same dedupe and cap as the factored path below.
@@ -7410,16 +7409,15 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// Without an always part in the update there
 				// is no weaker always to fall back on; the
 				// accumulated spec is discarded (review B8).
-				LOG_WARNING << "Pointwise revision failed; "
-					"replacing the accumulated "
-					"specification with the update "
-					"clause\n";
 				auto dr = normalize_with_temp_simp<node>(clause);
 				pwr_diag.emplace_back(clause, std::move(dr).report());
 				if (!dr.has_value()) {
 					fold_pwr_diag(false);
 					return r.with_assert_check_value(std::nullopt);
 				}
+				r.warning("pointwise revision failed; the update "
+					"clause replaces the accumulated "
+					"specification");
 				fold_pwr_diag(true);
 				revised_by(clause);
 				return r.with_assert_check_value(
