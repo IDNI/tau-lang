@@ -467,14 +467,21 @@ struct interpreter : live_registry<interpreter<node>> {
 	 *   starts waiting on stdin and with false when the wait ends.
 	 * @param steps Number of steps to run; 0 runs until input ends or the
 	 *   user quits.
+	 * @param step_report Optional callback that takes the report of each
+	 *   step that went through, the writing of its outputs and an update
+	 *   it made included (an update refused, say, is a warning there),
+	 *   once the step is done. Without one, the warnings of the step print
+	 *   at the step on stderr and the rest of its report is dropped, so a
+	 *   run of any length keeps no report per step.
 	 * @return true on a clean stop, including a user- or input-driven one;
 	 *   no value, with the error in the report, when a step fails for a
 	 *   reason other than awaiting input, an output fails to write, or an
-	 *   update breaks an invariant. The report also carries any
-	 *   pointwise-revision rejection reasons seen along the way.
+	 *   update breaks an invariant; the report of that step is then in the
+	 *   report returned.
 	 */
 	result<bool> run_loop(const size_t steps = 0, bool quit_on_idle = false,
-		const std::function<void(bool)>& idle_hook = {});
+		const std::function<void(bool)>& idle_hook = {},
+		const std::function<void(report&&)>& step_report = {});
 
 	// ── Inspection / introspection ───────────────────────────────────────
 
@@ -699,6 +706,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// consequent) by returning the longest distinct paths through the
 	/// strategy graph. Every prefix of a path is a path too; ties are
 	/// ordered lexicographically by state.
+	///
+	/// The longest simple paths of a graph are NP-hard to find: the search
+	/// skips every path that cannot be longer than the n kept, and polls
+	/// the time and memory limits of the command it runs in.
 	/// @param n Maximum number of traces; <= 0 returns none.
 	/// @param max_length Maximum number of states per trace; <= 0 returns none.
 	/// @return Sequences of state indices (length ≥ 1, starting at
@@ -1318,8 +1329,9 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point);
  * @param ctx I/O context for stream I/O.
  * @param steps Maximum number of steps (0 = until input ends or the user
  *        quits).
- * @return Interpreter after execution, or an error if initialization or a
- * step failed.
+ * @return Interpreter after execution, with the report of every step it
+ * ran (an update refused, say, is a warning there), or an error if
+ * initialization or a step failed.
  */
 template <NodeType node>
 result<interpreter<node>> run(tref form,

@@ -13,7 +13,7 @@
 #if defined(__linux__) && defined(__LP64__)
 
 TAU_TEST_PACK_LIB(3, bf_dependence bf_var_dependence<test_node_t >(tref, tref))
-TAU_TEST_PACK_LIB(2, block_atom_profile<test_node_t > profile_block_atoms<test_node_t >(tref, eliminability<test_node_t > const&, bool))
+TAU_TEST_PACK_LIB(2, block_atom_profile<test_node_t > profile_block_atoms<test_node_t >(tref, eliminability<test_node_t > const&, bool, std::function<bool (tref)> const&))
 TAU_TEST_PACK_LIB(5, bool are_bf_equal<test_node_t >(tref, tref))
 TAU_TEST_PACK_LIB(3, bool are_nso_equivalent<test_node_t >(tref, tref))
 TAU_TEST_PACK_LIB(7, bool check_decided<test_node_t >(char const*, tref, bool))

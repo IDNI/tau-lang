@@ -314,15 +314,10 @@ TEST_SUITE("Execution") {
 		strings i2_values = {
 			"<:x> = 0", "<:y> = 0", "<:z> = 0"
 		};
-		// Order within a candidate no longer matters; the remaining
-		// entries are the structurally different results.
-		std::vector<strings> u_expected = {
-			{ "F" }, {
-				"always (o1[t-1]:tau i2[t]:tau = o1[t]:tau && o1[0]:tau' = 0)",
-				"always (i2[t]:tau o1[t-1]:tau = o1[t]:tau && o1[0]:tau' = 0)",
-				"always (o1[0]:tau' = 0 && i2[t]:tau o1[t-1]:tau = o1[t]:tau)",
-				"always (o1[0]:tau' = 0 && o1[t-1]:tau i2[t]:tau = o1[t]:tau)",
-			}, { "F" }, { "F" }, { "F" }, { "F" }
+		strings u_expected = {
+			"F",
+			"always (o1[t-1]:tau i2[t]:tau = o1[t]:tau && o1[0]:tau' = 0)",
+			"F", "F", "F", "F"
 		};
 		std::vector<strings> o1_expected = {
 			{ "T" }, { "<:x> = 0" },
@@ -352,7 +347,7 @@ TEST_SUITE("Execution") {
 		auto o1_values = o1->get_values();
 		CHECK( values_match_mod_and_or(o1_values, o1_expected) );
 		auto u_values = u->get_values();
-		CHECK( values_match_mod_and_or(u_values, u_expected) );
+		CHECK( values_match_normalized(u_values, u_expected) );
 	}
 
 	TEST_CASE("u[t] = i1[t]: negative_rel_pos") {
@@ -1102,12 +1097,12 @@ TEST_SUITE("Execution") {
 	// passthrough must be entirely unaffected -- o1 keeps solving to
 	// whatever i1 fed it and u keeps reporting the constant F every
 	// step. o1[t] = i1[t] stores the value as a proper part of the spec
-	// (not a raw echo of the input string), so the SOLVED/printed
-	// stream is the normalized wff constant: "o1[t] = 1" comes back as
-	// "always o1[t]:tau' = 0" (same normalized shape the "spec_replace"
-	// and "not_any_always_replacement" cases show for the identical
-	// input), while "F" and an already-canonical ba constant like
-	// "<:x> = 0" round-trip unchanged.
+	// (not a raw echo of the input string), so the printed stream is the
+	// solved wff constant: "o1[t] = 1" comes back as `always o1[t] = 1`,
+	// which the printer may spell "always o1[t]:tau' = 0" or
+	// "always o1[t]:tau = 1", so o1 is compared by meaning
+	// (values_match_normalized); "F" and "<:x> = 0" come back as they
+	// were given.
 	TEST_CASE("u[t] = 0: rule_dropped_while_u_is_zero") {
 		auto spec = spec_or_fail("u[t] = 0 && o1[t] = i1[t].");
 		strings i1_values = { "o1[t] = 1", "F", "<:x> = 0" };
@@ -1125,7 +1120,7 @@ TEST_SUITE("Execution") {
 		auto maybe_i = run<node_t>(spec, ctx, 3);
 		CHECK( maybe_i.has_value() );
 		auto o1_values = o1->get_values();
-		CHECK( o1_values == o1_expected );
+		CHECK( values_match_normalized(o1_values, o1_expected) );
 		auto u_values = u->get_values();
 		CHECK( values_match_normalized(u_values, u_expected) );
 		for (const auto& [alts, _] : maybe_i.value().original_spec)

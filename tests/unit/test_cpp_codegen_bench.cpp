@@ -213,13 +213,13 @@ TEST_SUITE("cpp_codegen_bench") {
         return v.value() && !v.value()->empty() && *v.value() != "0";
     }
 
-    TEST_CASE("compiled vs interpreter throughput (real interpreter, multi-spec)") {
+    TEST_CASE("compiled vs interpreter throughput (real interpreter, multi-spec)"
+        * doctest::skip(!has_cxx())) {
         if (!run_bench()) {
             MESSAGE("TAU_CODEGEN_RUN_BENCH not set; skipping the compile+run "
                 "throughput comparison (drives cmake configure+build per spec)");
             return;
         }
-        if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
 
         struct bench_spec {
             const char* name;
@@ -320,8 +320,8 @@ TEST_SUITE("cpp_codegen_bench_correctness") {
 	// needs_tau_link false, since this test's bare compile links no tau SDK.
 	static const char* CONST_FLAG_FORMULA =
 	    "G (o1[t]:bv[1] = {1}:bv[1]).";
-	TEST_CASE("[CG-BENCH-CORR-01] every step of the compiled spec reports ok=true") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("[CG-BENCH-CORR-01] every step of the compiled spec reports ok=true"
+		* doctest::skip(!has_cxx())) {
 		tref fm = spec_main(CONST_FLAG_FORMULA);
 		REQUIRE(fm != nullptr);
 		auto r = solve_ltl_aba<node_t>(fm);

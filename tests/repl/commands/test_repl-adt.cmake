@@ -121,7 +121,7 @@ add_repl_test(adt-unknown_member
 # drifts with parser regens (node hash order, per AGENTS.md), so all four
 # combinations are accepted.
 add_multiline_repl_test(adt-cross_line_tuple_equality
-	"((x\\.a = y\\.a|y\\.a = x\\.a) && (x\\.b = y\\.b|y\\.b = x\\.b)|(x\\.b = y\\.b|y\\.b = x\\.b) && (x\\.a = y\\.a|y\\.a = x\\.a))"
+	"((x\\.a:sbf = y\\.a:sbf|y\\.a:sbf = x\\.a:sbf) && (x\\.b:sbf = y\\.b:sbf|y\\.b:sbf = x\\.b:sbf)|(x\\.b:sbf = y\\.b:sbf|y\\.b:sbf = x\\.b:sbf) && (x\\.a:sbf = y\\.a:sbf|y\\.a:sbf = x\\.a:sbf))"
 	"type Point = {a: sbf, b: sbf}"
 	"n x:Point = y:Point")
 
@@ -368,6 +368,101 @@ add_repl_test(adt-stream_redeclaration-input_to_output-run
 	"type Point = {a: sbf, b: sbf}. p3:Point := in console. p3:Point := out console. run 1 step always p3[t] = 0"
 	"p3\\[0\\] := \\{ a: \"0\", b: \"0\" \\}"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unsat")
+
+# A stream and a variable of one name are two names: the tuple type of the
+# stream o does not type the scalar o, and some rational is neither 0 nor 1.
+add_repl_test(adt-stream_type_does_not_type_variable
+	"type K={a:bv[1]}. sat o:qlt!=0 && o:qlt!=1 && o[0]:K=0"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
+# A stream keeps the members of the type it was declared with: declaring the
+# type again does not change the member streams it reads. The environment
+# can input 1 to o.a, so o[0] = 0 is not realizable.
+add_multiline_repl_test(adt-stream_keeps_declared_members
+	"%1: F[\r\n]"
+	"type K={a:sbf}" "o:K:=in console" "type K={b:sbf}" "realizable o[0]=0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
+# A definition keeps the members of the tuple type it was read with: a call
+# expands its argument by those members, by name, after the type is declared
+# again with its members in another order. f reads the member a, so
+# f(x) = x.b does not hold for a = 0, b = 1.
+add_multiline_repl_test(adt-definition_keeps_declared_members
+	"%1: F[\r\n]"
+	"type K={a:sbf,b:sbf}" "f(x:K):sbf := (x.a)" "type K={b:sbf,a:sbf}" "valid (f(x:K)=x.b)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# ... and an argument without those members is refused.
+add_multiline_repl_test(adt-definition_member_missing_refused
+	"a tuple argument does not have the members its definition was read with"
+	"type K={a:sbf,b:sbf}" "f(x:K):sbf := (x.a)" "type K={a:sbf,c:sbf}" "valid (f(x:K)=x.a)"
+	NO_FAIL_REGEX)
+
+# A tuple type and a scalar type for one name are refused, as two scalar
+# types for one constant are.
+add_repl_test(adt-tuple_and_scalar_constant_refused
+	"type K={a:sbf}. sat <:c>:K=<:c>:sbf"
+	"conflicting type annotations for an uninterpreted constant"
+	NO_FAIL_REGEX)
+add_repl_test(adt-tuple_and_scalar_constant_refused_in_two_atoms
+	"type K={a:sbf}. sat <:c>:K=1 && <:c>:sbf=0"
+	"conflicting type annotations for an uninterpreted constant"
+	NO_FAIL_REGEX)
+add_repl_test(adt-tuple_and_scalar_variable_refused
+	"type K={a:sbf}. sat x:K=1 && x:sbf=0"
+	"conflicting type annotations for a variable"
+	NO_FAIL_REGEX)
+
+# The values solve prints for a tuple read back in a substitution: each
+# argument of a command is typed on its own, so {0}:sbf and {0}:bv[1] are
+# two constants.
+add_repl_test(adt-subst_braced_zero_per_member_type
+	"type K={a:sbf,b:bv[1]}. s x:K=0 [x.a/{0}:sbf,x.b/{0}:bv[1]]"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
+# A member of a tuple constant prints as <:c>.a, which reads back as that
+# same constant: with %1 it asks for <:c.a> = 0 and <:c.a> = 1.
+add_multiline_repl_test(adt-constant_member_reads_back
+	"%1: <:c>[.]a:sbf = 0.*%2: F[\r\n]"
+	"type K={a:sbf}. n <:c>:K=0" "sat %1 && <:c>.a:sbf = 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Syntax|%3:")
+
+# A member of a tuple prints its type, which its annotation x:K gave: the
+# printed text, entered again, is the same formula (untyped, x.a is tau and
+# the second command was T).
+add_multiline_repl_test(adt-member_prints_its_type
+	"%1: x[.]a:bv\\[1\\] != 0.*%2: F[\r\n]"
+	"type K={a:bv[1]}. n (x:K != 0)" "sat (x.a:bv[1] != 0 && x.a:bv[1] != 1)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%3:")
+# ... and so does the member read back from that text, which is x with the
+# member path .a: a reference to the formula prints the same text.
+add_multiline_repl_test(adt-member_reprints_its_type
+	"%2: x[.]a:bv\\[1\\] != 0 && x[.]a:bv\\[1\\] != 1.*%3: F[\r\n]"
+	"type K={a:bv[1]}. (x:K != 0 && x:K != 1)" "%1" "sat %2"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%4:")
+
+# 0:K is the 0 of the tuple type K, broadcast to its members as a bare 0 is;
+# the 0 of another tuple type is refused.
+add_repl_test(adt-typed_zero_of_tuple_type
+	"type K={a:sbf}. sat x:K=0:K"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-typed_zero_of_another_tuple_type_refused
+	"type K={a:sbf}. type L={b:sbf}. sat x:K=0:L"
+	"the type of the constant differs from the type of the tuple"
+	NO_FAIL_REGEX)
+
+# An annotation after a member path types the member: it is accepted when it
+# agrees with the member's declared type and refused when it differs.
+add_repl_test(adt-member_annotation_agrees
+	"type K={a:sbf}. type L={b:K}. sat ex x:L (x.b:K=0)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(adt-member_annotation_differs_refused
+	"type K={a:sbf}. sat ex x:K (x.a:qlt = 0)"
+	"the annotation of a member differs from its declared type"
+	NO_FAIL_REGEX)
 
 # An untyped redeclaration of a tuple stream keeps its tuple type: a stream
 # keeps the type it was first declared with. Declared as an input and then,

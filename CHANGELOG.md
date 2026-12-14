@@ -5,10 +5,11 @@ the language rather than for people who develop it.
 
 Last generated on 2026-11-19, from the `devel` branch.
 
-> **Note on completeness.** The repository has a single version tag,
-> `v0.7-alpha`. The `nightly-*` tags are dated development builds, not
-> versions, so they get no section of their own. Everything since
-> `v0.7-alpha` is listed under *v0.8.5*, the new version; it covers the `devel` branch, which is merged into `main` for the release.
+> **Note on completeness.** The repository has the version tags
+> `v0.7-alpha`, `v0.8.5` and `v0.8.6`. The `nightly-*` tags are dated
+> development builds, not versions, so they get no section of their own.
+> Everything from `v0.7-alpha` to `v0.8.5` is listed under *v0.8.5*. The
+> changes made after `v0.8.5` are not listed yet (see *Unreleased*).
 >
 > Pull requests [#114](https://github.com/IDNI/tau-lang/pull/114) and [#116](https://github.com/IDNI/tau-lang/pull/116)–[#119](https://github.com/IDNI/tau-lang/pull/119) were closed on GitHub without a
 > merge: their changes were merged by hand into a feature branch that reached
@@ -18,6 +19,13 @@ Last generated on 2026-11-19, from the `devel` branch.
 > stand today. A feature that was added and taken out again before any
 > release (functions mixing several kinds of values, with the `func` command)
 > is not listed.
+
+## Unreleased
+
+Changes after `v0.8.5`, not listed yet. `v0.8.6` released the first of them
+from the `main` branch on 2026-12-11, and the changelog of that branch lists
+them under *v0.8.6*; the others get their entries when this file is next
+generated.
 
 ## [v0.8.5](https://github.com/IDNI/tau-lang/releases/tag/v0.8.5)
 

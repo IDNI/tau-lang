@@ -38,3 +38,13 @@ add_repl_test(lgrs_cmd-term_rejected "lgrs x" "Invalid formula" NO_FAIL_REGEX)
 
 # x | {a} = 0 has no solution in sbf, since {a} is not 0
 add_repl_test(lgrs_cmd-no_solution "lgrs x:sbf | {a}:sbf = 0" "no solution" NO_FAIL_REGEX)
+
+# a conjunction of equations and a disequation are no single equation: the
+# refusal names what lgrs takes
+set(_lgrs_shape_fail "Invalid argument|solution|Assert|assert|Segmentation|terminate called|core dumped")
+add_repl_test(lgrs_cmd-conjunction_refused "lgrs x:sbf = 0 && y:sbf = 0"
+	"lgrs takes one equation between Boolean terms" NO_TRACE
+	FAIL_REGEX "${_lgrs_shape_fail}")
+add_repl_test(lgrs_cmd-disequation_refused "lgrs x:sbf != 0"
+	"lgrs takes one equation between Boolean terms" NO_TRACE
+	FAIL_REGEX "${_lgrs_shape_fail}")

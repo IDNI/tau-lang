@@ -45,6 +45,13 @@ add_repl_test(help_shortened-history_cmd "h history" "the history")
 add_repl_test(help_history_cmd "help history" "the history")
 add_repl_test(help_shortened-history_shortened_m_cmd "h hist" "the history")
 add_repl_test(help-history_shortened_m_cmd "help hist" "the history")
+# a history reference symbol shows the help of the history
+add_repl_test(help_history_reference_cmd "help %" "the history")
+add_repl_test(help_relative_history_reference_cmd "help %-" "the history")
+
+# help solve names the types of the pack the --<type> option takes
+add_repl_test(help_solve_names_the_types_of_the_pack "help solve"
+	"--<type>[^\n]*qint" REQUIRES qint)
 
 # help set / help get list the numeric limit options (2026-08-17)
 add_repl_test(help_set_lists_numeric_options "help set" "time-limit")

@@ -1322,12 +1322,11 @@ TEST_SUITE("TemporalUnderQuantifier") {
 	// it built itself; the direct check_decided cases above pin both arms.
 }
 
-// NF-6 / AP-16. squeeze_absorb disables the process-global tree<node>::use_hooks
-// for the duration of its traversal and used to re-enable it by assigning
-// `true` unconditionally at the end. Two ways that goes wrong: an exception
-// thrown out of the traversal (this subsystem's bv paths do throw) skips the
-// re-enable and leaves hooks disabled for the rest of the process, and a caller
-// that had deliberately disabled them gets them force-enabled on return.
+// NF-6 / AP-16. squeeze_absorb turns the process-global tree<node>::use_hooks
+// off for its traversal through use_hooks_guard, which restores the value it
+// found on every exit of its scope: an exception thrown through the scope
+// does not leave the hooks off, and a caller that had turned them off keeps
+// them off.
 TEST_SUITE("UseHooksGuard") {
 
 	TEST_CASE("restores the previous value on scope exit") {
@@ -1362,9 +1361,7 @@ TEST_SUITE("UseHooksGuard") {
 	TEST_CASE("squeeze_absorb leaves hooks as it found them") {
 		const bool before = tau::use_hooks;
 		tref fm = get_nso_rr("x y = 0 && x z != 0.").value().main->get();
-		tref var = tau::get(fm).find_top(is<node_t, tau::variable>);
-		REQUIRE( var != nullptr );
-		squeeze_absorb<node_t>(fm, var);
+		squeeze_absorb<node_t>(fm);
 		CHECK( tau::use_hooks == before );
 	}
 }
@@ -1595,15 +1592,6 @@ TEST_SUITE("squeeze_absorb") {
 		CHECK( are_nso_equivalent<node_t>(fm, res) );
 	}
 
-	TEST_CASE("disjoined inequalities on the variable are squeezed") {
-		tref fm = main_of("xy != 0 || xz != 0.");
-		tref var = tau::get(fm).find_top(is<node_t, tau::variable>);
-		REQUIRE( var != nullptr );
-		tref res = squeeze_absorb<node_t>(fm, var);
-		CHECK( count(res, tau::bf_neq) == 1 );
-		CHECK( are_nso_equivalent<node_t>(fm, res) );
-	}
-
 	TEST_CASE("conjunctions inside a disjunction use the dual assumptions") {
 		for (const char* src : {
 			"(xy = 0 && xz != 0) || x = 0.",
@@ -1616,10 +1604,6 @@ TEST_SUITE("squeeze_absorb") {
 			tref fm = main_of(src);
 			tref res = squeeze_absorb<node_t>(fm);
 			CHECK( are_nso_equivalent<node_t>(fm, res) );
-			tref var = tau::get(fm).find_top(is<node_t, tau::variable>);
-			REQUIRE( var != nullptr );
-			tref res_v = squeeze_absorb<node_t>(fm, var);
-			CHECK( are_nso_equivalent<node_t>(fm, res_v) );
 		}
 	}
 }
@@ -1627,11 +1611,6 @@ TEST_SUITE("squeeze_absorb") {
 TEST_SUITE("squeeze_absorb assumption scopes") {
 	static tref sa_main(const char* src) {
 		return get_nso_rr(src).value().main->get();
-	}
-	static tref sa_var(tref fm, const std::string& name) {
-		for (tref v : tau::get(fm).select_all(is<node_t, tau::variable>))
-			if (get_var_name<node_t>(v) == name) return v;
-		return nullptr;
 	}
 
 	// A != 0 disjunct of a disjunction under a conjunction takes the != 0
@@ -1649,25 +1628,6 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 		tref res = squeeze_absorb<node_t>(fm);
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).find_top(is<node_t, tau::bf_ref>) != nullptr );
-	}
-
-	// Equations without the variable are skipped by the squeeze on it.
-	TEST_CASE("equations without the variable are left out of its squeeze") {
-		for (const char* src : {
-			"y z = 0 && x y = 0 && w v = 0 && x z = 0 && u w = 0.",
-			"x y = 0 && y z = 0 && x z = 0 && w v = 0.",
-			"y z != 0 || x y != 0 || w v != 0 || x z != 0 || u w != 0.",
-			"x y != 0 || y z != 0 || x z != 0 || w v != 0." })
-		{
-			const std::string input = src;
-			CAPTURE(input);
-			tref fm = sa_main(src);
-			tref x = sa_var(fm, "x");
-			REQUIRE( x != nullptr );
-			tref res = squeeze_absorb<node_t>(fm, x);
-			REQUIRE( res != nullptr );
-			CHECK( are_nso_equivalent<node_t>(fm, res) );
-		}
 	}
 }
 

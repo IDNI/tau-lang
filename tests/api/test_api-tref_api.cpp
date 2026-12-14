@@ -179,6 +179,21 @@ TEST_SUITE("Tau API - tref - parsing") {
 		}
 	}
 
+	// The report of a specification that parses is the caller's: here the
+	// warning about a bare conjunct beside a future operator.
+	TEST_CASE_FIXTURE(api_fixture, "get_spec_or_term keeps the warnings of "
+		"the spec")
+	{
+		auto r = tau_api::get_spec_or_term("o31[t] = 0 && F o32[t] = 1.");
+		REQUIRE(r.has_value());
+		const auto& rep = r.report();
+		CHECK(std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return idni::diagnostics::is_warning(n.tag)
+				&& rep.str(n.key).find("no future temporal operator")
+					!= std::string::npos;
+		}));
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "get_formula_or_term") {
 		for (const auto& formula : formulas) {
 			DBG(TAU_LOG_TRACE << "get_formula_or_term - formula: " << formula;)
@@ -881,6 +896,21 @@ TEST_SUITE("Tau API - tref - normal forms") {
 		// De Morgan must have pushed the negation to the leaves, turning
 		// the negated conjunction into a disjunction of negated atoms
 		CHECK(tau_api::contains(n_r.value(), tau::wff_or));
+	}
+	// pnf is not implemented, which it answers before it types the formula:
+	// read untyped, x has two types here, which typing refuses.
+	TEST_CASE_FIXTURE(api_fixture, "pnf answers that it is not implemented "
+		"without typing the formula")
+	{
+		auto fm_r = tau_api::get_formula("x:sbf = 0 && x:tau = 0", false);
+		REQUIRE(fm_r.has_value());
+		auto p = tau_api::pnf(fm_r.value());
+		CHECK(!p.has_value());
+		CHECK(report_fails_only_with(p.report(),
+			code::unsupported_operation));
+		auto null_p = tau_api::pnf(static_cast<tref>(nullptr));
+		CHECK(!null_p.has_value());
+		CHECK(report_has_code(null_p.report(), code::invalid_argument));
 	}
 }
 

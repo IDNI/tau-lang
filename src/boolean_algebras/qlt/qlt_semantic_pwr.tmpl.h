@@ -123,7 +123,9 @@ tref build_win_formula(
  * @param clause the spec clause C.
  * @param update the full update ψ.
  * @return θ; a null value when optimal mode is not applicable or its
- * backend fails, so the caller falls back to fast mode; an error from
+ * backend fails, so the caller falls back to fast mode, the report of a
+ * skeleton that cannot be built or of an Algorithm D run without a verdict
+ * kept as a rejected candidate; an error from
  * collecting the qlt constants or classifying the atoms. The caller checks
  * that θ is realizable -- that question is not order-type theory.
  */
@@ -210,10 +212,19 @@ result<tref> qlt_semantic_pwr_optimal(tref clause, tref update) {
 	TAU_TRY(auto type_A,
 		qlt_type_A_bitmasks<node>(atoms, T3, constants));
 	auto phi_star_skel_r = ltl_skeleton<node>(clause_and_update, atoms);
-	// A CTL* node with no sound propositional encoding reached the skeleton
-	// walk: fall back to fast mode, same as every other not-applicable or
-	// backend-failure exit in this function (see the Algorithm D check below).
-	if (!phi_star_skel_r.has_value()) return r.with_value(nullptr);
+	// A node with no propositional encoding (a past operator, a CTL* node)
+	// reached the skeleton walk: fall back to fast mode, same as every other
+	// not-applicable or backend-failure exit in this function, with the
+	// report of the walk kept as a rejected candidate.
+	if (!phi_star_skel_r.has_value()) {
+		append_rejected_candidate(r, "the clause and the update have no "
+			"propositional skeleton; fast mode revises",
+			tau::get(clause_and_update).to_str(),
+			std::move(phi_star_skel_r).report());
+		hide_rejected_candidates(r.report(), [](const std::string& m) {
+			LOG_DEBUG << "Fast mode revises instead: " << m; });
+		return r.with_value(nullptr);
+	}
 	std::string phi_star = rename_skeleton_props_to_d(
 		std::move(phi_star_skel_r.value()), K);
 
@@ -228,7 +239,14 @@ result<tref> qlt_semantic_pwr_optimal(tref clause, tref update) {
 		alg_d::initial_memory(constants));
 	// A backend failure here is undecided, not unrealizable; fall back
 	// to fast mode the same way any other not-applicable case does.
-	if (!alg_result_r.has_value()) return r.with_value(nullptr);
+	if (!alg_result_r.has_value()) {
+		append_rejected_candidate(r, "Algorithm D gave no verdict; fast "
+			"mode revises", tau::get(clause_and_update).to_str(),
+			std::move(alg_result_r).report());
+		hide_rejected_candidates(r.report(), [](const std::string& m) {
+			LOG_DEBUG << "Fast mode revises instead: " << m; });
+		return r.with_value(nullptr);
+	}
 	auto& alg_result = alg_result_r.value();
 
 	if (!alg_result.realizable) {

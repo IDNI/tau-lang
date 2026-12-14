@@ -298,6 +298,12 @@ add_multiline_repl_test(interpreter_paths-update_output_file_cannot_open
 	"failed to open file.*no update candidate was accepted; no update was performed.*o1\\[3\\] := F"
 	STDIN "o5:tau := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o5[t] = 1.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES hostfs)
+# A spec file run tells that an update was refused, as the REPL does, and
+# without the benchmarks too.
+add_raw_repl_test(interpreter_paths-file_run_reports_a_refused_update
+	"d=$(mktemp -d) && printf 'F.\\no1[-1] = 1.\\nF.\\nF.\\n' > \"$d/in.txt\" && printf 'i1 : tau := in file(\"%s\").\\nu[t] = i1[t] && o1[t] = 0.\\n' \"$d/in.txt\" > \"$d/s.tau\" && ${TAU_RUN} --benchmarks false -q \"$d/s.tau\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
+	"no update candidate was accepted; no update was performed"
+	NO_FAIL_REGEX REQUIRES hostfs)
 
 # --- streams of a run ----------------------------------------------------------------------
 # A data-game run whose input or output file cannot be opened is refused

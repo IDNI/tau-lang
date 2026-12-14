@@ -22,3 +22,28 @@ add_repl_test(qelim_cmd-fall_binder_not_captured
 # separator, so the printed formula parses back
 add_repl_test(printer-variable_after_typed_constant
 	"qelim x:sbf > (x' & {a}:sbf)" "\\}:sbf x' = 0" NO_TRACE)
+
+# block-max-rounds counts the rounds that eliminate blocks: one round
+# eliminates the one block here, and the round that finds none returns.
+add_repl_test(qelim_cmd-block_max_rounds_counts_eliminating_rounds
+	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && x b:sbf != 0)"
+	"%1: a'b != 0[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence|limit of")
+# A limit reached keeps the quantifiers left, and the report says so.
+add_repl_test(qelim_cmd-block_max_rounds_reached_warns
+	"set block-max-rounds 1. qelim ex x:sbf (x a:sbf = 0 && all y:sbf (x y = 0 || y != 0))"
+	"block-max-rounds limit of 1: the quantifiers left are kept.*%1: ex "
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no convergence")
+
+# Step 2b squeezes at most block-squeeze-cap (64) disjuncts: 18 conjuncts of
+# two disjuncts would squeeze into 2^18 eliminations, while the general
+# elimination answers at once (x = 0 is a witness).
+add_repl_test(qelim_cmd-squeeze_cap_bounds_step_2b
+	"qelim ex x:sbf ((x a1:sbf = 0 || x' b1:sbf = 0) && (x a2:sbf = 0 || x' b2:sbf = 0) && (x a3:sbf = 0 || x' b3:sbf = 0) && (x a4:sbf = 0 || x' b4:sbf = 0) && (x a5:sbf = 0 || x' b5:sbf = 0) && (x a6:sbf = 0 || x' b6:sbf = 0) && (x a7:sbf = 0 || x' b7:sbf = 0) && (x a8:sbf = 0 || x' b8:sbf = 0) && (x a9:sbf = 0 || x' b9:sbf = 0) && (x a10:sbf = 0 || x' b10:sbf = 0) && (x a11:sbf = 0 || x' b11:sbf = 0) && (x a12:sbf = 0 || x' b12:sbf = 0) && (x a13:sbf = 0 || x' b13:sbf = 0) && (x a14:sbf = 0 || x' b14:sbf = 0) && (x a15:sbf = 0 || x' b15:sbf = 0) && (x a16:sbf = 0 || x' b16:sbf = 0) && (x a17:sbf = 0 || x' b17:sbf = 0) && (x a18:sbf = 0 || x' b18:sbf = 0))"
+	"%1: T[\r\n]" TIMEOUT 60)
+
+# An atom without the block variable does not keep step 2a from
+# distributing the block: one clause per conjunct, not their DNF.
+add_repl_test(qelim_cmd-block_free_atom_keeps_step_2a
+	"qelim ex x:sbf ((a1:sbf = 0 || x b1:sbf != c1:sbf) && (a2:sbf = 0 || x b2:sbf != c2:sbf) && (a3:sbf = 0 || x b3:sbf != c3:sbf))"
+	"%1: [(][^()]+[)] && [(][^()]+[)] && [(][^()]+[)][\r\n]")

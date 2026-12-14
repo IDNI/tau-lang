@@ -171,12 +171,11 @@ add_repl_test(early_time-help_overview_lists_explicit_valid
 	"help" "explicit_valid +the same, reading the specification as valid does"
 	NO_TRACE)
 
-# a missing history entry is reported by the command, not again by the
-# early-time warning (review c16-03: three reports with the switch on, two
-# without)
+# a missing history entry is reported once, by the command, and not again
+# by the early-time warning
 add_repl_test(early_time-missing_history_not_reported_again
 	"sat %3" "History location does not exist"
-	FAIL_REGEX "History location does not exist.*History location does not exist.*History location does not exist"
+	FAIL_REGEX "History location does not exist.*History location does not exist"
 	NO_TRACE ${_early})
 
 # valid reads a formula by the clauses of its negation: explicit_valid

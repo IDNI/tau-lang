@@ -3655,6 +3655,12 @@ interpreter<node>::step(const assignment<node>& values)
 		auto sc = r.open("select_alternatives");
 		for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
 			const trefs& part_alts = step_spec[part_idx];
+			// A part with one alternative has nothing to choose: probing
+			// it would solve it once more before the provider does.
+			if (part_alts.size() == 1) {
+				flat_step_spec.push_back(part_alts[0]);
+				continue;
+			}
 			auto pick = r.merge_take(first_solvable_alternative(part_idx))
 				.value_or(std::nullopt);
 			if (!pick) {
@@ -7181,9 +7187,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				out.push_back(rev);
 			}
 			if (out.empty()) {
-				if (failed) LOG_WARNING << "No update performed: "
-					"the temporal revision could not be built "
-					"for any alternative\n";
+				if (failed) r.warning("the temporal revision could "
+					"not be built for any alternative");
 				return r.with_assert_check_value(std::nullopt);
 			}
 			// Same dedupe and cap as the factored path below.
@@ -7404,16 +7409,15 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// Without an always part in the update there
 				// is no weaker always to fall back on; the
 				// accumulated spec is discarded (review B8).
-				LOG_WARNING << "Pointwise revision failed; "
-					"replacing the accumulated "
-					"specification with the update "
-					"clause\n";
 				auto dr = normalize_with_temp_simp<node>(clause);
 				pwr_diag.emplace_back(clause, std::move(dr).report());
 				if (!dr.has_value()) {
 					fold_pwr_diag(false);
 					return r.with_assert_check_value(std::nullopt);
 				}
+				r.warning("pointwise revision failed; the update "
+					"clause replaces the accumulated "
+					"specification");
 				fold_pwr_diag(true);
 				revised_by(clause);
 				return r.with_assert_check_value(
@@ -8176,9 +8180,25 @@ interpreter<node>::boundary_traces(int n, int max_length) const {
 	std::set<std::vector<size_t>, decltype(longest_first)>
 		best(longest_first);
 	const size_t keep = static_cast<size_t>(n);
-	const size_t longest = std::min(static_cast<size_t>(max_length),
-		aut.num_states);
 	std::vector<size_t> path{ aut.initial_state };
+	std::vector<bool> on_path(aut.num_states, false);
+	on_path[aut.initial_state] = true;
+	// The states a simple path ending in u can still add: those u reaches
+	// without passing through the path.
+	std::vector<size_t> seen_in(aut.num_states, 0), queue;
+	size_t search = 0;
+	const auto room = [&](size_t u) {
+		++search;
+		queue.assign(1, u);
+		seen_in[u] = search;
+		for (size_t q = 0; q < queue.size(); ++q)
+			for (size_t v : succ[queue[q]])
+				if (!on_path[v] && seen_in[v] != search)
+					seen_in[v] = search, queue.push_back(v);
+		return queue.size() - 1;
+	};
+	const size_t longest = std::min(static_cast<size_t>(max_length),
+		1 + room(aut.initial_state));
 	const auto offer = [&] {
 		if (best.size() < keep) best.insert(path);
 		else if (path.size() > std::prev(best.end())->size()) {
@@ -8190,12 +8210,18 @@ interpreter<node>::boundary_traces(int n, int max_length) const {
 	};
 	// next[k]: the index of the next successor of path[k] to try
 	std::vector<size_t> next{ 0 };
-	std::vector<bool> on_path(aut.num_states, false);
-	on_path[aut.initial_state] = true;
 	bool done = offer();
 	while (!done && !path.empty()) {
+		poll_limits();
 		const size_t u = path.back();
 		size_t i = next.back();
+		// Once n paths are kept, an extension of the path takes a place
+		// only by being longer than the shortest kept one: when no simple
+		// path from u can make it so, nothing below u is searched.
+		if (best.size() == keep && std::min(path.size() + room(u),
+				static_cast<size_t>(max_length))
+				<= std::prev(best.end())->size())
+			i = succ[u].size();
 		if (path.size() < longest)
 			while (i < succ[u].size() && on_path[succ[u][i]]) ++i;
 		if (path.size() < longest && i < succ[u].size()) {
@@ -8611,7 +8637,8 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 	warn_implicit_always<node>(form, r);
 	TAU_TRY(interpreter<node> intrprtr,
 		interpreter<node>::make_interpreter(form, ctx));
-	auto ran = r.merge_take(intrprtr.run_loop(steps));
+	auto ran = r.merge_take(intrprtr.run_loop(steps, false, {},
+		[&r](report&& step) { r.append(std::move(step)); }));
 	if (!ran || !*ran) {
 		return r.with_assert_check_error(code::runtime_error, "Execution stopped on a failed step");
 	}
@@ -8621,11 +8648,19 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 /** @internal @copydoc interpreter::run_loop @endinternal */
 template <NodeType node>
 result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
-	const std::function<void(bool)>& idle_hook)
+	const std::function<void(bool)>& idle_hook,
+	const std::function<void(report&&)>& step_report)
 {
 	using tau = tree<node>;
 	auto& intrprtr = *this;
 	result<bool> r;
+	// The report of a step that went through leaves the loop once the step
+	// is done: kept in r, a run would hold one per step.
+	auto hand_over = [&](report&& done) {
+		if (step_report) step_report(std::move(done));
+		else done.print_pending(idni::diagnostics::sinks{
+			.error = {}, .warning = &std::cerr, .info = {} });
+	};
 
 	LOG_INFO << "-----------------------------------------------------------------------------------------------------------";
 	LOG_INFO << "Please provide requested input, or press ENTER to terminate                                               |";
@@ -8655,19 +8690,24 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 			return r;
 		}
 		auto step_val = std::move(step_r.value());
-		r.merge(std::move(step_r));
+		report step_rep = std::move(step_r).report();
 		auto& [output, auto_continue] = step_val;
 
-
 		// If the user provided empty input for an input stream, quit
-		if (!output.has_value()) break;
+		if (!output.has_value()) {
+			hand_over(std::move(step_rep));
+			break;
+		}
 		auto write_r = limited_step<node>([&] {
 			return intrprtr.write(output.value());
 		});
 		if (!write_r.has_value()) {
+			r.append(std::move(step_rep));
 			r.merge(std::move(write_r));
 			return r;
 		}
+		step_rep.append(std::move(write_r).report());
+		hand_over(std::move(step_rep));
 		// If there is no input, ask the user if execution should continue
 		if (!auto_continue && steps == 0) {
 			// -q: stop instead of prompting once the loop goes idle.
@@ -8707,14 +8747,17 @@ result<bool> interpreter<node>::run_loop(const size_t steps, bool quit_on_idle,
 						<< LOG_FM(update);
 					auto written =
 						implicit_always_update_warnings(intrprtr);
-					[[maybe_unused]] auto verdict =
-						r.merge_take(limited_step<node>([&] {
-							return intrprtr.update(update);
-						}));
+					auto updated = limited_step<node>([&] {
+						return intrprtr.update(update);
+					});
 					for (const auto& w : written) LOG_WARNING << w;
 					// A broken invariant, not an ordinary
 					// rejection, must stop the loop.
-					if (r.report().has_error()) return r;
+					if (updated.report().has_error()) {
+						r.merge(std::move(updated));
+						return r;
+					}
+					hand_over(std::move(updated).report());
 				}
 			}
 		}

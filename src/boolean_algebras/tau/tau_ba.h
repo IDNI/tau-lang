@@ -45,7 +45,7 @@ inline bool ba_component_factoring = true;
 /// interpreter's per-step sweep, oldest released first. Rows whose key tree
 /// nothing else holds were dropped at every sweep and their constant
 /// re-decided at the next step (GitHub #92). Default 4096; 0 disables the
-/// pinning; set via
+/// pinning, and setting the cap releases the pins above it at once; set via
 /// api<node>::set_ba_decision_pins, --ba-decision-pins, the REPL option
 /// `ba-decision-pins` (`TAU_BA_DECISION_PINS`).
 inline size_t ba_decision_pins = 4096;
