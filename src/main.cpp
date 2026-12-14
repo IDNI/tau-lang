@@ -204,9 +204,14 @@ void welcome() {
 		<< "For built-in help, type \"help\" or \"help command\".\n\n";
 }
 
-#if !defined(_WIN32) && defined(__GNUC__)
-// gcov's dump of the counters, present only in a build with coverage
-extern "C" void __gcov_dump(void) __attribute__((weak));
+// gcov's dump of the counters. Only a coverage build names it: its link has
+// --coverage, which brings the runtime that defines it (libgcov, or the
+// profile runtime of clang), and src/CMakeLists.txt defines TAU_COVERAGE there.
+// Any other build has no definition, and Apple's linker refuses an undefined
+// symbol even when it is declared weak.
+#if defined(TAU_COVERAGE) && !defined(_WIN32) && defined(__GNUC__)
+#define TAU_GCOV_DUMP
+extern "C" void __gcov_dump(void);
 #endif
 
 // A build that checks at exit (the address sanitizer's leak check) or runs
@@ -232,8 +237,8 @@ int end_process(int code) {
 	if (limit_reached_in_process()) {
 		std::cout.flush(), std::cerr.flush(), std::clog.flush();
 		std::fflush(nullptr);
-#if !defined(_WIN32) && defined(__GNUC__)
-		if (__gcov_dump) __gcov_dump();
+#ifdef TAU_GCOV_DUMP
+		__gcov_dump();
 #endif
 		std::_Exit(code);
 	}
