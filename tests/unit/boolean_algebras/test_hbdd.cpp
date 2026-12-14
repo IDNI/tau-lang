@@ -389,4 +389,27 @@ TEST_SUITE("the hash of a function by its names") {
 		const auto c = named("hash-by-names-p");
 		CHECK( ((a <=> c) < 0) == (a->hash() < c->hash()) );
 	}
+
+	TEST_CASE("a function built on a hashed one is hashed in its new nodes") {
+		// names met first come first in the engine's order
+		std::vector<std::string> z;
+		for (int i = 0; i < 20; ++i)
+			z.push_back("hash-cost-z" + std::to_string(i)), named(z.back().c_str());
+		// x_i == y_i over 10 grouped pairs: about 2^11 nodes
+		hbdd<Bool> big = H::htrue;
+		for (int i = 0; i < 10; ++i) {
+			const auto x = named(("hash-cost-x" + std::to_string(i)).c_str()),
+				y = named(("hash-cost-y" + std::to_string(i)).c_str());
+			big = big & ((x & y) | (~x & ~y));
+		}
+		const uint64_t hb = big->hash();
+		for (const auto& n : z) {
+			CAPTURE(n);
+			// one new node above big
+			const auto d = named(n.c_str()) & big;
+			const size_t before = H::name_polynomial_nodes;
+			CHECK( d->hash() == F::mul(H::name_point(n), hb) );
+			CHECK( H::name_polynomial_nodes - before == 1 );
+		}
+	}
 }

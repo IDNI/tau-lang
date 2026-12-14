@@ -601,9 +601,13 @@ struct bdd_handle {
 			if (!h || !l) continue;
 			todo.pop_back();
 			value.emplace(x, F::add(*l, F::mul(point(n.v), F::sub(*h, *l))));
+			++name_polynomial_nodes;
 		}
 		return *known(r);
 	}
+
+	/// The nodes name_polynomial has evaluated, for the tests of its cost.
+	inline static size_t name_polynomial_nodes = 0;
 
 	/// Arithmetic modulo the prime p = 2^61 - 1 in 64-bit words only, the
 	/// same on every target.
