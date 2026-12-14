@@ -2184,7 +2184,7 @@ whose clause starts at step 1, and
 empty, as the second set is, since no program forces the first input. The
 one specification `{ (always o1[t] = o1[t-1]) && (always (i1[t] = 1 || [t > 0])) }:tau`
 is not empty: its always part has one start, step 1 (see the rules of the
-warm-up under [Satisfiability](#satisfiability)).
+warm-up under [Lookback initialization](#lookback-initialization)).
 Every complement of a constant over inputs adds one atom per input stream to
 the formula `ltlsynt` decides, and a union adds one, so the game grows with
 each of them: a union of eight complements of a copier already takes
