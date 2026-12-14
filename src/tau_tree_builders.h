@@ -368,7 +368,11 @@ template<NodeType node> tref build_offsets(const trefs& offsets);
 template<NodeType node> tref build_offsets(const std::string& offset);
 /** @brief Build an offsets node of untyped variable offsets named by @p offsets. */
 template<NodeType node> tref build_offsets(const std::vector<std::string>& offsets);
-/** @brief Build a shift node `var - shift` (an offset expression) from @p var and @p shift. */
+/**
+ * @brief Build a shift node `var - shift` (an offset expression) from @p var
+ * and @p shift. A shift is read back as an `int_t` (`get_payload_int`), so
+ * @p shift must fit one.
+ */
 template<NodeType node> tref build_shift(tref var, size_t shift);
 /**
  * @brief Build a shift node `var_name - shift` over the variable named
@@ -389,7 +393,10 @@ template<NodeType node> tref build_rr_ref(tref sym, const trefs& offsets, const 
 template<NodeType node> tref build_rr_ref(const std::string& sym_name, const trefs& offsets, const trefs& args);
 /** @brief Build `sym_name[offset](args)`, @p offset naming an untyped bf variable. */
 template<NodeType node> tref build_rr_ref(const std::string& sym_name, const std::string offset, const trefs& args);
-/** @brief Build `sym_name[offset](args)` from an integer offset. */
+/**
+ * @brief Build `sym_name[offset](args)` from an integer offset, stored as an
+ * `int_t` integer node, so @p offset must fit one.
+ */
 template<NodeType node> tref build_rr_ref(const std::string& sym_name, size_t offset, const trefs& args);
 /** @brief Build `sym[offset - shift](args)`. */
 template<NodeType node> tref build_rr_ref(tref sym, tref offset, size_t shift, const trefs& args);
