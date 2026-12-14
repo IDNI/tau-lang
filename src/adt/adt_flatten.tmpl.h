@@ -431,7 +431,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 				// the io def's var_name names a stream
 				adt_scope_key key{ tau::get(t.first()).get_string_id(), true };
 				auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
-				if (!inserted && it->second.adt_sid != tname) {
+				if (!inserted && !reg.same_type(it->second.adt_sid, tname)) {
 					return r.with_error(code::type_error,
 						"conflicting type annotations for a variable",
 						{{label::name, dict(key.first)}});
@@ -450,7 +450,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 			adt_scope_key key = adt_flatten_var_key<node>(t.first());
 			if (reg.defines(tname) && !shadowed.contains(key)) {
 				auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
-				if (!inserted && it->second.adt_sid != tname) {
+				if (!inserted && !reg.same_type(it->second.adt_sid, tname)) {
 					return r.with_error(code::type_error,
 						"conflicting type annotations for a variable",
 						{{label::name, adt_flatten_head_str<node>(t.first())}});
