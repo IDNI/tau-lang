@@ -51,6 +51,9 @@ add_error_quits_test(subst_duplicate "s x | y [x / a, x / b]" "Duplicate match")
 add_error_quits_test(subst_ill_typed "s x:sbf & y:sbf = 0 [x:sbf / z:bv[16]]"
 	"not well-typed")
 add_error_quits_test(history_missing "sat %5" "History location does not exist")
+# printing a history location that does not exist fails as well
+add_error_quits_test(history_print_missing "history %5"
+	"History location does not exist")
 
 # A line that succeeds exits with 0, and without error-quits a failing line
 # does too.

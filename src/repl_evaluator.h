@@ -218,7 +218,8 @@ private:
 	void help(size_t nt) const;
 
 	// history of previous results
-	/// @brief Print the history entry @p command names (`%n` or `%-n`).
+	/// @brief Print the history entry @p command names (`%n` or `%-n`); a
+	/// location that does not exist is an error.
 	void history_print_cmd(const tt& command);
 	/// @brief Store the expression of @p command in the history.
 	void history_store_cmd(const tt& command);
