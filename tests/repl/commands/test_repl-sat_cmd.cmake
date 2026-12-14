@@ -477,6 +477,14 @@ foreach(_w_join "17|131070" "32|4294967294")
 		FAIL_REGEX "UNKNOWN|undecided|Error" NO_TRACE TIMEOUT 60 REQUIRES bv)
 endforeach()
 
+# A bv-solve-timeout of more seconds than the clock counts in nanoseconds is
+# no bound: the bitvector questions are asked, and the answer is the one of
+# no limit.
+add_repl_test(sat_cmd-bv_solve_timeout_beyond_the_clock
+	"sat all x:bv[8] ex y:bv[8] (y = x + {1}:bv[8] && o1[t]:bv[8] = y)"
+	"%1: F" FLAGS --bv-solve-timeout 10000000000
+	FAIL_REGEX "limit reached|UNKNOWN|%1: T" NO_TRACE TIMEOUT 60 REQUIRES bv)
+
 # A fixed step under F is checked against the always part at that step, even
 # when the flag of the F drops before it.
 foreach(_fm "F(o1[1]:sbf = 1) && G(o1[t]:sbf = 0)"
