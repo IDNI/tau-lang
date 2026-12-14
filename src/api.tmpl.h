@@ -2879,11 +2879,13 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 template <NodeType node>
 result<interpreter<node>> api<node>::get_interpreter(
-	tau_spec<node>& spec,
+	tau_spec<node>& caller_spec,
 	interpreter_options& options)
 {
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
+		// built in the modes below on a copy: the caller's spec keeps its own
+		tau_spec<node> spec = caller_spec;
 		// See the tref overload above: remaps are assigned into the global
 		// io_context only once every validation step has succeeded.
 		auto& ctx = *definitions<node>::instance().get_io_context();
