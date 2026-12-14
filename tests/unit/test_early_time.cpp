@@ -605,6 +605,16 @@ TEST_SUITE("rewrite_explicit_time") {
 		CHECK( rewritten("G (o3[t] = 0 && -(G (o2[t] = 0 && "
 			"-(G i1[t-2] = 0))))") == "always (o3[t] = 0 && -(always "
 			"(o2[t] = 0 && -(always ([t > 1] -> i1[t-2] = 0)))))." );
+		// a second rewrite keeps the first
+		for (const char* src : {
+			"(G (o2[t] = 0 && -(G i1[t-1] = 0))) && F ([t = 0] && o2[t] = 1)",
+			"G (o3[t] = 0 && -(G (o2[t] = 0 && -(G i1[t-2] = 0))))" })
+		{
+			const std::string once = rewritten(src);
+			CAPTURE(once);
+			REQUIRE( once != "ERROR" );
+			CHECK( rewritten(once) == once );
+		}
 		// a refusal inside φ refuses the whole
 		auto r = rewrite_explicit_time<node_t>(written("G (o3[t] = 0 && "
 			"-((o1[t-1] = 0) <-> (G o2[t] = 0)))"));
