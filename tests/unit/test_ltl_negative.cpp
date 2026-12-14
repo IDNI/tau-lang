@@ -255,6 +255,11 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"with its type: { 255 }:bv[8]");
 		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:bv[8] = 1").find(
 			"bitvector constant") == std::string::npos);
+		// a legal 1 before it does not hide it
+		CHECK(classify_parse_error<node<bas_pack>>(
+			"sat o1[t]:bv[2] = 1 && o2[t]:bv[2] = 2")
+			== "a bitvector constant other than 0 and 1 is written "
+			"with its type: { 2 }:bv[2]");
 	}
 
 	TEST_CASE("NEG-HINT-07: an unclosed bracket is named, not the '.'") {

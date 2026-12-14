@@ -98,15 +98,14 @@ inline std::string classify_parse_error(const std::string& formula) {
 
 	// Only 0 and 1 are numerals of every algebra; another bv constant is
 	// written with its type.
+	for (auto it = std::sregex_iterator(formula.begin(), formula.end(),
+		re_bare_bv_numeral); it != std::sregex_iterator(); ++it)
 	{
-		std::smatch m;
-		if (std::regex_search(formula, m, re_bare_bv_numeral)) {
-			const std::string n = m[2].str();
-			if (n != "0" && n != "1")
-				return "a bitvector constant other than 0 and 1 is "
-					"written with its type: { " + n + " }:bv["
-					+ m[1].str() + "]";
-		}
+		const std::string n = (*it)[2].str();
+		if (n != "0" && n != "1")
+			return "a bitvector constant other than 0 and 1 is "
+				"written with its type: { " + n + " }:bv["
+				+ (*it)[1].str() + "]";
 	}
 
 	// A misspelled command: the first word is one edit away from a command
