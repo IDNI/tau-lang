@@ -1517,7 +1517,8 @@ struct api {
 	/// Strengthen a spec with operator preferences (lex-priority; see
 	/// preferences.h). Parses @p spec, then applies the ordered
 	/// preferences to its main formula, its definitions applied, dropping
-	/// any that would make the spec unrealisable.
+	/// any that would make the spec unrealisable; the report names each
+	/// dropped preference and says why it was dropped.
 	/// @return The strengthened formula, serialized as a specification
 	///         that parses again, or a structured error if @p spec fails
 	///         to parse.

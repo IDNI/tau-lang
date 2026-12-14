@@ -1346,8 +1346,9 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		REQUIRE(spec.has_value());
 		preference_order po;
 		po.entries.push_back({"o92", "0"});
-		tref out = apply_preferences<node_t>(spec.value(), po);
-		CHECK(out != spec.value());
+		auto out = apply_preferences<node_t>(spec.value(), po);
+		REQUIRE(out.has_value());
+		CHECK(out.value() != spec.value());
 	}
 }
 

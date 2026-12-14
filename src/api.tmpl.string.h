@@ -977,7 +977,8 @@ result<std::string> api<node>::apply_preferences(const std::string& spec,
 		TAU_TRY(auto nso_rr, get_nso_rr(parsed));
 		TAU_TRY_OR(tref fm, nso_rr_apply<node>(nso_rr),
 			code::internal_error, "Failed to apply definitions");
-		tref strengthened = ::idni::tau_lang::apply_preferences<node>(fm, po);
+		TAU_TRY(tref strengthened,
+			::idni::tau_lang::apply_preferences<node>(fm, po));
 		return r.with_assert_check_value(to_str(strengthened));
 	});
 }
