@@ -35,14 +35,17 @@
 
 using namespace idni::tau_lang;
 
-// Parse a tau spec string and construct an interpreter.
+// Parse a tau spec string and construct an interpreter; on a failure the
+// report is printed and no interpreter is given.
 static std::optional<interpreter<node_t>> make(const char* s) {
 	io_context<node_t> ctx;
-	auto nso_rr = get_nso_rr<node_t>(ctx, tau::get(s).value_or(nullptr));
-	if (!nso_rr.has_value()) return {};
+	auto parsed = tau::get(s);
+	if (!parsed.has_value()) { parsed.print(); return {}; }
+	auto nso_rr = get_nso_rr<node_t>(ctx, parsed.value());
+	if (!nso_rr.has_value()) { nso_rr.print(); return {}; }
 	tref spec_tref = nso_rr.value().main->get();
 	auto interp_r = interpreter<node_t>::make_interpreter(spec_tref, ctx);
-	if (!interp_r.has_value()) return {};
+	if (!interp_r.has_value()) { interp_r.print(); return {}; }
 	return std::move(interp_r.value());
 }
 
@@ -188,14 +191,14 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 	// are pre-populated into memory by make_interpreter; reset() must
 	// re-seed them (it used to just clear memory, so "back to t=0" was
 	// not the real t=0 state), and current_state()'s aux-bit scan must
-	// survive stepping (IN-N12 guard). Requires ltlsynt on PATH, like
-	// every genuine-synthesis test in this repo.
-	TEST_CASE("[IAX-MEALY-06] reset re-seeds multi-state initial memory") {
+	// survive stepping (IN-N12 guard). A strategy that outputs 0 at one
+	// step and 1 at another needs two states.
+	TEST_CASE("[IAX-MEALY-06] reset re-seeds multi-state initial memory"
+		* doctest::skip(!ltlsynt_available())) {
 		auto i = make("(sometimes o1[t] = 0) && (sometimes o1[t] = 1).");
-		if (!i.has_value()) return; // ltlsynt unavailable: nothing to pin
-		if (!i->cached_solution
-			|| i->cached_solution->aut.num_states <= 1)
-			return; // single-state strategy: nothing to replay
+		REQUIRE(i.has_value());
+		REQUIRE(i->cached_solution.has_value());
+		REQUIRE(i->cached_solution->aut.num_states > 1);
 		CHECK(i->memory.empty());
 		auto first = i->step();
 		REQUIRE(first.has_value());
@@ -214,10 +217,13 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 
 	// IN-N2: the LTL aux state bits (o__ltl_ms*) are encoding artefacts;
 	// they must not be registered as console output streams nor appear in
-	// a step's output map.
-	TEST_CASE("[IAX-MEALY-07] aux state bits are not output streams") {
-		auto i = make("always (F (o1[t] = 0)).");
-		if (!i.has_value()) return; // ltlsynt unavailable
+	// a step's output map. Taking 0 and 1 in turn forever needs two states.
+	TEST_CASE("[IAX-MEALY-07] aux state bits are not output streams"
+		* doctest::skip(!ltlsynt_available())) {
+		auto i = make("(always (F (o1[t] = 0))) && (always (F (o1[t] = 1))).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->cached_solution.has_value());
+		REQUIRE(i->cached_solution->aut.num_states > 1);
 		for (const auto& [var, _] : i->outputs)
 			CHECK(get_var_name<node_t>(var).rfind("o__ltl_", 0)
 				== std::string::npos);
@@ -501,13 +507,14 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	// part onto ubt_ctn with no matching original_spec entry, so the first
 	// update() on such an interpreter tripped the partition-size assert
 	// (Debug SIGABRT) and, in Release, paired parts with the wrong
-	// continuations from then on. Requires ltlsynt on PATH.
-	TEST_CASE("[IAX-PWR-05] update() on a multi-state Mealy interpreter does not abort") {
-		auto i = make("always (F (o1[t] = 0)).");
-		if (!i.has_value()) return; // ltlsynt unavailable
-		if (!i->cached_solution
-			|| i->cached_solution->aut.num_states <= 1)
-			return; // single-state strategy: the init_out part n/a
+	// continuations from then on. Taking 0 and 1 in turn forever needs two
+	// states.
+	TEST_CASE("[IAX-PWR-05] update() on a multi-state Mealy interpreter does not abort"
+		* doctest::skip(!ltlsynt_available())) {
+		auto i = make("(always (F (o1[t] = 0))) && (always (F (o1[t] = 1))).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->cached_solution.has_value());
+		REQUIRE(i->cached_solution->aut.num_states > 1);
 		REQUIRE(i->ubt_ctn.size() == i->original_spec.size());
 		// a run of the data game's strategy is revised by solving the
 		// game again, whose Mealy view then describes the revised spec
