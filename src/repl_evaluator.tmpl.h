@@ -2880,8 +2880,20 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		auto req = *pending;
 		pending.reset();
 		error = false;
+		// q or quit, with spaces around it and the period that ends a
+		// command
+		const bool quit_answer = [&src] {
+			auto trim = [](std::string_view s) {
+				const size_t b = s.find_first_not_of(" \t\r\n");
+				return b == std::string_view::npos ? std::string_view{}
+					: s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
+			};
+			std::string_view a = trim(src);
+			if (a.ends_with('.')) a = trim(a.substr(0, a.size() - 1));
+			return a == "q" || a == "quit";
+		}();
 		// A tuple-typed console stream prompts for whole wire literals
-		// ({ ... }); a bare q/quit can never be one (req.type_tree is null
+		// ({ ... }); q or quit can never be one (req.type_tree is null
 		// exactly for tuple prompts -- see continue_running), so accept it
 		// as "end the run" here too. Without this, a piped script has no
 		// way to leave an always-constrained tuple run: q would be fed to
@@ -2891,7 +2903,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 			|| ((req.kind == pending_request::continue_or_quit
 				|| (req.kind == pending_request::stream_value
 					&& !req.type_tree))
-				&& (src == "q" || src == "quit"));
+				&& quit_answer);
 		if (!run_abort_ && !stop
 			&& req.kind == pending_request::stream_value)
 		{
