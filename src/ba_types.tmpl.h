@@ -497,20 +497,6 @@ bool pack_owns_ba_type(size_t ba_type_id) {
 }
 
 template <NodeType node>
-result<size_t> pack_default_ba_type(size_t type_id) {
-	result<size_t> r;
-	TAU_TRY(tref type_tree, ba_types<node>::type_tree(type_id));
-	return r.with_value(pack_owner_apply<node>(type_id, [&]<typename BA>()
-		-> std::optional<size_t> {
-			if constexpr (ba_has_type_tree_for<node, BA>)
-				if (auto param = ba_descriptor<BA, node>::type_param(
-						type_tree))
-					return ba_descriptor<BA, node>::type_id_for(*param);
-			return std::nullopt;
-		}).value_or(type_id));
-}
-
-template <NodeType node>
 size_t find_ba_type (tref term) {
 	using tau = tree<node>;
 #ifdef TAU_CACHE
