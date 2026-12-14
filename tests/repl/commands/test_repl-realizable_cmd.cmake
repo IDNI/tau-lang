@@ -1560,14 +1560,16 @@ add_multiline_repl_test(realizable_cmd-patch_false_at_the_chosen_constant_is_dec
 	STDIN "run 3 steps u[t] = i[t] && o[t]:sbf = <:c>.\\nF.\\no[t]:sbf & <:c> != 0.\\nF.\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|pdated specification")
 
-# Review of the named values. 1: an undecided data game
-# must not become F through an abstraction that lets the environment set a
-# comparison with a constant step by step; c = 0 wins.
+# Review of the named values. 1: the abstraction lets the environment set
+# a comparison with a constant step by step, so its loss is no F; c = 0
+# wins. With a node table of one node (TAU_TEST_DATA_GAME_MAX_NODES, a hook
+# of the tests) the data game over formulas decides it.
 # CONTROL: the development branch gives this answer too (the first branch
 # of this stack, 9a51bc784, did not).
-add_repl_test(realizable_cmd-control_capped_game_with_a_constant_is_no_proof
-	"set ltl-self-check-steps 0. set ltl-data-fixpoint-rounds 1. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
-	"UNKNOWN|: T" FAIL_REGEX ": F" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-control_formula_game_with_a_constant_is_realizable
+	"set ltl-self-check-steps 0. realizable G F(i1[t]:bv[1] <:c>:bv[1] = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=1 REQUIRES ltlsynt)
 # CONTROL: the development branch gives this answer too (the first branch
 # of this stack, 9a51bc784, did not).
 add_repl_test(realizable_cmd-control_input_and_constant_comparison_is_realizable

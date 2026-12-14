@@ -187,11 +187,6 @@ inline const option_set tau_core_option_set{ {
 		"operation without an exact value: a division by 0, and with "
 		"bv-widening a subtraction below 0 or a shift that loses bits "
 		"(on by default)" },
-	{ "ltl-data-fixpoint-rounds", "ltl",
-		std::size_t{ ltl_data_fixpoint_rounds_param },
-		"cap the rounds of one data fixpoint (a strategy checked "
-		"against the data, a data game over formulas); the cap answers "
-		"UNKNOWN (at most 4096, 0 = 4096)" },
 	{ "ltl-window-max-paths", "ltl",
 		std::size_t{ ltl_window_max_paths_param },
 		"cap the strategy paths the multi-step window oracle examines "
@@ -384,10 +379,6 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-compositional", ltl_compositional_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("overflow-warnings", overflow_warnings_param,
-		hook));
-	TAU_TRY_VOID(repo.bind("ltl-data-fixpoint-rounds",
-		ltl_data_fixpoint_rounds_param,
-		capped_count_codec{ ltl_data_fixpoint_rounds_hard, true },
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-window-max-paths",
 		ltl_window_max_paths_param, hook));

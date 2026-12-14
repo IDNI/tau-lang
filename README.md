@@ -1239,7 +1239,7 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    itself: at every step the environment picks the inputs after the history
    is fixed, and the system must pick outputs that satisfy the guard it
    takes (`∀i. ∃o. guard`, iterated to a fixpoint over the last values of
-   every stream). A losing strategy that takes a path no data realizes,
+   every stream, which always ends; see the data game below). A losing strategy that takes a path no data realizes,
    however long, gets that path blocked. Any other loss comes from a claim
    the environment or the history decides: the formula is then solved again
    with every claim that cannot always be kept observed by a new input
@@ -1287,8 +1287,25 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    command; such a game gives a verdict but no strategy to `run`. The steps before step 0
    are played like any other step, their inputs by the environment and
    their outputs by the system. The game answers UNKNOWN only when a
-   quantifier cannot be eliminated or decided, or a fixpoint reaches the
-   `ltl-data-fixpoint-rounds` cap; (4) and (5) then keep their answer.
+   quantifier cannot be eliminated or decided; (4) and (5) then keep their
+   answer.
+
+   No fixpoint of the game has a cap on its rounds: only the time and
+   memory limits of the command end one early, and every fixpoint ends.
+   Whether a region grows in a round is decided on the values, not read
+   off the text of its formula, so each round either grows a region as a
+   set of histories or ends the fixpoint, and over the last values of
+   every stream and the constants of the formula there are finitely many
+   such sets. A bitvector type is finite; `sbf`, `tau`, `qint` and `hsb`
+   are atomless Boolean algebras, where such a set is a Boolean combination
+   of equations whose coefficients lie in the finite algebra the constants
+   generate; `qlt` is a dense order with no operations, where it is a union
+   of order types among the constants; and atoms mix types only through
+   casts between bitvector widths, which are all finite. Only `nlang`,
+   whose oracle need not answer as one algebra, has no such bound. A chain
+   of regions can still be long: where the environment can lower a
+   bitvector input by one at each step, a region grows by one value per
+   round, so a stream of n bits can take 2^n rounds.
 
 A formula is **realizable** iff its data game is won; where that game is
 undecided, iff (4) succeeds and the strategy wins in (5).
@@ -1445,10 +1462,9 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-hoa-max-states` | 4194304 (2^22) | No effect: a state count of an `ltlsynt` HOA above the length of its text is a garbled header, and no number decides whether a HOA is read. |
 | `ltl-guard-max-cubes` | 512 | DNF cubes a HOA guard label may expand into in the Algorithm D product game (0 = unlimited). A guard beyond it is refused. |
 | `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
-| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, `ltl-data-fixpoint-rounds`, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. So does a game won on formulas that keep their quantifiers, which gives no strategy. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
+| `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. So does a game won on formulas that keep their quantifiers, which gives no strategy. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
-| `ltl-data-fixpoint-rounds` | 64 | Rounds of one data fixpoint: the check of a strategy against the data, and each fixpoint of a data game over formulas. After a losing check, at most that many longer windows are searched for a blocking clause. On the cap the verdict is UNKNOWN. At most 4096, and 0 means 4096, since a fixpoint over formulas need not converge. |
 | `ltl-window-max-paths` | 4096 | Strategy paths the multi-step window oracle examines per check (0 = unlimited). A hit cap gives UNKNOWN. |
 | `max-consistency-subsets` | 4096 | k-ary consistency subset checks per proposition group in LTL(ABA) synthesis (0 = unlimited). A fired cap keeps a REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN. |
 | `max-cover-products` | 256 | Literal products the ABA oracle's mixed-type coverage check may expand (0 = unlimited). Beyond it the syntactic verdict stands. |
@@ -4754,7 +4770,6 @@ over the variable:
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has since or trigger (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
-|     --ltl-data-fixpoint-rounds | cap the rounds of one data fixpoint (a strategy checked against the data, a data game over formulas); the cap answers UNKNOWN (default 64; at most 4096, 0 = 4096) |
 | -O, --ltl-window-max-paths    | cap the strategy paths the multi-step window oracle examines per check (default 4096; 0 = unlimited) |
 |     --ltl-max-observations    | cap the observation props whose impossible joint values the synthesis skeleton assumes away (default 8; at most 30, 0 = 30) |
 |     --ltl-mealy-max-states    | most states of the Mealy view a data-game strategy is played through (default 4096; 0 = no view) |
@@ -5096,8 +5111,8 @@ The other session options are counts. They take a number through
 `set <option> <n>`. A count above the largest the option holds is refused,
 never wrapped. `0` means unlimited, except where the entry below says
 otherwise: `spec-size-warn` reads `0` as off,
-`ba-decision-pins` as none, `gc-min-size` as no floor,
-`ltl-max-observations` as 30 and `ltl-data-fixpoint-rounds` as 4096.
+`ba-decision-pins` as none, `gc-min-size` as no floor, and
+`ltl-max-observations` as 30.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the stored value.
@@ -5268,12 +5283,6 @@ is read as 16.
 * `ltl-compositional`: Can be on/off. Decides and runs the parts of a
 conjunction that share no output each for itself (see
 [Compositional synthesis](#compositional-synthesis)). Off by default.
-
-* `ltl-data-fixpoint-rounds`: cap on the rounds of one data fixpoint, the
-check of a strategy against the data and each fixpoint of a data game over
-formulas. After a losing check, at most that many longer windows are searched
-for a blocking clause. 64 by default. At most 4096, and 0 means 4096: a
-fixpoint over formulas need not converge. On the cap the verdict is UNKNOWN.
 
 * `ltl-window-max-paths`: cap on the strategy paths the multi-step window
 oracle examines per check. 4096 by default. 0 = unlimited. A hit cap also
@@ -6048,7 +6057,7 @@ carries every option by name (`tau.option_names()`,
 with the reason in `tau.get_last_error()` for an unknown name or a bad text).
 The WebAssembly build cannot run `ltlsynt`, so the options of that route and
 of the data game played on its game (`set_ltl_algorithm`, `set_ltl_hoa_max_states`,
-`set_ltl_ctl_star_tableau_max_states`, `set_ltl_data_fixpoint_rounds`,
+`set_ltl_ctl_star_tableau_max_states`,
 `set_ltl_self_check_steps`, `set_ltl_strategy_max_states`,
 `set_ltl_fixed_step_split_max_bits`, `set_ltl_max_game_aps`, `set_ltl_compositional`, `set_ltl_minimize_strategy`,
 `set_ltl_verify_strategy`,

@@ -313,7 +313,6 @@ set(TAU_CLI_LIMIT_ROWS
 	"time_limit|time-limit||30|time-limit|30"
 	"memory_limit|memory-limit||4096|memory-limit|4096"
 	"ltl_max_observations|ltl-max-observations||5|ltl-max-observations|5"
-	"ltl_data_fixpoint_rounds|ltl-data-fixpoint-rounds||5|ltl-data-fixpoint-rounds|5"
 	"ltl_self_check_steps|ltl-self-check-steps||5|ltl-self-check-steps|5"
 	"ltl_fixed_step_split_max_bits|ltl-fixed-step-split-max-bits||5|ltl-fixed-step-split-max-bits|5"
 	"ltl_max_game_aps|ltl-max-game-aps||5|ltl-max-game-aps|5"
