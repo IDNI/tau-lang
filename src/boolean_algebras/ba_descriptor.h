@@ -448,6 +448,14 @@ concept ba_has_one_condition = ba_has_descriptor_v<Node, BA>
 		{ ba_descriptor<BA, Node>::one_condition(x) }
 			-> std::same_as<result<std::optional<tref>>>; };
 
+/// A BA whose constants can contain parameterized formulas applies a tree
+/// transformation to their contents, returning a new value only on change.
+template <typename Node, typename BA>
+concept ba_has_parameter_formulas = ba_has_descriptor_v<Node, BA>
+	&& requires(const BA& x) {
+		{ ba_descriptor<BA, Node>::map_parameter_formulas(x, std::identity{}) }
+			-> std::same_as<std::optional<BA>>; };
+
 /// @brief @p BA renders a constant for Tau when its own `operator<<` does not:
 /// `print_constant(os, x)`; probed at the point of use.
 template <typename Node, typename BA>
