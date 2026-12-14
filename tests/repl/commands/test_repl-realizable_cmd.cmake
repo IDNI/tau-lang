@@ -1156,7 +1156,8 @@ add_repl_test(realizable_cmd-data_game_order_types_outputs_climb
 # for equality codes; the data game codes it by its bits instead.
 add_repl_test(realizable_cmd-data_game_small_type_equalities
 	"realizable (G(F(o1[t]:bv[2] = i1[t-1]:bv[2]))) && (G(F(o2[t]:bv[2] = i1[t-2]:bv[2]))) && (F(G(o2[t]:bv[2] != o1[t-1]:bv[2])))"
-	"REALIZABLE \\(data game\\)" REQUIRES ltlsynt)
+	"REALIZABLE \\(data game\\)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
 
 # The data game reads a skeleton of more than 30 propositions (33 here); only
 # the product game of Algorithm D enumerates their assignments and is capped.

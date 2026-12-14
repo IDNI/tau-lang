@@ -240,7 +240,8 @@ add_repl_test(ltl_execution-qlt_algorithm_b_trace_names_atoms
 add_repl_test(ltl_execution-qlt_algorithm_a_trace_skeleton
 	"ltl (G (F (o1[t]:qlt > {1}:qlt))) && (G (F (o1[t]:qlt < {0}:qlt)))"
 	"Data (atoms|subformulas) \\(2\\):.*LTL skeleton: [^\n]*d_0.*REALIZABLE"
-	NO_TRACE REQUIRES qlt ltlsynt)
+	NO_TRACE FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN"
+	REQUIRES qlt ltlsynt)
 # A lookback gives the formula a step guard, so Algorithm B is never offered
 # it: its unfixed initial memory cannot decide an atom.
 add_repl_test(ltl_execution-qlt_algorithm_b_lookback_routed_elsewhere
