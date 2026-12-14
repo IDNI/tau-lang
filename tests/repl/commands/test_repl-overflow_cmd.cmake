@@ -181,6 +181,21 @@ add_repl_test(overflow_cmd-bare_cast_of_zero_in_a_sum
 	"overflow off. sat x:bv[8] + (bv) 0 = {255}:bv[8]"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|not determined|have widths"
 	REQUIRES bv)
+# `(bv) a` is as wide as `a`, and `0 / y` as wide as 0: the cast is the zero
+# of what it meets, as `x:bv[2] * (0 / y:bv[3])` is, whether the width of y
+# is known when the cast is read or only from a later atom
+add_repl_test(overflow_cmd-bare_cast_of_a_zero_quotient
+	"overflow off. sat x:bv[2] * (bv) (0 / y:bv[3]) = z:bv[3]"
+	"have widths 2 and 3" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-bare_cast_of_a_zero_quotient_typed_later
+	"overflow off. sat x:bv[8] + (bv) (0 / y) = {255}:bv[8] && y = {1}:bv[3]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|not determined|have widths"
+	REQUIRES bv)
+# the divisor y is 0 here: the quotient has no value, and nothing holds
+add_repl_test(overflow_cmd-bare_cast_of_a_zero_quotient_zero_divisor
+	"overflow off. sat x:bv[8] + (bv) (0 / y) = {255}:bv[8] && y = {0}:bv[3]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|Error|not determined|have widths"
+	REQUIRES bv)
 
 # A block keeps the mode it is written in.
 add_repl_test(overflow_cmd-constant_off_in_on_session
