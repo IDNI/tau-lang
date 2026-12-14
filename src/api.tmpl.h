@@ -2638,7 +2638,8 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		}
 		tref equality = tt(eq) | tau::bf_eq | tt::ref;
 		if (!eq || !equality)
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+			return r.with_assert_check_error(code::invalid_argument,
+				"lgrs takes one equation between Boolean terms");
 		// Exclude non-Boolean operations from equation. The two sides live under
 		// the bf_eq, not under `eq`: `eq` is the wff wrapping it and has a
 		// single child.
