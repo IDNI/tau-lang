@@ -194,4 +194,20 @@ TEST_SUITE("data game: closed regions over one owner") {
 		REQUIRE(w.has_value());
 		CHECK(w.value() == data_game_verdict::realizable);
 	}
+
+	// The environment's win on the regions that keep quantifiers needs no
+	// move of the system: a caller that needs the strategy takes it, and the
+	// game is decided for it as for a caller that asks for the verdict
+	// alone. Execution then answers that the specification is unrealizable.
+	TEST_CASE("an environment's win on closed regions decides the game for "
+		"a caller that needs the strategy"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		const auto s = solution_of(spec_main(until_spec));
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto v = on_formula_regions(s, &strategy);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::unrealizable);
+		CHECK(strategy == nullptr);
+	}
 }
