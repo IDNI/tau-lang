@@ -1198,8 +1198,11 @@ struct api {
 	/// true, so the atom reads the value Tau gives the operation there; a
 	/// guarded operation (`i2 != 0 && o1 = i1 / i2 || ...`) does not warn.
 	/// For a realizable @p spec the warning says whether a controller can
-	/// avoid the case. Off with `overflow-warnings`; at most
-	/// overflow_warnings_max operations are checked. The REPL's
+	/// avoid the case. A specification is checked as its main formula,
+	/// its definitions applied. A case whose check gives no verdict warns
+	/// that it could not be decided; the reports of the checks join @p r
+	/// with no message of theirs printed. Off with `overflow-warnings`; at
+	/// most overflow_warnings_max operations are checked. The REPL's
 	/// `realizable` and `unrealizable` and the string API call it.
 	static void add_overflow_warnings(tref spec, result<bool>& r);
 	/// Append to @p r, the result of a satisfiability check of @p spec, a

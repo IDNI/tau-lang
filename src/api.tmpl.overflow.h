@@ -16,10 +16,45 @@ namespace idni::tau_lang {
 template <NodeType node>
 void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 	using tau = tree<node>;
-	if (!overflow_warnings_param || !r.has_value()) return;
-	if (!spec || !tau::get(spec).is(tau::wff)) return;
+	if (!overflow_warnings_param || !r.has_value() || !spec) return;
+	// The questions below are Tau's own, about spec: their reports are kept
+	// for the benchmarks and a reprint, and no print shows what they say.
+	// The warnings added to r are the answer.
+	report checked;
+	auto checks_scope = checked.open("overflow checks");
+	auto keep_checks = [&] {
+		checks_scope.close();
+		const auto& nodes = checked.nodes();
+		// the scope alone: nothing was asked
+		if (nodes.size() < 2) return;
+		for (size_t i = 0; i < nodes.size(); ++i)
+			if (diag::is_error(nodes[i].tag)
+				|| diag::is_warning(nodes[i].tag))
+			{
+				TAU_LOG_DEBUG << "Overflow check: "
+					<< checked.format_message(i);
+				nodes[i].printed = true;
+			}
+		checked.demote_errors_to_warnings();
+		r.append(std::move(checked));
+	};
+	// a specification is checked as its main formula, its definitions
+	// applied, as the decision read it
+	if (tau::get(spec).is(tau::spec)) {
+		auto applied = apply_all_defs(spec);
+		if (!applied.has_value()) {
+			checked.append(std::move(applied).report());
+			r.warning("overflow: the operations were not checked, as the "
+				"definitions of the specification could not be applied");
+			return keep_checks();
+		}
+		spec = applied.value();
+		checked.append(std::move(applied).report());
+	}
 	// the warnings are about the values of a run: a formula over streams
-	if (!tau::get(spec).find_top(is_child<node, tau::io_var>)) return;
+	if (!spec || !tau::get(spec).is(tau::wff)
+		|| !tau::get(spec).find_top(is_child<node, tau::io_var>))
+			return keep_checks();
 	const bool realizable_verdict = r.value();
 	// Under widening a subtraction below 0 and a shift that loses bits are
 	// the cases the overflow-free widths do not cover; a division or a
@@ -120,24 +155,39 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		// controller does.
 		auto reached = sat(inputs_as_outputs<node>(tau::build_wff_and(
 			spec, tau::build_wff_sometimes(c.hit))));
-		if (!reached.has_value() || !reached.value()) continue;
+		const std::optional<bool> hit = reached.has_value()
+			? std::optional<bool>(reached.value()) : std::nullopt;
+		checked.append(std::move(reached).report());
+		// undecided: the operation may be reached
+		if (!hit) {
+			r.warning("overflow: " + c.what + ", and whether a run of the "
+				"specification reaches it could not be decided",
+				{{ label::value, truncate_for_message(c.text) }});
+			continue;
+		}
+		if (!*hit) continue;
 		std::string who;
 		if (realizable_verdict) {
 			// forced: no controller keeps that step away
 			auto avoided = realizable(tau::build_wff_and(spec,
 				tau::build_wff_always(tau::build_wff_neg(c.hit))));
-			if (avoided.has_value()) who = avoided.value()
-				? "; a controller can avoid it"
+			who = !avoided.has_value()
+				? "; whether a controller can avoid it could not be "
+					"decided"
+				: avoided.value() ? "; a controller can avoid it"
 				: "; the inputs can force it on every controller";
+			checked.append(std::move(avoided).report());
 		}
 		std::string example;
-		if (auto sol = solve(c.hit); sol.has_value()) {
+		auto sol = solve(c.hit);
+		if (sol.has_value()) {
 			for (const auto& [var, val] : sol.value()) {
 				example += example.empty() ? " (for example " : ", ";
 				example += TAU_TO_STR(var) + " = " + TAU_TO_STR(val);
 			}
 			if (!example.empty()) example += ")";
 		}
+		checked.append(std::move(sol).report());
 		r.warning("overflow: " + c.what + ", and a run of the "
 			"specification reaches it" + example + who,
 			{{ label::value, truncate_for_message(c.text) }});
@@ -146,6 +196,7 @@ void api<node>::add_overflow_warnings(tref spec, result<bool>& r) {
 		r.warning("overflow: " + std::to_string(unchecked) + " further "
 			"operations were not checked (at most "
 			+ std::to_string(overflow_warnings_max) + " are)");
+	keep_checks();
 }
 
 /** @internal @copydoc api::add_sometimes_input_hint @endinternal */
