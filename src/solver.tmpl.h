@@ -2426,6 +2426,20 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		if (!found.has_value()) return found;
 		return no_extreme_of(var);
 	}
+	// A coordinate of a Boolean algebra or a bitvector type that the
+	// normalized formula no longer has is bounded by nothing: in minimum
+	// (maximum) mode it takes the least (greatest) value of its type, as a
+	// value left out of a solution compares (solution_below).
+	trefs folded;
+	auto with_folded = [&](solution<node> s) {
+		for (tref v : folded) {
+			const size_t t = find_ba_type<node>(v);
+			s.emplace(tau::get(tau::bf, v),
+				options.mode == solver_mode::maximum ? tau::_1(t)
+					: tau::_0(t));
+		}
+		return s;
+	};
 	if (options.mode != solver_mode::general) {
 		const bool maximum = options.mode == solver_mode::maximum;
 		const trefs free_vars = get_free_vars<node>(form);
@@ -2444,55 +2458,51 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		// beyond_solution) and has no type of its own: no coordinate.
 		std::erase_if(coords, [](tref v) {
 			return !tau::get(v).is(tau::variable); });
+		{
+			std::set<std::string> kept;
+			for (tref v : free_vars) kept.insert(variable_key<node>(v));
+			for (tref v : coords)
+				if (find_ba_type<node>(v) && !point_coordinate(v)
+					&& !kept.contains(variable_key<node>(v)))
+					folded.push_back(v);
+		}
 		const size_t type = coords.empty() ? 0
 			: find_ba_type<node>(coords.front());
-		const bool mixed = std::ranges::any_of(coords, [type](tref v) {
-			return find_ba_type<node>(v) != type;
-		});
-		if (mixed) {
+		const bool several_types = std::ranges::any_of(coords,
+			[type](tref v) { return find_ba_type<node>(v) != type; });
+		if (several_types && !options.one_group) {
 			// The product order. A greatest solution g bounds every
 			// solution in every coordinate, so it is also the greatest
-			// solution of the path it lies on. No atom relates values of
-			// two types, so the solutions of a path are the product of
-			// the solutions of its atoms of each type, and g is made of
-			// the extremes of those parts. The solver of one type finds
-			// them: its own order (lexicographic for several points or
-			// bitvectors) extends the product order, so a product
-			// extreme is its extreme too. The candidate is a path
-			// extreme that no other one lies beyond, and g, when it
-			// exists, is that candidate. One question decides it: is
-			// there a solution that the candidate does not bound in some
-			// coordinate? With none, the candidate is g. With one, there
-			// is no g, unless a path was left undecided, which might hold
-			// it. No question has a quantifier, so every formula is
-			// solved path by path, as for a single type.
+			// solution of the path it lies on.
+			//
+			// The groups: the types that an atom relates (a cast relates
+			// two widths of bitvectors), directly or through other atoms,
+			// are one group, and so are the types a free capture is
+			// compared with. No atom relates two groups, so the solutions
+			// of a path are the product of the solutions of its part in
+			// each group, and g is made of the greatest solutions of
+			// those parts. The solver of a group answers a solution of
+			// the part that no other one lies strictly beyond, in the
+			// product order (a lexicographic extreme, or the search
+			// beyond the candidate), so it answers the greatest one when
+			// there is one.
+			//
+			// The candidate is a path extreme that no other one lies
+			// beyond, and g, when it exists, is that candidate. It is g
+			// exactly when it bounds every solution: a path whose
+			// extreme it does not bound has a solution beyond it; on a
+			// path with no part empty, the part of each group is asked
+			// for a solution the candidate does not bound in that group;
+			// and a path left undecided is asked whole. Each question is
+			// asked once for each distinct part, and none has a
+			// quantifier, so the cost grows with the number of paths and
+			// groups, never exponentially. A solution the candidate does
+			// not bound shows that no g exists, unless a path left
+			// undecided might hold it.
 			solver_options any = options;
 			any.mode = solver_mode::general;
 			any.asked_points.clear();
-			// the types of the coordinates, in their order
-			std::vector<size_t> types;
-			for (tref v : coords)
-				if (const size_t t = find_ba_type<node>(v);
-					std::ranges::find(types, t) == types.end())
-					types.push_back(t);
-			std::optional<solution<node>> best;
-			// the first path left undecided, and the first path whose
-			// solutions have no extreme
-			std::optional<result<solution<node>>> open, lacking;
-			auto keep = [&](solution<node>&& cand) -> result<void> {
-				result<void> r;
-				if (!best) { best = std::move(cand); return r.with_value(); }
-				const auto& [lo, hi] = maximum
-					? std::pair{ &best.value(), &cand }
-					: std::pair{ &cand, &best.value() };
-				TAU_TRY(bool lo_below, solution_below<node>(*lo, *hi,
-					options.mode));
-				if (!lo_below) return r.with_value();
-				TAU_TRY(bool hi_below, solution_below<node>(*hi, *lo,
-					options.mode));
-				if (!hi_below) best = std::move(cand);
-				return r.with_value();
-			};
+			any.one_group = false;
 			// A formula normalized to F has no solution, and no path.
 			if (tau::get(form).equals_F())
 				return r.with_assert_check_error(code::unsat,
@@ -2501,94 +2511,218 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			if (tau::get(form).equals_T()) paths.push_back(form);
 			else for (tref path : expression_paths<node>(form))
 				paths.push_back(path);
+			// union-find over the keys of types ("t" and the type id)
+			// and of free captures ("c" and the name); the smaller key
+			// is the root, so the groups do not depend on the order
+			std::map<std::string, std::string> parent;
+			std::map<std::string, size_t> type_of_key;
+			auto root = [&](std::string k) {
+				parent.try_emplace(k, k);
+				while (parent.at(k) != k) {
+					parent[k] = parent.at(parent.at(k));
+					k = parent.at(k);
+				}
+				return k;
+			};
+			auto unite = [&](const std::string& a, const std::string& b) {
+				const std::string ra = root(a), rb = root(b);
+				if (ra < rb) parent[rb] = ra;
+				else if (rb < ra) parent[ra] = rb;
+			};
+			auto type_key = [&](size_t t) {
+				std::string k = "t" + std::to_string(t);
+				type_of_key.emplace(k, t);
+				root(k);
+				return k;
+			};
+			auto clause_keys = [&](tref clause) {
+				std::vector<std::string> keys;
+				for (tref v : get_free_vars<node>(clause)) {
+					if (!tau::get(v).is(tau::variable))
+						keys.push_back("c" + variable_key<node>(v));
+					else if (const size_t t = find_ba_type<node>(v); t)
+						keys.push_back(type_key(t));
+				}
+				if (const size_t t = find_ba_type<node>(clause); t)
+					keys.push_back(type_key(t));
+				return keys;
+			};
+			struct path_clauses {
+				tref path;
+				// the clauses with the key of one of their types or
+				// captures; a clause with none has no group
+				std::vector<std::pair<tref, std::string>> clauses;
+				bool untyped = false;
+			};
+			std::vector<path_clauses> split_paths;
 			for (tref path : paths) {
-				std::map<size_t, trefs> parts;
-				std::vector<size_t> path_types = types;
-				bool split = true, path_false = false;
+				path_clauses pc{ path, {}, false };
+				bool path_false = false;
 				for (tref clause : get_cnf_wff_clauses<node>(path)) {
 					if (tau::get(clause).equals_T()) continue;
 					if (tau::get(clause).equals_F()) {
 						path_false = true;
 						break;
 					}
-					size_t t = 0;
-					for (tref v : get_free_vars<node>(clause)) {
-						if (!tau::get(v).is(tau::variable)) continue;
-						const size_t vt = find_ba_type<node>(v);
-						if (t && vt != t) split = false;
-						t = vt;
-					}
-					if (!t) t = find_ba_type<node>(clause);
-					if (!t) split = false;
-					if (!split) break;
-					if (std::ranges::find(path_types, t) == path_types.end())
-						path_types.push_back(t);
-					parts[t].push_back(clause);
+					const auto keys = clause_keys(clause);
+					if (keys.empty()) { pc.untyped = true; continue; }
+					for (const auto& k : keys) unite(keys.front(), k);
+					pc.clauses.emplace_back(clause, keys.front());
 				}
-				if (path_false) continue;
-				if (!split) {
-					if (!open) {
-						result<solution<node>> u;
-						open = u.with_error(code::solver_error,
-							"a clause relates variables of different "
-							"types, so its path is not decided",
+				if (!path_false) split_paths.push_back(std::move(pc));
+			}
+			// the groups, in the order of their first coordinate
+			struct group {
+				std::string key;
+				trefs coords;
+				trefs asked;
+			};
+			std::vector<group> groups;
+			auto group_of = [&](const std::string& k) -> group& {
+				const std::string g = root(k);
+				for (auto& gr : groups) if (gr.key == g) return gr;
+				return groups.emplace_back(group{ g, {}, {} });
+			};
+			for (tref v : coords)
+				group_of(type_key(find_ba_type<node>(v))).coords.push_back(v);
+			for (const auto& pc : split_paths)
+				for (const auto& [clause, k] : pc.clauses) group_of(k);
+			// A point type is ordered by its own solver only: one that an
+			// atom relates to another type has no order to answer in.
+			{
+				std::map<std::string, std::set<size_t>> group_types;
+				for (const auto& [k, t] : type_of_key)
+					group_types[root(k)].insert(t);
+				for (const auto& [g, ts] : group_types)
+					if (ts.size() > 1 && std::ranges::any_of(ts,
+						[](size_t t) { return t && t != untyped_type_id<node>()
+							&& pack_type_is_non_aba_omcat<node>(t); }))
+						return r.with_error(code::unsupported_operation,
+							"--min and --max do not order a value of a "
+							"point type that an atom relates to a value "
+							"of another type",
 							{{label::value, truncate_for_message(
-								tau::get(path).to_str())}});
-					}
+								tau::get(form).to_str())}});
+			}
+			for (auto& gr : groups) {
+				std::set<std::string> asked;
+				auto ask = [&](tref v) {
+					if (root(type_key(find_ba_type<node>(v))) == gr.key
+						&& asked.insert(variable_key<node>(v)).second)
+						gr.asked.push_back(v);
+				};
+				for (tref v : options.asked_points) ask(v);
+				for (tref v : coords) if (point_coordinate(v)) ask(v);
+			}
+			using failure = std::shared_ptr<result<solution<node>>>;
+			enum class kind { value, empty, lacking, open };
+			struct answer {
+				kind k;
+				solution<node> sol;
+				failure why;
+			};
+			// the answer of each distinct part of a group
+			std::map<std::pair<std::string, tref>, answer> part_answers;
+			struct live_path {
+				tref path;
+				// the part of each group with atoms or points on it
+				std::map<std::string, tref> parts;
+				kind k;
+				solution<node> cand;
+				failure why;
+			};
+			std::vector<live_path> live;
+			// the first path left undecided, and the first path whose
+			// solutions have no extreme
+			failure open, lacking;
+			std::optional<solution<node>> best;
+			auto keep = [&](const solution<node>& cand) -> result<void> {
+				result<void> r;
+				if (!best) { best = cand; return r.with_value(); }
+				const solution<node>* lo = maximum ? &best.value() : &cand;
+				const solution<node>* hi = maximum ? &cand : &best.value();
+				TAU_TRY(bool lo_below, solution_below<node>(*lo, *hi,
+					options.mode));
+				if (!lo_below) return r.with_value();
+				TAU_TRY(bool hi_below, solution_below<node>(*hi, *lo,
+					options.mode));
+				if (!hi_below) best = cand;
+				return r.with_value();
+			};
+			for (auto& pc : split_paths) {
+				live_path lp{ pc.path, {}, kind::value, {}, nullptr };
+				if (pc.untyped) {
+					// a clause with no type and no variable: the path is
+					// asked whole below
+					lp.k = kind::open;
+					result<solution<node>> u;
+					lp.why = std::make_shared<result<solution<node>>>(
+						u.with_error(code::solver_error,
+							"a clause of the path has no type, so its "
+							"path is not decided",
+							{{label::value, truncate_for_message(
+								tau::get(pc.path).to_str())}}));
+					if (!open) open = lp.why;
+					live.push_back(std::move(lp));
 					continue;
 				}
-				solution<node> cand;
+				std::map<std::string, trefs> atoms;
+				for (const auto& [clause, k] : pc.clauses)
+					atoms[root(k)].push_back(clause);
 				// A part with no solution empties the path, whatever
 				// another part left undecided or without an extreme,
 				// so every part is asked before the path counts as one
 				// of those.
-				bool skip = false, empty = false;
-				std::optional<result<solution<node>>> path_open,
-					path_lacking;
-				for (size_t t : path_types) {
-					solver_options one = options;
-					one.asked_points.clear();
-					std::set<std::string> asked;
-					for (tref v : options.asked_points)
-						if (find_ba_type<node>(v) == t
-							&& asked.insert(variable_key<node>(v)).second)
-							one.asked_points.push_back(v);
-					for (tref v : coords)
-						if (find_ba_type<node>(v) == t && point_coordinate(v)
-							&& asked.insert(variable_key<node>(v)).second)
-							one.asked_points.push_back(v);
-					auto it = parts.find(t);
-					// A type with no atom on this path: a value that is
+				bool empty = false;
+				failure path_open, path_lacking;
+				for (const auto& gr : groups) {
+					auto it = atoms.find(gr.key);
+					// A group with no atom on this path: a value that is
 					// no point takes the default of the mode (below),
 					// and a point is unbounded.
-					if (it == parts.end() && one.asked_points.empty())
-						continue;
-					tref part = it == parts.end() ? tau::_T()
+					if (it == atoms.end() && gr.asked.empty()) continue;
+					tref part = it == atoms.end() ? tau::_T()
 						: tau::build_wff_and(it->second);
-					auto e = solve<node>(part, one);
-					if (!e.has_value()) {
-						skip = true;
-						if (report_fails_only_with(e.report(), code::unsat)) {
-							empty = true;
-							break;
+					lp.parts.emplace(gr.key, part);
+					auto found = part_answers.find({ gr.key, part });
+					if (found == part_answers.end()) {
+						solver_options one = options;
+						one.asked_points = gr.asked;
+						one.one_group = true;
+						auto e = solve<node>(part, one);
+						answer a{ kind::value, {}, nullptr };
+						if (e.has_value()) a.sol = std::move(e).value();
+						else if (report_fails_only_with(e.report(),
+							code::unsat)) a.k = kind::empty;
+						else {
+							a.k = no_extreme_reason(e.report())
+								? kind::lacking : kind::open;
+							a.why = std::make_shared<
+								result<solution<node>>>(std::move(e));
 						}
-						if (no_extreme_reason(e.report())) {
-							if (!path_lacking) path_lacking = std::move(e);
-						} else if (!path_open) path_open = std::move(e);
-						continue;
+						found = part_answers.emplace(std::pair{ gr.key,
+							part }, std::move(a)).first;
 					}
-					for (auto& [var, value] : e.value())
-						cand.insert_or_assign(var, value);
+					const answer& a = found->second;
+					if (a.k == kind::empty) { empty = true; break; }
+					if (a.k == kind::open && !path_open) path_open = a.why;
+					if (a.k == kind::lacking && !path_lacking)
+						path_lacking = a.why;
+					if (a.k == kind::value)
+						for (const auto& [var, value] : a.sol)
+							lp.cand.insert_or_assign(var, value);
 				}
-				if (skip) {
-					if (empty) continue;
-					if (path_open) {
-						if (!open) open = std::move(path_open);
-					} else if (path_lacking && !lacking)
-						lacking = std::move(path_lacking);
-					continue;
+				if (empty) continue;
+				if (path_open) {
+					lp.k = kind::open, lp.why = path_open;
+					if (!open) open = path_open;
+				} else if (path_lacking) {
+					lp.k = kind::lacking, lp.why = path_lacking;
+					if (!lacking) lacking = path_lacking;
+				} else {
+					TAU_TRY_VOID(keep(lp.cand));
 				}
-				TAU_TRY_VOID(keep(std::move(cand)));
+				live.push_back(std::move(lp));
 			}
 			auto no_extreme = [&](const std::string& why) {
 				return r.with_error(code::solver_error, std::string(maximum
@@ -2610,24 +2744,85 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				const size_t t = find_ba_type<node>(v);
 				best->emplace(b, maximum ? tau::_1(t) : tau::_0(t));
 			}
-			trefs bounds;
-			for (const auto& [v, value] : *best)
-				bounds.push_back(maximum ? tau::build_bf_lteq(v, value)
-					: tau::build_bf_lteq(value, v));
-			auto rival = solve<node>(tau::build_wff_and(form,
-				tau::build_wff_neg(tau::build_wff_and(bounds))), any);
-			if (rival.has_value()) {
-				if (open) return std::move(*open);
-				return no_extreme(maximum
-					? ": a solution is not below the only candidate"
-					: ": a solution is not above the only candidate");
+			// the bounds the candidate sets, by group and in all
+			std::map<std::string, trefs> bounds;
+			trefs all_bounds;
+			for (const auto& [v, value] : *best) {
+				tref bound = maximum ? tau::build_bf_lteq(v, value)
+					: tau::build_bf_lteq(value, v);
+				bounds[root(type_key(find_ba_type<node>(v)))]
+					.push_back(bound);
+				all_bounds.push_back(bound);
 			}
-			if (!report_fails_only_with(rival.report(), code::unsat))
-				return rival;
+			// whether a solution of @p f lies outside the bounds @p b:
+			// 1 there is one, 0 there is none, -1 undecided (with why)
+			std::map<tref, std::pair<int, failure>> rival_answers;
+			auto rival = [&](tref f, const trefs& b)
+				-> const std::pair<int, failure>&
+			{
+				tref q = tau::build_wff_and(f,
+					tau::build_wff_neg(tau::build_wff_and(b)));
+				if (auto it = rival_answers.find(q);
+					it != rival_answers.end()) return it->second;
+				auto s = solve<node>(q, any);
+				std::pair<int, failure> a{ 1, nullptr };
+				if (!s.has_value()) {
+					if (report_fails_only_with(s.report(), code::unsat))
+						a.first = 0;
+					else a = { -1, std::make_shared<
+						result<solution<node>>>(std::move(s)) };
+				}
+				return rival_answers.emplace(q, std::move(a))
+					.first->second;
+			};
+			bool beyond = false;
+			// the first question about a path known to have solutions
+			// that was left undecided
+			failure uncertain;
+			for (const auto& lp : live) {
+				if (beyond) break;
+				if (lp.k == kind::open) continue;
+				if (lp.k == kind::value) {
+					// its extreme is one of its solutions
+					const solution<node>* lo = maximum ? &lp.cand
+						: &best.value();
+					const solution<node>* hi = maximum ? &best.value()
+						: &lp.cand;
+					TAU_TRY(bool bounded, solution_below<node>(*lo, *hi,
+						options.mode));
+					if (!bounded) { beyond = true; break; }
+				}
+				for (const auto& gr : groups) {
+					auto b = bounds.find(gr.key);
+					if (b == bounds.end()) continue;
+					auto p = lp.parts.find(gr.key);
+					const auto& [k, why] = rival(p == lp.parts.end()
+						? tau::_T() : p->second, b->second);
+					if (k == 1) { beyond = true; break; }
+					if (k == -1 && !uncertain) uncertain = why;
+				}
+			}
+			// A path left undecided is asked whole; one with no solution
+			// beyond the candidate cannot hold another greatest one.
+			failure still_open;
+			for (const auto& lp : live) {
+				if (lp.k != kind::open) continue;
+				// one with a solution beyond might hold a greatest one
+				// beyond that solution
+				const auto& [k, why] = rival(lp.path, all_bounds);
+				if (k == 1) beyond = true;
+				if (k != 0 && !still_open) still_open = lp.why;
+			}
+			if (still_open) return std::move(*still_open);
+			if (beyond) return no_extreme(maximum
+				? ": a solution is not below the only candidate"
+				: ": a solution is not above the only candidate");
+			if (uncertain) return std::move(*uncertain);
 			if (whole_extreme) *whole_extreme = true;
 			return r.with_assert_check_value(std::move(*best));
 		}
-		if (type && !free_vars.empty() && pack_type_is_non_aba_omcat<node>(type)
+		if (type && !several_types && !free_vars.empty()
+			&& pack_type_is_non_aba_omcat<node>(type)
 			&& pack_type_solves_extreme<node>(type)) {
 			TAU_TRY(auto whole, (pack_solve_extreme<node,
 				solution<node>>(type, form, maximum, options.asked_points)));
@@ -2637,7 +2832,8 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			return r.with_assert_check_value(std::move(*whole));
 		}
 	}
-	if (tau::get(form).equals_T()) return r.with_value(solution<node>());
+	if (tau::get(form).equals_T())
+		return r.with_value(with_folded(solution<node>()));
 
 	// The extreme of one owner's whole formula holds over every path, which
 	// comparing the extremes of its paths cannot give: they can be
@@ -2653,7 +2849,8 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			TAU_TRY(auto whole, (pack_solve_extreme<node, solution<node>>(
 				find_ba_type<node>(free_vars[0]), form,
 				options.mode == solver_mode::maximum)));
-			if (whole) return r.with_assert_check_value(std::move(*whole));
+			if (whole) return r.with_assert_check_value(
+				with_folded(std::move(*whole)));
 			LOG_DEBUG << "Owner has no extreme of the whole formula";
 		}
 	}
@@ -3023,7 +3220,8 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		LOG_DEBUG << "Extreme solution over all paths: "
 			<< LOG_VAL(extreme.value());
 		LOG_TRACE << "solve_form/extreme: " << LOG_VAL(extreme);
-		return r.with_assert_check_value(std::move(extreme.value()));
+		return r.with_assert_check_value(
+			with_folded(std::move(extreme.value())));
 	}
 	if (options.mode != solver_mode::general) {
 		LOG_DEBUG << "No extreme solution, is there any solution at all";
