@@ -341,3 +341,15 @@ add_raw_repl_test(evaluator_paths-gen_replays_no_default_option
 # --json is gone with print_json
 add_repl_test(evaluator_paths-json_option_removed "get json"
 	"Unknown option \\(name=json\\)" NO_FAIL_REGEX NO_TRACE)
+
+# With the benchmarks off a command that fails prints its errors and
+# warnings, and none of the timings of the work that failed: a line refused
+# when it is read, and a decision that fails.
+add_repl_test(evaluator_paths-refused_line_without_benchmarks
+	"sat {x = 0}:tau" "the formula has a semantic error"
+	FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|calculate_fixed_points|apply_rec_relations")
+add_repl_test(evaluator_paths-failed_decision_without_benchmarks
+	"f(x) := f(x)'. sat f(1) = 0" "definition expansion oscillates"
+	FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|calculate_fixed_points|apply_rec_relations|expand_definitions")

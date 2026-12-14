@@ -391,10 +391,13 @@ private:
 	/// and mark the line failed.
 	void print_error(code c, std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
-	/// @brief Print the report of the failed @p res to the REPL's error
-	/// stream and mark the line failed.
+	/// @brief fail() for the report of the failed @p res.
 	template <typename T>
 	void fail(const result<T>& res) const;
+	/// @brief Print the report @p rep of the work that failed to the REPL's
+	/// error stream and mark the line failed. Its timings and counts print
+	/// only with `benchmarks` on.
+	void fail(const report& rep) const;
 	/// @brief Print one command-level warning to the REPL's error stream.
 	void print_warning(std::string_view msg,
 		std::initializer_list<idni::diagnostics::attr_in> extra = {}) const;
