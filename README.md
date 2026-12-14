@@ -70,8 +70,6 @@
 14. [License](#license)
 15. [Authors](#authors)
 16. [Contributors](#contributors)
-15. [Authors](#authors)
-16. [Contributors](#contributors)
 
 
 # **Introduction**
