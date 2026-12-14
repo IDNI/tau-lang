@@ -4291,7 +4291,12 @@ quantifier keep the bound. A past operator does not keep it, because its
 operand is read at earlier steps: write the guard inside it, as in
 `G H ([t > 0] -> o1[t-1] = 0)`. Fixed positions (`o1[3]`), reads at `t`
 and forward reads (`o1[t+1]`) need no cover. All time variables name the
-same step, so `[s > 0]` covers `o1[t-1]` too.
+same step, so `[s > 0]` covers `o1[t-1]` too. The formula `φ` of a semantic
+negation `-φ` is a specification of its own: its reads are covered only by
+a guard inside it, and they do not move the start of the statement around
+it. `explicit` writes the starts of `φ` into it as guards, as it does for a
+specification, and a statement that holds `-φ` is guarded, never shifted,
+since a shift would change `φ`.
 
 The command `explicit <spec>` prints a specification with the start each of
 its statements has today written into it, so that every read is covered

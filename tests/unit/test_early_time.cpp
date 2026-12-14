@@ -227,6 +227,17 @@ TEST_SUITE("early_time_uncovered_reads") {
 		CHECK( uncovered("p(x) := [t > 0] -> o1[t-1] = x. G p(0)")
 			.empty() );
 	}
+
+	// The formula of `-φ` is a specification of its own: a guard outside
+	// does not cover its reads, a guard inside does
+	TEST_CASE("the formula of a semantic negation starts on its own") {
+		auto u = uncovered("G ([t > 0] -> -(o1[t-1] = 0))");
+		REQUIRE( u.size() == 1 );
+		CHECK( u[0].lookback == 1 );
+		CHECK( u[0].bound == 0 );
+		CHECK( uncovered("G (o2[t] = 0 && -(G ([t > 0] -> i1[t-1] = 0)))")
+			.empty() );
+	}
 }
 
 TEST_SUITE("early_time_warning") {
@@ -571,6 +582,60 @@ TEST_SUITE("rewrite_explicit_time") {
 				"always statement that is not a top-level always under "
 				"finite semantics") != std::string::npos );
 		}
+	}
+
+	// Today `-φ` is decided apart, φ started at its own deepest read: the
+	// reads in φ do not start the always part around it. sat of the first
+	// formula is F (o2[0] = 0 and o2[0] = 1); guarding the always part from
+	// step 1, as their lookback asked, made it T. φ is rewritten as a
+	// specification of its own, with guards only; without a read back, φ
+	// is kept as it is. The statement around it is guarded, not shifted.
+	TEST_CASE("a semantic negation is a specification of its own") {
+		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t-1] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
+			"-(always ([t > 0] -> i1[t-1] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)." );
+		// today φ starts at step 1, where its always part (o2[t] = 0)
+		// leaves o2[0] free: φ is realizable and `-φ` is F
+		CHECK( rewritten("G (o3[t] = 0 && -((G (o2[t] = 0 && "
+			"o1[t-1] = 0)) && F ([t = 0] && o2[t] = 1)))") == "always "
+			"(o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) "
+			"&& F ([t = 0] && o2[t] = 1)))." );
+		// nested: each formula on its own
+		CHECK( rewritten("G (o3[t] = 0 && -(G (o2[t] = 0 && "
+			"-(G i1[t-2] = 0))))") == "always (o3[t] = 0 && -(always "
+			"(o2[t] = 0 && -(always ([t > 1] -> i1[t-2] = 0)))))." );
+		// a formula that reads no stream back is kept as it is, whatever
+		// its shape (a path operator at its top would be refused)
+		CHECK( rewritten("G (o3[t] = 0 && -(A (F i1[t] = 1)) && "
+			"-(G i1[t-1] = 0))") != "ERROR" );
+		// a second rewrite keeps the first
+		for (const char* src : {
+			"(G (o2[t] = 0 && -(G i1[t-1] = 0))) && F ([t = 0] && o2[t] = 1)",
+			"G (o3[t] = 0 && -(G (o2[t] = 0 && -(G i1[t-2] = 0))))" })
+		{
+			const std::string once = rewritten(src);
+			CAPTURE(once);
+			REQUIRE( once != "ERROR" );
+			CHECK( rewritten(once) == once );
+		}
+		// a refusal inside φ refuses the whole
+		auto r = rewrite_explicit_time<node_t>(written("G (o3[t] = 0 && "
+			"-((o1[t-1] = 0) <-> (G o2[t] = 0)))"));
+		REQUIRE( !r.has_value() );
+		std::stringstream os;
+		r.report().print(os);
+		CHECK( os.str().find("in the formula of a semantic negation")
+			!= std::string::npos );
+		// a definition is not rewritten: a read back in the formula of a
+		// semantic negation in it refuses
+		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G o2[t] = 0")
+			== "ERROR" );
+		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
+			"-(always i1[t] = 0)) && F ([t = 0] && o2[t] = 1)." );
+		CHECK( rewritten("(G o2[t-1] = 0) && -(i1[t] = 0)") == "always "
+			"([t > 0] -> o2[t-1] = 0) && always ([t > 0] -> -(i1[t] = 0))." );
 	}
 
 	TEST_CASE("the operand of H is guarded as well as the witness of O") {
