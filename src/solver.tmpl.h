@@ -2429,7 +2429,8 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 	// A coordinate of a Boolean algebra or a bitvector type that the
 	// normalized formula no longer has is bounded by nothing: in minimum
 	// (maximum) mode it takes the least (greatest) value of its type, as a
-	// value left out of a solution compares (solution_below).
+	// value left out of a solution compares (solution_below), and as the
+	// product order below gives it.
 	trefs folded;
 	auto with_folded = [&](solution<node> s) {
 		for (tref v : folded) {
@@ -2875,6 +2876,18 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			if (whole_extreme) *whole_extreme = true;
 			return r.with_assert_check_value(std::move(*best));
 		}
+		// Over one type (or one group), the formula without the variables
+		// it no longer has is solved, and they take the extreme value of
+		// their type.
+		if (!folded.empty()) {
+			solver_options inner = options;
+			std::set<std::string> gone;
+			for (tref v : folded) gone.insert(variable_key<node>(v));
+			std::erase_if(inner.asked_points, [&](tref v) {
+				return gone.contains(variable_key<node>(v)); });
+			TAU_TRY(auto sol, solve_paths<node>(form, inner, whole_extreme));
+			return r.with_assert_check_value(with_folded(std::move(sol)));
+		}
 		if (type && !several_types && !free_vars.empty()
 			&& pack_type_is_non_aba_omcat<node>(type)
 			&& pack_type_solves_extreme<node>(type)) {
@@ -2886,8 +2899,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			return r.with_assert_check_value(std::move(*whole));
 		}
 	}
-	if (tau::get(form).equals_T())
-		return r.with_value(with_folded(solution<node>()));
+	if (tau::get(form).equals_T()) return r.with_value(solution<node>());
 
 	// The extreme of one owner's whole formula holds over every path, which
 	// comparing the extremes of its paths cannot give: they can be
@@ -2903,8 +2915,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			TAU_TRY(auto whole, (pack_solve_extreme<node, solution<node>>(
 				find_ba_type<node>(free_vars[0]), form,
 				options.mode == solver_mode::maximum)));
-			if (whole) return r.with_assert_check_value(
-				with_folded(std::move(*whole)));
+			if (whole) return r.with_assert_check_value(std::move(*whole));
 			LOG_DEBUG << "Owner has no extreme of the whole formula";
 		}
 	}
@@ -3274,8 +3285,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 		LOG_DEBUG << "Extreme solution over all paths: "
 			<< LOG_VAL(extreme.value());
 		LOG_TRACE << "solve_form/extreme: " << LOG_VAL(extreme);
-		return r.with_assert_check_value(
-			with_folded(std::move(extreme.value())));
+		return r.with_assert_check_value(std::move(extreme.value()));
 	}
 	if (options.mode != solver_mode::general) {
 		LOG_DEBUG << "No extreme solution, is there any solution at all";
