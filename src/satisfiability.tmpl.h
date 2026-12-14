@@ -3637,7 +3637,9 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 		LOG_DEBUG << "Every independent unit is valid: simplified to T";
 		return r.with_assert_check_value(tau::_T());
 	}
-	if (fv < 0) {
+	// is_tau_impl decides validity from step 0: a formula valid from there
+	// need not be valid from a later start (sometimes [t = 0])
+	if (fv < 0 && start_time == 0) {
 		// an undecided validity only means no simplification here
 		LOG_DEBUG << "Validity of the whole formula: " << LOG_FM(fm);
 		auto v = is_tau_impl<node>(tau::_T(), fm);
