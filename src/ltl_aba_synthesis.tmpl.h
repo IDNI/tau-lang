@@ -375,7 +375,7 @@ inline result<synth_game> call_ltlsynt_game(
 	result<synth_game> r;
 
 	// Cache: avoid re-running ltlsynt on identical (formula, ins, outs),
-	// parsed under the same state and cube caps.
+	// parsed under the same state cap.
 	// A bounded_cache in runtime-bound mode (`set cache-bound`, 0 =
 	// unbounded, FIFO eviction). Callers get their own copy of the
 	// cached entry. One cache for the process, read and written without a
@@ -394,8 +394,7 @@ inline result<synth_game> call_ltlsynt_game(
 		return s;
 	};
 	const std::string key = phi_prop + '\x1e' + csv(ins) + '\x1e' + csv(outs)
-		+ '\x1e' + algo + '\x1e' + std::to_string(ltl_hoa_max_states())
-		+ '\x1e' + std::to_string(ltl_guard_max_cubes());
+		+ '\x1e' + algo + '\x1e' + std::to_string(ltl_hoa_max_states());
 	if (auto it = cache.find(key); it != cache.end()) { return r.with_value(it->second); }
 
 	// bounded by the limits of the command alone

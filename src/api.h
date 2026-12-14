@@ -389,12 +389,6 @@ struct api {
 	 */
 	static void set_ltl_ctl_star_tableau_max_states(size_t n);
 	/**
-	 * @brief Cap on the DNF cubes a HOA guard label may expand into in
-	 * the Algorithm D product game (`ltl_guard_max_cubes_param`);
-	 * Default 512, 0 = unlimited.
-	 */
-	static void set_ltl_guard_max_cubes(size_t n);
-	/**
 	 * @brief Cap on the ABA-oracle refinement rounds of a realizability
 	 * check (`ltl_max_refinement_rounds_param`); on the cap the verdict is
 	 * UNKNOWN. Default 64, 0 = unlimited.
@@ -614,9 +608,6 @@ struct api {
 	static size_t get_ltl_hoa_max_states();
 	/// The effective CTL* E tableau state cap (default 64, 0 = unlimited).
 	static size_t get_ltl_ctl_star_tableau_max_states();
-	/// The effective DNF cube cap of a HOA guard
-	/// (default 512, 0 = unlimited).
-	static size_t get_ltl_guard_max_cubes();
 	/// The effective ABA-oracle refinement round cap
 	/// (default 64, 0 = unlimited).
 	static size_t get_ltl_max_refinement_rounds();

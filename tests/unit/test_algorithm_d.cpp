@@ -957,12 +957,35 @@ TEST_SUITE("[Algorithm D: hoa_label::to_dnf]") {
 		CHECK(as_set(*e) == as_set({{{1,true}}}));
 	}
 
-	TEST_CASE("[DNF-06] the cube cap refuses instead of truncating") {
-		// (0|1)&(2|3)&(4|5) = 8 cubes; a cap of 4 must refuse.
-		CHECK_FALSE(to_dnf("(0|1)&(2|3)&(4|5)", 4).has_value());
-		auto ok = to_dnf("(0|1)&(2|3)&(4|5)", 16);
-		REQUIRE(ok);
-		CHECK(ok->size() == 8);
+	// No count of cubes ends the expansion: a label over many propositions
+	// has thousands, and a refused one left its game undecided and its
+	// strategy without a program. (0|1)&(2|3)&...&(18|19) has 2^10 cubes, as
+	// many as the sum of products ltlsynt prints for the odd parity of 11
+	// propositions.
+	TEST_CASE("[DNF-06] a label expands into every cube, however many") {
+		std::string product, parity;
+		for (size_t i = 0; i < 10; ++i)
+			product += (i ? "&(" : "(") + std::to_string(2 * i) + "|"
+				+ std::to_string(2 * i + 1) + ")";
+		for (size_t bits = 0; bits < (size_t{ 1 } << 11); ++bits) {
+			std::string cube;
+			bool odd = false;
+			for (size_t ap = 0; ap < 11; ++ap) {
+				const bool on = (bits >> ap) & 1;
+				odd = odd != on;
+				cube += (ap ? "&" : "") + std::string(on ? "" : "!")
+					+ std::to_string(ap);
+			}
+			if (odd) parity += (parity.empty() ? "" : " | ") + cube;
+		}
+		auto p = to_dnf(product);
+		REQUIRE(p);
+		CHECK(p->size() == 1024);
+		auto d = to_dnf(parity);
+		REQUIRE(d);
+		CHECK(d->size() == 1024);
+		CHECK(std::ranges::all_of(*d, [](const hoa_label::cube& c) {
+			return c.size() == 11; }));
 	}
 
 	TEST_CASE("[DNF-07] malformed labels are refused, not partially read") {

@@ -164,10 +164,6 @@ inline const option_set tau_core_option_set{ {
 		"cap the states of the tableau that decides a CTL* E asked at "
 		"several steps; past it an unrealizable answer is unknown "
 		"(0 = unlimited)" },
-	{ "ltl-guard-max-cubes", "ltl",
-		std::size_t{ ltl_guard_max_cubes_param },
-		"cap the DNF cubes a HOA guard may expand into in the "
-		"Algorithm D game (0 = unlimited)" },
 	{ "ltl-refinement-rounds", "ltl",
 		std::size_t{ ltl_max_refinement_rounds_param },
 		"cap the ABA-oracle refinement rounds of a realizability check; "
@@ -375,8 +371,6 @@ result<void> bind_core_options(options_repository& repo) {
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-ctl-star-tableau-max-states",
 		ltl_ctl_star_tableau_max_states_param, hook));
-	TAU_TRY_VOID(repo.bind("ltl-guard-max-cubes", ltl_guard_max_cubes_param,
-		hook));
 	TAU_TRY_VOID(repo.bind("ltl-refinement-rounds",
 		ltl_max_refinement_rounds_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-self-check-steps",

@@ -803,7 +803,7 @@ static result<bool> guard_conj_feasible(const std::vector<guard_lit<node>>& lits
 // Splits `guard_label` into its live products and marks each one's
 // full-literal feasibility. `dead_guard`, when given, reports a guard with
 // no satisfiable cube -- a vacuously feasible edge, not a product. A label
-// that does not read, or expands past `ltl_guard_max_cubes`, is an error.
+// that does not read is an error; every cube of one that does is a product.
 template <NodeType node>
 static result<std::vector<guard_product<node>>> build_guard_live_products(
     const std::string& guard_label,
@@ -818,17 +818,12 @@ static result<std::vector<guard_product<node>>> build_guard_live_products(
 	if (!lab) return r.with_error(code::parse_error,
 		"a strategy edge label is not a HOA label",
 		{{label::value, truncate_for_message(guard_label)}});
-	auto cubes = hoa_label::to_dnf(*lab);
-	if (!cubes) return r.with_error(code::parse_error,
-		"a strategy edge label does not expand within "
-		"ltl-guard-max-cubes cubes",
-		{{label::value, truncate_for_message(guard_label)},
-		 {label::limit, ltl_guard_max_cubes()}});
-	if (dead_guard) *dead_guard = cubes->empty();
+	const hoa_label::dnf cubes = hoa_label::to_dnf(*lab);
+	if (dead_guard) *dead_guard = cubes.empty();
 	const std::vector<tref> atom_of = ap_atoms(aps, atoms);
 
 	std::vector<guard_product<node>> live;
-	for (const auto& cube : *cubes) {
+	for (const auto& cube : cubes) {
 		guard_product<node> p;
 		for (const auto& l : cube) {
 			tref atom = l.ap < atom_of.size() ? atom_of[l.ap] : nullptr;

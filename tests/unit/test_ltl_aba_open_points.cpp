@@ -274,18 +274,6 @@ struct propositions_scope {
 
 TEST_SUITE("LTL(ABA) open points: guard and HOA parsers") {
 
-	TEST_CASE("guard DNF with cap 0 is unlimited") {
-		const size_t saved = ltl_guard_max_cubes_param;
-		api<node_t>::set_ltl_guard_max_cubes(0);
-		auto conj = hoa_label::to_dnf("0 & 1");
-		auto disj = hoa_label::to_dnf("0 | 1");
-		auto neg  = hoa_label::to_dnf("!0");
-		ltl_guard_max_cubes_param = saved;
-		CHECK(conj.has_value());
-		CHECK(disj.has_value());
-		CHECK(neg.has_value());
-	}
-
 	TEST_CASE("HOA strategy with a state count beyond int is refused")
 	{
 		const size_t saved = ltl_hoa_max_states_param;
@@ -1745,6 +1733,44 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 		CHECK(build_data_arena<node_t>(a, game(0), {}));
 		data_arena<node_t> b;
 		CHECK_FALSE(build_data_arena<node_t>(b, game(1), {}));
+	}
+
+	// A label is read whole, however many cubes it has. The environment
+	// splits on the parity of 11 inputs, so that each of its labels is a
+	// sum of 1024 products as ltlsynt prints it; the arena is built, with
+	// both labels and the edge to the sink.
+	TEST_CASE("a game whose labels have more than 512 cubes builds an arena")
+	{
+		std::string odd, even;
+		for (size_t bits = 0; bits < (size_t{ 1 } << 11); ++bits) {
+			std::string cube;
+			bool parity = false;
+			for (size_t ap = 0; ap < 11; ++ap) {
+				const bool on = (bits >> ap) & 1;
+				parity = parity != on;
+				cube += (ap ? "&" : "") + std::string(on ? "" : "!")
+					+ std::to_string(ap);
+			}
+			std::string& label = parity ? odd : even;
+			label += (label.empty() ? "" : " | ") + cube;
+		}
+		alg_d::synth_game g;
+		g.num_states = 3;
+		g.init = 0;
+		g.player = { 0, 1, 1 };
+		for (size_t ap = 0; ap <= 11; ++ap)
+			g.aps.push_back("p" + std::to_string(ap));
+		g.controllable = std::vector<bool>(11, false);
+		g.controllable.push_back(true);
+		g.state_color = { -1, -1, -1 };
+		g.state_priority = { 1, 1, 1 };
+		g.trans = { { { odd, 1, -1 }, { even, 2, -1 } },
+			{ { "11", 0, -1 } }, { { "!11", 0, -1 } } };
+		g.edge_priority = { { -1, -1 }, { -1 }, { -1 } };
+		g.acc_known = true;
+		data_arena<node_t> a;
+		REQUIRE(build_data_arena<node_t>(a, g, {}));
+		CHECK(a.v[0].edges.size() == 3);
 	}
 
 	// sd names a parity condition of two colours Rabin 1 (for F G p0): the
