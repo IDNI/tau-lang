@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <sstream>
+
 #include "splitter.h"
 
 #undef LOG_CHANNEL_NAME
@@ -1464,19 +1466,116 @@ result<std::optional<solution<node>>> atomless_witness(const trefs& gs,
 	return r.with_value(std::move(sol));
 }
 
-// Deterministic ordering key for the atomless path: subtree_set's own
-// hash-first order folds in a ba_constant's storage-table index, an
-// allocation-order artifact that differs run to run for the same logical
-// value, so re-sort by the pretty-printed form instead, which is stable.
-// Scoped to the atomless entry point only.
+// A structural order of trees that reads no position in a pool: the
+// node kinds, types (by name), flags and payloads (a string by its text, a
+// constant by atomless_value_order), then the children left to right. A
+// tref's right child is its sibling, read only as the next of a list of
+// children. Identical trefs are identical subtrees and are skipped.
+template <NodeType node>
+std::weak_ordering atomless_tree_order(tref a, tref b);
+
+// The order of two constants: by the name of their algebra, then a tau
+// value by its rules, main formula and term, an algebra with a
+// witness_order hook by that hook, and any other by its literal spelling.
+template <NodeType node>
+std::weak_ordering atomless_value_order(const typename node::constant& a,
+	const typename node::constant& b)
+{
+	return std::visit([&](const auto& x) -> std::weak_ordering {
+		using BA = std::decay_t<decltype(x)>;
+		const BA* p = std::get_if<BA>(&b);
+		if (!p) {
+			auto name = [](const auto& v) -> std::string_view {
+				return ba_descriptor<std::decay_t<decltype(v)>, node>::type_name;
+			};
+			return name(x) <=> std::visit(name, b);
+		}
+		if constexpr (is_tau_ba_v<BA>) {
+			auto compare = [](const htref& l, const htref& r) {
+				return atomless_tree_order<typename BA::node>(
+					l ? l->get() : nullptr, r ? r->get() : nullptr);
+			};
+			const auto& l = x.nso_rr.rec_relations;
+			const auto& r = p->nso_rr.rec_relations;
+			if (l.size() != r.size()) return l.size() <=> r.size();
+			for (size_t i = 0; i < l.size(); ++i) {
+				if (auto c = compare(l[i].first, r[i].first); c != 0) return c;
+				if (auto c = compare(l[i].second, r[i].second); c != 0) return c;
+			}
+			if (auto c = compare(x.nso_rr.main, p->nso_rr.main); c != 0) return c;
+			return compare(x.term, p->term);
+		} else if constexpr (ba_has_witness_order<node, BA>) {
+			return ba_descriptor<BA, node>::witness_order(x, *p);
+		} else {
+			// A pack without an order hook uses its literal spelling.
+			std::ostringstream l, r;
+			l << x;
+			r << *p;
+			return l.view() <=> r.view();
+		}
+	}, a);
+}
+
+template <NodeType node>
+std::weak_ordering atomless_tree_order(tref a, tref b) {
+	using tau = tree<node>;
+	std::vector<std::pair<tref, tref>> tails;
+	bool siblings = false;
+	for (;;) {
+		if (a != b) {
+			if (!a || !b) return bool(a) <=> bool(b);
+			const auto& l = tau::get(a);
+			const auto& r = tau::get(b);
+			if (l.value.nt != r.value.nt)
+				return l.get_type_name() <=> r.get_type_name();
+			// Two type ids of one name compare equal here, so that the
+			// order stays a weak order (the next fields decide).
+			if (l.value.ba_type != r.value.ba_type)
+				if (auto c = ba_types<node>::name_or_invalid(
+					l.value.ba_type) <=> ba_types<node>::
+					name_or_invalid(r.value.ba_type); c != 0)
+					return c;
+			if (l.value.term != r.value.term) return bool(l.value.term) <=> bool(r.value.term);
+			if (l.value.ext != r.value.ext) return bool(l.value.ext) <=> bool(r.value.ext);
+			if (l.value.data != r.value.data) {
+				if (l.is_string()) return l.get_string() <=> r.get_string();
+				if (l.is_ba_constant()) {
+					auto c = atomless_value_order<node>(l.get_ba_constant(), r.get_ba_constant());
+					if (c != 0) return c;
+				} else return l.data() <=> r.data();
+			}
+			if (siblings && l.r != r.r) tails.emplace_back(l.r, r.r);
+			if (l.l != r.l) {
+				a = l.l;
+				b = r.l;
+				siblings = true;
+				continue;
+			}
+		}
+		if (tails.empty()) return std::weak_ordering::equivalent;
+		std::tie(a, b) = tails.back();
+		tails.pop_back();
+		siblings = true;
+	}
+}
+
+// Deterministic order for the atomless path: subtree_set's own hash-first
+// order folds in a ba_constant's storage-table index, an allocation-order
+// artifact that differs run to run for the same logical value, so re-sort
+// by the pretty-printed form instead. Distinct terms can print alike (a
+// type the printout leaves out, an nlang atom spelled like a compound):
+// atomless_tree_order decides between those, so the result does not
+// depend on the order of xs. Scoped to the atomless entry point only.
 template <NodeType node>
 trefs atomless_stable_sort(trefs xs) {
 	using tau = tree<node>;
+	if (xs.size() < 2) return xs;
 	std::vector<std::pair<std::string, tref>> keyed;
 	keyed.reserve(xs.size());
 	for (tref x : xs) keyed.emplace_back(tau::get(x).to_str(), x);
 	std::ranges::sort(keyed, [](const auto& a, const auto& b) {
-		return a.first < b.first;
+		if (auto c = a.first <=> b.first; c != 0) return c < 0;
+		return atomless_tree_order<node>(a.second, b.second) < 0;
 	});
 	trefs sorted;
 	sorted.reserve(xs.size());
@@ -1553,7 +1652,7 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 	// Elimination order (atomless_witness always peels vars.front()) feeds
 	// intermediate-expression size directly: fix it to the same print-stable
 	// order as the rows, for the same reason.
-	vars = atomless_stable_sort<node>(vars);
+	vars = atomless_stable_sort<node>(std::move(vars));
 	LOG_DEBUG << "Atomless inequality system g_i != 0 with rows "
 		<< LOG_VAL(gs) << ", eliminating in order " << LOG_VAL(vars);
 
