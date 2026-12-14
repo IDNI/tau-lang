@@ -2305,8 +2305,11 @@ TRY_FAST_PATHS(φ, X, ctx) → formula | ⊥:
     P ← the top-level conjuncts of φ that are positive PURE equation
         literals (§1)         // ∅ unless φ is a conjunction; X-touching by
                               //   PUSH_OVER_CONJUNCTION's wrapper invariant.
-                              //   An impure positive stays an ordinary
-                              //   positive leaf and refutes 2a
+                              //   A positive that is PURE RELATIVE TO X
+                              //   but not PURE stays an ordinary
+                              //   positive leaf and refutes 2a; one not
+                              //   PURE RELATIVE TO X counts in other and
+                              //   refutes both paths
     c ← SIGN_CENSUS(φ, X, |P|)                          // above
     if c.other > 0: return ⊥
 
