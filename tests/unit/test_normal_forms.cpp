@@ -748,7 +748,7 @@ TEST_SUITE("PathReductionsForManyPaths") {
 		paths_t paths(n, std::vector<int_t>(len, 2));
 		for (auto& path : paths)
 			for (auto& v : path) {
-				const unsigned r = rng() % (2 + irrelevant);
+				const unsigned r = static_cast<unsigned>(rng() % (2 + irrelevant));
 				if (r < 2) v = r ? 1 : other;
 			}
 		return paths;
@@ -788,7 +788,7 @@ TEST_SUITE("PathReductionsForManyPaths") {
 			const size_t len = 1 + rng() % (trial % 7 ? 8 : 40);
 			const size_t n = rng() % (trial % 5 ? 30 : 300);
 			const paths_t added = random_paths(rng, n, len,
-				rng() % 5, -1);
+				static_cast<unsigned>(rng() % 5), -1);
 			CAPTURE(trial);
 			CHECK( collect_resolving(added) == collect_by_scan(added) );
 		}
@@ -800,8 +800,8 @@ TEST_SUITE("PathReductionsForManyPaths") {
 		for (size_t trial = 0; trial < 800; ++trial) {
 			const size_t len = 1 + rng() % (trial % 7 ? 9 : 60);
 			const size_t n = trial % 3 ? rng() % 40 : 64 + rng() % 300;
-			const unsigned irrelevant = len > 20 ? 20 + rng() % 40
-				: rng() % 6;
+			const unsigned irrelevant = static_cast<unsigned>(len > 20
+				? 20 + rng() % 40 : rng() % 6);
 			// the values clause_to_vector writes, and 0 and 1
 			const int_t other = trial % 11 ? -1 : 0;
 			paths_t paths = random_paths(rng, n, len, irrelevant,
@@ -881,7 +881,8 @@ TEST_SUITE("PathReductionsForManyPaths") {
 		for (size_t trial = 0; trial < 600; ++trial) {
 			const size_t len = 1 + rng() % (trial % 5 ? 9 : 40);
 			const size_t n = 2 + rng() % (trial % 4 ? 60 : 300);
-			paths_t paths = random_paths(rng, n, len, rng() % 6, -1);
+			paths_t paths = random_paths(rng, n, len,
+				static_cast<unsigned>(rng() % 6), -1);
 			if (trial % 2) paths = collect_by_scan(paths);
 			if (paths.size() < 2) continue;
 			paths_t by_position = paths;
