@@ -180,11 +180,14 @@ result<bool> var_free_holds(tref eq) {
 					&& is_tau_type<node>(x.get_ba_type()))
 				|| is_uconst<node>(n); }) != nullptr;
 	};
-	return r.with_error(code::unsupported_operation,
-		reads_tau_or_constant(eq) || reads_tau_or_constant(v)
-			? "a comparison of a tau constant is undecided"
-			: "a comparison did not reduce to a truth value",
-		{{label::value, tau::get(v).to_str()}});
+	if (reads_tau_or_constant(eq) || reads_tau_or_constant(v))
+		return r.with_error(code::unsupported_operation,
+			"a comparison of a tau constant is undecided",
+			{{label::value, tau::get(v).to_str()}});
+	// Any other comparison that stays, such as one of free captures (no
+	// variables of the answer: a solution may give them any value), holds
+	// unless it reduced to F, as before.
+	return r.with_value(true);
 }
 
 /**
@@ -2034,12 +2037,22 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	// (pending_report). The route binds the parameters, and splits on
 	// their conditions, before it answers: an answer decided every atom
 	// it rests on, and those notes are about formulas it went past. They
-	// stay only with a failure, which they may explain.
+	// stay only with a failure other than no solution, which they may
+	// explain. A definite no solution decided every path as well: an atom
+	// left undecided fails with its own error, not unsat. A value given up
+	// for its size, or one that failed its own check, turns an unsat into
+	// another answer (solve), so the notes then stay.
 	report before = take_pending_report();
+	const size_t size_hits = constant_size_hits;
+	const size_t unbuilt = unbuilt_value_hits;
 	auto out = solve_parameter_form<node>(form, options, parameters);
 	report during = take_pending_report();
 	note_pending_report(std::move(before));
-	if (!out.has_value()) note_pending_report(std::move(during));
+	const bool decided = out.has_value()
+		|| (report_fails_only_with(out.report(), code::unsat)
+			&& size_hits == constant_size_hits
+			&& unbuilt == unbuilt_value_hits);
+	if (!decided) note_pending_report(std::move(during));
 	return out;
 }
 
