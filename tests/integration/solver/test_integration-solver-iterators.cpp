@@ -500,6 +500,27 @@ TEST_SUITE("find_solution and solve_system edges") {
 		CHECK( check_solution<node_t>(neq, s.value().value()) );
 	}
 
+	TEST_CASE("an unrebuilt false inequality rules out both extreme seeds") {
+		tref contradiction;
+		{
+			use_hooks_guard<node_t> hooks_off(false);
+			tref zero = tau::_0(sbf_type_id<node_t>());
+			contradiction = tau::build_bf_neq(zero, zero);
+		}
+		REQUIRE(tau::get(contradiction).child_is(tau::bf_neq));
+		for (auto mode : { solver_mode::minimum, solver_mode::maximum }) {
+			equation_system<node_t> system;
+			system.second.insert(contradiction);
+			system.second.insert(eq_of(mode == solver_mode::minimum
+				? "x : sbf != 1." : "x : sbf != 0."));
+			auto options = sbf_options();
+			options.mode = mode;
+			auto s = solve_system<node_t>(system, options);
+			REQUIRE(s.has_value());
+			CHECK_FALSE(s.value().has_value());
+		}
+	}
+
 	TEST_CASE("solve_system without inequalities solves the equality") {
 		equation_system<node_t> system;
 		tref eq = eq_of("x : sbf = 0.");

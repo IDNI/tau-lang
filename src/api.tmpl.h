@@ -2539,19 +2539,40 @@ result<tref> formula_to_solve(tref fm) {
 	return r.with_assert_check_value(a);
 }
 
-// Solve for the variables @p fm has as it is given.
+// Derive coordinates before simplification, using the same types as the
+// command. In particular a free b in b=b still has a type when b=b folds.
 template <NodeType node>
-result<subtree_map<node, tref>> api<node>::solve(
-	tref fm, solver_mode mode)
+static result<subtree_map<node, tref>> solve_as_written(tref fm,
+	solver_mode mode, tref written, std::optional<size_t> default_type = {})
 {
-	return solve(fm, mode, mode == solver_mode::general ? trefs{}
-		: point_variables<node>(fm));
+	return with_budget<node>([&] {
+		result<subtree_map<node, tref>> r;
+		trefs vars;
+		if (mode != solver_mode::general && written) {
+			auto& defs = definitions<node>::instance();
+			auto typed = infer_ba_types<node>(written, defs.get_global_scope(),
+				defs.get_definition_heads(), { .use_defaults = true,
+					.default_type = default_type, .diagnostics = &r.report() });
+			if (!typed.first) return r.with_error(code::type_error,
+				"type inference produced no tree");
+			for (tref v : solve_variables<node>(typed.first))
+				if (tree<node>::get(v).is(tree<node>::variable))
+					vars.push_back(v);
+		}
+		TAU_TRY(auto s, api<node>::solve(fm, mode, vars));
+		return r.with_value(std::move(s));
+	});
+}
+
+template <NodeType node>
+result<subtree_map<node, tref>> api<node>::solve(tref fm, solver_mode mode) {
+	return solve_as_written<node>(fm, mode, fm);
 }
 
 // Solve: apply defs, reject temporal quantifiers, then run the solver.
 template <NodeType node>
 result<subtree_map<node, tref>> api<node>::solve(
-	tref fm, solver_mode mode, const trefs& asked_points)
+	tref fm, solver_mode mode, const trefs& variables)
 {
 	return with_budget<node>([&] {
 		result<subtree_map<node, tref>> r;
@@ -2564,7 +2585,7 @@ result<subtree_map<node, tref>> api<node>::solve(
 				splitter_one(tau_type<node>()),
 			.mode = mode
 		};
-		options.asked_points = asked_points;
+		options.asked_points = variables;
 		// Use the fully-expanded formula (a) so function/predicate refs are
 		// resolved before reaching type-specific solvers.
 		TAU_TRY_OR(r, tau_lang::solve<node>(a, options), code::internal_error,
@@ -2590,8 +2611,9 @@ result<subtree_map<node, tref>> api<node>::solve(
 				return is_tau_type<node>(find_ba_type<node>(kv.second));
 			}))
 		{
+			tref fixed = bind_solve_parameters<node>(a, r.value());
 			auto held = normalize_non_temp<node>(
-				rewriter::replace<node>(a, r.value()));
+				rewriter::replace<node>(fixed, r.value()));
 			result<subtree_map<node, tref>> out;
 			if (!held.has_value()) {
 				out.merge(std::move(held));
