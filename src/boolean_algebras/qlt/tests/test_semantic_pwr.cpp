@@ -521,14 +521,11 @@ TEST_SUITE("[LS-2/LS-16: semantic_pwr_optimal]") {
 	// Coverage case: a qlt clause + update that pass the applicability gate.
 	// The verdict may legitimately be nullptr (unrealizable via Algorithm D,
 	// or θ not realizable), but whatever comes back must be a sound revision.
-	TEST_CASE("[SPWR-O-01] qlt clause reaches optimal mode") {
-		// Optimal mode runs Algorithm D, which shells out to ltlsynt; without
-		// it every verdict below would be vacuous.  Skip explicitly rather
-		// than pass on a nullptr that means "no backend".
-		if (::system("which ltlsynt > /dev/null 2>&1") != 0) {
-			MESSAGE("ltlsynt not on PATH — optimal mode cannot run");
-			return;
-		}
+	// Optimal mode runs Algorithm D, which shells out to ltlsynt; without
+	// it every verdict below would be vacuous.  Skip explicitly rather
+	// than pass on a nullptr that means "no backend".
+	TEST_CASE("[SPWR-O-01] qlt clause reaches optimal mode"
+		* doctest::skip(!ltlsynt_available())) {
 		tref c = spec_main("G (o1[t]:qlt < {1/2}:qlt).");
 		tref u = spec_main("G (o1[t]:qlt > {1/2}:qlt).");
 		REQUIRE(c != nullptr);
@@ -638,11 +635,8 @@ TEST_SUITE("[LS-2/LS-16: semantic_pwr_optimal]") {
 
 	// A clause and an update that hold together: Algorithm D wins, and the
 	// revision built from its winning region keeps the update.
-	TEST_CASE("[SPWR-O-05] a realizable clause and update give a revision from the winning region") {
-		if (::system("which ltlsynt > /dev/null 2>&1") != 0) {
-			MESSAGE("ltlsynt not on PATH — optimal mode cannot run");
-			return;
-		}
+	TEST_CASE("[SPWR-O-05] a realizable clause and update give a revision from the winning region"
+		* doctest::skip(!ltlsynt_available())) {
 		tref c = spec_main("G (o1[t]:qlt < {1}:qlt).");
 		tref u = spec_main("G (o1[t]:qlt > {0}:qlt).");
 		REQUIRE(c != nullptr);
@@ -650,10 +644,7 @@ TEST_SUITE("[LS-2/LS-16: semantic_pwr_optimal]") {
 		auto theta_r = qlt_semantic_pwr_optimal<node_t>(c, u);
 		REQUIRE(theta_r.has_value());
 		tref theta = theta_r.value();
-		if (!theta) {
-			MESSAGE("optimal mode returned nullptr — nothing to assert on theta");
-			return;
-		}
+		REQUIRE(theta != nullptr);
 		INFO("theta: " << tau::get(theta).to_str());
 		CHECK(is_realizable(theta));
 		// the update is a conjunct of theta, or its body one of the single

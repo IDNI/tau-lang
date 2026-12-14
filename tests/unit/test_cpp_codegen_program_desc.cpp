@@ -290,8 +290,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	}
 
 	TEST_CASE("emit_program: echo spec compiles and runs (self-contained)"
-	          * doctest::skip(!can_spawn_subprocess())) {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	          * doctest::skip(!can_spawn_subprocess() || !has_cxx())) {
 		auto d = build_program_desc_prop(
 			echo_spec(), {"in_sig"}, {"out_sig"}, "echo_dd3").value();
 		REQUIRE_FALSE(d.needs_tau_link);
@@ -321,7 +320,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	TEST_CASE("build_program_desc: revisable refuses witness outputs" * doctest::skip(!ltlsynt_available())) {
 		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
-		if (!sol) { MESSAGE("UNREALIZABLE/parse; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol, "refused", /*revisable=*/true);
 		CHECK_FALSE(d.has_value());
 		CHECK(d.has_error());
@@ -333,7 +332,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	TEST_CASE("build_program_desc: witness output still builds when not revisable" * doctest::skip(!ltlsynt_available())) {
 		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
-		if (!sol) { MESSAGE("UNREALIZABLE/parse; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol, "witness_ok", /*revisable=*/false);
 		REQUIRE(d.has_value());
 		bool found_witness = false;
@@ -668,8 +667,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(s, "struct strategy"));
 	}
 
-	TEST_CASE("emit_program: revisable=true compiles, steps, and revises") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("emit_program: revisable=true compiles, steps, and revises"
+		* doctest::skip(!has_cxx())) {
 		auto d1 = build_program_desc_prop(
 			echo_spec(), {"in_sig"}, {"out_sig"}, "tbl_rev_a", /*revisable=*/true).value();
 		std::ostringstream os1;
@@ -769,7 +768,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	TEST_CASE("build_program_desc: relative-only (lookback) spec bakes lookback, no highest_initial_pos" * doctest::skip(!ltlsynt_available())) {
 		auto sol = synth("F (o1[t]:bv[8] = i1[t-2]:bv[8])");
-		if (!sol) { MESSAGE("UNREALIZABLE/parse; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol, "lookback");
 		REQUIRE(d.has_value());
 		CHECK(d->lookback == 2);
@@ -806,8 +805,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 
 	// A no-input positional artifact runs exactly highest_initial_pos+1
 	// steps and exits cleanly.
-	TEST_CASE("emitted driver loop: no-input positional spec runs highest_initial_pos+1 steps") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("emitted driver loop: no-input positional spec runs highest_initial_pos+1 steps"
+		* doctest::skip(!has_cxx())) {
 		tref fm = parse_wff_or_fail("(o[0]:bv[1] = { 1 }:bv[1]) && (o[1]:bv[1] = { 0 }:bv[1]) "
 		              "&& (o[2]:bv[1] = { 1 }:bv[1])");
 		REQUIRE(fm != nullptr);
@@ -874,8 +873,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	}
 
 	TEST_CASE("emitted driver loop: 3-position flag spec outputs a distinct "
-	          "combination at each step through ordinary edge outputs") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	          "combination at each step through ordinary edge outputs"
+		* doctest::skip(!has_cxx())) {
 		tref fm = parse_wff_or_fail("(o[0]:bv[1] = { 1 }:bv[1]) && (o[1]:bv[1] = { 0 }:bv[1]) "
 		              "&& (o[2]:bv[1] = { 1 }:bv[1])");
 		REQUIRE(fm != nullptr);
@@ -1196,8 +1195,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// input), so its edge carries a witness_template solved at runtime.
 	// The artifact reads i1 from stdin and echoes it to o1 until input ends.
 	TEST_CASE("echo.tau: compile_spec emits the artifact, "
-	          "piped inputs come back in order, exit code 0") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	          "piped inputs come back in order, exit code 0"
+		* doctest::skip(!has_cxx())) {
 		namespace stdfs = std::filesystem;
 		stdfs::path bdir = suite_scratch_dir() / "_tau_cg_pd_echo";
 		std::error_code ec;
@@ -1241,7 +1240,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	TEST_CASE("build_program_desc: atom_desc captures a ground-equality atom "
 	          "over a real BA type" * doctest::skip(!ltlsynt_available())) {
 		auto sol = synth("G(o1[t]:qlt = {1/2}:qlt)");
-		if (!sol) { MESSAGE("UNREALIZABLE/parse; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol, "atom_ground");
 		REQUIRE(d.has_value());
 		REQUIRE(d->atoms.size() == 1);
@@ -1719,7 +1718,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 	// console-bound, matching every existing call site above verbatim.
 	TEST_CASE("build_program_desc: without stream_ctx, streams default to console" * doctest::skip(!ltlsynt_available())) {
 		auto sol = synth("G(o1[t]:qlt > {1/2}:qlt)");
-		if (!sol) { MESSAGE("UNREALIZABLE/parse; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto d = build_program_desc<node_t>(*sol, "no_ctx_default");
 		REQUIRE(d.has_value());
 		for (auto& s : d->input_streams)
@@ -1733,8 +1732,8 @@ TEST_SUITE("the reactive_program example") {
 
 	// examples/reactive_program/main.cpp drives the class emit_program writes
 	// into the program.h it includes.
-	TEST_CASE("its driver builds on the program of program.tau and runs") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("its driver builds on the program of program.tau and runs"
+		* doctest::skip(!has_cxx())) {
 		std::filesystem::path dir;
 		for (const char* prefix : { "../examples", "examples" })
 			if (std::filesystem::exists(std::string(prefix)
