@@ -932,10 +932,11 @@ static result<bool> decide_ltl_aba_parts(const trefs& parts,
 }
 
 // is_ltl_aba_realizable, with the past testers as they stand; with @p split
-// false, of @p fm as one game.
+// false, of @p fm as one game; with @p fixpoints false, a safety formula by
+// the game, not by the Tau fixpoints.
 template <NodeType node>
 static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
-	bool output, bool split = true)
+	bool output, bool split = true, bool fixpoints = true)
 {
 	using tau = tree<node>;
 	result<bool> r;
@@ -1041,8 +1042,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	};
 	// over finite traces a safety formula is a game too: the system may
 	// end the trace at any step
-	if (!ltl_finite_decision && !realizability_has_game_operators<node>(fm)
-		&& no_bool_combs()) {
+	if (fixpoints && !ltl_finite_decision
+		&& !realizability_has_game_operators<node>(fm) && no_bool_combs()) {
 		LOG_DEBUG << "Safety formula (no full-LTL operator, no Boolean "
 			"combination of models): decided by the Tau fixpoints";
 		// A part of a split conjunction starts at the lookback its
@@ -1051,19 +1052,48 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		// its own lookback, and a time constraint or a fixed step in it
 		// be asked too early. Its warm-up is pinned as that of a written
 		// formula is.
-		tref decided = fm;
-		if (ltl_compositional_part) {
-			auto pinned = r.merge_take(pin_written_warm_ups<node>(fm));
-			if (!pinned) return backend_failed();
-			decided = *pinned;
+		auto by_fixpoints = [&]() -> result<bool> {
+			result<bool> s;
+			tref decided = fm;
+			if (ltl_compositional_part) {
+				auto pinned = s.merge_take(
+					pin_written_warm_ups<node>(fm));
+				if (!pinned) return pass_on_no_verdict(s);
+				decided = *pinned;
+			}
+			auto sat = s.merge_take(is_tau_formula_sat<node>(decided,
+				start_time, output));
+			if (!sat) return pass_on_no_verdict(s);
+			return s.with_value(*sat);
+		};
+		auto safety = by_fixpoints();
+		if (safety.has_value()) {
+			const bool verdict = safety.value();
+			r.merge(std::move(safety));
+			return r.with_value(verdict);
 		}
-		// An error here (e.g. transform_to_execution's multiple-sometimes
-		// refusal) is undecided, not a decided "not realizable" -- do not
-		// let has_value()==false collapse silently into `false`.
-		auto sat_opt = r.merge_take(is_tau_formula_sat<node>(decided,
-			start_time, output));
-		if (!sat_opt) return backend_failed();
-		return r.with_value(*sat_opt);
+		// No verdict here is no "not realizable": the Tau fixpoints are a
+		// shortcut, and the game below decides the formula as it decides
+		// every formula the shortcut does not take. A time limit the user
+		// set that stopped them is the answer, as it stops the game too.
+		if (!time_budget_exhausted().empty()) {
+			r.merge(std::move(safety));
+			return backend_failed();
+		}
+		LOG_DEBUG << "The Tau fixpoints gave no verdict: deciding the "
+			"safety formula by the game";
+		auto game = decide_ltl_aba_realizable<node>(fm, start_time,
+			output, split, false);
+		// the game answers what the fixpoints left open: their UNKNOWN is
+		// no answer beside its verdict
+		report tried = std::move(safety).report();
+		if (game.has_value()) hide_superseded_unknowns(tried);
+		append_rejected_candidate(r, "the Tau fixpoints gave no verdict; "
+			"the game decides the safety formula", TAU_TO_STR(fm),
+			std::move(tried));
+		auto verdict = r.merge_take(std::move(game));
+		if (!verdict) return r;
+		return r.with_value(*verdict);
 	}
 
 	ltl_verdict_scope verdict_scope;
