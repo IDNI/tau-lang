@@ -756,7 +756,8 @@ struct
 	traverser operator()() const;
 
 	// -----------------------------------------------------------------------
-	// Builder API (tau_tree_builders.tmpl.h)
+	// Builder API (tau_tree_builders.tmpl.h): each member forwards to the
+	// free function of the same name declared in tau_tree_builders.h.
 	// -----------------------------------------------------------------------
 
 
@@ -957,7 +958,10 @@ struct
 		const std::string& prefix = "i");
 	/** @brief Build a canonised I/O variable from @p name. */
 	static tref build_canonized_io_var(const std::string& name);
-	/** @brief Build a generic typed variable with type @p type_id. */
+	/**
+	 * @brief Build a typed variable with a fresh name `_X<n>`, from a
+	 * global counter (not thread-safe).
+	 */
 	static tref build_variable(size_t type_id);
 	/** @brief Build a typed variable with name node @p var_name_node. */
 	static tref build_variable(tref var_name_node, size_t type_id);
@@ -1028,7 +1032,11 @@ struct
 	static tref build_offsets(const std::vector<std::string>& offsets);
 	/** @brief Build a shift node for @p var at @p shift. */
 	static tref build_shift(tref var, size_t shift);
-	/** @brief Build a shift node for @p var_name at @p shift. */
+	/**
+	 * @brief Build a shift node `var_name - shift` over the untyped variable
+	 * named @p var_name. The free `build_shift` by name takes a type id
+	 * before the shift instead.
+	 */
 	static tref build_shift(const std::string& var_name, size_t shift);
 	/** @brief Build a `ref_args` node from @p args. */
 	static tref build_ref_args(const trefs& args);
