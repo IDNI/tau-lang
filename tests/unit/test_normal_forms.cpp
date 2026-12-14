@@ -1234,14 +1234,15 @@ TEST_SUITE("UndecidableNormalizationFallback") {
 		CHECK( res.has_error() );
 	}
 
-	// A negative answer would read as "not equivalent": the fixed-point
-	// search opened a class for a value it had seen, and the splitter took
-	// a candidate equivalent to the formula it splits.
-	TEST_CASE("are_nso_equivalent reports the equivalence undecided") {
+	// The formula reads q, a predicate no rule defines, so its equivalence
+	// with T is decided over the meanings of q: where q is false the formula
+	// is F, so the two are not equivalent. Compared as it stands, the
+	// equivalence was left undecided (the cap cases of test_bv_widening
+	// keep an equivalence that is undecided and has no call).
+	TEST_CASE("are_nso_equivalent decides the equivalence over the meanings of a call") {
 		auto res = are_nso_equivalent<node_t>(tau::_T(), undecidable());
-		CHECK( !res.has_value() );
-		CHECK( res.has_error() );
-		CHECK( report_has_code(res.report(), code::solver_error) );
+		REQUIRE( res.has_value() );
+		CHECK( !res.value() );
 	}
 
 	// Control: a decidable formula still gets a real answer.
@@ -1295,8 +1296,10 @@ TEST_SUITE("TemporalUnderQuantifier") {
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
 		CHECK( !check_decided<node_t>("bv-test", res) );
+		// decided over the meanings of q, which no rule defines
 		auto eq = are_nso_equivalent<node_t>(tau::_T(), bv_undecided());
-		CHECK( !eq.has_value() );
+		REQUIRE( eq.has_value() );
+		CHECK( !eq.value() );
 	}
 
 	TEST_CASE("decided formulas stay decided") {
