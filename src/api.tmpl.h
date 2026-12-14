@@ -2528,6 +2528,9 @@ result<subtree_map<node, tref>> api<node>::solve(
 		LOG_TRACE << "solve/fm: " << LOG_FM(fm);
 		TAU_TRY(tref a, formula_to_solve<node>(fm));
 		LOG_DEBUG << "Formula to solve, definitions applied: " << LOG_FM(a);
+		// a free capture that bitvector comparisons read is a value of
+		// their type, which the solution does not give
+		a = bind_bitvector_captures<node>(a);
 		// setting solver options
 		solver_options options = {
 			.splitter_one = node::ba::
