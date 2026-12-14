@@ -587,6 +587,14 @@ add_multiline_repl_test(run_cmd-quit_finishes_run
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Execution step: 2"
 	STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nmemory\\nq\\n")
 
+# q or quit ends the run also with spaces around it and the period that ends
+# a command: the run takes no other step, and the next line is a command.
+add_multiline_repl_test(run_cmd-continue_or_quit_prompt_quit_with_a_period
+	"o1\\[0\\] := 1.*Quit\\."
+	FLAGS --benchmarks false
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[1\\]"
+	STDIN "run G(o1[t]:sbf = 1)\\n quit. \\nq\\n")
+
 # --- functional quantifiers over bitvector arithmetic -----------------------
 # A functional quantifier over bitvector arithmetic is decided bit by bit
 # (bit i of fex x f is 1 when some value of x makes bit i of f 1), so the
