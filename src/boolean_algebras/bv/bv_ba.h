@@ -261,7 +261,9 @@ inline void config_cvc5_solver_alternating_quantifiers(cvc5::Solver& solver) {
  * @param free_vars Mapping from tree nodes to bitvector values for free variables (may be updated).
  * @return The evaluated bitvector value; a value-less, error-less result
  * when the node is not bv-translatable (an ordinary decline), or a report
- * on a genuine internal failure.
+ * on a genuine internal failure. A bitvector type whose width cannot be
+ * read declines the translation, also as the type of a bound variable, and
+ * its report waits for the next boundary (note_pending_failure).
  *
  */
 template <NodeType node>

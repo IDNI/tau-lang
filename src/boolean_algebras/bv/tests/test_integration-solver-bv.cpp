@@ -431,3 +431,52 @@ TEST_SUITE("cvc5_solve quantifier shadowing") {
 		CHECK( solution->empty() );
 	}
 }
+
+// The front end gives every bitvector type a width from 1 to 65535, so a
+// width the translator cannot read comes only in a tree built by hand: here
+// the type `bv` with no width.
+TEST_SUITE("bv_eval_node and a width it cannot read") {
+
+	static size_t widthless_bv_type_id() {
+		return get_ba_type_id<node_t>(
+			tau::get(tau::typed, tau::get(tau::type, "bv")));
+	}
+
+	static tref bv8_atom() {
+		return tau::get("x:bv[8] = { 1 }:bv[8]", parse_opts_wff_no_hooks)
+			.value_or(nullptr);
+	}
+
+	TEST_CASE("a variable whose width cannot be read declines and keeps the report") {
+		tref src = bv8_atom();
+		REQUIRE( src != nullptr );
+		tref x = tau::get(src).find_top(is<node_t, tau::variable>);
+		REQUIRE( x != nullptr );
+		use_hooks_guard<node_t> hooks_off(false);
+		tref form = rewriter::replace<node_t>(src, x,
+			build_variable<node_t>("x", widthless_bv_type_id()));
+		(void) take_pending_report();
+		subtree_map<node_t, bv> vars, free_vars;
+		auto t = bv_eval_node<node_t>(form, vars, free_vars);
+		CHECK( !t.has_value() );
+		CHECK( !t.has_error() );
+		CHECK( report_has_code(take_pending_report(), code::type_error) );
+	}
+
+	// Without the binder its variable would be free, and `all x x = 1`
+	// would be decided as `x = 1`, which a value of x satisfies.
+	TEST_CASE("a binder whose width cannot be read declines the whole formula") {
+		tref body = bv8_atom();
+		REQUIRE( body != nullptr );
+		use_hooks_guard<node_t> hooks_off(false);
+		tref form = build_wff_all<node_t>(
+			build_variable<node_t>("x", widthless_bv_type_id()), body,
+			false);
+		(void) take_pending_report();
+		subtree_map<node_t, bv> vars, free_vars;
+		auto t = bv_eval_node<node_t>(form, vars, free_vars);
+		CHECK( !t.has_value() );
+		CHECK( !t.has_error() );
+		CHECK( report_has_code(take_pending_report(), code::type_error) );
+	}
+}
