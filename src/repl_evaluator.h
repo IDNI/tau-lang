@@ -18,6 +18,7 @@
 #include <memory>
 #include <ostream>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "boolean_algebras/ba_pack_traits.h"
