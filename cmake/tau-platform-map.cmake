@@ -11,8 +11,30 @@
 # which lets a `cmake -P` driver print the table the header will carry.
 include_guard(GLOBAL)
 
-# Sets TAU_PLATFORM_NAMES (the platform names) and TAU_PRESET_PLATFORM_MAP
-# (one `preset|platform` item each) in the caller's scope.
+# The suffix of the package that carries a platform's SDK box: the native box
+# is `tau-sdk` (`tau-sdk-gcc` for the gcc family, whose archive clang cannot
+# link), a cross one names the store target. A native MSVC box needs none, on
+# x86_64 and on arm64 alike, so -msvc is tested before -arm64.
+function(tau_sdk_package_suffix_of platform out_var)
+	set(_suffix "")
+	if(platform MATCHES "-msvc")
+		set(_suffix "")
+	elseif(platform MATCHES "-gcc$")
+		set(_suffix "-gcc")
+	elseif(platform MATCHES "-w64$")
+		set(_suffix "-windows-x86_64-mingw")
+	elseif(platform MATCHES "-arm64$")
+		set(_suffix "-linux-arm64")
+	elseif(platform MATCHES "wasm")
+		set(_suffix "-wasm32-emscripten")
+	endif()
+	set(${out_var} "${_suffix}" PARENT_SCOPE)
+endfunction()
+
+# Sets TAU_PLATFORM_NAMES (the platform names), TAU_PRESET_PLATFORM_MAP
+# (one `preset|platform` item each) and TAU_SDK_PACKAGE_SUFFIXES (one
+# `platform:suffix` item each, tau_sdk_package_suffix_of) in the caller's
+# scope.
 function(tau_collect_platform_map)
 	file(READ "${PROJECT_SOURCE_DIR}/CMakePresets.json" _json)
 	string(JSON _count LENGTH "${_json}" configurePresets)
@@ -86,6 +108,12 @@ function(tau_collect_platform_map)
 		endif()
 	endforeach()
 	list(SORT _platforms)
+	set(_suffixes "")
+	foreach(_platform IN LISTS _platforms)
+		tau_sdk_package_suffix_of("${_platform}" _suffix)
+		list(APPEND _suffixes "${_platform}:${_suffix}")
+	endforeach()
 	set(TAU_PLATFORM_NAMES "${_platforms}" PARENT_SCOPE)
 	set(TAU_PRESET_PLATFORM_MAP "${_entries}" PARENT_SCOPE)
+	set(TAU_SDK_PACKAGE_SUFFIXES "${_suffixes}" PARENT_SCOPE)
 endfunction()

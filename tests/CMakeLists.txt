@@ -982,6 +982,10 @@ add_test(NAME test_build_presets
 	COMMAND ${CMAKE_COMMAND}
 		"-DROOT=${PROJECT_SOURCE_DIR}"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_presets.cmake")
+add_test(NAME test_sdk_package_suffixes
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_sdk_package_suffixes.cmake")
 
 #
 # ./dev and the scripts it runs, with a stub in place of every configure,
