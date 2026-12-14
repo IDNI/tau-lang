@@ -794,81 +794,42 @@ result<bool> has_no_boolean_combs_of_models(tref n) {
 
 /**
  * @internal
- * @brief Report a formula that `normalize_non_temp` could not decide.
+ * @brief Whether `normalize_non_temp` decided a formula.
  *
  * The predicates below all normalize a closed formula and read the result as
  * `T` or `F`. That is not guaranteed: a closed bitvector scope the solver cannot
  * settle -- cvc5 answering `unknown`, or a translation failure such as an
  * unresolved `wff_ref` inside bv arithmetic -- comes back with its quantifier
  * intact, and `is_bv_solvable_formula` does not reject it because it inspects
- * only `variable` nodes. Such an input is user-reachable, so the predicates
- * fall back to their negative answer, which is the conservative direction for
- * every current caller
- * (`api::is_valid` reports "not valid", `simplify_temporal_clause` declines to
- * eliminate a part, `find_fixpoint_chi` takes one more step) -- and say so
- * loudly instead of silently.
+ * only `variable` nodes. So does a temporal operator directly inside a
+ * quantifier scope (e.g. `all b (always b != c)`), which no case split on `b`
+ * settles (see `complete_quantifier_elimination`'s doc comment). Such an
+ * input is user-reachable.
  *
- * A negative answer is not conservative for every public decision: read by
- * `sat` it is F for a satisfiable formula, read by `valid` it is T for a
- * falsifiable one. The result-returning predicates
- * (`is_non_temp_nso_satisfiable`, `is_non_temp_nso_unsat`, `is_nso_impl`)
- * therefore pass `negative_fallback = false` and turn an undecided formula
- * into an UNKNOWN error, the third state of `result<bool>`. Only
- * `are_nso_equivalent`, which stays `bool` and whose callers read "not
- * equivalent" as "keep going", answers negatively.
- *
- * One shape among the undecided ones is not a gap to chase: a temporal
- * operator (`always`, `sometimes`, ...) directly inside a quantifier scope
- * (e.g. `all b (always b != c)`) is undecidable by this project's
- * quantifier-elimination machinery on principle, not by omission --
- * substituting a time-invariant constant for `b` says nothing about a scope
- * whose truth varies over time, so no case-split on `b` alone can ever
- * settle it (see `complete_quantifier_elimination`'s doc comment, and
- * the pinned `UndecidableNormalizationFallback` / `wff_normalization`
- * tests). That shape is reported at `LOG_WARNING`, not `LOG_ERROR`, so it
- * does not read as a regression; every other undecided shape keeps
- * `LOG_ERROR` so a real one still surfaces loudly.
+ * A negative answer is no conservative reading of an undecided formula: read
+ * by `sat` it is F for a satisfiable formula, read by `valid` it is T for a
+ * falsifiable one, read as "not equivalent" it lets a fixed-point search
+ * open a new class for a value it has seen, and lets a splitter search take
+ * a candidate equivalent to the formula it splits. Every predicate below
+ * (`is_non_temp_nso_satisfiable`, `is_non_temp_nso_unsat`, `is_nso_impl`,
+ * `are_nso_equivalent`) therefore turns an undecided formula into an error,
+ * the third state of `result<bool>`, which its caller passes on.
  * @tparam node Tree node type.
  * @param who Name of the calling predicate, for the log line.
  * @param normalized The normalized formula to check.
- * @param negative_fallback `true` (default) logs the negative answer the
- * caller will give; `false` logs at debug level only, for a caller that
- * reports UNKNOWN in its result instead.
  * @return `true` if the formula was decided (`T`, `F`, or a constraint);
- * `false` otherwise, after the log line described above.
+ * `false` otherwise, after a debug line: the caller carries the diagnostic
+ * in its report.
  * @endinternal
  */
 template <NodeType node>
-bool check_decided(const char* who, tref normalized,
-	bool negative_fallback = true)
-{
+bool check_decided(const char* who, tref normalized) {
 	using tau = tree<node>;
 	const auto& t = tau::get(normalized);
 	if (t.equals_T() || t.equals_F()
 		|| t.find_top(is<node, tau::constraint>)) return true;
-	// The caller carries the diagnostic in its report.
-	if (!negative_fallback) {
-		LOG_DEBUG << "Normalization could not decide " << LOG_FM(normalized)
-			<< ", " << who << " reports UNKNOWN";
-		return false;
-	}
-	// A quantifier whose scope still holds a temporal operator.
-	auto is_temporal_under_quantifier = [](tref m) {
-		return is_child_quantifier<node>(m)
-			&& tree<node>::get(tree<node>::get(m)[0].second())
-				.find_top(is_temporal_quantifier<node>);
-	};
-	if (t.find_top(is_temporal_under_quantifier)) {
-		LOG_WARNING << who << ": normalization could not decide "
-			<< LOG_FM(normalized) << "; answering negatively. This is a "
-			"conservative fallback, not a proof -- a temporal operator "
-			"directly inside a quantifier scope is undecidable by "
-			"this pipeline.";
-		return false;
-	}
-	LOG_ERROR << who << ": normalization could not decide "
-		<< LOG_FM(normalized) << "; answering negatively. This is a "
-		"conservative fallback, not a proof.";
+	LOG_DEBUG << "Normalization could not decide " << LOG_FM(normalized)
+		<< ", " << who << " reports it undecided";
 	return false;
 }
 
@@ -988,8 +949,7 @@ result<bool> is_non_temp_nso_satisfiable(tref n) {
 
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
 
-	if (!check_decided<node>("is_non_temp_nso_satisfiable", normalized,
-		false))
+	if (!check_decided<node>("is_non_temp_nso_satisfiable", normalized))
 		return r.with_error(code::solver_error,
 			undecided_message<node>("satisfiability", normalized));
 
@@ -1020,7 +980,7 @@ result<bool> is_non_temp_nso_unsat(tref n) {
 		normalize_non_temp<node>(existential_closure<node>(n)),
 		code::internal_error, "non-temporal normalization failed");
 	LOG_DEBUG << "Existential closure normalized to: " << LOG_FM(normalized);
-	if (!check_decided<node>("is_non_temp_nso_unsat", normalized, false))
+	if (!check_decided<node>("is_non_temp_nso_unsat", normalized))
 		return r.with_error(code::solver_error,
 			undecided_message<node>("unsatisfiability", normalized));
 	LOG_TRACE << "is_non_temp_nso_unsat/result: "
@@ -1030,16 +990,16 @@ result<bool> is_non_temp_nso_unsat(tref n) {
 
 // Defined with is_nso_impl below.
 template <NodeType node>
-result<bool> nso_impl(tref n1, tref n2, const char* who,
-	bool negative_fallback);
+result<bool> nso_impl(tref n1, tref n2, const char* who);
 
-// Stays bool: called directly (not as result<T>) by the splitter and by many
-// tests; a normalization failure here degrades to the conservative "not
-// equivalent" answer instead of propagating.
+// An implication left undecided is an error, not "not equivalent": the
+// splitter would take a candidate equivalent to the formula it splits, and
+// calculate_fixed_point would open a class for a value it has seen.
 /** @internal @copydoc are_nso_equivalent @endinternal */
 template <NodeType node>
-bool are_nso_equivalent(tref n1, tref n2) {
+result<bool> are_nso_equivalent(tref n1, tref n2) {
 	using tau = tree<node>;
+	result<bool> r;
 	LOG_TRACE << "are_nso_equivalent/n1: " << LOG_FM(n1);
 	LOG_TRACE << "are_nso_equivalent/n2: " << LOG_FM(n2);
 
@@ -1061,7 +1021,7 @@ bool are_nso_equivalent(tref n1, tref n2) {
 
 	if (tau::get(n1) == tau::get(n2)) {
 		LOG_DEBUG << "Equivalent: the formulas are identical";
-		return true;
+		return r.with_value(true);
 	}
 
 	// A reference is an opaque call. get_ref reaches one through any
@@ -1073,35 +1033,40 @@ bool are_nso_equivalent(tref n1, tref n2) {
 	if (get_ref<node>(n1) != nullptr || get_ref<node>(n2) != nullptr) {
 		LOG_DEBUG << "Not equivalent: a formula over a reference is "
 			"compared as a tree, and the two differ";
-		return false;
+		return r.with_value(false);
 	}
 
 	// Each direction is decided per connected component, as is_nso_impl
-	// decides it.
-	// An implication that cannot be decided is answered negatively; the
-	// report of the failure waits for the next boundary.
-	auto implies = [](tref a, tref b) {
-		auto holds = nso_impl<node>(a, b, "are_nso_equivalent", true);
+	// decides it. An implication that cannot be decided is the error of
+	// the answer, naming the implication.
+	auto implies = [&r](tref a, tref b) -> std::optional<bool> {
+		auto holds = nso_impl<node>(a, b, "are_nso_equivalent");
 		if (!holds.has_value()) {
-			report rep = std::move(holds).report();
-			rep.error(code::solver_error, "are_nso_equivalent: the "
-				"implication could not be decided; answering negatively",
+			r.merge(std::move(holds));
+			r.error(code::solver_error, "the equivalence could not be "
+				"decided: an implication between the formulas stayed "
+				"undecided",
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(tau::build_wff_imply(a, b)))}});
-			note_pending_report(std::move(rep));
-			return false;
+			return std::nullopt;
 		}
-		return holds.value();
+		const bool v = holds.value();
+		r.merge(std::move(holds));
+		return v;
 	};
-	if (!implies(n1, n2)) {
+	auto forward = implies(n1, n2);
+	if (!forward) return r;
+	if (!*forward) {
 		LOG_DEBUG << "Not equivalent: the first formula does not imply "
 			"the second";
-		return false;
+		return r.with_value(false);
 	}
-	const bool res = implies(n2, n1);
-	LOG_DEBUG << "Both implications decided, equivalent: " << LOG_VAL(res);
-	LOG_TRACE << "are_nso_equivalent/res: " << LOG_VAL(res);
-	return res;
+	auto backward = implies(n2, n1);
+	if (!backward) return r;
+	LOG_DEBUG << "Both implications decided, equivalent: "
+		<< LOG_VAL(*backward);
+	LOG_TRACE << "are_nso_equivalent/res: " << LOG_VAL(*backward);
+	return r.with_value(*backward);
 }
 
 /**
@@ -1112,7 +1077,8 @@ bool are_nso_equivalent(tref n1, tref n2) {
  * @tparam node Tree node type.
  * @param n The formula to test.
  * @param previous The list of candidate formulas to compare against.
- * @return `true` if @p n is equivalent to at least one formula in @p previous.
+ * @return `true` if @p n is equivalent to at least one formula in @p previous,
+ * `false` if to none; the error of the first comparison left undecided.
  *
  * @par Example
  * @code{.cpp}
@@ -1121,24 +1087,24 @@ bool are_nso_equivalent(tref n1, tref n2) {
  *     get_nso_rr("y = 0.").value().main->get(),
  *     get_nso_rr("!(x != 0).").value().main->get()
  * };
- * CHECK( is_nso_equivalent_to_any_of<node_t>(n, previous) ); // matches !(x!=0)
+ * CHECK( is_nso_equivalent_to_any_of<node_t>(n, previous).value() ); // matches !(x!=0)
  * @endcode
  * @endinternal
  */
 template <NodeType node>
-bool is_nso_equivalent_to_any_of(tref n, trefs& previous) {
-	return std::any_of(previous.begin(), previous.end(), [n] (tref& p) {
-			return are_nso_equivalent<node>(n, p);
-		});
+result<bool> is_nso_equivalent_to_any_of(tref n, trefs& previous) {
+	result<bool> r;
+	for (tref p : previous) {
+		TAU_TRY(bool eq, are_nso_equivalent<node>(n, p));
+		if (eq) return r.with_value(true);
+	}
+	return r.with_value(false);
 }
 
-// Decides n1 -> n2 as is_nso_impl does. With `negative_fallback`, as in
-// check_decided, an implication normalization leaves undecided answers
-// false after the log line of check_decided naming `who`; without it, it
-// is an UNKNOWN error. A true answer is decided either way.
+// Decides n1 -> n2 as is_nso_impl does. An implication normalization
+// leaves undecided is an error (check_decided names `who` in its log line).
 template <NodeType node>
-result<bool> nso_impl(tref n1, tref n2, const char* who,
-	bool negative_fallback)
+result<bool> nso_impl(tref n1, tref n2, const char* who)
 {
 	using tau = tree<node>;
 	result<bool> r;
@@ -1178,8 +1144,7 @@ result<bool> nso_impl(tref n1, tref n2, const char* who,
 		auto nres = r.take_or_error(normalize_non_temp<node>(imp),
 			code::internal_error, "implication normalization failed");
 		if (!nres) return std::nullopt;
-		if (!check_decided<node>(who, *nres, negative_fallback)) {
-			if (negative_fallback) return false;
+		if (!check_decided<node>(who, *nres)) {
 			r.error(code::solver_error,
 				undecided_message<node>("implication", *nres));
 			return std::nullopt;
@@ -1303,7 +1268,7 @@ template <NodeType node>
 result<bool> is_nso_impl(tref n1, tref n2) {
 	LOG_TRACE << "is_nso_impl/n1: " << LOG_FM(n1);
 	LOG_TRACE << "is_nso_impl/n2: " << LOG_FM(n2);
-	return nso_impl<node>(n1, n2, "is_nso_impl", false);
+	return nso_impl<node>(n1, n2, "is_nso_impl");
 }
 
 /**
@@ -1315,24 +1280,25 @@ result<bool> is_nso_impl(tref n1, tref n2) {
  * @tparam node Tree node type.
  * @param n1 The first Boolean function.
  * @param n2 The second Boolean function.
- * @return `true` if @p n1 and @p n2 are semantically equal.
+ * @return `true` if @p n1 and @p n2 are semantically equal, `false` if not;
+ * an error when their equality is not decided.
  *
  * @par Example
  * @code{.cpp}
  * auto pbf = parse_bf();
  * tref n1 = tau::get("X", pbf);
  * tref n2 = tau::get("X & X", pbf);  // idempotent AND: X&X == X
- * CHECK( are_bf_equal<node_t>(n1, n2) );
+ * CHECK( are_bf_equal<node_t>(n1, n2).value() );
  * @endcode
  * @endinternal
  */
-// Stays bool: called directly by many pre-existing tests; a normalization
-// failure degrades to the conservative "not equal" answer instead of
-// propagating.
+// An equality that does not normalize, or normalizes to neither T nor F, is
+// an error, not "not equal": calculate_fixed_point would open a class for
+// a value it has seen.
 template <NodeType node>
-bool are_bf_equal(tref n1, tref n2) {
+result<bool> are_bf_equal(tref n1, tref n2) {
 	using tau = tree<node>;
-	using tt = tau::traverser;
+	result<bool> r;
 
 	LOG_TRACE << "are_bf_equal/n1: " << LOG_FM(n1);
 	LOG_TRACE << "are_bf_equal/n2: " << LOG_FM(n2);
@@ -1343,35 +1309,67 @@ bool are_bf_equal(tref n1, tref n2) {
 
 	if (t1 == t2) {
 		LOG_DEBUG << "Equal: the Boolean functions are identical";
-		return true;
+		return r.with_value(true);
+	}
+
+	// A call no rule resolves (a recurrence without base rules leaves its
+	// first calls, `g[0](y)`) is a value the formula does not fix, which
+	// normalization keeps as an opaque term and cannot quantify over. Each
+	// distinct call is read as a variable of its type, the same call (the
+	// same tree) as one variable: the terms are equal when they are for
+	// every value of the calls.
+	tref a = n1, b = n2;
+	{
+		std::set<std::string> taken;
+		for (tref n : { n1, n2 })
+			for (tref v : tau::get(n).select_all(is<node, tau::variable>))
+				taken.insert(get_var_name<node>(v));
+		subtree_map<node, tref> calls;
+		size_t next = 0;
+		for (tref n : { n1, n2 })
+			for (tref c : tau::get(n).select_top(is<node, tau::bf_ref>)) {
+				if (calls.contains(c)) continue;
+				std::string name;
+				do name = "rc" + std::to_string(++next);
+				while (taken.contains(name));
+				taken.insert(name);
+				calls.emplace(c, tau::build_variable(name,
+					tau::get(c).get_ba_type()));
+			}
+		if (!calls.empty()) {
+			a = rewriter::replace<node>(n1, calls);
+			b = rewriter::replace<node>(n2, calls);
+			LOG_DEBUG << "Calls read as variables: " << LOG_FM(a)
+				<< " and " << LOG_FM(b);
+		}
 	}
 
 	// Terms of an order that is no Boolean algebra (qlt) have no xor: their
 	// equality is the point equation itself.
 	const bool points = pack_type_is_non_aba_omcat<node>(find_ba_type<node>(n1))
 		|| pack_type_is_non_aba_omcat<node>(find_ba_type<node>(n2));
-	tref bf_equal_fm = points ? tau::build_bf_eq(n1, n2)
-		: tau::build_bf_eq_0(tau::build_bf_xor(n1, n2));
+	tref bf_equal_fm = points ? tau::build_bf_eq(a, b)
+		: tau::build_bf_eq_0(tau::build_bf_xor(a, b));
 	const trefs& vars = get_free_vars<node>(bf_equal_fm);
 	bf_equal_fm = tau::build_wff_all_many(vars, bf_equal_fm);
 	LOG_DEBUG << "Equality to decide: " << LOG_FM(bf_equal_fm);
 
-	auto normalized = normalize_non_temp<node>(bf_equal_fm);
-	// an equality that does not normalize is answered negatively; the
-	// report of the failure waits for the next boundary
-	if (!normalized.has_value()) {
-		report rep = std::move(normalized).report();
-		rep.error(code::solver_error, "are_bf_equal: the equality could "
-			"not be normalized; answering negatively",
+	auto normalized = r.merge_take(normalize_non_temp<node>(bf_equal_fm));
+	if (!normalized) {
+		r.error(code::solver_error, "the equality of two Boolean "
+			"functions could not be normalized",
 			{{label::value, truncate_for_message(TAU_TO_STR(bf_equal_fm))}});
-		note_pending_report(std::move(rep));
-		return false;
+		return r;
 	}
-	LOG_DEBUG << "Equality normalized to: " << LOG_FM(normalized.value());
-
-	auto check = tt(normalized.value()) | tau::wff_t;
-	LOG_TRACE << "are_bf_equal/result: " << LOG_VAL(check.has_value());
-	return check.has_value();
+	LOG_DEBUG << "Equality normalized to: " << LOG_FM(*normalized);
+	if (!check_decided<node>("are_bf_equal", *normalized)) {
+		r.error(code::solver_error,
+			undecided_message<node>("equality", *normalized));
+		return r;
+	}
+	const bool equal = tau::get(*normalized).equals_T();
+	LOG_TRACE << "are_bf_equal/result: " << LOG_VAL(equal);
+	return r.with_value(equal);
 }
 
 /**
@@ -1382,7 +1380,8 @@ bool are_bf_equal(tref n1, tref n2) {
  * @tparam node Tree node type.
  * @param n The Boolean function to test.
  * @param previous The list of candidate Boolean functions to compare against.
- * @return `true` if @p n equals at least one formula in @p previous.
+ * @return `true` if @p n equals at least one formula in @p previous, `false`
+ * if none; the error of the first comparison left undecided.
  *
  * @par Example
  * @code{.cpp}
@@ -1391,15 +1390,18 @@ bool are_bf_equal(tref n1, tref n2) {
  * tref n2 = tau::get("X & X", pbf);
  * tref n3 = tau::get("Y", pbf);
  * trefs previous { n3, n2 };
- * CHECK( is_bf_same_to_any_of<node_t>(n1, previous) ); // matches n2 (X&X == X)
+ * CHECK( is_bf_same_to_any_of<node_t>(n1, previous).value() ); // matches n2 (X&X == X)
  * @endcode
  * @endinternal
  */
 template <NodeType node>
-bool is_bf_same_to_any_of(tref n, trefs& previous) {
-	return std::any_of(previous.begin(), previous.end(), [n](tref p) {
-		return are_bf_equal<node>(n, p);
-	});
+result<bool> is_bf_same_to_any_of(tref n, trefs& previous) {
+	result<bool> r;
+	for (tref p : previous) {
+		TAU_TRY(bool eq, are_bf_equal<node>(n, p));
+		if (eq) return r.with_value(true);
+	}
+	return r.with_value(false);
 }
 
 /**
@@ -3002,20 +3004,27 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// (normalization is not canonical).
 	std::vector<trefs> reps(tmpl.size());
 	std::vector<subtree_map<node, size_t>> known(tmpl.size());
-	auto class_of = [&](size_t q, tref v) {
+	// A comparison left undecided is the error of the search: read as
+	// "not equivalent" it opened a class for a value already seen, so the
+	// states never repeated (a search that ended only at the user's limit)
+	// or two equivalent values made a loop where there is a fixed point.
+	auto class_of = [&](size_t q, tref v) -> result<size_t> {
+		result<size_t> cr;
 		if (auto it = known[q].find(v); it != known[q].end())
-			return it->second;
-		for (size_t c = reps[q].size(); c-- > 0; )
-			if (kinds[q] == tau::wff
+			return cr.with_value(it->second);
+		for (size_t c = reps[q].size(); c-- > 0; ) {
+			auto same = cr.merge_take(kinds[q] == tau::wff
 				? are_nso_equivalent<node>(v, reps[q][c])
-				: are_bf_equal<node>(v, reps[q][c]))
-			{
+				: are_bf_equal<node>(v, reps[q][c]));
+			if (!same) return cr;
+			if (*same) {
 				known[q].emplace(v, c);
-				return c;
+				return cr.with_value(c);
 			}
+		}
 		reps[q].push_back(v);
 		known[q].emplace(v, reps[q].size() - 1);
-		return reps[q].size() - 1;
+		return cr.with_value(reps[q].size() - 1);
 	};
 
 	trefs values; // of the call, from `start` on
@@ -3038,7 +3047,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			if (i < first_index[q]) continue;
 			TAU_TRY(tref v, value_at(q, i));
 			if (q == 0) values.push_back(v);
-			classes[q].push_back(class_of(q, v));
+			TAU_TRY(size_t cls, class_of(q, v));
+			classes[q].push_back(cls);
 		}
 		if (i < compare_from) continue;
 		std::vector<size_t> state;

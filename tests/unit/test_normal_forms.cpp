@@ -567,13 +567,13 @@ TEST_SUITE("AreNsoEquivalentAndIsNsoImpl") {
 		// rather than the structural/ref fast paths.
 		tref n1 = get_nso_rr("x = 0.").value().main->get();
 		tref n2 = get_nso_rr("!(x != 0).").value().main->get();
-		CHECK( are_nso_equivalent<node_t>(n1, n2) );
+		CHECK( are_nso_equivalent<node_t>(n1, n2).value() );
 	}
 
 	TEST_CASE("are_nso_equivalent: false for non-equivalent formulas") {
 		tref n1 = get_nso_rr("x = 0.").value().main->get();
 		tref n2 = get_nso_rr("y = 0.").value().main->get();
-		CHECK( !are_nso_equivalent<node_t>(n1, n2) );
+		CHECK( !are_nso_equivalent<node_t>(n1, n2).value() );
 	}
 
 	TEST_CASE("is_nso_impl: true when the antecedent is stronger") {
@@ -1196,8 +1196,7 @@ TEST_SUITE("SimplifyTemporalClauseUnsat") {
 // because it inspects only variable nodes, and which cvc5 then fails to
 // translate) comes back with its quantifier intact. All three predicates below
 // asserted that could not happen, so each aborted a Debug build on this input.
-// are_nso_equivalent (bool) falls back to its negative answer and logs it; the
-// result-returning predicates report UNKNOWN.
+// Each predicate now reports the formula undecided, an error with no value.
 TEST_SUITE("UndecidableNormalizationFallback") {
 
 	static tref undecidable() {
@@ -1235,8 +1234,14 @@ TEST_SUITE("UndecidableNormalizationFallback") {
 		CHECK( res.has_error() );
 	}
 
-	TEST_CASE("are_nso_equivalent answers false instead of aborting") {
-		CHECK( !are_nso_equivalent<node_t>(tau::_T(), undecidable()) );
+	// A negative answer would read as "not equivalent": the fixed-point
+	// search opened a class for a value it had seen, and the splitter took
+	// a candidate equivalent to the formula it splits.
+	TEST_CASE("are_nso_equivalent reports the equivalence undecided") {
+		auto res = are_nso_equivalent<node_t>(tau::_T(), undecidable());
+		CHECK( !res.has_value() );
+		CHECK( res.has_error() );
+		CHECK( report_has_code(res.report(), code::solver_error) );
 	}
 
 	// Control: a decidable formula still gets a real answer.
@@ -1248,12 +1253,12 @@ TEST_SUITE("UndecidableNormalizationFallback") {
 	}
 }
 
-// check_decided's temporal-under-quantifier arm: a temporal
-// operator directly inside a quantifier scope is undecidable by any
-// case-split on the bound variable alone, so complete_quantifier_elimination
-// leaves it quantified and check_decided reports it at WARNING (message
-// names the quantifier scope) instead of ERROR. Every other undecided shape
-// must keep the ERROR path so a genuine regression still trips loudly.
+// A temporal operator directly inside a quantifier scope is undecidable by
+// any case-split on the bound variable alone, so
+// complete_quantifier_elimination leaves it quantified, and check_decided
+// reads it as undecided, as every other undecided shape: the predicates
+// that call it give the error in their result, with no negative answer to
+// log.
 TEST_SUITE("TemporalUnderQuantifier") {
 
 	// The grammar has no quantifier-over-always position; build the shape
@@ -1268,15 +1273,6 @@ TEST_SUITE("TemporalUnderQuantifier") {
 			" && q(x)).").value().main->get();
 	}
 
-	// Capture everything the logging core emits during f().
-	static std::string log_of(const std::function<void()>& f) {
-		auto ss = boost::make_shared<std::stringstream>();
-		auto sink = boost::log::add_console_log(*ss);
-		f();
-		boost::log::core::get()->remove_sink(sink);
-		return ss->str();
-	}
-
 	TEST_CASE("normalization keeps a temporal operator under a quantifier") {
 		auto res_r = normalize_non_temp<node_t>(temporal_under_quantifier());
 		REQUIRE( res_r.has_value() );
@@ -1287,27 +1283,20 @@ TEST_SUITE("TemporalUnderQuantifier") {
 			is_child<node_t, tau::wff_always>) != nullptr );
 	}
 
-	TEST_CASE("check_decided answers false naming the quantifier scope") {
+	TEST_CASE("check_decided reads a temporal operator under a quantifier as undecided") {
 		auto res_r = normalize_non_temp<node_t>(temporal_under_quantifier());
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
-		bool decided = true;
-		std::string log = log_of([&]() {
-			decided = check_decided<node_t>("temporal-test", res); });
-		CHECK( !decided );
-		CHECK( log.find("inside a quantifier scope") != std::string::npos );
+		CHECK( !check_decided<node_t>("temporal-test", res) );
 	}
 
-	TEST_CASE("non-temporal undecided keeps the error path") {
+	TEST_CASE("check_decided reads a non-temporal undecided formula as undecided") {
 		auto res_r = normalize_non_temp<node_t>(bv_undecided());
 		REQUIRE( res_r.has_value() );
 		tref res = res_r.value();
-		bool decided = true;
-		std::string log = log_of([&]() {
-			decided = check_decided<node_t>("bv-test", res); });
-		CHECK( !decided );
-		CHECK( log.find("could not decide") != std::string::npos );
-		CHECK( log.find("inside a quantifier scope") == std::string::npos );
+		CHECK( !check_decided<node_t>("bv-test", res) );
+		auto eq = are_nso_equivalent<node_t>(tau::_T(), bv_undecided());
+		CHECK( !eq.has_value() );
 	}
 
 	TEST_CASE("decided formulas stay decided") {
@@ -1428,9 +1417,9 @@ TEST_SUITE("normalizer helpers") {
 		tref b = tau::get("y = 0 && x = 0", wff_opts()).value_or(nullptr);
 		tref c = tau::get("x = 0 || y = 0", wff_opts()).value_or(nullptr);
 		trefs previous{ c };
-		CHECK_FALSE( is_nso_equivalent_to_any_of<node>(a, previous) );
+		CHECK_FALSE( is_nso_equivalent_to_any_of<node>(a, previous).value() );
 		previous.push_back(b);
-		CHECK( is_nso_equivalent_to_any_of<node>(a, previous) );
+		CHECK( is_nso_equivalent_to_any_of<node>(a, previous).value() );
 	}
 
 	TEST_CASE("is_bf_same_to_any_of compares Boolean functions, not trees") {
@@ -1439,9 +1428,9 @@ TEST_SUITE("normalizer helpers") {
 		tref b = tau::get("y & x", bf_opts()).value_or(nullptr);
 		tref c = tau::get("x | y", bf_opts()).value_or(nullptr);
 		trefs previous{ c };
-		CHECK_FALSE( is_bf_same_to_any_of<node>(a, previous) );
+		CHECK_FALSE( is_bf_same_to_any_of<node>(a, previous).value() );
 		previous.push_back(b);
-		CHECK( is_bf_same_to_any_of<node>(a, previous) );
+		CHECK( is_bf_same_to_any_of<node>(a, previous).value() );
 	}
 
 	TEST_CASE("build_shift_from_shift rewrites the offset of a shift node") {
@@ -1589,7 +1578,7 @@ TEST_SUITE("squeeze_absorb") {
 		tref res = squeeze_absorb<node_t>(fm);
 		CHECK( tau::get(res).to_str() == "xy|xz != 0" );
 		CHECK( count(res, tau::bf_neq) == 1 );
-		CHECK( are_nso_equivalent<node_t>(fm, res) );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 	}
 
 	TEST_CASE("conjunctions inside a disjunction use the dual assumptions") {
@@ -1603,7 +1592,7 @@ TEST_SUITE("squeeze_absorb") {
 			CAPTURE(input);
 			tref fm = main_of(src);
 			tref res = squeeze_absorb<node_t>(fm);
-			CHECK( are_nso_equivalent<node_t>(fm, res) );
+			CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 		}
 	}
 }
@@ -1619,7 +1608,7 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 		tref fm = sa_main("x != 0 || (w = 0 && (x != 0 || v = 0)).");
 		tref res = squeeze_absorb<node_t>(fm);
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(fm, res) );
+		CHECK( are_nso_equivalent<node_t>(fm, res).value() );
 	}
 
 	// An equation with no free variable is keyed by its function calls.

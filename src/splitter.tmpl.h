@@ -51,8 +51,10 @@ result<tref> tau_splitter(const tree<node<BAs...>>& t,
 // If we check a non-temporal Tau formula, it suffices to place it in "fm" and
 // the proposed splitter in "splitter".
 // Returns true when the candidate is satisfiable and not equivalent to what
-// it replaces; false otherwise, also when the rewritten clause does not
-// normalize. A solver error travels in the report.
+// it replaces; false otherwise. A question left undecided (the rewritten
+// clause does not normalize, or its satisfiability or the equivalence is
+// not decided) is no "not a splitter" and no "splitter": its error travels
+// in the report, and the callers stop their search on it.
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<bool> is_splitter(tref fm, tref splitter, tref spec_clause = nullptr) {
@@ -64,29 +66,34 @@ result<bool> is_splitter(tref fm, tref splitter, tref spec_clause = nullptr) {
 		// implication check below (sat + non-equivalence) is the correct gate.
 		auto new_spec_clause_r = normalize_with_temp_simp<node>(
 			rewriter::replace<node>(spec_clause, fm, splitter));
-		// No value when the definitions in the clause do not settle;
-		// no normalized clause means no splitter to report.
-		if (!new_spec_clause_r.has_value()) return r.with_value(false);
-		tref new_spec_clause = new_spec_clause_r.value();
+		// No value when the definitions in the clause do not settle:
+		// the error is the answer.
+		auto new_spec_clause_opt = r.merge_take(std::move(new_spec_clause_r));
+		if (!new_spec_clause_opt) return r;
+		tref new_spec_clause = *new_spec_clause_opt;
 		auto sat = r.merge_take(is_tau_formula_sat<node>(new_spec_clause));
 		if (sat.has_value() && sat.value()) {
 			LOG_DEBUG << "Satisfiable candidate clause, compared with "
 				"the spec clause: " << LOG_FM(new_spec_clause);
 			auto eq = r.merge_take(
 				are_tau_equivalent<node>(new_spec_clause, spec_clause));
-			if (!(eq.has_value() && eq.value()))
+			if (eq.has_value() && !eq.value())
 				return r.with_value(true);
 		}
 	} else {
 		// We are dealing with a non-temporal formula
 		auto sat = r.merge_take(is_non_temp_nso_satisfiable<node>(splitter));
-		if (sat.has_value() && sat.value()
-			&& !are_nso_equivalent<node>(splitter, fm)) {
-			DBG(auto impl = is_nso_impl<node>(splitter, fm);
-				assert(impl.has_value() && impl.value());)
-			return r.with_value(true);
+		if (sat.has_value() && sat.value()) {
+			auto eq = r.merge_take(
+				are_nso_equivalent<node>(splitter, fm));
+			if (eq.has_value() && !eq.value()) {
+				DBG(auto impl = is_nso_impl<node>(splitter, fm);
+					assert(impl.has_value() && impl.value());)
+				return r.with_value(true);
+			}
 		}
 	}
+	if (r.has_error()) return r;
 	return r.with_value(false);
 }
 

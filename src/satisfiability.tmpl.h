@@ -102,8 +102,8 @@ private:
 //   first such step, which is the step trying each one in turn finds.
 //
 // The argument needs every fixpoint implication decided. An undecided one
-// stops find_fixpoint_phi with an error; find_fixpoint_chi counts it as
-// false and takes another step.
+// stops either search with an error: counted as false, it took another
+// step, and a chain whose implications all stay undecided never ended.
 //
 // The number of steps can still be large: a bv[N] counter takes one step
 // per value. nlang decides its atoms by a language model, whose answers
@@ -1129,9 +1129,9 @@ result<std::pair<tref, int_t>> find_fixpoint_phi(tref base_fm,
  * @return A `result` carrying the pair `(chi, steps)`: `chi` is the
  * normalized fixpoint over constant-time variables anchored at
  * @p time_point, and `steps` is the number of steps taken. A failed
- * result means a normalization failed or the time budget ran out. An
- * undecided fixpoint implication counts as false, and the search takes
- * another step. The search has no step cap: it polls the user's limits.
+ * result means a normalization failed, the time budget ran out or a
+ * fixpoint implication went undecided (no fixpoint can be confirmed). The
+ * search has no step cap: it polls the user's limits.
  * @endinternal
  *
  * @par Example
@@ -1167,8 +1167,9 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 		if (weakening) next = tau::build_wff_or(st_now, next);
 		return normalize_non_temp<node>(tau::build_wff_and(chi_now, next));
 	};
+	bool undecided = false;
 	auto impl = [&](tref a, tref b) {
-		return fixpoint_implies<node>(r, a, b);
+		return fixpoint_implies<node>(r, a, b, &undecided);
 	};
 
 	TAU_TRY(tref chi_prev, normalize_non_temp<node>(
@@ -1190,6 +1191,12 @@ result<std::pair<tref, int_t>> find_fixpoint_chi(tref chi_base, tref st,
 			return r.with_error(code::solver_error,
 				"the search stopped once a solver question went "
 				"unanswered");
+		// as in find_fixpoint_phi: an implication read as false took
+		// another step, and one that stays undecided never ended
+		if (undecided)
+			return r.with_error(code::solver_error,
+				"the search stopped once a fixpoint implication "
+				"went undecided: no fixpoint can be confirmed");
 		check_limits();
 		// the same tree again: every later iterate is this tree, and the
 		// test at the lookback holds at once (as in find_fixpoint_phi)
