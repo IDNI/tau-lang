@@ -338,8 +338,9 @@ struct api {
 	 */
 	static void set_max_consistency_subsets(size_t n);
 	/**
-	 * @brief Bound the string-keyed synthesis caches (FIFO eviction,
-	 * LG-27); default 4096 entries, 0 = unbounded.
+	 * @brief Bound the string-keyed synthesis caches and the verdict memos
+	 * keyed on a start time (FIFO eviction); default 4096 entries,
+	 * 0 = unbounded.
 	 */
 	static void set_cache_bound(size_t n);
 	/**
@@ -584,8 +585,8 @@ struct api {
 	/// The effective consistency-subset check cap per atom group
 	/// (default 4096, 0 = unlimited).
 	static size_t get_max_consistency_subsets();
-	/// The effective bound of the string-keyed synthesis caches
-	/// (default 4096, 0 = unbounded).
+	/// The effective bound of the string-keyed synthesis caches and the
+	/// verdict memos keyed on a start time (default 4096, 0 = unbounded).
 	static size_t get_cache_bound();
 	/// The effective oracle's mixed-type coverage cap
 	/// (default 256, 0 = unlimited).

@@ -6,6 +6,7 @@
 #include "solver_types.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "heuristics/preprocess_placement.h"
+#include "bounded_cache.h"
 #include "global_limits.h"
 
 #include <cstdlib>
@@ -2539,8 +2540,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 						TAU_TO_STR(t)) }});
 	}
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, std::pair<int_t, int_t>>,
-		tref, subtree_pair_less<node, std::pair<int_t, int_t>>>;
+	// bounded: a running specification's updates ask at new start times
+	using cache_t = bounded_cache<std::pair<tref, std::pair<int_t, int_t>>,
+		tref, subtree_pair_less<node, std::pair<int_t, int_t>>, 0,
+		&cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	auto cache_key = [&](tref f) {
 		return std::make_pair(f,
@@ -3298,8 +3301,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// the memos are keyed on the formula as given; fm is rewritten below
 	[[maybe_unused]] const tref key_fm = fm;
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, std::pair<int_t, int_t>>,
-		bool, subtree_pair_less<node, std::pair<int_t, int_t>>>;
+	// bounded: a running specification's updates ask at new start times
+	using cache_t = bounded_cache<std::pair<tref, std::pair<int_t, int_t>>,
+		bool, subtree_pair_less<node, std::pair<int_t, int_t>>, 0,
+		&cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const auto cache_key = std::make_pair(key_fm,
 		std::make_pair(start_time, clause_aw_warm_up));

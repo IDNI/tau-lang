@@ -288,8 +288,8 @@ inline const option_set tau_core_option_set{ {
 		"cap the revision alternatives kept per specification part, "
 		"dropping middle preference tiers (0 = unlimited)" },
 	{ "cache-bound", "run", std::size_t{ cache_bound },
-		"bound the string-keyed synthesis caches, FIFO eviction "
-		"(0 = unbounded)" },
+		"bound the synthesis caches and the verdict memos keyed on a "
+		"start time, FIFO eviction (0 = unbounded)" },
 	{ "tref-budget", "run", std::size_t{ tref_budget_param },
 		"cap the live interned tree nodes; an api call that starts "
 		"with the store at or above the cap fails instead of running "
