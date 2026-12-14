@@ -3387,12 +3387,11 @@ does not start.
 
 The syntax of a stream definition is
 ```
-stream_definition => stream_name [member_path] [":" type] ":=" ("in" | "out") stream
+stream_definition => stream_name [":" type] ":=" ("in" | "out") stream
 ```
 where `stream_name` is the name of the stream, `type` is a supported type (`tau`,
 `sbf`, `bv[8]`, `qlt`, `qint`, `nlang`, `hsb`, ..., or a user-defined type — see
-[Abstract data types](#abstract-data-types)), `member_path` is an optional
-tuple-member path (also discussed there), `in` marks an input stream and `out`
+[Abstract data types](#abstract-data-types)), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
 file from/into which to read/write (always in double quotes, as in `file("log.tau")`). The first read of an
@@ -3416,6 +3415,13 @@ or, using an arbitrary stream name,
 ```
 sensor : bv[8] := in file("samples.in")
 ```
+
+A stream definition names a whole stream: a specification refuses a member
+path in the name, as in `o.a : sbf := out console`, and a stream with members
+is declared with a tuple type instead (see
+[Tuple-typed streams](#tuple-typed-streams)). In the REPL, where a `.` ends a
+command, that line reads as the term `o` followed by a definition of a stream
+named `a`.
 
 Write each file stream definition in a command of its own, or end each with a
 `.` (`data := in file("a.in"). sink := out file("b.out").`): two on one line
