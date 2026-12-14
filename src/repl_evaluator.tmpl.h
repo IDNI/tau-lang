@@ -201,16 +201,18 @@ tref repl_evaluator<BAs...>::get_(typename node::type nt, tref n,
 {
 	if (tau::get(n).is(nt)) return n;
 	else if (tau::get(n).is(tau::history)) {
-		if (auto check = history_retrieve(n); check) {
-			const auto& h = check.value().first;
-			if (tau::get(h).is(nt))
-				return history_usable(h->get(), tau::get(n).to_str())
-					? h->get() : nullptr;
-			else if (!suppress_error)
-				print_error(code::invalid_argument,
-					"Argument has a wrong type");
-			return nullptr;
-		}
+		// with suppress_error, a missing entry is left to the reading
+		// that follows, which reports it
+		auto check = history_retrieve(n, suppress_error);
+		if (!check) return nullptr;
+		const auto& h = check.value().first;
+		if (tau::get(h).is(nt))
+			return history_usable(h->get(), tau::get(n).to_str())
+				? h->get() : nullptr;
+		else if (!suppress_error)
+			print_error(code::invalid_argument,
+				"Argument has a wrong type");
+		return nullptr;
 	}
 	if (!suppress_error)
 		print_error(code::invalid_argument, "Argument has a wrong type");
@@ -298,12 +300,14 @@ tref repl_evaluator<BAs...>::get_any(tref arg) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
-	// A history entry this mode cannot use is refused once here: both
-	// readings below would refuse it, each with the message.
-	if (tau::get(arg).is(tau::history))
-		if (auto h = history_retrieve(tt(arg), true); h
-			&& !history_usable(h.value().first->get(),
-				tau::get(arg).to_str())) return nullptr;
+	// A history entry that does not exist, or that this mode cannot use,
+	// is refused once here: both readings below would refuse it, each with
+	// the message.
+	if (tau::get(arg).is(tau::history)) {
+		auto h = history_retrieve(tt(arg));
+		if (!h || !history_usable(h.value().first->get(),
+			tau::get(arg).to_str())) return nullptr;
+	}
 	// The command's input in full, as written: a stream named with a
 	// prefix Tau keeps for its own streams is refused, as `run` refuses it
 	// in a spec file, in the main formula and in a definition given with
@@ -2410,7 +2414,7 @@ void repl_evaluator<BAs...>::early_time_warn_cmd() const {
 	tref cmd = cmd_as_written_;
 	subtree_map<node, tref> held;
 	// a missing history entry is reported by the command itself: looked up
-	// here without a message (review c16-03: it was reported a third time)
+	// here without a message
 	for (tref h : tau::get(cmd).select_top(is<node, tau::history>))
 		if (auto pos = get_history_index(tt(h), H.size(), true); pos)
 			held[h] = H[pos.value()]->get();
