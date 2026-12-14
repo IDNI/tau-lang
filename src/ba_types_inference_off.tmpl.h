@@ -543,8 +543,203 @@ struct off_typer {
 		return (int)items.size() - 1;
 	}
 
+	/// A term whose operands are being read: its item, the segments of
+	/// its operands and how many of them are read.
+	struct read_frame {
+		item it;
+		size_t a = 0, b = 0;
+		size_t next = 0;
+		/// a call: the parameter types, its arguments read, and whether
+		/// the operand being read is its fallback
+		const std::vector<size_t>* ps = nullptr;
+		size_t nargs = 0;
+		bool in_fallback = false;
+		bool fallback_done = false;
+	};
+	/// The terms of the current read whose operands are being read,
+	/// innermost last.
+	std::vector<read_frame> frames;
+	/// What read_one returns for a term whose operands are still to read.
+	static constexpr int pending = -2;
+
+	int push_frame(item it, size_t a = 0, size_t b = 0,
+		const std::vector<size_t>* ps = nullptr)
+	{
+		read_frame f;
+		f.it = std::move(it), f.a = a, f.b = b, f.ps = ps;
+		frames.push_back(std::move(f));
+		return pending;
+	}
+
 	/// Reads the term @p bfn (a `bf` node) into items, in segment @p s.
+	/// A term is read with a stack of its own, not the call stack: a term
+	/// is as deep as the input writes it (a sum of 2000 operands, left
+	/// nested, is 2000 levels deep). Each item is added after the items of
+	/// its operands, which are read left to right.
 	int read(tref bfn, size_t s) {
+		frames.clear();
+		int r = read_one(bfn, s);
+		while (!frames.empty()) {
+			if (err) { frames.clear(); return -1; }
+			if (r != pending) read_took(frames.back(), r);
+			auto nx = read_next(frames.back());
+			if (err) { frames.clear(); return -1; }
+			if (nx) { r = read_one(nx->first, nx->second); continue; }
+			read_frame done = std::move(frames.back());
+			frames.pop_back();
+			r = read_finish(done);
+		}
+		return err ? -1 : r;
+	}
+
+	/// The operand of @p f to read next and its segment; nullopt when every
+	/// operand is read (or on an error, with err set).
+	std::optional<std::pair<tref, size_t>> read_next(read_frame& f) {
+		const auto& in = tau::get(f.it.inner);
+		const size_t s = f.it.seg;
+		switch (f.it.nt) {
+		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
+		case tau::bf_nand: case tau::bf_nor: case tau::bf_xnor:
+		case tau::bf_neg:
+			if (f.next < in.children_size())
+				return std::pair{ in.child(f.next++), s };
+			return std::nullopt;
+		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
+		case tau::bf_max:
+			if (f.next == 0) return ++f.next, std::pair{ in.child(0), f.a };
+			if (f.next == 1) return ++f.next, std::pair{ in.child(1), f.b };
+			return std::nullopt;
+		case tau::bf_div: case tau::bf_mod: {
+			// `/` has the width of the dividend, `%` of the divisor
+			const bool div = f.it.nt == tau::bf_div;
+			if (f.next == 0)
+				return ++f.next, std::pair{ in.child(0), div ? s : f.a };
+			if (f.next == 1)
+				return ++f.next, std::pair{ in.child(1), div ? f.a : s };
+			return std::nullopt;
+		}
+		case tau::bf_shr: case tau::bf_shl:
+			if (f.next == 0) return ++f.next, std::pair{ in.child(0), f.a };
+			return std::nullopt;
+		case tau::bf_ref: {
+			tref ref = in.first();
+			if (tref args = tt(ref) | tau::ref_args | tt::ref;
+				args && f.nargs < tau::get(args).children_size())
+			{
+				const size_t i = f.nargs++;
+				tref a = tau::get(args).child(i);
+				const auto& at = tau::get(a);
+				if (!at.is(tau::ref_arg) || at.children_size() != 1) {
+					fail("unexpected argument "
+						+ off_str<node>(a) + " under overflow off");
+					return std::nullopt;
+				}
+				size_t as = new_seg();
+				if (f.ps && i < f.ps->size() && (*f.ps)[i]
+					&& !is_untyped<node>((*f.ps)[i]))
+				{
+					param_of[as] = { (*f.ps)[i], f.it.sig, i, a };
+					set_type(as, (*f.ps)[i], a);
+				}
+				return std::pair{ at.first(), as };
+			}
+			if (f.fallback_done) return std::nullopt;
+			f.fallback_done = true;
+			if (tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
+				fb && tau::get(fb).is(tau::bf))
+			{
+				if (tau::get(fb).find_top([](tref x) {
+					return tau::get(x).is(tau::bf_div)
+						|| tau::get(x).is(tau::bf_mod); }))
+				{
+					fail("a fallback that divides is not supported "
+						"under overflow off yet: "
+						+ off_str<node>(fb));
+					return std::nullopt;
+				}
+				f.in_fallback = true;
+				return std::pair{ fb, s };
+			}
+			return std::nullopt;
+		}
+		case tau::bf_fall: case tau::bf_fex:
+			if (f.next == 0)
+				return ++f.next, std::pair{
+					in.child(in.children_size() - 1), s };
+			return std::nullopt;
+		}
+		return std::nullopt;
+	}
+
+	/// The operand of @p f just read is the item @p r.
+	void read_took(read_frame& f, int r) {
+		if (f.it.nt == tau::bf_ref) {
+			if (f.in_fallback) f.it.fallback = r;
+			else f.it.args.push_back(r);
+		} else f.it.ch.push_back(r);
+	}
+
+	/// Adds the item of @p f, whose operands are read, with its width
+	/// constraint.
+	int read_finish(read_frame& f) {
+		item& it = f.it;
+		const size_t s = it.seg, nt = it.nt;
+		const auto& in = tau::get(it.inner);
+		switch (nt) {
+		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
+		case tau::bf_max: {
+			int self = add_item(std::move(it));
+			cons.push_back({ nt == tau::bf_add ? c_add
+				: nt == tau::bf_mul ? c_mul : c_max,
+				s, f.a, f.b, 0, self });
+			return self;
+		}
+		case tau::bf_div: case tau::bf_mod: {
+			it.divisor = 1;
+			check_bound_divisor(in.child(1), it.bf);
+			int self = add_item(std::move(it));
+			cons.push_back({ c_same_family, s, f.a, f.a, 0, self });
+			return self;
+		}
+		case tau::bf_shr: case tau::bf_shl: {
+			const size_t a = f.a;
+			tref bfn = it.bf;
+			auto k = literal_amount(in.child(1));
+			if (k && !amount_well_typed(in.child(1))) return -1;
+			if (!k) {
+				fail("`" + off_str<node>(bfn) + "` shifts by `"
+					+ off_str<node>(in.child(1)) + "`: under overflow off "
+					"only a constant amount is supported for now. Write "
+					"the amount as one number, as in `x << {2}`");
+				return -1;
+			}
+			item am;
+			am.kind = i_amount, am.bf = in.child(1);
+			am.inner = tau::get(in.child(1)).first();
+			am.nt = tau::get(in.child(1)).first_tree().get_type();
+			am.seg = a, am.amount = *k;
+			it.ch.push_back(add_item(std::move(am)));
+			it.amount = *k;
+			int self = add_item(std::move(it));
+			// `<<` widens by the amount, `>>` keeps the operand's width;
+			// both need a family with arithmetic
+			if (nt == tau::bf_shl)
+				cons.push_back({ c_shl, s, a, a, *k, self });
+			else cons.push_back({ c_same_family, s, s, s, 0, self });
+			return self;
+		}
+		case tau::bf_fall: case tau::bf_fex:
+			bound_segs.pop_back();
+			bound_stack.pop_back();
+			return add_item(std::move(it));
+		default:
+			return add_item(std::move(it));
+		}
+	}
+
+	/// Reads the term @p bfn alone: its item, or pending when it has
+	/// operands to read (a frame of read), or -1 on an error.
+	int read_one(tref bfn, size_t s) {
 		if (err) return -1;
 		const auto& b = tau::get(bfn);
 		if (!b.is(tau::bf) || b.children_size() != 1) {
@@ -652,20 +847,13 @@ struct off_typer {
 				segs[find(s)].nonzero_leaf = true;
 				if (!segs[find(s)].culprit) segs[find(s)].culprit = bfn;
 			}
-			for (tref c : in.children()) it.ch.push_back(read(c, s));
-			return add_item(std::move(it));
+			return push_frame(std::move(it));
 		}
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
 		case tau::bf_max: {
 			it.kind = i_arith;
 			size_t a = new_seg(), bb = new_seg();
-			it.ch.push_back(read(in.child(0), a));
-			it.ch.push_back(read(in.child(1), bb));
-			int self = add_item(std::move(it));
-			cons.push_back({ nt == tau::bf_add ? c_add
-				: nt == tau::bf_mul ? c_mul : c_max,
-				s, a, bb, 0, self });
-			return self;
+			return push_frame(std::move(it), a, bb);
 		}
 		case tau::bf_sub: {
 			fail("`" + off_str<node>(bfn) + "` is a difference of "
@@ -677,49 +865,15 @@ struct off_typer {
 		}
 		case tau::bf_div: case tau::bf_mod: {
 			it.kind = i_arith;
-			// `/` has the width of the dividend, `%` of the divisor
+			// the segment of the operand that is not the result's
 			size_t other = new_seg();
-			if (nt == tau::bf_div) {
-				it.ch.push_back(read(in.child(0), s));
-				it.ch.push_back(read(in.child(1), other));
-			} else {
-				it.ch.push_back(read(in.child(0), other));
-				it.ch.push_back(read(in.child(1), s));
-			}
-			it.divisor = 1;
-			check_bound_divisor(in.child(1), bfn);
-			int self = add_item(std::move(it));
-			cons.push_back({ c_same_family, s, other, other, 0, self });
-			return self;
+			return push_frame(std::move(it), other);
 		}
 		case tau::bf_shr: case tau::bf_shl: {
 			// owner, 2 December: a shift only by a constant for now
 			it.kind = i_arith;
 			size_t a = nt == tau::bf_shl ? new_seg() : s;
-			it.ch.push_back(read(in.child(0), a));
-			auto k = literal_amount(in.child(1));
-			if (k && !amount_well_typed(in.child(1))) return -1;
-			if (!k) {
-				fail("`" + off_str<node>(bfn) + "` shifts by `"
-					+ off_str<node>(in.child(1)) + "`: under overflow off "
-					"only a constant amount is supported for now. Write "
-					"the amount as one number, as in `x << {2}`");
-				return -1;
-			}
-			item am;
-			am.kind = i_amount, am.bf = in.child(1);
-			am.inner = tau::get(in.child(1)).first();
-			am.nt = tau::get(in.child(1)).first_tree().get_type();
-			am.seg = a, am.amount = *k;
-			it.ch.push_back(add_item(std::move(am)));
-			it.amount = *k;
-			int self = add_item(std::move(it));
-			// `<<` widens by the amount, `>>` keeps the operand's width;
-			// both need a family with arithmetic
-			if (nt == tau::bf_shl)
-				cons.push_back({ c_shl, s, a, a, *k, self });
-			else cons.push_back({ c_same_family, s, s, s, 0, self });
-			return self;
+			return push_frame(std::move(it), a);
 		}
 		case tau::bf_cast: {
 			it.kind = i_cast;
@@ -822,41 +976,9 @@ struct off_typer {
 			const std::vector<size_t>* ps = nullptr;
 			if (auto p = st.params.find(lookup); p != st.params.end())
 				ps = &p->second;
-			size_t i = 0;
-			if (tref args = tt(ref) | tau::ref_args | tt::ref; args)
-				for (tref a : tau::get(args).children()) {
-					const auto& at = tau::get(a);
-					if (!at.is(tau::ref_arg) || at.children_size() != 1) {
-						fail("unexpected argument "
-							+ off_str<node>(a) + " under overflow off");
-						return -1;
-					}
-					size_t as = new_seg();
-					if (ps && i < ps->size() && (*ps)[i]
-						&& !is_untyped<node>((*ps)[i]))
-					{
-						param_of[as] = { (*ps)[i], it.sig, i, a };
-						set_type(as, (*ps)[i], a);
-					}
-					it.args.push_back(read(at.first(), as));
-					++i;
-				}
-			if (tref fb = tt(ref) | tau::fp_fallback | tt::first | tt::ref;
-				fb && tau::get(fb).is(tau::bf))
-			{
-				if (tau::get(fb).find_top([](tref x) {
-					return tau::get(x).is(tau::bf_div)
-						|| tau::get(x).is(tau::bf_mod); }))
-				{
-					fail("a fallback that divides is not supported "
-						"under overflow off yet: "
-						+ off_str<node>(fb));
-					return -1;
-				}
-				it.fallback = read(fb, s);
-			}
 			(void)r;
-			return add_item(std::move(it));
+			// the arguments, then the fallback (read_next)
+			return push_frame(std::move(it), 0, 0, ps);
 		}
 		case tau::bf_fall: case tau::bf_fex: {
 			it.kind = i_quant;
@@ -877,12 +999,10 @@ struct off_typer {
 					if (own && !type_needs_param<node>(own))
 						set_type(s, own, v);
 				}
+			// popped when the body is read (read_finish)
 			bound_stack.push_back(std::move(bound));
 			bound_segs.push_back(std::move(bound_map));
-			it.ch.push_back(read(in.child(n_ch - 1), s));
-			bound_segs.pop_back();
-			bound_stack.pop_back();
-			return add_item(std::move(it));
+			return push_frame(std::move(it));
 		}
 		default:
 			fail("`" + off_str<node>(bfn) + "` is not supported under "
