@@ -1633,6 +1633,7 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 		auto io = tau::get(fm).select_top(is_child<node, tau::io_var>);
 		return fm_at_time_point<node>(fm, io, t);
 	};
+	const tref one_hot = mealy_one_hot<node>(sv);
 	tref all = tau::_T();
 	for (int_t t = 0; t < std::max<int_t>(warmup, 1); ++t) {
 		std::vector<std::pair<tref, std::string>> atoms_t;
@@ -1663,8 +1664,7 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 					build_state_bit_eq<node>(sv[s], -1, true)),
 				from_s));
 		}
-		TAU_TRY(tref at_t,
-			at(tau::build_wff_and(step, mealy_one_hot<node>(sv)), t));
+		TAU_TRY(tref at_t, at(tau::build_wff_and(step, one_hot), t));
 		all = tau::build_wff_and(all, at_t);
 	}
 	return r.with_value(all);
