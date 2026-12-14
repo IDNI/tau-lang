@@ -435,9 +435,17 @@ add_repl_test(cli-no_charvar_prints_conjunction
 # make_cli drops ASCII 22 (Ctrl-V) from a line: "&\026&" reads as "&&"
 add_multiline_repl_test(cli-ctrl_v_is_dropped "%1[^:]*: F"
 	NO_FAIL_REGEX STDIN "sat x = 0 &\\026& x != 0\\nq\\n")
-# --ltl-guard-max-cubes lands in the global `get ltl-guard-max-cubes` reads
-add_repl_test(cli-ltl_guard_max_cubes_flag "get ltl-guard-max-cubes"
-	"ltl-guard-max-cubes: *3" FLAGS --ltl-guard-max-cubes 3)
+# ltl-guard-max-cubes is gone (a HOA label is read into all its cubes): its
+# flag and the short form -U are unknown, and tau ends with exit status 1
+# before any command runs.
+add_raw_repl_test(cli-ltl_guard_max_cubes_flag_is_unknown
+	"out=$(${TAU_RUN} --ltl-guard-max-cubes 3 -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 [^\r\n]*Unknown option \\(name=--ltl-guard-max-cubes\\)"
+	FAIL_REGEX "exit=[02-9]|%[0-9]+: ")
+add_raw_repl_test(cli-ltl_guard_max_cubes_short_flag_is_unknown
+	"out=$(${TAU_RUN} -U 3 -e 'sat T' 2>&1); echo \"exit=$? $out\""
+	"exit=1 [^\r\n]*Unknown option \\(name=-U\\)"
+	FAIL_REGEX "exit=[02-9]|%[0-9]+: ")
 # a spec file that does not parse is reported and the run ends
 add_raw_repl_test(cli-spec_file_parse_error
 	"printf 'o1[t] = = 1.\\n' > cli_bad_spec_fixture.tau && ${TAU_RUN} cli_bad_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_bad_spec_fixture.tau; exit $r"

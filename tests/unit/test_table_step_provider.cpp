@@ -95,11 +95,13 @@ bool atom_holds(tref tmpl, const assignment<node_t>& memory,
 
 TEST_SUITE("table_step_provider") {
 
-	// A label past ltl-guard-max-cubes refuses the table, as it refuses the
+	// Every cube of a label is a row of the table, however many there are;
+	// a label that does not read refuses the table, as it refuses the
 	// generated program: an omitted edge would drop a transition of the
-	// strategy from the run.
-	TEST_CASE("an edge label past ltl-guard-max-cubes refuses the table"
-		* doctest::skip(!ltlsynt_available())) {
+	// strategy from the run. The wide label is the label of the edge 600
+	// times over, the same label with 600 times its cubes.
+	TEST_CASE("an edge label of many cubes gives a table, and one that does "
+		"not read refuses it" * doctest::skip(!ltlsynt_available())) {
 		std::string ct = carrier_type_str();
 		std::string spec = "G(o1[t]" + ct + " = {1}" + ct
 			+ " <-> i1[t]" + ct + " = {1}" + ct + ").";
@@ -117,15 +119,17 @@ TEST_SUITE("table_step_provider") {
 		auto sol = r.value();
 		REQUIRE(sol.has_value());
 		REQUIRE(make_table_provider<node_t>(*sol).has_value());
-		auto capped = *sol;
-		REQUIRE(!capped.aut.edges.empty());
-		REQUIRE(!capped.aut.edges[capped.aut.initial_state].empty());
-		capped.aut.edges[capped.aut.initial_state][0].guard_label = "0 | !0";
-		const size_t saved = ltl_guard_max_cubes_param;
-		ltl_guard_max_cubes_param = 1;
-		auto table = make_table_provider<node_t>(capped);
-		ltl_guard_max_cubes_param = saved;
-		CHECK(table.has_error());
+		REQUIRE(!sol->aut.edges.empty());
+		REQUIRE(!sol->aut.edges[sol->aut.initial_state].empty());
+		auto wide = *sol;
+		auto& label = wide.aut.edges[wide.aut.initial_state][0].guard_label;
+		const std::string once = "(" + label + ")";
+		label = once;
+		for (size_t i = 1; i < 600; ++i) label += " | " + once;
+		CHECK(make_table_provider<node_t>(wide).has_value());
+		auto unread = *sol;
+		unread.aut.edges[unread.aut.initial_state][0].guard_label = "0 |";
+		CHECK(make_table_provider<node_t>(unread).has_error());
 	}
 
 	TEST_CASE("propositional spec: table provider matches the solve provider"

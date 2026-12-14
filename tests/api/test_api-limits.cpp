@@ -396,15 +396,12 @@ TEST_SUITE("Tau API - runtime limits") {
 
 	TEST_CASE("ltl game caps write their parameters verbatim") {
 		const size_t s1 = ltl_hoa_max_states_param;
-		const size_t s2 = ltl_guard_max_cubes_param;
 		const size_t s3 = ltl_max_refinement_rounds_param;
 		const size_t s4 = ltl_window_max_paths_param;
 		tau_api::set_ltl_hoa_max_states(77);
 		CHECK( ltl_hoa_max_states() == 77 );
 		tau_api::set_ltl_hoa_max_states(0);
 		CHECK( ltl_hoa_max_states() == 0 );
-		tau_api::set_ltl_guard_max_cubes(5);
-		CHECK( ltl_guard_max_cubes() == 5 );
 		tau_api::set_ltl_max_refinement_rounds(9);
 		CHECK( ltl_max_refinement_rounds() == 9 );
 		tau_api::set_ltl_max_refinement_rounds(0);
@@ -412,9 +409,28 @@ TEST_SUITE("Tau API - runtime limits") {
 		tau_api::set_ltl_window_max_paths(11);
 		CHECK( ltl_window_max_paths() == 11 );
 		ltl_hoa_max_states_param = s1;
-		ltl_guard_max_cubes_param = s2;
 		ltl_max_refinement_rounds_param = s3;
 		ltl_window_max_paths_param = s4;
+	}
+
+	// ltl-guard-max-cubes is gone: a HOA label is read into all its cubes.
+	// The api has no setter or getter of it, count_limits() no entry, the
+	// option registry no option, and its variable is not read (a garbage
+	// value is no error).
+	template <typename A>
+	static constexpr bool has_ltl_guard_max_cubes =
+		requires { A::set_ltl_guard_max_cubes(size_t{ 2 }); }
+		|| requires { A::get_ltl_guard_max_cubes(); };
+
+	TEST_CASE("ltl-guard-max-cubes is on no surface") {
+		CHECK_FALSE( has_ltl_guard_max_cubes<tau_api> );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string(l.name) != "ltl_guard_max_cubes" );
+		CHECK_FALSE( idni::options().set_text("ltl-guard-max-cubes", "3")
+			.has_value() );
+		CHECK_FALSE( idni::options().get_text("ltl-guard-max-cubes")
+			.has_value() );
+		CHECK( load_env_with("TAU_LTL_GUARD_MAX_CUBES", "abc") );
 	}
 
 	TEST_CASE("consistency caps write their parameters verbatim") {
@@ -443,8 +459,6 @@ TEST_SUITE("Tau API - runtime limits") {
 		const cap caps[] = {
 			{ "TAU_LTL_HOA_MAX_STATES", &ltl_hoa_max_states_param,
 				&ltl_hoa_max_states },
-			{ "TAU_LTL_GUARD_MAX_CUBES", &ltl_guard_max_cubes_param,
-				&ltl_guard_max_cubes },
 			{ "TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES",
 				&ltl_ctl_star_tableau_max_states_param,
 				&ltl_ctl_star_tableau_max_states },
@@ -968,7 +982,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			&max_consistency_subsets_param);
 		check(&tau_api::set_max_cover_products, &max_cover_products_param);
 		check(&tau_api::set_ltl_hoa_max_states, &ltl_hoa_max_states_param);
-		check(&tau_api::set_ltl_guard_max_cubes, &ltl_guard_max_cubes_param);
 		check(&tau_api::set_ltl_ctl_star_tableau_max_states,
 			&ltl_ctl_star_tableau_max_states_param);
 		check(&tau_api::set_ltl_max_refinement_rounds,

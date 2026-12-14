@@ -334,10 +334,6 @@ NB_MODULE(tau, m) {
 			"States of the tableau that decides a CTL* E asked at "
 			"several steps (--ltl-ctl-star-tableau-max-states); "
 			"default 64, 0 = unlimited." },
-		{ "set_ltl_guard_max_cubes",
-			&tau_api::set_ltl_guard_max_cubes,
-			"DNF cubes a HOA guard may expand into in the Algorithm "
-			"D game (--ltl-guard-max-cubes); 0 = unlimited." },
 		{ "set_ltl_max_refinement_rounds",
 			&tau_api::set_ltl_max_refinement_rounds,
 			"ABA-oracle refinement rounds of a realizability check "

@@ -1,0 +1,47 @@
+#!/bin/sh
+# Test stub standing in for Spot's ltlsynt. It runs the real ltlsynt, the
+# next one on PATH, and prints its answer with every edge label of a HOA
+# written as 600 copies of itself joined by '|': the label means what it
+# meant, and its sum of products has 600 times its products, as a label
+# over many propositions has. TAU_STUB_WIDE names the HOA widened: `game`
+# (the game of --print-game-hoa), `strategy` (every other HOA), or anything
+# else for both. The probes tau makes before it trusts an ltlsynt
+# (ltlsynt_probes in src/backends/spot/spot.tmpl.h; only they pass -f) are
+# answered as the real ltlsynt answers them.
+self=$(cd "$(dirname "$0")" && pwd)
+real=
+old_ifs=$IFS
+IFS=:
+for d in $PATH; do
+	[ -n "$d" ] || continue
+	[ "$(cd "$d" 2>/dev/null && pwd)" = "$self" ] && continue
+	if [ -x "$d/ltlsynt" ]; then real="$d/ltlsynt"; break; fi
+done
+IFS=$old_ifs
+if [ -z "$real" ]; then
+	echo "wide_labels stub: no real ltlsynt found" >&2
+	exit 2
+fi
+[ "$1" = -f ] && exec "$real" "$@"
+game=no
+for a in "$@"; do [ "$a" = --print-game-hoa ] && game=yes; done
+widen=yes
+case "${TAU_STUB_WIDE:-both}:$game" in
+	game:no|strategy:yes) widen=no ;;
+esac
+[ $widen = yes ] || exec "$real" "$@"
+out=$("$real" "$@")
+rc=$?
+printf '%s\n' "$out" | awk '
+	/^--BODY--/ { body = 1; print; next }
+	/^--END--/ { body = 0; print; next }
+	body && /^\[/ {
+		i = index($0, "]")
+		lab = "(" substr($0, 2, i - 2) ")"
+		w = lab
+		for (k = 1; k < 600; ++k) w = w " | " lab
+		print "[" w "]" substr($0, i + 1)
+		next
+	}
+	{ print }'
+exit $rc
