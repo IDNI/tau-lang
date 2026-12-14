@@ -374,4 +374,19 @@ TEST_SUITE("the hash of a function by its names") {
 		CHECK( (p ^ q)->hash() != (p & ~q)->hash() );
 		CHECK( ((p & q) | (p & ~q))->hash() == p->hash() );
 	}
+
+	TEST_CASE("two functions whose hashes meet are ordered by their names") {
+		// the points of these two names meet; the first name is created
+		// first, so its variable has the smaller number
+		const auto a = named("x1797752304051701911"),
+			b = named("x923986317444864846");
+		REQUIRE( a->hash() == b->hash() );
+		// split on x1797752304051701911, the first name: a is 1 there
+		CHECK( (a <=> b) > 0 );
+		CHECK( (b <=> a) < 0 );
+		CHECK( (a <=> a) == 0 );
+		// the hash still comes first
+		const auto c = named("hash-by-names-p");
+		CHECK( ((a <=> c) < 0) == (a->hash() < c->hash()) );
+	}
 }

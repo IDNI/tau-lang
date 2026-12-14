@@ -37,3 +37,25 @@ foreach(_first a b)
 		"run 1 steps G (o1[t] = {a}:sbf || o1[t] = {b}:sbf)"
 		FLAGS --benchmarks=false -S error)
 endforeach()
+
+# Two names whose points meet: x1797752304051701911 and x923986317444864846
+# hash alike, so {x1797752304051701911} and {x923986317444864846} do too, and
+# their order was the order of the references, the order in which the session
+# met the names. Two functions whose hashes meet are now ordered by their
+# names: the first name splits them.
+set(_sbf_hash_a "x1797752304051701911")
+set(_sbf_hash_b "x923986317444864846")
+set(_sbf_hash_meet "x:sbf = {${_sbf_hash_a}}:sbf || x:sbf = {${_sbf_hash_b}}:sbf")
+set(_sbf_hash_pre_fresh "n {0}:sbf")
+set(_sbf_hash_pre_after_a "n {${_sbf_hash_a}}:sbf")
+set(_sbf_hash_pre_after_b "n {${_sbf_hash_b}}:sbf")
+foreach(_case fresh after_a after_b)
+	add_multiline_repl_test(sbf_hash_by_names-meet_normalize_${_case}
+		"%2: x = \\{ ${_sbf_hash_b} \\}:sbf \\|\\| x = \\{ ${_sbf_hash_a} \\}:sbf[\r\n]"
+		"${_sbf_hash_pre_${_case}}" "normalize ${_sbf_hash_meet}"
+		FLAGS --benchmarks=false -S error)
+	add_multiline_repl_test(sbf_hash_by_names-meet_solve_${_case}
+		"x := \\{ ${_sbf_hash_b} \\}:sbf[\r\n]"
+		"${_sbf_hash_pre_${_case}}" "solve ${_sbf_hash_meet}"
+		FLAGS --benchmarks=false -S error)
+endforeach()
