@@ -184,10 +184,16 @@ result<bool> var_free_holds(tref eq) {
 		return r.with_error(code::unsupported_operation,
 			"a comparison of a tau constant is undecided",
 			{{label::value, tau::get(v).to_str()}});
-	// Any other comparison that stays, such as one of free captures (no
-	// variables of the answer: a solution may give them any value), holds
-	// unless it reduced to F, as before.
-	return r.with_value(true);
+	// A comparison of free captures that stays holds: they are no
+	// variables of the answer, and a solution may give them any value. Any
+	// other comparison that stays is between constants the hooks did not
+	// decide, and taking it as holding accepted a candidate nothing
+	// checked: it is undecided, and so is the solution.
+	if (tau::get(v).find_top(is<node, tau::capture>))
+		return r.with_value(true);
+	return r.with_error(code::solver_error,
+		"a comparison of constants stayed undecided",
+		{{label::value, truncate_for_message(tau::get(v).to_str())}});
 }
 
 /**
@@ -2692,19 +2698,19 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				return v;
 		return nullptr;
 	};
+	// A proof, not a give-up: a point that nothing bounds takes every
+	// value of a dense order without ends, so no solution is least or
+	// greatest, and the answer says that there is none.
 	auto no_extreme_of = [&](tref var) {
 		const bool maximum = options.mode == solver_mode::maximum;
-		if (!std::ranges::all_of(options.asked_points, point_coordinate)
-			|| !std::ranges::all_of(get_free_vars<node>(form), point_coordinate))
-			return r.with_error(code::solver_error,
-				std::string(maximum ? messages::no_greatest_solution
-					: messages::no_least_solution) + ": nothing bounds the variable",
-				{{label::value, variable_key<node>(var)}});
-		return r.with_error(code::solver_error,
-			std::string(maximum ? messages::no_maximum_found
-				: messages::no_minimum_found)
-			+ ": nothing bounds the variable, so the solutions have no "
-			+ (maximum ? "greatest" : "least") + " point",
+		std::string said = std::string(maximum
+			? messages::no_greatest_solution : messages::no_least_solution)
+			+ ": nothing bounds the variable";
+		if (std::ranges::all_of(options.asked_points, point_coordinate)
+			&& std::ranges::all_of(get_free_vars<node>(form), point_coordinate))
+			said += std::string(", so the solutions have no ")
+				+ (maximum ? "greatest" : "least") + " point";
+		return r.with_error(code::solver_error, said,
 			{{label::value, variable_key<node>(var)}});
 	};
 	if (tau::get(form).equals_T()
