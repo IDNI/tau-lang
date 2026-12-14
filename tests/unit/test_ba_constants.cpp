@@ -9,8 +9,9 @@ TEST_SUITE("Bool BA") {
 		tref f_ref = tau::get_ba_constant(Bool(false), bool_type());
 		size_t t = tau::get(t_ref).get_ba_constant_id();
 		size_t f = tau::get(f_ref).get_ba_constant_id();
-		CHECK( t == 1 );
-		CHECK( f == 2 );
+		// an id follows the order the pool met its constants in: compare
+		// the constants, not the ids
+		CHECK( t != f );
 		auto ct = bac::get(t);
 		auto cf = bac::get(f);
 		REQUIRE( ct.has_value() );
@@ -37,12 +38,15 @@ struct ba_constants_fixture {
 TEST_SUITE("constants from factory") {
 
 	TEST_CASE_FIXTURE(ba_constants_fixture,
-		"binding: given one statement with one non-matching binding, "
-		"the binding process returns the original statement.")
+		"a constant of a type the pack does not have is refused for "
+		"that type")
 	{
-		const char* sample = "{ some_source_code } : nonbool.";
-		tref t = tau::get(sample).value_or(nullptr);
-		CHECK( t == nullptr );
+		auto r = tau::get("{ some_source_code } : nonbool.");
+		CHECK( r.has_error() );
+		std::stringstream ss;
+		ss << r.report();
+		CHECK( ss.str().find("the type nonbool is not one of")
+			!= std::string::npos );
 	}
 }
 
@@ -88,8 +92,7 @@ TEST_SUITE("sbf_ba and Bool BAs") {
 		tref f_ref = tau::get_ba_constant(Bool(false), bool_type<node>());
 		size_t t = tau::get(t_ref).get_ba_constant_id();
 		size_t f = tau::get(f_ref).get_ba_constant_id();
-		CHECK( t == 1 );
-		CHECK( f == 2 );
+		CHECK( t != f );
 		auto ct = bac::get(t);
 		auto cf = bac::get(f);
 		REQUIRE( ct.has_value() );
@@ -104,8 +107,7 @@ TEST_SUITE("sbf_ba and Bool BAs") {
 		f_ref = tau::get_ba_constant(sbf_f, sbf_type<node>());
 		t = tau::get(t_ref).get_ba_constant_id();
 		f = tau::get(f_ref).get_ba_constant_id();
-		CHECK( t == 3 );
-		CHECK( f == 4 );
+		CHECK( t != f );
 		auto ct2 = bac::get(t);
 		auto cf2 = bac::get(f);
 		REQUIRE( ct2.has_value() );
