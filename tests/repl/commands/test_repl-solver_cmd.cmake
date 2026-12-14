@@ -115,6 +115,28 @@ add_repl_test(solver_cmd-parameter_in_a_block_no_greatest_wording
 	"Solutions exist, but there is no greatest solution" FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX ":= |UNKNOWN|no solution" REQUIRES sbf qlt ltlsynt)
 
+# n conditions c <= k on one parameter cut its values into n + 1 regions:
+# the split builds a branch for each region, not 2^n of them, and the notes
+# of the comparison hooks about the blocks of the branches it went past are
+# not printed beside the answer (the formula as written leaves two, from
+# reading the block that still reads c beside streams).
+set(_c_guards "")
+foreach(i RANGE 1 14)
+	math(EXPR _o "${i} + 1")
+	string(APPEND _c_guards " && (o${_o}[t]:sbf = 0 || <:c>:qlt <= {${i}}:qlt)")
+endforeach()
+add_repl_test(solver_cmd-parameter_guards_split_by_region
+	"solve --max (x:qlt <= <:c>:qlt && <:c>:qlt <= {100}:qlt && {always (o1[t]:sbf = 0${_c_guards})}:tau != 0)"
+	"x := \\{ 100 \\}:qlt" FLAGS --benchmarks=false NO_TRACE TIMEOUT 60
+	FAIL_REGEX "not supported.*not supported.*not supported|<:c>(:qlt)? := \\{ [0-9] |UNKNOWN|no solution|rror"
+	REQUIRES sbf qlt ltlsynt)
+# A block that reads the constant it defines asks for a fixed point: the
+# refusal names it, and is no internal error.
+add_repl_test(solver_cmd-parameter_fixed_point_is_named
+	"solve <:c>:tau = {always (o1[t]:tau = <:c>:tau)}:tau"
+	"fixed point" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "does not satisfy the formula|:= " REQUIRES ltlsynt)
+
 # qint -- tests/integration/solver/test_integration-solver-qint.cpp
 
 add_repl_test(solver_cmd-qint-find_solution-one_var
