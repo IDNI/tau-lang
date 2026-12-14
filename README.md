@@ -4114,6 +4114,9 @@ Anywhere a type annotation is accepted, `byte` now means `bv[8]`, so
 `x:byte = x:bv[8]` holds. Commands that report values, such as `solve`, resolve
 the alias to its underlying type in their output.
 
+A declared type is a new name: a type declared with the name of a base type,
+such as `type sbf = bv[8]`, is refused.
+
 ### Tuples
 
 A *tuple* type collects several named members, each with its own type:

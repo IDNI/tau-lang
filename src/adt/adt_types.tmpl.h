@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <functional>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 
@@ -68,6 +69,17 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 		declares_locally = true;
 		declare(td);
 	}
+
+	// A declared type is a new name (README, "Aliases"): the name of a base
+	// type would change what every annotation with that name means.
+	for (size_t name_sid : order)
+		for (std::string_view base : node::ba::type_names())
+			if (dict(name_sid) == base) {
+				r.error(code::type_error,
+					"a type cannot be declared with the name of a base type",
+					{{label::name, dict(name_sid)}});
+				return r;
+			}
 
 	adt_registry<node> reg;
 	reg.declares_locally_ = declares_locally;
