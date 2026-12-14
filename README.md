@@ -4122,6 +4122,9 @@ type Line of (Tagged) is {p: Point, q: Point}.
 The parents' members come first, in declaration order, followed by the type's
 own members, so `Line` flattens to `tag, p.a, p.b, q.a, q.b`.
 
+Only a type declared with a tuple body inherits: a parent list on an alias,
+such as `type E of (Tagged) = bv[8]`, is refused.
+
 ### Errors and re-declaration
 
 A type definition is rejected with an error when it declares a duplicate member (including one introduced
