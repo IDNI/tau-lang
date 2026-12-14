@@ -634,6 +634,36 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 
+	// A conjunct that holds a { } constant and no stream says the same at
+	// every step as well: it keeps a G of its own. On the tip it stayed
+	// under the guard, and under finite semantics the rewrite was T, the
+	// formula F.
+	TEST_CASE("a conjunct with only a { } constant keeps a G of its own") {
+		const std::string src = "G ({ o1[t] = 0 }:tau = 0 && "
+			"o3[t] = o3[t-1])";
+		const std::string saved = ltl_semantics_param;
+		struct restore { std::string s; ~restore() {
+			ltl_semantics_param = s; } } r{ saved };
+		for (const char* sem : { "infinite", "finite" }) {
+			ltl_semantics_param = sem;
+			const auto out = rewritten(src);
+			CAPTURE(sem);
+			CAPTURE(out);
+			CHECK( out.rfind("always {", 0) == 0 );
+			CHECK( out.find("}:tau = 0 && always ([t > 0] -> "
+				"o3[t] = o3[t-1]).") != std::string::npos );
+		}
+		const auto out = rewritten(src);
+		if (ltlsynt_available()) {
+			auto before = api<node_t>::sat(src);
+			auto after = api<node_t>::sat(out.substr(0, out.size() - 1));
+			REQUIRE( before.has_value() );
+			REQUIRE( after.has_value() );
+			CHECK_FALSE( before.value() );
+			CHECK_FALSE( after.value() );
+		}
+	}
+
 	TEST_CASE("a constant named <:untyped> is printed as it is") {
 		CHECK( rewritten("G o1[t-1]:sbf = <:untyped>:sbf").find(
 			"<:untyped>") != std::string::npos );

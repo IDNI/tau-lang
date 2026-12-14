@@ -366,6 +366,15 @@ add_repl_test(early_time-explicit_finite_constant_initializer
 	"explicit (G (o2[0] = {1}:sbf && o1[t] = o1[t-1])) && (F ([t = 0] && o2[t] = 0))"
 	"always o2\\[0\\] = \\{ 1 \\}:sbf && always \\(\\[t > 0\\] -> o1\\[t\\] = o1\\[t-1\\]\\) && F"
 	FLAGS --ltl-semantics finite FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+# So does a conjunct that holds a { } constant and no stream: guarded, the
+# rewrite was T under finite semantics, the formula F
+add_repl_test(early_time-finite_constant_only_conjunct_verdict_today
+	"sat G ({ o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])"
+	"%1: F[\r\n]" FLAGS --ltl-semantics finite NO_TRACE REQUIRES ltlsynt)
+add_repl_test(early_time-explicit_finite_constant_only_conjunct
+	"explicit G ({ o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])"
+	"always \\{ o1\\[t\\] = 0 \\}:tau = 0 && always \\(\\[t > 0\\] -> o3\\[t\\] = o3\\[t-1\\]\\)"
+	FLAGS --ltl-semantics finite FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
 
 # fifth review: a forward read beside an alternative that holds a time
 # constraint and reads no stream, with no always alternative. F: `[t < 0]`
