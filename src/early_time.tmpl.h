@@ -545,14 +545,16 @@ tref always_body(tref s) {
 
 // Whether a conjunct reads no relative stream and no time constraint, so
 // that it says the same at every step (a fixed initializer `o2[0] = 0`).
+// A `{ }` constant is a value, the same at every step: `o2[0] = { 1 }:sbf`
+// is a fixed initializer as `o2[0] = 1` is, and the engine asks both during
+// the warm-up (a constant that reads back is refused before).
 template <NodeType node>
 bool step_free(tref w) {
 	using tau = tree<node>;
 	return !tau::get(w).find_top([](tref x) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::constraint) || t.is(tau::ref) || t.is(tau::capture)
-			|| t.is(tau::ba_constant) || is_future_op<node>(t)
-			|| is_past_op<node>(t)) return true;
+			|| is_future_op<node>(t) || is_past_op<node>(t)) return true;
 		return t.is(tau::io_var) && t.children_size() > 1
 			&& t[1].has_child() && !t[1][0].is(tau::integer);
 	});
