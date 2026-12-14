@@ -2160,9 +2160,18 @@ file and `tau gen` take a term as the main part too, as long as it is a
 Boolean combination of constants of type tau (any other term there is an
 invalid formula): the run plays the compiled specification, and the hidden
 streams are solved every step and never printed. A constant of such an
-expression holds a plain specification: `realizable` and `run` refuse one
-that holds another constant of type tau or a reference to a definition.
-`ltl` names them first, so its trace can be read: which input
+expression holds a term of the same kind, which it then is
+(`{ { S }:tau' }:tau` is `{ S }:tau'`), or a plain specification.
+`realizable` and `run` refuse a specification that calls a definition it
+does not hold itself, or that still holds a constant of type tau once read,
+as `{ o1[t] = { always o2[t] = 0 }:tau }:tau` does, where a stream is
+compared with one. Reading the constant decides a comparison between `{ }`
+constants of type tau inside it, which then leaves none behind:
+`{ { always o1[t] = 0 }:tau = 0 }:tau` is `{ F }:tau`, the empty set. A
+comparison that holds a complement stays, since a complement stays a term
+until it is decided, and so does one with `1`, which reads as a complement
+compared with `0`: `realizable` refuses `{ { always o1[t] = 0 }:tau = 1 }:tau`.
+`ltl` names the hidden streams first, so its trace can be read: which input
 each prediction steers on the path that breaks which literal, and which union
 a selector chooses. A program of a complement carries its obligation on the
 predicted path only.

@@ -267,6 +267,15 @@ add_repl_test(program_set-variable_is_refused
 	"realizable x:tau | ${_copy}'"
 	"a program-set expression is a Boolean combination of tau constants"
 	NO_TRACE NO_FAIL_REGEX REQUIRES sbf)
+# a literal that compares a stream with a constant of type tau is refused; a
+# comparison between { } constants inside a literal is decided as it is read
+add_repl_test(program_set-literal_comparing_a_stream_with_a_tau_constant_is_refused
+	"realizable { o1[t] = { always o2[t] = 0 }:tau }:tau"
+	"this one holds a constant of type tau" NO_TRACE NO_FAIL_REGEX)
+add_repl_test(program_set-literal_comparison_of_tau_constants_is_decided
+	"realizable { { always o1[t] = 0 }:tau = 0 }:tau" ": F\n" NO_TRACE)
+add_repl_test(program_set-literal_comparison_of_tau_constants_complemented
+	"realizable { { always o1[t] = 0 }:tau = 0 }:tau'" ": T\n" NO_TRACE)
 add_repl_test(program_set-ltl_names_the_selector_of_a_union
 	"ltl ${_copy} | ${_zero}'"
 	"w_ps0_b: the selector of a union, constant from before step 0" NO_TRACE
