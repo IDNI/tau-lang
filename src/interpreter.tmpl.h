@@ -8182,9 +8182,25 @@ interpreter<node>::boundary_traces(int n, int max_length) const {
 	std::set<std::vector<size_t>, decltype(longest_first)>
 		best(longest_first);
 	const size_t keep = static_cast<size_t>(n);
-	const size_t longest = std::min(static_cast<size_t>(max_length),
-		aut.num_states);
 	std::vector<size_t> path{ aut.initial_state };
+	std::vector<bool> on_path(aut.num_states, false);
+	on_path[aut.initial_state] = true;
+	// The states a simple path ending in u can still add: those u reaches
+	// without passing through the path.
+	std::vector<size_t> seen_in(aut.num_states, 0), queue;
+	size_t search = 0;
+	const auto room = [&](size_t u) {
+		++search;
+		queue.assign(1, u);
+		seen_in[u] = search;
+		for (size_t q = 0; q < queue.size(); ++q)
+			for (size_t v : succ[queue[q]])
+				if (!on_path[v] && seen_in[v] != search)
+					seen_in[v] = search, queue.push_back(v);
+		return queue.size() - 1;
+	};
+	const size_t longest = std::min(static_cast<size_t>(max_length),
+		1 + room(aut.initial_state));
 	const auto offer = [&] {
 		if (best.size() < keep) best.insert(path);
 		else if (path.size() > std::prev(best.end())->size()) {
@@ -8196,12 +8212,18 @@ interpreter<node>::boundary_traces(int n, int max_length) const {
 	};
 	// next[k]: the index of the next successor of path[k] to try
 	std::vector<size_t> next{ 0 };
-	std::vector<bool> on_path(aut.num_states, false);
-	on_path[aut.initial_state] = true;
 	bool done = offer();
 	while (!done && !path.empty()) {
+		poll_limits();
 		const size_t u = path.back();
 		size_t i = next.back();
+		// Once n paths are kept, an extension of the path takes a place
+		// only by being longer than the shortest kept one: when no simple
+		// path from u can make it so, nothing below u is searched.
+		if (best.size() == keep && std::min(path.size() + room(u),
+				static_cast<size_t>(max_length))
+				<= std::prev(best.end())->size())
+			i = succ[u].size();
 		if (path.size() < longest)
 			while (i < succ[u].size() && on_path[succ[u][i]]) ++i;
 		if (path.size() < longest && i < succ[u].size()) {

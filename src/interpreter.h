@@ -706,6 +706,10 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// consequent) by returning the longest distinct paths through the
 	/// strategy graph. Every prefix of a path is a path too; ties are
 	/// ordered lexicographically by state.
+	///
+	/// The longest simple paths of a graph are NP-hard to find: the search
+	/// skips every path that cannot be longer than the n kept, and polls
+	/// the time and memory limits of the command it runs in.
 	/// @param n Maximum number of traces; <= 0 returns none.
 	/// @param max_length Maximum number of states per trace; <= 0 returns none.
 	/// @return Sequences of state indices (length ≥ 1, starting at
