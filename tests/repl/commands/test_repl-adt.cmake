@@ -108,6 +108,23 @@ add_repl_test(adt-unknown_member
 	"type Point = {a: sbf, b: sbf}. n ex x:Point (x.c = 0)"
 	"unknown member in a tuple type" NO_FAIL_REGEX)
 
+# A declared type is a new name: the name of a base type would change what
+# every annotation with that name means, so it is refused, for an alias and
+# for a tuple. A name that only begins like a base type is a new name.
+add_repl_test(adt-type_named_after_a_base_type-alias
+	"type sbf = bv[8]. sat x:sbf = {3}:bv[8]"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_after_a_base_type-tau
+	"type tau = sbf. sat x:tau = 1"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_after_a_base_type-tuple
+	"type bv = {a: sbf}. sat x:bv[8] = {3}:bv[8]"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_like_a_base_type
+	"type bvx = bv[8]. valid x:bvx = x:bv[8]"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
 # --- session-stored types reaching a later, separately parsed line ---------
 # Session-stored types now reach later lines: the tuple equality expands
 # member-wise even though the type was declared on an earlier line (before
