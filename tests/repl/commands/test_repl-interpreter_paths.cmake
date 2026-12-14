@@ -247,11 +247,12 @@ add_multiline_repl_test(interpreter_paths-data_game_update_fixed_input_step
 	STDIN "run 6 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\no3[1]:bv[1] = i3[1]:bv[1].\\nF.\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed" REQUIRES ltlsynt)
 
-# A new output stream of the update whose file cannot be opened skips each
-# candidate, so the update is undecided and the run goes on.
+# A new output stream of the update whose file cannot be opened refuses the
+# update with that I/O error, not as an undecided one, and the run goes on.
 add_multiline_repl_test(interpreter_paths-data_game_update_output_file_cannot_open
-	"failed to open file.*the updated specification could not be decided; no update was performed.*o1\\[4\\] := 0\n"
+	"failed to open file.*the streams of the updated specification could not be opened; no update was performed.*o1\\[4\\] := 0\n"
 	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o5[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "could not be decided"
 	REQUIRES ltlsynt hostfs)
 
 # Under a node cap the game leaves the revision with bv[4] arithmetic
