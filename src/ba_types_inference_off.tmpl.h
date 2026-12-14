@@ -1127,23 +1127,32 @@ struct off_typer {
 		}
 	}
 
-	/// Propagates the constraints to a fixed point; then, when free groups
-	/// are left without a width and the constraints allow exactly one
-	/// width for each, takes those widths (`(x*x)*x = {27}:bv[6]`: 3 W(x)
-	/// = 6; `x * y = {1}:bv[2]`: W(x) = W(y) = 1). Several allowed widths,
-	/// or none, stay undetermined: an error later.
+	/// Propagates the constraints to a fixed point; then, while several
+	/// free groups are left without a width, takes the widths that the
+	/// bounds of width_bounds leave one value (`x * y = {1}:bv[2]`: W(x) =
+	/// W(y) = 1); when one free group is left, searches its width
+	/// (`(x*x)*x = {27}:bv[6]`: 3 W(x) = 6). Several allowed widths, or
+	/// none, stay undetermined: an error later.
 	void solve() {
 		propagate();
 		if (err || searching) return;
-		std::vector<size_t> free;
-		for (size_t g = 0; g < segs.size(); ++g)
-			if (find(g) == g && !resolved(g) && segs[g].type
-				&& off_arith_type<node>(segs[g].type)
-				&& segs[g].nonzero_leaf && !produced(g))
-				free.push_back(g);
-		if (free.size() > 1) { solve_several(free); return; }
-		if (free.size() != 1) return;
-		const size_t g = free[0];
+		// the bounds of every root's width, narrowed across the rounds
+		std::vector<size_t> lo, hi;
+		for (;;) {
+			std::vector<size_t> free;
+			for (size_t g = 0; g < segs.size(); ++g)
+				if (find(g) == g && !resolved(g) && segs[g].type
+					&& off_arith_type<node>(segs[g].type)
+					&& segs[g].nonzero_leaf && !produced(g))
+					free.push_back(g);
+			if (free.size() == 1) return solve_one(free[0]);
+			// each round resolves a free group, or ends the loop
+			if (free.empty() || !force_widths(free, lo, hi)) return;
+		}
+	}
+
+	/// The search for the width of @p g, the one free group left.
+	void solve_one(const size_t g) {
 		const size_t fam = segs[g].type;
 		// Every width a constraint computes from W(g) is a piecewise
 		// linear function of W(g) with integer slopes, whose constant
@@ -1199,140 +1208,132 @@ struct off_typer {
 	/// below keeps every width that the constraint allows with the other
 	/// two in their bounds (each width is monotone in its operands), so no
 	/// solution is lost. False when some bounds are empty: no solution.
+	///
+	/// Empty @p lo starts the bounds; else they are the bounds of an
+	/// earlier call, which every solution still meets, narrowed by the
+	/// widths learned since. A constraint is looked at again only when a
+	/// bound of one of its members moved, and each move narrows bounds that
+	/// lie within [0, cap]: the work is linear in the number of segments
+	/// times the cap times the constraints a segment is in, never a search.
 	bool width_bounds(std::vector<size_t>& lo, std::vector<size_t>& hi) {
 		const size_t n = segs.size();
-		lo.assign(n, 0), hi.assign(n, 0);
+		const bool start = lo.empty();
+		if (start) lo.assign(n, 0), hi.assign(n, 0);
 		for (size_t g = 0; g < n; ++g) {
 			if (find(g) != g) continue;
 			// a type without a width takes part in no constraint
 			if (resolved(g)) {
-				lo[g] = hi[g] = width(g).value_or(0);
+				const size_t w = width(g).value_or(0);
+				if (!start && (w < lo[g] || w > hi[g])) return false;
+				lo[g] = hi[g] = w;
 				continue;
 			}
+			if (!start) continue;
 			// an open segment the search cannot type: no solution
 			const size_t t = segs[g].type;
 			if (!t || !off_arith_type<node>(t)) return false;
 			lo[g] = segs[g].nonzero_leaf ? 1 : 0;
 			hi[g] = pack_type_max_width<node>(t);
 		}
-		auto lower = [&](size_t x, size_t v, bool& ch) {
-			if (v > lo[x]) lo[x] = v, ch = true;
+		// the constraints each root is a member of, and the work list
+		std::vector<std::vector<size_t>> of(n);
+		std::vector<size_t> work;
+		std::vector<char> queued(cons.size(), 0);
+		for (size_t i = 0; i < cons.size(); ++i) {
+			if (cons[i].k == c_same_family) continue;
+			for (size_t x : { find(cons[i].r), find(cons[i].a), find(cons[i].b) })
+				if (of[x].empty() || of[x].back() != i) of[x].push_back(i);
+			work.push_back(i), queued[i] = 1;
+		}
+		std::reverse(work.begin(), work.end());
+		auto moved = [&](size_t x) {
+			for (size_t i : of[x])
+				if (!queued[i]) work.push_back(i), queued[i] = 1;
 		};
-		auto upper = [&](size_t x, size_t v, bool& ch) {
-			if (v < hi[x]) hi[x] = v, ch = true;
+		auto lower = [&](size_t x, size_t v) {
+			if (v > lo[x]) lo[x] = v, moved(x);
+		};
+		auto upper = [&](size_t x, size_t v) {
+			if (v < hi[x]) hi[x] = v, moved(x);
 		};
 		// r - d, or 0 below 0
 		auto minus = [](size_t r, size_t d) { return r > d ? r - d : 0; };
-		for (bool ch = true; ch; ) {
-			ch = false;
-			for (const auto& c : cons) {
-				const size_t r = find(c.r), a = find(c.a), b = find(c.b);
-				switch (c.k) {
-				case c_add: {
-					// W(r) = max(W(a), W(b)) + 1, no bit added by width 0
-					auto f = [](size_t x, size_t y) {
-						return std::max(x, y) + (x > 0 && y > 0 ? 1 : 0); };
-					lower(r, f(lo[a], lo[b]), ch);
-					upper(r, f(hi[a], hi[b]), ch);
-					for (auto [x, y] : { std::pair{ a, b }, std::pair{ b, a } }) {
-						// x is at most W(r), one less beside a y > 0
-						upper(x, lo[y] > 0 ? minus(hi[r], 1) : hi[r], ch);
-						// with y too narrow for W(r), x makes it
-						if (hi[y] + 1 < lo[r]) lower(x, minus(lo[r], 1), ch);
-					}
-					break;
+		while (!work.empty()) {
+			const size_t i = work.back();
+			work.pop_back(), queued[i] = 0;
+			const auto& c = cons[i];
+			const size_t r = find(c.r), a = find(c.a), b = find(c.b);
+			switch (c.k) {
+			case c_add: {
+				// W(r) = max(W(a), W(b)) + 1, no bit added by width 0
+				auto f = [](size_t x, size_t y) {
+					return std::max(x, y) + (x > 0 && y > 0 ? 1 : 0); };
+				lower(r, f(lo[a], lo[b]));
+				upper(r, f(hi[a], hi[b]));
+				for (auto [x, y] : { std::pair{ a, b }, std::pair{ b, a } }) {
+					// x is at most W(r), one less beside a y > 0
+					upper(x, lo[y] > 0 ? minus(hi[r], 1) : hi[r]);
+					// with y too narrow for W(r), x makes it
+					if (hi[y] + 1 < lo[r]) lower(x, minus(lo[r], 1));
 				}
-				case c_mul:
-					// W(r) = W(a) + W(b)
-					lower(r, lo[a] + lo[b], ch);
-					upper(r, off_detail::sat_add(hi[a], hi[b]), ch);
-					lower(a, minus(lo[r], hi[b]), ch);
-					upper(a, minus(hi[r], lo[b]), ch);
-					lower(b, minus(lo[r], hi[a]), ch);
-					upper(b, minus(hi[r], lo[a]), ch);
-					break;
-				case c_max:
-					lower(r, std::max(lo[a], lo[b]), ch);
-					upper(r, std::max(hi[a], hi[b]), ch);
-					upper(a, hi[r], ch), upper(b, hi[r], ch);
-					if (hi[b] < lo[r]) lower(a, lo[r], ch);
-					if (hi[a] < lo[r]) lower(b, lo[r], ch);
-					break;
-				case c_shl:
-					lower(r, lo[a] + c.amount, ch);
-					upper(r, off_detail::sat_add(hi[a], c.amount), ch);
-					lower(a, minus(lo[r], c.amount), ch);
-					upper(a, minus(hi[r], c.amount), ch);
-					break;
-				case c_same_family: break;
-				}
-				for (size_t x : { r, a, b }) if (lo[x] > hi[x]) return false;
+				break;
 			}
+			case c_mul:
+				// W(r) = W(a) + W(b)
+				lower(r, lo[a] + lo[b]);
+				upper(r, off_detail::sat_add(hi[a], hi[b]));
+				lower(a, minus(lo[r], hi[b]));
+				upper(a, minus(hi[r], lo[b]));
+				lower(b, minus(lo[r], hi[a]));
+				upper(b, minus(hi[r], lo[a]));
+				break;
+			case c_max:
+				lower(r, std::max(lo[a], lo[b]));
+				upper(r, std::max(hi[a], hi[b]));
+				upper(a, hi[r]), upper(b, hi[r]);
+				if (hi[b] < lo[r]) lower(a, lo[r]);
+				if (hi[a] < lo[r]) lower(b, lo[r]);
+				break;
+			case c_shl:
+				lower(r, lo[a] + c.amount);
+				upper(r, off_detail::sat_add(hi[a], c.amount));
+				lower(a, minus(lo[r], c.amount));
+				upper(a, minus(hi[r], c.amount));
+				break;
+			case c_same_family: break;
+			}
+			for (size_t x : { r, a, b }) if (lo[x] > hi[x]) return false;
 		}
 		return true;
 	}
 
-	/// Several free groups: a search over their widths within the bounds
-	/// of width_bounds, which is exact (no width outside the bounds is a
-	/// solution) and stops at a second solution. At each step a group
-	/// with one width left takes it, else the first open group tries each
-	/// width in its bounds; the constraints are propagated after each
-	/// choice and the bounds narrowed again.
-	void solve_several(const std::vector<size_t>& free) {
+	/// Several free groups: takes the width of every group of @p free
+	/// whose bounds (width_bounds, narrowed across the calls through @p lo
+	/// and @p hi) leave it one width, which every solution gives it, and
+	/// propagates. True when some group took a width. False when none is
+	/// left one width, or when the bounds or the propagation find that no
+	/// widths fit; the segments are then as they were, and the term stays
+	/// undetermined. No width is ever tried: the cost is that of the bounds
+	/// and of one propagation, whatever the cap.
+	bool force_widths(const std::vector<size_t>& free,
+		std::vector<size_t>& lo, std::vector<size_t>& hi)
+	{
+		if (!width_bounds(lo, hi)) return false;
 		const auto saved_up = up;
 		const auto saved_segs = segs;
-		std::optional<std::vector<size_t>> found;
-		size_t count = 0;
-		searching = true;
-		// the width of group @p g as its family's type
-		auto take = [&](size_t g, size_t w) {
-			auto t = pack_type_with_width<node>(segs[find(g)].type,
-				static_cast<unsigned short>(w));
-			if (!t) return false;
-			segs[find(g)].type = *t;
-			return true;
-		};
-		std::function<void()> search = [&] {
-			if (count >= 2) return;
-			std::vector<size_t> lo, hi;
-			// the groups with one width left take it
-			for (bool forced = true; forced; ) {
-				if (!width_bounds(lo, hi)) return;
-				forced = false;
-				for (size_t g : free)
-					if (!resolved(g) && lo[find(g)] == hi[find(g)]) {
-						if (!take(g, lo[find(g)])) return;
-						forced = true;
-					}
-				if (forced) { propagate(); if (err) return; }
-			}
-			std::optional<size_t> open;
-			for (size_t g : free) if (!resolved(g)) { open = g; break; }
-			if (!open) {
-				for (size_t h = 0; h < segs.size(); ++h)
-					if (find(h) == h && !resolved(h)) return;
-				std::vector<size_t> ws;
-				for (size_t g : free) ws.push_back(*width(g));
-				if (++count == 1) found = std::move(ws);
-				return;
-			}
-			const size_t g = find(*open);
-			const auto here_up = up;
-			const auto here_segs = segs;
-			for (size_t w = lo[g]; w <= hi[g] && count < 2; ++w) {
-				if (take(g, w)) {
-					propagate();
-					if (!err) search();
-				}
-				up = here_up, segs = here_segs, err.reset();
-			}
-		};
-		search();
+		bool forced = false;
+		for (size_t g : free) {
+			g = find(g);
+			if (resolved(g) || lo[g] != hi[g]) continue;
+			auto t = pack_type_with_width<node>(segs[g].type,
+				static_cast<unsigned short>(lo[g]));
+			if (!t) { forced = false; break; }
+			segs[g].type = *t, forced = true;
+		}
+		if (forced) propagate();
+		if (forced && !err) return true;
 		up = saved_up, segs = saved_segs, err.reset();
-		searching = false;
-		if (count != 1) return;
-		for (size_t i = 0; i < free.size(); ++i) take(free[i], (*found)[i]);
-		propagate();
+		return false;
 	}
 
 	/// Propagates the constraints to a fixed point.
