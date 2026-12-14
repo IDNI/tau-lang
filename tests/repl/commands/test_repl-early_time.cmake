@@ -378,6 +378,26 @@ add_test(NAME test_repl-early_time-explicit_corpus_checker_second_numbered_line
 set_tests_properties(test_repl-early_time-explicit_corpus_checker_second_numbered_line
 	PROPERTIES PASS_REGULAR_EXPRESSION "G o8\\[t\\] = 0: today several verdicts")
 
+# A fixed initializer that compares with a { } constant keeps an always of
+# its own, as `o2[0] = 0` does: on a trace that ends at step 0 the guard
+# dropped it, and the rewrite was T under finite semantics, the formula F
+add_repl_test(early_time-finite_constant_initializer_verdict_today
+	"sat (G (o2[0] = {1}:sbf && o1[t] = o1[t-1])) && (F ([t = 0] && o2[t] = 0))"
+	"%1: F[\r\n]" FLAGS --ltl-semantics finite NO_TRACE REQUIRES ltlsynt)
+add_repl_test(early_time-explicit_finite_constant_initializer
+	"explicit (G (o2[0] = {1}:sbf && o1[t] = o1[t-1])) && (F ([t = 0] && o2[t] = 0))"
+	"always o2\\[0\\] = \\{ 1 \\}:sbf && always \\(\\[t > 0\\] -> o1\\[t\\] = o1\\[t-1\\]\\) && F"
+	FLAGS --ltl-semantics finite FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+# So does a conjunct that holds a { } constant and no stream: guarded, the
+# rewrite was T under finite semantics, the formula F
+add_repl_test(early_time-finite_constant_only_conjunct_verdict_today
+	"sat G ({ o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])"
+	"%1: F[\r\n]" FLAGS --ltl-semantics finite NO_TRACE REQUIRES ltlsynt)
+add_repl_test(early_time-explicit_finite_constant_only_conjunct
+	"explicit G ({ o1[t] = 0 }:tau = 0 && o3[t] = o3[t-1])"
+	"always \\{ o1\\[t\\] = 0 \\}:tau = 0 && always \\(\\[t > 0\\] -> o3\\[t\\] = o3\\[t-1\\]\\)"
+	FLAGS --ltl-semantics finite FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE)
+
 # fifth review: a forward read beside an alternative that holds a time
 # constraint and reads no stream, with no always alternative. F: `[t < 0]`
 # never holds. The lowering delays the clause, and its left alternative,
