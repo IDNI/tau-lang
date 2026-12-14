@@ -1395,7 +1395,11 @@ struct api {
 	static result<interpreter<node>> get_interpreter(
 		const std::string& spec,
 		interpreter_options& options);
-	/// Construct an interpreter from a pre-parsed spec tree.
+	/// Construct an interpreter from a pre-parsed spec tree. Unlike the
+	/// string and tau_spec overloads, it does not refuse a stream named
+	/// with a reserved internal prefix: Tau runs the specifications it
+	/// builds itself through it, such as a compiled program set with its
+	/// hidden streams (w_ps...).
 	static result<interpreter<node>> get_interpreter(
 		tref spec);
 	/// Construct an interpreter from a pre-parsed spec tree with options.
@@ -1407,7 +1411,8 @@ struct api {
 	/// read before step 0 adds a warning (early_time_warning); so does the
 	/// string overload, which parses into a tau_spec. A spec whose main was
 	/// given by add(), and the tref overloads, have no tree as written and
-	/// get none.
+	/// get none. The build runs on a copy of @p spec, whose build mode
+	/// and tree as written stay as they were.
 	static result<interpreter<node>> get_interpreter(
 		tau_spec<node>& spec);
 	/// Construct an interpreter from a parsed tau_spec with options.
