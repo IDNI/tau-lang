@@ -99,6 +99,15 @@ inline std::vector<std::string> label_aps(
 // An AP no cube names: a prop the automaton does not carry.
 inline constexpr size_t no_ap_index = SIZE_MAX;
 
+// The AP index of @p prop in @p prop_to_ap, or no_ap_index when the
+// automaton carries no AP for it: its guard slot then reads as either value.
+inline size_t ap_index_of(const std::map<std::string, size_t>& prop_to_ap,
+	const std::string& prop)
+{
+	auto it = prop_to_ap.find(prop);
+	return it == prop_to_ap.end() ? no_ap_index : it->second;
+}
+
 // The cubes of an edge label (`hoa_label::to_dnf`), one generated edge each.
 //
 // LG-4: Spot prints strategy edge labels as sums of products, so a label
@@ -734,11 +743,9 @@ inline result<program_desc> build_program_desc_prop(
 		prop_to_ap[aut.aps[i]] = i;
 	std::vector<size_t> in_ap_idx, out_ap_idx;
 	for (auto& f : d.inputs)
-		in_ap_idx.push_back(prop_to_ap.count(f.prop)
-			? prop_to_ap[f.prop] : no_ap_index);
+		in_ap_idx.push_back(ap_index_of(prop_to_ap, f.prop));
 	for (auto& f : d.outputs)
-		out_ap_idx.push_back(prop_to_ap.count(f.prop)
-			? prop_to_ap[f.prop] : no_ap_index);
+		out_ap_idx.push_back(ap_index_of(prop_to_ap, f.prop));
 
 	// num_states is a non-negative state count.
 	const size_t n_states = aut.num_states;
@@ -986,8 +993,7 @@ result<program_desc> build_program_desc(
 	std::vector<size_t> step_guard_ap_idx;
 	for (int_t k : sol.step_guard_ks) {
 		const std::string& g = step_guard_prop(k);
-		step_guard_ap_idx.push_back(prop_to_ap.count(g)
-			? prop_to_ap.at(g) : no_ap_index);
+		step_guard_ap_idx.push_back(ap_index_of(prop_to_ap, g));
 	}
 	for (auto& p : sol.output_props) {
 		if (is_internal_ltl_output_prop(p)) continue;
@@ -1073,10 +1079,10 @@ result<program_desc> build_program_desc(
 
 	std::vector<size_t> in_ap_idx, flag_out_ap_idx;
 	std::vector<bool> flag_out_negated;
-	for (auto& f : d.inputs) in_ap_idx.push_back(prop_to_ap.at(f.prop));
+	for (auto& f : d.inputs) in_ap_idx.push_back(ap_index_of(prop_to_ap, f.prop));
 	for (auto& f : d.outputs) {
 		if (f.kind != field_kind::flag) break;
-		flag_out_ap_idx.push_back(prop_to_ap.at(f.prop));
+		flag_out_ap_idx.push_back(ap_index_of(prop_to_ap, f.prop));
 		bool negated = false;
 		if (auto ai = prop_to_atom.find(f.prop); ai != prop_to_atom.end()) {
 			const trefs& fv = get_free_vars<node>(ai->second);

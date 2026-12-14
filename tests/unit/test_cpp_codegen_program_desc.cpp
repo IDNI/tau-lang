@@ -1437,6 +1437,39 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		CHECK(has(d->atoms[0].ground_expr, "make_bitvector_value(1, \"1\", 10)"));
 	}
 
+	// The same input, over an automaton that carries no AP for it: its
+	// slot reads as either value, as make_table_provider reads it.
+	TEST_CASE("build_program_desc: an input the automaton carries no AP for "
+	          "reads as either value") {
+		size_t carrier_tid = ba_types<node_t>::id(pack_bool_carrier_type<node_t>());
+		tref io = build_in_var_at_t<node_t>(
+			build_var_name<node_t>("i1"), carrier_tid, "t");
+		size_t width = get_bv_size<node_t>(get_ba_type_tree<node_t>(carrier_tid)).value();
+		tref leaf = tau::get_ba_constant(
+			make_bitvector_value(width, size_t(1)), carrier_tid);
+		REQUIRE(tau::get(leaf).is_ba_constant());
+		tref cst = tau::get_raw(node_t(tau::bf), &leaf, 1);
+		tref atom_ref = build_bf_eq<node_t>(io, cst);
+
+		ltl_aba_solution<node_t> sol;
+		sol.atoms = {{atom_ref, "p0"}};
+		sol.input_props = {"p0"};
+		sol.aut.num_states = 1;
+		sol.aut.initial_state = 0;
+		sol.aut.edges.resize(1);
+		sol.aut.edges[0].push_back(hoa_edge{"t", 0, false});
+		sol.aut.state_accepting = {false};
+
+		auto d = build_program_desc<node_t>(sol, "input_without_ap");
+		REQUIRE(d.has_value());
+		REQUIRE(d->inputs.size() == 1);
+		CHECK(d->inputs[0].prop == "p0");
+		REQUIRE(d->edges.size() == 1);
+		REQUIRE(d->edges[0].size() == 1);
+		REQUIRE(d->edges[0][0].guard.size() == 1);
+		CHECK(d->edges[0][0].guard[0] == 0);
+	}
+
 	// A bare literal ("o1[t] = 1", not "o1[t] = {1}") never parses as a
 	// ba_constant, so it reaches codegen as a bf_t/bf_f node, typed once
 	// type inference assigns it a BA; an untyped one never reaches here
