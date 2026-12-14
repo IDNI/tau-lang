@@ -1041,9 +1041,10 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 		result<tref> r;
 		// Try parsing as a full spec first (which handles multiline and
 		// formula inputs); fall back to a bare bf term if that fails.
-		// The spec attempt is quiet: its parse errors reach the report only
-		// when the term fallback also fails, so a bare term carries no
-		// spurious errors.
+		// A spec that parses keeps its report, its warnings included. A
+		// failed spec attempt is quiet: its parse errors reach the report
+		// only when the term fallback also fails, so a bare term carries
+		// no spurious errors.
 		tau_spec<node> spec;
 		result<tref> spec_r;
 		tref expr = nullptr;
@@ -1057,6 +1058,7 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 				spec_r.error(code::parse_error, error);
 		}
 		if (expr) {
+			r.merge(std::move(spec_r));
 			return r.with_assert_check_value(expr);
 		}
 		auto term_val = r.merge_take(get_term(expression, simplified));
@@ -1829,6 +1831,28 @@ result<bool> api<node>::decide_realizable(tref fm) {
 				std::move(pipeline));
 			return r.merge_take(std::move(s));
 		};
+		// The satisfiability asked on the way when the verdict is not its
+		// own: a rejected candidate. Beside a failure of the pipeline that
+		// it would have decided, its errors explain that failure too;
+		// otherwise no print shows what it says.
+		auto keep_sat = [&](const result<bool>& verdict) {
+			if (!sat_r) return;
+			const bool explains = !verdict.has_value() && sat_decides;
+			report asked;
+			append_rejected_candidate(asked, explains
+				? "the formula reads no input, and its satisfiability, "
+					"which would decide it, gave no verdict either"
+				: "the satisfiability of the formula does not give its "
+					"realizability",
+				TAU_TO_STR(fm), std::move(*sat_r).report(), !explains);
+			if (!explains) hide_rejected_candidates(asked,
+				[](const std::string& m) {
+					LOG_DEBUG << "Satisfiability asked before the "
+						"realizability verdict: " << m;
+				});
+			r.append(std::move(asked));
+			sat_r.reset();
+		};
 		if (has_ctl_star_operators<node>(fm)) {
 			return checked(is_ctl_star_realizable<node>(target, 0, true));
 		} else if (realizability_has_game_operators<node>(fm)) {
@@ -1837,6 +1861,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			// realizability procedure directly.
 			auto verdict = pipeline();
 			if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
+			keep_sat(verdict);
 			return checked(std::move(verdict));
 		} else if (is_formula(fm) && sat_once().has_value()
 			&& !sat_once().value()) {
@@ -1850,6 +1875,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		// construction for.
 		auto verdict = pipeline();
 		if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
+		keep_sat(verdict);
 		return checked(std::move(verdict));
 	});
 }
@@ -2447,13 +2473,11 @@ result<bool> api<node>::decide_valid(tref fm) {
 				if (auto p = negation_of(written); p.has_value())
 					program = p.value();
 			}
-			auto s = decide_sat(negation, program);
-			if (!s.has_value()) {
-				// the error of sat says why it gave no verdict
-				r.merge(std::move(s));
-				return pass_on_no_verdict(r);
-			}
-			return r.with_assert_check_value(!s.value());
+			// the report of sat is the reason for the verdict, or the
+			// error that says why it gave none
+			auto s = r.merge_take(decide_sat(negation, program));
+			if (!s) return pass_on_no_verdict(r);
+			return r.with_assert_check_value(!*s);
 		}
 		// whole-query BA fast path; falls through when undecided.
 		if (auto fast = ba_fast_path_valid<node>(fm); fast.has_value()) {

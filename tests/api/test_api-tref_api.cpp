@@ -179,6 +179,21 @@ TEST_SUITE("Tau API - tref - parsing") {
 		}
 	}
 
+	// The report of a specification that parses is the caller's: here the
+	// warning about a bare conjunct beside a future operator.
+	TEST_CASE_FIXTURE(api_fixture, "get_spec_or_term keeps the warnings of "
+		"the spec")
+	{
+		auto r = tau_api::get_spec_or_term("o31[t] = 0 && F o32[t] = 1.");
+		REQUIRE(r.has_value());
+		const auto& rep = r.report();
+		CHECK(std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return idni::diagnostics::is_warning(n.tag)
+				&& rep.str(n.key).find("no future temporal operator")
+					!= std::string::npos;
+		}));
+	}
+
 	TEST_CASE_FIXTURE(api_fixture, "get_formula_or_term") {
 		for (const auto& formula : formulas) {
 			DBG(TAU_LOG_TRACE << "get_formula_or_term - formula: " << formula;)
