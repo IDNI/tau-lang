@@ -4,15 +4,15 @@
 #include "test_bool_only_helpers.h"
 
 bool test_bf_rr_fp(const char* rec, const char* sample,
-	typename node_t::type nt, bool expect_fail = false)
+	typename node_t::type nt)
 {
 	auto nso_rr = get_bf_nso_rr(rec, sample);
-	if (!nso_rr.has_value()) return expect_fail;
+	if (!nso_rr.has_value()) return false;
 
 	auto result = bf_normalizer_with_rec_relation<node_t>(nso_rr.value());
-	if (!result.has_value()) return expect_fail;
+	if (!result.has_value()) return false;
 
-	return tau::get(result.value()).child_is(nt) != expect_fail;
+	return tau::get(result.value()).child_is(nt);
 }
 
 bool test_bf_rr_fp_1(const char* rec, const char* sample) {
@@ -23,10 +23,21 @@ bool test_bf_rr_fp_0(const char* rec, const char* sample) {
 	return test_bf_rr_fp(rec, sample, tau::bf_f);
 }
 
-bool test_bf_rr_fp_expect_fail(const char* rec, const char* sample,
-	typename node_t::type nt)
+// Whether the normalization of @p sample under the rules @p rec fails with a
+// type error whose message holds @p why, and with no error of another code;
+// a sample that does not parse fails the test.
+match_result test_bf_rr_fp_fails_with(const char* rec, const char* sample,
+	const char* why)
 {
-	return test_bf_rr_fp(rec, sample, nt, true);
+	auto nso_rr = get_bf_nso_rr(rec, sample);
+	REQUIRE( nso_rr.has_value() );
+	auto result = bf_normalizer_with_rec_relation<node_t>(nso_rr.value());
+	if (result.has_value()) return { false, "normalized: "
+		+ printed_or_null(result.value()) + "\nexpected the error: " + why };
+	const std::string text = report_text_of(result);
+	return { report_fails_only_with(result.report(), code::type_error)
+			&& text.find(why) != std::string::npos,
+		"report: " + text + "\nexpected a type error: " + why };
 }
 
 TEST_SUITE("Boolean function recurrence relation fixed point calculation") {
@@ -108,7 +119,8 @@ TEST_SUITE("Boolean function recurrence relation well foundedness") {
 			"f[0](x):tau := 1."
 			"f[n](x):tau := f[n](x).";
 		const char* sample = "f(x):tau";
-		CHECK( test_bf_rr_fp_expect_fail(rec, sample, tau::bf_f) );
+		CHECK( test_bf_rr_fp_fails_with(rec, sample,
+			"the recurrence relation is cyclic") );
 	}
 
 	TEST_CASE("no rule") {
@@ -116,13 +128,15 @@ TEST_SUITE("Boolean function recurrence relation well foundedness") {
 			"g[0](Y):tau := 1."
 			"g[1](Y):tau := 1.";
 		const char* sample = "g(Y):tau";
-		CHECK( test_bf_rr_fp_expect_fail(rec, sample, tau::bf_f) );
+		CHECK( test_bf_rr_fp_fails_with(rec, sample, "the recurrence "
+			"relation has no rules other than initial conditions") );
 	}
 
 	TEST_CASE("fallback type mismatch") {
 		const char* rec =
 			"g[n](Y):tau := 1.";
 		const char* sample = "g(Y):tau fallback T";
-		CHECK( test_bf_rr_fp_expect_fail(rec, sample, tau::bf_f) );
+		CHECK( test_bf_rr_fp_fails_with(rec, sample, "the fallback of the "
+			"fixed point call does not have the type of the call") );
 	}
 }
