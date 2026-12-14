@@ -2500,6 +2500,22 @@ TEST_SUITE("bv widening - D4 cap propagation through the guarded entry points") 
 		CHECK(!are_bf_equal<node_t>(t1, t2));
 	}
 
+	// z = 0 is equivalent to z = 0 || (z = 0 && o = x * y), and the cap
+	// stops the normalization of every implication between them. The
+	// equivalence is undecided, which is no "not equivalent": z = 0 is no
+	// splitter of the formula, and was taken as one.
+	TEST_CASE("is_splitter takes no candidate whose equivalence is undecided") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		tref fm = parse_wff_or_fail(
+			"z:bv[8] = 0 || (z:bv[8] = 0 && o:bv[8] = x * y)");
+		tref s = parse_wff_or_fail("z:bv[8] = 0");
+		REQUIRE(tau::get(fm) != tau::get(s));
+		auto r = is_splitter<bas_pack>(fm, s);
+		CHECK_FALSE(r.has_value());
+		CHECK(r.has_error());
+	}
+
 	TEST_CASE("is_tau_impl and are_tau_equivalent answer false") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
