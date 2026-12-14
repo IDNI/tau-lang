@@ -1081,15 +1081,28 @@ struct off_typer {
 					return "(bv[" + std::to_string(lo) + "]) ("
 						+ x + ")" + (w == lo ? "" : "");
 				};
-				auto wide = [&](const std::string& x) {
-					return "(bv[" + std::to_string(hi) + "]) " + x;
+				// a cast binds tighter than any operator: a side that
+				// is not a single operand is widened in parentheses,
+				// or only its first operand would be
+				auto wide = [&](const std::string& x, tref side) {
+					const auto& sb = tau::get(side);
+					const bool single = sb.is(tau::bf)
+						&& sb.children_size() == 1
+						&& (sb.first_tree().is(tau::variable)
+							|| sb.first_tree().is(tau::ba_constant)
+							|| sb.first_tree().is(tau::bf_t)
+							|| sb.first_tree().is(tau::bf_f)
+							|| sb.first_tree().is(tau::bf_ref)
+							|| sb.first_tree().is(tau::bf_cast));
+					return "(bv[" + std::to_string(hi) + "]) "
+						+ (single ? x : "(" + x + ")");
 				};
 				const std::string mod = lw > rw
 					? narrow(l, lw) + " " + op + " " + r
 					: l + " " + op + " " + narrow(r, rw);
 				const std::string exact = lw > rw
-					? l + " " + op + " " + wide(r)
-					: wide(l) + " " + op + " " + r;
+					? l + " " + op + " " + wide(r, tau::get(atom).child(1))
+					: wide(l, tau::get(atom).child(0)) + " " + op + " " + r;
 				msg += "\n  Write `" + mod + "` to compare modulo 2^"
 					+ std::to_string(lo) + ", or `" + exact
 					+ "` to compare exactly.";
