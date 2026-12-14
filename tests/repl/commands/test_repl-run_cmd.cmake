@@ -576,14 +576,16 @@ add_multiline_repl_test(run_cmd-braced_value-other_type
 # --- the continue-or-quit gate and finish_running ----------------------------
 # A spec constraining only time point 0 stops needing input, so the step loop
 # reaches the "no awaiting stream" case and asks whether to continue. Answering
-# q runs finish_running(), which prints the run's benchmark totals.
+# q runs finish_running(), which ends the run: `memory` then finds no run in
+# progress. Any other answer runs the next step.
 add_multiline_repl_test(run_cmd-continue_or_quit_prompt
 	"continue\\?"
 	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\n")
 
 add_multiline_repl_test(run_cmd-quit_finishes_run
-	"run:"
-	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nq\\n")
+	"continue\\? \\[Enter\\]/\\[q\\]: q\n.*memory\nno run in progress"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Execution step: 2"
+	STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nmemory\\nq\\n")
 
 # --- functional quantifiers over bitvector arithmetic -----------------------
 # A functional quantifier over bitvector arithmetic is decided bit by bit

@@ -110,10 +110,11 @@ add_repl_test(normalize_cmd-oscillating_definition_in_a_fixed_point
 # first: a formula with no bitvector content at all passed
 # is_bv_solvable_formula vacuously and was handed to a solver that cannot
 # translate it, making a working normalization look like it had failed.
-# add_repl_test fails the test on any "Error" in the output, which is the point.
+# The case fails on that message.
 add_repl_test(normalize_cmd-prior_step_recurrence_no_cvc5_error
 	"g[0](y) := 0. g[n](y) := g[n-1](y)'. normalize g[5](1)"
-	"1")
+	"%1: 1[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Failed to translate the formula to cvc5")
 
 # A definition set whose unfolding grows instead of oscillating is not covered
 # here: no revisit check can catch it, only repeat_all's round cap, which is
@@ -263,8 +264,9 @@ add_repl_test(normalize_cmd-unparsable_cast_operand_gives_reason
 # rejected by type inference, and the rejection names the type.
 add_repl_test(normalize_cmd-arith_on_type_without_arith_ops_rejected
 	"n x:sbf + y:sbf = 0" "The type :sbf has no arithmetic operations" NO_FAIL_REGEX)
+# The result type of a cast types an untyped sibling: y is bv[8].
 add_repl_test(normalize_cmd-cast_result_types_untyped_sibling
-	"n (bv[8]) x:bv[4] = y" "y")
+	"enable print-types. n (bv[8]) x:bv[4] = y" "%1: [^\r\n]*y:bv\\[8\\]")
 
 # A cast to the type its operand already has is the operand. x = 0 and
 # x != 0 contradict each other, so the sat answers are F; 5/2 lies between
