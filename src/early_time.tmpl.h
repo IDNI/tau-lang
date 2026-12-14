@@ -963,8 +963,14 @@ std::pair<tref, std::string> rewrite_semantic_negations(tref fm) {
 		if (m.find(x) != m.end() || !t.has_child()
 			|| !t[0].is(tau::wff)) continue;
 		tref phi = t.first();
-		auto [n, why] = rewrite_main<node>(phi, false, true, true);
-		if (!why.empty()) return { fm, why };
+		// a φ that reads nothing back, outside the negations inside it,
+		// starts at step 0 under both rules: kept as it is
+		tref n = phi;
+		if (deepest_lookback<node>(phi) > 0) {
+			auto [rw, why] = rewrite_main<node>(phi, false, true, true);
+			if (!why.empty()) return { fm, why };
+			n = rw;
+		}
 		auto [inner, why_inner] = rewrite_semantic_negations<node>(n);
 		if (!why_inner.empty()) return { fm, why_inner };
 		if (inner == phi) continue;
