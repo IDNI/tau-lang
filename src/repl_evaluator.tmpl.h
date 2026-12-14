@@ -34,13 +34,23 @@ void repl_evaluator<BAs...>::print_error(code c, std::string_view msg,
 	error = true;
 }
 
-/** @internal @copydoc repl_evaluator::fail @endinternal */
+/** @internal @copydoc repl_evaluator::fail(const report&) @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+void repl_evaluator<BAs...>::fail(const report& rep) const {
+	// the timings and counts print with the benchmarks only, as on a success
+	if (opt.print_benchmarks) rep.print(err);
+	else rep.print(idni::diagnostics::sinks{
+		.error = &err, .warning = &err, .info = {} });
+	error = true;
+}
+
+/** @internal @copydoc repl_evaluator::fail(const result<T>&) @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
 template <typename T>
 void repl_evaluator<BAs...>::fail(const result<T>& res) const {
-	res.print(err);
-	error = true;
+	fail(res.report());
 }
 
 /** @internal @copydoc repl_evaluator::print_warning @endinternal */
@@ -799,7 +809,7 @@ tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 				tau::get(in).to_str(), std::move(in_inferred_r).report());
 		} else rep = std::move(in_inferred_r).report();
 		if (r) print_benchmarks(rep), print_warnings(rep);
-		else rep.print(err), error = true;
+		else fail(rep);
 		return r;
 	};
 
@@ -1066,7 +1076,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			gi = tau_api::get_interpreter(spec);
 		}
 		if (!gi.has_value()) {
-			// Surface the setup timing alongside the failure it led to.
+			// With the benchmarks on, the setup timing prints alongside
+			// the failure it led to.
 			gi.append(std::move(setup_rep));
 			fail(gi);
 			return;
@@ -1250,10 +1261,9 @@ void repl_evaluator<BAs...>::continue_running(
 				// A genuine step failure, not a wait for input
 				// (including a synthesis backend failure mid-run):
 				// report it and end the run.
-				st.print(err);
+				fail(st);
 				s.close();
 				running.reset();
-				error = true;
 				return;
 			}
 			// a console input stream stopped the step needing a value:
@@ -1339,10 +1349,9 @@ void repl_evaluator<BAs...>::continue_running(
 			if (!running->interp.input_ended
 				&& step_read_failed(st.report()))
 			{
-				st.print(err);
+				fail(st);
 				s.close();
 				running.reset();
-				error = true;
 				return;
 			}
 			// Ended before budget (e.g. input EOF): stop, do not prompt.
@@ -2185,12 +2194,11 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	if (!bound) {
 		*defs.get_io_context() = io_before;
 		*defs.get_global_scope() = scope_before;
-		error = true;
 		if (!r.has_error())
 			r.error(code::parse_error, messages::failed_to_parse_spec);
 		// eval()'s own result<int> return carries REPL quit codes, not
 		// this report, so print it here where it still has a value.
-		r.print(err);
+		fail(r);
 		return r;
 	}
 	// a parse that succeeds can still warn
