@@ -369,12 +369,6 @@ NB_MODULE(tau, m) {
 			"Most atomic propositions of the product game of "
 			"Algorithm D (--ltl-max-game-aps); a larger game answers "
 			"UNKNOWN. Default 30, at most 30, 0 = 30." },
-		{ "set_ltl_data_fixpoint_rounds",
-			&tau_api::set_ltl_data_fixpoint_rounds,
-			"Rounds of one data fixpoint: a strategy checked against "
-			"the data, a data game over formulas "
-			"(--ltl-data-fixpoint-rounds); the cap answers UNKNOWN. "
-			"Default 64, at most 4096, 0 = 4096." },
 		{ "set_ltl_window_max_paths",
 			&tau_api::set_ltl_window_max_paths,
 			"Strategy paths the multi-step window oracle examines "

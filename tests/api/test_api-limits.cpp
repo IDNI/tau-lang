@@ -910,19 +910,25 @@ TEST_SUITE("Tau API - runtime limits") {
 		ltl_algorithm_param = alg;
 	}
 
-	// The data fixpoint cap is at most its hard bound, and 0 means that
-	// bound, so a fixpoint that does not converge still ends.
-	TEST_CASE("ltl data fixpoint cap clamps to its hard bound") {
-		const size_t saved = ltl_data_fixpoint_rounds_param;
-		tau_api::set_ltl_data_fixpoint_rounds(5);
-		CHECK( tau_api::get_ltl_data_fixpoint_rounds() == 5 );
-		tau_api::set_ltl_data_fixpoint_rounds(0);
-		CHECK( tau_api::get_ltl_data_fixpoint_rounds()
-			== ltl_data_fixpoint_rounds_hard );
-		tau_api::set_ltl_data_fixpoint_rounds(100000);
-		CHECK( tau_api::get_ltl_data_fixpoint_rounds()
-			== ltl_data_fixpoint_rounds_hard );
-		ltl_data_fixpoint_rounds_param = saved;
+	// A data fixpoint ends on its own (ltl_aba_data_game.tmpl.h); the time
+	// and memory limits are its only bounds, so ltl-data-fixpoint-rounds is
+	// gone: the api has no setter or getter of it, count_limits() no entry,
+	// the option registry no option, and its variable is not read (a
+	// garbage value is no error).
+	template <typename A>
+	static constexpr bool has_ltl_data_fixpoint_rounds =
+		requires { A::set_ltl_data_fixpoint_rounds(size_t{ 2 }); }
+		|| requires { A::get_ltl_data_fixpoint_rounds(); };
+
+	TEST_CASE("ltl-data-fixpoint-rounds is on no surface") {
+		CHECK_FALSE( has_ltl_data_fixpoint_rounds<tau_api> );
+		for (const auto& l : tau_api::count_limits())
+			CHECK( std::string(l.name) != "ltl_data_fixpoint_rounds" );
+		CHECK_FALSE( idni::options().set_text("ltl-data-fixpoint-rounds",
+			"3").has_value() );
+		CHECK_FALSE( idni::options().get_text("ltl-data-fixpoint-rounds")
+			.has_value() );
+		CHECK( load_env_with("TAU_LTL_DATA_FIXPOINT_ROUNDS", "abc") );
 	}
 
 	// The observation cap is at most its hard bound, and 0 means that bound.
@@ -973,8 +979,6 @@ TEST_SUITE("Tau API - runtime limits") {
 			&ltl_ctl_star_tableau_max_states_param);
 		check(&tau_api::set_ltl_max_refinement_rounds,
 			&ltl_max_refinement_rounds_param);
-		check(&tau_api::set_ltl_data_fixpoint_rounds,
-			&ltl_data_fixpoint_rounds_param);
 		check(&tau_api::set_ltl_self_check_steps,
 			&ltl_self_check_steps_param);
 		check(&tau_api::set_ltl_fixed_step_split_max_bits,
