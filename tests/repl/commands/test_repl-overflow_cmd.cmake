@@ -190,6 +190,11 @@ add_repl_test(overflow_cmd-history_on_used_off
 add_repl_test(overflow_cmd-history_off_used_off
 	"overflow off. n x:bv[8] + y:bv[8] = z:bv[9]. sat (%1) && x = {255}:bv[8] && y = {255}:bv[8] && z = {510}:bv[9]"
 	"%2: T[\r\n]" REQUIRES bv)
+# a width nobody gives under a cast: the message names the member, not
+# the whole atom
+add_repl_test(overflow_cmd-undetermined_cast_operand_named
+	"overflow off. sat ((bv[8]) x) + {1}:bv[8] = y:bv[9]"
+	"the width of `x` in .* is not determined" ${_err} REQUIRES bv)
 
 # Functions: a function is a Boolean function, of one
 # type for its result and its parameters, and under `overflow off` it cannot
