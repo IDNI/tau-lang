@@ -225,8 +225,14 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 		// An undecided guard atom cannot be defaulted to false: the
 		// table strategy would then pick an edge on a guess instead
 		// of the atom's actual truth.
-		if (!ev) return r.with_assert_check_error(code::internal_error,
-			"a table-strategy guard atom could not be decided");
+		if (!ev) {
+			// the atom's own error says why: a give-up keeps its code
+			code failed = code::internal_error;
+			for (const auto& nd : r.report().nodes())
+				if (diag::is_error(nd.tag)) failed = nd.tag;
+			return r.with_error(failed,
+				"a table-strategy guard atom could not be decided");
+		}
 		ap[k] = *ev;
 	}
 	for (size_t k = 0; k < m; ++k)
