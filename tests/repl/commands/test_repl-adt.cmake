@@ -383,6 +383,16 @@ add_multiline_repl_test(adt-stream_keeps_declared_members
 	"%1: F[\r\n]"
 	"type K={a:sbf}" "o:K:=in console" "type K={b:sbf}" "realizable o[0]=0"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# The same when the type name is declared again as an alias: o[0] and its
+# member o[0].a are still the input o.a.
+add_multiline_repl_test(adt-stream_keeps_declared_members-alias
+	"%1: F[\r\n]"
+	"type K={a:sbf}" "o:K:=in console" "type K=bv[8]" "realizable o[0]=0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|o\\[0\\]:K")
+add_multiline_repl_test(adt-stream_keeps_declared_members-alias_member
+	"%1: F[\r\n]"
+	"type K={a:sbf}" "o:K:=in console" "type K=bv[8]" "realizable (o[0].a=0)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|Invalid formula|%1: a")
 
 # A definition keeps the members of the tuple type it was read with: a call
 # expands its argument by those members, by name, after the type is declared
