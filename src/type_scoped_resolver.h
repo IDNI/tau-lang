@@ -122,8 +122,14 @@ struct type_scoped_resolver {
 	/** @brief Return the node-to-type-id map for the current (innermost)
 	 * scope; a node with no type reads as untyped and gets that entry. */
 	subtree_map<node, type_id> current_types();
-	/** @brief Return the node-to-type-id map for all active scopes combined;
-	 * a node present in several scopes appears once. */
+	/**
+	 * @brief Return the node-to-type-id map of every node the resolver has
+	 * held, those of closed scopes included, each typed as `type_id_of`
+	 * types it: by the innermost active scope that holds it.
+	 *
+	 * Not a const lookup: a node that only closed scopes hold is registered
+	 * in the global scope, untyped, and listed so.
+	 */
 	subtree_map<node, type_id> all_types();
 
 #ifdef DEBUG
