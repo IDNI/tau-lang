@@ -6080,9 +6080,6 @@ This is a short list of known issues that will be fixed in a subsequent release:
   of `A`/`E` that are refused today.
 * **Boolean-function quantifiers in LTL synthesis**: `fall` and `fex` over
   arithmetic inside temporal formulas.
-* **REPL**: interactive work on a selected subformula — convert it to a normal
-  form, eliminate a selected quantifier, substitute a variable or function in
-  it.
 * **Pointwise revision**: more refined ways of building the revised
   specification.
 * **Error reporting**: report, instead of only logging, the errors that are
