@@ -93,7 +93,9 @@ val engine_call(Call&& call, ToVal&& to_val) {
 		auto r = call();
 		if (r.has_value()) return to_val(r.value());
 		set_last_error(r);
-	} catch (const std::exception&) {}
+	} catch (const std::exception& e) {
+		g_last_error = std::string("internal: ") + e.what();
+	}
 	return val::null();
 }
 
@@ -165,7 +167,10 @@ int js_interpreter_create(const std::string& spec) {
 		g_interpreters[handle] = std::make_unique<interpreter<node_t>>(
 			std::move(*interp));
 		return handle;
-	} catch (const std::exception&) { return 0; }
+	} catch (const std::exception& e) {
+		g_last_error = std::string("internal: ") + e.what();
+	}
+	return 0;
 }
 
 // inputs: a plain JS object mapping input stream name to its value string
