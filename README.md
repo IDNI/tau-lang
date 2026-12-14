@@ -4363,7 +4363,8 @@ o2[t-1] = 0) }:tau & { F ([t = 0] && o1[t] = 1) }:tau) != 0` is `T` today
 and `F` under the early-time rule. The index of a recurrence
 (`f[n](x) := f[n-1](x)`), a definition in the constant that its formula
 never calls, a comment and the text of a constant of another algebra (such
-as `{ o1[t-1] = 0 }:nlang`) read no stream.
+as `{ o1[t-1] = 0 }:nlang`) read no stream, and that text holds no
+definition call either (`{ h(0) }:nlang`).
 
 ## **Pointwise revision**
 
