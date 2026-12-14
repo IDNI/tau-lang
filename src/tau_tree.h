@@ -146,7 +146,7 @@ struct node {
 
 	// masks and shifts
 	// Built from T, not size_t: on wasm32 size_t is 32 bits, so shifting
-	// it by data_bits (53) would be undefined behavior.
+	// it by data_bits (more than 32) would be undefined behavior.
 	static constexpr T nt_mask = (T(1) << nt_bits) - T(1);
 	static constexpr T data_mask = (T(1) << data_bits) - T(1);
 	static constexpr size_t ext_shift = data_bits;
