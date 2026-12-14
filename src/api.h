@@ -188,10 +188,9 @@ struct api {
 	 * @brief Select the cvc5 option set (see `cvc5_option_set`).
 	 *
 	 * Values follow the `cvc5_option_set` enumerators; an out-of-range
-	 * value selects the default `ext_rewrite_no_models`. Must be set before the first solver
-	 * query: `bv_formula_sat_status` memoizes verdicts keyed on the
-	 * formula alone, so a mid-process flip would serve answers computed
-	 * under the previous option set.
+	 * value selects the default `ext_rewrite_no_models`. A change clears
+	 * the verdicts of `bv_formula_sat_status`: `semantic_options_fingerprint`
+	 * mixes the option set in.
 	 */
 	static void set_cvc5_options(int set);
 	/**

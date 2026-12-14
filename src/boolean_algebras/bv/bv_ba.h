@@ -567,8 +567,8 @@ result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
  * bv[64] interpreter step once the spec grows past a few thousand printed
  * chars, since the constant-folding term hooks route every rebuilt bv
  * operation through here. simplify() adds no assertions, so solver reuse
- * is state-safe, and it is deterministic for a fixed option set (options
- * are fixed before the first query, see cvc5_options.h), so the cache is
+ * is state-safe, and the solver keeps the option set of its first call (a
+ * later change of `cvc5_options` does not reach it), so the cache is
  * sound (the cache exists only with TAU_CACHE). The solver is deliberately
  * leaked: do not make it an owned static object, which could be destroyed
  * after the global cvc5_term_manager it references and crashes at exit.
