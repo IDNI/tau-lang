@@ -219,10 +219,13 @@ On Ubuntu 24.04, the CI dependency set can be installed with:
 ./scripts/setup-ubuntu-ci-deps.sh
 ```
 
-The CI build intentionally uses fixed tools and pinned transient dependencies:
-GCC/G++ 13, Ninja, Spot from the LRDE Debian repository, cvc5 1.3.1, and
-doctest `v2.4.11` verified by SHA-256 during CMake configure.  This avoids
-depending on moving upstream defaults when reproducing CI locally.
+It installs Clang 19 and lld 19, which the default presets build and link with
+(as `clang`, `clang++` and `ld.lld`), GCC/G++ 13 for the gcc presets, CMake,
+Ninja, libcurl and, on amd64, Spot from the LRDE Debian repository. Boost,
+cvc5 1.3.1 and the other libraries come from the local store described below,
+and doctest `v2.4.11` is verified by SHA-256 during CMake configure. The CI
+build uses these fixed tools and pinned dependencies, so reproducing it
+locally does not depend on moving upstream defaults.
 
 After cloning:
 
