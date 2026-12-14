@@ -160,7 +160,9 @@ TEST_SUITE("Tau API - string") {
 // instead of asserting/crashing on the null tref that the underlying parse
 // produces.
 TEST_SUITE("Tau API - string - malformed input") {
-	static const strings malformed = { "", "x ) ( invalid !!!", "o[t] =" };
+	// with an unbalanced bracket alone, and one left open under many others
+	static const strings malformed = { "", "x ) ( invalid !!!", "o[t] =",
+		"(", ")", std::string(300, '(') };
 
 	TEST_CASE_FIXTURE(api_fixture, "is_term / is_formula reject malformed input") {
 		for (const auto& s : malformed) {
@@ -215,6 +217,28 @@ TEST_SUITE("Tau API - string - malformed input") {
 			CHECK(!tau_api::eliminate_quantifiers(s).has_value());
 			CHECK(!tau_api::simplify(s).has_value());
 		}
+	}
+
+	// A procedure of formulas reads a term as text that does not parse, and
+	// a procedure of terms a formula; each reads its own kind.
+	TEST_CASE_FIXTURE(api_fixture, "procedures reject a term for a formula "
+		"and a formula for a term")
+	{
+		const std::string term = "x & x", fm = "x = 0 && x = 0";
+		auto refused = [](const auto& r) {
+			return !r.has_value()
+				&& report_has_code(r.report(), code::parse_error);
+		};
+		CHECK(refused(tau_api::normalize_formula(term)));
+		CHECK(refused(tau_api::anti_prenex(term)));
+		CHECK(refused(tau_api::syntactic_formula_simplification(term)));
+		CHECK(refused(tau_api::normalize_term(fm)));
+		CHECK(refused(tau_api::syntactic_term_simplification(fm)));
+		CHECK(tau_api::normalize_formula(fm).has_value());
+		CHECK(tau_api::anti_prenex(fm).has_value());
+		CHECK(tau_api::syntactic_formula_simplification(fm).has_value());
+		CHECK(tau_api::normalize_term(term).has_value());
+		CHECK(tau_api::syntactic_term_simplification(term).has_value());
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "formula checks reject malformed input") {
