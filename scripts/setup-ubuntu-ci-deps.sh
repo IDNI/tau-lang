@@ -51,7 +51,30 @@ else
 	retry sudo apt-get update -qq
 fi
 
+# ── clang-19 and lld-19 ────────────────────────────────────────────────────
+# The default presets build with clang and clang++ and link with ld.lld, by
+# these names; the gcc presets (the -gcc family and coverage) need neither.
+# Ubuntu 24.04 ships both in its default repositories.
+CLANG_PACKAGES=""
+if apt-cache show clang-19 &>/dev/null && apt-cache show lld-19 &>/dev/null; then
+	CLANG_PACKAGES="clang-19 lld-19"
+else
+	echo "clang-19 and lld-19 are not in the package repositories: only the gcc presets will build" >&2
+fi
+
+# Boost, cvc5 and the other libraries come from the dependency store at
+# configure time.
+# shellcheck disable=SC2086 # CLANG_PACKAGES is a list of package names
 retry sudo apt-get install -y --no-install-recommends \
 	gcc-13 g++-13 cmake ninja-build \
-	libboost-dev libboost-filesystem-dev libboost-program-options-dev libboost-log-dev \
-	libcurl4-openssl-dev
+	libcurl4-openssl-dev $CLANG_PACKAGES
+
+# A host whose own alternatives refuse these keeps its tools: only the
+# default presets need the plain names.
+if [ -n "$CLANG_PACKAGES" ]; then
+	for tool in clang clang++ ld.lld; do
+		sudo update-alternatives --install "/usr/bin/${tool}" "${tool}" \
+			"/usr/bin/${tool}-19" 100 \
+			|| echo "update-alternatives did not make ${tool} name ${tool}-19" >&2
+	done
+fi
