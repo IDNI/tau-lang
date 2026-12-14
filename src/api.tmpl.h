@@ -1440,13 +1440,12 @@ template <NodeType node>
 result<tref> api<node>::pnf(tref expr) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(auto simplified, simplify(expr));
-		TAU_TRY(tref a, apply_all_defs(simplified));
-		TAU_TRY(tref p, tau_lang::pnf<node>(a));
-		if (!p) r.error(code::internal_error, "PNF conversion failed");
-		else    r = p;
-		DBG(assert(r.is_well_formed());)
-		return r;
+		if (!expr) return r.with_assert_check_error(
+			code::invalid_argument, messages::invalid_arguments);
+		// The answer is the same for every formula: it is not typed (typing
+		// commits the types of its streams) and its definitions are not
+		// applied.
+		return tau_lang::pnf<node>(expr);
 	});
 }
 

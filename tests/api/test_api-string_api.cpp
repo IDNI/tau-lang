@@ -1501,7 +1501,7 @@ TEST_SUITE("Tau API - string - solution and definition rendering") {
 	TEST_CASE_FIXTURE(api_fixture, "pnf reports that it is not implemented") {
 		auto a = tau_api::pnf("(ex x x = 0) && y = 0");
 		CHECK(!a.has_value());
-		CHECK(a.report().has_error());
+		CHECK(report_has_code(a.report(), code::unsupported_operation));
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "the geth parsers name what they parse") {
