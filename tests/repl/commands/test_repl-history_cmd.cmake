@@ -11,7 +11,7 @@ add_repl_test(history_list_cmd-non_empty "1. history" "%1[^:]*/[^:]*%[^:]*: 1")
 # history store command
 add_repl_test(history_store_cmd-bf "1" ": 1")
 add_repl_test(history_store_cmd-wff "T" ": T")
-add_repl_test(history_store_cmd-tau "{T.}" "1")
+add_repl_test(history_store_cmd-tau "{T.}" "%1: \\{ *T\\. *\\}")
 
 # The BA constant parser rejects `x`/`x = 0` for their declared type, which
 # type inference reports as "Unable to parse ... with type ...".

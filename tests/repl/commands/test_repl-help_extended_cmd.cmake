@@ -48,11 +48,11 @@ add_repl_test(help_inst_cmd       "help inst"    "instantiate command")
 add_repl_test(help_i_cmd          "help i"       "instantiate command")
 
 # set/get/enable/disable/toggle
-add_repl_test(help_set_cmd        "help set"     "set")
-add_repl_test(help_get_cmd        "help get"     "get")
-add_repl_test(help_enable_cmd     "help enable"  "enable")
-add_repl_test(help_disable_cmd    "help disable" "disable")
-add_repl_test(help_toggle_cmd     "help toggle"  "toggle")
+add_repl_test(help_set_cmd        "help set"     "sets option to value")
+add_repl_test(help_get_cmd        "help get"     "prints the value of the given option")
+add_repl_test(help_enable_cmd     "help enable"  "enables option")
+add_repl_test(help_disable_cmd    "help disable" "disables option")
+add_repl_test(help_toggle_cmd     "help toggle"  "toggles option value")
 
 # definitions command
 add_repl_test(help_defs_cmd       "help defs"        "definitions command")
