@@ -932,6 +932,24 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		} else CHECK( report_has_code(s.report(), code::solver_error) );
 	}
 
+	// Two paths: x != 0 && x < {a}, which the tries leave undecided, and
+	// y != 0, which has a solution. The undecided path is passed over and
+	// the other answers, as for a path the point solver cannot decide; an
+	// error stopped the whole answer at the first undecided path.
+	TEST_CASE("a path whose ordering atoms are undecided gives way to "
+		"another path")
+	{
+		for (const char* src : {
+			"(x:quad != 0 && x:quad < {a}:quad) || y:quad != 0.",
+			"y:quad != 0 || (x:quad != 0 && x:quad < {a}:quad)." })
+		{
+			tref fm = quad_atom(src);
+			auto s = solve<qnode>(fm, quad_options(quad_bf(1)));
+			REQUIRE( s.has_value() );
+			CHECK( quad_holds(fm, s.value()) );
+		}
+	}
+
 	// The rest has no solution: x != 0 and x = 0. Every solution of the
 	// system solves the rest, so this is a proof of no solution.
 	TEST_CASE("an ordering atom beside a rest without solutions has none") {
