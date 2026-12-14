@@ -414,6 +414,15 @@ TEST_SUITE("satisfiability public API") {
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).equals_F() );
 	}
+
+	// Valid from step 0, whose witness is step 0, and unsatisfiable from 1.
+	TEST_CASE("simp_tau_unsat_valid: validity holds from the start time") {
+		tref fm = spec_or_fail("sometimes [t = 0].");
+		CHECK( simp_tau_unsat_valid<node_t>(fm).value() == tau::_T() );
+		auto later = simp_tau_unsat_valid<node_t>(fm, 1);
+		REQUIRE( later.has_value() );
+		CHECK( later.value() != tau::_T() );
+	}
 }
 
 // -----------------------------------------------------------------------------
@@ -1404,6 +1413,11 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		use_debug_output_in_sat = true;
 		print_fixpoint_info("fixpoint message", "fixpoint result", true);
 		print_fixpoint_info("not printed", "not printed", false);
+		{
+			// a check that a decision asks itself prints no trace
+			fixpoint_trace_scope quiet(false);
+			print_fixpoint_info("not printed", "not printed", true);
+		}
 		use_debug_output_in_sat = saved;
 		std::cerr.rdbuf(old);
 		CHECK( captured.str() == "fixpoint message\nfixpoint result\n" );

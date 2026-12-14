@@ -51,6 +51,9 @@ add_error_quits_test(subst_duplicate "s x | y [x / a, x / b]" "Duplicate match")
 add_error_quits_test(subst_ill_typed "s x:sbf & y:sbf = 0 [x:sbf / z:bv[16]]"
 	"not well-typed")
 add_error_quits_test(history_missing "sat %5" "History location does not exist")
+# printing a history location that does not exist fails as well
+add_error_quits_test(history_print_missing "history %5"
+	"History location does not exist")
 
 # A line that succeeds exits with 0, and without error-quits a failing line
 # does too.
@@ -77,6 +80,30 @@ add_raw_repl_test(error_quits-piped_clean_end
 # a clean quit is not a failed line
 add_raw_repl_test(error_quits-e_quit_exits_0
 	"${TAU_RUN} -e quit; echo exit=$?" "exit=0" NO_FAIL_REGEX)
+
+# -e is the whole input, and gives no value of a console input: a run that
+# waits for one is an error.
+add_raw_repl_test(error_quits-e_run_waiting_for_a_console_value
+	"out=$(printf '{a}:sbf\\n' | ${TAU_RUN} --error-quits -e \"run o1[t]:sbf = i1[t]:sbf\" 2>&1); echo \"exit=$? $out\""
+	"^exit=1 .*the run waits for the value of a console input.*value=i1\\[0\\]"
+	NO_FAIL_REGEX)
+
+# A command spans several lines under --error-quits too, in both frontends.
+add_raw_repl_test(error_quits-multi_line_command
+	"printf 'sat x = 0 &&\\n y = 0.\\n' | ${TAU_RUN} --error-quits 2>&1; echo exit=$?"
+	"%1: T.*exit=0" FAIL_REGEX "Syntax Error")
+add_raw_repl_test(error_quits-multi_line_command_legacy
+	"printf 'sat x = 0 &&\\n y = 0.\\n' | ${TAU_RUN} -X --error-quits 2>&1; echo exit=$?"
+	"%1: T.*exit=0" FAIL_REGEX "Syntax Error")
+
+# A command that a piped input leaves incomplete at its end is a syntax
+# error like any other.
+add_raw_repl_test(error_quits-incomplete_command_at_the_end
+	"printf 'sat x = ' | ${TAU_RUN} --error-quits 2>&1; echo exit=$?"
+	"Syntax Error: Unexpected end.*exit=1" NO_FAIL_REGEX)
+add_raw_repl_test(error_quits-incomplete_command_at_the_end_legacy
+	"printf 'sat x = \\n' | ${TAU_RUN} -X --error-quits 2>&1; echo exit=$?"
+	"Syntax Error: Unexpected end.*exit=1" NO_FAIL_REGEX)
 
 # a step resumed from an input prompt fails like any other line. The node
 # mount of a wasm build does not pass the refusal of /dev/full on, and a

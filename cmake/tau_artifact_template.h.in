@@ -40,6 +40,17 @@ inline constexpr tau_platform_entry tau_preset_platform_map[] = {
 inline constexpr std::string_view tau_platform_names[] = {
 @TAU_PLATFORM_NAMES_CPP@};
 
+// The suffix of the package that carries each platform's SDK box
+// (tau_sdk_package_suffix_of in cmake/tau-platform-map.cmake), which the
+// SDK's cmake/tau-platforms.cmake carries too.
+struct tau_sdk_package_entry {
+	std::string_view platform;
+	std::string_view suffix;
+};
+
+inline constexpr tau_sdk_package_entry tau_sdk_package_suffixes[] = {
+@TAU_SDK_PACKAGE_SUFFIXES_CPP@};
+
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__TAU_ARTIFACT_TEMPLATE_H__

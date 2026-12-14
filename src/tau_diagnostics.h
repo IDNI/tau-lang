@@ -371,15 +371,18 @@ inline void hide_step_pause(const report& rep) {
 }
 
 /// @brief Keep the UNKNOWN lines of an attempt out of the prints of @p rep,
-/// once another route has decided what the attempt left open.
+/// once another route has decided what the attempt left open, or a time
+/// limit has stopped the command.
 ///
 /// An undecided answer closes with a line that says UNKNOWN. When a later
 /// route decides the question, the attempt's report joins the answer as a
 /// rejected candidate, its errors demoted to warnings
 /// (append_rejected_candidate), and a print would show its UNKNOWN line
-/// beside the verdict, as a second answer that contradicts it. The line
-/// stays in the report, where a reprint shows it; the attempt's other
-/// lines still print.
+/// beside the verdict, as a second answer that contradicts it. When a
+/// bitvector question passed the time limit the user set, the command
+/// answers with that limit (with_budget), and what the missing answer left
+/// undecided would print an UNKNOWN line before it. The line stays in the
+/// report, where a reprint shows it; the attempt's other lines still print.
 /// @param rep The report of the attempt.
 inline void hide_superseded_unknowns(const report& rep) {
 	const auto& nodes = rep.nodes();

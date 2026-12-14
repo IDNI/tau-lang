@@ -226,7 +226,7 @@ add_repl_budget_test(sat_cmd-bv_budget_asked_twice
 	"sat (G ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ((i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))). sat (G ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16])) && (F ((i1[t]:bv[16] + o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16])))")
 if(TEST "test_repl-sat_cmd-bv_budget_asked_twice")
 	set_tests_properties("test_repl-sat_cmd-bv_budget_asked_twice" PROPERTIES
-		PASS_REGULAR_EXPRESSION "passed its time budget.*passed its time budget")
+		PASS_REGULAR_EXPRESSION "bitvector time limit reached.*bitvector time limit reached")
 endif()
 
 # A ground qlt formula over named endpoints that holds wherever they lie.
@@ -476,6 +476,14 @@ foreach(_w_join "17|131070" "32|4294967294")
 		FLAGS --bv-solve-timeout 10
 		FAIL_REGEX "UNKNOWN|undecided|Error" NO_TRACE TIMEOUT 60 REQUIRES bv)
 endforeach()
+
+# A bv-solve-timeout of more seconds than the clock counts in nanoseconds is
+# no bound: the bitvector questions are asked, and the answer is the one of
+# no limit.
+add_repl_test(sat_cmd-bv_solve_timeout_beyond_the_clock
+	"sat all x:bv[8] ex y:bv[8] (y = x + {1}:bv[8] && o1[t]:bv[8] = y)"
+	"%1: F" FLAGS --bv-solve-timeout 10000000000
+	FAIL_REGEX "limit reached|UNKNOWN|%1: T" NO_TRACE TIMEOUT 60 REQUIRES bv)
 
 # A fixed step under F is checked against the always part at that step, even
 # when the flag of the F drops before it.

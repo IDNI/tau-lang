@@ -10,8 +10,8 @@ function(add_tlsf_aiger_test name expected)
 		"${expected}" ${ARGN} REQUIRES hostfs bv ltlsynt)
 endfunction()
 
-foreach(_tlsf arbiter2 arbiter2_assumed delay toggle response_assumed
-		until_handshake)
+foreach(_tlsf arbiter2 arbiter2_assumed delay initially_implication toggle
+		response_assumed until_handshake)
 	add_tlsf_aiger_test(${_tlsf} "\naag [0-9]+ [0-9]+ [0-9]+ [0-9]+ [0-9]+\n")
 endforeach()
 
@@ -37,15 +37,41 @@ add_raw_repl_test(tlsf_import-not_tlsf_refused
 	"not a TLSF basic specification" NO_FAIL_REGEX REQUIRES hostfs)
 
 # REQUIRE is read under always and INITIALLY guards the rest; R and W keep
-# their operators
+# their operators. INITIALLY reads step 0 only, under an always of its own,
+# so the result reads back: gen --aiger decides it
 add_raw_repl_test(tlsf_import-require_initially_release_weak_until
-	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } INITIALLY { !r; } REQUIRE { r -> X !r; } GUARANTEE { g R r; r W g; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
-	"\\(! \\(r\\[0\\]:bv\\[1\\] = 1\\)\\) -> \\(\\(\\(always \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) -> \\(! \\(r\\[t\\+1\\]:bv\\[1\\] = 1\\)\\)\\)\\) -> [^\n]* R [^\n]* W "
-	REQUIRES hostfs)
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } INITIALLY { !r; } REQUIRE { r -> X !r; } GUARANTEE { g R r; r W g; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\" -o \"$d/s.tau\" && cat \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; rm -rf \"$d\""
+	"\\(always \\(! \\(r\\[0\\]:bv\\[1\\] = 1\\)\\)\\) -> \\(\\(\\(always \\(\\(r\\[t\\]:bv\\[1\\] = 1\\) -> \\(! \\(r\\[t\\+1\\]:bv\\[1\\] = 1\\)\\)\\)\\) -> [^\n]* R [^\n]* W [^\n]*\n.*the specification is unrealizable: there is no circuit"
+	NO_FAIL_REGEX REQUIRES hostfs bv ltlsynt)
 
 add_raw_repl_test(tlsf_import-operator_name_refused
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { u; } OUTPUTS { g; } GUARANTEE { G g; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"a TLSF signal is named like a Tau operator \\(name=u\\)" NO_FAIL_REGEX REQUIRES hostfs)
+
+# A name is read whole, as in SyFCo: an operator letter inside it is no
+# operator, so `grantRead` is not `grant R ead`
+add_raw_repl_test(tlsf_import-signal_name_read_whole
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { reqWrite; } OUTPUTS { grantRead; } GUARANTEE { G (reqWrite -> grantRead); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\\(always \\(\\(reqWrite\\[t\\]:bv\\[1\\] = 1\\) -> \\(grantRead\\[t\\]:bv\\[1\\] = 1\\)\\)\\)"
+	REQUIRES hostfs)
+# Tau reads `Go[t]` as `G o[t]`: a signal named so is refused, naming it,
+# though a signal o is declared too
+add_raw_repl_test(tlsf_import-signal_read_as_operator_refused
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { o; Go; } OUTPUTS { g; } GUARANTEE { G (Go -> g); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"a TLSF signal starts with a letter that Tau reads as an operator[^\n]*\\(name=Go\\)" NO_FAIL_REGEX REQUIRES hostfs)
+# A signal named like a stream Tau keeps for its own (w_<n>, the CTL*
+# witnesses, here) is refused, naming it, as a stream definition of the
+# REPL refuses it
+add_raw_repl_test(tlsf_import-reserved_stream_name_refused
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { w_a; } GUARANTEE { G (r -> w_a); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"a TLSF signal bears a name Tau keeps for its own streams[^\n]*\\(name=w_a\\)"
+	FAIL_REGEX "w_a : bv" REQUIRES hostfs)
+# TLSF declares disjoint inputs and outputs: a signal in both is refused,
+# naming it
+add_raw_repl_test(tlsf_import-input_and_output_refused
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { a; } OUTPUTS { a; g; } GUARANTEE { G (a -> g); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"a TLSF signal is declared both as an input and as an output \\(name=a\\)"
+	FAIL_REGEX "a : bv" REQUIRES hostfs)
 
 add_raw_repl_test(tlsf_import-undeclared_signal_refused
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { G z; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"

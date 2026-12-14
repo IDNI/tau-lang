@@ -154,7 +154,32 @@ struct adt_registry {
 	 */
 	bool declares_locally() const;
 
+	/**
+	 * @brief Read the tuple-typed stream @p root_sid as type @p type_sid
+	 * with @p members, the layout it was declared with.
+	 *
+	 * A stream keeps the type it was first declared with (README, "Errors
+	 * and re-declaration"), so a later declaration of @p type_sid does not
+	 * change which member streams an occurrence of the stream reads.
+	 */
+	void pin_stream(size_t root_sid, size_t type_sid,
+		std::vector<adt_member<node>> members);
+	/**
+	 * @brief Return the members @p pin_stream recorded for stream
+	 * @p root_sid read as type @p type_sid, or null when there are none.
+	 */
+	const std::vector<adt_member<node>>* stream_members(size_t root_sid,
+		size_t type_sid) const;
+
 private:
+	/// A stream's declared layout (see `pin_stream`).
+	struct stream_pin {
+		size_t type_sid = 0;
+		std::vector<adt_member<node>> members{};
+	};
+	/// @brief stream root name dict id -> its declared layout.
+	std::unordered_map<size_t, stream_pin> stream_pins_{};
+
 	/**
 	 * @brief One resolved type: either a base-type alias or a tuple.
 	 *

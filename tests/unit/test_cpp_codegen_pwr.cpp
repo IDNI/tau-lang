@@ -147,8 +147,8 @@ TEST_SUITE("cpp_codegen_pwr") {
 		CHECK(has(*generated, "outputs step(const inputs&"));
 	}
 
-	TEST_CASE("PWR-revised generated header compiles and steps" * doctest::skip(!ltlsynt_available())) {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("PWR-revised generated header compiles and steps"
+		* doctest::skip(!ltlsynt_available() || !has_cxx())) {
 		auto generated = emit_revised_cpp(
 			"G(o1[t] = 0).",
 			"G(o1[t] = 1).",
@@ -228,8 +228,8 @@ TEST_SUITE("cpp_codegen_pwr_table") {
 		CHECK(has(*gen2, "bool revise("));
 	}
 
-	TEST_CASE("PWR revisable class compiles and steps" * doctest::skip(!ltlsynt_available())) {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("PWR revisable class compiles and steps"
+		* doctest::skip(!ltlsynt_available() || !has_cxx())) {
 		auto generated = emit_pwr_class("G(o1[t] = 0).", "pwr_tbl_run");
 		REQUIRE(generated.has_value());
 		const std::string hdr = cg_tmp("_tau_pwr_tbl_test.h");
@@ -266,8 +266,8 @@ TEST_SUITE("cpp_codegen_pwr_table") {
 		CHECK(line == "OK");
 	}
 
-	TEST_CASE("PWR revise() compiles and resets state" * doctest::skip(!ltlsynt_available())) {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("PWR revise() compiles and resets state"
+		* doctest::skip(!ltlsynt_available() || !has_cxx())) {
 		// Generate two strategies from different specs, then revise().
 		auto gen1 = emit_pwr_class("G(o1[t] = 0).", "pwr_rev_t");
 		REQUIRE(gen1.has_value());
@@ -421,18 +421,18 @@ TEST_SUITE("cpp_codegen_pwr_ndebug") {
 	// revise() refuses a malformed strategy in every build of the program:
 	// compiled with -DNDEBUG, the flag of a release build, and with the
 	// asserts live.
-	TEST_CASE("[CG-PWR-NDEBUG-01] revise() with an invalid strategy under -DNDEBUG") {
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
+	TEST_CASE("[CG-PWR-NDEBUG-01] revise() with an invalid strategy under -DNDEBUG"
+		* doctest::skip(!has_cxx())) {
 		CHECK(revise_refusal_run("PwrNdebug", /*ndebug=*/true)
 			== std::string("OK"));
 	}
 
-	TEST_CASE("revise() refuses an invalid strategy with the asserts live") {
+	TEST_CASE("revise() refuses an invalid strategy with the asserts live"
+		* doctest::skip(!has_cxx())) {
 		auto gen = emit_pwr_class("G(o1[t] = 0).", "PwrAsserts");
 		REQUIRE(gen.has_value());
 		// the refusal is the check of revise(), which no assert ends first
 		CHECK_FALSE(has(*gen, "assert("));
-		if (!has_cxx()) { MESSAGE(tau_test_cxx() << " not available, skipping"); return; }
 		CHECK(revise_refusal_run("PwrAsserts", /*ndebug=*/false)
 			== std::string("OK"));
 	}

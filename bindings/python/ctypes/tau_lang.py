@@ -186,6 +186,14 @@ def last_error() -> str:
     return p.decode("utf-8", errors="replace") if p else ""
 
 
+def _raise_if_failed() -> None:
+    """Raise RuntimeError with the reason when the calling thread's last call
+    failed (the engine did not initialize, for one)."""
+    reason = last_error()
+    if reason:
+        raise RuntimeError(reason)
+
+
 # ---------------------------------------------------------------------------
 # Mealy machine synthesis and execution
 # ---------------------------------------------------------------------------
@@ -290,10 +298,12 @@ def reset() -> int:
 
     Releases every synthesized machine (their handles become invalid), drops
     the definitions, empties the caches and frees every tree node nothing
-    holds. Returns the number of nodes freed.
+    holds. Returns the number of nodes freed; raises RuntimeError on failure.
     """
     lib = _load()
-    return lib.tau_lang_reset()
+    freed = lib.tau_lang_reset()
+    _raise_if_failed()
+    return freed
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +318,9 @@ def reset() -> int:
 
 def limit_names() -> list:
     """Names of the numeric runtime limits, as set_<name> / get_<name>."""
-    return json.loads(_load().tau_lang_limit_names().decode("utf-8"))
+    names = _load().tau_lang_limit_names()
+    _raise_if_failed()
+    return json.loads(names.decode("utf-8"))
 
 
 def set_limit(name: str, value: int) -> None:
@@ -330,19 +342,25 @@ def get_limit(name: str) -> int:
 def set_gc_growth_factor(factor: float) -> None:
     """Growth factor of the gc trigger; <= 0 disables gc."""
     _load().tau_lang_set_gc_growth_factor(factor)
+    _raise_if_failed()
 
 
 def get_gc_growth_factor() -> float:
-    return _load().tau_lang_get_gc_growth_factor()
+    factor = _load().tau_lang_get_gc_growth_factor()
+    _raise_if_failed()
+    return factor
 
 
 def set_ltl_algorithm(algorithm: str) -> None:
-    """A, B, D or auto; "" falls back to TAU_LTL_ALG."""
+    """A, B, D or auto, in any case; "" and any other word read as auto."""
     _load().tau_lang_set_ltl_algorithm(algorithm.encode("utf-8"))
+    _raise_if_failed()
 
 
 def get_ltl_algorithm() -> str:
-    return _load().tau_lang_get_ltl_algorithm().decode("utf-8")
+    algorithm = _load().tau_lang_get_ltl_algorithm()
+    _raise_if_failed()
+    return algorithm.decode("utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -357,7 +375,9 @@ def get_ltl_algorithm() -> str:
 
 def option_names() -> list:
     """Names of every option this build declares."""
-    return json.loads(_load().tau_lang_option_names().decode("utf-8"))
+    names = _load().tau_lang_option_names()
+    _raise_if_failed()
+    return json.loads(names.decode("utf-8"))
 
 
 def set_option(name: str, text: str) -> str:

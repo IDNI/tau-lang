@@ -188,14 +188,9 @@ template <NodeType node>
 static bool qlt_order_conj_unsat(tref fm) {
 	using tau = tree<node>;
 
-	// Term identity MUST be structural, not tref identity.  `o1[t]:qlt`
-	// occurring in `o1 < o2` and again in `!(o1 < o3)` is the same term but not
-	// necessarily the same tref — that is exactly why the codebase carries
-	// `subtree_map` / `subtree_set` (see extract_data_atoms' "structural
-	// equality (subtree_equals)" note, and `qlt_dlo_qe`, which only detects
-	// `fv < var && var < fv` across two atoms because its endpoint sets are
-	// `subtree_set`).  Keying by raw tref turned the three chain variables into
-	// six disconnected graph nodes, so no cycle could ever close.
+	// Terms are keyed by structure (`subtree_map`), so a term that occurs in
+	// two atoms, `o1[t]:qlt` in `o1 < o2` and in `!(o1 < o3)`, is one node of
+	// the graph.
 	std::vector<tref> terms;
 	subtree_map<node, int> term_idx;
 	auto idx_of = [&](tref n) -> int {
@@ -218,10 +213,8 @@ static bool qlt_order_conj_unsat(tref fm) {
 		// current polarity; anything else is ignored (see the one-directional
 		// note above).  ¬(A ∧ B) is a disjunction and must NOT be split.
 		//
-		// wff_and / wff_or are N-ARY: `A && B && C` is ONE node with three
-		// children, not a nested pair.  Reading only first()/second() silently
-		// dropped every conjunct past the second, which is precisely long
-		// enough to hide a three-variable transitivity chain.
+		// wff_and / wff_or are n-ary: `A && B && C` is one node with three
+		// children, each of them an operand.
 		if ((!neg && op == tau::wff_and) || (neg && op == tau::wff_or)) {
 			const auto& cop = t[0];
 			for (size_t i = 0; i < cop.children_size(); ++i)
@@ -1188,12 +1181,12 @@ static bool ground_eq_pair_syntactically_infeasible(tref a, tref b) {
 
 // Surgical completeness extension of the pairwise + oracle pipeline.
 //
-// The original algorithm is sound (oracle checks each edge) but theoretically
-// incomplete: ltlsynt, given only pairwise constraints, may return a strategy
-// that uses a positive triple (or larger) whose conjunction is ∀∃-infeasible;
-// the oracle then rejects and we return UNREAL — even though a different
-// propositional strategy with only feasible edges may exist for the same
-// formula.
+// The pairwise constraints with the oracle are sound (the oracle checks each
+// edge) but incomplete: ltlsynt, given only pairwise constraints, may return a
+// strategy that uses a positive triple (or larger) whose conjunction is
+// ∀∃-infeasible; the oracle then rejects it and the answer is UNREAL — even
+// though a different propositional strategy with only feasible edges may
+// exist for the same formula.
 //
 // `extend_consistency_positive_k_ary` closes this gap for POSITIVE polarities
 // (the ones ltlsynt would actually use in a guard of an edge that *forces*
@@ -2019,16 +2012,18 @@ static result<void> add_consistency_constraints(
 		const auto input_cls = independence_classes<node>(input_fs);
 		for (size_t k = 0; k < inputs.size(); ++k)
 			groups[input_cls[k]].push_back(inputs[k]);
-		// 2^n valuations per group; beyond the subset cap the rest is
-		// left to the verdict-incomplete flag
+		// 2^n valuations per group. A positive cap admits a group when
+		// it covers all 2^n of them; a larger group is skipped, and the
+		// verdict-incomplete flag records that. A cap of 0 admits every
+		// group, and only the limits of the command stop its search.
 		const size_t subset_cap = max_consistency_subsets();
+		constexpr size_t word_bits = std::numeric_limits<size_t>::digits;
 		for (auto& [type, g] : groups) {
 			if (g.size() < 3) continue;
 			const size_t n = g.size();
-			// 2^n valuations: the cap bounds them, and the 20 keeps
-			// an unlimited cap (0) from enumerating a million
-			if (n >= 20 || (subset_cap
-				&& (size_t{1} << n) > subset_cap))
+			// from n = word_bits on, 2^n exceeds every cap
+			if (subset_cap && (n >= word_bits
+				|| (size_t{1} << n) > subset_cap))
 			{
 				LOG_WARNING << "[ltl_aba] " << n << " input atoms of one "
 					"type exceed the consistency subset cap (--max-"
@@ -2038,35 +2033,45 @@ static result<void> add_consistency_constraints(
 				ltl_verdict_incomplete = true;
 				continue;
 			}
-			auto lit = [&](size_t k, bool pos) {
-				return pos ? atoms[g[k]].first
-					: tau::build_wff_neg(atoms[g[k]].first);
-			};
-			for (size_t v = 0; v < (size_t{1} << n); ++v) {
-				// a valuation already excluded by a single or a pair
-				// needs no clause of its own
-				bool covered = false;
-				for (size_t a = 0; a < n && !covered; ++a) {
-					if (!feas(lit(a, v >> a & 1)))
-						covered = true;
-					for (size_t b = a + 1; b < n && !covered; ++b)
-						if (!feas(tau::build_wff_and(
-							lit(a, v >> a & 1),
-							lit(b, v >> b & 1))))
-							covered = true;
+			// Depth first over the valuations, one polarity per atom:
+			// atom n-1 is set first, false before true, so the
+			// valuations come in the order of their bits read as a
+			// number, atom 0 the lowest. A literal infeasible alone or
+			// with one set before it cuts its branch: that single or
+			// pair has its assumption above, and it excludes every
+			// valuation below. These checks read undecided as feasible
+			// and mark nothing, since all they do is send a valuation on
+			// to its joint check, which marks for itself.
+			std::vector<bool> positive(n, false);
+			trefs literals(n);
+			size_t i = n - 1;
+			while (i < n) {
+				poll_limits();
+				tref atom = atoms[g[i]].first;
+				literals[i] = positive[i] ? atom
+					: tau::build_wff_neg(atom);
+				bool covered = !feas(literals[i], /*marks=*/false);
+				for (size_t j = i + 1; j < n && !covered; ++j)
+					covered = !feas(tau::build_wff_and(literals[i],
+						literals[j]), /*marks=*/false);
+				if (!covered && i > 0) {
+					positive[--i] = false;
+					continue;
 				}
-				if (covered) continue;
-				tref all = lit(0, v & 1);
-				std::string text = (v & 1) ? atoms[g[0]].second
-					: "!(" + atoms[g[0]].second + ")";
-				for (size_t k = 1; k < n; ++k) {
-					bool pos = v >> k & 1;
-					all = tau::build_wff_and(all, lit(k, pos));
-					text += " && " + (pos ? atoms[g[k]].second
-						: "!(" + atoms[g[k]].second + ")");
-				}
-				if (!feas(all))
+				if (!covered && !feas(tau::build_wff_and(literals))) {
+					std::string text;
+					for (size_t k = 0; k < n; ++k) {
+						const auto& p = atoms[g[k]].second;
+						if (k) text += " && ";
+						text += positive[k] ? p : "!(" + p + ")";
+					}
 					assume("G(!(" + text + "))");
+				}
+				// the next valuation: the lowest atom from i up that is
+				// still false turns true, and the atoms below it start
+				// again from false; when every one is true, all are done
+				while (i < n && positive[i]) ++i;
+				if (i < n) positive[i] = true;
 			}
 		}
 	}
@@ -3586,9 +3591,10 @@ static result<std::vector<std::string>> add_forceability_observations(
 		if (!forceable) return true;
 		auto fr = aba_existential_feasible<node>(tau::build_wff_and(
 			trigger, tau::build_wff_neg(forceable)));
-		bool feasible = fr.has_value() && fr.value();
+		// an undecided check counts as a claim that cannot be forced
+		const bool forced = fr.has_value() && !fr.value();
 		r.append(std::move(fr).report());
-		if (feasible) return true;
+		if (forced) return true;
 		if (!seen.insert(text).second) return false;
 		if (sol.skeleton.find("G(" + text + " -> ") != std::string::npos)
 			return false;
@@ -3914,6 +3920,11 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start,
 	if (nt == tau::wff_since || nt == tau::wff_trigger) {
 		if (!past_operands_read_future<node>(oop)) return out;
 		tref psi = oop.second();
+		// The identities below drop φ. A clause starts at the deepest
+		// lookback it reads (README "Lookback initialization"), so a φ
+		// that reads further back than ψ keeps its operator.
+		if (body_max_lookback<node>(oop.first())
+			> body_max_lookback<node>(psi)) return out;
 		// φ S ψ ≡ ψ for persistent ψ: j = t witnesses ψ@t, and a witness
 		// j <= t gives ψ@t. φ T ψ ≡ ψ for antipersistent ψ: j = t demands
 		// ψ@t, and ψ@t gives ψ at every j <= t. O and H are the cases
@@ -4090,17 +4101,9 @@ static result<tref> compile_since_trigger_rec(
 		// anchor the system sets it to 1 and claims `φ S ψ` through the
 		// `φ ∧ prev` arm although ψ never held. The interpreter seeds the
 		// auxiliary to bv-0 at t = formula_time_point - 1
-		// (`seed_since_aux_bits`) — the same memory pre-population the
-		// Mealy state bits use: single-BA-type, no negative time index.
-		//
-		// Two other anchors do not work:
-		//  - `curr@0 ↔ ψ@0` outside any `always` at absolute time 0 is a
-		//    CROSS-BA-TYPE biconditional (`curr` is in the Boolean
-		//    carrier, ψ in the user's BA); it made the interpreter reject a
-		//    satisfiable spec in Debug and crash in Release.
-		//  - `¬prev` as a non-G initial condition references the negative
-		//    time index `aux[-1]`, which the interpreter's fixpoint
-		//    pipeline mis-treats as a G-unrolled seed.
+		// (`seed_since_aux_bits`), as it pre-populates the Mealy state
+		// bits. A seed and no formula: it stays in one BA type and reads no
+		// negative time index.
 		unanchored_aux.push_back(aux_name);
 
 		// Replace φ S ψ with curr ("since holds now").

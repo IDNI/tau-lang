@@ -8,8 +8,8 @@
 # a type error. `overflow on` is today's wrap-around arithmetic and, for
 # now, the default.
 #
-# The cases named review*_ are the commands of the three reviews of the
-# earlier branch claude-bv-typed-widths (runs/codex/review-typed-widths*.md),
+# The cases named review*_ are the commands of the three reviews of an
+# earlier version of this change,
 # run under `overflow off`.
 #
 
@@ -76,7 +76,7 @@ add_repl_test(overflow_cmd-subtraction_refused
 	"overflow off. n x:bv[8] - y:bv[8] = z:bv[9]"
 	"can be negative.*signed integer types are not available yet" ${_err}
 	REQUIRES bv)
-# Shifts (owner, 2 December): only by a written constant for now, `<<` and
+# Shifts: only by a written constant for now, `<<` and
 # `>>` alike; `x << {k}` is k bits wider, `x >> {k}` keeps the width.
 add_repl_test(overflow_cmd-shift_left_by_a_constant
 	"overflow off. sat x:bv[3] << {2} = {28}:bv[5] && x = {7}:bv[3]" "%1: T[\r\n]"
@@ -191,7 +191,7 @@ add_repl_test(overflow_cmd-history_off_used_off
 	"overflow off. n x:bv[8] + y:bv[8] = z:bv[9]. sat (%1) && x = {255}:bv[8] && y = {255}:bv[8] && z = {510}:bv[9]"
 	"%2: T[\r\n]" REQUIRES bv)
 
-# Functions (owner, 2 December): a function is a Boolean function, of one
+# Functions: a function is a Boolean function, of one
 # type for its result and its parameters, and under `overflow off` it cannot
 # do arithmetic (a present limitation); a predicate is a formula, typed as
 # any other, arithmetic included.
@@ -265,7 +265,7 @@ add_repl_test(overflow_cmd-remainder_by_zero_under_on
 add_repl_test(overflow_cmd-remainder_by_untyped_zero
 	"overflow off. sat {5}:bv[8] % 0 = {5}:bv[8]" "%1: F[\r\n]" REQUIRES bv)
 
-# ---- first review of claude-bv-typed-widths ------------------------------
+# ---- first review --------------------------------------------------------
 # a head type is the result type; a parameter without a type is an error
 # In review1_function_with_arithmetic and review1_body_with_a_cast (and
 # review2_head_pattern_with_arithmetic, review2_parameter_order) the
@@ -438,7 +438,7 @@ add_repl_test(overflow_cmd-review3_no_mark_in_messages
 	${_err} REQUIRES bv)
 
 # ---- off-mode counterparts of the bitvector findings of the review of
-# 2026-12-01 (runs/david, fix F1): the widths are decided once, by type
+# Fix F1 of a review: the widths are decided once, by type
 # inference, and carried on the typed tree as casts
 add_repl_test(overflow_cmd-c04_02_or_with_complement_of_a_sum
 	"overflow off. sat ex x (((x:bv[8] + x) | (x + x)') > {255}:bv[9])"
@@ -477,7 +477,7 @@ add_repl_test(overflow_cmd-c12_02_realizable_sum_output
 	"overflow off. realizable G F (o1[t]:bv[8] + {1}:bv[8] != {1}:bv[9])"
 	"%1: T[\r\n]" REQUIRES bv ltlsynt)
 
-# ---- review of 34cb063d4 (runs/codex/review-overflow-inference.md) -------
+# ---- review of 34cb063d4 -------------------------------------------------
 # 1. a capture in a stream offset is an index, not a rule pattern: the sum
 # beside it is typed by the width rule (3 + 1 is 4, not 0)
 # `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows
@@ -539,7 +539,7 @@ add_repl_test(overflow_cmd-review4_history_exact_sum_read_under_on
 	"overflow off. n x:bv[2]+y:bv[2]=z:bv[3]. overflow on. sat (%1) && z={7}:bv[3]"
 	"%2: F[\r\n]" FAIL_REGEX "%2: T|Error|holds arithmetic" REQUIRES bv)
 
-# ---- review of 3a19954e1 (runs/codex/review-overflow-inference-2.md) -----
+# ---- review of 3a19954e1 -------------------------------------------------
 add_repl_test(overflow_cmd-review5_one_argument_predicate_guard
 	"overflow off. p(y:bv[2]) := T. q(x:bv[2]) := p({2}:bv[2] % x). sat q(0:bv[2])"
 	"%1: F[\r\n]" REQUIRES bv)
@@ -583,7 +583,7 @@ add_repl_test(overflow_cmd-review5_long_reverse_chain
 	"overflow off. sat x70 + {1}:bv[1] = x71 && x69 + {1}:bv[1] = x70 && x68 + {1}:bv[1] = x69 && x67 + {1}:bv[1] = x68 && x66 + {1}:bv[1] = x67 && x65 + {1}:bv[1] = x66 && x64 + {1}:bv[1] = x65 && x63 + {1}:bv[1] = x64 && x62 + {1}:bv[1] = x63 && x61 + {1}:bv[1] = x62 && x60 + {1}:bv[1] = x61 && x59 + {1}:bv[1] = x60 && x58 + {1}:bv[1] = x59 && x57 + {1}:bv[1] = x58 && x56 + {1}:bv[1] = x57 && x55 + {1}:bv[1] = x56 && x54 + {1}:bv[1] = x55 && x53 + {1}:bv[1] = x54 && x52 + {1}:bv[1] = x53 && x51 + {1}:bv[1] = x52 && x50 + {1}:bv[1] = x51 && x49 + {1}:bv[1] = x50 && x48 + {1}:bv[1] = x49 && x47 + {1}:bv[1] = x48 && x46 + {1}:bv[1] = x47 && x45 + {1}:bv[1] = x46 && x44 + {1}:bv[1] = x45 && x43 + {1}:bv[1] = x44 && x42 + {1}:bv[1] = x43 && x41 + {1}:bv[1] = x42 && x40 + {1}:bv[1] = x41 && x39 + {1}:bv[1] = x40 && x38 + {1}:bv[1] = x39 && x37 + {1}:bv[1] = x38 && x36 + {1}:bv[1] = x37 && x35 + {1}:bv[1] = x36 && x34 + {1}:bv[1] = x35 && x33 + {1}:bv[1] = x34 && x32 + {1}:bv[1] = x33 && x31 + {1}:bv[1] = x32 && x30 + {1}:bv[1] = x31 && x29 + {1}:bv[1] = x30 && x28 + {1}:bv[1] = x29 && x27 + {1}:bv[1] = x28 && x26 + {1}:bv[1] = x27 && x25 + {1}:bv[1] = x26 && x24 + {1}:bv[1] = x25 && x23 + {1}:bv[1] = x24 && x22 + {1}:bv[1] = x23 && x21 + {1}:bv[1] = x22 && x20 + {1}:bv[1] = x21 && x19 + {1}:bv[1] = x20 && x18 + {1}:bv[1] = x19 && x17 + {1}:bv[1] = x18 && x16 + {1}:bv[1] = x17 && x15 + {1}:bv[1] = x16 && x14 + {1}:bv[1] = x15 && x13 + {1}:bv[1] = x14 && x12 + {1}:bv[1] = x13 && x11 + {1}:bv[1] = x12 && x10 + {1}:bv[1] = x11 && x9 + {1}:bv[1] = x10 && x8 + {1}:bv[1] = x9 && x7 + {1}:bv[1] = x8 && x6 + {1}:bv[1] = x7 && x5 + {1}:bv[1] = x6 && x4 + {1}:bv[1] = x5 && x3 + {1}:bv[1] = x4 && x2 + {1}:bv[1] = x3 && x1 + {1}:bv[1] = x2 && x1 = {0}:bv[8]"
 	"%1: T[\r\n]" REQUIRES bv)
 
-# ---- review of 7eac1aaef (runs/codex/review-overflow-inference-3.md) -----
+# ---- review of 7eac1aaef -------------------------------------------------
 # divisor guards belong to their source occurrence: two atoms that lower to
 # one tree keep their own conditions
 add_repl_test(overflow_cmd-review6_equal_lowered_atoms_keep_their_guards
@@ -643,7 +643,7 @@ add_repl_test(overflow_cmd-review6_shift_amount_upper_case_hexadecimal
 	"overflow off. sat x:bv[2] << {0X2} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T[\r\n]" REQUIRES bv)
 
-# ---- review of 658c8b5d8 (runs/codex/review-overflow-inference-4.md) -----
+# ---- review of 658c8b5d8 -------------------------------------------------
 # Each case matches the numbered result it tests and fails on the wrong
 # verdict, on a refusal and on an error.
 set(_bad "Error|holds arithmetic|not determined|cannot be")
@@ -955,7 +955,7 @@ add_multiline_repl_test(overflow_cmd-review10_no_op_off_in_an_off_run
 # History: an entry is used as its tree only when it holds a node marked
 # exact (inside its tau constants too); a tau constant typed under `on` is
 # printed and read again, as devel does (devel's F: its printer drops the
-# binder's width, which the printer group, claude-print-binder-types, fixes)
+# binder's width, which the printing of binder types fixes)
 add_repl_test(overflow_cmd-review10_constant_typed_under_on_reads_as_devel
 	"{ all x:bv[1] (x = 0 || x = 1) }:tau = 1. valid (%1) && T"
 	"%2: T[\r\n]" FAIL_REGEX "%2: F|%3:|Error" REQUIRES bv)

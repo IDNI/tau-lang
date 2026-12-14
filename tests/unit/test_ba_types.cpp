@@ -10,11 +10,6 @@
 
 TEST_SUITE("assumptions") {
 
-	/*TEST_CASE("nat_type_id is 0") {
-		// Assumed in some parts of the code
-		CHECK( idni::tau_lang::nat_type_id<node_t>() == 0 );
-	}*/
-
 	TEST_CASE("untyped_type_id is 0") {
 		// Assumed in some parts of the code
 		CHECK( idni::tau_lang::untyped_type_id<node_t>() == 0 );
@@ -36,20 +31,25 @@ TEST_SUITE("unify") {
 		return !merged.has_value();
 	}
 
+	// Types by name: an id follows the order the types are registered in.
+	type_t untyped_id() { return untyped_type_id<node_t>(); }
+	type_t bool_id() { return bool_type_id<node_t>(); }
+	type_t bv8_id() { return bv_type_id<node_t>(8); }
+
 	TEST_CASE("untyped with untyped") {
-		CHECK(match(0, 0, 0));
+		CHECK(match(untyped_id(), untyped_id(), untyped_id()));
 	}
 
 	TEST_CASE("untyped with any type") {
-		CHECK(match(0, 1, 1));
-		CHECK(match(1, 0, 1));
+		CHECK(match(untyped_id(), bool_id(), bool_id()));
+		CHECK(match(bool_id(), untyped_id(), bool_id()));
 	}
 
 	TEST_CASE("same types") {
-		CHECK(match(2, 2, 2));
+		CHECK(match(bv8_id(), bv8_id(), bv8_id()));
 	}
 
 	TEST_CASE("different types") {
-		CHECK(nomatch(1, 2));
+		CHECK(nomatch(bool_id(), bv8_id()));
 	}
 }

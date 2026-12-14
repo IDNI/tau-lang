@@ -1,0 +1,12 @@
+INFO {
+  TITLE:       "Fixed steps beside temporal formulas"
+  DESCRIPTION: "An INITIALLY section and a guarantee that reads its signal outside a temporal operator"
+  SEMANTICS:   Mealy
+  TARGET:      Mealy
+}
+MAIN {
+  INPUTS { r; }
+  OUTPUTS { g; }
+  INITIALLY { !r; }
+  GUARANTEE { r -> F g; G (r -> g); }
+}

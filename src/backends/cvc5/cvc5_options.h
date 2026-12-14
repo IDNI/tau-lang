@@ -118,10 +118,8 @@ enum class cvc5_option_set {
 // treat a definite answer as truth. See
 // `config_cvc5_solver_alternating_quantifiers`.
 //
-// Set once at startup (env override or api setter) before the first solver
-// query: `bv_formula_sat_status` memoizes its verdicts keyed on the formula
-// alone, so flipping this mid-process would serve answers computed under the
-// previous option set.
+// `semantic_options_fingerprint` mixes the option set in, so a change through
+// `api::set_cvc5_options` clears the verdicts of `bv_formula_sat_status`.
 //
 /// @brief The cvc5 option set every solver instance is configured with.
 ///

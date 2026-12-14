@@ -4,8 +4,10 @@
 # read by `tau import-tlsf` (tlsf_import.h). The levels of the formula rules
 # give the precedence, highest first: ! X G F, then U R W, &&, ||, ->, <->.
 # A binary operator is right associative. An identifier that is also an
-# operator letter (X, G, F, U, R, W) or a constant (true, false) is refused;
-# `Gx` reads as `G x`, since an operator is preferred to a longer name.
+# operator letter (X, G, F, U, R, W) or a constant (true, false) is refused.
+# As in SyFCo, a name is read whole: an operator letter that a name
+# character follows is part of the name, so `Gx` and `aUb` are names and
+# `G x` and `a U b` operators.
 
 @use char classes space, alpha, alnum, printable.
 
@@ -38,14 +40,14 @@ disj        => (conj _ "||" _ disj)                             :f_or
              | conj.
 conj        => (temp _ "&&" _ conj)                             :f_and
              | temp.
-temp        => (unary _ 'U' _ temp)                             :f_until
-             | (unary _ 'R' _ temp)                             :f_release
-             | (unary _ 'W' _ temp)                             :f_weak_until
+temp        => (unary _ 'U' _ temp & ~name)                     :f_until
+             | (unary _ 'R' _ temp & ~name)                     :f_release
+             | (unary _ 'W' _ temp & ~name)                     :f_weak_until
              | unary.
 unary       => ('!' _ unary)                                    :f_not
-             | ('X' _ unary)                                    :f_next
-             | ('G' _ unary)                                    :f_always
-             | ('F' _ unary)                                    :f_sometimes
+             | ('X' _ unary & ~name)                            :f_next
+             | ('G' _ unary & ~name)                            :f_always
+             | ('F' _ unary & ~name)                            :f_sometimes
              | ("true")                                         :f_true
              | ("false")                                        :f_false
              | ident

@@ -270,6 +270,22 @@ bool has_warning(const report& rep) {
 	});
 }
 
+// Whether @p rep holds a warning whose message holds @p text.
+bool has_warning_with(const report& rep, std::string_view text) {
+	return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+		return idni::diagnostics::is_warning(n.tag)
+			&& rep.str(n.key).find(text) != std::string::npos;
+	});
+}
+
+// Takes what is written to std::cerr, where the log writes its warnings,
+// while it lives.
+struct cerr_capture {
+	std::ostringstream text;
+	std::streambuf* saved = std::cerr.rdbuf(text.rdbuf());
+	~cerr_capture() { std::cerr.rdbuf(saved); }
+};
+
 // Restores the color and highlighting switches of the text the engine
 // prints.
 struct colors_guard {
@@ -300,6 +316,41 @@ TEST_SUITE("Tau API - interpreter calls") {
 		REQUIRE_MESSAGE(r.has_value(), r.report());
 		CHECK(r.value());
 		CHECK(o61->get_values() == std::vector<std::string>{ "1", "0" });
+	}
+
+	// A run keeps no report per step: what it returns is as large after
+	// many steps as after a few, and each step's report goes to the
+	// caller's callback once the step is done.
+	TEST_CASE("run keeps no report per step") {
+		auto run_steps = [](const std::string& in, const std::string& out,
+			size_t n)
+		{
+			interpreter_options opts;
+			opts.input_remaps[in] = std::make_shared<vector_input_stream>(
+				std::vector<std::string>(n, "1"));
+			opts.output_remaps[out] = std::make_shared<vector_output_stream>();
+			auto i = tau_api::get_interpreter(
+				out + "[t]:sbf = " + in + "[t]:sbf.", opts);
+			REQUIRE(i.has_value());
+			auto bare = tau_api::run(i.value(), /*quit_on_idle=*/true);
+			REQUIRE_MESSAGE(bare.has_value(), bare.report());
+			return bare.report().nodes().size();
+		};
+		const size_t few = run_steps("i91", "o91", 4);
+		const size_t many = run_steps("i92", "o92", 64);
+		CHECK(many == few);
+
+		interpreter_options opts;
+		opts.input_remaps["i93"] = std::make_shared<vector_input_stream>(
+			std::vector<std::string>{ "1", "0", "1" });
+		opts.output_remaps["o93"] = std::make_shared<vector_output_stream>();
+		auto i = tau_api::get_interpreter("o93[t]:sbf = i93[t]:sbf.", opts);
+		REQUIRE(i.has_value());
+		size_t handed = 0;
+		auto r = tau_api::run(i.value(), /*quit_on_idle=*/true,
+			[&handed](report&&) { ++handed; });
+		REQUIRE_MESSAGE(r.has_value(), r.report());
+		CHECK(handed == 3);
 	}
 
 	TEST_CASE("run reports a step that fails") {
@@ -369,6 +420,29 @@ TEST_SUITE("Tau API - interpreter calls") {
 		auto garbage = tau_api::can_extend(i.value(), ")(");
 		CHECK_FALSE(garbage.has_value());
 		CHECK(garbage.report().has_error());
+	}
+
+	// A revision that gives the running specification up for the update
+	// clause says so in the report of the call that asked for it, and
+	// nowhere else: can_extend replaces nothing, and its caller decides
+	// what to print.
+	TEST_CASE("can_extend reports a revision that drops the spec and logs "
+		"nothing")
+	{
+		auto i = tau_api::get_interpreter("always o74[t]:sbf = 0.");
+		REQUIRE_MESSAGE(i.has_value(), i.report());
+		std::string logged;
+		auto r = [&] {
+			cerr_capture err;
+			auto asked = tau_api::can_extend(i.value(),
+				"F (o74[t]:sbf = 1)");
+			logged = err.text.str();
+			return asked;
+		}();
+		REQUIRE_MESSAGE(r.has_value(), r.report());
+		CHECK(logged.find("accumulated specification") == std::string::npos);
+		CHECK(has_warning_with(r.report(), "the update clause replaces the "
+			"accumulated specification"));
 	}
 
 	TEST_CASE("update commits the revision it accepts, and only that") {
