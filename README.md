@@ -4128,7 +4128,9 @@ A type definition is rejected with an error when it declares a duplicate member 
 via inheritance), a cycle (through members, aliases or parents), or when it
 inherits from something that is not a tuple type or is not declared. An
 undeclared name in a *member* position is not an error — it is treated as a
-base (non-ADT) type and passed through unchanged.
+base (non-ADT) type and passed through unchanged. A declared type takes no
+parameter: with `type Byte = bv[8]`, the annotation `x:Byte[16]`, the alias
+`type W = Byte[16]` and the member `{m: Byte[4]}` are refused.
 
 Re-declaring a type name, within one specification or in a later REPL command,
 replaces the earlier definition after the warning `type 'Dup' redeclared,

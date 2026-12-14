@@ -1211,20 +1211,6 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 			|| !r.merge_take(adt_flatten_check_io_def_file_name<node>(d)))
 			return r;
 
-	// A declared type takes no parameter (`x:Byte[16]` with type Byte =
-	// bv[8]): every site below reads only the name of a declared type, so
-	// a parameter on it would be dropped. Refused wherever an annotation
-	// names one; the registry refuses it in a type definition.
-	for (tref t : tau::get(spec).select_all(is<node, tau::typed>)) {
-		using tt = typename tau::traverser;
-		size_t tname = tt(t) | tau::type | tt::data;
-		if (registered.defines(tname)
-			&& (tt(t) | tau::type | tau::subtype | tt::ref))
-			return r.with_error(code::type_error,
-				"a declared type takes no parameter",
-				{{label::name, dict(tname)}});
-	}
-
 	// Fast path for the fully-empty case: nothing declared anywhere, so no
 	// variable could carry an ADT type. @p session_type_defs can make the
 	// registry non-empty on a spec with no type_def of its own -- the
@@ -1236,6 +1222,21 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// preserves flatten(flatten(x)) == flatten(x); see its comment there.
 	if (registered.empty()) return r.with_value(spec);
 	const adt_registry<node>& reg = registered;
+
+	// A declared type takes no parameter (`x:Byte[16]` with type Byte =
+	// bv[8]): every site below reads only the name of a declared type, so
+	// a parameter on it would be dropped. Refused wherever an annotation
+	// names one; the registry refuses it in a type definition. Without a
+	// declared type (the fast path above) there is nothing to refuse.
+	for (tref t : tau::get(spec).select_all(is<node, tau::typed>)) {
+		using tt = typename tau::traverser;
+		size_t tname = tt(t) | tau::type | tt::data;
+		if (reg.defines(tname)
+			&& (tt(t) | tau::type | tau::subtype | tt::ref))
+			return r.with_error(code::type_error,
+				"a declared type takes no parameter",
+				{{label::name, dict(tname)}});
+	}
 
 	adt_scope_stack scopes;
 	std::map<size_t, adt_scope_entry> global;
