@@ -278,6 +278,43 @@ add_repl_test(ba_bv-product_free_capture_is_no_coordinate
 	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {15}:bv[4])"
 	"x := \\{ 15 \\}:bv\\[4\\]" FLAGS --benchmarks false NO_TRACE
 	FAIL_REGEX "rror|relates variables|no solution|UNKNOWN" REQUIRES bv)
+# A cast relates two widths of bitvectors: their atoms are solved together,
+# and the tuple follows the product order. The solutions are (v, v) for
+# v <= 15, and (15, 15) is the greatest.
+add_repl_test(ba_bv-product_cast_relates_two_widths
+	"solve --max ((bv[8]) x:bv[4] = y:bv[8])"
+	"(x := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*y := \\{ 15 \\}:bv\\[8\\]|y := \\{ 15 \\}:bv\\[8\\][\r\n]+[ \t]*x := \\{ 15 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE FAIL_REGEX "rror|relates variables|UNKNOWN|no solution" REQUIRES bv)
+add_repl_test(ba_bv-product_cast_beside_another_type
+	"solve --max (((bv[8]) x:bv[4] = y:bv[8]) && b:sbf = 0)"
+	"(x := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*y := \\{ 15 \\}:bv\\[8\\]|y := \\{ 15 \\}:bv\\[8\\][\r\n]+[ \t]*x := \\{ 15 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE FAIL_REGEX "rror|relates variables|UNKNOWN|no solution|b := \\{ 1 \\}" REQUIRES bv)
+# With (3, 200) beside them, no solution is greatest in both widths.
+add_repl_test(ba_bv-product_cast_no_greatest
+	"solve --max (((bv[8]) x:bv[4] = y:bv[8]) || (x:bv[4] = {3}:bv[4] && y:bv[8] = {200}:bv[8]))"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX "rror|relates variables|UNKNOWN|:=|no solution[\r\n]" REQUIRES bv)
+# A variable the formula no longer constrains takes the greatest (least)
+# value of its type, with one type as beside another.
+add_repl_test(ba_sbf-max_folded_coordinate
+	"solve --max (b:sbf = b)" "b := \\{ 1 \\}:sbf"
+	FLAGS --benchmarks false NO_TRACE FAIL_REGEX "rror|UNKNOWN")
+add_repl_test(ba_bv-min_folded_coordinate_beside_a_bound_one
+	"solve --min (b:bv[4] = b && c:bv[4] > {2}:bv[4])"
+	"(b := \\{ 0 \\}:bv\\[4\\][\r\n]+[ \t]*c := \\{ 3 \\}:bv\\[4\\]|c := \\{ 3 \\}:bv\\[4\\][\r\n]+[ \t]*b := \\{ 0 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE FAIL_REGEX "rror|UNKNOWN" REQUIRES bv)
+# Many alternatives over one bitvector type beside a variable of another
+# type (4096 paths): a part that sets each variable to a constant needs no
+# solver, and whether the candidate bounds every solution is asked part by
+# part, not of the whole formula with the negated bounds.
+set(_bv_choices "")
+foreach(i RANGE 1 12)
+	string(APPEND _bv_choices "(x${i}:bv[4] = {1}:bv[4] || x${i} = {2}:bv[4]) && ")
+endforeach()
+add_repl_test(ba_bv-product_independent_choices
+	"solve --max (${_bv_choices}b:sbf = 0)"
+	"x12 := \\{ 2 \\}:bv\\[4\\]" FLAGS --benchmarks false NO_TRACE TIMEOUT 60
+	FAIL_REGEX ":= \\{ 1 \\}|UNKNOWN|rror|no solution" REQUIRES bv)
 # Several values of one bitvector type follow the product order too once a
 # variable of another type is present: (15, 6) is the lexicographic greatest
 # of x + y = 5, but (14, 7) is not below it.
