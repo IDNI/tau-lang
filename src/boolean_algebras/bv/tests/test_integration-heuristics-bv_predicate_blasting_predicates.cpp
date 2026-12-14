@@ -48,6 +48,21 @@ static void check_binary_2bit(P pred, E expected) {
 	}
 }
 
+// Whether the ternary predicate `pred(x, y, z)` over 2-bit operands holds
+// exactly where z is `expected(a, b)`, over every pair of operand values.
+template <typename P, typename E>
+static void check_ternary_2bit(P pred, E expected) {
+	auto x = bv_var(2), y = bv_var(2), z = bv_var(2);
+	tref fm = pred(x, y, z);
+	for (size_t a = 0; a < 4; ++a) for (size_t b = 0; b < 4; ++b)
+		for (size_t c = 0; c < 4; ++c) {
+			CAPTURE(a); CAPTURE(b); CAPTURE(c);
+			CHECK( holds_at(fm, { { x, bv_cte(2, a) },
+				{ y, bv_cte(2, b) }, { z, bv_cte(2, c) } })
+				== (c == expected(a, b)) );
+		}
+}
+
 TEST_SUITE("bitblasting") {
 
 	TEST_CASE("bvlt_rule(s)") {
@@ -262,6 +277,60 @@ TEST_SUITE("bitblasting") {
 			tau::build_wff_and(q3, r2));
 		CHECK( is_non_temp_nso_satisfiable<node>(good).value() );
 		CHECK( !is_non_temp_nso_satisfiable<node>(bad).value() );
+	}
+
+	// The arithmetic predicates on every 2-bit operand, against the
+	// arithmetic modulo 4.
+	TEST_CASE("bvadd on every pair of 2-bit values") {
+		check_ternary_2bit([](tref x, tref y, tref z) {
+			trefs aux;
+			auto fm = bvadd<node_t>(x, y, z, aux);
+			REQUIRE( fm.has_value() );
+			return fm.value();
+		}, [](size_t a, size_t b) { return (a + b) % 4; });
+	}
+
+	TEST_CASE("bvsub on every pair of 2-bit values") {
+		check_ternary_2bit([](tref x, tref y, tref z) {
+			trefs aux;
+			auto fm = bvsub<node_t>(x, y, z, aux);
+			REQUIRE( fm.has_value() );
+			return fm.value();
+		}, [](size_t a, size_t b) { return (a + 4 - b) % 4; });
+	}
+
+	// The multiplier and the divisor of these predicates are constants.
+	TEST_CASE("bvmul by every 2-bit constant") {
+		for (size_t m = 0; m < 4; ++m) {
+			CAPTURE(m);
+			check_binary_2bit([&](tref x, tref z) {
+				trefs aux;
+				auto fm = bvmul<node_t>(x, bv_cte(2, m), z, aux);
+				REQUIRE( fm.has_value() );
+				REQUIRE( fm.value() != nullptr );
+				return fm.value();
+			}, [&](size_t a, size_t c) { return c == (a * m) % 4; });
+		}
+	}
+
+	TEST_CASE("bvdiv and bvmod by every nonzero 2-bit constant") {
+		for (size_t d = 1; d < 4; ++d) {
+			CAPTURE(d);
+			check_binary_2bit([&](tref x, tref q) {
+				trefs aux;
+				auto fm = bvdiv<node_t>(x, bv_cte(2, d), q, aux);
+				REQUIRE( fm.has_value() );
+				REQUIRE( fm.value() != nullptr );
+				return fm.value();
+			}, [&](size_t a, size_t c) { return c == a / d; });
+			check_binary_2bit([&](tref x, tref r) {
+				trefs aux;
+				auto fm = bvmod<node_t>(x, bv_cte(2, d), r, aux);
+				REQUIRE( fm.has_value() );
+				REQUIRE( fm.value() != nullptr );
+				return fm.value();
+			}, [&](size_t a, size_t c) { return c == a % d; });
+		}
 	}
 
 	TEST_CASE("bvneq_rule") {
