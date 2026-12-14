@@ -2489,16 +2489,17 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			//
 			// The candidate is a path extreme that no other one lies
 			// beyond, and g, when it exists, is that candidate. It is g
-			// exactly when it bounds every solution: a path whose
-			// extreme it does not bound has a solution beyond it; on a
-			// path with no part empty, the part of each group is asked
-			// for a solution the candidate does not bound in that group;
-			// and a path left undecided is asked whole. Each question is
-			// asked once for each distinct part, and none has a
-			// quantifier, so the cost grows with the number of paths and
-			// groups, never exponentially. A solution the candidate does
-			// not bound shows that no g exists, unless a path left
-			// undecided might hold it.
+			// exactly when it bounds every solution. On a path with no
+			// part empty, the part of each group is asked for a solution
+			// the candidate does not bound in that group, unless the
+			// candidate bounds the extreme of the path and the part is
+			// its own only solution (each variable set to a constant) or
+			// the group has no atom on the path; a path left undecided is
+			// asked whole. Each question is asked once for each distinct
+			// part, and none has a quantifier, so the cost grows with the
+			// number of paths and groups, never exponentially. A solution
+			// the candidate does not bound shows that no g exists, unless
+			// a path left undecided might hold it.
 			solver_options any = options;
 			any.mode = solver_mode::general;
 			any.asked_points.clear();
@@ -2620,6 +2621,45 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				kind k;
 				solution<node> sol;
 				failure why;
+				// the part sets each of its variables to a constant
+				bool fixed = false;
+			};
+			// A part that sets each of its variables to a constant, one
+			// equation each, has that assignment as its only solution,
+			// which is its extreme; with every point the group asks for
+			// among them, it needs no solver.
+			auto fixed_part = [&](const trefs& clauses, const trefs& asked)
+				-> std::optional<solution<node>>
+			{
+				solution<node> a;
+				std::set<std::string> seen;
+				for (tref c : clauses) {
+					const auto& w = tau::get(c);
+					if (!w.is(tau::wff) || !w.child_is(tau::bf_eq))
+						return std::nullopt;
+					tref var = w[0].first(), val = w[0].second();
+					if (!tau::get(var).child_is(tau::variable))
+						std::swap(var, val);
+					const auto& vt = tau::get(var);
+					const auto& ct = tau::get(val);
+					if (!vt.child_is(tau::variable) || !ct.is(tau::bf))
+						return std::nullopt;
+					const size_t t = find_ba_type<node>(var);
+					if (!t || t == untyped_type_id<node>()
+						|| is_tau_type<node>(t)) return std::nullopt;
+					if (!ct.child_is(tau::bf_t) && !ct.child_is(tau::bf_f)
+						&& !(ct.has_child() && ct[0].is_ba_constant()))
+						return std::nullopt;
+					if (pack_type_is_non_aba_omcat<node>(t)
+						&& !is_point_term<node>(t, val)) return std::nullopt;
+					if (!seen.insert(variable_key<node>(vt.first())).second)
+						return std::nullopt;
+					a.emplace(var, val);
+				}
+				for (tref v : asked)
+					if (!seen.contains(variable_key<node>(v)))
+						return std::nullopt;
+				return a;
 			};
 			// the answer of each distinct part of a group
 			std::map<std::pair<std::string, tref>, answer> part_answers;
@@ -2686,19 +2726,25 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					lp.parts.emplace(gr.key, part);
 					auto found = part_answers.find({ gr.key, part });
 					if (found == part_answers.end()) {
-						solver_options one = options;
-						one.asked_points = gr.asked;
-						one.one_group = true;
-						auto e = solve<node>(part, one);
-						answer a{ kind::value, {}, nullptr };
-						if (e.has_value()) a.sol = std::move(e).value();
-						else if (report_fails_only_with(e.report(),
-							code::unsat)) a.k = kind::empty;
+						answer a{ kind::value, {}, nullptr, false };
+						auto f = it == atoms.end()
+							? std::optional<solution<node>>{}
+							: fixed_part(it->second, gr.asked);
+						if (f) a.sol = std::move(*f), a.fixed = true;
 						else {
-							a.k = no_extreme_reason(e.report())
-								? kind::lacking : kind::open;
-							a.why = std::make_shared<
-								result<solution<node>>>(std::move(e));
+							solver_options one = options;
+							one.asked_points = gr.asked;
+							one.one_group = true;
+							auto e = solve<node>(part, one);
+							if (e.has_value()) a.sol = std::move(e).value();
+							else if (report_fails_only_with(e.report(),
+								code::unsat)) a.k = kind::empty;
+							else {
+								a.k = no_extreme_reason(e.report())
+									? kind::lacking : kind::open;
+								a.why = std::make_shared<
+									result<solution<node>>>(std::move(e));
+							}
 						}
 						found = part_answers.emplace(std::pair{ gr.key,
 							part }, std::move(a)).first;
@@ -2754,7 +2800,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					.push_back(bound);
 				all_bounds.push_back(bound);
 			}
-			// whether a solution of @p f lies outside the bounds @p b:
+			// whether a solution of f lies outside the bounds b:
 			// 1 there is one, 0 there is none, -1 undecided (with why)
 			std::map<tref, std::pair<int, failure>> rival_answers;
 			auto rival = [&](tref f, const trefs& b)
@@ -2782,20 +2828,28 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			for (const auto& lp : live) {
 				if (beyond) break;
 				if (lp.k == kind::open) continue;
+				// When the candidate bounds the extreme of the path, a
+				// value it leaves out taken at the default of the mode, it
+				// bounds every solution of a part that is its own only
+				// solution and of a group with no atom on the path. A
+				// comparison that is not settled counts as not bounded,
+				// and then every part is asked.
+				bool bounded = false;
 				if (lp.k == kind::value) {
-					// its extreme is one of its solutions
 					const solution<node>* lo = maximum ? &lp.cand
 						: &best.value();
 					const solution<node>* hi = maximum ? &best.value()
 						: &lp.cand;
-					TAU_TRY(bool bounded, solution_below<node>(*lo, *hi,
+					TAU_TRY(bool below, solution_below<node>(*lo, *hi,
 						options.mode));
-					if (!bounded) { beyond = true; break; }
+					bounded = below;
 				}
 				for (const auto& gr : groups) {
 					auto b = bounds.find(gr.key);
 					if (b == bounds.end()) continue;
 					auto p = lp.parts.find(gr.key);
+					if (bounded && (p == lp.parts.end() || part_answers.at(
+						{ gr.key, p->second }).fixed)) continue;
 					const auto& [k, why] = rival(p == lp.parts.end()
 						? tau::_T() : p->second, b->second);
 					if (k == 1) { beyond = true; break; }
