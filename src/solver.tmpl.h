@@ -2034,15 +2034,24 @@ result<std::optional<solution<node>>> solve(const equations<node>& eqs,
 	// solve_paths reads as no solution. Only a rest without solutions
 	// refutes the system, since every solution of the system solves it.
 	//
+	// A rest without solutions refutes as far as solve_system's nullopt
+	// does: it is no proof for a type without a splitter of its own, a
+	// defect of solve_system this branch passes on.
+	//
 	// The ordering atoms that reach this point are those of a type whose
 	// algebra defines its order itself (the wff_<op> hooks; every other
 	// type's comparison is built as its Boolean-lattice equation). Of the
-	// types with arithmetic that order is the order of the numbers, which
-	// the theory solver of the type decides: it answers the whole system,
-	// as solve_paths asks it.
+	// types with an arithmetic theory that order is the order of the
+	// numbers, which the theory solver of the type decides: it answers the
+	// whole system, as solve_paths asks it, and its nullopt is its proof
+	// that there is no solution. A type with arithmetic whose owner
+	// declares no solve, or no extreme solve in an extreme mode, is
+	// answered by the tries below.
 	if (has_ordering) {
 		if constexpr (pack_has_arithmetic_theory_v<node>) {
-			if (!normalize_atoms) {
+			if (pack_type_has_arithmetic_theory<node>(
+				options.type_id))
+			{
 				tref whole = tau::build_wff_and(
 					trefs(eqs.begin(), eqs.end()));
 				LOG_DEBUG << "Ordering atoms of a type with arithmetic, "
@@ -2836,7 +2845,18 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					for (const auto& [var, value]: points.value())
 						clause_solution[var] = value;
 				} else {
-					TAU_TRY(auto solution, solve<node>(conjs, op));
+					// An order comparison no try of solve met
+					// leaves this path undecided, as the point
+					// solver may: another path can still answer.
+					auto solution_r = solve<node>(conjs, op);
+					if (!solution_r.has_value()) {
+						if (!undecided)
+							undecided.emplace(
+								std::move(solution_r));
+						skip = true; break;
+					}
+					auto solution = r.merge_take(
+						std::move(solution_r)).value();
 					if (solution) {
 						for (const auto& [var, value]: solution.value()) {
 							clause_solution[var] = value;
