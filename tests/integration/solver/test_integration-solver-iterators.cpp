@@ -296,6 +296,29 @@ TEST_SUITE("solver guards") {
 		CHECK( var_free_holds<node_t>(t).value() );
 		CHECK_FALSE( var_free_holds<node_t>(f).value() );
 	}
+	// A comparison over free captures holds when some value of them makes
+	// it true, as a solution may give them any: $a | {a} = 0 holds for none,
+	// since {a} is no 0, and $a | {a} != 0 for every one. The first was
+	// taken as holding, since it does not reduce to F.
+	TEST_CASE("var_free_holds reads a comparison over captures for some value of them") {
+		auto main_of = [](const char* src) {
+			auto parsed = tau::get(src);
+			REQUIRE( parsed.has_value() );
+			auto rr = get_nso_rr<node_t>(parsed.value());
+			REQUIRE( rr.has_value() );
+			return rr.value().main->get();
+		};
+		tref none = main_of("$a:sbf | {a}:sbf = 0.");
+		tref every = main_of("$a:sbf | {a}:sbf != 0.");
+		REQUIRE( tau::get(none).find_top(is<node_t, tau::capture>) );
+		REQUIRE( !tau::get(none).equals_F() );
+		auto h = var_free_holds<node_t>(none);
+		REQUIRE( h.has_value() );
+		CHECK_FALSE( h.value() );
+		auto g = var_free_holds<node_t>(every);
+		REQUIRE( g.has_value() );
+		CHECK( g.value() );
+	}
 	TEST_CASE("solve refuses a formula with a full-LTL operator") {
 		tref fm = get_nso_rr<node_t>(
 			tau::get("(x = 1) U (y = 0).").value_or(nullptr)).value().main->get();
