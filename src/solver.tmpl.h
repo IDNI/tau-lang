@@ -3053,7 +3053,8 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 // bitvector solver cannot read it. One that comparisons of a single
 // bitvector type read as one of their two sides, and nowhere else, is a
 // value of that type: the formula is solved as `ex v F`, with a variable v
-// of that type in its place, and the answer does not give it. A capture
+// of that type in its place, and the answer does not give it; the
+// quantifier spans only the conjuncts that read v. A capture
 // read inside a term (an operand of arithmetic, a call, a cast), or by
 // comparisons of two types, stays as written.
 template <NodeType node>
@@ -3112,7 +3113,49 @@ static tref bind_bitvector_captures(tref form) {
 		for (tref c : tau::get(replaced).select_all(is<node, tau::capture>))
 			if (bound.contains(tau::get(c).to_str()))
 				left.insert(tau::get(c).to_str());
-		if (left.empty()) return build_wff_ex_many<node>(vars, replaced);
+		if (left.empty()) {
+			// ex v (A && B) is A && ex v B when A does not read v: only
+			// the conjuncts that read a bound capture are quantified, in
+			// groups that share one, so the conjuncts that read none stay
+			// conjuncts of the formula (the solver splits a conjunction
+			// into parts that share no variable).
+			const trefs conjs = get_cnf_wff_clauses<node>(replaced);
+			std::vector<size_t> parent(vars.size());
+			for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
+			auto root = [&](size_t i) {
+				while (parent[i] != i) i = parent[i] = parent[parent[i]];
+				return i;
+			};
+			std::vector<std::vector<size_t>> reads(conjs.size());
+			for (size_t c = 0; c < conjs.size(); ++c) {
+				for (size_t i = 0; i < vars.size(); ++i)
+					if (tau::get(conjs[c]).find_top([&](tref n) {
+						return n == vars[i]; }))
+						reads[c].push_back(i);
+				for (size_t i : reads[c]) {
+					const size_t a = root(reads[c].front()), b = root(i);
+					if (a < b) parent[b] = a; else parent[a] = b;
+				}
+			}
+			// each group in the place of its first conjunct
+			std::map<size_t, trefs> body;
+			for (size_t c = 0; c < conjs.size(); ++c)
+				if (!reads[c].empty())
+					body[root(reads[c].front())].push_back(conjs[c]);
+			trefs out;
+			std::set<size_t> placed;
+			for (size_t c = 0; c < conjs.size(); ++c) {
+				if (reads[c].empty()) { out.push_back(conjs[c]); continue; }
+				const size_t g = root(reads[c].front());
+				if (!placed.insert(g).second) continue;
+				trefs group_vars;
+				for (size_t i = 0; i < vars.size(); ++i)
+					if (root(i) == g) group_vars.push_back(vars[i]);
+				out.push_back(build_wff_ex_many<node>(group_vars,
+					tau::build_wff_and(body.at(g))));
+			}
+			return tau::build_wff_and(out);
+		}
 		for (const auto& name : left) bound.erase(name);
 	}
 	return form;
