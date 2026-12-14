@@ -295,6 +295,12 @@ void api<node>::set_max_revision_alts(size_t n) {
 }
 
 template <NodeType node>
+void api<node>::set_revision_history_steps(size_t n) {
+	// what a run keeps; no normalization or decision reads it
+	interpreter<node>::revision_history_steps = n;
+}
+
+template <NodeType node>
 void api<node>::set_max_consistency_subsets(size_t n) {
 	option_change_guard<node> guard;
 	max_consistency_subsets_param = api_count_param(n);
@@ -566,6 +572,11 @@ size_t api<node>::get_max_revision_alts() {
 }
 
 template <NodeType node>
+size_t api<node>::get_revision_history_steps() {
+	return interpreter<node>::revision_history_steps;
+}
+
+template <NodeType node>
 size_t api<node>::get_max_consistency_subsets() {
 	return max_consistency_subsets();
 }
@@ -708,6 +719,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
 		{ "max_revision_alts", &a::set_max_revision_alts,
 			&a::get_max_revision_alts },
+		{ "revision_history_steps", &a::set_revision_history_steps,
+			&a::get_revision_history_steps },
 		{ "max_consistency_subsets", &a::set_max_consistency_subsets,
 			&a::get_max_consistency_subsets },
 		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },
