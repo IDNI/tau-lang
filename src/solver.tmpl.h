@@ -3108,12 +3108,125 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 // ------------------------------------------------------------
 
 /** @internal @copydoc solve(tref, solver_options) @endinternal */
+// The conjuncts of @p form in groups that share no variable, in the order
+// of their first conjunct; empty when there are fewer than two groups or
+// when a conjunct may relate to another beyond its free variables: a
+// stream or a temporal operator (the steps link them), a constant of type
+// tau (an uninterpreted constant inside it is one value everywhere), or a
+// constant of a point type (a named point is one value everywhere).
+template <NodeType node>
+static std::vector<trefs> independent_conjuncts(tref form) {
+	using tau = tree<node>;
+	trefs conjs = get_cnf_wff_clauses<node>(form);
+	if (conjs.size() < 2) return {};
+	auto links_otherwise = [](tref n) {
+		const auto& t = tau::get(n);
+		return is_io_var<node>(n) || is_temporal_quantifier<node>(n)
+			|| (t.is_ba_constant() && (is_tau_type<node>(t.get_ba_type())
+				|| pack_type_is_non_aba_omcat<node>(t.get_ba_type())));
+	};
+	std::vector<size_t> parent(conjs.size());
+	for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
+	auto root = [&](size_t i) {
+		while (parent[i] != i) i = parent[i] = parent[parent[i]];
+		return i;
+	};
+	std::map<std::string, size_t> first_of;
+	for (size_t i = 0; i < conjs.size(); ++i) {
+		if (tau::get(conjs[i]).find_top(links_otherwise)) return {};
+		for (tref v : get_free_vars<node>(conjs[i])) {
+			auto [it, fresh] = first_of.emplace(variable_key<node>(v), i);
+			if (fresh) continue;
+			const size_t a = root(i), b = root(it->second);
+			// the smaller index stays the root: groups keep the order
+			// of their first conjunct
+			if (a < b) parent[b] = a; else parent[a] = b;
+		}
+	}
+	std::vector<trefs> groups;
+	std::map<size_t, size_t> group_of;
+	for (size_t i = 0; i < conjs.size(); ++i) {
+		auto [it, fresh] = group_of.emplace(root(i), groups.size());
+		if (fresh) groups.emplace_back();
+		groups[it->second].push_back(conjs[i]);
+	}
+	if (groups.size() < 2) return {};
+	return groups;
+}
+
+// solve_form of @p form, in general mode a group of independent conjuncts
+// at a time. The solutions of a conjunction of formulas that share no
+// variable are the unions of a solution of each, so a model is a model of
+// each group. Solving the groups apart keeps the cost of each group to its
+// own alternatives, where the paths of the whole are the product of
+// theirs. Minimum and maximum mode keep the formula whole: they answer for
+// the variables as written, which a group may have lost to a fold.
+//
+// @p decided is set when a group has no solution without having given up on
+// a value for its size or built one that failed its check: then the answer
+// is no solution, whatever another group gave up on.
+template <NodeType node>
+static result<solution<node>> solve_groups(tref form,
+	const solver_options& options, bool& decided)
+{
+	if (options.mode != solver_mode::general)
+		return solve_form<node>(form, options);
+	const auto groups = independent_conjuncts<node>(form);
+	if (groups.empty()) return solve_form<node>(form, options);
+	std::vector<std::set<std::string>> keys(groups.size());
+	for (size_t g = 0; g < groups.size(); ++g)
+		for (tref c : groups[g])
+			for (tref v : get_free_vars<node>(c))
+				keys[g].insert(variable_key<node>(v));
+	std::vector<trefs> asked(groups.size());
+	for (tref v : options.asked_points) {
+		const std::string k = variable_key<node>(v);
+		size_t g = 0;
+		while (g < groups.size() && !keys[g].contains(k)) ++g;
+		if (g == groups.size()) return solve_form<node>(form, options);
+		asked[g].push_back(v);
+	}
+	LOG_DEBUG << "Solving " << groups.size() << " groups of conjuncts that "
+		<< "share no variable, one at a time";
+	// Every group is solved: one with no solution answers for the whole,
+	// whichever group left another undecided.
+	solution<node> all;
+	std::optional<result<solution<node>>> failed;
+	for (size_t g = 0; g < groups.size(); ++g) {
+		solver_options part = options;
+		part.asked_points = asked[g];
+		const size_t hits = constant_size_hits;
+		const size_t unbuilt = unbuilt_value_hits;
+		auto r = solve_form<node>(
+			tree<node>::build_wff_and(groups[g]), part);
+		if (r.has_value()) {
+			for (auto& [var, value] : r.value()) all[var] = value;
+			continue;
+		}
+		// A group that gave up on a value, or built one that failed its
+		// check, does not know that it has no solution: solve answers it
+		// with the budget message or the internal error, unless another
+		// group has no solution.
+		if (report_fails_only_with(r.report(), code::unsat)
+			&& constant_size_hits == hits && unbuilt_value_hits == unbuilt)
+		{
+			decided = true;
+			return r;
+		}
+		if (!failed) failed.emplace(std::move(r));
+	}
+	if (failed) return std::move(*failed);
+	result<solution<node>> r;
+	return r.with_value(std::move(all));
+}
+
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
 	const size_t hits = constant_size_hits;
 	const size_t unbuilt = unbuilt_value_hits;
-	auto r = solve_form<node>(form, options);
-	if (r.has_value() || !report_has_code(r.report(), code::unsat))
+	bool decided = false;
+	auto r = solve_groups<node>(form, options, decided);
+	if (r.has_value() || decided || !report_has_code(r.report(), code::unsat))
 		return r;
 	if (constant_size_hits == hits) {
 		if (unbuilt_value_hits == unbuilt) return r;
