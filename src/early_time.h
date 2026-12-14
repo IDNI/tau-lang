@@ -157,7 +157,8 @@ std::string early_time_warning(tref spec);
  *   has a time constraint, a fixed position, a past operator, `A`, `E` or
  *   a semantic negation,
  *   every one is shifted forward by K (every stream offset
- *   + K). Otherwise every one is guarded: `G ([t > K-1] -> B)`, also a bare
+ *   + K). Otherwise every one is guarded (one with `A` or `E` may be
+ *   refused, see below): `G ([t > K-1] -> B)`, also a bare
  *   B, with the conjuncts of B that read no relative stream (`o2[0] = 0`)
  *   kept in a `G` of their own; `F ([t > K-1] && B)` for an `F` there. A
  *   statement that already holds before K is kept. Shifting some and
@@ -190,7 +191,12 @@ std::string early_time_warning(tref spec);
  * counts too, since it moves the start of the rest of the specification
  * and of what the constant is combined with), a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
- * operator, two statements in one alternative of a disjunction, a read
+ * operator, a statement that starts after step 0 and holds an `A` read
+ * positively or an `E` read negatively (its guard would put the path
+ * operator under `->`, where the engine does not reduce `A`), or any `A`
+ * or `E` when the statement is neither an always nor a sometimes (its
+ * guard can ask the operator at every step; `A` and `E` inside a semantic
+ * negation do not count), two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a
  * formula that reads back and holds `U`, `R`, `W` or a past operator
  * anywhere: there the engine does not start the negated sometimes with the
