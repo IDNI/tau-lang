@@ -600,11 +600,27 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		return bdd_ref(in, out, v, id);
 	}
 
-	// The bytes of the node table, its handles and the memos, as the
-	// memory limit accounts them (global_limits.h).
+	// The bytes of one entry of the hash table M: its value, and a word
+	// each for the link to the next entry, the cached hash, the
+	// allocator's header and the bucket pointer. Taken from the sizes of
+	// the types, which the width of a reference changes.
+	template <typename M>
+	static constexpr uint64_t entry_bytes =
+		sizeof(typename M::value_type) + 4 * sizeof(void*);
+
+	// The bytes of the node table, its free list, its interning maps and
+	// the memos, as the memory limit accounts them (global_limits.h). A
+	// slot a sweep freed stays in V and leaves Mn. An entry of the ordered
+	// map Mb has five words: three links, its color and the allocator's
+	// header.
 	static uint64_t table_bytes() {
-		return uint64_t{ V.size() } * (sizeof(V[0]) + 48)
-			+ (uint64_t{ and_memo.size() } + all_memo.size()) * 64;
+		return uint64_t{ V.size() } * sizeof(V[0])
+			+ uint64_t{ free_ids.size() } * sizeof(size_t)
+			+ uint64_t{ Mn.size() } * entry_bytes<decltype(Mn)>
+			+ uint64_t{ Mb.size() } * (entry_bytes<decltype(Mb)>
+				+ sizeof(void*))
+			+ uint64_t{ and_memo.size() } * entry_bytes<decltype(and_memo)>
+			+ uint64_t{ all_memo.size() } * entry_bytes<decltype(all_memo)>;
 	}
 
 	// Intern the leaf constant b and return its reference; false and
