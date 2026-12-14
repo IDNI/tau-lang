@@ -43,32 +43,48 @@ add_repl_test(solver_paths-bv_read_off_with_unsolvable_theory_part
 	"no solution" NO_TRACE FAIL_REGEX "Error|:= " REQUIRES bv)
 
 # A formula the bitvector solver cannot read (here a free capture, which
-# type inference leaves untyped) says nothing about its solutions: x = 14
-# and $a = 15 satisfy it, so the answer is an error, never no solution.
+# type inference leaves untyped, compared with values of two widths) says
+# nothing about its solutions, so the answer is an error, never no
+# solution.
 add_repl_test(solver_paths-bv_untranslated_is_no_proof_of_no_solution
-	"solve (x:bv[4] > {13}:bv[4] && x < \\$a)"
+	"solve (x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8])"
 	"the bitvector solver cannot read this formula"
 	NO_TRACE FAIL_REGEX "no solution[\r\n]|:= " REQUIRES bv)
 # Another path with a solution still answers.
 add_repl_test(solver_paths-bv_untranslated_path_beside_a_solution
-	"solve ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {1}:bv[4])"
+	"solve ((x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8]) || x:bv[4] = {1}:bv[4])"
 	"x := \\{ 1 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|Error" REQUIRES bv)
 # The atoms the solver reads already have no model together: dropping an
 # atom only adds models, so the path has none.
 add_repl_test(solver_paths-bv_untranslated_atom_beside_a_contradiction
-	"solve (x:bv[4] > {13}:bv[4] && x < \\$a && x < {5}:bv[4])"
+	"solve (x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8] && x < {5}:bv[4])"
 	"no solution" NO_TRACE FAIL_REGEX "rror|:= " REQUIRES bv)
 # In --max, the candidate x = 15 of the other path is certified: the path
 # the solver cannot read has no solution beyond it, as its readable atoms
 # already show.
 add_repl_test(solver_paths-bv_untranslated_path_below_the_maximum
-	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {15}:bv[4])"
+	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8]) || x:bv[4] = {15}:bv[4])"
 	"x := \\{ 15 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no maximum" REQUIRES bv)
-# A solution beyond the candidate may lie on the unread path (x = 11 with
-# $a = 12 is less than 12), so no minimum is certified.
+# A solution beyond the candidate may lie on the unread path (x = 11 is
+# less than 12), so no minimum is certified.
 add_repl_test(solver_paths-bv_untranslated_path_may_hold_the_minimum
-	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a) || x:bv[4] = {12}:bv[4])"
+	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a && \\$a != {0}:bv[8]) || x:bv[4] = {12}:bv[4])"
 	"the bitvector solver cannot read this formula" NO_TRACE FAIL_REGEX ":= " REQUIRES bv)
+# A free capture that bitvector comparisons read as a side is a value of
+# their type that a solution may choose, and the answer does not give it.
+add_repl_test(solver_paths-bv_capture_is_a_value_of_its_comparison
+	"solve (x:bv[4] > {13}:bv[4] && x < \\$a)"
+	"x := \\{ 14 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution" REQUIRES bv)
+add_repl_test(solver_paths-bv_capture_on_the_path_of_the_maximum
+	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {3}:bv[4])"
+	"x := \\{ 14 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no maximum" REQUIRES bv)
+add_repl_test(solver_paths-bv_capture_leaves_no_solution
+	"solve (x:bv[4] < \\$a && {3}:bv[4] > \\$a && x > {5}:bv[4])"
+	"no solution" NO_TRACE FAIL_REGEX "rror|:= " REQUIRES bv)
+# x = 11 with $a = 12 lies below the candidate 12 of the other path.
+add_repl_test(solver_paths-bv_capture_below_the_minimum_candidate
+	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a) || x:bv[4] = {12}:bv[4])"
+	"x := \\{ 11 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no minimum|x := \\{ 12 \\}" REQUIRES bv)
 
 # `A <- B` reads A positively and B negatively, as `B -> A` does.
 add_repl_test(solver_paths-sat_reverse_implication
