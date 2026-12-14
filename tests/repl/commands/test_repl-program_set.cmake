@@ -268,7 +268,8 @@ add_repl_test(program_set-variable_is_refused
 	"a program-set expression is a Boolean combination of tau constants"
 	NO_TRACE NO_FAIL_REGEX REQUIRES sbf)
 # a literal that compares a stream with a constant of type tau is refused; a
-# comparison between { } constants inside a literal is decided as it is read
+# comparison between { } constants inside a literal, with no complement, is
+# decided as it is read
 add_repl_test(program_set-literal_comparing_a_stream_with_a_tau_constant_is_refused
 	"realizable { o1[t] = { always o2[t] = 0 }:tau }:tau"
 	"this one holds a constant of type tau" NO_TRACE NO_FAIL_REGEX)
