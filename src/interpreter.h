@@ -590,9 +590,11 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// @brief The current running spec as a tau-syntax string.
 	///
 	/// Reflects whatever the interpreter holds in `original_spec` after any
-	/// pointwise-revision updates -- the "this[t]" view. A run the data
-	/// game plays reports the spec of its strategy (the conjunction of the
-	/// parts' specs for a compositional run), and `T.` when there is none.
+	/// pointwise-revision updates: the spec "this[t]" quotes, before the
+	/// values the run played are put in it (with_played_values). A run the
+	/// data game plays reports the spec of its strategy (the conjunction of
+	/// the parts' specs for a compositional run), and `T.` when there is
+	/// none.
 	///
 	/// IN-M2: a part with several revision alternatives is executed by
 	/// step() as its FIRST solvable alternative, not as their disjunction.
@@ -1114,6 +1116,12 @@ private:
 	/// The spec restricted to the alternatives the last step chose
 	/// (executed_spec_fm(false)); const, reads chosen_alt_ only.
 	tref chosen_spec_fm() const;
+	/// @brief @p fm with the value the run played at each of its fixed
+	/// steps: one before `time_point`, or an input of `time_point` the step
+	/// has read, from memory, else from history_. A `{ }` block keeps the
+	/// steps it names. The `this` stream quotes the running spec so, at
+	/// every step, whether or not a revision substituted them before.
+	tref with_played_values(tref fm) const;
 
 	/// @brief Drop dead and duplicate alternatives (keeping the earliest,
 	/// i.e. strongest, position) and apply the max_revision_alts cap.

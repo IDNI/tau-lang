@@ -4455,6 +4455,13 @@ not asked from the user. Instead, the currently running specification is written
 point in time. For example the following specification always prints the currently running specification
 using the output stream `o1`: `u[t] = i1[t] && o1[t] = this[t]`.
 
+The values the run has played are put into `this[t]`: a stream at a fixed step before `t`, and an
+input of step `t`, is replaced by the value the run played there. This happens at every step, so
+`this[t]` does not depend on whether an update took effect in between. With
+`o1[0]:bv[1] = 1 && G(o3[t] = this[t])`, `this[0]` still holds the constraint on `o1[0]`, which
+step 0 has to meet, and from step 1 on it does not: the run played `o1[0]` as 1, which makes the
+constraint `T`.
+
 ### Pointwise revision details
 
 The following is a detailed explanation of the pointwise revision algorithm. Pointwise revision is performed
