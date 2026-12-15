@@ -174,10 +174,16 @@ struct adt_registry {
 		std::vector<adt_member<node>> members);
 	/**
 	 * @brief Return the members @p pin_stream recorded for stream
-	 * @p root_sid read as type @p type_sid, or null when there are none.
+	 * @p root_sid read as type @p type_sid, a name of the type it was
+	 * declared with (see `same_type`), or null when there are none.
 	 */
 	const std::vector<adt_member<node>>* stream_members(size_t root_sid,
 		size_t type_sid) const;
+	/**
+	 * @brief Return the type @p pin_stream recorded for stream @p root_sid,
+	 * or 0 when the stream has no pinned layout.
+	 */
+	size_t stream_type(size_t root_sid) const;
 
 private:
 	/// A stream's declared layout (see `pin_stream`).

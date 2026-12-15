@@ -304,9 +304,16 @@ const std::vector<adt_member<node>>* adt_registry<node>::stream_members(
 	size_t root_sid, size_t type_sid) const
 {
 	auto it = stream_pins_.find(root_sid);
-	if (it == stream_pins_.end() || it->second.type_sid != type_sid)
+	if (it == stream_pins_.end() || !same_type(it->second.type_sid, type_sid))
 		return nullptr;
 	return &it->second.members;
+}
+
+/** @internal @copydoc adt_registry::stream_type @endinternal */
+template <NodeType node>
+size_t adt_registry<node>::stream_type(size_t root_sid) const {
+	auto it = stream_pins_.find(root_sid);
+	return it == stream_pins_.end() ? 0 : it->second.type_sid;
 }
 
 } // namespace idni::tau_lang
