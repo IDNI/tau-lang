@@ -584,10 +584,9 @@ struct off_typer {
 		const size_t segs_depth = bound_segs.size();
 		auto abort = [&] {
 			frames.clear();
-			bound_stack.erase(bound_stack.begin() + stack_depth,
-				bound_stack.end());
-			bound_segs.erase(bound_segs.begin() + segs_depth,
-				bound_segs.end());
+			while (bound_stack.size() > stack_depth)
+				bound_stack.pop_back();
+			while (bound_segs.size() > segs_depth) bound_segs.pop_back();
 			return -1;
 		};
 		int r = read_one(bfn, s);
