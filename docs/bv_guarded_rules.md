@@ -136,8 +136,8 @@ build the SDK consumers with the same compiler.
 ```sh
 ./dev preset release-tests-bvonly --target test_bv_guarded_rules
 ctest --test-dir build/release-bvonly -R '^test_bv_guarded_rules$' --output-on-failure
-cmake -S tests/benchmark/bv_guarded_rules -B build/guarded-replay \\
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \\
+cmake -S tests/benchmark/bv_guarded_rules -B build/guarded-replay \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
   -DTau_DIR="$PWD/build/release-bvonly/sdk"
 cmake --build build/guarded-replay
 python3 tests/benchmark/bv_guarded_rules/replay.py build/guarded-replay/bv_guarded_replay > results.csv
@@ -163,3 +163,34 @@ It reports source preparation, table construction and the loop separately.
 The loop includes lookup, event construction, bit conversion and the oracle.
 It exercises one shared rule with varying parameters. It does not load
 2^20 independent programs or process network transactions.
+
+### Example run
+
+Linux on AMD EPYC 9V74, Clang 19.1.7 with -O2 and NDEBUG, BV pack,
+base f322f2c7. Six alternating pairs pinned to one logical CPU per
+case. Each time below is the median for a batch of 32 events. The last
+column starts with source text and includes both preparation and the
+batch. Initialization of the process and test harness is separate.
+
+| Account case | SDK step loop | Plan loop | From text, SDK / plan |
+|---|---:|---:|---:|
+| One rule, 16-bit IDs | 71.71 ms | 14.55 µs | 4.89× |
+| One rule, 384-bit IDs | 191.89 ms | 27.77 µs | 9.65× |
+| Four rules and amount, 16-bit IDs | 271.15 ms | 32.78 µs | 5.12× |
+| Four rules and amount, 384-bit IDs | 409.99 ms | 47.19 µs | 5.89× |
+| Sixteen rules and amount, 16-bit IDs | 1033.87 ms | 88.86 µs | 5.33× |
+| One varying limit and signer, 16-bit IDs | 49.61 ms | 13.04 µs | 7.00× |
+| One varying limit and signer, 384-bit IDs | 136.24 ms | 22.40 µs | 16.41× |
+
+For the 32-clause approval conflict the SDK core call on the parsed
+spec took 2.792 s. Compiling the plan with its conflict took 120 µs.
+Parsing included, the times were 2.925 s and 130.4 ms. The two vote
+checks from text improved by 1.50× and 2.12×. In the stress replay,
+a monolithic 512-account text exceeded a 12 s process cap even with
+the plan. No speed ratio is assigned to a timeout.
+
+Three runs of the separate shared-policy example each produced 655,362
+allows and 393,214 denials. Median loop time was 6.14 s. The simulated
+table used 160 bytes per record on this host. Times depend on the machine,
+compiler and application boundary. These measurements cover the calls
+above, with no claim about block throughput.
