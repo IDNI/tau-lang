@@ -204,6 +204,43 @@ TEST_SUITE("unsat_core of undecided and edge-case inputs") {
 		}
 	}
 
+	TEST_CASE("batch deletion preserves source order, warm-up and undecided diagnostics") {
+		const std::string option = "core-batch-deletion";
+		auto& opts = idni::options();
+		auto saved = opts.get_text(option);
+		REQUIRE(saved.has_value());
+		REQUIRE(opts.set_text(option, "true").has_value());
+		// Other cases have already typed o1 and o2 as bit-vectors.
+		auto late_pair = tau_api::unsat_core(
+			"always (o71[t]:sbf = 0 && o72[t]:sbf = 1 && o73[t]:sbf = 1"
+			" && o74[t]:sbf = 1 && o75[t]:sbf = 1 && o76[t]:sbf = 1"
+			" && o77[t]:sbf = 0 && o77[t]:sbf = 1).", false);
+		auto later = tau_api::unsat_core("always (o91[t]:sbf = 0 && o91[t]:sbf = 1"
+			" && o92[t]:sbf = 1 && o92[t]:sbf = 0).", false);
+		auto anchored = tau_api::unsat_core(
+			"(always (o82[t-1]:sbf = 0 && o83[t]:sbf = 1 && o81[t]:sbf = 1))"
+			" && (o83[1]:sbf = 0) && (o81[0]:sbf = 0).", false);
+		auto subset = tau_api::unsat_core(
+			"a & b = 1 && a | b = 0 && (fex x (x * y:bv[4])) = 0.", false);
+		auto whole = tau_api::unsat_core(undecided_a + ".", true);
+		REQUIRE(opts.set_text(option, saved.value()).has_value());
+		REQUIRE(late_pair.has_value());
+		CHECK(late_pair.value().size() == 2);
+		CHECK(nodes_named(late_pair.report(), "unsat_core check") < 8);
+		REQUIRE(later.has_value());
+		CHECK(later.value() == std::vector<std::string>{
+			"always o92[t]:sbf = 1", "always o92[t]:sbf = 0" });
+		REQUIRE(anchored.has_value());
+		CAPTURE(core_str(anchored.value()));
+		CHECK(anchored.value() == std::vector<std::string>{
+			"always o83[t]:sbf = 1", "always o83[1]:sbf = 0" });
+		REQUIRE(subset.has_value());
+		CHECK(subset.value() == std::vector<std::string>{ "ab = 1", "a|b = 0" });
+		CHECK(report_str(subset).find("no verdict for a subset") != std::string::npos);
+		CHECK(!whole.has_value());
+		CHECK(report_has_code(whole.report(), code::solver_error));
+	}
+
 	// No verdict for the whole spec is an error, not an empty core.
 	TEST_CASE("an undecided spec has no core") {
 		for (bool realizability : { false, true }) {

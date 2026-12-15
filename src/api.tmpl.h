@@ -9,6 +9,7 @@
 
 #include "tau_tree_builders.h"
 #include "tau_options.h"
+#include "core_deletion.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "api"
@@ -2034,8 +2035,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 					c = tau::build_wff_always(tau::build_wff_and(b, a));
 				}
 		// An undecided sub-check is a losing candidate, not a failure of
-		// the core: its error is demoted to a warning in its own scope and
-		// its conjunct stays.
+		// the core. Demote its error to a warning in its own scope.
+		// An undecided range must be retried as singletons.
 		size_t checks = 0;
 		auto conflicts = [&](const trefs& part) -> std::optional<bool> {
 			auto sg = r.open("unsat_core check", code::info_count,
@@ -2066,24 +2067,21 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		if (!decided) return r.with_error(code::solver_error, "UNKNOWN: "
 			"the specification gets no verdict, so it has no core");
 		if (*decided) return r.with_assert_check_value(trefs{});
-		// Deletion: drop cs[i] when the rest still conflicts. Monotone,
-		// so what stays is subset-minimal (bar undecided sub-checks).
-		for (size_t i = 0; i < cs.size() && cs.size() > 1; ) {
-			trefs rest, rest_checked;
-			for (size_t j = 0; j < cs.size(); ++j)
-				if (j != i) {
-					rest.push_back(cs[j]);
-					rest_checked.push_back(checked[j]);
-				}
-			if (auto c = conflicts(rest_checked); c && *c) {
-				cs = std::move(rest);
-				checked = std::move(rest_checked);
-				continue;
-			}
-			++i;
-		}
+		// Use exactly the same warm-up anchors for ranges and singletons.
+		// Only the final projection uses the original, printable clauses.
+		trefs part;
+		part.reserve(checked.size());
+		auto kept = api_detail::core_deletion(cs.size(), core_batch_deletion,
+			[&](const auto& prefix, size_t from) {
+				part.clear();
+				for (auto i : prefix) part.push_back(checked[i]);
+				part.insert(part.end(), checked.begin() + from, checked.end());
+				return conflicts(part);
+			});
+		trefs core;
+		for (auto i : kept) core.push_back(cs[i]);
 		r.report().count("unsat_core checks", checks);
-		return r.with_assert_check_value(std::move(cs));
+		return r.with_assert_check_value(std::move(core));
 	});
 }
 

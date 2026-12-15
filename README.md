@@ -5148,7 +5148,10 @@ specification and return a `tau.result` whose value is the verdict, or `None`
 when the spec does not parse or gets no verdict. `unsat_core(spec,
 realizability=True)` returns a subset-minimal list of the top-level conjuncts
 (`always (A && B)` counts as `always A` and `always B`) that is already
-unrealizable, or unsatisfiable with `realizability=False`. `reset()` returns
+unrealizable, or unsatisfiable with `realizability=False`. If a subset
+cannot be decided, a warning flags that the result may have extra clauses.
+The optional [batch deletion schedule](docs/core_deletion.md) can reduce
+repeated solver calls when only a few clauses conflict. `reset()` returns
 the engine to a fresh state, as the REPL `reset` command does. An interpreter
 built before the call is released: `interpreter.released` reads `True`, and a
 call on it gives an error. See
