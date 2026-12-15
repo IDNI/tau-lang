@@ -47,6 +47,11 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_second_index
 add_repl_test(normalize_cmd-multiindex_fixed_point_loop
 	"g[0,0](x) := F. g[0,1](x) := T. g[n,0](x) := g[n-1,1](x). g[n,1](x) := g[n-1,0](x). normalize g(x) fallback x = 1"
 	"%1: (x' = 0|x = 1)[\r\n]" FAIL_REGEX "not supported|Error")
+# The second index steps down with the first: from g[1,0] the rule would
+# reach g[0,-1], an index no rule covers. The error says so.
+add_repl_test(normalize_cmd-multiindex_fixed_point_index_below_zero
+	"g[0,0](Y) := Y = 0. g[n,m](Y) := g[n-1,m-1](Y). normalize g(Y)"
+	"no recurrence rule applies to the call[^\r\n]*an index no rule covers" NO_FAIL_REGEX)
 
 # by_grammar parse-only cases (SHAPE-I/K/O): assert parse success only.
 add_repl_test(normalize_cmd-by_grammar-shape_i_01_f_f_f_fall_x_o1_and_x_eq_0 "normalize F (F (F ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])))." ": T")
