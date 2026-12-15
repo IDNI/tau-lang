@@ -634,3 +634,118 @@ add_multiline_repl_test(early_time-explicit_refuses_stored_call_that_reads_back
 	"not rewritten: a \\{ \\} constant that reads back"
 	"{ q(x) := o1[t-1] = x. G q(0) }:tau != 0." "explicit %1"
 	FAIL_REGEX "${_after_refusal}")
+
+# A forward read moves forward with the always part, as a read back does
+add_repl_test(early_time-explicit_shifts_a_forward_read
+	"explicit G o1[t+1] = o2[t-1]"
+	"always o1\\[t\\+2\\] = o2\\[t\\]\\.[\r\n]" FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# the operands of T: the left one is asked from step 1 on, so one step back
+# is covered there; the right one is asked at every step and is guarded
+add_repl_test(early_time-explicit_trigger_left_operand
+	"explicit G ((o1[t-1] = 0) T (o2[t] = 1))"
+	"always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0 T o2\\[t\\] = 1\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_trigger_right_operand
+	"explicit G ((o1[t] = 0) T (o2[t-1] = 1))"
+	"always \\(\\[t > 0\\] -> o1\\[t\\] = 0 T \\(\\[t > 0\\] -> o2\\[t-1\\] = 1\\)\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# an S that no step asks keeps the guard of its operand
+add_repl_test(early_time-explicit_since_asked_at_no_step
+	"explicit G ([t < 0] -> (o1[t] = 0 S o2[t-1] = 1))"
+	"always \\(\\[t < 0\\] -> o1\\[t\\] = 0 S \\(\\[t > 0\\] && o2\\[t-1\\] = 1\\)\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# the fixed initializers stay together in an always of their own
+add_repl_test(early_time-explicit_split_two_initializers
+	"explicit always (o2[0] = 0 && o3[0] = 0 && o2[t] = o2[t-1])"
+	"always \\(o2\\[0\\] = 0 && o3\\[0\\] = 0\\) && always \\(\\[t > 0\\] -> o2\\[t\\] = o2\\[t-1\\]\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# an until that cannot shift (a time constraint in it) is asked at its own
+# lookback
+add_repl_test(early_time-explicit_until_with_a_time_constraint
+	"explicit ((o1[t-1] = 0 && [t > 0]) U (o2[t] = 1))"
+	"F \\(\\[t = 1\\] && \\(o1\\[t-1\\] = 0 && \\[t > 0\\]\\) U o2\\[t\\] = 1\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_weak_until_shifts
+	"explicit ((o1[t-1] = 0) W (o2[t] = 1))"
+	"o1\\[t\\] = 0 W o2\\[t\\+1\\] = 1\\.[\r\n]" FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# beside an until that reads back, a bare conjunct under <->, ^^, ?: or <-
+# keeps its place
+foreach(_case
+		"equiv|o3[t] = 0 <-> o4[t] = 0|o3\\[t\\] = 0 <-> o4\\[t\\] = 0"
+		"xor|o3[t] = 0 ^^ o4[t] = 0|o3\\[t\\] = 0 \\^\\^ o4\\[t\\] = 0"
+		"conditional|o3[t] = 0 ? o4[t] = 0 : o5[t] = 0|o3\\[t\\] = 0 [?] o4\\[t\\] = 0 : o5\\[t\\] = 0"
+		"rimply|o3[t] = 0 <- o4[t] = 0|o3\\[t\\] = 0 <- o4\\[t\\] = 0")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _what)
+	list(GET _case 1 _conjunct)
+	list(GET _case 2 _printed)
+	add_repl_test(early_time-explicit_until_beside_${_what}
+		"explicit ((o1[t-1] = 0) U (o2[t] = 1)) && (${_conjunct})"
+		"o1\\[t\\] = 0 U o2\\[t\\+1\\] = 1 && \\(${_printed}\\)\\.[\r\n]"
+		FAIL_REGEX "${_after_refusal}" NO_TRACE)
+endforeach()
+# a conditional with a clock beside the always part is guarded with it
+add_repl_test(early_time-explicit_conditional_beside_the_always_part
+	"explicit (G o1[t-1] = 0) && ([t = 0] ? o2[t] = 0 : o2[t] = 1)"
+	"always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0\\) && always \\(\\[t > 0\\] -> \\(\\[t = 0\\] [?] o2\\[t\\] = 0 : o2\\[t\\] = 1\\)\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# alternatives start at their own lookback; under <- the antecedent is read
+# negated
+add_repl_test(early_time-explicit_alternatives_at_their_own_lookbacks
+	"explicit (G o1[t-2] = 0) || (G o2[t-1] = 0)"
+	"always \\(\\[t > 1\\] -> o1\\[t-2\\] = 0\\) \\|\\| always \\(\\[t > 0\\] -> o2\\[t-1\\] = 0\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_reverse_implication
+	"explicit (G o1[t] = 0) <- (G o2[t-1] = 0)"
+	"always o1\\[t\\] = 0 <- always \\(\\[t > 0\\] -> o2\\[t-1\\] = 0\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_negated_conjunction
+	"explicit !((G o1[t-1] = 0) && (F o2[t] = 1))"
+	"!\\(always \\(\\[t > 0\\] -> o1\\[t-1\\] = 0\\) && F o2\\[t\\] = 1\\)\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# definitions that no formula calls and stream definitions are kept
+add_repl_test(early_time-explicit_keeps_a_term_definition
+	"explicit f(x) := x'. G o1[t-1] = 0"
+	"f\\(x\\) := x'\\. always o1\\[t\\] = 0\\.[\r\n]" FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_keeps_an_uncalled_definition
+	"explicit p(x) := x = 0. G o1[t-1] = 0"
+	"p\\(x\\) := \\(x = 0\\)\\. always o1\\[t\\] = 0\\.[\r\n]" FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_keeps_a_stream_definition
+	"explicit i1 : sbf := in console. G o1[t-1] = i1[t]"
+	"i1:sbf := in console\\. always o1\\[t\\] = i1\\[t\\+1\\]\\.[\r\n]"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# the refusals of the statements explicit does not start
+add_repl_test(early_time-explicit_refuses_a_definition_with_a_past_operator
+	"explicit p(x) := O (o1[t] = x). T"
+	"not rewritten: a definition with a past operator, p" FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_statements_under_xor
+	"explicit (G o1[t] = 0) ^^ (G o2[t-1] = 0)"
+	"not rewritten: a statement under <->, \\^\\^ or [?]:" FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_a_statement_under_a_path_operator
+	"fragment ctl_star. explicit A (G o1[t-1] = 0)"
+	"not rewritten: a statement under a quantifier or a path operator"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+add_repl_test(early_time-explicit_refuses_two_statements_in_an_alternative
+	"explicit ((G o1[t] = 0) && (G o2[t-1] = 0)) || (G o3[t] = 0)"
+	"not rewritten: two statements in one alternative of a disjunction"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# read as valid, the conjuncts are the alternatives of the negation
+add_repl_test(early_time-explicit_valid_refuses_forward_read_beside_unread_constraint
+	"explicit_valid (G [t<0]) && (G ([t<0] && o1[t+1]=0))"
+	"not rewritten: a forward read beside an alternative of a disjunction that holds a time constraint and reads no stream"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
+# a path operator read with both polarities, under <->, ^^ or the condition
+# of ?:, or read negated on the left of <-, is refused under a guard
+foreach(_case
+		"equiv|(E F o1[t] = 1) <-> o4[t] = 0"
+		"xor|(A F o1[t] = 1) ^^ o4[t] = 0"
+		"conditional|(E F o1[t] = 1) ? o4[t] = 0 : o5[t] = 0"
+		"rimply|o4[t] = 0 <- (E F o1[t] = 1)")
+	string(REPLACE "|" ";" _case "${_case}")
+	list(GET _case 0 _what)
+	list(GET _case 1 _inner)
+	add_repl_test(early_time-explicit_refuses_path_operator_under_${_what}
+		"fragment ctl_star. explicit (G o3[t-1] = 0) && G (o2[t] = 0 && (${_inner}))"
+		"not rewritten: a path operator A or E in a statement that starts after step 0"
+		FAIL_REGEX "${_after_refusal}" NO_TRACE)
+endforeach()

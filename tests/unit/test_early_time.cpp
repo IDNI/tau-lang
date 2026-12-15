@@ -129,6 +129,18 @@ TEST_SUITE("early_time_guard_bound") {
 		CHECK( bound("all x ([t > 2] && x = 0)") == 3 );
 		CHECK( bound("G [t > 2]") == 0 );
 	}
+
+	TEST_CASE("the conditional, xor, equivalence, <- and ex") {
+		CHECK( bound("[t > 2] ? [t > 5] : F") == 6 );
+		CHECK( bound("[t > 2] ? [t > 5] : F", false) == 0 );
+		CHECK( bound("[t > 2] ^^ [t > 5]") == 3 );
+		CHECK( bound("[t > 2] ^^ [t > 5]", false) == 0 );
+		CHECK( bound("[t > 2] <-> [t > 5]") == 0 );
+		CHECK( bound("[t > 2] <-> [t > 5]", false) == 3 );
+		CHECK( bound("[t > 5] <- [t > 2]") == 0 );
+		CHECK( bound("[t > 5] <- [t > 2]", false) == 3 );
+		CHECK( bound("ex x ([t > 2] && x = 0)") == 3 );
+	}
 }
 
 TEST_SUITE("early_time_uncovered_reads") {
@@ -220,6 +232,13 @@ TEST_SUITE("early_time_uncovered_reads") {
 
 	TEST_CASE("a guard on another time variable covers") {
 		CHECK( uncovered("G ([s > 0] -> o1[t-1] = 0)").empty() );
+	}
+
+	// a past operator that no step asks asks its operands at no step
+	TEST_CASE("a past operator asked at no step reads nothing") {
+		CHECK( uncovered("G ([t < 0] -> (o1[t] = 0 S o2[t-1] = 1))")
+			.empty() );
+		CHECK( uncovered("G ([t < 0] -> H o1[t-1] = 0)").empty() );
 	}
 
 	TEST_CASE("definition bodies") {
