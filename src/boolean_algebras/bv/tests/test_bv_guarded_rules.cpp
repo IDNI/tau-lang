@@ -99,8 +99,15 @@ TEST_CASE("Refuse history, fixed time, output reads, other shapes and excessive 
 		if (!g.empty()) g += " && ";
 		g += "i" + std::to_string(i) + "[t]:bv[3] != {3}:bv[3]";
 	}
-	CHECK_FALSE(read_rules("always (((" + g + ") -> o9[t]:bv[3] = {1}:bv[3])"
-		" && o9[t]:bv[3] = {0}:bv[3])."));
+	auto p = read_rules("always (((" + g + ") -> o9[t]:bv[3] = {1}:bv[3])"
+		" && o9[t]:bv[3] = {0}:bv[3]).");
+	REQUIRE(p);
+	REQUIRE(p->disagreement());
+	CHECK(p->disagreement()->inputs.size() == 20);
+	for (auto& [_, x] : p->disagreement()->inputs) CHECK(x != bits(3));
+	// Disjunction still needs the bounded product.
+	CHECK_FALSE(read_rules("always ((((" + g + ") || i10[t]:bv[3] = {0}:bv[3])"
+		" -> o9[t]:bv[3] = {1}:bv[3]) && o9[t]:bv[3] = {0}:bv[3])."));
 }
 
 TEST_CASE("The same output can have independent signers and agreeing writers") {
@@ -164,5 +171,190 @@ TEST_CASE("A parameterized rule has the same verdict as literal substitution") {
 			{"i72", bits(key)}, {"i73", bits(expected)}});
 		REQUIRE(v);
 		CHECK(v->at("o70") == bits(x <= cap || key == expected));
+	}
+}
+
+TEST_CASE("Approval deadlines differ by one height") {
+	auto height = [](int i) { return "i" + std::to_string(100+i) + "[t]:bv[24]"; };
+	std::string guard = height(1) + " >= {1}:bv[24]";
+	for (int i = 32; i > 1; --i)
+		guard += " && " + height(i) + " > " + height(i-1);
+	for (int h : {31, 32}) {
+		auto p = read_rules("always (((" + guard + ") -> o101[t]:bv[1] = {1}:bv[1])"
+			" && (" + height(32) + " <= {" + std::to_string(h) +
+			"}:bv[24] -> o101[t]:bv[1] = {0}:bv[1])).");
+		REQUIRE(p);
+		CHECK(p->disagreement().has_value() == (h == 32));
+		if (auto& d = p->disagreement()) {
+			CHECK(d->first == 0);
+			CHECK(d->second == 1);
+			for (int j = 1; j <= 32; ++j)
+				CHECK(d->inputs.at("i" + std::to_string(100+j)) == std::bitset<24>(j).to_string());
+		}
+	}
+}
+
+TEST_CASE("Join lower bounds before skipping holes, without wrapping") {
+	for (int h : {6, 7}) {
+		auto p = read_rules("always (((i1[t]:bv[3] >= {4}:bv[3] && i2[t]:bv[3] >= {2}:bv[3]"
+			" && i1[t]:bv[3] < i3[t]:bv[3] && i3[t]:bv[3] >= i2[t]:bv[3]"
+			" && i3[t]:bv[3] != {6}:bv[3] && !(i3[t]:bv[3] = {5}:bv[3]))"
+			" -> o1[t]:bv[3] = {1}:bv[3]) && (i3[t]:bv[3] <= {" + std::to_string(h)
+			+ "}:bv[3] -> o1[t]:bv[3] = {0}:bv[3])).");
+		REQUIRE(p);
+		CHECK(p->disagreement().has_value() == (h == 7));
+		if (auto& d = p->disagreement()) CHECK(d->inputs.at("i3") == bits(7));
+	}
+	auto top = "{#x" + std::string(96, 'f') + "}:bv[384]";
+	for (auto guard : {"i201[t]:bv[384] > " + top,
+		"i201[t]:bv[384] = " + top + " && i201[t]:bv[384] < i202[t]:bv[384]",
+		"i201[t]:bv[384] >= " + top + " && i201[t]:bv[384] != " + top}) {
+		auto p = read_rules("always (((" + guard + ") -> o1[t]:bv[3] = {1}:bv[3])"
+			" && o1[t]:bv[3] = {0}:bv[3]).");
+		REQUIRE(p);
+		CHECK_FALSE(p->disagreement());
+	}
+}
+
+TEST_CASE("Fee tiers preserve gaps, nested overlaps and the final unsigned value") {
+	auto p = read_rules("always ("
+		"((i1[t]:bv[3] >= {1}:bv[3] && i1[t]:bv[3] < {4}:bv[3]) -> o1[t]:bv[3] = {1}:bv[3]) && "
+		"(i1[t]:bv[3] = {2}:bv[3] -> o1[t]:bv[3] = {1}:bv[3]) && "
+		"(i1[t]:bv[3] = {4}:bv[3] -> o1[t]:bv[3] = {3}:bv[3]) && "
+		"(i1[t]:bv[3] > {5}:bv[3] -> o1[t]:bv[3] = {2}:bv[3]) && "
+		"(i1[t]:bv[3] = {7}:bv[3] -> o1[t]:bv[3] = {2}:bv[3]) && "
+		"(o2[t]:bv[3] = i2[t]:bv[3])).");
+	REQUIRE(p);
+	REQUIRE_FALSE(p->disagreement());
+	do_gc();
+	for (size_t x = 0; x < 8; ++x) {
+		plan::fields row{{"i1", bits(x)}, {"i2", bits(7-x)}};
+		auto all = p->evaluate(row);
+		auto one = p->evaluate(row, "o1");
+		REQUIRE(all);
+		REQUIRE(one);
+		CHECK(all->at("o2") == bits(7-x));
+		all->erase("o2");
+		CHECK(*one == *all);
+		if (x == 0 || x == 5) CHECK(one->empty());
+		else CHECK(one->at("o1") == bits(x < 4 ? 1 : x == 4 ? 3 : 2));
+		row.erase("i2");
+		CHECK_FALSE(p->evaluate(row, "o1"));
+	}
+}
+
+TEST_CASE("Alternatives, cyclic orders and input disequality retain exact search") {
+	for (auto guard : {
+		"!(i1[t]:bv[3] < i2[t]:bv[3] && i2[t]:bv[3] < i1[t]:bv[3])",
+		"i1[t]:bv[3] <= i2[t]:bv[3] && i2[t]:bv[3] <= i1[t]:bv[3]",
+		"i1[t]:bv[3] != i2[t]:bv[3] || i1[t]:bv[3] = i2[t]:bv[3]",
+		"i1[t]:bv[3] != i2[t]:bv[3]"}) {
+		auto p = read_rules("always (((" + std::string(guard)
+			+ ") -> o1[t]:bv[3] = {1}:bv[3]) && o1[t]:bv[3] = {0}:bv[3]).");
+		REQUIRE(p);
+		CHECK(p->disagreement());
+	}
+}
+
+TEST_CASE("Weak cycles identify one value, strict cycles are impossible") {
+	auto var = [](int i) { return "i" + std::to_string(300+i) + "[t]:bv[3]"; };
+	for (std::string op : {" <= ", " = ", " < "}) {
+		std::string guard = var(1) + " >= {1}:bv[3]";
+		for (int i = 1; i <= 12; ++i)
+			guard += " && " + var(i) + op + var(i % 12 + 1);
+		auto p = read_rules("always (((" + guard + ") -> o1[t]:bv[3] = {1}:bv[3])"
+			" && (i309[t]:bv[3] != {1}:bv[3] -> o1[t]:bv[3] = {0}:bv[3])).");
+		REQUIRE(p);
+		CHECK(p->disagreement().has_value() == (op != " < "));
+		if (auto& d = p->disagreement()) {
+			CHECK(d->inputs.size() == 12);
+			for (auto& [_, x] : d->inputs) CHECK(x == bits(2));
+		}
+	}
+}
+
+TEST_CASE("Every three-input weak or strict order against direct enumeration") {
+	using namespace bv_guarded_detail;
+	const std::string values[] = {"00", "01", "10", "11"};
+	// Six directed pairs, each absent, weak or strict.
+	for (unsigned r = 0; r < 729; ++r)
+	for (unsigned lo = 0; lo < 4; ++lo)
+	for (unsigned hi = 0; hi < 4; ++hi) {
+		graph g;
+		for (size_t i = 0; i < 3; ++i) g[i].range.first = values[0];
+		g[0].range.first = values[lo];
+		g[1].excluded.insert(values[1]);
+		if (hi < 3) g[2].range.past = values[hi+1];
+		unsigned choice = r;
+		for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 3; ++j) {
+			if (i == j) continue;
+			if (choice % 3) g[i].precedes(g[j], choice % 3 == 2);
+			choice /= 3;
+		}
+		auto holds = [](unsigned a, unsigned b, unsigned rel) {
+			return rel % 3 == 0 || (rel % 3 == 1 ? a <= b : a < b);
+		};
+		unsigned least = 64;
+		for (unsigned k = 0; k < 64; ++k) {
+			auto a = k/16, b = k/4%4, c = k%4;
+			if (a >= lo && b != 1 && c <= hi && holds(a,b,r) && holds(a,c,r/3)
+				&& holds(b,a,r/9) && holds(b,c,r/27) && holds(c,a,r/81)
+				&& holds(c,b,r/243)) {
+				least = k;
+				break;
+			}
+		}
+		REQUIRE(least_values(g) == (least < 64));
+		if (least == 64) continue;
+		CHECK(g[0].range.first == values[least/16]);
+		CHECK(g[1].range.first == values[least/4%4]);
+		CHECK(g[2].range.first == values[least%4]);
+	}
+}
+
+TEST_CASE("Amend one parsed module and recheck all writers across the boundary") {
+	auto pin = [](const std::string& text) {
+		auto parsed = api<node_t>::get_spec_as_written(text);
+		REQUIRE(parsed.has_value());
+		return tree<node_t>::geth(parsed.value());
+	};
+	auto allow = pin("always ((o2[t]:bv[3] = {1}:bv[3]) && "
+		"(i1[t]:bv[3] >= {4}:bv[3] -> o1[t]:bv[3] = {1}:bv[3])).");
+	auto old = pin("always (i1[t]:bv[3] < {4}:bv[3] -> o1[t]:bv[3] = {0}:bv[3]).");
+	auto edit = pin("always (i1[t]:bv[3] <= {4}:bv[3] -> o1[t]:bv[3] = {0}:bv[3]).");
+	auto copy = pin("always (o1[t]:bv[3] = i1[t]:bv[3]).");
+	auto history = pin("always (o3[t]:bv[3] = i1[t-1]:bv[3]).");
+	do_gc();
+	auto join = [](const trefs& roots) { return plan::compile_conjunction<node_t>(roots); };
+	CHECK_FALSE(join({}));
+	CHECK_FALSE(join({allow->get(), nullptr}));
+	CHECK_FALSE(join({old->get(), copy->get()}));
+	CHECK_FALSE(join({history->get(), old->get()}));
+	CHECK_FALSE(join(trefs(16385, old->get())));
+	auto a = join({allow->get(), old->get()});
+	REQUIRE(a);
+	CHECK_FALSE(a->disagreement());
+	auto b = join({allow->get(), edit->get()});
+	REQUIRE(b);
+	auto& d = b->disagreement();
+	REQUIRE(d);
+	CHECK(d->first == 1);
+	CHECK(d->second == 2);
+	CHECK(d->inputs.at("i1") == bits(4));
+	CHECK_FALSE(b->evaluate({{"i1", bits(4)}}));
+	auto permuted = join({edit->get(), allow->get()});
+	REQUIRE(permuted);
+	REQUIRE(permuted->disagreement());
+	CHECK(permuted->disagreement()->first == 0);
+	CHECK(permuted->disagreement()->second == 2);
+	allow.reset();
+	old.reset();
+	edit.reset();
+	do_gc();
+	for (size_t v = 0; v < 8; ++v) {
+		auto out = a->evaluate({{"i1", bits(v)}});
+		REQUIRE(out);
+		CHECK(out->at("o1") == bits(v >= 4));
+		CHECK(out->at("o2") == bits(1));
 	}
 }
