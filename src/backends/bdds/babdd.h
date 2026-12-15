@@ -38,7 +38,7 @@ template<typename T> using sp = std::shared_ptr<T>;
 /**
  * @brief Raised when a bdd node table had no id left for a new node.
  *
- * Ids are idW bits wide, so a table holds at most 2^idW entries. The node
+ * An explicitly packed table holds at most 2^idW entries. The node
  * that does not fit is not interned: F takes its place, and while the flag
  * is up every memoized operation answers F, so the result is unknown. No
  * memo, handle table or constant cache takes a write meanwhile, so what they
@@ -50,8 +50,8 @@ template<typename T> using sp = std::shared_ptr<T>;
 inline bool bdd_node_table_exhausted = false;
 
 /// The collectors of the bdd engines bdd_init has seeded, one per engine.
-inline std::vector<void (*)()>& bdd_collectors() {
-	static std::vector<void (*)()> collectors;
+inline std::vector<void (*)(bool)>& bdd_collectors() {
+	static std::vector<void (*)(bool)> collectors;
 	return collectors;
 }
 
@@ -62,8 +62,8 @@ inline std::vector<void (*)()>& bdd_collectors() {
  * Only between units of work: a bdd reference kept anywhere but in a handle
  * may name a freed node afterwards.
  */
-inline void collect_bdd_tables() {
-	for (auto collect : bdd_collectors()) collect();
+inline void collect_bdd_tables(bool force = true) {
+	for (auto collect : bdd_collectors()) collect(force);
 }
 
 // A BDD literal is a signed variable id: positive = the variable, negative
@@ -97,24 +97,37 @@ inline std::uint64_t fpairing(std::uint64_t x, std::uint64_t y) {
  * the static functions bdd_options::create.
  */
 class bdd_options {
-	constexpr bdd_options(auto idWidth, auto shiftWidth) :
-		idW(static_cast<uint8_t>(idWidth)), shiftW(static_cast<uint8_t>(shiftWidth)) {}
+	constexpr bdd_options(auto idWidth, auto shiftWidth, bool fixed = false) :
+		idW(static_cast<uint8_t>(idWidth)), shiftW(static_cast<uint8_t>(shiftWidth)),
+		fixed_ids(fixed) {}
 
 public:
-	// bit width for id and shift
+	// idW is the initial sweep watermark (in bits) for growing tables
+	// and the exact reference width for explicitly packed tables.
 	const uint8_t idW;
 	const uint8_t shiftW;
+	const bool fixed_ids;
+
+	constexpr int id_bits() const {
+		// Each vector slot holds a skeleton with a 64-bit hash. Even
+		// SIZE_MAX bytes cannot use these top two index bits. On a
+		// 32-bit target this leaves room for both flags and a 32-bit
+		// shift in one 64-bit reference.
+		return fixed_ids ? idW : std::numeric_limits<size_t>::digits - 2;
+	}
 
 	/// @brief Options with id width @p idWidth and shift width
 	/// @p shiftWidth; the widths must sum to at most 62.
 	constexpr static bdd_options
 	create(const auto idWidth, const auto shiftWidth) {
 		DBG(assert(idWidth + shiftWidth <= 62));
-		return bdd_options(idWidth, shiftWidth);
+		return bdd_options(idWidth, shiftWidth, true);
 	}
 
-	/// @brief Default options: 18-bit ids and 12-bit shifts.
-	constexpr static bdd_options create() { return bdd_options(18, 12); }
+	/// @brief The default shift represents every variable accepted by add().
+	constexpr static bdd_options create() {
+		return bdd_options(18, std::numeric_limits<uint_t>::digits);
+	}
 };
 
 /* Defines the reference type to reference a bdd_node in the bdd universe.
@@ -223,8 +236,8 @@ struct bdd_reference {
 	/// 64-bit hash of every field of @p x, identical on every platform.
 	static std::uint64_t hash(const bdd_reference x) {
 		std::uint64_t seed = 0;
-		hash_combine(seed, x.id + x.in);
-		hash_combine(seed, x.shift + x.out);
+		hash_combine(seed, static_cast<std::uint64_t>(x.id) + x.in);
+		hash_combine(seed, static_cast<std::uint64_t>(x.shift) + x.out);
 		return seed;
 	}
 };
@@ -327,7 +340,7 @@ template<typename B> B get_one() { return B::one(); }
  * variable-free node_skeleton) and every interned leaf constant; Mn
  * and Mb map nodes and constants back to their V index so
  * structurally equal bdds are stored exactly once. A node stays until a
- * sweep, run between units of work after one filled the table, finds no
+ * sweep, run between units of work, finds no
  * handle that reaches it; its id is then reused before V grows. All
  * functions are denoted by lightweight bdd_ref values
  * (index + inverter bits + shift, see bdd_reference); T and F are the
@@ -340,11 +353,11 @@ template<typename B> B get_one() { return B::one(); }
  */
 template<typename B, bdd_options o = bdd_options::create()>
 struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
-	bdd_node<bdd_reference<o.idW, o.shiftW>>,
-	std::variant<bdd_node<bdd_reference<o.idW, o.shiftW>>, B>>
+	bdd_node<bdd_reference<o.id_bits(), o.shiftW>>,
+	std::variant<bdd_node<bdd_reference<o.id_bits(), o.shiftW>>, B>>
 {
 	static constexpr bool is_bool = std::is_same_v<B, Bool>;
-	using bdd_ref = bdd_reference<o.idW, o.shiftW>;
+	using bdd_ref = bdd_reference<o.id_bits(), o.shiftW>;
 	typedef bdd_node<bdd_ref> bdd_node_t;
 	typedef std::conditional_t<is_bool, bdd_node_t,
 		std::variant<bdd_node_t, B>> base;
@@ -479,9 +492,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 	// Intern the decoded node n, see add(v, h, l)
 	static bdd_ref add(const bdd_node_t& n) { return add(n.v, n.h, n.l); }
 
-	// idW-bit ids address at most 2^idW entries; the node that does not
-	// fit stays out of the table (see bdd_node_table_exhausted)
+	// An explicitly packed table must stop before its next id would wrap.
 	static bool table_full() {
+		if constexpr (!o.fixed_ids) return false;
 		if (!free_ids.empty() || V.size() < (uint64_t{1} << o.idW))
 			return false;
 		return bdd_node_table_exhausted = true;
@@ -520,9 +533,15 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 			else s = std::get_if<node_skeleton<bdd_ref>>(&V[i]);
 			if (s) todo.push_back(s->h.idx()), todo.push_back(s->l.idx());
 		}
-		while (V.size() > 1 && !live[V.size() - 1]) V.pop_back();
+		size_t end = V.size();
+		while (end > 1 && !live[end - 1]) --end;
+		// Reserve before mutating V or its free list: an allocation
+		// failure must leave every interned index and free slot valid.
+		free_ids.reserve(static_cast<size_t>(std::count(live.begin(),
+			live.begin() + static_cast<std::ptrdiff_t>(end), false)));
+		while (V.size() > end) V.pop_back();
 		free_ids.clear();
-		for (size_t i = V.size(); i-- > 1; )
+		for (size_t i = end; i-- > 1; )
 			if (!live[i]) free_ids.push_back(i);
 		auto dead = [&live](const auto& e) { return !live[e.second]; };
 		std::erase_if(Mn, dead);
@@ -581,11 +600,27 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		return bdd_ref(in, out, v, id);
 	}
 
-	// The bytes of the node table, its handles and the memos, as the
-	// memory limit accounts them (global_limits.h).
+	// The bytes of one entry of the hash table M: its value, and a word
+	// each for the link to the next entry, the cached hash, the
+	// allocator's header and the bucket pointer. Taken from the sizes of
+	// the types, which the width of a reference changes.
+	template <typename M>
+	static constexpr uint64_t entry_bytes =
+		sizeof(typename M::value_type) + 4 * sizeof(void*);
+
+	// The bytes of the node table, its free list, its interning maps and
+	// the memos, as the memory limit accounts them (global_limits.h). A
+	// slot a sweep freed stays in V and leaves Mn. An entry of the ordered
+	// map Mb has five words: three links, its color and the allocator's
+	// header.
 	static uint64_t table_bytes() {
-		return uint64_t{ V.size() } * (sizeof(V[0]) + 48)
-			+ (uint64_t{ and_memo.size() } + all_memo.size()) * 64;
+		return uint64_t{ V.size() } * sizeof(V[0])
+			+ uint64_t{ free_ids.size() } * sizeof(size_t)
+			+ uint64_t{ Mn.size() } * entry_bytes<decltype(Mn)>
+			+ uint64_t{ Mb.size() } * (entry_bytes<decltype(Mb)>
+				+ sizeof(void*))
+			+ uint64_t{ and_memo.size() } * entry_bytes<decltype(and_memo)>
+			+ uint64_t{ all_memo.size() } * entry_bytes<decltype(all_memo)>;
 	}
 
 	// Intern the leaf constant b and return its reference; false and
