@@ -1993,7 +1993,8 @@ static void collect_top_and_conjuncts(tref fm, trefs& out) {
 // FIXME (HIGH) README "Lookback initialization" demands that all always
 // statements of a clause start together, at the deepest lookback among them.
 // Read on its own, `G(o1[t] = 0)` fixes o1[0]; beside `G(o2[t-1] = 1)` it no
-// longer does. As a result `G A && G B` does not imply `G A` in general.
+// longer does. So what a statement demands depends on the other statements
+// of its clause.
 // Each statement should start at its own lookback, with the merge shifting a
 // shallower body back (`G(o1[t-1] = 0)` here). This merge still follows the
 // README.
