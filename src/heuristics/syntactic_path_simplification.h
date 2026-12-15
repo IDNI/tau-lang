@@ -104,6 +104,8 @@ tref syntactic_path_simplification_unsat_on_unchanged_negations(tref fm);
  *
  * @tparam node Tree node type.
  * @param fm Formula or boolean term to simplify.
+ * @param backed_terms @p fm is in that spec's BDD-backed regime: a RANGE
+ * reads an order atom's side as an equation there holds it (`range_source_of`).
  * @return Simplified formula/term, with every negation where it was.
  *
  * @par Example
@@ -115,7 +117,7 @@ tref syntactic_path_simplification_unsat_on_unchanged_negations(tref fm);
  */
 template <NodeType node>
 tref syntactic_path_simplification_unchanged_negations(tref fm,
-	tref (*compound_neg)(tref) = nullptr);
+	tref (*compound_neg)(tref) = nullptr, bool backed_terms = false);
 
 /**
  * @brief `syntactic_path_simplification` of the formula @p fm with the
@@ -206,7 +208,7 @@ bool for_each_derived_key(tref key, bool value, F&& f);
  * `t` when its KEY (`formula_literal_key`) is an order atom `t < k` or
  * `k < t` against a constant `k`, whatever the type, or a boundary equation
  * `t = 0` or `t = 2ⁿ − 1`, in either orientation, of an arithmetic type of
- * width n with `t` not BDD-backed; the KEY itself otherwise.
+ * width n; the KEY itself otherwise.
  *
  * Purely syntactic: a term is a `bf` node and a key a `wff` node, so the two
  * kinds of handle never meet.
@@ -238,12 +240,14 @@ struct range_source {
 
 /// What the KEY @p key holding @p value sets in its term's RANGE, by the
 /// table of §1 RANGE; nullopt when it sets nothing or no @p value is given.
-/// @p handle, when given, receives the HANDLE of @p key (§1), read off the
-/// same atom: the term of an order atom against a constant or of a boundary
-/// equation, the key otherwise.
+/// The RANGE is filed under the term as an equation holds it: in the
+/// BDD-backed regime (@p backed_terms) an order atom's side is converted as
+/// an equation's side is, as a key alone. @p handle, when given, receives the
+/// HANDLE of @p key (§1), read off the same atom: that term of an order atom
+/// against a constant or of a boundary equation, the key otherwise.
 template <NodeType node>
 std::optional<range_source> range_source_of(tref key,
-	std::optional<bool> value, tref* handle = nullptr);
+	std::optional<bool> value, bool backed_terms, tref* handle = nullptr);
 
 /// TIGHTER (§1 RANGE): whether @p a is strictly tighter than @p b as the
 /// upper (@p upper) or the lower bound of a RANGE over @p type; false when
@@ -262,12 +266,13 @@ bool range_crosses(size_t type, const order_bound& upper,
  * boundary equation read as its order form (`t = 0` as `t < 1`,
  * `t = 2ⁿ − 1` as `¬(t < 2ⁿ − 1)`); nullopt when open.
  *
- * @p find maps a term to its RANGE as a
+ * @p find maps a term, filed as `range_source_of` files it under
+ * @p backed_terms, to its RANGE as a
  * `std::optional<term_range<const order_bound*>>`, a side in force or
  * nullptr. The key's constant is read only once its term has a side.
  */
 template <NodeType node, typename F>
-std::optional<bool> range_lookup(tref key, F&& find);
+std::optional<bool> range_lookup(tref key, bool backed_terms, F&& find);
 
 } // namespace idni::tau_lang
 

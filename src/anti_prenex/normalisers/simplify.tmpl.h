@@ -948,7 +948,8 @@ tref simplify(tref phi, regime rg, const block& X, bool ref_args,
 		admit).run(phi);
 	// A compound guard is a sweep key with its `neg`, like a literal.
 	return syntactic_path_simplification_unchanged_negations<node>(
-		propagated, [](tref m) { return guard_neg<node>(m); });
+		propagated, [](tref m) { return guard_neg<node>(m); },
+		rg == regime::backed);
 }
 
 } // namespace idni::tau_lang::anti_prenexing

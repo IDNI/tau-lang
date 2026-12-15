@@ -114,6 +114,9 @@ struct path_sweep_options {
 	/// key too, assumed with its complement `compound_neg(member)` in its
 	/// siblings; `nullptr` from the callback, or no callback, makes none.
 	tref (*compound_neg)(tref) = nullptr;
+	/// The BDD-backed regime (anti_prenex.md §1): an order atom's side is
+	/// read as an equation there holds it (`range_term`).
+	bool backed_terms = false;
 };
 
 // ── Literal keys ─────────────────────────────────────────────────────────────
@@ -242,18 +245,27 @@ constant_word constant_word_of(size_t type, tref c) {
 }
 
 /// Of a BOUNDARY EQUATION `t = 0` or `t = 2ⁿ − 1` (§1 RANGE), on a type with
-/// arithmetic and a modular width n, `t` not BDD-backed: whether its constant
-/// is the top, `2ⁿ − 1`; nullopt for any other atom.
+/// arithmetic and a modular width n: whether its constant is the top,
+/// `2ⁿ − 1`; nullopt for any other atom.
 template <NodeType node>
 std::optional<bool> boundary_top(const constant_atom& a, size_t type) {
 	using tau = tree<node>;
 	if (a.shape != constant_atom::equal) return std::nullopt;
-	if (tau_term_bdd_handle<node>::is_bdd_backed(a.term)) return std::nullopt;
 	if (!facts_of<node>(type).arith) return std::nullopt;
 	const tau& k = tau::get(a.constant);
 	if (k.equals_0()) return false;
 	if (k.equals_1()) return true;
 	return constant_word_of<node>(type, a.constant).top;
+}
+
+/// The term the RANGE of @p a is filed under (§1 RANGE): its term as an
+/// equation holds it. With @p backed_terms an order atom's side, which stays
+/// plain in the formula, is converted as an equation's side is.
+template <NodeType node>
+tref range_term(const constant_atom& a, bool backed_terms) {
+	const tref t = tree<node>::trim_right_sibling(a.term);
+	if (!backed_terms || a.shape == constant_atom::equal) return t;
+	return tau_term_bdd_handle<node>::convert_to_tau_node_or_term(t);
 }
 
 /// The constant 1 or 2ⁿ − 1 of a boundary equation over @p type, as a word.
@@ -400,13 +412,13 @@ template <NodeType node>
 tref formula_literal_handle(tref n) {
 	tref handle = nullptr;
 	range_source_of<node>(formula_literal_key<node>(n).key, std::nullopt,
-		&handle);
+		false, &handle);
 	return handle;
 }
 
 template <NodeType node>
 std::optional<range_source> range_source_of(tref key,
-	std::optional<bool> value, tref* handle)
+	std::optional<bool> value, bool backed_terms, tref* handle)
 {
 	using namespace literal_key_detail;
 	if (handle) *handle = key;
@@ -417,7 +429,7 @@ std::optional<range_source> range_source_of(tref key,
 	const std::optional<bool> top = equal
 		? boundary_top<node>(*a, type) : std::nullopt;
 	if (equal && !top) return std::nullopt;
-	const tref term = tree<node>::trim_right_sibling(a->term);
+	const tref term = range_term<node>(*a, backed_terms);
 	if (handle) *handle = term;
 	if (!value) return std::nullopt;
 	if (equal) {
@@ -466,11 +478,12 @@ bool range_crosses(size_t type, const order_bound& upper,
 }
 
 template <NodeType node, typename F>
-std::optional<bool> range_lookup(tref key, F&& find) {
+std::optional<bool> range_lookup(tref key, bool backed_terms, F&& find) {
 	using namespace literal_key_detail;
 	const auto a = constant_atom_of<node>(key);
 	if (!a) return std::nullopt;
-	const std::optional<term_range<const order_bound*>> r = find(a->term);
+	const std::optional<term_range<const order_bound*>> r =
+		find(range_term<node>(*a, backed_terms));
 	if (!r || (!r->upper && !r->lower)) return std::nullopt;
 	std::optional<range_point> k;
 	bool top = false;
@@ -697,7 +710,7 @@ private:
 		version = ++next_version;
 		if (!fresh) it->second = e;
 		if constexpr (!is_wff) return false;
-		auto s = range_source_of<node>(key, value);
+		auto s = range_source_of<node>(key, value, opts.backed_terms);
 		if (!s) return false;
 		const bool crossed = bind_range(*s, key, value);
 		if (source) *source = std::move(s);
@@ -750,8 +763,8 @@ private:
 	std::optional<bool> range_value(tref key) const {
 		if constexpr (!is_wff) return std::nullopt;
 		if (ranges.empty()) return std::nullopt;
-		return range_lookup<node>(key, [this](tref term)
-			-> std::optional<term_range<const order_bound*>>
+		return range_lookup<node>(key, opts.backed_terms,
+			[this](tref term) -> std::optional<term_range<const order_bound*>>
 		{
 			const auto it = ranges.find(term);
 			if (it == ranges.end()) return std::nullopt;
@@ -1410,7 +1423,7 @@ tref syntactic_path_simplification_under(tref context, tref fm) {
 
 template <NodeType node>
 tref syntactic_path_simplification_unchanged_negations(tref fm,
-	tref (*compound_neg)(tref))
+	tref (*compound_neg)(tref), bool backed_terms)
 {
 	using tau = tree<node>;
 	// Both kinds of assumption, and `units_opaque` false, so a binder body
@@ -1421,6 +1434,7 @@ tref syntactic_path_simplification_unchanged_negations(tref fm,
 	path_sweep_options opts;
 	opts.tautologies = true;
 	opts.compound_neg = compound_neg;
+	opts.backed_terms = backed_terms;
 	if (tau::get(fm).is_term()) {
 		if (tau::get(fm).equals_0() || tau::get(fm).equals_1()) return fm;
 		// A term has no negated atoms to preserve, so it takes the

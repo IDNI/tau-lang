@@ -1317,6 +1317,14 @@ tref tau_term_bdd_handle<node>::convert_to_tau_node_or_term(term_handle handle,
 		: convert_to_tau_node(handle, term_type);
 }
 
+/** @internal @copydoc tau_term_bdd_handle::convert_to_tau_node_or_term(tref) @endinternal */
+template<NodeType node>
+tref tau_term_bdd_handle<node>::convert_to_tau_node_or_term(tref term) {
+	if (is_bdd_backed(term) || get_free_vars<node>(term).empty())
+		return term;
+	return convert_to_tau_node_or_term(build(term), find_ba_type<node>(term));
+}
+
 /** @internal @copydoc tau_term_bdd_handle::is_bdd_backed(tref) @endinternal */
 template<NodeType node>
 bool tau_term_bdd_handle<node>::is_bdd_backed(tref term) {

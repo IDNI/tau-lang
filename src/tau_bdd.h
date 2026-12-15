@@ -523,6 +523,11 @@ struct tau_term_bdd_handle {
 	static tref convert_to_tau_node_or_term(term_handle handle,
 		size_t term_type);
 	/**
+	 * @brief @p term built and converted as above, or @p term itself when
+	 * it is BDD-backed already or holds no variable.
+	 */
+	static tref convert_to_tau_node_or_term(tref term);
+	/**
 	 * @brief Retrieve the BDD handle behind a BDD-backed term @p tau_node:
 	 * a `bf(BDD_ID)` wrapper in any spelling, or the `BDD_ID` node itself.
 	 */

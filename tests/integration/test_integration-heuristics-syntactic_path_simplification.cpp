@@ -1312,21 +1312,6 @@ TEST_SUITE("syntactic_path_simplification_ranges") {
 			formula_literal_handle<node_t>(eq)));
 	}
 
-	TEST_CASE("a BDD-backed side is no boundary equation") {
-		using hbdd = term_handle<node_t>;
-		tref lt = parsed("c:bv[8] & d:bv[8] < { 5 }:bv[8].");
-		const tau& l = tau::get(lt)[0];
-		tref backed = hbdd::convert_to_tau_node(
-			tau::trim_right_sibling(l.first()));
-		REQUIRE(hbdd::is_bdd_backed(backed));
-		tref k = tau::trim_right_sibling(l.second());
-		tref eq = tau::build_bf_eq(backed, _0<node_t>(find_ba_type<node_t>(k)));
-		REQUIRE(tau::get(eq).child_is(tau::bf_eq));
-		tref lower = tau::build_wff_neg(tau::build_bf_lt(backed, k));
-		CHECK(!tau::get(swept(tau::build_wff_and(eq, lower))).equals_F());
-		CHECK(tau::subtree_equals(formula_literal_handle<node_t>(eq), eq));
-	}
-
 	TEST_CASE("constants wider than 64 bits compare whole") {
 		// The low words agree; only the high bit tells 2^76 + 1 from 1.
 		CHECK(tau::get(swept(

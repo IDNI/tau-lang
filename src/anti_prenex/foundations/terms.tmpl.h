@@ -542,16 +542,6 @@ std::pair<tref, bool> unwrap_neg(tref a) {
 	return { a, false };
 }
 
-/// The term @p t in §1's representation: BDD-backed when its BDD branches,
-/// else as it stands.
-template <NodeType node>
-tref backed_form(tref t) {
-	if (thandle<node>::is_bdd_backed(t) || get_free_vars<node>(t).empty())
-		return t;
-	return thandle<node>::convert_to_tau_node_or_term(
-		thandle<node>(tbdd<node>::build_bdd(t)), find_ba_type<node>(t));
-}
-
 /// `simplify_term` in the plain regime, the Boolean simplifier of the
 /// arithmetic spelling.
 template <NodeType node>
@@ -677,7 +667,7 @@ tref arithmetic_spelling(tref atom, tref l, tref r, size_t type,
 	// `t < 1` and `t = 0` spell alike; the backed regime backs it first.
 	auto equation = [&](tref s, tref c) -> tref {
 		const arith_equation e = equation_sides(rg == regime::backed
-			? backed_form<node>(s) : s, c);
+			? thandle<node>::convert_to_tau_node_or_term(s) : s, c);
 		if (e.holds) return *e.holds ? tau::_T() : tau::_F();
 		return build_bf_eq<node>(e.lhs, e.rhs);
 	};
@@ -760,7 +750,8 @@ tref prepare_terms(tref phi) {
 		if (get_free_vars<node>(t).empty()) return t;
 		if (auto it = term_memo.find(t); it != term_memo.end())
 			return it->second;
-		return term_memo.emplace(t, backed_form<node>(t)).first->second;
+		return term_memo.emplace(t,
+			thandle<node>::convert_to_tau_node_or_term(t)).first->second;
 	};
 	// Equations only: an order atom is never cofactored and is consumed
 	// plain by the solver path or the finite sweep, so it is left as

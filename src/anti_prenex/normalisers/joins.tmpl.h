@@ -454,7 +454,7 @@ void join_builder<node, conj>::result_pass::index_step2(size_t i) {
 			trefs pk = detail::keys_reached<node>(p), ph;
 			for (tref k : pk) {
 				tref h = nullptr;
-				range_source_of<node>(k, std::nullopt, &h);
+				range_source_of<node>(k, std::nullopt, false, &h);
 				add_once(ph, h);
 				add_once(s.handles[i], h);
 			}

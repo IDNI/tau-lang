@@ -110,7 +110,7 @@ std::optional<bool> key_env<node>::value(tref key) const {
 template <NodeType node>
 std::optional<bool> key_env<node>::range_value(tref key) const {
 	if (ranges.empty()) return std::nullopt;
-	return range_lookup<node>(key, [this](tref term)
+	return range_lookup<node>(key, false, [this](tref term)
 		-> std::optional<term_range<const order_bound*>>
 	{
 		const std::optional<size_t> i = range_at(term);
@@ -137,7 +137,7 @@ bool key_env<node>::bind(tref key, bool v, bool ranged) {
 	binds.emplace_back(key, v);
 	tref h = nullptr;
 	std::optional<range_source> s = range_source_of<node>(key,
-		ranged ? std::optional<bool>(v) : std::nullopt, &h);
+		ranged ? std::optional<bool>(v) : std::nullopt, false, &h);
 	if (!answers(h)) handles.push_back(h);
 	if (s) {
 		const std::optional<size_t> i = range_at(s->term);
