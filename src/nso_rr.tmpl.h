@@ -594,7 +594,10 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 		std::map<size_t, size_t> uses;
 		std::function<void(tref)> count = [&](tref m) {
 			const auto& t = tau::get(m);
-			if (t.is(tau::capture)) { ++uses[t.data()]; return; }
+			if (t.is(tau::capture)) {
+				++uses[static_cast<size_t>(t.data())];
+				return;
+			}
 			++key[i].second;
 			for (tref c : t.children()) count(c);
 		};
