@@ -297,7 +297,7 @@ add_repl_test(normalize_cmd-fp_patterned_long_period
 # at each index, about p^3 (16928 here; at bv[8] that took minutes).
 add_repl_test(normalize_cmd-fp_patterned_long_period_rule_rounds
 	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
-	"r\\[n\\]\\(x\\) := r\\[n-1\\]\\(x\\+\\{ 1 \\}:bv\\[5\\]\\)\\. hits: +[0-9]{1,4}[\r\n]"
+	"r\\[n\\]\\(x\\) := r\\[n-1\\]\\(x\\+{ 1 }:bv\\[5\\]\\)\\. hits: +[0-9]?[0-9]?[0-9]?[0-9][\r\n]"
 	FAIL_REGEX "%1: F|rror" FLAGS --benchmarks true)
 # The calls the state holds are bounded by max-enum-steps, as the
 # enumeration is.
