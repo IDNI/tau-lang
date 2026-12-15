@@ -234,8 +234,8 @@ struct api {
 	static void set_max_blast_reentry_depth(size_t n);
 	/**
 	 * @brief Operand-set size above which block squeezing declines and the
-	 * general Boole decomposition runs instead; 0 = unlimited (default:
-	 * always squeeze).
+	 * general Boole decomposition runs instead; default 64, 0 = unlimited
+	 * (always squeeze).
 	 */
 	static void set_block_squeeze_cap(size_t n);
 	/**
@@ -277,7 +277,8 @@ struct api {
 	/**
 	 * @brief Growth factor of the interpreter's adaptive gc trigger; a
 	 * sweep fires when the node count grew by this factor since the last
-	 * sweep. Default 1.5; <= 0 disables gc.
+	 * sweep. Default 1.5; <= 0 turns off the growth-triggered sweeps (a store
+	 * near its tref budget still sweeps).
 	 */
 	static void set_gc_growth_factor(double f);
 	/**
@@ -549,7 +550,7 @@ struct api {
 	/// default and 0 = unlimited).
 	static size_t get_max_blast_reentry_depth();
 	/// The effective operand-set size above which block squeezing declines
-	/// (default and 0 = unlimited).
+	/// (default 64, 0 = unlimited).
 	static size_t get_block_squeeze_cap();
 	/// The effective definition-expansion pass cap
 	/// (default and 0 = unlimited).
@@ -570,7 +571,7 @@ struct api {
 	/// (default 256, 0 = no floor).
 	static size_t get_gc_min_size();
 	/// The effective interpreter gc's growth factor
-	/// (default 1.5, <= 0 = gc off).
+	/// (default 1.5, <= 0 = no growth-triggered sweep).
 	static double get_gc_growth_factor();
 	/// The effective live tree-node cap (default and 0 =
 	/// unlimited).
@@ -609,8 +610,7 @@ struct api {
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
-	/// The effective largest accepted HOA state count
-	/// (default 2^22, 0 = unlimited).
+	/// The value `set_ltl_hoa_max_states` stores, which nothing reads.
 	static size_t get_ltl_hoa_max_states();
 	/// The effective CTL* E tableau state cap (default 64, 0 = unlimited).
 	static size_t get_ltl_ctl_star_tableau_max_states();

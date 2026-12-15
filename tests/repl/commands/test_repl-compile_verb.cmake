@@ -140,8 +140,8 @@ add_compile_test(compile_verb-define_reaches_configure
 	ARGS "-DEXTRA_ARGS=-DTAU_COMPILE_PROBE=1" "-DEXPECT_LOG=TAU_COMPILE_PROBE"
 		"-DNO_RUN=ON")
 
-# Without --preset the build is native: this build's SDK, cmake's compiler and
-# the build type the -D names.
+# Without --preset the build is native: this build's SDK, the compiler that
+# built it and the build type the -D names.
 add_compile_test(compile_verb-native_build_type
 	"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau"
 	NO_PRESET NO_SDK NEEDS_SDK "${CMAKE_BINARY_DIR}/sdk"

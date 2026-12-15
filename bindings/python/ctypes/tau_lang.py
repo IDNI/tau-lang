@@ -313,7 +313,8 @@ def reset() -> int:
 # Every numeric limit of the C++ api is reachable by name, and as
 # set_<name>(n) / get_<name>() like the nanobind module: set_time_limit,
 # get_ltl_hoa_max_states, ... A limit reads back the value in force: the one
-# set, else its TAU_* environment variable, else its default.
+# set, else the TAU_* environment variable of the option it sets
+# (TAU_LTL_REFINEMENT_ROUNDS for ltl_max_refinement_rounds), else its default.
 
 
 def limit_names() -> list:
@@ -340,7 +341,8 @@ def get_limit(name: str) -> int:
 
 
 def set_gc_growth_factor(factor: float) -> None:
-    """Growth factor of the gc trigger; <= 0 disables gc."""
+    """Growth factor of the gc trigger; <= 0 turns off the growth-triggered
+    sweeps (a store near its tref budget still sweeps)."""
     _load().tau_lang_set_gc_growth_factor(factor)
     _raise_if_failed()
 

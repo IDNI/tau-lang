@@ -348,8 +348,8 @@ NB_MODULE(tau, m) {
 			"keeps across steps (--max-constant-size); default 0 = "
 			"unlimited." },
 		{ "set_ltl_hoa_max_states", &tau_api::set_ltl_hoa_max_states,
-			"Largest state count accepted from an ltlsynt HOA "
-			"strategy (--ltl-hoa-max-states); 0 = unlimited." },
+			"No effect (--ltl-hoa-max-states): a garbled state count "
+			"of an ltlsynt HOA is one above the length of its text." },
 		{ "set_ltl_ctl_star_tableau_max_states",
 			&tau_api::set_ltl_ctl_star_tableau_max_states,
 			"States of the tableau that decides a CTL* E asked at "
@@ -376,7 +376,8 @@ NB_MODULE(tau, m) {
 			"Most states of a strategy of ltlsynt, after "
 			"ltl-minimize-strategy (--ltl-strategy-max-states); "
 			"above it ltlsynt is asked again with SAT minimisation, "
-			"then the verdict is UNKNOWN. Default 0 = no bound." },
+			"and a strategy still above it is used, with a warning. "
+			"Default 0 = no bound." },
 		{ "set_ltl_fixed_step_split_max_bits",
 			&tau_api::set_ltl_fixed_step_split_max_bits,
 			"Widest bitvector whose later fixed step, compared with "
@@ -522,7 +523,9 @@ NB_MODULE(tau, m) {
 
 	m.def("set_gc_growth_factor", &tau_api::set_gc_growth_factor,
 		"factor"_a, "Growth factor of the interpreter's gc trigger "
-		"(--gc-growth-factor); default 1.5, <= 0 disables gc.");
+		"(--gc-growth-factor); default 1.5, <= 0 turns off the "
+		"growth-triggered sweeps (a store near its tref budget still "
+		"sweeps).");
 	m.def("set_ltl_algorithm", &tau_api::set_ltl_algorithm,
 		"algorithm"_a, "Omcat synthesis algorithm: A, B, D or auto "
 		"(--ltl-alg); the empty string reads as auto.");

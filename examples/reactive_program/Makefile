@@ -5,7 +5,8 @@
 # links the tau SDK, and one CMake preset per platform.
 # `tau compile <spec.tau> -o <exe>` does that and then builds it, for this
 # machine unless `--preset` names another platform. `-c <compiler>` or
-# `TAU_CXX` picks the C++ compiler (default: cmake's, or the preset's). The
+# `TAU_CXX` picks the C++ compiler (default: the compiler that built the SDK,
+# or the toolchain's for a cross platform). The
 # produced program reads its inputs and prints its outputs exactly like the
 # interpreter does, and exits when stdin closes.
 TAU ?= tau
