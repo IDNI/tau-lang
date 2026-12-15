@@ -13,12 +13,15 @@ n {[0, 1)}:qint & {[1/2, 2)}:qint
 
 n {[0, 1)}:qint'
 
-# solve answers with a constant, and sat decides a system over the type:
+# solve answers with a constant, and sat decides a system over the type,
+# reading the free x as an uninterpreted constant, as it says:
 
 solve x:qint != 0
 sat x:qint != 0 && x:qint != 1
 
-# Over qint the greatest solution of x != 0 is top, and there is no least one:
+# Over qint the greatest solution of x != 0 is top, and there is no least
+# one, which solve reports as an error, "Solutions exist, but no minimum
+# solution was found":
 
 solve --max --qint (x != 0)
 solve --min --qint (x != 0)

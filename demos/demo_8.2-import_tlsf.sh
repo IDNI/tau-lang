@@ -15,7 +15,8 @@ trap 'rm -rf "$work"' EXIT
 cat "$work/delay.tau"
 
 # The last line is a formula the REPL decides. delay repeats the input one step
-# later and is realizable; predict must announce the next input and is not.
+# later and is realizable; predict must announce the next input and is not;
+# toggle alternates its output from 0 on and is realizable.
 for name in delay predict toggle; do
 	"$TAU" import-tlsf "$tlsf/$name.tlsf" -o "$work/$name.tau"
 	formula=$(tail -n 1 "$work/$name.tau")

@@ -43,7 +43,9 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 	/// Priority for the pack's default type (lower wins).
 	static constexpr int default_type_priority = 1;
 
-	/** @brief The 64-bit BDD reference hash: std::hash keeps 32 bits on wasm32. */
+	/** @brief The 64-bit hash of the function by the names of its variables
+	 * (bdd_handle::hash), the same in every session: std::hash keeps 32 bits
+	 * on wasm32. */
 	static std::uint64_t hash_constant(const sbf_ba& x) { return x->hash(); }
 	/// sbf is atomless.
 	static constexpr bool atomless = true;

@@ -69,3 +69,18 @@ add_repl_test(print_roundtrip-print_types_set "set print-types on. x:bv[8]^y:bv[
 add_repl_test(print_roundtrip-core_prints_no_time_type
 	"unrealizable_core G(o1[t+1]:bv[1] = 1) && F(o1[t+1]:bv[1] = 0)"
 	"always o1\\[t\\]:bv\\[1\\] = 1" FAIL_REGEX "t:nat|Error" REQUIRES bv)
+# defs prints the streams of the session with their files
+add_repl_test(print_roundtrip-defs_shows_the_files_of_the_streams
+	"i1 : sbf := in file(\\\"cov_in.txt\\\"). o1 : sbf := out file(\\\"cov_out.txt\\\"). defs"
+	"IO variables: *\n\ti1:sbf := in file[(]\"cov_in.txt\"[)]\n\to1:sbf := out file[(]\"cov_out.txt\"[)]")
+# The echo of a file stream's definition reads back: the name prints in its
+# file(...) call.
+add_repl_test(print_roundtrip-file_stream_definition_echo_reads_back
+	"i1 : sbf := in file(\\\"cov_in.txt\\\")"
+	"\\[1\\] i1:sbf := in file[(]\"cov_in.txt\"[)]\\.")
+# A constant of a stored definition, which inference has not typed yet,
+# echoes as written, with no type.
+add_repl_test(print_roundtrip-definition_constant_echo_has_no_untyped_type
+	"f[0](w,x,y,z) := x & { G o1[t] = 0 } != 0"
+	"\\[1\\] f\\[0\\]\\(w, x, y, z\\) := [^\n]*[{] G o1\\[t\\] = 0 [}] != 0\\)?\\."
+	FAIL_REGEX ":untyped")

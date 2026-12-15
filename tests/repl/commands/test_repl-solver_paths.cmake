@@ -29,6 +29,26 @@ add_repl_test(solver_paths-max_assignment_sets_free_var_to_one
 add_repl_test(solver_paths-qlt_assignment_takes_the_zero_point
 	"solve (x:qlt = y:qlt)" "y := \\{ 0 \\}:qlt"
 	NO_TRACE FAIL_REGEX "\\{ 1 \\}:qlt|Error|no solution" REQUIRES qlt)
+# A chain of qlt assignments, read in either direction: each variable takes
+# the value the chain ends in.
+foreach(_chain
+	"forward@@x:qlt = y:qlt && y = z:qlt && z = {1}:qlt"
+	"backward@@z:qlt = {1}:qlt && y:qlt = z && x:qlt = y")
+	string(REPLACE "@@" ";" _p "${_chain}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _f)
+	add_repl_test(solver_paths-qlt_assignment_chain_${_n}
+		"solve ${_f}"
+		"solution: \\{[\r\n]+[ \t]*x := \\{ 1 \\}:qlt[\r\n]+[ \t]*z := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+\\}"
+		NO_TRACE FAIL_REGEX "Error|no solution")
+endforeach()
+# Elimination leaves the binder of a disequality beside several bounds on
+# both sides in place, and solve reads no quantifier of a type without
+# arithmetic: it says so, and gives neither a solution nor no solution.
+add_repl_test(solver_paths-quantifier_left_by_elimination_is_refused
+	"solve ex y:qlt (a:qlt <= y && e:qlt <= y && y <= b:qlt && y <= f:qlt && y != c:qlt)"
+	"found a clause containing a non-equation term the solver cannot handle"
+	NO_TRACE FAIL_REGEX ":= |no solution")
 
 # x = 3 is read off first; y + 3 = 5 goes to the theory solver, which keeps
 # the read-off value beside its own. 2y = 1 has no solution modulo 16.
@@ -63,6 +83,70 @@ add_repl_test(solver_paths-independent_group_with_no_solution_beside_a_budget
 	"set max-constant-size 1. solve x:sbf != 0 && x != 1 && x != {a}:sbf && y:sbf = {a}:sbf && y = {b}:sbf"
 	"[Nn]o solution" NO_TRACE FAIL_REGEX ":= |constant size budget|rror|UNKNOWN")
 
+# A formula the bitvector solver cannot read (here a free capture, which
+# type inference leaves untyped, compared with values of two widths) says
+# nothing about its solutions, so the answer is an error, never no
+# solution.
+add_repl_test(solver_paths-bv_untranslated_is_no_proof_of_no_solution
+	"solve (x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8])"
+	"the bitvector solver cannot read this formula"
+	NO_TRACE FAIL_REGEX "no solution[\r\n]|:= " REQUIRES bv)
+# Another path with a solution still answers.
+add_repl_test(solver_paths-bv_untranslated_path_beside_a_solution
+	"solve ((x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8]) || x:bv[4] = {1}:bv[4])"
+	"x := \\{ 1 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|Error" REQUIRES bv)
+# The atoms the solver reads already have no model together: dropping an
+# atom only adds models, so the path has none.
+add_repl_test(solver_paths-bv_untranslated_atom_beside_a_contradiction
+	"solve (x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8] && x < {5}:bv[4])"
+	"no solution" NO_TRACE FAIL_REGEX "rror|:= " REQUIRES bv)
+# In --max, the candidate x = 15 of the other path is certified: the path
+# the solver cannot read has no solution beyond it, as its readable atoms
+# already show.
+add_repl_test(solver_paths-bv_untranslated_path_below_the_maximum
+	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8]) || x:bv[4] = {15}:bv[4])"
+	"x := \\{ 15 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no maximum" REQUIRES bv)
+# A solution beyond the candidate may lie on the unread path (x = 11 is
+# less than 12), so no minimum is certified.
+add_repl_test(solver_paths-bv_untranslated_path_may_hold_the_minimum
+	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a && \\$a != {0}:bv[8]) || x:bv[4] = {12}:bv[4])"
+	"the bitvector solver cannot read this formula" NO_TRACE FAIL_REGEX ":= " REQUIRES bv)
+# A free capture that bitvector comparisons read as a side is a value of
+# their type that a solution may choose, and the answer does not give it.
+add_repl_test(solver_paths-bv_capture_is_a_value_of_its_comparison
+	"solve (x:bv[4] > {13}:bv[4] && x < \\$a)"
+	"x := \\{ 14 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution" REQUIRES bv)
+add_repl_test(solver_paths-bv_capture_on_the_path_of_the_maximum
+	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {3}:bv[4])"
+	"x := \\{ 14 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no maximum" REQUIRES bv)
+add_repl_test(solver_paths-bv_capture_leaves_no_solution
+	"solve (x:bv[4] < \\$a && {3}:bv[4] > \\$a && x > {5}:bv[4])"
+	"no solution" NO_TRACE FAIL_REGEX "rror|:= " REQUIRES bv)
+# x = 11 with $a = 12 lies below the candidate 12 of the other path.
+add_repl_test(solver_paths-bv_capture_below_the_minimum_candidate
+	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a) || x:bv[4] = {12}:bv[4])"
+	"x := \\{ 11 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no minimum|x := \\{ 12 \\}" REQUIRES bv)
+# A free capture read inside a term (here an operand of an addition) is no
+# side of a comparison: it stays a capture, which the bitvector solver does
+# not read, and the answer says so rather than no solution.
+add_repl_test(solver_paths-bv_capture_inside_a_term_stays_a_capture
+	"solve x:bv[4] + \\$a = {3}:bv[4]"
+	"the bitvector solver cannot read this formula"
+	NO_TRACE FAIL_REGEX "no solution[\r\n]|:= " REQUIRES bv)
+# A solution with a value of type tau is checked against the formula before
+# it is given, also when a bound capture puts a quantifier in the formula.
+# Over finite traces the values split inside a clause with a lookback fail
+# that check (as without the capture); over infinite traces they pass it.
+add_repl_test(solver_paths-bv_capture_beside_tau_values_is_checked
+	"set ltl-semantics finite. solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau && z:bv[4] < \\$a"
+	"The solution the solver built does not satisfy the formula"
+	NO_TRACE FAIL_REGEX "UNKNOWN|x := |y := |z := |no solution[\r\n]|Assert|Abort|Segmentation"
+	REQUIRES bv ltlsynt)
+add_repl_test(solver_paths-bv_capture_beside_tau_values_control
+	"solve x:tau != 0 && y:tau != 0 && x & y = 0 && x | y = {G o1[t-1]:sbf = 1}:tau && z:bv[4] < \\$a"
+	"z := \\{ [0-9]+ \\}:bv\\[4\\]"
+	NO_TRACE FAIL_REGEX "UNKNOWN|does not satisfy|no solution|rror"
+	REQUIRES bv ltlsynt)
 # `A <- B` reads A positively and B negatively, as `B -> A` does.
 add_repl_test(solver_paths-sat_reverse_implication
 	"sat (always o1[t] = o1[t-1]) <- (always o1[t] = 0)" ": T" NO_TRACE)

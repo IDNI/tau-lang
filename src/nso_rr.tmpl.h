@@ -494,9 +494,11 @@ rr<node> transform_ref_args_to_captures(const rr<node>& nso_rr) {
 		if (t.is(tau::bf) && t[0].is(tau::variable)
 			&& !matches_itself(t.first()))
 		{
-			// If we do not collect head variables, check if the
-			// current variable is contained in the head of the rule
-			if (!collecting && !is_param(n)) return n;
+			// A variable under a compound argument of the head (the x
+			// of `f(x') := x`) is a pattern hole too, so the body reads
+			// it as one; in a body only a head variable is.
+			if (collecting) head_vars.insert(n);
+			else if (!is_param(n)) return n;
 			auto type = t[0].get_ba_type();
 			return tau::get_typed(tau::bf,
 				tau::get(node(tau::capture,	t[0][0].data())), type);
@@ -594,7 +596,10 @@ rewriter::rules order_rules_most_specific_first(const rewriter::rules& rs) {
 		std::map<size_t, size_t> uses;
 		std::function<void(tref)> count = [&](tref m) {
 			const auto& t = tau::get(m);
-			if (t.is(tau::capture)) { ++uses[t.data()]; return; }
+			if (t.is(tau::capture)) {
+				++uses[static_cast<size_t>(t.data())];
+				return;
+			}
 			++key[i].second;
 			for (tref c : t.children()) count(c);
 		};

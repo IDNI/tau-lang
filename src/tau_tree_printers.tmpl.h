@@ -830,24 +830,26 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		return ret;
 	};
 
-	static const std::map<size_t, std::string> hl_colors = {
-		{ bf,            TC.LIGHT_GREEN() },
-		{ variable,      TC.WHITE() },
-		{ capture,       TC.BLUE() },
-		{ wff_all,       TC.MAGENTA() },
-		{ wff_ex,        TC.LIGHT_MAGENTA() },
+	// The colors, not their codes: TC gives a code, or nothing when colors
+	// are off, at each print, so a print follows the switch in force.
+	using idni::term::color;
+	static const std::map<size_t, color> hl_colors = {
+		{ bf,            color::LIGHT_GREEN },
+		{ variable,      color::WHITE },
+		{ capture,       color::BLUE },
+		{ wff_all,       color::MAGENTA },
+		{ wff_ex,        color::LIGHT_MAGENTA },
 
-		{ rec_relation,  TC.YELLOW() },
-		{ constraint,    TC.LIGHT_MAGENTA() },
-		{ io_var,        TC.WHITE() },
-		{ ba_constant,   TC.LIGHT_CYAN() }
-		// { rule,          TC.BG_YELLOW() },
+		{ rec_relation,  color::YELLOW },
+		{ constraint,    color::LIGHT_MAGENTA },
+		{ io_var,        color::WHITE },
+		{ ba_constant,   color::LIGHT_CYAN }
 	};
 	auto syntax_highlight = [&](size_t nt) {
 		if (!pretty_printer_highlighting) return false;
 		if (auto it = hl_colors.find(nt); it == hl_colors.end())
 			return false;
-		else return hl_path.push_back(nt), os << it->second, true;
+		else return hl_path.push_back(nt), os << TC(it->second), true;
 	};
 
 	auto out = [&](const auto& what) {
@@ -1001,8 +1003,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					out(tau::get(src).get_string());
 				else out(tau::get(ref).get_ba_constant());
 				out(" }");
-				if (tref ba_type_tree = ba_types<node>::type_tree_or_null(
-					t.get_ba_type()); ba_type_tree)
+				// A constant inference has not typed yet (the body of a
+				// stored definition) prints as written: `:untyped` does
+				// not read back.
+				if (const size_t ty = t.get_ba_type();
+					is_untyped<node>(ty)) {}
+				else if (tref ba_type_tree =
+					ba_types<node>::type_tree_or_null(ty); ba_type_tree)
 						out(tau::get(ba_type_tree));
 				else out(std::string("INVALID"));
 				type_end = written;
@@ -1192,6 +1199,8 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 						if (dot == std::string::npos) out("<" + s + ">");
 						else out("<" + s.substr(0, dot) + ">" + s.substr(dot));
 					}
+					// the name of a file stream reads back in its call
+					else if (nt == file_name) out("file(\"" + s + "\")");
 					else out(s);
 				}
 				else if (is_digital_nt(nt)) out(t.data());
@@ -1655,7 +1664,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			&& highlighted.find(ref) != highlighted.end())
 		{
 			hl_path.pop_back(), os << TC.CLEAR();
-			if (hl_path.size()) os << hl_colors.at(hl_path.back());
+			if (hl_path.size()) os << TC(hl_colors.at(hl_path.back()));
 			highlighted.erase(ref);
 		}
 		if (pretty_printer_indenting

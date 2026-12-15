@@ -1,6 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <functional>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 
@@ -69,6 +70,17 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 		declare(td);
 	}
 
+	// A declared type is a new name (README, "Aliases"): the name of a base
+	// type would change what every annotation with that name means.
+	for (size_t name_sid : order)
+		for (std::string_view base : node::ba::type_names())
+			if (dict(name_sid) == base) {
+				r.error(code::type_error,
+					"a type cannot be declared with the name of a base type",
+					{{label::name, dict(name_sid)}});
+				return r;
+			}
+
 	adt_registry<node> reg;
 	reg.declares_locally_ = declares_locally;
 	if (defs.empty()) return r.with_value(std::move(reg));
@@ -121,6 +133,7 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 
 		if (tref tuple_ref = tt(body) | tau::tuple | tt::ref; tuple_ref) {
 			result.is_tuple = true;
+			reg.tuple_of_[name_sid] = name_sid;
 
 			// Parents' own members come first, in declaration order; a
 			// parent's OWN resolution already carries its own ancestors, so
@@ -161,6 +174,12 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				adt_level_member<node> lm;
 				lm.name = mname;
 				if (defs.contains(tname)) {
+					if (tt(typed_ref) | tau::type | tau::subtype | tt::ref) {
+						r.error(code::type_error,
+							"a declared type takes no parameter",
+							{{label::name, dict(tname)}});
+						return false;
+					}
 					if (!resolve(tname)) return false;
 					const auto& sub = reg.resolved_.at(tname);
 					if (sub.is_tuple) lm.adt_type = tname;
@@ -173,24 +192,16 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				if (!claim({ std::move(lm) })) return false;
 			}
 
-			// Walk the finished one-level members to the flat leaf list
-			// `members` returns: a base-typed member is already a leaf; a
-			// linking member's leaves are its target's own (already-walked
-			// and cached) leaves, with its own name prefixed onto each path.
-			for (const auto& lm : result.level_members) {
-				if (lm.base_type) {
-					result.members.push_back(adt_member<node>{
-						{ lm.name }, lm.base_type });
-				} else {
-					for (const auto& sm : reg.resolved_.at(lm.adt_type).members) {
-						std::vector<size_t> path{ lm.name };
-						path.insert(path.end(), sm.path.begin(), sm.path.end());
-						result.members.push_back(adt_member<node>{
-							std::move(path), sm.base_type });
-					}
-				}
-			}
 		} else {
+			// Only a tuple body inherits: a parent list on an alias would be
+			// silently dropped, and the README rejects a parent that is
+			// not a tuple or not declared, so the list itself is refused.
+			if (tref parents = tt(def) | tau::type_parents | tt::ref; parents) {
+				r.error(code::type_error,
+					"a type with parents must be declared with a tuple body",
+					{{label::name, dict(name_sid)}});
+				return false;
+			}
 			// Alias case: type_body's children are [type, subtype?]
 			// directly (no `typed` wrapper -- see grammar note above).
 			tref type_child = tt(body) | tau::type | tt::ref;
@@ -200,12 +211,20 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 			if (defs.contains(tname)) {
 				// Alias of a registered type: a tuple stays a tuple (same
 				// level and flat member lists); a base alias chains through.
+				// A parameter on it would be dropped: refused instead.
+				if (subtype_child) {
+					r.error(code::type_error,
+						"a declared type takes no parameter",
+						{{label::name, dict(tname)}});
+					return false;
+				}
 				if (!resolve(tname)) return false;
 				const auto& sub = reg.resolved_.at(tname);
 				result.is_tuple = sub.is_tuple;
 				if (sub.is_tuple) {
 					result.level_members = sub.level_members;
 					result.members = sub.members;
+					reg.tuple_of_[name_sid] = reg.tuple_of_.at(tname);
 				} else result.alias_target = sub.alias_target;
 			} else {
 				// Unregistered type name: base type alias. Rebuild the
@@ -251,6 +270,19 @@ bool adt_registry<node>::is_alias(size_t name_sid) const {
 	return it != resolved_.end() && !it->second.is_tuple;
 }
 
+/** @internal @copydoc adt_registry::same_type @endinternal */
+template <NodeType node>
+bool adt_registry<node>::same_type(size_t a, size_t b) const {
+	if (a == b) return true;
+	if (is_tuple(a) || is_tuple(b)) {
+		auto ta = tuple_of_.find(a), tb = tuple_of_.find(b);
+		return ta != tuple_of_.end() && tb != tuple_of_.end()
+			&& ta->second == tb->second;
+	}
+	return is_alias(a) && is_alias(b)
+		&& tree<node>::get(alias_target(a)) == tree<node>::get(alias_target(b));
+}
+
 /** @internal @copydoc adt_registry::alias_target @endinternal */
 template <NodeType node>
 tref adt_registry<node>::alias_target(size_t name_sid) const {
@@ -260,7 +292,27 @@ tref adt_registry<node>::alias_target(size_t name_sid) const {
 /** @internal @copydoc adt_registry::members @endinternal */
 template <NodeType node>
 const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid) const {
-	return resolved_.at(name_sid).members;
+	const resolved_type& t = resolved_.at(name_sid);
+	if (!t.members.empty()) return t.members;
+	// Walk the one-level members to the flat leaf list, once: a
+	// base-typed member is already a leaf; a linking member's leaves are
+	// its target's own (walked and kept the same way), with its own name
+	// prefixed onto each path. A link never reaches back to this type
+	// (build refuses a cycle), so the recursion ends.
+	std::vector<adt_member<node>> flat;
+	for (const auto& lm : t.level_members) {
+		if (lm.base_type) {
+			flat.push_back(adt_member<node>{ { lm.name }, lm.base_type });
+			continue;
+		}
+		for (const auto& sm : members(lm.adt_type)) {
+			std::vector<size_t> path{ lm.name };
+			path.insert(path.end(), sm.path.begin(), sm.path.end());
+			flat.push_back(adt_member<node>{ std::move(path), sm.base_type });
+		}
+	}
+	t.members = std::move(flat);
+	return t.members;
 }
 
 /** @internal @copydoc adt_registry::empty @endinternal */
@@ -289,9 +341,16 @@ const std::vector<adt_member<node>>* adt_registry<node>::stream_members(
 	size_t root_sid, size_t type_sid) const
 {
 	auto it = stream_pins_.find(root_sid);
-	if (it == stream_pins_.end() || it->second.type_sid != type_sid)
+	if (it == stream_pins_.end() || !same_type(it->second.type_sid, type_sid))
 		return nullptr;
 	return &it->second.members;
+}
+
+/** @internal @copydoc adt_registry::stream_type @endinternal */
+template <NodeType node>
+size_t adt_registry<node>::stream_type(size_t root_sid) const {
+	auto it = stream_pins_.find(root_sid);
+	return it == stream_pins_.end() ? 0 : it->second.type_sid;
 }
 
 } // namespace idni::tau_lang

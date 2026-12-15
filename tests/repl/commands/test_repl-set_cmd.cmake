@@ -9,6 +9,22 @@ add_repl_test(set_cmd-color "set color off"  "color: *false")
 # warning is a severity word, and reads back as itself
 add_repl_test(set_cmd-severity_warning "set severity warning. get severity"
 	"severity: *warning")
+# An empty text gives a word option its default, and a quoted value ends at
+# its closing quote, before the next command of the line.
+add_repl_test(set_cmd-empty_text_gives_the_default
+	"set ba-complement trace. set ltl-propositions atoms. set ba-complement \\\"\\\". set ltl-propositions \\\"\\\". get ba-complement. get ltl-propositions"
+	"ba-complement: *program.*ltl-propositions: *hybrid")
+add_repl_test(set_cmd-empty_ba_complement_reads_programs
+	"set ba-complement \\\"\\\". sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau"
+	"%1: F")
+# An option only the command line reads is refused, by set and by the flag
+# commands, and keeps its value.
+add_repl_test(set_cmd-command_line_option_refused "set quit true. get quit"
+	"read only when tau starts.*name=quit.*quit: *false" NO_FAIL_REGEX)
+add_repl_test(set_cmd-command_line_flag_refused
+	"enable experimental. get experimental"
+	"read only when tau starts.*name=experimental.*experimental: *false"
+	NO_FAIL_REGEX)
 
 # Regression test for AP-N1: set_cmd() used to memoize its setters map in a
 # static local, whose lambdas captured the *first* call's `this`/value by

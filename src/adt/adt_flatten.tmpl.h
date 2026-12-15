@@ -203,6 +203,11 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	// scalar annotation on a name a scope types as a tuple.
 	bool is_stream = tau::get(head).is(tau::io_var);
 	adt_scope_key key = adt_flatten_var_key<node>(head);
+	// A stream read as the type it was declared with keeps that tuple
+	// layout, also when its type name was declared again as an alias.
+	auto pinned_as = [&](size_t sid) {
+		return is_stream ? reg.stream_members(key.first, sid) : nullptr;
+	};
 	for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
 		auto f = it->find(key);
 		if (f == it->end()) continue;
@@ -212,10 +217,18 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 			break;
 		}
 		if (!e.adt_sid) continue;
-		if (scalar_annotation && reg.is_tuple(e.adt_sid)) return conflict();
+		if (scalar_annotation && (reg.is_tuple(e.adt_sid) || pinned_as(e.adt_sid)))
+			return conflict();
 		if (!have) { adt_sid = e.adt_sid; is_bound = e.is_binder; have = true; }
 		break;
 	}
+	// A stream declared on an earlier line keeps the type it was declared
+	// with: an annotation of another type on it is a conflict, as two
+	// annotations of one stream in one specification are.
+	if (is_stream && r.locally_typed)
+		if (size_t declared = reg.stream_type(key.first);
+			declared && !reg.same_type(declared, adt_sid))
+			return conflict();
 	if (!have) {
 		// Only an error when this spec itself declares a type: a printed-
 		// and-reparsed flattened spec has no type_def left (flattening
@@ -232,7 +245,8 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		r.kind = adt_resolution<node>::k_not_adt;
 		return rep.with_value(std::move(r));
 	}
-	if (reg.is_alias(adt_sid)) {
+	const auto* pinned = pinned_as(adt_sid);
+	if (!pinned && reg.is_alias(adt_sid)) {
 		if (!path_sids.empty()) {
 			return rep.with_error(code::type_error,
 				"member access through a non-tuple type",
@@ -245,7 +259,6 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 
 	// tuple type: resolve path_sids as a prefix against the flat member list,
 	// the one a stream was declared with when the type was declared again
-	const auto* pinned = is_stream ? reg.stream_members(key.first, adt_sid) : nullptr;
 	const auto& mems = pinned ? *pinned : reg.members(adt_sid);
 	std::vector<const adt_member<node>*> cands;
 	for (const auto& m : mems)
@@ -431,7 +444,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 				// the io def's var_name names a stream
 				adt_scope_key key{ tau::get(t.first()).get_string_id(), true };
 				auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
-				if (!inserted && it->second.adt_sid != tname) {
+				if (!inserted && !reg.same_type(it->second.adt_sid, tname)) {
 					return r.with_error(code::type_error,
 						"conflicting type annotations for a variable",
 						{{label::name, dict(key.first)}});
@@ -450,7 +463,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 			adt_scope_key key = adt_flatten_var_key<node>(t.first());
 			if (reg.defines(tname) && !shadowed.contains(key)) {
 				auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
-				if (!inserted && it->second.adt_sid != tname) {
+				if (!inserted && !reg.same_type(it->second.adt_sid, tname)) {
 					return r.with_error(code::type_error,
 						"conflicting type annotations for a variable",
 						{{label::name, adt_flatten_head_str<node>(t.first())}});
@@ -471,7 +484,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 
 template <NodeType node>
 result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
-		adt_scope_stack scopes, io_context<node>* ctx);
+		const adt_scope_stack& scopes, io_context<node>* ctx);
 
 // A member path on an uninterpreted constant whose type no scope knows is
 // the printed form of a flattened member of a tuple constant: the printer
@@ -1050,10 +1063,12 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	result<tref> r;
 	tref head = tau::get(n).first(); // io def's own var_name (bare, no `variable` wrapper)
 	size_t root_sid = tau::get(head).get_string_id();
-	// A redefinition of this SAME root name under a non-tuple annotation (or
-	// none at all) retires any STALE ctx->adt_streams entry a PRIOR
-	// tuple-typed declaration of the same root left behind.
-	// Without this: (1) repl_evaluator::get_applied's own
+	// A redefinition of this SAME root name under a non-tuple annotation
+	// retires any STALE ctx->adt_streams entry a PRIOR tuple-typed
+	// declaration of the same root left behind, with the member streams
+	// that declaration registered: a redeclaration replaces the earlier
+	// definition (README, "Errors and re-declaration"), so they are no
+	// streams any more. Without this: (1) repl_evaluator::get_applied's own
 	// adt_streams-contains skip (repl_evaluator.tmpl.h) would keep treating
 	// this now-plain stream as an already-registered tuple forever, silently
 	// dropping every later normalize/sat/solve/run reference to it; (2)
@@ -1061,15 +1076,36 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	// (io_context.tmpl.h) would likewise keep refusing
 	// to (re)type/register the redefined plain stream at all. Harmless when
 	// there was nothing to retire (map::erase on a missing key is a no-op).
-	auto retire_stale_adt_stream = [&] { if (ctx) ctx->adt_streams.erase(root_sid); };
+	auto retire_stale_adt_stream = [&] {
+		if (!ctx) return;
+		auto prev = ctx->adt_streams.find(root_sid);
+		if (prev == ctx->adt_streams.end()) return;
+		auto& prev_map = prev->second.is_input ? ctx->inputs : ctx->outputs;
+		for (const auto& c : prev->second.components) {
+			prev_map.erase(c.io_var);
+			ctx->types.erase(c.io_var);
+		}
+		ctx->adt_streams.erase(prev);
+	};
 
 	tref typed_node = adt_flatten_find_child<node>(n, tau::typed);
-	if (!typed_node) { retire_stale_adt_stream(); return r.with_value(n); } // no annotation at all: nothing to do
+	// Without an annotation the def is a plain stream, unless an earlier
+	// declaration gave the root a tuple type: the stream keeps the type it
+	// was first declared with (README, "Errors and re-declaration"), so it
+	// goes down the tuple path below with the members of its layout.
+	std::vector<adt_member<node>> kept_members;
+	size_t tname = 0;
+	if (!typed_node) {
+		if (!ctx) return r.with_value(n);
+		auto prev = ctx->adt_streams.find(root_sid);
+		if (prev == ctx->adt_streams.end()) return r.with_value(n);
+		tname = prev->second.type_sid;
+		for (const auto& c : prev->second.components)
+			kept_members.push_back(adt_member<node>{ c.path, c.base_type });
+	} else tname = tt(typed_node) | tau::type | tt::data;
+	if (typed_node && !reg.defines(tname)) { retire_stale_adt_stream(); return r.with_value(n); } // ordinary base type: untouched
 
-	size_t tname = tt(typed_node) | tau::type | tt::data;
-	if (!reg.defines(tname)) { retire_stale_adt_stream(); return r.with_value(n); } // ordinary base type: untouched
-
-	if (reg.is_alias(tname)) {
+	if (typed_node && reg.is_alias(tname)) {
 		retire_stale_adt_stream();
 		trefs children;
 		for (tref c : tau::get(n).get_children())
@@ -1147,7 +1183,7 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	layout.is_input = is_input;
 	layout.stream_id = stream_id;
 
-	for (const auto& m : reg.members(tname)) {
+	for (const auto& m : typed_node ? reg.members(tname) : kept_members) {
 		std::string name = root_name;
 		for (size_t sid : m.path) name += "." + dict(sid);
 		tref member_var = build_canonized_io_var<node>(name);
@@ -1185,7 +1221,7 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 // above the root that turns out to be.
 template <NodeType node>
 result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
-		adt_scope_stack scopes, io_context<node>* ctx)
+		const adt_scope_stack& scopes, io_context<node>* ctx)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1209,7 +1245,7 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 	switch (nt) {
 	case tau::wff_all: case tau::wff_ex:
 	case tau::bf_fall:  case tau::bf_fex:
-		return adt_flatten_rewrite_quantifier<node>(n, nt, reg, std::move(scopes), ctx);
+		return adt_flatten_rewrite_quantifier<node>(n, nt, reg, scopes, ctx);
 	case tau::bf_eq: case tau::bf_neq:
 		return adt_flatten_rewrite_equality<node>(n, nt, reg, scopes, ctx);
 	case tau::variable:
@@ -1233,7 +1269,7 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 		// never reached here, see adt_flatten_rewrite_rec_relation.
 		return adt_flatten_rewrite_ref<node>(n, reg, scopes, false, ctx);
 	case tau::rec_relation:
-		return adt_flatten_rewrite_rec_relation<node>(n, reg, std::move(scopes), ctx);
+		return adt_flatten_rewrite_rec_relation<node>(n, reg, scopes, ctx);
 	case tau::def_input_cmd: case tau::def_output_cmd: {
 		// REPL form of an io def. adt_flatten_rewrite_io_def's registration
 		// side effect (ctx->adt_streams plus the per-member ctx->inputs/
@@ -1390,6 +1426,21 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		return r.with_value(adt_flatten_fold_uconst_members<node>(spec));
 	const adt_registry<node>& reg = registered;
 
+	// A declared type takes no parameter (`x:Byte[16]` with type Byte =
+	// bv[8]): every site below reads only the name of a declared type, so
+	// a parameter on it would be dropped. Refused wherever an annotation
+	// names one; the registry refuses it in a type definition. Without a
+	// declared type (the fast path above) there is nothing to refuse.
+	for (tref t : tau::get(spec).select_all(is<node, tau::typed>)) {
+		using tt = typename tau::traverser;
+		size_t tname = tt(t) | tau::type | tt::data;
+		if (reg.defines(tname)
+			&& (tt(t) | tau::type | tau::subtype | tt::ref))
+			return r.with_error(code::type_error,
+				"a declared type takes no parameter",
+				{{label::name, dict(tname)}});
+	}
+
 	adt_scope_stack scopes;
 	std::map<adt_scope_key, adt_scope_entry> global;
 	if (!r.merge_take(adt_flatten_collect_local<node>(spec, reg, global, {})))
@@ -1403,8 +1454,9 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 			return is<node, tau::input_def>(n) || is<node, tau::output_def>(n); }))
 			declared.insert(tau::get(tau::get(d).first()).get_string_id());
 		for (const auto& [root, layout] : ctx->adt_streams) {
-			if (!layout.type_sid || !reg.is_tuple(layout.type_sid)
-				|| declared.contains(root)) continue;
+			// The layout is the stream's tuple type, also when its name
+			// now names another type.
+			if (!layout.type_sid || declared.contains(root)) continue;
 			global.try_emplace(adt_scope_key{ root, true },
 				adt_scope_entry{ layout.type_sid });
 			std::vector<adt_member<node>> members;

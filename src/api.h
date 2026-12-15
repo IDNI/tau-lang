@@ -234,8 +234,8 @@ struct api {
 	static void set_max_blast_reentry_depth(size_t n);
 	/**
 	 * @brief Operand-set size above which block squeezing declines and the
-	 * general Boole decomposition runs instead; 0 = unlimited (default:
-	 * always squeeze).
+	 * general Boole decomposition runs instead; default 64, 0 = unlimited
+	 * (always squeeze).
 	 */
 	static void set_block_squeeze_cap(size_t n);
 	/**
@@ -277,7 +277,8 @@ struct api {
 	/**
 	 * @brief Growth factor of the interpreter's adaptive gc trigger; a
 	 * sweep fires when the node count grew by this factor since the last
-	 * sweep. Default 1.5; <= 0 disables gc.
+	 * sweep. Default 1.5; <= 0 turns off the growth-triggered sweeps (a store
+	 * near its tref budget still sweeps).
 	 */
 	static void set_gc_growth_factor(double f);
 	/**
@@ -549,7 +550,7 @@ struct api {
 	/// default and 0 = unlimited).
 	static size_t get_max_blast_reentry_depth();
 	/// The effective operand-set size above which block squeezing declines
-	/// (default and 0 = unlimited).
+	/// (default 64, 0 = unlimited).
 	static size_t get_block_squeeze_cap();
 	/// The effective definition-expansion pass cap
 	/// (default and 0 = unlimited).
@@ -570,7 +571,7 @@ struct api {
 	/// (default 256, 0 = no floor).
 	static size_t get_gc_min_size();
 	/// The effective interpreter gc's growth factor
-	/// (default 1.5, <= 0 = gc off).
+	/// (default 1.5, <= 0 = no growth-triggered sweep).
 	static double get_gc_growth_factor();
 	/// The effective live tree-node cap (default and 0 =
 	/// unlimited).
@@ -609,8 +610,7 @@ struct api {
 	/// What one proposition of an LTL skeleton stands for: `"atoms"`,
 	/// `"subformulas"` or `"hybrid"` (default).
 	static std::string get_ltl_propositions();
-	/// The effective largest accepted HOA state count
-	/// (default 2^22, 0 = unlimited).
+	/// The value `set_ltl_hoa_max_states` stores, which nothing reads.
 	static size_t get_ltl_hoa_max_states();
 	/// The effective CTL* E tableau state cap (default 64, 0 = unlimited).
 	static size_t get_ltl_ctl_star_tableau_max_states();
@@ -675,12 +675,77 @@ struct api {
 	static std::span<const count_limit> count_limits();
 	/// Enable or disable ANSI color highlighting in pretty-printed output.
 	static void set_highlighting(bool state);
+	/// Print the type of every variable and constant in pretty-printed
+	/// output (`print-types` of the command line and the REPL).
+	static void set_print_types(bool state);
 	/// Enable or disable ANSI colour in engine output, the same switch
 	/// the CLI exposes as --color. Off makes diagnostics plain text.
 	static void set_colors(bool state);
 	/// Set the Boost.Log severity threshold. Messages below this level
 	/// are suppressed.
 	static void set_severity(severity_level level);
+
+	// -----------------------------------------------------------------------
+	// Switches and modes read back
+	// -----------------------------------------------------------------------
+	// Each getter returns the value its setter of the same name sets.
+	/// Whether variable names are single characters (`charvar`).
+	static bool get_charvar();
+	/// The core master preprocessing switch (`preprocessing`).
+	static bool get_preprocessing();
+	/// Where preprocessing may run, as `set_preprocess_placement` takes it.
+	static int get_preprocess_placement();
+	/// What happens to a preprocessed formula, as `set_preprocess_method`
+	/// takes it.
+	static int get_preprocess_method();
+	/// When the solver runs, as `set_solver_placement` takes it.
+	static int get_solver_placement();
+	/// The cvc5 option set, as `set_cvc5_options` takes it.
+	static int get_cvc5_options();
+	/// The semantic fallback of pointwise revision (`pwr-semantic`).
+	static bool get_pwr_semantic_fallback();
+	/// Compositional LTL synthesis (`ltl-compositional`).
+	static bool get_ltl_compositional();
+	/// Minimization of a synthesized strategy (`ltl-minimize-strategy`).
+	static bool get_ltl_minimize_strategy();
+	/// Verification of a synthesized strategy (`ltl-verify-strategy`).
+	static bool get_ltl_verify_strategy();
+	/// Definitional propagation in a step
+	/// (`step-definitional-propagation`).
+	static bool get_step_definitional_propagation();
+	/// Indented pretty-printing (`indenting`).
+	static bool get_indenting();
+	/// Tau-BA component factoring (`ba-component-factoring`); false in a
+	/// pack without tau.
+	static bool get_ba_component_factoring();
+	/// ANSI color highlighting of pretty-printed output (`highlighting`).
+	static bool get_highlighting();
+	/// Whether pretty-printed output carries every type (`print-types`).
+	static bool get_print_types();
+	/// ANSI colour in engine output (`color`).
+	static bool get_colors();
+	/// The Boost.Log severity threshold.
+	static severity_level get_severity();
+
+	// -----------------------------------------------------------------------
+	// Options by name
+	// -----------------------------------------------------------------------
+	// The options of the options repository: the core options
+	// (`tau_options.h`) and the options of the algebras of the pack, which
+	// `tau_init` declares. The options of the executable alone are not in
+	// it.
+	/// Set the option @p name from @p value, read and checked as the
+	/// command line and the REPL read it (`true`/`false` for a flag, a
+	/// count for a limit, a word or a text for the others). An unknown name
+	/// or a value the option refuses is an error, and the option keeps its
+	/// value.
+	static result<void> set_option(const std::string& name,
+		const std::string& value);
+	/// The value of the option @p name as text, as the REPL's `get`
+	/// prints it; an unknown name is an error.
+	static result<std::string> get_option(const std::string& name);
+	/// The names of every option of the options repository.
+	static std::vector<std::string> option_names();
 
 	// -----------------------------------------------------------------------
 	// Parsing
@@ -1339,9 +1404,11 @@ struct api {
 	/// @param mode     Solver strategy: general, maximum or minimum (see
 	///                 `solver_mode`).
 	/// @return A map from variable names (or trefs/htrefs) to their
-	///         solution values, or a structured error (code::unsat alone
-	///         when no solution exists; code::solver_error beside it when
-	///         a value passed max-constant-size) on failure.
+	///         solution values, ordered by name for strings and by
+	///         `subtree_less` on the trees for trefs and htrefs, or a
+	///         structured error (code::unsat alone when no solution exists;
+	///         code::solver_error beside it when a value passed
+	///         max-constant-size) on failure.
 	static result<std::map<std::string, std::string>> solve(
 		const std::string& formula,
 		solver_mode mode = solver_mode::general);
@@ -1349,19 +1416,16 @@ struct api {
 	static result<subtree_map<node, tref>> solve(
 		tref formula,
 		solver_mode mode = solver_mode::general);
-	/// Solve @p formula, a form of a formula whose variables of a point
-	/// type (qlt) were @p asked_points when it was written (see
-	/// point_variables). The minimum and maximum modes answer for these:
-	/// one that @p formula no longer has is bounded by nothing, and a
-	/// satisfiable formula then has no extreme solution
-	/// (code::solver_error). The two-argument overload takes them from
-	/// @p formula itself.
+	/// Solve @p formula for its free @p variables as written, including
+	/// coordinates removed by simplification. A free point that nothing
+	/// constrains prevents a satisfiable system from having an extreme.
+	/// With different types the order is the product order.
 	static result<subtree_map<node, tref>> solve(
 		tref formula,
 		solver_mode mode,
-		const trefs& asked_points);
+		const trefs& variables);
 	/// @copydoc solve(const std::string&,solver_mode)
-	static result<std::map<htref, htref>> solve(
+	static result<subtree_htref_map<node, htref>> solve(
 		htref formula,
 		solver_mode mode = solver_mode::general);
 
@@ -1371,12 +1435,13 @@ struct api {
 	/// T gets the identity on the free variables of the argument (each
 	/// mapped to itself; none when parsing folded it already), F gets
 	/// code::unsat.
-	/// @return A map from variables to their LGRS values, or a structured
-	///         error (code::unsat when no solution exists) on invalid input.
+	/// @return A map from variables to their LGRS values, ordered as
+	///         solve orders its map, or a structured error (code::unsat when
+	///         no solution exists) on invalid input.
 	static result<std::map<std::string, std::string>> lgrs(
 		const std::string& equation);
 	/// @copydoc lgrs(const std::string&)
-	static result<std::map<htref, htref>> lgrs(htref equation);
+	static result<subtree_htref_map<node, htref>> lgrs(htref equation);
 	/// @copydoc lgrs(const std::string&)
 	static result<subtree_map<node, tref>> lgrs(tref equation);
 
