@@ -262,13 +262,14 @@ TEST_SUITE("bv solver budgets and declines") {
 	}
 
 	// The translator has no case for a reference, so both entry points
-	// decline instead of answering.
+	// decline instead of answering. A formula solve_bv cannot read says
+	// nothing about its models, so it declines with an error: an empty
+	// value would read as "no solution".
 	TEST_CASE("solve_bv declines a formula it cannot translate") {
 		auto sol = solve_bv<node_t>(closed_form(
 			"ex x:bv[8] (x + { 1 }:bv[8] = { 0 }:bv[8] && q(x))."));
-		CHECK( !sol.has_error() );
-		REQUIRE( sol.has_value() );
-		CHECK( !sol.value().has_value() );
+		CHECK( sol.has_error() );
+		CHECK( !sol.has_value() );
 	}
 
 	TEST_CASE("the quantifier-free decision declines an untranslatable matrix") {
