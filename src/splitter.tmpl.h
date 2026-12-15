@@ -201,14 +201,23 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 	auto reverse_split_coeff = [&](tref coeff) {
 		// Split the negated constant; a failed split keeps the
 		// coefficient as it is.
-		const tref neg = tau::build_bf_neg(coeff);
-		DBG(assert(is<node>(tau::trim(neg), tau::ba_constant));)
-		auto s_opt = r.merge_take(
-			tau_splitter<BAs...>(tau::get(neg)[0], st));
+		const auto& literal = tau::get(coeff)[0];
+		const size_t type = literal.get_ba_type();
+		// Tau keeps the complement as syntax in the tree. Its algebra
+		// can still complement the value. For a deferred-width or
+		// non-Boolean literal only a folded, typed complement is usable.
+		if (!type) return coeff;
+		tref neg = is_tau_type<node>(type)
+			? tau::get_ba_constant(~literal.get_ba_constant(), type)
+			: tau::trim(tau::build_bf_neg(coeff));
+		if (!neg || !tau::get(neg).is_ba_constant()) return coeff;
+		auto s_opt = r.merge_take(tau_splitter<BAs...>(tau::get(neg), st));
 		if (!s_opt.has_value()) return coeff;
 		// Negate again to get the reversed splitter
 		return tau::build_bf_neg(*s_opt);
 	};
+	// curr_f is the function without the path: each literal is tried on
+	// it, so a failed attempt leaves nothing behind for the next one.
 	auto remove_literal = [&](tref curr_f) {
 		if (r.has_error()) return false;
 		// Remove single CNF clause form curr_path
@@ -221,10 +230,13 @@ result<tref> good_reverse_splitter_using_function(tref f, splitter_type st,
 				      : tau::_1(find_ba_type<node>(lit));
 			if (r.has_error()) return false;
 			tref new_path = tau::build_bf_and(lits, find_ba_type<node>(lit));
-			curr_f = tau::build_bf_or(curr_f, new_path);
-			if (tau::get(curr_f).equals_1()) return false;
+			tref cand_f = tau::build_bf_or(curr_f, new_path);
+			if (tau::get(cand_f).equals_1()) {
+				lit = tmp;
+				continue;
+			}
 			new_clause = rewriter::replace<node>(
-				clause, f, tau::build_bf_eq_0(curr_f));
+				clause, f, tau::build_bf_eq_0(cand_f));
 			// Check if splitting resulted in false
 			if (tau::get(new_clause).equals_F()) {
 				lit = tmp;

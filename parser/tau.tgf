@@ -336,9 +336,10 @@ option_name            => (alnum | '-')+.
 # '.' admits decimal values (e.g. `set gc-growth-factor 1.5`). A text with a '.'
 # whose tail reads as a command of its own (a host name) needs the quotes:
 # `set nlang-endpoint "https://api.anthropic.com/v1"`. Empty quotes give
-# the empty text.
+# the empty text. A quoted value holds no '"', so it ends at its closing
+# quote, before the next command of the line.
 option_value           => (alnum | '.' | '-' | '_' | ':' | '/')+
-                        | '"' printable* '"'.
+                        | '"' (printable & ~'"')* '"'.
 fragment_name          => ("ltl" :fragment_ltl | "ctl_star" :fragment_ctl_star
                         | "ctl*" :fragment_ctl_star).
 

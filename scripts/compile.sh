@@ -93,16 +93,10 @@ fi
 
 # TAU_SDK_DIR names the SDK the script runs from. A native build defaults to
 # the source tree's release SDK; a preset build to the platform's own.
-sdk_suffix=""
-case "$platform" in
-	*-w64)  sdk_suffix="-windows-x86_64-mingw" ;;
-	*wasm*) sdk_suffix="-wasm32-emscripten" ;;
-	*-arm64) sdk_suffix="-linux-arm64" ;;
-esac
 if [[ -n "${TAU_SDK_DIR:-}" ]]; then
 	script_sdk="${TAU_SDK_DIR}"
 	if [[ ! -f "${script_sdk}/cmake/tau-compile.cmake" ]]; then
-		echo "tau SDK not found at ${script_sdk}; set TAU_SDK_DIR to a directory holding TauConfig.cmake" >&2
+		echo "tau SDK not found at ${script_sdk}; set TAU_SDK_DIR to a directory holding cmake/tau-compile.cmake" >&2
 		exit 1
 	fi
 elif [[ -z "$preset" ]]; then
@@ -135,6 +129,9 @@ else
 		done
 	fi
 	if [[ ! -f "${script_sdk}/cmake/tau-compile.cmake" ]]; then
+		# the package table the SDKs and tau carry (cmake/tau-platform-map.cmake)
+		sdk_suffix="$(cmake -DPLATFORM="${platform}" \
+			-P "${REPO_ROOT}/cmake/tau-print-sdk-package-suffix.cmake" 2>/dev/null)"
 		echo "no SDK for ${platform}; install tau-sdk${sdk_suffix} or build it with ./dev preset ${platform}" >&2
 		exit 1
 	fi

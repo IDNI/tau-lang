@@ -1,17 +1,14 @@
 # Executing temporal specifications: run sessions, stop, memory, and I/O.
 #
 # See demos/README.md for how to run this script.
-## The G (F ...) specification near the end needs ltlsynt (from Spot) on
-## the PATH.
+## The G (F ...) specification near the end needs ltlsynt (from Spot); see
+## demos/README.md for where tau looks for it.
 
 # The run command of demo_3.x executes safety (always-style) specifications.
-# It also takes a step count, keeps a paused session between
-# calls, and executes genuine LTL specifications by synthesizing a strategy
-# first. A bounded run prints Auto continue is false as it goes, and it still
-# runs to its step count.
+# It also takes a step count, keeps a paused session between calls, and
+# executes genuine LTL specifications by synthesizing a strategy first.
 
-# Streams are declared as before. The defs listing is only reliable before a
-# run, so look at it now:
+# Streams are declared as before, and defs lists them:
 
 o1:tau := out console.
 i1:tau := in file("../tests/integration/test_files/tau-alternating_zeros_and_ones-length_10.in").
@@ -33,8 +30,8 @@ run 2 steps
 stop
 
 # An input stream from a file: this run mirrors the file, which holds one
-# tau value per line, alternating F. and T. -- note the trailing period, a
-# tau value is a whole specification:
+# tau value per line, alternating F. and T. (a tau value, a whole
+# specification, may end with a period):
 
 run 8 steps G (o1[t]:tau = i1[t]:tau)
 stop
@@ -55,23 +52,21 @@ o2:tau := out file("/tmp/tau_demo_6.3.out").
 run 8 steps G (o2[t]:tau = i3[t]:tau)
 stop
 
-# A top-level F is the same operator as sometimes, so it executes through
-# the classical machinery like any safety-fragment specification. A
-# genuinely reactive specification -- here a nested liveness, grant
-# infinitely often -- is executed by first calling ltlsynt for a strategy
-# and then stepping that strategy:
+# A specification with a liveness part -- here a nested liveness, grant
+# infinitely often -- is executed by first synthesizing a strategy, with
+# ltlsynt, and then stepping that strategy:
 
 run 2 steps G (F (o1[t] = 1))
 stop
 
 # Console input works as in demo_3.1: the interpreter prompts per time
-# point, and a tau value ends with a period. The run below is constrained
-# only at time 0, so it stops needing input after one value; at the
-# continue? gate, q ends the run:
+# point, and a value needs no period. The run below is constrained only at
+# time 0, so it stops needing input after one value; at the continue? gate,
+# q ends the run:
 
 i4:tau := in console.
 run o1[0] = i4[0]
-T.
+T
 q
 
 # A lookback reads steps that do not exist yet at the start. A clause is

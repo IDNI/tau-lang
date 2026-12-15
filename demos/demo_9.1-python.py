@@ -32,13 +32,15 @@ bad = tau.sat("not a spec ((")
 print("bad spec has an error:", bad.report.has_error)
 
 # An interpreter steps a spec. get_inputs_for_step names the inputs the next
-# step expects, and step takes their values and returns the outputs:
+# step expects, and step takes their values and returns the outputs, keyed by
+# stream and step:
 
-i = tau.get_interpreter("o[t] = i[t].").value
+i = tau.get_interpreter("always o[t] = i[t].").value
 for n in range(3):
     inputs = tau.get_inputs_for_step(i).value
     assigned = {name: ("T." if n % 2 else "F.") for name in inputs}
-    print("outputs:", tau.step(i, assigned).value)
+    outputs = tau.step(i, assigned).value
+    print("outputs:", {f"{k.name}[{k.time_point}]": v for k, v in outputs.items()})
 
 # Streams can be remapped to vectors. The interpreter then reads its inputs
 # from the vector and writes its outputs into another:
@@ -48,7 +50,7 @@ o_stream = tau.vector_output_stream()
 opts = tau.interpreter_options()
 opts.input_remaps["i"] = i_stream
 opts.output_remaps["o"] = o_stream
-j = tau.get_interpreter("o[t] = i[t].", opts).value
+j = tau.get_interpreter("always o[t] = i[t].", opts).value
 for _ in range(3):
     tau.step(j)
 print("o values:", o_stream.get_values())
@@ -90,13 +92,16 @@ tau.set_colors(False)
 tau.set_highlighting(False)
 
 # apply_preferences strengthens a spec by a preference order, here preferring
-# o7 = 0:
+# o7 = 0, and drops a preference that would make the spec unrealizable. o7 can
+# be 0 whatever i7 is in the first spec, so the preference is added; in the
+# second o7 is 1 whenever i7 is, so the spec comes back as it was:
 
 po = tau.PreferenceOrder()
 entry = tau.PreferenceEntry()
 entry.var_name = "o7"
 entry.preferred_value = "0"
 po.entries = [entry]
+print(tau.apply_preferences("always o7[t] = o7[t] & i7[t].", po).value)
 print(tau.apply_preferences("always o7[t] = i7[t] | o7[t].", po).value)
 
 # reset returns the engine to a fresh state: it drops the definitions and the

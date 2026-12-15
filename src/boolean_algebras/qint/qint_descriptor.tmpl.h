@@ -32,6 +32,11 @@ struct ba_descriptor<qint, node<PackBAs...>>
 	using named::bf_constant;
 
 	static constexpr const char* type_name = "qint";
+	/// The value order for atomless witness selection, independent of pool ids.
+	static std::weak_ordering witness_order(const qint& x, const qint& y) {
+		return x <=> y;
+	}
+
 	static constexpr int default_type_priority = 50;
 
 	/** @brief The 64-bit content hash: std::hash<qint> keeps 32 bits on wasm32. */

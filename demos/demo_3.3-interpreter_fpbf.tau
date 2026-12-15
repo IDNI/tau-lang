@@ -2,9 +2,10 @@
 #
 # See demos/README.md for how to run this script.
 #
-# IMPORTANT: this demo is a design sketch, not a runnable script. It contains no
-# commands, only the derivation of a specification that has not been written out
-# or executed yet. Read it as notes towards a larger interpreter example.
+# IMPORTANT: this demo is a design sketch, not a runnable script. It runs no
+# command but the final quit, only the derivation of a specification that has
+# not been written out or executed yet. Read it as notes towards a larger
+# interpreter example.
 #
 # The design follows the FPGA -- field programmable gate array -- model, see
 # https://en.wikipedia.org/wiki/Field-programmable_gate_array. An FPGA has an
@@ -105,3 +106,5 @@
 #   - supply an input file driving a few reprogramming steps, so the run shows
 #     the machine computing one function, being reprogrammed, and then computing
 #     another.
+
+quit

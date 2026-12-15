@@ -74,6 +74,16 @@ add_repl_test(self_check_routes-sat_fallback
 	FAIL_REGEX "%1: T\n.*not executable|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
 	REQUIRES bv)
 
+# The same for a quantifier over a constant under F: no proposition of the
+# skeleton stands for it, and it normalizes to neither T nor F (it is
+# `<:c> = 0`), so the LTL pipeline gives no verdict and satisfiability gives
+# T. `run` cannot choose the constant before the first step.
+add_repl_test(self_check_routes-sat_fallback_over_a_constant
+	"realizable F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8])). run 3 steps F(o1[t]:bv[1] = 1 && all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))."
+	"normalizes to neither T nor F [^\n]*; realizability could not be decided\n.*Tau contradicts itself: [^\n]*could not be built: [^\n]+\n.*cannot be executed|%1: T\n.*o1\\[2\\] := "
+	FAIL_REGEX "%1: T\n.*cannot be executed|could not be built: .*o1\\[2\\] := |%1: F|ssert|Segmentation|Aborted"
+	REQUIRES bv)
+
 # A verdict decided part by part (more than 8 stream positions) is checked on
 # the program `run` executes. Five parts, each with the goals above: under a
 # cap of 64 nodes each part has its data-game strategy, and one game over the

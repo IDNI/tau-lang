@@ -287,9 +287,12 @@ inline const option_set tau_core_option_set{ {
 	{ "max-revision-alts", "run", std::size_t{ 0 },
 		"cap the revision alternatives kept per specification part, "
 		"dropping middle preference tiers (0 = unlimited)" },
+	{ "revision-history-steps", "run", std::size_t{ 32 },
+		"played steps a run keeps for its revisions; an update that "
+		"reads an older step performs no update (0 = every step)" },
 	{ "cache-bound", "run", std::size_t{ cache_bound },
-		"bound the string-keyed synthesis caches, FIFO eviction "
-		"(0 = unbounded)" },
+		"bound the synthesis caches and the verdict memos keyed on a "
+		"start time, FIFO eviction (0 = unbounded)" },
 	{ "tref-budget", "run", std::size_t{ tref_budget_param },
 		"cap the live interned tree nodes; an api call that starts "
 		"with the store at or above the cap fails instead of running "
@@ -423,11 +426,12 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-max-game-aps", ltl_max_game_aps_param,
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-semantics", ltl_semantics_param,
-		word_set_codec{ "ltl-semantics", { "infinite", "finite" } },
+		word_set_codec{ "ltl-semantics", { "infinite", "finite" },
+			"infinite" },
 		hook));
 	TAU_TRY_VOID(repo.bind("ltl-propositions", ltl_propositions_param,
 		word_set_codec{ "ltl-propositions",
-			{ "atoms", "subformulas", "hybrid" } },
+			{ "atoms", "subformulas", "hybrid" }, "hybrid" },
 		hook));
 	TAU_TRY_VOID(repo.bind("gc-min-size", interp::gc_min_size, hook));
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,
@@ -442,6 +446,8 @@ result<void> bind_core_options(options_repository& repo) {
 		output_prefer_codec{}, hook));
 	TAU_TRY_VOID(repo.bind("max-revision-alts", interp::max_revision_alts,
 		hook));
+	TAU_TRY_VOID(repo.bind("revision-history-steps",
+		interp::revision_history_steps, hook));
 	TAU_TRY_VOID(repo.bind("cache-bound", cache_bound, hook));
 	TAU_TRY_VOID(repo.bind("tref-budget", tref_budget_param, hook));
 	TAU_TRY_VOID(repo.bind("tref-budget-soft", tref_budget_soft_param,

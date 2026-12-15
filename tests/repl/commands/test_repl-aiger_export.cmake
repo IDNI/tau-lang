@@ -1,0 +1,87 @@
+include(add_repl_test)
+
+#
+# `tau gen --aiger`: the bit game of a bv[1] specification and the circuit
+# ltlsynt synthesizes for it.
+#
+
+# The export refuses an atom whose terms are not bits, naming the term,
+# wherever in the atom it stands: under a complement, on the left of the
+# comparison, as an operand of an or, in a data subformula, and as an
+# uninterpreted constant, which is no 0 or 1. Nothing is written.
+function(add_aiger_refusal_test name spec term)
+	add_raw_repl_test(aiger_export-${name}
+		"d=$(mktemp -d) && printf '${spec}\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; ls \"$d\"; rm -rf \"$d\"; exit $r"
+		"takes atoms over bits only [^\n]*\\(value=${term}\\)"
+		FAIL_REGEX "s\\.aag|Aborted|core dumped" REQUIRES hostfs bv ltlsynt)
+endfunction()
+set(_aiger_product "i1\\[t\\]:bv\\[1\\]\\*i2\\[t\\]:bv\\[1\\]")
+add_aiger_refusal_test(refuses_complement_of_a_product
+	"G(o1[t]:bv[1] = (i1[t]:bv[1] * i2[t]:bv[1])'\\'')" "${_aiger_product}")
+add_aiger_refusal_test(refuses_product_on_the_left
+	"G(i1[t]:bv[1] * i2[t]:bv[1] = o1[t]:bv[1])" "${_aiger_product}")
+add_aiger_refusal_test(refuses_product_beside_an_or
+	"G(o1[t]:bv[1] = (i3[t]:bv[1] | (i1[t]:bv[1] * i2[t]:bv[1])))"
+	"${_aiger_product}")
+add_aiger_refusal_test(refuses_product_in_a_data_subformula
+	"G(F(o1[t]:bv[1] = 1 && o2[t]:bv[1] = i1[t]:bv[1] * i2[t]:bv[1]))"
+	"${_aiger_product}")
+add_aiger_refusal_test(refuses_uninterpreted_constant
+	"G(o1[t]:bv[1] = <:c>:bv[1])" "<:c>:bv\\[1\\]")
+
+# A read two steps back is a chain of two history outputs, each the one
+# before it a step later: the circuit keeps at least two latches.
+add_raw_repl_test(aiger_export-two_step_history
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-2]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\naag [0-9]+ 1 (1[0-9]+|[2-9][0-9]*) 1 [0-9]+\n.*\ni0 i1\no0 o1\n"
+	REQUIRES hostfs bv ltlsynt)
+
+# A clause that reads nothing at t or before keeps its later start, which
+# the prepared formula carries as an internal warm-up stream. The verdict the
+# circuit is checked against is the one `realizable` gives on the spec as
+# written, so the export writes the circuit, with the self-check on, and its
+# outputs are the streams of the spec, not the warm-up.
+add_raw_repl_test(aiger_export-clause_that_keeps_its_later_start
+	"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = 1)\\n' > \"$d/s.tau\" && ${TAU_RUN} --ltl-self-check-steps 8 gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\naag [0-9]+ 0 [0-9]+ 1 [0-9]+\n.*\no0 o1\n"
+	FAIL_REGEX "contradicts itself|reserved internal prefix|\no[0-9]+ o__warmup|Error"
+	REQUIRES hostfs bv ltlsynt)
+
+# An ltlsynt in the case's own folder, named as TAU_SPOT_BIN: for `--aiger`
+# it prints REALIZABLE, the circuit `body` and Spot's verification line, and
+# it passes every other call on to the ltlsynt of the build. The case runs
+# `tau gen --aiger` of `spec` and prints the circuit written, if any.
+function(add_aiger_stub_test name spec body expected fail)
+	add_raw_repl_test(aiger_export-${name}
+		"d=$(mktemp -d) && printf '%s\\n' '#!/bin/sh' 'case \" $* \" in *\" --aiger \"*) printf \"REALIZABLE\\n${body}Circuit was verified\\n\"; exit 0 ;; esac' 'exec ltlsynt \"$@\"' > \"$d/ltlsynt\" && chmod +x \"$d/ltlsynt\" && printf '${spec}\\n' > \"$d/s.tau\" && TAU_SPOT_BIN=\"$d\" PATH=${TAU_STORE_SPOT_PATH}$PATH ${TAU_RUN} gen --aiger \"$d/s.tau\"; r=$?; cat \"$d/s.aag\" 2>/dev/null; rm -rf \"$d\"; exit $r"
+		"${expected}" FAIL_REGEX "${fail}" REQUIRES hostfs bv ltlsynt shstub)
+endfunction()
+set(_aiger_copy "G(o1[t]:bv[1] = i1[t]:bv[1])")
+set(_aiger_none "\naag |Aborted|core dumped")
+# The circuit is read as ASCII AIGER only, whose header starts with `aag`,
+add_aiger_stub_test(binary_header_is_no_circuit "${_aiger_copy}"
+	"aig 1 1 0 1 0\\n2\\n1\\n"
+	"ltlsynt printed no AIGER circuit \\(value=aig 1 1 0 1 0\\)" "${_aiger_none}")
+# with as many lines as its header counts (here three latches and none),
+add_aiger_stub_test(latches_past_the_end_are_truncated "${_aiger_copy}"
+	"aag 3 0 3 0 0\\n"
+	"the AIGER circuit of ltlsynt is truncated" "${_aiger_none}")
+# and an output symbol names one of its outputs.
+add_aiger_stub_test(output_symbol_past_the_outputs "${_aiger_copy}"
+	"aag 1 1 0 1 0\\n2\\n2\\ni0 i1\\no7 o1\\n"
+	"the AIGER circuit of ltlsynt has a malformed output symbol \\(value=o7 o1\\)"
+	"${_aiger_none}")
+# A circuit of a specification `realizable` finds unrealizable is not
+# emitted.
+add_aiger_stub_test(circuit_of_an_unrealizable_spec
+	"(G(o1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0))"
+	"aag 1 1 0 1 0\\n2\\n2\\ni0 i1\\no0 o1\\n"
+	"the AIGER export and `realizable` disagree on this specification; nothing is emitted \\(value=realizable says F\\)"
+	"${_aiger_none}")
+# A symbol without a name and the comment after the line `c` are kept as
+# they are.
+add_aiger_stub_test(nameless_symbol_and_comment_kept
+	"G(o1[t]:bv[1] = i1[t-1]:bv[1])"
+	"aag 2 1 1 1 0\\n2\\n4 2\\n4\\ni0 i1\\nl0\\no0 o1\\nc\\nmade by a stub\\n"
+	"\naag 2 1 1 1 0\n2\n4 2\n4\ni0 i1\nl0\no0 o1\nc\nmade by a stub\n"
+	"Aborted|core dumped")

@@ -18,7 +18,8 @@ COUNT_SETTERS = (
 	"set_max_probe_steps", "set_max_rewrite_rounds",
 	"set_max_simplify_rounds", "set_gc_min_size", "set_tref_budget",
 	"set_tref_budget_soft_percent", "set_spec_size_warn",
-	"set_max_revision_alts", "set_max_consistency_subsets",
+	"set_max_revision_alts", "set_revision_history_steps",
+	"set_max_consistency_subsets",
 	"set_cache_bound", "set_max_cover_products", "set_max_constant_size",
 	"set_ltl_hoa_max_states", "set_ltl_ctl_star_tableau_max_states",
 	"set_ltl_guard_max_cubes", "set_ltl_max_refinement_rounds",
@@ -37,6 +38,7 @@ COUNT_SETTERS = (
 COUNT_DEFAULTS = {
 	"set_lgrs_max_vars": 8, "set_max_probe_steps": 10000,
 	"set_gc_min_size": 256, "set_tref_budget_soft_percent": 75,
+	"set_revision_history_steps": 32,
 	"set_max_consistency_subsets": 4096, "set_cache_bound": 4096,
 	"set_max_cover_products": 256,
 	"set_ltl_hoa_max_states": 4194304,

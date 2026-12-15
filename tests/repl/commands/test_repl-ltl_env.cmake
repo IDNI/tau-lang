@@ -365,6 +365,13 @@ add_repl_test(tref_budget_refuses_when_exhausted
 	"dnf (x & y) | z" "memory budget exhausted.*--tref-budget" NO_FAIL_REGEX NO_TRACE
 	FLAGS --tref-budget 1)
 
+# Over the budget the commands that release or only print what the session
+# holds still run; a command that builds trees is refused.
+add_repl_test(tref_budget_leaves_the_commands_that_build_nothing
+	"defs. hist. fragment ltl. memory. stop. dnf (x & y) | z"
+	"Definitions: empty.*history is empty.*fragment: ltl.*no run in progress.*memory budget exhausted"
+	NO_TRACE FLAGS --tref-budget 1 FAIL_REGEX "exhausted.*exhausted")
+
 # Unlimited is the shipped default: the same command answers normally.
 add_repl_test(tref_budget_unlimited_by_default
 	"dnf (x & y) | z" "xy\\|z" NO_TRACE
@@ -397,3 +404,10 @@ foreach(_level sat bisim-sat bwoa-sat)
 		": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv
 		ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 endforeach()
+
+# A value of the test hook TAU_TEST_DATA_GAME_MAX_NODES that is no count is
+# an error, as a bad value of the variable of an option: tau exits with 1.
+add_raw_repl_test(ltl_env-data_game_test_hook_not_a_count
+	"TAU_TEST_DATA_GAME_MAX_NODES=many ${TAU_RUN} -e 'sat x = 0'; echo exit=$?"
+	"TAU_TEST_DATA_GAME_MAX_NODES=many is no count.*exit=1"
+	FAIL_REGEX "%1:")
