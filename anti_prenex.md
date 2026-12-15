@@ -226,9 +226,8 @@ atom shapes reaching the core (post phase 1), each optionally under one ¬:
       ¬(a < b) is b ≤ a:
           t < k  T: upper (k, strict)       k < t  F: upper (k, non-strict)
           k < t  T: lower (k, strict)       t < k  F: lower (k, non-strict)
-      and, on an arithmetic type of width n whose t is plain — not
-      BDD-backed — when it is a BOUNDARY EQUATION t = 0 or t = 2ⁿ − 1,
-      either side written first:
+      and, on an arithmetic type of width n, when it is a BOUNDARY
+      EQUATION t = 0 or t = 2ⁿ − 1, either side written first:
           t = 0       T: upper (1, strict)            F: lower (1, non-strict)
           t = 2ⁿ − 1  T: lower (2ⁿ − 1, non-strict)   F: upper (2ⁿ − 1, strict)
       The path sweep and the ∨-join read a non-strict f ≤ g whose sides
@@ -1443,10 +1442,9 @@ reads first passed through `FUSE_CONSTANTS` (below):
   spelled side's top. An equation made here is
   spelled as an equation of its regime (above), as every new atom is: in
   `bv[8]`, `x ⊞ 1 < 1` becomes `x = 255`; in the backed regime its sides are
-  first converted to BDDs, as at the push's start (§4). On a plain side the
-  path sweep and the ∨-join's ENVs read BOUNDARY's equations back as the
-  RANGE they came from (§1): `t = 0` as `t < 1`, `t = 2ⁿ − 1` as
-  `¬(t < 2ⁿ − 1)`.
+  first converted to BDDs, as at the push's start (§4). The path sweep and
+  the ∨-join's ENVs read BOUNDARY's equations back as the RANGE they came
+  from (§1): `t = 0` as `t < 1`, `t = 2ⁿ − 1` as `¬(t < 2ⁿ − 1)`.
 
 Then the decision runs as above.
 
