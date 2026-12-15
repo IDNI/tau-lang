@@ -318,6 +318,22 @@ add_multiline_repl_test(adt-run_streams_defined_on_separate_lines
 	FAIL_REGEX "failed to parse"
 	STDIN "type Point = {a: sbf, b: sbf}.\\ni : Point := in console.\\no : Point := out console.\\nrun 2 steps (o[t] = i[t])\\n{ a: \"1\", b: \"0\" }\\n{ a: \"0\", b: \"1\" }\\nq\\n")
 
+# A tuple type no command uses costs nothing to declare and keep: T23 has
+# 2^23 flat members, two per member of T22, which every command used to
+# list again, for every type of the session.
+set(_types "type T0 = {a: sbf}")
+foreach(_i RANGE 1 23)
+	math(EXPR _j "${_i} - 1")
+	list(APPEND _types "type T${_i} = {l: T${_j}, r: T${_j}}")
+endforeach()
+add_multiline_repl_test(adt-unused_deep_tuple_types
+	"%1: T[\r\n]"
+	${_types}
+	"sat x:T1 = 0"
+	"sat x:T1 = 0"
+	TIMEOUT 10
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
 # An alias on a constant names the same type as on a variable.
 add_repl_test(adt-alias_on_constant_and_variable
 	"type byte = bv[8]. n x:byte = {3}:byte"
