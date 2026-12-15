@@ -1693,7 +1693,10 @@ read one, and `TAU_CHARVAR=false` changes nothing. A bad value in a variable is
 an error, and tau exits with 1. A count above the largest value it holds is an
 error too, never a wrapped value. Zero is a value, not an absence. For every
 cap here it means unlimited, and for a timeout it means no limit, unless the
-text or the table says otherwise.
+text or the table says otherwise. One variable belongs to no option:
+`TAU_TEST_DATA_GAME_MAX_NODES`, a hook of the tests, caps the node table of
+the data game (0, the default, leaves the table its own caps), and a value
+that is no count is an error too.
 
 An algebra declares its own options, named `<ba>-<option>`. They exist when
 that algebra is in the pack. `qlt` declares `qlt-t3-cap` (data atoms its T3

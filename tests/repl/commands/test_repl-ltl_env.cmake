@@ -404,3 +404,10 @@ foreach(_level sat bisim-sat bwoa-sat)
 		": T" FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt bv
 		ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 endforeach()
+
+# A value of the test hook TAU_TEST_DATA_GAME_MAX_NODES that is no count is
+# an error, as a bad value of the variable of an option: tau exits with 1.
+add_raw_repl_test(ltl_env-data_game_test_hook_not_a_count
+	"TAU_TEST_DATA_GAME_MAX_NODES=many ${TAU_RUN} -e 'sat x = 0'; echo exit=$?"
+	"TAU_TEST_DATA_GAME_MAX_NODES=many is no count.*exit=1"
+	FAIL_REGEX "%1:")
