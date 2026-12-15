@@ -500,3 +500,18 @@ add_repl_test(adt-member_annotation_differs_refused
 	"type K={a:sbf}. sat ex x:K (x.a:qlt = 0)"
 	"the annotation of a member differs from its declared type"
 	NO_FAIL_REGEX)
+
+# An untyped redeclaration of a tuple stream keeps its tuple type: a stream
+# keeps the type it was first declared with. Declared as an input and then,
+# without a type, as an output, it is a tuple output and no input.
+add_repl_test(adt-stream_redeclaration-untyped-run
+	"type Point = {a: sbf, b: sbf}. p4:Point := in console. p4 := out console. run 1 step always p4[t] = 0"
+	"p4\\[0\\] := \\{ a: \"0\", b: \"0\" \\}"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unsat|p4\\[0\\] := 0")
+add_multiline_repl_test(adt-stream_redeclaration-untyped-defs
+	"p5[.]a:untyped := out console"
+	"type Point = {a: sbf}"
+	"p5:Point := in console"
+	"p5 := out console"
+	"defs"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|p5[.]a:untyped := in console|p5:Point := out console")
