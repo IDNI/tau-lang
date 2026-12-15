@@ -675,12 +675,77 @@ struct api {
 	static std::span<const count_limit> count_limits();
 	/// Enable or disable ANSI color highlighting in pretty-printed output.
 	static void set_highlighting(bool state);
+	/// Print the type of every variable and constant in pretty-printed
+	/// output (`print-types` of the command line and the REPL).
+	static void set_print_types(bool state);
 	/// Enable or disable ANSI colour in engine output, the same switch
 	/// the CLI exposes as --color. Off makes diagnostics plain text.
 	static void set_colors(bool state);
 	/// Set the Boost.Log severity threshold. Messages below this level
 	/// are suppressed.
 	static void set_severity(severity_level level);
+
+	// -----------------------------------------------------------------------
+	// Switches and modes read back
+	// -----------------------------------------------------------------------
+	// Each getter returns the value its setter of the same name sets.
+	/// Whether variable names are single characters (`charvar`).
+	static bool get_charvar();
+	/// The core master preprocessing switch (`preprocessing`).
+	static bool get_preprocessing();
+	/// Where preprocessing may run, as `set_preprocess_placement` takes it.
+	static int get_preprocess_placement();
+	/// What happens to a preprocessed formula, as `set_preprocess_method`
+	/// takes it.
+	static int get_preprocess_method();
+	/// When the solver runs, as `set_solver_placement` takes it.
+	static int get_solver_placement();
+	/// The cvc5 option set, as `set_cvc5_options` takes it.
+	static int get_cvc5_options();
+	/// The semantic fallback of pointwise revision (`pwr-semantic`).
+	static bool get_pwr_semantic_fallback();
+	/// Compositional LTL synthesis (`ltl-compositional`).
+	static bool get_ltl_compositional();
+	/// Minimization of a synthesized strategy (`ltl-minimize-strategy`).
+	static bool get_ltl_minimize_strategy();
+	/// Verification of a synthesized strategy (`ltl-verify-strategy`).
+	static bool get_ltl_verify_strategy();
+	/// Definitional propagation in a step
+	/// (`step-definitional-propagation`).
+	static bool get_step_definitional_propagation();
+	/// Indented pretty-printing (`indenting`).
+	static bool get_indenting();
+	/// Tau-BA component factoring (`ba-component-factoring`); false in a
+	/// pack without tau.
+	static bool get_ba_component_factoring();
+	/// ANSI color highlighting of pretty-printed output (`highlighting`).
+	static bool get_highlighting();
+	/// Whether pretty-printed output carries every type (`print-types`).
+	static bool get_print_types();
+	/// ANSI colour in engine output (`color`).
+	static bool get_colors();
+	/// The Boost.Log severity threshold.
+	static severity_level get_severity();
+
+	// -----------------------------------------------------------------------
+	// Options by name
+	// -----------------------------------------------------------------------
+	// The options of the options repository: the core options
+	// (`tau_options.h`) and the options of the algebras of the pack, which
+	// `tau_init` declares. The options of the executable alone are not in
+	// it.
+	/// Set the option @p name from @p value, read and checked as the
+	/// command line and the REPL read it (`true`/`false` for a flag, a
+	/// count for a limit, a word or a text for the others). An unknown name
+	/// or a value the option refuses is an error, and the option keeps its
+	/// value.
+	static result<void> set_option(const std::string& name,
+		const std::string& value);
+	/// The value of the option @p name as text, as the REPL's `get`
+	/// prints it; an unknown name is an error.
+	static result<std::string> get_option(const std::string& name);
+	/// The names of every option of the options repository.
+	static std::vector<std::string> option_names();
 
 	// -----------------------------------------------------------------------
 	// Parsing

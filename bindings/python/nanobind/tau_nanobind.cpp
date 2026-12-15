@@ -224,6 +224,27 @@ NB_MODULE(tau, m) {
 	m.def("set_highlighting", &tau_api::set_highlighting, "state"_a,
 		"ANSI highlighting of pretty-printed output, the CLI's "
 		"--highlighting.");
+	m.def("set_print_types", &tau_api::set_print_types, "state"_a,
+		"Print the type of every variable and constant in pretty-printed "
+		"output, the CLI's --print-types.");
+	m.def("get_charvar", &tau_api::get_charvar,
+		"Whether variable names are single characters (set_charvar).");
+	m.def("get_indenting", &tau_api::get_indenting,
+		"Whether pretty-printed output is indented (set_indenting).");
+	m.def("get_highlighting", &tau_api::get_highlighting,
+		"Whether pretty-printed output is highlighted (set_highlighting).");
+	m.def("get_print_types", &tau_api::get_print_types,
+		"Whether pretty-printed output carries every type "
+		"(set_print_types).");
+	m.def("get_colors", &tau_api::get_colors,
+		"Whether engine output uses ANSI colour (set_colors).");
+	m.def("get_severity",
+		[]() {
+			return std::get<std::string>(idni::tau_lang::severity_codec{}
+				.to_value(tau_api::get_severity()));
+		},
+		"The lowest level of the engine's own output, as the word "
+		"set_severity takes.");
 	m.def("set_severity",
 		[](const std::string& level) {
 			raise_if_init_failed();
@@ -441,46 +462,63 @@ NB_MODULE(tau, m) {
 		"What one proposition of an LTL skeleton stands for: atoms, "
 		"subformulas or hybrid.");
 
+	// Each flag has a setter and a getter of the same name; the doc says
+	// what the flag does.
 	struct flag_setter {
 		const char* name;
 		void (*set)(bool);
+		const char* get_name;
+		bool (*get)();
 		const char* doc;
 	};
 	static constexpr flag_setter flag_setters[] = {
 		{ "set_preprocessing", &tau_api::set_preprocessing,
+			"get_preprocessing", &tau_api::get_preprocessing,
 			"Master BA preprocessing switch (--preprocessing); a "
 			"BA's own pass needs its own option on too, e.g. "
 			"bv-blasting." },
 		{ "set_ba_component_factoring",
 			&tau_api::set_ba_component_factoring,
+			"get_ba_component_factoring",
+			&tau_api::get_ba_component_factoring,
 			"Decide tau-algebra constants per support component "
 			"(--ba-component-factoring)." },
 		{ "set_pwr_semantic_fallback",
 			&tau_api::set_pwr_semantic_fallback,
+			"get_pwr_semantic_fallback",
+			&tau_api::get_pwr_semantic_fallback,
 			"Semantic fallback of the temporal pointwise revision "
 			"(--pwr-semantic); off by default." },
 		{ "set_ltl_compositional",
 			&tau_api::set_ltl_compositional,
+			"get_ltl_compositional", &tau_api::get_ltl_compositional,
 			"Decide and run the parts of a conjunction that share no "
 			"output each for itself (--ltl-compositional); off by "
 			"default." },
 		{ "set_ltl_minimize_strategy",
 			&tau_api::set_ltl_minimize_strategy,
+			"get_ltl_minimize_strategy",
+			&tau_api::get_ltl_minimize_strategy,
 			"Merge the bisimilar states of each strategy ltlsynt "
 			"returns (--ltl-minimize-strategy); off by default." },
 		{ "set_ltl_verify_strategy",
 			&tau_api::set_ltl_verify_strategy,
+			"get_ltl_verify_strategy", &tau_api::get_ltl_verify_strategy,
 			"Check each strategy ltlsynt returns against its formula "
 			"and ask its other constructions when it does not satisfy "
 			"it (--ltl-verify-strategy); off by default." },
 		{ "set_step_definitional_propagation",
 			&tau_api::set_step_definitional_propagation,
+			"get_step_definitional_propagation",
+			&tau_api::get_step_definitional_propagation,
 			"Propagate the constants a step formula determines "
 			"before its paths are enumerated "
 			"(--step-definitional-propagation); on by default." },
 	};
-	for (const flag_setter& s : flag_setters)
+	for (const flag_setter& s : flag_setters) {
 		m.def(s.name, s.set, "state"_a, s.doc);
+		m.def(s.get_name, s.get, s.doc);
+	}
 
 	m.def("set_gc_growth_factor", &tau_api::set_gc_growth_factor,
 		"factor"_a, "Growth factor of the interpreter's gc trigger "
