@@ -14,6 +14,8 @@ error handling and metering are unchanged. Do not skip observable ticks.
 
 For a client that only needs one fixed linear readout at every tick,
 see the [optional streaming observer](bv_observer.md).
+For several readouts or a guarded update with an explicit hold branch,
+see the [joint monitor](bv_monitor.md).
 
 ## Example
 

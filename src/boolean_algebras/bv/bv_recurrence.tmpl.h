@@ -7,6 +7,12 @@ namespace idni::tau_lang {
 
 template<NodeType node>
 std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
+	return parse<node>(spec, nullptr);
+}
+
+template<NodeType node>
+std::optional<bv_recurrence> bv_recurrence::parse(tref spec,
+	std::vector<condition>* guard) {
 	using T = tree<node>;
 	auto shape = [](const T& t, size_t nt, size_t n) {
 		return t.is(nt) && t.children_size() == n;
@@ -44,6 +50,7 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 	size_t remaining = 4096;
 	std::vector<std::pair<tref, bool>> pending{{root[0].first(), false}};
 	trefs equations;
+	std::optional<tref> branch;
 	while (!pending.empty()) {
 		if (!remaining) return {};
 		--remaining;
@@ -59,6 +66,11 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 		}
 		if (!always && shape(t, T::wff_always, 1)) {
 			pending.emplace_back(t.first(), true);
+			continue;
+		}
+		if (guard && always && shape(t, T::wff_conditional, 3)) {
+			if (branch) return {};
+			branch = t.get();
 			continue;
 		}
 		if (!always || !shape(t, T::bf_eq, 2) || !shape(t[0], T::bf, 1)
@@ -78,7 +90,7 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 		p.seed.push_back(*value);
 	}
 	const size_t n = p.seed.size();
-	if (!n || equations.size() != n) return {};
+	if (!n || (guard && (!branch || !equations.empty()))) return {};
 
 	auto now = [&](const T& t) {
 		return shape(t, T::variable, 1) && get_var_name<node>(t.get()) == "t";
@@ -102,7 +114,8 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 	};
 
 	// Accumulate lhs - rhs in [current | lagged | inputs | constant].
-	auto add = [&](auto&& self, row& r, const T& bf, word scale, size_t depth) -> bool {
+	auto add = [&](auto&& self, row& r, const T& bf, word scale, size_t depth,
+		bool previous_only = false) -> bool {
 		if (!remaining || depth > 64 || !shape(bf, T::bf, 1)) return false;
 		--remaining;
 		const auto& t = bf[0];
@@ -111,6 +124,7 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 			return true;
 		}
 		if (auto i = column(t)) {
+			if (previous_only && *i < n) return false;
 			r[*i] = r[*i] + scale;
 			return true;
 		}
@@ -119,13 +133,66 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 		if (t.is(T::bf_mul)) {
 			for (size_t k : {0u, 1u})
 				if (auto c = literal(t[k][0]))
-					return self(self, r, t[1-k], scale * *c, depth+1);
+					return self(self, r, t[1-k], scale * *c, depth+1, previous_only);
 			return false;
 		}
 		if (!t.is(T::bf_add) && !t.is(T::bf_sub)) return false;
-		return self(self, r, t[0], scale, depth+1) &&
-			self(self, r, t[1], t.is(T::bf_add) ? scale : word() - scale, depth+1);
+		return self(self, r, t[0], scale, depth+1, previous_only) &&
+			self(self, r, t[1], t.is(T::bf_add) ? scale : word() - scale,
+				depth+1, previous_only);
 	};
+	if (guard) {
+		// Exactly G(test ? simultaneous update : hold). Check the
+		// entire false branch, including coverage and multiplicity.
+		const auto& choice = T::get(*branch);
+		auto conjuncts = [&](const T& root, auto visit) {
+			trefs todo{root.get()};
+			while (!todo.empty()) {
+				if (!remaining) return false;
+				--remaining;
+				const auto& w = T::get(todo.back());
+				todo.pop_back();
+				if (!shape(w, T::wff, 1)) return false;
+				const auto& t = w[0];
+				if (shape(t, T::wff_and, 2)) {
+					todo.push_back(t[1].get());
+					todo.push_back(t[0].get());
+				} else if (t.children_size() != 2 || !shape(t[0], T::bf, 1)
+					|| !shape(t[1], T::bf, 1) || !visit(t)) return false;
+			}
+			return true;
+		};
+		std::array<bool, max_vars> held{};
+		if (!conjuncts(choice[2], [&](const T& t) {
+			if (!t.is(T::bf_eq)) return false;
+			auto a = column(t[0][0]), b = column(t[1][0]);
+			if (!a || !b || *a >= n || *b != *a+n || held[*a]) return false;
+			held[*a] = true;
+			return true;
+		})) return {};
+		for (size_t i = 0; i < n; ++i) if (!held[i]) return {};
+		if (!conjuncts(choice[1], [&](const T& t) {
+			if (!t.is(T::bf_eq) || equations.size() == n) return false;
+			equations.push_back(t.get());
+			return true;
+		})) return {};
+		if (!conjuncts(choice[0], [&](const T& t) {
+			if (guard->size() == max_vars) return false;
+			relation op;
+			if (t.is(T::bf_eq)) op = relation::eq;
+			else if (t.is(T::bf_neq)) op = relation::ne;
+			else if (t.is(T::bf_lt) || t.is(T::bf_gt)) op = relation::lt;
+			else if (t.is(T::bf_lteq) || t.is(T::bf_gteq)) op = relation::le;
+			else return false;
+			const size_t first = t.is(T::bf_gt) || t.is(T::bf_gteq);
+			row a(2*n+max_vars+1), b(a.size());
+			if (!add(add, a, t[first], word(1), 0, true)
+				|| !add(add, b, t[1-first], word(1), 0, true)) return false;
+			guard->push_back({op, std::move(a), std::move(b)});
+			return true;
+		})) return {};
+	}
+	if (equations.size() != n) return {};
 	for (auto eq : equations) {
 		auto& r = p.step.emplace_back(2*n + max_vars + 1);
 		const auto& t = T::get(eq);
@@ -134,6 +201,11 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 	}
 	const auto end = row::difference_type(2*n + p.input_ids.size());
 	for (auto& r : p.step) r.erase(r.begin()+end, r.end()-1);
+	if (guard) for (auto& test : *guard)
+		for (auto r : {&test.lhs, &test.rhs}) {
+			r->erase(r->begin()+end, r->end()-1);
+			r->erase(r->begin(), r->begin()+row::difference_type(n));
+		}
 	if (!p.solve()) return {};
 	return p;
 }

@@ -4,6 +4,7 @@
 #include "test_tau_helpers.h"
 #include "boolean_algebras/bv/bv_recurrence.h"
 #include "boolean_algebras/bv/bv_observer.h"
+#include "boolean_algebras/bv/bv_monitor.h"
 #include <bitset>
 
 namespace {
@@ -269,4 +270,167 @@ TEST_CASE("Mixed precision coordinates share a byte") {
 		CHECK(next->value == byte(y));
 		s = *next;
 	}
+}
+
+TEST_CASE("A joint observation shares coordinates and keeps the requested order") {
+	auto p = read_system("o31[0]:bv[8] = {7}:bv[8] && o32[0]:bv[8] = {1}:bv[8] && "
+		"always (o31[t]:bv[8] = o31[t-1]:bv[8] + {4}:bv[8] * i31[t]:bv[8] && "
+		"o32[t]:bv[8] = o32[t-1]:bv[8] + o31[t-1]:bv[8] + {2}:bv[8] * i32[t]:bv[8] - {7}:bv[8]).");
+	REQUIRE(p);
+	fields a{{"o31","00000001"},{"o32","00000000"}};
+	fields b{{"o31","00000000"},{"o32","00000001"}};
+	CHECK_FALSE(bv_monitor::compile(*p, {}));
+	CHECK_FALSE(bv_monitor::compile(*p, {a, {{"o31","00000001"}}}));
+	CHECK_FALSE(bv_monitor::compile(*p, std::vector<fields>(33, a)));
+	auto m = bv_monitor::compile(*p, {b,a,b});
+	REQUIRE(m);
+	CHECK(m->state_bits() == 13);
+	auto r = m->initial();
+	CHECK_FALSE(m->next({0,32}, {{"i31","00000000"},{"i32","00000000"}}));
+	unsigned x = 7, y = 1;
+	auto byte = [](unsigned v) { return std::bitset<8>(v).to_string(); };
+	for (unsigned i = 0; i < 256; ++i) {
+		auto t = m->next(r.state, {{"i31",byte(i)},{"i32",byte(255-i)}});
+		REQUIRE(t);
+		y = (y+x+2*(255-i)-7)&255;
+		x = (x+4*i)&255;
+		CHECK(t->applied);
+		CHECK(t->values == std::vector<std::string>{byte(y),byte(x),byte(y)});
+		r = *t;
+	}
+}
+
+TEST_CASE("A simultaneous transfer either updates both balances or holds both") {
+	auto parsed = api<node_t>::get_spec_as_written(
+		"o41[0]:bv[4] = {12}:bv[4] && o42[0]:bv[4] = {6}:bv[4] && always ("
+		"(i41[t]:bv[4] <= o41[t-1]:bv[4] && i41[t]:bv[4] <= {15}:bv[4] - o42[t-1]:bv[4] && "
+		"i42[t]:bv[4] != {0}:bv[4]) ? "
+		"(o41[t]:bv[4] = o41[t-1]:bv[4] - i41[t]:bv[4] && "
+		"o42[t]:bv[4] = o42[t-1]:bv[4] + i41[t]:bv[4]) : "
+		"(o41[t]:bv[4] = o41[t-1]:bv[4] && o42[t]:bv[4] = o42[t-1]:bv[4])).");
+	REQUIRE(parsed.has_value());
+	CHECK_FALSE(plan::compile<node_t>(parsed.value()));
+	fields a{{"o41","0001"},{"o42","0000"}}, b{{"o41","0000"},{"o42","0001"}};
+	fields sum{{"o41","0001"},{"o42","0001"}};
+	auto m = bv_monitor::compile_guarded<node_t>(parsed.value(), {a,b,sum});
+	REQUIRE(m);
+	CHECK(m->state_bits() == 4);
+	auto just_sum = bv_monitor::compile_guarded<node_t>(parsed.value(), {sum});
+	REQUIRE(just_sum);
+	CHECK(just_sum->state_bits() == 4); // constant total, variable guard
+	auto names = m->input_names();
+	REQUIRE(names.size() == 2);
+	auto bits = [](unsigned v) { return std::bitset<4>(v).to_string(); };
+	for (unsigned paid = 0; paid <= 9; ++paid) {
+		auto s = m->next(m->initial().state, {{"i41",bits(paid)},{"i42","0001"}});
+		REQUIRE(s);
+		CHECK(s->applied);
+		for (unsigned u = 0; u < 16; ++u) for (unsigned flag : {0u,1u,15u}) {
+			auto event = fields{{"i41",bits(u)},{"i42",bits(flag)}};
+			auto t = m->next(s->state, event);
+			REQUIRE(t);
+			bool take = flag && u <= 12-paid && 6+paid+u <= 15;
+			auto total = paid + (take ? u : 0);
+			CHECK(t->applied == take);
+			CHECK(t->values == std::vector<std::string>{bits(12-total),bits(6+total),bits(2)});
+			if (!take) CHECK(t->state == s->state);
+			auto native = m->initial_words();
+			REQUIRE(native);
+			native->state = s->state;
+			std::array<std::uint64_t,2> input{u,flag};
+			if (names[0] == "i42") std::swap(input[0], input[1]);
+			REQUIRE(m->step_words(*native, input));
+			CHECK(native->applied == take);
+			CHECK(native->state == t->state);
+			CHECK(native->values == std::vector<std::uint64_t>{12-total,6+total,2});
+		}
+	}
+	auto s = m->initial_words();
+	REQUIRE(s);
+	const auto before = *s;
+	CHECK_FALSE(m->step_words(*s, std::array<std::uint64_t,2>{0,16}));
+	CHECK_FALSE(m->step_words(*s, {}));
+	CHECK(s->values == before.values);
+	CHECK(s->state == before.state);
+	CHECK(s->applied == before.applied);
+	CHECK_FALSE(m->next({}, {{"i41","0000"},{"i42","0000"}}));
+	CHECK_FALSE(m->next(m->initial().state, {{"i41","11x1"},{"i42","0000"}}));
+}
+
+TEST_CASE("A hold can make an already emitted value observable again") {
+	const std::string init = "o51[0]:bv[3] = {2}:bv[3] && o52[0]:bv[3] = {3}:bv[3] && ";
+	const std::string step = "(o51[t]:bv[3] = o51[t-1]:bv[3] + i51[t]:bv[3] && "
+		"o52[t]:bv[3] = o51[t-1]:bv[3])";
+	const std::string hold = "(o51[t]:bv[3] = o51[t-1]:bv[3] && o52[t]:bv[3] = o52[t-1]:bv[3])";
+	const std::string test = "i52[t]:bv[3] = {1}:bv[3]";
+	fields l{{"o51","001"},{"o52","111"}};
+	auto p = read_system(init+"always "+step+".");
+	REQUIRE(p);
+	auto free = bv_monitor::compile(*p, {l,l});
+	REQUIRE(free);
+	CHECK(free->state_bits() == 0);
+	auto guarded = [&](const std::string& source) {
+		auto parsed = api<node_t>::get_spec_as_written(init+"always ("+source+").");
+		REQUIRE(parsed.has_value());
+		return bv_monitor::compile_guarded<node_t>(parsed.value(), {l,l});
+	};
+	auto m = guarded(test+" ? "+step+" : "+hold);
+	REQUIRE(m);
+	CHECK(m->state_bits() == 3);
+	auto s = m->initial();
+	CHECK(s.values[0] == "111");
+	for (const auto& flag : {"000","001","000","000"}) {
+		auto t = m->next(s.state, {{"i51", "100"},{"i52", flag}});
+		REQUIRE(t);
+		CHECK(t->values[0] == (t->applied ? "100" : s.values[0]));
+		s = *t;
+	}
+	CHECK(s.values[0] == "100");
+	CHECK_FALSE(guarded(step));
+	CHECK_FALSE(guarded(test+" ? "+step+" : "+step));
+	CHECK_FALSE(guarded(test+" ? "+step+" : o51[t]:bv[3] = o51[t-1]:bv[3]"));
+	CHECK_FALSE(guarded("o51[t]:bv[3] = {1}:bv[3] ? "+step+" : "+hold));
+	CHECK_FALSE(guarded("o51[t-1]:bv[3] * i51[t]:bv[3] = {0}:bv[3] ? "+step+" : "+hold));
+	CHECK_FALSE(guarded("("+test+" || "+test+") ? "+step+" : "+hold));
+}
+
+TEST_CASE("Wide guards compare wrapped unsigned words, including a partial top limb") {
+	auto parsed = api<node_t>::get_spec_as_written(
+		"o53[0]:bv[65] = {1}:bv[65] && always ("
+		"(i53[t]:bv[65] > o53[t-1]:bv[65] - {2}:bv[65]) ? "
+		"o53[t]:bv[65] = o53[t-1]:bv[65] + i53[t]:bv[65] : "
+		"o53[t]:bv[65] = o53[t-1]:bv[65]).");
+	REQUIRE(parsed.has_value());
+	auto m = bv_monitor::compile_guarded<node_t>(parsed.value(),
+		{{{"o53",std::string(64,'0')+"1"}}});
+	REQUIRE(m);
+	CHECK_FALSE(m->initial_words());
+	auto s = m->next(m->initial().state, {{"i53",std::string(65,'1')}});
+	REQUIRE(s);
+	CHECK_FALSE(s->applied);
+	CHECK(s->values == m->initial().values);
+}
+
+TEST_CASE("Constant modular difference does not determine unsigned order") {
+	auto spec = api<node_t>::get_spec_as_written(
+		"o61[0]:bv[3] = {0}:bv[3] && o62[0]:bv[3] = {1}:bv[3] && always ("
+		"(o61[t-1]:bv[3] < o62[t-1]:bv[3]) ? "
+		"(o61[t]:bv[3] = o61[t-1]:bv[3] + i61[t]:bv[3] && "
+		"o62[t]:bv[3] = o62[t-1]:bv[3] + i61[t]:bv[3]) : "
+		"(o61[t]:bv[3] = o61[t-1]:bv[3] && o62[t]:bv[3] = o62[t-1]:bv[3])).");
+	REQUIRE(spec.has_value());
+	auto m = bv_monitor::compile_guarded<node_t>(spec.value(), {{{"o61","111"},{"o62","001"}}});
+	REQUIRE(m);
+	CHECK(m->state_bits() == 3);
+	auto reset = m->initial();
+	auto a = m->next(reset.state, {{"i61","111"}});
+	REQUIRE(a);
+	CHECK(a->applied); // (0,1) -> (7,0)
+	CHECK(a->values == reset.values);
+	CHECK(a->state != reset.state);
+	auto b = m->next(a->state, {{"i61","111"}});
+	REQUIRE(b);
+	CHECK_FALSE(b->applied);
+	CHECK(b->state == a->state);
+	CHECK(b->values == reset.values);
 }

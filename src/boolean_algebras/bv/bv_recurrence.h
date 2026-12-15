@@ -46,6 +46,8 @@ public:
 
 private:
 	friend class bv_observer;
+	friend class bv_monitor;
+	struct reduction;
 	bv_recurrence() = default;
 	static constexpr size_t max_vars = 32, max_width = 384;
 
@@ -112,6 +114,15 @@ private:
 	using row = std::vector<word>;
 	using matrix = std::vector<row>;
 	using columns = std::map<std::string, size_t>;
+	enum class relation { eq, ne, lt, le };
+	struct condition {
+		relation op;
+		row lhs, rhs; // [previous state | current inputs | constant]
+	};
+	// Only the monitor may consume a conditional. A public recurrence
+	// must never lose a guard and become an unconditional update.
+	template<NodeType node>
+	static std::optional<bv_recurrence> parse(tref spec, std::vector<condition>* guard);
 	size_t width = 0;
 	columns state_ids, input_ids;
 	row seed;
