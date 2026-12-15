@@ -2242,7 +2242,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		result<tref> rr;
 		const int_t last = std::max(i, last_fixed_step);
 		if (!extend_run(rr, last)) return rr;
-		trefs goal(run.begin(), run.begin() + (int64_t{ last } - s + 2));
+		trefs goal(run.begin(), run.begin()
+			+ static_cast<std::ptrdiff_t>(int64_t{ last } - s + 2));
 		auto st_step = rr.merge_take(
 			fm_at_time_point<node>(st_flags, st_io_vars, i));
 		if (!st_step) return rr;
