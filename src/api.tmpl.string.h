@@ -400,15 +400,14 @@ result<tref> api<node>::parse_as_written(const std::string& expr) {
 	}
 	tref parsed = spec.value();
 	r.merge(std::move(spec));
-	// The scope closes before the return: r leaves by a move, after which
-	// the guard would close it in the moved-from report only.
-	auto sc = r.open("rejected candidate");
-	r.warning("the input is not a single formula or term",
-		{{label::value, truncate_for_message(expr)}});
-	report cand = std::move(fot).report();
-	cand.demote_errors_to_warnings();
-	r.append(std::move(cand));
-	sc.close();
+	// The input is read as a specification: why it is no formula is for
+	// the debug log, not a warning about valid input.
+	append_rejected_candidate(r, "the input is not a single formula or term",
+		expr, std::move(fot).report());
+	hide_rejected_candidates(r.report(), [](const std::string& m) {
+		TAU_LOG_DEBUG << "The input is read as a specification, not as "
+			"a formula: " << m;
+	});
 	return r.with_assert_check_value(parsed);
 }
 
@@ -563,24 +562,16 @@ result<std::map<std::string, std::string>> api<node>::solve(
 	solver_mode mode)
 {
 	return with_budget<node>([&] {
-		// The variables of a point type as written: get_formula folds,
-		// and a variable that nothing constrains (`x <= x`) is gone
-		// from what it returns.
-		trefs asked;
+		result<std::map<std::string, std::string>> r;
+		TAU_TRY(tref fm, get_formula(formula));
+		tref written = fm;
 		if (mode != solver_mode::general) {
-			auto as_written = get_options<node>(tau::wff, true);
-			as_written.reget_with_hooks = false;
-			auto written = tau::get(formula, as_written);
-			if (written.has_value() && written.value())
-				asked = point_variables<node>(written.value());
+			auto raw = get_options<node>(tau::wff, false);
+			TAU_TRY(written, tau::get(formula, raw));
 		}
-		return get_formula(formula).and_then([mode, &asked](tref fm) {
-			return solve(fm, mode, asked).transform(
-				[fm](const subtree_map<node, tref>& sol) {
-					return serialize_solution<node>(sol,
-						find_ba_type_or_default<node>(fm));
-				});
-		});
+		TAU_TRY(auto sol, solve_as_written<node>(fm, mode, written));
+		return r.with_value(serialize_solution<node>(sol,
+			find_ba_type_or_default<node>(fm)));
 	});
 }
 
@@ -871,11 +862,14 @@ result<std::map<stream_at, std::string>> api<node>::step_from_streams(
 }
 
 template <NodeType node>
-result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle) {
+result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle,
+	const std::function<void(report&&)>& step_report)
+{
 	// each step is a command under the limits, not the whole run
 	return with_budget<node>([&] {
 		result<bool> r;
-		auto ran = r.merge_take(i.run_loop(0, quit_on_idle));
+		auto ran = r.merge_take(i.run_loop(0, quit_on_idle, {},
+			step_report));
 		if (!ran || !*ran)
 			r.error(code::runtime_error, "Execution stopped on a failed step");
 		else r = true;
@@ -975,7 +969,8 @@ result<std::string> api<node>::apply_preferences(const std::string& spec,
 		TAU_TRY(auto nso_rr, get_nso_rr(parsed));
 		TAU_TRY_OR(tref fm, nso_rr_apply<node>(nso_rr),
 			code::internal_error, "Failed to apply definitions");
-		tref strengthened = ::idni::tau_lang::apply_preferences<node>(fm, po);
+		TAU_TRY(tref strengthened,
+			::idni::tau_lang::apply_preferences<node>(fm, po));
 		return r.with_assert_check_value(to_str(strengthened));
 	});
 }

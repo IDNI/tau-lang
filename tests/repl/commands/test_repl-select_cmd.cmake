@@ -20,9 +20,11 @@ add_repl_test(select_cmd-no_result_on_error "select 7 x = 0 && y = 0. history"
 	"history is empty" NO_FAIL_REGEX)
 
 # a selection composes with the other commands: select the quantified part
-# of a formula, eliminate its quantifier, and substitute the result back
+# of a formula, eliminate its quantifier, and substitute the result back.
+# The substitution keeps the meaning of %1 whether it happens or not, so the
+# case reads the printed result, in either spelling of x = 1.
 add_repl_test(select_cmd-qelim_subst
 	"x = 0 && ex y (y = 0 && x = 1). select 5 %1. qelim %. s %1 [%2 / %]"
-	"%3[^:]*: x' = 0.*%4[^:]*: x = 0 && x' = 0")
+	"%3[^:]*: (x' = 0|x = 1)[\r\n].*%4[^:]*: x = 0 && (x' = 0|x = 1)[\r\n]")
 
 add_repl_test(help_select_cmd "help select" "the select command stores")

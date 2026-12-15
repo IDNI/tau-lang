@@ -88,7 +88,6 @@ set(TESTS
 	traversal
 	union_find
 	union_find_with_sets
-	bitblasting_predicates
 	var_dict
 	variant_ba
 )

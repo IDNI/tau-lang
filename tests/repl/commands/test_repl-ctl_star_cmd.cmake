@@ -23,6 +23,16 @@ add_repl_test(ctl_star-sat_U_contradictory_target
 
 # F over an input is unrealizable: the environment can keep i1 at 0.
 add_repl_test(ctl_star-realizable_F_input_unrealizable "realizable F i1[t] = 1" ": F" REQUIRES ltlsynt)
+# A tau constant is decided as sat decides its paths: the F inside E, or
+# inside a semantic negation, is no statement of its own, so neither
+# constant is 0 (sat of each is T; -(F i1 = 1) holds as F i1 = 1 is
+# unrealizable).
+add_repl_test(ctl_star-tau_constant_of_an_E_path
+	"fragment ctl_star. n { E F (i1[t]:bv[1] = 1) }:tau" "%1: \\{ E F"
+	FAIL_REGEX "%1: 0|Error" REQUIRES bv ltlsynt)
+add_repl_test(ctl_star-tau_constant_of_a_semantic_negation
+	"fragment ctl_star. n { -(F (i1[t]:bv[1] = 1)) }:tau" "%1: \\{ -\\(F"
+	FAIL_REGEX "%1: 0|Error" REQUIRES bv ltlsynt)
 add_repl_test(ctl_star-sat_F_output_realizable "sat F o1[t] = 1" ": T")
 
 # crash regressions: these aborted the Debug REPL (normalizer
@@ -87,10 +97,11 @@ add_repl_test(ctl_star-sat_semneg_realizable_body
 # a past-free -ψ under a temporal operator is the same constant
 add_repl_test(ctl_star-sat_semneg_under_G
 	"fragment ctl_star. sat G (-(F i1[t] = 1))" ": T" REQUIRES ltlsynt)
-# an update -ψ whose ψ is realizable reduces to F: the run keeps its
-# specification and says why
+# an update -ψ whose ψ is realizable is F: the value read on i1 is the
+# constant 0, so u solves to 0, and the run keeps its specification and
+# says why
 add_multiline_repl_test(ctl_star-semneg_update_reduces_to_f
-	"the update reduces to F; no update was performed"
+	"u\\[1\\]  := F\n.*the update stream u solved to 0; the rule was not applied"
 	STDIN "run 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nF.\\n-(always o1[t]:sbf = 0).\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|below 0|Updated specification")
 add_repl_test(ctl_star-sat_always_A_output

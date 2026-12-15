@@ -261,6 +261,19 @@ TEST_SUITE("bv solver budgets and declines") {
 			CHECK( bounded == std::chrono::steady_clock::time_point::max() );
 	}
 
+	// More seconds than the clock counts in nanoseconds is no bound, up to
+	// the largest value the option takes.
+	TEST_CASE("a bv-solve-timeout beyond the clock's range gives no deadline") {
+		const size_t saved = bv_solve_timeout;
+		bv_solve_timeout = 10'000'000'000;
+		const auto past_the_clock = bv_question_deadline();
+		bv_solve_timeout = std::numeric_limits<size_t>::max();
+		const auto largest = bv_question_deadline();
+		bv_solve_timeout = saved;
+		CHECK( past_the_clock == std::chrono::steady_clock::time_point::max() );
+		CHECK( largest == std::chrono::steady_clock::time_point::max() );
+	}
+
 	// The translator has no case for a reference, so both entry points
 	// decline instead of answering. A formula solve_bv cannot read says
 	// nothing about its models, so it declines with an error: an empty

@@ -136,7 +136,8 @@ public:
 		return mag_.empty() ? (small_ & 1) != 0 : (mag_[0] & 1u) != 0;
 	}
 
-	/// The nearest double; +-inf beyond the range of double.
+	/// A close double: each limb is added with a rounding, so it is not
+	/// always the nearest one; +-inf beyond the range of double.
 	double to_double() const {
 		if (mag_.empty()) return (double) small_;
 		double r = 0.0;

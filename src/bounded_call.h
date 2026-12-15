@@ -14,8 +14,9 @@
  *
  * A bound that passes gives no answer. The owner of the work says so with
  * @ref note_time_budget_exhausted, naming the budget, and the boundary of the
- * unit of work (`with_budget`, the REPL) turns the whole unit into an
- * UNKNOWN error: whatever read the missing answer computed nothing to trust.
+ * unit of work (`with_budget`, the REPL) turns the whole unit into the error
+ * that names the budget: whatever read the missing answer computed nothing
+ * to trust.
  * A caller that reads a missing answer as "undecided" and nothing else can
  * keep its result with @ref time_budget_handled.
  *
@@ -41,8 +42,10 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ratio>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include "global_limits.h"
 #include "self_exe_path.h"
@@ -377,16 +380,38 @@ inline std::chrono::steady_clock::duration& shared_question_budget() {
 	return budget;
 }
 
+/// @p now plus @p budget, or time_point::max() when the clock holds no such
+/// time point: a budget beyond the clock's range is no bound.
+template <class Rep, class Period>
+std::chrono::steady_clock::time_point deadline_after(
+	std::chrono::steady_clock::time_point now,
+	std::chrono::duration<Rep, Period> budget)
+{
+	using clock = std::chrono::steady_clock;
+	static_assert(std::ratio_greater_equal_v<Period, clock::period>,
+		"a budget is counted in units no finer than the clock's");
+	// compared in the budget's unit, over a count that holds both: in the
+	// clock's unit a large budget would overflow before the comparison
+	using wide = std::chrono::duration<
+		std::common_type_t<Rep, clock::rep>, Period>;
+	if (wide(budget) >= std::chrono::duration_cast<wide>(
+		clock::time_point::max() - now))
+			return clock::time_point::max();
+	return now + std::chrono::duration_cast<clock::duration>(budget);
+}
+
 /// When a question with a budget of @p budget, asked now, runs out; in a
 /// scope that shares a deadline, that deadline, or the scope's own budget
-/// of one question when that ends first.
-inline std::chrono::steady_clock::time_point budget_deadline(
-	std::chrono::steady_clock::duration budget)
+/// of one question when that ends first. A budget beyond the clock's range
+/// is no bound (time_point::max()).
+template <class Rep, class Period>
+std::chrono::steady_clock::time_point budget_deadline(
+	std::chrono::duration<Rep, Period> budget)
 {
 	const auto now = std::chrono::steady_clock::now();
 	const auto& shared = shared_deadline();
-	if (!shared) return now + budget;
-	return std::min(*shared, now + shared_question_budget());
+	if (!shared) return deadline_after(now, budget);
+	return std::min(*shared, deadline_after(now, shared_question_budget()));
 }
 
 /**

@@ -576,14 +576,24 @@ add_multiline_repl_test(run_cmd-braced_value-other_type
 # --- the continue-or-quit gate and finish_running ----------------------------
 # A spec constraining only time point 0 stops needing input, so the step loop
 # reaches the "no awaiting stream" case and asks whether to continue. Answering
-# q runs finish_running(), which prints the run's benchmark totals.
+# q runs finish_running(), which ends the run: `memory` then finds no run in
+# progress. Any other answer runs the next step.
 add_multiline_repl_test(run_cmd-continue_or_quit_prompt
 	"continue\\?"
 	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\n")
 
 add_multiline_repl_test(run_cmd-quit_finishes_run
-	"run:"
-	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nq\\n")
+	"continue\\? \\[Enter\\]/\\[q\\]: q\n.*memory\nno run in progress"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Execution step: 2"
+	STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nmemory\\nq\\n")
+
+# q or quit ends the run also with spaces around it and the period that ends
+# a command: the run takes no other step, and the next line is a command.
+add_multiline_repl_test(run_cmd-continue_or_quit_prompt_quit_with_a_period
+	"o1\\[0\\] := 1.*Quit\\."
+	FLAGS --benchmarks false
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[1\\]"
+	STDIN "run G(o1[t]:sbf = 1)\\n quit. \\nq\\n")
 
 # --- functional quantifiers over bitvector arithmetic -----------------------
 # A functional quantifier over bitvector arithmetic is decided bit by bit
@@ -770,6 +780,40 @@ add_repl_test(run_cmd-dead_time_constraint_warns
 add_repl_test(run_cmd-fixed_positions_quiet
 	"o1:sbf := out console. run 3 steps always (o1[0] = 1) && ([t >= 1] -> o1[t] = o1[t-1])."
 	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1" FAIL_REGEX "never holds")
+# A time constraint is decided on the clock of the run and gives its clause
+# no warm-up: a clause that reads no step before t starts at step 0 (README,
+# "Lookback initialization"). The safety plan reads a constraint through a
+# hidden flag stream that looks one step back, and that lag used to start
+# every part of the run one step late, so o1[0] was left free.
+add_repl_test(run_cmd-time_constraint_without_lookback
+	"run 4 steps always (o1[t]:sbf = 1 && ([t > 2] -> o2[t]:sbf = 1))."
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1.*o2\\[3\\] := 1")
+# An input read only behind a constraint is asked from the step the
+# constraint holds at: i1 at steps 3 and 4, not before, while o1 is 1 from
+# step 0.
+add_multiline_repl_test(run_cmd-time_constraint_reads_input_when_guard_holds
+	"o1\\[0\\] := 1.*i1\\[3\\] : sbf := .*o2\\[3\\] := 1.*i1\\[4\\] : sbf := .*o2\\[4\\] := 0"
+	"run 5 steps G (([t > 2] -> o2[t]:sbf = i1[t]:sbf) && o1[t]:sbf = 1)."
+	"1" "0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|i1\\[[0-2]\\] :")
+# A constraint that holds later fixes an output at an earlier step: at step
+# 2, [t = 2] asks o1[0] = o1[2] and [t >= 2] asks o1[2] = 1, so o1[0] is 1.
+# The part of o2 beside it starts at step 0.
+add_repl_test(run_cmd-time_constraint_forces_an_earlier_output
+	"run 3 steps G (([t = 2] -> o1[0]:sbf = o1[t]:sbf) && ([t >= 2] -> o1[t]:sbf = 1) && o2[t]:sbf = 1)."
+	"o1\\[0\\] := 1.*o2\\[0\\] := 1.*o2\\[1\\] := 1.*o1\\[2\\] := 1.*o2\\[2\\] := 1")
+# An uninterpreted constant behind a constraint gets one value for the run
+# (sbf's zero), and the clause still starts at step 0.
+add_repl_test(run_cmd-time_constraint_without_lookback_reads_constant
+	"run 3 steps always (o1[t]:sbf = 1 && ([t > 0] -> o2[t]:sbf = <:c>:sbf))."
+	"o1\\[0\\] := 1.*o1\\[1\\] := 1.*o2\\[1\\] := 0.*o1\\[2\\] := 1.*o2\\[2\\] := 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNKNOWN")
+# Beside a sometimes clause the run starts at step 0 as well, and the
+# witness of the sometimes clause is played.
+add_repl_test(run_cmd-time_constraint_beside_sometimes
+	"run 3 steps (always o4[t]:sbf = 1) && (always ([t > 0] -> o2[t]:sbf = 1)) && sometimes (o3[t]:sbf = 1)."
+	"o3\\[[0-2]\\] := 1"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[[0-2]\\] := 0|o2\\[[12]\\] := 0")
 # The always statements of a clause start at the deepest lookback of any,
 # also those run decides apart from it: beside `o1[t-1]` or `o2[t-1]`,
 # `[t >= 1]`, `[t < 5] -> o1[t] = 0` and `o1[t] = 0` are first asked at
@@ -847,13 +891,27 @@ add_repl_test(run_cmd-clause_refuted_over_every_bv_value_is_unsat
 	"Specification part reduces to false\nTau specification is unsat"
 	NO_TRACE FAIL_REGEX "UNKNOWN|could not be decided" REQUIRES bv)
 # A run whose only clause stops at the time budget the user set for a
-# bitvector question (bv-solve-timeout) is not refuted: the answer is the
-# give-up.
+# bitvector question (bv-solve-timeout) is not refuted: the answer is that
+# limit, and no line says UNKNOWN.
 add_repl_test(run_cmd-clause_stopped_at_the_bv_time_budget_is_not_unsat
 	"run 1 step always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32])))"
-	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 	FLAGS --bv-solve-timeout 3 NO_TRACE
-	FAIL_REGEX "unsat|unrealizable|:= " TIMEOUT 120 REQUIRES bv)
+	FAIL_REGEX "unsat|unrealizable|:= |UNKNOWN" TIMEOUT 120 REQUIRES bv)
+# Whether every input has two factors above 1000 is a question of products
+# the solver does not decide in the 2 seconds the user set: the run stops
+# before its first step and answers with that limit. It said UNKNOWN twice,
+# for the implication the missing answer left undecided and for the limit.
+# The next command is decided anew.
+if(NOT EMSCRIPTEN)
+	set(_product_limit "bitvector time limit reached [(]bv-solve-timeout, 2 s[)]")
+	set(_next_output "o3\\[0\\] := 19[\r\n]")
+	add_repl_test(run_cmd-product_setup_reports_bv_limit_and_recovers
+		"run 3 steps (o1[t]:bv[32] * o2[t]:bv[32] = i1[t]:bv[32]) && (o1[t]:bv[32] > {1000}:bv[32]) && (o2[t]:bv[32] > {1000}:bv[32]). run 1 step G (o3[t]:bv[32] = {19}:bv[32])."
+		"${_product_limit}.*${_next_output}|${_next_output}.*${_product_limit}"
+		FLAGS --bv-widening false --bv-solve-timeout 2 --color false --benchmarks false NO_TRACE
+		FAIL_REGEX "UNKNOWN|[Uu]ninterpreted[- ]constant|unsat|unrealizable|o[12]\\[0\\] :=" TIMEOUT 120 REQUIRES bv)
+endif()
 # A part that refutes the clause (the input may be 1) decides it whatever the
 # order of the parts, which the names of the streams decide: the run is
 # unsat, its refutation right before the verdict. With `o1` and `i1` the part
@@ -876,21 +934,21 @@ add_repl_test(run_cmd-refuted_clause_is_unsat
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf)
 # An undecided disjunct beside a refuted one leaves the spec undecided, in
-# either order: the answer is the give-up at the time budget the user set for
-# a bitvector question. The spec reads no input, so the safety pipeline
+# either order: the answer is the time budget the user set for a bitvector
+# question, which stopped it. The spec reads no input, so the safety pipeline
 # decides each disjunct alone.
 set(_run_cmd_undecided "(always (((o2[t]:bv[32] * o2[t]:bv[32]) <= o1[t-1]:bv[32]) && ((o1[t]:bv[32] + o2[t]:bv[32]) < (o1[t-1]:bv[32] + o2[t-1]:bv[32]))))")
 set(_run_cmd_refuted "(always (o3[t]:bv[8] = {0}:bv[8] && o3[t]:bv[8] != o3[t-1]:bv[8]))")
 add_repl_test(run_cmd-undecided_disjunct_before_a_refuted_one_is_not_unsat
 	"run 1 step ${_run_cmd_undecided} || ${_run_cmd_refuted}"
-	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 	FLAGS --bv-solve-timeout 3 NO_TRACE
-	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
+	FAIL_REGEX "specification is unsat|:= |UNKNOWN" TIMEOUT 120 REQUIRES bv)
 add_repl_test(run_cmd-undecided_disjunct_after_a_refuted_one_is_not_unsat
 	"run 1 step ${_run_cmd_refuted} || ${_run_cmd_undecided}"
-	"UNKNOWN: a bitvector question passed its time budget [(]bv-solve-timeout, 3 s"
+	"bitvector time limit reached [(]bv-solve-timeout, 3 s[)]"
 	FLAGS --bv-solve-timeout 3 NO_TRACE
-	FAIL_REGEX "specification is unsat|:= " TIMEOUT 120 REQUIRES bv)
+	FAIL_REGEX "specification is unsat|:= |UNKNOWN" TIMEOUT 120 REQUIRES bv)
 # The system owns the tester of a past operator whose operand reads the
 # future of an input, so it would have to predict the input: a game it loses
 # proves nothing. Writing 1 at every step keeps the first disjunct. It said
@@ -901,3 +959,10 @@ add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizabl
 	"o2\\[0\\] := 1"
 	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|o2\\[0\\] := 0" REQUIRES ltlsynt bv)
+
+# A part with one alternative is solved once a step, by the step provider:
+# the selection of alternatives does not solve it first.
+add_repl_test(run_cmd-one_solve_per_part
+	"set benchmarks true. run 1 step (o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16])"
+	"produce_step_solution:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update")

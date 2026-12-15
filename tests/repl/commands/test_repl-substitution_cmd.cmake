@@ -254,3 +254,16 @@ add_repl_test(substitution_cmd_groups_type
 # command line pattern never carries the inferred sbf type id
 add_repl_test(substitution_cmd_groups_untyped_pattern_chain
 	"s x:sbf & y:sbf = 0 [x:sbf / z] [z / w]" ": wy = 0")
+
+# each argument is typed on its own: one constant may take two types in two
+# replacements
+add_repl_test(substitution_cmd_one_constant_two_types
+	"s x:sbf = 0 && y:bv[1] = 0 [x / {0}:sbf, y / {0}:bv[1]]"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+add_repl_test(substitution_cmd_one_bare_constant_two_types
+	"s x:sbf = 0 && y:bv[1] = 0 [x / 0:sbf, y / 0:bv[1]]"
+	"%1: T[\r\n]" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# a variable is one name across the arguments
+add_repl_test(substitution_cmd_one_variable_two_types
+	"s x:sbf = 0 && y:bv[1] = 0 [x / z:sbf, y / z:bv[1]]"
+	"Incompatible type information in z" NO_FAIL_REGEX)

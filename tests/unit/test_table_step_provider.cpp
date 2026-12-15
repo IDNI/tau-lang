@@ -115,7 +115,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		REQUIRE(make_table_provider<node_t>(*sol).has_value());
 		auto capped = *sol;
 		REQUIRE(!capped.aut.edges.empty());
@@ -146,7 +146,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value()); // undecided is not "unrealizable"
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto table = make_table_provider<node_t>(*sol);
 		REQUIRE(table.has_value());
 		auto [provider, bounds] = table.value();
@@ -185,7 +185,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value()); // undecided is not "unrealizable"
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto table = make_table_provider<node_t>(*sol);
 		REQUIRE(table.has_value());
 		auto [provider, bounds] = table.value();
@@ -227,7 +227,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto table = make_table_provider<node_t>(*sol);
 		REQUIRE(table.has_value());
 		auto [provider, bounds] = table.value();
@@ -269,7 +269,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		REQUIRE(sol->atoms.size() == 1);
 		auto table = make_table_provider<node_t>(*sol);
 		REQUIRE(table.has_value());
@@ -310,7 +310,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto table = make_table_provider<node_t>(*sol);
 		REQUIRE(table.has_value());
 		auto [provider, bounds] = table.value();
@@ -355,7 +355,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto table = make_table_provider<node_t>(*sol);
 		REQUIRE(table.has_value());
 		auto [provider, bounds] = table.value();
@@ -399,7 +399,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		auto table = make_table_provider<node_t>(*sol);
 		REQUIRE(table.has_value());
 		auto [provider, bounds] = table.value();
@@ -582,7 +582,7 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(fm);
 		REQUIRE(r.has_value());
 		auto sol = r.value();
-		if (!sol) { MESSAGE("UNREALIZABLE; skip"); return; }
+		REQUIRE(sol.has_value());
 		REQUIRE(sol->atoms.size() == 1);
 		REQUIRE(sol->aut.num_states >= 1);
 

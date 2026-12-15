@@ -56,6 +56,14 @@ add_multiline_repl_test(cli-issue16_continuation_prompt_after_status
 	"\n       (      )?[^ ]*\\.\\.\\.>[^ ]* = n"
 	STDIN "x = 0\\ntest(n) := (n=0) -> 1\\n= n\\nq\\n")
 
+# The parser reads a NUL byte as the end of the input: a line holding one is
+# refused, naming where the byte is. tr drops the byte the REPL echoes, which
+# would end the text the pattern is matched against. POSIX only: a PowerShell
+# string cannot carry the byte.
+add_raw_repl_test(cli-nul_byte_in_a_command
+	"printf 'n x = 0\\000 && y = 0.\\nq\\n' | ${TAU_RUN} -X 2>&1 | tr -d '\\000'"
+	"a command holds a NUL byte \\(line=1 col=8\\)" NO_FAIL_REGEX)
+
 # --- specification file ------------------------------------------------------
 # `-` reads the specification from stdin, which exercises run_tau_spec()'s
 # stdin branch without needing a fixture file on disk. The spec's `i` stream

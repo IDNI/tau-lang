@@ -758,6 +758,55 @@ TEST_SUITE("ltlsynt outcomes") {
 		CHECK(text.find("UNKNOWN") == std::string::npos);
 	}
 
+	// every construction asked is a rejected candidate of the error, and
+	// its give-up, a warning, tells why
+	TEST_CASE("the give-up of every construction asked stays in the report") {
+		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n") + give_up}});
+		auto r = api<node_t>::realizable(
+			"G (i88[t]:bv[1] = 1 -> F (o88[t]:bv[1] = 1))");
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE_FALSE(r.has_value());
+		for (const std::string c : { "lar, its default", "--algo=acd",
+			"--algo=ps", "--algo=ds" })
+		{
+			CAPTURE(c);
+			CHECK(text.find("gave up on this formula with the construction "
+				+ c + ": Too many acceptance sets used")
+				!= std::string::npos);
+		}
+	}
+
+	// lar, the default, gives up and acd decides: the give-up of lar stays
+	// in the report as a rejected candidate, which only a reprint shows
+	TEST_CASE("a construction that gave up stays in the report of the "
+		"verdict" * doctest::skip(!ltlsynt_available()))
+	{
+		path_stubs stubs({{"ltlsynt", std::string("#!/bin/sh\n"
+			"case \"$*\" in *--algo=*) ;; *)\n") + give_up + ";;\nesac\n"
+			"exec @REAL_ltlsynt@ \"$@\"\n"}});
+		auto r = api<node_t>::realizable(
+			"G (i89[t]:bv[1] = 1 -> F (o89[t]:bv[1] = 1))");
+		const std::string text = report_text(r.report());
+		INFO(text);
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		const report& rep = r.report();
+		bool rejected = false;
+		for (const auto& n : rep.nodes())
+			if (rep.str(n.key) == "ltlsynt gave no verdict with this "
+				"construction" && node_attr_text(rep, n,
+					tau_lang::label::value) == "lar, its default")
+				rejected = true;
+		CHECK(rejected);
+		const std::string gave_up_line = "gave up on this formula with "
+			"the construction lar, its default: Too many acceptance sets";
+		CHECK(text.find(gave_up_line) == std::string::npos);
+		std::ostringstream all;
+		rep.reprint(all);
+		CHECK(all.str().find(gave_up_line) != std::string::npos);
+	}
+
 	TEST_CASE("a strategy with a garbled state count is an internal error")
 	{
 		path_stubs stubs({{"ltlsynt", "#!/bin/sh\necho REALIZABLE\n"
@@ -930,8 +979,8 @@ TEST_SUITE("LTL(ABA) open points: consistency constraints") {
 		CHECK(forbids_all(skel));
 	}
 
-	// A named point {c}:qlt is the constant symbol <:c> (R132,
-	// constants_as_symbols), and the skeleton reads a comparison of
+	// A named point {c}:qlt is the constant symbol <:c>
+	// (constants_as_symbols), and the skeleton reads a comparison of
 	// constants as one rigid proposition, so `{c}:qlt > {0}:qlt` is no
 	// stream-free residue: it was refused while {c} was a value.
 	TEST_CASE("a comparison of a named point is a proposition of its constant") {
@@ -1297,8 +1346,9 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 		REQUIRE(spec.has_value());
 		preference_order po;
 		po.entries.push_back({"o92", "0"});
-		tref out = apply_preferences<node_t>(spec.value(), po);
-		CHECK(out != spec.value());
+		auto out = apply_preferences<node_t>(spec.value(), po);
+		REQUIRE(out.has_value());
+		CHECK(out.value() != spec.value());
 	}
 }
 
@@ -1850,6 +1900,18 @@ TEST_SUITE("LTL(ABA) open points: AIGER bit formulas") {
 		CHECK_FALSE(r.has_value());
 		CHECK(text.find("the AIGER export takes comparisons of bits only")
 			!= std::string::npos);
+	}
+
+	// ltlsynt lowercases the names of its --ins and --outs lists: a stream
+	// whose name holds an uppercase letter is a proposition of Tau's own,
+	// numbered as the bits meet such names
+	TEST_CASE("a stream named with an uppercase letter is a proposition of "
+		"Tau's own")
+	{
+		auto r = raw_bit_atom("oRead[t]:bv[1] > iWrite[t]:bv[1]");
+		INFO(report_text(r.report()));
+		REQUIRE(r.has_value());
+		CHECK(r.value() == "(\"_u0\" & !\"_u1\")");
 	}
 }
 

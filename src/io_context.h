@@ -461,6 +461,19 @@ struct adt_stream_layout {
 };
 
 /**
+ * @brief One flattened member of a tuple-typed formal of a definition, as
+ * the ADT flattener expanded the definition's head
+ * (`adt_flatten_rewrite_ref`, src/adt/adt_flatten.tmpl.h).
+ *
+ * @tparam node Tree node type.
+ */
+template <NodeType node>
+struct adt_formal_member {
+	std::vector<size_t> path;  ///< Member-name dict ids below the formal, outer -> inner.
+	tref base_type = nullptr;  ///< Member's base BA type tree.
+};
+
+/**
  * @brief Bundles stream mappings and type information for interpreter I/O.
  *
  * Usually populated manually or by Tau tree transformation and type inference.
@@ -478,6 +491,14 @@ struct io_context {
 	/// once its members are registered there instead (see
 	/// `adt_flatten_rewrite_io_def`, src/adt/adt_flatten.tmpl.h).
 	std::map<size_t, adt_stream_layout<node>> adt_streams;
+	/// The members of the tuple-typed formals of the definitions read so
+	/// far, keyed by the definition's symbol dict id and its arity as
+	/// written; one list per formal, empty for a formal that is not a
+	/// tuple. A call expands a tuple argument by the members its definition
+	/// was read with, so a later declaration of the type does not change
+	/// which member a formal binds (`adt_flatten_rewrite_ref`).
+	std::map<std::pair<size_t, size_t>,
+		std::vector<std::vector<adt_formal_member<node>>>> adt_formals;
 	input_streams_remap       input_remaps;    ///< Variable name → input stream.
 	output_streams_remap      output_remaps;   ///< Variable name → output stream.
 	/// Optional override for building a stream-id-0 console input stream;

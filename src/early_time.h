@@ -6,7 +6,7 @@
  * asks at a step before k, the warning that names them, and the rewrite
  * that writes today's start of each statement into the formula.
  *
- * The rule (language owner, December 2026): every specification starts at
+ * The rule: every specification starts at
  * t = 0, a time constraint is an absolute position, and a data atom that
  * reads back k steps is false at every step t < k, as a whole (so
  * `x[t-1] != 0` is false at step 0 while `!(x[t-1] = 0)` is true there).
@@ -40,6 +40,11 @@
  *   before step 0), so L is 1 there.
  * - fixed positions `x[3]`, reads at `t` and forward reads `x[t+k]` need
  *   no cover.
+ * - the formula φ of a semantic negation `-φ` is a specification of its
+ *   own, decided by its realizability: its reads are checked from L = 0,
+ *   and they do not move the start of the statement around it.
+ *   rewrite_explicit_time writes the starts of φ into it as guards, and
+ *   never shifts a statement that holds `-φ`.
  *
  * All time variables of a formula name the same step (the engine reads
  * `o1[t]` and `o1[s]` as the same position), so a guard on any of them
@@ -72,8 +77,8 @@ namespace idni::tau_lang {
  * default and on no option, help text or README table, because the engine
  * does not apply the rule yet: the step that does turns the warnings on
  * for good and deletes this switch. It is not an option of the options
- * repository on purpose: the language owner allows one obviously temporary
- * internal switch per development branch (December 2026), and a
+ * repository on purpose: the project allows one obviously temporary
+ * internal switch per development branch, and a
  * new option would change the option set that hosts such as the testnet
  * pin. The variable is read once, so nothing writes the switch while it is
  * read: `1` turns it on, unset, empty or `0` leaves it off, and any other
@@ -149,9 +154,11 @@ std::string early_time_warning(tref spec);
  * negated `&&`) is a clause of its own, starting at its own lookback.
  * - the always part with K > 0: when each of its statements is a top-level
  *   bare conjunct or `G B` with a body free of temporal operators, and none
- *   has a time constraint, a fixed position, a past operator, `A` or `E`,
+ *   has a time constraint, a fixed position, a past operator, `A`, `E` or
+ *   a semantic negation,
  *   every one is shifted forward by K (every stream offset
- *   + K). Otherwise every one is guarded: `G ([t > K-1] -> B)`, also a bare
+ *   + K). Otherwise every one is guarded (one with `A` or `E` may be
+ *   refused, see below): `G ([t > K-1] -> B)`, also a bare
  *   B, with the conjuncts of B that read no relative stream (`o2[0] = 0`)
  *   kept in a `G` of their own; `F ([t > K-1] && B)` for an `F` there. A
  *   statement that already holds before K is kept. Shifting some and
@@ -177,9 +184,19 @@ std::string early_time_warning(tref spec);
  * verdicts in every case.
  *
  * Refused besides: a definition that reads back or holds a past operator,
- * a `{ }` constant that reads back, a
+ * a `{ }` constant that reads back (the specification it holds reads a
+ * stream before the current step, `x[t-k]` with k > 0, in its main formula,
+ * in a definition that formula calls or in a constant inside them; today
+ * such a specification starts at its deepest read, and a covered read
+ * counts too, since it moves the start of the rest of the specification
+ * and of what the constant is combined with), a
  * statement under `<->`, `^^`, `?:`, a quantifier, `A`, `E` or a past
- * operator, two statements in one alternative of a disjunction, a read
+ * operator, a statement that starts after step 0 and holds an `A` read
+ * positively or an `E` read negatively (its guard would put the path
+ * operator under `->`, where the engine does not reduce `A`), or any `A`
+ * or `E` when the statement is neither an always nor a sometimes (its
+ * guard can ask the operator at every step; `A` and `E` inside a semantic
+ * negation do not count), two statements in one alternative of a disjunction, a read
  * back outside every statement beside one, and a negated sometimes in a
  * formula that reads back and holds `U`, `R`, `W` or a past operator
  * anywhere: there the engine does not start the negated sometimes with the

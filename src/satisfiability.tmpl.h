@@ -6,6 +6,7 @@
 #include "solver_types.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "heuristics/preprocess_placement.h"
+#include "bounded_cache.h"
 #include "global_limits.h"
 
 #include <cstdlib>
@@ -239,14 +240,8 @@ result<tref> transform_io_var(tref io_var, int_t time_point) {
 	int_t shift = get_io_var_shift<node>(io_var);
 	size_t type = tau::get(io_var).get_ba_type();
 	// The input/output data bit is assigned while parsing a *spec*; it is not
-	// derived from the `i`/`o` name prefix. So an io_var that reached here
-	// without going through spec parsing is neither is_input_variable() nor
-	// is_output_variable(), and testing only the former and falling to an
-	// `else` silently rebuilt such a variable as an *output*:
-	// transform_io_var(i1[t-2], 5) returned i1[3] with is_output_variable()
-	// == true. Every production caller does work on spec-parsed trees, which
-	// is exactly why the unclassified case must be reported rather than
-	// defaulted -- it is otherwise a wrong answer nothing reports.
+	// derived from the `i`/`o` name prefix. An unclassified variable is an
+	// error.
 	if (tau::get(io_var).is_input_variable())
 		return r.with_value(tau::trim(build_in_var_at_n<node>(
 			get_var_name_node<node>(io_var), time_point - shift, type)));
@@ -2214,8 +2209,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 
 	// Create the initial phase of the always part. A failed result (as
 	// opposed to an engaged `T`, which just means "no initial segment",
-	// the max_st_lookback == 0 case) is a normalization failure -- a D4
-	// bv-widening cap violation -- and must be propagated like every other
+	// the max_st_lookback == 0 case) is a normalization failure -- a width
+	// cap of the bitvector widening -- and must be propagated like every other
 	// guarded site below: continuing with `run = nullptr` would silently
 	// DROP the initial-run conjuncts and make the remaining search easier,
 	// i.e. answer satisfiable/realizable when it must not.
@@ -2545,8 +2540,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 						TAU_TO_STR(t)) }});
 	}
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, std::pair<int_t, int_t>>,
-		tref, subtree_pair_less<node, std::pair<int_t, int_t>>>;
+	// bounded: a running specification's updates ask at new start times
+	using cache_t = bounded_cache<std::pair<tref, std::pair<int_t, int_t>>,
+		tref, subtree_pair_less<node, std::pair<int_t, int_t>>, 0,
+		&cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	auto cache_key = [&](tref f) {
 		return std::make_pair(f,
@@ -3304,8 +3301,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// the memos are keyed on the formula as given; fm is rewritten below
 	[[maybe_unused]] const tref key_fm = fm;
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, std::pair<int_t, int_t>>,
-		bool, subtree_pair_less<node, std::pair<int_t, int_t>>>;
+	// bounded: a running specification's updates ask at new start times
+	using cache_t = bounded_cache<std::pair<tref, std::pair<int_t, int_t>>,
+		bool, subtree_pair_less<node, std::pair<int_t, int_t>>, 0,
+		&cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const auto cache_key = std::make_pair(key_fm,
 		std::make_pair(start_time, clause_aw_warm_up));
@@ -3430,7 +3429,8 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 			return pass_on_no_verdict(r);
 		}
 		// Keep the decision's report on the success path too: it carries
-		// the ltlsynt call count, which PWR-R6-01 measures.
+		// the ltlsynt call count, which the case [PWR-R6-01] of
+		// tests/unit/test_pointwise_revision.cpp reads.
 		const bool value = realizable.value();
 		r.merge(std::move(realizable));
 		LOG_TRACE << "is_tau_formula_sat/result: " << LOG_VAL(value);
@@ -3642,7 +3642,9 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 		LOG_DEBUG << "Every independent unit is valid: simplified to T";
 		return r.with_assert_check_value(tau::_T());
 	}
-	if (fv < 0) {
+	// is_tau_impl decides validity from step 0: a formula valid from there
+	// need not be valid from a later start (sometimes [t = 0])
+	if (fv < 0 && start_time == 0) {
 		// an undecided validity only means no simplification here
 		LOG_DEBUG << "Validity of the whole formula: " << LOG_FM(fm);
 		auto v = is_tau_impl<node>(tau::_T(), fm);
@@ -3701,8 +3703,12 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 			// sat routes to the LTL pipeline is decided there. So is a
 			// path of a formula kept as written that has a temporal
 			// operator below a negation: the unrolling refuses it, and
-			// is_tau_formula_sat normalizes it first.
+			// is_tau_formula_sat normalizes it first. And so is a path
+			// with an E, an A or a semantic negation, which the unrolling
+			// would read as the always and sometimes statements inside
+			// it: E (sometimes x) is not sometimes x.
 			if (sat_has_ltl_operators<node>(clause)
+				|| has_ctl_star_operators<node>(clause)
 				|| !temporal_layer_is_positive<node>(clause))
 			{
 				auto sat = is_tau_formula_sat<node>(clause, start_time,

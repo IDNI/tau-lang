@@ -11,7 +11,7 @@ add_repl_test(history_list_cmd-non_empty "1. history" "%1[^:]*/[^:]*%[^:]*: 1")
 # history store command
 add_repl_test(history_store_cmd-bf "1" ": 1")
 add_repl_test(history_store_cmd-wff "T" ": T")
-add_repl_test(history_store_cmd-tau "{T.}" "1")
+add_repl_test(history_store_cmd-tau "{T.}" "%1: \\{ *T\\. *\\}")
 
 # The BA constant parser rejects `x`/`x = 0` for their declared type, which
 # type inference reports as "Unable to parse ... with type ...".
@@ -30,6 +30,15 @@ add_repl_test(history_print_cmd-non_empty_last "1. T. history %-1" "%1[^:]*/[^:]
 # "History location does not exist" report)
 add_repl_test(history_ref-absolute_missing "1. mnf %5" "does not exist" NO_FAIL_REGEX)
 add_repl_test(history_ref-relative_missing "1. dnf %-5" "does not exist" NO_FAIL_REGEX)
+# a missing location is reported once, also by a command that can read its
+# argument two ways: a decision reads it as written and then folded, subst
+# tries a term and then a formula
+add_repl_test(history_ref-missing_reported_once "sat %3"
+	"History location does not exist" NO_TRACE
+	FAIL_REGEX "History location does not exist.*History location does not exist")
+add_repl_test(history_ref-missing_reported_once_by_subst "s %3 [x / y]"
+	"History location does not exist" NO_TRACE
+	FAIL_REGEX "History location does not exist.*History location does not exist|wrong type")
 
 # bare-statement pretty-printer coverage, migrated from test_tau_tree_printers.cpp
 

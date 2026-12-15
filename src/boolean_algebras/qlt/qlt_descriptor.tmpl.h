@@ -89,6 +89,11 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	using named::bf_constant;
 
 	static constexpr const char* type_name = "qlt";
+	/// The value order for atomless witness selection, independent of pool ids.
+	static std::weak_ordering witness_order(const qlt& x, const qlt& y) {
+		return x <=> y;
+	}
+
 	static constexpr int default_type_priority = 50;
 
 	/** @brief The 64-bit content hash: std::hash<qlt> keeps 32 bits on wasm32. */
@@ -196,7 +201,7 @@ struct ba_descriptor<qlt, node<PackBAs...>>
 	/**
 	 * @brief What a bare `0` (@p one false) or `1` written in a qlt term
 	 * stands for: the rational 0 or 1, the same value as `{0}:qlt` and
-	 * `{1}:qlt` (ruling of the language owner, 2 December 2026: "0 is just
+	 * `{1}:qlt` (as Ohad suggested: "0 is just
 	 * another rational"). The type check replaces it before any hook sees
 	 * it, so no later step reads it as an end of the order.
 	 *

@@ -422,6 +422,24 @@ tau_ba<BAs...> tau_ba<BAs...>::operator^(const tau_ba<BAs...>& other) const {
 	return *this + other;
 }
 
+/// The key trees pin_decided_key keeps alive, oldest first. One deque for
+/// the program, whichever translation unit decides, so that setting the cap
+/// releases every pin above it.
+inline std::deque<htref>& decided_key_pins() {
+	static std::deque<htref> pins;
+	static const bool reset_registered =
+		(on_reset([] { pins.clear(); }), true);
+	(void)reset_registered;
+	return pins;
+}
+
+/// Releases the oldest pins until at most `ba_decision_pins` are held. The
+/// option `ba-decision-pins` and the api setter call it when they set the cap.
+inline void trim_decided_key_pins() {
+	auto& pins = decided_key_pins();
+	while (pins.size() > ba_decision_pins) pins.pop_front();
+}
+
 /*
  * Memoise a Tau-BA constant/valid test over the element's main tree.
  *
@@ -462,13 +480,9 @@ tau_ba<BAs...> tau_ba<BAs...>::operator^(const tau_ba<BAs...>& other) const {
 /// `ba_decision_pins` handles are held, and 0 disables the pinning.
 template <typename node>
 static void pin_decided_key(tref key) {
-	static std::deque<htref> pins;
-	if (ba_decision_pins == 0) return;
-	static const bool reset_registered =
-		(on_reset([] { pins.clear(); }), true);
-	(void)reset_registered;
-	pins.push_back(tree<node>::geth(key));
-	while (pins.size() > ba_decision_pins) pins.pop_front();
+	if (ba_decision_pins != 0)
+		decided_key_pins().push_back(tree<node>::geth(key));
+	trim_decided_key_pins();
 }
 
 /**
@@ -1402,6 +1416,22 @@ result<std::optional<tref>> tau_one_condition(const tau_ba<BAs...>& x) {
 		else other.insert_or_assign(key, true);
 	}
 	return r.with_value(cond ? std::optional<tref>(cond) : std::nullopt);
+}
+
+// The scoped parameters of a block occur in its expanded specification and
+// in the term that records program-set operations on its input streams.
+template <typename... BAs, typename Transform>
+requires BAsPack<BAs...>
+std::optional<tau_ba<BAs...>> tau_map_parameter_formulas(
+	const tau_ba<BAs...>& x, const Transform& transform) {
+	using namespace tau_ba_detail;
+	if (run_values_depth || !x.nso_rr.main || !element_reads_uconst(x))
+		return std::nullopt;
+	tref main = expanded_main(x), term = element_term_tree(x);
+	tref new_main = transform(main);
+	tref new_term = term ? transform(term) : nullptr;
+	if (new_main == main && new_term == term) return std::nullopt;
+	return tau_ba<BAs...>({}, new_main, new_term);
 }
 
 template <typename... BAs>

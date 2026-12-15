@@ -82,7 +82,7 @@ add_sat_lookback_test(control_input_one_never_forced
 # A sometimes body that reads 800 steps back. Its flag was held up by an atom
 # for each of the 800 steps before its first possible drop, and every step
 # of the run the decision walks carried all of them: in a Devel build the
-# answer took 4 to 8 minutes in CI and over 15 minutes on lagrange (devel:
+# answer took 4 to 8 minutes in CI and over 15 minutes on a desktop (devel:
 # 2 to 4 s). In a Release build on a four-core laptop the case below took
 # 66 s before the fix and 0.05 s after it. `realizable` of the same formula
 # is decided by the data game, which only the time limit of the command

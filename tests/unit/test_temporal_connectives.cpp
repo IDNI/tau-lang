@@ -278,47 +278,47 @@ TEST_SUITE("temporal connectives — word synonyms for binary operators") {
 	// an equivalent one.
 
 	TEST_CASE("until is U") {
-		tref a = spec_main("(o1[t] = 1) until (o2[t] = 1).");
+		tref a = spec_main("(o1[t] = 1) U (o2[t] = 1).");
 		tref b = spec_main("(o1[t] = 1) until (o2[t] = 1).");
 		REQUIRE(a != nullptr); REQUIRE(b != nullptr);
-		CHECK(tau::get(a).to_str() == tau::get(b).to_str());
+		CHECK(tau::get(a) == tau::get(b));
 	}
 
 	TEST_CASE("release is R") {
-		tref a = spec_main("(o1[t] = 1) release (o2[t] = 1).");
+		tref a = spec_main("(o1[t] = 1) R (o2[t] = 1).");
 		tref b = spec_main("(o1[t] = 1) release (o2[t] = 1).");
 		REQUIRE(a != nullptr); REQUIRE(b != nullptr);
-		CHECK(tau::get(a).to_str() == tau::get(b).to_str());
+		CHECK(tau::get(a) == tau::get(b));
 	}
 
 	TEST_CASE("weak_until is W") {
-		tref a = spec_main("(o1[t] = 1) weak_until (o2[t] = 1).");
+		tref a = spec_main("(o1[t] = 1) W (o2[t] = 1).");
 		tref b = spec_main("(o1[t] = 1) weak_until (o2[t] = 1).");
 		REQUIRE(a != nullptr); REQUIRE(b != nullptr);
-		CHECK(tau::get(a).to_str() == tau::get(b).to_str());
+		CHECK(tau::get(a) == tau::get(b));
 	}
 
 	TEST_CASE("since is S") {
-		tref a = spec_main("(o1[t] = 1) since (o2[t] = 1).");
+		tref a = spec_main("(o1[t] = 1) S (o2[t] = 1).");
 		tref b = spec_main("(o1[t] = 1) since (o2[t] = 1).");
 		REQUIRE(a != nullptr); REQUIRE(b != nullptr);
-		CHECK(tau::get(a).to_str() == tau::get(b).to_str());
+		CHECK(tau::get(a) == tau::get(b));
 	}
 
 	TEST_CASE("trigger is T") {
-		tref a = spec_main("(o1[t] = 1) trigger (o2[t] = 1).");
+		tref a = spec_main("(o1[t] = 1) T (o2[t] = 1).");
 		tref b = spec_main("(o1[t] = 1) trigger (o2[t] = 1).");
 		REQUIRE(a != nullptr); REQUIRE(b != nullptr);
-		CHECK(tau::get(a).to_str() == tau::get(b).to_str());
+		CHECK(tau::get(a) == tau::get(b));
 	}
 
 	TEST_CASE("word forms nest and mix with letter forms") {
 		tref a = spec_main(
-		    "G ((o1[t] = 1) until ((o2[t] = 1) since (o3[t] = 1))).");
+		    "G ((o1[t] = 1) U ((o2[t] = 1) since (o3[t] = 1))).");
 		tref b = spec_main(
-		    "G ((o1[t] = 1) until ((o2[t] = 1) since (o3[t] = 1))).");
+		    "G ((o1[t] = 1) until ((o2[t] = 1) S (o3[t] = 1))).");
 		REQUIRE(a != nullptr); REQUIRE(b != nullptr);
-		CHECK(tau::get(a).to_str() == tau::get(b).to_str());
+		CHECK(tau::get(a) == tau::get(b));
 	}
 
 	TEST_CASE("an identifier starting with a synonym word still parses "
