@@ -2730,10 +2730,16 @@ result<tref> shift_forward_references(tref fm) {
 			return tau::get(n).find_top(
 				is_future_temporal_quantifier<node>) != nullptr;
 		};
+		// the bodies of each name; a head is a call wrapped in a formula
+		// or a term
 		std::map<size_t, trefs> named;
-		for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>))
-			named[get_rr_sig<node>(tau::get(d).first()).name]
-				.push_back(tau::get(d).second());
+		trefs heads;
+		for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>)) {
+			heads.push_back(tau::get(d).first());
+			if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>))
+				named[get_rr_sig<node>(h).name]
+					.push_back(tau::get(d).second());
+		}
 		// the bodies `c` reaches through its calls
 		auto reached = [&](tref c) {
 			trefs out, todo{ c };
@@ -2758,8 +2764,9 @@ result<tref> shift_forward_references(tref fm) {
 		};
 		trefs formulas;
 		for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
-			if (std::ranges::find(bodies, w) == bodies.end())
-				formulas.push_back(w);
+			if (std::ranges::find(bodies, w) == bodies.end()
+				&& std::ranges::find(heads, w) == heads.end())
+					formulas.push_back(w);
 		const bool one_always = formulas.size() == 1
 			&& tau::get(formulas[0]).child_is(tau::wff_always)
 			&& get_cnf_wff_clauses<node>(formulas[0]).size() == 1
