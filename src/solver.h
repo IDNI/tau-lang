@@ -152,8 +152,8 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
  * @brief Solves the given equation system.
  *
  * Tries the maximal solution of the equality (unless `options.mode` is
- * minimum), then the minimal one, keeping each unless an inequality
- * reduces to F under it; maximum and minimum mode stop there. General mode then
+ * minimum), then the minimal one, keeping a candidate when every inequality
+ * holds under it. Maximum and minimum mode stop there. General mode then
  * solves the inequalities alone, or composes them with the LGRS of the
  * equality.
  * @tparam node Tree node type.
