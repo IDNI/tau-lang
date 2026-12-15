@@ -152,6 +152,11 @@ add_repl_test(solver_cmd-capture_equation_beside_a_variable
 	"solve (x:sbf = 0 && \\$a = \\$b)"
 	"x := \\{ 0 \\}:sbf" FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "did not reduce|undecided|no solution|UNKNOWN|rror" REQUIRES sbf)
+# The check of a tau value reads the captures as the solver does.
+add_repl_test(solver_cmd-capture_equation_beside_a_tau_variable
+	"solve (x = 0 && \\$a = \\$b)"
+	"x := \\{ F \\}:tau" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "does not satisfy|no solution|UNKNOWN|rror")
 add_repl_test(solver_cmd-capture_inequality_beside_a_variable
 	"solve (x:sbf != 0 && \\$a != 0)"
 	"x := \\{ 1 \\}:sbf" FLAGS --benchmarks=false NO_TRACE
@@ -904,18 +909,12 @@ add_repl_test(solver_cmd-parameter_read_beside_a_stream_min
 	"<:c> := \\{ F \\}:tau[\r\n]+[ \t]*x := \\{ always o2\\[t\\]:tau = 0 \\}:tau"
 	FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "does not satisfy|no solution|no minimum|UNKNOWN|rror" REQUIRES ltlsynt)
-# BUG: a comparison of free captures holds for some values of them, so the
-# formula above with `$a = $b` beside it has the same solutions. tau
-# answers instead that the solution it built does not satisfy the formula.
+# A comparison of free captures holds for some values of them, so the
+# formula above with `$a = $b` beside it has the same solutions.
 add_repl_test(solver_cmd-parameter_read_beside_a_stream_and_a_capture_equation
 	"solve ${_c_block} && \\$a = \\$b" "x := \\{ always o2\\[t\\]:tau'? = 0 \\}:tau"
 	FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "does not satisfy|no solution|UNKNOWN|rror" REQUIRES ltlsynt)
-if(TEST test_repl-solver_cmd-parameter_read_beside_a_stream_and_a_capture_equation)
-	set_tests_properties(
-		test_repl-solver_cmd-parameter_read_beside_a_stream_and_a_capture_equation
-		PROPERTIES WILL_FAIL TRUE)
-endif()
 # Two qlt constants that only a block reads: neither is asked for, and each
 # takes the zero of the order.
 add_repl_test(solver_cmd-two_point_parameters_read_beside_streams
