@@ -131,6 +131,22 @@ TEST_SUITE("Tau API - memory budget") {
 		CHECK_FALSE( refused.has_value() );
 	}
 
+	// sat calls simplify, infer and the rest through the api, each a call
+	// of its own: none of them is refused once sat was allowed to start.
+	// The formula reads no stream, so no self-check runs on the verdict.
+	TEST_CASE("a call allowed to start keeps the value of the calls it makes") {
+		budget_guard g;
+		tau_api::set_tref_budget(0);
+		const size_t before = tau_api::tref_count();
+		tau_api::set_tref_budget(before + 1);
+		auto allowed = tau_api::sat("(ex x:sbf (x & y:sbf = 0 "
+			"&& (x | z:sbf) != 0)) && y:sbf != 0");
+		INFO(report_text_of(allowed));
+		REQUIRE( allowed.has_value() );
+		CHECK( allowed.value() );
+		CHECK( tau_api::tref_count() > before + 1 );
+	}
+
 	TEST_CASE("a refusal is not a verdict: is_term and is_formula refuse") {
 		budget_guard g;
 		tau_api::set_tref_budget(0);
@@ -169,37 +185,6 @@ TEST_SUITE("Tau API - memory budget") {
 		// A cap the store already fits under admits the very next call.
 		tau_api::set_tref_budget(0);
 		CHECK( tau_api::get_formula("x = 0").has_value() );
-	}
-
-	// The scope nests, so an api method calling another one must not be
-	// mistaken for a second unit of work.
-	TEST_CASE("nested scopes leave the outermost bookkeeping alone") {
-		budget_guard g;
-		tau_api::set_tref_budget(0);
-		{
-			budget_scope<node_t> outer;
-			const size_t before = tref_budget_last_before;
-			{
-				budget_scope<node_t> inner;
-				CHECK( tref_budget_last_before == before );
-			}
-			// The inner scope closing must not have stamped the
-			// after mark: the outermost one owns it.
-			CHECK( tref_budget_last_before == before );
-		}
-	}
-
-	TEST_CASE("residue reports the growth a unit of work left behind") {
-		budget_guard g;
-		tau_api::set_tref_budget(0);
-		{
-			budget_scope<node_t> scope;
-			auto fm = tau_api::get_term(
-				"(a & b & c) | (d & e & f) | (g & h)");
-			REQUIRE( fm.has_value() );
-		}
-		// Parsing a formula the store has not seen interns nodes for it.
-		CHECK( budget_scope<node_t>::residue() > 0 );
 	}
 
 	// A full bdd node table makes the value of the call unknown: the api

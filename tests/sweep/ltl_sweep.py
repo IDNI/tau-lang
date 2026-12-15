@@ -13,6 +13,10 @@ and the formula is evaluated on the lasso of the printed trace.
 
 Exit status 0 means no defect. A defect prints one line; --out keeps a record
 per formula, and a rerun with the same --out skips the formulas it holds.
+A formula whose realizability or validity Spot does not answer (a failed or
+timed-out ltlsynt or ltlfilt) is checked against nothing: the sweep prints
+their count, and more than 1 % of the formulas it asked Spot about is a
+defect.
 
     ltl_sweep.py --tau build/release/tau --mode n2 --jobs 8
 """
@@ -402,6 +406,21 @@ def verdict(s):
     return True if s == 'T' else False if s == 'F' else None
 
 
+# The share of the scoped formulas Spot was asked about that may go without
+# its answer, which leaves their realizable, sat and valid unchecked.
+SPOT_UNANSWERED_SHARE = 0.01
+
+
+def spot_asked(rec):
+    """Whether check asked Spot about a formula whose verdicts it compares."""
+    return rec.get('scoped') and 'spot_real' in rec
+
+
+def spot_unanswered(rec):
+    """Whether Spot gave no realizability or validity answer for rec."""
+    return None in rec['spot_real'] or rec['spot_valid'] is None
+
+
 def check(f):
     rec = {'f': f, 'txt': tau_str(f), 'scoped': scoped(f), 'n': nops(f), 'bad': []}
     res = run_tau(f)
@@ -679,6 +698,12 @@ def main():
         sink.close()
     defects = [(x['txt'], b) for x in recs.values() for b in x['bad']]
     defects += [(x['txt'] + ' on ' + x['pat'], b) for x in runs for b in x['bad']]
+    asked = [x for x in recs.values() if spot_asked(x)]
+    unanswered = sum(1 for x in asked if spot_unanswered(x))
+    print(f'{unanswered} of {len(asked)} formulas without an answer of Spot', flush=True)
+    if unanswered > SPOT_UNANSWERED_SHARE * len(asked):
+        defects.append((f'{unanswered} of {len(asked)} formulas',
+                        ['spot-unanswered', f'more than {SPOT_UNANSWERED_SHARE:.0%}']))
     kinds = collections.Counter(b[0] for _, b in defects)
     print(f'{len(defects)} defects', dict(kinds))
     for t, b in sorted(defects, key=lambda d: len(d[0]))[:30]:

@@ -303,6 +303,44 @@ TEST_SUITE("cpp_codegen emit_program from a program_desc") {
 		// a witness-bearing step() builds no strategy table
 		CHECK(!has(s, "strat_"));
 	}
+
+	// An edge names a witness by the prop of its output, and the witness
+	// sets that output's member.
+	TEST_CASE("a witness sets the member of the output it names") {
+		program_desc d;
+		d.class_name = "Member";
+		d.num_states = 1;
+		d.outputs = { { "o.a", "o_a", field_kind::witness } };
+		d.needs_tau_link = true;
+		d.edges.resize(1);
+		edge_desc e;
+		e.witness_ctors = { { "o.a", "make_a()" } };
+		d.edges[0].push_back(e);
+		std::ostringstream os;
+		auto r = emit_program(d, os);
+		REQUIRE(r.has_value());
+		const std::string s = os.str();
+		CHECK(has(s, "tref o_a = nullptr;"));
+		CHECK(has(s, "static const tref w_s0_e0_o_a = make_a();"));
+		CHECK(has(s, "o.o_a = w_s0_e0_o_a;"));
+	}
+
+	TEST_CASE("a witness of a prop no witness output has is refused") {
+		program_desc d;
+		d.class_name = "Unnamed";
+		d.num_states = 1;
+		d.outputs = { { "w", "w", field_kind::witness } };
+		d.needs_tau_link = true;
+		d.edges.resize(1);
+		edge_desc e;
+		e.witness_ctors = { { "v", "make_v()" } };
+		d.edges[0].push_back(e);
+		std::ostringstream os;
+		auto r = emit_program(d, os);
+		CHECK(!r.has_value());
+		CHECK(report_has_code(r.report(), code::invalid_argument));
+		CHECK(os.str().empty());
+	}
 }
 
 #ifdef TAU_PACK_HAS_BA_BV

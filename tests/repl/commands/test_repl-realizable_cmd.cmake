@@ -621,8 +621,9 @@ add_repl_test(realizable_cmd-ltl_many_sorted-ms_0250_6_type_comprehensive_six_ty
 # EQUIV-01: r1 == r2, and CHECK(r1) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-equiv_01_r1_g_o_eq_0 "realizable G (o1[t] = 0)." ": T")
 add_repl_test(realizable_cmd-ltl_correctness-equiv_01_r2_not_f_not_o_eq_0 "realizable ! F (! (o1[t] = 0))." ": T")
-# EQUIV-03: r1 == r2 (identical spec), and CHECK(r1) -> both T
+# EQUIV-03: F(o=0) == T U (o=0); r1 == r2, and CHECK(r1) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-equiv_03_r1_f_o_eq_0 "realizable F (o1[t] = 0)." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-ltl_correctness-equiv_03_r2_t_until_o_eq_0 "realizable T until (o1[t] = 0)." ": T" REQUIRES ltlsynt)
 # EQUIV-04: r1 == r2, and CHECK(r1) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-equiv_04_r1_g_o_eq_0_and_g_o_eq_0 "realizable G (o1[t] = 0) && G (o1[t] = 0)." ": T")
 # EQUIV-05: r1 == r2, and CHECK(r1) -> both T
@@ -651,11 +652,11 @@ add_repl_test(realizable_cmd-ltl_correctness-equiv_17_r1_g_o_sbf_x_and_y "realiz
 add_repl_test(realizable_cmd-ltl_correctness-equiv_17_r2_not_f_not_o_sbf_x_and_y "realizable ! F (! (o1[t]:sbf = {X & Y}:sbf))." ": T")
 # EQUIV-18: r1 == r2, and CHECK(r1) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-equiv_18_r1_g_o_sbf_x_and_y_and_g_o_sbf_x_and_y "realizable G (o1[t]:sbf = {X & Y}:sbf) && G (o1[t]:sbf = {X & Y}:sbf)." ": T")
-# EQUIV-02/08/11/12: C++ checks r1 == r2 only; both are T (output-controlled).
+# EQUIV-02/08/11/12: r1 == r2, and CHECK(r1) -> both T (output-controlled).
 add_repl_test(realizable_cmd-ltl_correctness-equiv_02_r2_not_f_not_o_eq_1 "realizable ! F (! (o1[t] = 1))." ": T")
 # EQUIV-08: (o=0) R (o=1) == !(!(o=0) U !(o=1)); release satisfied by o=1 forever -> both T.
 add_repl_test(realizable_cmd-ltl_correctness-equiv_08_r1_o_eq_0_release_o_eq_1 "realizable (o1[t] = 0) release (o1[t] = 1)." ": T" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-ltl_correctness-equiv_08_r2_not_not_o_eq_0_until_not_o_eq_1 "realizable ! (! (o1[t] = 0)) until (! (o1[t] = 1))." ": T" REQUIRES ltlsynt)
+add_repl_test(realizable_cmd-ltl_correctness-equiv_08_r2_not_not_o_eq_0_until_not_o_eq_1 "realizable ! ((! (o1[t] = 0)) until (! (o1[t] = 1)))." ": T" REQUIRES ltlsynt)
 # EQUIV-11: !!G(o=0) == G(o=0); G(o=0) realizable -> both T.
 add_repl_test(realizable_cmd-ltl_correctness-equiv_11_r2_not_not_g_o_eq_0 "realizable ! ! G (o1[t] = 0)." ": T")
 # EQUIV-12: !!F(o=1) == F(o=1); F(o=1) realizable -> both T.
@@ -679,7 +680,7 @@ add_repl_test(realizable_cmd-ltl_correctness-cross_06_safe_o_sbf_x_and_y "realiz
 # CROSS-07: ltl_r == safe_r, and CHECK(ltl_r) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-cross_07_ltl_g_o_bv8_b10110101 "realizable G (o1[t]:bv[8] = {#b10110101}:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_correctness-cross_07_safe_o_bv8_b10110101 "realizable (o1[t]:bv[8] = {#b10110101}:bv[8])." ": T")
-# CROSS-08: C++ checks ltl_r == safe_r only; the title says UNREALIZABLE but nothing asserts it.
+# CROSS-08: ltl_r == safe_r, and CHECK(ltl_r) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-cross_08_ltl_g_o_and_o_eq_0 "realizable G ((o1[t] & o1[t]) = 0)." ": T")
 add_repl_test(realizable_cmd-ltl_correctness-cross_08_safe_o_and_o_eq_0 "realizable ((o1[t] & o1[t]) = 0)." ": T")
 # The adversarial-strategy TEST_SUITE is migrated in test_repl-run_cmd.cmake.
@@ -1156,7 +1157,8 @@ add_repl_test(realizable_cmd-data_game_order_types_outputs_climb
 # for equality codes; the data game codes it by its bits instead.
 add_repl_test(realizable_cmd-data_game_small_type_equalities
 	"realizable (G(F(o1[t]:bv[2] = i1[t-1]:bv[2]))) && (G(F(o2[t]:bv[2] = i1[t-2]:bv[2]))) && (F(G(o2[t]:bv[2] != o1[t-1]:bv[2])))"
-	"REALIZABLE \\(data game\\)" REQUIRES ltlsynt)
+	"REALIZABLE \\(data game\\)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
 
 # The data game reads a skeleton of more than 30 propositions (33 here); only
 # the product game of Algorithm D enumerates their assignments and is capped.
@@ -1172,6 +1174,13 @@ add_repl_test(realizable_cmd-data_game_many_props
 add_repl_test(realizable_cmd-sbf_decode_atom_decided_by_earlier_values
 	"realizable G (F (((o1[t]:sbf | i1[t]:sbf) & (o2[t]:sbf)') != ((o1[t]:sbf)' | o2[t]:sbf)))"
 	": T" FAIL_REGEX "Segmentation|Aborted|core dumped|Error" REQUIRES ltlsynt)
+
+# The self-check runs the specification and reads its clauses on the trace.
+# A time constraint in a clause that reads no step before t gives the run no
+# warm-up, so the trace has o1 = 1 from step 0 on, as the clause asks.
+add_repl_test(realizable_cmd-self_check_time_constraint_without_lookback
+	"realizable always (o1[t]:sbf = 1 && ([t > 2] -> o2[t]:sbf = 1))"
+	": T" FAIL_REGEX "UNKNOWN|violates|contradicts|Error" REQUIRES ltlsynt)
 
 # With bv-widening an output equated with arithmetic keeps the low bits of the
 # exact value (README, "Exact (widened) arithmetic mode"). The self-check
@@ -1551,7 +1560,7 @@ add_multiline_repl_test(realizable_cmd-patch_false_at_the_chosen_constant_is_dec
 	STDIN "run 3 steps u[t] = i[t] && o[t]:sbf = <:c>.\\nF.\\no[t]:sbf & <:c> != 0.\\nF.\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1|pdated specification")
 
-# Review of the named values (Astra, 2 December). 1: an undecided data game
+# Review of the named values. 1: an undecided data game
 # must not become F through an abstraction that lets the environment set a
 # comparison with a constant step by step; c = 0 wins.
 # CONTROL: the development branch gives this answer too (the first branch
@@ -1595,7 +1604,7 @@ add_multiline_repl_test(realizable_cmd-run_prints_only_the_accepted_value
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 1[\r\n]"
 	STDIN "run 2 steps (G(o1[t]:sbf = <:c>:sbf && <:c> = 1) && G(o2[t]:qlt = <:d>:qlt)) || G(o1[t]:sbf = <:c>:sbf && <:c> = 0).\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[[0-9]\\] *:= 1|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1[\r\n].*o1\\[[0-9]\\] *:= 0|o1\\[[2-9]\\] *:=|rror|UNKNOWN|Assertion|Segmentation fault|terminate called")
-# Under the least-model rule (6 December, open to Ohad) an sbf value other
+# Under the least-model rule an sbf value other
 # than 0 that the condition does not force has no order to be the least
 # by, and the run is refused (UNKNOWN). The cases below pinned one such
 # value in every session; they now expect the refusal in every session.
@@ -1624,18 +1633,22 @@ add_multiline_repl_test(realizable_cmd-constant_value_renamed
 # A member of a constant of a tuple type is a constant too: <:c>.a is one
 # value, chosen before the first input, so it cannot follow i1[0]. It was
 # flattened into a free variable `:c.a`, and these were T (review of the
-# constants group, Astra).
+# constants group). An annotation after the member path types the member.
 add_repl_test(realizable_cmd-constant_member_before_the_input
-	"type Pair = {a:sbf, b:sbf}. realizable G(o1[t]:sbf = <:c>.a:Pair) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	"type Pair = {a:sbf, b:sbf}. realizable G(o1[t]:sbf = <:c>.a:sbf) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-sat_constant_member_before_the_input
-	"type Pair = {a:sbf, b:sbf}. sat G(o1[t]:sbf = <:c>.a:Pair) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
+	"type Pair = {a:sbf, b:sbf}. sat G(o1[t]:sbf = <:c>.a:sbf) && (G(i1[0]:sbf = 0 && o1[0]:sbf = 0) || G(i1[0]:sbf != 0 && o1[0]:sbf != 0))"
 	": F" FAIL_REGEX ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-constant_member_is_a_constant
+	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:sbf)"
+	"<:c>[.]a" FAIL_REGEX "[^<]:c[.]a")
+# the tuple type after a member path is not the member's type
+add_repl_test(realizable_cmd-constant_member_annotated_with_its_tuple_type_refused
 	"type Pair = {a:sbf, b:sbf}. n G(o1[t]:sbf = <:c>.a:Pair)"
-	"<:c.a>" FAIL_REGEX "[^<]:c[.]a")
+	"Incompatible type information in <:c>[.]a, expected :sbf, found :Pair" NO_FAIL_REGEX)
 
-# Review of round 2 (Astra, 3 December). The value of a constant is a
+# Review of round 2. The value of a constant is a
 # function of the specification alone: the same after either primer, and
 # through a history entry, whose printed order follows the session.
 add_multiline_repl_test(realizable_cmd-constant_value_after_primer_a_via_history
@@ -1679,7 +1692,7 @@ add_multiline_repl_test(realizable_cmd-control_rational_constant_takes_a_rationa
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ -?[0-9]+(/[0-9]+)? \\}:qlt[\r\n].*o\\[0\\] := -?[0-9]+(/[0-9]+)?[\r\n].*o\\[1\\] := -?[0-9]+(/[0-9]+)?[\r\n]"
 	STDIN "run 2 steps G(o[t]:qlt = <:c>:qlt && <:c> != {0}:qlt).\\nq\\nq\\n"
 	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |<:c>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 0 \\}|o\\[[0-9]\\] *:= 0[\r\n]|o\\[[2-9]\\] *:=|UNKNOWN|rror|unsat|Assertion|Segmentation fault|terminate called")
-# Review of round 3 (Astra, 3 December), items 1, 2 and 4.
+# Review of round 3, items 1, 2 and 4.
 # 1. The same run after a session met a or b first: the condition c != 0
 # && c != 1 reads no written value, and its one path is solved to x1' in
 # both sessions, in either order of the conjuncts. (Sorted by printed form,
@@ -1814,7 +1827,7 @@ add_multiline_repl_test(realizable_cmd-run_input_reads_the_chosen_constant
 	STDIN "run 4 steps G (<:c>:sbf = 0 && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n<:c>:sbf != 0.\\n<:c>:sbf = 0.\\nF.\\nT.\\nq\\n"
 	FAIL_REGEX "rror")
 
-# Determinism (owner, 2 December): the same input prints the same text in
+# Determinism: the same input prints the same text in
 # every run and session. A run prints the values it chose in the order the
 # constants first occur in the text, on the safety route and on the game
 # route, fresh and after other commands, whatever their names.

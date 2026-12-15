@@ -6,16 +6,16 @@
 // produce a strengthened spec Φ_pref = Φ ∧ tie_breakers(≼).
 //
 // Realisability gate: each preference is conjuncted in declaration order;
-// preferences that would render the spec unrealisable are dropped (logged).
-// This realises a "lex-priority" semantics — earlier preferences win over
-// later ones when in conflict.
+// preferences that would render the spec unrealisable are dropped, and the
+// report says which and why. This realises a "lex-priority" semantics —
+// earlier preferences win over later ones when in conflict.
 //
 // USAGE:
 //   preference_order po;
 //   po.entries.push_back({"o1", "0"});  // prefer o1 = 0 always
 //   po.entries.push_back({"o2", "1"});  // prefer o2 = 1 always
-//   tref strengthened = apply_preferences<node_t>(spec, po);
-//   auto interp = api<node_t>::get_interpreter(strengthened);
+//   result<tref> strengthened = apply_preferences<node_t>(spec, po);
+//   auto interp = api<node_t>::get_interpreter(strengthened.value());
 
 #ifndef __IDNI__TAU__PREFERENCES_H__
 #define __IDNI__TAU__PREFERENCES_H__
@@ -47,13 +47,15 @@ struct preference_order {
 /**
  * @brief Strengthen `spec` with tie-breaker clauses derived from `po`.
  *
- * Each entry becomes the clause `G(var[t] = value)`. Preferences are
+ * Each entry becomes the clause `G(var[t] = value)`, built from the stream
+ * and the value, each read as one term on its own. Preferences are
  * conjuncted in declaration order; each is gated on realisability of the
- * spec-so-far ∧ this-preference (a CTL* spec is reduced to LTL first).
- * Failing preferences are silently dropped (logged at DEBUG level). A
- * preference whose clause fails to parse, whose type conflicts with the
- * spec, or whose realizability check comes back undecided, is dropped the
- * same way. Runs one realizability check per entry.
+ * spec-so-far ∧ this-preference (a CTL* spec is reduced to LTL first). A
+ * preference is dropped when its stream or its value is no single term,
+ * when its type conflicts with the spec, when it makes the spec
+ * unrealizable, or when its realizability comes back undecided: the report
+ * keeps each dropped preference as a rejected candidate that names it and
+ * says why. Runs one realizability check per entry.
  * @tparam node Tree node type.
  * @param spec Formula of the specification to strengthen (a `wff`), its
  * definitions applied.
@@ -62,36 +64,49 @@ struct preference_order {
  * whole conjunction; @p spec unchanged when no preference is kept.
  */
 template <NodeType node>
-tref apply_preferences(tref spec, const preference_order& po) {
+result<tref> apply_preferences(tref spec, const preference_order& po) {
 	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<tref> r;
 	TAU_LOG_TRACE << "apply_preferences/spec: " << LOG_FM(spec);
-	if (po.entries.empty()) return spec;
-
-	tref result = spec;
+	tref strengthened = spec;
 	for (const auto& entry : po.entries) {
-		// Build the temporal preference clause: G(var[t] = preferred_value).
-		// String-parse via api::get_formula, which handles all type / BA
-		// machinery uniformly.
-		std::string pref_str = "G(" + entry.var_name + "[t] = "
-		                       + entry.preferred_value + ")";
-		auto pref_res = api<node>::get_formula(pref_str);
-		tref pref_clause = pref_res.has_value() ? pref_res.value() : nullptr;
-		if (pref_clause == nullptr) {
-			// Parse failed (typo in var name, value-type mismatch, etc.).
-			// Skip; do not corrupt the spec.
-			TAU_LOG_DEBUG << "Preference on " << entry.var_name
-				<< " dropped, its clause does not parse: "
-				<< pref_str;
+		// the report of the preference, and its name in the report
+		report cand;
+		const std::string named = entry.var_name + " = "
+			+ entry.preferred_value;
+		auto drop = [&](std::string_view why) {
+			TAU_LOG_DEBUG << "Preference " << named << " dropped: " << why;
+			append_rejected_candidate(r, why, named, std::move(cand));
+		};
+		// The clause G(var[t] = value), built from the stream and the
+		// value, each read as one term: a value cannot close the clause
+		// and add one of its own.
+		auto var_r = api<node>::get_term(entry.var_name + "[t]");
+		const tref var = var_r.has_value() ? var_r.value() : nullptr;
+		cand.append(std::move(var_r).report());
+		if (!var || !(tt(var) | tau::variable | tau::io_var)) {
+			drop("the preference is dropped: its stream is no stream "
+				"name");
 			continue;
 		}
+		auto value_r = api<node>::get_term(entry.preferred_value);
+		const tref value = value_r.has_value() ? value_r.value() : nullptr;
+		cand.append(std::move(value_r).report());
+		if (!value) {
+			drop("the preference is dropped: its value is no single term");
+			continue;
+		}
+		const tref pref_clause = tau::build_wff_always(
+			tau::build_bf_eq(var, value));
 		// Typed whole, as a parsed spec is: the clause's stream takes the
 		// type the spec gives it, or the default.
 		tref candidate = infer_ba_types<node>(
-			tau::build_wff_and(result, pref_clause)).first;
-		if (candidate == nullptr) {
-			TAU_LOG_DEBUG << "Preference on " << entry.var_name
-				<< " dropped, its type conflicts with the spec: "
-				<< LOG_FM(pref_clause);
+			tau::build_wff_and(strengthened, pref_clause), nullptr,
+			nullptr, { .diagnostics = &cand }).first;
+		if (candidate == nullptr || cand.has_error()) {
+			drop("the preference is dropped: its type conflicts with the "
+				"spec");
 			continue;
 		}
 		// IN-2 / IN-R4: the realizability check can be undecided (backend
@@ -108,29 +123,27 @@ tref apply_preferences(tref spec, const preference_order& po) {
 				false));
 			return r.with_value(real);
 		}();
-		if (!verdict.has_value()) {
-			TAU_LOG_DEBUG << "Preference on " << entry.var_name
-				<< " dropped, realizability could not be decided";
-			// a dropped preference is a warning of the operation, not a
-			// failure; the report waits for the next boundary
-			report dropped = std::move(verdict).report();
-			dropped.demote_errors_to_warnings();
-			dropped.warning("the preference is dropped: its realizability "
-				"could not be decided", {{label::name, entry.var_name}});
-			note_pending_report(std::move(dropped));
+		const std::optional<bool> decided = verdict.has_value()
+			? std::optional<bool>(verdict.value()) : std::nullopt;
+		cand.append(std::move(verdict).report());
+		if (!decided) {
+			drop("the preference is dropped: its realizability could not "
+				"be decided");
 			continue;
 		}
-		bool ok = verdict.value();
-		if (ok) {
-			result = candidate;
-			TAU_LOG_DEBUG << "Preference kept, the spec stays realizable: "
-				<< LOG_FM(pref_clause);
-		} else TAU_LOG_DEBUG << "Preference on " << entry.var_name
-			<< " dropped, it makes the spec unrealizable: "
+		if (!*decided) {
+			drop("the preference is dropped: it makes the spec "
+				"unrealizable");
+			continue;
+		}
+		strengthened = candidate;
+		r.append(std::move(cand));
+		TAU_LOG_DEBUG << "Preference kept, the spec stays realizable: "
 			<< LOG_FM(pref_clause);
 	}
-	TAU_LOG_TRACE << "apply_preferences/result: " << LOG_FM(result);
-	return result;
+	TAU_LOG_TRACE << "apply_preferences/strengthened: "
+		<< LOG_FM(strengthened);
+	return r.with_assert_check_value(strengthened);
 }
 
 } // namespace idni::tau_lang

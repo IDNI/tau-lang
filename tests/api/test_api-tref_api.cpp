@@ -32,35 +32,45 @@ TEST_SUITE("Tau API - settings") {
 		CHECK(tau::get(xyz)[0].is(tau::bf_and));
 	}
 
+	// the printer breaks lines inside a temporal or quantified formula
 	TEST_CASE("set_indenting") {
-		// tau_api::set_indenting(true); // TODO
-		auto r = tau_api::get_formula("x = 0 && z = 0 || y = 1");
-		CHECK(r.has_value());
+		const bool saved = pretty_printer_indenting;
+		auto r = tau_api::get_formula(
+			"always (o1[t]:sbf = 0 && o2[t]:sbf = 0)");
+		REQUIRE(r.has_value());
 		tref fm = r.value();
-		std::string got = tau_api::to_str(fm);
-		std::string expected = "x = 0 && z = 0 || y = 1";
-		CHECK(got == expected);
+		tau_api::set_indenting(true);
+		const std::string on = tau_api::to_str(fm);
 		tau_api::set_indenting(false);
-		got = tau_api::to_str(fm);
-		expected = "x = 0 && z = 0 || y = 1";
-		CHECK(got == expected);
+		const std::string off = tau_api::to_str(fm);
+		tau_api::set_indenting(saved);
+		CHECK(on.find('\n') != std::string::npos);
+		CHECK(off.find('\n') == std::string::npos);
+		// the same text, laid out differently
+		auto squeezed = [](std::string s) {
+			std::erase_if(s, [](char c) {
+				return c == ' ' || c == '\t' || c == '\n'; });
+			return s;
+		};
+		CHECK(squeezed(on) == squeezed(off));
 	}
 
+	// highlighting colors the text when the terminal colors are on
 	TEST_CASE("set_highlighting") {
-		// tau_api::set_highlighting(true); // TODO
+		const bool saved_colors = idni::TC.enabled;
+		const bool saved = pretty_printer_highlighting;
 		auto r = tau_api::get_formula("x = 0 && z = 0 || y = 1");
-		CHECK(r.has_value());
+		REQUIRE(r.has_value());
 		tref fm = r.value();
-		std::string got = tau_api::to_str(fm);
-		std::string expected = "x = 0 && z = 0 || y = 1";
-		CHECK(got == expected);
+		tau_api::set_colors(true);
+		tau_api::set_highlighting(true);
+		const std::string on = tau_api::to_str(fm);
 		tau_api::set_highlighting(false);
-		r = tau_api::get_formula("x = 0 && z = 0 || y = 1");
-		CHECK(r.has_value());
-		fm = r.value();
-		got = tau_api::to_str(fm);
-		expected = "x = 0 && z = 0 || y = 1";
-		CHECK(got == expected);
+		const std::string off = tau_api::to_str(fm);
+		tau_api::set_colors(saved_colors);
+		tau_api::set_highlighting(saved);
+		CHECK(on.find("\x1b[") != std::string::npos);
+		CHECK(off == "x = 0 && z = 0 || y = 1");
 	}
 
 	TEST_CASE("set_severity") {
@@ -177,6 +187,21 @@ TEST_SUITE("Tau API - tref - parsing") {
 			CHECK(t);
 			CHECK(tau::get(t).is(tau::bf));
 		}
+	}
+
+	// The report of a specification that parses is the caller's: here the
+	// warning about a bare conjunct beside a future operator.
+	TEST_CASE_FIXTURE(api_fixture, "get_spec_or_term keeps the warnings of "
+		"the spec")
+	{
+		auto r = tau_api::get_spec_or_term("o31[t] = 0 && F o32[t] = 1.");
+		REQUIRE(r.has_value());
+		const auto& rep = r.report();
+		CHECK(std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return idni::diagnostics::is_warning(n.tag)
+				&& rep.str(n.key).find("no future temporal operator")
+					!= std::string::npos;
+		}));
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "get_formula_or_term") {
@@ -658,7 +683,8 @@ TEST_SUITE("Tau API - tref - substitution") {
 	// AP-6: substitute(tref, tref, tref) called is_term() on expr/that/with
 	// unconditionally; is_term() dereferences its argument, so a null tref
 	// asserted (debug) or was UB (release) instead of returning nullptr.
-	TEST_CASE_FIXTURE(api_fixture, "substitute with a null argument returns nullptr") {
+	TEST_CASE_FIXTURE(api_fixture, "substitute with a null argument is "
+			"refused") {
 		auto x_r = tau_api::get_term("x");
 		REQUIRE(x_r.has_value());
 		tref x = x_r.value();
@@ -881,6 +907,21 @@ TEST_SUITE("Tau API - tref - normal forms") {
 		// De Morgan must have pushed the negation to the leaves, turning
 		// the negated conjunction into a disjunction of negated atoms
 		CHECK(tau_api::contains(n_r.value(), tau::wff_or));
+	}
+	// pnf is not implemented, which it answers before it types the formula:
+	// read untyped, x has two types here, which typing refuses.
+	TEST_CASE_FIXTURE(api_fixture, "pnf answers that it is not implemented "
+		"without typing the formula")
+	{
+		auto fm_r = tau_api::get_formula("x:sbf = 0 && x:tau = 0", false);
+		REQUIRE(fm_r.has_value());
+		auto p = tau_api::pnf(fm_r.value());
+		CHECK(!p.has_value());
+		CHECK(report_fails_only_with(p.report(),
+			code::unsupported_operation));
+		auto null_p = tau_api::pnf(static_cast<tref>(nullptr));
+		CHECK(!null_p.has_value());
+		CHECK(report_has_code(null_p.report(), code::invalid_argument));
 	}
 }
 
@@ -1231,15 +1272,6 @@ TEST_SUITE("Tau API - tref - solving") {
 	}
 #endif // TAU_PACK_HAS_BA_QLT
 	TEST_CASE_FIXTURE(api_fixture, "lgrs") {
-		// FIXED (issue-60): this used to abort for every non-null
-		// equation. The abort was src/api.tmpl.h's non-Boolean screen
-		//     tau::get(eq)[0] ... tau::get(eq)[1]
-		// where `eq` is the whole wff. For a single equality that wff has
-		// exactly ONE child, so [1] was null and operator[] ->
-		// child_tree() tripped assert(c != nullptr)
-		// (src/tau_tree.tmpl.h:579). The line above had already extracted
-		// the equality into `equality`, whose two children are the sides
-		// meant to be checked; the screen now indexes that instead.
 		auto eq_r = tau_api::get_formula("x | y = 0");
 		REQUIRE(eq_r.has_value());
 		auto solution = tau_api::lgrs(eq_r.value());
@@ -1254,21 +1286,15 @@ TEST_SUITE("Tau API - tref - solving") {
 
 TEST_SUITE("Tau API - tref - execution") {
 	TEST_CASE_FIXTURE(api_fixture, "get_interpreter") {
-		// NOTE: a `tau::spec`-typed tref built via get_spec() (as opposed
-		// to a plain formula from get_formula()) currently makes
-		// get_interpreter(tref) abort (assertion failure in
-		// build_wff_neg), reproducible outside of this test too -- a
-		// pre-existing bug in api<node>::get_nso_rr's `type == tau::spec`
-		// dispatch branch, out of scope for a tests-only change. The
-		// plain-formula path used by the REPL's `run` command works fine
-		// and is what is exercised here; explicit `:tau` type
-		// annotations are required since a bare formula (unlike a parsed
-		// spec) never gets its stream types pushed into the global
-		// io_context.
+		// a bare formula, unlike a parsed spec, records no stream types in
+		// the io_context: they are written out
 		auto fm_r = tau_api::get_formula("o[t]:tau = i[t]:tau");
 		REQUIRE(fm_r.has_value());
 		auto maybe_i = tau_api::get_interpreter(fm_r.value());
 		CHECK(maybe_i.has_value());
+		auto spec_r = tau_api::get_spec("o[t]:tau = i[t]:tau.");
+		REQUIRE(spec_r.has_value());
+		CHECK(tau_api::get_interpreter(spec_r.value()).has_value());
 	}
 }
 
@@ -1333,7 +1359,7 @@ TEST_SUITE("Tau API - tref - definition/stream edges") {
 	}
 
 	TEST_CASE_FIXTURE(api_fixture, "get_stream_def: malformed input "
-			"returns nullptr (AP1-2 pinned)") {
+			"is refused (AP1-2 pinned)") {
 		CHECK( !tau_api::get_stream_def("not a stream def").has_value() );
 		CHECK( !tau_api::get_stream_def("").has_value() );
 	}
@@ -1451,6 +1477,23 @@ TEST_SUITE("Tau API - tref - argument guards") {
 		auto i = tau_api::get_interpreter(spec);
 		CHECK(!i.has_value());
 		CHECK(report_has_code(i.report(), code::invalid_argument));
+	}
+
+	TEST_CASE_FIXTURE(api_fixture, "get_interpreter leaves the caller's "
+			"tau_spec as it was") {
+		tau_spec<node_t> spec;
+		REQUIRE(spec.parse("o1[t]:sbf = 0."));
+		REQUIRE(tau_api::get_interpreter(spec).has_value());
+		// never built by the caller: no tree as written yet, and get()
+		// builds in the default mode, as for a spec never run
+		CHECK(spec.as_written() == nullptr);
+		tau_spec<node_t> fresh;
+		REQUIRE(fresh.parse("o1[t]:sbf = 0."));
+		auto built = spec.get();
+		auto expected = fresh.get();
+		REQUIRE(built.has_value());
+		REQUIRE(expected.has_value());
+		CHECK(built.value() == expected.value());
 	}
 }
 

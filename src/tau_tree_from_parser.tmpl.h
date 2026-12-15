@@ -73,6 +73,26 @@ std::pair<tref, const char*> bound_uconst(tref root) {
 	return { nullptr, nullptr };
 }
 
+// A reference under @p root that carries both an index and a fixpoint
+// fallback, or nullptr when there is none. A fallback picks an iterate where
+// a fixed point is evaluated, so it belongs to a call written without an
+// index (README, the calculation of a fixpoint); inference rebuilds a
+// fallback call without its index, which would make it another call.
+template <NodeType node>
+tref indexed_call_with_fallback(tref root) {
+	using tau = tree<node>;
+	return tau::get(root).find_top([](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::ref)) return false;
+		bool index = false, fallback = false;
+		for (tref c : t.get_children()) {
+			index = index || tau::get(c).is(tau::offsets);
+			fallback = fallback || tau::get(c).is(tau::fp_fallback);
+		}
+		return index && fallback;
+	});
+}
+
 // The error for the constant @p c that bound_uconst found bound @p where.
 template <NodeType node>
 std::string bound_uconst_message(tref c, const char* where) {
@@ -444,6 +464,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (auto [c, where] = bound_uconst<node>(transformed); c) {
 			r.error(code::type_error,
 				bound_uconst_message<node>(c, where));
+			return r;
+		}
+		if (tref ref = indexed_call_with_fallback<node>(transformed); ref) {
+			r.error(code::invalid_argument, "A fallback applies only to "
+				"a fixed-point call, which is written without an index",
+				{{label::value, truncate_for_message(TAU_TO_STR(ref))}});
 			return r;
 		}
 

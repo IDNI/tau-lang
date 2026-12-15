@@ -205,7 +205,7 @@ add_repl_test(ba_qlt-solve_min_nothing_bounds_typed_by_the_option
 	"solve --min --qlt (x <= x)" "${_qlt_unbounded}"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_nothing_bounds_beside_another_type
-	"solve --min (x:qlt <= x && b:sbf = 0)" "${_qlt_unbounded}"
+	"solve --min (x:qlt <= x && b:sbf = 0)" "no least solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 # The same through a history entry: the entry is the formula as stored, and
 # the variable that its folded form has lost is still asked for. Each printed
@@ -226,10 +226,10 @@ add_repl_test(ba_qlt-control-solve_min_nothing_bounds_no_solution
 # A formula with a qlt variable and a variable of another type went to the
 # witness solver, which gave any model as the extreme: (1, 0) for the first,
 # which has no minimum, and 1 and -1 for the bounds 0 of the next two. One
-# conjunction is answered type by type; alternatives are UNKNOWN.
+# conjunction with a closed bound attains its extreme in both coordinates.
 add_repl_test(ba_qlt-solve_min_mixed_types_open_bound
 	"solve --min (x:qlt > 0 && b:sbf = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point"
+	"Solutions exist, but there is no least solution"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_mixed_types_closed_bound
 	"solve --min (x:qlt >= {0}:qlt && b:sbf = 0)" "x := \\{ 0 \\}:qlt[\r\n]"
@@ -241,14 +241,123 @@ add_repl_test(ba_qlt-solve_max_mixed_types_closed_bound
 add_repl_test(ba_qlt-control-solve_min_mixed_types_keeps_the_other_value
 	"solve --min (x:qlt >= {0}:qlt && b:sbf = 0)" "b := \\{ 0 \\}:sbf[\r\n]"
 	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|exist")
-add_repl_test(ba_qlt-solve_min_mixed_types_alternatives_are_unknown
-	"solve --min ((x:qlt >= {0}:qlt && b:sbf = 0) || (x >= {1}:qlt && b = 1))"
-	"UNKNOWN: --min and --max of a formula with variables of the type :qlt and of another type"
-	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion")
+# An open branch can have its bound attained on another branch.
+add_repl_test(ba_qlt-product_least
+	"solve --min ((x:qlt > {1}:qlt && b:sbf != 0) || (x = {1}:qlt && b = 0))"
+	"(x := \\{ 1 \\}:qlt[\r\n]+[ \t]*b := \\{ 0 \\}:sbf|b := \\{ 0 \\}:sbf[\r\n]+[ \t]*x := \\{ 1 \\}:qlt)"
+	FLAGS --benchmarks false NO_TRACE)
+add_repl_test(ba_qlt-product_greatest
+	"solve --max ((x:qlt <= {0}:qlt && b:sbf = 0) || (x = {1}:qlt && b = 1))"
+	"(x := \\{ 1 \\}:qlt[\r\n]+[ \t]*b := \\{ 1 \\}:sbf|b := \\{ 1 \\}:sbf[\r\n]+[ \t]*x := \\{ 1 \\}:qlt)"
+	FLAGS --benchmarks false NO_TRACE)
+# The coordinate extrema occur on different branches.
+add_repl_test(ba_qlt-product_no_least
+	"solve --min ((x:qlt = {0}:qlt && b:sbf = 1) || (x = {1}:qlt && b = 0))"
+	"no least solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+add_repl_test(ba_qlt-product_no_greatest
+	"solve --max ((x:qlt = {0}:qlt && b:sbf = 1) || (x = {1}:qlt && b = 0))"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+# The presence of another type requires both point coordinates to be least,
+# even when the other coordinate folds away.
+add_repl_test(ba_qlt-product_two_points_and_a_free_variable
+	"solve --min (((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt)) && b = b)"
+	"no least solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+add_repl_test(ba_qlt-product_omitted_point_on_one_path
+	"solve --max (b:sbf = 1 || (x:qlt = {0}:qlt && b = 0))"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+add_repl_test(ba_bv-product_without_point_type
+	"solve --max ((x:bv[3] = {1}:bv[3] && b:sbf = 1) || (x = {7}:bv[3] && b = 0))"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+add_repl_test(ba_bv-product_all_coordinates_folded
+	"solve --max (b:bv[4] = b && c:sbf = c)"
+	"(b := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*c := \\{ 1 \\}:sbf|c := \\{ 1 \\}:sbf[\r\n]+[ \t]*b := \\{ 15 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE)
+# A free capture is no coordinate of the answer and has no type of its
+# own: beside x alone the formula is of one type, and x = 15 is the top.
+add_repl_test(ba_bv-product_free_capture_is_no_coordinate
+	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a) || x:bv[4] = {15}:bv[4])"
+	"x := \\{ 15 \\}:bv\\[4\\]" FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX "rror|relates variables|no solution|UNKNOWN" REQUIRES bv)
+# A free capture compared with a qlt value and with a bitvector has no one
+# type: the refusal says so, and names the capture.
+add_repl_test(ba_qlt-product_capture_of_two_types_is_named
+	"solve --max (x:qlt <= \\$a && y:bv[4] < \\$a && b:sbf = 0)"
+	"free capture is compared with values of two types[^\r\n]*\\$a" FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX ":= |no solution|UNKNOWN" REQUIRES bv qlt)
+# A cast relates two widths of bitvectors: their atoms are solved together,
+# and the tuple follows the product order. The solutions are (v, v) for
+# v <= 15, and (15, 15) is the greatest.
+add_repl_test(ba_bv-product_cast_relates_two_widths
+	"solve --max ((bv[8]) x:bv[4] = y:bv[8])"
+	"(x := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*y := \\{ 15 \\}:bv\\[8\\]|y := \\{ 15 \\}:bv\\[8\\][\r\n]+[ \t]*x := \\{ 15 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE FAIL_REGEX "rror|relates variables|UNKNOWN|no solution" REQUIRES bv)
+add_repl_test(ba_bv-product_cast_beside_another_type
+	"solve --max (((bv[8]) x:bv[4] = y:bv[8]) && b:sbf = 0)"
+	"(x := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*y := \\{ 15 \\}:bv\\[8\\]|y := \\{ 15 \\}:bv\\[8\\][\r\n]+[ \t]*x := \\{ 15 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE FAIL_REGEX "rror|relates variables|UNKNOWN|no solution|b := \\{ 1 \\}" REQUIRES bv)
+# With (3, 200) beside them, no solution is greatest in both widths.
+add_repl_test(ba_bv-product_cast_no_greatest
+	"solve --max (((bv[8]) x:bv[4] = y:bv[8]) || (x:bv[4] = {3}:bv[4] && y:bv[8] = {200}:bv[8]))"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE
+	FAIL_REGEX "rror|relates variables|UNKNOWN|:=|no solution[\r\n]" REQUIRES bv)
+# A variable the formula no longer constrains takes the greatest (least)
+# value of its type, with one type as beside another.
+add_repl_test(ba_sbf-max_folded_coordinate
+	"solve --max (b:sbf = b)" "b := \\{ 1 \\}:sbf"
+	FLAGS --benchmarks false NO_TRACE FAIL_REGEX "rror|UNKNOWN")
+add_repl_test(ba_bv-min_folded_coordinate_beside_a_bound_one
+	"solve --min (b:bv[4] = b && c:bv[4] > {2}:bv[4])"
+	"(b := \\{ 0 \\}:bv\\[4\\][\r\n]+[ \t]*c := \\{ 3 \\}:bv\\[4\\]|c := \\{ 3 \\}:bv\\[4\\][\r\n]+[ \t]*b := \\{ 0 \\}:bv\\[4\\])"
+	FLAGS --benchmarks false NO_TRACE FAIL_REGEX "rror|UNKNOWN" REQUIRES bv)
+# Many alternatives over one bitvector type beside a variable of another
+# type (4096 paths): a part that sets each variable to a constant needs no
+# solver, and whether the candidate bounds every solution is asked part by
+# part, not of the whole formula with the negated bounds.
+set(_bv_choices "")
+foreach(i RANGE 1 12)
+	string(APPEND _bv_choices "(x${i}:bv[4] = {1}:bv[4] || x${i} = {2}:bv[4]) && ")
+endforeach()
+add_repl_test(ba_bv-product_independent_choices
+	"solve --max (${_bv_choices}b:sbf = 0)"
+	"x12 := \\{ 2 \\}:bv\\[4\\]" FLAGS --benchmarks false NO_TRACE TIMEOUT 60
+	FAIL_REGEX ":= \\{ 1 \\}|UNKNOWN|rror|no solution" REQUIRES bv)
+# Several values of one bitvector type follow the product order too once a
+# variable of another type is present: (15, 6) is the lexicographic greatest
+# of x + y = 5, but (14, 7) is not below it.
+add_repl_test(ba_bv-product_order_beside_another_type
+	"solve --max (x:bv[4] + y:bv[4] = {5}:bv[4] && b:sbf = 0)"
+	"no greatest solution" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=|no solution[\r\n]")
+# The answer says why: here z has no greatest value.
+add_repl_test(ba_qlt-product_no_greatest_says_why
+	"solve --max (x:sbf & {a}:sbf = 0 && y:bv[4] < {5}:bv[4] && z:qlt < {1}:qlt)"
+	"no greatest solution: the solutions have no greatest point" FLAGS --benchmarks false NO_TRACE FAIL_REGEX "UNKNOWN|:=")
+# Each alternative is solved on its own. Asking whether a candidate bounds
+# every solution of a formula with n alternatives in one formula took time
+# exponential in n.
+set(_bv_alternatives "")
+set(_qlt_alternatives "")
+foreach(i RANGE 1 10)
+	math(EXPR _x_top "${i} + 100")
+	math(EXPR _y_top "${i} + 50")
+	if(NOT _bv_alternatives STREQUAL "")
+		string(APPEND _bv_alternatives " || ")
+		string(APPEND _qlt_alternatives " || ")
+	endif()
+	string(APPEND _bv_alternatives "(x:bv[8] >= {${i}}:bv[8] && x <= {${_x_top}}:bv[8] && y:bv[8] >= {${i}}:bv[8] && y <= {${_y_top}}:bv[8])")
+	string(APPEND _qlt_alternatives "(x:bv[8] >= {${i}}:bv[8] && x <= {${_x_top}}:bv[8] && y:qlt >= {${i}}:qlt && y <= {${_y_top}}:qlt)")
+endforeach()
+add_repl_test(ba_bv-product_many_alternatives
+	"solve --max (b:sbf = 0 && (${_bv_alternatives}))"
+	"x := \\{ 110 \\}:bv\\[8\\]" FLAGS --benchmarks false NO_TRACE TIMEOUT 60
+	FAIL_REGEX "y := \\{ ([0-5]?[0-9]|6[1-9]) \\}|b := \\{ 1 \\}|UNKNOWN|rror|no solution")
+add_repl_test(ba_qlt-product_many_alternatives
+	"solve --max (b:sbf = 0 && (${_qlt_alternatives}))"
+	"x := \\{ 110 \\}:bv\\[8\\]" FLAGS --benchmarks false NO_TRACE TIMEOUT 60
+	FAIL_REGEX "y := \\{ ([0-5]?[0-9]|6[1-9]) \\}|b := \\{ 1 \\}|UNKNOWN|rror|no solution")
 
 # --min and --max of several qlt variables are lexicographic, the variables
-# in the order of their first appearance in the text (as the language owner
-# suggested on 5 December): the first variable least (greatest), then the next.
+# in the order of their first appearance in the text (as Ohad
+# suggested): the first variable least (greatest), then the next.
 # Componentwise has no extreme here, and the tip before answered UNKNOWN for
 # each. The same formula with its variables in the other order follows that
 # order. A model is matched whole, in the order solve prints it (by the
@@ -646,7 +755,7 @@ foreach(_c
 endforeach()
 
 # Equivalent spellings that disagreed on devel with a complement or a
-# union under :qlt (Astra's temporal identities): refused where the non-point
+# union under :qlt (temporal identities): refused where the non-point
 # is built. With points, the spellings agree.
 add_repl_test(ba_qlt-identity_complement_single_F_refused "realizable F(i[t]:qlt'<=i[t])."
 	"The type :qlt is not a Boolean algebra" NO_TRACE FAIL_REGEX "%[0-9]+:")

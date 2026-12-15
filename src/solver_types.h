@@ -182,7 +182,9 @@ struct fresh_element_ledger {
 	// Marks value as ledger-expressed for the rest of this run, recording a
 	// generator entry (disjoint_from = every value committed before it) so
 	// consult() can still answer a later monotone-scope question about it.
-	// Returns the generator index.
+	// Returns the generator index. The key is the node's address, so the
+	// node must stay rooted while the ledger lives: ledger_commit_witness,
+	// the one caller, pins it first.
 	size_t register_committed(tref value) {
 		trefs committed;
 		committed.reserve(committed_index.size());
@@ -211,8 +213,9 @@ struct fresh_element_ledger {
 	// everything committed (freeness); no entry means "the whole carrier".
 	// A step commits outputs of several types, and a region holds only
 	// values of its own type. Held as htref and reassigned (never mutated)
-	// on every shrink: each new region structurally contains every prior
-	// value, so rooting only the latest is enough.
+	// on every shrink. A region need not contain the committed values (the
+	// complement of a constant folds into a new constant); those are pinned
+	// on their own (ledger_commit_witness).
 	std::map<size_t, htref> fresh_regions;
 
 	// The types whose region outgrew `max_constant_size`: their region is
@@ -234,13 +237,15 @@ struct solver_options {
 	size_t type_id = 0;
 	/// Without a ledger (nullptr) every value comes from the general solver.
 	fresh_element_ledger* ledger = nullptr; /**< Fresh-generator ledger, per interpreter run; nullptr = today's behavior */
-	/// The variables of a point type (qlt) the formula had as the user
-	/// wrote it (see point_variables). The minimum and maximum modes
-	/// answer for these: one that simplification removed is bounded by
-	/// nothing, so a satisfiable formula has no extreme solution. Their
-	/// order (of first appearance) orders the tuples: the extreme of several
-	/// is lexicographic.
+	/// The coordinates as written, in first-appearance order. A point
+	/// coordinate removed by simplification is unbounded. Coordinates
+	/// of other types determine when a tuple uses the product order.
 	trefs asked_points = {};
+	/// Set by the product order of the minimum and maximum modes for the
+	/// atoms of one group of related types: the answer is a solution that
+	/// no other one lies strictly beyond in the order of their solver, and
+	/// the caller checks it in the product order.
+	bool one_group = false;
 };
 
 } // namespace idni::tau_lang

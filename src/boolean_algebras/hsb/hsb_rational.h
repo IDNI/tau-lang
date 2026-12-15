@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <bit>
 #include <cassert>
-#include <cmath>
 #include <compare>
 #include <concepts>
 #include <cstdint>
@@ -61,20 +60,6 @@ public:
 		r.den_ = std::move(d);
 		r.reduce();
 		return r;
-	}
-
-	/// @brief The exact value of a finite double; nullopt for NaN or ±inf.
-	static std::optional<hsb_rational> from_double(double v) {
-		if (!std::isfinite(v)) return std::nullopt;
-		int exp = 0;
-		double frac = std::frexp(v, &exp); // v = frac * 2^exp, |frac| in [0.5, 1)
-		// 53 bits make the mantissa an integer.
-		auto mant = static_cast<std::int64_t>(std::ldexp(frac, 53));
-		exp -= 53;
-		hsb_bigint n(mant), d(1);
-		hsb_bigint two_pow = pow2(static_cast<size_t>(exp < 0 ? -exp : exp));
-		if (exp >= 0) n = n * two_pow; else d = two_pow;
-		return fraction(std::move(n), std::move(d));
 	}
 
 	/**
@@ -203,12 +188,6 @@ public:
 private:
 	hsb_bigint num_;
 	hsb_bigint den_{1};
-
-	static hsb_bigint pow2(size_t k) {
-		hsb_bigint r(1), two(2);
-		for (; k > 0; --k) r = r * two;
-		return r;
-	}
 
 	static hsb_rational make(hsb_bigint n, hsb_bigint d) {
 		hsb_rational r;

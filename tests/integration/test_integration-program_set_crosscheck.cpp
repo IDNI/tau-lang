@@ -769,10 +769,11 @@ TEST_SUITE("program_set complete-type cross-check") {
 			cross_check(*term, tl);
 		}
 		report_tally("random corpus", tl);
-		// an expression the compiler leaves undecided or the route declines
-		// is reported above; a decline comes only from the lagged coordinates
-		// the compiled form adds beyond the budget: one expression by a
-		// delayed always part, one more by the two coordinates of a selector
+		// the compiler decides every expression; a decline comes only from
+		// the lagged coordinates the compiled form adds beyond the budget:
+		// one expression by a delayed always part, one more by the two
+		// coordinates of a selector
+		CHECK( tl.compiler_undecided == 0 );
 		CHECK( tl.route_declined <= 2 );
 		CHECK( tl.disagree == 0 );
 	}

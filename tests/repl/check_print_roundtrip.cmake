@@ -30,7 +30,7 @@
 #   X:sat      `sat P` does not answer as `sat F` does: the same verdict, or
 #              no verdict for both (an UNKNOWN, an unresolved call);
 #   X:session  the command prints another P in a second fresh tau or after
-#              unrelated commands (the owner's determinism rule);
+#              unrelated commands (Tau's determinism rule);
 #   display:differs  the answers of the line change with -c and -H.
 # The expectation is `ok`, or `known <cause> X:symptom ...`: the observed
 # symptoms must be exactly those listed (in any order), so an unrelated failure does not

@@ -42,6 +42,27 @@ add_repl_test(solver_paths-bv_read_off_with_unsolvable_theory_part
 	"solve (x:bv[4] = {3}:bv[4] && y:bv[4] + y:bv[4] = {1}:bv[4])"
 	"no solution" NO_TRACE FAIL_REGEX "Error|:= " REQUIRES bv)
 
+# Conjuncts that share no variable are solved apart: the alternatives of
+# one do not multiply those of another. With sixteen independent ranges
+# beside an equation with no solution (z + z is even), the whole formula
+# has 2^16 paths, every one of them without a solution.
+set(_ranges "")
+foreach(_i RANGE 1 16)
+	string(APPEND _ranges " && (x${_i}:bv[8] < {3}:bv[8] || x${_i} > {6}:bv[8])")
+endforeach()
+add_repl_test(solver_paths-independent_ranges_beside_no_solution
+	"solve z:bv[8] + z = {1}:bv[8]${_ranges}" "no solution"
+	NO_TRACE FAIL_REGEX ":= |Error|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+add_repl_test(solver_paths-independent_ranges_beside_a_solution
+	"solve z:bv[8] + z = {2}:bv[8]${_ranges}" "z := \\{ (1|129) \\}:bv\\[8\\]"
+	NO_TRACE FAIL_REGEX "no solution|Error|UNKNOWN" TIMEOUT 60 REQUIRES bv)
+# A group with no solution answers for the whole formula, also when another
+# group gave up on a value for its size (x needs a value past the budget of
+# 1, and y has no value at all).
+add_repl_test(solver_paths-independent_group_with_no_solution_beside_a_budget
+	"set max-constant-size 1. solve x:sbf != 0 && x != 1 && x != {a}:sbf && y:sbf = {a}:sbf && y = {b}:sbf"
+	"[Nn]o solution" NO_TRACE FAIL_REGEX ":= |constant size budget|rror|UNKNOWN")
+
 # A formula the bitvector solver cannot read (here a free capture, which
 # type inference leaves untyped, compared with values of two widths) says
 # nothing about its solutions, so the answer is an error, never no
@@ -99,7 +120,6 @@ add_repl_test(solver_paths-bv_capture_beside_tau_values_control
 	"z := \\{ [0-9]+ \\}:bv\\[4\\]"
 	NO_TRACE FAIL_REGEX "UNKNOWN|does not satisfy|no solution|rror"
 	REQUIRES bv ltlsynt)
-
 # `A <- B` reads A positively and B negatively, as `B -> A` does.
 add_repl_test(solver_paths-sat_reverse_implication
 	"sat (always o1[t] = o1[t-1]) <- (always o1[t] = 0)" ": T" NO_TRACE)
@@ -190,9 +210,10 @@ add_repl_test(solver_paths-print_left_implication_operand
 add_repl_test(solver_paths-fixpoint_call_met_twice
 	"f[0](x) := x = 0. f[n](x) := f[n-1](x). n f(y) && (z = 0 || f(y))"
 	"%1[^\r\n]*: y = 0[\r\n]" NO_TRACE)
+# valid compares the answer with y = 1, so any spelling of it passes.
 add_repl_test(solver_paths-fixpoint_call_takes_fewer_offsets
-	"g[n, m](x) := x = 0. g[n](x) := x = 1. n g(y)"
-	"%1[^\r\n]*: y' = 0[\r\n]" NO_TRACE)
+	"g[n, m](x) := x = 0. g[n](x) := x = 1. n g(y). valid %1 <-> y = 1"
+	"%2[^\r\n]*: T[\r\n]" NO_TRACE)
 
 # onf takes each disjunct of a disjunction on its own, and leaves an
 # arithmetic atom as it is.
@@ -223,6 +244,21 @@ add_repl_test(solver_paths-trailing_operator_hint
 	"sat o1[t]:bv[1] = 1 &&"
 	"hint: the input ends with '&&', which needs an operand after it"
 	FAIL_REGEX "spec terminator" NO_TRACE)
+# The '.' is optional, so a parse error elsewhere gets no hint that it is
+# missing.
+add_repl_test(solver_paths-no_terminator_hint
+	"sat o1[t] = = 0" "Syntax Error: Unexpected '='"
+	FAIL_REGEX "spec terminator" NO_TRACE)
+# A call at a negative index of a recurrence relation is refused, in the main
+# formula as in a definition's head: unfolding it would never end.
+add_repl_test(solver_paths-negative_recurrence_index_in_a_call
+	"f[0](x) := x. f[n](x) := f[n-1](x)'. normalize f[-1](y) = 0"
+	"Index in recurrence relation is negative \\(value=f\\[-1\\]\\(y\\)\\)"
+	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
+add_repl_test(solver_paths-negative_recurrence_index_in_a_predicate_call
+	"p[0](x) := x = 0. p[n](x) := p[n-1](x'). normalize p[-1](y)"
+	"Index in recurrence relation is negative \\(value=p\\[-1\\]\\(y\\)\\)"
+	NO_TRACE NO_FAIL_REGEX TIMEOUT 120)
 
 # A free variable in a cast operand is one element with its occurrences
 # outside the cast: one variable, one type. Truth tables by enumeration over

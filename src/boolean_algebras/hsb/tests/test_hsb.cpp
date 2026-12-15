@@ -261,17 +261,8 @@ TEST_SUITE("hsb — halfspace pool") {
 		CHECK(i1 == i2);
 	}
 
-	// The coefficients are exact rationals: there is no NaN or infinity to
-	// intern, and values that are equal over Q intern to one index.
-	TEST_CASE("a non-finite double has no exact value") {
-		CHECK_FALSE(hsb_rational::from_double(
-			std::numeric_limits<double>::quiet_NaN()).has_value());
-		CHECK_FALSE(hsb_rational::from_double(
-			std::numeric_limits<double>::infinity()).has_value());
-		CHECK_FALSE(hsb_rational::from_double(
-			-std::numeric_limits<double>::infinity()).has_value());
-	}
-
+	// The coefficients are exact rationals: values that are equal over Q
+	// intern to one index.
 	TEST_CASE("values equal over Q intern to one index") {
 		auto tenth = *hsb_rational::parse("0.1");
 		auto fifth = *hsb_rational::parse("0.2");
@@ -281,7 +272,8 @@ TEST_SUITE("hsb — halfspace pool") {
 		CHECK(a == b);
 		CHECK(hsb_halfspace_pool::insert(a) == hsb_halfspace_pool::insert(b));
 		// the binary double nearest 0.3, not 3/10
-		hsb_halfspace c; c.w = {1}; c.b = *hsb_rational::from_double(0.3);
+		hsb_halfspace c; c.w = {1};
+		c.b = exact_text("5404319552844595/18014398509481984");
 		CHECK_FALSE(c == b);
 		CHECK(hsb_halfspace_pool::insert(c) != hsb_halfspace_pool::insert(b));
 	}

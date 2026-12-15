@@ -118,8 +118,9 @@ inline size_t bv_bitblast_max_width = 16;
 /// Wall-clock budget, in seconds, of one nonlinear cvc5 decision (a product,
 /// quotient or remainder of two unknown values; `bv_needs_bound`) of
 /// `bv_formula_sat_status` or `solve_bv`: the query runs in a child process killed at the
-/// bound (bounded_call.h), and a query killed there has no answer, which
-/// makes the command asking it UNKNOWN. Default 0: no limit, every query runs
+/// bound (bounded_call.h), and a query killed there has no answer: the
+/// command asking it gives none and reports this limit
+/// (bv_solve_timeout_message). Default 0: no limit, every query runs
 /// in the process; a user-set value bounds it. The option `bv-solve-timeout`, whose setter clears
 /// the caches of decided verdicts when the value changes.
 inline size_t bv_solve_timeout = 0;
@@ -260,7 +261,9 @@ inline void config_cvc5_solver_alternating_quantifiers(cvc5::Solver& solver) {
  * @param free_vars Mapping from tree nodes to bitvector values for free variables (may be updated).
  * @return The evaluated bitvector value; a value-less, error-less result
  * when the node is not bv-translatable (an ordinary decline), or a report
- * on a genuine internal failure.
+ * on a genuine internal failure. A bitvector type whose width cannot be
+ * read declines the translation, also as the type of a bound variable, and
+ * its report waits for the next boundary (note_pending_failure).
  *
  */
 template <NodeType node>
@@ -566,8 +569,8 @@ result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
  * bv[64] interpreter step once the spec grows past a few thousand printed
  * chars, since the constant-folding term hooks route every rebuilt bv
  * operation through here. simplify() adds no assertions, so solver reuse
- * is state-safe, and it is deterministic for a fixed option set (options
- * are fixed before the first query, see cvc5_options.h), so the cache is
+ * is state-safe, and the solver keeps the option set of its first call (a
+ * later change of `cvc5_options` does not reach it), so the cache is
  * sound (the cache exists only with TAU_CACHE). The solver is deliberately
  * leaked: do not make it an owned static object, which could be destroyed
  * after the global cvc5_term_manager it references and crashes at exit.

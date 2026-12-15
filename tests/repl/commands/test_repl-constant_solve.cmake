@@ -1,6 +1,6 @@
 #
 # One value per uninterpreted constant, found by solving, not by a search
-# (the owner's design, 3 December): `realizable` asks whether some value of
+# (as Ohad suggested): `realizable` asks whether some value of
 # the constants wins the game, and a run takes the values the solver gives
 # for the condition the game is won for, once, before its first step.
 #
@@ -71,7 +71,7 @@ foreach(_tag fresh b)
 		FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |o[123]\\[0\\] *:= |is unsat|Assertion|Segmentation fault|terminate called")
 endforeach()
 
-# The least model (the rule of 6 December, open to Ohad): each constant in
+# The least model: each constant in
 # the order it first appears in the text takes the least value of its type
 # that keeps the condition satisfiable; sbf and tau take their zero, else
 # the one value left, else the run is refused.
@@ -330,7 +330,7 @@ add_repl_test(constant_solve-control_wide_modular_constant
 # command as typed (a reference inside a formula is expanded to the printed
 # entry, whose order follows the session). Here a, written first in the
 # entry, takes 0 and z takes 1, although the command writes z before the
-# reference. (A rule to put to the owner; this pins it.)
+# reference. (This test pins that rule.)
 add_multiline_repl_test(constant_solve-least_history_entry_texts_come_first
 	"<:a>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:z>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
 	STDIN "n G(o2[t]:bv[2] = <:a>:bv[2] && <:z>:bv[2] != <:a>).\\nrun 1 steps G(o1[t]:bv[2] = <:z>:bv[2]) && \\0451.\\nq\\nq\\n"

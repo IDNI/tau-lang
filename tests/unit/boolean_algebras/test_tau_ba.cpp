@@ -896,6 +896,57 @@ TEST_CASE("with the cap at 0 the row is lost at the sweep") {
 	ba_decision_pins = saved;
 }
 
+// Setting the cap releases the pins above it at once, not at the next
+// decision: the row pinned under the old cap is lost at the next sweep.
+TEST_CASE("setting the cap to 0 by its option releases the pins held") {
+	const size_t saved = ba_decision_pins;
+	ba_decision_pins = 4096;
+	const size_t m0 = tau_ba_predicate_misses;
+	{
+		tref fm = tau::get("(p:sbf = 0) && (q:sbf = 1)", parse_wff()).value_or(nullptr);
+		REQUIRE( fm != nullptr );
+		test_ba a(fm);
+		CHECK_FALSE( a.is_zero().value() );
+	}
+	CHECK( tau_ba_predicate_misses == m0 + 1 );
+	{
+		option_text_guard pins_off("ba-decision-pins", "0");
+		sweep();
+	}
+	{
+		tref fm = tau::get("(p:sbf = 0) && (q:sbf = 1)", parse_wff()).value_or(nullptr);
+		REQUIRE( fm != nullptr );
+		test_ba b(fm);
+		CHECK_FALSE( b.is_zero().value() );
+	}
+	CHECK( tau_ba_predicate_misses == m0 + 2 );
+	ba_decision_pins = saved;
+}
+
+TEST_CASE("setting the cap to 0 through the api releases the pins held") {
+	const size_t saved = ba_decision_pins;
+	ba_decision_pins = 4096;
+	const size_t m0 = tau_ba_predicate_misses;
+	{
+		tref fm = tau::get("(r:sbf = 0) && (s:sbf = 1)", parse_wff()).value_or(nullptr);
+		REQUIRE( fm != nullptr );
+		test_ba a(fm);
+		CHECK_FALSE( a.is_zero().value() );
+	}
+	CHECK( tau_ba_predicate_misses == m0 + 1 );
+	api<node_t>::set_ba_decision_pins(0);
+	sweep();
+	api<node_t>::set_ba_decision_pins(4096);
+	{
+		tref fm = tau::get("(r:sbf = 0) && (s:sbf = 1)", parse_wff()).value_or(nullptr);
+		REQUIRE( fm != nullptr );
+		test_ba b(fm);
+		CHECK_FALSE( b.is_zero().value() );
+	}
+	CHECK( tau_ba_predicate_misses == m0 + 2 );
+	ba_decision_pins = saved;
+}
+
 } // TEST_SUITE decision rows survive the sweep
 
 // ============================================================================

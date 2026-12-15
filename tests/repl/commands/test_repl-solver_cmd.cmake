@@ -58,6 +58,109 @@ add_repl_test(solver_cmd-hsb-solve-neq0_neq1-max
 add_repl_test(solver_cmd-hsb-solve-unsatisfiable
 	"solve a : hsb = 0 && a : hsb != 0." "no solution" NO_FAIL_REGEX) # hsb.cpp:124-126
 
+# The guarded block is {G(o1[t] = 0)} when c is nonzero, else zero.
+# The maximal candidate x=1 therefore still has to satisfy c != 0.
+add_repl_test(solver_cmd-guarded_block_candidate
+	"solve --max (x:tau & { G(o1[t]:sbf = 0) && <:c>:sbf != 0 }:tau != 0)"
+	"solution: \\{[\r\n]+[ \t]*(<:c>:sbf := \\{ 1 \\}:sbf[\r\n]+[ \t]*x := \\{ T \\}:tau|x := \\{ T \\}:tau[\r\n]+[ \t]*<:c>:sbf := \\{ 1 \\}:sbf)"
+	FLAGS --benchmarks=false NO_TRACE REQUIRES sbf ltlsynt)
+add_repl_test(solver_cmd-guarded_block_contradiction
+	"solve x:tau & { G(o1[t]:sbf = 0) && <:c>:sbf != 0 }:tau != 0 && <:c>:sbf = 0"
+	"no solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf ltlsynt)
+
+# Here neither specification has a separate guard on c. Intersecting
+# their program sets exposes the requirement c=0.
+add_repl_test(solver_cmd-coefficients_share_a_parameter
+	"solve x:tau & {G(o1[t]:sbf = <:c>:sbf)}:tau & {G(o1[t]:sbf = 0)}:tau != 0 && <:c>:sbf != 0"
+	"no solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf ltlsynt)
+add_repl_test(solver_cmd-binding_is_shared_inside_a_disjunction
+	"solve --min (x:tau = {G(o1[t]:sbf = 0 || <:c>:sbf != 0)}:tau && <:c>:sbf = 0)"
+	"x := \\{ always o1\\[t\\]:sbf = 0 \\}:tau" FLAGS --benchmarks=false NO_TRACE
+	REQUIRES sbf ltlsynt)
+# At c=1, x=0. At c=0, x is a nonempty set of programs.
+add_repl_test(solver_cmd-incomparable_parameter_fibers
+	"solve --max (x:tau = {G(o1[t]:sbf = 0) && <:c>:sbf = 0}:tau)"
+	"no greatest solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf ltlsynt)
+
+# With tau on both coordinates either maximal tuple is admissible. In both
+# tuples the parameter is assigned once and x is fully specialized.
+add_repl_test(solver_cmd-homogeneous_parameter_fibers
+	"solve --max (x:tau = {G(o1[t]:sbf = 0) && <:c>:tau = 0}:tau)"
+	"<:c>(:tau)? := \\{ [TF] \\}:tau" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := [^\r\n]*<:c>|no greatest|no maximum|no solution|UNKNOWN"
+	REQUIRES sbf ltlsynt)
+
+# At c=0 the block admits a program; at every other c it is empty.
+add_repl_test(solver_cmd-parameter_equal_to_its_own_guarded_block
+	"solve <:c>:tau = {o1[0]:sbf = 0 && <:c>:tau = 0}:tau"
+	"no solution" FLAGS --benchmarks=false NO_TRACE NO_FAIL_REGEX REQUIRES sbf)
+
+# Several qlt values are ordered as written, also when a block reads one of
+# them: x comes first, so (5, 1) is greater than (1, 5). Written with c
+# first, (1, 5) is the greater.
+add_repl_test(solver_cmd-parameter_in_a_block_keeps_the_written_order
+	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> = {5}:qlt)) && {always (o1[t]:sbf = 0 && <:c>:qlt <= {9}:qlt)}:tau != 0)"
+	"x := \\{ 5 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:qlt)? := \\{ 5 \\}|UNKNOWN|no solution|rror"
+	REQUIRES sbf qlt ltlsynt)
+add_repl_test(solver_cmd-parameter_in_a_block_written_first
+	"solve --max (((<:c>:qlt = {1}:qlt && x:qlt = {5}:qlt) || (x = {1}:qlt && <:c> = {5}:qlt)) && {always (o1[t]:sbf = 0 && <:c>:qlt <= {9}:qlt)}:tau != 0)"
+	"x := \\{ 1 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|rror"
+	REQUIRES sbf qlt ltlsynt)
+# No greatest solution over several types is said in the words of any other
+# such answer: (x = G, c = 0) and (x = 0, c = 1) are incomparable.
+add_repl_test(solver_cmd-parameter_in_a_block_no_greatest_wording
+	"solve --max (x:tau = {always (o1[t]:sbf = 0 && <:c>:sbf = 0)}:tau && <:c>:sbf != {a}:sbf && y:qlt = {0}:qlt)"
+	"Solutions exist, but there is no greatest solution" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX ":= |UNKNOWN|no solution" REQUIRES sbf qlt ltlsynt)
+
+# n conditions c <= k on one parameter cut its values into n + 1 regions:
+# the split builds a branch for each region, not 2^n of them, and the notes
+# of the comparison hooks about the blocks of the branches it went past are
+# not printed beside the answer (the formula as written leaves two, from
+# reading the block that still reads c beside streams).
+set(_c_guards "")
+foreach(i RANGE 1 14)
+	math(EXPR _o "${i} + 1")
+	string(APPEND _c_guards " && (o${_o}[t]:sbf = 0 || <:c>:qlt <= {${i}}:qlt)")
+endforeach()
+add_repl_test(solver_cmd-parameter_guards_split_by_region
+	"solve --max (x:qlt <= <:c>:qlt && <:c>:qlt <= {100}:qlt && {always (o1[t]:sbf = 0${_c_guards})}:tau != 0)"
+	"x := \\{ 100 \\}:qlt" FLAGS --benchmarks=false NO_TRACE TIMEOUT 60
+	FAIL_REGEX "not supported.*not supported.*not supported|<:c>(:qlt)? := \\{ [0-9] |UNKNOWN|no solution|rror"
+	REQUIRES sbf qlt ltlsynt)
+# A block that reads the constant it defines asks for a fixed point: the
+# refusal names it, and is no internal error.
+add_repl_test(solver_cmd-parameter_fixed_point_is_named
+	"solve <:c>:tau = {always (o1[t]:tau = <:c>:tau)}:tau"
+	"fixed point" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "does not satisfy the formula|:= " REQUIRES ltlsynt)
+# The block is nonempty for every c, so there is no solution: a definite
+# answer, beside which the notes of the comparison hooks about the branches
+# the route went past are not printed (two stay from the formula as written).
+add_repl_test(solver_cmd-parameter_guards_no_solution_without_notes
+	"solve (x:qlt = <:c>:qlt && {always (o1[t]:sbf = 0 && (o2[t]:sbf = 0 || <:c>:qlt <= {1}:qlt) && (o2[t]:sbf != 0 || <:c>:qlt > {1}:qlt))}:tau = 0)"
+	"[Nn]o solution" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "not supported.*not supported.*not supported|:= |UNKNOWN|rror"
+	REQUIRES sbf qlt ltlsynt)
+
+# A comparison of free captures alone is no comparison of a tau constant:
+# a solution may give the captures any value, and the variables beside them
+# are solved.
+add_repl_test(solver_cmd-capture_equation_beside_a_variable
+	"solve (x:sbf = 0 && \\$a = \\$b)"
+	"x := \\{ 0 \\}:sbf" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "did not reduce|undecided|no solution|UNKNOWN|rror" REQUIRES sbf)
+add_repl_test(solver_cmd-capture_inequality_beside_a_variable
+	"solve (x:sbf != 0 && \\$a != 0)"
+	"x := \\{ 1 \\}:sbf" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "did not reduce|undecided|no solution|UNKNOWN|rror" REQUIRES sbf)
+add_repl_test(solver_cmd-capture_inequality_beside_a_maximum
+	"solve --max (x:sbf = 0 && \\$a != {0}:sbf)"
+	"x := \\{ 0 \\}:sbf" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "did not reduce|undecided|no solution|UNKNOWN|rror" REQUIRES sbf)
+
 # qint -- tests/integration/solver/test_integration-solver-qint.cpp
 
 add_repl_test(solver_cmd-qint-find_solution-one_var
@@ -506,6 +609,30 @@ add_repl_test(solver_cmd-general_without_constant_size_budget
 add_repl_test(solver_cmd-max_moves_past_a_path_extreme
 	"solve --max ((x:sbf = 0 && y:sbf = {a}:sbf) || (x & y = 0 && x | y = 1))"
 	"solution: \\{" FAIL_REGEX "x := \\{ 0 \\}:sbf[^\r\n]*y := \\{ a \\}|y := \\{ a \\}:sbf[^\r\n]*x := \\{ 0 \\}|Error")
+
+# Path i partitions [0,i) into x and y and puts [i-1,i) in x. To reach it
+# after the first path, x must retain part of the preceding unit interval.
+# The extreme search grows x one interval per round. Every maximal solution
+# has z = [0,33), whatever the partition on the final path. Complementing
+# all the coordinates gives the minimum case.
+set(_max_paths "(x:qint = {[0,1)}:qint & y:qint' && y:qint = 0)")
+set(_min_paths "(x:qint = {[0,1)}:qint' | y:qint' && y:qint = 1)")
+foreach(_end RANGE 2 33)
+	math(EXPR _prev "${_end} - 1")
+	math(EXPR _start "${_end} - 2")
+	set(_full "{[0,${_end})}:qint")
+	set(_prefix "{[0,${_prev})}:qint")
+	set(_unit "{[${_start},${_prev})}:qint")
+	string(APPEND _max_paths " || (x:qint = ${_full} & y:qint' && y:qint <= ${_prefix} && x & ${_unit} != 0)")
+	string(APPEND _min_paths " || (x:qint = ${_full}' | y:qint' && y:qint >= ${_prefix}' && x' & ${_unit} != 0)")
+endforeach()
+add_repl_test(solver_cmd-max_after_32_improvements
+	"solve --max (z:qint = (x:qint | y:qint) && (${_max_paths}))"
+	"z := \\{ \\[0, 33\\) \\}:qint" REQUIRES qint NO_TRACE)
+add_repl_test(solver_cmd-min_after_32_improvements
+	"solve --min (z:qint = (x:qint & y:qint) && (${_min_paths}))"
+	"z := \\{ \\[-inf, 0\\) \\| \\[33, \\+inf\\) \\}:qint" REQUIRES qint NO_TRACE)
+
 # a bitvector compares by number on every path, whatever the disjunct order
 add_repl_test(solver_cmd-bv_max_over_paths_with_another_type
 	"solve --max ((x:bv[4] = {1}:bv[4] && y:sbf = 0) || (x = {2}:bv[4] && y = 0))"

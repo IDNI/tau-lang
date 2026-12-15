@@ -5,6 +5,8 @@
 #include "normal_forms.h"
 #include "normalizer.h"
 
+#include <random>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "testing"
 
@@ -731,6 +733,197 @@ TEST_SUITE("ReducePathsAndJoinPaths") {
 	}
 }
 
+// The path reductions for many paths (resolving_paths in collect_paths,
+// acting_pairs_paths in join_paths) give the paths, in the order, that the
+// scans over all paths give: reduce_paths on each added path, and the walk
+// of join_paths_by_position.
+TEST_SUITE("PathReductionsForManyPaths") {
+	using paths_t = std::vector<std::vector<int_t>>;
+
+	// n paths of len positions, each position decided with probability
+	// 2 / (2 + irrelevant), holding 1 or `other`
+	static paths_t random_paths(std::mt19937& rng, size_t n, size_t len,
+		unsigned irrelevant, int_t other)
+	{
+		paths_t paths(n, std::vector<int_t>(len, 2));
+		for (auto& path : paths)
+			for (auto& v : path) {
+				const unsigned r = static_cast<unsigned>(rng() % (2 + irrelevant));
+				if (r < 2) v = r ? 1 : other;
+			}
+		return paths;
+	}
+
+	// The paths collect_paths keeps: reduce_paths on each added path, as
+	// before resolving_paths, or resolving_paths.
+	static paths_t collect_by_scan(const paths_t& added) {
+		paths_t paths;
+		for (auto i : added) {
+			if (std::ranges::all_of(i, [](int_t v) { return v == 2; }))
+				return {};
+			if (!reduce_paths(i, paths, i.size()))
+				paths.emplace_back(std::move(i));
+			else {
+				std::erase_if(paths,
+					[](const auto& v) { return v.empty(); });
+				if (paths.empty()) return {};
+			}
+		}
+		return paths;
+	}
+	static paths_t collect_resolving(const paths_t& added) {
+		resolving_paths resolved;
+		for (auto i : added) {
+			if (std::ranges::all_of(i, [](int_t v) { return v == 2; }))
+				return {};
+			if (resolved.add(std::move(i))
+				== resolving_paths::added::constant) return {};
+		}
+		return resolved.take();
+	}
+
+	TEST_CASE("resolving_paths resolves as reduce_paths does") {
+		std::mt19937 rng(20261213);
+		for (size_t trial = 0; trial < 2000; ++trial) {
+			const size_t len = 1 + rng() % (trial % 7 ? 8 : 40);
+			const size_t n = rng() % (trial % 5 ? 30 : 300);
+			const paths_t added = random_paths(rng, n, len,
+				static_cast<unsigned>(rng() % 5), -1);
+			CAPTURE(trial);
+			CHECK( collect_resolving(added) == collect_by_scan(added) );
+		}
+	}
+
+	TEST_CASE("join_paths over the acting pairs walks as over all pairs") {
+		std::mt19937 rng(1213);
+		size_t walked_pairs = 0;
+		for (size_t trial = 0; trial < 800; ++trial) {
+			const size_t len = 1 + rng() % (trial % 7 ? 9 : 60);
+			const size_t n = trial % 3 ? rng() % 40 : 64 + rng() % 300;
+			const unsigned irrelevant = static_cast<unsigned>(len > 20
+				? 20 + rng() % 40 : rng() % 6);
+			// the values clause_to_vector writes, and 0 and 1
+			const int_t other = trial % 11 ? -1 : 0;
+			paths_t paths = random_paths(rng, n, len, irrelevant,
+				other);
+			// and the same after collect_paths' resolutions
+			if (trial % 2 && other == -1)
+				paths = collect_by_scan(paths);
+			paths_t by_position = paths, joined = paths,
+				by_pairs = paths;
+			join_paths_by_position(by_position);
+			join_paths(joined);
+			CAPTURE(trial);
+			CHECK( joined == by_position );
+			if (acting_pairs_paths::applies(paths)) ++walked_pairs;
+			// also where join_paths compares all pairs
+			if (by_pairs.size() > 1) {
+				acting_pairs_paths(by_pairs).join();
+				CHECK( by_pairs == by_position );
+			}
+		}
+		CHECK( walked_pairs > 0 );
+	}
+
+	TEST_CASE("join_paths over the paths of a distributed product") {
+		// the paths of a product of factors, each a choice of options over
+		// positions of its own: an option decides one position, the last
+		// one two, and the signs are drawn. Paths resolve on a sign, and
+		// a path with the last option of a factor is subsumed by one with
+		// its first.
+		std::mt19937 rng(42);
+		const size_t factors = 6, options = 4;
+		paths_t paths;
+		std::vector<size_t> choice(factors, 0);
+		for (bool more = true; more;) {
+			std::vector<int_t> path(factors * options, 2);
+			for (size_t f = 0; f < factors; ++f) {
+				const size_t base = f * options;
+				path[base + choice[f]] = rng() % 2 ? 1 : -1;
+				if (choice[f] == options - 1) path[base] = 1;
+			}
+			paths.push_back(std::move(path));
+			more = false;
+			for (size_t f = 0; f < factors && !more; ++f)
+				if (++choice[f] < options) more = true;
+				else choice[f] = 0;
+		}
+		REQUIRE( acting_pairs_paths::applies(paths) );
+		paths_t by_position = paths;
+		join_paths_by_position(by_position);
+		join_paths(paths);
+		CHECK( paths == by_position );
+	}
+
+	TEST_CASE("resolving_paths takes another value by the scan") {
+		// clause_to_vector writes 1, -1 and 2; from a path with another
+		// value on, the paths are reduced by reduce_paths itself
+		std::mt19937 rng(1312);
+		for (size_t trial = 0; trial < 500; ++trial) {
+			const size_t len = 1 + rng() % 8;
+			paths_t added = random_paths(rng, rng() % 40, len,
+				rng() % 4, -1);
+			for (size_t a = added.empty() ? 0 : rng() % added.size();
+				a < added.size(); ++a)
+				for (auto& v : added[a])
+					if (v == -1 && rng() % 2) v = 0;
+			CAPTURE(trial);
+			CHECK( collect_resolving(added) == collect_by_scan(added) );
+		}
+	}
+
+	TEST_CASE("join_paths gives way to the walk over all pairs at a bound") {
+		// at a bound on the pairs kept or on the candidates checked, the
+		// walk over the pairs stops, before its walk or in it, and the
+		// walk over all pairs goes on from the pair it reached
+		std::mt19937 rng(131213);
+		size_t gave_way = 0;
+		for (size_t trial = 0; trial < 600; ++trial) {
+			const size_t len = 1 + rng() % (trial % 5 ? 9 : 40);
+			const size_t n = 2 + rng() % (trial % 4 ? 60 : 300);
+			paths_t paths = random_paths(rng, n, len,
+				static_cast<unsigned>(rng() % 6), -1);
+			if (trial % 2) paths = collect_by_scan(paths);
+			if (paths.size() < 2) continue;
+			paths_t by_position = paths;
+			join_paths_by_position(by_position);
+			const size_t m = paths.size();
+			acting_pairs_paths walk(paths, rng() % (2 * m + 2),
+				rng() % (m * m / 2 + 2));
+			walk.join();
+			if (walk.gave_way()) ++gave_way;
+			CAPTURE(trial);
+			CHECK( paths == by_position );
+		}
+		CHECK( gave_way > 0 );
+	}
+
+	TEST_CASE("join_paths of many equal or nested paths") {
+		// every pair of equal paths acts, and so does every pair of paths
+		// whose decided positions nest: many more pairs than the walk
+		// visits, and the walk over the pairs gives way at its bound
+		paths_t equal(3000,
+			std::vector<int_t>{ 1, -1, 1, -1, 1, -1, 1, -1, 2, 2 });
+		paths_t nested;
+		for (size_t m = 0; m < (size_t{1} << 10); ++m) {
+			std::vector<int_t> path(11, 2);
+			path[0] = 1;
+			for (size_t b = 0; b < 10; ++b)
+				if (m >> b & 1) path[b + 1] = 1;
+			nested.push_back(std::move(path));
+		}
+		for (paths_t* paths : { &equal, &nested }) {
+			REQUIRE( acting_pairs_paths::applies(*paths) );
+			paths_t by_position = *paths, joined = *paths;
+			join_paths_by_position(by_position);
+			acting_pairs_paths walk(joined);
+			walk.join();
+			CHECK( walk.gave_way() );
+			CHECK( joined == by_position );
+		}
+	}
+}
+
 TEST_SUITE("GetFreeVars") {
 	// The shadowing shapes are built programmatically: the parser
 	// alpha-renames bound variables, so parsed samples cannot contain
@@ -1322,12 +1515,11 @@ TEST_SUITE("TemporalUnderQuantifier") {
 	// it built itself; the direct check_decided cases above pin both arms.
 }
 
-// NF-6 / AP-16. squeeze_absorb disables the process-global tree<node>::use_hooks
-// for the duration of its traversal and used to re-enable it by assigning
-// `true` unconditionally at the end. Two ways that goes wrong: an exception
-// thrown out of the traversal (this subsystem's bv paths do throw) skips the
-// re-enable and leaves hooks disabled for the rest of the process, and a caller
-// that had deliberately disabled them gets them force-enabled on return.
+// NF-6 / AP-16. squeeze_absorb turns the process-global tree<node>::use_hooks
+// off for its traversal through use_hooks_guard, which restores the value it
+// found on every exit of its scope: an exception thrown through the scope
+// does not leave the hooks off, and a caller that had turned them off keeps
+// them off.
 TEST_SUITE("UseHooksGuard") {
 
 	TEST_CASE("restores the previous value on scope exit") {
@@ -1362,9 +1554,7 @@ TEST_SUITE("UseHooksGuard") {
 	TEST_CASE("squeeze_absorb leaves hooks as it found them") {
 		const bool before = tau::use_hooks;
 		tref fm = get_nso_rr("x y = 0 && x z != 0.").value().main->get();
-		tref var = tau::get(fm).find_top(is<node_t, tau::variable>);
-		REQUIRE( var != nullptr );
-		squeeze_absorb<node_t>(fm, var);
+		squeeze_absorb<node_t>(fm);
 		CHECK( tau::use_hooks == before );
 	}
 }
@@ -1595,15 +1785,6 @@ TEST_SUITE("squeeze_absorb") {
 		CHECK( are_nso_equivalent<node_t>(fm, res) );
 	}
 
-	TEST_CASE("disjoined inequalities on the variable are squeezed") {
-		tref fm = main_of("xy != 0 || xz != 0.");
-		tref var = tau::get(fm).find_top(is<node_t, tau::variable>);
-		REQUIRE( var != nullptr );
-		tref res = squeeze_absorb<node_t>(fm, var);
-		CHECK( count(res, tau::bf_neq) == 1 );
-		CHECK( are_nso_equivalent<node_t>(fm, res) );
-	}
-
 	TEST_CASE("conjunctions inside a disjunction use the dual assumptions") {
 		for (const char* src : {
 			"(xy = 0 && xz != 0) || x = 0.",
@@ -1616,10 +1797,6 @@ TEST_SUITE("squeeze_absorb") {
 			tref fm = main_of(src);
 			tref res = squeeze_absorb<node_t>(fm);
 			CHECK( are_nso_equivalent<node_t>(fm, res) );
-			tref var = tau::get(fm).find_top(is<node_t, tau::variable>);
-			REQUIRE( var != nullptr );
-			tref res_v = squeeze_absorb<node_t>(fm, var);
-			CHECK( are_nso_equivalent<node_t>(fm, res_v) );
 		}
 	}
 }
@@ -1627,11 +1804,6 @@ TEST_SUITE("squeeze_absorb") {
 TEST_SUITE("squeeze_absorb assumption scopes") {
 	static tref sa_main(const char* src) {
 		return get_nso_rr(src).value().main->get();
-	}
-	static tref sa_var(tref fm, const std::string& name) {
-		for (tref v : tau::get(fm).select_all(is<node_t, tau::variable>))
-			if (get_var_name<node_t>(v) == name) return v;
-		return nullptr;
 	}
 
 	// A != 0 disjunct of a disjunction under a conjunction takes the != 0
@@ -1649,25 +1821,6 @@ TEST_SUITE("squeeze_absorb assumption scopes") {
 		tref res = squeeze_absorb<node_t>(fm);
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).find_top(is<node_t, tau::bf_ref>) != nullptr );
-	}
-
-	// Equations without the variable are skipped by the squeeze on it.
-	TEST_CASE("equations without the variable are left out of its squeeze") {
-		for (const char* src : {
-			"y z = 0 && x y = 0 && w v = 0 && x z = 0 && u w = 0.",
-			"x y = 0 && y z = 0 && x z = 0 && w v = 0.",
-			"y z != 0 || x y != 0 || w v != 0 || x z != 0 || u w != 0.",
-			"x y != 0 || y z != 0 || x z != 0 || w v != 0." })
-		{
-			const std::string input = src;
-			CAPTURE(input);
-			tref fm = sa_main(src);
-			tref x = sa_var(fm, "x");
-			REQUIRE( x != nullptr );
-			tref res = squeeze_absorb<node_t>(fm, x);
-			REQUIRE( res != nullptr );
-			CHECK( are_nso_equivalent<node_t>(fm, res) );
-		}
 	}
 }
 

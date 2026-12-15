@@ -35,6 +35,11 @@ struct ba_descriptor<sbf_ba, node<PackBAs...>>
 
 	/// The type name, `sbf`.
 	static constexpr const char* type_name = "sbf";
+	/// The value order for atomless witness selection, independent of pool ids.
+	static std::weak_ordering witness_order(const sbf_ba& x, const sbf_ba& y) {
+		return sbf_canonical_compare(x, y) <=> 0;
+	}
+
 	/// Priority for the pack's default type (lower wins).
 	static constexpr int default_type_priority = 1;
 

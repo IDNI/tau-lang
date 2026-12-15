@@ -27,13 +27,11 @@ using namespace idni::tau_lang;
 
 // ── helpers ────────────────────────────────────────────────────────────────────
 
+// Unwraps is_ltl_aba_realizable. A spec that does not parse and an
+// undecided verdict fail the test rather than reading as unrealizable.
 static bool realizable(const char* s) {
 	do_gc();
-	tref fm = spec_main(s);
-	if (!fm) return false;
-	auto r = is_ltl_aba_realizable<node_t>(fm, 0, false);
-	REQUIRE(r.has_value());
-	return r.value();
+	return realizable_or_fail(s);
 }
 
 // ── NEG-PARSE tests ────────────────────────────────────────────────────────────
@@ -163,7 +161,7 @@ TEST_SUITE("NEG-CONSIST: determinism — same verdict on repeated evaluation") {
 	// Helper: evaluate formula N times and check all results match
 	static auto consistent = [](const char* formula, int n = 5) -> bool {
 		tref fm = spec_main(formula);
-		if (!fm) return true; // parse failure is deterministically skipped
+		REQUIRE(fm != nullptr);
 		auto r0 = is_tau_formula_sat<node_t>(fm);
 		// An undecided formula returns an error every time -- that is
 		// stable, not an inconsistency, so compare has_value() first
@@ -223,10 +221,11 @@ TEST_SUITE("NEG-CONSIST: determinism — same verdict on repeated evaluation") {
 
 TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 
-	TEST_CASE("NEG-HINT-01: missing trailing dot detected") {
-		auto hint = classify_parse_error<node<bas_pack>>("G (o1[t] = 0)");
-		CHECK(!hint.empty());
-		CHECK(hint.find("'.'") != std::string::npos);
+	// The final '.' is optional, so its absence never caused the error.
+	TEST_CASE("NEG-HINT-01: a missing trailing dot gets no hint") {
+		CHECK(classify_parse_error<node<bas_pack>>("G (o1[t] = 0)").empty());
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t] = = 0")
+			.find("'.'") == std::string::npos);
 	}
 
 	TEST_CASE("NEG-HINT-02: a forward time reference [t+k] gets no hint") {
@@ -256,6 +255,11 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"with its type: { 255 }:bv[8]");
 		CHECK(classify_parse_error<node<bas_pack>>("o1[t]:bv[8] = 1").find(
 			"bitvector constant") == std::string::npos);
+		// a legal 1 before it does not hide it
+		CHECK(classify_parse_error<node<bas_pack>>(
+			"sat o1[t]:bv[2] = 1 && o2[t]:bv[2] = 2")
+			== "a bitvector constant other than 0 and 1 is written "
+			"with its type: { 2 }:bv[2]");
 	}
 
 	TEST_CASE("NEG-HINT-07: an unclosed bracket is named, not the '.'") {

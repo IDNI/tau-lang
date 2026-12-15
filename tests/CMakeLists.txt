@@ -120,6 +120,7 @@ endif()
 set(TAU_SLOW_TESTS
 	test_repl-ltl_sweep
 	test_repl-ltl_env-slow_ltlsynt_waited_for
+	test_repl-run_cmd-quoted_spec_compared_each_step
 	test_pointwise_revision_matrix
 	test_ltl_aba
 	test_ltl_fuzz
@@ -958,6 +959,23 @@ add_test(NAME test_ltlsynt_program
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_ltlsynt.cmake")
 
 #
+# Every entry of src/pack_instances.def names a template a layered build can
+# instantiate (cmake/tau-pack-shards.cmake): one translation unit declares the
+# whole list extern, built when the test runs. Where the list fits the build
+# and the build is not layered; a layered build compiles the list itself.
+#
+if (TAU_PACK_LIST_FITS AND NOT TAU_PACK_LAYERED)
+	add_library(tau_pack_instances_list OBJECT EXCLUDE_FROM_ALL
+		"${CMAKE_CURRENT_SOURCE_DIR}/lint/pack_instances_list.cpp")
+	target_setup(tau_pack_instances_list)
+	target_link_libraries(tau_pack_instances_list PRIVATE
+		${TAU_STATIC_LIB_NAME} ${TAU_BA_LINK_LIBS})
+	add_test(NAME test_pack_instances_list
+		COMMAND ${CMAKE_COMMAND} --build "${CMAKE_BINARY_DIR}"
+			--config $<CONFIG> --target tau_pack_instances_list)
+endif ()
+
+#
 # The presets of CMakePresets.json as ./dev reads them, a check of the preset
 # files, so it runs in every test build.
 #
@@ -965,6 +983,10 @@ add_test(NAME test_build_presets
 	COMMAND ${CMAKE_COMMAND}
 		"-DROOT=${PROJECT_SOURCE_DIR}"
 		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_presets.cmake")
+add_test(NAME test_sdk_package_suffixes
+	COMMAND ${CMAKE_COMMAND}
+		"-DROOT=${PROJECT_SOURCE_DIR}"
+		-P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_sdk_package_suffixes.cmake")
 
 #
 # ./dev and the scripts it runs, with a stub in place of every configure,

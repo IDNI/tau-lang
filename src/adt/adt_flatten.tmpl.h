@@ -57,19 +57,22 @@ struct adt_scope_entry {
 	size_t adt_sid = 0;
 	bool is_binder = false;
 	// Set when this scope's own binder or formal of the name is not a tuple:
-	// it has a scalar type or no type (see adt_flatten_bind). A lookup of a
-	// variable (hides_var) or a stream (hides_stream) of the name stops
-	// here, so an outer tuple of the name stays outside the scope. adt_sid
-	// can then still come from a stream of the name, or from an annotation
-	// in the scope that conflicts with the binder.
-	bool hides_var = false;
-	bool hides_stream = false;
+	// it has a scalar type or no type (see adt_flatten_bind). A lookup of
+	// the name stops here, so an outer tuple of the name stays outside the
+	// scope. adt_sid can then still come from an annotation in the scope
+	// that conflicts with the binder.
+	bool hides = false;
 };
 
-// A scope stack of var-sid -> adt_scope_entry maps, one map per open
+// A name in a scope: its dict id, and whether it names a stream. A stream
+// `o[t]` and a variable or constant `o` are two names, so the type of one
+// never types the other.
+using adt_scope_key = std::pair<size_t, bool>;
+
+// A scope stack of name -> adt_scope_entry maps, one map per open
 // quantifier scope plus the outermost/global one (index 0). Not templated on
 // node: sids are plain dict ids either way.
-using adt_scope_stack = std::vector<std::map<size_t, adt_scope_entry>>;
+using adt_scope_stack = std::vector<std::map<adt_scope_key, adt_scope_entry>>;
 
 // First direct child of n with nonterminal nt, or nullptr if none.
 template <NodeType node>
@@ -80,22 +83,31 @@ tref adt_flatten_find_child(tref n, size_t nt) {
 	return nullptr;
 }
 
-// The identifying dict id of a variable's head (var_name/io_var/uconst_name),
-// ignoring an io_var's offset -- the key scope maps are keyed on, so that
-// e.g. `x` and `x.a` (and `p[t]` and `p[t-1]`) share
-// one scope entry.
+// The scope key of a variable's head (var_name/io_var/uconst_name),
+// ignoring an io_var's offset, so that e.g. `x` and `x.a` (and `p[t]` and
+// `p[t-1]`) share one scope entry.
 template <NodeType node>
-size_t adt_flatten_var_key(tref head) {
+adt_scope_key adt_flatten_var_key(tref head) {
 	using tau = tree<node>;
 	auto t = tau::get(head);
-	if (t.is(tau::io_var)) return tau::get(t.first()).get_string_id();
-	return t.get_string_id();
+	if (t.is(tau::io_var))
+		return { tau::get(t.first()).get_string_id(), true };
+	return { t.get_string_id(), false };
 }
 
 // Spelling of a variable head's scope key (see adt_flatten_var_key).
 template <NodeType node>
 std::string adt_flatten_head_str(tref head) {
-	return dict(adt_flatten_var_key<node>(head));
+	return dict(adt_flatten_var_key<node>(head).first);
+}
+
+// What an annotation names in a conflict message: a constant, or a variable
+// (a stream included).
+template <NodeType node>
+std::string adt_flatten_head_kind(tref head) {
+	using tau = tree<node>;
+	return tau::get(head).is(tau::uconst_name)
+		? "an uninterpreted constant" : "a variable";
 }
 
 // Dotted description of a `variable` node (head + member_path, ignoring any
@@ -170,29 +182,37 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		for (tref c : tau::get(member_path_node).get_children())
 			path_sids.push_back(tau::get(c).get_string_id());
 
-	size_t adt_sid = 0; bool have = false;
-	if (typed_node) {
+	// An annotation after a member path types that member, not the head; it
+	// is checked against the member's declared type below.
+	size_t adt_sid = 0; bool have = false; bool scalar_annotation = false;
+	if (typed_node && path_sids.empty()) {
 		size_t tname = tt(typed_node) | tau::type | tt::data;
 		if (reg.defines(tname)) { adt_sid = tname; have = true; r.locally_typed = true; }
+		else scalar_annotation = true;
 	}
+	auto conflict = [&] {
+		return rep.with_error(code::type_error,
+			"conflicting type annotations for "
+				+ adt_flatten_head_kind<node>(head),
+			{{label::name, adt_flatten_head_str<node>(head)}});
+	};
 	bool is_bound = false;
 	// Search the scopes from the innermost out. A binder of the name that is
 	// not a tuple hides every outer entry: the occurrence is that binder. A
-	// tuple annotation on it then conflicts with the binder.
-	bool is_var = tau::get(head).is(tau::var_name);
+	// tuple annotation on it then conflicts with the binder, and so does a
+	// scalar annotation on a name a scope types as a tuple.
 	bool is_stream = tau::get(head).is(tau::io_var);
-	size_t key = adt_flatten_var_key<node>(head);
+	adt_scope_key key = adt_flatten_var_key<node>(head);
 	for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
 		auto f = it->find(key);
 		if (f == it->end()) continue;
 		const adt_scope_entry& e = f->second;
-		if ((is_var && e.hides_var) || (is_stream && e.hides_stream)) {
-			if (have) return rep.with_error(code::type_error,
-				"conflicting type annotations for a variable",
-				{{label::name, adt_flatten_head_str<node>(head)}});
+		if (e.hides) {
+			if (have) return conflict();
 			break;
 		}
 		if (!e.adt_sid) continue;
+		if (scalar_annotation && reg.is_tuple(e.adt_sid)) return conflict();
 		if (!have) { adt_sid = e.adt_sid; is_bound = e.is_binder; have = true; }
 		break;
 	}
@@ -223,8 +243,10 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		return rep.with_value(std::move(r));
 	}
 
-	// tuple type: resolve path_sids as a prefix against the flat member list
-	const auto& mems = reg.members(adt_sid);
+	// tuple type: resolve path_sids as a prefix against the flat member list,
+	// the one a stream was declared with when the type was declared again
+	const auto* pinned = is_stream ? reg.stream_members(key.first, adt_sid) : nullptr;
+	const auto& mems = pinned ? *pinned : reg.members(adt_sid);
 	std::vector<const adt_member<node>*> cands;
 	for (const auto& m : mems)
 		if (m.path.size() >= path_sids.size()
@@ -260,9 +282,28 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 
 	r.is_bound = is_bound;
 	std::string hs = adt_flatten_head_str<node>(head);
+	// The annotation of a member path names the member's own type: a base
+	// type (or an alias of one) for a leaf, a tuple type of the same members
+	// for a tuple-valued member. Another type is refused.
+	auto annotation_conflict = [&] {
+		return rep.with_error(code::type_error,
+			"the annotation of a member differs from its declared type",
+			{{label::value, adt_flatten_describe_var<node>(var_node)},
+			 {label::type_name, [&] {
+				std::string s = tau::get(typed_node).to_str();
+				return s.erase(0, s.find_first_not_of(": ")); }()}});
+	};
+	const size_t ann_sid = typed_node && !path_sids.empty()
+		? (tt(typed_node) | tau::type | tt::data) : 0;
 	const adt_member<node>* full_m = nullptr;
 	for (auto* m : cands) if (m->path.size() == path_sids.size()) { full_m = m; break; }
 	if (full_m) {
+		if (ann_sid) {
+			tref ann = !reg.defines(ann_sid) ? typed_node
+				: reg.is_alias(ann_sid) ? reg.alias_target(ann_sid) : nullptr;
+			if (!ann || !unify<node>(ann, full_m->base_type))
+				return annotation_conflict();
+		}
 		r.kind = adt_resolution<node>::k_full_leaf;
 		r.flat_name = hs;
 		for (size_t sid : full_m->path) r.flat_name += "." + dict(sid);
@@ -278,6 +319,16 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		std::vector<size_t> suffix(m->path.begin()
 			+ static_cast<std::ptrdiff_t>(path_sids.size()), m->path.end());
 		r.members.push_back({ std::move(name), m->base_type, std::move(suffix) });
+	}
+	if (ann_sid) {
+		if (!reg.is_tuple(ann_sid)) return annotation_conflict();
+		const auto& ann_mems = reg.members(ann_sid);
+		bool same = ann_mems.size() == r.members.size();
+		for (size_t i = 0; same && i < ann_mems.size(); ++i)
+			same = ann_mems[i].path == r.members[i].suffix
+				&& is_same_ba_type<node>(ann_mems[i].base_type,
+					r.members[i].base_type);
+		if (!same) return annotation_conflict();
 	}
 	return rep.with_value(std::move(r));
 }
@@ -314,9 +365,10 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 		// A member of an uninterpreted constant is an uninterpreted
 		// constant: one value for the whole query, a symbol of the
 		// signature. Built as a var_name it became a free variable
-		// `:c.a`, which a game reads step by step.
+		// `:c.a`, which a game reads step by step. The name keeps the
+		// constant's own, namespace included (`ns:c.a`).
 		head_node = tau::get(tau::uconst_name,
-			name.starts_with(":") ? name : ":" + name);
+			name.find(':') != std::string::npos ? name : ":" + name);
 	} else {
 		head_node = tau::build_var_name(name);
 	}
@@ -346,8 +398,8 @@ tref adt_flatten_build_flat_var(tref head, const std::string& name,
 
 template <NodeType node>
 result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
-		std::map<size_t, adt_scope_entry>& local,
-		const std::set<size_t>& shadowed)
+		std::map<adt_scope_key, adt_scope_entry>& local,
+		const std::set<adt_scope_key>& shadowed)
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
@@ -355,7 +407,7 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 	if (!n) return r.with_value(true);
 	auto t = tau::get(n);
 	if (is_logical_or_functional_quant<node>(n)) {
-		std::set<size_t> inner = shadowed;
+		std::set<adt_scope_key> inner = shadowed;
 		if (tref v = t.first(); tau::get(v).is(tau::variable))
 			inner.insert(adt_flatten_var_key<node>(tau::get(v).first()));
 		return adt_flatten_collect_local<node>(t.second(), reg, local, inner);
@@ -376,21 +428,26 @@ result<bool> adt_flatten_collect_local(tref n, const adt_registry<node>& reg,
 		if (tref typed_node = adt_flatten_find_child<node>(n, tau::typed); typed_node) {
 			size_t tname = tt(typed_node) | tau::type | tt::data;
 			if (reg.defines(tname)) {
-				size_t key = tau::get(t.first()).get_string_id(); // io def's var_name
+				// the io def's var_name names a stream
+				adt_scope_key key{ tau::get(t.first()).get_string_id(), true };
 				auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
 				if (!inserted && it->second.adt_sid != tname) {
 					return r.with_error(code::type_error,
 						"conflicting type annotations for a variable",
-						{{label::name, dict(key)}});
+						{{label::name, dict(key.first)}});
 				}
 			}
 		}
 		return r.with_value(true);
 	}
 	if (t.is(tau::variable)) {
+		// an annotation after a member path types the member, not the
+		// variable (adt_resolve_var checks it)
+		if (adt_flatten_find_child<node>(n, tau::member_path))
+			return r.with_value(true);
 		if (tref typed_node = adt_flatten_find_child<node>(n, tau::typed); typed_node) {
 			size_t tname = tt(typed_node) | tau::type | tt::data;
-			size_t key = adt_flatten_var_key<node>(t.first());
+			adt_scope_key key = adt_flatten_var_key<node>(t.first());
 			if (reg.defines(tname) && !shadowed.contains(key)) {
 				auto [it, inserted] = local.try_emplace(key, adt_scope_entry{ tname, false });
 				if (!inserted && it->second.adt_sid != tname) {
@@ -416,6 +473,38 @@ template <NodeType node>
 result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 		adt_scope_stack scopes, io_context<node>* ctx);
 
+// A member path on an uninterpreted constant whose type no scope knows is
+// the printed form of a flattened member of a tuple constant: the printer
+// writes the constant `<:c.a>` as `<:c>.a`, which the grammar reads. It
+// names that same constant again. Any other @p var_node is returned as is.
+template <NodeType node>
+tref adt_flatten_fold_uconst_member(tref var_node) {
+	using tau = tree<node>;
+	tref head = tau::get(var_node).first();
+	if (!tau::get(head).is(tau::uconst_name)) return var_node;
+	tref mp = adt_flatten_find_child<node>(var_node, tau::member_path);
+	if (!mp) return var_node;
+	std::string name = tau::get(head).get_string();
+	for (tref c : tau::get(mp).get_children())
+		name += "." + tau::get(c).get_string();
+	trefs kids{ tau::get(tau::uconst_name, name) };
+	if (tref typed = adt_flatten_find_child<node>(var_node, tau::typed); typed)
+		kids.push_back(typed);
+	return tau::get(tau::variable, kids);
+}
+
+// adt_flatten_fold_uconst_member over every variable of @p spec, for a spec
+// no type reaches.
+template <NodeType node>
+tref adt_flatten_fold_uconst_members(tref spec) {
+	using tau = tree<node>;
+	subtree_map<node, tref> folded;
+	for (tref v : tau::get(spec).select_all(is<node, tau::variable>))
+		if (tref f = adt_flatten_fold_uconst_member<node>(v); f != v)
+			folded.emplace(v, f);
+	return folded.empty() ? spec : rewriter::replace<node>(spec, folded);
+}
+
 // Rule 1 (generic context) / rule 5 (errors): a `variable` node reached
 // anywhere other than as a quantifier's bound variable or a direct bf_eq/
 // bf_neq operand -- i.e. any "other bf context".
@@ -428,7 +517,7 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 	TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(n, reg, scopes));
 	switch (res.kind) {
 	case adt_resolution<node>::k_not_adt:
-		return r.with_value(n);
+		return r.with_value(adt_flatten_fold_uconst_member<node>(n));
 	case adt_resolution<node>::k_alias:
 		if (res.locally_typed)
 			return r.with_value(tau::get(tau::variable, tau::get(n).first(), res.alias_target));
@@ -459,7 +548,7 @@ result<tref> adt_flatten_rewrite_variable(tref n,
 // with a member path binds that member only and hides nothing.
 template <NodeType node>
 void adt_flatten_bind(tref var, const adt_registry<node>& reg,
-		std::map<size_t, adt_scope_entry>& local)
+		std::map<adt_scope_key, adt_scope_entry>& local)
 {
 	using tau = tree<node>;
 	using tt = typename tau::traverser;
@@ -476,10 +565,8 @@ void adt_flatten_bind(tref var, const adt_registry<node>& reg,
 		it->second.is_binder = true;
 		return;
 	}
-	bool is_stream = tau::get(head).is(tau::io_var);
-	if (!is_stream && !tau::get(head).is(tau::var_name)) return;
-	auto& e = local[adt_flatten_var_key<node>(head)];
-	(is_stream ? e.hides_stream : e.hides_var) = true;
+	if (!tau::get(head).is(tau::io_var) && !tau::get(head).is(tau::var_name)) return;
+	local[adt_flatten_var_key<node>(head)].hides = true;
 }
 
 // Rule 3: a quantifier over a tuple-typed variable expands into one binder
@@ -495,7 +582,7 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 	tref bound_var = tau::get(n).first();
 	tref body = tau::get(n).second();
 
-	std::map<size_t, adt_scope_entry> local;
+	std::map<adt_scope_key, adt_scope_entry> local;
 	if (!r.merge_take(adt_flatten_collect_local<node>(bound_var, reg, local, {})))
 		return r;
 	if (!r.merge_take(adt_flatten_collect_local<node>(body, reg, local, {})))
@@ -504,7 +591,7 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 	// in the body is typed by the scope that binds it, or by the global
 	// scope when it is free, which collected the annotation already.
 	if (tau::get(bound_var).is(tau::variable)) {
-		const size_t own = adt_flatten_var_key<node>(tau::get(bound_var).first());
+		const adt_scope_key own = adt_flatten_var_key<node>(tau::get(bound_var).first());
 		std::erase_if(local, [own](const auto& e) { return e.first != own; });
 	}
 	// Mark this scope's own bound variable (not any other annotation found
@@ -582,17 +669,27 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 // adt_flatten_rewrite_equality) -- a bound tuple variable's members are typed
 // once, on their binder, and stay bare everywhere else, including as call
 // arguments.
+//
+// @p pinned, at a call site, holds the members each formal of the callee was
+// read with (io_context::adt_formals): a tuple argument then expands to
+// those members, by name and in that order, so a later declaration of the
+// type does not change which member a formal binds. @p formals, at a
+// definition's head, receives the members of each tuple formal.
 template <NodeType node>
 result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 		tref ref_args_node, const adt_registry<node>& reg,
 		const adt_scope_stack& scopes, bool head_style,
-		io_context<node>* ctx)
+		io_context<node>* ctx, tref sym,
+		const std::vector<std::vector<adt_formal_member<node>>>* pinned,
+		std::vector<std::vector<adt_formal_member<node>>>* formals)
 {
 	using tau = tree<node>;
 	result<std::pair<trefs, bool>> r;
 	trefs new_args;
 	bool changed = false;
+	size_t pos = 0;
 	for (tref ra : tau::get(ref_args_node).get_children()) {
+		const size_t i = pos++;
 		tref arg_bf = tau::get(ra).first();
 		tref content = tau::get(arg_bf).first();
 		if (tau::get(content).is(tau::variable)) {
@@ -601,10 +698,35 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 			if (res.kind == adt_resolution<node>::k_partial) {
 				changed = true;
 				bool bare = !head_style && res.is_bound;
-				for (auto& m : res.members) {
+				auto push = [&](const typename adt_resolution<node>::member_ref& m) {
 					tref v = adt_flatten_build_flat_var<node>(
 						res.head, m.name, m.base_type, !bare);
 					new_args.push_back(tau::get(tau::ref_arg, tau::get(tau::bf, v)));
+				};
+				if (formals && i < formals->size())
+					for (const auto& m : res.members)
+						(*formals)[i].push_back({ m.suffix, m.base_type });
+				const auto* layout = pinned && i < pinned->size()
+					&& !(*pinned)[i].empty() ? &(*pinned)[i] : nullptr;
+				if (!layout) {
+					for (const auto& m : res.members) push(m);
+					continue;
+				}
+				auto refuse = [&] {
+					return r.with_error(code::type_error,
+						"a tuple argument does not have the members its "
+						"definition was read with",
+						{{label::name, adt_flatten_head_str<node>(sym)},
+						 {label::value, adt_flatten_describe_var<node>(content)}});
+				};
+				if (layout->size() != res.members.size()) return refuse();
+				for (const auto& fm : *layout) {
+					auto it = std::find_if(res.members.begin(), res.members.end(),
+						[&](const auto& m) { return m.suffix == fm.path; });
+					if (it == res.members.end()
+						|| !is_same_ba_type<node>(it->base_type, fm.base_type))
+						return refuse();
+					push(*it);
 				}
 				continue;
 			}
@@ -645,9 +767,22 @@ result<tref> adt_flatten_rewrite_ref(tref n, const adt_registry<node>& reg,
 	tref fallback_node = adt_flatten_find_child<node>(n, tau::fp_fallback);
 	tref offsets_node = adt_flatten_find_child<node>(n, tau::offsets);
 
+	// A definition records the members of its tuple formals; a call reads
+	// the record of its callee (io_context::adt_formals).
+	const std::pair<size_t, size_t> callee{ tau::get(sym).get_string_id(),
+		tau::get(ref_args_node).children_size() };
+	const std::vector<std::vector<adt_formal_member<node>>>* pinned = nullptr;
+	if (ctx && !head_style)
+		if (auto it = ctx->adt_formals.find(callee); it != ctx->adt_formals.end())
+			pinned = &it->second;
+	std::vector<std::vector<adt_formal_member<node>>> formals(
+		head_style ? callee.second : 0);
 	TAU_TRY(auto args_pair, adt_flatten_rewrite_ref_args<node>(ref_args_node,
-		reg, scopes, head_style, ctx));
+		reg, scopes, head_style, ctx, sym, pinned,
+		head_style ? &formals : nullptr));
 	auto& [new_args, changed] = args_pair;
+	if (ctx && std::ranges::any_of(formals, [](const auto& f) { return !f.empty(); }))
+		ctx->adt_formals[callee] = std::move(formals);
 
 	tref new_typed = typed_node;
 	if (typed_node) {
@@ -709,7 +844,7 @@ result<tref> adt_flatten_rewrite_rec_relation(tref n,
 	tref head = tau::get(n).first();
 	tref body = tau::get(n).second();
 
-	std::map<size_t, adt_scope_entry> local;
+	std::map<adt_scope_key, adt_scope_entry> local;
 	if (!r.merge_take(adt_flatten_collect_local<node>(head, reg, local, {})))
 		return r;
 	if (!r.merge_take(adt_flatten_collect_local<node>(body, reg, local, {})))
@@ -788,6 +923,33 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 		tref v = adt_flatten_build_flat_var<node>(head, name, base_type, !is_bound);
 		return tau::get(tau::bf, v);
 	};
+	// The 0 or 1 broadcast to every member of @p s. Annotated with a tuple
+	// type, it is that type's 0 or 1: the type must have the members of
+	// @p s, and each member atom takes a bare 0 or 1, typed by its member.
+	auto broadcast = [&](tref c_bf, tref c_content, const auto& s) -> result<tref> {
+		using tt = typename tau::traverser;
+		result<tref> br;
+		tref typed_node = adt_flatten_find_child<node>(c_content, tau::typed);
+		if (!typed_node) return br.with_value(c_bf);
+		size_t tname = tt(typed_node) | tau::type | tt::data;
+		if (!reg.is_tuple(tname))
+			return adt_flatten_rewrite<node>(c_bf, reg, scopes, ctx);
+		const auto& mems = reg.members(tname);
+		bool same = mems.size() == s.members.size();
+		for (size_t i = 0; same && i < mems.size(); ++i)
+			same = mems[i].path == s.members[i].suffix
+				&& is_same_ba_type<node>(mems[i].base_type,
+					s.members[i].base_type);
+		if (!same) return br.with_error(code::type_error,
+			"the type of the constant differs from the type of the tuple",
+			{{label::name, describe_side(c_content)},
+			 {label::type_name, dict(tname)}});
+		const auto& ct = tau::get(c_content);
+		trefs kids;
+		for (tref k : ct.get_children()) if (k != typed_node) kids.push_back(k);
+		return br.with_value(tau::get(tau::bf,
+			tau::get_typed(ct.get_type(), kids, ct.get_ba_type())));
+	};
 
 	if (!lc->is_partial && !rc->is_partial) {
 		TAU_TRY(tref nl, adt_flatten_rewrite<node>(l_bf, reg, scopes, ctx));
@@ -831,11 +993,13 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 				mk_var_bf(rc->head, rm.name, rm.base_type, rc->is_bound)));
 		}
 	} else if (lc->is_partial && r_const) {
+		TAU_TRY(tref c, broadcast(r_bf, r_content, *lc));
 		for (auto& m : lc->members)
-			atoms.push_back(make_atom(mk_var_bf(lc->head, m.name, m.base_type, lc->is_bound), r_bf));
+			atoms.push_back(make_atom(mk_var_bf(lc->head, m.name, m.base_type, lc->is_bound), c));
 	} else if (rc->is_partial && l_const) {
+		TAU_TRY(tref c, broadcast(l_bf, l_content, *rc));
 		for (auto& m : rc->members)
-			atoms.push_back(make_atom(l_bf, mk_var_bf(rc->head, m.name, m.base_type, rc->is_bound)));
+			atoms.push_back(make_atom(c, mk_var_bf(rc->head, m.name, m.base_type, rc->is_bound)));
 	} else {
 		bool l_is_tuple = lc->is_partial;
 		return r.with_error(code::type_error,
@@ -1050,7 +1214,7 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 		return adt_flatten_rewrite_equality<node>(n, nt, reg, scopes, ctx);
 	case tau::variable:
 		return adt_flatten_rewrite_variable<node>(n, reg, scopes);
-	case tau::ba_constant: {
+	case tau::ba_constant: case tau::bf_t: case tau::bf_f: {
 		// An alias on a constant names its base type, as on a variable.
 		tref typed_node = adt_flatten_find_child<node>(n, tau::typed);
 		if (!typed_node) return r.with_value(n);
@@ -1220,25 +1384,42 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// adt_resolve_var's own "no known ADT type in scope" check, gated on
 	// adt_registry::declares_locally, is what keeps that case a no-op and
 	// preserves flatten(flatten(x)) == flatten(x); see its comment there.
-	if (registered.empty()) return r.with_value(spec);
+	// A member of a tuple constant printed by an earlier command still
+	// reads as that constant (adt_flatten_fold_uconst_member).
+	if (registered.empty())
+		return r.with_value(adt_flatten_fold_uconst_members<node>(spec));
 	const adt_registry<node>& reg = registered;
 
 	adt_scope_stack scopes;
-	std::map<size_t, adt_scope_entry> global;
+	std::map<adt_scope_key, adt_scope_entry> global;
 	if (!r.merge_take(adt_flatten_collect_local<node>(spec, reg, global, {})))
 		return r;
-	// A tuple-typed stream an earlier parse declared (a REPL line) carries
-	// no annotation here; its layout names its type, unless this spec
-	// declares the stream again.
 	if (ctx) {
+		// A tuple-typed stream an earlier parse declared (a REPL line)
+		// carries no annotation here: its layout names its type and its
+		// members, unless this spec declares the stream again.
 		std::set<size_t> declared;
 		for (tref d : tau::get(spec).select_all([](tref n) {
 			return is<node, tau::input_def>(n) || is<node, tau::output_def>(n); }))
-			declared.insert(adt_flatten_var_key<node>(tau::get(d).first()));
-		for (const auto& [root, layout] : ctx->adt_streams)
-			if (layout.type_sid && reg.defines(layout.type_sid)
-				&& !declared.contains(root))
-				global.try_emplace(root, adt_scope_entry{ layout.type_sid });
+			declared.insert(tau::get(tau::get(d).first()).get_string_id());
+		for (const auto& [root, layout] : ctx->adt_streams) {
+			if (!layout.type_sid || !reg.is_tuple(layout.type_sid)
+				|| declared.contains(root)) continue;
+			global.try_emplace(adt_scope_key{ root, true },
+				adt_scope_entry{ layout.type_sid });
+			std::vector<adt_member<node>> members;
+			for (const auto& c : layout.components)
+				members.push_back({ c.path, c.base_type });
+			registered.pin_stream(root, layout.type_sid, std::move(members));
+		}
+		// A definition this spec writes is read with the types this spec
+		// sees: an earlier record of its formals is stale.
+		for (tref rr : tau::get(spec).select_all(is<node, tau::rec_relation>)) {
+			tref head = tau::get(rr).first();
+			tref args = adt_flatten_find_child<node>(head, tau::ref_args);
+			ctx->adt_formals.erase({ tau::get(tau::get(head).first()).get_string_id(),
+				args ? tau::get(args).children_size() : 0 });
+		}
 	}
 	scopes.push_back(std::move(global));
 

@@ -62,6 +62,22 @@ add_repl_test(ltl_refinement-observed_abstraction_after_a_lost_strategy
 	FAIL_REGEX "UNKNOWN"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+# o1 never changes: once it is chosen, the environment keeps i1 at one
+# nonzero value that o1 does not split, so the sometimes never holds. The
+# abstraction's strategy loses against the data and its refinement gives no
+# verdict; the data game on formulas then shows that the environment wins.
+# `run` answers as `realizable` does: the failed refinement is no answer
+# beside that.
+set(_unsplit "G(o1[t]:sbf = o1[t-1]:sbf) && G F(i1[t]:sbf != i1[t-1] || i1[t] = 0 || ((i1[t] & o1[t]) != 0 && (i1[t] & o1[t]') != 0))")
+add_repl_test(ltl_refinement-run_lost_strategy_unrealizable_by_data_game
+	"realizable ${_unsplit}"
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\).*%1: F"
+	REQUIRES ltlsynt)
+add_repl_test(ltl_refinement-run_lost_strategy_is_unrealizable
+	"run ${_unsplit}"
+	"Tau specification is not executable: it is unrealizable"
+	FAIL_REGEX "UNKNOWN|no strategy was synthesised"
+	REQUIRES ltlsynt)
 
 # With one k-ary subset checked, the skeleton allows o1 != o2, o2 != o3 and
 # o1 != o3 at once; `ltl` traces the strategy edge the oracle refuses.
@@ -70,10 +86,12 @@ add_repl_test(ltl_refinement-ltl_traces_an_infeasible_edge
 	": INFEASIBLE.*\\(formula: .*First round: ABA-infeasible transition.*UNREALIZABLE"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
-# without the data game `ltl` shows the safety formula `run` executes
+# without the data game `ltl` shows the safety formula `run` executes, in
+# either spelling of o1 = 1
 add_repl_test(ltl_refinement-ltl_prints_the_safety_formula
 	"ltl F(o1[t]:bv[1] = 1)"
-	"Safety formula: always o1\\[t\\]:bv\\[1\\]' = 0.*REALIZABLE"
+	"Safety formula: always (o1\\[t\\]:bv\\[1\\]' = 0|o1\\[t\\]:bv\\[1\\] = 1)[\r\n].*REALIZABLE"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|UNREALIZABLE|UNKNOWN"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
@@ -235,11 +253,11 @@ add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 
 # `ltl` of an invariant whose bitvector question passes its time budget
-# gives no verdict, and says that the budget is why.
-add_repl_test(ltl_refinement-ltl_invariant_past_its_budget_is_unknown
+# gives no verdict, and says that the budget is why, with no UNKNOWN.
+add_repl_test(ltl_refinement-ltl_invariant_reports_bv_time_limit
 	"ltl always ((o2[t]:bv[16] * o2[t]:bv[16]) <= i1[t-1]:bv[16] && (i1[t]:bv[16] * o2[t]:bv[16]) < (i1[t-1]:bv[16] + o2[t-1]:bv[16]))"
-	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*a bitvector question passed its time budget|a bitvector question passed its time budget.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
-	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed" TIMEOUT 120)
+	"Formula has no LTL operators \\(treated as G\\(phi\\)\\).*bitvector time limit reached|bitvector time limit reached.*Formula has no LTL operators \\(treated as G\\(phi\\)\\)"
+	FLAGS --bv-solve-timeout 3 FAIL_REGEX "\nREALIZABLE|\nUNREALIZABLE|%[0-9]+: [TF]|synthesis backend failed|UNKNOWN" TIMEOUT 120)
 
 # ltlsynt refusing the strategy Algorithm D asks for, after its game was won,
 # leaves the qlt spec to Algorithm A (tests/repl/stubs/odd_ltlsynt)

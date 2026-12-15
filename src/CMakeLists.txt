@@ -525,6 +525,13 @@ if(TAU_BUILD_EXECUTABLE)
 	add_executable(${TAU_EXECUTABLE_NAME})
 	target_sources(${TAU_EXECUTABLE_NAME} PRIVATE ${CLI_SOURCES})
 	target_setup(${TAU_EXECUTABLE_NAME})
+	if(CMAKE_BUILD_TYPE STREQUAL "Coverage")
+		# The root CMakeLists.txt links every program of this build with
+		# --coverage, so main.cpp may call the runtime that dumps the counters.
+		# No other build names it: Apple's linker refuses an undefined symbol
+		# even when it is declared weak.
+		target_compile_definitions(${TAU_EXECUTABLE_NAME} PRIVATE TAU_COVERAGE)
+	endif()
 	target_link_libraries(${TAU_EXECUTABLE_NAME} ${TAU_STATIC_LIB_NAME} ${TAU_BA_LINK_LIBS})
 	target_include_directories(${TAU_EXECUTABLE_NAME} PUBLIC
 		$<BUILD_INTERFACE:${TAU}/src>

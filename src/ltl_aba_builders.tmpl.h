@@ -481,6 +481,16 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	return r.with_value(std::move(sol));
 }
 
+// Whether the line that says the abstraction left realizability undecided
+// is shown beside the verdicts (`output`). Not once a bitvector question of
+// the command has gone unanswered, at its time limit or with its process
+// (time_budget_exhausted): the command answers with that (with_budget), and
+// keeps the UNKNOWN errors of what the missing answer left undecided out of
+// its print, as it cannot keep a line already shown.
+inline bool shows_undecided_line(bool output) {
+	return output && time_budget_exhausted().empty();
+}
+
 // The oracle part of the realizability check, shared with execution: checks
 // every edge of sol's strategy against the ABA (and the window oracle for
 // relations spanning several steps), blocks an infeasible edge and
@@ -542,7 +552,8 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 	// r carries an UNKNOWN-branded error, not a value -- undecided must
 	// never be read as a false verdict, nor be printed as an empty report.
 	auto undecided = [&](const char* why) {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << why << ")";
+		if (shows_undecided_line(output))
+			LOG_INFO << "[ltl_aba] UNKNOWN (" << why << ")";
 		return r.with_error(code::solver_error, std::string("UNKNOWN: ")
 			+ why + "; realizability could not be decided");
 	};
@@ -706,8 +717,9 @@ static result<bool> refine_or_observe(tref fm, ltl_aba_solution<node>& sol,
 	}
 	if (!second) return r;
 	if (!*second) {
-		if (output) LOG_INFO << "[ltl_aba] UNKNOWN (the strategy loses "
-			"against the data and the observed abstraction has none)";
+		if (shows_undecided_line(output))
+			LOG_INFO << "[ltl_aba] UNKNOWN (the strategy loses against "
+				"the data and the observed abstraction has none)";
 		return r.with_error(code::solver_error,
 			"UNKNOWN: the strategy loses against the data and the observed "
 			"abstraction has none; realizability could not be decided");
@@ -1063,9 +1075,10 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		// game, which keeps the constant one symbol, refutes such a
 		// formula (on_data returns its verdict itself).
 		if (reads_constant<node>(fm)) {
-			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but the formula reads an uninterpreted constant the "
-				"abstraction does not hold at one value)";
+			if (shows_undecided_line(output))
+				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but the "
+					"formula reads an uninterpreted constant the "
+					"abstraction does not hold at one value)";
 			return r.with_error(code::solver_error, std::string(
 				"UNKNOWN: the abstraction has no winning strategy, but it "
 				"lets the environment set a comparison with an "
@@ -1074,8 +1087,9 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		}
 		if (auto why = ltl_verdict_unknown_cause()) {
 			if (ltl_verdict_undecided) take_undecided_checks(r);
-			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but " << *why << ")";
+			if (shows_undecided_line(output))
+				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but "
+					<< *why << ")";
 			return r.with_error(code::solver_error,
 				ltl_verdict_unknown_message(*why));
 		}
@@ -1153,8 +1167,9 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		const ltl_aba_solution<node>& s) -> result<bool>
 	{
 		if (!input_atoms_read_one_step<node>(s.atoms)) {
-			if (output) LOG_INFO << "[ltl_aba] UNKNOWN (" << how
-				<< ", but an input atom reads several steps)";
+			if (shows_undecided_line(output))
+				LOG_INFO << "[ltl_aba] UNKNOWN (" << how << ", but an "
+					"input atom reads several steps)";
 			return r.with_error(code::solver_error, std::string(
 				"UNKNOWN: the abstraction has no winning strategy, but "
 				"an input atom reading several steps lets its "
@@ -1228,6 +1243,57 @@ static bool past_testers_predict_inputs(tref fm) {
 		&& f.find_top([](tref n) { return io_var_direction<node>(n) == 1; });
 }
 
+// The reads of @p fm of an output at a fixed step before step 0, each as an
+// uninterpreted constant of its type, one per stream and step. A formula
+// command refuses such a read; it is in the text of a Tau constant, as in an
+// update, which reads the steps before the one it takes effect at. Whether
+// such a constant is 0 is decided over a play that starts at step 0. The
+// safety pipeline (transform_to_execution) reads o1[-1] as a value the
+// system chooses before step 0, so before every input of step 0, and once:
+// a lookback read is first asked at the step from which it reaches step 0
+// (README "Lookback initialization"), so no other read of the formula
+// reaches that step. The game reads an uninterpreted constant the same way
+// (some_constants_satisfy), while its step counter and the held copies of a
+// fixed step (hold_fixed_steps_beside_relative) encode steps from step 0
+// on only: the held copy of o1[-1] needs the time constraint [t = -1], which
+// does not parse. An input read before step 0 is the environment's, and
+// the values before step 0 are played in step order, so an output there may
+// follow an input of an earlier step: a formula with such an input read is
+// returned unchanged.
+template <NodeType node>
+static tref output_reads_before_start_as_constants(tref fm) {
+	using tau = tree<node>;
+	trefs before;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v) || get_io_time_point<node>(v) >= 0)
+			continue;
+		if (io_var_direction<node>(tau::get(v).first()) != 2) return fm;
+		before.push_back(v);
+	}
+	if (before.empty()) return fm;
+	// a name no constant of fm has, at any depth of its Tau constants
+	const std::string text = TAU_TO_STR(fm);
+	std::set<std::string> taken;
+	subtree_map<node, tref> constants;
+	for (tref v : before) {
+		if (constants.contains(v)) continue;
+		std::string name = "before_start_" + get_var_name<node>(v) + "_"
+			+ std::to_string(-int64_t{ get_io_time_point<node>(v) });
+		while (taken.contains(name)
+			|| text.find(":" + name + ">") != std::string::npos)
+				name += "_";
+		taken.insert(name);
+		// the variable of the constant takes the place of the variable
+		// of the stream, inside the bf around it
+		constants.emplace(v, tau::get(tau::build_bf_uconst("", name,
+			tau::get(v).get_ba_type())).first());
+	}
+	tref out = rewriter::replace<node>(fm, constants);
+	LOG_DEBUG << "Outputs read before step 0 as uninterpreted constants: "
+		<< LOG_FM(out);
+	return out;
+}
+
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
 // A past tester whose operands read the future has a value at a step that
 // depends on inputs not given yet. The system owns it first: it must then
@@ -1244,6 +1310,7 @@ static bool past_testers_predict_inputs(tref fm) {
 // need; the environment's definition stays exact.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+	fm = output_reads_before_start_as_constants<node>(fm);
 	// An uninterpreted constant stays in the formula, a free symbol of it:
 	// the data game and the strategy check read their regions as functions
 	// of the constants (data_game_solver, strategy_wins_on_data), so each
@@ -1618,6 +1685,7 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 		auto io = tau::get(fm).select_top(is_child<node, tau::io_var>);
 		return fm_at_time_point<node>(fm, io, t);
 	};
+	const tref one_hot = mealy_one_hot<node>(sv);
 	tref all = tau::_T();
 	for (int_t t = 0; t < std::max<int_t>(warmup, 1); ++t) {
 		std::vector<std::pair<tref, std::string>> atoms_t;
@@ -1648,8 +1716,7 @@ static result<tref> encode_mealy_warmup(const ltl_aba_solution<node>& sol,
 					build_state_bit_eq<node>(sv[s], -1, true)),
 				from_s));
 		}
-		TAU_TRY(tref at_t,
-			at(tau::build_wff_and(step, mealy_one_hot<node>(sv)), t));
+		TAU_TRY(tref at_t, at(tau::build_wff_and(step, one_hot), t));
 		all = tau::build_wff_and(all, at_t);
 	}
 	return r.with_value(all);
@@ -1909,26 +1976,30 @@ ltl_to_safety_formula_full(tref fm,
 		auto refined = refine_or_observe<node>(fm, sol, false);
 		if (!refined.has_value()) {
 			on_data(true);
-			if (!has_data()) {
-				r.merge(std::move(refined));
-				return std::move(r);
+			// the data game decides what the refinement left open: it
+			// gives the strategy to play, or shows that none exists. The
+			// UNKNOWN that closed the refinement is then no answer.
+			if (has_data() || data_unrealizable) {
+				report tried = std::move(refined).report();
+				hide_superseded_unknowns(tried);
+				rejected("the ABA refinement of the strategy failed",
+					std::move(tried));
+				return nothing();
 			}
-			rejected("the ABA refinement of the strategy failed",
-				std::move(refined).report());
+			r.merge(std::move(refined));
+			return std::move(r);
+		}
+		if (!refined.value()) {
+			LOG_DEBUG << "No strategy survives the ABA refinement";
+			// the data game on formulas is the other candidate: when it
+			// gives the strategy, the refinement is one it rejects
+			on_data(true);
+			if (has_data()) rejected("no strategy survives the ABA "
+				"refinement", std::move(refined).report());
+			else r.merge(std::move(refined));
 			return nothing();
 		}
-		const bool survives = refined.value();
 		r.merge(std::move(refined));
-		if (!survives) {
-			LOG_DEBUG << "No strategy survives the ABA refinement";
-			if (!refined.has_value() && has_data()) {
-				// the data game is the other candidate and it decided
-				append_rejected_candidate(r, "no strategy survives the "
-					"ABA refinement", TAU_TO_STR(fm),
-					std::move(refined).report());
-			} else r.merge(std::move(refined));
-			return none();
-		}
 	}
 
 	// Algorithm B decides realizability by a route whose strategy is not

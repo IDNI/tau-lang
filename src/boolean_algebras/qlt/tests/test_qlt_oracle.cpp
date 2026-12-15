@@ -367,15 +367,6 @@ TEST_SUITE("qlt: until with an input") {
 		return sat.value();
 	}
 
-	struct qlt_caps_guard {
-		size_t t3 = qlt_t3_encoding_cap;
-		size_t out = qlt_const_output_max;
-		~qlt_caps_guard() {
-			qlt_t3_encoding_cap = t3;
-			qlt_const_output_max = out;
-		}
-	};
-
 	// A constant output satisfies the commitment whatever the input does.
 	TEST_CASE("constant on the left of every comparison"
 		* doctest::skip(!ltlsynt_available()))
@@ -412,21 +403,30 @@ TEST_SUITE("qlt: until with an input") {
 	TEST_CASE("the verdict does not depend on the encoding caps"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		qlt_caps_guard guard;
+		const size_t found_t3 = qlt_t3_encoding_cap;
+		const size_t found_out = qlt_const_output_max;
 		const char* yes = "(i1[t]:qlt > {0}:qlt) until ({0}:qlt < o1[t]:qlt).";
 		const char* no = "(i1[t]:qlt > {0}:qlt) until "
 			"({0}:qlt < o1[t]:qlt && {0}:qlt > o1[t]:qlt).";
-		// Above the T_3 atom cap the default ABA-oracle path decides.
-		qlt_t3_encoding_cap = 1;
-		CHECK(decided_realizable(yes));
-		CHECK(!decided_realizable(no));
-		qlt_t3_encoding_cap = guard.t3;
-		// Unlimited constant-output candidates, then too few for one output.
-		for (size_t cap : { size_t{ 0 }, size_t{ 1 } }) {
-			CAPTURE(cap);
-			qlt_const_output_max = cap;
+		// Each cap is set through the options: the hook of a qlt option
+		// moves ba_options_generation, which drops the verdict memo, so the
+		// verdicts the cases above left for the same formulas are not read
+		// back. The guard puts back the text it found.
+		auto decide_under = [&](const char* option, const char* value) {
+			CAPTURE(option);
+			CAPTURE(value);
+			const size_t generation = ba_options_generation.load();
+			option_text_guard cap(option, value);
+			CHECK(ba_options_generation.load() != generation);
 			CHECK(decided_realizable(yes));
 			CHECK(!decided_realizable(no));
-		}
+		};
+		// Above the T_3 atom cap the default ABA-oracle path decides.
+		decide_under("qlt-t3-cap", "1");
+		// Unlimited constant-output candidates, then too few for one output.
+		decide_under("qlt-const-output-max", "0");
+		decide_under("qlt-const-output-max", "1");
+		CHECK(qlt_t3_encoding_cap == found_t3);
+		CHECK(qlt_const_output_max == found_out);
 	}
 }
