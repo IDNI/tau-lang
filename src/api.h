@@ -1339,9 +1339,11 @@ struct api {
 	/// @param mode     Solver strategy: general, maximum or minimum (see
 	///                 `solver_mode`).
 	/// @return A map from variable names (or trefs/htrefs) to their
-	///         solution values, or a structured error (code::unsat alone
-	///         when no solution exists; code::solver_error beside it when
-	///         a value passed max-constant-size) on failure.
+	///         solution values, ordered by name for strings and by
+	///         `subtree_less` on the trees for trefs and htrefs, or a
+	///         structured error (code::unsat alone when no solution exists;
+	///         code::solver_error beside it when a value passed
+	///         max-constant-size) on failure.
 	static result<std::map<std::string, std::string>> solve(
 		const std::string& formula,
 		solver_mode mode = solver_mode::general);
@@ -1358,7 +1360,7 @@ struct api {
 		solver_mode mode,
 		const trefs& variables);
 	/// @copydoc solve(const std::string&,solver_mode)
-	static result<std::map<htref, htref>> solve(
+	static result<subtree_htref_map<node, htref>> solve(
 		htref formula,
 		solver_mode mode = solver_mode::general);
 
@@ -1368,12 +1370,13 @@ struct api {
 	/// T gets the identity on the free variables of the argument (each
 	/// mapped to itself; none when parsing folded it already), F gets
 	/// code::unsat.
-	/// @return A map from variables to their LGRS values, or a structured
-	///         error (code::unsat when no solution exists) on invalid input.
+	/// @return A map from variables to their LGRS values, ordered as
+	///         solve orders its map, or a structured error (code::unsat when
+	///         no solution exists) on invalid input.
 	static result<std::map<std::string, std::string>> lgrs(
 		const std::string& equation);
 	/// @copydoc lgrs(const std::string&)
-	static result<std::map<htref, htref>> lgrs(htref equation);
+	static result<subtree_htref_map<node, htref>> lgrs(htref equation);
 	/// @copydoc lgrs(const std::string&)
 	static result<subtree_map<node, tref>> lgrs(tref equation);
 
