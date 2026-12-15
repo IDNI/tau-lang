@@ -33,10 +33,20 @@ add_repl_test(normalize_cmd-bv1_excluded_middle "normalize x:bv[1] = 1 || x:bv[1
 add_repl_test(normalize_cmd-bv1_excluded_middle_stream "normalize o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1" ": T")
 add_repl_test(normalize_cmd-bv1_excluded_middle_dual "normalize x:bv[1] != 1 && x:bv[1] != 0" ": F")
 
-# AP-N3 regression: get_type_and_arg() used to deref a null child.
+# AP-N3 regression: get_type_and_arg() used to deref a null child. A call
+# with several indexes follows its first, the others at 0: g[i, 0](Y) is
+# Y = 0 at every i. It was refused as not supported.
 add_repl_test(normalize_cmd-multiindex_fixed_point_call
 	"g[0, 0](Y) := Y = 0. g[n, 0](Y) := g[n - 1, 0](Y). normalize g(Y)"
-	"multiindex offset relations is not supported" NO_FAIL_REGEX)
+	"%1: Y = 0[\r\n]" FAIL_REGEX "not supported|Error")
+# g[i, 0] reads g[i-1, 1], which reads g[i-2, 0]: F, T, T, ...
+add_repl_test(normalize_cmd-multiindex_fixed_point_second_index
+	"g[0,0](x) := F. g[0,1](x) := T. g[n,0](x) := g[n-1,1](x) || g[n-1,0](x). g[n,1](x) := g[n-1,0](x). normalize g(x)"
+	"%1: T[\r\n]" FAIL_REGEX "not supported|Error")
+# g[i, 0] alternates F, T, F, ...: a loop, so the fallback
+add_repl_test(normalize_cmd-multiindex_fixed_point_loop
+	"g[0,0](x) := F. g[0,1](x) := T. g[n,0](x) := g[n-1,1](x). g[n,1](x) := g[n-1,0](x). normalize g(x) fallback x = 1"
+	"%1: (x' = 0|x = 1)[\r\n]" FAIL_REGEX "not supported|Error")
 
 # by_grammar parse-only cases (SHAPE-I/K/O): assert parse success only.
 add_repl_test(normalize_cmd-by_grammar-shape_i_01_f_f_f_fall_x_o1_and_x_eq_0 "normalize F (F (F ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])))." ": T")
