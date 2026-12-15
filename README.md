@@ -935,8 +935,10 @@ semantics of the command that decides it. A formula that calls a
 definition is read with the call expanded, so the clause and the
 definition move together; in a specification read whole, such as a file or
 a string given to the API, too, when one of its definitions reads ahead.
-There a definition that reads ahead and has `S` or `T` is refused. The
-result of a command that rewrites a formula, such as `normalize` or `dnf`,
+There a clause of a formula that calls a definition is refused when, read
+with the definitions it calls, it reads ahead and has `S` or `T`, unless the
+formula is one `always` statement with no other temporal statement in it.
+The result of a command that rewrites a formula, such as `normalize` or `dnf`,
 is the rewritten formula. A forward reference in the offsets of a recurrence
 relation is refused.
 

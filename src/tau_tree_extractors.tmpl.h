@@ -2706,23 +2706,81 @@ result<tref> shift_forward_references(tref fm) {
 	auto reads_ahead = [](tref b) { return max_forward_offset<node>(b) > 0; };
 	const bool at_call_site = !defer_past_forward_shift
 		&& std::ranges::any_of(bodies, reads_ahead);
-	// A definition with since or trigger that reads ahead is refused, as
-	// it was: expanded, it is the same formula written in place, whose
-	// since or trigger beside a forward reference is delayed apart from
-	// the always part it joins, so that the other statements of that part
-	// lose their first steps (`(always o1[t] = 0) && ((o2[t+1] = 1) S
-	// (o3[t] = 1)) && o1[0] = 1` is satisfied). A command line reads it
-	// so all the same.
-	if (at_call_site) for (tref b : bodies)
-		if (reads_ahead(b) && tau::get(b).find_top([](tref n) {
-				const auto& t = tau::get(n);
+	// Expanded, a formula is the same formula written in place, and a clause
+	// of it with since or trigger beside a forward reference is delayed
+	// apart from the always part it joins, so that the other statements of
+	// that part lose their first steps (`(always o1[t] = 0) && ((o2[t+1] =
+	// 1) S (o3[t] = 1)) && o1[0] = 1` is satisfied). Here such a clause is
+	// refused: a top-level clause of a formula that calls a definition
+	// that, read with the definitions it calls (by name, transitively),
+	// reads ahead and has since or trigger. The call may sit inside the
+	// since or trigger, and the forward read and the since may be in
+	// different conjuncts of a body. Only a formula that is one always
+	// statement, with no other temporal statement in it once expanded, is
+	// read: no other statement has a start the delay could take. A command
+	// line is not refused; it delays the expanded formula the same way.
+	if (at_call_site) {
+		auto has_past = [](tref n) {
+			return tau::get(n).find_top([](tref x) {
+				const auto& t = tau::get(x);
 				return t.child_is(tau::wff_since)
-					|| t.child_is(tau::wff_trigger); }))
-			return r.with_error(code::unsupported_operation,
-				"a forward reference [t+k] in a clause with since or "
-				"trigger is not supported in a definition, other than "
-				"one given at the REPL", {{label::value,
-					truncate_for_message(TAU_TO_STR(b))}});
+					|| t.child_is(tau::wff_trigger); }) != nullptr;
+		};
+		auto has_future = [](tref n) {
+			return tau::get(n).find_top(
+				is_future_temporal_quantifier<node>) != nullptr;
+		};
+		std::map<size_t, trefs> named;
+		for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>))
+			named[get_rr_sig<node>(tau::get(d).first()).name]
+				.push_back(tau::get(d).second());
+		// the bodies `c` reaches through its calls
+		auto reached = [&](tref c) {
+			trefs out, todo{ c };
+			std::set<size_t> seen;
+			while (!todo.empty()) {
+				tref n = todo.back();
+				todo.pop_back();
+				for (tref ref : tau::get(n).select_all(
+					is<node, tau::ref>))
+				{
+					const size_t name = get_rr_sig<node>(ref).name;
+					if (!seen.insert(name).second) continue;
+					if (auto it = named.find(name); it != named.end())
+						for (tref b : it->second)
+							out.push_back(b), todo.push_back(b);
+				}
+			}
+			return out;
+		};
+		auto expanded_has = [&](tref c, auto&& pred) {
+			return pred(c) || std::ranges::any_of(reached(c), pred);
+		};
+		trefs formulas;
+		for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
+			if (std::ranges::find(bodies, w) == bodies.end())
+				formulas.push_back(w);
+		const bool one_always = formulas.size() == 1
+			&& tau::get(formulas[0]).child_is(tau::wff_always)
+			&& get_cnf_wff_clauses<node>(formulas[0]).size() == 1
+			&& !has_future(tau::get(formulas[0])[0].first())
+			&& !std::ranges::any_of(reached(formulas[0]), has_future);
+		if (!one_always) for (tref w : formulas) {
+			if (!tau::get(w).find_top(is<node, tau::ref>)) continue;
+			for (tref c : get_cnf_wff_clauses<node>(w))
+				if (expanded_has(c, reads_ahead)
+					&& expanded_has(c, has_past))
+					return r.with_error(
+						code::unsupported_operation,
+						"a forward reference [t+k] in a clause "
+						"with since or trigger, read with the "
+						"definitions it calls, is not supported in "
+						"a specification whose definitions read "
+						"ahead, other than in one always statement",
+						{{label::value,
+						truncate_for_message(TAU_TO_STR(c))}});
+		}
+	}
 	subtree_map<node, tref> changes;
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
 		const bool body = std::ranges::find(bodies, w) != bodies.end();
