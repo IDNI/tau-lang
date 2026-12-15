@@ -198,6 +198,15 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				}
 			}
 		} else {
+			// Only a tuple body inherits: a parent list on an alias would be
+			// silently dropped, and the README rejects a parent that is
+			// not a tuple or not declared, so the list itself is refused.
+			if (tref parents = tt(def) | tau::type_parents | tt::ref; parents) {
+				r.error(code::type_error,
+					"a type with parents must be declared with a tuple body",
+					{{label::name, dict(name_sid)}});
+				return false;
+			}
 			// Alias case: type_body's children are [type, subtype?]
 			// directly (no `typed` wrapper -- see grammar note above).
 			tref type_child = tt(body) | tau::type | tt::ref;
