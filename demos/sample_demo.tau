@@ -4,9 +4,11 @@
 # other demos follow.
 
 # Lines starting with # are comments. They are passed to the REPL, which ignores
-# them, so they appear in the transcript as the demo runs. A line containing a
-# doubled hash is dropped by run.sh instead, which is how to leave a note meant
-# for the reader of the script rather than for the transcript. This line is one:
+# them, so they appear in the transcript as the demo runs (the test suite drops
+# them, all but the `# step` lines that advance a run, see below). A line
+# containing a doubled hash is dropped by run.sh too, which is how to leave a
+# note meant for the reader of the script rather than for the transcript. This
+# line is one:
 ## you will not see this line when the demo runs.
 
 # Any REPL command can go in a script. `help` lists them all, and

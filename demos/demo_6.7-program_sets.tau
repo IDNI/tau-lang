@@ -1,7 +1,7 @@
 # Sets of programs: tau constants that read inputs, combined at the program level.
 #
 # See demos/README.md for how to run this script.
-## Needs ltlsynt (from Spot) on the PATH.
+## Needs ltlsynt (from Spot); see demos/README.md for where tau looks for it.
 
 # A specification denotes the set of causal programs that satisfy it on every
 # input sequence. As an element of the Tau algebra, { S }:tau is that set, and
@@ -66,7 +66,8 @@ run 4 steps { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau'
 0
 
 # A set with no program cannot be run: a copier that is also outside the
-# copier's set does not exist.
+# copier's set does not exist, and run refuses it with an error, "Tau
+# specification is unsat".
 
 run 2 steps { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = i1[t]:sbf }:tau'
 
@@ -76,10 +77,11 @@ run 2 steps { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = i1[t]:sb
 
 realizable { always (i1[t]:sbf & <:c> = 0) }:tau
 
-# ba-complement trace reads ' and | of tau constants as the negation and the
-# disjunction of their specifications, the reading before sets of programs.
-# Under it the copier equals the zero program, because both specifications
-# are satisfiable on some trace; under program (the default) they differ:
+# ba-complement trace reads ', | and ^ of tau constants as the negation, the
+# disjunction and the exclusive or of their specifications, where program
+# (the default) reads them on sets of programs. Under trace the copier equals
+# the zero program, because both specifications are satisfiable on some
+# trace; under program they differ:
 
 sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau
 set ba-complement trace

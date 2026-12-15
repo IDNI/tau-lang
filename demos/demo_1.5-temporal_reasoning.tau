@@ -53,12 +53,12 @@ sat always o1[t] = i1[t-1]
 # deciding it makes the engine unroll the constrained steps, and the printed
 # fixpoint shows that unrolling, including internal flag streams named _f*:
 
-sat always ([t < 3] -> o1[t] = 0) && ([t >= 3] -> o1[t] = 1)
+sat always (([t < 3] -> o1[t] = 0) && ([t >= 3] -> o1[t] = 1))
 
 # Tightening the constraint into a contradiction flips the answer -- at step 0
 # both guards apply, and the output cannot be 0 and 1 at once:
 
-sat always ([t < 3] -> o1[t] = 0) && ([t >= 0] -> o1[t] = 1)
+sat always (([t < 3] -> o1[t] = 0) && ([t >= 0] -> o1[t] = 1))
 
 # Deciding a specification is exactly what the run command of demo_3.1 does
 # before executing it: run refuses a specification whose sat check fails,
@@ -91,7 +91,7 @@ stop
 # [t = 1] and [t > 0] both hold at step 1, where they ask for o1 = 1 and o1 = 0
 # at once, so this specification is unsatisfiable:
 
-sat always ([t = 1] -> o1[t] = 1) && ([t > 0] -> o1[t] = 0)
+sat always (([t = 1] -> o1[t] = 1) && ([t > 0] -> o1[t] = 0))
 
 # An offset can also look forward: o1[t+1] is read as the next step. It is
 # rewritten into a lookback, so the clause below is the delay o1[t] = i1[t-1]:
