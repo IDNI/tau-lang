@@ -97,8 +97,8 @@ using U = Word;
 using K = cvc5::Kind;
 using T = cvc5::Term;
 using Row = std::vector<U>;
-// The empty key is the constant term. A nonempty key contains copies of
-// one typed symbol id. Its length is the degree. Reject cross products.
+// The empty key is the constant term. A nonempty key contains sorted
+// typed symbol ids, with repetitions. Its length is the total degree.
 using Monomial = std::vector<uint8_t>;
 using Poly = std::map<Monomial, U>;
 
@@ -143,9 +143,10 @@ struct Trial {
 		for (auto& [i, x] : a)
 			for (auto& [j, y] : b) {
 				if (++products > max_products || i.size() + j.size() > size_t(degree)) return std::nullopt;
-				if (!i.empty() && !j.empty() && i[0] != j[0]) return std::nullopt;
 				auto k = i;
 				k.insert(k.end(), j.begin(), j.end());
+				if (!i.empty() && !j.empty() && i.back() > j.front())
+					std::sort(k.begin(), k.end());
 				auto& v = p[k];
 				v = (v + x * y) & mask;
 				if (v == 0) p.erase(k);
@@ -217,6 +218,11 @@ struct Trial {
 		}
 		return width;
 	}
+	U inverse_odd(const U& odd, int bits) const {
+		U inv = 1;
+		for (int t = 1; t < bits; t *= 2) inv = (inv * (2 - odd * inv)) & mask;
+		return inv;
+	}
 	// Select the lowest valuation in the whole active rectangle. Relative to
 	// this pivot, every remaining coefficient is divisible by the pivot power.
 	std::optional<bool> linear() {
@@ -247,8 +253,7 @@ struct Trial {
 			// of valid inverse bits. Once the pivot column is cleared, every
 			// solution of the tail extends through the pivot row, since the
 			// other coefficients AND its constant are multiples of 2^v.
-			U odd = a[h][h] >> v, inv = 1;
-			for (int t = 1; t < width - v; t *= 2) inv = (inv * (2 - odd * inv)) & mask;
+			U inv = inverse_odd(a[h][h] >> v, width - v);
 			for (size_t i = h + 1; i < m; ++i)
 				if (a[i][h]) {
 					U f = ((a[i][h] >> v) * inv) & mask;
@@ -264,10 +269,14 @@ struct Trial {
 	// sum_j d[j] binom(x,j) with integer binomial coefficients. If
 	// d[0] lacks a common factor of all d[j>0], no root is possible.
 	Diff differences(const Poly& p) {
-		Diff d{}, values{}, coeff{};
+		Diff values{}, coeff{};
 		for (auto& [k, x] : p) coeff[k.size()] = x;
 		for (int i = 0; i <= degree; ++i)
 			for (int j = degree; j >= 0; --j) values[i] = (values[i] * i + coeff[j]) & mask;
+		return forward(values);
+	}
+	Diff forward(Diff values) const {
+		Diff d{};
 		for (int j = 0; j <= degree; ++j) {
 			d[j] = values[0];
 			for (int i = 0; i < degree - j; ++i) values[i] = (values[i + 1] - values[i]) & mask;
@@ -307,6 +316,89 @@ struct Trial {
 		}
 		return false;
 	}
+	// Each variable is a*root+b, with one free word per component.
+	// Flatten the labels eagerly. At most max_vars-1 links can succeed.
+	struct Label {
+		size_t root;
+		U a = 1, b = 0;
+	};
+	// For an affine edge, solve for a root only when its coefficient
+	// is a unit. Keep the original row for checking, including cycles.
+	void link(const Poly& p, std::vector<Label>& labels) {
+		auto it = p.begin();
+		if (it == p.end()) return;
+		U c = 0;
+		if (it->first.empty()) c = (it++)->second;
+		if (it == p.end() || it->first.size() != 1) return;
+		auto x = it++;
+		if (it == p.end() || it->first.size() != 1) return;
+		auto y = it++;
+		if (it != p.end()) return;
+		auto left = labels[x->first[0]], right = labels[y->first[0]];
+		if (left.root == right.root) return;
+		U a = (x->second * left.a) & mask;
+		U b = (y->second * right.a) & mask;
+		c = (c + x->second * left.b + y->second * right.b) & mask;
+		if (val(a) != 0) {
+			if (val(b) != 0) return;
+			std::swap(a, b);
+			std::swap(left, right);
+		}
+		// a*L + b*R + c = 0  iff  L = (-b/a)*R + (-c/a).
+		const U neg_inv = (0 - inverse_odd(a, width)) & mask;
+		const U scale = (b * neg_inv) & mask, shift = (c * neg_inv) & mask;
+		for (auto& v : labels) if (v.root == left.root) {
+			v.root = right.root;
+			v.b = (v.b + v.a * shift) & mask;
+			v.a = (v.a * scale) & mask;
+		}
+	}
+
+	std::optional<bool> components() {
+		const auto n = symbols.size();
+		std::vector<Label> labels;
+		for (size_t i = 0; i < n; ++i) labels.push_back({i});
+		for (const auto& p : eq) {
+			if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+			link(p, labels);
+		}
+		// Affine substitution cannot raise the degree. Evaluate at
+		// 0..degree to recover the difference table without expansion.
+		std::vector<std::vector<Diff>> groups(n);
+		for (const auto& p : eq) {
+			if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+			size_t root = n;
+			Diff values{};
+			for (const auto& [key, coeff] : p) {
+				for (auto i : key) if (labels[i].a) {
+					if (root != n && root != labels[i].root) return std::nullopt;
+					root = labels[i].root;
+				}
+				products += int(key.size()) * (degree + 1);
+				if (products > max_products) return std::nullopt;
+				Diff term;
+				term.fill(coeff);
+				for (auto i : key) {
+					const auto& v = labels[i];
+					U x = v.b;
+					for (auto& t : term) {
+						t = (t * x) & mask;
+						x = (x + v.a) & mask;
+					}
+				}
+				for (int j = 0; j <= degree; ++j)
+					values[j] = (values[j] + term[j]) & mask;
+			}
+			// A constant constraint may be checked in any group.
+			groups[root == n ? 0 : root].push_back(forward(values));
+		}
+		// Check admission of every row before returning any verdict.
+		for (const auto& g : groups) if (!g.empty()) {
+			auto answer = roots(g, width);
+			if (!answer || !*answer) return answer;
+		}
+		return true;
+	}
 	std::optional<bool> sat() {
 		if (!width || eq.empty()) return std::nullopt;
 		bool nonlinear = false;
@@ -314,7 +406,7 @@ struct Trial {
 			for (const auto& term : p)
 				if (term.first.size() > 1) nonlinear = true;
 		if (!nonlinear) return linear();
-		if (symbols.size() != 1) return std::nullopt;
+		if (symbols.size() > 1) return components();
 		std::vector<Diff> rows;
 		for (auto& p : eq) rows.push_back(differences(p));
 		return roots(rows, width);

@@ -91,5 +91,68 @@ TEST_SUITE("Modular equation decision") {
 		CHECK_FALSE(decide(eq(tm.mkTerm(Kind::BITVECTOR_UDIV, {x, c(0)}), c(1)), Time::max()).has_value());
 		CHECK_FALSE(decide(tm.mkTerm(Kind::AND, std::vector<Term>(129, a)), Time::max()).has_value());
 	}
+	TEST_CASE("affine links and mixed products match every two-bit assignment") {
+		cvc5::TermManager tm;
+		auto s = tm.mkBitVectorSort(2);
+		auto x = tm.mkConst(s, "x"), y = tm.mkConst(s, "y");
+		auto c = [&](unsigned k) { return tm.mkBitVector(2, k); };
+		auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT, {a, b}); };
+		auto sum = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_ADD, {a, b}); };
+		auto eq = [&](Term a, Term b) { return tm.mkTerm(Kind::EQUAL, {a, b}); };
+		for (unsigned a = 1; a < 4; ++a) for (unsigned b = 1; b < 4; ++b)
+		for (unsigned v = 0; v < 4; ++v) for (unsigned w = 0; w < 4; ++w) {
+			auto row = eq(sum(mul(c(a), x), mul(c(b), y)), c(v));
+			auto product = eq(mul(x, y), c(w));
+			bool exists = false;
+			for (unsigned i = 0; i < 4; ++i)
+				for (unsigned j = 0; j < 4; ++j)
+					exists |= (a*i + b*j) % 4 == v && i*j % 4 == w;
+			for (bool reverse : {false, true}) {
+				auto q = reverse ? tm.mkTerm(Kind::AND, {product, row})
+					: tm.mkTerm(Kind::AND, {row, product});
+				auto result = decide(q, Time::max());
+				if ((a | b) & 1u) {
+					REQUIRE(result.has_value());
+					CHECK(*result == exists);
+				} else CHECK_FALSE(result.has_value());
+			}
+		}
+	}
+
+	TEST_CASE("links keep cycle equations and independent components keep distinct roots") {
+		for (unsigned width : {4u, 24u, 127u, 384u}) {
+			cvc5::TermManager tm;
+			auto s = tm.mkBitVectorSort(width);
+			auto x = tm.mkConst(s, "x"), y = tm.mkConst(s, "y"), z = tm.mkConst(s, "z");
+			auto c = [&](unsigned k) { return tm.mkBitVector(width, k); };
+			auto eq = [&](Term a, unsigned b) { return tm.mkTerm(Kind::EQUAL, {a, c(b)}); };
+			auto sum = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_ADD, {a, b}); };
+			auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT, {a, b}); };
+			auto check = [&](const std::vector<Term>& rows) {
+				return decide(tm.mkTerm(Kind::AND, rows), Time::max());
+			};
+			// x=3, y=2 and z=1. The first two rows force x-z=2.
+			auto xy = eq(sum(x,y), 5), yz = eq(sum(y,z), 3);
+			auto xz = tm.mkTerm(Kind::BITVECTOR_SUB, {x,z});
+			auto product = eq(mul(x,y), 6);
+			CHECK(check({xy, yz, product, eq(xz, 2)}) == true);
+			CHECK(check({xy, yz, product, eq(xz, 3)}) == false);
+			CHECK(check({xy, yz, eq(mul(mul(x,y),mul(z,z)), 6)}) == true);
+			CHECK(check({eq(mul(x,x), 9), eq(mul(y,y), 4)}) == true);
+			CHECK(check({eq(mul(x,x), 5), eq(mul(y,y), 4)}) == false);
+			CHECK_FALSE(check({eq(mul(x,x), 5), eq(mul(y,z), 4)}).has_value());
+			// After y = -2*x the other row has no unit pivot.
+			CHECK_FALSE(check({eq(sum(mul(c(2),x),y), 0), eq(sum(y,mul(c(2),z)), 0),
+				eq(mul(x,z), 0)}).has_value());
+			// Products in opposite orders have the same monomial key.
+			auto diff = tm.mkTerm(Kind::BITVECTOR_SUB, {mul(x,y), mul(y,x)});
+			CHECK(decide(eq(diff, 0), Time::max()) == true);
+			CHECK(decide(eq(diff, 1), Time::max()) == false);
+			// Two links can both require a nonunit scale. The residual
+			// row is still checked against the original product.
+			CHECK(check({eq(sum(mul(c(2),x),y), 8), eq(sum(y,z), 3), product}) == true);
+		}
+	}
+
 }
 } // namespace
