@@ -9,6 +9,14 @@ add_repl_test(set_cmd-color "set color off"  "color: *false")
 # warning is a severity word, and reads back as itself
 add_repl_test(set_cmd-severity_warning "set severity warning. get severity"
 	"severity: *warning")
+# An option only the command line reads is refused, by set and by the flag
+# commands, and keeps its value.
+add_repl_test(set_cmd-command_line_option_refused "set quit true. get quit"
+	"read only when tau starts.*name=quit.*quit: *false" NO_FAIL_REGEX)
+add_repl_test(set_cmd-command_line_flag_refused
+	"enable experimental. get experimental"
+	"read only when tau starts.*name=experimental.*experimental: *false"
+	NO_FAIL_REGEX)
 
 # Regression test for AP-N1: set_cmd() used to memoize its setters map in a
 # static local, whose lambdas captured the *first* call's `this`/value by
