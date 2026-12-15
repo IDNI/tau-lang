@@ -3204,6 +3204,10 @@ result<std::optional<solution<node>>> solve_step_outputs_as_given(tref fm,
 	if (!n) return r.with_value(std::nullopt);
 	// The paths that gave up rather than having no solution: when no
 	// path solves, the formula has no solution only if there is none.
+	// The paths are not ranked: every solution of any of them is a valid
+	// move, and each one's maximal update is as good as another's
+	// (solution_with_max_update), so a path that gave up does not stop the
+	// search for one that solves.
 	std::vector<std::pair<tref, report>> gave_up;
 	for (tref path : expression_paths<node>(n)) {
 		auto p = normalize_non_temp<node>(path);
@@ -3688,8 +3692,12 @@ interpreter<node>::step(const assignment<node>& values)
 		for (size_t part_idx = 0; part_idx < step_spec.size(); ++part_idx) {
 			const trefs& part_alts = step_spec[part_idx];
 			// A part with one alternative has nothing to choose: probing
-			// it would solve it once more before the provider does.
-			if (part_alts.size() == 1) {
+			// it would solve it once more before the provider does. One
+			// whose weaker alternatives were cut off is probed: when its
+			// alternative has no solution, the part is undecided.
+			const bool cut_off = part_idx < step_spec_cut_.size()
+				&& step_spec_cut_[part_idx].has_value();
+			if (part_alts.size() == 1 && !cut_off) {
 				flat_step_spec.push_back(part_alts[0]);
 				continue;
 			}
@@ -3719,7 +3727,11 @@ interpreter<node>::step(const assignment<node>& values)
 			memory, time_point, formula_time_point));
 		// a provider that failed (gave up, say) keeps its own error;
 		// only its answer that no solution exists is unsat
-		if (!from_provider) return r;
+		if (!from_provider) {
+			if (r.has_error()) return r;
+			return r.with_error(code::internal_error, "the step "
+				"provider gave neither a solution nor an error");
+		}
 		produced = std::move(*from_provider);
 	}
 	if (!produced) {
@@ -3871,6 +3883,10 @@ interpreter<node>::step(const assignment<node>& values)
 	std::vector<std::pair<tref, code>> zero_gave_up;
 	std::optional<code> fallback_gave_up;
 	bool fallback_refuted = false;
+	// Whether the fallback solve found a solution of the step's
+	// constraint: an output it leaves without a value is then no
+	// refutation.
+	bool fallback_solved = false;
 	{
 	auto sc = r.open("zero_default_outputs");
 	for (const auto& [o, _] : outputs) {
@@ -3930,6 +3946,7 @@ interpreter<node>::step(const assignment<node>& values)
 		auto fb_r = ::idni::tau_lang::solution_with_max_update<node>(
 			zero_check_conj, time_point);
 		if (fb_r.has_value()) {
+			fallback_solved = true;
 			auto fb = r.merge_take(std::move(fb_r));
 			for (tref ot : zero_default_missing)
 				if (auto it = fb->find(ot); it != fb->end()
@@ -3971,6 +3988,14 @@ interpreter<node>::step(const assignment<node>& values)
 		if (failed) return r.with_assert_check_error(*failed,
 			"whether an output stream has a witness under the step's own "
 			"constraints could not be decided");
+		// The step's constraint has a solution, and zero is refuted for
+		// this output under the values the step committed, yet the
+		// solution gives it no value: the completion cannot go on, but
+		// nothing is refuted.
+		if (fallback_solved) return r.with_assert_check_error(
+			code::internal_error, "the solution of the step's own "
+			"constraints gives no value to an output stream that zero "
+			"does not fit");
 		return r.with_assert_check_error(code::unsat, "No valid witness for an output stream "
 			"under the step's own constraints");
 	}
@@ -4292,6 +4317,7 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 			upd_ubt_ctn.push_back(std::move(part_alts));
 		}
 		LOG_TRACE << "get_ubt_ctn_at/upd_ubt_ctn: " << LOG_VAL(upd_ubt_ctn);
+		step_spec_cut_.clear();
 		return r.with_assert_check_value(std::move(upd_ubt_ctn));
 	}
 	LOG_DEBUG << "Warm-up step " << t << ": the continuation is shifted to "
@@ -4299,10 +4325,16 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 		"(inputs universally, outputs existentially)";
 	// An alternative whose quantifiers do not eliminate is undecided at
 	// this step: dropping it would play a later alternative in its place,
-	// and a part with none left is no refutation. Its failure stands.
+	// and a part with none left is no refutation. The alternatives before
+	// it are kept, and it and the weaker ones after it are cut off: a step
+	// executes a kept one that solves, and when none does, the cut report
+	// (step_spec_cut_) is its failure. When it is the first alternative of
+	// its part, the step fails with it here.
+	std::vector<std::optional<report>> cut(ubt_ctn.size());
 	// Adjust ubt_ctn to time_point by eliminating inputs and outputs
 	// which are greater than current time_point in a time-compatible fashion
-	for (const htrefs& part : ubt_ctn) {
+	for (size_t part_idx = 0; part_idx < ubt_ctn.size(); ++part_idx) {
+		const htrefs& part = ubt_ctn[part_idx];
 		trefs part_alts;
 		part_alts.reserve(part.size());
 		for (const auto& h : part) {
@@ -4331,13 +4363,20 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 		if (!normalized.has_value()) {
 			LOG_DEBUG << "Alternative failed to normalize: "
 				<< LOG_FM(step_ubt_ctn);
-			r.merge(std::move(normalized));
-			return r.with_error(last_error_code(r.report())
+			report failed = std::move(normalized).report();
+			demote_errors_with_code(failed, code::unsat);
+			failed.error(last_error_code(failed)
 					.value_or(code::solver_error),
 				"a continuation alternative of the warm-up step could "
 				"not be normalized",
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(step_ubt_ctn))}});
+			if (part_alts.empty()) {
+				r.append(std::move(failed));
+				return r;
+			}
+			cut[part_idx] = std::move(failed);
+			break;
 		}
 		tref normed = normalized.value();
 		r.merge(std::move(normalized));
@@ -4346,6 +4385,7 @@ result<std::vector<trefs>> interpreter<node>::get_ubt_ctn_at(int_t t) {
 		upd_ubt_ctn.push_back(std::move(part_alts));
 	}
 	LOG_TRACE << "get_ubt_ctn_at/upd_ubt_ctn: " << LOG_VAL(upd_ubt_ctn);
+	step_spec_cut_ = std::move(cut);
 	return r.with_assert_check_value(std::move(upd_ubt_ctn));
 }
 
@@ -4376,6 +4416,7 @@ result<bool> interpreter<node>::calculate_initial_spec() {
 		// so fold them now: every later step then enumerates the paths of
 		// the relative body only (GitHub #115).
 		step_spec.clear();
+		step_spec_cut_.clear();
 		step_spec.reserve(ubt_ctn.size());
 		for (const htrefs& part : ubt_ctn) {
 			trefs part_alts;
@@ -7317,6 +7358,7 @@ result<bool> interpreter<node>::update(tref update) {
 	chosen_alt_.clear();
 	// The cached step spec belongs to the previous specification.
 	step_spec_time_point_ = -1;
+	step_spec_cut_.clear();
 	// A run of the data game's strategy plays the one of the revised spec.
 	if (plan->provider) {
 		provider_ = std::move(plan->provider);
@@ -7950,6 +7992,15 @@ result<std::optional<size_t>> interpreter<node>::first_solvable_alternative(
 				"could not be decided");
 		}
 	}
+	// No kept alternative solves, and the weaker ones that could not be
+	// normalized at this warm-up step (get_ubt_ctn_at) are undecided.
+	if (part < step_spec_cut_.size() && step_spec_cut_[part]) {
+		r.append(report(*step_spec_cut_[part]));
+		const code failed = fold_undecided();
+		return r.with_error(failed, "whether an alternative of the "
+			"specification part solves under the current memory "
+			"could not be decided");
+	}
 	for (auto& [candidate, rep] : probe_diag) {
 		append_rejected_candidate(r, "the alternative's probe path "
 			"did not solve", TAU_TO_STR(candidate), std::move(rep), false);
@@ -8048,6 +8099,7 @@ result<void> interpreter<node>::reset() {
 	formula_time_point = 0;
 	final_system = false;
 	step_spec.clear();
+	step_spec_cut_.clear();
 	// The step-spec memo remembers the time point step_spec was built
 	// for; with time_point back at 0 a stale memo of 0 would make the
 	// next calculate_initial_spec return early on the EMPTY step_spec,
@@ -8636,6 +8688,13 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 		return n == u;
 	};
 	auto sc = r.open("solution_with_max_update");
+	// The paths of spec are not ranked among themselves: each one's own
+	// maximal update is as good as another's (solve_step_outputs_as_given
+	// reads paths alike). A path whose maximal update could not be decided
+	// does not stop the search for another path's. The fallback below
+	// gives an update that need not be maximal, so it runs only when no
+	// path gave up.
+	std::vector<std::pair<tref, report>> gave_up;
 	for (tref path : expression_paths<node>(spec)) {
 		// Find update stream in clause
 		tref update = tau::get(path).find_top(is_u_stream);
@@ -8664,14 +8723,12 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 		tref max_u_spec = rewriter::replace<node>(path, u, max_u);
 		// A path with no solution is not terminal -- another path of
 		// spec may still admit a maximal update, so its report rides
-		// along demoted; only the final fallback below is terminal. A
-		// solve that gave up is: this path may admit the maximal update,
-		// and another path or the fallback would give a smaller one.
+		// along demoted; only the final fallback below is terminal.
 		auto sol_r = solve<node>(max_u_spec, options);
 		if (!sol_r.has_value()) {
 			if (!report_refutes(sol_r.report())) {
-				r.merge(std::move(sol_r));
-				return r;
+				gave_up.emplace_back(path, std::move(sol_r).report());
+				continue;
 			}
 			append_rejected_candidate(r, "the path admits no maximal update",
 				TAU_TO_STR(path), std::move(sol_r).report());
@@ -8685,7 +8742,22 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 			replace_free_vars_by<node>(max_u,
 			tau::_0_trimmed(find_ba_type<node>(max_u)))));
 		sol.emplace(u, max_u);
+		for (auto& [candidate, rep] : gave_up)
+			append_rejected_candidate(r, "whether the path admits a "
+				"maximal update could not be decided",
+				TAU_TO_STR(candidate), std::move(rep));
 		return r.with_assert_check_value(std::move(sol));
+	}
+	if (!gave_up.empty()) {
+		for (auto& [candidate, rep] : gave_up)
+			append_rejected_candidate(r, "whether the path admits a "
+				"maximal update could not be decided",
+				TAU_TO_STR(candidate), std::move(rep), false);
+		demote_errors_with_code(r.report(), code::unsat);
+		const code failed = last_error_code(r.report())
+			.value_or(code::solver_error);
+		return r.with_error(failed, "whether the step formula admits a "
+			"maximal update could not be decided");
 	}
 	// In case there is no maximal solution for u on any path of spec
 	TAU_TRY_OR(r, solve<node>(spec, options),

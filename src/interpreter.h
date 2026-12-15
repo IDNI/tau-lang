@@ -939,6 +939,12 @@ private:
 	union_find_with_sets<decltype(stream_comp), node> output_partition;
 	/// Per spec part, the alternatives' continuations at the current step.
 	std::vector<trefs> step_spec;
+	/// Per spec part of step_spec, in the warm-up: the report of the first
+	/// alternative whose continuation could not be normalized at this
+	/// step. The part keeps only the alternatives before it; when none of
+	/// them solves, whether the part solves is undecided (this report), not
+	/// refuted. Empty, or nullopt for a part, when nothing was cut.
+	std::vector<std::optional<report>> step_spec_cut_;
 	/// True once step_spec no longer changes with the time point.
 	bool final_system = false;
 	/// Time point step_spec was last (re)computed for; -1 means stale.

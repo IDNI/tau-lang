@@ -226,10 +226,11 @@ result<std::optional<solution<node>>> table_step_provider<node>::produce(
 		// table strategy would then pick an edge on a guess instead
 		// of the atom's actual truth.
 		if (!ev) {
-			// the atom's own error says why: a give-up keeps its code
-			code failed = code::internal_error;
-			for (const auto& nd : r.report().nodes())
-				if (diag::is_error(nd.tag)) failed = nd.tag;
+			// the atom's own error says why: a give-up keeps its code,
+			// and a nested unsat is no refutation of the step
+			demote_errors_with_code(r.report(), code::unsat);
+			const code failed = last_error_code(r.report())
+				.value_or(code::internal_error);
 			return r.with_error(failed,
 				"a table-strategy guard atom could not be decided");
 		}
