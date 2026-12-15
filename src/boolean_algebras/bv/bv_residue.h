@@ -1,0 +1,330 @@
+// To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
+
+#pragma once
+
+// Exact decision of a conjunction of same-width modular equations over
+// free bit-vector constants. The caller owns the quantifier check and
+// negation. This path produces no model. nullopt means continue as before.
+#include <cvc5/cvc5.h>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <chrono>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace idni::tau_lang::bv_residue {
+using Time = std::chrono::steady_clock::time_point;
+// Ring modulo 2^512. Every supported Tau modulus divides this modulus.
+// Only small nonnegative values are passed to the single-limb constructor.
+struct Word {
+	static constexpr int N = 16;
+	std::array<std::uint32_t, N> limbs{};
+	Word() = default;
+	Word(std::uint32_t x) { limbs[0] = x; }
+	bool operator==(const Word&) const = default;
+	explicit operator bool() const {
+		for (auto x : limbs)
+			if (x) return true;
+		return false;
+	}
+	explicit operator std::uint64_t() const { return limbs[0] | (std::uint64_t(limbs[1]) << 32); }
+	friend Word operator+(Word a, const Word& b) {
+		std::uint64_t c = 0;
+		for (int i = 0; i < N; ++i) {
+			c += std::uint64_t(a.limbs[i]) + b.limbs[i];
+			a.limbs[i] = std::uint32_t(c);
+			c >>= 32;
+		}
+		return a;
+	}
+	friend Word operator-(Word a, const Word& b) {
+		std::uint64_t borrow = 0;
+		for (int i = 0; i < N; ++i) {
+			auto prev = a.limbs[i];
+			std::uint64_t amount = b.limbs[i] + borrow;
+			a.limbs[i] = std::uint32_t(prev - amount);
+			borrow = prev < amount;
+		}
+		return a;
+	}
+	friend Word operator*(const Word& a, const Word& b) {
+		Word r;
+		for (int i = 0; i < N; ++i)
+			if (a.limbs[i]) {
+				std::uint64_t carry = 0;
+				for (int j = 0; j < N - i; ++j) {
+					carry += std::uint64_t(a.limbs[i]) * b.limbs[j] + r.limbs[i + j];
+					r.limbs[i + j] = std::uint32_t(carry);
+					carry >>= 32;
+				}
+			}
+		return r;
+	}
+	friend Word operator&(Word a, const Word& b) {
+		for (int i = 0; i < N; ++i) a.limbs[i] &= b.limbs[i];
+		return a;
+	}
+	friend Word operator|(Word a, const Word& b) {
+		for (int i = 0; i < N; ++i) a.limbs[i] |= b.limbs[i];
+		return a;
+	}
+	friend Word operator<<(const Word& a, unsigned count) {
+		Word r;
+		if (count >= 32 * N) return r;
+		int offset = int(count / 32), bits = int(count % 32);
+		for (int i = offset; i < N; ++i) {
+			r.limbs[i] = a.limbs[i - offset] << bits;
+			if (bits && i > offset) r.limbs[i] |= a.limbs[i - offset - 1] >> (32 - bits);
+		}
+		return r;
+	}
+	friend Word operator>>(const Word& a, unsigned count) {
+		Word r;
+		if (count >= 32 * N) return r;
+		int offset = int(count / 32), bits = int(count % 32);
+		for (int i = 0; i + offset < N; ++i) {
+			r.limbs[i] = a.limbs[i + offset] >> bits;
+			if (bits && i + offset + 1 < N) r.limbs[i] |= a.limbs[i + offset + 1] << (32 - bits);
+		}
+		return r;
+	}
+};
+using U = Word;
+using K = cvc5::Kind;
+using T = cvc5::Term;
+using Row = std::vector<U>;
+// The empty key is the constant term. A nonempty key contains copies of
+// one typed symbol id. Its length is the degree. Reject cross products.
+using Monomial = std::vector<uint8_t>;
+using Poly = std::map<Monomial, U>;
+
+
+// Resource limits are admission guards for this implementation. They
+// cannot produce an unsatisfiable verdict. All state is local to one call.
+struct Trial {
+	static constexpr int max_width = 384, max_depth = 64, max_visits = 4096;
+	static constexpr unsigned max_vars = 64, max_rows = 128;
+	static constexpr int degree = 4;
+	static constexpr int max_products = 16384, max_transforms = 16384;
+	using Diff = std::array<U, degree + 1>;
+	explicit Trial(Time limit) : deadline(limit) {}
+	Time deadline;
+	int width = 0, visits = 0, transforms = 0, products = 0;
+	U mask = 0;
+	std::map<T, uint8_t> symbols;
+	std::vector<Poly> eq;
+	bool visit(int d) {
+		return d <= max_depth && ++visits <= max_visits && std::chrono::steady_clock::now() < deadline;
+	}
+	bool accept_width(const T& t) {
+		auto s = t.getSort();
+		if (!s.isBitVector()) return false;
+		auto w = s.getBitVectorSize();
+		if (!w || w > max_width || (width && w != unsigned(width))) return false;
+		if (!width) {
+			width = int(w);
+			mask = (U(1) << w) - 1;
+		}
+		return true;
+	}
+	void add(Poly& a, const Poly& b, bool minus) {
+		for (const auto& [k, v] : b) {
+			auto& x = a[k];
+			x = (minus ? x - v : x + v) & mask;
+			if (x == 0) a.erase(k);
+		}
+	}
+	std::optional<Poly> multiply(const Poly& a, const Poly& b) {
+		Poly p;
+		for (auto& [i, x] : a)
+			for (auto& [j, y] : b) {
+				if (++products > max_products || i.size() + j.size() > size_t(degree)) return std::nullopt;
+				if (!i.empty() && !j.empty() && i[0] != j[0]) return std::nullopt;
+				auto k = i;
+				k.insert(k.end(), j.begin(), j.end());
+				auto& v = p[k];
+				v = (v + x * y) & mask;
+				if (v == 0) p.erase(k);
+			}
+		return p;
+	}
+	std::optional<Poly> expression(const T& t, int d) {
+		if (!visit(d) || !accept_width(t)) return std::nullopt;
+		auto k = t.getKind();
+		auto n = t.getNumChildren();
+		if (k == K::CONST_BITVECTOR) {
+			U a = 0;
+			auto text = t.getBitVectorValue(2);
+			if (text.empty() || text.size() > unsigned(width)) return std::nullopt;
+			for (char c : text) {
+				if (c != '0' && c != '1') return std::nullopt;
+				a = (a << 1) | unsigned(c - '0');
+			}
+			if (a == 0) return Poly{};
+			return Poly{{Monomial{}, a}};
+		}
+		if (k == K::CONSTANT) {
+			auto it = symbols.emplace(t, uint8_t(symbols.size())).first;
+			if (symbols.size() > max_vars) return std::nullopt;
+			return Poly{{Monomial{it->second}, 1}};
+		}
+		if (k == K::BITVECTOR_NEG && n == 1) {
+			auto a = expression(t[0], d + 1);
+			if (!a) return std::nullopt;
+			Poly p;
+			add(p, *a, true);
+			return p;
+		}
+		if (n < 2 || !(k == K::BITVECTOR_ADD || k == K::BITVECTOR_MULT || (k == K::BITVECTOR_SUB && n == 2))) return std::nullopt;
+		auto p = expression(t[0], d + 1);
+		if (!p) return std::nullopt;
+		for (size_t i = 1; i < n; ++i) {
+			auto a = expression(t[i], d + 1);
+			if (!a) return std::nullopt;
+			if (k == K::BITVECTOR_MULT) {
+				p = multiply(*p, *a);
+				if (!p) return std::nullopt;
+			} else add(*p, *a, k == K::BITVECTOR_SUB);
+		}
+		return p;
+	}
+	bool read(const T& t, int d = 0) {
+		if (!visit(d)) return false;
+		if (t.getKind() == K::AND && t.getNumChildren() >= 2) {
+			for (auto c : t)
+				if (!read(c, d + 1)) return false;
+			return true;
+		}
+		if (eq.size() >= max_rows || t.getKind() != K::EQUAL || t.getNumChildren() != 2) return false;
+		auto a = expression(t[0], d + 1);
+		if (!a) return false;
+		auto b = expression(t[1], d + 1);
+		if (!b) return false;
+		add(*a, *b, true);
+		eq.push_back(std::move(*a));
+		return true;
+	}
+	// All coefficients are masked after each operation. The valuation of
+	// zero is capped at the bit width, the top element of the ideal chain.
+	int val(const U& n) const {
+		for (int i = 0; i < width; i += 64) {
+			const auto chunk = uint64_t(n >> unsigned(i));
+			if (chunk) return i + std::countr_zero(chunk);
+		}
+		return width;
+	}
+	// Select the lowest valuation in the whole active rectangle. Relative to
+	// this pivot, every remaining coefficient is divisible by the pivot power.
+	std::optional<bool> linear() {
+		size_t n = symbols.size(), m = eq.size();
+		std::vector<Row> a(m, Row(n + 1));
+		for (size_t i = 0; i < m; ++i)
+			for (auto& [k, x] : eq[i]) a[i][k.empty() ? n : k[0]] = x;
+		size_t h = 0;
+		for (; h < std::min(n, m); ++h) {
+			if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+			size_t row = h, col = h;
+			int v = width;
+			for (size_t i = h; i < m && v; ++i)
+				for (size_t j = h; j < n && v; ++j) {
+					int y = val(a[i][j]);
+					if (y < v) {
+						v = y;
+						row = i;
+						col = j;
+					}
+				}
+			if (v == width) break;
+			std::swap(a[h], a[row]);
+			if (col != h)
+				for (auto& r : a) std::swap(r[h], r[col]);
+			if (val(a[h][n]) < v) return false;
+			// Invert only the odd part. Newton's iteration doubles the number
+			// of valid inverse bits. Once the pivot column is cleared, every
+			// solution of the tail extends through the pivot row, since the
+			// other coefficients AND its constant are multiples of 2^v.
+			U odd = a[h][h] >> v, inv = 1;
+			for (int t = 1; t < width - v; t *= 2) inv = (inv * (2 - odd * inv)) & mask;
+			for (size_t i = h + 1; i < m; ++i)
+				if (a[i][h]) {
+					U f = ((a[i][h] >> v) * inv) & mask;
+					for (size_t j = h; j <= n; ++j) a[i][j] = (a[i][j] - f * a[h][j]) & mask;
+					if (a[i][h] != 0) return std::nullopt;
+				}
+		}
+		for (; h < m; ++h)
+			if (a[h][n]) return false;
+		return true;
+	}
+	// d[j] = Delta^j P(0). Newton interpolation expresses P(x) as
+	// sum_j d[j] binom(x,j) with integer binomial coefficients. If
+	// d[0] lacks a common factor of all d[j>0], no root is possible.
+	Diff differences(const Poly& p) {
+		Diff d{}, values{}, coeff{};
+		for (auto& [k, x] : p) coeff[k.size()] = x;
+		for (int i = 0; i <= degree; ++i)
+			for (int j = degree; j >= 0; --j) values[i] = (values[i] * i + coeff[j]) & mask;
+		for (int j = 0; j <= degree; ++j) {
+			d[j] = values[0];
+			for (int i = 0; i < degree - j; ++i) values[i] = (values[i + 1] - values[i]) & mask;
+		}
+		return d;
+	}
+	// If E is the unit shift and D=E-I, the stride-two difference is
+	// E^2-I = 2D+D^2. Apply it once per output degree after selecting parity.
+	Diff child(Diff a, bool odd) {
+		Diff z{};
+		if (odd)
+			for (int i = 0; i < degree; ++i) a[i] = (a[i] + a[i + 1]) & mask;
+		for (int j = 0; j <= degree; ++j) {
+			z[j] = a[j];
+			for (int i = j + 1; i <= degree; ++i) a[i] = (a[i] + a[i] + (i < degree ? a[i + 1] : U(0))) & mask;
+		}
+		return z;
+	}
+	std::optional<bool> roots(const std::vector<Diff>& ds, int left) {
+		if ((transforms += int(ds.size())) > max_transforms || std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+		bool zero = true;
+		for (auto& d : ds)
+			if (d[0]) {
+				zero = false;
+				int k = width;
+				for (int j = 1; j <= degree; ++j) k = std::min(k, val(d[j]));
+				if (val(d[0]) < k) return false;
+			}
+		if (zero || left == 0) return zero;
+		// All equations must hold at the same point. Keep each parity branch
+		// joint, even when its individual equations have different easy roots.
+		std::vector<Diff> next(ds.size());
+		for (int bit : {0, 1}) {
+			for (size_t i = 0; i < ds.size(); ++i) next[i] = child(ds[i], bit != 0);
+			auto answer = roots(next, left - 1);
+			if (!answer || *answer) return answer;
+		}
+		return false;
+	}
+	std::optional<bool> sat() {
+		if (!width || eq.empty()) return std::nullopt;
+		bool nonlinear = false;
+		for (const auto& p : eq)
+			for (const auto& term : p)
+				if (term.first.size() > 1) nonlinear = true;
+		if (!nonlinear) return linear();
+		if (symbols.size() != 1) return std::nullopt;
+		std::vector<Diff> rows;
+		for (auto& p : eq) rows.push_back(differences(p));
+		return roots(rows, width);
+	}
+};
+inline std::optional<bool> decide(const T& q, Time deadline) {
+	Trial trial(deadline);
+	if (!trial.read(q)) return std::nullopt;
+	auto answer = trial.sat();
+	if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+	return answer;
+}
+} // namespace idni::tau_lang::bv_residue

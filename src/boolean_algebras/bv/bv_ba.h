@@ -88,6 +88,10 @@ result<size_t> get_bv_size(const tref t);
 /// `bv-quantifier-free-decision`.
 inline bool bv_quantifier_free_decision = true;
 
+/// Optional exact modular equation check inside the QF route.
+inline bool bv_residue_decision = false;
+inline size_t bv_residue_decisions = 0;
+
 /// Count of the closed formulas `bv_formula_sat_status` decided
 /// quantifier-free; a test reads it to pin that a question took that path.
 inline size_t bv_quantifier_free_decisions = 0;

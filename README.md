@@ -4043,7 +4043,9 @@ per conjunct, guard atoms per propositional check, clause-subset size and
 rounds per block; defaults 16, 18, 4 and 256, `0` = unlimited except for
 the atoms, which stop at 30), `--bv-quantifier-free-decision` (decide a
 closed bitvector formula whose binders are all of one kind quantifier-free,
-on by default), `--bv-blasting-max-nodes` (the BDD nodes one predicate
+on by default), `--bv-residue-decision` (try [modular equations](docs/bv_residue.md)
+on the quantifier-free matrix, off by default),
+`--bv-blasting-max-nodes` (the BDD nodes one predicate
 blasting may build before it declines; 500000 by default, `0` = unlimited),
 `--bv-bitblast-max-width` (the widest bitvector a question may hold to be
 decided on the bits of its values instead of by the solver; 16 by default,
@@ -4070,7 +4072,7 @@ and `--bv-blasting` are on. Each option `--bv-<option>` reads
 `--bv-blastdepth`, `--bv-case-split`, `--bv-case-split-max-tests`,
 `--bv-case-split-max-growth`,
 `--bv-definitional-elimination`, the four `--bv-defelim-max-*` caps,
-`--bv-quantifier-free-decision`, `--bv-blasting-max-nodes`,
+`--bv-quantifier-free-decision`, `--bv-residue-decision`, `--bv-blasting-max-nodes`,
 `--bv-bitblast-max-width`, `--bv-bitblast-max-nodes`,
 `--bv-bitblast-qf-max-nodes`, `--bv-solve-timeout`, `--bv-widening` and
 `--bv-max-width` are not
@@ -4560,6 +4562,10 @@ it is read, and drop its binder, before the case split. On by default.
 and `bv-defelim-max-rounds`: the caps of that elimination.
 * `bv-quantifier-free-decision`: decide a closed bitvector formula whose
 binders are all of one kind without quantifiers. On by default.
+* `bv-residue-decision` tries a [modular equation check](docs/bv_residue.md)
+before bitblasting the quantifier-free matrix. It accepts affine systems
+and polynomials in one variable through degree four, with one common width
+up to 384 bits. It is off by default and inactive under `bv-widening`.
 * `bv-blasting-max-nodes`: the BDD nodes one predicate blasting may build
 before it declines. 500000 by default, 0 = unlimited.
 * `bv-bitblast-max-width`: the widest bitvector a question may hold to be
