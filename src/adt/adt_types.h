@@ -139,6 +139,14 @@ struct adt_registry {
 	/** @brief Return `true` if this registry defines no types at all (fast-path check). */
 	bool empty() const;
 	/**
+	 * @brief Return `true` if @p a and @p b, two names this registry
+	 * defines, name one type: the same name, two aliases of one base type,
+	 * or two names whose alias chains end at one tuple type. An alias means
+	 * its target anywhere (README, "Aliases"). Two tuple types declared
+	 * apart are not related here.
+	 */
+	bool same_type(size_t a, size_t b) const;
+	/**
 	 * @brief Return `true` if @p build's own @p spec argument held at least
 	 * one `type_def` (independent of any @p session_type_defs supplied).
 	 *
@@ -201,6 +209,9 @@ private:
 
 	/// @brief name dict id -> resolved definition, populated by `build`.
 	std::unordered_map<size_t, resolved_type> resolved_{};
+	/// @brief For a name that resolves to a tuple: the tuple type its alias
+	/// chain ends at (its own name for a tuple declared with a body).
+	std::unordered_map<size_t, size_t> tuple_of_{};
 	/// @brief Set by `build` when its own @p spec argument held a `type_def`.
 	bool declares_locally_ = false;
 };

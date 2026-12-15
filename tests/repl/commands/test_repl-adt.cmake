@@ -304,6 +304,30 @@ add_repl_test(adt-alias_on_constant_meets_its_target
 	"type byte = bv[8]. n {3}:byte = {3}:bv[8]"
 	": T")
 
+# An alias means its target anywhere: two annotations of one variable with
+# two names of one type are no conflict, for a base type and for a tuple
+# type, on a free variable, a binder and a stream. Two names of two base
+# types still conflict.
+add_repl_test(adt-alias_of_alias_annotations_agree
+	"type A = bv[8]. type B = A. valid (x:A = x:B)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|%2:")
+add_repl_test(adt-alias_of_tuple_annotations_agree
+	"type K = {a: sbf}. type Q = K. type R = Q. sat x:K = 0 && x:R = 1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|%2:")
+add_repl_test(adt-alias_of_tuple_annotations_agree-binder
+	"type K = {a: sbf}. type Q = K. sat ex x:K (x = 0 && x:Q = 1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|%2:")
+add_repl_test(adt-alias_of_tuple_annotations_agree-stream
+	"type K = {a: sbf}. type Q = K. sat o[0]:K = 0 && o[0]:Q = 1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|%2:")
+add_repl_test(adt-aliases_of_two_types_conflict
+	"type A = bv[8]. type C = bv[4]. sat x:A = 0 && x:C = 0"
+	"conflicting type annotations for a variable" NO_FAIL_REGEX)
+
 # A binder or a definition formal that is not a tuple hides a tuple variable
 # of its name: inside its scope, the name means the binder. Each case runs
 # once with the binder named x, like the tuple, and once named z. Renaming a
