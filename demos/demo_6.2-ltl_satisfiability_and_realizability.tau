@@ -83,8 +83,8 @@ realizable G (F (ex x o3[t]:bv[8] = x))
 # A quantifier over streams with a temporal operator under it has no
 # proposition in the skeleton, so this one is UNKNOWN: realizable gives no
 # verdict and an error says why, "the LTL skeleton has no proposition for a
-# wff_all over streams under a temporal operator; realizability could not be
-# decided" (see Known LTL limitations in the README):
+# data quantifier `all` over streams under a temporal operator; realizability
+# could not be decided" (see Known LTL limitations in the README):
 
 realizable G (all x ex y F ((o3[t]:bv[8] = x:bv[8]) && (o4[t]:bv[8] = y:bv[8])))
 
