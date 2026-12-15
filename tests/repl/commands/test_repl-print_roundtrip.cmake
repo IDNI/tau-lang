@@ -83,4 +83,4 @@ add_repl_test(print_roundtrip-file_stream_definition_echo_reads_back
 add_repl_test(print_roundtrip-definition_constant_echo_has_no_untyped_type
 	"f[0](w,x,y,z) := x & { G o1[t] = 0 } != 0"
 	"\\[1\\] f\\[0\\]\\(w, x, y, z\\) := [^\n]*[{] G o1\\[t\\] = 0 [}] != 0\\)?\\."
-	FAIL_REGEX ":untyped")
+	FAIL_REGEX "\\[1\\] f\\[0\\][^\n]*:untyped")
