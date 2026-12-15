@@ -1332,20 +1332,20 @@ static int_t clause_start_of(tref fm, tref c) {
 	return start < 0 ? skeleton_clause_start<node>(fm) : start;
 }
 
-// Skeleton generation with temporal tester collection.
-// When encountering S/T nodes, creates a DFA tester entry and returns
-// the state variable name (or its negation for T) instead of the
-// unsupported S/T operator string.
 // The words a message gives for a formula of kind @p nt that has no
 // proposition in the skeleton: what the user writes, not the node name.
 template <NodeType node>
-std::string skeleton_kind_word(size_t nt) {
+std::string skeleton_kind_word(uint64_t nt) {
 	using tau = tree<node>;
 	if (nt == tau::wff_all) return "data quantifier `all`";
 	if (nt == tau::wff_ex) return "data quantifier `ex`";
 	return "subformula";
 }
 
+// Skeleton generation with temporal tester collection.
+// When encountering S/T nodes, creates a DFA tester entry and returns
+// the state variable name (or its negation for T) instead of the
+// unsupported S/T operator string.
 template <NodeType node>
 static result<std::string> skeleton_wff_with_testers(
     tref n,
