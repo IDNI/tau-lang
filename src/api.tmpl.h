@@ -2624,8 +2624,9 @@ result<subtree_map<node, tref>> api<node>::solve(
 				return is_tau_type<node>(find_ba_type<node>(kv.second));
 			}))
 		{
+			tref fixed = bind_solve_parameters<node>(a, r.value());
 			auto held = normalize_non_temp<node>(
-				rewriter::replace<node>(a, r.value()));
+				rewriter::replace<node>(fixed, r.value()));
 			result<subtree_map<node, tref>> out;
 			if (!held.has_value()) {
 				out.merge(std::move(held));
