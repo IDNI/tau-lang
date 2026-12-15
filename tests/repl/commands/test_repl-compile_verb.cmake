@@ -300,6 +300,14 @@ add_raw_repl_test(compile_verb-gen_machine_of_a_clause_that_keeps_its_later_star
 	"\nTABLE\n" FAIL_REGEX "contradicts itself|reserved internal prefix"
 	REQUIRES hostfs bv ltlsynt)
 
+# A machine whose atom holds a constant its algebra cannot write in C++ (a
+# qint interval) has no table: gen writes the program that solves each
+# step, with a warning that says why.
+add_raw_repl_test(compile_verb-gen_table_with_an_unwritable_constant_follows_run
+	"d=$(mktemp -d) && printf 'sometimes o1[t]:qint = { [1,2) }:qint.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && grep -q get_interpreter \"$d/out/main.cpp\" && echo SOLVING; r=$?; rm -rf \"$d\"; exit $r"
+	"has no table the program can carry.*SOLVING"
+	REQUIRES hostfs qint ltlsynt)
+
 # `tau gen --machine` writes the table main, not the solving one,
 add_raw_repl_test(compile_verb-machine_gen_table
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && ! grep -q get_interpreter \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"

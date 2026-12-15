@@ -435,8 +435,9 @@ then configures and builds that project with the SDK script, and copies the
 program to the requested path. The program makes the moves `run` makes. When
 `run` plays the finite machine of the data game's strategy, the program
 carries that machine if it has at most `--compile-max-table-edges` edges (400
-by default); otherwise the program executes the embedded specification as
-`run` does.
+by default) and every constant of its atoms can be written in C++ (`sbf`, `bv`
+and `qlt` constants can); otherwise the program executes the embedded
+specification as `run` does, and a warning says why.
 
 ```sh
 # 1. Write a spec (mirror-input example).
@@ -6445,12 +6446,6 @@ This is a short list of known issues that will be fixed in a subsequent release:
     it `o1` and `i1` are ordinary variables, not streams: `G(o1:sbf = i1:sbf)`
     parses, but `realizable`, `run` and the other specification commands
     refuse it ("i1, o1 are free variables").
-* `tau gen` / `tau compile` refuse a specification whose program would carry
-  the Mealy machine of its data game as a table when an atom of that machine
-  holds a constant of an algebra that cannot write its constants into C++:
-  only `sbf`, `bv` and `qlt` can (`sometimes o1[t]:qint = { [1,2) }:qint`).
-  `tau --compile-max-table-edges 0 gen <spec>` writes the program that solves
-  each step instead, and such specifications run in the interpreter.
 * `output-prefer` does not reach an output that the inputs leave free at a
   step: such an output takes 0, whatever its preference
   (`always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)` with `i1` at 1 and
