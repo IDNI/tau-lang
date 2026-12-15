@@ -249,6 +249,20 @@ add_repl_test(adt-type_def_echo_parents
 add_repl_test(adt-type_def_echo_alias
 	"type byte = bv[8]"
 	"\\[1\\] type byte = bv\\[8\\]")
+# A declared type takes no parameter, in an annotation, an alias or a
+# member: the parameter was dropped, so x:Byte[16] was a bv[8].
+add_repl_test(adt-declared_type_with_parameter-annotation
+	"type Byte = bv[8]. valid x:Byte[16] = x:bv[8]"
+	"a declared type takes no parameter" NO_FAIL_REGEX)
+add_repl_test(adt-declared_type_with_parameter-tuple_annotation
+	"type P = {a: sbf}. sat x:P[3] = 0"
+	"a declared type takes no parameter" NO_FAIL_REGEX)
+add_repl_test(adt-declared_type_with_parameter-alias
+	"type Byte = bv[8]. type W = Byte[16]"
+	"a declared type takes no parameter" NO_FAIL_REGEX)
+add_repl_test(adt-declared_type_with_parameter-member
+	"type Byte = bv[8]. type Q = {m: Byte[4]}"
+	"a declared type takes no parameter" NO_FAIL_REGEX)
 
 # R5: member access on an indexed stream variable in a non-run command --
 # must be parenthesized (the documented REPL quirk: without parens the REPL

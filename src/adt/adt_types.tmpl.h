@@ -162,6 +162,12 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				adt_level_member<node> lm;
 				lm.name = mname;
 				if (defs.contains(tname)) {
+					if (tt(typed_ref) | tau::type | tau::subtype | tt::ref) {
+						r.error(code::type_error,
+							"a declared type takes no parameter",
+							{{label::name, dict(tname)}});
+						return false;
+					}
 					if (!resolve(tname)) return false;
 					const auto& sub = reg.resolved_.at(tname);
 					if (sub.is_tuple) lm.adt_type = tname;
@@ -201,6 +207,13 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 			if (defs.contains(tname)) {
 				// Alias of a registered type: a tuple stays a tuple (same
 				// level and flat member lists); a base alias chains through.
+				// A parameter on it would be dropped: refused instead.
+				if (subtype_child) {
+					r.error(code::type_error,
+						"a declared type takes no parameter",
+						{{label::name, dict(tname)}});
+					return false;
+				}
 				if (!resolve(tname)) return false;
 				const auto& sub = reg.resolved_.at(tname);
 				result.is_tuple = sub.is_tuple;
