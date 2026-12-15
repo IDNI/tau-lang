@@ -2302,7 +2302,7 @@ static result<solution<node>> solve_form(tref form, solver_options options);
 
 // Whether the failure @p rep says only that solutions exist with no
 // least or greatest one, and if so the reason it gives after the message.
-static std::optional<std::string> no_extreme_reason(const report& rep) {
+inline std::optional<std::string> no_extreme_reason(const report& rep) {
 	std::optional<std::string> reason;
 	for (const auto& n : rep.nodes()) {
 		if (!diag::is_error(n.tag)) continue;
