@@ -4,7 +4,9 @@
 #define __IDNI__TAU__BACKENDS__BDDS__BDD_HANDLE_H__
 
 #include <algorithm>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "backends/bdds/babdd.h"
@@ -22,16 +24,29 @@ using hbdd = sp<bdd_handle<B, o>>;
 
 // --- Custom operators for hbdd ---
 // hbdd is a shared_ptr, so these give it value semantics: the
-// comparisons dereference and compare the wrapped handles (i.e. their
-// bdd_ref contents); operator== also asserts the interning invariant
-// that equal contents implies the very same handle object. Comparison
-// against bool tests for the constant one/zero. The logical operators
-// &, | and ~ forward to the handle members below, and both + and ^
-// denote symmetric difference (xor), built from &, | and ~.
-/// Three-way comparison of the wrapped handles (their bdd_ref contents).
+// comparisons dereference and compare the wrapped handles; operator==
+// also asserts the interning invariant that equal contents implies the
+// very same handle object. Comparison against bool tests for the
+// constant one/zero. The logical operators &, | and ~ forward to the
+// handle members below, and both + and ^ denote symmetric difference
+// (xor), built from &, | and ~.
+/**
+ * @brief Three-way comparison of the functions of two handles.
+ *
+ * Over Bool (sbf), an order that depends only on the two functions and the
+ * names of their variables, never on the session's history: by hash(), and
+ * two different functions whose hashes meet by canonical_compare, which
+ * splits them on their names. A tree orders its sbf constants by their
+ * hashes and, when two meet, by this comparison. Over another leaf algebra,
+ * the order of the engine's references.
+ */
 template<typename B, bdd_options o = bdd_options::create()>
-auto operator<=> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
-	return *x <=> *y;
+std::strong_ordering operator<=> (const hbdd<B, o>& x, const hbdd<B, o>& y) {
+	if constexpr (bdd_handle<B, o>::is_bool) {
+		if (*x == *y) return std::strong_ordering::equal;
+		if (const auto c = x->hash() <=> y->hash(); c != 0) return c;
+		return canonical_compare(x, y) <=> 0;
+	} else return *x <=> *y;
 }
 /// Less-than over the wrapped handles.
 template<typename B, bdd_options o = bdd_options::create()>
@@ -128,7 +143,11 @@ struct bdd_handle {
 	inline static hbdd<B, o> htrue, hfalse;
 
 //	bdd_handle();
-	auto operator<=>(const bdd_handle&) const = default;
+	/// The order of the engine's references, which follows the session's
+	/// history; hash() and the operator<=> of hbdd over Bool do not.
+	auto operator<=>(const bdd_handle& x) const { return b <=> x.b; }
+	/// Whether the two denote the same function.
+	bool operator==(const bdd_handle& x) const { return b == x.b; }
 
 	// Hash-consing factories: return THE handle for a function,
 	// creating and interning it (and its bdd universe entry) on
@@ -515,13 +534,129 @@ struct bdd_handle {
 		return self & bit(true, static_cast<uint_t>(fresh_var_by_name()));
 	}
 
-	/// Hash of the wrapped reference.
-	std::uint64_t hash () {return bdd_ref::hash(b);}
+	/**
+	 * @brief A 64-bit hash of this function that depends only on the
+	 * function and the names of its variables.
+	 *
+	 * The engine's references do not: the variable numbers follow the
+	 * order in which the process first met the names, and the node ids the
+	 * order in which it built the nodes. Over Bool the hash is the value of
+	 * the function's multilinear polynomial, which every reduced decision
+	 * diagram of the function computes whatever its variable order, at the
+	 * point where each variable takes name_point of its name, in the field
+	 * of the integers modulo 2^61 - 1. Equal functions over equal names get
+	 * equal hashes in every session; two different functions have
+	 * different polynomials, which meet at that point only by chance.
+	 * Computed once per handle, each node once, and not below a node whose
+	 * function a live handle has hashed already. Over another leaf algebra,
+	 * the hash of the reference.
+	 */
+	std::uint64_t hash() const {
+		if constexpr (!is_bool) return bdd_ref::hash(b);
+		else {
+			if (!hashed) hash_value = name_polynomial(b), hashed = true;
+			return hash_value;
+		}
+	}
+
+	/// The point of the variable named @p name in name_polynomial: an FNV-1a
+	/// hash of the name's bytes, taken into 2 .. 2^61 - 2.
+	static std::uint64_t name_point(const std::string& name) {
+		std::uint64_t h = 14695981039346656037ull;
+		for (char c : name)
+			h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+		return 2 + h % (name_hash_field::p - 2);
+	}
+
+	/// The value of the multilinear polynomial of @p r over Bool at the
+	/// point name_point gives (see hash()): 1 for T, 0 for F, and
+	/// l + x (h - l) for a node of variable x and cofactors h and l. Each
+	/// node once, without recursion (a path is as long as the variables).
+	static std::uint64_t name_polynomial(bdd_ref r) requires is_bool {
+		using engine = bdd<B, o>;
+		using F = name_hash_field;
+		// the points by variable number, 0 until computed; var_dict never
+		// gives a number another name
+		static std::vector<std::uint64_t> points;
+		auto point = [](uint_t v) {
+			if (v >= points.size()) points.resize(size_t{v} + 1, 0);
+			if (!points[v]) points[v] = name_point(var_name((int_t) v));
+			return points[v];
+		};
+		std::unordered_map<bdd_ref, std::uint64_t> value;
+		auto known = [&value](bdd_ref x) -> std::optional<std::uint64_t> {
+			if (engine::leaf(x))
+				return std::uint64_t{ x == engine::T ? 1u : 0u };
+			if (auto it = value.find(x); it != value.end())
+				return it->second;
+			return std::nullopt;
+		};
+		std::vector<bdd_ref> todo{ r };
+		while (!todo.empty()) {
+			const bdd_ref x = todo.back();
+			if (known(x)) { todo.pop_back(); continue; }
+			const bdd_node_t n = engine::get_node(x);
+			// a function a live handle has hashed already: its value, so
+			// a function built on a hashed one in a few new nodes is
+			// hashed in as many steps
+			if (auto it = Mn().find(n); it != Mn().end()
+				&& it->second->hashed)
+			{
+				value.emplace(x, it->second->hash_value);
+				todo.pop_back();
+				continue;
+			}
+			const auto h = known(n.h), l = known(n.l);
+			if (!h) todo.push_back(n.h);
+			if (!l) todo.push_back(n.l);
+			if (!h || !l) continue;
+			todo.pop_back();
+			value.emplace(x, F::add(*l, F::mul(point(n.v), F::sub(*h, *l))));
+			++name_polynomial_nodes;
+		}
+		return *known(r);
+	}
+
+	/// The nodes name_polynomial has evaluated, for the tests of its cost.
+	inline static size_t name_polynomial_nodes = 0;
+
+	/// Arithmetic modulo the prime p = 2^61 - 1 in 64-bit words only, the
+	/// same on every target.
+	struct name_hash_field {
+		static constexpr std::uint64_t p = (std::uint64_t{1} << 61) - 1;
+		/// @p x modulo p, for any 64-bit @p x.
+		static std::uint64_t reduce(std::uint64_t x) {
+			x = (x & p) + (x >> 61);
+			return x >= p ? x - p : x;
+		}
+		/// a + b, a - b and a b modulo p, for a, b < p.
+		static std::uint64_t add(std::uint64_t a, std::uint64_t b) {
+			return reduce(a + b);
+		}
+		static std::uint64_t sub(std::uint64_t a, std::uint64_t b) {
+			return reduce(a + (p - b));
+		}
+		static std::uint64_t mul(std::uint64_t a, std::uint64_t b) {
+			const std::uint64_t a1 = a >> 32, a0 = a & 0xffffffffu,
+				b1 = b >> 32, b0 = b & 0xffffffffu;
+			// a b = a1 b1 2^64 + m 2^32 + a0 b0 with m = a1 b0 + a0 b1;
+			// 2^61 = 1 modulo p, so 2^64 = 8, and with m = m1 2^29 + m0,
+			// m 2^32 = m1 + m0 2^32. Every summand stays below 2^62.
+			const std::uint64_t m = a1 * b0 + a0 * b1;
+			const std::uint64_t mid = (m >> 29)
+				+ ((m & ((std::uint64_t{1} << 29) - 1)) << 32);
+			return add(add(reduce((a1 * b1) << 3), reduce(mid)),
+				reduce(a0 * b0));
+		}
+	};
 #ifndef DEBUG
 private:
 #endif
 	/// The wrapped engine reference.
 	bdd_ref b;
+	/// hash(), once computed.
+	mutable std::uint64_t hash_value = 0;
+	mutable bool hashed = false;
 };
 
 /// Trait: true for shared_ptr types (i.e. for hbdd handles)
