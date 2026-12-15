@@ -1226,32 +1226,22 @@ add_repl_test(overflow_cmd-stored_call_of_a_function
 	"overflow off. f(x:bv[2]) := x'. f({1}:bv[2]). n %1"
 	"%1: f\\([{] 1 [}]:bv\\[2\\]\\)[\r\n].*%2: [{] 2 [}]:bv\\[2\\][\r\n]"
 	REQUIRES bv)
-# Known defect: under `overflow off` the type of a call of a recurrence
-# without its offsets (the call of its fixed point) is looked up by the
-# call's own signature, which no definition has, so the call is typed by its
-# fallback alone: an untyped fallback stays untyped and a call as the
-# fallback has no type. Expected: the answers under `overflow on` (the
-# *_under_on cases).
+# A call of a recurrence without its offsets (the call of its fixed point)
+# has the recurrence's type under `overflow off` too: an untyped fallback
+# takes it, and a call as the fallback has it. The answers are those of
+# `overflow on` (the *_under_on cases).
 add_repl_test(overflow_cmd-fixed_point_call_untyped_fallback_under_on
 	"${_g_alternates}. n g({1}:bv[2]) fallback {1}"
 	"%1: [{] 1 [}]:bv\\[2\\][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-fixed_point_call_untyped_fallback
 	"overflow off. ${_g_alternates}. n g({1}:bv[2]) fallback {1}"
 	"%1: [{] 1 [}]:bv\\[2\\][\r\n]" REQUIRES bv)
-if(TEST test_repl-overflow_cmd-fixed_point_call_untyped_fallback)
-	set_tests_properties(test_repl-overflow_cmd-fixed_point_call_untyped_fallback
-		PROPERTIES WILL_FAIL TRUE)
-endif()
 add_repl_test(overflow_cmd-fixed_point_call_call_fallback_under_on
 	"${_g_alternates}. h(x:bv[2]) := x'. n g({1}:bv[2]) fallback h({2}:bv[2])"
 	"%1: [{] 1 [}]:bv\\[2\\][\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-fixed_point_call_call_fallback
 	"overflow off. ${_g_alternates}. h(x:bv[2]) := x'. n g({1}:bv[2]) fallback h({2}:bv[2])"
 	"%1: [{] 1 [}]:bv\\[2\\][\r\n]" REQUIRES bv)
-if(TEST test_repl-overflow_cmd-fixed_point_call_call_fallback)
-	set_tests_properties(test_repl-overflow_cmd-fixed_point_call_call_fallback
-		PROPERTIES WILL_FAIL TRUE)
-endif()
 add_repl_test(overflow_cmd-argument_of_no_width_refused
 	"overflow off. n (g(0 / {3}:bv[2]) & x:bv[8]) + {1}:bv[8] = y:bv[9]"
 	"the width of the argument `0/[{] 3 [}]:bv\\[2\\]` of `g\\(0/[{] 3 [}]:bv\\[2\\]\\)` is not determined: write its type"
