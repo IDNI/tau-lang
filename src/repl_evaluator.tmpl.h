@@ -1818,6 +1818,36 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		fail(named);
 		return;
 	}
+	// A type the pack does not own and no earlier line declared (an alias
+	// declared after the definition) is never resolved in the stored
+	// definition, whose calls would then fail on it.
+	{
+		std::set<std::string> declared;
+		for (const htref& hd : type_defs)
+			declared.insert(dict(tt(hd->get()) | tau::new_type_name
+				| tt::data));
+		std::set<size_t> seen;
+		for (tref x : tau::get(def).select_all([](tref x) {
+				return tau::get(x).get_ba_type() != 0; }))
+		{
+			const size_t id = tau::get(x).get_ba_type();
+			if (!seen.insert(id).second) continue;
+			auto type_tree = ba_types<node>::type_tree(id);
+			if (!type_tree.has_value() || !type_tree.value()) continue;
+			const std::string name =
+				tau::get(type_tree.value())[0].get_string();
+			if (pack_owns_ba_type_name<node>(name)
+				|| declared.contains(name)) continue;
+			print_error(code::type_error, "Definition names a type that "
+				"is neither declared nor one of "
+				+ std::string(node::ba::types_joined())
+				+ ": declare a type before the definitions that use it",
+				{{label::name, name},
+				 {label::value, truncate_for_message(
+					tau::get(def).to_str())}});
+			return;
+		}
+	}
 	// Checked against the registered definitions before it is stored,
 	// as the api checks one: a case whose types disagree with its
 	// family's, or a call that can never match the definition it calls,

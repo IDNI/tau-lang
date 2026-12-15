@@ -661,3 +661,14 @@ add_repl_test(adt-constant_members_without_types
 	"sat (<:c>.a:sbf = 0 && <:c>.b:sbf = 1). sat (<:c>.a:sbf = 0 && <:c>.a:sbf = 1)"
 	"%1: T[\r\n].*%2: F[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|%2: T")
+
+# A definition that names a type no earlier line declared is refused when it
+# is entered: the stored definition would keep the name, and its calls fail.
+# Declared first, the alias is read as its type.
+add_repl_test(adt-definition_with_a_type_declared_later_refused
+	"invb(u):octet := u'. type octet = bv[8]"
+	"Definition names a type that is neither declared nor one of"
+	FAIL_REGEX "\\[1\\] invb")
+add_repl_test(adt-definition_with_a_type_declared_before
+	"type octet = bv[8]. invb(u):octet := u'. n invb({1}:bv[8])"
+	"%1: [{] 254 [}]:bv\\[8\\]" REQUIRES bv)
