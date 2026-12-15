@@ -216,6 +216,13 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		if (!have) { adt_sid = e.adt_sid; is_bound = e.is_binder; have = true; }
 		break;
 	}
+	// A stream declared on an earlier line keeps the type it was declared
+	// with: an annotation of another type on it is a conflict, as two
+	// annotations of one stream in one specification are.
+	if (is_stream && r.locally_typed)
+		if (size_t declared = reg.stream_type(key.first);
+			declared && !reg.same_type(declared, adt_sid))
+			return conflict();
 	if (!have) {
 		// Only an error when this spec itself declares a type: a printed-
 		// and-reparsed flattened spec has no type_def left (flattening
