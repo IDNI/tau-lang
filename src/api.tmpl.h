@@ -2718,6 +2718,8 @@ result<subtree_map<node, tref>> api<node>::solve(
 		TAU_TRY_OR(r, tau_lang::solve<node>(a, options), code::internal_error,
 			"tau_lang::solve returned neither a value nor an error");
 		DBG(assert(r.is_well_formed());)
+		// the check below reads a free capture as the solver does
+		a = close_free_captures<node>(a);
 		// A value of type tau is built from conjunctions of specifications
 		// whose clause starts are implicit, so it may not mean what the
 		// solver took it to mean: over finite traces the test of step 0

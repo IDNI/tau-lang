@@ -1990,6 +1990,10 @@ static result<solution<node>> solve_parameter_form(tref form,
 	result<solution<node>> r;
 	trefs ordinary;
 	for (tref v : get_free_vars<node>(form)) {
+		// A free capture is no variable of the answer (beyond_solution):
+		// it stays free in the projection and in the fiber, whose plain
+		// solves give it no value.
+		if (tau::get(v).is(tau::capture)) continue;
 		if (!tau::get(v).is(tau::variable))
 			return solve_plain_form<node>(form, options);
 		if (!parameters.contains(tau::get(tau::bf, v)))
@@ -4053,6 +4057,41 @@ static tref bind_bitvector_captures(tref form) {
 // stream or a temporal operator (the steps link them), a constant of type
 // tau (an uninterpreted constant inside it is one value everywhere), or a
 // constant of a point type (a named point is one value everywhere).
+// @p form with each free capture bound by an ex, as a variable named as the
+// capture (a name no variable written can have) of the type of the
+// comparisons that read it, tau when they leave it untyped. A free capture
+// is no variable of the answer (beyond_solution): a solution holds of
+// @p form when some values of its free captures make it hold. A capture
+// read by comparisons of two types stays free.
+template <NodeType node>
+static tref close_free_captures(tref form) {
+	using tau = tree<node>;
+	if (!form) return form;
+	std::map<std::string, std::set<size_t>> types;
+	for (tref atom : tau::get(form).select_all([](tref n) {
+		return is_atomic_fm<node>(n); }))
+	{
+		size_t t = find_ba_type<node>(atom);
+		if (!t || t == untyped_type_id<node>())
+			t = tau_type_id<node>();
+		for (tref c : tau::get(atom).select_all(is<node, tau::capture>))
+			types[tau::get(c).to_str()].insert(t);
+	}
+	subtree_map<node, tref> changes;
+	trefs vars;
+	for (tref v : get_free_vars<node>(form)) {
+		if (!tau::get(v).is(tau::capture)) continue;
+		auto it = types.find(tau::get(v).to_str());
+		if (it == types.end() || it->second.size() != 1) continue;
+		tref var = build_variable<node>(it->first, *it->second.begin());
+		vars.push_back(var);
+		changes.emplace(v, var);
+	}
+	if (vars.empty()) return form;
+	return tau::build_wff_ex_many(vars,
+		rewriter::replace<node>(form, changes));
+}
+
 template <NodeType node>
 static std::vector<trefs> independent_conjuncts(tref form) {
 	using tau = tree<node>;
