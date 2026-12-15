@@ -28,8 +28,8 @@ def cases(w):
     if w <= 16:
         yield "split", query(f"(x=y+z) && (y={c(2)}*z)", f"ex z{t} "), True, False, True
     if w <= 24:
-        # y=1 works, but the output derivative vanishes at x=0.
-        yield "singular", query("x*y=x"), True, False, False
+        # y=1 works even though the output derivative vanishes at x=0.
+        yield "singular", query("x*y=x"), True, False, True
 
 
 if __name__ == "__main__":

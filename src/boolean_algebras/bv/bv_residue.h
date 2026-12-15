@@ -2,9 +2,9 @@
 
 #pragma once
 
-// Exact decision of a conjunction of same-width modular equations over
-// free bit-vector constants. The caller owns the quantifier check and
-// negation. This path produces no model. nullopt means continue as before.
+// Decision of same-width modular equations in a quantifier-free matrix
+// or a closed all/ex prefix. This path produces no model. A nullopt
+// result leaves the decision to the caller's existing solvers.
 #include <cvc5/cvc5.h>
 #include <algorithm>
 #include <array>
@@ -235,6 +235,10 @@ struct Trial {
 		std::vector<Row> a(m, Row(n + 1));
 		for (size_t i = 0; i < m; ++i)
 			for (auto& [k, x] : eq[i]) a[i][k.empty() ? n : k[0]] = x;
+		return eliminate(a, n);
+	}
+	std::optional<bool> eliminate(std::vector<Row>& a, size_t n) const {
+		const auto m = a.size();
 		size_t h = 0;
 		for (; h < std::min(n, m); ++h) {
 			if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
@@ -446,6 +450,55 @@ struct Trial {
 		return true;
 	}
 
+	// A sufficient totality certificate when the outputs occur linearly.
+	// Substitute one unknown polynomial per output, shared across all
+	// equations. Each input monomial then gives a linear constraint on
+	// their coefficients. Failure here never refutes totality.
+	bool polynomial_response(unsigned inputs) {
+		const auto outputs = symbols.size() - inputs;
+		// Enumerate sorted input monomials through degree three. Stop
+		// before the coefficient matrix would exceed the column cap.
+		std::vector<Monomial> basis(1);
+		for (size_t i = 0; i < basis.size() && basis[i].size() < 3; ++i) {
+			for (unsigned j = basis[i].empty() ? 0 : basis[i].back(); j < inputs; ++j) {
+				if ((basis.size() + 1) * outputs > max_vars) return false;
+				auto key = basis[i];
+				key.push_back(uint8_t(j));
+				basis.push_back(std::move(key));
+			}
+		}
+		const auto columns = basis.size() * outputs;
+		std::vector<Row> a;
+		for (const auto& p : eq) {
+			std::map<Monomial, size_t> rows;
+			for (const auto& [key,c] : p) {
+				if (std::chrono::steady_clock::now() >= deadline) return false;
+				const bool output = !key.empty() && key.back() >= inputs;
+				if (key.size() > 1 && key[key.size()-2] >= inputs) return false;
+				for (size_t j = 0; j < (output ? basis.size() : 1); ++j) {
+					if (products >= max_products) return false;
+					++products;
+					auto mon = key;
+					size_t col = columns;
+					if (output) {
+						col = (mon.back() - inputs) * basis.size() + j;
+						mon.pop_back();
+						mon.insert(mon.end(), basis[j].begin(), basis[j].end());
+						std::sort(mon.begin(), mon.end());
+					}
+					auto [it, fresh] = rows.emplace(std::move(mon), a.size());
+					if (fresh) {
+						if (a.size() >= max_rows) return false;
+						a.emplace_back(columns + 1);
+					}
+					auto& v = a[it->second][col];
+					v = (v + c) & mask;
+				}
+			}
+		}
+		return eliminate(a, columns).value_or(false);
+	}
+
 	std::optional<bool> components() {
 		const auto n = symbols.size();
 		std::vector<Label> labels;
@@ -535,6 +588,7 @@ inline std::optional<bool> total(const T& q, Time deadline) {
 	const auto bound = trial.symbols.size();
 	if (!trial.read(body) || trial.symbols.size() != bound) return std::nullopt;
 	auto answer = trial.lift(inputs);
+	if (!answer && trial.polynomial_response(unsigned(inputs))) answer = true;
 	if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
 	return answer;
 }

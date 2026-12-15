@@ -218,8 +218,36 @@ TEST_SUITE("Modular equation decision") {
 			CHECK(check(split(3)) == false);
 			// A condition on x alone cannot be repaired by choosing y.
 			if (w > 5) CHECK(check(eq(mul(c(8),x),c(0))) == false);
-			// x*y=x is true, but a singular input cannot be lifted by this rule.
-			if (w > 5) CHECK_FALSE(check(eq(mul(x,y),x)).has_value());
+			// A singular low cell can still have one response valid
+			// everywhere. Here the responses range from 1 to x^3.
+			auto xy = mul(x,y), xx = mul(x,x);
+			for (auto rhs : {x, xx, mul(xx,x), mul(xx,xx)})
+				CHECK(check(eq(xy,rhs)) == true);
+			auto together = [&](Term a, Term b) { return tm.mkTerm(Kind::AND, {a,b}); };
+			// Distinct rows cannot choose y independently.
+			CHECK(check(together(eq(xy,x),eq(xy,xx))) != true);
+			CHECK(check(together(eq(xy,x),eq(xy,x))) == true);
+			// The output occurs quadratically. y=0 works but is outside
+			// this sufficient rule. No impossibility may be inferred.
+			if (w > 6) CHECK_FALSE(check(eq(xy,mul(y,y))).has_value());
+			auto diff = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_SUB, {a,b}); };
+			auto changed = eq(mul(diff(x,z),y),diff(xx,mul(z,z)));
+			auto universal = [&](Term q) { return bind(Kind::FORALL,x,bind(Kind::FORALL,z,
+				bind(Kind::EXISTS,y,q))); };
+			CHECK(total(universal(changed), Time::max()) == true);
+			auto joint = bind(Kind::EXISTS,z,together(eq(xy,xx),eq(add(y,z),c(13))));
+			CHECK(check(joint) == true);
+			if (w > 6) {
+				// These right sides agree as functions but differ formally.
+				// A failed coefficient search must leave this unresolved.
+				auto high = tm.mkBitVector(w,"1"+std::string(w-1,'0'),2);
+				auto zero = mul(high,diff(xx,x));
+				auto q = together(eq(xy,c(0)),eq(xy,zero));
+				CHECK_FALSE(check(q).has_value());
+				// There is no response at x=0. Matching just the leading
+				// coefficient would wrongly ignore the constant term.
+				CHECK(check(eq(xy,add(xx,c(8)))) != true);
+			}
 			CHECK_FALSE(total(prefix(unit), Time::min()).has_value());
 			CHECK_FALSE(total(bind(Kind::EXISTS,y,unit), Time::max()).has_value());
 			CHECK_FALSE(total(bind(Kind::FORALL,x,bind(Kind::EXISTS,x,eq(x,x))),
@@ -229,6 +257,35 @@ TEST_SUITE("Modular equation decision") {
 			CHECK_FALSE(check(bind(Kind::FORALL,z,eq(z,y))).has_value());
 			CHECK_FALSE(check(eq(tm.mkTerm(Kind::BITVECTOR_AND,{x,y}),x)).has_value());
 		}
+	}
+
+	TEST_CASE("polynomial response bounds cannot produce a negative verdict") {
+		using idni::tau_lang::bv_residue::Trial;
+		using idni::tau_lang::bv_residue::total;
+		cvc5::TermManager tm;
+		auto s = tm.mkBitVectorSort(32);
+		auto x = tm.mkVar(s,"x"), y = tm.mkVar(s,"y");
+		auto xy = tm.mkTerm(Kind::BITVECTOR_MULT,{x,y});
+		auto row = tm.mkTerm(Kind::EQUAL,{xy,x});
+		auto query = [&](const std::vector<Term>& inputs, Term body) {
+			auto in = tm.mkTerm(Kind::VARIABLE_LIST,inputs);
+			auto out = tm.mkTerm(Kind::VARIABLE_LIST,{y});
+			return tm.mkTerm(Kind::FORALL,{in,tm.mkTerm(Kind::EXISTS,{out,body})});
+		};
+		// Six inputs need 84 coefficients for one cubic response.
+		std::vector<Term> xs{x};
+		for (int i = 1; i < 6; ++i)
+			xs.push_back(tm.mkVar(s,"x" + std::to_string(i)));
+		CHECK_FALSE(total(query(xs,row), Time::max()).has_value());
+		// 33 independent row positions each emit four coefficient rows.
+		std::vector<Term> rows(33,row);
+		CHECK_FALSE(total(query({x},tm.mkTerm(Kind::AND,rows)), Time::max()).has_value());
+		Trial trial(Time::max());
+		trial.symbols.emplace(x,0);
+		trial.symbols.emplace(y,1);
+		REQUIRE(trial.read(row));
+		trial.products = Trial::max_products;
+		CHECK_FALSE(trial.polynomial_response(1));
 	}
 
 	TEST_CASE("universal then existential quadratics agree with explicit quantification") {

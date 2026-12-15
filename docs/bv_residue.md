@@ -70,11 +70,25 @@ all x:bv[256] ex y:bv[256] (({2}:bv[256]*x+{1}:bv[256])*y={1}:bv[256]).
 
 asks whether every odd word has an inverse. It is true. Dropping the addition of one makes it false at x = 0. Both questions involve one common wrapping width.
 
-For a closed prefix of one or more universal inputs followed by one or more existential outputs, use only the low-bit check above. The body must be a conjunction of admitted polynomial equalities, possibly just one. Every variable must be bound exactly once by this prefix, with no free symbols, annotations or additional quantifiers. The translator supplies the bound variable identities.
+For a closed prefix of one or more universal inputs followed by one or more existential outputs, first use the low-bit check above. The body must be a conjunction of admitted polynomial equalities, possibly just one. Every variable must be bound exactly once by this prefix, with no free symbols, annotations or additional quantifiers. The translator supplies the bound variable identities.
 
 Group the cells by the input residues. For each input group, a single output cell suffices if the same lifting argument works for **every** choice of higher input bits. Compute q using the full gradient, but test row independence using **only output columns**. After the input bits are fixed, their effect moves to the right hand side of each binary linear system. Full row rank in the output columns allows every such right hand side. The selected output bits may depend on the inputs. A solution at just the representative cannot certify this group.
 
-If every output cell for some input group violates a divisibility condition, there is no response for that group and the formula is false. If all groups have a certified output cell it is true. Any remaining case goes to the existing solver. For example, `all x ex y (x*y=x)` has the constant response y = 1, yet at large widths the group containing zero is singular and this test can decline. There is no change to model generation.
+If every output cell for some input group violates a divisibility condition, there is no response for that group and the formula is false. If all groups have a certified output cell it is true. Any remaining case can try the sufficient response check below. For example, `all x ex y (x*y=x)` has the constant response y = 1, yet at large widths the group containing zero is singular and the low-bit test can decline. There is no change to model generation.
+
+## A common response for singular inputs
+
+Consider `all x ex y (x*y = 7*x*x + 13*x)` with wrapping words. Dividing by x loses cases because x need not be invertible. The response y = 7*x + 13 works even at x = 0. A compatible response can be found without choosing values of x.
+
+When the low-bit test is inconclusive, try the following sufficient condition. Each monomial must contain at most one occurrence of an output variable. Equivalently, write each equation as
+
+    P_i(X) + sum_j A_ij(X) Y_j = 0.
+
+For every output j substitute a polynomial in the inputs X of total degree at most three. Include the constant term and give each output and input monomial pair its own unknown coefficient. The same output must use the same coefficients in every equation. Multiplying by A_ij and collecting like input monomials then produces linear congruences in these coefficients. No product of two unknown coefficients is needed. The ordinary modular linear solver can check the entire matrix at once.
+
+A solution makes every substituted polynomial formally zero in the word ring. Evaluation at any input tuple therefore gives a simultaneous response. The proof only needs existence of the coefficients. The decision path emits no model. A failed coefficient check yields **no verdict**. Total relations need not have low-degree responses, and different formal polynomials can give the same function. For example, adding 2^(w−1) times x*(x−1) changes coefficients but leaves all word values unchanged.
+
+The bound is 64 columns across all outputs and 128 coefficient rows across all equations. The routine charges every coefficient insertion against the remaining product allowance and keeps the original deadline. A bound or unsupported monomial falls through. The existence-only path never uses this substitution.
 
 ## Why the polynomial check works
 
@@ -133,8 +147,20 @@ Each case alternates order for six pairs with both options enabled. The primary 
 
 ### Compare closed universal and existential blocks
 
-Use the same prior and current drivers with the option enabled. The reference at `0e55dcc` passes alternating questions to the existing solvers. `total.py` uses the 15-second settings and alternating order from the primary comparison. The singular control must fall through to the original path.
+Use the same prior and current drivers with the option enabled. The reference at `0e55dcc` passes alternating questions to the existing solvers. `total.py` uses the 15-second settings and alternating order from the primary comparison. The singular case now has the constant response y = 1.
 
 ```sh
 python3 tests/benchmark/bv_residue/total.py "$old" "$new" 16 24 128 192 256 320 > total.csv
 ```
+
+### Compare the response check with low-bit lifting alone
+
+Use `c7465218798c409f189f99517463cc1e57170a18` as the prior checkout and build the unchanged replay driver on each side. The following comparison uses six alternating pairs per input and the same 15-second setting in both builds.
+
+```sh
+python3 tests/benchmark/bv_residue/responses.py \
+  ../prior/build/bv-replay/bv_residue_replay \
+  build/bv-replay/bv_residue_replay 24 64 96 128 160 192 > responses.csv
+```
+
+The regular control remains on the original low-bit route. The nonlinear-output and constant-obstruction controls must keep falling through to the prior solver. Some reference calls can miss the budget. Do not assign ratios to incomplete cases.
