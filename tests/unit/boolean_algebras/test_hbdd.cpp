@@ -382,12 +382,14 @@ TEST_SUITE("the hash of a function by its names") {
 			b = named("x923986317444864846");
 		REQUIRE( a->hash() == b->hash() );
 		// split on x1797752304051701911, the first name: a is 1 there
-		CHECK( (a <=> b) > 0 );
-		CHECK( (b <=> a) < 0 );
-		CHECK( (a <=> a) == 0 );
+		// std::is_gt and the like: the MSVC library refuses to compare an
+		// ordering with 0 inside a doctest expression
+		CHECK( std::is_gt(a <=> b) );
+		CHECK( std::is_lt(b <=> a) );
+		CHECK( std::is_eq(a <=> a) );
 		// the hash still comes first
 		const auto c = named("hash-by-names-p");
-		CHECK( ((a <=> c) < 0) == (a->hash() < c->hash()) );
+		CHECK( std::is_lt(a <=> c) == (a->hash() < c->hash()) );
 	}
 
 	TEST_CASE("a function built on a hashed one is hashed in its new nodes") {
