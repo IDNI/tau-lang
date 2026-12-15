@@ -10,13 +10,12 @@
 
 # Widths never mix silently (demo_2.3), and that holds across streams too: an
 # 8-bit input can only meet a 16-bit output through an explicit cast. This
-# program widens each input into a larger register, exactly the shape that
-# GitHub issues #86-#88 were about. As in demo_3.1, the run stops asking for
-# input once the file is exhausted, and q at the continue prompt ends it:
+# program widens each input into a larger register. As in demo_3.1, the run
+# asks whether to continue once the file is exhausted, and q ends it:
 
 i1:bv[8] := in file("fixture/bv8-length_3.in").
 o1:bv[16] := out console.
-r o1[t] = (bv[16]) i1[t]
+r always o1[t] = (bv[16]) i1[t]
 q
 
 # Arithmetic in a specification is modular, wrapping at the stream's width. The
@@ -27,7 +26,7 @@ q
 
 i2:bv[8] := in file("fixture/bv8-length_3.in").
 o2:bv[8] := out console.
-r o2[0] = i2[0] && o2[t] = o2[t-1] + i2[t]
+r o2[0] = i2[0] && always o2[t] = o2[t-1] + i2[t]
 q
 
 # The wrap above is silent. To saturate instead -- clamp at 255 and stay
@@ -39,7 +38,7 @@ q
 
 i3:bv[8] := in file("fixture/bv8-length_3.in").
 o3:bv[8] := out console.
-r o3[0] = i3[0] && o3[t] = o3[t-1] + min(i3[t], o3[t-1]')
+r o3[0] = i3[0] && always o3[t] = o3[t-1] + min(i3[t], o3[t-1]')
 q
 
 # When wrapping is not wanted, compute wide and narrow the result: the
@@ -50,7 +49,7 @@ q
 
 i4:bv[8] := in file("fixture/bv8-length_3.in").
 o4:bv[8] := out console.
-r o4[t] = (bv[8]) ( ((bv[16]) i4[t] * {5}:bv[16]) / {100}:bv[16] )
+r always o4[t] = (bv[8]) ( ((bv[16]) i4[t] * {5}:bv[16]) / {100}:bv[16] )
 q
 
 # Bitvector streams can also read from the console. The prompt names the

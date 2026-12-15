@@ -1,10 +1,12 @@
-# Bitvectors, and solving bitvector equations through cvc5.
+# Bitvectors, and solving bitvector equations.
 #
 # See demos/README.md for how to run this script.
 
-# Alongside the Boolean algebras, Tau supports the theory of bitvectors. An
-# external SMT solver, cvc5, is used to decide bitvector constraints; the core
-# language and its algorithms do not depend on it.
+# Alongside the Boolean algebras, Tau supports the theory of bitvectors. A
+# bitvector constraint is decided on the bits of its values when it is narrow
+# enough, and otherwise by an external SMT solver, cvc5 (demo_5.1 shows the
+# options that choose); the core language and its algorithms do not depend on
+# it.
 
 # A bitvector type carries its width, so bv[8] is the type of 8-bit vectors and
 # bv[16] of 16-bit ones. Widths are not fixed by the implementation: pick the one
@@ -50,12 +52,15 @@ n min({3}:bv[8], {10}:bv[8])
 n max({200}:bv[8], {100}:bv[8])
 
 # min and max are defined only for bitvectors: on any other Boolean algebra
-# they are rejected during type resolution, as here on sbf:
+# they are rejected during type resolution, as here on sbf ("The type :sbf has
+# no arithmetic operations"):
 
 n min(x:sbf, y:sbf)
 
 # For the solver they lower to an if-then-else over an unsigned comparison,
-# and the pair satisfies the usual algebra:
+# and the pair satisfies the usual algebra. valid reads x and y, which no
+# quantifier binds, as uninterpreted constants quantified universally, and
+# says so before its answer:
 
 valid min(x:bv[8], y:bv[8]) + max(x:bv[8], y:bv[8]) = x:bv[8] + y:bv[8]
 
@@ -85,7 +90,7 @@ n {20}:bv[8] - {5}:bv[8] + {3}:bv[8]
 
 solve x:bv[16] + y:bv[16] = {1}:bv[16]
 
-# Nonlinear equations are fine as well, since cvc5 decides them:
+# Nonlinear equations are fine as well:
 
 solve x:bv[16] * y:bv[16] = {512}:bv[16] && x:bv[16] = {8}:bv[16]
 
@@ -100,20 +105,21 @@ solve x:bv[8] % {2}:bv[8] = {1}:bv[8]
 
 solve x:bv[8] = (bv[8]) ( ((bv[16]) {200}:bv[8] * {5}:bv[16]) / {100}:bv[16] )
 
-# sat, unsat and valid work over bitvectors too. Modular arithmetic has zero
-# divisors, so a nonzero 8-bit value can square to zero -- 16 * 16 = 256, which
-# wraps to 0:
+# sat, unsat and valid work over bitvectors too, sat quantifying a free
+# variable existentially. Modular arithmetic has zero divisors, so a nonzero
+# 8-bit value can square to zero -- 16 * 16 = 256, which wraps to 0:
 
 sat x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8]
 
 # Division and remainder are total, with the SMT-LIB meaning at a zero divisor:
-# x / 0 is the all-ones value and x % 0 is x:
+# x / 0 is the all-ones value, which prints as 1, the top element of the
+# algebra, and x % 0 is x:
 
 n {7}:bv[8] / {0}:bv[8]
 n {7}:bv[8] % {0}:bv[8]
 
-# Note that lgrs is a Boolean-equation procedure and does not apply here; see
-# the end of demo_2.1-solver.tau.
+# Note that lgrs is a Boolean-equation procedure and does not apply to this
+# arithmetic; see the end of demo_2.1-solver.tau.
 
 # The order comparisons have negated forms: !< is not less than, !> not
 # greater than, !>= not greater or equal (and !<= not less or equal). No x is
@@ -127,19 +133,25 @@ valid all x:bv[8] (x:bv[8] !>= {9}:bv[8] <-> x:bv[8] < {9}:bv[8])
 
 solve --bv[8] (x !< {5}:bv[8] && x != {5}:bv[8])
 
-# A system of bitvector equalities is solved algebraically, one width at a
-# time, when it has at most lgrs-max-vars variables (8 by default; 0 is no
-# limit), and by the solver otherwise. The answer is the same either way:
+# A system of bitvector equalities without arithmetic is solved algebraically,
+# one width at a time, when it has at most lgrs-max-vars variables (8 by
+# default; 0 is no limit), and by the solver otherwise; an equality that gives
+# a variable a constant is read off first and does not count. Both routes
+# answer with a solution, not always the same one: here every variable gets
+# 255 algebraically, and 0 from the solver once the cap is 2:
 
-solve x:bv[8] = y:bv[8] && y:bv[8] = z:bv[8] && z:bv[8] = {5}:bv[8]
+solve x:bv[8] = y:bv[8] && y:bv[8] = z:bv[8]
 set lgrs-max-vars 2
-solve x:bv[8] = y:bv[8] && y:bv[8] = z:bv[8] && z:bv[8] = {5}:bv[8]
+solve x:bv[8] = y:bv[8] && y:bv[8] = z:bv[8]
 set lgrs-max-vars 8
 
 # bv-definitional-elimination (on) replaces a quantified variable that an
 # equation defines, here x = y + 1, by its definition before the case split.
 # It changes the route, not the answer. bv-solve-timeout caps in seconds a
-# bitvector question with quantifiers (0 by default, which is no limit):
+# bitvector question with quantifiers decided on its bits, and one that
+# multiplies or divides two values that are not constants, which cvc5 then
+# runs in a separate process; a question stopped there gives no answer and
+# reports the limit (0 by default, which is no limit):
 
 valid all y:bv[8] ex x:bv[8] (x:bv[8] = y:bv[8] + {1}:bv[8] && x:bv[8] - y:bv[8] = {1}:bv[8])
 set bv-definitional-elimination off
