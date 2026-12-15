@@ -2877,12 +2877,25 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	std::vector<tref> tmpl;  // each template's call, at index `discover`
 	std::vector<typename node::type> kinds;  // its wff or bf
 	std::vector<size_t> depth;
+	// A template no rule rewrites past the fixed-index rules is open: the
+	// definitions leave its value at each such index open, a value of its
+	// own. It is no part of the state; a value that depends on it is an
+	// error (below).
+	std::vector<char> open;
 	auto add_template = [&](tref call) {
 		tmpl.push_back(call);
 		kinds.push_back(tau::get(call).get_type());
 		depth.push_back(1);
+		open.push_back(0);
 		return tmpl.size() - 1;
 	};
+	// The values computed so far, by the call they are the value of, at
+	// the indexes a rule can still reach back to: a template other than
+	// the fixed point call puts them in for the calls its rules make, so
+	// that its value at an index takes one round of the rules, not an
+	// unfolding down to the fixed-index rules.
+	subtree_map<node, tref> known_values;
+	std::map<size_t, trefs> known_at;
 	// @p call, a wrapped reference, with its first index @p i and its
 	// other indexes kept
 	auto at_index = [](tref call, size_t i) {
@@ -2950,8 +2963,15 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			for (const auto& rule : nso_rr.rec_relations) {
 				auto prev = current;
 				current = nso_rr_apply<node>(rule, prev);
-				if (tau::get(current) != tau::get(prev)) changed = true,
-					step_changed = true;
+				if (tau::get(current) != tau::get(prev)) {
+					changed = step_changed = true;
+					// a call whose value is known is that value
+					// (the fixed point call is unfolded in full, so
+					// that its printed value is the one it was)
+					if (q && !known_values.empty())
+						current = rewriter::replace<node>(
+							current, known_values);
+				}
 			}
 			if (changed && !step_states.insert(current).second)
 				return r.with_error(code::solver_error,
@@ -3210,22 +3230,27 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				break;
 			}
 		// No rule gives the call a value at any index past its
-		// fixed-index rules: each index would stand for a value of its
-		// own, which the definitions leave open. For the fixed point call
-		// itself value_at says so, at the first such index the
-		// enumeration reaches, before it compares a state.
+		// fixed-index rules: each index stands for a value of its own,
+		// which the definitions leave open (an open template, below).
+		// For the fixed point call itself value_at says so, at the first
+		// such index the enumeration reaches, before it compares a state.
 		if (!step && q == 0) break;
-		if (!step)
-			return r.with_error(code::type_error,
-				"calculate_fixed_point: no rule of the recurrence "
-				"applies to a call it makes, at the indexes past its "
-				"fixed-index rules; the definitions do not give its "
-				"value there (an index, argument, kind or type that "
-				"no rule matches)",
+		if (!step) {
+			open[q] = 1;
+			continue;
+		}
+		// Each template is one more call whose values the search
+		// enumerates: the user's bound on the search bounds them too.
+		if (max_enum_steps && tmpl.size() > max_enum_steps)
+			return r.with_error(code::solver_error,
+				"calculate_fixed_point: the state of the recurrence "
+				"holds more than " + std::to_string(max_enum_steps)
+				+ " calls (max-enum-steps); giving up. This is a "
+				"bound on the search, not a proof that no fixed "
+				"point exists.",
 				{{label::value, truncate_for_message(
-					TAU_TO_STR(tmpl[q]))},
-				 {label::name, truncate_for_message(
-					TAU_TO_STR(form))}});
+					TAU_TO_STR(form))},
+				{label::limit, max_enum_steps}});
 		const trefs own = untyped_args(tmpl[q]);
 		for (tref call : tau::get(step).select_all(is_call)) {
 			tref rf = tau::get(call)[0][0].get();
@@ -3336,6 +3361,28 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 		return cr.with_value(reps[q].size() - 1);
 	};
 
+	// the first call in @p v of an open template's relation and other
+	// indexes: one left in a value is one no rule rewrote, at any index
+	std::set<std::pair<rr_sig, std::vector<int_t>>> open_keys;
+	for (size_t q = 0; q != tmpl.size(); ++q)
+		if (open[q]) {
+			tref rf = tau::get(tmpl[q])[0][0].get();
+			auto ix = indexes_of(rf);
+			open_keys.emplace(get_rr_sig<node>(rf), ix
+				? std::vector<int_t>(ix->begin() + 1, ix->end())
+				: std::vector<int_t>{});
+		}
+	auto open_call_in = [&](tref v) -> tref {
+		if (open_keys.empty()) return nullptr;
+		for (tref rf : tau::get(v).select_all(is<node, tau::ref>)) {
+			auto ix = indexes_of(rf);
+			if (!ix || ix->empty()) continue;
+			if (open_keys.contains({ get_rr_sig<node>(rf),
+				std::vector<int_t>(ix->begin() + 1, ix->end()) }))
+					return rf;
+		}
+		return nullptr;
+	};
 	trefs values; // of the call, from `start` on
 	std::vector<std::vector<size_t>> classes(tmpl.size());
 	std::map<std::vector<size_t>, size_t> states; // to its first index
@@ -3353,16 +3400,45 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 				{label::limit, max_enum_steps}});
 		}
 		for (size_t q = 0; q != tmpl.size(); ++q) {
-			if (i < first_index[q]) continue;
+			if (open[q] || i < first_index[q]) continue;
 			TAU_TRY(tref v, value_at(q, i));
+			// A value that holds an open call depends on a value the
+			// definitions leave open, which may differ at each index:
+			// no repeated state would show a repeat of the values.
+			// One that holds none is the same whatever those values
+			// are, and the state decides it as before.
+			if (tref oc = open_call_in(v))
+				return r.with_error(code::type_error,
+					"calculate_fixed_point: no rule of the "
+					"recurrence applies to a call it makes, at "
+					"the indexes past its fixed-index rules, and "
+					"the value of the call depends on it; the "
+					"definitions leave its value open there",
+					{{label::value, truncate_for_message(
+						TAU_TO_STR(oc))},
+					 {label::name, truncate_for_message(
+						TAU_TO_STR(form))}});
 			if (q == 0) values.push_back(v);
 			TAU_TRY(size_t cls, class_of(q, v));
 			classes[q].push_back(cls);
+			tref call = q ? at_index(tmpl[q], i)
+				: build_enumerated_main_step<node>(form, i,
+					offset_arity);
+			known_values[call] = v;
+			known_at[i].push_back(call);
+		}
+		// a rule reaches back at most max_shift steps
+		while (!known_at.empty()
+			&& known_at.begin()->first + max_shift < i)
+		{
+			for (tref c : known_at.begin()->second)
+				known_values.erase(c);
+			known_at.erase(known_at.begin());
 		}
 		if (i < compare_from) continue;
 		std::vector<size_t> state;
 		for (size_t q = 0; q != tmpl.size(); ++q)
-			for (size_t l = 0; l != depth[q]; ++l)
+			if (!open[q]) for (size_t l = 0; l != depth[q]; ++l)
 				state.push_back(classes[q][i - l - first_index[q]]);
 		const auto [seen, fresh] = states.emplace(std::move(state), i);
 		if (fresh) continue;
