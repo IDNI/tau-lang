@@ -655,4 +655,16 @@ TEST_SUITE("Tau_splitter coefficient searches") {
 		CHECK_FALSE( r.has_error() );
 		CHECK( is_splitter<bas_pack>(eq, r.value()).value() );
 	}
+
+	// Weakening x first gives {a} = 0, which is F; the split of {a} is
+	// then tried on the function without that attempt.
+	TEST_CASE("the reverse coefficient split follows a failed weakening") {
+		tref eq = spec_or_fail("x {a}:sbf = 0.");
+		REQUIRE( tau::get(eq).child_is(tau::bf_eq) );
+		auto r = good_reverse_splitter_using_function<bas_pack>(
+			eq, splitter_type::upper, eq, tau::_F(), eq, nullptr);
+		REQUIRE( r.has_value() );
+		CHECK_FALSE( r.has_error() );
+		CHECK( is_splitter<bas_pack>(eq, r.value()).value() );
+	}
 }
