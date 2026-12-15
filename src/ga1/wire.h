@@ -398,7 +398,7 @@ inline std::string sha256_of(const S& msg) {
 	auto unit = [&](size_t i) { return (uint32_t)((std::make_unsigned_t<typename S::value_type>)msg[i] & 0xff); };
 	for (size_t off = 0; off < whole; off += 64) block([&](int i) { return unit(off + (size_t)i); });
 	unsigned char tail[128] = {};
-	size_t t = n - whole;
+	const size_t t = n % 64;
 	for (size_t k = 0; k < t; ++k) tail[k] = (unsigned char)unit(whole + k);
 	tail[t] = 0x80;
 	size_t len = (t + 1 + 8 <= 64) ? 64 : 128;
@@ -446,6 +446,19 @@ struct meter {
 		++seq;
 		if (trace) trace->push_back({stage, seq - 1, std::move(site), kind, weight});
 		return true;
+	}
+	// No work occurs between these unit debits. Their affordable prefix
+	// determines both the next site and the exact sequence number.
+	bool charge_blocks(const std::string& stage, int64_t count) {
+		if (trace) {
+			for (int64_t b = 0; b < count; ++b)
+				if (!charge(stage, b, "block", 1)) return false;
+			return true;
+		}
+		const int64_t paid = cap ? std::min(count, *cap - used) : count;
+		used += paid;
+		seq += paid;
+		return paid == count || charge(stage, paid, "block", 1);
 	}
 	bool unsupported(const std::string& reason, const std::string& stage, site_t at = {}) {
 		stop = stop_t{stop_t::why::unsupported, reason, stage, std::move(at), {}};

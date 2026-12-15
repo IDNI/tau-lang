@@ -73,3 +73,30 @@ identities. Cross-platform interoperability can be checked by producing
 the saved bytes on one target, consuming them on the other, and comparing
 bytes, digests and step receipts; compiler ABI and native interpreter
 state are not encoded in the wire bytes.
+
+## Check the worker against the previous revision
+
+The runtime uses the position in the sorted input table for each read.
+A step owns its decoded inputs and borrows literal bytes from the plan.
+It copies the selected output before either storage area can be released.
+Binary loads decode a packed literal in byte windows. Runs of unit-cost
+blocks advance directly to the first unpaid block. A caller requesting
+the full trace still receives every event.
+
+From a checkout containing commit `9a4a834ccb0ad3aa67e1e4c3e5e2e120593c4a41`,
+run the following with Python 3.9+ and a C++23 compiler.
+
+```sh
+CXX=c++ python3 tests/benchmark/ga1_compare.py > /tmp/ga1-pairs.csv
+```
+
+The script builds the same driver against each set of headers in a
+temporary directory. It first compares 576 complete build, load and step
+responses, including plan bytes, receipts and post-states. Each timed row
+covers 256 passes over 64 packed DAG plans. Loads use a fresh worker.
+Steps use an already held plan and alternate lazy and eager evaluation
+across the sample. Timings include the C++ request and reply construction
+and exclude text transport, source compilation and fixture construction.
+Each width gets eight pairs with alternating order. The reported ratio
+is the median of individual elapsed-time ratios. A ratio below 1 means
+the new worker took less time. The work column must agree in each pair.

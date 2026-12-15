@@ -522,7 +522,7 @@ inline std::optional<lowered> build_lowered(const json* text_j, const json* stra
 	if (!text_j || !text_j->is_str() || !text_j->asc || (int64_t)text_j->s.size() > MAX_TEXT_BYTES)
 		return m.unsupported("text_not_admissible", "build.admit"), std::nullopt;
 	text_j->ascii(text);
-	for (int64_t b = 0; b < blocks((int64_t)text.size()); ++b) GA1_TRY(m.charge("build.scan", b, "block", 1));
+	GA1_TRY(m.charge_blocks("build.scan", blocks((int64_t)text.size())));
 	auto toks = lex(text, m, multiline); GA1_TRY(toks);
 	parser p(*toks, m);
 	auto root = p.spec(); GA1_TRY(root);
@@ -536,8 +536,7 @@ inline std::optional<lowered> build_lowered(const json* text_j, const json* stra
 
 /// Publication: one block event per 32 bytes written, then the commit.
 inline bool publish(const std::string& bytes, meter& m) {
-	for (int64_t b = 0; b < blocks((int64_t)bytes.size()); ++b)
-		if (!m.charge("build.publish", b, "block", 1)) return false;
+	if (!m.charge_blocks("build.publish", blocks((int64_t)bytes.size()))) return false;
 	return m.charge("build.publish", (int64_t)0, "commit", 1);
 }
 
@@ -604,7 +603,6 @@ struct info_t {
 	std::vector<int64_t> weights;
 	int64_t root = 0, step_cost = 0;
 	std::map<stream_key, int64_t> table;
-	std::vector<std::tuple<char, int64_t, int64_t>> streams;
 };
 
 // Compact runtime representation; op and info_t are still used by admission
@@ -633,8 +631,14 @@ struct runtime_info {
 	std::vector<runtime_op> ops;
 	std::string literals;
 	int64_t root = 0, step_cost = 0;
-	std::map<stream_key, int64_t> table;
-	std::vector<std::tuple<char, int64_t, int64_t>> streams;
+
+	// All decoders require strictly increasing input numbers, followed
+	// by one output. Input instructions address this table by position.
+	size_t input_slot(int64_t idx) const {
+		auto it = std::lower_bound(inputs.begin(), inputs.end(), idx,
+			[](const auto& row, int64_t key) { return row.first < key; });
+		return it == inputs.end() || it->first != idx ? inputs.size() : size_t(it - inputs.begin());
+	}
 };
 
 /// Called only on checked info. 30-bit input IDs, references within the
@@ -647,8 +651,6 @@ inline runtime_info runtime_of(info_t&& old) {
 	r.out_w = old.out_w;
 	r.root = old.root;
 	r.step_cost = old.step_cost;
-	r.table = std::move(old.table);
-	r.streams = std::move(old.streams);
 	r.ops.reserve(old.ops.size());
 	size_t n = 0;
 	for (const auto& o : old.ops) n += o.hex.size();
@@ -656,7 +658,7 @@ inline runtime_info runtime_of(info_t&& old) {
 	for (size_t i = 0; i != old.ops.size(); ++i) {
 		const auto& o = old.ops[i];
 		runtime_op q;
-		if (o.kind == "in") { q.kind = rk::in; q.a = (uint32_t)o.i; }
+		if (o.kind == "in") { q.kind = rk::in; q.a = (uint32_t)r.input_slot(o.i); }
 		else if (o.kind == "k") {
 			q.kind = rk::k;
 			q.a = (uint32_t)r.literals.size();
@@ -842,7 +844,6 @@ inline std::optional<info_t> decode(const std::string& artifact, std::string& wh
 	info.root = *r;
 	info.out_idx = outs[0].second;
 	info.out_w = info.table[outs[0]];
-	for (auto& k : order) info.streams.emplace_back(k.first, k.second, info.table[k]);
 	int64_t cost = std::max<int64_t>(1, (int64_t)info.inputs.size()) + limbs(info.out_w) + 1;
 	for (auto& [idx, w] : info.inputs) cost += limbs(w);
 	for (auto w : info.weights) cost += w;
@@ -876,9 +877,7 @@ inline json value_of(const plan& p) {
 inline std::optional<info_t> info_of(const lowered& L, std::string& why) {
 	auto bad = [&](const char* w) { why = w; return std::optional<info_t>{}; };
 	info_t info;
-	info.table = L.table;
 	for (auto& [k, w] : L.table) {
-		info.streams.emplace_back(k.first, k.second, w);
 		if (k.first == 'i') info.inputs.push_back({k.second, w});
 	}
 	info.out_idx = L.out;
@@ -1075,7 +1074,14 @@ struct bit_reader {
 	bool get(int64_t k, uint64_t& v) {
 		if (p + (size_t)k > total) return fail("truncated");
 		v = 0;
-		for (int64_t j = 0; j < k; ++j, ++p) v = (v << 1) | (((unsigned char)d[1 + (p >> 3)] >> (7 - (p & 7))) & 1);
+		while (k > 0) {
+			const int left = 8 - int(p & 7);
+			const int take = int(std::min<int64_t>(k, left));
+			const auto byte = (unsigned char)d[1 + (p >> 3)];
+			v = (v << take) | ((byte >> (left - take)) & ((1u << take) - 1));
+			p += take;
+			k -= take;
+		}
 		return true;
 	}
 	bool small(uint64_t limit, uint64_t& v) {
@@ -1087,11 +1093,23 @@ struct bit_reader {
 	}
 	bool hex_append(int64_t w, char* h) {                 // w bits as a padded hex value
 		if (p + (size_t)w > total) return fail("truncated");
-		int64_t nd = hex_digits(w), lead = nd * 4 - w;
-		int v = 0, n = (int)lead;
-		for (int64_t j = 0; j < w; ++j, ++p) {
-			v = (v << 1) | (((unsigned char)d[1 + (p >> 3)] >> (7 - (p & 7))) & 1);
-			if (++n == 4) { *h++ = "0123456789abcdef"[v]; v = 0; n = 0; }
+		constexpr char hex[] = "0123456789abcdef";
+		// The first digit may be short. Each full byte then comes from
+		// at most two adjacent octets, even for unaligned literals.
+		while (w % 8) {
+			const int k = w % 4 ? int(w % 4) : 4;
+			uint64_t digit;
+			if (!get(k, digit)) return false;
+			*h++ = hex[digit];
+			w -= k;
+		}
+		const unsigned shift = unsigned(p & 7);
+		for (; w; w -= 8, p += 8) {
+			const size_t i = 1 + (p >> 3);
+			unsigned byte = (unsigned char)d[i];
+			if (shift) byte = ((byte << shift) & 255u) | ((unsigned char)d[i + 1] >> (8 - shift));
+			*h++ = hex[byte >> 4];
+			*h++ = hex[byte & 15];
 		}
 		return true;
 	}
@@ -1107,7 +1125,7 @@ inline unsigned runtime_arity(unsigned k) { return k == 3 ? 1 : k == 6 ? 3 : 2; 
 struct typed_runtime_builder {
 	runtime_info info;
 	std::vector<uint16_t> types;
-	std::set<uint32_t> used;
+	std::vector<uint8_t> used;
 	const char* semantic = nullptr;
 	int64_t eval_cost = 0;
 
@@ -1119,6 +1137,7 @@ struct typed_runtime_builder {
 		const size_t cap = std::min(size_t(count), wire * 8 / 3);
 		info.ops.reserve(cap);
 		types.reserve(cap);
+		used.resize(info.inputs.size());
 	}
 
 	void literal_header(runtime_op& o, int64_t w) {
@@ -1133,7 +1152,7 @@ struct typed_runtime_builder {
 		if (semantic) return;
 		int64_t weight = 1;
 		switch (o.kind) {
-		case rk::in: used.insert(o.a); weight = limbs(w); break;
+		case rk::in: used[o.a] = 1; weight = limbs(w); break;
 		case rk::k: weight = limbs(w); break;
 		case rk::cmp:
 			if (!types[o.a] || !types[o.b]) { semantic = "operand_type"; return; }
@@ -1160,16 +1179,9 @@ struct typed_runtime_builder {
 		if (semantic) { why = semantic; return {}; }
 		if (types[(size_t)info.root] != info.out_w) { why = "root"; return {}; }
 		// Each used index came from the wire's sorted, distinct inputs.
-		if (used.size() != info.inputs.size()) { why = "stream_use"; return {}; }
+		if (std::find(used.begin(), used.end(), 0) != used.end()) { why = "stream_use"; return {}; }
 		info.step_cost = eval_cost + std::max<int64_t>(1, (int64_t)info.inputs.size()) + limbs(info.out_w) + 1;
-		info.streams.reserve(info.inputs.size() + 1);
-		for (auto [i, w] : info.inputs) {
-			info.streams.emplace_back('i', i, w);
-			info.table.emplace(stream_key{'i', i}, w);
-			info.step_cost += limbs(w);
-		}
-		info.streams.emplace_back('o', info.out_idx, info.out_w);
-		info.table.emplace(stream_key{'o', info.out_idx}, info.out_w);
+		for (auto [i, w] : info.inputs) info.step_cost += limbs(w);
 		return std::move(info);
 	}
 };
@@ -1215,7 +1227,7 @@ inline std::optional<runtime_info> decode_typed_runtime(const std::string& data,
 			if (kc == 0) {
 				if (!n_in) return set_why("op");
 				if (!r.uv(n_in - 1, v)) return set_why(r.why);
-				o.a = (uint32_t)inputs[(size_t)v].first;
+				o.a = (uint32_t)v;
 				width = inputs[(size_t)v].second;
 			} else if (kc == 1) {
 				if (!r.uv((uint64_t)MAX_WIDTH - 1, w)) return set_why(r.why);
@@ -1279,7 +1291,7 @@ inline std::optional<runtime_info> decode_typed_runtime(const std::string& data,
 				if (!n_in) return set_why("op");
 				if (!r.get(clog2((int64_t)n_in), v)) return set_why(r.why);
 				if (v >= n_in) return set_why("range");
-				o.a = (uint32_t)inputs[(size_t)v].first;
+				o.a = (uint32_t)v;
 				width = inputs[(size_t)v].second;
 			} else if (kc == 1) {
 				if (!r.get(10, w)) return set_why(r.why);
@@ -1381,7 +1393,7 @@ inline plan_ptr load_plan(const json& call, meter& m, probe* seen) {
 	if (!saved_bytes(call, fmt, data) || (bind && !hex64(bind))
 			|| (cj && !(cj->is_str() && cj->ascii(want_compiler) && is_id(want_compiler))))
 		return m.unsupported("artifact_not_admissible", "load.admit"), nullptr;
-	for (int64_t b = 0; b < blocks((int64_t)data.size()); ++b) if (!m.charge("load.scan", b, "block", 1)) return nullptr;
+	if (!m.charge_blocks("load.scan", blocks((int64_t)data.size()))) return nullptr;
 	if (seen) ++seen->artifact_hashes;
 	std::string digest = ga1_wire::sha256(data);
 	if (bind) {
@@ -1394,7 +1406,7 @@ inline plan_ptr load_plan(const json& call, meter& m, probe* seen) {
 	if (h->format != fmt) return m.unsupported("plan_header_mismatch:format", "load.header"), nullptr;
 	if (h->semantics != SCHEMA) return m.unsupported("plan_header_mismatch:semantics", "load.header"), nullptr;
 	if (cj && h->compiler != want_compiler) return m.unsupported("plan_header_mismatch:compiler", "load.header"), nullptr;
-	for (int64_t b = 0; b < blocks((int64_t)data.size()); ++b) if (!m.charge("load.check", b, "block", 1)) return nullptr;
+	if (!m.charge_blocks("load.check", blocks((int64_t)data.size()))) return nullptr;
 	if (seen) ++seen->artifact_decodes;
 	std::string why, strategy;
 	const std::string body = data.substr(h->size);
@@ -1436,7 +1448,7 @@ inline state_in state_of(const json* s) {
 
 namespace detail {
 
-inline bool cmp(std::string_view rel, const std::string& a, const std::string& b) {
+inline bool cmp(std::string_view rel, std::string_view a, std::string_view b) {
 	if (rel == "=") return a == b;
 	if (rel == "!=") return a != b;
 	if (rel == "<") return a < b;
@@ -1445,15 +1457,29 @@ inline bool cmp(std::string_view rel, const std::string& a, const std::string& b
 	return a >= b;
 }
 
-struct reg { bool set = false, b = false; std::string v; };
+// Only inputs and literals create bit vectors. A select can borrow
+// either operand until publication, when the result takes its own copy.
+struct reg { bool set = false, b = false; std::string_view v; };
+struct input_value { const json* raw = nullptr; std::string hex; };
+
+inline size_t slot_for(const runtime_info& info, std::u16string_view key) {
+	if (key.size() < 2 || key.size() > 10 || key[0] != u'i'
+		|| (key.size() > 2 && key[1] == u'0')) return info.inputs.size();
+	int64_t n = 0;
+	for (char16_t ch : key.substr(1)) {
+		if (ch < u'0' || ch > u'9') return info.inputs.size();
+		n = 10 * n + (ch - u'0');
+	}
+	return info.input_slot(n);
+}
 
 inline void exec(const runtime_op& o, std::vector<reg>& r, size_t i,
-	const std::map<int64_t, std::string>& values, const std::string& literals)
+	const std::vector<input_value>& values, const std::string& literals)
 {
 	reg& x = r[i]; x.set = true;
 	switch (o.kind) {
-	case rk::in: x.v = values.at(o.a); break;
-	case rk::k: x.v.assign(literals.data() + o.a, o.literal_size); break;
+	case rk::in: x.v = values[o.a].hex; break;
+	case rk::k: x.v = std::string_view(literals.data() + o.a, o.literal_size); break;
 	case rk::cmp: x.b = cmp(runtime_rels[o.c], r[o.a].v, r[o.b].v); break;
 	case rk::neg: x.b = !r[o.a].b; break;
 	case rk::conj: x.b = r[o.a].b && r[o.b].b; break;
@@ -1483,19 +1509,21 @@ inline std::optional<stepped> step(const plan& p, const state_in& st, const json
 	const runtime_info& info = p.info;
 	if (!inputs || !inputs->is_obj()) return m.unsupported("input_noncanonical", "step.decode"), std::nullopt;
 	GA1_TRY(m.charge("step.decode", (int64_t)0, "names", std::max<int64_t>(1, (int64_t)inputs->o.size())));
-	std::set<std::u16string> names;
-	for (auto& [idx, w] : info.inputs) { std::string n = "i" + std::to_string(idx); names.insert(std::u16string(n.begin(), n.end())); }
-	for (auto& kv : inputs->o) if (!names.count(kv.first)) return m.unsupported("input_unexpected", "step.decode"), std::nullopt;
-	std::map<int64_t, std::string> values;
-	for (auto& [idx, w] : info.inputs) {
+	std::vector<detail::input_value> values(info.inputs.size());
+	for (const auto& [key, value] : inputs->o) {
+		const auto pos = detail::slot_for(info, key);
+		if (pos == values.size()) return m.unsupported("input_unexpected", "step.decode"), std::nullopt;
+		if (!values[pos].raw) values[pos].raw = &value;
+	}
+	for (size_t pos = 0; pos < values.size(); ++pos) {
+		const auto [idx, w] = info.inputs[pos];
 		std::string name = "i" + std::to_string(idx);
 		GA1_TRY(m.charge("step.decode", name, "input", limbs(w)));
-		const json* v = inputs->get(name);
+		const json* v = values[pos].raw;
 		if (!v) return m.unsupported("input_missing", "step.decode", name), std::nullopt;
-		std::string h;
-		if (!v->ascii(h) || !v->is_str() || (int64_t)h.size() != hex_digits(w) || !is_lower_hex(h) || bit_length(h) > w)
+		auto& h = values[pos].hex;
+		if (!v->is_str() || (int64_t)v->s.size() != hex_digits(w) || !v->ascii(h) || !is_lower_hex(h) || bit_length(h) > w)
 			return m.unsupported("input_noncanonical", "step.decode", name), std::nullopt;
-		values[idx] = h;
 	}
 	std::vector<detail::reg> r(info.ops.size());
 	if (!lazy) {
@@ -1592,13 +1620,18 @@ inline result_t run(const json& call, const state_in& st, meter& m, probe* seen)
 		auto np = build_plan(call, st.pl->format, m, seen, old_header->compiler);
 		if (!np) return stop();
 		const runtime_info& old = st.pl->info;
-		for (auto& [io, idx, w] : np->info.streams) {
-			std::string site = std::string(1, io) + std::to_string(idx);
+		for (const auto& [idx, w] : np->info.inputs) {
+			auto site = "i" + std::to_string(idx);
 			if (!m.charge("update.revise", site, "stream", 1)) return stop();
-			auto it = old.table.find({io, idx});
-			if (it != old.table.end() && it->second != w) { m.unsupported("stream_width_conflict", "update.revise", site); return stop(); }
-			if (io == 'o' && idx != old.out_idx) { m.unsupported("output_stream_change", "update.revise", site); return stop(); }
+			auto pos = old.input_slot(idx);
+			if (pos != old.inputs.size() && old.inputs[pos].second != w) {
+				m.unsupported("stream_width_conflict", "update.revise", site); return stop();
+			}
 		}
+		auto site = "o" + std::to_string(np->info.out_idx);
+		if (!m.charge("update.revise", site, "stream", 1)) return stop();
+		if (np->info.out_idx != old.out_idx) { m.unsupported("output_stream_change", "update.revise", site); return stop(); }
+		if (np->info.out_w != old.out_w) { m.unsupported("stream_width_conflict", "update.revise", site); return stop(); }
 		if (!m.charge("update.commit", (int64_t)0, "commit", 1)) return stop();
 		json v = value_of(*np);
 		v.set("accepted", json::boolean(true));

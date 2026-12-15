@@ -144,3 +144,75 @@ TEST_CASE("GA1 worker releases explicitly dropped plans without touching another
 		CHECK(a.held_count() == 0);
 	}
 }
+
+TEST_CASE("GA1 block prefixes preserve the first unfunded event") {
+	using namespace ga1;
+	for (int64_t n : {0, 1, 2, 33, 8192}) {
+		for (int64_t cap : {int64_t(3), int64_t(4), n + 2, n + 3, n + 4}) {
+			if (cap < 3) continue;
+			meter slow, fast;
+			slow.cap = fast.cap = cap;
+			REQUIRE(slow.charge("load.admit", int64_t(0), "len", 3));
+			REQUIRE(fast.charge("load.admit", int64_t(0), "len", 3));
+			bool ok = true;
+			for (int64_t b = 0; b < n; ++b)
+				if (!(ok = slow.charge("load.scan", b, "block", 1))) break;
+			CHECK(fast.charge_blocks("load.scan", n) == ok);
+			CHECK(fast.used == slow.used);
+			CHECK(fast.seq == slow.seq);
+			if (!ok) CHECK(ga1_wire::dump(ga1_wire::outcome_of_stop(fast))
+				== ga1_wire::dump(ga1_wire::outcome_of_stop(slow)));
+		}
+	}
+}
+
+TEST_CASE("GA1 packed literals decode at every alignment, without consuming padding") {
+	using namespace ga1;
+	for (int start = 0; start < 8; ++start) {
+		for (int width = 1; width <= MAX_WIDTH; ++width) {
+			std::string wire(1, char(TAG_PACKED));
+			for (int k = 0; k < (start + width + 7) / 8; ++k)
+				wire.push_back(char((k * 197 + width * 23 + start) & 255));
+			detail::bit_reader r(wire);
+			r.p = start;
+			std::string want(hex_digits(width), '0'), got(want.size(), '?');
+			for (int j = 0; j < width; ++j) {
+				const int pos = start + j;
+				const unsigned bit = (static_cast<unsigned char>(wire[1 + pos / 8]) >> (7 - pos % 8)) & 1;
+				const auto k = want.size() - 1 - (width - j - 1) / 4;
+				want[k] = "0123456789abcdef"[detail::hexv(want[k]) * 2 + bit];
+			}
+			REQUIRE(r.hex_append(width, got.data()));
+			REQUIRE(got == want);
+			REQUIRE(r.p == size_t(start + width));
+			r.p = start;
+			CHECK_FALSE(r.hex_append(int64_t(r.total) - start + 1, got.data()));
+			CHECK(r.p == size_t(start));
+		}
+	}
+}
+
+TEST_CASE("GA1 update checks sparse input numbers before the output") {
+	using namespace ga1;
+	auto build = json::object();
+	build.set("op", json::str("get_interpreter"));
+	build.set("schema", json::str(SCHEMA));
+	build.set("cap", json::integer(100000));
+	build.set("format", json::str("packed"));
+	build.set("text", json::str("always (o5[t]:bv[8] = i91002[t]:bv[8])."));
+	const auto first = transition(build, {});
+	REQUIRE(first.prepared);
+	auto st = state_of(&*first.post);
+	st.pl = first.prepared.get();
+	build.set("op", json::str("update"));
+	build.set("text", json::str("always (o5[t]:bv[7] = i91002[t]:bv[7])."));
+	auto conflict = transition(build, st);
+	CHECK(field(conflict.outcome, "reason") == "stream_width_conflict");
+	CHECK(field(conflict.outcome, "at") == "i91002");
+	build.set("text", json::str("always (o6[t]:bv[7] = i3[t]:bv[7])."));
+	CHECK(field(transition(build, st).outcome, "reason") == "output_stream_change");
+	build.set("text", json::str("always (o5[t]:bv[8] = i3[t]:bv[8])."));
+	const auto ok = transition(build, st);
+	REQUIRE(ok.prepared);
+	CHECK(field(ok.outcome, "status") == "Completed");
+}

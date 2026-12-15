@@ -29,11 +29,11 @@
 #else
 #	include "tau.h"
 #endif // DEBUG
+#include "ga1/worker.h"
 #include "cli_options.h"
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "tau_compile.h"
-#include "ga1/worker.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "main"
