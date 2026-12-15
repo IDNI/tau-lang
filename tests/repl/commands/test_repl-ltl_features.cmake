@@ -216,6 +216,25 @@ add_raw_repl_test(ltl_features-forward_reference_in_spec_file_predicate_definiti
 	"d=$(mktemp -d) && printf 'q(x) := o1[t+1]:bv[1] = x.\\nalways (q(i1[t]:bv[1]) || o2[t]:bv[1] = 1) && always (o2[t]:bv[1] = 0).\\n' > $d/s.tau && out=$(printf '1\\n0\\n1\\n1\\n0\\n' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
 	"exit=0 .*o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
 	FAIL_REGEX "not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs)
+# A forward-reading definition called inside a since or a trigger makes,
+# expanded, a clause with since or trigger beside a forward reference, which
+# beside other clauses is delayed apart from the always part: refused, never
+# run (it was run with o1[0] := 1, against `always o1[t] = 0`).
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_definition_called_in_since
+	"d=$(mktemp -d) && printf 'q(x) := o2[t+1]:bv[1] = x.\\n(always o1[t]:bv[1] = 0) && (q({1}:bv[1]) S (o3[t]:bv[1] = 1)) && (o1[0]:bv[1] = 1).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"not supported"
+	FAIL_REGEX "o1\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs)
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_definition_called_in_trigger
+	"d=$(mktemp -d) && printf 'q(x) := o2[t+1]:bv[1] = x.\\n(always o1[t]:bv[1] = 0) && (q({1}:bv[1]) T (o3[t]:bv[1] = 1)) && (o1[0]:bv[1] = 1).\\n' > $d/s.tau && out=$(printf '' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"not supported"
+	FAIL_REGEX "o1\\[0\\] := |UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs)
+# A definition whose body reads ahead in one conjunct and has a since in
+# another, called in the one always statement of the formula, is read as the
+# formula written in place: o1 copies the input of the step before.
+add_raw_repl_test(ltl_features-forward_reference_in_spec_file_definition_with_since_apart
+	"d=$(mktemp -d) && printf 'q(x) := (o1[t+1]:bv[1] = x) && ((o3[t]:bv[1] = 0) S (o2[t]:bv[1] = 0)).\\nalways q(i1[t]:bv[1]).\\n' > $d/s.tau && out=$(printf '1\\n0\\n1\\n1\\n0\\n' | ${TAU_RUN} --color=false $d/s.tau -q 2>&1); r=$?; rm -rf $d; echo \"exit=$r $out\""
+	"exit=0 .*o1\\[1\\] := 1.*o1\\[2\\] := 0.*o1\\[3\\] := 1.*o1\\[4\\] := 1"
+	FAIL_REGEX "not supported|UNKNOWN|ssert|Segmentation" REQUIRES ltlsynt hostfs)
 add_repl_test(ltl_features-forward_reference_with_since_infinite_same_line
 	"set ltl-semantics infinite. sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
 	": F" FAIL_REGEX "not supported|: T|UNKNOWN|rror"
