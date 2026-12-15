@@ -1,7 +1,8 @@
 # Temporal specifications across Boolean algebras, and their combinations.
 #
 # See demos/README.md for how to run this script.
-## The examples nesting F under G need ltlsynt (from Spot) on the PATH.
+## The examples with F need ltlsynt (from Spot); see demos/README.md for where
+## tau looks for it.
 
 # Every algebra Tau knows can appear under the temporal operators. A stream
 # is typed once -- at its declaration or its first typed use -- and keeps
@@ -16,8 +17,7 @@ realizable G (F (o1[t]:tau = {T.}:tau))
 
 realizable F ((o2[t]:sbf = {X | (Y & Z)}:sbf))
 
-# Bitvectors of any width, decided through cvc5 -- here with a shift on the
-# constant:
+# Bitvectors of any width -- here with a shift on the constant:
 
 realizable F ((o3[t]:bv[8] = {181}:bv[8] >> {2}:bv[8]))
 
@@ -34,7 +34,9 @@ realizable (always o5[t]:qint = {[-1, 0) | [1, 2)}:qint)
 
 realizable (always o6[t]:hsb = {top}:hsb)
 
-# nlang, the Lindenbaum-Tarski algebra of natural-language statements:
+# nlang, the Lindenbaum-Tarski algebra of natural-language statements.
+# Without an LLM key (demo_7.4) the output atom is taken as feasible, with a
+# warning, and the run that checks the verdict is skipped, with a note:
 
 realizable G (F (o7[t]:nlang = {the sun is shining}:nlang))
 

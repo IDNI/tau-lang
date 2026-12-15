@@ -35,6 +35,11 @@ add_multiline_repl_test(interpreter_paths-ctl_star_reduction_refused_finite
 	"no path quantifiers A and E.*not executable \\(CTL\\* reduction failed\\)"
 	STDIN "fragment ctl_star\\nset ltl-semantics finite\\nrun 2 steps A (G (o1[t] = 1)).\\nq\\nq\\n"
 	NO_FAIL_REGEX)
+# A semantic negation is refused there too, by name.
+add_multiline_repl_test(interpreter_paths-semantic_negation_refused_finite
+	"no path quantifiers A and E and no semantic negation -"
+	STDIN "fragment ctl_star\\nset ltl-semantics finite\\nrealizable -(F i1[t] = 1)\\nq\\n"
+	NO_FAIL_REGEX)
 
 # A disjunction of models over an input is played as a game: one disjunct is
 # kept for the whole run, so one output mirrors every input.

@@ -1,0 +1,65 @@
+# Updates that read the steps a run has played, the steps a run keeps for
+# them, and the check of the strategies a run plays.
+#
+# See demos/README.md for how to run this script.
+
+# An update written into u (demo_3.5) may read the values the run has played
+# through a negative position: o1[-k] is the value o1 took k steps before the
+# step the update takes effect at, which is the step after the one that
+# writes it. So o1[-1] is the value of the step that wrote the update.
+
+# The run below copies a file of numbers into o1, and routes the console
+# input i1 into u. fixture/bv8-tens-length_8.in holds 10, 20, ..., 80, so o1
+# is 10 at step 0, 20 at step 1, and so on:
+
+i2:bv[8] := in file("fixture/bv8-tens-length_8.in")
+
+# A run keeps the values of its last revision-history-steps steps for its
+# updates: 32 by default, and 0 keeps every step. An update that reads an
+# older step performs no update. With 3, an update that takes effect at step
+# 6 may read steps 3, 4 and 5:
+
+set revision-history-steps 3
+
+# Each line after the run command is the input of one step, and F is no
+# update. Step 3 writes always o2[t] = o1[-1]: from step 4 on, o2 is 40, the
+# value of o1 at step 3. Step 5 writes an update that reads o1[-4], step 2,
+# which the run has dropped: a warning says so, and no update is performed.
+# Step 6 writes one that reads o1[-3] instead, step 4, which the run keeps:
+# o3 is 50 at step 7.
+
+run 8 steps (always u[t] = i1[t]) && (always o1[t]:bv[8] = i2[t])
+F
+F
+F
+always o2[t]:bv[8] = o1[-1]:bv[8]
+F
+always o3[t]:bv[8] = o1[-4]:bv[8]
+always o3[t]:bv[8] = o1[-3]:bv[8]
+F
+stop
+set revision-history-steps 32
+
+# A decision over data relies on the strategies that ltlsynt returns, and a
+# run may play one. ltl-verify-strategy (off by default) checks each such
+# strategy against the formula it was asked for, with Spot's ltlfilt,
+# ltl2tgba and autfilt: no run of the strategy may violate the formula, and
+# the strategy has a move for every input. A strategy that fails the check
+# is not used, and ltlsynt is asked again with its other constructions. The
+# check is made once, when a strategy is built, never while a specification
+# runs, and a strategy that passes it changes neither the verdict nor the
+# run: only the time they take.
+
+get ltl-verify-strategy
+set ltl-verify-strategy on
+
+# Every request on i3 is granted on o4, at its step or a later one. The
+# requests come from fixture/lookback-bv1.in, which holds 1, 0, 1 and 1:
+
+i3:bv[1] := in file("fixture/lookback-bv1.in")
+realizable always (i3[t] = 1 -> sometimes o4[t]:bv[1] = 1)
+run 4 steps always (i3[t] = 1 -> sometimes o4[t]:bv[1] = 1)
+stop
+set ltl-verify-strategy off
+
+quit

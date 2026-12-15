@@ -1389,3 +1389,79 @@ TEST_SUITE("[IAX-CONST: uninterpreted constants]") {
 	}
 #endif
 }
+
+// ============================================================================
+// IAX-HIST: the played steps a run keeps (revision_history_steps)
+// ============================================================================
+
+TEST_SUITE("[IAX-HIST: played steps kept]") {
+
+	// Dropping the steps before a step drops their values too: what the
+	// history holds stays bounded by the steps it keeps.
+	TEST_CASE("[IAX-HIST-01] the history keeps only the steps not dropped") {
+		using tau = tree<node_t>;
+		run_history<node_t> h;
+		for (int_t s = 0; s < 100; ++s)
+			h.record("o1", 0, false, s, tau::get_num((uint64_t)s));
+		CHECK(h.kept_values() == 100);
+		h.forget_before(97);
+		CHECK(h.kept_from() == 97);
+		CHECK(h.kept_values() == 3);
+		CHECK(h.value("o1", 0, false, 96) == nullptr);
+		CHECK(h.value("o1", 0, false, 97) == tau::get_num(97));
+		CHECK(h.value("o1", 0, false, 99) == tau::get_num(99));
+		// a value two kept steps hold stays until neither does
+		h.record("i1", 0, true, 98, tau::get_num(99));
+		h.forget_before(99);
+		CHECK(h.kept_values() == 1);
+		CHECK(h.value("i1", 0, true, 98) == nullptr);
+		CHECK(h.value("o1", 0, false, 99) == tau::get_num(99));
+		h.forget_before(100);
+		CHECK(h.kept_values() == 0);
+		CHECK(h.value("o1", 0, false, 99) == nullptr);
+		// an earlier step is not recorded again, and a later one is
+		h.record("o1", 0, false, 99, tau::get_num(1));
+		CHECK(h.value("o1", 0, false, 99) == nullptr);
+		h.record("o1", 0, false, 100, tau::get_num(1));
+		CHECK(h.value("o1", 0, false, 100) == tau::get_num(1));
+		CHECK(h.kept_values() == 1);
+		h.clear();
+		CHECK(h.kept_from() == 0);
+		CHECK(h.kept_values() == 0);
+	}
+
+#ifdef TAU_PACK_HAS_BA_BV // the counter below is a bv[8] stream
+	TEST_CASE("[IAX-HIST-02] a run keeps its last revision_history_steps "
+		"steps")
+	{
+		CHECK(interpreter<node_t>::revision_history_steps == 32);
+		struct restore {
+			size_t saved = interpreter<node_t>::revision_history_steps;
+			~restore() {
+				interpreter<node_t>::revision_history_steps = saved;
+			}
+		} restore_steps;
+		// o1 counts the steps: every step plays a value of its own
+		const char* counter =
+			"always o1[t]:bv[8] = o1[t-1]:bv[8] + { 1 }:bv[8].";
+		interpreter<node_t>::revision_history_steps = 3;
+		auto i = make(counter);
+		REQUIRE(i.has_value());
+		for (int k = 0; k < 10; ++k) REQUIRE(i->step().has_value());
+		// the last 3 steps played are kept, with their 3 values
+		const int_t last = i->time_point - 1;
+		CHECK(i->history_.kept_from() == last - 2);
+		CHECK(i->history_.kept_values() <= 3);
+		REQUIRE(i->reset().has_value());
+		CHECK(i->history_.kept_from() == 0);
+		CHECK(i->history_.kept_values() == 0);
+		// 0 keeps every step, and the values grow with the steps
+		interpreter<node_t>::revision_history_steps = 0;
+		auto every = make(counter);
+		REQUIRE(every.has_value());
+		for (int k = 0; k < 10; ++k) REQUIRE(every->step().has_value());
+		CHECK(every->history_.kept_from() == 0);
+		CHECK(every->history_.kept_values() >= 9);
+	}
+#endif // TAU_PACK_HAS_BA_BV
+}

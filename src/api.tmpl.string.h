@@ -449,7 +449,8 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 		TAU_TRY(tref fm, bit_spec(expr));
 		// bit_spec warned about the spec as written
 		quiet_implicit_always quiet;
-		TAU_TRY(auto circuit, aiger_of<node>(fm));
+		TAU_TRY(tref written, get_spec_as_written(expr));
+		TAU_TRY(auto circuit, aiger_of<node>(fm, written));
 		return r.with_value(std::move(circuit));
 	});
 }

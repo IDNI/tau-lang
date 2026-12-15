@@ -46,3 +46,11 @@ add_repl_test(def_rule_order-repeated_parameter_after_distinct
 # Control: the distinct parameters still take the other calls.
 add_repl_test(def_rule_order-control_distinct_parameters_take_the_rest
 	"h(x, y) := F. h(x, x) := T. n h(0, 1)" "%1: F[\r\n]")
+
+# A variable under a compound argument of a head is a pattern hole, bound in
+# the body: f(x') matches { c }' with x the constant.
+add_repl_test(def_rule_order-compound_head_binds_its_variable
+	"f(x') := x. f(x) := 0. n f({ always o2[t] = 0 }')"
+	"%1: \\{ always o2\\[t\\]:tau = 0 \\}:tau")
+add_repl_test(def_rule_order-compound_head_of_a_predicate_binds_its_variable
+	"p(y') := y = 1. p(y) := T. n p({ always o3[t] = 0 }')" "%1: F")

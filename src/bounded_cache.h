@@ -4,10 +4,12 @@
 //
 // Used for the string-keyed synthesis cache of `call_ltlsynt_game`
 // (ltl_aba_synthesis.tmpl.h), in runtime-bound mode with the bound
-// `cache_bound` below. The tref-keyed caches made with `create_cache`
-// (e.g. in src/normal_forms.tmpl.h and src/satisfiability.tmpl.h) still
-// use a plain `std::map`, unbounded apart from the tree GC pruning their
-// stale keys and values.
+// `cache_bound` below, and, with the same bound, for the verdict memos of
+// is_tau_formula_sat and transform_to_execution (satisfiability.tmpl.h),
+// keyed on a start time, which a running specification's updates keep
+// adding. The other tref-keyed caches made with `create_cache` (e.g. in
+// src/normal_forms.tmpl.h) use a plain `std::map`, unbounded apart from the
+// tree GC pruning their stale keys and values.
 //
 // It can replace `std::map<K, V, Cmp>` at a site following the
 // convention:
@@ -50,10 +52,11 @@
 //
 // GC integration
 // --------------
-// The parser's `bintree<T>::create_cache<cache_t>()` registers a
-// gc_callback that walks the cache's `(key, value)` entries looking for
-// stale `tref`s and erases them. bounded_cache is iterable (begin/end
-// over the map) and supports erase(), which is all that callback needs.
+// The parser's `bintree<T>::create_cache<cache_t>()` copies its initial
+// cache, and its gc_callback rebuilds the cache from the entries whose
+// `tref`s survived into a default-constructed one, which it move-assigns.
+// A runtime bound given to the constructor would not survive that rebuild,
+// so such a cache names it as its `Bound` template argument.
 
 #ifndef __IDNI__TAU__BOUNDED_CACHE_H__
 #define __IDNI__TAU__BOUNDED_CACHE_H__
@@ -69,12 +72,13 @@ namespace idni::tau_lang {
 
 /**
  * @brief The runtime bound consulted by the string-keyed synthesis caches
- * (0 = unbounded).
+ * and the verdict memos keyed on a start time (0 = unbounded).
  *
- * Read by the cache of `call_ltlsynt_game`. A cache constructed with
- * `&cache_bound` reads the current value on every insert, so
- * `--cache-bound` / REPL `set cache-bound` / `api::set_cache_bound` take
- * effect immediately. Default 4096.
+ * Read by the cache of `call_ltlsynt_game` and by the verdict memos of
+ * satisfiability.tmpl.h. A cache bounded by `&cache_bound` reads the
+ * current value on every insert, so `--cache-bound` / REPL `set
+ * cache-bound` / `api::set_cache_bound` take effect immediately. Default
+ * 4096.
  */
 inline std::size_t cache_bound = 4096;
 
@@ -83,20 +87,24 @@ inline std::size_t cache_bound = 4096;
  * (see the file header for the rationale and the std::map subset offered).
  *
  * Two bounding modes. Default construction uses the compile-time `Max`
- * template parameter. Constructing with a pointer to a runtime bound
- * switches to runtime mode: the pointee is read on every insert, so
- * a `set cache-bound N` tightens or loosens a live cache. In both
- * modes a bound of 0 means unbounded; in runtime mode the FIFO
- * queue is maintained even while the bound is 0, so a later
+ * template parameter, unless `Bound` names a runtime bound. Constructing
+ * with a pointer to a runtime bound switches to runtime mode: the pointee
+ * is read on every insert, so a `set cache-bound N` tightens or loosens a
+ * live cache. In both modes a bound of 0 means unbounded; in runtime mode
+ * the FIFO queue is maintained even while the bound is 0, so a later
  * non-zero bound still knows the insertion order.
  * @tparam K Key type.
  * @tparam V Mapped type.
  * @tparam Cmp Key comparator.
  * @tparam Max Compile-time bound; 0 means unbounded -- same as std::map.
+ * @tparam Bound The runtime bound a default-constructed cache reads, as
+ * one constructed with it; nullptr selects compile-time mode. A cache made
+ * with `create_cache` names its bound here (see GC integration above).
  */
 template <typename K, typename V,
           typename Cmp = std::less<K>,
-          std::size_t Max = 0> // Max == 0 means unbounded — same as std::map
+          std::size_t Max = 0, // Max == 0 means unbounded — same as std::map
+          const std::size_t* Bound = nullptr>
 struct bounded_cache {
 	using map_t = std::map<K, V, Cmp>;
 	using key_type    = K;
@@ -105,8 +113,10 @@ struct bounded_cache {
 	using iterator    = typename map_t::iterator;
 	using const_iterator = typename map_t::const_iterator;
 	using key_compare = Cmp;
+	using size_type   = std::size_t;
 
-	/// @brief Compile-time mode: the bound is the `Max` template parameter.
+	/// @brief Runtime mode over `Bound` when it is given, else compile-time
+	/// mode: the bound is the `Max` template parameter.
 	bounded_cache() = default;
 	/// @brief Runtime mode: the bound is read from @p runtime_bound on
 	/// every insert (see the class comment).
@@ -115,9 +125,20 @@ struct bounded_cache {
 	explicit bounded_cache(const std::size_t* runtime_bound)
 		: runtime_bound_(runtime_bound) {}
 
-	// A copy's queue would hold iterators into the map of its source.
-	bounded_cache(const bounded_cache&) = delete;
-	bounded_cache& operator=(const bounded_cache&) = delete;
+	/// @brief A copy of @p o: its entries, inserted in the order of its
+	/// queue, so the copy's queue holds iterators into its own map.
+	bounded_cache(const bounded_cache& o) : runtime_bound_(o.runtime_bound_) {
+		if (!o.tracked()) map_ = o.map_;
+		else for (const_iterator it : o.order_) emplace(*it);
+	}
+	bounded_cache& operator=(const bounded_cache& o) {
+		if (this != &o) *this = bounded_cache(o);
+		return *this;
+	}
+	// A moved std::map keeps its nodes, which the queue and the index
+	// point to.
+	bounded_cache(bounded_cache&&) noexcept = default;
+	bounded_cache& operator=(bounded_cache&&) noexcept = default;
 
 	// --- queries ----------------------------------------------------
 
@@ -258,7 +279,7 @@ private:
 	std::unordered_map<const value_type*,
 		typename std::list<iterator>::iterator> position_;
 
-	const std::size_t* runtime_bound_ = nullptr;
+	const std::size_t* runtime_bound_ = Bound;
 
 	std::size_t evictions_ = 0;
 };

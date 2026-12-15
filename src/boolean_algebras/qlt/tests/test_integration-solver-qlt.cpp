@@ -380,6 +380,19 @@ TEST_SUITE("solve") {
 		const char* system = "{0}:qlt <= x:qlt && x:qlt <= {1}:qlt.";
 		CHECK( test_solve(system) );
 	}
+
+	// In general mode the conjuncts that share no variable are solved one
+	// group at a time. A point asked for goes to the group that reads it;
+	// one that no group reads sends the formula to be solved whole.
+	TEST_CASE("asked points in general mode follow the groups of conjuncts") {
+		const char* system = "b:sbf = 0 && c:sbf = 1.";
+		solver_options options = test_solve_options(qlt_type<node_t>(),
+			solver_mode::general);
+		options.asked_points = in_order({ "b" });
+		CHECK( test_solve(system, options) );
+		options.asked_points = in_order({ "x" });
+		CHECK( test_solve(system, options) );
+	}
 }
 
 // solve's answer for a qlt system in general mode.
@@ -984,6 +997,30 @@ TEST_SUITE("qlt interval collector") {
 		}
 		CHECK( tau::get(wff("x : qlt = {1}:qlt.")).find_top(
 			is<node_t, tau::bf_eq>) != nullptr );
+	}
+
+	// The interval collector reads no implication, equivalence or exclusive
+	// or; the cells read each by its truth table. x = 4 is below 5 and not
+	// below 3, and x = 1 is 1 and not 0.
+	TEST_CASE("the cells read an implication, an equivalence and an exclusive or") {
+		CHECK( sat("x : qlt > {5}:qlt -> x : qlt < {3}:qlt.") == true );
+		CHECK( sat_binder("all x : qlt (x : qlt < {3}:qlt -> x : qlt < {5}:qlt).")
+			== true );
+		CHECK( sat_binder("all x : qlt (x : qlt < {5}:qlt -> x : qlt < {3}:qlt).")
+			== false );
+		CHECK( sat_binder("all x : qlt (x : qlt > {5}:qlt <-> x : qlt > {3}:qlt).")
+			== false );
+		CHECK( sat_binder("ex x : qlt (x : qlt > {5}:qlt ^^ x : qlt > {3}:qlt).")
+			== true );
+		CHECK( sat("x : qlt = 1 -> x : qlt = 0.") == true );
+		CHECK( sat_binder("all x : qlt (x : qlt = 1 -> x : qlt = 0).") == false );
+	}
+
+	// A binder of another variable is a quantifier the body states, which
+	// the cells read: some point lies above x, and not every point does.
+	TEST_CASE("a binder of another variable is read as part of the body") {
+		CHECK( sat("ex y : qlt (y : qlt > x : qlt).") == true );
+		CHECK( sat("all y : qlt (y : qlt > x : qlt).") == false );
 	}
 }
 

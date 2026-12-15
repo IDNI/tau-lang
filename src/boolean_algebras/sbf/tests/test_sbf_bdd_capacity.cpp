@@ -10,6 +10,7 @@
 
 #include "test_init.h"
 #include "backends/bdds/bdd_handle.h"
+#include "tau_memory_budget.h"
 
 using namespace idni::tau_lang;
 
@@ -97,6 +98,66 @@ void fill_table() {
 } // namespace
 
 TEST_SUITE("bdd node table exhaustion") {
+
+TEST_CASE("the default table grows through a command and collects between calls") {
+	flag_guard g;
+	bdd_init<Bool>();
+	using engine = bdd<Bool>;
+	using handle = bdd_handle<Bool>;
+	auto var = [](uint_t v) { return engine::add(v, engine::T, engine::F); };
+	const auto held = handle::get(engine::add(1, var(2), var(3)));
+	const auto before = engine::Mn.size();
+	// Each pair of child shifts gives a different skeleton. Keep no raw
+	// references across the API boundary, just the one public handle.
+	bool decoded_large_id = false;
+	for (uint_t i = 2; i < 514; ++i) {
+		for (uint_t j = 514; j < 1026; ++j) {
+			const auto ref = engine::add(1, var(i), var(j));
+			if (!decoded_large_id && ref.idx() >= (size_t{1} << 18)) {
+				const auto decoded = engine::get_node(ref);
+				CHECK(decoded.h == var(i));
+				CHECK(decoded.l == var(j));
+				decoded_large_id = true;
+			}
+		}
+	}
+	REQUIRE_FALSE(bdd_node_table_exhausted);
+	REQUIRE(decoded_large_id);
+	REQUIRE(engine::Mn.size() > (size_t{1} << 18));
+	REQUIRE(clear_left_after_limit<node<Bool>>());
+	CHECK(engine::Mn.size() <= before);
+	const auto decoded = held->get();
+	CHECK(decoded.h == var(2));
+	CHECK(decoded.l == var(3));
+	CHECK(handle::get(engine::add(1, var(2), var(3))).get() == held.get());
+}
+
+TEST_CASE("the memory limit counts each entry of the default table whole") {
+	bdd_init<Bool>();
+	using engine = bdd<Bool>;
+	using handle = bdd_handle<Bool>;
+	// what the cases before left: the nodes below fill the freed slots
+	collect_bdd_tables();
+	// x_i == y_i for i <= 8, grouped: about a thousand nodes and memo
+	// entries
+	hbdd<Bool> f = handle::htrue;
+	for (uint_t i = 1; i <= 8; ++i) {
+		auto x = handle::bit(true, 3000 + i), y = handle::bit(true, 3008 + i);
+		f = f & ((x & y) | (~x & ~y));
+	}
+	REQUIRE(engine::V.size() > 256);
+	REQUIRE(engine::free_ids.empty());
+	// an entry of a hash table holds at least its value, the link to the
+	// next entry and the cached hash
+	auto least = [](const auto& m) {
+		using M = std::remove_cvref_t<decltype(m)>;
+		return uint64_t{ m.size() }
+			* (sizeof(typename M::value_type) + 2 * sizeof(void*));
+	};
+	CHECK(engine::table_bytes() >= uint64_t{ engine::V.size() }
+		* sizeof(engine::V[0]) + least(engine::Mn)
+		+ least(engine::and_memo) + least(engine::all_memo));
+}
 
 TEST_CASE("a full table raises the flag and interns nothing more") {
 	flag_guard g;

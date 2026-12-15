@@ -6,6 +6,7 @@ set(TESTS
 	string_api
 	limits
 	limit_entries
+	options
 	memory_budget
 	reset
 	ltl_execution

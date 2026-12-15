@@ -639,6 +639,23 @@ size_t pack_ba_decision_pins() {
 	return n;
 }
 
+/**
+ * @brief Read tau's OWN component-factoring switch, owned by tau_ba.h.
+ *
+ * Optional: a pack without tau factors nothing, so false is the answer.
+ * @return The switch of the last pack member declaring one, or false when
+ * none declares it.
+ */
+template <typename Node>
+bool pack_ba_component_factoring() {
+	bool on = false;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_component_factoring<Node, BA>)
+			on = ba_descriptor<BA, Node>::ba_component_factoring_enabled();
+	});
+	return on;
+}
+
 /// The prefix of every option name of @p BA: its `type_name`, except `ba`
 /// for the tau algebra, whose `tau-*` names give `TAU_TAU_*` variables.
 template <typename Node, typename BA>

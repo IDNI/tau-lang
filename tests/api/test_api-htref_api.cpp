@@ -39,7 +39,7 @@ static bool is_invalid_argument(const auto& r) {
 
 // The handle solution maps each variable to the value the tref solution
 // maps the same variable to.
-static bool same_solution(const std::map<htref, htref>& hs,
+static bool same_solution(const subtree_htref_map<node_t, htref>& hs,
 	const subtree_map<node_t, tref>& ts)
 {
 	if (hs.size() != ts.size()) return false;
@@ -645,6 +645,37 @@ TEST_SUITE("Tau API - htref - solving") {
 		auto term = tau_api::geth_term("x | y");
 		REQUIRE(term.has_value());
 		CHECK(is_invalid_argument(tau_api::lgrs(term.value())));
+	}
+
+	// The handles of the variables are made first, in the reverse of the
+	// order of their trees, so an order by the address of the handle would
+	// differ from the order of the trees.
+	TEST_CASE_FIXTURE(api_fixture, "solve and lgrs give the variables in the order of the tref flavour") {
+		auto eq = tau_api::geth_formula("x1 | x2 | x3 | x4 | x5 | x6 = 0");
+		REQUIRE(eq.has_value());
+		auto ts = tau_api::solve(eq.value()->get());
+		auto tl = tau_api::lgrs(eq.value()->get());
+		REQUIRE(ts.has_value());
+		REQUIRE(tl.has_value());
+		REQUIRE(ts.value().size() == 6);
+		std::vector<tref> order;
+		for (const auto& [var, val] : ts.value()) order.push_back(var);
+		std::vector<htref> handles;
+		for (auto it = order.rbegin(); it != order.rend(); ++it)
+			handles.push_back(tau::geth(*it));
+		auto keys = [](const auto& solution) {
+			std::vector<tref> ks;
+			for (const auto& [var, val] : solution) ks.push_back(var->get());
+			return ks;
+		};
+		auto hs = tau_api::solve(eq.value());
+		REQUIRE(hs.has_value());
+		CHECK(keys(hs.value()) == order);
+		std::vector<tref> lgrs_order;
+		for (const auto& [var, val] : tl.value()) lgrs_order.push_back(var);
+		auto hl = tau_api::lgrs(eq.value());
+		REQUIRE(hl.has_value());
+		CHECK(keys(hl.value()) == lgrs_order);
 	}
 }
 

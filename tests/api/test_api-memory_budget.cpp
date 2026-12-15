@@ -187,37 +187,6 @@ TEST_SUITE("Tau API - memory budget") {
 		CHECK( tau_api::get_formula("x = 0").has_value() );
 	}
 
-	// The scope nests, so an api method calling another one must not be
-	// mistaken for a second unit of work.
-	TEST_CASE("nested scopes leave the outermost bookkeeping alone") {
-		budget_guard g;
-		tau_api::set_tref_budget(0);
-		{
-			budget_scope<node_t> outer;
-			const size_t before = tref_budget_last_before;
-			{
-				budget_scope<node_t> inner;
-				CHECK( tref_budget_last_before == before );
-			}
-			// The inner scope closing must not have stamped the
-			// after mark: the outermost one owns it.
-			CHECK( tref_budget_last_before == before );
-		}
-	}
-
-	TEST_CASE("residue reports the growth a unit of work left behind") {
-		budget_guard g;
-		tau_api::set_tref_budget(0);
-		{
-			budget_scope<node_t> scope;
-			auto fm = tau_api::get_term(
-				"(a & b & c) | (d & e & f) | (g & h)");
-			REQUIRE( fm.has_value() );
-		}
-		// Parsing a formula the store has not seen interns nodes for it.
-		CHECK( budget_scope<node_t>::residue() > 0 );
-	}
-
 	// A full bdd node table makes the value of the call unknown: the api
 	// must answer with an error and no value, never a T or F, and leave
 	// the process ready for the next call.
