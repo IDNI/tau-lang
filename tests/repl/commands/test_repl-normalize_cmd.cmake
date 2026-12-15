@@ -286,20 +286,25 @@ add_repl_test(normalize_cmd-fp_call_no_rule_absorbed
 	"f[0](x) := T. f[n](x) := f[n-1](x) || u[n](x). normalize f(x)"
 	"%1: T[\r\n]" FAIL_REGEX "rror|no rule")
 # A relation that selects its rule by its arguments, called with constants
-# that run through 128 values: a loop of period 128, so the fallback T. Each
-# call's value at an index takes one round of the rules from the values at
-# the index before, not an unfolding down to index 0 (that took minutes).
-set(_fp_cycle7 "r[0]({0}:bv[7]) := T. r[0](x:bv[7]) := F. r[n](x:bv[7]) := r[n-1](x + {1}:bv[7])")
+# that run through 32 values: a loop of period 32, so the fallback T.
+set(_fp_cycle5 "r[0]({0}:bv[5]) := T. r[0](x:bv[5]) := F. r[n](x:bv[5]) := r[n-1](x + {1}:bv[5])")
 add_repl_test(normalize_cmd-fp_patterned_long_period
-	"${_fp_cycle7}. normalize r({0}:bv[7]) fallback T"
-	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror"
-	TIMEOUT 60)
+	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror")
+# Each of the 32 calls the state holds takes, at each index, one round of the
+# rules from the values at the index before: about p^2 rewrites of the
+# recursive rule for a period p (1552 here), not an unfolding down to index 0
+# at each index, about p^3 (16928 here; at bv[8] that took minutes).
+add_repl_test(normalize_cmd-fp_patterned_long_period_rule_rounds
+	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
+	"r\\[n\\]\\(x\\) := r\\[n-1\\]\\(x\\+\\{ 1 \\}:bv\\[5\\]\\)\\. hits: +[0-9]{1,4}[\r\n]"
+	FAIL_REGEX "%1: F|rror" FLAGS --benchmarks true)
 # The calls the state holds are bounded by max-enum-steps, as the
 # enumeration is.
 add_repl_test(normalize_cmd-fp_state_bounded_by_max_enum_steps
-	"${_fp_cycle7}. normalize r({0}:bv[7]) fallback T"
+	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
 	"holds more than 10 calls" FAIL_REGEX "%1: "
-	TIMEOUT 60 FLAGS --max-enum-steps 10)
+	FLAGS --max-enum-steps 10)
 
 # The same hang, one step removed: a FUNCTIONAL definition's argument types
 # used to leak into the surrounding scope (open_same_type assigned in the
