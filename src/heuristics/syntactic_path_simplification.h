@@ -139,7 +139,13 @@ tref syntactic_path_simplification_under(tref context, tref fm);
 
 /// A literal's KEY: the atom it is filed under, and whether the literal is
 /// that atom's complement.
-struct canon_t { tref key; bool flipped; };
+struct canon_t {
+	tref key;
+	bool flipped;
+	// A cache holding these as values must keep `key` alive: the garbage
+	// collector looks only into values that name their nodes.
+	void for_each_tref(auto&& f) const { f(key); }
+};
 
 /**
  * @brief The type of the equation @p a when that type has a single atom —
