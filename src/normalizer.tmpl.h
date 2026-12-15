@@ -2998,9 +2998,10 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			return r.with_error(code::type_error,
 				"calculate_fixed_point: no recurrence rule applies "
 				"to the call past its fixed-offset rules; it does "
-				"not match its definitions (an argument, kind or "
-				"type mismatch between the call site and the "
-				"rules); giving up.",
+				"not match its definitions (an index no rule "
+				"covers, such as one a rule would take below 0, "
+				"or an argument, kind or type mismatch between "
+				"the call site and the rules); giving up.",
 				{{label::value, truncate_for_message(
 					TAU_TO_STR(current))}});
 		}
