@@ -232,13 +232,19 @@ private:
 	/// every session option, sorted by name, when it names none.
 	void get_cmd(const tt& n);
 	/// @brief Execute the `set` command @p n: write the value text through
-	/// the option's codec and hook, then print the option's new value.
+	/// the option's codec and hook, then print the option's new value. An
+	/// option only the command line reads is an error.
 	void set_cmd(const tt& n);
 	/// @brief Execute the `enable`/`disable`/`toggle` command @p n with
 	/// @p update_fn, then print the option's new value. An option that is
-	/// no flag is an error.
+	/// no flag, or that only the command line reads, is an error.
 	void update_bool_opt_cmd(const tt& n,
 		const std::function<bool(bool&)>& update_fn);
+	/// @brief Print an error when @p name is an option only the command
+	/// line reads (an option of the executable alone, which
+	/// `is_session_option` rejects): a session cannot change it.
+	/// @return True when the option was refused.
+	bool refuse_command_line_option(const std::string& name);
 	/// @brief Print `<name>: <value>` for the option @p name.
 	/// @return False, with the error printed, when no option has the name.
 	bool print_option(const std::string& name);

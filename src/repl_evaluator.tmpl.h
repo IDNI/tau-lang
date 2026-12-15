@@ -2279,6 +2279,7 @@ void repl_evaluator<BAs...>::set_cmd(const tt& n) {
 	auto name = option_name_str<node>(n);
 	auto ov = n | tau::option_value;
 	if (!name || !ov) { err << "Invalid value\n"; return; }
+	if (refuse_command_line_option(*name)) return;
 	// the quotes stay, so set_text() reads a quoted text as a TGF string
 	auto set = idni::options().set_text(*name, ov | tt::string);
 	if (!set.has_value()) {
@@ -2305,6 +2306,7 @@ void repl_evaluator<BAs...>::update_bool_opt_cmd(const tt& n,
 			{{label::name, *name}});
 		return;
 	}
+	if (refuse_command_line_option(*name)) return;
 	if (kind_of(*spec) != option_kind::flag) {
 		print_error(code::invalid_argument,
 			kind_of(*spec) == option_kind::numeric
@@ -2324,6 +2326,19 @@ void repl_evaluator<BAs...>::update_bool_opt_cmd(const tt& n,
 		return;
 	}
 	print_option(*name);
+}
+
+/** @internal @copydoc repl_evaluator::refuse_command_line_option @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::refuse_command_line_option(
+	const std::string& name)
+{
+	const auto spec = idni::options().find(name);
+	if (!spec || is_session_option<node>(*spec)) return false;
+	print_error(code::invalid_argument, "this option is read only when tau "
+		"starts: give it on the command line", {{label::name, name}});
+	return true;
 }
 
 /** @internal @copydoc repl_evaluator::update_charvar @endinternal */
