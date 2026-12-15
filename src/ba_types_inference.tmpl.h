@@ -3100,6 +3100,35 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							operand_type = ty;
 						}
 						if (!operand_types_agree) operand_type = 0;
+						// Two leaves of two types are a type error, as
+						// outside a cast. A call's arguments have types of
+						// their own, so the check does not enter a call.
+						tref typed_leaf = nullptr;
+						size_t leaf_type = 0;
+						for (tref v : tau::get(updated).select_all_until(
+								is<node>({tau::variable, tau::ba_constant,
+									tau::bf_t, tau::bf_f, tau::bf_cast}),
+								is<node>({tau::offset, tau::bf_cast, tau::ref}))) {
+							size_t ty = tau::get(v).is(tau::bf_cast)
+								? get_effective_ba_type<node>(v)
+								: tau::get(v).get_ba_type();
+							if (!ty && tau::get(v).is(tau::variable))
+								if (auto it = known.find(canonize<node>(v));
+									it != known.end()) ty = it->second;
+							if (!ty || is_untyped<node>(ty)
+								|| type_needs_param<node>(ty)) continue;
+							if (!leaf_type) {
+								typed_leaf = v, leaf_type = ty;
+								continue;
+							}
+							auto un = unify<node>(leaf_type, ty);
+							if (!un.has_value()) {
+								error = inference_error{ v, leaf_type, ty,
+									std::move(un).report(), typed_leaf };
+								break;
+							}
+						}
+						if (error) break;
 						// offsets (`i1[t]`) hold untyped index variables
 						// that are not terms: never descend into them
 						auto untyped_leaves = tau::get(updated).select_all_until(

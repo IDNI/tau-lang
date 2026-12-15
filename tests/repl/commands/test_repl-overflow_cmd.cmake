@@ -1186,18 +1186,12 @@ add_repl_test(overflow_cmd-bound_variable_in_a_cast_of_another_width_refused
 add_repl_test(overflow_cmd-untyped_term_binder_in_a_cast
 	"overflow off. valid (fex x ((bv[8]) (x & {1}:bv[8]))) = {1}:bv[8]"
 	"%1: T[\r\n]" REQUIRES bv)
-# Known defect: a term binder without a type ranges over the type of its
-# body (bv[8] here), but the operand of the cast gives it a type of its own
-# (bv[4]); inference accepts the term, and the solver stops on an operation
-# over bitvectors of different widths with no answer. Expected: a type
-# error, as for `fex x:bv[4]`.
+# A term binder without a type ranges over the type of its body (bv[8]
+# here); a cast operand whose leaves then have two widths is a type error,
+# as for `fex x:bv[4]`.
 add_repl_test(overflow_cmd-untyped_term_binder_of_two_widths_refused
 	"overflow off. valid (fex x ((bv[8]) (x & {1}:bv[4]))) = {1}:bv[8]"
 	"Incompatible type information" FAIL_REGEX "%1:" REQUIRES bv)
-if(TEST test_repl-overflow_cmd-untyped_term_binder_of_two_widths_refused)
-	set_tests_properties(test_repl-overflow_cmd-untyped_term_binder_of_two_widths_refused
-		PROPERTIES WILL_FAIL TRUE)
-endif()
 
 # Calls: a fallback in a term has the function's type, and may not divide;
 # a call standing alone takes the type of the function or of its fallback.

@@ -19,14 +19,8 @@ add_repl_test(type_inference_paths-bare_cast_of_another_family_refused
 	"Incomplete type :bv in \\(bv\\) x:sbf = y:bv[.] The type needs a parameter[.]"
 	FAIL_REGEX "%[0-9]+:")
 
-# Known defect: the leaves of a cast operand of two widths are not refused;
-# inference accepts the term, and the solver stops on an operation over
-# bitvectors of different widths with no answer. Expected: a type error, as
-# for `x:bv[4] & y:bv[2] = z:bv[4]` outside a cast.
+# The leaves of a cast operand of two widths are refused, as for
+# `x:bv[4] & y:bv[2] = z:bv[4]` outside a cast.
 add_repl_test(type_inference_paths-cast_operand_of_two_widths_refused
 	"n (bv[8]) (x:bv[4] & y:bv[2]) = z:bv[8]"
 	"Incompatible type information" FAIL_REGEX "%[0-9]+:")
-if(TEST test_repl-type_inference_paths-cast_operand_of_two_widths_refused)
-	set_tests_properties(test_repl-type_inference_paths-cast_operand_of_two_widths_refused
-		PROPERTIES WILL_FAIL TRUE)
-endif()
