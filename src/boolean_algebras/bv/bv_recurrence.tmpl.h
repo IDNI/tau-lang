@@ -27,7 +27,7 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 		if (!(t.is_ba_constant() || t.is(T::bf_f) || t.is(T::bf_t)) || !typed(t))
 			return {};
 		auto bits = bv_case_split_detail::bits_of<node>(t.get(), p.width);
-		if (!bits || !p.valid(*bits)) return {};
+		if (!bits || !valid(*bits, p.width)) return {};
 		return word(*bits);
 	};
 	auto stream = [&](const T& t) {
@@ -132,7 +132,8 @@ std::optional<bv_recurrence> bv_recurrence::compile(tref spec) {
 		if (!add(add, r, t[0], word(1), 0)
 			|| !add(add, r, t[1], word() - word(1), 0)) return {};
 	}
-	for (auto& r : p.step) r.erase(r.begin()+2*n+p.input_ids.size(), r.end()-1);
+	const auto end = row::difference_type(2*n + p.input_ids.size());
+	for (auto& r : p.step) r.erase(r.begin()+end, r.end()-1);
 	if (!p.solve()) return {};
 	return p;
 }
