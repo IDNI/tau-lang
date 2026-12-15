@@ -642,8 +642,8 @@ private:
 };
 
 /**
- * @brief Coefficient of a minterm: the conjunction, typed @p type_id,
- * of the BA constants occurring at the top of @p m.
+ * @brief Coefficient of a minterm: the BA constants occurring at the top
+ * of @p m, typed @p type_id, conjoined and merged into one constant.
  */
 template <NodeType node>
 tref get_constant(minterm m, size_t type_id) {
@@ -655,7 +655,7 @@ tref get_constant(minterm m, size_t type_id) {
 	};
 	// FIXME convert vars to a set
 	trefs all_vs = tau::get(m).select_top(is_ba_constant);
-	return build_bf_and<node>(all_vs, type_id);
+	return fuse_constants<node>(build_bf_and<node>(all_vs, type_id));
 }
 
 /**
@@ -694,7 +694,8 @@ tref get_minterm(minterm m, size_t type_id) {
  * Precondition: @p disjoint is already pairwise disjoint in this sense.
  * @param options type_id selects the algebra of the coefficients;
  * splitter_one must be set for splitting a coefficient equal to 1.
- * @return The enlarged system, or nullopt when a required splitter is
+ * @return The enlarged system, or nullopt when the coefficient of @p m is
+ * zero once its constants are merged, or when a required splitter is
  * missing or degenerates to 0.
  */
 template <NodeType node>
@@ -708,8 +709,13 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 
 	LOG_TRACE << "add_minterm_to_disjoint/disjoint: " << LOG_VAL(disjoint);
 	LOG_TRACE << "add_minterm_to_disjoint/m: " << LOG_FM(m);
+	tref new_m = fuse_constants<node>(m);
+	if (tau::get(new_m).equals_F()) {
+		LOG_DEBUG << "Coefficient is zero once merged, no solution: "
+			<< LOG_FM(m);
+		return r.with_value(std::nullopt);
+	}
 	minterm_system<node> new_disjoint;
-	tref new_m = m;
 
 	for (tref d : disjoint) {
 		const auto& new_m_cte = tau::get(get_constant<node>(new_m, options.type_id));
@@ -806,8 +812,8 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
  * pairwise disjoint coefficients, by folding add_minterm_to_disjoint
  * over its elements (preparing Corollary 3.2's construction in
  * solve_minterm_system).
- * @return nullopt when a required splitter is missing or degenerate
- * (propagated from add_minterm_to_disjoint).
+ * @return nullopt when a coefficient is zero once merged or a required
+ * splitter is missing or degenerate (propagated from add_minterm_to_disjoint).
  */
 template <NodeType node>
 result<std::optional<minterm_system<node>>> make_minterm_system_disjoint(

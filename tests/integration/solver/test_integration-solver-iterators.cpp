@@ -380,6 +380,10 @@ TEST_SUITE("solve_minterm_system over sbf") {
 		CHECK( solves({ "{a}:sbf x != 0.", "({a}:sbf | {b}:sbf) x' != 0." }) );
 	}
 
+	TEST_CASE("a coefficient that is zero once merged gives no solution") {
+		CHECK( !solves({ "({a}:sbf & {a'}:sbf) x != 0." }) );
+	}
+
 	TEST_CASE("equal coefficients 1 take the splitter of one") {
 		CHECK( solves({ "x : sbf != 0.", "(x : sbf)' != 0." }) );
 	}
