@@ -434,7 +434,7 @@ make_table_provider(const ltl_aba_solution<node>& given)
 	std::vector<size_t> in_ap_idx;
 	std::vector<std::pair<std::string, tref>> input_atoms;
 	for (auto& p : sol.input_props) {
-		in_ap_idx.push_back(prop_to_ap.count(p) ? prop_to_ap.at(p) : no_ap_index);
+		in_ap_idx.push_back(ap_index_of(prop_to_ap, p));
 		input_atoms.emplace_back(p, prop_to_atom.at(p));
 	}
 
@@ -448,7 +448,7 @@ make_table_provider(const ltl_aba_solution<node>& given)
 	std::vector<size_t> step_guard_ap_idx;
 	for (int_t k : sol.step_guard_ks) {
 		const std::string& g = step_guard_prop(k);
-		step_guard_ap_idx.push_back(prop_to_ap.count(g) ? prop_to_ap.at(g) : no_ap_index);
+		step_guard_ap_idx.push_back(ap_index_of(prop_to_ap, g));
 	}
 	for (auto& p : sol.output_props) {
 		auto it = prop_to_atom.find(p);
@@ -481,7 +481,7 @@ make_table_provider(const ltl_aba_solution<node>& given)
 			continue;
 		}
 		flag_out_negated.push_back(*negated);
-		flag_out_ap_idx.push_back(prop_to_ap.count(p) ? prop_to_ap.at(p) : no_ap_index);
+		flag_out_ap_idx.push_back(ap_index_of(prop_to_ap, p));
 		flag_outputs.push_back(get_var_name<node>(fvars[0]));
 	}
 

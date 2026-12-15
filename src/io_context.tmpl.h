@@ -205,7 +205,14 @@ inline std::optional<std::string> file_input_stream::get() {
 			note_pending_report(std::move(rep));
 			return std::nullopt;
 		}
-		if (file.bad()) return std::nullopt;
+		// a read that failed (reading a directory on Linux sets badbit)
+		if (file.bad()) {
+			report rep;
+			rep.error(code::io_error, "failed to read file",
+				{{label::name, filename}});
+			note_pending_report(std::move(rep));
+			return std::nullopt;
+		}
 		LOG_DEBUG << "End of the input file " << filename;
 		return std::string{};
 	}
@@ -638,6 +645,7 @@ void io_context<node>::clear() {
 	inputs.clear();
 	outputs.clear();
 	adt_streams.clear();
+	adt_formals.clear();
 	input_remaps.clear();
 	output_remaps.clear();
 }

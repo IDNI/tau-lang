@@ -116,6 +116,12 @@ add_aiger_circuit_test(xor
 add_aiger_circuit_test(streams_named_like_propositions
 	"p0 : bv[1] := in console.\\np1 : bv[1] := out console.\\n(G (p1[t]:bv[1] = 1)) && (G ((p0[t]:bv[1] = 1) -> (F (p1[t]:bv[1] = 1))))"
 	"\naag 1 1 0 1 0\n2\n1\ni0 p0\no0 p1\n")
+# ltlsynt lowercases the names of its --ins and --outs lists, so a stream
+# whose name holds an uppercase letter goes to it as a proposition of Tau's
+# own, and the circuit names the stream.
+add_aiger_circuit_test(streams_named_with_uppercase_letters
+	"reqWrite : bv[1] := in console.\\ngrantRead : bv[1] := out console.\\n(always ((reqWrite[t]:bv[1] = 1) -> (grantRead[t]:bv[1] = 1)))"
+	"\naag [0-9]+ 1 [0-9]+ 1 [0-9]+\n.*\ni0 reqWrite\no0 grantRead\n")
 
 # More than 22 atoms of one type: the k-ary consistency pass walks their
 # positive subsets instead of enumerating minimal ones. o1 = o2, o2 = {1}

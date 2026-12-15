@@ -354,6 +354,27 @@ TEST_SUITE("file streams") {
 		CHECK(!in.get().has_value());
 	}
 
+#if defined(__linux__) && defined(__GLIBCXX__)
+	// A read that fails answers nullopt with a pending report naming the
+	// file, as get() promises. A directory opens here, and reading it sets
+	// badbit: get() left no report, and a run said only "failed to read
+	// from the input stream", without the cause.
+	TEST_CASE("a failed read leaves a report naming the file") {
+		const auto dir = suite_scratch_dir()
+			/ "tau_test_io_context_directory_input";
+		std::filesystem::create_directories(dir);
+		auto in = file_input_stream::make(dir.string());
+		REQUIRE(in.has_value());
+		(void)take_pending_report();
+		CHECK(!in.value()->get().has_value());
+		report rep = take_pending_report();
+		CHECK(report_has_code(rep, code::io_error));
+		std::stringstream os;
+		rep.print(os);
+		CHECK(os.str().find("failed to read file") != std::string::npos);
+	}
+#endif
+
 	// The failure branch of the file_output_stream constructor: a path whose
 	// parent directory does not exist cannot be opened for writing. make()
 	// reports it rather than throwing, and no stream is handed back.

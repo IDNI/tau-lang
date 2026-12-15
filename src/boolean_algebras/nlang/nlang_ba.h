@@ -49,14 +49,15 @@ template <NodeType node> size_t nlang_type_id();
 // Configuration: the `nlang-*` options of nlang_options.h, each loaded from
 // `TAU_NLANG_<NAME>`. nlang_llm.h holds the resolution rules.
 //   nlang-provider   — `openai` (chat completions) or `anthropic` (Messages
-//                       API). Empty: `anthropic` when the endpoint names an
-//                       anthropic host or when ANTHROPIC_API_KEY is the only
-//                       key, else `openai`.
-//   nlang-api-key    — required; falls back to the provider's own
-//                       OPENAI_API_KEY / ANTHROPIC_API_KEY. Without it every
-//                       oracle query returns a conservative default and a
-//                       warning is printed once.
-//   nlang-endpoint   — API base URL (default: https://api.openai.com/v1 or
+//                       API). Empty: `anthropic` when the endpoint contains
+//                       `anthropic`, or when no endpoint is given and
+//                       ANTHROPIC_API_KEY is the only key, else `openai`.
+//   nlang-api-key    — required; for the provider's own endpoint only, falls
+//                       back to its OPENAI_API_KEY / ANTHROPIC_API_KEY.
+//                       Without a key no query leaves the process, and a
+//                       question the structure leaves open is UNKNOWN.
+//   nlang-endpoint   — API base URL, https or http to this machine
+//                       (default: https://api.openai.com/v1 or
 //                       https://api.anthropic.com/v1)
 //   nlang-model      — openai: when empty no model is sent and the endpoint
 //                       picks its own. anthropic: claude-opus-5-5.
