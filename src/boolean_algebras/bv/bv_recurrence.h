@@ -45,6 +45,7 @@ public:
 		const std::string& target) const;
 
 private:
+	friend class bv_observer;
 	bv_recurrence() = default;
 	static constexpr size_t max_vars = 32, max_width = 384;
 

@@ -12,6 +12,9 @@ mixed widths, widening, products of variables, deeper history and general
 temporal properties are outside this path. The interpreter, its effects,
 error handling and metering are unchanged. Do not skip observable ticks.
 
+For a client that only needs one fixed linear readout at every tick,
+see the [optional streaming observer](bv_observer.md).
+
 ## Example
 
 ```tau

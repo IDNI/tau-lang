@@ -3,6 +3,7 @@
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "boolean_algebras/bv/bv_recurrence.h"
+#include "boolean_algebras/bv/bv_observer.h"
 #include <bitset>
 
 namespace {
@@ -57,6 +58,24 @@ TEST_CASE("Coupled equations with an even first pivot agree with concrete reacha
 		for (auto t : edge[s]) if (distance[t] == -1) {
 			distance[t] = distance[s] + 1;
 			queue.push_back(t);
+		}
+	}
+	// Follow every reachable edge with every weight pair. A different
+	// history reaching the same concrete state must give the same memory.
+	for (unsigned l = 0; l < 16; ++l) {
+		auto o = bv_observer::compile(*p, pair_at(l));
+		REQUIRE(o);
+		auto value = [&](unsigned s) { return two((s%4)*(l%4) + (s/4)*(l/4)); };
+		auto start = o->initial();
+		CHECK(start.value == value(9));
+		std::map<unsigned, bv_observer::memory> memory{{9, start.state}};
+		for (auto s : queue) for (unsigned u = 0; u < 4; ++u) {
+			auto t = edge[s][u];
+			auto out = o->next(memory.at(s), {{"i1", two(u)}});
+			REQUIRE(out);
+			CHECK(out->value == value(t));
+			auto pos = memory.emplace(t, out->state).first;
+			CHECK(pos->second == out->state);
 		}
 	}
 	for (unsigned l = 0; l < 16; ++l) for (unsigned k = 0; k < 4; ++k) {
@@ -174,4 +193,80 @@ TEST_CASE("Unsupported shapes give no verdict") {
 	auto refused = plan::compile<node_t>(parsed.value());
 	bv_widening = prev;
 	CHECK_FALSE(refused);
+}
+
+TEST_CASE("Emitted values may be forgotten, delayed balances may not") {
+	auto diff = read_system("o21[0]:bv[3] = {2}:bv[3] && o22[0]:bv[3] = {3}:bv[3] && "
+		"always (o21[t]:bv[3] = o21[t-1]:bv[3] + i21[t]:bv[3] && "
+		"o22[t]:bv[3] = o21[t-1]:bv[3]).");
+	REQUIRE(diff);
+	CHECK_FALSE(bv_observer::compile(*diff, {{"o21","001"}}));
+	auto direct = bv_observer::compile(*diff, {{"o21","001"},{"o22","111"}});
+	REQUIRE(direct);
+	CHECK(direct->state_bits() == 0);
+	CHECK(direct->initial().value == "111");
+	CHECK_FALSE(direct->next({}, {{"i21","102"}}));
+	CHECK_FALSE(direct->next({}, {{"i21","1"}}));
+	CHECK_FALSE(direct->next({}, {}));
+	CHECK_FALSE(direct->next({0}, {{"i21","111"}}));
+	auto tick = direct->next({}, {{"i21","110"}});
+	REQUIRE(tick);
+	CHECK(tick->value == "110");
+	CHECK(tick->state.empty());
+
+	auto lag = read_system("o21[0]:bv[3] = {0}:bv[3] && o22[0]:bv[3] = {0}:bv[3] && "
+		"o23[0]:bv[3] = {0}:bv[3] && always (o21[t]:bv[3] = o21[t-1]:bv[3] + i21[t]:bv[3] && "
+		"o22[t]:bv[3] = o22[t-1]:bv[3] + o21[t-1]:bv[3] && "
+		"o23[t]:bv[3] = o23[t-1]:bv[3] + o22[t-1]:bv[3]).");
+	REQUIRE(lag);
+	auto delayed = bv_observer::compile(*lag, {{"o21","000"},{"o22","000"},{"o23","001"}});
+	REQUIRE(delayed);
+	CHECK(delayed->state_bits() == 9);
+	CHECK_FALSE(delayed->next({0,2}, {{"i21","000"}}));
+	auto s = delayed->initial();
+	for (unsigned i = 0; i < 6; ++i) {
+		auto t = delayed->next(s.state, {{"i21", i ? "000" : "001"}});
+		REQUIRE(t);
+		CHECK(t->value == std::bitset<3>(i ? i*(i-1)/2 : 0).to_string());
+		s = *t;
+	}
+}
+
+TEST_CASE("An even observation crosses limb boundaries without cancelling its power of two") {
+	auto p = read_system("o24[0]:bv[384] = {0}:bv[384] && always "
+		"(o24[t]:bv[384] = o24[t-1]:bv[384] + {1}:bv[384]).");
+	REQUIRE(p);
+	std::string zeros(351, '0');
+	auto o = bv_observer::compile(*p, {{"o24", std::bitset<33>(3).to_string()+zeros}});
+	REQUIRE(o);
+	CHECK(o->state_bits() == 33);
+	auto s = o->initial();
+	REQUIRE(s.state.size() == 5);
+	for (size_t i = 1; i < 16; ++i) {
+		auto next = o->next(s.state, {});
+		REQUIRE(next);
+		CHECK(next->value == std::bitset<33>(3*i).to_string()+zeros);
+		s = *next;
+	}
+}
+
+TEST_CASE("Mixed precision coordinates share a byte") {
+	auto p = read_system("o25[0]:bv[8] = {7}:bv[8] && o26[0]:bv[8] = {1}:bv[8] && "
+		"always (o25[t]:bv[8] = o25[t-1]:bv[8] + {4}:bv[8] * i25[t]:bv[8] && "
+		"o26[t]:bv[8] = o26[t-1]:bv[8] + o25[t-1]:bv[8] + {2}:bv[8] * i26[t]:bv[8] - {7}:bv[8]).");
+	REQUIRE(p);
+	auto o = bv_observer::compile(*p, {{"o25","00000000"},{"o26","00000001"}});
+	REQUIRE(o);
+	CHECK(o->state_bits() == 13);
+	auto s = o->initial();
+	unsigned x = 7, y = 1;
+	auto byte = [](unsigned v) { return std::bitset<8>(v).to_string(); };
+	for (unsigned i = 0; i < 256; ++i) {
+		auto next = o->next(s.state, {{"i25",byte(i)},{"i26",byte(255-i)}});
+		REQUIRE(next);
+		y = (y+x+2*(255-i)-7)&255;
+		x = (x+4*i)&255;
+		CHECK(next->value == byte(y));
+		s = *next;
+	}
 }
