@@ -955,7 +955,8 @@ tref build_io_var_at(const node& io, tref var_name_node, tref offset_child,
 }
 
 // The offset `t` of an io variable, or `t - shift` when shift is given
-// (`t - 0` included).
+// (`t - 0` included). The shift is read back as an int_t (get_io_shift), so
+// it must fit one.
 template <NodeType node>
 tref build_io_time_offset(const std::string& t,
 	std::optional<size_t> shift = std::nullopt)

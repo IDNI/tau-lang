@@ -11,10 +11,10 @@ add_repl_test(hsb_literal-all_cancel "normalize o1[t]:hsb = {x[0] < x[0]}:hsb"  
 add_repl_test(hsb_literal-closed_bound   "normalize o1[t]:hsb = {1 <= x[0]}:hsb"           "-x\\[0\\] \\+ 1 <= 0")
 add_repl_test(hsb_literal-variable_closed "normalize o1[t]:hsb = {x[1] <= x[0]}:hsb"       "-x\\[0\\] \\+ x\\[1\\] <= 0")
 # `x[0] <= 1` and `1 < x[0]` are not elements: the hsb constant parser
-# refuses them (see hsb.tmpl.h), which surfaces as the same generic
-# constant-parse-failure report as hsb_literal-all_cancel above.
-add_repl_test(hsb_literal-noncanonical_closed "normalize o1[t]:hsb = {x[0] <= 1}:hsb" "Unable to parse" NO_FAIL_REGEX)
-add_repl_test(hsb_literal-noncanonical_open   "normalize o1[t]:hsb = {1 < x[0]}:hsb"  "Unable to parse" NO_FAIL_REGEX)
+# refuses them (see hsb.tmpl.h), and the refusal names the element the
+# algebra does have.
+add_repl_test(hsb_literal-noncanonical_closed "normalize o1[t]:hsb = {x[0] <= 1}:hsb" "only the open set exists, `x\\[0\\] - 1 < 0`" NO_FAIL_REGEX)
+add_repl_test(hsb_literal-noncanonical_open   "normalize o1[t]:hsb = {1 < x[0]}:hsb"  "only the closed set exists, `-x\\[0\\] \\+ 1 <= 0`" NO_FAIL_REGEX)
 # `-x[0]*2`: a negated variable times a coefficient
 add_repl_test(hsb_literal-negated_variable_times_coefficient "normalize o1[t]:hsb = {-x[0]*2 <= x[1]}:hsb" "-2\\*x\\[0\\] - x\\[1\\] <= 0")
 # Coefficients are exact rationals: 0.1 + 0.2 is 3/10, so `x < 0.1 + 0.2` and

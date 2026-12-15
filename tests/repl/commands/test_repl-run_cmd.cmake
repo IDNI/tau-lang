@@ -576,14 +576,24 @@ add_multiline_repl_test(run_cmd-braced_value-other_type
 # --- the continue-or-quit gate and finish_running ----------------------------
 # A spec constraining only time point 0 stops needing input, so the step loop
 # reaches the "no awaiting stream" case and asks whether to continue. Answering
-# q runs finish_running(), which prints the run's benchmark totals.
+# q runs finish_running(), which ends the run: `memory` then finds no run in
+# progress. Any other answer runs the next step.
 add_multiline_repl_test(run_cmd-continue_or_quit_prompt
 	"continue\\?"
 	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\n")
 
 add_multiline_repl_test(run_cmd-quit_finishes_run
-	"run:"
-	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nq\\n")
+	"continue\\? \\[Enter\\]/\\[q\\]: q\n.*memory\nno run in progress"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Execution step: 2"
+	STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nmemory\\nq\\n")
+
+# q or quit ends the run also with spaces around it and the period that ends
+# a command: the run takes no other step, and the next line is a command.
+add_multiline_repl_test(run_cmd-continue_or_quit_prompt_quit_with_a_period
+	"o1\\[0\\] := 1.*Quit\\."
+	FLAGS --benchmarks false
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[1\\]"
+	STDIN "run G(o1[t]:sbf = 1)\\n quit. \\nq\\n")
 
 # --- functional quantifiers over bitvector arithmetic -----------------------
 # A functional quantifier over bitvector arithmetic is decided bit by bit
@@ -949,3 +959,10 @@ add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizabl
 	"o2\\[0\\] := 1"
 	STDIN "run 1 step G((o2[t]:bv[1] = 1) || !((i3[t]:bv[1] = 1) S ((i2[t]:bv[1] = 1) && F(i3[t]:bv[1] = 1)))).\\n1\\nq\\n"
 	FAIL_REGEX "unrealizable|unsat|not executable|o2\\[0\\] := 0" REQUIRES ltlsynt bv)
+
+# A part with one alternative is solved once a step, by the step provider:
+# the selection of alternatives does not solve it first.
+add_repl_test(run_cmd-one_solve_per_part
+	"set benchmarks true. run 1 step (o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16])"
+	"produce_step_solution:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update")

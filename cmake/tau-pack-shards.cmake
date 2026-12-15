@@ -22,12 +22,15 @@
 # elsewhere the option falls back to 0 with a message. So it does when the
 # shared library is built: src/CMakeLists.txt compiles its sources without
 # target_setup(), so its shards would miss TAU_PACK_LAYERED. A list that has gone
-# stale (a listed function renamed or removed) fails to compile in a shard:
-# rerun scripts/gen-pack-instances.py on a build with -DTAU_PACK_SHARDS=0.
+# stale (a listed function renamed or removed, or its parameters changed) fails
+# to compile in a shard, and fails test_pack_instances_list in every test build
+# the list fits: correct the entry the error names, or rerun
+# scripts/gen-pack-instances.py on a build with -DTAU_PACK_SHARDS=0.
 #
-# Sets TAU_PACK_LAYERED, TAU_PACK_INSTANTIATION_SOURCES (what libTAU compiles
-# in place of instantiate_pack.cpp) and adds TAU_PACK_LAYERED to
-# TAU_DEFINITIONS, so every target of target_setup() sees the same choice.
+# Sets TAU_PACK_LAYERED, TAU_PACK_LIST_FITS, TAU_PACK_INSTANTIATION_SOURCES
+# (what libTAU compiles in place of instantiate_pack.cpp) and adds
+# TAU_PACK_LAYERED to TAU_DEFINITIONS, so every target of target_setup() sees
+# the same choice.
 include_guard(GLOBAL)
 
 set(TAU_PACK_SHARDS "0" CACHE STRING
@@ -41,23 +44,32 @@ set(TAU_PACK_INSTANTIATION_SOURCES instantiate_pack.cpp)
 set(_tau_pack_def "${PROJECT_SOURCE_DIR}/src/pack_instances.def")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_tau_pack_def}")
 
-if(TAU_PACK_SHARDS GREATER 0)
-	set(_why "")
-	if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC OR EMSCRIPTEN)
-		set(_why "it is generated for clang")
-	elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-		set(_why "it is generated for 64-bit Linux")
-	else()
-		file(STRINGS "${_tau_pack_def}" _list_pack
-			REGEX "^// TAU_PACK_INSTANCES_PACK ")
-		string(REPLACE "// TAU_PACK_INSTANCES_PACK " "" _list_pack "${_list_pack}")
-		file(STRINGS "${TAU_PACK_INCLUDE_DIR}/tau_pack.h" _this_pack
-			REGEX "^#define TAU_PACK_FULL_BAS ")
-		string(REPLACE "#define TAU_PACK_FULL_BAS " "" _this_pack "${_this_pack}")
-		if(NOT _list_pack STREQUAL _this_pack)
-			set(_why "it is generated for the pack ${_list_pack}")
-		endif()
+# Whether the list fits this build. TAU_PACK_LIST_FITS tells the tests too:
+# where it fits and the build is not layered, test_pack_instances_list checks
+# that every entry still names a template (tests/CMakeLists.txt).
+set(_why "")
+if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR MSVC OR EMSCRIPTEN)
+	set(_why "it is generated for clang")
+elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+	set(_why "it is generated for 64-bit Linux")
+else()
+	file(STRINGS "${_tau_pack_def}" _list_pack
+		REGEX "^// TAU_PACK_INSTANCES_PACK ")
+	string(REPLACE "// TAU_PACK_INSTANCES_PACK " "" _list_pack "${_list_pack}")
+	file(STRINGS "${TAU_PACK_INCLUDE_DIR}/tau_pack.h" _this_pack
+		REGEX "^#define TAU_PACK_FULL_BAS ")
+	string(REPLACE "#define TAU_PACK_FULL_BAS " "" _this_pack "${_this_pack}")
+	if(NOT _list_pack STREQUAL _this_pack)
+		set(_why "it is generated for the pack ${_list_pack}")
 	endif()
+endif()
+if(_why)
+	set(TAU_PACK_LIST_FITS OFF)
+else()
+	set(TAU_PACK_LIST_FITS ON)
+endif()
+
+if(TAU_PACK_SHARDS GREATER 0)
 	if(_why)
 		message(STATUS "TAU_PACK_SHARDS=${TAU_PACK_SHARDS} ignored: "
 			"src/pack_instances.def does not fit this build (${_why})")

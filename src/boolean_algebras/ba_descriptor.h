@@ -13,6 +13,7 @@
 #ifndef __IDNI__TAU__BOOLEAN_ALGEBRAS__BA_DESCRIPTOR_H__
 #define __IDNI__TAU__BOOLEAN_ALGEBRAS__BA_DESCRIPTOR_H__
 
+#include <compare>
 #include <concepts>
 #include <cstdint>
 #include <functional>
@@ -121,6 +122,15 @@ concept ba_has_can_solve = ba_has_descriptor_v<Node, BA>
 	&& requires(tref f) {
 		{ ba_descriptor<BA, Node>::can_solve(f) }
 			-> std::convertible_to<bool>; };
+
+/// A history-independent total order of constants for selecting an atomless
+/// witness. A BA whose literal spelling is ambiguous or depends on the session
+/// supplies this hook; otherwise its literal text orders its values.
+template <typename Node, typename BA>
+concept ba_has_witness_order = ba_has_descriptor_v<Node, BA>
+	&& requires(const BA& x, const BA& y) {
+		{ ba_descriptor<BA, Node>::witness_order(x, y) }
+			-> std::convertible_to<std::weak_ordering>; };
 
 /// @brief @p BA gives a definite satisfiability answer, nullopt when unknown:
 /// `sat_status(f)`.

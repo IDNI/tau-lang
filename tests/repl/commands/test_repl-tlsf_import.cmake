@@ -59,6 +59,19 @@ add_raw_repl_test(tlsf_import-signal_name_read_whole
 add_raw_repl_test(tlsf_import-signal_read_as_operator_refused
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { o; Go; } OUTPUTS { g; } GUARANTEE { G (Go -> g); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"a TLSF signal starts with a letter that Tau reads as an operator[^\n]*\\(name=Go\\)" NO_FAIL_REGEX REQUIRES hostfs)
+# A signal named like a stream Tau keeps for its own (w_<n>, the CTL*
+# witnesses, here) is refused, naming it, as a stream definition of the
+# REPL refuses it
+add_raw_repl_test(tlsf_import-reserved_stream_name_refused
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { w_a; } GUARANTEE { G (r -> w_a); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"a TLSF signal bears a name Tau keeps for its own streams[^\n]*\\(name=w_a\\)"
+	FAIL_REGEX "w_a : bv" REQUIRES hostfs)
+# TLSF declares disjoint inputs and outputs: a signal in both is refused,
+# naming it
+add_raw_repl_test(tlsf_import-input_and_output_refused
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { a; } OUTPUTS { a; g; } GUARANTEE { G (a -> g); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"a TLSF signal is declared both as an input and as an output \\(name=a\\)"
+	FAIL_REGEX "a : bv" REQUIRES hostfs)
 
 add_raw_repl_test(tlsf_import-undeclared_signal_refused
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } GUARANTEE { G z; } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"

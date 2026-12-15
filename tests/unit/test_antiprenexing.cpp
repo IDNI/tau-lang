@@ -619,6 +619,43 @@ TEST_SUITE("BlockAtomProfile") {
 		CHECK( p.positives == 0 );
 		CHECK( !p.all_negated() );
 	}
+
+	// An atom that holds no block variable is T or F for each value of the
+	// free variables, so it does not keep step 2a from distributing the
+	// block; told apart, it is counted on its own.
+	static block_atom_profile<node_t> profile_over_block(const char* sample) {
+		tref fm = get_nso_rr(sample).value().main->get();
+		const std::string block_var = get_var_name<node_t>(
+			tau::get(fm)[0].first());
+		while (is_child_quantifier<node_t>(fm))
+			fm = tau::get(fm)[0].second();
+		fm = normalize_atomic_formula_operators<node_t>(fm);
+		return profile_block_atoms<node_t>(fm,
+			eliminability<node_t>::arith_only(), false, [&](tref a) {
+				for (tref v : get_free_vars<node_t>(a))
+					if (get_var_name<node_t>(v) == block_var) return true;
+				return false;
+			});
+	}
+
+	TEST_CASE("an atom without a block variable leaves 2a's guard") {
+		auto p = profile_over_block("ex x (a = 0 || xb != 0).");
+		CHECK( p.positives == 0 );
+		CHECK( p.free_positives == 1 );
+		CHECK( p.negatives == 1 );
+		CHECK( p.all_negated() );
+		CHECK( !p.all_positive() );
+		// counted together, the census is mixed
+		CHECK( !profile("ex x (a = 0 || xb != 0).").all_negated() );
+	}
+
+	TEST_CASE("a negated atom without a block variable keeps 2b off") {
+		auto p = profile_over_block("ex x (a != 0 || xb = 0).");
+		CHECK( p.free_negatives == 1 );
+		CHECK( p.positives == 1 );
+		CHECK( !p.all_positive() );
+		CHECK( !p.all_negated() );
+	}
 }
 
 TEST_SUITE("BlockSkipPaths") {
@@ -784,9 +821,9 @@ TEST_SUITE("BlockSqueeze") {
 	TEST_CASE("2b: declines when the cross product exceeds the cap") {
 		// Four conjuncts of three disjuncts each: 3^4 = 81 > 64, so the
 		// multiplicative blow-up the cap exists to stop is refused and
-		// the general algorithm runs instead. block_squeeze_cap defaults
-		// to 0 (unlimited) since it became a runtime parameter, so the
-		// cap under test is set explicitly for this case's duration.
+		// the general algorithm runs instead. block_squeeze_cap is a
+		// runtime parameter, so the cap under test is set explicitly for
+		// this case's duration.
 		const size_t saved_cap = block_squeeze_cap;
 		block_squeeze_cap = 64;
 		std::string sample = "ex x (";
@@ -811,7 +848,7 @@ TEST_SUITE("BlockSqueeze") {
 	TEST_CASE("2b: declines when a disjunction exceeds the cap") {
 		// 65 disjuncts: over the cap by addition rather than
 		// multiplication, which is a separate guard. As above, the cap
-		// under test is set explicitly (the default is unlimited).
+		// under test is set explicitly.
 		const size_t saved_cap = block_squeeze_cap;
 		block_squeeze_cap = 64;
 		std::string sample = "ex x (";

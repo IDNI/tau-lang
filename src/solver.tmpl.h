@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <sstream>
+
 #include "splitter.h"
 
 #undef LOG_CHANNEL_NAME
@@ -558,7 +560,7 @@ struct minterm_inequality_system_iterator {
 			minterm_iterators.push_back(range.begin());
 			if (minterm_iterators.back() == range.end()) {
 				exhausted = true;
-				break;
+				return;
 			}
 		}
 		current = make_current_minterm_system();
@@ -938,7 +940,9 @@ result<tref> atomless_coefficient_splitter(tref cte, const solver_options& optio
 	result<tref> r;
 	TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
 	if (tau::get(cte).equals_1()) return r.with_value(options.splitter_one);
-	TAU_TRY(tref sr, tau_splitter(tau::get(tt(cte) | tau::ba_constant | tt::ref)));
+	tref value = tt(cte) | tau::ba_constant | tt::ref;
+	if (!value) return r.with_value(nullptr);
+	TAU_TRY(tref sr, tau_splitter(tau::get(value)));
 	return r.with_value(sr);
 }
 
@@ -953,7 +957,9 @@ result<tref> atomless_bad_splitter(tref cte) {
 	using tt = tau::traverser;
 	result<tref> r;
 	TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
-	TAU_TRY(tref sr, tau_splitter(tau::get(tt(cte) | tau::ba_constant | tt::ref), splitter_type::bad));
+	tref value = tt(cte) | tau::ba_constant | tt::ref;
+	if (!value) return r.with_value(nullptr);
+	TAU_TRY(tref sr, tau_splitter(tau::get(value), splitter_type::bad));
 	return r.with_value(sr);
 }
 
@@ -1460,19 +1466,116 @@ result<std::optional<solution<node>>> atomless_witness(const trefs& gs,
 	return r.with_value(std::move(sol));
 }
 
-// Deterministic ordering key for the atomless path: subtree_set's own
-// hash-first order folds in a ba_constant's storage-table index, an
-// allocation-order artifact that differs run to run for the same logical
-// value, so re-sort by the pretty-printed form instead, which is stable.
-// Scoped to the atomless entry point only.
+// A structural order of trees that reads no position in a pool: the
+// node kinds, types (by name), flags and payloads (a string by its text, a
+// constant by atomless_value_order), then the children left to right. A
+// tref's right child is its sibling, read only as the next of a list of
+// children. Identical trefs are identical subtrees and are skipped.
+template <NodeType node>
+std::weak_ordering atomless_tree_order(tref a, tref b);
+
+// The order of two constants: by the name of their algebra, then a tau
+// value by its rules, main formula and term, an algebra with a
+// witness_order hook by that hook, and any other by its literal spelling.
+template <NodeType node>
+std::weak_ordering atomless_value_order(const typename node::constant& a,
+	const typename node::constant& b)
+{
+	return std::visit([&](const auto& x) -> std::weak_ordering {
+		using BA = std::decay_t<decltype(x)>;
+		const BA* p = std::get_if<BA>(&b);
+		if (!p) {
+			auto name = [](const auto& v) -> std::string_view {
+				return ba_descriptor<std::decay_t<decltype(v)>, node>::type_name;
+			};
+			return name(x) <=> std::visit(name, b);
+		}
+		if constexpr (is_tau_ba_v<BA>) {
+			auto compare = [](const htref& l, const htref& r) {
+				return atomless_tree_order<typename BA::node>(
+					l ? l->get() : nullptr, r ? r->get() : nullptr);
+			};
+			const auto& l = x.nso_rr.rec_relations;
+			const auto& r = p->nso_rr.rec_relations;
+			if (l.size() != r.size()) return l.size() <=> r.size();
+			for (size_t i = 0; i < l.size(); ++i) {
+				if (auto c = compare(l[i].first, r[i].first); c != 0) return c;
+				if (auto c = compare(l[i].second, r[i].second); c != 0) return c;
+			}
+			if (auto c = compare(x.nso_rr.main, p->nso_rr.main); c != 0) return c;
+			return compare(x.term, p->term);
+		} else if constexpr (ba_has_witness_order<node, BA>) {
+			return ba_descriptor<BA, node>::witness_order(x, *p);
+		} else {
+			// A pack without an order hook uses its literal spelling.
+			std::ostringstream l, r;
+			l << x;
+			r << *p;
+			return l.view() <=> r.view();
+		}
+	}, a);
+}
+
+template <NodeType node>
+std::weak_ordering atomless_tree_order(tref a, tref b) {
+	using tau = tree<node>;
+	std::vector<std::pair<tref, tref>> tails;
+	bool siblings = false;
+	for (;;) {
+		if (a != b) {
+			if (!a || !b) return bool(a) <=> bool(b);
+			const auto& l = tau::get(a);
+			const auto& r = tau::get(b);
+			if (l.value.nt != r.value.nt)
+				return l.get_type_name() <=> r.get_type_name();
+			// Two type ids of one name compare equal here, so that the
+			// order stays a weak order (the next fields decide).
+			if (l.value.ba_type != r.value.ba_type)
+				if (auto c = ba_types<node>::name_or_invalid(
+					l.value.ba_type) <=> ba_types<node>::
+					name_or_invalid(r.value.ba_type); c != 0)
+					return c;
+			if (l.value.term != r.value.term) return bool(l.value.term) <=> bool(r.value.term);
+			if (l.value.ext != r.value.ext) return bool(l.value.ext) <=> bool(r.value.ext);
+			if (l.value.data != r.value.data) {
+				if (l.is_string()) return l.get_string() <=> r.get_string();
+				if (l.is_ba_constant()) {
+					auto c = atomless_value_order<node>(l.get_ba_constant(), r.get_ba_constant());
+					if (c != 0) return c;
+				} else return l.data() <=> r.data();
+			}
+			if (siblings && l.r != r.r) tails.emplace_back(l.r, r.r);
+			if (l.l != r.l) {
+				a = l.l;
+				b = r.l;
+				siblings = true;
+				continue;
+			}
+		}
+		if (tails.empty()) return std::weak_ordering::equivalent;
+		std::tie(a, b) = tails.back();
+		tails.pop_back();
+		siblings = true;
+	}
+}
+
+// Deterministic order for the atomless path: subtree_set's own hash-first
+// order folds in a ba_constant's storage-table index, an allocation-order
+// artifact that differs run to run for the same logical value, so re-sort
+// by the pretty-printed form instead. Distinct terms can print alike (a
+// type the printout leaves out, an nlang atom spelled like a compound):
+// atomless_tree_order decides between those, so the result does not
+// depend on the order of xs. Scoped to the atomless entry point only.
 template <NodeType node>
 trefs atomless_stable_sort(trefs xs) {
 	using tau = tree<node>;
+	if (xs.size() < 2) return xs;
 	std::vector<std::pair<std::string, tref>> keyed;
 	keyed.reserve(xs.size());
 	for (tref x : xs) keyed.emplace_back(tau::get(x).to_str(), x);
 	std::ranges::sort(keyed, [](const auto& a, const auto& b) {
-		return a.first < b.first;
+		if (auto c = a.first <=> b.first; c != 0) return c < 0;
+		return atomless_tree_order<node>(a.second, b.second) < 0;
 	});
 	trefs sorted;
 	sorted.reserve(xs.size());
@@ -1549,7 +1652,7 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
 	// Elimination order (atomless_witness always peels vars.front()) feeds
 	// intermediate-expression size directly: fix it to the same print-stable
 	// order as the rows, for the same reason.
-	vars = atomless_stable_sort<node>(vars);
+	vars = atomless_stable_sort<node>(std::move(vars));
 	LOG_DEBUG << "Atomless inequality system g_i != 0 with rows "
 		<< LOG_VAL(gs) << ", eliminating in order " << LOG_VAL(vars);
 
@@ -2889,10 +2992,6 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 	return r.with_assert_check_error(code::unsat, messages::no_solution_found);
 }
 
-/// The most rounds solve_form moves an extreme candidate to a solution
-/// strictly beyond it before it answers that no extreme was found.
-inline constexpr size_t solve_extreme_rounds = 32;
-
 /**
  * @brief The formula that holds of the solutions of @p form strictly beyond
  * @p cand: every variable at least (maximum) or at most (minimum) its value
@@ -2928,8 +3027,21 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // solutions have no extreme, and the other extremes of a path, so while
 // the formula has a solution strictly beyond the candidate, the candidate
 // moves to the extreme of those solutions. A formula whose solutions beyond
-// the candidate have no extreme, or that moves more than
-// solve_extreme_rounds times, has no extreme found (code::solver_error).
+// the candidate have no extreme has no extreme found (code::solver_error).
+//
+// The search has no round cap: it ends because the candidates are drawn
+// from a finite set and each one lies strictly beyond the one before, in
+// the order of each variable, so none repeats. A candidate takes its
+// values from the extreme mode of solve_paths only. A Boolean-algebra
+// value comes from find_extreme_solution, a constant an atom reads off, a
+// path assignment or the 0 or 1 of a variable left free: 0, 1 and Boolean
+// operations over the constants of the formula, even in an infinite
+// algebra, so a value of the finite subalgebra those constants generate.
+// The general-mode check beyond the candidate may split a value, but its
+// witness never becomes a candidate. A bitvector has finitely many values.
+// The extreme of a point type (qlt) is a constant of the formula. Narrowing
+// by `beyond` adds only constants of the candidate, which are in that set
+// already, so the set stays the one of the formula given.
 //
 // An extreme solve_paths took of the whole formula over a point type (qlt)
 // is not checked. It is least or greatest in the order of tuples of the
@@ -2957,7 +3069,7 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 	r.merge(std::move(first));
 	solver_options any = options;
 	any.mode = solver_mode::general;
-	for (size_t round = 0; round < solve_extreme_rounds; ++round) {
+	for (;;) {
 		tref beyond = beyond_solution<node>(form, cand, options.mode);
 		if (!beyond) return r.with_value(std::move(cand));
 		tref narrowed = tau::build_wff_and(form, beyond);
@@ -2989,9 +3101,6 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 		}
 		cand = std::move(next.value());
 	}
-	return r.with_error(code::solver_error,
-		options.mode == solver_mode::minimum
-			? messages::no_minimum_found : messages::no_maximum_found);
 }
 
 // ------------------------------------------------------------
@@ -2999,12 +3108,125 @@ static result<solution<node>> solve_form(tref form, solver_options options) {
 // ------------------------------------------------------------
 
 /** @internal @copydoc solve(tref, solver_options) @endinternal */
+// The conjuncts of @p form in groups that share no variable, in the order
+// of their first conjunct; empty when there are fewer than two groups or
+// when a conjunct may relate to another beyond its free variables: a
+// stream or a temporal operator (the steps link them), a constant of type
+// tau (an uninterpreted constant inside it is one value everywhere), or a
+// constant of a point type (a named point is one value everywhere).
+template <NodeType node>
+static std::vector<trefs> independent_conjuncts(tref form) {
+	using tau = tree<node>;
+	trefs conjs = get_cnf_wff_clauses<node>(form);
+	if (conjs.size() < 2) return {};
+	auto links_otherwise = [](tref n) {
+		const auto& t = tau::get(n);
+		return is_io_var<node>(n) || is_temporal_quantifier<node>(n)
+			|| (t.is_ba_constant() && (is_tau_type<node>(t.get_ba_type())
+				|| pack_type_is_non_aba_omcat<node>(t.get_ba_type())));
+	};
+	std::vector<size_t> parent(conjs.size());
+	for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
+	auto root = [&](size_t i) {
+		while (parent[i] != i) i = parent[i] = parent[parent[i]];
+		return i;
+	};
+	std::map<std::string, size_t> first_of;
+	for (size_t i = 0; i < conjs.size(); ++i) {
+		if (tau::get(conjs[i]).find_top(links_otherwise)) return {};
+		for (tref v : get_free_vars<node>(conjs[i])) {
+			auto [it, fresh] = first_of.emplace(variable_key<node>(v), i);
+			if (fresh) continue;
+			const size_t a = root(i), b = root(it->second);
+			// the smaller index stays the root: groups keep the order
+			// of their first conjunct
+			if (a < b) parent[b] = a; else parent[a] = b;
+		}
+	}
+	std::vector<trefs> groups;
+	std::map<size_t, size_t> group_of;
+	for (size_t i = 0; i < conjs.size(); ++i) {
+		auto [it, fresh] = group_of.emplace(root(i), groups.size());
+		if (fresh) groups.emplace_back();
+		groups[it->second].push_back(conjs[i]);
+	}
+	if (groups.size() < 2) return {};
+	return groups;
+}
+
+// solve_form of @p form, in general mode a group of independent conjuncts
+// at a time. The solutions of a conjunction of formulas that share no
+// variable are the unions of a solution of each, so a model is a model of
+// each group. Solving the groups apart keeps the cost of each group to its
+// own alternatives, where the paths of the whole are the product of
+// theirs. Minimum and maximum mode keep the formula whole: they answer for
+// the variables as written, which a group may have lost to a fold.
+//
+// @p decided is set when a group has no solution without having given up on
+// a value for its size or built one that failed its check: then the answer
+// is no solution, whatever another group gave up on.
+template <NodeType node>
+static result<solution<node>> solve_groups(tref form,
+	const solver_options& options, bool& decided)
+{
+	if (options.mode != solver_mode::general)
+		return solve_form<node>(form, options);
+	const auto groups = independent_conjuncts<node>(form);
+	if (groups.empty()) return solve_form<node>(form, options);
+	std::vector<std::set<std::string>> keys(groups.size());
+	for (size_t g = 0; g < groups.size(); ++g)
+		for (tref c : groups[g])
+			for (tref v : get_free_vars<node>(c))
+				keys[g].insert(variable_key<node>(v));
+	std::vector<trefs> asked(groups.size());
+	for (tref v : options.asked_points) {
+		const std::string k = variable_key<node>(v);
+		size_t g = 0;
+		while (g < groups.size() && !keys[g].contains(k)) ++g;
+		if (g == groups.size()) return solve_form<node>(form, options);
+		asked[g].push_back(v);
+	}
+	LOG_DEBUG << "Solving " << groups.size() << " groups of conjuncts that "
+		<< "share no variable, one at a time";
+	// Every group is solved: one with no solution answers for the whole,
+	// whichever group left another undecided.
+	solution<node> all;
+	std::optional<result<solution<node>>> failed;
+	for (size_t g = 0; g < groups.size(); ++g) {
+		solver_options part = options;
+		part.asked_points = asked[g];
+		const size_t hits = constant_size_hits;
+		const size_t unbuilt = unbuilt_value_hits;
+		auto r = solve_form<node>(
+			tree<node>::build_wff_and(groups[g]), part);
+		if (r.has_value()) {
+			for (auto& [var, value] : r.value()) all[var] = value;
+			continue;
+		}
+		// A group that gave up on a value, or built one that failed its
+		// check, does not know that it has no solution: solve answers it
+		// with the budget message or the internal error, unless another
+		// group has no solution.
+		if (report_fails_only_with(r.report(), code::unsat)
+			&& constant_size_hits == hits && unbuilt_value_hits == unbuilt)
+		{
+			decided = true;
+			return r;
+		}
+		if (!failed) failed.emplace(std::move(r));
+	}
+	if (failed) return std::move(*failed);
+	result<solution<node>> r;
+	return r.with_value(std::move(all));
+}
+
 template <NodeType node>
 result<solution<node>> solve(tref form, solver_options options) {
 	const size_t hits = constant_size_hits;
 	const size_t unbuilt = unbuilt_value_hits;
-	auto r = solve_form<node>(form, options);
-	if (r.has_value() || !report_has_code(r.report(), code::unsat))
+	bool decided = false;
+	auto r = solve_groups<node>(form, options, decided);
+	if (r.has_value() || decided || !report_has_code(r.report(), code::unsat))
 		return r;
 	if (constant_size_hits == hits) {
 		if (unbuilt_value_hits == unbuilt) return r;

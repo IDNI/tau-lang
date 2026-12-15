@@ -201,7 +201,7 @@ TEST_SUITE("qlt_codegen") {
 		// Every edge sets the output to a point of the gap, and the
 		// program holds that witness.
 		REQUIRE(d->outputs.size() == 1);
-		const std::string& name = d->outputs.front().cpp_name;
+		const std::string& name = d->outputs.front().prop;
 		size_t edges = 0;
 		for (const auto& out : d->edges)
 			for (const auto& e : out) {

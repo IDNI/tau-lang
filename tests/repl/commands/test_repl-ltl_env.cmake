@@ -365,6 +365,13 @@ add_repl_test(tref_budget_refuses_when_exhausted
 	"dnf (x & y) | z" "memory budget exhausted.*--tref-budget" NO_FAIL_REGEX NO_TRACE
 	FLAGS --tref-budget 1)
 
+# Over the budget the commands that release or only print what the session
+# holds still run; a command that builds trees is refused.
+add_repl_test(tref_budget_leaves_the_commands_that_build_nothing
+	"defs. hist. fragment ltl. memory. stop. dnf (x & y) | z"
+	"Definitions: empty.*history is empty.*fragment: ltl.*no run in progress.*memory budget exhausted"
+	NO_TRACE FLAGS --tref-budget 1 FAIL_REGEX "exhausted.*exhausted")
+
 # Unlimited is the shipped default: the same command answers normally.
 add_repl_test(tref_budget_unlimited_by_default
 	"dnf (x & y) | z" "xy\\|z" NO_TRACE

@@ -35,6 +35,16 @@ void check_verdict(const std::string& cmd, const std::string& fm,
 	CHECK(*v == expected);
 }
 
+// Whether @p cmd applied to @p fm gives no verdict and says so with the
+// UNKNOWN error (code::solver_error): a parse error, a refused budget or an
+// internal error alone is no UNKNOWN.
+bool unknown_verdict(const std::string& cmd, const std::string& fm) {
+	auto r = cmd == "sat" ? tau_api::sat(fm)
+		: cmd == "unsat" ? tau_api::unsat(fm)
+		: tau_api::valid(fm);
+	return !r.has_value() && report_has_code(r.report(), code::solver_error);
+}
+
 // The nodes of @p rep whose message is @p msg.
 size_t nodes_named(const report& rep, std::string_view msg) {
 	size_t n = 0;
@@ -125,9 +135,9 @@ TEST_SUITE("an undecided formula gives no verdict (issue #141)") {
 
 	TEST_CASE("sat, unsat and valid report UNKNOWN") {
 		const std::string fm = undecided_a;
-		CHECK(!verdict("sat", fm).has_value());
-		CHECK(!verdict("unsat", fm).has_value());
-		CHECK(!verdict("valid", "!(" + fm + ")").has_value());
+		CHECK(unknown_verdict("sat", fm));
+		CHECK(unknown_verdict("unsat", fm));
+		CHECK(unknown_verdict("valid", "!(" + fm + ")"));
 	}
 
 	// One satisfiable disjunct decides the disjunction.
@@ -396,12 +406,10 @@ TEST_SUITE("qlt order chains are decided (issue #141)") {
 	// A symbolic disequality can empty a variable the other constraints pin
 	// to one point.
 	TEST_CASE("a disequality can empty a pinned variable") {
-		auto v = verdict("sat", "a:qlt <= v:qlt && v:qlt <= a:qlt"
-			" && v:qlt != a:qlt");
-		CHECK(!(v.has_value() && *v));
-		v = verdict("sat", "all a (ex v ({1}:qlt <= v && v <= {1}:qlt"
-			" && v != a:qlt))");
-		CHECK(!(v.has_value() && *v));
+		check_verdict("sat", "a:qlt <= v:qlt && v:qlt <= a:qlt"
+			" && v:qlt != a:qlt", false);
+		check_verdict("sat", "all a (ex v ({1}:qlt <= v && v <= {1}:qlt"
+			" && v != a:qlt))", false);
 		// control: an open interval survives one removed point
 		check_verdict("sat", "all a (ex v (v:qlt > {1}:qlt"
 			" && v != a:qlt))", true);

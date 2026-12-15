@@ -227,6 +227,17 @@ TEST_SUITE("early_time_uncovered_reads") {
 		CHECK( uncovered("p(x) := [t > 0] -> o1[t-1] = x. G p(0)")
 			.empty() );
 	}
+
+	// The formula of `-φ` is a specification of its own: a guard outside
+	// does not cover its reads, a guard inside does
+	TEST_CASE("the formula of a semantic negation starts on its own") {
+		auto u = uncovered("G ([t > 0] -> -(o1[t-1] = 0))");
+		REQUIRE( u.size() == 1 );
+		CHECK( u[0].lookback == 1 );
+		CHECK( u[0].bound == 0 );
+		CHECK( uncovered("G (o2[t] = 0 && -(G ([t > 0] -> i1[t-1] = 0)))")
+			.empty() );
+	}
 }
 
 TEST_SUITE("early_time_warning") {
@@ -363,6 +374,54 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 
+	// A statement with A or E in it is never shifted, so a start written
+	// into it is a guard, and the guard put the path operator under `->`,
+	// where the engine has no sound reduction of A: sat refused each
+	// rewrite below, and gave the first formula F. With nothing to start
+	// later the statement is kept.
+	TEST_CASE("a path operator in a statement that starts later is refused") {
+		for (const char* src : { "(A o1[t-1] = 0) && "
+			"F ([t = 0] && o1[t] = 1)",
+			"(A o1[t] = 0) && (G o2[t-1] = 0)",
+			"G (o2[t] = 0 && A (o1[t-1] = 0))",
+			"!(E (o1[t-1] = 0)) && (G o2[t] = 0)",
+			"(E (o1[t-1] = 0)) && (G o2[t] = 0)" })
+		{
+			CAPTURE(src);
+			auto r = rewrite_explicit_time<node_t>(written(src));
+			REQUIRE( !r.has_value() );
+			std::stringstream os;
+			r.report().print(os);
+			CHECK( os.str().find("not rewritten: a path operator A or E in "
+				"a statement that starts after step 0") != std::string::npos );
+		}
+		CHECK( rewritten("(A o1[t] = 0) && (G o2[t] = 0)") != "ERROR" );
+	}
+
+	// Under the guard of an always or a sometimes statement the engine
+	// still reduces an E read positively and an A read negatively (`E !`),
+	// and an A or E inside a semantic negation, which it decides with the
+	// formula of the negation before it reads the guard: sat of each kept
+	// formula below and of its rewrite agree. An E read negatively there
+	// is `A !` under `->`, which has no reduction.
+	TEST_CASE("a path operator the guard keeps reduced is kept") {
+		for (const char* src : {
+			"G (o2[t-1] = 0 && -(A (F i1[t] = 1)))",
+			"(G o3[t-1] = 0) && G (o2[t] = 0 && -(A (F i1[t] = 1)))",
+			"(G o3[t-1] = 0) && G (o2[t] = 0 && E (F o1[t] = 1))",
+			"(G o3[t-1] = 0) && G (o2[t] = 0 && !(A (F o1[t] = 1)))" })
+		{
+			CAPTURE(src);
+			const std::string out = rewritten(src);
+			CHECK( out != "ERROR" );
+			CHECK( out.find("[t > 0] ->") != std::string::npos );
+		}
+		CHECK( rewritten("(G o3[t-1] = 0) && G (o2[t] = 0 && "
+			"!(E (F o1[t] = 1)))") == "ERROR" );
+		CHECK( rewritten("(G o3[t-1] = 0) && G (o2[t] = 0 && "
+			"(A (F o1[t] = 1) <-> o4[t] = 0))") == "ERROR" );
+	}
+
 	// Beside U, R, W or a past operator the engine does not start a
 	// negated sometimes with the always part (review c14-04): `sat` of the
 	// first formula is F today, and a rewrite that guards `G o3` from step 2
@@ -455,6 +514,26 @@ TEST_SUITE("rewrite_explicit_time") {
 				"definition calls") != std::string::npos );
 		}
 		CHECK( rewritten("g(x, z) := x = z. T") == "g(x, z) := (x = z). T." );
+	}
+
+	// The text of a constant written with the type of another algebra is
+	// no specification: it reads no stream (below), and call-like text in
+	// it is no call. It was read as a formula of tau, and `h(0)` refused
+	// the rewrite as a definition call.
+	TEST_CASE("call-like text in a constant of another algebra is no call") {
+		for (const char* src : { "G o2[t] = { h(0) }:sbf && o3[t-1] = 0",
+			"(G o3[t-1] = 0) && (G o2[t] = { h(0) }:sbf)" })
+		{
+			CAPTURE(src);
+			tref w = written(src);
+			REQUIRE( w != nullptr );
+			CHECK( refusal(w) == "" );
+		}
+		// as a constant of tau it is a call
+		tref w = written("(G o3[t-1] = 0) && (G o2[t] = { h(0) }:tau)");
+		REQUIRE( w != nullptr );
+		CHECK( refusal(w).find("explicit does not rewrite a formula with "
+			"definition calls") != std::string::npos );
 	}
 
 	// The formula in a `{ }` constant is not rewritten, so a constant that
@@ -573,6 +652,60 @@ TEST_SUITE("rewrite_explicit_time") {
 		}
 	}
 
+	// Today `-φ` is decided apart, φ started at its own deepest read: the
+	// reads in φ do not start the always part around it. sat of the first
+	// formula is F (o2[0] = 0 and o2[0] = 1); guarding the always part from
+	// step 1, as their lookback asked, made it T. φ is rewritten as a
+	// specification of its own, with guards only; without a read back, φ
+	// is kept as it is. The statement around it is guarded, not shifted.
+	TEST_CASE("a semantic negation is a specification of its own") {
+		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t-1] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
+			"-(always ([t > 0] -> i1[t-1] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)." );
+		// today φ starts at step 1, where its always part (o2[t] = 0)
+		// leaves o2[0] free: φ is realizable and `-φ` is F
+		CHECK( rewritten("G (o3[t] = 0 && -((G (o2[t] = 0 && "
+			"o1[t-1] = 0)) && F ([t = 0] && o2[t] = 1)))") == "always "
+			"(o3[t] = 0 && -(always ([t > 0] -> o2[t] = 0 && o1[t-1] = 0) "
+			"&& F ([t = 0] && o2[t] = 1)))." );
+		// nested: each formula on its own
+		CHECK( rewritten("G (o3[t] = 0 && -(G (o2[t] = 0 && "
+			"-(G i1[t-2] = 0))))") == "always (o3[t] = 0 && -(always "
+			"(o2[t] = 0 && -(always ([t > 1] -> i1[t-2] = 0)))))." );
+		// a formula that reads no stream back is kept as it is, whatever
+		// its shape (a path operator at its top would be refused)
+		CHECK( rewritten("G (o3[t] = 0 && -(A (F i1[t] = 1)) && "
+			"-(G i1[t-1] = 0))") != "ERROR" );
+		// a second rewrite keeps the first
+		for (const char* src : {
+			"(G (o2[t] = 0 && -(G i1[t-1] = 0))) && F ([t = 0] && o2[t] = 1)",
+			"G (o3[t] = 0 && -(G (o2[t] = 0 && -(G i1[t-2] = 0))))" })
+		{
+			const std::string once = rewritten(src);
+			CAPTURE(once);
+			REQUIRE( once != "ERROR" );
+			CHECK( rewritten(once) == once );
+		}
+		// a refusal inside φ refuses the whole
+		auto r = rewrite_explicit_time<node_t>(written("G (o3[t] = 0 && "
+			"-((o1[t-1] = 0) <-> (G o2[t] = 0)))"));
+		REQUIRE( !r.has_value() );
+		std::stringstream os;
+		r.report().print(os);
+		CHECK( os.str().find("in the formula of a semantic negation")
+			!= std::string::npos );
+		// a definition is not rewritten: a read back in the formula of a
+		// semantic negation in it refuses
+		CHECK( rewritten("p(x) := -(G o1[t-1] = x). G o2[t] = 0")
+			== "ERROR" );
+		CHECK( rewritten("(G (o2[t] = 0 && -(G i1[t] = 0))) && "
+			"F ([t = 0] && o2[t] = 1)") == "always (o2[t] = 0 && "
+			"-(always i1[t] = 0)) && F ([t = 0] && o2[t] = 1)." );
+		CHECK( rewritten("(G o2[t-1] = 0) && -(i1[t] = 0)") == "always "
+			"([t > 0] -> o2[t-1] = 0) && always ([t > 0] -> -(i1[t] = 0))." );
+	}
+
 	TEST_CASE("the operand of H is guarded as well as the witness of O") {
 		std::string r = rewritten("H (O (o1[t-1] = 1))");
 		CAPTURE(r);
@@ -599,6 +732,67 @@ TEST_SUITE("rewrite_explicit_time") {
 		CAPTURE(r);
 		CHECK( r.find("always o2[0] = 0 && always ([t > 0] -> o2[t] = "
 			"o2[t-1])") != std::string::npos );
+	}
+
+	// A fixed initializer that compares with a { } constant is one as
+	// well: the engine asks `o2[0] = { 1 }:sbf` during the warm-up, as it
+	// asks `o2[0] = 0`. It was guarded with the rest, and on a finite trace
+	// that ends before the guard opens the guard dropped it: the rewrite of
+	// the formula below was T under finite semantics, the formula F.
+	TEST_CASE("a fixed initializer with a { } constant keeps a G of its own") {
+		const std::string src = "(G (o2[0]:sbf = { 1 }:sbf && o1[t]:sbf = "
+			"o1[t-1]:sbf)) && F ([t = 0] && o2[t]:sbf = 0)";
+		const std::string want = "always o2[0]:sbf = { 1 }:sbf && always "
+			"([t > 0] -> o1[t]:sbf = o1[t-1]:sbf) && F ([t = 0] && "
+			"o2[t]:sbf = 0).";
+		CHECK( rewritten(src) == want );
+		const std::string saved = ltl_semantics_param;
+		struct restore { std::string s; ~restore() {
+			ltl_semantics_param = s; } } r{ saved };
+		ltl_semantics_param = "finite";
+		const auto out = rewritten(src);
+		CAPTURE(out);
+		CHECK( out == want );
+		// in an alternative it keeps no G of its own: refused
+		CHECK( rewritten("((G (o1[0] = { 1 }:sbf && o1[t] = o1[t-1])) || "
+			"(G o2[t] = 1)) && F ([t = 0] && o1[t] = 0 && o2[t] != 1)")
+			== "ERROR" );
+		if (ltlsynt_available()) {
+			auto before = api<node_t>::sat(src);
+			auto after = api<node_t>::sat(out.substr(0, out.size() - 1));
+			REQUIRE( before.has_value() );
+			REQUIRE( after.has_value() );
+			CHECK_FALSE( before.value() );
+			CHECK_FALSE( after.value() );
+		}
+	}
+
+	// A conjunct that holds a { } constant and no stream says the same at
+	// every step as well: it keeps a G of its own. On the tip it stayed
+	// under the guard, and under finite semantics the rewrite was T, the
+	// formula F.
+	TEST_CASE("a conjunct with only a { } constant keeps a G of its own") {
+		const std::string src = "G ({ o1[t] = 0 }:tau = 0 && "
+			"o3[t] = o3[t-1])";
+		// on infinite traces the always part is shifted
+		CHECK( rewritten(src).find("o3[t+1] = o3[t]") != std::string::npos );
+		const std::string saved = ltl_semantics_param;
+		struct restore { std::string s; ~restore() {
+			ltl_semantics_param = s; } } r{ saved };
+		ltl_semantics_param = "finite";
+		const auto out = rewritten(src);
+		CAPTURE(out);
+		CHECK( out.rfind("always {", 0) == 0 );
+		CHECK( out.find("}:tau = 0 && always ([t > 0] -> "
+			"o3[t] = o3[t-1]).") != std::string::npos );
+		if (ltlsynt_available()) {
+			auto before = api<node_t>::sat(src);
+			auto after = api<node_t>::sat(out.substr(0, out.size() - 1));
+			REQUIRE( before.has_value() );
+			REQUIRE( after.has_value() );
+			CHECK_FALSE( before.value() );
+			CHECK_FALSE( after.value() );
+		}
 	}
 
 	TEST_CASE("a constant named <:untyped> is printed as it is") {

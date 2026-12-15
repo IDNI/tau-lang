@@ -32,6 +32,11 @@ struct block_atom_profile {
 	/// Count of atoms neither fast path can handle: `bf_lt`, `bf_lteq`,
 	/// `wff_ref`, nested quantifiers, negations of any of those.
 	size_t others = 0;
+	/// Counts of `f = 0` and `!(f = 0)` atoms that hold no block variable,
+	/// when the census was asked to tell them apart (`profile_block_atoms`'s
+	/// @p holds_block_var); such an atom is in neither count above.
+	size_t free_positives = 0;
+	size_t free_negatives = 0;
 	/// Any node the eliminability analysis skips, anywhere in the formula.
 	bool skip_content = false;
 	/// Any node carrying a BA type that has atoms -- `bool`, or one whose
@@ -47,9 +52,11 @@ struct block_atom_profile {
 	/// `bv[1]`, `ex x (x != 0 && x' != 0)` is F while the distributed
 	/// `ex x (x != 0) && ex x (x' != 0)` is T. `!skip_content` alone does not
 	/// establish atomlessness (an analysis that skips nothing passes it), so
-	/// the guard also requires `!atomic_ba_content`.
-	/// @return true when every atom is a negated equation and nothing is
-	///         skipped or atomic.
+	/// the guard also requires `!atomic_ba_content`. An atom that holds no
+	/// block variable is a constant for the law, whatever its sign: the
+	/// distribution leaves it unbound.
+	/// @return true when every atom over the block is a negated equation
+	///         and nothing is skipped or atomic.
 	bool all_negated() const {
 		return !skip_content && !atomic_ba_content && others == 0
 			&& positives == 0 && negatives > 0;
@@ -60,7 +67,8 @@ struct block_atom_profile {
 	///         consulted.
 	bool all_positive() const {
 		return !skip_content && others == 0
-			&& negatives == 0 && positives > 0;
+			&& negatives == 0 && free_negatives == 0
+			&& positives + free_positives > 0;
 	}
 };
 
@@ -88,12 +96,16 @@ struct block_atom_profile {
  *        (the default); the two hot call sites in `anti_prenex_block` only read
  *        the guards, and pay a full traversal per node per recursion level
  *        without this.
+ * @param holds_block_var When set, an equation or negated equation for
+ *        which it is false is counted in `free_positives`/`free_negatives`
+ *        instead of `positives`/`negatives`.
  * @return The census.
  * @endinternal
  */
 template<NodeType node>
 block_atom_profile<node> profile_block_atoms(tref formula,
-	const eliminability<node>& el, bool guards_only = false);
+	const eliminability<node>& el, bool guards_only = false,
+	const std::function<bool(tref)>& holds_block_var = {});
 
 } // namespace idni::tau_lang
 

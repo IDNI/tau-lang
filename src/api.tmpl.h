@@ -295,6 +295,12 @@ void api<node>::set_max_revision_alts(size_t n) {
 }
 
 template <NodeType node>
+void api<node>::set_revision_history_steps(size_t n) {
+	// what a run keeps; no normalization or decision reads it
+	interpreter<node>::revision_history_steps = n;
+}
+
+template <NodeType node>
 void api<node>::set_max_consistency_subsets(size_t n) {
 	option_change_guard<node> guard;
 	max_consistency_subsets_param = api_count_param(n);
@@ -566,6 +572,11 @@ size_t api<node>::get_max_revision_alts() {
 }
 
 template <NodeType node>
+size_t api<node>::get_revision_history_steps() {
+	return interpreter<node>::revision_history_steps;
+}
+
+template <NodeType node>
 size_t api<node>::get_max_consistency_subsets() {
 	return max_consistency_subsets();
 }
@@ -708,6 +719,8 @@ std::span<const typename api<node>::count_limit> api<node>::count_limits() {
 		{ "spec_size_warn", &a::set_spec_size_warn, &a::get_spec_size_warn },
 		{ "max_revision_alts", &a::set_max_revision_alts,
 			&a::get_max_revision_alts },
+		{ "revision_history_steps", &a::set_revision_history_steps,
+			&a::get_revision_history_steps },
 		{ "max_consistency_subsets", &a::set_max_consistency_subsets,
 			&a::get_max_consistency_subsets },
 		{ "cache_bound", &a::set_cache_bound, &a::get_cache_bound },
@@ -1041,9 +1054,10 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 		result<tref> r;
 		// Try parsing as a full spec first (which handles multiline and
 		// formula inputs); fall back to a bare bf term if that fails.
-		// The spec attempt is quiet: its parse errors reach the report only
-		// when the term fallback also fails, so a bare term carries no
-		// spurious errors.
+		// A spec that parses keeps its report, its warnings included. A
+		// failed spec attempt is quiet: its parse errors reach the report
+		// only when the term fallback also fails, so a bare term carries
+		// no spurious errors.
 		tau_spec<node> spec;
 		result<tref> spec_r;
 		tref expr = nullptr;
@@ -1057,6 +1071,7 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 				spec_r.error(code::parse_error, error);
 		}
 		if (expr) {
+			r.merge(std::move(spec_r));
 			return r.with_assert_check_value(expr);
 		}
 		auto term_val = r.merge_take(get_term(expression, simplified));
@@ -1440,13 +1455,12 @@ template <NodeType node>
 result<tref> api<node>::pnf(tref expr) {
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(auto simplified, simplify(expr));
-		TAU_TRY(tref a, apply_all_defs(simplified));
-		TAU_TRY(tref p, tau_lang::pnf<node>(a));
-		if (!p) r.error(code::internal_error, "PNF conversion failed");
-		else    r = p;
-		DBG(assert(r.is_well_formed());)
-		return r;
+		if (!expr) return r.with_assert_check_error(
+			code::invalid_argument, messages::invalid_arguments);
+		// The answer is the same for every formula: it is not typed (typing
+		// commits the types of its streams) and its definitions are not
+		// applied.
+		return tau_lang::pnf<node>(expr);
 	});
 }
 
@@ -1809,9 +1823,16 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		auto pipeline = [&] {
 			return is_ltl_aba_realizable<node>(target, 0, true);
 		};
+		// The satisfiability of fm, decided once: the shortcut on an
+		// unsatisfiable formula and by_sat both read it.
+		std::optional<result<bool>> sat_r;
+		auto sat_once = [&]() -> result<bool>& {
+			if (!sat_r) sat_r.emplace(sat_prepared(fm));
+			return *sat_r;
+		};
 		auto by_sat = [&](result<bool>& verdict) -> std::optional<bool> {
 			if (verdict.has_value() || !sat_decides) return std::nullopt;
-			auto s = sat_prepared(fm);
+			result<bool>& s = sat_once();
 			if (!s.has_value()) return std::nullopt;
 			// the answer is the one of sat: a tool the pipeline lacked
 			// would read as its word
@@ -1823,6 +1844,28 @@ result<bool> api<node>::decide_realizable(tref fm) {
 				std::move(pipeline));
 			return r.merge_take(std::move(s));
 		};
+		// The satisfiability asked on the way when the verdict is not its
+		// own: a rejected candidate. Beside a failure of the pipeline that
+		// it would have decided, its errors explain that failure too;
+		// otherwise no print shows what it says.
+		auto keep_sat = [&](const result<bool>& verdict) {
+			if (!sat_r) return;
+			const bool explains = !verdict.has_value() && sat_decides;
+			report asked;
+			append_rejected_candidate(asked, explains
+				? "the formula reads no input, and its satisfiability, "
+					"which would decide it, gave no verdict either"
+				: "the satisfiability of the formula does not give its "
+					"realizability",
+				TAU_TO_STR(fm), std::move(*sat_r).report(), !explains);
+			if (!explains) hide_rejected_candidates(asked,
+				[](const std::string& m) {
+					LOG_DEBUG << "Satisfiability asked before the "
+						"realizability verdict: " << m;
+				});
+			r.append(std::move(asked));
+			sat_r.reset();
+		};
 		if (has_ctl_star_operators<node>(fm)) {
 			return checked(is_ctl_star_realizable<node>(target, 0, true));
 		} else if (realizability_has_game_operators<node>(fm)) {
@@ -1831,19 +1874,21 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			// realizability procedure directly.
 			auto verdict = pipeline();
 			if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
+			keep_sat(verdict);
 			return checked(std::move(verdict));
-		} else if (auto s = is_formula(fm) ? sat_prepared(fm) : result<bool>();
-			s.has_value() && !s.value()) {
+		} else if (is_formula(fm) && sat_once().has_value()
+			&& !sat_once().value()) {
 			// unsat(fm) => unrealizable(fm): reject without running
 			// synthesis. An undecided sat (error) is not a decided
 			// false, so it falls through to the real check below.
-			return adopt(std::move(s));
+			return adopt(std::move(*sat_r));
 		}
 		// realizable() needs the real verdict, and only
 		// is_ltl_aba_realizable can report a fragment it has no game
 		// construction for.
 		auto verdict = pipeline();
 		if (auto v = by_sat(verdict)) return checked(result<bool>(*v));
+		keep_sat(verdict);
 		return checked(std::move(verdict));
 	});
 }
@@ -2119,9 +2164,9 @@ result<bool> api<node>::decide_sat(tref fm, free_variable_reading& read,
 			&& run_leaves_free(written))
 		{
 			TAU_TRY(bool v, std::move(verdict));
-			r.warning("this T is not checked on a run of its program "
-				"(self-check): run refuses a specification with a free "
-				"variable");
+			r.warning("the satisfiability verdict T is not checked on a "
+				"run of its program (self-check): run refuses a "
+				"specification with a free variable");
 			return r.with_assert_check_value(v);
 		}
 		TAU_TRY(bool v, checked_realizable_verdict<node>(written, fm,
@@ -2441,13 +2486,11 @@ result<bool> api<node>::decide_valid(tref fm) {
 				if (auto p = negation_of(written); p.has_value())
 					program = p.value();
 			}
-			auto s = decide_sat(negation, program);
-			if (!s.has_value()) {
-				// the error of sat says why it gave no verdict
-				r.merge(std::move(s));
-				return pass_on_no_verdict(r);
-			}
-			return r.with_assert_check_value(!s.value());
+			// the report of sat is the reason for the verdict, or the
+			// error that says why it gave none
+			auto s = r.merge_take(decide_sat(negation, program));
+			if (!s) return pass_on_no_verdict(r);
+			return r.with_assert_check_value(!*s);
 		}
 		// whole-query BA fast path; falls through when undecided.
 		if (auto fast = ba_fast_path_valid<node>(fm); fast.has_value()) {
@@ -2631,7 +2674,8 @@ result<subtree_map<node, tref>> api<node>::lgrs(tref equation) {
 		}
 		tref equality = tt(eq) | tau::bf_eq | tt::ref;
 		if (!eq || !equality)
-			return r.with_assert_check_error(code::invalid_argument, messages::invalid_arguments);
+			return r.with_assert_check_error(code::invalid_argument,
+				"lgrs takes one equation between Boolean terms");
 		// Exclude non-Boolean operations from equation. The two sides live under
 		// the bf_eq, not under `eq`: `eq` is the wff wrapping it and has a
 		// single child.
@@ -2848,11 +2892,13 @@ result<interpreter<node>> api<node>::get_interpreter(
 
 template <NodeType node>
 result<interpreter<node>> api<node>::get_interpreter(
-	tau_spec<node>& spec,
+	tau_spec<node>& caller_spec,
 	interpreter_options& options)
 {
 	return with_budget<node>([&] {
 		result<interpreter<node>> r;
+		// built in the modes below on a copy: the caller's spec keeps its own
+		tau_spec<node> spec = caller_spec;
 		// See the tref overload above: remaps are assigned into the global
 		// io_context only once every validation step has succeeded.
 		auto& ctx = *definitions<node>::instance().get_io_context();

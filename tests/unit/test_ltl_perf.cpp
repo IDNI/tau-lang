@@ -21,18 +21,11 @@
 using namespace idni::tau_lang;
 using clock_t_ = std::chrono::steady_clock;
 
-// Returns elapsed seconds for one synthesis call.
+// Returns elapsed seconds for one synthesis call. A spec that does not parse
+// and an undecided verdict fail the test rather than reading as unrealizable.
 static double timed_realizable(const char* s, bool* result = nullptr) {
 	auto t0 = clock_t_::now();
-	auto nso = get_nso_rr<node_t>(tau::get(s).value_or(nullptr));
-	bool r = false;
-	if (nso.has_value()) {
-		tref fm = nso.value().main->get();
-		if (fm) {
-			auto sat = is_tau_formula_sat<node_t>(fm);
-			r = sat.has_value() && sat.value();
-		}
-	}
+	const bool r = sat_or_fail(s);
 	auto t1 = clock_t_::now();
 	if (result) *result = r;
 	return std::chrono::duration<double>(t1 - t0).count();
@@ -124,7 +117,7 @@ TEST_SUITE("LTL perf (performance regression)") {
 
 	// ── medium formulas (< 15s each) ──────────────────────────────────────────
 
-	TEST_CASE("PERF-M01: G(F(o=i)) repeated match — < 15s") {
+	TEST_CASE("PERF-M01: G(F(o=i)) repeated match — < 15s" * doctest::skip(!ltlsynt_available())) {
 		if (skip_perf()) { MESSAGE("TAU_LTL_SKIP_PERF=1 — skipped"); return; }
 		bool r;
 		double sec = timed_realizable("G (F ((o1[t] = 1) && (i1[t] = 1))).", &r);

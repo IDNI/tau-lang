@@ -63,6 +63,23 @@ std::unordered_map<std::string, size_t>& rule_hit_counts();
 template <NodeType node>
 void flush_rule_counts(report& rep);
 
+/** @brief The work of the check that a definition rule leaves alone a call
+ * that an earlier rule of its head signature rewrites (see @ref
+ * nso_rr_apply(const rewriter::rules&, tref)), accumulated while @ref
+ * rule_counting is set. */
+struct earlier_rule_check_counts {
+	/// nodes at which a rule's rewrite was compared with the node as it
+	/// was, to find the calls the rule matched
+	size_t nodes = 0;
+	/// matches of an earlier rule's head tried on a call
+	size_t heads = 0;
+};
+
+/** @brief The @ref earlier_rule_check_counts accumulated so far; one
+ * instance per @p node. */
+template <NodeType node>
+earlier_rule_check_counts& earlier_rule_checks();
+
 /**
  * @brief Apply a sequence of rewriting rules to @p n, one after another.
  *

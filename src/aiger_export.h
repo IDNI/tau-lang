@@ -34,10 +34,10 @@ namespace aiger_detail {
 // The bits read by the atoms, and the history and frozen outputs they
 // need.
 struct bits {
-	/// A stream's name as a proposition of Spot's formula language, where
-	/// a stream named `true` or `false` would read as a constant: double
-	/// quotes make any name a proposition. ltlsynt's --ins and --outs and
-	/// the circuit's symbols take the name itself.
+	/// A stream's proposition in Spot's formula language, where a stream
+	/// named `true` or `false` would read as a constant: double quotes make
+	/// any name a proposition. ltlsynt's --ins and --outs take the
+	/// proposition itself.
 	static std::string quoted(const std::string& name) {
 		return "\"" + name + "\"";
 	}
@@ -46,20 +46,37 @@ struct bits {
 	/// x[k] at a fixed position: an output that holds x's value at step k
 	/// at every step
 	std::map<std::pair<std::string, int_t>, std::string> fixed;
+	/// The proposition of each stream: its name, or `_u<k>` for a name with
+	/// an uppercase letter. ltlsynt lowercases the names of its --ins and
+	/// --outs lists and reads the propositions of its formula as written,
+	/// so it matches such a name with neither list. A stream name starts
+	/// with a letter, so no stream is named `_u<k>`.
+	std::map<std::string, std::string> props;
+	size_t renamed = 0;
+
+	const std::string& prop(const std::string& name) {
+		if (auto it = props.find(name); it != props.end())
+			return it->second;
+		const bool upper = name.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+			!= std::string::npos;
+		return props.emplace(name, upper ? "_u" + std::to_string(renamed++)
+			: name).first->second;
+	}
 
 	std::string at(const std::string& name, int_t back, bool input) {
 		(input ? inputs : outputs).insert(name);
-		if (back == 0) return quoted(name);
+		const std::string& p = prop(name);
+		if (back == 0) return quoted(p);
 		for (int_t k = 1; k <= back; ++k)
 			history.emplace(std::make_pair(name, k),
-				"__h_" + name + "_" + std::to_string(k));
+				"__h_" + p + "_" + std::to_string(k));
 		return history.at({ name, back });
 	}
 
 	std::string at_step(const std::string& name, int_t k, bool input) {
 		(input ? inputs : outputs).insert(name);
-		return fixed.emplace(std::make_pair(name, k), "__f_" + name + "_"
-			+ std::to_string(k)).first->second;
+		return fixed.emplace(std::make_pair(name, k), "__f_" + prop(name)
+			+ "_" + std::to_string(k)).first->second;
 	}
 };
 
@@ -200,13 +217,19 @@ result<std::string> bit_atom(tref atom, bits& b) {
 	return r.with_value(*f);
 }
 
-// The circuit with only the outputs named in `keep`, in their order. The
-// symbol table runs from the gates to the comment line `c`; every line after
-// that one is a comment.
+// The circuit with only the outputs named in `keep`, in their order, and
+// each symbol that is a proposition of `stream_of` replaced by the name of
+// its stream. The symbol table runs from the gates to the comment line `c`;
+// every line after that one is a comment.
 inline result<std::string> keep_outputs(const std::string& aag,
-	const std::set<std::string>& keep)
+	const std::set<std::string>& keep,
+	const std::map<std::string, std::string>& stream_of = {})
 {
 	result<std::string> r;
+	auto stream = [&stream_of](const std::string& p) {
+		const auto it = stream_of.find(p);
+		return it == stream_of.end() ? p : it->second;
+	};
 	std::istringstream in(aag);
 	std::string header;
 	std::getline(in, header);
@@ -238,12 +261,13 @@ inline result<std::string> keep_outputs(const std::string& aag,
 			rest.push_back(l);
 			continue;
 		}
+		const size_t sp = l.find(' ');
 		if (l[0] != 'o') {
-			symbols.push_back(l);
+			symbols.push_back(sp == std::string::npos ? l
+				: l.substr(0, sp + 1) + stream(l.substr(sp + 1)));
 			continue;
 		}
 		// `o<index> <name>`, the index one of the outputs
-		const size_t sp = l.find(' ');
 		const char* first = l.data() + 1;
 		const char* last = l.data()
 			+ (sp == std::string::npos ? l.size() : sp);
@@ -254,7 +278,7 @@ inline result<std::string> keep_outputs(const std::string& aag,
 			return r.with_error(code::solver_error,
 				"the AIGER circuit of ltlsynt has a malformed output symbol",
 				{{label::value, truncate_for_message(l)}});
-		names[idx] = l.substr(sp + 1);
+		names[idx] = stream(l.substr(sp + 1));
 	}
 	std::vector<size_t> kept;
 	for (size_t k = 0; k < no; ++k) if (keep.contains(names[k])) kept.push_back(k);
@@ -316,6 +340,8 @@ struct bit_game {
 	std::vector<std::string> ins, outs;
 	/// the output streams, the outputs a controller keeps
 	std::set<std::string> streams;
+	/// the proposition of each stream (bits::props)
+	std::map<std::string, std::string> props;
 };
 
 template <NodeType node>
@@ -372,34 +398,38 @@ result<bit_game> bit_game_of(tref fm) {
 				{{label::name, p}});
 	for (const auto& [key, h] : b.history) {
 		const auto& [name, k] = key;
-		const std::string prev = k == 1 ? bits::quoted(name)
+		const std::string prev = k == 1 ? bits::quoted(b.prop(name))
 			: b.history.at({ name, k - 1 });
 		skel = "(" + skel + ") & G(" + prev + " <-> X(" + h + "))";
 	}
 	for (const auto& [key, f] : b.fixed) {
 		const auto& [name, k] = key;
-		std::string at_k = "(" + f + " <-> " + bits::quoted(name) + ")";
+		std::string at_k = "(" + f + " <-> " + bits::quoted(b.prop(name))
+			+ ")";
 		for (int_t j = 0; j < k; ++j) at_k = "X" + at_k;
 		skel = "(" + skel + ") & " + at_k + " & G(" + f + " <-> X(" + f
 			+ "))";
 	}
 	bit_game g;
 	g.formula = std::move(skel);
-	g.ins.assign(b.inputs.begin(), b.inputs.end());
-	std::set<std::string> outset(b.outputs.begin(), b.outputs.end());
+	for (const auto& a : b.inputs) g.ins.push_back(b.prop(a));
+	std::set<std::string> outset;
+	for (const auto& a : b.outputs) outset.insert(b.prop(a));
 	for (const auto& [_, h] : b.history) outset.insert(h);
 	for (const auto& [_, f] : b.fixed) outset.insert(f);
 	for (const auto& p : sol.output_props)
 		if (!atom_props.contains(p)) outset.insert(own(p));
 	// a stream no atom reads is still an output of the circuit
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		const std::string name = get_var_name<node>(v);
 		if (!tau::get(v).is_input_variable()) {
-			outset.insert(get_var_name<node>(v));
-			g.streams.insert(get_var_name<node>(v));
-		} else if (!b.inputs.contains(get_var_name<node>(v)))
-			g.ins.push_back(get_var_name<node>(v)), b.inputs.insert(
-				get_var_name<node>(v));
+			outset.insert(b.prop(name));
+			g.streams.insert(name);
+		} else if (!b.inputs.contains(name))
+			g.ins.push_back(b.prop(name)), b.inputs.insert(name);
+	}
 	g.outs.assign(outset.begin(), outset.end());
+	g.props = std::move(b.props);
 	return r.with_value(std::move(g));
 }
 
@@ -447,13 +477,16 @@ result<std::string> aiger_of(tref fm) {
 		0, ltlsynt_options()));
 	TAU_TRY(bool agreed, same_verdict<node>(fm, circuit.has_value()));
 	(void)agreed;
-	return keep_outputs(*circuit, g.streams);
+	std::map<std::string, std::string> stream_of;
+	for (const auto& [name, p] : g.props) stream_of.emplace(p, name);
+	return keep_outputs(*circuit, g.streams, stream_of);
 }
 
 /**
  * @brief The Mealy machine ltlsynt synthesizes and verifies for the bit
  * game of @p fm (see aiger_of), as a solution whose atoms are the streams:
- * `x[t] = 1` for each stream x, with the stream's name as its proposition.
+ * `x[t] = 1` for each stream x, whose proposition is the one of x in the
+ * game (x's name, unless ltlsynt does not take it, see bits::props).
  *
  * The history copies and the bookkeeping of the bit game are propositions
  * of the machine only, so a table of the solution keeps them as its state.
@@ -484,9 +517,11 @@ result<ltl_aba_solution<node>> bit_machine_of(tref fm) {
 		tref var = in
 			? tau::build_in_var_at_t(build_var_name<node>(name), tid)
 			: tau::build_out_var_at_t(build_var_name<node>(name), tid);
+		const auto p = g.props.find(name);
+		const std::string& prop = p == g.props.end() ? name : p->second;
 		sol.atoms.emplace_back(tau::build_bf_eq(var,
-			build_bf_t_type<node>(tid)), name);
-		(in ? sol.input_props : sol.output_props).push_back(name);
+			build_bf_t_type<node>(tid)), prop);
+		(in ? sol.input_props : sol.output_props).push_back(prop);
 	}
 	return r.with_value(std::move(sol));
 }

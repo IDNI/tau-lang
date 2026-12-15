@@ -331,6 +331,44 @@ TEST_SUITE("type_scoped_resolver conflicts and dump") {
 		CHECK(std::get<inference_error>(result).element == b);
 	}
 
+	TEST_CASE("merge of a list names the element that gave the merged type") {
+		type_scoped_resolver<node_t> r;
+		tref a = tau::get("T", parse_opts_wff_no_infer).value_or(nullptr);
+		tref b = tau::get("F", parse_opts_wff_no_infer).value_or(nullptr);
+		tref c = tau::get("c = d", parse_opts_wff_no_infer).value_or(nullptr);
+		size_t bool_tid = get_ba_type_id<node_t>(bool_type<node_t>());
+		size_t sbf_tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		r.insert(a); r.insert(b); r.insert(c);
+		// a has no type of its own: the merged type comes from b
+		CHECK(!std::holds_alternative<inference_error>(r.assign(b, bool_tid)));
+		CHECK(!std::holds_alternative<inference_error>(r.assign(c, sbf_tid)));
+		auto merged = r.merge(trefs{ a, b, c });
+		REQUIRE(std::holds_alternative<inference_error>(merged));
+		const auto& e = std::get<inference_error>(merged);
+		CHECK(e.element == c);
+		CHECK(e.other == b);
+		CHECK(e.expected == bool_tid);
+		CHECK(e.found == sbf_tid);
+	}
+
+	TEST_CASE("merge of a list names its first element when that one gave the type") {
+		type_scoped_resolver<node_t> r;
+		tref a = tau::get("T", parse_opts_wff_no_infer).value_or(nullptr);
+		tref b = tau::get("F", parse_opts_wff_no_infer).value_or(nullptr);
+		tref c = tau::get("c = d", parse_opts_wff_no_infer).value_or(nullptr);
+		size_t bool_tid = get_ba_type_id<node_t>(bool_type<node_t>());
+		size_t sbf_tid = get_ba_type_id<node_t>(sbf_type<node_t>());
+		r.insert(a); r.insert(b); r.insert(c);
+		// b has no type of its own and leaves the merged type as it was
+		CHECK(!std::holds_alternative<inference_error>(r.assign(a, bool_tid)));
+		CHECK(!std::holds_alternative<inference_error>(r.assign(c, sbf_tid)));
+		auto merged = r.merge(trefs{ a, b, c });
+		REQUIRE(std::holds_alternative<inference_error>(merged));
+		const auto& e = std::get<inference_error>(merged);
+		CHECK(e.element == c);
+		CHECK(e.other == a);
+	}
+
 #ifdef DEBUG
 	// dump_to_str exists in DEBUG builds only
 	TEST_CASE("dump_to_str lists the scopes and each node's type") {
