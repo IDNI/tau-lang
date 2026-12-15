@@ -36,6 +36,17 @@ add_raw_repl_test(aiger_export-two_step_history
 	"\naag [0-9]+ 1 (1[0-9]+|[2-9][0-9]*) 1 [0-9]+\n.*\ni0 i1\no0 o1\n"
 	REQUIRES hostfs bv ltlsynt)
 
+# A clause that reads nothing at t or before keeps its later start, which
+# the prepared formula carries as an internal warm-up stream. The verdict the
+# circuit is checked against is the one `realizable` gives on the spec as
+# written, so the export writes the circuit, with the self-check on, and its
+# outputs are the streams of the spec, not the warm-up.
+add_raw_repl_test(aiger_export-clause_that_keeps_its_later_start
+	"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = 1)\\n' > \"$d/s.tau\" && ${TAU_RUN} --ltl-self-check-steps 8 gen --aiger \"$d/s.tau\" && cat \"$d/s.aag\"; r=$?; rm -rf \"$d\"; exit $r"
+	"\naag [0-9]+ 0 [0-9]+ 1 [0-9]+\n.*\no0 o1\n"
+	FAIL_REGEX "contradicts itself|reserved internal prefix|\no[0-9]+ o__warmup|Error"
+	REQUIRES hostfs bv ltlsynt)
+
 # An ltlsynt in the case's own folder, named as TAU_SPOT_BIN: for `--aiger`
 # it prints REALIZABLE, the circuit `body` and Spot's verification line, and
 # it passes every other call on to the ltlsynt of the build. The case runs

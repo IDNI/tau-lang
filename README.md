@@ -6453,10 +6453,6 @@ This is a short list of known issues that will be fixed in a subsequent release:
   step: such an output takes 0, whatever its preference
   (`always (o1[t]:bv[1] = 1 -> i1[t]:bv[1] = 1)` with `i1` at 1 and
   `--output-prefer o1=1` writes `o1` as 0).
-* `tau gen --aiger` stops with an internal error of the self-check of its
-  verdict on a clause that reads nothing at `t` or before, such as
-  `G(o1[t+1]:bv[1] = 1)`, and `--machine` falls back to the program that
-  solves each step. With `--ltl-self-check-steps 0` the circuit is written.
 * The WebAssembly build has no `bv`, `hsb` or `nlang` type, cannot run
   `ltlsynt`, and its `tau compile` builds no program.
 
