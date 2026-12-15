@@ -992,9 +992,29 @@ result<codegen_result> gen_spec(
 	program_desc d;
 	if (sol) {
 		const std::string class_name = "tau_program";
-		TAU_TRY(d, build_program_desc<Node>(*sol, class_name,
+		auto table = build_program_desc<Node>(*sol, class_name,
 			/*revisable=*/false,
-			definitions<Node>::instance().get_io_context()));
+			definitions<Node>::instance().get_io_context());
+		if (table.has_value()) d = r.merge_take(std::move(table)).value();
+		else if (report_has_code(table.report(),
+			code::unsupported_operation))
+		{
+			// The table cannot be written (an atom holds a constant its
+			// algebra cannot write in C++): the program solves each
+			// step, as `run` does.
+			auto sc = r.open(messages::rejected_candidate);
+			r.warning(verb + ": the strategy has no table the program "
+				"can carry, so the program follows `run`",
+				{{label::value, truncate_for_message(spec_src)}});
+			report cand = std::move(table).report();
+			cand.demote_errors_to_warnings();
+			r.append(std::move(cand));
+			sol.reset();
+			solves_each_step = true;
+		} else {
+			r.merge(std::move(table));
+			return r;
+		}
 	}
 	d.spec_src = spec_src;
 	d.options = compile_detail::generated_under_options();
