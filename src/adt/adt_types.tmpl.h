@@ -121,6 +121,7 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 
 		if (tref tuple_ref = tt(body) | tau::tuple | tt::ref; tuple_ref) {
 			result.is_tuple = true;
+			reg.tuple_of_[name_sid] = name_sid;
 
 			// Parents' own members come first, in declaration order; a
 			// parent's OWN resolution already carries its own ancestors, so
@@ -206,6 +207,7 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 				if (sub.is_tuple) {
 					result.level_members = sub.level_members;
 					result.members = sub.members;
+					reg.tuple_of_[name_sid] = reg.tuple_of_.at(tname);
 				} else result.alias_target = sub.alias_target;
 			} else {
 				// Unregistered type name: base type alias. Rebuild the
@@ -249,6 +251,19 @@ template <NodeType node>
 bool adt_registry<node>::is_alias(size_t name_sid) const {
 	auto it = resolved_.find(name_sid);
 	return it != resolved_.end() && !it->second.is_tuple;
+}
+
+/** @internal @copydoc adt_registry::same_type @endinternal */
+template <NodeType node>
+bool adt_registry<node>::same_type(size_t a, size_t b) const {
+	if (a == b) return true;
+	if (is_tuple(a) || is_tuple(b)) {
+		auto ta = tuple_of_.find(a), tb = tuple_of_.find(b);
+		return ta != tuple_of_.end() && tb != tuple_of_.end()
+			&& ta->second == tb->second;
+	}
+	return is_alias(a) && is_alias(b)
+		&& tree<node>::get(alias_target(a)) == tree<node>::get(alias_target(b));
 }
 
 /** @internal @copydoc adt_registry::alias_target @endinternal */
