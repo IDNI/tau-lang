@@ -275,6 +275,12 @@ inline std::string ltl_export_strategy_param;
 /// Empty writes no file.
 inline std::string ltl_export_strategy_file_param;
 
+/// Whether a decision exports its strategy (`ltl-export-strategy` and its
+/// file) and warns of a capped consistency walk. The self-check turns it
+/// off for the program it runs, which can decide the specification again:
+/// what prints is what the decision decided.
+inline thread_local bool ltl_decision_output_on = true;
+
 /// `ltl-simplification`: the level of `ltlsynt --simplify=`. Empty keeps
 /// the default of ltlsynt.
 inline std::string ltl_simplification_param;
