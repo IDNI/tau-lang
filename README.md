@@ -1678,7 +1678,8 @@ repository. An option has one name on every surface:
 - the command line: `--max-enum-steps 1000`
 - the REPL: `set max-enum-steps 1000`, `get max-enum-steps`
 - the environment: `TAU_MAX_ENUM_STEPS=1000`
-- the C++ API: `idni::options().set_text("max-enum-steps", "1000")`
+- the C++ API: `api<node>::set_option("max-enum-steps", "1000")`,
+  `api<node>::get_option("max-enum-steps")`
 - the bindings: `set_option("max-enum-steps", "1000")` in Python and
   JavaScript
 
@@ -5231,10 +5232,12 @@ follows it reads as a command, so such a text needs the quotes:
 not a flag. The session options are the options of the engine, of the output
 and of the algebras in the pack. The options of the command line alone, such
 as `help`, `evaluate` and `output-dir`, are not in the list of `get`.
-`get <option>` and `set <option>` still take their names (`help`, `version`,
-`license`, `evaluate`, `quit`, `legacy-repl`, `experimental`, `aiger`,
-`machine`, `output`, `output-dir`, `cxx`, `sdk-dir`, `preset`, `define` and
-`generator`): `set help on` stores the value and does nothing else.
+`get <option>` still reads them (`help`, `version`, `license`, `evaluate`,
+`quit`, `legacy-repl`, `experimental`, `aiger`, `machine`, `output`,
+`output-dir`, `cxx`, `sdk-dir`, `preset`, `define` and `generator`), and `set`,
+`enable`, `disable` and `toggle` refuse them, since tau reads them only when it
+starts: `set quit true` answers `this option is read only when tau starts: give
+it on the command line (name=quit)`.
 
 The flags and the words:
 
@@ -6247,7 +6250,10 @@ unrealizable (or unsatisfiable), and `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as
 `set_charvar`, `set_preprocessing`, `set_ba_component_factoring`,
 `set_indenting`, `set_highlighting`, `set_colors`, `set_ltl_propositions` and
-`set_severity` mirror the command line options. The limits of core have
+`set_severity` mirror the command line options, and `set_print_types` prints
+the type of every variable and constant, as `--print-types` does. Each switch
+and mode has a getter of the same name (`get_charvar()`, `get_preprocessing()`,
+`get_print_types()`, `get_severity()`, ...). The limits of core have
 setters named after their options (`set_block_max_splits`,
 `set_max_enum_steps`, ...; `ltl-refinement-rounds` and `tref-budget-soft`
 have `set_ltl_max_refinement_rounds` and `set_tref_budget_soft_percent`), and
@@ -6262,10 +6268,13 @@ name, a setter and a getter. The ctypes binding reaches the limits through
 it, and the Python module takes its getters from it. Every
 option, of core and of each Boolean algebra, is in the options repository
 `idni::options()` under the name it has on the command line, without the
-dashes in front: `set_text("bv-widening", "on")` or
-`set_text("bv-defelim-max-atoms", "5")` writes it, `get_text(name)` reads it
-back, both answer an error for a name the build does not declare, and
-`names()` lists the names the build has. An empty text gives `ltl-alg` its
+dashes in front: `set_option("bv-widening", "on")` or
+`set_option("bv-defelim-max-atoms", "5")` writes it through its own reading
+and check, and empties the caches as a typed setter does; `get_option(name)`
+reads it back as text; both answer an error for a name the build does not
+declare, `set_option` also for a value the option refuses, which keeps the
+value it had; and `option_names()` lists the names the build has (the same as
+`idni::options().set_text`, `get_text` and `names()`). An empty text gives `ltl-alg` its
 default `auto`. Any other text option stores it as it is: an option whose
 default is empty returns to it and `ltl-semantics` reads it as `infinite`,
 but `ba-complement` then reads the constants as `trace` and
@@ -6333,8 +6342,12 @@ option by name: `tau.option_names()` lists the names, and
 `tau.set_option("nlang-provider", "anthropic")` and `tau.get_option(name)`
 return a `tau.result` that carries the text the option reads.
 `tau.set_severity("error")`, `tau.set_charvar`, `tau.set_indenting`,
-`tau.set_highlighting` and `tau.set_colors` are the output switches of the CLI;
-`set_severity` is how a host silences the lines the engine itself prints.
+`tau.set_highlighting`, `tau.set_print_types` and `tau.set_colors` are the
+output switches of the CLI; `set_severity` is how a host silences the lines the
+engine itself prints. Each switch, an engine switch such as
+`tau.set_preprocessing` included, has a getter of the same name
+(`tau.get_charvar()`, `tau.get_preprocessing()`, `tau.get_severity()`, which
+gives the word).
 The library prints plain text: `tau.set_highlighting(True)` adds ANSI colors
 only after `tau.set_colors(True)`, and only when that call comes before the
 first formula the process prints, which fixes the colors of highlighting.
