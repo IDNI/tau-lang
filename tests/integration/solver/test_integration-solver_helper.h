@@ -140,10 +140,15 @@ inline bool test_no_solution(const std::string& system,
 inline bool report_says_no_extreme(const report& rep, solver_mode mode) {
 	const std::string_view said = mode == solver_mode::maximum
 		? idni::tau_lang::messages::no_maximum_found : idni::tau_lang::messages::no_minimum_found;
-	for (const auto& n : rep.nodes())
-		if (diag::is_error(n.tag)
-			&& std::string_view(rep.str(n.key)).starts_with(said))
-				return true;
+	const std::string_view product = mode == solver_mode::maximum
+		? "Solutions exist, but there is no greatest solution"
+		: "Solutions exist, but there is no least solution";
+	for (const auto& n : rep.nodes()) {
+		if (!diag::is_error(n.tag)) continue;
+		const auto& message = rep.str(n.key);
+		if (message.starts_with(said) || message.starts_with(product))
+			return true;
+	}
 	return false;
 }
 

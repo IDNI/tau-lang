@@ -210,16 +210,12 @@ TEST_SUITE("solve") {
 			solver_mode::maximum) == model{ { "x", "2" } } );
 	}
 
-	// "No extreme" is that answer and no other: an UNKNOWN carries the
-	// same code and is none (the helper took any solver error).
-	TEST_CASE("an UNKNOWN is not the answer that no extreme exists") {
+	TEST_CASE("a mixed system can have a least solution and no greatest") {
 		const char* system = "(x:qlt >= {0}:qlt && b:sbf = 0) || "
 			"(x >= {1}:qlt && b = 1).";
-		CHECK( refused_with(answer(system, solver_mode::minimum),
-			"UNKNOWN: --min and --max of a formula with variables of "
-			"the type :qlt and of another type") );
+		CHECK( test_solve_min(system) );
 		CHECK_FALSE( test_no_extreme_min(system) );
-		CHECK_FALSE( test_no_extreme_max(system) );
+		CHECK( test_no_extreme_max(system) );
 	}
 
 	// The qlt variables named in @p names, in that order (the order of
@@ -317,9 +313,8 @@ TEST_SUITE("solve") {
 		CHECK( test_no_extreme_max(system) );
 	}
 
-	// Beside a variable of another type the points keep their extreme:
-	// one conjunction is answered type by type (the witness solver gave 1,
-	// a model of no minimum, and -1), alternatives are UNKNOWN.
+	// On a conjunction of independent constraints the product extreme
+	// consists of the extremes of both coordinates.
 	TEST_CASE("extremes of points beside a variable of another type") {
 		const model low = answer("x:qlt >= {0}:qlt && b:sbf = 0.",
 			solver_mode::minimum);
@@ -330,10 +325,7 @@ TEST_SUITE("solve") {
 			solver_mode::maximum);
 		CHECK( (high.contains("x") && high.at("x") == "0") );
 		CHECK( test_no_extreme_min("x:qlt > {0}:qlt && b:sbf = 0.") );
-		CHECK( refused_with(answer("(x:qlt >= {0}:qlt && b:sbf = 0) || "
-			"(x >= {1}:qlt && b = 1).", solver_mode::minimum),
-			"UNKNOWN: --min and --max of a formula with variables of "
-			"the type :qlt and of another type") );
+
 		// no solution of the other type is no solution
 		CHECK( refused_with(answer("x:qlt > {0}:qlt && b:sbf = c:sbf && "
 			"b != c.", solver_mode::minimum),
