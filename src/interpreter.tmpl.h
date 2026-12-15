@@ -1449,6 +1449,10 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 		}
 		for (const auto& [k, v] : solved.value())
 			if (tau::subtree_equals(as_bf(k), c)) return as_bf(v);
+		// A model that leaves c out holds for every value of c, zero
+		// among them; it is asked for only when zero does not meet fm.
+		why.error(code::internal_error, "the solver's model of the "
+			"condition has no value of the uninterpreted constant");
 		return nullptr;
 	};
 	subtree_map<node, tref> model;
@@ -1564,6 +1568,7 @@ static result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 				// cur is satisfiable (checked above, and kept so by each
 				// value taken), so a solver that gives no value of c gave
 				// up: its own error is passed on, never as a refutation
+				// (a model without c is an internal error, solved_value)
 				report why;
 				tref v = solved_value(cur, c, why);
 				if (!v) {
