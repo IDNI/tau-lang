@@ -73,13 +73,14 @@ add_repl_test(print_roundtrip-core_prints_no_time_type
 add_repl_test(print_roundtrip-defs_shows_the_files_of_the_streams
 	"i1 : sbf := in file(\\\"cov_in.txt\\\"). o1 : sbf := out file(\\\"cov_out.txt\\\"). defs"
 	"IO variables: *\n\ti1:sbf := in file[(]\"cov_in.txt\"[)]\n\to1:sbf := out file[(]\"cov_out.txt\"[)]")
-# The echo of a file stream's definition should read back. It prints
-# `i1:sbf := in cov_in.txt.`, without the file(...) that the grammar needs,
-# so the case is expected to fail until the printer writes it.
+# The echo of a file stream's definition reads back: the name prints in its
+# file(...) call.
 add_repl_test(print_roundtrip-file_stream_definition_echo_reads_back
 	"i1 : sbf := in file(\\\"cov_in.txt\\\")"
 	"\\[1\\] i1:sbf := in file[(]\"cov_in.txt\"[)]\\.")
-if(TEST test_repl-print_roundtrip-file_stream_definition_echo_reads_back)
-	set_tests_properties(test_repl-print_roundtrip-file_stream_definition_echo_reads_back
-		PROPERTIES WILL_FAIL TRUE)
-endif()
+# A constant of a stored definition, which inference has not typed yet,
+# echoes as written, with no type.
+add_repl_test(print_roundtrip-definition_constant_echo_has_no_untyped_type
+	"f[0](w,x,y,z) := x & { G o1[t] = 0 } != 0"
+	"\\[1\\] f\\[0\\]\\(w, x, y, z\\) := [^\n]*[{] G o1\\[t\\] = 0 [}] != 0\\)?\\."
+	FAIL_REGEX ":untyped")

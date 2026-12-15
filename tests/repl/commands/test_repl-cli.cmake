@@ -452,6 +452,16 @@ add_raw_repl_test(cli-set_color_off_reaches_reports
 	"printf 'set color off\\nget nosuch\\nquit\\n' | ${TAU_RUN} -X --benchmarks false 2>&1 | grep 'Unknown option' | grep -c \"$(printf '\\033')\"; echo end"
 	"^0\nend" NO_FAIL_REGEX)
 
+# Each print uses the color and highlighting switches in force: set after a
+# first print, they color the next one, and color off after a colored print
+# leaves none.
+add_raw_repl_test(cli-highlighting_set_after_a_first_print_colors_the_next
+	"${TAU_RUN} --benchmarks false -e 'n x = 0. set color on. set highlighting on. n y = 0' 2>&1 | grep '%2' | grep -o \"$(printf '\\033')\\[[0-9;]*m\" | grep -vc '\\[0m'; echo end"
+	"^[1-9][0-9]*\nend" NO_FAIL_REGEX)
+add_raw_repl_test(cli-color_off_after_a_colored_print_leaves_none
+	"${TAU_RUN} --benchmarks false -e 'set color on. set highlighting on. n x = 0. set color off. n y = 0' 2>&1 | grep '%2' | grep -c \"$(printf '\\033')\"; echo end"
+	"^0\nend" NO_FAIL_REGEX)
+
 # Colors are on by default in a REPL writing to a terminal only; --color and
 # TAU_COLOR decide everywhere.
 add_repl_test(cli-color_default_off_in_evaluate "get color" "color: *false")
