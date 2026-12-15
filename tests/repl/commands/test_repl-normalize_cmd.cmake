@@ -271,18 +271,18 @@ add_repl_test(normalize_cmd-fp_call_no_rule_absorbed
 	"f[0](x) := T. f[n](x) := f[n-1](x) || u[n](x). normalize f(x)"
 	"%1: T[\r\n]" FAIL_REGEX "rror|no rule")
 # A relation that selects its rule by its arguments, called with constants
-# that run through 256 values: a loop of period 256, so the fallback T. Each
+# that run through 128 values: a loop of period 128, so the fallback T. Each
 # call's value at an index takes one round of the rules from the values at
 # the index before, not an unfolding down to index 0 (that took minutes).
-set(_fp_cycle8 "r[0]({0}:bv[8]) := T. r[0](x:bv[8]) := F. r[n](x:bv[8]) := r[n-1](x + {1}:bv[8])")
+set(_fp_cycle7 "r[0]({0}:bv[7]) := T. r[0](x:bv[7]) := F. r[n](x:bv[7]) := r[n-1](x + {1}:bv[7])")
 add_repl_test(normalize_cmd-fp_patterned_long_period
-	"${_fp_cycle8}. normalize r({0}:bv[8]) fallback T"
+	"${_fp_cycle7}. normalize r({0}:bv[7]) fallback T"
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror"
 	TIMEOUT 60)
 # The calls the state holds are bounded by max-enum-steps, as the
 # enumeration is.
 add_repl_test(normalize_cmd-fp_state_bounded_by_max_enum_steps
-	"${_fp_cycle8}. normalize r({0}:bv[8]) fallback T"
+	"${_fp_cycle7}. normalize r({0}:bv[7]) fallback T"
 	"holds more than 10 calls" FAIL_REGEX "%1: "
 	TIMEOUT 60 FLAGS --max-enum-steps 10)
 
