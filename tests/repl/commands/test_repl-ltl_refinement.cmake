@@ -49,7 +49,7 @@ add_repl_test(ltl_refinement-ltl_traces_an_infeasible_edge
 # without the data game `ltl` shows the safety formula `run` executes
 add_repl_test(ltl_refinement-ltl_prints_the_safety_formula
 	"set ltl-data-game-max-nodes 1. ltl F(o1[t]:bv[1] = 1)"
-	"Safety formula: always o1\\[t\\]:bv\\[1\\]' = 0.*REALIZABLE"
+	"Safety formula: always o1\\[t\\]:bv\\[1\\] = 1.*REALIZABLE"
 	REQUIRES ltlsynt)
 
 # A time constraint reads the step: `[t = 2]` is the step 2 alone, and a

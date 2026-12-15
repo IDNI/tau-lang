@@ -3,7 +3,7 @@
 // THE WHOLE PIPELINE, the phase-4 push included. Spec:
 // anti_prenex.md §3 (ANTI_PRENEX's phase list), §4 (PROCESS_ALL_BLOCKS,
 // COLLECT_RUN), §5 (PROCESS_BLOCK, PUSH_EX_BLOCK), §6 (PUSH_BLOCK's
-// dispatcher), §1's `keep_functional` row, invariants 3 and 4.
+// dispatcher), §3's FUSE_NEGATIONS, §1's `keep_functional` row, invariant 3.
 //
 // Every case is one whole spec through `anti_prenexing::anti_prenex`, parsed
 // with `get_nso_rr` so that the types come from inference — §7's table has no
@@ -14,8 +14,8 @@
 //     pipeline on its own output is not claimed to give the same node back:
 //     what a run hands back re-wrapped, phase 5's `SIMPLIFY` may fold
 //     further);
-//  2. INVARIANT 4 — no `bf_neq`, no negated or mirrored order operator, and a
-//     `¬` only directly over an atom;
+//  2. the negations leave fused (§3 `FUSE_NEGATIONS`): a disequation is
+//     spelled `t != 0`;
 //  3. binder ids are canonical (§3's phase 5 close);
 //  4. no free variable ESCAPED, and nothing of §1's term representation left
 //     the push: a component's close is total, so no `BDD_ID` survives.
@@ -89,32 +89,26 @@ bool no_escape(tref out, tref in) {
 	return true;
 }
 
-/// INVARIANT 4 over a whole formula: no `bf_neq` and no negated or mirrored
-/// order operator anywhere, and every `¬` sits directly over an ATOM.
-bool invariant_4(tref n) {
-	bool clean = true;
-	auto check = [&clean](tref m) {
+/// FUSE_NEGATIONS (§3): every `¬` left in @p n sits directly over a reference.
+bool fused_nnf(tref n) {
+	bool fused = true;
+	auto check = [&fused](tref m) {
 		const auto& t = tau::get(m);
-		if (t.is(tau::bf_neq) || t.is(tau::bf_nlt) || t.is(tau::bf_nlteq)
-			|| t.is(tau::bf_gt) || t.is(tau::bf_gteq)
-			|| t.is(tau::bf_ngt) || t.is(tau::bf_ngteq))
-				return clean = false;
-		if (t.child_is(tau::wff_neg)
-			&& !is_atomic_fm<node_t>(
-				tau::trim_right_sibling(t[0].first())))
-				return clean = false;
+		if (t.child_is(tau::wff_neg) && !is_child<node_t>(
+			tau::trim_right_sibling(t[0].first()), tau::wff_ref))
+				return fused = false;
 		return true;
 	};
 	auto all_of_it = [](tref) { return true; };
 	auto up = [](tref) {};
 	pre_order<node_t>(n).search_unique(check, all_of_it, up);
-	return clean;
+	return fused;
 }
 
 /// THE CLAIMS EVERY CASE MAKES besides its own result.
 tref anti_prenexed(tref phi) {
 	const tref got = ap::anti_prenex<node_t>(phi).value();
-	CHECK(invariant_4(got));
+	CHECK(fused_nnf(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
 	CHECK(no_escape(got, phi));
 	CHECK(!holds(got, tau::BDD_ID));
@@ -264,7 +258,7 @@ TEST_CASE("M11: both spellings of a disequation give the same node") {
 	const tref a = anti_prenexed(parse("ex x (x a = 0 && x b != 0)."));
 	const tref b = anti_prenexed(parse("ex x (x a = 0 && !(x b = 0))."));
 	CHECK(same(a, b));
-	CHECK(matches_wff_mod_and_or(a, "!(a' b = 0)"));
+	CHECK(matches_wff_mod_and_or(a, "a' b != 0"));
 }
 
 // --- 5. keep mode end to end ------------------------------------------------------
@@ -284,7 +278,7 @@ TEST_CASE("M12: a kept block leaves a functional quantifier, resolved later") {
 	const tref got = ap::anti_prenex<node_t>(phi, keep_all).value();
 	CHECK(holds(got, tau::bf_fall));
 	CHECK(binder_count(got) == 0);
-	CHECK(invariant_4(got));
+	CHECK(fused_nnf(got));
 	CHECK(no_escape(got, phi));
 	CHECK(!holds(got, tau::BDD_ID));
 	// Handed back to the default callback, phase 1's
@@ -327,7 +321,7 @@ TEST_CASE("M14: a negative tree under a block is resolved leaf by leaf") {
 	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 0);
 	CHECK(!holds_var(got, "x"));
-	CHECK(matches_wff_mod_and_or(got, "!(y = 0) || !(w = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "y != 0 || w != 0"));
 }
 
 TEST_CASE("M15: a conjunction of negated equations is pushed home") {
@@ -340,7 +334,7 @@ TEST_CASE("M15: a conjunction of negated equations is pushed home") {
 	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 0);
 	CHECK(!holds_var(got, "x"));
-	CHECK(matches_wff_mod_and_or(got, "!(y = 0) && !(w = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "y != 0 && w != 0"));
 }
 
 TEST_CASE("M16: a mixed-sign clause is pushed home") {
@@ -352,7 +346,7 @@ TEST_CASE("M16: a mixed-sign clause is pushed home") {
 	const tref phi = parse("ex x (xy = 0 && xw != 0).");
 	const tref got = anti_prenexed(phi);
 	CHECK(binder_count(got) == 0);
-	CHECK(matches_wff_mod_and_or(got, "!(w y' = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "w y' != 0"));
 }
 
 TEST_CASE("M17: a contradictory pin folds the whole formula to F") {
@@ -376,7 +370,7 @@ TEST_CASE("M18: the strip leaves a disjunctive clause, pushed per disjunct") {
 	CHECK(binder_count(got) == 0);
 	CHECK(holds_var(got, "z"));
 	CHECK(ap::members<node_t>(got).size() == 2);
-	CHECK(matches_wff_mod_and_or(got, "z = 0 && (!(y = 0) || !(k w' = 0))"));
+	CHECK(matches_wff_mod_and_or(got, "z = 0 && (y != 0 || k w' != 0)"));
 }
 
 TEST_CASE("M19: a pin eliminates its binder before the push") {

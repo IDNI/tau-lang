@@ -16,8 +16,8 @@
 //     pipeline on its own output is not claimed to give the same node back:
 //     what a run hands back re-wrapped, phase 5's `SIMPLIFY` may fold
 //     further);
-//  2. INVARIANT 4 — no `bf_neq`, no negated or mirrored order operator, and a
-//     `¬` only directly over a formula leaf;
+//  2. the negations leave fused (§3 `FUSE_NEGATIONS`): a disequation is
+//     spelled `t != 0`;
 //  3. binder ids are canonical (§3's phase 5 close);
 //  4. no free variable ESCAPED, and nothing of §1's term representation left
 //     the push: a component's close is total, so no `BDD_ID` survives.
@@ -79,40 +79,26 @@ bool no_escape(tref out, tref in) {
 	return true;
 }
 
-/// INVARIANT 4 over a whole formula: no `bf_neq` and no negated or mirrored
-/// order operator anywhere, and every `¬` sits directly over a formula LEAF.
-/// A leaf is an atom or a REFERENCE: `is_atomic_fm` leaves a reference out on
-/// purpose (src/tau_tree_queries.tmpl.h), and NNF cannot enter one either
-/// (§4, a reference is opaque), so `¬ q(y)` is as far as phase 1 pushes a
-/// negation over one — which the bitvector case below is the first input to
-/// produce.
-bool invariant_4(tref n) {
-	bool clean = true;
-	auto check = [&clean](tref m) {
+/// FUSE_NEGATIONS (§3): every `¬` left in @p n sits directly over a reference.
+bool fused_nnf(tref n) {
+	bool fused = true;
+	auto check = [&fused](tref m) {
 		const auto& t = tau::get(m);
-		if (t.is(tau::bf_neq) || t.is(tau::bf_nlt) || t.is(tau::bf_nlteq)
-			|| t.is(tau::bf_gt) || t.is(tau::bf_gteq)
-			|| t.is(tau::bf_ngt) || t.is(tau::bf_ngteq))
-				return clean = false;
-		if (t.child_is(tau::wff_neg)) {
-			const tref under = tau::trim_right_sibling(
-				t[0].first());
-			if (!is_atomic_fm<node_t>(under)
-				&& !is_child<node_t>(under, tau::wff_ref))
-					return clean = false;
-		}
+		if (t.child_is(tau::wff_neg) && !is_child<node_t>(
+			tau::trim_right_sibling(t[0].first()), tau::wff_ref))
+				return fused = false;
 		return true;
 	};
 	auto all_of_it = [](tref) { return true; };
 	auto up = [](tref) {};
 	pre_order<node_t>(n).search_unique(check, all_of_it, up);
-	return clean;
+	return fused;
 }
 
 /// THE CLAIMS EVERY CASE MAKES besides its own result.
 tref anti_prenexed(tref phi) {
 	const tref got = ap::anti_prenex<node_t>(phi).value();
-	CHECK(invariant_4(got));
+	CHECK(fused_nnf(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
 	CHECK(no_escape(got, phi));
 	CHECK(!holds(got, tau::BDD_ID));
@@ -139,7 +125,7 @@ TEST_CASE("L1: an all-negated formula is distributed in one pass") {
 	// distributes `∃x` to each of them — `∃_x x·y ≠ 0` is `y ≠ 0`.
 	const tref got = anti_prenexed(parse("ex x (xy != 0 || x'w != 0)."));
 	resolved(got);
-	CHECK(matches_wff_mod_and_or(got, "!(y = 0) || !(w = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "y != 0 || w != 0"));
 }
 
 TEST_CASE("L2: an X-free conjunct rides outside, and 2a takes the rest") {
@@ -149,7 +135,7 @@ TEST_CASE("L2: an X-free conjunct rides outside, and 2a takes the rest") {
 	const tref got = anti_prenexed(
 		parse("ex x (z = 0 && (xy != 0 || x'w != 0))."));
 	resolved(got);
-	CHECK(matches_wff_mod_and_or(got, "z = 0 && (!(y = 0) || !(w = 0))"));
+	CHECK(matches_wff_mod_and_or(got, "z = 0 && (y != 0 || w != 0)"));
 }
 
 // --- 2. 2b: the positive skeleton squeezed on terms ---------------------------------
@@ -245,7 +231,7 @@ TEST_CASE("L10: a mixed disjunction is pushed disjunct by disjunct") {
 		parse("ex x (z = 0 && (xy != 0 || (xw = 0 && xk != 0)))."));
 	resolved(got);
 	CHECK(ap::members<node_t>(got).size() == 2);
-	CHECK(matches_wff_mod_and_or(got, "z = 0 && (!(y = 0) || !(k w' = 0))"));
+	CHECK(matches_wff_mod_and_or(got, "z = 0 && (y != 0 || k w' != 0)"));
 }
 
 // --- 4. the conjunction's ladder: scope narrowing -----------------------------------
@@ -257,7 +243,7 @@ TEST_CASE("L11: a mixed-sign clause settles and is pushed home") {
 	// `y′·w ≠ 0`, witnessed by `x := y′·w`.
 	const tref got = anti_prenexed(parse("ex x (xy = 0 && xw != 0)."));
 	resolved(got);
-	CHECK(matches_wff_mod_and_or(got, "!(w y' = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "w y' != 0"));
 }
 
 TEST_CASE("L12: a conjunction of negated equations settles too") {
@@ -267,7 +253,7 @@ TEST_CASE("L12: a conjunction of negated equations settles too") {
 	// answering `y ≠ 0 ∧ w ≠ 0` in an atomless algebra.
 	const tref got = anti_prenexed(parse("ex x (xy != 0 && x'w != 0)."));
 	resolved(got);
-	CHECK(matches_wff_mod_and_or(got, "!(y = 0) && !(w = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "y != 0 && w != 0"));
 }
 
 TEST_CASE("L13: a two-variable component settles both variables at once") {
@@ -315,7 +301,7 @@ TEST_CASE("L16: a pin under a disjunct is taken by phase 2, not by the push") {
 	const tref got = anti_prenexed(
 		parse("ex x ex y ((x ^ y = 0 || z = 0) && xw != 0)."));
 	resolved(got);
-	CHECK(matches_wff_mod_and_or(got, "!(w = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "w != 0"));
 }
 
 // --- 6. what the decomposition and the floor take -----------------------------------
@@ -334,7 +320,7 @@ TEST_CASE("L17: a clause no cheaper step takes is expanded, and resolves") {
 		parse("ex x ((xy = 0 || xw = 0) && xz != 0)."));
 	resolved(got);
 	// the two cases give `y′·z ≠ 0` and `w′·z ≠ 0`
-	CHECK(matches_wff_mod_and_or(got, "!(y' z = 0) || !(w' z = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "y' z != 0 || w' z != 0"));
 }
 
 TEST_CASE("L18: two disjunctive conjuncts over one variable are expanded") {
@@ -351,8 +337,8 @@ TEST_CASE("L18: two disjunctive conjuncts over one variable are expanded") {
 	resolved(got);
 	// each pair of disjuncts `x·p = 0`, `x·q = 0` gives `p′·q′·z ≠ 0`,
 	// whichever disjunction is expanded first
-	CHECK(matches_wff_mod_and_or(got, "!(u' y' z = 0) || !(k' y' z = 0) "
-		"|| !(u' w' z = 0) || !(k' w' z = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "u' y' z != 0 || k' y' z != 0 "
+		"|| u' w' z != 0 || k' w' z != 0"));
 }
 
 TEST_CASE("L19: an X-free disjunct is a case of its own") {
@@ -367,7 +353,7 @@ TEST_CASE("L19: an X-free disjunct is a case of its own") {
 	resolved(got);
 	// the case `v = 0` gives `v = 0 ∧ k ≠ 0`, the case `x·y = 0` `y′·k ≠ 0`
 	CHECK(matches_wff_mod_and_or(got,
-		"(v = 0 && !(k = 0)) || !(k y' = 0)"));
+		"(v = 0 && k != 0) || k y' != 0"));
 }
 
 TEST_CASE("L20: the same with the negated atom in the other disjunct") {
@@ -379,7 +365,7 @@ TEST_CASE("L20: the same with the negated atom in the other disjunct") {
 	resolved(got);
 	// the case `v = 0` gives `v = 0 ∧ y ≠ 0`, the case `x·w = 0` `w′·y ≠ 0`
 	CHECK(matches_wff_mod_and_or(got,
-		"(v = 0 && !(y = 0)) || !(w' y = 0)"));
+		"(v = 0 && y != 0) || w' y != 0"));
 }
 
 TEST_CASE("L21: four mixed-sign pairs are decided at the first case of each") {
@@ -408,7 +394,7 @@ TEST_CASE("L22: a pin under a disjunct with a free variable is a case") {
 	resolved(got);
 	// the case `z = 0` gives `z = 0 ∧ w ≠ 0`, the pin `x ← y` `y·w ≠ 0`
 	CHECK(matches_wff_mod_and_or(got,
-		"(z = 0 && !(w = 0)) || !(w y = 0)"));
+		"(z = 0 && w != 0) || w y != 0"));
 }
 
 #ifdef TAU_PACK_HAS_BA_QINT
@@ -526,23 +512,16 @@ TEST_CASE("L27: a kept emission rides into the next step's terms") {
 		[&](const quants& q) { return binds(q, xi); }));
 	CHECK(holds(kept, tau::bf_fall));
 	CHECK(binder_count(kept) >= 1);
-	CHECK(invariant_4(kept));
+	CHECK(fused_nnf(kept));
 	CHECK(no_escape(kept, psi));
 	CHECK(!holds(kept, tau::BDD_ID));
 	// Handed back to the DEFAULT callback, the kept answer gives what the
 	// plain run gives directly: phase 1's `RESOLVE_FUNCTIONAL_PLAIN` takes
-	// the chain and the blocks are pushed with nothing kept. Compared as
-	// ∨-member sets: the join orders its members while they are backed,
+	// the chain and the blocks are pushed with nothing kept. Compared up
+	// to ∧/∨ order: the joins order their members while they are backed,
 	// before the close spells them and renumbers their binders.
-	auto member_set = [](tref n) {
-		trefs ms = ap::members<node_t>(n);
-		std::ranges::sort(ms, tau::subtree_less);
-		return ms;
-	};
-	CHECK(std::ranges::equal(
-		member_set(ap::anti_prenex<node_t>(kept).value()),
-		member_set(ap::anti_prenex<node_t>(psi).value()),
-		tau::subtree_equals));
+	CHECK(matches_tree_mod_and_or(ap::anti_prenex<node_t>(kept).value(),
+		ap::anti_prenex<node_t>(psi).value()));
 }
 
 } // TEST_SUITE

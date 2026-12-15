@@ -394,7 +394,7 @@ add_repl_test(normalize_cmd-qlt_points_all_ex
 	"normalize all x:qlt ex y:qlt (x < y && {[0,1]}:qlt & y != 0)" ": F")
 # With one other free variable the answer is the set of its points that work.
 add_repl_test(normalize_cmd-qlt_points_residual_membership
-	"normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" ": y\\{ \\(-inf, 1\\) \\}:qlt != 0")
+	"normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" ": \\{ \\(-inf, 1\\) \\}:qlt y != 0")
 add_repl_test(normalize_cmd-qlt_points_residual_meet
 	"normalize ex x:qlt (x = y:qlt & {3}:qlt)" ": \\{ 3 \\}:qlt y != 0")
 add_repl_test(normalize_cmd-qlt_points_qelim
@@ -438,7 +438,7 @@ add_repl_test(normalize_cmd-qlt_order_gteq_open
 add_repl_test(normalize_cmd-qlt_order_not_total
 	"normalize all x:qlt (x > {(0,1)}:qlt || x <= {(0,1)}:qlt)" ": F")
 add_repl_test(normalize_cmd-qlt_order_residual
-	"normalize ex x:qlt (x > y:qlt && x < {(0, 1)}:qlt)" ": y\\{ \\(-inf, 0\\) \\}:qlt != 0")
+	"normalize ex x:qlt (x > y:qlt && x < {(0, 1)}:qlt)" ": \\{ \\(-inf, 0\\) \\}:qlt y != 0")
 
 # A named endpoint is an unknown rational: a comparison is decided only when it
 # has the same truth wherever the name lies, and otherwise kept.
@@ -462,7 +462,7 @@ add_repl_test(normalize_cmd-qlt_named_and_finite_uniform
 add_repl_test(normalize_cmd-qlt_named_and_finite_kept
 	"normalize ex x:qlt (x < {c}:qlt && x > {0}:qlt)" "%1[^%]*: ex ")
 add_repl_test(normalize_cmd-qlt_named_residual
-	"normalize ex x:qlt (x > y:qlt && x < {c}:qlt)" "%1[^%]*: y\\{ \\(-inf, c\\) \\}:qlt != 0")
+	"normalize ex x:qlt (x > y:qlt && x < {c}:qlt)" "%1[^%]*: \\{ \\(-inf, c\\) \\}:qlt y != 0")
 # A formula of such comparisons alone is decided whole: it holds when it holds
 # wherever the names lie.
 add_repl_test(normalize_cmd-qlt_named_ground_either
@@ -498,7 +498,7 @@ add_repl_test(normalize_cmd-qlt_named_inner_pieces_lt_placed
 
 # The cell decisions keep their binder past qlt-cells-max-params parameters.
 add_repl_test(normalize_cmd-qlt_cells_max_params_zero_is_unlimited
-	"set qlt-cells-max-params 0. normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" "%[0-9]+[^%]*: y\\{ \\(-inf, 1\\) \\}:qlt != 0")
+	"set qlt-cells-max-params 0. normalize ex x:qlt (x > y:qlt && {[0,1]}:qlt & x != 0)" "%[0-9]+[^%]*: \\{ \\(-inf, 1\\) \\}:qlt y != 0")
 add_repl_test(normalize_cmd-qlt_cells_budget_spent
 	"set qlt-cells-budget 1. normalize ex x:qlt ((({3}:qlt & x) != 0) && (({5}:qlt & x) != 0))" "%[0-9]+[^%]*: ex ")
 

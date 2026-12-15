@@ -306,10 +306,10 @@ TEST_SUITE("Execution") {
 		// entries are the structurally different results.
 		std::vector<strings> u_expected = {
 			{ "F" }, {
-				"always (o1[t-1]:tau i2[t]:tau = o1[t]:tau && o1[0]:tau' = 0)",
-				"always (i2[t]:tau o1[t-1]:tau = o1[t]:tau && o1[0]:tau' = 0)",
-				"always (o1[0]:tau' = 0 && i2[t]:tau o1[t-1]:tau = o1[t]:tau)",
-				"always (o1[0]:tau' = 0 && o1[t-1]:tau i2[t]:tau = o1[t]:tau)",
+				"always (o1[t]:tau = o1[t-1]:tau i2[t]:tau && o1[0]:tau = 1)",
+				"always (o1[t]:tau = i2[t]:tau o1[t-1]:tau && o1[0]:tau = 1)",
+				"always (o1[0]:tau = 1 && o1[t]:tau = i2[t]:tau o1[t-1]:tau)",
+				"always (o1[0]:tau = 1 && o1[t]:tau = o1[t-1]:tau i2[t]:tau)",
 			}, { "F" }, { "F" }, { "F" }, { "F" }
 		};
 		std::vector<strings> o1_expected = {
@@ -351,8 +351,8 @@ TEST_SUITE("Execution") {
 		};
 		std::vector<strings> u_expected = {
 			{ "F" }, { "F" }, {
-				"always o1[-1]:tau o2[-2]:tau = o3[t]:tau",
-				"always o2[-2]:tau o1[-1]:tau = o3[t]:tau",
+				"always o3[t]:tau = o1[-1]:tau o2[-2]:tau",
+				"always o3[t]:tau = o2[-2]:tau o1[-1]:tau",
 			}, { "F" }, { "F" }
 		};
 		std::vector<strings> o3_expected = {
@@ -387,7 +387,7 @@ TEST_SUITE("Execution") {
 			"(G o2[-1] = 1) || (G o3[t] = 1)", "F", "F", "F"
 		};
 		strings u_expected = {
-			"always o2[-1]:tau' = 0 || always o3[t]:tau' = 0", "F", "F", "F"
+			"always o2[-1]:tau = 1 || always o3[t]:tau = 1", "F", "F", "F"
 		};
 		strings o2_expected = {
 			"F", "F", "F", "F",
@@ -420,7 +420,7 @@ TEST_SUITE("Execution") {
 			"F", "o1[-1] = 1", "F", "F"
 		};
 		strings u_expected = {
-			"F", "always o1[-1]:tau' = 0", "F", "F"
+			"F", "always o1[-1]:tau = 1", "F", "F"
 		};
 		strings o1_expected = {
 			"F", "F", "F", "F",
@@ -446,7 +446,7 @@ TEST_SUITE("Execution") {
 			"F", "o1[t] = 1", "F", "F"
 		};
 		strings u_expected = {
-			"F", "always o1[t]:tau' = 0", "F", "F"
+			"F", "always o1[t]:tau = 1", "F", "F"
 		};
 		strings o1_expected = {
 			"F", "F", "T", "T",
@@ -595,15 +595,21 @@ TEST_SUITE("Execution") {
 			CHECK( res.o0 == o0_expected );
 			CHECK( res.spec_revision == 1 );
 			CHECK( res.spec != original );
-			CHECK( res.spec.find("i1[t]:sbf' = o0[t]:sbf")
-				!= std::string::npos );
-			CHECK_FALSE( res.has_error );
 			// The conjunction of the old and the new relation is kept
 			// as a conditional alternative: the executability check
 			// rejects it at delivery, and it loses to the update at
 			// each step where the inputs tell the relations apart.
 			// Both reports are kept demoted to warnings.
 			const bool apart = in[0] == "1" && in[1] == "0";
+			if (apart) {
+				CHECK( res.spec.find("o0[t]:sbf = i1[t]:sbf'")
+					!= std::string::npos );
+			} else {
+				CHECK( res.spec == "always (u[t]:tau = i2[t]:tau "
+					"&& i0[t]:sbf' i1[t]:sbf' = i1[t]:sbf' "
+					"&& o0[t]:sbf = i0[t]:sbf' i1[t]:sbf')" );
+			}
+			CHECK_FALSE( res.has_error );
 			CHECK( res.warnings == std::string(
 				"Specification part reduces to false\n")
 				+ (apart ? "No solution found\nNo solution found\n"
@@ -648,7 +654,7 @@ TEST_SUITE("Execution") {
 		// later; after the flip the surviving S-disjunct
 		// (o1[t] = o1[t-1]) holds it at T.
 		strings u_expected = {
-			"F", "F", "always o1[t]:tau' = 0", "F"
+			"F", "F", "always o1[t]:tau = 1", "F"
 		};
 		strings o1_expected = {
 			"F", "F", "F", "T",
@@ -677,7 +683,7 @@ TEST_SUITE("Execution") {
 			"F", "F o1[t] = 1", "F", "F"
 		};
 		strings u_expected = {
-			"F", "F o1[t]:tau' = 0", "F", "F"
+			"F", "F o1[t]:tau = 1", "F", "F"
 		};
 		// The sometimes clause is discharged at step 2 (o1 = T), after
 		// which o1 is unconstrained and solves to 0.
@@ -1047,8 +1053,8 @@ TEST_SUITE("Execution") {
 			"F", "F o1[t] = 1", "F", "o1[t] = 1", "F"
 		};
 		strings u_expected = {
-			"F", "F o1[t]:tau' = 0", "F",
-			"always o1[t]:tau' = 0", "F"
+			"F", "F o1[t]:tau = 1", "F",
+			"always o1[t]:tau = 1", "F"
 		};
 		// Steps 0-2 replay "sometimes_update": the sometimes clause
 		// is discharged opportunistically at step 2 (o1 = T), after
@@ -1091,7 +1097,7 @@ TEST_SUITE("Execution") {
 	// step. o1[t] = i1[t] stores the value as a proper part of the spec
 	// (not a raw echo of the input string), so the SOLVED/printed
 	// stream is the normalized wff constant: "o1[t] = 1" comes back as
-	// "always o1[t]:tau' = 0" (same normalized shape the "spec_replace"
+	// "always o1[t]:tau = 1" (same normalized shape the "spec_replace"
 	// and "not_any_always_replacement" cases show for the identical
 	// input), while "F" and an already-canonical ba constant like
 	// "<:x> = 0" round-trip unchanged.
@@ -1099,7 +1105,7 @@ TEST_SUITE("Execution") {
 		auto spec = spec_or_fail("u[t] = 0 && o1[t] = i1[t].");
 		strings i1_values = { "o1[t] = 1", "F", "<:x> = 0" };
 		strings o1_expected = {
-			"always o1[t]:tau' = 0", "F", "<:x> = 0"
+			"always o1[t]:tau = 1", "F", "<:x> = 0"
 		};
 		strings u_expected = { "F", "F", "F" };
 		io_context<node_t> ctx;

@@ -16,8 +16,7 @@
 //  1. the output is EQUIVALENT to the input by THE BV ORACLE, the solver
 //     asked whether their exclusive-or is unsatisfiable (running the
 //     pipeline on its own output is not claimed to give the same node back);
-//  2. INVARIANT 4 — no `bf_neq`, no negated or mirrored order operator, and a
-//     `¬` only directly over a formula leaf;
+//  2. the negations leave fused (§3 `FUSE_NEGATIONS`);
 //  3. binder ids are canonical (§3's phase 5 close);
 //  4. no free variable ESCAPED, and no `BDD_ID` survives.
 // Then ONE SHAPE CLAIM, THE STRICT CRITERION: every bitvector input without a
@@ -85,33 +84,6 @@ bool no_escape(tref out, tref in) {
 	return true;
 }
 
-/// INVARIANT 4 over a whole formula: no `bf_neq` and no negated or mirrored
-/// order operator anywhere, and every `¬` sits directly over a formula LEAF —
-/// an atom or a REFERENCE, which `is_atomic_fm` leaves out and NNF cannot
-/// enter (§4).
-bool invariant_4(tref n) {
-	bool clean = true;
-	auto check = [&clean](tref m) {
-		const auto& t = tau::get(m);
-		if (t.is(tau::bf_neq) || t.is(tau::bf_nlt) || t.is(tau::bf_nlteq)
-			|| t.is(tau::bf_gt) || t.is(tau::bf_gteq)
-			|| t.is(tau::bf_ngt) || t.is(tau::bf_ngteq))
-				return clean = false;
-		if (t.child_is(tau::wff_neg)) {
-			const tref under = tau::trim_right_sibling(
-				t[0].first());
-			if (!is_atomic_fm<node_t>(under)
-				&& !is_child<node_t>(under, tau::wff_ref))
-					return clean = false;
-		}
-		return true;
-	};
-	auto all_of_it = [](tref) { return true; };
-	auto up = [](tref) {};
-	pre_order<node_t>(n).search_unique(check, all_of_it, up);
-	return clean;
-}
-
 /// The formula with every stored BDD spelled out, which is what the oracle
 /// reads.
 tref finished(tref n) { return th::convert_to_tau_terms(n); }
@@ -127,11 +99,27 @@ bool bv_equivalent(tref a, tref b) {
 		== bv_sat_status::unsat;
 }
 
+/// FUSE_NEGATIONS (§3): every `¬` left in @p n sits directly over a reference.
+bool fused_nnf(tref n) {
+	bool fused = true;
+	auto check = [&fused](tref m) {
+		const auto& t = tau::get(m);
+		if (t.child_is(tau::wff_neg) && !is_child<node_t>(
+			tau::trim_right_sibling(t[0].first()), tau::wff_ref))
+				return fused = false;
+		return true;
+	};
+	auto all_of_it = [](tref) { return true; };
+	auto up = [](tref) {};
+	pre_order<node_t>(n).search_unique(check, all_of_it, up);
+	return fused;
+}
+
 /// THE CLAIMS EVERY CASE MAKES.
 tref bv_anti_prenexed(tref phi) {
 	const tref got = ap::anti_prenex<node_t>(phi).value();
 	CHECK(bv_equivalent(got, phi));
-	CHECK(invariant_4(got));
+	CHECK(fused_nnf(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
 	CHECK(no_escape(got, phi));
 	CHECK(!holds(got, tau::BDD_ID));
@@ -382,7 +370,7 @@ TEST_CASE("N11: keep mode on F3's input decides its chains at emission") {
 	CHECK(!holds(got, tau::bf_fall));
 	CHECK(!holds(got, tau::bf_fex));
 	CHECK(binder_count(got) == 0);
-	CHECK(invariant_4(got));
+	CHECK(fused_nnf(got));
 	CHECK(no_escape(got, phi));
 	CHECK(!holds(got, tau::BDD_ID));
 	CHECK(bv_equivalent(got, phi));

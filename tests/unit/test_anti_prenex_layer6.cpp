@@ -4,7 +4,7 @@
 // floor, the EXPANSION, in it. Spec: anti_prenex.md §6 (TRY_DECOMPOSE with
 // FOLD_DECIDED's probe, DECOMPOSE_ARMS, EXPAND), §7 (the leaves, DISCHARGE
 // under `keep_functional`, FAIL), §3 (the phases around the push, the time
-// limit), invariant 5.
+// limit, FUSE_NEGATIONS), invariant 5.
 //
 // Every case is one whole spec through `anti_prenexing::anti_prenex`, parsed
 // with `get_nso_rr` so that the types come from inference — §7's table has no
@@ -13,8 +13,8 @@
 // output string:
 //  1. the output is the result worked out by hand from the spec (running the
 //     pipeline on its own output is not claimed to give the same node back);
-//  2. INVARIANT 4 — no `bf_neq`, no negated or mirrored order operator, and a
-//     `¬` only directly over a formula leaf;
+//  2. the negations leave fused (§3 `FUSE_NEGATIONS`): a disequation is
+//     spelled `t != 0`;
 //  3. binder ids are canonical (§3's phase 5 close);
 //  4. no free variable ESCAPED, and nothing of §1's term representation left
 //     the push: a component's close is total, so no `BDD_ID` survives.
@@ -77,37 +77,26 @@ bool no_escape(tref out, tref in) {
 	return true;
 }
 
-/// INVARIANT 4 over a whole formula: no `bf_neq` and no negated or mirrored
-/// order operator anywhere, and every `¬` sits directly over a formula LEAF —
-/// an atom or a REFERENCE, which `is_atomic_fm` leaves out and NNF cannot
-/// enter (§4).
-bool invariant_4(tref n) {
-	bool clean = true;
-	auto check = [&clean](tref m) {
+/// FUSE_NEGATIONS (§3): every `¬` left in @p n sits directly over a reference.
+bool fused_nnf(tref n) {
+	bool fused = true;
+	auto check = [&fused](tref m) {
 		const auto& t = tau::get(m);
-		if (t.is(tau::bf_neq) || t.is(tau::bf_nlt) || t.is(tau::bf_nlteq)
-			|| t.is(tau::bf_gt) || t.is(tau::bf_gteq)
-			|| t.is(tau::bf_ngt) || t.is(tau::bf_ngteq))
-				return clean = false;
-		if (t.child_is(tau::wff_neg)) {
-			const tref under = tau::trim_right_sibling(
-				t[0].first());
-			if (!is_atomic_fm<node_t>(under)
-				&& !is_child<node_t>(under, tau::wff_ref))
-					return clean = false;
-		}
+		if (t.child_is(tau::wff_neg) && !is_child<node_t>(
+			tau::trim_right_sibling(t[0].first()), tau::wff_ref))
+				return fused = false;
 		return true;
 	};
 	auto all_of_it = [](tref) { return true; };
 	auto up = [](tref) {};
 	pre_order<node_t>(n).search_unique(check, all_of_it, up);
-	return clean;
+	return fused;
 }
 
 /// THE CLAIMS EVERY CASE MAKES besides its own result.
 tref anti_prenexed(tref phi) {
 	const tref got = ap::anti_prenex<node_t>(phi).value();
-	CHECK(invariant_4(got));
+	CHECK(fused_nnf(got));
 	CHECK(ap::canonicalise_binder_ids<node_t>(got) == got);
 	CHECK(no_escape(got, phi));
 	CHECK(!holds(got, tau::BDD_ID));
@@ -139,19 +128,19 @@ TEST_CASE("M1: the inputs that reach the conjunction's floor resolve") {
 	// to `F` by phase 1, which leaves `x·k = 0` a positive of every case.
 	struct row { const char* name; const char* src; const char* want; };
 	const row rows[] = {
-		{ "L17", l17, "!(y' z = 0) || !(w' z = 0)" },
+		{ "L17", l17, "y' z != 0 || w' z != 0" },
 		{ "L18", "ex x ((xy = 0 || xw = 0) && !(xz = 0) "
 			"&& (xz = 0 || xk = 0)).",
-			"!(k' y' z = 0) || !(k' w' z = 0)" },
+			"k' y' z != 0 || k' w' z != 0" },
 		{ "L19", "ex x ((xy = 0 || v = 0) && xk != 0).",
-			"(v = 0 && !(k = 0)) || !(k y' = 0)" },
+			"(v = 0 && k != 0) || k y' != 0" },
 		{ "L20", "ex x ((xw = 0 || v = 0) && xy != 0).",
-			"(v = 0 && !(y = 0)) || !(w' y = 0)" },
+			"(v = 0 && y != 0) || w' y != 0" },
 		{ "L21", "ex x ((xa = 0 || xb != 0) && (xc = 0 || xd != 0) && "
 			"(xe = 0 || xf != 0) && (xg = 0 || xh != 0)).", "T" },
 		// the pin `x ← y` gives `y·w ≠ 0`
 		{ "L22", "ex x ((x ^ y = 0 || z = 0) && xw != 0).",
-			"(z = 0 && !(w = 0)) || !(w y = 0)" },
+			"(z = 0 && w != 0) || w y != 0" },
 		// `x := 0`, `z := 0` and `y := 1` zero every conjunct's first or
 		// second disjunct
 		{ "L23", "ex x, y, z ((x a = 0 || y b = 0) "
@@ -180,7 +169,7 @@ TEST_CASE("M2: an expansion over an X-free member resolves") {
 		parse("ex x ((xy = 0 || v = 0) && xk != 0)."));
 	resolved(got);
 	CHECK(matches_wff_mod_and_or(got,
-		"(v = 0 && !(k = 0)) || !(k y' = 0)"));
+		"(v = 0 && k != 0) || k y' != 0"));
 	CHECK(is_child<node_t>(got, tau::wff_or));
 	CHECK(ap::members<node_t>(got).size() == 2);
 }
@@ -264,10 +253,10 @@ TEST_CASE("M7: keep mode on an expanding input stays binder-free") {
 	CHECK(!holds(got, tau::bf_fall));
 	CHECK(!holds(got, tau::bf_fex));
 	CHECK(binder_count(got) == 0);
-	CHECK(invariant_4(got));
+	CHECK(fused_nnf(got));
 	CHECK(no_escape(got, phi));
 	CHECK(!holds(got, tau::BDD_ID));
-	CHECK(matches_wff_mod_and_or(got, "!(y' z = 0) || !(w' z = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "y' z != 0 || w' z != 0"));
 }
 
 // --- the time limit (§3) -----------------------------------------------------------
@@ -285,9 +274,9 @@ TEST_CASE("T1: past a zero limit an input that reaches the floor comes back "
 	// exit; phase 5 still runs. EXPAND re-wraps its input, DECOMPOSE_ARMS
 	// its two guarded arms.
 	const std::pair<const char*, const char*> rows[] = {
-		{ l17, "ex x ((xy = 0 || xw = 0) && !(xz = 0))." },
+		{ l17, "ex x ((xy = 0 || xw = 0) && xz != 0)." },
 		{ "ex x ((a = 0 || xy = 0) && (a != 0 || x'z = 0)).",
-			"ex x ((a = 0 && x'z = 0) || (!(a = 0) && xy = 0))." } };
+			"ex x ((a = 0 && x'z = 0) || (a != 0 && xy = 0))." } };
 	for (const auto& [src, want] : rows) {
 		CAPTURE(src);
 		const tref phi = parse(src);
@@ -302,7 +291,7 @@ TEST_CASE("T1: past a zero limit an input that reaches the floor comes back "
 			if (n.tag == code::warning) ++warnings;
 		CHECK(warnings == 1);
 		CHECK(matches_tree_mod_and_or(r.value(), parse(want)));
-		CHECK(invariant_4(r.value()));
+		CHECK(fused_nnf(r.value()));
 		CHECK(!holds(r.value(), tau::BDD_ID));
 	}
 }
@@ -317,7 +306,7 @@ TEST_CASE("T2: an input that reaches no check point ignores a zero limit") {
 	REQUIRE(got != nullptr);
 	CHECK(got == anti_prenexed(phi));
 	resolved(got);
-	CHECK(matches_wff_mod_and_or(got, "!(y' z = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "y' z != 0"));
 	CHECK(!timed_out(ap::anti_prenex<node_t>(phi,
 		ap::keep_no_functional<node_t>, no_time)));
 }
@@ -340,8 +329,8 @@ TEST_CASE("T3: an aborted call writes no entry for what it cut short") {
 	resolved(after);
 	// the inner block leaves `x′·v ≠ 0`, which each case of the outer
 	// EXPAND turns into `v ≠ 0`
-	CHECK(matches_wff_mod_and_or(after, "(!(y' z = 0) && !(v = 0)) "
-		"|| (!(w' z = 0) && !(v = 0))"));
+	CHECK(matches_wff_mod_and_or(after, "(y' z != 0 && v != 0) "
+		"|| (w' z != 0 && v != 0)"));
 }
 
 TEST_CASE("T4: a limit the call stays within changes nothing") {

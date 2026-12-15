@@ -14,7 +14,7 @@ set(_ba_paths_no_key TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
 	TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=)
 add_repl_test(ba_paths-nlang_structural_folds_without_a_key
 	"n {(nothing) or (it rains)}:nlang. n {(everything) or (it rains)}:nlang. n {(it rains) or (not (it rains))}:nlang. n {(it rains) and (not (it rains))}:nlang. n {(everything) and (it rains)}:nlang. n {it (rains}:nlang. n {it rains}:nlang ^ {it pours}:nlang"
-	"{ \\(nothing\\) or \\(it rains\\) }:nlang.*: 1[\r\n].*: 0[\r\n].*{ \\(everything\\) and \\(it rains\\) }:nlang.*{ it \\(rains }:nlang.*{ \\(\\(it rains\\) or \\(it pours\\)\\) and \\(not \\(\\(it rains\\) and \\(it pours\\)\\)\\) }:nlang"
+	"{ \\(nothing\\) or \\(it rains\\) }:nlang.*: 1[\r\n].*: 0[\r\n].*{ \\(everything\\) and \\(it rains\\) }:nlang.*{ it \\(rains }:nlang.*{ \\(\\(it rains\\) and \\(not \\(it pours\\)\\)\\) or \\(\\(not \\(it rains\\)\\) and \\(it pours\\)\\) }:nlang"
 	ENV ${_ba_paths_no_key})
 # the splitter's stronger statement falls back to the text it was given
 add_repl_test(ba_paths-nlang_stronger_statement_without_a_key
@@ -89,11 +89,11 @@ add_repl_test(ba_paths-bv_literal_prefixes
 # atom keeps its operator
 add_repl_test(ba_paths-bv_blasting_declines_a_shift_by_a_variable
 	"n ex y:bv[8] (x:bv[8] << y) = { 4 }:bv[8]"
-	"ex b1 \\(\\({ 4 }:bv\\[8\\] \\(x<<b1\\)'\\)'&\\({ 251 }:bv\\[8\\] \\(x<<b1\\)\\)'\\)' = 0"
+	"ex b1 x<<b1 = { 4 }:bv\\[8\\]"
 	FLAGS --preprocessing true --bv-bitblast-max-width 0)
 add_repl_test(ba_paths-bv_blasting_declines_a_division_by_a_variable
 	"n ex y:bv[8] (x:bv[8] / y) = { 4 }:bv[8]"
-	"ex b1 \\(\\(\\(x/b1\\)'{ 4 }:bv\\[8\\]\\)'&\\(\\(x/b1\\){ 251 }:bv\\[8\\]\\)'\\)' = 0"
+	"ex b1 x/b1 = { 4 }:bv\\[8\\]"
 	FLAGS --preprocessing true --bv-bitblast-max-width 0)
 
 # qlt quantifier elimination with 0 and 1 as the ends of the order: no

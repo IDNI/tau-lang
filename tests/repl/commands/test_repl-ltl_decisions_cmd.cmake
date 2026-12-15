@@ -6,10 +6,10 @@
 
 include(add_repl_test)
 
-# a data quantifier under a temporal operator has no proposition in the
-# skeleton (it used to become the constant 1: REALIZABLE)
+# a data quantifier whose variable is free in a temporal operator of its
+# scope is ill-formed, so the input is rejected
 add_repl_test(ltl_decisions-quantifier_under_temporal_undecided
-	"realizable G (all x (F (i1[t] = x)))" "could not be decided" NO_FAIL_REGEX)
+	"realizable G (all x (F (i1[t] = x)))" "a quantified variable is free in a temporal operator of its scope \\(value=all b1 F i1\\[t\\]:tau = b1\\)" NO_FAIL_REGEX)
 # a positional atom under F is refused, not an abort; the formula reads no
 # input, so sat decides it and no UNKNOWN line precedes the verdict
 add_repl_test(ltl_decisions-positional_under_F_no_abort
@@ -136,7 +136,7 @@ add_repl_test(ltl_decisions-print_wraps_nested_until
 # the temporal path split used to turn !(X || Y) into !X || !Y
 add_repl_test(ltl_decisions-normalize_keeps_negated_disjunction
 	"normalize !(((o1[t] = 1) until (o2[t] = 1)) || (G (o3[t] = 1)))"
-	"!\\(o1\\[t\\]:tau' = 0 U o2\\[t\\]:tau' = 0 \\|\\| always o3\\[t\\]:tau' = 0\\)")
+	"!\\(o1\\[t\\]:tau = 1 U o2\\[t\\]:tau = 1 \\|\\| always o3\\[t\\]:tau = 1\\)")
 add_repl_test(ltl_decisions-sat_negated_disjunction_F
 	"sat !((!((o1[t] = 1) until (o2[t] = 1))) || (F (o2[t] = 1)))" ": F" REQUIRES ltlsynt)
 

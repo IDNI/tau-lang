@@ -1760,10 +1760,10 @@ TEST_SUITE("BlockPlacementSettings") {
 		CHECK( tau::get(anti_prenex<node_t>(fm).value()).equals_T() );
 	}
 
-	// x = y - 1 is the only witness, so x != z becomes y - 1 != z.
+	// x = y - 1 is the only witness, so x != z becomes z != y - 1.
 	TEST_CASE("a bv existential with a defining equation is eliminated by substitution") {
 		CHECK( matches_wff_mod_and_or(normalized(open_bv),
-			"y:bv[4] - { 1 }:bv[4] != z:bv[4]") );
+			"z:bv[4] != y:bv[4] - { 1 }:bv[4]") );
 		CHECK( tau::get(normalized(closed_bv)).equals_T() );
 	}
 

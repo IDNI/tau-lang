@@ -16,11 +16,10 @@
 //
 // TWO TIERS PER CASE.
 //  ACTIVE, checked on every build: no free variable ESCAPED
-//  (`FV(out) ⊆ FV(in)`); INVARIANT 4 (no `bf_neq`, no negated or mirrored
-//  order operator, a `¬` only directly over an atom). Running the pipeline on
-//  its own output is not claimed to give the same node back: what a run hands
-//  back re-wrapped, phase 5's `SIMPLIFY` may fold further, and a second run
-//  then pushes further.
+//  (`FV(out) ⊆ FV(in)`) and the negations leave fused (§3 `FUSE_NEGATIONS`).
+//  Running the pipeline on its own output is not claimed to give the same
+//  node back: what a run hands back re-wrapped, phase 5's `SIMPLIFY` may
+//  fold further, and a second run then pushes further.
 //  DORMANT, written and guarded: "the quantifier is actually eliminated" and
 //  the shapes that depend on it. Each carries `resolved_from_layer(N)`
 //  against the `built_layer` constant below, so an assertion switches on with
@@ -90,32 +89,27 @@ bool no_escape(tref out, tref in) {
 	return true;
 }
 
-/// INVARIANT 4 over a whole formula.
-bool invariant_4(tref n) {
-	bool clean = true;
-	auto check = [&clean](tref m) {
+/// FUSE_NEGATIONS (§3): every `¬` left in @p n sits directly over a reference.
+bool fused_nnf(tref n) {
+	bool fused = true;
+	auto check = [&fused](tref m) {
 		const auto& t = tau::get(m);
-		if (t.is(tau::bf_neq) || t.is(tau::bf_nlt) || t.is(tau::bf_nlteq)
-			|| t.is(tau::bf_gt) || t.is(tau::bf_gteq)
-			|| t.is(tau::bf_ngt) || t.is(tau::bf_ngteq))
-				return clean = false;
-		if (t.child_is(tau::wff_neg)
-			&& !is_atomic_fm<node_t>(
-				tau::trim_right_sibling(t[0].first())))
-				return clean = false;
+		if (t.child_is(tau::wff_neg) && !is_child<node_t>(
+			tau::trim_right_sibling(t[0].first()), tau::wff_ref))
+				return fused = false;
 		return true;
 	};
 	auto all_of_it = [](tref) { return true; };
 	auto up = [](tref) {};
 	pre_order<node_t>(n).search_unique(check, all_of_it, up);
-	return clean;
+	return fused;
 }
 
 /// THE ACTIVE TIER, for every kept case.
 tref anti_prenexed(tref in) {
 	tref got = ap::anti_prenex<node_t>(in).value();
 	CHECK(no_escape(got, in));
-	CHECK(invariant_4(got));
+	CHECK(fused_nnf(got));
 	return got;
 }
 
@@ -335,7 +329,7 @@ TEST_CASE("R18: the unique-zero shape keeps the pivot's negation") {
 	// folds `q = 0` under `¬(q = 0)`, and `∃_q (a·q)′·q` is `a′`.
 	tref got = anti_prenexed(
 		parse("ex q (!(q = 0) && (a q = 0 || q = 0))."));
-	CHECK(matches_wff_mod_and_or(got, "!(a' = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "a' != 0"));
 }
 
 TEST_CASE("R19: the five-conjunct interpreter shape stays sound") {
@@ -348,7 +342,7 @@ TEST_CASE("R19: the five-conjunct interpreter shape stays sound") {
 		"(!(q = a) || !(s' = 0) || a q = q || !(q = 0)) && "
 		"(!(a' = 0) || !(s' = 0) || a q = a || a = q || !(q = 0)) && "
 		"(!(a q = q) || !(s' = 0) || q = a || a q = 0 || q = 0))."));
-	CHECK(matches_wff_mod_and_or(got, "!(a' = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "a' != 0"));
 }
 
 // --- leaf_clause: a disequation is never silently dropped -------------------------
@@ -360,7 +354,7 @@ TEST_CASE("R20: a disequation is not dropped, single variable") {
 	// squeeze. A soundness claim, checked on every build.
 	tref got = anti_prenexed(parse("ex x (x a = 0 && !(x b = 0))."));
 	CHECK_FALSE(tau::get(got).equals_T());
-	CHECK(matches_wff_mod_and_or(got, "!(a' b = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "a' b != 0"));
 }
 
 TEST_CASE("R21: a disequation is not dropped, two-variable block") {
@@ -369,7 +363,7 @@ TEST_CASE("R21: a disequation is not dropped, two-variable block") {
 	tref got = anti_prenexed(
 		parse("ex x, y (x y a = 0 && !(x y b = 0))."));
 	CHECK_FALSE(tau::get(got).equals_T());
-	CHECK(matches_wff_mod_and_or(got, "!(a' b = 0)"));
+	CHECK(matches_wff_mod_and_or(got, "a' b != 0"));
 }
 
 TEST_CASE("R22: both spellings of a disequation give the same answer") {
@@ -379,7 +373,7 @@ TEST_CASE("R22: both spellings of a disequation give the same answer") {
 	tref a = anti_prenexed(parse("ex x (x a = 0 && x b != 0)."));
 	tref b = anti_prenexed(parse("ex x (x a = 0 && !(x b = 0))."));
 	CHECK(same(a, b));
-	CHECK(matches_wff_mod_and_or(a, "!(a' b = 0)"));
+	CHECK(matches_wff_mod_and_or(a, "a' b != 0"));
 }
 
 TEST_CASE("R23: an independent conjunct is lifted out of the binder") {
@@ -407,16 +401,16 @@ TEST_CASE("R24: a nested conditional under a ∀ keeps its guards") {
 		"all x ((a = 0 && b = 0 && c = 0) ? (x y = 0) : "
 		"((d = 0 && e = 0 && f = 0) ? (x z = 0) : (x w = 0)))."
 		)), "(a = 0 && b = 0 && c = 0 && y = 0) "
-		"|| ((!(a = 0) || !(b = 0) || !(c = 0)) "
+		"|| ((a != 0 || b != 0 || c != 0) "
 		"&& ((d = 0 && e = 0 && f = 0 && z = 0) "
-		"|| ((!(d = 0) || !(e = 0) || !(f = 0)) && w = 0)))"));
+		"|| ((d != 0 || e != 0 || f != 0) && w = 0)))"));
 	CHECK(matches_wff_mod_and_or(anti_prenexed(parse(
 		"all x ((a = 0 && b = 0 && c = 0) ? "
 		"((d = 0 && e = 0 && f = 0) ? (x y = 0) : (x z = 0)) : (x w = 0))."
-		)), "((!(a = 0) || !(b = 0) || !(c = 0)) && w = 0) "
+		)), "((a != 0 || b != 0 || c != 0) && w = 0) "
 		"|| (a = 0 && b = 0 && c = 0 "
 		"&& ((d = 0 && e = 0 && f = 0 && y = 0) "
-		"|| ((!(d = 0) || !(e = 0) || !(f = 0)) && z = 0)))"));
+		"|| ((d != 0 || e != 0 || f != 0) && z = 0)))"));
 }
 
 } // TEST_SUITE

@@ -88,12 +88,12 @@ TEST_SUITE("solve_inequality_system") {
 	// guaranteed to hand it that shape (table_step_provider.tmpl.h's
 	// ocltl_direct_decode_edge feeds verbatim-orientation atoms). Built
 	// with tree builders, not a spec-text round-trip.
+	// Parsed as a bf, not read off a comparison: a comparison of two tau
+	// constants is decided while it is parsed.
 	tref tau_var_operand(const std::string& name) {
-		using tau = tree<node_t>;
-		tref eq = get_nso_rr<node_t>(
-			tau::get(name + " != {T.}:tau.").value_or(nullptr)).value().main->get();
-		tref neq_node = tau::get(eq).first();
-		return tau::get(neq_node).first();
+		return resolve_io_vars<node_t>(
+			*definitions<node_t>::instance().get_io_context(),
+			parse_bf_or_fail(name));
 	}
 
 	bool check_atomless_solution(const inequality_system<node_t>& sys,

@@ -109,7 +109,7 @@ add_repl_test(solver_paths-hook_zero_not_below
 add_repl_test(solver_paths-hook_not_less_unfolds
 	"n x !< y" "%1[^\r\n]*: ([^\r\n]* != 0 \\|\\| x = y|x = y \\|\\| [^\r\n]* != 0)[\r\n]" NO_TRACE)
 add_repl_test(solver_paths-hook_not_greater_unfolds
-	"n x !> y" "%1[^\r\n]*: ([^\r\n]* != 0 \\|\\| x = y|x = y \\|\\| [^\r\n]* != 0)[\r\n]" NO_TRACE)
+	"n x !> y" "%1[^\r\n]*: ([^\r\n]* != 0 \\|\\| y = x|y = x \\|\\| [^\r\n]* != 0)[\r\n]" NO_TRACE)
 add_repl_test(solver_paths-hook_complement_inequality
 	"n x' != x. n x != x'" "%1[^\r\n]*: T[\r\n].*%1[^\r\n]*: T[\r\n]" NO_TRACE)
 
@@ -136,7 +136,7 @@ add_repl_test(solver_paths-fixpoint_call_met_twice
 	"%1[^\r\n]*: y = 0[\r\n]" NO_TRACE)
 add_repl_test(solver_paths-fixpoint_call_takes_fewer_offsets
 	"g[n, m](x) := x = 0. g[n](x) := x = 1. n g(y)"
-	"%1[^\r\n]*: y' = 0[\r\n]" NO_TRACE)
+	"%1[^\r\n]*: y = 1[\r\n]" NO_TRACE)
 
 # onf takes each disjunct of a disjunction on its own, and leaves an
 # arithmetic atom as it is.

@@ -55,7 +55,7 @@ TEST_SUITE("BDD creation terms") {
 		const char* sample = "xyz";
 		tref spec = tau::get(sample, opts).value_or(nullptr);
 		bdd::ref xx = bdd::build_bdd(spec);
-		tref t = bdd::to_tau_term(xx, 1);
+		tref t = bdd::to_tau_term(xx, find_ba_type<node_t>(spec));
 		CHECK(tau::get(t).to_str() == "xyz");
 	}
 	TEST_CASE("zyx is spelled in name order") {
@@ -70,7 +70,7 @@ TEST_SUITE("BDD creation terms") {
 		const char* sample = "zyx";
 		tref spec = tau::get(sample, opts).value_or(nullptr);
 		bdd::ref xx = bdd::build_bdd(spec);
-		tref t = bdd::to_tau_term(xx, 1);
+		tref t = bdd::to_tau_term(xx, find_ba_type<node_t>(spec));
 		CHECK(tau::get(t).to_str() == "xyz");
 	}
 	TEST_CASE("(xyz)'") {
@@ -84,7 +84,7 @@ TEST_SUITE("BDD creation terms") {
 		const char* sample = "(xyz)'";
 		tref spec = tau::get(sample, opts).value_or(nullptr);
 		bdd::ref xx = bdd::build_bdd(spec);
-		tref t = bdd::to_tau_term(xx, 1);
+		tref t = bdd::to_tau_term(xx, find_ba_type<node_t>(spec));
 		// Every node has cofactor 1 at its negative literal: x′ ∪ f₁.
 		CHECK(tau::get(t).to_str() == "x'|y'|z'");
 	}
@@ -119,7 +119,7 @@ TEST_SUITE("BDD creation terms") {
 		const char* sample = "xyzqwert";
 		tref spec = tau::get(sample, opts).value_or(nullptr);
 		bdd::ref xx = bdd::build_bdd(spec);
-		tref t = bdd::to_tau_term(xx, 1);
+		tref t = bdd::to_tau_term(xx, find_ba_type<node_t>(spec));
 		auto result = tau::get(t).to_str();
 		INFO("result: " << result);
 		CHECK(result == "eqrtwxyz");
@@ -148,7 +148,7 @@ TEST_SUITE("BDD and many") {
 		bdd::ref z = bdd::build_bdd(bdd3);
 		bdd::refs bdds = {x,y,z};
 		bdd::ref c = bdd::bdd_and_many(std::move(bdds));
-		tref ct = bdd::to_tau_term(c, 1);
+		tref ct = bdd::to_tau_term(c, find_ba_type<node_t>(bdd1));
 		auto result = tau::get(ct).to_str();
 		// one decision node per variable, in name order
 		INFO("result: " << result);
@@ -212,7 +212,7 @@ TEST_SUITE("BDD quantification") {
 		bdd::quants q {{tz, bdd::all}, {ty, bdd::ex}, {tx, bdd::all},
 			{tw, bdd::ex}, {tv, bdd::all}, {ts, bdd::ex}};
 		bdd::ref c2 = bdd::bdd_quant(c1, q);
-		tref ct2 = bdd::to_tau_term(c2, 1);
+		tref ct2 = bdd::to_tau_term(c2, find_ba_type<node_t>(bdd1));
 		CHECK(tau::get(ct2).equals_1());
 	}
 
@@ -533,10 +533,11 @@ TEST_SUITE("BDD term_handle quantifier elimination") {
 #endif
 		tref tx = tau::trim(tau::get("x", opts).value_or(nullptr));
 		// "xa": both are decision variables
-		hbdd h = hbdd::build(tau::get("xa", opts).value_or(nullptr));
+		tref xa = tau::get("xa", opts).value_or(nullptr);
+		hbdd h = hbdd::build(xa);
 		// ∃x at formula level → ∀x at BDD level (Schröder: ∃x(f=0) ↔ (∀x f)=0)
 		hbdd::quants q = {{tx, bdd::all}};
-		tref result = h.bdd_quant(q).to_tau_term(1);
+		tref result = h.bdd_quant(q).to_tau_term(find_ba_type<node_t>(xa));
 		// ∀x(xa) = cofactor[x=0]·cofactor[x=1] = 0·a = 0
 		CHECK(tau::get(result).equals_0());
 	}
@@ -550,9 +551,10 @@ TEST_SUITE("BDD term_handle quantifier elimination") {
 #endif
 		tref tx = tau::trim(tau::get("x", opts).value_or(nullptr));
 		// ITE(x, a, b): high cofactor (x=1) = a, low cofactor (x=0) = b
-		hbdd h = hbdd::build(tau::get("xa|x'b", opts).value_or(nullptr));
+		tref ite = tau::get("xa|x'b", opts).value_or(nullptr);
+		hbdd h = hbdd::build(ite);
 		hbdd::quants q = {{tx, bdd::all}};
-		tref result = h.bdd_quant(q).to_tau_term(1);
+		tref result = h.bdd_quant(q).to_tau_term(find_ba_type<node_t>(ite));
 		// ∀x(xa|x'b) = cofactor[x=0]·cofactor[x=1] = b·a, spelled in name
 		// order
 		CHECK(tau::get(result).to_str() == "ab");
@@ -577,7 +579,7 @@ TEST_SUITE("BDD IO variable") {
 		CHECK(!bdd::leaf(br));
 		CHECK(tau::subtree_equals(bdd::get_var(br), ti));
 		// Round-trip: the result of to_tau_term contains an io_var sub-node
-		tref result = bdd::to_tau_term(br, 1);
+		tref result = bdd::to_tau_term(br, find_ba_type<node_t>(term));
 		CHECK(tau::get(result).find_top(is<node_t, tau::io_var>) != nullptr);
 	}
 }
@@ -739,7 +741,7 @@ TEST_SUITE("BDD handle creation") {
 		auto res = hbdd::U.find(hbdd::key_of(node1))->second.bdd_and(
 			hbdd::U.find(hbdd::key_of(node2))->second);
 		res = res.bdd_and(hbdd::U.find(hbdd::key_of(node3))->second);
-		htref tau_res = tau::geth(res.to_tau_term(1));
+		htref tau_res = tau::geth(res.to_tau_term(find_ba_type<node_t>(bdd1)));
 
 		// The interpreter's protocol: the BDD universe holds its variable
 		// trefs raw (a BDD node's hash and equality read them), so they are

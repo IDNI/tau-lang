@@ -95,8 +95,8 @@ add_repl_test(ltl_normalization-k_ary_walk_subset_cap
 # An atom kept false at every step forbids only atoms of its own type: the
 # sbf atom beside the bitvector one stays free, and o2 meets the goal.
 add_repl_test(ltl_normalization-globally_false_atom_skips_other_types
-	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && (F(o1[t]:bv[8] = {3}:bv[8] || o2[t]:sbf = 0))"
-	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(F\\(\\(p1 \\| p0\\)\\)\\).*\nREALIZABLE"
+	"ltl (G(o1[t]:bv[8] != {3}:bv[8])) && ((o1[t]:bv[8] = {3}:bv[8]) U (o2[t]:sbf = 0))"
+	"LTL skeleton: \\(G\\(!p0\\)\\) & \\(\\(p0 U p1\\)\\).*\nREALIZABLE"
 	NO_TRACE REQUIRES ltlsynt)
 
 # An ltlsynt whose circuit or machine `tau gen` cannot take

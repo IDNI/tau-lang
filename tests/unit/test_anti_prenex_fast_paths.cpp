@@ -348,10 +348,10 @@ TEST_CASE("A4: 2a asks the type table, and a bitvector block refuses it") {
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 }
 
-TEST_CASE("A5: an impure positive is an ordinary positive leaf") {
-	// `x + 1 = 0` is no PURE equation (§1), so it is not one of 2a's
-	// top-level literals: the census counts one positive where the path
-	// tolerates none.
+TEST_CASE("A5: an equation not pure relative to the block counts as other") {
+	// `x + 1 = 0` holds a block variable under arithmetic, so it is not PURE
+	// RELATIVE TO X (§1): the census counts it in `other`, which refutes
+	// both fast paths.
 	fixture f = make("ex x (x:bv[8] + { 1 }:bv[8] = { 0 }:bv[8] "
 		"&& x:bv[8] & y:bv[8] != { 0 }:bv[8]).");
 	const trefs ms = ap::members<node_t>(f.clause);
@@ -359,8 +359,9 @@ TEST_CASE("A5: an impure positive is an ordinary positive leaf") {
 	for (tref m : ms) CHECK(!(is_child<node_t>(m, tau::bf_eq)
 		&& ap::is_pure_equation<node_t>(m)));
 	const ap::census k = ap::sign_census<node_t>(f.clause, f.P, 0);
-	CHECK(k.pos == 1);
+	CHECK(k.pos == 0);
 	CHECK(k.neg == 1);
+	CHECK(k.other == 1);
 	CHECK(!ap::try_fast_paths<node_t>(f.clause, f.P, f.c).has_value());
 }
 #endif // TAU_PACK_HAS_BA_BV

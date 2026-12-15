@@ -66,12 +66,12 @@ add_raw_repl_test(interpreter_paths-atomless_decode_three_distinct_sbf
 # update is not applied, and a conflicting one replaces the o1 part while the
 # part u[t] = i1[t], which shares no output with it, is kept.
 add_multiline_repl_test(interpreter_paths-readme_pwr_minimal_example
-	"Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau' = 0\\).*u\\[1\\] *:= F.*u\\[2\\] *:= always o1\\[t\\]:tau = 0\nUpdated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 0\\).*o1\\[3\\] := F.*o1\\[4\\] := F"
+	"Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 1\\).*u\\[1\\] *:= F.*u\\[2\\] *:= always o1\\[t\\]:tau = 0\nUpdated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 0\\).*o1\\[3\\] := F.*o1\\[4\\] := F"
 	STDIN "run 5 steps u[t] = i1[t].\\no1[t] = 1.\\no2[t] = 0 && o2[t] = 1.\\no1[t] = 0.\\nF.\\nF.\\nq\\nq\\n")
 # An update relating o1 and o2 joins their two parts into one: the revised
 # specification keeps the update, and from the next step o1 equals o2.
 add_multiline_repl_test(interpreter_paths-update_merges_spec_parts
-	"Updated specification[^\n]*o2\\[t\\]:tau = o1\\[t\\]:tau.*(o1\\[2\\] := T.*o2\\[2\\] := T|o1\\[2\\] := F.*o2\\[2\\] := F)"
+	"Updated specification[^\n]*o1\\[t\\]:tau = o2\\[t\\]:tau.*(o1\\[2\\] := T.*o2\\[2\\] := T|o1\\[2\\] := F.*o2\\[2\\] := F)"
 	STDIN "run 4 steps u[t] = i1[t] && o1[t] = 0 && o2[t] = 1.\\nF.\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed")
 
@@ -88,7 +88,7 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_new_qlt_stream
 # contradicts o2[t] = 0 and replaces it, as a pointwise revision does; only
 # the data game plays it, from step 2 on.
 add_multiline_repl_test(interpreter_paths-temporal_update_value_keeps_run
-	"u\\[1\\] *:= F always o2.*Updated specification[^\n]*F always o2\\[t\\]:tau' = 0.*o2\\[2\\] := T.*o2\\[3\\] := T"
+	"u\\[1\\] *:= F always o2.*Updated specification[^\n]*F always o2\\[t\\]:tau = 1.*o2\\[2\\] := T.*o2\\[3\\] := T"
 	STDIN "run 4 steps u[t] = i1[t] && o2[t] = 0.\\nF.\\nsometimes (always o2[t]:tau = 1).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "%[0-9]+: " REQUIRES ltlsynt)
 # an until on the update stream is refused the same way, and the run goes on
@@ -139,7 +139,7 @@ add_multiline_repl_test(interpreter_paths-compositional_part_without_data_game
 # The weak until the update touches is revised as a whole formula: o3 is 1
 # from step 3, which discharges the weak until at once.
 add_multiline_repl_test(interpreter_paths-data_game_revision_nested_alternative
-	"Updated specification[^\n]* W \\(o2\\[t\\]:bv\\[1\\]' = 0 && o3\\[t\\]:bv\\[1\\]' = 0\\).*o2\\[3\\] := 1\n.*o3\\[3\\] := 1\n.*o3\\[4\\] := 1\n"
+	"Updated specification[^\n]* W \\(o2\\[t\\]:bv\\[1\\] = 1 && o3\\[t\\]:bv\\[1\\] = 1\\).*o2\\[3\\] := 1\n.*o3\\[3\\] := 1\n.*o3\\[4\\] := 1\n"
 	STDIN "run 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1) && ((o3[t]:bv[1] = 0) weak_until (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1)).\\nF.\\nalways o3[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed" REQUIRES ltlsynt)
 

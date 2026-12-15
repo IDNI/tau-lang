@@ -73,10 +73,10 @@ TEST_SUITE("definitional existentials") {
 	}
 
 	TEST_CASE("two equations for one variable: one defines, the other stays a condition") {
-		// Either equation may define x; both ways leave y + 1 = z, under
-		// which x < 9 reads z < 9.
+		// Either equation may define x; both ways leave y + 1 = z, and
+		// x < 9 reads y + 1 < 9.
 		check_normalizes_to("ex x (x:bv[8] = y:bv[8] + { 1 }:bv[8] && x:bv[8] = z:bv[8] && x:bv[8] < { 9 }:bv[8])",
-			"y:bv[8] + { 1 }:bv[8] = z:bv[8] && z:bv[8] < { 9 }:bv[8]");
+			"z:bv[8] = y:bv[8] + { 1 }:bv[8] && y:bv[8] + { 1 }:bv[8] < { 9 }:bv[8]");
 		// x := 1 turns the second equation into 1 = 2.
 		check_normalizes_to("ex x (x:bv[8] = { 1 }:bv[8] && x:bv[8] = { 2 }:bv[8])", "F");
 	}
