@@ -786,6 +786,114 @@ void api<node>::set_severity(boost::log::trivial::severity_level level) {
 	logging::set_filter(level);
 }
 
+template <NodeType node>
+void api<node>::set_print_types(bool state) {
+	pretty_printer_all_types = state;
+}
+
+template <NodeType node>
+bool api<node>::get_charvar() {
+	return pretty_printer_charvar;
+}
+
+template <NodeType node>
+bool api<node>::get_preprocessing() {
+	return preprocessing;
+}
+
+template <NodeType node>
+int api<node>::get_preprocess_placement() {
+	return static_cast<int>(preprocess_placement);
+}
+
+template <NodeType node>
+int api<node>::get_preprocess_method() {
+	return static_cast<int>(preprocess_method);
+}
+
+template <NodeType node>
+int api<node>::get_solver_placement() {
+	return static_cast<int>(solver_placement);
+}
+
+template <NodeType node>
+int api<node>::get_cvc5_options() {
+	return static_cast<int>(cvc5_options);
+}
+
+template <NodeType node>
+bool api<node>::get_pwr_semantic_fallback() {
+	return pwr_semantic_fallback;
+}
+
+template <NodeType node>
+bool api<node>::get_ltl_compositional() {
+	return ltl_compositional_param;
+}
+
+template <NodeType node>
+bool api<node>::get_ltl_minimize_strategy() {
+	return ltl_minimize_strategy_param;
+}
+
+template <NodeType node>
+bool api<node>::get_ltl_verify_strategy() {
+	return ltl_verify_strategy_param;
+}
+
+template <NodeType node>
+bool api<node>::get_step_definitional_propagation() {
+	return interpreter<node>::definitional_propagation;
+}
+
+template <NodeType node>
+bool api<node>::get_indenting() {
+	return pretty_printer_indenting;
+}
+
+template <NodeType node>
+bool api<node>::get_ba_component_factoring() {
+	return pack_ba_component_factoring<node>();
+}
+
+template <NodeType node>
+bool api<node>::get_highlighting() {
+	return pretty_printer_highlighting;
+}
+
+template <NodeType node>
+bool api<node>::get_print_types() {
+	return pretty_printer_all_types;
+}
+
+template <NodeType node>
+bool api<node>::get_colors() {
+	return idni::TC.enabled;
+}
+
+template <NodeType node>
+typename api<node>::severity_level api<node>::get_severity() {
+	return logging::level();
+}
+
+template <NodeType node>
+result<void> api<node>::set_option(const std::string& name,
+	const std::string& value)
+{
+	option_change_guard<node> guard;
+	return idni::options().set_text(name, value);
+}
+
+template <NodeType node>
+result<std::string> api<node>::get_option(const std::string& name) {
+	return idni::options().get_text(name);
+}
+
+template <NodeType node>
+std::vector<std::string> api<node>::option_names() {
+	return idni::options().names();
+}
+
 // ------------------------------------------------------------
 // tref API
 // ------------------------------------------------------------

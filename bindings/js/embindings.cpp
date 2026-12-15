@@ -84,6 +84,12 @@ bool js_set_severity(const std::string& word) {
 	return true;
 }
 
+// The word of the current severity, as js_set_severity takes it.
+std::string js_get_severity() {
+	return std::get<std::string>(
+		severity_codec{}.to_value(tau_api::get_severity()));
+}
+
 // The value of the api call @p call made, as @p to_val renders it, or null
 // with the reason in the last error when it gives none. The caller has
 // begun the engine call.
@@ -316,13 +322,18 @@ constexpr count_setter count_setters[] = {
 struct flag_setter {
 	const char* name;
 	void (*set)(bool);
+	bool (*get)();
 };
 constexpr flag_setter flag_setters[] = {
-	{ "set_preprocessing", &tau_api::set_preprocessing },
-	{ "set_ba_component_factoring", &tau_api::set_ba_component_factoring },
-	{ "set_pwr_semantic_fallback", &tau_api::set_pwr_semantic_fallback },
+	{ "set_preprocessing", &tau_api::set_preprocessing,
+		&tau_api::get_preprocessing },
+	{ "set_ba_component_factoring", &tau_api::set_ba_component_factoring,
+		&tau_api::get_ba_component_factoring },
+	{ "set_pwr_semantic_fallback", &tau_api::set_pwr_semantic_fallback,
+		&tau_api::get_pwr_semantic_fallback },
 	{ "set_step_definitional_propagation",
-		&tau_api::set_step_definitional_propagation },
+		&tau_api::set_step_definitional_propagation,
+		&tau_api::get_step_definitional_propagation },
 };
 
 } // namespace
@@ -358,14 +369,24 @@ EMSCRIPTEN_BINDINGS(tau) {
 	emscripten::function("set_highlighting", &tau_api::set_highlighting);
 	emscripten::function("set_colors", &tau_api::set_colors);
 	emscripten::function("set_severity", &js_set_severity);
+	emscripten::function("set_print_types", &tau_api::set_print_types);
+	emscripten::function("get_charvar", &tau_api::get_charvar);
+	emscripten::function("get_indenting", &tau_api::get_indenting);
+	emscripten::function("get_highlighting", &tau_api::get_highlighting);
+	emscripten::function("get_print_types", &tau_api::get_print_types);
+	emscripten::function("get_colors", &tau_api::get_colors);
+	emscripten::function("get_severity", &js_get_severity);
 
 	for (const count_setter& s : count_setters) {
 		emscripten::function(s.name, s.set);
 		const std::string get = std::string("get") + (s.name + 3);
 		emscripten::function(get.c_str(), s.get);
 	}
-	for (const flag_setter& s : flag_setters)
+	for (const flag_setter& s : flag_setters) {
 		emscripten::function(s.name, s.set);
+		const std::string get = std::string("get") + (s.name + 3);
+		emscripten::function(get.c_str(), s.get);
+	}
 	emscripten::function("set_gc_growth_factor",
 		&tau_api::set_gc_growth_factor);
 	emscripten::function("get_gc_growth_factor",
