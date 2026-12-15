@@ -955,6 +955,12 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 	// The bits and cvc5 share the question's time budget: one they
 	// cannot decide within it is unknown.
 	const auto deadline = bv_question_deadline();
+	if (alternating && bv_residue_decision && !bv_widening) {
+		if (auto result = bv_residue::total(expr.value(), deadline)) {
+			++bv_residue_decisions;
+			return memo(*result ? bv_sat_status::sat : bv_sat_status::unsat);
+		}
+	}
 	if (bv_bitblast_max_nodes) {
 		bool late = false;
 		if (auto v = cvc5_bitblast_sat(expr.value(), bv_bitblast_max_width,

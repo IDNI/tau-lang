@@ -187,5 +187,91 @@ TEST_SUITE("Modular equation decision") {
 			CHECK_FALSE(trial.sat().has_value());
 		}
 	}
+
+	TEST_CASE("totality requires an output for every input") {
+		using idni::tau_lang::bv_residue::total;
+		for (unsigned w : {5u, 24u, 64u, 129u, 384u}) {
+			cvc5::TermManager tm;
+			auto s = tm.mkBitVectorSort(w);
+			auto x = tm.mkVar(s, "x"), y = tm.mkVar(s, "y"), z = tm.mkVar(s, "z");
+			auto c = [&](unsigned n) { return tm.mkBitVector(w, n); };
+			auto eq = [&](Term a, Term b) { return tm.mkTerm(Kind::EQUAL, {a,b}); };
+			auto add = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_ADD, {a,b}); };
+			auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT, {a,b}); };
+			auto bind = [&](Kind k, Term v, Term q) {
+				return tm.mkTerm(k, {tm.mkTerm(Kind::VARIABLE_LIST, {v}),q});
+			};
+			auto prefix = [&](Term body) { return bind(Kind::FORALL,x,bind(Kind::EXISTS,y,body)); };
+			auto check = [&](Term body) { return total(prefix(body), Time::max()); };
+			auto unit = eq(mul(add(mul(c(2),x),c(1)),y),c(1));
+			CHECK(check(unit) == true);
+			CHECK(check(eq(mul(x,y),c(1))) == false);
+			CHECK(check(eq(mul(y,y),x)) == false);
+			CHECK(check(eq(mul(c(6),y),mul(c(2),x))) == true);
+			CHECK(check(eq(x,c(0))) == false);
+			CHECK(check(eq(y,c(0))) == true);
+			auto split = [&](unsigned n) {
+				return bind(Kind::EXISTS,z,tm.mkTerm(Kind::AND, {
+					eq(x,add(y,z)),eq(y,mul(c(n),z))}));
+			};
+			CHECK(check(split(2)) == true);
+			CHECK(check(split(3)) == false);
+			// A condition on x alone cannot be repaired by choosing y.
+			if (w > 5) CHECK(check(eq(mul(c(8),x),c(0))) == false);
+			// x*y=x is true, but a singular input cannot be lifted by this rule.
+			if (w > 5) CHECK_FALSE(check(eq(mul(x,y),x)).has_value());
+			CHECK_FALSE(total(prefix(unit), Time::min()).has_value());
+			CHECK_FALSE(total(bind(Kind::EXISTS,y,unit), Time::max()).has_value());
+			CHECK_FALSE(total(bind(Kind::FORALL,x,bind(Kind::EXISTS,x,eq(x,x))),
+				Time::max()).has_value());
+			CHECK_FALSE(check(eq(tm.mkConst(s,"free"),x)).has_value());
+			CHECK_FALSE(check(eq(z,x)).has_value());
+			CHECK_FALSE(check(bind(Kind::FORALL,z,eq(z,y))).has_value());
+			CHECK_FALSE(check(eq(tm.mkTerm(Kind::BITVECTOR_AND,{x,y}),x)).has_value());
+		}
+	}
+
+	TEST_CASE("universal then existential quadratics agree with explicit quantification") {
+		using idni::tau_lang::bv_residue::total;
+		for (unsigned w : {2u, 4u, 5u, 6u}) {
+			cvc5::TermManager tm;
+			auto s = tm.mkBitVectorSort(w);
+			auto x = tm.mkVar(s,"x"), y = tm.mkVar(s,"y");
+			auto c = [&](unsigned n) { return tm.mkBitVector(w,n); };
+			auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT,{a,b}); };
+			std::array<Term,6> basis{c(1), x, y, mul(x,x), mul(x,y), mul(y,y)};
+			auto xs = tm.mkTerm(Kind::VARIABLE_LIST,{x});
+			auto ys = tm.mkTerm(Kind::VARIABLE_LIST,{y});
+			const unsigned m = 1u << w, radix = w == 2 ? 4 : 3;
+			unsigned yes = 0, no = 0;
+			for (unsigned key = 0; key < (w == 2 ? 4096u : 729u); ++key) {
+				std::array<unsigned,6> a{};
+				auto p = c(0);
+				unsigned k = key;
+				for (unsigned j = 0; j < a.size(); ++j) {
+					a[j] = k % radix;
+					k /= radix;
+					p = tm.mkTerm(Kind::BITVECTOR_ADD,{p,mul(c(a[j]),basis[j])});
+				}
+				bool expected = true;
+				for (unsigned i = 0; i < m && expected; ++i) {
+					bool found = false;
+					for (unsigned j = 0; j < m && !found; ++j)
+						found = (a[0]+a[1]*i+a[2]*j+a[3]*i*i+a[4]*i*j+a[5]*j*j)%m == 0;
+					expected &= found;
+				}
+				auto eq = tm.mkTerm(Kind::EQUAL,{p,c(0)});
+				auto q = tm.mkTerm(Kind::FORALL,{xs,tm.mkTerm(Kind::EXISTS,{ys,eq})});
+				auto answer = total(q, Time::max());
+				if (w == 2) REQUIRE(answer.has_value());
+				if (!answer) continue;
+				CHECK(*answer == expected);
+				if (*answer) ++yes;
+				else ++no;
+			}
+			CHECK(yes > 0);
+			CHECK(no > 0);
+		}
+	}
 }
 } // namespace

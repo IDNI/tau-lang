@@ -42,13 +42,13 @@ def extended_limit():
     resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
 
 
-def main(old, new, widths, extended=False):
+def main(old, new, widths, extended=False, examples=None):
     seconds, cap, outer = (60, extended_limit, 70) if extended else (15, limit, 21)
     out = csv.writer(sys.stdout)
     out.writerow(["width", "case", "pair", "mode", "expected", "answer", "api_ns",
                   "decisions", "process_ns", "source"])
     for w in map(int, widths):
-        for name, src, sat, before, after in cases(w):
+        for name, src, sat, before, after in (examples or cases)(w):
             if extended and (w, name) not in ((320, "quadratic"), (384, "squares"), (384, "quadratic")):
                 continue
             expected = "sat" if sat else "unsat"

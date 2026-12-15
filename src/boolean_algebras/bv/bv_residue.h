@@ -168,6 +168,11 @@ struct Trial {
 			if (a == 0) return Poly{};
 			return Poly{{Monomial{}, a}};
 		}
+		if (k == K::VARIABLE) {
+			auto it = symbols.find(t);
+			if (it == symbols.end()) return std::nullopt;
+			return Poly{{Monomial{it->second}, 1}};
+		}
 		if (k == K::CONSTANT) {
 			auto it = symbols.emplace(t, uint8_t(symbols.size())).first;
 			if (symbols.size() > max_vars) return std::nullopt;
@@ -358,7 +363,7 @@ struct Trial {
 	// valuation >= 2k + the least valuation of a nonlinear coefficient.
 	// After row-wise scaling, a full-rank linear part lifts one bit at
 	// a time. A singular cell may still contain a solution.
-	std::optional<bool> cell(const Row& r, int k) const {
+	std::optional<bool> cell(const Row& r, int k, int inputs) const {
 		std::array<uint64_t, max_vars> basis{};
 		Row gradient(r.size());
 		bool exact = true, regular = true;
@@ -389,7 +394,8 @@ struct Trial {
 			// Equality at the bound may leave a nonlinear term modulo 2.
 			if (q == bound) { regular = false; continue; }
 			uint64_t row = 0;
-			for (size_t i = 0; i < r.size(); ++i)
+			// Only output bits are available for corrections.
+			for (size_t i = inputs; i < r.size(); ++i)
 				if (k + val(gradient[i] & mask) == q) row |= uint64_t(1) << i;
 			while (row) {
 				auto& pivot = basis[std::countr_zero(row)];
@@ -398,11 +404,12 @@ struct Trial {
 			}
 			if (!row) regular = false;
 		}
-		if (exact || regular) return true;
+		// An exact centre covers only one assignment of the input bits.
+		if (regular || (!inputs && exact)) return true;
 		return std::nullopt;
 	}
 
-	std::optional<bool> lift() {
+	std::optional<bool> lift(int inputs = 0) {
 		// Reserve the entire cover before visiting the first cell. A
 		// degree-d term and all its partials cost d^2 word products.
 		int cost = 0;
@@ -419,16 +426,24 @@ struct Trial {
 		products += int(count) * cost;
 		Row r(n);
 		bool unknown = false;
-		for (unsigned index = 0; index < count; ++index) {
-			if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
-			for (int i = 0; i < n; ++i)
-				r[i] = (index >> (i * k)) & ((1u << k) - 1);
-			auto result = cell(r, k);
-			if (!result) unknown = true;
-			else if (*result) return true;
+		// The low positions of index encode the universal inputs.
+		// Every input cell needs at least one valid output cell.
+		const unsigned groups = 1u << (inputs * k);
+		for (unsigned input = 0; input < groups; ++input) {
+			bool found = false, maybe = false;
+			for (unsigned index = input; index < count; index += groups) {
+				if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+				for (int i = 0; i < n; ++i)
+					r[i] = (index >> (i * k)) & ((1u << k) - 1);
+				auto result = cell(r, k, inputs);
+				if (!result) maybe = true;
+				else if (*result) { found = true; break; }
+			}
+			if (!found && !maybe) return false;
+			if (!found) unknown = true;
 		}
 		if (unknown) return std::nullopt;
-		return false;
+		return true;
 	}
 
 	std::optional<bool> components() {
@@ -493,6 +508,33 @@ inline std::optional<bool> decide(const T& q, Time deadline) {
 	Trial trial(deadline);
 	if (!trial.read(q)) return std::nullopt;
 	auto answer = trial.sat();
+	if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+	return answer;
+}
+// A closed universal block followed by a single existential block.
+// Each output may depend on all the inputs, but never the reverse.
+inline std::optional<bool> total(const T& q, Time deadline) {
+	Trial trial(deadline);
+	auto body = q;
+	int inputs = 0;
+	for (K kind : {K::FORALL, K::EXISTS}) {
+		if (body.getKind() != kind) return std::nullopt;
+		while (body.getKind() == kind) {
+			if (body.getNumChildren() != 2 || body[0].getKind() != K::VARIABLE_LIST
+				|| !body[0].getNumChildren()) return std::nullopt;
+			for (const auto& var : body[0]) {
+				if (trial.symbols.size() >= Trial::max_vars || var.getKind() != K::VARIABLE
+					|| !trial.accept_width(var) || !trial.visit(0)) return std::nullopt;
+				auto id = uint8_t(trial.symbols.size());
+				if (!trial.symbols.emplace(var, id).second) return std::nullopt;
+			}
+			body = body[1];
+		}
+		if (kind == K::FORALL) inputs = int(trial.symbols.size());
+	}
+	const auto bound = trial.symbols.size();
+	if (!trial.read(body) || trial.symbols.size() != bound) return std::nullopt;
+	auto answer = trial.lift(inputs);
 	if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
 	return answer;
 }

@@ -1,6 +1,6 @@
 # Optional modular equation decision
 
-The BV option `bv-residue-decision` defaults to off. When enabled it tries an exact satisfiability check inside the existing quantifier-free decision route, after translation and before BDD or cvc5 solving. The original quantifier, polarity, binder and cache checks still apply. Widening bypasses this path. This is a Boolean decision only. It provides no model, preferred solution, history update or consensus work receipt.
+The BV option `bv-residue-decision` defaults to off. When enabled it tries an exact satisfiability check inside the existing quantifier-free decision route, after translation and before BDD or cvc5 solving. The original polarity, binder and cache checks still apply. On a separate route it can check a closed universal block followed by a single existential block, after the ordinary quantified translation. Widening bypasses this path. This is a Boolean decision only. It provides no model, preferred solution, history update or consensus work receipt.
 
 For example, consider the following two formulas.
 
@@ -60,6 +60,22 @@ When all remaining rows are affine after that reduction and their coefficient ve
 
 An exact representative is also a witness. A surviving singular cell otherwise remains unresolved. The result is negative only if every cell fails. The routine reserves the entire cover under the existing product limit before inspecting any cell. A term of degree d takes d² word products for its value and all derivative contributions, with one extra budget unit per row. The dimension determines how many low bits fit. The deadline still applies.
 
+## When every input must have an output
+
+A formula such as
+
+```text
+all x:bv[256] ex y:bv[256] (({2}:bv[256]*x+{1}:bv[256])*y={1}:bv[256]).
+```
+
+asks whether every odd word has an inverse. It is true. Dropping the addition of one makes it false at x = 0. Both questions involve one common wrapping width.
+
+For a closed prefix of one or more universal inputs followed by one or more existential outputs, use only the low-bit check above. The body must be a conjunction of admitted polynomial equalities, possibly just one. Every variable must be bound exactly once by this prefix, with no free symbols, annotations or additional quantifiers. The translator supplies the bound variable identities.
+
+Group the cells by the input residues. For each input group, a single output cell suffices if the same lifting argument works for **every** choice of higher input bits. Compute q using the full gradient, but test row independence using **only output columns**. After the input bits are fixed, their effect moves to the right hand side of each binary linear system. Full row rank in the output columns allows every such right hand side. The selected output bits may depend on the inputs. A solution at just the representative cannot certify this group.
+
+If every output cell for some input group violates a divisibility condition, there is no response for that group and the formula is false. If all groups have a certified output cell it is true. Any remaining case goes to the existing solver. For example, `all x ex y (x*y=x)` has the constant response y = 1, yet at large widths the group containing zero is singular and this test can decline. There is no change to model generation.
+
 ## Why the polynomial check works
 
 Store the five forward differences of P at zero. Integer Newton interpolation expresses P(x) as the sum of difference j times the integer binomial coefficient (x choose j). Compute the differences by small integer additions and subtractions. No factorial needs a modular inverse.
@@ -70,7 +86,7 @@ The arithmetic scratch type uses unsigned 32-bit limbs and 64-bit accumulators. 
 
 ## Review
 
-Run the BV pack test `test_bv_residue`. Its two-bit exhaustions cover all 4,096 affine systems of two equations in two variables, all 1,024 coefficient vectors through degree four and 144 systems pairing a two-variable affine row with a product in both row orders. The wide cases exercise conflicting roots, cycles, independent components, deadline and fallback. Compare both settings of the option on the same source and machine, with fixed limits. An unanswered reference case measures a coverage difference and is excluded from timing ratios.
+Run the BV pack test `test_bv_residue`. Its two-bit exhaustions cover all 4,096 affine systems of two equations in two variables, all 1,024 coefficient vectors through degree four and 144 systems pairing a two-variable affine row with a product in both row orders. The prefix tests check every two-bit bivariate quadratic against explicit universal and existential loops. Wider checks include unresolved cells, free variables, mixed quantifiers and simultaneous outputs. The wide cases exercise conflicting roots, cycles, independent components, deadline and fallback. Compare both settings of the option on the same source and machine, with fixed limits. An unanswered reference case measures a coverage difference and is excluded from timing ratios.
 
 ## Replay the API comparison on Linux
 
@@ -114,3 +130,11 @@ python3 tests/benchmark/bv_residue/lift.py "$old" "$new" 320 384 --extended > ex
 ```
 
 Each case alternates order for six pairs with both options enabled. The primary comparison uses 15 seconds of solver time and 1.5 GiB of address space per child. The separate extended comparison retries three hard inputs with 60 seconds and 3 GiB in both builds. The outer process limits are 21 and 70 seconds respectively. Keep these comparisons separate. The script omits ratios whenever the reference failed to return a Boolean. The earlier components comparison now expects the previously unlinked products to be decided as well.
+
+### Compare closed universal and existential blocks
+
+Use the same prior and current drivers with the option enabled. The reference at `0e55dcc` passes alternating questions to the existing solvers. `total.py` uses the 15-second settings and alternating order from the primary comparison. The singular control must fall through to the original path.
+
+```sh
+python3 tests/benchmark/bv_residue/total.py "$old" "$new" 16 24 128 192 256 320 > total.csv
+```

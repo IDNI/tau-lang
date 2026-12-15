@@ -64,7 +64,7 @@ inline const option_set bv_option_set{ {
 		"(0 = unlimited)" },
 	{ "bv-residue-decision", "bv", bool{ bv_residue_decision },
 		"try modular affine and polynomial equations "
-		"before bitblasting a quantifier-free matrix" },
+		"for quantifier-free matrices and closed all/ex blocks" },
 	{ "bv-quantifier-free-decision", "bv",
 		bool{ bv_quantifier_free_decision },
 		"decide a closed bitvector formula whose binders are all of one "
