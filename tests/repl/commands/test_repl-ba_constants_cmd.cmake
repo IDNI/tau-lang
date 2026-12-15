@@ -783,6 +783,10 @@ add_repl_test(ba_hsb-fold_of_two_constants
 add_repl_test(ba_hsb-dnf_cap_answers_unknown
 	"set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb"
 	"UNKNOWN: an hsb constant needs more cells than hsb-max-dnf-clauses" NO_FAIL_REGEX)
+# The question is asked several times, and the REPL prints its UNKNOWN once.
+add_raw_repl_test(ba_hsb-dnf_cap_unknown_printed_once
+	"${TAU_RUN} -c false -B false -e 'set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb' 2>&1 | grep -c 'UNKNOWN'; echo end"
+	"^1\nend" NO_FAIL_REGEX REQUIRES hsb)
 # A constant narrowed at every step keeps one bound per side, not one per step.
 add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
 	"run 20 steps G (o1[t]:hsb != 0 && o1[t]:hsb < o1[t-1]:hsb && o1[t]:hsb <= {x[0] < 1}:hsb)."
