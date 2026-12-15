@@ -21,7 +21,14 @@ zip="${dest}.zip"
 curl -fsSL -o "$zip" \
 	"https://github.com/ccache/ccache/releases/download/v${version}/${name}.zip"
 echo "${sha}  ${zip}" | sha256sum -c -
-unzip -q -o "$zip" -d "$(dirname "$dest")"
+# Some runner images have no unzip. The tar.exe of Windows (bsdtar) reads a
+# zip, which the GNU tar of Git Bash, first on PATH, does not.
+if command -v unzip >/dev/null; then
+	unzip -q -o "$zip" -d "$(dirname "$dest")"
+else
+	"$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/tar.exe" -xf "$(cygpath -w "$zip")" \
+		-C "$(cygpath -w "$(dirname "$dest")")"
+fi
 "${dest}/ccache.exe" --version | head -n 1
 
 # ccache.exe is a native program, so it reads a Windows path.

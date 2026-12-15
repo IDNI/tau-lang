@@ -6,6 +6,7 @@
 #include "solver_types.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "heuristics/preprocess_placement.h"
+#include "bounded_cache.h"
 #include "global_limits.h"
 
 #include <cstdlib>
@@ -2261,7 +2262,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 		result<tref> rr;
 		const int_t last = std::max(i, last_fixed_step);
 		if (!extend_run(rr, last)) return rr;
-		trefs goal(run.begin(), run.begin() + (int64_t{ last } - s + 2));
+		trefs goal(run.begin(), run.begin()
+			+ static_cast<std::ptrdiff_t>(int64_t{ last } - s + 2));
 		auto st_step = rr.merge_take(
 			fm_at_time_point<node>(st_flags, st_io_vars, i));
 		if (!st_step) return rr;
@@ -2559,8 +2561,10 @@ result<tref> transform_to_execution(tref fm, const int_t start_time,
 						TAU_TO_STR(t)) }});
 	}
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, std::pair<int_t, int_t>>,
-		tref, subtree_pair_less<node, std::pair<int_t, int_t>>>;
+	// bounded: a running specification's updates ask at new start times
+	using cache_t = bounded_cache<std::pair<tref, std::pair<int_t, int_t>>,
+		tref, subtree_pair_less<node, std::pair<int_t, int_t>>, 0,
+		&cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	auto cache_key = [&](tref f) {
 		return std::make_pair(f,
@@ -3318,8 +3322,10 @@ result<bool> is_tau_formula_sat(tref fm, const int_t start_time,
 	// the memos are keyed on the formula as given; fm is rewritten below
 	[[maybe_unused]] const tref key_fm = fm;
 #ifdef TAU_CACHE
-	using cache_t = std::map<std::pair<tref, std::pair<int_t, int_t>>,
-		bool, subtree_pair_less<node, std::pair<int_t, int_t>>>;
+	// bounded: a running specification's updates ask at new start times
+	using cache_t = bounded_cache<std::pair<tref, std::pair<int_t, int_t>>,
+		bool, subtree_pair_less<node, std::pair<int_t, int_t>>, 0,
+		&cache_bound>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	const auto cache_key = std::make_pair(key_fm,
 		std::make_pair(start_time, clause_aw_warm_up));
@@ -3657,7 +3663,9 @@ result<tref> simp_tau_unsat_valid(tref fm, const int_t start_time,
 		LOG_DEBUG << "Every independent unit is valid: simplified to T";
 		return r.with_assert_check_value(tau::_T());
 	}
-	if (fv < 0) {
+	// is_tau_impl decides validity from step 0: a formula valid from there
+	// need not be valid from a later start (sometimes [t = 0])
+	if (fv < 0 && start_time == 0) {
 		// an undecided validity only means no simplification here
 		LOG_DEBUG << "Validity of the whole formula: " << LOG_FM(fm);
 		auto v = is_tau_impl<node>(tau::_T(), fm);

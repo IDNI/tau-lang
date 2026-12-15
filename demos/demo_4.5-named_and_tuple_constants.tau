@@ -1,0 +1,64 @@
+# Uninterpreted constants with a name and a type, the 0 and 1 of a tuple
+# type, tuple-typed uninterpreted constants and annotated members.
+#
+# See demos/README.md for how to run this script.
+
+# An uninterpreted constant <:c> stands for one unknown value, the same
+# wherever it appears (demo_1.1). A name may come before the colon, and the
+# names on both sides of the colon together name the constant: <foo:c> and
+# <:c> are two constants, so one can be 0 while the other is 1 ...
+
+sat <foo:c>:sbf = 0 && <:c>:sbf = 1
+
+# ... while <:c> alone cannot be both:
+
+sat <:c>:sbf = 0 && <:c>:sbf = 1
+
+# Neither name is a type. A type, when given, follows the >, as in <:c>:sbf
+# above. <y:sbf> is the constant named y:sbf, typed by its context like any
+# other term, here a bv[8]:
+
+whatis <y:sbf> = {1}:bv[8]
+
+# A tuple type (demo_4.1) has a 0 and a 1 of its own, 0:Point and 1:Point.
+# Each expands to every member, as a bare 0 or 1 does, and a member prints
+# with its type, since the annotation x:Point that typed it is gone from the
+# printed formula:
+
+type Point = {a: sbf, b: sbf}
+n x:Point = 1:Point
+n x:Point != 0:Point
+
+# An uninterpreted constant may have a tuple type. <:p>:Point is one constant
+# per member, printed <:p>.a:sbf and <:p>.b:sbf:
+
+n <:p>:Point = 0:Point
+
+# The printed members read back as the same constants. <:p> is not 0, so it
+# can have its a member 0, but not both members:
+
+sat <:p>:Point != 0:Point && (<:p>.a:sbf = 0)
+sat <:p>:Point != 0:Point && (<:p>.a:sbf = 0) && (<:p>.b:sbf = 0)
+
+# A member may itself have a tuple type. An annotation after a member path
+# types that member, and it must agree with the type the member is declared
+# with: l.p is a Point and l.tag a bv[1]:
+
+type Line = {p: Point, tag: bv[1]}
+sat ex l:Line (l.p:Point = 0 && l.tag:bv[1] = 1)
+
+# 1:Point sets every member of l.p, so its member a cannot be 0:
+
+n ex l:Line (l.p:Point = 1:Point && l.p.a = 0)
+
+# A nested member prints with its whole path, x.p.a:
+
+n x:Line != 0
+
+# A member path at the top level of a command goes in parentheses, since a
+# . there ends the command. The variable x is free, and sat reads it as the
+# uninterpreted constant <:x>, as its warning says:
+
+sat (x.tag:bv[1] != 0)
+
+quit

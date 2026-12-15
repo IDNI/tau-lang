@@ -35,6 +35,11 @@ struct ba_descriptor<nlang_ba, node<PackBAs...>>
 
 	/// Type name used in annotations (`:nlang`).
 	static constexpr const char* type_name = "nlang";
+	/// The value order for atomless witness selection, independent of pool ids.
+	static std::weak_ordering witness_order(const nlang_ba& x, const nlang_ba& y) {
+		return x <=> y;
+	}
+
 	/// Default-type priority; lower wins.
 	static constexpr int default_type_priority = 50;
 

@@ -449,7 +449,8 @@ result<std::string> api<node>::aiger(const std::string& expr) {
 		TAU_TRY(tref fm, bit_spec(expr));
 		// bit_spec warned about the spec as written
 		quiet_implicit_always quiet;
-		TAU_TRY(auto circuit, aiger_of<node>(fm));
+		TAU_TRY(tref written, get_spec_as_written(expr));
+		TAU_TRY(auto circuit, aiger_of<node>(fm, written));
 		return r.with_value(std::move(circuit));
 	});
 }
@@ -562,24 +563,16 @@ result<std::map<std::string, std::string>> api<node>::solve(
 	solver_mode mode)
 {
 	return with_budget<node>([&] {
-		// The variables of a point type as written: get_formula folds,
-		// and a variable that nothing constrains (`x <= x`) is gone
-		// from what it returns.
-		trefs asked;
+		result<std::map<std::string, std::string>> r;
+		TAU_TRY(tref fm, get_formula(formula));
+		tref written = fm;
 		if (mode != solver_mode::general) {
-			auto as_written = get_options<node>(tau::wff, true);
-			as_written.reget_with_hooks = false;
-			auto written = tau::get(formula, as_written);
-			if (written.has_value() && written.value())
-				asked = point_variables<node>(written.value());
+			auto raw = get_options<node>(tau::wff, false);
+			TAU_TRY(written, tau::get(formula, raw));
 		}
-		return get_formula(formula).and_then([mode, &asked](tref fm) {
-			return solve(fm, mode, asked).transform(
-				[fm](const subtree_map<node, tref>& sol) {
-					return serialize_solution<node>(sol,
-						find_ba_type_or_default<node>(fm));
-				});
-		});
+		TAU_TRY(auto sol, solve_as_written<node>(fm, mode, written));
+		return r.with_value(serialize_solution<node>(sol,
+			find_ba_type_or_default<node>(fm)));
 	});
 }
 

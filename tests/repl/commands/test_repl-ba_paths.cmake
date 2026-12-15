@@ -24,6 +24,10 @@ add_repl_test(ba_paths-nlang_open_constant_without_a_key_is_unknown
 add_repl_test(ba_paths-nlang_contradiction_without_a_key_is_unknown
 	"sat {it rains and it does not rain}:nlang != 0"
 	"${_nlang_no_key_unknown}" FAIL_REGEX "%1: T" ENV ${_ba_paths_no_key})
+# asked several times, printed once
+add_raw_repl_test(ba_paths-nlang_unknown_printed_once
+	"env TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL= TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT= ${TAU_RUN} -c false -B false -e 'sat {it rains and it does not rain}:nlang != 0' 2>&1 | grep -c 'UNKNOWN'; echo end"
+	"^1\nend" NO_FAIL_REGEX REQUIRES nlang)
 add_repl_test(ba_paths-nlang_stronger_statement_without_a_key
 	"solve x:nlang < {it rains}:nlang && x != 0"
 	"${_nlang_no_key_unknown}" FAIL_REGEX "x := " ENV ${_ba_paths_no_key})

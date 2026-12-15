@@ -25,6 +25,19 @@ add_multiline_repl_test(evaluator_paths-run_without_benchmarks_warns
 	STDIN "disable benchmarks\\nrun u[t] = i1[t] && o1[t] = 0.\\no1[t] = 1 && o1[t] = 0.\\n"
 	FAIL_REGEX "Error|read_step_inputs")
 
+# The running specification that the interpreter writes into `this` is not an
+# update rule given on an input: a step where u is 0 does not warn about it.
+add_multiline_repl_test(evaluator_paths-run_this_is_no_dropped_update
+	"o1\\[1\\] := always.*u\\[1\\] *:= F"
+	STDIN "disable benchmarks\\nrun 2 steps always (o1[t]:tau = this[t]:tau && u[t]:tau = 0).\\nq\\n"
+	FAIL_REGEX "Error|solved to 0")
+
+# Beside `this`, the warning names the input that carried the rule.
+add_multiline_repl_test(evaluator_paths-run_dropped_update_names_its_input_beside_this
+	"Warning.*on input stream i1 but the update stream u solved to 0"
+	STDIN "disable benchmarks\\nrun 2 steps always (u[t] = i1[t] && o1[t]:tau = this[t]:tau).\\no2[t] = 0 && o2[t] = 1.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "Error|input stream this")
+
 # A run waiting for its first input holds no binding yet.
 add_repl_test(evaluator_paths-memory_before_the_first_step
 	"run o1[t] = i1[t]. memory"
@@ -212,6 +225,15 @@ add_repl_test(evaluator_paths-ltl_export_strategy_unknown_format
 	"set ltl-export-strategy foo"
 	"The option does not take the value \\(name=ltl-export-strategy value=foo\\)"
 	NO_FAIL_REGEX)
+# The strategy of the verdict prints once: the program the self-check runs
+# decides the specification again, and keeps its strategy, its warnings and
+# its normalization lines to itself. The decision prints its normalization.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_prints_once
+	"${TAU_RUN} --benchmarks false --ltl-export-strategy hoa -e 'realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)' 2>&1 | grep -c '=== STRATEGY HOA ==='; echo end"
+	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
+	"${TAU_RUN} --benchmarks false -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
+	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 
 # A write the disk refuses fails `tau gen`, although the presets text fits
 # in the stream buffer and the refusal comes only when the file closes. The

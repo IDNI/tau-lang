@@ -809,16 +809,10 @@ TEST_SUITE("Tau API - boole_normal_form regressions") {
 	}
 }
 
-// Coverage-driven additions (2026-08-01). api.tmpl.string.h measured 73.4% line
-// / 31.0% branch -- the worst branch coverage of any file in src/. The cause is
-// visible in the suites above: every string-API entry point had *malformed*
-// input tests (AP-8) but almost none had a test for the SUCCESS return, so the
-// `if (tref x = ...; x) return to_str(x);` line of each wrapper was cold.
-//
-// These suites cover those success returns. Where the exact output string is
-// stable it is asserted directly, in the style of the boole_normal_form
-// regressions above; otherwise the assertion is the round-trip invariant that
-// actually matters for a string API -- what comes out must parse back in.
+// The success return of each string entry point, beside the malformed input
+// of the suites above (AP-8). Where the exact output string is stable it is
+// asserted directly, as in the boole_normal_form cases above; otherwise what
+// comes out must parse back in.
 TEST_SUITE("Tau API - string - normal form success paths") {
 
 	TEST_CASE_FIXTURE(api_fixture, "dnf / cnf / nnf return re-parseable formulas") {
@@ -1274,7 +1268,13 @@ TEST_SUITE("Tau API - string - step error paths") {
 		REQUIRE( maybe_i.has_value() );
 		auto& i = maybe_i.value();
 		std::map<stream_at, std::string> inputs;
-		CHECK( !tau_api::step(i, inputs).has_value() );
+		auto paused = tau_api::step(i, inputs);
+		CHECK( !paused.has_value() );
+		CHECK( report_has_code(paused.report(), code::invalid_state) );
+		// the paused step ran: the next one is step 1
+		auto next = tau_api::step(i, inputs, false);
+		REQUIRE( next.has_value() );
+		CHECK( next.value().contains(stream_at{ "o7", 1 }) );
 	}
 
 	// A step whose u output proposes an acceptable update routes through

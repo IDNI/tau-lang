@@ -1,0 +1,80 @@
+# Definitions whose heads hold patterns, which head applies when two match a
+# call, and the definitions a specification carries.
+#
+# See demos/README.md for how to run this script.
+
+# The head of a definition may hold more than parameters: a constant, a
+# compound term such as x', or a parameter repeated. Such a head is matched by
+# the text of the arguments of a call, and a head with plain parameters beside
+# it takes every other call. When two heads match a call, the more specific
+# one applies, whatever the order of the definitions. With the benchmarks on,
+# the default, each answer comes after counts that show it: applications
+# counts the tries of each rule, and hits the times a rule rewrote the call.
+# p(0) is more specific than p(x), so p is F at 0 and T at every other
+# argument:
+
+p(x) := T
+p(0) := F
+n p(0)
+n p(1)
+
+# A repeated parameter matches two arguments with the same text. h(x, x) is
+# more specific than h(x, y), so h tells equal arguments from different ones:
+
+h(x, y) := F
+h(x, x) := T
+n h(1, 1)
+n h(1, 0)
+
+# A compound term in a head matches an argument of the same shape. A
+# complemented tau constant has the shape x', the constant itself does not:
+
+c(x) := F
+c(x') := T
+n c({ always o1[t] = 0 }')
+n c({ always o1[t] = 0 })
+
+# A head with fewer relative indices is more specific, so the base case of a
+# recurrence applies at its index whichever rule comes first:
+
+f[n](x) := f[n-1](x)'
+f[0](x) := x
+n f[0](y)
+n f[3](y)
+
+# Two heads may be equally specific: k(0, y) and k(x, 0) hold one constant
+# each, and both match k(0, 0). On such a tie the head defined first applies,
+# here k(0, y):
+
+k(0, y) := T
+k(x, 0) := F
+n k(0, 0)
+n k(1, 0)
+
+# The arguments above are constants, whose text decides the rule. A call
+# whose argument holds a variable or a stream, such as p(z), is refused,
+# since which rule applies would depend on the value of the argument;
+# demo_5.2 shows the error.
+
+# A specification may carry definitions of its own, written before its main
+# formula, each ended by a period. Its own definition of a head is nearer to
+# its calls than the definition the session holds, so with rd_z(x) := x = 0
+# in the session, rd_z(1) is F, while in the specification below, which
+# defines rd_z(x) := x = 1, it is T:
+
+rd_z(x) := x = 0
+sat rd_z(1)
+sat rd_z(x) := x = 1. rd_z(1).
+
+# Two heads that differ only in the names of their parameters are one head,
+# and a later definition of it in a specification replaces an earlier one:
+
+sat rd_z(y) := y = 0. rd_z(x) := x = 1. rd_z(1).
+
+# The definitions of a specification stay in it: the session still holds
+# rd_z(x) := x = 0, and defs lists no other rd_z:
+
+sat rd_z(1)
+defs
+
+quit

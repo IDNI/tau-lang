@@ -392,13 +392,6 @@ body {
 .problem-warning { border-left: 3px solid var(--yellow); }
 .problem-info { border-left: 3px solid var(--blue); }
 
-/* AST */
-#ast-content {
-  white-space: pre-wrap;
-  line-height: 1.5;
-  color: var(--text);
-}
-
 /* ---- Right Panel (Help) ---- */
 #right-panel {
   width: var(--right-panel-w);

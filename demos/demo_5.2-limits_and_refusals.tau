@@ -1,0 +1,55 @@
+# A command that reaches its memory limit, and what tau refuses, each with
+# the reason it gives. Every error in this demo is shown on purpose.
+#
+# See demos/README.md for how to run this script.
+
+# memory-limit bounds the megabytes a command may add to what tau holds, the
+# programs it starts counted whole; 0, the default, sets no limit. It is the
+# twin of time-limit, which demo_5.1 sets. The conjunctive normal form of
+# three products has 8 clauses:
+
+get memory-limit
+cnf a1 b1 | a2 b2 | a3 b3
+
+# That of twelve products has 4096 clauses. Under a limit of 1 megabyte the
+# command stops and answers memory limit reached in place of its answer. A
+# limit never ends tau: the next command runs as usual.
+
+set memory-limit 1
+cnf a1 b1 | a2 b2 | a3 b3 | a4 b4 | a5 b5 | a6 b6 | a7 b7 | a8 b8 | a9 b9 | a10 b10 | a11 b11 | a12 b12
+n a1 b1 | a2 b2
+set memory-limit 0
+
+# Tau keeps some stream names for streams of its own: the names that start
+# with w_, o__ltl_s, o__ltl_ms, o__ltl_ctr, _e or _f, and the name o__warmup.
+# A stream definition refuses them, and so do run, sat and the other
+# commands that take a specification, before any verdict:
+
+w_a:bv[1] := in console
+o__warmup:bv[1] := out console
+run always o__ltl_s1[t]:bv[1] = 1
+sat always o__warmup[t]:bv[1] = 1
+
+# A head that holds a pattern is matched by the text of the arguments of a
+# call (demo_1.7). A call whose argument holds a variable is refused, since
+# which rule applies would depend on the value of the variable. The error
+# says how to write the case split in the body instead:
+
+p(x) := T
+p(0) := F
+n p(z)
+
+# Under overflow off (demo_2.5) the sides of a comparison must have one
+# width. The error names both widths and the two casts that compare them:
+
+overflow off
+sat ex x:bv[8], y:bv[8], z:bv[8] (x + y = z)
+overflow on
+
+# An annotation after a member path must agree with the type the member is
+# declared with (demo_4.5):
+
+type Point = {a: sbf, b: sbf}
+sat ex x:Point (x.a:bv[1] = 0)
+
+quit
