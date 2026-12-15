@@ -29,6 +29,26 @@ add_repl_test(solver_paths-max_assignment_sets_free_var_to_one
 add_repl_test(solver_paths-qlt_assignment_takes_the_zero_point
 	"solve (x:qlt = y:qlt)" "y := \\{ 0 \\}:qlt"
 	NO_TRACE FAIL_REGEX "\\{ 1 \\}:qlt|Error|no solution" REQUIRES qlt)
+# A chain of qlt assignments, read in either direction: each variable takes
+# the value the chain ends in.
+foreach(_chain
+	"forward@@x:qlt = y:qlt && y = z:qlt && z = {1}:qlt"
+	"backward@@z:qlt = {1}:qlt && y:qlt = z && x:qlt = y")
+	string(REPLACE "@@" ";" _p "${_chain}")
+	list(GET _p 0 _n)
+	list(GET _p 1 _f)
+	add_repl_test(solver_paths-qlt_assignment_chain_${_n}
+		"solve ${_f}"
+		"solution: \\{[\r\n]+[ \t]*x := \\{ 1 \\}:qlt[\r\n]+[ \t]*z := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]+\\}"
+		NO_TRACE FAIL_REGEX "Error|no solution")
+endforeach()
+# Elimination leaves the binder of a disequality beside several bounds on
+# both sides in place, and solve reads no quantifier of a type without
+# arithmetic: it says so, and gives neither a solution nor no solution.
+add_repl_test(solver_paths-quantifier_left_by_elimination_is_refused
+	"solve ex y:qlt (a:qlt <= y && e:qlt <= y && y <= b:qlt && y <= f:qlt && y != c:qlt)"
+	"found a clause containing a non-equation term the solver cannot handle"
+	NO_TRACE FAIL_REGEX ":= |no solution")
 
 # x = 3 is read off first; y + 3 = 5 goes to the theory solver, which keeps
 # the read-off value beside its own. 2y = 1 has no solution modulo 16.
@@ -106,6 +126,13 @@ add_repl_test(solver_paths-bv_capture_leaves_no_solution
 add_repl_test(solver_paths-bv_capture_below_the_minimum_candidate
 	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a) || x:bv[4] = {12}:bv[4])"
 	"x := \\{ 11 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no minimum|x := \\{ 12 \\}" REQUIRES bv)
+# A free capture read inside a term (here an operand of an addition) is no
+# side of a comparison: it stays a capture, which the bitvector solver does
+# not read, and the answer says so rather than no solution.
+add_repl_test(solver_paths-bv_capture_inside_a_term_stays_a_capture
+	"solve x:bv[4] + \\$a = {3}:bv[4]"
+	"the bitvector solver cannot read this formula"
+	NO_TRACE FAIL_REGEX "no solution[\r\n]|:= " REQUIRES bv)
 # A solution with a value of type tau is checked against the formula before
 # it is given, also when a bound capture puts a quantifier in the formula.
 # Over finite traces the values split inside a clause with a lookback fail

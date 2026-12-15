@@ -873,3 +873,109 @@ add_repl_test(solver_cmd-defined_symbol-sbf
 add_repl_test(solver_cmd-defined_symbol-bv
 	"f(y) := y + {1}:bv[8]. solve x:bv[8] = f(y:bv[8]) && y = {3}:bv[8]."
 	"x := \\{ 4 \\}:bv\\[8\\]")
+
+# An equation in x and y without a zero (the product {a}{b}{c}{d} of its
+# coefficients is not 0): eliminating x leaves an equation in y without a
+# zero. Beside a disequality the system goes on to the LGRS of the
+# equation, which needs a zero too.
+set(_no_zero "x:sbf y:sbf {a}:sbf | x y' {b}:sbf | x' y {c}:sbf | x' y' {d}:sbf = 0")
+add_repl_test(solver_cmd-equation_of_two_variables_without_zero
+	"solve ${_no_zero}" "no solution" FAIL_REGEX ":= |UNKNOWN|rror")
+add_repl_test(solver_cmd-equation_of_two_variables_without_zero_beside_a_disequality
+	"solve ${_no_zero} && x != 0" "no solution" FAIL_REGEX ":= |UNKNOWN|rror")
+add_repl_test(lgrs_cmd-equation_of_two_variables_without_zero
+	"lgrs ${_no_zero}" "no solution" FAIL_REGEX ":= |UNKNOWN|rror")
+
+# A block that reads the constant c beside a stream: c is solved first,
+# and x is the block at the value of c. With --max (--min) c, which only
+# the block reads, takes the greatest (least) value of its type.
+set(_c_block "x:tau = {always (o2[t]:tau = <:c>:tau)}:tau")
+add_repl_test(solver_cmd-parameter_read_beside_a_stream
+	"solve ${_c_block}" "x := \\{ always o2\\[t\\]:tau = 0 \\}:tau"
+	FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "does not satisfy|no solution|UNKNOWN|rror" REQUIRES ltlsynt)
+add_repl_test(solver_cmd-parameter_read_beside_a_stream_max
+	"solve --max (${_c_block})"
+	"<:c> := \\{ T \\}:tau[\r\n]+[ \t]*x := \\{ always o2\\[t\\]:tau' = 0 \\}:tau"
+	FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "does not satisfy|no solution|no maximum|UNKNOWN|rror" REQUIRES ltlsynt)
+add_repl_test(solver_cmd-parameter_read_beside_a_stream_min
+	"solve --min (${_c_block})"
+	"<:c> := \\{ F \\}:tau[\r\n]+[ \t]*x := \\{ always o2\\[t\\]:tau = 0 \\}:tau"
+	FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "does not satisfy|no solution|no minimum|UNKNOWN|rror" REQUIRES ltlsynt)
+# BUG: a comparison of free captures holds for some values of them, so the
+# formula above with `$a = $b` beside it has the same solutions. tau
+# answers instead that the solution it built does not satisfy the formula.
+add_repl_test(solver_cmd-parameter_read_beside_a_stream_and_a_capture_equation
+	"solve ${_c_block} && \\$a = \\$b" "x := \\{ always o2\\[t\\]:tau'? = 0 \\}:tau"
+	FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "does not satisfy|no solution|UNKNOWN|rror" REQUIRES ltlsynt)
+if(TEST test_repl-solver_cmd-parameter_read_beside_a_stream_and_a_capture_equation)
+	set_tests_properties(
+		test_repl-solver_cmd-parameter_read_beside_a_stream_and_a_capture_equation
+		PROPERTIES WILL_FAIL TRUE)
+endif()
+# Two qlt constants that only a block reads: neither is asked for, and each
+# takes the zero of the order.
+add_repl_test(solver_cmd-two_point_parameters_read_beside_streams
+	"solve (x:tau = {always (o2[t]:qlt = <:c>:qlt || o3[t]:qlt = <:d>:qlt)}:tau)"
+	"<:c>:qlt := \\{ 0 \\}:qlt[\r\n]+[ \t]*<:d>:qlt := \\{ 0 \\}:qlt[\r\n]+[ \t]*x := \\{ always \\(o2\\[t\\]:qlt = \\{ 0 \\}:qlt \\|\\| o3\\[t\\]:qlt = \\{ 0 \\}:qlt\\) \\}:tau"
+	FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "does not satisfy|no solution|UNKNOWN|rror" REQUIRES ltlsynt)
+# A qlt constant read in a guard of a block, beside a variable of another
+# type: the extreme of c is solved first, then b at that value. The formula
+# as written leaves two notes on the block that reads c beside a stream.
+foreach(_case
+	"max@@b:sbf = 0@@<:c>:qlt <= {5}:qlt@@5@@0"
+	"min@@b:sbf = 1@@<:c>:qlt >= {-5}:qlt@@-5@@1")
+	string(REPLACE "@@" ";" _p "${_case}")
+	list(GET _p 0 _m)
+	list(GET _p 1 _b)
+	list(GET _p 2 _bound)
+	list(GET _p 3 _cv)
+	list(GET _p 4 _bv)
+	add_repl_test(solver_cmd-point_parameter_guard_beside_another_type_${_m}
+		"solve --${_m} (${_b} && {always (o1[t]:sbf = 0 || <:c>:qlt <= {1}:qlt)}:tau != 0 && ${_bound})"
+		"<:c>:qlt := \\{ ${_cv} \\}:qlt[\r\n]+[ \t]*b := \\{ ${_bv} \\}:sbf"
+		FLAGS --benchmarks=false NO_TRACE
+		FAIL_REGEX "not supported.*not supported.*not supported|no greatest|no least|no solution|UNKNOWN|rror"
+		REQUIRES ltlsynt)
+endforeach()
+
+# --max over two types, path by path. A path whose bitvector part has no
+# solution (z + z is even) is dropped, and z, which the other path does not
+# read, takes the greatest value of its type.
+add_repl_test(solver_cmd-product_path_with_a_part_without_solution
+	"solve --max ((z:bv[8] + z = {1}:bv[8] && b:sbf = 0) || (x:bv[8] = {3}:bv[8] && b = 1))"
+	"solution: \\{[\r\n]+[ \t]*x := \\{ 3 \\}:bv\\[8\\][\r\n]+[ \t]*z := \\{ 255 \\}:bv\\[8\\][\r\n]+[ \t]*b := \\{ 1 \\}:sbf[\r\n]+\\}"
+	FLAGS --benchmarks=false NO_TRACE FAIL_REGEX "no greatest|no solution|UNKNOWN|rror")
+add_repl_test(solver_cmd-product_every_path_without_solution
+	"solve --max ((z:bv[8] + z = {1}:bv[8] && b:sbf = 0) || (y:bv[8] + y = {3}:bv[8] && b = 1))"
+	"no solution" FLAGS --benchmarks=false NO_TRACE FAIL_REGEX ":= |no greatest|UNKNOWN|rror")
+# The first path is one the bitvector solver cannot read (the capture is
+# compared with two widths); its readable atoms show that it holds nothing
+# beyond the candidate of the second path.
+add_repl_test(solver_cmd-product_unread_path_below_the_candidate
+	"solve --max ((x:bv[4] > {13}:bv[4] && x < \\$a && \\$a != {0}:bv[8] && b:sbf = 0) || (x:bv[4] = {15}:bv[4] && b = 1))"
+	"solution: \\{[\r\n]+[ \t]*x := \\{ 15 \\}:bv\\[4\\][\r\n]+[ \t]*b := \\{ 1 \\}:sbf[\r\n]+\\}"
+	FLAGS --benchmarks=false NO_TRACE FAIL_REGEX "no greatest|no solution|UNKNOWN|rror")
+# y, a point asked for, is not on the first path, where nothing bounds it.
+add_repl_test(solver_cmd-product_asked_point_off_a_path
+	"solve --max ((x:qlt = {1}:qlt || y:qlt = {2}:qlt) && b:sbf = 0)"
+	"no greatest solution: nothing bounds the variable" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX ":= |UNKNOWN|no solution[\r\n]")
+
+# Each step excludes the value of the step before and its complement, so no
+# value tried first fits from step 1 on and the fresh-value ledger is asked.
+# Past max-constant-size the ledger is spent after step 0, and the step
+# gives up on its value for its size.
+set(_fresh "G (o1[t]:sbf != 0 && o1[t]:sbf != 1 && o1[t] != o1[t-1] && o1[t] != o1[t-1]')")
+add_repl_test(run_cmd-fresh_value_excluding_the_last_and_its_complement
+	"run 3 steps ${_fresh}"
+	"o1\\[0\\] := x1[\r\n].*o1\\[1\\] := x1' \\| x2[\r\n].*o1\\[2\\] := x1' \\| x2'[\r\n]"
+	FLAGS --benchmarks=false NO_TRACE)
+add_repl_test(run_cmd-fresh_value_past_the_constant_size_budget
+	"set max-constant-size 1. run 3 steps ${_fresh}"
+	"passed the constant size budget" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "o1\\[1\\] :=|UNKNOWN|Assert")
