@@ -36,16 +36,18 @@ rule_inspection describe(const std::string& source) {
     std::optional<tl::compile_detail::scoped_clean_definitions<node_t>> guard;
     tl::tau_spec<node_t> spec;
     const bool single_line = source.find('\n') == source.npos;
+    tref complete = nullptr;
+    tau_dynamic_context names_for_complete;
     const auto raw = single_line
         ? spec.observe_initial_line(source, [&](tref& shaped, tau_dynamic_context& names) {
             return describe_detail::describe_source(source, &shaped, &names);
         })
-        : describe_detail::describe_source(source);
+        : describe_detail::describe_source(source, &complete, &names_for_complete);
     if (raw.status == describe_detail::source_status::parse_error) return unsupported("syntax");
     if (raw.status != describe_detail::source_status::matched) return unsupported("source shape");
 		guard.emplace();
 		spec.keep_as_written();
-		if (!single_line) spec.parse(source);
+		if (!single_line) spec.finish_observed_rule(source, complete, std::move(names_for_complete));
 		auto typed = spec.get();
 		if (!typed.has_value() || typed.report().has_error()) return unsupported("typing", std::move(typed).report());
         auto outside = [&](const char* reason) { return unsupported(reason, std::move(typed).report()); };

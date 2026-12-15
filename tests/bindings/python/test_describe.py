@@ -48,7 +48,17 @@ for name in ("inferred_input","inferred_output","alias"):
     holds[name]=(holds[name],{"i1":(24,0)})
 holds["lookback"]=(holds["lookback"],{"i1":(24,4),"i2":(24,5)})
 holds["constant"]=(holds["constant"],{})
+holds["continued_384"] = (
+    issue_spec(2, 384).replace(" || ", "\n || ").replace(" ? ", "\n ? ").replace(" : ", "\n : "),
+    holds["translated_384"][1],
+)
+holds["continued_lookback"] = (holds["lookback"][0].replace(" ? ", "\n ? "), holds["lookback"][1])
+holds["trailing_newline"] = (ISSUE_211_PRINTED + "\n", holds["issue_211_printed"][1])
+holds["separate_alias"] = (holds["alias"][0].replace(". always", ".\nalways"), holds["alias"][1])
 refuse={
+ "continued_bad_width":"always (o5[t]:bv[24] =\n i1[t]:bv[16]).",
+ "unfinished_part":"always (o5[t]:bv[24] =\n",
+ "continued_future":"always (o5[t]:bv[24] =\n i1[t+1]:bv[24]).",
  "future":"always (o5[t]:bv[24] = i1[t+1]:bv[24]).",
  "absolute":"always (o5[t]:bv[24] = i1[0]:bv[24]).",
  "eventually":"sometimes (o5[t]:bv[24] = i1[t]:bv[24]).",

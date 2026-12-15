@@ -114,6 +114,30 @@ private:
 		}
 		return observation;
 	}
+	// A newline may end a complete part or start a continuation. Keep
+	// every prefix decision, including its errors. Only the last parse
+	// can be replaced, and only for the identical input and empty scope.
+	void finish_observed_rule(const std::string& source, tref shaped,
+		tau_dynamic_context&& names)
+	{
+		const auto split = source.rfind('\n');
+		if (!shaped || split == source.npos || split + 1 == source.size()) {
+			parse(source);
+			return;
+		}
+		if (!parse(source.substr(0, split + 1))) return;
+		if (!eof_msg_ || !names_.values.empty()
+			|| current_part_ != std::string_view(source).substr(0, split)) {
+			parse(source.substr(split + 1));
+			return;
+		}
+		parts_.push_back(source.substr(split + 1));
+		parsed_.push_back(shaped);
+		names_ = std::move(names);
+		prev_part_ = source;
+		current_part_.clear();
+		eof_msg_.reset();
+	}
 	/// @brief Build tree-get options from current parser state.
 	typename tau::get_options get_options() const;
 	/// @brief Record @p error_msg as the pending end-of-input message and
