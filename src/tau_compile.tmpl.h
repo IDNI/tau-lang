@@ -617,7 +617,10 @@ result<ltl_aba_solution<Node>> bit_machine(const std::string& spec_src) {
 		const size_t carrier = get_ba_type_id<Node>(
 			pack_bool_carrier_type<Node>());
 		TAU_TRY(tref fm, api<Node>::bit_spec(spec_src));
-		TAU_TRY(auto sol, bit_machine_of<Node>(fm));
+		// bit_spec warned about the spec as written
+		quiet_implicit_always quiet;
+		TAU_TRY(tref written, api<Node>::get_spec_as_written(spec_src));
+		TAU_TRY(auto sol, bit_machine_of<Node>(fm, written));
 		using tau = tree<Node>;
 		for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>))
 			if (find_ba_type<Node>(v) != carrier)

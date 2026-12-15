@@ -292,6 +292,14 @@ add_compile_machine_test(compile_verb-machine_liveness
 	"G(F(o1[t]:bv[1] = 1)) && G(o1[t]:bv[1] = 1 -> o1[t-1]:bv[1] = 0) && G(o2[t]:bv[1] = i1[t]:bv[1])"
 	INPUT "0|1|0|1|0|1" EXPECT "o2[0] := 0|o2[1] := 1|o2[4] := 0|o2[5] := 1"
 	EXPECT_REGEX "o1\\[[0-5]\\] := 1")
+# The same for a clause that keeps its later start: the machine's verdict is
+# checked against `realizable` on the spec as written, so the table is
+# written, with the self-check on, instead of a fallback to solving.
+add_raw_repl_test(compile_verb-gen_machine_of_a_clause_that_keeps_its_later_start
+	"d=$(mktemp -d) && printf 'G(o1[t+1]:bv[1] = 1)\\n' > \"$d/s.tau\" && ${TAU_RUN} --ltl-self-check-steps 8 gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && ! grep -q get_interpreter \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
+	"\nTABLE\n" FAIL_REGEX "contradicts itself|reserved internal prefix"
+	REQUIRES hostfs bv ltlsynt)
+
 # `tau gen --machine` writes the table main, not the solving one,
 add_raw_repl_test(compile_verb-machine_gen_table
 	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" -o \"$d/out\" && grep -q 'table_step_provider<node_t>>(' \"$d/out/main.cpp\" && ! grep -q get_interpreter \"$d/out/main.cpp\" && echo TABLE; r=$?; rm -rf \"$d\"; exit $r"
