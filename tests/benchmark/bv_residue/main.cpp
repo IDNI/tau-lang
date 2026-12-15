@@ -10,7 +10,9 @@ int main(int argc, char** argv) {
 	using namespace idni::tau_lang;
 	using clock_type = std::chrono::steady_clock;
 	using node_type = tau_pack::node_t;
-	if (argc != 2) return 2;
+	if (argc != 2 && argc != 3) return 2;
+	const std::string seconds = argc == 3 ? argv[2] : "2";
+	if (seconds != "2" && seconds != "15" && seconds != "60") return 2;
 	const std::string mode = argv[1];
 	if (mode != "off" && mode != "on") return 2;
 
@@ -20,9 +22,9 @@ int main(int argc, char** argv) {
 	auto& repo = idni::options();
 	auto flag = repo.set_text("bv-residue-decision", mode == "on" ? "true" : "false");
 	flag.print_pending();
-	auto budget = repo.set_text("bv-solve-timeout", "2");
+	auto budget = repo.set_text("bv-solve-timeout", seconds);
 	budget.print_pending();
-	if (!flag.has_value() || !budget.has_value() || bv_solve_timeout != 2 ||
+	if (!flag.has_value() || !budget.has_value() || bv_solve_timeout != std::stoul(seconds) ||
 		bv_residue_decision != (mode == "on")) return 2;
 
 	std::string source;

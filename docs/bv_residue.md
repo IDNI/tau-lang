@@ -13,11 +13,12 @@ The first has the witness 3. The second is impossible because the square of an o
 
 ## Admitted form
 
-The translated matrix must be an equality or conjunction of equalities between words at one width, 1 through 384. Terms use free bit-vector constants, numeric literals, addition, subtraction, negation and multiplication. Intermediate products of degree above four decline. Three cases qualify.
+The translated matrix must be an equality or conjunction of equalities between words at one width, 1 through 384. Terms use free bit-vector constants, numeric literals, addition, subtraction, negation and multiplication. Intermediate products of degree above four decline. The following checks are available.
 
 - An affine system over the ring of integers modulo 2 to the word width. Every coefficient may be even, and rows can be dependent.
 - Polynomials in one variable, with a common root required across the entire conjunction.
 - Products involving several variables when affine substitution leaves at most one free variable per row. Separate components can have different roots.
+- More general systems of degree at most four when the low-bit checks below certify existence or exclude every cell.
 
 All rows must pass admission before a negative answer is possible. The implementation limits itself to 64 distinct symbols, 128 rows, expression depth 64, 4,096 visits, 16,384 monomial products and 16,384 residue rows. On unsupported syntax, exhausted effort or a missed deadline it declines. The existing decision path then uses the original deadline. These engineering limits bound the prototype. They do not set a fee or an eligibility rule for a chain.
 
@@ -39,7 +40,25 @@ The first equality gives y = 27 − x. It suffices to solve x(27 − x) = 176 in
 
 Initially each variable has its own free word. Store each variable as a multiple of its component's free word plus an offset. A two-variable affine row between distinct components becomes A·u + B·v + C = 0 in their free words. If A is odd, the row determines u = −A⁻¹(B·v + C) for every v. Substitute this expression into all labels for u. If only B is odd, solve for v instead. The substitution extends any assignment of the remaining free words to a solution of this row and represents every original solution. If both coefficients are even, leave the row in place. Dividing 2x + 2y = 0 by two at modulus four would lose the solution (0, 2).
 
-At most 63 merges can succeed. Each scans at most 64 labels. Revisit every original equation, including cycles. Decline if any row still refers to distinct free words. Otherwise evaluate that row at 0 through 4 to obtain its forward differences. Affine substitution preserves the degree bound, so no expansion is needed. These evaluations charge the same product budget. Test the rows for each free word together. Constant rows can go in any group. The groups share no unknowns, so their witnesses can be chosen independently.
+At most 63 merges can succeed. Each scans at most 64 labels. Revisit every original equation, including cycles. If a row still refers to distinct free words, try the low-bit test below on the original equations. Otherwise evaluate that row at 0 through 4 to obtain its forward differences. Affine substitution preserves the degree bound, so no expansion is needed. These evaluations charge the same product budget. Test the rows for each free word together. Constant rows can go in any group. The groups share no unknowns, so their witnesses can be chosen independently.
+
+## When several free words remain
+
+A low-bit test on the original rows can sometimes decide the whole conjunction. For example, no two squares sum to 11 modulo four. The converse needs more care. A solution on low bits need not extend to a full word.
+
+Use a common number k of low bits per variable, at most three. In each cell write x = r + 2^k t. For a row P, let g be its gradient at r. Write B for the lesser of the word width w and 2k plus the least valuation of a nonlinear coefficient, using B = w for an affine row. The binomial expansion of every term gives
+
+    P(r + 2^k t) = P(r) + 2^k g·t + R(t)
+
+where every coefficient of R is divisible by 2^B. Take q to be the lesser of B and k plus the least valuation in g. There are three possibilities.
+
+- If P(r) is not divisible by 2^q the whole cell fails.
+- If q = w and P(r) vanishes, every point in this cell satisfies this row.
+- Otherwise a row with q < B becomes affine modulo two after dividing by 2^q and reducing the required precision to w − q. Its coefficient bits indicate the gradient entries of valuation q − k. Equality q = B gives no such guarantee.
+
+When all remaining rows are affine after that reduction and their coefficient vectors are independent over the two-element field, the system has a solution. First solve for the low bit of t. For a solution through j bits, changing t by 2^j times a bit vector corrects the next bit using the same parity matrix because all higher terms of each scaled polynomial have even coefficients. Rows that have reached their precision drop out. Each subset of independent rows still has full row rank, so a correction exists at every step. This proves existence without producing a model.
+
+An exact representative is also a witness. A surviving singular cell otherwise remains unresolved. The result is negative only if every cell fails. The routine reserves the entire cover under the existing product limit before inspecting any cell. A term of degree d takes d² word products for its value and all derivative contributions, with one extra budget unit per row. The dimension determines how many low bits fit. The deadline still applies.
 
 ## Why the polynomial check works
 
@@ -82,3 +101,16 @@ python3 tests/benchmark/bv_residue/components.py \
 ```
 
 This comparison enables the option in both builds. It checks the expected dispatch as well as the verdict. The ratio divides the prior median API time by the new median API time. The additional `process_ns` column measures the whole child invocation including startup and exit. The inputs include unchanged controls, irreducible products and wide pairs that differ only above a long common suffix of low bits.
+
+### Compare lifting with the component-only solver
+
+Use the same benchmark driver source in both checkouts. Start the prior checkout at `0e55dcc02fd4d25f5d332f3eed1ef00d9e46947e` and copy the current `tests/benchmark/bv_residue/main.cpp` into that checkout before building the driver there. This gives both drivers the same optional timeout argument. The default remains two seconds for the earlier scripts.
+
+```sh
+old=../prior/build/bv-replay/bv_residue_replay
+new=build/bv-replay/bv_residue_replay
+python3 tests/benchmark/bv_residue/lift.py "$old" "$new" 24 64 128 256 320 384 > lift.csv
+python3 tests/benchmark/bv_residue/lift.py "$old" "$new" 320 384 --extended > extended.csv
+```
+
+Each case alternates order for six pairs with both options enabled. The primary comparison uses 15 seconds of solver time and 1.5 GiB of address space per child. The separate extended comparison retries three hard inputs with 60 seconds and 3 GiB in both builds. The outer process limits are 21 and 70 seconds respectively. Keep these comparisons separate. The script omits ratios whenever the reference failed to return a Boolean. The earlier components comparison now expects the previously unlinked products to be decided as well.

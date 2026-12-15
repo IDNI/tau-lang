@@ -33,9 +33,8 @@ def cases():
         source = f"ex x{typ} ex y{typ} ex z{typ} (" + " && ".join(f"({e})" for e in edges) + ")"
         yield f"cycle-{width}", source, False, False, True
 
-        # Controls that keep the same dispatch in both builds.
-        yield f"no-link-{width}", pair(c(2) + "*x+" + c(2) + "*y=" + c(54), "x*y=" + c(176)), True, False, False
-        yield f"bare-{width}", f"ex x{typ} ex y{typ} (x*y={c(177)})", True, False, False
+        yield f"no-link-{width}", pair(c(2) + "*x+" + c(2) + "*y=" + c(54), "x*y=" + c(176)), True, False, True
+        yield f"bare-{width}", f"ex x{typ} ex y{typ} (x*y={c(177)})", True, False, True
         yield f"linear-{width}", pair("x+y=" + c(27), "x-y=" + c(5)), True, True, True
         yield f"unary-{width}", f"ex x{typ} (x*x={c(9)})", True, True, True
         yield f"bitwise-{width}", pair("x+y=" + c(27), "(x & " + c(3) + ")=" + c(3)), True, False, False

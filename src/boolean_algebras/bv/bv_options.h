@@ -63,7 +63,7 @@ inline const option_set bv_option_set{ {
 		"cap the definitional-elimination rounds per existential block "
 		"(0 = unlimited)" },
 	{ "bv-residue-decision", "bv", bool{ bv_residue_decision },
-		"try modular affine and single-variable polynomial equations "
+		"try modular affine and polynomial equations "
 		"before bitblasting a quantifier-free matrix" },
 	{ "bv-quantifier-free-decision", "bv",
 		bool{ bv_quantifier_free_decision },

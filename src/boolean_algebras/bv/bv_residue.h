@@ -354,6 +354,83 @@ struct Trial {
 		}
 	}
 
+	// In the cell x = r + 2^k t, the nonlinear Taylor remainder has
+	// valuation >= 2k + the least valuation of a nonlinear coefficient.
+	// After row-wise scaling, a full-rank linear part lifts one bit at
+	// a time. A singular cell may still contain a solution.
+	std::optional<bool> cell(const Row& r, int k) const {
+		std::array<uint64_t, max_vars> basis{};
+		Row gradient(r.size());
+		bool exact = true, regular = true;
+		for (const auto& p : eq) {
+			std::fill(gradient.begin(), gradient.end(), U(0));
+			U value = 0;
+			int bound = width;
+			for (const auto& [key, c] : p) {
+				U term = c;
+				for (auto i : key) term = term * r[i];
+				value = value + term;
+				if (key.size() >= 2) bound = std::min(bound, 2*k + val(c));
+				// Each occurrence contributes to the formal derivative.
+				for (size_t i = 0; i < key.size(); ++i) {
+					term = c;
+					for (size_t j = 0; j < key.size(); ++j)
+						if (j != i) term = term * r[key[j]];
+					auto& d = gradient[key[i]];
+					d = d + term;
+				}
+			}
+			int q = bound;
+			for (const auto& d : gradient) q = std::min(q, k + val(d & mask));
+			value = value & mask;
+			if (val(value) < q) return false;
+			if (q == width) continue;
+			if (value) exact = false;
+			// Equality at the bound may leave a nonlinear term modulo 2.
+			if (q == bound) { regular = false; continue; }
+			uint64_t row = 0;
+			for (size_t i = 0; i < r.size(); ++i)
+				if (k + val(gradient[i] & mask) == q) row |= uint64_t(1) << i;
+			while (row) {
+				auto& pivot = basis[std::countr_zero(row)];
+				if (!pivot) { pivot = row; break; }
+				row ^= pivot;
+			}
+			if (!row) regular = false;
+		}
+		if (exact || regular) return true;
+		return std::nullopt;
+	}
+
+	std::optional<bool> lift() {
+		// Reserve the entire cover before visiting the first cell. A
+		// degree-d term and all its partials cost d^2 word products.
+		int cost = 0;
+		for (const auto& p : eq) {
+			++cost;
+			for (const auto& [key, c] : p) cost += int(key.size() * key.size());
+		}
+		const auto n = int(symbols.size());
+		const auto capacity = unsigned((max_products - products) / cost);
+		if (!capacity) return std::nullopt;
+		int k = std::min({width, 3, (int(std::bit_width(capacity)) - 1) / n});
+		if (!k) return std::nullopt;
+		const unsigned count = 1u << (n * k);
+		products += int(count) * cost;
+		Row r(n);
+		bool unknown = false;
+		for (unsigned index = 0; index < count; ++index) {
+			if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+			for (int i = 0; i < n; ++i)
+				r[i] = (index >> (i * k)) & ((1u << k) - 1);
+			auto result = cell(r, k);
+			if (!result) unknown = true;
+			else if (*result) return true;
+		}
+		if (unknown) return std::nullopt;
+		return false;
+	}
+
 	std::optional<bool> components() {
 		const auto n = symbols.size();
 		std::vector<Label> labels;
@@ -371,7 +448,7 @@ struct Trial {
 			Diff values{};
 			for (const auto& [key, coeff] : p) {
 				for (auto i : key) if (labels[i].a) {
-					if (root != n && root != labels[i].root) return std::nullopt;
+					if (root != n && root != labels[i].root) return lift();
 					root = labels[i].root;
 				}
 				products += int(key.size()) * (degree + 1);

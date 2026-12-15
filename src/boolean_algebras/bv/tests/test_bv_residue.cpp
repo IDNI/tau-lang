@@ -86,8 +86,8 @@ TEST_SUITE("Modular equation decision") {
 		CHECK_FALSE(decide(eq(wide, wide), Time::max()).has_value());
 		auto narrow = tm.mkConst(tm.mkBitVectorSort(8), "x");
 		CHECK_FALSE(decide(tm.mkTerm(Kind::AND, {no, eq(narrow, narrow)}), Time::max()).has_value());
-		auto unsupported = eq(tm.mkTerm(Kind::BITVECTOR_MULT, {x, y}), c(1));
-		CHECK_FALSE(decide(tm.mkTerm(Kind::AND, {no, unsupported}), Time::max()).has_value());
+		auto product = eq(tm.mkTerm(Kind::BITVECTOR_MULT, {x, y}), c(1));
+		CHECK(decide(tm.mkTerm(Kind::AND, {no, product}), Time::max()) == false);
 		CHECK_FALSE(decide(eq(tm.mkTerm(Kind::BITVECTOR_UDIV, {x, c(0)}), c(1)), Time::max()).has_value());
 		CHECK_FALSE(decide(tm.mkTerm(Kind::AND, std::vector<Term>(129, a)), Time::max()).has_value());
 	}
@@ -111,10 +111,8 @@ TEST_SUITE("Modular equation decision") {
 				auto q = reverse ? tm.mkTerm(Kind::AND, {product, row})
 					: tm.mkTerm(Kind::AND, {row, product});
 				auto result = decide(q, Time::max());
-				if ((a | b) & 1u) {
-					REQUIRE(result.has_value());
-					CHECK(*result == exists);
-				} else CHECK_FALSE(result.has_value());
+				REQUIRE(result.has_value());
+				CHECK(*result == exists);
 			}
 		}
 	}
@@ -140,10 +138,10 @@ TEST_SUITE("Modular equation decision") {
 			CHECK(check({xy, yz, eq(mul(mul(x,y),mul(z,z)), 6)}) == true);
 			CHECK(check({eq(mul(x,x), 9), eq(mul(y,y), 4)}) == true);
 			CHECK(check({eq(mul(x,x), 5), eq(mul(y,y), 4)}) == false);
-			CHECK_FALSE(check({eq(mul(x,x), 5), eq(mul(y,z), 4)}).has_value());
+			CHECK(check({eq(mul(x,x), 5), eq(mul(y,z), 4)}) == false);
 			// After y = -2*x the other row has no unit pivot.
-			CHECK_FALSE(check({eq(sum(mul(c(2),x),y), 0), eq(sum(y,mul(c(2),z)), 0),
-				eq(mul(x,z), 0)}).has_value());
+			CHECK(check({eq(sum(mul(c(2),x),y), 0), eq(sum(y,mul(c(2),z)), 0),
+				eq(mul(x,z), 0)}) == true);
 			// Products in opposite orders have the same monomial key.
 			auto diff = tm.mkTerm(Kind::BITVECTOR_SUB, {mul(x,y), mul(y,x)});
 			CHECK(decide(eq(diff, 0), Time::max()) == true);
@@ -154,5 +152,40 @@ TEST_SUITE("Modular equation decision") {
 		}
 	}
 
+	TEST_CASE("singular cells, independent corrections and dyadic normalization") {
+		for (unsigned width : {13u, 24u, 64u, 129u, 384u}) {
+			cvc5::TermManager tm;
+			auto s = tm.mkBitVectorSort(width);
+			auto x = tm.mkConst(s, "x"), y = tm.mkConst(s, "y"), z = tm.mkConst(s, "z");
+			auto c = [&](unsigned k) { return tm.mkBitVector(width, k); };
+			auto eq = [&](Term a, unsigned k) { return tm.mkTerm(Kind::EQUAL, {a, c(k)}); };
+			auto add = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_ADD, {a,b}); };
+			auto mul = [&](Term a, Term b) { return tm.mkTerm(Kind::BITVECTOR_MULT, {a,b}); };
+			auto both = [&](Term a, Term b) { return tm.mkTerm(Kind::AND, {a,b}); };
+			auto xy = mul(x,y), xx = mul(x,x), yy = mul(y,y);
+			auto sum = add(xx,yy);
+			// The first witness needs more than three bits.
+			CHECK(decide(eq(sum, 325), Time::max()) == true);
+			CHECK(decide(eq(sum, 11), Time::max()) == false);
+			CHECK(decide(eq(mul(c(8),xy), 104), Time::max()) == true);
+			CHECK(decide(eq(mul(c(8),xy), 105), Time::max()) == false);
+			CHECK(decide(both(eq(xy,119), eq(mul(x,z),91)), Time::max()) == true);
+			// Same parity row, incompatible higher bits. Independent
+			// lifts of the two equations would give a false positive.
+			CHECK_FALSE(decide(both(eq(xy,1),eq(xy,9)), Time::max()).has_value());
+			// A surviving singular cell is not a contradiction. x=y=8 works.
+			CHECK_FALSE(decide(eq(mul(xx,yy),4096), Time::max()).has_value());
+			// At r=0, x^2 + 8x + 64 has a gradient divisible by 8.
+			// Dividing by 64 leaves t^2 + t + 1 for x=8t, always odd.
+			auto bad = add(add(xx,mul(c(8),x)),mul(c(128),y));
+			auto q = tm.mkTerm(Kind::EQUAL, {add(bad,c(64)),c(0)});
+			CHECK_FALSE(decide(q, Time::max()).has_value());
+			CHECK_FALSE(decide(eq(xy,119), Time::min()).has_value());
+			idni::tau_lang::bv_residue::Trial trial(Time::max());
+			REQUIRE(trial.read(eq(xy,119)));
+			trial.products = trial.max_products;
+			CHECK_FALSE(trial.sat().has_value());
+		}
+	}
 }
 } // namespace
