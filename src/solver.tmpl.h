@@ -2661,7 +2661,7 @@ static result<solution<node>> solve_form(tref form, solver_options options);
 // that there is no least or greatest solution (no_least_solution,
 // no_greatest_solution), and is no give-up of a search that found none
 // (no_minimum_found, no_maximum_found).
-static bool no_extreme_proven(const report& rep) {
+inline bool no_extreme_proven(const report& rep) {
 	for (const auto& n : rep.nodes()) {
 		if (!diag::is_error(n.tag)) continue;
 		const std::string text(rep.str(n.key));
@@ -2675,7 +2675,7 @@ static bool no_extreme_proven(const report& rep) {
 // Whether the failure @p rep says only that solutions exist with no
 // least or greatest one, or that none was found, and if so the reason it
 // gives after the message (no_extreme_proven tells the two apart).
-static std::optional<std::string> no_extreme_reason(const report& rep) {
+inline std::optional<std::string> no_extreme_reason(const report& rep) {
 	std::optional<std::string> reason;
 	for (const auto& n : rep.nodes()) {
 		if (!diag::is_error(n.tag)) continue;
