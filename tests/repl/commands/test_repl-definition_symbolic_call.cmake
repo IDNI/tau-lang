@@ -52,6 +52,11 @@ symbolic_call_refused(function_call
 symbolic_call_refused(mutual_recursion
 	"p(0:sbf) := T. p(x:sbf) := q(x). q(x:sbf) := p(x'). n p(z:sbf)")
 symbolic_call_refused(compound_head "p(x') := T. p(y) := F. valid p(z')")
+# The refusal prints once: the folded reading, which decides when the
+# reading as written fails, refuses the call too.
+add_raw_repl_test(definition_symbolic_call-refusal_printed_once
+	"${TAU_RUN} -c false -B false -e 'p(x) := T. p(0) := F. valid p(z)' 2>&1 | grep -c 'which definition rule applies'; echo end"
+	"^1\nend" NO_FAIL_REGEX)
 symbolic_call_refused(tau_constant_head
 	"p({F}:tau) := F. p(k:tau) := T. valid p(z:tau)")
 symbolic_call_refused(uninterpreted_constant_head

@@ -7,6 +7,7 @@
 #include "parser_strings.h"
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -508,6 +509,24 @@ void hide_rejected_candidates(const report& rep, F&& each) {
 				continue;
 		each(rep.format_message(i));
 		n.printed = true;
+	}
+}
+
+/// @brief Keeps each error and warning of @p rep that repeats an earlier
+/// one, word for word, out of every later print of it.
+///
+/// A decision that asks the same question several times (a constant
+/// normalized at each occurrence, a step tried again) adds the same message
+/// each time; the user reads it once.
+/// @param rep The report about to be printed.
+inline void hide_repeated_messages(const report& rep) {
+	std::set<std::string> seen;
+	const auto& nodes = rep.nodes();
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		if (n.printed || !(diag::is_error(n.tag) || diag::is_warning(n.tag)))
+			continue;
+		if (!seen.insert(rep.format_message(i)).second) n.printed = true;
 	}
 }
 

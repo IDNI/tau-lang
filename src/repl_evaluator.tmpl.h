@@ -38,6 +38,7 @@ void repl_evaluator<BAs...>::print_error(code c, std::string_view msg,
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::fail(const report& rep) const {
+	hide_repeated_messages(rep);
 	// the timings and counts print with the benchmarks only, as on a success
 	if (opt.print_benchmarks) rep.print(err);
 	else rep.print(idni::diagnostics::sinks{
@@ -337,10 +338,24 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
 		return nullptr;
 	}
 	// Definitions are matched on the folded specification: one whose
-	// calls stay unapplied as written is read folded instead.
-	if (auto check = get_type_and_arg(arg, true); check
-		&& !tau::get(check.value().second).find_top(is<node, tau::ref>))
+	// calls stay unapplied as written is read folded instead. A reading as
+	// written that fails is read folded too, which refuses what it
+	// refused, or folds it away, and prints its own messages.
+	report as_written_failure;
+	if (auto check = get_type_and_arg(arg, true, true, &as_written_failure);
+		check && !tau::get(check.value().second).find_top(
+			is<node, tau::ref>))
 		return shift_now(check.value().second);
+	if (as_written_failure.has_error()) {
+		// the benchmarks show the rejected reading, not its messages
+		report rep;
+		append_rejected_candidate(rep, "the reading as written failed, "
+			"the folded reading decides", tau::get(arg).to_str(),
+			std::move(as_written_failure));
+		hide_rejected_candidates(rep, [](const std::string& m) {
+			TAU_LOG_DEBUG << "The reading as written failed: " << m; });
+		print_benchmarks(rep);
+	}
 	return get_any(arg);
 }
 
@@ -405,7 +420,9 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 /** @internal @copydoc repl_evaluator::get_applied @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
+tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
+	report* failure) const
+{
 	TAU_LOG_TRACE << "get_applied/arg: " << TAU_LOG_FM(arg);
 	tau_spec<node> spec;
 	if (as_written) spec.keep_as_written();
@@ -413,7 +430,8 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
 	auto& defs = definitions<node>::instance();
 	auto maybe_nso_rr = spec.get_nso_rr();
 	if (!maybe_nso_rr.has_value()) {
-		fail(maybe_nso_rr);
+		if (failure) failure->append(std::move(maybe_nso_rr).report());
+		else fail(maybe_nso_rr);
 		return nullptr;
 	}
 	tref main = maybe_nso_rr.value().main->get();
@@ -430,7 +448,8 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
 	}
 	auto applied_r = nso_rr_apply(maybe_nso_rr.value());
 	if (!applied_r.has_value()) {
-		fail(applied_r);
+		if (failure) failure->append(std::move(applied_r).report());
+		else fail(applied_r);
 		return nullptr;
 	}
 	tref applied = applied_r.value();
@@ -443,7 +462,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::pair<size_t, tref>>
 	repl_evaluator<BAs...>::get_type_and_arg(const tt& n,
-		bool as_written, bool shift) const
+		bool as_written, bool shift, report* failure) const
 {
 	auto nt = n | tt::nt;
 	tref r = nullptr;
@@ -460,7 +479,7 @@ std::optional<std::pair<size_t, tref>>
 			} else return {};
 		default: r = n | tt::ref;
 	}
-	r = get_applied(r, as_written);
+	r = get_applied(r, as_written, failure);
 	if (!r) return {};
 	// get_spec_as_written shifts the tree read as written once it keeps it
 	if (shift && !as_written && !(r = shift_now(r))) return {};
@@ -480,6 +499,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_benchmarks(const report& rep) const {
 	if (!opt.print_benchmarks) return;
+	hide_repeated_messages(rep);
 	rep.print(err);
 }
 
@@ -487,6 +507,7 @@ void repl_evaluator<BAs...>::print_benchmarks(const report& rep) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_warnings(const report& rep) const {
+	hide_repeated_messages(rep);
 	if (!opt.print_benchmarks) rep.print(idni::diagnostics::sinks{
 		.error = {}, .warning = &err, .info = {} });
 }

@@ -528,16 +528,21 @@ private:
 	/// @p as_written, the relations are also added to the global
 	/// definitions.
 	/// @param as_written As in tau_spec::keep_as_written.
+	/// @param failure When given, receives the report of a failure, which
+	/// is then not printed.
 	/// @return The applied formula or term, or nullptr (with the report
-	/// printed) when the spec does not build.
-	tref get_applied(tref arg, bool as_written = false) const;
+	/// printed, or in @p failure) when the spec does not build.
+	tref get_applied(tref arg, bool as_written = false,
+		report* failure = nullptr) const;
 	/// @brief The argument @p n, or the history entry it names, applied by
 	/// get_applied() and, when @p shift and not @p as_written, shifted by
 	/// shift_now().
+	/// @param failure As in get_applied().
 	/// @return Its node type (the grammar nonterminal, e.g. wff or bf) and
 	/// the applied tree, or nullopt on failure.
 	std::optional<std::pair<size_t, tref>> get_type_and_arg(
-		const tt& n, bool as_written = false, bool shift = true) const;
+		const tt& n, bool as_written = false, bool shift = true,
+		report* failure = nullptr) const;
 	/// @brief @p n when it is a @p nt node, or the history entry it names
 	/// when that is one.
 	/// @param suppress_error Do not print "wrong type", nor that the history
