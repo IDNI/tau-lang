@@ -255,14 +255,12 @@ val js_option_names() {
 // in force.
 //
 // The api setters of the ltlsynt route are not bound: this build has no
-// process model, so ltlsynt never runs and the ltlsynt timeout, the choice
-// of ltlsynt encoding, the caps on what ltlsynt returns (HOA states, HOA
-// guard cubes, strategy paths of the window oracle), the observation props
-// assumed into the skeleton it is given, and every bound of the data game
-// played on its game (closed regions, BDD nodes and memo, tabulated values,
-// the Mealy view and the table `tau compile` carries of it) have nothing to
-// act on. The LTL(ABA) budget that acts before or without ltlsynt
-// (set_ltl_max_refinement_rounds) is bound.
+// process model, so ltlsynt never runs, and the caps on what it returns (HOA
+// states, HOA guard cubes, strategy paths of the window oracle), the
+// observation props assumed into the skeleton it is given, and the bounds of
+// the game played on it (the Mealy view and the table `tau compile` carries
+// of it) have nothing to act on. The LTL(ABA) budget that acts before or
+// without ltlsynt (set_ltl_max_refinement_rounds) is bound.
 struct count_setter {
 	const char* name;
 	void (*set)(size_t);

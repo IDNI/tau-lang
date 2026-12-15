@@ -396,7 +396,8 @@ struct interpreter : live_registry<interpreter<node>> {
 	 *
 	 * A sweep fires when bintree<node>::M() has both crossed the
 	 * gc_min_size floor AND grown by at least gc_growth_factor since the
-	 * last sweep. Set gc_growth_factor <= 0 to disable. Self-tunes across
+	 * last sweep. gc_growth_factor <= 0 turns this trigger off; a store
+	 * over its tref soft mark still sweeps. Self-tunes across
 	 * workloads — fast-growing M triggers frequent sweeps at small peak;
 	 * slow-growing M sweeps rarely. Runtime parameters (defaults kept at
 	 * the tuned 256 / 1.5), public like the two limits above so the REPL
