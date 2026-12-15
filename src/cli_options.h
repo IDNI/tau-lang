@@ -97,7 +97,8 @@ inline const option_set tau_cli_option_set{
 		{ "debug", "run", true, "debug mode", {}, false },
 #endif // DEBUG
 		{ "experimental", "cli", false,
-			"enables transitioning features", {}, false },
+			"print a banner that marks the session as experimental "
+			"(no feature reads it)", {}, false },
 		{ "aiger", "cli", false,
 			"write the AIGER circuit of a bv[1] LTL spec (<spec>.aag, "
 			"or the -o path) instead of the C++ artifact", {}, false },
@@ -113,8 +114,9 @@ inline const option_set tau_cli_option_set{
 			"file path without extension), the spec of import-tlsf "
 			"(default: stdout)", {}, false },
 		{ "cxx", "cli", std::string(),
-			"C++ compiler for the emitted project (default: cmake's "
-			"compiler, or the compiler of the --preset platform)" },
+			"C++ compiler for the emitted project (default: the "
+			"compiler that built the SDK; for a cross platform of "
+			"--preset, the compiler of its toolchain)" },
 		{ "sdk-dir", "cli", std::string(),
 			"directory of the tau SDK that builds the emitted project "
 			"(default: the SDK found beside this tau)" },

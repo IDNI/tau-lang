@@ -48,9 +48,12 @@ for o in objs:
 names = [n for n in size if tus[n] >= a.min_tus]
 dem = subprocess.run(["c++filt"], input="\n".join(names),
 	capture_output=True, text=True).stdout.splitlines()
+# A demangler that spells the default options' zero member (fixed_ids) too
+# gives them the spelling SBF holds.
+dem = [d.replace("(unsigned char)32, false}", "(unsigned char)32}") for d in dem]
 
 SBF = ("std::shared_ptr<idni::tau_lang::bdd_handle<idni::tau_lang::Bool, "
-	"idni::tau_lang::bdd_options{(unsigned char)18, (unsigned char)12}> >")
+	"idni::tau_lang::bdd_options{(unsigned char)18, (unsigned char)32}> >")
 REPL = [(SBF, "sbf_ba"), ("cvc5::Term", "bv"), ("[abi:cxx11]", ""),
 	("std::__cxx11::basic_string<char, std::char_traits<char>, "
 	 "std::allocator<char> >", "std::string"),

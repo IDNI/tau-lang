@@ -433,13 +433,16 @@ result<bit_game> bit_game_of(tref fm) {
 	return r.with_value(std::move(g));
 }
 
-// An error unless `realizable` gives the verdict ltlsynt gave on the bit
-// game.
+// An error unless `realizable` gives, on the specification as written
+// (@p written), the verdict ltlsynt gave on the bit game. The verdict is
+// asked of the specification as written, not of the prepared formula of the
+// game: that formula holds internal streams (the warm-up of a clause that
+// keeps its later start), which the self-check of a realizable verdict
+// refuses in a specification.
 template <NodeType node>
-result<bool> same_verdict(tref fm, bool realizable) {
+result<bool> same_verdict(tref written, bool realizable) {
 	result<bool> r;
-	// fm is Tau's: the bit specification of an input api::bit_spec checked
-	TAU_TRY(bool tau_real, api<node>::decide_realizable(fm));
+	TAU_TRY(bool tau_real, api<node>::realizable(written));
 	if (tau_real != realizable)
 		return r.with_error(code::internal_error,
 			"the AIGER export and `realizable` disagree on this "
@@ -455,7 +458,9 @@ result<bool> same_verdict(tref fm, bool realizable) {
 
 /**
  * @brief The AIGER circuit (ASCII, `aag`) of a controller for @p fm, a
- * prepared formula whose streams are all bv[1].
+ * prepared formula whose streams are all bv[1] (api::bit_spec), whose
+ * verdict `realizable` gives on @p written, the specification as written
+ * (api::get_spec_as_written).
  *
  * The inputs and outputs of the circuit are the input and output streams,
  * by name. The circuit is a correct controller, not the one `run` executes:
@@ -469,22 +474,29 @@ result<bool> same_verdict(tref fm, bool realizable) {
  * `realizable` gives.
  */
 template <NodeType node>
-result<std::string> aiger_of(tref fm) {
+result<std::string> aiger_of(tref fm, tref written) {
 	using namespace aiger_detail;
 	result<std::string> r;
 	TAU_TRY(auto g, bit_game_of<node>(fm));
 	TAU_TRY(auto circuit, synthesize_aiger(g.formula, g.ins, g.outs,
 		0, ltlsynt_options()));
-	TAU_TRY(bool agreed, same_verdict<node>(fm, circuit.has_value()));
+	TAU_TRY(bool agreed, same_verdict<node>(written, circuit.has_value()));
 	(void)agreed;
 	std::map<std::string, std::string> stream_of;
 	for (const auto& [name, p] : g.props) stream_of.emplace(p, name);
-	return keep_outputs(*circuit, g.streams, stream_of);
+	// The outputs are the streams of the specification: an internal stream
+	// of the prepared formula (the warm-up of a clause that keeps its later
+	// start) stays a signal of the circuit, not an output of it.
+	std::set<std::string> outputs;
+	for (const auto& name : g.streams)
+		if (!is_reserved_stream_name(name)) outputs.insert(name);
+	return keep_outputs(*circuit, outputs, stream_of);
 }
 
 /**
  * @brief The Mealy machine ltlsynt synthesizes and verifies for the bit
- * game of @p fm (see aiger_of), as a solution whose atoms are the streams:
+ * game of @p fm, written as @p written (see aiger_of), as a solution whose
+ * atoms are the streams:
  * `x[t] = 1` for each stream x, whose proposition is the one of x in the
  * game (x's name, unless ltlsynt does not take it, see bits::props).
  *
@@ -496,7 +508,7 @@ result<std::string> aiger_of(tref fm) {
  * does not verify the machine.
  */
 template <NodeType node>
-result<ltl_aba_solution<node>> bit_machine_of(tref fm) {
+result<ltl_aba_solution<node>> bit_machine_of(tref fm, tref written) {
 	using tau = tree<node>;
 	using namespace aiger_detail;
 	result<ltl_aba_solution<node>> r;
@@ -504,7 +516,7 @@ result<ltl_aba_solution<node>> bit_machine_of(tref fm) {
 	auto opts = ltlsynt_options();
 	opts.verify = true;
 	TAU_TRY(auto v, synthesize(g.formula, g.ins, g.outs, 0, opts));
-	TAU_TRY(bool agreed, same_verdict<node>(fm, v.realizable));
+	TAU_TRY(bool agreed, same_verdict<node>(written, v.realizable));
 	(void)agreed;
 	ltl_aba_solution<node> sol;
 	TAU_TRY(sol.aut, parse_hoa(v.hoa));

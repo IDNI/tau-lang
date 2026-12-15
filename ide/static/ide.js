@@ -1107,7 +1107,6 @@ const IDE = {
       { name: 'Show REPL', shortcut: '', action: () => this.switchBottomTab('repl') },
       { name: 'Show Output', shortcut: '', action: () => this.switchBottomTab('output') },
       { name: 'Show Problems', shortcut: '', action: () => this.switchBottomTab('problems') },
-      { name: 'Show AST', shortcut: '', action: () => this.switchBottomTab('ast') },
       { name: 'Visualize Formula', shortcut: 'Ctrl+Shift+V', action: () => this.visualize() },
       { name: 'AI Assistant', shortcut: '', action: () => this.toggleAI() },
       { name: 'AI: Generate from Natural Language', shortcut: '', action: () => { document.getElementById('ai-mode').value = 'generate'; this.toggleAI(); }},

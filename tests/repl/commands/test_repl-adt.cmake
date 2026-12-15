@@ -108,6 +108,23 @@ add_repl_test(adt-unknown_member
 	"type Point = {a: sbf, b: sbf}. n ex x:Point (x.c = 0)"
 	"unknown member in a tuple type" NO_FAIL_REGEX)
 
+# A declared type is a new name: the name of a base type would change what
+# every annotation with that name means, so it is refused, for an alias and
+# for a tuple. A name that only begins like a base type is a new name.
+add_repl_test(adt-type_named_after_a_base_type-alias
+	"type sbf = bv[8]. sat x:sbf = {3}:bv[8]"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_after_a_base_type-tau
+	"type tau = sbf. sat x:tau = 1"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_after_a_base_type-tuple
+	"type bv = {a: sbf}. sat x:bv[8] = {3}:bv[8]"
+	"a type cannot be declared with the name of a base type" NO_FAIL_REGEX)
+add_repl_test(adt-type_named_like_a_base_type
+	"type bvx = bv[8]. valid x:bvx = x:bv[8]"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
 # --- session-stored types reaching a later, separately parsed line ---------
 # Session-stored types now reach later lines: the tuple equality expands
 # member-wise even though the type was declared on an earlier line (before
@@ -243,12 +260,37 @@ add_multiline_repl_test(adt-run_alias_stream
 add_repl_test(adt-type_def_echo_parents
 	"type Tagged = {tag: bv[8]}. type Line of (Tagged) is {p: bv[8]}"
 	"\\[2\\] type Line of \\(Tagged\\) = \\{p:bv\\[8\\]\\}")
+# Only a tuple inherits: a parent list on an alias is refused, whether the
+# parent is missing, the alias itself or a tuple.
+add_repl_test(adt-alias_with_parents-missing
+	"type Broken of (Missing) = sbf"
+	"a type with parents must be declared with a tuple body" NO_FAIL_REGEX)
+add_repl_test(adt-alias_with_parents-self
+	"type D of (D) = sbf"
+	"a type with parents must be declared with a tuple body" NO_FAIL_REGEX)
+add_repl_test(adt-alias_with_parents-tuple
+	"type T = {a: sbf}. type E of (T) = bv[8]"
+	"a type with parents must be declared with a tuple body" NO_FAIL_REGEX)
 
 # R4: alias type_def echo exercises the printer's alias type_body (" = "
 # followed by type + subtype brackets).
 add_repl_test(adt-type_def_echo_alias
 	"type byte = bv[8]"
 	"\\[1\\] type byte = bv\\[8\\]")
+# A declared type takes no parameter, in an annotation, an alias or a
+# member: the parameter was dropped, so x:Byte[16] was a bv[8].
+add_repl_test(adt-declared_type_with_parameter-annotation
+	"type Byte = bv[8]. valid x:Byte[16] = x:bv[8]"
+	"a declared type takes no parameter" NO_FAIL_REGEX)
+add_repl_test(adt-declared_type_with_parameter-tuple_annotation
+	"type P = {a: sbf}. sat x:P[3] = 0"
+	"a declared type takes no parameter" NO_FAIL_REGEX)
+add_repl_test(adt-declared_type_with_parameter-alias
+	"type Byte = bv[8]. type W = Byte[16]"
+	"a declared type takes no parameter" NO_FAIL_REGEX)
+add_repl_test(adt-declared_type_with_parameter-member
+	"type Byte = bv[8]. type Q = {m: Byte[4]}"
+	"a declared type takes no parameter" NO_FAIL_REGEX)
 
 # R5: member access on an indexed stream variable in a non-run command --
 # must be parenthesized (the documented REPL quirk: without parens the REPL
@@ -293,6 +335,22 @@ add_multiline_repl_test(adt-run_streams_defined_on_separate_lines
 	FAIL_REGEX "failed to parse"
 	STDIN "type Point = {a: sbf, b: sbf}.\\ni : Point := in console.\\no : Point := out console.\\nrun 2 steps (o[t] = i[t])\\n{ a: \"1\", b: \"0\" }\\n{ a: \"0\", b: \"1\" }\\nq\\n")
 
+# A tuple type no command uses costs nothing to declare and keep: T23 has
+# 2^23 flat members, two per member of T22, which every command used to
+# list again, for every type of the session.
+set(_types "type T0 = {a: sbf}")
+foreach(_i RANGE 1 23)
+	math(EXPR _j "${_i} - 1")
+	list(APPEND _types "type T${_i} = {l: T${_j}, r: T${_j}}")
+endforeach()
+add_multiline_repl_test(adt-unused_deep_tuple_types
+	"%1: T[\r\n]"
+	${_types}
+	"sat x:T1 = 0"
+	"sat x:T1 = 0"
+	TIMEOUT 10
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
 # An alias on a constant names the same type as on a variable.
 add_repl_test(adt-alias_on_constant_and_variable
 	"type byte = bv[8]. n x:byte = {3}:byte"
@@ -303,6 +361,30 @@ add_repl_test(adt-alias_on_constant_solve
 add_repl_test(adt-alias_on_constant_meets_its_target
 	"type byte = bv[8]. n {3}:byte = {3}:bv[8]"
 	": T")
+
+# An alias means its target anywhere: two annotations of one variable with
+# two names of one type are no conflict, for a base type and for a tuple
+# type, on a free variable, a binder and a stream. Two names of two base
+# types still conflict.
+add_repl_test(adt-alias_of_alias_annotations_agree
+	"type A = bv[8]. type B = A. valid (x:A = x:B)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|%2:")
+add_repl_test(adt-alias_of_tuple_annotations_agree
+	"type K = {a: sbf}. type Q = K. type R = Q. sat x:K = 0 && x:R = 1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|%2:")
+add_repl_test(adt-alias_of_tuple_annotations_agree-binder
+	"type K = {a: sbf}. type Q = K. sat ex x:K (x = 0 && x:Q = 1)"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|%2:")
+add_repl_test(adt-alias_of_tuple_annotations_agree-stream
+	"type K = {a: sbf}. type Q = K. sat o[0]:K = 0 && o[0]:Q = 1"
+	"%1: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|conflicting|%2:")
+add_repl_test(adt-aliases_of_two_types_conflict
+	"type A = bv[8]. type C = bv[4]. sat x:A = 0 && x:C = 0"
+	"conflicting type annotations for a variable" NO_FAIL_REGEX)
 
 # A binder or a definition formal that is not a tuple hides a tuple variable
 # of its name: inside its scope, the name means the binder. Each case runs
@@ -383,6 +465,16 @@ add_multiline_repl_test(adt-stream_keeps_declared_members
 	"%1: F[\r\n]"
 	"type K={a:sbf}" "o:K:=in console" "type K={b:sbf}" "realizable o[0]=0"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+# The same when the type name is declared again as an alias: o[0] and its
+# member o[0].a are still the input o.a.
+add_multiline_repl_test(adt-stream_keeps_declared_members-alias
+	"%1: F[\r\n]"
+	"type K={a:sbf}" "o:K:=in console" "type K=bv[8]" "realizable o[0]=0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|o\\[0\\]:K")
+add_multiline_repl_test(adt-stream_keeps_declared_members-alias_member
+	"%1: F[\r\n]"
+	"type K={a:sbf}" "o:K:=in console" "type K=bv[8]" "realizable (o[0].a=0)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|Invalid formula|%1: a")
 
 # A definition keeps the members of the tuple type it was read with: a call
 # expands its argument by those members, by name, after the type is declared
@@ -397,6 +489,19 @@ add_multiline_repl_test(adt-definition_member_missing_refused
 	"a tuple argument does not have the members its definition was read with"
 	"type K={a:sbf,b:sbf}" "f(x:K):sbf := (x.a)" "type K={a:sbf,c:sbf}" "valid (f(x:K)=x.a)"
 	NO_FAIL_REGEX)
+
+# A stream declared on an earlier line keeps its tuple type: an annotation
+# of another tuple type on it is a conflict, as a scalar one is, and not a
+# new type for the stream. A name of its own type is no conflict: o[0] is
+# the input o.a, so o[0] = 0 is not realizable.
+add_multiline_repl_test(adt-stream_annotation_of_another_tuple_type
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type J={c:sbf}" "realizable o[0]:J=0"
+	NO_FAIL_REGEX)
+add_multiline_repl_test(adt-stream_annotation_of_an_alias_of_its_type
+	"%1: F[\r\n]"
+	"type K={a:sbf}" "o:K:=in console" "type Q=K" "realizable o[0]:Q=0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|conflicting")
 
 # A tuple type and a scalar type for one name are refused, as two scalar
 # types for one constant are.
@@ -463,3 +568,107 @@ add_repl_test(adt-member_annotation_differs_refused
 	"type K={a:sbf}. sat ex x:K (x.a:qlt = 0)"
 	"the annotation of a member differs from its declared type"
 	NO_FAIL_REGEX)
+
+# An untyped redeclaration of a tuple stream keeps its tuple type: a stream
+# keeps the type it was first declared with. Declared as an input and then,
+# without a type, as an output, it is a tuple output and no input.
+add_repl_test(adt-stream_redeclaration-untyped-run
+	"type Point = {a: sbf, b: sbf}. p4:Point := in console. p4 := out console. run 1 step always p4[t] = 0"
+	"p4\\[0\\] := \\{ a: \"0\", b: \"0\" \\}"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unsat|p4\\[0\\] := 0")
+add_multiline_repl_test(adt-stream_redeclaration-untyped-defs
+	"p5[.]a:untyped := out console"
+	"type Point = {a: sbf}"
+	"p5:Point := in console"
+	"p5 := out console"
+	"defs"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|p5[.]a:untyped := in console|p5:Point := out console")
+
+# The constant 0 or 1 on the left of a tuple is broadcast to its members as
+# on the right; a constant annotated with a base type is compared with each
+# member; another term beside a tuple is refused, on either side.
+add_repl_test(adt-constant_on_the_left_of_a_tuple
+	"type P = {a:sbf, b:sbf}. n ex x:P (1 = x). sat ex x:P (0 = x && x.a = 1). valid all x:P (0:P = x <-> (x.a = 0 && x.b = 0))"
+	"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2: T|%3: F")
+add_repl_test(adt-scalar_typed_constant_beside_a_tuple
+	"type P = {a:sbf, b:sbf}. valid all x:P (x = 1:sbf <-> (x.a = 1 && x.b = 1))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
+add_repl_test(adt-term_beside_a_tuple_refused
+	"type P = {a:sbf}. sat ex x:P (x = y'). sat ex x:P (y' = x)"
+	"tuple-typed side is not a matching tuple term or the constant 0/1 [(]name=x value=<term>[)].*tuple-typed side is not a matching tuple term or the constant 0/1 [(]name=x value=<term>[)]"
+	FAIL_REGEX "%[0-9]+:")
+# The constant of another tuple type, or of a type with other member types,
+# is refused on either side.
+add_repl_test(adt-typed_constant_of_another_tuple_type_refused
+	"type K = {a:sbf}. type L = {b:sbf}. type M = {a:bv[1]}. sat x:K = 1:L. sat 1:L = x:K. sat x:K = 0:M"
+	"the type of the constant differs from the type of the tuple [(]name=1 type name=L[)].*the type of the constant differs from the type of the tuple [(]name=1 type name=L[)].*the type of the constant differs from the type of the tuple [(]name=0 type name=M[)]"
+	FAIL_REGEX "%[0-9]+:")
+add_repl_test(adt-unknown_member_on_the_right_refused
+	"type K = {a:sbf}. sat ex y:K (z = y.c)"
+	"unknown member in a tuple type [(]value=y[.]c type name=K[)]"
+	FAIL_REGEX "%[0-9]+:")
+
+# A binder with a member path binds that member: inside it, x.a is not the
+# member of the free tuple x, which is 0.
+add_repl_test(adt-member_binder
+	"type P = {a: sbf, b: sbf}. sat x:P = 0 && (ex x.a (x.a = 1))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
+add_repl_test(adt-member_binder_unknown_member_refused
+	"type P = {a:sbf}. sat x:P = 0 && ex x.c (x.c = 1)"
+	"unknown member in a tuple type [(]value=x[.]c type name=P[)]"
+	FAIL_REGEX "%[0-9]+:")
+# An alias annotation in the body of a quantifier types its binder.
+add_repl_test(adt-alias_annotation_in_a_quantifier_body
+	"type B = sbf. sat ex x (x:B = 1)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
+
+# A definition is a scope of its own: two tuple types for one formal, in its
+# head or in its body, are refused, and so is an unknown member in its body.
+add_repl_test(adt-definition_formal_annotated_twice_refused
+	"type P = {a:sbf}. type Q = {b:sbf}. p(x:P, x:Q) := T. q(x:P) := (x:Q = 0)"
+	"conflicting type annotations for a variable [(]name=x[)].*conflicting type annotations for a variable [(]name=x[)]"
+	FAIL_REGEX "\\] [pq][(]")
+add_repl_test(adt-definition_body_unknown_member_refused
+	"type K = {a:sbf}. p(x:K) := (x.c = 0)"
+	"unknown member in a tuple type [(]value=x[.]c type name=K[)]"
+	FAIL_REGEX "\\] p[(]")
+
+# The annotation of a member may name an alias of its type; a tuple-valued
+# member annotated with a base type or another tuple type is refused.
+add_repl_test(adt-member_annotation_alias_agrees
+	"type B = sbf. type K = {a:sbf}. sat ex x:K (x.a:B = 1)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|differs")
+add_repl_test(adt-tuple_member_annotation_differs_refused
+	"type K = {a:sbf}. type J = {c:sbf}. type L = {b:K}. sat ex x:L (x.b:sbf = 0). sat ex x:L (x.b:J = 0)"
+	"the annotation of a member differs from its declared type [(]value=x[.]b type name=sbf[)].*the annotation of a member differs from its declared type [(]value=x[.]b type name=J[)]"
+	FAIL_REGEX "%[0-9]+:")
+
+# A tuple argument whose members have other types than the ones its
+# definition was read with is refused.
+add_multiline_repl_test(adt-definition_member_of_another_type_refused
+	"a tuple argument does not have the members its definition was read with"
+	"type K={a:sbf,b:sbf}" "f(x:K):sbf := (x.a)" "type K={a:bv[1],b:sbf}" "valid (f(x:K)=x.a)"
+	FAIL_REGEX "%[0-9]+:")
+
+# In a session that declares no type, a member path on an uninterpreted
+# constant names the constant of that member: one constant per member.
+add_repl_test(adt-constant_members_without_types
+	"sat (<:c>.a:sbf = 0 && <:c>.b:sbf = 1). sat (<:c>.a:sbf = 0 && <:c>.a:sbf = 1)"
+	"%1: T[\r\n].*%2: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|%2: T")
+
+# A definition that names a type no earlier line declared is refused when it
+# is entered: the stored definition would keep the name, and its calls fail.
+# Declared first, the alias is read as its type.
+add_repl_test(adt-definition_with_a_type_declared_later_refused
+	"invb(u):octet := u'. type octet = bv[8]"
+	"Definition names a type that is neither declared nor one of"
+	FAIL_REGEX "\\[1\\] invb")
+add_repl_test(adt-definition_with_a_type_declared_before
+	"type octet = bv[8]. invb(u):octet := u'. n invb({1}:bv[8])"
+	"%1: [{] 254 [}]:bv\\[8\\]" REQUIRES bv)

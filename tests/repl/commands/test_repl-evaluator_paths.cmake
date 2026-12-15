@@ -225,6 +225,15 @@ add_repl_test(evaluator_paths-ltl_export_strategy_unknown_format
 	"set ltl-export-strategy foo"
 	"The option does not take the value \\(name=ltl-export-strategy value=foo\\)"
 	NO_FAIL_REGEX)
+# The strategy of the verdict prints once: the program the self-check runs
+# decides the specification again, and keeps its strategy, its warnings and
+# its normalization lines to itself. The decision prints its normalization.
+add_raw_repl_test(evaluator_paths-ltl_export_strategy_prints_once
+	"${TAU_RUN} --benchmarks false --ltl-export-strategy hoa -e 'realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)' 2>&1 | grep -c '=== STRATEGY HOA ==='; echo end"
+	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
+add_raw_repl_test(evaluator_paths-self_check_prints_no_normalization_of_its_run
+	"${TAU_RUN} --benchmarks false -e 'realizable G(o1[t+1]:bv[1] = 1)' 2>&1 | grep -c 'Temporal normalization'; echo end"
+	"^1\nend" NO_FAIL_REGEX REQUIRES bv ltlsynt)
 
 # A write the disk refuses fails `tau gen`, although the presets text fits
 # in the stream buffer and the refusal comes only when the file closes. The

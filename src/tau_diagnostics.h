@@ -7,6 +7,7 @@
 #include "parser_strings.h"
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,8 @@ struct messages {
 		= "Solutions exist, but no minimum solution was found";
 	static constexpr sv no_maximum_found
 		= "Solutions exist, but no maximum solution was found";
+	static constexpr sv no_least_solution = "Solutions exist, but there is no least solution";
+	static constexpr sv no_greatest_solution = "Solutions exist, but there is no greatest solution";
 	static constexpr sv bdd_node_table_exhausted
 		= "bdd node table exhausted: a node or variable did not fit, so the result "
 		  "is unknown and no answer is given";
@@ -506,6 +509,24 @@ void hide_rejected_candidates(const report& rep, F&& each) {
 				continue;
 		each(rep.format_message(i));
 		n.printed = true;
+	}
+}
+
+/// @brief Keeps each error and warning of @p rep that repeats an earlier
+/// one, word for word, out of every later print of it.
+///
+/// A decision that asks the same question several times (a constant
+/// normalized at each occurrence, a step tried again) adds the same message
+/// each time; the user reads it once.
+/// @param rep The report about to be printed.
+inline void hide_repeated_messages(const report& rep) {
+	std::set<std::string> seen;
+	const auto& nodes = rep.nodes();
+	for (size_t i = 0; i < nodes.size(); ++i) {
+		const auto& n = nodes[i];
+		if (n.printed || !(diag::is_error(n.tag) || diag::is_warning(n.tag)))
+			continue;
+		if (!seen.insert(rep.format_message(i)).second) n.printed = true;
 	}
 }
 

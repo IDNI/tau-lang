@@ -2,8 +2,10 @@
 #
 # See demos/README.md for how to run this script.
 ## Formulas using until/release/weak_until/since/trigger or nested liveness
-## (G (F ...)) are decided by calling ltlsynt (from Spot). Without ltlsynt on
-## the PATH those verdicts come back UNKNOWN.
+## (G (F ...)) are decided by calling ltlsynt (from Spot), which tau looks for
+## in spot-bin (TAU_SPOT_BIN), then in the Spot folder of a Tau package, then
+## on the PATH. Without one those commands end with a configuration error and
+## give no verdict.
 
 # A temporal formula describes a reactive system: at each time point the
 # environment picks the input streams i1, i2, ..., and the system answers
@@ -11,13 +13,15 @@
 
 # Two pipelines decide temporal formulas. Boolean combinations of top-level
 # always/sometimes statements over non-temporal bodies are the safety
-# fragment, decided by Tau's own safety pipeline; the binary operators
-# until/release/weak_until/since/trigger and nested liveness such as
-# G (F phi) are decided by reactive synthesis through ltlsynt.
+# fragment, which sat decides by Tau's own safety pipeline; the binary
+# operators until/release/weak_until/since/trigger, nested liveness such as
+# G (F phi), and under realizable a sometimes as well, are decided by
+# reactive synthesis through ltlsynt.
 
 # In the safety fragment sat already quantifies over the inputs: the
 # specification must hold whatever they are. The first formula is
-# satisfiable; the second is not, since the input can stay 0:
+# satisfiable; the second is not, since the input can stay 0, and sat adds a
+# hint on how to ask for the programs that some input sequence satisfies:
 
 sat F (o1[t] = 1)
 sat F (i1[t] = 1)
@@ -77,8 +81,10 @@ realizable F (G ((o1[t] = 1)))
 realizable G (F (ex x o3[t]:bv[8] = x))
 
 # A quantifier over streams with a temporal operator under it has no
-# proposition in the skeleton, so this one answers UNKNOWN (see Known LTL
-# limitations):
+# proposition in the skeleton, so this one is UNKNOWN: realizable gives no
+# verdict and an error says why, "the LTL skeleton has no proposition for a
+# data quantifier `all` over streams under a temporal operator; realizability
+# could not be decided" (see Known LTL limitations in the README):
 
 realizable G (all x ex y F ((o3[t]:bv[8] = x:bv[8]) && (o4[t]:bv[8] = y:bv[8])))
 
@@ -122,12 +128,14 @@ set ltl-semantics infinite
 
 # The two limits of a command, time-limit in seconds and memory-limit in MB,
 # bound these commands too. A command that reaches one answers with the limit
-# it reached, never a verdict. Products of 16-bit values under an until are
-# more than synthesis decides in seconds, so under a time limit of 2 seconds
-# this question answers that limit, and the next one is answered as before:
+# it reached, "time limit reached", never a verdict. Products of 16-bit values
+# under an until are more than synthesis decides in seconds, so under a time
+# limit of 2 seconds this question answers that limit, and the next one is
+# answered as before. Its streams are new: a stream keeps the type it first
+# had for the rest of the session, and i1, o1 and o2 above are of type tau:
 
 set time-limit 2
-realizable ((i1[t]:bv[16] = (o2[t-1]:bv[16] + o1[t]:bv[16])) && (o2[t]:bv[16] != i1[t]:bv[16])) U ((i1[t]:bv[16] = o2[t-1]:bv[16]) || ((o2[t]:bv[16] * o1[t]:bv[16]) < (o1[t]:bv[16] + o1[t]:bv[16])))
+realizable ((i10[t]:bv[16] = (o11[t-1]:bv[16] + o10[t]:bv[16])) && (o11[t]:bv[16] != i10[t]:bv[16])) U ((i10[t]:bv[16] = o11[t-1]:bv[16]) || ((o11[t]:bv[16] * o10[t]:bv[16]) < (o10[t]:bv[16] + o10[t]:bv[16])))
 realizable G (F (o1[t] = 1))
 set time-limit 0
 

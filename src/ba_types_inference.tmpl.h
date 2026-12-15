@@ -2326,6 +2326,22 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		default: return 0;
 		}
 	};
+	// The type recorded for the function a call of signature @p sig calls,
+	// 0 when none is: an offset-free call of an indexed function
+	// recurrence calls its fixed point, which has the recurrence's type
+	// (is_functional_ref).
+	auto function_type_of = [&](const auto& sig) -> size_t {
+		auto typed = [](size_t ty) { return ty && !is_untyped<node>(ty); };
+		if (auto f = available_function_symbols.find(sig);
+			f != available_function_symbols.end() && typed(f->second))
+			return f->second;
+		if (std::get<1>(sig) == 0)
+			for (const auto& [fs, fty] : available_function_symbols)
+				if (std::get<0>(fs) == std::get<0>(sig)
+					&& std::get<2>(fs) == std::get<2>(sig)
+					&& std::get<1>(fs) > 0 && typed(fty)) return fty;
+		return size_t{ 0 };
+	};
 	// A call with a fallback under `overflow off`: its type is the
 	// function's, and the fallback must have it.
 	auto off_update_functional_fallback = [&](tref new_n)
@@ -2338,11 +2354,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto sym = tt(u) | tau::sym | tt::ref;
 		auto ref_args = tt(u) | tau::ref_args | tt::ref;
 		auto fallback = tt(u) | tau::fp_fallback | tt::first | tt::ref;
-		size_t rt = 0;
-		if (auto f = available_function_symbols.find(
-				get_function_signature<node>(u));
-			f != available_function_symbols.end() && f->second
-			&& !is_untyped<node>(f->second)) rt = f->second;
+		size_t rt = function_type_of(get_function_signature<node>(u));
 		size_t ft = tau::get(fallback).is(tau::bf)
 			? result_type_of(fallback) : 0;
 		if (rt && ft) {
@@ -2372,11 +2384,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto updated = update<node>(resolver, new_n, { tau::ba_constant,
 			tau::bf_t, tau::bf_f, tau::variable }, options);
 		if (!std::holds_alternative<tref>(updated)) return updated;
-		size_t rt = 0;
-		if (auto f = available_function_symbols.find(
-				get_function_signature<node>(new_n));
-			f != available_function_symbols.end() && f->second
-			&& !is_untyped<node>(f->second)) rt = f->second;
+		size_t rt = function_type_of(get_function_signature<node>(new_n));
 		auto u = untype<node>(std::get<tref>(updated));
 		return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, u, rt), rt);
 	};
@@ -3092,6 +3100,35 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 							operand_type = ty;
 						}
 						if (!operand_types_agree) operand_type = 0;
+						// Two leaves of two types are a type error, as
+						// outside a cast. A call's arguments have types of
+						// their own, so the check does not enter a call.
+						tref typed_leaf = nullptr;
+						size_t leaf_type = 0;
+						for (tref v : tau::get(updated).select_all_until(
+								is<node>({tau::variable, tau::ba_constant,
+									tau::bf_t, tau::bf_f, tau::bf_cast}),
+								is<node>({tau::offset, tau::bf_cast, tau::ref}))) {
+							size_t ty = tau::get(v).is(tau::bf_cast)
+								? get_effective_ba_type<node>(v)
+								: tau::get(v).get_ba_type();
+							if (!ty && tau::get(v).is(tau::variable))
+								if (auto it = known.find(canonize<node>(v));
+									it != known.end()) ty = it->second;
+							if (!ty || is_untyped<node>(ty)
+								|| type_needs_param<node>(ty)) continue;
+							if (!leaf_type) {
+								typed_leaf = v, leaf_type = ty;
+								continue;
+							}
+							auto un = unify<node>(leaf_type, ty);
+							if (!un.has_value()) {
+								error = inference_error{ v, leaf_type, ty,
+									std::move(un).report(), typed_leaf };
+								break;
+							}
+						}
+						if (error) break;
 						// offsets (`i1[t]`) hold untyped index variables
 						// that are not terms: never descend into them
 						auto untyped_leaves = tau::get(updated).select_all_until(

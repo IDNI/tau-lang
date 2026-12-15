@@ -38,6 +38,7 @@ void repl_evaluator<BAs...>::print_error(code c, std::string_view msg,
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::fail(const report& rep) const {
+	hide_repeated_messages(rep);
 	// the timings and counts print with the benchmarks only, as on a success
 	if (opt.print_benchmarks) rep.print(err);
 	else rep.print(idni::diagnostics::sinks{
@@ -337,10 +338,24 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg) const {
 		return nullptr;
 	}
 	// Definitions are matched on the folded specification: one whose
-	// calls stay unapplied as written is read folded instead.
-	if (auto check = get_type_and_arg(arg, true); check
-		&& !tau::get(check.value().second).find_top(is<node, tau::ref>))
+	// calls stay unapplied as written is read folded instead. A reading as
+	// written that fails is read folded too, which refuses what it
+	// refused, or folds it away, and prints its own messages.
+	report as_written_failure;
+	if (auto check = get_type_and_arg(arg, true, true, &as_written_failure);
+		check && !tau::get(check.value().second).find_top(
+			is<node, tau::ref>))
 		return shift_now(check.value().second);
+	if (as_written_failure.has_error()) {
+		// the benchmarks show the rejected reading, not its messages
+		report rep;
+		append_rejected_candidate(rep, "the reading as written failed, "
+			"the folded reading decides", tau::get(arg).to_str(),
+			std::move(as_written_failure));
+		hide_rejected_candidates(rep, [](const std::string& m) {
+			TAU_LOG_DEBUG << "The reading as written failed: " << m; });
+		print_benchmarks(rep);
+	}
 	return get_any(arg);
 }
 
@@ -405,7 +420,9 @@ bool repl_evaluator<BAs...>::add_session_defs(tau_spec<node>& spec,
 /** @internal @copydoc repl_evaluator::get_applied @endinternal */
 template <typename... BAs>
 requires BAsPack<BAs...>
-tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
+tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written,
+	report* failure) const
+{
 	TAU_LOG_TRACE << "get_applied/arg: " << TAU_LOG_FM(arg);
 	tau_spec<node> spec;
 	if (as_written) spec.keep_as_written();
@@ -413,7 +430,8 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
 	auto& defs = definitions<node>::instance();
 	auto maybe_nso_rr = spec.get_nso_rr();
 	if (!maybe_nso_rr.has_value()) {
-		fail(maybe_nso_rr);
+		if (failure) failure->append(std::move(maybe_nso_rr).report());
+		else fail(maybe_nso_rr);
 		return nullptr;
 	}
 	tref main = maybe_nso_rr.value().main->get();
@@ -430,7 +448,8 @@ tref repl_evaluator<BAs...>::get_applied(tref arg, bool as_written) const {
 	}
 	auto applied_r = nso_rr_apply(maybe_nso_rr.value());
 	if (!applied_r.has_value()) {
-		fail(applied_r);
+		if (failure) failure->append(std::move(applied_r).report());
+		else fail(applied_r);
 		return nullptr;
 	}
 	tref applied = applied_r.value();
@@ -443,7 +462,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 std::optional<std::pair<size_t, tref>>
 	repl_evaluator<BAs...>::get_type_and_arg(const tt& n,
-		bool as_written, bool shift) const
+		bool as_written, bool shift, report* failure) const
 {
 	auto nt = n | tt::nt;
 	tref r = nullptr;
@@ -460,7 +479,7 @@ std::optional<std::pair<size_t, tref>>
 			} else return {};
 		default: r = n | tt::ref;
 	}
-	r = get_applied(r, as_written);
+	r = get_applied(r, as_written, failure);
 	if (!r) return {};
 	// get_spec_as_written shifts the tree read as written once it keeps it
 	if (shift && !as_written && !(r = shift_now(r))) return {};
@@ -480,6 +499,7 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_benchmarks(const report& rep) const {
 	if (!opt.print_benchmarks) return;
+	hide_repeated_messages(rep);
 	rep.print(err);
 }
 
@@ -487,6 +507,7 @@ void repl_evaluator<BAs...>::print_benchmarks(const report& rep) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::print_warnings(const report& rep) const {
+	hide_repeated_messages(rep);
 	if (!opt.print_benchmarks) rep.print(idni::diagnostics::sinks{
 		.error = {}, .warning = &err, .info = {} });
 }
@@ -1608,9 +1629,8 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			"parentheses to pass an option: solve --min (x = y)");
 		return;
 	}
-	// --min and --max answer for the variables the user wrote: those of a
-	// point type are read from the argument as parsed, before a
-	// simplification removes one that nothing constrains (`x <= x`). A
+	// --min and --max use the coordinates as written, including those
+	// removed when a constraint folds to T (such as `x <= x`). A
 	// history entry is the formula it stores, as stored: `value` is its
 	// folded form, where `x <= x` is T already.
 	const auto mode = get_solver_cmd_mode<node>(n.value());
@@ -1622,7 +1642,7 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 			written = entry.value().first->get();
 		else written = value;
 	}
-	size_t untyped_as = 0;
+	std::optional<size_t> untyped_as;
 	if (tref t = get_solver_cmd_type<node>(n.value())) {
 		const size_t id = get_ba_type_id<node>(t);
 		if (!pack_owns_ba_type<node>(id)) {
@@ -1657,9 +1677,7 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 		}
 		untyped_as = id;
 	}
-	auto res = mode == solver_mode::general ? tau_api::solve(value, mode)
-		: tau_api::solve(value, mode,
-			point_variables<node>(written, untyped_as));
+	auto res = solve_as_written<node>(value, mode, written, untyped_as);
 	print_solver_result(res, value);
 }
 
@@ -1820,6 +1838,36 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	{
 		fail(named);
 		return;
+	}
+	// A type the pack does not own and no earlier line declared (an alias
+	// declared after the definition) is never resolved in the stored
+	// definition, whose calls would then fail on it.
+	{
+		std::set<std::string> declared;
+		for (const htref& hd : type_defs)
+			declared.insert(dict(tt(hd->get()) | tau::new_type_name
+				| tt::data));
+		std::set<size_t> seen;
+		for (tref x : tau::get(def).select_all([](tref x) {
+				return tau::get(x).get_ba_type() != 0; }))
+		{
+			const size_t id = tau::get(x).get_ba_type();
+			if (!seen.insert(id).second) continue;
+			auto type_tree = ba_types<node>::type_tree(id);
+			if (!type_tree.has_value() || !type_tree.value()) continue;
+			const std::string name =
+				tau::get(type_tree.value())[0].get_string();
+			if (pack_owns_ba_type_name<node>(name)
+				|| declared.contains(name)) continue;
+			print_error(code::type_error, "Definition names a type that "
+				"is neither declared nor one of "
+				+ std::string(node::ba::types_joined())
+				+ ": declare a type before the definitions that use it",
+				{{label::name, name},
+				 {label::value, truncate_for_message(
+					tau::get(def).to_str())}});
+			return;
+		}
 	}
 	// Checked against the registered definitions before it is stored,
 	// as the api checks one: a case whose types disagree with its
@@ -2282,6 +2330,7 @@ void repl_evaluator<BAs...>::set_cmd(const tt& n) {
 	auto name = option_name_str<node>(n);
 	auto ov = n | tau::option_value;
 	if (!name || !ov) { err << "Invalid value\n"; return; }
+	if (refuse_command_line_option(*name)) return;
 	// the quotes stay, so set_text() reads a quoted text as a TGF string
 	auto set = idni::options().set_text(*name, ov | tt::string);
 	if (!set.has_value()) {
@@ -2308,6 +2357,7 @@ void repl_evaluator<BAs...>::update_bool_opt_cmd(const tt& n,
 			{{label::name, *name}});
 		return;
 	}
+	if (refuse_command_line_option(*name)) return;
 	if (kind_of(*spec) != option_kind::flag) {
 		print_error(code::invalid_argument,
 			kind_of(*spec) == option_kind::numeric
@@ -2327,6 +2377,19 @@ void repl_evaluator<BAs...>::update_bool_opt_cmd(const tt& n,
 		return;
 	}
 	print_option(*name);
+}
+
+/** @internal @copydoc repl_evaluator::refuse_command_line_option @endinternal */
+template <typename... BAs>
+requires BAsPack<BAs...>
+bool repl_evaluator<BAs...>::refuse_command_line_option(
+	const std::string& name)
+{
+	const auto spec = idni::options().find(name);
+	if (!spec || is_session_option<node>(*spec)) return false;
+	print_error(code::invalid_argument, "this option is read only when tau "
+		"starts: give it on the command line", {{label::name, name}});
+	return true;
 }
 
 /** @internal @copydoc repl_evaluator::update_charvar @endinternal */
