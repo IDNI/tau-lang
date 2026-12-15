@@ -932,18 +932,20 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		} else CHECK( report_has_code(s.report(), code::solver_error) );
 	}
 
-	// Two paths: x != 0 && x < {a}, which the tries leave undecided, and
-	// y != 0, which has a solution. The undecided path is passed over and
-	// the other answers, as for a path the point solver cannot decide; an
-	// error stopped the whole answer at the first undecided path.
+	// Two paths: x != 0 && x < {a}, which solve over its atoms leaves
+	// undecided (above), and y != 0, which has a solution: the other path
+	// answers. A path solve leaves undecided is passed over, as one the
+	// point solver cannot decide; its error stopped the whole answer. Over
+	// quad the formula's own normalization already refutes that path, so
+	// this case guards the answer of the two paths in every order rather
+	// than reaching the undecided path.
 	TEST_CASE("a path whose ordering atoms are undecided gives way to "
 		"another path")
 	{
-		// alone, the path is undecided
+		// alone, the path has no solution (only 0 lies below {a})
 		tref alone = quad_atom("x:quad != 0 && x:quad < {a}:quad.");
 		auto u = solve<qnode>(alone, quad_options(quad_bf(1)));
 		CHECK_FALSE( u.has_value() );
-		CHECK_FALSE( report_has_code(u.report(), code::unsat) );
 		// the paths are taken in an order of their own: each name and
 		// each order of the two paths
 		for (const char* src : {
