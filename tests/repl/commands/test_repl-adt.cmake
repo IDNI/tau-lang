@@ -583,3 +583,81 @@ add_multiline_repl_test(adt-stream_redeclaration-untyped-defs
 	"p5 := out console"
 	"defs"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|p5[.]a:untyped := in console|p5:Point := out console")
+
+# The constant 0 or 1 on the left of a tuple is broadcast to its members as
+# on the right; a constant annotated with a base type is compared with each
+# member; another term beside a tuple is refused, on either side.
+add_repl_test(adt-constant_on_the_left_of_a_tuple
+	"type P = {a:sbf, b:sbf}. n ex x:P (1 = x). sat ex x:P (0 = x && x.a = 1). valid all x:P (0:P = x <-> (x.a = 0 && x.b = 0))"
+	"%1: T[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2: T|%3: F")
+add_repl_test(adt-scalar_typed_constant_beside_a_tuple
+	"type P = {a:sbf, b:sbf}. valid all x:P (x = 1:sbf <-> (x.a = 1 && x.b = 1))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
+add_repl_test(adt-term_beside_a_tuple_refused
+	"type P = {a:sbf}. sat ex x:P (x = y'). sat ex x:P (y' = x)"
+	"tuple-typed side is not a matching tuple term or the constant 0/1 [(]name=x value=<term>[)].*tuple-typed side is not a matching tuple term or the constant 0/1 [(]name=x value=<term>[)]"
+	FAIL_REGEX "%[0-9]+:")
+# The constant of another tuple type, or of a type with other member types,
+# is refused on either side.
+add_repl_test(adt-typed_constant_of_another_tuple_type_refused
+	"type K = {a:sbf}. type L = {b:sbf}. type M = {a:bv[1]}. sat x:K = 1:L. sat 1:L = x:K. sat x:K = 0:M"
+	"the type of the constant differs from the type of the tuple [(]name=1 type name=L[)].*the type of the constant differs from the type of the tuple [(]name=1 type name=L[)].*the type of the constant differs from the type of the tuple [(]name=0 type name=M[)]"
+	FAIL_REGEX "%[0-9]+:")
+add_repl_test(adt-unknown_member_on_the_right_refused
+	"type K = {a:sbf}. sat ex y:K (z = y.c)"
+	"unknown member in a tuple type [(]value=y[.]c type name=K[)]"
+	FAIL_REGEX "%[0-9]+:")
+
+# A binder with a member path binds that member: inside it, x.a is not the
+# member of the free tuple x, which is 0.
+add_repl_test(adt-member_binder
+	"type P = {a: sbf, b: sbf}. sat x:P = 0 && (ex x.a (x.a = 1))"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
+add_repl_test(adt-member_binder_unknown_member_refused
+	"type P = {a:sbf}. sat x:P = 0 && ex x.c (x.c = 1)"
+	"unknown member in a tuple type [(]value=x[.]c type name=P[)]"
+	FAIL_REGEX "%[0-9]+:")
+# An alias annotation in the body of a quantifier types its binder.
+add_repl_test(adt-alias_annotation_in_a_quantifier_body
+	"type B = sbf. sat ex x (x:B = 1)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F")
+
+# A definition is a scope of its own: two tuple types for one formal, in its
+# head or in its body, are refused, and so is an unknown member in its body.
+add_repl_test(adt-definition_formal_annotated_twice_refused
+	"type P = {a:sbf}. type Q = {b:sbf}. p(x:P, x:Q) := T. q(x:P) := (x:Q = 0)"
+	"conflicting type annotations for a variable [(]name=x[)].*conflicting type annotations for a variable [(]name=x[)]"
+	FAIL_REGEX "\\] [pq][(]")
+add_repl_test(adt-definition_body_unknown_member_refused
+	"type K = {a:sbf}. p(x:K) := (x.c = 0)"
+	"unknown member in a tuple type [(]value=x[.]c type name=K[)]"
+	FAIL_REGEX "\\] p[(]")
+
+# The annotation of a member may name an alias of its type; a tuple-valued
+# member annotated with a base type or another tuple type is refused.
+add_repl_test(adt-member_annotation_alias_agrees
+	"type B = sbf. type K = {a:sbf}. sat ex x:K (x.a:B = 1)"
+	"%1: T[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|differs")
+add_repl_test(adt-tuple_member_annotation_differs_refused
+	"type K = {a:sbf}. type J = {c:sbf}. type L = {b:K}. sat ex x:L (x.b:sbf = 0). sat ex x:L (x.b:J = 0)"
+	"the annotation of a member differs from its declared type [(]value=x[.]b type name=sbf[)].*the annotation of a member differs from its declared type [(]value=x[.]b type name=J[)]"
+	FAIL_REGEX "%[0-9]+:")
+
+# A tuple argument whose members have other types than the ones its
+# definition was read with is refused.
+add_multiline_repl_test(adt-definition_member_of_another_type_refused
+	"a tuple argument does not have the members its definition was read with"
+	"type K={a:sbf,b:sbf}" "f(x:K):sbf := (x.a)" "type K={a:bv[1],b:sbf}" "valid (f(x:K)=x.a)"
+	FAIL_REGEX "%[0-9]+:")
+
+# In a session that declares no type, a member path on an uninterpreted
+# constant names the constant of that member: one constant per member.
+add_repl_test(adt-constant_members_without_types
+	"sat (<:c>.a:sbf = 0 && <:c>.b:sbf = 1). sat (<:c>.a:sbf = 0 && <:c>.a:sbf = 1)"
+	"%1: T[\r\n].*%2: F[\r\n]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: F|%2: T")

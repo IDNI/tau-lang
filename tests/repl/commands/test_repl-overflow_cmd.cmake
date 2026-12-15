@@ -1003,3 +1003,284 @@ add_multiline_repl_test(overflow_cmd-review11_definition_inside_a_constant
 	"overflow on"
 	"valid (\\0451) && T"
 	FAIL_REGEX "%2: F|Unable|Incompatible" REQUIRES bv)
+
+# ---- the width rule on each path of its inference --------------------------
+# A comparison of sides of different widths is refused under every
+# comparison operator, with the casts that compare modulo the narrower width
+# or exactly, whichever side is the wider one; an interval names the width
+# of each of its three sides.
+set(_cmp_names neq lt nlt lteq nlteq gt ngt gteq ngteq)
+set(_cmp_ops "!=" "<" "!<" "<=" "!<=" ">" "!>" ">=" "!>=")
+foreach(_name _op IN ZIP_LISTS _cmp_names _cmp_ops)
+	add_repl_test(overflow_cmd-sides_of_different_widths-${_name}
+		"overflow off. n x:bv[8] + y:bv[8] ${_op} z:bv[8]"
+		"the sides of `x:bv\\[8\\]\\+y:bv\\[8\\] ${_op} z:bv\\[8\\]` have widths 9 and 8[.].*Write `\\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\) ${_op} z:bv\\[8\\]` to compare modulo 2\\^8, or `x:bv\\[8\\]\\+y:bv\\[8\\] ${_op} \\(bv\\[9\\]\\) z:bv\\[8\\]` to compare exactly"
+		${_err} REQUIRES bv)
+endforeach()
+add_repl_test(overflow_cmd-wider_side_on_the_right
+	"overflow off. n z:bv[8] = x:bv[8] + y:bv[8]"
+	"the sides of `z:bv\\[8\\] = x:bv\\[8\\]\\+y:bv\\[8\\]` have widths 8 and 9[.].*Write `z:bv\\[8\\] = \\(bv\\[8\\]\\) \\(x:bv\\[8\\]\\+y:bv\\[8\\]\\)` to compare modulo 2\\^8, or `\\(bv\\[9\\]\\) z:bv\\[8\\] = x:bv\\[8\\]\\+y:bv\\[8\\]` to compare exactly"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-interval_sides_of_different_widths
+	"overflow off. n x:bv[8] <= y:bv[8] + z:bv[8] <= w:bv[8]"
+	"the sides of `x:bv\\[8\\] <= y:bv\\[8\\]\\+z:bv\\[8\\] <= w:bv\\[8\\]` have widths 8, 9 and 8[.][\r\n]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-interval_with_a_sum
+	"overflow off. sat {200}:bv[9] <= x:bv[8] + {1}:bv[8] <= {256}:bv[9] && x = {255}:bv[8]"
+	"%1: T[\r\n]" REQUIRES bv)
+
+# Shift amounts: a typed 1 is all ones of its width (past the host word, an
+# amount past every width); a written amount is decimal, also with a leading
+# 0, or #x or #b; a 1 of no width, or a constant that is no numeral, is no
+# amount. The width past the host word is the largest size_t, which the
+# platform decides.
+add_repl_test(overflow_cmd-shift_right_by_all_ones_past_the_word
+	"overflow off. valid x:bv[2] >> 1:bv[64] = 0"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-shift_left_by_all_ones_over_the_cap
+	"overflow off. n x:bv[2] << 1:bv[64]"
+	"`x:bv\\[2\\]<<1:bv\\[64\\]` needs width [0-9]+, over the cap bv-max-width = 1024"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-shift_by_all_ones
+	"overflow off. sat x:bv[2] << 1:bv[2] = {24}:bv[5] && x = {3}:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-shift_amount_hash_spellings
+	"overflow off. sat x:bv[2] << {#x2} = {12}:bv[4] && x = {3}:bv[2]. sat x:bv[2] << {#b10} = {12}:bv[4] && x = {3}:bv[2]"
+	"%1: T[\r\n].*%[0-9]+: T[\r\n]" FAIL_REGEX ": F[\r\n]|Error" REQUIRES bv)
+add_repl_test(overflow_cmd-shift_amount_leading_zero_is_decimal
+	"overflow off. sat x:bv[2] << {012} = {12288}:bv[14] && x = {3}:bv[2]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-shift_amount_not_a_number_refused
+	"overflow off. n x:bv[2] << {abc}"
+	"shifts by `[{] abc [}]`: under overflow off only a constant amount is supported for now"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-shift_by_a_one_of_no_width_refused
+	"overflow off. n x:bv[2] << 1:bv"
+	"shifts by `1:bv`: under overflow off only a constant amount is supported for now"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-shift_by_zero
+	"overflow off. valid x:bv[2] << 0 = x. valid x:bv[2] >> 0 = x"
+	"%1: T[\r\n].*%[0-9]+: T[\r\n]" FAIL_REGEX ": F[\r\n]|Error" REQUIRES bv)
+add_repl_test(overflow_cmd-shift_amount_of_a_bare_family
+	"overflow off. n x:bv[2] << {1}:bv"
+	"%1: \\(bv\\[3\\]\\) x:bv\\[2\\]<<[{] 1 [}]:bv\\[3\\][\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-shift_amount_of_no_width_refused
+	"overflow off. n x:bv[2] << {1}:bv[0]"
+	"`[{] 1 [}]:bv\\[0\\]` is written with the type :bv\\[0\\], whose width is not a width the type can have"
+	${_err} REQUIRES bv)
+# the unique-width search counts the shift amount in its bound
+add_repl_test(overflow_cmd-shift_of_a_cube_width
+	"overflow off. solve ((x*x)*x) << {1} = {54}:bv[7]"
+	"x := [{] 3 [}]:bv\\[2\\]"
+	FAIL_REGEX "Error|not determined|o solution" REQUIRES bv)
+
+# Widths found backward, widths 0, and terms no width fits
+add_repl_test(overflow_cmd-zero_sum_shifted_to_its_width
+	"overflow off. valid (0 + 0) << {3} = {0}:bv[3]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-width_back_into_the_right_factor
+	"overflow off. solve y:bv[16] = {2}:bv[8] * x && y = {400}:bv[16]"
+	"x := [{] 200 [}]:bv\\[8\\]"
+	FAIL_REGEX "Error|not determined|o solution" REQUIRES bv)
+add_repl_test(overflow_cmd-no_width_fits
+	"overflow off. n x * x = y:bv[3]. n {2}:bv[8] * x = y:bv[4]. n x << {5} = y:bv[3]"
+	"the width of `x` in `x\\*x = y` is not determined.*the width of `x` in `[{] 2 [}]:bv\\[8\\]\\*x = y` is not determined.*the width of `x` in `x<<[{] 5 [}] = y` is not determined"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-cap_on_a_written_width_of_a_term
+	"set bv-max-width 2. overflow off. n {3}:bv[3] / {1}:bv[3]"
+	"`[{] 3 [}]:bv\\[3\\]/[{] 1 [}]:bv\\[3\\]` has width 3, over the cap bv-max-width = 2"
+	${_err} REQUIRES bv)
+
+# Leaves: an untyped constant or 1 takes the width of its position, and is
+# a constant of it; alone in a position of no width it has none.
+add_repl_test(overflow_cmd-untyped_constant_outside_its_width_refused
+	"overflow off. n (x:bv[8] & {300}) + {1}:bv[8]. n {1}:bv[8] + (x:bv[8] & {300}). sat (x:bv[8] & {300}) + {1}:bv[8] = {2}:bv[9]"
+	"Unable to parse [{] 300 [}] as a constant of type bv\\[8\\].*Unable to parse [{] 300 [}] as a constant of type bv\\[8\\].*Unable to parse [{] 300 [}] as a constant of type bv\\[8\\]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-untyped_one_is_all_ones_of_its_position
+	"overflow off. sat (x:bv[8] & 1) + {1}:bv[8] = {256}:bv[9] && x = {255}:bv[8]"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-untyped_one_as_an_operand_has_no_width
+	"overflow off. n x:bv[8] + 1 = y:bv[9]"
+	"the width of `1` in `[^`]*` is not determined: write its type"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-two_untyped_constants_name_the_first
+	"overflow off. n ({1} | {2}) + x:bv[8]"
+	"the width of `[{] 1 [}]` is not determined: write its type, as in `[{] 1 [}]:bv\\[8\\]`"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-written_widths_out_of_range
+	"overflow off. n {1}:bv[0] + x:bv[8]. n 1:bv[0] + x:bv[8]. n ((bv[0]) x:bv[2]) + y:bv[8]"
+	"`[{] 1 [}]:bv\\[0\\]` is written with the type :bv\\[0\\], whose width is not a width the type can have.*`1:bv\\[0\\]` is written with the type :bv\\[0\\].*`\\(bv\\[0\\]\\) x:bv\\[2\\]` is written with the type :bv\\[0\\]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-bare_family_variable_takes_its_position
+	"overflow off. n (x:bv & y:bv[8]) + {1}:bv[8] = z:bv[9]"
+	"%1: \\(bv\\[9\\]\\) \\(x:bv\\[8\\] y:bv\\[8\\]\\)\\+[{] 1 [}]:bv\\[9\\] = z[\r\n]"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-first_conflict_of_a_variable_reported
+	"overflow off. n x:bv[8] + (y:bv[9] & x:bv[10])"
+	"Incompatible type information in x:bv\\[10\\], expected :bv\\[8\\], found :bv\\[9\\]"
+	${_err} REQUIRES bv)
+
+# Divisors: a cast is guarded, of a variable as of a constant (of a bare
+# family, of a width past the host word, of a value past size_t);
+# divisions inside a cast keep their guards, also when the cast is typed
+# after the rest of its atom.
+add_repl_test(overflow_cmd-divisor_cast_of_a_variable
+	"overflow off. sat {5}:bv[3] % ((bv[3]) x:bv[2]) = {1}:bv[3] && x = {2}:bv[2]. sat {5}:bv[3] % ((bv[3]) x:bv[2]) = {1}:bv[3] && x = 0"
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%2: T|Error" REQUIRES bv)
+add_repl_test(overflow_cmd-divisor_cast_of_a_constant
+	"overflow off. n {5}:bv[3] % ((bv) {4}:bv[3]). n {5}:bv[3] % ((bv[2]) {99999999999999999999999}:bv[80]). n {5}:bv[70] % ((bv[70]) {4}:bv[3]). n {5}:bv[3] % ((bv[2]) 1:bv[3])"
+	"%1: [{] 1 [}]:bv\\[3\\].*%2: [{] 2 [}]:bv\\[2\\].*%3: [{] 1 [}]:bv\\[70\\].*%4: [{] 2 [}]:bv\\[2\\]"
+	FAIL_REGEX "Error|divides by" REQUIRES bv)
+add_repl_test(overflow_cmd-division_in_a_fex_by_a_free_variable
+	"overflow off. sat (fex x:bv[8] (x & ({6}:bv[8] / y:bv[8]))) = {3}:bv[8] && y = {2}:bv[8]"
+	"%1: T[\r\n]"
+	FAIL_REGEX "%1: F|Error|depends on the variable" REQUIRES bv)
+add_repl_test(overflow_cmd-zero_dividend_by_a_nonzero_constant
+	"overflow off. sat 0 / {2}:bv[2] = 0"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-guard_of_a_division_in_a_cast
+	"overflow off. sat ((bv[8]) ({6}:bv[4] / y:bv[4])) + {1}:bv[8] = {4}:bv[9] && y = {2}:bv[4]. sat ((bv[8]) ({6}:bv[4] / y:bv[4])) + {1}:bv[8] = {4}:bv[9] && y = 0"
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%2: T|Error" REQUIRES bv)
+add_repl_test(overflow_cmd-guard_of_a_division_in_a_deferred_cast
+	"overflow off. sat ((bv[8]) (x / y:bv[4])) + x:bv[4] = {5}:bv[9] && x = {4}:bv[4] && y = {4}:bv[4]. sat ((bv[8]) (x / y:bv[4])) + x:bv[4] = {5}:bv[9] && x = {4}:bv[4] && y = 0. sat ((bv[8]) (x / {0}:bv[4])) + x:bv[4] = {5}:bv[9]"
+	"%1: T[\r\n].*%[0-9]+: F[\r\n].*%[0-9]+: F[\r\n]"
+	FAIL_REGEX "%[0-9]+: T[\r\n].*%[0-9]+: T[\r\n]|Error" REQUIRES bv)
+add_repl_test(overflow_cmd-standalone_division_by_a_call_refused
+	"overflow off. f(a:bv[3]) := a. n {4}:bv[3] / f({2}:bv[3])"
+	"divides by a term that can be 0, where it has no value"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-head_pattern_quotient_refused
+	"overflow off. p({2}:bv[2] / 0:bv[2]) := T"
+	"a definition head may not divide" FAIL_REGEX "\\[1\\] p" REQUIRES bv)
+
+# Casts: the operand is of the cast's family; a cast of a variable typed
+# later in its atom waits for it; a variable has one width in and out of a
+# cast; a binder untyped where the cast is read still types its operand.
+add_repl_test(overflow_cmd-cast_operand_of_another_family_refused
+	"overflow off. n ((bv) x:sbf) + y:bv[8] = z:bv[9]. n ((bv[8]) x:sbf) + y:bv[8] = z:bv[9]"
+	"Incompatible type information in x:sbf, expected :bv, found :sbf.*Incompatible type information in x:sbf, expected :bv\\[8\\], found :sbf"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-bare_cast_typed_after_its_operand
+	"overflow off. n ((bv) x) + x:bv[8]. sat ((bv) x) + x:bv[8] = {6}:bv[9] && x = {3}:bv[8]"
+	"%1: \\(bv\\[9\\]\\) \\(bv\\[8\\]\\) x:bv\\[8\\]\\+\\(bv\\[9\\]\\) x:bv\\[8\\][\r\n].*%2: T[\r\n]"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-cast_of_an_untyped_operand_refused
+	"overflow off. n ((bv[8]) x) + {1}:bv[8]"
+	"is not determined" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-deferred_cast_constant_outside_its_width_refused
+	"overflow off. n ((bv[8]) (x & {300})) + x:bv[4] = y:bv[9]"
+	"Unable to parse [{] 300 [}] as a constant of type bv\\[4\\]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-cast_of_a_zero_width_operand
+	"overflow off. valid ((bv[8]) (0 / {3}:bv[2])) + x:bv[8] = (bv[9]) x"
+	"%1: T[\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-variable_of_two_widths_across_a_cast_refused
+	"overflow off. n (x & z:bv[8]) + ((bv[8]) x:bv[4]) = y:bv[9]. n (x & z:bv[8]) + ((bv[8]) x:bv[4])"
+	"Incompatible type information in x, expected :bv\\[4\\], found :bv\\[8\\].*Incompatible type information in x, expected :bv\\[4\\], found :bv\\[8\\]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-bound_variable_in_a_cast_of_another_width_refused
+	"overflow off. sat ex x:bv[8] ((bv[16]) x:bv[4] = {1}:bv[16])"
+	"Incompatible type information in x, expected :bv\\[8\\], found :bv\\[4\\]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-untyped_term_binder_in_a_cast
+	"overflow off. valid (fex x ((bv[8]) (x & {1}:bv[8]))) = {1}:bv[8]"
+	"%1: T[\r\n]" REQUIRES bv)
+# Known defect: a term binder without a type ranges over the type of its
+# body (bv[8] here), but the operand of the cast gives it a type of its own
+# (bv[4]); inference accepts the term, and the solver stops on an operation
+# over bitvectors of different widths with no answer. Expected: a type
+# error, as for `fex x:bv[4]`.
+add_repl_test(overflow_cmd-untyped_term_binder_of_two_widths_refused
+	"overflow off. valid (fex x ((bv[8]) (x & {1}:bv[4]))) = {1}:bv[8]"
+	"Incompatible type information" FAIL_REGEX "%1:" REQUIRES bv)
+if(TEST test_repl-overflow_cmd-untyped_term_binder_of_two_widths_refused)
+	set_tests_properties(test_repl-overflow_cmd-untyped_term_binder_of_two_widths_refused
+		PROPERTIES WILL_FAIL TRUE)
+endif()
+
+# Calls: a fallback in a term has the function's type, and may not divide;
+# a call standing alone takes the type of the function or of its fallback.
+set(_g_alternates "g[0](x:bv[2]) := {0}:bv[2]. g[n](x:bv[2]) := g[n-1](x:bv[2])'")
+add_repl_test(overflow_cmd-fallback_that_divides_refused
+	"overflow off. ${_g_alternates}. n (g({1}:bv[2]) fallback ({2}:bv[2] / {1}:bv[2])) + {1}:bv[2] = y:bv[3]. n (g({1}:bv[2]) fallback ({2}:bv[2] % {1}:bv[2])) + {1}:bv[2] = y:bv[3]"
+	"a fallback that divides is not supported under overflow off yet: [{] 2 [}]:bv\\[2\\]/[{] 1 [}]:bv\\[2\\].*a fallback that divides is not supported under overflow off yet: [{] 2 [}]:bv\\[2\\]%[{] 1 [}]:bv\\[2\\]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-fallback_in_a_sum
+	"overflow off. ${_g_alternates}. n (g({1}:bv[2]) fallback {3}:bv[2]) + {1}:bv[2]. n (g({1}:bv[2]) fallback first) + {1}:bv[2] = y:bv[3]"
+	"%1: [{] 4 [}]:bv\\[3\\][\r\n].*%2: y = [{] 1 [}]:bv\\[3\\][\r\n]"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-fallback_of_a_stored_call
+	"overflow off. ${_g_alternates}. g({1}:bv[2]) fallback {3}:bv[2]. g({1}:bv[2]) fallback ({2}:bv[2] & x). g({1}:bv[2]) fallback (fex x:bv[2] x). n g({1}:bv[2]) fallback {3}:bv[2]"
+	"%1: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 3 [}]:bv\\[2\\][\r\n].*%2: g\\([{] 1 [}]:bv\\[2\\]\\) fallback [{] 2 [}]:bv\\[2\\] x[\r\n].*%3: g\\([{] 1 [}]:bv\\[2\\]\\) fallback fex x:bv\\[2\\] x[\r\n].*%4: 1[\r\n]"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-fallback_of_another_type_refused
+	"overflow off. h(x:bv[2]) := x'. h({1}:bv[2]) fallback {3}:bv[3]"
+	"the fallback `[{] 3 [}]:bv\\[3\\]` has type bv\\[3\\], but the function has type bv\\[2\\]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-call_as_the_fallback_of_a_call
+	"overflow off. h(x:bv[2]) := x'. k(x:bv[2]) := x. h({1}:bv[2]) fallback k({2}:bv[2])"
+	"%1: h\\([{] 1 [}]:bv\\[2\\]\\) fallback k\\([{] 2 [}]:bv\\[2\\]\\)[\r\n]"
+	REQUIRES bv)
+add_repl_test(overflow_cmd-stored_call_of_a_function
+	"overflow off. f(x:bv[2]) := x'. f({1}:bv[2]). n %1"
+	"%1: f\\([{] 1 [}]:bv\\[2\\]\\)[\r\n].*%2: [{] 2 [}]:bv\\[2\\][\r\n]"
+	REQUIRES bv)
+# Known defect: under `overflow off` the type of a call of a recurrence
+# without its offsets (the call of its fixed point) is looked up by the
+# call's own signature, which no definition has, so the call is typed by its
+# fallback alone: an untyped fallback stays untyped and a call as the
+# fallback has no type. Expected: the answers under `overflow on` (the
+# *_under_on cases).
+add_repl_test(overflow_cmd-fixed_point_call_untyped_fallback_under_on
+	"${_g_alternates}. n g({1}:bv[2]) fallback {1}"
+	"%1: [{] 1 [}]:bv\\[2\\][\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-fixed_point_call_untyped_fallback
+	"overflow off. ${_g_alternates}. n g({1}:bv[2]) fallback {1}"
+	"%1: [{] 1 [}]:bv\\[2\\][\r\n]" REQUIRES bv)
+if(TEST test_repl-overflow_cmd-fixed_point_call_untyped_fallback)
+	set_tests_properties(test_repl-overflow_cmd-fixed_point_call_untyped_fallback
+		PROPERTIES WILL_FAIL TRUE)
+endif()
+add_repl_test(overflow_cmd-fixed_point_call_call_fallback_under_on
+	"${_g_alternates}. h(x:bv[2]) := x'. n g({1}:bv[2]) fallback h({2}:bv[2])"
+	"%1: [{] 1 [}]:bv\\[2\\][\r\n]" REQUIRES bv)
+add_repl_test(overflow_cmd-fixed_point_call_call_fallback
+	"overflow off. ${_g_alternates}. h(x:bv[2]) := x'. n g({1}:bv[2]) fallback h({2}:bv[2])"
+	"%1: [{] 1 [}]:bv\\[2\\][\r\n]" REQUIRES bv)
+if(TEST test_repl-overflow_cmd-fixed_point_call_call_fallback)
+	set_tests_properties(test_repl-overflow_cmd-fixed_point_call_call_fallback
+		PROPERTIES WILL_FAIL TRUE)
+endif()
+add_repl_test(overflow_cmd-argument_of_no_width_refused
+	"overflow off. n (g(0 / {3}:bv[2]) & x:bv[8]) + {1}:bv[8] = y:bv[9]"
+	"the width of the argument `0/[{] 3 [}]:bv\\[2\\]` of `g\\(0/[{] 3 [}]:bv\\[2\\]\\)` is not determined: write its type"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-call_of_no_width_refused
+	"overflow off. n g(z) + {1}:bv[8] = y:bv[9]"
+	"the width of `g\\(z\\)` in `[^`]*` is not determined"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-predicate_with_an_untyped_parameter
+	"overflow off. p(x) := x = 0. sat p(1). sat p(0)"
+	"%1: F[\r\n].*%2: T[\r\n]" FAIL_REGEX "Error|%1: T|%2: F" REQUIRES bv)
+
+# An atom that a later round types again keeps the operators the earlier
+# round typed.
+add_repl_test(overflow_cmd-typed_operators_read_again
+	"overflow off. sat x + {1}:bv[8] = y && (z:bv[8] !^ w:bv[8]) = v:bv[8] + 0 && x = {3}:bv[8] && y = {4}:bv[9]. sat x + {1}:bv[8] = y && (fex z:bv[8] z) = v:bv[8] + 0 && x = {3}:bv[8] && y = {4}:bv[9]"
+	"%1: T[\r\n].*: T[\r\n]" FAIL_REGEX ": F[\r\n]|Error" REQUIRES bv)
+
+# A capture is refused in a term that does arithmetic, also in a term
+# alone, and accepted in an atom without arithmetic.
+# `$k` is a capture: escaped for `bash -c`; the direct argv of a Windows
+# host has no shell to unescape it
+if(NOT CMAKE_HOST_WIN32)
+	add_repl_test(overflow_cmd-capture_in_a_term_with_arithmetic_refused
+		"overflow off. n {2}:bv[2] + \\$k"
+		"a capture cannot be a term of an atom that does arithmetic: `[{] 2 [}]:bv\\[2\\]\\+[$]k`"
+		${_err} REQUIRES bv)
+	add_repl_test(overflow_cmd-capture_in_an_atom_without_arithmetic
+		"overflow off. p[\\$k]() := 0:bv[2] = \\$k"
+		"\\[1\\] p\\[[$]k\\]\\(\\) := \\(0 = [$]k\\)[.]"
+		FAIL_REGEX "Error|capture cannot" REQUIRES bv)
+endif()
