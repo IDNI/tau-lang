@@ -6274,12 +6274,11 @@ and check, and empties the caches as a typed setter does; `get_option(name)`
 reads it back as text; both answer an error for a name the build does not
 declare, `set_option` also for a value the option refuses, which keeps the
 value it had; and `option_names()` lists the names the build has (the same as
-`idni::options().set_text`, `get_text` and `names()`). An empty text gives `ltl-alg` its
-default `auto`. Any other text option stores it as it is: an option whose
-default is empty returns to it and `ltl-semantics` reads it as `infinite`,
-but `ba-complement` then reads the constants as `trace` and
-`ltl-propositions` as `atoms`, not as their defaults. `nlang-api-key` reads
-`set` or `unset`.
+`idni::options().set_text`, `get_text` and `names()`). An empty text gives
+every option its default: `ltl-alg` reads it as `auto`, `ba-complement` as
+`program`, `ltl-propositions` as `hybrid`, `ltl-semantics` as `infinite`, and
+an option whose default is empty returns to it. `nlang-api-key` reads `set` or
+`unset`.
 
 The underlying tree representation is documented in
 [`docs/tau_tree.md`](docs/tau_tree.md), and
