@@ -46,6 +46,38 @@ context and releases its references. No text parsing happens during evaluation.
   validates the entire input record and visits only that output's rules.
   A missing assignment for a known output still means unconstrained.
 
+## Amending a rulebook
+
+If the host already stores rules separately, parse each complete
+`always (...).` module with `get_spec_as_written` in the same live context.
+Keep its tree alive with `tree<N>::geth(parsed.value())`. Replace the
+affected handle on a successful edit and pass the entire ordered list to
+the compiler. For example, given a vector of live handles named `modules`,
+
+```cpp
+std::optional<bv_guarded_rules> combine(const idni::htrefs& modules) {
+    idni::trefs roots;
+    for (auto& h : modules) {
+        if (!h) return {};
+        roots.push_back(h->get());
+    }
+    return bv_guarded_rules::compile_conjunction<tau_pack::node_t>(roots);
+}
+```
+
+The host must bind those modules and their order to the authorized
+version. Use handles only in their original context. On a failed parse,
+refusal or disagreement do not install the proposed version. A successful
+plan owns its values, so the caller can drop the handles when done.
+
+For this fragment, satisfying every `always Aᵢ` means that at every tick
+all the Aᵢ hold. Flattening the modules in order therefore gives the
+same obligations and source indices as a single `always` over their
+conjunction. Compilation charges the missing conjunction nodes, checks
+stream widths and applies the same work limits across the complete list.
+It rechecks writers from different modules against each other. Even a
+one-clause edit requires rebuilding the plan. No earlier verdict is reused.
+
 ## Accepted language
 
 The spec consists of a single `always` over a conjunction. Each conjunct
@@ -88,6 +120,56 @@ of writers of each output therefore suffices. A solitary writer needs no
 search. This argument relies on the current-input restriction and does
 not hold for arbitrary temporal formulas or constraints on output sets.
 
+### Checking multiple writers
+
+For a given output, a sequence of implications ending in a literal
+assignment can only demand that literal or leave the output unconstrained.
+If all such writers agree on the literal, there is no pair to check. During
+evaluation the first active writer suffices because a plan with a conflict
+refuses evaluation.
+
+If every writer of an output guards a literal assignment by an interval
+on the same input, sort those intervals by their first value. Keep the
+exclusive upper endpoint, or the end of the domain when the maximum is
+included. Intersect bounds within each guard. Merge overlapping bands only
+when they demand the same value, retaining the larger endpoint even when
+one band contains another. A different demand on an overlap sends the
+group to the ordered pair check. A successful index is disjoint. Only the
+last band starting at or below the input could contain it. Checking its
+upper bound preserves gaps, including when the input lies beyond all bands.
+
+### Conjunctive orders
+
+For two different fixed demands, ask whether both triggers can hold.
+Collect mandatory comparisons from both implication chains. Direct
+negation complements the three comparison outcomes. A disjunction,
+conditional, negation of a compound guard or disequality between two
+inputs uses the bounded search below. Comparisons against literals give
+each input an interval with individual excluded values.
+
+Represent x ≤ y by a directed edge and x < y by a strict edge. Reverse
+the operands for ≥ and >. Equality contributes both weak directions.
+Inputs on a directed cycle must all agree, since following the cycle
+returns to the starting value. One strict edge on that cycle is impossible.
+The two iterative graph traversals group mutually reachable inputs and
+process the resulting components in dependency order.
+
+For each component start at the greatest of the literal lower bounds and
+the predecessor values, advancing a strict predecessor by one. Advance
+past excluded values from any member. A successor beyond the maximum
+is impossible. Check the result against every member's upper bound.
+
+Inductively, every solution is at least this large on the predecessors.
+Each bound above is therefore necessary. Every skipped value is forbidden.
+Exhausting an interval proves the triggers disjoint. Otherwise the values
+assigned this way satisfy every edge and literal, giving the least joint
+input. Replay both original demands on that input before recording a
+conflict. For 32 increasing heights starting at 1 or later, the earliest
+last height is 32. A veto through 31 is compatible. A veto through 32
+conflicts on heights 1 through 32.
+
+### Remaining Boolean combinations
+
 For a literal c mark zero and the points where the comparison can change.
 The three bits of m encode the truth values below, at and above c.
 The two low bits of `m ^ (m >> 1)` indicate whether to cut at c and
@@ -115,12 +197,18 @@ warnings, work charges, traces or unknown results.
 
 Compilation admits at most 32,768 syntax visits after the outer always,
 depth 96 per conjunct (root depth zero), widths through 4,096 and 2^23
-literal bits. It allows 2^20 expression visits across the pair products,
-charged as both expression sizes times the representative count before
-each traversal. Shapes outside the bounds yield no plan if a decision
-would require an unexamined pair. These are local limits. They do not cap
-the initial Tau parse or define a consensus tariff. The product can grow
+literal bits. The pair budget is 2^20. Charge both expression sizes once
+for a pair settled by order or equal demands, or multiply by the
+representative count for a product. Shapes outside the bounds yield no
+plan if a decision would require an unexamined pair. These local limits
+do not cap the initial Tau parse or define a consensus tariff. The product can grow
 exponentially and a single output can have quadratically many writer pairs.
+
+For a successful index of r single-input ranges, sorting costs O(r log r)
+comparisons and lookup O(log r) after input validation. The graph passes
+are linear in vertices and edges. With m atoms and maximum width w, the
+ordered maps and exclusion sets give O(w m log(m+1)) time per order pair
+and O(w m) additional space. These bounds apply after parsing.
 
 With fixed input schema and bounded rule size, independent outputs require
 no pair products. The plan uses linear storage and an ordered output index.
@@ -142,6 +230,9 @@ cmake -S tests/benchmark/bv_guarded_rules -B build/guarded-replay \
 cmake --build build/guarded-replay
 python3 tests/benchmark/bv_guarded_rules/replay.py build/guarded-replay/bv_guarded_replay > results.csv
 build/guarded-replay/bv_guarded_family
+python3 tests/benchmark/bv_guarded_rules/order.py build/guarded-replay/bv_guarded_replay > order.csv
+python3 tests/benchmark/bv_guarded_rules/amend.py build/guarded-replay/bv_guarded_amend > amend.csv
+python3 tests/benchmark/bv_guarded_rules/amend.py build/guarded-replay/bv_guarded_amend --extended > extended.csv
 ```
 
 The first driver checks numerical outputs against an integer oracle or
@@ -164,11 +255,30 @@ The loop includes lookup, event construction, bit conversion and the oracle.
 It exercises one shared rule with varying parameters. It does not load
 2^20 independent programs or process network transactions.
 
-### Example run
+The order driver checks opposing clauses against the general SDK. It
+verifies the returned witness against the original inequalities. For fee
+tiers it checks 512 complete records against integer arithmetic, including
+gaps where the output must stay unconstrained. A second positional argument
+can point to a previous build of the same driver binary for a plan-to-plan
+comparison. It reports the ratio of medians and the smallest paired ratio
+when all six pairs complete. Status 11 is a plan refusal.
+
+The amendment driver measures initial construction and one changed fee
+separately. All three arms recheck the entire policy. The text arm parses
+the whole source twice. The two retained arms parse all modules once and
+then parse only the changed module. One manually builds a combined tree
+before compilation, and the other calls `compile_conjunction` directly.
+They use the same header. Each child checks every fee and every gap before
+and after the edit, outside the two timed calls. The process time includes
+these checks. The default cap covers both calls in 12 seconds. The separate
+`--extended` run allows 90 seconds for 256 and 512 tiers. Both runs retain
+the 1.5 GiB address space limit. No comparison is inferred from a timeout.
+
+### Initial run
 
 Linux on AMD EPYC 9V74, Clang 19.1.7 with -O2 and NDEBUG, BV pack,
-base f322f2c7. Six alternating pairs pinned to one logical CPU per
-case. Each time below is the median for a batch of 32 events. The last
+base f322f2c7, before the order and band indexes. Six alternating
+pairs pinned to one logical CPU per case. Each time below is the median for a batch of 32 events. The last
 column starts with source text and includes both preparation and the
 batch. Initialization of the process and test harness is separate.
 
@@ -194,3 +304,44 @@ allows and 393,214 denials. Median loop time was 6.14 s. The simulated
 table used 160 bytes per record on this host. Times depend on the machine,
 compiler and application boundary. These measurements cover the calls
 above, with no claim about block throughput.
+
+### Orders and policy changes
+
+Linux, AMD EPYC 9V74, Clang 19.1.7, -O2 and NDEBUG, BV pack. Six
+alternating runs per arm on one logical CPU. Other builds and replays
+sometimes ran concurrently. These are ratios of medians. The SDK uses
+the realizability core call. The plan compiles and checks the same
+input, including replay of any conflict witness.
+
+| Opposing clauses | SDK after parsing | Plan after parsing | SDK / plan after parsing | SDK / plan from text |
+|---|---:|---:|---:|---:|
+| 32 heights, veto through 31 | 129.77 ms | 86.34 µs | 1,503× | 1.83× |
+| 32 heights, veto through 32 | 259.24 ms | 97.29 µs | 2,665× | 2.87× |
+| 64 heights, veto through 64 | 705.91 ms | 143.97 µs | 4,903× | 2.42× |
+| 8 ordered 384-bit values | 696.74 ms | 91.08 µs | 7,650× | 20.94× |
+| 12 inputs, strict edge on cycle | 52.68 ms | 69.97 µs | 753× | 2.14× |
+
+For 128 fee tiers, 512 lookups took 1.116 ms with the earlier plan at
+`2711cd5ca56413ffc71ad0b321f0c6a3efdd75cd` and 0.153 ms with the index.
+Including parsing and preparation, this comparison was 1.05×. The earlier
+plan declined 256 tiers. At 512 tiers both monolithic calls in the order
+driver exceeded 12 seconds.
+
+The next comparison measures one changed fee with the new header in all
+three arms. Each row uses six complete trials. A retained host keeps the
+other parsed clauses alive and rechecks the complete proposal. Building
+a joint tree manually also realizes most of this benefit. The new call
+avoids the need for the host to assemble internal syntax nodes.
+
+| Tiers | Edit from text | Edit with a retained tree per rule | Edit with retained modules | Load plus edit, text / modules |
+|---|---:|---:|---:|---:|
+| 32 | 180.16 ms | 5.93 ms | 6.17 ms | 1.85× |
+| 128 | 1,275.83 ms | 6.82 ms | 7.09 ms | 3.10× |
+| 256 | 5,953.23 ms | 7.63 ms | 7.34 ms | 6.74× |
+| 512 | 31,697.99 ms | 7.96 ms | 8.12 ms | 16.67× |
+
+The 256- and 512-tier full-text runs did not complete six pairs with
+the initial 12-second cap. Their comparisons use the extended run.
+Loading many separate modules requires memory for the retained trees.
+Both approaches still validate the entire proposed policy on each edit.
+These timings exclude persistence, authentication and network processing.
