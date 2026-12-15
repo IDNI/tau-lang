@@ -43,6 +43,7 @@
 #include "backends/cvc5/cvc5.h"
 #include "backends/cvc5/cvc5_options.h"
 #include "backends/cvc5/cvc5_bitblast.h"
+#include "boolean_algebras/bv/bv_identity.h"
 #include "bounded_call.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "tau_tree.h"
@@ -112,6 +113,11 @@ inline size_t bv_bitblast_qf_max_nodes = size_t{1} << 14;
 /// to cvc5. Default 16; 0 sends every formula there. A product of two wider
 /// values outgrows any useful budget. The option `bv-bitblast-max-width`.
 inline size_t bv_bitblast_max_width = 16;
+
+/// Optional identity check on a single polynomial disequality.
+inline bool bv_polynomial_identities = false;
+inline size_t bv_identity_decisions = 0;
+extern bool bv_widening;
 
 /// Wall-clock budget, in seconds, of one quantified cvc5 decision of
 /// `bv_formula_sat_status` or `solve_bv`: the query runs in a child process killed at the

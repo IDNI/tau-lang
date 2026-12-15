@@ -879,6 +879,13 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form) {
 						return memo(bv_sat_status::unknown);
 					}
 				}
+				if (bv_polynomial_identities && !bv_widening) {
+					if (auto v = bv_identity::decide(qf_expr.value(), qf_deadline)) {
+						++bv_identity_decisions;
+						return memo(*v != invert ? bv_sat_status::sat
+							: bv_sat_status::unsat);
+					}
+				}
 				cvc5_solver qf_solver;
 				config_cvc5_solver_quantifier_free(qf_solver);
 				qf_solver.assertFormula(qf_expr.value());
