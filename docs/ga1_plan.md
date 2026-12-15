@@ -100,3 +100,58 @@ and exclude text transport, source compilation and fixture construction.
 Each width gets eight pairs with alternating order. The reported ratio
 is the median of individual elapsed-time ratios. A ratio below 1 means
 the new worker took less time. The work column must agree in each pair.
+
+## Restore from a byte store
+
+For a host that already stores canonical bytes, `plan_table::restore`
+takes the bytes, their format and a trusted digest. It no longer produces
+a hex JSON call to recover those same bytes. The table publishes a plan
+only on success. It uses its own `LOAD_CAP` and returns the load outcome.
+No global table or reuse across accounts is required.
+
+For a smaller explicit work cap use the pure C++ entry point in
+`ga1/plan.h`. Supply the digest from an authenticated account record.
+Hashing arbitrary received bytes and trusting that digest would defeat
+the binding check.
+
+```cpp
+auto r = idni::tau_lang::ga1::load_saved(bytes, "packed", expected_digest, cap);
+if (r.prepared) table.keep(r.prepared);
+```
+
+An optional fifth argument points to an expected compiler identifier.
+Subsequent optional arguments point to a probe and to an event vector.
+The result has the same outcome and initial post-state as a bound JSON
+load. A failure publishes neither a plan nor a post-state. The caller
+must attach the authenticated revision and time for a continuing account.
+Restoring bytes does not advance the clock or authorize a state reset.
+
+Both paths charge admission and enforce size and format bounds before
+entering the same loader. It charges the scan before hashing, checks
+the digest before parsing the header, checks the header before decoding
+and charges commit before publishing. The binary formats, work schedule
+and worker protocol are unchanged.
+
+### Replay cold loads and steps
+
+With commit `9bd0c4b072901842205682eeea32c0eb7b00acc5` in the checkout
+history, run the same driver against the two revisions.
+
+```sh
+CXX=c++ python3 tests/benchmark/ga1_compare.py --restore > ga1-restore.csv
+```
+
+Each width and format uses 1,024 distinct rules with three 24-bit
+thresholds. Signer IDs use 8 or 16 bits, with a 384-bit diagnostic case.
+The replay checks serialized outcomes, saved bytes, step replies and
+post-states before timing. Each of eight alternating pairs measures eight
+passes over the rules. Every operation creates and destroys a fresh plan
+table. The `restore` rows start at canonical bytes. The `prebuilt` rows
+start with an existing JSON load request. Rows ending in `-step` also
+attach a nonzero revision and the account clock and run one eager or lazy
+step. The time columns are nanoseconds per operation and the work column
+is the total charged across that row.
+
+These measurements exclude persistence, authentication, source compilation
+and transport. The worker protocol still uses JSON. Compare the rows for
+the interface the caller actually uses.

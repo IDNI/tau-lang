@@ -216,3 +216,110 @@ TEST_CASE("GA1 update checks sparse input numbers before the output") {
 	REQUIRE(ok.prepared);
 	CHECK(field(ok.outcome, "status") == "Completed");
 }
+
+namespace {
+
+// Independent encoding used by hosts that only have the JSON interface.
+ga1::json load_request(const std::string& bytes, const std::string& format,
+	const std::string& digest, int64_t cap, const std::string* compiler)
+{
+	using namespace ga1;
+	auto j = json::object();
+	j.set("schema", json::str(SCHEMA));
+	j.set("op", json::str("load"));
+	j.set("cap", json::integer(cap));
+	j.set("format", json::str(format));
+	j.set("bind", json::str(digest));
+	if (compiler) j.set("compiler", json::str(*compiler));
+	if (format == "tba1") j.set("artifact", json::str(bytes));
+	else {
+		std::string h;
+		for (unsigned char b : bytes) {
+			h += "0123456789abcdef"[b >> 4];
+			h += "0123456789abcdef"[b & 15];
+		}
+		j.set("bytes", json::str(h));
+	}
+	return j;
+}
+
+void compare_loads(const std::string& bytes, const std::string& format,
+	const std::string& digest, int64_t cap, const std::string* compiler = nullptr)
+{
+	using namespace ga1;
+	CAPTURE(format);
+	CAPTURE(cap);
+	CAPTURE(bytes.size());
+	const auto j = load_request(bytes, format, digest, cap, compiler);
+	probe left, right;
+	std::vector<event> a, b;
+	meter m;
+	m.cap = cap;
+	m.trace = &a;
+	auto ref = cap < 0 ? transition(j, {}, &left) : run(j, {}, m, &left);
+	auto got = load_saved(bytes, format, digest, cap, compiler, &right, &b);
+	CHECK(ga1_wire::dump(ref.outcome) == ga1_wire::dump(got.outcome));
+	CHECK(ga1_wire::dump(ref.outcome) ==
+		ga1_wire::dump(load_saved(bytes, format, digest, cap, compiler).outcome));
+	CHECK(ga1_wire::dump(ref.post.value_or(json{})) == ga1_wire::dump(got.post.value_or(json{})));
+	REQUIRE(bool(ref.prepared) == bool(got.prepared));
+	if (got.prepared) CHECK(got.prepared->saved == bytes);
+	CHECK(left.artifact_hashes == right.artifact_hashes);
+	CHECK(left.artifact_decodes == right.artifact_decodes);
+	CHECK(right.builds == 0);
+	REQUIRE(a.size() == b.size());
+	for (size_t i = 0; i < a.size(); ++i)
+		CHECK(ga1_wire::dump(ga1_wire::event_json(a[i])) == ga1_wire::dump(ga1_wire::event_json(b[i])));
+}
+
+} // namespace
+
+TEST_CASE("GA1 byte loads match bound calls at every debit and publish only on success") {
+	using namespace ga1;
+	for (std::string fmt : {"packed", "varint", "tba1"}) {
+		auto j = json::object();
+		j.set("op", json::str("get_interpreter"));
+		j.set("schema", json::str(SCHEMA));
+		j.set("cap", json::integer(100000));
+		j.set("text", json::str(rule));
+		j.set("compiler", json::str(MULTILINE_COMPILER));
+		j.set("format", json::str(fmt));
+		auto plan = transition(j, {}).prepared;
+		REQUIRE(plan);
+		const auto& bytes = plan->saved;
+		const auto& digest = plan->digest;
+		const std::string compiler = MULTILINE_COMPILER, other = "test/1", invalid = "BAD";
+		for (int64_t cap = -1; cap <= 3 + 2 * blocks(bytes.size()); ++cap)
+			compare_loads(bytes, fmt, digest, cap, &compiler);
+		compare_loads(bytes, fmt, digest, LOAD_CAP, &other);
+		compare_loads(bytes, fmt, digest, LOAD_CAP, &invalid);
+		compare_loads(bytes, fmt, std::string(64, '0'), LOAD_CAP);
+		compare_loads(bytes, fmt, std::string(64, 'A'), LOAD_CAP);
+		compare_loads(bytes, fmt, "", 0);
+		compare_loads(bytes, fmt, "", LOAD_CAP);
+		compare_loads(bytes, "unknown", digest, LOAD_CAP);
+		compare_loads(bytes, fmt == "packed" ? "varint" : "packed", digest, LOAD_CAP);
+		compare_loads(std::string(MAX_ARTIFACT_BYTES + 1, 'x'), fmt, digest, LOAD_CAP);
+		for (size_t i = 0; i < bytes.size(); ++i) {
+			auto cut = bytes.substr(0, i);
+			compare_loads(cut, fmt, ga1_wire::sha256(cut), LOAD_CAP);
+			auto changed = bytes;
+			changed[i] ^= 0x55;
+			compare_loads(changed, fmt, ga1_wire::sha256(changed), LOAD_CAP);
+		}
+		plan_table held;
+		auto success = held.restore(bytes, fmt, digest);
+		CHECK(ga1_wire::dump(success) == ga1_wire::dump(transition(
+			load_request(bytes, fmt, digest, LOAD_CAP, nullptr), {}).outcome));
+		REQUIRE(held.by_digest.size() == 1);
+		auto prior = held.by_digest.begin()->second;
+		probe seen;
+		auto fail = held.restore(bytes + char(0xff), fmt, digest, &seen);
+		CHECK(field(fail, "status") == "Unsupported");
+		CHECK(seen.artifact_decodes == 0);
+		REQUIRE(held.by_digest.size() == 1);
+		CHECK(held.by_digest.begin()->second == prior);
+		held.evict(digest);
+		CHECK(held.by_digest.empty());
+	}
+}

@@ -12,7 +12,7 @@ source = root / "tests/benchmark/ga1_replay.cpp"
 original = "9a4a834ccb0ad3aa67e1e4c3e5e2e120593c4a41"
 
 
-def run():
+def run(source, original):
     with tempfile.TemporaryDirectory() as tmp:
         old = Path(tmp) / "src/ga1"
         old.mkdir(parents=True)
@@ -48,4 +48,9 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    if sys.argv[1:] == ["--restore"]:
+        run(root / "tests/benchmark/ga1_restore.cpp", "9bd0c4b072901842205682eeea32c0eb7b00acc5")
+    elif len(sys.argv) == 1:
+        run(source, original)
+    else:
+        raise SystemExit("usage: ga1_compare.py [--restore]")

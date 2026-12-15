@@ -61,7 +61,7 @@ struct json {
 	json& set(const std::string& k, json v) {
 		std::u16string key(k.begin(), k.end());
 		for (auto& [kk, vv] : o) if (kk == key) return vv = std::move(v);
-		o.emplace_back(key, std::move(v));
+		o.emplace_back(std::move(key), std::move(v));
 		return o.back().second;
 	}
 	// ASCII content of a string (false if any unit is not ASCII)

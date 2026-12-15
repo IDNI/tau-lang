@@ -855,17 +855,32 @@ inline std::optional<info_t> decode(const std::string& artifact, std::string& wh
 // Operations
 // --------------------------------------------------------------------------
 
+namespace detail {
+
+// A JSON initializer_list would copy each element, including nested arrays.
+template <typename... Items>
+inline json row(Items... items) {
+	json a = json::array();
+	a.a.reserve(sizeof...(items));
+	(a.a.push_back(std::move(items)), ...);
+	return a;
+}
+
+} // namespace detail
+
 inline json value_of(const plan& p) {
 	json v = json::object();
+	v.o.reserve(5);
 	v.set("artifact_sha256", json::str(p.digest));
 	auto h = header_of(p.saved);
 	v.set("compiler", json::str(h ? h->compiler : std::string()));
 	v.set("step_cost", json::integer(p.info.step_cost));
 	json reads = json::array();
+	reads.a.reserve(p.info.inputs.size());
 	for (auto& [idx, w] : p.info.inputs)
-		reads.a.push_back(json::array({json::str("i" + std::to_string(idx)), json::integer(w), json::integer(0)}));
-	v.set("reads", reads);
-	v.set("writes", json::array({json::str("o" + std::to_string(p.info.out_idx)), json::integer(p.info.out_w)}));
+		reads.a.push_back(detail::row(json::str("i" + std::to_string(idx)), json::integer(w), json::integer(0)));
+	v.set("reads", std::move(reads));
+	v.set("writes", detail::row(json::str("o" + std::to_string(p.info.out_idx)), json::integer(p.info.out_w)));
 	return v;
 }
 
@@ -1381,31 +1396,26 @@ inline bool saved_bytes(const json& call, std::string& fmt, std::string& data) {
 	return true;
 }
 
-/// Admit, scan (hash), bind, header, check (decode), commit: the bytes are
-/// hashed and the binding checked before anything is parsed, and the header
-/// is compared with the call (format, semantics, and the compiler if named)
-/// before the body is decoded.
-inline plan_ptr load_plan(const json& call, meter& m, probe* seen) {
-	if (!m.charge("load.admit", (int64_t)0, "len", 1)) return nullptr;
-	const json* bind = call.get("bind");
-	const json* cj = call.get("compiler");
-	std::string fmt, data, want_compiler;
-	if (!saved_bytes(call, fmt, data) || (bind && !hex64(bind))
-			|| (cj && !(cj->is_str() && cj->ascii(want_compiler) && is_id(want_compiler))))
+namespace detail {
+
+// Both transports have paid load.admit and checked the input bounds.
+// From this point they execute the very same debits, in the same order.
+inline plan_ptr load_admitted(std::string data, const std::string& fmt,
+	const std::string* bind, const std::string* compiler, meter& m, probe* seen)
+{
+	if ((bind && (bind->size() != 64 || !is_lower_hex(*bind)))
+			|| (compiler && !is_id(*compiler)))
 		return m.unsupported("artifact_not_admissible", "load.admit"), nullptr;
 	if (!m.charge_blocks("load.scan", blocks((int64_t)data.size()))) return nullptr;
 	if (seen) ++seen->artifact_hashes;
 	std::string digest = ga1_wire::sha256(data);
-	if (bind) {
-		std::string want;
-		bind->ascii(want);
-		if (digest != want) return m.unsupported("artifact_not_bound", "load.scan"), nullptr;
-	}
+	if (bind && digest != *bind)
+		return m.unsupported("artifact_not_bound", "load.scan"), nullptr;
 	auto h = header_of(data);
 	if (!h) return m.unsupported("plan_malformed:header", "load.header"), nullptr;
 	if (h->format != fmt) return m.unsupported("plan_header_mismatch:format", "load.header"), nullptr;
 	if (h->semantics != SCHEMA) return m.unsupported("plan_header_mismatch:semantics", "load.header"), nullptr;
-	if (cj && h->compiler != want_compiler) return m.unsupported("plan_header_mismatch:compiler", "load.header"), nullptr;
+	if (compiler && h->compiler != *compiler) return m.unsupported("plan_header_mismatch:compiler", "load.header"), nullptr;
 	if (!m.charge_blocks("load.check", blocks((int64_t)data.size()))) return nullptr;
 	if (seen) ++seen->artifact_decodes;
 	std::string why, strategy;
@@ -1426,6 +1436,20 @@ inline plan_ptr load_plan(const json& call, meter& m, probe* seen) {
 	return p;
 }
 
+} // namespace detail
+
+inline plan_ptr load_plan(const json& call, meter& m, probe* seen) {
+	if (!m.charge("load.admit", (int64_t)0, "len", 1)) return nullptr;
+	const json* bind = call.get("bind");
+	const json* cj = call.get("compiler");
+	std::string fmt, data, want, compiler;
+	if (!saved_bytes(call, fmt, data) || (bind && !bind->ascii(want))
+			|| (cj && !cj->ascii(compiler)))
+		return m.unsupported("artifact_not_admissible", "load.admit"), nullptr;
+	return detail::load_admitted(std::move(data), fmt, bind ? &want : nullptr,
+		cj ? &compiler : nullptr, m, seen);
+}
+
 /// The state of a call, by its header: {plan, revision, time}.
 struct state_in {
 	bool ok = false;
@@ -1438,10 +1462,12 @@ inline state_in state_of(const json* s) {
 	state_in st;
 	if (!s || !s->is_obj() || s->o.size() != 3) return st;
 	auto pj = s->get("plan"), rj = s->get("revision"), tj = s->get("time");
-	if (!hex64(pj) || !rj || !tj || !rj->is_int() || !tj->is_int() || rj->negative() || tj->negative()) return st;
+	std::string name;
+	if (!pj || !pj->ascii(name) || name.size() != 64 || !is_lower_hex(name)
+			|| !rj || !tj || !rj->is_int() || !tj->is_int() || rj->negative() || tj->negative()) return st;
 	auto r = rj->i64(), t = tj->i64();
 	if (!r || !t || *r > MAX_COUNTER || *t > MAX_COUNTER) return st;
-	pj->ascii(st.name);
+	st.name = std::move(name);
 	st.revision = *r; st.time = *t; st.ok = true;
 	return st;
 }
@@ -1549,7 +1575,7 @@ inline std::optional<stepped> step(const plan& p, const state_in& st, const json
 	stepped s;
 	s.output = r[(size_t)info.root].v;
 	s.value = json::object();
-	s.value.set("outputs", json::array({json::array({json::str(name), json::integer(st.time), json::str(s.output)})}));
+	s.value.set("outputs", detail::row(detail::row(json::str(name), json::integer(st.time), json::str(s.output))));
 	return s;
 }
 
@@ -1559,6 +1585,7 @@ struct result_t { json outcome; std::optional<json> post; plan_ptr prepared; std
 
 inline json plan_state(const std::string& digest, int64_t revision, int64_t time) {
 	json o = json::object();
+	o.o.reserve(3);
 	o.set("plan", json::str(digest));
 	o.set("revision", json::integer(revision));
 	o.set("time", json::integer(time));
@@ -1567,10 +1594,56 @@ inline json plan_state(const std::string& digest, int64_t revision, int64_t time
 
 inline json completed(json value, int64_t used) {
 	json o = json::object();
+	o.o.reserve(3);
 	o.set("status", json::str("Completed"));
 	o.set("value", std::move(value));
 	o.set("used", json::integer(used));
 	return o;
+}
+
+namespace detail {
+
+inline plan_ptr load_bound(const std::string& saved, const std::string& fmt,
+	const std::string& digest, const std::string* compiler, meter& m, probe* seen)
+{
+	if (!m.charge("load.admit", (int64_t)0, "len", 1)) return nullptr;
+	if (saved.size() > MAX_ARTIFACT_BYTES ||
+			(fmt != "packed" && fmt != "varint" && fmt != "tba1") ||
+			(fmt == "tba1" && !std::all_of(saved.begin(), saved.end(),
+				[](unsigned char c) { return c < 0x80; }))) {
+		m.unsupported("artifact_not_admissible", "load.admit");
+		return nullptr;
+	}
+	return load_admitted(saved, fmt, &digest, compiler, m, seen);
+}
+
+inline json load_outcome(const plan_ptr& p, const meter& m) {
+	return p ? completed(value_of(*p), m.used) : ga1_wire::outcome_of_stop(m);
+}
+
+inline result_t load_result(plan_ptr p, const meter& m) {
+	result_t r;
+	r.outcome = load_outcome(p, m);
+	if (p) r.post = plan_state(p->digest, 0, 0);
+	r.prepared = std::move(p);
+	return r;
+}
+
+} // namespace detail
+
+/// Load already stored bytes against an independently supplied digest.
+/// Same outcome and initial state as a bound load call. The host owns
+/// the revision and clock of any existing account.
+inline result_t load_saved(const std::string& saved, const std::string& fmt,
+	const std::string& digest, int64_t cap, const std::string* compiler = nullptr,
+	probe* seen = nullptr, std::vector<event>* trace = nullptr)
+{
+	if (cap < 0)
+		return {ga1_wire::stopped_json("Unsupported", "cap_not_admissible", "admit", {}, 0), {}, {}, {}};
+	meter m;
+	m.cap = cap;
+	m.trace = trace;
+	return detail::load_result(detail::load_bound(saved, fmt, digest, compiler, m, seen), m);
 }
 
 inline result_t run(const json& call, const state_in& st, meter& m, probe* seen) {
@@ -1598,11 +1671,7 @@ inline result_t run(const json& call, const state_in& st, meter& m, probe* seen)
 		if (!p) return stop();
 		return {completed(value_of(*p), m.used), plan_state(p->digest, 0, 0), p, {}};
 	}
-	if (opn == "load") {
-		auto p = load_plan(call, m, seen);
-		if (!p) return stop();
-		return {completed(value_of(*p), m.used), plan_state(p->digest, 0, 0), p, {}};
-	}
+	if (opn == "load") return detail::load_result(load_plan(call, m, seen), m);
 	if (opn == "step" || opn == "update") {
 		if (!st.ok) return {ga1_wire::stopped_json("Unsupported", "state_not_admissible", opn + ".admit", {}, 0), {}, {}, {}};
 		if (!st.pl || st.pl->digest != st.name) { m.not_held(st.name); return stop(); }
@@ -1676,24 +1745,12 @@ struct plan_table {
 	json restore(const std::string& saved, const std::string& fmt, const std::string& digest, probe* seen = nullptr,
 		const std::string* compiler = nullptr)
 	{
-		json c = json::object();
-		c.set("schema", json::str(SCHEMA));
-		c.set("op", json::str("load"));
-		c.set("format", json::str(fmt));
-		bool ascii = std::all_of(saved.begin(), saved.end(), [](char ch) { return (unsigned char)ch < 0x80; });
-		if (fmt == "tba1" && ascii) c.set("artifact", json::str(saved));
-		else {
-			static const char* hx = "0123456789abcdef";
-			std::string h;
-			for (unsigned char ch : saved) { h.push_back(hx[ch >> 4]); h.push_back(hx[ch & 15]); }
-			c.set("bytes", json::str(h));
-		}
-		c.set("bind", json::str(digest));
-		if (compiler) c.set("compiler", json::str(*compiler));
-		c.set("cap", json::integer(LOAD_CAP));
-		auto r = transition(c, state_in{}, seen);
-		keep(r.prepared);
-		return r.outcome;
+		meter m;
+		m.cap = LOAD_CAP;
+		auto p = detail::load_bound(saved, fmt, digest, compiler, m, seen);
+		auto outcome = detail::load_outcome(p, m);
+		keep(std::move(p));
+		return outcome;
 	}
 };
 
