@@ -2592,6 +2592,12 @@ result<subtree_map<node, tref>> api<node>::solve(
 		LOG_TRACE << "solve/fm: " << LOG_FM(fm);
 		TAU_TRY(tref a, formula_to_solve<node>(fm));
 		LOG_DEBUG << "Formula to solve, definitions applied: " << LOG_FM(a);
+		// whether the formula as written has a quantifier (below)
+		const bool quantified = tree<node>::get(a).find_top(
+			is_logical_or_functional_quant<node>) != nullptr;
+		// a free capture that bitvector comparisons read is a value of
+		// their type, which the solution does not give
+		a = bind_bitvector_captures<node>(a);
 		// setting solver options
 		solver_options options = {
 			.splitter_one = node::ba::
@@ -2616,9 +2622,10 @@ result<subtree_map<node, tref>> api<node>::solve(
 		// The solution is put in for every occurrence of its variables, so
 		// a formula with a quantifier, whose bound variable may share a
 		// solved variable's name (`fall b (a | b)` beside `b = 1`), is not
-		// checked.
-		if (r.has_value() && !tree<node>::get(a).find_top(
-				is_logical_or_functional_quant<node>)
+		// checked. The quantifiers of the bound captures are no such
+		// quantifier: each binds a variable named as its capture, a name
+		// no variable written can have.
+		if (r.has_value() && !quantified
 			&& std::ranges::any_of(r.value(),
 			[](const auto& kv) {
 				return is_tau_type<node>(find_ba_type<node>(kv.second));

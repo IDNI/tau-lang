@@ -1230,18 +1230,33 @@ static result<std::optional<solution<node>>> solve_bv_model(const tref form,
 
 	auto expr = r.merge_take(bv_eval_node<node>(tt(form), vars, free_vars));
 	if (r.has_error()) return r;
+	// nullopt is the answer that the formula has no model, and a caller
+	// takes it as such (solve_paths drops the path, and with every path
+	// dropped answers no solution). A formula the translator does not read
+	// says nothing about its models: an error.
 	if (!expr.has_value()) {
 		LOG_DEBUG << "Failed to translate the formula to cvc5: " << LOG_FM(form);
-		return r.with_value(std::nullopt);
+		return r.with_error(code::unsupported_operation,
+			"the bitvector solver cannot read this formula, so it "
+			"cannot tell whether it has a solution",
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 	}
 	LOG_DEBUG << "Formula to solve, translated to cvc5: " << expr.value();
 
-	// Callers treat "no solution" uniformly as "skip this clause" regardless
-	// of the reason, which is sound for unknown as well as unsat (neither
-	// asserts a definite truth value), so nullopt is returned for both.
 	bv_sat_status status = bv_sat_status::unknown;
 	auto model = bv_model<node>(expr.value(), free_vars, alternating, status);
-	if (!model) return r.with_value(std::nullopt);
+	if (!model) {
+		// unsat is no model. A question stopped by a time limit has
+		// recorded that limit, which the unit of work answers with; any
+		// other undecided question would be read as no model: an error.
+		if (status == bv_sat_status::unsat
+			|| !time_budget_exhausted().empty())
+			return r.with_value(std::nullopt);
+		return r.with_error(code::solver_error,
+			"cvc5 did not decide this bitvector formula, so it is not "
+			"known whether it has a solution",
+			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
+	}
 	if (maximum && !bv_tighten_model<node>(expr.value(), free_vars,
 		alternating, *maximum, *model))
 	{
