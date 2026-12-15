@@ -3361,10 +3361,17 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				return pack_type_solves_extreme<node>(
 					find_ba_type<node>(var)); }))
 		{
-			TAU_TRY(auto whole, (pack_solve_extreme<node, solution<node>>(
+			auto whole = pack_solve_extreme<node, solution<node>>(
 				find_ba_type<node>(free_vars[0]), form,
-				options.mode == solver_mode::maximum)));
-			if (whole) return r.with_assert_check_value(std::move(*whole));
+				options.mode == solver_mode::maximum);
+			// A whole formula the theory solver does not decide (one it
+			// does not read, a question it leaves open) leaves the path
+			// search below, which certifies its own answer.
+			if (whole.has_value()) {
+				auto best = std::move(whole).value();
+				if (best) return r.with_assert_check_value(
+					std::move(*best));
+			}
 			LOG_DEBUG << "Owner has no extreme of the whole formula";
 		}
 	}
@@ -3632,12 +3639,55 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					LOG_DEBUG << "Arithmetic atoms, solved by the theory "
 						<< "solver of the type";
 					tref theory_form = tau::build_wff_and(remaining);
-					TAU_TRY(auto theory_solution, theory_extreme
+					auto theory_r = theory_extreme
 						? (pack_solve_extreme<node, solution<node>>(type,
 							theory_form,
 							options.mode == solver_mode::maximum))
 						: (pack_solve<node, solution<node>>(type,
-							theory_form)));
+							theory_form));
+					// A path the theory solver could not decide (a
+					// formula it does not read, a question it left
+					// open) is no proof that the path has no model.
+					// Another path may still have one, and the error is
+					// the answer only when none has. In minimum and
+					// maximum mode the candidate of the other paths is
+					// no extreme yet: solve_form asks the whole formula,
+					// this path included, for a solution beyond it, and
+					// answers this error while that stays undecided.
+					if (!theory_r.has_value()) {
+						// The atoms it does read, alone, may already
+						// have no model: dropping an atom only adds
+						// models, so the path then has none.
+						if (report_has_code(theory_r.report(),
+							code::unsupported_operation)
+							&& remaining.size() > 1)
+						{
+							trefs readable;
+							for (tref atom : remaining)
+								if (pack_solve<node, solution<node>>(
+									type, atom).has_value())
+									readable.push_back(atom);
+							if (!readable.empty()
+								&& readable.size() < remaining.size())
+							{
+								auto relaxed = pack_solve<node,
+									solution<node>>(type,
+									tau::build_wff_and(readable));
+								if (relaxed.has_value()
+									&& !relaxed.value())
+								{
+									LOG_DEBUG << "The atoms the theory "
+										<< "solver reads have no model, "
+										<< "the clause is refuted";
+									skip = true; break;
+								}
+							}
+						}
+						if (!undecided)
+							undecided.emplace(std::move(theory_r));
+						skip = true; break;
+					}
+					auto theory_solution = std::move(theory_r).value();
 					if (theory_solution.has_value()) {
 						for (const auto& [var, value] : read_off)
 							clause_solution[var] = value;
@@ -3765,12 +3815,21 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
  * in @p cand, in the order of its type, and one of them different. A
  * variable @p cand leaves out takes the value of the mode: 1 in maximum
  * mode, 0 in minimum mode. Null when @p form has no free variable.
+ *
+ * A free capture is no variable of the answer, and is left free: bounding
+ * it by a value of the candidate (the default of the mode) would hide a
+ * solution beyond the candidate in its variables that needs another value
+ * of the capture, as x = 11 with $a = 12 in
+ * `(x:bv[4] > {10}:bv[4] && x < $a) || x = {12}:bv[4]`, below x = 12.
  */
 template <NodeType node>
 tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 	using tau = tree<node>;
-	subtree_map<node, tref> values(cand.begin(), cand.end());
+	subtree_map<node, tref> values;
+	for (const auto& [v, m] : cand)
+		if (tau::get(v).child_is(tau::variable)) values.emplace(v, m);
 	for (tref fv : get_free_vars<node>(form)) {
+		if (!tau::get(fv).is(tau::variable)) continue;
 		tref v = tau::get(tau::bf, fv);
 		if (values.contains(v)) continue;
 		const size_t type = find_ba_type<node>(v);
@@ -3873,6 +3932,119 @@ static result<solution<node>> solve_plain_form(tref form, solver_options options
 // ------------------------------------------------------------
 // result-based API
 // ------------------------------------------------------------
+
+// A free capture is no variable of the answer (beyond_solution): a
+// solution may give it any value. api::solve binds them before it solves. Type inference leaves it untyped, so the
+// bitvector solver cannot read it. One that comparisons of a single
+// bitvector type read as one of their two sides, and nowhere else, is a
+// value of that type: the formula is solved as `ex v F`, with a variable v
+// of that type in its place, and the answer does not give it; the
+// quantifier spans only the conjuncts that read v. A capture
+// read inside a term (an operand of arithmetic, a call, a cast), or by
+// comparisons of two types, stays as written.
+template <NodeType node>
+static tref bind_bitvector_captures(tref form) {
+	using tau = tree<node>;
+	if (!form) return form;
+	std::set<std::string> free_names;
+	for (tref v : get_free_vars<node>(form))
+		if (tau::get(v).is(tau::capture)) free_names.insert(tau::get(v).to_str());
+	if (free_names.empty()) return form;
+	// the types of the comparisons that read each capture as a side, and
+	// the sides; the captures read anywhere else
+	std::map<std::string, std::set<size_t>> types;
+	std::map<std::string, std::set<tref>> sides;
+	std::set<std::string> elsewhere;
+	for (tref atom : tau::get(form).select_all([](tref n) {
+		return is_atomic_fm<node>(n); }))
+	{
+		const size_t t = find_ba_type<node>(atom);
+		const auto& cmp = tau::get(atom)[0];
+		for (tref side : { cmp.first(), cmp.second() }) {
+			const auto& s = tau::get(side);
+			if (s.is(tau::bf) && s.child_is(tau::capture)) {
+				const std::string name = tau::get(s.first()).to_str();
+				types[name].insert(t);
+				sides[name].insert(side);
+				continue;
+			}
+			for (tref c : s.select_all(is<node, tau::capture>))
+				elsewhere.insert(tau::get(c).to_str());
+		}
+	}
+	std::set<std::string> bound;
+	for (const auto& [name, ts] : types)
+		if (free_names.contains(name) && !elsewhere.contains(name)
+			&& ts.size() == 1 && *ts.begin()
+			&& *ts.begin() != untyped_type_id<node>()
+			&& pack_type_has_arith_ops<node>(*ts.begin()))
+			bound.insert(name);
+	// A capture read outside every comparison stays after the
+	// replacement: it is not bound.
+	while (!bound.empty()) {
+		subtree_map<node, tref> changes;
+		trefs vars;
+		for (const auto& name : bound) {
+			const size_t t = *types.at(name).begin();
+			// named as the capture, a name no variable written can have;
+			// the quantifier renames it
+			tref var = build_variable<node>(name, t);
+			vars.push_back(var);
+			for (tref side : sides.at(name))
+				changes.emplace(side, tau::get_typed(tau::bf, var, t));
+		}
+		tref replaced = rewriter::replace<node>(form, changes);
+		std::set<std::string> left;
+		for (tref c : tau::get(replaced).select_all(is<node, tau::capture>))
+			if (bound.contains(tau::get(c).to_str()))
+				left.insert(tau::get(c).to_str());
+		if (left.empty()) {
+			// ex v (A && B) is A && ex v B when A does not read v: only
+			// the conjuncts that read a bound capture are quantified, in
+			// groups that share one, so the conjuncts that read none stay
+			// conjuncts of the formula (the solver splits a conjunction
+			// into parts that share no variable).
+			const trefs conjs = get_cnf_wff_clauses<node>(replaced);
+			std::vector<size_t> parent(vars.size());
+			for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
+			auto root = [&](size_t i) {
+				while (parent[i] != i) i = parent[i] = parent[parent[i]];
+				return i;
+			};
+			std::vector<std::vector<size_t>> reads(conjs.size());
+			for (size_t c = 0; c < conjs.size(); ++c) {
+				for (size_t i = 0; i < vars.size(); ++i)
+					if (tau::get(conjs[c]).find_top([&](tref n) {
+						return n == vars[i]; }))
+						reads[c].push_back(i);
+				for (size_t i : reads[c]) {
+					const size_t a = root(reads[c].front()), b = root(i);
+					if (a < b) parent[b] = a; else parent[a] = b;
+				}
+			}
+			// each group in the place of its first conjunct
+			std::map<size_t, trefs> body;
+			for (size_t c = 0; c < conjs.size(); ++c)
+				if (!reads[c].empty())
+					body[root(reads[c].front())].push_back(conjs[c]);
+			trefs out;
+			std::set<size_t> placed;
+			for (size_t c = 0; c < conjs.size(); ++c) {
+				if (reads[c].empty()) { out.push_back(conjs[c]); continue; }
+				const size_t g = root(reads[c].front());
+				if (!placed.insert(g).second) continue;
+				trefs group_vars;
+				for (size_t i = 0; i < vars.size(); ++i)
+					if (root(i) == g) group_vars.push_back(vars[i]);
+				out.push_back(build_wff_ex_many<node>(group_vars,
+					tau::build_wff_and(body.at(g))));
+			}
+			return tau::build_wff_and(out);
+		}
+		for (const auto& name : left) bound.erase(name);
+	}
+	return form;
+}
 
 /** @internal @copydoc solve(tref, solver_options) @endinternal */
 // The conjuncts of @p form in groups that share no variable, in the order
