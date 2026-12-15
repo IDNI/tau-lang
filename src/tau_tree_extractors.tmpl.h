@@ -2440,17 +2440,14 @@ static tref anchor_at_now(tref part, size_t i, bool statement,
 	return tau::get(tau::wff, tau::get(tau::get(part)[0].value, ch));
 }
 
-// shift_forward_references on one outermost formula, the body of a
-// definition when `in_definition`. The `always` clauses whose bodies have no
-// temporal operator share one start, the deepest lookback among them, so
-// they are delayed together by the furthest forward reference among them;
-// any other top-level clause is delayed alone, and each statement in it
-// starts at its own lookback. A statement read `delta` steps later starts
+// shift_forward_references on one outermost formula. The `always` clauses
+// whose bodies have no temporal operator share one start, the deepest
+// lookback among them, so they are delayed together by the furthest forward
+// reference among them; any other top-level clause is delayed alone, and
+// each statement in it starts at its own lookback. A statement read `delta` steps later starts
 // `delta` steps later, so each keeps its meaning.
 template <NodeType node>
-static result<tref> shift_forward_references_of_wff(tref fm,
-	bool in_definition)
-{
+static result<tref> shift_forward_references_of_wff(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	// the written literals must reach the decision procedures unfolded
@@ -2543,16 +2540,6 @@ static result<tref> shift_forward_references_of_wff(tref fm,
 		const bool aw = is_always(c);
 		const int_t delta = aw ? always_ahead : max_forward_offset<node>(c);
 		if (delta == 0) continue;
-		// A definition shifted on its own is delayed apart from the
-		// clause that calls it, and the steps it adds to a since or a
-		// trigger would be read inside that clause: it is refused, as it
-		// was. A command line defers it instead (shift_forward_references).
-		if (in_definition && has_past(c))
-			return r.with_error(code::unsupported_operation,
-				"a forward reference [t+k] in a clause with since or "
-				"trigger is not supported in a definition, other than "
-				"one given at the REPL",
-				{{label::value, as_written(c)}});
 		// Over finite traces the delayed clause asks nothing at the steps
 		// the trace may end within, which drops obligations of the steps
 		// before them, such as a since that holds at step 0. A clause with
@@ -2707,13 +2694,44 @@ result<tref> shift_forward_references(tref fm) {
 	trefs bodies;
 	for (tref d : tau::get(fm).select_top(is<node, tau::rec_relation>))
 		bodies.push_back(tau::get(d).second());
+	// A definition that reads ahead cannot be delayed on its own: its
+	// body is read inside the clause that calls it, which the delay of the
+	// body does not move (a predicate `q(x) := o1[t+1] = x` called in
+	// `always (q(1) || o2[t] = 1)`), and a function body is not visited at
+	// all. Read whole (a file, a string given to the API), such a
+	// specification is read as a command line reads one: every
+	// definition, and every formula that calls one, is left as written,
+	// and nso_rr_apply delays the formula once its calls are expanded, so
+	// that each clause and the definitions it calls move together.
+	auto reads_ahead = [](tref b) { return max_forward_offset<node>(b) > 0; };
+	const bool at_call_site = !defer_past_forward_shift
+		&& std::ranges::any_of(bodies, reads_ahead);
+	// A definition with since or trigger that reads ahead is refused, as
+	// it was: expanded, it is the same formula written in place, whose
+	// since or trigger beside a forward reference is delayed apart from
+	// the always part it joins, so that the other statements of that part
+	// lose their first steps (`(always o1[t] = 0) && ((o2[t+1] = 1) S
+	// (o3[t] = 1)) && o1[0] = 1` is satisfied). A command line reads it
+	// so all the same.
+	if (at_call_site) for (tref b : bodies)
+		if (reads_ahead(b) && tau::get(b).find_top([](tref n) {
+				const auto& t = tau::get(n);
+				return t.child_is(tau::wff_since)
+					|| t.child_is(tau::wff_trigger); }))
+			return r.with_error(code::unsupported_operation,
+				"a forward reference [t+k] in a clause with since or "
+				"trigger is not supported in a definition, other than "
+				"one given at the REPL", {{label::value,
+					truncate_for_message(TAU_TO_STR(b))}});
 	subtree_map<node, tref> changes;
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>)) {
 		const bool body = std::ranges::find(bodies, w) != bodies.end();
 		// A command line leaves a definition as written: the command
 		// that calls it shifts it with the formula it is expanded in.
 		if (body && defer_past_forward_shift) continue;
-		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w, body));
+		if (at_call_site && (body
+			|| tau::get(w).find_top(is<node, tau::ref>))) continue;
+		TAU_TRY(tref s, shift_forward_references_of_wff<node>(w));
 		if (s != w) changes[w] = s;
 	}
 	return r.with_value(changes.empty() ? fm
