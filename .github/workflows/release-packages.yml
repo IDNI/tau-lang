@@ -104,13 +104,71 @@ jobs:
           name: packages-linux-x86_64
           path: ${{ env.PKG_DIR }}
 
+
+  linux-gcc:
+    needs: run-name
+    name: Linux x86_64 · package (gcc)
+    runs-on: ubuntu-24.04
+    # The gcc family: tau-gcc and tau-sdk-gcc, built by gcc. The image builds
+    # tau and the SDK only (TESTS=no): gcc's whole suite on 4 cores passes the
+    # job limit, and Test Release builds gcc on every push.
+    # A hung job fails at its timeout instead of at the six-hour limit.
+    timeout-minutes: 240
+    env:
+      BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # A full producer build log passes the BuildKit step log limits.
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: |
+            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
+            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
+
+      # type=gha needs ACTIONS_RUNTIME_TOKEN/ACTIONS_CACHE_URL, which GitHub
+      # does not expose to run: steps
+      - uses: crazy-max/ghaction-github-runtime@v4
+
+      # --load is needed: the container-driver builder does not populate the
+      # local image store. Packages land in ~/.tau/packages.
+      - name: Build image with release packages (gcc)
+        run: |
+          ./dev docker packages --load \
+            --build-arg PRESET_FAMILY=-gcc \
+            --build-arg TESTS=no \
+            --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
+            --secret id=gh_token,env=GH_TOKEN \
+            --cache-from type=gha,scope=tau-deps
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # upload-artifact globs literally and will not expand ~,
+      # so hand it an absolute path through the env
+      - name: Locate Linux packages
+        run: echo "PKG_DIR=$HOME/.tau/packages" >> "$GITHUB_ENV"
+
+      - name: Upload Linux packages (gcc)
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-linux-x86_64-gcc
+          path: ${{ env.PKG_DIR }}
+
   # The x86_64 wheel is built on its own runner so the interpreter, the
   # extension and the bundled cvc5 runtime are all x86_64. auditwheel retags it
   # manylinux, so the file name carries the glibc floor, not linux_x86_64.
   linux-x86_64-wheel:
     needs: run-name
-    name: Linux x86_64 · wheel
+    name: Linux x86_64 · wheel (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 170
     env:
       BUILD_JOBS: 4
@@ -138,6 +196,7 @@ jobs:
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
             --build-arg TESTS=no \
             --build-arg TAU_WHEEL_EPOCH="$(git log -1 --format=%ct)" \
+            --build-arg TAU_PYTHON_VERSION=${{ matrix.python }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-deps
@@ -153,7 +212,7 @@ jobs:
       # The check runs under the interpreter the wheel is built for, the pinned
       # venv of dep-python-venv; the runner's python3 is an older version.
       - name: Set up the Python the wheel is built for
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Check the wheel contents
         run: |
@@ -164,7 +223,7 @@ jobs:
       - name: Upload the x86_64 wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-linux-x86_64-wheel
+          name: packages-linux-x86_64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # The native arm64 packages are built on an arm host, in the same container
@@ -211,14 +270,65 @@ jobs:
           name: packages-linux-arm64
           path: ${{ env.PKG_DIR }}
 
+
+  linux-arm64-gcc:
+    needs: run-name
+    name: Linux arm64 · package (gcc)
+    runs-on: ubuntu-24.04-arm
+    # The gcc family: tau-gcc and tau-sdk-gcc, built by gcc. The image builds
+    # tau and the SDK only (TESTS=no): gcc's whole suite on 4 cores passes the
+    # job limit, and Test Release builds gcc on every push.
+    timeout-minutes: 240
+    env:
+      BUILD_JOBS: 4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # A full producer build log passes the BuildKit step log limits.
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: |
+            env.BUILDKIT_STEP_LOG_MAX_SIZE=-1
+            env.BUILDKIT_STEP_LOG_MAX_SPEED=-1
+
+      - uses: crazy-max/ghaction-github-runtime@v4
+
+      - name: Build image with release packages (gcc)
+        run: |
+          ./dev docker packages --load \
+            --build-arg PRESET_FAMILY=-gcc \
+            --build-arg TESTS=no \
+            --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
+            --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
+            --secret id=gh_token,env=GH_TOKEN \
+            --cache-from type=gha,scope=tau-deps
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Locate Linux arm64 packages
+        run: echo "PKG_DIR=$HOME/.tau/packages" >> "$GITHUB_ENV"
+
+      - name: Upload Linux arm64 packages (gcc)
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-linux-arm64-gcc
+          path: ${{ env.PKG_DIR }}
+
   # The arm64 wheel is built on the arm runner: the interpreter, the extension
   # and the bundled cvc5 runtime must all be aarch64, which the x86 job cannot
   # produce. The platform tag is the interpreter's, so the file name carries the
   # arm64 tag.
   linux-arm64-wheel:
     needs: run-name
-    name: Linux arm64 · wheel
+    name: Linux arm64 · wheel (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04-arm
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 120
     env:
       BUILD_JOBS: 4
@@ -246,6 +356,7 @@ jobs:
             --build-arg BUILD_JOBS=${{ env.BUILD_JOBS }} \
             --build-arg TESTS=no \
             --build-arg TAU_WHEEL_EPOCH="$(git log -1 --format=%ct)" \
+            --build-arg TAU_PYTHON_VERSION=${{ matrix.python }} \
             --build-arg TAU_STORE_REMOTE=${{ env.TAU_STORE_REMOTE }} \
             --secret id=gh_token,env=GH_TOKEN \
             --cache-from type=gha,scope=tau-deps
@@ -261,7 +372,7 @@ jobs:
       # The check runs under the interpreter the wheel is built for, the pinned
       # venv of dep-python-venv; the runner's python3 is an older version.
       - name: Set up the Python the wheel is built for
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Check the wheel contents
         run: |
@@ -272,7 +383,7 @@ jobs:
       - name: Upload the arm64 wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-linux-arm64-wheel
+          name: packages-linux-arm64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # The Intel macOS package, on its own runner, as the arm64 one.
@@ -292,8 +403,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
@@ -368,8 +478,13 @@ jobs:
   # The Intel macOS wheel. delocate retags it macosx_*_x86_64.
   macos-x86_64-wheel:
     needs: run-name
-    name: macOS x86_64 · wheel
+    name: macOS x86_64 · wheel (Python ${{ matrix.python }})
     runs-on: macos-15-intel
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     env:
       # macos-15-intel runners are 4-core x86_64
@@ -382,11 +497,10 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
@@ -417,14 +531,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.ccache
-          key: ccache-macos-15-intel-x86_64-wheel-${{ github.sha }}
+          key: ccache-macos-15-intel-x86_64-wheel-py${{ matrix.python }}-${{ github.sha }}
           restore-keys: |
-            ccache-macos-15-intel-x86_64-wheel-
+            ccache-macos-15-intel-x86_64-wheel-py${{ matrix.python }}-
 
       - name: Build the macOS wheel
         run: |
           ccache --zero-stats
-          ./dev preset release-binding-python --target tau_wheel -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+          ./dev preset release-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Show the ccache statistics
@@ -461,7 +575,7 @@ jobs:
       - name: Upload the macOS wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-darwin-x86_64-wheel
+          name: packages-darwin-x86_64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   macos:
@@ -480,8 +594,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       # The store is content-addressed; a miss is built with the preset's
       # AppleClang and reused by the next run.
@@ -563,8 +676,13 @@ jobs:
   # resolves from the store with AppleClang.
   macos-wheel:
     needs: run-name
-    name: macOS arm64 · wheel
+    name: macOS arm64 · wheel (Python ${{ matrix.python }})
     runs-on: macos-15
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     env:
       # macos-15 runners are 3-core arm64
@@ -577,13 +695,12 @@ jobs:
 
       - name: Install ccache
         run: |
-          brew install ccache
-          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          scripts/ci/install-ccache-macos.sh
 
       # The venv carries the interpreter, nanobind and delocate, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
       - name: Restore the dependency store (~/.tau/store)
         id: cache-store
@@ -614,14 +731,14 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ~/.ccache
-          key: ccache-macos-15-arm64-wheel-${{ github.sha }}
+          key: ccache-macos-15-arm64-wheel-py${{ matrix.python }}-${{ github.sha }}
           restore-keys: |
-            ccache-macos-15-arm64-wheel-
+            ccache-macos-15-arm64-wheel-py${{ matrix.python }}-
 
       - name: Build the macOS wheel
         run: |
           ccache --zero-stats
-          ./dev preset release-binding-python --target tau_wheel -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
+          ./dev preset release-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }} \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Show the ccache statistics
@@ -660,7 +777,7 @@ jobs:
       - name: Upload the macOS wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-darwin-arm64-wheel
+          name: packages-darwin-arm64-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # tau.exe with its DLLs and licenses, as an NSIS installer with the SDK box
@@ -683,7 +800,7 @@ jobs:
 
       - uses: seanmiddleditch/gha-setup-ninja@v6
 
-      # cl.exe is on PATH only inside a developer command prompt.
+      # The MSVC headers and libraries come from the developer command prompt.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -758,12 +875,17 @@ jobs:
             ${{ env.PKG_DIR }}/*.zip
           if-no-files-found: error
 
-  # The MSVC wheel needs the developer command prompt for cl.exe and the MSVC
+  # The MSVC wheel needs the developer command prompt for clang-cl and the MSVC
   # dependency store. delvewheel bundles the cvc5 DLLs into the wheel.
   windows-msvc-wheel:
     needs: run-name
-    name: Windows x86_64 · wheel
+    name: Windows x86_64 · wheel (Python ${{ matrix.python }})
     runs-on: windows-latest
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     defaults:
       run:
@@ -780,9 +902,9 @@ jobs:
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
-      # cl.exe is on PATH only inside a developer command prompt.
+      # The MSVC headers and libraries come from the developer command prompt.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
@@ -827,7 +949,7 @@ jobs:
 
       - name: Build the MSVC wheel
         run: |
-          ./dev preset release-msvc-binding-python --target tau_wheel \
+          ./dev preset release-msvc-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} \
             -DPython_EXECUTABLE="$TAU_PYTHON" -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       - name: Save the dependency store (~/.tau/store)
@@ -854,7 +976,7 @@ jobs:
       - name: Upload the MSVC wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-windows-x86_64-msvc-wheel
+          name: packages-windows-x86_64-msvc-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   # tau.exe with its DLLs and licenses, as an NSIS installer with the SDK box
@@ -878,8 +1000,9 @@ jobs:
 
       - uses: seanmiddleditch/gha-setup-ninja@v6
 
-      # cl.exe is on PATH only inside a developer command prompt. The action
-      # passes arch to vcvarsall.bat, which selects the native arm64 tools.
+      # The MSVC headers and libraries come from the developer command
+      # prompt. The action passes arch to vcvarsall.bat, which selects the
+      # native arm64 tools.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: arm64
@@ -957,8 +1080,13 @@ jobs:
 
   windows-arm64-msvc-wheel:
     needs: run-name
-    name: Windows arm64 · wheel
+    name: Windows arm64 · wheel (Python ${{ matrix.python }})
     runs-on: windows-11-arm
+    # One wheel per Python minor; each binds one CPython ABI.
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [ '3.14', '3.15' ]
     timeout-minutes: 240
     defaults:
       run:
@@ -975,10 +1103,11 @@ jobs:
       # The venv carries the interpreter, nanobind and delvewheel, and the
       # script appends TAU_PYTHON for the build and the wheel check.
       - name: Create the wheel venv
-        run: ./dev dep-python-venv
+        run: ./dev dep-python-venv -DTAU_PYTHON_VERSION=${{ matrix.python }}
 
-      # cl.exe is on PATH only inside a developer command prompt. The action
-      # passes arch to vcvarsall.bat, which selects the native arm64 tools.
+      # The MSVC headers and libraries come from the developer command
+      # prompt. The action passes arch to vcvarsall.bat, which selects the
+      # native arm64 tools.
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: arm64
@@ -1023,7 +1152,7 @@ jobs:
 
       - name: Build the MSVC wheel
         run: |
-          ./dev preset release-msvc-arm64-binding-python --target tau_wheel \
+          ./dev preset release-msvc-arm64-binding-python --target tau_wheel -DTAU_PYTHON_VERSION=${{ matrix.python }} \
             -DPython_EXECUTABLE="$TAU_PYTHON" -DTAU_BUILD_JOBS=${{ env.TAU_BUILD_JOBS }}
 
       - name: Save the dependency store (~/.tau/store)
@@ -1050,13 +1179,13 @@ jobs:
       - name: Upload the MSVC wheel
         uses: actions/upload-artifact@v7
         with:
-          name: packages-windows-arm64-msvc-wheel
+          name: packages-windows-arm64-msvc-wheel-py${{ matrix.python }}
           path: ${{ env.WHEEL_DIR }}/*.whl
 
   publish:
     name: Publish
-    needs: [ linux, linux-arm64, linux-arm64-wheel, linux-x86_64-wheel,
-      macos, macos-wheel, macos-x86_64, macos-x86_64-wheel, windows-msvc,
+    needs: [ linux, linux-gcc, linux-arm64, linux-arm64-gcc,
+      linux-arm64-wheel, linux-x86_64-wheel, macos, macos-wheel, macos-x86_64, macos-x86_64-wheel, windows-msvc,
       windows-msvc-wheel, windows-arm64-msvc, windows-arm64-msvc-wheel ]
     runs-on: ubuntu-24.04
     timeout-minutes: 20

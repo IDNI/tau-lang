@@ -52,3 +52,15 @@ add_repl_test(help_get_lists_gc_options "help get" "gc-growth-factor")
 # 0 is not unlimited for every numeric option: the help names the exceptions.
 add_repl_test(help_set_names_zero_exceptions "help set"
 	"ba-decision-pins +[^\n]*none or 0 keeps none.*ltl-max-observations +[^\n]*0 = 30")
+
+# A command word whose argument the command does not take is read as a term,
+# the product of its letters; a warning says so instead of storing it
+# silently. A misspelled command gets the command's name in its hint.
+add_repl_test(help_cmd-unknown_topic_is_not_read_silently "help nonexistent"
+	"not as the command `help`" NO_FAIL_REGEX)
+add_repl_test(help_cmd-unknown_fragment_is_not_read_silently "fragment foo."
+	"not as the command `fragment`" NO_FAIL_REGEX)
+add_repl_test(help_cmd-misspelled_command_gets_a_hint "sta T."
+	"did you mean `sat`" NO_FAIL_REGEX)
+add_repl_test(help_cmd-a_product_of_variables_gets_no_warning "ab cd"
+	"abcd" FAIL_REGEX "not as the command|rror")

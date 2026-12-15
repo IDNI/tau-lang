@@ -1,6 +1,8 @@
 #include <metered_tau.h>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
@@ -55,9 +57,63 @@ static void unchanged(interpreter& i, const receipt& before) {
           after.used == before.used, "refusal changed interpreter");
 }
 
+static bool same(const receipt& a, const receipt& b) {
+    return std::tie(a.completion, a.used, a.diagnostic_used, a.phase, a.why, a.site,
+                    a.tau_code, a.value, a.attempts)
+        == std::tie(b.completion, b.used, b.diagnostic_used, b.phase, b.why, b.site,
+                    b.tau_code, b.value, b.attempts)
+        && std::equal(a.trace.begin(), a.trace.end(), b.trace.begin(), b.trace.end(),
+            [](const marker& x, const marker& y) {
+                return x.phase == y.phase && x.used == y.used;
+            })
+        && std::equal(a.solvers.begin(), a.solvers.end(), b.solvers.begin(), b.solvers.end(),
+            [](const solver_call& x, const solver_call& y) {
+                return std::tie(x.operation, x.source, x.outputs, x.charged_before, x.used,
+                                x.completion, x.answer_sha)
+                    == std::tie(y.operation, y.source, y.outputs, y.charged_before, y.used,
+                                y.completion, y.answer_sha);
+            });
+}
+
+// Four independent interpreters, each with its own first step. Charge
+// preparation and destruction once per batch, including the first pair.
+static void compare(const engine& tau, std::string_view name, std::string_view source,
+                    std::span<const input> inputs) {
+    using clock = std::chrono::steady_clock;
+    constexpr uint64_t hi = 1'000'000'000;
+    auto run = [&](bool reuse, std::array<receipt, 8>& reports) {
+        auto start = clock::now();
+        {
+            preparation p;
+            if (reuse) {
+                p = tau.prepare(source, hi);
+                check(p.value.has_value(), "benchmark preparation");
+            }
+            for (size_t i = 0; i < reports.size(); i += 2) {
+                auto a = reuse ? tau.instantiate(*p.value, hi) : tau.get_interpreter(source, hi);
+                check(a.value.has_value(), "benchmark build");
+                reports[i] = std::move(a.report);
+                reports[i+1] = a.value->step(inputs, hi);
+                check(reports[i+1].completion == status::finished && reports[i+1].tau_code == 0,
+                      "benchmark step");
+            }
+        }
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now() - start).count();
+    };
+    for (int i = 0; i < 8; ++i) {
+        std::array<receipt, 8> a, b;
+        auto first = run(i % 2 != 0, a);
+        auto second = run(i % 2 == 0, b);
+        check(std::equal(a.begin(), a.end(), b.begin(), same), "different batch receipts");
+        if (i % 2) std::swap(first, second);
+        std::cout << name << ',' << i << ',' << first << ',' << second << std::endl;
+    }
+}
+
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        std::cerr << "Usage: tau-metered-replay IMAGE_DIRECTORY\n";
+    const bool benchmark = argc == 3 && std::string_view(argv[2]) == "--benchmark";
+    if (argc != 2 && !benchmark) {
+        std::cerr << "Usage: tau-metered-replay IMAGE_DIRECTORY [--benchmark]\n";
         return 2;
     }
     try {
@@ -95,13 +151,38 @@ int main(int argc, char** argv) {
         }
         {
             const std::string digits(95, '0');
-            auto a = tau.get_interpreter(
-                "((o5[t]:bv[384] + i2[t]:bv[384]) = { #x" + digits + "1 }:bv[384]).",
-                199'694'636);
+            const std::string source =
+                "((o5[t]:bv[384] + i2[t]:bv[384]) = { #x" + digits + "1 }:bv[384]).";
+            constexpr uint64_t cost = 199'694'636;
+            auto refused = tau.prepare(source, 0);
+            stopped(refused.report, 0);
+            check(!refused.value, "refused preparation produced a handle");
+            auto p = tau.prepare(source, cost);
+            finished(p.report, cost);
+            check(p.value.has_value(), "missing prepared rule");
+            check(invalid_images.instantiate(*p.value, hi).report.completion == status::invalid,
+                  "foreign engine accepted a handle");
+            const uint64_t end = cost - 2 - (p.report.value->size() + 31) / 32;
+            p.report.value->clear(); // The handle must own its receipt.
+            for (uint64_t cap : {uint64_t(0), end-1, end, end+1, cost-2, cost-1, cost, hi}) {
+                auto expected = tau.get_interpreter(source, cap);
+                auto got = tau.instantiate(*p.value, cap);
+                check(same(expected.report, got.report) &&
+                      expected.value.has_value() == got.value.has_value(), "build cutoff");
+            }
+            auto a = tau.instantiate(*p.value, cost);
+            auto sibling = tau.instantiate(*p.value, hi);
+            p.value.reset();
+            check(sibling.value.has_value(), "missing sibling");
+            const auto initial = sibling.value->inspect(hi);
             finished(a.report, 199'694'636);
             check(a.value.has_value(), "missing bit-vector interpreter");
             const std::array in{input{"i2", 0, "{ #x" + digits + "2 }:bv[384]"}};
+            stopped(a.value->step(in, 51'639'466), 51'639'466);
+            unchanged(*a.value, initial);
             const auto s = a.value->step(in, 51'639'467);
+            unchanged(*sibling.value, initial);
+            check(same(s, sibling.value->step(in, hi)), "independent first steps");
             finished(s, 51'639'467);
             output(s, "o5", 0,
                    "3940200619639447921227904010014361380507973927046544666794829"
@@ -130,7 +211,18 @@ int main(int argc, char** argv) {
             finished(s, next);
             output(s, "o1", 1, "2");
         }
-        std::cout << "Pinned profile replay passed: Spot, BV384, caps and update rollback\n";
+        std::cerr << "Pinned profile replay passed: Spot, BV384, prepared starts, caps and rollback\n";
+        if (benchmark) {
+            std::cout << "case,pair,ordinary_ns,prepared_ns\n";
+            compare(tau, "simple", "o1[t]:sbf = 1.", {});
+            compare(tau, "qlt", "G (o1[t]:qlt = i1[t]:qlt).",
+                    std::array{input{"i1", 0, "{1}:qlt"}});
+            compare(tau, "temporal", temporal, {});
+            const std::string digits(95, '0');
+            compare(tau, "bv384", "((o5[t]:bv[384] + i2[t]:bv[384]) = { #x" +
+                    digits + "9 }:bv[384]).", std::array{input{"i2", 0, "{ #x" + digits + "d }:bv[384]"}});
+        }
+        return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

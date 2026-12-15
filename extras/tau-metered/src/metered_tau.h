@@ -57,6 +57,16 @@ private:
 };
 struct admission { receipt report; std::optional<interpreter> value; };
 
+// Only a successful build on the same live engine can produce this handle.
+// It owns the original source, receipt and immutable starting state.
+class prepared_rule {
+    struct core;
+    std::shared_ptr<const core> data_;
+    explicit prepared_rule(std::shared_ptr<const core>);
+    friend class engine;
+};
+struct preparation { receipt report; std::optional<prepared_rule> value; };
+
 class engine {
 public:
     // Only the qualified, guarded execution profile is accepted. The five
@@ -66,6 +76,8 @@ public:
         return "tau-work-budget/1:a8c5d8d841bb267fc0b76f0f908c2afeef94d0c0dd1a336441c4972c40062962";
     }
     admission get_interpreter(std::string_view source, uint64_t work_budget) const;
+    preparation prepare(std::string_view source, uint64_t work_budget) const;
+    admission instantiate(const prepared_rule&, uint64_t work_budget) const;
 private:
     std::shared_ptr<profile> profile_;
     std::optional<receipt> startup_error_;

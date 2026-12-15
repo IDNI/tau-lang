@@ -44,6 +44,52 @@ add_compile_test(compile_verb-cxx_override_is_used
 	CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_cxx_override.cmake"
 	PASS_REGEX "nonexistent/c\\+\\+")
 
+# --cxx naming a compiler of another family than the SDK's: TauConfig refuses
+# it at the configure, before anything is built. The case needs a compiler of
+# another family on this machine (on macOS g++ is Apple clang).
+if(NOT CMAKE_CROSSCOMPILING)
+	# find_program skips its search when the variable already holds a value
+	unset(_other_family_cxx)
+	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+		find_program(_other_family_cxx NAMES clang++ NO_CACHE)
+	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+			AND CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+		find_program(_other_family_cxx NAMES cl NO_CACHE)
+	elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT APPLE)
+		find_program(_other_family_cxx NAMES g++ NO_CACHE)
+	endif()
+	if(_other_family_cxx)
+		add_compile_test(compile_verb-cxx_other_family_refused
+			"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo_untyped.tau"
+			CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_cxx_override.cmake"
+			ARGS "-DCXX=${_other_family_cxx}"
+			PASS_REGEX "own[ \n]+compiler[ \n]+family")
+	endif()
+endif()
+
+# An SDK whose recorded compiler is gone, as an installed SDK built on
+# another machine: the compile script takes the same compiler from PATH, and
+# with none there it fails naming --cxx. The first case needs this build's
+# compiler on PATH under its own name, the second a PATH of cmake alone.
+get_filename_component(_sdk_cxx_name "${CMAKE_CXX_COMPILER}" NAME)
+find_program(_sdk_cxx_on_path NAMES "${_sdk_cxx_name}" NO_CACHE)
+if(_sdk_cxx_on_path AND NOT CMAKE_CROSSCOMPILING)
+	add_compile_test(compile_verb-sdk_compiler_moved
+		"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau"
+		CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_sdk_compiler_moved.cmake"
+		NO_PRESET NEEDS_SDK "${CMAKE_BINARY_DIR}/sdk"
+		ARGS "-DMODE=found"
+		PASS_REGEX "is not on this machine; using ")
+endif()
+if(CMAKE_HOST_UNIX AND NOT CMAKE_CROSSCOMPILING)
+	add_compile_test(compile_verb-sdk_compiler_missing
+		"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo_untyped.tau"
+		CHECKER "${CMAKE_CURRENT_LIST_DIR}/../check_sdk_compiler_moved.cmake"
+		NO_PRESET NEEDS_SDK "${CMAKE_BINARY_DIR}/sdk"
+		ARGS "-DMODE=missing"
+		PASS_REGEX "which is not on this machine, and no .* is on PATH")
+endif()
+
 # A tautological literal still gives its clause a two-step warm-up, so the
 # spec is realizable and compiles (o2 may be 0 at steps 0 and 1).
 add_compile_test(compile_verb-warm_up_tautology
@@ -174,7 +220,7 @@ add_raw_repl_test(compile_verb-sdk_dir_flag_wins
 	REQUIRES hostfs subprocess)
 # a platform with no SDK names the package to install
 foreach(_case "debug-arm64|-linux-arm64" "debug-wasm-nothreads|-wasm32-emscripten"
-		"debug-w64|-windows-x86_64-mingw" "debug-msvc|")
+		"debug-w64|-windows-x86_64-mingw" "debug-msvc|" "debug-gcc|-gcc")
 	string(REPLACE "|" ";" _case "${_case}")
 	list(GET _case 0 _platform)
 	list(LENGTH _case _n)
@@ -318,6 +364,23 @@ add_compile_machine_test(compile_verb-machine_once
 add_compile_machine_test(compile_verb-machine_historically
 	"G(o1[t]:bv[1] = 1 <-> historically i1[t]:bv[1] = 1)"
 	INPUT "1|0|1" EXPECT "o1[0] := 1|o1[1] := 0|o1[2] := 0")
+
+# A spec named <output>.tau-build is the temporary its build writes and first
+# removes: the compile is refused and the spec kept. It was deleted.
+add_raw_repl_test(compile_verb-spec_named_like_the_temporary_is_kept
+	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > $d/c.tau-build && ${TAU_RUN} compile $d/c.tau-build; r=$?; cat $d/c.tau-build; rm -rf $d; exit $r"
+	"the build writes the spec path[^~]*o1\\[t\\] = 1" NO_FAIL_REGEX REQUIRES hostfs)
+# The same spec reached through a linked directory: alias -> real, the spec
+# real/c.tau-build, the output alias/c. Compared as written, the paths
+# differed, and the spec was deleted.
+add_raw_repl_test(compile_verb-spec_through_a_linked_directory_is_kept
+	"d=$(mktemp -d) && mkdir $d/real && ln -s real $d/alias && printf 'o1[t] = 1.\\n' > $d/real/c.tau-build && ${TAU_RUN} compile $d/real/c.tau-build -o $d/alias/c; r=$?; cat $d/real/c.tau-build; rm -rf $d; exit $r"
+	"the build writes the spec path[^~]*o1\\[t\\] = 1" NO_FAIL_REGEX REQUIRES hostfs)
+# A native build writes no <output>.js: a spec update.js compiles to update.
+# The guard refused it. (With no SDK at --sdk-dir the build then stops.)
+add_raw_repl_test(compile_verb-native_build_of_a_js_named_spec_is_not_refused
+	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > $d/update.js && ${TAU_RUN} compile $d/update.js -o $d/update --sdk-dir $d/no-sdk; r=$?; cat $d/update.js; rm -rf $d; echo exit=$r"
+	"o1\\[t\\] = 1" FAIL_REGEX "the build writes the spec path|the output path is the spec path" REQUIRES hostfs)
 
 # A -D value holding a semicolon reaches the configure whole.
 if(EXISTS "${CMAKE_BINARY_DIR}/sdk/TauConfig.cmake")

@@ -96,12 +96,12 @@ using native_store=std::unique_ptr<wasmtime_store_t,decltype(&wasmtime_store_del
 struct snapshot {
     // The store is only a memory carrier. It is never executed again.
     native_store store;
-    wasmtime_context_t* ctx;
-    wasmtime_memory_t memory;
+    // The span is stable once the store has stopped executing. A prepared
+    // start borrows it from an immutable owner instead of calling into a
+    // single Wasmtime context concurrently from several readers.
+    view memory;
     uint32_t stack;
-    view memory_bytes() const {
-        return {wasmtime_memory_data(ctx,&memory),wasmtime_memory_data_size(ctx,&memory)};
-    }
+    std::shared_ptr<const snapshot> owner{};
 };
 enum class op:int { build, update, step, inspect };
 constexpr std::array phases{"boot","decode","parse","prepare","solve","render","embedded_update",
@@ -250,7 +250,7 @@ struct machine {
         M_TRY(trapping(t)); return output?v.of.i32:0;
     }
     outcome<void> restore(const snapshot& prev) {
-        const auto mem=prev.memory_bytes();
+        const auto mem=prev.memory;
         M_TRY(spend(2+blocks(mem.size())));
         return restore_bytes(mem,prev.stack);
     }
@@ -701,7 +701,8 @@ receipt profile::invoke(op command,view args,uint64_t budget,std::optional<snaps
             M_GET(stack,g.glob("__stack_pointer"));
             // Clear the ephemeral callback binding before retaining inert memory.
             wasmtime_context_set_data(g.ctx,nullptr);
-            active.emplace(snapshot{std::move(g.store),g.ctx,g.memory,stack});
+            const view memory{wasmtime_memory_data(g.ctx,&g.memory),g.size()};
+            active.emplace(snapshot{std::move(g.store),memory,stack});
         }
         g.r.completion=status::finished;
         g.r.tau_code=r;
@@ -848,6 +849,63 @@ admission engine::get_interpreter(std::string_view s,uint64_t cap) const {
         receipt r;r.completion=status::operational;r.diagnostic_used=0;
         r.phase="instantiate";r.why="host capacity";
         return {std::move(r),std::nullopt};
+    }
+}
+
+struct prepared_rule::core {
+    // Destroy the store before its engine.
+    std::shared_ptr<profile> bound;
+    std::string source;
+    receipt built;
+    snapshot start;
+};
+
+prepared_rule::prepared_rule(std::shared_ptr<const core> data):data_(std::move(data)){}
+
+preparation engine::prepare(std::string_view source,uint64_t cap) const {
+    auto a=get_interpreter(source,cap);
+    if(!a.value)return {std::move(a.report),std::nullopt};
+    try {
+        auto data=std::make_shared<const prepared_rule::core>(prepared_rule::core{
+            profile_,std::string(source),a.report,std::move(*a.value->private_->state)});
+        return {std::move(a.report),prepared_rule(std::move(data))};
+    } catch(const std::bad_alloc&) {
+        receipt r;
+        r.completion=status::operational;
+        r.diagnostic_used=a.report.used;
+        r.phase="publish";
+        r.why="host capacity";
+        return {std::move(r),std::nullopt};
+    }
+}
+
+admission engine::instantiate(const prepared_rule& rule,uint64_t cap) const {
+    const auto& data=rule.data_;
+    if(!data || data->bound!=profile_)return {invalid(),std::nullopt};
+    // A successful build ends with reply transfer, then one publish unit.
+    // Earlier cuts need the real guest's stopping site and partial ledger.
+    const auto& built=data->built;
+    const auto publish=built.used-1;
+    const auto egress=publish-(1+blocks(built.value->size()));
+    if(cap<egress)return get_interpreter(data->source,cap);
+    try {
+        auto r=built;
+        if(cap<built.used){
+            r.completion=status::budget;
+            r.used=cap<publish?egress:publish;
+            r.phase=cap<publish?"egress":"publish";
+            r.why="host charge";
+            r.tau_code.reset();
+            r.value.reset();
+            return {std::move(r),std::nullopt};
+        }
+        auto x=std::make_unique<interpreter::core>(profile_);
+        x->state.emplace(snapshot{native_store{nullptr,&wasmtime_store_delete},
+            data->start.memory,data->start.stack,
+            std::shared_ptr<const snapshot>(data,&data->start)});
+        return {std::move(r),interpreter(std::move(x))};
+    } catch(const std::bad_alloc&) {
+        return get_interpreter(data->source,cap);
     }
 }
 

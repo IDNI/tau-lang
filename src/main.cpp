@@ -33,6 +33,8 @@
 #include "tlsf_import.h"
 #include "repl_evaluator.h"
 #include "tau_compile.h"
+// a layered build instantiates the pack's templates in libTAU (-DTAU_PACK_SHARDS)
+#include "pack_extern.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "main"
@@ -368,17 +370,47 @@ int main(int argc, char** argv) {
 		if (src.empty()) return error("Spec file is empty: " + spec_file);
 
 		// A spec with no extension is its own default output; never build a
-		// spec over itself.
+		// spec over itself. Every build first removes the temporaries
+		// <output>.tau-build, .tau-build.js and .tau-build.wasm and writes
+		// one or two of them (run_compile_script): a spec named
+		// controller.tau-build was deleted. A wasm build then writes
+		// <output>.js and <output>.wasm, any other <output> itself. Paths
+		// are compared as the file system resolves them, so a symbolic or
+		// hard link to the spec, or a directory reached through a link, is
+		// the spec too.
 		if (spec_file != "-") {
-			std::error_code sec, oec;
-			auto spec_abs = std::filesystem::absolute(spec_file, sec)
-				.lexically_normal();
-			auto out_abs = std::filesystem::absolute(out_exe, oec)
-				.lexically_normal();
-			if (!sec && !oec && spec_abs == out_abs)
-				return error("tau compile: the output path is the spec "
-					"path: " + spec_file + " and " + out_exe
-					+ "; pass -o <path> to name a different output");
+			namespace fs = std::filesystem;
+			auto same_file = [](const fs::path& a, const fs::path& b) {
+				std::error_code ec;
+				if (fs::exists(a, ec) && fs::exists(b, ec))
+					return fs::equivalent(a, b, ec) && !ec;
+				std::error_code ea, eb;
+				auto ca = fs::weakly_canonical(a, ea);
+				auto cb = fs::weakly_canonical(b, eb);
+				return !ea && !eb && ca == cb;
+			};
+			const std::string preset = repo.get<std::string>("preset");
+			bool wasm = false;
+			if (!preset.empty())
+				if (auto pl = compile_detail::preset_platform(preset);
+					pl.has_value())
+						wasm = pl.value().find("wasm") != std::string::npos;
+			std::vector<std::string> suffixes = { ".tau-build",
+				".tau-build.js", ".tau-build.wasm" };
+			if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
+			else suffixes.insert(suffixes.begin(), "");
+			for (const auto& suffix : suffixes) {
+				const std::string path = out_exe + suffix;
+				if (!same_file(spec_file, path)) continue;
+				if (suffix.empty())
+					return error("tau compile: the output path is the "
+						"spec path: " + spec_file + " and " + out_exe
+						+ "; pass -o <path> to name a different output");
+				return error("tau compile: the build writes the spec path: "
+					+ spec_file + " is the file " + path + " of the output "
+					+ out_exe + "; pass -o <path> to name a different "
+					"output");
+			}
 		}
 
 		std::vector<std::string> configure_args;

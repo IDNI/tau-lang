@@ -4,7 +4,7 @@ name: Test Debug
 # a person who asks for one. It runs every job of a full Test Release run,
 # each with its debug preset: Linux x86_64 with the three packs, the gcc
 # build, the devel build and asan, Linux arm64, macOS x86_64 and arm64,
-# Windows x86_64 and arm64 with cl.exe and clang-cl, and WebAssembly.
+# Windows x86_64 and arm64 with clang-cl, and WebAssembly.
 on:
   workflow_dispatch:
     inputs:

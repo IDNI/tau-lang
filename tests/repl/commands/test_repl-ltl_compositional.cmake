@@ -12,6 +12,24 @@ add_repl_test(ltl_compositional-realizable_parts
 	"realizable (G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)) && (G (F (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0)))"
 	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*: T" ${_comp} REQUIRES ltlsynt)
 
+# A verdict over many stream positions is decided part by part without the
+# setting: as one game this specification took longer than a minute.
+set(_responses "(G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1))")
+foreach(_k RANGE 2 10)
+	string(APPEND _responses
+		" && (G (i${_k}[t]:bv[1] = 1 -> F o${_k}[t]:bv[1] = 1))")
+endforeach()
+add_repl_test(ltl_compositional-many_responses_without_setting
+	"realizable ${_responses}"
+	"ltl_compositional_parts:[^\n]*10.*: T" FAIL_REGEX "UNKNOWN"
+	REQUIRES ltlsynt bv TIMEOUT 60)
+
+# parts that share a constant are decided together
+add_repl_test(ltl_compositional-shared_constant_keeps_parts_together
+	"realizable (G (o1[t]:qlt > {a}:qlt)) && (F (o1[t]:qlt < {b}:qlt)) && (G (o2[t]:qlt > {b}:qlt)) && (F (o2[t]:qlt < {a}:qlt))"
+	"UNKNOWN|: F" FAIL_REGEX "ltl_compositional_parts|: T"
+	${_comp} REQUIRES ltlsynt qlt)
+
 # one part the environment wins decides the conjunction
 add_repl_test(ltl_compositional-unrealizable_part
 	"realizable (G (F (o1[t]:bv[1] = 1))) && ((o2[t]:bv[1] = 0) U (i1[t]:bv[1] = 1))"

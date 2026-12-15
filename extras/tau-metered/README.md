@@ -90,6 +90,51 @@ allocation failures fell back with matching results. The installed SDK
 replay below passed on x86-64 with the pinned images. The earlier AArch64
 replay predates this change.
 
+## Independent starts for a repeated rule
+
+For several independent interpreters of the same source, retain a
+successful preparation on the caller side. The engine keeps no lookup
+table of rules. A single start can keep using `get_interpreter`.
+
+```cpp
+auto p = tau.prepare("o1[t]:sbf = 1.", 200'000'000);
+if (p.value) {
+    auto a = tau.instantiate(*p.value, 200'000'000);
+    auto b = tau.instantiate(*p.value, 200'000'000);
+    // Check a.report and b.report independently before stepping.
+}
+```
+
+Preparation executes an ordinary metered build. Only success can produce
+a handle. Each subsequent admission reports the same logical charge as
+another build with that budget. The handle is bound to the live engine
+profile that created it. It has no serialized form. A foreign engine or
+moved-from handle returns `invalid`. Local capacity failures are operational.
+
+The initial store never executes again. The handle retains that store,
+the original source and a private receipt. New interpreters share read-only
+initial bytes. Every step or update restores into a separate candidate.
+Only a successful commit replaces that interpreter's starting state.
+Dropping the handle leaves any outstanding readers valid. The last owner
+releases the retained start. Limit the number of live preparations as each
+distinct one retains a guest memory, even when no reader is active.
+
+For a successful build of cost `U` and a reply of `n` bytes, the last two
+charges are `1 + ceil(n / 32)` for transfer and `1` for publication.
+Let `C = U - 2 - ceil(n / 32)`. The pinned guest cannot inspect the cap
+to change a successful path. By the time the transfer is reached, all
+guest and solver events have already occurred.
+
+| Budget | Outcome | Work used |
+| --- | --- | --- |
+| Below C | Execute the original path, preserving the first refusal | As observed |
+| C through U − 2 | Transfer refused, no interpreter | C |
+| U − 1 | Publication refused, no interpreter | U − 1 |
+| At least U | New independent interpreter | U |
+
+The profile ID, images, tariffs and ordinary entry point are unchanged.
+Build the guest from the [pinned source checkout](tools/rebuild/README.md).
+
 ## Replay the installed SDK
 
 From this directory, with `/path/to/install` the relocated MeteredSDK
@@ -97,6 +142,7 @@ prefix and the matching Wasmtime SDK available:
 
 ```sh
 cmake -S tools/replay -B /tmp/tau-metered-replay \
+  -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH=/path/to/install \
   -DTAU_METERED_WASMTIME_PREFIX=/path/to/wasmtime-c-api
 cmake --build /tmp/tau-metered-replay
@@ -106,3 +152,36 @@ cmake --build /tmp/tau-metered-replay
 This checks the Spot child and publication cutoffs, exact stage receipts,
 384-bit arithmetic, step rollback, and both an accepted and a declined
 explicit update. It fails even in Release builds if an expectation changes.
+
+The replay also compares every receipt field for ordinary and prepared
+starts on both sides of the final charges. It drops the handle before
+stepping, checks rollback and verifies that the sibling starts unchanged.
+To reproduce the timed comparison after the correctness checks, run
+
+```sh
+/tmp/tau-metered-replay/tau-metered-replay /path/to/images --benchmark > /tmp/starts.csv
+```
+
+Each row times four independent admissions, first steps and releases.
+The prepared arm pays for a new preparation in each row. The test alternates
+which arm goes first for eight pairs per rule and compares the receipts
+outside the timer. Both arms use the same warmed engine. Engine loading,
+image compilation and file I/O are excluded. Report the median of
+`prepared_ns / ordinary_ns` within each rule. A value below 1 means the
+prepared batch took less time. This measures repeated starts only.
+
+One Linux x86-64 Release run of this installed consumer with Wasmtime
+51.0.0 gave the following paired results. Timings vary with host load.
+
+| Rule | Median prepared / ordinary | Faster pairs |
+| --- | ---: | ---: |
+| Simple Boolean | 0.338 | 8/8 |
+| QLT | 0.346 | 8/8 |
+| Temporal | 0.264 | 8/8 |
+| BV384 | 0.472 | 7/8 |
+
+The replay passed on the pinned images. A separate regression run matched
+923 archived replies byte for byte. The latter archive is separate from
+the SDK replay. The full Tau Release suite, AArch64 and a fresh build of
+the guest from the updated development branch remain unverified for this
+change. Use the pinned guest revision for this profile.

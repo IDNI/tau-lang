@@ -482,6 +482,52 @@ result<tref> term_boole_normal_form(tref formula) {
 	return r.with_value(tbnf);
 }
 
+/** @internal @copydoc temporal_layer_left_as_written @endinternal */
+template <NodeType node>
+bool temporal_layer_left_as_written(tref fm) {
+	using tau = tree<node>;
+	// Full LTL / CTL* operators manage their own temporal scope; do not
+	// wrap them in wff_always — pass through unchanged. wff_sometimes is
+	// NOT here: like wff_always, it is decided by the safety pipeline and
+	// goes through the always/sometimes machinery. A/E and
+	// wff_semantic_neg belong here too (kept in sync with
+	// is_temporal_quantifier) — without them a formula whose only
+	// branching-time ops are A/E would fall into the always/sometimes
+	// machinery, where those atoms are not BDD vars and get dropped.
+	auto is_ltl_op_node = [](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.has_child()) return false;
+		auto nt = t[0].value.nt;
+		return nt == tau::wff_until
+		    || nt == tau::wff_release || nt == tau::wff_weak_until
+		    || nt == tau::wff_since || nt == tau::wff_trigger
+		    || nt == tau::wff_A || nt == tau::wff_E
+		    || nt == tau::wff_semantic_neg;
+	};
+	if (tau::get(fm).find_top(is_ltl_op_node)) return true;
+	// An always or sometimes with a temporal operator in its body is full
+	// LTL too. Its temporal layer in DNF can grow exponentially: n pairs
+	// (G F a -> G F b) give 2^n clauses, which ltlsynt may then fail to
+	// translate, while the LTL pipeline reads the formula as written. Only
+	// a formula whose streams all read step t is left as is: the always
+	// part merged in normalize_temporal_quantifiers gives statements with
+	// lookbacks one start (README "Lookback initialization").
+	auto nested = [](tref n) {
+		const auto& t = tau::get(n);
+		if (!t.child_is(tau::wff_always)
+			&& !t.child_is(tau::wff_sometimes)) return false;
+		return tau::get(t[0].first()).find_top(
+			is_temporal_quantifier<node>) != nullptr;
+	};
+	if (!tau::get(fm).find_top(nested)) return false;
+	const auto& t = tau::get(fm);
+	if (t.find_top(is<node, tau::constraint>)) return false;
+	for (tref v : t.select_top(is_child<node, tau::io_var>))
+		if (is_io_initial<node>(v) || get_io_var_shift<node>(v) != 0)
+			return false;
+	return true;
+}
+
 /** @internal @copydoc normalize_temporal_quantifiers @endinternal */
 template <NodeType node, bool normalize_scopes>
 result<tref> normalize_temporal_quantifiers(tref fm) {
@@ -504,27 +550,9 @@ result<tref> normalize_temporal_quantifiers(tref fm) {
 		if (st_aw(n)) return tau::trim2(n);
 		return n;
 	};
-	// Full LTL / CTL* operators manage their own temporal scope; do not
-	// wrap them in wff_always — pass through unchanged. wff_sometimes is
-	// NOT here: like wff_always, it is decided by the safety pipeline and
-	// goes through the always/sometimes machinery below. A/E and
-	// wff_semantic_neg belong here too (kept in sync with
-	// is_temporal_quantifier) — without them a formula whose only
-	// branching-time ops are A/E would fall into the always/sometimes
-	// machinery, where those atoms are not BDD vars and get dropped.
-	auto is_ltl_op_node = [](tref n) {
-		const auto& t = tree<node>::get(n);
-		if (!t.has_child()) return false;
-		auto nt = t[0].value.nt;
-		return nt == tree<node>::wff_until
-		    || nt == tree<node>::wff_release || nt == tree<node>::wff_weak_until
-		    || nt == tree<node>::wff_since || nt == tree<node>::wff_trigger
-		    || nt == tree<node>::wff_A || nt == tree<node>::wff_E
-		    || nt == tree<node>::wff_semantic_neg;
-	};
-	if (tau::get(fm).find_top(is_ltl_op_node)) {
-		LOG_DEBUG << "Formula has LTL or CTL* operators, which keep their"
-			" own temporal scope: left as is";
+	if (temporal_layer_left_as_written<node>(fm)) {
+		LOG_DEBUG << "Formula has LTL or CTL* operators, or nests temporal"
+			" operators and reads step t only: left as is";
 		return r.with_value(fm);
 	}
 	if (has_temp_var<node>(fm)) {
