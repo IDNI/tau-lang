@@ -235,6 +235,36 @@ add_repl_test(normalize_cmd-fp_rotating_arguments_two_steps_back
 add_repl_test(normalize_cmd-fp_delayed_helper
 	"h[0](x) := F. h[1](x) := F. h[n](x) := T. f[0](x) := F. f[1](x) := F. f[n](x) := h[n-2](x). normalize f(x)"
 	"%1: T[\r\n]")
+# The calls a step makes are templates of the state also in an argument of
+# another call, with a second index, or of a relation that selects its rule
+# by its arguments at arguments that change. g(1,1,1,x) is 1, 1, 1, x, 1,
+# ...: three equal values, then a loop, so F, the fallback (devel answered
+# T, comparing the last values of the call alone).
+set(_fp_rot4 "g[0](a,b,c,d) := a. g[n](a,b,c,d) := g[n-1](b,c,d,a)")
+add_repl_test(normalize_cmd-fp_call_in_an_argument_loops
+	"${_fp_rot4}. p(y) := y = 1. f[n](x) := p(g[n](1,1,1,x)). normalize f(x)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|too early")
+add_repl_test(normalize_cmd-fp_call_in_an_argument_fixed_point
+	"${_fp_rot4}. p(y) := y = 1. f[n](x) := p(g[n](1,1,1,1)). normalize f(x)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|too early")
+add_repl_test(normalize_cmd-fp_call_with_a_second_index_loops
+	"g[0,0](a,b,c,d) := a. g[n,0](a,b,c,d) := g[n-1,0](b,c,d,a). f[n](x) := g[n,0](1,1,1,x) = 1. normalize f(x)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|too early")
+add_repl_test(normalize_cmd-fp_patterned_relation_at_changing_arguments_loops
+	"r[0](a,b,c,d) := a. r[n](0,0,0,0) := 0. r[n](a,b,c,d) := r[n-1](b,c,d,a). f[n](x) := r[n](1,1,1,x) = 1. normalize f(0)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|too early")
+# A rule with a reference in the argument of another, the call reached
+# through it at the same index: R(0,0,1) holds at 3, and from then on.
+add_repl_test(normalize_cmd-fp_rotating_disjunction
+	"R[0](x,y,z) := F. R[n](x,y,z) := x = 1 || R[n-1](y,z,x). normalize R(0,0,1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|too early")
+# h has a value at index 0 only: f reads h[n-1] at every n, which the
+# definitions leave open. An error that names the call, not a search that
+# never ends.
+add_repl_test(normalize_cmd-fp_call_no_rule_gives_a_value
+	"h[0](x) := x. f[n](x) := h[n-1](x) = 1. normalize f(x)"
+	"no rule of the recurrence applies to a call it makes[^\r\n]*h\\[" NO_FAIL_REGEX
+	TIMEOUT 120)
 
 # The same hang, one step removed: a FUNCTIONAL definition's argument types
 # used to leak into the surrounding scope (open_same_type assigned in the
