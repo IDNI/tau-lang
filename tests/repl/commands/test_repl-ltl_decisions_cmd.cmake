@@ -194,9 +194,9 @@ add_repl_test(ltl_decisions-per_literal_guard_sat
 add_repl_test(ltl_decisions-per_literal_guard_realizable
 	"realizable (F (o1[t] = 0)) && (G (o2[t] = o2[t-1] && o1[t] = 1))" ": T" REQUIRES ltlsynt)
 
-# a consistency cap that gives up leaves the abstraction open; the input
-# tautology is decided on the data
-add_repl_test(ltl_decisions-consistency_cap_is_unknown
+# max-consistency-subsets is retired and changes nothing: with 1, which
+# skipped the checks of the consistency walk, the input tautology is decided
+add_repl_test(ltl_decisions-consistency_option_has_no_effect
 	"set max-consistency-subsets 1. realizable F ((i1[t] = i2[t]) || (i2[t] != i3[t]) || (i1[t] != i3[t]))"
 	": T" REQUIRES ltlsynt)
 
@@ -233,19 +233,20 @@ add_repl_test(ltl_decisions_cmd-undecided_atom_names_the_feasibility_check
 	"realizable F(o1[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
 	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
 	FLAGS -c false NO_TRACE FAIL_REGEX "consistency cap" REQUIRES ltlsynt sbf)
-# An undecided atom beside a capped consistency walk: the UNKNOWN names both
-# causes, and the options of the cap.
-add_repl_test(ltl_decisions_cmd-undecided_atom_and_cap_name_both
+# An undecided atom beside the retired consistency option set to 1, which used
+# to add "a consistency cap skipped checks" and the options of the cap: the
+# UNKNOWN names the undecided check alone.
+add_repl_test(ltl_decisions_cmd-undecided_atom_names_no_cap_with_the_retired_option
 	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:tau & { always (i1[t]:sbf & <:c>:sbf = 0) }:tau != 0)"
-	"UNKNOWN: unrealizable only because a feasibility check gave no answer and a consistency cap skipped checks \\(--max-consistency-subsets / --max-cover-products\\); realizability could not be decided"
-	FLAGS -c false --max-consistency-subsets 1 NO_TRACE NO_FAIL_REGEX REQUIRES ltlsynt sbf)
+	"UNKNOWN: unrealizable only because a feasibility check gave no answer; realizability could not be decided"
+	FLAGS -c false --max-consistency-subsets 1 NO_TRACE FAIL_REGEX "consistency cap|max-consistency-subsets" REQUIRES ltlsynt sbf)
 # A rational between two named points is decided: realizable reads some
 # value of each point, and c < d leaves room for o1.
 add_repl_test(ltl_decisions_cmd-atom_between_named_points_is_decided
 	"realizable F(o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
 	"%1: T"
 	FLAGS -c false NO_TRACE FAIL_REGEX "UNKNOWN|Error" REQUIRES ltlsynt qlt)
-# Beside that atom, the untils of the cap case are unrealizable: the
+# Beside that atom, the untils of the earlier case are unrealizable: the
 # environment can keep i1, and so o3, away from 1 forever.
 add_repl_test(ltl_decisions_cmd-untils_beside_named_points_are_unrealizable
 	"realizable ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1)) && always (o3[t] = i1[t]) && F(o5[t]:qlt > {c}:qlt && o5[t]:qlt < {d}:qlt)"

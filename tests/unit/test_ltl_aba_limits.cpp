@@ -14,18 +14,7 @@ TEST_SUITE("ltl_verdict_unknown") {
 		CHECK_FALSE( ltl_verdict_unknown_cause().has_value() );
 	}
 
-	TEST_CASE("a cap alone names the cap and its options") {
-		ltl_verdict_scope scope;
-		ltl_verdict_incomplete = true;
-		auto cause = ltl_verdict_unknown_cause();
-		REQUIRE( cause.has_value() );
-		CHECK( ltl_verdict_unknown_message(*cause)
-			== "UNKNOWN: unrealizable only because a consistency cap "
-			"skipped checks (--max-consistency-subsets / "
-			"--max-cover-products); realizability could not be decided" );
-	}
-
-	TEST_CASE("an undecided check alone names no option") {
+	TEST_CASE("an undecided check names the check and no option") {
 		ltl_verdict_scope scope;
 		ltl_verdict_undecided = true;
 		auto cause = ltl_verdict_unknown_cause();
@@ -35,23 +24,20 @@ TEST_SUITE("ltl_verdict_unknown") {
 			"gave no answer; realizability could not be decided" );
 	}
 
-	TEST_CASE("both name both, with the options of the cap") {
-		ltl_verdict_scope scope;
-		ltl_verdict_incomplete = ltl_verdict_undecided = true;
-		auto cause = ltl_verdict_unknown_cause();
-		REQUIRE( cause.has_value() );
-		CHECK( ltl_verdict_unknown_message(*cause)
-			== "UNKNOWN: unrealizable only because a feasibility check "
-			"gave no answer and a consistency cap skipped checks "
-			"(--max-consistency-subsets / --max-cover-products); "
-			"realizability could not be decided" );
-	}
-
-	TEST_CASE("the outermost scope clears the flags") {
+	TEST_CASE("the outermost scope clears the flag") {
 		{
 			ltl_verdict_scope scope;
-			ltl_verdict_incomplete = ltl_verdict_undecided = true;
+			ltl_verdict_undecided = true;
 		}
 		CHECK_FALSE( ltl_verdict_unknown_cause().has_value() );
+	}
+
+	TEST_CASE("a nested scope passes the flag on to the enclosing one") {
+		ltl_verdict_scope outer;
+		{
+			ltl_verdict_scope inner;
+			ltl_verdict_undecided = true;
+		}
+		CHECK( ltl_verdict_unknown_cause().has_value() );
 	}
 }

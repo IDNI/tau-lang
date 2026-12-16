@@ -149,11 +149,11 @@ inline const option_set tau_core_option_set{ {
 	// ltl
 	{ "max-consistency-subsets", "ltl",
 		std::size_t{ max_consistency_subsets_param },
-		"cap k-ary consistency subset checks per atom group "
-		"(0 = unlimited)" },
+		"no effect: the k-ary consistency subset checks per atom group "
+		"are not capped; only the time or memory limit stops them" },
 	{ "max-cover-products", "ltl", std::size_t{ max_cover_products_param },
-		"cap the ABA oracle's mixed-type coverage expansion "
-		"(0 = unlimited)" },
+		"no effect: the ABA oracle's mixed-type coverage expansion is "
+		"not capped; only the time or memory limit stops it" },
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"omcat synthesis algorithm: A, B, D or auto" },
 	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },

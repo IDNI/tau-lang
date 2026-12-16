@@ -5828,8 +5828,8 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 	// The single-type semantic COVER check cannot span independent BA
 	// types, and the syntactic subset test misses feasible input classes
 	// that only JOINTLY cover an infeasible product's class.  The exact check
-	// expands I_k ∧ ⋀_j ¬I_j into literal products (capped by the runtime
-	// parameter max_cover_products_param) and calls I_k covered iff every
+	// expands I_k ∧ ⋀_j ¬I_j into literal products (no cap: the limits of
+	// the command bound it) and calls I_k covered iff every
 	// product has some BA type's sub-conjunction infeasible.
 	// Fixture: p0 = (i1:qlt = 1/4), p1 = (i2:sbf = X) — inputs of two
 	// different types — and the jointly-infeasible qlt output pair
@@ -5890,18 +5890,17 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
 	}
 
-	// The expansion cap: negating GF-33's two-literal class {p0, p1}
-	// doubles the product count, so a cap of 1 is exceeded
-	// and the syntactic verdict stands (refused, logged; an UNREALIZABLE
-	// verdict is then undecided).  Restoring the default restores the
-	// exact answer.  (GF-31's single-literal classes never grow the expansion
-	// past one product, so that guard stays exact under any cap ≥ 1.)
-	TEST_CASE("[GF-34] the max_cover_products cap degrades to the syntactic verdict") {
+	// The expansion has no cap: negating GF-33's two-literal class {p0, p1}
+	// doubles the product count, which the retired max_cover_products used
+	// to refuse beyond 1 (the syntactic verdict then stood, and an
+	// UNREALIZABLE verdict was undecided).  The exact answer is given
+	// whatever the option holds.
+	TEST_CASE("[GF-34] the retired max_cover_products has no effect on the exact verdict") {
 		auto [atoms, aps] = mixed_two_type_fixture();
 		REQUIRE(atoms.size() == 4);
 		const size_t saved = max_cover_products_param;
 		max_cover_products_param = 1;
-		CHECK_FALSE(guard_feasible(
+		CHECK(guard_feasible(
 			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
 		max_cover_products_param = saved;
 		CHECK(guard_feasible(

@@ -1984,7 +1984,7 @@ ltl_to_safety_formula_full(tref fm,
 		// their own abstraction exactly, as the realizability check
 		// takes them
 		if (unrealizable && game_source.game_skeleton.empty()
-			&& !ltl_verdict_incomplete && !ltl_verdict_undecided
+			&& !ltl_verdict_undecided
 			&& loss_refutes)
 				*unrealizable = true;
 		return none();
