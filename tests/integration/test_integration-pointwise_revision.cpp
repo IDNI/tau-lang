@@ -571,7 +571,7 @@ TEST_CASE("pwr/history: the fold stops when the time budget has run out") {
 	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
 	size_t reads = 0;
 	time_budget_handled budget(std::chrono::seconds(0));
-	fold_run_history<node_t> fold(0, 2, 2, [&](tref, int_t) -> tref {
+	fold_run_history<node_t> fold(0, 2, [&](tref, int_t) -> tref {
 		++reads;
 		return nullptr;
 	});
@@ -589,7 +589,7 @@ TEST_CASE("pwr/history: the fold stops when the memory budget is reached") {
 		~restore_cap() { tref_budget_param = saved; }
 	} restore;
 	tref_budget_param = 0;
-	fold_run_history<node_t> fold(0, 2, 2, [](tref, int_t) -> tref {
+	fold_run_history<node_t> fold(0, 2, [](tref, int_t) -> tref {
 		tref_budget_param = 1;
 		return nullptr;
 	});
@@ -631,7 +631,7 @@ TEST_CASE("pwr/history: every value left open is split on") {
 			}
 			if (!apart) update = "G(" + update + ")";
 			CAPTURE( update );
-			fold_run_history<node_t> fold(0, 2, 2,
+			fold_run_history<node_t> fold(0, 2,
 				[](tref, int_t) -> tref { return nullptr; });
 			tref out = fold(spec_or_fail((update + ".").c_str()));
 			CHECK( fold.failure == "" );
@@ -657,7 +657,7 @@ TEST_CASE("pwr/history: a value left open inside another is split on") {
 		clause + " && G((o3[t]:bv[1] = 1) || !" + inner + ")" })
 	{
 		CAPTURE( update );
-		fold_run_history<node_t> fold(0, 2, 2,
+		fold_run_history<node_t> fold(0, 2,
 			[](tref, int_t) -> tref { return nullptr; });
 		tref out = fold(spec_or_fail((update + ".").c_str()));
 		CHECK( fold.failure == "" );
