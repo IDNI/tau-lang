@@ -834,26 +834,51 @@ result<tref> refuse_undecided_calls(const rewriter::rules& rules, tref fm) {
 
 /**
  * @internal
- * @brief Applies @p rules round by round until a state repeats.
+ * @brief Applies @p rules round by round until the formula stops changing.
  *
- *  An expansion that keeps growing never repeats a state: it runs until a
- *  limit of the command is reached (global_limits.h).
+ *  A round that leaves the formula as it was is a fixpoint, unless a rule
+ *  still rewrites it: the rules of the round then led back to the start
+ *  (`a(x) := b(x). b(x) := a(x).`). A formula that comes back to an earlier
+ *  state after a change is a cycle of two rounds or more. Neither is a
+ *  result: the formula reached would still hold unexpanded calls, which
+ *  looks like a real answer to every caller, so both are an error that
+ *  blames the definitions, as in expand_defs_until_settled. An expansion
+ *  that keeps growing never repeats a state: it runs until a limit of the
+ *  command is reached (global_limits.h).
  * @tparam node Tree node type.
  * @param rules The rules of the expansion.
  * @param fm Formula to expand.
- * @return The formula reached.
+ * @return The formula reached, or an error report if the expansion cycles.
  * @throws limit_reached when a limit of the command is reached first.
  * @endinternal
  */
 template <NodeType node>
 result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 	result<tref> r;
-	std::unordered_set<tref> visited;
+	auto oscillates = [&r](tref at) {
+		return r.with_error(code::solver_error,
+			"definition expansion oscillates without "
+			"reaching a normal form; the definitions in use "
+			"are most likely non-terminating for this "
+			"argument",
+			{{label::value, truncate_for_message(TAU_TO_STR(at))}});
+	};
+	// the start belongs to the states: coming back to it is a cycle
+	std::unordered_set<tref> visited{ fm };
 	for (;;) {
 		check_limits();
 		TAU_TRY(fm, refuse_undecided_calls<node>(rules, fm));
-		fm = nso_rr_apply<node>(rules, fm);
-		if (!visited.insert(fm).second) return r.with_value(fm);
+		tref next = nso_rr_apply<node>(rules, fm);
+		if (next == fm) {
+			// A cycle closing within one round leaves fm as it was
+			// too: a rule that still rewrites it tells it apart.
+			for (const auto& rule : rules)
+				if (nso_rr_apply<node>(rule, fm) != fm)
+					return oscillates(fm);
+			return r.with_value(fm);
+		}
+		fm = next;
+		if (!visited.insert(fm).second) return oscillates(fm);
 	}
 }
 
