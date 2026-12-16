@@ -225,9 +225,13 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 	// A stream declared on an earlier line keeps the type it was declared
 	// with: an annotation of another type on it is a conflict, as two
 	// annotations of one stream in one specification are.
+	// The stored layout is a tuple even if its name now denotes a
+	// scalar. Comparing the two names in the current registry alone
+	// would accept an explicit scalar alias on that tuple.
 	if (is_stream && r.locally_typed)
 		if (size_t declared = reg.stream_type(key.first);
-			declared && !reg.same_type(declared, adt_sid))
+			declared && (!reg.is_tuple(adt_sid)
+				|| !reg.same_type(declared, adt_sid)))
 			return conflict();
 	if (!have) {
 		// Only an error when this spec itself declares a type: a printed-
@@ -333,15 +337,18 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 			+ static_cast<std::ptrdiff_t>(path_sids.size()), m->path.end());
 		r.members.push_back({ std::move(name), m->base_type, std::move(suffix) });
 	}
-	if (ann_sid) {
-		if (!reg.is_tuple(ann_sid)) return annotation_conflict();
-		const auto& ann_mems = reg.members(ann_sid);
+	// An explicit annotation of the whole stream must match the
+	// saved members too. A later declaration may have kept the name
+	// while changing a member's path or type.
+	if (ann_sid || (pinned && r.locally_typed)) {
+		if (ann_sid && !reg.is_tuple(ann_sid)) return annotation_conflict();
+		const auto& ann_mems = reg.members(ann_sid ? ann_sid : adt_sid);
 		bool same = ann_mems.size() == r.members.size();
 		for (size_t i = 0; same && i < ann_mems.size(); ++i)
 			same = ann_mems[i].path == r.members[i].suffix
 				&& is_same_ba_type<node>(ann_mems[i].base_type,
 					r.members[i].base_type);
-		if (!same) return annotation_conflict();
+		if (!same) return ann_sid ? annotation_conflict() : conflict();
 	}
 	return rep.with_value(std::move(r));
 }
