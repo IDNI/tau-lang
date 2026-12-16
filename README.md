@@ -5474,8 +5474,9 @@ names, so raising it during a run brings back no step already dropped.
 
 * `output-prefer`: soft preferences on the outputs of each step, as
 `stream=value` entries separated by commas, the first the strongest. A value
-is written as in an input file, and `prev` asks for the value the stream took
-at the step before. A step keeps all of them when it can, otherwise each one
+is written as in an input file (commas inside brackets, braces,
+parentheses or double quotes do not separate entries), and `prev` asks for the value
+the stream took at the step before. A step keeps all of them when it can, otherwise each one
 in order that still leaves a move. Only the outputs the step solves for are
 chosen this way; an output the strategy fixes, or a stream the step does not
 solve, keeps its value. An output that the inputs of a step leave free drops
