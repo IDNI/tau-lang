@@ -235,6 +235,61 @@ add_repl_test(normalize_cmd-fp_rotating_arguments_two_steps_back
 add_repl_test(normalize_cmd-fp_delayed_helper
 	"h[0](x) := F. h[1](x) := F. h[n](x) := T. f[0](x) := F. f[1](x) := F. f[n](x) := h[n-2](x). normalize f(x)"
 	"%1: T[\r\n]")
+# The calls a step makes are templates of the state also in an argument of
+# another call, with a second index, or of a relation that selects its rule
+# by its arguments at arguments that change. g(1,1,1,x) is 1, 1, 1, x, 1,
+# ...: three equal values, then a loop, so F, the fallback (devel answered
+# T, comparing the last values of the call alone).
+set(_fp_rot4 "g[0](a,b,c,d) := a. g[n](a,b,c,d) := g[n-1](b,c,d,a)")
+add_repl_test(normalize_cmd-fp_call_in_an_argument_loops
+	"${_fp_rot4}. p(y) := y = 1. f[n](x) := p(g[n](1,1,1,x)). normalize f(x)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|too early")
+add_repl_test(normalize_cmd-fp_call_in_an_argument_fixed_point
+	"${_fp_rot4}. p(y) := y = 1. f[n](x) := p(g[n](1,1,1,1)). normalize f(x)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|too early")
+add_repl_test(normalize_cmd-fp_call_with_a_second_index_loops
+	"g[0,0](a,b,c,d) := a. g[n,0](a,b,c,d) := g[n-1,0](b,c,d,a). f[n](x) := g[n,0](1,1,1,x) = 1. normalize f(x)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|too early")
+add_repl_test(normalize_cmd-fp_patterned_relation_at_changing_arguments_loops
+	"r[0](a,b,c,d) := a. r[n](0,0,0,0) := 0. r[n](a,b,c,d) := r[n-1](b,c,d,a). f[n](x) := r[n](1,1,1,x) = 1. normalize f(0)"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|too early")
+# A rule with a reference in the argument of another, the call reached
+# through it at the same index: R(0,0,1) holds at 3, and from then on.
+add_repl_test(normalize_cmd-fp_rotating_disjunction
+	"R[0](x,y,z) := F. R[n](x,y,z) := x = 1 || R[n-1](y,z,x). normalize R(0,0,1)"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|too early")
+# h has a value at index 0 only: f reads h[n-1] at every n, which the
+# definitions leave open. An error that names the call, not a search that
+# never ends.
+add_repl_test(normalize_cmd-fp_call_no_rule_gives_a_value
+	"h[0](x) := x. f[n](x) := h[n-1](x) = 1. normalize f(x)"
+	"no rule of the recurrence applies to a call it makes[^\r\n]*h\\[" NO_FAIL_REGEX
+	TIMEOUT 120)
+# u has no rule at all, so its value at each index is open, but every f[i]
+# is T whatever it is: the fixed point is T, not an error.
+add_repl_test(normalize_cmd-fp_call_no_rule_absorbed
+	"f[0](x) := T. f[n](x) := f[n-1](x) || u[n](x). normalize f(x)"
+	"%1: T[\r\n]" FAIL_REGEX "rror|no rule")
+# A relation that selects its rule by its arguments, called with constants
+# that run through 32 values: a loop of period 32, so the fallback T.
+set(_fp_cycle5 "r[0]({0}:bv[5]) := T. r[0](x:bv[5]) := F. r[n](x:bv[5]) := r[n-1](x + {1}:bv[5])")
+add_repl_test(normalize_cmd-fp_patterned_long_period
+	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror")
+# Each of the 32 calls the state holds takes, at each index, one round of the
+# rules from the values at the index before: about p^2 rewrites of the
+# recursive rule for a period p (1552 here), not an unfolding down to index 0
+# at each index, about p^3 (16928 here; at bv[8] that took minutes).
+add_repl_test(normalize_cmd-fp_patterned_long_period_rule_rounds
+	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
+	"r\\[n\\]\\(x\\) := r\\[n-1\\]\\(x\\+{ 1 }:bv\\[5\\]\\)\\. hits: +[0-9]?[0-9]?[0-9]?[0-9][\r\n]"
+	FAIL_REGEX "%1: F|rror" FLAGS --benchmarks true)
+# The calls the state holds are bounded by max-enum-steps, as the
+# enumeration is.
+add_repl_test(normalize_cmd-fp_state_bounded_by_max_enum_steps
+	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
+	"holds more than 10 calls" FAIL_REGEX "%1: "
+	FLAGS --max-enum-steps 10)
 
 # The same hang, one step removed: a FUNCTIONAL definition's argument types
 # used to leak into the surrounding scope (open_same_type assigned in the
