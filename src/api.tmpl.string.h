@@ -921,7 +921,7 @@ result<bool> api<node>::can_extend(interpreter<node>& i,
 		result<bool> r;
 		// a parse error first, as the contract says; then the free
 		// variables of the revision as written
-		TAU_TRY(tref formula, get_formula(psi));
+		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false));
 		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
 		auto verdict = r.merge_take(i.can_extend(formula));
@@ -936,7 +936,7 @@ result<bool> api<node>::update(interpreter<node>& i, const std::string& psi) {
 		result<bool> r;
 		// a parse error first, as the contract says; then the free
 		// variables of the revision as written
-		TAU_TRY(tref formula, get_formula(psi));
+		TAU_TRY(tref formula, read_formula_input<node>(psi, true, false));
 		if (has_free_revision(psi, r)) return r.with_assert_check_value(false);
 		warn_implicit_always<node>(formula, r);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));

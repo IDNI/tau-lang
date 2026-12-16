@@ -87,6 +87,53 @@ void refused(const result<T>& verdict, const diagnostics& refusal) {
 
 } // namespace
 
+TEST_CASE("a parsed subformula takes its time scope from its caller"
+	* doctest::skip(!ltlsynt_available()))
+{
+	using a = api<node_t>;
+	using t = tree<node_t>;
+	const std::string part = "(o194[t]:sbf = 1) && F(o195[t]:sbf = 1)";
+	const std::string rest = "G([t > 0] -> o194[t]:sbf = 0)";
+	// Both outputs can be 1 at step zero, then o194 stays 0.
+	auto direct = a::sat("F (" + part + ") && " + rest);
+	REQUIRE(direct.has_value());
+	REQUIRE(direct.value());
+	auto suffix = a::get_formula(rest);
+	REQUIRE(suffix.has_value());
+	auto check = [&](tref body) {
+		INFO(a::to_str(body));
+		auto query = t::build_wff_and(
+			t::build_wff_sometimes(body), suffix.value());
+		auto answer = a::sat(query);
+		INFO(report_of(answer.report()));
+		REQUIRE(answer.has_value());
+		CHECK(answer.value());
+		auto alone = a::sat(body);
+		CHECK_FALSE(alone.has_value());
+		CHECK(report_of(alone.report()).find("too open") != std::string::npos);
+	};
+	for (bool mixed : {false, true}) {
+		CAPTURE(mixed);
+		auto body = mixed ? a::get_formula_or_term(part) : a::get_formula(part);
+		REQUIRE(body.has_value());
+		check(body.value());
+		auto raw = mixed ? a::get_formula_or_term(part, false)
+			: a::get_formula(part, false);
+		REQUIRE(raw.has_value());
+		auto inferred = a::infer(raw.value());
+		INFO(report_of(inferred.report()));
+		REQUIRE(inferred.has_value());
+		check(inferred.value());
+	}
+	auto explicit_g = a::get_formula(
+		"G(o194[t]:sbf = 1) && F(o195[t]:sbf = 1)");
+	REQUIRE(explicit_g.has_value());
+	auto strict = a::sat(t::build_wff_and(
+		t::build_wff_sometimes(explicit_g.value()), suffix.value()));
+	REQUIRE(strict.has_value());
+	CHECK_FALSE(strict.value());
+}
+
 // The streams are named for this file: a stream's type holds for the whole
 // process. o__warmup is a bv[1] stream here, the type of the marker Tau
 // gives a kept warm-up: a user's o__warmup of another type, though refused,
