@@ -57,6 +57,7 @@ set(TESTS
 	algorithm_b
 	algorithm_d
 	ltl_aba_open_points
+	qlt_route_differential
 	ltl_aba_limit_polls
 	data_game_closed_regions
 	cli_options

@@ -986,7 +986,10 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 		LOG_DEBUG << "Algorithm D verdict: "
 			<< (realizable ? "realizable" : "unrealizable");
 
-		if (!realizable) { return r.with_value(synthesis_unrealizable<node>()); }
+		if (!realizable) {
+			count_ltl_route("qlt algorithm D");
+			return r.with_value(synthesis_unrealizable<node>());
+		}
 
 		// Realizable: call ltlsynt for the strategy automaton.
 		//
@@ -1020,6 +1023,7 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 			sol.skeleton = strategy_skeleton;
 			sol.output_props = D_outs;
 			TAU_TRY(sol.aut, parse_hoa(hoa_text));
+			count_ltl_route("qlt algorithm D");
 			return r.with_value(synthesis_solved(sol));
 		}
 	} else if (alg_d_mode) {
@@ -1073,6 +1077,7 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 			LOG_DEBUG << "No input variable: Algorithm A synthesises";
 			TAU_TRY(auto alg_a_syn,
 				solve_ltl_aba_algorithm_a<node>(fm, sol.atoms));
+			if (alg_a_syn) count_ltl_route("qlt algorithm A");
 			return r.with_value(std::move(alg_a_syn));
 		}
 		if (alg_a_mode)
@@ -1170,6 +1175,7 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 					trivial.const_outputs.clear();
 					trivial.executable = false;
 				}
+				count_ltl_route("qlt constant output");
 				return r.with_value(synthesis_solved(trivial));
 			}
 			// Has input vars: Algorithm B required for soundness.
@@ -1185,6 +1191,7 @@ static result<propositional_synthesis<node>> qlt_try_propositional_synthesis(
 				return r.with_value(synthesis_declined<node>());
 			}
 			TAU_TRY(auto solved, std::move(alg_b_syn));
+			if (solved) count_ltl_route("qlt algorithm B");
 			return r.with_value(std::move(solved));
 		}
 		if (!alg_a_can_classify_ok)

@@ -982,6 +982,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		};
 		auto first = decide(parts_first);
 		if (first.has_value()) {
+			if (parts_first) count_ltl_route("parts");
 			const bool verdict = first.value();
 			r.merge(std::move(first));
 			return r.with_value(verdict);
@@ -1001,6 +1002,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 			std::move(tried));
 		auto verdict = r.merge_take(std::move(second));
 		if (!verdict) return r;
+		if (!parts_first) count_ltl_route("parts");
 		return r.with_value(*verdict);
 	}
 
@@ -1059,6 +1061,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		};
 		auto safety = by_fixpoints();
 		if (safety.has_value()) {
+			count_ltl_route("fixpoints");
 			const bool verdict = safety.value();
 			r.merge(std::move(safety));
 			return r.with_value(verdict);
@@ -1134,6 +1137,7 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 	// conjunction of n response properties G(a -> F b) took seconds from
 	// n = 6 on, minutes from n = 7, all of it in the data game.
 	if (abstraction_is_exact<node>(maybe ? *maybe : partial, r)) {
+		count_ltl_route("exact abstraction");
 		if (!maybe) return unrealizable("independent propositions");
 		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (independent "
 			"propositions)";
@@ -1170,6 +1174,8 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		}
 		const bool wins = game.value() == data_game_verdict::realizable;
 		r.merge(std::move(game));
+		count_ltl_route(formulas ? "data game on formulas"
+			: "data game on codes");
 		if (output) LOG_INFO << "[ltl_aba] " << (wins
 			? "REALIZABLE" : "UNREALIZABLE") << " (data game)";
 		return wins;
