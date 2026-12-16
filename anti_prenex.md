@@ -1883,11 +1883,26 @@ unequal until `y := a` turns `f` into `a`.
   `f₀ = f₁` more likely.
 - **Deep, one pass, chained — two stages at the conjunction.** ONE traversal
   of the conjunction. MATCH first: the `X`-free positive equation conjuncts
-  in content order, each rewritten by the pins admitted so far and then
+  in DEPENDENCY ORDER, each rewritten by the pins admitted so far and then
   tested — a conjunct that is, or thereby BECOMES, a pin JOINS the
   environment for the conjuncts after it, so chained pins propagate within
   the pass, the environment kept idempotent (a new witness rewritten by the
-  pins in force, the ranges in force rewritten by the new pin). Then REWRITE
+  pins in force, the ranges in force rewritten by the new pin).
+  DEPENDENCY ORDER: a candidate one side of which is a lone variable `y`
+  not free in the other side DEFINES `y`; with a lone variable on each
+  side it defines both. Every candidate READS its free variables, the one
+  it defines aside — a candidate between two lone variables reads both. A
+  candidate comes after every candidate that defines a variable it reads.
+  Content order (§1) decides among the candidates free to come next, and
+  among those on a cycle, which no order satisfies. A positive equation
+  the stage reads without its being a candidate defines nothing and is
+  placed by what it reads.
+  WHY: a pin is judged when it joins — by the width guard, by the cap —
+  against the witnesses as they stand then. Met after what it reads, a
+  witness is as resolved as it will get, a constant where the chain is
+  constant, and no range in force has to be rewritten for it. The chaining
+  stays for what the order cannot settle: a pin that shows only once its
+  conjunct is rewritten, and a cycle. Then REWRITE
   every conjunct under the environment the match ended with: the equations
   at the conjunction — a pinning one under the environment RE-DERIVED
   WITHOUT IT, the match rerun over the other candidates with its variable
