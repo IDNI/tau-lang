@@ -114,6 +114,12 @@ result<tref> good_splitter_using_function(tref f, tref clause,
 	using node = tau_lang::node<BAs...>;
 	using tau = tree<node>;
 	result<tref> r;
+	// The points of an order that is no Boolean algebra (qlt) have no xor:
+	// norm_equation leaves `x != y` as it is, so there is no `g != 0` to
+	// shrink, and rebuilding one from the left operand would change the
+	// literal. Such a literal has no splitter of this kind.
+	if (pack_type_is_non_aba_omcat<node>(find_ba_type<node>(f)))
+		return r.with_value(clause);
 	tref func = norm_equation<node>(f);
 	if (tau::get(func).equals_T() || tau::get(func).equals_F())
 		return r.with_value(clause);
@@ -439,8 +445,11 @@ result<std::pair<tref, splitter_type>> nso_tau_splitter(tref fm,
 			if (r.has_error()) return false;
 
 			size_t type_f = find_ba_type<node>(neq);
-			// Check that term is typed
-			if (type_f > 0) {
+			// Check that term is typed. The conversion needs the
+			// `g != 0` form of norm_equation, which a qlt literal
+			// (no xor) does not have: its trimmed left operand is
+			// not a difference, and `x >= c` would admit x = c.
+			if (type_f > 0 && !pack_type_is_non_aba_omcat<node>(type_f)) {
 				for (tref c : constants) {
 					// Try to convert f != 0 to f >= c
 					// First check that types match
