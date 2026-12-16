@@ -662,6 +662,10 @@ private:
 	/// eval_cmd() is evaluating.
 	htref cli_as_written_;
 	tref cmd_as_written_ = nullptr;
+	/// The tuple formals recorded by the definitions read before the last
+	/// make_cli(); a definition the REPL refuses after reading it puts its
+	/// symbol's records back (def_rr_cmd).
+	decltype(io_context<node>::adt_formals) adt_formals_before_;
 	// Set by on_repl_key (Ctrl-C) to abort the current run on the next
 	// resume, instead of treating the (empty) submit as a stream value.
 	bool run_abort_ = false;
