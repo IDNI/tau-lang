@@ -761,6 +761,8 @@ struct off_typer {
 				deferred_casts.push_back(self);
 				return self;
 			}
+			take_bound_types(sub, it);
+			if (err) return -1;
 			for (tref g : sub.guards_out) extra_guards.push_back(g);
 			// a constant 0 divisor inside the cast makes the term
 			// valueless, cast or not
@@ -958,6 +960,23 @@ struct off_typer {
 			else sub.outer_bound_types.erase(k);
 	}
 
+	/// The types the typer @p sub of the operand of the cast item @p it
+	/// gave the binders around the cast reach their groups here: a variable
+	/// has one type in and out of a cast, and a term binder without a type
+	/// ranges over the type of its body, so
+	/// `fex x ((bv[8]) (x & {1}:bv[4]))` is a type error, as with
+	/// `fex x:bv[4]`.
+	void take_bound_types(off_typer& sub, const item& it) {
+		for (const auto& [k, g] : sub.outer_bound) {
+			auto f = it.bsegs.find(k);
+			if (f == it.bsegs.end()) continue;
+			const auto& sg = sub.segs[sub.find(g)];
+			if (!sg.type || sg.zero || type_needs_param<node>(sg.type))
+				continue;
+			set_type(f->second, sg.type, k);
+		}
+	}
+
 	/// Types again the operands of the deferred casts, now that the
 	/// variables of the term are known to the resolver.
 	void retype_deferred_casts() {
@@ -971,6 +990,8 @@ struct off_typer {
 			auto [typed, ok] = sub.type_term(operand, 0);
 			if (sub.err) { fail(*sub.err); return; }
 			if (!ok) { pending_cast = true; continue; }
+			take_bound_types(sub, it);
+			if (err) return;
 			for (tref g : sub.guards_out) extra_guards.push_back(g);
 			// a constant 0 divisor inside the cast makes the term
 			// valueless, cast or not
