@@ -181,14 +181,29 @@ TEST_SUITE("bv literals read in many spellings") {
 		CHECK( bitvector_parser::tree::node_count() == before );
 	}
 
+	TEST_CASE("leading white space preserves bitvector prefixes") {
+		tref ty = bv_type<node_t>(8);
+		auto five = ba_constants<node_t>::get("5", ty);
+		REQUIRE( five.has_value() );
+		for (const auto& s : { " 0x05", "\t0x05", "\n0X005\r", " 0b101 ",
+				"\r\n0B00101", "\v\f0x5", " #x05", " #b101" }) {
+			CAPTURE(s);
+			auto r = ba_constants<node_t>::get(s, ty);
+			CHECK( r.has_value() );
+			if (r.has_value()) CHECK( r.value().first == five.value().first );
+		}
+	}
+
 	// What does not give a constant is read as written.
 	TEST_CASE("a literal past the width or malformed is still refused") {
 		tref ty = bv_type<node_t>(8);
 		CHECK( !ba_constants<node_t>::get("000256", ty).has_value() );
 		CHECK( !ba_constants<node_t>::get("0x0100", ty).has_value() );
 		CHECK( !ba_constants<node_t>::get("00x5", ty).has_value() );
-		// 0x is #x only at the start of the literal, as before
-		CHECK( !ba_constants<node_t>::get("\t0x05", ty).has_value() );
+		for (const auto& s : { " 0x", " 0x 5", " 0B102", " 0b1 0", " 0x100" }) {
+			CAPTURE(s);
+			CHECK( !ba_constants<node_t>::get(s, ty).has_value() );
+		}
 		CHECK( ba_constants<node_t>::get("000255", ty).has_value() );
 	}
 }
