@@ -2351,18 +2351,25 @@ struct data_game_strategy {
 
 	// Starts the play from `prior` instead of values of its own:
 	// prior[s][k-1] is the value of stream s k steps before the first step
-	// played. False when the initial vertex is not won from them.
+	// played. False means the initial vertex is lost. Missing values and
+	// undecided positions are errors.
 	result<bool> start_from(const std::vector<std::vector<tref>>& prior) {
 		result<bool> r;
 		window win(streams.size(), std::vector<tref>(depth + 1, nullptr));
 		for (size_t s = 0; s < streams.size(); ++s)
 			for (size_t k = 1; k <= depth; ++k) {
 				if (s >= prior.size() || k > prior[s].size()
-					|| !prior[s][k - 1]) return r.with_value(false);
+					|| !prior[s][k - 1])
+					return r.with_error(code::invalid_argument,
+						"a value the data game needs before its first "
+						"step is missing", {{label::name, streams[s].name}});
 				win[s][k] = prior[s][k - 1];
 			}
 		TAU_TRY(auto won, won_from(win));
-		if (!won || !*won) return r.with_value(false);
+		if (!won) return r.with_error(code::solver_error,
+			"the data game cannot decide whether it wins from the supplied "
+			"values before its first step");
+		if (!*won) return r.with_value(false);
 		TAU_TRY(bool view_ok, restart_view(win));
 		(void)view_ok;
 		before.assign(streams.size(), {});
