@@ -213,6 +213,15 @@ add_repl_test(normalize_cmd-fp_two_step_cycle_last
 add_repl_test(normalize_cmd-fp_two_step_cycle_without_base_rules
 	"g[n](x):sbf := g[n-2](x)'. normalize g(y:sbf) fallback y:sbf"
 	"%1: y[\r\n]")
+# g[1](y) = g[0](y)y | g[0](y)y' is g[0](y), which the normalizer writes
+# as the Boolean function of y it is, g[0](0)y' | g[0](1)y. Comparing the
+# two values reads calls of one function on different arguments: read as
+# values of their own they differ, as the normalizer reads them they are
+# the same, which is the fixed point.
+add_repl_test(normalize_cmd-fp_call_and_its_boole_expansion
+	"g[n](x):sbf := (g[n-1](x) & x) | (g[n-1](x) & x'). normalize g(y:sbf) fallback y:sbf"
+	"%1: g\\[0\\]\\(0\\)y'\\|g\\[0\\]\\(1\\)y[\r\n]"
+	FAIL_REGEX "could not be decided|Error")
 # rotate(0,0,1) is 1, 0, 0, 1, ...: its next value is the one of (0,1,0),
 # not one of its own, so two equal values are not a fixed point.
 add_repl_test(normalize_cmd-fp_rotating_arguments_loop

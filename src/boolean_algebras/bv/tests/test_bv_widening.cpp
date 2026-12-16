@@ -2480,16 +2480,18 @@ TEST_SUITE("bv widening - D4 cap propagation through the guarded entry points") 
 		CHECK(!is_non_temp_nso_unsat<node_t>(fm).value_or(false));
 	}
 
-	TEST_CASE("is_nso_impl and are_nso_equivalent answer false") {
+	TEST_CASE("is_nso_impl and are_nso_equivalent report the cap") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
 		tref f1 = parse_wff_or_fail("o:bv[8] = x * y");
 		tref f2 = parse_wff_or_fail("o:bv[8] = x + y");
 		CHECK(!is_nso_impl<node_t>(f1, f2).value_or(false));
-		CHECK(!are_nso_equivalent<node_t>(f1, f2));
+		auto eq = are_nso_equivalent<node_t>(f1, f2);
+		CHECK(!eq.has_value());
+		CHECK(eq.has_error());
 	}
 
-	TEST_CASE("are_bf_equal answers false") {
+	TEST_CASE("are_bf_equal reports the cap") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
 		auto opts = tau::get_options{ .parse = { .start = tau::bf } };
@@ -2497,7 +2499,62 @@ TEST_SUITE("bv widening - D4 cap propagation through the guarded entry points") 
 		tref t2 = tree<node_t>::get("x:bv[8] + y:bv[8]", opts).value_or(nullptr);
 		REQUIRE(t1 != nullptr);
 		REQUIRE(t2 != nullptr);
-		CHECK(!are_bf_equal<node_t>(t1, t2));
+		auto eq = are_bf_equal<node_t>(t1, t2);
+		CHECK(!eq.has_value());
+		CHECK(eq.has_error());
+	}
+
+	// The comparison with the first candidate is undecided under the cap,
+	// the one with the second is decided equal: the answer is "equal",
+	// whatever the first said. The candidates of a fixed point's classes
+	// are pairwise different, so one decided equal settles the class.
+	TEST_CASE("is_bf_same_to_any_of passes an undecided comparison to an equal one") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		auto opts = tau::get_options{ .parse = { .start = tau::bf } };
+		tref t1 = tree<node_t>::get("x:bv[8] * y:bv[8]", opts).value_or(nullptr);
+		tref t2 = tree<node_t>::get("x:bv[8] + y:bv[8]", opts).value_or(nullptr);
+		REQUIRE(t1 != nullptr);
+		REQUIRE(t2 != nullptr);
+		trefs previous{ t2, t1 };
+		auto same = is_bf_same_to_any_of<node_t>(t1, previous);
+		REQUIRE(same.has_value());
+		CHECK(same.value());
+		trefs undecided_only{ t2 };
+		auto open = is_bf_same_to_any_of<node_t>(t1, undecided_only);
+		CHECK(!open.has_value());
+		CHECK(open.has_error());
+	}
+
+	TEST_CASE("is_nso_equivalent_to_any_of passes an undecided comparison to an equivalent one") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		tref f1 = parse_wff_or_fail("o:bv[8] = x * y");
+		tref f2 = parse_wff_or_fail("o:bv[8] = x + y");
+		trefs previous{ f2, f1 };
+		auto same = is_nso_equivalent_to_any_of<node_t>(f1, previous);
+		REQUIRE(same.has_value());
+		CHECK(same.value());
+	}
+
+	// z = 0 is equivalent to z = 0 || (z = 0 && o = x * y), and the cap
+	// stops the normalization of every implication between them. The
+	// equivalence is undecided, which is no "not equivalent": z = 0 is no
+	// splitter of the formula, and was taken as one. The candidate is not
+	// taken, and the search goes on (it ends with a splitter it decided, or
+	// with the bad splitter); why it was not taken stays in the report.
+	TEST_CASE("is_splitter takes no candidate whose equivalence is undecided") {
+		bv_widening_scope widen;
+		bv_max_width_scope cap(12);
+		tref fm = parse_wff_or_fail(
+			"z:bv[8] = 0 || (z:bv[8] = 0 && o:bv[8] = x * y)");
+		tref s = parse_wff_or_fail("z:bv[8] = 0");
+		REQUIRE(tau::get(fm) != tau::get(s));
+		auto r = is_splitter<bas_pack>(fm, s);
+		REQUIRE(r.has_value());
+		CHECK_FALSE(r.value());
+		// the undecided equivalence, kept as a warning of the candidate
+		CHECK(report_has_code(r.report(), code::warning));
 	}
 
 	TEST_CASE("is_tau_impl and are_tau_equivalent answer false") {

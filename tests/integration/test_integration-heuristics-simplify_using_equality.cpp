@@ -661,7 +661,7 @@ TEST_SUITE("simplify_using_equality: non-conjunctive sub-formulas") {
 		tref expected = tau::build_wff_and(
 			tau::build_wff_imply(x0, y0),
 			tau::build_wff_imply(y0, z0));
-		CHECK( are_nso_equivalent<node_t>(res, expected) );
+		CHECK( are_nso_equivalent<node_t>(res, expected).value() );
 	}
 
 	TEST_CASE("reverse implication chain keeps both links") {
@@ -677,7 +677,7 @@ TEST_SUITE("simplify_using_equality: non-conjunctive sub-formulas") {
 		tref expected = tau::build_wff_and(
 			tau::build_wff_rimply(y0, x0),
 			tau::build_wff_rimply(z0, y0));
-		CHECK( are_nso_equivalent<node_t>(res, expected) );
+		CHECK( are_nso_equivalent<node_t>(res, expected).value() );
 	}
 
 	TEST_CASE("equivalence chain keeps both links") {
@@ -693,7 +693,7 @@ TEST_SUITE("simplify_using_equality: non-conjunctive sub-formulas") {
 		tref expected = tau::build_wff_and(
 			tau::build_wff_equiv(x0, y0),
 			tau::build_wff_equiv(y0, z0));
-		CHECK( are_nso_equivalent<node_t>(res, expected) );
+		CHECK( are_nso_equivalent<node_t>(res, expected).value() );
 	}
 }
 
@@ -748,7 +748,7 @@ TEST_SUITE("simplify_using_equality: self-containing representatives") {
 			REQUIRE( res_r.has_value() );
 			tref res = res_r.value();
 			REQUIRE(res != nullptr);
-			CHECK( are_nso_equivalent<node_t>(res, fm) );
+			CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 		}
 	}
 }
