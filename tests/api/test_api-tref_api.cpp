@@ -961,6 +961,28 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(report_has_code(inferred.report(), code::type_error));
 		CHECK(!report_has_code(inferred.report(), code::internal_error));
 	}
+#if defined(TAU_PACK_HAS_BA_BV)
+	// An expression infer refuses must not pin the types of its streams:
+	// they feed the inference of every later spec.
+	TEST_CASE_FIXTURE(api_fixture, "infer refused leaves stream types unset") {
+		// The bare o9301 is beside a future operator but not a conjunct, so
+		// scoping leaves it and the semantic check refuses it.
+		auto refused_r = tau_api::get_formula(
+			"F(o9300[t]:bv[8] = 0) || o9301[t]:bv[8] = 1", false);
+		REQUIRE(refused_r.has_value());
+		CHECK(!tau_api::infer(refused_r.value()).has_value());
+		// o9301 was not typed bv[8] by the refused call.
+		CHECK(tau_api::get_interpreter(
+			"G(o9301[t]:bv[16] = 1).").has_value());
+		// Control: an accepted expression still types its streams.
+		auto accepted_r = tau_api::get_formula(
+			"G(o9302[t]:bv[8] = 0)", false);
+		REQUIRE(accepted_r.has_value());
+		CHECK(tau_api::infer(accepted_r.value()).has_value());
+		CHECK(!tau_api::get_interpreter(
+			"G(o9302[t]:bv[16] = 1).").has_value());
+	}
+#endif // TAU_PACK_HAS_BA_BV
 	TEST_CASE_FIXTURE(api_fixture, "syntactic_term_simplification") {
 		auto t_r = tau_api::get_term("x & x", false);
 		REQUIRE(t_r.has_value());
