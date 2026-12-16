@@ -6,6 +6,8 @@
 // one before the signal takes the course it had before. On Linux a child
 // also gets a parent-death signal, so even a SIGKILL of tau ends it (a
 // bounded child in bounded_call.h, a spawned tool in spawn_capture.tmpl.h).
+// Elsewhere a spawned tool has a guard process that kills its group when
+// the pipe that tau holds closes (parent_death_guard in spawn_capture.tmpl.h).
 // Windows puts each spawned tool in a job object that dies with tau.
 
 #ifndef __IDNI__TAU__CHILD_PROCESSES_H__
