@@ -247,7 +247,8 @@ struct file_input_stream : public serialized_constant_input_stream {
 	/** @brief Rebuild by reopening the file from the beginning; a failed
 	 *  reopen is not reported. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
-	/** @brief Read the next line from the file, without a trailing "\r";
+	/** @brief Read the next line from the file, without a trailing "\r" and,
+	 *  on the first row, without a leading UTF-8 byte order mark;
 	 *  "" at end of file or at a blank row that only blank rows follow, the
 	 *  quiet end of the run; `std::nullopt`, with a pending report, when the
 	 *  file never opened, a read fails or a blank row comes before a value. */
@@ -261,6 +262,9 @@ struct file_input_stream : public serialized_constant_input_stream {
 protected:
 	const std::string filename;
 	std::ifstream file;
+	/// Whether the next row is the first one of the file, which can start
+	/// with a UTF-8 byte order mark.
+	bool first_row = true;
 	/// The step the next row belongs to, once a read has set it.
 	std::optional<size_t> next_row;
 	/// The row last read by `get(time_point)`, and its step.
