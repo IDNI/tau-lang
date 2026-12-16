@@ -2283,6 +2283,7 @@ post_normalization:
 			if (view) i.cached_solution = std::move(view);
 			i.provider_ = std::move(provider);
 			i.compute_lookback_and_initial();
+			i.note_quoted_update_inputs(spec);
 			subtree_map<node, size_t> output_streams, input_streams;
 			if (auto collected = r.merge_take(
 				i.collect_output_streams(spec, output_streams));
@@ -2605,6 +2606,7 @@ post_normalization:
 		if (auto collected = r.merge_take(
 			i.collect_output_streams(clause, output_streams));
 			!collected) return r;
+		i.note_quoted_update_inputs(clause);
 		subtree_map<node, size_t> input_streams;
 		if (auto collected = r.merge_take(
 			i.collect_input_streams(clause, input_streams));
@@ -4217,8 +4219,17 @@ interpreter<node>::step()
 	input_ended = false;
 	// Get inputs for this step
 	auto [step_inputs, _] = build_inputs_for_step(time_point);
-	if (auto reads = provider_->read_set(step_inputs)) step_inputs = *reads;
-	else {
+	if (auto reads = provider_->read_set(step_inputs)) {
+		// A provider keeps the streams its strategy reads. A stream a
+		// quoted update reads before its own step is read at every step
+		// too: the update takes it from the run's history.
+		for (tref v : step_inputs)
+			if (quoted_inputs_.contains(get_var_name<node>(v))
+				&& std::ranges::none_of(*reads, [&](tref n) {
+					return tau::get(n) == tau::get(v); }))
+						reads->push_back(v);
+		step_inputs = *reads;
+	} else {
 		TAU_TRY(step_inputs, appear_within_lookback(step_inputs));
 	}
 	// Get values for inputs which do not exceed time_point
@@ -4745,6 +4756,58 @@ bool interpreter<node>::is_memory_access_valid(const auto& io_vars) const
 	return true;
 }
 
+// The typed input variables read at a fixed time position inside the quoted
+// `{ ... }:tau` constants of the atoms of @p fm that name the update stream u.
+// The formula of such a quote is an update, and an update reads the steps the
+// run played through its fixed positions, which count from the step it takes
+// effect at (prepare_update_at_time_point): a position before 0 is a step
+// before it. The formula of the quote is no part of the specification, so
+// the variables of the specification do not name these streams.
+template <NodeType node>
+static void quoted_update_input_reads(tref fm,
+	std::vector<std::pair<tref, int_t>>& reads)
+{
+	using tau = tree<node>;
+	auto is_u = [](tref n) {
+		const tau& t = tau::get(n);
+		return t.is(tau::variable) && t.child_is(tau::io_var)
+			&& io_var_direction<node>(t.child(0)) == 2
+			&& get_var_name<node>(n) == "u";
+	};
+	auto is_fixed_input = [](tref n) {
+		const tau& t = tau::get(n);
+		return t.is(tau::variable) && t.child_is(tau::io_var)
+			&& io_var_direction<node>(t.child(0)) == 1
+			&& is_io_initial<node>(n) && t.get_ba_type() != 0
+			&& get_var_name<node>(n) != "this";
+	};
+	for (tref a : tau::get(fm).select_all(is_atomic_fm<node>)) {
+		if (!tau::get(a).find_top(is_u)) continue;
+		for (tref b : tau::get(a).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child()
+				&& tau::get(tau::trim(n)).is_ba_constant(); }))
+		{
+			tref main = unpack_tau_constant<node>(b);
+			if (!main) continue;
+			for (tref v : tau::get(main).select_all(is_fixed_input))
+				reads.emplace_back(v, get_io_time_point<node>(v));
+			quoted_update_input_reads<node>(main, reads);
+		}
+	}
+}
+
+/** @internal @copydoc interpreter::note_quoted_update_inputs @endinternal */
+template <NodeType node>
+void interpreter<node>::note_quoted_update_inputs(tref fm) {
+	std::vector<std::pair<tref, int_t>> reads;
+	quoted_update_input_reads<node>(fm, reads);
+	// a position from 0 on is read by the updated specification, at the
+	// steps after the update, like any other of its inputs
+	for (const auto& [v, pos] : reads)
+		if (pos < 0) quoted_inputs_.insert(get_var_name<node>(v));
+}
+
 /** @internal @copydoc interpreter::compute_lookback_and_initial @endinternal */
 template <NodeType node>
 void interpreter<node>::compute_lookback_and_initial() {
@@ -4766,6 +4829,9 @@ void interpreter<node>::compute_lookback_and_initial() {
 		if (is_io_initial<node>(v) && tau::get(v).is_input_variable())
 			fixed_inputs_.emplace(get_var_name<node>(v),
 				get_io_time_point<node>(v));
+	quoted_inputs_.clear();
+	for (const htrefs& part : ubt_ctn) for (const auto& h : part)
+		note_quoted_update_inputs(h->get());
 }
 
 /** @internal @copydoc interpreter::get_executable_spec @endinternal */
@@ -9252,6 +9318,13 @@ result<trefs> interpreter<node>::appear_within_lookback(const trefs& vars){
 				if (fixed_inputs_.contains({get_var_name<node>(v),
 					get_io_time_point<node>(tau::trim(v))}))
 					appeared.emplace_back(v);
+			// A stream a quoted update reads before its own step is read
+			// at every step: the update takes it from the run's history.
+			for (tref v : vars)
+				if (quoted_inputs_.contains(get_var_name<node>(v))
+					&& std::ranges::none_of(appeared, [&](tref n) {
+						return tau::get(n) == tau::get(v); }))
+							appeared.emplace_back(v);
 			for (const trefs& part_alts : step_spec)
 				for (tref spec_part : part_alts)
 					if (!r.merge_take(check(spec_part, t,
@@ -9665,6 +9738,17 @@ result<bool> interpreter<node>::collect_input_streams(tref dnf,
 		return io_var_direction<node>(tn.child(0)) == 1;
 	};
 	trefs in_vars = tau::get(dnf).select_all(is_in_var);
+	// An update the specification assigns to u reads these inputs when it
+	// is applied, so they are opened and recorded like the inputs of the
+	// specification (their quote types them).
+	{
+		std::vector<std::pair<tref, int_t>> quoted;
+		quoted_update_input_reads<node>(dnf, quoted);
+		// only a read before the update's own step needs the stream now;
+		// a later fixed step is a read of the updated specification
+		for (const auto& [v, pos] : quoted)
+			if (pos < 0) in_vars.push_back(v);
+	}
 	for (tref var_node : in_vars) {
 		size_t type_id = tau::get(var_node).get_ba_type();
 		if (type_id == 0)

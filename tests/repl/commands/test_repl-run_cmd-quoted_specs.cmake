@@ -21,3 +21,15 @@ add_multiline_repl_test(run_cmd-quoted_spec_compared_each_step
 	"o3\\[5\\] := [01][\r\n]"
 	STDIN "run 6 steps ${_quoted_spec}.\\n0\\n1\\n2\\n0\\n3\\n0\\nq\\n"
 	TIMEOUT 180 REQUIRES ltlsynt bv)
+
+# A stream that only a quoted update reads, at a fixed step (`i2[-1]`, the
+# step before the one the update takes effect at), is asked at every step and
+# recorded, so the update finds its value. The specification itself never
+# names i2, and the update used to be refused with an invalid memory access.
+# Step 0 gives both inputs 1, so i1 fires the update whichever input is asked
+# first; the later steps give 0 to both.
+add_multiline_repl_test(run_cmd-quoted_update_reads_input_before_its_step
+	"Updated specification"
+	STDIN "run 3 steps G((i1[t]:bv[1] = 1 -> u[t] = { F(o2[t]:bv[1] = i2[-1]:bv[1]) }:tau) && (i1[t]:bv[1] = 0 -> u[t] = 0)).\\n1\\n1\\n0\\n0\\n0\\n0\\nq\\nq\\n"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|invalid memory access|no update was performed"
+	REQUIRES ltlsynt bv)
