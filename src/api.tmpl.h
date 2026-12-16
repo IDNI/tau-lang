@@ -944,10 +944,15 @@ result<tref> api<node>::get_term(const std::string& input, bool simplified) {
 }
 
 template <NodeType node>
-result<tref> api<node>::get_formula(const std::string& input, bool simplified) {
+result<tref> read_formula_input(const std::string& input, bool simplified,
+	bool keep_free_time)
+{
+	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(tref fm, tau::get(input, get_options<node>(tau::wff, simplified)));
+		auto opts = get_options<node>(tau::wff, simplified);
+		opts.keep_free_time = keep_free_time;
+		TAU_TRY(tref fm, tau::get(input, opts));
 		if (!fm) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula");
 		}
@@ -962,6 +967,11 @@ result<tref> api<node>::get_formula(const std::string& input, bool simplified) {
 		return r.with_assert_check_value(resolve_io_vars<node>(
 			*definitions<node>::instance().get_io_context(), fm));
 	});
+}
+
+template <NodeType node>
+result<tref> api<node>::get_formula(const std::string& input, bool simplified) {
+	return read_formula_input<node>(input, simplified, true);
 }
 
 // Parses @p text as a definition whose body is a @p body_type or a ref, and
@@ -1176,12 +1186,13 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 
 template <NodeType node>
 result<tref> read_formula_or_term(const std::string& expr, bool simplified,
-	bool check_time)
+	bool check_time, bool keep_free_time = false)
 {
 	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
 		auto opts = get_options<node>(tau::fm_or_term, simplified);
+		opts.keep_free_time = keep_free_time;
 		if (check_time) opts.check_spec_time = check_spec_time<node>;
 		TAU_TRY(tref e, tau::get(expr, opts));
 		if (!e) {
@@ -1201,7 +1212,7 @@ result<tref> read_formula_or_term(const std::string& expr, bool simplified,
 
 template <NodeType node>
 result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simplified) {
-	return read_formula_or_term<node>(expr, simplified, false);
+	return read_formula_or_term<node>(expr, simplified, false, true);
 }
 
 // Querying
@@ -3300,6 +3311,8 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		// G(A && G(B)) = G(A) && G(B) semantically, so this rewrite is safe.
 		// Only applies when full-LTL operators (F/U/R/W) are absent; with LTL
 		// operators the nesting check is already bypassed.
+		const tref fragment = tau::get(inferred).is(tau::wff)
+			&& open_time_fragment<node>(inferred) ? inferred : nullptr;
 		inferred = unnest_nested_always<node>(inferred);
 		inferred = scope_bare_clauses<node>(inferred);
 		TAU_TRY(inferred, shift_forward_references<node>(inferred));
@@ -3311,6 +3324,7 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 				<< LOG_FM(inferred);
 			return r.with_assert_check_error(code::invalid_argument, "Expression has semantic error");
 		}
+		if (fragment) inferred = fragment;
 		LOG_TRACE << "infer/inferred: " << LOG_FM(inferred);
 		return r.with_assert_check_value(inferred);
 	});

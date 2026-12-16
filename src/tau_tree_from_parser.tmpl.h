@@ -8,6 +8,24 @@
 
 namespace idni::tau_lang {
 
+// A relative read under a temporal operator is already bound. Stop at
+// quoted constants too, since the expression inside has its own time.
+template <NodeType node>
+bool open_time_fragment(tref fm) {
+	using tau = tree<node>;
+	if (!fm || !tau::get(fm).find_top_until([](tref n) {
+		const auto& t = tau::get(n);
+		if (t.is(tau::constraint)) return true;
+		if (!t.is(tau::io_var)) return false;
+		const tref off = t.child(1);
+		return !off || !tau::get(off).has_child() || !tau::get(off)[0].is_integer();
+	}, [](tref n) {
+		return is_temporal_quantifier<node>(n) || tau::get(n).is(tau::ba_constant);
+	})) return false;
+	return !tau::get(fm).find_top(tau_lang::is<node>({
+		tau::wff_A, tau::wff_E, tau::wff_semantic_neg }));
+}
+
 /// The largest step, offset, index, width or count of a specification: half
 /// the range of int_t, so that the sum of two of them is exact.
 inline constexpr uint64_t max_count_literal = static_cast<uint64_t>(
@@ -534,10 +552,12 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			}
 
 		const tref before_scope = transformed;
+		const tref fragment = options.keep_free_time
+			&& open_time_fragment<node>(transformed) ? transformed : nullptr;
 		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
 		transformed = unnest_nested_always<node>(transformed);
 		// before the bare conjuncts beside a future operator are scoped
-		if (options.warn_implicit_always)
+		if (options.warn_implicit_always && !fragment)
 			warn_implicit_always_of_input<node>(transformed, r);
 		transformed = scope_bare_clauses<node>(transformed);
 		{
@@ -568,18 +588,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				const auto& cmd = input[i];
 				if (!cmd.child_is(tau::history_store_cmd)
 					|| !cmd[0].child_is(tau::wff)
-					|| cmd.find_top(tau_lang::is<node>({
-						tau::wff_A, tau::wff_E, tau::wff_semantic_neg })))
-					continue;
-				if (!cmd.find_top_until([](tref n) {
-					return tau::get(n).is(tau::constraint)
-						|| (is_io_var<node>(n) && !is_io_initial<node>(n));
-				}, is_temporal_quantifier<node>)) continue;
+					|| !open_time_fragment<node>(cmd.get())) continue;
 				commands[i] = cmd.get();
 				changed = true;
 			}
 			if (changed) transformed = tau::get(tau::cli, commands);
 		}
+		// Validate the complete input above, then give a fragment back
+		// without inventing G or shifting its written positions.
+		if (fragment) transformed = fragment;
 	}
 	if (options.reget_with_hooks) transformed = reget(transformed);
 
