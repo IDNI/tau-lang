@@ -698,7 +698,9 @@ tref get_new_uninterpreted_constant(tref fm, const std::string& name, size_t typ
 // extracts ref info. returns pair of rr_sig (name id and arity)
 // and vector of its offsets (offset_t)
 template <NodeType node>
-std::pair<rr_sig, std::vector<offset_t>> get_ref_info(tref ref) {
+std::pair<rr_sig, std::vector<offset_t>> get_ref_info(tref ref,
+	bool all_offsets = false)
+{
 	using tau = tree<node>;
 	using tt = tau::traverser;
 	std::pair<rr_sig, std::vector<offset_t>>
@@ -710,7 +712,8 @@ std::pair<rr_sig, std::vector<offset_t>> get_ref_info(tref ref) {
 		if (t.is_integer()) d = t.get_integer();
 		else if (t.get_type() == tau::capture) d = get_payload_int<node>(t);
 		ret.second.emplace_back(t.get_type(), d);
-		break; // consider only first offset for now
+		// the first offset only, unless the caller asks for them all
+		if (!all_offsets) break;
 		// TODO (LOW) support multiindex offsets
 		// need to find a canonical way of enumeration first
 	}
@@ -2622,15 +2625,28 @@ bool is_well_founded(const rr<node>& nso_rr,
 			if (ot == tau::capture)
 				has_relative_rule = true;
 		if (left.second.size() == 0) continue; // no offsets
-		// take only first offset for consideration
+		// take the first offset for the edge, as before
 		offset_t ho = left.second.front();
+		// A later offset the body call steps down from the head's
+		// (`g[n,m] := g[n,m-1]`) makes the call a strictly earlier
+		// index, not a cycle on the head. The other later offsets stay
+		// out of the edge: they tell nothing of a cycle, as the first
+		// offset's equality alone said.
+		auto hos = get_ref_info<node>(get_ref<node>(r.first->get()),
+			true).second;
 		for (const auto& ref : tau::get(r.second).select_all(
 			is<node, tau::ref>))
 		{
-			auto right = get_ref_info<node>(ref);
+			auto right = get_ref_info<node>(ref, true);
 			if (right.second.size() == 0) continue; // no offsets
-			auto& bo = right.second.front();
-			if (ho == bo) graph[left.first].insert(right.first);
+			const auto& bos = right.second;
+			bool steps_down = false;
+			for (size_t i = 1; i < std::min(hos.size(), bos.size()); ++i)
+				if (hos[i].first == tau::capture
+					&& bos[i].first == tau::shift)
+						steps_down = true;
+			if (ho == bos.front() && !steps_down)
+				graph[left.first].insert(right.first);
 		}
 		visited[left.first]  = false;
 		visiting[left.first] = false;
