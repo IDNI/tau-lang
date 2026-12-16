@@ -332,3 +332,58 @@ TEST_SUITE("rr_sig printing") {
 		CHECK( os.str() == "printed_sig[2]/1" );
 	}
 }
+
+TEST_SUITE("definition priority") {
+
+	TEST_CASE("a rule that returns its call still takes precedence") {
+		for (const char* sample : {
+			"p(0) := p(0). p(x) := T. p(0).",
+			"p(x) := F. p(0) := p(0). p(0).",
+			"p[0](x) := p[0](x). p[n](x) := T. p[0](1).",
+			"p(x,x) := p(x,x). p(x,y) := F. p(1,1)." }) {
+			CAPTURE(sample);
+			auto spec = get_nso_rr(sample);
+			REQUIRE(spec.has_value());
+			auto rr = transform_ref_args_to_captures<node_t>(spec.value());
+			auto rules = order_rules_most_specific_first<node_t>(
+				rr.rec_relations);
+			REQUIRE(rules.size() == 2);
+			tref call = rr.main->get();
+			CHECK(rule_rewrites_at<node_t>(rules[0], call));
+			// Keep the call for the solver to diagnose. The other
+			// rule cannot turn this cycle into a truth value.
+			CHECK(nso_rr_apply<node_t>(rules, call) == call);
+		}
+	}
+
+	TEST_CASE("a failed repeated capture cannot claim an untyped call") {
+		auto spec = get_nso_rr("h(x,x) := T. h(x,y) := F. h(0,1).");
+		REQUIRE(spec.has_value());
+		auto rr = transform_ref_args_to_captures<node_t>(spec.value());
+		REQUIRE(rr.rec_relations.size() == 2);
+		// At the tree API a typed reference may sit below a raw
+		// wrapper. Rebuilding that wrapper through tau::get with
+		// hooks on would give it the type of its child.
+		auto raw = [](tref n) {
+			tref ref = unwrap_to_ref<node_t>(n);
+			REQUIRE(ref != nullptr);
+			use_hooks_guard<node_t> off(false);
+			return tau::get(tau::bf, tau::get_typed(tau::bf_ref,
+				ref, tau_type_id<node_t>()));
+		};
+		tref call = raw(rr.main->get());
+		tref body = build_bf_variable<node_t>("z", tau_type_id<node_t>());
+		rewriter::rules rules;
+		for (const auto& r : rr.rec_relations)
+			rules.emplace_back(tau::geth(raw(r.first->get())), tau::geth(body));
+		use_hooks_guard<node_t> on(true);
+		REQUIRE(tau::get(call).get_ba_type() == 0);
+		REQUIRE(may_match<node_t>(rules[0].first->get(), call, nullptr));
+		CHECK_FALSE(rule_rewrites_at<node_t>(rules[0], call));
+		CHECK(rule_rewrites_at<node_t>(rules[1], call));
+		CHECK(nso_rr_apply_unless_earlier<node_t>(rules, 1, {0}, call)
+			== body);
+		CHECK(nso_rr_apply_unless_earlier<node_t>(rules, 0, {1}, call)
+			== call);
+	}
+}

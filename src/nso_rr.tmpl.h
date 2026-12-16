@@ -105,19 +105,23 @@ tref nso_rr_apply(const rewriter::rule& r, const tref& n) {
 	return nn;
 }
 
-// Whether the pattern @p p can match @p n as pattern_matcher2::match matches
-// it: the same test, except that a capture matches anything, whatever it
-// matched elsewhere. As in match, a node below @p n is read as it is in
-// @p changes when given; @p n itself too unless @p n_as_is. So when this is
-// false, match(p, n) is false. It builds nothing and stops at the first node
-// that differs, so it is a cheap test to run before the matcher.
+// Follow pattern_matcher2::match, including its shortcut for equal
+// subtrees. With no environment this is just a cheap filter. With an
+// initially empty environment it also checks repeated captures and
+// records the bindings for substitution. Discard them on failure.
+// Read descendants through the matcher's changes. When checking a
+// priority decision the root itself still denotes the original call.
 template <NodeType node>
 bool may_match(tref p, tref n, const subtree_map<node, tref>* changes,
-	bool n_as_is = false)
+	bool n_as_is = false, subtree_map<node, tref>* env = nullptr)
 {
 	using tau = tree<node>;
 	const auto& pt = tau::get(p);
-	if (pt.is(node::type::capture)) return true;
+	if (pt.is(node::type::capture)) {
+		if (!env) return true;
+		auto [it, inserted] = env->emplace(p, n);
+		return inserted || tau::subtree_equals(it->second, n);
+	}
 	const auto& nt = tau::get(changes && !n_as_is
 		? get_cached<node>(n, *changes) : n);
 	if (!(pt.value == nt.value)) return false;
@@ -125,31 +129,23 @@ bool may_match(tref p, tref n, const subtree_map<node, tref>* changes,
 	for (tref pc : pt.children()) {
 		if (n_it == nt.children().end()
 			|| (!tau::subtree_equals(pc, *n_it)
-				&& !may_match<node>(pc, *n_it, changes)))
+				&& !may_match<node>(pc, *n_it, changes, false, env)))
 			return false;
 		++n_it;
 	}
 	return n_it == nt.children().end();
 }
 
-// Whether rule @p r rewrites the call @p n itself (not a call inside it): its
-// head matches @p n and its body can be built there (a shift below index 0
-// cannot, and then the rule does not apply).
+// An earlier rule owns the call if its head matches and its body
+// can be built (a shift below index zero can fail). Even a body that
+// returns the call itself takes precedence over a less specific rule.
 template <NodeType node>
-bool rule_rewrites_at(const rewriter::rule& r, tref n) {
-	using tau = tree<node>;
-	static const auto is_capture = [](const tref& c) {
-		return tau::get(c).is(node::type::capture);
-	};
-	rewriter::pattern_matcher2<node, decltype(is_capture)> m{ r, is_capture };
-	m(n);
-	const auto it = m.changes.find(n);
-	if (it == m.changes.end()) return false;
-	// Without a match the matcher stores the node rebuilt from its children.
-	const auto& t = tau::get(n);
-	trefs ch;
-	for (tref c : t.children()) ch.push_back(c);
-	return it->second != tau::get(t.value, ch);
+bool rule_rewrites_at(const rewriter::rule& r, tref n,
+	const subtree_map<node, tref>* changes = nullptr)
+{
+	subtree_map<node, tref> env;
+	return may_match<node>(r.first->get(), n, changes, true, &env)
+		&& rewriter::replace<node>(r.second->get(), env) != nullptr;
 }
 
 // nso_rr_apply(rs[i], n), except at a call that one of the rules rs[j], j in
@@ -166,20 +162,15 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 		return tau::get(c).is(node::type::capture);
 	};
 	const rewriter::rule ar = alpha_shift_rule_body<node>(rs[i], n);
-	const tref head = rs[i].first->get();
-	auto own_call = [&](const subtree_map<node, tref>& env) {
-		// the call as matched: the head with its parameters bound
-		const tref call = rewriter::replace<node>(head, env);
+	auto own_call = [&](tref call, const subtree_map<node, tref>& changes) {
+		// Test every candidate on the call the matcher saw. Replacing
+		// captures in the head would run construction hooks again.
 		for (size_t j : earlier) {
-			// rule_rewrites_at matches the head on the call as it is
-			// (its matcher has no changes yet), so it is false when the
-			// head cannot match the call: heads of other constant
-			// indices (f[0] and f[1]) or other constant arguments are
-			// told apart here, without building anything.
-			if (!may_match<node>(rs[j].first->get(), call, nullptr))
+			if (!may_match<node>(rs[j].first->get(), call, &changes, true))
 				continue;
 			if (rule_counting) ++earlier_rule_checks<node>().heads;
-			if (rule_rewrites_at<node>(rs[j], call)) return false;
+			if (rule_rewrites_at<node>(rs[j], call, &changes))
+				return false;
 		}
 		return true;
 	};
@@ -209,8 +200,10 @@ tref nso_rr_apply_unless_earlier(const rewriter::rules& rs, size_t i,
 			trefs ch;
 			for (tref c : t.children())
 				ch.push_back(get_cached<node>(c, base.changes));
-			tref rebuilt = tau::get(t.value, ch);
-			if (it->second != rebuilt && !own(base.get_env()))
+			// Match the parser's fallback exactly. tau::get can also
+			// propagate a child type into an untyped parent.
+			tref rebuilt = lcrs_tree<node>::get(t.value, ch);
+			if (it->second != rebuilt && !own(m, base.changes))
 				it->second = rebuilt;
 			return true;
 		}
