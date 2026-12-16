@@ -78,6 +78,28 @@ TEST_SUITE("[IAX-INSP: Inspection]") {
 		REQUIRE(s.find("o1") != std::string::npos);
 	}
 
+	TEST_CASE("the API returns the formula a data game plays"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		auto i = make("G(F(o71[t]:sbf = 1)).");
+		REQUIRE(i.has_value());
+		REQUIRE(i->plays_data_game());
+		const auto before = api<node_t>::current_spec(*i);
+		CHECK(before == i->current_spec());
+		CHECK(before.find("o71") != std::string::npos);
+
+		auto update = parse_formula("G(o72[t]:sbf = 0)");
+		REQUIRE(update != nullptr);
+		auto applied = i->update(update);
+		REQUIRE(applied.has_value());
+		REQUIRE(applied.value());
+		REQUIRE(i->plays_data_game());
+		const auto after = api<node_t>::current_spec(*i);
+		CHECK(after == i->current_spec());
+		CHECK(after.find("o71") != std::string::npos);
+		CHECK(after.find("o72") != std::string::npos);
+	}
+
 	TEST_CASE("[IAX-INSP-02] reset returns time_point to 0") {
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
