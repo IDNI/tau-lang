@@ -2418,14 +2418,13 @@ bool repl_evaluator<BAs...>::reject_unsupported_spec(tref fm) const {
 	}
 	// An update reads o[-1] as the step before the revision; a
 	// specification has no such step, and the constraint would hold of
-	// nothing a run produces.
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		if (is_io_initial<node>(v) && get_io_time_point<node>(v) < 0) {
-			print_error(code::invalid_argument, "the stream position "
-				+ tau::get(v).to_str() + " is before step 0, which no "
-				"run plays");
-			return true;
-		}
+	// nothing a run produces. The C++ run() refuses it the same way.
+	if (const std::string why = stream_before_start_message<node>(fm);
+		!why.empty())
+	{
+		print_error(code::invalid_argument, why);
+		return true;
+	}
 	return false;
 }
 

@@ -82,6 +82,46 @@ TEST_SUITE("interpreter") {
 		CHECK(os.str().find("x is a free variable") != std::string::npos);
 	}
 
+	// The REPL's run refuses a stream position before step 0 (an update
+	// reads o[-1] as the step before the revision, a specification has
+	// none); the public run() refuses it the same way instead of playing a
+	// constraint that holds of nothing.
+	TEST_CASE("run(tref) refuses a stream position before step 0") {
+		io_context<node_t> ctx;
+		auto o = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o);
+		tau::get_options opts;
+		opts.parse.start = tau::wff;
+		tref fm = tau::get("G(o1[t]:tau = {T.}:tau "
+			"&& o1[-1]:tau = {T.}:tau)", opts).value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		auto ran = run<node_t>(fm, ctx, 2);
+		CHECK(!ran.has_value());
+		std::ostringstream os;
+		ran.print(os);
+		CHECK(os.str().find("is before step 0") != std::string::npos);
+		CHECK(o->get_values().empty());
+	}
+
+	// The control: the same specification without that position runs.
+	TEST_CASE("run(tref) still runs a specification with no position "
+		"before step 0")
+	{
+		io_context<node_t> ctx;
+		auto o = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o);
+		tau::get_options opts;
+		opts.parse.start = tau::wff;
+		tref fm = tau::get("G(o1[t]:tau = {T.}:tau)", opts)
+			.value_or(nullptr);
+		REQUIRE(fm != nullptr);
+		auto ran = run<node_t>(fm, ctx, 2);
+		REQUIRE(ran.has_value());
+		auto vals = o->get_values();
+		REQUIRE(vals.size() == 2);
+		for (auto& v : vals) CHECK(matches_to_any_of(v, strings{ "T" }));
+	}
+
 	TEST_CASE("get_interpreter(tref) rejects an unsatisfiable formula") {
 		auto fm_r = tau_api::get_formula(
 			"o[t]:tau = i[t]:tau && o[t]:tau != i[t]:tau");
