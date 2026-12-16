@@ -294,6 +294,34 @@ TEST_SUITE("Strategy execution: G lookback") {
 			CHECK(vals[k] == i1_vals[k - 2]);
 	}
 
+	TEST_CASE("starting a strategy distinguishes unknown history from a loss") {
+		const size_t tid = sbf_type_id<node_t>();
+		const tref one = build_bf_t_type<node_t>(tid);
+		const tref zero = build_bf_f_type<node_t>(tid);
+		formula_strategy<node_t> strategy;
+		strategy.depth = 1;
+		strategy.streams.push_back({ "i1", tid, true });
+		strategy.index.emplace("i1", 0);
+		strategy.won_init = tau::geth(tau::build_bf_eq(
+			build_in_var_at_t_minus<node_t>("i1", 1, tid), one));
+
+		auto missing = strategy.start_from({});
+		CHECK_FALSE(missing.has_value());
+		CHECK(report_has_code(missing.report(), code::invalid_argument));
+		const tref symbolic = tau::build_bf_variable("x", tid);
+		auto undecided = strategy.start_from({ { symbolic } });
+		CHECK_FALSE(undecided.has_value());
+		CHECK(report_has_code(undecided.report(), code::solver_error));
+
+		auto lost = strategy.start_from({ { zero } });
+		REQUIRE(lost.has_value());
+		CHECK_FALSE(lost.value());
+		auto won = strategy.start_from({ { one } });
+		REQUIRE(won.has_value());
+		CHECK(won.value());
+		CHECK(strategy.value_before(0, 1) == one);
+	}
+
 } // TEST_SUITE "Strategy execution: G lookback"
 
 // ── EXEC-SBF: sbf type strategy execution ────────────────────────────────────
