@@ -45,19 +45,14 @@ add_repl_test(ltl_compositional-whole_first_below_8_positions
 	"realizable ${_flip1} && ${_flip2}"
 	"%1: T[\r\n]" FAIL_REGEX "ltl_compositional_parts" "%1: F" "UNKNOWN"
 	"Error" REQUIRES ltlsynt bv TIMEOUT 120)
-# Under these caps the data game decides each part but not the whole
-# formula. Below 8 positions the whole goes first and is undecided, and the
-# parts, tried second, decide the conjunction. `run` takes the same route:
-# the whole gives it no strategy, so it plays the parts, and the self-check
-# of the T runs that program. Before, `run` played only the whole, and the
-# check, which could not build it ("no strategy was synthesised"), made the
-# T an internal error.
-# The node table of the codes takes 48 nodes (TAU_TEST_DATA_GAME_MAX_NODES,
-# a hook of the tests).
-add_repl_test(ltl_compositional-undecided_whole_runs_by_parts
-	"set ltl-data-fixpoint-rounds 1. realizable ${_flip1} && ${_flip2}"
-	"ltl_compositional_parts:[^\n]*[^0-9]2[^0-9].*%[0-9]+: T"
-	FAIL_REGEX "%[0-9]+: F|contradicts itself|Error"
+# A node table of 48 nodes (TAU_TEST_DATA_GAME_MAX_NODES, a hook of the
+# tests) is too small for the codes of the whole formula. Below 8 positions
+# the whole still goes first and decides the conjunction, since no data
+# fixpoint has a round cap, and the self-check of the T runs its program.
+add_repl_test(ltl_compositional-small_node_table_whole_decides
+	"realizable ${_flip1} && ${_flip2}"
+	"%1: T[\r\n]"
+	FAIL_REGEX "%1: F|contradicts itself|UNKNOWN|Error|ltl_compositional_parts"
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=48
 	REQUIRES ltlsynt bv TIMEOUT 120)
 

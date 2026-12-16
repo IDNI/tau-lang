@@ -70,22 +70,6 @@ inline size_t ltl_guard_max_cubes_param = 512;
 inline size_t ltl_max_refinement_rounds_param = 64;
 
 /**
- * @brief Cap on the rounds of one data fixpoint: the check of a strategy
- * against the data (`strategy_wins_on_data`) and each fixpoint of a data
- * game over formulas. On the cap the verdict is UNKNOWN.
- *
- * Runtime parameter by policy (`--ltl-data-fixpoint-rounds`, REPL
- * `set ltl-data-fixpoint-rounds`, `api::set_ltl_data_fixpoint_rounds`). At
- * most @ref ltl_data_fixpoint_rounds_hard, and 0 means that bound: a fixpoint
- * over formulas need not converge. Default 64. Read through
- * @ref ltl_data_fixpoint_rounds.
- */
-inline size_t ltl_data_fixpoint_rounds_param = 64;
-
-/// Hard bound on @ref ltl_data_fixpoint_rounds_param.
-inline constexpr size_t ltl_data_fixpoint_rounds_hard = 4096;
-
-/**
  * @brief Steps of the run that checks a realizable verdict, whichever
  * procedure gave it (checked_realizable_verdict): a clause the run of the
  * program `run` makes violates, a run that stops before its last step, or a
@@ -528,16 +512,6 @@ inline constexpr const char* ltl_alive_stream = "o__ltl_alive";
 /// Whether @p name is a hidden stream of the finite-trace guards.
 inline bool is_ltl_guard_stream(const std::string& name) {
 	return name == ltl_alive_stream;
-}
-
-/**
- * @brief Effective cap on the rounds of one data fixpoint, within
- * [1, @ref ltl_data_fixpoint_rounds_hard].
- */
-inline size_t ltl_data_fixpoint_rounds() {
-	const size_t n = ltl_data_fixpoint_rounds_param;
-	return n == 0 || n > ltl_data_fixpoint_rounds_hard
-		? ltl_data_fixpoint_rounds_hard : n;
 }
 
 /**

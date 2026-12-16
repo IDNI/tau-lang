@@ -26,7 +26,7 @@ COUNT_SETTERS = (
 	"set_cache_bound", "set_max_cover_products", "set_max_constant_size",
 	"set_ltl_hoa_max_states", "set_ltl_ctl_star_tableau_max_states",
 	"set_ltl_guard_max_cubes", "set_ltl_max_refinement_rounds",
-	"set_ltl_data_fixpoint_rounds", "set_ltl_self_check_steps",
+	"set_ltl_self_check_steps",
 	"set_ltl_strategy_max_states", "set_ltl_fixed_step_split_max_bits",
 	"set_ltl_max_game_aps",
 	"set_ltl_window_max_paths",
@@ -47,7 +47,7 @@ COUNT_DEFAULTS = {
 	"set_ltl_hoa_max_states": 4194304,
 	"set_ltl_ctl_star_tableau_max_states": 64,
 	"set_ltl_guard_max_cubes": 512, "set_ltl_max_refinement_rounds": 64,
-	"set_ltl_data_fixpoint_rounds": 64, "set_ltl_self_check_steps": 64,
+	"set_ltl_self_check_steps": 64,
 	"set_ltl_strategy_max_states": 0,
 	"set_ltl_fixed_step_split_max_bits": 2,
 	"set_ltl_max_game_aps": 30,
@@ -148,7 +148,7 @@ def test_memory_limit_is_answered():
 def test_removed_options_are_unknown():
 	for name in ("ltl-timeout", "ltl-closed-regions-timeout",
 			"ltl-data-game-max-nodes", "ltl-data-game-max-memo",
-			"ltl-data-game-max-combinations"):
+			"ltl-data-game-max-combinations", "ltl-data-fixpoint-rounds"):
 		assert not tau.get_option(name), name
 		assert not tau.set_option(name, "1"), name
 		assert not hasattr(tau, "set_" + name.replace("-", "_")), name

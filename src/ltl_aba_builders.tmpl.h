@@ -595,7 +595,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			if (clauses.empty()) {
 				size_t rounds = 0;
 				TAU_TRY(auto dverdict, strategy_wins_on_data<node>(sol,
-					ltl_data_fixpoint_rounds(), rounds));
+					rounds));
 				LOG_DEBUG << "Strategy played against the data: "
 					<< (dverdict == strategy_data_verdict::wins ? "wins"
 					: dverdict == strategy_data_verdict::loses ? "loses"
@@ -1367,8 +1367,8 @@ static result<tref> strategy_constants_condition(tref fm,
 	if (!*refined) return r.with_value(nullptr);
 	size_t rounds = 0;
 	tref won_init = nullptr;
-	auto verdict = r.merge_take(strategy_wins_on_data<node>(sol,
-		ltl_data_fixpoint_rounds(), rounds, &won_init));
+	auto verdict = r.merge_take(strategy_wins_on_data<node>(sol, rounds,
+		&won_init));
 	if (!verdict) return r;
 	if (*verdict != strategy_data_verdict::wins || !won_init)
 		return r.with_value(nullptr);
