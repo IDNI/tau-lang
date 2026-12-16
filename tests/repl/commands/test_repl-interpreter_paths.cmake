@@ -304,9 +304,10 @@ add_multiline_repl_test(interpreter_paths-update_output_file_cannot_open
 	STDIN "o5:tau := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o5[t] = 1.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES hostfs)
 # A spec file run tells that an update was refused, as the REPL does, and
-# without the benchmarks too.
+# without the benchmarks too. The spec names its input file as a native tau
+# reads a path: on Windows, the MSYS path of mktemp in the form cygpath -m gives.
 add_raw_repl_test(interpreter_paths-file_run_reports_a_refused_update
-	"d=$(mktemp -d) && printf 'F.\\no1[-1] = 1.\\nF.\\nF.\\n' > \"$d/in.txt\" && printf 'i1 : tau := in file(\"%s\").\\nu[t] = i1[t] && o1[t] = 0.\\n' \"$d/in.txt\" > \"$d/s.tau\" && ${TAU_RUN} --benchmarks false -q \"$d/s.tau\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && n=$(cygpath -m \"$d\" 2>/dev/null || echo \"$d\") && printf 'F.\\no1[-1] = 1.\\nF.\\nF.\\n' > \"$d/in.txt\" && printf 'i1 : tau := in file(\"%s\").\\nu[t] = i1[t] && o1[t] = 0.\\n' \"$n/in.txt\" > \"$d/s.tau\" && ${TAU_RUN} --benchmarks false -q \"$d/s.tau\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
 	"no update candidate was accepted; no update was performed"
 	NO_FAIL_REGEX REQUIRES hostfs)
 
