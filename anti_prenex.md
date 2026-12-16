@@ -1929,6 +1929,39 @@ unequal until `y := a` turns `f` into `a`.
   `|a′| ≤ max(|a|, B)`, `a′` the atom under all of them. A refused atom is
   kept as it stands, the non-arithmetic entries included — sound, since the
   pinning conjuncts stay and constrain their variables.
+- **Two constants for one term are COMPARED.** A COMPARISON of two
+  different constants `k` and `k′` is `SIMPLIFY_ATOM` on the equation
+  `k = k′` (above), the one question asked. The MATCH stage meets it in two
+  places. A candidate the pins in force rewrite into an equation of two
+  different constants is one: `y = k′` under a pin `y ← k`. And a VALUE
+  EQUATION is a positive equation conjunct one side of which is a constant
+  `k` and the other, `t`, none, in every type — the stage reads every
+  such conjunct, `X`-free or not, though only an `X`-free one is a
+  candidate for a pin: the conjunction keeps the VALUE of each such `t`,
+  the `k` of the first value equation met on it, `t` the term as that
+  conjunct holds it under the entries in force. A value holds where a pin
+  holds: in its conjunction and in every conjunction below it, suspended
+  under a binder over a variable of `t`. A later value equation on the
+  same `t` with another constant `k′`, in that conjunction or in one below
+  it, is a comparison of the two.
+  `F` decides the conjunction the later equation stands in as `F`.
+  `T` admits a CONSTANT ENTRY `c₂ ← c₁` there, `c₁` being `0` or `1` when
+  one of the two is, else the content-first of the two (§1), and `c₁` is
+  the value of `t` there from then on: the REWRITE stage replaces `c₂` by
+  `c₁` wherever it stands as a constant in that conjunction, as deep as a
+  pin's substitution reaches and never inside another constant, so two
+  value equations of one conjunction become one member. On backed terms a
+  constant and its complement are one leaf (§1), so the complement follows.
+  Left standing, the comparison changes nothing: a rewritten candidate
+  stays the equation `k = k′`, two value equations stay as they are, and
+  the value in force stays.
+  A constant entry states a fact of the algebra, not of the conjunction:
+  it is in every environment of its conjunction, the re-derived ones
+  included, is never suspended under a binder, counts in neither sum of
+  the cap and meets no width guard — it substitutes nothing for a variable
+  and replaces a constant by one of its type. WHY the question is asked:
+  either answer shrinks the formula — a contradiction, or one spelling
+  less of one element.
 
 A heuristic, not a monotone gain: a `t` larger than `y` enlarges terms, and
 larger terms compare equal less often.
