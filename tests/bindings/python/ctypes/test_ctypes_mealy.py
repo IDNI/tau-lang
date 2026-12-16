@@ -73,6 +73,24 @@ def test_reset_releases_every_machine():
 	assert tau.mealy_step(handle, {"i1": "T."})["outputs"] == {"o1": "T"}
 	tau.mealy_free(handle)
 
+def test_machines_do_not_share_streams():
+	# The streams of an earlier specification stay in the process
+	# context; a later machine neither lists its outputs nor takes its
+	# inputs.
+	first = tau.synthesize("always o10[t] = i10[t].")
+	second = tau.synthesize("always o11[t] = 1.")
+	assert tau.mealy_output_vars(second) == ["o11"]
+	try:
+		tau.mealy_step(second, {"i10": "T."})
+	except tau.StepError as e:
+		assert "i10" in str(e), str(e)
+	else:
+		raise AssertionError("an input of another machine was taken")
+	assert tau.mealy_output_vars(first) == ["o10"]
+	assert tau.mealy_step(first, {"i10": "T."})["outputs"] == {"o10": "T"}
+	tau.mealy_free(first)
+	tau.mealy_free(second)
+
 def main():
 	if not (shutil.which("ltlsynt") or os.environ.get("TAU_SPOT_BIN")):
 		print("skipped: ltlsynt not available")
@@ -83,6 +101,7 @@ def main():
 	test_escapes_reach_the_engine()
 	test_malformed_input_is_refused()
 	test_reset_releases_every_machine()
+	test_machines_do_not_share_streams()
 	print("Test passed!")
 
 if __name__ == "__main__":
