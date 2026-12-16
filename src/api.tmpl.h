@@ -1768,6 +1768,19 @@ bool is_formula_or_spec_root(tref fm) {
 			|| (tt(fm) | tau::main | tau::bf | tt::ref)));
 }
 
+/// A spec whose main part is a term of type tau is the program-set
+/// expression that term writes: the term itself, which the realizability
+/// routes below decide as a bare term. Anything else is returned as given.
+template <NodeType node>
+tref spec_tau_term_main(tref fm) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	if (!fm || !tau::get(fm).is(tau::spec)) return fm;
+	tref term = tt(fm) | tau::main | tau::bf | tt::ref;
+	return term && is_tau_type<node>(tau::get(term).get_ba_type())
+		? term : fm;
+}
+
 /// Fast path for validity: fm is valid iff !fm is unsat.
 template <NodeType node>
 std::optional<bool> ba_fast_path_valid(tref fm) {
@@ -1830,6 +1843,8 @@ template <NodeType node>
 result<tref> api<node>::realizability_target(tref fm) {
 	return with_budget<node>([&] {
 		result<tref> r;
+		// a spec whose main is such a term is the same expression
+		fm = spec_tau_term_main<node>(fm);
 		// a term of type tau is decided as its compiled expression
 		if (fm && tau::get(fm).is(tau::bf)
 			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {
@@ -1886,6 +1901,8 @@ result<bool> api<node>::decide_realizable(tref fm) {
 			return adopt(checked_realizable_verdict<node>(written, fm,
 				std::move(verdict)));
 		};
+		// a spec whose main is a term of type tau is that expression
+		fm = spec_tau_term_main<node>(fm);
 		// a term of type tau is a program-set expression; any other term
 		// is no formula to decide (the shape check below says so)
 		if (fm && tau::get(fm).is(tau::bf)
@@ -2375,6 +2392,8 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 		// decided unchecked, each prepared once.
 		TAU_TRY([[maybe_unused]] bool accepted,
 			run_accepts(fm, realizability));
+		// a spec whose main is a term of type tau is read as that term
+		if (realizability) fm = spec_tau_term_main<node>(fm);
 		// a term of type tau is read as its compiled expression
 		if (realizability && tau::get(fm).is(tau::bf)
 			&& is_tau_type<node>(tau::get(fm).get_ba_type())) {

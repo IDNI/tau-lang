@@ -30,6 +30,19 @@ program_set_verdict(union_cannot_fit_both_inputs
 	"realizable (${_one} | ${_zero}) & { always ((i1[t]:sbf = 1) <-> (o1[t]:sbf = 1)) }:tau" F)
 program_set_verdict(double_complement_is_the_set
 	"realizable ${_copy}'' & ${_copy}'" F)
+# The same term written as a specification (a trailing '.') is a spec root
+# whose main is the term: it is decided as the bare term, not refused as
+# invalid arguments
+add_repl_test(program_set-spec_root_main_term_is_decided
+	"realizable ${_copy} & ${_zero}'." ": T\n" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|nvalid arg"
+	REQUIRES ltlsynt sbf)
+# control: the same spec root over an empty set keeps its verdict
+add_repl_test(program_set-spec_root_main_term_empty_set
+	"realizable ${_copy} & ${_copy}'." ": F\n" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|nvalid arg"
+	REQUIRES ltlsynt sbf)
+
 # The lag of a complement's hidden prediction stream starts no clause later,
 # so [t = 0] holds where the clause applies: no warning that it never does
 add_repl_test(program_set-complement_time_constraint_not_dead
