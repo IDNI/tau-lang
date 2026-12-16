@@ -5016,7 +5016,7 @@ over the variable:
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 | -a, --max-revision-alts       | cap the revision alternatives kept per specification part, dropping middle preference tiers (default 0; 0 = unlimited) |
 |     --revision-history-steps  | played steps a run keeps for its revisions; an update that reads an older step performs no update (default 32; 0 = every step) |
-| -Z, --pwr-semantic            | enable the semantic (winning-region) fallback of the temporal pointwise revision (off by default) |
+| -Z, --pwr-semantic            | DEPRECATED (the default fast-mode revision is the supported one): enable the semantic (winning-region) fallback of the temporal pointwise revision (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | cap per-block Boole-decomposition splits in anti-prenexing (default 0; 0 = unlimited) |
 | -r, --block-max-rounds        | cap anti-prenexing quantifier-block driver rounds (default 0; 0 = unlimited) |
@@ -5383,7 +5383,9 @@ and the symmetric difference of their sets of programs (see
 disjunction and the exclusive or of their specifications. It reads
 `TAU_BA_COMPLEMENT` at start.
 
-* `pwr-semantic`: Can be on/off. Enables the semantic (winning-region)
+* `pwr-semantic`: Can be on/off. **Deprecated**: it keeps working, but setting
+it on prints a one-time warning, and it will be removed. The default fast-mode
+revision is the supported one. Enables the semantic (winning-region)
 fallback of the temporal pointwise revision. This mode solves the revised
 specification again as an Algorithm D game over the `qlt` type. It is off by
 default.
