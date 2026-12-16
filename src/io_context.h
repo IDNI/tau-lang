@@ -164,9 +164,11 @@ struct console_output_stream : public serialized_constant_output_stream {
  * @brief Input stream that prompts the user before reading from stdin.
  */
 struct console_prompt_input_stream : public console_input_stream {
-	/** @brief Construct with variable @p name used as the prompt label;
-	 *  widens the label column shared by every prompt stream. */
-	console_prompt_input_stream(const std::string& name);
+	/** @brief Construct with variable @p name used as the prompt label,
+	 *  padded to @p label_width (the label column the streams built
+	 *  together share; 0 for no padding). */
+	console_prompt_input_stream(const std::string& name,
+		size_t label_width = 0);
 	virtual ~console_prompt_input_stream() = default;
 	/** @brief Rebuild by returning a new `console_prompt_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
@@ -176,7 +178,7 @@ struct console_prompt_input_stream : public console_input_stream {
 	virtual std::optional<std::string> get(size_t time_point) override;
 private:
 	std::string name;
-	inline static size_t max_length = 0;
+	size_t label_width;
 };
 
 /** @brief Non-blocking input stream for the REPL's interactive `run`: holds
@@ -215,9 +217,11 @@ private:
  * @brief Output stream that labels each write with the variable name.
  */
 struct console_prompt_output_stream : public console_output_stream {
-	/** @brief Construct with variable @p name used as the output label;
-	 *  widens the label column shared by every prompt stream. */
-	console_prompt_output_stream(const std::string& name);
+	/** @brief Construct with variable @p name used as the output label,
+	 *  padded to @p label_width (the label column the streams built
+	 *  together share; 0 for no padding). */
+	console_prompt_output_stream(const std::string& name,
+		size_t label_width = 0);
 	virtual ~console_prompt_output_stream() = default;
 	/** @brief Rebuild by returning a new `console_prompt_output_stream`. */
 	virtual std::shared_ptr<serialized_constant_output_stream> rebuild() override;
@@ -226,7 +230,7 @@ struct console_prompt_output_stream : public console_output_stream {
 	virtual bool put(const std::string& value, size_t time_point) override;
 private:
 	std::string name;
-	inline static size_t max_length = 0;
+	size_t label_width;
 };
 
 /**
