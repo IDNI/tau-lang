@@ -162,6 +162,32 @@ TEST_SUITE("cvc5_bitblast_sat") {
 			== std::optional<bool>(false) );
 	}
 
+	TEST_CASE("a table that fills while making a variable's bits never answers wrongly") {
+		// mk() returns F once the table is full, so a variable made then
+		// has bits of F: whatever a budget does, the attempt must decline
+		// or give the answer a table of any size gives
+		const cvc5::Term x = make_bitvector_var(bv_sort(3), "bx");
+		const cvc5::Term y = make_bitvector_var(bv_sort(3), "by");
+		const cvc5::Term four = make_bitvector_value(3, 4);
+		const cvc5::Term sat = make_term_exists(x, make_term_exists(y,
+			make_term_and(make_term_less_equal(y, four),
+				make_term_greater_equal(x, four))));
+		// control: the same shape that no values satisfy
+		const cvc5::Term unsat = make_term_exists(x, make_term_exists(y,
+			make_term_and(make_term_less(y, x), make_term_less(x, y))));
+		CHECK( cvc5_bitblast_sat(sat, 16, size_t{1} << 20)
+			== std::optional<bool>(true) );
+		CHECK( cvc5_bitblast_sat(unsat, 16, size_t{1} << 20)
+			== std::optional<bool>(false) );
+		for (size_t nodes = 1; nodes <= 64; ++nodes) {
+			CAPTURE(nodes);
+			const auto a = cvc5_bitblast_sat(sat, 16, nodes);
+			CHECK( (!a || *a) );
+			const auto b = cvc5_bitblast_sat(unsat, 16, nodes);
+			CHECK( (!b || !*b) );
+		}
+	}
+
 	TEST_CASE("declines what it has no circuit or room for") {
 		cvc5::Term x = cvc5_term_manager.mkConst(bv_sort(8), "dx");
 		cvc5::Term y = cvc5_term_manager.mkConst(bv_sort(8), "dy");
