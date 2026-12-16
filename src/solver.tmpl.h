@@ -3937,28 +3937,34 @@ static result<solution<node>> solve_plain_form(tref form, solver_options options
 // result-based API
 // ------------------------------------------------------------
 
-// A free capture is no variable of the answer (beyond_solution): a
-// solution may give it any value. api::solve binds them before it solves. Type inference leaves it untyped, so the
-// bitvector solver cannot read it. One that comparisons of a single
-// bitvector type read as one of their two sides, and nowhere else, is a
-// value of that type: the formula is solved as `ex v F`, with a variable v
-// of that type in its place, and the answer does not give it; the
-// quantifier spans only the conjuncts that read v. A capture
-// read inside a term (an operand of arithmetic, a call, a cast), or by
-// comparisons of two types, stays as written.
+// A free capture in a comparison stands for one value throughout the
+// formula. It is existentially quantified, never a coordinate of a solution.
+// Give each such name a variable that cannot be written as a variable in
+// the source. Type inference then connects even an untyped equality such
+// as `$a = $b` to the typed comparisons on either side of it.
 template <NodeType node>
-static tref bind_bitvector_captures(tref form) {
+static result<tref> type_solve_captures(tref form, trefs& vars,
+	std::optional<size_t> default_type = {})
+{
 	using tau = tree<node>;
-	if (!form) return form;
-	std::set<std::string> free_names;
+	result<tref> r;
+	if (!form) return r.with_value(form);
+	std::map<std::string, tref> free;
 	for (tref v : get_free_vars<node>(form))
-		if (tau::get(v).is(tau::capture)) free_names.insert(tau::get(v).to_str());
-	if (free_names.empty()) return form;
-	// the types of the comparisons that read each capture as a side, and
-	// the sides; the captures read anywhere else
+		if (tau::get(v).is(tau::capture))
+			free.emplace(tau::get(v).to_str(), v);
+	if (free.empty()) return r.with_value(form);
+	// Rename bound occurrences before replacing free ones. A capture
+	// may occur in both roles, even in the same conjunction.
+	use_hooks_guard<node> hooks_off(false);
+	form = canonize_quantifier_ids<node>(form);
+
+	// Bitvector terms can contain casts between widths. Only a capture
+	// that is a whole side of a comparison inherits its width. Keep the
+	// existing path solver for a capture inside such a term or compared
+	// at several widths, where an independent path can still succeed.
 	std::map<std::string, std::set<size_t>> types;
-	std::map<std::string, std::set<tref>> sides;
-	std::set<std::string> elsewhere;
+	std::set<std::string> nested_bv;
 	for (tref atom : tau::get(form).select_all([](tref n) {
 		return is_atomic_fm<node>(n); }))
 	{
@@ -3966,88 +3972,101 @@ static tref bind_bitvector_captures(tref form) {
 		const auto& cmp = tau::get(atom)[0];
 		for (tref side : { cmp.first(), cmp.second() }) {
 			const auto& s = tau::get(side);
-			if (s.is(tau::bf) && s.child_is(tau::capture)) {
-				const std::string name = tau::get(s.first()).to_str();
-				types[name].insert(t);
-				sides[name].insert(side);
-				continue;
+			for (tref c : s.select_all(is<node, tau::capture>)) {
+				const auto name = tau::get(c).to_str();
+				if (!free.contains(name)) continue;
+				auto& ts = types[name];
+				if (!t || t == untyped_type_id<node>()) continue;
+				ts.insert(t);
+				if (pack_type_has_arith_ops<node>(t)
+					&& !s.child_is(tau::capture))
+					nested_bv.insert(name);
 			}
-			for (tref c : s.select_all(is<node, tau::capture>))
-				elsewhere.insert(tau::get(c).to_str());
 		}
 	}
-	std::set<std::string> bound;
-	for (const auto& [name, ts] : types)
-		if (free_names.contains(name) && !elsewhere.contains(name)
-			&& ts.size() == 1 && *ts.begin()
-			&& *ts.begin() != untyped_type_id<node>()
-			&& pack_type_has_arith_ops<node>(*ts.begin()))
-			bound.insert(name);
-	// A capture read outside every comparison stays after the
-	// replacement: it is not bound.
-	while (!bound.empty()) {
-		subtree_map<node, tref> changes;
-		trefs vars;
-		for (const auto& name : bound) {
-			const size_t t = *types.at(name).begin();
-			// named as the capture, a name no variable written can have;
-			// the quantifier renames it
-			tref var = build_variable<node>(name, t);
-			vars.push_back(var);
-			for (tref side : sides.at(name))
-				changes.emplace(side, tau::get_typed(tau::bf, var, t));
+	subtree_map<node, tref> changes;
+	std::set<std::string> names;
+	for (const auto& [name, ts] : types) {
+		if (ts.size() > 1) {
+			if (std::ranges::all_of(ts, [](size_t t) {
+				return pack_type_has_arith_ops<node>(t); })) continue;
+			return r.with_error(code::type_error,
+				"a free capture is compared with values of two types, "
+				"so it has no one type", {{label::value, name}});
 		}
-		tref replaced = rewriter::replace<node>(form, changes);
-		std::set<std::string> left;
-		for (tref c : tau::get(replaced).select_all(is<node, tau::capture>))
-			if (bound.contains(tau::get(c).to_str()))
-				left.insert(tau::get(c).to_str());
-		if (left.empty()) {
-			// ex v (A && B) is A && ex v B when A does not read v: only
-			// the conjuncts that read a bound capture are quantified, in
-			// groups that share one, so the conjuncts that read none stay
-			// conjuncts of the formula (the solver splits a conjunction
-			// into parts that share no variable).
-			const trefs conjs = get_cnf_wff_clauses<node>(replaced);
-			std::vector<size_t> parent(vars.size());
-			for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
-			auto root = [&](size_t i) {
-				while (parent[i] != i) i = parent[i] = parent[parent[i]];
-				return i;
-			};
-			std::vector<std::vector<size_t>> reads(conjs.size());
-			for (size_t c = 0; c < conjs.size(); ++c) {
-				for (size_t i = 0; i < vars.size(); ++i)
-					if (tau::get(conjs[c]).find_top([&](tref n) {
-						return n == vars[i]; }))
-						reads[c].push_back(i);
-				for (size_t i : reads[c]) {
-					const size_t a = root(reads[c].front()), b = root(i);
-					if (a < b) parent[b] = a; else parent[a] = b;
-				}
-			}
-			// each group in the place of its first conjunct
-			std::map<size_t, trefs> body;
-			for (size_t c = 0; c < conjs.size(); ++c)
-				if (!reads[c].empty())
-					body[root(reads[c].front())].push_back(conjs[c]);
-			trefs out;
-			std::set<size_t> placed;
-			for (size_t c = 0; c < conjs.size(); ++c) {
-				if (reads[c].empty()) { out.push_back(conjs[c]); continue; }
-				const size_t g = root(reads[c].front());
-				if (!placed.insert(g).second) continue;
-				trefs group_vars;
-				for (size_t i = 0; i < vars.size(); ++i)
-					if (root(i) == g) group_vars.push_back(vars[i]);
-				out.push_back(build_wff_ex_many<node>(group_vars,
-					tau::build_wff_and(body.at(g))));
-			}
-			return tau::build_wff_and(out);
-		}
-		for (const auto& name : left) bound.erase(name);
+		if (nested_bv.contains(name)) continue;
+		names.insert(name);
+		changes.emplace(free.at(name), build_variable<node>(
+			name, ts.empty() ? untyped_type_id<node>() : *ts.begin()));
 	}
-	return form;
+	if (changes.empty()) return r.with_value(form);
+	auto& defs = definitions<node>::instance();
+	tref typed = rewriter::replace<node>(form, changes);
+	// First propagate constraints in both directions. In `$a = 0 &&
+	// $a = $b && x:sbf = $b`, defaulting the first 0 before reaching
+	// the last equality would give it type tau.
+	for (bool defaults : { false, true }) {
+		typed = infer_ba_types<node>(typed, defs.get_global_scope(),
+			defs.get_definition_heads(), { .use_defaults = defaults,
+				.default_type = default_type, .diagnostics = &r.report() }).first;
+		if (!typed) return r.with_error(code::type_error,
+			"the free captures have no consistent type");
+	}
+	for (tref v : get_free_vars<node>(typed))
+		if (tau::get(v).is(tau::variable)
+			&& names.contains(variable_key<node>(v)))
+			vars.push_back(v);
+	return r.with_value(typed);
+}
+
+template <NodeType node>
+static result<tref> bind_solve_captures(tref form) {
+	using tau = tree<node>;
+	result<tref> r;
+	trefs vars;
+	TAU_TRY(tref replaced, type_solve_captures<node>(form, vars));
+	if (vars.empty()) return r.with_value(form);
+	// ex v (A && B) is A && ex v B when A does not read v: only
+	// the conjuncts that read a bound capture are quantified, in
+	// groups that share one, so the conjuncts that read none stay
+	// conjuncts of the formula (the solver splits a conjunction
+	// into parts that share no variable).
+	const trefs conjs = get_cnf_wff_clauses<node>(replaced);
+	std::vector<size_t> parent(vars.size());
+	for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
+	auto root = [&](size_t i) {
+		while (parent[i] != i) i = parent[i] = parent[parent[i]];
+		return i;
+	};
+	std::vector<std::vector<size_t>> reads(conjs.size());
+	for (size_t c = 0; c < conjs.size(); ++c) {
+		for (size_t i = 0; i < vars.size(); ++i)
+			if (tau::get(conjs[c]).find_top([&](tref n) {
+				return n == vars[i]; }))
+				reads[c].push_back(i);
+		for (size_t i : reads[c]) {
+			const size_t a = root(reads[c].front()), b = root(i);
+			if (a < b) parent[b] = a; else parent[a] = b;
+		}
+	}
+	// each group in the place of its first conjunct
+	std::map<size_t, trefs> body;
+	for (size_t c = 0; c < conjs.size(); ++c)
+		if (!reads[c].empty())
+			body[root(reads[c].front())].push_back(conjs[c]);
+	trefs out;
+	std::set<size_t> placed;
+	for (size_t c = 0; c < conjs.size(); ++c) {
+		if (reads[c].empty()) { out.push_back(conjs[c]); continue; }
+		const size_t g = root(reads[c].front());
+		if (!placed.insert(g).second) continue;
+		trefs group_vars;
+		for (size_t i = 0; i < vars.size(); ++i)
+			if (root(i) == g) group_vars.push_back(vars[i]);
+		out.push_back(build_wff_ex_many<node>(group_vars,
+			tau::build_wff_and(body.at(g))));
+	}
+	return r.with_value(tau::build_wff_and(out));
 }
 
 /** @internal @copydoc solve(tref, solver_options) @endinternal */

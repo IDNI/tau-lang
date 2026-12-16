@@ -2668,6 +2668,26 @@ static result<subtree_map<node, tref>> solve_as_written(tref fm,
 {
 	return with_budget<node>([&] {
 		result<subtree_map<node, tref>> r;
+		// In the simplified argument the default type of a bare 0 or 1
+		// is already indistinguishable from an explicit type. Keep the
+		// types inferred from the written comparisons. Leave the captures
+		// as captures until definitions have been applied, so none is
+		// counted as a coordinate of a minimum or maximum.
+		using tau = tree<node>;
+		if (written && tau::get(written).is(tau::wff)
+			&& tau::get(written).find_top(is<node, tau::capture>)) {
+			trefs captures;
+			TAU_TRY(tref typed, type_solve_captures<node>(
+				written, captures, default_type));
+			if (!captures.empty()) {
+				use_hooks_guard<node> hooks_off(false);
+				subtree_map<node, tref> restore;
+				for (tref v : captures)
+					restore.emplace(v, tau::get(tau::capture,
+						tau::get(v)[0].get_string()));
+				fm = written = rewriter::replace<node>(typed, restore);
+			}
+		}
 		trefs vars;
 		if (mode != solver_mode::general && written) {
 			auto& defs = definitions<node>::instance();
@@ -2703,9 +2723,8 @@ result<subtree_map<node, tref>> api<node>::solve(
 		// whether the formula as written has a quantifier (below)
 		const bool quantified = tree<node>::get(a).find_top(
 			is_logical_or_functional_quant<node>) != nullptr;
-		// a free capture that bitvector comparisons read is a value of
-		// their type, which the solution does not give
-		a = bind_bitvector_captures<node>(a);
+		// A capture is one existential witness shared by its occurrences.
+		TAU_TRY(a, bind_solve_captures<node>(a));
 		// setting solver options
 		solver_options options = {
 			.splitter_one = node::ba::
