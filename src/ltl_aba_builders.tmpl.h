@@ -1279,8 +1279,9 @@ static bool past_testers_predict_inputs(tref fm) {
 // on only: the held copy of o1[-1] needs the time constraint [t = -1], which
 // does not parse. An input read before step 0 is the environment's, and
 // the values before step 0 are played in step order, so an output there may
-// follow an input of an earlier step: a formula with such an input read is
-// returned unchanged.
+// follow an input of an earlier step: it is not a constant of the system
+// (input_reads_before_start_as_environment_streams reads it first, and
+// refuses a formula that reads both).
 template <NodeType node>
 static tref output_reads_before_start_as_constants(tref fm) {
 	using tau = tree<node>;
@@ -1315,6 +1316,78 @@ static tref output_reads_before_start_as_constants(tref fm) {
 	return out;
 }
 
+// The reads of @p fm of an input at a fixed step before step 0, each as a
+// hidden input stream of its own, one per stream and step, that the
+// environment keeps at one value from step 0 on. Such a read is in the text
+// of a Tau constant, as in an update. The input before step 0 is the
+// environment's, played like any other step (README "Lookback
+// initialization"), so the system sees it from step 0 on and has no say in
+// it. The held copy of a fixed step (hold_fixed_steps_beside_relative)
+// needs the time constraint [t = -1], which does not parse, and anchored at
+// step 0 it would read the stream a step back, which a clause does not ask
+// at step 0 (its warm-up): a copy the system chooses there. The hidden
+// stream is read at step t, so the comparison needs no held copy, and its
+// constancy is the environment's to keep: the formula is `fm || F(h[t] !=
+// h[t-1])`, which holds for every run in which the environment changes h,
+// so only the runs that keep it count. The bare conjuncts of fm are written
+// as `always` first: they are invariants of fm, and under the disjunction a
+// bare formula would be read at step 0 alone.
+// A read of an output before step 0 beside it is refused: the constant of
+// the system (output_reads_before_start_as_constants) is chosen before every
+// input of step 0, while the output of a step before 0 follows the input of
+// that step, so the constant would give the system less than it has.
+// Returns @p fm unchanged when it reads no input before step 0.
+template <NodeType node>
+static result<tref> input_reads_before_start_as_environment_streams(tref fm) {
+	using tau = tree<node>;
+	result<tref> r;
+	trefs before;
+	bool output_before = false;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v) || get_io_time_point<node>(v) >= 0)
+			continue;
+		const size_t direction = io_var_direction<node>(tau::get(v).first());
+		if (direction == 1) before.push_back(v);
+		else if (direction == 2) output_before = true;
+	}
+	if (before.empty()) return r.with_value(fm);
+	if (output_before) return r.with_error(code::unsupported_operation,
+		"a formula that reads an input and an output at fixed steps before "
+		"step 0 is not supported",
+		{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
+	// a name no stream of fm has, at any depth of its Tau constants
+	const std::string text = TAU_TO_STR(fm);
+	std::set<std::string> taken;
+	subtree_map<node, tref> streams;
+	tref changes = nullptr;
+	for (tref v : before) {
+		if (streams.contains(v)) continue;
+		const size_t type = tau::get(v).get_ba_type();
+		std::string name = "i__ltl_before_start_" + get_var_name<node>(v)
+			+ "_" + std::to_string(-int64_t{ get_io_time_point<node>(v) });
+		while (taken.contains(name) || text.find(name) != std::string::npos)
+			name += "_";
+		taken.insert(name);
+		// the variable of the stream takes the place of the variable of
+		// the read, inside the bf around it
+		streams.emplace(v, tau::get(build_in_var_at_t<node>(
+			build_var_name<node>(name), type)).first());
+		tref change = tau::build_wff_neg(tau::build_bf_eq(
+			build_in_var_at_t<node>(build_var_name<node>(name), type),
+			build_in_var_at_t_minus<node>(name, 1, type)));
+		changes = changes ? tau::build_wff_or(changes, change) : change;
+	}
+	// A bare conjunct is read at every step (always_of_bare_conjuncts), but
+	// beside the disjunct below it would be read at one step only: it is
+	// scoped before the disjunction, so that it stays an invariant.
+	tref out = tau::build_wff_or(always_of_bare_conjuncts<node>(
+			rewriter::replace<node>(fm, streams)),
+		tau::build_wff_sometimes(changes));
+	LOG_DEBUG << "Inputs read before step 0 as streams of the environment: "
+		<< LOG_FM(out);
+	return r.with_value(out);
+}
+
 /** @internal @copydoc is_ltl_aba_realizable @endinternal */
 // A past tester whose operands read the future has a value at a step that
 // depends on inputs not given yet. The system owns it first: it must then
@@ -1331,6 +1404,13 @@ static tref output_reads_before_start_as_constants(tref fm) {
 // need; the environment's definition stays exact.
 template <NodeType node>
 result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
+	{
+		result<bool> refused;
+		auto read = refused.merge_take(
+			input_reads_before_start_as_environment_streams<node>(fm));
+		if (!read) return refused;
+		fm = *read;
+	}
 	fm = output_reads_before_start_as_constants<node>(fm);
 	// An uninterpreted constant stays in the formula, a free symbol of it:
 	// the data game and the strategy check read their regions as functions
