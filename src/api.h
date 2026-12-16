@@ -474,6 +474,8 @@ struct api {
 	/**
 	 * @brief Enable the semantic (winning-region) fallback of the temporal
 	 * pointwise revision; OFF by default (see `pwr_semantic_fallback`).
+	 * Deprecated: turning it on prints a one-time warning; the default
+	 * fast-mode revision is the supported one.
 	 */
 	static void set_pwr_semantic_fallback(bool on);
 	/**

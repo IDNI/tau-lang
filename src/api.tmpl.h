@@ -428,6 +428,7 @@ template <NodeType node>
 void api<node>::set_pwr_semantic_fallback(bool on) {
 	option_change_guard<node> guard;
 	pwr_semantic_fallback = on;
+	if (on) warn_pwr_semantic_deprecated();
 }
 
 template <NodeType node>
