@@ -12,6 +12,7 @@
 #if defined(_WIN32) && !defined(__CYGWIN__)
 #include <io.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #ifdef TAU_WASM_NODE_CLI
@@ -82,6 +83,46 @@ bool read_spec_file(const std::string& spec_file, std::string& src) {
 	if (len > 0) ifs.seekg(0), ifs.read(&src[0], len);
 	term::drop_utf8_bom(src);
 	return true;
+}
+
+/// @brief Whether the paths @p a and @p b name one file.
+///
+/// Paths are compared as the file system resolves them, so a symbolic or
+/// hard link to a file, or a directory reached through a link, is that file
+/// too. A path that does not exist yet is compared by its canonical name.
+/// @return False when the paths differ or cannot be resolved.
+bool same_file(const std::filesystem::path& a, const std::filesystem::path& b) {
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	if (fs::exists(a, ec) && fs::exists(b, ec))
+		return fs::equivalent(a, b, ec) && !ec;
+	std::error_code ea, eb;
+	auto ca = fs::absolute(a, ea);
+	auto cb = fs::absolute(b, eb);
+	if (ea || eb) return false;
+	ca = fs::weakly_canonical(ca, ea);
+	cb = fs::weakly_canonical(cb, eb);
+	return !ea && !eb && ca == cb;
+}
+
+/// @brief Whether standard input reads the existing regular file @p p, as
+/// with `tau gen --aiger - < a.aag`. Always false where the file system
+/// gives no identity for a descriptor.
+bool stdin_is(const std::filesystem::path& p) {
+#if defined(_WIN32) && !defined(__CYGWIN__)
+	(void)p;
+	return false;
+#else
+	struct stat in{}, file{};
+	return ::fstat(0, &in) == 0 && S_ISREG(in.st_mode)
+		&& ::stat(p.c_str(), &file) == 0
+		&& in.st_dev == file.st_dev && in.st_ino == file.st_ino;
+#endif
+}
+
+/// @brief Whether the input @p input ("-" for standard input) is @p path.
+bool reads_from(const std::string& input, const std::filesystem::path& path) {
+	return input == "-" ? stdin_is(path) : same_file(input, path);
 }
 
 /// @brief Split `-DNAME=VALUE` and `-GNinja` after the `compile` verb into
@@ -326,6 +367,38 @@ int tau_main(int argc, char** argv) {
 		if (!out_dir.empty() && files.size() > 1)
 			return error("tau " + cmd + ": -o names one output "
 				"directory, but several spec files were given");
+		const bool aiger = repo.get<bool>("aiger");
+		// spec.tau gives spec.aag or the directory spec.tau.build; stdin
+		// gives a.aag or a.build
+		auto output_path = [&](const std::string& file) {
+			if (!out_dir.empty()) return out_dir;
+			if (!aiger)
+				return file == "-" ? std::string("a.build") : file + ".build";
+			if (file == "-") return std::string("a.aag");
+			return (file.size() > 4 && file.ends_with(".tau")
+				? file.substr(0, file.size() - 4) : file) + ".aag";
+		};
+		const std::string what = aiger ? "circuits" : "programs";
+		// Check the whole batch before writing the first output. Its
+		// default name can be the input of a later command in the batch,
+		// and two inputs can name one output.
+		{
+			std::vector<std::string> outputs;
+			for (const auto& file : files) {
+				const auto path = output_path(file);
+				for (const auto& input : files)
+					if (reads_from(input, path))
+						return error("tau " + cmd + ": the output path is "
+							"the spec path: " + input + " and " + path
+							+ ". Choose a different output path");
+				for (const auto& output : outputs)
+					if (same_file(output, path))
+						return error("tau " + cmd + ": two " + what
+							+ " have the same output path: " + path);
+				outputs.push_back(path);
+			}
+		}
+		std::vector<std::string> written;
 		for (const auto& spec_file : files) {
 			std::string src;
 			if (!read_spec_file(spec_file, src))
@@ -334,13 +407,14 @@ int tau_main(int argc, char** argv) {
 				return error("Spec file is empty: " + spec_file);
 			// A spec file names its own dir; stdin has no name, so it uses
 			// the same `a` a compiler gives an unnamed input.
-			if (repo.get<bool>("aiger")) {
-				// spec.tau gives spec.aag; stdin gives a.aag
-				std::string path = !out_dir.empty() ? out_dir
-					: spec_file == "-" ? std::string("a.aag")
-					: (spec_file.size() > 4 && spec_file.ends_with(".tau")
-						? spec_file.substr(0, spec_file.size() - 4)
-						: spec_file) + ".aag";
+			const std::string path = output_path(spec_file);
+			// Once an output exists, equivalent also sees spelling
+			// differences on a case-insensitive volume.
+			for (const auto& prior : written)
+				if (same_file(path, prior))
+					return error("tau " + cmd + ": two " + what
+						+ " have the same output path: " + path);
+			if (aiger) {
 				auto circuit = tau_api::aiger(src);
 				if (!circuit.has_value()) {
 					circuit.print();
@@ -352,11 +426,11 @@ int tau_main(int argc, char** argv) {
 				aag << circuit.value();
 				aag.close();
 				if (!aag) return error("Cannot write file: " + path);
+				written.push_back(path);
 				TAU_LOG_INFO << "generated: " << path;
 				continue;
 			}
-			std::string dir = !out_dir.empty() ? out_dir
-				: (spec_file == "-" ? "a.build" : spec_file + ".build");
+			const std::string& dir = path;
 			TAU_LOG_INFO << "tau " << cmd << ": " << spec_file;
 			// the generation of each spec is one command under the limits
 			auto res = within_limits([&] {
@@ -370,6 +444,7 @@ int tau_main(int argc, char** argv) {
 			// a success can carry warnings (why a --machine program
 			// follows `run`, a demoted candidate)
 			res.print_pending();
+			written.push_back(dir);
 			TAU_LOG_INFO << "generated: " << res.value().exe_path;
 		}
 		return 0;
@@ -381,12 +456,16 @@ int tau_main(int argc, char** argv) {
 		std::string text;
 		if (!read_spec_file(files.front(), text))
 			return error("Cannot open file: " + files.front());
+		const std::string out_file = repo.get<std::string>("output");
+		if (!out_file.empty() && reads_from(files.front(), out_file))
+			return error("tau import-tlsf: the output path is the "
+				"input path: " + files.front() + " and " + out_file
+				+ ". Choose a different output path");
 		auto spec = tlsf_to_tau(text);
 		if (!spec.has_value()) {
 			spec.print();
 			return 1;
 		}
-		const std::string out_file = repo.get<std::string>("output");
 		if (out_file.empty()) {
 			std::cout << spec.value();
 			return 0;
@@ -447,25 +526,13 @@ int tau_main(int argc, char** argv) {
 		if (src.empty()) return error("Spec file is empty: " + spec_file);
 
 		// A spec with no extension is its own default output; never build a
-		// spec over itself. Every build first removes the temporaries
-		// <output>.tau-build, .tau-build.js and .tau-build.wasm and writes
-		// one or two of them (run_compile_script): a spec named
-		// controller.tau-build was deleted. A wasm build then writes
+		// spec over itself. Keep the reservation of the legacy temporary
+		// names, including controller.tau-build. A wasm build writes
 		// <output>.js and <output>.wasm, any other <output> itself. Paths
 		// are compared as the file system resolves them, so a symbolic or
 		// hard link to the spec, or a directory reached through a link, is
 		// the spec too.
 		if (spec_file != "-") {
-			namespace fs = std::filesystem;
-			auto same_file = [](const fs::path& a, const fs::path& b) {
-				std::error_code ec;
-				if (fs::exists(a, ec) && fs::exists(b, ec))
-					return fs::equivalent(a, b, ec) && !ec;
-				std::error_code ea, eb;
-				auto ca = fs::weakly_canonical(a, ea);
-				auto cb = fs::weakly_canonical(b, eb);
-				return !ea && !eb && ca == cb;
-			};
 			std::vector<std::string> suffixes = { ".tau-build",
 				".tau-build.js", ".tau-build.wasm" };
 			if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
