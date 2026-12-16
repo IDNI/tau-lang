@@ -72,11 +72,6 @@ inline size_t tref_budget_param = 0;
  */
 inline size_t tref_budget_soft_param = 75;
 
-/// Live node count when the outermost @ref budget_scope was entered.
-inline size_t tref_budget_last_before = 0;
-/// Live node count when it was left.
-inline size_t tref_budget_last_after = 0;
-
 /// Effective node cap (0 = unlimited).
 inline size_t tref_budget() { return tref_budget_param; }
 
@@ -133,42 +128,6 @@ std::string tref_budget_message() {
 		+ std::to_string(tref_budget())
 		+ " (--tref-budget / TAU_TREF_BUDGET)";
 }
-
-/**
- * @brief Records what one unit of work did to the store, for @ref residue.
- *
- * Nests, so guarded functions may call each other: the outermost scope owns
- * the before/after pair and an inner one leaves it alone. It decides nothing
- * -- the budget is enforced by @ref with_budget on entry -- and it allocates
- * nothing, reading the store's size twice.
- */
-template <NodeType node>
-struct budget_scope {
-	/// Opens the scope; the outermost one records the live node count.
-	budget_scope() {
-		if (depth()++) return;
-		tref_budget_last_before = tref_count<node>();
-		tref_budget_last_after = tref_budget_last_before;
-	}
-
-	/// Closes the scope; the outermost one records the live node count again.
-	~budget_scope() {
-		if (--depth() == 0) tref_budget_last_after = tref_count<node>();
-	}
-
-	budget_scope(const budget_scope&) = delete;
-	budget_scope& operator=(const budget_scope&) = delete;
-
-	/// Growth the unit of work left behind, valid once its scope has closed.
-	static size_t residue() {
-		return tref_budget_last_after > tref_budget_last_before
-			? tref_budget_last_after - tref_budget_last_before : 0;
-	}
-
-private:
-	// Not atomic: a scope nests within one thread's call stack.
-	static int& depth() { static thread_local int d = 0; return d; }
-};
 
 /// Nesting depth of @ref with_budget calls on this thread.
 inline int& with_budget_depth() {
@@ -260,6 +219,12 @@ void clear_after_limit() noexcept {
 template <NodeType node>
 bool clear_left_after_limit() noexcept {
 	if (caches_left_after_limit) clear_after_limit<node>();
+	// This boundary also runs before independent API calls, REPL commands
+	// and interpreter steps. Raw references inside BDD operations are gone.
+	if (!caches_left_after_limit) {
+		try { collect_bdd_tables(false); }
+		catch (const std::bad_alloc&) { /* optional sweep, work may proceed */ }
+	}
 	return !caches_left_after_limit;
 }
 
@@ -347,7 +312,6 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 	const bool boundary_clears = !opened && limits().boundary_clears;
 	if (const auto k = limits_scope::reached(); k != limit_kind::none)
 		return limit_result<R>(k);
-	budget_scope<node> scope;
 	// The depth comes back down when f leaves by an exception too (cvc5's
 	// API throws), or no later call would ever be the outermost.
 	struct depth_guard {

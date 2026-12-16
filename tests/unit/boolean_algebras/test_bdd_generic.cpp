@@ -209,19 +209,21 @@ TEST_SUITE("bdd over a four-element algebra") {
 TEST_SUITE("bdd variable width") {
 	using bdd_t = bdd<Bool>;
 
-	TEST_CASE("the last variable of the shift field keeps its index") {
+	TEST_CASE("a default reference keeps every variable distinct") {
 		bdd_init<Bool>();
 		bdd_node_table_exhausted = false;
-		auto r = bdd_t::add(4095, bdd_t::T, bdd_t::F);
-		CHECK_FALSE( bdd_node_table_exhausted );
-		CHECK( size_t{ r.shift } == 4095 );
-	}
-	TEST_CASE("a variable past the shift field stops the unit of work") {
-		bdd_init<Bool>();
-		for (uint_t v : { 4096u, 4097u, 8193u }) {
-			bdd_node_table_exhausted = false;
-			bdd_t::add(v, bdd_t::T, bdd_t::F);
-			CHECK( bdd_node_table_exhausted );
+		const auto first = bdd_t::add(1, bdd_t::T, bdd_t::F);
+		for (uint_t v : { 4095u, 4096u, 4097u, 8193u,
+			std::numeric_limits<uint_t>::max() })
+		{
+			CAPTURE(v);
+			const auto last = bdd_t::add(v, bdd_t::T, bdd_t::F);
+			CHECK_FALSE( bdd_node_table_exhausted );
+			CHECK( static_cast<uint_t>(last.shift) == v );
+			const auto pair = bdd_t::bdd_and(first, last);
+			CHECK( bdd_t::cofactor(pair, 1, true) == last );
+			CHECK( bdd_t::cofactor(pair, v, true) == first );
+			CHECK( bdd_t::cofactor(pair, v, false) == bdd_t::F );
 		}
 		bdd_node_table_exhausted = false;
 	}

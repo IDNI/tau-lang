@@ -94,7 +94,8 @@ int64_t tau_lang_reset(void);
 // A numeric runtime limit, named as the C++ api setter and getter without
 // their set_/get_ prefix (time_limit, ltl_hoa_max_states, ...);
 // tau_lang_limit_names() lists them. The value read back is the one in
-// force: the one set, else the limit's TAU_* environment variable, else its
+// force: the one set, else the TAU_* environment variable of the option it
+// sets (TAU_LTL_REFINEMENT_ROUNDS for ltl_max_refinement_rounds), else its
 // default; 0 means unlimited where the setter reads it so.
 // Returns 0, or -1 when no limit has that name.
 int tau_lang_set_limit(const char* name, uint64_t value);

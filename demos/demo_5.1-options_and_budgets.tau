@@ -16,8 +16,8 @@ toggle color
 disable status
 enable status
 
-# severity picks how much the REPL reports (error/info/debug/trace); note the
-# prompt announcing the debug level while it is active:
+# severity picks how much the REPL reports (trace/debug/info/warning/error);
+# note the prompt announcing the debug level while it is active:
 
 set severity debug
 set severity info
@@ -120,8 +120,9 @@ get bv-max-width
 # max-enum-steps caps the fixpoint enumeration of recurrence relations (demo_1.3).
 # The function below alternates 0, 1, 0, ... forever; its loop is only
 # recognized at the third enumerated step, so a budget of 2 cuts the search
-# off before the loop (and the fallback answer) can be found -- reaching a
-# budget bounds the search, it does not answer for the input:
+# off before the loop (and the fallback answer) can be found. The command
+# gives up with an error that says so -- reaching a budget bounds the
+# search, it does not answer for the input:
 
 b[0](x):sbf := 0
 b[n](x):sbf := b[n-1](x)'
@@ -136,9 +137,9 @@ n b(y:sbf) fallback last
 
 # max-def-passes caps definition expansion. The pair below re-creates g2 with
 # every expansion pass, so it can never settle; the budget bounds how many
-# passes are attempted before reporting. (Uncapped, an oscillation detector
-# catches this particular pair too -- the budget is for the searches nothing
-# detects.)
+# passes are attempted before reporting, again with an error. (Uncapped, an
+# oscillation detector catches this particular pair too -- the budget is for
+# the searches nothing detects.)
 
 set max-def-passes 1
 g2(x):sbf := h2(g2(x))
@@ -180,10 +181,11 @@ set bv-bitblast-max-nodes 0
 valid all x:bv[8] ex y:bv[8] (x:bv[8] < y:bv[8] || x:bv[8] = { 255 }:bv[8])
 set bv-bitblast-max-nodes 1048576
 
-# reset returns the session to the state it started in: it clears the history,
-# the definitions and the streams, and stops a run in progress. The options
-# keep their values. The synthesis options below start from a clean session,
-# since the streams declared above are typed tau:
+# reset returns the session to the state it started in: it stops a run in
+# progress, clears the history, the definitions, the streams, the declared
+# types and the caches, and sets the fragment back to ltl and the arithmetic
+# back to overflow on. The options keep their values. The synthesis options
+# below start from this clean session:
 
 defs
 history
@@ -195,12 +197,13 @@ get max-revision-alts
 set max-revision-alts 0
 
 # The options of the synthesis behind the temporal commands are set the same
-# way. They need ltlsynt (from Spot) on the PATH. Two limits bound every
-# command, synthesis included: time-limit in seconds and memory-limit in MB,
-# ltlsynt and the other programs a command starts counted in. 0, the default,
-# is no limit. A command that reaches one answers "time limit reached" or
-# "memory limit reached" instead of a verdict. set also takes an = between the
-# name and the value:
+# way. They need ltlsynt (from Spot), which tau looks for in spot-bin
+# (TAU_SPOT_BIN), then in the Spot folder of a Tau package, then on the PATH.
+# Two limits bound every command, synthesis included: time-limit in seconds
+# and memory-limit in MB, ltlsynt and the other programs a command starts
+# counted in. 0, the default, is no limit. A command that reaches one answers
+# "time limit reached" or "memory limit reached" instead of a verdict. set
+# also takes an = between the name and the value:
 
 get time-limit
 set time-limit = 30
@@ -225,8 +228,9 @@ set ltl-witness off
 
 # ltl-simplification and ltl-synth-algo are passed on to ltlsynt as its
 # --simplify and --algo; ltl-minimize-strategy merges bisimilar states of the
-# strategy it returns; ltl-strategy-max-states bounds the states of a strategy
-# (0 is no bound). The verdict of this formula is the same under each:
+# strategy it returns; above ltl-strategy-max-states states ltlsynt is asked
+# again with --simplify=bwoa-sat, and a strategy still above it is used with a
+# warning (0 is no bound). The verdict of this formula is the same under each:
 
 set ltl-simplification bisim
 set ltl-synth-algo ps
@@ -263,8 +267,8 @@ realizable (G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)) && (G (i2[t]:bv[1] = 1 -> 
 set ltl-decompose ""
 set ltl-export-strategy-file ""
 
-# ltl-self-check-steps is the length of the run that checks a REALIZABLE
-# verdict on generated inputs (0 skips the check):
+# ltl-self-check-steps is the length of the run that checks a realizable or
+# satisfiable verdict on generated inputs (0 skips the check):
 
 set ltl-self-check-steps 0
 realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
@@ -292,7 +296,9 @@ set max-cover-products 256
 set ltl-max-observations 99
 set ltl-max-observations 8
 
-# ltl prints the safety formula that run executes:
+# ltl prints the pipeline of a temporal formula: its data atoms, the skeleton
+# handed to ltlsynt, the strategy and the oracle checks of its edges, how run
+# executes it (here by playing the strategy of the data game) and the verdict:
 
 ltl F(o1[t]:bv[1] = 1)
 

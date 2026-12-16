@@ -340,6 +340,14 @@ add_repl_test(ltl_features-self_check_prints_no_step_line
 add_repl_test(ltl_features-self_check_off
 	"set ltl-self-check-steps 0. realizable (o1[t]:bv[1] = 0) U (o1[t]:bv[1] = 1)"
 	": T" REQUIRES ltlsynt)
+# The check holds its trees and cannot sweep them: a run that reaches the
+# soft mark of the tree node budget (here 1 % of 10000 nodes) meets the
+# user's memory limit, whose error is the answer, neither a verdict nor a
+# contradiction.
+add_repl_test(ltl_features-self_check_meets_the_soft_node_mark
+	"set tref-budget 10000. set tref-budget-soft 1. realizable G(o1[t]:bv[1] = i1[t]:bv[1]) && F(o2[t]:bv[1] = 1)"
+	"the self-check reached the soft mark of the tree node budget \\(--tref-budget-soft\\) at step [0-9]+, where it cannot sweep"
+	FAIL_REGEX "%1: [TF]|contradicts itself|Aborted|core dumped" REQUIRES ltlsynt)
 
 # Assume-guarantee: the README's arbiter and response specifications are
 # realizable with their assumptions and unrealizable without them

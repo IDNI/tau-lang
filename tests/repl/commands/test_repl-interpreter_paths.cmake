@@ -35,6 +35,11 @@ add_multiline_repl_test(interpreter_paths-ctl_star_reduction_refused_finite
 	"no path quantifiers A and E.*not executable \\(CTL\\* reduction failed\\)"
 	STDIN "fragment ctl_star\\nset ltl-semantics finite\\nrun 2 steps A (G (o1[t] = 1)).\\nq\\nq\\n"
 	NO_FAIL_REGEX)
+# A semantic negation is refused there too, by name.
+add_multiline_repl_test(interpreter_paths-semantic_negation_refused_finite
+	"no path quantifiers A and E and no semantic negation -"
+	STDIN "fragment ctl_star\\nset ltl-semantics finite\\nrealizable -(F i1[t] = 1)\\nq\\n"
+	NO_FAIL_REGEX)
 
 # A disjunction of models over an input is played as a game: one disjunct is
 # kept for the whole run, so one output mirrors every input.
@@ -133,7 +138,8 @@ endforeach()
 add_multiline_repl_test(interpreter_paths-revision_keeps_running_clock
 	"Updated specification.*o1\\[4\\] := 1\n.*o1\\[5\\] := 1"
 	STDIN "run 6 steps always (u[t] = i1[t] && ([t > 3] -> o1[t]:sbf = 1) && o3[t]:sbf = i2[t]:sbf).\\nF.\\n0\\nF.\\n1\\nalways (o2[t]:sbf = i2[t-1]:sbf).\\n0\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[45]\\] := 0|no update was performed")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[45]\\] := 0|no update was performed"
+	REQUIRES ltlsynt)
 
 # --- the clock of an update ----------------------------------------------------
 # A specification counts its time constraints from step 0, and an update from
@@ -299,9 +305,10 @@ add_multiline_repl_test(interpreter_paths-update_output_file_cannot_open
 	STDIN "o5:tau := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o5[t] = 1.\\nF.\\nF.\\nq\\nq\\n"
 	REQUIRES hostfs)
 # A spec file run tells that an update was refused, as the REPL does, and
-# without the benchmarks too.
+# without the benchmarks too. The spec names its input file as a native tau
+# reads a path: on Windows, the MSYS path of mktemp in the form cygpath -m gives.
 add_raw_repl_test(interpreter_paths-file_run_reports_a_refused_update
-	"d=$(mktemp -d) && printf 'F.\\no1[-1] = 1.\\nF.\\nF.\\n' > \"$d/in.txt\" && printf 'i1 : tau := in file(\"%s\").\\nu[t] = i1[t] && o1[t] = 0.\\n' \"$d/in.txt\" > \"$d/s.tau\" && ${TAU_RUN} --benchmarks false -q \"$d/s.tau\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && n=$(cygpath -m \"$d\" 2>/dev/null || echo \"$d\") && printf 'F.\\no1[-1] = 1.\\nF.\\nF.\\n' > \"$d/in.txt\" && printf 'i1 : tau := in file(\"%s\").\\nu[t] = i1[t] && o1[t] = 0.\\n' \"$n/in.txt\" > \"$d/s.tau\" && ${TAU_RUN} --benchmarks false -q \"$d/s.tau\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
 	"no update candidate was accepted; no update was performed"
 	NO_FAIL_REGEX REQUIRES hostfs)
 

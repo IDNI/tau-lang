@@ -18,7 +18,8 @@ get bv-widening
 get bv-max-width
 
 # The zero-divisor query from the end of demo_2.3, modular first. A nonzero
-# 8-bit value can square to zero, since 16 * 16 = 256 wraps to 0:
+# 8-bit value can square to zero, since 16 * 16 = 256 wraps to 0 (sat reads the
+# free x as an uninterpreted constant, existentially quantified, and says so):
 
 sat x:bv[8] * x:bv[8] = {0}:bv[8] && x:bv[8] != {0}:bv[8]
 
@@ -40,9 +41,10 @@ n a:bv[8] * b:bv[8] <= c:bv[8]
 
 n o:bv[8] = a:bv[8] * b:bv[8]
 
-# ... but anything BETWEEN the arithmetic and the store now sees the exact
-# value. That is the guard-free checked multiply: min sees 256 and clamps it
-# to 200, where the default mode would have clamped the wrapped 0 to 0:
+# ... but anything BETWEEN the arithmetic and the store sees the exact value
+# in this mode. That is the guard-free checked multiply: min sees 256 and
+# clamps it to 200, where the default mode would have clamped the wrapped 0
+# to 0:
 
 solve o:bv[8] = min({16}:bv[8] * {16}:bv[8], {200}:bv[8])
 
@@ -63,7 +65,8 @@ solve o:bv[8] = ({16}:bv[8] * {16}:bv[8]) % {7}:bv[8]
 valid all x (x:bv[8] * x:bv[8] >= x:bv[8])
 
 # Subtraction is the exception the README documents: it never grows on its
-# own, so an underflow still wraps. Guard it with >= exactly as before:
+# own, so an underflow wraps as in the default mode. Guard it with >= as the
+# README's guards do:
 
 solve o:bv[8] = {10}:bv[8] - {20}:bv[8]
 
@@ -79,8 +82,9 @@ n (bv[8]) ({16}:bv[8] * {16}:bv[8]) + {10}:bv[8] <= {20}:bv[8]
 n {16}:bv[8] * {16}:bv[8] + {10}:bv[8] <= {20}:bv[8]
 
 # bv-max-width caps how wide the mode may compute. A formula needing more
-# than the cap reports one error and gets no verdict, so the cap never
-# stands in for an answer. The product here needs 16 bits:
+# than the cap reports one error, "bv-widening: required width exceeds
+# bv-max-width", and gets no verdict, so the cap never stands in for an
+# answer. The product here needs 16 bits:
 
 set bv-max-width 12
 sat o:bv[8] = x:bv[8] * y:bv[8]
@@ -88,13 +92,14 @@ set bv-max-width 1024
 sat o:bv[8] = x:bv[8] * y:bv[8]
 
 # The mode reaches executed specifications too (demo_3.4 runs the modular
-# versions of these). A saturating accumulator no longer needs the
-# complement trick: min clamps the exact sum. Inputs 200, 100 and 7 give
-# 200, then 200 + 100 = 300 clamped to 250, then 250 + 7 clamped to 250:
+# versions of these). A saturating accumulator needs no complement trick
+# here: min clamps the exact sum. Inputs 200, 100 and 7 give 200, then
+# 200 + 100 = 300 clamped to 250, then 250 + 7 clamped to 250. The run
+# prints the normalized specification first, its sum widened to 9 bits:
 
 i1:bv[8] := in file("fixture/bv8-length_3.in").
 o1:bv[8] := out console.
-r o1[0] = min(i1[0], {250}:bv[8]) && o1[t] = min(o1[t-1] + i1[t], {250}:bv[8])
+r o1[0] = min(i1[0], {250}:bv[8]) && always o1[t] = min(o1[t-1] + i1[t], {250}:bv[8])
 q
 
 # Switching the option off restores the modular semantics for everything

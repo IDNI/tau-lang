@@ -487,6 +487,16 @@ function(tau_generate_pack_header)
 			"\t{\"${_preset}\", \"${_platform}\"},\n")
 	endforeach()
 
+	set(TAU_SDK_PACKAGE_SUFFIXES_CPP "")
+	foreach(_entry IN LISTS TAU_SDK_PACKAGE_SUFFIXES)
+		string(FIND "${_entry}" ":" _colon)
+		string(SUBSTRING "${_entry}" 0 ${_colon} _platform)
+		math(EXPR _after "${_colon} + 1")
+		string(SUBSTRING "${_entry}" ${_after} -1 _suffix)
+		string(APPEND TAU_SDK_PACKAGE_SUFFIXES_CPP
+			"\t{\"${_platform}\", \"${_suffix}\"},\n")
+	endforeach()
+
 	configure_file(
 		"${TAU_BAS_CMAKE_DIR}/tau_artifact_template.h.in"
 		"${TAU_PACK_INCLUDE_DIR}/tau_artifact_template.h"
