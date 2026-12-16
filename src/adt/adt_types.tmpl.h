@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "adt_types.h"
+#include "global_limits.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "adt"
@@ -298,7 +299,12 @@ const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid
 	// base-typed member is already a leaf; a linking member's leaves are
 	// its target's own (walked and kept the same way), with its own name
 	// prefixed onto each path. A link never reaches back to this type
-	// (build refuses a cycle), so the recursion ends.
+	// (build refuses a cycle), so the recursion ends. The leaves of nested
+	// tuples double with every level (a member naming a tuple twice per
+	// level has 2^n of them), and this walk is the first and only place
+	// they are counted out, so it polls the limits of the command for
+	// each one: a time or memory limit stops it, and as nothing is stored
+	// before the end, a walk that throws leaves the type as it was.
 	std::vector<adt_member<node>> flat;
 	for (const auto& lm : t.level_members) {
 		if (lm.base_type) {
@@ -306,6 +312,7 @@ const std::vector<adt_member<node>>& adt_registry<node>::members(size_t name_sid
 			continue;
 		}
 		for (const auto& sm : members(lm.adt_type)) {
+			poll_limits();
 			std::vector<size_t> path{ lm.name };
 			path.insert(path.end(), sm.path.begin(), sm.path.end());
 			flat.push_back(adt_member<node>{ std::move(path), sm.base_type });
