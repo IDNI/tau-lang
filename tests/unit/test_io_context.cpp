@@ -849,6 +849,33 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
 	}
 
+	// A literal nested far deeper than the type is refused up front instead
+	// of being parsed recursively (which overflowed the native stack).
+	TEST_CASE("reader rejects a literal nested deeper than the type") {
+		auto layout = adt_test_layout();
+		std::string deep;
+		for (int i = 0; i < 100000; ++i) deep += "{ a: ";
+		deep += "\"1\"";
+		for (int i = 0; i < 100000; ++i) deep += " }";
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(
+				std::vector<std::string>{ deep }), layout);
+		auto leaf = reader.leaf(0, { dict("a") });
+		CHECK(!leaf.has_value());
+		CHECK(report_mentions(leaf.report(), "nested deeper"));
+	}
+
+	// Braces inside a quoted leaf are text, not nesting.
+	TEST_CASE("reader does not count braces inside a quoted leaf") {
+		auto layout = adt_test_layout();
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(std::vector<std::string>{
+				"{ a: \"{{{{{\", p: { x: \"0\" } }"
+			}), layout);
+		CHECK(leaf_of(reader, 0, { dict("a") })
+			== std::optional<std::string>("{{{{{"));
+	}
+
 	TEST_CASE("reader rejects malformed wire input") {
 		auto layout = adt_test_layout();
 		adt_tuple_reader<node_t> reader(
