@@ -250,3 +250,11 @@ add_multiline_repl_test(limit_effect-pwr_semantic_run
 	"Updated specification.*o1\\[1\\] := 1"
 	STDIN "disable benchmarks\\nset pwr-semantic on\\nrun 2 steps (always u[t] = i1[t]) && (G (o1[t]:qlt > {0}:qlt)) && (F (o1[t]:qlt > {5}:qlt)).\\nG (o1[t]:qlt < {3}:qlt).\\nF.\\nq\\nq\\n"
 	REQUIRES ltlsynt qlt)
+
+# The step counter at a large time point is covered by the unit test
+# "step counter sizing" (test_ltl_aba.cpp): deciding such a spec would step
+# through 2^30 counter states. Time point 3 is the control.
+add_repl_test(limit_effect-step_counter_at_time_point_3
+	"realizable G(F(o2[t]:bv[1] = 1)) && G(o1[3]:bv[1] = 1)"
+	": T" NO_TRACE FAIL_REGEX ": F|[Ee]rror|limit reached"
+	TIMEOUT 120 REQUIRES bv)
