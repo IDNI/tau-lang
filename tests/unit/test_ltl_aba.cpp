@@ -6572,7 +6572,7 @@ TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
 	{
 		size_t rounds = 0;
 		ltl_aba_solution<node_t> empty;
-		auto r0 = strategy_wins_on_data<node_t>(empty, 4, rounds);
+		auto r0 = strategy_wins_on_data<node_t>(empty, rounds);
 		REQUIRE(r0.has_value());
 		CHECK(r0.value() == strategy_data_verdict::undecided);
 
@@ -6583,7 +6583,7 @@ TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
 		tref a = parse_wff_or_fail("o1[0] = 0");
 		REQUIRE(a != nullptr);
 		pos.atoms = { { a, "p0" } };
-		auto r1 = strategy_wins_on_data<node_t>(pos, 4, rounds);
+		auto r1 = strategy_wins_on_data<node_t>(pos, rounds);
 		REQUIRE(r1.has_value());
 		CHECK(r1.value() == strategy_data_verdict::undecided);
 
@@ -6591,7 +6591,7 @@ TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
 		dangling.aut.num_states = 1;
 		dangling.aut.edges = { { hoa_edge{ "t", 3, false } } };
 		dangling.aut.state_accepting = { false };
-		auto r2 = strategy_wins_on_data<node_t>(dangling, 4, rounds);
+		auto r2 = strategy_wins_on_data<node_t>(dangling, rounds);
 		REQUIRE(r2.has_value());
 		CHECK(r2.value() == strategy_data_verdict::undecided);
 	}

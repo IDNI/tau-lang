@@ -152,9 +152,9 @@ add_repl_test(ltl_normalization-k_ary_forbidden_pairs_spend_no_check
 # that excludes that valuation, ltlsynt lets the environment keep all twenty
 # false. A cap of 0 sets no bound, and a cap of 2^20 admits the 2^20
 # valuations, so both find the assumption; a group of 20 or more atoms used
-# to be skipped whatever the cap. One round of the data fixpoint keeps the
-# fallback from deciding the formula without the assumption. A cap one below
-# 2^20 still skips the group, says so, and leaves the verdict to the fallback.
+# to be skipped whatever the cap, and a skipped group says so. A cap one
+# below 2^20 still skips the group, says so, and leaves the verdict to the
+# fallback.
 set(_input_partition "F(i1[t]:bv[32] = {0}:bv[32])")
 foreach(_value RANGE 1 18)
 	string(APPEND _input_partition " || F(i1[t]:bv[32] = {${_value}}:bv[32])")
@@ -163,7 +163,7 @@ string(APPEND _input_partition " || F(i1[t]:bv[32] > {18}:bv[32])")
 foreach(_cap IN ITEMS 0 1048576)
 	add_repl_test(ltl_normalization-input_valuations_cap_${_cap}
 		"set max-consistency-subsets ${_cap}. realizable ${_input_partition}"
-		": T" FLAGS --ltl-data-fixpoint-rounds 1
+		": T"
 		FAIL_REGEX "exceed the consistency subset cap|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 		NO_TRACE REQUIRES ltlsynt)
 endforeach()

@@ -145,12 +145,6 @@ add_repl_test(ltl_data_game-formula_regions_decide
 	"REALIZABLE \\(data game\\)" NO_TRACE
 	FAIL_REGEX "UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt
 	ENV "TAU_LTL_PROPOSITIONS=atoms")
-# a formula fixpoint capped at one round leaves the game undecided, and
-# another decider gives the verdict
-add_repl_test(ltl_data_game-fixpoint_round_cap_leaves_the_formula_game
-	"set ltl-data-fixpoint-rounds 1. realizable ${DG_FORMULA_SPEC}."
-	"\\[ltl_aba\\] REALIZABLE\n" NO_TRACE
-	FAIL_REGEX "REALIZABLE \\(data game\\)|UNREALIZABLE|UNKNOWN" REQUIRES ltlsynt)
 
 # A revision whose game is won from the values already played starts from
 # them: from the revision step on o1 keeps alternating, never 0. The widened

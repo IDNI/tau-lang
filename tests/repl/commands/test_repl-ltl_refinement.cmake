@@ -41,18 +41,14 @@ add_repl_test(ltl_refinement-data_game_verdict_prints_no_unknown_of_the_attempt
 	NO_TRACE FAIL_REGEX "UNKNOWN:|could not be decided|Error"
 	REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=2048)
-# one fixpoint round decides neither the strategy on the data nor the data
-# game over formulas; the spec reads no input, so its satisfiability decides
-add_repl_test(ltl_refinement-data_fixpoint_cap_is_unknown
-	"set ltl-data-fixpoint-rounds 1. realizable ${_chain}"
-	"UNKNOWN \\(the strategy could not be checked against the data\\).*decided by its satisfiability.*%[0-9]+: F"
+# The data fixpoints have no round cap: the strategy is checked against the
+# data and the data game over formulas decides the chain, with no UNKNOWN
+# on the way.
+add_repl_test(ltl_refinement-data_fixpoints_decide_the_chain
+	"realizable ${_chain}"
+	"\\[ltl_aba\\] UNREALIZABLE \\(data game\\)\n.*%1: F[\r\n]"
+	FAIL_REGEX "UNKNOWN|%1: T|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 	REQUIRES ltlsynt
-	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
-# the error of an undecided verdict says UNKNOWN, as every undecided verdict does
-add_repl_test(ltl_refinement-undecided_error_says_unknown
-	"set ltl-data-fixpoint-rounds 1. realizable ${_chain}"
-	"UNKNOWN: the strategy could not be checked against the data; realizability could not be decided"
-	NO_FAIL_REGEX REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 # the strategy of the default abstraction loses against the data and no path
 # can be blocked; the abstraction with observations has one that wins
