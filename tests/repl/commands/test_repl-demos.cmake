@@ -11,8 +11,8 @@ set(TAU_DEMOS_SHOWING_UNKNOWN demo_7.4-nlang)
 # error on purpose: a refusal it explains (a relative offset no head binds,
 # lgrs of arithmetic, min of sbf, a bv width past its cap, a definition typed
 # unlike the member it reads, A and E outside the ctl_star fragment, a run of an
-# empty program set), a min or max that does not exist, a cap reached
-# (max-enum-steps, max-def-passes, a time limit, a memory limit), or an nlang
+# empty program set), a min or max that does not exist, a limit reached
+# (a time limit, a memory limit), or an nlang
 # question without a key.
 set(TAU_DEMOS_SHOWING_ERRORS
 	demo_1.3-recurrence_relations

@@ -291,18 +291,18 @@ NB_MODULE(tau, m) {
 			"Operand-set size above which block squeezing declines "
 			"(--block-squeeze-cap); 0 = unlimited." },
 		{ "set_max_def_passes", &tau_api::set_max_def_passes,
-			"Definition-expansion passes (--max-def-passes); "
-			"0 = unlimited." },
+			"No effect (--max-def-passes); definition expansion "
+			"is bounded by the limits of the command." },
 		{ "set_max_enum_steps", &tau_api::set_max_enum_steps,
-			"Recurrence-relation enumeration steps "
-			"(--max-enum-steps); 0 = unlimited." },
+			"No effect (--max-enum-steps); the enumeration of a "
+			"recurrence relation is bounded by the limits of the "
+			"command." },
 		{ "set_max_probe_steps", &tau_api::set_max_probe_steps,
-			"Untyped saturation probe steps over a residual "
-			"recurrence reference (--max-probe-steps); default "
-			"10000, 0 = unlimited." },
+			"No effect (--max-probe-steps); the check of a residual "
+			"recurrence reference always ends." },
 		{ "set_max_rewrite_rounds", &tau_api::set_max_rewrite_rounds,
-			"Rewrite-to-fixpoint rounds (--max-rewrite-rounds); "
-			"0 = unlimited." },
+			"No effect (--max-rewrite-rounds); rewriting is bounded "
+			"by the limits of the command." },
 		{ "set_max_simplify_rounds",
 			&tau_api::set_max_simplify_rounds,
 			"Bitvector simplification rewrite rounds "
