@@ -1036,7 +1036,8 @@ static size_t order_point(const code_window& w, tref operand) {
 // read only through equalities and complements, has few elements, a
 // modular type of at most max_blasted_width bits, a dense order read
 // through order comparisons, or is read alone against constants (a class
-// code); at most `max_vars` variables.
+// code); at most `max_vars` variables (BDD variables are 32 bits wide, and
+// a window past that has none).
 template <NodeType node>
 static std::optional<code_window> make_code_window(
 	const std::vector<std::pair<tref, std::string>>& atoms, size_t max_vars,
@@ -1303,8 +1304,17 @@ static std::optional<code_window> make_code_window(
 		for (auto& [_, bits] : w.constant_bits)
 			for (size_t& c : bits) c = rank[c];
 	}
+	// the variable count is a 32-bit number: refuse a window whose code bits
+	// alone, or with the relations and conditions, pass it before they are
+	// counted in 32 bits
+	if (const uint64_t code_bits = (uint64_t)w.max_width
+			* (w.depth + 1) * w.streams.size();
+		code_bits > UINT32_MAX) return fail();
 	w.layout();
-	if (w.vars() > max_vars) return fail();
+	if ((uint64_t)w.max_width * (w.depth + 1) * w.streams.size()
+			+ 2 * (uint64_t)w.rel_points.size()
+			+ (uint64_t)w.conditions.size() > UINT32_MAX
+		|| w.vars() > max_vars) return fail();
 	rep.append(std::move(dq.rep));
 	return w;
 }
@@ -2770,6 +2780,16 @@ struct code_strategy : data_game_strategy<node> {
 	code_strategy(code_window win, data_bdd b)
 		: w(std::move(win)), bdd(std::move(b)) {}
 
+	// Whether the Mealy view is the strategy a program is built from: it
+	// then has no bound of its own, and takes all the room of the table.
+	bool unbounded_view = false;
+	size_t view_max_states() const {
+		return unbounded_view ? SIZE_MAX : data_game_mealy_states;
+	}
+	size_t view_max_edges() const {
+		return unbounded_view ? SIZE_MAX : data_game_mealy_edges;
+	}
+
 	// Builds the Mealy view; see the comment at its definition.
 	bool build_mealy(size_t max_states, size_t max_edges,
 		const std::vector<int>* from = nullptr);
@@ -2792,8 +2812,7 @@ protected:
 		TAU_TRY(auto bits, encode(win));
 		if (bits) {
 			for (auto& b : *bits) if (b < 0) b = 0;
-			build_mealy(data_game_mealy_max_states,
-				data_game_mealy_max_edges, &*bits);
+			build_mealy(view_max_states(), view_max_edges(), &*bits);
 		}
 		return r.with_value(true);
 	}
@@ -3245,14 +3264,16 @@ protected:
 // moves do not depend on. It becomes `view`, a solution over those atoms,
 // read at the absolute step played, with `history` giving the values
 // before step 0; false, and no view, when it exceeds `max_states` or
-// `max_edges`.
+// `max_edges`; with `unbounded_view` only the room of the table and the
+// limits of the command end it.
 template <NodeType node>
 bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	const std::vector<int>* from)
 {
 	using tau = tree<node>;
-	// The view's nodes take at most half the room left, and a table the
-	// view fills is usable again afterwards: the moves are then played
+	// The view's nodes take at most half the room left (all of it for a
+	// program's strategy, which has no moves to fall back to), and a table
+	// the view fills is usable again afterwards: the moves are then played
 	// without a view, on the same table.
 	struct room_guard {
 		data_bdd& b;
@@ -3260,7 +3281,7 @@ bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 		const size_t limit;
 		~room_guard() { b.limit = limit; if (!was_full) b.full = false; }
 	} guard{ bdd, bdd.full, bdd.limit };
-	bdd.grow_at_most(bdd.room() / 2);
+	bdd.grow_at_most(unbounded_view ? bdd.room() : bdd.room() / 2);
 	const size_t S = streams.size(), d = w.depth;
 	const uint32_t V = w.vars();
 	const auto& vs = this->v;
@@ -4434,7 +4455,12 @@ static result<data_game_verdict> solve_data_game_once(
 	// Reports of the deciders this call tries; a caller that decides demotes
 	// the rest to warnings.
 	report drops;
-	const auto window = make_code_window<node>(atoms, 1024, drops);
+	// With no formula regions to fall back to, the window is not given up
+	// for its size: a BDD variable is 32 bits wide, and only the limits of
+	// the command end the work of a window with more variables than the
+	// route would hold.
+	const auto window = make_code_window<node>(atoms,
+		codes_only ? size_t{ UINT32_MAX } - 2 : 1024, drops);
 	if (!window && !formulas) {
 		LOG_DEBUG << "Data game undecided: the atoms have no code window "
 			"and the formula regions are not asked for";
@@ -4604,9 +4630,11 @@ static result<data_game_verdict> solve_data_game_once(
 					st->moves.push_back(b->moves[i]);
 				}
 				st->won_init = b->sys[arena.init];
-				// without a Mealy view the moves are played directly
-				st->build_mealy(data_game_mealy_max_states,
-					data_game_mealy_max_edges);
+				// without a Mealy view the moves are played directly; a
+				// program has no moves to play, so its view is not bounded
+				// but by the room of the table and the limits
+				st->unbounded_view = codes_only;
+				st->build_mealy(st->view_max_states(), st->view_max_edges());
 				*strategy = st;
 				have_strategy = true;
 			}
