@@ -837,6 +837,16 @@ bool check_decided(const char* who, tref normalized) {
 // with the "UNKNOWN:" prefix of the other no-verdict errors (messages::unknown_*).
 template <NodeType node>
 std::string undecided_message(const char* what, tref normalized) {
+	// a refused nested tau constant is why, when the undecided formula
+	// still holds a tau constant: a refusal the user can act on, not an
+	// UNKNOWN. A refusal noted for another atom leaves this one UNKNOWN.
+	const bool holds_tau_constant = tree<node>::get(normalized).find_top(
+		[](tref n) {
+			const auto& t = tree<node>::get(n);
+			return t.is_ba_constant() && is_tau_type<node>(t.get_ba_type());
+		}) != nullptr;
+	if (holds_tau_constant)
+		if (auto refusal = take_nested_tau_refusal_message()) return *refusal;
 	std::stringstream ss;
 	ss << "UNKNOWN: normalization could not decide "
 		<< tree<node>::get(normalized).to_str() << "; " << what

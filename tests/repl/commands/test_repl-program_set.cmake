@@ -273,6 +273,12 @@ add_repl_test(program_set-variable_is_refused
 add_repl_test(program_set-literal_comparing_a_stream_with_a_tau_constant_is_refused
 	"realizable { o1[t] = { always o2[t] = 0 }:tau }:tau"
 	"this one holds a constant of type tau" NO_TRACE NO_FAIL_REGEX)
+# a nested tau constant in a literal that reads an input, asked through a
+# comparison, is refused as clearly, not left as UNKNOWN
+add_repl_test(program_set-nested_tau_constant_in_a_comparison_is_refused_not_unknown
+	"sat { always i1[t] = { always o2[t] = 0 }:tau }:tau' != 0"
+	"this one holds a constant of type tau" NO_TRACE
+	FAIL_REGEX "UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(program_set-literal_comparison_of_tau_constants_is_decided
 	"realizable { { always o1[t] = 0 }:tau = 0 }:tau" ": F\n" NO_TRACE)
 add_repl_test(program_set-literal_comparison_of_tau_constants_complemented
