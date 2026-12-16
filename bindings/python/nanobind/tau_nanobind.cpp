@@ -16,6 +16,7 @@
 #include <nanobind/stl/bind_map.h>
 
 #include <deque>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string_view>
@@ -122,11 +123,32 @@ static py_result to_py_result(idni::tau_lang::result<T>&& r) {
 	return out;
 }
 
+// The engine's options, one repository for every thread: idni::options() is
+// the calling thread's own, and tau_init declares the options into the one
+// current on its thread, so a call from another thread would meet an empty
+// repository.
+static idni::options_repository& engine_options() {
+	static idni::options_repository repo;
+	return repo;
+}
+
+// Holds the engine's options current on the calling thread, one thread at a
+// time (a repository is not safe to share).
+struct options_lock {
+	static std::mutex& mutex() {
+		static std::mutex mtx;
+		return mtx;
+	}
+	std::lock_guard<std::mutex> lg{ mutex() };
+	idni::options_scope scope{ engine_options() };
+};
+
 // Writes option @p name from @p text and reads its text back.
 static idni::tau_lang::result<std::string> set_option_text(
 	const std::string& name, const std::string& text)
 {
 	idni::tau_lang::result<std::string> r;
+	options_lock lock;
 	TAU_TRY_VOID(idni::options().set_text(name, text));
 	TAU_TRY(std::string read, idni::options().get_text(name));
 	return r.with_value(std::move(read));
@@ -179,6 +201,7 @@ bool leak_warnings() {
 
 NB_MODULE(tau, m) {
 	{
+		options_lock lock;
 		auto init = idni::tau_lang::tau_init<node_t>();
 		if (init.has_value())
 			init.merge(idni::options().load_env("TAU_"));
@@ -536,7 +559,10 @@ NB_MODULE(tau, m) {
 
 	// Every option of the options repository, core and BA, by the name
 	// it has on the command line (time-limit, bv-widening).
-	m.def("option_names", []() { return idni::options().names(); },
+	m.def("option_names", []() {
+			options_lock lock;
+			return idni::options().names();
+		},
 		"Names of every option this build declares.");
 	m.def("set_option",
 		[](const std::string& name, const std::string& text) {
@@ -550,6 +576,7 @@ NB_MODULE(tau, m) {
 	m.def("get_option",
 		[](const std::string& name) {
 			raise_if_init_failed();
+			options_lock lock;
 			return to_py_result(idni::options().get_text(name));
 		}, "name"_a,
 		"The text an option reads, or no value for an unknown name.");
