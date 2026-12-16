@@ -583,7 +583,7 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		}
 	}
 
-	TEST_CASE("build_program_desc: atoms over earlier outputs without a Mealy view are refused") {
+	TEST_CASE("build_program_desc: atoms over earlier outputs get a Mealy view whatever the retired bound") {
 		tref fm = parse_like_compile_spec(
 			"always o2[t]:bv[1] = o1[t-1]:bv[1] "
 			"&& o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0.");
@@ -591,18 +591,16 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		auto sol = solve_ltl_aba<node_t>(fm);
 		REQUIRE(sol.has_value());
 		REQUIRE(sol.value());
-		// no view within a bound of 0 states
+		// the retired option is 0 and has no effect: the codes-only game
+		// builds the view all the same
 		const size_t saved = data_game_mealy_max_states;
 		data_game_mealy_max_states = 0;
-		auto d = build_program_desc<node_t>(*sol.value(), "refused_earlier");
+		auto d = build_program_desc<node_t>(*sol.value(), "view_earlier");
 		auto played = playable_table_solution<node_t>(*sol.value());
 		data_game_mealy_max_states = saved;
-		CHECK_FALSE(d.has_value());
-		std::ostringstream oss;
-		d.print(oss);
-		CHECK(has(oss.str(), "makes a claim the outputs of a step cannot always meet"));
-		CHECK(has(oss.str(), "no Mealy view"));
-		CHECK_FALSE(played.has_value());
+		REQUIRE(d.has_value());
+		CHECK(d->data_game);
+		CHECK(played.has_value());
 	}
 
 	TEST_CASE("playable_table_solution: atoms over outputs of their own step keep the strategy") {
@@ -630,9 +628,9 @@ TEST_SUITE("cpp_codegen_program_desc") {
 		return os.str();
 	}
 
-	TEST_CASE("compile_spec: a data game strategy without a Mealy view is played as run plays it") {
-		// no view within a bound of 0 states, as for a game decided over
-		// formulas
+	TEST_CASE("compile_spec: a data game strategy is carried as a table whatever the retired bound") {
+		// the retired option is 0 and has no effect: the codes-only game
+		// builds the view, as it does by default
 		const size_t saved = data_game_mealy_max_states;
 		data_game_mealy_max_states = 0;
 		const std::string m = emitted_main(
@@ -640,8 +638,8 @@ TEST_SUITE("cpp_codegen_program_desc") {
 			"&& (sometimes ((i1[t-1]:bv[1] = i1[t]:bv[1] "
 			"|| i1[t-1]:bv[1] = 1)))", "dg_no_view");
 		data_game_mealy_max_states = saved;
-		CHECK(has(m, "api<node_t>::get_interpreter"));
-		CHECK_FALSE(has(m, "table_step_provider<node_t>>("));
+		CHECK(has(m, "table_step_provider<node_t>::from_start"));
+		CHECK_FALSE(has(m, "api<node_t>::get_interpreter"));
 	}
 
 	TEST_CASE("compile_spec: a spec run solves step by step is solved step by step") {

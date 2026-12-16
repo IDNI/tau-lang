@@ -158,16 +158,28 @@ inline size_t data_game_test_max_nodes = [] {
  */
 inline size_t ltl_max_observations_param = 0;
 
-/// The bounds of the Mealy view a data-game strategy is played through
-/// (`code_strategy::build_mealy`); past either the moves are played directly,
-/// and 0 builds no view. Set via the options `ltl-mealy-max-states` and
-/// `ltl-mealy-max-edges` (`--ltl-mealy-max-states`, `set ltl-mealy-max-states`,
-/// `TAU_LTL_MEALY_MAX_STATES`, and the same for the edges) or
-/// `api::set_ltl_mealy_max_states` / `api::set_ltl_mealy_max_edges`
-/// (defaults 4096 and 65536).
-inline size_t data_game_mealy_max_states = 4096;
+/// The bounds of the Mealy view a data-game strategy is played through when
+/// a `run` plays it (`code_strategy::build_mealy`); past either the moves
+/// are played directly, which gives the same plays. A program's strategy
+/// (`tau gen` / `tau compile`) has no moves to fall back to and no such
+/// bound: its view ends only at the room of the node table and the limits of
+/// the command.
+/// Not an option; the tests lower it to play the moves directly.
+inline size_t data_game_mealy_states = 4096;
+/// @copydoc data_game_mealy_states
+inline size_t data_game_mealy_edges = size_t{1} << 16;
+
+/**
+ * @brief Retired: the options `--ltl-mealy-max-states` and
+ * `--ltl-mealy-max-edges` (REPL `set ltl-mealy-max-states`,
+ * `api::set_ltl_mealy_max_states`, and the same for the edges) have no
+ * effect. The view of a program's strategy is not bounded, and the view a
+ * run plays through keeps its internal bounds (@ref data_game_mealy_states,
+ * @ref data_game_mealy_edges). Default 0.
+ */
+inline size_t data_game_mealy_max_states = 0;
 /// @copydoc data_game_mealy_max_states
-inline size_t data_game_mealy_max_edges = size_t{1} << 16;
+inline size_t data_game_mealy_max_edges = 0;
 
 /// The most edges of a Mealy view `tau gen` / `tau compile` carries as a
 /// table: past a few hundred edges the C++ compiler takes longer over the

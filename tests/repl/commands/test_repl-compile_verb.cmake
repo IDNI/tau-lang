@@ -192,6 +192,20 @@ endif()
 
 include(add_repl_test)
 
+# The Mealy view a program's strategy is built from has no bound of its own:
+# the options that bounded it (ltl-mealy-max-states, ltl-mealy-max-edges) are
+# retired, so a bound of 0 does not leave `tau gen` without a view and
+# without a program. The control is the default, which emits it too.
+set(CG_VIEW_SPEC "always o2[t]:bv[1] = o1[t-1]:bv[1] && o3[t]:bv[1] = o2[t-1]:bv[1] && o3[t-1]:bv[1] = 0")
+add_raw_repl_test(compile_verb-gen_view_ignores_retired_bounds
+	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && TAU_LTL_MEALY_MAX_STATES=0 TAU_LTL_MEALY_MAX_EDGES=0 ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && ls \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
+	"main.cpp" FAIL_REGEX "Error|Mealy view|does not decide|unsupported"
+	REQUIRES hostfs ltlsynt bv)
+add_raw_repl_test(compile_verb-gen_view_default_bounds
+	"d=$(mktemp -d) && printf '${CG_VIEW_SPEC}.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" && ls \"$d/out\"; r=$?; rm -rf \"$d\"; exit $r"
+	"main.cpp" FAIL_REGEX "Error|Mealy view|does not decide|unsupported"
+	REQUIRES hostfs ltlsynt bv)
+
 # argument checks before any codegen
 add_raw_repl_test(compile_verb-no_spec "${TAU_RUN} compile"
 	"Usage: tau compile <spec.tau>" NO_FAIL_REGEX)
