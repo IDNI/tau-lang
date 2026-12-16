@@ -520,6 +520,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			}
 		}
 
+		const tref before_scope = transformed;
 		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
 		transformed = unnest_nested_always<node>(transformed);
 		// before the bare conjuncts beside a future operator are scoped
@@ -539,6 +540,32 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			r.error(code::type_error,
 				"the formula has a semantic error");
 			return r;
+		}
+
+		// A stored formula can acquire its temporal scope at the use of %1.
+		// Keep the typed command after checking it, before any implicit G
+		// or shift of its free time indices.
+		if (options.history_lookup && before_scope != transformed
+			&& tau::get(before_scope).is(tau::cli))
+		{
+			const auto& input = tau::get(before_scope);
+			trefs commands = tau::get(transformed).get_children();
+			bool changed = false;
+			for (size_t i = 0; i < commands.size(); ++i) {
+				const auto& cmd = input[i];
+				if (!cmd.child_is(tau::history_store_cmd)
+					|| !cmd[0].child_is(tau::wff)
+					|| cmd.find_top(tau_lang::is<node>({
+						tau::wff_A, tau::wff_E, tau::wff_semantic_neg })))
+					continue;
+				if (!cmd.find_top_until([](tref n) {
+					return tau::get(n).is(tau::constraint)
+						|| (is_io_var<node>(n) && !is_io_initial<node>(n));
+				}, is_temporal_quantifier<node>)) continue;
+				commands[i] = cmd.get();
+				changed = true;
+			}
+			if (changed) transformed = tau::get(tau::cli, commands);
 		}
 	}
 	if (options.reget_with_hooks) transformed = reget(transformed);
