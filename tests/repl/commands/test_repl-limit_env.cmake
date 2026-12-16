@@ -108,8 +108,8 @@ add_repl_test(limit_env-zero_is_unlimited_for_a_cap
 add_repl_test(limit_env-zero_keeps_the_bv_max_width
 	"get bv-max-width" "bv-max-width: *65535"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_BV_MAX_WIDTH=0)
-add_repl_test(limit_env-zero_observations_is_the_hard_bound
-	"get ltl-max-observations" "ltl-max-observations: *30"
+add_repl_test(limit_env-zero_observations_stays_zero
+	"get ltl-max-observations" "ltl-max-observations: *0"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_LTL_MAX_OBSERVATIONS=0)
 
 # A flag that is not given leaves the variable in force; a garbage flag is an

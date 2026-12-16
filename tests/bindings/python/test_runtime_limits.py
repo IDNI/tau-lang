@@ -52,7 +52,7 @@ COUNT_DEFAULTS = {
 	"set_ltl_fixed_step_split_max_bits": 2,
 	"set_ltl_max_game_aps": 30,
 	"set_ltl_window_max_paths": 0, "set_ba_decision_pins": 4096,
-	"set_ltl_max_observations": 8, "set_ltl_mealy_max_states": 4096,
+	"set_ltl_max_observations": 0, "set_ltl_mealy_max_states": 4096,
 	"set_ltl_mealy_max_edges": 65536, "set_compile_max_table_edges": 400,
 	"set_compile_build_timeout": 0,
 	"set_bf_dependence_max_nodes": 65536,
