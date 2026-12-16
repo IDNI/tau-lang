@@ -8,6 +8,8 @@
 #include <optional>
 #include <functional>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include "utility/hashing.h"
 #include "tau_string_hash.h"
@@ -184,16 +186,40 @@ struct nlang_ba {
 
 		/// Canonical text: "nothing", "everything", the atom, or
 		/// `not (..)`, `(..) and (..)`, `(..) or (..)`; parse_nlang reads it back.
+		/// Iterative with one output buffer: a formula nested a hundred
+		/// thousand deep would overflow the stack if each level recursed,
+		/// and would copy the text once per level.
 		std::string to_string() const {
-			switch (k) {
-			case kind::bot:  return "nothing";
-			case kind::top:  return "everything";
-			case kind::atom: return atom_str;
-			case kind::not_: return "not (" + inner->to_string() + ")";
-			case kind::and_: return "(" + lhs->to_string() + ") and (" + rhs->to_string() + ")";
-			case kind::or_:  return "(" + lhs->to_string() + ") or (" + rhs->to_string() + ")";
+			// A work item is a node to print, or (node null) a piece of text.
+			std::vector<std::pair<const formula*, const char*>> todo;
+			std::string out;
+			todo.emplace_back(this, nullptr);
+			while (!todo.empty()) {
+				auto [f, text] = todo.back();
+				todo.pop_back();
+				if (!f) { out += text; continue; }
+				// pushed in reverse: the first piece is printed first
+				switch (f->k) {
+				case kind::bot:  out += "nothing"; break;
+				case kind::top:  out += "everything"; break;
+				case kind::atom: out += f->atom_str; break;
+				case kind::not_:
+					out += "not (";
+					todo.emplace_back(nullptr, ")");
+					todo.emplace_back(f->inner.get(), nullptr);
+					break;
+				case kind::and_:
+				case kind::or_:
+					out += "(";
+					todo.emplace_back(nullptr, ")");
+					todo.emplace_back(f->rhs.get(), nullptr);
+					todo.emplace_back(nullptr, f->k == kind::and_
+						? ") and (" : ") or (");
+					todo.emplace_back(f->lhs.get(), nullptr);
+					break;
+				}
 			}
-			return "";
+			return out;
 		}
 
 		/// Structural order of two trees: kind, then atom text, then the
@@ -417,31 +443,60 @@ inline bool is_nlang_one(const nlang_ba& x) {
 }
 
 /// @p f with each atom replaced by its decomposition (llm_decompose).
+/// Iterative, in the order the recursion had (left operand first, the first
+/// error stops it): a formula nested a hundred thousand deep must not
+/// overflow the stack.
 /// @return The formula; an UNKNOWN error when the oracle gives no answer.
 inline result<nlang_ba::fptr> nlang_decompose_atoms(const nlang_ba::fptr& f) {
 	using F = nlang_ba::formula;
 	using K = F::kind;
 	using R = result<nlang_ba::fptr>;
 	R r;
-	switch (f->k) {
-	case K::bot: case K::top: return r.with_value(f);
-	case K::atom: return llm_decompose(f->atom_str);
-	case K::not_: {
-		auto inner = nlang_decompose_atoms(f->inner);
-		if (inner.has_error()) { r.merge(std::move(inner)); return r; }
-		return r.with_value(F::mk_not(inner.value()));
+	if (f->k == K::atom) return llm_decompose(f->atom_str);
+	// A work item is a node, and whether its operands' results are on
+	// `done` already so that it can be rebuilt. The tree is immutable, so
+	// the pointers to its handles stay valid.
+	std::vector<std::pair<const nlang_ba::fptr*, bool>> todo;
+	std::vector<nlang_ba::fptr> done;
+	todo.emplace_back(&f, false);
+	while (!todo.empty()) {
+		auto [p, ready] = todo.back();
+		todo.pop_back();
+		const nlang_ba::fptr& n = *p;
+		if (!ready) {
+			switch (n->k) {
+			case K::bot: case K::top: done.push_back(n); break;
+			case K::atom: {
+				auto d = llm_decompose(n->atom_str);
+				if (d.has_error()) { r.merge(std::move(d)); return r; }
+				done.push_back(d.value());
+				break;
+			}
+			case K::not_:
+				todo.emplace_back(p, true);
+				todo.emplace_back(&n->inner, false);
+				break;
+			case K::and_: case K::or_:
+				todo.emplace_back(p, true);
+				todo.emplace_back(&n->rhs, false);
+				todo.emplace_back(&n->lhs, false);
+				break;
+			}
+			continue;
+		}
+		if (n->k == K::not_) {
+			auto inner = std::move(done.back());
+			done.back() = F::mk_not(std::move(inner));
+			continue;
+		}
+		auto rhs = std::move(done.back());
+		done.pop_back();
+		auto lhs = std::move(done.back());
+		done.back() = n->k == K::and_
+			? F::mk_and(std::move(lhs), std::move(rhs))
+			: F::mk_or(std::move(lhs), std::move(rhs));
 	}
-	case K::and_: case K::or_: {
-		auto l = nlang_decompose_atoms(f->lhs);
-		if (l.has_error()) { r.merge(std::move(l)); return r; }
-		auto rr = nlang_decompose_atoms(f->rhs);
-		if (rr.has_error()) { r.merge(std::move(rr)); return r; }
-		return r.with_value(f->k == K::and_
-			? F::mk_and(l.value(), rr.value())
-			: F::mk_or(l.value(), rr.value()));
-	}
-	}
-	return r.with_value(f);
+	return r.with_value(std::move(done.back()));
 }
 
 /// Normalize: reduce contradictions to bottom, tautologies to top, else the
@@ -500,6 +555,8 @@ inline nlang_ba nlang_splitter_one() {
 // --- parsing ---
 
 /// Walk a shaped nlang parse tree and build a formula tree.
+/// Iterative, with an explicit stack: a formula nested a hundred thousand
+/// deep must not overflow the stack.
 /// @param t A traverser pointing at a 'formula' node.
 /// @return The tree; atoms are trimmed of surrounding blanks, and a
 /// connective missing an operand becomes bottom.
@@ -508,47 +565,79 @@ inline nlang_ba::fptr nlang_eval_parse_tree(
 {
 	using tt = nlang_parser::tree::traverser;
 	using type = nlang_parser::nonterminal;
+	using F = nlang_ba::formula;
 
-	auto n  = t | tt::only_child;
-	auto nt = n | tt::nonterminal;
+	// A work item evaluates a 'formula' node, or (once the values of the
+	// operands are on `done`) builds a negation, conjunction or disjunction.
+	enum class op { eval, mk_not, mk_and, mk_or };
+	struct item { tt t; op o; };
+	std::vector<item> todo;
+	std::vector<nlang_ba::fptr> done;
+	todo.push_back({ t, op::eval });
 
-	switch (nt) {
-	case type::nlang_bot: return nlang_ba::formula::mk_bot();
-	case type::nlang_top: return nlang_ba::formula::mk_top();
+	while (!todo.empty()) {
+		item it = std::move(todo.back());
+		todo.pop_back();
 
-	case type::nlang_atom: {
-		std::string s = n | tt::terminals;
-		s.erase(0, s.find_first_not_of(" \t\n\r"));
-		auto last = s.find_last_not_of(" \t\n\r");
-		if (last != std::string::npos) s = s.substr(0, last + 1);
-		return nlang_ba::formula::mk_atom(std::move(s));
+		switch (it.o) {
+		case op::mk_not:
+			done.back() = F::mk_not(std::move(done.back()));
+			continue;
+		case op::mk_and:
+		case op::mk_or: {
+			auto rhs = std::move(done.back());
+			done.pop_back();
+			auto lhs = std::move(done.back());
+			done.back() = it.o == op::mk_and
+				? F::mk_and(std::move(lhs), std::move(rhs))
+				: F::mk_or(std::move(lhs), std::move(rhs));
+			continue;
+		}
+		case op::eval: break;
+		}
+
+		auto n  = it.t | tt::only_child;
+		auto nt = n | tt::nonterminal;
+
+		switch (nt) {
+		case type::nlang_bot: done.push_back(F::mk_bot()); break;
+		case type::nlang_top: done.push_back(F::mk_top()); break;
+
+		case type::nlang_atom: {
+			std::string s = n | tt::terminals;
+			s.erase(0, s.find_first_not_of(" \t\n\r"));
+			auto last = s.find_last_not_of(" \t\n\r");
+			if (last != std::string::npos) s = s.substr(0, last + 1);
+			done.push_back(F::mk_atom(std::move(s)));
+			break;
+		}
+
+		case type::nlang_not: {
+			auto children = (n | tt::children)();
+			if (children.empty()) { done.push_back(F::mk_bot()); break; }
+			todo.push_back({ {}, op::mk_not });
+			todo.push_back({ children[0], op::eval });
+			break;
+		}
+
+		case type::nlang_and:
+		case type::nlang_or: {
+			auto children = (n | tt::children)();
+			if (children.size() < 2) { done.push_back(F::mk_bot()); break; }
+			todo.push_back({ {}, nt == type::nlang_and
+				? op::mk_and : op::mk_or });
+			// the right operand is pushed first, so the left is read first
+			todo.push_back({ children[1], op::eval });
+			todo.push_back({ children[0], op::eval });
+			break;
+		}
+
+		default:
+			done.push_back(F::mk_atom(it.t | tt::terminals));
+			break;
+		}
 	}
-
-	case type::nlang_not: {
-		auto children = (n | tt::children)();
-		if (children.empty()) return nlang_ba::formula::mk_bot();
-		return nlang_ba::formula::mk_not(nlang_eval_parse_tree(children[0]));
-	}
-
-	case type::nlang_and: {
-		auto children = (n | tt::children)();
-		if (children.size() < 2) return nlang_ba::formula::mk_bot();
-		return nlang_ba::formula::mk_and(
-			nlang_eval_parse_tree(children[0]),
-			nlang_eval_parse_tree(children[1]));
-	}
-
-	case type::nlang_or: {
-		auto children = (n | tt::children)();
-		if (children.size() < 2) return nlang_ba::formula::mk_bot();
-		return nlang_ba::formula::mk_or(
-			nlang_eval_parse_tree(children[0]),
-			nlang_eval_parse_tree(children[1]));
-	}
-
-	default:
-		return nlang_ba::formula::mk_atom(t | tt::terminals);
-	}
+	return std::move(done.back());
 }
 
 /// Grammar-based parse of @p s; no oracle.
