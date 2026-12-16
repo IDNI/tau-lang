@@ -16,6 +16,9 @@
 #ifndef __IDNI__TAU__POINTWISE_REVISION_H__
 #define __IDNI__TAU__POINTWISE_REVISION_H__
 
+#include <set>
+#include <string>
+
 #include "satisfiability.h"
 
 namespace idni::tau_lang {
@@ -103,6 +106,48 @@ bool is_non_temporal_fm(tref fm) {
 	return tau::get(fm).find_top([](tref n) {
 		return is_temporal<node>(n);
 	}) == nullptr;
+}
+
+/**
+ * @brief The fixed steps a non-temporal formula reads.
+ *
+ * Collects the absolute positions (`o1[3]`) of its stream reads. Fails when
+ * it reads a stream relative to `t` or at a negative step, or reads none:
+ * then the steps it pins are not a finite set of fixed ones.
+ * @tparam node Tree node type.
+ * @param fm Non-temporal formula.
+ * @param steps Receives the fixed steps read.
+ * @return `true` iff every read is at a fixed step >= 0 and there is one.
+ */
+template <NodeType node>
+bool pinned_steps(tref fm, std::set<int_t>& steps) {
+	using tau = tree<node>;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (!is_io_initial<node>(v)) return false;
+		int_t k = get_io_time_point<node>(v);
+		if (k < 0) return false;
+		steps.insert(k);
+	}
+	return !steps.empty();
+}
+
+/**
+ * @brief The name of the time variable of the first relative stream read
+ * in @p fm, `t` when it reads fixed steps only.
+ * @tparam node Tree node type.
+ * @param fm Formula to inspect.
+ * @return The time variable name.
+ */
+template <NodeType node>
+std::string relative_time_var(tref fm) {
+	using tau = tree<node>;
+	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
+		if (is_io_initial<node>(v)) continue;
+		const auto& off = tau::get(tau::get(v).child(0))[1][0];
+		const bool shifted = off.is(tau::shift) || off.is(tau::fwd_shift);
+		return get_var_name<node>(shifted ? off.first() : off.get());
+	}
+	return "t";
 }
 
 // ---------------------------------------------------------------------------
@@ -462,6 +507,29 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
 		if (keep) return r.with_value(candidate);
 		return r.with_value(build_wff_sometimes<node>(r_commit));
+	}
+
+	// Case 5b: G vs a non-temporal update that pins fixed steps (`o1[0] = 0`).
+	// Such an update contradicts the invariant only at the steps it reads;
+	// returning psi (Case 6) would drop the invariant at every other step.
+	// Free the invariant at those steps alone and keep it elsewhere, when
+	// the result still holds with the update.
+	if (op_phi == temporal_op::ALWAYS && is_non_temporal_fm<node>(psi)) {
+		std::set<int_t> pinned;
+		if (pinned_steps<node>(psi, pinned)) {
+			tref inner_phi = tau::get(phi)[0].first();
+			const std::string tv = relative_time_var<node>(inner_phi);
+			tref freed = inner_phi;
+			for (int_t k : pinned)
+				freed = build_wff_or<node>(freed,
+					tau::build_wff_ctn_eq(
+						tau::get(tau::ctnvar, tv),
+						tau::get_num(static_cast<uint64_t>(k))));
+			tref candidate = tau::build_wff_always(freed);
+			tref check = build_wff_and<node>(candidate, psi_f);
+			TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
+			if (keep) return r.with_value(candidate);
+		}
 	}
 
 	// Case 6: Operator mismatch — update wins
