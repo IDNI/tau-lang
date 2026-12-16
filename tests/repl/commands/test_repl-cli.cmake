@@ -99,6 +99,15 @@ add_raw_repl_test(cli-spec_file
 	"printf 'o[t] = i[t].\\n' > cli_spec_fixture.tau && ${TAU_RUN} cli_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_spec_fixture.tau; exit $r"
 	"No more inputs provided" NO_FAIL_REGEX REQUIRES hostfs)
 
+# A failed write ends the run even with more input buffered. With -q the
+# normal end-of-input message belongs to a successful run only.
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
+	add_raw_repl_test(cli-quit_on_failed_write
+		"printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = i1[t]:tau.\\n' > cli_failed_write.tau && printf 'T.\\nF.\\n' | ${TAU_RUN} -q cli_failed_write.tau 2>&1; r=$?; rm -f cli_failed_write.tau; echo status=$r"
+		"failed to write to the output stream.*Execution stopped on a failed step.*status=1"
+		FAIL_REGEX "No more inputs provided" REQUIRES hostfs)
+endif()
+
 # --- CLI argument ordering ---------------------------------------------------
 # A boolean option takes an optional value such as on or off. A file placed
 # after it must still reach the inputs and run, rather than being consumed as
