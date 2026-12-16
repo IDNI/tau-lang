@@ -1460,12 +1460,11 @@ std::variant<tref, inference_error, parse_error> update(
 // to its type id (the tau::ref slice of a typeables map). If @p type is
 // still untyped, the first reference whose signature has a genuinely
 // typed entry in @p available_function_symbols gets that type assigned
-// through @p resolver, and the assignment's result is returned
-// (signature-only entries recorded merely to classify a symbol as
-// functional are skipped). If @p type is concrete, every referenced
-// definition's recorded type must instead unify with it (TI-1 note
-// below); on success the untyped id is returned -- callers only test
-// for inference_error.
+// through @p resolver (signature-only entries recorded merely to classify a
+// symbol as functional are skipped). The resulting type, assigned or
+// already concrete, must then unify with every referenced definition's
+// recorded type (TI-1 note below); on success the untyped id is returned --
+// callers only test for inference_error.
 template <NodeType node>
 std::variant<size_t, inference_error> type_by_function_symbol(
 		type_scoped_resolver<node>& resolver,
@@ -1475,6 +1474,7 @@ std::variant<size_t, inference_error> type_by_function_symbol(
 	// information by considering previously defined function definitions
 	// contained in available_function_symbols
 	if (type == untyped_type_id<node>()) {
+		bool assigned = false;
 		for (auto [func, _] : type_map) {
 			if (auto it = available_function_symbols.find(get_function_signature<node>(func));
 					it != available_function_symbols.end()) {
@@ -1482,12 +1482,19 @@ std::variant<size_t, inference_error> type_by_function_symbol(
 				// function carries no type; assigning it would
 				// pin the scope to untyped.
 				if (is_untyped<node>(it->second)) continue;
-				// Found previous function definition and return as soon as
-				// possible
-				return resolver.assign(func, it->second);
+				// The first typed definition gives the scope its type;
+				// the TI-1 check below then compares every other
+				// referenced definition against it, so the outcome does
+				// not depend on the order of the references.
+				auto res = resolver.assign(func, it->second);
+				if (std::holds_alternative<inference_error>(res))
+					return res;
+				type = std::get<size_t>(res);
+				assigned = true;
+				break;
 			}
 		}
-		return untyped_type_id<node>();
+		if (!assigned) return untyped_type_id<node>();
 	}
 	// TI-1: when the scope already has a type, this used to return
 	// immediately and never look at what the callee was declared as, so
