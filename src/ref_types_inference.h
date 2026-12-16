@@ -93,6 +93,17 @@ inline std::ostream& operator<<(std::ostream& os, const rr_sig& s) {
 		<< s.arg_arity;
 }
 
+/**
+ * @brief Whether a definition of @p head applies to a call of @p call: the
+ * same name and number of arguments, and the same number of offsets or none,
+ * since an offset-free call of an indexed family is its fixpoint call.
+ */
+inline bool defines_call(const rr_sig& head, const rr_sig& call) {
+	return head.name == call.name && head.arg_arity == call.arg_arity
+		&& (head.offset_arity == call.offset_arity
+			|| call.offset_arity == 0);
+}
+
 } // namespace idni::tau_lang
 
 /** @brief Hash specialization for `rr_sig` enabling use in unordered containers. */
