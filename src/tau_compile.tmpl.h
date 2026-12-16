@@ -814,6 +814,43 @@ inline std::string platform_sdk_dir(const std::string& platform) {
 #endif
 }
 
+// A native compile takes the SDK of the platform that built this tau.
+// A multiarch prefix can hold several copies. Prefer lib, then lib64,
+// then multiarch names in lexical order, independently of directory order.
+inline std::string find_sdk_box(const std::filesystem::path& exe_dir,
+	const std::string& platform)
+{
+	namespace fs = std::filesystem;
+	const std::string want = platform.empty()
+		? std::string(tau_build_platform) : platform;
+	// A binary in a build tree builds for this machine with the SDK of its
+	// own build folder, whatever that folder is called now.
+	if (platform.empty() && has_sdk_config(exe_dir / "sdk"))
+		return (exe_dir / "sdk").lexically_normal().string();
+	std::vector<fs::path> candidates;
+	const auto box = fs::path("tau") / "sdk" / want / "lib" / "cmake" / "Tau";
+	const auto lib = exe_dir / ".." / "lib";
+	candidates.push_back(lib / box);
+	candidates.push_back(exe_dir / ".." / "lib64" / box);
+	std::vector<fs::path> multi;
+	std::error_code ec;
+	for (fs::directory_iterator it(lib, ec), end; !ec && it != end;
+		it.increment(ec)) {
+		std::error_code dir_ec;
+		if (it->is_directory(dir_ec) && !dir_ec)
+			multi.push_back(it->path() / box);
+	}
+	std::ranges::sort(multi);
+	candidates.insert(candidates.end(), multi.begin(), multi.end());
+	if (!platform.empty()) candidates.push_back(exe_dir / "sdk");
+	candidates.push_back(exe_dir / "cmake" / "Tau");
+	for (const auto& candidate : candidates) {
+		if (has_sdk_config(candidate) && box_platform(candidate) == want)
+			return candidate.lexically_normal().string();
+	}
+	return {};
+}
+
 } // namespace compile_detail
 
 /** @internal @copydoc resolve_sdk_dir @endinternal */
@@ -847,71 +884,8 @@ inline result<std::string> resolve_sdk_dir(const std::string& platform,
 			"set --sdk-dir or TAU_SDK_DIR");
 	fs::path exe_dir = fs::path(self).parent_path();
 
-	// One box per platform under the lib dir of the install prefix, so a box
-	// for another platform is simply not this platform's box. With no platform
-	// named, every box beside this binary is a candidate and the first wins.
-	std::vector<fs::path> candidates;
-	// A binary found by its own path builds for this machine with its build
-	// folder's SDK, before any installed box.
-	if (platform.empty()) candidates.push_back(exe_dir / "sdk");
-	auto add_boxes = [&candidates](const fs::path& base,
-		const std::string& want)
-	{
-		if (!want.empty()) {
-			candidates.push_back(base / want / "lib" / "cmake" / "Tau");
-			return;
-		}
-		std::error_code ec;
-		for (fs::directory_iterator it(base, ec), end; !ec && it != end;
-			it.increment(ec))
-		{
-			std::error_code dir_ec;
-			if (!it->is_directory(dir_ec) || dir_ec) continue;
-			candidates.push_back(it->path() / "lib" / "cmake" / "Tau");
-		}
-	};
-	add_boxes(exe_dir / ".." / "lib" / "tau" / "sdk", platform);
-	add_boxes(exe_dir / ".." / "lib64" / "tau" / "sdk", platform);
-	// The multiarch lib dir carries a name this code cannot spell, so scan
-	// <exe_dir>/../lib/*/tau/sdk for the box or for the platform's box.
-	{
-		std::error_code ec;
-		fs::path lib_dir = exe_dir / ".." / "lib";
-		for (fs::directory_iterator it(lib_dir, ec), end; !ec && it != end;
-			it.increment(ec))
-		{
-			std::error_code dir_ec;
-			if (!it->is_directory(dir_ec) || dir_ec) continue;
-			fs::path sdk_base = it->path() / "tau" / "sdk";
-			if (!platform.empty()) {
-				candidates.push_back(sdk_base / platform / "lib"
-					/ "cmake" / "Tau");
-				continue;
-			}
-			std::error_code sdk_ec;
-			for (fs::directory_iterator pit(sdk_base, sdk_ec), pend;
-				!sdk_ec && pit != pend; pit.increment(sdk_ec))
-			{
-				std::error_code box_ec;
-				if (!pit->is_directory(box_ec) || box_ec) continue;
-				candidates.push_back(pit->path() / "lib" / "cmake"
-					/ "Tau");
-			}
-		}
-	}
-	// A build tree's own SDK, and the flat Windows zip's cmake dir.
-	candidates.push_back(exe_dir / "sdk");
-	candidates.push_back(exe_dir / "cmake" / "Tau");
-	for (const auto& candidate : candidates) {
-		if (!compile_detail::has_sdk_config(candidate)) continue;
-		// A fallback box (a build tree's own SDK, a flat zip's cmake dir) is
-		// this platform's box only when its own marker agrees; a box for
-		// another platform must not satisfy the request.
-		if (!platform.empty()
-			&& compile_detail::box_platform(candidate) != platform)
-			continue;
-		return r.with_value(candidate.lexically_normal().string());
-	}
+	auto found = compile_detail::find_sdk_box(exe_dir, platform);
+	if (!found.empty()) return r.with_value(std::move(found));
 	return r.with_error(code::not_found,
 		"no SDK for " + (platform.empty() ? std::string("this platform")
 			: platform) + "; install tau-sdk"
