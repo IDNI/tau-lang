@@ -253,12 +253,22 @@ add_multiline_repl_test(interpreter_paths-data_game_update_fixed_input_step
 	STDIN "run 6 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nF.\\no3[1]:bv[1] = i3[1]:bv[1].\\nF.\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed" REQUIRES ltlsynt)
 
-# A new output stream of the update whose file cannot be opened skips each
-# candidate, so the update is undecided and the run goes on.
+# A new output stream of the update whose file cannot be opened fails the
+# update with that I/O error, not as an undecided one: no weaker candidate
+# plays in its place, and the run does not go on under the old specification.
 add_multiline_repl_test(interpreter_paths-data_game_update_output_file_cannot_open
-	"failed to open file.*the updated specification could not be decided; no update was performed.*o1\\[4\\] := 0\n"
+	"failed to open file.*the streams of the updated specification could not be opened; the update cannot be performed"
 	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 5 steps (always u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways o5[t]:bv[1] = 1.\\nF.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "could not be decided|no update was performed|o1\\[3\\] :="
 	REQUIRES ltlsynt hostfs)
+# The same when the game leaves the candidate undecided under a node cap and
+# the candidate runs as a safety formula instead.
+add_multiline_repl_test(interpreter_paths-safety_formula_update_output_file_cannot_open
+	"failed to open file.*the streams of the updated specification could not be opened; the update cannot be performed"
+	STDIN "o5:bv[1] := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps (always u[t] = i1[t] && o1[t]:bv[1] = 1) && (sometimes o2[t]:bv[1] = 1).\\nF.\\nalways (o4[t]:bv[4] << {1}:bv[4]) = {8}:bv[4] && max(o6[t]:bv[4], i2[t]:bv[4]) = {15}:bv[4] && o5[t]:bv[1] = 1.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "could not be decided|no update was performed|o1\\[2\\] :="
+	REQUIRES ltlsynt hostfs
+	ENV TAU_TEST_DATA_GAME_MAX_NODES=128)
 
 # Under a node cap the game leaves the revision with bv[4] arithmetic
 # undecided, and another decider's strategy starts at step 0, which a

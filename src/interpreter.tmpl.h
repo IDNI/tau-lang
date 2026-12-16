@@ -6684,6 +6684,22 @@ result<typename interpreter<node>::update_plan>
 				"not accepted", TAU_TO_STR(candidate), std::move(rep));
 		}
 	};
+	// A stream that cannot be opened is an I/O error, neither a refutation
+	// nor an undecided game: the candidate has a strategy, so a weaker
+	// one, which plays only when a stronger one is refuted, does not take
+	// its place, and the run does not go on under the specification the
+	// update revises. The update fails with the error that names the
+	// stream. safety_plan leaves the report of such a failure here.
+	std::optional<report> unopened;
+	auto refuse_unopened = [&](report&& opened) -> result<update_plan> {
+		fold_failures();
+		r.append(std::move(opened));
+		const code failed = last_error_code(r.report())
+			.value_or(code::io_error);
+		return r.with_error(failed, "the streams of the updated "
+			"specification could not be opened; the update cannot be "
+			"performed");
+	};
 	// The candidates in order of preference: each alternative of the
 	// revision, then, for one that keeps goals of the running
 	// specification, the same alternative with the update's goals only.
@@ -6809,8 +6825,8 @@ result<typename interpreter<node>::update_plan>
 				fms.push_back(written);
 			auto opened = open_candidate_streams(fms);
 			if (!opened.has_value()) {
-				failures.emplace_back(clause, std::move(opened).report());
-				continue;
+				unopened = std::move(opened).report();
+				return std::nullopt;
 			}
 			r.append(std::move(opened).report());
 			update_plan plan = make_update_plan(std::move(ubt),
@@ -6978,9 +6994,9 @@ result<typename interpreter<node>::update_plan>
 			// a compositional run plays data-game strategies only
 			if (safety_fm && !from_step_zero && !comp) {
 				report full_rep = std::move(full).report();
-				if (auto plan = safety_plan(alt, safety_fm,
-					std::move(sol)))
-				{
+				auto plan = safety_plan(alt, safety_fm, std::move(sol));
+				if (unopened) return refuse_unopened(std::move(*unopened));
+				if (plan) {
 					LOG_DEBUG << "The data game does not decide the "
 						"candidate, it runs as the safety formula "
 						<< LOG_FM(safety_fm);
@@ -7120,22 +7136,15 @@ result<typename interpreter<node>::update_plan>
 				}
 			}
 		}
-		// A stream that cannot be opened rejects this alternative only,
-		// so its report joins the demoted candidate failures.
+		// A stream that cannot be opened fails the update (refuse_unopened).
 		tref revised = whole(alt);
 		// the streams the update names as written, as above
 		trefs fms{ revised };
 		if (tref written = input_as_written(update))
 			fms.push_back(written);
 		auto opened = open_candidate_streams(fms);
-		if (!opened.has_value()) {
-			failures.emplace_back(alt, std::move(opened).report());
-			undecided = true;
-			r.info("the streams of the revised specification could "
-				"not be opened; the alternative is skipped",
-				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
-			continue;
-		}
+		if (!opened.has_value())
+			return refuse_unopened(std::move(opened).report());
 		r.append(std::move(opened).report());
 		LOG_DEBUG << "Data game won, its strategy plays the revised spec: "
 			<< LOG_FM(revised);
