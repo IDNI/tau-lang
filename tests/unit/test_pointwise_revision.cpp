@@ -985,6 +985,20 @@ TEST_SUITE("[PWR-R6: satisfiability memoisation]") {
 	}
 }
 
+// Builds the atoms `x0 = 0`, ..., `x<n-1> = 0` and their conjunction nested
+// to the left (`left_deep`: `((a && b) && c)`)
+// or to the right.  Every conjunct adds one wff_and level.
+static tref conjunction_of_atoms(size_t n, bool left_deep, std::vector<tref>& atoms) {
+	for (size_t i = 0; i < n; ++i)
+		atoms.push_back(tau::build_bf_eq_0(build_bf_variable<node_t>(
+			("x" + std::to_string(i)).c_str(), tau_type_id<node_t>())));
+	tref fm = left_deep ? atoms.front() : atoms.back();
+	for (size_t i = 1; i < n; ++i)
+		fm = left_deep ? tau::build_wff_and(fm, atoms[i])
+			: tau::build_wff_and(atoms[n - 1 - i], fm);
+	return fm;
+}
+
 // revise() and its role helpers called directly: through
 // pointwise_revision_temporal a recursion step is reached only when every
 // check above it fails, so the cases below pin each step on its own.
@@ -1049,6 +1063,34 @@ TEST_SUITE("[PWR-RC: revise cases and role helpers]") {
 					tau::get(fm)[0].first()));
 			}
 		}
+	}
+
+	TEST_CASE("[PWR-RC-03b] a very long conjunction is flattened without recursion") {
+		// 200000 nested wff_and nodes overflow the call stack of a
+		// recursive collector.
+		constexpr size_t n = 200000;
+		for (bool left_deep : { true, false }) {
+			CAPTURE(left_deep);
+			std::vector<tref> atoms;
+			tref fm = conjunction_of_atoms(n, left_deep, atoms);
+			std::vector<tref> conjs;
+			gather_top_conjuncts<node_t>(fm, conjs);
+			// All conjuncts, in left-to-right order.
+			REQUIRE(conjs.size() == n);
+			CHECK(conjs == atoms);
+		}
+	}
+
+	TEST_CASE("[PWR-RC-03c] a short conjunction keeps its conjuncts in order") {
+		std::vector<tref> atoms;
+		std::vector<tref> conjs;
+		tref fm = conjunction_of_atoms(3, true, atoms);
+		gather_top_conjuncts<node_t>(fm, conjs);
+		CHECK(conjs == atoms);
+		// A non-conjunction is its own single conjunct.
+		conjs.clear();
+		gather_top_conjuncts<node_t>(atoms[0], conjs);
+		CHECK(conjs == std::vector<tref>{ atoms[0] });
 	}
 
 	TEST_CASE("[PWR-RC-04] G vs G revises under the operator") {
