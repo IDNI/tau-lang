@@ -71,6 +71,29 @@ inline std::string_view near_command_word(std::string_view word) {
 	return {};
 }
 
+/// The longest run of word characters, or of white space, in `text`.
+/// std::regex matches a repeated character by recursion, one level per
+/// character, so a regex over a line with a very long run (a million-letter
+/// identifier, a million spaces) overflows the stack.
+inline size_t longest_regex_run(const std::string& text) {
+	size_t best = 0, run = 0;
+	int kind = 0; // 1: word characters, 2: white space, 0: neither
+	for (char ch : text) {
+		const unsigned char c = static_cast<unsigned char>(ch);
+		const int k = (std::isalnum(c) || c == '_') ? 1
+			: std::isspace(c) ? 2 : 0;
+		run = (k != 0 && k == kind) ? run + 1 : (k != 0 ? 1 : 0);
+		kind = k;
+		best = std::max(best, run);
+	}
+	return best;
+}
+
+/// A run longer than this is not scanned by the regex checks of
+/// classify_parse_error: the hint is a diagnostic and is left out for such a
+/// line, which is far from anything a person writes.
+inline constexpr size_t hint_regex_max_run = 256;
+
 /**
  * @brief Analyze the formula text for common mistakes and return a short
  * hint.
@@ -96,10 +119,16 @@ inline std::string classify_parse_error(const std::string& formula) {
 	static const std::regex re_bare_bv_numeral(
 		R"(:\s*bv\s*\[\s*(\d+)\s*\]\s*(?:!?=|!?<=?|!?>=?|[-+*/%])\s*(\d+)\b)");
 
+	// The regex checks below recurse once per character of a repeated run, so
+	// they are skipped for a line with an extreme run; the checks that scan
+	// the line by hand still apply.
+	const bool regex_ok = longest_regex_run(formula) <= hint_regex_max_run;
+
 	// Only 0 and 1 are numerals of every algebra; another bv constant is
 	// written with its type.
-	for (auto it = std::sregex_iterator(formula.begin(), formula.end(),
-		re_bare_bv_numeral); it != std::sregex_iterator(); ++it)
+	if (regex_ok) for (auto it = std::sregex_iterator(formula.begin(),
+		formula.end(), re_bare_bv_numeral);
+		it != std::sregex_iterator(); ++it)
 	{
 		const std::string n = (*it)[2].str();
 		if (n != "0" && n != "1")
@@ -177,14 +206,14 @@ inline std::string classify_parse_error(const std::string& formula) {
 		static const std::regex re_trailing_op(
 			R"((<->|->|<<|>>|<=|>=|!=|:=|&&|\|\||\^\^|[=<>+\-*/%&|^!]|\b(?:until|release|weak_until|since|trigger|always|sometimes|ex|all|fex|fall))\s*$)");
 		std::smatch m;
-		if (std::regex_search(formula, m, re_trailing_op))
+		if (regex_ok && std::regex_search(formula, m, re_trailing_op))
 			return "the input ends with '" + m[1].str()
 				+ "', which needs an operand after it";
 	}
 
 	// Unknown type annotation; the valid names are the configured pack's.
 	// Syntax: {source}:type or variable:type — match }:word or \w:word.
-	if (std::regex_search(formula, re_type_ann)) {
+	if (regex_ok && std::regex_search(formula, re_type_ann)) {
 		constexpr auto known_types = node::ba::type_names();
 		// Extract all :word occurrences and check each.
 		std::string s = formula;
