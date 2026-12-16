@@ -35,6 +35,12 @@
  * caller that admits weak pins (`pin_admission`) takes, for an atom without
  * a strict pin, its weak pin with the smallest witness.
  *
+ * TWO CONSTANTS FOR ONE TERM ARE COMPARED (§3) by `SIMPLIFY_ATOM(k = k′)`,
+ * a value holding in its conjunction and below it: `F` decides the
+ * conjunction of the later equation, `T` replaces the other constant there by
+ * `0` or `1` when one of them is, else by the content-first, and an atom left
+ * standing changes nothing.
+ *
  * ARITHMETIC PINS ARE WIDTH-GUARDED (§3), per atom, and no rewrite at all
  * when an entry whose variable the atom mentions is not affine: a refused
  * atom stays as it stands, a refused candidate pins nothing, and a pin that

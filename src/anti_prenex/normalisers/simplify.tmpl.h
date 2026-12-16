@@ -350,8 +350,17 @@ private:
 		bool arithmetic = false;    ///< the width guard's, of the entry
 		bool affine = true;
 	};
+	/// A CONSTANT ENTRY `from ← to` (§3). `stored`, in the backed regime,
+	/// is the complement constant the term BDD files `from` under (§1),
+	/// when it does, which takes `to′`: so the complement follows.
+	struct constant_state {
+		tref from = nullptr;
+		tref to = nullptr;
+		tref stored = nullptr;
+	};
 	/// Undoing one admission: either the pin added last (`added`) or the
-	/// previous range of the pin at `index`.
+	/// previous range of the pin at `index`; with `constant`, the same for
+	/// a constant entry, `witness` its previous `to`.
 	struct undo_record {
 		size_t index = 0;
 		bool added = false;
@@ -359,6 +368,7 @@ private:
 		size_t size = 0;
 		bool arithmetic = false;
 		bool affine = true;
+		bool constant = false;
 	};
 	enum kind_t : std::uint8_t { plain, spine, leaf_, binder_, frame_top };
 	struct marker {
@@ -376,13 +386,15 @@ private:
 		bool rewrote_ranges = false;
 	};
 	/// What stage 1 of a frame learned about one equation leaf: the form
-	/// it was matched in, the admission it produced (if any) and the size
-	/// of the pin list right after its own step, which tells stage 2
-	/// whether anything joined the environment after it.
+	/// it was matched in, the admission it produced (if any), the size
+	/// of the pin list right after its own step and that of the constant
+	/// entries when its form was taken, which tell stage 2 whether
+	/// anything joined the environment after that form.
 	struct matched_leaf {
 		tref first = nullptr;
 		std::optional<admission> own;
 		size_t pins_after = 0;
+		size_t constants_at = 0;
 	};
 	/// One open conjunction. `pending` holds the rewritten form of every
 	/// equation member, by POSITION (a member carries its right sibling,
@@ -401,6 +413,7 @@ private:
 		size_t version_before = 0;
 		size_t witness_sum_before = 0;
 		size_t atom_sum_before = 0;
+		size_t values_mark = 0;
 		std::unordered_set<tref> spine;
 		std::unordered_map<tref, tref> pending;
 	};
@@ -425,12 +438,24 @@ private:
 		/// The index of each ACTIVE pin by its variable, what the width
 		/// guard looks an atom's free variables up in.
 		subtree_unordered_map<node, size_t> entry;
+		/// The constant entries, in `changes` as well. A fact of the
+		/// algebra: never suspended, outside the cap and the width guard.
+		std::vector<constant_state> constants;
 		size_t witness_sum = 0;   ///< `Σ‖witness‖` over `pins`
 		size_t atom_sum = 0;      ///< `Σ‖TERM_OF(pinning atom)‖`
-		/// A fresh number at every change, live or scratch, so one
-		/// version is one content: the key of the memo and of the
-		/// prepared substitutions.
+		/// A fresh number at every change, live or scratch, and at every
+		/// change of the values in force, so one version is one content:
+		/// the key of the memo and of the prepared substitutions.
 		size_t version = 0;
+	};
+
+	/// A VALUE (§3): the constant a value equation gives its term, in
+	/// force in its conjunction and below it. `shadowed` is the value of
+	/// the same term it hides, restored when its frame closes.
+	struct value_state {
+		tref term = nullptr;
+		tref constant = nullptr;
+		std::optional<size_t> shadowed;
 	};
 
 	/// The pass's input. Every atom the pass rewrites is a node of it, so
@@ -439,6 +464,12 @@ private:
 	environment env;
 	std::vector<undo_record> undo;
 	std::vector<std::vector<size_t>> suspensions;
+	/// The values recorded by the open frames, in the order recorded, and
+	/// the index of each value in force by its term.
+	std::vector<value_state> values;
+	subtree_unordered_map<node, size_t> value_of;
+	/// Per open binder, the values it suspended: those over its variable.
+	std::vector<std::vector<size_t>> value_suspensions;
 	std::vector<marker> markers;
 	std::vector<frame> frames;
 	memo_t memo;
@@ -472,9 +503,17 @@ private:
 		// since the pinning conjuncts stay and constrain their variables.
 		const bool admitted = e.changes.empty() || width_admits(e, bare);
 		if (refused) *refused = !admitted;
-		tref res = e.changes.empty() || !admitted ? bare
-			: tau::substitute(bare, prepared_for(e),
+		tref res = bare;
+		if (admitted && !e.changes.empty())
+			res = tau::substitute(bare, prepared_for(e),
 				resimplify_argument<node>());
+		// A constant entry meets no width guard (§3).
+		else if (!admitted && !e.constants.empty()) {
+			subtree_map<node, tref> only;
+			for (const constant_state& c : e.constants) put(only, c);
+			res = tau::get(bare).substitute(only,
+				resimplify_argument<node>());
+		}
 		if (ref_args) res = simplify_reference_arguments(res);
 		if (res != bare || ref_args)
 			return simplify_atom<node>(res, rg);
@@ -546,6 +585,11 @@ private:
 	{
 		const size_t scratch_from = next_version;
 		environment e = before;
+		// The frame's constant entries are in every environment of the
+		// conjunction (§3), the re-derived one included.
+		for (size_t i = before.constants.size(); i < env.constants.size();
+			++i) admit_constant(e, env.constants[i].from,
+				env.constants[i].to, nullptr);
 		for (tref c : candidates) {
 			// One conjunct is left out, not every copy of it: a
 			// content-equal candidate at another position is still
@@ -704,10 +748,91 @@ private:
 		return admission{ e.pins.size() - 1, !rewritten.empty() };
 	}
 
+	/// The keys of the constant entry @p c in @p changes, with their values.
+	static void put(subtree_map<node, tref>& changes,
+		const constant_state& c)
+	{
+		changes[c.from] = c.to;
+		if (c.stored) changes[c.stored] = build_bf_neg<node>(c.to);
+	}
+
+	/// The complement constant the term BDD files the constant @p c under
+	/// (§1), as a `bf` term, or nullptr when it files @p c as itself.
+	static tref stored_complement(tref c) {
+		using tbdd = tau_term_bdd<node>;
+		if (!tau::get(c).child_is(tau::ba_constant)) return nullptr;
+		const typename tbdd::ref r = tbdd::add(tau::trim(c));
+		if (!r.inv) return nullptr;
+		return tau::get(tau::bf, tbdd::get_var(
+			typename tbdd::ref(r.b, false)));
+	}
+
+	/**
+	 * @brief §3: admit the CONSTANT ENTRY `c2 ← c1` into `e`.
+	 *
+	 * The environment stays idempotent: every range in force and every
+	 * earlier constant entry's value is rewritten by it. Neither `c1` nor
+	 * `c2` is a key already: both are read under the entries in force.
+	 * `rec` as in `admit_into`.
+	 */
+	void admit_constant(environment& e, tref c2, tref c1,
+		std::vector<undo_record>* rec)
+	{
+		const constant_state c{ c2, c1, rg == regime::backed
+			? stored_complement(c2) : nullptr };
+		subtree_map<node, tref> one;
+		put(one, c);
+		const typename tau::substitution by_new = tau::prepare(root, one);
+		for (size_t i = 0; i < e.pins.size(); ++i) {
+			pin_state& ps = e.pins[i];
+			if (!ps.active) continue;
+			tref r = tau::substitute(ps.witness, by_new,
+				resimplify_argument<node>());
+			if (r == ps.witness) continue;
+			r = simplify_term<node>(r, rg);
+			if (rec) rec->push_back({ i, false, ps.witness, ps.size,
+				ps.arithmetic, ps.affine });
+			const width_guard<node> now(ps.var, r);
+			const size_t size = mem_size<node>(r);
+			e.witness_sum = e.witness_sum - ps.size + size;
+			ps.witness = r;
+			ps.size = size;
+			ps.arithmetic = now.arithmetic;
+			ps.affine = now.affine;
+			e.changes[ps.key] = r;
+		}
+		for (size_t i = 0; i < e.constants.size(); ++i) {
+			constant_state& k = e.constants[i];
+			if (!tau::subtree_equals(k.to, c2)) continue;
+			if (rec) rec->push_back({ i, false, k.to, 0, false, true,
+				true });
+			k.to = c1;
+			put(e.changes, k);
+		}
+		if (rec) rec->push_back({ e.constants.size(), true, nullptr, 0,
+			false, true, true });
+		e.constants.push_back(c);
+		put(e.changes, c);
+		e.version = ++next_version;
+	}
+
 	void undo_to(size_t mark) {
 		while (undo.size() > mark) {
 			const undo_record u = undo.back();
 			undo.pop_back();
+			if (u.constant) {
+				if (u.added) {
+					const constant_state& c =
+						env.constants.back();
+					env.changes.erase(c.from);
+					if (c.stored) env.changes.erase(c.stored);
+					env.constants.pop_back();
+					continue;
+				}
+				env.constants[u.index].to = u.witness;
+				put(env.changes, env.constants[u.index]);
+				continue;
+			}
 			if (u.added) {
 				if (env.pins.back().active) {
 					env.changes.erase(env.pins.back().key);
@@ -788,7 +913,11 @@ private:
 	 * Each is rewritten by the environment in force so far and admitted
 	 * into the live one, so a chained pin joins for the leaves after it
 	 * and the environment stays normalised on insert. That first form
-	 * exists for the pin test alone.
+	 * exists for the pin test and the COMPARISONS, for which the
+	 * X-touching equations are read too, in the same order: a value
+	 * equation meets the value in force for its term, from this frame or
+	 * an enclosing one, and two constants decide the conjunction `F` or
+	 * admit a constant entry here.
 	 *
 	 * STAGE 2, REWRITE: EVERY positive equation of the frame, X-touching
 	 * ones included, rewritten from the ORIGINAL leaf — one substitution
@@ -813,6 +942,7 @@ private:
 		fr.version_before = env.version;
 		fr.witness_sum_before = env.witness_sum;
 		fr.atom_sum_before = env.atom_sum;
+		fr.values_mark = values.size();
 		trefs leaves, inner;
 		get_leaves<node>(n, tau::wff_and, leaves, &inner);
 		// The inner chain wrappers: `down` must not open a second frame
@@ -823,33 +953,87 @@ private:
 		m.kind = frame_top;
 		markers.push_back(m);
 		trefs eqs, candidates;
-		for (tref l : leaves) {
-			if (!is_positive_equation<node>(l)) continue;
-			eqs.push_back(l);
-			if (!fv_meets<node>(l, X)) candidates.push_back(l);
-		}
+		for (tref l : leaves)
+			if (is_positive_equation<node>(l)) eqs.push_back(l);
 		// --- stage 1 -----------------------------------------------
-		std::sort(candidates.begin(), candidates.end(),
-			tau::subtree_less);
+		std::sort(eqs.begin(), eqs.end(), tau::subtree_less);
+		for (tref l : eqs)
+			if (!fv_meets<node>(l, X)) candidates.push_back(l);
 		// The environment stage 1 starts from: what an exclusion has to
 		// re-derive from (the outer pins, this frame's admissions not
 		// yet among them). Copied only when there is a candidate.
 		const environment before = candidates.empty() ? environment{}
 							     : env;
-		// What each candidate learns, by POSITION like `pending`: an
+		// What each equation learns, by POSITION like `pending`: an
 		// equation spelled at two positions is matched twice, the
 		// second time under the pin the first admitted.
 		std::unordered_map<tref, matched_leaf> stage1;
-		for (tref e : candidates) {
+		// The constant the side @p s becomes under the entries in force,
+		// or nullptr.
+		auto becomes = [this](tref s) -> tref {
+			const tref r = simplify_term<node>(tau::substitute(s,
+				prepared_for(env), resimplify_argument<node>()), rg);
+			return literal_key_detail::is_constant_side<node>(r) ? r
+				: nullptr;
+		};
+		for (tref e : eqs) {
+			const bool candidate = !fv_meets<node>(e, X);
 			bool refused = false;
+			const size_t constants_at = env.constants.size();
 			const tref first = rewrite_under(env, e, &refused);
 			// A leaf that only BECOMES a pin once rewritten joins
 			// the environment like any other (§3); one the width
 			// guard keeps as it stands is no candidate.
-			const std::optional<admission> own = refused
+			const std::optional<admission> own = !candidate || refused
 				? std::nullopt : admit_into(env, first, &undo);
 			stage1.emplace(e, matched_leaf{ first, own,
-				env.pins.size() });
+				env.pins.size(), constants_at });
+			const tau& ft = tau::get(first);
+			// A candidate the pins in force rewrote into an equation
+			// of two different constants: its rewrite is the
+			// comparison.
+			if (candidate && !refused && !env.changes.empty()
+				&& (ft.equals_T() || ft.equals_F()))
+			{
+				const tau& eq = tau::get(e)[0];
+				const tref a = becomes(tau::trim_right_sibling(
+					eq.first()));
+				const tref b = a ? becomes(tau::trim_right_sibling(
+					eq.second())) : nullptr;
+				if (b && !tau::subtree_equals(a, b)) {
+					if (ft.equals_F()) return decided_false(m);
+					const bool a_stays = survives(a, b);
+					admit_constant(env, a_stays ? b : a,
+						a_stays ? a : b, &undo);
+				}
+				continue;
+			}
+			// A VALUE EQUATION: a second constant for its term is a
+			// comparison with the value in force.
+			const auto va = literal_key_detail::constant_atom_of<node>(
+				first);
+			if (!va || va->shape != literal_key_detail::constant_atom::equal)
+				continue;
+			const tref t = tau::trim_right_sibling(va->term);
+			const tref k = tau::trim_right_sibling(va->constant);
+			const auto in_force = value_of.find(t);
+			if (in_force == value_of.end()) {
+				set_value(t, k);
+				continue;
+			}
+			// A value an entry admitted since then has replaced.
+			tref v = values[in_force->second].constant;
+			for (const constant_state& c : env.constants)
+				if (tau::subtree_equals(c.from, v)) v = c.to;
+			if (tau::subtree_equals(v, k)) continue;
+			const bool k_stays = survives(k, v);
+			const tref c1 = k_stays ? k : v, c2 = k_stays ? v : k;
+			const tref outcome = simplify_atom<node>(
+				build_bf_eq<node>(c1, c2), rg);
+			if (tau::get(outcome).equals_F()) return decided_false(m);
+			if (!tau::get(outcome).equals_T()) continue;
+			admit_constant(env, c2, c1, &undo);
+			set_value(t, c1);
 		}
 		// --- stage 2 -----------------------------------------------
 		for (tref e : eqs) {
@@ -864,6 +1048,7 @@ private:
 			// under.
 			if (it != stage1.end()
 				&& it->second.pins_after == env.pins.size()
+				&& it->second.constants_at == env.constants.size()
 				&& !(own && own->rewrote_ranges)) {
 				frames.back().pending.emplace(e,
 					it->second.first);
@@ -874,11 +1059,60 @@ private:
 					env.pins[own->index].key)
 				: rewrite_atom(e));
 		}
+		// The values recorded here hold below this node.
+		if (values.size() > frames.back().values_mark)
+			env.version = ++next_version;
 		return n;
 	}
 
+	/// §3: of two constants compared equal, does @p a stay? `0` and `1`
+	/// always do; between two others the content-first does.
+	static bool survives(tref a, tref b) {
+		const tau& ta = tau::get(a);
+		if (ta.equals_0() || ta.equals_1()) return true;
+		const tau& tb = tau::get(b);
+		if (tb.equals_0() || tb.equals_1()) return false;
+		return tau::subtree_less(a, b);
+	}
+
+	/// @p k becomes the value of @p t in the open frame, hiding the one in
+	/// force until the frame closes.
+	void set_value(tref t, tref k) {
+		std::optional<size_t> shadowed;
+		if (const auto it = value_of.find(t); it != value_of.end())
+			shadowed = it->second;
+		value_of[t] = values.size();
+		values.push_back({ t, k, shadowed });
+	}
+
+	/// The values recorded since @p mark dropped, each restoring the one
+	/// it hid.
+	void close_values(size_t mark) {
+		while (values.size() > mark) {
+			const value_state& v = values.back();
+			if (v.shadowed) value_of[v.term] = *v.shadowed;
+			else value_of.erase(v.term);
+			values.pop_back();
+		}
+	}
+
+	/// §3: a comparison decided the open frame's conjunction `F` before the
+	/// traversal descended: the frame closes with `F` as its result.
+	tref decided_false(marker m) {
+		const frame& fr = frames.back();
+		undo_to(fr.undo_mark);
+		env.version = fr.version_before;
+		env.witness_sum = fr.witness_sum_before;
+		env.atom_sum = fr.atom_sum_before;
+		close_values(fr.values_mark);
+		frames.pop_back();
+		markers.pop_back();
+		return finish(m, tau::_F());
+	}
+
 	/// §4: `SIMPLIFY` descends into a unit's body, with a pin SUSPENDED
-	/// under a binder over its variable or over a variable of its witness.
+	/// under a binder over its variable or over a variable of its witness,
+	/// and a value under a binder over a variable of its term (§3).
 	/// `substitute` is applied per atom below this node and cannot see the
 	/// binder, so the pass is what keeps the capture out.
 	tref enter_binder(tref n, marker m) {
@@ -893,8 +1127,14 @@ private:
 			env.entry.erase(env.pins[i].var);
 			suspended.push_back(i);
 		}
-		if (!suspended.empty()) env.version = ++next_version;
+		std::vector<size_t> held;
+		for (const auto& [t, i] : value_of)
+			if (free_in<node>(t, v)) held.push_back(i);
+		for (size_t i : held) value_of.erase(values[i].term);
+		if (!suspended.empty() || !held.empty())
+			env.version = ++next_version;
 		suspensions.push_back(std::move(suspended));
+		value_suspensions.push_back(std::move(held));
 		m.kind = binder_;
 		return markers.push_back(m), n;
 	}
@@ -911,6 +1151,9 @@ private:
 				env.entry[env.pins[i].var] = i;
 			}
 			suspensions.pop_back();
+			for (size_t i : value_suspensions.back())
+				value_of[values[i].term] = i;
+			value_suspensions.pop_back();
 			env.version = m.version;
 			break;
 		}
@@ -921,6 +1164,7 @@ private:
 			env.version = fr.version_before;
 			env.witness_sum = fr.witness_sum_before;
 			env.atom_sum = fr.atom_sum_before;
+			close_values(fr.values_mark);
 			break;
 		}
 		case plain:

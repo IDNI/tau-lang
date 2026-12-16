@@ -826,4 +826,265 @@ TEST_CASE("S13: a compound guard member is a sweep key with its neg") {
 	CHECK(same(got, tau::build_wff_and(d, g)));
 }
 
+// --- two constants for one term ---------------------------------------------------
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S15: two value equations on one term with constants that differ are F") {
+	// `{2}x = 0` and `{2}x = {2}` hold two constants for one term, and in
+	// bv[4] `0 = {2}` is false; read in content order, so either spelling
+	// order gives the same.
+	for (const char* src : {
+		"{2}:bv[4] x:bv[4] = 0 && {2}:bv[4] x:bv[4] = {2}:bv[4]",
+		"{2}:bv[4] x:bv[4] = {2}:bv[4] && {2}:bv[4] x:bv[4] = 0" })
+	{
+		const tref got = simp(parse_wff_or_fail(src));
+		INFO("in: ", src, "  got: ", tau::get(got).to_str());
+		CHECK(tau::get(got).equals_F());
+	}
+}
+
+TEST_CASE("S15a: a pin that rewrites an equation into two different constants") {
+	// `y = {2}` pins `y`, which turns `y = {3}` into `{2} = {3}`: false.
+	for (const char* src : {
+		"y:bv[4] = {2}:bv[4] && y:bv[4] = {3}:bv[4]",
+		"y:bv[4] = {3}:bv[4] && y:bv[4] = {2}:bv[4]" })
+	{
+		const tref got = simp(parse_wff_or_fail(src));
+		INFO("in: ", src, "  got: ", tau::get(got).to_str());
+		CHECK(tau::get(got).equals_F());
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+namespace {
+
+/// Two tau constants, different nodes, that the comparison decides equal:
+/// both specifications say that `o1` and `o2` are `0`. `first` is the
+/// content-first of the two, the one that stays.
+struct equal_tau_constants {
+	tref first, second;
+	equal_tau_constants() {
+		const tref a = parse_bf_or_fail("{ o1[t] = 0 && o2[t] = 0 }:tau");
+		const tref b = parse_bf_or_fail("{ (o1[t] | o2[t]) = 0 }:tau");
+		REQUIRE(!same(a, b));
+		REQUIRE(tau::get(ap::simplify_atom<node_t>(eq(a, b))).equals_T());
+		const bool a_first = tau::subtree_less(a, b);
+		first = a_first ? a : b;
+		second = a_first ? b : a;
+	}
+};
+
+} // namespace
+
+TEST_CASE("S15b: two constants decided equal leave one equation and the "
+	"content-first constant throughout the conjunction")
+{
+	const equal_tau_constants k;
+	tref x = bvar("x"), y = bvar("y"), z = bvar("z"), w = bvar("w");
+	// As `SIMPLIFY_ATOM` spells it, which is how the rewritten equation
+	// comes back: the two equations are then one member.
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// `x·y = c` pins nothing: its cofactors by `x` are `c` and `y + c`.
+	REQUIRE(!ap::find_strict_pin<node_t>(eq(t, k.first), ap::block{}));
+	const tref want = conj(eq(t, k.first), disj(eq(z, k.first), eq0(w)));
+	// Either equation written first.
+	for (const tref in : {
+		conj(conj(eq(t, k.first), eq(t, k.second)),
+			disj(eq(z, k.second), eq0(w))),
+		conj(conj(eq(t, k.second), eq(t, k.first)),
+			disj(eq(z, k.second), eq0(w))) })
+	{
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S15c: the same through a variable pin") {
+	const equal_tau_constants k;
+	tref y = bvar("y"), z = bvar("z");
+	// `y = c₁` pins `y`, which turns `y = c₂` into `c₁ = c₂`: true, so
+	// `c₂` gives way to `c₁` in the sibling too.
+	const tref want = conj(eq(y, k.first), eq(z, k.first));
+	for (const tref in : {
+		conj(conj(eq(y, k.first), eq(y, k.second)), eq(z, k.second)),
+		conj(conj(eq(y, k.second), eq(y, k.first)), eq(z, k.second)) })
+	{
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S15d: a conjunct outside the conjunction keeps the second constant") {
+	const equal_tau_constants k;
+	tref x = bvar("x"), y = bvar("y"), u = bvar("u"), v = bvar("v");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// The comparison sits in the inner conjunction; `u = c₂` is a
+	// conjunct one level up, which it does not reach.
+	const tref in = conj(eq(u, k.second),
+		disj(conj(eq(t, k.first), eq(t, k.second)), eq0(v)));
+	const tref want = conj(eq(u, k.second), disj(eq(t, k.first), eq0(v)));
+	const tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, want));
+}
+
+#ifdef TAU_PACK_HAS_BA_QLT
+TEST_CASE("S15e: a comparison left standing changes nothing") {
+	// Two differently named points: whether `{a} = {b}` holds depends on
+	// what the names denote, so the comparison stays an atom.
+	const tref a = parse_bf_or_fail("{a}:qlt"), b = parse_bf_or_fail("{b}:qlt");
+	REQUIRE(!same(a, b));
+	const tref cmp = ap::simplify_atom<node_t>(eq(a, b));
+	REQUIRE(!tau::get(cmp).equals_T());
+	REQUIRE(!tau::get(cmp).equals_F());
+	const tref phi = parse_wff_or_fail("x:qlt & y:qlt = {a}:qlt "
+		"&& x:qlt & y:qlt = {b}:qlt");
+	const tref got = simp(phi);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, phi));
+}
+#endif // TAU_PACK_HAS_BA_QLT
+
+namespace {
+
+/// A tau constant, as parsed, that is a constant node.
+tref tau_constant(const char* src) {
+	const tref c = parse_bf_or_fail(src);
+	REQUIRE(tau::get(c).child_is(tau::ba_constant));
+	return c;
+}
+
+/// Two tau constants the comparison decides different.
+struct different_tau_constants {
+	tref k = tau_constant("{ o1[t] = 0 }:tau");
+	tref k2 = tau_constant("{ o2[t] = 0 }:tau");
+	different_tau_constants() {
+		REQUIRE(tau::get(ap::simplify_atom<node_t>(eq(k, k2))).equals_F());
+	}
+};
+
+} // namespace
+
+TEST_CASE("S16: `0` survives a constant decided equal to it, whatever the "
+	"content order")
+{
+	const tref zero = tau::_0(tau_type_id<node_t>());
+	tref x = bvar("x"), y = bvar("y"), z = bvar("z");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// Both specifications are contradictions, so both constants are the
+	// zero element; the first sorts before `0`, the second after it.
+	for (const char* src : { "{ o1[t] = 1 && o1[t] = 0 }:tau",
+		"{ o1[t] = 0 && o1[t] != 0 }:tau" })
+	{
+		const tref c = tau_constant(src);
+		REQUIRE(tau::get(ap::simplify_atom<node_t>(eq(c, zero))).equals_T());
+		const tref want = conj(eq0(t), eq0(z));
+		for (const tref in : { conj(conj(eq0(t), eq(t, c)), eq(z, c)),
+			conj(conj(eq(t, c), eq0(t)), eq(z, c)) })
+		{
+			const tref got = simp(in);
+			INFO("c: ", src, "  content-first: ",
+				tau::subtree_less(c, zero), "  got: ",
+				tau::get(got).to_str());
+			CHECK(matches_tree_mod_and_or(got, want));
+		}
+	}
+}
+
+TEST_CASE("S16a: `1` survives a constant decided equal to it") {
+	const tref one = tau::_1(tau_type_id<node_t>());
+	tref x = bvar("x"), y = bvar("y"), z = bvar("z");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// A tautology, so the one element; it sorts before `1`.
+	const tref c = tau_constant("{ o1[t] = 0 || o1[t] != 0 }:tau");
+	REQUIRE(tau::get(ap::simplify_atom<node_t>(eq(c, one))).equals_T());
+	REQUIRE(tau::subtree_less(c, one));
+	const tref want = conj(eq(t, one), eq(z, one));
+	for (const tref in : { conj(conj(eq(t, one), eq(t, c)), eq(z, c)),
+		conj(conj(eq(t, c), eq(t, one)), eq(z, c)) })
+	{
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S17: a value reaches a nested conjunction, which a different "
+	"constant makes F")
+{
+	const different_tau_constants d;
+	tref x = bvar("x"), y = bvar("y"), a = bvar("a"), b = bvar("b");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	const tref in = conj(eq(t, d.k),
+		disj(conj(eq(t, d.k2), eq0(a)), eq0(b)));
+	const tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, conj(eq(t, d.k), eq0(b))));
+}
+
+TEST_CASE("S17a: a nested conjunction takes the surviving constant, the "
+	"enclosing one keeps its own")
+{
+	const equal_tau_constants k;
+	tref x = bvar("x"), y = bvar("y"), w = bvar("w"), b = bvar("b");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// The outer equation holds either constant; the inner one and its
+	// sibling end with the content-first, the outer equation as written.
+	// Where the outer one is `t = c₁` too, the sweep then drops the inner
+	// copy, which holds on its path.
+	for (const auto& [outer, inner] : { std::pair{ k.first, k.second },
+		std::pair{ k.second, k.first } })
+	{
+		const tref in = conj(eq(t, outer),
+			disj(conj(eq(t, inner), eq(w, k.second)), eq0(b)));
+		const tref inner_want = same(outer, k.first) ? eq(w, k.first)
+			: conj(eq(t, k.first), eq(w, k.first));
+		const tref want = conj(eq(t, outer), disj(inner_want, eq0(b)));
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S17b: a value is suspended under a binder over a variable of "
+	"its term")
+{
+	const different_tau_constants d;
+	tref x = bvar("x"), y = bvar("y"), a = bvar("a");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// Below `∃x` the term speaks of another `x`: no comparison.
+	const tref in = conj(eq(t, d.k), tau::build_wff_ex(fvar("x"),
+		conj(eq(t, d.k2), eq0(a)), false));
+	const tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, in));
+}
+
+TEST_CASE("S17c: a value does not leave its conjunction upwards or sideways") {
+	const different_tau_constants d;
+	tref x = bvar("x"), y = bvar("y");
+	tref a = bvar("a"), b = bvar("b"), c = bvar("c"), e = bvar("e");
+	const tref t = ap::simplify_term<node_t>(land(x, y));
+	// Two sibling conjunctions: neither value reaches the other.
+	const tref siblings = conj(disj(conj(eq(t, d.k), eq0(a)), eq0(b)),
+		disj(conj(eq(t, d.k2), eq0(c)), eq0(e)));
+	const tref got = simp(siblings);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, siblings));
+	// A member of the enclosing conjunction is read before the traversal
+	// descends, whatever its position, so its value reaches the nested
+	// conjunction and the comparison is made there.
+	const tref nested = disj(conj(eq(t, d.k), eq0(a)), eq0(b));
+	const tref want = conj(eq0(b), eq(t, d.k2));
+	for (const tref in : { conj(nested, eq(t, d.k2)),
+		conj(eq(t, d.k2), nested) })
+	{
+		const tref r = simp(in);
+		INFO("got: ", tau::get(r).to_str());
+		CHECK(matches_tree_mod_and_or(r, want));
+	}
+}
+
 }
