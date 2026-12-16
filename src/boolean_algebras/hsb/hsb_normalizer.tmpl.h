@@ -212,7 +212,7 @@ struct cell_decomposition {
 	/// Adds the cells of @p f within the path.
 	/// @pre @p f is an and/or tree over leaves that mention no variable
 	/// above x[@p i], and the path is LRA-feasible
-	void run(tref f, int i) {
+	void run(tref f, std::ptrdiff_t i) {
 		if (over) return;
 		poll_limits();
 		switch (kind_of(f)) {
@@ -225,9 +225,15 @@ struct cell_decomposition {
 		}
 		DBG(assert(i >= 0);)
 		if (i < 0) return;
+		// Skip the indices f does not mention in a loop: one recursion per
+		// index overflowed the stack for a high index with no cap.
+		std::optional<boundary> bd = least_boundary(f, static_cast<size_t>(i));
+		while (!bd) {
+			if (--i < 0) return;
+			poll_limits();
+			bd = least_boundary(f, static_cast<size_t>(i));
+		}
 		const size_t v = static_cast<size_t>(i);
-		auto bd = least_boundary(f, v);
-		if (!bd) { run(f, i - 1); return; }
 		const auto le = make_interval_constraint(*bd, v, dim, true);
 		const auto gt = make_interval_constraint(*bd, v, dim, false);
 		auto feasible = [this](const linear_constraint& c) {
@@ -411,7 +417,7 @@ inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
 	});
 
 	detail::cell_decomposition dec(dim, hsb_max_dnf_clauses);
-	dec.run(norm_root, static_cast<int>(dim) - 1);
+	dec.run(norm_root, static_cast<std::ptrdiff_t>(dim) - 1);
 	if (dec.over) return std::nullopt;
 	if (dec.cells.empty()) return hsb::bottom();
 

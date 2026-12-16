@@ -822,6 +822,11 @@ add_repl_test(ba_hsb-index_past_the_dimension_is_refused
 	"n { x[4096] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
 add_repl_test(ba_hsb-index_below_the_dimension_reads
 	"n { x[4095] < 0 }:hsb" "x\\[4095\\] < 0")
+# Normalizing skips the indices a formula does not mention in a loop: one
+# recursion each overflowed the stack for x[20000] with no cap.
+add_repl_test(ba_hsb-normalize_skips_unmentioned_indices_without_recursion
+	"n {x[0] < 0}:hsb & {x[20000] < 0}:hsb" "x\\[20000\\]"
+	FLAGS --hsb-max-dimension 0 FAIL_REGEX "Error|rror:")
 add_repl_test(ba_hsb-max_dimension_is_an_option
 	"n { x[3] < 0 }:hsb" "parsing a constant failed" FLAGS --hsb-max-dimension 3 NO_FAIL_REGEX)
 
