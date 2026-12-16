@@ -4125,6 +4125,12 @@ integration, and LTL(hsb) realizability.
 
 #### `nlang` — Natural Language Boolean Algebra (experimental)
 
+> **Warning: `nlang` is defunct.**  Do not rely on it.  Its answers come from
+> an external LLM oracle and are not reproducible.  A command that uses an `nlang` constant or type prints a warning
+> saying so, the help text of each `nlang-*` option starts with `defunct:`,
+> and a self-check that cannot run for want of `nlang-api-key` says so too.
+> The rest of this section describes it as it stands.
+
 > **Note:** `nlang` is experimental.  Its semantics depend on an external LLM
 > oracle and results may be non-deterministic or inconsistent across
 > API calls.  Use for exploration and prototyping only.

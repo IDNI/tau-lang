@@ -108,6 +108,9 @@ struct messages {
 	static constexpr sv no_verdict_configuration
 		= "configuration error: a tool or a setting the decision needs "
 		  "is missing or not trusted (see above), so no verdict is given";
+	static constexpr sv nlang_defunct
+		= "nlang is defunct: do not rely on it, its answers come from an "
+		  "LLM oracle and are not reproducible";
 	static constexpr sv no_verdict_internal
 		= "internal error: a step of the decision failed (see above), so "
 		  "no verdict is given";
