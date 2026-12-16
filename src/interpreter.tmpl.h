@@ -4927,6 +4927,20 @@ result<bool> interpreter<node>::compute_part_continuations(htrefs& alts, htrefs&
 		auto ctn_r = get_executable_spec(clause_t, start_time, chosen,
 			aw_warm_up);
 		if (!ctn_r.has_value()) {
+			// Only a proof that the alternative fails for some input
+			// permits the conditional fallback below. A failed check
+			// gives no reason to weaken this ordered revision.
+			if (!report_refutes(ctn_r.report())) {
+				for (auto& [candidate, rep] : dropped)
+					append_rejected_candidate(r, "the alternative has no "
+						"executable continuation", TAU_TO_STR(candidate),
+						std::move(rep));
+				r.append(std::move(ctn_r).report());
+				demote_errors_with_code(r.report(), code::unsat);
+				if (r.has_error()) return r;
+				return r.with_error(code::internal_error,
+					"a continuation check failed without a reason");
+			}
 			// The executability transform judges universal
 			// executability over all inputs, so it rejects a
 			// CONDITIONAL alternative -- one viable only for
@@ -5626,13 +5640,21 @@ result<typename interpreter<node>::update_plan>
 	}
 	// TODO: memory_spec = remove_happend_sometimes(memory_spec);
 
-	// One report per rejected candidate clause or benign optimization
-	// probe, kept with what it was tried on. Folded into r on return,
-	// demoted to warnings either way: no candidate accepted is still an
-	// ordinary rejection (update()/can_extend() read it as verdict
-	// false), not a failure of this call.
+	// Keep the first failed decision. A weaker clause may follow a
+	// refutation, but only a decision of the whole update may settle
+	// the question left open by a failed check.
 	std::vector<std::pair<tref, report>> update_failures;
+	std::optional<std::pair<tref, report>> undecided;
+	auto reject = [&](tref fm, report&& rep) {
+		if (!undecided && !report_refutes(rep))
+			undecided.emplace(fm, std::move(rep));
+		else update_failures.emplace_back(fm, std::move(rep));
+	};
 	auto fold_failures = [&]() {
+		if (undecided)
+			append_rejected_candidate(r, "the update candidate could "
+				"not be decided", TAU_TO_STR(undecided->first),
+				std::move(undecided->second));
 		for (auto& [candidate, rep] : update_failures) {
 			append_rejected_candidate(r, "the update candidate was "
 				"not accepted", TAU_TO_STR(candidate), std::move(rep));
@@ -5653,11 +5675,7 @@ result<typename interpreter<node>::update_plan>
 		// builds -- a mismatch would silently pair parts with the
 		// wrong continuations below.
 		if (current_spec.size() != current_ubd_ctn.size()) {
-			for (auto& [candidate, rep] : update_failures) {
-				append_rejected_candidate(r, "the update candidate was "
-					"not accepted", TAU_TO_STR(candidate), std::move(rep),
-					false);
-			}
+			fold_failures();
 			return r.with_assert_check_error(code::internal_error,
 				"interpreter::update found the spec partition and "
 				"the continuation partition out of step; refusing "
@@ -5772,21 +5790,21 @@ result<typename interpreter<node>::update_plan>
 					current_spec[i].first,
 					collected_updates[i], time_point, true,
 					nullptr, aw_warm_up);
-				// nullopt when no update clause yields a sat
-				// revision or the definitions in a clause do
-				// not settle; without a revised part the
-				// update cannot be accepted.
-				const bool revision_ok = revision_r.has_value()
-					&& revision_r.value().has_value();
-				htrefs revision;
-				if (revision_ok) revision = std::move(*revision_r.value());
-				update_failures.emplace_back(part_alts_fm<node>(
-					current_spec[i].first), std::move(revision_r).report());
-				if (!revision_ok) {
-					LOG_DEBUG << "No revision of the part satisfies "
-						"the update: the clause is rejected";
-					update_valid = false; break;
+				// An empty optional is a decided rejection. A missing
+				// result or a failure report carries no such verdict.
+				tref part = part_alts_fm<node>(current_spec[i].first);
+				if (!revision_r.has_value() || revision_r.has_error()) {
+					reject(part, std::move(revision_r).report());
+					update_valid = false;
+					break;
 				}
+				update_failures.emplace_back(part,
+					std::move(revision_r).report());
+				if (!revision_r.value()) {
+					update_valid = false;
+					break;
+				}
+				htrefs revision = std::move(*revision_r.value());
 				LOG_DEBUG << "Revised part: " << LOG_VAL(revision);
 				// Unchanged-revision early-out: elementwise
 				// syntactic equality first; the semantic
@@ -5846,16 +5864,16 @@ result<typename interpreter<node>::update_plan>
 			tref part_before_cpc = part_alts_fm<node>(current_spec[i].first);
 			auto cpc_r = compute_part_continuations(current_spec[i].first,
 				current_ubd_ctn[i], time_point, &chosen, aw_warm_up);
-			update_failures.emplace_back(part_before_cpc,
-				std::move(cpc_r).report());
 			if (!cpc_r.has_value()) {
-				LOG_DEBUG << "The revised part has no executable "
-					"continuation: the clause is rejected";
+				reject(part_before_cpc, std::move(cpc_r).report());
 				update_valid = false;
 				break;
 			}
+			update_failures.emplace_back(part_before_cpc,
+				std::move(cpc_r).report());
 			keep_flags_apart<node>(current_ubd_ctn, i);
 		}
+		if (undecided) break;
 		if (!update_valid) continue;
 		// Here, all pointwise revisions were successful
 		// We now add the remaining update parts left in upd_partition
@@ -5867,8 +5885,7 @@ result<typename interpreter<node>::update_plan>
 			if (!new_ubd_ctn_r.has_value()) {
 				LOG_DEBUG << "New update part is not executable: the "
 					"clause is rejected: " << LOG_FM(clause_t);
-				update_failures.emplace_back(clause_t,
-					std::move(new_ubd_ctn_r).report());
+				reject(clause_t, std::move(new_ubd_ctn_r).report());
 				update_valid = false;
 				break;
 			}
@@ -5883,6 +5900,7 @@ result<typename interpreter<node>::update_plan>
 			current_spec.emplace_back(htrefs{ upd.first },
 				upd.second);
 		}
+		if (undecided) break;
 		if (!update_valid) continue;
 		// Here, all update parts were successful
 		// The unbound continuation from start_time is possible for all parts,
@@ -5912,11 +5930,6 @@ result<typename interpreter<node>::update_plan>
 		plan.constants = std::move(chosen);
 		return r.with_assert_check_value(std::move(plan));
 	}
-	// No more clause left in update and all clauses are not realizable.
-	// Demote like the accepted-clause path above: no candidate accepted
-	// is the ordinary rejection update()/can_extend() read as verdict
-	// false, not a genuine failure of plan_update itself.
-	fold_failures();
 	// An update whose disjuncts no single clause of the safety pipeline
 	// plays (the system picks one by the inputs) may still be played by
 	// the data game of the revised specification.
@@ -5930,6 +5943,7 @@ result<typename interpreter<node>::update_plan>
 			"revised spec";
 		auto by_game = plan_data_game_update(update_as_given);
 		if (by_game.has_value() || by_game.report().has_error()) {
+			fold_failures();
 			r.append(std::move(by_game).report());
 			if (!by_game.has_value()) return r;
 			return r.with_assert_check_value(std::move(by_game.value()));
@@ -5938,6 +5952,18 @@ result<typename interpreter<node>::update_plan>
 			"specification does not play the update either", TAU_TO_STR(update),
 			std::move(by_game).report());
 	}
+	if (undecided) {
+		auto [candidate, rep] = std::move(*undecided);
+		undecided.reset();
+		fold_failures();
+		demote_errors_with_code(rep, code::unsat);
+		const code failed = last_error_code(rep).value_or(code::solver_error);
+		r.append(std::move(rep));
+		return r.with_error(failed,
+			"the updated specification could not be decided",
+			{{label::value, truncate_for_message(TAU_TO_STR(candidate))}});
+	}
+	fold_failures();
 	r.warning("no update candidate was accepted; no update was performed");
 	return r;
 }
@@ -6718,6 +6744,14 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 		return r.with_value(nullptr);
 	}
 	if (!out) {
+		// An expired budget or an undecided fold is not evidence
+		// that the requested step lies outside the retained history.
+		if (!has_ctl_star_operators<node>(fm))
+			return r.with_error(fold.ran_out() ? code::runtime_error
+				: code::solver_error,
+				"the revision cannot read the steps before it: "
+					+ fold.failure,
+				{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 		r.info("the revision cannot read the steps before it: "
 			+ fold.failure,
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
@@ -6843,6 +6877,7 @@ result<typename interpreter<node>::update_plan>
 		for (const auto& [fm, anchor] : started)
 			if (tref p = read(fm, anchor)) parts.push_back(p);
 		tref read_update = read(shifted_update, 0);
+		if (r.has_error()) return r;
 		if (unread) {
 			r.warning("the revision cannot read the steps of the run "
 				"before it; no update was performed");
@@ -6923,6 +6958,15 @@ result<typename interpreter<node>::update_plan>
 			htrefs{ tree<node>::geth(shifted_update) })
 		: pointwise_revision(htrefs{ tree<node>::geth(revised_part) },
 			shifted_update, time_point, false, &revised_clause);
+	if ((!revision_r.has_value() || revision_r.has_error())
+		&& !report_refutes(revision_r.report()))
+	{
+		r.append(std::move(revision_r).report());
+		demote_errors_with_code(r.report(), code::unsat);
+		if (r.has_error()) return r;
+		return r.with_error(code::internal_error,
+			"the pointwise revision failed without a reason");
+	}
 	const bool revised = revision_r.has_value()
 		&& revision_r.value().has_value();
 	htrefs revision;
@@ -7184,18 +7228,38 @@ result<typename interpreter<node>::update_plan>
 				{{label::value, truncate_for_message(TAU_TO_STR(alt))}});
 			continue;
 		}
-		// An uninterpreted constant is chosen once, before the first input:
-		// a run of the game chooses its own before its first step
-		// (make_interpreter, ltl_constants_condition) and plays the
-		// specification with the values in it. A revision has no step
-		// before it at which to choose a constant of its update, and
-		// played free the constant would change from step to step. Such
-		// an alternative is skipped.
+		// These alternatives have a fixed preference order. A later
+		// occurrence of the update alone can be removed by deduplication,
+		// so checking the last-resort marker alone is insufficient.
+		const bool direct = !has_ctl_star_operators<node>(given);
+		const size_t first_report = failures.size();
+		auto fail_candidate = [&](const char* why) -> result<update_plan> {
+			code failed = code::solver_error;
+			for (size_t i = 0; i < failures.size(); ++i) {
+				auto& [candidate, rep] = failures[i];
+				if (i < first_report) {
+					append_rejected_candidate(r, "the update candidate "
+						"was not accepted", TAU_TO_STR(candidate),
+						std::move(rep));
+					continue;
+				}
+				demote_errors_with_code(rep, code::unsat);
+				failed = last_error_code(rep).value_or(failed);
+				r.append(std::move(rep));
+			}
+			return r.with_error(failed, std::string("the updated specification "
+				"could not be decided because ") + why,
+				{{label::value, truncate_for_message(TAU_TO_STR(given))}});
+		};
+		// The run chooses its constants before its first input.
 		if (tau::get(alt).find_top([](tref n) {
 			const auto& t = tau::get(n);
 			return t.is(tau::bf) && t.child_is(tau::variable)
 				&& tau::get(tau::trim(n)).child_is(tau::uconst_name); }))
 		{
+			if (direct)
+				return fail_candidate("the data game cannot choose a new "
+					"uninterpreted constant at the revision step");
 			undecided = true;
 			r.info("the revision holds an uninterpreted constant the run "
 				"has not chosen, which a run of the data game cannot "
@@ -7237,6 +7301,8 @@ result<typename interpreter<node>::update_plan>
 		}
 		tref rebased = rebase(alt);
 		if (!rebased) {
+			if (direct) return fail_candidate("the revised specification "
+				"reads a fixed step already played");
 			undecided = true;
 			r.info("the revised specification reads a fixed step "
 				"already played; the alternative is skipped",
@@ -7264,12 +7330,18 @@ result<typename interpreter<node>::update_plan>
 			return ltl_to_safety_formula_full<node>(rebased, &next, true,
 				&unrealizable);
 		}();
+		const char* reason = "the data game found no strategy and did "
+			"not refute the revision";
 		if (full.has_value() && !next && !unrealizable) {
 			auto [safety_fm, sol, aux] = std::move(full.value());
 			// A strategy with state or with past-operator anchors
 			// starts at step 0, which a revision does not replay.
 			const bool from_step_zero = !aux.empty()
 				|| (sol && sol->aut.num_states > 1);
+			if (safety_fm && from_step_zero)
+				reason = "the available strategy needs to start at step 0";
+			else if (safety_fm && comp)
+				reason = "a compositional run requires a data game strategy";
 			// a compositional run plays data-game strategies only
 			if (safety_fm && !from_step_zero && !comp) {
 				report full_rep = std::move(full).report();
@@ -7289,7 +7361,11 @@ result<typename interpreter<node>::update_plan>
 					return r.with_assert_check_value(
 						std::move(*plan));
 				}
+				// Failing to start one synthesized witness does not
+				// refute the candidate it was synthesized for.
 				failures.emplace_back(alt, std::move(full_rep));
+				if (direct) return fail_candidate("the safety formula cannot "
+					"run from the revision step");
 				undecided = true;
 				r.info("the revised specification has no executable "
 					"safety formula from the revision step; the "
@@ -7301,6 +7377,7 @@ result<typename interpreter<node>::update_plan>
 		}
 		if (!full.has_value() || !next) {
 			failures.emplace_back(alt, std::move(full).report());
+			if (direct && !unrealizable) return fail_candidate(reason);
 			if (unrealizable) refuted.insert(given);
 			else undecided = true;
 			r.info(unrealizable
@@ -7312,21 +7389,42 @@ result<typename interpreter<node>::update_plan>
 			continue;
 		}
 		r.merge(std::move(full));
-		// The revised specification holds from the revision step on;
-		// its values before that step are its own, as in any revised
-		// run. The game starts from the values already played when it
-		// is won from them, which keeps the run continuous; otherwise
-		// it chooses them as at step 0.
+		// The revised specification holds from the revision step on, and
+		// the game starts from the values already played: a candidate
+		// whose game is lost from them is refuted, never played from
+		// values of its own instead. Only when the run has no value of a
+		// step the game reads does the revised specification restart.
 		if (time_point > 0) {
-			// A safety run keeps the values it played in memory, and a
-			// stream absent from it at every step is new to the run.
-			auto from_memory = [&](const data_game_strategy<node>& g)
+			// The values the game reads before the revision step: from
+			// memory, which keeps only the steps the running specification
+			// reads, else from the run's history, as an update reads a
+			// fixed step (prepare_update_at_time_point).
+			auto played_before = [&](const data_game_strategy<node>& g) {
+				assignment<node> m = memory;
+				const int_t oldest = oldest_kept_step();
+				for (const auto& x : g.streams)
+					for (size_t k = 1; k <= g.depth; ++k) {
+						const int_t at = (int_t)time_point - (int_t)k;
+						if (at < oldest) break;
+						tref key = x.input
+							? build_in_var_at_n<node>(x.name, at, x.tid)
+							: build_out_var_at_n<node>(x.name, at, x.tid);
+						if (m.contains(key)) continue;
+						if (tref v = history_.value(x.name, x.tid, x.input,
+							at)) m.emplace(key, v);
+					}
+				return m;
+			};
+			// A safety run keeps the values it played, and a stream
+			// absent from them at every step is new to the run.
+			auto from_memory = [&](const data_game_strategy<node>& g,
+				const assignment<node>& played)
 				-> std::optional<std::vector<std::vector<tref>>>
 			{
 				std::vector<std::vector<tref>> prior(g.streams.size());
 				for (size_t s = 0; s < g.streams.size(); ++s) {
 					const auto& x = g.streams[s];
-					const bool known = std::ranges::any_of(memory,
+					const bool known = std::ranges::any_of(played,
 						[&](const auto& kv) {
 							return get_var_name<node>(kv.first)
 								== x.name; });
@@ -7334,10 +7432,10 @@ result<typename interpreter<node>::update_plan>
 						const int_t at = (int_t)time_point - (int_t)k;
 						tref v = nullptr;
 						if (at >= 0) {
-							auto it = memory.find(x.input
+							auto it = played.find(x.input
 								? build_in_var_at_n<node>(x.name, at, x.tid)
 								: build_out_var_at_n<node>(x.name, at, x.tid));
-							if (it != memory.end()) v = it->second;
+							if (it != played.end()) v = it->second;
 						}
 						if (!v && !known) v = build_bf_f_type<node>(x.tid);
 						if (!v) return std::nullopt;
@@ -7347,24 +7445,33 @@ result<typename interpreter<node>::update_plan>
 				return prior;
 			};
 			auto prior_of = [&](const data_game_strategy<node>& g) {
+				const assignment<node> played = direct ? played_before(g) : memory;
 				return comp
-					? comp->prior_values(g, memory, (int_t)time_point)
-					: dg ? dg->prior_values(g, memory, (int_t)time_point)
-					: from_memory(g);
+					? comp->prior_values(g, played, (int_t)time_point)
+					: dg ? dg->prior_values(g, played, (int_t)time_point)
+					: from_memory(g, played);
 			};
+			// A step the game reads before the revision and the run has no
+			// value of (one before step 0, or one older than the steps it
+			// keeps): the revised specification restarts, as it does in a
+			// safety run. The game with the warm-up of its lookbacks asks
+			// no clause at a step whose lookback reaches before the
+			// revision, and starts from values of its own.
 			auto prior = prior_of(*next);
 			if (!prior)
-				r.info("the revised specification reads values the "
-					"run does not keep; it starts from values of "
-					"its own",
+				r.info("the revised specification reads a step the run "
+					"has no value of; it restarts, its game starting from "
+					"values of its own",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(alt))}});
 			else {
 				// The clauses read those values at the revision step and
 				// hold there, so the game of a skeleton without the
 				// warm-up of the lookbacks decides the alternative from
-				// them: one it loses gives way to the next candidate,
-				// and only one it leaves undecided starts as at step 0.
+				// them: one it loses gives way to the next candidate.
+				// When it leaves the alternative undecided, the game with
+				// the warm-up, which asks less of the system, starts from
+				// the same values: one it loses there is refuted too.
 				std::shared_ptr<data_game_strategy<node>> continuous;
 				bool lost = false;
 				auto again = [&] {
@@ -7381,11 +7488,17 @@ result<typename interpreter<node>::update_plan>
 					return ltl_to_safety_formula_full<node>(rebased,
 						&continuous, true, &lost);
 				}();
+				// The builder suppresses a loss when a tester must
+				// predict inputs. The same restriction applies to
+				// a loss from this particular history.
+				auto predictive_loss = [&]() {
+					return direct && past_testers_predict_inputs<node>(rebased);
+				};
 				bool started = false;
 				if (again.has_value() && continuous)
 					if (auto from = prior_of(*continuous); from) {
 						TAU_TRY(started, continuous->start_from(*from));
-						lost = !started;
+						lost = !started && !predictive_loss();
 					}
 				if (started) {
 					r.merge(std::move(again));
@@ -7405,6 +7518,18 @@ result<typename interpreter<node>::update_plan>
 						"lookbacks does not decide it",
 						TAU_TO_STR(alt), std::move(again).report());
 					TAU_TRY(started, next->start_from(*prior));
+					if (!started && direct) {
+						if (predictive_loss())
+							return fail_candidate("a tester would have "
+								"to predict future inputs");
+						refuted.insert(given);
+						r.info("the data game of the revised "
+							"specification is not won from the values "
+							"already played; the alternative is skipped",
+							{{label::value, truncate_for_message(
+								TAU_TO_STR(alt))}});
+						continue;
+					}
 					if (!started)
 						r.info("the data game of the revised "
 							"specification is not won from the "
@@ -7627,18 +7752,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	LOG_TRACE << "pointwise_revision/update: " << LOG_FM(update);
 	LOG_TRACE << "pointwise_revision/start_time: " << start_time;
 	LOG_TRACE << "pointwise_revision/aw_warm_up: " << aw_warm_up;
-	// One report per revision probe, kept with the clause it was tried
-	// on. A probe is a rejected candidate only when this call still
-	// returns a revised value; when no clause revises at all, the
-	// probes' reports are the genuine reason and stay errors.
-	std::vector<std::pair<tref, report>> pwr_diag;
-	auto fold_pwr_diag = [&](bool demote) {
-		for (auto& [candidate, rep] : pwr_diag) {
-			append_rejected_candidate(r, "the revision probe did not settle",
-				TAU_TO_STR(candidate), std::move(rep), demote);
-		}
-		pwr_diag.clear();
-	};
 	// Split any temporally disjunctive alternative into adjacent
 	// alternatives, so each carries a single temporal clause. This
 	// dissolves the old first-clause-only handling of disjunctive specs
@@ -7685,17 +7798,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			LOG_DEBUG << "Nested temporal operators: each alternative "
 				"is revised by the full temporal algorithm";
 			trefs out;
-			size_t failed = 0;
 			for (const htref& h : alts_in) {
 				TAU_TRY(tref rev, pointwise_revision_temporal<node>(
 					h->get(), update, start_time));
-				// nullptr (the revision could not be
-				// built) and F (the alternative is gone) are
-				// different outcomes; say which.
-				if (!rev) {
-					++failed;
-					continue;
-				}
+				if (!rev) return r.with_error(code::internal_error,
+					"temporal revision produced no formula");
 				if (tau::get(rev).equals_F()) {
 					LOG_DEBUG << "Alternative revised to F, dropped: "
 						<< LOG_FM(h->get());
@@ -7703,11 +7810,8 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				}
 				out.push_back(rev);
 			}
-			if (out.empty()) {
-				if (failed) r.warning("the temporal revision could "
-					"not be built for any alternative");
+			if (out.empty())
 				return r.with_assert_check_value(std::nullopt);
-			}
 			// Same dedupe and cap as the factored path below.
 			auto finalized = r.merge_take(finalize_alternatives(out));
 			if (!finalized) return r;
@@ -7731,21 +7835,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		for (tref f : v) r.push_back(tree<node>::geth(f));
 		return r;
 	};
-	{
-		auto ur = normalizer<node>(update);
-		if (!ur.has_value()) {
-			pwr_diag.emplace_back(update, std::move(ur).report());
-			fold_pwr_diag(false);
-			return r.with_assert_check_value(std::nullopt);
-		}
-		pwr_diag.emplace_back(update, std::move(ur).report());
-		update = ur.value();
-	}
+	TAU_TRY(update, normalizer<node>(update));
 	LOG_DEBUG << "Update normalized: " << LOG_FM(update);
 	// If the update is T, nothing changes
 	if (tau::get(update).equals_T()) {
 		LOG_DEBUG << "The update is T: the alternatives stay unchanged";
-		fold_pwr_diag(true);
 		revised_by(update);
 		return r.with_assert_check_value(std::optional<htrefs>(to_htrefs(alts)));
 	}
@@ -7798,13 +7892,18 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					tau::build_wff_imply(spec_fm, clause));
 			}
 			auto impl = is_tau_impl<node>(tau::_T(), trace_implication);
-			spec_implies_clause = impl.has_value() && impl.value();
-			pwr_diag.emplace_back(clause, std::move(impl).report());
+			if (impl.has_value()) {
+				spec_implies_clause = impl.value();
+				r.merge(std::move(impl));
+			} else {
+				append_rejected_candidate(r, "the implication used to skip "
+					"an unchanged revision could not be checked",
+					TAU_TO_STR(clause), std::move(impl).report());
+			}
 		}
 		if (spec_implies_clause) {
 			LOG_DEBUG << "The always parts of the spec imply the update "
 				"clause: the alternatives stay unchanged";
-			fold_pwr_diag(true);
 			revised_by(clause);
 			return r.with_assert_check_value(
 				std::optional<htrefs>(to_htrefs(alts)));
@@ -7901,12 +8000,7 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// Pointwise (non-temporal) simplification
 				// only; see the note on the alternative
 				// flattening above.
-				auto normalized_body = normalize_non_temp<node>(
-					bodies[i]);
-				pwr_diag.emplace_back(clause,
-					std::move(normalized_body).report());
-				bodies[i] = normalized_body.has_value()
-					? normalized_body.value() : nullptr;
+				TAU_TRY(bodies[i], normalize_non_temp<node>(bodies[i]));
 			}
 			// Gate: is the plain conjunction of the update with
 			// the part -- one always over the disjunction of the
@@ -7926,19 +8020,14 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 				// Without an always part in the update there
 				// is no weaker always to fall back on; the
 				// accumulated spec is discarded (review B8).
-				auto dr = normalize_with_temp_simp<node>(clause);
-				pwr_diag.emplace_back(clause, std::move(dr).report());
-				if (!dr.has_value()) {
-					fold_pwr_diag(false);
-					return r.with_assert_check_value(std::nullopt);
-				}
+				TAU_TRY(tref normalized,
+					normalize_with_temp_simp<node>(clause));
 				r.warning("pointwise revision failed; the update "
 					"clause replaces the accumulated "
 					"specification");
-				fold_pwr_diag(true);
 				revised_by(clause);
 				return r.with_assert_check_value(
-					std::optional<htrefs>(to_htrefs({ dr.value() })));
+					std::optional<htrefs>(to_htrefs({ normalized })));
 			}
 			for (size_t i = 0; i < n; ++i) {
 				// Alternative without an always part under an
@@ -7969,22 +8058,20 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 					auto live = is_tau_formula_sat<node>(
 						inputs_as_outputs<node>(alt), start_time,
 						false, aw_warm_up);
-					if (live.has_value()) {
-						bool alive = live.value();
-						r.merge(std::move(live));
-						if (!alive) {
-							LOG_DEBUG << "Alternative with no execution "
-								"under any input dropped: "
-								<< LOG_FM(alt);
-							continue;
-						}
-					} else {
-						// an undecided check leaves the
-						// alternative in place: a rejected
-						// candidate
-						append_rejected_candidate(r, "an alternative's "
-							"execution over inputs could not be checked",
-							TAU_TO_STR(alt), std::move(live).report());
+					if (!live.has_value()) {
+						r.append(std::move(live).report());
+						demote_errors_with_code(r.report(), code::unsat);
+						if (r.has_error()) return r;
+						return r.with_error(code::solver_error,
+							"whether the alternative has an execution "
+							"could not be decided");
+					}
+					bool alive = live.value();
+					r.merge(std::move(live));
+					if (!alive) {
+						LOG_DEBUG << "Alternative with no execution "
+							"under any input dropped: " << LOG_FM(alt);
+						continue;
 					}
 				}
 				TAU_TRY(tref alt_kept,
@@ -8012,7 +8099,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 		auto final_alts = r.merge_take(finalize_alternatives(new_alts));
 		if (!final_alts) return r;
 		if (final_alts->empty()) continue;
-		fold_pwr_diag(true);
 		LOG_DEBUG << "Revised alternatives: " << LOG_VAL(*final_alts);
 		revised_by(clause);
 		return r.with_assert_check_value(
@@ -8020,7 +8106,6 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 	}
 	// No update clause yields a satisfiable revision
 	LOG_DEBUG << "No update clause yields a satisfiable revision";
-	fold_pwr_diag(false);
 	return r.with_assert_check_value(std::nullopt);
 }
 

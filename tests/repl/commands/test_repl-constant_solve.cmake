@@ -175,6 +175,13 @@ add_multiline_repl_test(constant_solve-least_is_lexicographic
 	STDIN "run 1 steps G(o1[t]:sbf = <:a>:sbf && o2[t]:sbf = <:b>:sbf && (<:a> != 0 || (<:b> != 0 && <:b> != 1))).\\nq\\n"
 	FAIL_REGEX "<:a>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[0\\] *:= |Assertion|Segmentation fault|terminate called")
 
+# The update is satisfiable but the chooser cannot select a least nonzero
+# value of sbf. Its refusal must reach the caller before the next step.
+add_multiline_repl_test(constant_solve-failed_choice_stops_safety_update
+	"o1\\[0\\] := 0.*${_unordered}.*the updated specification could not be decided"
+	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|o1\\[1\\] :=|updated specification is unsat")
+
 # A constant an update brings takes its value from the update's own text as
 # written: e is written first, so e takes 0 and d 1 (by name, or from the
 # run's text, which holds neither, d would be first).
