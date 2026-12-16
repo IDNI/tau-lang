@@ -4821,7 +4821,9 @@ fixed steps before step 0; it refuses it.
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
-revision, and its current-time conjuncts are not enforced before. In
+revision, and its current-time conjuncts are not enforced before. The rule of the data game
+applies to a safety revision too: a stream the run never had, input or output, takes the value 0
+before the revision step. In
 `run always (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1])`, an update `always o4[t]:bv[1] = 1`
 written to `u` at step 3 is applied from step 4. It leaves `o1[4]` and `o4[4]` free, and from
 step 5 on both hold. A run whose
