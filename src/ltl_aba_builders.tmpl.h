@@ -563,9 +563,9 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 		return r.with_value(true);
 	};
 
-	// Runtime parameter (ltl_max_refinement_rounds(); 0 = unlimited): each
-	// round blocks one infeasible edge and re-runs ltlsynt.
-	const size_t max_refinement_rounds = ltl_max_refinement_rounds();
+	// Each round blocks one infeasible edge and re-runs ltlsynt, a child
+	// that stops at the limits of the command; the loop also ends when a
+	// round adds no new clause. No count of rounds ends it.
 	for (size_t round = 0; ; ++round) {
 		std::vector<std::string> clauses;
 		if (auto rejected = check_edges()) {
@@ -586,10 +586,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			if (W > 1) {
 				LOG_DEBUG << "Refinement round " << round << ": every edge "
 					"is feasible, checking windows of " << W << " steps";
-				TAU_TRY(auto wres, window_infeasible_paths<node>(sol, W,
-					ltl_window_max_paths()));
-				if (wres.path_cap_reached)
-					return undecided("window oracle path cap");
+				TAU_TRY(auto wres, window_infeasible_paths<node>(sol, W));
 				clauses = std::move(wres.blocking_clauses);
 			}
 			if (clauses.empty()) {
@@ -618,9 +615,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 				for (int_t w = W + 1; clauses.empty()
 					&& w <= W + (int_t)rounds + 1; ++w)
 				{
-					TAU_TRY(auto wres, window_infeasible_paths<node>(sol, w,
-						ltl_window_max_paths()));
-					if (wres.path_cap_reached) break;
+					TAU_TRY(auto wres, window_infeasible_paths<node>(sol, w));
 					clauses = std::move(wres.blocking_clauses);
 				}
 				if (clauses.empty() && sol.observed) {
@@ -651,10 +646,6 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			return undecided("the strategy takes a step the data "
 				"refuses, and its route keeps no skeleton to "
 				"synthesize again from");
-		if (max_refinement_rounds && round >= max_refinement_rounds)
-			return undecided("ABA refinement bound reached "
-				"(--ltl-refinement-rounds / `set ltl-refinement-rounds`, "
-				"0 = unlimited)");
 		bool added_new = false;
 		for (auto& clause : clauses) {
 			if (sol.skeleton.find(clause) != std::string::npos) continue;
@@ -662,7 +653,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			sol.consistency_constraints.push_back(clause);
 			added_new = true;
 		}
-		if (!added_new) return undecided("ABA refinement bound reached");
+		if (!added_new) return undecided("the blocking clauses repeat");
 		LOG_DEBUG << "Re-synthesising with the blocking clauses: "
 			<< LOG_VAL(clauses);
 
@@ -1444,6 +1435,11 @@ result<tref> ltl_constants_condition(tref fm) {
 	using played = std::tuple<data_game_verdict,
 		std::shared_ptr<data_game_strategy<node>>, htref,
 		std::optional<ltl_aba_solution<node>>>;
+	// The report of a data game whose ltlsynt games gave no arena. That is
+	// the old undecided result: the abstraction below can still give the
+	// condition, and the report stays as warnings then; it is the error of
+	// the decision only when nothing else gives one.
+	std::optional<report> no_arena;
 	auto play = [&]() -> std::optional<played> {
 		ltl_aba_solution<node> partial;
 		auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
@@ -1456,9 +1452,16 @@ result<tref> ltl_constants_condition(tref fm) {
 		// atoms without a constant: any value wins where the game is won
 		std::shared_ptr<data_game_strategy<node>> won;
 		htref condition;
-		auto game = r.merge_take(solve_data_game_once<node>(s.game_skeleton,
+		auto once = solve_data_game_once<node>(s.game_skeleton,
 			s.atoms, s.input_props, s.output_props, true, &won,
-			&condition));
+			&condition);
+		if (!once.has_value() && data_game_gave_no_arena(once.report())) {
+			no_arena = std::move(once).report();
+			return played{ data_game_verdict::undecided,
+				std::shared_ptr<data_game_strategy<node>>{}, htref{},
+				std::move(*solved) };
+		}
+		auto game = r.merge_take(std::move(once));
 		if (!game) return std::nullopt;
 		return played{ *game, std::move(won), condition,
 			std::move(*solved) };
@@ -1474,6 +1477,8 @@ result<tref> ltl_constants_condition(tref fm) {
 		auto upper = play();
 		if (upper && std::get<0>(*upper) == data_game_verdict::unrealizable)
 			return r.with_value(tau::_F());
+		if (no_arena) append_rejected_candidate(r, "the data game builds "
+			"no arena", TAU_TO_STR(fm), std::move(*no_arena));
 		return r.with_value(nullptr);
 	}
 	auto& [verdict, won, by_codes, abstraction] = *lower;
@@ -1489,15 +1494,27 @@ result<tref> ltl_constants_condition(tref fm) {
 		if (by_strategy.has_value() && by_strategy.value()) {
 			tref condition = by_strategy.value();
 			r.append(std::move(by_strategy).report());
+			if (no_arena) append_rejected_candidate(r, "the data game "
+				"builds no arena", TAU_TO_STR(fm), std::move(*no_arena));
 			return r.with_value(condition);
 		}
 		append_rejected_candidate(r, "the strategy of the abstraction is "
 			"not shown to win on the data for some values of the "
 			"constants", TAU_TO_STR(fm), std::move(by_strategy).report());
+		if (no_arena) {
+			// nothing else gives a condition: the error stands
+			r.append(std::move(*no_arena));
+			return r;
+		}
 		return r.with_value(nullptr);
 	}
-	if (verdict != data_game_verdict::realizable)
+	if (verdict != data_game_verdict::realizable) {
+		if (no_arena) {
+			r.append(std::move(*no_arena));
+			return r;
+		}
 		return r.with_value(nullptr);
+	}
 	// won over class codes whose comparisons read the constants: the game
 	// is won exactly for the values that satisfy the condition its codes
 	// give (code_regions::condition_formula)
@@ -1993,7 +2010,7 @@ ltl_to_safety_formula_full(tref fm,
 		// their own abstraction exactly, as the realizability check
 		// takes them
 		if (unrealizable && game_source.game_skeleton.empty()
-			&& !ltl_verdict_incomplete && !ltl_verdict_undecided
+			&& !ltl_verdict_undecided
 			&& loss_refutes)
 				*unrealizable = true;
 		return none();

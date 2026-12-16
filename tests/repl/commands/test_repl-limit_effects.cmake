@@ -162,48 +162,35 @@ add_multiline_repl_test(limit_effect-specsizewarn_off_by_default
 
 # LT-17: the k-ary consistency-subset walk. Four same-type output atoms with
 # a pairwise-feasible but jointly-infeasible triple {o1|o2=1, o1&o2=0, o1=o2}
-# put ">= 2" subset checks on the walk's plate; a cap of 1 must give up
-# loudly and still return the correct verdict (T -- the common commitment
-# o3=1 is dischargeable at t=0, and a fired cap skips and logs: at worst it
-# leaves an UNREALIZABLE verdict undecided, never an error). Needs a live
-# ltlsynt on PATH
-# (same as the other `sat`-on-full-LTL tests).
-add_repl_test(limit_effect-max_consistency_subsets_giveup
+# put ">= 2" subset checks on the walk's plate. The option
+# max-consistency-subsets is retired: with 1, which gave up loudly ("k-ary
+# consistency walk capped after 1 subset checks") and could leave an
+# UNREALIZABLE verdict undecided, the walk runs to its end, says nothing, and
+# the verdict is the true T (the common commitment o3=1 is dischargeable at
+# t=0). Needs a live ltlsynt on PATH (same as the other `sat`-on-full-LTL
+# tests).
+add_repl_test(limit_effect-max_consistency_subsets_has_no_effect
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
+	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
 	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
 
-# The cap only skips eager forbids; the per-edge oracle still refines the
-# chosen strategy afterward, so the verdict stays the true T even on the
-# spec that used to hit the capped-walk worst case.
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_recovered
-	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	": T" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
-
-# Correctness pin: when the skipped subsets are all feasible there was no
-# forbid to miss, so the capped verdict is provably unchanged -- the warning
-# fires and the answer is still T. Two tests on the same command line: a
-# single regex bridging both markers is the pinned ctest-backtracking trap.
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_correct
+# The same workload where every subset is feasible: nothing to forbid, and the
+# verdict is T with the option set to 1 as with any other value.
+add_repl_test(limit_effect-max_consistency_subsets_all_feasible
 	"sat ((o1[t] = o2[t]) until (o4[t] = 1)) && ((o2[t] = o3[t]) until (o4[t] = 1)) && ((o3[t] = o1[t]) until (o4[t] = 1))"
-	": T" NO_FAIL_REGEX NO_TRACE
-	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
-add_repl_test(limit_effect-max_consistency_subsets_capped_verdict_correct_warns
-	"sat ((o1[t] = o2[t]) until (o4[t] = 1)) && ((o2[t] = o3[t]) until (o4[t] = 1)) && ((o3[t] = o1[t]) until (o4[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
+	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
 	FLAGS --max-consistency-subsets 1 REQUIRES ltlsynt)
 
-# Under the shipped default (4096) the same workload completes silently
-# with the same verdict.
+# Under the shipped default (0) the same workload completes silently with the
+# same verdict.
 add_repl_test(limit_effect-max_consistency_subsets_default_completes
 	"sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
 	": T" NO_TRACE FAIL_REGEX "consistency walk capped" REQUIRES ltlsynt)
 
-# The same cap reached through the REPL `set` instead of the CLI flag.
+# The same option reached through the REPL `set` instead of the CLI flag.
 add_repl_test(limit_effect-max_consistency_subsets_via_set
 	"set max-consistency-subsets 1. sat ((o1[t] | o2[t] = 1) until (o3[t] = 1)) && ((o1[t] & o2[t] = 0) until (o3[t] = 1)) && ((o1[t] = o2[t]) until (o3[t] = 1))"
-	"k-ary consistency walk capped after 1 subset checks" NO_FAIL_REGEX NO_TRACE
+	": T" NO_TRACE FAIL_REGEX "walk capped|UNKNOWN"
 	REQUIRES ltlsynt)
 
 # qlt-t3-cap: a cap of 1 on two data atoms takes the ABA-oracle path, with the

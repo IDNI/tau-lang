@@ -105,13 +105,13 @@ add_repl_test(bv_widening-shift_by_a_constant_sum_is_exact
 # An amount past 2^64 needs a width past every cap: an error, no verdict.
 add_repl_test(bv_widening-shift_amount_past_size_t_is_the_cap_error
 	"sat x:bv[64] << {18446744073709551615}:bv[64] != 0"
-	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+: [TF]"
+	"required width exceeds the widest bitvector type" FAIL_REGEX "%[0-9]+: [TF]"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(bv_widening-shift_amount_below_2_64_is_the_cap_error
 	"sat x:bv[64] << {18446744073709551614}:bv[64] != 0"
-	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+: [TF]"
+	"required width exceeds the widest bitvector type" FAIL_REGEX "%[0-9]+: [TF]"
 	FLAGS --bv-widening REQUIRES bv)
-# The cap is never wider than the widest bitvector type.
+# The cap is the widest bitvector type, whatever bv-max-width (retired) says.
 add_repl_test(bv_widening-cap_is_the_widest_type
 	"set bv-max-width 200000. sat x:bv[40000] * y:bv[40000] = {3}:bv[40000]"
 	"required width exceeds the widest bitvector type"
@@ -139,9 +139,10 @@ add_repl_test(bv_widening-class_coded_strategy_checks_without_abort
 	FAIL_REGEX "Error|terminate|UNKNOWN" FLAGS --bv-widening REQUIRES ltlsynt bv)
 
 # The values of a recurrence compared for its fixed point need a width past
-# the cap, so their equality is undecided: an error, not "a new value". Read
-# as one, every value opened a class and the search never ended.
+# the cap (the widest bitvector type, 65535 bits), so their equality is
+# undecided: an error, not "a new value". Read as one, every value opened a
+# class and the search never ended.
 add_repl_test(bv_widening-recurrence_values_past_the_cap_are_an_error
-	"g[0](x:bv[8],y:bv[8]) := x * y. g[n](x:bv[8],y:bv[8]) := g[n-1](x, y) * {1}:bv[8] + x * y + y * x. normalize g(a:bv[8], b:bv[8]) fallback {7}:bv[8]"
+	"g[0](x:bv[40000],y:bv[40000]) := x * y. g[n](x:bv[40000],y:bv[40000]) := g[n-1](x, y) * {1}:bv[40000] + x * y + y * x. normalize g(a:bv[40000], b:bv[40000]) fallback {7}:bv[40000]"
 	"could not be normalized" FAIL_REGEX "%[0-9]+: " TIMEOUT 60
-	FLAGS --bv-widening true --bv-max-width 12 REQUIRES bv)
+	FLAGS --bv-widening true REQUIRES bv)

@@ -127,10 +127,15 @@ result<bool> strategy_answers_every_input(const std::string& hoa,
 /// @param ins Input proposition names (`--ins=`, omitted when empty); those
 /// of `opts.unobservable_ins` go as `--unobservable-ins=` instead.
 /// @param outs Output proposition names (`--outs=`, omitted when empty).
-/// When the lists exceed a command line, the longer of `--ins=` and
-/// `--outs=` is left out and only the shorter goes; when that one is empty
-/// or does not fit either, ltlsynt is not started and the result is an
-/// error.
+/// When the lists exceed a command line, the propositions of the lists go
+/// to ltlsynt under short names (`i<k>` for an input, `o<k>` for an output,
+/// `u<k>` for a hidden input) in the formula and the lists, and the
+/// strategy (its HOA `AP:` item, or the symbol table of an AIGER circuit)
+/// comes back under the names given here. Of the short lists the longer of
+/// `--ins=` and `--outs=` is left out, and only the shorter goes; ltlsynt is
+/// not started, and the result is an error, only when that one is empty or
+/// does not fit either, which takes some twenty thousand propositions of
+/// each kind.
 /// @param timeout_sec Wall-clock limit in seconds of the whole call, set by
 /// its caller, `<= 0` for none: the probes of ltlsynt (check_ltlsynt), every
 /// ltlsynt call (the constructions asked again, and with `opts.check` every

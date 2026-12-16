@@ -3,8 +3,9 @@
 // The time limit of a command reaches the consistency constraints of the
 // LTL(ABA) layer. Their search over subsets of atoms runs on bit masks and
 // builds no node, so the polls of the tree store (global_limits.h) never
-// reach it: with `max-consistency-subsets 3` and 29 disjuncts, `realizable`
-// ran 5 s past a time limit of 3 s. A command whose time limit has already
+// reach it: with 29 disjuncts, `realizable` ran 5 s past a time limit of 3 s
+// (the option `max-consistency-subsets` is retired, and no count ends the
+// search; only these limits do). A command whose time limit has already
 // passed must stop the search with that limit, where before it ran to its
 // end.
 

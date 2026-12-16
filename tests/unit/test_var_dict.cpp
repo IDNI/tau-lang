@@ -3,6 +3,8 @@
 #include "test_init.h"
 #include "backends/bdds/var_dict.h"
 
+#include <limits>
+#include <new>
 #include <set>
 #include <string>
 #include <vector>
@@ -65,6 +67,27 @@ TEST_SUITE("var_dict") {
 		REQUIRE(next_plus_1_again.has_value());
 		CHECK(next_again.value() == first);
 		CHECK(next_plus_1_again.value() == second);
+	}
+
+	// A symbol is an int_t. The id of the 2^31-th name used to be cast to
+	// it and wrapped negative, which reads as a negated literal. About
+	// 100 GB of names reach it, so the check is made on the slot number:
+	// the last slot a symbol can number gives that symbol, the next one is
+	// a limit (std::bad_alloc, which the command boundary reports as a
+	// memory limit) and never a negative symbol.
+	TEST_CASE("a slot past the largest symbol is refused, not wrapped") {
+		const size_t last = static_cast<size_t>(std::numeric_limits<sym_t>::max());
+		CHECK(var_dict_symbol(1) == 1);
+		CHECK(var_dict_symbol(last) == std::numeric_limits<sym_t>::max());
+		CHECK_THROWS_AS(var_dict_symbol(last + 1), std::bad_alloc);
+		if constexpr (sizeof(size_t) > sizeof(sym_t))
+			CHECK_THROWS_AS(var_dict_symbol(last + 2), std::bad_alloc);
+		// control: a name still gets the next symbol, and back
+		const sym_t id = var_dict("R-var-dict-slot-control");
+		CHECK(id > 0);
+		auto back = var_dict(id);
+		REQUIRE(back.has_value());
+		CHECK(back.value() == "R-var-dict-slot-control");
 	}
 
 #ifdef TAU_TEST_FAILING_NEW

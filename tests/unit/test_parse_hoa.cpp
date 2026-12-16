@@ -724,6 +724,10 @@ TEST_SUITE("ltlsynt proposition lists") {
 		CHECK(argv == std::vector<std::string>{ "--ins=i0" });
 	}
 
+	// The lists as add_proposition_lists writes them: a list that does not
+	// fit alone is an error here. Propositions are given short names before
+	// this layer is reached (the cases on short names below), so the error
+	// is met only by lists that are long under short names too.
 	TEST_CASE("a list that does not fit alone is an error before the spawn") {
 		std::vector<std::string> argv;
 		const auto ins = names(ltlsynt_max_list_chars / 4, "i");
@@ -806,6 +810,245 @@ TEST_SUITE("ltlsynt proposition lists") {
 		CHECK(argv.empty());
 		CHECK(add_proposition_lists(argv, many, {}).has_error());
 		CHECK(argv.empty());
+	}
+
+	// ── short names for propositions that do not fit ──────────────────
+
+	// 10000 inputs and 10000 outputs of 30 characters, a formula over
+	// them, and the lists that were refused before: both lists were far
+	// over the length of a command line.
+	struct many_props {
+		std::vector<std::string> ins, outs;
+		std::string formula;
+		many_props(size_t n = 10000) {
+			for (size_t k = 0; k < n; ++k) {
+				ins.push_back("input_proposition_of_k_" + std::to_string(k));
+				outs.push_back("output_proposition_of_k_" + std::to_string(k));
+			}
+			formula = "G(" + ins[0] + " <-> X " + outs[0] + ")";
+			for (size_t k = 1; k < n; ++k)
+				formula += " & G(" + ins[k] + " -> F " + outs[k] + ")";
+		}
+	};
+
+	TEST_CASE("propositions that fit keep their names") {
+		auto r = ltlsynt_names_for("G(a <-> X b)", { "a" }, { "b" }, {});
+		REQUIRE(r.has_value());
+		CHECK(r.value().original.empty());
+		CHECK(r.value().formula == "G(a <-> X b)");
+		CHECK(r.value().ins == std::vector<std::string>{ "a" });
+		CHECK(r.value().outs == std::vector<std::string>{ "b" });
+		// and a spec that does not fit is renamed
+		many_props big(10000);
+		std::vector<std::string> argv;
+		CHECK(add_ltlsynt_propositions(argv, big.ins, big.outs).has_error());
+	}
+
+	TEST_CASE("10000 propositions of each kind are renamed to lists that fit") {
+		const many_props big;
+		auto r = ltlsynt_names_for(big.formula, big.ins, big.outs, {});
+		REQUIRE(r.has_value());
+		const auto& n = r.value();
+		REQUIRE(n.ins.size() == big.ins.size());
+		REQUIRE(n.outs.size() == big.outs.size());
+		std::vector<std::string> argv;
+		REQUIRE(add_ltlsynt_propositions(argv, n.ins, n.outs).has_value());
+		for (const auto& a : argv) CHECK(a.size() <= ltlsynt_max_list_chars);
+		REQUIRE_FALSE(argv.empty());
+		// every input is an `i<k>` and every output an `o<k>`, each one
+		// standing for the proposition at its place in the list it came from
+		std::set<std::string> all;
+		for (size_t k = 0; k < big.ins.size(); ++k) {
+			CHECK(n.ins[k] == "i" + std::to_string(k));
+			CHECK(n.outs[k] == "o" + std::to_string(k));
+			CHECK(n.original.at(n.ins[k]) == big.ins[k]);
+			CHECK(n.original.at(n.outs[k]) == big.outs[k]);
+			all.insert(n.ins[k]);
+			all.insert(n.outs[k]);
+		}
+		CHECK(all.size() == big.ins.size() + big.outs.size());
+		CHECK(n.original.size() == all.size());
+		// the formula says the same with the short names: the direction of
+		// the first conjunct is the one of the input, not the output
+		CHECK(n.formula.rfind("G(i0 <-> X o0) & G(i1 -> F o1) & ", 0) == 0);
+		CHECK(n.formula.size() < big.formula.size());
+		// and put back, it is the formula that was given
+		std::map<std::string, std::string> back;
+		for (const auto& [s, o] : n.original) back.emplace(s, o);
+		CHECK(rename_spot_names(n.formula, back) == big.formula);
+	}
+
+	TEST_CASE("a proposition of the formula that is in no list keeps its name") {
+		// the formula reads `i0` and `o0`, the names of the first short
+		// names, in no list
+		const many_props big(7000);
+		const std::string formula = "G(" + big.ins[0] + " <-> X " + big.outs[0]
+			+ ") & G(\"i0\" -> F o0) & G(i1 -> X \"two words\")";
+		auto r = ltlsynt_names_for(formula, big.ins, big.outs, {});
+		REQUIRE(r.has_value());
+		const auto& n = r.value();
+		for (const auto& [s, o] : n.original) {
+			CHECK(s != "i0");
+			CHECK(s != "o0");
+			CHECK(s != "i1");
+			CHECK(o != "i0");
+		}
+		CHECK(n.ins[0] == "i2");
+		CHECK(n.outs[0] == "o1");
+		// a quoted name that is no proposition of a list is left as it was
+		CHECK(n.formula == "G(i2 <-> X o1) & G(\"i0\" -> F o0) & G(i1 -> X "
+			"\"two words\")");
+	}
+
+	TEST_CASE("quoted names are renamed, and operator words are not") {
+		std::vector<std::string> ins, outs;
+		for (size_t k = 0; k < 4000; ++k) {
+			ins.push_back(std::string(30, 'a') + " in " + std::to_string(k));
+			outs.push_back(std::string(30, 'b') + " out \"" + std::to_string(k)
+				+ "\"");
+		}
+		// `\"` is a quote inside a quoted name; U, G, X and F are operators
+		auto quote = [](const std::string& s) {
+			std::string q = "\"";
+			for (char c : s) { if (c == '"' || c == '\\') q += '\\'; q += c; }
+			return q + "\"";
+		};
+		const std::string formula = "G(" + quote(ins[0]) + " U X "
+			+ quote(outs[0]) + ") & F G " + quote(outs[1]) + " & X G(\""
+			+ ins[1] + "\" xor true)";
+		auto r = ltlsynt_names_for(formula, ins, outs, {});
+		REQUIRE(r.has_value());
+		CHECK(r.value().formula == "G(i0 U X o0) & F G o1 & X G(i1 xor true)");
+	}
+
+	TEST_CASE("hidden inputs get names of their own, and are not inputs twice") {
+		many_props big(6000);
+		const std::vector<std::string> hidden{ big.ins[2], big.ins[5] };
+		auto r = ltlsynt_names_for(big.formula, big.ins, big.outs, hidden);
+		REQUIRE(r.has_value());
+		const auto& n = r.value();
+		CHECK(n.unobservable == std::vector<std::string>{ "u0", "u1" });
+		CHECK(n.original.at("u0") == big.ins[2]);
+		CHECK(n.original.at("u1") == big.ins[5]);
+		CHECK(n.ins.size() == big.ins.size() - 2);
+		for (const auto& i : n.ins) CHECK(n.original.at(i) != big.ins[2]);
+		std::vector<std::string> argv;
+		REQUIRE(add_ltlsynt_propositions(argv, n.ins, n.outs, n.unobservable)
+			.has_value());
+		CHECK(argv.back() == "--unobservable-ins=u0,u1");
+		// an input in the list of hidden inputs only is a hidden one too
+		auto only = ltlsynt_names_for(big.formula, { big.ins.begin() + 2,
+			big.ins.end() }, big.outs, { big.ins[0] });
+		REQUIRE(only.has_value());
+		CHECK(only.value().unobservable == std::vector<std::string>{ "u0" });
+	}
+
+	TEST_CASE("a proposition of two kinds is refused, not given a direction") {
+		many_props big(6000);
+		auto both = big.outs;
+		both.push_back(big.ins[3]);
+		auto r = ltlsynt_names_for(big.formula, big.ins, both, {});
+		REQUIRE(r.has_error());
+		std::ostringstream os;
+		os << r.report();
+		CHECK(os.str().find("more than one kind") != std::string::npos);
+		// one that is hidden and an output too
+		auto h = ltlsynt_names_for(big.formula, big.ins, big.outs,
+			{ big.outs[4] });
+		CHECK(h.has_error());
+		// the same name twice in one list is one proposition
+		auto twice = big.ins;
+		twice.push_back(big.ins[0]);
+		auto ok = ltlsynt_names_for(big.formula, twice, big.outs, {});
+		REQUIRE(ok.has_value());
+		CHECK(ok.value().ins.size() == big.ins.size());
+	}
+
+	TEST_CASE("the strategy comes back under the names that were given") {
+		const std::map<std::string, std::string> original{
+			{ "i0", "request" }, { "o0", "grant \"now\"" },
+			{ "u0", "secret" } };
+		const std::string body = "acc-name: all\nAcceptance: 0 t\n--BODY--\n"
+			"State: 0\n[0&!1] 0\n[!0&1] 0\n--END--\n";
+		const std::string hoa = "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 4 \"i0\" \"o0\"\n \"u0\" \"unlisted\"\n" + body;
+		auto r = restore_hoa_names(hoa, original);
+		REQUIRE(r.has_value());
+		CHECK(r.value() == "HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 4 \"request\" \"grant \\\"now\\\"\" \"secret\" "
+			"\"unlisted\"\n" + body);
+		// a HOA that names no short name, and the text with no change
+		auto same = restore_hoa_names(hoa, {});
+		REQUIRE(same.has_value());
+		CHECK(same.value() == hoa);
+		// the scanner reads the names the caller gave
+		auto plain = restore_hoa_names("HOA: v1\nStates: 1\nStart: 0\n"
+			"AP: 2 \"i0\" \"o0\"\n" + body, { { "i0", "a_b" }, { "o0", "c" } });
+		REQUIRE(plain.has_value());
+		auto scanned = hoa_scan::scan(plain.value(), "the strategy");
+		REQUIRE(scanned.has_value());
+		CHECK(scanned.value().aps == std::vector<std::string>{ "a_b", "c" });
+		// an AP item that cannot be read is an error, not a guess
+		CHECK(restore_hoa_names("HOA: v1\nAP: 2 \"i0\"\n--BODY--\n--END--\n",
+			original).has_error());
+		// the AP item of the body is not the header's
+		auto late = restore_hoa_names("HOA: v1\n--BODY--\nAP: 1 \"i0\"\n"
+			"--END--\n", original);
+		REQUIRE(late.has_value());
+		CHECK(late.value() == "HOA: v1\n--BODY--\nAP: 1 \"i0\"\n--END--\n");
+	}
+
+	TEST_CASE("the circuit comes back under the names that were given") {
+		const std::map<std::string, std::string> original{
+			{ "i0", "request" }, { "o0", "grant" } };
+		const std::string aag = "aag 2 1 0 1 0\n2\n2\ni0 i0\ni1 o0x\n"
+			"o0 o0\nc\ni0 i0\nthe comment names i0\n";
+		CHECK(restore_aiger_names(aag, original)
+			== "aag 2 1 0 1 0\n2\n2\ni0 request\ni1 o0x\no0 grant\nc\n"
+				"i0 i0\nthe comment names i0\n");
+		CHECK(restore_aiger_names(aag, {}) == aag);
+	}
+
+	// One realizable and one unrealizable specification that differ in the
+	// direction of two propositions only: a swap of inputs and outputs
+	// would exchange the verdicts. The names are longer than the half of
+	// a command line, so the lists do not fit under their names.
+	TEST_CASE("long proposition lists reach ltlsynt under short names" * doctest::skip(!ltlsynt_available())) {
+		std::vector<std::string> ins, outs;
+		for (size_t k = 0; k < 6; ++k) {
+			ins.push_back("in_" + std::to_string(k)
+				+ std::string(ltlsynt_max_list_chars / 5, 'x'));
+			outs.push_back("out_" + std::to_string(k)
+				+ std::string(ltlsynt_max_list_chars / 5, 'y'));
+		}
+		std::vector<std::string> argv;
+		REQUIRE(add_ltlsynt_propositions(argv, ins, outs).has_error());
+		auto spec = [&](const std::string& first) {
+			std::string f = first;
+			for (size_t k = 1; k < ins.size(); ++k)
+				f += " & G(" + ins[k] + " <-> " + outs[k] + ")";
+			return f;
+		};
+		// the output copies the input of the step before: realizable
+		auto real = synthesize(spec("G(" + ins[0] + " <-> X " + outs[0] + ")"),
+			ins, outs, 120);
+		REQUIRE(real.has_value());
+		CHECK(real.value().realizable);
+		auto scanned = hoa_scan::scan(real.value().hoa, "the strategy");
+		REQUIRE(scanned.has_value());
+		const auto& aps = scanned.value().aps;
+		CHECK(std::find(aps.begin(), aps.end(), ins[0]) != aps.end());
+		CHECK(std::find(aps.begin(), aps.end(), outs[0]) != aps.end());
+		// the output of a step cannot copy the input of the step after
+		auto unreal = synthesize(spec("G(" + outs[0] + " <-> X " + ins[0] + ")"),
+			ins, outs, 120);
+		REQUIRE(unreal.has_value());
+		CHECK_FALSE(unreal.value().realizable);
+		// the lists the other way round give the verdicts the other way
+		auto swapped = synthesize(spec("G(" + ins[0] + " <-> X " + outs[0] + ")"),
+			outs, ins, 120);
+		REQUIRE(swapped.has_value());
+		CHECK_FALSE(swapped.value().realizable);
 	}
 
 	// The check that a strategy answers every input names the outputs on

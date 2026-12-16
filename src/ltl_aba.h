@@ -53,45 +53,36 @@
 namespace idni::tau_lang {
 
 /**
- * @brief Cap on the number of feasibility checks the k-ary positive-subset
- * walk may spend per atom group (0 = unlimited).
- *
- * The walk (`extend_consistency_positive_k_ary_walk`) is Θ(2^n) when the
- * atoms are mostly jointly feasible (nothing to prune), and each check is a
- * full safety-synthesis fixpoint. Skipping the remaining subsets keeps a
- * REALIZABLE verdict sound: a strategy edge whose guard uses a
- * jointly-infeasible combination is still caught by the per-edge oracle.
- * Once the cap fires, an UNREALIZABLE verdict is reported as UNKNOWN
- * (ltl_verdict_incomplete). Runtime parameter by policy (`--max-consistency-subsets`,
- * REPL `set max-consistency-subsets`, `api::set_max_consistency_subsets`); 0 = unlimited.
- * Default 4096. Read through @ref max_consistency_subsets.
+ * @brief Retired: the option `--max-consistency-subsets` (REPL
+ * `set max-consistency-subsets`, `api::set_max_consistency_subsets`) has no
+ * effect. The k-ary consistency walk over the subsets of an atom group
+ * (`extend_consistency_positive_k_ary_walk` and the enumeration of minimal
+ * infeasible subsets) is finite and polls the limits of the command; no count
+ * of checks ends it. Default 0. Read through @ref max_consistency_subsets.
  */
-inline size_t max_consistency_subsets_param = 4096;
+inline size_t max_consistency_subsets_param = 0;
 
 /**
- * @brief Cap on the literal products the ABA oracle's exact mixed-type
- * coverage check may expand (0 = unlimited).
- *
- * The check expands `I_k ∧ ⋀_j ¬I_j` into literal products. Beyond the cap
- * it keeps the weaker syntactic-subset verdict for that product and logs;
- * an UNREALIZABLE verdict is then reported as UNKNOWN
- * (ltl_verdict_incomplete). Runtime parameter by policy (`--max-cover-products`, REPL
- * `set max-cover-products`, `api::set_max_cover_products`); 0 = unlimited.
- * Default 256. Read through @ref max_cover_products.
+ * @brief Retired: the option `--max-cover-products` (REPL
+ * `set max-cover-products`, `api::set_max_cover_products`) has no effect. The
+ * ABA oracle's exact mixed-type coverage check expands `I_k ∧ ⋀_j ¬I_j` into
+ * literal products, a finite distribution that polls the limits of the
+ * command; no count of products ends it. Default 0. Read through
+ * @ref max_cover_products.
  */
-inline size_t max_cover_products_param = 256;
+inline size_t max_cover_products_param = 0;
 
 /**
- * @brief Effective cap on the k-ary consistency subset checks per atom
- * group (0 = unlimited).
+ * @brief The value of the retired option `max-consistency-subsets`; nothing
+ * reads it to bound the walk.
  */
 inline size_t max_consistency_subsets() {
 	return max_consistency_subsets_param;
 }
 
 /**
- * @brief Effective cap on the literal products of the oracle's mixed-type
- * coverage check (0 = unlimited).
+ * @brief The value of the retired option `max-cover-products`; nothing reads
+ * it to bound the coverage check.
  */
 inline size_t max_cover_products() { return max_cover_products_param; }
 
@@ -115,12 +106,8 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	auto mix = [&seed](uint64_t v) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
-	mix(max_consistency_subsets());
-	mix(max_cover_products());
 	mix(std::hash<std::string>{}(ltl_algorithm_choice()));
 	mix(ltl_hoa_max_states());
-	mix(ltl_max_refinement_rounds());
-	mix(ltl_window_max_paths());
 	mix(data_game_test_max_nodes);
 	mix(ltl_max_observations());
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));

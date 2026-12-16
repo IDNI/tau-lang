@@ -323,3 +323,18 @@ program_set_verdict(sat_two_complements_without_input
 	"sat (${_not_zero} & ${_not_one}) != 0" F)
 program_set_verdict(sat_two_complements_kept_first_input
 	"sat ({ always (o3[t]:sbf = o3[t-1]:sbf && o3[0]:sbf = i1[0]:sbf) }:tau & { always o3[t]:sbf != 0 }:tau' & { always o3[t]:sbf != 1 }:tau') != 0" T)
+
+# A block that reads an uninterpreted constant together with streams has no
+# condition on the constant (the refusal is not supported yet). The refusal
+# is made once for the constant and kept, so that each comparison and each
+# emptiness test that reaches it reports the same words, and the REPL prints
+# them once.
+add_raw_repl_test(program_set-uconst_refusal_printed_once
+	"${TAU_RUN} -c false -B false -e 'valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = <:d>:bv[1] && <:c>:bv[1] != <:d>:bv[1])}:tau = 0' 2>&1 | grep -c 'this condition on the constant is not supported yet'; echo end"
+	"^1\nend" NO_FAIL_REGEX REQUIRES ltlsynt bv)
+# Control: the same block without the constants has a verdict.
+add_repl_test(program_set-uconst_refusal_control_without_constant
+	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "not supported yet|UNKNOWN|Error|Assertion|Segmentation|Aborted"
+	REQUIRES ltlsynt bv)

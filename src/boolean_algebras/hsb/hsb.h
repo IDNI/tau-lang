@@ -35,11 +35,14 @@ template <NodeType node> tref hsb_type();
 /** @brief Type id of the hsb type. */
 template <NodeType node> size_t hsb_type_id();
 
-/// Largest dimension of a half-space literal (0 = unlimited): `hsb-max-dimension`.
-inline size_t hsb_max_dimension = 4096;
-/// Most DNF clauses of one normalization or split (0 = unlimited):
-/// `hsb-max-dnf-clauses`.
-inline size_t hsb_max_dnf_clauses = 1 << 20;
+/// Retired: bound to the option `hsb-max-dimension`, which has no effect. The
+/// dimension of a half-space literal is bounded only by the size of its
+/// vector, which a memory limit of the command refuses when it does not fit.
+inline size_t hsb_max_dimension = 0;
+/// Retired: bound to the option `hsb-max-dnf-clauses`, which has no effect.
+/// A normalization or split ends by itself and stops only at the time or
+/// memory limit of the command.
+inline size_t hsb_max_dnf_clauses = 0;
 
 
 // Type definitions for hsb — atomless BA of lex-half-open polyhedra in R^d

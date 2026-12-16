@@ -101,10 +101,10 @@ sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
 set bv-widening off
 sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
 
-# bv-max-width is the mode's companion numeric option: the widest computation
-# the mode may build, 1024 by default (set bv-max-width 0 sets the default
-# again rather than lifting the cap, unlike the budgets below). Exceeding it
-# is reported as an error and the command gives no answer; demo_2.4 shows it. The
+# bv-max-width is the mode's retired companion option: it has no effect, and
+# the mode computes up to the widest bitvector type, bv[65535] (the value it
+# reads, which set bv-max-width 0 restores). A formula needing more is
+# reported as an error and the command gives no answer; demo_2.4 shows it. The
 # command line twins are --bv-widening and --bv-max-width.
 
 get bv-max-width
@@ -274,10 +274,10 @@ set ltl-self-check-steps 0
 realizable G (i1[t]:bv[1] = 1 -> F o1[t]:bv[1] = 1)
 set ltl-self-check-steps 64
 
-# max-consistency-subsets caps the subsets of propositions checked for
-# consistency, the G(!(p0 && p1 && p2)) clauses of the skeleton. A capped walk
-# warns and keeps a REALIZABLE verdict, because the oracle still checks every
-# edge of the strategy; an UNREALIZABLE verdict would be left undecided:
+# max-consistency-subsets, retired, once capped the subsets of propositions
+# checked for consistency, the G(!(p0 && p1 && p2)) clauses of the skeleton.
+# The walk is not capped now, whatever it is set to, and only the limits of
+# the command stop it:
 
 set ltl-propositions atoms
 set max-consistency-subsets 1
@@ -285,10 +285,10 @@ realizable F(o31[t]:bv[8] = o32[t]:bv[8]) && F(o32[t]:bv[8] = {1}:bv[8]) && F(o3
 set max-consistency-subsets 4096
 set ltl-propositions hybrid
 
-# max-cover-products caps the mixed-type coverage expansion of the oracle, and
-# ltl-max-observations the observation propositions whose impossible joint
-# values the skeleton assumes away; the latter is at most 30, and a larger
-# value reads as 30:
+# max-cover-products, retired too, once capped the mixed-type coverage
+# expansion of the oracle, and ltl-max-observations caps the observation
+# propositions whose impossible joint values the skeleton assumes away; the
+# latter is at most 30, and a larger value reads as 30:
 
 set max-cover-products 0
 get max-cover-products
@@ -302,9 +302,9 @@ set ltl-max-observations 8
 
 ltl F(o1[t]:bv[1] = 1)
 
-# ltl-refinement-rounds and ltl-window-max-paths bound the refinement of a
-# strategy of the skeleton against the data, the route taken when the data game
-# cannot decide. ltl-alg picks the omcat synthesis algorithm: A, B, D or
+# ltl-refinement-rounds and ltl-window-max-paths, retired, once bounded the
+# refinement of a strategy of the skeleton against the data, the route taken
+# when the data game cannot decide; they have no effect now. ltl-alg picks the omcat synthesis algorithm: A, B, D or
 # auto, as in demo_7.2.
 
 quit
