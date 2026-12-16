@@ -306,6 +306,35 @@ TEST_SUITE("Execution") {
 		CHECK( o1_values == i1_values );
 	}
 
+	// The run keeps the text of each input that names a constant, for the
+	// order of the values of its updates. An input read again at every
+	// step used to add one entry per step, so the list (and the scan of
+	// every update over it) grew with the length of the run.
+	TEST_CASE("an input read again at every step is kept once") {
+		auto spec = spec_or_fail("always o1[t] = i1[t].");
+		io_context<node_t> ctx;
+		strings i1_values(6, "<:x> = 0");
+		ctx.add_input( "i1", tau_type_id<node_t>(), std::make_shared<vector_input_stream>(i1_values));
+		auto o1 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o1);
+		auto maybe_i = run<node_t>(spec, ctx, 6);
+		REQUIRE( maybe_i.has_value() );
+		CHECK( maybe_i.value().run_input_texts_size() == 1 );
+	}
+
+	// control: inputs that differ are all kept, in the order they came
+	TEST_CASE("different inputs are each kept") {
+		auto spec = spec_or_fail("always o1[t] = i1[t].");
+		io_context<node_t> ctx;
+		strings i1_values = {"<:x> = 0", "<:y> = 0", "<:z> = 0"};
+		ctx.add_input( "i1", tau_type_id<node_t>(), std::make_shared<vector_input_stream>(i1_values));
+		auto o1 = std::make_shared<vector_output_stream>();
+		ctx.add_output("o1", tau_type_id<node_t>(), o1);
+		auto maybe_i = run<node_t>(spec, ctx, 3);
+		REQUIRE( maybe_i.has_value() );
+		CHECK( maybe_i.value().run_input_texts_size() == 3 );
+	}
+
 	TEST_CASE("u[t] = i1[t]: dec_seq") {
 		auto spec = spec_or_fail("u[t] = i1[t].");
 		strings i1_values = {
