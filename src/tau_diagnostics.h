@@ -51,6 +51,9 @@ struct messages {
 	static constexpr sv input_and_output_on_one_file
 		= "an input and an output stream name the same file";
 	static constexpr sv auto_continue_is_false = "Auto continue is false";
+	static constexpr sv program_set_nested_tau
+		= "a constant of type tau (a quotation nested in a quotation is "
+		  "not supported)";
 	static constexpr sv no_solution_found = "No solution found";
 	static constexpr sv rejected_candidate = "rejected candidate";
 	static constexpr sv generated_constant_too_large = "A value the "
@@ -166,6 +169,42 @@ inline void note_pending_report(report&& rep) {
 template <typename T>
 void note_pending_failure(result<T>&& r) {
 	if (r.has_error()) note_pending_report(std::move(r).report());
+}
+
+/// @brief Whether @p rep holds the error of a program-set literal that holds
+/// a constant of type tau (messages::program_set_nested_tau).
+inline bool has_nested_tau_refusal(const report& rep) {
+	for (const auto& n : rep.nodes())
+		if (diag::is_error(n.tag)
+			&& rep.str(n.key).find(messages::program_set_nested_tau)
+				!= std::string::npos) return true;
+	return false;
+}
+
+/// @brief note_pending_failure of @p r when it is the refusal of a nested
+/// tau constant (has_nested_tau_refusal), and nothing for another failure:
+/// a caller that leaves its atom undecided keeps the reason, so that the
+/// undecided answer says it (nested_tau_refusal_message) and not UNKNOWN.
+template <typename T>
+void note_pending_nested_tau_refusal(result<T>&& r) {
+	if (!r.has_error()) return;
+	report rep = std::move(r).report();
+	if (has_nested_tau_refusal(rep)) note_pending_report(std::move(rep));
+}
+
+/// @brief The message of the nested tau constant refusal waiting in
+/// @ref pending_report, if one does; its lines are then marked printed, as
+/// the caller's own error carries the message in their place.
+inline std::optional<std::string> take_nested_tau_refusal_message() {
+	std::optional<std::string> msg;
+	for (auto& n : pending_report().nodes())
+		if (diag::is_error(n.tag) && pending_report().str(n.key)
+			.find(messages::program_set_nested_tau) != std::string::npos)
+		{
+			if (!msg) msg = std::string(pending_report().str(n.key));
+			n.printed = true;
+		}
+	return msg;
 }
 
 /// @brief Returns and clears @ref pending_report.
