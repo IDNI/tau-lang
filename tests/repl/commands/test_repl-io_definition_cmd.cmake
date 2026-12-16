@@ -35,6 +35,37 @@ add_multiline_repl_test(io_definition_cmd-undefined_stream_leaves_no_trace
 
 # a reserved output name is refused on every path, or it would be solved and
 # never written
+# The second command uses Tau's own one-bit warm-up marker. The
+# refused command must not have given that marker a two-bit type.
+set(_warmup_query "sat (o1[t]:bv[2] = {1}:bv[2]) U ((o2[t]:bv[2] = {1}:bv[2]) && o3[t-1]:bv[2] = o3[t-1]:bv[2])")
+add_multiline_repl_test(io_def_reserved_prefix-warmup_after_run
+	"reserved internal prefix.*%1: T[\r\n]"
+	"run 1 steps G(o__warmup[t]:bv[2] = {1}:bv[2])" "${_warmup_query}"
+	FAIL_REGEX "Incompatible type information|Type inference failed|%1: F" REQUIRES bv)
+add_multiline_repl_test(io_def_reserved_prefix-warmup_after_def
+	"reserved internal prefix.*%1: T[\r\n]"
+	"o__warmup:bv[2] := out console" "${_warmup_query}"
+	FAIL_REGEX "Incompatible type information|Type inference failed|%1: F" REQUIRES bv)
+# A successful query may already have registered the internal output.
+# A refused input must not change its direction, even at the same width.
+add_multiline_repl_test(io_def_reserved_prefix-warmup_after_query
+	"%1: T.*reserved internal prefix.*%1: T[\r\n]"
+	"${_warmup_query}" "o__warmup:bv[1] := in console" "${_warmup_query}"
+	FAIL_REGEX "Incompatible type information|Type inference failed|%[12]: F" REQUIRES bv)
+add_multiline_repl_test(io_def_reserved_prefix-warmup_other_stream
+	"%1: T.*reserved internal prefix.*%1: T[\r\n]"
+	"${_warmup_query}" "run 1 steps G(o__warmup[t]:bv[1] = o9[t]:bv[1])"
+	"realizable o9[0]:sbf=0"
+	FAIL_REGEX "Incompatible type information|Type inference failed|%[12]: F" REQUIRES bv)
+# Only the reserved stream is put back: a stream declared beside it on the
+# same line keeps its type, and the next commands still use both.
+add_multiline_repl_test(io_def_reserved_prefix-warmup_beside_a_declaration
+	"reserved internal prefix.*%[0-9]+: T.*%[0-9]+: T[\r\n]"
+	"i5:bv[2] := in console. o__warmup:bv[2] := out console."
+	"${_warmup_query}" "sat G(o4[t] = i5[t])"
+	FAIL_REGEX "Incompatible type information|Type inference failed|%[0-9]+: F" REQUIRES bv)
+unset(_warmup_query)
+
 add_repl_test(io_def_reserved_prefix-warmup "o__warmup := out console."
 	"reserved internal prefix" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(io_def_reserved_prefix-state_bit "o__ltl_ms0__ := out console."
