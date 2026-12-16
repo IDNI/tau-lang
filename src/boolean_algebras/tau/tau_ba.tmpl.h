@@ -870,10 +870,16 @@ static result<int> factored_tau_valid(tref fm) {
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	bool all = true;
 	for (size_t i = 0; i < units.size() && all; ++i) {
-		if (auto it = cache.find(units[i]); it != cache.end()) {
-			all = it->second;
-			continue;
-		}
+		// A unit holding a tau constant that calls a session definition
+		// is decided under the definitions as they are now: a verdict
+		// kept by the unit's tree would outlive a redefinition.
+		const bool memoize
+			= !tau_ba_detail::reads_definitions<node>(units[i]);
+		if (memoize)
+			if (auto it = cache.find(units[i]); it != cache.end()) {
+				all = it->second;
+				continue;
+			}
 		// the units before this one are valid. A unit that is not valid
 		// ends the loop, and the units after it are not read: it does
 		// not refer to absolute time, so it is not valid from any step,
@@ -883,8 +889,10 @@ static result<int> factored_tau_valid(tref fm) {
 		LOG_DEBUG << "Validity of the unit: " << LOG_FM(units[i]);
 		auto imp = r.merge_take(is_tau_impl<node>(tau::_T(), units[i]));
 		if (!imp) return r;
-		pin_decided_key<node>(units[i]);
-		cache.insert_or_assign(units[i], *imp);
+		if (memoize) {
+			pin_decided_key<node>(units[i]);
+			cache.insert_or_assign(units[i], *imp);
+		}
 		all = *imp;
 	}
 	return r.with_value(all ? 1 : 0);
@@ -893,7 +901,9 @@ static result<int> factored_tau_valid(tref fm) {
 // Whether the set of programs of the term @p key is empty: the term is
 // compiled and the compiled specification decided
 // (api::program_set_realizable). Memoized by the term; the memo is one of
-// the tree's caches, which a BA option write clears.
+// the tree's caches, which a BA option write clears. A term whose constants
+// call a session definition is not memoized: the tree outlives a
+// redefinition and would answer from the old body.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static result<bool> term_is_zero(tref key) {
@@ -901,11 +911,14 @@ static result<bool> term_is_zero(tref key) {
 	using cache_t = subtree_unordered_map<node, bool>;
 	static cache_t& cache = tree<node>::template create_cache<cache_t>();
 	result<bool> r;
-	if (auto it = cache.find(key); it != cache.end())
-		return r.with_value(it->second);
+	const bool memoize = !tau_ba_detail::reads_definitions<node>(key);
+	if (memoize)
+		if (auto it = cache.find(key); it != cache.end())
+			return r.with_value(it->second);
 	TAU_TRY(auto expr, program_set_of_term<node>(key));
 	auto nonempty = r.merge_take(api<node>::program_set_realizable(expr));
 	if (!nonempty) return r;
+	if (!memoize) return r.with_value(!*nonempty);
 	pin_decided_key<node>(key);
 	return r.with_value(cache.insert_or_assign(key, !*nonempty).first->second);
 }
