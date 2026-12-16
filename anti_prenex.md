@@ -750,13 +750,15 @@ naming the timeout, which tells it from a call that finished. The clock is read
 wherever work multiplies — each case `EXPAND` builds, each arm
 `DECOMPOSE_ARMS` pushes, each branch the case witness emits — and before each
 `ASK`, each sweep of `DECIDE_FINITE` and `DECIDE_FINITE_OPEN`, and each
-ground decision of `DECIDE_LEFTOVERS`. A check
+ground decision of `DECIDE_LEFTOVERS`. A sweep under way reads it too, at
+regular intervals of its work. A check
 point past the limit marks the call expired and takes the graceful exit
 beside it, as does every check point
 once the call met a FAIL (below): `EXPAND`,
 `DECOMPOSE_ARMS` and the case witness stop multiplying and return their input
 re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown`, and
-`DECIDE_FINITE_OPEN` `undecided`, without posing or sweeping;
+`DECIDE_FINITE_OPEN` `undecided`, without posing or sweeping; a sweep
+under way stops and answers the same;
 `DECIDE_LEFTOVERS` poses no ground decision, and its piece stays. The push runs
 on, every later check point exiting the same way; phase 5 runs on the
 partly pushed formula, and an expired call returns it with the warning; a
