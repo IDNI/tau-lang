@@ -305,9 +305,17 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR AND NOT CMAKE_HOST_WIN32)
 	if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
 		set(_ep_family "-gcc")
 	endif()
+	# An installed box is named by the platform, the build folder's name; with
+	# no platform named, only the box of tau's own platform is a candidate.
+	get_filename_component(_ep_own "${CMAKE_BINARY_DIR}" NAME)
+	set(_ep_other "release-arm64")
+	if(_ep_own STREQUAL _ep_other)
+		set(_ep_other "release")
+	endif()
 	foreach(_case
-			"installed_box||lib/tau/sdk/box/lib/cmake/Tau|true|compiled: "
-			"multiarch_box||lib/x86_64-linux-gnu/tau/sdk/box/lib/cmake/Tau|true|compiled: "
+			"installed_box||lib/tau/sdk/${_ep_own}/lib/cmake/Tau|true|compiled: "
+			"multiarch_box||lib/x86_64-linux-gnu/tau/sdk/${_ep_own}/lib/cmake/Tau|true|compiled: "
+			"foreign_box_only||lib/tau/sdk/${_ep_other}/lib/cmake/Tau|true|no SDK for this platform. install tau-sdk${_ep_family} or build it with ./dev preset release${_ep_family}"
 			"preset_multiarch_box|--preset release|lib/x86_64-linux-gnu/tau/sdk/release/lib/cmake/Tau|true|compiled: "
 			"preset_platform_tree|--preset release|release/sdk|true|compiled: .*sdk=[^\n]*/release/sdk"
 			"preset_marked_box|--preset release|bin/cmake/Tau|printf 'release\\r\\n' > \"$d/bin/cmake/Tau/cmake/tau-this-platform.txt\"|compiled: "

@@ -474,6 +474,10 @@ function(tau_generate_pack_header)
 	# tau so `tau compile --preset X` maps X before any SDK lookup and an
 	# unknown name is an error with no SDK on disk.
 	tau_collect_platform_map()
+	# The same build folder name that tau-common.cmake uses for the SDK.
+	get_filename_component(TAU_BUILD_PLATFORM_CPP "${CMAKE_BINARY_DIR}" NAME)
+	string(REPLACE "\\" "\\\\" TAU_BUILD_PLATFORM_CPP "${TAU_BUILD_PLATFORM_CPP}")
+	string(REPLACE "\"" "\\\"" TAU_BUILD_PLATFORM_CPP "${TAU_BUILD_PLATFORM_CPP}")
 	set(TAU_PLATFORM_NAMES_CPP "")
 	foreach(_p IN LISTS TAU_PLATFORM_NAMES)
 		string(APPEND TAU_PLATFORM_NAMES_CPP "\t\"${_p}\",\n")
