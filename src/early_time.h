@@ -63,6 +63,7 @@
 #include <vector>
 
 #include "tau_tree.h"
+#include "io_context.h"
 #include "ltl_aba_limits.h"
 
 namespace idni::tau_lang {
