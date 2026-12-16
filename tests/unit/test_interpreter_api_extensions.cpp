@@ -1365,6 +1365,42 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(r.value().find("lt(") == std::string::npos);
 		CHECK(api<node_t>::get_spec(r.value()).has_value());
 	}
+
+	// The gate decides a candidate as `realizable` decides it, so it gets
+	// the user's errors `realizable` gives: a spec with a free variable is
+	// no realizable spec, and no preference is kept for it. The bare
+	// pipeline on the normal form read the variable as a value the system
+	// chooses, and kept the preference.
+	TEST_CASE("[IAX-PREF-08] a spec that realizable refuses keeps no "
+		"preference")
+	{
+		const std::string open = "always o1[t] = x.";
+		auto refused = api<node_t>::realizable(open);
+		REQUIRE_FALSE(refused.has_value());
+
+		preference_order po;
+		po.entries.push_back({"o2", "0"});
+		auto r = api<node_t>::apply_preferences(open, po);
+		REQUIRE(r.has_value());
+		INFO("strengthened: " << r.value());
+		CHECK(r.value().find("o2[t]") == std::string::npos);
+	}
+
+	// control: a realizable spec keeps a preference that holds with it,
+	// and drops one that contradicts it
+	TEST_CASE("[IAX-PREF-09] a realizable spec keeps a consistent preference "
+		"and drops a contradicting one")
+	{
+		const std::string spec = "always o1[t] = 1.";
+		preference_order po;
+		po.entries.push_back({"o2", "0"});
+		po.entries.push_back({"o1", "0"});
+		auto r = api<node_t>::apply_preferences(spec, po);
+		REQUIRE(r.has_value());
+		INFO("strengthened: " << r.value());
+		CHECK(r.value().find("o2[t]") != std::string::npos);
+		CHECK(r.value().find("o1[t]:tau = 0") == std::string::npos);
+	}
 }
 
 // ============================================================================
