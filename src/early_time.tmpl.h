@@ -1074,13 +1074,70 @@ std::string ref_name(tref r) {
 	return s ? tau::get(s).get_string() : std::string();
 }
 
+// The `{ }` constants of the specification as written that type inference
+// typed with the type of an algebra other than tau, though they are written
+// without a type (`{ h(0) }` compared with an nlang stream): read as
+// written they are tau, and their text, which is no specification, would be
+// read as one. Set for the length of a rewrite (inferred_constants_scope);
+// null reads every untyped constant as tau, as before.
+inline thread_local const std::set<tref>* inferred_other_algebra = nullptr;
+
+struct inferred_constants_scope {
+	explicit inferred_constants_scope(const std::set<tref>* s)
+		: previous_(inferred_other_algebra) { inferred_other_algebra = s; }
+	~inferred_constants_scope() { inferred_other_algebra = previous_; }
+	inferred_constants_scope(const inferred_constants_scope&) = delete;
+	inferred_constants_scope& operator=(const inferred_constants_scope&) =
+		delete;
+private:
+	const std::set<tref>* previous_;
+};
+
+// Pairs the constants of the tree as written w with those of the tree the
+// type inference made of it, ty, walking both together: the inference
+// types the leaves where they stand. A constant written without a type
+// goes to `other` when ty types it with the type of another algebra and
+// to `tau_read` otherwise; where the two trees differ in shape, the
+// constants below w go to `tau_read`, so that they are read as written, as
+// before. A written constant that stands in several places (equal trees
+// are one node) is left to the places that read it as tau.
+template <NodeType node>
+void pair_inferred_constants(tref w, tref ty, std::set<tref>& other,
+	std::set<tref>& tau_read, std::set<std::pair<tref, tref>>& seen)
+{
+	using tau = tree<node>;
+	if (!seen.insert({ w, ty }).second) return;
+	const auto& a = tau::get(w);
+	const auto& b = tau::get(ty);
+	if (a.is(tau::ba_constant) && b.is(tau::ba_constant)) {
+		const size_t t = b.get_ba_type();
+		if (t != 0 && t != tau_type_id<node>()
+			&& t != untyped_type_id<node>()) other.insert(w);
+		else tau_read.insert(w);
+		return;
+	}
+	if (a.value.nt != b.value.nt
+		|| a.children_size() != b.children_size())
+	{
+		for (tref c : a.select_all(is<node, tau::ba_constant>))
+			tau_read.insert(c);
+		return;
+	}
+	const trefs wc = a.get_children(), tc = b.get_children();
+	for (size_t i = 0; i < wc.size(); ++i)
+		pair_inferred_constants<node>(wc[i], tc[i], other, tau_read, seen);
+}
+
 // Whether the `{ }` constant t is written with the type of an algebra of
 // the pack other than tau (`{ h(0) }:nlang`, as written, before type
-// inference): its text is no specification, so it holds no call and reads
-// no stream.
+// inference), or is written without a type and inferred as one
+// (inferred_other_algebra): its text is no specification, so it holds no
+// call and reads no stream.
 template <NodeType node>
 bool written_in_other_algebra(const tree<node>& t) {
 	using tau = tree<node>;
+	if (inferred_other_algebra
+		&& inferred_other_algebra->contains(t.get())) return true;
 	tref w = t.find_top(is<node, tau::typed>);
 	if (!w || !tau::get(w).has_child()) return false;
 	const std::string name = tau::get(w)[0].get_string();
@@ -1100,8 +1157,9 @@ tref first_call(tref n) {
 	// written, its calls count too, in its own constants as well (tenth
 	// review: `{{h(x):=x=0. h(0).}:tau != 0.}:tau` was rewritten). Text
 	// that does not parse holds no call, and neither does the text of a
-	// constant written with the type of another algebra
-	// (written_in_other_algebra), as constant_reads_back reads it.
+	// constant of another algebra, written with its type or typed so by
+	// inference (written_in_other_algebra), as constant_reads_back reads
+	// it.
 	if (t.is(tau::ba_constant)) {
 		const size_t ty = t.get_ba_type();
 		if (ty != 0 && ty != tau_type_id<node>()
@@ -1112,6 +1170,9 @@ tref first_call(tref n) {
 		typename tau::get_options opts{ .infer_ba_types = false,
 			.reget_with_hooks = false, .as_written = &aw };
 		auto parsed = tau::get(tau::get(src).get_string(), opts);
+		// the text is no tree of the specification: no type was
+		// inferred for the constants it holds
+		inferred_constants_scope nested(nullptr);
 		return parsed.has_value() && aw ? first_call<node>(aw) : nullptr;
 	}
 	for (tref c : t.get_children())
@@ -1164,9 +1225,10 @@ bool spec_reads_back(tref m, const std::vector<std::pair<tref, tref>>& defs)
 
 // Whether the `{ }` constant c reads back: the specification it holds reads
 // a stream before the current step (spec_reads_back). A constant of type
-// tau holds one, and so does a constant written without a type, read as
-// first_call reads it; the text of a constant written with the type of
-// another algebra reads no stream (`{ o1[t-1] = 0 }:nlang`). Written text
+// tau holds one, and so does a constant written without a type that
+// inference types as tau, read as first_call reads it; the text of a
+// constant of another algebra, written with its type or typed so by
+// inference, reads no stream (`{ o1[t-1] = 0 }:nlang`). Written text
 // is read as written, and text that does not parse reads nothing. A
 // constant that holds its value, as in a history entry, is read from the
 // value: its main formula with its definitions, and the program-set term it
@@ -1186,6 +1248,9 @@ bool constant_reads_back(tref c) {
 			.reget_with_hooks = false, .as_written = &aw };
 		auto parsed = tau::get(tau::get(src).get_string(), opts);
 		if (!parsed.has_value() || !aw) return false;
+		// the text is no tree of the specification: no type was
+		// inferred for the constants it holds
+		inferred_constants_scope nested(nullptr);
 		for (tref d : tau::get(aw).select_all(is<node, tau::rec_relation>))
 			if (tau::get(d).children_size() >= 2)
 				defs.emplace_back(tau::get(d).child(0),
@@ -1315,10 +1380,20 @@ std::vector<early_time_read> early_time_uncovered_reads(tref spec) {
 }
 
 template <NodeType node>
-result<tref> rewrite_explicit_time(tref spec, bool as_valid) {
+result<tref> rewrite_explicit_time(tref spec, bool as_valid, tref inferred) {
 	using namespace early_time_detail;
 	result<tref> r;
 	if (!spec) return r.with_value(spec);
+	// A constant written without a type has the type inference gives it,
+	// not tau: `{ h(0) }` beside an nlang stream holds no specification.
+	std::set<tref> other, tau_read;
+	if (inferred) {
+		std::set<std::pair<tref, tref>> seen;
+		pair_inferred_constants<node>(spec, inferred, other, tau_read,
+			seen);
+		for (tref c : tau_read) other.erase(c);
+	}
+	inferred_constants_scope typed(other.empty() ? nullptr : &other);
 	auto refused = [&r](const std::string& why) {
 		return r.with_error(code::unsupported_operation,
 			"not rewritten: " + why);
