@@ -140,6 +140,15 @@ pwr_run_ctl_star(ctl_EG_EG "E(G(${_z}))" "E(G(${_one}))"
 pwr_run_ctl_star(ctl_EG_E_other_output "E(G(${_z}))"
 	"E(G(o2[t]:bv[1] = 1))"
 	"o1\\[2\\] := 0\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 0\n.*o2\\[3\\] := 1")
+# An update may name a stream w_<digits> of any length (the witnesses of an E
+# are numbered past those it names): a number past int range crashed the
+# numbering with an uncaught exception instead of being ignored.
+pwr_run_ctl_star(ctl_E_update_names_huge_w_stream "G(${_z})"
+	"(E(G(${_one}))) && (G(w_99999999999[t]:bv[1] = 0))"
+	"o1\\[2\\] := 1")
+pwr_run_ctl_star(ctl_E_update_names_small_w_stream "G(${_z})"
+	"(E(G(${_one}))) && (G(w_1[t]:bv[1] = 0))"
+	"o1\\[2\\] := 1")
 pwr_run_ctl_star(ctl_keep_EF_EG "(G(o2[t]:bv[1] = 1)) && (E(F(${_z})))"
 	"E(G(${_one}))"
 	"o1\\[2\\] := 1\n.*o2\\[2\\] := 1\n.*o1\\[3\\] := 1\n.*o2\\[3\\] := 1")
