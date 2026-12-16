@@ -2026,8 +2026,11 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
  * `sometimes` clauses.
  * @param aw_warm_up Lookback of the always part as written, when @p aw is
  * its unbounded continuation.
+ * @param start_time Step the run starts at: the segment sits in absolute
+ * time, right before the run's first step `start_time + time_point`.
  * @return A `result<tref>` carrying the conjunction
- * `aw@l && ... && aw@(l+max_st_lookback-1)`, where `l` is the greater of
+ * `aw@(d+l) && ... && aw@(d+l+max_st_lookback-1)`, where `d` is
+ * @p start_time and `l` is the greater of
  * @p aw's lookback and @p aw_warm_up;
  * an engaged value of `T` is the legitimate "no initial segment at all"
  * answer for @p max_st_lookback `0`, the identity callers conjoin in as an
@@ -2040,12 +2043,17 @@ result<std::pair<tref, int_t>> transform_to_eventual_variables(tref fm,
  */
 template <NodeType node>
 result<tref> make_initial_run(tref aw, const int_t max_st_lookback,
-	const int_t aw_warm_up = 0)
+	const int_t aw_warm_up = 0, const int_t start_time = 0)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	trefs io_vars = tau::get(aw).select_top(is_child<node, tau::io_var>);
-	const int_t t = std::max(get_max_shift<node>(io_vars), aw_warm_up);
+	// The run is placed in absolute time (to_unbounded_continuation asks
+	// its steps from start_time + time_point on), so the segment before it
+	// starts at start_time as well; instantiating it at start_time 0 would
+	// leave the steps right before the run unconstrained.
+	const int_t t = start_time
+		+ std::max(get_max_shift<node>(io_vars), aw_warm_up);
 
 	tref run = nullptr;
 	for (int_t i = 0; i < max_st_lookback; ++i) {
@@ -2235,7 +2243,8 @@ result<tref> to_unbounded_continuation(tref ubd_aw_continuation,
 	// DROP the initial-run conjuncts and make the remaining search easier,
 	// i.e. answer satisfiable/realizable when it must not.
 	TAU_TRY(tref initial_run,
-		make_initial_run<node>(ori_aw_ctn, max_st_lookback, aw_warm_up));
+		make_initial_run<node>(ori_aw_ctn, max_st_lookback, aw_warm_up,
+			start_time));
 	const int_t s = start_time + time_point;
 	// TODO: flag_boundary is upper bound, improve!
 	const int_t flag_boundary = static_cast<int_t>(boundary);
