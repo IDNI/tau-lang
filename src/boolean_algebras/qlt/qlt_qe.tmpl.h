@@ -387,22 +387,32 @@ inline std::optional<qlt_rational> simplest_between(
 		exact_rational::int128, rep>;
 	struct frac { num p, q; }; // q > 0
 	// the simplest rational of (lo, hi) for 0 <= lo < hi, hi missing for
-	// +inf
-	std::function<std::optional<frac>(frac, std::optional<frac>, int)>
-		positive = [&](frac l, std::optional<frac> h, int depth)
-			-> std::optional<frac>
-	{
-		if (depth > 256) return std::nullopt;
-		const num n = l.p / l.q; // floor, l >= 0
-		if (!h || (n + 1) * h->q < h->p) return frac{ n + 1, num(1) };
-		// l and h lie in [n, n + 1]: the answer is n + 1/y
-		const frac h_n{ h->p - n * h->q, h->q }; // h - n, in (0, 1]
-		const frac l_n{ l.p - n * l.q, l.q };    // l - n, in [0, 1)
-		std::optional<frac> y_hi;
-		if (l_n.p != num(0)) y_hi = frac{ l_n.q, l_n.p };
-		auto y = positive(frac{ h_n.q, h_n.p }, y_hi, depth + 1);
-		if (!y) return std::nullopt;
-		return frac{ n * y->p + y->q, y->p };
+	// +inf. A loop, not a recursion: the descent takes one round per partial
+	// quotient the two ends share, which no bound short of the size of the
+	// ends limits (the Fibonacci ratios share one per index), so a depth
+	// cap would end a supported request in a refusal. The quotients are kept
+	// and folded back once the integer at the bottom is found.
+	auto positive = [&](frac l, std::optional<frac> h) -> frac {
+		std::vector<num> quotients;
+		frac r{ num(0), num(1) };
+		for (;;) {
+			const num n = l.p / l.q; // floor, l >= 0
+			if (!h || (n + 1) * h->q < h->p) {
+				r = frac{ n + 1, num(1) };
+				break;
+			}
+			// l and h lie in [n, n + 1]: the answer is n + 1/y
+			quotients.push_back(n);
+			const frac h_n{ h->p - n * h->q, h->q }; // h - n, in (0, 1]
+			const frac l_n{ l.p - n * l.q, l.q };    // l - n, in [0, 1)
+			std::optional<frac> y_hi;
+			if (l_n.p != num(0)) y_hi = frac{ l_n.q, l_n.p };
+			l = frac{ h_n.q, h_n.p };
+			h = y_hi;
+		}
+		for (auto it = quotients.rbegin(); it != quotients.rend(); ++it)
+			r = frac{ *it * r.p + r.q, r.p };
+		return r;
 	};
 	auto as_frac = [](const qlt_rational& r) {
 		return frac{ num(r.p), num(r.q) };
@@ -413,13 +423,13 @@ inline std::optional<qlt_rational> simplest_between(
 	bool negative = false;
 	if (lo && !(*lo < zero)) {
 		s = positive(as_frac(*lo), hi ? std::optional<frac>(as_frac(*hi))
-			: std::nullopt, 0);
+			: std::nullopt);
 	} else {
 		// hi <= 0: the mirror of (-hi, -lo)
 		negative = true;
 		const frac mh{ -num(hi->p), num(hi->q) };
 		s = positive(mh, lo ? std::optional<frac>(frac{
-			-num(lo->p), num(lo->q) }) : std::nullopt, 0);
+			-num(lo->p), num(lo->q) }) : std::nullopt);
 	}
 	if (!s) return std::nullopt;
 	const num p = negative ? -s->p : s->p;

@@ -104,6 +104,16 @@ add_multiline_repl_test(constant_solve-least_qlt_simplest_of_an_interval
 	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 2/5 \\}:qlt[\r\n].*o\\[0\\] *:= 2/5[\r\n]"
 	STDIN "run 1 steps G(o[t]:qlt = <:x>:qlt && <:x> > {1/3}:qlt && <:x> < {1/2}:qlt).\\nq\\n"
 	FAIL_REGEX "${_least_fail}|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := ")
+# The simplest rational of an interval whose ends share some 400 partial
+# quotients of their continued fractions (neighbouring Fibonacci ratios): the
+# next Fibonacci ratio. The descent that finds it had a depth cap of 256
+# rounds, and an interval it did not reach was refused with "could not be
+# listed", though the constant has a value there. CONTROL: the interval above
+# stays as it is.
+add_multiline_repl_test(constant_solve-least_qlt_simplest_of_a_deep_interval
+	"<:x>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 460835978753503578226215883073872246385764472086797082873203188542544616448248343576/745648276861993189984204820755333242001144560869101973859680384188513887852280667477 \\}:qlt[\r\n].*o\\[0\\] *:= 460835978753503578226215883073872246385764472086797082873203188542544616448248343576/745648276861993189984204820755333242001144560869101973859680384188513887852280667477[\r\n]"
+	STDIN "run 1 steps G(o[t]:qlt = <:x>:qlt && <:x> > {176023680645013966468226945392411250770384383304492191886725992896575345044216019675/284812298108489611757988937681460995615380088782304890986477195645969271404032323901}:qlt && <:x> < {284812298108489611757988937681460995615380088782304890986477195645969271404032323901/460835978753503578226215883073872246385764472086797082873203188542544616448248343576}:qlt).\\nq\\n"
+	FAIL_REGEX "${_least_fail}|could not be listed|<:x>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:x>(:[a-z]+(\\[[0-9]+\\])?)? := ")
 # Lexicographic over qlt: c is written first and takes the simplest value
 # some d allows, 6; d then takes the simplest value between 5 and 6, 11/2
 # (devel and the first round: c = 7, d = 6).
