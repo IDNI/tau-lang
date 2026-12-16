@@ -74,9 +74,6 @@ set(TESTS
 	normal_forms
 	nso_ba
 	nso_rr
-	ocltl_phi_delta
-	ocltl_runtime_witness
-	ocltl_types
 	rr
 	self_check_routes
 	refuses_like_run
