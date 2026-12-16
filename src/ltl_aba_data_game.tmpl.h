@@ -76,20 +76,63 @@ struct data_arena {
 	size_t init = 0;
 };
 
-// Builds the arena of `game` over `atoms`; false when a label cannot be read
-// or the acceptance is not a parity condition.
+// The start of the message of the internal error build_data_arena gives.
+static constexpr std::string_view data_arena_invariant_message =
+	"the game of ltlsynt breaks an invariant of its output: ";
+
+// Whether `rep` fails only because the games ltlsynt gave are no arena
+// (build_data_arena): every error of it is such an invariant error. A
+// caller that can decide without the data game reads this as the old
+// undecided result; any other error (ltlsynt missing, a time limit) stays
+// an error.
+static inline bool data_game_gave_no_arena(const report& rep) {
+	bool found = false;
+	const auto& nodes = rep.nodes();
+	for (const auto& n : nodes) {
+		if (!diag::is_error(n.tag)) continue;
+		if (n.tag != code::internal_error
+			|| !rep.str(n.key).starts_with(data_arena_invariant_message))
+				return false;
+		found = true;
+	}
+	return found;
+}
+
+// Builds the arena of `game` over `atoms`. A game that breaks an invariant
+// of the games ltlsynt prints (a parity acceptance, a start at an
+// environment vertex, env and sys moves that alternate, labels that read
+// their owner's propositions) is no arena: the result is an internal error
+// that names the invariant and the vertices it fails at.
 template <NodeType node>
-static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
+static result<void> build_data_arena(data_arena<node>& a,
+	const alg_d::synth_game& game,
 	const std::vector<std::pair<tref, std::string>>& atoms)
 {
 	using tau = tree<node>;
 	using arena = data_arena<node>;
 	using chooser = typename arena::chooser;
-	if (!game.acc_known || game.multi_colored || game.num_states <= 0)
-		return false;
-	if (game.player.size() != game.num_states || game.init < 0
-		|| game.init >= game.num_states || game.player[game.init] != 0)
-			return false;
+	result<void> bad;
+	auto fail = [&](const std::string& why) -> result<void> {
+		return bad.with_error(code::internal_error,
+			std::string(data_arena_invariant_message) + why);
+	};
+	if (game.num_states == 0)
+		return fail("it has no vertex");
+	if (!game.acc_known)
+		return fail("its acceptance is not a parity condition");
+	if (game.multi_colored)
+		return fail("its acceptance is not a parity condition for any "
+			"order of its colours");
+	if (game.player.size() != game.num_states)
+		return fail("it gives an owner to " + std::to_string(game.player.size())
+			+ " vertices of " + std::to_string(game.num_states));
+	if (game.init >= game.num_states)
+		return fail("its initial vertex " + std::to_string(game.init)
+			+ " is not one of its " + std::to_string(game.num_states)
+			+ " vertices");
+	if (game.player[game.init] != 0)
+		return fail("its initial vertex " + std::to_string(game.init)
+			+ " is not an environment vertex");
 	const std::vector<tref> atom_of = ap_atoms(game.aps, atoms);
 	// Colours sit two above the priority of a run that sees none.
 	const int uncolored = game.acc_accepts_uncolored ? 1 : 0;
@@ -113,12 +156,22 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 		tref covered = tau::_F();
 		for (size_t j = 0; j < game.trans[q].size(); ++j) {
 			const auto& [guard, next, color] = game.trans[q][j];
-			if (next >= n) return false;
+			const std::string move = "the move from "
+				+ std::string(owner ? "sys" : "env") + " vertex "
+				+ std::to_string(q) + " to vertex " + std::to_string(next);
+			if (next >= n)
+				return fail(move + " leads to no vertex of the " +
+					std::to_string(n) + " it has");
 			// The step shift assumes env and sys alternate; a move to a
 			// vertex of the same owner would read a step before step 0.
-			if ((game.player[next] == 1 ? 1 : 0) == owner) return false;
+			if ((game.player[next] == 1 ? 1 : 0) == owner)
+				return fail("env and sys do not alternate: " + move
+					+ ", both of the " + (owner ? "sys" : "env")
+					+ " player");
 			auto cubes = hoa_label::to_dnf(guard);
-			if (!cubes) return false;
+			if (!cubes)
+				return fail(move + " has a label that cannot be read: "
+					+ truncate_for_message(guard));
 			tref label = tau::_F();
 			for (const auto& c : *cubes) {
 				tref conj = tau::_T();
@@ -126,9 +179,17 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 					// a label reads its owner's props only
 					if (l.ap >= atom_of.size()
 						|| l.ap >= game.controllable.size())
-							return false;
+							return fail(move + " has a label that reads "
+								"the proposition " + std::to_string(l.ap)
+								+ " of the " + std::to_string(
+									std::min(atom_of.size(),
+										game.controllable.size()))
+								+ " it declares");
 					if (game.controllable[l.ap] != (owner == 1))
-						return false;
+						return fail(move + " has a label that reads the "
+							"proposition " + std::to_string(l.ap)
+							+ ", which the "
+							+ (owner ? "env" : "sys") + " player owns");
 					if (!atom_of[l.ap]) continue;
 					conj = tau::build_wff_and(conj, l.pos ? atom_of[l.ap]
 						: tau::build_wff_neg(atom_of[l.ap]));
@@ -151,7 +212,7 @@ static bool build_data_arena(data_arena<node>& a, const alg_d::synth_game& game,
 		a.v[q].edges.push_back({ tau::build_wff_neg(covered),
 			owner ? env_sink : sys_sink, shift });
 	}
-	return true;
+	return bad.with_value();
 }
 
 // Regions as formulas over the io_vars of the window.
@@ -4387,7 +4448,8 @@ static result<data_game_verdict> solve_data_game_once(
 	// of the game when none is.
 	data_arena<node> arena;
 	bool built = false;
-	std::vector<std::pair<std::string, report>> failed;
+	struct rejected { std::string why, algo; report rep; };
+	std::vector<rejected> failed;
 	for (const auto& algo : ltlsynt_game_algorithms()) {
 		auto game = alg_d::call_ltlsynt_game(skeleton, input_props,
 			output_props, algo);
@@ -4397,7 +4459,8 @@ static result<data_game_verdict> solve_data_game_once(
 			// without ltlsynt no construction gives a game
 			const bool missing = report_has_code(game.report(),
 				code::not_found);
-			failed.emplace_back(algo, std::move(game).report());
+			failed.push_back({ "ltlsynt gave no game with this "
+				"construction", algo, std::move(game).report() });
 			if (missing) break;
 			continue;
 		}
@@ -4405,19 +4468,25 @@ static result<data_game_verdict> solve_data_game_once(
 		// gives the game of the next one (synthesize_game), with a warning
 		// that names both: it is kept, as the report of a failed one is.
 		auto read = r.merge_take(std::move(game));
-		if ((built = build_data_arena<node>(arena, *read, atoms)))
-			break;
+		auto made = build_data_arena<node>(arena, *read, atoms);
+		if ((built = made.has_value())) break;
+		// the next construction may give a game that is read
 		arena = {};
+		failed.push_back({ "the game of this ltlsynt construction is no "
+			"arena", algo, std::move(made).report() });
 	}
-	for (auto& [algo, rep] : failed)
-		append_rejected_candidate(r, "ltlsynt gave no game with this "
-			"construction", "--algo=" + algo, std::move(rep), built);
+	for (auto& [why, algo, rep] : failed)
+		append_rejected_candidate(r, why, "--algo=" + algo,
+			std::move(rep), built);
 	if (!built) {
-		LOG_DEBUG << "Data game undecided: no ltlsynt game construction "
-			"gives an arena the solver reads";
+		LOG_DEBUG << "Data game: no ltlsynt game construction gives an "
+			"arena the solver reads";
 		r.append(std::move(drops));
+		// every construction failed with an error that says why; none
+		// leaves the game undecided
 		if (r.report().has_error()) return r;
-		return r.with_value(data_game_verdict::undecided);
+		return r.with_error(code::internal_error,
+			"no ltlsynt game construction was tried for the data game");
 	}
 	// the time limit of the command bounds the solving in tau as it bounds
 	// the ltlsynt child (global_limits.h): the window, the labels, every
