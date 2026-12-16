@@ -315,3 +315,46 @@ TEST_SUITE("rr_sig printing") {
 		CHECK( os.str() == "printed_sig[2]/1" );
 	}
 }
+
+TEST_SUITE("definition expansion and construction hooks") {
+
+	// Substitution makes the two operands identical. With hooks on the
+	// comparison folds to T. A reader that explicitly disables hooks
+	// still needs the equality and its original stream read.
+	static void check_expansion_modes(const char* source, bool single,
+		bool first_fold)
+	{
+		CAPTURE(source);
+		auto spec = get_nso_rr(source);
+		REQUIRE(spec.has_value());
+		auto prepared = transform_ref_args_to_captures<node_t>(spec.value());
+		const auto& rules = prepared.rec_relations;
+		REQUIRE(rules.size() == 1);
+		tref main = prepared.main->get();
+		for (bool fold : {first_fold, !first_fold, first_fold}) {
+			CAPTURE(fold);
+			use_hooks_guard<node_t> mode(fold);
+			tref result = single ? nso_rr_apply<node_t>(rules.front(), main)
+				: nso_rr_apply<node_t>(rules, main);
+			REQUIRE(result != nullptr);
+			const auto& t = tau::get(result);
+			CHECK(t.find_top(is<node_t, tau::ref>) == nullptr);
+			CHECK((t.find_top(is<node_t, tau::bf_eq>) != nullptr) == !fold);
+			CHECK((t.find_top(is<node_t, tau::io_var>) != nullptr) == !fold);
+		}
+	}
+
+	TEST_CASE("single rule preserves the requested mode in either order") {
+		check_expansion_modes(
+			"m1(x,y) := x = y. G m1(o1[t-1],o1[t-1]).", true, true);
+		check_expansion_modes(
+			"m2(x,y) := x = y. G m2(o2[t-1],o2[t-1]).", true, false);
+	}
+
+	TEST_CASE("rule sequence preserves the requested mode in either order") {
+		check_expansion_modes(
+			"mc3(x,y) := x = y. G mc3(o3[t-1],o3[t-1]).", false, true);
+		check_expansion_modes(
+			"m4(x,y) := x = y. G m4(o4[t-1],o4[t-1]).", false, false);
+	}
+}
