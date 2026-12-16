@@ -761,10 +761,10 @@ re-wrapped (inv. 3); `ASK` and `DECIDE_FINITE` answer `unknown`, and
 on, every later check point exiting the same way; phase 5 runs on the
 partly pushed formula, and an expired call returns it with the warning; a
 call that passes the limit without reaching a check point returns its
-result with no warning. A query `ASK` poses ends by the call's deadline, wherever the
-algebra can bound its decision, and may take all the time left; a query cut
-off there marks the call expired (§7). Without a limit the algebra's own
-bound, if any, applies. A ground decision reads no clock: once posed, the
+result with no warning. A query `ASK` poses ends by the call's deadline or
+by the algebra's own bound, whichever comes first, wherever the algebra can
+bound its decision; a query cut off at the call's deadline marks the call
+expired (§7). A ground decision reads no clock: once posed, the
 deadline does not bound it. A query cut off before the call's deadline — its own
 bound ran out, or the process deciding it failed — answers `unknown` too but
 does not mark the call expired; the call keeps the algebra's message of its
@@ -3390,8 +3390,8 @@ ASK(q, ctx[, LINEAR]) → sat | unsat | unknown:
     r ← the decision on k of the one algebra owning every type in k —
         its variables' and its atoms' — T ⇒ sat, F ⇒ unsat, undecided,
         unreadable, no single owner or an owner declaring no closed
-        decision ⇒ unknown; under a time limit it ends
-        by the call's deadline, with no bound of its own, wherever the
+        decision ⇒ unknown; it ends by the call's deadline or by the
+        algebra's own bound, whichever comes first, wherever the
         algebra can bound it
     if the decision was cut off:          // its time ran out, or the process
                                           //   deciding it failed
