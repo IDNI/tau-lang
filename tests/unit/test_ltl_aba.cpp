@@ -5981,11 +5981,24 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			CHECK(p[0].size() == 2);
 		}
 		CHECK(products("!(0|1)").empty());
-		const size_t saved = ltl_guard_max_cubes_param;
-		ltl_guard_max_cubes_param = 1;
-		auto capped = guard_infeasible_products<node_t>("0|1", aps, atoms);
-		ltl_guard_max_cubes_param = saved;
-		CHECK_FALSE(capped.has_value());
+		// Every cube is a product, however many there are: beside p0 ∧ p1,
+		// the odd parity of the bookkeeping propositions 2 to 12 is a sum
+		// of 1024 products, each feasible, and p0 ∧ p1 is still found.
+		std::string wide = "0&1";
+		for (size_t bits = 0; bits < (size_t{ 1 } << 11); ++bits) {
+			std::string cube;
+			bool odd = false;
+			for (size_t ap = 0; ap < 11; ++ap) {
+				const bool on = (bits >> ap) & 1;
+				odd = odd != on;
+				cube += (ap ? "&" : "") + std::string(on ? "" : "!")
+					+ std::to_string(ap + 2);
+			}
+			if (odd) wide += " | " + cube;
+		}
+		auto p = products(wide.c_str());
+		REQUIRE(p.size() == 1);
+		CHECK(p[0].size() == 2);
 	}
 
 	TEST_CASE("[GF-23] a label that does not read is a parse error") {

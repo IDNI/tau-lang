@@ -49,16 +49,6 @@ inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 inline size_t ltl_ctl_star_tableau_max_states_param = 64;
 
 /**
- * @brief Cap on the DNF cubes a HOA guard label may expand into in the
- * Algorithm D product game; a guard beyond it is refused (no verdict).
- *
- * Runtime parameter by policy (`--ltl-guard-max-cubes`, REPL
- * `set ltl-guard-max-cubes`, `api::set_ltl_guard_max_cubes`); 0 = unlimited.
- * Default 512. Read through @ref ltl_guard_max_cubes.
- */
-inline size_t ltl_guard_max_cubes_param = 512;
-
-/**
  * @brief Cap on the ABA-oracle refinement rounds of `is_ltl_aba_realizable`:
  * each round blocks one infeasible strategy edge and re-runs `ltlsynt`. On
  * the cap the verdict is UNKNOWN (an error), never a false answer.
@@ -390,12 +380,6 @@ inline size_t ltl_hoa_max_states() { return ltl_hoa_max_states_param; }
 inline size_t ltl_ctl_star_tableau_max_states() {
 	return ltl_ctl_star_tableau_max_states_param;
 }
-
-/**
- * @brief Effective cap on the DNF cubes a HOA guard may expand into
- * (0 = unlimited).
- */
-inline size_t ltl_guard_max_cubes() { return ltl_guard_max_cubes_param; }
 
 /**
  * @brief Effective cap on the ABA-oracle refinement rounds of one

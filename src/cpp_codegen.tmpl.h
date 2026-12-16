@@ -112,17 +112,16 @@ inline size_t ap_index_of(const std::map<std::string, size_t>& prop_to_ap,
 //
 // LG-4: Spot prints strategy edge labels as sums of products, so a label
 // may carry '|' and parentheses; reading it conjunct by conjunct would pick
-// a wrong AP or widen the guard to `true`. A label past
-// `ltl_guard_max_cubes` is an error, never an omitted edge: a program or a
-// table that lacks a transition of the strategy does not play it.
+// a wrong AP or widen the guard to `true`. Every cube of the label is an
+// edge, whatever their number; a label that does not read is an error,
+// never an omitted edge: a program or a table that lacks a transition of
+// the strategy does not play it.
 inline result<hoa_label::dnf> edge_cubes(const std::string& text) {
 	result<hoa_label::dnf> r;
 	auto cubes = hoa_label::to_dnf(text);
 	if (!cubes) return r.with_error(code::parse_error,
-		"an edge label of the strategy does not expand within "
-		"ltl-guard-max-cubes cubes",
-		{{label::value, truncate_for_message(text)},
-		 {label::limit, ltl_guard_max_cubes()}});
+		"an edge label of the strategy is not a HOA label",
+		{{label::value, truncate_for_message(text)}});
 	return r.with_value(std::move(*cubes));
 }
 

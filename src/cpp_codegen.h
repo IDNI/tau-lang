@@ -286,8 +286,8 @@ result<program_desc> build_program_desc(
  * @param output_props System-controlled proposition names.
  * @param class_name Identifier of the generated class.
  * @param revisable Whether the strategy table is runtime-replaceable.
- * @return The description, or an error when an edge label does not expand
- * within `ltl_guard_max_cubes()` cubes (`edge_cubes`).
+ * @return The description, or an error when an edge label is not a HOA
+ * label (`edge_cubes`).
  */
 result<program_desc> build_program_desc_prop(
     const hoa_automaton& aut,
