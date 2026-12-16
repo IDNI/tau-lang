@@ -103,6 +103,70 @@ TEST_SUITE("self-check of every route") {
 		else CHECK(r.value());
 	}
 
+	// An input-free formula the LTL pipeline gives no verdict for is decided
+	// by its satisfiability, and that T rests on no strategy. A quantifier
+	// over an uninterpreted constant under F is one: the skeleton has no
+	// proposition for it. `run` cannot choose the constant before the first
+	// step, so the check cannot build the program: that is no contradiction
+	// of a right T (it holds with `<:c> = 0`), which stands with a warning
+	// that the self-check did not run. Before: the internal error of the
+	// check.
+	TEST_CASE("the sat fallback keeps its T when run has no program") {
+		const std::string text = "F(o153[t]:bv[1] = 1 && "
+			"all x:bv[8] (x * <:c>:bv[8] = {0}:bv[8]))";
+		auto fm = api<node_t>::get_formula(text);
+		REQUIRE(fm.has_value());
+		const std::string unchecked = "the self-check did not run, so the "
+			"verdict is not checked: the verdict is the satisfiability of "
+			"a specification that reads no input";
+		auto r = api<node_t>::realizable(fm.value());
+		INFO(report_of(r.report()));
+		REQUIRE(r.has_value());
+		CHECK(r.value());
+		CHECK(report_of(r.report()).find(unchecked) != std::string::npos);
+		CHECK(report_of(r.report()).find("contradicts itself")
+			== std::string::npos);
+		auto s = api<node_t>::sat(fm.value());
+		INFO(report_of(s.report()));
+		REQUIRE(s.has_value());
+		CHECK(s.value());
+		CHECK(report_of(s.report()).find(unchecked) != std::string::npos);
+	}
+
+	// A T that `run` refutes is contradicted, not merely unchecked, even
+	// when it is taken from the satisfiability of an input-free formula:
+	// the program is not built because the specification is unsat, and the
+	// answer is the internal error of the check. Whether the T is taken
+	// from sat is then not asked. The formula is unsat (o148 is 1 at every
+	// step and 0 at every step before one), and the T is forged.
+	TEST_CASE("a T that run refutes stays an internal error") {
+		const std::string text =
+			"G(o148[t]:bv[1] = 1 && o148[t-1]:bv[1] = 0)";
+		auto fm = api<node_t>::get_formula(text);
+		REQUIRE(fm.has_value());
+		auto program = api<node_t>::get_interpreter(text + ".");
+		const std::string refusal = report_of(program.report());
+		INFO(refusal);
+		REQUIRE_FALSE(program.has_value());
+		REQUIRE(self_check_detail::refutes_specification(
+			program.report()));
+		bool asked = false;
+		auto r = checked_realizable_verdict<node_t>(nullptr, fm.value(),
+			result<bool>(true), [&asked] {
+				asked = true;
+				return result<bool>(true);
+			});
+		INFO(report_of(r.report()));
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(report_of(r.report()).find("Tau contradicts itself: it "
+			"found this specification realizable, but the program of "
+			"that verdict could not be built") != std::string::npos);
+		CHECK(report_of(r.report()).find("the self-check did not run")
+			== std::string::npos);
+		CHECK_FALSE(asked);
+	}
+
 	// Controls, the same before and after: an F runs no check, nor does a
 	// formula that reads no stream, which no program runs, nor a check of 0
 	// steps.
