@@ -194,6 +194,20 @@ inline std::shared_ptr<serialized_constant_input_stream>
 }
 
 inline std::optional<std::string> file_input_stream::get() {
+	// Both the first read and the scan past blank rows can stop
+	// because of a read error. Only normal EOF ends the run quietly.
+	auto end_of_input = [&]() -> std::optional<std::string> {
+		// a read that failed (reading a directory on Linux sets badbit)
+		if (file.bad()) {
+			report rep;
+			rep.error(code::io_error, "failed to read file",
+				{{label::name, filename}});
+			note_pending_report(std::move(rep));
+			return std::nullopt;
+		}
+		LOG_DEBUG << "End of the input file " << filename;
+		return std::string{};
+	};
 	std::string line;
 	if (!std::getline(file, line)) {
 		// A file that never opened also reads as end of file to getline;
@@ -205,16 +219,7 @@ inline std::optional<std::string> file_input_stream::get() {
 			note_pending_report(std::move(rep));
 			return std::nullopt;
 		}
-		// a read that failed (reading a directory on Linux sets badbit)
-		if (file.bad()) {
-			report rep;
-			rep.error(code::io_error, "failed to read file",
-				{{label::name, filename}});
-			note_pending_report(std::move(rep));
-			return std::nullopt;
-		}
-		LOG_DEBUG << "End of the input file " << filename;
-		return std::string{};
+		return end_of_input();
 	}
 	// A CRLF file read where the line end is "\n" leaves the "\r".
 	if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -233,8 +238,7 @@ inline std::optional<std::string> file_input_stream::get() {
 				note_pending_report(std::move(rep));
 				return std::nullopt;
 			}
-		LOG_DEBUG << "End of the input file " << filename;
-		return std::string{};
+		return end_of_input();
 	}
 	LOG_TRACE << "get/line: " << line;
 	if (next_row) ++*next_row;
