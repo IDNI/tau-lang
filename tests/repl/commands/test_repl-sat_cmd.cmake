@@ -572,6 +572,17 @@ add_repl_test(sat_cmd-block_condition_constant_differs_from_its_block
 add_repl_test(sat_cmd-block_condition_inside_a_term
 	"sat <:c>:sbf = 0 && ({ <:c>:sbf != 0 }:tau | <:d>:tau) = 1 && <:d>:tau = 0" ": F"
 	REQUIRES sbf)
+# Eliminating x exposes the block's condition on c. Any occurrence of c
+# outside the block still denotes that same value.
+add_repl_test(sat_cmd-block_condition_with_free_tau_variable
+	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_with_free_tau_variable_shared_constant
+	"sat x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau != 0 && <:c>:sbf = 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
+add_repl_test(sat_cmd-block_condition_with_free_tau_variable_validity
+	"valid x:tau & { <:c>:sbf != 0 && always o1[t]:sbf = 0 }:tau = 0"
+	"%1: F" FAIL_REGEX "%1: T|UNKNOWN|Error|Assert|Abort" REQUIRES sbf)
 # A stream equated to a block that reads only a constant takes the block's
 # value at the constant's one value: at x != 0 the block is 0, so o1[2] is 0
 # and not nonzero. Devel decides the block apart from x and answers T. The
