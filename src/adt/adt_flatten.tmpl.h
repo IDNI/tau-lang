@@ -1484,11 +1484,15 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	if (ctx) {
 		// A tuple-typed stream an earlier parse declared (a REPL line)
 		// carries no annotation here: its layout names its type and its
-		// members, unless this spec declares the stream again.
+		// members, unless this spec declares the stream again with an
+		// annotation of its own. An un-annotated redeclaration keeps the
+		// layout (adt_flatten_rewrite_io_def), so the stream stays typed
+		// for the formulas of this spec too.
 		std::set<size_t> declared;
 		for (tref d : tau::get(spec).select_all([](tref n) {
 			return is<node, tau::input_def>(n) || is<node, tau::output_def>(n); }))
-			declared.insert(tau::get(tau::get(d).first()).get_string_id());
+			if (adt_flatten_find_child<node>(d, tau::typed))
+				declared.insert(tau::get(tau::get(d).first()).get_string_id());
 		for (const auto& [root, layout] : ctx->adt_streams) {
 			// The layout is the stream's tuple type, also when its name
 			// now names another type.
