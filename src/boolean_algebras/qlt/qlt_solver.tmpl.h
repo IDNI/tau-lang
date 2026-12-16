@@ -578,11 +578,13 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 	if (ev.exhausted())
 		return undecided("the cell budget (qlt-cells-budget) is spent");
 	if (a == answer::no_model) return r.with_value(std::nullopt);
+	// The cells are exact: the first cell with a model is an open piece,
+	// whose end no model reaches, a proof that there is no extreme.
 	if (a == answer::no_extreme) {
 		const char* least = maximum ? "greatest" : "least";
-		std::string said = std::string(maximum ? messages::no_maximum_found
-			: messages::no_minimum_found) + ": the solutions have no "
-			+ least + " point";
+		std::string said = std::string(maximum
+			? messages::no_greatest_solution : messages::no_least_solution)
+			+ ": the solutions have no " + least + " point";
 		if (vars.size() == 1) said += " here";
 		else {
 			// the order, and the variable that has no extreme

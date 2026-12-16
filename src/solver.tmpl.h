@@ -186,10 +186,20 @@ result<bool> var_free_holds(tref eq) {
 		return r.with_error(code::unsupported_operation,
 			"a comparison of a tau constant is undecided",
 			{{label::value, tau::get(v).to_str()}});
-	// Any other comparison that stays, such as one of free captures (no
-	// variables of the answer: a solution may give them any value), holds
-	// unless it reduced to F, as before.
-	return r.with_value(true);
+	// A comparison over free captures that stays holds when some value of
+	// the captures makes it true: they are no variables of the answer, and
+	// a solution may give them any value. Whether one does is the
+	// satisfiability of the comparison with the captures read as
+	// variables; left undecided, as a comparison that reads a named point
+	// may be, it is undecided. Any other comparison that stays is between
+	// constants the hooks did not decide, and taking it as holding
+	// accepted a candidate nothing checked: it is undecided, and so is the
+	// solution.
+	if (tau::get(v).find_top(is<node, tau::capture>))
+		return is_non_temp_nso_satisfiable<node>(v);
+	return r.with_error(code::solver_error,
+		"a comparison of constants stayed undecided",
+		{{label::value, truncate_for_message(tau::get(v).to_str())}});
 }
 
 /**
@@ -2245,40 +2255,62 @@ result<std::optional<solution<node>>> solve_system(const equation_system<node>& 
 	result<std::optional<solution<node>>> r;
 	LOG_TRACE << "solve_system/system.first: " << LOG_VAL(system.first);
 	LOG_TRACE << "solve_system/system.second: " << LOG_VAL(system.second);
-	// we try to find a maximal solution
-	if (options.mode != solver_mode::minimum) {
-		TAU_TRY(auto solution, solve_maximum_system<node>(system));
-		if (solution) {
-			LOG_DEBUG << "Maximal solution found: " << LOG_VAL(solution);
-			return r.with_value(std::move(solution));
-		}
-		else if (options.mode == solver_mode::maximum) {
-			LOG_DEBUG << "No maximal solution in maximum mode";
-			return r.with_value(std::nullopt);
-		}
-	}
-	// if it fails, we try a minimum solution
+	// An extreme candidate whose check is left undecided (a comparison of
+	// constants the hooks do not decide) is not taken. In its own mode it
+	// is the answer, so its error is; otherwise the other strategies are
+	// tried, and when none finds a solution the error is the answer, not
+	// "no solution": the candidate may have been one.
+	std::optional<result<std::optional<solution<node>>>> undecided;
+	auto extreme = [&](result<std::optional<solution<node>>>&& sr,
+		solver_mode own, const char* found, const char* none)
+		-> std::optional<result<std::optional<solution<node>>>>
 	{
-		TAU_TRY(auto solution, solve_minimum_system<node>(system));
+		if (!sr.has_value()) {
+			if (options.mode == own) return std::move(sr);
+			if (!undecided) undecided.emplace(std::move(sr));
+			return std::nullopt;
+		}
+		auto solution = r.merge_take(std::move(sr)).value();
 		if (solution) {
-			LOG_DEBUG << "Minimal solution found: " << LOG_VAL(solution);
-			return r.with_value(std::move(solution));
+			LOG_DEBUG << found << LOG_VAL(solution);
+			return std::move(r.with_value(std::move(solution)));
 		}
-		else if (options.mode == solver_mode::minimum) {
-			LOG_DEBUG << "No minimal solution in minimum mode";
-			return r.with_value(std::nullopt);
+		if (options.mode == own) {
+			LOG_DEBUG << none;
+			return std::move(r.with_value(std::nullopt));
 		}
+		return std::nullopt;
+	};
+	// we try to find a maximal solution
+	if (options.mode != solver_mode::minimum)
+		if (auto done = extreme(solve_maximum_system<node>(system),
+			solver_mode::maximum, "Maximal solution found: ",
+			"No maximal solution in maximum mode")) return std::move(*done);
+	// if it fails, we try a minimum solution
+	if (auto done = extreme(solve_minimum_system<node>(system),
+		solver_mode::minimum, "Minimal solution found: ",
+		"No minimal solution in minimum mode")) return std::move(*done);
+	auto rest = [&]() -> result<std::optional<solution<node>>> {
+		// if we have no equality we try to solve the inequalities
+		if (!system.first.has_value()) {
+			LOG_DEBUG << "No extreme solution, solving the inequalities "
+				<< "through minterm systems";
+			return solve_inequality_system<node>(system.second, options);
+		}
+		// otherwise we try a general solution
+		LOG_DEBUG << "No extreme solution, solving the general system "
+			<< "with the LGRS of the equation";
+		return solve_general_system<node>(system, options);
+	}();
+	if (undecided && rest.has_value() && !rest.value()) {
+		LOG_DEBUG << "No solution found, and an extreme candidate was "
+			<< "left undecided";
+		r.merge(std::move(*undecided));
+		return r;
 	}
-	// if we have no equality we try to solve the inequalities
-	if (!system.first.has_value()) {
-		LOG_DEBUG << "No extreme solution, solving the inequalities "
-			<< "through minterm systems";
-		return solve_inequality_system<node>(system.second, options);
-	}
-	// otherwise we try a general solution
-	LOG_DEBUG << "No extreme solution, solving the general system with "
-		<< "the LGRS of the equation";
-	return solve_general_system<node>(system, options);
+	auto found = r.merge_take(std::move(rest));
+	if (!found) return r;
+	return r.with_value(std::move(*found));
 }
 
 // Returns true if n is an ordering atom: wff with bf_lt/bf_gt/bf_lteq/bf_gteq
@@ -2771,8 +2803,24 @@ static std::string variable_key(tref var) {
 template <NodeType node>
 static result<solution<node>> solve_form(tref form, solver_options options);
 
+// Whether every failure in @p rep, one no_extreme_reason reads, proves
+// that there is no least or greatest solution (no_least_solution,
+// no_greatest_solution), and is no give-up of a search that found none
+// (no_minimum_found, no_maximum_found).
+inline bool no_extreme_proven(const report& rep) {
+	for (const auto& n : rep.nodes()) {
+		if (!diag::is_error(n.tag)) continue;
+		const std::string text(rep.str(n.key));
+		if (!text.starts_with(messages::no_least_solution)
+			&& !text.starts_with(messages::no_greatest_solution))
+				return false;
+	}
+	return true;
+}
+
 // Whether the failure @p rep says only that solutions exist with no
-// least or greatest one, and if so the reason it gives after the message.
+// least or greatest one, or that none was found, and if so the reason it
+// gives after the message (no_extreme_proven tells the two apart).
 inline std::optional<std::string> no_extreme_reason(const report& rep) {
 	std::optional<std::string> reason;
 	for (const auto& n : rep.nodes()) {
@@ -2838,19 +2886,19 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				return v;
 		return nullptr;
 	};
+	// A proof, not a give-up: a point that nothing bounds takes every
+	// value of a dense order without ends, so no solution is least or
+	// greatest, and the answer says that there is none.
 	auto no_extreme_of = [&](tref var) {
 		const bool maximum = options.mode == solver_mode::maximum;
-		if (!std::ranges::all_of(options.asked_points, point_coordinate)
-			|| !std::ranges::all_of(get_free_vars<node>(form), point_coordinate))
-			return r.with_error(code::solver_error,
-				std::string(maximum ? messages::no_greatest_solution
-					: messages::no_least_solution) + ": nothing bounds the variable",
-				{{label::value, variable_key<node>(var)}});
-		return r.with_error(code::solver_error,
-			std::string(maximum ? messages::no_maximum_found
-				: messages::no_minimum_found)
-			+ ": nothing bounds the variable, so the solutions have no "
-			+ (maximum ? "greatest" : "least") + " point",
+		std::string said = std::string(maximum
+			? messages::no_greatest_solution : messages::no_least_solution)
+			+ ": nothing bounds the variable";
+		if (std::ranges::all_of(options.asked_points, point_coordinate)
+			&& std::ranges::all_of(get_free_vars<node>(form), point_coordinate))
+			said += std::string(", so the solutions have no ")
+				+ (maximum ? "greatest" : "least") + " point";
+		return r.with_error(code::solver_error, said,
 			{{label::value, variable_key<node>(var)}});
 	};
 	if (tau::get(form).equals_T()
@@ -3168,6 +3216,9 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			// the first path left undecided, and the first path whose
 			// solutions have no extreme
 			failure open, lacking;
+			// a part of a path with solutions only gave up looking for
+			// its extreme: then no answer below proves there is none
+			bool gave_up = false;
 			std::optional<solution<node>> best;
 			auto keep = [&](const solution<node>& cand) -> result<void> {
 				result<void> r;
@@ -3207,6 +3258,7 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				// so every part is asked before the path counts as one
 				// of those.
 				bool empty = false;
+				bool path_gave_up = false;
 				failure path_open, path_lacking;
 				for (const auto& gr : groups) {
 					auto it = atoms.find(gr.key);
@@ -3247,11 +3299,15 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 					if (a.k == kind::open && !path_open) path_open = a.why;
 					if (a.k == kind::lacking && !path_lacking)
 						path_lacking = a.why;
+					if (a.k == kind::lacking
+						&& !no_extreme_proven(a.why->report()))
+							path_gave_up = true;
 					if (a.k == kind::value)
 						for (const auto& [var, value] : a.sol)
 							lp.cand.insert_or_assign(var, value);
 				}
 				if (empty) continue;
+				if (path_gave_up) gave_up = true;
 				if (path_open) {
 					lp.k = kind::open, lp.why = path_open;
 					if (!open) open = path_open;
@@ -3263,10 +3319,15 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 				}
 				live.push_back(std::move(lp));
 			}
+			// A proof that there is no extreme solution, worded as one
+			// only when no part of a path with solutions gave up: a
+			// part that gave up may hold the extreme.
 			auto no_extreme = [&](const std::string& why) {
 				return r.with_error(code::solver_error, std::string(maximum
-					? messages::no_greatest_solution
-					: messages::no_least_solution) + why);
+					? (gave_up ? messages::no_maximum_found
+						: messages::no_greatest_solution)
+					: (gave_up ? messages::no_minimum_found
+						: messages::no_least_solution)) + why);
 			};
 			if (!best) {
 				if (open) return std::move(*open);

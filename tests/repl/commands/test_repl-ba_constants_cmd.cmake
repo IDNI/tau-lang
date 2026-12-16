@@ -162,14 +162,14 @@ foreach(_c
 	"max@@({0}:qlt < x:qlt && x <= {1/2}:qlt)@@x := \\{ 1/2 \\}:qlt[\r\n]"
 	"min@@({-5/2}:qlt <= x:qlt && x <= {-1/2}:qlt)@@x := \\{ -5/2 \\}:qlt[\r\n]"
 	"min@@({9223372036854775807}:qlt <= x:qlt)@@x := \\{ 9223372036854775807 \\}:qlt[\r\n]"
-	"min@@(x:qlt < {-2}:qlt)@@Solutions exist, but no minimum solution was found"
-	"max@@(x:qlt < {-2}:qlt)@@Solutions exist, but no maximum solution was found"
-	"min@@(x:qlt < {0}:qlt || x = {2}:qlt)@@Solutions exist, but no minimum solution was found"
-	"min@@({1/3}:qlt < x:qlt && x < {2/3}:qlt)@@Solutions exist, but no minimum solution was found"
+	"min@@(x:qlt < {-2}:qlt)@@Solutions exist, but there is no least solution"
+	"max@@(x:qlt < {-2}:qlt)@@Solutions exist, but there is no greatest solution"
+	"min@@(x:qlt < {0}:qlt || x = {2}:qlt)@@Solutions exist, but there is no least solution"
+	"min@@({1/3}:qlt < x:qlt && x < {2/3}:qlt)@@Solutions exist, but there is no least solution"
 	"min@@(x:qlt < {0}:qlt && x > {1}:qlt)@@no solution"
 	"min@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 0 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]"
 	"max@@({0}:qlt <= x:qlt && x <= y:qlt && y <= {1}:qlt)@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 1 \\}:qlt[\r\n]"
-	"min@@({0}:qlt <= x:qlt && x < y:qlt && y <= {1}:qlt)@@Solutions exist, but no minimum solution was found"
+	"min@@({0}:qlt <= x:qlt && x < y:qlt && y <= {1}:qlt)@@Solutions exist, but there is no least solution"
 	"max@@((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || (x = {1}:qlt && y = {0}:qlt))@@x := \\{ 1 \\}:qlt[\r\n]+[ \t]*y := \\{ 0 \\}:qlt[\r\n]")
 	string(REPLACE "@@" ";" _p "${_c}")
 	list(GET _p 0 _m)
@@ -191,12 +191,12 @@ endforeach()
 # its atom true) is bounded by nothing: no extreme, though solutions exist.
 # Each of the first five printed the empty solution `solution: { }`, or the
 # other variable alone.
-set(_qlt_unbounded "no minimum solution was found: nothing bounds the variable")
+set(_qlt_unbounded "there is no least solution: nothing bounds the variable")
 add_repl_test(ba_qlt-solve_min_of_a_variable_nothing_bounds
-	"solve --min (x:qlt <= x)" "Solutions exist, but no minimum solution was found: nothing bounds the variable"
+	"solve --min (x:qlt <= x)" "Solutions exist, but there is no least solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_of_a_variable_a_quantifier_frees
-	"solve --max (ex y:qlt (x:qlt < y))" "Solutions exist, but no maximum solution was found: nothing bounds the variable"
+	"solve --max (ex y:qlt (x:qlt < y))" "Solutions exist, but there is no greatest solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_nothing_bounds_one_of_two
 	"solve --min (x:qlt <= x && y:qlt = {0}:qlt)" "${_qlt_unbounded}"
@@ -212,11 +212,11 @@ add_repl_test(ba_qlt-solve_min_nothing_bounds_beside_another_type
 # a solution without x (`solution: { y := { 0 }:qlt }`, `solution: { }`).
 add_repl_test(ba_qlt-solve_min_of_a_stored_variable_nothing_bounds
 	"x:qlt <= x && y:qlt = {0}:qlt. solve --min %1"
-	"Solutions exist, but no minimum solution was found: nothing bounds the variable"
+	"Solutions exist, but there is no least solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_of_a_stored_variable_alone_nothing_bounds
 	"x:qlt <= x. solve --max %1"
-	"Solutions exist, but no maximum solution was found: nothing bounds the variable"
+	"Solutions exist, but there is no greatest solution: nothing bounds the variable"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 # Control (the tip before says the same): without a solution there is none
 # to be extreme.
@@ -399,11 +399,11 @@ endforeach()
 # its extreme. The answer says which variable has none.
 add_repl_test(ba_qlt-solve_lex_min_open_bound_of_the_first
 	"solve --min ({0}:qlt < x:qlt && x <= {1}:qlt && {0}:qlt <= y:qlt && y <= {1}:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_lex_max_open_bound_of_the_second
 	"solve --max (x:qlt <= {1}:qlt && {0}:qlt <= y:qlt && y < x)"
-	"Solutions exist, but no maximum solution was found: the solutions have no greatest point in the order x, y [(]the order of first appearance[)]: y has no greatest value once x is greatest"
+	"Solutions exist, but there is no greatest solution: the solutions have no greatest point in the order x, y [(]the order of first appearance[)]: y has no greatest value once x is greatest"
 	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
 # Control (the tip before says the same): the other order has its maximum.
 add_repl_test(ba_qlt-control-solve_lex_max_closed_bounds_y_first
@@ -419,7 +419,7 @@ add_repl_test(ba_qlt-solve_lex_min_four_variables
 	NO_TRACE FAIL_REGEX "Error|Assertion|UNKNOWN|no solution|exist")
 add_repl_test(ba_qlt-solve_lex_min_four_variables_open_bound_of_the_last
 	"solve --min ({0}:qlt <= x:qlt && x <= y:qlt && y <= z:qlt && z < w:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, y, z, w [(]the order of first appearance[)]: w has no least value once x, y, z are least"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, y, z, w [(]the order of first appearance[)]: w has no least value once x, y, z are least"
 	NO_TRACE FAIL_REGEX ":=|Assertion|UNKNOWN")
 
 # A named point `{c}:qlt` is the constant `<:c>:qlt`, whose value belongs to
@@ -432,27 +432,27 @@ add_repl_test(ba_qlt-solve_lex_min_four_variables_open_bound_of_the_last
 # they named left the names out.
 add_repl_test(ba_qlt-solve_min_below_a_named_point
 	"solve --min (x:qlt < {c}:qlt && y:qlt = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:c>, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, <:c>, y [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_below_a_named_point_three_variables
 	"solve --min (x:qlt < {c}:qlt && y:qlt = 0 && z:qlt = 0)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:c>, y, z [(]the order of first appearance[)]: x has no least value[ \r\n]"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, <:c>, y, z [(]the order of first appearance[)]: x has no least value[ \r\n]"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_above_a_named_point
 	"solve --max ({c}:qlt < x:qlt)"
-	"Solutions exist, but no maximum solution was found: the solutions have no greatest point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no greatest value"
+	"Solutions exist, but there is no greatest solution: the solutions have no greatest point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no greatest value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_above_a_named_point
 	"solve --min ({c}:qlt <= x:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_above_a_named_point_and_a_number
 	"solve --min ({c}:qlt <= x:qlt && {2}:qlt <= x)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order <:c>, x [(]the order of first appearance[)]: <:c> has no least value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_min_below_two_named_points
 	"solve --min (x:qlt < {a}:qlt && x < {b}:qlt)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point in the order x, <:a>, <:b> [(]the order of first appearance[)]: x has no least value"
+	"Solutions exist, but there is no least solution: the solutions have no least point in the order x, <:a>, <:b> [(]the order of first appearance[)]: x has no least value"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 add_repl_test(ba_qlt-solve_max_named_point_below_a_number
 	"solve --max ({c}:qlt <= x:qlt && x <= {3}:qlt)"
@@ -465,7 +465,7 @@ add_repl_test(ba_qlt-solve_min_named_point_above_a_number
 # Control (the tip before says the same): a bound stated twice and excluded.
 add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
 	"solve --min --qlt (x>=1 && x>=1 && x!=1)"
-	"Solutions exist, but no minimum solution was found: the solutions have no least point here"
+	"Solutions exist, but there is no least solution: the solutions have no least point here"
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 
 # Three named points are three constants, decided as `<:c>`, `<:d>` and

@@ -290,10 +290,10 @@ add_repl_test(solver_cmd-qlt-solve-neq0
 	"solve x : qlt != {0}:qlt." "x := \\{ 1 \\}:qlt[\r\n]")
 # Q has no least or greatest point: no extreme, though solutions exist.
 add_repl_test(solver_cmd-qlt-solve-neq0-min
-	"solve --min (x : qlt != {0}:qlt)." "Solutions exist, but no minimum solution was found"
+	"solve --min (x : qlt != {0}:qlt)." "Solutions exist, but there is no least solution"
 	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0-max
-	"solve --max (x : qlt != {0}:qlt)." "Solutions exist, but no maximum solution was found"
+	"solve --max (x : qlt != {0}:qlt)." "Solutions exist, but there is no greatest solution"
 	FAIL_REGEX "x :=|Assertion")
 add_repl_test(solver_cmd-qlt-solve-neq0_neq1
 	"solve x : qlt != {0}:qlt && x : qlt != {1}:qlt." "x := \\{ 2 \\}:qlt[\r\n]")
@@ -978,3 +978,10 @@ add_repl_test(run_cmd-fresh_value_past_the_constant_size_budget
 	"set max-constant-size 1. run 3 steps ${_fresh}"
 	"passed the constant size budget" FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "o1\\[1\\] :=|UNKNOWN|Assert")
+# The sbf part of a maximum over sbf and qlt only gave up looking for its
+# greatest solution, as it does alone: no proof that there is none, so the
+# answer says that none was found, not that there is none.
+add_repl_test(solver_cmd-mixed_extreme_keeps_a_give_up
+	"solve --max (x:sbf < y:sbf && y < {a}:sbf && z:qlt = {0}:qlt)"
+	"no maximum solution was found" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "there is no greatest" REQUIRES sbf qlt)
