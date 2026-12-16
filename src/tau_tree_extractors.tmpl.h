@@ -1662,16 +1662,66 @@ bool is_future_temporal_quantifier(tref n) {
 		&& !tau::get(n).is(tau::wff_trigger);
 }
 
-/** @internal @copydoc always_of_bare_conjuncts @endinternal */
+// A definition as its head and body: the definitions a formula states and
+// those registered.
 template <NodeType node>
-tref always_of_bare_conjuncts(tref fm) {
+using call_definitions = std::vector<std::pair<tref, tref>>;
+
+// The definitions @p fm states (a specification) and the registered ones.
+template <NodeType node>
+static call_definitions<node> definitions_of_calls(tref fm) {
+	using tau = tree<node>;
+	call_definitions<node> out;
+	if (tau::get(fm).find_top(is<node, tau::ref>) == nullptr) return out;
+	for (tref d : tau::get(fm).select_all(is<node, tau::rec_relation>))
+		if (tref h = tau::get(d)[0].find_top(is<node, tau::ref>); h)
+			out.emplace_back(h, tau::get(d)[1].get());
+	for (const auto& rule :
+		definitions<node>::instance().get_sym_defs())
+			if (tref h = unwrap_to_ref<node>(rule.first->get()); h)
+				out.emplace_back(h, rule.second->get());
+	return out;
+}
+
+// Whether @p c calls, directly or through another definition of @p defs, a
+// definition whose body holds a future temporal operator.
+template <NodeType node>
+static bool calls_future_definition(tref c, const call_definitions<node>& defs)
+{
+	using tau = tree<node>;
+	trefs parts{ c };
+	for (size_t i = 0; i < parts.size(); ++i)
+		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>))
+			for (const auto& [head, body] : defs) {
+				const rr_sig h = get_rr_sig<node>(head),
+					k = get_rr_sig<node>(call);
+				// the exact signature, as implicit_always_conjuncts
+				// matches a call to its definition
+				if (h.name != k.name || h.arg_arity != k.arg_arity
+					|| h.offset_arity != k.offset_arity) continue;
+				if (std::ranges::find(parts, body) == parts.end())
+					parts.push_back(body);
+			}
+	return std::ranges::any_of(parts, [](tref p) {
+		return tau::get(p).find_top(is_future_temporal_quantifier<node>)
+			!= nullptr; });
+}
+
+// always_of_bare_conjuncts, leaving a conjunct as written when it calls a
+// definition of @p defs with a future temporal operator in its body: the call
+// is expanded later, and an `always` around it would turn that `F` into `GF`.
+template <NodeType node>
+static tref always_of_bare_conjuncts_with(tref fm,
+	const call_definitions<node>& defs)
+{
 	using tau = tree<node>;
 	trefs conjuncts = get_cnf_wff_clauses<node>(fm);
 	bool changed = false;
 	for (tref& c : conjuncts) {
 		const auto& tc = tau::get(c);
 		if (tc.equals_T() || tc.equals_F()
-			|| tc.find_top(is_future_temporal_quantifier<node>)) continue;
+			|| tc.find_top(is_future_temporal_quantifier<node>)
+			|| calls_future_definition<node>(c, defs)) continue;
 		c = tau::build_wff_always(c);
 		changed = true;
 	}
@@ -1682,15 +1732,23 @@ tref always_of_bare_conjuncts(tref fm) {
 	return out;
 }
 
+/** @internal @copydoc always_of_bare_conjuncts @endinternal */
+template <NodeType node>
+tref always_of_bare_conjuncts(tref fm) {
+	return always_of_bare_conjuncts_with<node>(fm, {});
+}
+
 // A conjunct reads as `always` beside a future temporal one as it does
 // alone, so a formula with a future operator gets the `always` of its other
 // conjuncts written out before the scoping check. A formula without one
 // keeps its spelling: the decision procedures read it as an invariant.
 template <NodeType node>
-static tref scope_bare_clauses_of_wff(tref fm) {
+static tref scope_bare_clauses_of_wff(tref fm,
+	const call_definitions<node>& defs)
+{
 	if (!tree<node>::get(fm).find_top(is_future_temporal_quantifier<node>))
 		return fm;
-	return always_of_bare_conjuncts<node>(fm);
+	return always_of_bare_conjuncts_with<node>(fm, defs);
 }
 
 // scope_bare_clauses_of_wff on each outermost formula of `fm`, which may be
@@ -1700,8 +1758,9 @@ tref scope_bare_clauses(tref fm) {
 	using tau = tree<node>;
 	if (!fm) return fm;
 	subtree_map<node, tref> changes;
+	const call_definitions<node> defs = definitions_of_calls<node>(fm);
 	for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
-		if (tref s = scope_bare_clauses_of_wff<node>(w); s != w)
+		if (tref s = scope_bare_clauses_of_wff<node>(w, defs); s != w)
 			changes[w] = s;
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
