@@ -3432,12 +3432,16 @@ fixed indexes, such as one of a relation with no rules, has a value of its own
 at each index, which the definitions leave open: when the values of the call
 do not depend on it (`f[0](x) := T` and `f[n](x) := f[n-1](x) || u[n](x)`
 give T), the enumeration decides as before, and when they do, it stops with
-an error that names it. Two shapes are not supported yet and stop with an
-error that names the call: a relation that selects its rule by its arguments
-called with an argument that holds a call whose index moves with the step,
-and a call whose index other than the first moves with the step. The calls
-the enumeration follows are bounded by the `time-limit` and the `memory-limit`
-of the command, as its steps are.
+an error that names it. A call a rule makes may have several indexes that
+move with the step: with `g[0,m](Y) := Y = 0` and `g[n,m](Y) := !g[m,n-1](Y)`,
+`f[n](Y) := g[n,n](Y)` reads `g[n,n-1](Y)`, which reads `g[n-1,n-1](Y)`, and
+`normalize f(Y)` gives `Y = 0`. One shape is not supported yet and stops with
+an error that names the call: a relation that selects its rule by its
+arguments called with an argument that holds a call whose index moves with
+the step. The calls the enumeration follows are bounded by the `time-limit`
+and the `memory-limit` of the command, as its steps are: a recurrence whose
+calls reach back to ever more values, such as `g[n,m] := g[n,m-1]` read at
+`g[n,n]`, runs until one of them is reached.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
