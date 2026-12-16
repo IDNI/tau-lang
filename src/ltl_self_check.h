@@ -374,8 +374,12 @@ bool user_limit_met(const report& rep) {
 inline std::string unchecked_for_configuration(int_t step,
 	const std::string& what)
 {
-	const std::string why = ": the program of this verdict needs " + what
+	std::string why = ": the program of this verdict needs " + what
 		+ ", which is missing or not set up here";
+	// what the nlang oracle lacks: its algebra is defunct, which the
+	// warning says too
+	if (what.rfind("nlang-", 0) == 0)
+		why += "; " + std::string(messages::nlang_defunct);
 	if (step == 0) return "the self-check did not run, so the verdict is "
 		"not checked" + why;
 	return "the self-check stopped at step " + std::to_string(step)
