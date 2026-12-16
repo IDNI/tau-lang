@@ -54,6 +54,14 @@ using tau_api = api<node_t>;
 /// @return 1, the exit status of a failed run.
 int error(const string& s) { TAU_LOG_ERROR << "" << s; return 1; }
 
+/// @brief The exit code of a command whose answer went to standard output:
+/// 0 once the stream took it all, 1 when a full disk, a closed pipe or a
+/// failing device refused part of it.
+int stdout_status() {
+	std::cout.flush();
+	return std::cout ? 0 : error("Cannot write to standard output");
+}
+
 /// @brief Read the spec file @p spec_file into @p src; "-" reads stdin.
 ///
 /// `tau gen` and `tau compile` share it with the interpreter's own spec-file
@@ -340,12 +348,18 @@ int tau_main(int argc, char** argv) {
 	if (repo.get<bool>("help")) {
 		// help prints current values as defaults
 		(void) repo.reset_option("help");
-		return repo.help(std::cout, cmd), 0;
+		repo.help(std::cout, cmd);
+		return stdout_status();
 	}
-	if (repo.get<bool>("version"))
-		return std::cout << full_version << "\n"
-			<< "algebras: " << node_t::ba::types_joined() << "\n", 0;
-	if (repo.get<bool>("license")) return std::cout << license, 0;
+	if (repo.get<bool>("version")) {
+		std::cout << full_version << "\n"
+			<< "algebras: " << node_t::ba::types_joined() << "\n";
+		return stdout_status();
+	}
+	if (repo.get<bool>("license")) {
+		std::cout << license;
+		return stdout_status();
+	}
 
 	tau_api::set_colors(repo.get<bool>("color"));
 	auto sev = severity_codec{}.from_value(repo.value("severity"));
@@ -478,7 +492,7 @@ int tau_main(int argc, char** argv) {
 		}
 		if (out_file.empty()) {
 			std::cout << spec.value();
-			return 0;
+			return stdout_status();
 		}
 		std::ofstream out(out_file);
 		out << spec.value();
