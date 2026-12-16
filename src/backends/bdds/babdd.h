@@ -1007,61 +1007,6 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		return memo.emplace(x, (it->second & a) | (~it->second & b))
 			.first->second;
 	}
-
-	// remove the leftmost single clause in the bdd
-	static bdd_ref rm_clause(bdd_ref x) {
-		if (leaf(x)) return F;
-		const bdd_node_t n = get_node(x);
-		if (n.l == F) return add(n.v, rm_clause(n.h), F);
-		if (leaf(n.h)) return add(n.v, n.h, rm_clause(n.l));
-		return add(n.v, rm_clause(n.h), n.l);
-	}
-
-	// remove all except a single clause in the bdd
-	static bdd_ref rm_all_except_one_clause(bdd_ref x) {
-		if (leaf(x)) return F;
-		const bdd_node_t n = get_node(x);
-		if (n.h == T) return add(n.v, T, F);
-		if (n.l == T) return add(n.v, F, T);
-		if (n.h == F) return add(n.v, F, rm_all_except_one_clause(n.l));
-		return add(n.v, rm_all_except_one_clause(n.h), F);
-	}
-
-	// remove half of all clauses in the bdd on average
-	// by simply returning the high node
-	static bdd_ref rm_half_clauses(bdd_ref x) {
-		if (leaf(x)) return F;
-		const bdd_node_t n = get_node(x);
-		if (n.l == F) return add(n.v, rm_half_clauses(n.h), n.l);
-		return add(n.v, n.h, F);
-	}
-
-	// Highest variable index in x; 0 for a leaf
-	static uint_t highest_var(bdd_ref x) {
-		// each node once: a walk of every path is exponential in a
-		// parity-like BDD
-		uint_t hi = 0;
-		std::set<bdd_ref> seen;
-		std::vector<bdd_ref> todo{ x };
-		while (!todo.empty()) {
-			const bdd_ref y = todo.back();
-			todo.pop_back();
-			if (leaf(y) || !seen.insert(y).second) continue;
-			const bdd_node_t n = get_node(y);
-			hi = std::max(hi, n.v);
-			todo.push_back(n.h);
-			todo.push_back(n.l);
-		}
-		return hi;
-	}
-
-	// Conjoin x with the positive literal of a variable not present in
-	// x (one past its highest; variable 1 for a leaf)
-	static bdd_ref split_clause(bdd_ref x) {
-		if(leaf(x)) return bdd_and(x, bit(1));
-		// The new variable's index is non-negative.
-		return bdd_and(x, bit(signed_lit(highest_var(x) + 1, false)));
-	}
 };
 
 template<typename B, bdd_options o>
