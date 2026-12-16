@@ -111,6 +111,45 @@ add_repl_test(solver_paths-bv_untranslated_path_below_the_maximum
 add_repl_test(solver_paths-bv_untranslated_path_may_hold_the_minimum
 	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a && \\$a != {0}:bv[8]) || x:bv[4] = {12}:bv[4])"
 	"the bitvector solver cannot read this formula" NO_TRACE FAIL_REGEX ":= " REQUIRES bv)
+# A free capture has one value throughout the formula. Only x and y
+# belong to the answer. With y = 1 the shared value cannot be 1.
+add_repl_test(solver_paths-capture_excludes_value
+	"solve x:sbf = \\$a && y:sbf != \\$a && y = 1"
+	"y := \\{ 1 \\}:sbf"
+	NO_TRACE FAIL_REGEX "\\$a := |x := \\{ 1 \\}|no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_shared_constant
+	"solve x:sbf = \\$a && \\$a = {a}:sbf"
+	"x := \\{ a \\}:sbf" NO_TRACE FAIL_REGEX "\\$a := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_untyped_zero
+	"solve x:sbf = \\$a && \\$a = 0"
+	"x := \\{ 0 \\}:sbf" NO_TRACE FAIL_REGEX "\\$a := |no solution|rror|UNKNOWN" REQUIRES sbf)
+# The first equality gets its type from the last one, through $b.
+add_repl_test(solver_paths-capture_zero_through_chain
+	"solve --min (\\$a = 0 && \\$a = \\$b && x:sbf = \\$b)"
+	"x := \\{ 0 \\}:sbf" NO_TRACE FAIL_REGEX "\\$[ab] := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_explicit_zero_type
+	"solve x:sbf = \\$a && \\$a = 0:tau"
+	"free capture is compared with values of two types" NO_TRACE
+	FAIL_REGEX ":= |no solution" REQUIRES sbf)
+# The occurrence bound by ex may choose zero independently of the
+# capture outside its scope.
+add_repl_test(solver_paths-capture_shadowed_by_quantifier
+	"solve (ex \\$a (\\$a = 0:sbf)) && x:sbf = \\$a && \\$a = {a}:sbf"
+	"x := \\{ a \\}:sbf" NO_TRACE FAIL_REGEX "\\$a := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_linked_by_equality
+	"solve --max (x:sbf = \\$a && \\$a = \\$b && \\$b = {a}:sbf)"
+	"x := \\{ a \\}:sbf" NO_TRACE FAIL_REGEX "\\$[ab] := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_under_complement
+	"solve x:sbf = \\$a' && \\$a = {a}:sbf"
+	"x := \\{ a' \\}:sbf" NO_TRACE FAIL_REGEX "\\$a := |no solution|rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_impossible
+	"solve x:sbf = \\$a && \\$a = {a}:sbf && x != {a}:sbf"
+	"no solution" NO_TRACE FAIL_REGEX ":= |rror|UNKNOWN" REQUIRES sbf)
+add_repl_test(solver_paths-capture_inconsistent_types
+	"solve x:sbf = \\$a && \\$a = {2}:bv[4]"
+	"free capture is compared with values of two types" NO_TRACE
+	FAIL_REGEX ":= |no solution" REQUIRES sbf bv)
+
 # A free capture that bitvector comparisons read as a side is a value of
 # their type that a solution may choose, and the answer does not give it.
 add_repl_test(solver_paths-bv_capture_is_a_value_of_its_comparison
