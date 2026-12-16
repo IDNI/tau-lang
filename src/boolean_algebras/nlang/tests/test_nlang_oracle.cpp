@@ -293,6 +293,32 @@ TEST_CASE("nlang-http-timeout stops a request before a later time limit") {
 #endif
 
 // An atom that reads "nothing" is bottom, and the order agrees with ==.
+// A split of a disjunction is a proper part: never an empty operand, never
+// the whole value. The structure decides these cases; a request that is
+// still needed fails at once here, which is an error, not a part.
+TEST_CASE("a split of a disjunction is a proper part or an error") {
+	failing_endpoint endpoint;
+	auto split = [](const std::string& text) {
+		auto fm = parse_nlang_grammar(text);
+		REQUIRE( fm.has_value() );
+		return nlang_splitter(nlang_ba::from_fm(*fm), splitter_type::lower);
+	};
+	for (const char* text : { "(nothing) or (it is raining)",
+		"(it is raining) or (nothing)",
+		"(it is raining) or (it is raining)" })
+	{
+		CAPTURE( text );
+		auto s = split(text);
+		CHECK( (s.has_error() || !is_nlang_zero(s.value())) );
+		if (s.has_value())
+			CHECK( s.value().to_string() != nlang_ba::from_fm(
+				*parse_nlang_grammar(text)).to_string() );
+	}
+	auto two = split("(it is raining) or (it is snowing)");
+	REQUIRE( two.has_value() );
+	CHECK( two.value().to_string() == nlang_ba{ "it is raining" }.to_string() );
+}
+
 TEST_CASE("the order of nlang values agrees with equality") {
 	nlang_ba atom_nothing = nlang_ba::from_fm(
 		nlang_ba::formula::mk_atom("nothing"));
