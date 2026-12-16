@@ -197,6 +197,12 @@ add_raw_repl_test(cli-input_file_crlf_rows
 	"printf '1\\r\\n0\\r\\n\\r\\n' > cli_crlf.txt && printf 'i1 : sbf := in file(\"cli_crlf.txt\").\\nrun 3 steps always o1[t]:sbf = i1[t]:sbf\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_crlf.txt; echo rc=$r"
 	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "Syntax Error" REQUIRES hostfs)
 
+# The first row of an input file may start with a UTF-8 byte order mark, as
+# the first line of stdin and a spec file may.
+add_raw_repl_test(cli-input_file_utf8_bom_first_row
+	"printf '\\357\\273\\2771\\n0\\n' > cli_bom.txt && printf 'i1 : sbf := in file(\"cli_bom.txt\").\\nrun 2 steps always o1[t]:sbf = i1[t]:sbf\\nquit\\n' | ${TAU_RUN} -X --error-quits; r=$?; rm -f cli_bom.txt; echo rc=$r"
+	"o1\\[0\\] := 1[^~]*o1\\[1\\] := 0[^~]*rc=0" FAIL_REGEX "failed to parse|Syntax Error" REQUIRES hostfs)
+
 # A row of a tau input file that holds an open formula is an error of the
 # run, as on the console, not the end of its input.
 add_raw_repl_test(cli-input_file_open_formula_fails

@@ -224,6 +224,9 @@ inline std::optional<std::string> file_input_stream::get() {
 	}
 	// A CRLF file read where the line end is "\n" leaves the "\r".
 	if (!line.empty() && line.back() == '\r') line.pop_back();
+	// only the first row read from the file can start with a byte order
+	// mark, as only the first line of stdin does
+	if (first_row) first_row = false, term::drop_utf8_bom(line);
 	auto blank = [](const std::string& s) {
 		return s.find_first_not_of(" \t\r\v\f") == std::string::npos;
 	};
