@@ -212,13 +212,14 @@ add_repl_test(ltl_env-alg_flag_beats_env
 	"get ltl-alg" "ltl-alg: *A" NO_FAIL_REGEX NO_TRACE
 	FLAGS --ltl-alg A ENV TAU_LTL_ALG=D)
 add_env_error_test(ltl_env-alg_garbage_is_an_error TAU_LTL_ALG=C)
-# A value above the most clamps: 366 days, and 2^30 MB.
+# A value above the most clamps: 366 days, and 2^30 MB. The memory value
+# fits the 32-bit size_t of a wasm32 build, which refuses a larger one.
 add_repl_test(ltl_env-time_limit_env_clamps
 	"get time-limit" "time-limit: *31622400" NO_TRACE
 	ENV TAU_TIME_LIMIT=100000000)
 add_repl_test(ltl_env-memory_limit_env_clamps
 	"get memory-limit" "memory-limit: *1073741824" NO_TRACE
-	ENV TAU_MEMORY_LIMIT=99999999999)
+	ENV TAU_MEMORY_LIMIT=4000000000)
 # ltl-qe-max-vars is gone, and so is its variable: nothing reads it.
 add_repl_test(ltl_env-qe_env_is_not_read "sat T" ": T" NO_TRACE
 	ENV TAU_LTL_QE_MAX_VARS=abc
