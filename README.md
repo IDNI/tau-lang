@@ -1298,6 +1298,14 @@ step 6 runs before steps 4 and 5 whenever its regions are codes of values.
    One proposition per data subformula leaves the data to the data game and
    the oracle, and gives `ltlsynt` fewer propositions; splitting keeps the
    formula from hiding a comparison another part of it reads.
+
+   Under every value of the option, a data quantifier `ex` or `all` over
+   streams that the normalizer keeps, with no temporal operator in its
+   scope, is one proposition whole, its quantifier kept inside, when its
+   streams and variables are all bitvectors (`bv[1]` among them): in
+   `F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` the proposition is
+   the whole quantifier. Such a proposition is never split, and the data
+   game decides it on formulas that keep their quantifiers (step 6).
 2. Each data atom is replaced by a propositional variable `d_i`; the result is a
    pure-propositional LTL skeleton φ*(d₀, …, d_{K-1}). The atoms of one type
    over the same streams that equal or complement one another share one
@@ -1998,9 +2006,16 @@ For the counter beside the `t-3` rule (`j = 1`, `k = 3`) the conjuncts are
 ### Known LTL limitations
 
 - **Data quantifiers under temporal operators**: an `ex` or `all` over streams
-  under a temporal operator that the normalizer does not eliminate has no
-  proposition in the skeleton, so the answer is UNKNOWN
-  (`realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))`).
+  under a temporal operator that the normalizer does not eliminate is one
+  proposition of the skeleton when its streams and variables are all
+  bitvectors and no temporal operator is in its scope (see
+  [Realizability algorithm](#realizability-algorithm)):
+  `realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))` is T, as
+  `o1[t] = i1[t]` meets it. Over any other type (`qlt`, `sbf`, `tau`, ...),
+  with a temporal operator in its scope (`G(all x (F(i1[t] = x)))`), or
+  reading a fixed step or an uninterpreted constant, it has no proposition,
+  and the answer is UNKNOWN. A semantic negation `-φ` under a data quantifier is
+  not folded: such a formula has no reduction to LTL, and is refused.
 - **Past over future in `run`**: `run`, compiled programs and the AIGER
   export play the formula with the identities of
   [Full LTL operators](#full-ltl-operators) applied. Those that hold at
