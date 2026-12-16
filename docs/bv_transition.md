@@ -1,0 +1,223 @@
+# Executing a guarded word transition
+
+Use this opt-in SDK helper when a client has a complete event, owns the
+previous state and wants the next state of an explicit assignment tree.
+It evaluates one tick. It neither determines realizability nor predicts a
+future trace. The caller still owns authentication, input availability,
+ordering, resource limits, effects and persistence. No changes to the
+interpreter, its simplifier or its accounting are needed.
+
+## Example
+
+The [transfer](../tests/benchmark/bv_transition/transfer.tau) starts
+with three units in a bank and zero in escrow. Event 1 moves one unit
+if funds remain. Otherwise any positive event refunds all held funds.
+An event of zero leaves both balances unchanged. When the state is
+`(2,1)` and event 1 arrives, **both tests are true**. The answer is
+`(1,2)` because the first test wins. After four consecutive events
+of kind 1 the state is back to `(3,0)`.
+
+Include `boolean_algebras/bv/bv_transition.h` after the usual Tau SDK
+headers. Given a successful `api<N>::get_spec_as_written` result named
+`parsed`, in the same initialized wrapping BV context,
+
+```cpp
+auto p = bv_transition::compile<N>(parsed.value());
+if (p) {
+    auto state = p->initial();
+    bv_transition::words event{1};
+    bool ok = p->step(state, event);
+    // With the transfer example, ok is true and state is {2, 1}.
+}
+```
+
+The plan owns its program. A caller can reuse it with independent states.
+Tick zero is the reset with no input. Supply the words in `state_names()`
+and `input_names()` order, respectively. Query both orders, even for
+numbered names. Every field must be present and fit `width()`, including
+inputs in untaken branches. Invalid spans return false without a write.
+A valid event can cause a hold, which returns true. Success means that
+the step ran. To observe a business decision, expose it in the state or
+check the relevant change.
+
+## Contract and limits
+
+* One literal reset at index zero per output, plus one always conditional.
+  Both arms can contain further conditionals. All leaves must assign
+  every reset output once. A bare identity assignment is explicit.
+* A guard is a conjunction of unsigned comparisons. Terms can contain
+  literals, current `iN[t]`, previous `oN[t-1]` and binary `+ - * / %`.
+  Each update expression must refer to a previous output. The helper
+  declines same-tick dependencies, stream declarations, mixed widths,
+  deeper history, quantifiers and additional temporal obligations.
+* One wrapping BV width from 1 through 64. A numeric one is `{1}`,
+  whereas the Boolean-algebra top `1` has all bits set.
+  [SMT-LIB FixedSizeBitVectors](https://smt-lib.org/theories-FixedSizeBitVectors.shtml)
+  specifies unsigned division by zero as all ones and remainder by zero
+  as the dividend. Native unsigned operations followed by masking
+  implement reduction modulo the word size. For divisor
+  \(2^k\), the quotient is a logical shift by \(k\), and the remainder
+  is the low \(k\) bits.
+* At most 32 inputs, 32 outputs, 32 conditional nodes, expression depth
+  64 and a compiler visit budget of 4096. An empty optional is a refusal.
+  Use the ordinary path when the helper declines or when stream or solver
+  semantics are required. These limits apply after parsing.
+
+## Why the update is simultaneous
+
+A term reads only literals, the previous state and this event. Induction
+on its expression gives the same unsigned word in its register. A cached
+register is available only along paths on which its definition ran.
+All conjuncts ran on the true edge. A failed early comparison may have
+skipped later terms, so the false edge inherits only the incoming cache.
+
+In a chain of tests \(g_i\), the indicator of reaching leaf \(i\) is
+\(g_i\prod_{j<i}(1-g_j)\). The final default has the remaining product.
+These indicators are disjoint and sum to one by telescoping. This
+argument applies independently inside each arm of a nested conditional.
+
+For a leading chain of three or more comparisons of the same input with
+small literal tags, an index starts execution at the **first** possible
+match. Everything skipped starts with a false equality. The selected
+test and its normal failure path still run, including repeated tags.
+An unlisted tag goes to the first unindexed test or default. The index
+ends before any unrelated guard.
+
+At the selected leaf the registers already contain all changed values.
+An identity assignment leaves its slot alone. Writing the remaining
+slots in any order gives exactly the simultaneous tuple. This proves
+the one-step claim for the stated assignment semantics. Induction from
+the reset gives the result on each supplied finite event sequence.
+
+The compiler copies bounded expression maps at branches. The program
+stores one instruction per emitted operation and separate destination
+lists. A step validates both spans, executes only the selected path
+and writes only its changes. It uses fixed scratch for 4096 words
+(32 KiB), with no per-step heap allocation in the helper. The replay
+driver allocates space for the trace. General symbolic startup can
+still be expensive, as can parsing large generated expressions.
+
+### When a state word can be omitted
+
+If every leaf preserves the same modular total, a client can sometimes
+write a smaller Tau program. In the transfer example the sum of the bank
+and escrow is always three. Keep just the escrow, substitute
+`{3}:bv[2] - o1[t-1]:bv[2]` for the old bank in its guard and recover
+the new bank as three minus the new escrow. A deposit adds one to
+escrow, a refund clears it and a hold preserves it. Every branch
+therefore reconstructs the original two outputs, including when both
+guards match. The same test works for the bank plus cumulative payments
+in the charter, and the bank plus pending and paid amounts in the grant.
+This is a source-level choice. The helper keeps every declared word.
+Dropping one requires a proof for every reachable branch and all guard
+operands must still be available. Reconstructing a word can cost time.
+
+## Contract examples and trusted inputs
+
+All [examples](../tests/benchmark/bv_transition) are small policies
+for testing. None moves assets or verifies signatures.
+
+* [Charter](../tests/benchmark/bv_transition/charter.tau) uses a trusted
+  vote count out of five, a proposal kind, an amount and an epoch. The
+  initial bank is 1000. A payment needs three votes, a reserve of 250,
+  a per-payment cap and at most 200 total in this epoch. Four votes
+  pause spending or advance exactly one epoch while running. Five
+  resume or adjust the cap within 1 to 150. Renewal snapshots the paid
+  total, so leftover allowance does not carry forward. Kinds 0 through
+  5 encode pay, pause, resume, renew, increase and decrease. The event
+  order is kind, votes, amount, epoch.
+* [Grant](../tests/benchmark/bv_transition/grant.tau) has a trusted
+  logical clock. Kind 0 advances time. Kind 1 with four or five votes
+  can reserve up to 250 while keeping 250 in the bank. A claim (kind 2)
+  requires the authenticated flag and a time in the half-open window
+  from funding time plus two through funding time plus five, excluding
+  the latter. At or after expiry the **next event** refunds the grant
+  and consumes that event, even a clock tick or otherwise eligible
+  claim. The clock never wraps. A missing tick can stall progress.
+  The event order is kind, votes, amount, authenticated flag.
+* [Swap](../tests/benchmark/bv_transition/swap.tau) takes direction,
+  amount and minimum output. It computes its own quote. Both reserves
+  are positive and at most \(2^{24}-1\). The capacity guard bounds the
+  updated input reserve before adding. With a fee multiplier of
+  997/1000, the numerator fits in 58 bits. Direction 1 exchanges the
+  input and output sides. An invalid direction, empty trade, zero
+  payout, insufficient output or capacity failure holds the state.
+* [Wide payout](../tests/benchmark/bv_transition/wide.py) generates Tau
+  for a different interface. The caller supplies direction, amount,
+  proposed payout and minimum output. The reserves and amounts can
+  use all 64 bits. Tau checks the proposal. It needs neither a
+  trusted quote nor a wider BV type. The extra guard work and larger
+  source are the cost of this interface. No liquidity-token accounting,
+  routing, external transfers or price oracle is modeled.
+
+## Checking a wide payout
+
+Orient reserves as input \(x\) and output \(y\). Require \(a>0\),
+\(x+a\le 2^{64}-1\), \(0<q<y\) and \(q\) at least the requested
+minimum. The [reference fee formula](https://github.com/Uniswap/v2-periphery/blob/master/contracts/libraries/UniswapV2Library.sol)
+gives the integer quote \(\lfloor997ay/D\rfloor\), where
+\(D=1000x+997a>0\). Define
+
+\[
+R=997a(y-q)-1000xq.
+\]
+
+The proposal is exact iff \(R\ge0\) and \(R-D<0\).
+The strict upper check rejects underpayment, even when a smaller
+payout preserves the reserve product. Moreover,
+
+\[
+1000((x+a)(y-q)-xy)=R+3a(y-q)>0.
+\]
+
+To check either sign write each operand in three base
+\(B=2^{22}\) digits. Multiply by convolution, putting positive terms
+in \(P_i\) and negative terms in \(N_i\). For the second sign add the
+digits of \(a,x\) weighted by 997 and 1000 to the negative columns.
+Each of the five columns has at most three products per side.
+With \(K=3000(B-1)+1997\) both sides are at most \((B-1)K\).
+Start at \(c_0=K\) and use
+
+\[
+ c_{i+1}=\left\lfloor
+ \frac{(B-1)K+c_i+P_i-N_i}{B}\right\rfloor.
+\]
+
+Inductively \(0\le c_i\le2K\). Before subtraction the sum is at
+most \(2BK<2^{64}\) and at least \(N_i\). Thus the intermediate
+words are exact. Subtracting the bias gives ordinary signed floor
+carry. By induction \(c_5-K=\lfloor\sum_i (P_i-N_i)B^i/B^5\rfloor\),
+so comparing \(c_5\) with \(K\) gives the required sign, including zero.
+
+## Replay on Linux
+
+From the repository root with the Release BV dependencies available,
+
+```sh
+./dev preset release-tests-bvonly --target TAU_static -DTAU_BUILD_STATIC_LIBRARY=ON -DTAU_LTO=OFF
+b=build/release-bvonly
+cmake --build "$b" --target test_bv_transition
+ctest --test-dir "$b" -R '^test_bv_transition$' --output-on-failure --no-tests=error
+prefix="$PWD/build/transition-sdk"
+cmake --install "$b" --component Library --prefix "$prefix"
+cfg=$(find "$prefix" -name TauConfig.cmake -print -quit)
+d=tests/benchmark/bv_transition
+cmake -S "$d" -B build/transition -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DTau_DIR="$(dirname "$cfg")"
+cmake --build build/transition --target bv_transition_replay
+python3 -B "$d/replay.py" build/transition/bv_transition_replay --pairs 6 --ground
+```
+
+Use the SDK's compiler and library search paths. Python 3.10 or newer
+suffices. The script compares every state with a separate integer model.
+The three small examples also run end to end through `api::step`.
+`--ground` substitutes the previous state and inputs at directed steps,
+leaving the output unknown for Tau. This checks the arithmetic and
+choice of branch in isolation. Add `--symbolic` to try the interpreter
+on the original larger specifications for one event with a 30-second
+limit per example. A timeout yields no speed ratio.
+
+The CSV separates parsing, setup, the event loop and the entire fresh
+process. The loop includes recording outputs and binding inputs. The
+interpreter uses serialized streams, while the helper takes words.
+Report both process and loop measurements. There is no transaction
+throughput or consensus cost measurement here.
