@@ -1349,6 +1349,49 @@ TEST_SUITE("[IAX-PREF: apply_preferences]") {
 		CHECK(reports_dropped(result.report(), "o1 = 0) || (T"));
 	}
 
+	// Whether @p rep keeps the preference named @p named as dropped for the
+	// reason that contains @p why.
+	bool reports_dropped_because(const report& rep, const std::string& named,
+		const std::string& why)
+	{
+		return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+			return rep.str(n.key).starts_with("the preference is dropped")
+				&& rep.str(n.key).find(why) != std::string::npos
+				&& node_attr_text(rep, n, tau_lang::label::value) == named;
+		});
+	}
+
+	// An unrealizable spec makes every candidate unrealizable, so no
+	// preference is to blame: the report must not say that the preference
+	// makes the spec unrealizable, even for a stream the spec never uses.
+	TEST_CASE("[IAX-PREF-08] an unrealizable spec is not blamed on a "
+		"preference")
+	{
+		preference_order po;
+		po.entries.push_back({"o2", "0"});
+		auto r = api<node_t>::apply_preferences(
+			"always o1[t] = 1 && o1[t] = 0.", po);
+		REQUIRE(r.has_value());
+		CHECK(reports_dropped(r.report(), "o2 = 0"));
+		CHECK_FALSE(reports_dropped_because(r.report(), "o2 = 0",
+			"it makes the spec unrealizable"));
+		CHECK(reports_dropped_because(r.report(), "o2 = 0",
+			"the spec is unrealizable without it"));
+	}
+
+	// Control: a preference that conflicts with a realizable spec is still
+	// blamed.
+	TEST_CASE("[IAX-PREF-09] a preference that makes a realizable spec "
+		"unrealizable is still blamed")
+	{
+		preference_order po;
+		po.entries.push_back({"o1", "0"});
+		auto r = api<node_t>::apply_preferences("always o1[t] = 1.", po);
+		REQUIRE(r.has_value());
+		CHECK(reports_dropped_because(r.report(), "o1 = 0",
+			"it makes the spec unrealizable"));
+	}
+
 	// The string entry parses a specification, whose root is no formula to
 	// conjoin a preference with: it strengthens the main formula, its
 	// definitions applied, and the text it returns reads back.
