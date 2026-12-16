@@ -7959,9 +7959,12 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 			LOG_DEBUG << "Nested temporal operators: each alternative "
 				"is revised by the full temporal algorithm";
 			trefs out;
+			// The checks ask from the clause's always warm-up, as the
+			// factored path below does: a fixed read of the update
+			// must not conflict at a step the always part never plays.
 			for (const htref& h : alts_in) {
 				TAU_TRY(tref rev, pointwise_revision_temporal<node>(
-					h->get(), update, start_time));
+					h->get(), update, start_time, aw_warm_up));
 				if (!rev) return r.with_error(code::internal_error,
 					"temporal revision produced no formula");
 				if (tau::get(rev).equals_F()) {
