@@ -273,6 +273,29 @@ add_raw_repl_test(compile_verb-aiger_output_path
 add_raw_repl_test(compile_verb-aiger_stdin
 	"d=$(mktemp -d) && cd \"$d\" && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' | ${TAU_RUN} gen --aiger - && head -1 a.aag; r=$?; cd / && rm -rf \"$d\"; exit $r"
 	"generated: a.aag.*\naag [0-9]+ 1 [0-9]+ 1 [0-9]+\n" REQUIRES hostfs ltlsynt)
+# Every source survives, including a later input that is the first
+# circuit's default output. These refusals need no synthesis.
+add_raw_repl_test(compile_verb-aiger_output_is_spec_refused
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && cp \"$d/s.tau\" \"$d/copy\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" -o \"$d/./s.tau\" 2>&1; echo \"exit=$?\"; cmp \"$d/s.tau\" \"$d/copy\" && echo unchanged; rm -rf \"$d\""
+	"the output path is the spec path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs bv)
+add_raw_repl_test(compile_verb-aiger_output_is_later_input
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && cp \"$d/s.tau\" \"$d/s.aag\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" \"$d/s.aag\" 2>&1; echo \"exit=$?\"; cmp \"$d/s.tau\" \"$d/s.aag\" && echo unchanged; rm -rf \"$d\""
+	"the output path is the spec path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs bv)
+add_raw_repl_test(compile_verb-aiger_outputs_collide
+	"d=$(mktemp -d) && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > \"$d/s.tau\" && cp \"$d/s.tau\" \"$d/s\" && ${TAU_RUN} gen --aiger \"$d/s.tau\" \"$d/s\" 2>&1; echo \"exit=$?\"; test ! -e \"$d/s.aag\" && echo unchanged; rm -rf \"$d\""
+	"two circuits have the same output path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs bv)
+# Two specs whose program directories are one directory: the second build
+# would overwrite the first. Refused before either is generated.
+add_raw_repl_test(compile_verb-machine_outputs_collide
+	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && ${TAU_RUN} gen --machine \"$d/s.tau\" \"$d/./s.tau\" 2>&1; echo \"exit=$?\"; test ! -e \"$d/s.tau.build\" && echo unchanged; rm -rf \"$d\""
+	"two programs have the same output path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs)
+# Standard input read from the default output file: the circuit would
+# overwrite its own source. A descriptor has a file identity only on POSIX.
+if(NOT EMSCRIPTEN AND NOT WIN32)
+	add_raw_repl_test(compile_verb-aiger_stdin_is_output_refused
+		"d=$(mktemp -d) && cd \"$d\" && printf 'G(o1[t]:bv[1] = i1[t-1]:bv[1])\\n' > a.aag && cp a.aag copy && ${TAU_RUN} gen --aiger - < a.aag 2>&1; echo \"exit=$?\"; cmp a.aag copy && echo unchanged; cd / && rm -rf \"$d\""
+		"the output path is the spec path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs bv)
+endif()
 add_raw_repl_test(compile_verb-aiger_refuses_unrealizable
 	"d=$(mktemp -d) && printf '(G(o1[t]:bv[1] = 1)) && (F(o1[t]:bv[1] = 0))\\n' > \"$d/u.tau\" && ${TAU_RUN} gen --aiger \"$d/u.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"unrealizable: there is no circuit" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
