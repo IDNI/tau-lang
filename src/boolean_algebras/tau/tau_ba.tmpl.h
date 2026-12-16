@@ -2,6 +2,8 @@
 
 #include "boolean_algebras/tau/tau_ba.h"
 
+#include <map>
+#include <set>
 #include <unordered_map>
 
 #include "tau_spec.h"
@@ -260,6 +262,161 @@ static tref normalized_main_or_own(const tau_ba<BAs...>& x) {
 	return x.nso_rr.main->get();
 }
 
+// A call of a definition: its name and the number of its arguments.
+using call_key = std::pair<std::string, size_t>;
+
+template <typename node>
+static call_key key_of_call(tref r) {
+	using tau = tree<node>;
+	call_key key;
+	for (tref c : tau::get(r).get_children()) {
+		const auto& ct = tau::get(c);
+		if (ct.is(tau::sym)) key.first = ct.get_string();
+		else if (ct.is(tau::ref_args)) key.second = ct.children_size();
+	}
+	return key;
+}
+
+// The definitions @p x holds, by name and arity of their heads.
+template <typename... BAs>
+static std::set<call_key> defined_calls(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	std::set<call_key> defined;
+	for (const auto& [head, body] : x.nso_rr.rec_relations) {
+		tref h = head->get();
+		if (!tau::get(h).is(tau::ref))
+			h = tau::get(h).find_top(is<node, tau::ref>);
+		if (h) defined.insert(key_of_call<node>(h));
+	}
+	return defined;
+}
+
+// The calls in @p main and in the bodies of @p x that no definition of @p x
+// answers: the ones the session's definitions answer.
+template <typename... BAs>
+static std::set<call_key> session_calls(const tau_ba<BAs...>& x, tref main,
+	const std::set<call_key>& defined)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	std::set<call_key> calls;
+	auto scan = [&](tref t) {
+		for (tref r : tau::get(t).select_all(is<node, tau::ref>))
+			if (auto k = key_of_call<node>(r); !defined.contains(k))
+				calls.insert(k);
+	};
+	scan(main);
+	for (const auto& [head, body] : x.nso_rr.rec_relations)
+		scan(body->get());
+	return calls;
+}
+
+// The definitions of @p x for the name and arity @p key, in order.
+template <typename... BAs>
+static rewriter::rules definitions_of(const tau_ba<BAs...>& x,
+	const call_key& key)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	rewriter::rules out;
+	for (const auto& rule : x.nso_rr.rec_relations) {
+		tref h = rule.first->get();
+		if (!tau::get(h).is(tau::ref))
+			h = tau::get(h).find_top(is<node, tau::ref>);
+		if (h && key_of_call<node>(h) == key) out.push_back(rule);
+	}
+	return out;
+}
+
+// @p t with the name of every call listed in @p names replaced.
+template <typename node>
+static tref rename_calls(tref t, const std::map<call_key, std::string>& names,
+	std::unordered_map<tref, tref>& memo)
+{
+	using tau = tree<node>;
+	if (auto it = memo.find(t); it != memo.end()) return it->second;
+	trefs children;
+	bool changed = false;
+	for (tref c : tau::get(t).get_children()) {
+		tref renamed = rename_calls<node>(c, names, memo);
+		changed = changed || renamed != c;
+		children.push_back(renamed);
+	}
+	if (tau::get(t).is(tau::ref))
+		if (auto it = names.find(key_of_call<node>(t)); it != names.end()) {
+			for (tref& c : children)
+				if (tau::get(c).is(tau::sym))
+					c = tau::get(tau::sym, it->second);
+			changed = true;
+		}
+	if (!changed) return memo[t] = t;
+	const auto value = tau::get(t).value;
+	return memo[t] = tau::get(value, children);
+}
+
+// The rules of @p a and @p b side by side, for the mains @p am and @p bm
+// of an operation on the two constants. A definition is local to the
+// constant that holds it: one list of rules gives a call to the first rule
+// that matches, so the constant that comes second would read the
+// definition of the other when both define a name, and one that defines a
+// name would answer the call of the other that means the session's
+// definition of it. The name is then changed to a new one in the constant
+// that can take it (the later one when both define it differently), in its
+// rules and in its main. Two constants that define a name the same way
+// share its rules as before.
+template <typename... BAs>
+requires BAsPack<BAs...>
+static rewriter::rules merge_rules_by_name(const tau_ba<BAs...>& a,
+	const tau_ba<BAs...>& b, tref& am, tref& bm)
+{
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	if (a.nso_rr.rec_relations.empty() && b.nso_rr.rec_relations.empty())
+		return {};
+	const auto defined_a = defined_calls<BAs...>(a);
+	const auto defined_b = defined_calls<BAs...>(b);
+	const auto session_a = session_calls<BAs...>(a, am, defined_a);
+	const auto session_b = session_calls<BAs...>(b, bm, defined_b);
+	std::map<call_key, std::string> rename_a, rename_b;
+	// a name that is no name in either constant
+	std::set<std::string> used;
+	for (const auto* keys : { &defined_a, &defined_b, &session_a,
+		&session_b })
+			for (const auto& k : *keys) used.insert(k.first);
+	auto fresh = [&used](const call_key& k) {
+		for (size_t i = 1;; ++i)
+			if (auto name = k.first + "_" + std::to_string(i);
+				used.insert(name).second) return name;
+	};
+	for (const auto& k : defined_b)
+		if (session_a.contains(k) || (defined_a.contains(k)
+			&& definitions_of<BAs...>(a, k) != definitions_of<BAs...>(b, k)))
+				rename_b.emplace(k, fresh(k));
+	for (const auto& k : defined_a)
+		if (session_b.contains(k)) rename_a.emplace(k, fresh(k));
+	// the trees keep their shape: only the names change
+	use_hooks_guard<node> hooks_off(false);
+	rewriter::rules out;
+	auto add = [&](const tau_ba<BAs...>& x, tref& m,
+		const std::map<call_key, std::string>& names)
+	{
+		// one memo per constant: a subtree both mains share is renamed
+		// by the names of each, not by those of the first that met it
+		std::unordered_map<tref, tref> memo;
+		if (!names.empty()) m = rename_calls<node>(m, names, memo);
+		for (const auto& [head, body] : x.nso_rr.rec_relations)
+			out.emplace_back(
+				names.empty() ? head
+					: tau::geth(rename_calls<node>(head->get(), names, memo)),
+				names.empty() ? body
+					: tau::geth(rename_calls<node>(body->get(), names, memo)));
+	};
+	add(a, am, rename_a);
+	add(b, bm, rename_b);
+	return out;
+}
+
 } // namespace tau_ba_detail
 
 template <typename... BAs>
@@ -363,14 +520,15 @@ tau_ba<BAs...> tau_ba<BAs...>::operator&(const tau_ba<BAs...>& other) const {
 		|| reads_input<BAs...>(element_main(other))))
 	{
 		use_hooks_guard<node> hooks_off(false);
-		return tau_ba<BAs...>(rewriter::merge(nso_rr.rec_relations,
-			other.nso_rr.rec_relations), tau::build_wff_and(lhs, rhs),
+		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
+			*this, other, lhs, rhs);
+		return tau_ba<BAs...>(rules, tau::build_wff_and(lhs, rhs),
 			tau::build_bf_and(tau_ba_detail::element_term(*this),
 				tau_ba_detail::element_term(other)));
 	}
+	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
+		*this, other, lhs, rhs);
 	auto nmain = tau::geth(tau::build_wff_and(lhs, rhs));
-	auto nrec_relations =
-		rewriter::merge(nso_rr.rec_relations, other.nso_rr.rec_relations);
 	return tau_ba<BAs...>(nrec_relations, nmain);
 }
 
@@ -385,14 +543,15 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 	// (program_set.h).
 	if (ba_complement_program()) {
 		use_hooks_guard<node> hooks_off(false);
-		return tau_ba<BAs...>(rewriter::merge(nso_rr.rec_relations,
-			other.nso_rr.rec_relations), tau::build_wff_or(lhs, rhs),
+		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
+			*this, other, lhs, rhs);
+		return tau_ba<BAs...>(rules, tau::build_wff_or(lhs, rhs),
 			tau::build_bf_or(tau_ba_detail::element_term(*this),
 				tau_ba_detail::element_term(other)));
 	}
+	auto nrec_relations = tau_ba_detail::merge_rules_by_name<BAs...>(
+		*this, other, lhs, rhs);
 	auto nmain = tau::geth(tau::build_wff_or(lhs, rhs));
-	auto nrec_relations = rewriter::merge(nso_rr.rec_relations,
-					      other.nso_rr.rec_relations);
 	return tau_ba<BAs...>(nrec_relations, nmain);
 }
 
@@ -405,14 +564,15 @@ tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
 	// is kept beside it like theirs (program_set.h).
 	if (ba_complement_program()) {
 		use_hooks_guard<node> hooks_off(false);
-		return tau_ba<BAs...>(rewriter::merge(nso_rr.rec_relations,
-			other.nso_rr.rec_relations), tau::build_wff_xor(lhs, rhs),
+		auto rules = tau_ba_detail::merge_rules_by_name<BAs...>(
+			*this, other, lhs, rhs);
+		return tau_ba<BAs...>(rules, tau::build_wff_xor(lhs, rhs),
 			build_bf_xor<node>(tau_ba_detail::element_term(*this),
 				tau_ba_detail::element_term(other)));
 	}
+	rewriter::rules nrec_relations =
+		tau_ba_detail::merge_rules_by_name<BAs...>(*this, other, lhs, rhs);
 	auto nmain = tau::geth(tau::build_wff_xor(lhs, rhs));
-	rewriter::rules nrec_relations = rewriter::merge(nso_rr.rec_relations,
-						other.nso_rr.rec_relations);
 	return tau_ba<BAs...>(nrec_relations, nmain);
 }
 
