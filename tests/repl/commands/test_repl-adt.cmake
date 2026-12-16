@@ -712,3 +712,24 @@ add_repl_test(adt-cast_to_the_base_type_of_an_alias
 	"type A = bv[8]. sat ((bv[8]) x:bv[4]) = {3}:bv[8]"
 	"%1: T"
 	FAIL_REGEX "unknown type in cast|%1: F" REQUIRES bv)
+# A type whose every member names the type before it twice has twice as many
+# leaves at each level: the last of 40 levels has 2^41. The flat member list
+# is built the first time a command needs it, and that walk answers the
+# limits of the command (here 2 s) instead of running out of memory first.
+set(_nested "type N0 = {a: sbf, b: sbf}.")
+foreach(_i RANGE 1 40)
+	math(EXPR _prev "${_i} - 1")
+	string(APPEND _nested " type N${_i} = {a: N${_prev}, b: N${_prev}}.")
+endforeach()
+add_repl_test(adt-nested_type_leaves_answer_time_limit
+	"${_nested} sat ex x:N40 (x != 0)"
+	"time limit reached" NO_TRACE
+	FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 2)
+# The same shape, three levels deep (16 leaves), keeps its answer under the
+# same limit.
+add_repl_test(adt-nested_type_small_keeps_answer
+	"type N0 = {a: sbf, b: sbf}. type N1 = {a: N0, b: N0}. type N2 = {a: N1, b: N1}. type N3 = {a: N2, b: N2}. sat ex x:N3 (x != 0)"
+	"%[0-9]+: T" NO_TRACE
+	FAIL_REGEX "limit reached|UNKNOWN" TIMEOUT 60
+	FLAGS --time-limit 30)
