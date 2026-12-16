@@ -339,6 +339,29 @@ TEST_SUITE("verdicts refuse what run refuses") {
 		}
 	}
 
+	// The free variables of a specification as written
+	// (spec_free_variable_names): a call reaches the definitions of its
+	// name and number of arguments, and of its number of offsets or, for
+	// the fixpoint call `h(x)` of an indexed family h[n](x), of every one.
+	// The verdict commands decide the specification afterwards and give
+	// the same refusal for a variable they see, so this is asked alone.
+	// Before: the body of a family called only by `h(x)` was not scanned,
+	// and y was not reported.
+	TEST_CASE("a fixpoint call reaches the family it names") {
+		const std::string family = "h[0](x:sbf) := x = 0. "
+			"h[n](x:sbf) := x = y:sbf && h[n-1](x). ";
+		for (const std::string main : {
+			"G(h(o196[t]:sbf))", "G(h[1](o196[t]:sbf))" })
+		{
+			CAPTURE(main);
+			auto spec = api<node_t>::get_spec_as_written(
+				family + main + ".");
+			REQUIRE(spec.has_value());
+			CHECK(spec_free_variable_names<node_t>(spec.value())
+				== std::vector<std::string>{ "y" });
+		}
+	}
+
 	// The AIGER export checks its input as written, before simplification
 	// folds the reserved name away. Before: it gave the circuit.
 	TEST_CASE("the AIGER export checks its input as written"
@@ -409,4 +432,24 @@ TEST_CASE("a specification must bind its time variable") {
 		REQUIRE(sat.has_value());
 		CHECK(sat.value());
 	}
+}
+
+// A call of the fixpoint form `h(x)` reaches the family h[n](x) for
+// implicit_always_conjuncts, as everywhere else: the stream its body reads
+// at the current step makes the conjunct an implicit `always`. Before: the
+// call was matched to the exact signature, which has an offset, and the
+// body was not read.
+TEST_CASE("a fixpoint call reads the body of the family it names") {
+	using t = tree<node_t>;
+	using tt = t::traverser;
+	auto spec = api<node_t>::get_spec_as_written(
+		"h[0](x:sbf) := x = 0. h[n](x:sbf) := o197[t]:sbf = x "
+		"&& h[n-1](x). h(0:sbf).");
+	REQUIRE(spec.has_value());
+	tref root = spec.value();
+	if (t::get(root).is(t::start)) root = t::get(root).first();
+	const trefs defs = t::get(root).select_top(is<node_t, t::rec_relation>);
+	tref main = tt(root) | t::main | tt::first | tt::ref;
+	REQUIRE(main != nullptr);
+	CHECK(implicit_always_conjuncts<node_t>(main, defs).size() == 1);
 }
