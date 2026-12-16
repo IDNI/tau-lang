@@ -302,9 +302,9 @@ set ltl-max-observations 8
 
 ltl F(o1[t]:bv[1] = 1)
 
-# ltl-refinement-rounds and ltl-window-max-paths bound the refinement of a
-# strategy of the skeleton against the data, the route taken when the data game
-# cannot decide. ltl-alg picks the omcat synthesis algorithm: A, B, D or
+# ltl-refinement-rounds and ltl-window-max-paths, retired, once bounded the
+# refinement of a strategy of the skeleton against the data, the route taken
+# when the data game cannot decide; they have no effect now. ltl-alg picks the omcat synthesis algorithm: A, B, D or
 # auto, as in demo_7.2.
 
 quit

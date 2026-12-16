@@ -498,18 +498,19 @@ TEST_SUITE("Tau API - runtime limits") {
 		}
 	}
 
-	// Both new caps can change a verdict (decided vs UNKNOWN), so the memos
-	// must see them move.
-	TEST_CASE("refinement and window caps are part of the budget fingerprint") {
+	// The refinement and window options are retired: they change no verdict,
+	// so the memos must not see them move.
+	TEST_CASE("the retired refinement and window options are not part of the "
+		"budget fingerprint") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
 		const size_t s3 = ltl_max_refinement_rounds_param;
 		const size_t s4 = ltl_window_max_paths_param;
 		tau_api::set_ltl_max_refinement_rounds(
 			ltl_max_refinement_rounds() + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_max_refinement_rounds_param = s3;
 		tau_api::set_ltl_window_max_paths(ltl_window_max_paths() + 1);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_window_max_paths_param = s4;
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
@@ -530,10 +531,10 @@ TEST_SUITE("Tau API - runtime limits") {
 	// made under one budget must not answer a query made under another,
 	// however the budget was set.
 	TEST_CASE("a loaded environment moves the budget fingerprint") {
-		const char* vars[] = { "TAU_LTL_WINDOW_MAX_PATHS",
+		const char* vars[] = { "TAU_LTL_MAX_OBSERVATIONS",
 			"TAU_MAX_CONSISTENCY_SUBSETS",
 			"TAU_MAX_COVER_PRODUCTS" };
-		size_t* params[] = { &ltl_window_max_paths_param,
+		size_t* params[] = { &ltl_max_observations_param,
 			&max_consistency_subsets_param,
 			&max_cover_products_param };
 		for (size_t i = 0; i < 3; ++i) {
