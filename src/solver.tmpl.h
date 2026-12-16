@@ -742,6 +742,37 @@ bool exponents_agree(const subtree_set<node>& a, const subtree_set<node>& b) {
 	return true;
 }
 
+// A ground product may retain a complement or another operation. In
+// that case decide_zero's syntactic fallback cannot tell whether the
+// product vanishes. Require a value before comparing or splitting it.
+template <NodeType node>
+result<tref> minterm_coefficient_value(tref cte) {
+	using tau = tree<node>;
+	result<tref> r;
+	auto is_value = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.equals_0() || t.equals_1() || t.child_is(tau::ba_constant);
+	};
+	if (!is_value(cte)) {
+		use_hooks_guard<node> hooks_on(true);
+		cte = tau::reget(cte);
+		if (is_value(cte)) return r.with_value(cte);
+		TAU_TRY(cte, bf_reduce_canonical<node>()(cte));
+		if (!is_value(cte))
+			return r.with_error(code::unsupported_operation,
+				"the minterm coefficient did not reduce to a constant");
+	}
+	return r.with_value(cte);
+}
+
+template <NodeType node>
+result<bool> minterm_is_zero(const tree<node>& product) {
+	result<bool> r;
+	TAU_TRY(tref value, minterm_coefficient_value<node>(product.get()));
+	TAU_TRY(bool zero, decide_zero(tree<node>::get(value)));
+	return r.with_value(zero);
+}
+
 /**
  * @brief One step of minterm-system disjointing: rewrites @p m and the
  * members of @p disjoint so that any two minterms whose exponents
@@ -773,7 +804,6 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 	tref new_m = m;
 
 	for (tref d : disjoint) {
-		const auto& new_m_cte = tau::get(get_constant<node>(new_m, options.type_id));
 		auto new_m_exp = get_exponent<node>(new_m);
 
 		// case 1: exponents that contradict each other in no variable
@@ -787,16 +817,21 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 			new_disjoint.insert(d);
 			continue;
 		}
-		const auto& d_cte = tau::get(get_constant<node>(d, options.type_id));
+		TAU_TRY(tref a, minterm_coefficient_value<node>(
+			get_constant<node>(d, options.type_id)));
+		TAU_TRY(tref b, minterm_coefficient_value<node>(
+			get_constant<node>(new_m, options.type_id)));
+		const auto& d_cte = tau::get(a);
+		const auto& new_m_cte = tau::get(b);
 		// Each comparison is decided only where the cases below read it.
-		TAU_TRY(bool disjoint_ctes, decide_zero(d_cte & new_m_cte));
+		TAU_TRY(bool disjoint_ctes, minterm_is_zero<node>(d_cte & new_m_cte));
 		bool d_within_m = false, m_within_d = false;
 		if (!disjoint_ctes) {
-			TAU_TRY(bool within, decide_zero(d_cte & ~new_m_cte));
+			TAU_TRY(bool within, minterm_is_zero<node>(d_cte & ~new_m_cte));
 			d_within_m = within;
 		}
 		if (d_within_m) {
-			TAU_TRY(bool within, decide_zero(~d_cte & new_m_cte));
+			TAU_TRY(bool within, minterm_is_zero<node>(~d_cte & new_m_cte));
 			m_within_d = within;
 		}
 		if (!disjoint_ctes) {
@@ -820,29 +855,23 @@ result<std::optional<minterm_system<node>>> add_minterm_to_disjoint(
 
 			// case 4
 			} else {
-				// otherwise, go with the splitters
-				tref s = nullptr;
-				if (d_cte.equals_1())
-					// case 4.1
-					s = options.splitter_one;
-				else {
-					// case 4.2
-					// TODO (HIGH) replace call to tau_splitter with a
-					// node::ba::splitter call and maybe remove the corresponding
-					// tau_splitter method
-					TAU_TRY(tref sr, tau_splitter(tau::get(tt(d_cte) | tau::ba_constant | tt::ref)));
-					s = sr;
+				tref s = options.splitter_one;
+				if (!d_cte.equals_1()) {
+					tref value = tt(d_cte) | tau::ba_constant | tt::ref;
+					if (!value) return r.with_error(code::unsupported_operation,
+						"the common coefficient has no value to split");
+					TAU_TRY(s, tau_splitter(tau::get(value)));
 				}
 
 				// no splitter available (e.g. options.splitter_one
-				// unset for case 4.1), or one that is not strictly
+				// unset for a coefficient of one), or one that is not strictly
 				// between 0 and the coefficient (an algebra that cannot
 				// split an atom gives the coefficient back): fail
 				// explicitly instead of dereferencing a null tref or
 				// inserting a 0 minterm, which drops its inequality.
 				bool degenerate = !s || tau::get(s).equals_0();
 				if (!degenerate) {
-					TAU_TRY(bool covers, decide_zero(
+					TAU_TRY(bool covers, minterm_is_zero<node>(
 						d_cte & ~tau::get(s)));
 					degenerate = covers;
 				}
@@ -932,7 +961,8 @@ result<std::optional<solution<node>>> solve_minterm_system(
 			tt(neq) | tau::bf_neq | tau::bf | tt::ref));
 		if (tau::get(nf).equals_0()) continue;
 
-		tref cte = get_constant<node>(nf, options.type_id);
+		TAU_TRY(tref cte, minterm_coefficient_value<node>(
+			get_constant<node>(nf, options.type_id)));
 		minterm t = get_minterm<node>(nf, options.type_id);
 		eq = (tau::get(eq) | (tau::get(cte) & ~tau::get(t))).get();
 	}
@@ -1742,17 +1772,41 @@ result<std::optional<solution<node>>> solve_inequality_system(
 	}
 	// If no inequality is left, return an empty solution
 	if (rows.empty()) return r.with_value(solution<node>{});
+	// A coefficient one choice cannot evaluate says nothing about
+	// another choice. Keep its error unless a later choice succeeds.
+	std::vector<std::pair<size_t, report>> undecided;
+	auto include_failures = [&](bool solved) {
+		for (auto& [index, failure] : undecided)
+			append_rejected_candidate(r, "could not decide minterm choice",
+				std::to_string(index), std::move(failure), solved);
+	};
+	size_t index = 0;
 	for (auto it = minterm_inequality_system_iterator<node>(rows);
 		it != minterm_inequality_system_iterator<node>::end; ++it)
 	{
 		LOG_DEBUG << "Trying the minterm system (one minterm per inequality): "
 			<< LOG_VAL(*it);
-		TAU_TRY(auto solution, solve_minterm_system<node>(*it, options));
+		++index;
+		auto candidate = solve_minterm_system<node>(*it, options);
+		if (!candidate.has_value()) {
+			if (report_fails_only_with(candidate.report(),
+				code::unsupported_operation)) {
+				undecided.emplace_back(index, std::move(candidate).report());
+				continue;
+			}
+			include_failures(false);
+		}
+		TAU_TRY(auto solution, std::move(candidate));
 		if (solution) {
+			include_failures(true);
 			LOG_TRACE << "solve_inequality_system/solution: "
 				<< LOG_VAL(solution);
 			return r.with_value(std::move(solution));
 		}
+	}
+	if (!undecided.empty()) {
+		include_failures(false);
+		return r;
 	}
 	LOG_DEBUG << "No choice of minterms is solvable, the inequality system "
 		<< "has no solution";
