@@ -385,7 +385,10 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
  *
  * A limit the step reaches, or a failed allocation, is its result: the
  * error that names the limit, and no value; the tree caches the
- * interrupted step may have written are emptied.
+ * interrupted step may have written are emptied. A time budget
+ * (bounded_call.h) that ran out during the step is its result the same way
+ * (a `code::solver_error` naming the budget, and no value), not left for
+ * the end of the run.
  * @tparam F A nullary callable returning `result<T>`.
  */
 template <NodeType node, typename F>
@@ -412,11 +415,29 @@ std::invoke_result_t<F> limited_step(F&& f) {
 		}
 	}();
 	const limit_kind k = limits_scope::reached();
-	if (k == limit_kind::none) return r;
-	// the step ends here: what follows throws no limit
-	here.close();
-	clear_after_limit<node>();
-	return limit_result<R>(k);
+	if (k != limit_kind::none) {
+		// the step ends here: what follows throws no limit
+		here.close();
+		clear_after_limit<node>();
+		return limit_result<R>(k);
+	}
+	// A query of the step that passed its time budget left an answer
+	// missing, and the step that read it computed nothing to trust. The
+	// run's one with_budget would answer that only when the whole run
+	// ends, after every later step was answered from the spent budget
+	// (each query then says unknown at once) and written. The step is
+	// the boundary: its answer is the budget, as with_budget gives it.
+	if (time_budget_exhausted().empty()) return r;
+	hide_superseded_unknowns(r.report());
+	r.append(take_time_budget_report());
+	r.error(code::solver_error, take_time_budget_exhausted());
+	// the caches may hold what was computed from the missing answer
+	tree<node>::clear_caches();
+	if (bdd_node_table_exhausted) {
+		bdd_node_table_exhausted = false;
+		collect_bdd_tables();
+	}
+	return r;
 }
 
 } // namespace idni::tau_lang
