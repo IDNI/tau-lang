@@ -58,6 +58,20 @@ struct cout_capture {
 	std::string str() const { return oss.str(); }
 };
 
+// A stdout whose every write fails, like a closed pipe or a full disk.
+struct failing_cout {
+	struct failing_buf : std::streambuf {
+		int_type overflow(int_type) override { return traits_type::eof(); }
+		std::streamsize xsputn(const char*, std::streamsize) override {
+			return 0;
+		}
+	} buf;
+	std::streambuf* saved;
+	failing_cout() : saved(std::cout.rdbuf(&buf)) {}
+	// rdbuf() also clears the stream state the failure left behind
+	~failing_cout() { std::cout.rdbuf(saved); }
+};
+
 struct cerr_capture {
 	std::ostringstream oss;
 	std::streambuf* saved;
@@ -655,6 +669,12 @@ TEST_SUITE("console_output_stream") {
 		console_output_stream s;
 		CHECK(s.put("printed"));
 		CHECK(out.str() == "printed\n");
+	}
+
+	TEST_CASE("put reports a failing stdout") {
+		failing_cout out;
+		console_output_stream s;
+		CHECK_FALSE(s.put("lost"));
 	}
 
 	TEST_CASE("rebuild yields a usable stream") {
@@ -1287,6 +1307,12 @@ TEST_SUITE("console_prompt_output_stream") {
 		console_prompt_output_stream s("v");
 		CHECK(s.put("bare"));
 		CHECK(out.str() == "bare\n");
+	}
+
+	TEST_CASE("put reports a failing stdout") {
+		failing_cout out;
+		console_prompt_output_stream s("outvar");
+		CHECK_FALSE(s.put("lost", 3));
 	}
 
 	TEST_CASE("rebuild preserves the label name") {
