@@ -463,13 +463,28 @@ TEST_SUITE("bv widening - atom elaboration shapes") {
 
 	TEST_CASE("cap exceeded returns nullptr") {
 		// Intentionally triggers widen_atom's LOG_ERROR (D4 cap message,
-		// "bv-widening: required width 16 exceeds bv-max-width 12") --
+		// "bv-widening: required width exceeds the widest bitvector type") --
 		// that log line in the test-run output is expected noise from
 		// this exact case, not a defect.
 		bv_max_width_scope cap(12); // x*y at bv[8] needs 16 > 12
 		tref src = parse_wff_or_fail("o:bv[8] = min(x * y, z)");
 		tref atom = find_atom(src, tau::bf_eq);
 		CHECK(widen_atom<node_t>(atom).value_or(nullptr) == nullptr);
+	}
+
+	// The cap is the widest bitvector type and the option bv-max-width,
+	// retired, no longer lowers it: the product that needs 1600 bits, over
+	// the old default of 1024, is elaborated, and only one that needs more
+	// than 65535 is refused.
+	TEST_CASE("the cap is the widest bitvector type") {
+		CHECK(bv_max_width_default == bv_type_max_width);
+		CHECK(bv_width_cap() == bv_type_max_width);
+		tref fits = parse_wff_or_fail("o:bv[800] = min(x * y, z)");
+		CHECK(widen_atom<node_t>(find_atom(fits, tau::bf_eq))
+			.value_or(nullptr) != nullptr);
+		tref past = parse_wff_or_fail("o:bv[40000] = min(x * y, z)");
+		CHECK(widen_atom<node_t>(find_atom(past, tau::bf_eq))
+			.value_or(nullptr) == nullptr);
 	}
 
 	// Same D4 cap violation, driven through the descriptor member

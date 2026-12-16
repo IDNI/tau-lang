@@ -473,7 +473,7 @@ add_repl_test(normalize_cmd-bv_widened_literal_shift_is_not_pinned
 # width past every cap: the cap error, and no normal form
 add_repl_test(normalize_cmd-bv_widened_huge_literal_shift_is_the_cap_error
 	"n x:bv[65] << {18446744073709551616}:bv[65] <= z"
-	"required width exceeds bv-max-width" FAIL_REGEX "%[0-9]+:"
+	"required width exceeds the widest bitvector type" FAIL_REGEX "%[0-9]+:"
 	FLAGS --bv-widening REQUIRES bv)
 add_repl_test(normalize_cmd-bv_widened_plain_subtraction_is_not_pinned
 	"n x:bv[8] - y <= z" "%1: z !< x-y\n"

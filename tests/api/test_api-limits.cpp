@@ -731,7 +731,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		CHECK( repo.find("bv-widening") != nullptr );
 		restore_on_exit saved_elim(bv_definitional_elimination);
 		restore_on_exit saved_atoms(bv_defelim_max_atoms);
-		restore_on_exit saved_width(bv_max_width);
+		restore_on_exit saved_width(bv_max_width_option);
 		REQUIRE( repo.set_text("bv-definitional-elimination", "off")
 			.has_value() );
 		CHECK_FALSE( bv_definitional_elimination );
@@ -744,9 +744,15 @@ TEST_SUITE("Tau API - runtime limits") {
 		REQUIRE( repo.set_text("bv-defelim-max-atoms", "5").has_value() );
 		CHECK( bv_defelim_max_atoms == 5 );
 
-		// bv-max-width takes 0 as its default
+		// bv-max-width is retired: it takes 0 as its default, and the
+		// width widening may compute at stays the widest type
+		REQUIRE( repo.set_text("bv-max-width", "12").has_value() );
+		CHECK( bv_max_width_option == 12 );
+		CHECK( bv_max_width == bv_type_max_width );
+		CHECK( bv_width_cap() == bv_type_max_width );
 		REQUIRE( repo.set_text("bv-max-width", "0").has_value() );
-		CHECK( bv_max_width == bv_max_width_default );
+		CHECK( bv_max_width_option == bv_max_width_default );
+		CHECK( bv_max_width_default == bv_type_max_width );
 	}
 
 	// The case-split cap follows the block budgets: 0 = unlimited = SIZE_MAX.

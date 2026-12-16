@@ -2877,7 +2877,7 @@ These are type errors, each with what to write instead:
 * a shift, `<<` or `>>`, by anything but one written number: `x << {2}` is
   fine, `x << y`, `x << f(y)` and `x << ({1} + {1})` are refused, also
   under a cast. Under `overflow on` a shift by a variable stays as it was;
-* a width over `--bv-max-width` (default 1024).
+* a width over the widest bitvector type, `bv[65535]`.
 
 **Division and remainder by zero.** `x / 0` and `x % 0` have no value.
 Under `overflow off` an atom that holds a division or a remainder is true
@@ -2924,12 +2924,12 @@ The mode is off by default and changes nothing when disabled. Turn it on
 with:
 
 * the command line options `--bv-widening` (enable the mode; disabled
-  by default) and `--bv-max-width <n>` (cap the width the mode is
-  allowed to compute at; `0` sets the default 1024 again). Both apply whether Tau is run as a REPL or given a
-  specification file directly.
+  by default) and the retired `--bv-max-width <n>` (it has no effect: the
+  mode computes up to the widest bitvector type, `bv[65535]`). Both apply
+  whether Tau is run as a REPL or given a specification file directly.
 * the matching REPL options `bv-widening` (on/off, `set bv-widening on`) and
-  `bv-max-width` (numeric, `set bv-max-width <n>`; `0` sets the default 1024
-  again) — like `bv-case-split`, a BA-declared option with no
+  the retired `bv-max-width` (numeric, `set bv-max-width <n>`, no effect; `0`
+  sets the default 65535 again) — like `bv-case-split`, a BA-declared option with no
   dedicated `api<node>` setter of its own.
 
 **Semantics.** For every bitvector atomic formula (an equality, a
@@ -3211,22 +3211,22 @@ exactly as written, in modular semantics, with no diagnostic: the mode
 widens only atoms whose arithmetic it can see through completely. Expand
 such calls (or rewrite the atom without them) if it must be exact.
 
-**Cap.** `W` is bounded by `--bv-max-width`/`bv-max-width` (default 1024); a
+**Cap.** `W` is bounded by the widest bitvector type, `bv[65535]`; a
 formula that would need a wider computation fails cleanly instead of
 growing without bound. Exceeding it reports one error, and the command gives
 no answer:
 
 ```
-bv-widening: required width exceeds bv-max-width (limit=8 width=16)
+bv-widening: required width exceeds the widest bitvector type (limit=65535 width=80000)
 ```
 
 `sat`, `valid` and the other decisions print no verdict, and a `run` or an
 update of a specification that would exceed the cap is refused with the same
-error. The cap is never more than the widest bitvector type, `bv[65535]`,
-whatever the option says: past it the error says that the required width
-exceeds the widest bitvector type. A shift whose exact width does not fit
-in 64 bits, such as `x:bv[64] << {18446744073709551615}:bv[64]`, is past
-both, and its error gives no width.
+error. The cap is the widest bitvector type, `bv[65535]`; the option
+`bv-max-width`, which used to lower it (1024 by default), is retired and has
+no effect. A shift whose exact width does not fit in 64 bits, such as
+`x:bv[64] << {18446744073709551615}:bv[64]`, is past it too, and its error
+gives no width.
 
 **Cost.** The mode is inert — identical performance — when off. When on,
 a ground or lightly-quantified spec runs about as fast as the default mode;
@@ -5080,9 +5080,9 @@ question stopped there has no answer, so the command asking it gives none
 and reports the limit, `bitvector time limit reached (bv-solve-timeout, N s)`;
 0 by default, which runs the solver in the process
 with no limit), `--bv-widening` (exact, widened bitvector arithmetic
-instead of modular wraparound, off by default) and `--bv-max-width` (cap
-the width widening may compute at; 1024 by default, and `0` sets the
-default again); bv blasts only when both `--preprocessing`/`-B`
+instead of modular wraparound, off by default) and the retired
+`--bv-max-width` (no effect: widening computes up to the widest bitvector
+type, `bv[65535]`); bv blasts only when both `--preprocessing`/`-B`
 and `--bv-blasting` are on. Each option `--bv-<option>` reads
 `TAU_BV_<OPTION>` at start. In a build without bv, `--bv-blasting`,
 `--bv-blastdepth`, `--bv-case-split`, `--bv-case-split-max-tests`,
@@ -5382,7 +5382,7 @@ the entry below says otherwise: `spec-size-warn` reads `0` as off,
 `ltl-max-observations` and `ltl-max-game-aps` as 30,
 `ltl-self-check-steps` as no check,
 `ltl-mealy-max-states`, `ltl-mealy-max-edges` and `compile-max-table-edges`
-as none, and `bv-max-width` as 1024.
+as none, and `bv-max-width` as 65535.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the stored value.
@@ -5675,9 +5675,9 @@ command that asks it gives no answer and reports the limit:
 * `bv-widening`: the
 [exact, widened bitvector arithmetic mode](#exact-widened-arithmetic-mode).
 Off by default.
-* `bv-max-width`: cap on the width widening may compute at. 1024 by default.
-It is a hard ceiling that is never unlimited, so `set bv-max-width 0` sets the
-default 1024 again.
+* `bv-max-width`: no effect. Widening computes up to the widest bitvector
+type, `bv[65535]`, and a width past it is an error. 65535 by default; `set
+bv-max-width 0` sets that again.
 
 In a session built without bv, `set bv-blasting off` is an error
 (`Unknown option`) and changes nothing.

@@ -101,10 +101,10 @@ sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
 set bv-widening off
 sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4])
 
-# bv-max-width is the mode's companion numeric option: the widest computation
-# the mode may build, 1024 by default (set bv-max-width 0 sets the default
-# again rather than lifting the cap, unlike the budgets below). Exceeding it
-# is reported as an error and the command gives no answer; demo_2.4 shows it. The
+# bv-max-width is the mode's retired companion option: it has no effect, and
+# the mode computes up to the widest bitvector type, bv[65535] (the value it
+# reads, which set bv-max-width 0 restores). A formula needing more is
+# reported as an error and the command gives no answer; demo_2.4 shows it. The
 # command line twins are --bv-widening and --bv-max-width.
 
 get bv-max-width
