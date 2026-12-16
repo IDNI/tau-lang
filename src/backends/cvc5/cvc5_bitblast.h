@@ -153,6 +153,16 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 			return !read.contains(e.first);
 		});
 	};
+	// After the table ran out of nodes on work that began with `room` of
+	// them: frees what no later term reads and makes room for building the
+	// term again. False when that is not worth it, and the attempt declines.
+	auto make_room_to_redo = [&](size_t room) {
+		drop_values_read();
+		bdd.collect(each_value);
+		if (!bdd.worth_redoing(room)) return false;
+		bdd.grow_at_most(4 * room + max_nodes / 64);
+		return true;
+	};
 	std::vector<std::pair<Term, bool>> stack{ { f, false } };
 	while (!stack.empty()) {
 		auto [t, expanded] = stack.back();
@@ -162,9 +172,18 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 		if (!expanded) {
 			if (k == Kind::VARIABLE || k == Kind::CONSTANT) {
 				const size_t v = index.at(t);
+				const size_t room = bdd.room();
 				bits out(widths[v]);
 				for (size_t b = 0; b < widths[v]; ++b)
 					out[b] = bdd.var(bdd_var(v, b));
+				// Past the node limit var() returns F for the bits it
+				// could not make, so these bits are not the variable's:
+				// they are built again like any other term that ran out.
+				if (bdd.full) {
+					if (!make_room_to_redo(room)) return std::nullopt;
+					stack.push_back({ t, false });
+					continue;
+				}
 				val.emplace(t, std::move(out));
 				continue;
 			}
@@ -307,10 +326,7 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 		// ran out of, and a little more: one that needs more is declined
 		// at the cost of a small part of the table instead of all of it.
 		if (bdd.full) {
-			drop_values_read();
-			bdd.collect(each_value);
-			if (!bdd.worth_redoing(room)) return std::nullopt;
-			bdd.grow_at_most(4 * room + max_nodes / 64);
+			if (!make_room_to_redo(room)) return std::nullopt;
 			stack.push_back({ t, true });
 			continue;
 		}
