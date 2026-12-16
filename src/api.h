@@ -451,9 +451,10 @@ struct api {
 	 */
 	static void set_compile_max_table_edges(size_t n);
 	/**
-	 * @brief Seconds the cmake build of `tau compile` may take
-	 * (`compile_build_timeout`); past it the build is stopped and the
-	 * compile fails. 0 waits without bound. Default 3600.
+	 * @brief Retired: the option of the seconds the cmake build of
+	 * `tau compile` may take (`compile_build_timeout`) has no effect; the
+	 * build ends by itself or at the time or memory limit of the command.
+	 * Default 0.
 	 */
 	static void set_compile_build_timeout(size_t seconds);
 	/**
@@ -622,8 +623,8 @@ struct api {
 	/// The effective Mealy table edge bound of `tau gen` / `tau compile`
 	/// (default 400, 0 = no table).
 	static size_t get_compile_max_table_edges();
-	/// The effective build timeout of `tau compile` in seconds
-	/// (default 3600, 0 = no timeout).
+	/// The value of the retired build timeout option of `tau compile`; it
+	/// has no effect (default 0).
 	static size_t get_compile_build_timeout();
 	/// The effective BDD node cap of the variable-dependence test
 	/// (default 65536, 0 = unlimited).

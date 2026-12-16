@@ -271,20 +271,45 @@ TEST_SUITE("run_compile_script") {
 		CHECK(std::filesystem::is_directory(out + ".wasm"));
 	}
 
-	TEST_CASE("the build timeout stops a build that runs too long") {
+	// The retired option compile-build-timeout used to end a build after its
+	// count of seconds, whatever limits the user had set; now it has no
+	// effect, so a build that takes longer than it still finishes.
+	TEST_CASE("the retired build timeout does not stop a build") {
+		const std::string sdk = fake_sdk("slow_ok",
+			"execute_process(COMMAND \"${CMAKE_COMMAND}\" -E sleep 3)\n"
+			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
+		const std::string out = cg_tmp("_tau_fake_slow_ok_prog");
+		const size_t saved = compile_build_timeout;
+		api<node_t>::set_compile_build_timeout(1);
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "", {}, sdk, true);
+		compile_build_timeout = saved;
+		REQUIRE(r.has_value());
+		CHECK(r.value() == out);
+		CHECK(std::filesystem::exists(out));
+	}
+
+	// The limits of the command are the only bound of a build: past the
+	// time limit it is ended and the command reaches its limit.
+	TEST_CASE("the time limit of the command stops a build that runs too long") {
 		const std::string sdk = fake_sdk("slow",
 			"execute_process(COMMAND \"${CMAKE_COMMAND}\" -E sleep 60)\n"
 			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
 		const std::string out = cg_tmp("_tau_fake_slow_prog");
-		const size_t saved = compile_build_timeout;
-		api<node_t>::set_compile_build_timeout(1);
+		const size_t saved_limit = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
 		const auto start = std::chrono::steady_clock::now();
-		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
-			out, "", "", {}, sdk, true);
+		{
+			limits_scope command;
+			try {
+				compile_detail::run_compile_script(sdk,
+					sdk + "/artifact", out, "", "", {}, sdk, true);
+			} catch (const limit_reached& e) { reached = e.kind; }
+		}
 		const auto took = std::chrono::steady_clock::now() - start;
-		compile_build_timeout = saved;
-		CHECK(!r.has_value());
-		CHECK(report_has_attr(r.report(), idni::tau_lang::label::timeout));
+		time_limit_param = saved_limit;
+		CHECK(reached == limit_kind::time);
 		CHECK(took < std::chrono::seconds(30));
 		CHECK(!std::filesystem::exists(out));
 	}
