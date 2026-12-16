@@ -111,6 +111,24 @@ add_repl_test(realizable_cmd-independent_props-nlang_assumed_not_proven
 		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|independent propositions"
 	REQUIRES ltlsynt)
+# The warning that an nlang output atom is taken as feasible belongs to each
+# query, not to the process: a second query in the same session says it too.
+# Before, it was printed for the first query only.
+add_multiline_repl_test(realizable_cmd-nlang_assumption_warned_in_every_query
+	"taken as feasible.*: T[\r\n].*taken as feasible.*: T[\r\n]"
+	STDIN "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))\\nrealizable G (F (o2[t]:nlang = {it rains}:nlang))\\nq\\n"
+	ENV TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
+		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F[\r\n]|Assert|Abort"
+	REQUIRES ltlsynt)
+# control: a single query keeps its warning and its answer
+add_multiline_repl_test(realizable_cmd-nlang_assumption_warned_single_query
+	"taken as feasible.*: T[\r\n]"
+	STDIN "realizable G (F (o1[t]:nlang = {the sun is shining}:nlang))\\nq\\n"
+	ENV TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT= TAU_NLANG_MODEL=
+		TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY= TAU_NLANG_EFFORT=
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F[\r\n]|Assert|Abort"
+	REQUIRES ltlsynt)
 
 # the realizable command checks if a Tau specification is realizable and
 # prints T or F
