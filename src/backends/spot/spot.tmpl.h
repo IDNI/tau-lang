@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -108,7 +109,9 @@ inline constexpr size_t ltlsynt_max_list_chars = 131000;
 // shorter goes, since ltlsynt reads every other proposition of the formula
 // as the other kind; an error when that one does not fit either, or is
 // empty: with neither list ltlsynt sorts the propositions by their first
-// letter.
+// letter. The calls of this backend give ltlsynt_names_for the propositions
+// first, so that lists which do not fit are shortened by new names before
+// this error is met.
 inline result<void> add_proposition_lists(std::vector<std::string>& argv,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, size_t reserved = 0)
@@ -155,6 +158,256 @@ inline result<void> add_ltlsynt_propositions(std::vector<std::string>& argv,
 		return r;
 	argv.push_back(std::move(u));
 	return r;
+}
+
+// ── short names for propositions that do not fit a command line ──────────
+
+// Whether a character can be part of a name written without quotes in
+// Spot's formula syntax.
+inline bool spot_name_char(unsigned char c) {
+	return std::isalnum(c) || c == '_' || c == '.';
+}
+
+// The words of Spot's syntax that no proposition is written as without
+// quotes.
+inline bool spot_operator_word(const std::string& w) {
+	return w == "U" || w == "R" || w == "W" || w == "M" || w == "G"
+		|| w == "F" || w == "X" || w == "xor" || w == "true"
+		|| w == "false";
+}
+
+// @p text, a formula in Spot's syntax, with each proposition that @p to
+// names replaced by its value, written without quotes. A proposition is a
+// run of letters, digits, '_' and '.' that starts with no digit and is no
+// operator word (`Xa` is one name, not an operator and a name), or the text
+// of a quoted name, whose `\"` and `\\` stand for `"` and `\`. Everything
+// else stays as it is. When @p seen is given, it gets the name of every
+// proposition of @p text.
+inline std::string rename_spot_names(const std::string& text,
+	const std::map<std::string, std::string>& to,
+	std::set<std::string>* seen = nullptr)
+{
+	std::string out;
+	out.reserve(text.size());
+	auto put = [&](const std::string& name, size_t from, size_t to_) {
+		if (seen) seen->insert(name);
+		const auto it = to.find(name);
+		if (it != to.end()) out += it->second;
+		else out.append(text, from, to_ - from);
+	};
+	for (size_t i = 0; i < text.size(); ) {
+		const unsigned char c = (unsigned char) text[i];
+		if (c == '"') {
+			std::string name;
+			size_t j = i + 1;
+			while (j < text.size() && text[j] != '"') {
+				if (text[j] == '\\' && j + 1 < text.size()) ++j;
+				name += text[j++];
+			}
+			// a quote that is never closed is no name
+			if (j >= text.size()) { out.append(text, i, std::string::npos); break; }
+			put(name, i, ++j);
+			i = j;
+		} else if (spot_name_char(c)) {
+			size_t j = i;
+			while (j < text.size() && spot_name_char((unsigned char) text[j]))
+				++j;
+			const std::string word = text.substr(i, j - i);
+			if (std::isdigit(c) || spot_operator_word(word))
+				out += word;
+			else put(word, i, j);
+			i = j;
+		} else out += text[i++];
+	}
+	return out;
+}
+
+// What ltlsynt is given for a formula and its propositions.
+struct ltlsynt_names {
+	std::string formula;
+	std::vector<std::string> ins, outs, unobservable;
+	// The name each short name stands for; empty when no name was changed.
+	std::map<std::string, std::string> original;
+};
+
+// Whether @p ins, @p outs and @p unobservable, as add_ltlsynt_propositions
+// writes them, fit a command line.
+inline bool proposition_lists_fit(const std::vector<std::string>& ins,
+	const std::vector<std::string>& outs,
+	const std::vector<std::string>& unobservable)
+{
+	std::vector<std::string> argv;
+	return add_ltlsynt_propositions(argv, ins, outs, unobservable)
+		.has_value();
+}
+
+// The formula and propositions to hand to ltlsynt. Unchanged when
+// add_ltlsynt_propositions can write the lists. Otherwise every
+// proposition of the lists gets a short name in the formula and the lists:
+// `i<k>` for an input, `o<k>` for an output, `u<k>` for an input in
+// @p unobservable, k counting from 0 in the order of the lists within each
+// kind and skipping any name the formula or the lists already use. So a
+// proposition of the formula that is in no list keeps its name, and no
+// short name is another proposition's. The short lists are what must fit
+// a command line: the shorter of the inputs and the outputs, and the
+// hidden inputs. Whatever ltlsynt prints that names propositions
+// (restore_hoa_names, restore_aiger_names) must go back to the names that
+// were given. A name that is an output and also an input or a hidden input
+// is an error: ltlsynt reads a proposition as one kind only.
+inline result<ltlsynt_names> ltlsynt_names_for(const std::string& formula,
+	const std::vector<std::string>& ins,
+	const std::vector<std::string>& outs,
+	const std::vector<std::string>& unobservable)
+{
+	result<ltlsynt_names> r;
+	if (proposition_lists_fit(ins, outs, unobservable))
+		return r.with_value(ltlsynt_names{ formula, ins, outs,
+			unobservable, {} });
+	const std::set<std::string> hidden(unobservable.begin(),
+		unobservable.end());
+	// the names the short ones must differ from
+	std::set<std::string> used;
+	rename_spot_names(formula, {}, &used);
+	used.insert(ins.begin(), ins.end());
+	used.insert(outs.begin(), outs.end());
+	used.insert(unobservable.begin(), unobservable.end());
+	std::map<std::string, std::string> to;
+	ltlsynt_names names;
+	// the next number of each kind
+	std::map<char, size_t> number;
+	auto shorten = [&](const std::string& name, char kind,
+		std::vector<std::string>& list) -> bool
+	{
+		if (const auto it = to.find(name); it != to.end()) {
+			// a name twice in one list is one proposition
+			if (it->second.front() == kind) return true;
+			return false;
+		}
+		std::string s;
+		do s = std::string(1, kind) + std::to_string(number[kind]++);
+		while (used.contains(s));
+		names.original.emplace(s, name);
+		list.push_back(s);
+		to.emplace(name, std::move(s));
+		return true;
+	};
+	auto refuse = [&](const std::string& name) {
+		return r.with_error(code::solver_error, "the proposition "
+			+ truncate_for_message(name) + " is given to ltlsynt as "
+			"more than one kind of proposition (an input, an output or "
+			"a hidden input), so it cannot be given short names",
+			{{label::name, truncate_for_message(name)}});
+	};
+	for (const auto& p : unobservable)
+		if (!shorten(p, 'u', names.unobservable)) return refuse(p);
+	for (const auto& p : ins) {
+		// the hidden ones are in the list of ins when the caller gives them
+		// there too
+		if (hidden.contains(p)) continue;
+		if (!shorten(p, 'i', names.ins)) return refuse(p);
+	}
+	for (const auto& p : outs)
+		if (!shorten(p, 'o', names.outs)) return refuse(p);
+	names.formula = rename_spot_names(formula, to);
+	return r.with_value(std::move(names));
+}
+
+// The HOA text @p hoa of ltlsynt, whose `AP:` item names propositions by
+// the short names of @p original (ltlsynt_names::original), with the names
+// they stand for. A name of the item that is not short stays; the rest of
+// the text stays as it is. Nothing changes when @p original is empty.
+inline result<std::string> restore_hoa_names(const std::string& hoa,
+	const std::map<std::string, std::string>& original)
+{
+	result<std::string> r;
+	if (original.empty()) return r.with_value(hoa);
+	std::string out;
+	out.reserve(hoa.size());
+	// the lines up to `--BODY--` that are an item, a line that starts
+	// with a blank continues the line before it
+	size_t pos = 0;
+	auto next_line = [&](size_t at, size_t& end) {
+		const size_t eol = hoa.find('\n', at);
+		end = eol == std::string::npos ? hoa.size() : eol + 1;
+		std::string_view l(hoa.data() + at, (eol == std::string::npos
+			? hoa.size() : eol) - at);
+		if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+		return l;
+	};
+	while (pos < hoa.size()) {
+		size_t end;
+		const auto line = next_line(pos, end);
+		if (line == "--BODY--") break;
+		if (line.rfind("AP:", 0) != 0) {
+			out.append(hoa, pos, end - pos);
+			pos = end;
+			continue;
+		}
+		std::string item(line);
+		for (size_t more = end; more < hoa.size(); ) {
+			size_t e2;
+			const auto cont = next_line(more, e2);
+			if (cont.empty() || !hoa_scan::blank(cont[0])) break;
+			const size_t b = cont.find_first_not_of(" \t");
+			if (b != std::string_view::npos)
+				item += " " + std::string(cont.substr(b));
+			end = more = e2;
+		}
+		const auto ap = hoa_scan::ap_line(item);
+		if (!ap || ap->first < 0 || ap->second.size() < (size_t) ap->first)
+			return r.with_error(code::parse_error, "the `AP:` item of "
+				"the HOA of ltlsynt is malformed",
+				{{label::value, truncate_for_message(item)}});
+		std::ostringstream text;
+		text << "AP: " << ap->first;
+		for (size_t k = 0; k < (size_t) ap->first; ++k) {
+			const auto it = original.find(ap->second[k]);
+			text << ' ' << std::quoted(it == original.end()
+				? ap->second[k] : it->second);
+		}
+		out += text.str() + "\n";
+		pos = end;
+		break;
+	}
+	out.append(hoa, pos, std::string::npos);
+	return r.with_value(std::move(out));
+}
+
+// The AIGER text @p aag of ltlsynt with the names of its symbol table
+// (`i<k> name`, `l<k> name`, `o<k> name`) that are short names of
+// @p original replaced by the names they stand for; the comment after the
+// line `c` stays as it is.
+inline std::string restore_aiger_names(const std::string& aag,
+	const std::map<std::string, std::string>& original)
+{
+	if (original.empty()) return aag;
+	std::string out;
+	out.reserve(aag.size());
+	bool comment = false;
+	for (size_t pos = 0; pos < aag.size(); ) {
+		const size_t eol = aag.find('\n', pos);
+		const size_t end = eol == std::string::npos ? aag.size() : eol;
+		std::string_view line(aag.data() + pos, end - pos);
+		comment = comment || line == "c";
+		const size_t sp = line.find(' ');
+		if (!comment && sp != std::string_view::npos && sp >= 2
+			&& (line[0] == 'i' || line[0] == 'l' || line[0] == 'o')
+			&& std::isdigit((unsigned char) line[1]))
+		{
+			const auto it = original.find(std::string(line.substr(sp + 1)));
+			if (it != original.end()) {
+				out.append(line.substr(0, sp + 1));
+				out += it->second;
+				out += eol == std::string::npos ? "" : "\n";
+				pos = eol == std::string::npos ? aag.size() : eol + 1;
+				continue;
+			}
+		}
+		out.append(aag, pos, (eol == std::string::npos ? aag.size()
+			: eol + 1) - pos);
+		pos = eol == std::string::npos ? aag.size() : eol + 1;
+	}
+	return out;
 }
 
 // A verdict line is "REALIZABLE\n<hoa>" or "UNREALIZABLE\n", anywhere else
@@ -722,11 +975,15 @@ inline std::vector<std::string> strategy_constructions(
 // (with `label::timeout`).
 // @p exited_without_verdict is set when ltlsynt ran and exited with an
 // error code, neither missing from PATH nor stopped by the watchdog.
+// @p original: the names that the short names of the file, @p ins, @p outs
+// and `opts.unobservable_ins` stand for (ltlsynt_names::original); the
+// strategy comes back under the names they stand for.
 inline result<synthesis_verdict> synthesize_once(const std::string& path,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, std::optional<int> watchdog,
 	int timeout_sec, const synthesis_options& opts,
-	bool& exited_without_verdict)
+	bool& exited_without_verdict,
+	const std::map<std::string, std::string>& original = {})
 {
 	result<synthesis_verdict> r;
 	exited_without_verdict = false;
@@ -827,7 +1084,15 @@ inline result<synthesis_verdict> synthesize_once(const std::string& path,
 				: "internal error: ltlsynt did not verify the strategy",
 				{{label::value, truncate_for_message(verdict->body)}});
 	}
-	return r.with_value(synthesis_verdict{true, std::move(verdict->body)});
+	if (original.empty())
+		return r.with_value(synthesis_verdict{true,
+			std::move(verdict->body)});
+	// the strategy names the propositions as the caller gave them
+	if (opts.aiger)
+		return r.with_value(synthesis_verdict{true,
+			restore_aiger_names(verdict->body, original)});
+	TAU_TRY(auto strategy, restore_hoa_names(verdict->body, original));
+	return r.with_value(synthesis_verdict{true, std::move(strategy)});
 }
 
 inline result<synthesis_verdict> synthesize(const std::string& formula,
@@ -852,12 +1117,21 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 	// -F path avoids both shell-escaping and the Linux MAX_ARG_STRLEN
 	// limit (131072) that an inline --formula="..." argument hits once a
 	// formula grows (Algorithm B with many constants).
-	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang", formula + "\n"));
+	// Propositions that do not fit a command line go to ltlsynt under
+	// short names, and its strategy comes back under theirs. Every call
+	// below sends `names` and `sent`, never the lists of the caller; the
+	// check of a strategy reads it under the names of the caller.
+	TAU_TRY(auto names, ltlsynt_names_for(formula, ins, outs,
+		opts.unobservable_ins));
+	synthesis_options sent = opts;
+	sent.unobservable_ins = names.unobservable;
+	TAU_TRY(auto tmp, fs::temp_file::create("tau_lang",
+		names.formula + "\n"));
 
 	bool exited = false;
-	synthesis_options used = opts;
-	auto first = synthesize_once(tmp.path(), ins, outs, budget.left(),
-		timeout_sec, opts, exited);
+	synthesis_options used = sent;
+	auto first = synthesize_once(tmp.path(), names.ins, names.outs,
+		budget.left(), timeout_sec, sent, exited, names.original);
 	// A construction that gave up on the formula for want of acceptance
 	// sets (ltlsynt_give_up_line) leaves the verdict to the next one
 	// (constructions_after_give_up). One asked for (ltl-synth-algo) chooses
@@ -878,10 +1152,11 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 			const auto next_algos = constructions_after_give_up(opts.algo);
 			bool decided = false;
 			for (const auto& algo : next_algos) {
-				synthesis_options again = opts;
+				synthesis_options again = sent;
 				again.algo = algo;
-				auto next = synthesize_once(tmp.path(), ins, outs,
-					budget.left(), timeout_sec, again, exited);
+				auto next = synthesize_once(tmp.path(), names.ins,
+					names.outs, budget.left(), timeout_sec, again, exited,
+					names.original);
 				if (!next.has_value() && ltlsynt_give_up(next.report())) {
 					append_rejected_candidate(r, gave_up,
 						construction_name(algo), std::move(next).report());
@@ -949,7 +1224,8 @@ inline result<synthesis_verdict> synthesize(const std::string& formula,
 			r.report().count("ltlsynt_relaunches", (size_t) 1);
 		}
 		auto got = k == 0 ? std::move(first) : synthesize_once(tmp.path(),
-			ins, outs, left, timeout_sec, now, exited);
+			names.ins, names.outs, left, timeout_sec, now, exited,
+			names.original);
 		if (!got.has_value() || !got.value().realizable) {
 			const bool answered = got.has_value();
 			// a construction the time ran out on leaves none to the next
@@ -1016,7 +1292,8 @@ inline result<std::string> synthesize_game_once(const std::string& formula,
 	const std::vector<std::string>& ins,
 	const std::vector<std::string>& outs, const tool_budget& budget,
 	const std::string& algo,
-	const std::vector<std::string>& unobservable_ins)
+	const std::vector<std::string>& unobservable_ins,
+	const std::map<std::string, std::string>& original = {})
 {
 	result<std::string> r;
 	const auto watchdog = budget.left();
@@ -1074,7 +1351,9 @@ inline result<std::string> synthesize_game_once(const std::string& formula,
 		return r.with_error(code::solver_error,
 			"ltlsynt --print-game-hoa produced no game");
 	}
-	return r.with_value(std::move(spawned.value()));
+	// the game names the propositions as the caller gave them
+	TAU_TRY(auto game, restore_hoa_names(spawned.value(), original));
+	return r.with_value(std::move(game));
 }
 
 inline result<std::string> synthesize_game(const std::string& formula,
@@ -1094,8 +1373,15 @@ inline result<std::string> synthesize_game(const std::string& formula,
 	const tool_budget budget(timeout_sec);
 	// no game of an ltlsynt that answers some formulas wrongly
 	if (result<std::string> r; !r.merge_ok(check_ltlsynt(budget))) return r;
-	auto game = synthesize_game_once(formula, ins, outs, budget, algo,
-		unobservable_ins);
+	// as in synthesize: short names for propositions that do not fit a
+	// command line, the game under the names of the caller
+	result<std::string> unnamed;
+	auto got = unnamed.merge_take(ltlsynt_names_for(formula, ins, outs,
+		unobservable_ins));
+	if (!got) return unnamed;
+	const ltlsynt_names& names = *got;
+	auto game = synthesize_game_once(names.formula, names.ins, names.outs,
+		budget, algo, names.unobservable, names.original);
 	std::optional<std::string> why;
 	if (!game.has_value()) why = ltlsynt_give_up(game.report());
 	if (!why) return game;
@@ -1103,8 +1389,8 @@ inline result<std::string> synthesize_game(const std::string& formula,
 	// next one that does not, with a warning
 	const auto next_algos = constructions_after_give_up(algo);
 	for (const auto& a : next_algos) {
-		auto next = synthesize_game_once(formula, ins, outs, budget, a,
-			unobservable_ins);
+		auto next = synthesize_game_once(names.formula, names.ins,
+			names.outs, budget, a, names.unobservable, names.original);
 		if (!next.has_value() && ltlsynt_give_up(next.report())) continue;
 		if (next.has_value())
 			next.warning(give_up_warning(algo, *why, "game", a));
