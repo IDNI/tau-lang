@@ -171,15 +171,27 @@ inline bool read_as_operator(const std::string& s) {
 		!= std::string_view::npos;
 }
 
+// Whether the name starts with a word Tau reads as a prefix operator, with or
+// without a space after it: `oncereq[t]` is `once req[t]` there.
+inline bool starts_with_operator_word(const std::string& s) {
+	static const char* words[] = { "always", "sometimes", "once",
+		"historically" };
+	for (const char* w : words)
+		if (s.size() > std::string_view(w).size()
+			&& s.starts_with(w)) return true;
+	return false;
+}
+
 } // namespace tlsf_detail
 
 /**
  * @brief The Tau specification of the TLSF basic specification @p text.
  * @return The specification text, with a stream definition per signal; an
  * error for text that is not TLSF basic, for strict or Moore semantics, for
- * a signal whose name Tau reads as an operator or keeps for its own streams
- * (is_reserved_stream_name), and for a signal declared both as an input and
- * as an output.
+ * a signal whose name Tau reads as an operator, or as one in front of the
+ * rest of the name (G, F, O, H, A, E, always, sometimes, once, historically),
+ * or keeps for its own streams (is_reserved_stream_name), and for a signal
+ * declared both as an input and as an output.
  */
 inline result<std::string> tlsf_to_tau(const std::string& text) {
 	using namespace tlsf_detail;
@@ -233,6 +245,12 @@ inline result<std::string> tlsf_to_tau(const std::string& text) {
 					"a TLSF signal starts with a letter that Tau reads "
 					"as an operator (G, F, O, H, A or E) before the rest "
 					"of the name; rename the signal",
+					{{label::name, a}});
+				if (starts_with_operator_word(a)) return rv.with_error(
+					code::unsupported_operation,
+					"a TLSF signal starts with a word that Tau reads as "
+					"an operator (always, sometimes, once or historically) "
+					"before the rest of the name; rename the signal",
 					{{label::name, a}});
 				if (is_reserved_stream_name(a)) return rv.with_error(
 					code::unsupported_operation,
