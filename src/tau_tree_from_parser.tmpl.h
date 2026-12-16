@@ -162,6 +162,8 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 	auto m_get = [&m](tref t) -> const tree<node>& { return get(m.at(t)); };
 
 	result<tref> r;
+	// one warning per parse, whatever the number of nlang types written
+	bool nlang_warned = false;
 
 	auto transformer = [&](tref t, [[maybe_unused]] tref parent) {
 		if (m_ex(t)) return true; // already transformed
@@ -360,6 +362,14 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				for (tref c : ptr.children()) ch.push_back(c);
 				// type_name's interned data is a string-pool id.
 				size_t name_data = m_get(ch[0]).get_string_id();
+				// nlang is defunct: a constant or type of it is
+				// warned about where it is first accepted
+				if (!nlang_warned && pack_owns_ba_type_name<node>("nlang")
+					&& m_get(ch[0]).get_string() == "nlang")
+				{
+					nlang_warned = true;
+					r.warning(std::string(messages::nlang_defunct));
+				}
 				x = ch.size() == 2
 					? get(node(nt, name_data, is_term, ba_type),
 						m_ref(ch[1]))

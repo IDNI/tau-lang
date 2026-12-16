@@ -130,7 +130,11 @@ add_repl_test(ba_options-nlang_fallback_on_for_a_named_model
 add_env_error_test(ba_options-nlang_provider_env_bad_word
 	TAU_NLANG_PROVIDER=nobody REQUIRES nlang)
 add_repl_test(ba_options-nlang_help_lists_the_text_options "help set"
-	"nlang-provider +LLM oracle API" NO_FAIL_REGEX NO_TRACE REQUIRES nlang)
+	"nlang-provider +defunct: LLM oracle API" NO_FAIL_REGEX NO_TRACE REQUIRES nlang)
+# nlang is defunct: the help text of every option of it says so
+add_repl_test(ba_options-nlang_help_says_defunct "help set"
+	"nlang-api-key +defunct: LLM oracle API key" NO_FAIL_REGEX NO_TRACE
+	REQUIRES nlang)
 # A flag given on the command line is written even when it repeats the value
 # in force before the options that follow it apply.
 add_repl_test(ba_options-nlang_fallback_flag_given_off "get nlang-fallback"

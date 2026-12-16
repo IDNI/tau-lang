@@ -171,7 +171,7 @@ add_repl_test(self_check_stop-hidden_tester_win
 set(_self_check_no_nlang_key TAU_NLANG_PROVIDER= TAU_NLANG_ENDPOINT=
 	TAU_NLANG_MODEL= TAU_NLANG_API_KEY= OPENAI_API_KEY= ANTHROPIC_API_KEY=
 	TAU_NLANG_EFFORT=)
-set(_self_check_unchecked_nlang "the self-check did not run, so the verdict is not checked: the program of this verdict needs nlang-api-key, which is missing or not set up here\n")
+set(_self_check_unchecked_nlang "the self-check did not run, so the verdict is not checked: the program of this verdict needs nlang-api-key, which is missing or not set up here; nlang is defunct: do not rely on it, its answers come from an LLM oracle and are not reproducible\n")
 add_repl_test(self_check_stop-nlang_without_a_key_sat_stands
 	"sat !(T S (o1[t]:nlang != {it rains}:nlang))"
 	"${_self_check_unchecked_nlang}.*%1: T\n" NO_TRACE
