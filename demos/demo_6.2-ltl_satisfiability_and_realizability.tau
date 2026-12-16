@@ -4,8 +4,8 @@
 ## Formulas using until/release/weak_until/since/trigger or nested liveness
 ## (G (F ...)) are decided by calling ltlsynt (from Spot), which tau looks for
 ## in spot-bin (TAU_SPOT_BIN), then in the Spot folder of a Tau package, then
-## on the PATH. Without one those commands end with a configuration error and
-## give no verdict.
+## on the PATH. Without one those commands end with a configuration error that
+## names it and give no verdict.
 
 # A temporal formula describes a reactive system: at each time point the
 # environment picks the input streams i1, i2, ..., and the system answers
