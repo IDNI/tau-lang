@@ -722,6 +722,14 @@ struct adt_tuple_writer {
 	adt_tuple_writer(std::unique_ptr<serialized_constant_output_stream> physical,
 		const adt_stream_layout<node>& layout);
 	/**
+	 * @brief Build a writer for one interpreter plan.
+	 * If a component has no stream in @p outputs, no row can complete.
+	 * Keep the physical stream for later plans and discard member values.
+	 */
+	adt_tuple_writer(std::unique_ptr<serialized_constant_output_stream> physical,
+		const adt_stream_layout<node>& layout,
+		const subtree_map<node, size_t>& outputs);
+	/**
 	 * @brief Buffer @p leaf at @p path for @p time_point.
 	 *
 	 * Once every layout component for @p time_point has been collected,
@@ -747,6 +755,8 @@ struct adt_tuple_writer {
 		return physical;
 	}
 private:
+	bool connected = true;
+
 	/// @brief Format @p leaves as one nested tuple literal, members in
 	/// layout order, nesting rebuilt from their paths (wire format).
 	std::string format(const std::map<std::vector<size_t>, std::string>& leaves) const;

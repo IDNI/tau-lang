@@ -4,6 +4,7 @@
 #include "utility/term.h"
 #include "adt_parser.generated.h"
 
+#include <algorithm>
 #include <filesystem>
 
 #undef LOG_CHANNEL_NAME
@@ -1125,6 +1126,20 @@ void adt_member_input_stream<node>::reject(size_t time_point) {
 template <NodeType node>
 adt_tuple_writer<node>::adt_tuple_writer(
 	std::unique_ptr<serialized_constant_output_stream> physical,
+	const adt_stream_layout<node>& layout,
+	const subtree_map<node, size_t>& outputs)
+	: adt_tuple_writer(std::move(physical), layout)
+{
+	// Each plan builds new adapters. A missing member cannot arrive
+	// later on this writer, even if a revision connects that member.
+	connected = std::ranges::all_of(layout.components, [&](const auto& c) {
+		return c.io_var && outputs.contains(c.io_var->get());
+	});
+}
+
+template <NodeType node>
+adt_tuple_writer<node>::adt_tuple_writer(
+	std::unique_ptr<serialized_constant_output_stream> physical,
 	const adt_stream_layout<node>& layout)
 	: physical(std::move(physical)), layout(layout)
 {
@@ -1188,6 +1203,7 @@ result<void> adt_tuple_writer<node>::collect(size_t time_point,
 					+ adt_path_str(path)},
 			 {label::time_point, time_point}});
 	}
+	if (!connected) return r.with_value();
 	auto& rec = pending[time_point];
 	rec[path] = leaf;
 	if (rec.size() < layout.components.size())
