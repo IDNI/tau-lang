@@ -9341,6 +9341,7 @@ std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i) {
 			!= i.time_point - 1) continue;
 		if (i.ctx.type_of(var)
 			!= get_ba_type_id<node>(tau_type<node>())) continue;
+		if (get_var_name<node>(v) == "this") continue;
 		if (tref rule = unpack_tau_constant<node>(val))
 			if (auto w = implicit_always_warning<node>(rule))
 				warnings.push_back(std::move(*w));
@@ -9379,8 +9380,8 @@ void warn_if_update_dropped(interpreter<node>& i,
 			<< truncate_for_message(TAU_TO_STR(written)) << "; it is false "
 			"at the values the run has chosen for its uninterpreted "
 			"constants; no update was performed\n";
-		return;
 	}
+	std::set<std::string> rule_inputs;
 	for (const auto& [var, val] : i.memory) {
 		if (!tau::get(var).is(tau::bf)) continue;
 		tref v = tau::trim(var);
@@ -9393,17 +9394,19 @@ void warn_if_update_dropped(interpreter<node>& i,
 			!= get_ba_type_id<node>(tau_type<node>())) continue;
 		// The interpreter itself writes the running specification
 		// into `this` at every step (step()): no rule was given there.
-		if (get_var_name<node>(v) == "this") continue;
+		const auto& name = get_var_name<node>(v);
+		if (name == "this") continue;
 		tref rule = unpack_tau_constant<node>(val);
 		if (!rule || tau::get(rule).equals_F()) continue;
 		// A rule constrains streams; a plain value does not.
 		if (!tau::get(rule).find_top(is_child<node, tau::io_var>))
 			continue;
-		LOG_WARNING << "An update rule was provided on input stream "
-			<< get_var_name<node>(v) << " but the update stream u "
-			"solved to 0; the rule was not applied\n";
-		return;
+		rule_inputs.insert(name);
 	}
+	for (const auto& name : rule_inputs)
+		LOG_WARNING << "An update rule was provided on input stream "
+			<< name << " but the update stream u "
+			"solved to 0; the rule was not applied\n";
 }
 
 /** @internal @copydoc has_free_vars @endinternal */
