@@ -559,6 +559,17 @@ add_repl_test(solver_cmd-type_option-agrees "solve --sbf (x:sbf != 0)" ":sbf"
 add_repl_test(solver_cmd-type_option-conflict "solve --sbf (x:bv[8] != 0)"
 	"solve names a type the formula contradicts" NO_FAIL_REGEX NO_TRACE REQUIRES bv)
 
+# Options that contradict each other are refused, not resolved by taking the
+# first; repeating one option is harmless.
+add_repl_test(solver_cmd-options-min_and_max "solve --min --max (x:sbf != 0)"
+	"solve got contradictory options" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(solver_cmd-options-max_and_min "solve --max --min (x:sbf != 0)"
+	"solve got contradictory options" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(solver_cmd-options-two_types "solve --sbf --tau (x = y)"
+	"solve got contradictory options" NO_FAIL_REGEX NO_TRACE)
+add_repl_test(solver_cmd-options-repeated "solve --min --minimum (x:sbf != 0)"
+	"x := " FAIL_REGEX "contradictory" NO_TRACE)
+
 # --min and --max answer an extreme of the whole formula: a path whose
 # solutions have no extreme, or another extreme of a path, is not lost.
 add_repl_test(solver_cmd-max_of_a_union_without_maximum

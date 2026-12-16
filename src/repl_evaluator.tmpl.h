@@ -1490,6 +1490,25 @@ tref get_solver_cmd_type(tref n) {
 	return type ? tau::get(tau::typed, type) : nullptr;
 }
 
+/// @brief Whether the solve command tree @p n gives contradictory options:
+/// both `--min` and `--max`, or two different `--<type>`. Repeating one
+/// option is harmless.
+template <NodeType node>
+bool has_contradictory_solver_options(tref n) {
+	using tau = tree<node>;
+	tref options = tau::get(n).find_top(is<node, tau::solve_options>);
+	if (!options) return false;
+	std::set<typename node::type> modes;
+	for (tref m : tau::get(options).select_all(is<node, tau::solver_mode>))
+		modes.insert(tau::get(m)[0].get_type());
+	// compared as written: looking the trees up in the type registry
+	// would register these raw option trees in it
+	std::set<std::string> types;
+	for (tref t : tau::get(options).select_all(is<node, tau::type>))
+		types.insert(tau::get(t).to_str());
+	return modes.size() > 1 || types.size() > 1;
+}
+
 /// @brief Print a solve command's result to @p out: "no solution" for
 /// nullopt, otherwise one `var := value` line per assignment. bf_t/bf_f
 /// values are rendered as the typed one/zero constant of the variable's own
@@ -1629,6 +1648,13 @@ void repl_evaluator<BAs...>::solve_cmd(const tt& n) {
 		print_error(code::invalid_argument, "solve read `--` as two "
 			"semantic negations of its formula; put the formula in "
 			"parentheses to pass an option: solve --min (x = y)");
+		return;
+	}
+	// the first option of a kind would win silently over a later one
+	if (has_contradictory_solver_options<node>(n.value())) {
+		print_error(code::invalid_argument, "solve got contradictory "
+			"options: give at most one of --min and --max, and at "
+			"most one type");
 		return;
 	}
 	// --min and --max use the coordinates as written, including those
