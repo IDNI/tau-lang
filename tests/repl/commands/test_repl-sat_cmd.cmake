@@ -695,6 +695,35 @@ add_repl_test(sat_cmd-block_condition_path_quantifier_unknown
 add_repl_test(sat_cmd-block_condition_qlt_game_unknown
 	"sat <:c>:qlt = {2}:qlt && { T U (<:c>:qlt = {2}:qlt) }:tau = 0"
 	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort" REQUIRES qlt)
+# A constant of a finite type has finitely many values, so the block is read
+# at each of them: over bv[2], four. `o1 > c` has a program for c = 0, 1, 2
+# and none for c = 3, so the block is empty exactly at c = 3: F there and T
+# at c = 2, never the refusal.
+add_repl_test(sat_cmd-block_condition_bv_values_empty_at_the_last
+	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-block_condition_bv_values_nonempty_at_another
+	"sat { always (o1[t]:bv[2] > <:c>:bv[2]) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+# The same read through a path quantifier, which the probe of the stand-in
+# input cannot keep rigid: `E G (i1 > c)` has a path for c = 0, 1, 2 and
+# none for c = 3.
+add_repl_test(sat_cmd-block_condition_bv_path_quantifier_values_empty
+	"fragment ctl_star. sat { E(G(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {3}:bv[2]"
+	"%1: F[\r\n]" FAIL_REGEX "%1: T|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+add_repl_test(sat_cmd-block_condition_bv_path_quantifier_values_nonempty
+	"fragment ctl_star. sat { E(G(i1[t]:bv[2] > <:c>:bv[2])) }:tau != 0 && <:c>:bv[2] = {2}:bv[2]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|UNKNOWN|rror|Assert|Abort|Segmentation"
+	REQUIRES ltlsynt bv)
+# control: a constant of an infinite type (sbf) is not read value by value,
+# so a path quantifier beside it still gives no condition: F (the block is
+# empty at c = 1) or the refusal, never T.
+add_repl_test(sat_cmd-block_condition_sbf_path_quantifier_not_enumerated
+	"fragment ctl_star. sat { E(G(i1[t]:sbf != 0 && <:c>:sbf = 0)) }:tau != 0 && <:c>:sbf = 1"
+	"%1: F|UNKNOWN" FAIL_REGEX "%1: T|Assert|Abort|Segmentation" REQUIRES ltlsynt sbf)
 # A rigid operand of a temporal operator is the same at every step: T U P
 # is P, so lifting the block's condition leaves no game to decide it.
 add_repl_test(sat_cmd-block_condition_qlt_until_lifted
