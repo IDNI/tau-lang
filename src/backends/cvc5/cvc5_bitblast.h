@@ -117,6 +117,8 @@ inline std::optional<bool> cvc5_bitblast_sat(const cvc5::Term& f,
 	size_t max_w = 1;
 	for (size_t w : widths) max_w = std::max(max_w, w);
 
+	// node ids are 32-bit: a larger limit could never be reached
+	max_nodes = std::min(max_nodes, data_bdd::max_ids - 1);
 	// the memo of the operations grows with them; past four entries a
 	// node the attempt costs more than it is worth
 	data_bdd bdd(max_nodes, 4 * max_nodes);

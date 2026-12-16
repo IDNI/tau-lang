@@ -235,6 +235,13 @@ TEST_SUITE("Bool engine members") {
 		}
 	}
 
+	TEST_CASE("evaluation under an assignment that lacks a variable throws") {
+		bdd_init<Bool>();
+		auto f = hb::bit(true, 1) & hb::bit(true, 2);
+		std::map<int_t, Bool> m{ { 1, Bool(true) } };
+		CHECK_THROWS_AS(f->eval(m), std::out_of_range);
+	}
+
 	TEST_CASE("substitution and conditioning agree with composition") {
 		bdd_init<Bool>();
 		for (unsigned t = 0; t < 256; t += 7) {

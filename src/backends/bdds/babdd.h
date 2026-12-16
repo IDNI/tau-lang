@@ -11,6 +11,7 @@
 #include <variant>
 #include <cstdint>
 #include <cassert>
+#include <stdexcept>
 #include <memory>
 #include <functional>
 #include <algorithm>
@@ -983,9 +984,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if constexpr (is_bool) {
 			while (!leaf(x)) {
 				const bdd_node_t n = get_node(x);
-				auto it = m.find(static_cast<int_t>(n.v));
-				assert(it != m.end());
-				x = it->second == true ? n.h : n.l;
+				// at() throws for a missing variable, in a release
+				// build too, where an assert is compiled out
+				x = m.at(static_cast<int_t>(n.v)) == true ? n.h : n.l;
 			}
 			return Bool(x == T);
 		} else {
@@ -1002,10 +1003,9 @@ struct bdd : std::conditional_t<std::is_same_v<B, Bool>,
 		if (auto it = memo.find(x); it != memo.end()) return it->second;
 		const bdd_node_t n = get_node(x);
 		B a = eval(n.h, m, memo), b = eval(n.l, m, memo);
-		auto it = m.find(static_cast<int_t>(n.v));
-		assert(it != m.end());
-		return memo.emplace(x, (it->second & a) | (~it->second & b))
-			.first->second;
+		// at() throws for a missing variable, in a release build too
+		const B& v = m.at(static_cast<int_t>(n.v));
+		return memo.emplace(x, (v & a) | (~v & b)).first->second;
 	}
 
 	// remove the leftmost single clause in the bdd
