@@ -81,10 +81,11 @@ TEST_SUITE("self-check of every route") {
 		CHECK(self_checked(r.report()));
 	}
 
-	// An input-free formula the LTL pipeline gives no verdict for is decided
-	// by its satisfiability, and that T is checked on the program `run`
-	// makes. `run` has none for a data quantifier under F, so the answer is
-	// the internal error of the check, as `run` refuses it. Before: T.
+	// A T is checked on the program `run` makes, and the two agree: either
+	// both have an answer, or the check fails as `run` does. The bitvector
+	// quantifier under F is one proposition of the skeleton, so the LTL
+	// pipeline decides it; before it had none, satisfiability gave T, and
+	// `run` refused the formula.
 	TEST_CASE("the sat fallback agrees with run") {
 		const std::string text =
 			"F(all x:bv[8] (o147[t]:bv[8] * x = {0}:bv[8]))";
@@ -132,12 +133,13 @@ TEST_SUITE("self-check of every route") {
 	}
 
 	// ltl_self_check gives a finding as one sentence. `run` builds no
-	// program for a data quantifier under F (above).
+	// program for a data quantifier with a temporal operator in its scope
+	// under F: the skeleton has no proposition for it.
 	TEST_CASE("ltl_self_check names a program that cannot be built"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		auto fm = api<node_t>::get_formula(
-			"F(all x:bv[8] (o151[t]:bv[8] * x = {0}:bv[8]))");
+			"F(all x G(o151[t]:bv[8] = x:bv[8]))");
 		REQUIRE(fm.has_value());
 		auto found = ltl_self_check<node_t>(fm.value(), 4);
 		INFO(report_of(found.report()));

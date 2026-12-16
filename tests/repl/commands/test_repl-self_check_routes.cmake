@@ -64,10 +64,11 @@ add_repl_test(self_check_routes-semantic_negation
 	FAIL_REGEX "%1: F\n.*found no solution|could not run step [0-9]+: .*o1\\[5\\] := |%1: T|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# An input-free specification the LTL pipeline gives no verdict for is
-# decided by its satisfiability, and that T is checked too: `run` has no
-# strategy for it (a data quantifier under F), so the program cannot be
-# built. Before: %1: T, then the run is refused.
+# An input-free specification: its T is checked on the program `run` makes,
+# and the pair is consistent. The bitvector quantifier under F is one
+# proposition of the skeleton, so the LTL pipeline decides it (o1 = 0
+# meets it); before it had none, satisfiability gave T, and the run was
+# refused.
 add_repl_test(self_check_routes-sat_fallback
 	"realizable F(all x:bv[8] (o1[t]:bv[8] * x = {0}:bv[8])). run 3 steps F(all x:bv[8] (o1[t]:bv[8] * x = {0}:bv[8]))."
 	"Tau contradicts itself: [^\n]*could not be built: [^\n]+\n.*Tau specification is not executable|%1: T\n.*o1\\[2\\] := "

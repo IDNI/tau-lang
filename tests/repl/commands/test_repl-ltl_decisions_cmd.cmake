@@ -50,6 +50,30 @@ endforeach()
 add_repl_test(ltl_decisions-quantifier_under_temporal_without_input_passes_its_error_on
 	"realizable F (all x G (o1[t]:bv[8] = x:bv[8]))" "${_no_prop}"
 	NO_TRACE FAIL_REGEX "UNKNOWN|%[0-9]+: [TF]|Aborted|core dumped" REQUIRES bv)
+# A bitvector quantifier with no temporal operator in its scope is one
+# proposition of the skeleton, the quantifier kept inside, which the data
+# game decides closed. For all x, o1 * x = i1 * x exactly when o1 = i1
+# (x = 1), which the system meets at once. Before: the refusal above.
+add_repl_test(ltl_decisions-bv_quantifier_under_temporal_realizable
+	"realizable F(all x:bv[8] (o1[t]:bv[8] * x = i1[t]:bv[8] * x))"
+	"%1: T[\r\n]" NO_TRACE
+	FAIL_REGEX "UNKNOWN|could not be decided|contradicts itself|%1: F|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
+# The same quantifier asks o1[t-1] = i1[t] from step 1 on: the system would
+# have to predict the input, which the environment then sets apart.
+# Before: the refusal above.
+add_repl_test(ltl_decisions-bv_quantifier_under_temporal_unrealizable
+	"realizable G(all x:bv[8] (o1[t-1]:bv[8] * x = i1[t]:bv[8] * x))"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "UNKNOWN|could not be decided|contradicts itself|%1: T|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
+# Control, F before and after: the same specification without the
+# quantifier.
+add_repl_test(ltl_decisions-bv_quantifier_under_temporal_control
+	"realizable G(o1[t-1]:bv[8] = i1[t]:bv[8])"
+	"%1: F[\r\n]" NO_TRACE
+	FAIL_REGEX "UNKNOWN|could not be decided|%1: T|Aborted|core dumped"
+	REQUIRES ltlsynt bv)
 # a positional atom under F reads one value of the trace: a latch bit takes
 # it at its step and keeps it
 add_repl_test(ltl_decisions-positional_under_F_latched

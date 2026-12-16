@@ -235,9 +235,47 @@ static bool reads_one_fixed_step(tref n) {
 	return step.has_value();
 }
 
+// Whether @p n is a data quantifier over streams that is one proposition of
+// the skeleton whole, with the quantifier kept inside: a step formula that
+// the normalizer left quantified. Its comparisons read a bound variable, so
+// they are no propositions apart; the data game decides the whole formula
+// in the closed mode of its regions (closed_decision_type), which needs
+// every stream and every variable of it of the types of one owner that
+// decides closed formulas over them (bv, over any of its widths). Over any
+// other type the quantifier stays no proposition, and the skeleton refuses
+// it. A body holding a node the skeleton keeps, a call, a fixed step or a
+// read the finite held copy delays is no step formula.
+template <NodeType node>
+static bool is_closed_quantified_proposition(tref n) {
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (!is_child_quantifier<node>(n) || !has_io_var<node>(n)
+		|| reads_constant<node>(n) || reads_fixed_step<node>(n)
+		|| observation_delay<node>(n) != 0) return false;
+	if (t.find_top([](tref m) {
+		const auto& x = tau::get(m);
+		return is_skeleton_operator<node>(m) || x.child_is(tau::wff_ref)
+			|| x.child_is(tau::wff_semantic_neg)
+			|| x.child_is(tau::wff_A) || x.child_is(tau::wff_E);
+	})) return false;
+	std::optional<size_t> tid, owner;
+	bool several = false;
+	for (tref v : t.select_all(is<node, tau::variable>)) {
+		const size_t type = find_ba_type<node>(v);
+		const auto o = pack_owner_index<node>(type);
+		if (!o || (owner && *owner != *o)) return false;
+		if (!tid) tid = type, owner = o;
+		else if (type != *tid) several = true;
+	}
+	if (!tid || !pack_type_decides_closed<node>(*tid)) return false;
+	return !several || pack_type_decides_closed_across_types<node>(*tid);
+}
+
 // Whether @p n is one proposition of the skeleton. A quantifier and a
 // definition call keep their comparisons apart: the data game encodes
-// streams, not bound variables, and a call is no formula yet. A negation
+// streams, not bound variables, and a call is no formula yet. A quantifier
+// is one proposition whole where the data game decides it closed
+// (is_closed_quantified_proposition). A negation
 // stays in the skeleton, so `δ` and `!δ` are one proposition. A subformula
 // reading one fixed step only is one (reads_one_fixed_step); one reading
 // any other fixed step is not.
@@ -248,6 +286,7 @@ static bool is_data_proposition(tref n) {
 	if (t.has_child() && is_constant_comparison<node>(n)) return true;
 	if (!t.has_child() || !has_io_var<node>(n)) return false;
 	if (is_aba_comparison<node>(n)) return true;
+	if (is_closed_quantified_proposition<node>(n)) return true;
 	if (!ltl_subformula_propositions() || !t.is(tau::wff)
 		|| t.child_is(tau::wff_neg) || t.child_is(tau::wff_parenthesis))
 			return false;
@@ -269,7 +308,8 @@ static bool is_data_proposition(tref n) {
 // subformula that reads no stream and holds no node the skeleton keeps. A
 // comparison reading a fixed step stays apart, since the step counter may
 // erase it (collect_hoist_conjuncts) or latch it, and the group must not
-// change then.
+// change then. A quantified proposition stays one of its own: joined with
+// other operands it would hold a quantifier, which no group may.
 template <NodeType node>
 static bool is_data_operand(tref n) {
 	using tau = tree<node>;
@@ -277,7 +317,8 @@ static bool is_data_operand(tref n) {
 	if (t.child_is(tau::wff_neg) || t.child_is(tau::wff_parenthesis))
 		return is_data_operand<node>(t[0].first());
 	return (is_data_proposition<node>(n) && !reads_fixed_step<node>(n)
-			&& observation_delay<node>(n) == 0)
+			&& observation_delay<node>(n) == 0
+			&& !is_closed_quantified_proposition<node>(n))
 		|| (!has_io_var<node>(n) && !t.find_top(is_skeleton_operator<node>));
 }
 
@@ -545,7 +586,10 @@ std::vector<std::pair<tref, std::string>> extract_data_atoms(tref fm) {
 	collect_atoms<node>(fm, atoms, false);
 	if (!ltl_hybrid_propositions()) return atoms;
 	using tau = tree<node>;
-	auto comparisons = [](tref f) {
+	// a quantified proposition is never split, and its comparisons, which
+	// read its bound variable, split no other one
+	auto comparisons = [](tref f) -> trefs {
+		if (is_closed_quantified_proposition<node>(f)) return trefs{};
 		return tau::get(f).select_all([](tref x) {
 			return is_aba_comparison<node>(x) && has_io_var<node>(x); });
 	};
@@ -1132,6 +1176,16 @@ static tref inactive_variant(tref n, int_t L, bool value) {
 			tau::build_wff_and(cnd, op.second()),
 			tau::build_wff_and(tau::build_wff_neg(cnd), op.third())),
 			value);
+	}
+	// a quantified proposition (is_closed_quantified_proposition): its
+	// body keeps the polarity, and the quantifier stays over it
+	case tau::wff_ex:
+	case tau::wff_all: {
+		tref body = var(op.second(), value);
+		if (!body) return nullptr;
+		return op.value.nt == tau::wff_ex
+			? tau::build_wff_ex(op.first(), body, false)
+			: tau::build_wff_all(op.first(), body, false);
 	}
 	default: return nullptr;
 	}
