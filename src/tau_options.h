@@ -297,8 +297,8 @@ inline const option_set tau_core_option_set{ {
 		"most edges of a Mealy view gen/compile carries as a table "
 		"instead of solving as the program runs (0 = none)" },
 	{ "compile-build-timeout", "run", std::size_t{ compile_build_timeout },
-		"seconds the cmake build of compile may take before it is "
-		"stopped (0 = no timeout)" },
+		"no effect: the cmake build of compile is not bounded by a "
+		"timeout of its own; only the time or memory limit stops it" },
 	{ "bf-dependence-max-nodes", "run",
 		std::size_t{ bf_dependence_max_nodes },
 		"cap the BDD nodes built to tell whether a Boolean function "

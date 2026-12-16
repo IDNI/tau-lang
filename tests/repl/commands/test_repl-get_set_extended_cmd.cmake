@@ -123,7 +123,7 @@ add_repl_test(get_cmd-ltl_mealy_max_edges "get ltl-mealy-max-edges" "ltl-mealy-m
 add_repl_test(set_cmd-ltl_mealy_max_edges "set ltl-mealy-max-edges 12" "ltl-mealy-max-edges: *12")
 add_repl_test(get_cmd-compile_max_table_edges "get compile-max-table-edges" "compile-max-table-edges: *400")
 add_repl_test(set_cmd-compile_max_table_edges "set compile-max-table-edges 12" "compile-max-table-edges: *12")
-add_repl_test(get_cmd-compile_build_timeout "get compile-build-timeout" "compile-build-timeout: *3600")
+add_repl_test(get_cmd-compile_build_timeout "get compile-build-timeout" "compile-build-timeout: *0")
 add_repl_test(set_cmd-compile_build_timeout "set compile-build-timeout 12" "compile-build-timeout: *12")
 add_repl_test(set_cmd-compile_build_timeout_off "set compile-build-timeout 0" "compile-build-timeout: *0")
 add_repl_test(get_cmd-bf_dependence_max_nodes "get bf-dependence-max-nodes" "bf-dependence-max-nodes: *65536")

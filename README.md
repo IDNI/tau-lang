@@ -520,10 +520,10 @@ path, so `tau compile` refuses it without `-o`.
 | `-G <generator>` | cmake generator for the emitted project configure |
 | `--machine` | play ltlsynt's verified machine of a `bv[1]` LTL spec as a table (see `tau gen --machine` above) |
 
-The cmake build stops, and the compile fails, after `--compile-build-timeout`
-seconds (`TAU_COMPILE_BUILD_TIMEOUT`, 3600 by default; 0 waits without bound).
-This is a global option, so it comes before `compile`:
-`tau --compile-build-timeout 600 compile spec.tau`.
+The cmake build has no timeout of its own: it runs to its end, or stops, and
+the compile fails, when the command reaches its `--time-limit` (the time it has
+left) or `--memory-limit`, as in `tau --time-limit 3600 compile spec.tau`.
+`--compile-build-timeout` is retired and has no effect.
 
 Without `--preset`, `tau compile` builds for the machine tau runs on. It uses
 the tau SDK of its own build folder (`<build>/sdk`) or the installed box beside
@@ -1581,7 +1581,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-semantics` | `infinite` | `infinite` or `finite`: read a temporal specification over infinite traces, or over the finite traces of LTLf, whose end the system chooses (see [Finite traces (LTLf)](#finite-traces-ltlf)). Any other word is an error. |
 | `ltl-propositions` | `hybrid` | `atoms`, `subformulas` or `hybrid`: what one proposition of the LTL skeleton stands for, a comparison over a stream, a data subformula, or a data subformula split into its comparisons when one of them, or its negation, is a comparison of another proposition (see [Realizability algorithm](#realizability-algorithm)). Any other word is an error. |
 | `compile-max-table-edges` | 400 | Edges of a Mealy view `tau gen` / `tau compile` carries as a table, and of a `--machine` table. A larger strategy is solved as the program runs (0 = never a table). |
-| `compile-build-timeout` | 3600 | Seconds the cmake build of `tau compile` may take. Past it the build is stopped and the compile fails (0 = no timeout). On Linux and macOS the whole build is stopped. On Windows only the cmake process `tau compile` started is stopped, and the compilers it launched can run to their end. |
+| `compile-build-timeout` | 0 | No effect: the cmake build of `tau compile` has no timeout of its own; only the `time-limit` or `memory-limit` of the command stops it. On Linux and macOS the whole build is stopped then. On Windows only the cmake process `tau compile` started is stopped, and the compilers it launched can run to their end. |
 
 ### Time and memory limits
 
@@ -1687,8 +1687,9 @@ and in the REPL `set time-limit 60`, `set memory-limit 4096`.
 tau answers each name with `Unknown option`. The two limits bound `ltlsynt`
 and the data game as any other part of a command, the bounds of the route
 above are fixed, and the memo of the data game is emptied when full.
-`bv-solve-timeout` and `compile-build-timeout` are options, each the bound of
-its own part of a command.
+`bv-solve-timeout` is an option, the bound of its own part of a command.
+`compile-build-timeout` is also an option, but it has no effect: the cmake
+build of `tau compile` is bounded only by the limits of the command.
 
 ### Options and the environment
 
@@ -5034,7 +5035,7 @@ over the variable:
 |     --ltl-propositions        | what one proposition of an LTL skeleton stands for: a comparison over a stream, a data subformula, or a data subformula split into its comparisons when another proposition holds one of them: atoms, subformulas or hybrid (default hybrid) |
 |     --output-prefer           | soft output preferences of each step, `stream=value` or `stream=prev`, comma separated, first strongest (empty = none) |
 |     --compile-max-table-edges | most edges of a Mealy view gen/compile carries as a table instead of solving as the program runs (default 400; 0 = none) |
-|     --compile-build-timeout   | seconds the cmake build of `tau compile` may take before it is stopped and the compile fails (default 3600; 0 = no timeout) |
+|     --compile-build-timeout   | no effect: the cmake build of `tau compile` is stopped only by the time or memory limit of the command (default 0) |
 |     --bf-dependence-max-nodes | cap the BDD nodes built to tell whether a Boolean function depends on a variable (default 65536; 0 = unlimited) |
 |     --log-max-nodes           | most nodes of a formula a debug or trace line prints; a larger one prints as its size (default 10000; 0 = unlimited) |
 |     --lean-decide-crosscheck  | re-decide the lean constant tests through the full normalization and report a disagreement |
@@ -5602,9 +5603,10 @@ default.
 `tau compile` carries as a table. 400 by default. A larger strategy is solved
 as the program runs, and 0 never carries a table.
 
-* `compile-build-timeout`: seconds the cmake build of `tau compile` may take
-before it is stopped and the compile fails. 3600 by default. 0 waits without
-a bound.
+* `compile-build-timeout`: no effect. The cmake build of `tau compile` has no
+timeout of its own: only the `time-limit` or `memory-limit` of the command
+stops it. 0 by default. (It used to stop the build after 3600 seconds, whatever
+limits the user had set.)
 
 * `bf-dependence-max-nodes`: cap on the BDD nodes the syntactic variable
 simplification builds to tell whether a Boolean function depends on a
