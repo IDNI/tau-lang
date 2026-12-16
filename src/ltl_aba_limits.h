@@ -539,6 +539,15 @@ inline thread_local bool ltl_verdict_undecided = false;
 inline thread_local size_t ltl_verdict_scope_depth = 0;
 
 /**
+ * @brief Whether the current decision has already warned that the literals
+ * of an always-satisfiable output algebra are assumed non-empty.
+ *
+ * Cleared when the outermost ltl_verdict_scope opens, so each query says it
+ * once, not once per process.
+ */
+inline thread_local bool ltl_assumption_said = false;
+
+/**
  * @brief The environment owns the past testers that read the future, under
  * `definition -> formula`, and the system does not see them: the exact
  * decision of is_ltl_aba_realizable.
@@ -573,6 +582,7 @@ struct ltl_verdict_scope {
 	bool outer = ltl_verdict_incomplete;
 	bool outer_undecided = ltl_verdict_undecided;
 	ltl_verdict_scope() {
+		if (!ltl_verdict_scope_depth) ltl_assumption_said = false;
 		++ltl_verdict_scope_depth;
 		ltl_verdict_incomplete = false;
 		ltl_verdict_undecided = false;
