@@ -550,6 +550,14 @@ TEST_SUITE("find_solution and solve_system edges") {
 	}
 }
 
+TEST_CASE("a minterm split without a constant reports an undecided coefficient") {
+	const auto ty = sbf_type_id<node_t>();
+	tref term = tau::build_bf_variable("x", ty);
+	auto s = minterm_coefficient_value<node_t>(term);
+	CHECK(s.has_error());
+	CHECK_FALSE(s.has_value());
+}
+
 TEST_CASE("the atomless splitter ladder declines a nonconstant coefficient") {
 	const auto ty = sbf_type_id<node_t>();
 	tref term = tau::build_bf_variable("x", ty);
@@ -859,6 +867,20 @@ TEST_SUITE("the minterm loop over a finite algebra") {
 			REQUIRE( s.has_value() );
 			CHECK_FALSE( s.value().has_value() );
 		}
+	}
+
+	TEST_CASE("a ground disjunction is evaluated before the coefficient zero test") {
+		const tref a = quad_bf(1), b = quad_bf(2);
+		tref product;
+		{
+			use_hooks_guard<qnode> off(false);
+			const tref c = qtau::build_bf_or(a, qtau::build_bf_neg(b));
+			product = qtau::build_bf_and(c, b);
+		}
+		// (a | b') b = a b = 0 in the four-element algebra.
+		auto zero = minterm_is_zero<qnode>(qtau::get(product));
+		REQUIRE(zero.has_value());
+		CHECK(zero.value());
 	}
 
 	// x & {a} != {a} says that x lacks a. Read by its left side alone, as
