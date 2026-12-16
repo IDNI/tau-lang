@@ -28,17 +28,23 @@ namespace detail {
 // into a lookup, and a row lives as long as its key tree.
 template <typename node>
 struct tau_decision_cache {
-	/// Memo of `normalize_tau`: main tree -> normalized main.
+	/// Memo of `normalize_tau`: main tree -> normalized main. One table
+	/// per routing: under `ltl-semantics finite` a constant is read over
+	/// finite traces at command level and over infinite ones inside an LTL
+	/// decision (`ltl_finite_routing`), and the normal forms can differ.
 	static auto& normalize_memo() {
 		using cache_t = subtree_unordered_map<node, tref>;
-		static cache_t& m = tree<node>::template create_cache<cache_t>();
-		return m;
+		static cache_t& inf = tree<node>::template create_cache<cache_t>();
+		static cache_t& fin = tree<node>::template create_cache<cache_t>();
+		return ltl_finite_routing() ? fin : inf;
 	}
-	/// Memo of `normalize_for_splitter`: main tree -> normalized formula.
+	/// Memo of `normalize_for_splitter`: main tree -> normalized formula,
+	/// one table per routing as for `normalize_memo`.
 	static auto& splitter_normalize_memo() {
 		using cache_t = subtree_unordered_map<node, tref>;
-		static cache_t& m = tree<node>::template create_cache<cache_t>();
-		return m;
+		static cache_t& inf = tree<node>::template create_cache<cache_t>();
+		static cache_t& fin = tree<node>::template create_cache<cache_t>();
+		return ltl_finite_routing() ? fin : inf;
 	}
 	/// The main of a complement built by `operator~` -> the main of the
 	/// element it negates (`negates_realizable`).
@@ -834,8 +840,12 @@ static result<int> factored_tau_sat(tref fm) {
 		}
 	}
 	if (cc.size() < 2) return r.with_value(-1);
+	// one memo per routing (finite traces at command level, infinite ones
+	// inside an LTL decision), as for the verdicts of is_zero / is_one
 	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
+	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
+	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	bool all_sat = true;
 	for (size_t c = 0; c < cc.size() && all_sat; ++c) {
 		tref f = cc[c][0];
@@ -866,8 +876,11 @@ static result<int> factored_tau_valid(tref fm) {
 	result<int> r;
 	trefs units;
 	if (factored_tau_units<node>(fm, units) < 0) return r.with_value(-1);
+	// one memo per routing, as in factored_tau_sat
 	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tree<node>::template create_cache<cache_t>();
+	static cache_t& cache_inf = tree<node>::template create_cache<cache_t>();
+	static cache_t& cache_fin = tree<node>::template create_cache<cache_t>();
+	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	bool all = true;
 	for (size_t i = 0; i < units.size() && all; ++i) {
 		if (auto it = cache.find(units[i]); it != cache.end()) {
@@ -1007,8 +1020,14 @@ result<bool> tau_ba<BAs...>::is_zero() const {
 			}
 		return term_is_zero<BAs...>(t);
 	}
+	// A verdict is read over finite traces at command level and over
+	// infinite ones inside an LTL decision under `ltl-semantics finite`,
+	// and the two can differ: one memo per routing, so that the context
+	// that asks first does not answer for the other.
 	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
+	static cache_t& cache_inf = tau::template create_cache<cache_t>();
+	static cache_t& cache_fin = tau::template create_cache<cache_t>();
+	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	return cached_tau_ba_predicate(*this, cache,
 		[](tref normalized) -> result<bool> {
 			result<bool> r;
@@ -1060,8 +1079,14 @@ result<bool> tau_ba<BAs...>::is_one() const {
 	if (tau_ba_detail::has_input_term(*this))
 		return term_is_zero<BAs...>(tau_ba_detail::complement_term(*this));
 	if (negates_realizable(*this)) return result<bool>{}.with_value(false);
+	// A verdict is read over finite traces at command level and over
+	// infinite ones inside an LTL decision under `ltl-semantics finite`,
+	// and the two can differ: one memo per routing, so that the context
+	// that asks first does not answer for the other.
 	using cache_t = subtree_unordered_map<node, bool>;
-	static cache_t& cache = tau::template create_cache<cache_t>();
+	static cache_t& cache_inf = tau::template create_cache<cache_t>();
+	static cache_t& cache_fin = tau::template create_cache<cache_t>();
+	cache_t& cache = ltl_finite_routing() ? cache_fin : cache_inf;
 	return cached_tau_ba_predicate(*this, cache,
 		[](tref normalized) -> result<bool> {
 			result<bool> r;
