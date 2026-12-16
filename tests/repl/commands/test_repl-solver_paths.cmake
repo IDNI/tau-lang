@@ -126,6 +126,29 @@ add_repl_test(solver_paths-bv_capture_leaves_no_solution
 add_repl_test(solver_paths-bv_capture_below_the_minimum_candidate
 	"solve --min ((x:bv[4] > {10}:bv[4] && x < \\$a) || x:bv[4] = {12}:bv[4])"
 	"x := \\{ 11 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "rror|no solution|no minimum|x := \\{ 12 \\}" REQUIRES bv)
+# 8 is greater than 7 as an unsigned value. In the subset order on
+# bits the two values are incomparable. A capture on the left must
+# use the same order as a capture on the right.
+add_repl_test(solver_paths-bv_order_capture_greater
+	"solve (x:bv[4] = {8}:bv[4] && x = \\$a && \\$a > {7}:bv[4])"
+	"x := \\{ 8 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|rror|UNKNOWN" REQUIRES bv)
+add_repl_test(solver_paths-bv_order_capture_less
+	"solve (x:bv[4] = {6}:bv[4] && x < \\$a && \\$a < {8}:bv[4])"
+	"x := \\{ 6 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|rror|UNKNOWN" REQUIRES bv)
+add_repl_test(solver_paths-bv_order_capture_reversed
+	"solve (x:bv[4] = {6}:bv[4] && x < \\$a && {8}:bv[4] > \\$a)"
+	"x := \\{ 6 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|rror|UNKNOWN" REQUIRES bv)
+add_repl_test(solver_paths-bv_order_capture_no_intermediate_value
+	"solve (x:bv[4] = {6}:bv[4] && x < \\$a && \\$a < {7}:bv[4])"
+	"no solution" NO_TRACE FAIL_REGEX ":= |rror|UNKNOWN|cannot read" REQUIRES bv)
+# 1 < 2, so its negation must fail even though bit 0 is not set in 2.
+add_repl_test(solver_paths-bv_order_capture_negated
+	"solve (x:bv[3] = {1}:bv[3] && x = \\$a && \\$a !< {2}:bv[3])"
+	"no solution" NO_TRACE FAIL_REGEX ":= |rror|UNKNOWN|cannot read" REQUIRES bv)
+add_repl_test(solver_paths-bv_order_capture_maximum
+	"solve --max (x:bv[4] < \\$a && \\$a <= {8}:bv[4])"
+	"x := \\{ 7 \\}:bv\\[4\\]" NO_TRACE FAIL_REGEX "no solution|rror|UNKNOWN" REQUIRES bv)
+
 # A free capture read inside a term (here an operand of an addition) is no
 # side of a comparison: it stays a capture, which the bitvector solver does
 # not read, and the answer says so rather than no solution.
