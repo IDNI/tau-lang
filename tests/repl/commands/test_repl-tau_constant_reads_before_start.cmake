@@ -45,6 +45,34 @@ before_start_test(input_or_guarded_copy
 before_start_test(input_or_input_copy
 	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
 	T)
+# An input read before step 0 is the environment's, played like any other
+# step, so the system sees it from step 0 on. The held copy of a fixed step
+# before step 0 does not parse, and the answer was UNKNOWN. Here the system
+# keeps o2 at the input read, whatever it is, so the constant is not 0.
+before_start_test(input_or_input_before_start_copy
+	"valid {always (i1[t]:bv[1] = 0) || always (o2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
+	F)
+# The system has no say in i2, which the environment can set apart from the
+# input read before step 0: the constant is 0.
+before_start_test(input_or_input_vs_input_before_start
+	"valid {always (i1[t]:bv[1] = 0) || always (i2[t]:bv[1] = i1[-1]:bv[1])}:tau = 0"
+	T)
+# A formula with no future operator holds at every step: its bare conjuncts
+# are invariants, which the hidden stream of the input read must not turn
+# into a formula read at step 0 only. The disjunction over the input i2, one
+# disjunct of which the system wins alone (o2 kept at 0), sends the formula to
+# the game, which the bare conjuncts alone would not do. o1 cannot both equal
+# the input read and change at every step while the environment keeps it, so
+# the invariant fails at some step and the constant is 0. Read at step 0 only,
+# the bare conjuncts would hold and the answer would be wrong (not 0).
+before_start_test(bare_invariant_input_before_start
+	"valid {o1[t]:bv[1] = i1[-1]:bv[1] && o1[t]:bv[1] != o1[t-1]:bv[1] && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
+	T)
+# The same invariant without the change of o1 is kept by copying the input
+# read, and the second disjunct is won by the system: the constant is not 0.
+before_start_test(bare_invariant_input_before_start_copy
+	"valid {o1[t]:bv[1] = i1[-1]:bv[1] && (always (i2[t]:bv[1] = 0) || always (o2[t]:bv[1] = 0))}:tau = 0"
+	F)
 # One value for o2[-1], read alone and against step t.
 before_start_test(input_or_pinned_copy
 	"valid {always (i1[t]:bv[1] = 0) || always (o2[-1]:bv[1] = 1 && o2[t]:bv[1] = o2[-1]:bv[1])}:tau = 0"
