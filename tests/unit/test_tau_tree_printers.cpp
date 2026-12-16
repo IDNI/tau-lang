@@ -163,4 +163,21 @@ TEST_SUITE("pretty printer") {
 		CHECK( check("fall p fall q pqx = 0.", "fall p, q pqx = 0.") );
 		CHECK( check("fex p fex q pqx = 0.", "fex p, q pqx = 0.") );
 	}
+
+	// A quantifier chain ends at a separator that is no operator: the
+	// branches of a conditional must each print their own `ex`, not
+	// continue the list of the previous branch with ", ".
+	TEST_CASE("quantifiers in conditional branches do not chain") {
+		std::stringstream ss;
+		tau::get_options opts = { .reget_with_hooks = false };
+		tref parsed = tau::get("(ex x T) ? (ex y T) : F.", opts)
+			.value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		tau::get(parsed).print(ss);
+		const std::string out = ss.str();
+		CHECK( out.find("? ,") == std::string::npos );
+		const size_t first = out.find("ex ");
+		REQUIRE( first != std::string::npos );
+		CHECK( out.find("ex ", first + 1) != std::string::npos );
+	}
 }
