@@ -597,6 +597,22 @@ struct limits_scope {
 		s = opened;
 		limits_countdown = limits_poll_period;
 	}
+	/// While a REPL line is being typed, its reading deadline continues
+	/// to run. No command has started yet, so leave the memory budget
+	/// and the share of reading time for the command itself.
+	explicit limits_scope(limits_state::clock::time_point deadline) {
+		auto& s = limits();
+		if (s.depth) {
+			++s.depth;
+			saved_deadline = s.deadline;
+			s.deadline = std::min(s.deadline, deadline);
+			return;
+		}
+		s = limits_state{};
+		s.depth = 1;
+		s.deadline = deadline;
+		limits_countdown = limits_poll_period;
+	}
 	~limits_scope() { close(); }
 	/// Ends the scope before its destructor: a boundary that answered the
 	/// limit its command reached closes it, so that what it does next
@@ -605,6 +621,7 @@ struct limits_scope {
 		if (closed) return;
 		closed = true;
 		auto& s = limits();
+		if (saved_deadline) s.deadline = *saved_deadline;
 		if (--s.depth == 0) s = limits_state{};
 	}
 	limits_scope(const limits_scope&) = delete;
@@ -613,6 +630,7 @@ struct limits_scope {
 	static limit_kind reached() { return limits().reached; }
 private:
 	bool closed = false;
+	std::optional<limits_state::clock::time_point> saved_deadline;
 };
 
 /// The result of a command that limit @p k stopped: the error that names

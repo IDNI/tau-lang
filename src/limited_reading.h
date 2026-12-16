@@ -131,6 +131,27 @@ inline std::function<bool()> deadline_due(
 	return [d = *deadline] { return std::chrono::steady_clock::now() >= d; };
 }
 
+/// Convert and type the parsed REPL line under the deadline that began
+/// before parsing. A limit here rejects the whole line, just as a limit
+/// during parsing does. The caller restores the session on either error.
+template <typename F>
+std::invoke_result_t<F> within_reading_deadline(
+	std::optional<limits_state::clock::time_point> deadline,
+	limit_kind& stopped, F&& f)
+{
+	stopped = limit_kind::none;
+	if (!deadline && !limits().depth) return f();
+	limits_scope reading(deadline.value_or(limits_state::clock::time_point::max()));
+	auto result = within_limits([&] {
+		check_limits();
+		auto value = f();
+		check_limits();
+		return value;
+	});
+	stopped = limits_scope::reached();
+	return result;
+}
+
 /// What a parse in a command asks at each character (limits_due) when a
 /// limit bounds the command; nothing otherwise, and the parser reads the
 /// text from its own characters.

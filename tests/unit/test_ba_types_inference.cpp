@@ -7,6 +7,7 @@
 #include "test_sbf_only_helpers.h"
 
 #include "ba_types_inference.h"
+#include "limited_reading.h"
 
 using namespace idni::tau_lang;
 
@@ -35,6 +36,69 @@ static tref find_first(tref root) {
 	};
 	pre_order<node_t>(root).search_unique(f);
 	return found;
+}
+
+TEST_SUITE("Command limits during type inference") {
+	TEST_CASE("REPL typing keeps the reading deadline and releases it on failure") {
+		using clock = limits_state::clock;
+		const auto deadline = clock::now() + std::chrono::hours(1);
+		tref fm = parse_no_infer("x = 1");
+		REQUIRE(fm != nullptr);
+		limit_kind stopped;
+		bool entered = false, time_only = false;
+		auto typed = within_reading_deadline(deadline, stopped, [&] {
+			entered = true;
+			time_only = limits_deadline() == deadline && !limits_memory();
+			limits().deadline = clock::now();
+			return idni::diagnostics::result<tref>(infer_ba_types<node_t>(fm).first);
+		});
+		CHECK(entered);
+		CHECK(time_only);
+		CHECK(typed.has_error());
+		CHECK(stopped == limit_kind::time);
+		CHECK_FALSE(limits_deadline().has_value());
+		auto late = within_reading_deadline(clock::now(), stopped, [&] {
+			FAIL("a line already over its deadline cannot start typing");
+			return idni::diagnostics::result<tref>(fm);
+		});
+		CHECK(late.has_error());
+		CHECK(stopped == limit_kind::time);
+		CHECK(infer_ba_types<node_t>(fm).first != nullptr);
+	}
+
+	TEST_CASE("inference checks an expired command before typing a small formula") {
+		tref fm = parse_no_infer("x = 1");
+		REQUIRE(fm != nullptr);
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			try { (void)infer_ba_types<node_t>(fm); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		CHECK(reached == limit_kind::time);
+		CHECK(infer_ba_types<node_t>(fm).first != nullptr);
+	}
+
+	TEST_CASE("width propagation checks limits without building tree nodes") {
+		type_scoped_resolver<node_t> resolver;
+		const std::map<off_signature, size_t> symbols;
+		overflow_off_state<node_t> state;
+		off_typer<node_t> typer(resolver, symbols, state);
+		// No family is known, so the pass visits all the constraints
+		// without constructing a single term or invoking a backend.
+		auto a = typer.new_seg(), b = typer.new_seg(), r = typer.new_seg();
+		typer.cons.resize(limits_poll_period,
+			{ off_typer<node_t>::c_mul, r, a, b, 0, 0 });
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			try { typer.propagate(); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		CHECK(reached == limit_kind::time);
+	}
 }
 
 TEST_SUITE("is_untyped_tref") {
