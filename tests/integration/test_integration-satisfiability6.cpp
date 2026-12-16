@@ -1390,6 +1390,50 @@ TEST_SUITE("satisfiability argument guards and limits") {
 		CHECK( rejected_with(res, code::solver_error) );
 	}
 
+	// The run decided one time point at a time walks every time point from
+	// the latest step down to the earliest, and with steps at 0 and
+	// 2147483647 that is 2^31 iterations, nearly all of them over a formula
+	// that no step touches. The walk polls the limits of the command, so a
+	// command whose time limit has passed ends with that limit instead of
+	// running on for minutes. (Before, this case did not return.)
+	TEST_CASE("the run decided by steps ends at the time limit") {
+		const tref at_first = tau::build_bf_eq_0(
+			build_out_var_at_n<node_t>("o1", 0, tau_type_id<node_t>()));
+		const tref at_last = tau::build_bf_eq_0(build_out_var_at_n<node_t>(
+			"o1", 2147483647, tau_type_id<node_t>()));
+		const trefs steps{ at_first, at_last };
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			try { (void) is_run_satisfiable_by_steps<node_t>(steps); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
+
+	// The control: outside a command nothing is polled, and steps that lie
+	// close together keep their verdicts.
+	TEST_CASE("the run decided by steps keeps its verdict") {
+		const trefs sat{ parse_wff_or_fail("o1[0] = 0"),
+			parse_wff_or_fail("o1[3] = o1[0]") };
+		REQUIRE( sat[0] != nullptr );
+		REQUIRE( sat[1] != nullptr );
+		auto yes = is_run_satisfiable_by_steps<node_t>(sat);
+		REQUIRE( yes.has_value() );
+		CHECK( yes.value() );
+		const trefs unsat{ parse_wff_or_fail("o1[0] = 0"),
+			parse_wff_or_fail("o1[3] = o1[0]"),
+			parse_wff_or_fail("o1[3] != 0") };
+		REQUIRE( unsat[2] != nullptr );
+		auto no = is_run_satisfiable_by_steps<node_t>(unsat);
+		REQUIRE( no.has_value() );
+		CHECK( !no.value() );
+	}
+
 	// Every phi iterate of an always part that reads 501 steps back is the
 	// same formula over two stream positions: the search sees that tree
 	// again at its first step and ends where the fixpoint test is first
