@@ -76,6 +76,15 @@ add_repl_test(evaluator_paths-set_error_points_at_the_terminator
 	"set pwr-semantic on;" "Unexpected ';' at 1:20" NO_FAIL_REGEX)
 add_repl_test(evaluator_paths-set_phi_option_error_points_at_the_terminator
 	"set phi-delta-crosscheck on;" "Unexpected ';' at 1:28" NO_FAIL_REGEX)
+# phi-delta-crosscheck is retired: --help says it has no effect and no longer
+# promises a comparison against the closed form of Phi_Delta.
+add_raw_repl_test(evaluator_paths-phi_delta_crosscheck_help_says_no_effect
+	"${TAU_RUN} --help | grep -E 'phi-delta-crosscheck'" "no effect"
+	FAIL_REGEX "compare the closed form")
+# A control: an option that still does something keeps its description.
+add_raw_repl_test(evaluator_paths-ltl_witness_help_keeps_description
+	"${TAU_RUN} --help | grep -E 'ltl-witness'" "winning strategy"
+	FAIL_REGEX "no effect")
 add_repl_test(evaluator_paths-set_many_dash_option_error_points_at_the_terminator
 	"set ltl-fixed-step-split-max-bits 1;" "Unexpected ';' at 1:36" NO_FAIL_REGEX)
 

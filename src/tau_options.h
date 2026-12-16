@@ -208,8 +208,8 @@ inline const option_set tau_core_option_set{ {
 		"also write the winning strategy (HOA) to this file "
 		"(empty = off)" },
 	{ "phi-delta-crosscheck", "ltl", false,
-		"compare the closed form of Phi_Delta against the solver on "
-		"matching shapes and log a disagreement" },
+		"no effect: the closed form of Phi_Delta it compared against the "
+		"solver is removed" },
 	{ "spot-bin", "ltl", std::string(),
 		"directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba before "
 		"PATH (empty = off)" },
