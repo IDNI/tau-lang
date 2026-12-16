@@ -160,12 +160,11 @@ inline void export_strategy(report& rep, const std::string& hoa,
 
 // ── strategy size ───────────────────────────────────────────────────────
 
-// The last strategy parse_hoa read, with the state cap it was read under.
-// The strategy a verdict sizes (bound_strategy) is parsed again by its
-// caller, and a large one takes seconds to parse.
+// The last strategy parse_hoa read. The strategy a verdict sizes
+// (bound_strategy) is parsed again by its caller, and a large one takes
+// seconds to parse.
 struct hoa_parse_memo {
 	std::string text;
-	size_t cap = 0;
 	hoa_automaton aut;
 };
 inline thread_local std::optional<hoa_parse_memo> last_hoa_parse;
@@ -184,7 +183,7 @@ inline std::optional<size_t> minimized_strategy(std::string& hoa) {
 				<< aut.value().num_states << " to " << q.num_states
 				<< " states";
 			hoa = std::move(*text);
-			last_hoa_parse = hoa_parse_memo{ hoa, ltl_hoa_max_states(), q };
+			last_hoa_parse = hoa_parse_memo{ hoa, q };
 		}
 	return q.num_states;
 }
@@ -312,7 +311,7 @@ inline result<std::pair<bool, std::string>> call_ltlsynt(
 inline result<hoa_automaton> parse_hoa(const std::string& hoa_text) {
 	result<hoa_automaton> r;
 	auto& last = last_hoa_parse;
-	if (last && last->cap == ltl_hoa_max_states() && last->text == hoa_text)
+	if (last && last->text == hoa_text)
 		return r.with_value(hoa_automaton(last->aut));
 	// every text read here is a strategy ltlsynt printed, or tau's
 	// rewriting of one
@@ -342,7 +341,7 @@ inline result<hoa_automaton> parse_hoa(const std::string& hoa_text) {
 			if (aut.state_accepting[e.dst])
 				e.accepting = true;
 
-	last = hoa_parse_memo{ hoa_text, ltl_hoa_max_states(), aut };
+	last = hoa_parse_memo{ hoa_text, aut };
 	return r.with_value(std::move(aut));
 }
 
@@ -395,7 +394,7 @@ inline result<synth_game> call_ltlsynt_game(
 		return s;
 	};
 	const std::string key = phi_prop + '\x1e' + csv(ins) + '\x1e' + csv(outs)
-		+ '\x1e' + algo + '\x1e' + std::to_string(ltl_hoa_max_states());
+		+ '\x1e' + algo;
 	if (auto it = cache.find(key); it != cache.end()) { return r.with_value(it->second); }
 
 	// bounded by the limits of the command alone

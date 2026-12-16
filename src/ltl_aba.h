@@ -59,7 +59,7 @@ namespace idni::tau_lang {
  * effect. The k-ary consistency walk over the subsets of an atom group
  * (`extend_consistency_positive_k_ary_walk` and the enumeration of minimal
  * infeasible subsets) is finite and polls the limits of the command; no count
- * of checks ends it. Default 0. Read through @ref max_consistency_subsets.
+ * of checks ends it. Default 0. Nothing reads it.
  */
 inline size_t max_consistency_subsets_param = 0;
 
@@ -68,24 +68,9 @@ inline size_t max_consistency_subsets_param = 0;
  * `set max-cover-products`, `api::set_max_cover_products`) has no effect. The
  * ABA oracle's exact mixed-type coverage check expands `I_k ∧ ⋀_j ¬I_j` into
  * literal products, a finite distribution that polls the limits of the
- * command; no count of products ends it. Default 0. Read through
- * @ref max_cover_products.
+ * command; no count of products ends it. Default 0. Nothing reads it.
  */
 inline size_t max_cover_products_param = 0;
-
-/**
- * @brief The value of the retired option `max-consistency-subsets`; nothing
- * reads it to bound the walk.
- */
-inline size_t max_consistency_subsets() {
-	return max_consistency_subsets_param;
-}
-
-/**
- * @brief The value of the retired option `max-cover-products`; nothing reads
- * it to bound the coverage check.
- */
-inline size_t max_cover_products() { return max_cover_products_param; }
 
 // The algorithm choice (`ltl_algorithm_param` and its accessors) lives in
 // ltl_aba_limits.h so the qlt plugin headers, which are compiled before this
@@ -108,7 +93,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 		seed ^= v + grcprime + (seed << 6) + (seed >> 2);
 	};
 	mix(std::hash<std::string>{}(ltl_algorithm_choice()));
-	mix(ltl_hoa_max_states());
 	mix(data_game_test_max_nodes);
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
