@@ -388,20 +388,10 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 				for (tref c : ptr.children())
 					if (m_ref(c)) ch.push_back(m_ref(c));
 				DBG(assert(ch.size() == 2);)
-				// Reject a type the configured pack does not
-				// have: '(x) y' also parses as an implicit and,
-				// and interning an unowned type here would defer
-				// the complaint to somewhere unrecognizable.
-				std::string tname = tree<node>::get(ch[0])
-					.get_string();
-				if (!pack_owns_ba_type_name<node>(tname)) {
-					r.error(code::type_error,
-						"unknown type in cast",
-						{{label::name, tname},
-						 {label::expected,
-						  node::ba::types_joined()}});
-					break;
-				}
+				// A name no pack owns may be a declared type alias
+				// (`type A = bv[8]`), which only the ADT flattening
+				// below can resolve; it is interned as written here
+				// and the name is checked again after flattening.
 				ba_type = get_ba_type_id<node>(
 					tree<node>::get(tree<node>::typed, ch[0]));
 				x = getx(trefs{ch.back()});
@@ -476,6 +466,24 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (options.flatten_adts) {
 			TAU_TRY(transformed, adt_flatten<node>(transformed, options.context,
 				options.session_type_defs));
+		}
+
+		// Reject a cast to a type the configured pack does not have and
+		// no declaration aliased away: '(x) y' also parses as an implicit
+		// and, and an unowned type left in the tree would defer the
+		// complaint to somewhere unrecognizable.
+		if (transformed) for (tref c : tree<node>::get(transformed)
+			.select_all(is<node, tree<node>::bf_cast>))
+		{
+			tref type_tree = get_ba_type_tree<node>(
+				tree<node>::get(c).get_ba_type());
+			if (!type_tree) continue; // an invalid id reports at the boundary
+			std::string tname = tree<node>::get(type_tree)[0].get_string();
+			if (pack_owns_ba_type_name<node>(tname)) continue;
+			r.error(code::type_error, "unknown type in cast",
+				{{label::name, tname},
+				 {label::expected, node::ba::types_joined()}});
+			return r;
 		}
 
 		if (options.infer_ba_types) {

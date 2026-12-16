@@ -672,3 +672,20 @@ add_repl_test(adt-definition_with_a_type_declared_later_refused
 add_repl_test(adt-definition_with_a_type_declared_before
 	"type octet = bv[8]. invb(u):octet := u'. n invb({1}:bv[8])"
 	"%1: [{] 254 [}]:bv\\[8\\]" REQUIRES bv)
+
+# A cast names a declared type alias as an annotation does, and means its
+# base type: the cast is not refused as an unknown type.
+add_repl_test(adt-cast_to_a_type_alias
+	"type A = bv[8]. sat ((A) x:bv[4]) = {3}:bv[8]"
+	"%1: T"
+	FAIL_REGEX "unknown type in cast|%1: F" REQUIRES bv)
+# the alias casts to its base type's width: 16 does not fit in 4 bits
+add_repl_test(adt-cast_to_a_type_alias_keeps_the_width
+	"type A = bv[8]. sat ((A) x:bv[4]) = {16}:bv[8]"
+	"%1: F"
+	FAIL_REGEX "unknown type in cast|%1: T" REQUIRES bv)
+# control: the same cast written with the base type keeps its answer
+add_repl_test(adt-cast_to_the_base_type_of_an_alias
+	"type A = bv[8]. sat ((bv[8]) x:bv[4]) = {3}:bv[8]"
+	"%1: T"
+	FAIL_REGEX "unknown type in cast|%1: F" REQUIRES bv)

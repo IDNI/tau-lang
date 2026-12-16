@@ -1263,6 +1263,35 @@ result<tref> adt_flatten_rewrite(tref n, const adt_registry<node>& reg,
 			children.push_back(c == typed_node ? reg.alias_target(tname) : c);
 		return r.with_value(tau::get_typed(nt, children, t.get_ba_type()));
 	}
+	case tau::bf_cast: {
+		// A cast names its target type in the node's own type id, not in
+		// a `typed` child, so a declared alias is looked up by that type's
+		// name and the id is swapped for the alias target's.
+		trefs kids = t.get_children();
+		trefs new_kids;
+		bool changed = false;
+		for (tref c : kids) {
+			TAU_TRY(tref rc, adt_flatten_rewrite<node>(c, reg, scopes, ctx));
+			changed = changed || (rc != c);
+			if (rc) new_kids.push_back(rc);
+		}
+		size_t ba_type = t.get_ba_type();
+		// A parameter on a declared type is left alone: the name stays
+		// unowned and the parser refuses the cast, as it refuses any
+		// declared type that is not an alias.
+		if (tref type_tree = get_ba_type_tree<node>(ba_type); type_tree) {
+			typename tau::traverser tr(type_tree);
+			size_t tname = tr | tau::type | tau::traverser::data;
+			if (reg.defines(tname) && reg.is_alias(tname)
+				&& !(tr | tau::type | tau::subtype | tau::traverser::ref))
+			{
+				ba_type = get_ba_type_id<node>(reg.alias_target(tname));
+				changed = true;
+			}
+		}
+		if (!changed) return r.with_value(n);
+		return r.with_value(tau::get_typed(nt, new_kids, ba_type));
+	}
 	case tau::ref:
 		// A CALL SITE ref (inside wff_ref/bf_ref, or a rec_relation body
 		// that is itself a bare ref) -- a rec_relation's own HEAD ref is
