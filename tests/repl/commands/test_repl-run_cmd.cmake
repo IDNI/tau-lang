@@ -814,7 +814,8 @@ add_repl_test(run_cmd-time_constraint_without_lookback_reads_constant
 add_repl_test(run_cmd-time_constraint_beside_sometimes
 	"run 3 steps (always o4[t]:sbf = 1) && (always ([t > 0] -> o2[t]:sbf = 1)) && sometimes (o3[t]:sbf = 1)."
 	"o3\\[[0-2]\\] := 1"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[[0-2]\\] := 0|o2\\[[12]\\] := 0")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o4\\[[0-2]\\] := 0|o2\\[[12]\\] := 0"
+	REQUIRES ltlsynt)
 # The always statements of a clause start at the deepest lookback of any,
 # also those run decides apart from it: beside `o1[t-1]` or `o2[t-1]`,
 # `[t >= 1]`, `[t < 5] -> o1[t] = 0` and `o1[t] = 0` are first asked at

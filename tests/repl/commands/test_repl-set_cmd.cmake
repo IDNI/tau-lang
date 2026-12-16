@@ -16,7 +16,7 @@ add_repl_test(set_cmd-empty_text_gives_the_default
 	"ba-complement: *program.*ltl-propositions: *hybrid")
 add_repl_test(set_cmd-empty_ba_complement_reads_programs
 	"set ba-complement \\\"\\\". sat { always o1[t]:sbf = i1[t]:sbf }:tau = { always o1[t]:sbf = 0 }:tau"
-	"%1: F")
+	"%1: F" REQUIRES ltlsynt)
 # An option only the command line reads is refused, by set and by the flag
 # commands, and keeps its value.
 add_repl_test(set_cmd-command_line_option_refused "set quit true. get quit"
