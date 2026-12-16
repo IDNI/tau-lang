@@ -804,13 +804,15 @@ add_repl_test(ba_hsb-sat "sat x : hsb != 0" ": T")
 add_repl_test(ba_hsb-fold_of_two_constants
 	"n { ((2*x[0] + 2*x[1] - 1/2 < 0 & -2*x[0] + 2*x[1] <= 0) | (-x[1] + 3/2 <= 0 | x[0] - x[1] + 1 < 0)) }:hsb & { ((-2*x[0] - x[1] - 1 <= 0 & x[0] + 1/2 < 0) & (-x[1] + 3 <= 0 | x[1] - 2 < 0)) }:hsb"
 	"& x\\[0\\] \\+ 0.5 < 0" FAIL_REGEX "UNKNOWN|bad_alloc" NO_TRACE TIMEOUT 300)
-add_repl_test(ba_hsb-dnf_cap_answers_unknown
+# hsb-max-dnf-clauses is retired: with 1, which used to answer "UNKNOWN: an hsb
+# constant needs more cells than hsb-max-dnf-clauses", the product is
+# normalized all the same, and nothing answers UNKNOWN.
+add_repl_test(ba_hsb-dnf_cap_has_no_effect
 	"set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb"
-	"UNKNOWN: an hsb constant needs more cells than hsb-max-dnf-clauses" NO_FAIL_REGEX)
-# The question is asked several times, and the REPL prints its UNKNOWN once.
-add_raw_repl_test(ba_hsb-dnf_cap_unknown_printed_once
+	"x\\[[01]\\]" FAIL_REGEX "UNKNOWN|Error" NO_TRACE)
+add_raw_repl_test(ba_hsb-dnf_cap_has_no_effect_no_unknown_printed
 	"${TAU_RUN} -c false -B false -e 'set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb' 2>&1 | grep -c 'UNKNOWN'; echo end"
-	"^1\nend" NO_FAIL_REGEX REQUIRES hsb)
+	"^0\nend" NO_FAIL_REGEX REQUIRES hsb)
 # A constant narrowed at every step keeps one bound per side, not one per step.
 add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
 	"run 20 steps G (o1[t]:hsb != 0 && o1[t]:hsb < o1[t-1]:hsb && o1[t]:hsb <= {x[0] < 1}:hsb)."

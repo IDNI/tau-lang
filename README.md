@@ -1727,9 +1727,8 @@ enumerates, default 100), and the retired `qlt-cells-budget` and
 cells has no count cap, see below). `hsb`
 declares `hsb-max-dimension`
 (dimension of a half-space literal, a variable past it is a parse error,
-default 4096) and `hsb-max-dnf-clauses` (cells of one normal form and DNF
-clauses of one split, past it a normalization answers UNKNOWN, default
-1048576). `nlang`
+default 4096) and the retired `hsb-max-dnf-clauses`, which has no effect.
+`nlang`
 declares `nlang-http-timeout`
 (seconds per LLM request, default 0 = no cap), `nlang-cache-max` (entries of
 each answer cache of the oracle, a full cache is emptied, default 65536, 0 =
@@ -4066,13 +4065,14 @@ decimal when its expansion terminates (`0.3`), and as a fraction otherwise
 `hsb` is in the default pack of every native build; a WebAssembly build has
 none, since cvc5 links GMP.
 
-Two options bound it. `hsb-max-dimension` (default 4096) caps the dimension of
-a literal: a variable `x[i]` with `i` at or past it is a parse error.
-`hsb-max-dnf-clauses` (default 1048576) caps the cells of one normal form and
-the DNF clauses of one split: past it a normalization answers UNKNOWN ("an hsb
-constant needs more cells than hsb-max-dnf-clauses"). 0 sets no cap. Each is
-set as any other option (`--hsb-max-dimension`, `set hsb-max-dimension`,
-`TAU_HSB_MAX_DIMENSION`).
+`hsb-max-dimension` (default 4096) caps the dimension of a literal: a variable
+`x[i]` with `i` at or past it is a parse error. 0 sets no cap. It is set as any
+other option (`--hsb-max-dimension`, `set hsb-max-dimension`,
+`TAU_HSB_MAX_DIMENSION`). The cells of a normal form and the DNF clauses of a
+split are not capped: the splitting ends by itself, on the finitely many
+boundaries the constant reads, and only the `time-limit` and `memory-limit` of
+the command stop it earlier. The option `hsb-max-dnf-clauses`, which used to
+cap them and answer UNKNOWN, is retired: it stays settable but has no effect.
 
 **Parsed constant syntax.** The `parse_hsb` function accepts:
 
