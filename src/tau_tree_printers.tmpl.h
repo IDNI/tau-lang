@@ -569,6 +569,29 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 		}
 		return false;
 	};
+	// Whether the text of the node @p r may end in a type annotation
+	// (`x:sbf`, `{ a }:bv[8]`, `s[t]:sbf`): the rightmost path of the
+	// node reaches a typed node, a constant or a variable that is printed
+	// with a type. A `:` written right after it, as the separator of a
+	// conditional, would read as part of that annotation.
+	auto ends_in_type = [&](tref r) {
+		while (r) {
+			const auto& n = get(r);
+			if (n.is(typed)) return true;
+			if (n.is(ba_constant) || n.is(bf_t) || n.is(bf_f)
+				|| n.is(variable))
+			{
+				const size_t ty = n.get_ba_type();
+				if (ty && !is_untyped<node>(ty)
+					&& (n.is(ba_constant) || !is_tau_type<node>(ty)
+						|| (n.is(variable) && n.has_child()
+							&& get(n.first()).is(io_var)))) return true;
+			}
+			if (!n.has_child()) return false;
+			r = n.get_children().back();
+		}
+		return false;
+	};
 	// the output position right after the last type, which outlives
 	// type_printed: closing a bf_and clears that one
 	size_t written = 0, type_end = 0;
@@ -1058,7 +1081,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 					// parentheses
 					|| (pnt == wff_conditional
 						&& t.child_is(wff_conditional)
-						&& chpos.contains(parent) && chpos[parent] == 0)))
+						&& chpos.contains(parent) && chpos[parent] == 0)
+					// a then-branch that ends in a type annotation is
+					// followed by the separator `:`, which would read
+					// as part of the annotation (`{ a }:sbf : y = 0`
+					// as the variable `sbf` of the type `y`)
+					|| (pnt == wff_conditional && chpos.contains(parent)
+						&& chpos[parent] == 1 && ends_in_type(ref))))
 				{
 					wraps.insert(ref), out("(");
 					last_quant_nt = nul;
