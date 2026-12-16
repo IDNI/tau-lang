@@ -38,6 +38,17 @@ def test_unknown_limit_is_refused():
 			continue
 		raise AssertionError("an unknown limit name was accepted")
 
+def test_out_of_range_limit_is_refused():
+	for name in ("time_limit", "memory_limit"):
+		saved = tau.get_limit(name)
+		for bad in (-1, 2**64, 2**64 + 100):
+			try:
+				tau.set_limit(name, bad)
+			except ValueError:
+				assert tau.get_limit(name) == saved, name
+				continue
+			raise AssertionError(f"{name} = {bad} was accepted")
+
 def test_other_limits_round_trip():
 	tau.set_gc_growth_factor(2.0)
 	assert tau.get_gc_growth_factor() == 2.0
@@ -92,6 +103,7 @@ def test_bad_options_are_refused():
 def main():
 	test_count_limits_round_trip()
 	test_unknown_limit_is_refused()
+	test_out_of_range_limit_is_refused()
 	test_other_limits_round_trip()
 	test_options_round_trip()
 	test_bad_options_are_refused()
