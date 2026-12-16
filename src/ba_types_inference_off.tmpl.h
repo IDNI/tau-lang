@@ -80,6 +80,10 @@ struct overflow_off_state {
 	/// The conjuncts `d != 0` waiting for the formula node of the atom or
 	/// predicate call they belong to, by that node's rebuilt tref.
 	std::map<tref, trefs> guards;
+	/// How many times a typer has given a variable a new type in the
+	/// resolver: a cast operand typed again with no new type since it
+	/// failed fails again.
+	size_t learned = 0;
 };
 
 namespace off_detail {
@@ -353,6 +357,10 @@ struct off_typer {
 		/// i_cast: the binders around the cast and their groups.
 		std::vector<subtree_set<node>> bstack;
 		subtree_map<node, size_t> bsegs;
+		/// i_cast, deferred: what its operand's typer knew when it
+		/// failed (the count of learned types, the binders' types).
+		size_t learned_at = 0;
+		subtree_map<node, size_t> bound_types_at;
 	};
 	std::vector<item> items;
 	/// Guards from cast operands and calls, in emitted form.
@@ -926,6 +934,8 @@ struct off_typer {
 				if (!bare) set_type(s, ct, bfn);
 				int self = add_item(std::move(it));
 				deferred_casts.push_back(self);
+				itm(self).learned_at = st.learned;
+				itm(self).bound_types_at = sub.outer_bound_types;
 				return self;
 			}
 			for (tref g : sub.guards_out) extra_guards.push_back(g);
@@ -1100,7 +1110,11 @@ struct off_typer {
 	}
 
 	/// Types again the operands of the deferred casts, now that the
-	/// variables of the term are known to the resolver.
+	/// variables of the term are known to the resolver. An operand whose
+	/// typer would know nothing new (no type learned in the resolver, the
+	/// same types of the binders around it) fails as it did, and is not
+	/// typed again: k nested casts around a variable typed later would
+	/// else be typed 2^k times, each level retrying the level within.
 	void retype_deferred_casts() {
 		for (int i : deferred_casts) {
 			if (err) return;
@@ -1108,6 +1122,12 @@ struct off_typer {
 			tref operand = tau::get(it.inner).first();
 			off_typer sub(resolver, fsyms, st);
 			setup_cast_typer(sub, it);
+			if (st.learned == it.learned_at
+				&& sub.outer_bound_types == it.bound_types_at)
+			{
+				pending_cast = true;
+				continue;
+			}
 			size_t ct = it.cast_type;
 			auto [typed, ok] = sub.type_term(operand,
 				ct ? family_of(ct) : 0);
@@ -2086,7 +2106,10 @@ struct off_typer {
 			size_t t = segs[find(s)].type;
 			if (!t || segs[find(s)].zero || type_needs_param<node>(t))
 				continue;
+			const size_t before = resolver.type_id_of(k);
 			auto a = resolver.assign(k, t);
+			if (auto nt = std::get_if<size_t>(&a); nt && *nt != before)
+				++st.learned;
 			if (auto e = std::get_if<inference_error>(&a)) {
 				fail("Incompatible type information in "
 					+ off_str<node>(e->element) + ", expected "
