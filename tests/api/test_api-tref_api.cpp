@@ -1241,6 +1241,34 @@ TEST_SUITE("Tau API - tref - solving") {
 		CHECK(tau_api::solve("x:qlt <= x", solver_mode::general)
 			.has_value());
 	}
+	// --min orders the variables by their first appearance as written. A
+	// free variable named like a quantifier's bound variable that comes
+	// earlier in the text was left out of that walk and put last, so the
+	// minimum was taken for y first: x := 1, y := 0 instead of x := 0, y := 1.
+	// The string overload keeps the bound name (the REPL renames it).
+	TEST_CASE_FIXTURE(api_fixture, "solve keeps the order of a free variable that shares a name with a bound one") {
+		auto value_is = [](const std::map<std::string, std::string>& m,
+			const std::string& name, char digit) {
+			auto it = m.find(name);
+			return it != m.end()
+				&& it->second.find(digit) != std::string::npos
+				&& it->second.find(digit == '0' ? '1' : '0')
+					== std::string::npos;
+		};
+		auto s = tau_api::solve("(ex x ({0}:qlt <= x:qlt)) && "
+			"((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || "
+			"(x = {1}:qlt && y = {0}:qlt))", solver_mode::minimum);
+		REQUIRE(s.has_value());
+		CHECK(value_is(s.value(), "x", '0'));
+		CHECK(value_is(s.value(), "y", '1'));
+		// control: the bound variable has another name, nothing is hidden
+		auto c = tau_api::solve("(ex z ({0}:qlt <= z:qlt)) && "
+			"((x:qlt = {0}:qlt && y:qlt = {1}:qlt) || "
+			"(x = {1}:qlt && y = {0}:qlt))", solver_mode::minimum);
+		REQUIRE(c.has_value());
+		CHECK(value_is(c.value(), "x", '0'));
+		CHECK(value_is(c.value(), "y", '1'));
+	}
 	// The tree overload takes the variables asked for beside a formula
 	// that was simplified already.
 	TEST_CASE_FIXTURE(api_fixture, "solve answers for the variables asked for") {
