@@ -106,10 +106,20 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 		return r.with_value(*std::move(n));
 	}
 
-	/// A part of @p x below it (hsb_splitter); @p st is ignored, and @p x
-	/// comes back unchanged when no proper split is found.
+	/// A part of @p x below it (hsb_splitter); @p st is ignored. An UNKNOWN
+	/// error when no proper part is found for an element that is not known
+	/// to be empty, as past `hsb-max-dnf-clauses`.
 	static result<hsb> splitter(const hsb& x, splitter_type st) {
-		return result<hsb>{hsb_splitter(x, st)};
+		result<hsb> r;
+		hsb s = hsb_splitter(x, st);
+		// hsb_splitter gives x back when it finds no proper part. Only an
+		// empty element has none, so for any other x that is a lost
+		// answer, not a split.
+		if (s.root_ref() == x.root_ref() && try_is_hsb_zero(x) != true)
+			return r.with_error(code::solver_error, "UNKNOWN: no proper "
+				"part of an hsb constant was found within "
+				"hsb-max-dnf-clauses");
+		return r.with_value(std::move(s));
 	}
 
 	/// The fixed seed `{x[0] < 0}`, a proper part of top, as an hsb bf constant.
