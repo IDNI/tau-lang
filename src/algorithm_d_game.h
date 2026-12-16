@@ -653,15 +653,16 @@ inline int initial_memory(const std::vector<omcat::rational>& sorted_constants) 
  * out-of-range @p init_rho is a caller bug (asserted; left as-is in Release,
  * which downstream reads as UNREALIZABLE). A game whose acceptance is not
  * all, Buchi, co-Buchi or parity, or that carries several colours on one
- * state or edge, gives an empty product game (no state is won).
+ * state or edge, is an error result: it has no product game, and an empty
+ * one would read as UNREALIZABLE.
  * @param G Synthesis game.
  * @param T1_size |T_1|.
  * @param T3 Enumerated 3-types.
  * @param type_A D-bitmask per T3 type.
  * @param K Number of D propositions.
  * @param init_rho Initial memory, from `initial_memory()`.
- * @return The product game (empty for an unsupported acceptance), or an
- * error result when the game has more atomic propositions than the
+ * @return The product game, or an error result when the acceptance is
+ * unsupported or the game has more atomic propositions than the
  * assignment enumeration supports.
  */
 inline result<product_game> build_product_game(
@@ -705,9 +706,15 @@ inline result<product_game> build_product_game(
 		});
 	};
 	// Colours of a condition that is no parity condition (generalized
-	// Buchi, ...) are not priorities.
+	// Buchi, ...) are not priorities. No game can be built from them, and
+	// an empty game would read downstream as "no state is won", that is as
+	// UNREALIZABLE: say that the game is unsupported instead.
 	if (G.multi_colored || (!G.acc_known && G.n_colors > 0))
-		return r.with_value(product_game{});
+		return r.with_error(code::unsupported_operation,
+			"the synthesis game has an acceptance condition that is no "
+			"parity condition (several colours on one state or edge); "
+			"no verdict can be given",
+			{{label::value, std::to_string(G.n_colors)}});
 	// A parsed game's colours sit two above the priority of a run that
 	// sees none, as in build_data_arena. A game built by hand, with no
 	// acceptance declared, keeps the priorities it was given.

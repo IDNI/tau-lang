@@ -1802,6 +1802,34 @@ TEST_SUITE("[Algorithm D: system choices and product game edge cases]") {
 		CHECK(alg_d::build_product_game(g, 1, T3, {0}, 0, 0).has_error());
 	}
 
+	// A game whose condition is no parity condition has no product game.
+	// An empty one reads as "no state is won", that is UNREALIZABLE, so
+	// the construction is refused as an error instead.
+	TEST_CASE("a game with no parity condition is refused, not empty") {
+		alg_d::synth_game g;
+		g.num_states = 1;
+		g.player = {1};
+		g.aps = {"p0"};
+		g.controllable.assign(g.aps.size(), false);
+		g.state_color = {-1};
+		g.state_priority = {1};
+		g.trans.resize(1);
+		g.trans[0].emplace_back("t", 0, -1);
+		g.edge_priority = {{-1}};
+		std::vector<omcat::qlt_type3> T3(1);
+		// control: the same game with a parity condition builds
+		auto control = alg_d::build_product_game(g, 1, T3, {0}, 0, 0);
+		REQUIRE(control.has_value());
+		CHECK(control.value().n_states > 0);
+		g.multi_colored = true;
+		CHECK(alg_d::build_product_game(g, 1, T3, {0}, 0, 0).has_error());
+		// colours with no acceptance declared are no priorities either
+		g.multi_colored = false;
+		g.n_colors = 2;
+		g.acc_known = false;
+		CHECK(alg_d::build_product_game(g, 1, T3, {0}, 0, 0).has_error());
+	}
+
 	TEST_CASE("ltl-max-game-aps lowers the cap of the product game") {
 		alg_d::synth_game g;
 		g.num_states = 1;
