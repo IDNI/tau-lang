@@ -1428,7 +1428,9 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case bf_max:
 			case offsets:
 			case type_parents:      // ", "-separated type_name list
-			case tuple:             out(", "); break; // ", "-separated member list
+			case tuple:             out(", "); // ", "-separated member list
+						// a separator ends a quantifier chain
+						last_quant_nt = nul; break;
 			case shift:             out("-"); break;
 			case fwd_shift:         out("+"); break;
 			case variable:
@@ -1446,10 +1448,11 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case wff_conditional:
 				if (inc_chpos()) chpos_end(), out(" : ");
 				else out(" ? ");
+				last_quant_nt = nul;
 				break;
 
 			case definitions:
-			case spec:              out(" "); break;
+			case spec:              out(" "); last_quant_nt = nul; break;
 
 			// the command symbol prints with the command itself
 			case onf_cmd:           if (!t.is(onf_sym)) out(" "); break;
@@ -1655,6 +1658,7 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case wff:
 				if (wraps.find(ref) != wraps.end()) {
 					wraps.erase(ref), out(")");
+					last_quant_nt = nul;
 					if (static_cast<node::type>(nt) == wff)
 							depth--, break_line();
 				}
