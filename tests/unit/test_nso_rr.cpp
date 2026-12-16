@@ -365,6 +365,35 @@ TEST_SUITE("calculate_all_fixed_points") {
 		CHECK( !res.has_value() );
 		CHECK( report_has_code(res.report(), code::unsupported_operation) );
 	}
+
+	// A fixpoint call that only a definition body brings in is not in the
+	// main formula when the fixpoint pass runs. nso_rr_apply computes it
+	// after the expansion, so the spec reads like the call written in main.
+	TEST_CASE("a fixpoint call brought in by a definition body is computed") {
+		auto spec = get_nso_rr(
+			"g17b[0](Y) := Y = 0."
+			"g17b[n](Y) := g17b[n - 1](Y)."
+			"p17b(Y) := g17b(Y)."
+			"p17b(Z).");
+		REQUIRE( spec.has_value() );
+		auto res = nso_rr_apply<node_t>(spec.value());
+		REQUIRE( res.has_value() );
+		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
+		CHECK( tau::get(res.value()).to_str() == "Z = 0" );
+	}
+
+	// Control: the call written in main gives the same formula.
+	TEST_CASE("a fixpoint call written in main is computed as before") {
+		auto spec = get_nso_rr(
+			"g17c[0](Y) := Y = 0."
+			"g17c[n](Y) := g17c[n - 1](Y)."
+			"g17c(Z).");
+		REQUIRE( spec.has_value() );
+		auto res = nso_rr_apply<node_t>(spec.value());
+		REQUIRE( res.has_value() );
+		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
+		CHECK( tau::get(res.value()).to_str() == "Z = 0" );
+	}
 }
 
 // GitHub #80: std::hash<rr<node>> used to hash the htref handles' addresses

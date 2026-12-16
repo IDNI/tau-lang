@@ -885,6 +885,7 @@ result<tref> apply_rules_until_repeat(const rewriter::rules& rules, tref fm) {
 /** @internal @copydoc nso_rr_apply(const rr<node>&) @endinternal */
 template <NodeType node>
 result<tref> nso_rr_apply(const rr<node>& nso_rr) {
+	using tau = tree<node>;
 	result<tref> r;
 	LOG_TRACE << "nso_rr_apply/nso_rr: " << LOG_RR(nso_rr);
 	LOG_DEBUG << "Applying the recurrence relations of the spec: "
@@ -905,6 +906,38 @@ result<tref> nso_rr_apply(const rr<node>& nso_rr) {
 	TAU_TRY(tref new_main, r.measure("apply_rec_relations", [&] {
 		return apply_rules_until_repeat<node>(rr_.rec_relations, main);
 	}));
+	// The fixpoint pass above saw only the calls written in the main
+	// formula. A call that a definition body brings in (`p(y) := h(y)` for
+	// `h[n](x) := ...`) is offset-free, so no rule head matches it and the
+	// expansion leaves it as an opaque call. Calculate such calls now and
+	// expand what their values bring in, until no call is left to
+	// calculate (or a formula repeats).
+	{
+		// the calls the fixpoint pass computes, by their offset-free signature
+		const auto fpcalls = fixed_point_transformer<node>(rr_).fpcalls;
+		auto has_fpcall = [&fpcalls](tref fm) {
+			for (tref ref : tau::get(fm).select_all(is<node, tau::ref>))
+				if (fpcalls.contains(get_rr_sig<node>(ref))) return true;
+			return false;
+		};
+		std::unordered_set<tref> seen{ new_main };
+		while (has_fpcall(new_main)) {
+			check_limits();
+			// the fixpoint calculation expects canonical ids
+			if (new_main != main)
+				new_main = canonize_quantifier_ids<node>(new_main);
+			TAU_TRY(tref again, r.measure("calculate_fixed_points", [&] {
+				return calculate_all_fixed_points<node>(
+					rr<node>(rr_.rec_relations, tau::geth(new_main)));
+			}));
+			if (again == new_main || !seen.insert(again).second) break;
+			TAU_TRY(new_main, r.measure("apply_rec_relations", [&] {
+				return apply_rules_until_repeat<node>(
+					rr_.rec_relations, again);
+			}));
+			seen.insert(new_main);
+		}
+	}
 	// The expanded bodies came in with their ids shifted out of the way
 	// (alpha_shift_rule_body). Renumber so the formula leaves with the
 	// canonical numbering every other pass assumes: within a scope the
