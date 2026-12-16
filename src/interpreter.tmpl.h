@@ -3541,9 +3541,11 @@ struct data_game_step_provider : step_provider<node> {
 	// what solving it again reported
 	report reset_report;
 	void reset() override {
+		const bool solve_from_start = spec
+			&& (offset || unsolved_after_reset);
 		unsolved_after_reset = unrealizable_after_reset = false;
 		reset_report = {};
-		if (offset && spec) {
+		if (solve_from_start) {
 			std::shared_ptr<data_game_strategy<node>> next;
 			bool unrealizable = false;
 			auto full = ltl_to_safety_formula_full<node>(spec->get(),
