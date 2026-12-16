@@ -396,8 +396,8 @@ NB_MODULE(tau, m) {
 			&tau_api::set_ltl_max_observations,
 			"Observation props whose impossible joint values the "
 			"synthesis skeleton assumes away "
-			"(--ltl-max-observations); default 8, at most 30, "
-			"0 = 30." },
+			"(--ltl-max-observations); no effect, they are not "
+			"capped." },
 		{ "set_ltl_mealy_max_states",
 			&tau_api::set_ltl_mealy_max_states,
 			"States of the Mealy view a data-game strategy is played "

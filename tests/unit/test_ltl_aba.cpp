@@ -6877,3 +6877,71 @@ TEST_SUITE("LTL(ABA) uninterpreted constants in the game") {
 		CHECK(realizable(fm));
 	}
 }
+
+TEST_SUITE("LTL(ABA) observation consistency has no count cap") {
+
+	// Three observation props: p0 and p1 are two comparisons of one qlt
+	// output that cannot both hold, p2 reads another stream. The skeleton
+	// then assumes the joint value of p0 and p1 away, and nothing else.
+	static ltl_aba_solution<node_t> observed_solution() {
+		ltl_aba_solution<node_t> sol;
+		const char* texts[] = { "o1[t]:qlt < {0}:qlt",
+			"o1[t]:qlt > {1}:qlt", "o2[t]:sbf = {X}:sbf" };
+		for (size_t i = 0; i < 3; ++i) {
+			tref a = parse_wff_or_fail(texts[i]);
+			REQUIRE(a != nullptr);
+			const std::string name = "p" + std::to_string(i);
+			sol.atoms.emplace_back(a, name);
+			sol.input_props.push_back(name);
+			sol.observation_props.push_back(name);
+		}
+		sol.skeleton = "G(p2)";
+		return sol;
+	}
+
+	// The retired ltl-max-observations used to stop the assumptions when the
+	// props outnumbered it (1 here), leaving the environment a move no data
+	// produces; the assumption is made whatever the option holds.
+	TEST_CASE("the retired ltl_max_observations has no effect on the "
+		"assumed combinations")
+	{
+		const size_t saved = ltl_max_observations_param;
+		std::string first;
+		for (size_t cap : { size_t{ 1 }, size_t{ 0 }, size_t{ 8 } }) {
+			CAPTURE(cap);
+			ltl_max_observations_param = cap;
+			auto sol = observed_solution();
+			auto r = assume_observation_consistency<node_t>(sol);
+			REQUIRE(r.has_value());
+			CHECK(sol.skeleton.find("G(!((p0 && p1)))")
+				!= std::string::npos);
+			// only the infeasible pair is assumed away
+			CHECK(sol.skeleton.find("p2 &&") == std::string::npos);
+			CHECK(sol.skeleton.find("G(!((") == sol.skeleton.rfind("G(!(("));
+			if (first.empty()) first = sol.skeleton;
+			CHECK(sol.skeleton == first);
+		}
+		ltl_max_observations_param = saved;
+	}
+
+	// A single observation, whatever its value, is a move the data allows:
+	// nothing is assumed and the skeleton is left as it is.
+	TEST_CASE("an observation that the data can take either way assumes "
+		"nothing")
+	{
+		const size_t saved = ltl_max_observations_param;
+		for (size_t cap : { size_t{ 1 }, size_t{ 0 } }) {
+			ltl_max_observations_param = cap;
+			ltl_aba_solution<node_t> sol;
+			tref a = parse_wff_or_fail("o2[t]:sbf = {X}:sbf");
+			REQUIRE(a != nullptr);
+			sol.atoms.emplace_back(a, "p0");
+			sol.observation_props.push_back("p0");
+			sol.skeleton = "G(p0)";
+			auto r = assume_observation_consistency<node_t>(sol);
+			REQUIRE(r.has_value());
+			CHECK(sol.skeleton == "G(p0)");
+		}
+		ltl_max_observations_param = saved;
+	}
+}
