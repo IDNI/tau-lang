@@ -1539,6 +1539,16 @@ bare stream (`(o1 | {9}) = i1`), and a comparison with a named endpoint
 data subformula whose other comparisons the types decide: every type has to
 decide every proposition.
 
+**Long lists of propositions**: `ltlsynt` is told its inputs and outputs on
+its command line, whose length a system limits. When the
+names of the propositions do not fit, Tau gives them short names (`i<k>`
+for an input, `o<k>` for an output, `u<k>` for an input the strategy does
+not see) in the formula and the lists, and the strategy, game or circuit
+it gets back carries the names the specification has, so that inputs and
+outputs are never exchanged. A call ends in an error only when even the shorter of the two short lists takes more
+than a command line, which is some twenty thousand propositions of each
+kind.
+
 **Time and memory of synthesis**: `ltlsynt` and the data game run until they
 end, unless the command has a limit (see
 [Time and memory limits](#time-and-memory-limits)). A command that reaches
