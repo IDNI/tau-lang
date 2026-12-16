@@ -12,6 +12,8 @@
 
 #include <sstream>
 
+#include "heuristics/simplify_using_equality.h"
+
 using tau_api = api<node_t>;
 
 namespace {
@@ -490,6 +492,39 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		tref neq = tau::build_bf_neq_0(k.constant_bf);
 		CHECK(!tau::get(neq).equals_T());
 		CHECK(!tau::get(neq).equals_F());
+	}
+
+	// Each disjunct of a disjunction opens a scope of its own. A disjunct
+	// that fails to simplify stops the pushes, and the disjuncts after it
+	// must not pop what was never pushed: the failure is the only error.
+	TEST_CASE("a failed disjunct leaves no scope stack error") {
+		using tau = tree<node_t>;
+		failing_constant k;
+		tref bad = tau::build_bf_eq_0(k.bf);
+		tref x0 = get_nso_rr("x = 0.").value().main->get();
+		tref y0 = get_nso_rr("y = 0.").value().main->get();
+		for (tref fm : { tau::build_wff_or(bad, tau::build_wff_or(x0, y0)),
+				tau::build_wff_or(tau::build_wff_or(x0, bad), y0),
+				tau::build_wff_or(tau::build_wff_or(x0, y0), bad) }) {
+			auto r = simplify_using_equality<node_t>(fm);
+			CHECK(!r.has_value());
+			CHECK(report_has_code(r.report(), code::runtime_error));
+			CHECK(!report_has_code(r.report(), code::internal_error));
+		}
+	}
+
+	// control: the same disjunction without the failing atom is simplified
+	TEST_CASE("a disjunction without a failing atom is still simplified") {
+		using tau = tree<node_t>;
+		tref x0 = get_nso_rr("x = 0.").value().main->get();
+		tref y0 = get_nso_rr("y = 0.").value().main->get();
+		tref z0 = get_nso_rr("z = 0.").value().main->get();
+		auto r = simplify_using_equality<node_t>(
+			tau::build_wff_or(x0, tau::build_wff_or(y0, z0)));
+		REQUIRE(r.has_value());
+		CHECK(!report_has_code(r.report(), code::internal_error));
+		CHECK(are_nso_equivalent<node_t>(r.value(),
+			tau::build_wff_or(x0, tau::build_wff_or(y0, z0))));
 	}
 
 	// The construction of a typed constant folds only a literal zero or one.

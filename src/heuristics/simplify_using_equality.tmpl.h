@@ -510,6 +510,10 @@ result<tref> simplify_using_equality(tref fm) {
 		} else return n;
 	};
 	auto up = [&](tref n, tref parent) {
+		// After a failure `f` stops pushing scopes, so the pops of the
+		// rest of the traversal would find nothing to pop. The result is
+		// dropped and the stack is not looked at again, so leave it be.
+		if (simplification_failed) return n;
 		if (!is<node>(n, tau::wff)) return n;
 		if (parent != nullptr && is<node>(parent, tau::wff_or)) {
 			auto pop_scope = [&]() {
