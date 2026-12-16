@@ -1178,6 +1178,71 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
 	return r.with_value(at_0);
 }
 
+// The number of values of the type @p tid when pack_value_constant names
+// each of them: the two of bool, 2^n for a bitvector of n bits read
+// modularly. 0 for any other type: an atomless or an order type has
+// infinitely many values, a bitvector under widening has no modular width,
+// and a width of 64 bits or more has a count that no size_t holds.
+template <typename node>
+static size_t finite_value_count(size_t tid) {
+	if (is_bool_type<node>(tid)) return 2;
+	const size_t width = pack_modular_width<node>(tid);
+	if (!width || width >= std::numeric_limits<size_t>::digits) return 0;
+	return size_t{ 1 } << width;
+}
+
+// The condition on the constants of the program set @p expr under which it
+// has no program, when every constant has finitely many values
+// (finite_value_count): the disjunction, over the assignments of a value to
+// each constant at which the set is empty, of the equalities that give
+// them. A set that is empty at every assignment gives T, at none F. Each
+// assignment fixes the constants in the literals before the set is
+// compiled, so what the compile holds rigid (a stand-in input, the one
+// path a path quantifier picks) plays no part. The decisions poll the
+// limits, and so does the walk over the assignments, which grows with the
+// product of the numbers of values. Nullopt when a constant has no finitely
+// many values.
+template <typename node>
+static result<std::optional<tref>> empty_at_values(
+	const program_set_expr<node>& expr)
+{
+	using tau = tree<node>;
+	result<std::optional<tref>> r;
+	const auto params = program_set_parameters<node>(expr);
+	if (params.empty()) return r.with_value(std::nullopt);
+	std::vector<size_t> counts;
+	for (const auto& p : params) {
+		const size_t n = finite_value_count<node>(p.type);
+		if (!n) return r.with_value(std::nullopt);
+		counts.push_back(n);
+	}
+	tref empty_at = tau::_F();
+	bool every_assignment_empty = true;
+	// the odometer of the values, the first constant its lowest digit
+	std::vector<size_t> at(params.size(), 0);
+	for (bool more = true; more; ) {
+		poll_limits();
+		subtree_map<node, tref> values;
+		tref here = tau::_T();
+		for (size_t i = 0; i < params.size(); ++i) {
+			tref v = pack_value_constant<node>(params[i].type, at[i]);
+			if (!v) return r.with_value(std::nullopt);
+			values.emplace(params[i].constant, v);
+			here = tau::build_wff_and(here,
+				tau::build_bf_eq(params[i].constant, v));
+		}
+		TAU_TRY(bool nonempty,
+			api<node>::program_set_realizable(expr, values));
+		if (nonempty) every_assignment_empty = false;
+		else empty_at = tau::build_wff_or(empty_at, here);
+		size_t i = 0;
+		while (i < at.size() && ++at[i] == counts[i]) at[i++] = 0;
+		more = i < at.size();
+	}
+	return r.with_value(std::optional<tref>(
+		every_assignment_empty ? tau::_T() : empty_at));
+}
+
 } // namespace tau_ba_detail
 
 /**
@@ -1205,8 +1270,12 @@ result<bool> nonempty_for_every_value(const program_set_expr<node>& expr) {
  *   unsatisfiable, else iff `!(ex xs P)`;
  * - R reads one: if R is unsatisfiable for every value it is empty (`T`);
  *   if R is shown nonempty for every value (nonempty_for_every_value,
- *   asked from outside the logic) it is empty iff `!(ex xs P)`; otherwise the
- *   condition is not expressed and the result is an error.
+ *   asked from outside the logic) it is empty iff `!(ex xs P)`; otherwise,
+ *   where every constant has finitely many values, R is read at each
+ *   assignment of values (empty_at_values) and the element is empty iff
+ *   `!(ex xs P)` or the constants are one of the assignments at which R is
+ *   empty; for any other type the condition is not expressed and the
+ *   result is an error.
  * P and R sharing a free variable other than a constant makes P empty and R
  * the whole spec. Inside a run's step or update (run_values_depth) this
  * returns nullopt.
@@ -1295,16 +1364,38 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (rest.size() == 1 && rest[0] == nullptr) re.emplace(x);
 	else re.emplace(conjunction<node>(rest));
 	const bool r_reads = element_reads_uconst<BAs...>(*re);
+	// R read at each assignment of values to its constants, when each has
+	// finitely many: the condition under which the element is empty, or
+	// nullopt when a constant has infinitely many or no name for its
+	// values. A value is part of the literals, so no decision has a
+	// constant to keep rigid.
+	auto by_values = [&]() -> result<std::optional<tref>> {
+		result<std::optional<tref>> r;
+		// The compile names its hidden streams `w_ps...`: a session
+		// declaration of such a name must not reach the proof.
+		private_session_scope<node> private_session([](const std::string& n) {
+			return n.starts_with("w_ps"); });
+		auto expr = program_set_of_term<node>(element_term(*re));
+		if (!expr.has_value()) return r.with_value(std::nullopt);
+		TAU_TRY(auto empty_at, empty_at_values<node>(expr.value()));
+		if (!empty_at) return r.with_value(std::nullopt);
+		if (tau::get(*empty_at).equals_T() || tau::get(*empty_at).equals_F())
+			return r.with_value(std::optional<tref>(
+				tau::get(*empty_at).equals_T() ? tau::_T() : p_false()));
+		return r.with_value(std::optional<tref>(
+			tau::build_wff_or(p_false(), *empty_at)));
+	};
 	// Where R reads a constant, its decisions must hold the constant
 	// rigid, one value on every path and at every step. Two do not yet,
-	// and there the condition is not given:
+	// and there the condition is given only value by value (by_values):
 	// - a path quantifier or a semantic negation in R: the path E picks
 	//   is not bound by the assumption that holds the parameter input of
 	//   the universal reading, and the term route of a program-set
 	//   element compiles the parameter the same way;
 	// - a constant of a non-aba omega-categorical type (qlt): its game
 	//   route sets the initial point itself and can find no program for
-	//   a value that has one.
+	//   a value that has one; its values are not finitely many, so the
+	//   condition is not given.
 	if (r_reads) {
 		tref rf = rest[0] ? conjunction<node>(rest) : element_main(x);
 		const bool branching = has_input_term(x)
@@ -1318,7 +1409,16 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 				&& t.child_is(tau::uconst_name)
 				&& pack_type_is_non_aba_omcat<node>(
 					t.get_ba_type()); });
-		if (branching || omcat) return unsupported_error();
+		if (omcat) return unsupported_error();
+		if (branching) {
+			auto cond = by_values();
+			if (!cond.has_value()) {
+				(void)r.merge_take(std::move(cond));
+				return r;
+			}
+			if (!cond.value()) return unsupported_error();
+			return r.with_value(done(*cond.value()));
+		}
 	}
 	auto zero = r.merge_take(re->is_zero());
 	if (!zero) return r;
@@ -1344,6 +1444,14 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		return r;
 	}
 	if (every.value()) return r.with_value(done(p_false()));
+	// R is empty at some values and not at others: where the constants
+	// have finitely many, each value decides.
+	auto cond = by_values();
+	if (!cond.has_value()) {
+		(void)r.merge_take(std::move(cond));
+		return r;
+	}
+	if (cond.value()) return r.with_value(done(*cond.value()));
 	if (memoize) {
 		pin_decided_key<node>(key);
 		unsupported.insert_or_assign(key, true);
