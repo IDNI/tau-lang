@@ -1679,20 +1679,23 @@ inline bool is_early_witness_name(const std::string& name) {
  * from @p start_time + @p st_lookback up to k - 1, each with its time
  * constraints evaluated at its step, so it implies the sometimes.
  *
- * The instances are kept off the inputs of their own steps, whose game
- * the normalizer decides in time exponential in the number of instances
- * (a minute for four, beyond two for six). The conjuncts of the body that
- * read no fixed step and no time constraint, its local part, are asked at
- * their own step instead: @p local receives their conjunction, which the
- * caller requires at each step t where the output `_eNm[t]`
- * (early_local_name) is raised, and the instance at t holds `_eNm[t] != 0`
- * in their place. An input the rest of the body reads relative to t is
- * quantified universally in its instance, which then implies the instance
- * itself. Both keep the disjunction an implication of the sometimes. What
- * the quantifier gives up: an early instance whose conjunct mixes a fixed
- * step with an input of its own step that an output must answer, such as
- * `o1[t] = i1[5] + i1[t]`, is not counted (the answer stays F there, as
- * without the early instances).
+ * The instances are kept off the inputs of their own steps where they can
+ * be, whose game the normalizer decides in time exponential in the number
+ * of instances (a minute for four, beyond two for six). The conjuncts of
+ * the body that read no fixed step and no time constraint, its local part,
+ * are asked at their own step instead: @p local receives their
+ * conjunction, which the caller requires at each step t where the output
+ * `_eNm[t]` (early_local_name) is raised, and the instance at t holds
+ * `_eNm[t] != 0` in their place. That keeps the disjunction an implication
+ * of the sometimes. A conjunct that mixes a fixed step with an input of
+ * its own step, such as `o1[t] = i1[5] + i1[t]`, cannot be split off, and
+ * its input stays free in the instance: the game orders it as it orders
+ * every stream at a fixed step, before the outputs of its step, so the
+ * output at t answers it without seeing i1[5]. Closing that input
+ * universally in the instance would make the output at t answer for every
+ * value of it, and the instance F (a sometimes that holds then lost every
+ * early instance, and `sat` answered F), and closing it existentially
+ * would let the output at t see i1[5].
  * @tparam node Tree node type.
  * @param smt A `sometimes` clause (the wff whose child is the
  * `wff_sometimes`), before its time constraints become flag streams.
@@ -1748,14 +1751,6 @@ result<tref> early_instances_of_sometimes(tref smt, const int_t st_lookback,
 				? tau::_T_trimmed() : tau::_F_trimmed());
 		if (!ctns.empty())
 			instance = rewriter::replace<node>(instance, ctns);
-		subtree_set<node> relative_inputs;
-		for (tref v : io_vars) {
-			if (is_io_initial<node>(v)
-				|| !tau::get(v)[0].is_input_variable()) continue;
-			TAU_TRY(tref at, transform_io_var<node>(v, t));
-			if (relative_inputs.emplace(at).second)
-				instance = tau::build_wff_all(at, instance, false);
-		}
 		TAU_TRY(tref normed, normalize_non_temp<node>(instance));
 		if (tau::get(normed).equals_F()) continue;
 		if (local) normed = tau::build_wff_and(normed, tau::build_bf_neq_0(
