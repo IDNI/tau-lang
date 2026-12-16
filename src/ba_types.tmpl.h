@@ -228,13 +228,13 @@ std::uint64_t ba_types<node>::name_hash(size_t ba_type_id) {
 	static std::vector<std::uint64_t> cache;
 	if (ba_type_id < cache.size() && cache[ba_type_id])
 		return cache[ba_type_id];
-	if (ba_type_id >= cache.size()) cache.resize(ba_type_id + 1, 0);
 	// node::hashit is noexcept and has no result: an invalid id hashes as
 	// ":invalid" and reports nothing.
 	if (ba_type_id >= type_trees().size()) {
 		static const std::uint64_t h_invalid = tau_string_hash(":invalid");
 		return h_invalid;
 	}
+	if (ba_type_id >= cache.size()) cache.resize(ba_type_id + 1, 0);
 	return cache[ba_type_id] = tau_string_hash(name_or_invalid(ba_type_id));
 }
 
