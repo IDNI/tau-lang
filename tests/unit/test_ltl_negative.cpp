@@ -293,6 +293,34 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(classify_parse_error<node<bas_pack>>("o1[t] = x'.").empty());
 	}
 
+	// The `>` closing `<a:b>` and its `:` are not an operator and an
+	// annotation; text in strings and comments is not read either.
+	TEST_CASE("NEG-HINT-10: an uninterpreted constant is not read as syntax") {
+		using N = node<bas_pack>;
+		CHECK(classify_parse_error<N>("sat G o1[t] = = <:c>").empty());
+		CHECK(classify_parse_error<N>("sat G o1[t] = = <a:b> && T").empty());
+		CHECK(classify_parse_error<N>("sat G o1[t] = = file(\"c:data\")")
+			.empty());
+		CHECK(classify_parse_error<N>("sat G o1[t] = = 0 # x:data +")
+			.empty());
+		// a real trailing operator and a real unknown type keep the hint
+		CHECK(classify_parse_error<N>("sat G o1[t] = <:c> &&")
+			== "the input ends with '&&', which needs an operand after it");
+		CHECK(classify_parse_error<N>("sat G o1[t]:mytype = = <a:b>")
+			.find("':mytype'") != std::string::npos);
+	}
+
+	TEST_CASE("NEG-HINT-11: a declared type is a valid annotation") {
+		using N = node<bas_pack>;
+		CHECK(classify_parse_error<N>("sat G o1[t]:Byte = = 1", { "Byte" })
+			.empty());
+		// declared in the same text
+		CHECK(classify_parse_error<N>(
+			"type Byte = bv[8]. sat G o1[t]:Byte = = 1").empty());
+		CHECK(classify_parse_error<N>("sat G o1[t]:Byte = = 1")
+			.find("':Byte'") != std::string::npos);
+	}
+
 	TEST_CASE("NEG-HINT-09: a misspelled command gets the command's name") {
 		CHECK(classify_parse_error<node<bas_pack>>("sta T.")
 			== "`sta` is not a command; did you mean `sat`?");

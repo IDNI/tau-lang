@@ -94,6 +94,45 @@ inline size_t longest_regex_run(const std::string& text) {
 /// line, which is far from anything a person writes.
 inline constexpr size_t hint_regex_max_run = 256;
 
+/// @p text with its strings, # comments and uninterpreted constants
+/// (`<a:b>`, `<:c>`) blanked: a comment becomes spaces, a string or a
+/// constant becomes letters, so what stands there still reads as an operand.
+/// The hints that read raw text (a final operator, a `:word` annotation) must
+/// not take a `>` or a `:` of those for syntax. Same length as @p text.
+inline std::string mask_literals(std::string text) {
+	bool in_string = false, in_comment = false;
+	for (size_t i = 0; i < text.size(); ++i) {
+		const char c = text[i];
+		if (c == '\n') { in_comment = false; continue; }
+		if (in_comment) { text[i] = ' '; continue; }
+		if (in_string) {
+			if (c == '\\' && i + 1 < text.size() && text[i + 1] != '\n')
+				text[i] = text[i + 1] = 'a', ++i;
+			else {
+				if (c == '"') in_string = false;
+				text[i] = 'a';
+			}
+			continue;
+		}
+		if (c == '"') { in_string = true; text[i] = 'a'; }
+		else if (c == '#') { in_comment = true; text[i] = ' '; }
+	}
+	// uconst (tau.tgf): '<' [chars] ':' chars '>'
+	static const std::regex re_uconst(
+		R"(<\s*(?:[A-Za-z]\w*\s*)?:\s*[A-Za-z]\w*\s*>)");
+	std::string out;
+	auto last = text.cbegin();
+	for (auto it = std::sregex_iterator(text.begin(), text.end(), re_uconst);
+		it != std::sregex_iterator(); ++it)
+	{
+		out.append(last, text.cbegin() + it->position());
+		out.append(it->length(), 'a');
+		last = text.cbegin() + it->position() + it->length();
+	}
+	out.append(last, text.cend());
+	return out;
+}
+
 /**
  * @brief Analyze the formula text for common mistakes and return a short
  * hint.
@@ -103,16 +142,21 @@ inline constexpr size_t hint_regex_max_run = 256;
  * operand, a first word one edit away from a REPL command and followed by an
  * argument (`sta T.`), a bracket that is not closed or closes nothing, input
  * that ends with an operator, an unknown non-numeric type annotation
- * (against the configured pack's type names). A missing `.` gets no hint:
- * every start symbol that reaches here takes the final `.` as optional, so
- * it never causes a parse error. Pure: no side effects.
+ * (against the configured pack's type names and the declared ones). A
+ * missing `.` gets no hint: every start symbol that reaches here takes the
+ * final `.` as optional, so it never causes a parse error. Pure: no side
+ * effects.
  * @tparam node Node type supplying `node::ba::type_names()` and
  * `node::ba::types_joined()`.
  * @param formula Raw formula text that failed to parse.
+ * @param declared_types Names of the types the session declared with
+ * `type` (aliases, ADTs); they are valid annotations beside the pack's.
  * @return A one-line hint, or the empty string.
  */
 template <typename node>
-inline std::string classify_parse_error(const std::string& formula) {
+inline std::string classify_parse_error(const std::string& formula,
+	const std::vector<std::string>& declared_types = {})
+{
 	static const std::regex re_type_ann(R"([\}a-zA-Z0-9]:\s*[a-zA-Z]\w*)");
 	static const std::regex re_type_extract(R"(:(\w+))");
 	// a bv operand beside a bare numeral, as in `o1[t]:bv[8] = 255`
@@ -200,23 +244,34 @@ inline std::string classify_parse_error(const std::string& formula) {
 				+ " is not closed";
 	}
 
+	// The checks below read raw text: a `>` closing `<a:b>`, a `:` inside it
+	// or in a string, an operator ending a comment are not syntax.
+	// mask_literals runs a regex too, so an extreme run skips it.
+	const std::string code = regex_ok ? mask_literals(formula) : formula;
+
 	// Input that ends with an operator: its operand is missing. A trailing
 	// ' is the complement, which takes no operand after it.
 	{
 		static const std::regex re_trailing_op(
 			R"((<->|->|<<|>>|<=|>=|!=|:=|&&|\|\||\^\^|[=<>+\-*/%&|^!]|\b(?:until|release|weak_until|since|trigger|always|sometimes|ex|all|fex|fall))\s*$)");
 		std::smatch m;
-		if (regex_ok && std::regex_search(formula, m, re_trailing_op))
+		if (regex_ok && std::regex_search(code, m, re_trailing_op))
 			return "the input ends with '" + m[1].str()
 				+ "', which needs an operand after it";
 	}
 
-	// Unknown type annotation; the valid names are the configured pack's.
+	// Unknown type annotation; the valid names are the configured pack's and
+	// the session's declared types, or one declared in this very text.
 	// Syntax: {source}:type or variable:type — match }:word or \w:word.
-	if (regex_ok && std::regex_search(formula, re_type_ann)) {
+	if (regex_ok && std::regex_search(code, re_type_ann)) {
 		constexpr auto known_types = node::ba::type_names();
 		// Extract all :word occurrences and check each.
-		std::string s = formula;
+		static const std::regex re_type_decl(R"(\btype\s+([A-Za-z]\w*))");
+		std::vector<std::string> declared = declared_types;
+		for (auto d = std::sregex_iterator(code.begin(), code.end(),
+			re_type_decl); d != std::sregex_iterator(); ++d)
+				declared.push_back((*d)[1].str());
+		const std::string& s = code;
 		auto it = std::sregex_iterator(s.begin(), s.end(), re_type_extract);
 		for (; it != std::sregex_iterator(); ++it) {
 			std::string t = (*it)[1].str();
@@ -224,7 +279,8 @@ inline std::string classify_parse_error(const std::string& formula) {
 			// annotations -- skip them.
 			if (!t.empty() && std::isdigit(
 				static_cast<unsigned char>(t[0]))) continue;
-			if (std::ranges::find(known_types, t) == known_types.end())
+			if (std::ranges::find(known_types, t) == known_types.end()
+				&& std::ranges::find(declared, t) == declared.end())
 				return "unknown type annotation ':" + t
 				     + "' (valid: "
 				     + std::string(node::ba::types_joined()) + ")";

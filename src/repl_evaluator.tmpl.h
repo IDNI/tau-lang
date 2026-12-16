@@ -2281,7 +2281,13 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		// no line follows
 		if (whole_input_ || !result.parse_error.at_eof())
 		{
-			std::string hint = classify_parse_error<node>(filt);
+			// the session's declared types are valid annotations
+			std::vector<std::string> declared;
+			for (const htref& hd : type_defs)
+				declared.push_back(dict(tt(hd->get())
+					| tau::new_type_name | tt::data));
+			std::string hint = classify_parse_error<node>(filt,
+				declared);
 			error = true;
 			// The parser's message plus the hint is the report; it is
 			// printed here because eval()'s result<int> return carries
