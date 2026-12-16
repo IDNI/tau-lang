@@ -470,6 +470,20 @@ tref scope_bare_clauses(tref fm);
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);
 
+/**
+ * @brief The formula @p fm, which a decision or a run takes over infinite
+ * traces, with every statement started at step 0, as
+ * shift_forward_references starts a formula a command written on its line
+ * takes: rewritten so that the start the engine gives each clause does not
+ * matter, or an error when the rule is not decided for it. Run after
+ * scope_bare_clauses and before any shift. A null value for a formula that
+ * keeps the old start: one with A, E or a semantic negation `-`, also in
+ * the body of a definition it calls. @p fm is returned as is when there is
+ * nothing to rewrite.
+ */
+template <NodeType node>
+result<tref> start_at_step_zero(tref fm);
+
 } // namespace idni::tau_lang
 
 #include "dict.h"      // string pool accessed with dict() functions

@@ -98,7 +98,7 @@ sat o:bv[40000] = x:bv[40000] * y:bv[40000]
 
 i1:bv[8] := in file("fixture/bv8-length_3.in").
 o1:bv[8] := out console.
-r o1[0] = min(i1[0], {250}:bv[8]) && always o1[t] = min(o1[t-1] + i1[t], {250}:bv[8])
+r o1[0] = min(i1[0], {250}:bv[8]) && always ([t > 0] -> o1[t] = min(o1[t-1] + i1[t], {250}:bv[8]))
 q
 
 # Switching the option off restores the modular semantics for everything

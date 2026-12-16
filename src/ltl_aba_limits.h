@@ -491,6 +491,33 @@ struct defer_past_forward_shift_scope {
 		const defer_past_forward_shift_scope&) = delete;
 };
 
+/// True while the parser shifts the forward references of a formula that a
+/// decision or a run takes (get_options::check_spec_time). Every statement
+/// of such a formula starts at step 0: shift_forward_references first
+/// rewrites a formula that reads before the current step so that the start
+/// the engine gives each clause, its deepest lookback, does not matter, or
+/// refuses it (start_reads_at_zero). Only a formula its command reads over
+/// infinite traces is rewritten, by the trace semantics in force when the
+/// command runs (a `set ltl-semantics` before it on the same line counts):
+/// over finite traces, and with A, E or `-`, the old start stays. A definition
+/// is read where it is called, and a formula the engine builds is not
+/// rewritten. While it is set, the always statements of a formula that
+/// starts at step 0 are delayed as one group, and those of any other formula
+/// of the input keep the old grouping (one stored in the history, one a
+/// command takes over finite traces): a decision that reads the formula
+/// later over infinite traces shifts it again.
+inline thread_local bool start_reads_at_zero_on = false;
+
+/// The extent of a shift that sets start_reads_at_zero_on.
+struct start_reads_at_zero_scope {
+	bool saved = start_reads_at_zero_on;
+	start_reads_at_zero_scope() { start_reads_at_zero_on = true; }
+	~start_reads_at_zero_scope() { start_reads_at_zero_on = saved; }
+	start_reads_at_zero_scope(const start_reads_at_zero_scope&) = delete;
+	start_reads_at_zero_scope& operator=(
+		const start_reads_at_zero_scope&) = delete;
+};
+
 /// The proposition of an LTLf skeleton that holds on the finite trace.
 inline constexpr const char* ltl_alive_prop = "__alive";
 
