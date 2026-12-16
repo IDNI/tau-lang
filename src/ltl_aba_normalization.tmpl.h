@@ -102,64 +102,6 @@ result<tref> guard_to_aba(
 // system a move the data may refuse, and a system that loses with that
 // move loses without it. Such a caller passes `marks` false.
 
-// ── Mechanism 1(a) shadow crosscheck (ocLTL runtime-alignment design) ───────
-//
-// phi_delta(sigma,rho,D) decides whether some tau EXACTLY EQUALS the given
-// sigma/rho (Def. 3's "P_σ(m,x)"), so phi_delta_direct(allfalse,allfalse,D=1)
-// disagrees with the solver whenever an atom is a genuine constraint (it
-// forces a minterm to zero, contradicting the independent all-false type).
-// Wired SHADOW-ONLY: the solver's answer stays authoritative; this only
-// measures the agreement rate via ocltl_swap_stats/ocltl_swap_crosscheck.
-// Agreement counters of the shadow crosscheck; the eligibility and agreement
-// counts move only while the crosscheck is enabled.
-struct ocltl_swap_counters {
-	std::atomic<size_t> total_calls{0}; // aba_existential_feasible's compute() ran (always counted, cheap)
-	std::atomic<size_t> eligible{0};    // fm matched match_ocltl_swap_shape (crosscheck-gated)
-	std::atomic<size_t> ineligible{0};  // fm did not match (shape or BA gate; crosscheck-gated)
-	std::atomic<size_t> agree{0};       // closed form == solver, among eligible
-	std::atomic<size_t> disagree{0};    // closed form != solver, among eligible
-};
-
-// The process-wide counters of the shadow crosscheck.
-inline ocltl_swap_counters& ocltl_swap_stats() {
-	static ocltl_swap_counters c;
-	return c;
-}
-
-// Gated by phi-delta-crosscheck: on a shape match, compares the
-// closed form against the solver's result and logs any disagreement (LOG
-// channel, never stdout, see AGENTS.md) -- never changes the returned value.
-// A match that could not be decided counts as ineligible; its report is
-// returned as warnings, since the shadow check is not the answer.
-template <NodeType node>
-static report ocltl_swap_crosscheck(tref fm, bool solver_result) {
-	if (!phi_delta_crosscheck_param) return {};
-	auto matched = match_ocltl_swap_shape<node>(fm);
-	if (!matched.has_value() || !matched.value()) {
-		ocltl_swap_stats().ineligible.fetch_add(1, std::memory_order_relaxed);
-		report undecided = std::move(matched).report();
-		undecided.demote_errors_to_warnings();
-		return undecided;
-	}
-	report rep = matched.report();
-	const std::optional<ocltl_swap_match>& match = matched.value();
-	ocltl_swap_stats().eligible.fetch_add(1, std::memory_order_relaxed);
-	size_t k_sigma = match->dims.d_m + match->dims.d_x;
-	bool closed_form = ocltl_phi_delta_exists(
-		match->dims, match->atoms, match->D);
-	if (closed_form == solver_result) {
-		ocltl_swap_stats().agree.fetch_add(1, std::memory_order_relaxed);
-	} else {
-		ocltl_swap_stats().disagree.fetch_add(1, std::memory_order_relaxed);
-		LOG_ERROR << "[ocltl_phi_delta swap] DISAGREEMENT: solver="
-			<< solver_result << " closed_form=" << closed_form
-			<< " k_sigma=" << k_sigma << " k_rho=" << match->dims.d_y
-			<< " |atoms|=" << match->atoms.size() << " D=" << match->D
-			<< " fm=" << LOG_FM(fm);
-	}
-	return rep;
-}
-
 // ── LT-4: joint satisfiability of a conjunction of qlt order atoms ───────────
 //
 // `aba_existential_feasible`'s qlt fast path eliminates each free variable
@@ -514,12 +456,9 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 			}
 		return decided_satisfiability<node>(fm, r);
 	};
-	ocltl_swap_stats().total_calls.fetch_add(1, std::memory_order_relaxed);
 	std::optional<bool> result = compute();
 	// an undecided check may be decided by a later, larger budget
 	if (!result) return r.with_value(std::nullopt);
-	// shadow-only, see the note above
-	r.append(ocltl_swap_crosscheck<node>(fm, *result));
 #ifdef TAU_CACHE
 	if (!assumed) cache.emplace(fm, *result);
 #endif // TAU_CACHE

@@ -1804,12 +1804,13 @@ later. The nlang oracle takes
 given, the provider's own `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, which it
 sends to that provider's own host only. `nlang-endpoint` takes an `https`
 address, or `http` to this machine.
-Two diagnostic flags change logging
+One diagnostic flag changes logging
 only, never a verdict: `lean-decide-crosscheck`
 (`TAU_LEAN_DECIDE_CROSSCHECK=1`) re-decides the lean constant tests through
-the full path and reports disagreements, and `phi-delta-crosscheck`
-(`TAU_PHI_DELTA_CROSSCHECK=1`) shadows the ABA oracle with the closed-form
-Φ_Δ of the atomless algebra on matching shapes. `spot-bin`
+the full path and reports disagreements. `phi-delta-crosscheck`
+(`TAU_PHI_DELTA_CROSSCHECK`) is retired and has no effect: the closed-form
+Φ_Δ of the atomless algebra it compared against the solver is removed.
+`spot-bin`
 (`TAU_SPOT_BIN`) names a directory searched for `ltlsynt`, `autfilt`,
 `ltlfilt` and `ltl2tgba` before the Spot folder of an installed package and the `PATH`.
 `TAU_CODEGEN_RUN_SDK_LINK_TEST`
@@ -5036,7 +5037,7 @@ over the variable:
 |     --ltl-witness             | on UNREALIZABLE, print the environment's winning strategy (HOA) to stderr |
 |     --ltl-export-strategy     | print the winning strategy to stderr: `hoa` or `dot` (empty = off) |
 |     --ltl-export-strategy-file | also write the winning strategy (HOA) to this file (empty = off) |
-|     --phi-delta-crosscheck    | compare the closed form of Phi_Delta against the solver on matching shapes and log a disagreement |
+|     --phi-delta-crosscheck    | no effect: the closed form of Phi_Delta it compared against the solver is removed |
 |     --spot-bin                | directory searched for ltlsynt, autfilt, ltlfilt and ltl2tgba before PATH (empty = off)|
 |     --ltl-minimize-strategy   | merge the bisimilar states of each strategy ltlsynt returns |
 |     --ltl-verify-strategy     | check each strategy against its formula, and ask the other constructions of ltlsynt when it does not satisfy it (default: false) |
@@ -5608,9 +5609,9 @@ The same option is `--ltl-propositions`, `TAU_LTL_PROPOSITIONS`,
 `api::set_ltl_propositions` / `api::get_ltl_propositions` and
 `set_ltl_propositions` / `get_ltl_propositions` in the Python binding.
 
-* `lean-decide-crosscheck`, `phi-delta-crosscheck`: the two diagnostic flags
-of [Options and the environment](#options-and-the-environment). Off by
-default.
+* `lean-decide-crosscheck`: the diagnostic flag of
+[Options and the environment](#options-and-the-environment). Off by
+default. `phi-delta-crosscheck` is retired and has no effect.
 
 * `compile-max-table-edges`: the edges of a Mealy view `tau gen` /
 `tau compile` carries as a table. 400 by default. A larger strategy is solved

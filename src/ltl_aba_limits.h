@@ -335,8 +335,9 @@ inline std::string ltl_semantics_param = "infinite";
 /// through @ref ltl_subformula_propositions and @ref ltl_hybrid_propositions.
 inline std::string ltl_propositions_param = "hybrid";
 
-/// `phi-delta-crosscheck`: compare the closed form of Φ_Δ against the
-/// solver on matching shapes. It changes logging only, never a verdict.
+/// `phi-delta-crosscheck`: no effect. The closed form of Φ_Δ it compared
+/// against the solver is gone (the solver always decided); the option stays
+/// settable so that a script naming it still parses.
 inline bool phi_delta_crosscheck_param = false;
 
 
