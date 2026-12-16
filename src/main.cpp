@@ -166,7 +166,8 @@ int run_tau_spec(string spec_file) {
 	if (src.empty()) return finish(0);
 	auto gi = tau_api::get_interpreter(src);
 	if (!gi.has_value()) {
-		gi.print(std::cerr);
+		// Only finish prints the timings, once and when requested.
+		gi.print_pending(std::cerr);
 		rep.append(std::move(gi).report());
 		return finish(1);
 	}
@@ -186,7 +187,7 @@ int run_tau_spec(string spec_file) {
 		rep.append(std::move(step));
 	};
 	auto run_ok = tau_api::run(i, quit_on_idle, step_report);
-	if (!run_ok.has_value()) run_ok.print(std::cerr);
+	if (!run_ok.has_value()) run_ok.print_pending(std::cerr);
 	rep.append(std::move(run_ok).report());
 	if (quit_on_idle) TAU_LOG_INFO << "No more inputs provided."
 		<< " Terminating.";
