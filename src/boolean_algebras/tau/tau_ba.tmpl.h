@@ -1237,20 +1237,38 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	if (memoize)
 		if (auto it = cache.find(key); it != cache.end())
 			return r.with_value(std::optional<tref>(it->second));
-	// the elements whose condition is not supported
-	using flag_cache_t = subtree_unordered_map<node, bool>;
-	static flag_cache_t& unsupported_inf =
-		tau::template create_cache<flag_cache_t>();
-	static flag_cache_t& unsupported_fin =
-		tau::template create_cache<flag_cache_t>();
-	flag_cache_t& unsupported = finite ? unsupported_fin : unsupported_inf;
+	// The refusals: the text of the refusal of each element whose condition
+	// is not supported, kept so that the same element is refused once, by
+	// the same words. A refusal is asked again by every comparison hook and
+	// every is_zero / is_one that reaches the element, each time with the
+	// same words, as one report it must say them once. The text is a
+	// function of the term of the element only, so it is kept by the term
+	// of an element that has one; the decision to refuse, by the main of a
+	// plain constant, as the condition is.
+	using refusal_cache_t = subtree_unordered_map<node, std::string>;
+	static refusal_cache_t& refusal_inf =
+		tau::template create_cache<refusal_cache_t>();
+	static refusal_cache_t& refusal_fin =
+		tau::template create_cache<refusal_cache_t>();
+	refusal_cache_t& refusals = finite ? refusal_fin : refusal_inf;
+	tref refusal_key = x.term ? element_term_tree(x) : key;
+	const bool keep_refusal = x.term ? refusal_key != nullptr : memoize;
 	auto unsupported_error = [&]() {
+		if (keep_refusal) {
+			auto it = refusals.find(refusal_key);
+			if (it != refusals.end()) return r.with_error(
+				code::unsupported_operation, it->second);
+		}
 		std::stringstream ss;
 		ss << "the set of programs of " << tau::get(element_term(x))
 			<< " depends on the "
 			"value of an uninterpreted constant it reads together "
 			"with streams; this condition on the constant is not "
 			"supported yet";
+		if (keep_refusal) {
+			pin_decided_key<node>(refusal_key);
+			refusals.insert_or_assign(refusal_key, ss.str());
+		}
 		return r.with_error(code::unsupported_operation, ss.str());
 	};
 	auto done = [&](tref cond) {
@@ -1260,6 +1278,8 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		}
 		return std::optional<tref>(cond);
 	};
+	// A plain constant refused before is refused again, at once.
+	if (memoize && refusals.contains(key)) return unsupported_error();
 	// An element whose term reads an input is decided by its term: its
 	// condition is that of a set of programs, decided below as R.
 	if (omcat_constant_in_time<node>(key)) return unsupported_error();
@@ -1327,7 +1347,6 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 	// R is nonempty for some value; whether it is for every value is asked
 	// of the logic from outside (nonempty_for_every_value).
 	// Only the verdict of that question is kept, not its warnings.
-	if (memoize && unsupported.contains(key)) return unsupported_error();
 	auto every_value = [&]() -> result<bool> {
 		result<bool> r;
 		// The compile names its hidden streams `w_ps...`: a session
@@ -1344,10 +1363,6 @@ result<std::optional<tref>> tau_zero_condition(const tau_ba<BAs...>& x) {
 		return r;
 	}
 	if (every.value()) return r.with_value(done(p_false()));
-	if (memoize) {
-		pin_decided_key<node>(key);
-		unsupported.insert_or_assign(key, true);
-	}
 	return unsupported_error();
 }
 
