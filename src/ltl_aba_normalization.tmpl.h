@@ -1704,6 +1704,47 @@ static result<tref> merge_complementary_atoms(tref fm) {
 	return r.with_value(rewriter::replace<node>(fm, read_as));
 }
 
+// Whether `clause` is one of the conjuncts of `skeleton`, read as the text
+// the skeleton walk writes: every binary operator sits inside its own
+// parentheses, and conjuncts are joined by " & " or " && ". A clause that
+// only occurs under a disjunction, behind an implication, inside a temporal
+// operator or as one branch of another formula is not a conjunct: the
+// skeleton does not assert it.
+static bool skeleton_has_conjunct(std::string_view skeleton,
+	std::string_view clause)
+{
+	std::string_view s = skeleton;
+	// Drop parentheses that enclose the whole text.
+	while (s.size() >= 2 && s.front() == '(' && s.back() == ')') {
+		size_t depth = 0, i = 0;
+		for (; i < s.size(); ++i) {
+			if (s[i] == '(') ++depth;
+			else if (s[i] == ')' && --depth == 0) break;
+		}
+		if (i + 1 != s.size()) break;
+		s = s.substr(1, s.size() - 2);
+	}
+	// Split at the conjunctions outside every parenthesis.
+	std::vector<std::string_view> parts;
+	size_t depth = 0, from = 0;
+	for (size_t i = 0; i < s.size(); ++i) {
+		if (s[i] == '(') ++depth;
+		else if (s[i] == ')') --depth;
+		else if (depth == 0 && s.compare(i, 3, " & ") == 0) {
+			parts.push_back(s.substr(from, i - from));
+			from = i + 3;
+		} else if (depth == 0 && s.compare(i, 4, " && ") == 0) {
+			parts.push_back(s.substr(from, i - from));
+			from = i + 4;
+		}
+	}
+	if (parts.empty()) return s == clause;
+	parts.push_back(s.substr(from));
+	for (auto part : parts)
+		if (skeleton_has_conjunct(part, clause)) return true;
+	return false;
+}
+
 // Appends the ABA consistency constraints described above for `atoms` to
 // `skeleton`, recording each in `out_constraints` when given.
 // `polarity_complete` also checks the mixed-polarity combinations of the
@@ -1878,11 +1919,14 @@ static result<void> add_consistency_constraints(
 	// with !pj must therefore also be globally false (add G(!pi)).
 	// This catches cases like F(o=i) && G(!(o=0)): o=i cannot hold while o!=0
 	// when the adversarial environment sends i=0.
-	// The observed abstraction skips it: G(!pj) may sit under a
-	// disjunction, and that abstraction forbids only what no data satisfies.
+	// Only a top-level conjunct counts. The observed abstraction skips it:
+	// that abstraction forbids only what no data satisfies.
 	for (size_t j = 0; !ltl_observed_abstraction && j < atoms.size(); ++j) {
 		std::string g_not_pj = "G(!" + atoms[j].second + ")";
-		if (original_skeleton.find(g_not_pj) == std::string::npos) continue;
+		// A conjunct of the skeleton only: the text also occurs in the
+		// rigid ` & (G(p) | G(!p))` of a constant comparison and under a
+		// disjunction or an implication, where pj is not globally false.
+		if (!skeleton_has_conjunct(original_skeleton, g_not_pj)) continue;
 
 		tref neg_pj = tau::build_wff_neg(atoms[j].first);
 		for (size_t i = 0; i < atoms.size(); ++i) {

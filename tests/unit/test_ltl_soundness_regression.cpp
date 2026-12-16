@@ -141,3 +141,28 @@ TEST_SUITE("LTL soundness regression (an abstraction without a strategy)") {
 		) == std::optional<bool>(false));
 	}
 }
+
+
+TEST_SUITE("LTL soundness regression (globally false atoms of the skeleton)") {
+
+	// Phase 3 of the consistency constraints reads G(!pj) from the
+	// skeleton text. Only a conjunct of the whole skeleton makes pj
+	// globally false.
+	TEST_CASE("a conjunct of the skeleton is read") {
+		CHECK(skeleton_has_conjunct("G(!p1)", "G(!p1)"));
+		CHECK(skeleton_has_conjunct("(F(p0) & G(!p1))", "G(!p1)"));
+		CHECK(skeleton_has_conjunct("((F(p0) & G(!p1)) & G(p2)) && G(p3)",
+			"G(!p1)"));
+	}
+
+	// The rigid clause of a constant comparison and a user disjunction or
+	// implication hold G(!pj) as one branch only.
+	TEST_CASE("a branch of a disjunction or an implication is not read") {
+		CHECK_FALSE(skeleton_has_conjunct("G(p1) & (G(p0) | G(!p0))",
+			"G(!p0)"));
+		CHECK_FALSE(skeleton_has_conjunct("((G(!p0) & F(p1)) | F(p2))",
+			"G(!p0)"));
+		CHECK_FALSE(skeleton_has_conjunct("(G(!p0) -> F(p1))", "G(!p0)"));
+		CHECK_FALSE(skeleton_has_conjunct("F(p1) & G(!p10)", "G(!p1)"));
+	}
+}
