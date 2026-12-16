@@ -1321,7 +1321,9 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 	all.insert(all.end(), defs.begin(), defs.end());
 	// A call reaches the definitions of its signature (symbol, number of
 	// offsets, number of arguments), as call resolution matches them: an
-	// overload of another arity is not called.
+	// overload of another arity is not called. An offset-free call is the
+	// fixpoint call of an indexed family: it reaches the definitions of
+	// every offset arity (defines_call).
 	auto calls = [](tref f, std::set<rr_sig>& out) {
 		auto visit = [&out](tref n) {
 			if (tau::get(n).is(tau::ref))
@@ -1338,8 +1340,10 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 		more = false;
 		for (size_t i = 0; i < all.size(); ++i) {
 			auto [head, body] = all[i];
-			if (done[i] || !head
-				|| !called.contains(get_rr_sig<node>(head))) continue;
+			if (done[i] || !head) continue;
+			const rr_sig h = get_rr_sig<node>(head);
+			if (!std::ranges::any_of(called, [&h](const rr_sig& c) {
+				return defines_call(h, c); })) continue;
 			done[i] = more = true;
 			// the head's variables are its parameters and indices
 			std::set<std::string> params;
@@ -1696,12 +1700,9 @@ static bool calls_future_definition(tref c, const call_definitions<node>& defs)
 	for (size_t i = 0; i < parts.size(); ++i)
 		for (tref call : tau::get(parts[i]).select_all(is<node, tau::ref>))
 			for (const auto& [head, body] : defs) {
-				const rr_sig h = get_rr_sig<node>(head),
-					k = get_rr_sig<node>(call);
-				// the exact signature, as implicit_always_conjuncts
-				// matches a call to its definition
-				if (h.name != k.name || h.arg_arity != k.arg_arity
-					|| h.offset_arity != k.offset_arity) continue;
+				// as the api matches a call to its definition
+				if (!defines_call(get_rr_sig<node>(head),
+					get_rr_sig<node>(call))) continue;
 				if (std::ranges::find(parts, body) == parts.end())
 					parts.push_back(body);
 			}
@@ -1820,8 +1821,8 @@ trefs implicit_always_conjuncts(tref fm, const trefs& defs) {
 					// the head is a call wrapped in a formula
 					// or a term
 					tref head = def[0].find_top(is<node, tau::ref>);
-					if (!head || get_rr_sig<node>(head)
-						!= get_rr_sig<node>(call)) continue;
+					if (!head || !defines_call(get_rr_sig<node>(head),
+						get_rr_sig<node>(call))) continue;
 					tref body = def[1].get();
 					bool seen = false;
 					for (tref p : parts) seen = seen || p == body;
