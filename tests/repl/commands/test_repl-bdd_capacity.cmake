@@ -52,7 +52,7 @@ endforeach()
 # whatis calls no api function: a table filled while its argument is
 # prepared is caught after the command, which then ends in the error.
 add_repl_test(bdd_capacity-whatis_overflow_ends_in_error
-	"whatis {${_bdd_low}}:sbf & {${_bdd_high}}:sbf" "bdd node table exhausted"
+	"whatis {${_bdd_low}&${_bdd_high}}:sbf" "bdd node table exhausted"
 	NO_FAIL_REGEX)
 
 # A run whose step fills the table while it conjoins an input value with a

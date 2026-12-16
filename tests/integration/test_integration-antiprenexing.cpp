@@ -24,9 +24,7 @@ TEST_SUITE("anti_prenex") {
 	}
 	TEST_CASE("4") {
 		const char* sample = "{!(always <:a>&(<:b>|<:d><:c>)|<:a>'<:d><:c> = 0)}&{always <:b>|<:d><:c> = 0} != 0.";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = anti_prenex<node_t>(fm).value();
-		CHECK(tau::get(res).equals_F());
+		CHECK( normalize_and_check(sample, tau::wff_f) );
 	}
 	// Checked equivalent to its input by hand (the conservative
 	// are_nso_equivalent cannot decide reference-carrying formulas).
