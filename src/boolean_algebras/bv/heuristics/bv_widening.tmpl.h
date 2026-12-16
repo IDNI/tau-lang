@@ -487,7 +487,7 @@ result<size_t> bf_cast_operand_width(const tree<node>& cast_op) {
  *    constant at construction time. Returning `false` here unconditionally
  *    would make every widened atom with a folded constant leaf --
  *    `i1*i2 <= {200}`, `x << {3}`, ... -- fail the guard on re-entry and
- *    re-widen without bound, up to the `bv_max_width` cap. Re-entry is
+ *    re-widen without bound, up to the widest-type cap (`bv_width_cap`). Re-entry is
  *    routine (normalize_non_temp runs inside is_tau_formula_sat, solve()
  *    and the fixpoint loops).
  *  - `bf_cast` -> saturated iff its own declared target is exactly `W`.
@@ -581,7 +581,7 @@ result<bool> is_side_saturated_at(tref side, size_t W, bool& saw_widening_cast) 
 		// type inference) counts as narrower: erring towards "already
 		// widened" keeps the pass terminating, which is the stronger
 		// safety property here -- escalation ends only at the
-		// bv_max_width cap.
+		// widest-type cap.
 		TAU_TRY(size_t operand_width, bf_cast_operand_width<node>(op));
 		if (operand_width < W) saw_widening_cast = true;
 		return r.with_value(true);
@@ -800,9 +800,8 @@ result<tref> widen_atom(tref atom) {
 	const size_t W = maxW;
 	if (W == base_w) return r.with_value(settled(atom));
 	const size_t cap = bv_width_cap();
-	const char* exceeds = cap < bv_max_width
-		? "bv-widening: required width exceeds the widest bitvector type"
-		: "bv-widening: required width exceeds bv-max-width";
+	const char* exceeds =
+		"bv-widening: required width exceeds the widest bitvector type";
 	// SIZE_MAX: a shift by an amount past size_t, whose width has no value
 	if (W == SIZE_MAX)
 		return r.with_error(code::out_of_range, exceeds,

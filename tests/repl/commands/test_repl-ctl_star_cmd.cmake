@@ -66,9 +66,9 @@ add_repl_test(ctl_star-realizable_E_F_output
 add_repl_test(ctl_star-realizable_E_F_input
 	"fragment ctl_star. realizable E (F i1[t] = 1)" ": T" REQUIRES ltlsynt)
 # the witness state has read its input: no branch from it keeps i1 at both
-# 1 and 0; decided on codes within the round cap of a game over formulas
+# 1 and 0; decided on codes
 add_repl_test(ctl_star-realizable_E_always_input_both_values
-	"fragment ctl_star. set ltl-refinement-rounds 4. realizable (E (always i1[t] = 1)) && (E (always i1[t] = 0))" ": F" REQUIRES ltlsynt)
+	"fragment ctl_star. realizable (E (always i1[t] = 1)) && (E (always i1[t] = 0))" ": F" REQUIRES ltlsynt)
 # The one-step unfolding of an E beside an input stream moves its time
 # constraints with its stream reads: asked at step 0, [t = 0] holds there
 # and [t = 1] does not, with or without the input.

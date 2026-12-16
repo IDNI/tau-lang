@@ -1555,13 +1555,13 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 |--------|---------|-------------|
 | `ltl-alg` | `auto` (Algorithm B for input-bearing qlt, Algorithm A for pure-output qlt) | The synthesis algorithm: `A` requests Algorithm A for pure-output formulas, `B` is Algorithm B (P_σ binary encoding), `D` requests the output-only Algorithm D. Under `A` or `D`, a formula with inputs goes to the default abstraction, not to Algorithm B. Any other word is an error. |
 | `ltl-hoa-max-states` | 4194304 (2^22) | No effect: a state count of an `ltlsynt` HOA above the length of its text is a garbled header, and no number decides whether a HOA is read. |
-| `ltl-refinement-rounds` | 64 | ABA-oracle refinement rounds of one realizability check (0 = unlimited). On the cap the verdict is UNKNOWN. |
+| `ltl-refinement-rounds` | 0 | No effect: the ABA-oracle refinement rounds of one realizability check are not capped; only the time or memory limit stops them. |
 | `ltl-self-check-steps` | 64 | Steps of the run that checks a realizable verdict, whichever procedure gave it: `realizable` on every route, `sat` (the satisfiability of a specification is its realizability), CTL\*, and the folding of `-ψ`. The program `run` makes of the specification is run on generated inputs (`0` or `1` of each input type, from a fixed seed). A top-level clause the run violates, a run that stops before its last step (a step with no solution, say), or a program the check cannot build makes the answer an internal error: Tau contradicts itself, since the program the verdict promises does not keep the specification, and the error asks for a bug report. A time or memory limit met during the check (`nlang-http-timeout` among them) gives that limit's own error. A program or setting the run needs that is missing or not set up here (`ltlsynt`, the key of the nlang oracle) is no finding either: the verdict stands, and a warning says that it was not checked, or on which steps it was, and what was missing. The run plays the strategy of the verdict's data game, without solving that game again. The game builds that strategy after its verdict, so building it changes no verdict: a strategy that does not fit (the node table of the codes, the budget of a bitvector question) leaves the verdict as it is, the check does not run, and a warning says what stopped it. So does a game won on formulas that keep their quantifiers, which gives no strategy. Any other strategy is synthesized again by the interpreter of the run. A formula that looks back as many steps as the check runs, or more, is not checked: the clause that reads that far starts after the last step. The check then builds no program, and a warning names the lookback, the steps and this option (`sat F(o1[t-800]:bv[1] = 1)` looks 800 steps back; `set ltl-self-check-steps 801` checks it). 0 = no check. |
 | `ltl-compositional` | off | Decide and run the parts of a conjunction that share no output each for itself (see [Compositional synthesis](#compositional-synthesis)). Without it, `realizable` and `sat` still decide part by part first a conjunction that reads more than 8 stream positions. |
 | `overflow-warnings` | on | Warn after a realizability check where a run reaches an operation without an exact value (see [Overflow warnings](#overflow-warnings)). |
-| `ltl-window-max-paths` | 4096 | Strategy paths the multi-step window oracle examines per check (0 = unlimited). A hit cap gives UNKNOWN. |
-| `max-consistency-subsets` | 4096 | k-ary consistency subset checks per proposition group in LTL(ABA) synthesis (0 = unlimited). A fired cap keeps a REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN. |
-| `max-cover-products` | 256 | Literal products the ABA oracle's mixed-type coverage check may expand (0 = unlimited). Beyond it the syntactic verdict stands. |
+| `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
+| `max-consistency-subsets` | 0 | No effect: the k-ary consistency subset checks per proposition group in LTL(ABA) synthesis are not capped; only the time or memory limit stops them. |
+| `max-cover-products` | 0 | No effect: the ABA oracle's mixed-type coverage expansion is not capped; only the time or memory limit stops it. |
 | `ltl-max-observations` | 8 | Observation props whose impossible joint values the synthesis skeleton assumes away, at 3^n feasibility checks. Beyond it nothing is assumed, which leaves the environment moves no data produces. At most 30, and 0 means 30. |
 | `ltl-mealy-max-states` | 4096 | States of the Mealy view a data-game strategy is played through. Past it the moves are played directly (0 = no view). |
 | `ltl-mealy-max-edges` | 65536 | Edges of that Mealy view (0 = no view). |
@@ -1722,15 +1722,11 @@ An algebra declares its own options, named `<ba>-<option>`. They exist when
 that algebra is in the pack. `qlt` declares `qlt-t3-cap` (data atoms its T3
 encodings accept, default 20, at most 30, and 0 means 30), `qlt-const-output-max`
 (constant-output assignments the fast path in front of Algorithm B
-enumerates, default 100), `qlt-cells-budget` (formula instances one decision
-by cells evaluates before it is left open, default 65536) and
-`qlt-cells-max-params` (other free variables, uninterpreted constants and
-named points among them, such a decision ranges over, default 2). `hsb`
-declares `hsb-max-dimension`
-(dimension of a half-space literal, a variable past it is a parse error,
-default 4096) and `hsb-max-dnf-clauses` (cells of one normal form and DNF
-clauses of one split, past it a normalization answers UNKNOWN, default
-1048576). `nlang`
+enumerates, default 100), and the retired `qlt-cells-budget` and
+`qlt-cells-max-params`, which stay settable but have no effect (a decision by
+cells has no count cap, see below). `hsb`
+declares the retired `hsb-max-dimension` and `hsb-max-dnf-clauses`, which
+stay settable and have no effect. `nlang`
 declares `nlang-http-timeout`
 (seconds per LLM request, default 0 = no cap), `nlang-cache-max` (entries of
 each answer cache of the oracle, a full cache is emptied, default 65536, 0 =
@@ -2881,7 +2877,7 @@ These are type errors, each with what to write instead:
 * a shift, `<<` or `>>`, by anything but one written number: `x << {2}` is
   fine, `x << y`, `x << f(y)` and `x << ({1} + {1})` are refused, also
   under a cast. Under `overflow on` a shift by a variable stays as it was;
-* a width over `--bv-max-width` (default 1024).
+* a width over the widest bitvector type, `bv[65535]`.
 
 **Division and remainder by zero.** `x / 0` and `x % 0` have no value.
 Under `overflow off` an atom that holds a division or a remainder is true
@@ -2928,12 +2924,12 @@ The mode is off by default and changes nothing when disabled. Turn it on
 with:
 
 * the command line options `--bv-widening` (enable the mode; disabled
-  by default) and `--bv-max-width <n>` (cap the width the mode is
-  allowed to compute at; `0` sets the default 1024 again). Both apply whether Tau is run as a REPL or given a
-  specification file directly.
+  by default) and the retired `--bv-max-width <n>` (it has no effect: the
+  mode computes up to the widest bitvector type, `bv[65535]`). Both apply
+  whether Tau is run as a REPL or given a specification file directly.
 * the matching REPL options `bv-widening` (on/off, `set bv-widening on`) and
-  `bv-max-width` (numeric, `set bv-max-width <n>`; `0` sets the default 1024
-  again) — like `bv-case-split`, a BA-declared option with no
+  the retired `bv-max-width` (numeric, `set bv-max-width <n>`, no effect; `0`
+  sets the default 65535 again) — like `bv-case-split`, a BA-declared option with no
   dedicated `api<node>` setter of its own.
 
 **Semantics.** For every bitvector atomic formula (an equality, a
@@ -3215,22 +3211,22 @@ exactly as written, in modular semantics, with no diagnostic: the mode
 widens only atoms whose arithmetic it can see through completely. Expand
 such calls (or rewrite the atom without them) if it must be exact.
 
-**Cap.** `W` is bounded by `--bv-max-width`/`bv-max-width` (default 1024); a
+**Cap.** `W` is bounded by the widest bitvector type, `bv[65535]`; a
 formula that would need a wider computation fails cleanly instead of
 growing without bound. Exceeding it reports one error, and the command gives
 no answer:
 
 ```
-bv-widening: required width exceeds bv-max-width (limit=8 width=16)
+bv-widening: required width exceeds the widest bitvector type (limit=65535 width=80000)
 ```
 
 `sat`, `valid` and the other decisions print no verdict, and a `run` or an
 update of a specification that would exceed the cap is refused with the same
-error. The cap is never more than the widest bitvector type, `bv[65535]`,
-whatever the option says: past it the error says that the required width
-exceeds the widest bitvector type. A shift whose exact width does not fit
-in 64 bits, such as `x:bv[64] << {18446744073709551615}:bv[64]`, is past
-both, and its error gives no width.
+error. The cap is the widest bitvector type, `bv[65535]`; the option
+`bv-max-width`, which used to lower it (1024 by default), is retired and has
+no effect. A shift whose exact width does not fit in 64 bits, such as
+`x:bv[64] << {18446744073709551615}:bv[64]`, is past it too, and its error
+gives no width.
 
 **Cost.** The mode is inert — identical performance — when off. When on,
 a ground or lightly-quantified spec runs about as fast as the default mode;
@@ -3919,19 +3915,18 @@ atom between two variables is eliminated by the dense-order rules
 result is a formula over `y`, the comparisons of `y` with the ends of the
 cells where the body holds: `ex x:qlt (x > y:qlt && x <= {1}:qlt)` is
 `y < { 1 }:qlt`.  When none of these applies the binder stays.  A decision by
-cells evaluates at most `--qlt-cells-budget` instances (default 65536) and
-ranges over at most `--qlt-cells-max-params` other free variables or names
-(default 2), 0 setting no cap; past either it is
-left open (the binder stays, `solve` answers `UNKNOWN`). An `UNKNOWN` over
-more names than that says so and gives the value to try
-(`try --qlt-cells-max-params 3`).
+cells has no cap on the instances it evaluates or on the free variables and
+names it ranges over: the cells are finitely many, so the decision ends by
+itself, and only the `time-limit` and `memory-limit` of the command stop it
+earlier.  `qlt-cells-budget` and `qlt-cells-max-params` are retired: they
+stay settable, so scripts that set them still run, but change nothing.
 
 `solve`, `run` and a program of `tau compile` give every `qlt` variable or
 output one rational: qlt's own solver picks the values, preferring simple
 ones, and `solve` answers `no solution` when no points satisfy the system
 (`solve x:qlt <= {0}:qlt || x >= {1}:qlt` gives `x := { 2 }:qlt`;
 `solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  A system the solver
-cannot decide (an atom it does not read, a spent cell budget) answers
+cannot decide (an atom it does not read) answers
 `UNKNOWN` with the reason, never `no solution`.  A function symbol
 without a definition is an error, as for `sat`.  Values have
 no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
@@ -4068,13 +4063,20 @@ decimal when its expansion terminates (`0.3`), and as a fraction otherwise
 `hsb` is in the default pack of every native build; a WebAssembly build has
 none, since cvc5 links GMP.
 
-Two options bound it. `hsb-max-dimension` (default 4096) caps the dimension of
-a literal: a variable `x[i]` with `i` at or past it is a parse error.
-`hsb-max-dnf-clauses` (default 1048576) caps the cells of one normal form and
-the DNF clauses of one split: past it a normalization answers UNKNOWN ("an hsb
-constant needs more cells than hsb-max-dnf-clauses"). 0 sets no cap. Each is
-set as any other option (`--hsb-max-dimension`, `set hsb-max-dimension`,
-`TAU_HSB_MAX_DIMENSION`).
+Nothing caps an `hsb` constant. The dimension of a literal is not capped: `x[i]`
+reads for any index that fits in 64 bits. A half-space is a vector of `i + 1`
+exact rationals, so a very high index is a large vector, and when the vector
+does not fit what the `memory-limit` leaves the command, the command ends with
+"memory limit reached" before the vector is allocated, whether or not a limit
+is open on the line. With no memory limit, an index whose vector is more than a
+vector can hold or than the machine has memory is refused as too large to
+allocate; any other is allocated as asked. The cells of a normal form and the DNF clauses of a
+split are not capped either: the splitting ends by itself, on the finitely many
+boundaries the constant reads, and only the `time-limit` and `memory-limit` of
+the command stop it earlier. The options `hsb-max-dimension` (a parse error
+past 4096) and `hsb-max-dnf-clauses` (UNKNOWN past 1048576 cells), which used
+to cap them, are retired: they stay settable (`--hsb-max-dimension`, `set
+hsb-max-dnf-clauses`, `TAU_HSB_MAX_DIMENSION`) but have no effect.
 
 **Parsed constant syntax.** The `parse_hsb` function accepts:
 
@@ -5000,22 +5002,22 @@ over the variable:
 | -W, --gc-growth-factor        | gc triggers when node count grows by this factor since last sweep (default 1.5; <= 0 disables the growth-triggered sweeps) |
 | -y, --tref-budget             | cap the live interned tree nodes; an api call that starts with the store at or above the cap fails instead of running (default 0; 0 = unlimited) |
 | -C, --tref-budget-soft        | percentage of `--tref-budget` at which a sweep is forced regardless of the gc growth trigger (default 75; 1 to 100) |
-| -j, --max-consistency-subsets | cap k-ary consistency subset checks per atom group in LTL(ABA) synthesis (default 4096; 0 = unlimited) |
-| -n, --max-cover-products      | cap the ABA oracle's mixed-type coverage expansion (default 256; 0 = unlimited) |
+| -j, --max-consistency-subsets | no effect: the k-ary consistency subset checks per atom group in LTL(ABA) synthesis are not capped (default 0) |
+| -n, --max-cover-products      | no effect: the ABA oracle's mixed-type coverage expansion is not capped (default 0) |
 | -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 0; 0 = unlimited) |
 | -A, --cache-bound             | bound the synthesis caches and the verdict memos keyed on a start time, FIFO eviction (default 4096; 0 = unbounded) |
 |     --time-limit              | seconds a command may take; past them it answers `time limit reached` (default 0 = no limit) |
 |     --memory-limit            | megabytes a command may add to what tau holds, the programs it starts counted whole; past them it answers `memory limit reached` (default 0 = no limit) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
 | -Y, --ltl-hoa-max-states      | no effect: a garbled state count of an ltlsynt HOA is one above the length of its text (default 4194304) |
-| -D, --ltl-refinement-rounds   | cap the ABA-oracle refinement rounds of a realizability check; the cap answers UNKNOWN (default 64; 0 = unlimited) |
+| -D, --ltl-refinement-rounds   | no effect: the ABA-oracle refinement of a realizability check is not capped (default 0) |
 |     --ltl-self-check-steps    | steps of the run of the program that checks a realizable or satisfiable verdict; a violated clause, a run that stops before them, or a program that cannot be built is an internal error; a formula that looks back as many steps or more is not checked, with a warning (default 64; 0 = no check) |
 |     --ltl-strategy-max-states | most states of a strategy; above it ltlsynt is asked again with --simplify=bwoa-sat, and a strategy still above it is used, with a warning (default 0; 0 = no bound) |
 |     --ltl-max-game-aps        | most atomic propositions of the product game of Algorithm D (ltl-alg D and the qlt semantic revision); a larger game answers UNKNOWN (default 30; at most 30, 0 = 30) |
 |     --ltl-fixed-step-split-max-bits | widest bitvector whose later fixed step, compared with step t under since or trigger, is split into its values; a wider one reads a held copy over infinite traces, with the same verdict, and is refused over finite traces when its clause has since or trigger (default 2; 0 = never split, at most 16) |
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
-| -O, --ltl-window-max-paths    | cap the strategy paths the multi-step window oracle examines per check (default 4096; 0 = unlimited) |
+| -O, --ltl-window-max-paths    | no effect: the strategy paths the multi-step window oracle examines per check are not capped (default 0) |
 |     --ltl-max-observations    | cap the observation props whose impossible joint values the synthesis skeleton assumes away (default 8; at most 30, 0 = 30) |
 |     --ltl-mealy-max-states    | most states of the Mealy view a data-game strategy is played through (default 4096; 0 = no view) |
 |     --ltl-mealy-max-edges     | most edges of the Mealy view a data-game strategy is played through (default 65536; 0 = no view) |
@@ -5080,9 +5082,9 @@ question stopped there has no answer, so the command asking it gives none
 and reports the limit, `bitvector time limit reached (bv-solve-timeout, N s)`;
 0 by default, which runs the solver in the process
 with no limit), `--bv-widening` (exact, widened bitvector arithmetic
-instead of modular wraparound, off by default) and `--bv-max-width` (cap
-the width widening may compute at; 1024 by default, and `0` sets the
-default again); bv blasts only when both `--preprocessing`/`-B`
+instead of modular wraparound, off by default) and the retired
+`--bv-max-width` (no effect: widening computes up to the widest bitvector
+type, `bv[65535]`); bv blasts only when both `--preprocessing`/`-B`
 and `--bv-blasting` are on. Each option `--bv-<option>` reads
 `TAU_BV_<OPTION>` at start. In a build without bv, `--bv-blasting`,
 `--bv-blastdepth`, `--bv-case-split`, `--bv-case-split-max-tests`,
@@ -5382,7 +5384,7 @@ the entry below says otherwise: `spec-size-warn` reads `0` as off,
 `ltl-max-observations` and `ltl-max-game-aps` as 30,
 `ltl-self-check-steps` as no check,
 `ltl-mealy-max-states`, `ltl-mealy-max-edges` and `compile-max-table-edges`
-as none, and `bv-max-width` as 1024.
+as none, and `bv-max-width` as 65535.
 `gc-growth-factor` takes a decimal,
 and a value at or below `0` disables the growth-triggered sweeps. Each count
 reads its variable `TAU_<NAME>` at start, and `get` shows the stored value.
@@ -5474,12 +5476,14 @@ is an error; a value the stream's type does not parse is an error of the run.
 In the REPL the value needs double quotes:
 `set output-prefer "o1=1,o2=prev"`. Empty by default.
 
-* `max-consistency-subsets`: cap on the k-ary consistency subset checks per
-atom group in LTL(ABA) synthesis. 4096 by default. A fired cap keeps a
-REALIZABLE verdict and turns an UNREALIZABLE one into UNKNOWN.
+* `max-consistency-subsets`: no effect. The k-ary consistency subset checks
+per atom group in LTL(ABA) synthesis are not capped: the walk is finite, and
+only the `time-limit` or `memory-limit` stops it. 0 by default. (It used to
+cap them at 4096 and turn an UNREALIZABLE verdict into UNKNOWN.)
 
-* `max-cover-products`: cap on the mixed-type coverage expansion of the ABA
-oracle. 256 by default.
+* `max-cover-products`: no effect. The mixed-type coverage expansion of the
+ABA oracle is not capped, and only the `time-limit` or `memory-limit` stops
+it. 0 by default. (It used to cap it at 256 and keep a weaker verdict.)
 
 * `max-constant-size`: largest region of fresh values, in tree nodes, that a
 run keeps across steps. Each value a run commits shrinks the region, which
@@ -5503,10 +5507,10 @@ limit.
 the length of its text is a garbled header, and no number decides whether a
 strategy is read. 4194304 by default.
 
-* `ltl-refinement-rounds`: cap on the ABA-oracle refinement rounds of one
-realizability check. Each round blocks an infeasible strategy edge and runs
-`ltlsynt` again. 64 by default. 0 = unlimited. On the cap the verdict is an
-error (UNKNOWN), never a false answer.
+* `ltl-refinement-rounds`: no effect. The ABA-oracle refinement of a
+realizability check (each round blocks an infeasible strategy edge and runs
+`ltlsynt` again) is not capped: it ends when a round adds no new blocking
+clause, or at the `time-limit` or `memory-limit`. 0 by default.
 
 * `ltl-self-check-steps`: steps of the run that checks a realizable verdict,
 whichever procedure gave it (`realizable`, `sat`, CTL\*, the folding of
@@ -5557,9 +5561,9 @@ conjunction that share no output each for itself (see
 a run reaches an operation without an exact value: a division by 0, and with
 `bv-widening` a subtraction below 0 or a shift that loses bits. On by default.
 
-* `ltl-window-max-paths`: cap on the strategy paths the multi-step window
-oracle examines per check. 4096 by default. 0 = unlimited. A hit cap also
-answers UNKNOWN.
+* `ltl-window-max-paths`: no effect. The multi-step window oracle walks every
+strategy path of its depth, and only the `time-limit` or `memory-limit` stops
+it. 0 by default.
 
 * `ltl-max-observations`: cap on the observation props whose impossible
 joint values the synthesis skeleton assumes away, at 3^n feasibility checks.
@@ -5675,9 +5679,9 @@ command that asks it gives no answer and reports the limit:
 * `bv-widening`: the
 [exact, widened bitvector arithmetic mode](#exact-widened-arithmetic-mode).
 Off by default.
-* `bv-max-width`: cap on the width widening may compute at. 1024 by default.
-It is a hard ceiling that is never unlimited, so `set bv-max-width 0` sets the
-default 1024 again.
+* `bv-max-width`: no effect. Widening computes up to the widest bitvector
+type, `bv[65535]`, and a width past it is an error. 65535 by default; `set
+bv-max-width 0` sets that again.
 
 In a session built without bv, `set bv-blasting off` is an error
 (`Unknown option`) and changes nothing.

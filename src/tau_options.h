@@ -149,11 +149,11 @@ inline const option_set tau_core_option_set{ {
 	// ltl
 	{ "max-consistency-subsets", "ltl",
 		std::size_t{ max_consistency_subsets_param },
-		"cap k-ary consistency subset checks per atom group "
-		"(0 = unlimited)" },
+		"no effect: the k-ary consistency subset checks per atom group "
+		"are not capped; only the time or memory limit stops them" },
 	{ "max-cover-products", "ltl", std::size_t{ max_cover_products_param },
-		"cap the ABA oracle's mixed-type coverage expansion "
-		"(0 = unlimited)" },
+		"no effect: the ABA oracle's mixed-type coverage expansion is "
+		"not capped; only the time or memory limit stops it" },
 	{ "ltl-alg", "ltl", std::string("auto"),
 		"omcat synthesis algorithm: A, B, D or auto" },
 	{ "ltl-hoa-max-states", "ltl", std::size_t{ ltl_hoa_max_states_param },
@@ -166,8 +166,8 @@ inline const option_set tau_core_option_set{ {
 		"(0 = unlimited)" },
 	{ "ltl-refinement-rounds", "ltl",
 		std::size_t{ ltl_max_refinement_rounds_param },
-		"cap the ABA-oracle refinement rounds of a realizability check; "
-		"the cap answers UNKNOWN (0 = unlimited)" },
+		"no effect: the ABA-oracle refinement of a realizability check "
+		"is not capped; only the time or memory limit stops it" },
 	{ "ltl-self-check-steps", "ltl",
 		std::size_t{ ltl_self_check_steps_param },
 		"steps of the run of the program that checks a realizable or "
@@ -185,8 +185,8 @@ inline const option_set tau_core_option_set{ {
 		"(on by default)" },
 	{ "ltl-window-max-paths", "ltl",
 		std::size_t{ ltl_window_max_paths_param },
-		"cap the strategy paths the multi-step window oracle examines "
-		"per check (0 = unlimited)" },
+		"no effect: the strategy paths the multi-step window oracle "
+		"examines per check are not capped" },
 	{ "ltl-max-observations", "ltl",
 		std::size_t{ ltl_max_observations_param },
 		"cap the observation props whose impossible joint values the "

@@ -241,7 +241,8 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	// Exact arithmetic must see the widened atoms before cvc5 does.
 	// A probe: every caller of pack_sat_status reads nullopt as "decide it
 	// the long way", and that way runs solve(), which reports a widening
-	// refusal (bv-max-width) or a translation error. Answering undecided
+	// refusal (a width past the widest type) or a
+	// translation error. Answering undecided
 	// here loses no failure the user can see.
 	static std::optional<bool> sat_status(tref form) {
 		form = widen_arithmetic(form).value_or(nullptr);
@@ -328,7 +329,7 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 
 	/**
 	 * @brief The largest width `overflow off` may give a bitvector term:
-	 * the option bv-max-width, and never more than a type can carry.
+	 * the widest bitvector type (bv[65535]).
 	 */
 	static size_t max_width() { return bv_width_cap(); }
 

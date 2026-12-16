@@ -12,8 +12,8 @@ set(TAU_DEMOS_SHOWING_UNKNOWN demo_7.4-nlang)
 # lgrs of arithmetic, min of sbf, a bv width past its cap, a definition typed
 # unlike the member it reads, A and E outside the ctl_star fragment, a run of an
 # empty program set), a min or max that does not exist, a cap reached
-# (max-enum-steps, max-def-passes, a time limit, a memory limit,
-# hsb-max-dimension), or an nlang question without a key.
+# (max-enum-steps, max-def-passes, a time limit, a memory limit), or an nlang
+# question without a key.
 set(TAU_DEMOS_SHOWING_ERRORS
 	demo_1.3-recurrence_relations
 	demo_2.1-solver
@@ -28,7 +28,6 @@ set(TAU_DEMOS_SHOWING_ERRORS
 	demo_6.5-ctl_star
 	demo_6.7-program_sets
 	demo_7.1-qint
-	demo_7.3-hsb
 	demo_7.4-nlang)
 
 file(GLOB _demos "${CMAKE_SOURCE_DIR}/demos/*.tau")

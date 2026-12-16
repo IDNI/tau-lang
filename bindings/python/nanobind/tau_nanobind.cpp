@@ -332,17 +332,17 @@ NB_MODULE(tau, m) {
 		{ "set_max_consistency_subsets",
 			&tau_api::set_max_consistency_subsets,
 			"k-ary consistency subset checks per atom group in "
-			"LTL(ABA) synthesis (--max-consistency-subsets); "
-			"default TAU_MAX_CONSISTENCY_SUBSETS or 4096, "
-			"0 = unlimited." },
+			"LTL(ABA) synthesis (--max-consistency-subsets); no "
+			"effect, the checks are not capped. Default "
+			"TAU_MAX_CONSISTENCY_SUBSETS or 0." },
 		{ "set_cache_bound", &tau_api::set_cache_bound,
 			"Bound of the synthesis caches and the verdict memos keyed "
 			"on a start time (--cache-bound); default 4096, "
 			"0 = unbounded." },
 		{ "set_max_cover_products", &tau_api::set_max_cover_products,
 			"The ABA oracle's mixed-type coverage expansion "
-			"(--max-cover-products); default "
-			"TAU_MAX_COVER_PRODUCTS or 256, 0 = unlimited." },
+			"(--max-cover-products); no effect, the expansion is "
+			"not capped. Default TAU_MAX_COVER_PRODUCTS or 0." },
 		{ "set_max_constant_size", &tau_api::set_max_constant_size,
 			"Largest region of fresh values, in tree nodes, a run "
 			"keeps across steps (--max-constant-size); default 0 = "
@@ -358,8 +358,8 @@ NB_MODULE(tau, m) {
 		{ "set_ltl_max_refinement_rounds",
 			&tau_api::set_ltl_max_refinement_rounds,
 			"ABA-oracle refinement rounds of a realizability check "
-			"(--ltl-refinement-rounds); the cap answers UNKNOWN. "
-			"0 = unlimited." },
+			"(--ltl-refinement-rounds); no effect, the refinement is "
+			"not capped." },
 		{ "set_ltl_self_check_steps",
 			&tau_api::set_ltl_self_check_steps,
 			"Steps of the run that checks a realizable verdict of the "
@@ -390,7 +390,8 @@ NB_MODULE(tau, m) {
 		{ "set_ltl_window_max_paths",
 			&tau_api::set_ltl_window_max_paths,
 			"Strategy paths the multi-step window oracle examines "
-			"per check (--ltl-window-max-paths); 0 = unlimited." },
+			"per check (--ltl-window-max-paths); no effect, the walk "
+			"is not capped." },
 		{ "set_ltl_max_observations",
 			&tau_api::set_ltl_max_observations,
 			"Observation props whose impossible joint values the "

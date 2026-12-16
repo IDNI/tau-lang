@@ -196,29 +196,23 @@ inline std::optional<boundary> least_boundary(tref n, size_t i) {
 /// adds no constraint.
 struct cell_decomposition {
 	size_t dim;
-	/// The most cells kept (0 = unlimited); past it @ref over is set.
-	size_t cap;
 	/// The interval constraints chosen so far, LRA-feasible.
 	std::vector<linear_constraint> path;
 	/// Holds the constraints of @ref path.
 	lra_session lra;
 	/// One clause per cell of the formula.
 	std::vector<std::vector<linear_constraint>> cells;
-	bool over = false;
 
-	cell_decomposition(size_t dim_, size_t cap_)
-		: dim(dim_), cap(cap_), lra(dim_) {}
+	explicit cell_decomposition(size_t dim_) : dim(dim_), lra(dim_) {}
 
 	/// Adds the cells of @p f within the path.
 	/// @pre @p f is an and/or tree over leaves that mention no variable
 	/// above x[@p i], and the path is LRA-feasible
 	void run(tref f, int i) {
-		if (over) return;
 		poll_limits();
 		switch (kind_of(f)) {
 		case hsb::kind::bot: return;
 		case hsb::kind::top:
-			if (cap && cells.size() >= cap) { over = true; return; }
 			cells.push_back(path);
 			return;
 		default: break;
@@ -373,7 +367,7 @@ inline hsb reconstruct_hsb(std::vector<hsb_cell> cells) {
 } // namespace detail
 
 // =============================================================================
-// Public API — try_normalize_hsb
+// Public API — normalize_hsb
 // =============================================================================
 
 /**
@@ -386,10 +380,11 @@ inline hsb reconstruct_hsb(std::vector<hsb_cell> cells) {
  * one variable get the same tree.
  * @param x the value to normalize
  * @return bottom or top when @p x is empty or full, @p x itself when it
- * mentions no variable, else the cells; nullopt past `hsb-max-dnf-clauses`
- * cells.
+ * mentions no variable, else the cells. The splitting ends by itself, on
+ * the finitely many boundaries @p x reads, and polls the limits of the
+ * command as it goes: no count of cells ends it.
  */
-inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
+inline hsb normalize_hsb(const hsb& x) {
 	auto k = x.root_kind();
 	if (k == hsb::kind::bot || k == hsb::kind::top) return x;
 	if (is_hsb_zero(x)) return hsb::bottom();
@@ -410,9 +405,8 @@ inline std::optional<hsb> try_normalize_hsb(const hsb& x) {
 		return h.contains({});
 	});
 
-	detail::cell_decomposition dec(dim, hsb_max_dnf_clauses);
+	detail::cell_decomposition dec(dim);
 	dec.run(norm_root, static_cast<int>(dim) - 1);
-	if (dec.over) return std::nullopt;
 	if (dec.cells.empty()) return hsb::bottom();
 
 	std::vector<detail::hsb_cell> cells;

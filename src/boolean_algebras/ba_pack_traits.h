@@ -245,8 +245,8 @@ concept ba_has_undecided_hint = requires(const BA* ba, const Node* n, tref f) {
  * the first type of the pack that has one for @p fm, else empty.
  *
  * A type gives its hint with a function `tau_undecided_hint(const BA*,
- * const Node*, tref)`, found by argument-dependent lookup (qlt: more named
- * points than `qlt-cells-max-params`, with the value to try).
+ * const Node*, tref)`, found by argument-dependent lookup (no type of the pack
+ * gives one now).
  */
 template <typename Node>
 std::string pack_undecided_hint(tref fm) {
