@@ -623,6 +623,18 @@ add_repl_test(early_time-explicit_call_like_text_of_another_algebra
 	"explicit (G o2[t-1] = 0) && (G o1[t]:nlang = { h(0) }:nlang)"
 	"always o2\\[t\\] = 0 && always o1\\[t\\+1\\](:nlang)? = \\{ h\\(0\\) \\}:nlang\\.[\r\n]"
 	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE REQUIRES nlang)
+# the same text written without the type of the constant: inference types
+# it as nlang from the stream it is compared with, so it holds no call
+# (it was read as tau and refused as a call of h); written with the type
+# of tau it is a specification, and its call is refused
+add_repl_test(early_time-explicit_call_like_text_typed_by_inference
+	"explicit (G o2[t-1] = 0) && (G o1[t]:nlang = { h(0) })"
+	"always o2\\[t\\] = 0 && always o1\\[t\\+1\\](:nlang)? = \\{ h\\(0\\) \\}(:nlang)?\\.[\r\n]"
+	FAIL_REGEX "not rewritten|Assertion|core dumped" NO_TRACE REQUIRES nlang)
+add_repl_test(early_time-explicit_refuses_call_in_a_tau_typed_constant
+	"explicit (G o2[t-1] = 0) && (G o1[t]:tau = { h(0) })"
+	"${_calls}h\\(0\\)${_calls_end}"
+	FAIL_REGEX "${_after_refusal}" NO_TRACE)
 # `sat` of it is T today; read back from step 0 it is F
 add_multiline_repl_test(early_time-explicit_refuses_read_back_split_by_a_comment
 	"not rewritten: a \\{ \\} constant that reads back"

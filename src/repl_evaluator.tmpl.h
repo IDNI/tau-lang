@@ -2499,20 +2499,25 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::explicit_cmd(const tt& n, bool as_valid) {
 	// the argument as written: a forward reference is still one there
 	tref arg = n[1].get();
+	// the argument after type inference, for the type of its constants
+	tref inferred = nullptr;
 	if (cmd_as_written_) {
 		const auto& c = tau::get(tau::get(cmd_as_written_).first());
 		if ((c.is(tau::explicit_cmd) || c.is(tau::explicit_valid_cmd))
-			&& c.children_size() > 1)
+			&& c.children_size() > 1) {
 			arg = c.child(1);
+			inferred = n[1].get();
+		}
 	}
 	if (tau::get(arg).is(tau::history)) {
 		auto v = history_retrieve(tt(arg));
 		if (!v) { error = true; return; }
 		arg = v.value().first->get();
+		inferred = nullptr;
 	}
 	// a call of a definition, stored in the session or not, is refused
 	// (rewrite_explicit_time)
-	auto res = rewrite_explicit_time<node>(arg, as_valid);
+	auto res = rewrite_explicit_time<node>(arg, as_valid, inferred);
 	if (!res.has_value()) { fail(res); return; }
 	out << early_time_str<node>(res.value()) << "\n";
 }
