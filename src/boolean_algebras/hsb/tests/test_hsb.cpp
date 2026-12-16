@@ -837,6 +837,24 @@ TEST_SUITE("hsb — splitter") {
 		CHECK(is_hsb_zero(s) == false);
 	}
 
+	TEST_CASE("a split past hsb-max-dnf-clauses is an error, not x itself") {
+		auto a = make_hs({1.0, 0.0}, 5.0);
+		auto b = make_hs({-1.0, 0.0}, 5.0);
+		auto c = make_hs({0.0, 1.0}, 5.0);
+		auto d = make_hs({0.0, -1.0}, 5.0);
+		auto x = (a | b) & (c | d);
+		const size_t saved = idni::tau_lang::hsb_max_dnf_clauses;
+		idni::tau_lang::hsb_max_dnf_clauses = 1;
+		auto s = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
+			x, splitter_type::lower);
+		idni::tau_lang::hsb_max_dnf_clauses = saved;
+		CHECK(s.has_error());
+		auto ok = idni::tau_lang::ba_descriptor<hsb, node_t>::splitter(
+			x, splitter_type::lower);
+		REQUIRE(ok.has_value());
+		CHECK(ok.value().root_ref() != x.root_ref());
+	}
+
 	TEST_CASE("splitter of disjunction") {
 		auto a = make_hs({1.0}, 5.0);     // x_1 < -5
 		auto b = make_hs({-1.0}, 5.0);    // x_1 >= 5
