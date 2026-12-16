@@ -175,10 +175,23 @@ static std::optional<size_t> complements_per_intersection(
 	case kind::literal:
 		if (spec_is(e, false)) return std::nullopt;
 		return 0;
-	case kind::complement:
+	case kind::complement: {
 		if (spec_is(e.args[0], true)) return std::nullopt;
-		return tau::get(e.args[0].spec).find_top(
+		// The streams of the literal are read with the session's
+		// definitions applied, as reads_input reads them: a literal
+		// that reaches its streams only through a definition asks for
+		// a path as well. The spec as it is when the application
+		// fails (the report waits for the next boundary).
+		tref spec = e.args[0].spec;
+		if (tau::get(spec).find_top(is<node, tau::ref>)) {
+			use_hooks_guard<node> hooks_on(true);
+			auto applied = apply_defs_to_spec<node>(spec);
+			if (applied.has_value()) spec = applied.value();
+			else note_pending_failure(std::move(applied));
+		}
+		return tau::get(spec).find_top(
 			is_child<node, tau::io_var>) ? 1 : 0;
+	}
 	case kind::intersection: {
 		auto a = complements_per_intersection<node>(e.args[0]);
 		auto b = complements_per_intersection<node>(e.args[1]);
