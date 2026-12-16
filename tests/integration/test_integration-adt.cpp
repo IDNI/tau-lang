@@ -295,6 +295,29 @@ TEST_SUITE("adt integration") {
 		CHECK( take_pending_report().nodes().empty() );
 	}
 
+	TEST_CASE("interpreter: an empty member value is an error, not the end "
+		"of the input")
+	{
+		io_context<node_t> ctx;
+		tref parsed = tau::get(
+			"type Point = {a: sbf, b: sbf}. "
+			"i:Point := in console. o:Point := out console. "
+			"always o[t] = i[t].",
+			{ .context = &ctx }).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		tref spec = get_nso_rr<node_t>(ctx, parsed).value().main->get();
+		strings i_values = { "{ a: \"\", b: \"1\" }" };
+		ctx.add_input("i", tau_type_id<node_t>(),
+			std::make_shared<vector_input_stream>(i_values));
+		auto o = std::make_shared<vector_output_stream>();
+		ctx.add_output("o", tau_type_id<node_t>(), o);
+		auto maybe_i = run<node_t>(spec, ctx, 1);
+		CHECK( !maybe_i.has_value() );
+		CHECK( report_has_code(maybe_i.report(), code::parse_error) );
+		CHECK( o->get_values().empty() );
+		take_pending_report();
+	}
+
 	TEST_CASE("interpreter: partial member copy defaults the others to 0") {
 		// Time point 0 copies only member a; b is emitted as sbf's 0 even
 		// though the input has b:"1" there. Time point 1 copies the whole
