@@ -386,3 +386,14 @@ add_repl_test(def_stream_redeclaration-input_to_output-run
 	"i3:sbf := in console. i3:sbf := out console. run 2 steps always i3[t]:sbf = 0"
 	"i3\\[1\\] := 0"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|unsat")
+
+# A definition acquires its temporal scope at its call site: its bare
+# conjunct is not fixed as G in the body. Under F, `q()` only needs a step with
+# o1 = 0 followed by o2 = 1, which G F (o1 = 1) does not exclude.
+add_repl_test(definitions-bare_conjunct_scoped_at_call_under_sometimes
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat (G F (o1[t]:sbf = 1)) && F q()"
+	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "%1: F" "Error" REQUIRES ltlsynt)
+# Control: the same call still contradicts an invariant o1 = 1.
+add_repl_test(definitions-bare_conjunct_call_under_sometimes_unsat
+	"q() := o1[t]:sbf = 0 && F (o2[t]:sbf = 1). sat (G (o1[t]:sbf = 1)) && F q()"
+	"%1: F[\r\n]" NO_TRACE FAIL_REGEX "%1: T" "Error" REQUIRES ltlsynt)

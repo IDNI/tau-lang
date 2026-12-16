@@ -1762,9 +1762,15 @@ tref scope_bare_clauses(tref fm) {
 	if (!fm) return fm;
 	subtree_map<node, tref> changes;
 	const call_definitions<node> defs = definitions_of_calls<node>(fm);
-	for (tref w : tau::get(fm).select_top(is<node, tau::wff>))
-		if (tref s = scope_bare_clauses_of_wff<node>(w, defs); s != w)
-			changes[w] = s;
+	// The body of a definition is a wff too, but it acquires its scope at the
+	// call site: wrapping its bare conjuncts here would fix them as `G` at
+	// every call, even under `F`. select_top does not enter a match, so
+	// selecting the definitions as well keeps their bodies out.
+	for (tref w : tau::get(fm).select_top(
+			is<node>({ tau::wff, tau::rec_relation })))
+		if (tau::get(w).is(tau::wff))
+			if (tref s = scope_bare_clauses_of_wff<node>(w, defs);
+				s != w) changes[w] = s;
 	return changes.empty() ? fm : rewriter::replace<node>(fm, changes);
 }
 
