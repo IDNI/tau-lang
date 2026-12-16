@@ -2628,6 +2628,26 @@ int repl_evaluator<BAs...>::eval_cmd(const tt& n,
 	default: break;
 	}
 	tref result = 0;
+	// A definition written inside a command is local to it: the command
+	// registers its own definitions in the process-wide registry while it
+	// runs (get_applied, and the interpreter of a run), and the registry's
+	// rule table is put back when it ends, whichever way it ends. A
+	// definition line makes a global definition, and `reset` empties the
+	// registry, so those two keep what they do.
+	struct local_rules_guard {
+		definitions<node>& defs;
+		typename definitions<node>::rules_snapshot saved;
+		bool active;
+		local_rules_guard(bool active) : defs(definitions<node>::instance()),
+			active(active)
+		{
+			if (active) saved = defs.save_rules();
+		}
+		~local_rules_guard() {
+			if (active) defs.restore_rules(std::move(saved));
+		}
+	} local_rules(command_type != tau::def_rr_cmd
+		&& command_type != tau::reset_cmd);
 	if (stopped == limit_kind::none) try {
 	switch (command_type) {
 	case tau::quit_cmd:           return out << "Quit.\n", 1;
