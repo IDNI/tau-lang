@@ -331,6 +331,26 @@ TEST_SUITE("run_compile_script") {
 
 TEST_SUITE("cpp_codegen_program_desc") {
 
+	TEST_CASE("generated_under_options leaves out the compile's budgets and "
+		"strategy export but keeps a program option") {
+		option_text_guard time_limit("time-limit", "120");
+		option_text_guard memory_limit("memory-limit", "4096");
+		option_text_guard export_kind("ltl-export-strategy", "hoa");
+		option_text_guard export_file("ltl-export-strategy-file",
+			"strat.hoa");
+		option_text_guard kept("ltl-self-check-steps", "7");
+		const auto options = compile_detail::generated_under_options();
+		auto has_name = [&](const std::string& name) {
+			return std::ranges::any_of(options,
+				[&](const auto& o) { return o.first == name; });
+		};
+		CHECK_FALSE(has_name("time-limit"));
+		CHECK_FALSE(has_name("memory-limit"));
+		CHECK_FALSE(has_name("ltl-export-strategy"));
+		CHECK_FALSE(has_name("ltl-export-strategy-file"));
+		CHECK(has_name("ltl-self-check-steps"));
+	}
+
 	TEST_CASE("the emitted CMakeLists links the SDK and names the target") {
 		const std::string cm = compile_detail::artifact_cmake_text("probe");
 		CHECK(cm.find("find_package(Tau") != std::string::npos);
