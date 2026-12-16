@@ -1047,12 +1047,31 @@ struct solver {
 		for (size_t u : X) in[u] = 1;
 	}
 
-	/// @brief Zielonka recursion on the subgame @p V, the states marked in
-	/// `in`; returns the states of @p V that player 1 wins. Dead ends are
-	/// decided by the caller, not here (see the NOTE in the body).
-	std::vector<size_t> solve(const std::vector<size_t>& V) {
-		if (V.empty()) return {};
+	/// One pending call of the Zielonka recursion, see `solve`.
+	struct frame {
+		/// The subgame of the call; empty while a sub-game of it is solved
+		/// (it is the sub-game plus `removed` again once that returns).
+		std::vector<size_t> V;
+		/// 0 until the first sub-game is solved, 1 until the second is.
+		int stage = 0;
+		/// The player the top priority favors: 0 = env, 1 = sys.
+		int beneficiary = 0;
+		/// The attractor removed for the sub-game being solved (X, then Y).
+		std::vector<size_t> removed;
+	};
 
+	/// @brief Zielonka recursion on the subgame @p V0, the states marked in
+	/// `in`; returns the states of @p V0 that player 1 wins. Dead ends are
+	/// decided by the caller, not here (see the NOTE in the body).
+	///
+	/// The recursion runs on an explicit stack of frames, not on the call
+	/// stack: its depth is bounded by the number of states (a level drops
+	/// only the states of its top priority), so a large game overflows the
+	/// thread's stack. A call hands its result to its caller in `ret`. It
+	/// also hands the states of its subgame back in `sub`, so that a frame
+	/// need not keep its own copy while a deeper call runs: the copies
+	/// would take memory quadratic in the depth.
+	std::vector<size_t> solve(std::vector<size_t> V0) {
 		// NOTE on dead ends: they are decided ONCE, BEFORE this recursion,
 		// in `win_player1`'s textbook preprocessing — deliberately NOT here.
 		// Inside the recursion "no successor in V" is not the same
@@ -1061,44 +1080,82 @@ struct solver {
 		// moves that leave V, and declaring it stuck would be wrong.  The
 		// game handed to the top-level solve call has no dead ends at all.
 
-		int c_max = -1;
-		for (size_t u : V) c_max = std::max(c_max, pg.priority[u]);
-		if (c_max < 0) return {};
-		std::vector<size_t> A;
-		for (size_t u : V) if (pg.priority[u] == c_max) A.push_back(u);
-		work += V.size();
+		std::vector<frame> stack(1);
+		stack.back().V = std::move(V0);
+		std::vector<size_t> ret, sub;
+		while (!stack.empty()) {
+			// a push_back below moves the frames: use `f` only before it
+			frame& f = stack.back();
+			if (f.stage == 0) {
+				int c_max = -1;
+				for (size_t u : f.V) c_max = std::max(c_max, pg.priority[u]);
+				if (c_max < 0) {
+					ret.clear();
+					sub = std::move(f.V);
+					stack.pop_back();
+					continue;
+				}
+				std::vector<size_t> A;
+				for (size_t u : f.V) if (pg.priority[u] == c_max) A.push_back(u);
+				work += f.V.size();
 
-		const int beneficiary = c_max % 2; // 0=even→env wins, 1=odd→sys wins
-		const auto X = attractor(beneficiary, A);
-		// Sub-game on V \ X
-		const auto V2 = unmarked(V);
-		remove(X);
-		const auto W1p = solve(V2);
-		restore(X);
+				f.beneficiary = c_max % 2; // 0=even→env wins, 1=odd→sys wins
+				f.removed = attractor(f.beneficiary, A);
+				// Sub-game on V \ X
+				std::vector<size_t> V2 = unmarked(f.V);
+				remove(f.removed);
+				f.V = {};
+				f.stage = 1;
+				stack.emplace_back();
+				stack.back().V = std::move(V2);
+			} else if (f.stage == 1) {
+				const int beneficiary = f.beneficiary;
+				const auto& W1p = ret;
+				std::vector<size_t> V2 = std::move(sub);
+				restore(f.removed);
 
-		// L: what the opponent, player 1-b, wins in the sub-game
-		for (size_t u : W1p) mark[u] = 1;
-		std::vector<size_t> L;
-		for (size_t u : V2)
-			if ((mark[u] != 0) == (beneficiary == 0)) L.push_back(u);
-		for (size_t u : W1p) mark[u] = 0;
-		work += V2.size();
-		// the beneficiary wins everywhere in V
-		if (L.empty())
-			return beneficiary == 1 ? V : std::vector<size_t>{};
+				// L: what the opponent, player 1-b, wins in the sub-game
+				for (size_t u : W1p) mark[u] = 1;
+				std::vector<size_t> L;
+				for (size_t u : V2)
+					if ((mark[u] != 0) == (beneficiary == 0)) L.push_back(u);
+				for (size_t u : W1p) mark[u] = 0;
+				work += V2.size();
+				// V again: the sub-game and the attractor taken from it
+				f.V = std::move(V2);
+				f.V.insert(f.V.end(), f.removed.begin(), f.removed.end());
+				// the beneficiary wins everywhere in V
+				if (L.empty()) {
+					if (beneficiary == 1) ret = f.V;
+					else ret.clear();
+					sub = std::move(f.V);
+					stack.pop_back();
+					continue;
+				}
 
-		// Standard Zielonka: the opponent wins on Y — the states from which
-		// it can force the play into L — plus whatever it wins in the
-		// remaining sub-game V \ Y.  The beneficiary keeps only its own
-		// share of that sub-game.
-		const auto Y = attractor(1 - beneficiary, L);
-		const auto V3 = unmarked(V);
-		remove(Y);
-		auto W1pp = solve(V3);
-		restore(Y);
-		if (beneficiary == 1) return W1pp;
-		W1pp.insert(W1pp.end(), Y.begin(), Y.end());
-		return W1pp;
+				// Standard Zielonka: the opponent wins on Y — the states
+				// from which it can force the play into L — plus whatever
+				// it wins in the remaining sub-game V \ Y.  The beneficiary
+				// keeps only its own share of that sub-game.
+				f.removed = attractor(1 - beneficiary, L);
+				std::vector<size_t> V3 = unmarked(f.V);
+				remove(f.removed);
+				f.V = {};
+				f.stage = 2;
+				stack.emplace_back();
+				stack.back().V = std::move(V3);
+			} else {
+				restore(f.removed);
+				// `ret` is what the beneficiary wins in V \ Y
+				if (f.beneficiary == 0)
+					ret.insert(ret.end(), f.removed.begin(), f.removed.end());
+				f.V = std::move(sub);
+				f.V.insert(f.V.end(), f.removed.begin(), f.removed.end());
+				sub = std::move(f.V);
+				stack.pop_back();
+			}
+		}
+		return ret;
 	}
 
 	/// @brief The states where player 1 wins, the dead ends decided first
@@ -1129,7 +1186,7 @@ struct solver {
 			W1acc.insert(W1acc.end(), won.begin(), won.end());
 			leave_out(won);
 		}
-		const auto W1 = solve(V);
+		const auto W1 = solve(std::move(V));
 		std::set<size_t> out(W1acc.begin(), W1acc.end());
 		out.insert(W1.begin(), W1.end());
 		return out;

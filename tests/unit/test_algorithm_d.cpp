@@ -1293,6 +1293,41 @@ State: 1
 		CHECK(s.work <= 8 * n);
 	}
 
+	// A chain of environment states u -> u + 1 that ends in a self-loop, and
+	// one priority for each state, dropping along the chain: each level of
+	// the recursion takes the top priority's state off and goes one deeper,
+	// so the recursion is as deep as the game is long. It runs on an
+	// explicit stack, so the depth is no limit on the thread's stack. The
+	// play is forced to the self-loop, which decides the game: an odd
+	// priority there makes the system win every state, an even one makes it
+	// win none.
+	TEST_CASE("[ALG-D-86] the solver's recursion depth is no limit: a game with a priority per state") {
+		// the cost of a level is its subgame, so the depth is paid for twice
+		auto chain = [](size_t n, int last) {
+			alg_d::product_game pg;
+			pg.n_states = n;
+			pg.player.assign(n, 0);
+			pg.priority.resize(n);
+			pg.succs.resize(n);
+			for (size_t u = 0; u < n; ++u) {
+				pg.succs[u] = { u + 1 < n ? u + 1 : u };
+				pg.priority[u] = last + static_cast<int>(n - 1 - u);
+			}
+			return pg;
+		};
+		SUBCASE("a small control keeps its answer") {
+			CHECK(alg_d::zielonka_win_player1(chain(7, 1)).size() == 7);
+			CHECK(alg_d::zielonka_win_player1(chain(7, 2)).empty());
+			CHECK(alg_d::zielonka_win_player1(chain(1, 1)).size() == 1);
+			CHECK(alg_d::zielonka_win_player1(chain(1, 2)).empty());
+		}
+		SUBCASE("a deep game is solved") {
+			const size_t n = 20000;
+			CHECK(alg_d::zielonka_win_player1(chain(n, 1)).size() == n);
+			CHECK(alg_d::zielonka_win_player1(chain(n, 2)).empty());
+		}
+	}
+
 	// ── LS-10: call_ltlsynt_game's input mechanism ───────────────────────
 	//
 	// `call_ltlsynt` retired inline `--formula="…"` for tempfile +
