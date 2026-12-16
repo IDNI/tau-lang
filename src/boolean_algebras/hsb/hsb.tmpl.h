@@ -540,7 +540,7 @@ inline std::optional<size_t> eval_var(const tt& v, linexpr_result& r) {
 	else bound = false;
 	if (bound && bytes > left) {
 		if (limits().depth) reach_limit(limit_kind::memory);
-		r.refuse(limit_message(limit_kind::memory), digits);
+		r.refuse(std::string(limit_message(limit_kind::memory)), digits);
 		return std::nullopt;
 	}
 	if (const uint64_t ram = hsb_physical_memory(); ram && bytes > ram) {
