@@ -982,6 +982,10 @@ private:
 	int_t lookback = 0;
 	/// Inputs the spec names at a fixed time position, by name and time.
 	std::set<std::pair<std::string, int_t>> fixed_inputs_;
+	/// Input streams a quote that can reach u reads before the step an
+	/// update takes effect at (`{ ... i2[-1] ... }:tau`): read at every
+	/// step, so that the history holds what such an update reads.
+	std::set<std::string> quoted_inputs_;
 	/// Last step whose "Execution step" line was logged; -1 for none.
 	int_t announced_step_ = -1;
 
@@ -1270,6 +1274,11 @@ private:
 
 	/// @brief Compute and store the lookback and highest initial position.
 	void compute_lookback_and_initial();
+
+	/// @brief Note the input streams that the quoted `{ ... }:tau` constants
+	/// assigned to the update stream u in @p fm read at a position before the
+	/// step the update takes effect at, in quoted_inputs_.
+	void note_quoted_update_inputs(tref fm);
 
 	/// @brief Evict memory entries that no future step can read.
 	/// @param completed_time_point Value of `time_point` for the step
