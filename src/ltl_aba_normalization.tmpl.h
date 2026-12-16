@@ -2611,8 +2611,14 @@ static result<std::string> apply_step_counter_encoding(
 			last = std::max(last, get_payload_int<node>(
 				ct[0][0].is(tau::num) ? ct[0][0] : ct[0][1]));
 		}
+		// The loops below run for as many steps as a numeral of the
+		// formula says and build only text, no tree node, so nothing of
+		// the tree store polls the limits for them: they poll themselves.
 		auto next = [](std::string x, int_t n) {
-			for (int_t i = 0; i < n; ++i) x = "X(" + x + ")";
+			for (int_t i = 0; i < n; ++i) {
+				poll_limits();
+				x = "X(" + x + ")";
+			}
 			return x;
 		};
 		std::string out;
@@ -2624,6 +2630,7 @@ static result<std::string> apply_step_counter_encoding(
 		for (ctn_step = std::min(start, last + 1); ctn_step <= last + 1;
 			++ctn_step)
 		{
+			poll_limits();
 			std::string s = build_guard_skel(C);
 			if (ltl_finite_decision) {
 				// an instance that always holds binds nothing
@@ -2734,8 +2741,11 @@ static result<std::string> apply_step_counter_encoding(
 		// counter value >= k: no minterm of a value below k
 		auto at_least = [&](int_t k) {
 			std::string below;
-			for (int_t v = 0; v < k; ++v)
+			for (int_t v = 0; v < k; ++v) {
+				// k is a position of the formula: text of size k * w
+				poll_limits();
 				below += (below.empty() ? "" : " | ") + ("(" + minterm(v) + ")");
+			}
 			return below.empty() ? std::string("1") : "!(" + below + ")";
 		};
 		for (size_t oi = 0; oi < orig_pos_atoms.size(); ++oi) {
