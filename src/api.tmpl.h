@@ -3417,14 +3417,6 @@ result<tref> refuse_undecided_calls_with_defs(tref fm) {
 	return r.with_value(given);
 }
 
-// Whether a definition of @p head applies to a call of @p call: an
-// offset-free call of an indexed family is its fixpoint call.
-inline bool defines_call(const rr_sig& head, const rr_sig& call) {
-	return head.name == call.name && head.arg_arity == call.arg_arity
-		&& (head.offset_arity == call.offset_arity
-			|| call.offset_arity == 0);
-}
-
 // The heads of the definitions of @p fm, a spec root; none for anything else.
 template <NodeType node>
 std::vector<rr_sig> own_definition_heads(tref fm) {
