@@ -83,7 +83,9 @@ TEST_SUITE("bv comparison hooks: constant folding") {
 	TEST_CASE("top/bottom element operands are folded by comparisons") {
 		CHECK(wff("1:bv[8] > {254}:bv[8]") == wff("T"));
 		CHECK(wff("{254}:bv[8] < 1:bv[8]") == wff("T"));
-		CHECK(wff("{254}:bv[8] >= 1:bv[8]") == wff("F"));
+		// The hook leaves `{254}' = 0`, which the merge of constants decides.
+		CHECK(fuse_constants<node_t>(wff("{254}:bv[8] >= 1:bv[8]"))
+			== wff("F"));
 		CHECK(wff("0:bv[8] < {1}:bv[8]") == wff("T"));
 		CHECK(wff("{1}:bv[8] > 0:bv[8]") == wff("T"));
 		CHECK(wff("{1}:bv[8] !> 0:bv[8]") == wff("F"));

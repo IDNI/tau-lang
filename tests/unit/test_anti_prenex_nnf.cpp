@@ -111,12 +111,13 @@ void check_both_spellings(tref c, tref want) {
 }
 
 #ifdef TAU_PACK_HAS_BA_BV
-/// The value a closed formula folds to through the hooks once every
-/// variable of `xs` is set to the matching constant of `vs`; nullopt when it
-/// does not fold.
+/// The value a closed formula folds to through the hooks and the merge of
+/// constants once every variable of `xs` is set to the matching constant of
+/// `vs`; nullopt when it does not fold.
 std::optional<bool> value_at(tref fm, const trefs& xs, const trefs& vs) {
 	for (size_t i = 0; i < xs.size(); ++i)
 		fm = tau::get(fm).substitute(xs[i], vs[i]);
+	fm = fuse_constants<node_t>(fm);
 	if (tau::get(fm).equals_T()) return true;
 	if (tau::get(fm).equals_F()) return false;
 	return std::nullopt;
