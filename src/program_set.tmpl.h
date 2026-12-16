@@ -192,10 +192,10 @@ result<tref> prepare_literal(tref spec) {
 		return r.with_error(code::invalid_argument,
 			"a program-set literal is a specification",
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
-	auto refuse = [&](const char* what) {
+	auto refuse = [&](std::string_view what) {
 		return r.with_error(code::unsupported_operation,
 			std::string("a program-set literal is a plain specification; "
-				"this one holds ") + what,
+				"this one holds ") + std::string(what),
 			{{label::value, truncate_for_message(tau::get(spec).to_str())}});
 	};
 	if (tau::get(spec).find_top(is<node, tau::ref>))
@@ -203,7 +203,7 @@ result<tref> prepare_literal(tref spec) {
 	if (tau::get(spec).find_top([](tref n) {
 		const auto& t = tau::get(n);
 		return t.is_ba_constant() && is_tau_type<node>(t.get_ba_type()); }))
-		return refuse("a constant of type tau");
+		return refuse(messages::program_set_nested_tau);
 	if (has_program_set_stream<node>(spec))
 		return refuse("a hidden stream of a program-set expression");
 	tref prepared = unnest_nested_always<node>(spec);

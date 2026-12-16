@@ -544,7 +544,10 @@ tref get_hook<node>::wff_eq_cte(const node& v, const tref* ch, size_t len, tref 
 	// An undecided constant leaves the atom: it is decided, and the failure
 	// reported, by the normalization that reaches it.
 	auto is_zero = node::ba::is_zero(l | tt::ba_constant);
-	if (!is_zero.has_value()) return tau::get_raw(v, ch, len, r);
+	if (!is_zero.has_value()) {
+		note_pending_nested_tau_refusal(std::move(is_zero));
+		return tau::get_raw(v, ch, len, r);
+	}
 	return is_zero.value() ? bare_wff_T<node>(r) : bare_wff_F<node>(r);
 }
 
@@ -664,7 +667,10 @@ tref get_hook<node>::wff_neq_cte(const node& v, const tref* ch, size_t len, tref
 	// An undecided constant leaves the atom: it is decided, and the failure
 	// reported, by the normalization that reaches it.
 	auto is_zero = node::ba::is_zero(l | tt::ba_constant);
-	if (!is_zero.has_value()) return tau::get_raw(v, ch, len, r);
+	if (!is_zero.has_value()) {
+		note_pending_nested_tau_refusal(std::move(is_zero));
+		return tau::get_raw(v, ch, len, r);
+	}
 	return is_zero.value() ? bare_wff_F<node>(r) : bare_wff_T<node>(r);
 }
 
