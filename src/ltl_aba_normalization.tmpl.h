@@ -388,6 +388,10 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	if (auto it = cache.find(fm); it != cache.end())
 		return r.with_value(it->second);
 #endif // TAU_CACHE
+	// Set when the answer rests on the assumption warned about below: such
+	// an answer is not cached, or a later query that hits the cache would
+	// get the verdict without the warning.
+	bool assumed = false;
 	auto compute = [&]() -> std::optional<bool> {
 		// Over a non-aba omcat theory, ask that theory per free variable
 		// rather than the general satisfiability path below.
@@ -473,7 +477,7 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 		// input-bearing shapes take the solver path, see
 		// aba_feasible_dispatch). What it does assume is that every
 		// literal of an oracle algebra (nlang) denotes a non-empty
-		// element; offline, nothing checks emptiness. Say so once.
+		// element; offline, nothing checks emptiness. Say so once per decision.
 		// a data subformula may also read a type that is not always
 		// satisfiable, which then decides
 		const trefs& vars = tau::get(fm).get_free_vars();
@@ -485,9 +489,13 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 				tree<node>::get(v).get_ba_type())
 				&& (!ltl_subformula_propositions() || every_var_satisfiable))
 			{
-				static bool warned = false;
-				if (!warned) {
-					warned = true;
+				// Said once per decision, not once per process: a later
+				// query in the same session or API process must carry it
+				// too. The flag is cleared by the outermost
+				// ltl_verdict_scope; outside any scope nothing clears
+				// it, so every call says it.
+				if (!ltl_assumption_said || !ltl_verdict_scope_depth) {
+					ltl_assumption_said = true;
 					auto nm = get_ba_type_name<node>(
 						tree<node>::get(v).get_ba_type());
 					std::string type_s = nm.has_value()
@@ -501,6 +509,7 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 						"satisfiable, so the emptiness of its "
 						"literals is assumed, not checked";
 				}
+				assumed = true;
 				return true;
 			}
 		return decided_satisfiability<node>(fm, r);
@@ -512,7 +521,7 @@ static result<std::optional<bool>> aba_existential_feasibility(tref fm) {
 	// shadow-only, see the note above
 	r.append(ocltl_swap_crosscheck<node>(fm, *result));
 #ifdef TAU_CACHE
-	cache.emplace(fm, *result);
+	if (!assumed) cache.emplace(fm, *result);
 #endif // TAU_CACHE
 	return r.with_value(result);
 }
