@@ -1013,10 +1013,9 @@ static result<bool> guard_is_aba_feasible(
 			// (¬I_j = ∨_{l ∈ I_j} ¬l distributed); a product is
 			// feasible iff each BA type's sub-conjunction is
 			// (independent variables), and I_k is COVERED iff no
-			// product is feasible.  The expansion is capped by the
-			// runtime parameter max_cover_products(); beyond it the
-			// syntactic verdict stands (logged) and an UNREALIZABLE
-			// verdict is reported as UNKNOWN.
+			// product is feasible.  The expansion is a finite
+			// distribution and has no cap of its own: it polls the
+			// limits of the command, which is what stops it.
 			auto negate_lit = [&](tref l) -> tref {
 				const auto& lt = tau::get(l);
 				if (lt.has_child()
@@ -1025,8 +1024,6 @@ static result<bool> guard_is_aba_feasible(
 				return tau::build_wff_neg(l);
 			};
 			std::vector<trefs> products{ pk.input_lits };
-			const size_t cover_cap = max_cover_products();
-			bool blown = false;
 			for (auto& pj : live) {
 				if (!pj.feasible) continue;
 				// A feasible product with no input literals
@@ -1034,57 +1031,36 @@ static result<bool> guard_is_aba_feasible(
 				std::vector<trefs> next;
 				for (auto& prod : products) {
 					for (tref l : pj.input_lits) {
-						if (cover_cap
-							&& next.size() >=
-							cover_cap) {
-							blown = true;
-							break;
-						}
+						poll_limits();
 						trefs np = prod;
 						np.push_back(negate_lit(l));
 						next.push_back(std::move(np));
 					}
-					if (blown) break;
 				}
-				if (blown) break;
 				products = std::move(next);
 			}
-			if (blown) {
-				ltl_verdict_incomplete = true;
-				LOG_WARNING << "[ltl_aba] mixed-type coverage "
-					"expansion exceeded "
-					<< cover_cap
-					<< " products (--max-cover-products / "
-					"`set max-cover-products`, 0 = "
-					"unlimited); keeping the syntactic "
-					"verdict for this input class -- the "
-					"edge may be refused although it is "
-					"coverable, so an UNREALIZABLE verdict "
-					"is reported as undecided\n";
-			} else {
-				bool some_feasible = false;
-				for (auto& prod : products) {
-					std::vector<guard_lit<node>> lits;
-					lits.reserve(prod.size());
-					for (tref l : prod) {
-						tref atom = l;
-						const auto& lt = tau::get(l);
-						if (lt.has_child()
-							&& lt[0].value.nt ==
-								tau::wff_neg)
-							atom = lt[0].first();
-						lits.push_back({l, atom, true});
-					}
-					TAU_TRY(bool feas, guard_conj_feasible<node>(lits,
-						[](const guard_lit<node>&) {
-							return true; }, single_type));
-					if (feas) {
-						some_feasible = true;
-						break;
-					}
+			bool some_feasible = false;
+			for (auto& prod : products) {
+				std::vector<guard_lit<node>> lits;
+				lits.reserve(prod.size());
+				for (tref l : prod) {
+					tref atom = l;
+					const auto& lt = tau::get(l);
+					if (lt.has_child()
+						&& lt[0].value.nt ==
+							tau::wff_neg)
+						atom = lt[0].first();
+					lits.push_back({l, atom, true});
 				}
-				covered = !some_feasible;
+				TAU_TRY(bool feas, guard_conj_feasible<node>(lits,
+					[](const guard_lit<node>&) {
+						return true; }, single_type));
+				if (feas) {
+					some_feasible = true;
+					break;
+				}
 			}
+			covered = !some_feasible;
 		}
 		if (!covered) return r.with_value(false);
 	}
@@ -1231,19 +1207,15 @@ static result<void> extend_consistency_positive_k_ary_walk(
 
 	// The walk performs Θ(2^n) synthesis checks when the atoms are
 	// mostly jointly feasible (supersets of an infeasible set are pruned,
-	// but feasible sets prune nothing). Cap the checks at the runtime
-	// parameter `max_consistency_subsets()` (0 = unlimited) and skip the
-	// rest: a REALIZABLE verdict stays sound (the per-edge oracle still
-	// catches any jointly infeasible guard), and an UNREALIZABLE one is
-	// reported as UNKNOWN (ltl_verdict_incomplete).
-	const size_t subset_cap = max_consistency_subsets();
-	size_t checks_spent = 0;
-	bool cap_fired = false;
+	// but feasible sets prune nothing). No count of checks ends it: each
+	// check polls the limits of the command (aba_synthesis_feasible), and
+	// the walk polls at every step, so the time or memory limit is the only
+	// bound.
 
 	// DPLL walk over positive subsets of size ≥ 3.
 	std::function<void(int, tref, std::vector<int>&)> walk =
 	    [&](int idx, tref prefix_body, std::vector<int>& sel) {
-		if (cap_fired) return;
+		poll_limits();
 		const int size = static_cast<int>(sel.size());
 		if (size >= 3) {
 			if (is_subsumed(sel)) return;
@@ -1258,22 +1230,6 @@ static result<void> extend_consistency_positive_k_ary_walk(
 				if (pure_out_lb) { any_pure_out_lb = true; break; }
 			}
 			if (any_pure_out_lb) return;
-			if (subset_cap && checks_spent >= subset_cap) {
-				cap_fired = true;
-				ltl_verdict_incomplete = true;
-				if (ltl_decision_output_on)
-					LOG_WARNING << "[ltl_aba] k-ary consistency "
-						"walk capped after "
-						<< checks_spent << " subset checks "
-						"(--max-consistency-subsets / `set "
-						"max-consistency-subsets`, 0 = unlimited); "
-						"remaining subsets skipped -- a "
-						"REALIZABLE verdict stays sound (the "
-						"oracle checks every strategy edge), "
-						"an UNREALIZABLE one is undecided\n";
-				return;
-			}
-			++checks_spent;
 			auto feas_r = aba_synthesis_feasible<node>(prefix_body,
 				/*marks=*/false);
 			bool feasible = feas_r.has_value() && feas_r.value();
@@ -1360,33 +1316,9 @@ static result<void> extend_consistency_positive_k_ary_mus(
 			[&](uint32_t s) { explored[fmask | s] = true; });
 	}
 
-	// Same cap as extend_consistency_positive_k_ary_walk: one synthesis
-	// check per seed. Capping keeps a REALIZABLE verdict sound (the
-	// per-edge oracle still catches an infeasible guard); an UNREALIZABLE
-	// one is reported as UNKNOWN.
-	size_t checks_spent = 0;
-	bool cap_fired = false;
-	auto warn_capped = [&]() {
-		ltl_verdict_incomplete = true;
-		if (cap_fired) return;
-		cap_fired = true;
-		if (ltl_decision_output_on)
-			LOG_WARNING << "[ltl_aba] k-ary consistency "
-				"walk capped after "
-				<< checks_spent << " subset checks "
-				"(--max-consistency-subsets / `set "
-				"max-consistency-subsets`, 0 = unlimited); "
-				"remaining subsets skipped -- a "
-				"REALIZABLE verdict stays sound (the "
-				"oracle checks every strategy edge), "
-				"an UNREALIZABLE one is undecided\n";
-	};
-	const size_t subset_cap = max_consistency_subsets();
-	auto over_cap = [&]() {
-		return subset_cap && checks_spent >= subset_cap;
-	};
+	// One synthesis check per seed, each polling the limits of the command
+	// (aba_synthesis_feasible); no count of checks ends the enumeration.
 	auto feasible_checked = [&](tref t) {
-		++checks_spent;
 		auto fr = aba_synthesis_feasible<node>(t, /*marks=*/false);
 		bool v = fr.has_value() && fr.value();
 		r.append(std::move(fr).report());
@@ -1394,19 +1326,13 @@ static result<void> extend_consistency_positive_k_ary_mus(
 	};
 
 	auto process_seed = [&](uint32_t seed) {
-		if (over_cap()) { warn_capped(); return; }
 		tref conj = build_conj(seed);
 		if (feasible_checked(conj)) {
-			// The check just spent may already be at the cap: if `seed` is
-			// already maximal, the growth loop below makes no further calls
-			// and would never otherwise notice.
-			if (over_cap()) warn_capped();
 			// Grow to a maximal feasible set; every subset of it is feasible too.
 			uint32_t max_set = seed;
 			tref max_conj = conj;
 			for (int i = 0; i < n; ++i) {
 				if (max_set & (1u << i)) continue;
-				if (over_cap()) { warn_capped(); break; }
 				tref grown = tau::build_wff_and(max_conj, atom_at(i).first);
 				if (feasible_checked(grown)) {
 					max_set |= (1u << i);
@@ -1415,28 +1341,18 @@ static result<void> extend_consistency_positive_k_ary_mus(
 			}
 			for_each_submask(max_set, [&](uint32_t s) { explored[s] = true; });
 		} else {
-			// Same as the grow branch: the check just spent may already be
-			// at the cap, before the shrink loop gets a chance to test it.
-			if (over_cap()) warn_capped();
 			// Shrink by deletion, never below size 3 (the oracle floor).
 			uint32_t cur = seed;
-			bool shrink_complete = true;
 			for (int i = 0; i < n; ++i) {
 				if (!(cur & (1u << i))) continue;
 				if (std::popcount(cur) <= 3) break;
-				if (over_cap()) { warn_capped(); shrink_complete = false; break; }
 				uint32_t candidate = cur & ~(1u << i);
 				if (!feasible_checked(build_conj(candidate)))
 					cur = candidate;
 			}
-			// A cap-cut-short shrink is not a proven MUS -- `cur` is whatever
-			// size it had when the cap fired. Recording it would under-constrain
-			// the skeleton instead of leaving the gap for the oracle to catch.
-			if (shrink_complete) {
-				uint32_t complement = universe & ~cur;
-				for_each_submask(complement, [&](uint32_t s) { explored[cur | s] = true; });
-				mus_masks.push_back(cur);
-			}
+			uint32_t complement = universe & ~cur;
+			for_each_submask(complement, [&](uint32_t s) { explored[cur | s] = true; });
+			mus_masks.push_back(cur);
 		}
 	};
 
@@ -2018,27 +1934,11 @@ static result<void> add_consistency_constraints(
 		const auto input_cls = independence_classes<node>(input_fs);
 		for (size_t k = 0; k < inputs.size(); ++k)
 			groups[input_cls[k]].push_back(inputs[k]);
-		// 2^n valuations per group. A positive cap admits a group when
-		// it covers all 2^n of them; a larger group is skipped, and the
-		// verdict-incomplete flag records that. A cap of 0 admits every
-		// group, and only the limits of the command stop its search.
-		const size_t subset_cap = max_consistency_subsets();
-		constexpr size_t word_bits = std::numeric_limits<size_t>::digits;
+		// 2^n valuations per group, every group admitted: only the limits
+		// of the command stop the search.
 		for (auto& [type, g] : groups) {
 			if (g.size() < 3) continue;
 			const size_t n = g.size();
-			// from n = word_bits on, 2^n exceeds every cap
-			if (subset_cap && (n >= word_bits
-				|| (size_t{1} << n) > subset_cap))
-			{
-				LOG_WARNING << "[ltl_aba] " << n << " input atoms of one "
-					"type exceed the consistency subset cap (--max-"
-					"consistency-subsets / `set max-consistency-subsets`); their joint "
-					"valuations are not assumed, and an UNREALIZABLE "
-					"verdict is reported as undecided\n";
-				ltl_verdict_incomplete = true;
-				continue;
-			}
 			// Depth first over the valuations, one polarity per atom:
 			// atom n-1 is set first, false before true, so the
 			// valuations come in the order of their bits read as a
@@ -3107,11 +3007,9 @@ static tref reindex_to_window_frame(tref fm, int_t shift_add) {
 	return shift_io_vars<node>(fm, -shift_add);
 }
 
-// The blocking clauses window_infeasible_paths found, and whether it stopped
-// at its path cap.
+// The blocking clauses window_infeasible_paths found.
 struct window_oracle_result {
 	std::vector<std::string> blocking_clauses;
-	bool path_cap_reached = false;
 };
 
 // Walks every path of W consecutive edges in sol.aut (from every state) and
@@ -3119,9 +3017,12 @@ struct window_oracle_result {
 // frame -- is ABA-feasible. A jointly infeasible path the environment can
 // still reach (its pure-input part alone stays feasible) is reported as a
 // `G(!(...))` blocking clause for the caller to add and re-synthesize with.
+// The walk is over the paths of a finite automaton to a fixed depth, so it
+// ends by itself; no count of paths ends it, only the limits of the command,
+// which it polls at every step.
 template <NodeType node>
 static result<window_oracle_result> window_infeasible_paths(
-    const ltl_aba_solution<node>& sol, int_t W, size_t cap)
+    const ltl_aba_solution<node>& sol, int_t W)
 {
 	using tau = tree<node>;
 	result<window_oracle_result> r;
@@ -3153,8 +3054,6 @@ static result<window_oracle_result> window_infeasible_paths(
 		return res;
 	};
 
-	size_t examined = 0;
-	bool cap_hit = false;
 	std::vector<const hoa_edge*> path;
 
 	auto check_path = [&](const std::vector<const hoa_edge*>& edges)
@@ -3244,32 +3143,19 @@ static result<window_oracle_result> window_infeasible_paths(
 	std::function<result<void>(size_t, size_t)> dfs =
 		[&](size_t state, size_t depth) -> result<void> {
 		result<void> dr;
-		if (cap_hit) return dr;
-		if (depth == (size_t)W) {
-			// cap == 0 means unlimited (ltl_window_max_paths).
-			if (cap && examined >= cap) { cap_hit = true; return dr; }
-			++examined;
-			return check_path(path);
-		}
+		poll_limits();
+		if (depth == (size_t)W) return check_path(path);
 		for (auto& e : sol.aut.edges[state]) {
-			if (cap_hit) return dr;
 			path.push_back(&e);
 			auto sub = dr.merge_ok(dfs(e.dst, depth + 1));
 			path.pop_back();
 			if (!sub) return dr;
-			if (cap_hit) return dr;
 		}
 		return dr;
 	};
-	for (size_t s0 = 0; s0 < sol.aut.num_states && !cap_hit; ++s0)
+	for (size_t s0 = 0; s0 < sol.aut.num_states; ++s0)
 		if (!r.merge_ok(dfs(s0, 0))) return r;
 
-	if (cap_hit) {
-		LOG_DEBUG << "Window oracle reached its path cap: no blocking "
-			"clause kept";
-		wor.blocking_clauses.clear();
-		wor.path_cap_reached = true;
-	}
 	return r.with_value(std::move(wor));
 }
 

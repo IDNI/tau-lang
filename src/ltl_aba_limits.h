@@ -49,15 +49,15 @@ inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 inline size_t ltl_ctl_star_tableau_max_states_param = 64;
 
 /**
- * @brief Cap on the ABA-oracle refinement rounds of `is_ltl_aba_realizable`:
- * each round blocks one infeasible strategy edge and re-runs `ltlsynt`. On
- * the cap the verdict is UNKNOWN (an error), never a false answer.
- *
- * Runtime parameter by policy (`--ltl-refinement-rounds`, REPL
- * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`);
- * 0 = unlimited. Default 64. Read through @ref ltl_max_refinement_rounds.
+ * @brief Retired: the option `--ltl-refinement-rounds` (REPL
+ * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`) has no
+ * effect. The ABA-oracle refinement of `is_ltl_aba_realizable` blocks one
+ * infeasible strategy edge per round and re-runs `ltlsynt`, a child that
+ * stops at the limits of the command; the loop ends when a round adds no new
+ * blocking clause, or at the time or memory limit, never at a count. Default
+ * 0. Read through @ref ltl_max_refinement_rounds.
  */
-inline size_t ltl_max_refinement_rounds_param = 64;
+inline size_t ltl_max_refinement_rounds_param = 0;
 
 /**
  * @brief Steps of the run that checks a realizable verdict, whichever
@@ -101,14 +101,13 @@ inline bool overflow_warnings_param = true;
 inline constexpr size_t overflow_warnings_max = 8;
 
 /**
- * @brief Cap on the strategy paths the window oracle examines per check
- * (`window_infeasible_paths`); a hit cap yields UNKNOWN, never a verdict.
- *
- * Runtime parameter by policy (`--ltl-window-max-paths`, REPL
- * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`); 0 = unlimited.
- * Default 4096. Read through @ref ltl_window_max_paths.
+ * @brief Retired: the option `--ltl-window-max-paths` (REPL
+ * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`) has no
+ * effect. The window oracle (`window_infeasible_paths`) walks every path of
+ * a fixed depth in a finite automaton and stops only at the time or memory
+ * limit of the command. Default 0. Read through @ref ltl_window_max_paths.
  */
-inline size_t ltl_window_max_paths_param = 4096;
+inline size_t ltl_window_max_paths_param = 0;
 
 /**
  * @brief Most value combinations the data game tabulates for one comparison
@@ -383,8 +382,8 @@ inline size_t ltl_ctl_star_tableau_max_states() {
 }
 
 /**
- * @brief Effective cap on the ABA-oracle refinement rounds of one
- * realizability check (0 = unlimited).
+ * @brief The value of the retired option `ltl-refinement-rounds`; nothing
+ * reads it to bound the refinement.
  */
 inline size_t ltl_max_refinement_rounds() {
 	return ltl_max_refinement_rounds_param;
@@ -500,8 +499,8 @@ inline bool is_ltl_guard_stream(const std::string& name) {
 }
 
 /**
- * @brief Effective cap on the strategy paths the window oracle examines per
- * check (0 = unlimited).
+ * @brief The value of the retired option `ltl-window-max-paths`; nothing
+ * reads it to bound the window oracle.
  */
 inline size_t ltl_window_max_paths() { return ltl_window_max_paths_param; }
 
@@ -518,20 +517,11 @@ inline size_t ltl_max_observations() {
 }
 
 /**
- * @brief Set when a cap of the synthesis pipeline gave up on a check whose
- * skipped part could make an UNREALIZABLE verdict wrong.
- *
- * Per thread; each reader opens an ltl_verdict_scope first and reports an
- * UNREALIZABLE result as undecided when the flag is set.
- */
-inline thread_local bool ltl_verdict_incomplete = false;
-
-/**
  * @brief Set when a feasibility check of the synthesis pipeline gave no
  * answer, so an UNREALIZABLE verdict may rest on a guess.
  *
- * Read and scoped like ltl_verdict_incomplete; the two are apart only so
- * the UNKNOWN names its cause.
+ * Per thread; each reader opens an ltl_verdict_scope first and reports an
+ * UNREALIZABLE result as undecided when the flag is set.
  */
 inline thread_local bool ltl_verdict_undecided = false;
 
@@ -572,25 +562,21 @@ inline thread_local bool ltl_past_over_future_rewrite = true;
 inline thread_local bool ltl_past_from_start_time = false;
 
 /**
- * @brief Clears ltl_verdict_incomplete and ltl_verdict_undecided for one
- * decision.
+ * @brief Clears ltl_verdict_undecided for one decision.
  *
- * On exit a nested scope passes its flags on to the enclosing one, and the
- * outermost scope clears them, so one query's cap never reaches the next.
+ * On exit a nested scope passes its flag on to the enclosing one, and the
+ * outermost scope clears it, so one query's undecided check never reaches
+ * the next.
  */
 struct ltl_verdict_scope {
-	bool outer = ltl_verdict_incomplete;
 	bool outer_undecided = ltl_verdict_undecided;
 	ltl_verdict_scope() {
 		if (!ltl_verdict_scope_depth) ltl_assumption_said = false;
 		++ltl_verdict_scope_depth;
-		ltl_verdict_incomplete = false;
 		ltl_verdict_undecided = false;
 	}
 	~ltl_verdict_scope() {
 		const bool nested = --ltl_verdict_scope_depth;
-		ltl_verdict_incomplete = nested
-			&& (outer || ltl_verdict_incomplete);
 		ltl_verdict_undecided = nested
 			&& (outer_undecided || ltl_verdict_undecided);
 	}
@@ -599,28 +585,22 @@ struct ltl_verdict_scope {
 };
 
 /**
- * @brief Why an UNREALIZABLE verdict is undecided, from the flags of the
- * current ltl_verdict_scope; nullopt when neither flag is set.
+ * @brief Why an UNREALIZABLE verdict is undecided, from the flag of the
+ * current ltl_verdict_scope; nullopt when it is not set.
  * @return The cause, worded for "unrealizable only because <cause>".
  */
 inline std::optional<std::string> ltl_verdict_unknown_cause() {
-	if (ltl_verdict_undecided && ltl_verdict_incomplete)
-		return "a feasibility check gave no answer and a consistency cap "
-			"skipped checks";
 	if (ltl_verdict_undecided) return "a feasibility check gave no answer";
-	if (ltl_verdict_incomplete) return "a consistency cap skipped checks";
 	return std::nullopt;
 }
 
 /**
  * @brief The UNKNOWN message of an UNREALIZABLE verdict that rests on
- * @p cause; a cap's cause names the options that raise it.
+ * @p cause.
  */
 inline std::string ltl_verdict_unknown_message(const std::string& cause) {
-	std::string msg = "UNKNOWN: unrealizable only because " + cause;
-	if (ltl_verdict_incomplete)
-		msg += " (--max-consistency-subsets / --max-cover-products)";
-	return msg + "; realizability could not be decided";
+	return "UNKNOWN: unrealizable only because " + cause
+		+ "; realizability could not be decided";
 }
 
 /**

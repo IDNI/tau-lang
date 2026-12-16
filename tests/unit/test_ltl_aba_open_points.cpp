@@ -977,20 +977,17 @@ TEST_SUITE("LTL(ABA) open points: budgets and memos") {
 		REQUIRE(existential.has_value());
 		CHECK(existential.value());
 		CHECK(ltl_verdict_undecided);
-		CHECK_FALSE(ltl_verdict_incomplete);
 		ltl_verdict_undecided = false;
 		auto synthesis = aba_synthesis_feasible<node_t>(atom);
 		REQUIRE(synthesis.has_value());
 		CHECK(synthesis.value());
 		CHECK(ltl_verdict_undecided);
-		CHECK_FALSE(ltl_verdict_incomplete);
 		// an edge is accepted only on a proven answer
 		ltl_verdict_undecided = false;
 		auto proven = aba_existential_proven_feasible<node_t>(atom);
 		REQUIRE(proven.has_value());
 		CHECK_FALSE(proven.value());
 		CHECK(ltl_verdict_undecided);
-		CHECK_FALSE(ltl_verdict_incomplete);
 		ltl_verdict_undecided = false;
 	}
 
@@ -1952,7 +1949,6 @@ TEST_SUITE("LTL(ABA) open points: feasibility helpers") {
 			"o42[t]:qlt !> i41[t]:qlt && o41[t]:qlt !<= i41[t]:qlt");
 		REQUIRE(cycle != nullptr);
 		REQUIRE(qlt_order_conj_unsat<node_t>(cycle));
-		ltl_verdict_incomplete = false;
 		auto feasible = aba_synthesis_feasibility<node_t>(cycle);
 		REQUIRE(feasible.has_value());
 		REQUIRE(feasible.value().has_value());

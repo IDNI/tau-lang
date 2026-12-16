@@ -16,6 +16,7 @@
 
 #include "boolean_algebras/exact_rational.h"
 #include "boolean_algebras/qlt/qlt.h"
+#include "global_limits.h"
 #include "tau_tree.h"
 
 namespace idni::tau_lang {
@@ -332,22 +333,6 @@ static std::optional<qlt> qlt_dlo_qe_interval(tref var, tref body,
 // quantifier exactly: `ex` is the disjunction over the cells, `all` the
 // conjunction.
 
-// True when n parameters exceed the qlt-cells-max-params option.
-inline bool qlt_cells_too_many(size_t n) {
-	const size_t cap = qlt_cells_max_params;
-	return cap && n > cap;
-}
-
-// Why a decision over @p n parameters (@p what: "named points", "free
-// variables") was left open, with the option and the value to try.
-inline std::string qlt_cells_cap_message(size_t n, const char* what) {
-	return "a qlt decision ranges over at most "
-		+ std::to_string(qlt_cells_max_params) + " " + what
-		+ " (qlt-cells-max-params) and this one has "
-		+ std::to_string(n) + "; try --qlt-cells-max-params "
-		+ std::to_string(n);
-}
-
 namespace qlt_cells_detail {
 
 // The greatest integer not above the finite rational r.
@@ -500,7 +485,7 @@ inline qlt point_set(const qlt_rational& v) {
  * constants and the typed 0 and 1 (every point of one side below every point
  * of the other, see qlt_order_holds). A named endpoint is read
  * through its value in @ref named. Anything else, a variable or a name
- * without a value, or a spent budget is nullopt.
+ * without a value is nullopt.
  */
 template<NodeType node>
 class qlt_point_eval {
@@ -563,20 +548,14 @@ public:
 	}
 
 	/// @brief Evaluate over the finite endpoints @p ends (sorted, without
-	/// repeats), with a budget of `qlt_cells_budget` cell visits (0 =
-	/// unbounded).
+	/// repeats). The cells are finite, so a walk ends by itself; the
+	/// limits of the command stop it earlier (see @ref spend).
 	explicit qlt_point_eval(std::vector<qlt_rational> ends)
 		: ends(std::move(ends)) {}
 
-	/// False once exhausted, which makes every answer nullopt; otherwise
-	/// spends one unit.
-	bool spend() {
-		if (exhausted()) return false;
-		--budget;
-		return true;
-	}
-	/// True once the budget is spent: a verdict reached since is not one.
-	bool exhausted() const { return !budget; }
+	/// Accounts for one cell visit: the only bound on the walk is the
+	/// time or memory limit of the command, which this polls.
+	void spend() { poll_limits(); }
 
 	/// The cells cut by the endpoints and by the values in @ref env.
 	std::vector<qlt_cells_detail::cell> cells() {
@@ -589,8 +568,7 @@ public:
 	}
 
 	/// The truth of @p fm under @ref env and @ref named; nullopt when a
-	/// part of it is not read (see the class comment) or the evaluator is
-	/// exhausted.
+	/// part of it is not read (see the class comment).
 	std::optional<bool> holds(tref fm) {
 		const auto& t = tau::get(fm);
 		if (t.equals_T()) return true;
@@ -662,9 +640,8 @@ public:
 		if (!is_point_var(var)) return std::nullopt;
 		bool unknown = false;
 		const auto cs = cells();
-		if (exhausted()) return std::nullopt;
 		for (const auto& c : cs) {
-			if (!spend()) return std::nullopt;
+			spend();
 			env.emplace_back(var, c.point);
 			auto v = holds(body);
 			env.pop_back();
@@ -682,8 +659,7 @@ public:
 	 * @param names The names to place.
 	 * @param i Index of the first name not yet placed (0 from a caller).
 	 * @param f Callback returning whether to continue.
-	 * @return False when @p f stopped the walk or the evaluator is
-	 * exhausted.
+	 * @return False when @p f stopped the walk.
 	 */
 	template <typename F>
 	bool each_naming(const std::vector<std::string>& names, size_t i,
@@ -699,8 +675,7 @@ public:
 	 * @param vars The qlt variables to place.
 	 * @param i Index of the first variable not yet placed (0 from a caller).
 	 * @param f Callback returning whether to continue.
-	 * @return False when @p f stopped the walk or the evaluator is
-	 * exhausted.
+	 * @return False when @p f stopped the walk.
 	 */
 	template <typename F>
 	bool each_position(const trefs& vars, size_t i, F&& f) {
@@ -716,9 +691,8 @@ private:
 	{
 		if (i == keys.size()) return f();
 		const auto cs = cells();
-		if (exhausted()) return false;
 		for (const auto& c : cs) {
-			if (!spend()) return false;
+			spend();
 			into.emplace_back(keys[i], c.point);
 			const bool go = each_cell(keys, i + 1, into, f);
 			into.pop_back();
@@ -748,8 +722,6 @@ private:
 	}
 
 	std::vector<qlt_rational> ends;
-	size_t budget = qlt_cells_budget ? qlt_cells_budget
-		: std::numeric_limits<size_t>::max();
 
 	// The innermost value bound to var in env, nullopt when unbound.
 	std::optional<qlt_rational> value_of(tref var) const {
@@ -849,17 +821,6 @@ private:
 	}
 };
 
-// The hint of qlt for a formula a decision left open (pack_undecided_hint
-// finds it by argument-dependent lookup): more named points than a decision
-// by cells ranges over, with the option and the value to try; empty
-// otherwise.
-template <NodeType node>
-std::string tau_undecided_hint(const qlt*, const node*, tref fm) {
-	const size_t names = qlt_point_eval<node>::names_of(fm).size();
-	return qlt_cells_too_many(names)
-		? qlt_cells_cap_message(names, "named points") : std::string();
-}
-
 // The free variables of body other than var, nullopt when one is not a qlt
 // variable.
 template<NodeType node>
@@ -923,16 +884,14 @@ static tref qlt_point_meets(tref body) {
 
 // `ex var body` (`all var body` when universal) decided by cells, when it has
 // the same truth for every value of the other free variables of body and for
-// every position of its named endpoints, at most qlt-cells-max-params of each;
-// nullopt otherwise.
+// every position of its named endpoints; nullopt otherwise.
 template<NodeType node>
 static std::optional<bool> qlt_cells_qe(tref var, tref body, bool universal) {
 	auto ends = qlt_point_eval<node>::ends_of(body, true);
 	if (!ends) return std::nullopt;
 	auto params = qlt_point_params<node>(var, body);
 	const auto names = qlt_point_eval<node>::names_of(body);
-	if (!params || qlt_cells_too_many(params->size())
-		|| qlt_cells_too_many(names.size())) return std::nullopt;
+	if (!params) return std::nullopt;
 	qlt_point_eval<node> ev(std::move(*ends));
 	std::optional<bool> verdict;
 	bool decided = true;
@@ -945,7 +904,7 @@ static std::optional<bool> qlt_cells_qe(tref var, tref body, bool universal) {
 			return true;
 		});
 	});
-	if (!decided || ev.exhausted()) return std::nullopt;
+	if (!decided) return std::nullopt;
 	return verdict;
 }
 
@@ -982,7 +941,6 @@ static tref qlt_cells_residual(tref var, tref body) {
 	auto ends = qlt_point_eval<node>::ends_of(body, true);
 	if (!ends) return nullptr;
 	const auto names = qlt_point_eval<node>::names_of(body);
-	if (qlt_cells_too_many(names.size())) return nullptr;
 	auto params = qlt_point_params<node>(var, body);
 	if (!params || params->size() != 1) return nullptr;
 	const tref y = params->front();
@@ -1017,7 +975,7 @@ static tref qlt_cells_residual(tref var, tref body) {
 		sat = std::move(pieces);
 		return true;
 	});
-	if (!decided || ev.exhausted() || !sat) return nullptr;
+	if (!decided || !sat) return nullptr;
 	const size_t type = tau::get(y).get_ba_type();
 	auto point = [&](const qlt_rational& v) {
 		return tau::get(tau::bf, { tau::get_ba_constant(
@@ -1063,8 +1021,7 @@ static std::optional<bool> qlt_named_ground_truth(size_t op, tref lhs,
 	for (auto& n : eval::names_of(rhs)) names.push_back(std::move(n));
 	std::sort(names.begin(), names.end());
 	names.erase(std::unique(names.begin(), names.end()), names.end());
-	if (names.empty() || qlt_cells_too_many(names.size()))
-		return std::nullopt;
+	if (names.empty()) return std::nullopt;
 	auto l = eval::ends_of(lhs, true), r = eval::ends_of(rhs, true);
 	if (!l || !r) return std::nullopt;
 	l->insert(l->end(), r->begin(), r->end());
@@ -1079,18 +1036,17 @@ static std::optional<bool> qlt_named_ground_truth(size_t op, tref lhs,
 		verdict = v;
 		return true;
 	});
-	if (!decided || ev.exhausted()) return std::nullopt;
+	if (!decided) return std::nullopt;
 	return verdict;
 }
 
 // The truth of a formula without variables, when it is the same for every
 // position of its named endpoints among the finite endpoints; nullopt
-// otherwise, or past the cell bounds.
+// otherwise.
 template<NodeType node>
 static std::optional<bool> qlt_ground_truth(tref fm) {
 	using eval = qlt_point_eval<node>;
 	const auto names = eval::names_of(fm);
-	if (qlt_cells_too_many(names.size())) return std::nullopt;
 	auto ends = eval::ends_of(fm, true);
 	if (!ends) return std::nullopt;
 	eval ev(std::move(*ends));
@@ -1102,7 +1058,7 @@ static std::optional<bool> qlt_ground_truth(tref fm) {
 		verdict = v;
 		return true;
 	});
-	if (!decided || ev.exhausted()) return std::nullopt;
+	if (!decided) return std::nullopt;
 	return verdict;
 }
 

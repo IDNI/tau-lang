@@ -176,7 +176,7 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		REQUIRE( !maybe_i.has_value() );
 		std::stringstream ss;
 		ss << maybe_i.report();
-		CHECK( ss.str().find("exceeds bv-max-width") != std::string::npos );
+		CHECK( ss.str().find("exceeds the widest bitvector type") != std::string::npos );
 		CHECK( o1->get_values() == strings{ "1" } );
 	}
 

@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "test_init.h"
+#include "global_limits.h"
 #include "tau_pack.h"
 #include "test_tau_helpers.h"
 #include "boolean_algebras/hsb/hsb.h"
@@ -1260,6 +1261,47 @@ TEST_SUITE("hsb — parser") {
 		auto r = parse_hsb<bas_pack>("top");
 		REQUIRE(r.has_value());
 		CHECK(std::get<hsb>(r->first) == hsb::top());
+	}
+
+	// hsb-max-dimension is retired: a high index reads, and only a memory
+	// limit of the command that its vector does not fit ends the parse.
+	TEST_CASE("a variable past the old dimension cap of 4096 parses") {
+		auto r = parse_hsb<bas_pack>("x[5000] < 0");
+		REQUIRE(r.has_value());
+		CHECK(std::get<hsb>(r->first).root_halfspace().dimension() == 5001);
+	}
+
+	TEST_CASE("hsb-max-dimension has no effect on a literal") {
+		const size_t saved = hsb_max_dimension;
+		hsb_max_dimension = 3;
+		auto r = parse_hsb<bas_pack>("x[3] < 0");
+		hsb_max_dimension = saved;
+		REQUIRE(r.has_value());
+	}
+
+	TEST_CASE("a variable whose vector does not fit the memory limit ends "
+		"the command with it") {
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			auto& s = limits();
+			s.memory = 1;
+			s.process_start = s.accounted_start = 0;
+			s.next_measure = {};
+			try { (void) parse_hsb<bas_pack>("x[1000000000000] < 0"); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		CHECK(reached == limit_kind::memory);
+	}
+
+	TEST_CASE("a variable whose vector cannot be allocated is refused with no "
+		"limit open") {
+		for (const char* src : { "x[1000000000000] < 0",
+			"x[9223372036854775807] < 0" })
+		{
+			auto r = parse_hsb<bas_pack>(src);
+			CHECK_FALSE(r.has_value());
+		}
 	}
 
 	TEST_CASE("parse bot") {

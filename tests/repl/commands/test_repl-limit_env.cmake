@@ -106,7 +106,7 @@ add_repl_test(limit_env-zero_is_unlimited_for_a_cap
 	"get max-enum-steps" "max-enum-steps: *0"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_MAX_ENUM_STEPS=0)
 add_repl_test(limit_env-zero_keeps_the_bv_max_width
-	"get bv-max-width" "bv-max-width: *1024"
+	"get bv-max-width" "bv-max-width: *65535"
 	NO_FAIL_REGEX NO_TRACE ENV TAU_BV_MAX_WIDTH=0)
 add_repl_test(limit_env-zero_observations_is_the_hard_bound
 	"get ltl-max-observations" "ltl-max-observations: *30"

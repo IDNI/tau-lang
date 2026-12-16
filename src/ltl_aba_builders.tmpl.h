@@ -563,9 +563,9 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 		return r.with_value(true);
 	};
 
-	// Runtime parameter (ltl_max_refinement_rounds(); 0 = unlimited): each
-	// round blocks one infeasible edge and re-runs ltlsynt.
-	const size_t max_refinement_rounds = ltl_max_refinement_rounds();
+	// Each round blocks one infeasible edge and re-runs ltlsynt, a child
+	// that stops at the limits of the command; the loop also ends when a
+	// round adds no new clause. No count of rounds ends it.
 	for (size_t round = 0; ; ++round) {
 		std::vector<std::string> clauses;
 		if (auto rejected = check_edges()) {
@@ -586,10 +586,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			if (W > 1) {
 				LOG_DEBUG << "Refinement round " << round << ": every edge "
 					"is feasible, checking windows of " << W << " steps";
-				TAU_TRY(auto wres, window_infeasible_paths<node>(sol, W,
-					ltl_window_max_paths()));
-				if (wres.path_cap_reached)
-					return undecided("window oracle path cap");
+				TAU_TRY(auto wres, window_infeasible_paths<node>(sol, W));
 				clauses = std::move(wres.blocking_clauses);
 			}
 			if (clauses.empty()) {
@@ -618,9 +615,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 				for (int_t w = W + 1; clauses.empty()
 					&& w <= W + (int_t)rounds + 1; ++w)
 				{
-					TAU_TRY(auto wres, window_infeasible_paths<node>(sol, w,
-						ltl_window_max_paths()));
-					if (wres.path_cap_reached) break;
+					TAU_TRY(auto wres, window_infeasible_paths<node>(sol, w));
 					clauses = std::move(wres.blocking_clauses);
 				}
 				if (clauses.empty() && sol.observed) {
@@ -651,10 +646,6 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			return undecided("the strategy takes a step the data "
 				"refuses, and its route keeps no skeleton to "
 				"synthesize again from");
-		if (max_refinement_rounds && round >= max_refinement_rounds)
-			return undecided("ABA refinement bound reached "
-				"(--ltl-refinement-rounds / `set ltl-refinement-rounds`, "
-				"0 = unlimited)");
 		bool added_new = false;
 		for (auto& clause : clauses) {
 			if (sol.skeleton.find(clause) != std::string::npos) continue;
@@ -662,7 +653,7 @@ static result<bool> refine_ltl_aba_solution(ltl_aba_solution<node>& sol,
 			sol.consistency_constraints.push_back(clause);
 			added_new = true;
 		}
-		if (!added_new) return undecided("ABA refinement bound reached");
+		if (!added_new) return undecided("the blocking clauses repeat");
 		LOG_DEBUG << "Re-synthesising with the blocking clauses: "
 			<< LOG_VAL(clauses);
 
@@ -1993,7 +1984,7 @@ ltl_to_safety_formula_full(tref fm,
 		// their own abstraction exactly, as the realizability check
 		// takes them
 		if (unrealizable && game_source.game_skeleton.empty()
-			&& !ltl_verdict_incomplete && !ltl_verdict_undecided
+			&& !ltl_verdict_undecided
 			&& loss_refutes)
 				*unrealizable = true;
 		return none();

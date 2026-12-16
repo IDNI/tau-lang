@@ -91,8 +91,9 @@ inline const option_set bv_option_set{ {
 	{ "bv-widening", "bv", bool{ bv_widening },
 		"exact (widened) bitvector arithmetic instead of modular "
 		"wraparound" },
-	{ "bv-max-width", "bv", std::size_t{ bv_max_width },
-		"cap the width widening may compute up to (0 = the default)" },
+	{ "bv-max-width", "bv", std::size_t{ bv_max_width_option },
+		"no effect: widening computes up to the widest bitvector type, "
+		"bv[65535], and a width past it is an error (0 = the default)" },
 } };
 
 /// The hook of every bv option: a bv field takes part in the verdicts the
@@ -134,11 +135,12 @@ result<void> bv_bind_options(options_repository& repo) {
 		bv_bitblast_qf_max_nodes, hook));
 	TAU_TRY_VOID(repo.bind("bv-solve-timeout", bv_solve_timeout, hook));
 	TAU_TRY_VOID(repo.bind("bv-widening", bv_widening, hook));
-	// 0 restores the default.
-	TAU_TRY_VOID(repo.bind("bv-max-width", bv_max_width, ba_option_hook([] {
-		if (!bv_max_width) bv_max_width = bv_max_width_default;
-		bv_clear_caches<node>();
-	})));
+	// retired: no effect; 0 restores the default
+	TAU_TRY_VOID(repo.bind("bv-max-width", bv_max_width_option,
+		ba_option_hook([] {
+			if (!bv_max_width_option)
+				bv_max_width_option = bv_max_width_default;
+		})));
 	return r;
 }
 

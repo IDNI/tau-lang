@@ -50,7 +50,7 @@ Windows, adjust those paths.
 | `demo_2.1-solver.tau` | `solve` and `lgrs`: satisfying assignments, splitters, Tau constants, and `lgrs` refusing arithmetic |
 | `demo_2.2-solver-min_max.tau` | `solve --min` / `--max` and their long spellings `--minimum` / `--maximum`: minimum and maximum solutions, the error when none exists, over `tau`, `sbf` and `bv` |
 | `demo_2.3-solver-bitvectors.tau` | Bitvector constants, modular arithmetic, shifts and the negated bitwise operators; the `min`/`max` builtins and their refusal on `sbf`; casts and precedence; division by zero; the negated comparisons `!<`, `!>`, `!>=`; `solve --bv[8]`; the options `lgrs-max-vars`, `bv-definitional-elimination` and `bv-solve-timeout` |
-| `demo_2.4-exact_bitvector_arithmetic.tau` | The `bv-widening` option: exact (overflow-free) bitvector arithmetic, guard-free saturating `min`, casts as boundaries, the `bv-max-width` cap and its error, and a saturating stream accumulator |
+| `demo_2.4-exact_bitvector_arithmetic.tau` | The `bv-widening` option: exact (overflow-free) bitvector arithmetic, guard-free saturating `min`, casts as boundaries, the widest-type cap and its error, and a saturating stream accumulator |
 | `demo_2.5-typed_widths_and_overflow_warnings.tau` | `overflow off` and `overflow on`: the width of a term as part of its type, casts, division by 0 in each mode, the directive inside a tau constant; the overflow warnings of `realizable` and the option `overflow-warnings` |
 | `demo_3.1-interpreter_sbf.tau` | Executing specifications over `sbf` streams: the continue prompt, uninterpreted constants and definitions in a run, console and file I/O |
 | `demo_3.2-interpreter_tau.tau` | Executing specifications whose streams carry Tau specifications |
@@ -75,7 +75,7 @@ Windows, adjust those paths.
 | `demo_6.8-reading_steps.tau` | How a specification reads its steps: the warning of the implicit `always`, `explicit` and `explicit_valid`, weak reads `x[t+1*]` over finite traces, fixed steps beside relative time under temporal operators |
 | `demo_7.1-qint.tau` | The `qint` algebra: unions of rational intervals, complement, `solve` with `--min` and `--max` (and the error when no minimum exists), streams |
 | `demo_7.2-qlt.tau` | The `qlt` dense order: `solve` (also `solve --qlt`), quantifiers, `realizable`, `ltl-alg`, `qlt-const-output-max` and `qlt-t3-cap` |
-| `demo_7.3-hsb.tau` | The `hsb` algebra: half-spaces, complement, meet, `solve`, streams, `hsb-max-dimension` and its error |
+| `demo_7.3-hsb.tau` | The `hsb` algebra: half-spaces, complement, meet, `solve`, streams, and a high coordinate index |
 | `demo_7.4-nlang.tau` | The `nlang` algebra without a key: structural Boolean operations, the questions only the oracle answers, which are UNKNOWN without a key, and its options (`nlang-max-tokens`, `nlang-fallback`, `nlang-effort` and `nlang-cache-max` included) |
 | `demo_8.1-gen_compile.sh` | Shell script: `tau gen`, `--aiger`, `tau compile`, `--machine` on a mirror spec, and `--compile-max-table-edges` |
 | `demo_8.2-import_tlsf.sh` | Shell script: `tau import-tlsf` and `realizable` on the imported specs, and the refusal of Moore |

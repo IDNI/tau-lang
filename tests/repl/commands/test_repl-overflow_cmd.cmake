@@ -78,9 +78,14 @@ add_repl_test(overflow_cmd-untyped_constant_refused
 add_repl_test(overflow_cmd-untyped_constant_typed_by_position
 	"overflow off. n x:bv[8] & {3} = z:bv[8]" "%1: [^\n]*[{] 3 [}]:bv\\[8\\][^\n]*[\r\n]"
 	REQUIRES bv)
+# The widest bitvector type is the only cap: 1600 bits, which bv-max-width
+# 1024 refused, is computed, and a term that needs more than 65535 is refused.
+add_repl_test(overflow_cmd-width_past_the_old_cap_accepted
+	"overflow off. sat x:bv[800] * y:bv[800] = z:bv[1600] && x = {3}:bv[800] && y = {5}:bv[800] && z = {15}:bv[1600]"
+	"%1: T[\r\n]" FAIL_REGEX "over the" REQUIRES bv)
 add_repl_test(overflow_cmd-width_cap_refused
-	"overflow off. n x:bv[800] * y:bv[800] = z:bv[1600]"
-	"needs width 1600, over the cap bv-max-width = 1024" ${_err} REQUIRES bv)
+	"overflow off. n x:bv[65535] << {1}"
+	"over the widest bitvector type \\(width 65535\\)" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-subtraction_refused
 	"overflow off. n x:bv[8] - y:bv[8] = z:bv[9]"
 	"can be negative.*signed integer types are not available yet" ${_err}
@@ -180,14 +185,15 @@ add_repl_test(overflow_cmd-width_back_through_a_product
 add_repl_test(overflow_cmd-variable_annotated_elsewhere_in_the_atom
 	"overflow off. sat x:bv[8] + x = (bv[9]) x && x = {0}:bv[8]" "%1: T[\r\n]" REQUIRES bv)
 # a cast has its width without arithmetic beside it too: `(bv) a` is as
-# wide as `a`, `(bv[n]) a` is n bits wide, at most bv-max-width
+# wide as `a`, `(bv[n]) a` is n bits wide, at most the widest bitvector type
 add_repl_test(overflow_cmd-cast_side_width_refused
 	"overflow off. sat (bv) x:bv[1] = {1}:bv[2]"
 	"Incompatible type information in .*expected :bv\\[1\\], found :bv\\[2\\]"
 	${_err} REQUIRES bv)
-add_repl_test(overflow_cmd-cast_width_over_the_cap_refused
+# 2000 bits, which bv-max-width 1024 refused, is a width like any other
+add_repl_test(overflow_cmd-cast_width_past_the_old_cap_accepted
 	"overflow off. sat (bv[2000]) x:bv[1] = y"
-	"has width 2000, over the cap bv-max-width = 1024" ${_err} REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "over the" REQUIRES bv)
 add_repl_test(overflow_cmd-cast_side_width_accepted
 	"overflow off. valid (bv[2]) x:bv[1] != {2}:bv[2]. sat (bv) x:bv[1] = {1}:bv[1]"
 	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]"
@@ -609,9 +615,10 @@ add_repl_test(overflow_cmd-review4_shift_amount_is_a_bitvector
 add_repl_test(overflow_cmd-review4_written_width_out_of_range
 	"overflow off. sat x:bv[65536] / {1}:bv[2] = {3}:bv[2]"
 	"whose width is not a width the type can have" ${_err} REQUIRES bv)
-add_repl_test(overflow_cmd-review4_cap_on_every_width
+# bv-max-width is retired: 2, which refused a term of width 3, changes nothing
+add_repl_test(overflow_cmd-review4_retired_cap_changes_nothing
 	"set bv-max-width 2. overflow off. sat {3}:bv[3] / {1}:bv[3] = {3}:bv[3]"
-	"over the cap bv-max-width = 2" ${_err} REQUIRES bv)
+	"%1: T[\r\n]" FAIL_REGEX "over the" REQUIRES bv)
 # 2. widths
 add_repl_test(overflow_cmd-review4_square_width
 	"overflow off. sat x * x = {9}:bv[4]" "%1: T[\r\n]" REQUIRES bv)
@@ -650,7 +657,7 @@ add_repl_test(overflow_cmd-review5_shift_amount_spellings
 	"%1: T.*%1: T" REQUIRES bv)
 add_repl_test(overflow_cmd-review5_huge_left_shift_over_the_cap
 	"overflow off. n x:bv[2] << {99999999999999999999999}"
-	"over the cap bv-max-width" ${_err} REQUIRES bv)
+	"over the widest bitvector type" ${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-review5_huge_right_shift_is_zero
 	"overflow off. valid x:bv[2] >> {99999999999999999999999} = 0" "%1: T[\r\n]"
 	REQUIRES bv)
@@ -733,11 +740,10 @@ add_repl_test(overflow_cmd-review6_cube_width
 add_repl_test(overflow_cmd-review6_binder_width_out_of_range
 	"overflow off. n (fex x:bv[65536] (x & {1}:bv[2])) + {1}:bv[2]"
 	"whose width is not a width the type can have" ${_err} REQUIRES bv)
-# the cap from the command line: a `set` on the same line runs after the
-# line is typed
-add_repl_test(overflow_cmd-review6_shift_amount_over_the_cap
+# the retired cap from the command line: 2 refused the amount of width 3
+add_repl_test(overflow_cmd-review6_retired_cap_flag_changes_nothing
 	"overflow off. valid x:bv[2] >> 0:bv[3] = x"
-	"over the cap bv-max-width = 2" FLAGS --bv-max-width 2 ${_err} REQUIRES bv)
+	"%1: T[\r\n]" FLAGS --bv-max-width 2 FAIL_REGEX "over the" REQUIRES bv)
 add_repl_test(overflow_cmd-review6_shift_amount_upper_case_hexadecimal
 	"overflow off. sat x:bv[2] << {0X2} = {12}:bv[4] && x = {3}:bv[2]"
 	"%1: T[\r\n]" REQUIRES bv)
@@ -1205,7 +1211,7 @@ add_repl_test(overflow_cmd-shift_right_by_all_ones_past_the_word
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-shift_left_by_all_ones_over_the_cap
 	"overflow off. n x:bv[2] << 1:bv[64]"
-	"`x:bv\\[2\\]<<1:bv\\[64\\]` needs width [0-9]+, over the cap bv-max-width = 1024"
+	"`x:bv\\[2\\]<<1:bv\\[64\\]` needs width [0-9]+, over the widest bitvector type \\(width 65535\\)"
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-shift_by_all_ones
 	"overflow off. sat x:bv[2] << 1:bv[2] = {24}:bv[5] && x = {3}:bv[2]"
@@ -1259,10 +1265,9 @@ add_repl_test(overflow_cmd-no_width_fits
 	"overflow off. n x * x = y:bv[3]. n {2}:bv[8] * x = y:bv[4]. n x << {5} = y:bv[3]"
 	"the width of `x` in `x\\*x = y` is not determined.*the width of `x` in `[{] 2 [}]:bv\\[8\\]\\*x = y` is not determined.*the width of `x` in `x<<[{] 5 [}] = y` is not determined"
 	${_err} REQUIRES bv)
-add_repl_test(overflow_cmd-cap_on_a_written_width_of_a_term
+add_repl_test(overflow_cmd-retired_cap_on_a_written_width_of_a_term
 	"set bv-max-width 2. overflow off. n {3}:bv[3] / {1}:bv[3]"
-	"`[{] 3 [}]:bv\\[3\\]/[{] 1 [}]:bv\\[3\\]` has width 3, over the cap bv-max-width = 2"
-	${_err} REQUIRES bv)
+	"%1: " FAIL_REGEX "over the|Error" REQUIRES bv)
 
 # Leaves: an untyped constant or 1 takes the width of its position, and is
 # a constant of it; alone in a position of no width it has none.
