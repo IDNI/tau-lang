@@ -5626,6 +5626,12 @@ result<typename interpreter<node>::update_plan>
 	// ordinary rejection (update()/can_extend() read it as verdict
 	// false), not a failure of this call.
 	std::vector<std::pair<tref, report>> update_failures;
+	auto fold_failures = [&]() {
+		for (auto& [candidate, rep] : update_failures) {
+			append_rejected_candidate(r, "the update candidate was "
+				"not accepted", TAU_TO_STR(candidate), std::move(rep));
+		}
+	};
 	// For each clause of update, check if we can do pointwise revision
 	for (tref clause : expression_paths<node>(shifted_update)) {
 		LOG_DEBUG << "Update clause to apply: " << LOG_FM(clause);
@@ -5875,8 +5881,9 @@ result<typename interpreter<node>::update_plan>
 		// Here, all update parts were successful
 		// The unbound continuation from start_time is possible for all parts,
 		// so it is safe to swap the current spec by update_unbound.
-		// Open the revised streams BEFORE anything is committed: a
-		// candidate clause rejected here leaves the interpreter as it was.
+		// This clause won. If a stream fails to open, stop here with
+		// that error. No other clause may replace the winning one.
+		fold_failures();
 		trefs alts_of_spec;
 		for (const auto& [part_alts, _] : current_spec)
 			for (const htref& alt : part_alts)
@@ -5888,22 +5895,11 @@ result<typename interpreter<node>::update_plan>
 		if (tref written = input_as_written(update_as_given))
 			alts_of_spec.push_back(written);
 		auto opened = open_candidate_streams(alts_of_spec);
-		if (!opened.has_value()) {
-			update_failures.emplace_back(clause,
-				std::move(opened).report());
-			continue;
-		}
+		r.append(std::move(opened).report());
+		if (!opened.has_value()) return r;
 		tref updated_spec = spec_partition_fm(current_spec);
 		LOG_DEBUG << "Update clause accepted, updated spec: "
 			<< LOG_FM(updated_spec);
-		// This clause is accepted; the others' reports still fold in,
-		// demoted, so the report keeps why they lost without the
-		// result reading as a failure.
-		for (auto& [candidate, rep] : update_failures) {
-			append_rejected_candidate(r, "the update candidate was "
-				"not accepted", TAU_TO_STR(candidate), std::move(rep));
-		}
-		r.append(std::move(opened).report());
 		update_plan plan = make_update_plan(std::move(current_ubd_ctn),
 			std::move(current_spec), std::move(uf),
 			std::move(opened.value()), TAU_TO_STR(updated_spec));
@@ -5914,10 +5910,7 @@ result<typename interpreter<node>::update_plan>
 	// Demote like the accepted-clause path above: no candidate accepted
 	// is the ordinary rejection update()/can_extend() read as verdict
 	// false, not a genuine failure of plan_update itself.
-	for (auto& [candidate, rep] : update_failures) {
-		append_rejected_candidate(r, "the update candidate was not accepted",
-			TAU_TO_STR(candidate), std::move(rep));
-	}
+	fold_failures();
 	// An update whose disjuncts no single clause of the safety pipeline
 	// plays (the system picks one by the inputs) may still be played by
 	// the data game of the revised specification.
@@ -6978,11 +6971,7 @@ result<typename interpreter<node>::update_plan>
 	auto refuse_unopened = [&](report&& opened) -> result<update_plan> {
 		fold_failures();
 		r.append(std::move(opened));
-		const code failed = last_error_code(r.report())
-			.value_or(code::io_error);
-		return r.with_error(failed, "the streams of the updated "
-			"specification could not be opened; the update cannot be "
-			"performed");
+		return std::move(r);
 	};
 	// The candidates in order of preference: each alternative of the
 	// revision, then, for one that keeps goals of the running
@@ -9431,7 +9420,13 @@ result<typename interpreter<node>::candidate_streams>
 		return s.with_value(true);
 	}();
 	std::swap(ctx, cs.ctx);
-	if (!r.merge_take(std::move(opened))) return r;
+	if (!r.merge_take(std::move(opened))) {
+		const code failed = last_error_code(r.report())
+			.value_or(code::io_error);
+		return r.with_error(failed, "the streams of the updated "
+			"specification could not be opened; the update cannot be "
+			"performed");
+	}
 	return r.with_value(std::move(cs));
 }
 
