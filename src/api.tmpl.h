@@ -3298,7 +3298,10 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 		if (!inferred) {
 			LOG_DEBUG << "Type inference produced no formula for: "
 				<< LOG_FM(expr);
-			return r.with_assert_check_error(code::internal_error, "Type inference failed");
+			// A user type error (conflicting or unusable types), as
+			// add_definition and the parser report it, not a broken
+			// engine invariant.
+			return r.with_assert_check_error(code::type_error, "Type inference failed");
 		}
 		TAU_TRY_VOID(defs.get_io_context()->update_types(infer_result.second));
 		defs.set_global_scope(std::move(infer_result.second));
