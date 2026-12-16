@@ -1107,7 +1107,10 @@ template <NodeType node>
 adt_tuple_writer<node>::adt_tuple_writer(
 	std::unique_ptr<serialized_constant_output_stream> physical,
 	const adt_stream_layout<node>& layout)
-	: physical(std::move(physical)), layout(layout) {}
+	: physical(std::move(physical)), layout(layout)
+{
+	for (const auto& c : layout.components) paths.insert(c.path);
+}
 
 template <NodeType node>
 std::string adt_tuple_writer<node>::format(
@@ -1148,6 +1151,15 @@ result<void> adt_tuple_writer<node>::collect(size_t time_point,
 	// exactly once per time point) that means the record for this time
 	// point is never emitted, which is the intended fail-safe: better a
 	// dropped step (reported) than a step written from stale data.
+	// A foreign key must never count towards a complete record.
+	if (!paths.contains(path)) {
+		pending.erase(time_point);
+		return r.with_error(code::invalid_argument,
+			"unknown member of the tuple output stream",
+			{{label::name, dict(layout.root_name_sid)},
+			 {label::path, adt_path_str(path)},
+			 {label::time_point, time_point}});
+	}
 	auto pit = pending.find(time_point);
 	if (pit != pending.end() && pit->second.contains(path)) {
 		pending.erase(pit);
