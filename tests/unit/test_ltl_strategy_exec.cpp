@@ -406,6 +406,38 @@ TEST_SUITE("Strategy execution: bv type") {
 		CHECK(!vals[0].empty());
 	}
 
+	TEST_CASE("revision preserves an aligned always body's normalization error") {
+		struct restore_options {
+			bool widening = bv_widening;
+			size_t width = bv_max_width;
+			~restore_options() {
+				option_change_guard<node_t> guard;
+				bv_widening = widening;
+				bv_max_width = width;
+			}
+		} restore;
+		{
+			option_change_guard<node_t> guard;
+			bv_widening = false;
+			bv_max_width = 8;
+		}
+		auto made = api<node_t>::get_interpreter(
+			"always o179[t]:bv[8] = i179[t]:bv[8] + i180[t]:bv[8].");
+		REQUIRE(made.has_value());
+		REQUIRE_FALSE(made->plays_data_game());
+		auto update = api<node_t>::get_formula("always o179[t]:bv[8] = 1");
+		REQUIRE(update.has_value());
+		{
+			option_change_guard<node_t> guard;
+			bv_widening = true;
+		}
+		// The stored sum now needs nine bits when the update conjoins it.
+		auto revised = made->update(update.value());
+		CHECK_FALSE(revised.has_value());
+		CHECK(report_has_code(revised.report(), code::out_of_range));
+		CHECK(api<node_t>::spec_revision(made.value()) == 0);
+	}
+
 } // TEST_SUITE "Strategy execution: bv type"
 
 // ── EXEC-MS: Mealy strategies over no input ──────────────────────────────────

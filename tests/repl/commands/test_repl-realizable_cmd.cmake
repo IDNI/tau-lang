@@ -1248,12 +1248,12 @@ add_repl_test(realizable_cmd-run_holds_the_constant
 	"o1:sbf := out console. run 3 steps (G (o1[t]:sbf = <:c>)) && (F (o1[t]:sbf = 0))."
 	"o1\\[0\\] := 0.*o1\\[1\\] := 0.*o1\\[2\\] := 0"
 	FAIL_REGEX "not an io variable|rror" REQUIRES ltlsynt)
-# A revision of a run the data game plays cannot choose a constant of its
-# own: it is skipped. Accepted, o91 changed value: 1, 0, 0.
-add_multiline_repl_test(realizable_cmd-revision_with_a_constant_is_skipped
-	"no update was performed"
+# The data game cannot choose a new constant at revision time. Stop before
+# the next step, without playing o91 at a value that could change.
+add_multiline_repl_test(realizable_cmd-revision_with_a_constant_stops_the_run
+	"the updated specification could not be decided.*uninterpreted constant"
 	STDIN "run 3 steps (u[t] = i1[t]) && (G (F (o90[t]:sbf = 1))).\\n(G (o91[t]:sbf = <:c>)) && (F (o91[t]:sbf = 1))\\nF\\nF\\nq\\nq\\n"
-	FAIL_REGEX "o91\\[[0-9]+\\] :=|rror" REQUIRES ltlsynt)
+	FAIL_REGEX "o91\\[[0-9]+\\] :=|o90\\[1\\] :=|no update was performed" REQUIRES ltlsynt)
 
 # An uninterpreted constant is a symbol of the signature: one value for the
 # whole question, chosen once, before step 0 (README "Variables and
