@@ -1859,7 +1859,15 @@ unequal until `y := a` turns `f` into `a`.
   push; the witness is `f₁′`, STRICT when `p = f₀f₁` folds to `0` (a node
   test on backed terms) — the spelled shape `y + t = 0`, `y ∉ FV(t)`, is
   exactly the strict case, `t = f₁′` — else
-  WEAK, with the residual `p = 0` kept by the conjunct itself. One match, ONE
+  WEAK, with the residual `p = 0` kept by the conjunct itself.
+  In the plain regime the OBVIOUS pin is taken as it stands, before any
+  cofactor is formed: when `y` or `y′` is an operand of the ring sum `f`,
+  alone, and `y` is free in no other operand, `y` is pinned strictly. Under
+  `y` the witness is the sum `t` of the other operands; under `y′` it is
+  `t′`, the complement pushed inward — over a sum onto its first operand.
+  The cofactors are for the pins a spelling hides. On backed terms the two
+  cofactors of such an `f` are one node with and without the complement,
+  and the recipe above decides them at once. One match, ONE
   implementation, shared with `TRY_WITNESS` (§3): its spelled mode in the
   plain regime, `COF`'s recipe on backed terms (phases 4 and 5).
 - **Only a STRICT pin is admitted** under `pin_admission = strict_only`, the
