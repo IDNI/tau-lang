@@ -302,7 +302,7 @@ std::invoke_result_t<F> with_budget(F&& f, bool limited = true) {
 	}
 	using R = std::invoke_result_t<F>;
 	static const bool store_counted =
-		(add_memory_accountant(tree_store_bytes<node>), true);
+		(add_memory_accountant_in_command(tree_store_bytes<node>), true);
 	(void)store_counted;
 	std::optional<limits_scope> limits_here;
 	if (limited) limits_here.emplace();

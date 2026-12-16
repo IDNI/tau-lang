@@ -253,6 +253,23 @@ inline uint64_t accounted_memory_bytes() {
 	return n;
 }
 
+/// Counts the bytes @p f tells in the accounted memory, as
+/// @ref add_memory_accountant does, where a command may be running already.
+/// The bytes @p f tells on its first registration were held before the
+/// command could add them: they go to the baseline of the command, so the
+/// command's limit is the same whether or not it was the first to register
+/// @p f.
+inline void add_memory_accountant_in_command(uint64_t (*f)()) {
+	{
+		std::lock_guard lock(memory_accountants_mutex());
+		auto& fs = memory_accountants();
+		if (std::find(fs.begin(), fs.end(), f) != fs.end()) return;
+		fs.push_back(f);
+	}
+	auto& s = limits();
+	if (s.depth && s.memory) s.accounted_start += f();
+}
+
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 /// The text of /proc file @p path, at most @p cap bytes; empty on failure.
 inline std::string read_proc_file(const char* path, size_t cap = 4096) {
