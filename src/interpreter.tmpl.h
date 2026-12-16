@@ -3358,13 +3358,16 @@ struct data_game_step_provider : step_provider<node> {
 		// the first step after a reset carries what solving again reported
 		r.append(std::move(reset_report));
 		reset_report = {};
+		// A refutation is unsat; any other failure keeps the code of its
+		// own error (as make_interpreter answers), never unsat.
 		if (unsolved_after_reset) {
-			return r.with_error(code::solver_error,
-				unrealizable_after_reset
-				? "after the reset, the revised specification is "
-					"unrealizable from step 0"
-				: "UNKNOWN: after the reset, the data game does not "
-					"decide the revised specification from step 0");
+			if (unrealizable_after_reset) return r.with_error(code::unsat,
+				"after the reset, the revised specification is "
+				"unrealizable from step 0");
+			return r.with_error(last_error_code(r.report())
+					.value_or(code::solver_error),
+				"after the reset, the data game does not decide the "
+				"revised specification from step 0");
 		}
 		auto get = [&](const std::string& name, size_t tid, bool input,
 			int_t time) -> tref
@@ -3496,8 +3499,12 @@ struct data_game_step_provider : step_provider<node> {
 			if (full.has_value() && next) strategy = std::move(next);
 			else {
 				unsolved_after_reset = true;
-				unrealizable_after_reset = full.has_value()
-					&& unrealizable;
+				// The flag refutes the spec with or without a value, as
+				// make_interpreter reads it. Without it, a refutation
+				// nested in the failure did not decide the spec.
+				unrealizable_after_reset = unrealizable;
+				if (!unrealizable)
+					demote_errors_with_code(full.report(), code::unsat);
 			}
 			reset_report = std::move(full).report();
 		}
