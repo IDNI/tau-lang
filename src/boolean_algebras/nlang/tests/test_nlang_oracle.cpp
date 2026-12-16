@@ -1,6 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <chrono>
 #include <compare>
+#include <optional>
 
 #ifndef _WIN32
 #include <netinet/in.h>
@@ -10,6 +12,7 @@
 
 #include "test_init.h"
 #include "tau_pack.h"
+#include "global_limits.h"
 #include "boolean_algebras/nlang/nlang_ba.h"
 
 using namespace idni::tau_lang;
@@ -247,6 +250,45 @@ TEST_CASE("a request stopped by nlang-http-timeout carries the timeout") {
 	CHECK( unknown(refused.report()) );
 	CHECK( !report_has_attr(refused.report(),
 		tau_lang::label::timeout) );
+}
+
+// The time limit of the command bounds a request that nlang-http-timeout
+// does not (here a cap of a minute): the request ends at the limit, and
+// the command's limit is what it meets, not an UNKNOWN answer.
+TEST_CASE("the time limit of the command stops a request") {
+	silent_endpoint ep;
+	nlang_http_timeout_sec = 60;
+	const size_t saved = time_limit_param;
+	time_limit_param = 1;
+	std::optional<limit_kind> reached;
+	const auto start = std::chrono::steady_clock::now();
+	{
+		limits_scope command;
+		try { (void) llm_query("ping"); }
+		catch (const limit_reached& e) { reached = e.kind; }
+	}
+	const auto took = std::chrono::steady_clock::now() - start;
+	time_limit_param = saved;
+	REQUIRE( reached.has_value() );
+	CHECK( *reached == limit_kind::time );
+	CHECK( took < std::chrono::seconds(20) );
+}
+
+// Control: a time limit longer than nlang-http-timeout changes nothing,
+// the request ends at nlang-http-timeout with its UNKNOWN answer.
+TEST_CASE("nlang-http-timeout stops a request before a later time limit") {
+	silent_endpoint ep;
+	const size_t saved = time_limit_param;
+	time_limit_param = 60;
+	{
+		limits_scope command;
+		auto q = llm_query("ping");
+		CHECK( q.has_error() );
+		CHECK( unknown(q.report()) );
+		CHECK( report_has_attr(q.report(), tau_lang::label::timeout) );
+		CHECK( limits_scope::reached() == limit_kind::none );
+	}
+	time_limit_param = saved;
 }
 #endif
 

@@ -92,7 +92,9 @@ inline size_t nlang_cache_max_entries = 65536;
 /**
  * @brief Send one chat-completion request to the configured endpoint.
  *
- * Blocking; bounded by nlang_http_timeout_sec.
+ * Blocking; bounded by nlang_http_timeout_sec and by the time limit of the
+ * running command, the smaller of the two; a request the command's limit
+ * stops throws limit_reached (time) instead of returning an error.
  * @param prompt The user message.
  * @return The reply's content; an UNKNOWN error that says why when no API
  * key is set (a configuration error that names `nlang-api-key`), the
