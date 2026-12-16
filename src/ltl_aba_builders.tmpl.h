@@ -1444,6 +1444,11 @@ result<tref> ltl_constants_condition(tref fm) {
 	using played = std::tuple<data_game_verdict,
 		std::shared_ptr<data_game_strategy<node>>, htref,
 		std::optional<ltl_aba_solution<node>>>;
+	// The report of a data game whose ltlsynt games gave no arena. That is
+	// the old undecided result: the abstraction below can still give the
+	// condition, and the report stays as warnings then; it is the error of
+	// the decision only when nothing else gives one.
+	std::optional<report> no_arena;
 	auto play = [&]() -> std::optional<played> {
 		ltl_aba_solution<node> partial;
 		auto solved = r.merge_take(solve_ltl_aba<node>(fm, &partial));
@@ -1456,9 +1461,16 @@ result<tref> ltl_constants_condition(tref fm) {
 		// atoms without a constant: any value wins where the game is won
 		std::shared_ptr<data_game_strategy<node>> won;
 		htref condition;
-		auto game = r.merge_take(solve_data_game_once<node>(s.game_skeleton,
+		auto once = solve_data_game_once<node>(s.game_skeleton,
 			s.atoms, s.input_props, s.output_props, true, &won,
-			&condition));
+			&condition);
+		if (!once.has_value() && data_game_gave_no_arena(once.report())) {
+			no_arena = std::move(once).report();
+			return played{ data_game_verdict::undecided,
+				std::shared_ptr<data_game_strategy<node>>{}, htref{},
+				std::move(*solved) };
+		}
+		auto game = r.merge_take(std::move(once));
 		if (!game) return std::nullopt;
 		return played{ *game, std::move(won), condition,
 			std::move(*solved) };
@@ -1474,6 +1486,8 @@ result<tref> ltl_constants_condition(tref fm) {
 		auto upper = play();
 		if (upper && std::get<0>(*upper) == data_game_verdict::unrealizable)
 			return r.with_value(tau::_F());
+		if (no_arena) append_rejected_candidate(r, "the data game builds "
+			"no arena", TAU_TO_STR(fm), std::move(*no_arena));
 		return r.with_value(nullptr);
 	}
 	auto& [verdict, won, by_codes, abstraction] = *lower;
@@ -1489,15 +1503,27 @@ result<tref> ltl_constants_condition(tref fm) {
 		if (by_strategy.has_value() && by_strategy.value()) {
 			tref condition = by_strategy.value();
 			r.append(std::move(by_strategy).report());
+			if (no_arena) append_rejected_candidate(r, "the data game "
+				"builds no arena", TAU_TO_STR(fm), std::move(*no_arena));
 			return r.with_value(condition);
 		}
 		append_rejected_candidate(r, "the strategy of the abstraction is "
 			"not shown to win on the data for some values of the "
 			"constants", TAU_TO_STR(fm), std::move(by_strategy).report());
+		if (no_arena) {
+			// nothing else gives a condition: the error stands
+			r.append(std::move(*no_arena));
+			return r;
+		}
 		return r.with_value(nullptr);
 	}
-	if (verdict != data_game_verdict::realizable)
+	if (verdict != data_game_verdict::realizable) {
+		if (no_arena) {
+			r.append(std::move(*no_arena));
+			return r;
+		}
 		return r.with_value(nullptr);
+	}
 	// won over class codes whose comparisons read the constants: the game
 	// is won exactly for the values that satisfy the condition its codes
 	// give (code_regions::condition_formula)
