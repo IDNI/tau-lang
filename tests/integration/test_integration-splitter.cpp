@@ -132,6 +132,28 @@ TEST_SUITE("Tau_splitter_upper_tests") {
 	}
 }
 
+// The splitter of an inequality of the points of an order that is no Boolean
+// algebra (qlt) must imply the formula: `x != c` has no `g != 0` form, and
+// turning it into `x >= c` admitted x = c, which the formula excludes.
+TEST_SUITE("Tau_splitter_qlt_inequality") {
+	TEST_CASE("the splitter of a qlt inequality implies it") {
+		auto [fm, s] = get_nso_rr_tau_splitter(
+			"x:qlt != {5}:qlt.", splitter_type::upper, true);
+		REQUIRE( fm != nullptr );
+		REQUIRE( s != nullptr );
+		CHECK( is_nso_impl<node_t>(s, fm).value() );
+	}
+
+	// Control: an inequality of a Boolean algebra still splits.
+	TEST_CASE("the splitter of a Boolean inequality implies it") {
+		auto [fm, s] = get_nso_rr_tau_splitter(
+			"xyz != 0.", splitter_type::upper, true);
+		REQUIRE( fm != nullptr );
+		REQUIRE( s != nullptr );
+		CHECK( is_nso_impl<node_t>(s, fm).value() );
+	}
+}
+
 // A formula splits the same way for middle and lower as for upper; the two
 // types differ on BA constants, where bdd_handle's splitter() implements
 // them, so the suites below exercise sbf_ba constants directly.
