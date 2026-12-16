@@ -226,7 +226,6 @@ TEST_SUITE("bounded bitvector decision") {
 	tau::get_options wff_opts{ .parse = { .start = tau::wff } };
 
 	TEST_CASE("a question past its budget is unknown and noted") {
-		if (!bounded_calls_available() && !bounded_children_available()) return;
 		const size_t timeout = bv_solve_timeout;
 		const size_t nodes = bv_bitblast_max_nodes;
 		bv_solve_timeout = 1;
@@ -243,10 +242,10 @@ TEST_SUITE("bounded bitvector decision") {
 		const std::string noted = take_time_budget_exhausted();
 		// cvc5 does not decide it in a second
 		CHECK( s == bv_sat_status::unknown );
+		CHECK( noted == bv_solve_timeout_message() );
 		CHECK( noted.find("bv-solve-timeout, 1 s") != std::string::npos );
-		// the killed child says so in the note's report
-		CHECK( report_has_attr(take_time_budget_report(),
-			tau_lang::label::timeout) );
+		// the message alone says why
+		CHECK( take_time_budget_report().nodes().empty() );
 		// asked again, the budget is noted again
 		bv_formula_sat_status<node_t>(hard).value();
 		CHECK( !take_time_budget_exhausted().empty() );
@@ -261,7 +260,7 @@ TEST_SUITE("bounded bitvector decision") {
 		bv_bitblast_max_nodes = nodes;
 	}
 
-	TEST_CASE("a quantified question is answered in its child") {
+	TEST_CASE("a quantified question is answered within its budget") {
 		const size_t nodes = bv_bitblast_max_nodes;
 		bv_bitblast_max_nodes = 0;
 		take_time_budget_exhausted();
@@ -274,7 +273,6 @@ TEST_SUITE("bounded bitvector decision") {
 	}
 
 	TEST_CASE("solving a question past its budget gives no solution") {
-		if (!bounded_calls_available() && !bounded_children_available()) return;
 		const size_t timeout = bv_solve_timeout;
 		bv_solve_timeout = 1;
 		take_time_budget_exhausted();
@@ -308,5 +306,51 @@ TEST_SUITE("bounded bitvector decision") {
 		REQUIRE( s.has_value() );
 		CHECK( s->size() == 1 );
 		CHECK( take_time_budget_exhausted().empty() );
+	}
+
+	TEST_CASE("the two clocks judge whether a check was cut off") {
+		using namespace std::chrono_literals;
+		// the tolerance at a turn of 1 s is 11 ms
+		CHECK( !bv_check_cut_off(50ms, 52ms, 100ms) );
+		CHECK( !bv_check_cut_off(20ms, 31ms, 1s) );
+		CHECK( !bv_check_cut_off(1s, 1060ms, 60s) );
+		// the steady clock reached the turn
+		CHECK( bv_check_cut_off(100ms, 95ms, 100ms) );
+		// the system clock reached the turn
+		CHECK( bv_check_cut_off(95ms, 100ms, 100ms) );
+		// the clocks disagree: the system clock moved during the check
+		CHECK( bv_check_cut_off(20ms, 31ms + 1ns, 1s) );
+		CHECK( bv_check_cut_off(31ms + 1ns, 20ms, 1s) );
+		CHECK( bv_check_cut_off(20ms, -3600s, 1s) );
+	}
+
+	// With cvc5's resource limit and nested elimination a cut search called
+	// this unsatisfiable chain sat; under the time limit it never may.
+	TEST_CASE("the 4-level bv[16] chain is never sat under a time limit") {
+		tref chain = tau::get("all x:bv[16] ex y:bv[16] all z:bv[16] "
+			"ex w:bv[16] ((x:bv[16] < y:bv[16] && y:bv[16] < z:bv[16]) "
+			"|| (z:bv[16] < w:bv[16] && w:bv[16] < x:bv[16]))",
+			wff_opts).value_or(nullptr);
+		REQUIRE( chain );
+		subtree_map<node_t, bv> vars, free_vars;
+		auto q = bv_eval_node<node_t>(tau::traverser(chain), vars,
+			free_vars);
+		REQUIRE( q.has_value() );
+		take_time_budget_exhausted();
+		take_time_budget_report();
+		for (int ms : { 1, 5, 20, 50, 100, 500 }) {
+			CAPTURE(ms);
+			cvc5::Solver solver(cvc5_term_manager);
+			config_cvc5_solver(solver, true, true,
+				cvc5_option_set::nested_qe);
+			solver.assertFormula(q.value());
+			bool ran_out = false;
+			const auto status = bv_check_sat(solver, true,
+				std::chrono::steady_clock::now()
+					+ std::chrono::milliseconds(ms), ran_out);
+			CHECK( status != bv_sat_status::sat );
+			CHECK( ran_out == !take_time_budget_exhausted().empty() );
+			take_time_budget_report();
+		}
 	}
 }

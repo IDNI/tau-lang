@@ -3724,14 +3724,13 @@ the solver takes it instead; 1048576 by default, `0`
 leaves every question to the solver), `--bv-solve-timeout` (the seconds a
 bitvector question with quantifiers may take on the bits of its values, and,
 when it multiplies or divides two values that are not constants, in the
-solver, which then runs it in a separate process stopped at the limit; a
-question stopped there has no answer, so the command asking it answers
-UNKNOWN, naming the limit; 60 by default, `0` runs the solver in the process
-with no limit), `--bv-widening` (exact, widened bitvector arithmetic
-instead of modular wraparound, off by default) and `--bv-max-width` (cap
-the width widening may compute at; 1024 by default, and `0` sets the
-default again); bv blasts only when both `--preprocessing`/`-B`
-and `--bv-blasting` are on. Each option `--bv-<option>` reads
+solver, which then stops it at the limit; a question stopped there has no
+answer, so the command asking it answers UNKNOWN, naming the limit; 60 by
+default, `0` runs the solver with no limit), `--bv-widening` (exact,
+widened bitvector arithmetic instead of modular wraparound, off by default)
+and `--bv-max-width` (cap the width widening may compute at; 1024 by
+default, and `0` sets the default again); bv blasts only when both
+`--preprocessing`/`-B` and `--bv-blasting` are on. Each option `--bv-<option>` reads
 `TAU_BV_<OPTION>` at start. In a build without bv, `--bv-blasting`,
 `--bv-blastdepth`, `--bv-case-split`, `--bv-case-split-max-tests`,
 `--bv-case-split-max-growth`,

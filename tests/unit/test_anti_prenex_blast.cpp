@@ -1088,7 +1088,6 @@ tref hard_query() {
 
 TEST_CASE("T3: a question cut off at the call's deadline is unknown, "
 	"recorded nowhere and one taint, and expires the call") {
-	if (!bounded_calls_available() && !bounded_children_available()) return;
 	using clock = std::chrono::steady_clock;
 	using namespace std::chrono_literals;
 	const bv_solver_guard knobs(bv_solve_timeout);
@@ -1112,7 +1111,6 @@ TEST_CASE("T3: a question cut off at the call's deadline is unknown, "
 TEST_CASE("T4: without a limit a question cut off by the algebra's own "
 	"budget is unknown, recorded nowhere and one taint, and the next is "
 	"posed") {
-	if (!bounded_calls_available() && !bounded_children_available()) return;
 	const bv_solver_guard knobs(1);
 	const tref k = hard_query();
 	const tref easy = ap::canonicalise_binder_ids<node_t>(parse(
@@ -1134,7 +1132,6 @@ TEST_CASE("T4: without a limit a question cut off by the algebra's own "
 
 TEST_CASE("T5: a call whose question the algebra's own budget cut off warns "
 	"once with the algebra's message and leaves the query undecided") {
-	if (!bounded_calls_available() && !bounded_children_available()) return;
 	const bv_solver_guard knobs(1);
 	const auto r = ap::anti_prenex<node_t>(hard_query());
 	REQUIRE(r.has_value());

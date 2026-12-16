@@ -135,11 +135,8 @@ TEST_SUITE("bv solver budgets and declines") {
 		bv_solve_timeout = 60;
 		const auto bounded = bv_question_deadline();
 		bv_solve_timeout = saved;
-		if (bounded_calls_available() || bounded_children_available()) {
-			CHECK( none == std::chrono::steady_clock::time_point::max() );
-			CHECK( bounded < std::chrono::steady_clock::time_point::max() );
-		} else
-			CHECK( bounded == std::chrono::steady_clock::time_point::max() );
+		CHECK( none == std::chrono::steady_clock::time_point::max() );
+		CHECK( bounded < std::chrono::steady_clock::time_point::max() );
 	}
 
 	// The translator has no case for a reference, so both entry points
@@ -192,7 +189,6 @@ TEST_SUITE("bv solver budgets and declines") {
 	}
 
 	TEST_CASE("an unknown verdict is neither unsat nor valid") {
-		if (!bounded_calls_available()) return;
 		tref fm = closed_form("ex x:bv[8] (x + { 1 }:bv[8] = { 2 }:bv[8]).");
 		{
 			time_budget_handled scope(std::chrono::seconds(0));
@@ -210,7 +206,6 @@ TEST_SUITE("bv solver budgets and declines") {
 	// formula is decided again once the scope closes, and nothing of the
 	// scope's budget reaches a later question.
 	TEST_CASE("a shared budget already spent leaves the question unknown") {
-		if (!bounded_calls_available()) return;
 		tref fm = closed_form(
 			"ex x:bv[8] (x + { 3 }:bv[8] = { 5 }:bv[8]).");
 		{

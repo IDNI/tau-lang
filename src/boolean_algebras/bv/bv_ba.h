@@ -97,11 +97,11 @@ inline size_t bv_bitblast_max_nodes = size_t{1} << 20;
 inline size_t bv_bitblast_max_width = 16;
 
 /// Wall-clock budget, in seconds, of one quantified cvc5 decision of
-/// `bv_formula_sat_status` or `solve_bv`: the query runs in a child process killed at the
-/// bound (bounded_call.h), and a query killed there has no answer, which
-/// makes the command asking it UNKNOWN. Default 60; 0 runs every query in the
-/// process, unbounded. The option `bv-solve-timeout`, whose setter clears
-/// the caches of decided verdicts when the value changes.
+/// `bv_formula_sat_status` or `solve_bv`: the query is cut off at the bound,
+/// and a query cut off there has no answer, which makes the command asking
+/// it UNKNOWN. Default 60; 0 runs every query unbounded. The option
+/// `bv-solve-timeout`, whose setter clears the caches of decided verdicts
+/// when the value changes.
 inline size_t bv_solve_timeout = 60;
 
 /**
@@ -306,7 +306,7 @@ enum class bv_sat_status { sat, unsat, unknown };
  * unknown/nullopt as "cannot decide", not as unsat.
  *
  * Obeys `bv_quantifier_free_decision`, `bv_bitblast_max_nodes` and
- * `bv_solve_timeout`; a query killed at the timeout answers unknown.
+ * `bv_solve_timeout`; a query cut off at the timeout answers unknown.
  *
  * The `linear` decision asks cvc5 alone, under `cvc5_option_set::nested_qe`:
  * nested quantifier elimination decides wide quantified linear arithmetic
@@ -445,10 +445,9 @@ bool is_bv_formula_unsat(tref form);
  * Given a term reference representing a formula, attempts to find a solution
  * that satisfies the formula within the context of bit-vector boolean algebras.
  *
- * Runs one cvc5 query with models on a fresh solver. A question
- * `bv_formula_sat_status` would bound by `bv_solve_timeout` is first decided
- * in a child process under that budget, and solved for its model only when
- * the child answers sat. Once a time budget of the unit of work ran out
+ * Runs one cvc5 query with models on a fresh solver, bounded by
+ * `bv_solve_timeout` when `bv_formula_sat_status` would bound the same
+ * question. Once a time budget of the unit of work ran out
  * (`time_budget_exhausted`), nothing is solved.
  *
  * @param form The term reference representing the formula to solve.

@@ -557,12 +557,10 @@ bool has_alternating_quantifiers(tref form) {
  * product, quotient or remainder of two values neither of which is a
  * constant.
  *
- * Only such a question goes to a child process. cvc5 decides a
- * quantifier-free one by bit-blasting, and linear arithmetic under
- * quantifiers by its invertibility conditions, both in bounded time; a
- * child costs a fork and a copy of every page the solver writes, which the
- * many small quantified questions of tests/benchmark/fixtures/satisfiability
- * would pay several times over.
+ * Outside a shared deadline only such a question is bounded by
+ * `bv_solve_timeout`. cvc5 decides a quantifier-free one by bit-blasting, and
+ * linear arithmetic under quantifiers by its invertibility conditions, both
+ * in bounded time.
  * @param t Translated cvc5 term of the question.
  * @return `true` iff @p t is both quantified and nonlinear.
  */
@@ -600,11 +598,9 @@ inline std::string bv_solve_timeout_message() {
 }
 
 /// When a question asked now runs out: at the deadline of a scope that
-/// shares one, else of `bv_solve_timeout`; never when that budget is 0 or no
-/// child process can bound it.
+/// shares one, else of `bv_solve_timeout`; never when that budget is 0 and
+/// no deadline is shared.
 inline std::chrono::steady_clock::time_point bv_question_deadline() {
-	if (!bounded_calls_available() && !bounded_children_available())
-		return std::chrono::steady_clock::time_point::max();
 	if (!shared_deadline() && !bv_solve_timeout)
 		return std::chrono::steady_clock::time_point::max();
 	return budget_deadline(std::chrono::seconds(bv_solve_timeout));
@@ -656,69 +652,84 @@ inline std::optional<uint8_t> bv_check_sat_child(const std::string& request) {
 inline const bool bv_check_sat_child_registered =
 	(register_bounded_child("bv-check-sat", &bv_check_sat_child), true);
 
+/// The fixed part of the tolerance between the two clocks of a bounded check.
+inline constexpr std::chrono::milliseconds bv_clock_tolerance_floor{ 10 };
+/// The tolerance grows by the turn of the check divided by this.
+inline constexpr int bv_clock_tolerance_divisor = 1000;
+
+/// How far the two clocks of a bounded check with a turn of @p turn may
+/// disagree on its elapsed time.
+inline std::chrono::nanoseconds bv_clock_tolerance(std::chrono::nanoseconds turn) {
+	return bv_clock_tolerance_floor + turn / bv_clock_tolerance_divisor;
+}
+
 /**
- * @brief The verdict of @p solver's single checkSat; with @p bounded, run in
- * a child process killed at @p deadline.
+ * @brief Whether a check with a turn of @p turn that took @p steady by the
+ * steady clock and @p system by the system clock was cut off.
  *
- * Without fork the child is a new process of this program, which gets
- * @p question as text (bv_check_sat_request); a question with no text is
- * checked in the process, as without a bound.
- * A child that passes the deadline, or ends without answering, gives
- * unknown, sets @p ran_out and notes the budget, with the child's error,
- * for the boundary of the unit of work (`note_time_budget_exhausted`).
+ * cvc5 cuts a search only once the system clock passed its limit, which is
+ * set above @p turn; an answer both clocks place within @p turn, and on
+ * which they agree, came from a search that was not cut.
+ * @return `true` when either time reached @p turn, or the two differ by more
+ * than `bv_clock_tolerance(turn)`.
+ */
+inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
+	std::chrono::nanoseconds system, std::chrono::nanoseconds turn)
+{
+	const auto gap = steady > system ? steady - system : system - steady;
+	return steady >= turn || system >= turn
+		|| gap > bv_clock_tolerance(turn);
+}
+
+/**
+ * @brief The verdict of @p solver's single checkSat; with @p bounded, cut
+ * off at @p deadline.
+ *
+ * A bounded check runs under cvc5's `tlimit-per` of its turn plus twice
+ * `bv_clock_tolerance`, and is judged by `bv_check_cut_off`. A check cut off
+ * gives unknown, sets @p ran_out and notes the budget for the boundary of
+ * the unit of work (`note_time_budget_exhausted`).
  * @param solver Solver holding the asserted question.
- * @param question The term asserted in @p solver.
- * @param alternating Whether @p solver was set up by
- * `config_cvc5_solver(solver, true, alternating, set)` with this value.
- * @param bounded Whether to run the check in a child process.
- * @param deadline When the child is killed; `time_point::max()` runs the
- * check in-process even when @p bounded.
+ * @param bounded Whether to bound the check.
+ * @param deadline When the check is cut off; `time_point::max()` leaves it
+ * unbounded even when @p bounded.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
- * @param set The option set @p solver was set up with.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
  */
-inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
-	const cvc5::Term& question, bool alternating, bool bounded,
-	std::chrono::steady_clock::time_point deadline, bool& ran_out,
-	cvc5_option_set set = cvc5_options)
+inline bv_sat_status bv_check_sat(cvc5::Solver& solver, bool bounded,
+	std::chrono::steady_clock::time_point deadline, bool& ran_out)
 {
-	auto verdict = [&solver] {
-		auto r = solver.checkSat();
+	auto verdict = [](const cvc5::Result& r) {
 		return r.isSat() ? bv_sat_status::sat
 			: r.isUnknown() ? bv_sat_status::unknown
 			: bv_sat_status::unsat;
 	};
 	using namespace std::chrono;
 	if (!bounded || deadline == steady_clock::time_point::max())
-		return verdict();
-	const auto left = duration_cast<milliseconds>(
-		deadline - steady_clock::now()).count();
-	bounded_outcome out;
-	out.status = bounded_outcome::timed_out;
-	if (left > 0 && bounded_calls_available())
-		out = run_bounded([&] { return (uint8_t)verdict(); },
-			(uint64_t)left);
-	else if (left > 0) {
-		auto request = bv_check_sat_request(question, alternating, set);
-		if (!request) return verdict();
-		out = run_bounded_child("bv-check-sat", *request, (uint64_t)left);
+		return verdict(solver.checkSat());
+	const auto turn = duration_cast<milliseconds>(
+		deadline - steady_clock::now());
+	bool cut = turn <= milliseconds::zero();
+	bv_sat_status status = bv_sat_status::unknown;
+	if (!cut) {
+		const auto limit = ceil<milliseconds>(
+			turn + 2 * bv_clock_tolerance(turn));
+		solver.setOption("tlimit-per", std::to_string(limit.count()));
+		const auto steady_start = steady_clock::now();
+		const auto system_start = system_clock::now();
+		const auto r = solver.checkSat();
+		const auto system_end = system_clock::now();
+		const auto steady_end = steady_clock::now();
+		cut = bv_check_cut_off(steady_end - steady_start,
+			system_end - system_start, turn)
+			|| (r.isUnknown() && r.getUnknownExplanation()
+				== cvc5::UnknownExplanation::TIMEOUT);
+		status = verdict(r);
 	}
-	if (out.status == bounded_outcome::done) {
-		if (out.value <= (uint8_t)bv_sat_status::unknown)
-			return (bv_sat_status)out.value;
-		out.status = bounded_outcome::failed;
-		out.rep.error(code::runtime_error, "the bounded child gave no "
-			"verdict of a bitvector question", {{ label::value,
-			std::to_string(out.value) }});
-	}
+	if (!cut) return status;
+	LOG_DEBUG << "Bitvector check cut off at its turn: unknown";
 	ran_out = true;
-	// the child's error travels with the note to the boundary of the unit
-	// of work, which turns the missing answer into an error
-	note_time_budget_exhausted(out.status == bounded_outcome::timed_out
-		? bv_solve_timeout_message()
-		: "UNKNOWN: the process deciding a bitvector question ended "
-			"without an answer, so no answer is given",
-		std::move(out.rep));
+	note_time_budget_exhausted(bv_solve_timeout_message());
 	return bv_sat_status::unknown;
 }
 
@@ -842,8 +853,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 					return memo(std::nullopt);
 				}
 				qf_solver.assertFormula(qf_expr.value());
-				auto qf_result = bv_check_sat(qf_solver,
-					qf_expr.value(), false, false,
+				auto qf_result = bv_check_sat(qf_solver, false,
 					std::chrono::steady_clock::time_point::max(),
 					ran_out);
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
@@ -920,9 +930,9 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	solver.assertFormula(expr.value());
 	// the questions of a scope sharing one budget all count against it; a
 	// linear decision is bounded even without one
-	auto result = bv_check_sat(solver, expr.value(), alternating, linear
+	auto result = bv_check_sat(solver, linear
 		|| shared_deadline().has_value() || bv_needs_bound(expr.value()),
-		deadline, ran_out, set);
+		deadline, ran_out);
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
@@ -972,46 +982,24 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	const subtree_map<node, bv>& free_vars, bool alternating,
 	bv_sat_status& status)
 {
-	// A question bv_formula_sat_status would bound is first decided in a
-	// child process under the same budget, since a model cannot cross the
-	// process boundary; only a satisfiable one is then solved here for its
-	// model.
-	if (const auto deadline = bv_question_deadline();
-		deadline != std::chrono::steady_clock::time_point::max()
-		&& (shared_deadline().has_value() || bv_needs_bound(expr)))
-	{
-		cvc5::Solver decider(cvc5_term_manager);
-		config_cvc5_solver(decider, true, alternating);
-		decider.assertFormula(expr);
-		bool ran_out = false;
-		status = bv_check_sat(decider, expr, alternating, true, deadline,
-			ran_out);
-		if (status != bv_sat_status::sat) {
-			LOG_DEBUG << "Bitvector system not decided sat within its "
-				"budget: no model is searched";
-			return std::nullopt;
-		}
-	}
-	// The same quantifier strategy as the decision above, so a question
-	// decided there within its budget is solved here in about that time.
 	cvc5::Solver solver(cvc5_term_manager);
 	config_cvc5_solver(solver, false, alternating);
 	solver.assertFormula(expr);
-	auto result = solver.checkSat();
-	if (result.isSat()) {
-		status = bv_sat_status::sat;
+	// bounded as bv_formula_sat_status bounds the same question
+	const auto deadline = bv_question_deadline();
+	const bool bounded = deadline != std::chrono::steady_clock::time_point::max()
+		&& (shared_deadline().has_value() || bv_needs_bound(expr));
+	bool ran_out = false;
+	status = bv_check_sat(solver, bounded, deadline, ran_out);
+	if (status == bv_sat_status::sat) {
 		subtree_map<node, bv> model;
 		for (const auto& [tau_var, bv_var] : free_vars)
 			model.emplace(tau_var, solver.getValue(bv_var));
 		return model;
 	}
-	if (result.isUnknown()) {
-		status = bv_sat_status::unknown;
+	if (status == bv_sat_status::unknown)
 		LOG_DEBUG << "Bitvector system undecided by cvc5 (unknown): no model";
-	} else {
-		status = bv_sat_status::unsat;
-		LOG_DEBUG << "Bitvector system is unsat: no model";
-	}
+	else LOG_DEBUG << "Bitvector system is unsat: no model";
 	return std::nullopt;
 }
 
