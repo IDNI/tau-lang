@@ -33,11 +33,11 @@ inline const option_set qlt_option_set{ {
 		"cap the constant-output assignments the fast path in front of "
 		"Algorithm B enumerates (0 = unlimited)" },
 	{ "qlt-cells-budget", "qlt", std::size_t{ qlt_cells_budget },
-		"cap the formula instances one qlt decision by cells evaluates "
-		"before it is left open (0 = unlimited)" },
+		"no effect: a qlt decision by cells visits every cell it needs "
+		"and stops only at the time or memory limit" },
 	{ "qlt-cells-max-params", "qlt", std::size_t{ qlt_cells_max_params },
-		"cap the other free variables, and the named endpoints, a qlt "
-		"decision by cells ranges over (0 = unlimited)" },
+		"no effect: a qlt decision by cells ranges over any number of "
+		"free variables and named endpoints" },
 } };
 
 /// Binds each option of @ref qlt_option_set to its field. A cap changes

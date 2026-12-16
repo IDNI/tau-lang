@@ -721,18 +721,25 @@ add_repl_test(normalize_cmd-qlt_named_between_or_ordered
 	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt)) || {c}:qlt < {d}:qlt" "%1[^%]*: T")
 add_repl_test(normalize_cmd-qlt_named_between_and_unordered
 	"normalize !(ex x:qlt ({c}:qlt < x && x < {d}:qlt)) && {c}:qlt < {d}:qlt" "%1[^%]*: F")
-# [0,10] reaches past 5 whatever the named interval (a,1) is; with no cap on
-# the names the cells decide it with three names too.
+# [0,10] reaches past 5 whatever the named interval (a,1) is; the cells decide
+# it with any number of names (with four it used to answer UNKNOWN, past the
+# cap of qlt-cells-max-params).
 add_repl_test(normalize_cmd-qlt_named_inner_pieces_lt
 	"normalize all x:qlt ((({0}:qlt <= x && x <= {10}:qlt) || ({a}:qlt < x && x < {1}:qlt)) -> x < {5}:qlt)"
 	"%1[^%]*: F")
 add_repl_test(normalize_cmd-qlt_named_inner_pieces_lt_placed
-	"set qlt-cells-max-params 0. normalize all x:qlt ((({0}:qlt <= x && x <= {10}:qlt) || ({a}:qlt < x && x < {1}:qlt) || ({b}:qlt < x && x < {2}:qlt) || ({c}:qlt < x && x < {3}:qlt)) -> x < {5}:qlt)"
+	"normalize all x:qlt ((({0}:qlt <= x && x <= {10}:qlt) || ({a}:qlt < x && x < {1}:qlt) || ({b}:qlt < x && x < {2}:qlt) || ({c}:qlt < x && x < {3}:qlt)) -> x < {5}:qlt)"
 	"%[0-9]+[^%]*: F")
 
-# With qlt-cells-max-params 0 (no cap) the cells take any number of names.
-add_repl_test(normalize_cmd-qlt_cells_max_params_zero_is_unlimited
-	"set qlt-cells-max-params 0. normalize ex x:qlt (x > {a}:qlt && x < {b}:qlt && x != {c}:qlt) || {b}:qlt <= {a}:qlt" "%[0-9]+[^%]*: T")
+# The cells take any number of names (three used to answer UNKNOWN), and
+# qlt-cells-max-params and qlt-cells-budget, retired, change nothing: not a
+# small value, not zero.
+add_repl_test(normalize_cmd-qlt_cells_three_names_are_decided
+	"normalize ex x:qlt (x > {a}:qlt && x < {b}:qlt && x != {c}:qlt) || {b}:qlt <= {a}:qlt" "%[0-9]+[^%]*: T" NO_TRACE FAIL_REGEX "UNKNOWN|Error")
+add_repl_test(normalize_cmd-qlt_cells_max_params_has_no_effect
+	"set qlt-cells-max-params 1. normalize ex x:qlt (x > {a}:qlt && x < {b}:qlt && x != {c}:qlt) || {b}:qlt <= {a}:qlt" "%[0-9]+[^%]*: T" NO_TRACE FAIL_REGEX "UNKNOWN|Error")
+add_repl_test(normalize_cmd-qlt_cells_budget_has_no_effect
+	"set qlt-cells-budget 1. normalize ex x:qlt (x > {a}:qlt && x < {b}:qlt && x != {c}:qlt) || {b}:qlt <= {a}:qlt" "%[0-9]+[^%]*: T" NO_TRACE FAIL_REGEX "UNKNOWN|Error")
 
 
 # GitHub #148: an existential pinned to one point by non-strict bounds becomes

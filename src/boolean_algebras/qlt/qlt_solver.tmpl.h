@@ -313,7 +313,7 @@ static bool qlt_model_holds(const inequality_system<node>& sys,
 // named point `{c}` is the uninterpreted constant `<:c>` by then (type
 // inference, constants_as_symbols): a variable of the search like any
 // other, which the model gives a value. An error says the search could not
-// decide: a constant that is not one rational, or a spent budget. A
+// decide: a constant that is not one rational. A
 // function or predicate symbol without a definition is the error
 // satisfiability gives for it. Type checking keeps variables of other types
 // out of a qlt atom, and qlt_point_eval reads every other atom of a qlt
@@ -382,7 +382,7 @@ static result<std::optional<solution<node>>> qlt_point_search(
 		for (const auto& c : ev.cells()) pts.push_back(c.point);
 		std::stable_sort(pts.begin(), pts.end(), qlt_cells_detail::simpler);
 		for (const auto& p : pts) {
-			if (!ev.spend()) return false;
+			ev.spend();
 			ev.env.emplace_back(vars[i], p);
 			if (check(i + 1) && search(i + 1)) return true;
 			ev.env.pop_back();
@@ -390,8 +390,6 @@ static result<std::optional<solution<node>>> qlt_point_search(
 		return false;
 	};
 	if (!check(0) || !search(0)) {
-		if (ev.exhausted())
-			return undecided("the cell budget is spent", all);
 		if (unread) return internal("an atom it does not read",
 			unread);
 		return r.with_value(std::nullopt);
@@ -472,8 +470,8 @@ static result<std::optional<solution<node>>>
  * extreme of the projection with the first fixed, and so on. When one of
  * them has none (an open bound, or no bound), no lexicographic extreme
  * exists, though each variable may be bounded. The number of variables has
- * no cap of its own: the cells the evaluator visits are bounded by
- * `qlt-cells-budget`.
+ * no cap of its own: the cells the evaluator visits are finite, and only the
+ * time and memory limits of the command stop the walk.
  *
  * A named point `{c}` is the uninterpreted constant `<:c>` by then (type
  * inference, constants_as_symbols): its value belongs to the model, so it is
@@ -481,8 +479,8 @@ static result<std::optional<solution<node>>>
  * (`{c} <= x && {2} <= x` has no least solution: c has no least value).
  *
  * nullopt when there is no model. An error says why it does not answer: no
- * extreme exists, no variable, a constant that is not one rational, a spent
- * cell budget, or a part the evaluator does not read.
+ * extreme exists, no variable, a constant that is not one rational, or a part
+ * the evaluator does not read.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
@@ -541,11 +539,7 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 			if (maximum) std::reverse(cells.begin(), cells.end());
 			bool hit = false;
 			for (const auto& c : cells) {
-				if (!ev.spend()) {
-					why = "the cell budget (qlt-cells-budget) is "
-						"spent";
-					return answer::undecided;
-				}
+				ev.spend();
 				ev.env.emplace_back(vars[k], c.point);
 				auto h = ev.holds(phi);
 				ev.env.pop_back();
@@ -575,8 +569,6 @@ result<std::optional<solution<node>>> qlt_solve_extreme_in_order(tref form,
 	std::string why;
 	const answer a = here(model, stuck, why);
 	if (a == answer::undecided) return undecided(why);
-	if (ev.exhausted())
-		return undecided("the cell budget (qlt-cells-budget) is spent");
 	if (a == answer::no_model) return r.with_value(std::nullopt);
 	// The cells are exact: the first cell with a model is an open piece,
 	// whose end no model reaches, a proof that there is no extreme.

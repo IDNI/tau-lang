@@ -493,13 +493,13 @@ add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 
 # Three named points are three constants, decided as `<:c>`, `<:d>` and
-# `<:e>` are: no cap of qlt-cells-max-params applies (the answer was
+# `<:e>` are: no cap applies (qlt-cells-max-params is retired; the answer was
 # "UNKNOWN: ... a qlt decision ranges over at most 2 named points
 # (qlt-cells-max-params) and this one has 3; try --qlt-cells-max-params 3").
 add_repl_test(ba_qlt-three_named_points_need_no_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "UNKNOWN|Error|Assertion")
-add_repl_test(ba_qlt-control-three_named_points_with_the_option
+add_repl_test(ba_qlt-three_named_points_with_the_retired_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"%1: T[\r\n]" FLAGS --qlt-cells-max-params 3 NO_TRACE)
 # solve gives the names values (it answered "UNKNOWN: solve does not solve

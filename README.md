@@ -1722,10 +1722,9 @@ An algebra declares its own options, named `<ba>-<option>`. They exist when
 that algebra is in the pack. `qlt` declares `qlt-t3-cap` (data atoms its T3
 encodings accept, default 20, at most 30, and 0 means 30), `qlt-const-output-max`
 (constant-output assignments the fast path in front of Algorithm B
-enumerates, default 100), `qlt-cells-budget` (formula instances one decision
-by cells evaluates before it is left open, default 65536) and
-`qlt-cells-max-params` (other free variables, uninterpreted constants and
-named points among them, such a decision ranges over, default 2). `hsb`
+enumerates, default 100), and the retired `qlt-cells-budget` and
+`qlt-cells-max-params`, which stay settable but have no effect (a decision by
+cells has no count cap, see below). `hsb`
 declares `hsb-max-dimension`
 (dimension of a half-space literal, a variable past it is a parse error,
 default 4096) and `hsb-max-dnf-clauses` (cells of one normal form and DNF
@@ -3919,19 +3918,18 @@ atom between two variables is eliminated by the dense-order rules
 result is a formula over `y`, the comparisons of `y` with the ends of the
 cells where the body holds: `ex x:qlt (x > y:qlt && x <= {1}:qlt)` is
 `y < { 1 }:qlt`.  When none of these applies the binder stays.  A decision by
-cells evaluates at most `--qlt-cells-budget` instances (default 65536) and
-ranges over at most `--qlt-cells-max-params` other free variables or names
-(default 2), 0 setting no cap; past either it is
-left open (the binder stays, `solve` answers `UNKNOWN`). An `UNKNOWN` over
-more names than that says so and gives the value to try
-(`try --qlt-cells-max-params 3`).
+cells has no cap on the instances it evaluates or on the free variables and
+names it ranges over: the cells are finitely many, so the decision ends by
+itself, and only the `time-limit` and `memory-limit` of the command stop it
+earlier.  `qlt-cells-budget` and `qlt-cells-max-params` are retired: they
+stay settable, so scripts that set them still run, but change nothing.
 
 `solve`, `run` and a program of `tau compile` give every `qlt` variable or
 output one rational: qlt's own solver picks the values, preferring simple
 ones, and `solve` answers `no solution` when no points satisfy the system
 (`solve x:qlt <= {0}:qlt || x >= {1}:qlt` gives `x := { 2 }:qlt`;
 `solve x:qlt = {0}:qlt && x = {1}:qlt` has no solution).  A system the solver
-cannot decide (an atom it does not read, a spent cell budget) answers
+cannot decide (an atom it does not read) answers
 `UNKNOWN` with the reason, never `no solution`.  A function symbol
 without a definition is an error, as for `sat`.  Values have
 no size limit: `solve x:qlt > {9223372036854775807}:qlt` gives
