@@ -804,7 +804,7 @@ result<bool> interpreter<node>::build_outputs(
 				}
 				writer_it = adt_writers.emplace(root_sid,
 					std::make_shared<adt_tuple_writer<node>>(
-						std::move(physical), layout)).first;
+						std::move(physical), layout, current_outputs)).first;
 			}
 			auto comp = std::ranges::find_if(layout.components,
 				[&](const auto& c) { return c.io_var->get() == var; });
