@@ -46,28 +46,72 @@ TEST_SUITE("nso_rr unit tests") {
 
 }
 
+struct rule_counting_guard {
+	bool previous;
+	rule_counting_guard() : previous(rule_counting) { rule_counting = true; }
+	~rule_counting_guard() { rule_counting = previous; }
+};
+
 // nso_rr_apply(rules, n) skips a definition whose head signature occurs
 // nowhere in the formula. A definition reached only through another
 // definition's body must still fire, whichever order the rules come in.
 TEST_SUITE("definition expansion skips absent heads (#135)") {
 
-	// Applies @p sample's definitions with rule counting on and returns
+	// Applies @p spec's definitions with rule counting on and returns
 	// the expanded main plus the per-rule application counts.
 	static std::pair<tref, std::unordered_map<std::string, size_t>>
-		apply_counted(const char* sample)
+		apply_counted(const rr<node_t>& spec)
 	{
-		auto maybe = get_nso_rr(sample);
-		REQUIRE( maybe.has_value() );
 		rule_apply_counts<node_t>().clear();
 		rule_hit_counts<node_t>().clear();
-		rule_counting = true;
-		auto applied = nso_rr_apply<node_t>(maybe.value());
-		rule_counting = false;
+		auto applied = [&] {
+			rule_counting_guard counting;
+			return nso_rr_apply<node_t>(spec);
+		}();
 		auto counts = rule_apply_counts<node_t>();
 		rule_apply_counts<node_t>().clear();
 		rule_hit_counts<node_t>().clear();
 		REQUIRE( applied.has_value() );
 		return { applied.value(), counts };
+	}
+
+	static std::pair<tref, std::unordered_map<std::string, size_t>>
+		apply_counted(const char* sample)
+	{
+		auto maybe = get_nso_rr(sample);
+		REQUIRE( maybe.has_value() );
+		return apply_counted(maybe.value());
+	}
+
+	TEST_CASE("counting survives a nested expansion and a time limit") {
+		auto spec = get_nso_rr("counter(x) := x = 0. counter(y).");
+		REQUIRE(spec.has_value());
+		struct restore_state {
+			bool saved = rule_counting;
+			uint32_t polls = limits_countdown;
+			~restore_state() {
+				rule_counting = saved;
+				limits_countdown = polls;
+			}
+		} restore;
+		rule_counting = true;
+		apply_counted(spec.value());
+		const bool nested = rule_counting;
+		rule_counting = false;
+		limit_kind reached = limit_kind::none;
+		{
+			// Expire after parsing so the exception leaves the
+			// counted part of the helper.
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = 1;
+			try { apply_counted(spec.value()); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		const bool after_limit = rule_counting;
+		CHECK(nested);
+		CHECK(reached == limit_kind::time);
+		CHECK_FALSE(after_limit);
 	}
 
 	static bool applied_rule_named(
@@ -154,12 +198,8 @@ TEST_SUITE("the check of earlier heads") {
 		earlier_rule_checks<node_t>() = {};
 		// Rules are counted only during the expansion, also when it
 		// throws: the later suites of this program do not count them.
-		struct counting_rules {
-			counting_rules() { rule_counting = true; }
-			~counting_rules() { rule_counting = false; }
-		};
 		auto applied = [&] {
-			counting_rules on;
+			rule_counting_guard counting;
 			return nso_rr_apply<node_t>(maybe.value());
 		}();
 		auto counts = earlier_rule_checks<node_t>();
@@ -207,9 +247,10 @@ TEST_SUITE("rule counting") {
 			"q[0](y) := F."
 			"q(y).");
 		REQUIRE( with_flag.has_value() );
-		rule_counting = true;
-		auto counted = normalizer<node_t>(with_flag.value());
-		rule_counting = false;
+		auto counted = [&] {
+			rule_counting_guard counting;
+			return normalizer<node_t>(with_flag.value());
+		}();
 		CHECK( counted.has_value() );
 		CHECK( report_has_code(counted.report(), code::info_count) );
 
@@ -235,9 +276,10 @@ TEST_SUITE("rule counting") {
 		auto count_expansion = [&]() -> std::pair<counts_t, counts_t> {
 			rule_apply_counts<node_t>().clear();
 			rule_hit_counts<node_t>().clear();
-			rule_counting = true;
-			auto applied = nso_rr_apply<node_t>(spec.value());
-			rule_counting = false;
+			auto applied = [&] {
+				rule_counting_guard counting;
+				return nso_rr_apply<node_t>(spec.value());
+			}();
 			CHECK( applied.has_value() );
 			std::pair<counts_t, counts_t> counts{
 				rule_apply_counts<node_t>(), rule_hit_counts<node_t>() };
