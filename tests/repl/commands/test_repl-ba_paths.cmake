@@ -16,6 +16,16 @@ add_repl_test(ba_paths-nlang_structural_folds_without_a_key
 	"n {(it rains) or (not (it rains))}:nlang. n {(it rains) and (not (it rains))}:nlang. n {(nothing) and (it rains)}:nlang. n {(everything) or (it rains)}:nlang"
 	": 1[\r\n].*: 0[\r\n].*: 0[\r\n].*: 1[\r\n]"
 	ENV ${_ba_paths_no_key})
+# nlang is defunct: a command that uses a constant or a type of it warns, and
+# its answer stays the same
+add_repl_test(ba_paths-nlang_constant_warns_that_it_is_defunct
+	"sat {it rains}:nlang = {it rains}:nlang"
+	"nlang is defunct: do not rely on it"
+	ENV ${_ba_paths_no_key} REQUIRES nlang)
+add_repl_test(ba_paths-nlang_type_warns_that_it_is_defunct
+	"solve x:nlang < {it rains}:nlang && x != 0"
+	"nlang is defunct: do not rely on it"
+	NO_FAIL_REGEX ENV ${_ba_paths_no_key} REQUIRES nlang)
 set(_nlang_no_key_unknown "UNKNOWN: the nlang oracle gave no answer \\(no API key")
 add_repl_test(ba_paths-nlang_open_constant_without_a_key_is_unknown
 	"n {it rains}:nlang" "${_nlang_no_key_unknown}" NO_FAIL_REGEX
