@@ -305,13 +305,11 @@ struct nlang_ba {
 	/// Negation of structural equality.
 	bool operator!=(const nlang_ba& o) const { return !(*this == o); }
 
-	/// Semantic equivalence: structural equality first, then llm_equivalent
-	/// on the printed forms (blocking I/O, bounded by nlang_http_timeout_sec).
+	/// Semantic equivalence. Fold structural constants before comparing
+	/// descriptions with llm_equivalent (blocking I/O, bounded by
+	/// nlang_http_timeout_sec).
 	/// Never for container keys or pooling identity.
-	result<bool> semantically_equal(const nlang_ba& o) const {
-		if (fm->struct_eq(*o.fm)) return result<bool>{true};
-		return llm_equivalent(to_string(), o.to_string());
-	}
+	result<bool> semantically_equal(const nlang_ba& o) const;
 
 	/// Whether the formula is literally top (@p b true) or bottom (@p b
 	/// false); no oracle.
@@ -386,6 +384,18 @@ inline bool nlang_syntactic_is_constant(const nlang_ba::fptr& f, bool one) {
 			|| f->lhs->is_complement_of(*f->rhs);
 	}
 	return false;
+}
+
+inline result<bool> nlang_ba::semantically_equal(const nlang_ba& o) const {
+	if (fm->struct_eq(*o.fm)) return result<bool>{true};
+	// A printed atom can look exactly like a compound formula. Use
+	// the trees while we can still distinguish them.
+	auto description = [](const fptr& f) -> std::string {
+		if (nlang_syntactic_is_constant(f, true)) return "everything";
+		if (nlang_syntactic_is_constant(f, false)) return "nothing";
+		return f->to_string();
+	};
+	return llm_equivalent(description(fm), description(o.fm));
 }
 
 /**
