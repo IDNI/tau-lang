@@ -1998,15 +1998,21 @@ std::optional<tref> simplify_temporal_clause(tref clause) {
 }
 
 // Collect the top-level wff_and conjuncts of a formula into `out`.
+// Iterative with an explicit stack: a long flat conjunction nests one wff_and
+// per conjunct, so a recursive walk would overflow the call stack.  The right
+// operand is pushed first so conjuncts come out in left-to-right order.
 template <NodeType node>
 static void collect_top_and_conjuncts(tref fm, trefs& out) {
 	using tau = tree<node>;
-	const auto& t = tau::get(fm);
-	if (t.has_child() && t[0].value.nt == tau::wff_and) {
-		collect_top_and_conjuncts<node>(t[0].first(), out);
-		collect_top_and_conjuncts<node>(t[0].second(), out);
-	} else {
-		out.push_back(fm);
+	trefs todo{ fm };
+	while (!todo.empty()) {
+		tref cur = todo.back();
+		todo.pop_back();
+		const auto& t = tau::get(cur);
+		if (t.has_child() && t[0].value.nt == tau::wff_and) {
+			todo.push_back(t[0].second());
+			todo.push_back(t[0].first());
+		} else out.push_back(cur);
 	}
 }
 
