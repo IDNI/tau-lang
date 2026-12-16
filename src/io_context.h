@@ -15,6 +15,7 @@
 
 #include <cctype>
 #include <functional>
+#include <set>
 
 #include "tau_tree.h"
 
@@ -726,9 +727,9 @@ struct adt_tuple_writer {
 	 * Once every layout component for @p time_point has been collected,
 	 * formats the nested tuple literal (members in layout order, nesting
 	 * rebuilt from their paths) and `put()`s it to the physical stream.
-	 * A second write to the same @p path for @p time_point drops the whole
-	 * pending record of that time point.
-	 * @return The report of a duplicate write or a failed physical `put()`,
+	 * A path outside the layout or a second write to the same @p path
+	 * drops the pending record of that time point.
+	 * @return The report of a foreign path, duplicate write or failed physical `put()`,
 	 * or nothing on success.
 	 */
 	result<void> collect(size_t time_point, const std::vector<size_t>& path,
@@ -752,6 +753,7 @@ private:
 
 	std::shared_ptr<serialized_constant_output_stream> physical;
 	adt_stream_layout<node> layout;
+	std::set<std::vector<size_t>> paths;
 	std::map<size_t, std::map<std::vector<size_t>, std::string>> pending; ///< time_point -> path -> leaf.
 };
 
