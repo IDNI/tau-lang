@@ -189,9 +189,10 @@ int run_tau_spec(string spec_file) {
 	auto run_ok = tau_api::run(i, quit_on_idle, step_report);
 	if (!run_ok.has_value()) run_ok.print_pending(std::cerr);
 	rep.append(std::move(run_ok).report());
-	if (quit_on_idle) TAU_LOG_INFO << "No more inputs provided."
+	const bool ok = run_ok.has_value() && run_ok.value();
+	if (ok && quit_on_idle) TAU_LOG_INFO << "No more inputs provided."
 		<< " Terminating.";
-	return finish(run_ok.has_value() && run_ok.value() ? 0 : 1);
+	return finish(ok ? 0 : 1);
 }
 
 /// @brief Log the REPL's welcome banner.
