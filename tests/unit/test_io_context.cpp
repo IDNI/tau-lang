@@ -1023,6 +1023,36 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(rm->path == x->path);
 	}
 
+	TEST_CASE("a tuple with an unconnected member retains no partial rows") {
+		auto layout = adt_test_layout();
+		layout.is_input = false;
+		tref a = build_canonized_io_var<node_t>("root.a");
+		tref x = build_canonized_io_var<node_t>("root.p.x");
+		layout.components[0].io_var = tau::geth(a);
+		layout.components[1].io_var = tau::geth(x);
+		subtree_map<node_t, size_t> connected;
+		connected[a] = 0;
+		auto lines = std::make_shared<std::vector<std::string>>();
+		adt_tuple_writer<node_t> partial(
+			std::make_unique<vector_output_stream>(lines), layout, connected);
+		for (size_t i = 0; i < 128; ++i)
+			REQUIRE(partial.collect(i, { dict("a") }, "0").has_value());
+		// A repeat would collide with any retained partial record.
+		for (size_t i = 0; i < 128; ++i)
+			REQUIRE(partial.collect(i, { dict("a") }, "1").has_value());
+		CHECK(lines->empty());
+
+		// A new plan wires both members and can write complete tuples.
+		connected[x] = 0;
+		adt_tuple_writer<node_t> full(
+			std::make_unique<vector_output_stream>(lines), layout, connected);
+		REQUIRE(full.collect(0, { dict("p"), dict("x") }, "1").has_value());
+		CHECK(lines->empty());
+		REQUIRE(full.collect(0, { dict("a") }, "0").has_value());
+		REQUIRE(lines->size() == 1);
+		CHECK(lines->front() == R"({ a: "0", p: { x: "1" } })");
+	}
+
 	TEST_CASE("member output adapters complete a record, sequentially and "
 		"after rebuild")
 	{
