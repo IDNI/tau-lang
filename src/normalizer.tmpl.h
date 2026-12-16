@@ -371,7 +371,16 @@ result<tref> normalize(tref form) {
 #ifdef TAU_CACHE
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
+	// The report of the first computation carries user-facing warnings
+	// (a limit hit while eliminating quantifiers, a declined blast): a
+	// hit replays it, as boole_normal_form does, so a repeated request
+	// explains an undecided answer the same way the first one did.
+	using report_cache_t = subtree_unordered_map<node, report>;
+	static report_cache_t& report_cache
+		= tau::template create_cache<report_cache_t>();
 	if (auto it = cache.find(form); it != cache.end()) {
+		if (auto rit = report_cache.find(form); rit != report_cache.end())
+			r.report().append(rit->second);
 		return r.with_assert_check_value(it->second);
 	}
 	// Key the memo on the original input: `form` is reassigned below.
@@ -427,7 +436,9 @@ result<tref> normalize(tref form) {
 	}
 #ifdef TAU_CACHE
 	cache.emplace(cache_key, result);
+	report_cache.emplace(cache_key, r.report());
 	cache.emplace(form, result); // the intermediate is a valid key too
+	report_cache.emplace(form, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
@@ -570,7 +581,13 @@ result<tref> normalize_non_temp(tref fm) {
 	using tau = tree<node>;
 	using cache_t = subtree_unordered_map<node, tref>;
 	static cache_t& cache = tau::template create_cache<cache_t>();
+	// Replay the first computation's report on a hit (see normalize).
+	using report_cache_t = subtree_unordered_map<node, report>;
+	static report_cache_t& report_cache
+		= tau::template create_cache<report_cache_t>();
 	if (auto it = cache.find(fm); it != cache.end()) {
+		if (auto rit = report_cache.find(fm); rit != report_cache.end())
+			r.report().append(rit->second);
 		return r.with_assert_check_value(it->second);
 	}
 #endif // TAU_CACHE
@@ -609,6 +626,7 @@ result<tref> normalize_non_temp(tref fm) {
 	result = decide_ground_formula<node>(result);
 #ifdef TAU_CACHE
 	cache.emplace(fm, result);
+	report_cache.emplace(fm, r.report());
 #endif // TAU_CACHE
 	LOG_TRACE << "normalize_non_temp/result: " << LOG_FM(result);
 	return r.with_assert_check_value(result);
