@@ -92,6 +92,15 @@ add_repl_test(implicit_always_warning-fixed_position_is_silent
 add_raw_repl_test(implicit_always_warning-spec_file_always_definition_is_silent
 	"d=$(mktemp -d) && printf 'p(x:sbf) := G(x = 0).\\no1 : sbf := out console.\\np(o1[t]).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
 	"o1\\[0\\] := 0" FAIL_REGEX "${_iaw_none}" REQUIRES hostfs)
+# A bare call of a definition with a future operator in its body is not
+# scoped under G beside another future operator: the call is expanded to F
+# there, so G (p(1)) would be GF and the answers unsat.
+add_raw_repl_test(implicit_always_warning-spec_file_call_of_sometimes_is_not_scoped
+	"d=$(mktemp -d) && printf 'p(x:sbf) := F (o1[t]:sbf = x).\\no1 : sbf := out console.\\np(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+	"o1\\[0\\] := 1" FAIL_REGEX "Error|nsat" REQUIRES hostfs)
+add_repl_test(implicit_always_warning-repl_call_of_sometimes_is_not_scoped
+	"p(x:sbf) := F (o1[t]:sbf = x). sat p(1:sbf) && G ([t >= 1] -> o1[t]:sbf = 0)"
+	"%1: T[\r\n]" FAIL_REGEX "Error" NO_TRACE)
 # TLSF INVARIANTS import under always: the circuit comes without the warning
 add_raw_repl_test(implicit_always_warning-tlsf_invariants_are_silent
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { g; } INVARIANTS { g <-> r; } }\\n' > $d/s.tlsf && ${TAU_RUN} import-tlsf $d/s.tlsf -o $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau && head -1 $d/s.aag; r=$?; rm -rf $d; exit $r"
