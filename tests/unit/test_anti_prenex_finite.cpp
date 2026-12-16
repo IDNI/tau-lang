@@ -4510,17 +4510,35 @@ TEST_CASE("S21: siblings") {
 		CHECK(!holds(iso.indep, tau::bf_max));
 	}
 	SUBCASE("both sides split: four literals") {
+		// `x × x = c` keeps `x`, and `x < x ⊞ 2`, read through a spelling as
+		// `x < 254`, is no bound FOLD can drop beside `x < b`.
+		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0),
+			no_window(ap::window_fm_atoms_max, 0),
+			no_points(ap::test_points_max, 0);
+		fixture f = make("ex x (max(x:bv[8], a:bv[8]) "
+			"< min(x:bv[8] + { 2 }:bv[8], b:bv[8]) "
+			"&& x:bv[8] * x:bv[8] = c:bv[8]).");
+		const std::optional<tref> r = all_pass(f);
+		REQUIRE(r.has_value());
+		CHECK(!holds(*r, tau::bf_min));
+		CHECK(!holds(*r, tau::bf_max));
+		CHECK(ap::isolate_detail::conjuncts_of<node_t>(*r).size() == 5);
+		check_against_source(ap::rewrap<node_t>(*r, f.P), f);
+	}
+	SUBCASE("both sides split, then THE MONOTONE MOVE") {
+		// The half `x < x ⊞ 1` is the bound `x < 255` read through a
+		// spelling, which anchors `x ⊞ 1` above in `a < x ⊞ 1`.
 		const knob_guard no_arcs(ap::arc_max, 0), no_enum(ap::enum_max, 0),
 			no_window(ap::window_fm_atoms_max, 0),
 			no_points(ap::test_points_max, 0);
 		fixture f = make("ex x (max(x:bv[8], a:bv[8]) "
 			"< min(x:bv[8] + { 1 }:bv[8], b:bv[8])).");
-		const std::optional<tref> r = all_pass(f);
-		REQUIRE(r.has_value());
-		CHECK(!holds(*r, tau::bf_min));
-		CHECK(!holds(*r, tau::bf_max));
-		CHECK(ap::isolate_detail::conjuncts_of<node_t>(*r).size() == 4);
-		check_against_source(ap::rewrap<node_t>(*r, f.P), f);
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "a:bv[8] < b:bv[8].",
+			"!(b:bv[8] = { 0 }:bv[8]).", "!(a:bv[8] = { 255 }:bv[8]).",
+			"a:bv[8] < min(b:bv[8] - { 1 }:bv[8], { 254 }:bv[8]) "
+				"+ { 1 }:bv[8]." });
 	}
 	SUBCASE("x stays: the halves stay, its x-free one in indep") {
 		fixture f = make("ex x (max(x:bv[8], a:bv[8]) < u:bv[8] "
@@ -5094,9 +5112,9 @@ TEST_CASE("S24: what is written") {
 			"&& max(x:bv[8], y:bv[8]) < u:bv[8]).");
 		const auto iso = isolate(f);
 		check_eliminated(iso, f);
-		check_atoms(iso.indep, { "!(u:bv[8] = { 0 }:bv[8]).",
-			"d:bv[8] = { 0 }:bv[8] "
-				"|| !(u:bv[8] - { 1 }:bv[8] < d:bv[8])." });
+		// `x ← y ⊟ d` makes the bound `¬(y < x)` the subtraction guard
+		// `¬(y < y ⊟ d)`, read through a spelling as `d ≤ y`: FM takes `y`.
+		check_atoms(iso.indep, { "d:bv[8] < u:bv[8]." });
 	}
 	SUBCASE("the pair compared with itself: x ≠ y stays") {
 		// The fixture is prepared, not simplified: LATTICE ROWS's
@@ -6108,9 +6126,10 @@ TEST_CASE("S29: FOLD against brute force at bv[3] and bv[4]") {
 				std::nullopt, n);
 			else check_fold({ d, b.le(b.k(5), x) }, std::nullopt, n);
 			check_no_fold({ d, b.le(x, b.k(four ? 9 : 6)) }, n);
-			// The complement `x′`, `−x − 1`, above `F − hi`.
+			// The complement `x′`, `−x − 1`, above `F − hi`; a bound of its
+			// own, read through a spelling, which the other implies.
 			check_fold({ "!(" + x + "' < " + b.k(four ? 6 : 3) + ")",
-				b.le(x, b.k(four ? 9 : 4)) }, 0, n);
+				b.le(x, b.k(four ? 8 : 3)) }, 0, n);
 		}
 		SUBCASE("ends that are no constants") {
 			const std::string t = b.w("t"), c = b.w("c");
@@ -6457,13 +6476,17 @@ TEST_CASE("S30: a merged pair of non-constant length, split") {
 }
 
 TEST_CASE("S30: declined") {
+	// Each companion is a complement under an operator, in the polarity
+	// SPLIT MIN/MAX leaves whole: `x′` alone is a bound, read through a
+	// spelling.
 	SUBCASE("no certificate: the rest a bare outer word") {
 		check_no_monotone("u:bv[8] < min(x:bv[8], a:bv[8]) + r:bv[8] "
-			"&& x:bv[8]' < v:bv[8] && !({ 100 }:bv[8] < x:bv[8])");
+			"&& max(x:bv[8], a:bv[8])' < v:bv[8] "
+			"&& !({ 100 }:bv[8] < x:bv[8])");
 	}
 	SUBCASE("the two directions together") {
 		check_no_monotone("u:bv[8] < min(x:bv[8], a:bv[8]) + min(r:bv[8], "
-			"{ 64 }:bv[8]) && v:bv[8] < x:bv[8]' "
+			"{ 64 }:bv[8]) && v:bv[8] < min(x:bv[8], b:bv[8])' "
 			"&& !({ 128 }:bv[8] < x:bv[8])");
 	}
 	SUBCASE("the coefficient 2ⁿ⁻¹") {
@@ -6471,7 +6494,7 @@ TEST_CASE("S30: declined") {
 		// as `128 × (m ∸ x)`, which falls as `x` grows.
 		check_no_monotone("{ 128 }:bv[8] * min(min(r:bv[8], { 1 }:bv[8]), "
 			"x:bv[8]) + { 128 }:bv[8] * min(r:bv[8], { 1 }:bv[8]) < u:bv[8] "
-			"&& v:bv[8] < x:bv[8]'");
+			"&& v:bv[8] < min(x:bv[8], a:bv[8])'");
 	}
 }
 
@@ -7650,11 +7673,11 @@ TEST_CASE("S36: what is written") {
 		const std::string at = "min(h:bv[8] - { 1 }:bv[8], { 128 }:bv[8])";
 		const std::string clamped = "u:bv[8] < min(" + at + ", a:bv[8]) "
 			"+ min(r:bv[8], { 64 }:bv[8]).";
-		check_atoms(iso.indep, { "{ 0 }:bv[8] < h:bv[8].",
-			"u:bv[8] < min({ 128 }:bv[8], a:bv[8]) "
-				"+ min(r:bv[8], { 64 }:bv[8]).",
-			"{ 127 }:bv[8] < v:bv[8].", clamped.c_str(),
-			"(h:bv[8] - { 1 }:bv[8])' < v:bv[8]." });
+		// `x′ < v` is the lower bound `v′ < x`, read through a spelling.
+		check_atoms(iso.indep, { "u:bv[8] < min({ 128 }:bv[8], a:bv[8]) "
+				"+ min(r:bv[8], { 64 }:bv[8]).", clamped.c_str(),
+			"v:bv[8]' < { 128 }:bv[8].", "v:bv[8]' < h:bv[8].",
+			"v:bv[8]' + { 1 }:bv[8] < h:bv[8]." });
 	}
 }
 
@@ -7663,6 +7686,339 @@ TEST_CASE("S36: declined") {
 		check_no_monotone("!(x:bv[8] < r:bv[8]) && !(x:bv[8] < c:bv[8]) "
 			"&& x:bv[8] - r:bv[8] < u:bv[8] && u:bv[8] < x:bv[8] - c:bv[8]");
 	}
+}
+
+} // TEST_SUITE
+
+TEST_SUITE("anti_prenex/eliminate/isolate: bounds of x read through a spelling") {
+
+TEST_CASE("S37: each spelling bounds x, against brute force at bv[3] and "
+	"bv[4]")
+{
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const std::string x = b.w("x"), t = b.w("t"), u = b.w("u"),
+			y = b.w("y"), one = b.k(1);
+		// Each literal's end on the form `x`, unnegated.
+		const std::string lits[] = {
+			b.lt(x + " + " + y, x),                   // y′ < x
+			b.lt(x + " + " + t, t),                   // t′ < x
+			b.lt(t, t + " - " + x),                   // t < x
+			b.lt(x + "'", u),                         // u′ < x
+			b.lt(u, x + "'"),                         // x < u′
+			b.lt(t, x + " + " + t + " + " + one),     // x < t′
+			b.lt(t + " - " + x, t + " + " + one),     // x < t ⊞ 1
+			b.lt(x + "'", u + " - " + x),             // u < x
+			b.lt(t + " - " + x, x + "'"),             // x < t ⊞ 1
+			b.lt(x, x + " + " + u) };                 // x < ⊟u
+		// Every literal is a bound: THE MONOTONE MOVE has none to take, and
+		// FM takes `x`.
+		for (const std::string& l : lits)
+			for (const std::string& lit : { l, "!(" + l + ")" })
+				check_monotone(lit + " && " + b.le(b.w("a"), x) + " && "
+					+ b.lt(x, b.w("h")), n);
+	}
+}
+
+TEST_CASE("S37: FM through spelled bounds") {
+	SUBCASE("the overflow guard between two bounds") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			check_monotone("!(x" + w + " < a" + w + ") && !(x" + w + " + y"
+				+ w + " < x" + w + ") && !(h" + w + " < x" + w + ")", n);
+		}
+		fixture f = make("ex x (!(x:bv[8] < a:bv[8]) "
+			"&& !(x:bv[8] + y:bv[8] < x:bv[8]) && !(h:bv[8] < x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(y:bv[8]' < a:bv[8]).",
+			"!(h:bv[8] < a:bv[8])." });
+	}
+	// `y × y = c` keeps `y`, so `x` is not LAST and FM takes it in the loop.
+	SUBCASE("x not LAST") {
+		const std::string body = "!(x:bv[3] < a:bv[3]) "
+			"&& !(x:bv[3] + y:bv[3] < x:bv[3]) && !(h:bv[3] < x:bv[3]) "
+			"&& y:bv[3] * y:bv[3] = c:bv[3]";
+		{
+			const monotone_only only;
+			fixture f = make(("ex x ex y (" + body + ").").c_str());
+			const auto iso = isolate(f);
+			CHECK(same_list(iso.X, { f.P[1] }));
+			CHECK(bv_equivalent(isolated(iso), brute_ex_xy(body, 3)));
+		}
+		const monotone_only only;
+		fixture f = make("ex x ex y (!(x:bv[8] < a:bv[8]) "
+			"&& !(x:bv[8] + y:bv[8] < x:bv[8]) && !(h:bv[8] < x:bv[8]) "
+			"&& y:bv[8] * y:bv[8] = c:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		check_against_source(isolated(iso), f);
+		check_atoms(iso.indep, { "!(h:bv[8] < a:bv[8])." });
+		check_atoms_under(ap::simplified_and_join<node_t>(iso.conjuncts),
+			"ex y", { "!(y:bv[8]' < a:bv[8])", "y:bv[8] * y:bv[8] = c:bv[8]" });
+	}
+	SUBCASE("a complement side beside a variable no move takes") {
+		const std::string body = "x:bv[3]' < y:bv[3] && x:bv[3] < h:bv[3] "
+			"&& y:bv[3] * y:bv[3] = c:bv[3]";
+		{
+			const monotone_only only;
+			fixture f = make(("ex x ex y (" + body + ").").c_str());
+			const auto iso = isolate(f);
+			CHECK(same_list(iso.X, { f.P[1] }));
+			CHECK(bv_equivalent(isolated(iso), brute_ex_xy(body, 3)));
+		}
+		const monotone_only only;
+		fixture f = make("ex x ex y (x:bv[8]' < y:bv[8] && x:bv[8] < h:bv[8] "
+			"&& y:bv[8] * y:bv[8] = c:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		check_against_source(isolated(iso), f);
+		check_atoms_under(ap::simplified_and_join<node_t>(iso.conjuncts),
+			"ex y", { "y:bv[8]' < h:bv[8]", "y:bv[8]' + { 1 }:bv[8] < h:bv[8]",
+				"y:bv[8] * y:bv[8] = c:bv[8]" });
+	}
+	SUBCASE("two complement sides: FM, no RENAME") {
+		// `check_monotone` asks for no unsafe move: RENAME would be one.
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			check_monotone("x" + w + "' < u" + w + " && x" + w + "' < v" + w,
+				n);
+		}
+		fixture f = make("ex x (x:bv[8]' < u:bv[8] && x:bv[8]' < w:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "u:bv[8]' < { 255 }:bv[8].",
+			"w:bv[8]' < { 255 }:bv[8]." });
+	}
+}
+
+TEST_CASE("S37: THE MONOTONE MOVE beside a spelled bound") {
+	SUBCASE("the subtraction guard anchors t ⊟ x above") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			check_monotone("!(x" + w + " < a" + w + ") && !(t" + w + " < t" + w
+				+ " - x" + w + ") && u" + w + " < t" + w + " - x" + w, n);
+		}
+		fixture f = make("ex x (!(x:bv[8] < a:bv[8]) "
+			"&& !(t:bv[8] < t:bv[8] - x:bv[8]) "
+			"&& u:bv[8] < t:bv[8] - x:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(t:bv[8] < a:bv[8]).",
+			"u:bv[8] < t:bv[8] - a:bv[8]." });
+	}
+	SUBCASE("a guard on two forms of x is a bound, never a direction") {
+		// Read UP, `x ⊞ z` anchored by the guard's own bound `x ≤ z′`, it
+		// would be taken at `F`.
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			check_monotone("!(x" + w + " < b" + w + ") && !(x" + w + " + z" + w
+				+ " < z" + w + ")", n);
+		}
+		fixture f = make("ex x (!(x:bv[8] < b:bv[8]) "
+			"&& !(x:bv[8] + z:bv[8] < z:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(z:bv[8]' < b:bv[8])." });
+	}
+	SUBCASE("LOCAL BY RANGE: each clamp on its own end") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const words b{ n };
+			const uint64_t N = uint64_t{1} << n, H = N / 2, Q = N / 4;
+			const std::string x = b.w("x");
+			const std::string up = b.lt(b.w("u"), "min(" + x + ", " + b.w("a")
+				+ ") + min(" + b.w("r") + ", " + b.k(Q) + ")");
+			const std::string above = b.le(x, b.k(H));
+			// Upper ends written and spelled, in several content orders.
+			for (const std::string& ends : {
+				b.le(x, x + " + " + b.w("y")) + " && " + b.lt(x, b.w("h")),
+				b.lt(b.w("c"), x + "'") + " && " + b.le(x, b.w("g")),
+				b.lt(x, b.w("e")) + " && !(" + b.w("s") + " < " + b.w("s")
+					+ " - " + x + ")" })
+				check_monotone(above + " && " + up + " && " + ends, n);
+		}
+		fixture f = make("ex x (u:bv[8] < min(x:bv[8], a:bv[8]) "
+			"+ min(r:bv[8], { 64 }:bv[8]) && !(x:bv[8] + y:bv[8] < x:bv[8]) "
+			"&& !({ 128 }:bv[8] < x:bv[8]) && x:bv[8] < h:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		auto at = [](const std::string& e) {
+			return "u:bv[8] < min(" + e + ", a:bv[8]) "
+				"+ min(r:bv[8], { 64 }:bv[8]).";
+		};
+		const std::string h = at("min(h:bv[8] - { 1 }:bv[8], { 128 }:bv[8])"),
+			y = at("min(y:bv[8]', { 128 }:bv[8])"), k = at("{ 128 }:bv[8]");
+		check_atoms(iso.indep, { "{ 0 }:bv[8] < h:bv[8].", h.c_str(),
+			y.c_str(), k.c_str() });
+	}
+	SUBCASE("a BOUNDARY end anchors LOCAL") {
+		// `x ⊟ 1` grows beside `¬(x = 0)`, read after strictness as `1 ≤ x`.
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			check_monotone("!(x" + w + " = { 0 }" + w + ") && x" + w + " - { 1 }"
+				+ w + " < u" + w + " && !(x" + w + " < a" + w + ") && x" + w
+				+ " < h" + w, n);
+		}
+		fixture f = make("ex x (!(x:bv[8] = { 0 }:bv[8]) "
+			"&& x:bv[8] - { 1 }:bv[8] < u:bv[8] && !(x:bv[8] < a:bv[8]) "
+			"&& x:bv[8] < h:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "{ 0 }:bv[8] < h:bv[8].",
+			"{ 1 }:bv[8] < h:bv[8].", "a:bv[8] < h:bv[8].",
+			"{ 0 }:bv[8] < u:bv[8].",
+			"max(a:bv[8], { 1 }:bv[8]) - { 1 }:bv[8] < u:bv[8]." });
+	}
+	SUBCASE("a complement side is a bound: one direction is left") {
+		fixture f = make("ex x (u:bv[8] < min(x:bv[8], a:bv[8]) "
+			"+ min(r:bv[8], { 64 }:bv[8]) && v:bv[8] < x:bv[8]' "
+			"&& !({ 128 }:bv[8] < x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "{ 0 }:bv[8] < v:bv[8]'.",
+			"u:bv[8] < min({ 128 }:bv[8], a:bv[8]) "
+				"+ min(r:bv[8], { 64 }:bv[8]).",
+			"u:bv[8] < min(min(v:bv[8]' - { 1 }:bv[8], { 128 }:bv[8]), "
+				"a:bv[8]) + min(r:bv[8], { 64 }:bv[8])." });
+	}
+}
+
+TEST_CASE("S37: FOLD decides a literal on its spelled end") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const bool four = n == 4;
+		const std::string x = b.w("x"), y = b.w("y");
+		const std::string guard = "!(" + x + " + " + y + " < " + x + ")";
+		// `x ≤ y′` holds where `x` and `y` stay at or below the half: `T`.
+		check_fold({ b.le(x, b.k(four ? 7 : 3)), b.le(y, b.k(four ? 7 : 3)),
+			guard }, 2, n, true);
+		// `y′` stays below every `x`: `F`.
+		check_fold({ b.le(b.k(four ? 12 : 6), x), b.le(b.k(four ? 6 : 3), y),
+			guard }, std::nullopt, n, true);
+	}
+	SUBCASE("at bv[8]") {
+		const monotone_only only;
+		fixture f = make("ex x ex y (!({ 100 }:bv[8] < x:bv[8]) "
+			"&& !({ 100 }:bv[8] < y:bv[8]) && !(x:bv[8] + y:bv[8] < x:bv[8]) "
+			"&& x:bv[8] * y:bv[8] = c:bv[8]).");
+		const std::optional<tref> r = all_pass(f);
+		REQUIRE(r.has_value());
+		check_atoms_under(*r, "ex x ex y", { "!({ 100 }:bv[8] < x:bv[8])",
+			"!({ 100 }:bv[8] < y:bv[8])", "x:bv[8] * y:bv[8] = c:bv[8]" });
+		fixture g = make("ex x ex y (!(x:bv[8] < { 200 }:bv[8]) "
+			"&& !(y:bv[8] < { 100 }:bv[8]) && !(x:bv[8] + y:bv[8] < x:bv[8]) "
+			"&& x:bv[8] * y:bv[8] = c:bv[8]).");
+		const std::optional<tref> s = all_pass(g);
+		REQUIRE(s.has_value());
+		CHECK(tau::get(*s).equals_F());
+	}
+}
+
+TEST_CASE("S37: the guarded sum on one form") {
+	// The guard in both spellings, every literal on the form `x ⊞ t`.
+	auto body = [](size_t n, bool on_t) {
+		const std::string w = ":bv[" + std::to_string(n) + "]";
+		return "!(x" + w + " + t" + w + " < " + (on_t ? "t" : "x") + w
+			+ ") && !(x" + w + " + t" + w + " < w" + w + ") && !(h" + w
+			+ " < x" + w + " + t" + w + ")";
+	};
+	for (size_t n : { size_t{3}, size_t{4} })
+		for (bool on_t : { true, false }) {
+			const std::string src = body(n, on_t);
+			CAPTURE(src);
+			fixture f = make(ex_x(src).c_str());
+			const auto iso = isolate(f);
+			CHECK(iso.X.empty());
+			CHECK(bv_equivalent(isolated(iso), brute_ex_x(src, n)));
+		}
+	{
+		fixture f = make(ex_x(body(8, true)).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(h:bv[8] < w:bv[8]).",
+			"!(h:bv[8] < t:bv[8])." });
+	}
+	fixture f = make(ex_x(body(8, false)).c_str());
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	check_atoms(iso.indep, { "!(h:bv[8] < w:bv[8]).",
+		"!(h:bv[8] - w:bv[8] < t:bv[8] - w:bv[8]) "
+			"|| !(t:bv[8]' < w:bv[8] - t:bv[8])." });
+}
+
+TEST_CASE("S37: the guard beside a range term, through bounds") {
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const std::string w = ":bv[" + std::to_string(n) + "]";
+		for (const char* op : { "min", "max" })
+			check_through("!(x" + w + " + y" + w + " < x" + w + ") && "
+				+ op + "(x" + w + ", t" + w + ") + v" + w + " = d" + w, n);
+	}
+	const knob_guard no_enum(ap::enum_max, 0);
+	fixture f = make("ex x (!(x:bv[8] + y:bv[8] < x:bv[8]) "
+		"&& max(x:bv[8], t:bv[8]) + v:bv[8] = d:bv[8]).");
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	check_atoms(iso.indep, {
+		"!(max(y:bv[8]', t:bv[8]) < d:bv[8] - v:bv[8]).",
+		"!(d:bv[8] - v:bv[8] < t:bv[8])." });
+}
+
+TEST_CASE("S37: the guard beside a window on the sum") {
+	// `3 × x < c` has no direction, so the arcs take `x`: the guard's
+	// written end and the window merge into one arc.
+	for (size_t n : { size_t{4}, size_t{5} }) {
+		const std::string w = ":bv[" + std::to_string(n) + "]";
+		const std::string body = "!(x" + w + " + t" + w + " < t" + w + ") && x"
+			+ w + " + t" + w + " < t" + w + " + { 4 }" + w + " && { 3 }" + w
+			+ " * x" + w + " < { " + (n == 4 ? "5" : "9") + " }" + w;
+		CAPTURE(body);
+		const auto iso = arcs_off(body);
+		REQUIRE(iso.has_value());
+		CHECK(iso->X.empty());
+		CHECK(!holds(iso->indep, tau::wff_or));
+		CHECK(bv_equivalent(iso->indep, brute_ex_x(body, n)));
+	}
+}
+
+TEST_CASE("S37: the targets, both pivot orders") {
+	// The guard on the first of `x`, `y` in the block or on the second.
+	auto body = [](size_t n, bool strict, const std::string& g,
+		const std::string& o)
+	{
+		const std::string w = ":bv[" + std::to_string(n) + "]";
+		return (strict ? "a" + w + " < " + g + w : "!(" + g + w + " < a" + w
+			+ ")") + " && !(" + o + w + " < b" + w + ") && !(" + g + w + " + "
+			+ o + w + " < " + g + w + ") && !(l" + w + " < " + g + w + " + "
+			+ o + w + ")";
+	};
+	auto closed = [](size_t n, bool strict) {
+		const std::string w = ":bv[" + std::to_string(n) + "]";
+		return strict ? "b" + w + " < a" + w + "' && !(l" + w + " < a" + w
+			+ " + b" + w + " + { 1 }" + w + ")." : "!(a" + w + "' < b" + w
+			+ ") && !(l" + w + " < a" + w + " + b" + w + ").";
+	};
+	for (bool strict : { false, true })
+		for (const auto& [g, o] : { std::pair{ "x", "y" }, { "y", "x" } }) {
+			for (size_t n : { size_t{3}, size_t{4} }) {
+				const std::string src = body(n, strict, g, o);
+				CAPTURE(src);
+				fixture f = make(("ex x ex y (" + src + ").").c_str());
+				const auto iso = isolate(f);
+				CHECK(iso.X.empty());
+				CHECK(bv_equivalent(isolated(iso), parse(closed(n, strict)
+					.c_str())));
+				if (n == 3)
+					CHECK(bv_equivalent(isolated(iso), brute_ex_xy(src, n)));
+			}
+			fixture f = make(("ex x ex y (" + body(8, strict, g, o) + ").")
+				.c_str());
+			const auto iso = isolate(f);
+			check_eliminated(iso, f);
+			if (strict) check_atoms(iso.indep, { "a:bv[8] < b:bv[8]'.",
+				"!(l:bv[8] < a:bv[8] + b:bv[8] + { 1 }:bv[8])." });
+			else check_atoms(iso.indep, { "!(b:bv[8]' < a:bv[8]).",
+				"!(l:bv[8] < a:bv[8] + b:bv[8])." });
+		}
 }
 
 } // TEST_SUITE

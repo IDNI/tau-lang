@@ -178,15 +178,23 @@ struct isolation {
  * each tried once, those failing
  * `RE_CHECK` last: RANGE RENAME first, then THE PAIR RULE, then SPLIT
  * MIN/MAX of its holders whose lattice term holds it, then
- * `ISOLATE_VARIABLE` — RENAME,
- * SOLVE or CONVERT, then FM, then THE MONOTONE MOVE, then HELLY, WINDOW FM
- * or ANCHORED ENDS, a pivot failing `RE_CHECK` taking SOLVE, the mask
- * aside, then THE MONOTONE MOVE, then HELLY, WINDOW FM or ANCHORED ENDS.
+ * `ISOLATE_VARIABLE` — FM on its
+ * own condition, then RENAME, SOLVE or CONVERT, then FM again, then THE
+ * MONOTONE MOVE, then HELLY, WINDOW FM or ANCHORED ENDS, a pivot failing
+ * `RE_CHECK` taking SOLVE, the mask aside, then THE MONOTONE MOVE, then
+ * HELLY, WINDOW FM or ANCHORED ENDS.
  *
- * ENDS: a literal holding `x` once bounds a form `a·x + w` of `x` from
- * below or above, strictly or not, by a term free of `x`, its END — an
- * order atom holding `x` on one side alone, affine or scaled, as written,
- * or a BOUNDARY disequation `¬(x = 0)` or `¬(x = 2ⁿ − 1)` on the form `x`.
+ * ENDS: a literal holding `x` bounds a form `a·x + w` of `x` from below or
+ * above, strictly or not, by a term free of `x`, its END — an order atom
+ * holding `x` on one side alone, affine or scaled, as written, or a
+ * BOUNDARY disequation `¬(x = 0)` or `¬(x = 2ⁿ − 1)` on the form `x`; and
+ * an order atom `α < β` without a written end on the form `x`, `x` on one
+ * side or on both, READ THROUGH A SPELLING — `α < α ⊟ β`, `β ⊟ α ⊟ 1 < β`,
+ * `β′ < α′`, `(α ⊟ β)′ < α′` or `β′ < α ⊟ β`, each exactly `α < β` — whose
+ * one side is the form `x` and the other free of `x`: `x′ < u` is
+ * `u′ < x`, `¬(x ⊞ y < x)` is `¬(y′ < x)`. Its end is one term, the free
+ * side, its complement, or the difference of the two rests. A literal's
+ * ends are adjacent, the written one first, at most one on the form `x`.
  * A GROUP is the ends on one form, compared as `same_form` compares them.
  * COUNT's bound groups are the groups' written ends; FM's bounds, the
  * PLAIN BOUNDS the other moves read and the sources of the static ranges
@@ -210,21 +218,24 @@ struct isolation {
  * conjunct that its sides' ranges decide, read from the OTHER literal
  * conjuncts, drops when `T` and makes the part `F` when `F`; an order atom
  * `l < r` is `T` at `hi(l) < lo(r)`, `F` at `lo(l) ≥ hi(r)`, an equation `T`
- * when the range of its difference is `[0, 0]` and `F` when it holds no `0`.
+ * when the range of its difference is `[0, 0]` and `F` when it holds no `0`;
+ * an order atom with an end on the form `x` read through a spelling is
+ * decided by that end too, on the ranges of its two sides.
  * The first round tries every
  * literal, a later one those built since and the holders of each variable
  * whose range changed.
  *
  * THE MONOTONE MOVE: every literal holding `x` a plain bound of FM's or a
  * literal with a DIRECTION, read on demand from the literal and never
- * stored, at least one and all of one direction. A term is INCREASING in
+ * stored, at least one and all of one direction; a literal with an end on
+ * the form `x` is a bound, never asked for a direction. A term is INCREASING in
  * `x` when it is `x`; `min` or `max` of increasing terms and terms free of
  * `x`, one increasing; `p ≫ k` or `p / c` over an increasing `p`, `k` a
  * constant and `c` a nonzero one; or a sum read on its form as a monus
  * `s ∸ t` (`form_row_of`, `k = 1`, no rest), `s` increasing or free of `x`
  * and `t` decreasing or free of `x`. DECREASING swaps the two words, and a
  * complement `p′` swaps them for `p`. LOCAL: a sum of form `x − r` is
- * increasing beside a plain lower bound whose end, as written or after
+ * increasing beside a plain lower bound whose end, as it stands or after
  * strictness, has the form `AF(r)`, one of form `r − x` decreasing beside
  * such an upper bound, the complement of either with the reverse trend,
  * and a literal resting on one is anchored on that side, `r` its anchor
@@ -447,7 +458,9 @@ struct isolation {
  * keys memoised. Every test on a variable is a scan of its stored
  * occurrences, redone only after a move touched one of its conjuncts, as
  * is the scan that reads its ends into their groups, one form comparison
- * per end and group. The
+ * per end and group, and per order atom without a written end on `x` the
+ * coefficients and rests of the spellings' sides compared, one term built
+ * when one is the form `x`. The
  * guard on SOLVE reads cached free-variable sets of the atoms mentioning
  * `x` before anything is dropped or substituted, the arm-wise test one
  * direction per literal it reads; the MULTIPLE scans the
