@@ -3218,6 +3218,9 @@ int repl_evaluator<BAs...>::run_commands(const std::string& src) {
 	// (reading_share), with its share of what eval() read before.
 	using clock = std::chrono::steady_clock;
 	const auto reading = clock::now();
+	// A finite-trace read is named once per line: the parse below is one
+	// of the passes that may name it, so the set is cleared before it.
+	finite_trace_warned().clear();
 	std::vector<size_t> lengths;
 	// make_cli() already prints its own report (see its own comment);
 	// eval()'s result<int> return carries REPL quit codes, not a report.
