@@ -177,10 +177,12 @@ result<tref> anti_prenex(tref phi, const keep_functional_fn<node>& kf,
 	DBG(assert(tree<node>::use_hooks);)
 	phi = tree<node>::trim_right_sibling(phi);
 	const call_scope call(time_limit);
-	auto warn_if_expired = [&r] {
+	auto warn_if_expired = [&r, time_limit] {
 		if (time_limit_expired())
 			r.warning("anti-prenexing hit its time limit; the result is "
-				"partly pushed");
+				"partly pushed", {{ label::limit, size_t(std::chrono::
+					duration_cast<std::chrono::seconds>(time_limit)
+					.count()) }});
 	};
 	// 0. Binder ids by depth: it makes every later substitution
 	//    capture-safe and lets alpha-variants share one node (§3).

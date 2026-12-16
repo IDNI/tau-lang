@@ -2,15 +2,17 @@
 
 /**
  * @file options.h
- * @brief Anti-prenexing foundations: the eleven knobs of the §1 ctx table as
- * process-wide defaults, plain `inline` globals in a dependency-free header.
+ * @brief Anti-prenexing foundations: the eleven knobs of the §1 ctx table and
+ * the default of §3 `time_limit` as process-wide defaults, plain `inline`
+ * globals in a dependency-free header.
  *
- * `ctx::for_component` (ctx.h) copies the first six into a component's ctx
- * when the component is set up. The last five are read bare wherever they
- * are used. `propagate_growth`, which belongs to `SIMPLIFY`, `pin_width_max`,
- * which belongs to the pin sites, and `absorb_occ_max` and `guard_size_max`,
- * which belong to the result joins, run in every phase, with or without a
- * ctx; `expand_case_max`'s budget spans the components of a call.
+ * `ctx::for_component` (ctx.h) copies the first six knobs into a component's
+ * ctx when the component is set up. The other five are read bare wherever
+ * they are used. `propagate_growth`, which belongs to `SIMPLIFY`,
+ * `pin_width_max`, which belongs to the pin sites, and `absorb_occ_max` and
+ * `guard_size_max`, which belong to the result joins, run in every phase,
+ * with or without a ctx; `expand_case_max`'s budget spans the components of
+ * a call.
  *
  * Every knob is a size or count limit. Exhausting one costs precision, never
  * soundness: the algorithm can always exit gracefully by re-wrapping the
@@ -83,6 +85,11 @@ inline size_t absorb_occ_max = 32;
 /// treat as one unit with its `neg(g)`. Not a component knob: read bare,
 /// here. Precision, never soundness.
 inline size_t guard_size_max = 32;
+
+/// §3 `time_limit`'s default, in seconds, for a call that passes none; 0 is
+/// no limit. Past it the call returns its partly pushed formula, sound as it
+/// stands (invariant 3), and warns.
+inline size_t time_limit_sec = 0;
 
 } // namespace idni::tau_lang::anti_prenexing
 

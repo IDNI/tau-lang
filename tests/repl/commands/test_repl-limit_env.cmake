@@ -38,6 +38,7 @@ set(TAU_ENV_LIMIT_ROWS
 	"ltl_mealy_max_edges|TAU_LTL_MEALY_MAX_EDGES|7|ltl-mealy-max-edges|7|ltl-mealy-max-edges|9"
 	"compile_max_table_edges|TAU_COMPILE_MAX_TABLE_EDGES|7|compile-max-table-edges|7|compile-max-table-edges|9"
 	"compile_build_timeout|TAU_COMPILE_BUILD_TIMEOUT|7|compile-build-timeout|7|compile-build-timeout|9"
+	"normalize_timeout|TAU_NORMALIZE_TIMEOUT|7|normalize-timeout|7|normalize-timeout|9"
 	"bf_dependence_max_nodes|TAU_BF_DEPENDENCE_MAX_NODES|7|bf-dependence-max-nodes|7|bf-dependence-max-nodes|9"
 	"log_max_nodes|TAU_LOG_MAX_NODES|7|log-max-nodes|7|log-max-nodes|9"
 	"bv_blastdepth|TAU_BV_BLASTDEPTH|7|bv-blastdepth|7|bv-blastdepth|9"

@@ -178,12 +178,14 @@ tref fold_trivial_quantifiers(tref fm);
  * @brief Normalize a non-temporal formula.
  *
  * Assumes the formula contains no `always`/`sometimes` quantifiers. Applies
- * `anti_prenexing::anti_prenex` with no time limit. Cached under
- * `TAU_CACHE`, the result also as its own key.
+ * `anti_prenexing::anti_prenex` under its default time limit, the
+ * `normalize-timeout` option. Cached under `TAU_CACHE`, the result also as
+ * its own key.
  *
- * When the algebra cut off a question of the entry and the result still holds
- * a quantifier, the budget is reported as exhausted
- * (`note_time_budget_exhausted`, bounded_call.h) with the algebra's message.
+ * When the entry passed that time limit, or the algebra cut off a question
+ * of the entry, and the result still holds a quantifier, the budget is
+ * reported as exhausted (`note_time_budget_exhausted`, bounded_call.h) with
+ * the normalizer's or the algebra's message.
  *
  * `tau::reget` is deliberately not applied to the result: it would strip the
  * explicit bitwidth subtypes of bitvector-typed nodes.

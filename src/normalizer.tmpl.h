@@ -857,6 +857,15 @@ tref eliminate_functional_quantifiers(tref fm) {
 }
 
 // Assumes that the formula passed does not have temporal quantifiers
+/// The UNKNOWN message recorded when a normalization passes its
+/// `normalize-timeout` budget.
+inline std::string normalize_timeout_message() {
+	return "UNKNOWN: a normalization passed its time budget "
+		"(normalize-timeout, "
+		+ std::to_string(anti_prenexing::time_limit_sec)
+		+ " s; 0 = unbounded), so no answer is given";
+}
+
 // This normalization will not perform the temporal normalization
 /** @internal @copydoc normalize_non_temp @endinternal */
 template <NodeType node>
@@ -893,13 +902,17 @@ result<tref> normalize_non_temp(tref fm) {
 	{
 		auto sg = r.open("anti_prenex");
 		auto pushed = anti_prenexing::anti_prenex<node>(fm);
-		for (const auto& n : pushed.report().nodes())
-			if (n.tag == code::warning && node_attr_value(
-				pushed.report(), n, label::timeout))
-			{
+		for (const auto& n : pushed.report().nodes()) {
+			if (n.tag != code::warning) continue;
+			if (node_attr_value(pushed.report(), n, label::limit)) {
+				cut_off = normalize_timeout_message();
+				break;
+			}
+			if (node_attr_value(pushed.report(), n, label::timeout)) {
 				cut_off = pushed.report().str(n.key);
 				break;
 			}
+		}
 		TAU_TRY(result, std::move(pushed));
 	}
 	LOG_DEBUG << "Quantifiers pushed and eliminated: " << LOG_FM(result);

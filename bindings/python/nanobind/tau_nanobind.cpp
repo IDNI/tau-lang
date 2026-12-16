@@ -400,6 +400,11 @@ NB_MODULE(tau, m) {
 			"Seconds the cmake build of compile may take before it is "
 			"stopped (--compile-build-timeout); default 3600, "
 			"0 = no timeout." },
+		{ "set_normalize_timeout",
+			&tau_api::set_normalize_timeout,
+			"Seconds the quantifier elimination of one normalization "
+			"may take before a quantifier it leaves answers UNKNOWN "
+			"(--normalize-timeout); default 0, 0 = no limit." },
 		{ "set_bf_dependence_max_nodes",
 			&tau_api::set_bf_dependence_max_nodes,
 			"BDD nodes built to tell whether a Boolean function "

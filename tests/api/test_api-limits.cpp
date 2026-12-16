@@ -713,7 +713,7 @@ TEST_SUITE("Tau API - runtime limits") {
 			"ltl_mealy_max_edges", "compile_max_table_edges",
 			"ltl_max_observations", "ltl_data_game_max_combinations",
 			"bf_dependence_max_nodes", "max_blast_reentry_depth",
-			"log_max_nodes" })
+			"log_max_nodes", "normalize_timeout" })
 		{
 			CAPTURE( n );
 			CHECK( seen.contains(n) );

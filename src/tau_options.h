@@ -138,6 +138,11 @@ inline const option_set tau_core_option_set{ {
 	{ "max-constant-size", "solver", std::size_t{ max_constant_size },
 		"largest region of fresh values, in tree nodes, a run keeps "
 		"across steps (0 = unlimited)" },
+	{ "normalize-timeout", "solver",
+		std::size_t{ anti_prenexing::time_limit_sec },
+		"seconds the quantifier elimination of one normalization may "
+		"take; a quantifier it leaves then answers UNKNOWN "
+		"(0 = no limit)" },
 	{ "lean-decide-crosscheck", "solver", false,
 		"re-decide the lean constant tests through the full "
 		"normalization and report a disagreement" },
@@ -346,6 +351,8 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("max-enum-steps", max_enum_steps, hook));
 	TAU_TRY_VOID(repo.bind("max-rewrite-rounds", max_rewrite_rounds, hook));
 	TAU_TRY_VOID(repo.bind("max-constant-size", max_constant_size, hook));
+	TAU_TRY_VOID(repo.bind("normalize-timeout",
+		anti_prenexing::time_limit_sec, hook));
 	TAU_TRY_VOID(repo.bind("lean-decide-crosscheck",
 		lean_decide_crosscheck_param, hook));
 	TAU_TRY_VOID(repo.bind("max-consistency-subsets",

@@ -26,8 +26,8 @@ COUNT_SETTERS = (
 	"set_ltl_data_game_max_combinations", "set_ltl_max_observations",
 	"set_ltl_mealy_max_states", "set_ltl_mealy_max_edges",
 	"set_compile_max_table_edges", "set_compile_build_timeout",
-	"set_bf_dependence_max_nodes", "set_max_blast_reentry_depth",
-	"set_log_max_nodes",
+	"set_normalize_timeout", "set_bf_dependence_max_nodes",
+	"set_max_blast_reentry_depth", "set_log_max_nodes",
 )
 
 # The shipped default of each count setter, restored after the round trip.

@@ -78,7 +78,8 @@ namespace idni::tau_lang::anti_prenexing {
  *            resolved, a closed piece of it still folding (§1). The default
  *            keeps nothing
  * @param time_limit §3 `time_limit`, the one cutoff on the call's total
- *            work, none by default. A check point past it takes its
+ *            work, by default `time_limit_sec` seconds (options.h), none
+ *            when that is 0. A check point past it takes its
  *            graceful exit and no computation it cuts short writes a table
  *            entry; the push runs on and the call returns its partly pushed
  *            formula, sound as it stands (invariant 3). The clock is read
@@ -91,15 +92,17 @@ namespace idni::tau_lang::anti_prenexing {
  *            started inside another ends by the earlier of its own deadline
  *            and the enclosing call's
  * @return the anti-prenexed formula, a `wff` node, with one warning in the
- *         report when a check point found @p time_limit past; an internal
+ *         report when a check point found @p time_limit past, its
+ *         `label::limit` the limit in whole seconds; an internal
  *         error, with no value, when the call met a FAIL (§7): a node routed
  *         to a method that cannot read it, a bug and never a verdict
  */
 template <NodeType node>
 result<tref> anti_prenex(tref phi,
 	const keep_functional_fn<node>& kf = keep_no_functional<node>,
-	std::chrono::steady_clock::duration time_limit =
-		std::chrono::steady_clock::duration::max());
+	std::chrono::steady_clock::duration time_limit = time_limit_sec == 0
+		? std::chrono::steady_clock::duration::max()
+		: std::chrono::seconds(time_limit_sec));
 
 /**
  * @brief §3 `DECIDE_LEFTOVERS(φ)`, phase 5 and the phase 1 exit: the finite

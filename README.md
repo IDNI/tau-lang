@@ -1261,6 +1261,7 @@ The limits of the engine:
 | `max-probe-steps` | 10000 |
 | `max-rewrite-rounds` | 0 (unlimited) |
 | `max-constant-size` | 2000 |
+| `normalize-timeout` | 0 (no limit) |
 | `cache-bound` | 4096 (0 = unbounded) |
 | `bf-dependence-max-nodes` | 65536 |
 | `log-max-nodes` | 10000 |
@@ -3655,6 +3656,7 @@ over the variable:
 | -j, --max-consistency-subsets | cap k-ary consistency subset checks per atom group in LTL(ABA) synthesis (default 4096; 0 = unlimited) |
 | -n, --max-cover-products      | cap the ABA oracle's mixed-type coverage expansion (default 256; 0 = unlimited) |
 | -u, --max-constant-size       | largest region of fresh values, in tree nodes, a run keeps across steps; past it new values come from the general solver (default 2000; 0 = unlimited) |
+|     --normalize-timeout       | seconds the quantifier elimination of one normalization may take; a quantifier it leaves then makes the command answer UNKNOWN, naming the limit (default 0; 0 = no limit) |
 | -A, --cache-bound             | bound the string-keyed synthesis caches, FIFO eviction (default 4096; 0 = unbounded) |
 | -T, --ltl-timeout             | wall-clock cap in seconds on each `ltlsynt` call and each data game (default 60; 0 = no watchdog) |
 | -L, --ltl-alg                 | omcat synthesis algorithm: `A`, `B`, `D` or `auto` (default `auto`)     |
@@ -4048,6 +4050,11 @@ oracle. 256 by default.
 run keeps across steps. Each value a run commits shrinks the region, which
 grows with it. Past the cap the run stops tracking it, and new values come
 from the general solver. 2000 by default, 0 = unlimited.
+
+* `normalize-timeout`: seconds the quantifier elimination of one
+normalization may take. Past it the elimination stops with the formula it has
+reached. When that formula still holds a quantifier, the command answers
+UNKNOWN, naming the limit. 0 by default, 0 = no limit.
 
 * `cache-bound`: bound on the string-keyed synthesis caches, with FIFO
 eviction. 4096 by default. 0 = unbounded.

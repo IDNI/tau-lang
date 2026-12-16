@@ -292,6 +292,8 @@ constexpr count_setter count_setters[] = {
 		&tau_api::get_ltl_qe_max_vars },
 	{ "set_ltl_max_refinement_rounds", &tau_api::set_ltl_max_refinement_rounds,
 		&tau_api::get_ltl_max_refinement_rounds },
+	{ "set_normalize_timeout", &tau_api::set_normalize_timeout,
+		&tau_api::get_normalize_timeout },
 	{ "set_bf_dependence_max_nodes", &tau_api::set_bf_dependence_max_nodes,
 		&tau_api::get_bf_dependence_max_nodes },
 	{ "set_log_max_nodes", &tau_api::set_log_max_nodes,

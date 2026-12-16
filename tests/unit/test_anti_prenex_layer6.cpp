@@ -288,7 +288,12 @@ TEST_CASE("T1: past a zero limit an input that reaches the floor comes back "
 		CHECK(timed_out(r));
 		size_t warnings = 0;
 		for (const auto& n : r.report().nodes())
-			if (n.tag == code::warning) ++warnings;
+			if (n.tag == code::warning) {
+				++warnings;
+				// the mark tells the time limit from a cut question
+				CHECK(node_attr_value(r.report(), n, label::limit)
+					== int64_t{ 0 });
+			}
 		CHECK(warnings == 1);
 		CHECK(matches_tree_mod_and_or(r.value(), parse(want)));
 		CHECK(fused_nnf(r.value()));

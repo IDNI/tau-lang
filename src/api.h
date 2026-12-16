@@ -467,6 +467,12 @@ struct api {
 	 */
 	static void set_compile_build_timeout(size_t seconds);
 	/**
+	 * @brief Seconds the quantifier elimination of one normalization may
+	 * take (`anti_prenexing::time_limit_sec`); past it a quantifier it
+	 * leaves makes the command answer UNKNOWN. Default 0, 0 = no limit.
+	 */
+	static void set_normalize_timeout(size_t seconds);
+	/**
 	 * @brief Cap on the BDD nodes the syntactic variable simplification
 	 * builds to tell whether a Boolean function depends on a variable
 	 * (`bf_dependence_max_nodes`); past it the question is left open.
@@ -642,6 +648,9 @@ struct api {
 	/// The effective build timeout of `tau compile` in seconds
 	/// (default 3600, 0 = no timeout).
 	static size_t get_compile_build_timeout();
+	/// The effective time limit of the quantifier elimination of one
+	/// normalization in seconds (default 0, 0 = no limit).
+	static size_t get_normalize_timeout();
 	/// The effective BDD node cap of the variable-dependence test
 	/// (default 65536, 0 = unlimited).
 	static size_t get_bf_dependence_max_nodes();
