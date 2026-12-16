@@ -1108,6 +1108,12 @@ result<codegen_result> gen_spec(
 		verb + ": cannot create output dir " + bdir.string()
 		+ ": " + ec.message());
 
+	// The marker first: a write that fails below leaves a directory `tau gen`
+	// made, and the marker lets a later `tau gen -o` into it.
+	TAU_TRY(bool marker_written, compile_detail::write_artifact_text(
+		bdir / compile_detail::artifact_marker_file, "tau artifact\n", verb));
+	(void)marker_written;
+
 	// 4. Emit the artifact's main.cpp: the table main playing the
 	// strategy, or the solving main.
 	{
@@ -1132,11 +1138,6 @@ result<codegen_result> gen_spec(
 	TAU_TRY(bool presets_written, compile_detail::write_artifact_presets(
 		bdir.string(), verb));
 	(void)presets_written;
-
-	// Last, the marker that lets a later `tau gen -o` into this directory.
-	TAU_TRY(bool marker_written, compile_detail::write_artifact_text(
-		bdir / compile_detail::artifact_marker_file, "tau artifact\n", verb));
-	(void)marker_written;
 
 	codegen_result res;
 	res.exe_path = bdir.string();
