@@ -975,15 +975,27 @@ const trefs& get_free_vars(tref n) {
 			t.is(tau::bf_fall) || t.is(tau::bf_fex);
 	};
 	subtree_unordered_map<node, subtree_set<node>> memo;
-	// `spine`: m continues a chain of the same connective as its parent
-	// (the right operand of `a && (b && (c && ...))`). Its free-variable
-	// set is a suffix of the parent's; publishing it at every spine node
-	// would store k sets of size O(k) for a k-chain. Such nodes still
-	// read the cache (a chain that was a whole constant one step earlier
-	// is cached as the top-level result) but do not publish.
-	std::function<const subtree_set<node>&(tref, bool)> walk =
-		[&](tref m, bool spine) -> const subtree_set<node>& {
-		if (auto it = memo.find(m); it != memo.end()) return it->second;
+	// The walk keeps its own stack of frames instead of recursing: a deeply
+	// unrolled formula (`o1[t] = o1[t-2000]` is a chain of thousands of
+	// conjuncts) is as deep as its chain is long, and a recursive walk
+	// overflowed the call stack on it. Each frame is the state of one node
+	// whose children are still being visited, in the order the recursion
+	// visited them, so the sets merged and the entries published are the
+	// same. The loop polls the limits of the command, as the walk builds
+	// no node that would.
+	using child_it = decltype(tau::get(n).children().begin());
+	struct frame {
+		tref m;
+		bool spine, connective, binder;
+		child_it next, last;
+		subtree_set<node> result;
+	};
+	std::vector<frame> stack;
+	// Enters m: true when its set is already in `memo` (memoized, or taken
+	// from the per-node cache); false when a frame was pushed for it, to
+	// be finished by the loop below.
+	auto enter = [&](tref m, bool spine) -> bool {
+		if (memo.find(m) != memo.end()) return true;
 		const auto& t = tau::get(m);
 		// Connective and binder nodes are the only ones consulted in and
 		// published to the per-node cache: the walk fans out there, so that
@@ -992,7 +1004,8 @@ const trefs& get_free_vars(tref n) {
 		// entry per node (an insertion here, a visit in every
 		// garbage-collection sweep) off the paths made of small formulas.
 		const bool connective = t.is(tau::wff_and) || t.is(tau::wff_or);
-		const bool cacheable = connective || is_binder(t);
+		const bool binder = is_binder(t);
+		const bool cacheable = connective || binder;
 		// A subtree's free-var set is intrinsic to it (see above), so a
 		// result the per-node cache already holds -- from an earlier call
 		// on this or on an enclosing formula -- is valid here as well:
@@ -1006,22 +1019,16 @@ const trefs& get_free_vars(tref n) {
 			subtree_set<node> vars;
 			cached->second.for_each_tref(
 				[&](tref t) { vars.insert(t); });
-			return memo.emplace(m, std::move(vars)).first->second;
+			memo.emplace(m, std::move(vars));
+			return true;
 		}
-		subtree_set<node> result;
-		if (is_binder(t)) {
-			// Fresh scope: only this binder's own subtree feeds it,
-			// mirroring the original push-scope-then-pop-and-merge.
-			for (tref c : t.children())
-				for (tref v : walk(c, false)) result.insert(v);
-			if (tref var = t.find_top(
-				(bool(*)(tref)) is_var_or_capture<node>); var)
-			{
-				if (auto it2 = result.find(var); it2 != result.end())
-					result.erase(it2);
-			}
-		} else if (is_var_or_capture<node>(m)) {
-			result.insert(m);
+		frame f{ m, spine, connective, binder,
+			t.children().end(), t.children().end(), {} };
+		// Fresh scope for a binder: only its own subtree feeds it,
+		// mirroring the original push-scope-then-pop-and-merge.
+		if (binder) f.next = t.children().begin();
+		else if (is_var_or_capture<node>(m)) {
+			f.result.insert(m);
 			// Deliberately not descending into m's children.
 		} else {
 			if (t.is(tau::BDD_ID)) {
@@ -1035,17 +1042,43 @@ const trefs& get_free_vars(tref n) {
 					for (tref v :
 						tau_term_bdd_handle<node>::get_free_tau_vars(
 							jt->second.get().b))
-						result.insert(v);
+						f.result.insert(v);
 			}
-			for (tref c : t.children()) {
-				// A wrapper (e.g. `wff`) between two connectives passes
-				// the spine flag through; a connective marks a child
-				// that wraps the same connective as its continuation.
-				const bool s = connective
-					? tau::get(c).child_is(t.is(tau::wff_and)
-						? tau::wff_and : tau::wff_or)
-					: spine;
-				for (tref v : walk(c, s)) result.insert(v);
+			f.next = t.children().begin();
+		}
+		stack.push_back(std::move(f));
+		return false;
+	};
+	// `spine`: m continues a chain of the same connective as its parent
+	// (the right operand of `a && (b && (c && ...))`). Its free-variable
+	// set is a suffix of the parent's; publishing it at every spine node
+	// would store k sets of size O(k) for a k-chain. Such nodes still
+	// read the cache (a chain that was a whole constant one step earlier
+	// is cached as the top-level result) but do not publish.
+	if (!enter(n, false)) while (!stack.empty()) {
+		poll_limits();
+		frame& f = stack.back();
+		if (f.next != f.last) {
+			const tref c = *f.next;
+			++f.next;
+			// A wrapper (e.g. `wff`) between two connectives passes
+			// the spine flag through; a connective marks a child
+			// that wraps the same connective as its continuation.
+			const bool s = f.binder ? false : f.connective
+				? tau::get(c).child_is(tau::get(f.m).is(tau::wff_and)
+					? tau::wff_and : tau::wff_or)
+				: f.spine;
+			if (!enter(c, s)) continue; // f may be invalid from here
+			for (tref v : memo.find(c)->second)
+				stack.back().result.insert(v);
+			continue;
+		}
+		if (f.binder) {
+			if (tref var = tau::get(f.m).find_top(
+				(bool(*)(tref)) is_var_or_capture<node>); var)
+			{
+				if (auto it2 = f.result.find(var); it2 != f.result.end())
+					f.result.erase(it2);
 			}
 		}
 		// Publish the result of a connective or binder node to the per-node
@@ -1055,17 +1088,21 @@ const trefs& get_free_vars(tref n) {
 		// cached and each miss re-walked every unchanged subtree; on an
 		// accumulating run that made the per-step cost superlinear in the
 		// number of accumulated clauses.
-		if (cacheable && !spine
-			&& free_vars_map.find(m) == free_vars_map.end())
+		if ((f.connective || f.binder) && !f.spine
+			&& free_vars_map.find(f.m) == free_vars_map.end())
 			// free_vars_map holds free_vars_ref (interned trefs), not a
 			// plain vector -- intern_free_vars shares one allocation with
 			// any equal set already published, same as the top-level
 			// write below.
-			free_vars_map.emplace(m,
-				intern_free_vars(sorted_trimmed(result)));
-		return memo.emplace(m, std::move(result)).first->second;
-	};
-	const subtree_set<node>& free_vars = walk(n, false);
+			free_vars_map.emplace(f.m,
+				intern_free_vars(sorted_trimmed(f.result)));
+		const tref m = f.m;
+		const auto& done = memo.emplace(m, std::move(f.result)).first->second;
+		stack.pop_back();
+		if (!stack.empty())
+			for (tref v : done) stack.back().result.insert(v);
+	}
+	const subtree_set<node>& free_vars = memo.find(n)->second;
 	trefs fv = sorted_trimmed(free_vars);
 	LOG_TRACE << "get_free_vars/fv: " << LOG_VAL(fv);
 	auto [it, _] = free_vars_map.emplace(n, intern_free_vars(std::move(fv)));

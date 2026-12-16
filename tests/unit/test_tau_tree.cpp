@@ -936,6 +936,67 @@ TEST_SUITE("get_free_vars edge inputs") {
 		REQUIRE(fv.size() == 1);
 		CHECK(get_var_name<node_t>(fv[0]) == "y");
 	}
+
+	// An unrolled lookback is a chain of conjuncts as long as the lookback
+	// (`o1[t] = o1[t-2000]` unrolls to thousands). The walk kept a call
+	// frame for each conjunct and overflowed the stack on a long chain; it
+	// keeps its own stack now, so the depth is bounded by memory only.
+
+	// a_1 && (a_2 && (... && a_n)), each a_i over its own variable: the
+	// right operand of every conjunction is the next one (the spine).
+	auto conjunct_chain = [](const std::string& prefix, size_t n) {
+		tref chain = x_eq_0((prefix + std::to_string(n - 1)).c_str());
+		for (size_t i = n - 1; i-- > 0; )
+			chain = tau::build_wff_and(
+				x_eq_0((prefix + std::to_string(i)).c_str()), chain);
+		return chain;
+	};
+
+	TEST_CASE("a conjunction chain of 200000 conjuncts has all its variables") {
+		const size_t n = 200000;
+		const trefs& fv = get_free_vars<node_t>(conjunct_chain("deep", n));
+		CHECK(fv.size() == n);
+		CHECK(std::is_sorted(fv.begin(), fv.end(), tau::subtree_less));
+	}
+
+	TEST_CASE("a short chain keeps its variables, a binder removes its own") {
+		// The control of the deep case: the same shape, small, and a
+		// binder over its first variable inside.
+		tref chain = conjunct_chain("short", 3);
+		const trefs& fv = get_free_vars<node_t>(chain);
+		REQUIRE(fv.size() == 3);
+		std::set<std::string> names;
+		for (tref v : fv) names.insert(get_var_name<node_t>(v));
+		CHECK(names == std::set<std::string>{"short0", "short1", "short2"});
+		tref x = tau::build_variable(std::string("short0"),
+			tau_type_id<node_t>());
+		const trefs& bound = get_free_vars<node_t>(tau::build_wff_ex(x, chain));
+		names.clear();
+		for (tref v : bound) names.insert(get_var_name<node_t>(v));
+		CHECK(names == std::set<std::string>{"short1", "short2"});
+	}
+
+	TEST_CASE("the walk stops at the time limit of the command") {
+		// The walk builds no node, so the polls of the tree store never
+		// reach it: it polls the limits itself. The formula is built before
+		// the command opens, then walked in a command whose time has
+		// already passed, with a whole poll period before the next check.
+		tref chain = conjunct_chain("limited", 20000);
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			limits().deadline = limits_state::clock::now();
+			limits_countdown = limits_poll_period;
+			try { get_free_vars<node_t>(chain); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK(reached == limit_kind::time);
+		// Outside a command the same formula is answered in full.
+		CHECK(get_free_vars<node_t>(chain).size() == 20000);
+	}
 }
 
 // ── direct coverage for live extractor/builder functions ─────────────
