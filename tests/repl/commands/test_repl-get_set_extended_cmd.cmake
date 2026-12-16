@@ -54,8 +54,13 @@ add_repl_test(get_cmd-ltl_ctl_star_tableau_max_states
 	"get ltl-ctl-star-tableau-max-states" "ltl-ctl-star-tableau-max-states: *64")
 add_repl_test(set_cmd-ltl_ctl_star_tableau_max_states
 	"set ltl-ctl-star-tableau-max-states 0" "ltl-ctl-star-tableau-max-states: *0")
-add_repl_test(get_cmd-ltl_guard_max_cubes  "get ltl-guard-max-cubes"  "ltl-guard-max-cubes: *512")
-add_repl_test(set_cmd-ltl_guard_max_cubes  "set ltl-guard-max-cubes 9" "ltl-guard-max-cubes: *9")
+# ltl-guard-max-cubes is gone: setting or reading it is an unknown option
+add_repl_test(get_cmd-ltl_guard_max_cubes_is_unknown "get ltl-guard-max-cubes"
+	"Unknown option \\(name=ltl-guard-max-cubes\\)"
+	NO_TRACE FAIL_REGEX "ltl-guard-max-cubes: ")
+add_repl_test(set_cmd-ltl_guard_max_cubes_is_unknown "set ltl-guard-max-cubes 9"
+	"Unknown option \\(name=ltl-guard-max-cubes\\)"
+	NO_TRACE FAIL_REGEX "ltl-guard-max-cubes: ")
 add_repl_test(help_set_lists_ltl_options "help set" "ltl-alg")
 add_repl_test(help_set_lists_time_limit "help set" "time-limit")
 add_repl_test(help_set_lists_memory_limit "help set" "memory-limit")

@@ -25,7 +25,7 @@ COUNT_SETTERS = (
 	"set_max_consistency_subsets",
 	"set_cache_bound", "set_max_cover_products", "set_max_constant_size",
 	"set_ltl_hoa_max_states", "set_ltl_ctl_star_tableau_max_states",
-	"set_ltl_guard_max_cubes", "set_ltl_max_refinement_rounds",
+	"set_ltl_max_refinement_rounds",
 	"set_ltl_self_check_steps",
 	"set_ltl_strategy_max_states", "set_ltl_fixed_step_split_max_bits",
 	"set_ltl_max_game_aps",
@@ -46,7 +46,7 @@ COUNT_DEFAULTS = {
 	"set_max_cover_products": 256,
 	"set_ltl_hoa_max_states": 4194304,
 	"set_ltl_ctl_star_tableau_max_states": 64,
-	"set_ltl_guard_max_cubes": 512, "set_ltl_max_refinement_rounds": 64,
+	"set_ltl_max_refinement_rounds": 64,
 	"set_ltl_self_check_steps": 64,
 	"set_ltl_strategy_max_states": 0,
 	"set_ltl_fixed_step_split_max_bits": 2,
@@ -198,6 +198,16 @@ def test_options():
 	assert verdict(tau.set_option("bv-defelim-max-atoms", "5")) == "5"
 	assert verdict(tau.set_option("bv-defelim-max-atoms", saved)) == saved
 
+# ltl-guard-max-cubes is gone (a HOA label is read into all its cubes): no
+# setter or getter, and no option of the name.
+def test_ltl_guard_max_cubes_is_gone():
+	for name in ("set_ltl_guard_max_cubes", "get_ltl_guard_max_cubes"):
+		assert not hasattr(tau, name), name
+	refused = tau.set_option("ltl-guard-max-cubes", "3")
+	assert not refused and refused.report.has_error, repr(refused)
+	assert not tau.get_option("ltl-guard-max-cubes")
+	assert "ltl-guard-max-cubes" not in tau.option_names()
+
 # ltl-qe-max-vars is gone: no setter or getter, and no option of the name.
 def test_ltl_qe_max_vars_is_gone():
 	for name in ("set_ltl_qe_max_vars", "get_ltl_qe_max_vars"):
@@ -213,6 +223,7 @@ def main():
 	test_memory_limit_is_answered()
 	test_removed_options_are_unknown()
 	test_options()
+	test_ltl_guard_max_cubes_is_gone()
 	test_ltl_qe_max_vars_is_gone()
 	print("Test passed!")
 

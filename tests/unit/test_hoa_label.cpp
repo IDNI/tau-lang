@@ -111,7 +111,9 @@ TEST_SUITE("hoa_label") {
 		auto n = hoa_label::read(negs);
 		REQUIRE(n.has_value());
 		CHECK(value(*n, 1)); // an even number of negations
-		CHECK(hoa_label::to_dnf(*n).has_value());
+		const hoa_label::dnf d = hoa_label::to_dnf(*n);
+		CHECK(dnf_value(d, 1));
+		CHECK_FALSE(dnf_value(d, 0));
 	}
 
 	TEST_CASE("[HL-05] ap_bound is one past the largest index") {
@@ -128,14 +130,13 @@ TEST_SUITE("hoa_label") {
 			CAPTURE(text);
 			auto e = hoa_label::read(text);
 			REQUIRE(e.has_value());
-			auto d = hoa_label::to_dnf(*e, 0);
-			REQUIRE(d.has_value());
+			const hoa_label::dnf d = hoa_label::to_dnf(*e);
 			auto t = strategy_minimize_detail::guard_table(text, n);
 			REQUIRE(t.has_value());
 			for (size_t bits = 0; bits < (size_t{ 1 } << n); ++bits) {
 				CAPTURE(bits);
 				bool v = value(*e, bits);
-				CHECK(dnf_value(*d, bits) == v);
+				CHECK(dnf_value(d, bits) == v);
 				CHECK((((*t)[bits / 64] >> (bits % 64)) & 1) == v);
 			}
 		}
