@@ -387,7 +387,11 @@ TEST_SUITE("LTL(ABA) open points: Algorithm D acceptance") {
 		const auto& G = parsed.value();
 		REQUIRE(G.num_states == 2);
 		CHECK_FALSE(G.acc_known);
-		CHECK_FALSE(alg_d_product_wins(G, 1, {0, 1}));
+		// No product game is built from it: an empty one would read as
+		// "the system wins nowhere", that is UNREALIZABLE.
+		std::vector<omcat::qlt_type3> T3(2);
+		CHECK(alg_d::build_product_game(G, 1, T3, {0, 1}, 1, 0)
+			.has_error());
 	}
 }
 
