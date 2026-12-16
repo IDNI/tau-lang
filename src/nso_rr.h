@@ -33,7 +33,7 @@ namespace idni::tau_lang {
  * ids of the rule body are first shifted above those of @p n, so the
  * expansion cannot capture an argument. Counts the application (and the hit,
  * when the tree changes) while `rule_counting` is set; with `TAU_CACHE` the
- * result is memoized per (rule, tree, `pack_widening_active`).
+ * result is memoized per (rule, tree, `pack_widening_active`, `use_hooks`).
  * @tparam node Tree node type.
  * @param r Rewriting rule to apply.
  * @param n Tree node to rewrite.
@@ -86,7 +86,7 @@ earlier_rule_check_counts& earlier_rule_checks();
  * Applies each rule in @p rs once to the result of the previous application;
  * a rule whose head is a reference whose signature occurs neither in @p n
  * nor in an applied rule body is skipped. With `TAU_CACHE` the result is
- * memoized per (rules, tree, `pack_widening_active`).
+ * memoized per (rules, tree, `pack_widening_active`, `use_hooks`).
  * @tparam node Tree node type.
  * @param rs Ordered set of rules to apply.
  * @param n Starting tree node.
