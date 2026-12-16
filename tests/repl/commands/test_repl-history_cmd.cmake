@@ -96,6 +96,14 @@ add_repl_test(history_ref_in_formula-missing "T. sat (%5) && T."
 # A missing entry refuses its command alone: the commands after it run.
 add_repl_test(history_ref_in_formula-missing_does_not_stop_the_line
 	"x = 0. sat (%3) && T. y = 0" "does not exist.*%2: y = 0" NO_FAIL_REGEX)
+# A term entry cannot stand as a formula, whatever the overflow mode: it is
+# refused as a command argument of the wrong type is, never pasted into the
+# formula.
+add_repl_test(history_ref_in_formula-term_entry "x & y. sat (%1) && x = 0."
+	"Argument has a wrong type" NO_FAIL_REGEX)
+add_repl_test(history_ref_in_formula-term_entry_overflow_off
+	"overflow off. x & y. sat (%1) && x = 0."
+	"Argument has a wrong type" NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(history_ref_in_formula-remainder_kept
 	"solve x:bv[8] % {3}:bv[8] = {1}:bv[8] && x:bv[8] < {5}:bv[8]."
 	"x := \\{ [14] \\}:bv\\[8\\]")

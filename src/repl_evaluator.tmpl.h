@@ -2132,6 +2132,15 @@ std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 		}
 		const size_t pos = *found;
 		if (!history_usable(H[pos]->get(), ref)) return std::nullopt;
+		// a reference standing as a formula holds a formula, as a command
+		// argument that is one does (get_); a stored bare call such as
+		// p(y) is a ref, which reads as a formula once its text is pasted
+		if (const auto& h = tau::get(H[pos]->get());
+			!h.is(tau::wff) && !h.is(tau::ref)) {
+			print_error(code::invalid_argument,
+				"Argument has a wrong type", {{label::value, ref}});
+			return std::nullopt;
+		}
 		expanded_history_refs_.push_back(pos);
 		// Under `overflow off`, and for an entry that holds a node marked
 		// exact, also inside its tau constants (off_history_exact), the
@@ -2276,7 +2285,9 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	// (expand_formula_history_refs checked that it may be used here)
 	const std::function<tref(tref)> history_lookup = [this](tref h) -> tref {
 		auto check = history_retrieve(tt(h));
-		return check ? check.value().first->get() : nullptr;
+		if (!check) return nullptr;
+		tref stored = check.value().first->get();
+		return tau::get(stored).is(tau::wff) ? stored : nullptr;
 	};
 	tref as_written = nullptr;
 	typename tau::get_options opts = {
