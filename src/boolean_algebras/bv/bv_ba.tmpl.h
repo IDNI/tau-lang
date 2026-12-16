@@ -54,6 +54,9 @@ result<bv> bv_constant_from_parse_tree(tref parse_tree, tref type_tree) {
 	return r.with_value(make_bitvector_value(bv_size, str, base));
 }
 
+// the grammar's `space`: what std::isspace accepts in the C locale
+inline constexpr const char* bv_literal_space = " \t\n\v\f\r";
+
 /**
  * @internal
  * @brief The spelling of a bitvector literal the parser is given: @p src
@@ -70,11 +73,9 @@ result<bv> bv_constant_from_parse_tree(tref parse_tree, tref type_tree) {
  * @endinternal
  */
 inline std::string canonical_bv_literal(const std::string& src) {
-	// the grammar's `space`: what std::isspace accepts in the C locale
-	static constexpr const char* blank = " \t\n\v\f\r";
-	const auto first = src.find_first_not_of(blank);
+	const auto first = src.find_first_not_of(bv_literal_space);
 	if (first == std::string::npos) return src;
-	const auto last = src.find_last_not_of(blank);
+	const auto last = src.find_last_not_of(bv_literal_space);
 	std::string s = src.substr(first, last - first + 1);
 	size_t at = 0;
 	int base = 10;
@@ -97,12 +98,17 @@ template<typename...BAs>
 requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv(const std::string& src,
 		tref type_tree) {
-	// Normalize 0x/0b prefixes to #x/#b for the bitvector parser
+	// A prefix starts at the first non-space, just like #x or #b.
+	// Keep the original positions for diagnostics on malformed input.
 	std::string normalized = src;
-	if (normalized.size() >= 2 && normalized[0] == '0'
-			&& (normalized[1] == 'x' || normalized[1] == 'X'
-			 || normalized[1] == 'b' || normalized[1] == 'B'))
-		normalized[0] = '#', normalized[1] = static_cast<char>(std::tolower(normalized[1]));
+	const auto at = src.find_first_not_of(bv_literal_space);
+	if (at != std::string::npos && at + 1 < src.size() && src[at] == '0') {
+		const char base = src[at + 1];
+		if (base == 'x' || base == 'X' || base == 'b' || base == 'B') {
+			normalized[at] = '#';
+			normalized[at + 1] = base == 'b' || base == 'B' ? 'b' : 'x';
+		}
+	}
 
 	// The canonical spelling first; a literal it does not give a constant
 	// for is read as written, so that its report names it as written.
