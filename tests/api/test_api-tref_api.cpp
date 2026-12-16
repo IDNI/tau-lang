@@ -949,6 +949,18 @@ TEST_SUITE("Tau API - tref - procedures") {
 		CHECK(tau_api::to_str(inferred_r.value()) == "x");
 		CHECK(!tau_api::infer(nullptr).has_value());
 	}
+	// A conflicting type annotation is a user type error, not an
+	// internal one.
+	TEST_CASE_FIXTURE(api_fixture, "infer reports a type conflict as a "
+		"type error") {
+		auto raw = tau_api::get_formula("infer_conflict_x:sbf = "
+			"infer_conflict_y:tau", false);
+		REQUIRE(raw.has_value());
+		auto inferred = tau_api::infer(raw.value());
+		CHECK(!inferred.has_value());
+		CHECK(report_has_code(inferred.report(), code::type_error));
+		CHECK(!report_has_code(inferred.report(), code::internal_error));
+	}
 	TEST_CASE_FIXTURE(api_fixture, "syntactic_term_simplification") {
 		auto t_r = tau_api::get_term("x & x", false);
 		REQUIRE(t_r.has_value());
