@@ -1018,7 +1018,7 @@ TEST_SUITE("ProcessQuantifierBlocks") {
 		tref res = process_quantifier_blocks<node_t>(fm,
 			eliminability<node_t>::arith_only()).value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	TEST_CASE("the empty analysis skips nothing") {
@@ -1736,7 +1736,7 @@ TEST_SUITE("coverage: remaining anti-prenex arms") {
 		tref fm = get_nso_rr(sample).value().main->get();
 		tref res = anti_prenex<node_t>(fm).value();
 		REQUIRE( res != nullptr );
-		CHECK( are_nso_equivalent<node_t>(res, fm) );
+		CHECK( are_nso_equivalent<node_t>(res, fm).value() );
 	}
 
 	// All-frozen early return: every block variable frozen means the
