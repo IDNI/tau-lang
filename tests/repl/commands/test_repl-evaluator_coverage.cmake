@@ -82,8 +82,9 @@ add_repl_test(evaluator_coverage-solve_without_a_solution
 add_repl_test(evaluator_coverage-solve_double_semantic_negation
 	"solve --(x = 0)" "solve read `--` as two semantic negations of its formula"
 	FAIL_REGEX "solution")
+# The browser REPL page shows a tab as spaces.
 add_repl_test(evaluator_coverage-solve_type_option_on_a_history_entry
-	"x:sbf = {a}:sbf. solve --sbf %1" "solution: [{]\n\tx := [{] a [}]:sbf\n[}]")
+	"x:sbf = {a}:sbf. solve --sbf %1" "solution: [{]\n[\t ]+x := [{] a [}]:sbf\n[}]")
 add_repl_test(evaluator_coverage-solve_type_option_contradicted_by_a_history_entry
 	"x = 0. solve --sbf %1" "solve names a type the formula contradicts \\(value=x\\)"
 	FAIL_REGEX "solution")
