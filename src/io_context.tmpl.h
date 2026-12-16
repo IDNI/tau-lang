@@ -5,6 +5,7 @@
 #include "adt_parser.generated.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 
 #undef LOG_CHANNEL_NAME
@@ -33,6 +34,15 @@ inline std::optional<std::string> console_input_stream::get() {
 		std::getline(std::cin, line);
 	}
 	term::disable_getline_mode();
+	// Only normal end of input is "". A failed read (stdin is a directory,
+	// an I/O error) must not look like it: with cin synced to stdio the
+	// error shows on the C stream, not as badbit.
+	if (!std::cin && (std::cin.bad() || std::ferror(stdin))) {
+		report rep;
+		rep.error(code::io_error, "failed to read from the standard input");
+		note_pending_report(std::move(rep));
+		return std::nullopt;
+	}
 	// only the first line read from stdin can start the input
 	static bool first_line = true;
 	if (first_line) first_line = false, term::drop_utf8_bom(line);
