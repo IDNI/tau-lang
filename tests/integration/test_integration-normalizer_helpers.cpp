@@ -621,6 +621,47 @@ TEST_SUITE("syntactic_variable_simplification outcomes") {
 		CHECK( bf_var_dependence<node_t>(small, x) == bf_dependence::depends );
 		CHECK( bf_var_dependence<node_t>(large, x) == bf_dependence::unknown );
 	}
+
+	// The cap holds inside one apply, not only between term nodes. A is the
+	// or of the products a_i b_i and B the same over c_i d_i; each is about
+	// 2^(m+1) nodes. The xor chains put the variables in the order a, c, b,
+	// d (reversed or not, the same chain), so A & B pairs the 2^m residuals
+	// of A after the a-block with those of B after the c-block: about 2^(2m)
+	// nodes from a single apply. A builder that tested the cap only after
+	// the apply returned would first build all of them. The small instance
+	// of the shape stays below the cap and is decided.
+	TEST_CASE("the node cap stops a single apply that explodes") {
+		auto term = [](size_t m) {
+			std::vector<std::string> order;
+			for (const char* blk : { "a", "c", "b", "d" })
+				for (size_t i = 1; i <= m; ++i)
+					order.push_back(blk + std::to_string(i));
+			std::string s1 = "x", s2 = "x", a, b;
+			for (const auto& v : order) s1 += " ^ " + v;
+			for (auto it = order.rbegin(); it != order.rend(); ++it)
+				s2 += " ^ " + *it;
+			for (size_t i = 1; i <= m; ++i) {
+				std::string n = std::to_string(i);
+				a += (i > 1 ? " | " : "") + std::string("(a") + n + " b" + n + ")";
+				b += (i > 1 ? " | " : "") + std::string("(c") + n + " d" + n + ")";
+			}
+			return parse_bf_or_fail(("(" + s1 + ") | ((" + a + ") (" + b
+				+ ")) | (" + s2 + ")").c_str());
+		};
+		const size_t saved = bf_dependence_max_nodes;
+		bf_dependence_max_nodes = size_t{1} << 16;
+		tref small = term(3), large = term(12);
+		REQUIRE( small != nullptr );
+		REQUIRE( large != nullptr );
+		tref x = tau::get(small).find_top([](tref n) {
+			return tau::get(n).is(tau::bf)
+				&& tau::get(n).child_is(tau::variable); });
+		REQUIRE( x != nullptr );
+		REQUIRE( tau::get(x)[0].to_str() == "x" );
+		CHECK( bf_var_dependence<node_t>(small, x) == bf_dependence::depends );
+		CHECK( bf_var_dependence<node_t>(large, x) == bf_dependence::unknown );
+		bf_dependence_max_nodes = saved;
+	}
 }
 
 // --- Boole decomposition on an atom that is gone after a substitution ---------

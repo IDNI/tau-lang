@@ -42,10 +42,18 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 	std::map<std::array<size_t, 3>, size_t> unique, memo;
 	subtree_map<node, size_t> atoms;
 	atoms.emplace(var, 0);
+	// Thrown by mk the moment the cap is passed. A single apply of two BDDs
+	// that are each below the cap can create as many nodes as the product of
+	// their sizes, so testing the cap only after build has applied a term
+	// node is too late: the memory would grow without a bound first.
+	struct cap_exceeded {};
 	auto mk = [&](size_t v, size_t lo, size_t hi) -> size_t {
 		if (lo == hi) return lo;
 		auto [it, added] = unique.emplace(std::array{ v, lo, hi }, nodes.size());
-		if (added) nodes.push_back({ v, lo, hi });
+		if (added) {
+			nodes.push_back({ v, lo, hi });
+			if (cap && nodes.size() > cap) throw cap_exceeded{};
+		}
 		return it->second;
 	};
 	// op: 0 = and, 1 = or, 2 = xor
@@ -57,6 +65,9 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 		if (a > b) std::swap(a, b);
 		auto key = std::array{ op, a, b };
 		if (auto it = memo.find(key); it != memo.end()) return it->second;
+		// The BDDs are std::vector/std::map entries, not tree nodes, so the
+		// tree store does not poll the limits of the command for them
+		poll_limits();
 		size_t v = std::min(nodes[a].v, nodes[b].v);
 		auto lo = [&](size_t x) { return nodes[x].v == v ? nodes[x].lo : x; };
 		auto hi = [&](size_t x) { return nodes[x].v == v ? nodes[x].hi : x; };
@@ -91,7 +102,9 @@ bf_dependence bf_var_dependence(tref term, tref var) {
 		done.emplace(n, r);
 		return r;
 	};
-	size_t root = build(term);
+	size_t root = 0;
+	try { root = build(term); }
+	catch (const cap_exceeded&) { return bf_dependence::unknown; }
 	if (failed) return bf_dependence::unknown;
 	if (root <= 1) return root ? bf_dependence::one : bf_dependence::zero;
 	return nodes[root].v == 0 ? bf_dependence::depends : bf_dependence::unknown;
