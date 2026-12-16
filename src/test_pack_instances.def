@@ -223,7 +223,7 @@ TAU_TEST_PACK_INST(2, std::optional<size_t> pack_owner_index<test_node_t >(size_
 TAU_TEST_PACK_INST(5, std::optional<std::pair<std::string, std::optional<unsigned short> > > pack_type_family_param<test_node_t >(tref))
 TAU_TEST_PACK_LIB(1, std::optional<std::vector<tref, std::allocator<tref> > > squeeze_positive_disjuncts<test_node_t >(tref, size_t))
 TAU_TEST_PACK_LIB(2, std::optional<tref> simplify_temporal_clause<test_node_t >(tref))
-TAU_TEST_PACK_LIB(7, std::pair<rr_sig, std::vector<std::pair<tau_parser_nonterminals::nonterminal, size_t>, std::allocator<std::pair<tau_parser_nonterminals::nonterminal, size_t> > > > get_ref_info<test_node_t >(tref))
+TAU_TEST_PACK_LIB(7, std::pair<rr_sig, std::vector<std::pair<tau_parser_nonterminals::nonterminal, size_t>, std::allocator<std::pair<tau_parser_nonterminals::nonterminal, size_t> > > > get_ref_info<test_node_t >(tref, bool))
 TAU_TEST_PACK_LIB(6, std::set<tref, idni::subtree_less<test_node_t >, std::allocator<tref> > get_exponent<test_node_t >(tref))
 TAU_TEST_PACK_INST(6, std::string const& get_var_name<test_node_t >(tref))
 TAU_TEST_PACK_LIB(2, std::string log_formula<test_node_t >(tref))
