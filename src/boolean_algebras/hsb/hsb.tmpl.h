@@ -481,6 +481,14 @@ inline std::optional<size_t> eval_var(const tt& v, linexpr_result& r) {
 			hsb_max_dimension);
 		return std::nullopt;
 	}
+	// A halfspace keeps a coefficient for every index up to its highest
+	// one, so even with no cap (hsb-max-dimension 0) an index that no
+	// coefficient vector can hold is refused; i + 1 would also wrap.
+	if (i >= std::vector<hsb_rational>{}.max_size()) {
+		r.refuse("the hsb variable is past the largest possible dimension",
+			digits);
+		return std::nullopt;
+	}
 	return i;
 }
 
