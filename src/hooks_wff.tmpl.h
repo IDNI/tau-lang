@@ -50,19 +50,19 @@ TAU_HOOKS_DEFINE_WFF_TRY(neq, wff_neq)
 /**
  * @brief The type whose BA answers for the comparison `a1 op a2`.
  *
- * The left operand's type normally decides, but a non-aba omega-categorical BA
- * answers from either side: its constants may sit on the right of an otherwise
- * untyped comparison.
+ * A free capture on the left may still be untyped. Use the type on the
+ * right in that case, so a bitvector comparison keeps its unsigned order.
+ * A non-aba omega-categorical BA still answers from either side.
  * @param a1 Left operand.
  * @param a2 Right operand.
- * @return The type id of @p a1, or that of @p a2 when only @p a2's type is a
- * non-aba omega-categorical one.
+ * @return The type id of the operand that determines the comparison.
  */
 template <NodeType node>
 static size_t comparison_ba_type(const tree<node>& a1, const tree<node>& a2) {
 	const size_t tl = a1.get_ba_type();
 	if (pack_type_is_non_aba_omcat<node>(tl)) return tl;
 	const size_t tr = a2.get_ba_type();
+	if (!tl || tl == untyped_type_id<node>()) return tr;
 	return pack_type_is_non_aba_omcat<node>(tr) ? tr : tl;
 }
 
