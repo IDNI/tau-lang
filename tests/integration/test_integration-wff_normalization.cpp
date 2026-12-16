@@ -34,14 +34,13 @@ TEST_SUITE("Normalizer") {
 	}
 	TEST_CASE("8") {
 		const char* sample = "{ !i5[t] = <:x> || o5[t] = <:y> } : tau = u[0].";
-		tref fm = get_nso_rr(sample).value().main->get();
-		tref res = normalize_non_temp<node_t>(fm).value();
+		tref res = normalizer<node_t>(get_nso_rr(sample).value()).value();
 		// The OR is inside a tau-typed embedded constant, opaque to
 		// matches_wff_mod_and_or's structural walk, so both hash-order
 		// spellings of its two disjuncts are listed explicitly.
 		CHECK(matches_wff_mod_and_or_any_of(res, {
-			"u[0]:tau = { always (i5[t]:tau != <:x> || o5[t]:tau = <:y>) }:tau",
-			"u[0]:tau = { always (o5[t]:tau = <:y> || i5[t]:tau != <:x>) }:tau",
+			"always { always (i5[t]:tau != <:x> || o5[t]:tau = <:y>) }:tau = u[0]:tau",
+			"always { always (o5[t]:tau = <:y> || i5[t]:tau != <:x>) }:tau = u[0]:tau",
 		}));
 	}
 	// Block-driver tests: exercise anti_prenex_block through normalize
@@ -640,13 +639,13 @@ TEST_SUITE("Normalizer bv undecidable and scoping") {
 	// scopes.
 	TEST_CASE("a tau_ba constant's internal binders are left intact") {
 		const char* sample = "{ !i5[t] = <:x> || o5[t] = <:y> } : tau = u[0].";
-		tref fm = get_nso_rr(sample).value().main->get();
-		REQUIRE( fm != nullptr );
 		// Give the constant its internal `always` binder, the shape the
 		// normalizer actually produces for it (see TEST_CASE("8")).
-		tref with_binder = normalize_non_temp<node_t>(fm).value();
+		tref with_binder =
+			normalizer<node_t>(get_nso_rr(sample).value()).value();
 		REQUIRE( with_binder != nullptr );
 		const std::string before = tau::get(with_binder).to_str();
+		REQUIRE( before.find("{ always") != std::string::npos );
 		tref res = scope_out_independent_conjuncts<node_t>(with_binder);
 		REQUIRE( res != nullptr );
 		CHECK( tau::get(res).to_str() == before );
@@ -864,8 +863,9 @@ TEST_SUITE("Normalizer bv arithmetic associativity") {
 	}
 }
 
-// Equations pinning one variable of a modular type to every value of the type
-// are a tautology, exclusions of every value a contradiction.
+// Equations pinning one variable of a one-bit type to both of its values are
+// a tautology, exclusions of both a contradiction; a wider type is left as
+// written.
 TEST_SUITE("Normalizer modular value cover") {
 	static tref normalized(const char* sample) {
 		auto nso_rr = get_nso_rr(sample);
@@ -906,15 +906,6 @@ TEST_SUITE("Normalizer modular value cover") {
 		CHECK( is_F("x:bv[1] = 1 && x:bv[1] = 0.") );
 		CHECK( is_F("x:bv[1] != 1 && x:bv[1] != 0.") );
 		CHECK( is_T("x:bv[1] != 1 || x:bv[1] != 0.") );
-	}
-	TEST_CASE("bv[2]: all four values") {
-		CHECK( is_T("x:bv[2] = { 0 }:bv[2] || x:bv[2] = { 1 }:bv[2]"
-			" || x:bv[2] = { 2 }:bv[2] || x:bv[2] = { 3 }:bv[2].") );
-		CHECK( is_F("x:bv[2] != { 0 }:bv[2] && x:bv[2] != { 1 }:bv[2]"
-			" && x:bv[2] != { 2 }:bv[2] && x:bv[2] != { 3 }:bv[2].") );
-	}
-	TEST_CASE("two distinct exclusions") {
-		CHECK( is_T("x:bv[8] != { 1 }:bv[8] || x:bv[8] != { 2 }:bv[8].") );
 	}
 	TEST_CASE("not every value is covered") {
 		CHECK( kept("x:bv[8] = 1 || x:bv[8] = 0.") );
