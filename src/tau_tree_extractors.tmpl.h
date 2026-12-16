@@ -1,10 +1,13 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <functional>
+#include <set>
+#include <string>
 
 #include "tau_tree.h"
 #include "definitions.h"
 #include "ltl_aba_limits.h"
+#include "reset_hooks.h"
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "extractors"
@@ -2211,6 +2214,18 @@ static tref guard_reads_past_end(tref fm) {
 	return rebuild(fm, 0);
 }
 
+// The reads warn_reads_outside_trace has named in the command being run, so
+// that the several passes of one command name each once. The REPL clears it
+// before each command and api::reset clears it, so an equal command, or one
+// after a reset, warns again.
+inline std::set<std::string>& finite_trace_warned() {
+	static thread_local std::set<std::string> warned;
+	static const bool reset_registered =
+		(on_reset([] { finite_trace_warned().clear(); }), true);
+	(void)reset_registered;
+	return warned;
+}
+
 // Warns, through @p r, of each plain read in @p fm that can fall outside a
 // finite trace where a missing value decides the answer: a forward read
 // (`x[t+1]`, false at the last step) or a fixed read past step 0 (`x[5]`,
@@ -2242,8 +2257,8 @@ static void warn_reads_outside_trace(tref fm, R& r, bool past_end,
 			&& t[0][0].child_is(tau::constraint)
 			&& t[0][0][0][0].is(tau::ctn_gteq); })) return;
 	// A formula passes here more than once (the parser, the api's
-	// inference, a decision): each read is named once per session.
-	static thread_local std::set<std::string> warned;
+	// inference, a decision): each read is named once per command.
+	auto& warned = finite_trace_warned();
 	if (warned.size() > 4096) warned.clear();
 	// the step from which the time constraint @p n holds (`[t >= k]`,
 	// `[t > k-1]`), or, with @p below, the step before which it holds
