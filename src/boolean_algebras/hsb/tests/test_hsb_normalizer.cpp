@@ -1,12 +1,12 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// Unit tests for try_normalize_hsb and the canonical decomposition algorithm.
+// Unit tests for normalize_hsb and the canonical decomposition algorithm.
 //
 // Properties verified:
 //   (N1) Semantic equivalence  — normalize(x) represents the same region as x.
 //   (N2) Idempotency           — normalize(normalize(x)) == normalize(x).
 //   (N3) Canonical form        — two semantically equal formulas produce ==
-//                                outputs from try_normalize_hsb.
+//                                outputs from normalize_hsb.
 //   (N4) Disjointness          — every pair of output clauses has empty meet.
 //   (N5) Phase-1 correctness   — hsb_halfspace::normalize() divides by the
 //                                absolute value of the highest-indexed coeff.
@@ -189,10 +189,10 @@ TEST_SUITE("hsb_normalizer — hsb_halfspace::operator<") {
 } // TEST_SUITE operator<
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — trivial and constant inputs
+// TEST SUITE: normalize_hsb — trivial and constant inputs
 // =============================================================================
 
-TEST_SUITE("hsb_normalizer — try_normalize_hsb trivial inputs") {
+TEST_SUITE("hsb_normalizer — normalize_hsb trivial inputs") {
 
 	TEST_CASE("bottom → bottom") {
 		CHECK(normal_form(hsb::bottom()) == hsb::bottom());
@@ -224,7 +224,7 @@ TEST_SUITE("hsb_normalizer — try_normalize_hsb trivial inputs") {
 } // TEST_SUITE trivial
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — (N1) Semantic equivalence
+// TEST SUITE: normalize_hsb — (N1) Semantic equivalence
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — (N1) semantic equivalence") {
@@ -305,7 +305,7 @@ TEST_SUITE("hsb_normalizer — (N1) semantic equivalence") {
 } // TEST_SUITE semantic-equivalence
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — (N2) Idempotency
+// TEST SUITE: normalize_hsb — (N2) Idempotency
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — (N2) idempotency") {
@@ -354,7 +354,7 @@ TEST_SUITE("hsb_normalizer — (N2) idempotency") {
 } // TEST_SUITE idempotency
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — (N3) Canonical form
+// TEST SUITE: normalize_hsb — (N3) Canonical form
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — (N3) canonical form") {
@@ -460,14 +460,12 @@ TEST_SUITE("hsb_normalizer — (N3) canonical form") {
 			return make_hs(w, 0.0);
 		};
 		auto b = ((lt0(0) & lt0(1)) | (lt0(2) & lt0(3))) | (lt0(4) & lt0(5));
-		auto n = idni::tau_lang::try_normalize_hsb(b);
-		REQUIRE(n.has_value());
-		CHECK(is_hsb_zero(*n & ~b));
-		CHECK(is_hsb_zero(b & ~*n));
-		auto c = idni::tau_lang::try_normalize_hsb(~b);
-		REQUIRE(c.has_value());
-		CHECK(is_hsb_zero(*c & b));
-		CHECK(is_hsb_one(*c | b));
+		const hsb n = idni::tau_lang::normalize_hsb(b);
+		CHECK(is_hsb_zero(n & ~b));
+		CHECK(is_hsb_zero(b & ~n));
+		const hsb c = idni::tau_lang::normalize_hsb(~b);
+		CHECK(is_hsb_zero(c & b));
+		CHECK(is_hsb_one(c | b));
 	}
 
 	TEST_CASE("the parity of 6 halfspaces has 32 cells") {
@@ -478,27 +476,32 @@ TEST_SUITE("hsb_normalizer — (N3) canonical form") {
 			auto h = make_hs(w, 0.0);
 			p = (p & ~h) | (~p & h);
 		}
-		auto n = idni::tau_lang::try_normalize_hsb(p);
-		REQUIRE(n.has_value());
+		const hsb n = idni::tau_lang::normalize_hsb(p);
 		std::vector<hsb> clauses;
-		collect_clauses(*n, clauses);
+		collect_clauses(n, clauses);
 		CHECK(clauses.size() == 32);
 	}
 
-	TEST_CASE("past hsb-max-dnf-clauses cells normalization gives up") {
+	// The option hsb-max-dnf-clauses is retired: with the value that used to
+	// make this normalization give up (UNKNOWN), it is normalized all the same.
+	TEST_CASE("hsb-max-dnf-clauses has no effect on the cells") {
 		auto saved = idni::tau_lang::hsb_max_dnf_clauses;
 		idni::tau_lang::hsb_max_dnf_clauses = 1;
 		auto a = make_hs({1.0, 0.0}, 0.0);
 		auto b = make_hs({0.0, 1.0}, 0.0);
-		CHECK(!idni::tau_lang::try_normalize_hsb((a & ~b) | (~a & b))
-			.has_value());
+		const hsb x = (a & ~b) | (~a & b);
+		const hsb n = idni::tau_lang::normalize_hsb(x);
+		CHECK(is_hsb_zero(n ^ x));
+		std::vector<hsb> clauses;
+		collect_clauses(n, clauses);
+		CHECK(clauses.size() == 2);
 		idni::tau_lang::hsb_max_dnf_clauses = saved;
 	}
 
 } // TEST_SUITE canonical-form
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — (N4) Disjointness of output clauses
+// TEST SUITE: normalize_hsb — (N4) Disjointness of output clauses
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — (N4) disjointness of output clauses") {
@@ -553,7 +556,7 @@ TEST_SUITE("hsb_normalizer — (N4) disjointness of output clauses") {
 } // TEST_SUITE disjointness
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — output structure
+// TEST SUITE: normalize_hsb — output structure
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — output structure") {
@@ -607,7 +610,7 @@ TEST_SUITE("hsb_normalizer — output structure") {
 } // TEST_SUITE output-structure
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — multi-dimensional
+// TEST SUITE: normalize_hsb — multi-dimensional
 // =============================================================================
 
 TEST_SUITE("hsb_normalizer — multi-dimensional inputs") {
@@ -664,7 +667,7 @@ TEST_SUITE("hsb_normalizer — multi-dimensional inputs") {
 } // TEST_SUITE multi-dimensional
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — boundary cells
+// TEST SUITE: normalize_hsb — boundary cells
 // =============================================================================
 
 // Whether @p p lies in the region of @p f.
@@ -680,7 +683,7 @@ static bool member(const hsb& f, const std::vector<idni::tau_lang::hsb_rational>
 	return false;
 }
 
-// try_normalize_hsb keeps every point of @p x, boundary points included, adds
+// normalize_hsb keeps every point of @p x, boundary points included, adds
 // none, and keeps no empty cell.
 static void check_boundary_preserved(const hsb& x) {
 	auto n = normal_form(x);
@@ -744,7 +747,7 @@ TEST_SUITE("hsb_normalizer — boundary cells") {
 } // TEST_SUITE boundary cells
 
 // =============================================================================
-// TEST SUITE: try_normalize_hsb — crossing boundaries
+// TEST SUITE: normalize_hsb — crossing boundaries
 // =============================================================================
 
 // The points of {-2, -1, -1/2, 0, 1/2, 1, 2}^dim, on and between the
@@ -765,7 +768,7 @@ static std::vector<std::vector<idni::tau_lang::hsb_rational>> grid(size_t dim) {
 	return pts;
 }
 
-// try_normalize_hsb gives the region of @p x, checked exactly through LRA and on
+// normalize_hsb gives the region of @p x, checked exactly through LRA and on
 // the points of grid(dim), in disjoint nonempty clauses.
 static void check_same_region(const hsb& x, size_t dim) {
 	auto n = normal_form(x);

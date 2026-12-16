@@ -46,19 +46,18 @@ inline size_t qlt_t3_encoding_cap = 20;
 inline size_t qlt_const_output_max = 100;
 
 /**
- * @brief Cap on the formula instances one decision by cells evaluates (the
- * quantifier elimination, the comparisons over named endpoints and the point
- * solver); past it the decision is left open. Bound to the option
- * `qlt-cells-budget`; 0 = unlimited.
+ * @brief Retired: bound to the option `qlt-cells-budget`, which has no
+ * effect. A decision by cells visits finitely many cells and stops at the
+ * time or memory limit of the command, never at a count.
  */
-inline size_t qlt_cells_budget = 1 << 16;
+inline size_t qlt_cells_budget = 0;
 
 /**
- * @brief Cap on the other free variables, and on the named endpoints, a
- * decision by cells ranges over; above it the decision is left open. Bound
- * to the option `qlt-cells-max-params`; 0 = unlimited.
+ * @brief Retired: bound to the option `qlt-cells-max-params`, which has no
+ * effect. A decision by cells ranges over any number of other free
+ * variables and named endpoints.
  */
-inline size_t qlt_cells_max_params = 2;
+inline size_t qlt_cells_max_params = 0;
 
 /// Effective T3 atom cap: `qlt_t3_encoding_cap` bounded by 30.
 inline int qlt_t3_encoding_cap_effective() {

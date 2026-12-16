@@ -10,12 +10,9 @@
 
 #include "boolean_algebras/hsb/hsb.h"
 
-// The normal form of x (try_normalize_hsb); the case fails when the
-// normalization gives up past hsb-max-dnf-clauses.
+// The normal form of x (normalize_hsb).
 inline idni::tau_lang::hsb normal_form(const idni::tau_lang::hsb& x) {
-	auto n = idni::tau_lang::try_normalize_hsb(x);
-	REQUIRE(n.has_value());
-	return *n;
+	return idni::tau_lang::normalize_hsb(x);
 }
 
 // The value of a test double as its literal reads, so 0.3 is 3/10: the

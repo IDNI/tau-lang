@@ -241,11 +241,11 @@ inline size_t infer_dim(tref n);
 /// Append the DNF of @p n to @p dnf (each clause a conjunction of halfspace
 /// nodes; an empty clause is true, no clause is false). A not_ node is
 /// expanded through @ref push_neg; a null @p n is bottom and adds nothing.
-/// The clause count can grow exponentially.
-/// @return false, with @p dnf incomplete, past `hsb-max-dnf-clauses` clauses.
-inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
+/// The clause count can grow exponentially; the walk polls the limits of the
+/// command, which are the only bound on it.
+inline void to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
 	poll_limits();
-	if (!n) return true;
+	if (!n) return;
 	auto k = static_cast<hsb::kind>(hsb_tree::get(n).value.nt);
 	switch (k) {
 	case hsb::kind::bot:
@@ -258,11 +258,8 @@ inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
 		break;
 	case hsb::kind::and_: {
 		std::vector<std::vector<tref>> left, right;
-		if (!to_dnf(hsb_tree::get(n).first(), left)) return false;
-		if (!to_dnf(hsb_tree::get(n).second(), right)) return false;
-		if (hsb_max_dnf_clauses && !left.empty() && right.size()
-			> (hsb_max_dnf_clauses - dnf.size()) / left.size())
-				return false;
+		to_dnf(hsb_tree::get(n).first(), left);
+		to_dnf(hsb_tree::get(n).second(), right);
 		// The negation of a normalized element is a product of its cells,
 		// disjoint, so nearly all of a large product is empty.
 		const bool prune = left.size() * right.size() > 64;
@@ -304,12 +301,13 @@ inline bool to_dnf(tref n, std::vector<std::vector<tref>>& dnf) {
 		break;
 	}
 	case hsb::kind::or_:
-		return to_dnf(hsb_tree::get(n).first(), dnf)
-			&& to_dnf(hsb_tree::get(n).second(), dnf);
+		to_dnf(hsb_tree::get(n).first(), dnf);
+		to_dnf(hsb_tree::get(n).second(), dnf);
+		break;
 	case hsb::kind::not_:
-		return to_dnf(push_neg(hsb_tree::get(n).first()), dnf);
+		to_dnf(push_neg(hsb_tree::get(n).first()), dnf);
+		break;
 	}
-	return !hsb_max_dnf_clauses || dnf.size() <= hsb_max_dnf_clauses;
 }
 
 /// Returns `¬n` with the negation pushed down to the halfspace leaves, each
@@ -433,7 +431,7 @@ inline hsb hsb_splitter(const hsb& x, splitter_type /*st*/) {
 
 	auto nnf = detail::to_nnf(x.root_ref());
 	std::vector<std::vector<tref>> dnf;
-	if (!detail::to_dnf(nnf, dnf)) return x;
+	detail::to_dnf(nnf, dnf);
 
 	for (auto& conj : dnf) {
 		std::vector<detail::linear_constraint> cs;

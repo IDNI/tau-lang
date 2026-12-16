@@ -49,8 +49,6 @@ constant_error(qint_closed_upper_bound qint "[0,1]" "Syntax Error: Unexpected '\
 constant_error(qint_open_lower_bound qint "(1,2)" "Syntax Error: Unexpected '\\('")
 constant_error(qint_name qint "x" "Syntax Error: Unexpected 'x'")
 
-constant_error(hsb_index_past_the_dimension hsb "x[5000] < 0"
-	"hsb variable is past hsb-max-dimension \\(value=5000 limit=4096\\)")
 constant_error(hsb_index_does_not_fit hsb "x[99999999999999999999999] < 0"
 	"index of an hsb variable does not fit \\(value=99999999999999999999999\\)")
 constant_error(hsb_zero_denominator hsb "x[0] < 1/0"

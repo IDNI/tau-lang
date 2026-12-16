@@ -96,14 +96,10 @@ struct ba_descriptor<hsb, node<PackBAs...>>
 	/// Source spelling of the bottom element.
 	static std::string literal_zero(tref) { return "bot"; }
 
-	/// The normal form of @p x; an UNKNOWN error past `hsb-max-dnf-clauses`
-	/// cells.
+	/// The normal form of @p x.
 	static result<hsb> normalize(const hsb& x) {
 		result<hsb> r;
-		auto n = try_normalize_hsb(x);
-		if (!n) return r.with_error(code::solver_error, "UNKNOWN: an hsb "
-			"constant needs more cells than hsb-max-dnf-clauses");
-		return r.with_value(*std::move(n));
+		return r.with_value(normalize_hsb(x));
 	}
 
 	/// A part of @p x below it (hsb_splitter); @p st is ignored. An UNKNOWN

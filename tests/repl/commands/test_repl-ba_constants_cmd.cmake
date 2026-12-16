@@ -493,13 +493,13 @@ add_repl_test(ba_qlt-control-solve_min_excluded_closed_bound
 	NO_TRACE FAIL_REGEX "solution: \\{|:=|Assertion|UNKNOWN")
 
 # Three named points are three constants, decided as `<:c>`, `<:d>` and
-# `<:e>` are: no cap of qlt-cells-max-params applies (the answer was
+# `<:e>` are: no cap applies (qlt-cells-max-params is retired; the answer was
 # "UNKNOWN: ... a qlt decision ranges over at most 2 named points
 # (qlt-cells-max-params) and this one has 3; try --qlt-cells-max-params 3").
 add_repl_test(ba_qlt-three_named_points_need_no_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"%1: T[\r\n]" NO_TRACE FAIL_REGEX "UNKNOWN|Error|Assertion")
-add_repl_test(ba_qlt-control-three_named_points_with_the_option
+add_repl_test(ba_qlt-three_named_points_with_the_retired_option
 	"valid ({c}:qlt < {d}:qlt && {d}:qlt <= {e}:qlt) -> {c}:qlt < {e}:qlt"
 	"%1: T[\r\n]" FLAGS --qlt-cells-max-params 3 NO_TRACE)
 # solve gives the names values (it answered "UNKNOWN: solve does not solve
@@ -804,13 +804,15 @@ add_repl_test(ba_hsb-sat "sat x : hsb != 0" ": T")
 add_repl_test(ba_hsb-fold_of_two_constants
 	"n { ((2*x[0] + 2*x[1] - 1/2 < 0 & -2*x[0] + 2*x[1] <= 0) | (-x[1] + 3/2 <= 0 | x[0] - x[1] + 1 < 0)) }:hsb & { ((-2*x[0] - x[1] - 1 <= 0 & x[0] + 1/2 < 0) & (-x[1] + 3 <= 0 | x[1] - 2 < 0)) }:hsb"
 	"& x\\[0\\] \\+ 0.5 < 0" FAIL_REGEX "UNKNOWN|bad_alloc" NO_TRACE TIMEOUT 300)
-add_repl_test(ba_hsb-dnf_cap_answers_unknown
+# hsb-max-dnf-clauses is retired: with 1, which used to answer "UNKNOWN: an hsb
+# constant needs more cells than hsb-max-dnf-clauses", the product is
+# normalized all the same, and nothing answers UNKNOWN.
+add_repl_test(ba_hsb-dnf_cap_has_no_effect
 	"set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb"
-	"UNKNOWN: an hsb constant needs more cells than hsb-max-dnf-clauses" NO_FAIL_REGEX)
-# The question is asked several times, and the REPL prints its UNKNOWN once.
-add_raw_repl_test(ba_hsb-dnf_cap_unknown_printed_once
+	"x\\[[01]\\]" FAIL_REGEX "UNKNOWN|Error" NO_TRACE)
+add_raw_repl_test(ba_hsb-dnf_cap_has_no_effect_no_unknown_printed
 	"${TAU_RUN} -c false -B false -e 'set hsb-max-dnf-clauses 1. n { (x[0] < 0 | x[1] < 0) }:hsb & { (x[0] - 1 < 0 | x[1] - 1 < 0) }:hsb' 2>&1 | grep -c 'UNKNOWN'; echo end"
-	"^1\nend" NO_FAIL_REGEX REQUIRES hsb)
+	"^0\nend" NO_FAIL_REGEX REQUIRES hsb)
 # A constant narrowed at every step keeps one bound per side, not one per step.
 add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
 	"run 20 steps G (o1[t]:hsb != 0 && o1[t]:hsb < o1[t-1]:hsb && o1[t]:hsb <= {x[0] < 1}:hsb)."
@@ -818,8 +820,12 @@ add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
 	NO_TRACE TIMEOUT 120)
 add_repl_test(ba_hsb-index_past_64_bits_is_refused
 	"n { x[99999999999999999999999] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
-add_repl_test(ba_hsb-index_past_the_dimension_is_refused
-	"n { x[4096] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
+# The dimension has no cap: x[4096] and x[5000] read (they were a parse error,
+# "the hsb variable is past hsb-max-dimension").
+add_repl_test(ba_hsb-index_past_the_old_dimension_cap_reads
+	"n { x[4096] < 0 }:hsb" "x\\[4096\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+add_repl_test(ba_hsb-index_5000_reads
+	"n { x[5000] < 0 }:hsb" "x\\[5000\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
 add_repl_test(ba_hsb-index_below_the_dimension_reads
 	"n { x[4095] < 0 }:hsb" "x\\[4095\\] < 0")
 # Normalizing skips the indices a formula does not mention in a loop: one
@@ -827,8 +833,6 @@ add_repl_test(ba_hsb-index_below_the_dimension_reads
 add_repl_test(ba_hsb-normalize_skips_unmentioned_indices_without_recursion
 	"n {x[0] < 0}:hsb & {x[20000] < 0}:hsb" "x\\[20000\\]"
 	FLAGS --hsb-max-dimension 0 FAIL_REGEX "Error|rror:")
-add_repl_test(ba_hsb-max_dimension_is_an_option
-	"n { x[3] < 0 }:hsb" "parsing a constant failed" FLAGS --hsb-max-dimension 3 NO_FAIL_REGEX)
 # With no cap an index is still refused when no coefficient vector can hold
 # it: the dimension one past it wrapped to 0 and the write went out of bounds.
 add_repl_test(ba_hsb-unlimited_dimension_refuses_the_largest_index
@@ -836,6 +840,24 @@ add_repl_test(ba_hsb-unlimited_dimension_refuses_the_largest_index
 	"past the largest possible dimension" FLAGS --hsb-max-dimension 0 NO_FAIL_REGEX)
 add_repl_test(ba_hsb-unlimited_dimension_reads_past_the_default
 	"n { x[5000] < 0 }:hsb" "x\\[5000\\] < 0" FLAGS --hsb-max-dimension 0)
+# hsb-max-dimension is retired: still accepted, and with 3, which used to make
+# x[3] a parse error, it changes nothing.
+add_repl_test(ba_hsb-max_dimension_has_no_effect
+	"n { x[3] < 0 }:hsb" "x\\[3\\] < 0" FLAGS --hsb-max-dimension 3 FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+# An index whose vector does not fit the memory limit ends the command with it,
+# before anything is allocated.
+add_repl_test(ba_hsb-huge_index_ends_at_the_memory_limit
+	"n { x[1000000000000] < 0 }:hsb" "memory limit reached" FLAGS --memory-limit 1024 NO_TRACE)
+# With no limit set at all a line is typed with none open, and the index is
+# still refused before the vector is allocated, not with a crash.
+add_repl_test(ba_hsb-huge_index_without_limits_is_refused
+	"n { x[1000000000000] < 0 }:hsb"
+	"too large to allocate \\(value=1000000000000\\)"
+	FAIL_REGEX "bad_alloc|terminate|Abort" NO_TRACE)
+add_repl_test(ba_hsb-index_past_any_vector_is_refused
+	"n { x[9223372036854775807] < 0 }:hsb"
+	"too large to allocate \\(value=9223372036854775807\\)"
+	FAIL_REGEX "bad_alloc|terminate|Abort" NO_TRACE)
 
 # sbf: `xy` is `x & y` in charvar mode and one variable in var mode, so the
 # same source read again after the mode changes is another constant.

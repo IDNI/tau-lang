@@ -74,14 +74,14 @@ add_repl_test(disable_cmd-pwr_semantic      "enable pwr-semantic. disable pwr-se
 add_repl_test(toggle_cmd-pwr_semantic       "toggle pwr-semantic. get pwr-semantic" "pwr-semantic: *true")
 add_repl_test(help_set_lists_pwr_semantic   "help set" "pwr-semantic")
 # The two synthesis caps promoted from header constants.
-add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl-refinement-rounds: *64")
+add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl-refinement-rounds: *0")
 add_repl_test(get_cmd-ltl_self_check_steps "get ltl-self-check-steps" "ltl-self-check-steps: *64")
 add_repl_test(get_cmd-ltl_fixed_step_split_max_bits "get ltl-fixed-step-split-max-bits" "ltl-fixed-step-split-max-bits: *2")
 add_repl_test(get_cmd-ltl_max_game_aps "get ltl-max-game-aps" "ltl-max-game-aps: *30")
 add_repl_test(set_cmd-ltl_self_check_steps_off "set ltl-self-check-steps 0" "ltl-self-check-steps: *0")
 add_repl_test(set_cmd-ltl_refinement_rounds  "set ltl-refinement-rounds 3"  "ltl-refinement-rounds: *3")
 add_repl_test(set_cmd-ltl_refinement_rounds_unlimited "set ltl-refinement-rounds 0" "ltl-refinement-rounds: *0")
-add_repl_test(get_cmd-ltl_window_max_paths    "get ltl-window-max-paths"      "ltl-window-max-paths: *4096")
+add_repl_test(get_cmd-ltl_window_max_paths    "get ltl-window-max-paths"      "ltl-window-max-paths: *0")
 add_repl_test(set_cmd-ltl_window_max_paths    "set ltl-window-max-paths 12"   "ltl-window-max-paths: *12")
 # Promoted from header constants: the default each shipped with, a set that
 # reads back, and the listing in `help set`.
@@ -143,13 +143,13 @@ foreach(opt ltl-max-observations
 endforeach()
 add_repl_test(get_cmd-qlt_const_output_max "get qlt-const-output-max"   "qlt-const-output-max: *100")
 add_repl_test(set_cmd-qlt_const_output_max "set qlt-const-output-max 7" "qlt-const-output-max: *7")
-add_repl_test(get_cmd-qlt_cells_budget "get qlt-cells-budget"   "qlt-cells-budget: *65536")
+add_repl_test(get_cmd-qlt_cells_budget "get qlt-cells-budget"   "qlt-cells-budget: *0")
 add_repl_test(set_cmd-qlt_cells_budget "set qlt-cells-budget 9" "qlt-cells-budget: *9")
-add_repl_test(get_cmd-qlt_cells_max_params "get qlt-cells-max-params"   "qlt-cells-max-params: *2")
+add_repl_test(get_cmd-qlt_cells_max_params "get qlt-cells-max-params"   "qlt-cells-max-params: *0")
 add_repl_test(set_cmd-qlt_cells_max_params "set qlt-cells-max-params 3" "qlt-cells-max-params: *3")
-add_repl_test(get_cmd-hsb_max_dimension "get hsb-max-dimension"   "hsb-max-dimension: *4096")
+add_repl_test(get_cmd-hsb_max_dimension "get hsb-max-dimension"   "hsb-max-dimension: *0")
 add_repl_test(set_cmd-hsb_max_dimension "set hsb-max-dimension 9" "hsb-max-dimension: *9")
-add_repl_test(get_cmd-hsb_max_dnf_clauses "get hsb-max-dnf-clauses"   "hsb-max-dnf-clauses: *1048576")
+add_repl_test(get_cmd-hsb_max_dnf_clauses "get hsb-max-dnf-clauses"   "hsb-max-dnf-clauses: *0")
 add_repl_test(set_cmd-hsb_max_dnf_clauses "set hsb-max-dnf-clauses 9" "hsb-max-dnf-clauses: *9")
 
 # GitHub #121: the solver's lgrs-route variable cap is a count option.

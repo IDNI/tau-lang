@@ -72,9 +72,9 @@ inline tref simplify_sbf_term(tref term) { return term; }
  * `x<k>` for the least k >= 1 that names no atom of @p elem.
  *
  * A function of the names in @p elem only, so a split that adds an atom is
- * the same whatever the session did before. The engine's own choice
- * (bdd::split_clause) is the variable one past elem's highest id, whose
- * name followed the order in which the session first saw names:
+ * the same whatever the session did before. The engine's former choice,
+ * the variable one past elem's highest id, followed the order in which
+ * the session first saw names:
  * `G (o1[t] != 0 && o1[t] < {a}:sbf)` gave `a x2'` alone, `a x3'` after
  * `n {b}:sbf`, and `a b'` after `n {a}:sbf. n {b}:sbf`. The atom is fresh
  * for @p elem, as before; it is not checked against the rest of the formula.
@@ -98,9 +98,9 @@ inline sbf_ba sbf_fresh_split(const sbf_ba& elem) {
  * The lower, middle and upper splitters keep a part of elem's clauses; when
  * that part degenerates the engine conjoins a new atom instead, as the bad
  * splitter always does. That atom is sbf_fresh_split's, named by elem's
- * names rather than by the engine's ids. The part they keep is still chosen
- * in the engine's order of ids, so for a value of several clauses it can
- * depend on the order in which the session first saw the names.
+ * names rather than by the engine's ids. The part they keep is chosen the
+ * same way, in the order of the variable names (bdd_handle::splitter), so
+ * it does not depend on the order in which the session first saw the names.
  */
 inline sbf_ba sbf_splitter(const sbf_ba& elem, splitter_type st) {
 	if (st != splitter_type::bad) {
