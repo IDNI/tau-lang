@@ -837,6 +837,36 @@ TEST_SUITE("satisfiability helpers") {
 		for (tref v : rvs) CHECK( is_io_initial<node_t>(v) );
 	}
 
+	// The initial segment of the always part lies right before the run, in
+	// absolute time: at start_time 3 it is asked at steps 3.., not 0...
+	TEST_CASE("make_initial_run: the segment starts at start_time") {
+		tref aw = spec_always_body("always o1[t] = 0.");
+		REQUIRE( aw != nullptr );
+		auto run_res = make_initial_run<node_t>(aw, 1, 0, 3);
+		REQUIRE( run_res.has_value() );
+		trefs rvs = io_vars_of(run_res.value());
+		REQUIRE( !rvs.empty() );
+		for (tref v : rvs) {
+			CHECK( is_io_initial<node_t>(v) );
+			CHECK( get_io_time_point<node_t>(v) == 3 );
+		}
+	}
+
+	// The always part forces o1[3] = 0, and the sometimes can only read
+	// o1[3] and later steps, so it cannot hold at start_time 3.
+	TEST_CASE("is_tau_formula_sat: a sometimes after a start_time reads the always part there") {
+		auto sat = [](const char* spec, int_t start_time) {
+			auto r = is_tau_formula_sat<node_t>(spec_or_fail(spec),
+								start_time);
+			REQUIRE( r.has_value() );
+			return r.value();
+		};
+		CHECK( !sat("(always o1[t] = 0) && (sometimes o1[t-1] = 1).", 0) );
+		CHECK( !sat("(always o1[t] = 0) && (sometimes o1[t-1] = 1).", 3) );
+		// control: the sometimes reads another stream, which is free
+		CHECK( sat("(always o1[t] = 0) && (sometimes o2[t-1] = 1).", 3) );
+	}
+
 	// Closes: `transform_to_eventual_variables`
 	// (src/satisfiability.tmpl.h:1056) had no test. The no-`sometimes`
 	// early return at line 1062 is the identity, which

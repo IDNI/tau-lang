@@ -157,7 +157,7 @@ TAU_TEST_PACK_LIB(6, idni::diagnostics::result<tref> eliminate_arithmetic_and_qu
 TAU_TEST_PACK_LIB(7, idni::diagnostics::result<tref> fm_at_time_point<test_node_t >(tref, std::vector<tref, std::allocator<tref> > const&, int))
 TAU_TEST_PACK_LIB(3, idni::diagnostics::result<tref> fold_modular_value_cover<test_node_t >(tref))
 TAU_TEST_PACK_LIB(3, idni::diagnostics::result<tref> guard_to_aba<test_node_t >(std::string const&, std::vector<std::string, std::allocator<std::string > > const&, std::vector<std::pair<tref, std::string >, std::allocator<std::pair<tref, std::string > > > const&))
-TAU_TEST_PACK_LIB(1, idni::diagnostics::result<tref> make_initial_run<test_node_t >(tref, int, int))
+TAU_TEST_PACK_LIB(1, idni::diagnostics::result<tref> make_initial_run<test_node_t >(tref, int, int, int))
 TAU_TEST_PACK_LIB(6, idni::diagnostics::result<tref> normalize<test_node_t >(tref))
 TAU_TEST_PACK_LIB(3, idni::diagnostics::result<tref> normalize_ba<test_node_t >(tref))
 TAU_TEST_PACK_LIB(2, idni::diagnostics::result<tref> normalize_for_splitter<test_node_t >(rr<test_node_t > const&))
