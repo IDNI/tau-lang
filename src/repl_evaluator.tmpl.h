@@ -1843,6 +1843,24 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	// grammar: rec_relation => ref ":=" (capture | ref | wff | bf)
 	tref def = n | tt::first | tt::ref;
 	const auto& t = tau::get(def);
+	// Reading the definition recorded the members of its tuple formals; a
+	// definition refused below is not stored, so its symbol's records are
+	// put back as they were, and a call keeps reading the stored one.
+	struct formals_restore {
+		io_context<node>& io;
+		const decltype(io_context<node>::adt_formals)& before;
+		size_t sym;
+		bool stored = false;
+		~formals_restore() {
+			if (stored) return;
+			std::erase_if(io.adt_formals, [this](const auto& e) {
+				return e.first.first == sym; });
+			for (const auto& e : before)
+				if (e.first.first == sym) io.adt_formals.insert(e);
+		}
+	} formals_guard{ *definitions<node>::instance().get_io_context(),
+		adt_formals_before_,
+		tau::get(tau::get(t[0].get()).first()).get_string_id() };
 	// Reject a definition that can never be used before it is stored, so
 	// that using it hangs the unfolding (issue 20) and so that it does not
 	// invalidate every later command by sitting in the definition list.
@@ -1918,6 +1936,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		tau::get(rr_defs[idx]->get())[0].get(), t[0].get())) ++idx;
 	if (idx == rr_defs.size()) rr_defs.push_back(tau::geth(def));
 	else rr_defs[idx] = tau::geth(def);
+	formals_guard.stored = true;
 	out << "[" << idx + 1 << "] " << tau::get(rr_defs[idx]->get()).to_str() << "\n";
 	// Register definition head early so type inference recognizes it
 	tt rrt(def);
@@ -2312,6 +2331,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 	// was.
 	const io_context<node> io_before = *defs.get_io_context();
 	const subtree_map<node, size_t> scope_before = *defs.get_global_scope();
+	adt_formals_before_ = io_before.adt_formals;
 	limit_kind stopped;
 	tref bound = r.merge_take(within_reading_deadline(reading_deadline_,
 		stopped, [&] { return tau::get(tau_parser::tree::get(t), opts); }))

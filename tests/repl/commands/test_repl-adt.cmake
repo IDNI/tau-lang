@@ -498,6 +498,15 @@ add_multiline_repl_test(adt-definition_member_missing_refused
 	"type K={a:sbf,b:sbf}" "f(x:K):sbf := (x.a)" "type K={a:sbf,c:sbf}" "valid (f(x:K)=x.a)"
 	NO_FAIL_REGEX)
 
+# A definition the REPL refuses after reading it leaves the stored one's
+# tuple formals alone: g[n] is unbound in f's head, so the second f is
+# refused, and f(y:P) is still checked against the members of the stored f
+# (a, b), which the redeclared P (c) does not have.
+add_multiline_repl_test(adt-refused_definition_keeps_stored_formals
+	"a tuple argument does not have the members its definition was read with"
+	"type P={a:sbf,b:sbf}" "f(x:P) := x.a = x.b" "type P={c:sbf}" "g[0](y) := y = 0" "g[n](y) := g[n-1](y)" "f(x:P) := g[n](x.c)" "sat f(y:P)"
+	NO_FAIL_REGEX)
+
 # A stream declared on an earlier line keeps its tuple type: an annotation
 # of another tuple type on it is a conflict, as a scalar one is, and not a
 # new type for the stream. A name of its own type is no conflict: o[0] is
