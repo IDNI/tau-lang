@@ -475,7 +475,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (transformed) for (tref c : tree<node>::get(transformed)
 			.select_all(tau_lang::is<node, tree<node>::bf_cast>))
 		{
-			tref type_tree = get_ba_type_tree<node>(
+			tref type_tree = tau_lang::get_ba_type_tree<node>(
 				tree<node>::get(c).get_ba_type());
 			if (!type_tree) continue; // an invalid id reports at the boundary
 			std::string tname = tree<node>::get(type_tree)[0].get_string();
