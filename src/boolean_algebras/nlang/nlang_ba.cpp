@@ -6,11 +6,15 @@
 #include <unordered_map>
 #include <atomic>
 #include <mutex>
+#include <limits>
+#include <algorithm>
+#include <chrono>
 
 #include <curl/curl.h>
 
 #include "boolean_algebras/nlang/nlang_ba.h"
 #include "boolean_algebras/nlang/nlang_llm.h"
+#include "global_limits.h"
 #include "format/json/json.h"
 
 namespace idni::tau_lang {
@@ -207,6 +211,8 @@ size_t llm_request_count() { return llm_requests.load(); }
 result<std::string> llm_query(const std::string& prompt) {
 	const llm_config cfg = llm_config_from_env();
 	if (!cfg.has_key()) return no_key_answer();
+	// a command whose limit is reached asks nothing more
+	check_limits();
 	++llm_requests;
 
 	CURL* curl = curl_easy_init();
@@ -232,8 +238,25 @@ result<std::string> llm_query(const std::string& prompt) {
 	curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
 	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, nlang_curl_write_cb);
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
-	// Runtime parameter (nlang-http-timeout); 0 = no cap.
-	curl_easy_setopt(curl, CURLOPT_TIMEOUT, (long) nlang_http_timeout_sec);
+	// The request ends at nlang-http-timeout (0 = no cap) or at the time
+	// limit of the command, whichever comes first: a request that waits
+	// past the limit of its command would leave the command running on.
+	using limit_clock = limits_state::clock;
+	constexpr long long ms_max = std::numeric_limits<long>::max();
+	long long cap_ms = nlang_http_timeout_sec
+		? std::min<long long>(ms_max,
+			static_cast<long long>(nlang_http_timeout_sec) * 1000) : 0;
+	bool by_command = false;
+	if (const auto deadline = limits_deadline()) {
+		// rounded up, and one ms at least (0 would mean no cap)
+		const auto left = std::chrono::ceil<std::chrono::milliseconds>(
+			*deadline - limit_clock::now()).count();
+		const long long command_ms = std::clamp<long long>(
+			left, 1, ms_max);
+		by_command = !cap_ms || command_ms <= cap_ms;
+		if (by_command) cap_ms = command_ms;
+	}
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, (long) cap_ms);
 
 	CURLcode res = curl_easy_perform(curl);
 	long status = 0;
@@ -241,6 +264,11 @@ result<std::string> llm_query(const std::string& prompt) {
 	curl_slist_free_all(headers);
 	curl_easy_cleanup(curl);
 
+	// The command's own limit stopped the request: its boundary answers
+	// "time limit reached", as for any other work the limit interrupts,
+	// and not an UNKNOWN verdict of the oracle.
+	if (res == CURLE_OPERATION_TIMEDOUT && by_command)
+		reach_limit(limit_kind::time);
 	if (res != CURLE_OK) {
 		const std::string why = std::string("the request failed: ")
 			+ curl_easy_strerror(res) + "; the time limit is "
