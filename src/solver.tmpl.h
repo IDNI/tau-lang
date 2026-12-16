@@ -4355,8 +4355,7 @@ tref beyond_solution(tref form, const solution<node>& cand, solver_mode mode) {
 // is not checked. It is least or greatest in the order of tuples of the
 // variables, so no solution lies strictly beyond it in the order of each
 // variable either, which is all the check asks; and the check is a question
-// the point solver may leave undecided (an atom it does not read, a spent
-// cell budget). A named point is one of the variables by then (type
+// the point solver may leave undecided (an atom it does not read). A named point is one of the variables by then (type
 // inference, constants_as_symbols): `solve --min ({c}:qlt <= x:qlt)` has no
 // minimum, since c has no least value.
 //
