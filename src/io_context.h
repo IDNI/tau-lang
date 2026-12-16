@@ -144,7 +144,8 @@ struct console_input_stream : public serialized_constant_input_stream {
 	virtual ~console_input_stream() = default;
 	/** @brief Rebuild by returning a new `console_input_stream`. */
 	virtual std::shared_ptr<serialized_constant_input_stream> rebuild() override;
-	/** @brief Read one line from stdin; "" at end of input, never nullopt. */
+	/** @brief Read one line from stdin; "" at end of input, nullopt (with a
+	 *  pending report) when the read itself failed. */
 	virtual std::optional<std::string> get() override;
 };
 
