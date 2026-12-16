@@ -143,6 +143,30 @@ inline result<bool> write_artifact_presets(const std::string& out_dir,
 	return r.with_assert_check_value(true);
 }
 
+// The Emscripten loader asks for the module it was linked with, by name:
+// the artifact target is always `program`, so it names `program.wasm`.
+// Installing the pair under another name must name the module there as well,
+// or the loader looks for a file that is not beside it. Returns `loader` with
+// every `program.wasm` replaced by `<name>.wasm`; `name` is written as the
+// inside of a JavaScript string, whichever quote the loader uses.
+inline std::string retarget_wasm_loader(std::string loader,
+	const std::string& name)
+{
+	if (name == "program") return loader;
+	std::string escaped;
+	for (char c : name) {
+		if (c == '\\' || c == '\'' || c == '"') escaped.push_back('\\');
+		if (c == '\n') escaped += "\\n";
+		else if (c == '\r') escaped += "\\r";
+		else escaped.push_back(c);
+	}
+	const std::string from = "program.wasm", to = escaped + ".wasm";
+	for (size_t at = 0; (at = loader.find(from, at)) != std::string::npos;
+		at += to.size())
+		loader.replace(at, from.size(), to);
+	return loader;
+}
+
 // Runs the SDK's build script through the portable process helper. The script
 // writes configure.log and build.log into the artifact directory and prints
 // the failing stage; its exit code is the verdict. The check that out_exe
@@ -305,6 +329,24 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		return r.with_error(code::not_found,
 			"compile: the cmake build produced no "
 				+ (built(temps[1]) ? wasm : out_exe));
+
+	// The loader names its module as built; make it name the installed one.
+	{
+		std::ifstream in(temps[1], std::ios::binary);
+		std::ostringstream text;
+		text << in.rdbuf();
+		const auto base = fs::path(out_exe).filename().string();
+		const auto loader = retarget_wasm_loader(text.str(), base);
+		in.close();
+		if (loader != text.str()) {
+			std::ofstream out(temps[1], std::ios::binary | std::ios::trunc);
+			out << loader;
+			out.close();
+			if (!out) return r.with_error(code::io_error,
+				"compile: cannot point the loader at its module",
+				{{label::path, temps[1]}});
+		}
+	}
 
 	// Two publishers must not interleave their renames. Claim this
 	// directory only for installation and leave an existing one alone.

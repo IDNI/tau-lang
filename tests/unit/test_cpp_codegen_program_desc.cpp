@@ -222,6 +222,28 @@ TEST_SUITE("run_compile_script") {
 		CHECK(!std::filesystem::exists(out));
 	}
 
+	// The Emscripten loader names the module it was linked with, program.wasm,
+	// so a pair installed under another name must be pointed at its module.
+	TEST_CASE("an installed wasm loader names the module beside it") {
+		const std::string sdk = fake_sdk("wasm_name",
+			"file(WRITE \"${TAU_OUTPUT}.js\" "
+			"\"var f = locateFile('program.wasm');\")\n"
+			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"wasm\")\n");
+		const std::string out = cg_tmp("_tau_fake_wasm_sim");
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "release-wasm", {}, sdk, false);
+		REQUIRE(r.has_value());
+		std::ifstream in(out + ".js");
+		std::string loader((std::istreambuf_iterator<char>(in)),
+			std::istreambuf_iterator<char>());
+		const auto base = std::filesystem::path(out).filename().string();
+		CHECK(loader == "var f = locateFile('" + base + ".wasm');");
+		CHECK(compile_detail::retarget_wasm_loader("\"program.wasm\"",
+			"a'b") == "\"a\\'b.wasm\"");
+		CHECK(compile_detail::retarget_wasm_loader("program.wasm", "program")
+			== "program.wasm");
+	}
+
 	TEST_CASE("a failed compile leaves unrelated temporary names alone") {
 		const auto sdk = fake_sdk("reserved",
 			"file(WRITE \"${TAU_OUTPUT}\" \"partial\")\n"
