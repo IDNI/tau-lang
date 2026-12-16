@@ -4794,7 +4794,9 @@ When `U`, `R`, `W`, `S` or `T` occurs in the running specification or in `update
 revised by a temporal procedure instead: the clauses of the running specification that are satisfiable
 together with `update` are kept, and the others are revised operator by operator against the clause of
 `update` with the same temporal operator (the invariant side is revised pointwise, and the commitment of
-the running specification is kept when it stays satisfiable). If the result is not satisfiable,
+the running specification is kept when it stays satisfiable). An `always` clause against an update clause that
+reads fixed steps only, such as `o1[0] = 0`, is kept at every other step and is free at the steps the update reads,
+when the result stays satisfiable. If the result is not satisfiable,
 the clauses join `update` one at a time, the ones `update` admits as they are first, and each one is
 kept only when the result stays satisfiable; with none kept, `update` alone is taken.
 

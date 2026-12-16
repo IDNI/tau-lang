@@ -728,6 +728,39 @@ TEST_SUITE("[PWR-D: DeepSeek nontrivial]") {
 		CHECK(is_realizable(result));
 	}
 
+	// An update that pins one fixed step frees the invariant at that step
+	// alone: o1 stays 1 from step 1 on.
+	TEST_CASE("[PWR-D-15b] G clause kept away from the step a literal pins"
+		* doctest::skip(!ltlsynt_available())) {
+		tref s = spec_main("G (o1[t] = 1) && G (o2[t] = 0).");
+		tref u = spec_main("o1[0] = 0.");
+		REQUIRE(s != nullptr);
+		REQUIRE(u != nullptr);
+		tref result = revision_value(s, u);
+		REQUIRE(result != nullptr);
+		CHECK(is_realizable(result));
+		CHECK(entails(result, u));
+		tref later = spec_main("G ([t = 1] -> o1[t] = 1).");
+		REQUIRE(later != nullptr);
+		CHECK(entails(result, later));
+		tref other = spec_main("G (o2[t] = 0).");
+		REQUIRE(other != nullptr);
+		CHECK(entails(result, other));
+	}
+
+	// Control: a compatible literal leaves the spec as it is.
+	TEST_CASE("[PWR-D-15c] G clause kept whole beside a compatible literal"
+		* doctest::skip(!ltlsynt_available())) {
+		tref s = spec_main("G (o1[t] = 1) && G (o2[t] = 0).");
+		tref u = spec_main("o1[0] = 1.");
+		REQUIRE(s != nullptr);
+		REQUIRE(u != nullptr);
+		tref result = revision_value(s, u);
+		REQUIRE(result != nullptr);
+		CHECK(entails(result, spec_main("G (o1[t] = 1).")));
+		CHECK(entails(result, spec_main("G (o2[t] = 0).")));
+	}
+
 	TEST_CASE("[PWR-D-16] U then F interleaving" * doctest::skip(!ltlsynt_available())) {
 		tref s = spec_main("(o1[t] = 0) until (o1[t] = 1).");
 		tref u = spec_main("F (o1[t] = 0).");
