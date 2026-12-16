@@ -54,3 +54,14 @@ add_repl_test(def_rule_order-compound_head_binds_its_variable
 	"%1: \\{ always o2\\[t\\]:tau = 0 \\}:tau")
 add_repl_test(def_rule_order-compound_head_of_a_predicate_binds_its_variable
 	"p(y') := y = 1. p(y) := T. n p({ always o3[t] = 0 }')" "%1: F")
+
+# A self-call is still a match. The less specific rule cannot supply
+# a truth value for a call whose selected definition never resolves.
+add_repl_test(def_rule_order-self_call_before_catch_all
+	"sat p(0) := p(0). p(x) := T. p(0)."
+	"unresolved function or predicate symbol|oscillates without reaching"
+	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|[Aa]ssertion|terminate called")
+add_repl_test(def_rule_order-self_call_at_fixed_index
+	"valid p[n]() := F. p[0]() := p[0](). p[0]()."
+	"unresolved function or predicate symbol|oscillates without reaching"
+	NO_TRACE FAIL_REGEX "%[0-9]+: [TF]|UNKNOWN|[Aa]ssertion|terminate called")
