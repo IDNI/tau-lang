@@ -583,10 +583,13 @@ add_multiline_repl_test(run_cmd-continue_or_quit_prompt
 	NO_FAIL_REGEX STDIN "run o[0] = i[0].\\nT.\\n\\nq\\n")
 
 # A devel build echoes each command's parse tree between it and its answer.
+# No empty line comes before the q: the line REPL drops an empty line, while
+# the browser REPL page answers the prompt with it and runs the next step.
+# The page does not echo the answer.
 add_multiline_repl_test(run_cmd-quit_finishes_run
-	"continue\\? \\[Enter\\]/\\[q\\]: q\n.*memory\n.*no run in progress"
+	"continue\\? \\[Enter\\]/\\[q\\]:[ q]*\n.*memory\n.*no run in progress"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Execution step: 2"
-	STDIN "run o[0] = i[0].\\nT.\\n\\nq\\nmemory\\nq\\n")
+	STDIN "run o[0] = i[0].\\nT.\\nq\\nmemory\\nq\\n")
 
 # q or quit ends the run also with spaces around it and the period that ends
 # a command: the run takes no other step, and the next line is a command.
