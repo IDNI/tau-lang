@@ -23,6 +23,7 @@
 #include "api.h"
 #include "ltl_aba.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -53,7 +54,8 @@ struct preference_order {
  * spec-so-far ∧ this-preference (a CTL* spec is reduced to LTL first). A
  * preference is dropped when its stream or its value is no single term,
  * when its type conflicts with the spec, when it makes the spec
- * unrealizable, or when its realizability comes back undecided: the report
+ * unrealizable (or the spec is unrealizable already, which the report
+ * says instead of blaming the preference), or when its realizability comes back undecided: the report
  * keeps each dropped preference as a rejected candidate that names it and
  * says why. Runs one realizability check per entry.
  * @tparam node Tree node type.
@@ -70,6 +72,24 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 	result<tref> r;
 	TAU_LOG_TRACE << "apply_preferences/spec: " << LOG_FM(spec);
 	tref strengthened = spec;
+	// Whether the spec alone is realizable, decided once and only when a
+	// candidate comes back unrealizable: no preference can be blamed for
+	// that when the spec is unrealizable without any.
+	std::optional<std::optional<bool>> spec_alone;
+	auto spec_is_unrealizable = [&]() {
+		if (!spec_alone) {
+			auto v = [&] {
+				idni::diagnostics::result<bool> r;
+				TAU_TRY(tref nf, normalizer<node>(spec));
+				TAU_TRY(bool real, is_ctl_star_realizable<node>(
+					nf, 0, false));
+				return r.with_value(real);
+			}();
+			spec_alone = v.has_value()
+				? std::optional<bool>(v.value()) : std::nullopt;
+		}
+		return *spec_alone && !**spec_alone;
+	};
 	for (const auto& entry : po.entries) {
 		// the report of the preference, and its name in the report
 		report cand;
@@ -132,7 +152,12 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 			continue;
 		}
 		if (!*decided) {
-			drop("the preference is dropped: it makes the spec "
+			// An unrealizable spec makes every candidate unrealizable:
+			// say so, instead of blaming the preference for it.
+			if (spec_is_unrealizable())
+				drop("the preference is dropped: the spec is "
+					"unrealizable without it");
+			else drop("the preference is dropped: it makes the spec "
 				"unrealizable");
 			continue;
 		}
