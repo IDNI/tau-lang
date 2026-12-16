@@ -109,7 +109,6 @@ inline uint64_t ltl_verdict_budget_fingerprint(uint64_t seed = 0) {
 	mix(std::hash<std::string>{}(ltl_algorithm_choice()));
 	mix(ltl_hoa_max_states());
 	mix(data_game_test_max_nodes);
-	mix(ltl_max_observations());
 	mix(std::hash<std::string>{}(ltl_synth_algo_param));
 	mix(std::hash<std::string>{}(ltl_decompose_param));
 	mix(std::hash<std::string>{}(ltl_simplification_param));

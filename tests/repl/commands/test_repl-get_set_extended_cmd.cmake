@@ -85,10 +85,10 @@ add_repl_test(get_cmd-ltl_window_max_paths    "get ltl-window-max-paths"      "l
 add_repl_test(set_cmd-ltl_window_max_paths    "set ltl-window-max-paths 12"   "ltl-window-max-paths: *12")
 # Promoted from header constants: the default each shipped with, a set that
 # reads back, and the listing in `help set`.
-add_repl_test(get_cmd-ltl_max_observations "get ltl-max-observations" "ltl-max-observations: *8")
+add_repl_test(get_cmd-ltl_max_observations "get ltl-max-observations" "ltl-max-observations: *0")
 add_repl_test(set_cmd-ltl_max_observations "set ltl-max-observations 3" "ltl-max-observations: *3")
-add_repl_test(set_cmd-ltl_max_observations_clamps "set ltl-max-observations 99" "ltl-max-observations: *30")
-add_repl_test(set_cmd-ltl_max_observations_zero_is_the_cap "set ltl-max-observations 0" "ltl-max-observations: *30")
+add_repl_test(set_cmd-ltl_max_observations_is_not_clamped "set ltl-max-observations 99" "ltl-max-observations: *99")
+add_repl_test(set_cmd-ltl_max_observations_zero "set ltl-max-observations 0" "ltl-max-observations: *0")
 add_repl_test(set_cmd-time_limit_clamps "set time-limit 99999999" "time-limit: *31622400")
 # The options the two limits replace are gone: each is an unknown option,
 # in the REPL as on the command line.

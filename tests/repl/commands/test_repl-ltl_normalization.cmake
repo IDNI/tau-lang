@@ -59,11 +59,15 @@ add_repl_test(ltl_normalization-qe_one_variable_until_realizable
 	"realizable (o1[t]:qlt > {0}:qlt) U (o1[t]:qlt < {0}:qlt)"
 	": T" REQUIRES qlt ltlsynt)
 
-# Past the observation cap no combination of observations is assumed away:
-# the observed abstraction stays open and the data decides the verdict.
-add_repl_test(ltl_normalization-max_observations_cap_keeps_verdict
+# ltl-max-observations is retired: the combinations of observations no data
+# produces are assumed away whatever the option holds, and the verdict is the
+# one of the default.
+add_repl_test(ltl_normalization-max_observations_is_retired
 	"set ltl-max-observations 1. realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
-	"observations give the environment choices the data may not allow.*: T" REQUIRES ltlsynt)
+	": T" REQUIRES ltlsynt)
+add_repl_test(ltl_normalization-max_observations_default_keeps_verdict
+	"realizable (o1[t]:sbf = i1[t-1]:sbf) until (o1[t]:sbf = {X&Y}:sbf)"
+	": T" REQUIRES ltlsynt)
 
 # `o1[2]` inside `oo1[2]` is a fixed position of another stream.
 add_repl_test(ltl_normalization-fixed_position_inside_longer_name
