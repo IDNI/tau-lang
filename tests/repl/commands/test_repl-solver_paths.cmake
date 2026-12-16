@@ -480,3 +480,18 @@ add_repl_test(cast_operand_shares_scope-nested_cast_constant
 	"valid (bv[4])(((bv[2])x:bv[1])*0)=0"
 	"%1: T[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:")
+
+# An equation inside the scope of a quantifier holds only for the values of
+# its bound variable. z * z = 4 has four roots in bv[4], so no x equals all
+# of them and nothing solves the formula; reading `x = z` off as the
+# assignment x := z captured z and answered x := 15.
+add_repl_test(solver_paths-bound_variable_not_read_as_assignment
+	"solve all z:bv[4] (x:bv[4] = z || z * z != {4}:bv[4])"
+	"no solution"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|:=" NO_TRACE REQUIRES bv)
+# control: with x fixed outside the scope the assignment is still read off,
+# and the universal holds for every z.
+add_repl_test(solver_paths-bound_variable_not_read_as_assignment-control
+	"solve x:bv[4] = {2}:bv[4] && all z:bv[4] (z * z != {4}:bv[4] || x * x = z * z)"
+	"x := \\{ 2 \\}:bv\\[4\\]"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|no solution" NO_TRACE REQUIRES bv)
