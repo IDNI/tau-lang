@@ -291,6 +291,17 @@ interpreter<node_t>* find_interpreter(int64_t handle) {
 	return nullptr;
 }
 
+// Whether the stream @p name is one of @p streams, the streams of the
+// machine itself. The io_context an interpreter carries is a copy of the
+// process-wide one, which holds the streams of every specification read
+// since the last reset, so it is not the machine's own.
+template <typename streams_t>
+bool has_stream(const streams_t& streams, const std::string& name) {
+	for (const auto& [var, _] : streams)
+		if (get_var_name<node_t>(var) == name) return true;
+	return false;
+}
+
 // Sets the last error to the parse error of @p formula, with its hint.
 void set_parse_error(const char* formula) {
 	g_last_error = "parse error";
@@ -390,6 +401,13 @@ extern "C" const char* tau_lang_mealy_step(int64_t handle,
 		// Build the inputs map expected by api::step
 		std::map<stream_at, std::string> inputs;
 		for (const auto& [name, value] : input_map) {
+			// api::step looks a name up in the shared context, which
+			// also holds the inputs of other machines.
+			if (name != "this" && !has_stream(interp->inputs, name)) {
+				g_last_error = "Input stream not found in context: "
+					+ name;
+				return nullptr;
+			}
 			inputs[{name, static_cast<size_t>(interp->time_point)}] = value;
 		}
 
@@ -419,10 +437,10 @@ extern "C" const char* tau_lang_mealy_output_vars(int64_t handle) {
 		if (!interp) return nullptr;
 
 		std::vector<std::string> output_names;
-		for (const auto& [var, _] : interp->ctx.outputs) {
-			if (!interpreter<node_t>::is_excluded_output(var->get()))
-				output_names.push_back(
-					get_var_name<node_t>(var->get()));
+		// The machine's own outputs, not those of the shared context.
+		for (const auto& [var, _] : interp->outputs) {
+			if (!interpreter<node_t>::is_excluded_output(var))
+				output_names.push_back(get_var_name<node_t>(var));
 		}
 
 		g_output_vars_result = build_json_array(output_names);
