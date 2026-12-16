@@ -631,6 +631,8 @@ struct
 		// so that it keeps the types it has; nullptr refuses the reference
 		// (the callee reports why). Null: such a reference stays as parsed.
 		const std::function<tref(tref)>* history_lookup = nullptr;
+		// A parsed subformula can get its time binder from a later caller.
+		bool keep_free_time = false;
 	};
 
 	/** @brief Convert parser @p result to a tree using @p options. */
