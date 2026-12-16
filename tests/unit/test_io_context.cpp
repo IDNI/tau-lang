@@ -713,9 +713,8 @@ TEST_SUITE("console_output_stream") {
 
 TEST_SUITE("console_prompt_input_stream") {
 
-	// The prompt is "<name>[<time_point>]<spacing> := "; spacing depends on a
-	// class-static max_length shared across instances, so only the stable
-	// parts are asserted.
+	// The prompt is "<name>[<time_point>]<spacing> := "; the spacing pads
+	// the name to the width given at construction (none by default).
 	TEST_CASE("get prompts with name and time point, then reads") {
 		cin_redirect in("42\n");
 		cout_capture out;
@@ -724,6 +723,18 @@ TEST_SUITE("console_prompt_input_stream") {
 		const std::string prompt = out.str();
 		CHECK(prompt.find("myvar[7]") != std::string::npos);
 		CHECK(prompt.find(":=") != std::string::npos);
+	}
+
+	TEST_CASE("the prompt is padded to the given width, not to earlier streams") {
+		console_prompt_input_stream wide("a_very_long_prompt_name");
+		cin_redirect in("1\n2\n");
+		cout_capture out;
+		console_prompt_input_stream s("v");
+		CHECK(s.get(0) == std::optional<std::string>("1"));
+		CHECK(out.str() == "v[0] := ");
+		console_prompt_input_stream padded("v", 3);
+		CHECK(padded.get(1) == std::optional<std::string>("2"));
+		CHECK(out.str() == "v[0] := v[1]   := ");
 	}
 
 	TEST_CASE("the inherited no-prompt get does not print") {
@@ -1337,6 +1348,19 @@ TEST_SUITE("console_prompt_output_stream") {
 		failing_cout out;
 		console_prompt_output_stream s("outvar");
 		CHECK_FALSE(s.put("lost", 3));
+	}
+
+	TEST_CASE("the label is padded to the given width, not to earlier streams") {
+		console_prompt_output_stream wide("a_very_long_label_name");
+		cout_capture out;
+		console_prompt_output_stream s("o1");
+		CHECK(s.put("v", 2));
+		CHECK(out.str() == "o1[2] := v\n");
+		console_prompt_output_stream padded("o1", 4);
+		CHECK(padded.put("v", 3));
+		CHECK(out.str() == "o1[2] := v\no1[3]   := v\n");
+		CHECK(padded.rebuild()->put("w", 4));
+		CHECK(out.str().ends_with("o1[4]   := w\n"));
 	}
 
 	TEST_CASE("rebuild preserves the label name") {

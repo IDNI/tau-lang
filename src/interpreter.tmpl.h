@@ -473,6 +473,21 @@ result<bool> interpreter<node>::build_inputs(
 		if (layout.is_input)
 			for (auto& c : layout.components)
 				adt_member_root[c.io_var->get()] = root_sid;
+	// Width of the label column the console prompts of this build share:
+	// the longest name among the streams built for the console, so the
+	// padding depends on this build's streams alone, not on what was
+	// constructed earlier in the process.
+	size_t label_width = 0;
+	for (auto& [cv, sid] : current_inputs) {
+		tref v = canonize<node>(cv);
+		if (auto rit = adt_member_root.find(v); rit != adt_member_root.end())
+		{
+			if (ctx.adt_streams.at(rit->second).stream_id == 0)
+				label_width = std::max(label_width,
+					dict(rit->second).length());
+		} else if (sid == 0) label_width = std::max(label_width,
+			get_var_name<node>(v).length());
+	}
 	// One shared reader (and therefore one physical stream) per active
 	// root, built the first time one of its members is seen below -- this
 	// groups a root's members BEFORE its physical stream is instantiated,
@@ -579,7 +594,7 @@ result<bool> interpreter<node>::build_inputs(
 							ctx.console_input_factory(root_name));
 				else
 					physical = std::make_unique<console_prompt_input_stream>(
-						root_name);
+						root_name, label_width);
 				reader_it = adt_readers.emplace(root_sid,
 					std::make_shared<adt_tuple_reader<node>>(
 						std::move(physical), layout)).first;
@@ -611,7 +626,8 @@ result<bool> interpreter<node>::build_inputs(
 			if (stream_id == 0) out_inputs.emplace(var,
 				ctx.console_input_factory
 					? ctx.console_input_factory(vn)
-					: std::make_shared<console_prompt_input_stream>(vn));
+					: std::make_shared<console_prompt_input_stream>(vn,
+						label_width));
 			else {
 				// Continuity across update rebuilds: keep the
 				// previous stream object when this variable already
@@ -715,6 +731,21 @@ result<bool> interpreter<node>::build_outputs(
 		if (!layout.is_input)
 			for (auto& c : layout.components)
 				adt_member_root[c.io_var->get()] = root_sid;
+	// Width of the label column the console prompts of this build share:
+	// the longest name among the streams built for the console, so the
+	// padding depends on this build's streams alone, not on what was
+	// constructed earlier in the process.
+	size_t label_width = 0;
+	for (auto& [cv, sid] : current_outputs) {
+		tref v = canonize<node>(cv);
+		if (auto rit = adt_member_root.find(v); rit != adt_member_root.end())
+		{
+			if (ctx.adt_streams.at(rit->second).stream_id == 0)
+				label_width = std::max(label_width,
+					dict(rit->second).length());
+		} else if (sid == 0) label_width = std::max(label_width,
+			get_var_name<node>(v).length());
+	}
 	std::map<size_t, std::shared_ptr<adt_tuple_writer<node>>> adt_writers;
 
 	// open the corresponding streams for output and store them in streams
@@ -760,7 +791,8 @@ result<bool> interpreter<node>::build_outputs(
 				}
 				else if (layout.stream_id == 0)
 					physical = std::make_unique<
-						console_prompt_output_stream>(root_name);
+						console_prompt_output_stream>(root_name,
+							label_width);
 				else {
 					// Continuity: reuse the group's previous physical
 					// file stream (see build_inputs' ADT branch).
@@ -828,7 +860,8 @@ result<bool> interpreter<node>::build_outputs(
 			else out_outputs.emplace(var, std::move(it->second->rebuild()));
 		} else {
 			if (stream_id == 0) out_outputs.emplace(var,
-				std::make_shared<console_prompt_output_stream>(vn));
+				std::make_shared<console_prompt_output_stream>(vn,
+					label_width));
 			else {
 				// Continuity across update rebuilds: keep the
 				// previous stream object when this variable already
