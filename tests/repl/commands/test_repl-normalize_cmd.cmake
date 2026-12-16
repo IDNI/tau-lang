@@ -52,6 +52,17 @@ add_repl_test(normalize_cmd-multiindex_fixed_point_loop
 add_repl_test(normalize_cmd-multiindex_fixed_point_index_below_zero
 	"g[0,0](Y) := Y = 0. g[n,m](Y) := g[n-1,m-1](Y). normalize g(Y)"
 	"no recurrence rule applies to the call[^\r\n]*an index no rule covers" NO_FAIL_REGEX)
+# A rule that steps down in its second index only (g[n,m] from g[n,m-1]) is no
+# cycle: the call enumerates g[i,0], which the rule g[n,0] answers. It used to
+# be refused as cyclic because only the first offset was compared. The same
+# rule calling its own head at the same indexes is still a cycle.
+set(_multiindex_rows "g[0,0](Y) := Y = 0. g[n,0](Y) := g[n - 1,0](Y)")
+add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_steps_down
+	"${_multiindex_rows}. g[n,m](Y) := g[n,m - 1](Y) && Y != 1. normalize g(Y)"
+	"%1: Y = 0[\r\n]" FAIL_REGEX "cyclic|not supported|Error")
+add_repl_test(normalize_cmd-multiindex_fixed_point_second_index_same_is_cyclic
+	"${_multiindex_rows}. g[n,m](Y) := g[n,m](Y) && Y != 1. normalize g(Y)"
+	"the recurrence relation is cyclic" FAIL_REGEX "%[0-9]+: ")
 
 # by_grammar parse-only cases (SHAPE-I/K/O): assert parse success only.
 add_repl_test(normalize_cmd-by_grammar-shape_i_01_f_f_f_fall_x_o1_and_x_eq_0 "normalize F (F (F ((fall x (o1[t]:bv[8] & x:bv[8])) = {0}:bv[8])))." ": T")
