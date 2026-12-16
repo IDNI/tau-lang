@@ -138,7 +138,8 @@ endforeach()
 add_multiline_repl_test(interpreter_paths-revision_keeps_running_clock
 	"Updated specification.*o1\\[4\\] := 1\n.*o1\\[5\\] := 1"
 	STDIN "run 6 steps always (u[t] = i1[t] && ([t > 3] -> o1[t]:sbf = 1) && o3[t]:sbf = i2[t]:sbf).\\nF.\\n0\\nF.\\n1\\nalways (o2[t]:sbf = i2[t-1]:sbf).\\n0\\nF.\\n1\\nF.\\n1\\nF.\\n1\\nq\\nq\\n"
-	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[45]\\] := 0|no update was performed")
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[45]\\] := 0|no update was performed"
+	REQUIRES ltlsynt)
 
 # --- the clock of an update ----------------------------------------------------
 # A specification counts its time constraints from step 0, and an update from
