@@ -1601,14 +1601,61 @@ TEST_SUITE("solve over a set of atoms") {
 #endif // TAU_PACK_HAS_BA_QLT
 
 #ifdef TAU_PACK_HAS_BA_BV
-	// An ordering atom is checked against the solution of the other atoms;
-	// with nothing else to solve it is not satisfied, so no solution.
-	TEST_CASE("an ordering atom the solution of the rest leaves open declines") {
+	// A bitvector comparison is the order of the numbers, which the theory
+	// solver of the type decides: x < 3 has the solutions 0, 1 and 2. It
+	// was answered with no solution, checked against the empty solution
+	// of the other atoms.
+	TEST_CASE("an ordering atom of a type with arithmetic is solved by its theory") {
 		tref lt = spec_or_fail("x:bv[4] < {3}:bv[4].");
 		REQUIRE( lt != nullptr );
 		REQUIRE( tau::get(lt).child_is(tau::bf_lt) );
 		equations<node_t> eqs;
 		eqs.insert(lt);
+		solver_options options{ .mode = solver_mode::general,
+			.type_id = find_ba_type<node_t>(lt) };
+		auto s = solve<node_t>(eqs, options);
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		auto holds = bf_reduce_canonical<node_t>()(
+			rewriter::replace<node_t>(lt, s.value().value()));
+		REQUIRE( holds.has_value() );
+		CHECK( tau::get(holds.value()).equals_T() );
+	}
+
+	// The least x with 3 < x < 9 and x != 4 is 5: the extreme solver of
+	// the type answers the whole system. Solved without the order
+	// comparisons, the rest gave 0 and one try more, which missed them.
+	TEST_CASE("ordering atoms of a type with arithmetic in minimum mode") {
+		tref gt = spec_or_fail("x:bv[4] > {3}:bv[4].");
+		tref lt = spec_or_fail("x:bv[4] < {9}:bv[4].");
+		tref ne = spec_or_fail("x:bv[4] != {4}:bv[4].");
+		REQUIRE( gt != nullptr );
+		REQUIRE( lt != nullptr );
+		REQUIRE( ne != nullptr );
+		equations<node_t> eqs;
+		for (tref atom : { gt, lt, ne }) eqs.insert(atom);
+		solver_options options{ .mode = solver_mode::minimum,
+			.type_id = find_ba_type<node_t>(lt) };
+		auto s = solve<node_t>(eqs, options);
+		REQUIRE( s.has_value() );
+		REQUIRE( s.value().has_value() );
+		tref is5 = spec_or_fail("x:bv[4] = {5}:bv[4].");
+		REQUIRE( is5 != nullptr );
+		auto holds = bf_reduce_canonical<node_t>()(
+			rewriter::replace<node_t>(is5, s.value().value()));
+		REQUIRE( holds.has_value() );
+		CHECK( tau::get(holds.value()).equals_T() );
+	}
+
+	// x < 3 and 5 < x: no number lies between, a decided no solution.
+	TEST_CASE("ordering atoms of a type with arithmetic without a solution") {
+		tref lt = spec_or_fail("x:bv[4] < {3}:bv[4].");
+		tref gt = spec_or_fail("x:bv[4] > {5}:bv[4].");
+		REQUIRE( lt != nullptr );
+		REQUIRE( gt != nullptr );
+		equations<node_t> eqs;
+		eqs.insert(lt);
+		eqs.insert(gt);
 		solver_options options{ .mode = solver_mode::general,
 			.type_id = find_ba_type<node_t>(lt) };
 		auto s = solve<node_t>(eqs, options);
