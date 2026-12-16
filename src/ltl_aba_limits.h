@@ -49,15 +49,15 @@ inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 inline size_t ltl_ctl_star_tableau_max_states_param = 64;
 
 /**
- * @brief Cap on the ABA-oracle refinement rounds of `is_ltl_aba_realizable`:
- * each round blocks one infeasible strategy edge and re-runs `ltlsynt`. On
- * the cap the verdict is UNKNOWN (an error), never a false answer.
- *
- * Runtime parameter by policy (`--ltl-refinement-rounds`, REPL
- * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`);
- * 0 = unlimited. Default 64. Read through @ref ltl_max_refinement_rounds.
+ * @brief Retired: the option `--ltl-refinement-rounds` (REPL
+ * `set ltl-refinement-rounds`, `api::set_ltl_max_refinement_rounds`) has no
+ * effect. The ABA-oracle refinement of `is_ltl_aba_realizable` blocks one
+ * infeasible strategy edge per round and re-runs `ltlsynt`, a child that
+ * stops at the limits of the command; the loop ends when a round adds no new
+ * blocking clause, or at the time or memory limit, never at a count. Default
+ * 0. Read through @ref ltl_max_refinement_rounds.
  */
-inline size_t ltl_max_refinement_rounds_param = 64;
+inline size_t ltl_max_refinement_rounds_param = 0;
 
 /**
  * @brief Steps of the run that checks a realizable verdict, whichever
@@ -101,14 +101,13 @@ inline bool overflow_warnings_param = true;
 inline constexpr size_t overflow_warnings_max = 8;
 
 /**
- * @brief Cap on the strategy paths the window oracle examines per check
- * (`window_infeasible_paths`); a hit cap yields UNKNOWN, never a verdict.
- *
- * Runtime parameter by policy (`--ltl-window-max-paths`, REPL
- * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`); 0 = unlimited.
- * Default 4096. Read through @ref ltl_window_max_paths.
+ * @brief Retired: the option `--ltl-window-max-paths` (REPL
+ * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`) has no
+ * effect. The window oracle (`window_infeasible_paths`) walks every path of
+ * a fixed depth in a finite automaton and stops only at the time or memory
+ * limit of the command. Default 0. Read through @ref ltl_window_max_paths.
  */
-inline size_t ltl_window_max_paths_param = 4096;
+inline size_t ltl_window_max_paths_param = 0;
 
 /**
  * @brief Most value combinations the data game tabulates for one comparison
@@ -383,8 +382,8 @@ inline size_t ltl_ctl_star_tableau_max_states() {
 }
 
 /**
- * @brief Effective cap on the ABA-oracle refinement rounds of one
- * realizability check (0 = unlimited).
+ * @brief The value of the retired option `ltl-refinement-rounds`; nothing
+ * reads it to bound the refinement.
  */
 inline size_t ltl_max_refinement_rounds() {
 	return ltl_max_refinement_rounds_param;
@@ -500,8 +499,8 @@ inline bool is_ltl_guard_stream(const std::string& name) {
 }
 
 /**
- * @brief Effective cap on the strategy paths the window oracle examines per
- * check (0 = unlimited).
+ * @brief The value of the retired option `ltl-window-max-paths`; nothing
+ * reads it to bound the window oracle.
  */
 inline size_t ltl_window_max_paths() { return ltl_window_max_paths_param; }
 

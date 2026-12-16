@@ -3079,11 +3079,9 @@ static tref reindex_to_window_frame(tref fm, int_t shift_add) {
 	return shift_io_vars<node>(fm, -shift_add);
 }
 
-// The blocking clauses window_infeasible_paths found, and whether it stopped
-// at its path cap.
+// The blocking clauses window_infeasible_paths found.
 struct window_oracle_result {
 	std::vector<std::string> blocking_clauses;
-	bool path_cap_reached = false;
 };
 
 // Walks every path of W consecutive edges in sol.aut (from every state) and
@@ -3091,9 +3089,12 @@ struct window_oracle_result {
 // frame -- is ABA-feasible. A jointly infeasible path the environment can
 // still reach (its pure-input part alone stays feasible) is reported as a
 // `G(!(...))` blocking clause for the caller to add and re-synthesize with.
+// The walk is over the paths of a finite automaton to a fixed depth, so it
+// ends by itself; no count of paths ends it, only the limits of the command,
+// which it polls at every step.
 template <NodeType node>
 static result<window_oracle_result> window_infeasible_paths(
-    const ltl_aba_solution<node>& sol, int_t W, size_t cap)
+    const ltl_aba_solution<node>& sol, int_t W)
 {
 	using tau = tree<node>;
 	result<window_oracle_result> r;
@@ -3125,8 +3126,6 @@ static result<window_oracle_result> window_infeasible_paths(
 		return res;
 	};
 
-	size_t examined = 0;
-	bool cap_hit = false;
 	std::vector<const hoa_edge*> path;
 
 	auto check_path = [&](const std::vector<const hoa_edge*>& edges)
@@ -3216,32 +3215,19 @@ static result<window_oracle_result> window_infeasible_paths(
 	std::function<result<void>(size_t, size_t)> dfs =
 		[&](size_t state, size_t depth) -> result<void> {
 		result<void> dr;
-		if (cap_hit) return dr;
-		if (depth == (size_t)W) {
-			// cap == 0 means unlimited (ltl_window_max_paths).
-			if (cap && examined >= cap) { cap_hit = true; return dr; }
-			++examined;
-			return check_path(path);
-		}
+		poll_limits();
+		if (depth == (size_t)W) return check_path(path);
 		for (auto& e : sol.aut.edges[state]) {
-			if (cap_hit) return dr;
 			path.push_back(&e);
 			auto sub = dr.merge_ok(dfs(e.dst, depth + 1));
 			path.pop_back();
 			if (!sub) return dr;
-			if (cap_hit) return dr;
 		}
 		return dr;
 	};
-	for (size_t s0 = 0; s0 < sol.aut.num_states && !cap_hit; ++s0)
+	for (size_t s0 = 0; s0 < sol.aut.num_states; ++s0)
 		if (!r.merge_ok(dfs(s0, 0))) return r;
 
-	if (cap_hit) {
-		LOG_DEBUG << "Window oracle reached its path cap: no blocking "
-			"clause kept";
-		wor.blocking_clauses.clear();
-		wor.path_cap_reached = true;
-	}
 	return r.with_value(std::move(wor));
 }
 

@@ -390,9 +390,9 @@ struct api {
 	 */
 	static void set_ltl_ctl_star_tableau_max_states(size_t n);
 	/**
-	 * @brief Cap on the ABA-oracle refinement rounds of a realizability
-	 * check (`ltl_max_refinement_rounds_param`); on the cap the verdict is
-	 * UNKNOWN. Default 64, 0 = unlimited.
+	 * @brief Retired: the option of the ABA-oracle refinement rounds of a
+	 * realizability check (`ltl_max_refinement_rounds_param`) has no effect;
+	 * the refinement is not capped. Default 0.
 	 */
 	static void set_ltl_max_refinement_rounds(size_t n);
 	/**
@@ -429,9 +429,9 @@ struct api {
 	 */
 	static void set_ltl_max_game_aps(size_t n);
 	/**
-	 * @brief Cap on the strategy paths the multi-step window oracle
-	 * examines per check (`ltl_window_max_paths_param`); a hit cap yields
-	 * UNKNOWN. Default 4096, 0 = unlimited.
+	 * @brief Retired: the option of the strategy paths the multi-step window
+	 * oracle examines per check (`ltl_window_max_paths_param`) has no effect;
+	 * the walk is not capped. Default 0.
 	 */
 	static void set_ltl_window_max_paths(size_t n);
 	/**

@@ -358,8 +358,8 @@ NB_MODULE(tau, m) {
 		{ "set_ltl_max_refinement_rounds",
 			&tau_api::set_ltl_max_refinement_rounds,
 			"ABA-oracle refinement rounds of a realizability check "
-			"(--ltl-refinement-rounds); the cap answers UNKNOWN. "
-			"0 = unlimited." },
+			"(--ltl-refinement-rounds); no effect, the refinement is "
+			"not capped." },
 		{ "set_ltl_self_check_steps",
 			&tau_api::set_ltl_self_check_steps,
 			"Steps of the run that checks a realizable verdict of the "
@@ -390,7 +390,8 @@ NB_MODULE(tau, m) {
 		{ "set_ltl_window_max_paths",
 			&tau_api::set_ltl_window_max_paths,
 			"Strategy paths the multi-step window oracle examines "
-			"per check (--ltl-window-max-paths); 0 = unlimited." },
+			"per check (--ltl-window-max-paths); no effect, the walk "
+			"is not capped." },
 		{ "set_ltl_max_observations",
 			&tau_api::set_ltl_max_observations,
 			"Observation props whose impossible joint values the "
