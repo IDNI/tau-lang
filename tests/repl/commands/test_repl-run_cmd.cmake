@@ -430,6 +430,12 @@ add_multiline_repl_test(run_cmd-bv_modular_subtraction
 	FLAGS --bv-widening=false REQUIRES bv
 	STDIN "run 1 steps G((o1[t]:bv[1] = 0) <-> (${_wrapped_sub}))\\n0\\n3\\n1\\n255\\n254\\nq\\n")
 
+add_multiline_repl_test(run_cmd-bv_prefix_after_white_space
+	"o1\\[0\\] := 5[\r\n].*o1\\[1\\] := 5[\r\n]"
+	FAIL_REGEX "Error"
+	REQUIRES bv
+	STDIN "i1:bv[8] := in console. o1:bv[8] := out console. run 2 steps G (o1[t] = i1[t]).\\n 0x05\\n 0B101\\nq\\n")
+
 # Group 11: bv G constant outputs (the 4-step G(o1 = {#b10110101}) run is
 #   strategy_exec-exec_bv_01, size-only; do NOT assert 181, see the note in
 #   the section comment above) ──
