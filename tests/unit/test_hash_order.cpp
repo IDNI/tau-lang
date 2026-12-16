@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <limits>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 #include "normalizer.h"
@@ -130,6 +132,15 @@ TEST_SUITE("hash order") {
 // A name hashes through tau_string_hash in both settings of
 // TAU_USE_PORTABLE_HASH, as the names of nonterminals and types do.
 TEST_SUITE("hash of names") {
+
+#ifndef DEBUG
+	// A debug build asserts on an invalid id. In release, growing the
+	// cache to id + 1 here would exceed vector<uint64_t>::max_size().
+	TEST_CASE("an invalid type id hashes without growing the cache") {
+		constexpr size_t id = std::numeric_limits<size_t>::max() - 1;
+		CHECK_EQ(ba_types<node_t>::name_hash(id), tau_string_hash(":invalid"));
+	}
+#endif
 
 	TEST_CASE("a name node hashes its text through tau_string_hash") {
 		tref fm = tau::get("x = 0", parse_wff()).value_or(nullptr);
