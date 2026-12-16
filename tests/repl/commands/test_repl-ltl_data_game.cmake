@@ -102,6 +102,16 @@ add_repl_test(ltl_data_game-closed_regions_unrealizable_run
 	"Tau specification is not executable: it is unrealizable" NO_TRACE
 	FAIL_REGEX "UNKNOWN|no strategy was synthesised" REQUIRES ltlsynt bv
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
+# The same until, or i1 = 0 infinitely often: the system wins on the same
+# closed regions, and `run` plays their strategy online, each step's
+# outputs a model of the closed question of its move. With i1 never 0 the
+# until must hold, so each step keeps o2 < i1 or o3 = 0. The control above
+# keeps its unrealizable answer.
+add_data_game_run_test(closed_regions_realizable_run
+	"run 4 steps ${_closed_until} || G(F(i1[t]:bv[2] = {0}:bv[2])).\\n3\\n2\\n3\\n1\\nq\\n"
+	"o2\\[0\\] := .*o3\\[0\\] := .*o2\\[3\\] := .*o3\\[3\\] := "
+	"unrealizable|no strategy|not executable|nternal error|UNKNOWN"
+	bv ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 # Past its node bound the game over codes is left to the formula regions, a
 # choice of route and never an end: the formula regions decide the same F,
 # with no UNKNOWN and no limit (a node table of one node, a hook of the

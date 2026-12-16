@@ -185,19 +185,20 @@ add_repl_test(self_check_stop-nlang_without_a_key_realizable_stands
 	FAIL_REGEX "contradicts itself|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt)
 
-# A data game won only on the regions that keep their quantifiers has no
-# strategy: such a region gives no moves to play. In a table of 2^11 nodes
-# the codes of the products game of ltl_refinement run out, the normalized
-# regions leave the game open, and the regions that keep their quantifiers
-# decide it. `run` cannot play that verdict, so the check does not run: the
-# verdict stands, and the warning says what stopped the strategy. Without
-# the cap the game has a strategy, and the check plays it.
+# A data game won only on the regions that keep their quantifiers is played
+# online over bv: each move a model of the closed question of the region,
+# checked against it. In a table of 2^11 nodes the codes of the products
+# game of ltl_refinement run out, the normalized regions leave the game
+# open, and the regions that keep their quantifiers decide it. The check
+# takes the strategy of that verdict and plays it, as it does the strategy
+# of the codes without the cap.
 set(_self_check_products "realizable (G (({1}:bv[8] <= (o86[t-2]:bv[8] * o86[t-1]:bv[8])) && (({3}:bv[8] + o87[t-1]:bv[8]) != ({0}:bv[8] * i86[t-2]:bv[8])))) && (F (((o86[t-2]:bv[8] - i86[t-2]:bv[8]) = i86[t]:bv[8]) || ((o87[t-1]:bv[8] - o87[t]:bv[8]) <= i86[t]:bv[8])))")
-add_repl_test(self_check_stop-won_on_closed_regions_is_not_checked
+add_repl_test(self_check_stop-won_on_closed_regions_is_checked
 	"${_self_check_products}"
-	"the self-check did not run: the strategy of the data game that decided the verdict could not be built \\(the node table of the codes is full; the game was won on regions that keep their quantifiers, which give no moves to play\\)\n.*%1: T\n"
+	"data_games_reused: +1\n.*%1: T\n"
 	NO_TRACE ENV TAU_TEST_DATA_GAME_MAX_NODES=2048
-	FAIL_REGEX "contradicts itself|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
+	FLAGS --ltl-self-check-steps 4
+	FAIL_REGEX "self-check did not run|give no moves|contradicts itself|nternal error|UNKNOWN:|%1: F|ssert|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
 add_repl_test(self_check_stop-won_on_codes_is_checked
 	"${_self_check_products}"
