@@ -824,6 +824,13 @@ add_repl_test(ba_hsb-index_below_the_dimension_reads
 	"n { x[4095] < 0 }:hsb" "x\\[4095\\] < 0")
 add_repl_test(ba_hsb-max_dimension_is_an_option
 	"n { x[3] < 0 }:hsb" "parsing a constant failed" FLAGS --hsb-max-dimension 3 NO_FAIL_REGEX)
+# With no cap an index is still refused when no coefficient vector can hold
+# it: the dimension one past it wrapped to 0 and the write went out of bounds.
+add_repl_test(ba_hsb-unlimited_dimension_refuses_the_largest_index
+	"n { x[18446744073709551615] < 0 }:hsb"
+	"past the largest possible dimension" FLAGS --hsb-max-dimension 0 NO_FAIL_REGEX)
+add_repl_test(ba_hsb-unlimited_dimension_reads_past_the_default
+	"n { x[5000] < 0 }:hsb" "x\\[5000\\] < 0" FLAGS --hsb-max-dimension 0)
 
 # sbf: `xy` is `x & y` in charvar mode and one variable in var mode, so the
 # same source read again after the mode changes is another constant.
