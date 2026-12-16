@@ -44,6 +44,45 @@ TEST_SUITE("nso_rr unit tests") {
 			|| (tt(applied.value()) | tau::bf_eq).has_value()) );
 	}
 
+	// The expansion of a spec's local definitions used to stop on the first
+	// state it saw twice and return it, whether that was a fixpoint or a
+	// cycle. Definitions that call each other in a circle left a call in
+	// the formula that looked like an expanded one, an opaque atom to every
+	// later step. Such a cycle is an error that blames the definitions.
+	TEST_CASE("nso_rr_apply: circular definitions are refused") {
+		auto maybe = get_nso_rr(
+			"a136(x) := b136(x)."
+			"b136(x) := a136(x)."
+			"a136(y).");
+		REQUIRE( maybe.has_value() );
+		auto applied = nso_rr_apply<node_t>(maybe.value());
+		CHECK( !applied.has_value() );
+	}
+
+	// A cycle of two rounds: the call and its negation alternate, as the
+	// construction hook folds the double negation away.
+	TEST_CASE("nso_rr_apply: a cycle through the negation is refused") {
+		use_hooks_guard<node_t> g(true);
+		auto maybe = get_nso_rr(
+			"f136(x) := !f136(x)."
+			"f136(y).");
+		REQUIRE( maybe.has_value() );
+		auto applied = nso_rr_apply<node_t>(maybe.value());
+		CHECK( !applied.has_value() );
+	}
+
+	// Control: a chain of definitions that ends in a body is expanded.
+	TEST_CASE("nso_rr_apply: a chain of definitions still expands") {
+		auto maybe = get_nso_rr(
+			"c136(x) := d136(x)."
+			"d136(x) := x = 0."
+			"c136(y).");
+		REQUIRE( maybe.has_value() );
+		auto applied = nso_rr_apply<node_t>(maybe.value());
+		REQUIRE( applied.has_value() );
+		CHECK( tau::get(applied.value()).find_top(
+			is<node_t, tau::ref>) == nullptr );
+	}
 }
 
 struct rule_counting_guard {
