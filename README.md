@@ -5817,7 +5817,9 @@ variables. The available options are:
 	* `--min|--minimum`: computes a minimum solution of the system,
 	* `--max|--maximum`: computes a maximum solution of the system. A bitvector
 	  variable gets its numerically least or greatest value, and several
-	  variables of a single bitvector type are settled one after another, bit by bit.
+	  variables of a single bitvector type are settled in order of first
+	  appearance in the formula as written, bit by bit. An uninterpreted
+	  constant of that type follows the same rule as an ordinary variable.
 	  Variables of different types use the product order (see the `qlt` section). When the formula has
 	  solutions but no extreme one is found, as in
 	  `solve --min (x:sbf != 0 && x <= {a}:sbf)`, where every solution has a
