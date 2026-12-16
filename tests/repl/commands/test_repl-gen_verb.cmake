@@ -88,6 +88,14 @@ add_raw_repl_test(gen_verb-no_spec "${TAU_RUN} gen"
 add_raw_repl_test(gen_verb-empty_spec
 	"d=$(mktemp -d) && : > \"$d/empty.tau\" && ${TAU_RUN} gen \"$d/empty.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"Spec file is empty: .*empty.tau" NO_FAIL_REGEX REQUIRES hostfs)
+# A spec path that is a pipe is read like a file: it is not seekable, so its
+# length cannot be taken before reading.
+add_raw_repl_test(gen_verb-empty_spec_from_pipe
+	": | ${TAU_RUN} gen /dev/stdin"
+	"Spec file is empty: /dev/stdin" FAIL_REGEX "Cannot open file" REQUIRES hostfs)
+add_raw_repl_test(gen_verb-spec_from_pipe
+	"d=$(mktemp -d) && cat \"${CMAKE_SOURCE_DIR}/tests/codegen_specs/echo.tau\" | ${TAU_RUN} gen /dev/stdin -o \"$d/g\"; r=$?; rm -rf \"$d\"; exit $r"
+	"generated:" FAIL_REGEX "Cannot open file|Spec file is empty" REQUIRES hostfs bv ltlsynt)
 # `gen` refuses what `run` refuses: a stream named as Tau names its own.
 add_raw_repl_test(gen_verb-reserved_stream_name_refused
 	"d=$(mktemp -d) && printf 'G(o__warmup[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/g\"; echo \"exit=$?\"; ls \"$d/g\" 2>/dev/null; rm -rf \"$d\""
