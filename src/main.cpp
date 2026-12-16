@@ -541,24 +541,23 @@ int tau_main(int argc, char** argv) {
 		// <output>.js and <output>.wasm, any other <output> itself. Paths
 		// are compared as the file system resolves them, so a symbolic or
 		// hard link to the spec, or a directory reached through a link, is
-		// the spec too.
-		if (spec_file != "-") {
-			std::vector<std::string> suffixes = { ".tau-build",
-				".tau-build.js", ".tau-build.wasm" };
-			if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
-			else suffixes.insert(suffixes.begin(), "");
-			for (const auto& suffix : suffixes) {
-				const std::string path = out_exe + suffix;
-				if (!same_file(spec_file, path)) continue;
-				if (suffix.empty())
-					return error("tau compile: the output path is the "
-						"spec path: " + spec_file + " and " + out_exe
-						+ "; pass -o <path> to name a different output");
-				return error("tau compile: the build writes the spec path: "
-					+ spec_file + " is the file " + path + " of the output "
-					+ out_exe + "; pass -o <path> to name a different "
-					"output");
-			}
+		// the spec too. Standard input is the spec when it is the regular
+		// file about to be replaced, as with `tau compile - < a.out`.
+		std::vector<std::string> suffixes = { ".tau-build",
+			".tau-build.js", ".tau-build.wasm" };
+		if (wasm) suffixes.insert(suffixes.end(), { ".js", ".wasm" });
+		else suffixes.insert(suffixes.begin(), "");
+		for (const auto& suffix : suffixes) {
+			const std::string path = out_exe + suffix;
+			if (!reads_from(spec_file, path)) continue;
+			if (suffix.empty())
+				return error("tau compile: the output path is the "
+					"spec path: " + spec_file + " and " + out_exe
+					+ "; pass -o <path> to name a different output");
+			return error("tau compile: the build writes the spec path: "
+				+ spec_file + " is the file " + path + " of the output "
+				+ out_exe + "; pass -o <path> to name a different "
+				"output");
 		}
 
 		std::vector<std::string> configure_args;

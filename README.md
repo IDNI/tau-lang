@@ -5130,7 +5130,7 @@ for this machine by default, or for the `--preset` platform, and copies the
 program to `-o <exe>` (`--output`)
 (default: the spec path without its extension, or `a.out` / `a.exe` for
 Windows for stdin; a program for Windows named without an extension gets
-`.exe`).  An output path that is the spec file is refused.  `tau compile -` writes the artifact to `a.build/`.  `--preset`
+`.exe`).  An output path that is the spec file, or the file standard input reads, is refused.  `tau compile -` writes the artifact to `a.build/`.  `--preset`
 names a platform or a `./dev preset` name.  `-D` and `-G` reach the emitted
 project configure.  The program behaves like `tau <spec.tau>`: it reads inputs,
 prints outputs, and exits when its input closes; its `--print-spec` prints the
