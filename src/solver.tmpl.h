@@ -3088,7 +3088,10 @@ static trefs solve_variables(tref fm) {
 				scoped.erase(it);
 	};
 	auto every = [](tref) { return true; };
-	pre_order<node>(fm).visit_unique(down, every, up);
+	// Not visit_unique: it skips a node equal to one seen before, so the
+	// binder `x` of `ex x ...` would hide a later free `x` (the same node),
+	// which would then only be appended below, behind all other variables.
+	pre_order<node>(fm).visit(down, every, up);
 	for (tref v : get_free_vars<node>(fm))
 		if (!subtree_vec_contains<node>(all, v)) all.push_back(v);
 	return all;
