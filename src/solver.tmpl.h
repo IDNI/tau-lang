@@ -3915,8 +3915,18 @@ static result<solution<node>> solve_paths(tref form, solver_options options,
 			}
 			return false;
 		};
+		// Do not look into the scope of a quantifier: an equation there
+		// holds only for the values of its bound variable, so reading it
+		// off as an unconditional assignment is unsound, and substituting
+		// a bound variable for a free one would capture it. The guard in
+		// find_assigment cannot do this, since the type of the equation
+		// node itself is never set.
+		auto outside_quantifier = [](tref n) {
+			return while_is_formula<node>(n)
+				&& !is_child_quantifier<node>(n);
+		};
 		pre_order<node>(path).visit_unique(
-			find_assigment, while_is_formula<node>, identity);
+			find_assigment, outside_quantifier, identity);
 		// Replace found variables with chosen terms
 		LOG_DEBUG << "Expression path: " << LOG_FM(path)
 			<< ", variable assignments read off: "
