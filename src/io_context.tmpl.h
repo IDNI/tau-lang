@@ -824,10 +824,33 @@ inline result<adt_wire_value> adt_parse_wire_tuple(tref tuple_value_node) {
 	return r.with_value(std::move(parsed));
 }
 
+/** @brief Nesting depth of @p shape: the length of its longest member path. */
+inline size_t adt_shape_depth(const adt_shape_node& shape) {
+	size_t d = 0;
+	for (const auto& [name, child] : shape.children)
+		d = std::max(d, 1 + adt_shape_depth(child));
+	return d;
+}
+
 /** @brief Parse @p src (one wire literal line) into an `adt_wire_value`;
- *  an error, with the wire parser's message, when it does not parse. */
-inline result<adt_wire_value> adt_parse_wire(const std::string& src) {
+ *  an error, with the wire parser's message, when it does not parse or when
+ *  its braces nest deeper than @p max_depth (the type's own nesting depth, so
+ *  a literal that cannot match is refused before the recursive parse). */
+inline result<adt_wire_value> adt_parse_wire(const std::string& src,
+	size_t max_depth)
+{
 	result<adt_wire_value> r;
+	// Braces inside a quoted text do not nest (a doubled quote toggles twice).
+	size_t depth = 0;
+	bool quoted = false;
+	for (char c : src) {
+		if (c == '"') quoted = !quoted;
+		else if (!quoted && c == '{' && ++depth > max_depth)
+			return r.with_error(code::parse_error, "ADT wire: nested "
+				"deeper than the type allows",
+				{{label::value, truncate_for_message(src)}});
+		else if (!quoted && c == '}' && depth) --depth;
+	}
 	auto parsed = adt_parser::instance().parse(src.c_str(), src.size());
 	if (!parsed.found)
 		return r.with_error(code::parse_error, "ADT wire: "
@@ -1027,7 +1050,7 @@ typename adt_tuple_reader<node>::read_status
 	memo_leaves.clear();
 	memo_ok = false;
 	memo_report = report{};
-	auto wv = adt_parse_wire(*line);
+	auto wv = adt_parse_wire(*line, adt_shape_depth(shape));
 	// A line that fails is refused, so that a physical stream keeping a
 	// step's value for the step entered again (vector_input_stream) hands
 	// out the next line, a correction, instead.
