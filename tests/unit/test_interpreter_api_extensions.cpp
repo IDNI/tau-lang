@@ -591,18 +591,21 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 	TEST_CASE("[IAX-PWR-01] can_extend returns true for compatible psi") {
 		auto i = make("o1[t] = 1.");
 		REQUIRE(i.has_value());
-		// A weakening update — adding an unrelated constraint should
-		// keep the spec realisable.
-		tref psi = parse_formula("o2[t] = 1");
+		// The formula entry leaves an undeclared output untyped. The
+		// planner must report the stream error, even on a dry run.
+		tref untyped = parse_formula("o2[t] = 1");
+		REQUIRE(untyped != nullptr);
+		auto refused = i->can_extend(untyped);
+		REQUIRE_FALSE(refused.has_value());
+		CHECK(report_text(refused).find("the output stream must be typed")
+			!= std::string::npos);
+
+		// The same constraint with its stream type is compatible.
+		tref psi = parse_formula("o2[t]:sbf = 1");
 		REQUIRE(psi != nullptr);
-		// can_extend dry-runs the merge; the safety-spec o1=1 with
-		// added o2=1 stays realisable.
 		auto ok_r = i->can_extend(psi);
-		REQUIRE(ok_r.has_value());
-		// We don't strictly REQUIRE(ok_r.value()) because the partition /
-		// clause matching logic may decline non-overlapping updates; the
-		// important behaviour is that the call resolves without an error.
-		(void)ok_r.value();
+		REQUIRE_MESSAGE(ok_r.has_value(), report_text(ok_r));
+		CHECK(ok_r.value());
 	}
 
 	TEST_CASE("[IAX-PWR-02] admissible_outputs returns at least one solution") {

@@ -1442,19 +1442,19 @@ the run never had, input or output, takes the value 0 before the revision
 step. A revision whose game is lost from the values already played is
 skipped, and the next candidate is tried. When that game does not decide
 the revision, the game with the warm-up of its lookbacks starts from the
-values already played if it is won from them. Otherwise, and when the
-revision reads an older step the run has no value of, it starts from values
-of its own, as the revised specification of any run does (see [Pointwise
-revision](#pointwise-revision)).
+values already played if it is won from them. In an LTL revision, a
+proved loss from those values rules out the candidate. A loss in a game
+that requires predicting future inputs does not prove this. When a required
+lookback has no recorded value, the game restarts with its own initial
+values (see [Pointwise revision](#pointwise-revision)).
 When the game shows that the running `sometimes` goals cannot be met along
 the update, they give way to it. A revised specification whose strategy
 another procedure gives as a safety formula (a `qlt` update such as
 `always o1[t]:qlt = {5}:qlt`, which the algebra's own synthesis decides),
 and which the game does not decide, runs as that formula from the revision
-step on, unless the strategy has more than one state. The revision is
-refused when the game shows that no strategy keeps the revised
-specification ("unsat"), or when nothing decides it ("could not be
-decided").
+step on, unless the strategy has more than one state. If the game refutes
+every candidate, the run refuses the update. If the run cannot decide
+an LTL candidate, it stops and reports the reason.
 Otherwise `run` executes the strategy of (4) and (5), as a safety formula
 (below). A specification whose `always` part reads a fixed step, such as
 `o2[0] = 0`, and which the step-by-step pipeline cannot execute, runs
@@ -4825,6 +4825,10 @@ from the revision step on, as a run that started with that specification would. 
 with `U`, `R`, `W`, `S` or `T` (`O` and `H` read as `S`), under `G` or not, always goes to the
 data game. When the game refutes every alternative of the revision, it plays `update` itself
 with the parts it does not touch.
+For LTL revisions the game tries a weaker alternative only after refuting
+the stronger one. If it cannot decide, the run stops and reports why.
+A strategy that must start at step 0, for instance, cannot take
+over a run that has already played that step.
 
 A specification starts at step 0, and an update holds from the step it takes effect at. A
 past operator in `update` (`O`, `H`, `S`, `T`) reads the steps the run played before that
