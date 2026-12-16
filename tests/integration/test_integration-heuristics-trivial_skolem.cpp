@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <limits>
+
 #include "test_init.h"
 #include "test_tau_helpers.h"
 
@@ -62,6 +64,27 @@ TEST_SUITE("trivial_skolem") {
 		tref twice = tau::build_wff_or(phi, tau::build_wff_and(
 			parse_wff_or_fail("e = 0"), phi));
 		CHECK( trivial_skolem_count_occurrences<node_t>(twice, a1) == 4 );
+	}
+
+	TEST_CASE("a shared subtree cannot wrap the occurrence count to one") {
+		auto a1 = build_variable<node_t>("a1", tau_type_id<node_t>());
+		tref once = parse_wff_or_fail("a1 = c");
+		tref many = parse_wff_or_fail("a1 = d");
+		tref phi;
+		{
+			// Keep both edges to the same child. With w bits in size_t,
+			// the tree has 2^w occurrences below the negation and one
+			// in the isolated equation, but only w extra conjunctions.
+			use_hooks_guard<node_t> hooks_off(false);
+			for (int i = 0; i < std::numeric_limits<size_t>::digits; ++i)
+				many = tau::build_wff_and(many, many);
+			phi = tau::build_wff_and(once, tau::build_wff_neg(many));
+		}
+		REQUIRE(trivial_skolem_count_occurrences<node_t>(phi, a1)
+			== std::numeric_limits<size_t>::max());
+		trefs kept;
+		CHECK(trivial_skolem_eliminate<node_t>({ a1 }, { a1 }, phi, kept) == phi);
+		CHECK(kept == trefs{ a1 });
 	}
 
 	TEST_CASE("non-invertible operator keeps the variable quantified") {
