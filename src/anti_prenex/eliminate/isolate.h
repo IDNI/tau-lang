@@ -213,17 +213,20 @@ struct isolation {
  * `s ∸ t` (`form_row_of`, `k = 1`, no rest), `s` increasing or free of `x`
  * and `t` decreasing or free of `x`. DECREASING swaps the two words, and a
  * complement `p′` swaps them for `p`. LOCAL: a sum of form `x − r` is
- * increasing beside a plain lower bound whose end has the form `AF(r)`, one
- * of form `r − x` decreasing beside such an upper bound, and a literal
- * resting on one is anchored on that side; any other sum has none. `l < r` is
+ * increasing beside a plain lower bound whose end, as written or after
+ * strictness, has the form `AF(r)`, one of form `r − x` decreasing beside
+ * such an upper bound, the complement of either with the reverse trend,
+ * and a literal resting on one is anchored on that side, `r` its anchor
+ * end; any other sum has none. `l < r` is
  * DOWN when `l` increases or `r` decreases and neither moves the other way,
  * UP the other way round; an equation reads its difference up to its sign
  * as `T = 0`, DOWN for an increasing `T`; `¬` swaps. With every such
  * literal DOWN, `∃x` is FM_BOUNDS and each literal at each lower end after
  * strictness, at the terminal `0` when there is none; with every one UP, at
  * each upper end, at the terminal `1` when there is none. A literal
- * anchored on the side it is taken at needs that side's one bound, else the
- * move declines. Each instance is
+ * anchored on the side it is taken at is taken at each end there clamped
+ * by its anchor ends, those of the end's own bound left out:
+ * `max(ℓ*, r₁, …)` below, `min(υ*, r₁, …)` above. Each instance is
  * its own conjunct; every instance and every pair atom passes THE PAIR
  * TEST, else the move declines. No cap and no LAST.
  *

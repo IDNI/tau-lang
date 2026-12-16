@@ -395,14 +395,29 @@ inline trend reversed(trend a) {
 		: a == trend::decreasing ? trend::increasing : a;
 }
 
-/// LOCAL's certificates: the forms of the ends of the plain order bounds of
-/// `x`, lower and upper, and whether a trend rested on one of each side.
+/// LOCAL's certificates: the plain order bounds of `x`, lower and upper,
+/// and the ANCHORS the trends read so far rested on.
 struct local_anchors {
-	std::vector<const arith_form*> lowers, uppers;
+	/// A plain order bound: the form of its end, its index among the plain
+	/// bounds of its side, and whether it is strict.
+	struct bound {
+		const arith_form* end;
+		size_t at;
+		bool strict;
+	};
+	std::vector<bound> lowers, uppers;
 	/// LOCAL BY RANGE's test: has the form a STATIC RANGE with `x` at its
 	/// bounds' `lo` and `hi` as asked, else at the type's ends? Unset, none.
 	std::function<bool(const arith_form&, bool below, bool above)> one_copy;
-	bool below = false, above = false;
+	/// The bound `at` of a side certified a difference, at its end as written
+	/// or `after` strictness; with no `at`, LOCAL BY RANGE read the side's
+	/// constant meet.
+	struct anchor {
+		bool below;
+		std::optional<size_t> at;
+		bool after = false;
+	};
+	std::vector<anchor> anchors;
 	/// A trend rested on a monus or on LOCAL BY RANGE's sum.
 	bool summed = false;
 };
@@ -453,7 +468,8 @@ std::optional<trend> monus_trend(const arith_form& f, tref x,
 
 /// LOCAL: the form @p f as `x − r` over the end `r` of a lower bound in
 /// @p a, increasing from `r` up, or as `r − x` over an upper bound's end,
-/// decreasing up to `r`; nothing otherwise.
+/// decreasing up to `r`, each bound that certifies it an anchor of @p a;
+/// nothing otherwise.
 template <NodeType node>
 std::optional<trend> local_trend(const arith_form& f, tref x,
 	local_anchors& a)
@@ -465,15 +481,18 @@ std::optional<trend> local_trend(const arith_form& f, tref x,
 	const bool below = at->c == one;
 	if (!below && at->c != -one) return std::nullopt;
 	const form_rest rest{ &f, static_cast<size_t>(at - f.terms.begin()) };
-	// The rest is `−AF(r)` over a lower end, `AF(r)` over an upper one.
-	for (const arith_form* r : below ? a.lowers : a.uppers)
-		if (rest.constant() == (below ? -r->constant : r->constant)
-			&& same_summands<node>(rest, r->terms, below))
-		{
-			(below ? a.below : a.above) = true;
-			return below ? trend::increasing : trend::decreasing;
-		}
-	return std::nullopt;
+	const size_t before = a.anchors.size();
+	// The rest is `−AF(r)` over a lower end, `AF(r)` over an upper one; after
+	// strictness `r` is `ℓ ⊞ 1` or `υ ⊟ 1`, the rest one less either way.
+	for (const local_anchors::bound& b : below ? a.lowers : a.uppers) {
+		if (!same_summands<node>(rest, b.end->terms, below)) continue;
+		const modular_word k = below ? -b.end->constant : b.end->constant;
+		if (rest.constant() == k) a.anchors.push_back({ below, b.at });
+		else if (b.strict && rest.constant() == k - one)
+			a.anchors.push_back({ below, b.at, true });
+	}
+	if (a.anchors.size() == before) return std::nullopt;
+	return below ? trend::increasing : trend::decreasing;
 }
 
 /// LOCAL BY RANGE: the form @p f as `c·T` and a rest free of `x`, `T` one
@@ -499,8 +518,8 @@ std::optional<trend> range_trend(const arith_form& f, tref x,
 		std::pair{ false, true }, std::pair{ true, false },
 		std::pair{ true, true } })
 		if (a.one_copy(f, below, above)) {
-			a.below = a.below || below;
-			a.above = a.above || above;
+			if (below) a.anchors.push_back({ true, std::nullopt });
+			if (above) a.anchors.push_back({ false, std::nullopt });
 			a.summed = true;
 			return at->c.le_half() ? t : reversed(t);
 		}
@@ -508,9 +527,9 @@ std::optional<trend> range_trend(const arith_form& f, tref x,
 }
 
 /// THE DIRECTION's test on a term read as its form @p f: one atom, its
-/// complement `−T − 1`, a monus with no rest, the complement of one,
-/// LOCAL's form over a certificate of @p a, whose side @p a records, or
-/// LOCAL BY RANGE's.
+/// complement `−T − 1`, a monus with no rest, LOCAL's form over a
+/// certificate of @p a, the complement of either, or LOCAL BY RANGE's; @p a
+/// records the anchors.
 template <NodeType node>
 trend form_trend(const arith_form& f, tref x, local_anchors& a) {
 	if (std::ranges::none_of(f.terms, [x](const arith_summand& s) {
@@ -529,6 +548,8 @@ trend form_trend(const arith_form& f, tref x, local_anchors& a) {
 	arith_form c = arith_form_scaled(f, -one);
 	c.constant = c.constant - one;
 	if (const std::optional<trend> t = monus_trend<node>(c, x, a))
+		return reversed(*t);
+	if (const std::optional<trend> t = local_trend<node>(c, x, a))
 		return reversed(*t);
 	return range_trend<node>(f, x, a).value_or(trend::none);
 }
@@ -549,12 +570,12 @@ std::optional<direction> literal_direction(const arith_reading<node>& r,
 		reversed(form_trend<node>(r.form(1), x, a)));
 	else if (r.is_equation()) {
 		const arith_form& p = r.form(0);
-		const bool below = a.below, above = a.above, summed = a.summed;
+		const size_t anchors = a.anchors.size();
+		const bool summed = a.summed;
 		t = form_trend<node>(p, x, a);
 		if (t == trend::none) {
 			// `−p` rests on its own certificates.
-			a.below = below;
-			a.above = above;
+			a.anchors.resize(anchors);
 			a.summed = summed;
 			t = form_trend<node>(arith_form_scaled(p,
 				-modular_word(p.constant.width(), 1)), x, a);
@@ -815,18 +836,18 @@ private:
 	/// lower and `υ ⊟ 1` for a strict upper, a constant one folded.
 	tref end_of(const fm_bound& b);
 	/// THE MONOTONE MOVE's reading of a variable: its plain bounds, each
-	/// with its conjunct, and its other literals, all of one DIRECTION.
+	/// with its conjunct, its other literals, all of one DIRECTION, and per
+	/// literal the end of each of its instances, clamped by its anchors.
 	struct monotone_reading {
 		std::vector<fm_bound> lowers, uppers;
 		std::vector<size_t> lower_at, upper_at, literals;
+		std::vector<trefs> ends;
 		bool up = false;
 	};
 	/// The reading of the variable @p i when THE MONOTONE MOVE applies;
 	/// nothing when a holder is neither a plain bound nor a literal with a
 	/// direction, when both directions occur, when every holder is a plain
-	/// bound, when a LOCAL literal is anchored on the side it is taken at
-	/// beside a second bound there, or when an instance or a pair atom fails
-	/// the width rule.
+	/// bound, or when an instance or a pair atom fails the width rule.
 	std::optional<monotone_reading> read_monotone(size_t i);
 	/// THE MONOTONE MOVE on the variable @p i; false, nothing touched, when
 	/// it declines.
@@ -1038,6 +1059,12 @@ private:
 		bool upper = false, empty = false;
 	};
 	bound_meet meet_bounds(size_t i, std::optional<size_t> skip, bool ends);
+	/// The end of the plain bound @p b of @p e, at the occurrence @p o, as
+	/// `meet_bounds` reads it: the `lo` of a lower end after strictness, the
+	/// `hi` of an upper one, an order bound's end read with every variable in
+	/// it at the type's range; nothing when it leaves no value.
+	std::optional<modular_word> end_bound(const read_conjunct<node>& e,
+		const occurrence& o, const fm_bound& b);
 	/// The STATIC RANGE of the variable @p v: a block variable's from its
 	/// sources, met again when a holder changed since FOLD; else `[0, F]`.
 	static_range var_range(tref v);
@@ -1541,36 +1568,83 @@ auto part_isolation<node>::read_monotone(size_t i)
 		// A literal whose form cancels `x` takes `x ← 0`.
 		if (os.empty()) continue;
 		if (const std::optional<fm_bound> b = plain_bound(e, os)) {
-			(b->lower ? r.lowers : r.uppers).push_back(*b);
+			std::vector<fm_bound>& bs = b->lower ? r.lowers : r.uppers;
+			if (e.order) (b->lower ? a.lowers : a.uppers).push_back({
+				&e.r.form(os[0].side == 0 ? 1 : 0), bs.size(), b->strict });
+			bs.push_back(*b);
 			(b->lower ? r.lower_at : r.upper_at).push_back(k);
-			if (e.order) (b->lower ? a.lowers : a.uppers).push_back(
-				&e.r.form(os[0].side == 0 ? 1 : 0));
 			continue;
 		}
 		r.literals.push_back(k);
 	}
 	// Read after every bound: LOCAL's certificates are bounds.
 	std::optional<direction> dir;
+	std::vector<std::vector<local_anchors::anchor>> anchors;
 	for (size_t k : r.literals) {
+		a.anchors.clear();
 		const std::optional<direction> d =
 			literal_direction<node>(cs[k].r, x, a);
 		if (!d || (dir && *d != *dir)) return std::nullopt;
 		dir = d;
+		anchors.push_back(std::move(a.anchors));
 	}
 	if (!dir) return std::nullopt;
 	r.up = *dir == direction::up;
 	// DOWN literals are taken at the lower ends, UP ones at the upper ends.
+	const bool below = !r.up;
 	const std::vector<fm_bound>& side = r.up ? r.uppers : r.lowers;
 	const std::vector<size_t>& at = r.up ? r.upper_at : r.lower_at;
-	// LOCAL anchored on this side: a second end there may lie beyond the
-	// anchor, where the literal has no direction.
-	if ((r.up ? a.above : a.below) && side.size() != 1) return std::nullopt;
+	// With no bound on its side, the instance is at the type's end, the
+	// terminal, against which the hooks fold `min` and `max`.
+	trefs ends;
+	for (const fm_bound& b : side) ends.push_back(end_of(b));
+	if (ends.empty()) ends.push_back(r.up ? tau::_1(type) : tau::_0(type));
+	auto on_side = [below](const local_anchors::anchor& n) {
+		return n.below == below; };
+	auto end_at = [&](const local_anchors::anchor& n) {
+		return n.after ? ends[*n.at] : side[*n.at].term; };
+	// LOCAL BY RANGE's anchor end at the end of each bound: the constant
+	// meet where that end lies past it, else none.
+	trefs meets;
+	if (std::ranges::any_of(anchors, [&](const auto& ns) {
+		return std::ranges::any_of(ns, [&](const local_anchors::anchor& n) {
+			return on_side(n) && !n.at; }); }))
+		for (size_t b = 0; b < side.size(); ++b) {
+			const modular_word c = *end_bound(cs[at[b]],
+				cs[at[b]].r.of(x)[0], side[b]);
+			const modular_word& m = below ? own->range.lo : own->range.hi;
+			meets.push_back((below ? c < m : m < c) ? constant(m) : nullptr);
+		}
+	// A literal anchored on this side has its direction from its anchor ends
+	// there on: each end is CLAMPED by them, the end's own left out.
+	for (size_t j = 0; j < r.literals.size(); ++j) {
+		trefs& inst = r.ends.emplace_back(ends);
+		for (size_t b = 0; b < side.size(); ++b) {
+			auto own_end = [&](tref t) {
+				return std::ranges::any_of(anchors[j],
+					[&](const local_anchors::anchor& n) {
+						return on_side(n) && n.at == b
+							&& tau::subtree_equals(end_at(n), t); });
+			};
+			trefs clamps;
+			for (const local_anchors::anchor& n : anchors[j]) {
+				if (!on_side(n) || n.at == b) continue;
+				const tref t = n.at ? end_at(n) : meets[b];
+				if (t == nullptr || own_end(t) || std::ranges::any_of(clamps,
+					[t](tref c) { return tau::subtree_equals(c, t); }))
+					continue;
+				clamps.push_back(t);
+				inst[b] = r.up ? build_bf_min<node>(inst[b], t)
+					: build_bf_max<node>(inst[b], t);
+			}
+		}
+	}
 	// THE WIDTH RULE: each instance merges a literal and a bound, each pair
 	// atom two bounds.
 	for (size_t b = 0; b < side.size(); ++b)
-		for (size_t k : r.literals)
-			if (!merge_admitted<node>(cs[k].c, cs[at[b]].c, x, side[b].term))
-				return std::nullopt;
+		for (size_t j = 0; j < r.literals.size(); ++j)
+			if (!merge_admitted<node>(cs[r.literals[j]].c, cs[at[b]].c, x,
+				r.ends[j][b])) return std::nullopt;
 	for (size_t kl : r.lower_at)
 		for (size_t u = 0; u < r.uppers.size(); ++u)
 			if (!merge_admitted<node>(cs[kl].c, cs[r.upper_at[u]].c, x,
@@ -1580,22 +1654,17 @@ auto part_isolation<node>::read_monotone(size_t i)
 
 template <NodeType node>
 bool part_isolation<node>::monotone_move(size_t i) {
-	using tau = tree<node>;
 	const std::optional<monotone_reading> r = read_monotone(i);
 	if (!r) return false;
 	const tref x = xs[i];
-	const std::vector<fm_bound>& side = r->up ? r->uppers : r->lowers;
-	// With no bound on its side, the instance is at the type's end, the
-	// terminal, against which the hooks fold `min` and `max`.
-	trefs ends;
-	for (const fm_bound& b : side) ends.push_back(end_of(b));
-	if (ends.empty()) ends.push_back(r->up ? tau::_1(type) : tau::_0(type));
 	trefs out;
 	for (tref a : fm_bounds(r->lowers, r->uppers))
 		out.push_back(simplify_atom<node>(a, regime::backed));
 	// One conjunct per instance: a joined one reads its variables as unread.
-	for (tref e : ends) for (size_t k : r->literals)
-		out.push_back(subst_var<node>(cs[k].c, x, e, regime::backed));
+	for (size_t b = 0; b < r->ends.front().size(); ++b)
+		for (size_t j = 0; j < r->literals.size(); ++j)
+			out.push_back(subst_var<node>(cs[r->literals[j]].c, x,
+				r->ends[j][b], regime::backed));
 	replace_holders(i, out);
 	return true;
 }
@@ -3326,38 +3395,43 @@ auto part_isolation<node>::meet_bounds(size_t i, std::optional<size_t> skip,
 {
 	const tref x = xs[i];
 	bound_meet m{ full() };
-	auto any = [this](tref) { return full(); };
 	for (size_t k : vs[i].holders) {
 		const read_conjunct<node>& e = cs[k];
 		if (e.c == nullptr || skip == k) continue;
 		const std::span<const occurrence> os = e.r.of(x);
 		const std::optional<fm_bound> b = plain_bound(e, os);
-		if (!b) continue;
-		// An order bound's end is read on its form, every variable in it at
-		// the type's range; a BOUNDARY disequation's is a constant.
-		static_range end = full();
-		if (e.order) {
-			const arith_form& f = e.r.form(os[0].side == 0 ? 1 : 0);
-			if (!ends && !f.terms.empty()) continue;
-			end = form_range(f, any).value_or(full());
-		} else {
-			const modular_word c = modular_word::from_bits(
-				*pack_modular_bits<node>(type, b->term));
-			end = { c, c };
-		}
-		if (b->lower) {
-			if (b->strict && end.lo == top) m.empty = true;
-			else if (const modular_word c = b->strict ? end.lo + one : end.lo;
-				m.range.lo < c) m.range.lo = c;
-			continue;
-		}
-		m.upper = true;
-		if (b->strict && end.hi.is_zero()) m.empty = true;
-		else if (const modular_word c = b->strict ? end.hi - one : end.hi;
-			c < m.range.hi) m.range.hi = c;
+		if (!b || (!ends && e.order
+			&& !e.r.form(os[0].side == 0 ? 1 : 0).terms.empty())) continue;
+		m.upper = m.upper || !b->lower;
+		const std::optional<modular_word> c = end_bound(e, os[0], *b);
+		if (!c) m.empty = true;
+		else if (b->lower && m.range.lo < *c) m.range.lo = *c;
+		else if (!b->lower && *c < m.range.hi) m.range.hi = *c;
 	}
 	m.empty = m.empty || m.range.hi < m.range.lo;
 	return m;
+}
+
+template <NodeType node>
+std::optional<modular_word> part_isolation<node>::end_bound(
+	const read_conjunct<node>& e, const occurrence& o, const fm_bound& b)
+{
+	static_range end = full();
+	if (e.order) end = form_range(e.r.form(o.side == 0 ? 1 : 0),
+		[this](tref) { return full(); }).value_or(full());
+	else {
+		const modular_word c = modular_word::from_bits(
+			*pack_modular_bits<node>(type, b.term));
+		end = { c, c };
+	}
+	if (b.lower) {
+		if (!b.strict) return end.lo;
+		if (end.lo == top) return std::nullopt;
+		return end.lo + one;
+	}
+	if (!b.strict) return end.hi;
+	if (end.hi.is_zero()) return std::nullopt;
+	return end.hi - one;
 }
 
 template <NodeType node>

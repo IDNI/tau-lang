@@ -5922,12 +5922,6 @@ TEST_CASE("S28: what is written") {
 }
 
 TEST_CASE("S28: declined") {
-	SUBCASE("anchored on the side it is taken at, beside a second bound") {
-		check_no_monotone("!(r:bv[8] < x:bv[8]) && !(c:bv[8] < x:bv[8]) "
-			"&& !(b:bv[8] < r:bv[8] - x:bv[8])");
-		check_no_monotone("lo:bv[8] < x:bv[8] && !(x:bv[8] < a:bv[8]) "
-			"&& x:bv[8] - lo:bv[8] < u:bv[8]");
-	}
 	SUBCASE("no bound on r: r ⊟ x has no direction") {
 		check_no_monotone("!(r:bv[8] < x:bv[8] + { 1 }:bv[8]) "
 			"&& !(b:bv[8] < r:bv[8] - x:bv[8])");
@@ -6458,11 +6452,6 @@ TEST_CASE("S30: declined") {
 	SUBCASE("no certificate: the rest a bare outer word") {
 		check_no_monotone("u:bv[8] < min(x:bv[8], a:bv[8]) + r:bv[8] "
 			"&& x:bv[8]' < v:bv[8] && !({ 100 }:bv[8] < x:bv[8])");
-	}
-	SUBCASE("anchored on the side it is taken at, beside a second bound") {
-		check_no_monotone("u:bv[8] < min(x:bv[8], a:bv[8]) + min(r:bv[8], "
-			"{ 64 }:bv[8]) && x:bv[8]' < v:bv[8] "
-			"&& !({ 128 }:bv[8] < x:bv[8]) && x:bv[8] < h:bv[8]");
 	}
 	SUBCASE("the two directions together") {
 		check_no_monotone("u:bv[8] < min(x:bv[8], a:bv[8]) + min(r:bv[8], "
@@ -7361,6 +7350,311 @@ TEST_CASE("S34: under ∀, through the driver") {
 	CHECK(binder_count(got) == 0);
 	CHECK(bv_equivalent(got, tau::build_wff_neg(brute_ex_x(body, 4))));
 	CHECK(invariant_4(got));
+}
+
+} // TEST_SUITE
+
+// --- THE MONOTONE MOVE: a LOCAL literal at every end -------------------------------
+
+TEST_SUITE("anti_prenex/eliminate/isolate: THE MONOTONE MOVE, every end") {
+
+TEST_CASE("S36: LOCAL at every end of its anchored side against brute force "
+	"at bv[3] and bv[4]")
+{
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const std::string x = b.w("x"), r = b.w("r"), u = b.w("u"),
+			d = b.w("d");
+		auto lower = [&](const std::string& e, bool strict) {
+			return strict ? b.lt(e, x) : b.le(e, x); };
+		auto upper = [&](const std::string& e, bool strict) {
+			return strict ? b.lt(x, e) : b.le(x, e); };
+		// The ends beside the anchor on its side, `a` and `b` before `r` in
+		// content order, `s` and `t` after it, with their strictness.
+		const std::vector<std::pair<std::string, bool>> further[] = {
+			{ { "a", true } }, { { "s", false } },
+			{ { "a", false }, { "b", true } }, { { "a", true }, { "s", false } },
+			{ { "s", true }, { "t", false } } };
+		size_t sample = 0;
+		for (bool up : { false, true }) {
+			// DOWN over `x − r` anchored below, UP over `r − x` above; the
+			// difference after strictness, `x − r − 1` or `r − 1 − x`, beside
+			// a strict anchor.
+			for (bool after : { false, true }) {
+				const std::string diff = up
+					? r + (after ? " - " + b.k(1) : "") + " - " + x
+					: x + " - " + r + (after ? " - " + b.k(1) : "");
+				const std::string lits[] = { b.lt(diff, u), b.le(diff, d) };
+				for (bool strict : { false, true }) {
+					if (after && !strict) continue;
+					const std::string anchor = up ? upper(r, strict)
+						: lower(r, strict);
+					for (size_t l = 0; l < (after ? 1 : 2); ++l)
+						for (const auto& ends : further) {
+							if (n == 4 && sample++ % 4) continue;
+							std::string body = anchor + " && " + lits[l];
+							for (const auto& [e, st] : ends)
+								body += " && " + (up ? upper(b.w(e), st)
+									: lower(b.w(e), st));
+							if (ends.size() == 1) body += " && " + (up
+								? lower(b.w("lo"), false) : upper(b.w("hi"), true));
+							check_monotone(body, n);
+						}
+				}
+			}
+		}
+		// A second bound with the anchor's own end.
+		check_monotone(b.le(r, x) + " && " + b.lt(r, x) + " && "
+			+ b.lt(x + " - " + r, u), n);
+		check_monotone(b.le(x, r) + " && " + b.lt(x, r) + " && "
+			+ b.lt(r + " - " + x, u) + " && " + b.le(b.w("a"), x), n);
+		// Two anchors in one literal.
+		check_monotone(b.le(r, x) + " && " + b.le(b.w("s"), x) + " && "
+			+ b.le(b.w("a"), x) + " && " + b.le("min(" + x + " - " + r + ", "
+			+ x + " - " + b.w("s") + ")", d), n);
+	}
+}
+
+TEST_CASE("S36: the complement of the form against brute force at bv[3] and "
+	"bv[4]")
+{
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const uint64_t F = (uint64_t{1} << n) - 1;
+		const std::string x = b.w("x"), sum = x + " + " + b.w("y");
+		const std::string guard = b.le(x, b.w("y") + "'");
+		// DOWN, anchored above: taken at the lower ends as they stand.
+		for (const std::string& lit : { b.le(sum, b.w("l")),
+			b.lt(sum, b.w("u")) })
+		{
+			check_monotone(guard + " && " + b.le(b.w("a"), x) + " && " + lit, n);
+			check_monotone(guard + " && " + b.le(b.w("a"), x) + " && "
+				+ b.lt(b.w("c"), x) + " && " + lit, n);
+		}
+		// UP, anchored above: a second upper end clamped, a BOUNDARY one
+		// included.
+		for (const std::string& lit : { b.lt(b.w("u"), sum),
+			b.le(b.w("d"), sum) })
+		{
+			check_monotone(guard + " && " + b.lt(x, b.w("h")) + " && " + lit, n);
+			check_monotone(guard + " && " + b.le(x, b.w("h")) + " && " + lit
+				+ " && " + b.le(b.w("a"), x), n);
+			check_monotone(guard + " && !(" + x + " = " + b.k(F) + ") && "
+				+ lit, n);
+		}
+	}
+}
+
+TEST_CASE("S36: LOCAL BY RANGE at every end against brute force at bv[3] and "
+	"bv[4]")
+{
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const uint64_t N = uint64_t{1} << n, H = N / 2, Q = N / 4;
+		const std::string x = b.w("x");
+		const std::string clamp_q = "min(" + b.w("r") + ", " + b.k(Q) + ")";
+		// DOWN anchored below by the constant `H`, UP anchored above by `H`,
+		// each beside one and two further ends there.
+		const std::string down = b.lt(x + " - min(" + b.w("t") + ", " + b.k(Q)
+			+ ")", b.w("u"));
+		const std::string up = b.lt(b.w("u"), "min(" + x + ", " + b.w("a")
+			+ ") + " + clamp_q);
+		const std::string below = b.le(b.k(H), x), above = b.le(x, b.k(H));
+		check_monotone(below + " && " + down + " && " + b.le(b.w("c"), x), n);
+		check_monotone(below + " && " + down + " && " + b.lt(b.w("c"), x)
+			+ " && " + b.le(b.w("e"), x) + " && " + b.lt(x, b.w("h")), n);
+		check_monotone(above + " && " + up + " && " + b.lt(x + "'", b.w("v"))
+			+ " && " + b.lt(x, b.w("h")), n);
+		check_monotone(above + " && " + up + " && " + b.lt(x + "'", b.w("v"))
+			+ " && " + b.le(x, b.w("h")) + " && " + b.lt(x, b.w("g")) + " && "
+			+ b.le(b.w("l"), x), n);
+		// Anchored on both sides, taken below.
+		check_monotone(b.le(b.k(H - Q / 2), x) + " && " + b.le(x, "min("
+			+ b.w("t") + ", " + b.k(H) + ")") + " && " + b.lt(b.k(3) + " * "
+			+ x + " + " + b.k(1), b.w("u")) + " && " + b.lt(b.w("v"), x + "'")
+			+ " && " + b.lt(b.w("c"), x), n);
+	}
+}
+
+TEST_CASE("S36: what is written") {
+	SUBCASE("UP anchored above, a second upper end: the monus") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			check_monotone("!(r" + w + " < x" + w + ") && !(c" + w + " < x" + w
+				+ ") && !(b" + w + " < r" + w + " - x" + w + ")", n);
+		}
+		fixture f = make("ex x (!(r:bv[8] < x:bv[8]) && !(c:bv[8] < x:bv[8]) "
+			"&& !(b:bv[8] < r:bv[8] - x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep,
+			{ "!(b:bv[8] < r:bv[8] - min(c:bv[8], r:bv[8]))." });
+	}
+	SUBCASE("DOWN anchored below, three lower ends") {
+		{
+			const size_t n = 3;
+			const std::string w = ":bv[3]";
+			check_monotone("!(x" + w + " < r" + w + ") && !(x" + w + " < a" + w
+				+ ") && !(x" + w + " < c" + w + ") && !(h" + w + " < x" + w
+				+ ") && !(b" + w + " < x" + w + " - r" + w + ")", n);
+		}
+		fixture f = make("ex x (!(x:bv[8] < r:bv[8]) && !(x:bv[8] < a:bv[8]) "
+			"&& !(x:bv[8] < c:bv[8]) && !(h:bv[8] < x:bv[8]) "
+			"&& !(b:bv[8] < x:bv[8] - r:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(h:bv[8] < r:bv[8]).",
+			"!(h:bv[8] < a:bv[8]).", "!(h:bv[8] < c:bv[8]).",
+			"!(b:bv[8] < max(a:bv[8], r:bv[8]) - r:bv[8]).",
+			"!(b:bv[8] < max(c:bv[8], r:bv[8]) - r:bv[8])." });
+	}
+	SUBCASE("DOWN anchored below by a strict bound, a second lower end") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			check_monotone("lo" + w + " < x" + w + " && !(x" + w + " < a" + w
+				+ ") && x" + w + " - lo" + w + " < u" + w, n);
+		}
+		fixture f = make("ex x (lo:bv[8] < x:bv[8] && !(x:bv[8] < a:bv[8]) "
+			"&& x:bv[8] - lo:bv[8] < u:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "lo:bv[8] < { 255 }:bv[8].",
+			"{ 1 }:bv[8] < u:bv[8].",
+			"max(a:bv[8], lo:bv[8]) - lo:bv[8] < u:bv[8]." });
+	}
+	SUBCASE("a second bound with the anchor's own end: both as they stand") {
+		fixture f = make("ex x (!(x:bv[8] < r:bv[8]) && r:bv[8] < x:bv[8] "
+			"&& x:bv[8] - r:bv[8] < u:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+		CHECK(bv_equivalent(iso.indep, parse("r:bv[8] < { 255 }:bv[8] "
+			"&& { 1 }:bv[8] < u:bv[8].")));
+	}
+	SUBCASE("two anchors in one literal: clamped by both") {
+		fixture f = make("ex x (!(x:bv[8] < r:bv[8]) && !(x:bv[8] < s:bv[8]) "
+			"&& !(x:bv[8] < a:bv[8]) && !(b:bv[8] < min(x:bv[8] - r:bv[8], "
+			"x:bv[8] - s:bv[8]))).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		auto at = [](const std::string& e) {
+			return "!(b:bv[8] < min(" + e + " - r:bv[8], " + e
+				+ " - s:bv[8])).";
+		};
+		// The ends of `r` and of `s`, then `a`'s.
+		const std::string rs = at("max(r:bv[8], s:bv[8])"),
+			sr = at("max(s:bv[8], r:bv[8])"),
+			ars = at("max(max(a:bv[8], r:bv[8]), s:bv[8])");
+		check_atoms(iso.indep, { rs.c_str(), sr.c_str(), ars.c_str() });
+	}
+	SUBCASE("the complement form: UP beside a second upper end") {
+		fixture f = make("ex x (!(y:bv[8]' < x:bv[8]) && x:bv[8] < h:bv[8] "
+			"&& u:bv[8] < x:bv[8] + y:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "{ 0 }:bv[8] < h:bv[8].",
+			"u:bv[8] < y:bv[8]' + y:bv[8].",
+			"u:bv[8] < min(h:bv[8] - { 1 }:bv[8], y:bv[8]') + y:bv[8]." });
+	}
+	SUBCASE("the group's target, after x: a ≤ y′ ∧ a ⊞ y ≤ L") {
+		{
+			const size_t n = 3;
+			const std::string w = ":bv[3]";
+			check_monotone("!(x" + w + " < a" + w + ") && !(y" + w + "' < x" + w
+				+ ") && !(l" + w + " < x" + w + " + y" + w + ")", n);
+		}
+		fixture f = make("ex x (!(x:bv[8] < a:bv[8]) && !(y:bv[8]' < x:bv[8]) "
+			"&& !(l:bv[8] < x:bv[8] + y:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(y:bv[8]' < a:bv[8]).",
+			"!(l:bv[8] < a:bv[8] + y:bv[8])." });
+	}
+	SUBCASE("the group's target, its strict twin at y: after strictness") {
+		{
+			const size_t n = 3;
+			const std::string w = ":bv[3]";
+			check_monotone("!(x" + w + " < b" + w + ") && x" + w + " < a" + w
+				+ "' && !(l" + w + " < a" + w + " + { 1 }" + w + " + x" + w
+				+ ")", n);
+		}
+		fixture f = make("ex y (!(y:bv[8] < b:bv[8]) && y:bv[8] < a:bv[8]' "
+			"&& !(l:bv[8] < a:bv[8] + { 1 }:bv[8] + y:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "b:bv[8] < a:bv[8]'.",
+			"!(l:bv[8] < a:bv[8] + b:bv[8] + { 1 }:bv[8])." });
+	}
+	SUBCASE("the next variable reads the monus") {
+		{
+			const size_t n = 3;
+			const std::string w = ":bv[3]";
+			const std::string body = "!(x" + w + " < y" + w + ") && !(x" + w
+				+ " < r" + w + ") && !(b" + w + " < x" + w + " - r" + w
+				+ ") && min(y" + w + ", c" + w + ") < u" + w + " && (y" + w
+				+ " >> { 1 }" + w + ") < v" + w;
+			CAPTURE(body);
+			const monotone_only only;
+			fixture f = make(("ex y ex x (" + body + ").").c_str());
+			bool unsafe = true;
+			const std::optional<tref> got = all_pass(f, &unsafe);
+			REQUIRE(got.has_value());
+			for (tref v : f.P) CHECK(!ap::free_in<node_t>(*got, v));
+			CHECK(!unsafe);
+			CHECK(bv_equivalent(*got, brute_ex_xy(body, n)));
+		}
+		fixture f = make("ex l ex x (!(x:bv[8] < l:bv[8]) "
+			"&& !(x:bv[8] < r:bv[8]) && !(b:bv[8] < x:bv[8] - r:bv[8]) "
+			"&& min(l:bv[8], c:bv[8]) < u:bv[8] "
+			"&& (l:bv[8] >> { 1 }:bv[8]) < w:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "{ 0 }:bv[8] < u:bv[8].",
+			"{ 0 }:bv[8] < w:bv[8]." });
+	}
+	SUBCASE("LOCAL BY RANGE: the constant meet clamps a further end") {
+		fixture f = make("ex x (!(x:bv[8] < { 5 }:bv[8]) "
+			"&& !(x:bv[8] < c:bv[8]) "
+			"&& x:bv[8] - min(t:bv[8], { 3 }:bv[8]) < u:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep,
+			{ "{ 5 }:bv[8] - min(t:bv[8], { 3 }:bv[8]) < u:bv[8].",
+			"max(c:bv[8], { 5 }:bv[8]) - min(t:bv[8], { 3 }:bv[8]) "
+				"< u:bv[8]." });
+	}
+	SUBCASE("LOCAL BY RANGE beside one bound: as it stands") {
+		fixture f = make("ex x (!(x:bv[8] < { 5 }:bv[8]) "
+			"&& x:bv[8] - min(t:bv[8], { 3 }:bv[8]) < u:bv[8] "
+			"&& !(h:bv[8] < x:bv[8])).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		CHECK(!holds(iso.indep, tau::bf_max));
+		check_atoms(iso.indep, { "!(h:bv[8] < { 5 }:bv[8]).",
+			"{ 5 }:bv[8] - min(t:bv[8], { 3 }:bv[8]) < u:bv[8]." });
+	}
+	SUBCASE("LOCAL BY RANGE, UP beside a second upper end") {
+		fixture f = make("ex x (u:bv[8] < min(x:bv[8], a:bv[8]) "
+			"+ min(r:bv[8], { 64 }:bv[8]) && x:bv[8]' < v:bv[8] "
+			"&& !({ 128 }:bv[8] < x:bv[8]) && x:bv[8] < h:bv[8]).");
+		const auto iso = monotone_isolate(f);
+		check_eliminated(iso, f);
+		const std::string at = "min(h:bv[8] - { 1 }:bv[8], { 128 }:bv[8])";
+		const std::string clamped = "u:bv[8] < min(" + at + ", a:bv[8]) "
+			"+ min(r:bv[8], { 64 }:bv[8]).";
+		check_atoms(iso.indep, { "{ 0 }:bv[8] < h:bv[8].",
+			"u:bv[8] < min({ 128 }:bv[8], a:bv[8]) "
+				"+ min(r:bv[8], { 64 }:bv[8]).",
+			"{ 127 }:bv[8] < v:bv[8].", clamped.c_str(),
+			"(h:bv[8] - { 1 }:bv[8])' < v:bv[8]." });
+	}
+}
+
+TEST_CASE("S36: declined") {
+	SUBCASE("the two directions together") {
+		check_no_monotone("!(x:bv[8] < r:bv[8]) && !(x:bv[8] < c:bv[8]) "
+			"&& x:bv[8] - r:bv[8] < u:bv[8] && u:bv[8] < x:bv[8] - c:bv[8]");
+	}
 }
 
 } // TEST_SUITE
