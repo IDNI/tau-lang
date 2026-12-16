@@ -332,6 +332,22 @@ add_raw_repl_test(interpreter_paths-file_run_reports_a_refused_update
 	"no update candidate was accepted; no update was performed"
 	NO_FAIL_REGEX REQUIRES hostfs)
 
+# The file driver reads "-" from stdin. Neither a failed setup nor a
+# failed step should print its timing tree with benchmarks off.
+add_multiline_repl_test(interpreter_paths-file_setup_without_benchmarks
+	"Tau specification is unsat"
+	STDIN "F.\\n" NO_X FLAGS --benchmarks false -q -
+	FAIL_REGEX "µs|calculate_fixed_points|transform_to_execution")
+add_multiline_repl_test(interpreter_paths-file_input_without_benchmarks
+	"failed to open file"
+	STDIN "i1 : tau := in file(\"/nonexistent-tau-test-dir/in.txt\").\\nu[t] = i1[t] && o1[t] = 0.\\n"
+	NO_X FLAGS --benchmarks false -q -
+	FAIL_REGEX "µs|calculate_fixed_points|transform_to_execution" REQUIRES hostfs)
+add_multiline_repl_test(interpreter_paths-file_setup_with_benchmarks
+	"Tau specification is unsat.*reading input.*calculate_fixed_points"
+	STDIN "F.\\n" NO_X FLAGS --benchmarks true -q -
+	FAIL_REGEX "calculate_fixed_points.*calculate_fixed_points")
+
 # --- streams of a run ----------------------------------------------------------------------
 # A data-game run whose input or output file cannot be opened is refused
 # before its first step.
@@ -348,9 +364,9 @@ add_multiline_repl_test(interpreter_paths-data_game_output_file_cannot_open
 # node mount of a wasm build does not pass the refusal of /dev/full on.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
 	add_raw_repl_test(interpreter_paths-spec_file_output_write_fails
-		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; rm -rf \"$d\"; exit 0"
-		"failed to write to the output stream \\(name=o1\\).*Execution stopped on a failed step"
-		NO_FAIL_REGEX REQUIRES hostfs)
+		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} --benchmarks false \"$d/s.tau\"; r=$?; rm -rf \"$d\"; echo status=$r"
+		"failed to write to the output stream \\(name=o1\\).*Execution stopped on a failed step.*status=1"
+		FAIL_REGEX "µs|read_step_inputs|produce_step_solution" REQUIRES hostfs)
 endif()
 
 # The update stream takes the largest value the step allows: u & o2 = 0
