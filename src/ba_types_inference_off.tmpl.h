@@ -1529,17 +1529,30 @@ struct off_typer {
 			for (const auto& c : cons) {
 				if (err) return;
 				size_t r = find(c.r), a = find(c.a), b = find(c.b);
-				// one family for all three
+				// one family with arithmetic for all three: every typed
+				// one is checked, not only the first (`x:sbf * {2}:bv[2]`
+				// has an operand of another family)
 				size_t fam = 0;
-				for (size_t x : { r, a, b })
-					if (segs[x].type) { fam = segs[x].type; break; }
-				if (!fam) continue;
-				if (!off_arith_type<node>(fam)) {
-					fail("The type " + ba_types<node>::name_or_invalid(fam)
-						+ " has no arithmetic operations (value="
-						+ off_str<node>(itm(c.item).bf) + ")");
-					return;
+				for (size_t x : { r, a, b }) {
+					const size_t xt = segs[x].type;
+					if (!xt) continue;
+					if (!off_arith_type<node>(xt)) {
+						fail("The type " + ba_types<node>::name_or_invalid(xt)
+							+ " has no arithmetic operations (value="
+							+ off_str<node>(itm(c.item).bf) + ")");
+						return;
+					}
+					if (!fam) fam = xt;
+					else if (family_of(xt) != family_of(fam)) {
+						fail("Incompatible type information in "
+							+ off_str<node>(itm(c.item).bf) + ", expected "
+							+ ba_types<node>::name_or_invalid(fam)
+							+ ", found "
+							+ ba_types<node>::name_or_invalid(xt));
+						return;
+					}
 				}
+				if (!fam) continue;
 				// the family reaches the operands without a type
 				for (size_t x : { r, a, b }) {
 					if (!segs[x].type) {
