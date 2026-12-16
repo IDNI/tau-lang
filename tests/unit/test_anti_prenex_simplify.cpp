@@ -1087,4 +1087,56 @@ TEST_CASE("S17c: a value does not leave its conjunction upwards or sideways") {
 	}
 }
 
+
+// --- the match in dependency order -------------------------------------------------
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S18a: an equation between two lone variables is a link of the chain") {
+	// `b = a` defines and reads both, so it comes after `a = 3` and before
+	// `c = b + 1`, which reads `b`.
+	const char* links[] = { "a:bv[8] = {3}:bv[8]", "b:bv[8] = a:bv[8]",
+		"c:bv[8] = b:bv[8] + {1}:bv[8]" };
+	const tref want = parse_wff_or_fail("a:bv[8] = {3}:bv[8] "
+		"&& b:bv[8] = {3}:bv[8] && c:bv[8] = {4}:bv[8]");
+	for (const std::string src : {
+		std::string(links[0]) + " && " + links[1] + " && " + links[2],
+		std::string(links[2]) + " && " + links[1] + " && " + links[0] })
+	{
+		const tref got = simp(parse_wff_or_fail(src));
+		INFO("in: ", src, "  got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
+TEST_CASE("S18b: a cycle of definitions is met in content order") {
+	// `x = y + 1` and `y = x + 1` define each other's reads. Whichever
+	// pins first turns the other into `v = v + 2`, which is false.
+	const tref got = simp(parse_wff_or_fail("x:bv[8] = y:bv[8] + {1}:bv[8] "
+		"&& y:bv[8] = x:bv[8] + {1}:bv[8]"));
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(tau::get(got).equals_F());
+}
+#endif // TAU_PACK_HAS_BA_BV
+
+TEST_CASE("S18c: with no definition among the equations the match keeps the "
+	"content order")
+{
+	tref y = bvar("y"), a = bvar("a"), b = bvar("b");
+	tref c = bvar("c"), d = bvar("d");
+	// Both pin `y` alone and neither has a lone variable side: the
+	// content-first one pins, and the other is rewritten by it.
+	const tref e1 = eq0(lxor(y, land(a, b))), e2 = eq0(lxor(y, land(c, d)));
+	const bool e1_first = tau::subtree_less(e1, e2);
+	const tref first = e1_first ? e1 : e2, second = e1_first ? e2 : e1;
+	const tref w = e1_first ? land(a, b) : land(c, d);
+	const tref want = conj(first, ap::simplify_atom<node_t>(
+		ap::subst_var<node_t>(second, fvar("y"), w)));
+	for (const tref in : { conj(e1, e2), conj(e2, e1) }) {
+		const tref got = simp(in);
+		INFO("got: ", tau::get(got).to_str(), "  want: ",
+			tau::get(want).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+
 }

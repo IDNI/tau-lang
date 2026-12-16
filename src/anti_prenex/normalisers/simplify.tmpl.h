@@ -34,6 +34,9 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <functional>
+#include <limits>
+#include <queue>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -301,7 +304,7 @@ namespace detail {
  *
  * DEEP, ONE PASS, CHAINED (§3). A conjunction is handled in TWO STAGES before
  * the traversal descends into it: its X-free equation members are MATCHED in
- * content order, each under the pins admitted before it, so chained pins
+ * dependency order, each under the pins admitted before it, so chained pins
  * propagate within the pass; then every equation member is REWRITTEN under the
  * environment those matches leave behind, minus its own pin. So the order of
  * the matches decides which pins exist, and no member's final form depends on
@@ -559,7 +562,7 @@ private:
 	 * a strict pin folds to `T`, taking the constraint on `y` with it.
 	 *
 	 * The exclusion is a RE-DERIVATION, not a mask: stage 1 runs again
-	 * over `candidates`, in the same content order and from the same
+	 * over `candidates`, in the same order and from the same
 	 * starting environment `before`, with `leaf` LEFT OUT and its own
 	 * VARIABLE barred from being pinned at all, and the ORIGINAL leaf is
 	 * rewritten under what that leaves. Masking the leaf's own index in
@@ -903,11 +906,144 @@ private:
 		return markers.push_back(m), n;
 	}
 
+	/// The variable the equation side @p s is alone, or nullptr: a bare
+	/// variable, or a BDD-backed side that is one decision variable.
+	static tref lone_variable(tref s) {
+		using th = tau_term_bdd_handle<node>;
+		using tbdd = tau_term_bdd<node>;
+		const tau& t = tau::get(s);
+		if (t.child_is(tau::variable))
+			return tau::trim_right_sibling(t.first());
+		if (!th::is_bdd_backed(s)) return nullptr;
+		const typename tbdd::ref r = th::convert_to_handle(s).get();
+		if (tbdd::child(r, true) != tbdd::T
+			|| tbdd::child(r, false) != tbdd::F) return nullptr;
+		return tbdd::get_var(r);
+	}
+
+	/**
+	 * @brief §3 the DEPENDENCY ORDER of the equations @p eqs, given in
+	 * content order.
+	 *
+	 * A graph over the equations and the variables the candidates
+	 * define: an edge from each definer to its variable, and from the
+	 * variable to each equation reading it. Its strongly connected
+	 * components are placed once every component with an edge into them
+	 * is, the free ones by their content-first equation; the equations of
+	 * one component, a cycle no order satisfies, in content order. Linear
+	 * in the equations and their reads, but for the heap's logarithm.
+	 */
+	trefs dependency_order(const trefs& eqs) const {
+		const size_t n = eqs.size();
+		// Graph node `i < n` is `eqs[i]`; every later one a variable.
+		std::vector<std::vector<size_t>> out(n);
+		subtree_unordered_map<node, size_t> var_node;
+		// The variable each equation defines, when it defines one alone.
+		std::vector<tref> sole(n, nullptr);
+		auto define = [&](size_t i, tref v) {
+			const auto [it, fresh] = var_node.try_emplace(v, out.size());
+			if (fresh) out.emplace_back();
+			out[i].push_back(it->second);
+		};
+		for (size_t i = 0; i < n; ++i) {
+			if (fv_meets<node>(eqs[i], X)) continue;
+			const tau& eq = tau::get(eqs[i])[0];
+			const tref l = tau::trim_right_sibling(eq.first());
+			const tref r = tau::trim_right_sibling(eq.second());
+			tref lv = lone_variable(l), rv = lone_variable(r);
+			if (lv && free_in<node>(r, lv)) lv = nullptr;
+			if (rv && free_in<node>(l, rv)) rv = nullptr;
+			if (lv) define(i, lv);
+			if (rv) define(i, rv);
+			// Between two lone variables it reads both as well.
+			if (!lv != !rv) sole[i] = lv ? lv : rv;
+		}
+		if (var_node.empty()) return eqs;
+		for (size_t i = 0; i < n; ++i)
+			for (tref v : get_free_vars<node>(eqs[i])) {
+				if (sole[i] && tau::subtree_equals(v, sole[i]))
+					continue;
+				if (const auto it = var_node.find(v);
+					it != var_node.end()) out[it->second].push_back(i);
+			}
+		// Tarjan's components, iteratively.
+		constexpr size_t none = std::numeric_limits<size_t>::max();
+		const size_t size = out.size();
+		std::vector<size_t> index(size, none), low(size), comp(size);
+		std::vector<bool> on_stack(size, false);
+		std::vector<size_t> stack;
+		std::vector<std::pair<size_t, size_t>> calls;
+		size_t counter = 0, comps = 0;
+		auto open = [&](size_t v) {
+			index[v] = low[v] = counter++;
+			stack.push_back(v);
+			on_stack[v] = true;
+			calls.emplace_back(v, 0);
+		};
+		for (size_t s = 0; s < size; ++s) {
+			if (index[s] != none) continue;
+			open(s);
+			while (!calls.empty()) {
+				const size_t v = calls.back().first;
+				if (const size_t k = calls.back().second++;
+					k < out[v].size())
+				{
+					const size_t w = out[v][k];
+					if (index[w] == none) open(w);
+					else if (on_stack[w])
+						low[v] = std::min(low[v], index[w]);
+					continue;
+				}
+				calls.pop_back();
+				if (!calls.empty()) {
+					const size_t u = calls.back().first;
+					low[u] = std::min(low[u], low[v]);
+				}
+				if (low[v] != index[v]) continue;
+				size_t w;
+				do {
+					w = stack.back();
+					stack.pop_back();
+					on_stack[w] = false;
+					comp[w] = comps;
+				} while (w != v);
+				++comps;
+			}
+		}
+		std::vector<std::vector<size_t>> members(comps), next(comps);
+		std::vector<size_t> pending(comps, 0);
+		for (size_t i = 0; i < n; ++i) members[comp[i]].push_back(i);
+		for (size_t v = 0; v < size; ++v)
+			for (size_t w : out[v])
+				if (comp[v] != comp[w]) {
+					next[comp[v]].push_back(comp[w]);
+					++pending[comp[w]];
+				}
+		// A component of variables alone places nothing and goes first.
+		auto key = [&](size_t c) {
+			return members[c].empty() ? 0 : members[c].front() + 1; };
+		using entry = std::pair<size_t, size_t>;
+		std::priority_queue<entry, std::vector<entry>, std::greater<>> ready;
+		for (size_t c = 0; c < comps; ++c)
+			if (pending[c] == 0) ready.emplace(key(c), c);
+		trefs order;
+		order.reserve(n);
+		while (!ready.empty()) {
+			const size_t c = ready.top().second;
+			ready.pop();
+			for (size_t i : members[c]) order.push_back(eqs[i]);
+			for (size_t d : next[c])
+				if (--pending[d] == 0) ready.emplace(key(d), d);
+		}
+		return order;
+	}
+
 	/**
 	 * @brief §3: the conjunction is where pins are matched and admitted,
 	 * in TWO STAGES, both here, before the traversal descends.
 	 *
-	 * STAGE 1, MATCH: the X-FREE positive equations, in content order —
+	 * STAGE 1, MATCH: the X-FREE positive equations, in DEPENDENCY ORDER
+	 * (`dependency_order`) —
 	 * an X-touching one can never pin (§3's orientation rule), since a
 	 * witness is X-free and a substitution cannot remove a block variable.
 	 * Each is rewritten by the environment in force so far and admitted
@@ -957,6 +1093,7 @@ private:
 			if (is_positive_equation<node>(l)) eqs.push_back(l);
 		// --- stage 1 -----------------------------------------------
 		std::sort(eqs.begin(), eqs.end(), tau::subtree_less);
+		eqs = dependency_order(eqs);
 		for (tref l : eqs)
 			if (!fv_meets<node>(l, X)) candidates.push_back(l);
 		// The environment stage 1 starts from: what an exclusion has to
