@@ -73,22 +73,21 @@ inline std::string spacing(const std::string& name, size_t max_length) {
 // -- console_prompt_input_stream --
 
 inline console_prompt_input_stream::console_prompt_input_stream(
-	const std::string& name) : name(name)
-{
-	max_length = std::max(max_length, name.length());
-}
+	const std::string& name, size_t label_width)
+	: name(name), label_width(label_width) {}
 
 inline std::shared_ptr<serialized_constant_input_stream>
 	console_prompt_input_stream::rebuild()
 {
-	return std::make_shared<console_prompt_input_stream>(name);
+	return std::make_shared<console_prompt_input_stream>(name,
+		label_width);
 }
 
 inline std::optional<std::string> console_prompt_input_stream::get(size_t time_point) {
 	LOG_TRACE << "get/time_point: " << time_point;
 
 	std::cout << name << "[" << time_point << "]"
-		<< spacing(name, max_length) << " := ";
+		<< spacing(name, label_width) << " := ";
 
 	std::optional<std::string> result = this->get();
 	// Empty/failed read means read() will treat this as end-of-input: close
@@ -149,15 +148,14 @@ inline std::optional<std::string> repl_pending_input_stream::get(
 // -- console_prompt_output_stream --
 
 inline console_prompt_output_stream::console_prompt_output_stream(
-	const std::string& name) : name(name)
-{
-	max_length = std::max(max_length, name.length());
-}
+	const std::string& name, size_t label_width)
+	: name(name), label_width(label_width) {}
 
 inline std::shared_ptr<serialized_constant_output_stream>
 	console_prompt_output_stream::rebuild()
 {
-	return std::make_shared<console_prompt_output_stream>(name);
+	return std::make_shared<console_prompt_output_stream>(name,
+		label_width);
 }
 
 inline bool console_prompt_output_stream::put(const std::string& value,
@@ -166,7 +164,7 @@ inline bool console_prompt_output_stream::put(const std::string& value,
 	LOG_TRACE << "put/value: " << value;
 	LOG_TRACE << "put/time_point: " << time_point;
 	std::cout << name << "[" << time_point << "]"
-		<< spacing(name, max_length) << " := ";
+		<< spacing(name, label_width) << " := ";
 	bool result = this->put(value);
 	return result;
 }
