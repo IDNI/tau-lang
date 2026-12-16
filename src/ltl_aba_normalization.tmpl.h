@@ -2361,6 +2361,31 @@ static result<tref> hold_fixed_steps_beside_relative(tref fm) {
 	return shift_forward_references<node>(out);
 }
 
+// Number of counter bits that count 0..clamp. `<= clamp` states that bound
+// directly: in the form `< clamp + 1` gcc must assume that the + 1 does not
+// overflow. The shift is 64 bits wide: from a clamp of 2^30 on, the int_t
+// `1 << 31` overflowed, and `1 << 32` wrapped the shift count, so the loop
+// did not end. clamp < 2^32, hence w <= 32 and no shift overflows.
+static size_t step_counter_width(int64_t clamp) {
+	size_t w = 1;
+	while ((int64_t(1) << w) <= clamp) ++w;
+	return w;
+}
+
+// The conjunction of the counter bits fixing the counter to @p value.
+// value is 64 bits wide: `clamp` may not fit in int_t, and `value >> b`
+// must stay defined for every counter bit b (up to 31).
+static std::string step_counter_minterm(const std::vector<std::string>& bits,
+	int64_t value)
+{
+	std::string body;
+	for (size_t b = 0; b < bits.size(); ++b) {
+		if (!body.empty()) body += " & ";
+		body += ((value >> b) & 1) ? bits[b] : ("!" + bits[b]);
+	}
+	return body;
+}
+
 // ── step-counter encoding of positional atoms (max-position hoisting) ──
 // A binary step counter guards each hoisted conjunct C (collect_hoist_
 // conjuncts) at its own max position k_max: io_var x[j] in C becomes x[t]
@@ -2420,11 +2445,10 @@ static result<std::string> apply_step_counter_encoding(
 		max_pos = std::max(max_pos, atom_max_position<node>(a));
 	out_max_pos = max_pos;
 
-	const int_t clamp = max_pos + 1; // parked state, held forever past the trace
-	// w bits count 0..clamp. `<= clamp` states that bound directly: in the
-	// form `< clamp + 1` gcc must assume that the + 1 does not overflow.
-	size_t w = 1;
-	while ((int_t(1) << w) <= clamp) ++w;
+	// Parked state, held forever past the trace. Computed in 64 bits: with
+	// a position of 2147483647, max_pos + 1 does not fit in int_t.
+	const int64_t clamp = int64_t(max_pos) + 1;
+	const size_t w = step_counter_width(clamp);
 
 	std::vector<std::string> bits(w);
 	for (size_t b = 0; b < w; ++b)
@@ -2432,13 +2456,8 @@ static result<std::string> apply_step_counter_encoding(
 	for (auto& b : bits) output_props.push_back(b);
 	counter_bits = bits;
 
-	auto minterm = [&](int_t value) {
-		std::string body;
-		for (size_t b = 0; b < w; ++b) {
-			if (!body.empty()) body += " & ";
-			body += ((value >> b) & 1) ? bits[b] : ("!" + bits[b]);
-		}
-		return body;
+	auto minterm = [&](int64_t value) {
+		return step_counter_minterm(bits, value);
 	};
 
 	std::string extra;
@@ -2991,7 +3010,6 @@ static result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 			g != sol.counter_gated_props.end()) gated[i] = &g->second;
 	}
 	if (gated.empty()) return r;
-	const size_t w = sol.counter_bits.size();
 	for (auto& edges : sol.aut.edges)
 		for (auto& e : edges) {
 			auto lab = hoa_label::read(e.guard_label);
@@ -3009,23 +3027,24 @@ static result<void> gate_counter_props(ltl_aba_solution<node>& sol) {
 						? l.ap : SIZE_MAX, l.pos);
 					keep.push_back(l.str());
 				}
-				// counter values the cube allows
-				std::vector<int_t> values;
-				for (size_t v = 0; v < (size_t{1} << w); ++v) {
-					bool fits = true;
+				// whether the cube allows counter value v. Asked of the
+				// steps of a gated prop only: listing every value of the
+				// w counter bits takes 2^w, and w reaches 32 for a time
+				// index near the end of int_t.
+				auto allows = [&](int_t v) {
 					for (auto& [idx, pos] : lits)
 						if (auto b = bit_of.find(idx); b != bit_of.end()
-							&& (bool)(v >> b->second & 1) != pos)
-								{ fits = false; break; }
-					if (fits) values.push_back((int_t)v);
-				}
+							&& (bool)(int64_t(v) >> b->second & 1) != pos)
+								return false;
+					return true;
+				};
 				std::vector<bool> free_here(lits.size(), false);
 				std::string rest;
 				for (size_t i = 0; i < lits.size(); ++i) {
 					auto g = gated.find(lits[i].first);
 					free_here[i] = g != gated.end()
-						&& std::none_of(values.begin(), values.end(),
-							[&](int_t v) { return g->second->count(v); });
+						&& std::none_of(g->second->begin(), g->second->end(),
+							allows);
 					if (!free_here[i])
 						rest += (rest.empty() ? "" : "&") + keep[i];
 				}
