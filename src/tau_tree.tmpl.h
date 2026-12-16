@@ -455,12 +455,17 @@ tref scope_bare_clauses(tref fm);
  * 0, where a since finds no witness and a trigger asks nothing. Run after
  * scope_bare_clauses. An error for a forward reference in the offsets of a
  * reference, for one in a clause with E over inputs, and for one in a clause
- * with since or trigger over finite traces (ltl_finite_reading), under E or
- * A, or in the body of a definition. For a command line
- * (defer_past_forward_shift) a formula with such a clause, a formula that
- * calls a definition, and the body of a definition are returned as written,
- * for the command that takes the formula to shift once its calls are
- * expanded.
+ * with since or trigger over finite traces (ltl_finite_reading) or under E
+ * or A. A specification whose definition reads ahead keeps its
+ * definitions, and the formulas that call one, as written: nso_rr_apply
+ * delays the formula once its calls are expanded. There an error for a
+ * clause of a formula that calls a definition that, read with the
+ * definitions it calls, reads ahead and has since or trigger, unless the
+ * formula is one always statement with no other temporal statement in it.
+ * For a command line (defer_past_forward_shift) a formula with such a
+ * clause, a formula that calls a definition, and the body of a definition
+ * are returned as written, for the command that takes the formula to shift
+ * once its calls are expanded.
  */
 template <NodeType node>
 result<tref> shift_forward_references(tref fm);

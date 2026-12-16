@@ -1011,6 +1011,8 @@ requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	tref arg = n[1].get();
 	// the formula is stored as it was given, for a later command to shift
+	// (also when its calls are expanded, nso_rr_apply)
+	defer_past_forward_shift_scope defer;
 	auto check = get_type_and_arg(arg, false, false);
 	if (!check) return nullptr;
 	auto [type, value] = check.value();
