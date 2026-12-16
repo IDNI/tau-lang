@@ -42,7 +42,9 @@ TEST_SUITE("solve: pure bitvector equalities") {
 		REQUIRE( w );
 		form = rewriter::replace<node_t>(form, w, tau::get(tau::capture, "a"));
 		REQUIRE( get_free_vars<node_t>(form).size() == 4 );
-		tref bound = bind_bitvector_captures<node_t>(form);
+		auto binding = bind_solve_captures<node_t>(form);
+		REQUIRE( binding.has_value() );
+		tref bound = binding.value();
 		REQUIRE( bound );
 		CHECK( get_free_vars<node_t>(bound).size() == 3 );
 		// x < 9 and y > 3 stay conjuncts, beside the quantified z < $a

@@ -566,7 +566,8 @@ result<std::map<std::string, std::string>> api<node>::solve(
 		result<std::map<std::string, std::string>> r;
 		TAU_TRY(tref fm, get_formula(formula));
 		tref written = fm;
-		if (mode != solver_mode::general) {
+		if (mode != solver_mode::general
+			|| tau::get(fm).find_top(is<node, tau::capture>)) {
 			auto raw = get_options<node>(tau::wff, false);
 			TAU_TRY(written, tau::get(formula, raw));
 		}
