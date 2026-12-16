@@ -1717,36 +1717,128 @@ struct off_typer {
 
 	/// Item @p i at the type @p t: zero-extended by a cast, or the zero of
 	/// @p t for a term of width 0.
-	tref fit(int i, size_t t) {
-		if (zero_of(i)) {
-			zero_guards(i);
-			return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
-		}
-		tref e = emit(i);
-		if (!e) return nullptr;
-		if (tau::get(e).get_ba_type() == t) return e;
-		return cast_to(e, t);
-	}
+	tref fit(int i, size_t t) { return build(i, true, t); }
 
 	/// The divisors met, at their working type, for the guards.
 	trefs guards_out;
 
 	/// Item @p i built at the type of its segment.
-	tref emit(int i) {
+	tref emit(int i) { return build(i, false, 0); }
+
+	/// An operand of an item being built: its item and whether it is
+	/// fitted to the type @p t (else built at its own).
+	struct emit_req {
+		int idx;
+		bool fit;
+		size_t t;
+	};
+	/// An item whose operands are being built: the operands still to build
+	/// (in order), those built, and what the item needs of them to finish.
+	struct emit_frame {
+		int i = -1;
+		/// the item is fitted to `want`, as fit does, once built
+		bool fit = false;
+		size_t want = 0;
+		std::vector<emit_req> reqs;
+		size_t next = 0;
+		trefs got;
+		/// an operand that fails fails the item at once (else the other
+		/// operands are built as well, and the item checks them)
+		bool stop = false;
+		/// the working type of a division, remainder or right shift (0: a
+		/// right shift whose amount shifts every bit out)
+		size_t mt = 0;
+		/// a quantifier: its binders, already rebuilt
+		trefs pre;
+		/// a call: the first argument of width 0, the number of arguments
+		/// built, and whether the fallback is built after them
+		int zero_arg = -1;
+		size_t nargs = 0;
+		bool has_fb = false;
+	};
+
+	/// @p e, the item built at its own type, cut to the type @p t.
+	tref fit_result(tref e, size_t t) {
+		if (!e) return nullptr;
+		if (tau::get(e).get_ba_type() == t) return e;
+		return cast_to(e, t);
+	}
+
+	/// Builds the item @p root (fitted to @p want when @p as_fit). A term
+	/// is built with a stack of its own, not the call stack, as it is read:
+	/// a term is as deep as the input writes it, and under the width rule
+	/// each level of a sum is a cast away from the next. The operands are
+	/// built in the order, with the effects, of a recursive walk.
+	tref build(int root, bool as_fit, size_t want) {
+		std::vector<emit_frame> st;
+		tref r = nullptr;
+		bool have = build_open(st, root, as_fit, want, r);
+		while (!st.empty()) {
+			emit_frame& f = st.back();
+			bool failed = false;
+			if (have) {
+				f.got.push_back(r);
+				have = false;
+				failed = !r && f.stop;
+			}
+			if (!failed && f.next < f.reqs.size()) {
+				// a copy: opening an operand may grow the stack
+				const emit_req q = f.reqs[f.next++];
+				have = build_open(st, q.idx, q.fit, q.t, r);
+				continue;
+			}
+			tref e = failed ? nullptr : build_close(f);
+			const bool was_fit = f.fit;
+			const size_t w = f.want;
+			st.pop_back();
+			r = was_fit ? fit_result(e, w) : e;
+			have = true;
+		}
+		return r;
+	}
+
+	/// Starts the item @p i: true with its result in @p r when it needs
+	/// no operand built, else false with its frame pushed on @p st.
+	bool build_open(std::vector<emit_frame>& st, int i, bool as_fit,
+		size_t want, tref& r)
+	{
+		if (as_fit && zero_of(i)) {
+			zero_guards(i);
+			r = wrap(tau::get(node::ba_typed(tau::bf_f, want)), want);
+			return true;
+		}
 		poll_limits();
-		if (err) return nullptr;
-		item& it = itm(i);
-		const size_t t = type_of(i);
+		if (err) return r = nullptr, true;
+		emit_frame f;
+		f.i = i, f.fit = as_fit, f.want = want;
+		tref e = nullptr;
+		if (build_plan(f, e)) {
+			r = as_fit ? fit_result(e, want) : e;
+			return true;
+		}
+		st.push_back(std::move(f));
+		return false;
+	}
+
+	/// The operands of the item of @p f to build. True when the item is
+	/// built without any, as @p e.
+	bool build_plan(emit_frame& f, tref& e) {
+		item& it = itm(f.i);
+		const size_t t = type_of(f.i);
 		switch (it.kind) {
-		case i_typed: return it.bf;
+		case i_typed: e = it.bf; return true;
 		case i_var: {
 			tref v = update_tref<node>(it.inner, t);
-			return wrap(v, t);
+			e = wrap(v, t);
+			return true;
 		}
 		case i_const: {
 			if (tau::get(it.inner).get_ba_type() != 0
 				&& tau::get(it.inner).data() != 0)
-				return wrap(it.inner, tau::get(it.inner).get_ba_type());
+			{
+				e = wrap(it.inner, tau::get(it.inner).get_ba_type());
+				return true;
+			}
 			tref c = it.inner;
 			if (tau::get(c).data() == 0) {
 				auto saved_hooks = tau::use_hooks;
@@ -1758,62 +1850,79 @@ struct off_typer {
 					note_pending_failure(std::move(parsed));
 					fail("Unable to parse " + off_str<node>(it.inner)
 						+ " as a constant of type " + off_type_name<node>(t));
-					return nullptr;
+					return e = nullptr, true;
 				}
 				c = parsed.value();
 			}
-			return wrap(update_tref<node>(c, t), t);
+			e = wrap(update_tref<node>(c, t), t);
+			return true;
 		}
 		case i_top: case i_bottom: {
 			if (size_t own = tau::get(it.inner).get_ba_type(); own == t)
-				return wrap(it.inner, t);
-			return wrap(tau::get(node::ba_typed(
+				e = wrap(it.inner, t);
+			else e = wrap(tau::get(node::ba_typed(
 				it.kind == i_top ? tau::bf_t : tau::bf_f, t)), t);
+			return true;
 		}
-		case i_bool: {
-			trefs ch;
-			for (int c : it.ch) {
-				tref e = fit(c, t);
-				if (!e) return nullptr;
-				ch.push_back(e);
-			}
-			return wrap(tau::get_typed(static_cast<typename node::type>(
-				it.nt), ch, t), t);
-		}
-		case i_amount: return nullptr; // built by its shift
-		case i_arith: return emit_arith(i, t);
+		case i_bool:
+			f.stop = true;
+			for (int c : it.ch) f.reqs.push_back({ c, true, t });
+			return false;
+		case i_amount: return e = nullptr, true; // built by its shift
+		case i_arith: return plan_arith(f, e);
 		case i_cast: {
 			tref op = it.operand;
 			if (!it.operand_type)
 				op = wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
-			return written_cast(op, t);
+			e = written_cast(op, t);
+			return true;
 		}
-		case i_call: return emit_call(i, t);
+		case i_call: return plan_call(f);
 		case i_quant: {
 			const auto& in = tau::get(it.inner);
-			trefs ch;
 			for (size_t c = 0; c + 1 < in.children_size(); ++c) {
 				subtree_map<node, tref> vs;
 				for (tref v : tau::get(in.child(c)).select_all_until(
 						is<node, tau::variable>, is<node, tau::offset>))
 					vs.emplace(v, update_tref<node>(v, t));
-				ch.push_back(vs.empty() ? in.child(c)
+				f.pre.push_back(vs.empty() ? in.child(c)
 					: rewriter::replace<node>(in.child(c), vs));
 			}
-			tref body = fit(it.ch[0], t);
-			if (!body) return nullptr;
-			ch.push_back(body);
+			f.stop = true;
+			f.reqs.push_back({ it.ch[0], true, t });
+			return false;
+		}
+		}
+		return e = nullptr, true;
+	}
+
+	/// The item of @p f built from its operands, all built (or, when it
+	/// does not stop at a failed one, null).
+	tref build_close(emit_frame& f) {
+		item& it = itm(f.i);
+		const size_t t = type_of(f.i);
+		switch (it.kind) {
+		case i_bool:
+			return wrap(tau::get_typed(static_cast<typename node::type>(
+				it.nt), f.got, t), t);
+		case i_quant: {
+			trefs ch = f.pre;
+			ch.push_back(f.got[0]);
 			return wrap(tau::get_typed(static_cast<typename node::type>(
 				it.nt), ch, t), t);
 		}
+		case i_arith: return close_arith(f);
+		case i_call: return close_call(f);
+		default: break;
 		}
 		return nullptr;
 	}
 
-	/// An arithmetic operator at a width it cannot wrap at.
-	tref emit_arith(int i, size_t t) {
-		item& it = itm(i);
-		const auto ty = static_cast<typename node::type>(it.nt);
+	/// An arithmetic operator at a width it cannot wrap at: the operands
+	/// to build, at the type the operator works at.
+	bool plan_arith(emit_frame& f, tref& e) {
+		item& it = itm(f.i);
+		const size_t t = type_of(f.i);
 		auto w_of = [&](int c) -> size_t {
 			if (zero_of(c)) return 0;
 			return width(itm(c).seg).value_or(0);
@@ -1825,26 +1934,23 @@ struct off_typer {
 		};
 		switch (it.nt) {
 		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
-		case tau::bf_max: {
-			tref a = fit(it.ch[0], t), b = fit(it.ch[1], t);
-			if (!a || !b) return nullptr;
-			return wrap(exact(ty, { a, b }, t), t);
-		}
-		case tau::bf_shl: {
-			tref x = fit(it.ch[0], t);
-			if (!x) return nullptr;
-			tref k = amount_at(it.amount, t);
-			if (!k) return nullptr;
-			return wrap(exact(ty, { x, k }, t), t);
-		}
+		case tau::bf_max:
+			f.reqs.push_back({ it.ch[0], true, t });
+			f.reqs.push_back({ it.ch[1], true, t });
+			return false;
+		case tau::bf_shl:
+			f.stop = true;
+			f.reqs.push_back({ it.ch[0], true, t });
+			return false;
 		case tau::bf_shr: {
+			f.stop = true;
 			// an amount at least the width shifts every bit out: the zero
 			// of the operand's width (the operand is still built, for the
 			// conditions of the divisions in it)
 			if (it.amount >= rw) {
-				if (!zero_of(it.ch[0]) && !emit(it.ch[0])) return nullptr;
-				if (zero_of(it.ch[0])) zero_guards(it.ch[0]);
-				return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+				if (!zero_of(it.ch[0]))
+					f.reqs.push_back({ it.ch[0], false, 0 });
+				return false;
 			}
 			// at a width that holds the amount, cut back to the
 			// operand's width, which loses nothing
@@ -1852,13 +1958,9 @@ struct off_typer {
 			size_t bits = 0;
 			for (size_t v = it.amount; v; v >>= 1) ++bits;
 			m = std::max(m, bits);
-			const size_t mt = at(m);
-			tref x = fit(it.ch[0], mt);
-			if (!x) return nullptr;
-			tref k = amount_at(it.amount, mt);
-			if (!k) return nullptr;
-			tref op = wrap(exact(ty, { x, k }, mt), mt);
-			return mt == t ? op : cast_to(op, t);
+			f.mt = at(m);
+			f.reqs.push_back({ it.ch[0], true, f.mt });
+			return false;
 		}
 		case tau::bf_div: case tau::bf_mod: {
 			// computed at the wider operand, then cut back to the
@@ -1867,12 +1969,48 @@ struct off_typer {
 			// at most its operand
 			const size_t m = std::max({ w_of(it.ch[0]), w_of(it.ch[1]),
 				rw, size_t{ 1 } });
-			const size_t mt = at(m);
-			tref a = fit(it.ch[0], mt), b = fit(it.ch[1], mt);
+			f.mt = at(m);
+			f.reqs.push_back({ it.ch[0], true, f.mt });
+			f.reqs.push_back({ it.ch[1], true, f.mt });
+			return false;
+		}
+		}
+		return e = nullptr, true;
+	}
+
+	/// An arithmetic operator built from its operands (see plan_arith).
+	tref close_arith(emit_frame& f) {
+		item& it = itm(f.i);
+		const size_t t = type_of(f.i);
+		const auto ty = static_cast<typename node::type>(it.nt);
+		switch (it.nt) {
+		case tau::bf_add: case tau::bf_mul: case tau::bf_min:
+		case tau::bf_max: {
+			tref a = f.got[0], b = f.got[1];
 			if (!a || !b) return nullptr;
-			if (it.divisor >= 0) add_guard(it.ch[static_cast<size_t>(it.divisor)], b, mt);
-			tref op = wrap(exact(ty, { a, b }, mt), mt);
-			return mt == t ? op : cast_to(op, t);
+			return wrap(exact(ty, { a, b }, t), t);
+		}
+		case tau::bf_shl: {
+			tref k = amount_at(it.amount, t);
+			if (!k) return nullptr;
+			return wrap(exact(ty, { f.got[0], k }, t), t);
+		}
+		case tau::bf_shr: {
+			if (!f.mt) {
+				if (zero_of(it.ch[0])) zero_guards(it.ch[0]);
+				return wrap(tau::get(node::ba_typed(tau::bf_f, t)), t);
+			}
+			tref k = amount_at(it.amount, f.mt);
+			if (!k) return nullptr;
+			tref op = wrap(exact(ty, { f.got[0], k }, f.mt), f.mt);
+			return f.mt == t ? op : cast_to(op, t);
+		}
+		case tau::bf_div: case tau::bf_mod: {
+			tref a = f.got[0], b = f.got[1];
+			if (!a || !b) return nullptr;
+			if (it.divisor >= 0) add_guard(it.ch[static_cast<size_t>(it.divisor)], b, f.mt);
+			tref op = wrap(exact(ty, { a, b }, f.mt), f.mt);
+			return f.mt == t ? op : cast_to(op, t);
 		}
 		}
 		return nullptr;
@@ -1932,37 +2070,55 @@ struct off_typer {
 
 	/// A call: its arguments at their parameters' types (under `overflow
 	/// off` a function has one type: its result's), its type the
-	/// function's.
-	tref emit_call(int i, size_t t) {
-		item& it = itm(i);
+	/// function's. The operands to build are its arguments, then its
+	/// fallback.
+	bool plan_call(emit_frame& f) {
+		const item& it = itm(f.i);
+		f.stop = true;
+		for (int a : it.args) {
+			// an argument of width 0 is an error, once those before it
+			// are built
+			if (zero_of(a)) {
+				f.zero_arg = a;
+				return false;
+			}
+			f.reqs.push_back({ a, false, 0 });
+		}
+		f.nargs = f.reqs.size();
+		if (it.fallback < 0) return false;
+		for (tref c : tau::get(tau::get(it.inner).first()).children())
+			if (tau::get(c).is(tau::fp_fallback)) f.has_fb = true;
+		if (f.has_fb)
+			f.reqs.push_back({ it.fallback, true, type_of(f.i) });
+		return false;
+	}
+
+	/// A call built from its arguments and fallback (see plan_call).
+	tref close_call(emit_frame& f) {
+		item& it = itm(f.i);
+		const size_t t = type_of(f.i);
+		if (f.zero_arg >= 0) {
+			fail("the width of the argument `"
+				+ off_str<node>(itm(f.zero_arg).bf) + "` of `"
+				+ off_str<node>(it.bf) + "` is not determined: write "
+				"its type");
+			return nullptr;
+		}
 		tref bfref = it.inner;
 		tref ref = tau::get(bfref).first();
 		const auto& r = tau::get(ref);
-		subtree_map<node, tref> arg_map;
 		trefs args_built;
-		for (int a : it.args) {
-			size_t at = type_of(a);
-			tref e = zero_of(a) ? nullptr : emit(a);
-			if (zero_of(a)) {
-				fail("the width of the argument `"
-					+ off_str<node>(itm(a).bf) + "` of `"
-					+ off_str<node>(it.bf) + "` is not determined: write "
-					"its type");
-				return nullptr;
-			}
-			if (!e) return nullptr;
-			args_built.push_back(tau::get_typed(tau::ref_arg, e, at));
-		}
+		for (size_t k = 0; k < f.nargs; ++k)
+			args_built.push_back(tau::get_typed(tau::ref_arg, f.got[k],
+				type_of(it.args[k])));
 		trefs ch;
 		for (tref c : r.children()) {
 			const auto& ct = tau::get(c);
 			if (ct.is(tau::ref_args))
 				ch.push_back(tau::get(tau::ref_args, args_built));
-			else if (ct.is(tau::fp_fallback) && it.fallback >= 0) {
-				tref fb = fit(it.fallback, t);
-				if (!fb) return nullptr;
-				ch.push_back(tau::get(tau::fp_fallback, fb));
-			} else ch.push_back(c);
+			else if (ct.is(tau::fp_fallback) && f.has_fb)
+				ch.push_back(tau::get(tau::fp_fallback, f.got[f.nargs]));
+			else ch.push_back(c);
 		}
 		tref new_ref = untype<node>(tau::get(r.value, ch));
 		return wrap(tau::get_typed(tau::bf_ref, new_ref, t), t);
