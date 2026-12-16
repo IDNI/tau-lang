@@ -997,14 +997,25 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(values->empty());
 	}
 
-	TEST_CASE("reader routes an empty leaf value") {
+	// An empty quoted value must not reach interpreter::read() as a leaf: an
+	// empty leaf there means the end of the input.
+	TEST_CASE("reader rejects an empty leaf value") {
 		auto layout = adt_test_layout();
 		adt_tuple_reader<node_t> reader(
 			std::make_unique<vector_input_stream>(std::vector<std::string>{
 				"{ a: \"\", p: { x: \"1\" } }"
 			}), layout);
-		CHECK(leaf_of(reader, 0, { dict("a") }) == std::optional<std::string>(""));
-		CHECK(leaf_of(reader, 0, { dict("p"), dict("x") }) == std::optional<std::string>("1"));
+		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
+		CHECK(leaf_of(reader, 0, { dict("p"), dict("x") }) == std::nullopt);
+	}
+
+	TEST_CASE("reader rejects an empty nested leaf value") {
+		auto layout = adt_test_layout();
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(std::vector<std::string>{
+				"{ a: \"0\", p: { x: \"\" } }"
+			}), layout);
+		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
 	}
 
 	TEST_CASE("reader rejects an unknown key at a nested level") {
