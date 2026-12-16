@@ -148,6 +148,36 @@ TEST_CASE("a statement goes into a prompt as a JSON string") {
 	CHECK( llm_json_string(std::string("a\x01" "b")) == "\"a\\u0001b\"" );
 }
 
+TEST_CASE("equivalence recognizes structural spellings of both constants") {
+	failing_endpoint ep;
+	using F = nlang_ba::formula;
+	const auto one = nlang_ba::from_fm(F::mk_not(F::mk_bot()));
+	const auto zero = nlang_ba::from_fm(F::mk_not(F::mk_top()));
+	const auto requests = llm_request_count();
+	CHECK( nlang_ba::top().semantically_equal(one).value() );
+	CHECK( one.semantically_equal(nlang_ba::top()).value() );
+	CHECK( nlang_ba::bottom().semantically_equal(zero).value() );
+	CHECK( zero.semantically_equal(nlang_ba::bottom()).value() );
+	CHECK( !one.semantically_equal(nlang_ba::bottom()).value() );
+	CHECK( !zero.semantically_equal(nlang_ba::top()).value() );
+	const auto rain = F::mk_atom("rain");
+	const auto either = nlang_ba::from_fm(F::mk_or(rain, F::mk_not(rain)));
+	const auto both = nlang_ba::from_fm(F::mk_and(rain, F::mk_not(rain)));
+	CHECK( nlang_ba::top().semantically_equal(either).value() );
+	CHECK( both.semantically_equal(nlang_ba::bottom()).value() );
+	const auto atom = nlang_ba::from_string("not (nothing)");
+	CHECK( atom.to_string() == one.to_string() );
+	CHECK( !nlang_ba::top().semantically_equal(atom).value() );
+	CHECK( !atom.semantically_equal(nlang_ba::top()).value() );
+	CHECK( !atom.semantically_equal(one).value() );
+	CHECK( !one.semantically_equal(atom).value() );
+	const auto same = either.semantically_equal(one);
+	CHECK( (same.has_value() && same.value()) );
+	const auto different = either.semantically_equal(both);
+	CHECK( (different.has_value() && !different.value()) );
+	CHECK( llm_request_count() == requests );
+}
+
 TEST_CASE("without a key equivalence is decided by the text alone or UNKNOWN") {
 	scoped_env no_openai{ "OPENAI_API_KEY", "" };
 	scoped_env no_anthropic{ "ANTHROPIC_API_KEY", "" };
