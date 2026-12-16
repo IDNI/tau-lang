@@ -537,7 +537,9 @@ TEST_SUITE("table_step_provider") {
 			"i1", 0, carrier_tid) }).has_value());
 	}
 
-	TEST_CASE("atoms over earlier outputs without a Mealy view: no table"
+	// The bounds of the Mealy view are retired for a program's strategy: a
+	// table is built from the view whatever they hold, as it was before.
+	TEST_CASE("atoms over earlier outputs: the table has a Mealy view whatever the retired bounds"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		std::string ct = carrier_type_str();
@@ -556,16 +558,16 @@ TEST_SUITE("table_step_provider") {
 		auto r = solve_ltl_aba<node_t>(nfm.value());
 		REQUIRE(r.has_value());
 		REQUIRE(r.value());
-		// no view within a bound of 0 states
-		const size_t saved = data_game_mealy_max_states;
+		// a bound of 0 states and 0 edges used to leave no view, and so no
+		// table
+		const size_t saved_states = data_game_mealy_max_states,
+			saved_edges = data_game_mealy_max_edges;
 		data_game_mealy_max_states = 0;
+		data_game_mealy_max_edges = 0;
 		auto table = make_table_provider<node_t>(*r.value());
-		data_game_mealy_max_states = saved;
-		CHECK_FALSE(table.has_value());
-		std::ostringstream oss;
-		table.print(oss);
-		CHECK(oss.str().find("makes a claim the outputs of a step cannot always meet")
-			!= std::string::npos);
+		data_game_mealy_max_states = saved_states;
+		data_game_mealy_max_edges = saved_edges;
+		CHECK(table.has_value());
 	}
 
 #ifdef TAU_PACK_HAS_BA_QLT

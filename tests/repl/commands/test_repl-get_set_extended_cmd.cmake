@@ -117,9 +117,9 @@ add_repl_test(set_cmd-ltl_propositions_bad_word "set ltl-propositions terms"
 add_repl_test(help_set_lists_ltl_propositions "help set" "ltl-propositions")
 add_repl_test(set_cmd-ltl_export_strategy_bad_word "set ltl-export-strategy bogus"
 	"does not take the value \\(name=ltl-export-strategy value=bogus\\)" NO_FAIL_REGEX)
-add_repl_test(get_cmd-ltl_mealy_max_states "get ltl-mealy-max-states" "ltl-mealy-max-states: *4096")
+add_repl_test(get_cmd-ltl_mealy_max_states "get ltl-mealy-max-states" "ltl-mealy-max-states: *0")
 add_repl_test(set_cmd-ltl_mealy_max_states "set ltl-mealy-max-states 0" "ltl-mealy-max-states: *0")
-add_repl_test(get_cmd-ltl_mealy_max_edges "get ltl-mealy-max-edges" "ltl-mealy-max-edges: *65536")
+add_repl_test(get_cmd-ltl_mealy_max_edges "get ltl-mealy-max-edges" "ltl-mealy-max-edges: *0")
 add_repl_test(set_cmd-ltl_mealy_max_edges "set ltl-mealy-max-edges 12" "ltl-mealy-max-edges: *12")
 add_repl_test(get_cmd-compile_max_table_edges "get compile-max-table-edges" "compile-max-table-edges: *400")
 add_repl_test(set_cmd-compile_max_table_edges "set compile-max-table-edges 12" "compile-max-table-edges: *12")

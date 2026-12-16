@@ -393,12 +393,14 @@ void api<node>::set_ltl_max_observations(size_t n) {
 
 template <NodeType node>
 void api<node>::set_ltl_mealy_max_states(size_t n) {
-	data_game_mealy_max_states = n;
+	option_change_guard<node> guard;
+	data_game_mealy_max_states = api_count_param(n);
 }
 
 template <NodeType node>
 void api<node>::set_ltl_mealy_max_edges(size_t n) {
-	data_game_mealy_max_edges = n;
+	option_change_guard<node> guard;
+	data_game_mealy_max_edges = api_count_param(n);
 }
 
 template <NodeType node>
