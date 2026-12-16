@@ -66,6 +66,15 @@ add_raw_repl_test(tlsf_import-reserved_stream_name_refused
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { r; } OUTPUTS { w_a; } GUARANTEE { G (r -> w_a); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"a TLSF signal bears a name Tau keeps for its own streams[^\n]*\\(name=w_a\\)"
 	FAIL_REGEX "w_a : bv" REQUIRES hostfs)
+add_raw_repl_test(tlsf_import-output_is_input_refused
+	"d=$(mktemp -d) && cp \"${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf\" \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\" -o \"$d/./s.tlsf\" 2>&1; echo \"exit=$?\"; cmp \"$d/s.tlsf\" \"${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf\" && echo unchanged; rm -rf \"$d\""
+	"the output path is the input path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs)
+if(NOT EMSCRIPTEN AND NOT WIN32)
+	add_raw_repl_test(tlsf_import-stdin_is_output_refused
+		"d=$(mktemp -d) && cp \"${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf\" \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf - -o \"$d/s.tlsf\" < \"$d/s.tlsf\" 2>&1; echo \"exit=$?\"; cmp \"$d/s.tlsf\" \"${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf\" && echo unchanged; rm -rf \"$d\""
+		"the output path is the input path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs)
+endif()
+
 # TLSF declares disjoint inputs and outputs: a signal in both is refused,
 # naming it
 add_raw_repl_test(tlsf_import-input_and_output_refused
