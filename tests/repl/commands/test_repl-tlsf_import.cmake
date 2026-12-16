@@ -59,6 +59,11 @@ add_raw_repl_test(tlsf_import-signal_name_read_whole
 add_raw_repl_test(tlsf_import-signal_read_as_operator_refused
 	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { o; Go; } OUTPUTS { g; } GUARANTEE { G (Go -> g); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
 	"a TLSF signal starts with a letter that Tau reads as an operator[^\n]*\\(name=Go\\)" NO_FAIL_REGEX REQUIRES hostfs)
+# Tau reads `oncereq[t]` as `once req[t]`: a signal starting with the word
+# always, sometimes, once or historically is refused, naming it
+add_raw_repl_test(tlsf_import-signal_word_prefix_refused
+	"d=$(mktemp -d) && printf 'INFO { SEMANTICS: Mealy TARGET: Mealy }\\nMAIN { INPUTS { oncereq; } OUTPUTS { g; } GUARANTEE { G (oncereq -> g); } }\\n' > \"$d/s.tlsf\" && ${TAU_RUN} import-tlsf \"$d/s.tlsf\"; r=$?; rm -rf \"$d\"; exit $r"
+	"a TLSF signal starts with a word that Tau reads as an operator[^\n]*\\(name=oncereq\\)" NO_FAIL_REGEX REQUIRES hostfs)
 # A signal named like a stream Tau keeps for its own (w_<n>, the CTL*
 # witnesses, here) is refused, naming it, as a stream definition of the
 # REPL refuses it
