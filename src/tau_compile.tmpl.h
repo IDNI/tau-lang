@@ -353,7 +353,9 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 // The options set away from their defaults that decide what a program does:
 // all but those of the tau executable itself. A credential never goes into
 // generated source, and a tool path belongs to this machine: the program reads
-// both from its own environment.
+// both from its own environment. The budgets bound the compile command, and
+// the strategy export names a file the compile writes: neither is a property
+// of the program.
 inline std::vector<std::pair<std::string, std::string>>
 	generated_under_options()
 {
@@ -363,6 +365,9 @@ inline std::vector<std::pair<std::string, std::string>>
 		if (std::ranges::any_of(tau_cli_option_set.options,
 			[&](const auto& o) { return o.name == name; })) continue;
 		if (name.ends_with("-api-key") || name == "spot-bin") continue;
+		if (name == "time-limit" || name == "memory-limit"
+			|| name == "ltl-export-strategy"
+			|| name == "ltl-export-strategy-file") continue;
 		if (repo.value(name) == repo.find(name)->fallback) continue;
 		auto text = repo.get_text(name);
 		if (text.has_value()) options.emplace_back(name, text.value());
