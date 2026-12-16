@@ -78,7 +78,7 @@ tref fold_tree(tref t, const block& X, ctx<node>& c) {
 struct case_var {
 	bool solved = false;
 	bool upper = false;
-	std::optional<isolate_detail::count_group> bounds;
+	std::optional<isolate_detail::end_group> bounds;
 };
 
 /// One live member of `D`: its folded conjuncts and its key.
@@ -151,17 +151,19 @@ size_t read_order_atom(const arith_reading<node>& r, const block& xs,
 		|| !rest.constant().is_zero()
 		|| !r.form(1 - o.side).terms.empty()) return 1;
 	case_var& v = vs[place<node>(xs, o.x)];
-	if (!v.bounds) v.bounds.emplace(isolate_detail::count_group{ 0, o, 0,
-		modular_word(a.width()), -modular_word(a.width(), 1) });
-	isolate_detail::add_end(*v.bounds, r, o);
-	v.upper = v.upper || (o.side == 0) != r.negated();
+	if (!v.bounds) v.bounds.emplace(isolate_detail::end_group{ std::nullopt,
+		0, modular_word(a.width()), -modular_word(a.width(), 1) });
+	const bool lower = (o.side == 0) == r.negated();
+	isolate_detail::add_end(*v.bounds, lower, !r.negated(),
+		r.form(1 - o.side));
+	v.upper = v.upper || !lower;
 	return 0;
 }
 
 /// The bits of one variable's constant bounds, `n − ⌊log₂ k⌋` for the `k`
 /// values they leave, capped; an empty interval takes the cap, since the
 /// estimate decides nothing.
-inline size_t bound_bits(const isolate_detail::count_group& g) {
+inline size_t bound_bits(const isolate_detail::end_group& g) {
 	const size_t cap = case_literal_bits_max;
 	if (g.dead || g.hi < g.lo) return cap;
 	const modular_word d = g.hi - g.lo;
@@ -178,8 +180,8 @@ inline size_t bound_bits(const isolate_detail::count_group& g) {
 /// `ENUMERATE` (§7) takes: an upper bound, and at most `enum_max` values?
 inline bool enumerable(const case_var& a, const case_var& b) {
 	if (!enum_max || !(a.upper || b.upper)) return false;
-	const isolate_detail::count_group* ga = a.bounds ? &*a.bounds : nullptr;
-	const isolate_detail::count_group* gb = b.bounds ? &*b.bounds : nullptr;
+	const isolate_detail::end_group* ga = a.bounds ? &*a.bounds : nullptr;
+	const isolate_detail::end_group* gb = b.bounds ? &*b.bounds : nullptr;
 	if (!ga) std::swap(ga, gb);
 	const modular_word& lo = gb && ga->lo < gb->lo ? gb->lo : ga->lo;
 	const modular_word& hi = gb && gb->hi < ga->hi ? gb->hi : ga->hi;

@@ -3183,6 +3183,27 @@ DIRECTION (below), and no occurrence, TEST POINTS each literal holding
 `x` on the forms of its sides (below), and FOLD each literal conjunct by
 the STATIC RANGES of its sides (below).
 
+ENDS. A literal holding `x` once gives it an END when it bounds a FORM of
+`x`, `a·x + w` with `w` free of `x`, by a term free of `x`, the end:
+- an order atom holding `x` on one side alone, that side affine or scaled,
+  AS WRITTEN: the form of that side, the other side its end, a LOWER end
+  `ℓ` for `ℓ < s` and `¬(s < ℓ)`, an UPPER end `υ` for `s < υ` and
+  `¬(υ < s)`, `s` the form; the plain atom's end is STRICT;
+- a BOUNDARY disequation, `¬(x = 0)` or `¬(x = 2ⁿ − 1)`, the BOUNDARY
+  spelling (§3) of `0 < x` or `x < 2ⁿ − 1`: the form `x`, the strict lower
+  end `0` or the strict upper end `2ⁿ − 1`.
+
+A GROUP is the set of ends on one form, two forms the same when they have
+the same coefficient and the same rest, its constant included, the side
+ignored. The ends of
+`x` and their groups are read once per change of the conjuncts holding
+`x`, and every move reads them there: COUNT's BOUND GROUPS are the groups'
+written ends; a PLAIN BOUND of `x`, FM's BOUND, is an end on the form `x`,
+and a bound on a range term's operand `p` a written end on `p`'s form;
+THE PAIR MERGE takes a group's first written lower and first written upper
+end; the SOURCES of the STATIC RANGES and THE MONOTONE MOVE's bounds are
+the ends on the form `x`.
+
 THE DIRECTION of a literal in `x`, UP or DOWN, is read on demand by THE
 MONOTONE MOVE and THE ARM-WISE TEST (the guard on SOLVE, below) alone,
 and RANGE RENAME's stand-back asks it, from the literal as it stands. It
@@ -3218,12 +3239,13 @@ at `x` holds at every `y ≤ x`, an UP one at every `y ≥ x`, and
 
 LOCAL. A sum whose form is `x − r` — the summand `x` with coefficient
 `1`, the rest `−AF(r)` — is INCREASING BETWEEN THE BOUNDS when `x` has a
-plain lower bound whose end has the form `AF(r)`, as written, `r < x` or
-`¬(x < r)`, or after strictness, `e < x` with `e ⊞ 1` of that form: from
-`r` up the difference does not wrap. A sum whose form is `r − x` is
-DECREASING BETWEEN THE BOUNDS when `x` has a plain upper bound whose end
-has the form `AF(r)`, as written, `x < r` or `¬(r < x)`, or after
-strictness, `x < e` with `e ⊟ 1` of that form. A sum whose complement
+plain lower bound, a written end, whose end has the form `AF(r)`, as
+written, `r < x` or `¬(x < r)`, or after strictness, `e < x` with `e ⊞ 1`
+of that form: from `r` up the difference does not wrap. A sum whose form
+is `r − x` is DECREASING BETWEEN THE BOUNDS when `x` has a plain upper
+bound, a written end, whose end has the form `AF(r)`, as written, `x < r`
+or `¬(r < x)`, or after strictness, `x < e` with `e ⊟ 1` of that form. A
+sum whose complement
 `−f − 1` is either has the reverse trend: `x ⊞ y`, whose complement is
 `y′ − x`, grows with `x` beside `¬(y′ < x)`, anchored above. The
 certificate compares forms, never spellings. Such a term enters the test
@@ -3238,8 +3260,8 @@ below, and dually for UP.
 STATIC RANGES. A STATIC RANGE of a term is an interval `[lo, hi]` of
 constants, `lo ≤ hi` in the unsigned order, that holds every value the
 term takes where the part's literal conjuncts hold. Its SOURCES are the
-PLAIN BOUNDS of each block variable `x` among the literal conjuncts, as FM
-reads a bound (below): each gives `x` the range of its end, read as a
+PLAIN BOUNDS of each block variable `x`, its ends on the form `x` (the
+reading, above): each gives `x` the range of its end, read as a
 term with every variable in it at `[0, F]`, a strict end moved by one —
 `y < c`, `c` a variable, gives `y ≤ F − 1`, and `x ≤ min(t, 9)` gives
 `x ≤ 9` — and they meet to the tightest interval. A strict bound whose end
@@ -3370,13 +3392,11 @@ drops as `T`.
   over `bv[4]` is `F`, yet the test at `k₀ = 1` passes — `x & 8` reads the
   bit the adaptation needs.
 
-  The atoms of `I` on one form `a·x + w`, its side ignored, make one BOUND
-  GROUP of valuation `k = v(a)`. Each atom gives the group one END, its
-  other side as written: a LOWER end `ℓ` for `ℓ < s` and `¬(s < ℓ)`, an
-  UPPER end `υ` for `s < υ` and `¬(υ < s)`, `s` the form; the plain atom's
-  end is STRICT. The trivial ends `0` (lower) and `2ⁿ − 1` (upper),
-  non-strict, belong to every group. Over the ends, `L(ℓ)` bounds `ℓ` from
-  above and `H(υ)` bounds `υ` from below:
+  The atoms of `I` are written ENDS (the reading, above), and those of one
+  GROUP, on the form `a·x + w`, make one BOUND GROUP of valuation
+  `k = v(a)`; a BOUNDARY end is no atom of `I`. The trivial ends `0`
+  (lower) and `2ⁿ − 1` (upper), non-strict, belong to every group. Over
+  the ends, `L(ℓ)` bounds `ℓ` from above and `H(υ)` bounds `υ` from below:
   - a constant: its value, for both;
   - a lower term whose coefficients and constant are all multiples of
     `2^τ`, `τ` the least of their valuations: `L = 2ⁿ − 2^τ`;
@@ -3515,12 +3535,10 @@ drops as `T`.
   included, read or not — inside a copy of ONE RANGE TERM `g`, a term of
   the table whose OPERAND `p` is `x` itself or ONE BIJECTION of the type in
   `x` (below), every other argument free of `x`, or in a PLAIN BOUND on
-  `p`: for `p = x` a literal conjunct FM reads as a BOUND (below), `x` its
-  one occurrence there; for a bijection an order literal one side of which
-  has `p`'s form, compared as COUNT compares the forms of a bound group,
-  the other side free of `x`. Every copy of `g` becomes `x`, and `g`'s
-  range is conjoined as a bound on `x` in the same move, so that COUNT never
-  counts over the uncut domain.
+  `p`, an end on `p`'s form (the reading, above): for `p = x` an end on the
+  form `x`, a BOUND of FM's; for a bijection a written end on `p`'s form.
+  Every copy of `g` becomes `x`, and `g`'s range is conjoined as a bound on
+  `x` in the same move, so that COUNT never counts over the uncut domain.
   Ends in the unsigned order, `F = 2ⁿ − 1`, the table written for `p = x`:
 
   | `g` | range | conjoined |
@@ -3837,16 +3855,16 @@ drops as `T`.
   THE ABS ROW takes its term off a whole side and its halves hold no new
   one; a half of THE LIFT ROW holds `c·AF(s)` for `c·μ`, one lattice
   operator fewer. So the splits end.
-- FM, every occurrence of `x` read and a BOUND — an order atom one side of
-  which is `x` itself, the other free of `x`, or `¬(x = 0)` and
-  `¬(x = 2ⁿ − 1)`, the BOUNDARY spellings (§3) of `0 < x` and `x < 2ⁿ − 1`:
-  the bounds become `FM_BOUNDS`'s conjunction and `x` leaves `X`.
+- FM, every conjunct holding `x` a literal with an end on the form `x`
+  (the reading, above), a BOUND — an order atom one side of which is `x`
+  itself, the other free of `x`, or a BOUNDARY disequation: the bounds
+  become `FM_BOUNDS`'s conjunction and `x` leaves `X`.
 - THE MONOTONE MOVE, where FM declines: every literal conjunct holding `x`
-  either a BOUND of FM's, its PLAIN lowers and uppers, or a literal with a
-  DIRECTION (above), at least one such and all of ONE direction. A
-  conjunct that is no literal, a literal with no direction and the two
-  directions together decline. With every non-plain literal DOWN, the set
-  `D`:
+  either a BOUND of FM's, an end on the form `x`, its PLAIN lowers and
+  uppers, or a literal with a DIRECTION (above), at least one such and all
+  of ONE direction. A conjunct that is no literal, a literal with no
+  direction and the two directions together decline. With every
+  non-plain literal DOWN, the set `D`:
 
   ```
   ∃x φ   ⟺   FM_BOUNDS(lowers, uppers) ∧ ⋀_{ℓ*} ⋀_{d ∈ D} d[x ← ℓ*]
@@ -3948,16 +3966,17 @@ interval, which no arc spells: never drop one. CONSTANT RIGHT's
 its own; a BOUNDARY equation is
 SOLVE's, never an arc. The ORDER ROWS are every row but the disequation's.
 
-THE PAIR MERGE comes first. A lower and an upper end on ONE form
-`y = a × x ⊞ t`, the forms compared as COUNT's bound groups compare them,
-make one arc: `lo* ≤ y ≤ hi*` is `¬(hi* < lo*) ∧ y ⊟ lo* ≤ hi* ⊟ lo*`.
+THE PAIR MERGE comes first. A written lower and a written upper end of ONE
+GROUP (the reading, above), on the form `y = a × x ⊞ t`, make one arc:
+`lo* ≤ y ≤ hi*` is `¬(hi* < lo*) ∧ y ⊟ lo* ≤ hi* ⊟ lo*`.
 `lo*` and `hi*` are the ends after strictness: `ℓ ⊞ 1` for a strict lower
 `ℓ < y`, guarded by `¬(ℓ = F)`, and `υ ⊟ 1` for a strict upper `y < υ`,
-guarded by `¬(υ = 0)`. With several lowers or uppers on one form, the
-first pair in content order merges and the rest stay single arcs. A
-merged pair whose length holds a monomial is also kept SPLIT, as the two
-arcs its ends make alone, `lo* ≤ y` and `y ≤ hi*`, each after strictness
-under its own guard, in content order. ANCHORED ENDS alone reads the split;
+guarded by `¬(υ = 0)`. With several lowers or uppers in one group, its
+first lower and its first upper in content order merge and the rest stay
+single arcs. A merged pair whose length holds a monomial is also kept
+SPLIT, as the two arcs its ends make alone, `lo* ≤ y` and `y ≤ hi*`, each
+after strictness under its own guard, in content order. ANCHORED ENDS
+alone reads the split;
 HELLY, WINDOW FM and ARCS read the merged arc, with its guard, and count
 it as one. THE ARC ORDER lists the arcs of ends first, single or merged,
 in content order of their first end, then the other rows in content order.

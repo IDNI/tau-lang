@@ -183,6 +183,17 @@ struct isolation {
  * or ANCHORED ENDS, a pivot failing `RE_CHECK` taking SOLVE, the mask
  * aside, then THE MONOTONE MOVE, then HELLY, WINDOW FM or ANCHORED ENDS.
  *
+ * ENDS: a literal holding `x` once bounds a form `a·x + w` of `x` from
+ * below or above, strictly or not, by a term free of `x`, its END — an
+ * order atom holding `x` on one side alone, affine or scaled, as written,
+ * or a BOUNDARY disequation `¬(x = 0)` or `¬(x = 2ⁿ − 1)` on the form `x`.
+ * A GROUP is the ends on one form, compared as `same_form` compares them.
+ * COUNT's bound groups are the groups' written ends; FM's bounds, the
+ * PLAIN BOUNDS the other moves read and the sources of the static ranges
+ * are the ends on the form `x`, a bound on a range term's operand a
+ * written end on its form; THE PAIR MERGE takes a group's first written
+ * lower and upper end.
+ *
  * STATIC RANGES: each block variable's plain bounds among the literal
  * conjuncts give it the range of their ends, read with every variable at
  * `[0, 2ⁿ − 1]`, a strict end moved by one, met to the tightest; a term is
@@ -240,12 +251,12 @@ struct isolation {
  * THE ARCS: every occurrence of `x` an order atom on `a·x ⊞ t` against a
  * side free of `x`, an order atom with one sign of `x` on both sides, or a
  * disequation with an odd coefficient, each an ARC `b·x ⊟ s ≤ d` under an
- * `x`-free guard, `b` the lesser of `a` and `⊟a`, `1` in the last two; the
- * bounds of one form merged pairwise into one. A merged pair whose length
- * is no constant is also kept SPLIT into the arcs of its two ends, which
- * ANCHORED ENDS alone reads. A UNIT arc has `b = 1`. A pair of arcs passes
- * THE PAIR TEST when the width guard's rule admits an atom holding the
- * variables of both but `x`.
+ * `x`-free guard, `b` the lesser of `a` and `⊟a`, `1` in the last two; a
+ * group's first written lower and upper end merged into one. A merged pair
+ * whose length is no constant is also kept SPLIT into the arcs of its two
+ * ends, which ANCHORED ENDS alone reads. A UNIT arc has `b = 1`. A pair of
+ * arcs passes THE PAIR TEST when the width guard's rule admits an atom
+ * holding the variables of both but `x`.
  *
  * HELLY: every arc a unit arc read from an order atom and, over `k ≥ 2`
  * arcs, every length a constant and the `m = min(k, 3)` longest holding at
@@ -332,8 +343,8 @@ struct isolation {
  * and a term free of `x`, or `p ≫ k`, `p / c`, `p % c` with constant `k`
  * and nonzero `c`, `p` the bare `x` or a bijection in it: a form `c·x + r`,
  * `c` odd, or the ring sum `x + r`, `r` free of `x` — or in a PLAIN BOUND
- * on `p`, a literal FM reads as a bound holding `x` once, or for a
- * bijection an order literal on `p`'s form, every copy becomes `x` and
+ * on `p`, an end on the form `x`, or for a bijection a written end on
+ * `p`'s form, every copy becomes `x` and
  * `g`'s range is conjoined as a bound on `x`, in both passes. It repeats
  * at the pivot's turn while it applies, one level of a tower each time.
  * Declined when `x` occurs elsewhere or a binder above a copy of `g` binds
@@ -434,7 +445,9 @@ struct isolation {
  * conjunct's reading kept for the whole loop, and a move reads only the
  * conjuncts it builds; the SAFE pass reads the part again, its forms and
  * keys memoised. Every test on a variable is a scan of its stored
- * occurrences, redone only after a move touched one of its conjuncts. The
+ * occurrences, redone only after a move touched one of its conjuncts, as
+ * is the scan that reads its ends into their groups, one form comparison
+ * per end and group. The
  * guard on SOLVE reads cached free-variable sets of the atoms mentioning
  * `x` before anything is dropped or substituted, the arm-wise test one
  * direction per literal it reads; the MULTIPLE scans the

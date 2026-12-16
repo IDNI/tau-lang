@@ -3424,6 +3424,14 @@ TEST_CASE("S18: window_fm_atoms_max") {
 	}
 }
 
+TEST_CASE("S18: a BOUNDARY disequation beside the arcs is their disequation "
+	"row") {
+	// `¬(x = 0)` is the disequation row, no end merging with `x < 3`, so
+	// HELLY declines; COUNT declines too.
+	check_no_helly("!(x:bv[8] = { 0 }:bv[8]) && x:bv[8] < { 3 }:bv[8] "
+		"&& x:bv[8] + a:bv[8] < { 5 }:bv[8]");
+}
+
 TEST_CASE("S18: a disequation beside the arcs: HELLY declines, ARCS takes x") {
 	const std::string body = "x:bv[8] + a:bv[8] < { 3 }:bv[8] "
 		"&& x:bv[8] + b:bv[8] < { 2 }:bv[8] && !(x:bv[8] = c:bv[8])";
