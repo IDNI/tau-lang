@@ -253,12 +253,16 @@ step_set true_steps(tref w) { return truth_steps<node>(w).first; }
 template <NodeType node>
 step_set false_steps(tref w) { return truth_steps<node>(w).second; }
 
-// The lookback k of the read `x[t-k]`, 0 for any other offset.
+// The lookback k of the read `x[t-k]`, 0 for any other offset. A lag on a
+// program set's hidden stream (w_ps...) is 0: the system chose that value
+// before the step it is read at, so it starts no statement later (as in
+// body_max_lookback), and the user cannot write such a stream anyway.
 template <NodeType node>
 size_t lookback_of(tref io_var) {
 	using tau = tree<node>;
 	const auto& v = tau::get(io_var);
 	if (v.children_size() < 2) return 0;
+	if (is_program_set_stream(get_var_name<node>(io_var))) return 0;
 	const auto& off = v[1];
 	if (!off.has_child() || !off[0].is(tau::shift)) return 0;
 	const auto& sh = off[0];

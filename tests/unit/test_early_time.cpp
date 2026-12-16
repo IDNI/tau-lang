@@ -306,6 +306,19 @@ TEST_SUITE("early_time_warning") {
 
 TEST_SUITE("rewrite_explicit_time") {
 
+	TEST_CASE("a lag on a program set's hidden stream starts nothing later") {
+		// the system chose w_ps0_d_i1 before the step it is read at, so
+		// the statement starts at step 0 (body_max_lookback) and is not
+		// shifted, nor reported as an early read
+		CHECK( uncovered("G o1[t] = w_ps0_d_i1[t-1]").empty() );
+		CHECK( rewritten("G o1[t] = w_ps0_d_i1[t-1]")
+			== "always o1[t] = w_ps0_d_i1[t-1]." );
+		// control: the same lag on a stream of the user starts at 1
+		CHECK( uncovered("G o1[t] = o2[t-1]").size() == 1 );
+		CHECK( rewritten("G o1[t] = o2[t-1]")
+			== "always o1[t+1] = o2[t]." );
+	}
+
 	TEST_CASE("a formula with no early read is kept") {
 		CHECK( rewritten("G o1[t] = 0") == "always o1[t] = 0." );
 		CHECK( rewritten("G ([t > 0] -> o1[t-1] = 0)")
