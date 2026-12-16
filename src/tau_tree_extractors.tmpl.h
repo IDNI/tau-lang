@@ -1763,44 +1763,44 @@ void warn_implicit_always(tref fm, R& r) {
 		r.warning(w->first, {{label::value, w->second}});
 }
 
-/**
- * @brief The warning of warn_implicit_always for the formulas of a parsed
- * input whose bare conjuncts scope_bare_clauses is about to scope: those with
- * a future operator (a formula without one keeps its spelling, and the
- * decision procedures warn about it). Only formulas that are specifications
- * are read: the argument of a command that decides or runs one, the main
- * formula of a specification, or a formula parsed on its own.
- */
-template <NodeType node, typename R>
-void warn_implicit_always_of_input(tref fm, R& r) {
+// Only a command deciding or running a specification binds time here.
+// A definition or stored expression acquires its scope at the call site.
+template <NodeType node>
+trefs input_specifications(tref fm) {
 	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	if (!fm) return;
-	auto main_of = [](tref n) -> tref {
-		if (tau::get(n).is(tau::spec))
-			return tt(n) | tau::main | tau::wff | tt::ref;
-		return tau::get(n).is(tau::wff) ? n : nullptr;
-	};
 	trefs targets;
+	if (!fm) return targets;
 	const trefs cmds = tau::get(fm).select_top(is<node>({
 		tau::sat_cmd, tau::unsat_cmd, tau::valid_cmd,
 		tau::realizable_cmd, tau::unrealizable_cmd,
 		tau::unrealizable_core_cmd, tau::explain_cmd, tau::run_cmd }));
 	for (tref cmd : cmds)
 		for (tref arg : tau::get(cmd).children())
-			if (tref m = main_of(arg)) targets.push_back(m);
-	// another command line (a definition, a stored formula) is no
-	// specification
-	const bool cli = tau::get(fm).is(tau::cli)
-		|| tau::get(fm).find_top(is<node, tau::cli_command>);
-	if (cmds.empty() && !cli) {
-		tref s = tau::get(fm).is(tau::spec) ? fm
+			if (tau::get(arg).is(tau::wff) || tau::get(arg).is(tau::spec))
+				targets.push_back(arg);
+	if (cmds.empty() && !tau::get(fm).is(tau::cli)
+		&& !tau::get(fm).find_top(is<node, tau::cli_command>))
+	{
+		tref spec = tau::get(fm).is(tau::spec) ? fm
 			: tau::get(fm).find_top(is<node, tau::spec>);
-		if (tref m = main_of(s ? s : fm)) targets.push_back(m);
+		tref arg = spec ? spec : fm;
+		if (tau::get(arg).is(tau::fm_or_term)) arg = tau::trim(arg);
+		if (arg && (tau::get(arg).is(tau::wff) || tau::get(arg).is(tau::spec)))
+			targets.push_back(arg);
 	}
-	for (tref w : targets)
-		if (tau::get(w).find_top(is_future_temporal_quantifier<node>))
+	return targets;
+}
+
+template <NodeType node, typename R>
+void warn_implicit_always_of_input(tref fm, R& r) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	for (tref a : input_specifications<node>(fm)) {
+		tref w = tau::get(a).is(tau::spec)
+			? (tt(a) | tau::main | tau::wff | tt::ref) : a;
+		if (w && tau::get(w).find_top(is_future_temporal_quantifier<node>))
 			warn_implicit_always<node>(w, r);
+	}
 }
 
 // How far ahead the io variable `v` reads: k for `x[t+k]`, else 0.

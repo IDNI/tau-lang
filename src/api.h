@@ -1640,12 +1640,14 @@ private:
 	static result<std::map<stream_at, std::string>> step_from_streams(
 		interpreter<node>& i, bool pause);
 	/// get_spec(), with @p as_written choosing get_spec_as_written().
-	static result<tref> get_spec(const std::string& spec, bool as_written);
+	static result<tref> get_spec(const std::string& spec, bool as_written,
+		bool check_time = false);
 	/// get_formula_or_term() without the construction hooks, for the
 	/// decision procedures, which keep the warm-ups as written; an input
 	/// that is no formula or term, a spec with definitions, reads through
 	/// get_spec_as_written().
-	static result<tref> parse_as_written(const std::string& expr);
+	static result<tref> parse_as_written(const std::string& expr,
+		bool check_time = true);
 	/// True, with the reason in @p r, when the revision @p psi of
 	/// can_extend() or update() has a free variable as written
 	/// (spec_free_variables); such a revision is not applied.

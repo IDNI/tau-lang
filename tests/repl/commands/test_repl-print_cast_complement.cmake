@@ -20,7 +20,7 @@ add_repl_test(print_cast_complement-history_reads_it
 # history reference) computes what the authored one computes: at input 0
 # the authored program writes 255, the misprinted one 3
 add_repl_test(print_cast_complement-program_reads_back
-	"o2[t]:bv[8] = ((bv[8]) i2[t]:bv[2])'. valid (%1) <-> (o2[t]:bv[8] = ((bv[8]) i2[t]:bv[2])')"
+	"o2[t]:bv[8] = ((bv[8]) i2[t]:bv[2])'. valid G ((%1) <-> (o2[t]:bv[8] = ((bv[8]) i2[t]:bv[2])'))"
 	"%2: T")
 # after a name, a parenthesis read as a call whatever complements follow
 add_repl_test(print_cast_complement-twice_in_a_product

@@ -11,12 +11,12 @@ import tau_loader as tau
 HAS_BV = any(n.startswith("bv-") for n in tau.option_names())
 
 def make():
-	r = tau.get_interpreter("o1[t] = i1[t].")
+	r = tau.get_interpreter("G(o1[t] = i1[t]).")
 	assert r, f"Failed to create interpreter: {r.report.errors}"
 	return r.value
 
 def make_typed():
-	r = tau.get_interpreter("o2[t]:sbf = i2[t]:sbf.")
+	r = tau.get_interpreter("G(o2[t]:sbf = i2[t]:sbf).")
 	assert r, f"Failed to create interpreter: {r.report.errors}"
 	return r.value
 

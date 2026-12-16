@@ -74,13 +74,13 @@ TEST_SUITE("Tau API - reset") {
 #ifdef TAU_PACK_HAS_BA_SBF
 	TEST_CASE("a stream may be retyped and a spec run after a reset") {
 		{
-			auto first = tau_api::get_interpreter("o7[t]:sbf = i7[t]:sbf.");
+			auto first = tau_api::get_interpreter("G(o7[t]:sbf = i7[t]:sbf).");
 			REQUIRE( first.has_value() );
 		}
 		tau_api::reset();
-		auto i = tau_api::get_interpreter("o7[t]:tau = o7[t]:tau.");
+		auto i = tau_api::get_interpreter("G(o7[t]:tau = o7[t]:tau).");
 		REQUIRE( i.has_value() );
-		auto again = tau_api::get_interpreter("o8[t]:sbf = i8[t]:sbf.");
+		auto again = tau_api::get_interpreter("G(o8[t]:sbf = i8[t]:sbf).");
 		REQUIRE( again.has_value() );
 		auto maybe_inputs = tau_api::get_inputs_for_step(again.value());
 		REQUIRE( maybe_inputs.has_value() );
@@ -151,7 +151,7 @@ TEST_SUITE("Tau API - reset") {
 	}
 
 	TEST_CASE("released tells whether a reset came after the interpreter") {
-		auto i = tau_api::get_interpreter("o9[t]:sbf = i9[t]:sbf.");
+		auto i = tau_api::get_interpreter("G(o9[t]:sbf = i9[t]:sbf).");
 		REQUIRE( i.has_value() );
 		CHECK_FALSE( tau_api::released(i.value()) );
 		tau_api::reset();

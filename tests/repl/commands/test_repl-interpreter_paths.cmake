@@ -76,12 +76,12 @@ add_raw_repl_test(interpreter_paths-atomless_decode_three_distinct_sbf
 # formula.
 add_multiline_repl_test(interpreter_paths-readme_pwr_minimal_example
 	"Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && (o1\\[t\\]:tau' = 0|o1\\[t\\]:tau = 1)\\).*u\\[1\\] *:= F.*u\\[2\\] *:= always o1\\[t\\]:tau = 0\n(\nTemporal normalization[^\n]*\n[^\n]*\n\n)?Updated specification[^\n]*always \\(u\\[t\\]:tau = i1\\[t\\]:tau && o1\\[t\\]:tau = 0\\).*o1\\[3\\] := F.*o1\\[4\\] := F"
-	STDIN "run 5 steps u[t] = i1[t].\\no1[t] = 1.\\no2[t] = 0 && o2[t] = 1.\\no1[t] = 0.\\nF.\\nF.\\nq\\nq\\n")
+	STDIN "run 5 steps G(u[t] = i1[t]).\\no1[t] = 1.\\no2[t] = 0 && o2[t] = 1.\\no1[t] = 0.\\nF.\\nF.\\nq\\nq\\n")
 # An update relating o1 and o2 joins their two parts into one: the revised
 # specification keeps the update, and from the next step o1 equals o2.
 add_multiline_repl_test(interpreter_paths-update_merges_spec_parts
 	"Updated specification[^\n]*o2\\[t\\]:tau = o1\\[t\\]:tau.*(o1\\[2\\] := T.*o2\\[2\\] := T|o1\\[2\\] := F.*o2\\[2\\] := F)"
-	STDIN "run 4 steps u[t] = i1[t] && o1[t] = 0 && o2[t] = 1.\\nF.\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o1[t] = 0 && o2[t] = 1).\\nF.\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|no update was performed")
 
 # A revision of a data-game run that adds a qlt stream holds from the step
@@ -99,12 +99,12 @@ add_multiline_repl_test(interpreter_paths-data_game_revision_new_qlt_stream
 # (o2 = 1) or in normal form (o2' = 0).
 add_multiline_repl_test(interpreter_paths-temporal_update_value_keeps_run
 	"u\\[1\\] *:= F always o2.*Updated specification[^\n]*F always o2\\[t\\]:tau(' = 0| = 1).*o2\\[2\\] := T.*o2\\[3\\] := T"
-	STDIN "run 4 steps u[t] = i1[t] && o2[t] = 0.\\nF.\\nsometimes (always o2[t]:tau = 1).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o2[t] = 0).\\nF.\\nsometimes (always o2[t]:tau = 1).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "%[0-9]+: " REQUIRES ltlsynt)
 # an until on the update stream is refused the same way, and the run goes on
 add_multiline_repl_test(interpreter_paths-until_update_value_keeps_run
 	"u\\[1\\] *:= .* U .*o2\\[3\\] := F"
-	STDIN "run 4 steps u[t] = i1[t] && o2[t] = 0.\\nF.\\n(o1[t] = 1) until (o2[t] = 1).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o2[t] = 0).\\nF.\\n(o1[t] = 1) until (o2[t] = 1).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "%[0-9]+: " REQUIRES ltlsynt)
 # an update `sometimes (always ...)` of a run the data game plays is applied,
 # and o1 keeps alternating across it
@@ -318,17 +318,17 @@ add_multiline_repl_test(interpreter_paths-compositional_second_revision_reads_in
 # An existing regular file cannot serve as the directory of either stream.
 add_multiline_repl_test(interpreter_paths-update_input_file_cannot_open
 	"failed to open file.*the streams of the updated specification could not be opened; the update cannot be performed"
-	STDIN "i2:tau := in file(\"${_revision_bits}/in.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o2[t] = i2[t].\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "i2:tau := in file(\"${_revision_bits}/in.txt\").\\nrun 4 steps G(u[t] = i1[t] && o1[t] = 0).\\nF.\\nalways o2[t] = i2[t].\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|o1\\[2\\] :=" REQUIRES hostfs)
 add_multiline_repl_test(interpreter_paths-update_output_file_cannot_open
 	"failed to open file.*the streams of the updated specification could not be opened; the update cannot be performed"
-	STDIN "o5:tau := out file(\"${_revision_bits}/out.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o5[t] = 1.\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "o5:tau := out file(\"${_revision_bits}/out.txt\").\\nrun 4 steps G(u[t] = i1[t] && o1[t] = 0).\\nF.\\nalways o5[t] = 1.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|o1\\[2\\] :=" REQUIRES hostfs)
 # A spec file run tells that an update was refused, as the REPL does, and
 # without the benchmarks too. The spec names its input file as a native tau
 # reads a path: on Windows, the MSYS path of mktemp in the form cygpath -m gives.
 add_raw_repl_test(interpreter_paths-file_run_reports_a_refused_update
-	"d=$(mktemp -d) && n=$(cygpath -m \"$d\" 2>/dev/null || echo \"$d\") && printf 'F.\\no1[-1] = 1.\\nF.\\nF.\\n' > \"$d/in.txt\" && printf 'i1 : tau := in file(\"%s\").\\nu[t] = i1[t] && o1[t] = 0.\\n' \"$n/in.txt\" > \"$d/s.tau\" && ${TAU_RUN} --benchmarks false -q \"$d/s.tau\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && n=$(cygpath -m \"$d\" 2>/dev/null || echo \"$d\") && printf 'F.\\no1[-1] = 1.\\nF.\\nF.\\n' > \"$d/in.txt\" && printf 'i1 : tau := in file(\"%s\").\\nG(u[t] = i1[t] && o1[t] = 0).\\n' \"$n/in.txt\" > \"$d/s.tau\" && ${TAU_RUN} --benchmarks false -q \"$d/s.tau\" 2>&1; r=$?; rm -rf \"$d\"; exit $r"
 	"no update candidate was accepted; no update was performed"
 	NO_FAIL_REGEX REQUIRES hostfs)
 
@@ -363,7 +363,7 @@ add_multiline_repl_test(interpreter_paths-update_stream_takes_max_value
 # conditional alternative i2 = 0 is the one the step follows.
 add_multiline_repl_test(interpreter_paths-this_stream_after_conditional_update
 	"Updated specification[^\n]*always \\(i2\\[t\\]:tau = 0 && o2\\[t\\]:tau = 0\\) \\|\\| always o2\\[t\\]:tau = 0.*o2\\[2\\] := F\n.*o2\\[3\\] := F\n"
-	STDIN "run 4 steps u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t].\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
+	STDIN "run 4 steps G(u[t] = i1[t] && this[t] = o1[t] && (i2[t] & o2[t]) = i2[t]).\\nF.\\nF.\\nalways o2[t] = 0.\\nT.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n")
 
 # --- uninterpreted constants and revisions ------------------------------------------------
 # The constraint on an uninterpreted constant is solved with the part that
@@ -468,18 +468,18 @@ add_multiline_repl_test(interpreter_paths-revised_part_keeps_its_rule_after_the_
 # constant is not 0, although neither disjunct is realizable alone.
 add_multiline_repl_test(interpreter_paths-update_disjunctive_goal_keeps_its_value
 	"u\\[1\\] *:= always o2\\[t\\]:bv\\[1\\] = i2\\[t\\]:bv\\[1\\] && F o2"
-	STDIN "run 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o1[t] = 0).\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
 	FAIL_REGEX "solved to 0|u\\[1\\] *:= F\n" REQUIRES ltlsynt)
 # Such an update needs a game to run: the safety run hands the revised
 # specification to the data game, whose strategy copies i2 into o2.
 add_multiline_repl_test(interpreter_paths-update_realizable_disjunctive_goal
 	"Updated specification.*o2\\[2\\] := 0\n.*o2\\[3\\] := 1\n"
-	STDIN "run 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
+	STDIN "run 4 steps G(u[t] = i1[t] && o1[t] = 0).\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed" REQUIRES ltlsynt)
 # Each clause loses on its own, but the winning disjunction needs o2.
 add_multiline_repl_test(interpreter_paths-disjunctive_update_output_file_cannot_open
 	"failed to open file[^\n]*revision_bits\\.in/out\\.txt.*the streams of the updated specification could not be opened"
-	STDIN "o2:bv[1] := out file(\"${_revision_bits}/out.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "o2:bv[1] := out file(\"${_revision_bits}/out.txt\").\\nrun 4 steps G(u[t] = i1[t] && o1[t] = 0).\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|o1\\[2\\] :=" REQUIRES ltlsynt hostfs)
 
 # --- a step that gives up --------------------------------------------------------

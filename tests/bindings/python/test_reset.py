@@ -38,13 +38,13 @@ def test_interpreter_built_before_a_reset():
 	# destroying it stays safe, and so does the engine
 	del i, r
 	gc.collect()
-	fresh = tau.get_interpreter("o9[t]:sbf = 0.")
+	fresh = tau.get_interpreter("G(o9[t]:sbf = 0).")
 	assert fresh and not fresh.value.released
 
 def main():
 	test_interpreter_built_before_a_reset()
 
-	r = tau.get_interpreter("o7[t]:sbf = i7[t]:sbf.")
+	r = tau.get_interpreter("G(o7[t]:sbf = i7[t]:sbf).")
 	assert r, f"Failed to create the first interpreter: {r.report.errors}"
 	del r
 	gc.collect()
@@ -52,10 +52,10 @@ def main():
 	freed = tau.reset()
 	assert isinstance(freed, int) and freed > 0, f"reset freed {freed} nodes"
 
-	retyped = tau.get_interpreter("o7[t]:tau = o7[t]:tau.")
+	retyped = tau.get_interpreter("G(o7[t]:tau = o7[t]:tau).")
 	assert retyped, f"Failed to retype o7 after the reset: {retyped.report.errors}"
 
-	r = tau.get_interpreter("o8[t]:sbf = i8[t]:sbf.")
+	r = tau.get_interpreter("G(o8[t]:sbf = i8[t]:sbf).")
 	assert r, f"Failed to create an interpreter after the reset: {r.report.errors}"
 	i = r.value
 	r = tau.get_inputs_for_step(i)
