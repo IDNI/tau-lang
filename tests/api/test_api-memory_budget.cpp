@@ -242,6 +242,48 @@ TEST_SUITE("Tau API - memory budget") {
 		CHECK_FALSE( bdd_node_table_exhausted );
 	}
 
+	// A query of a step that passed its time budget left an answer missing:
+	// the step is a boundary, so its result is the budget, and the next
+	// step starts on a fresh one. A run is one call of with_budget, whose
+	// flag stayed up until the run ended, and every later step then read
+	// its queries as unknown at once, was answered, and was written.
+	TEST_CASE("a step that passed its time budget has no value") {
+		budget_guard g;
+		tau_api::set_tref_budget(0);
+		auto step = limited_step<node_t>([] {
+			note_time_budget_exhausted("test budget");
+			return result<bool>{}.with_value(true);
+		});
+		CHECK_FALSE( step.has_value() );
+		CHECK( step.has_error() );
+		CHECK( says(step.report(), "test budget") );
+		CHECK( time_budget_exhausted().empty() );
+		auto next = limited_step<node_t>([] {
+			return result<bool>{}.with_value(true);
+		});
+		REQUIRE( next.has_value() );
+		CHECK( next.value() == true );
+	}
+
+	// Inside a command the step leaves the budget to the command, whose
+	// boundary answers it; the flag stays up for it.
+	TEST_CASE("a step inside a command leaves the time budget to it") {
+		budget_guard g;
+		tau_api::set_tref_budget(0);
+		auto outer = with_budget<node_t>([] {
+			auto step = limited_step<node_t>([] {
+				note_time_budget_exhausted("test budget");
+				return result<bool>{}.with_value(true);
+			});
+			CHECK( step.has_value() );
+			CHECK_FALSE( time_budget_exhausted().empty() );
+			return result<bool>{}.with_value(true);
+		});
+		CHECK_FALSE( outer.has_value() );
+		CHECK( says(outer.report(), "test budget") );
+		CHECK( time_budget_exhausted().empty() );
+	}
+
 #ifdef TAU_EXCEPTION_TYPE_NAME
 	// A failed allocation in cvc5's SAT solver is the memory limit at each
 	// boundary, as std::bad_alloc is, and the next call is answered. It
