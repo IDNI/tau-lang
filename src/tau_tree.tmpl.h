@@ -402,9 +402,8 @@ result<bool> has_negative_offset(tref fm);
  * invalid_nesting_of_quants, has_open_tau_fm_in_constant,
  * invalid_nesting_of_temp_quants, missing_temp_quants,
  * has_negative_offset or has_missplaced_fallback rejects @p fm.
- * invalid_nesting_of_quants and missing_temp_quants name the offending
- * part; every other check carries its own error message. Fails when
- * has_open_tau_fm_in_constant or has_negative_offset fails.
+ * Each check that rejects records a warning naming the offending part.
+ * Fails when a check that can fail does.
  */
 template <NodeType node>
 result<bool> has_semantic_error(tref fm);
