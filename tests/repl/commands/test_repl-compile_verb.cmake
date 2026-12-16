@@ -208,6 +208,18 @@ add_raw_repl_test(compile_verb-stdin_empty "printf '' | ${TAU_RUN} compile -"
 add_raw_repl_test(compile_verb-stdin_empty_with_output
 	"printf '' | ${TAU_RUN} compile - -o prog"
 	"Spec file is empty: -" NO_FAIL_REGEX)
+# Standard input read from the file the build would replace: the program
+# would overwrite its own spec, named by -o or by the a.out default. The
+# refusal comes before any build. A descriptor has a file identity only on
+# POSIX.
+if(NOT EMSCRIPTEN AND NOT WIN32)
+	add_raw_repl_test(compile_verb-stdin_is_output_refused
+		"d=$(mktemp -d) && cd \"$d\" && printf 'G(o1[t] = 1).\\n' > myspec && cp myspec copy && ${TAU_RUN} compile - -o myspec < myspec 2>&1; echo \"exit=$?\"; cmp myspec copy && echo unchanged; cd / && rm -rf \"$d\""
+		"the output path is the spec path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs)
+	add_raw_repl_test(compile_verb-stdin_is_default_output_refused
+		"d=$(mktemp -d) && cd \"$d\" && printf 'G(o1[t] = 1).\\n' > a.out && cp a.out copy && ${TAU_RUN} compile - < a.out 2>&1; echo \"exit=$?\"; cmp a.out copy && echo unchanged; cd / && rm -rf \"$d\""
+		"the output path is the spec path.*exit=1\nunchanged" NO_FAIL_REGEX REQUIRES hostfs)
+endif()
 # SDK resolution failures: none of these spawns a build
 add_raw_repl_test(compile_verb-sdk_dir_env_missing
 	"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && TAU_SDK_DIR=$d/no_sdk ${TAU_RUN} compile \"$d/s.tau\" -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
