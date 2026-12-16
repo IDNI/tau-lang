@@ -740,7 +740,8 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 			code::unsupported_operation));
 		// the skeleton's refusal itself, not another unsupported operation
 		CHECK(nodes_named(i.report(), "the LTL skeleton has no proposition "
-			"for a wff_all over streams under a temporal operator; "
+			"for a data quantifier `all` over streams under a temporal "
+			"operator; "
 			"realizability could not be decided") == 1);
 	}
 

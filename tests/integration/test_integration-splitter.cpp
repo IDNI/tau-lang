@@ -597,6 +597,24 @@ TEST_SUITE("Tau_splitter clause paths") {
 		CHECK( found );
 	}
 
+	// The always clause splits (one of its disjuncts dropped), but whether
+	// the formula with the split clause implies the formula is undecided
+	// beside a CTL* clause: the split is rejected, and the report says why.
+	TEST_CASE("an undecided implication of the split formula is kept in the report") {
+		auto nso_rr = get_nso_rr(
+			"(G (o1[t] = 0 || o3[t] = 0)) || (A (G o2[t] = 0)).");
+		REQUIRE( nso_rr.has_value() );
+		auto r = tau_splitter<bas_pack>(nso_rr.value().main->get(),
+			splitter_type::upper);
+		REQUIRE( r.has_value() );
+		bool found = false;
+		for (const auto& n : r.report().nodes())
+			if (std::string(r.report().str(n.key)).find(
+				"whether the split formula implies the formula is "
+				"undecided") != std::string::npos) found = true;
+		CHECK( found );
+	}
+
 	TEST_CASE("a clause implied by another is dropped before splitting") {
 		auto [fm, s] = get_nso_rr_tau_splitter(
 			"(G o1[t] = 0) || (G (o1[t] = 0 && o2[t] = 0)).",
@@ -606,5 +624,47 @@ TEST_SUITE("Tau_splitter clause paths") {
 		CHECK( is_tau_formula_sat<node_t>(s).value() );
 		CHECK( !are_tau_equivalent<node_t>(s, fm).value() );
 		CHECK( is_tau_impl<node_t>(s, fm).value() );
+	}
+}
+
+// good_splitter_using_function and good_reverse_splitter_using_function over
+// a constant coefficient of sbf, whose splits and complement are constants
+// again.
+TEST_SUITE("Tau_splitter coefficient searches") {
+
+	// The function has one disjunct, so dropping it leaves 0, which is no
+	// splitter: the coefficient {a} is split instead.
+	TEST_CASE("the coefficient split narrows a constant of an inequality") {
+		tref neq = spec_or_fail("{a}:sbf x != 0.");
+		REQUIRE( tau::get(neq).child_is(tau::bf_neq) );
+		auto r = good_splitter_using_function<bas_pack>(
+			neq, neq, tau::_F(), neq, nullptr);
+		REQUIRE( r.has_value() );
+		CHECK_FALSE( r.has_error() );
+		CHECK( is_splitter<bas_pack>(neq, r.value()).value() );
+	}
+
+	// The reverse split of {a} is the complement of a split of {a}': it
+	// lies above {a}, and the equation with it is stronger.
+	TEST_CASE("the reverse coefficient split complements a constant of an equation") {
+		tref eq = spec_or_fail("{a}:sbf x = 0.");
+		REQUIRE( tau::get(eq).child_is(tau::bf_eq) );
+		auto r = good_reverse_splitter_using_function<bas_pack>(
+			eq, splitter_type::upper, eq, tau::_F(), eq, nullptr);
+		REQUIRE( r.has_value() );
+		CHECK_FALSE( r.has_error() );
+		CHECK( is_splitter<bas_pack>(eq, r.value()).value() );
+	}
+
+	// Weakening x first gives {a} = 0, which is F; the split of {a} is
+	// then tried on the function without that attempt.
+	TEST_CASE("the reverse coefficient split follows a failed weakening") {
+		tref eq = spec_or_fail("x {a}:sbf = 0.");
+		REQUIRE( tau::get(eq).child_is(tau::bf_eq) );
+		auto r = good_reverse_splitter_using_function<bas_pack>(
+			eq, splitter_type::upper, eq, tau::_F(), eq, nullptr);
+		REQUIRE( r.has_value() );
+		CHECK_FALSE( r.has_error() );
+		CHECK( is_splitter<bas_pack>(eq, r.value()).value() );
 	}
 }

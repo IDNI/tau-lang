@@ -3,6 +3,36 @@
 #include "test_init.h"
 #include "backends/bdds/var_dict.h"
 
+#include <set>
+#include <string>
+#include <vector>
+
+// The case below makes the k-th allocation from a point on fail, as a process
+// at its memory limit does: every operator new of this suite's process counts
+// down fail_allocation_in while it is set. Linux only, and not under the
+// address sanitizer, which brings its own operator new.
+#if defined(__linux__) && !defined(__EMSCRIPTEN__) \
+	&& !defined(__SANITIZE_ADDRESS__)
+#	define TAU_TEST_FAILING_NEW
+#	if defined(__has_feature)
+#		if __has_feature(address_sanitizer)
+#			undef TAU_TEST_FAILING_NEW
+#		endif
+#	endif
+#endif
+
+#ifdef TAU_TEST_FAILING_NEW
+#include <cstdlib>
+#include <new>
+namespace { thread_local long fail_allocation_in = 0; }
+void* operator new(std::size_t n) {
+	if (fail_allocation_in > 0 && --fail_allocation_in == 0)
+		throw std::bad_alloc();
+	if (void* p = std::malloc(n ? n : 1)) return p;
+	throw std::bad_alloc();
+}
+#endif // TAU_TEST_FAILING_NEW
+
 using namespace idni::tau_lang;
 
 TEST_SUITE("var_dict") {
@@ -36,4 +66,34 @@ TEST_SUITE("var_dict") {
 		CHECK(next_again.value() == first);
 		CHECK(next_plus_1_again.value() == second);
 	}
+
+#ifdef TAU_TEST_FAILING_NEW
+	// A name is added to the name -> id map and to the id -> name table. When
+	// the second step failed for want of memory, which a command recovers
+	// from, the map kept the name with an id the table did not have, and the
+	// next new name got the same id: two atoms became one. Each name below
+	// is added with its k-th allocation failing, for every k the addition
+	// makes; afterwards every name has an id of its own, which names it.
+	TEST_CASE("a failed allocation while a name is added gives no two names one id") {
+		std::vector<std::string> names;
+		for (long k = 1; k <= 32; ++k) {
+			// longer than any short-string buffer, so each copy allocates
+			const std::string name = "var-dict-failed-allocation-"
+				+ std::to_string(k) + "-of-a-name-that-needs-the-heap";
+			fail_allocation_in = k;
+			try { var_dict(name); } catch (const std::bad_alloc&) {}
+			fail_allocation_in = 0;
+			names.push_back(name);
+		}
+		std::set<sym_t> ids;
+		for (const auto& n : names) {
+			CAPTURE(n);
+			const sym_t id = var_dict(n);
+			auto back = var_dict(id);
+			REQUIRE(back.has_value());
+			CHECK(back.value() == n);
+			CHECK(ids.insert(id).second);
+		}
+	}
+#endif // TAU_TEST_FAILING_NEW
 }

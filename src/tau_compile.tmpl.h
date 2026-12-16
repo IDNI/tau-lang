@@ -596,6 +596,9 @@ inline void emit_solving_main(const program_desc& d, std::ostream& f) {
 		"\t\tgi.print(cerr);\n"
 		"\t\treturn 2;\n"
 		"\t}\n"
+		"\t// the warnings `run` prints before it starts\n"
+		"\tgi.report().print(idni::diagnostics::sinks{\n"
+		"\t\t.error = {}, .warning = &cerr, .info = {} });\n"
 		"\tauto run_start = std::chrono::steady_clock::now();\n"
 		"\tauto run_r = api<node_t>::run(gi.value(), quit_on_idle,\n"
 		"\t\tstep_report);\n";
@@ -614,7 +617,10 @@ result<ltl_aba_solution<Node>> bit_machine(const std::string& spec_src) {
 		const size_t carrier = get_ba_type_id<Node>(
 			pack_bool_carrier_type<Node>());
 		TAU_TRY(tref fm, api<Node>::bit_spec(spec_src));
-		TAU_TRY(auto sol, bit_machine_of<Node>(fm));
+		// bit_spec warned about the spec as written
+		quiet_implicit_always quiet;
+		TAU_TRY(tref written, api<Node>::get_spec_as_written(spec_src));
+		TAU_TRY(auto sol, bit_machine_of<Node>(fm, written));
 		using tau = tree<Node>;
 		for (tref v : tau::get(fm).select_top(is_child<Node, tau::io_var>))
 			if (find_ba_type<Node>(v) != carrier)
@@ -666,8 +672,8 @@ inline std::string box_platform(const std::filesystem::path& sdk_dir) {
 	return line;
 }
 
-// The package that carries a platform's box: the native box is `tau-sdk`
-// (`tau-sdk-gcc` for the gcc family), a cross one
+// The package that carries a platform's box (tau_sdk_package_suffixes): the
+// native box is `tau-sdk` (`tau-sdk-gcc` for the gcc family), a cross one
 // `tau-sdk-windows-x86_64-mingw`, `tau-sdk-wasm32-emscripten` or
 // `tau-sdk-linux-arm64`, named by the store target. With no platform named,
 // the box is the one of the family that built this tau.
@@ -679,19 +685,8 @@ inline std::string sdk_package_suffix(const std::string& platform) {
 		return {};
 #endif
 	}
-	// A native MSVC box needs no suffix, on x86_64 and on arm64 alike.
-	if (platform.find("-msvc") != std::string::npos) return {};
-	if (platform.size() >= 4
-		&& platform.compare(platform.size() - 4, 4, "-gcc") == 0)
-		return "-gcc";
-	if (platform.size() >= 4
-		&& platform.compare(platform.size() - 4, 4, "-w64") == 0)
-		return "-windows-x86_64-mingw";
-	if (platform.size() >= 6
-		&& platform.compare(platform.size() - 6, 6, "-arm64") == 0)
-		return "-linux-arm64";
-	if (platform.find("wasm") != std::string::npos)
-		return "-wasm32-emscripten";
+	for (const auto& e : tau_sdk_package_suffixes)
+		if (e.platform == platform) return std::string(e.suffix);
 	return {};
 }
 
@@ -894,7 +889,9 @@ result<codegen_result> gen_spec(
 	TAU_TRY(tref spec_tree, tau_api::get_spec_as_written(spec_src));
 	if (!spec_tree) return r.with_error(code::parse_error,
 		verb + ": failed to parse spec");
-	// the warning `run` gives about a spec with no future operator
+	// the warnings `run` gives about the spec as written (get_interpreter)
+	warn_dead_time_constraints<Node>(spec_tree, r);
+	warn_next_operator_names<Node>(spec_tree, r);
 	warn_implicit_always<Node>(spec_tree, r);
 	// As written, as `run` checks it (get_interpreter): a free variable,
 	// and a stream that bears a name Tau keeps for its own streams.
@@ -995,9 +992,29 @@ result<codegen_result> gen_spec(
 	program_desc d;
 	if (sol) {
 		const std::string class_name = "tau_program";
-		TAU_TRY(d, build_program_desc<Node>(*sol, class_name,
+		auto table = build_program_desc<Node>(*sol, class_name,
 			/*revisable=*/false,
-			definitions<Node>::instance().get_io_context()));
+			definitions<Node>::instance().get_io_context());
+		if (table.has_value()) d = r.merge_take(std::move(table)).value();
+		else if (report_has_code(table.report(),
+			code::unsupported_operation))
+		{
+			// The table cannot be written (an atom holds a constant its
+			// algebra cannot write in C++): the program solves each
+			// step, as `run` does.
+			auto sc = r.open(messages::rejected_candidate);
+			r.warning(verb + ": the strategy has no table the program "
+				"can carry, so the program follows `run`",
+				{{label::value, truncate_for_message(spec_src)}});
+			report cand = std::move(table).report();
+			cand.demote_errors_to_warnings();
+			r.append(std::move(cand));
+			sol.reset();
+			solves_each_step = true;
+		} else {
+			r.merge(std::move(table));
+			return r;
+		}
 	}
 	d.spec_src = spec_src;
 	d.options = compile_detail::generated_under_options();

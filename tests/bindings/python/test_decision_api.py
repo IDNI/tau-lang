@@ -100,6 +100,23 @@ def test_warm_ups_as_written():
 	assert r, r.report.errors
 	tau.reset_definitions()
 
+def test_apply_preferences():
+	po = tau.PreferenceOrder()
+	entry = tau.PreferenceEntry()
+	entry.var_name = "o7"
+	entry.preferred_value = "0"
+	po.entries = [entry]
+	kept = re.compile(r"o7\[t\](:\w+)? = 0")
+	# o7 may be 0 whatever i7 is: the preference is added
+	r = tau.apply_preferences("always o7[t] = o7[t] & i7[t].", po)
+	assert r, r.report.errors
+	assert kept.search(r.value), r.value
+	# o7 = i7 | o7 is 1 whenever i7 is: the preference is dropped
+	r = tau.apply_preferences("always o7[t] = i7[t] | o7[t].", po)
+	assert r, r.report.errors
+	assert "o7" in r.value and not kept.search(r.value), r.value
+	assert not tau.apply_preferences("not a spec ((", po)
+
 def main():
 	test_warm_ups_as_written()
 	test_sat_valid_realizable()
@@ -108,6 +125,7 @@ def main():
 	test_definitions_are_applied()
 	test_errors_carry_no_verdict()
 	test_unsat_core()
+	test_apply_preferences()
 	if not HAS_BV:
 		tau.skip("the bv cases need bv in the pack")
 	test_reset_between_typings()
@@ -115,14 +133,3 @@ def main():
 
 if __name__ == "__main__":
 	main()
-
-def test_apply_preferences():
-	po = tau.PreferenceOrder()
-	entry = tau.PreferenceEntry()
-	entry.var_name = "o7"
-	entry.preferred_value = "0"
-	po.entries = [entry]
-	r = tau.apply_preferences("always o7[t] = i7[t] | o7[t].", po)
-	assert r, r.report.errors
-	assert "o7" in r.value
-	assert not tau.apply_preferences("not a spec ((", po)

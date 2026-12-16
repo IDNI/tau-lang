@@ -13,8 +13,9 @@
 #   TAU_EXTRA_ARGS    list of -D... and -G <gen> items passed to the configure
 #   TAU_OUTPUT        executable destination (default <artifact>/<TAU_EXE_NAME>)
 #   TAU_EXE_NAME      artifact target name (default program)
-#   TAU_CXX           C++ compiler override (optional; the preset or cmake
-#                     otherwise decides)
+#   TAU_CXX           C++ compiler override (optional; otherwise the
+#                     compiler that built the SDK, or the toolchain's for a
+#                     cross platform)
 #   TAU_SDK_DIR       directory holding TauConfig.cmake (optional; else the
 #                     box this script lives in)
 #   TAU_SDK_DEPS      file of -D package hints for the SDK (optional)
@@ -60,20 +61,16 @@ function(tau_print_log_tail path)
 	endforeach()
 endfunction()
 
-# The SDK package a cross platform's box ships in, named by the store target
-# value rather than the build folder's short preset tag.
+# The SDK package a platform's box ships in, from the table of
+# cmake/tau-platforms.cmake (TAU_SDK_PACKAGE_SUFFIXES).
 function(tau_sdk_package_suffix platform out_var)
 	set(_suffix "")
-	# A native MSVC box needs no suffix, on x86_64 and on arm64 alike.
-	if(platform MATCHES "-msvc")
-		set(_suffix "")
-	elseif(platform MATCHES "-w64$")
-		set(_suffix "-windows-x86_64-mingw")
-	elseif(platform MATCHES "wasm")
-		set(_suffix "-wasm32-emscripten")
-	elseif(platform MATCHES "-arm64$")
-		set(_suffix "-linux-arm64")
-	endif()
+	foreach(_entry IN LISTS TAU_SDK_PACKAGE_SUFFIXES)
+		if(_entry MATCHES "^${platform}:(.*)$")
+			set(_suffix "${CMAKE_MATCH_1}")
+			break()
+		endif()
+	endforeach()
 	set(${out_var} "${_suffix}" PARENT_SCOPE)
 endfunction()
 

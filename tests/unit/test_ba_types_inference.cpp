@@ -1,5 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <limits>
 #include <sstream>
 
 #include "test_init.h"
@@ -264,5 +265,54 @@ TEST_SUITE("type errors reach the report") {
 		const std::string text = report_of("x:sbf = 0 && x:bool = 0");
 		CHECK( text.find("Incompatible type information in x") != std::string::npos );
 		CHECK( text.find("type inference produced no tree") != std::string::npos );
+	}
+}
+
+// The width rule of `overflow off` reads a written shift amount or divisor
+// as a natural number, and adds widths without wrapping.
+TEST_SUITE("overflow off: numerals and widths") {
+
+	TEST_CASE("a numeral is decimal, hexadecimal or binary") {
+		CHECK( off_detail::numeral("12") == size_t{ 12 } );
+		CHECK( off_detail::numeral("012") == size_t{ 12 } );
+		CHECK( off_detail::numeral("#x1f") == size_t{ 31 } );
+		CHECK( off_detail::numeral("0X1F") == size_t{ 31 } );
+		CHECK( off_detail::numeral("#b101") == size_t{ 5 } );
+		CHECK( off_detail::numeral("0B11") == size_t{ 3 } );
+	}
+
+	TEST_CASE("the spaces around a numeral are ignored") {
+		CHECK( off_detail::numeral("  7 ") == size_t{ 7 } );
+	}
+
+	TEST_CASE("a numeral past size_t reads as the largest size_t") {
+		const size_t top = std::numeric_limits<size_t>::max();
+		CHECK( off_detail::numeral("99999999999999999999999") == top );
+		CHECK( off_detail::numeral("#xffffffffffffffffff") == top );
+	}
+
+	TEST_CASE("anything else is no numeral") {
+		for (const char* s : { "", "   ", "abc", "0x", "#x", "#12", "-1",
+				"1 2", "12a" })
+			CHECK_FALSE( off_detail::numeral(s).has_value() );
+	}
+
+	TEST_CASE("a sum of widths stops at the largest size_t") {
+		const size_t top = std::numeric_limits<size_t>::max();
+		CHECK( off_detail::sat_add(2, 3) == size_t{ 5 } );
+		CHECK( off_detail::sat_add(top - 1, 1) == top );
+		CHECK( off_detail::sat_add(top, 1) == top );
+		CHECK( off_detail::sat_add(1, top) == top );
+	}
+
+	TEST_CASE("no type, the untyped type and sbf have no width") {
+		CHECK_FALSE( off_width<node_t>(0).has_value() );
+		CHECK_FALSE( off_width<node_t>(untyped_type_id<node_t>()).has_value() );
+		CHECK_FALSE( off_width<node_t>(sbf_type_id<node_t>()).has_value() );
+		CHECK_FALSE( off_bad_width<node_t>(0) );
+		CHECK_FALSE( off_bad_width<node_t>(sbf_type_id<node_t>()) );
+		CHECK_FALSE( off_arith_type<node_t>(0) );
+		CHECK_FALSE( off_arith_type<node_t>(sbf_type_id<node_t>()) );
+		CHECK( off_type_name<node_t>(sbf_type_id<node_t>()) == "sbf" );
 	}
 }

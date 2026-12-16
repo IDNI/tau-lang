@@ -57,6 +57,11 @@ endif()
 # A cached nanobind_DIR wins over PATHS, so a reconfigure with another
 # interpreter would keep the nanobind of the former one.
 set(nanobind_DIR "${nanobind_ROOT}" CACHE PATH "nanobind of Python_EXECUTABLE" FORCE)
+# nanobind keeps a cached module suffix unless the SOABI of FindPython has
+# three parts, which a Windows one (cp314-win_amd64) has not, so a reconfigure
+# with another interpreter would name the module for the former one.
+unset(NB_SUFFIX CACHE)
+unset(NB_SUFFIX_S CACHE)
 find_package(nanobind CONFIG REQUIRED NO_DEFAULT_PATH
 	PATHS "${nanobind_ROOT}" NO_CMAKE_FIND_ROOT_PATH)
 
@@ -81,6 +86,16 @@ set_target_properties(${TAU_PYTHON_BINDING_MODULE} PROPERTIES
 	INSTALL_RPATH "${_tau_wheel_rpath}"
 	OUTPUT_NAME "tau"
 )
+# Python does not search PATH for the DLLs of an extension, so the module in
+# the build tree needs the cvc5 DLLs in its own folder. The wheel takes the
+# module alone from the install, so this copy does not reach it.
+if(TAU_SDK_RUNTIME_DLLS)
+	add_custom_command(TARGET ${TAU_PYTHON_BINDING_MODULE} POST_BUILD
+		COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+			${TAU_SDK_RUNTIME_DLLS}
+			"$<TARGET_FILE_DIR:${TAU_PYTHON_BINDING_MODULE}>"
+		VERBATIM)
+endif()
 target_compile_features(${TAU_PYTHON_BINDING_MODULE} PRIVATE cxx_std_23)
 target_compile_definitions_if(${TAU_PYTHON_BINDING_MODULE} PRIVATE "${TAU_DEFINITIONS}")
 target_link_libraries(${TAU_PYTHON_BINDING_MODULE} PRIVATE ${TAU_STATIC_LIB_NAME})

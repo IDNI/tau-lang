@@ -4,8 +4,9 @@
 
 # Section 6 of the demos covers the LTL features: the temporal operators
 # (this demo), satisfiability and realizability of temporal formulas
-# (demo_6.2), executing them (demo_6.3), and temporal specifications over
-# combinations of Boolean algebras (demo_6.4).
+# (demo_6.2), executing them (demo_6.3), temporal specifications over
+# combinations of Boolean algebras (demo_6.4), the CTL* fragment (demo_6.5),
+# compositional synthesis (demo_6.6) and sets of programs (demo_6.7).
 
 # A specification talks about streams indexed by time, and the name prefix
 # decides who controls a stream: outputs o1, o2, ... are chosen by the
@@ -101,7 +102,7 @@ qelim G (all x (o1[t] x = 0))
 
 # Beyond LTL there is a CTL* fragment with the path quantifiers A (on all
 # paths) and E (on some path). The deciding commands reject them until the
-# fragment is switched:
+# fragment is switched, with an error that says how to switch it:
 
 sat E F (o1[t] = 1)
 

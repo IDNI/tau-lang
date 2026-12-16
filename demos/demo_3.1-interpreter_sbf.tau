@@ -30,17 +30,19 @@ defs
 # so the demos below advance with a `# step` comment.
 
 # This is the Fibonacci recurrence over the sbf Boolean algebra, with the first
-# two values pinned by initial conditions:
+# two values pinned by initial conditions. Like every run below, it first
+# prints the normalized specification it executes:
 
-r o1[t] = o1[t-1] ^ o1[t-2] && o1[0] = 1 && o1[1] = 1
+r (always o1[t] = o1[t-1] ^ o1[t-2]) && o1[0] = 1 && o1[1] = 1
 # step
 # step
 q
 
 # A specification need not determine its outputs uniquely. Here the output has to
-# be neither empty nor everything, and the interpreter picks a witness:
+# be neither empty nor everything, and the interpreter picks a witness, a fresh
+# variable x1 of sbf:
 
-r o1[t] != 0 && o1[t] != 1
+r always (o1[t] != 0 && o1[t] != 1)
 # step
 # step
 q
@@ -49,7 +51,7 @@ q
 # outside the specification, so before execution begins the interpreter assigns
 # each one a value and reports the choice it made:
 
-r o1[t] = <:a>
+r always o1[t] = <:a>
 # step
 # step
 q
@@ -58,7 +60,7 @@ q
 
 f(x) := {a}:sbf x ^ {b}:sbf x'
 g(x) := {c}:sbf x ^ {d}:sbf x'
-r o1[t] = f(o1[t-1]) ^ g(o1[t-2])
+r always o1[t] = f(o1[t-1]) ^ g(o1[t-2])
 # step
 # step
 q
@@ -67,12 +69,12 @@ q
 # been established.
 
 # A stream can be attached to a file rather than the console. An input file holds
-# one value per line, and the run stops asking for input once the file is
-# exhausted -- so this program, which complements its input, runs the whole file
-# through without pausing:
+# one value per line, and the run reads one per step -- so this program, which
+# complements its input, runs the whole file through without pausing, and asks
+# whether to continue once the file is exhausted:
 
 i2:sbf := in file("../tests/integration/test_files/sbf-alternating_zeros_and_ones-length_10.in").
-r i2[t]' = o1[t]
+r always i2[t]' = o1[t]
 q
 
 # Output streams work the same way. The run below reads the same file and writes
@@ -84,14 +86,13 @@ q
 
 i3:sbf := in file("../tests/integration/test_files/sbf-alternating_zeros_and_ones-length_10.in").
 o2:sbf := out file("/tmp/tau_demo_3.1.out").
-r i3[t] = o2[t]
+r always i3[t] = o2[t]
 q
 
 # Finally, an input stream can read from the console, in which case the
 # interpreter prompts for each value with the stream name, the time point and the
-# expected type. Note that a value for an sbf stream is written on its own, with
-# no trailing period -- the period is only used for tau streams, whose values are
-# whole specifications, as demo_3.2 shows.
+# expected type. A value is written on its own line with no trailing period; a
+# tau value, a whole specification (demo_3.2), may end with one.
 
 # Bear in mind that a specification asserted at every time point never stops
 # needing input, so it would consume the rest of this script. The one below is

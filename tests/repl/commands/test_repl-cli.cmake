@@ -56,6 +56,14 @@ add_multiline_repl_test(cli-issue16_continuation_prompt_after_status
 	"\n       (      )?[^ ]*\\.\\.\\.>[^ ]* = n"
 	STDIN "x = 0\\ntest(n) := (n=0) -> 1\\n= n\\nq\\n")
 
+# The parser reads a NUL byte as the end of the input: a line holding one is
+# refused, naming where the byte is. tr drops the byte the REPL echoes, which
+# would end the text the pattern is matched against. POSIX only: a PowerShell
+# string cannot carry the byte.
+add_raw_repl_test(cli-nul_byte_in_a_command
+	"printf 'n x = 0\\000 && y = 0.\\nq\\n' | ${TAU_RUN} -X 2>&1 | tr -d '\\000'"
+	"a command holds a NUL byte \\(line=1 col=8\\)" NO_FAIL_REGEX)
+
 # --- specification file ------------------------------------------------------
 # `-` reads the specification from stdin, which exercises run_tau_spec()'s
 # stdin branch without needing a fixture file on disk. The spec's `i` stream
@@ -442,6 +450,16 @@ add_raw_repl_test(cli-color_false_reaches_reports
 	"^0\nend" NO_FAIL_REGEX)
 add_raw_repl_test(cli-set_color_off_reaches_reports
 	"printf 'set color off\\nget nosuch\\nquit\\n' | ${TAU_RUN} -X --benchmarks false 2>&1 | grep 'Unknown option' | grep -c \"$(printf '\\033')\"; echo end"
+	"^0\nend" NO_FAIL_REGEX)
+
+# Each print uses the color and highlighting switches in force: set after a
+# first print, they color the next one, and color off after a colored print
+# leaves none.
+add_raw_repl_test(cli-highlighting_set_after_a_first_print_colors_the_next
+	"${TAU_RUN} --benchmarks false -e 'n x = 0. set color on. set highlighting on. n y = 0' 2>&1 | grep '%2' | grep -o \"$(printf '\\033')\\[[0-9;]*m\" | grep -vc '\\[0m'; echo end"
+	"^[1-9][0-9]*\nend" NO_FAIL_REGEX)
+add_raw_repl_test(cli-color_off_after_a_colored_print_leaves_none
+	"${TAU_RUN} --benchmarks false -e 'set color on. set highlighting on. n x = 0. set color off. n y = 0' 2>&1 | grep '%2' | grep -c \"$(printf '\\033')\"; echo end"
 	"^0\nend" NO_FAIL_REGEX)
 
 # Colors are on by default in a REPL writing to a terminal only; --color and

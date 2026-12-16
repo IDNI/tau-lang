@@ -152,8 +152,8 @@ result<std::optional<solution<node>>> solve_inequality_system_atomless(
  * @brief Solves the given equation system.
  *
  * Tries the maximal solution of the equality (unless `options.mode` is
- * minimum), then the minimal one, keeping each unless an inequality
- * reduces to F under it; maximum and minimum mode stop there. General mode then
+ * minimum), then the minimal one, keeping a candidate when every inequality
+ * holds under it. Maximum and minimum mode stop there. General mode then
  * solves the inequalities alone, or composes them with the LGRS of the
  * equality.
  * @tparam node Tree node type.
@@ -235,8 +235,10 @@ tref var, tref term);
  *
  * Normalizes @p form and solves its DNF clauses one by one, after reading
  * off the single-variable assignments of each and partitioning its atoms
- * by type. In general mode the first clause with a solution answers; in
- * minimum and maximum mode every clause is solved and the answer is one no
+ * by type. A mixed-type extreme satisfies the formula and bounds every
+ * solution in every coordinate. In general mode the first clause with a
+ * solution answers. In single-type minimum and maximum modes every
+ * clause is solved and the answer is one no
  * other clause's extreme lies strictly below (above), then the answer is
  * checked against the whole formula: while it has a solution strictly
  * beyond the answer, in the order of each variable's type, the answer
