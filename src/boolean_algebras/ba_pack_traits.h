@@ -208,6 +208,19 @@ result<std::optional<Solution>> pack_solve(size_t ba_type, Form form) {
 	return std::move(*out);
 }
 
+/** @brief `true` when the BA owning @p ba_type has an arithmetic theory
+ * (@ref ba_has_arithmetic_theory_v): its terms have arithmetic and its own
+ * `solve` decides them, so @ref pack_solve's nullopt is its "no solution". */
+template <typename Node>
+bool pack_type_has_arithmetic_theory(size_t ba_type) {
+	bool out = false;
+	pack_visit_all<Node>([&]<typename BA>() {
+		if constexpr (ba_has_arithmetic_theory_v<Node, BA>)
+			if (!out) out = ba_descriptor<BA, Node>::owns_type(ba_type);
+	});
+	return out;
+}
+
 /** @brief `true` when the BA owning @p ba_type declares `solve_extreme`. */
 template <typename Node>
 bool pack_type_solves_extreme(size_t ba_type) {

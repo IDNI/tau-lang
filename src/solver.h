@@ -174,18 +174,25 @@ result<std::optional<solution<node>>> solve_system(
  * whole system, and its model is checked against every atom before it is
  * returned. Otherwise an atom is solved as written: for a type without
  * arithmetic, `l = r` and `l != r` are brought to `l + r = 0` and
- * `l + r != 0` first. Equalities are squeezed into one. Ordering atoms are
- * left out of the system and checked against its solution afterwards; when
- * that solution fails one, the system is solved again once for each
- * variable of the ordering atoms the solution assigns, kept off the value it
- * gave, and the first solution that meets every ordering atom is taken.
+ * `l + r != 0` first. Equalities are squeezed into one. Ordering atoms of a
+ * type with an arithmetic theory (arithmetic terms and a solve of its own)
+ * are decided with the rest of the system by the theory solver of the
+ * type. Those of any other type (a type whose algebra
+ * defines its own order) are left out of the system and checked against
+ * its solution afterwards; when that solution fails one, the system is
+ * solved again once for each variable of the ordering atoms the solution
+ * assigns, kept off the value it gave, and the first solution that meets
+ * every ordering atom is taken.
  * @tparam node Tree node type.
  * @param eqs The set of equations to solve, all of type `options.type_id`.
  * @param options The solver options.
- * @return A solution; nullopt when none is found, which with ordering atoms
- * means unsolved rather than unsat; a `code::internal_error` error when the
- * point solver's model fails an atom (every BA whose variables are points
- * has a point solver, which the solver checks as it compiles).
+ * @return A solution; nullopt when there is none, as far as solve_system's
+ * nullopt says so (for a type without a splitter of its own it is no
+ * proof, a defect of solve_system passed on here); a `code::solver_error`
+ * error when no solution tried meets the ordering atoms, which leaves the
+ * system undecided; a `code::internal_error` error when the point solver's
+ * model fails an atom (every BA whose variables are points has a point
+ * solver, which the solver checks as it compiles).
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve(const equations<node>& eqs,

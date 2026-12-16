@@ -947,18 +947,86 @@ TEST_SUITE("the ordering branch over a finite algebra") {
 		REQUIRE( with.value().has_value() );
 		for (tref atom : eqs) CHECK( quad_holds(atom, with.value().value()) );
 		auto without = solve<qnode>(eqs, quad_options(nullptr));
-		REQUIRE( without.has_value() );
-		CHECK_FALSE( without.value().has_value() );
+		CHECK_FALSE( without.has_value() );
+		CHECK( report_has_code(without.report(), code::solver_error) );
 	}
 
 	// x != 0 and x < {a}: only 0 lies below the atom a, which x != 0
-	// excludes, so no solution of the rest meets the ordering atom and the
-	// branch declines.
-	TEST_CASE("an ordering atom no solution of the rest meets declines") {
+	// excludes. The solver does not know the order quad defines, so the
+	// solutions of the rest it tries prove nothing: the system is
+	// undecided, an error, and not "no solution".
+	TEST_CASE("an ordering atom no solution tried meets is undecided") {
 		tref lt = quad_atom("x:quad < {a}:quad.");
 		REQUIRE( is_ordering_atom<qnode>(lt) );
 		equations<qnode> eqs;
 		eqs.insert(quad_atom("x:quad != 0."));
+		eqs.insert(lt);
+		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
+		CHECK_FALSE( s.has_value() );
+		CHECK( report_has_code(s.report(), code::solver_error) );
+		CHECK_FALSE( report_has_code(s.report(), code::unsat) );
+	}
+
+	// x != 0 and x < y: x = a and y = 1 solve it, but the rest, x != 0,
+	// leaves y free, so no solution of the rest is checked against x < y
+	// with a value of y. Answering no solution was wrong; the system is
+	// undecided.
+	TEST_CASE("an ordering atom over a variable the rest leaves free is "
+		"not refuted")
+	{
+		tref lt = quad_atom("x:quad < y:quad.");
+		REQUIRE( is_ordering_atom<qnode>(lt) );
+		equations<qnode> eqs;
+		eqs.insert(quad_atom("x:quad != 0."));
+		eqs.insert(lt);
+		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
+		if (s.has_value()) {
+			REQUIRE( s.value().has_value() );
+			for (tref atom : eqs)
+				CHECK( quad_holds(atom, s.value().value()) );
+		} else CHECK( report_has_code(s.report(), code::solver_error) );
+	}
+
+	// Two paths: x != 0 && x < {a}, which solve over its atoms leaves
+	// undecided (above), and y != 0, which has a solution: the other path
+	// answers. A path solve leaves undecided is passed over, as one the
+	// point solver cannot decide; its error stopped the whole answer. Over
+	// quad the formula's own normalization already refutes that path, so
+	// this case guards the answer of the two paths in every order rather
+	// than reaching the undecided path.
+	TEST_CASE("a path whose ordering atoms are undecided gives way to "
+		"another path")
+	{
+		// alone, the path has no solution (only 0 lies below {a})
+		tref alone = quad_atom("x:quad != 0 && x:quad < {a}:quad.");
+		auto u = solve<qnode>(alone, quad_options(quad_bf(1)));
+		CHECK_FALSE( u.has_value() );
+		// the paths are taken in an order of their own: each name and
+		// each order of the two paths
+		for (const char* src : {
+			"(x:quad != 0 && x:quad < {a}:quad) || y:quad != 0.",
+			"y:quad != 0 || (x:quad != 0 && x:quad < {a}:quad).",
+			"(y:quad != 0 && y:quad < {a}:quad) || x:quad != 0.",
+			"x:quad != 0 || (y:quad != 0 && y:quad < {a}:quad).",
+			"(z:quad != 0 && z:quad < {a}:quad) || b:quad != 0.",
+			"(b:quad != 0 && b:quad < {a}:quad) || z:quad != 0." })
+		{
+			CAPTURE(src);
+			tref fm = quad_atom(src);
+			auto s = solve<qnode>(fm, quad_options(quad_bf(1)));
+			REQUIRE( s.has_value() );
+			CHECK( quad_holds(fm, s.value()) );
+		}
+	}
+
+	// The rest has no solution: x != 0 and x = 0. Every solution of the
+	// system solves the rest, so this is a proof of no solution.
+	TEST_CASE("an ordering atom beside a rest without solutions has none") {
+		tref lt = quad_atom("x:quad < y:quad.");
+		REQUIRE( is_ordering_atom<qnode>(lt) );
+		equations<qnode> eqs;
+		eqs.insert(quad_atom("x:quad != 0."));
+		eqs.insert(quad_atom("x:quad = 0."));
 		eqs.insert(lt);
 		auto s = solve<qnode>(eqs, quad_options(quad_bf(1)));
 		REQUIRE( s.has_value() );
