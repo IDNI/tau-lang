@@ -170,24 +170,51 @@ payout preserves the reserve product. Moreover,
 1000((x+a)(y-q)-xy)=R+3a(y-q)>0.
 \]
 
-To check either sign write each operand in three base
-\(B=2^{22}\) digits. Multiply by convolution, putting positive terms
-in \(P_i\) and negative terms in \(N_i\). For the second sign add the
-digits of \(a,x\) weighted by 997 and 1000 to the negative columns.
-Each of the five columns has at most three products per side.
-With \(K=3000(B-1)+1997\) both sides are at most \((B-1)K\).
-Start at \(c_0=K\) and use
+Use three digits in base \(B=2^{25}\), with \(P=B^2\) and \(M=B^3\).
+This is the smallest power-of-two radix with three digits covering
+\(D\le1000(2^{64}-1)\). Neither \(M\) nor \(D\) needs a word.
+For each product \(fst\) scale each convolution column by the
+fee \(f\). Collect the three columns of degree below three. The
+remaining coefficient of \(M\) is exactly
 
 \[
- c_{i+1}=\left\lfloor
- \frac{(B-1)K+c_i+P_i-N_i}{B}\right\rfloor.
+ H(f,s,t)=(fs_1)t_2+(fs_2)\lfloor t/B\rfloor.
 \]
 
-Inductively \(0\le c_i\le2K\). Before subtraction the sum is at
-most \(2BK<2^{64}\) and at least \(N_i\). Thus the intermediate
-words are exact. Subtracting the bias gives ordinary signed floor
-carry. By induction \(c_5-K=\lfloor\sum_i (P_i-N_i)B^i/B^5\rfloor\),
-so comparing \(c_5\) with \(K\) gives the required sign, including zero.
+It is below \(1000\cdot 2^{128}/M<2^{63}\). Write \(H_+\)
+for the tail of \(997a(y-q)\) and \(H_-\) for that of \(1000xq\).
+For the low columns let \(P_i,N_i\) denote the two unsigned sums.
+Each has at most three scaled products, hence is at most
+\((B-1)K\) for \(K=3000(B-1)\). Set \(c_0=K\) and compute once
+
+\[
+ w_i=((B-1)K+c_i+P_i)-N_i,\quad
+ c_{i+1}=\lfloor w_i/B\rfloor,\quad r_i=w_i\bmod B.
+\]
+
+Inductively \(0\le c_i\le2K\). The subtotal before subtraction
+is at least \(N_i\) and at most \(2BK<2^{64}\). Subtracting the
+bias and summing the three column identities gives
+
+\[
+ R=M(c_3+H_+-K-H_-)+Pr_2+L,\qquad L=Br_1+r_0.
+\]
+
+Since \(0<D<M\), require \(c_3+H_+=K+H_-\). Both sides fit in
+64 bits. To test the remaining strict inequality split each of
+\(a,x\) at \(P\) before weighting by 997 and 1000 respectively.
+Call the resulting sums \(D_l,D_h\), so \(D=D_l+PD_h\).
+The low sum is unnormalized but below \(1997P\). Therefore
+
+\[
+ r_2+\lfloor(1997P+L-D_l)/P\rfloor < 1997+D_h
+\]
+
+is exactly \(Pr_2+L<D\). The offset prevents underflow,
+\(1998P<2^{64}\), and \(D_h\le1997(2^{14}-1)\).
+Repeated terms in the emitted guard share the plan's expression cache.
+Run the directed arithmetic regression with
+`python3 -m unittest discover -s tests/benchmark/bv_transition -p test_wide.py`.
 
 ## Replay on Linux
 
