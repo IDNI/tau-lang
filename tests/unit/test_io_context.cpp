@@ -977,6 +977,30 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(leaf_of(reader, 0, { dict("a") }) == std::nullopt);
 	}
 
+	TEST_CASE("a foreign path cannot stand in for a missing tuple member") {
+		auto layout = adt_test_layout();
+		auto lines = std::make_shared<std::vector<std::string>>();
+		adt_tuple_writer<node_t> writer(
+			std::make_unique<vector_output_stream>(lines), layout);
+		const std::vector<std::vector<size_t>> bad{
+			{}, { dict("other") }, { dict("p") },
+			{ dict("p"), dict("other") }, { dict("a"), dict("x") }
+		};
+		for (size_t i = 0; i < bad.size(); ++i) {
+			CAPTURE(i);
+			REQUIRE(writer.collect(i, { dict("a") }, "old").has_value());
+			auto rejected = writer.collect(i, bad[i], "unrelated");
+			CHECK(rejected.has_error());
+			CHECK(lines->size() == i);
+			REQUIRE(writer.collect(i, { dict("p"), dict("x") }, "1")
+				.has_value());
+			CHECK(lines->size() == i);
+			REQUIRE(writer.collect(i, { dict("a") }, "0").has_value());
+			REQUIRE(lines->size() == i + 1);
+			CHECK(lines->back() == R"({ a: "0", p: { x: "1" } })");
+		}
+	}
+
 	TEST_CASE("writer reports a failed physical write") {
 		const std::string bad =
 			(suite_scratch_dir() / "tau_test_io_context_adt_absent_dir"
