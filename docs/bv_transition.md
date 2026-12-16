@@ -290,3 +290,20 @@ includes general stream handling versus already bound words. The table
 says nothing about interpreter speed on the larger policy and payout
 examples. All four hit the 30-second cap in the one-event attempt.
 A hand-written payout check can be considerably faster than the helper.
+
+## Full-width payout comparison
+
+The installed SDK processed the same 16,384 events **8.6% faster in the event loop** with the shared calculation. This is the median of six paired original/patched time ratios (1.086×), alternating which generator ran first in fresh processes. The baseline was [616045586](https://github.com/TheDarkLightX/tau-lang/commit/61604558622e7453b32b9f3e090cb84b8db1e878). Both versions matched the integer model at every step.
+
+| Phase | Original median | Patched median | Median paired ratio |
+| --- | ---: | ---: | ---: |
+| Parse | 311.83 ms | 307.30 ms | 0.996× |
+| Plan setup | 127.96 µs | 112.86 µs | 1.139× |
+| Event loop | 1.500 ms | 1.380 ms | 1.086× |
+| Whole process | 342.64 ms | 337.93 ms | 0.997× |
+
+The loop includes input binding and output recording. Parsing dominated fresh-process time. Each version won three of the six whole-process pairs, so there is **no demonstrated end-to-end speedup**. The paired ratios are computed before taking the median, which explains why they differ from ratios of the displayed medians.
+
+The focused CTest and all 59 grounded replay steps passed. Each generator also passed 18 directed interpreter checks covering both directions, 31-, 137- and 138-bit numerators, and quotes one below, equal to and one above the floor. These checks fix the previous state and inputs. With the full symbolic specification, both versions timed out at 30 seconds on the one-event attempt. The comparison therefore ended with incomplete results for symbolic execution and whole-process speedup. The timeouts establish neither a symbolic speedup nor a slowdown.
+
+To repeat the timing comparison, run `python3 tests/benchmark/bv_transition/replay.py <driver> --only payout --pairs 1 --ticks 16384` once per revision in each of six alternating pairs, using the same installed driver. Use `--ground --symbolic` separately for the directed replay and capped interpreter attempt.
