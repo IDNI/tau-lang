@@ -98,3 +98,20 @@ add_sat_fixed_future_test(time_input_equals_output
 add_sat_fixed_future_test(time_six_steps_input_seven
 	"sat F(o1[t]:bv[1] = i1[7]:bv[1] && o1[t]:bv[1] != i1[t]:bv[1] && [t < 6])"
 	F TIMEOUT 5)
+
+# One conjunct that mixes the fixed step with the input of its own step: the
+# output at t answers i1[t] but cannot see i1[5], so o1[0] = i1[0] and
+# o1[1] = i1[1] + 1 meet the body at t = 0 or t = 1 whatever i1[5] is. The
+# early instances were closed over i1[t], which made each F, and sat
+# answered F.
+add_sat_fixed_future_test(mixed_conjunct_two_steps
+	"sat F(o1[t]:bv[1] = (i1[5]:bv[1] + i1[t]:bv[1]) && [t < 2])" T)
+add_sat_fixed_future_test(mixed_conjunct_four_steps
+	"sat F(o1[t]:bv[1] = (i1[5]:bv[1] + i1[t]:bv[1]) && [t < 4])" T)
+# the output at t is chosen before i1[5]: one step cannot cover both values
+add_sat_fixed_future_test(mixed_conjunct_one_step
+	"sat F(o1[t]:bv[1] = (i1[5]:bv[1] + i1[t]:bv[1]) && [t < 1])" F)
+# the output cannot see i1[5] there either: it may not copy the later input
+add_sat_fixed_future_test(mixed_conjunct_one_step_output_copies_input
+	"sat F(o1[t]:bv[1] = i1[5]:bv[1] && o1[t]:bv[1] = i1[t]:bv[1] && [t < 1])"
+	F)
