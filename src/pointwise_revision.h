@@ -382,20 +382,23 @@ result<bool> pwr_memo_sat(tref fm, const int_t start_time, pwr_sat_memo* memo,
  * @param psi_f Full update formula.
  * @param start_time Start time for the satisfiability checks.
  * @param memo Optional per-revision memo (see `pwr_sat_memo`).
+ * @param clause_aw_warm_up Lookback of the always part of the update clause
+ * being revised by, passed to every satisfiability check (default: 0).
  * @return The revised subtree, with the satisfiability queries' reports;
  * an error when one of those checks fails.
  */
 
 template <NodeType node>
 result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
-	pwr_sat_memo* memo = nullptr)
+	pwr_sat_memo* memo = nullptr, const int_t clause_aw_warm_up = 0)
 {
 	using tau = tree<node>;
 	result<tref> r;
 
 	// Early exit: if REAL(φ ∧ ψ_f), keep spec unchanged
 	tref conj = build_wff_and<node>(phi, psi_f);
-	TAU_TRY(bool real, pwr_memo_sat<node>(conj, start_time, memo));
+	TAU_TRY(bool real, pwr_memo_sat<node>(conj, start_time, memo,
+		clause_aw_warm_up));
 	if (real) return r.with_value(phi);
 
 	// Case 1: Both non-temporal (atoms or Boolean combinations of atoms,
@@ -415,12 +418,13 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 
 		// Recurse on invariant sides
 		TAU_TRY(tref r_inv, revise<node>(inv_phi, inv_psi, psi_f,
-			start_time, memo));
+			start_time, memo, clause_aw_warm_up));
 
 		// Try keeping spec's commitment side
 		tref candidate = rebuild_from_roles<node>(op_phi, r_inv, commit_phi);
 		tref check = build_wff_and<node>(candidate, psi_f);
-		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
+		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo,
+			clause_aw_warm_up));
 		if (keep) return r.with_value(candidate);
 
 		// Fall back to update's commitment side
@@ -435,7 +439,7 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 		tref inner_phi = tau::get(phi)[0].first();
 		tref inner_psi = tau::get(psi)[0].first();
 		TAU_TRY(tref r_inner, revise<node>(inner_phi, inner_psi, psi_f,
-			start_time, memo));
+			start_time, memo, clause_aw_warm_up));
 		if (op_phi == temporal_op::ALWAYS)
 			return r.with_value(tau::build_wff_always(r_inner));
 		if (op_phi == temporal_op::SOMETIMES)
@@ -450,13 +454,13 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 	if (is_non_temporal_fm<node>(phi) && is_binary_temporal(op_psi)) {
 		tref lifted = rebuild_from_roles<node>(op_psi, phi, phi);
 		TAU_TRY(tref lifted_rev, revise<node>(lifted, psi, psi_f,
-			start_time, memo));
+			start_time, memo, clause_aw_warm_up));
 		return r.with_value(lifted_rev);
 	}
 	if (is_binary_temporal(op_phi) && is_non_temporal_fm<node>(psi)) {
 		tref lifted = rebuild_from_roles<node>(op_phi, psi, psi);
 		TAU_TRY(tref lifted_rev, revise<node>(phi, lifted, psi_f,
-			start_time, memo));
+			start_time, memo, clause_aw_warm_up));
 		return r.with_value(lifted_rev);
 	}
 
@@ -467,7 +471,7 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 		tref inner_phi = tau::get(phi)[0].first();
 		auto [inv_psi, commit_psi] = decompose_roles<node>(psi);
 		TAU_TRY(tref r_inv, revise<node>(inner_phi, inv_psi, psi_f,
-			start_time, memo));
+			start_time, memo, clause_aw_warm_up));
 		return r.with_value(
 			rebuild_from_roles<node>(op_psi, r_inv, commit_psi));
 	}
@@ -476,10 +480,11 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 		auto [inv_phi, commit_phi] = decompose_roles<node>(phi);
 		tref inner_psi = tau::get(psi)[0].first();
 		TAU_TRY(tref r_inv, revise<node>(inv_phi, inner_psi, psi_f,
-			start_time, memo));
+			start_time, memo, clause_aw_warm_up));
 		tref candidate = rebuild_from_roles<node>(op_phi, r_inv, commit_phi);
 		tref check = build_wff_and<node>(candidate, psi_f);
-		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
+		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo,
+			clause_aw_warm_up));
 		if (keep) return r.with_value(candidate);
 		return r.with_value(tau::build_wff_always(r_inv));
 	}
@@ -492,7 +497,7 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 		tref inner_phi = tau::get(phi)[0].first();
 		auto [inv_psi, commit_psi] = decompose_roles<node>(psi);
 		TAU_TRY(tref r_commit, revise<node>(inner_phi, commit_psi, psi_f,
-			start_time, memo));
+			start_time, memo, clause_aw_warm_up));
 		return r.with_value(
 			rebuild_from_roles<node>(op_psi, inv_psi, r_commit));
 	}
@@ -501,10 +506,11 @@ result<tref> revise(tref phi, tref psi, tref psi_f, const int_t start_time,
 		auto [inv_phi, commit_phi] = decompose_roles<node>(phi);
 		tref inner_psi = tau::get(psi)[0].first();
 		TAU_TRY(tref r_commit, revise<node>(commit_phi, inner_psi, psi_f,
-			start_time, memo));
+			start_time, memo, clause_aw_warm_up));
 		tref candidate = rebuild_from_roles<node>(op_phi, inv_phi, r_commit);
 		tref check = build_wff_and<node>(candidate, psi_f);
-		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo));
+		TAU_TRY(bool keep, pwr_memo_sat<node>(check, start_time, memo,
+			clause_aw_warm_up));
 		if (keep) return r.with_value(candidate);
 		return r.with_value(build_wff_sometimes<node>(r_commit));
 	}
@@ -664,6 +670,10 @@ tref and_distribute(tref fm) {
  * @param spec Current (normalized) specification.
  * @param update Normalized update formula.
  * @param start_time Start time for the satisfiability checks.
+ * @param clause_aw_warm_up Lookback of the always part of the update clause
+ * @p update is a part of (default: 0). The interpreter revises one part of a
+ * clause at a time, and each always statement of the clause starts at the
+ * deepest lookback of any, so every check asks from there.
  * @return The revised specification, with the satisfiability queries'
  * reports (they carry the ltlsynt call count); an error when a check or
  * the semantic fallback fails.
@@ -671,7 +681,8 @@ tref and_distribute(tref fm) {
 
 template <NodeType node>
 result<tref> pointwise_revision_temporal(
-	tref spec, tref update, const int_t start_time)
+	tref spec, tref update, const int_t start_time,
+	const int_t clause_aw_warm_up = 0)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -697,7 +708,8 @@ result<tref> pointwise_revision_temporal(
 	// Step 1: Global vacuity
 	tref global_conj = build_wff_and<node>(spec, update);
 	TAU_TRY(bool globally_real,
-		pwr_memo_sat<node>(global_conj, start_time, &memo));
+		pwr_memo_sat<node>(global_conj, start_time, &memo,
+			clause_aw_warm_up));
 	if (globally_real) return r.with_value(global_conj);
 
 	// Step 2-3: Per-clause revision
@@ -711,7 +723,8 @@ result<tref> pointwise_revision_temporal(
 		// Step 2: Per-clause vacuity
 		tref clause_conj = build_wff_and<node>(sc, update);
 		TAU_TRY(bool clause_real,
-			pwr_memo_sat<node>(clause_conj, start_time, &memo));
+			pwr_memo_sat<node>(clause_conj, start_time, &memo,
+				clause_aw_warm_up));
 		if (clause_real) {
 			revised.push_back(sc);
 			untouched.push_back(true);
@@ -734,7 +747,7 @@ result<tref> pointwise_revision_temporal(
 
 		if (best) {
 			TAU_TRY(tref rev_clause, revise<node>(sc, best, update,
-				start_time, &memo));
+				start_time, &memo, clause_aw_warm_up));
 
 			// Optimal mode fallback: if fast mode
 			// returned the update clause unchanged (dropped the spec
@@ -751,7 +764,8 @@ result<tref> pointwise_revision_temporal(
 				if (opt) {
 					TAU_TRY(bool opt_real,
 						is_tau_formula_sat<node>(opt,
-							start_time));
+							start_time, false,
+							clause_aw_warm_up));
 					if (!opt_real) opt = nullptr;
 				}
 				if (opt) {
@@ -778,7 +792,8 @@ result<tref> pointwise_revision_temporal(
 		assembly = build_wff_and<node>(assembly, rc);
 
 	TAU_TRY(bool assembly_real,
-		pwr_memo_sat<node>(assembly, start_time, &memo));
+		pwr_memo_sat<node>(assembly, start_time, &memo,
+			clause_aw_warm_up));
 	if (assembly_real) return r.with_value(assembly);
 
 	// Fallback: the clauses that conflict together are not all dropped
@@ -790,7 +805,8 @@ result<tref> pointwise_revision_temporal(
 			if (untouched[k] != first_pass) continue;
 			tref candidate = build_wff_and<node>(kept, revised[k]);
 			TAU_TRY(bool candidate_real,
-				pwr_memo_sat<node>(candidate, start_time, &memo));
+				pwr_memo_sat<node>(candidate, start_time, &memo,
+					clause_aw_warm_up));
 			if (candidate_real) kept = candidate;
 		}
 	return r.with_value(kept);
