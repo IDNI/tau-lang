@@ -466,6 +466,11 @@ add_multiline_repl_test(interpreter_paths-update_realizable_disjunctive_goal
 	"Updated specification.*o2\\[2\\] := 0\n.*o2\\[3\\] := 1\n"
 	STDIN "run 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\n0\\nF.\\n1\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed" REQUIRES ltlsynt)
+# Each clause loses on its own, but the winning disjunction needs o2.
+add_multiline_repl_test(interpreter_paths-disjunctive_update_output_file_cannot_open
+	"failed to open file[^\n]*revision_bits\\.in/out\\.txt.*the streams of the updated specification could not be opened"
+	STDIN "o2:bv[1] := out file(\"${_revision_bits}/out.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\n(always o2[t]:bv[1] = i2[t]:bv[1]) && ((sometimes o2[t]:bv[1] = 1) || (always o2[t]:bv[1] = 0)).\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|o1\\[2\\] :=" REQUIRES ltlsynt hostfs)
 
 # --- a step that gives up --------------------------------------------------------
 # Under a constant size budget of one node the solver gives up on the values
