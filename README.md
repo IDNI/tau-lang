@@ -4698,6 +4698,8 @@ u[4]  := F
 Note, in order to interpret the output, that `1` of type `tau` is represented as `T` and `0` as `F`.
 Furthermore, Tau specifications are always displayed normalized during execution.
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
+If Tau finds a way to perform the update but cannot open an input or output file it needs,
+the run stops and reports the file error. It does not continue under the old specification.
 
 ### The *this* input stream
 
