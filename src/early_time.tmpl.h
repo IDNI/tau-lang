@@ -135,10 +135,18 @@ bool has_negated_sometimes(tref w, bool pos) {
 	return false;
 }
 
+// Whether n holds a future operator. The formula φ of a semantic negation
+// `-φ` is not entered: the engine decides it on its own, so a future
+// operator in it is not a statement of the formula around it.
 template <NodeType node>
 bool has_future_op(tref n) {
-	return tree<node>::get(n).find_top([](tref x) {
-		return is_future_op<node>(tree<node>::get(x)); }) != nullptr;
+	using tau = tree<node>;
+	const auto& t = tau::get(n);
+	if (is_future_op<node>(t)) return true;
+	if (t.is(tau::wff_semantic_neg)) return false;
+	for (tref c : t.get_children())
+		if (has_future_op<node>(c)) return true;
+	return false;
 }
 
 template <NodeType node>
