@@ -211,10 +211,18 @@ std::string early_time_warning(tref spec);
  * negation, so every polarity above is swapped. `sat`, `unsat`,
  * `realizable`, `unrealizable` and `run` read it as it stands.
  *
+ * @p inferred is the same formula after type inference, when @p spec is
+ * the formula as written: a `{ }` constant written without a type takes the
+ * type inference gives it, and one of an algebra other than tau holds no
+ * specification (`{ h(0) }` beside an nlang stream), as when it is written
+ * with that type. Without it every constant written without a type is read
+ * as tau.
+ *
  * The rewrite of a formula that needs none is the formula itself.
  */
 template <NodeType node>
-result<tref> rewrite_explicit_time(tref spec, bool as_valid = false);
+result<tref> rewrite_explicit_time(tref spec, bool as_valid = false,
+	tref inferred = nullptr);
 
 /// early_time_warning when the warnings are on (early_time_warnings_on),
 /// "" otherwise.
