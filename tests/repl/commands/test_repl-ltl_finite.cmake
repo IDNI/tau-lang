@@ -35,8 +35,16 @@ ltl_semantics_pair(realizable_prediction
 	"realizable G(${_o} = i1[t+1]:bv[1])" F F)
 ltl_semantics_pair(unrealizable_prediction
 	"unrealizable G(${_o} = i1[t+1]:bv[1])" T T)
-ltl_semantics_pair(realizable_bare_prediction
-	"realizable ${_o} = i1[t+1]:bv[1]" F F)
+# A relative index needs an explicit temporal operator in either semantics.
+foreach(_trace infinite finite)
+	add_repl_test(ltl_finite-refuse_bare_prediction-${_trace}
+		"realizable ${_o} = i1[t+1]:bv[1]"
+		"Time t occurs outside a temporal operator"
+		FAIL_REGEX "%[0-9]+: [TF]|no future temporal operator"
+		NO_TRACE ENV TAU_LTL_SEMANTICS=${_trace} REQUIRES bv)
+endforeach()
+ltl_semantics_pair(realizable_always_prediction
+	"realizable always (${_o} = i1[t+1]:bv[1])" F F)
 # the system ends the trace before it must predict an input it reads weakly
 ltl_semantics_pair(realizable_weak_prediction
 	"realizable G(${_o} = i1[t+1*]:bv[1])" F T)

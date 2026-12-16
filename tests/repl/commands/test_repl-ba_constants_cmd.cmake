@@ -52,7 +52,7 @@ add_repl_test(ba_qlt-bot_is_refused "n { bot }:qlt = x:qlt"
 add_repl_test(ba_qlt-all_above_a_variable "n all y:qlt x:qlt < y" ": F")
 add_repl_test(ba_qlt-all_equal_to_a_variable "n all y:qlt (y:qlt = x:qlt)" ": F")
 add_repl_test(ba_qlt-all_other_than_a_variable "n all y:qlt (y:qlt != x:qlt)" ": F")
-add_repl_test(ba_qlt-all_sat_over_a_stream "sat all y:qlt (y:qlt = o1[t]:qlt)" ": F")
+add_repl_test(ba_qlt-all_sat_over_a_stream "sat G (all y:qlt (y:qlt = o1[t]:qlt))" ": F")
 add_repl_test(ba_qlt-all_of_the_order_law "n all y:qlt (x:qlt < y || y <= x:qlt)" ": T")
 add_repl_test(ba_qlt-all_keeps_a_free_conjunct
 	"n all y:qlt (x:qlt < {0}:qlt)" "x < \\{ 0 \\}:qlt")
@@ -575,7 +575,7 @@ add_repl_test(ba_qlt-deterministic_after_7018744543_2
 	"x := \\{ 11 \\}:qlt" NO_TRACE)
 # A one-point interval of a name `top` is no value: refused, so no `top`
 # can be written to an output file.
-add_repl_test(ba_qlt-run_refuses_an_interval_output "run 1 step o[t]={[top,top]}:qlt."
+add_repl_test(ba_qlt-run_refuses_an_interval_output "run 1 step G (o[t]={[top,top]}:qlt)."
 	"A qlt constant holds one rational" FAIL_REGEX "%[0-9]+:" NO_TRACE)
 
 # A qlt value written to a stream file reads back as the same value, and a

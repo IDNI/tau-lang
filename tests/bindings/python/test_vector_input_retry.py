@@ -14,7 +14,7 @@ def run(i2_late):
 	opts.input_remaps["i1"] = tau.vector_input_stream(["T", "F"])
 	opts.input_remaps["i2"] = i2
 	opts.output_remaps["o1"] = o1
-	r = tau.get_interpreter("o1[t] = i1[t] & i2[t].", opts)
+	r = tau.get_interpreter("G(o1[t] = i1[t] & i2[t]).", opts)
 	assert r, f"Failed to create interpreter: {r.report.errors}"
 	i = r.value
 	if i2_late:
