@@ -100,6 +100,24 @@ add_repl_test(program_set-input_free_complement_of_everything
 add_repl_test(program_set-input_free_complement_of_nothing
 	"sat { F. }:tau' = 0" ": F\n" NO_TRACE)
 
+# Two complements in one intersection ask for two paths, which an input
+# gives and one trace has not. A complemented literal whose streams are only
+# inside a session definition counts as well: the input another constant of
+# the expression reads makes the intersection nonempty, as when the literals
+# hold their streams. Without that input the two complements stay disjoint.
+set(_defs_first_output
+	"q1() := always (o1[t]:sbf = 1 || [t > 0]). q2() := always (o1[t]:sbf != 1 || [t > 0]).")
+add_repl_test(program_set-two_complements_through_definitions_meet_an_input
+	"${_defs_first_output} sat { q1() }:tau' & { q2() }:tau' & { always o2[t]:sbf = i1[t]:sbf }:tau != 0"
+	": T\n" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F"
+	REQUIRES ltlsynt sbf)
+add_repl_test(program_set-two_complements_through_definitions_without_input
+	"${_defs_first_output} sat { q1() }:tau' & { q2() }:tau' != 0"
+	": F\n" NO_TRACE
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: T"
+	REQUIRES ltlsynt sbf)
+
 # the previous reading stays reachable; its xor holds a sometimes over the
 # input, a question for the synthesis tool
 add_repl_test(program_set-trace_reading_on_request
