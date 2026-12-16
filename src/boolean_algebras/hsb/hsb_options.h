@@ -26,8 +26,9 @@ namespace idni::tau_lang {
 /// line, the REPL and the environment use one name.
 inline const option_set hsb_option_set{ {
 	{ "hsb-max-dimension", "hsb", std::size_t{ hsb_max_dimension },
-		"cap the dimension of a half-space literal; a variable past it is "
-		"a parse error (0 = unlimited)" },
+		"no effect: a half-space literal has no cap on its dimension; "
+		"one whose vector does not fit the memory limit ends the "
+		"command with it" },
 	{ "hsb-max-dnf-clauses", "hsb", std::size_t{ hsb_max_dnf_clauses },
 		"no effect: the cells of an hsb normal form and the DNF clauses "
 		"of a split are not capped; only the time or memory limit stops "

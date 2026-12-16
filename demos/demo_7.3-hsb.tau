@@ -26,13 +26,11 @@ solve a:hsb != 0
 run 3 steps G (o1[t]:hsb = {x[0] < 0}:hsb)
 stop
 
-# hsb-max-dimension caps the dimension of a half-space (4096 by default). With
-# 2, x[1] is the last coordinate, and a constant that names x[2] is refused
-# with an error, "the hsb variable is past hsb-max-dimension":
+# The dimension of a half-space has no cap: x[4096] reads. A half-space is a
+# vector with one rational per coordinate up to the highest one, so a very high
+# index is a large vector, and under --memory-limit one that does not fit ends
+# the command with "memory limit reached":
 
-set hsb-max-dimension 2
-n {x[1] < 0}:hsb
-n {x[2] < 0}:hsb
-set hsb-max-dimension 4096
+n {x[4096] < 0}:hsb
 
 quit
