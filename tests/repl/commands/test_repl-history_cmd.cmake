@@ -71,6 +71,20 @@ add_repl_test(history_store_cmd-quantifiers-all_ex_02_all_xy_ex_wz_x_eq_w_and_y_
 # A history reference stands for the formula it holds inside a formula too,
 # not only as a whole command argument; it may name what an earlier command
 # of the same line stored. `x % 3` stays the remainder.
+# At step zero both outputs can be 1. Later o1 must be 0. An implicit
+# always around the first comparison would make this unsatisfiable.
+add_repl_test(history_ref_in_formula-eventually_direct
+	"sat (F ((o1[t]:sbf = 1) && F(o2[t]:sbf = 1))) && G([t > 0] -> o1[t]:sbf = 0)"
+	"%1: T" FAIL_REGEX "%1: F|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(history_ref_in_formula-eventually_stored
+	"(o1[t]:sbf = 1) && F(o2[t]:sbf = 1). sat (F (%1)) && G([t > 0] -> o1[t]:sbf = 0)"
+	"%2: T" FAIL_REGEX "%2: F|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(history_ref_in_formula-eventually_explicit_always
+	"G(o1[t]:sbf = 1) && F(o2[t]:sbf = 1). sat (F (%1)) && G([t > 0] -> o1[t]:sbf = 0)"
+	"%2: F" FAIL_REGEX "%2: T|UNKNOWN|Error" REQUIRES ltlsynt)
+add_repl_test(history_ref_in_formula-stored_forward_offset
+	"o1[t+1]:bv[1] = o2[t]:bv[1]. history %1"
+	"o1\\[t[+]1\\]:bv\\[1\\] = o2\\[t\\]:bv\\[1\\]" FAIL_REGEX "o2\\[t-1\\]|Error")
 add_repl_test(history_ref_in_formula-conjunction
 	"G (o1[t]:sbf = 1). sat (%1) && (F (o2[t]:sbf = 0))." "%2: T")
 add_repl_test(history_ref_in_formula-equivalence
