@@ -177,7 +177,7 @@ TEST_SUITE("data game: closed regions over one owner") {
 		CHECK(reached == limit_kind::time);
 	}
 
-	// A region that keeps quantifiers is no move to play. A caller that
+	// A region that keeps quantifiers is played online. A caller that
 	// needs the strategy, as the execution of a specification does, gets
 	// either one it can play or no verdict; asked for the verdict alone,
 	// even where won games keep their strategies, the game is decided.
@@ -193,6 +193,64 @@ TEST_SUITE("data game: closed regions over one owner") {
 		auto w = on_formula_regions(s);
 		REQUIRE(w.has_value());
 		CHECK(w.value() == data_game_verdict::realizable);
+	}
+
+	// The strategy of a game won on regions that keep their quantifiers is
+	// played online: each step, a model of the closed question of its
+	// moves, checked against them. The environment keeps i1 at 3, never 0,
+	// so the until must hold, and at each step o2 < i1 or o3 = 0: any
+	// other outputs fail it whatever the inputs that follow.
+	TEST_CASE("a won game on closed bv regions is played step by step"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		using tau = tree<node_t>;
+		const auto s = solution_of(spec_main(until_or_spec));
+		const auto types = stream_types(s);
+		REQUIRE(types.contains("i1"));
+		REQUIRE(types.contains("o2"));
+		REQUIRE(types.contains("o3"));
+		REQUIRE(closed_decision_type<node_t>(s.atoms).has_value());
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		auto v = on_formula_regions(s, &strategy);
+		REQUIRE(v.has_value());
+		CHECK(v.value() == data_game_verdict::realizable);
+		REQUIRE(strategy != nullptr);
+		CHECK(dynamic_cast<closed_formula_strategy<node_t>*>(
+			strategy.get()) != nullptr);
+		const size_t bv2 = types.at("i1");
+		const htref three = tau::geth(build_bf_t_type<node_t>(bv2));
+		const htref zero1 = tau::geth(build_bf_f_type<node_t>(
+			types.at("o3")));
+		std::map<std::pair<std::string, int_t>, htref> played;
+		auto get = [&](const std::string& name, size_t tid, bool input,
+			int_t t) -> tref
+		{
+			if (input) return name == "i1" ? three->get()
+				: build_bf_f_type<node_t>(tid);
+			auto it = played.find({ name, t });
+			return it == played.end() ? nullptr : it->second->get();
+		};
+		auto solve = [&](tref fm, int_t) {
+			return pack_solve<node_t, subtree_map<node_t, tref>>(bv2, fm);
+		};
+		for (int_t t = 0; t < 6; ++t) {
+			auto out = strategy->step(get, t, solve);
+			REQUIRE(out.has_value());
+			tref o[2] = { nullptr, nullptr };
+			for (const char* name : { "o2", "o3" }) {
+				auto it = out.value().find(build_out_var_at_n<node_t>(
+					name, t, types.at(name)));
+				REQUIRE(it != out.value().end());
+				played[{ name, t }] = tau::geth(it->second);
+				o[name[1] == '2' ? 0 : 1] = it->second;
+			}
+			auto kept = normalize_non_temp<node_t>(tau::build_wff_or(
+				tau::build_bf_lt(o[0], three->get()),
+				tau::build_bf_eq(o[1], zero1->get())));
+			REQUIRE(kept.has_value());
+			REQUIRE(kept.value() != nullptr);
+			CHECK(tau::get(kept.value()).equals_T());
+		}
 	}
 
 	// The environment's win on the regions that keep quantifiers needs no

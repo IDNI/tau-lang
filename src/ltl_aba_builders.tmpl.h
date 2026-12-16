@@ -1607,6 +1607,10 @@ result<tref> ltl_constants_condition(tref fm) {
 	// value of the constants
 	const auto* st = dynamic_cast<formula_strategy<node>*>(won.get());
 	if (!st) return r.with_value(tau::_T());
+	// won on regions that keep their quantifiers, which no atom that reads
+	// a constant takes (closed_decision_type): won for every value of them
+	if (dynamic_cast<const closed_formula_strategy<node>*>(st))
+		return r.with_value(tau::_T());
 	if (!st->won_init) return r.with_value(nullptr);
 	data_quantifier<node> dq;
 	tref q = dq.before_start(st->won_init->get());
