@@ -197,6 +197,29 @@ TEST_SUITE("Tau API - runtime limits") {
 		memory_limit_param = sm;
 	}
 
+	// A table that first registers its accountant while a command runs was
+	// held before the command: the first command of a session, which
+	// registers the tree store, is not charged for the nodes already
+	// interned.
+	TEST_CASE("an accountant registered in a command is in its baseline") {
+		static uint64_t late = 0;
+		const restore_on_exit<size_t> memory(memory_limit_param);
+		memory_limit_param = 16;
+		late = uint64_t{ 64 } << 20; // held before the command
+		{
+			limits_scope command;
+			add_memory_accountant_in_command([] { return late; });
+			std::this_thread::sleep_for(std::chrono::milliseconds(25));
+			CHECK_NOTHROW( check_limits() );
+			CHECK( limits_scope::reached() == limit_kind::none );
+			// what the command adds still counts
+			late += uint64_t{ 32 } << 20;
+			std::this_thread::sleep_for(std::chrono::milliseconds(25));
+			CHECK_THROWS_AS( check_limits(), limit_reached );
+		}
+		late = 0;
+	}
+
 	// The time a command waits for its user does not count.
 	TEST_CASE("a wait for the user does not count in the time limit") {
 		const size_t st = time_limit_param;
