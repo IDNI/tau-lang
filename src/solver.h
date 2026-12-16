@@ -91,7 +91,9 @@ result<solution<node>> lgrs(equality equality);
  *
  * Makes the coefficients of minterms whose exponents contradict each other
  * disjoint, squeezes the result into one equality and solves it with
- * find_solution.
+ * find_solution. If a choice of splits fails, retry on a partition of
+ * one using the original coefficients. A complete search requires a
+ * proper split of every non-atom and a degenerate split on atoms.
  * @tparam node Tree node type.
  * @param system The minterm system `{m_i != 0}` to solve.
  * @param options The solver options; `type_id` names the algebra, and
