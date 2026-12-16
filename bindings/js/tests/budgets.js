@@ -35,7 +35,7 @@ const COUNT_SETTERS = {
 	set_time_limit: 0, set_memory_limit: 0,
 	set_block_max_splits: 0, set_block_max_rounds: 0, set_cqe_max_clauses: 0,
 	set_lgrs_max_vars: 8, set_block_squeeze_cap: 0, set_max_def_passes: 0,
-	set_max_enum_steps: 0, set_max_probe_steps: 10000,
+	set_max_enum_steps: 0, set_max_probe_steps: 0,
 	set_max_rewrite_rounds: 0,
 	set_max_simplify_rounds: 0, set_gc_min_size: 256, set_tref_budget: 0,
 	set_tref_budget_soft_percent: 75, set_spec_size_warn: 0,

@@ -1752,10 +1752,10 @@ The limits of the engine:
 | `lgrs-max-vars` | 8 |
 | `block-squeeze-cap` | 64 (0 = unlimited) |
 | `max-simplify-rounds` | 0 (unlimited) |
-| `max-def-passes` | 0 (unlimited) |
-| `max-enum-steps` | 0 (unlimited) |
-| `max-probe-steps` | 10000 |
-| `max-rewrite-rounds` | 0 (unlimited) |
+| `max-def-passes` | 0 (no effect) |
+| `max-enum-steps` | 0 (no effect) |
+| `max-probe-steps` | 0 (no effect) |
+| `max-rewrite-rounds` | 0 (no effect) |
 | `max-constant-size` | 0 (unlimited) |
 | `cache-bound` | 4096 (0 = unbounded) |
 | `bf-dependence-max-nodes` | 65536 |
@@ -3361,8 +3361,9 @@ recurrence relation definitions in use at one index: `f[n]` may call `g[n-1]` wh
 calls `f[n-1]`, but `f[n]` calling `g[n]` while `g[n]` calls `f[n]` has no normal form,
 and a call of it is refused with "definition expansion oscillates without reaching a
 normal form". So is a call whose expansion comes back to a formula it had. An
-expansion that keeps growing instead runs until `-P, --max-def-passes` stops it
-(0, the default, sets no cap).
+expansion that keeps growing instead runs until the `time-limit` or the
+`memory-limit` of the command is reached (`-P, --max-def-passes` is retired and
+has no effect).
 
 Furthermore, we support the calculation of a fixpoint of a defined recurrence relation during normalization.
 The syntax is to call a defined recurrence relation as
@@ -3416,7 +3417,8 @@ an error that names it. Two shapes are not supported yet and stop with an
 error that names the call: a relation that selects its rule by its arguments
 called with an argument that holds a call whose index moves with the step,
 and a call whose index other than the first moves with the step. The calls
-the enumeration follows are bounded by `max-enum-steps`, as its steps are.
+the enumeration follows are bounded by the `time-limit` and the `memory-limit`
+of the command, as its steps are.
 
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
@@ -3425,11 +3427,10 @@ predicates. For example:
 normalize h(x,y,z,w) fallback last
 ```
 
-The enumeration of successive steps is unbounded by default. It can be capped
-with the `-E, --max-enum-steps` command line option or the `max-enum-steps` REPL
-option (see [REPL options](#repl-options)); if neither a fixpoint nor a loop is
-found within the cap, the search gives up with an error. Such a cap is a bound
-on the search, not a proof that no fixpoint exists.
+The enumeration of successive steps has no cap of its own: a recurrence whose
+steps reach neither a fixpoint nor a loop runs until the `time-limit` or the
+`memory-limit` of the command is reached, and the answer names that limit (see
+[REPL options](#repl-options)).
 
 It should be noted that recurrence relations in the Tau language are a conservative extension,
 meaning that they do not add to the general expressiveness.
@@ -5000,10 +5001,10 @@ over the variable:
 | -g, --lgrs-max-vars           | hand a pure-equality bitvector system with more distinct variables than this to the solver instead of squeezing it per width and computing a ground solution algebraically, whose Boole expansion is exponential in them (default 8; 0 = unlimited) |
 | -z, --block-squeeze-cap       | skip block squeezing above this operand-set size (default 64; 0 = unlimited) |
 | -m, --max-simplify-rounds     | cap bitvector simplification rewrite rounds (default 0; 0 = unlimited) |
-| -P, --max-def-passes          | cap definition-expansion passes (default 0; 0 = unlimited)    |
-| -E, --max-enum-steps          | cap recurrence-relation enumeration steps (default 0; 0 = unlimited) |
-| -M, --max-probe-steps         | cap the untyped saturation probe over a residual recurrence reference (default 10000; 0 = unlimited) |
-| -R, --max-rewrite-rounds      | cap rewrite-to-fixpoint rounds (default 0; 0 = unlimited) |
+| -P, --max-def-passes          | no effect: time-limit and memory-limit bound definition expansion (default 0) |
+| -E, --max-enum-steps          | no effect: time-limit and memory-limit bound the enumeration of recurrence relations (default 0) |
+| -M, --max-probe-steps         | no effect (default 0) |
+| -R, --max-rewrite-rounds      | no effect: time-limit and memory-limit bound rewriting (default 0) |
 | -G, --gc-min-size             | tree-node count floor before gc may trigger (default 256)       |
 | -W, --gc-growth-factor        | gc triggers when node count grows by this factor since last sweep (default 1.5; <= 0 disables the growth-triggered sweeps) |
 | -y, --tref-budget             | cap the live interned tree nodes; an api call that starts with the store at or above the cap fails instead of running (default 0; 0 = unlimited) |
@@ -5427,18 +5428,18 @@ unlimited.
 * `max-simplify-rounds`: bitvector simplification rewrite round cap.
 Unlimited by default.
 
-* `max-def-passes`: definition-expansion pass cap. Unlimited by default.
+* `max-def-passes`: no effect. Definition expansion has no cap of its own:
+`time-limit` and `memory-limit` bound it. 0 by default.
 
-* `max-enum-steps`: recurrence-relation enumeration step cap. Unlimited by
-default.
+* `max-enum-steps`: no effect. The enumeration of recurrence relations has no
+cap of its own: `time-limit` and `memory-limit` bound it. 0 by default.
 
-* `max-probe-steps`: cap on the untyped saturation probe that
-`calculate_fixed_point` runs over a residual recurrence reference. The probe
-tells a type-blocked rule from a legitimately uninterpreted one. 10000 by
-default, since a diverging probe never stabilizes. A finite `max-enum-steps`
-makes it smaller. 0 = unlimited.
+* `max-probe-steps`: no effect. A recurrence reference that no definition
+matches for the types of its arguments is found by applying each definition
+once, which always ends. 0 by default.
 
-* `max-rewrite-rounds`: rewrite-to-fixpoint round cap. Unlimited by default.
+* `max-rewrite-rounds`: no effect. Rewriting to a fixpoint has no cap of its
+own: `time-limit` and `memory-limit` bound it. 0 by default.
 
 * `gc-min-size`: tree-node count floor before the gc of the interpreter can
 start. 256 by default.
@@ -6486,9 +6487,9 @@ This is a short list of known issues that will be fixed in a subsequent release:
 * The satisfiability fixpoint search and the eventual-flag search have no
   step cap: on every built-in algebra but `nlang` they reach their fixpoint,
   and the time limit and the memory limit bound them. The fixpoint enumeration
-  of recurrence relations is unbounded by default: a recurrence whose steps keep growing does
-  not terminate unless a cap is set with `--max-enum-steps` /
-  `set max-enum-steps`.
+  of recurrence relations has no cap of its own either: a recurrence whose
+  steps keep changing without reaching a fixpoint or a loop runs until the
+  `time-limit` or the `memory-limit` of the command is reached.
 * Fixpoint calculation is not supported for recurrence relations with more than
   one offset index.
 * The `anf` (algebraic normal form) and `pnf` (prenex normal form) commands are

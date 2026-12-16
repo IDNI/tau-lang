@@ -142,6 +142,18 @@ set_tests_properties("test_repl-definitions-predicate_call_arg_type_mismatch_ref
 add_repl_test(definitions-fixpoint_and_predicate_calls_that_agree
 	"dfa_b[0](x:tau):tau := 0. dfa_a(x:tau):tau := dfa_b(x). dfa_p(x:sbf) := x = 0. dfa_r(x:sbf) := dfa_p(x). defs"
 	"[[]4[]] dfa_r[(]x[)] := dfa_p[(]x[)]")
+# Definitions that call each other with arguments of the other's types can
+# never expand. The one given second is refused before it is stored, and the
+# error names both definitions and both types.
+add_repl_test(definitions-call_arg_type_mismatch_names_both_definitions
+	"a[n](x:sbf) := b[n-1](x). b[n](x:tau) := a[n-1](x)."
+	"the definition .*b.* := a.* calls a.* with an argument of type tau where the definition .*a.* := b.* takes sbf"
+	NO_FAIL_REGEX TIMEOUT 60)
+add_repl_test(definitions-call_arg_type_mismatch_plain_pair
+	"a(x:sbf) := b(x). b(x:tau) := a(x)."
+	"the definition .*b.* := a.* calls a.* with an argument of type tau where the definition .*a.* := b.* takes sbf"
+	NO_FAIL_REGEX TIMEOUT 60)
+
 # A typed constant passed as an argument carries its type on the argument
 # expression, not on the untyped ref_arg around it.
 add_repl_test(definitions-call_constant_arg_type_matches_sbf

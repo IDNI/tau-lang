@@ -38,6 +38,12 @@ add_repl_test(get_cmd-all_lists_bv-blastdepth "get" "bv-blastdepth: " REQUIRES b
 add_repl_test(get_cmd-all_lists_bv-case-split-max-tests "get"
 	"bv-case-split-max-tests: " REQUIRES bv)
 
+# max-def-passes, max-enum-steps, max-probe-steps and max-rewrite-rounds are
+# retired: they read 0 and have no effect.
+foreach(opt max-def-passes max-enum-steps max-probe-steps max-rewrite-rounds)
+	add_repl_test(get_cmd-${opt}_default_is_zero "get ${opt}" "${opt}: *0")
+endforeach()
+
 # max-consistency-subsets and max-cover-products are retired: they read 0 and
 # have no effect.
 add_repl_test(get_cmd-max_consistency_subsets_default_is_zero "get max-consistency-subsets"

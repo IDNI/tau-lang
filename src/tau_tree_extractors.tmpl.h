@@ -216,27 +216,33 @@ result<bool> validate_rr_case_types(const rr<node>& defs) {
 // normalize to tau before comparing; every other pairing must be exact. A
 // reference matching no definition family is uninterpreted and stays
 // legal. Returns true, or a type_error naming the first mismatching call
-// in the main formula or a rule body.
+// in the main formula or a rule body, the definition whose body holds it
+// (for a call in a rule body), the definition it calls and both types.
+// Definitions that call each other with arguments of the other's types
+// (`a[n](x:sbf) := b[n-1](x)` with `b[n](x:tau) := a[n-1](x)`) are such a
+// pair, reported before any expansion.
 //
-// validate_rr_call_types_in is the worker: the calls in @p roots, checked
-// against the families of @p rules.
+// validate_rr_call_types_in is the worker: the calls in the roots, each with
+// the rule whose body it is (null for the main formula), checked against the
+// families of @p rules.
 template <NodeType node>
 result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
-	const trefs& roots)
+	const std::vector<std::pair<tref, const rewriter::rule*>>& roots)
 {
 	result<bool> r;
 	using tau = tree<node>;
 	struct family_state {
 		std::vector<size_t> types; // 0 = unpinned by any case so far
 		tref head = nullptr;       // one case head, for the message
+		tref body = nullptr;       // that case's body
 	};
 	std::map<rr_sig, family_state> families;
 	for (const auto& rel : rules) {
 		tref head = unwrap_to_ref<node>(rel.first->get());
 		if (!head) continue;
 		auto types = collect_immediate_ref_arg_types<node>(head);
-		auto [it, inserted] = families.try_emplace(
-			get_rr_sig<node>(head), family_state{ types, head });
+		auto [it, inserted] = families.try_emplace(get_rr_sig<node>(head),
+			family_state{ types, head, rel.second->get() });
 		if (!inserted && it->second.types.size() == types.size())
 			// a later case may pin a position an earlier one left open
 			for (size_t i = 0; i < types.size(); ++i)
@@ -248,7 +254,21 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 		return !t || t == untyped_type_id<node>()
 			? tau_type_id<node>() : t;
 	};
-	auto calls_match = [&](tref root) -> bool {
+	// the name of type @p t as the user writes it after a colon
+	auto type_name = [](size_t t) {
+		auto nm = get_ba_type_name<node>(t);
+		std::string s = nm.has_value() ? nm.value() : "INVALID";
+		return s.starts_with(":") ? s.substr(1) : s;
+	};
+	// the definition @p head := @p body, as the message names it
+	auto definition = [](tref head, tref body) {
+		return TAU_TO_STR(head) + " := " + TAU_TO_STR(body);
+	};
+	// @p caller is the rule whose body holds the calls, or null for the
+	// main formula
+	auto calls_match = [&](tref root, const rewriter::rule* caller)
+		-> bool
+	{
 		if (!root) return true;
 		for (tref call : tau::get(root).select_all(is<node, tau::ref>)) {
 			rr_sig sig = get_rr_sig<node>(call);
@@ -272,8 +292,21 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 			if (args.size() != fs.types.size()) continue;
 			for (size_t i = 0; i < args.size(); ++i)
 				if (norm(args[i]) != norm(fs.types[i])) {
-					r.error(code::type_error,
-						"the call disagrees with the argument types of its definition and can never match; type the arguments and the definition's parameters the same way",
+					std::string where = caller
+						? "the definition " + truncate_for_message(
+							definition(caller->first->get(),
+								caller->second->get()))
+							+ " calls "
+						: "the call ";
+					r.error(code::type_error, where
+						+ truncate_for_message(TAU_TO_STR(call))
+						+ " with an argument of type "
+						+ type_name(norm(args[i]))
+						+ " where the definition "
+						+ truncate_for_message(
+							definition(fs.head, fs.body))
+						+ " takes " + type_name(norm(fs.types[i]))
+						+ "; the call disagrees with the argument types of its definition and can never match; type the arguments and the definition's parameters the same way",
 						{{label::value, truncate_for_message(
 							TAU_TO_STR(call))},
 						 {label::expected, truncate_for_message(
@@ -283,17 +316,17 @@ result<bool> validate_rr_call_types_in(const rewriter::rules& rules,
 		}
 		return true;
 	};
-	for (tref root : roots)
-		if (!calls_match(root)) return r;
+	for (const auto& [root, caller] : roots)
+		if (!calls_match(root, caller)) return r;
 	return r.with_value(true);
 }
 
 template <NodeType node>
 result<bool> validate_rr_call_types(const rr<node>& defs) {
-	trefs roots;
-	if (defs.main) roots.push_back(defs.main->get());
+	std::vector<std::pair<tref, const rewriter::rule*>> roots;
+	if (defs.main) roots.emplace_back(defs.main->get(), nullptr);
 	for (const auto& rel : defs.rec_relations)
-		roots.push_back(rel.second->get());
+		roots.emplace_back(rel.second->get(), &rel);
 	return validate_rr_call_types_in<node>(defs.rec_relations, roots);
 }
 
@@ -325,7 +358,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 	for (const auto& rule : registered)
 		if (!same_definition_head<node>(untyped(rule.first->get()), key))
 			rules.push_back(rule);
-	const std::pair<htref, htref> rule{ tau::geth(head), tau::geth(body) };
+	const rewriter::rule rule{ tau::geth(head), tau::geth(body) };
 	if (tref ref = unwrap_to_ref<node>(head); ref) {
 		const rr_sig sig = get_rr_sig<node>(ref);
 		rr<node> family(rewriter::rules{}, (htref) nullptr);
@@ -344,7 +377,7 @@ result<bool> validate_new_definition(const rewriter::rules& registered,
 	}
 	rules.push_back(rule);
 	TAU_TRY(bool call_ok,
-		validate_rr_call_types_in<node>(rules, trefs{ body }));
+		validate_rr_call_types_in<node>(rules, { { body, &rule } }));
 	(void)call_ok;
 	return r.with_value(true);
 }
