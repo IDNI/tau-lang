@@ -1016,6 +1016,17 @@ struct off_typer {
 	/// with a width it already has is the error of @p c.
 	bool set_width(size_t s, size_t w, size_t fam, const con& c) {
 		s = find(s);
+		// Backward inference can require a zero-width operand even
+		// though a variable in that segment needs at least one bit.
+		if (w == 0 && segs[s].nonzero_leaf && s != find(c.r)
+			&& (!segs[s].type || type_needs_param<node>(segs[s].type))) {
+			const auto& term = itm(c.item);
+			const auto& operand = itm(term.ch[s == find(c.a) ? 0 : 1]);
+			fail("no positive width fits `" + off_str<node>(operand.bf)
+				+ "` in `" + off_str<node>(term.bf)
+				+ "`. The operation requires width 0");
+			return false;
+		}
 		if (w == 0) {
 			// the zero fits any width
 			if (!segs[s].type || type_needs_param<node>(segs[s].type)) {
