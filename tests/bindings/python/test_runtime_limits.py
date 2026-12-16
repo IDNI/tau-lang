@@ -39,7 +39,7 @@ COUNT_SETTERS = (
 
 # The shipped default of each count setter, restored after the round trip.
 COUNT_DEFAULTS = {
-	"set_lgrs_max_vars": 8, "set_max_probe_steps": 10000,
+	"set_lgrs_max_vars": 8, "set_max_probe_steps": 0,
 	"set_gc_min_size": 256, "set_tref_budget_soft_percent": 75,
 	"set_revision_history_steps": 32,
 	"set_max_consistency_subsets": 0, "set_cache_bound": 4096,

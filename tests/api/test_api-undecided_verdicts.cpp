@@ -419,10 +419,10 @@ TEST_SUITE("qlt order chains are decided (issue #141)") {
 }
 #endif // TAU_PACK_HAS_BA_QLT
 
-// A tau constant whose recurrence relations need more rewrite rounds than
-// allowed makes the canonical reduction of a term holding it fail. The failure
-// reaches the caller of the reduction and of the solver entry points built on
-// it, as an error; it is not a null tree.
+// A tau constant whose recurrence relations are not well founded makes the
+// canonical reduction of a term holding it fail. The failure reaches the
+// caller of the reduction and of the solver entry points built on it, as an
+// error; it is not a null tree.
 TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 
 	// The constant is built with the construction hooks off, which would
@@ -438,20 +438,14 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 			~pending_guard() { take_pending_report(); }
 		} pending;
 		size_t type = get_ba_type_id<node_t>(tau_type<node_t>());
-		// A member, so it restores the rounds also when the REQUIRE of the
-		// constructor ends it, where the destructor of this object never
-		// runs.
-		struct rounds_guard {
-			size_t saved = max_rewrite_rounds;
-			~rounds_guard() { max_rewrite_rounds = saved; }
-		} rounds;
 		use_hooks_guard<node_t> hooks_off{false};
 		tref constant_bf = nullptr;
 		tref bf = nullptr;
 		failing_constant() {
-			max_rewrite_rounds = 1;
-			auto spec = get_nso_rr("f(x) := g(x). g(x) := h(x). "
-				"h(x) := x & x'. f(1) = 0.");
+			// f[n] and g[n] depend on each other at the same index
+			auto spec = get_nso_rr("f[n](x) := g[n](x). "
+				"g[n](x) := f[n](x). f[0](x) := x & x'. "
+				"g[0](x) := x & x'. f(1) = 0.");
 			REQUIRE(spec.has_value());
 			node_t::constant c = tau_ba<TAU_PACK_BASE_BAS>(
 				spec.value().rec_relations, spec.value().main);
@@ -466,7 +460,7 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		failing_constant k;
 		auto r = bf_reduce_canonical<node_t>()(k.bf);
 		CHECK(!r.has_value());
-		CHECK(report_has_code(r.report(), code::runtime_error));
+		CHECK(report_has_code(r.report(), code::type_error));
 	}
 
 	TEST_CASE("find_solution and var_free_holds report the failure") {
@@ -474,10 +468,10 @@ TEST_SUITE("canonical reduction of a tau constant that does not normalize") {
 		tref eq = tree<node_t>::build_bf_eq_0(k.bf);
 		auto s = find_solution<node_t>(eq);
 		CHECK(!s.has_value());
-		CHECK(report_has_code(s.report(), code::runtime_error));
+		CHECK(report_has_code(s.report(), code::type_error));
 		auto h = var_free_holds<node_t>(eq);
 		CHECK(!h.has_value());
-		CHECK(report_has_code(h.report(), code::runtime_error));
+		CHECK(report_has_code(h.report(), code::type_error));
 	}
 
 	// An undecided constant is neither zero nor one: the atoms the
