@@ -26,6 +26,15 @@ TEST_SUITE("adt grammar") {
 	// the declaration completes: distinct from "type_def is/of" above, which
 	// parents a PREVIOUSLY declared type.
 	TEST_CASE("type_def self-reference in own parents group") { CHECK(parse_no_infer("type Y of (Y) is {m: bool}. x = 0.") != nullptr); }
+	// A type_def among a spec's definitions prints with its terminating
+	// '.' (parser/tau.tgf: definitions), so the printed spec reads back.
+	TEST_CASE("type_def in a spec prints with its '.' and reads back") {
+		tref t = parse_no_infer("type A = {a: bool}. G p[t].a = 0.");
+		REQUIRE(t != nullptr);
+		const std::string s = tau::get(t).to_str();
+		CHECK(s.find("type A = {a:bool}. ") != std::string::npos);
+		CHECK(parse_no_infer(s) != nullptr);
+	}
 	TEST_CASE("member_path var")  { CHECK(parse_no_infer("x.a = 0.") != nullptr); }
 	TEST_CASE("nested path")      { CHECK(parse_no_infer("l.p.a = l.q.a.") != nullptr); }
 	TEST_CASE("io var occurrence with member path") { CHECK(parse_no_infer("p[t].a = 0.") != nullptr); }

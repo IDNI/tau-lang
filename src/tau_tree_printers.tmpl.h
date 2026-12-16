@@ -1531,6 +1531,13 @@ std::ostream& tree<node>::print(std::ostream& os) const {
 			case input_def:
 			case output_def:
 			case rec_relation:	out("."); break;
+			// a type_def among a spec's definitions ends with '.'
+			// like every other definition; a standalone one (the
+			// `type` command, whose echo has no parent or sits
+			// under def_type_cmd) stays unterminated
+			case type_def:		if (pnt != nul && pnt != def_type_cmd)
+							out(".");
+						break;
 			case constraint:
 			case offsets:
 			case subtype:           out("]"); break;
