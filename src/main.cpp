@@ -357,6 +357,14 @@ int tau_main(int argc, char** argv) {
 	tau_api::set_indenting(repo.get<bool>("indenting"));
 	pretty_printer_all_types = repo.get<bool>("print-types");
 
+	// -e is the whole input: next to a file or a verb it would be dropped
+	// without a word, so the command line is refused instead.
+	const bool evaluate_given = std::ranges::any_of(pa.values,
+		[](const auto& v) { return v.first == "evaluate"; });
+	if (evaluate_given && (!cmd.empty() || !files.empty()))
+		return error("-e/--evaluate takes the whole input and cannot be "
+			"combined with a specification file or a command");
+
 	if (cmd == "gen" || cmd == "codegen") {
 		if (files.empty())
 			return error("Usage: tau " + cmd + " <spec.tau>... [-o out_dir]");
@@ -592,6 +600,8 @@ int tau_main(int argc, char** argv) {
 
 	repl_evaluator<TAU_PACK_BASE_BAS> re;
 	const string e = repo.get<string>("evaluate");
+	// an empty -e is an empty input, not a missing -e: it evaluates nothing
+	if (evaluate_given && e.empty()) return 0;
 	if (e.size()) {
 		TAU_LOG_DEBUG << "Evaluating the REPL command: " << e;
 		int quit = re.eval_whole(e).value_or(0);

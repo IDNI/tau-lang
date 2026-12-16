@@ -549,6 +549,19 @@ add_raw_repl_test(cli-evaluate_after_double_dash_is_not_counted
 add_raw_repl_test(cli-evaluate_several_commands_in_one
 	"${TAU_RUN} -c false -e 'sat T. sat F'"
 	"%1: T.*%2: F")
+# -e is the whole input: next to a spec file or a verb it is refused, not
+# dropped while the file runs or the verb works.
+add_raw_repl_test(cli-evaluate_with_a_spec_file_is_refused
+	"d=$(mktemp -d) && printf 'G (o1[t] = 0).\\n' > $d/s.tau && out=$(${TAU_RUN} -e 'sat F' $d/s.tau 2>&1 </dev/null); echo \"exit=$? $out\"; rm -rf $d"
+	"exit=1 .*-e/--evaluate takes the whole input and cannot be combined" NO_FAIL_REGEX)
+add_raw_repl_test(cli-evaluate_with_a_verb_is_refused
+	"d=$(mktemp -d) && printf 'G (o1[t] = 0).\\n' > $d/s.tau && out=$(${TAU_RUN} -e 'sat T' gen $d/s.tau -o $d/out 2>&1 </dev/null); echo \"exit=$? $out\"; test ! -e $d/out || echo generated; rm -rf $d"
+	"exit=1 .*-e/--evaluate takes the whole input and cannot be combined" FAIL_REGEX "generated")
+# an empty -e is an empty input: it evaluates nothing and does not start the
+# REPL (the stdin would be read as its lines)
+add_raw_repl_test(cli-evaluate_empty_is_no_repl
+	"out=$(echo 'sat F' | ${TAU_RUN} -e '' 2>&1); echo \"exit=$? out=[$out]\""
+	"exit=0 out=\\[\\]" NO_FAIL_REGEX)
 # The console keeps the indentation it was asked for.
 add_repl_test(cli-indenting_shows_on_the_console
 	"run 1 step G (o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau)"
