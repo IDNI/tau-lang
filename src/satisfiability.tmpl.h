@@ -826,6 +826,11 @@ result<bool> is_run_satisfiable_by_steps(const trefs& steps) {
 	for (int_t tp = latest_all;
 		tp >= earliest && !tau::get(fm).equals_F(); --tp)
 	{
+		// The steps can lie as far apart as the range of time points:
+		// the walk down visits every time point in between, and most of
+		// them build no node, so the polls of the tree store do not
+		// reach it. The user's limits bound it here.
+		check_limits();
 		if (auto it = by_time.find(tp); it != by_time.end())
 			for (tref step : it->second)
 				fm = tau::build_wff_and(fm, step);
