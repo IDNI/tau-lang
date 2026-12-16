@@ -437,10 +437,10 @@ struct api {
 	 */
 	static void set_ltl_max_observations(size_t n);
 	/**
-	 * @brief Bounds of the Mealy view a data-game strategy is played
-	 * through (`data_game_mealy_max_states` / `data_game_mealy_max_edges`);
-	 * past either the moves are played directly, and 0 builds no view.
-	 * Defaults 4096 states and 65536 edges.
+	 * @brief Retired: the options of the bounds of the Mealy view a
+	 * data-game strategy is played through (`data_game_mealy_max_states` /
+	 * `data_game_mealy_max_edges`) have no effect; the view of a program's
+	 * strategy is not bounded. Default 0.
 	 */
 	static void set_ltl_mealy_max_states(size_t n);
 	/// @copydoc set_ltl_mealy_max_states
@@ -614,11 +614,9 @@ struct api {
 	static size_t get_ltl_window_max_paths();
 	/// The value of the retired observation prop cap (default 0).
 	static size_t get_ltl_max_observations();
-	/// The effective Mealy view state bound
-	/// (default 4096, 0 = no view).
+	/// The value of the retired Mealy view state bound (default 0).
 	static size_t get_ltl_mealy_max_states();
-	/// The effective Mealy view edge bound (default 65536,
-	/// 0 = no view).
+	/// The value of the retired Mealy view edge bound (default 0).
 	static size_t get_ltl_mealy_max_edges();
 	/// The effective Mealy table edge bound of `tau gen` / `tau compile`
 	/// (default 400, 0 = no table).

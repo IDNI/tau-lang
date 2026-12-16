@@ -808,8 +808,8 @@ result<ltl_aba_solution<node>> playable_table_solution(
 			: !strategy && !unbuilt.empty()
 			? "the data game's strategy could not be built (" + unbuilt
 				+ ")"
-			: "the data game's strategy has no Mealy view within its "
-				"bounds";
+			: "the data game's strategy has no Mealy view: the node "
+				"table of its codes ran out";
 	}
 	if (staggered) return r.with_error(code::unsupported_operation,
 		"the parts of the spec start at different steps, which a table of "

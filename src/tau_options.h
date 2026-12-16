@@ -193,11 +193,11 @@ inline const option_set tau_core_option_set{ {
 		"time or memory limit stops it" },
 	{ "ltl-mealy-max-states", "ltl",
 		std::size_t{ data_game_mealy_max_states },
-		"most states of the Mealy view a data-game strategy is played "
-		"through (0 = no view)" },
+		"no effect: the Mealy view of a program's strategy is not "
+		"bounded; only the memory or time limit stops it" },
 	{ "ltl-mealy-max-edges", "ltl", std::size_t{ data_game_mealy_max_edges },
-		"most edges of the Mealy view a data-game strategy is played "
-		"through (0 = no view)" },
+		"no effect: the Mealy view of a program's strategy is not "
+		"bounded; only the memory or time limit stops it" },
 	{ "ltl-witness", "ltl", false,
 		"on UNREALIZABLE, print the environment's winning strategy "
 		"(HOA) to stderr" },

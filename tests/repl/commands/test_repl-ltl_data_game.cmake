@@ -30,7 +30,8 @@ add_data_game_run_test(widened_bv_values_run
 	"o2\\[0\\] := 3\n.*o2\\[1\\] := 2\n.*o2\\[2\\] := 2\n.*o2\\[3\\] := 2\n.*o2\\[4\\] := 3"
 	"unrealizable|no strategy|not executable")
 
-# the same game played without a Mealy view: the moves decode the value codes
+# the retired ltl-mealy-max-states has no effect on a run: the same game, played
+# through its Mealy view, gives the same plays
 add_data_game_run_test(widened_bv_values_without_mealy_view
 	"set bv-widening on\\nset ltl-mealy-max-states 0\\nrun 3 steps ${DG_WIDENED_SPEC}.\\n1\\n2\\n0\\n1\\n0\\n2\\nq\\n"
 	"o2\\[0\\] := 3\n.*o2\\[1\\] := 2\n.*o2\\[2\\] := 3"
@@ -120,12 +121,12 @@ add_data_game_run_test(class_codes_run
 	"run 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
 	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
-# the same moves without a Mealy view, decoded from the classes
+# the same moves with the retired bound set, which changes nothing
 add_data_game_run_test(class_codes_without_mealy_view
 	"set ltl-mealy-max-states 0\\nrun 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
 	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
 	"unrealizable|no strategy|not executable")
-# a Mealy view past the edge cap is dropped, and the moves are played directly
+# the retired ltl-mealy-max-edges has no effect on a run either
 add_data_game_run_test(mealy_edge_cap_plays_moves_directly
 	"set ltl-mealy-max-edges 1\\nrun 4 steps ${DG_CLASS_SPEC}.\\n{X}\\n{Y}\\n{X}\\n{X}\\nq\\n"
 	"o1\\[0\\] := X x1'\n.*o2\\[1\\] := Y\n.*o2\\[3\\] := Y"
