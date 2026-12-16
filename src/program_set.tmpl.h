@@ -294,9 +294,24 @@ tref always_part_body(tref clause) {
 		? nullptr : body;
 }
 
+// Whether @p clause is an `always` (a parenthesis around it read through),
+// whatever its body holds.
+template <NodeType node>
+bool is_always_clause(tref clause) {
+	using tau = tree<node>;
+	while (tau::get(clause).child_is(tau::wff_parenthesis))
+		clause = tau::get(clause)[0].first();
+	return tau::get(clause).child_is(tau::wff_always);
+}
+
 // The start of the always part of the prepared literal @p spec: the
 // deepest lookback among its statements, which a decision merges into
-// one clause.
+// one clause. An `always` with a temporal operator in its body (`always
+// sometimes o1[t-1] = 1`) is a statement of that part as well: the
+// decision starts the part at the lookback of the whole clause
+// (always_part_start), though it cannot be read at the previous steps
+// (delay_always_part). Counting it here keeps the start the delay aims
+// at the one the decision gives the literal.
 template <NodeType node>
 int_t always_part_lookback(tref spec) {
 	trefs clauses;
@@ -305,6 +320,8 @@ int_t always_part_lookback(tref spec) {
 	for (tref c : clauses)
 		if (tref b = always_part_body<node>(c))
 			l = std::max(l, body_max_lookback<node>(b));
+		else if (is_always_clause<node>(c))
+			l = std::max(l, body_max_lookback<node>(c));
 	return l;
 }
 
