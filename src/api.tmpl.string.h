@@ -382,16 +382,16 @@ result<std::string> api<node>::eliminate_quantifiers(
 }
 
 template <NodeType node>
-result<tref> api<node>::parse_as_written(const std::string& expr) {
+result<tref> api<node>::parse_as_written(const std::string& expr, bool check_time) {
 	result<tref> r;
-	auto fot = [&expr] {
+	auto fot = [&expr, check_time] {
 		// The decision procedures read the warm-up of each clause before
 		// the construction hooks run (pin_written_warm_ups).
 		use_hooks_guard<node> hooks_off(false);
-		return get_formula_or_term(expr);
+		return read_formula_or_term<node>(expr, true, check_time);
 	}();
 	if (fot.has_value()) return fot;
-	auto spec = get_spec_as_written(expr);
+	auto spec = get_spec(expr, true, check_time);
 	if (!spec.has_value()) {
 		r.merge(std::move(fot));
 		r.merge(std::move(spec));
@@ -887,7 +887,7 @@ result<bool> api<node>::run(interpreter<node>& i, bool quit_on_idle,
 template <NodeType node>
 bool api<node>::has_free_revision(const std::string& psi, result<bool>& r) {
 	// As written: get_formula folds `x = x` to T before plan_update looks.
-	auto written = parse_as_written(psi);
+	auto written = parse_as_written(psi, false);
 	if (!written.has_value() || !written.value()) return false;
 	const auto names = spec_free_variables<node>(written.value());
 	if (names.empty()) return false;

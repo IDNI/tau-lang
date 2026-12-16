@@ -627,24 +627,23 @@ indefinitely no matter what the inputs are.
 For example, the following specification:
 
 ```
-o1[t] = 0
+G(o1[t] = 0)
 ```
 
 states that the output `o1` at all time points `t` has to be `0`. Similarly, the
 following specification:
 
 ```
-o1[t] = i1[t]
+G(o1[t] = i1[t])
 ```
 
 states that the output `o1` has to be the same as the input
 `i1` at all time points `t`.
 In the above examples, `o1` and `i1` are [streams](#streams). They are used to define
-the inputs and outputs of the specification. A specification with no temporal
-operator, as these two, holds at every time point, as if written inside
-`G(...)`; tau warns about each such conjunct, and writing the `G`, as in
-`G(o1[t] = 0)`, keeps the meaning without the warning (see
-[Tau specifications](#tau-specifications)).
+the inputs and outputs of the specification. The `G` ("globally", also written
+`always`) makes the statement hold at every time point. The time variable `t`
+must always stand under a temporal operator: a bare `o1[t] = 0` is refused as
+too open (see [Tau specifications](#tau-specifications)).
 
 An example of how to define input and output streams is the following:
 
@@ -666,13 +665,13 @@ i1 : tau := in file("input.in")
 o1 : tau := out file("output.out")
 ```
 
-The above two examples, `o1[t] = 0` and `o1[t] = i1[t]`, define one program each
+The above two examples, `G(o1[t] = 0)` and `G(o1[t] = i1[t])`, define one program each
 (there's a caveat in this statement, but we shall ignore it here). This is not
 always the case. An example
 of a Tau specification that specifies infinitely many programs is
 
 ```
-o1[t] & i1[t] = 0
+G(o1[t] & i1[t] = 0)
 ```
 because many different assignments to `o1[t]` can be chosen as valid output. Each choice
 represents one program.
@@ -682,7 +681,7 @@ are taken from. This specification says that the conjunction has to be empty.
 Clearly, you can consider more complicated specifications, e.g.:
 
 ```
-o1[t] & o1[t-1] & i1[t] = 0 || o1[t] = i1[t]
+G(o1[t] & o1[t-1] & i1[t] = 0 || o1[t] = i1[t])
 ```
 
 which states that at each point in time, either the conjunction of the current
@@ -706,7 +705,7 @@ f[n](y) := f[n - 1](y)
 which you can use in your specification as follows:
 
 ```
-o1[t] = 0 && f(i1[t])
+G(o1[t] = 0 && f(i1[t]))
 ```
 
 Also, you can use the following function definition by a recurrence relation:
@@ -793,24 +792,15 @@ the specification `F o1[t] = 0` says that there exists a time-step at which
 the output stream 1 will write `0`. When executing a Tau specification, the
 first time-step is always 0.
 
-A Tau specification without any temporal wrapper is implicitly assumed to be
-a `G` ("globally") statement.
-The same holds for each top-level conjunct, also beside temporal ones: a
-conjunct with no `always`, `sometimes`, `until`, `release`, `weak_until`, `A`,
-`E` or `-` (a bare formula, or one whose only temporal operators are `since`
-and `trigger`) holds at every step. `o2[t] = 1 && (sometimes o1[t] = 1)` reads as
-`(always o2[t] = 1) && (sometimes o1[t] = 1)`, `o1[1] = 1 && (sometimes
-o2[t] = 1)` as `(always o1[1] = 1) && (sometimes o2[t] = 1)`, and
-`(o1[t] = 1) since (o2[t-1] = 1)` must hold at every step its clause
-enforces, for `sat`, `realizable` and `run` alike. This covers conjuncts only:
-a bare formula joined to a temporal one by `||`, `->`, `<->` or `^^`, such as
-`o1[t] = 1 || (sometimes o2[t] = 1)`, is refused, and each operand needs its
-own temporal operator.
-Both readings are going to change: a coming release reads a specification at
-step 0 as written, as TLSF and LTL do, with no implicit `G` for it or for any
-of its conjuncts; until then each command warns about the conjuncts it reads as
-`G` that read a stream at a relative step (`o1[t]`, `o1[t-1]`), and writing
-the `G` keeps their meaning.
+The time variable `t` of a specification must stand under a temporal
+operator. A specification, or a conjunct of one, that reads a stream at a
+relative step (`o1[t]`, `o1[t-1]`, `[t > 2]`) outside every temporal operator
+is refused as too open, before anything is decided, run or generated: write
+the `G` that was meant, as in `G(o1[t] = 0)`. A `G` over one conjunct does not
+bind another, so `o2[t] = 1 && (sometimes o1[t] = 1)` is refused and
+`(always o2[t] = 1) && (sometimes o1[t] = 1)` is accepted. Fixed steps such as
+`o1[0] = 1` need no temporal operator, and a definition whose body reads a
+stream at a relative step is accepted where it is called under one.
 
 Formally, a specification is a (possibly empty) list of definitions followed by
 a single formula, its *main* formula, or by a term:
@@ -2371,7 +2361,7 @@ More informally, we can think of the phrase that _for all input,
 there exists output at each point in time such that the Tau specification
 can be satisfied_ (in the standard sense).
 
-The following example shows the explained quantification pattern for the Tau specification `o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 )`:
+The following example shows the explained quantification pattern for the body of the Tau specification `G(o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 ))`:
 ```
 all i1[t-2] ex o2[t-1] all i1[t] ex o1[t] o1[t] = i1[t] && ( i1[t-2] = 1 -> o2[t-1] = 1 )
 ```
@@ -4458,7 +4448,7 @@ like the type declaration (not like the dotted member paths):
 type Point = {a: sbf, b: sbf}.
 i : Point := in console.
 o : Point := out console.
-o[t] = i[t]
+always o[t] = i[t]
 ```
 
 with console input (and output) of the form:
@@ -6372,7 +6362,7 @@ opts = tau.interpreter_options()
 opts.input_remaps["i"] = i_stream
 opts.output_remaps["o"] = o_stream
 
-interpreter = tau.get_interpreter("o[t] = i[t].", opts).unwrap()
+interpreter = tau.get_interpreter("G(o[t] = i[t]).", opts).unwrap()
 for _ in range(3):
     tau.step(interpreter)
 

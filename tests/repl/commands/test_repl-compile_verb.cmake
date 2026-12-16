@@ -196,7 +196,7 @@ include(add_repl_test)
 add_raw_repl_test(compile_verb-no_spec "${TAU_RUN} compile"
 	"Usage: tau compile <spec.tau>" NO_FAIL_REGEX)
 add_raw_repl_test(compile_verb-two_specs
-	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > \"$d/a.tau\" && printf 'o1[t] = 0.\\n' > \"$d/b.tau\" && ${TAU_RUN} compile \"$d/a.tau\" \"$d/b.tau\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t] = 1).\\n' > \"$d/a.tau\" && printf 'G(o1[t] = 0).\\n' > \"$d/b.tau\" && ${TAU_RUN} compile \"$d/a.tau\" \"$d/b.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"tau compile: exactly one spec file is expected" NO_FAIL_REGEX REQUIRES hostfs)
 add_raw_repl_test(compile_verb-empty_spec
 	"d=$(mktemp -d) && : > \"$d/empty.tau\" && ${TAU_RUN} compile \"$d/empty.tau\"; r=$?; rm -rf \"$d\"; exit $r"
@@ -210,12 +210,12 @@ add_raw_repl_test(compile_verb-stdin_empty_with_output
 	"Spec file is empty: -" NO_FAIL_REGEX)
 # SDK resolution failures: none of these spawns a build
 add_raw_repl_test(compile_verb-sdk_dir_env_missing
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && TAU_SDK_DIR=$d/no_sdk ${TAU_RUN} compile \"$d/s.tau\" -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && TAU_SDK_DIR=$d/no_sdk ${TAU_RUN} compile \"$d/s.tau\" -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
 	"tau SDK not found at --sdk-dir / TAU_SDK_DIR: .*no_sdk" NO_FAIL_REGEX
 	REQUIRES hostfs subprocess)
 # the flag wins over the variable
 add_raw_repl_test(compile_verb-sdk_dir_flag_wins
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && TAU_SDK_DIR=$d/env_sdk ${TAU_RUN} compile --sdk-dir \"$d/flag_sdk\" \"$d/s.tau\" -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && TAU_SDK_DIR=$d/env_sdk ${TAU_RUN} compile --sdk-dir \"$d/flag_sdk\" \"$d/s.tau\" -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
 	"tau SDK not found at --sdk-dir / TAU_SDK_DIR: .*flag_sdk" NO_FAIL_REGEX
 	REQUIRES hostfs subprocess)
 # a platform with no SDK names the package to install
@@ -230,7 +230,7 @@ foreach(_case "debug-arm64|-linux-arm64" "debug-wasm-nothreads|-wasm32-emscripte
 		list(GET _case 1 _suffix)
 	endif()
 	add_raw_repl_test(compile_verb-no_sdk_for_${_platform}
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && ${TAU_RUN} compile \"$d/s.tau\" --preset ${_platform} -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} compile \"$d/s.tau\" --preset ${_platform} -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
 		"no SDK for ${_platform}. install tau-sdk${_suffix} or build it with ./dev preset ${_platform}"
 		NO_FAIL_REGEX REQUIRES hostfs subprocess)
 endforeach()
@@ -238,15 +238,15 @@ endforeach()
 # -D reach the configure (an unknown generator always fails it)
 if(EXISTS "${CMAKE_BINARY_DIR}/sdk/TauConfig.cmake")
 	add_raw_repl_test(compile_verb-configure_failure_is_reported
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && ${TAU_RUN} compile \"$d/s.tau\" -G NoSuchGenerator -D FOO=1 -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} compile \"$d/s.tau\" -G NoSuchGenerator -D FOO=1 -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
 		"compile: the cmake build failed" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 	add_raw_repl_test(compile_verb-generator_long_option
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && ${TAU_RUN} compile \"$d/s.tau\" --generator NoSuchGenerator --define FOO=1 -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && ${TAU_RUN} compile \"$d/s.tau\" --generator NoSuchGenerator --define FOO=1 -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
 		"compile: the cmake build failed" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 	# with --preset and TAU_SDK_DIR, the SDK of the environment drives a
 	# cross configure, which the unknown generator fails the same way
 	add_raw_repl_test(compile_verb-preset_with_sdk_dir_env
-		"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && TAU_SDK_DIR=\"${CMAKE_BINARY_DIR}/sdk\" ${TAU_RUN} compile \"$d/s.tau\" --preset debug-arm64 -G NoSuchGenerator -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && TAU_SDK_DIR=\"${CMAKE_BINARY_DIR}/sdk\" ${TAU_RUN} compile \"$d/s.tau\" --preset debug-arm64 -G NoSuchGenerator -o \"$d/prog\"; r=$?; rm -rf \"$d\"; exit $r"
 		"compile: the cmake build failed" NO_FAIL_REGEX REQUIRES hostfs subprocess)
 endif()
 
@@ -408,18 +408,18 @@ add_compile_machine_test(compile_verb-machine_historically
 # A spec named <output>.tau-build is the temporary its build writes and first
 # removes: the compile is refused and the spec kept. It was deleted.
 add_raw_repl_test(compile_verb-spec_named_like_the_temporary_is_kept
-	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > \"$d/c.tau-build\" && ${TAU_RUN} compile \"$d/c.tau-build\"; r=$?; cat \"$d/c.tau-build\"; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'G(o1[t] = 1).\\n' > \"$d/c.tau-build\" && ${TAU_RUN} compile \"$d/c.tau-build\"; r=$?; cat \"$d/c.tau-build\"; rm -rf \"$d\"; exit $r"
 	"the build writes the spec path[^~]*o1\\[t\\] = 1" NO_FAIL_REGEX REQUIRES hostfs)
 # The same spec reached through a linked directory: alias -> real, the spec
 # real/c.tau-build, the output alias/c. Compared as written, the paths
 # differed, and the spec was deleted.
 add_raw_repl_test(compile_verb-spec_through_a_linked_directory_is_kept
-	"d=$(mktemp -d) && mkdir \"$d/real\" && ln -s real \"$d/alias\" && printf 'o1[t] = 1.\\n' > \"$d/real/c.tau-build\" && ${TAU_RUN} compile \"$d/real/c.tau-build\" -o \"$d/alias/c\"; r=$?; cat \"$d/real/c.tau-build\"; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && mkdir \"$d/real\" && ln -s real \"$d/alias\" && printf 'G(o1[t] = 1).\\n' > \"$d/real/c.tau-build\" && ${TAU_RUN} compile \"$d/real/c.tau-build\" -o \"$d/alias/c\"; r=$?; cat \"$d/real/c.tau-build\"; rm -rf \"$d\"; exit $r"
 	"the build writes the spec path[^~]*o1\\[t\\] = 1" NO_FAIL_REGEX REQUIRES hostfs)
 # A native build writes no <output>.js: a spec update.js compiles to update.
 # The guard refused it. (With no SDK at --sdk-dir the build then stops.)
 add_raw_repl_test(compile_verb-native_build_of_a_js_named_spec_is_not_refused
-	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > \"$d/update.js\" && ${TAU_RUN} compile \"$d/update.js\" -o \"$d/update\" --sdk-dir \"$d/no-sdk\"; r=$?; cat \"$d/update.js\"; rm -rf \"$d\"; echo exit=$r"
+	"d=$(mktemp -d) && printf 'G(o1[t] = 1).\\n' > \"$d/update.js\" && ${TAU_RUN} compile \"$d/update.js\" -o \"$d/update\" --sdk-dir \"$d/no-sdk\"; r=$?; cat \"$d/update.js\"; rm -rf \"$d\"; echo exit=$r"
 	"o1\\[t\\] = 1" FAIL_REGEX "the build writes the spec path|the output path is the spec path" REQUIRES hostfs)
 
 # A -D value holding a semicolon reaches the configure whole.

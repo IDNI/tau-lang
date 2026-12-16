@@ -16,7 +16,7 @@ def main():
 	opts.output_remaps["o"] = o_stream
 
 	# Make the interpreter for a given specification as string
-	r = tau.get_interpreter("o[t] = i[t].", opts)
+	r = tau.get_interpreter("G(o[t] = i[t]).", opts)
 	assert r, f"Failed to create interpreter: {r.report.errors}"
 	i = r.value
 

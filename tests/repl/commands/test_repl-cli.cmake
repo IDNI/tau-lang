@@ -96,7 +96,7 @@ add_raw_repl_test(cli-missing_spec_file
 # (src/tau_stdin_node.pre.js); REQUIRES hostfs registers disabled where it does
 # not exist instead of dropping the name.
 add_raw_repl_test(cli-spec_file
-	"printf 'o[t] = i[t].\\n' > cli_spec_fixture.tau && ${TAU_RUN} cli_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_spec_fixture.tau; exit $r"
+	"printf 'G(o[t] = i[t]).\\n' > cli_spec_fixture.tau && ${TAU_RUN} cli_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_spec_fixture.tau; exit $r"
 	"No more inputs provided" NO_FAIL_REGEX REQUIRES hostfs)
 
 # A failed write ends the run even with more input buffered. With -q the
@@ -113,7 +113,7 @@ endif()
 # after it must still reach the inputs and run, rather than being consumed as
 # the flag's value and leaving the REPL open.
 add_raw_repl_test(cli-option_before_file_runs_file
-	"printf 'o[t] = i[t].\\n' > cli_order_fixture.tau && echo q | ${TAU_RUN} -q cli_order_fixture.tau; r=$?; rm -f cli_order_fixture.tau; exit $r"
+	"printf 'G(o[t] = i[t]).\\n' > cli_order_fixture.tau && echo q | ${TAU_RUN} -q cli_order_fixture.tau; r=$?; rm -f cli_order_fixture.tau; exit $r"
 	"Execution step: 0" FAIL_REGEX "Welcome to the Tau Language Framework"
 	REQUIRES hostfs)
 
@@ -123,7 +123,7 @@ add_raw_repl_test(cli-option_before_file_runs_file
 # breaks on the eof/fail guard.
 # Same REQUIRES hostfs gate as cli-spec_file above.
 add_raw_repl_test(cli-spec_file_no_quit
-	"printf 'o[t] = 0.\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
+	"printf 'G(o[t] = 0).\\n' > cli_noquit_fixture.tau && ${TAU_RUN} cli_noquit_fixture.tau < /dev/null; r=$?; rm -f cli_noquit_fixture.tau; exit $r"
 	"Press ENTER to continue" NO_FAIL_REGEX REQUIRES hostfs)
 
 # An absolute output path that does not exist yet reaches the host, even when
@@ -546,5 +546,5 @@ add_raw_repl_test(cli-evaluate_several_commands_in_one
 	"%1: T.*%2: F")
 # The console keeps the indentation it was asked for.
 add_repl_test(cli-indenting_shows_on_the_console
-	"run 1 step o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau"
+	"run 1 step G (o1[t] = { o2[t] = 0 && o3[t] = 0 }:tau)"
 	"o1\\[0\\] := always [(][\r\n]" FLAGS --indenting true)

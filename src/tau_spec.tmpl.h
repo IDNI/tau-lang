@@ -310,7 +310,8 @@ typename tree<node>::get_options tau_spec<node>::get_options() const {
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
 		.session_type_defs = &type_defs_,
-		.warn_implicit_always = warn_implicit_always_
+		.warn_implicit_always = warn_implicit_always_,
+		.check_spec_time = check_time_
 	};
 }
 template <NodeType node>
@@ -413,6 +414,7 @@ result<tref> tau_spec<node>::build_parse_tree() {
 	typename tau::get_options opts = get_options();
 	opts.infer_ba_types = false; // disable type inference for printer
 	opts.warn_implicit_always = false; // the build warns
+	opts.check_spec_time = nullptr;
 	// Feeds a display-only string, so its own signature stays fixed; it
 	// merges the parse call's report into the enclosing r instead.
 	auto ptree_to_str = [&opts, &r](tref n) {

@@ -1,54 +1,64 @@
-# A top-level conjunct with no future temporal operator is read as G (...)
-# today, also beside a temporal one (README, "implicitly assumed to be a
-# `G`"). A coming change reads a specification at step 0 only, as TLSF and LTL
-# do, so a command warns once about the conjuncts so read that read a stream
-# at the current step, naming them, and its answer stays the same.
+# Time in a specification must be bound before any rewrite or decision.
+set(_open "too open[.] Time t occurs outside a temporal operator[.] Write G [(][.][.][.][)] around the formula or use an absolute step")
+set(_answer "no future temporal operator|%[0-9]+: [TF]|o1\\[0\\] *:=")
+add_repl_test(free_time-sat_bare_stream
+	"sat o1[t]:sbf = 0"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+add_repl_test(free_time-valid_negated_atom
+	"valid !(o1[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+add_repl_test(free_time-unsat_folded_operand
+	"unsat T || (o1[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+add_repl_test(free_time-time_constraint
+	"sat [t > 2]"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+add_repl_test(free_time-run_forward_as_written
+	"run 2 steps (o1[t+1]:sbf = o2[t]:sbf)"
+	"${_open} [(]value=o1\\[t[+]1\\]" FAIL_REGEX "${_answer}" NO_TRACE)
+add_repl_test(free_time-sat_bare_conjunct_beside_sometimes
+	"sat o1[t]:sbf = 1 && F(o1[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+add_repl_test(free_time-realizable_shared_operand
+	"realizable (o1[t]:sbf = 0) && G(o1[t]:sbf = 0)"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+add_repl_test(free_time-unrealizable_core
+	"unrealizable_core o1[t]:sbf = 0 && o1[t]:sbf = 1"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+add_repl_test(free_time-explain
+	"explain o1[t]:sbf = 0 && o1[t]:sbf = 1"
+	"${_open}" FAIL_REGEX "${_answer}" NO_TRACE)
+
+# The error must precede the first output or the creation of an artifact.
+add_raw_repl_test(free_time-spec_file
+	"d=$(mktemp -d) && printf 'o1 : sbf := out console.\\no1[t] = 0.\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; echo exit=$?; rm -rf $d"
+	"${_open}" FAIL_REGEX "${_answer}|exit=0" REQUIRES hostfs)
+add_raw_repl_test(free_time-gen
+	"d=$(mktemp -d) && printf 'o1 : sbf := out console.\\no1[t] = 0.\\n' > $d/s.tau && ${TAU_RUN} gen $d/s.tau -o $d/out; echo exit=$?; test ! -e $d/out || echo generated; rm -rf $d"
+	"${_open}" FAIL_REGEX "${_answer}|exit=0|generated" REQUIRES hostfs)
+add_raw_repl_test(free_time-aiger
+	"d=$(mktemp -d) && printf 'o1[t-1]:bv[1] = 0.\\n' > $d/s.tau && ${TAU_RUN} gen --aiger $d/s.tau -o $d/c.aag; echo exit=$?; test ! -e $d/c.aag || echo generated; rm -rf $d"
+	"${_open}" FAIL_REGEX "${_answer}|exit=0|generated" REQUIRES hostfs bv)
+add_raw_repl_test(free_time-bare_argument
+	"d=$(mktemp -d) && printf 'q(x:sbf) := x = 0.\\no1 : sbf := out console.\\nq(o1[t]).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; echo exit=$?; rm -rf $d"
+	"${_open}" FAIL_REGEX "${_answer}|exit=0" REQUIRES hostfs)
+add_raw_repl_test(free_time-bare_body
+	"d=$(mktemp -d) && printf 'q(x:sbf) := o1[t]:sbf = x.\\no1 : sbf := out console.\\nq(0:sbf).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; echo exit=$?; rm -rf $d"
+	"${_open}" FAIL_REGEX "${_answer}|exit=0" REQUIRES hostfs)
+add_raw_repl_test(free_time-bound_at_call_site
+	"d=$(mktemp -d) && printf 'q(x:sbf) := o1[t]:sbf = x.\\no1 : sbf := out console.\\nG (q(0:sbf)).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
+	"o1\\[0\\] := 0" FAIL_REGEX "too open|Error" REQUIRES hostfs)
 
 set(_iaw_g "G [(][.][.][.][)]")
 set(_iaw_one "a conjunct with no future temporal operator: Tau reads it as ${_iaw_g} today; a coming change will read it at step 0 only, as TLSF and LTL do; write ${_iaw_g} around it to keep this meaning")
-set(_iaw_many "conjuncts with no future temporal operator: Tau reads each as ${_iaw_g} today; a coming change will read them at step 0 only, as TLSF and LTL do; write ${_iaw_g} around each to keep this meaning")
-# a second warning, or an error, fails a case (`.` matches a newline too; an
-# alternation such as (.|\n)* backtracks exponentially in CTest)
 set(_iaw_once "no future temporal operator.*no future temporal operator|Error")
 set(_iaw_none "no future temporal operator|Error")
 
-# no temporal operator at all
-add_repl_test(implicit_always_warning-sat_bare_stream
-	"sat o1[t]:sbf = 0"
-	"${_iaw_one} [(]value=o1\\[t\\]:sbf = 0[)]\n.*%1: T[\r\n]"
-	FAIL_REGEX "${_iaw_once}" NO_TRACE)
 # a past operator only
 add_repl_test(implicit_always_warning-realizable_past_only
 	"realizable H(o1[t]:sbf = 0)"
 	"${_iaw_one} [(]value=[^\n]*o1\\[t\\]:sbf = 0[^\n]*[)]\n.*%1: T[\r\n]"
 	FAIL_REGEX "${_iaw_once}" NO_TRACE REQUIRES ltlsynt)
-add_repl_test(implicit_always_warning-run_bare_stream
-	"run 2 steps o1[t]:sbf = 0"
-	"${_iaw_one} [(]value=o1\\[t\\]:sbf = 0[)]"
-	FAIL_REGEX "${_iaw_once}" NO_TRACE)
-
-# A bare conjunct beside a future operator is read as always too, and is
-# named: o1 is 1 at every step, so it is never 0 (devel answers T for
-# o1[0]:sbf = 1 && F(o1[t]:sbf = 0), the reading at step 0).
-add_repl_test(implicit_always_warning-sat_bare_conjunct_beside_sometimes
-	"sat o1[t]:sbf = 1 && F(o1[t]:sbf = 0)"
-	"${_iaw_one} [(]value=o1\\[t\\]:sbf = 1[)]\n.*%1: F[\r\n]"
-	FAIL_REGEX "${_iaw_once}" NO_TRACE)
-add_repl_test(implicit_always_warning-realizable_bare_conjunct_beside_sometimes
-	"realizable o2[t]:sbf = i1[t]:sbf && F(o1[t]:sbf = 1)"
-	"${_iaw_one} [(]value=o2\\[t\\]:sbf = i1\\[t\\]:sbf[)]\n.*%1: T[\r\n]"
-	FAIL_REGEX "${_iaw_once}" NO_TRACE REQUIRES ltlsynt)
-
-# A core is found by deciding subsets of the conjuncts again, and explain
-# decides the core once more: each command still warns once.
-add_repl_test(implicit_always_warning-unrealizable_core_warns_once
-	"unrealizable_core o1[t]:sbf = 0 && o1[t]:sbf = 1"
-	"${_iaw_many} [(]value=o1\\[t\\]:sbf = 0; o1\\[t\\]:sbf = 1[)]"
-	FAIL_REGEX "${_iaw_once}" NO_TRACE)
-add_repl_test(implicit_always_warning-explain_warns_once
-	"explain o1[t]:sbf = 0 && o1[t]:sbf = 1"
-	"${_iaw_many} [(]value=o1\\[t\\]:sbf = 0; o1\\[t\\]:sbf = 1[)]"
-	FAIL_REGEX "${_iaw_once}" NO_TRACE)
 
 # An update is read like a specification: the run warns once, when it reads
 # the update o2[t] = 1, and o2 is 1 from the next step on.
@@ -63,22 +73,6 @@ add_multiline_repl_test(implicit_always_warning-run_input_rule_is_silent
 	"o1\\[0\\] *:= [^\n]*o2\\[t\\]:sbf[^\n]*\n.*o1\\[2\\] *:= "
 	STDIN "disable benchmarks\\nrun 3 steps G(o1[t] = i1[t]).\\no2[t]:sbf = 1.\\no2[t]:sbf = 1.\\no2[t]:sbf = 1.\\nq\\nq\\n"
 	FAIL_REGEX "${_iaw_none}")
-
-# A specification file warns when it runs, and gen when it generates the
-# program; a call of a definition without a future operator is a bare
-# conjunct, and one of a definition written with G is not.
-add_raw_repl_test(implicit_always_warning-spec_file_warns
-	"d=$(mktemp -d) && printf 'o1 : sbf := out console.\\no1[t] = 0.\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
-	"${_iaw_one} [(]value=o1\\[t\\]:sbf = 0[)]"
-	FAIL_REGEX "${_iaw_once}" REQUIRES hostfs)
-add_raw_repl_test(implicit_always_warning-gen_warns
-	"d=$(mktemp -d) && printf 'o1 : sbf := out console.\\no1[t] = 0.\\n' > $d/s.tau && ${TAU_RUN} gen $d/s.tau -o $d/out; r=$?; rm -rf $d; exit $r"
-	"${_iaw_one} [(]value=o1\\[t\\]:sbf = 0[)]"
-	FAIL_REGEX "${_iaw_once}" REQUIRES hostfs)
-add_raw_repl_test(implicit_always_warning-spec_file_bare_definition_warns
-	"d=$(mktemp -d) && printf 'q(x:sbf) := x = 0.\\no1 : sbf := out console.\\nq(o1[t]).\\n' > $d/s.tau && ${TAU_RUN} --quit $d/s.tau < /dev/null; r=$?; rm -rf $d; exit $r"
-	"${_iaw_one} [(]value=q[(]o1\\[t\\]:sbf[)][)]"
-	FAIL_REGEX "${_iaw_once}" REQUIRES hostfs)
 
 # Controls, which devel passes too: a future operator, also in a called
 # definition, no stream, or streams at fixed positions only, give no warning,

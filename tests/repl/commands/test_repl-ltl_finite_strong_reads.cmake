@@ -211,8 +211,8 @@ edge_warning_test(warns_forward_under_negated_sometimes
 # asked negatively, or as `!=`: true where the value is missing
 edge_silent_test(silent_negated_under_always
 	"sat !F(o1[t+1]:bv[1] = 1)" finite)
-edge_warning_test(warns_bare_invariant
-	"realizable o1[t]:bv[1] = i1[t+1]:bv[1]" finite)
+edge_warning_test(warns_always_invariant
+	"realizable always (o1[t]:bv[1] = i1[t+1]:bv[1])" finite)
 edge_silent_test(silent_starred_fixed
 	"sat G([t < 2]) && G([t < 3] -> o1[3*]:bv[1] = 1)" finite)
 edge_silent_test(silent_bv_less_equal

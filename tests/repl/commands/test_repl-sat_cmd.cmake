@@ -69,19 +69,18 @@ add_repl_test(sat_cmd-oscillating_definition
 add_repl_test(sat_cmd-issue72_disjoint_support_ladder
 	"sat always ((o0[t]=1 -> o1[t]=1) && (o10[t]=1 -> o11[t]=1) && (o20[t]=1 -> o21[t]=1) && (o30[t]=1 -> o31[t]=1) && (o40[t]=1 -> o41[t]=1) && (o50[t]=1 -> o51[t]=1) && (o60[t]=1 -> o61[t]=1) && (o70[t]=1 -> o71[t]=1) && (o80[t]=1 -> o81[t]=1) && (o90[t]=1 -> o91[t]=1) && (o100[t]=1 -> o101[t]=1) && (o110[t]=1 -> o111[t]=1) && (o120[t]=1 -> o121[t]=1) && (o130[t]=1 -> o131[t]=1) && (o140[t]=1 -> o141[t]=1) && (o150[t]=1 -> o151[t]=1) && (o160[t]=1 -> o161[t]=1) && (o170[t]=1 -> o171[t]=1) && (o180[t]=1 -> o181[t]=1) && (o190[t]=1 -> o191[t]=1))"
 	": T" NO_TRACE TIMEOUT 60)
-# A spec without a temporal wrapper is implicitly `always`: a 2-bit stream
-# cannot increase forever and the environment owns i1, so these are unsat
-# like their explicit `always` spelling; `=` and `>=` are satisfiable
-# controls.
-add_repl_test(sat_cmd-issue137_bare_increase "sat o1[t]:bv[2] > o1[t-1]:bv[2]." ": F" TIMEOUT 60)
+# A bounded stream cannot keep increasing or decreasing forever.
+# The environment controls i1 and can always choose its maximum.
+# Equality and non-strict comparison have solutions.
+add_repl_test(sat_cmd-issue137_invariant_increase "sat G ([t > 0] -> o1[t]:bv[2] > o1[t-1]:bv[2])." ": F" TIMEOUT 60)
 add_repl_test(sat_cmd-issue137_always_increase "sat always o1[t]:bv[2] > o1[t-1]:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_decrease "sat o1[t]:bv[3] < o1[t-1]:bv[3]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_input "sat o1[t]:bv[2] > i1[t]:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_input_lookback "sat o1[t]:bv[2] > i1[t-1]:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_const_position "sat o1[t]:bv[2] = {1}:bv[2] && o1[1]:bv[2] = {2}:bv[2]." ": F" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_equal "sat o1[t]:bv[2] = o1[t-1]:bv[2]." ": T" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_input_geq "sat o1[t]:bv[2] >= i1[t]:bv[2]." ": T" TIMEOUT 60)
-add_repl_test(sat_cmd-issue137_bare_unsat_fast "sat o1[t]:bv[2] > {3}:bv[2]." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_decrease "sat G ([t > 0] -> o1[t]:bv[3] < o1[t-1]:bv[3])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_input "sat G (o1[t]:bv[2] > i1[t]:bv[2])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_input_lookback "sat G ([t > 0] -> o1[t]:bv[2] > i1[t-1]:bv[2])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_const_position "sat G (o1[t]:bv[2] = {1}:bv[2] && o1[1]:bv[2] = {2}:bv[2])." ": F" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_equal "sat G ([t > 0] -> o1[t]:bv[2] = o1[t-1]:bv[2])." ": T" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_input_geq "sat G (o1[t]:bv[2] >= i1[t]:bv[2])." ": T" TIMEOUT 60)
+add_repl_test(sat_cmd-issue137_invariant_unsat_fast "sat G (o1[t]:bv[2] > {3}:bv[2])." ": F" TIMEOUT 60)
 
 # issue #130: equality substitution looped forever on a representative that
 # contained its own class member and ended in std::bad_alloc
@@ -420,7 +419,7 @@ add_repl_test(sat_cmd-x_without_streams_does_not_warn
 # fixpoint implication of the temporal search is decided too. Both used to
 # be left undecided (UNKNOWN).
 add_repl_test(sat_cmd-fex_bv_arith_stream_at_t
-	"sat (fex x (x:bv[2] + o1[t]:bv[2])) = 0"
+	"sat G ((fex x (x:bv[2] + o1[t]:bv[2])) = 0)"
 	"%1: F" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES bv)
 add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 	"sat G((fex x (x:bv[8] + o1[t]:bv[8])) = 0)"
@@ -430,13 +429,13 @@ add_repl_test(sat_cmd-fex_bv_arith_always_stream_at_t
 # block that reads a constant together with a stream, nonempty for <:c> = 0
 # only, whose condition no decision computes yet.
 add_repl_test(sat_cmd-undecided_implication_stops_the_search
-	"sat (o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:sbf & <:c>:sbf = 0) }:tau)"
+	"sat G ((o1[t]:tau != 0 && o1[t]:tau <= { always (i1[t]:sbf & <:c>:sbf = 0) }:tau))"
 	"the search stopped once a fixpoint implication went undecided"
 	FAIL_REGEX "%[0-9]+: [TF]" TIMEOUT 60 REQUIRES sbf)
 # A rational between two named points is decided: sat reads some value of
 # each point, and c < d leaves room for o1.
 add_repl_test(sat_cmd-stream_between_named_points_is_sat
-	"sat (o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt)"
+	"sat G ((o1[t]:qlt > {c}:qlt && o1[t]:qlt < {d}:qlt))"
 	"%1: T" FAIL_REGEX "UNKNOWN|undecided|Error" TIMEOUT 60 REQUIRES qlt)
 # Closed formulas over fex and fall, under ex and all, at several widths.
 foreach(_case
@@ -481,7 +480,7 @@ endforeach()
 # no bound: the bitvector questions are asked, and the answer is the one of
 # no limit.
 add_repl_test(sat_cmd-bv_solve_timeout_beyond_the_clock
-	"sat all x:bv[8] ex y:bv[8] (y = x + {1}:bv[8] && o1[t]:bv[8] = y)"
+	"sat G (all x:bv[8] ex y:bv[8] (y = x + {1}:bv[8] && o1[t]:bv[8] = y))"
 	"%1: F" FLAGS --bv-solve-timeout 10000000000
 	FAIL_REGEX "limit reached|UNKNOWN|%1: T" NO_TRACE TIMEOUT 60 REQUIRES bv)
 

@@ -179,7 +179,7 @@ add_multiline_repl_test(constant_solve-least_is_lexicographic
 # value of sbf. Its refusal must reach the caller before the next step.
 add_multiline_repl_test(constant_solve-failed_choice_stops_safety_update
 	"o1\\[0\\] := 0.*${_unordered}.*the updated specification could not be decided"
-	STDIN "run 3 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0).\\nF.\\nF.\\nq\\nq\\n"
+	STDIN "run 3 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = <:c>:sbf && <:c>:sbf != 0).\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|o1\\[1\\] :=|updated specification is unsat")
 
 # A constant an update brings takes its value from the update's own text as
@@ -190,7 +190,7 @@ set(_upd "G(o2[t]:bv[2] = <:e>:bv[2] && o3[t]:bv[2] = <:d>:bv[2] && <:e> != <:d>
 set(_upd_vals "<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]")
 add_multiline_repl_test(constant_solve-update_constant_from_its_text
 	"${_upd_vals}"
-	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nq\\n"
+	STDIN "run 2 steps G(u[t] = i1[t]) && G(o1[t]:sbf = 0)\\n${_upd}.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:d>(:[a-z]+(\\[[0-9]+\\])?)? := |UNKNOWN|Assertion|Segmentation fault|terminate called")
 # The same for an update that takes effect a step after its input came:
 # its text is kept for the run, not only for the step it was read at.
@@ -204,7 +204,7 @@ add_multiline_repl_test(constant_solve-later_update_constant_from_its_text
 # emptied a file it was declared to).
 add_multiline_repl_test(constant_solve-update_takes_no_stream_of_another_input
 	"Execution step: 2[\r\n].*o1\\[2\\] *:= 0[\r\n]"
-	STDIN "run 3 steps u[t] = i1[t] && o5[t]:tau = i2[t]:tau && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = {a}:sbf).\\nG(o9[t]:sbf = <:x>:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\n"
+	STDIN "run 3 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]:tau) && G(o1[t]:sbf = 0)\\nG(o2[t]:sbf = {a}:sbf).\\nG(o9[t]:sbf = <:x>:sbf).\\nF.\\nF.\\nF.\\nF.\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o9\\[[0-9]+\\] *:=|UNKNOWN|Assertion|Segmentation fault|terminate called")
 
 # The block-condition branch on named values: a `{ }` block that reads a
@@ -260,7 +260,7 @@ foreach(_case "both@G(o9[t]:bv[2] = <:d>:bv[2] && o8[t]:bv[2] = <:e>:bv[2] && <:
 	list(GET _parts 1 _other)
 	add_multiline_repl_test(constant_solve-update_takes_its_order_from_its_own_input_${_name}
 		"<:e>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n]+<:d>(:[a-z]+(\\[[0-9]+\\])?)? := \\{ 1 \\}:bv\\[2\\][\r\n]"
-		STDIN "run 3 steps u[t] = i1[t] && o5[t]:tau = i2[t]:tau && G(o1[t]:sbf = 0)\\n${_upd}.\\n${_other}.\\nF.\\nF.\\nF.\\nF.\\nq\\n"
+		STDIN "run 3 steps G(u[t] = i1[t] && o5[t]:tau = i2[t]:tau) && G(o1[t]:sbf = 0)\\n${_upd}.\\n${_other}.\\nF.\\nF.\\nF.\\nF.\\nq\\n"
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|<:d>(:[a-z]+(\\[[0-9]+\\])?)? := 0|<:e>(:[a-z]+(\\[[0-9]+\\])?)? := \\{|UNKNOWN|Assertion|Segmentation fault|terminate called")
 endforeach()
 # A run's input with a local definition called with the run's constant is

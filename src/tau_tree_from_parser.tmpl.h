@@ -528,6 +528,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 			}
 		}
 
+		if (options.check_spec_time)
+			for (tref spec : input_specifications<node>(transformed)) {
+				TAU_TRY([[maybe_unused]] bool bound, options.check_spec_time(spec));
+			}
+
 		const tref before_scope = transformed;
 		// Rewrite G(A && G(B)) → G(A) && G(B) before semantic error check.
 		transformed = unnest_nested_always<node>(transformed);
