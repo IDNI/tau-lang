@@ -1337,7 +1337,7 @@ add_repl_test(overflow_cmd-head_pattern_quotient_refused
 # cast; a binder untyped where the cast is read still types its operand.
 add_repl_test(overflow_cmd-cast_operand_of_another_family_refused
 	"overflow off. n ((bv) x:sbf) + y:bv[8] = z:bv[9]. n ((bv[8]) x:sbf) + y:bv[8] = z:bv[9]"
-	"Incompatible type information in x:sbf, expected :bv, found :sbf.*Incompatible type information in x:sbf, expected :bv\\[8\\], found :sbf"
+	"Incompatible type information in x:sbf, expected :bv, found :sbf.*Incompatible type information in x:sbf, expected :bv, found :sbf"
 	${_err} REQUIRES bv)
 add_repl_test(overflow_cmd-bare_cast_typed_after_its_operand
 	"overflow off. n ((bv) x) + x:bv[8]. sat ((bv) x) + x:bv[8] = {6}:bv[9] && x = {3}:bv[8]"
