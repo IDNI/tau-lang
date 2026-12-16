@@ -49,7 +49,8 @@ inline std::shared_ptr<serialized_constant_output_stream>
 
 inline bool console_output_stream::put(const std::string& value) {
 	std::cout << value << std::endl;
-	return true;
+	// a closed pipe or a full disk sets the state: report it as file streams do
+	return std::cout.good();
 }
 
 // Blanks that pad @p name to @p max_length (none when it is already as long).

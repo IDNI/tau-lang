@@ -155,7 +155,7 @@ struct console_output_stream : public serialized_constant_output_stream {
 	virtual ~console_output_stream() = default;
 	/** @brief Rebuild by returning a new `console_output_stream`. */
 	virtual std::shared_ptr<serialized_constant_output_stream> rebuild() override;
-	/** @brief Write @p value and a newline to stdout; always true. */
+	/** @brief Write @p value and a newline to stdout; false when stdout failed. */
 	virtual bool put(const std::string& value) override;
 	virtual bool shows_highlighting() const override { return true; }
 };
