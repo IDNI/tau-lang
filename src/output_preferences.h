@@ -30,7 +30,9 @@ struct output_preference {
 };
 
 /// The entries of an `output-prefer` text, blanks around names and values
-/// removed. nullopt when an entry is malformed; @p bad then receives it.
+/// removed. Commas inside brackets, braces, parentheses or quotes belong to
+/// the value (`o1={ f(x,y) = 0 }` is one entry). nullopt when an entry is
+/// malformed; @p bad then receives it.
 inline std::optional<std::vector<output_preference>> parse_output_preferences(
 	const std::string& text, std::string* bad = nullptr)
 {
@@ -50,8 +52,21 @@ inline std::optional<std::vector<output_preference>> parse_output_preferences(
 	if (trim(text).empty()) return out;
 	size_t from = 0;
 	while (from <= text.size()) {
-		size_t comma = text.find(',', from);
-		if (comma == std::string::npos) comma = text.size();
+		size_t comma = from, depth = 0;
+		char quote = 0;
+		for (; comma < text.size(); ++comma) {
+			char c = text[comma];
+			if (quote) {
+				if (c == '\\') ++comma;
+				else if (c == quote) quote = 0;
+			// only a double quote opens a quoted text: ' is the complement
+			} else if (c == '"') quote = c;
+			else if (c == '(' || c == '{' || c == '[') ++depth;
+			else if (c == ')' || c == '}' || c == ']') {
+				if (depth) --depth;
+			} else if (c == ',' && !depth) break;
+		}
+		if (comma > text.size()) comma = text.size();
 		std::string entry = text.substr(from, comma - from);
 		size_t eq = entry.find('=');
 		output_preference p;
