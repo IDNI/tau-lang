@@ -338,6 +338,12 @@ TEST_SUITE("adt flatten refs") {
 		// because of anything adt_flatten does.
 		CHECK(flat(PT "ex x:Point $X:Point = x.").has_error());
 	}
+	TEST_CASE("capture binder with a declared type") {
+		// a capture binder is a leaf with no head: flattening must keep it
+		// as the binder and leave the quantifier otherwise unchanged
+		check_flat(PT "ex $X $X = 0.", "ex $X $X = 0.");
+		check_flat(PT "all $X $X = 0.", "all $X $X = 0.");
+	}
 	TEST_CASE("fp_fallback with tuple-typed content fails") {
 		CHECK(flat(PT "g(v) := v = 0. ex x:Point (g(1) fallback x) = 0.").has_error());
 	}

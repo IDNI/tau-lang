@@ -610,10 +610,13 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 	// Only the quantifier's own name is scoped to it. Another name annotated
 	// in the body is typed by the scope that binds it, or by the global
 	// scope when it is free, which collected the annotation already.
-	if (tau::get(bound_var).is(tau::variable)) {
+	// A capture binder (`ex $X ...`) has no name or type of its own: it
+	// binds nothing here, so no annotation of the body is scoped to it.
+	const bool var_binder = tau::get(bound_var).is(tau::variable);
+	if (var_binder) {
 		const adt_scope_key own = adt_flatten_var_key<node>(tau::get(bound_var).first());
 		std::erase_if(local, [own](const auto& e) { return e.first != own; });
-	}
+	} else local.clear();
 	// Mark this scope's own bound variable (not any other annotation found
 	// while scanning the body) as the one whose flattened occurrences may
 	// stay bare, or as hiding an outer tuple of its name -- see
@@ -621,27 +624,31 @@ result<tref> adt_flatten_rewrite_quantifier(tref n, size_t nt,
 	adt_flatten_bind<node>(bound_var, reg, local);
 	scopes.push_back(std::move(local));
 
-	TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(bound_var, reg, scopes));
-
 	std::vector<tref> member_vars;
-	switch (res.kind) {
-	case adt_resolution<node>::k_not_adt:
+	if (!var_binder) {
+		// a capture is a leaf with no head to resolve; keep it as the binder
 		member_vars.push_back(bound_var);
-		break;
-	case adt_resolution<node>::k_alias:
-		member_vars.push_back(res.locally_typed
-			? tau::get(tau::variable, tau::get(bound_var).first(), res.alias_target)
-			: bound_var);
-		break;
-	case adt_resolution<node>::k_full_leaf:
-		member_vars.push_back(adt_flatten_build_flat_var<node>(
-			res.head, res.flat_name, res.base_type, true));
-		break;
-	case adt_resolution<node>::k_partial:
-		for (auto& m : res.members)
+	} else {
+		TAU_TRY(adt_resolution<node> res, adt_resolve_var<node>(bound_var, reg, scopes));
+		switch (res.kind) {
+		case adt_resolution<node>::k_not_adt:
+			member_vars.push_back(bound_var);
+			break;
+		case adt_resolution<node>::k_alias:
+			member_vars.push_back(res.locally_typed
+				? tau::get(tau::variable, tau::get(bound_var).first(), res.alias_target)
+				: bound_var);
+			break;
+		case adt_resolution<node>::k_full_leaf:
 			member_vars.push_back(adt_flatten_build_flat_var<node>(
-				res.head, m.name, m.base_type, true));
-		break;
+				res.head, res.flat_name, res.base_type, true));
+			break;
+		case adt_resolution<node>::k_partial:
+			for (auto& m : res.members)
+				member_vars.push_back(adt_flatten_build_flat_var<node>(
+					res.head, m.name, m.base_type, true));
+			break;
+		}
 	}
 
 	TAU_TRY(tref new_body, adt_flatten_rewrite<node>(body, reg, scopes, ctx));
