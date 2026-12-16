@@ -570,9 +570,15 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		if (options.warn_implicit_always && !fragment)
 			warn_implicit_always_of_input<node>(transformed, r);
 		transformed = scope_bare_clauses<node>(transformed);
+		if (options.before_shift) *options.before_shift = transformed;
 		{
 			std::optional<defer_past_forward_shift_scope> defer;
 			if (options.defer_past_forward_shift) defer.emplace();
+			// a formula a decision or a run takes starts at step 0, and
+			// any other formula of the input keeps the old grouping of
+			// its always statements
+			std::optional<start_reads_at_zero_scope> zero;
+			if (options.check_spec_time) zero.emplace();
 			TAU_TRY(transformed,
 				shift_forward_references<node>(transformed));
 		}
