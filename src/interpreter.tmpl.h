@@ -7321,8 +7321,18 @@ result<typename interpreter<node>::update_plan>
 			while (end < name.size() && std::isdigit(
 				(unsigned char)name[end])) ++end;
 			if (end == 2) return;
-			next_w = std::max(next_w,
-				std::stoi(name.substr(2, end - 2)) + 1);
+			// An update may name any w_<digits> stream (only the spec's
+			// streams are checked as reserved), so the digit run is no
+			// number std::stoi may be trusted with: it throws past int
+			// and +1 overflows at INT_MAX. The witnesses count up from a
+			// small number, so a name past this bound can never collide
+			// with one and is skipped.
+			constexpr int witness_bound = 1'000'000;
+			int n = 0;
+			for (size_t i = 2; i < end && n <= witness_bound; ++i)
+				n = n * 10 + (name[i] - '0');
+			if (n > witness_bound) return;
+			next_w = std::max(next_w, n + 1);
 		};
 		for (const auto& [v, _] : ctx.outputs)
 			see(get_var_name<node>(v->get()));
