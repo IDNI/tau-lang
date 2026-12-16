@@ -468,89 +468,6 @@ TEST_SUITE("ABA oracle correctness") {
 	}
 }
 
-// ── ocLTL runtime-alignment design, Mechanism 1(a): shadow shape match ──────
-//
-// match_ocltl_swap_shape/ocltl_phi_delta_direct are wired behind
-// aba_existential_feasible in SHADOW mode only. These tests pin the shape
-// matcher's recognition of the structured atoms real callers build, and
-// confirm the closed form's sigma=rho=all-false instantiation is unsound
-// against the solver on the simplest possible case a consistency-pruning
-// caller would actually pass.
-// The match of @p fm; deciding it must not fail.
-static std::optional<ocltl_swap_match> swap_match(tref fm) {
-	auto matched = match_ocltl_swap_shape<node_t>(fm);
-	REQUIRE(matched.has_value());
-	return matched.value();
-}
-
-TEST_SUITE("ocltl phi_delta synthesis-time shape match (shadow, Mechanism 1(a))") {
-
-	TEST_CASE("match_ocltl_swap_shape recognizes a same-side coordinate equality") {
-		tref atom = parse_wff_or_fail("o1[t]:tau = o1[t-1]:tau");
-		REQUIRE(atom != nullptr);
-		auto match = swap_match(atom);
-		REQUIRE(match.has_value());
-		CHECK(match->atoms.size() == 1);
-		CHECK(match->D == 1); // the atom is asserted (not negated)
-	}
-
-	TEST_CASE("match_ocltl_swap_shape refuses a non-atomless (bv) atom") {
-		tref atom = parse_wff_or_fail("o1[t]:bv[8] = i1[t]:bv[8]");
-		REQUIRE(atom != nullptr);
-		CHECK_FALSE(swap_match(atom).has_value());
-	}
-
-	TEST_CASE("match_ocltl_swap_shape refuses a disjunction") {
-		tref fm = parse_wff_or_fail("(o1[t]:tau = o1[t-1]:tau) || (o1[t]:tau = {T.}:tau)");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(swap_match(fm).has_value());
-	}
-
-	TEST_CASE("match_ocltl_swap_shape drops a coordinate equal to itself") {
-		tref fm = parse_wff_or_fail("(o1[t]:tau = o1[t]:tau) && (o1[t]:tau = o1[t-1]:tau)");
-		REQUIRE(fm != nullptr);
-		auto match = swap_match(fm);
-		REQUIRE(match.has_value());
-		CHECK(match->atoms.size() == 1);
-		CHECK(match->D == 1);
-	}
-
-	TEST_CASE("match_ocltl_swap_shape refuses a coordinate unequal to itself") {
-		tref fm = parse_wff_or_fail("(o1[t]:tau != o1[t]:tau) && (o1[t]:tau = o1[t-1]:tau)");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(swap_match(fm).has_value());
-	}
-
-	TEST_CASE("known disagreement: phi_delta(sigma=rho=all-false) vs the "
-	          "solver on a trivially-satisfiable single-coordinate constant")
-	{
-		// o1[t] = {T.}, required to hold: trivially satisfiable (set
-		// o1[t] := the algebra's own unit) -- the solver must say so.
-		// atomless2.tau's own atoms include exactly this shape 4 times
-		// (o1[t]/o2[t] each compared to {T.} and {F.}).
-		tref atom = parse_wff_or_fail("o1[t]:tau = {T.}:tau");
-		REQUIRE(atom != nullptr);
-		bool solver_answer = aba_feasible(atom);
-		CHECK(solver_answer == true);
-
-		auto match = swap_match(atom);
-		REQUIRE(match.has_value());
-		size_t k_sigma = match->dims.d_m + match->dims.d_x;
-		std::vector<bool> sigma(size_t{1} << k_sigma, false);
-		std::vector<bool> rho(size_t{1} << match->dims.d_y, false);
-		bool closed_form = ocltl_phi_delta_direct(
-			match->dims, match->atoms, sigma, rho, match->D);
-
-		// Pinned as a regression: phi_delta(all-false,all-false,D) asks
-		// whether tau's OWN restriction to sigma/rho EXACTLY equals the
-		// totally-generic, no-coincidence type -- any atom that is a real
-		// constraint contradicts that by construction, so the closed form
-		// wrongly says infeasible here.
-		CHECK(closed_form == false);
-		CHECK(closed_form != solver_answer);
-	}
-}
-
 // ── 6. Safety regression ─────────────────────────────────────────────────────
 
 TEST_SUITE("Safety fragment regression") {
@@ -5655,25 +5572,6 @@ TEST_SUITE("Cross-step window oracle") {
 }
 
 
-// Opt-in (phi-delta-crosscheck, TAU_PHI_DELTA_CROSSCHECK=1): reports the Mechanism 1(a) shadow
-// crosscheck's aggregate counters (ocltl_swap_stats()) accumulated over
-// every aba_existential_feasible call this test binary made. Placed last
-// (source order) so it reads totals after every other test case has run.
-TEST_SUITE("ocltl phi_delta swap: aggregate crosscheck report (opt-in)") {
-	TEST_CASE("report ocltl_swap_stats() accumulated over this binary's run") {
-		if (!phi_delta_crosscheck_param) {
-			MESSAGE("phi-delta-crosscheck is off; skipping");
-			return;
-		}
-		auto& s = ocltl_swap_stats();
-		MESSAGE("aba_existential_feasible calls=", s.total_calls.load(),
-			" phi_delta-eligible=", s.eligible.load(),
-			" ineligible=", s.ineligible.load(),
-			" agree=", s.agree.load(), " disagree=", s.disagree.load());
-		CHECK(s.disagree.load() == 0);
-	}
-}
-
 // ── LT-3 / LT-4: the ABA oracle's guard feasibility check ────────────────────
 //
 // `guard_is_aba_feasible` is the oracle that decides whether a strategy edge
@@ -6640,37 +6538,6 @@ TEST_SUITE("LTL(ABA) strategy against the data: undecided inputs") {
 		auto r2 = strategy_wins_on_data<node_t>(dangling, rounds);
 		REQUIRE(r2.has_value());
 		CHECK(r2.value() == strategy_data_verdict::undecided);
-	}
-}
-
-TEST_SUITE("ocltl phi_delta shape match: more shapes") {
-
-	TEST_CASE("a conjunction of two literals gives two asserted atoms") {
-		tref fm = parse_wff_or_fail("(o1[t]:tau = o1[t-1]:tau) && (o2[t]:tau = {F.}:tau)");
-		REQUIRE(fm != nullptr);
-		auto m = swap_match(fm);
-		REQUIRE(m.has_value());
-		CHECK(m->atoms.size() == 2);
-		CHECK(m->D == 3);
-	}
-
-	TEST_CASE("a literal that folds to true adds no atom, one that folds to "
-		"false is not this shape")
-	{
-		tref taut = parse_wff_or_fail("(o1[t]:tau = o1[t]:tau) && (o2[t]:tau = {T.}:tau)");
-		REQUIRE(taut != nullptr);
-		auto m = swap_match(taut);
-		REQUIRE(m.has_value());
-		CHECK(m->atoms.size() == 1);
-		tref contra = parse_wff_or_fail("o1[t]:tau != o1[t]:tau");
-		REQUIRE(contra != nullptr);
-		CHECK_FALSE(swap_match(contra).has_value());
-	}
-
-	TEST_CASE("a constant that is neither zero nor one is not this shape") {
-		tref fm = parse_wff_or_fail("o1[t]:tau = {o5[t] = 0.}:tau");
-		REQUIRE(fm != nullptr);
-		CHECK_FALSE(swap_match(fm).has_value());
 	}
 }
 

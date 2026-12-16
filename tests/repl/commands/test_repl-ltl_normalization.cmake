@@ -1,6 +1,6 @@
 #
 # The options that steer the feasibility checks of the LTL(ABA) pipeline
-# (phi-delta-crosscheck, ltl-max-observations) leave every
+# (ltl-max-observations; phi-delta-crosscheck, which is retired) leave every
 # verdict as it is, and the step-counter encoding of fixed-position atoms
 # tells a stream from a longer name ending in it. The AIGER export turns
 # each comparison of bv[1] terms into a Boolean formula over the bits of
@@ -14,9 +14,9 @@
 include(add_repl_test)
 include(tau_repl_pack)
 
-# The shadow check of the closed form of Phi_Delta runs on every matching
-# conjunction of sbf atoms and changes no verdict; an atom against 1 is no
-# matching shape.
+# phi-delta-crosscheck is retired: the closed form of Phi_Delta it compared
+# against the solver is gone, so the option parses, changes no verdict and
+# its help says so.
 add_repl_test(ltl_normalization-phi_delta_crosscheck_keeps_realizable
 	"set phi-delta-crosscheck true. realizable G(F(o1[t]:sbf = 0)) && G(F(o1[t]:sbf != 0))"
 	": T" REQUIRES ltlsynt)
