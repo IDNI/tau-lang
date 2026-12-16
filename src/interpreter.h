@@ -619,7 +619,9 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// S auxiliary anchors (see seed_since_aux_bits). The spec
 	/// (`original_spec`, `ubt_ctn`, `cached_solution`, IO streams) is
 	/// preserved -- only the execution snapshot is reset.
-	/// @return The re-seeding result.
+	/// A revised game solved as a safety formula at step zero uses the
+	/// corresponding executable partition and anchors on restart.
+	/// @return The result of preparing and seeding the execution state.
 	result<void> reset();
 
 	/// @brief Pre-populate `memory` with the strong-past anchors of the
@@ -932,6 +934,15 @@ struct interpreter : live_registry<interpreter<node>> {
 	std::vector<std::string> since_aux_anchor_;
 
 private:
+	/// Prepare the execution state of one safety clause at step zero.
+	/// The caller owns the streams. A rejected clause lets the caller try
+	/// the next one. A failure to initialize a selected strategy does not.
+	static result<interpreter> prepare_safety_clause(tref clause,
+		const io_context<node>& ctx,
+		std::vector<std::pair<htref, htref>> constants,
+		const std::optional<ltl_aba_solution<node>>& solution,
+		const std::vector<std::string>& anchors, bool& rejected);
+
 	/// Counts applied updates; see spec_revision().
 	size_t spec_revision_ = 0;
 
