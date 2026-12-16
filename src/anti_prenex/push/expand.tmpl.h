@@ -152,7 +152,7 @@ size_t read_order_atom(const arith_reading<node>& r, const block& xs,
 		|| !r.form(1 - o.side).terms.empty()) return 1;
 	case_var& v = vs[place<node>(xs, o.x)];
 	if (!v.bounds) v.bounds.emplace(isolate_detail::end_group{ std::nullopt,
-		0, modular_word(a.width()), -modular_word(a.width(), 1) });
+		true, 0, modular_word(a.width()), -modular_word(a.width(), 1) });
 	const bool lower = (o.side == 0) == r.negated();
 	isolate_detail::add_end(*v.bounds, lower, !r.negated(),
 		r.form(1 - o.side));

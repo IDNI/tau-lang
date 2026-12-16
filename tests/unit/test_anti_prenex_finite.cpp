@@ -3842,10 +3842,10 @@ TEST_CASE("S19: WINDOW FM declines") {
 		"!({ 3 }:bv[5] < x:bv[5]) "
 			"&& !({ 9 }:bv[5] < x:bv[5] * { 3 }:bv[5] + t:bv[5]) "
 			"&& x:bv[5] * { 2 }:bv[5] = u:bv[5]",
-		// `x` on both sides with a coefficient other than ±1
+		// `x` on both sides with two coefficients
 		"!({ 3 }:bv[5] < x:bv[5]) "
 			"&& x:bv[5] * { 2 }:bv[5] + t:bv[5] "
-			"< x:bv[5] * { 2 }:bv[5] + t:bv[5] + { 9 }:bv[5]",
+			"< x:bv[5] * { 6 }:bv[5] + t:bv[5] + { 9 }:bv[5]",
 		// ... and with opposite signs
 		"!({ 3 }:bv[5] < x:bv[5]) "
 			"&& x:bv[5] * { 3 }:bv[5] + t:bv[5] "
@@ -8019,6 +8019,204 @@ TEST_CASE("S37: the targets, both pivot orders") {
 			else check_atoms(iso.indep, { "!(b:bv[8]' < a:bv[8]).",
 				"!(l:bv[8] < a:bv[8] + b:bv[8])." });
 		}
+}
+
+TEST_CASE("S37: x on both sides with one coefficient is an arc, against "
+	"brute force at bv[3] and bv[4]")
+{
+	// Beside the window `x ≤ 1`, the arc of `a·x ⊞ t` HELLY or WINDOW FM
+	// takes, its length `F ⊟ a` or `a ⊟ 1` meeting WINDOW FM's conditions.
+	for (size_t n : { size_t{3}, size_t{4} }) {
+		const words b{ n };
+		const uint64_t half = uint64_t{1} << (n - 1);
+		const std::string x = b.w("x"), t = b.w("t");
+		for (uint64_t a : { uint64_t{1}, uint64_t{2}, half }) {
+			const std::string ax = a == 1 ? x : x + " * " + b.k(a);
+			const std::string lit = b.lt(ax + " + " + t, ax + " + " + t
+				+ " + " + b.k(a));
+			for (const std::string& l : { lit, "!(" + lit + ")" })
+				check_helly(b.le(x, b.k(1)) + " && " + l, n);
+		}
+		// `2ⁿ⁻¹·x` against `−2ⁿ⁻¹·x` is one coefficient.
+		const std::string hx = x + " * " + b.k(half);
+		check_helly(b.le(x, b.k(1)) + " && " + b.lt(hx + " + " + t, t + " + "
+			+ b.k(half) + " - " + hx), n);
+	}
+}
+
+TEST_CASE("S37: x on both sides with the coefficient 2 is one scaled arc") {
+	const std::string body = "!({ 3 }:bv[5] < x:bv[5]) "
+		"&& x:bv[5] * { 2 }:bv[5] + t:bv[5] "
+		"< x:bv[5] * { 2 }:bv[5] + t:bv[5] + { 9 }:bv[5]";
+	check_helly(body, 5);
+	const auto iso = arcs_off(body);
+	REQUIRE(iso.has_value());
+	check_atoms(iso->indep, { "t:bv[5] + { 6 }:bv[5] < { 29 }:bv[5]." });
+}
+
+TEST_CASE("S37: THE PAIR MERGE takes one end of x on both sides") {
+	auto body = [](size_t n, bool right, bool left) {
+		const std::string w = ":bv[" + std::to_string(n) + "]";
+		std::string r = "x" + w + " + t" + w + " < x" + w + " + u" + w;
+		if (right) r += " && !(h" + w + " < x" + w + " + u" + w + ")";
+		if (left) r += " && !(x" + w + " + t" + w + " < w" + w + ")";
+		return r;
+	};
+	// A partner on one side: that side merges, one arc, HELLY's guards.
+	for (size_t n : { size_t{3}, size_t{4} })
+		for (bool right : { true, false }) check_helly(body(n, right, !right),
+			n);
+	{
+		fixture f = make(ex_x(body(8, true, false)).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, {
+			"!(u:bv[8] - t:bv[8] - { 1 }:bv[8] = { 255 }:bv[8]).",
+			"!(h:bv[8] < u:bv[8] - t:bv[8])." });
+	}
+	{
+		fixture f = make(ex_x(body(8, false, true)).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
+			"!(t:bv[8] - u:bv[8] - { 1 }:bv[8] < w:bv[8])." });
+	}
+	SUBCASE("a partner on both sides: the left one merges") {
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string src = body(n, true, true);
+			CAPTURE(src);
+			fixture f = make(ex_x(src).c_str());
+			const auto iso = isolate(f);
+			CHECK(iso.X.empty());
+			CHECK(bv_equivalent(isolated(iso), brute_ex_x(src, n)));
+		}
+		fixture f = make(ex_x(body(8, true, true)).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
+			"!(t:bv[8] - u:bv[8] - { 1 }:bv[8] < w:bv[8]).",
+			"!(h:bv[8] < w:bv[8] + u:bv[8] - t:bv[8]) "
+				"|| !(t:bv[8] - w:bv[8] - u:bv[8] - { 1 }:bv[8] "
+				"< t:bv[8] - w:bv[8] - u:bv[8])." });
+	}
+	SUBCASE("two literals sharing a side form, no partner: each its left") {
+		// Read on their left sides, `x ⊞ t` and `x ⊞ u`, they make two arcs.
+		auto shared = [](size_t n) {
+			const std::string w = ":bv[" + std::to_string(n) + "]";
+			return "x" + w + " + t" + w + " < x" + w + " + u" + w + " && x" + w
+				+ " + u" + w + " < x" + w + " + w" + w;
+		};
+		for (size_t n : { size_t{3}, size_t{4} }) {
+			const std::string src = shared(n);
+			CAPTURE(src);
+			check_no_helly(src);
+			fixture f = make(ex_x(src).c_str());
+			const auto iso = isolate(f);
+			CHECK(iso.X.empty());
+			CHECK(bv_equivalent(isolated(iso), brute_ex_x(src, n)));
+		}
+		fixture f = make(ex_x(shared(8)).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
+			"!(u:bv[8] - w:bv[8] = { 0 }:bv[8]).",
+			"!(u:bv[8] - w:bv[8] - { 1 }:bv[8] < u:bv[8] - t:bv[8]) "
+				"|| !(t:bv[8] - u:bv[8] - { 1 }:bv[8] < t:bv[8] - u:bv[8])." });
+	}
+}
+
+TEST_CASE("S37: x ⊞ y < x ⊞ z with y, and z, in the block") {
+	SUBCASE("y under a product: x leaves, y stays") {
+		fixture f = make("ex x ex y (x:bv[8] + y:bv[8] < x:bv[8] + z:bv[8] "
+			"&& y:bv[8] * y:bv[8] = c:bv[8]).");
+		const auto iso = isolate(f);
+		CHECK(same_list(iso.X, { f.P[1] }));
+		check_against_source(isolated(iso), f);
+		check_atoms_under(ap::simplified_and_join<node_t>(iso.conjuncts),
+			"ex y", { "y:bv[8] * y:bv[8] = c:bv[8]", "!(y:bv[8] = z:bv[8])" });
+	}
+	const std::string two = "x:bv[3] + y:bv[3] < x:bv[3] + z:bv[3] "
+		"&& !(x:bv[3] + y:bv[3] < a:bv[3])";
+	{
+		fixture f = make(("ex x ex y (" + two + ").").c_str());
+		const auto iso = isolate(f);
+		CHECK(iso.X.empty());
+		CHECK(bv_equivalent(isolated(iso), brute_ex_xy(two, 3)));
+	}
+	for (const char* src : {
+		"ex x ex y (x:bv[8] + y:bv[8] < x:bv[8] + z:bv[8] "
+			"&& !(x:bv[8] + y:bv[8] < a:bv[8])).",
+		"ex x ex y ex z (x:bv[8] + y:bv[8] < x:bv[8] + z:bv[8] "
+			"&& !(x:bv[8] + y:bv[8] < a:bv[8]) && !(z:bv[8] < b:bv[8]))." })
+	{
+		CAPTURE(src);
+		fixture f = make(src);
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(a:bv[8] = { 255 }:bv[8])." });
+	}
+}
+
+TEST_CASE("S37: x on both sides of a half, and a degenerate atom") {
+	auto split = [](size_t n) {
+		const std::string w = ":bv[" + std::to_string(n) + "]";
+		return "max(x" + w + " + t" + w + ", a" + w + ") < x" + w + " + u" + w;
+	};
+	// `x ⊞ t < x ⊞ t ⊟ 1` holds at `x ⊞ t = 0` alone.
+	auto equation = [](size_t n) {
+		const std::string w = ":bv[" + std::to_string(n) + "]";
+		return "x" + w + " + t" + w + " < x" + w + " + t" + w + " - { 1 }" + w
+			+ " && x" + w + " + v" + w + " < w" + w;
+	};
+	for (size_t n : { size_t{3}, size_t{4} })
+		for (const std::string& src : { split(n), equation(n) }) {
+			CAPTURE(src);
+			fixture f = make(ex_x(src).c_str());
+			const auto iso = isolate(f);
+			CHECK(iso.X.empty());
+			CHECK(bv_equivalent(isolated(iso), brute_ex_x(src, n)));
+		}
+	{
+		fixture f = make(ex_x(split(8)).c_str());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "!(t:bv[8] - u:bv[8] = { 0 }:bv[8]).",
+			"!(a:bv[8] = { 255 }:bv[8]).",
+			"!(t:bv[8] - u:bv[8] - { 1 }:bv[8] < t:bv[8] + a:bv[8] - u:bv[8] "
+				"+ { 1 }:bv[8]) || !({ 254 }:bv[8] - a:bv[8] "
+				"< u:bv[8] - t:bv[8] - a:bv[8] - { 1 }:bv[8])." });
+	}
+	fixture f = make(ex_x(equation(8)).c_str());
+	const auto iso = isolate(f);
+	check_eliminated(iso, f);
+	check_atoms(iso.indep, { "!(w:bv[8] = { 0 }:bv[8]).",
+		"!(w:bv[8] - { 1 }:bv[8] < v:bv[8] - t:bv[8]) "
+			"|| t:bv[8] - v:bv[8] = { 0 }:bv[8]." });
+}
+
+TEST_CASE("S37: x on both sides that stays declined") {
+	for (const char* src : {
+		// two coefficients
+		"ex x (x:bv[8] + t:bv[8] < x:bv[8] * { 3 }:bv[8] + u:bv[8] "
+			"&& !(x:bv[8] < h:bv[8])).",
+		"ex x (x:bv[8] + t:bv[8] < u:bv[8] - x:bv[8] "
+			"&& !(x:bv[8] < h:bv[8])).",
+		// inside a negative tree
+		"ex x (!(x:bv[8] + t:bv[8] < x:bv[8] + u:bv[8] "
+			"&& x:bv[8] + v:bv[8] < w:bv[8]) && !(h:bv[8] < x:bv[8]))." })
+	{
+		check_declined(src);
+	}
+	SUBCASE("beside a pivot two coefficients at its valuation are read") {
+		fixture f = make("ex x (x:bv[4] * { 2 }:bv[4] = { 2 }:bv[4] "
+			"&& !(x:bv[4] = { 1 }:bv[4]) && x:bv[4] * { 2 }:bv[4] + t:bv[4] "
+			"< x:bv[4] * { 6 }:bv[4] + u:bv[4]).");
+		CHECK(safe_pass(f).has_value());
+		const auto iso = isolate(f);
+		check_eliminated(iso, f);
+		check_atoms(iso.indep, { "t:bv[4] + { 2 }:bv[4] < u:bv[4] "
+			"+ { 6 }:bv[4]." });
+	}
 }
 
 } // TEST_SUITE

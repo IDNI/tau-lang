@@ -3192,9 +3192,18 @@ ENDS. A literal holding `x` gives it an END when it bounds a FORM of `x`,
 - a BOUNDARY disequation, `¬(x = 0)` or `¬(x = 2ⁿ − 1)`, the BOUNDARY
   spelling (§3) of `0 < x` or `x < 2ⁿ − 1`: the form `x`, the strict lower
   end `0` or the strict upper end `2ⁿ − 1`;
-- an order atom `α < β` with no end on the form `x` as written, its
-  occurrences of `x` affine or scaled, on one side or on both, READ
-  THROUGH A SPELLING: `α < β` is exactly each of `α < α ⊟ β`,
+- an order atom `α < β` holding `x` on both sides, each side affine or
+  scaled, with ONE coefficient — `2ⁿ⁻¹·x` against `−2ⁿ⁻¹·x` is one —
+  READ ON ITS SIDES: the second spelling `α < α ⊟ β` gives the form of
+  `α` the end `α ⊟ β`, the third `β ⊟ α ⊟ 1 < β` the form of `β` the
+  end `β ⊟ α ⊟ 1`, each the difference of the two rests, read as the
+  written end above: `x ⊞ t < x ⊞ u` gives `x ⊞ t` the strict upper end
+  `t ⊟ u` and `x ⊞ u` the strict lower end `u ⊟ t ⊟ 1`, each exactly the
+  literal (below). Two coefficients (`x ⊞ t < 3 × x ⊞ u`,
+  `x ⊞ t < u ⊟ x`) leave no end on any form;
+- an order atom `α < β` with no end on the form `x` as written or on a
+  side, its occurrences of `x` affine or scaled, on one side or on both,
+  READ THROUGH A SPELLING: `α < β` is exactly each of `α < α ⊟ β`,
   `β ⊟ α ⊟ 1 < β`, `β′ < α′`, `(α ⊟ β)′ < α′` and `β′ < α ⊟ β`, and one
   of these whose one side has the form `x` and whose other side is free
   of `x` gives the end on the form `x`, read as the written end above,
@@ -3207,8 +3216,11 @@ ENDS. A literal holding `x` gives it an END when it bounds a FORM of `x`,
   `β ⊟ α ⊟ 1` wrap exactly when `α < β` fails, and `v ↦ v′` reverses the
   order.
 
-The ends of one literal are kept together, its end as written first, and
-a literal has at most one end on the form `x`.
+The ends of one literal are kept together: its end as written, or its
+two side ends, the left one first, then an end on the form `x` read
+through a further spelling. A literal has at most one end on the form
+`x`, the end of a side when that side is the form `x`. A side end on
+another form carries no term: the arcs alone read it, by its form.
 A GROUP is the set of ends on one form, two forms the same when they have
 the same coefficient and the same rest, its constant included, the side
 ignored. The ends of
@@ -3217,9 +3229,10 @@ ignored. The ends of
 the one on the form it reads: COUNT's BOUND GROUPS are the groups'
 written ends; a PLAIN BOUND of `x`, FM's BOUND, is an end on the form `x`,
 written, BOUNDARY or read through a spelling, and a bound on a range
-term's operand `p` a written end on `p`'s form; THE PAIR MERGE takes a
-group's first written lower and first written upper end; the SOURCES of
-the STATIC RANGES and THE MONOTONE MOVE's bounds are the ends on the
+term's operand `p` a written end on `p`'s form; THE PAIR MERGE takes
+one end of each literal, its written end or one of its side ends, and
+merges a group's first lower and first upper end so taken; the SOURCES
+of the STATIC RANGES and THE MONOTONE MOVE's bounds are the ends on the
 form `x`.
 
 THE DIRECTION of a literal in `x`, UP or DOWN, is read on demand by THE
@@ -3962,18 +3975,18 @@ drops as `T`.
 
 **The arcs**, which HELLY, WINDOW FM, ANCHORED ENDS and ARCS read alike:
 every occurrence of `x` read and each in
-- an order atom with `a × x ⊞ t` on one side, `a ≠ 0`, and a side `u` free
-  of `x` on the other — the affine or scaled form `(a, t)`, the complement
-  `x′` read as `−x − 1` through the complement bridge;
-- an order atom with `x ⊞ t` on one side and `x ⊞ u` on the other, or
-  `t ⊟ x` and `u ⊟ x`: one sign of `x` on both sides; or
+- an order atom with an END (the reading, above) as written or on a
+  side: `a × x ⊞ t` on one side, `a ≠ 0`, and a side `u` free of `x` on
+  the other — the affine or scaled form `(a, t)`, the complement `x′` read
+  as `−x − 1` through the complement bridge — or `x` on both sides with
+  one coefficient, read as the end of one of its sides; or
 - a ring-linear disequation `¬(a·x + q = 0)`, `a` odd, the BOUNDARY
   disequations `¬(x = 0)` and `¬(x = 2ⁿ − 1)` among them.
 
-Opposite signs of `x` on the two sides of one atom (`x ⊞ t < u ⊟ x`,
-`x′ < x`), a coefficient other than `±1` on both sides, an even
-disequation, a slot, a Boolean side and an equation decline: the values of
-`x` they leave need not be an arc.
+`x` on both sides of one atom with two coefficients (`x ⊞ t < u ⊟ x`,
+`x′ < x`, `x ⊞ t < 3 × x ⊞ u`), an even disequation, a slot, a Boolean
+side and an equation decline: the values of `x` they leave need not be an
+arc.
 
 Each literal is an ARC under an `x`-free GUARD `g`, `g ∧ (b × x ⊟ s ≤ d)`:
 the `x` whose multiple `b·x` is one of the `d ⊞ 1` values
@@ -3989,25 +4002,30 @@ coefficient `b`. A UNIT arc has `b = 1`, the arcs of the table below; with
 | `¬(u < x ⊞ t)` | — | `⊟t` | `u` |
 | the same four with `t ⊟ x` | the same | `t ⊟ s₀ ⊟ d`, `s₀` the start of the row at `t = 0` | the same |
 | `¬(a·x + q = 0)`, `a` odd | — | `τ ⊞ 1`, `τ = −a⁻¹·q` | `F ⊟ 1` |
-| `x ⊞ t < x ⊞ u` | `¬(u = t)` | `⊟t` | `F ⊟ (u ⊟ t)` |
-| `¬(x ⊞ t < x ⊞ u)` | — | `⊟u` | `(u ⊟ t) ⊟ 1`, the full circle at `u = t` |
-| `t ⊟ x < u ⊟ x` | `¬(u = t)` | `u ⊞ 1` | `F ⊟ (u ⊟ t)` |
-| `¬(t ⊟ x < u ⊟ x)` | — | `t ⊞ 1` | `(u ⊟ t) ⊟ 1` |
 
-Each order row reads the side `y = a × x ⊞ t` holding `x` — the left one
-when both do — as an interval `[lo, hi]` of the unsigned order, in ARC
-TERMS, `b` the lesser of `a` and `⊟a`:
+Each order row reads the form `y = a × x ⊞ t` of its end as an interval
+`[lo, hi]` of the unsigned order, in ARC TERMS, `b` the lesser of `a` and
+`⊟a`:
 `a × x ⊞ t ∈ [lo, hi] ⟺ b × x ⊟ s ≤ hi ⊟ lo`, `s = lo ⊟ t` for `a = b`
-and `s = t ⊟ hi` for `a = ⊟b`. A NON-UNIT arc, `b ≠ 1`, is read by the
-first eight rows with `b × x` for `x`; HELLY and ARCS decline it, and
-WINDOW FM and ANCHORED ENDS read it. The guard keeps out the empty
-interval, which no arc spells: never drop one. CONSTANT RIGHT's
+and `s = t ⊟ hi` for `a = ⊟b`. An end on a side reads as the rows read
+the end it is: `x ⊞ t < x ⊞ u` on its left side, `x ⊞ t < t ⊟ u`, is the
+arc of start `⊟t` and length `F ⊟ (u ⊟ t)` under `¬(t ⊟ u = 0)`, and
+`¬(x ⊞ t < x ⊞ u)` the arc of start `⊟u` and length `(u ⊟ t) ⊟ 1`, the
+full circle at `u = t`. A NON-UNIT arc, `b ≠ 1`, is read by the order
+rows with `b × x` for `x`, `2 × x ⊞ t < 2 × x ⊞ u` among them; HELLY and
+ARCS decline it, and WINDOW FM and ANCHORED ENDS read it. The guard keeps
+out the empty interval, which no arc spells: never drop one. CONSTANT RIGHT's
 `¬(s < c ⊞ 1)` is the second row with `u = c ⊞ 1`, so it needs no row of
 its own; a BOUNDARY equation is
 SOLVE's, never an arc. The ORDER ROWS are every row but the disequation's.
 
-THE PAIR MERGE comes first. A written lower and a written upper end of ONE
-GROUP (the reading, above), on the form `y = a × x ⊞ t`, make one arc:
+THE PAIR MERGE comes first. Each order atom enters by ONE end: its
+written end, or, holding `x` on both sides, the end of the side whose
+group holds another literal's written end of the other kind, lower
+against upper, the left side first, else the end of its left side; read
+on the groups alone, the choice does not depend on the order of the
+literals. A lower and an upper end so taken in ONE GROUP (the reading,
+above), on the form `y = a × x ⊞ t`, make one arc:
 `lo* ≤ y ≤ hi*` is `¬(hi* < lo*) ∧ y ⊟ lo* ≤ hi* ⊟ lo*`.
 `lo*` and `hi*` are the ends after strictness: `ℓ ⊞ 1` for a strict lower
 `ℓ < y`, guarded by `¬(ℓ = F)`, and `υ ⊟ 1` for a strict upper `y < υ`,
@@ -4019,7 +4037,8 @@ after strictness under its own guard, in content order. ANCHORED ENDS
 alone reads the split;
 HELLY, WINDOW FM and ARCS read the merged arc, with its guard, and count
 it as one. THE ARC ORDER lists the arcs of ends first, single or merged,
-in content order of their first end, then the other rows in content order.
+in content order of their first end, then the disequations in content
+order.
 
 THE PAIR TEST: an atom built from arcs `i` and `j` passes the WIDTH
 GUARD's rule (§3), `|a′| ≤ max(|a|, B)`, `|a|` the widest literal of arcs
@@ -4046,7 +4065,8 @@ atom left goes through SIMPLIFY_ATOM.
   unit arc — a disequation of `x` declines: its start holds an inverse —
   and, over two arcs or more, every arc's LENGTH a constant, read on its
   form, which holds no monomial:
-  `x ⊞ t < x ⊞ t ⊞ 3` and a merged pair with variable ends both qualify.
+  `x ⊞ t < x ⊞ t ⊞ 3`, read on its left side as `x ⊞ t < ⊟3`, and a
+  merged pair with variable ends both qualify.
   With `d₁ ≥ d₂ ≥ d₃` the longest lengths, HELLY needs
   `d₁ + d₂ + d₃ ≤ 2ⁿ − 3` over `k ≥ 3` arcs and `d₁ + d₂ ≤ 2ⁿ − 2` over
   `k = 2` — the longest arcs hold at most `2ⁿ` points together — summed in
@@ -4242,7 +4262,8 @@ enclosing `∀` it dualises into clauses that `EXPAND` multiplies (below).
   literal's own starts are, per pair of a form of its left side and one of
   its right side, the ONE start of the literal read on that pair; an
   equation is read on its difference `p`, each form of `p` against `0`. A
-  start is that of the row of the arcs (above), with no guard:
+  start is that of the arc (above) of the end the pair gives the form
+  holding `x`, the left one when both do, with no guard:
 
   | read on a pair of forms | start | negated |
   |---|---|---|

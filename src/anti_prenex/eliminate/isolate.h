@@ -187,20 +187,24 @@ struct isolation {
  * ENDS: a literal holding `x` bounds a form `a·x + w` of `x` from below or
  * above, strictly or not, by a term free of `x`, its END — an order atom
  * holding `x` on one side alone, affine or scaled, as written, or a
- * BOUNDARY disequation `¬(x = 0)` or `¬(x = 2ⁿ − 1)` on the form `x`; and
- * an order atom `α < β` without a written end on the form `x`, `x` on one
- * side or on both, READ THROUGH A SPELLING — `α < α ⊟ β`, `β ⊟ α ⊟ 1 < β`,
+ * BOUNDARY disequation `¬(x = 0)` or `¬(x = 2ⁿ − 1)` on the form `x`; an
+ * order atom holding `x` on both sides with one coefficient on each side's
+ * form, `α ⊟ β` on `α` by the second spelling and `β ⊟ α ⊟ 1` on `β` by
+ * the third, two coefficients giving none; and an order atom `α < β`
+ * without an end on the form `x` as written or on a side, `x` on one side
+ * or on both, READ THROUGH A SPELLING — `α < α ⊟ β`, `β ⊟ α ⊟ 1 < β`,
  * `β′ < α′`, `(α ⊟ β)′ < α′` or `β′ < α ⊟ β`, each exactly `α < β` — whose
  * one side is the form `x` and the other free of `x`: `x′ < u` is
  * `u′ < x`, `¬(x ⊞ y < x)` is `¬(y′ < x)`. Its end is one term, the free
  * side, its complement, or the difference of the two rests. A literal's
- * ends are adjacent, the written one first, at most one on the form `x`.
+ * ends are adjacent, the written one or the left and the right side end
+ * first, at most one on the form `x`; a side end off it carries no term.
  * A GROUP is the ends on one form, compared as `same_form` compares them.
  * COUNT's bound groups are the groups' written ends; FM's bounds, the
  * PLAIN BOUNDS the other moves read and the sources of the static ranges
  * are the ends on the form `x`, a bound on a range term's operand a
- * written end on its form; THE PAIR MERGE takes a group's first written
- * lower and upper end.
+ * written end on its form; THE PAIR MERGE takes one end per literal and
+ * merges a group's first lower and upper end so taken.
  *
  * STATIC RANGES: each block variable's plain bounds among the literal
  * conjuncts give it the range of their ends, read with every variable at
@@ -259,15 +263,17 @@ struct isolation {
  * giving way to `2ⁿ⁻ᵛ·q = 0`, or to `t·M_v = 0` when `q` or `−q` is a plain
  * Boolean term `t`. A residue left takes the mask, on its fresh facts.
  *
- * THE ARCS: every occurrence of `x` an order atom on `a·x ⊞ t` against a
- * side free of `x`, an order atom with one sign of `x` on both sides, or a
- * disequation with an odd coefficient, each an ARC `b·x ⊟ s ≤ d` under an
- * `x`-free guard, `b` the lesser of `a` and `⊟a`, `1` in the last two; a
- * group's first written lower and upper end merged into one. A merged pair
- * whose length is no constant is also kept SPLIT into the arcs of its two
- * ends, which ANCHORED ENDS alone reads. A UNIT arc has `b = 1`. A pair of
- * arcs passes THE PAIR TEST when the width guard's rule admits an atom
- * holding the variables of both but `x`.
+ * THE ARCS: every occurrence of `x` an order atom with an end on its form
+ * `a·x ⊞ t`, as written or on a side, or a disequation with an odd
+ * coefficient, each an ARC `b·x ⊟ s ≤ d` under an `x`-free guard, `b` the
+ * lesser of `a` and `⊟a`, `1` for a disequation. A literal enters by one
+ * end: its written one, or of `x` on both sides the side whose group holds
+ * another literal's written end of the other kind, the left first, else
+ * the left; a group's first lower and upper end so taken merge into one
+ * arc. A merged pair whose length is no constant is also kept SPLIT into
+ * the arcs of its two ends, which ANCHORED ENDS alone reads. A UNIT arc
+ * has `b = 1`. A pair of arcs passes THE PAIR TEST when the width guard's
+ * rule admits an atom holding the variables of both but `x`.
  *
  * HELLY: every arc a unit arc read from an order atom and, over `k ≥ 2`
  * arcs, every length a constant and the `m = min(k, 3)` longest holding at
@@ -339,7 +345,8 @@ struct isolation {
  * `x` in the monomial `x` alone with coefficient `0`, `1` or `−1` — and no
  * two COMPARED forms, of the two operands of such a summand or of the two
  * sides of the literal, holding `x` with opposite signs. The candidates are
- * `0`, the terminal, and the start of the arcs' row of each comparison:
+ * `0`, the terminal, and the start of the arc of each comparison's end on
+ * the form holding `x`, the left one when both do:
  * both polarities of `P < Q` for the forms of the operands of each such
  * summand, and per pair of forms of the literal's sides the literal's own,
  * an equation read as each form of its difference against `0`. `∃x` is the
@@ -460,7 +467,8 @@ struct isolation {
  * is the scan that reads its ends into their groups, one form comparison
  * per end and group, and per order atom without a written end on `x` the
  * coefficients and rests of the spellings' sides compared, one term built
- * when one is the form `x`. The
+ * when one is the form `x`; per order atom holding `x` on both sides with
+ * one coefficient the two differences of its sides are built. The
  * guard on SOLVE reads cached free-variable sets of the atoms mentioning
  * `x` before anything is dropped or substituted, the arm-wise test one
  * direction per literal it reads; the MULTIPLE scans the

@@ -658,12 +658,13 @@ struct fm_bound {
 
 /// How an END was read off its literal: an order atom as WRITTEN, a
 /// BOUNDARY disequation, `¬(x = 0)` as `0 < x` and `¬(x = 2ⁿ − 1)` as
-/// `x < 2ⁿ − 1`, or an order atom READ THROUGH A SPELLING on the form `x`.
-enum class end_spelling : unsigned char { written, boundary, spelled };
+/// `x < 2ⁿ − 1`, an order atom READ THROUGH A SPELLING on the form `x`, or
+/// one holding `x` on both sides on the form of a SIDE other than `x`.
+enum class end_spelling : unsigned char { written, boundary, spelled, side };
 
 /// An END: the literal `conjunct` bounds a form of `x` by a term free of
-/// `x`, the bound's `term`; `at` is the occurrence of `x` there, whose form
-/// a written end bounds.
+/// `x`, the bound's `term`, none for a side end; `at` is the occurrence of
+/// `x` there, whose form a written or side end bounds.
 struct form_end : fm_bound {
 	size_t conjunct;
 	occurrence at;
@@ -682,9 +683,11 @@ struct form_end : fm_bound {
 /// strict]` over its upper ends, the trivial ends included; `dead` when an
 /// end leaves no room.
 struct end_group {
-	/// Its first written end, which reads the form; none for the form `x`
-	/// of BOUNDARY ends alone, which COUNT does not read.
-	std::optional<size_t> first;
+	/// The end its form is read from, its first written or side end; none
+	/// for the form `x`, which `on_x` finds.
+	std::optional<size_t> representative;
+	/// It holds a written end, so COUNT reads it.
+	bool written;
 	size_t valuation;
 	modular_word lo, hi;
 	bool lower_term = false, upper_term = false, dead = false;
@@ -711,7 +714,40 @@ struct var_ends {
 			return on_x == n.group; });
 		return b == r.end() ? nullptr : &*b;
 	}
+	/// The run @p r may bound a range term's operand: it holds an end that is
+	/// not scaled and no side end.
+	static bool may_bound(std::span<const form_end> r) {
+		return std::ranges::any_of(r, [](const form_end& n) {
+			return n.read != end_spelling::side
+				&& n.at.kind != occurrence_kind::scaled; });
+	}
 };
+
+/// An END read off two sides: the end as a form, lower or upper, strict or
+/// not.
+struct side_bound {
+	arith_form end;
+	bool lower, strict;
+};
+
+/// The END the order atom `α < β`, negated when @p neg, its sides holding
+/// `x` with the coefficients @p c, gives the form of its side @p s,
+/// `c_s ≠ 0`: the other side when it is free of `x`, else, one coefficient
+/// on both, `α ⊟ β` on the left and `β ⊟ α ⊟ 1` on the right, where `x`
+/// cancels; nothing for two coefficients.
+template <NodeType node>
+std::optional<side_bound> end_on_side(const std::array<modular_word, 2>& c,
+	const arith_form& alpha, const arith_form& beta, unsigned char s, bool neg)
+{
+	const bool lower = (s == 0) == neg;
+	if (c[1 - s].is_zero()) return side_bound{ s ? alpha : beta, lower, !neg };
+	if (c[0] != c[1]) return std::nullopt;
+	const arith_signed_form parts[] = { { &alpha, s == 1 },
+		{ &beta, s == 0 } };
+	arith_form d = arith_form_sum<node>(parts);
+	if (s == 1) d.constant = d.constant - modular_word(d.constant.width(), 1);
+	return side_bound{ std::move(d), lower, !neg };
+}
 
 /// A @p lower or upper end, @p strict or not, its other side @p end, joins
 /// COUNT's bound group @p g.
@@ -769,8 +805,8 @@ struct var_facts {
 	/// Every occurrence a slot or a Boolean side.
 	bool boolean_only = true;
 	/// RANGE RENAME's reading: every occurrence unread, unreadable, or in a
-	/// literal with an end that is not scaled, which may bound a range
-	/// term's operand.
+	/// literal with an end, not scaled and no side end, which may bound a
+	/// range term's operand.
 	bool range_read = true;
 	/// SOLVE's equation: a ring-linear one of least valuation, first in
 	/// content order; its conjunct, occurrence and valuation.
@@ -845,13 +881,21 @@ private:
 	/// again after a change of its holders.
 	const var_ends& ends_of(size_t i);
 	/// The run of ENDS the literal @p k gives the variable whose occurrences
-	/// in it are @p os, each into its group in @p ve: the end as written, then
-	/// the end on the form `x` read through a spelling where it has none.
+	/// in it are @p os, each into its group in @p ve: the end as written, or
+	/// the two side ends, then the end on the form `x` read through a
+	/// spelling where it has none.
 	void read_end(size_t k, std::span<const occurrence> os, var_ends& ve);
+	/// The ends the order atom @p k, @p os its occurrences, affine or scaled,
+	/// one on each side, gives the forms of its sides when they hold `x`
+	/// with one coefficient, left then right, into @p ve.
+	void read_sides(size_t k, std::span<const occurrence> os, var_ends& ve);
 	/// The end on the form `x` the order atom @p k reads through a spelling,
 	/// @p os its occurrences, affine or scaled, if any, into @p ve.
 	void read_spelled(size_t k, std::span<const occurrence> os,
 		var_ends& ve);
+	/// The group in @p ve of the form of @p o in the literal @p k, `x` itself
+	/// when @p x_form, opened for the end @p ve takes next when it has none.
+	size_t group_of(size_t k, const occurrence& o, bool x_form, var_ends& ve);
 	/// The other side of the end @p n as a form.
 	const arith_form& other_side(const form_end& n) const {
 		return n.other ? *n.other : cs[n.conjunct].r.form(1 - n.at.side);
@@ -1309,7 +1353,7 @@ void part_isolation<node>::read_end(size_t k, std::span<const occurrence> os,
 		&& std::ranges::all_of(os, [](const occurrence& o) {
 			return o.kind == affine || o.kind == scaled; });
 	if (os.size() != 1) {
-		if (order) read_spelled(k, os, ve);
+		if (order) read_sides(k, os, ve);
 		return;
 	}
 	const occurrence& o = os[0];
@@ -1334,26 +1378,69 @@ void part_isolation<node>::read_end(size_t k, std::span<const occurrence> os,
 	}
 	const bool x_form = !order || (a == one && rest.size() == 0
 		&& rest.constant().is_zero());
-	std::optional<size_t> g = x_form ? ve.on_x : std::nullopt;
-	for (size_t h = 0; h < ve.groups.size() && !x_form && !g; ++h)
-		if (const std::optional<size_t> f = ve.groups[h].first) {
-			const form_end& b = ve.ends[*f];
-			if (same_form<node>(cs[b.conjunct], b.at, e, o)) g = h;
-		}
-	if (!g) {
-		g = ve.groups.size();
-		ve.groups.push_back({ std::nullopt, x_form ? 0 : a.valuation(),
-			modular_word(width), top });
-		if (x_form) ve.on_x = g;
-	}
-	end.group = *g;
-	end_group& group = ve.groups[*g];
+	end.group = group_of(k, o, x_form, ve);
+	end_group& group = ve.groups[end.group];
 	if (end.read == end_spelling::written) {
-		if (!group.first) group.first = ve.ends.size();
+		group.written = true;
 		add_end(group, end.lower, end.strict, other_side(end));
 	}
 	ve.ends.push_back(std::move(end));
 	if (order && !x_form) read_spelled(k, os, ve);
+}
+
+template <NodeType node>
+size_t part_isolation<node>::group_of(size_t k, const occurrence& o,
+	bool x_form, var_ends& ve)
+{
+	const read_conjunct<node>& e = cs[k];
+	if (x_form && ve.on_x) return *ve.on_x;
+	for (size_t h = 0; h < ve.groups.size() && !x_form; ++h)
+		if (const std::optional<size_t> f = ve.groups[h].representative) {
+			const form_end& b = ve.ends[*f];
+			if (same_form<node>(cs[b.conjunct], b.at, e, o)) return h;
+		}
+	const size_t g = ve.groups.size();
+	ve.groups.push_back({ x_form ? std::nullopt : std::optional(
+		ve.ends.size()), false, x_form ? 0 : e.r.coefficient(o).valuation(),
+		modular_word(width), top });
+	if (x_form) ve.on_x = g;
+	return g;
+}
+
+template <NodeType node>
+void part_isolation<node>::read_sides(size_t k,
+	std::span<const occurrence> os, var_ends& ve)
+{
+	const arith_reading<node>& r = cs[k].r;
+	std::array<const occurrence*, 2> at{};
+	for (const occurrence& o : os) at[o.side] = &o;
+	const std::array<modular_word, 2> c{ r.coefficient(*at[0]),
+		r.coefficient(*at[1]) };
+	if (c[0] != c[1]) return;
+	bool on_x = false;
+	for (unsigned char s = 0; s < 2; ++s) {
+		const form_rest rest = r.rest(*at[s]);
+		const bool x_form = c[s] == one && rest.size() == 0
+			&& rest.constant().is_zero();
+		// Both sides the form `x`: `x < x` has one truth value, one end.
+		if (x_form && on_x) continue;
+		side_bound b = *end_on_side<node>(c, r.form(0), r.form(1), s,
+			r.negated());
+		form_end end{ { nullptr, b.lower, b.strict }, k, *at[s],
+			group_of(k, *at[s], x_form, ve),
+			x_form ? end_spelling::spelled : end_spelling::side,
+			std::nullopt };
+		// An end on `x` carries its term, spelled plainly; the arcs make a
+		// side end's form plain themselves.
+		if (x_form) {
+			end.other.emplace(scaled(form_rest{ &b.end, b.end.terms.size() },
+				one));
+			end.term = arith_form_term<node>(*end.other, type);
+		} else end.other.emplace(std::move(b.end));
+		on_x = on_x || x_form;
+		ve.ends.push_back(std::move(end));
+	}
+	if (!on_x) read_spelled(k, os, ve);
 }
 
 template <NodeType node>
@@ -1406,19 +1493,13 @@ void part_isolation<node>::read_spelled(size_t k,
 			m.constant = m.constant - one;
 			end.other.emplace(std::move(m));
 		} else {
-			const arith_form a = scaled(w[0], one), b = scaled(w[1], one);
-			const arith_signed_form parts[] = { { &a, g == 3 },
-				{ &b, g == 2 } };
-			arith_form d = arith_form_sum<node>(parts);
-			if (g == 3) d.constant = d.constant - one;
-			end.term = arith_form_term<node>(d, type);
-			end.other.emplace(std::move(d));
+			// `x` on both sides, one coefficient: a side's end.
+			const arith_form d = end_on_side<node>(c, r.form(0), r.form(1),
+				g == 2 ? 0 : 1, neg)->end;
+			end.other.emplace(scaled(form_rest{ &d, d.terms.size() }, one));
+			end.term = arith_form_term<node>(*end.other, type);
 		}
-		if (!ve.on_x) {
-			ve.on_x = ve.groups.size();
-			ve.groups.push_back({ std::nullopt, 0, modular_word(width), top });
-		}
-		end.group = *ve.on_x;
+		end.group = group_of(k, os[0], true, ve);
 		ve.ends.push_back(std::move(end));
 		return;
 	}
@@ -1444,7 +1525,7 @@ bool part_isolation<node>::count_passes(size_t k0,
 		const modular_word u = one.shl(prev - kappa) - one;
 		modular_word gap(width);
 		for (const end_group& g : groups) {
-			if (!g.first || g.valuation > kappa) continue;
+			if (!g.written || g.valuation > kappa) continue;
 			if (g.dead || (g.lower_term && g.upper_term) || g.hi < g.lo)
 				return false;
 			const size_t s = g.valuation + width - prev;
@@ -1475,7 +1556,7 @@ std::optional<size_t> part_isolation<node>::count_threshold(
 	};
 	std::vector<size_t> levels, vals;
 	for (const end_group& g : groups)
-		if (g.first) levels.push_back(g.valuation);
+		if (g.written) levels.push_back(g.valuation);
 	for (size_t k : diseqs) if (k < start) vals.push_back(k);
 	for (size_t k : levels) if (k < start) vals.push_back(k);
 	largest_first(levels);
@@ -1513,7 +1594,7 @@ const var_facts& part_isolation<node>::facts(size_t i) {
 		const std::span<const occurrence> os = e.r.of(x);
 		const std::span<const form_end> run = ve.run(next, k);
 		if (!os.empty() && !ve.on_form_x(run)) f.fm = false;
-		const bool operand = !run.empty() && run.front().at.kind != scaled;
+		const bool operand = var_ends::may_bound(run);
 		for (const occurrence& o : os) {
 			if (o.kind != ring_linear) f.ring_linear = false;
 			if (o.kind != slot && o.kind != boolean_side)
@@ -2279,9 +2360,7 @@ bool part_isolation<node>::range_term(size_t i, range_move& mv) {
 	size_t next = 0;
 	for (size_t k : vs[i].holders) {
 		const size_t start = next;
-		const std::span<const form_end> run = ve.run(next, k);
-		if (!run.empty() && run.front().at.kind != occurrence_kind::scaled)
-			bounds.push_back(start);
+		if (var_ends::may_bound(ve.run(next, k))) bounds.push_back(start);
 		else others.push_back(k);
 	}
 	mv = {};
@@ -2496,7 +2575,8 @@ bool part_isolation<node>::through_bounds(size_t i,
 	const var_ends& ve = ends_of(i);
 	std::optional<size_t> on_p = on ? std::nullopt : ve.on_x;
 	for (size_t h = 0; on && h < ve.groups.size() && !on_p; ++h)
-		if (const std::optional<size_t> f = ve.groups[h].first) {
+		if (const std::optional<size_t> f = ve.groups[h].representative;
+			f && ve.groups[h].written) {
 			const form_end& b = ve.ends[*f];
 			const form_rest rest = cs[b.conjunct].r.rest(b.at);
 			if (cs[b.conjunct].r.coefficient(b.at) == on->f->terms[on->skip].c
@@ -3063,18 +3143,34 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 	using kind = occurrence_kind;
 	const tref x = xs[i];
 	const var_ends& ve = ends_of(i);
-	// Each holder with the first end of its run, if any, in content order:
-	// the first pair of a group merges.
+	// Per group, whether it holds a written upper end and a written lower.
+	std::vector<std::array<bool, 2>> written(ve.groups.size());
+	for (const form_end& n : ve.ends)
+		if (n.read == end_spelling::written) written[n.group][n.lower] = true;
+	auto partnered = [&written](const form_end& n) {
+		return written[n.group][!n.lower]; };
+	// Each holder with the end it enters by, if any, in content order: the
+	// first pair of a group merges. `x` on both sides, its run starting with
+	// its left and right side end, takes the side whose group holds a
+	// written end of the other kind, the left first, else the left; read on
+	// the groups alone, the choice does not hang on the order of the holders.
 	std::vector<std::pair<size_t, const form_end*>> hs;
 	size_t next = 0;
 	for (size_t k : vs[i].holders) {
 		const std::span<const form_end> run = ve.run(next, k);
-		if (cs[k].c) hs.emplace_back(k, run.empty() ? nullptr : &run.front());
+		if (!cs[k].c) continue;
+		const form_end* n = nullptr;
+		if (cs[k].r.of(x).size() == 2 && !run.empty())
+			n = &run[run.size() > 1 && !partnered(run[0])
+				&& partnered(run[1])];
+		else if (!run.empty() && run.front().read == end_spelling::written)
+			n = &run.front();
+		hs.emplace_back(k, n);
 	}
 	std::ranges::sort(hs, [this](const auto& a, const auto& b) {
 		return subtree_less<node>{}(cs[a.first].c, cs[b.first].c); });
-	// An arc's literals: a written end, a merged lower and upper, each by
-	// its place in `hs`, or another literal.
+	// An arc's literals: an end, a merged lower and upper, each by its place
+	// in `hs`, or a disequation.
 	struct input {
 		std::optional<size_t> lower, upper;
 		size_t other = SIZE_MAX;
@@ -3087,13 +3183,8 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 		const auto [k, n] = hs[h];
 		const read_conjunct<node>& e = cs[k];
 		const std::span<const occurrence> os = e.r.of(x);
-		auto plus_or_minus = [&e, this](const occurrence& o) {
-			if (o.kind != kind::affine) return false;
-			const modular_word& c = e.r.coefficient(o);
-			return c == one || c == top;
-		};
 		if (os.empty()) continue;
-		if (n && n->read == end_spelling::written) {
+		if (n) {
 			std::optional<size_t>& g = merged[n->group];
 			if (g && !(n->lower ? in[*g].lower : in[*g].upper))
 				(n->lower ? in[*g].lower : in[*g].upper) = h;
@@ -3102,13 +3193,9 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 				in.push_back(n->lower ? input{ h, std::nullopt }
 					: input{ std::nullopt, h });
 			}
-		} else if ((e.order && os.size() == 2 && plus_or_minus(os[0])
-				&& plus_or_minus(os[1])
-				&& e.r.coefficient(os[0]) == e.r.coefficient(os[1]))
-			|| (os.size() == 1 && os[0].kind == kind::ring_linear
-				&& e.r.negated()
-				&& e.r.coefficient(os[0]).valuation() == 0))
-					others.push_back(k);
+		} else if (os.size() == 1 && os[0].kind == kind::ring_linear
+			&& e.r.negated() && e.r.coefficient(os[0]).valuation() == 0)
+				others.push_back(k);
 		else return std::nullopt;
 	}
 	for (size_t k : others) in.push_back({ std::nullopt, std::nullopt, k });
@@ -3135,10 +3222,6 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 			tau::subtree_equals), r.vars[a].end());
 	}
 	const arith_form zero{ modular_word(width) }, full{ top };
-	auto sum = [](const arith_form& a, const arith_form& b, bool minus) {
-		const arith_signed_form parts[] = { { &a, false }, { &b, minus } };
-		return arith_form_sum<node>(parts);
-	};
 	auto plus = [](arith_form f, const modular_word& c) {
 		f.constant = f.constant + c;
 		return f;
@@ -3161,14 +3244,6 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 	};
 	r.arc.reserve(in.size());
 	r.coefficient.reserve(in.size());
-	auto interval = [&](const modular_word& a, const arith_form& t,
-		const arith_form& lo, const arith_form& hi)
-	{
-		modular_word b = std::min(a, -a);
-		r.arc.push_back(arc_of(a, t, lo, hi));
-		r.non_unit = r.non_unit || b != one;
-		r.coefficient.push_back(std::move(b));
-	};
 	for (const input& h : in) {
 		if (h.other == SIZE_MAX) {
 			const form_end& n = *hs[h.lower ? *h.lower : *h.upper].second;
@@ -3179,7 +3254,10 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 			const read_conjunct<node>& e = cs[n.conjunct];
 			const modular_word& a = e.r.coefficient(n.at);
 			const arith_form t = scaled(e.r.rest(n.at), one);
-			interval(a, t, lo, hi);
+			modular_word b = std::min(a, -a);
+			r.arc.push_back(arc_of(a, t, lo, hi));
+			r.non_unit = r.non_unit || b != one;
+			r.coefficient.push_back(std::move(b));
 			if (h.lower && h.upper && !r.arc.back().second.terms.empty()) {
 				arc_reading::split_pair s{ r.arc.size() - 1,
 					{ arc_of(a, t, lo, full), arc_of(a, t, zero, hi) } };
@@ -3188,25 +3266,13 @@ std::optional<arc_reading> part_isolation<node>::read_arcs(size_t i) {
 			}
 			continue;
 		}
+		// Every value but `τ = −a⁻¹·q`.
 		const read_conjunct<node>& e = cs[h.other];
-		const std::span<const occurrence> os = e.r.of(x);
-		const modular_word c = e.r.coefficient(os[0]);
-		if (!e.order) {
-			// Every value but `τ = −a⁻¹·q`.
-			r.diseq = true;
-			r.arc.emplace_back(plus(scaled(e.r.rest(os[0]), -c.inverse()),
-				one), arith_form(top - one));
-			r.coefficient.push_back(one);
-			continue;
-		}
-		// The left side `y` against `y ⊞ δ`.
-		const arith_form t = scaled(e.r.rest(os[0]), one);
-		const arith_form delta = sum(scaled(e.r.rest(os[1]), one), t, true);
-		if (e.r.negated()) interval(c, t, sum(zero, delta, true), full);
-		else {
-			differs(delta, modular_word(width));
-			interval(c, t, zero, sum(full, delta, true));
-		}
+		const occurrence& o = e.r.of(x)[0];
+		r.diseq = true;
+		r.arc.emplace_back(plus(scaled(e.r.rest(o),
+			-e.r.coefficient(o).inverse()), one), arith_form(top - one));
+		r.coefficient.push_back(one);
 	}
 	return r;
 }
@@ -3810,10 +3876,6 @@ bool part_isolation<node>::test_points(size_t i) {
 		return false;
 	const tref x = xs[i];
 	const arith_form zero{ modular_word(width) }, full{ top };
-	auto minus = [](const arith_form& p, const arith_form& q) {
-		const arith_signed_form parts[] = { { &p, false }, { &q, true } };
-		return arith_form_sum<node>(parts);
-	};
 	// The coefficient of `x` in a form, `0` when it holds none, and the
 	// form without it.
 	auto unit = [&](const arith_form& f) {
@@ -3824,9 +3886,10 @@ bool part_isolation<node>::test_points(size_t i) {
 			else r.second.terms.push_back(s);
 		return r;
 	};
-	// The start of `P < Q`, or of `¬(P < Q)`, as the row of the arcs reads
-	// it; nothing when neither form holds `x` or, setting `opposite`, when
-	// they hold it with opposite signs.
+	// The start of `P < Q`, or of `¬(P < Q)`, as the arcs read the end it
+	// gives the form holding `x`, the left one when both do; nothing when
+	// neither form holds `x` or, setting `opposite`, when they hold it with
+	// two coefficients.
 	bool opposite = false;
 	auto start = [&](const arith_form& P, const arith_form& Q, bool neg)
 		-> std::optional<arith_form>
@@ -3834,21 +3897,16 @@ bool part_isolation<node>::test_points(size_t i) {
 		const auto [a, t] = unit(P);
 		const auto [b, u] = unit(Q);
 		if (a.is_zero() && b.is_zero()) return std::nullopt;
-		if (!a.is_zero() && !b.is_zero()) {
-			if (a != b) {
-				opposite = true;
-				return std::nullopt;
-			}
-			// `y = a·x ⊞ t` against `y ⊞ δ`.
-			const arith_form delta = minus(u, t);
-			return neg ? arc_of(a, t, minus(zero, delta), full).first
-				: arc_of(a, t, zero, minus(full, delta)).first;
+		const unsigned char s = a.is_zero();
+		std::optional<side_bound> n = end_on_side<node>({ a, b }, P, Q, s,
+			neg);
+		if (!n) {
+			opposite = true;
+			return std::nullopt;
 		}
-		// The other side is a bound on the side holding `x`.
-		const bool left = !a.is_zero(), lower = left == neg;
-		const arith_form e = bound(left ? Q : P, lower, !neg);
-		return arc_of(left ? a : b, left ? t : u, lower ? e : zero,
-			lower ? full : e).first;
+		const arith_form e = bound(std::move(n->end), n->lower, n->strict);
+		return arc_of(s ? b : a, s ? u : t, n->lower ? e : zero,
+			n->lower ? full : e).first;
 	};
 	// `p = 0`, or its negation: the one value, or every other one.
 	auto root = [&](const arith_form& p, bool neg)
