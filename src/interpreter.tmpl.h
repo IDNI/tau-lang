@@ -5936,8 +5936,9 @@ result<typename interpreter<node>::update_plan>
 		LOG_DEBUG << "No update clause accepted: ask the data game of the "
 			"revised spec";
 		auto by_game = plan_data_game_update(update_as_given);
-		if (by_game.has_value()) {
+		if (by_game.has_value() || by_game.report().has_error()) {
 			r.append(std::move(by_game).report());
+			if (!by_game.has_value()) return r;
 			return r.with_assert_check_value(std::move(by_game.value()));
 		}
 		append_rejected_candidate(r, "the data game of the revised "
