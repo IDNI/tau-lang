@@ -552,43 +552,6 @@ bool has_alternating_quantifiers(tref form) {
 	return false;
 }
 
-/**
- * @brief Whether cvc5 may not return on @p t: it holds a quantifier and a
- * product, quotient or remainder of two values neither of which is a
- * constant.
- *
- * Outside a shared deadline only such a question is bounded by
- * `bv_solve_timeout`. cvc5 decides a quantifier-free one by bit-blasting, and
- * linear arithmetic under quantifiers by its invertibility conditions, both
- * in bounded time.
- * @param t Translated cvc5 term of the question.
- * @return `true` iff @p t is both quantified and nonlinear.
- */
-inline bool bv_needs_bound(const cvc5::Term& t) {
-	std::unordered_set<uint64_t> seen;
-	std::vector<cvc5::Term> stack{ t };
-	bool quantified = false, nonlinear = false;
-	while (!stack.empty() && !(quantified && nonlinear)) {
-		cvc5::Term x = stack.back(); stack.pop_back();
-		if (!seen.insert(x.getId()).second) continue;
-		const auto k = x.getKind();
-		if (k == cvc5::Kind::FORALL || k == cvc5::Kind::EXISTS)
-			quantified = true;
-		if (k == cvc5::Kind::BITVECTOR_MULT
-			|| k == cvc5::Kind::BITVECTOR_UDIV
-			|| k == cvc5::Kind::BITVECTOR_UREM)
-		{
-			size_t open = 0;
-			for (size_t i = 0; i < x.getNumChildren(); ++i)
-				if (!x[i].isBitVectorValue()) ++open;
-			if (open > 1) nonlinear = true;
-		}
-		for (size_t i = 0; i < x.getNumChildren(); ++i)
-			stack.push_back(x[i]);
-	}
-	return quantified && nonlinear;
-}
-
 /// The UNKNOWN message recorded when a bitvector question passes its
 /// `bv_solve_timeout` budget.
 inline std::string bv_solve_timeout_message() {
@@ -597,13 +560,17 @@ inline std::string bv_solve_timeout_message() {
 		+ " s; 0 = unbounded), so no answer is given";
 }
 
-/// When a question asked now runs out: at the deadline of a scope that
-/// shares one, else of `bv_solve_timeout`; never when that budget is 0 and
-/// no deadline is shared.
+/// When a question asked now runs out: at the earlier of the deadline a scope
+/// shares (capped by its budget of one question) and `bv_solve_timeout` from
+/// now; never when no deadline is shared and that budget is 0.
 inline std::chrono::steady_clock::time_point bv_question_deadline() {
-	if (!shared_deadline() && !bv_solve_timeout)
-		return std::chrono::steady_clock::time_point::max();
-	return budget_deadline(std::chrono::seconds(bv_solve_timeout));
+	using clock = std::chrono::steady_clock;
+	const auto own = bv_solve_timeout
+		? clock::now() + std::chrono::seconds(bv_solve_timeout)
+		: clock::time_point::max();
+	if (!shared_deadline()) return own;
+	return std::min(budget_deadline(std::chrono::seconds(bv_solve_timeout)),
+		own);
 }
 
 /**
@@ -682,21 +649,19 @@ inline bool bv_check_cut_off(std::chrono::nanoseconds steady,
 }
 
 /**
- * @brief The verdict of @p solver's single checkSat; with @p bounded, cut
- * off at @p deadline.
+ * @brief The verdict of @p solver's single checkSat, cut off at @p deadline.
  *
- * A bounded check runs under cvc5's `tlimit-per` of its turn plus twice
- * `bv_clock_tolerance`, and is judged by `bv_check_cut_off`. A check cut off
- * gives unknown, sets @p ran_out and notes the budget for the boundary of
+ * A check with a deadline runs under cvc5's `tlimit-per` of its turn plus
+ * twice `bv_clock_tolerance`, and is judged by `bv_check_cut_off`. A check cut
+ * off gives unknown, sets @p ran_out and notes the budget for the boundary of
  * the unit of work (`note_time_budget_exhausted`).
  * @param solver Solver holding the asserted question.
- * @param bounded Whether to bound the check.
  * @param deadline When the check is cut off; `time_point::max()` leaves it
- * unbounded even when @p bounded.
+ * unbounded.
  * @param ran_out Out: set to `true` when the budget ran out; never cleared.
  * @return The verdict; unknown when cvc5 gave up or the budget ran out.
  */
-inline bv_sat_status bv_check_sat(cvc5::Solver& solver, bool bounded,
+inline bv_sat_status bv_check_sat(cvc5::Solver& solver,
 	std::chrono::steady_clock::time_point deadline, bool& ran_out)
 {
 	auto verdict = [](const cvc5::Result& r) {
@@ -705,7 +670,7 @@ inline bv_sat_status bv_check_sat(cvc5::Solver& solver, bool bounded,
 			: bv_sat_status::unsat;
 	};
 	using namespace std::chrono;
-	if (!bounded || deadline == steady_clock::time_point::max())
+	if (deadline == steady_clock::time_point::max())
 		return verdict(solver.checkSat());
 	const auto turn = duration_cast<milliseconds>(
 		deadline - steady_clock::now());
@@ -787,6 +752,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		return memo(bv_sat_status::unknown);
 	}
 
+	const auto deadline = bv_question_deadline();
 	subtree_map<node, bv> vars, free_vars;
 	// Opt-in quantifier-free decision (bv_quantifier_free_decision). A closed
 	// formula whose binders are all existential, all in positive polarity and
@@ -798,8 +764,8 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// eagerly, instead of running its quantifier instantiation on a formula
 	// that has no alternation to instantiate. Anything else -- both kinds,
 	// a binder under a negation, a variable bound twice -- takes the path
-	// below unchanged. Both decisions take it, and its check runs in the
-	// process with no time bound.
+	// below unchanged. Both decisions take it, and its check ends by the
+	// question's deadline.
 	if (bv_quantifier_free_decision) {
 		const bool has_ex = tau::get(form).find_top(is<node, tau::wff_ex>) != nullptr;
 		const bool has_all = tau::get(form).find_top(is<node, tau::wff_all>) != nullptr;
@@ -853,9 +819,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 					return memo(std::nullopt);
 				}
 				qf_solver.assertFormula(qf_expr.value());
-				auto qf_result = bv_check_sat(qf_solver, false,
-					std::chrono::steady_clock::time_point::max(),
-					ran_out);
+				auto qf_result = bv_check_sat(qf_solver, deadline, ran_out);
 				LOG_DEBUG << "Verdict of cvc5 on the quantifier-free matrix: "
 					<< (qf_result == bv_sat_status::sat ? "sat"
 						: qf_result == bv_sat_status::unsat ? "unsat"
@@ -909,7 +873,6 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 	// The bits and cvc5 share the question's time budget: one they
 	// cannot decide within it is unknown. The caller of the linear decision
 	// swept the bits already.
-	const auto deadline = bv_question_deadline();
 	if (!linear && bv_bitblast_max_nodes) {
 		bool late = false;
 		if (auto v = cvc5_bitblast_sat(expr.value(), bv_bitblast_max_width,
@@ -928,11 +891,7 @@ result<std::optional<bv_sat_status>> bv_formula_sat_status(tref form,
 		}
 	}
 	solver.assertFormula(expr.value());
-	// the questions of a scope sharing one budget all count against it; a
-	// linear decision is bounded even without one
-	auto result = bv_check_sat(solver, linear
-		|| shared_deadline().has_value() || bv_needs_bound(expr.value()),
-		deadline, ran_out);
+	auto result = bv_check_sat(solver, deadline, ran_out);
 	LOG_DEBUG << "Verdict of cvc5: "
 		<< (result == bv_sat_status::sat ? "sat"
 			: result == bv_sat_status::unsat ? "unsat" : "unknown");
@@ -985,12 +944,8 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
 	cvc5::Solver solver(cvc5_term_manager);
 	config_cvc5_solver(solver, false, alternating);
 	solver.assertFormula(expr);
-	// bounded as bv_formula_sat_status bounds the same question
-	const auto deadline = bv_question_deadline();
-	const bool bounded = deadline != std::chrono::steady_clock::time_point::max()
-		&& (shared_deadline().has_value() || bv_needs_bound(expr));
 	bool ran_out = false;
-	status = bv_check_sat(solver, bounded, deadline, ran_out);
+	status = bv_check_sat(solver, bv_question_deadline(), ran_out);
 	if (status == bv_sat_status::sat) {
 		subtree_map<node, bv> model;
 		for (const auto& [tau_var, bv_var] : free_vars)

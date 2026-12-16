@@ -96,12 +96,12 @@ inline size_t bv_bitblast_max_nodes = size_t{1} << 20;
 /// values outgrows any useful budget. The option `bv-bitblast-max-width`.
 inline size_t bv_bitblast_max_width = 16;
 
-/// Wall-clock budget, in seconds, of one quantified cvc5 decision of
-/// `bv_formula_sat_status` or `solve_bv`: the query is cut off at the bound,
-/// and a query cut off there has no answer, which makes the command asking
-/// it UNKNOWN. Default 60; 0 runs every query unbounded. The option
-/// `bv-solve-timeout`, whose setter clears the caches of decided verdicts
-/// when the value changes.
+/// The most one bitvector question may take, in seconds, on its bits and in
+/// cvc5, in `bv_formula_sat_status` and `solve_bv`: a question cut off there
+/// has no answer, which makes the command asking it UNKNOWN. A scope that
+/// shares a deadline may end it earlier. Default 60; 0 sets no limit of its
+/// own. The option `bv-solve-timeout`, whose setter clears the caches of
+/// decided verdicts when the value changes.
 inline size_t bv_solve_timeout = 60;
 
 /**
@@ -311,10 +311,9 @@ enum class bv_sat_status { sat, unsat, unknown };
  * The `linear` decision asks cvc5 alone, under `cvc5_option_set::nested_qe`:
  * nested quantifier elimination decides wide quantified linear arithmetic
  * best, and its caller's BDD sweep already covered what the BDD step would.
- * Its quantified check is always bounded by `bv_question_deadline`. Both
- * decisions take the opt-in quantifier-free decision when
- * `bv_quantifier_free_decision` is on, in the process and unbounded. Each
- * decision keeps its own memo.
+ * Both decisions take the opt-in quantifier-free decision when
+ * `bv_quantifier_free_decision` is on. Every cvc5 check of either ends by
+ * `bv_question_deadline`. Each decision keeps its own memo.
  *
  * @param form The bit-vector formula to be checked for satisfiability.
  * @param decision The decision to pose.
@@ -445,9 +444,8 @@ bool is_bv_formula_unsat(tref form);
  * Given a term reference representing a formula, attempts to find a solution
  * that satisfies the formula within the context of bit-vector boolean algebras.
  *
- * Runs one cvc5 query with models on a fresh solver, bounded by
- * `bv_solve_timeout` when `bv_formula_sat_status` would bound the same
- * question. Once a time budget of the unit of work ran out
+ * Runs one cvc5 query with models on a fresh solver, ending by
+ * `bv_question_deadline`. Once a time budget of the unit of work ran out
  * (`time_budget_exhausted`), nothing is solved.
  *
  * @param form The term reference representing the formula to solve.

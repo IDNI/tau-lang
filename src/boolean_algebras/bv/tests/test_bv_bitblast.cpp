@@ -324,6 +324,62 @@ TEST_SUITE("bounded bitvector decision") {
 		CHECK( bv_check_cut_off(20ms, -3600s, 1s) );
 	}
 
+	TEST_CASE("any check with a spent deadline is unknown and noted") {
+		const auto spent = std::chrono::steady_clock::now()
+			- std::chrono::seconds(1);
+		for (const char* src : {
+			"x:bv[8] = {3}:bv[8]",
+			"ex x:bv[8] x = {3}:bv[8]",
+			"all x:bv[8] ex y:bv[8] x + y = {3}:bv[8]" })
+		{
+			CAPTURE(src);
+			tref f = tau::get(src, wff_opts).value_or(nullptr);
+			REQUIRE( f );
+			subtree_map<node_t, bv> vars, free_vars;
+			auto q = bv_eval_node<node_t>(tau::traverser(f), vars,
+				free_vars);
+			REQUIRE( q.has_value() );
+			take_time_budget_exhausted();
+			take_time_budget_report();
+			auto decide = [&q](std::chrono::steady_clock::time_point at,
+				bool& ran_out)
+			{
+				cvc5::Solver solver(cvc5_term_manager);
+				config_cvc5_solver(solver, true, false);
+				solver.assertFormula(q.value());
+				return bv_check_sat(solver, at, ran_out);
+			};
+			bool ran_out = false;
+			CHECK( decide(spent, ran_out) == bv_sat_status::unknown );
+			CHECK( ran_out );
+			CHECK( take_time_budget_exhausted() == bv_solve_timeout_message() );
+			take_time_budget_report();
+			ran_out = false;
+			CHECK( decide(std::chrono::steady_clock::time_point::max(),
+				ran_out) == bv_sat_status::sat );
+			CHECK( !ran_out );
+			CHECK( take_time_budget_exhausted().empty() );
+		}
+	}
+
+	TEST_CASE("the quantifier-free decision ends by the shared deadline") {
+		const bool decision = bv_quantifier_free_decision;
+		bv_quantifier_free_decision = true;
+		tref f = tau::get("ex x:bv[8] x = {9}:bv[8]", wff_opts)
+			.value_or(nullptr);
+		REQUIRE( f );
+		{
+			time_budget_handled spent(std::chrono::nanoseconds::zero());
+			CHECK( bv_formula_sat_status<node_t>(f).value()
+				== bv_sat_status::unknown );
+			CHECK( spent.ran_out() );
+		}
+		tau::clear_caches();
+		CHECK( bv_formula_sat_status<node_t>(f).value()
+			== bv_sat_status::sat );
+		bv_quantifier_free_decision = decision;
+	}
+
 	// With cvc5's resource limit and nested elimination a cut search called
 	// this unsatisfiable chain sat; under the time limit it never may.
 	TEST_CASE("the 4-level bv[16] chain is never sat under a time limit") {
@@ -345,7 +401,7 @@ TEST_SUITE("bounded bitvector decision") {
 				cvc5_option_set::nested_qe);
 			solver.assertFormula(q.value());
 			bool ran_out = false;
-			const auto status = bv_check_sat(solver, true,
+			const auto status = bv_check_sat(solver,
 				std::chrono::steady_clock::now()
 					+ std::chrono::milliseconds(ms), ran_out);
 			CHECK( status != bv_sat_status::sat );

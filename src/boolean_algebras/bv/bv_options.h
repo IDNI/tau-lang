@@ -77,9 +77,8 @@ inline const option_set bv_option_set{ {
 		"most bv-bitblast-max-width bits is decided on its bits, before "
 		"cvc5 takes it (0 = always cvc5)" },
 	{ "bv-solve-timeout", "bv", std::size_t{ bv_solve_timeout },
-		"cap in seconds each quantified bitvector question cvc5 decides, "
-		"run in a separate process; past it the answer is unknown "
-		"(0 = unbounded, in the process)" },
+		"cap in seconds each bitvector question, on its bits and in cvc5; "
+		"past it the answer is unknown (0 = no limit)" },
 	{ "bv-widening", "bv", bool{ bv_widening },
 		"exact (widened) bitvector arithmetic instead of modular "
 		"wraparound" },

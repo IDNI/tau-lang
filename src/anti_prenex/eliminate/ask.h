@@ -44,9 +44,8 @@ namespace idni::tau_lang::anti_prenexing {
  * The clock is read before the algebra is asked (§3 time limit); a cached
  * verdict reads none. Past the limit, or after a FAIL (§7), the answer is
  * `unknown`, unposed and unrecorded. Under a limit the decision ends by the
- * call's deadline, with no bound of its own, wherever the algebra can bound
- * it; without one the algebra's own bound applies. A decision cut off — its
- * time ran out — is `unknown`, recorded nowhere and
+ * call's deadline or by the algebra's own bound, whichever comes first. A
+ * decision cut off — its time ran out — is `unknown`, recorded nowhere and
  * one taint (§1 cache scope), and marks the call expired past its deadline;
  * the next query is posed afresh.
  *

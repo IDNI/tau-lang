@@ -3721,12 +3721,11 @@ decided on the bits of its values instead of by the solver; 16 by default,
 nodes a question over bitvectors of at most `--bv-bitblast-max-width` bits
 may keep in use at once when Tau decides it on the bits of its values, before
 the solver takes it instead; 1048576 by default, `0`
-leaves every question to the solver), `--bv-solve-timeout` (the seconds a
-bitvector question with quantifiers may take on the bits of its values, and,
-when it multiplies or divides two values that are not constants, in the
-solver, which then stops it at the limit; a question stopped there has no
-answer, so the command asking it answers UNKNOWN, naming the limit; 60 by
-default, `0` runs the solver with no limit), `--bv-widening` (exact,
+leaves every question to the solver), `--bv-solve-timeout` (the most seconds
+a bitvector question may take, on the bits of its values and in the solver,
+which then stops it at the limit; a question stopped there has no answer, so
+the command asking it answers UNKNOWN, naming the limit; 60 by default, `0`
+sets no limit), `--bv-widening` (exact,
 widened bitvector arithmetic instead of modular wraparound, off by default)
 and `--bv-max-width` (cap the width widening may compute at; 1024 by
 default, and `0` sets the default again); bv blasts only when both
@@ -4203,9 +4202,8 @@ decided on its bits. 16 by default. 0 leaves every question to the solver.
 * `bv-bitblast-max-nodes`: the BDD budget, in nodes in use at once, of the
 decision on the bits of values of at most `bv-bitblast-max-width` bits.
 1048576 by default. 0 leaves every question to the solver.
-* `bv-solve-timeout`: the seconds a bitvector question with quantifiers may
-take, on its bits and, when it multiplies or divides two values that are not
-constants, in the solver. Past it the command that asks it answers UNKNOWN.
+* `bv-solve-timeout`: the most seconds a bitvector question may take, on its
+bits and in the solver. Past it the command that asks it answers UNKNOWN.
 60 by default, 0 = no limit.
 * `bv-widening`: the
 [exact, widened bitvector arithmetic mode](#exact-widened-arithmetic-mode).

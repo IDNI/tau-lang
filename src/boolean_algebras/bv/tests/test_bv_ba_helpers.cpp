@@ -139,6 +139,29 @@ TEST_SUITE("bv solver budgets and declines") {
 		CHECK( bounded < std::chrono::steady_clock::time_point::max() );
 	}
 
+	TEST_CASE("a question ends by the earlier of the shared deadline and "
+		"bv-solve-timeout") {
+		using namespace std::chrono;
+		const size_t saved = bv_solve_timeout;
+		{
+			time_budget_handled far(hours(1));
+			bv_solve_timeout = 2;
+			const auto before = steady_clock::now();
+			const auto capped = bv_question_deadline();
+			const auto after = steady_clock::now();
+			CHECK( capped >= before + seconds(2) );
+			CHECK( capped <= after + seconds(2) );
+			bv_solve_timeout = 0;
+			CHECK( bv_question_deadline() == *shared_deadline() );
+		}
+		{
+			time_budget_handled near(seconds(1));
+			bv_solve_timeout = 60;
+			CHECK( bv_question_deadline() == *shared_deadline() );
+		}
+		bv_solve_timeout = saved;
+	}
+
 	// The translator has no case for a reference, so both entry points
 	// decline instead of answering.
 	TEST_CASE("solve_bv declines a formula it cannot translate") {
