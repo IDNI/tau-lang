@@ -473,7 +473,7 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		// and, and an unowned type left in the tree would defer the
 		// complaint to somewhere unrecognizable.
 		if (transformed) for (tref c : tree<node>::get(transformed)
-			.select_all(is<node, tree<node>::bf_cast>))
+			.select_all(tau_lang::is<node, tree<node>::bf_cast>))
 		{
 			tref type_tree = get_ba_type_tree<node>(
 				tree<node>::get(c).get_ba_type());
