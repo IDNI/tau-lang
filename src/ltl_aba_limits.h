@@ -19,6 +19,7 @@
 #include <cstdlib>
 #include <cctype>
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -627,6 +628,23 @@ inline thread_local bool ltl_input_twins = false;
  * abstraction and the data game, whose strategies can be played.
  */
 inline thread_local bool ltl_propositional_synthesis = true;
+
+/**
+ * @brief How many decisions each route ended on this thread, by name: a
+ * claim of the qlt propositional synthesis ("qlt algorithm A", "qlt
+ * algorithm B", "qlt constant output", "qlt algorithm D"), and in
+ * decide_ltl_aba_realizable the Tau fixpoints ("fixpoints"), the parts of a
+ * split ("parts"), the exact abstraction ("exact abstraction") and the data
+ * game ("data game on codes", "data game on formulas"). A decision none of
+ * them ended was ended by the abstraction and its refinement.
+ * Only counted, never read by a decision: the differential test of the qlt
+ * propositional synthesis against the data game (test_qlt_route_differential)
+ * reports from it which route decided each formula.
+ */
+inline thread_local std::map<std::string, size_t> ltl_route_tally;
+
+/// Counts in ltl_route_tally one decision that @p route ended.
+inline void count_ltl_route(const char* route) { ++ltl_route_tally[route]; }
 
 /**
  * @brief Set while the game of a revision is built that starts from values
