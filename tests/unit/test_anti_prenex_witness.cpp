@@ -897,6 +897,22 @@ TEST_CASE("WQ4: the whole pipeline leaves a set pin to the theory") {
 	}
 }
 
+TEST_CASE("WQ5: a case pin on points is consumed through the whole pipeline") {
+	auto run = [](const char* src) {
+		auto rr = get_nso_rr(src);
+		REQUIRE(rr.has_value());
+		const auto got = ap::anti_prenex<node_t>(rr.value().main->get());
+		REQUIRE(got.has_value());
+		REQUIRE(got.value() != nullptr);
+		return got.value();
+	};
+	CHECK(matches_wff_mod_and_or(run("ex y ex x ((x:qlt = {1}:qlt "
+		"|| x:qlt = {2}:qlt) && x:qlt < y:qlt)."), "T"));
+	// `1 < y ∨ 2 < y` is `1 < y`.
+	CHECK(matches_wff_mod_and_or(run("ex x ((x:qlt = {1}:qlt "
+		"|| x:qlt = {2}:qlt) && x:qlt < y:qlt)."), point_pin_body));
+}
+
 } // TEST_SUITE
 #endif // TAU_PACK_HAS_BA_QLT
 

@@ -32,13 +32,15 @@ namespace idni::tau_lang::anti_prenexing {
 
 namespace witness_detail {
 
-/// §3 A pin is consumed only when its witness denotes a value of its
-/// variable's type (`pack_term_is_domain_element`): a qlt set constant, for
-/// one, is no witness of a point.
+/// §3 A pin is consumed only when its witness denotes a value of its variable's
+/// type (`pack_term_is_domain_element`), asked of the witness as `fuse_constants`
+/// merges it when it holds constants alone; the pin keeps the witness as is.
 template <NodeType node>
 bool witness_admitted(const pin<node>& p) {
 	return pack_term_is_domain_element<node>(
-		tree<node>::get(p.var).get_ba_type(), p.witness);
+		tree<node>::get(p.var).get_ba_type(),
+		get_free_vars<node>(p.witness).empty()
+			? fuse_constants<node>(p.witness) : p.witness);
 }
 
 /// The result join of `ms` in the connective `conj` picks (§3): the ∧-join
