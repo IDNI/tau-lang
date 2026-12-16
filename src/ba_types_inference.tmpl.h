@@ -2204,8 +2204,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	if (!options.off_state)
 		if (auto e = type_free_cast_operand_vars<node>(n, resolver); e) {
 			error = e.value();
-			inference_error_message<node>(error.value(),
-				options.diagnostics);
+			report(error.value());
 		}
 
 	// The top level terms whose scope is open, innermost last: the bf case

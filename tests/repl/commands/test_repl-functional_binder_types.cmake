@@ -62,6 +62,10 @@ add_repl_test(functional_binder_types-written_names_kept
 add_repl_test(functional_binder_types-message_names_written_variable
 	"sat (fex x:sbf x) & x:bv[1] = 0" "Incompatible type information in x"
 	NO_TRACE FAIL_REGEX "x[0-9]|%1:")
+add_repl_test(functional_binder_types-cast_message_names_written_variable
+	"sat (fex x:bv[2] ((bv[4]) x:bv[3])) = 0 && x = 1"
+	"Incompatible type information in x"
+	NO_TRACE FAIL_REGEX "x[0-9]|%1:")
 
 # controls (the same answer before): one type for both, a type given later
 # in the formula, a free x and a bound x in one term
