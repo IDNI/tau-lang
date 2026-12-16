@@ -897,7 +897,7 @@ TEST_SUITE("Strategy execution: reset of a revised data game") {
 	// refutation has everywhere else (make_interpreter), and not the code
 	// of an undecided game.
 	TEST_CASE("[EXEC-RST-01] a revised specification unrealizable from "
-		"step 0 answers unsat after the reset"
+		"step 0 answers unsat after each reset"
 		* doctest::skip(!ltlsynt_available()))
 	{
 		// a strategy to start from: any won game will do
@@ -913,11 +913,14 @@ TEST_SUITE("Strategy execution: reset of a revised data game") {
 			"G(o1[t]:bv[1] = 1 <-> F(i1[t]:bv[1] = 1)).");
 		REQUIRE(refuted != nullptr);
 		data_game_step_provider<node_t> provider(strategy, refuted, 3);
-		provider.reset();
 		assignment<node_t> memory;
-		auto produced = provider.produce({}, memory, 0, 0);
-		REQUIRE_FALSE(produced.has_value());
-		CHECK(last_error_code(produced.report())
-			== std::optional<code>(code::unsat));
+		for (int attempt = 1; attempt <= 2; ++attempt) {
+			CAPTURE(attempt);
+			provider.reset();
+			auto produced = provider.produce({}, memory, 0, 0);
+			REQUIRE_FALSE(produced.has_value());
+			CHECK(last_error_code(produced.report())
+				== std::optional<code>(code::unsat));
+		}
 	}
 }
