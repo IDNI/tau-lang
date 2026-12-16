@@ -2276,20 +2276,38 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		if (!ok) { off_unresolved(ty, n); return; }
 		if (typed != n) transformed.insert_or_assign(n, typed);
 		if (nt == tau::bf) {
-			// a term on its own: no formula to make false
-			if (ty.zero_divisor) error = width_error{ "`"
+			// a term on its own: no formula to make false. Each
+			// condition `d != 0` of its divisors is decided here. One
+			// over a variable, a call or a capture can be false. A
+			// closed one is a constant condition, evaluated: false when
+			// its divisor computes to 0 (`{2}:bv[3] / ({1}:bv[3] ^
+			// {1}:bv[3])`), which no written-zero test sees.
+			bool zero = ty.zero_divisor, open = false;
+			for (tref g : ty.guards_out) {
+				if (tau::get(g).find_top([](tref x) {
+					const auto& xt = tau::get(x);
+					return xt.is(tau::variable) || xt.is(tau::bf_ref)
+						|| xt.is(tau::capture); }))
+				{
+					open = true;
+					continue;
+				}
+				if (zero) continue;
+				// the hooks fold the constant operators and the
+				// comparison; a condition they leave open is taken
+				// as one that can be false
+				use_hooks_guard<node> hooks_on(true);
+				const auto& v = tau::get(tau::reget(g));
+				if (v.equals_F()) zero = true;
+				else if (!v.equals_T()) open = true;
+			}
+			if (zero) error = width_error{ "`"
 				+ off_str<node>(n) + "` divides by 0, so it has no "
 				"value (overflow off)" };
 			// a divisor that can be 0: the term has no value there, and
 			// alone it has no formula to carry that condition (folded
 			// or stored, it would read as a total term)
-			else if ([&] {
-				for (tref g : ty.guards_out)
-					if (tau::get(g).find_top([](tref x) {
-						const auto& xt = tau::get(x);
-						return xt.is(tau::variable) || xt.is(tau::bf_ref)
-							|| xt.is(tau::capture); })) return true;
-				return false; }())
+			else if (open)
 				error = width_error{ "`"
 				+ off_str<node>(n) + "` divides by a term that can be 0, "
 				"where it has no value; a term on its own cannot say so "
