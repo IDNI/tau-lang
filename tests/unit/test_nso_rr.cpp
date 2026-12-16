@@ -256,11 +256,28 @@ TEST_SUITE("rule counting") {
 
 TEST_SUITE("calculate_all_fixed_points") {
 
-	TEST_CASE("an unsupported multi-index call names its cause") {
+	// A call with several indexes follows its first, the others at 0:
+	// g16m[i, 0](Y) is Y = 0 at every i.
+	TEST_CASE("a multi-index call follows its first index") {
 		auto spec = get_nso_rr(
 			"g16m[0, 0](Y) := Y = 0."
 			"g16m[n, 0](Y) := g16m[n - 1, 0](Y)."
 			"g16m(Y).");
+		REQUIRE( spec.has_value() );
+		auto res = calculate_all_fixed_points<node_t>(
+			transform_ref_args_to_captures<node_t>(spec.value()));
+		REQUIRE( res.has_value() );
+		CHECK( !tau::get(res.value()).find_top(is<node_t, tau::ref>) );
+		CHECK( tau::get(res.value()).to_str() == "Y = 0" );
+	}
+
+	// One whose index other than the first moves with the step is an
+	// error that names its cause.
+	TEST_CASE("a multi-index call whose second index moves names its cause") {
+		auto spec = get_nso_rr(
+			"g16s[0, 0](Y) := Y = 0."
+			"g16s[n, m](Y) := g16s[m, n - 1](Y)."
+			"g16s(Y).");
 		REQUIRE( spec.has_value() );
 		auto res = calculate_all_fixed_points<node_t>(
 			transform_ref_args_to_captures<node_t>(spec.value()));
