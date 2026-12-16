@@ -71,6 +71,20 @@ revision_history_steps(default_beyond "" 34 33
 revision_history_steps(default_unlimited "set revision-history-steps 0\\n" 34 33
 	"${_kept}2 \\}" "no update was performed")
 
+# A value the run does not have, whatever the steps it keeps, is named: the
+# stream and the step, not a generic memory access. o9 is no stream of the
+# run, so the update written at step 2, effective at step 3, reads o9 at step
+# 2 from neither the history nor memory. The control reads o1, a stream the
+# run has, at the same step: its value, 2, is read and the update is
+# performed.
+revision_history_steps(unknown_stream_control "" 2 1
+	"${_kept}2 \\}" "no update was performed|a value the run does not have")
+add_multiline_repl_test(revision_history_steps-unknown_stream_named
+	"the update reads o9 at step 2, a value the run does not have[^\n]*no update was performed"
+	STDIN "run 4 steps ${_spec}.\\nF.\\nG(o2[t]:bv[8] = o9[-1]:bv[8]).\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "invalid memory access|Updated specification|Error"
+	REQUIRES bv)
+
 # The data game reads the steps before an update into its past operators:
 # `O (i2 = 1)` written at step 3 reads i2 at steps 0 to 3. With 4 steps kept
 # it reads them, i2 was 1 at step 0, and o2 is 1 from step 4 on. With 2 steps

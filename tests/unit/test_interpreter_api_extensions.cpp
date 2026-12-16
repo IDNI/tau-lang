@@ -1110,8 +1110,9 @@ TEST_SUITE("[IAX-PWR: PWR runtime]") {
 		auto r3 = i->update(unknown);
 		REQUIRE(r3.has_value());
 		CHECK_FALSE(r3.value());
-		CHECK(report_text(r3).find("invalid memory access")
-			!= std::string::npos);
+		// the refusal names the stream and the step it cannot read
+		CHECK(report_text(r3).find("the update reads o5 at step 1, "
+			"a value the run does not have") != std::string::npos);
 		CHECK(i->current_spec() == before);
 	}
 

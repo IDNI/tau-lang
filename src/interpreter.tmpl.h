@@ -6053,7 +6053,22 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 			is_child<node, tau::io_var>);
 	}
 	if (!is_memory_access_valid(io_vars)) {
-		r.warning("an invalid memory access was found; no update was performed");
+		// Name the first value the run lacks, as the checks above name the
+		// step they refuse: neither the history nor memory holds it (a
+		// stream the run never had, or a step it did not record).
+		for (tref v : io_vars) {
+			if (!is_io_initial<node>(v)
+				|| get_io_time_point<node>(v) >= time_point
+				|| memory.contains(tau::get(tau::bf, v))) continue;
+			r.warning("the update reads " + get_var_name<node>(v)
+				+ " at step " + std::to_string(get_io_time_point<node>(v))
+				+ ", a value the run does not have (neither its history "
+				"nor its memory holds one); no update was performed",
+				{{label::value, TAU_TO_STR(v)}});
+			return r.with_value(nullptr);
+		}
+		r.warning("the update reads a value the run does not have; "
+			"no update was performed");
 		return r.with_value(nullptr);
 	}
 	return normalizer<node>(rewriter::replace<node>(shifted, memory));
