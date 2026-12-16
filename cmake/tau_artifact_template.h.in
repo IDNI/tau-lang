@@ -37,6 +37,9 @@ struct tau_platform_entry {
 inline constexpr tau_platform_entry tau_preset_platform_map[] = {
 @TAU_PRESET_PLATFORM_MAP_CPP@};
 
+// The platform of the binary itself, for a compile without --preset.
+inline constexpr std::string_view tau_build_platform = "@TAU_BUILD_PLATFORM_CPP@";
+
 inline constexpr std::string_view tau_platform_names[] = {
 @TAU_PLATFORM_NAMES_CPP@};
 

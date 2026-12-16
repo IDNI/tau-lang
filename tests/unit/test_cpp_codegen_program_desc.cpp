@@ -127,6 +127,75 @@ std::string fake_sdk(const std::string& tag, const std::string& body) {
 #ifndef __EMSCRIPTEN__
 TEST_SUITE("run_compile_script") {
 
+	TEST_CASE("a native compile uses its own SDK even beside a cross SDK") {
+		namespace fs = std::filesystem;
+		const fs::path root = cg_tmp("_tau_installed_boxes");
+		const auto bin = root / "bin";
+		fs::create_directories(bin);
+		const std::string own(tau_build_platform);
+		const auto other = own == "release-arm64" ? "release" : "release-arm64";
+		auto make_box = [](const fs::path& dir) {
+			fs::create_directories(dir);
+			std::ofstream(dir / "TauConfig.cmake") << "# SDK";
+		};
+		const auto cross = root / "lib" / "tau" / "sdk" / other
+			/ "lib" / "cmake" / "Tau";
+		const auto native = root / "lib64" / "tau" / "sdk" / own
+			/ "lib" / "cmake" / "Tau";
+		make_box(cross);
+		CHECK(compile_detail::find_sdk_box(bin, "").empty());
+		make_box(native);
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == native);
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, other)) == cross);
+	}
+
+	TEST_CASE("a flat SDK identifies its platform with its marker") {
+		namespace fs = std::filesystem;
+		const fs::path bin = cg_tmp("_tau_flat_box");
+		const auto box = bin / "cmake" / "Tau";
+		fs::create_directories(box / "cmake");
+		std::ofstream(box / "TauConfig.cmake") << "# SDK";
+		CHECK(compile_detail::find_sdk_box(bin, "").empty());
+		std::ofstream(box / "cmake" / "tau-this-platform.txt")
+			<< tau_build_platform << "\n";
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == box);
+	}
+
+	TEST_CASE("installed boxes of one platform are taken in a fixed order") {
+		namespace fs = std::filesystem;
+		const fs::path root = cg_tmp("_tau_box_order");
+		const auto bin = root / "bin";
+		fs::create_directories(bin);
+		const std::string own(tau_build_platform);
+		auto make_box = [&](const fs::path& lib_dir) {
+			const auto dir = lib_dir / "tau" / "sdk" / own / "lib"
+				/ "cmake" / "Tau";
+			fs::create_directories(dir);
+			std::ofstream(dir / "TauConfig.cmake") << "# SDK";
+			return dir;
+		};
+		// Multiarch dirs in lexical order, whatever order they were made in.
+		make_box(root / "lib" / "z-linux-gnu");
+		const auto a = make_box(root / "lib" / "a-linux-gnu");
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == a);
+		// lib64 before any multiarch dir, lib before lib64.
+		const auto lib64 = make_box(root / "lib64");
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == lib64);
+		const auto lib = make_box(root / "lib");
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == lib);
+	}
+
+	TEST_CASE("a build tree keeps its own SDK after its folder is renamed") {
+		namespace fs = std::filesystem;
+		const fs::path bin = cg_tmp("_tau_renamed_tree") + "/not-the-build-name";
+		const auto sdk = bin / "sdk";
+		fs::create_directories(sdk);
+		std::ofstream(sdk / "TauConfig.cmake") << "# SDK";
+		CHECK(fs::path(compile_detail::find_sdk_box(bin, "")) == sdk);
+		// A named platform still needs that platform's box.
+		CHECK(compile_detail::find_sdk_box(bin, "release-arm64").empty());
+	}
+
 	TEST_CASE("a native build returns the program path") {
 		const std::string sdk = fake_sdk("native",
 			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
