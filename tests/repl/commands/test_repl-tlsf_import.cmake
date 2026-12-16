@@ -95,6 +95,17 @@ add_raw_repl_test(tlsf_import-unwritable_output
 	"${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf -o /nonexistent-tau-dir/s.tau"
 	"Cannot write file: [^\n]*/nonexistent-tau-dir/s.tau" NO_FAIL_REGEX REQUIRES hostfs)
 
+# The converted spec goes to standard output: a refused write (a full disk
+# here) is reported and ends the run with status 1, not 0
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
+	add_raw_repl_test(tlsf_import-stdout_write_failure
+		"[ -w /dev/full ] || exit 77; ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf > /dev/full 2>/dev/null; echo exit=$?; ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/delay.tlsf 2>&1 > /dev/full | grep -c 'Cannot write to standard output'"
+		"exit=1\n1" NO_FAIL_REGEX REQUIRES hostfs)
+	if(TEST test_repl-tlsf_import-stdout_write_failure)
+		set_tests_properties(test_repl-tlsf_import-stdout_write_failure PROPERTIES SKIP_RETURN_CODE 77)
+	endif()
+endif()
+
 # `||`, `true` and `false` become Tau's ||, T and F; g = 1 meets the
 # guarantee whatever r is
 add_raw_repl_test(tlsf_import-or_true_false
