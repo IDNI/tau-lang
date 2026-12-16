@@ -81,12 +81,14 @@ add_repl_test(ltl_refinement-run_lost_strategy_is_unrealizable
 	FAIL_REGEX "UNKNOWN|no strategy was synthesised"
 	REQUIRES ltlsynt)
 
-# With one k-ary subset checked, the skeleton allows o1 != o2, o2 != o3 and
-# o1 != o3 at once; `ltl` traces the strategy edge the oracle refuses.
-add_repl_test(ltl_refinement-ltl_traces_an_infeasible_edge
+# The k-ary consistency walk is not capped (max-consistency-subsets, set to 1
+# here, is retired): the skeleton forbids o1 != o2, o2 != o3 and o1 != o3 at
+# once, so ltlsynt finds no strategy in its first round, where the capped walk
+# let it take an edge the oracle refused.
+add_repl_test(ltl_refinement-ltl_forbids_the_triple_in_the_first_round
 	"set max-consistency-subsets 1. ltl (G(F(o1[t]:bv[1] != o2[t]:bv[1]))) && (G(o1[t]:bv[1] = o2[t]:bv[1] || (o2[t]:bv[1] != o3[t]:bv[1] && o1[t]:bv[1] != o3[t]:bv[1])))"
-	": INFEASIBLE.*\\(formula: .*First round: ABA-infeasible transition.*UNREALIZABLE"
-	REQUIRES ltlsynt
+	"First round: ltlsynt found no strategy.*UNREALIZABLE"
+	FAIL_REGEX "INFEASIBLE|UNKNOWN" REQUIRES ltlsynt
 	ENV TAU_TEST_DATA_GAME_MAX_NODES=1)
 # without the data game `ltl` shows the safety formula `run` executes, in
 # either spelling of o1 = 1
@@ -245,8 +247,9 @@ add_repl_test(ltl_refinement-compositional_unrealizable_part_after_undecided_one
 	FAIL_REGEX "%[0-9]+: T|Error"
 	REQUIRES ltlsynt)
 
-# With one k-ary subset checked the abstraction's strategy takes an edge the
-# oracle refuses, and its refinement is unrealizable: `run` refuses the spec.
+# The skeleton forbids the triple whatever max-consistency-subsets holds (it
+# is retired; with 1 the abstraction's strategy used to take an edge the
+# oracle refuses): the spec is unrealizable and `run` refuses it.
 add_multiline_repl_test(ltl_refinement-run_refuses_a_strategy_refined_away
 	"not executable: it is unrealizable"
 	"set max-consistency-subsets 1"

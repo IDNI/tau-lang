@@ -338,10 +338,9 @@ struct api {
 	 */
 	static void set_revision_history_steps(size_t n);
 	/**
-	 * @brief Cap the ∀∃-synthesis checks the k-ary consistency-subset
-	 * walk may spend per atom group (LT-17); on the cap the remaining
-	 * subsets are skipped with a warning (sound, at worst a false
-	 * UNREALIZABLE). Default 4096, 0 = unlimited.
+	 * @brief Retired: the option of the ∀∃-synthesis checks the k-ary
+	 * consistency-subset walk may spend per atom group (LT-17) has no
+	 * effect; the walk is not capped. Default 0.
 	 */
 	static void set_max_consistency_subsets(size_t n);
 	/**
@@ -351,9 +350,8 @@ struct api {
 	 */
 	static void set_cache_bound(size_t n);
 	/**
-	 * @brief Cap the ABA oracle's mixed-type coverage expansion;
-	 * beyond it the weaker syntactic verdict stands, logged.
-	 * Default 256, 0 = unlimited.
+	 * @brief Retired: the option of the ABA oracle's mixed-type coverage
+	 * expansion has no effect; the expansion is not capped. Default 0.
 	 */
 	static void set_max_cover_products(size_t n);
 	/** @brief Set the largest region of fresh values, in tree nodes, the

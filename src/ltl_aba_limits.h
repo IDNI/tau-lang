@@ -517,20 +517,11 @@ inline size_t ltl_max_observations() {
 }
 
 /**
- * @brief Set when a cap of the synthesis pipeline gave up on a check whose
- * skipped part could make an UNREALIZABLE verdict wrong.
- *
- * Per thread; each reader opens an ltl_verdict_scope first and reports an
- * UNREALIZABLE result as undecided when the flag is set.
- */
-inline thread_local bool ltl_verdict_incomplete = false;
-
-/**
  * @brief Set when a feasibility check of the synthesis pipeline gave no
  * answer, so an UNREALIZABLE verdict may rest on a guess.
  *
- * Read and scoped like ltl_verdict_incomplete; the two are apart only so
- * the UNKNOWN names its cause.
+ * Per thread; each reader opens an ltl_verdict_scope first and reports an
+ * UNREALIZABLE result as undecided when the flag is set.
  */
 inline thread_local bool ltl_verdict_undecided = false;
 
@@ -562,24 +553,20 @@ inline thread_local bool ltl_past_over_future_rewrite = true;
 inline thread_local bool ltl_past_from_start_time = false;
 
 /**
- * @brief Clears ltl_verdict_incomplete and ltl_verdict_undecided for one
- * decision.
+ * @brief Clears ltl_verdict_undecided for one decision.
  *
- * On exit a nested scope passes its flags on to the enclosing one, and the
- * outermost scope clears them, so one query's cap never reaches the next.
+ * On exit a nested scope passes its flag on to the enclosing one, and the
+ * outermost scope clears it, so one query's undecided check never reaches
+ * the next.
  */
 struct ltl_verdict_scope {
-	bool outer = ltl_verdict_incomplete;
 	bool outer_undecided = ltl_verdict_undecided;
 	ltl_verdict_scope() {
 		++ltl_verdict_scope_depth;
-		ltl_verdict_incomplete = false;
 		ltl_verdict_undecided = false;
 	}
 	~ltl_verdict_scope() {
 		const bool nested = --ltl_verdict_scope_depth;
-		ltl_verdict_incomplete = nested
-			&& (outer || ltl_verdict_incomplete);
 		ltl_verdict_undecided = nested
 			&& (outer_undecided || ltl_verdict_undecided);
 	}
@@ -588,28 +575,22 @@ struct ltl_verdict_scope {
 };
 
 /**
- * @brief Why an UNREALIZABLE verdict is undecided, from the flags of the
- * current ltl_verdict_scope; nullopt when neither flag is set.
+ * @brief Why an UNREALIZABLE verdict is undecided, from the flag of the
+ * current ltl_verdict_scope; nullopt when it is not set.
  * @return The cause, worded for "unrealizable only because <cause>".
  */
 inline std::optional<std::string> ltl_verdict_unknown_cause() {
-	if (ltl_verdict_undecided && ltl_verdict_incomplete)
-		return "a feasibility check gave no answer and a consistency cap "
-			"skipped checks";
 	if (ltl_verdict_undecided) return "a feasibility check gave no answer";
-	if (ltl_verdict_incomplete) return "a consistency cap skipped checks";
 	return std::nullopt;
 }
 
 /**
  * @brief The UNKNOWN message of an UNREALIZABLE verdict that rests on
- * @p cause; a cap's cause names the options that raise it.
+ * @p cause.
  */
 inline std::string ltl_verdict_unknown_message(const std::string& cause) {
-	std::string msg = "UNKNOWN: unrealizable only because " + cause;
-	if (ltl_verdict_incomplete)
-		msg += " (--max-consistency-subsets / --max-cover-products)";
-	return msg + "; realizability could not be decided";
+	return "UNKNOWN: unrealizable only because " + cause
+		+ "; realizability could not be decided";
 }
 
 /**

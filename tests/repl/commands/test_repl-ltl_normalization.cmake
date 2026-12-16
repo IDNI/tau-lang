@@ -126,7 +126,7 @@ add_aiger_circuit_test(streams_named_with_uppercase_letters
 # More than 22 atoms of one type: the k-ary consistency pass walks their
 # positive subsets instead of enumerating minimal ones. o1 = o2, o2 = {1}
 # and o1 = {2} hold pairwise but not together, which the walk forbids; the
-# lookback atom of o6 is skipped. A subset cap stops the walk. Each atom
+# lookback atom of o6 is skipped. No count of subsets stops the walk. Each atom
 # sits under its own F, so each is a proposition of its own. Over atoms: the
 # default groups propositions by stream, which leaves 20 of o5.
 set(_k_ary_walk_atoms "o1[t]:bv[8] = o2[t]:bv[8] || o2[t]:bv[8] = {1}:bv[8] || o1[t]:bv[8] = {2}:bv[8] || o6[t]:bv[8] = o6[t-1]:bv[8] || o5[t]:bv[8] = {10}:bv[8] || o5[t]:bv[8] = {11}:bv[8] || o5[t]:bv[8] = {12}:bv[8] || o5[t]:bv[8] = {13}:bv[8] || o5[t]:bv[8] = {14}:bv[8] || o5[t]:bv[8] = {15}:bv[8] || o5[t]:bv[8] = {16}:bv[8] || o5[t]:bv[8] = {17}:bv[8] || o5[t]:bv[8] = {18}:bv[8] || o5[t]:bv[8] = {19}:bv[8] || o5[t]:bv[8] = {20}:bv[8] || o5[t]:bv[8] = {21}:bv[8] || o5[t]:bv[8] = {22}:bv[8] || o5[t]:bv[8] = {23}:bv[8] || o5[t]:bv[8] = {24}:bv[8] || o5[t]:bv[8] = {25}:bv[8] || o5[t]:bv[8] = {26}:bv[8] || o5[t]:bv[8] = {27}:bv[8] || o5[t]:bv[8] = {28}:bv[8] || o5[t]:bv[8] = {29}:bv[8]")
@@ -135,13 +135,17 @@ add_repl_test(ltl_normalization-k_ary_walk_forbids_a_triple
 	"ltl ${_k_ary_walk_goals}"
 	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
 	NO_TRACE REQUIRES ltlsynt ENV "TAU_LTL_PROPOSITIONS=atoms")
-add_repl_test(ltl_normalization-k_ary_walk_subset_cap
+# max-consistency-subsets is retired: with 3, which stopped the walk after 3
+# subset checks ("k-ary consistency walk capped after 3 subset checks"), the
+# walk runs on and the verdict is the same.
+add_repl_test(ltl_normalization-k_ary_walk_option_has_no_effect
 	"set max-consistency-subsets 3. realizable ${_k_ary_walk_goals}"
-	"k-ary consistency walk capped after 3 subset checks.*: T|: T.*k-ary consistency walk capped after 3 subset checks"
+	": T" FAIL_REGEX "walk capped|UNKNOWN"
 	NO_TRACE REQUIRES ltlsynt ENV "TAU_LTL_PROPOSITIONS=atoms")
 # A subset that holds a forbid already in the skeleton is never checked: the
-# 20 exclusive comparisons of o5, whose pairs are forbidden, spend no check
-# of the cap, and o1 = o2, o2 = {1} and o1 = {2} spend one.
+# 20 exclusive comparisons of o5, whose pairs are forbidden, spend no check,
+# and o1 = o2, o2 = {1} and o1 = {2} spend one; the skeleton still forbids the
+# triple with the option set.
 add_repl_test(ltl_normalization-k_ary_forbidden_pairs_spend_no_check
 	"set max-consistency-subsets 3. ltl ${_k_ary_walk_goals}"
 	"\n  G\\(!\\(p[0-9]+ && p[0-9]+ && p[0-9]+\\)\\)\n.*\nREALIZABLE"
@@ -150,28 +154,21 @@ add_repl_test(ltl_normalization-k_ary_forbidden_pairs_spend_no_check
 # Twenty comparisons of one input, exactly one of which holds at every step:
 # any two can be false together, all twenty cannot. Without the assumption
 # that excludes that valuation, ltlsynt lets the environment keep all twenty
-# false. A cap of 0 sets no bound, and a cap of 2^20 admits the 2^20
-# valuations, so both find the assumption; a group of 20 or more atoms used
-# to be skipped whatever the cap, and a skipped group says so. A cap one
-# below 2^20 still skips the group, says so, and leaves the verdict to the
-# fallback.
+# false. max-consistency-subsets is retired: whatever it holds (a cap of 1
+# or one below 2^20 used to skip the group, say so, and leave the verdict to
+# the fallback), the group is checked and the assumption found.
 set(_input_partition "F(i1[t]:bv[32] = {0}:bv[32])")
 foreach(_value RANGE 1 18)
 	string(APPEND _input_partition " || F(i1[t]:bv[32] = {${_value}}:bv[32])")
 endforeach()
 string(APPEND _input_partition " || F(i1[t]:bv[32] > {18}:bv[32])")
-foreach(_cap IN ITEMS 0 1048576)
+foreach(_cap IN ITEMS 0 1 1048575 1048576)
 	add_repl_test(ltl_normalization-input_valuations_cap_${_cap}
 		"set max-consistency-subsets ${_cap}. realizable ${_input_partition}"
 		": T"
 		FAIL_REGEX "exceed the consistency subset cap|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
 		NO_TRACE REQUIRES ltlsynt)
 endforeach()
-add_repl_test(ltl_normalization-input_valuations_cap_1048575
-	"set max-consistency-subsets 1048575. realizable ${_input_partition}"
-	"20 input atoms of one type exceed the consistency subset cap.*%[0-9]+: T|%[0-9]+: T.*20 input atoms of one type exceed the consistency subset cap"
-	FAIL_REGEX "%[0-9]+: F|UNKNOWN|${TAU_REPL_DEFAULT_FAIL_REGEX}"
-	NO_TRACE REQUIRES ltlsynt)
 
 # An atom kept false at every step forbids only atoms of its own type: the
 # sbf atom beside the bitvector one stays free, and o2 meets the goal.
