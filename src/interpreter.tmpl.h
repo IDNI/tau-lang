@@ -6099,13 +6099,13 @@ struct fold_run_history {
 	using carry_fn = std::function<std::optional<carried_past>(tref fm)>;
 
 	// @p from: the first step the past operators read; @p first_step: the
-	// step the formula is read from; @p clock: the step its time
-	// constraints count as 0; @p oldest_kept: the oldest step the run
+	// step the formula is read from, its time constraints counting from
+	// step 0; @p oldest_kept: the oldest step the run
 	// keeps, a step from 0 to it being one it dropped; @p carried: the
 	// values the run carried its past operators to.
-	fold_run_history(int_t from, int_t first_step, int_t clock,
+	fold_run_history(int_t from, int_t first_step,
 		sample_fn read, int_t oldest_kept = 0, carry_fn carried = {})
-		: anchor(from), start(first_step), clock(clock),
+		: anchor(from), start(first_step),
 		  oldest(oldest_kept), sample(std::move(read)),
 		  carry(std::move(carried)), deadline(shared_deadline()) {}
 
@@ -6134,7 +6134,7 @@ struct fold_run_history {
 	std::optional<int_t> dropped;
 	std::string failure;
 private:
-	const int_t anchor, start, clock, oldest;
+	const int_t anchor, start, oldest;
 	const sample_fn sample;
 	const carry_fn carry;
 	std::optional<std::chrono::steady_clock::time_point> deadline;
@@ -6366,7 +6366,7 @@ private:
 	}
 
 	// A formula with no temporal operator at step j < start: a time
-	// constraint is read on the formula's clock, an atom that reads a
+	// constraint is read at step j, an atom that reads a
 	// sample the run does not have takes its edge_value, and the other
 	// atoms read the samples.
 	tref state_at(tref fm, int_t j) {
@@ -6393,7 +6393,7 @@ private:
 			return tau::get(n).is(tau::wff)
 				&& tau::get(n).child_is(tau::constraint); }))
 				edges.emplace(c, ctn_holds_at<node>(tau::get(c).first(),
-					j - clock) ? tau::_T() : tau::_F());
+					j) ? tau::_T() : tau::_F());
 		// `a <= x <= b` is two comparisons, each with its own reads
 		for (tref c : tau::get(fm).select_top([](tref n) {
 			return tau::get(n).is(tau::wff)
@@ -6690,7 +6690,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		for (tref op : ops)
 			if (auto it = past_carry_.find({ op, anchor });
 				it != past_carry_.end()) next.insert(*it);
-		fold_run_history<node> fold(anchor, step + 1, 0,
+		fold_run_history<node> fold(anchor, step + 1,
 			[&](tref v, int_t pos) -> tref {
 				tref x = history_.value(get_var_name<node>(v),
 					tau::get(v).get_ba_type(),
@@ -6729,9 +6729,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 
 /** @internal @copydoc interpreter::read_history @endinternal */
 template <NodeType node>
-result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
-	int_t clock)
-{
+result<tref> interpreter<node>::read_history(tref fm, int_t anchor) {
 	result<tref> r;
 	const int_t start = (int_t)time_point;
 	if (!fm || start <= anchor || !has_past_operators<node>(fm))
@@ -6745,7 +6743,7 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	// value the revision reads is unknown because of such a step, the
 	// revision is not made.
 	const int_t oldest = oldest_kept_step();
-	fold_run_history<node> fold(anchor, start, clock,
+	fold_run_history<node> fold(anchor, start,
 		[&](tref v, int_t pos) -> tref {
 			tref x = history_.value(get_var_name<node>(v),
 				tau::get(v).get_ba_type(),
@@ -6890,7 +6888,7 @@ result<typename interpreter<node>::update_plan>
 				carry_past_operators((int_t)time_point - 1);
 		bool unread = false;
 		auto read = [&](tref fm, int_t anchor) {
-			auto got = read_history(fm, anchor, 0);
+			auto got = read_history(fm, anchor);
 			tref out = got.has_value() ? got.value() : nullptr;
 			r.append(std::move(got).report());
 			if (!out) unread = true;

@@ -1304,10 +1304,10 @@ private:
 	/// @brief @p fm, read from the step at `time_point` on, with what the
 	/// run played since step @p anchor read into its past operators
 	/// (fold_run_history, from the values past_carry_ holds and the steps
-	/// the run keeps), its time constraints counting from step @p clock;
+	/// the run keeps), its time constraints counting from step 0;
 	/// nullptr for a read beyond retained history. A failed LTL
 	/// history computation returns its error instead.
-	result<tref> read_history(tref fm, int_t anchor, int_t clock);
+	result<tref> read_history(tref fm, int_t anchor);
 
 	/// @brief The executable form (unbounded continuation) of a spec clause.
 	/// Solves the clause's uninterpreted constants and substitutes their
