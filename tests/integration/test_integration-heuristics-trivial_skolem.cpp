@@ -46,6 +46,24 @@ TEST_SUITE("trivial_skolem") {
 		CHECK( result == expected );
 	}
 
+	TEST_CASE("occurrences are counted in a formula of great depth") {
+		// The data check of a strategy hands over conjunctions tens of
+		// thousands of levels deep. A count that made one call per level
+		// overflowed the stack there, and sat ended with SIGSEGV.
+		auto a1 = build_variable<node_t>("a1", tau_type_id<node_t>());
+		tref phi = parse_wff_or_fail("a1 = c && d = a1");
+		const size_t depth = 300000;
+		for (size_t i = 0; i < depth; ++i)
+			phi = tau::build_wff_and(tau::build_bf_eq_0(
+				tau::build_bf_variable("w" + std::to_string(i),
+					tau_type_id<node_t>())), phi);
+		CHECK( trivial_skolem_count_occurrences<node_t>(phi, a1) == 2 );
+		// a shared subtree counts once per path to it
+		tref twice = tau::build_wff_or(phi, tau::build_wff_and(
+			parse_wff_or_fail("e = 0"), phi));
+		CHECK( trivial_skolem_count_occurrences<node_t>(twice, a1) == 4 );
+	}
+
 	TEST_CASE("non-invertible operator keeps the variable quantified") {
 		auto a1 = build_variable<node_t>("a1", tau_type_id<node_t>());
 		tref phi = parse_wff_or_fail("a1 & c = 0");
