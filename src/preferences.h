@@ -50,7 +50,7 @@ struct preference_order {
  * Each entry becomes the clause `G(var[t] = value)`, built from the stream
  * and the value, each read as one term on its own. Preferences are
  * conjuncted in declaration order; each is gated on realisability of the
- * spec-so-far ∧ this-preference (a CTL* spec is reduced to LTL first). A
+ * spec-so-far ∧ this-preference, decided as `realizable` decides it. A
  * preference is dropped when its stream or its value is no single term,
  * when its type conflicts with the spec, when it makes the spec
  * unrealizable, or when its realizability comes back undecided: the report
@@ -113,16 +113,13 @@ result<tref> apply_preferences(tref spec, const preference_order& po) {
 		// failure, or a semantic-negation spec that has no sound
 		// encoding); a preference is optional, so drop it rather than
 		// treat an undecided verdict as a decided one. The candidate is
-		// decided normalized, as `realizable` decides a formula (a CTL*
-		// one reduced to LTL first), but without recording its streams
-		// in the session.
-		auto verdict = [&] {
-			idni::diagnostics::result<bool> r;
-			TAU_TRY(tref nf, normalizer<node>(candidate));
-			TAU_TRY(bool real, is_ctl_star_realizable<node>(nf, 0,
-				false));
-			return r.with_value(real);
-		}();
+		// decided by the entry `realizable` decides with, so that it gets
+		// the verdict `realizable` gives it: the same route (the raw
+		// formula under a game operator where a data quantifier survives
+		// normalization, a CTL* formula reduced to LTL) and the same
+		// fallbacks (the satisfiability of a formula that reads no
+		// input), not the bare LTL(ABA) pipeline on its normal form.
+		auto verdict = api<node>::decide_realizable(candidate);
 		const std::optional<bool> decided = verdict.has_value()
 			? std::optional<bool>(verdict.value()) : std::nullopt;
 		cand.append(std::move(verdict).report());
