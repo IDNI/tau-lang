@@ -692,6 +692,25 @@ TEST_SUITE("a run that is not refuted is not unsat") {
 		CHECK(!i.has_value());
 		CHECK(error_codes(i.report()) == codes({ code::solver_error }));
 	}
+
+	// A condition on a constant that no value meets, though it is not
+	// written F (no normalizer ran on it): the choice decided that no
+	// values meet it, a refutation, so its error has code unsat. It was
+	// refused with code solver_error, as if the choice had given up.
+	TEST_CASE("a condition no value of a constant meets refutes the "
+		"choice")
+	{
+		tref some = spec_main("<:c72>:sbf & {a}:sbf != 0.");
+		tref none = spec_main("<:c72>:sbf = 0.");
+		REQUIRE(some != nullptr);
+		REQUIRE(none != nullptr);
+		tref cond = tree<node_t>::build_wff_and(some, none);
+		REQUIRE(!tree<node_t>::get(cond).equals_F());
+		auto chosen = choose_constant_values<node_t>(cond, trefs{});
+		CHECK(!chosen.has_value());
+		CHECK(error_codes(chosen.report()) == codes({ code::unsat }));
+		CHECK(report_refutes(chosen.report()));
+	}
 #endif // TAU_PACK_HAS_BA_SBF
 
 #ifdef TAU_PACK_HAS_BA_BV
