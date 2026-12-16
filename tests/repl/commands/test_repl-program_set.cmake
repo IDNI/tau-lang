@@ -369,3 +369,32 @@ add_repl_test(program_set-uconst_refusal_control_without_constant
 	"%1: F[\r\n]" NO_TRACE
 	FAIL_REGEX "not supported yet|UNKNOWN|Error|Assertion|Segmentation|Aborted"
 	REQUIRES ltlsynt bv)
+
+# An element that calls a session definition reading an input is decided with
+# the definition as it is now: neither the emptiness of its term (is_zero ->
+# term_is_zero) nor the validity of its units (is_one -> factored_tau_valid)
+# is kept by the tree across a redefinition. The intersection carries a term,
+# so the query reaches term_is_zero. p is empty first (no program fixes an
+# input), then not (o1 = x covers it, and o1 = 0 is in the other operand).
+add_multiline_repl_test(program_set-emptiness_after_a_redefinition
+	"%[0-9]+: T[\r\n].*%[0-9]+: F[\r\n]"
+	STDIN "p(x:sbf) := G(i1[t]:sbf = x).\\nsat {p(0:sbf)}:tau & { always o1[t]:sbf = 0 }:tau = 0\\np(x:sbf) := G(i1[t]:sbf = x || o1[t]:sbf = x).\\nsat {p(0:sbf)}:tau & { always o1[t]:sbf = 0 }:tau = 0\\nq\\n"
+	FAIL_REGEX "rror|Assert|Abort" REQUIRES ltlsynt sbf)
+# control: the second definition alone, in a fresh session, gives that F
+add_multiline_repl_test(program_set-emptiness_definition_fresh_session
+	"%[0-9]+: F[\r\n]"
+	STDIN "p(x:sbf) := G(i1[t]:sbf = x || o1[t]:sbf = x).\\nsat {p(0:sbf)}:tau & { always o1[t]:sbf = 0 }:tau = 0\\nq\\n"
+	FAIL_REGEX "%[0-9]+: T|rror|Assert|Abort" REQUIRES ltlsynt sbf)
+# Two always units over a definition: the element holds every program when
+# each unit is valid, decided by factored_tau_valid unit by unit. g is not
+# valid first (x = 0), then valid (x = x); the verdict of the unit `always
+# g(o1[t])` is not kept across the redefinition: F, then T.
+add_multiline_repl_test(program_set-unit_validity_after_a_redefinition
+	"%[0-9]+: F[\r\n].*%[0-9]+: T[\r\n]"
+	STDIN "g(x:sbf) := x = 0.\\nh(x:sbf) := x = x.\\nsat { always g(o1[t]:sbf) && always h(o2[t]:sbf) }:tau = 1\\ng(x:sbf) := x = x.\\nsat { always g(o1[t]:sbf) && always h(o2[t]:sbf) }:tau = 1\\nq\\n"
+	FAIL_REGEX "rror|Assert|Abort" REQUIRES sbf)
+# control: the second definition alone, in a fresh session, gives that T
+add_multiline_repl_test(program_set-unit_validity_definition_fresh_session
+	"%[0-9]+: T[\r\n]"
+	STDIN "g(x:sbf) := x = x.\\nh(x:sbf) := x = x.\\nsat { always g(o1[t]:sbf) && always h(o2[t]:sbf) }:tau = 1\\nq\\n"
+	FAIL_REGEX "%[0-9]+: F|rror|Assert|Abort" REQUIRES sbf)
