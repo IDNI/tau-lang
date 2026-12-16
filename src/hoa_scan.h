@@ -29,8 +29,10 @@
 
 // A single linear pass over the lines of the text: a strategy of a few
 // hundred states runs to megabytes, so the reader must stay linear. In the
-// header it skips an unknown printable line, and everything after the exact
-// `--END--` line is ignored. A line it does read must be well formed: a
+// header it skips an unknown printable line. The exact `--END--` line is
+// required, and only blank text may follow it: text after it is a second
+// automaton or a stray diagnostic, and a text without it is truncated, so
+// the tool output is not trusted. A line it does read must be well formed: a
 // `States:`, `Start:`, `AP:` or `State:` line, an edge (a line that starts
 // with `[`) and a marker (a line that starts with `-`). In the body a line
 // that is not blank is a `State:` line or an edge with its label: an edge
@@ -38,7 +40,9 @@
 // transition the reader cannot read, so it refuses the text rather than
 // lose the transition. `--BODY--` is required, an edge must follow a
 // `State:` line, and a byte outside printable ASCII, tab and CR refuses the
-// text. A CR before the '\n' is dropped, and a header line that starts with
+// text. A second `Start:` line (an alternating automaton, or a garbled
+// header) and an `AP:` line that lists more names than its count refuse the
+// text, as the reader keeps one start state and one name per AP. A CR before the '\n' is dropped, and a header line that starts with
 // a blank continues the line before it, as Spot wraps a long item.
 //
 // Do not replace this reader with the generated parser of parser/hoa.tgf.
@@ -264,8 +268,9 @@ struct automaton {
  * @param hoa_text The HOA text, `--BODY--` included.
  * @param what How the errors name the text, e.g. "the HOA strategy".
  * @return The automaton, or a `code::parse_error` when the text is not an
- * automaton, a line it reads is malformed, a header count is out of
- * range, the AP count does not match the names, a state or transition
+ * automaton, has no `--END--` line or has text after it, a line it reads is
+ * malformed, a header count is out of range, `Start:` is repeated, the AP
+ * count does not match the names, a state or transition
  * target is outside the state table, an edge comes before any state, an
  * edge label is not a label (`hoa_label::read`) or names a proposition
  * outside the AP table, or a body line that is not blank is neither a
@@ -291,8 +296,10 @@ inline result<automaton> scan(const std::string& hoa_text,
 	};
 
 	// The lines of the automaton, each ended by '\n', up to `--END--`; the
-	// rest must be printable or space.
+	// rest must be blank. Text after it is not skipped: it would be a
+	// second automaton or a diagnostic that this reader cannot vouch for.
 	std::vector<std::string_view> lines;
+	bool ended = false;
 	std::string_view text(hoa_text);
 	for (size_t i = 0; i < text.size(); ) {
 		size_t eol = text.find('\n', i);
@@ -301,13 +308,18 @@ inline result<automaton> scan(const std::string& hoa_text,
 		i = eol + 1;
 		if (!ln.empty() && ln.back() == '\r') ln.remove_suffix(1);
 		if (ln == "--END--") {
-			for (char c : text.substr(i))
-				if (!printable(c) && !std::isspace(
-					static_cast<unsigned char>(c))) return not_hoa();
+			std::string_view rest = text.substr(i);
+			size_t at = rest.find_first_not_of(" \t\r\n\f\v");
+			if (at != std::string_view::npos)
+				return error(" has text after `--END--`",
+					rest.substr(at, rest.find('\n', at) - at));
+			ended = true;
 			break;
 		}
 		lines.push_back(ln);
 	}
+	// a text that stops before `--END--` was cut short
+	if (!ended) return not_hoa();
 	auto body_at = std::find(lines.begin(), lines.end(), "--BODY--");
 	if (body_at == lines.end()) return not_hoa();
 
@@ -331,7 +343,7 @@ inline result<automaton> scan(const std::string& hoa_text,
 	const long max_states = (long) std::min<size_t>(hoa_text.size(),
 		(size_t) INT_MAX);
 	long start = 0;
-	bool seen_states = false;
+	bool seen_states = false, seen_start = false;
 	for (auto& ln : header) {
 		if (ln.rfind("States:", 0) == 0) {
 			// LA-8 / SY-1 / SY-R3: an automaton has at least one
@@ -346,15 +358,17 @@ inline result<automaton> scan(const std::string& hoa_text,
 			auto st = keyword_num(ln, "Start:");
 			if (!st || *st < 0)
 				return error(" has a malformed `Start:` state", ln);
+			if (seen_start)
+				return error(" has more than one `Start:` line", ln);
+			seen_start = true;
 			start = *st;
 		} else if (ln.rfind("AP:", 0) == 0) {
 			auto ap = ap_line(ln);
 			if (!ap) return error(" has a malformed `AP:` line", ln);
 			auto& [n, names] = *ap;
-			if (n < 0 || names.size() < static_cast<size_t>(n))
+			if (n < 0 || names.size() != static_cast<size_t>(n))
 				return error(" has an AP count that does not match "
 					"the names it lists", ln);
-			names.resize(static_cast<size_t>(n)); // extras are ignored
 			aut.aps = std::move(names);
 		} else if (!skippable(ln)) return not_hoa(ln);
 		else aut.other.push_back(std::move(ln));
