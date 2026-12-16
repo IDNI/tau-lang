@@ -3822,7 +3822,8 @@ static tref separate_once_under_always(tref body) {
 // One bottom-up pass of the identities over @p fm. @p at_start holds while
 // no temporal operator stands above @p fm, where a formula is read at step
 // 0 alone. @p always_at_start holds when an `always` there is asked from
-// step 0 too (rewrite_past_over_future).
+// step 0 too (rewrite_past_over_future); like @p at_start it is dropped
+// below a temporal operator.
 template <NodeType node>
 static tref rewrite_past_over_future_rec(tref fm, bool at_start,
 	bool always_at_start)
@@ -3848,7 +3849,7 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start,
 		tref c = op.child(i);
 		tref nc = tau::get(c).is(tau::wff)
 			? rewrite_past_over_future_rec<node>(c, at_start && boolean,
-				always_at_start)
+				always_at_start && boolean)
 			: c;
 		if (nc != c) changed = true;
 		kids.push_back(nc);
@@ -3872,8 +3873,13 @@ static tref rewrite_past_over_future_rec(tref fm, bool at_start,
 		// φ = T.
 		if (nt == tau::wff_since ? is_persistent<node>(psi)
 			: is_antipersistent<node>(psi)) return psi;
-		// at step 0 both are ψ@0: there is no step before it
-		if (at_start && is_read_at_one_step<node>(psi)) return psi;
+		// at step 0 both are ψ@0: there is no step before it. A bare `O ψ`
+		// of the always part is asked first at the deepest lookback k, where
+		// it still sees ψ at the steps before k, so with k > 0 it is no
+		// clause `ψ` read at step 0 (`O(a U b)` with `o2[0] = 0` pinned and
+		// `i1[t-1]` read: realizable, the clause `a U b` at 0 is not).
+		if (at_start && always_at_start && is_read_at_one_step<node>(psi))
+			return psi;
 		return out;
 	}
 	if (nt == tau::wff_always && at_start && always_at_start) {
