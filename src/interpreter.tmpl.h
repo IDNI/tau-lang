@@ -6024,9 +6024,11 @@ result<tref> interpreter<node>::prepare_update_at_time_point(tref update) {
 			if (!is_io_initial<node>(v)) continue;
 			const int_t pos = get_io_time_point<node>(v);
 			if (pos >= oldest) continue;
+			// name the stream, so the skip is traceable to the read
 			r.warning("the update reads step " + std::to_string(pos)
 				+ ", before step " + std::to_string(oldest)
-				+ ", the oldest the run keeps (revision-history-steps "
+				+ ", the oldest the run keeps (stream "
+				+ get_var_name<node>(v) + ", revision-history-steps "
 				+ std::to_string(revision_history_steps)
 				+ "); no update was performed",
 				{{label::value, TAU_TO_STR(v)}});
@@ -6130,8 +6132,10 @@ struct fold_run_history {
 	bool ran_out() const { return exhausted; }
 
 	// The oldest step the fold read that the run dropped, if any: each
-	// value that read one is unknown.
+	// value that read one is unknown. dropped_stream names the stream
+	// read at that step, for the warning that the revision is not made.
 	std::optional<int_t> dropped;
+	std::string dropped_stream;
 	std::string failure;
 private:
 	const int_t anchor, start, clock, oldest;
@@ -6384,7 +6388,10 @@ private:
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			const int_t pos = pos_of(v);
 			if (pos < 0 || pos >= start || pos >= oldest) continue;
-			if (!dropped || pos < *dropped) dropped = pos;
+			if (!dropped || pos < *dropped) {
+				dropped = pos;
+				dropped_stream = get_var_name<node>(v);
+			}
 			reads_dropped = true;
 		}
 		if (reads_dropped) return nullptr;
@@ -6761,7 +6768,7 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 		r.warning("the revision reads step "
 			+ std::to_string(*fold.dropped) + ", before step "
 			+ std::to_string(oldest) + ", the oldest the run keeps "
-			"(revision-history-steps "
+			"(stream " + fold.dropped_stream + ", revision-history-steps "
 			+ std::to_string(revision_history_steps) + ")",
 			{{label::value, truncate_for_message(TAU_TO_STR(fm))}});
 		return r.with_value(nullptr);
