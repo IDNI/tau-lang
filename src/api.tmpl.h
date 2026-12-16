@@ -564,14 +564,14 @@ size_t api<node>::get_revision_history_steps() {
 
 template <NodeType node>
 size_t api<node>::get_max_consistency_subsets() {
-	return max_consistency_subsets();
+	return max_consistency_subsets_param;
 }
 
 template <NodeType node>
 size_t api<node>::get_cache_bound() { return cache_bound; }
 
 template <NodeType node>
-size_t api<node>::get_max_cover_products() { return max_cover_products(); }
+size_t api<node>::get_max_cover_products() { return max_cover_products_param; }
 
 template <NodeType node>
 size_t api<node>::get_max_constant_size() { return max_constant_size; }
@@ -588,7 +588,7 @@ std::string api<node>::get_ltl_propositions() {
 }
 
 template <NodeType node>
-size_t api<node>::get_ltl_hoa_max_states() { return ltl_hoa_max_states(); }
+size_t api<node>::get_ltl_hoa_max_states() { return ltl_hoa_max_states_param; }
 
 template <NodeType node>
 size_t api<node>::get_ltl_ctl_star_tableau_max_states() {
@@ -597,7 +597,7 @@ size_t api<node>::get_ltl_ctl_star_tableau_max_states() {
 
 template <NodeType node>
 size_t api<node>::get_ltl_max_refinement_rounds() {
-	return ltl_max_refinement_rounds();
+	return ltl_max_refinement_rounds_param;
 }
 
 template <NodeType node>
@@ -622,12 +622,12 @@ size_t api<node>::get_ltl_max_game_aps() {
 
 template <NodeType node>
 size_t api<node>::get_ltl_window_max_paths() {
-	return ltl_window_max_paths();
+	return ltl_window_max_paths_param;
 }
 
 template <NodeType node>
 size_t api<node>::get_ltl_max_observations() {
-	return ltl_max_observations();
+	return ltl_max_observations_param;
 }
 
 template <NodeType node>

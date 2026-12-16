@@ -32,7 +32,7 @@ namespace idni::tau_lang {
  *
  * Runtime parameter (`--ltl-hoa-max-states`, REPL
  * `set ltl-hoa-max-states`, `api::set_ltl_hoa_max_states`). Default 2^22.
- * Read through @ref ltl_hoa_max_states.
+ * Nothing reads it.
  */
 inline size_t ltl_hoa_max_states_param = size_t(1) << 22;
 
@@ -55,7 +55,7 @@ inline size_t ltl_ctl_star_tableau_max_states_param = 64;
  * infeasible strategy edge per round and re-runs `ltlsynt`, a child that
  * stops at the limits of the command; the loop ends when a round adds no new
  * blocking clause, or at the time or memory limit, never at a count. Default
- * 0. Read through @ref ltl_max_refinement_rounds.
+ * 0. Nothing reads it.
  */
 inline size_t ltl_max_refinement_rounds_param = 0;
 
@@ -105,7 +105,7 @@ inline constexpr size_t overflow_warnings_max = 8;
  * `set ltl-window-max-paths`, `api::set_ltl_window_max_paths`) has no
  * effect. The window oracle (`window_infeasible_paths`) walks every path of
  * a fixed depth in a finite automaton and stops only at the time or memory
- * limit of the command. Default 0. Read through @ref ltl_window_max_paths.
+ * limit of the command. Default 0. Nothing reads it.
  */
 inline size_t ltl_window_max_paths_param = 0;
 
@@ -153,8 +153,7 @@ inline size_t data_game_test_max_nodes = [] {
  * `assume_observation_consistency` assumes away the impossible joint values
  * of every observation prop, however many there are: its walk over the
  * partial valuations (3^n feasibility checks) polls the limits of the command
- * and stops only at the time or memory limit. Default 0. Read through
- * @ref ltl_max_observations.
+ * and stops only at the time or memory limit. Default 0. Nothing reads it.
  */
 inline size_t ltl_max_observations_param = 0;
 
@@ -376,25 +375,11 @@ inline std::string ltl_algorithm_choice() {
 }
 
 /**
- * @brief Effective largest state count accepted from an `ltlsynt` HOA
- * strategy (0 = unlimited).
- */
-inline size_t ltl_hoa_max_states() { return ltl_hoa_max_states_param; }
-
-/**
  * @brief Effective cap on the tableau of a CTL* `E` asked at several steps
  * (0 = unlimited).
  */
 inline size_t ltl_ctl_star_tableau_max_states() {
 	return ltl_ctl_star_tableau_max_states_param;
-}
-
-/**
- * @brief The value of the retired option `ltl-refinement-rounds`; nothing
- * reads it to bound the refinement.
- */
-inline size_t ltl_max_refinement_rounds() {
-	return ltl_max_refinement_rounds_param;
 }
 
 /// The steps of the self-check of a realizable verdict (0 = no check).
@@ -505,18 +490,6 @@ inline constexpr const char* ltl_alive_stream = "o__ltl_alive";
 inline bool is_ltl_guard_stream(const std::string& name) {
 	return name == ltl_alive_stream;
 }
-
-/**
- * @brief The value of the retired option `ltl-window-max-paths`; nothing
- * reads it to bound the window oracle.
- */
-inline size_t ltl_window_max_paths() { return ltl_window_max_paths_param; }
-
-/**
- * @brief The value of the retired option `ltl-max-observations`; nothing
- * reads it to bound the observation props.
- */
-inline size_t ltl_max_observations() { return ltl_max_observations_param; }
 
 /**
  * @brief Set when a feasibility check of the synthesis pipeline gave no

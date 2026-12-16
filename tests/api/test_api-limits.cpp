@@ -400,19 +400,19 @@ TEST_SUITE("Tau API - runtime limits") {
 		const size_t s4 = ltl_window_max_paths_param;
 		const size_t s5 = ltl_max_observations_param;
 		tau_api::set_ltl_hoa_max_states(77);
-		CHECK( ltl_hoa_max_states() == 77 );
+		CHECK( ltl_hoa_max_states_param == 77 );
 		tau_api::set_ltl_hoa_max_states(0);
-		CHECK( ltl_hoa_max_states() == 0 );
+		CHECK( ltl_hoa_max_states_param == 0 );
 		tau_api::set_ltl_max_refinement_rounds(9);
-		CHECK( ltl_max_refinement_rounds() == 9 );
+		CHECK( ltl_max_refinement_rounds_param == 9 );
 		tau_api::set_ltl_max_refinement_rounds(0);
-		CHECK( ltl_max_refinement_rounds() == 0 );
+		CHECK( ltl_max_refinement_rounds_param == 0 );
 		tau_api::set_ltl_window_max_paths(11);
-		CHECK( ltl_window_max_paths() == 11 );
+		CHECK( ltl_window_max_paths_param == 11 );
 		tau_api::set_ltl_max_observations(99);
-		CHECK( ltl_max_observations() == 99 );
+		CHECK( ltl_max_observations_param == 99 );
 		tau_api::set_ltl_max_observations(0);
-		CHECK( ltl_max_observations() == 0 );
+		CHECK( ltl_max_observations_param == 0 );
 		ltl_max_observations_param = s5;
 		ltl_hoa_max_states_param = s1;
 		ltl_max_refinement_rounds_param = s3;
@@ -443,13 +443,13 @@ TEST_SUITE("Tau API - runtime limits") {
 		const size_t s3 = max_consistency_subsets_param;
 		const size_t s4 = max_cover_products_param;
 		tau_api::set_max_consistency_subsets(13);
-		CHECK( max_consistency_subsets() == 13 );
+		CHECK( max_consistency_subsets_param == 13 );
 		tau_api::set_max_consistency_subsets(0);
-		CHECK( max_consistency_subsets() == 0 );
+		CHECK( max_consistency_subsets_param == 0 );
 		tau_api::set_max_cover_products(17);
-		CHECK( max_cover_products() == 17 );
+		CHECK( max_cover_products_param == 17 );
 		tau_api::set_max_cover_products(0);
-		CHECK( max_cover_products() == 0 );
+		CHECK( max_cover_products_param == 0 );
 		max_consistency_subsets_param = s3;
 		max_cover_products_param = s4;
 	}
@@ -466,7 +466,7 @@ TEST_SUITE("Tau API - runtime limits") {
 		};
 		const cap caps[] = {
 			{ "TAU_LTL_HOA_MAX_STATES", &ltl_hoa_max_states_param,
-				&ltl_hoa_max_states },
+				[] { return ltl_hoa_max_states_param; } },
 			{ "TAU_LTL_CTL_STAR_TABLEAU_MAX_STATES",
 				&ltl_ctl_star_tableau_max_states_param,
 				&ltl_ctl_star_tableau_max_states },
@@ -478,19 +478,19 @@ TEST_SUITE("Tau API - runtime limits") {
 				&ltl_fixed_step_split_max_bits },
 			{ "TAU_LTL_REFINEMENT_ROUNDS",
 				&ltl_max_refinement_rounds_param,
-				&ltl_max_refinement_rounds },
+				[] { return ltl_max_refinement_rounds_param; } },
 			{ "TAU_LTL_WINDOW_MAX_PATHS",
 				&ltl_window_max_paths_param,
-				&ltl_window_max_paths },
+				[] { return ltl_window_max_paths_param; } },
 			{ "TAU_LTL_MAX_OBSERVATIONS",
 				&ltl_max_observations_param,
-				&ltl_max_observations },
+				[] { return ltl_max_observations_param; } },
 			{ "TAU_MAX_CONSISTENCY_SUBSETS",
 				&max_consistency_subsets_param,
-				&max_consistency_subsets },
+				[] { return max_consistency_subsets_param; } },
 			{ "TAU_MAX_COVER_PRODUCTS",
 				&max_cover_products_param,
-				&max_cover_products }
+				[] { return max_cover_products_param; } }
 		};
 		for (const auto& c : caps) {
 			CAPTURE( c.var );
@@ -521,22 +521,39 @@ TEST_SUITE("Tau API - runtime limits") {
 		const size_t s5 = max_consistency_subsets_param;
 		const size_t s6 = max_cover_products_param;
 		tau_api::set_ltl_max_refinement_rounds(
-			ltl_max_refinement_rounds() + 1);
+			ltl_max_refinement_rounds_param + 1);
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_max_refinement_rounds_param = s3;
-		tau_api::set_ltl_window_max_paths(ltl_window_max_paths() + 1);
+		tau_api::set_ltl_window_max_paths(ltl_window_max_paths_param + 1);
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_window_max_paths_param = s4;
-		tau_api::set_ltl_max_observations(ltl_max_observations() + 1);
+		tau_api::set_ltl_max_observations(ltl_max_observations_param + 1);
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		ltl_max_observations_param = s2;
 		tau_api::set_max_consistency_subsets(
-			max_consistency_subsets() + 1);
+			max_consistency_subsets_param + 1);
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		max_consistency_subsets_param = s5;
-		tau_api::set_max_cover_products(max_cover_products() + 1);
+		tau_api::set_max_cover_products(max_cover_products_param + 1);
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		max_cover_products_param = s6;
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+	}
+
+	// ltl-hoa-max-states is retired too: no number decides whether a HOA is
+	// read, so moving it must not empty the verdict memos. A live budget
+	// beside it must still move the fingerprint.
+	TEST_CASE("the retired ltl-hoa-max-states is not part of the budget "
+		"fingerprint") {
+		const uint64_t base = verdict_budget_fingerprint<node_t>();
+		const size_t s1 = ltl_hoa_max_states_param;
+		const size_t s2 = ltl_fixed_step_split_max_bits_param;
+		tau_api::set_ltl_hoa_max_states(s1 + 1);
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
+		ltl_hoa_max_states_param = s1;
+		tau_api::set_ltl_fixed_step_split_max_bits(s2 + 1);
+		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		ltl_fixed_step_split_max_bits_param = s2;
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
 
