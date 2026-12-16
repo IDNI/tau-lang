@@ -2801,12 +2801,6 @@ tref interpreter<node>::spec_partition_fm(
 	return unsqueeze_always(combined_spec_fm<node>(parts));
 }
 
-/** @internal @copydoc interpreter::current_spec_fm @endinternal */
-template <NodeType node>
-tref interpreter<node>::current_spec_fm() const {
-	return spec_partition_fm(original_spec);
-}
-
 // True for an LTL state-variable name: Mealy "o__ltl_ms<i>__", S-operator
 // "o__ltl_s<i>__" or step-counter "o__ltl_ctr...".
 template <NodeType node>
@@ -8088,6 +8082,16 @@ static tref provider_spec_fm(const std::shared_ptr<step_provider<node>>& p) {
 		if (!parts.empty()) return build_wff_and<node>(parts);
 	}
 	return nullptr;
+}
+
+/** @internal @copydoc interpreter::current_spec_fm @endinternal */
+template <NodeType node>
+tref interpreter<node>::current_spec_fm() const {
+	// A data game keeps the specification in the provider. Its
+	// partition is empty and would serialize as true.
+	if (original_spec.empty())
+		if (tref fm = provider_spec_fm<node>(provider_)) return fm;
+	return spec_partition_fm(original_spec);
 }
 
 /** @internal @copydoc interpreter::current_spec @endinternal */
