@@ -264,8 +264,9 @@ inline const option_set tau_core_option_set{ {
 	{ "preprocessing", "run", bool{ preprocessing },
 		"BA preprocessing, e.g. bv predicate blasting" },
 	{ "pwr-semantic", "run", bool{ pwr_semantic_fallback },
-		"enable the semantic (winning-region) fallback of the temporal "
-		"pointwise revision" },
+		"DEPRECATED, to be removed (the default fast-mode revision is "
+		"the supported one): enable the semantic (winning-region) "
+		"fallback of the temporal pointwise revision" },
 	{ "step-definitional-propagation", "run", true,
 		"propagate the constants a step formula determines before its "
 		"paths are enumerated" },
@@ -421,7 +422,14 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("gc-growth-factor", interp::gc_growth_factor,
 		real_codec{ "gc-growth-factor" }, hook));
 	TAU_TRY_VOID(repo.bind("preprocessing", preprocessing, hook));
-	TAU_TRY_VOID(repo.bind("pwr-semantic", pwr_semantic_fallback, hook));
+	// pwr-semantic is deprecated: the same cache hook, plus the one-time
+	// warning when the write turned it on.
+	const option_hook pwr_semantic_hook = [] {
+		clear_caches_on_semantic_change<node>();
+		if (pwr_semantic_fallback) warn_pwr_semantic_deprecated();
+	};
+	TAU_TRY_VOID(repo.bind("pwr-semantic", pwr_semantic_fallback,
+		pwr_semantic_hook));
 	TAU_TRY_VOID(repo.bind("step-definitional-propagation",
 		interp::definitional_propagation, hook));
 	TAU_TRY_VOID(repo.bind("spec-size-warn", interp::spec_size_warn_threshold,

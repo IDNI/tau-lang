@@ -73,6 +73,28 @@ add_repl_test(enable_cmd-pwr_semantic       "enable pwr-semantic. get pwr-semant
 add_repl_test(disable_cmd-pwr_semantic      "enable pwr-semantic. disable pwr-semantic. get pwr-semantic" "pwr-semantic: *false")
 add_repl_test(toggle_cmd-pwr_semantic       "toggle pwr-semantic. get pwr-semantic" "pwr-semantic: *true")
 add_repl_test(help_set_lists_pwr_semantic   "help set" "pwr-semantic")
+
+# pwr-semantic is deprecated: it keeps working, but turning it on prints one
+# warning that names the default fast-mode revision, however often it is set.
+# FAIL_REGEX matches a second copy of the warning.
+add_repl_test(set_cmd-pwr_semantic_on_warns_once
+	"set pwr-semantic on. set pwr-semantic off. set pwr-semantic on. get pwr-semantic"
+	"[(]Warning[)] the option pwr-semantic [(]semantic revision[)] is deprecated.*default fast-mode pointwise revision"
+	FAIL_REGEX "Error|is deprecated and will be removed.*is deprecated and will be removed")
+add_repl_test(enable_cmd-pwr_semantic_warns
+	"enable pwr-semantic. get pwr-semantic"
+	"[(]Warning[)] the option pwr-semantic [(]semantic revision[)] is deprecated"
+	FAIL_REGEX "Error|is deprecated and will be removed.*is deprecated and will be removed")
+# Control: the default (off) and an explicit off say nothing about it, and
+# the option reads back as before.
+add_repl_test(get_cmd-pwr_semantic_default_no_warning
+	"get pwr-semantic" "pwr-semantic: *false"
+	FAIL_REGEX "Error|deprecated")
+add_repl_test(set_cmd-pwr_semantic_off_no_warning
+	"set pwr-semantic off. get pwr-semantic" "pwr-semantic: *false"
+	FAIL_REGEX "Error|deprecated")
+add_repl_test(help_set_marks_pwr_semantic_deprecated
+	"help set" "pwr-semantic[^\n]*\n?[^\n]*DEPRECATED")
 # The two synthesis caps promoted from header constants.
 add_repl_test(get_cmd-ltl_refinement_rounds  "get ltl-refinement-rounds"    "ltl-refinement-rounds: *0")
 add_repl_test(get_cmd-ltl_self_check_steps "get ltl-self-check-steps" "ltl-self-check-steps: *64")

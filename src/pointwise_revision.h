@@ -17,6 +17,9 @@
 #define __IDNI__TAU__POINTWISE_REVISION_H__
 
 #include "satisfiability.h"
+#include "logging.h"
+
+#include <atomic>
 
 namespace idni::tau_lang {
 
@@ -27,7 +30,24 @@ namespace idni::tau_lang {
 /// `api::set_pwr_semantic_fallback`. Lives here, not in the qlt plugin that
 /// implements the fallback itself: this file is its only reader, and core
 /// must not depend on a plugin-owned global.
+///
+/// DEPRECATED: the default fast-mode revision is the supported one. The
+/// option still works; turning it on only prints the warning of
+/// @ref warn_pwr_semantic_deprecated.
 inline bool pwr_semantic_fallback = false;
+
+/// Tells once per process that `pwr-semantic` is deprecated. Every way of
+/// turning the option on (`set`, `enable`, `toggle`, the command line, the
+/// environment, `api::set_pwr_semantic_fallback`) calls this, so the first
+/// one warns and the others stay quiet.
+inline void warn_pwr_semantic_deprecated() {
+	static std::atomic<bool> warned{ false };
+	if (warned.exchange(true)) return;
+	TAU_LOG_WARNING << "the option pwr-semantic (semantic revision) is "
+		"deprecated and will be removed; it keeps working, but the "
+		"default fast-mode pointwise revision (pwr-semantic off) is "
+		"the supported one";
+}
 
 // ---------------------------------------------------------------------------
 // AST classification helpers
