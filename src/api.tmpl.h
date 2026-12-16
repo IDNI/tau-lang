@@ -3294,7 +3294,8 @@ result<rr<node>> api<node>::get_nso_rr(tref expr) {
 }
 
 // Type inference pipeline: infer BA types → canonize quantifier IDs
-// → unnest G-in-G ambiguity → check semantics → update global scope.
+// → unnest G-in-G ambiguity → check semantics → update global scope (only
+// for an accepted expression).
 template <NodeType node>
 result<tref> api<node>::infer(tref expr, bool use_defaults,
 	std::optional<size_t> default_type)
@@ -3322,8 +3323,6 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 			// engine invariant.
 			return r.with_assert_check_error(code::type_error, "Type inference failed");
 		}
-		TAU_TRY_VOID(defs.get_io_context()->update_types(infer_result.second));
-		defs.set_global_scope(std::move(infer_result.second));
 
 		// Rewrite G(A && G(B)) → G(A) && G(B) before the semantic error check.
 		// This arises because the CFG parser is ambiguous: G(X) && G(Y) can
@@ -3344,6 +3343,11 @@ result<tref> api<node>::infer(tref expr, bool use_defaults,
 				<< LOG_FM(inferred);
 			return r.with_assert_check_error(code::invalid_argument, "Expression has semantic error");
 		}
+		// The stream types reach the process-wide context and scope only
+		// now: they feed the inference of every later spec, so an
+		// expression refused above must leave them as they were.
+		TAU_TRY_VOID(defs.get_io_context()->update_types(infer_result.second));
+		defs.set_global_scope(std::move(infer_result.second));
 		if (fragment) inferred = fragment;
 		LOG_TRACE << "infer/inferred: " << LOG_FM(inferred);
 		return r.with_assert_check_value(inferred);
