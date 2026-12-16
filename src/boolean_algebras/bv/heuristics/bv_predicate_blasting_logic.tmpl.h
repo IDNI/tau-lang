@@ -1,6 +1,8 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
 #include <bit>
+#include <charconv>
+#include <limits>
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "bv_predicate_blasting"
@@ -458,6 +460,33 @@ std::map<std::tuple<bv_shift_dir, size_t, uint64_t>, rewriter::rule>&
 	return cache;
 }
 
+// The value of a shift count, saturated at UINT64_MAX: a count of 64 bits
+// or more that does not fit uint64_t is still a legitimate amount of a wide
+// type, and it is at least every bitwidth, so a shift by it gives 0. Reading
+// it with get_bv_constant_value would turn it into a parse error.
+// An empty optional if the count is not a concrete bitvector value.
+template<NodeType node>
+static result<std::optional<uint64_t>> get_bv_shift_count_value(tref t) {
+	result<std::optional<uint64_t>> r;
+	std::optional<uint64_t> none;
+	auto constant = tree<node>::get(t).get_ba_constant();
+	auto* cte = std::get_if<bv>(&constant);
+	if (!cte) return r.with_error(code::type_error,
+		"get_bv_shift_count_value: the constant is not a bitvector",
+		{{label::value, truncate_for_message(TAU_TO_STR(t))}});
+	if (!cte->isBitVectorValue()) return r.with_value(std::move(none));
+	auto value_str = cte->getBitVectorValue();
+	uint64_t value = 0;
+	auto [ptr, ec] = std::from_chars(value_str.data(),
+		value_str.data() + value_str.size(), value, 2);
+	if (ec == std::errc::result_out_of_range)
+		return r.with_value(std::numeric_limits<uint64_t>::max());
+	if (ec != std::errc{}) return r.with_error(code::invalid_argument,
+		"Failed to parse bitvector constant value",
+		{{label::value, value_str}});
+	return r.with_value(value);
+}
+
 template<NodeType node>
 static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 	bv_shift_dir dir)
@@ -471,7 +500,7 @@ static result<rewriter::rule> bvshift_rule(tref count /* bv constant */,
 	result<rewriter::rule> r;
 	TAU_TRY(auto bitwidth, get_bv_type_bitwidth<node>(count));
 	TAU_TRY(auto offset_value,
-		get_bv_constant_value<node>(tau::trim(count)));
+		get_bv_shift_count_value<node>(tau::trim(count)));
 	if (!offset_value) return r.with_error(code::invalid_argument,
 		std::string("bvshift_rule: the ") + (left ? "left" : "right")
 			+ " shift count has no concrete value",
@@ -545,7 +574,7 @@ static result<tref> bvshift(tref base, tref count, tref shifted, bv_shift_dir di
 		|| !is_bv_constant<node>(tau::trim(count)))
 		return r.with_value(nullptr);
 	TAU_TRY(auto count_value,
-		get_bv_constant_value<node>(tau::trim(count)));
+		get_bv_shift_count_value<node>(tau::trim(count)));
 	if (!count_value) return r.with_value(nullptr);
 	// A shift by the width or more is 0, what the rule would give; asked
 	// here, no rule is built, and with it no two fresh variable names.

@@ -2212,4 +2212,36 @@ TEST_SUITE("bvshift_rule cache") {
 			}
 		CHECK( S().size() == names );
 	}
+
+	// A count of 2^64 or more does not fit 64 bits, but it is a legitimate
+	// amount of a wide type: it is at least the width, so it gives 0.
+	TEST_CASE("a shift by a count of 64 bits or more is 0") {
+		using tau = tree<node_t>;
+		auto count = [](const std::string& decimal) {
+			return tau::get(tau::bf, tau::get_ba_constant(
+				typename tau::constant(
+					make_bitvector_value(128, decimal, 10)),
+				bv_type<node_t>(128)));
+		};
+		tref base = build_bf_variable<node_t>(std::string("wide_shift_base"),
+			bv_type_id<node_t>(128));
+		tref shifted = build_bf_variable<node_t>(
+			std::string("wide_shift_result"), bv_type_id<node_t>(128));
+		tref zero = tau::build_bf_eq_0(shifted);
+		// 2^64 and 2^128 - 1 do not fit uint64_t
+		for (const char* v : { "18446744073709551616",
+			"340282366920938463463374607431768211455" })
+		{
+			auto l = bvshl<node_t>(base, count(v), shifted);
+			auto r = bvshr<node_t>(base, count(v), shifted);
+			REQUIRE( l.has_value() );
+			REQUIRE( r.has_value() );
+			CHECK( l.value() == zero );
+			CHECK( r.value() == zero );
+		}
+		// control: a count below the width is no zero
+		auto c = bvshl<node_t>(base, count("3"), shifted);
+		REQUIRE( c.has_value() );
+		CHECK( c.value() != zero );
+	}
 }
