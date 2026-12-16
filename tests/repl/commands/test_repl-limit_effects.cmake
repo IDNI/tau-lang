@@ -220,6 +220,28 @@ add_repl_test(limit_effect-qlt_t3_cap_default_encodes
 	"realizable ${_qlt_liveness}" ": T" NO_TRACE
 	FAIL_REGEX "T3-encoding cap" REQUIRES ltlsynt qlt)
 
+# The T_3 order types are enumerated for every pure-qlt spec under the atom
+# cap, and their number grows with the cube of the named constants (about
+# 54 constants give a million types, each holding a copy of them). The
+# enumeration builds no tree nodes, so only its own polls let a limit stop
+# it: a time limit of a second ends it with that answer and no verdict, and
+# a spec of two constants, as above, keeps deciding under the same limit.
+set(_qlt_many "")
+foreach(_i RANGE 0 17)
+	math(EXPR _c "${_i} * 3")
+	math(EXPR _c1 "${_c} + 1")
+	math(EXPR _c2 "${_c} + 2")
+	string(APPEND _qlt_many "${_qlt_many_sep}G(F((o1[t]:qlt > {${_c}}:qlt && o1[t]:qlt < {${_c2}}:qlt) || o1[t]:qlt = {${_c1}}:qlt))")
+	set(_qlt_many_sep " && ")
+endforeach()
+add_repl_test(limit_effect-qlt_t3_enumeration_stops_at_the_time_limit
+	"realizable ${_qlt_many}"
+	"time limit reached" NO_TRACE FAIL_REGEX ": [TF]([^a-z]|$)"
+	FLAGS --time-limit 1 TIMEOUT 120 REQUIRES ltlsynt qlt)
+add_repl_test(limit_effect-qlt_t3_enumeration_few_constants_within_limit
+	"realizable ${_qlt_liveness}" ": T" NO_TRACE
+	FAIL_REGEX "limit reached" FLAGS --time-limit 60 REQUIRES ltlsynt qlt)
+
 # lean-decide-crosscheck: the shortcut and the full normalization both decide.
 foreach(_case "T|sat G (o1[t] = 0)" "F|sat G (o1[t] = 0 && o1[t] = 1)")
 	string(REPLACE "|" ";" _parts "${_case}")
