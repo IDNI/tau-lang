@@ -51,6 +51,16 @@ add_repl_test(definitions-spec_own_wins-one_of_two_heads
 add_repl_test(definitions-spec_own_wins-renamed_parameter
 	"rd_z(x) := x = 0. sat rd_z(y) := y = 1. rd_z(1)."
 	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error")
+# A definition written inside a command is local to it: the next command is
+# read with the session's definitions again, or with none. The first case is
+# a control (the session's definition wins on a later line in any case); the
+# second fails when a command's definition leaks into the next command.
+add_repl_test(definitions-spec_own_is_forgotten-session_wins
+	"rd_z(x) := x = 0. sat rd_z(x) := x = 1. rd_z(1). sat rd_z(1)."
+	"%1: T[\r\n].*%2: F[\r\n]" FAIL_REGEX "%2: T|Error")
+add_repl_test(definitions-spec_own_is_forgotten-unknown_after
+	"sat lf(x) := x = 1. lf(1). sat lf(1)."
+	"%1: T[\r\n].*no definition applies" FAIL_REGEX "%2: [TF]")
 # Within a specification too, a later definition of a head replaces an earlier
 # one whose parameters have other names, as a session definition does.
 add_repl_test(definitions-spec_later_wins-renamed_parameter

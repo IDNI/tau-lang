@@ -184,6 +184,28 @@ struct definitions {
 		global_scope = std::move(s.global_scope);
 	}
 
+	/** @brief Capture of the rule table alone (heads and bodies): not the
+	 *  I/O context nor the type scope, which outlive a command. */
+	struct rules_snapshot {
+		std::vector<htref> heads;
+		std::vector<htref> bodies;
+	};
+
+	/** @brief A copy of the current rule table only. */
+	rules_snapshot save_rules() const {
+		return { heads, bodies };
+	}
+
+	/**
+	 * @brief Put the rule table back to @p s, leaving the I/O context and
+	 * the type scope as they are.
+	 * @param s a snapshot taken by save_rules(); it is moved from.
+	 */
+	void restore_rules(rules_snapshot s) {
+		heads = std::move(s.heads);
+		bodies = std::move(s.bodies);
+	}
+
 	/** @brief Return a reference to the per-node type map in the I/O context. */
 	subtree_htref_map<node, size_t>& get_types() {
 		return ctx.types;
