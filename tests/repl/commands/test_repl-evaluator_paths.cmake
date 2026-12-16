@@ -263,12 +263,13 @@ file(WRITE "${_ep_scripts}/killed.cmake"
 
 # `tau compile` over a box whose script builds nothing, only the js loader
 # of a wasm program, a whole wasm program (the box's deps file reaches the
-# script), or dies without a word. On Windows the script's sh cannot see
-# cmake as its parent, so it cannot kill it.
+# script), or dies without a word. The box names no platform, so on Windows
+# the output is prog.exe. On Windows the script's sh cannot see cmake as its
+# parent, so it cannot kill it.
 set(_ep_cases
-	"script_builds_nothing|nothing|the cmake build produced no [^\n]*.prog[^.]"
-	"script_builds_js_only|js_only|the cmake build produced no [^\n]*.prog\\.wasm"
-	"script_builds_wasm|wasm|compiled: [^\n]*.prog\\.js.*deps=[^\n]*.sdk.tau-sdk-deps\\.cmake")
+	"script_builds_nothing|nothing|the cmake build produced no [^\n]*.prog(\\.exe)?[^.]"
+	"script_builds_js_only|js_only|the cmake build produced no [^\n]*.prog(\\.exe)?\\.wasm"
+	"script_builds_wasm|wasm|compiled: [^\n]*.prog(\\.exe)?\\.js.*deps=[^\n]*.sdk.tau-sdk-deps\\.cmake")
 if(NOT WIN32)
 	list(APPEND _ep_cases
 		"script_killed_silently|killed|compile: the cmake build failed \\(path=[^\n]*compile\\.log value=\\(no output\\)\\)")
@@ -284,10 +285,11 @@ foreach(_case IN LISTS _ep_cases)
 endforeach()
 
 # A program that cannot replace the output (a directory with content there)
-# stays beside it under its temporary name, and compile says so.
+# stays beside it under its temporary name, and compile says so. The output
+# has an extension, so Windows adds no .exe to it.
 add_raw_repl_test(evaluator_paths-compile_output_is_a_directory
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" \"$d/prog/keep\" && touch \"$d/sdk/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog\"; [ -f \"$d/prog.tau-build\" ] && echo BUILT_LEFT_BESIDE; rm -rf \"$d\""
-	"compile: cannot move [^\n]*prog\\.tau-build to [^\n]*prog .*the program is left there.*BUILT_LEFT_BESIDE"
+	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" \"$d/prog.bin/keep\" && touch \"$d/sdk/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog.bin\"; [ -f \"$d/prog.bin.tau-build\" ] && echo BUILT_LEFT_BESIDE; rm -rf \"$d\""
+	"compile: cannot move [^\n]*prog\\.bin\\.tau-build to [^\n]*prog\\.bin .*the program is left there.*BUILT_LEFT_BESIDE"
 	FAIL_REGEX "produced no" REQUIRES hostfs subprocess)
 
 # `tau compile` finds an installed box by the path of its own binary: under
