@@ -2156,6 +2156,43 @@ bool repl_evaluator<BAs...>::history_usable(tref entry,
 }
 
 /** @internal @copydoc repl_evaluator::make_cli @endinternal */
+// Sets every entry of a reserved stream (is_reserved_stream_name) in the
+// session's I/O context and scope back to the one in the snapshot: an entry
+// a line added is removed, one it changed or removed is restored. Entries of
+// other streams are left as they are.
+template <NodeType node>
+void restore_reserved_streams(io_context<node>& now,
+	const io_context<node>& before, subtree_map<node, size_t>& scope,
+	const subtree_map<node, size_t>& scope_before)
+{
+	auto reserved_var = [](tref v) {
+		return v && is_io_var<node>(v)
+			&& is_reserved_stream_name(get_var_name<node>(v));
+	};
+	auto reset = [](auto& m, const auto& old, auto&& reserved) {
+		for (auto it = m.begin(); it != m.end();) {
+			if (!reserved(it->first)) { ++it; continue; }
+			if (auto b = old.find(it->first); b != old.end()) {
+				it->second = b->second;
+				++it;
+			} else it = m.erase(it);
+		}
+		for (const auto& [k, v] : old)
+			if (reserved(k) && !m.contains(k)) m.emplace(k, v);
+	};
+	auto by_var = [&](const htref& k) { return reserved_var(k->get()); };
+	reset(now.types, before.types, by_var);
+	reset(now.inputs, before.inputs, by_var);
+	reset(now.outputs, before.outputs, by_var);
+	reset(now.adt_streams, before.adt_streams,
+		[](size_t sid) { return is_reserved_stream_name(dict(sid)); });
+	auto by_name = [](const std::string& n) {
+		return is_reserved_stream_name(n); };
+	reset(now.input_remaps, before.input_remaps, by_name);
+	reset(now.output_remaps, before.output_remaps, by_name);
+	reset(scope, scope_before, reserved_var);
+}
+
 template <typename... BAs>
 requires BAsPack<BAs...>
 result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
@@ -2244,6 +2281,13 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		.value_or(nullptr);
 	if (stopped != limit_kind::none) caches_left_after_limit = true;
 	cli_as_written_ = bound && as_written ? tau::geth(as_written) : htref{};
+	// A command naming a stream Tau keeps for itself is refused when it
+	// runs, but inference has already recorded that stream's direction and
+	// type, and a later command, even the interpreter's own warm-up, would
+	// inherit them. Put every reserved stream back as it was before this
+	// line, and keep what the line's other commands recorded.
+	if (bound) restore_reserved_streams(*defs.get_io_context(), io_before,
+		*defs.get_global_scope(), scope_before);
 	if (!bound) {
 		*defs.get_io_context() = io_before;
 		*defs.get_global_scope() = scope_before;
