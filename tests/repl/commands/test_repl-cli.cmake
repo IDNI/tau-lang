@@ -165,7 +165,7 @@ add_raw_repl_test(cli-input_and_output_on_one_file_refused
 # only the run's.
 add_raw_repl_test(cli-update_input_and_output_on_one_file_refused
 	"printf 'keep me\\n' > cli_upd_io.txt && printf 'i5 : bv[8] := in file(\"cli_upd_io.txt\").\\no5 : bv[8] := out file(\"cli_upd_io.txt\").\\nrun 2 steps u[t] = i1[t]\\n(o5[t]:bv[8] = i5[t]:bv[8])\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io.txt); rm -f cli_upd_io.txt"
-	"no update was performed[^~]*kept=keep me" NO_FAIL_REGEX REQUIRES hostfs bv)
+	"an input and an output stream name the same file[^~]*the update cannot be performed[^~]*kept=keep me" NO_FAIL_REGEX REQUIRES hostfs bv)
 # The same for an update the data game plays: a U has no step-by-step
 # continuation.
 add_raw_repl_test(cli-update_by_data_game_input_and_output_on_one_file_refused

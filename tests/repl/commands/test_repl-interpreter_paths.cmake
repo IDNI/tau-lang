@@ -304,16 +304,16 @@ add_multiline_repl_test(interpreter_paths-compositional_second_revision_reads_in
 	ENV TAU_LTL_COMPOSITIONAL=on REQUIRES ltlsynt)
 
 # --- revisions that open streams ---------------------------------------------------------
-# A new input or output stream of the update whose file cannot be opened
-# rejects the update, and the run goes on.
+# Once the safety plan wins, failure to open a stream stops the run.
+# An existing regular file cannot serve as the directory of either stream.
 add_multiline_repl_test(interpreter_paths-update_input_file_cannot_open
-	"failed to open file.*no update candidate was accepted; no update was performed.*o1\\[3\\] := F"
-	STDIN "i2:tau := in file(\"/nonexistent-tau-test-dir/in.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o2[t] = i2[t].\\nF.\\nF.\\nq\\nq\\n"
-	REQUIRES hostfs)
+	"failed to open file.*the streams of the updated specification could not be opened; the update cannot be performed"
+	STDIN "i2:tau := in file(\"${_revision_bits}/in.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o2[t] = i2[t].\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|o1\\[2\\] :=" REQUIRES hostfs)
 add_multiline_repl_test(interpreter_paths-update_output_file_cannot_open
-	"failed to open file.*no update candidate was accepted; no update was performed.*o1\\[3\\] := F"
-	STDIN "o5:tau := out file(\"/nonexistent-tau-test-dir/out.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o5[t] = 1.\\nF.\\nF.\\nq\\nq\\n"
-	REQUIRES hostfs)
+	"failed to open file.*the streams of the updated specification could not be opened; the update cannot be performed"
+	STDIN "o5:tau := out file(\"${_revision_bits}/out.txt\").\\nrun 4 steps u[t] = i1[t] && o1[t] = 0.\\nF.\\nalways o5[t] = 1.\\nF.\\nF.\\nq\\nq\\n"
+	FAIL_REGEX "no update was performed|o1\\[2\\] :=" REQUIRES hostfs)
 # A spec file run tells that an update was refused, as the REPL does, and
 # without the benchmarks too. The spec names its input file as a native tau
 # reads a path: on Windows, the MSYS path of mktemp in the form cygpath -m gives.
