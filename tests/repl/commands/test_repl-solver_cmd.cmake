@@ -108,6 +108,47 @@ add_repl_test(solver_cmd-parameter_in_a_block_written_first
 	"x := \\{ 1 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
 	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|rror"
 	REQUIRES sbf qlt ltlsynt)
+# Here the block reads c beside a stream, with no rigid guard on c, and
+# admits the constant stream c for every c, so (5, 1) and (1, 5) are both
+# solutions. Each path fixes c, which the blocks of that path then read.
+# The greatest is (5, 1) with x written first and c = 5, x = 1 with c
+# written first, for qlt and for bitvectors alike.
+add_repl_test(solver_cmd-unguarded_parameter_qlt_x_first
+	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> = {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt)}:tau != 0)"
+	"x := \\{ 5 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:qlt)? := \\{ 5 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES qlt ltlsynt)
+add_repl_test(solver_cmd-unguarded_parameter_qlt_c_first
+	"solve --max (((<:c>:qlt = {5}:qlt && x:qlt = {1}:qlt) || (<:c> = {1}:qlt && x = {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt)}:tau != 0)"
+	"x := \\{ 1 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES qlt ltlsynt)
+add_repl_test(solver_cmd-unguarded_parameter_bv_x_first
+	"solve --max (((x:bv[3] = {5}:bv[3] && <:c>:bv[3] = {1}:bv[3]) || (x = {1}:bv[3] && <:c> = {5}:bv[3])) && {always (o1[t]:bv[3] = <:c>:bv[3])}:tau != 0)"
+	"x := \\{ 5 \\}:bv\\[3\\]" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:bv\\[3\\])? := \\{ 5 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES bv ltlsynt)
+add_repl_test(solver_cmd-unguarded_parameter_bv_c_first
+	"solve --max (((<:c>:bv[3] = {5}:bv[3] && x:bv[3] = {1}:bv[3]) || (<:c> = {1}:bv[3] && x = {5}:bv[3])) && {always (o1[t]:bv[3] = <:c>:bv[3])}:tau != 0)"
+	"x := \\{ 1 \\}:bv\\[3\\]" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:bv\\[3\\])? := \\{ 1 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES bv ltlsynt)
+# The block of a path still reads its own value of c: at c = 1 it asks for
+# o1 = 1 and o1 >= 3 at once and is empty, so (5, 1) is no solution and
+# (1, 5) is the only one.
+add_repl_test(solver_cmd-unguarded_parameter_block_still_constrains
+	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> = {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt && o1[t]:qlt >= {3}:qlt)}:tau != 0)"
+	"x := \\{ 1 \\}:qlt" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 5 \\}|<:c>(:qlt)? := \\{ 1 \\}|UNKNOWN|no solution|no maximum|rror"
+	REQUIRES qlt ltlsynt)
+# Control: the second path bounds c without fixing it, so no path is
+# specialized. The greatest is (5, 1); the solver may still give no
+# answer here, but never the smaller (1, 5).
+add_repl_test(solver_cmd-unguarded_parameter_not_fixed_on_a_path
+	"solve --max (((x:qlt = {5}:qlt && <:c>:qlt = {1}:qlt) || (x = {1}:qlt && <:c> <= {5}:qlt)) && {always (o1[t]:qlt = <:c>:qlt)}:tau != 0)"
+	"x := \\{ 5 \\}:qlt|UNKNOWN|no maximum solution was found" FLAGS --benchmarks=false NO_TRACE
+	FAIL_REGEX "x := \\{ 1 \\}|<:c>(:qlt)? := \\{ 5 \\}|no solution|Assertion|Segmentation"
+	REQUIRES qlt ltlsynt)
 # No greatest solution over several types is said in the words of any other
 # such answer: (x = G, c = 0) and (x = 0, c = 1) are incomparable.
 add_repl_test(solver_cmd-parameter_in_a_block_no_greatest_wording
