@@ -25,48 +25,85 @@ inline std::map<int_t, sbf_ba>& sbf_var_cache() {
 
 // Returns the BDD of the sbf expression whose wrapper node is t (its only child
 // is the operator or leaf); an error for an unrecognized binary operator.
-// Caches each variable in sbf_var_cache.
+// Caches each variable in sbf_var_cache. A source of many terms nests as deep
+// as it is long, so the walk keeps its own stack of operators and its own
+// stack of values instead of recursing, and visits the operands left to right.
 inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 	using tt = sbf_parser::tree::traverser;
 	using type = sbf_parser::nonterminal;
+	using nt_t = std::decay_t<decltype(tt{} | tt::nonterminal)>;
 
 	result<sbf_ba> r;
-	auto n  = t | tt::only_child;
-	auto nt = n | tt::nonterminal;
-	switch (nt) {
-	case type::zero: return r.with_value(sbf_zero());
-	case type::one:  return r.with_value(sbf_one());
-	case type::negation: {
-		TAU_TRY(auto e, sbf_eval_node(n | tt::only_child));
-		return r.with_value(~e);
-	}
-	case type::variable: {
-		// The var_dict id is the variable's place in the BDD order, so a
-		// name the process met earlier comes first.
-		auto var_name = n | tt::terminals;
-		auto v = var_dict(var_name);
-		auto& cache = sbf_var_cache();
-		// use cached var if exists
-		if (auto cn = cache.find(v); cn != cache.end())
-			return r.with_value(cn->second);
-		// otherwise create a new var and cache it, unless a full bdd
-		// node table made it F
-		auto h = bdd_handle<Bool>::get(bdd<Bool>::bit(v));
-		if (bdd_node_table_exhausted) return r.with_value(h);
-		return r.with_value(cache.emplace(v, h).first->second);
-	}
-	default:
-		auto o = (n | tt::children)();
-		TAU_TRY(auto l, sbf_eval_node(o[0]));
-		TAU_TRY(auto right, sbf_eval_node(o[1]));
+	// An operator waiting for its operands: o holds them, next is the one
+	// to visit now, and count how many it has.
+	struct frame {
+		nt_t nt;
+		std::vector<tt> o;
+		size_t next, count;
+	};
+	std::vector<frame> ops;
+	std::vector<sbf_ba> vals;
+	// Evaluates a leaf onto vals, or pushes the operator it is
+	auto enter = [&](const tt& w) {
+		auto n  = w | tt::only_child;
+		auto nt = n | tt::nonterminal;
+		switch (nt) {
+		case type::zero: vals.push_back(sbf_zero()); break;
+		case type::one:  vals.push_back(sbf_one()); break;
+		case type::negation:
+			ops.push_back({ nt, { n | tt::only_child }, 0, 1 });
+			break;
+		case type::variable: {
+			// The var_dict id is the variable's place in the BDD
+			// order, so a name the process met earlier comes first.
+			auto var_name = n | tt::terminals;
+			auto v = var_dict(var_name);
+			auto& cache = sbf_var_cache();
+			// use cached var if exists
+			if (auto cn = cache.find(v); cn != cache.end()) {
+				vals.push_back(cn->second);
+				break;
+			}
+			// otherwise create a new var and cache it, unless a
+			// full bdd node table made it F
+			auto h = bdd_handle<Bool>::get(bdd<Bool>::bit(v));
+			if (bdd_node_table_exhausted) vals.push_back(h);
+			else vals.push_back(cache.emplace(v, h).first->second);
+			break;
+		}
+		default:
+			ops.push_back({ nt, (n | tt::children)(), 0, 2 });
+		}
+	};
+	enter(t);
+	while (!ops.empty()) {
+		if (ops.back().next < ops.back().count) {
+			// copied out: entering the operand grows ops
+			const tt operand = ops.back().o[ops.back().next++];
+			enter(operand);
+			continue;
+		}
+		const auto nt = ops.back().nt;
+		ops.pop_back();
+		if (nt == type::negation) {
+			vals.back() = ~vals.back();
+			continue;
+		}
+		const sbf_ba right = std::move(vals.back());
+		vals.pop_back();
+		const sbf_ba l = std::move(vals.back());
+		vals.pop_back();
 		switch (nt) {
 		case type::disjunction:
-			return r.with_value(l | right);
+			vals.push_back(l | right);
+			break;
 		case type::exclusive_disjunction:
-			return r.with_value(l ^ right);
+			vals.push_back(l ^ right);
+			break;
 		case type::conjunction:
 		case type::conjunction_nosep:
-			return r.with_value(l & right);
+			vals.push_back(l & right);
+			break;
 		default:
 			return r.with_error(code::internal_error,
 				"[sbf] unrecognized binary nonterminal",
@@ -74,6 +111,7 @@ inline result<sbf_ba> sbf_eval_node(const sbf_parser::tree::traverser& t) {
 					sbf_parser::instance().name(nt)}});
 		}
 	}
+	return r.with_value(std::move(vals.back()));
 }
 
 /** @internal @copydoc sbf_parse_cache @endinternal */
