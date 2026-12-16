@@ -799,7 +799,14 @@ inline result<adt_wire_value> adt_parse_wire_tuple(tref tuple_value_node) {
 		if (leaf_node) {
 			tref vc = adt_wire_find(leaf_node, adt_parser::value_chars);
 			v.is_leaf = true;
-			v.leaf = vc ? adt_parser::tree::get(vc).get_terminals() : std::string{};
+			// The grammar admits quotes inside a leaf only in pairs.
+			if (vc) {
+				const auto text = adt_parser::tree::get(vc).get_terminals();
+				for (size_t i = 0; i < text.size(); ++i) {
+					v.leaf += text[i];
+					if (text[i] == '"') ++i;
+				}
+			}
 		} else {
 			if (!nested_node)
 				return r.with_error(code::parse_error,
@@ -909,7 +916,15 @@ inline void adt_fmt_insert(adt_fmt_node& node, const std::vector<size_t>& path,
 // value, an interior node as `{ key: ..., ... }` in stored (declaration)
 // member order.
 inline std::string adt_fmt_print(const adt_fmt_node& node) {
-	if (node.is_leaf) return "\"" + node.leaf + "\"";
+	if (node.is_leaf) {
+		std::string s(1, '"');
+		for (char c : node.leaf) {
+			if (c == '"') s += '"';
+			s += c;
+		}
+		s += '"';
+		return s;
+	}
 	std::string s = "{ ";
 	bool first = true;
 	for (const auto& child : node.children) {

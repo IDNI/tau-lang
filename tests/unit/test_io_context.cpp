@@ -879,6 +879,41 @@ TEST_SUITE("adt tuple streams") {
 		CHECK(values->at(0) == "{ a: \"0\", p: { x: \"1\" } }");
 	}
 
+	TEST_CASE("tuple leaves preserve quotes and literal backslashes") {
+		auto layout = adt_test_layout();
+		auto lines = std::make_shared<std::vector<std::string>>();
+		adt_tuple_writer<node_t> writer(
+			std::make_unique<vector_output_stream>(lines), layout);
+		const std::vector<std::string> text{
+			R"(say "yes")", R"(\)", R"(\\)", R"(\n)", R"(")", R"("")",
+			R"(a\")", R"("}, b: ")", "", R"(no quotes)"
+		};
+		for (size_t i = 0; i < text.size(); ++i) {
+			REQUIRE(writer.collect(i, { dict("a") }, text[i]).has_value());
+			REQUIRE(writer.collect(i, { dict("p"), dict("x") }, text[i])
+				.has_value());
+		}
+		REQUIRE(lines->size() == text.size());
+		CHECK(lines->front() == R"({ a: "say ""yes""", p: { x: "say ""yes""" } })");
+		CHECK(lines->at(1) == R"({ a: "\", p: { x: "\" } })");
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(*lines), layout);
+		for (size_t i = 0; i < text.size(); ++i) {
+			CAPTURE(i);
+			CHECK(leaf_of(reader, i, { dict("a") }) == text[i]);
+			CHECK(leaf_of(reader, i, { dict("p"), dict("x") }) == text[i]);
+		}
+	}
+
+	TEST_CASE("a lone interior quote cannot end a tuple leaf early") {
+		auto layout = adt_test_layout();
+		adt_tuple_reader<node_t> reader(
+			std::make_unique<vector_input_stream>(std::vector<std::string>{
+				R"({ a: "bad"quote", p: { x: "tail" } })"
+			}), layout);
+		CHECK_FALSE(leaf_of(reader, 0, { dict("a") }).has_value());
+	}
+
 	TEST_CASE("writer keeps separate time points separate") {
 		auto layout = adt_test_layout();
 		auto values = std::make_shared<std::vector<std::string>>();
