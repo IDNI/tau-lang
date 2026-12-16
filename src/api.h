@@ -433,9 +433,10 @@ struct api {
 	 */
 	static void set_ltl_window_max_paths(size_t n);
 	/**
-	 * @brief Cap on the observation props whose impossible joint values the
-	 * synthesis skeleton assumes away (`ltl_max_observations_param`); at
-	 * most 30, and 0 means 30. Default 8.
+	 * @brief Retired: the option of the observation props whose impossible
+	 * joint values the synthesis skeleton assumes away
+	 * (`ltl_max_observations_param`) has no effect; they are not capped.
+	 * Default 0.
 	 */
 	static void set_ltl_max_observations(size_t n);
 	/**
@@ -613,8 +614,7 @@ struct api {
 	/// The effective window oracle's path cap
 	/// (default 4096, 0 = unlimited).
 	static size_t get_ltl_window_max_paths();
-	/// The effective observation prop cap (default 8,
-	/// always in 1..30: 0 reads as 30).
+	/// The value of the retired observation prop cap (default 0).
 	static size_t get_ltl_max_observations();
 	/// The effective Mealy view state bound
 	/// (default 4096, 0 = no view).

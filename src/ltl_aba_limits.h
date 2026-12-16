@@ -148,21 +148,15 @@ inline size_t data_game_test_max_nodes = [] {
 }();
 
 /**
- * @brief Most observation props whose impossible joint values the skeleton
- * assumes away (`assume_observation_consistency`, 3^n feasibility checks);
- * beyond it nothing is assumed, which leaves the environment moves no data
- * produces.
- *
- * Runtime parameter by policy (`--ltl-max-observations`, REPL
- * `set ltl-max-observations`, `api::set_ltl_max_observations`). At most
- * @ref ltl_max_observations_hard, and 0 means that bound. Default 8. Read
- * through @ref ltl_max_observations.
+ * @brief Retired: the option `--ltl-max-observations` (REPL
+ * `set ltl-max-observations`, `api::set_ltl_max_observations`) has no effect.
+ * `assume_observation_consistency` assumes away the impossible joint values
+ * of every observation prop, however many there are: its walk over the
+ * partial valuations (3^n feasibility checks) polls the limits of the command
+ * and stops only at the time or memory limit. Default 0. Read through
+ * @ref ltl_max_observations.
  */
-inline size_t ltl_max_observations_param = 8;
-
-/// Hard bound on @ref ltl_max_observations_param: the masks of the
-/// observations are `size_t` bit sets, and 3^30 checks is hopeless anyway.
-inline constexpr size_t ltl_max_observations_hard = 30;
+inline size_t ltl_max_observations_param = 0;
 
 /// The bounds of the Mealy view a data-game strategy is played through
 /// (`code_strategy::build_mealy`); past either the moves are played directly,
@@ -505,16 +499,10 @@ inline bool is_ltl_guard_stream(const std::string& name) {
 inline size_t ltl_window_max_paths() { return ltl_window_max_paths_param; }
 
 /**
- * @brief Effective cap on the observation props whose joint values are
- * assumed consistent, within [1, @ref ltl_max_observations_hard].
- *
- * 0 and values above the hard bound read as the hard bound.
+ * @brief The value of the retired option `ltl-max-observations`; nothing
+ * reads it to bound the observation props.
  */
-inline size_t ltl_max_observations() {
-	const size_t n = ltl_max_observations_param;
-	return n == 0 || n > ltl_max_observations_hard
-		? ltl_max_observations_hard : n;
-}
+inline size_t ltl_max_observations() { return ltl_max_observations_param; }
 
 /**
  * @brief Set when a feasibility check of the synthesis pipeline gave no

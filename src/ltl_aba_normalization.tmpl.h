@@ -3382,58 +3382,82 @@ static result<strategy_data_verdict> strategy_wins_on_data(
 // The observations are functions of the data, so a combination of their
 // values no data produces is not a move of the environment: it is assumed
 // away, as the minimal infeasible partial valuations G(!(...)) wrapped
-// around the skeleton. Beyond `ltl_max_observations()` props nothing is
-// assumed, which only leaves the environment more choices.
+// around the skeleton. However many props there are: the walk over the
+// partial valuations is finite and polls the limits of the command, and
+// leaving some combination unassumed would only leave the environment more
+// choices than the data gives it.
 template <NodeType node>
 static result<void> assume_observation_consistency(
 	ltl_aba_solution<node>& sol)
 {
-	const size_t max_observations = ltl_max_observations();
 	using tau = tree<node>;
 	result<void> r;
 	const auto& obs = sol.observation_props;
 	const size_t n = obs.size();
-	if (n == 0 || n > max_observations) return r;
+	if (n == 0) return r;
 	std::vector<tref> fm(n);
 	for (size_t i = 0; i < n; ++i)
 		for (auto& [a, name] : sol.atoms)
 			if (name == obs[i]) { fm[i] = a; break; }
-	// a partial valuation: bit i of `mask` says obs[i] is set, bit i of
-	// `val` its value
-	std::vector<std::pair<size_t, size_t>> infeasible;
-	auto covered = [&](size_t mask, size_t val) {
-		for (auto& [m, v] : infeasible)
-			if ((m & mask) == m && (val & m) == v) return true;
+	// A partial valuation: the (index, value) pairs of the props it sets, by
+	// increasing index. The sets are as many as the props, so they are
+	// vectors and not bit masks of a machine word.
+	using literals = std::vector<std::pair<size_t, bool>>;
+	std::vector<literals> infeasible;
+	auto covered = [&](const literals& lits) {
+		for (const auto& m : infeasible)
+			if (std::includes(lits.begin(), lits.end(),
+				m.begin(), m.end())) return true;
 		return false;
 	};
 	std::string assumptions;
-	for (size_t k = 1; k <= n; ++k)
-		for (size_t mask = 1; mask < (size_t{1} << n); ++mask) {
-			size_t bits = 0;
-			for (size_t m = mask; m; m &= m - 1) ++bits;
-			if (bits != k) continue;
-			for (size_t val = 0; val < (size_t{1} << n); ++val) {
-				poll_limits();
-				if ((val & ~mask) != 0 || covered(mask, val)) continue;
-				tref conj = tau::_T();
-				std::vector<std::pair<std::string, bool>> lits;
-				for (size_t i = 0; i < n; ++i) {
-					if (!(mask >> i & 1)) continue;
-					bool pos = val >> i & 1;
-					conj = tau::build_wff_and(conj,
-						pos ? fm[i] : tau::build_wff_neg(fm[i]));
-					lits.emplace_back(obs[i], pos);
-				}
-				auto fr = aba_existential_feasible<node>(conj);
-				bool feasible = fr.has_value() && fr.value();
-				r.append(std::move(fr).report());
-				if (feasible) continue;
-				infeasible.emplace_back(mask, val);
-				std::string c = "G(!(" + product_clause_text(lits) + "))";
-				if (sol.skeleton.find(c) != std::string::npos) continue;
-				assumptions += (assumptions.empty() ? "" : " && ") + c;
-			}
+	auto check = [&](const literals& lits) {
+		poll_limits();
+		if (covered(lits)) return;
+		tref conj = tau::_T();
+		std::vector<std::pair<std::string, bool>> named;
+		for (const auto& [i, pos] : lits) {
+			conj = tau::build_wff_and(conj,
+				pos ? fm[i] : tau::build_wff_neg(fm[i]));
+			named.emplace_back(obs[i], pos);
 		}
+		auto fr = aba_existential_feasible<node>(conj);
+		bool feasible = fr.has_value() && fr.value();
+		r.append(std::move(fr).report());
+		if (feasible) return;
+		infeasible.push_back(lits);
+		std::string c = "G(!(" + product_clause_text(named) + "))";
+		if (sol.skeleton.find(c) != std::string::npos) return;
+		assumptions += (assumptions.empty() ? "" : " && ") + c;
+	};
+	// The values of the props at `chosen` (indices, highest first), the
+	// highest prop varying slowest and 0 before 1.
+	std::vector<size_t> chosen;
+	literals lits;
+	auto values = [&](auto& self, size_t at) -> void {
+		if (at == chosen.size()) {
+			check(literals(lits.rbegin(), lits.rend()));
+			return;
+		}
+		for (bool pos : { false, true }) {
+			lits.emplace_back(chosen[at], pos);
+			self(self, at + 1);
+			lits.pop_back();
+		}
+	};
+	// The sets of `left` props below index `below`, as chosen (highest
+	// first), the set with the lower highest prop first. Called by
+	// increasing size, so that a smaller infeasible valuation is known
+	// before a set it covers is reached.
+	auto subsets = [&](auto& self, size_t left, size_t below) -> void {
+		if (left == 0) { values(values, 0); return; }
+		for (size_t top = left - 1; top < below; ++top) {
+			chosen.push_back(top);
+			self(self, left - 1, top);
+			chosen.pop_back();
+		}
+	};
+	for (size_t k = 1; k <= n; ++k) subsets(subsets, k, n);
 	if (!assumptions.empty())
 		sol.skeleton = "(" + assumptions + ") -> (" + sol.skeleton + ")";
 	return r;

@@ -1562,7 +1562,7 @@ tau --time-limit 120 -e "realizable G (F (o1[t] = i1[t]))."
 | `ltl-window-max-paths` | 0 | No effect: the strategy paths the multi-step window oracle examines per check are not capped; only the time or memory limit stops it. |
 | `max-consistency-subsets` | 0 | No effect: the k-ary consistency subset checks per proposition group in LTL(ABA) synthesis are not capped; only the time or memory limit stops them. |
 | `max-cover-products` | 0 | No effect: the ABA oracle's mixed-type coverage expansion is not capped; only the time or memory limit stops it. |
-| `ltl-max-observations` | 8 | Observation props whose impossible joint values the synthesis skeleton assumes away, at 3^n feasibility checks. Beyond it nothing is assumed, which leaves the environment moves no data produces. At most 30, and 0 means 30. |
+| `ltl-max-observations` | 0 | No effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped, however many there are; only the time or memory limit stops the feasibility checks. |
 | `ltl-mealy-max-states` | 4096 | States of the Mealy view a data-game strategy is played through. Past it the moves are played directly (0 = no view). |
 | `ltl-mealy-max-edges` | 65536 | Edges of that Mealy view (0 = no view). |
 | `ltl-ctl-star-tableau-max-states` | 64 | States of the tableau that decides a CTL\* `E` asked at several steps (0 = unlimited). Past it the witness paths share one set of directions, and an unrealizable answer is UNKNOWN. |
@@ -4970,7 +4970,7 @@ searches, and its switches. The table names each default;
 `0` means unlimited for every cap except where the table says otherwise
 (`--ba-decision-pins`, `--ltl-mealy-max-*` and `--compile-max-table-edges`
 read it as none, `--spec-size-warn` as off, `--ltl-self-check-steps` as no
-check, `--ltl-max-game-aps` and `--ltl-max-observations` as 30 and
+check, `--ltl-max-game-aps` as 30 and
 `--ltl-data-fixpoint-rounds` as 4096, and `--tref-budget-soft` takes 1 to
 100); and the two gc knobs keep their
 tuned defaults. Each is also a REPL option of the same name (see [REPL options](#repl-options))
@@ -5016,7 +5016,7 @@ over the variable:
 |     --ltl-compositional       | decide and run the parts of a conjunction that share no output each for itself (default off) |
 |     --overflow-warnings       | warn after a realizability check where a run reaches an operation without an exact value: a division by 0, and with bv-widening a subtraction below 0 or a shift that loses bits (default on) |
 | -O, --ltl-window-max-paths    | no effect: the strategy paths the multi-step window oracle examines per check are not capped (default 0) |
-|     --ltl-max-observations    | cap the observation props whose impossible joint values the synthesis skeleton assumes away (default 8; at most 30, 0 = 30) |
+|     --ltl-max-observations    | no effect: the observation props whose impossible joint values the synthesis skeleton assumes away are not capped (default 0) |
 |     --ltl-mealy-max-states    | most states of the Mealy view a data-game strategy is played through (default 4096; 0 = no view) |
 |     --ltl-mealy-max-edges     | most edges of the Mealy view a data-game strategy is played through (default 65536; 0 = no view) |
 |     --ltl-ctl-star-tableau-max-states | most states of the tableau that decides a CTL\* `E` asked at several steps (default 64; 0 = unlimited) |
@@ -5373,13 +5373,12 @@ by default. The word is read in any case, and an empty text is `auto`.
 
 The other session options are counts. They take a number through
 `set <option> <n>`. A number past what a count can hold is refused, never
-wrapped. `time-limit`, `memory-limit` and
-`ltl-max-observations` store a larger value as their ceiling,
+wrapped. `time-limit` and `memory-limit` store a larger value as their ceiling,
 `ltl-fixed-step-split-max-bits` refuses a value above 16, and
 `tref-budget-soft` one outside 1 to 100. `0` means unlimited, except where
 the entry below says otherwise: `spec-size-warn` reads `0` as off,
 `ba-decision-pins` as none, `gc-min-size` as no floor,
-`ltl-max-observations` and `ltl-max-game-aps` as 30,
+`ltl-max-game-aps` as 30,
 `ltl-self-check-steps` as no check,
 `ltl-mealy-max-states`, `ltl-mealy-max-edges` and `compile-max-table-edges`
 as none, and `bv-max-width` as 65535.
@@ -5563,10 +5562,10 @@ a run reaches an operation without an exact value: a division by 0, and with
 strategy path of its depth, and only the `time-limit` or `memory-limit` stops
 it. 0 by default.
 
-* `ltl-max-observations`: cap on the observation props whose impossible
-joint values the synthesis skeleton assumes away, at 3^n feasibility checks.
-8 by default. At most 30, and 0 means 30. Beyond it nothing is assumed, which
-leaves the environment moves no data produces.
+* `ltl-max-observations`: no effect. The synthesis skeleton assumes away the
+impossible joint values of every observation prop, however many there are
+(3^n feasibility checks at most), and only the `time-limit` or `memory-limit`
+stops it. 0 by default.
 
 * `ltl-mealy-max-states`, `ltl-mealy-max-edges`: the states and edges of the
 Mealy view a data-game strategy is played through. 4096 and 65536 by default.

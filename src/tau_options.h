@@ -189,8 +189,9 @@ inline const option_set tau_core_option_set{ {
 		"examines per check are not capped" },
 	{ "ltl-max-observations", "ltl",
 		std::size_t{ ltl_max_observations_param },
-		"cap the observation props whose impossible joint values the "
-		"synthesis skeleton assumes away (at most 30, 0 = 30)" },
+		"no effect: the observation props whose impossible joint values "
+		"the synthesis skeleton assumes away are not capped; only the "
+		"time or memory limit stops it" },
 	{ "ltl-mealy-max-states", "ltl",
 		std::size_t{ data_game_mealy_max_states },
 		"most states of the Mealy view a data-game strategy is played "
@@ -377,8 +378,7 @@ result<void> bind_core_options(options_repository& repo) {
 	TAU_TRY_VOID(repo.bind("ltl-window-max-paths",
 		ltl_window_max_paths_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-max-observations",
-		ltl_max_observations_param,
-		capped_count_codec{ ltl_max_observations_hard, true }, hook));
+		ltl_max_observations_param, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-states",
 		data_game_mealy_max_states, hook));
 	TAU_TRY_VOID(repo.bind("ltl-mealy-max-edges", data_game_mealy_max_edges,

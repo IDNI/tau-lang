@@ -286,15 +286,16 @@ set max-consistency-subsets 4096
 set ltl-propositions hybrid
 
 # max-cover-products, retired too, once capped the mixed-type coverage
-# expansion of the oracle, and ltl-max-observations caps the observation
-# propositions whose impossible joint values the skeleton assumes away; the
-# latter is at most 30, and a larger value reads as 30:
+# expansion of the oracle, and so was ltl-max-observations, which capped the
+# observation propositions whose impossible joint values the skeleton assumes
+# away; every one of them is assumed away now, and the option is read and
+# written as any value:
 
 set max-cover-products 0
 get max-cover-products
 set max-cover-products 256
 set ltl-max-observations 99
-set ltl-max-observations 8
+set ltl-max-observations 0
 
 # ltl prints the pipeline of a temporal formula: its data atoms, the skeleton
 # handed to ltlsynt, the strategy and the oracle checks of its edges, how run
