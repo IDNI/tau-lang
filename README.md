@@ -1725,10 +1725,8 @@ encodings accept, default 20, at most 30, and 0 means 30), `qlt-const-output-max
 enumerates, default 100), and the retired `qlt-cells-budget` and
 `qlt-cells-max-params`, which stay settable but have no effect (a decision by
 cells has no count cap, see below). `hsb`
-declares `hsb-max-dimension`
-(dimension of a half-space literal, a variable past it is a parse error,
-default 4096) and the retired `hsb-max-dnf-clauses`, which has no effect.
-`nlang`
+declares the retired `hsb-max-dimension` and `hsb-max-dnf-clauses`, which
+stay settable and have no effect. `nlang`
 declares `nlang-http-timeout`
 (seconds per LLM request, default 0 = no cap), `nlang-cache-max` (entries of
 each answer cache of the oracle, a full cache is emptied, default 65536, 0 =
@@ -4065,14 +4063,20 @@ decimal when its expansion terminates (`0.3`), and as a fraction otherwise
 `hsb` is in the default pack of every native build; a WebAssembly build has
 none, since cvc5 links GMP.
 
-`hsb-max-dimension` (default 4096) caps the dimension of a literal: a variable
-`x[i]` with `i` at or past it is a parse error. 0 sets no cap. It is set as any
-other option (`--hsb-max-dimension`, `set hsb-max-dimension`,
-`TAU_HSB_MAX_DIMENSION`). The cells of a normal form and the DNF clauses of a
-split are not capped: the splitting ends by itself, on the finitely many
+Nothing caps an `hsb` constant. The dimension of a literal is not capped: `x[i]`
+reads for any index that fits in 64 bits. A half-space is a vector of `i + 1`
+exact rationals, so a very high index is a large vector, and when the vector
+does not fit what the `memory-limit` leaves the command, the command ends with
+"memory limit reached" before the vector is allocated, whether or not a limit
+is open on the line. With no memory limit, an index whose vector is more than a
+vector can hold or than the machine has memory is refused as too large to
+allocate; any other is allocated as asked. The cells of a normal form and the DNF clauses of a
+split are not capped either: the splitting ends by itself, on the finitely many
 boundaries the constant reads, and only the `time-limit` and `memory-limit` of
-the command stop it earlier. The option `hsb-max-dnf-clauses`, which used to
-cap them and answer UNKNOWN, is retired: it stays settable but has no effect.
+the command stop it earlier. The options `hsb-max-dimension` (a parse error
+past 4096) and `hsb-max-dnf-clauses` (UNKNOWN past 1048576 cells), which used
+to cap them, are retired: they stay settable (`--hsb-max-dimension`, `set
+hsb-max-dnf-clauses`, `TAU_HSB_MAX_DIMENSION`) but have no effect.
 
 **Parsed constant syntax.** The `parse_hsb` function accepts:
 

@@ -820,12 +820,32 @@ add_repl_test(ba_hsb-narrowing_run_keeps_one_bound_per_side
 	NO_TRACE TIMEOUT 120)
 add_repl_test(ba_hsb-index_past_64_bits_is_refused
 	"n { x[99999999999999999999999] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
-add_repl_test(ba_hsb-index_past_the_dimension_is_refused
-	"n { x[4096] < 0 }:hsb" "parsing a constant failed" NO_FAIL_REGEX)
+# The dimension has no cap: x[4096] and x[5000] read (they were a parse error,
+# "the hsb variable is past hsb-max-dimension").
+add_repl_test(ba_hsb-index_past_the_old_dimension_cap_reads
+	"n { x[4096] < 0 }:hsb" "x\\[4096\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+add_repl_test(ba_hsb-index_5000_reads
+	"n { x[5000] < 0 }:hsb" "x\\[5000\\] < 0" FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
 add_repl_test(ba_hsb-index_below_the_dimension_reads
 	"n { x[4095] < 0 }:hsb" "x\\[4095\\] < 0")
-add_repl_test(ba_hsb-max_dimension_is_an_option
-	"n { x[3] < 0 }:hsb" "parsing a constant failed" FLAGS --hsb-max-dimension 3 NO_FAIL_REGEX)
+# hsb-max-dimension is retired: still accepted, and with 3, which used to make
+# x[3] a parse error, it changes nothing.
+add_repl_test(ba_hsb-max_dimension_has_no_effect
+	"n { x[3] < 0 }:hsb" "x\\[3\\] < 0" FLAGS --hsb-max-dimension 3 FAIL_REGEX "parsing a constant failed|Error" NO_TRACE)
+# An index whose vector does not fit the memory limit ends the command with it,
+# before anything is allocated.
+add_repl_test(ba_hsb-huge_index_ends_at_the_memory_limit
+	"n { x[1000000000000] < 0 }:hsb" "memory limit reached" FLAGS --memory-limit 1024 NO_TRACE)
+# With no limit set at all a line is typed with none open, and the index is
+# still refused before the vector is allocated, not with a crash.
+add_repl_test(ba_hsb-huge_index_without_limits_is_refused
+	"n { x[1000000000000] < 0 }:hsb"
+	"too large to allocate \\(value=1000000000000\\)"
+	FAIL_REGEX "bad_alloc|terminate|Abort" NO_TRACE)
+add_repl_test(ba_hsb-index_past_any_vector_is_refused
+	"n { x[9223372036854775807] < 0 }:hsb"
+	"too large to allocate \\(value=9223372036854775807\\)"
+	FAIL_REGEX "bad_alloc|terminate|Abort" NO_TRACE)
 
 # sbf: `xy` is `x & y` in charvar mode and one variable in var mode, so the
 # same source read again after the mode changes is another constant.
