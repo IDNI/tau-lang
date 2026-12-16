@@ -210,9 +210,15 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 	static result<std::optional<solution<node_t>>> solve_extreme(tref form,
 		bool maximum)
 	{
+		return solve_extreme_in_order(form, maximum, {});
+	}
+
+	static result<std::optional<solution<node_t>>> solve_extreme_in_order(
+		tref form, bool maximum, const trefs& order)
+	{
 		result<std::optional<solution<node_t>>> r;
 		TAU_TRY(form, widen_arithmetic(form));
-		TAU_TRY(auto sol, solve_bv_extreme<node_t>(form, maximum));
+		TAU_TRY(auto sol, solve_bv_model<node_t>(form, maximum, order));
 		return r.with_value(std::move(sol));
 	}
 
@@ -477,6 +483,14 @@ struct ba_descriptor<bv, node<PackBAs...>> {
 		return bv_codegen_constant_expr<node_t>(cst);
 	}
 };
+
+/// The bitvector extreme in the requested variable order, for pack_solve_extreme.
+template <NodeType node>
+result<std::optional<solution<node>>> tau_solve_extreme_in_order(const bv*,
+	const node*, tref form, bool maximum, const trefs& order)
+{
+	return ba_descriptor<bv, node>::solve_extreme_in_order(form, maximum, order);
+}
 
 } // namespace idni::tau_lang
 

@@ -1167,17 +1167,17 @@ std::optional<subtree_map<node, bv>> bv_model(const bv& expr,
  * @endinternal
  */
 template <NodeType node>
-bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
-	bool alternating, bool maximum, subtree_map<node, bv>& model)
+static bool bv_tighten_model_in_order(bv expr,
+	const subtree_map<node, bv>& free_vars, bool alternating, bool maximum,
+	subtree_map<node, bv>& model, const trefs& order)
 {
 	auto& tm = cvc5_term_manager;
 	auto bit_of = [](const bv& value, uint32_t i) {
 		const std::string bits = value.getBitVectorValue(2);
 		return i < bits.size() && bits[bits.size() - 1 - i] == '1';
 	};
-	for (const auto& [tau_var, bv_var] : free_vars) {
+	auto tighten_variable = [&](tref var, const bv& bv_var) {
 		for (uint32_t i = bv_var.getSort().getBitVectorSize(); i-- > 0;) {
-			tref var = tau_var;
 			bv bit = tm.mkTerm(tm.mkOp(cvc5::Kind::BITVECTOR_EXTRACT,
 				{ i, i }), { bv_var });
 			auto pinned = [&](bool value) {
@@ -1200,8 +1200,38 @@ bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
 				expr = pinned(!maximum);
 			else return false;
 		}
+		return true;
+	};
+	if (order.empty()) {
+		for (const auto& [var, term] : free_vars)
+			if (!tighten_variable(var, term)) return false;
+		return true;
 	}
+	subtree_map<node, size_t> priority;
+	for (size_t i = 0; i < order.size(); ++i)
+		priority.try_emplace(untype<node>(order[i]), i);
+	using ranked_variable = std::pair<size_t,
+		typename subtree_map<node, bv>::const_iterator>;
+	std::vector<ranked_variable> vars;
+	vars.reserve(free_vars.size());
+	for (auto it = free_vars.begin(); it != free_vars.end(); ++it) {
+		auto rank = priority.find(untype<node>(it->first));
+		vars.emplace_back(rank == priority.end() ? order.size() : rank->second,
+			it);
+	}
+	// Unlisted variables keep their relative order in free_vars.
+	std::ranges::stable_sort(vars, {}, &ranked_variable::first);
+	for (const auto& [_, it] : vars)
+		if (!tighten_variable(it->first, it->second)) return false;
 	return true;
+}
+
+template <NodeType node>
+bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
+	bool alternating, bool maximum, subtree_map<node, bv>& model)
+{
+	return bv_tighten_model_in_order<node>(std::move(expr), free_vars,
+		alternating, maximum, model, {});
 }
 
 /**
@@ -1211,7 +1241,7 @@ bool bv_tighten_model(bv expr, const subtree_map<node, bv>& free_vars,
  */
 template <NodeType node>
 static result<std::optional<solution<node>>> solve_bv_model(const tref form,
-	std::optional<bool> maximum)
+	std::optional<bool> maximum, const trefs& order = {})
 {
 	using tau = tree<node>;
 	using tt = tau::traverser;
@@ -1257,11 +1287,14 @@ static result<std::optional<solution<node>>> solve_bv_model(const tref form,
 			"known whether it has a solution",
 			{{label::value, truncate_for_message(TAU_TO_STR(form))}});
 	}
-	if (maximum && !bv_tighten_model<node>(expr.value(), free_vars,
-		alternating, *maximum, *model))
-	{
-		return r.with_error(code::solver_error,
-			messages::bv_extreme_undecided);
+	if (maximum) {
+		const bool tightened = order.empty()
+			? bv_tighten_model<node>(expr.value(), free_vars,
+				alternating, *maximum, *model)
+			: bv_tighten_model_in_order<node>(expr.value(), free_vars,
+				alternating, *maximum, *model, order);
+		if (!tightened)
+			return r.with_error(code::solver_error, messages::bv_extreme_undecided);
 	}
 	solution<node> s;
 	for (const auto& [tau_var, cte] : *model)
