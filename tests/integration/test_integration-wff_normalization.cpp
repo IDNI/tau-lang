@@ -1201,4 +1201,55 @@ TEST_SUITE("Normalizer entry points") {
 			CHECK( tau::get(r.value()).equals_F() == !value );
 		}
 	}
+
+	// The number of nodes of a report whose message holds @p text.
+	static size_t count_messages(const report& rep, std::string_view text) {
+		size_t n = 0;
+		for (const auto& node : rep.nodes())
+			if (rep.str(node.key).find(text) != std::string_view::npos)
+				++n;
+		return n;
+	}
+
+	// A repeated request of a session hits the entry caches of
+	// normalize_non_temp and normalize. The hit used to hand back the
+	// formula with an empty report, so a limit reached on the first call
+	// (block-max-rounds here) was told once and then hidden, while the
+	// undecided result stayed the same.
+	TEST_CASE("a cache hit repeats the warnings of the first computation") {
+		const char* sample = "ex x:sbf (x a:sbf = 0 && "
+			"all y:sbf (x y = 0 || y != 0)).";
+		const size_t saved = block_max_rounds;
+		// The entry caches are keyed on the formula alone.
+		tau::clear_caches();
+		block_max_rounds = 1;
+		auto first = normalize_non_temp<node_t>(main_of(sample));
+		auto again = normalize_non_temp<node_t>(main_of(sample));
+		block_max_rounds = saved;
+		tau::clear_caches();
+		REQUIRE( first.has_value() );
+		REQUIRE( again.has_value() );
+		CHECK( first.value() == again.value() );
+		const size_t told = count_messages(first.report(),
+			"block-max-rounds limit of 1");
+		REQUIRE( told > 0 );
+		CHECK( count_messages(again.report(),
+			"block-max-rounds limit of 1") == told );
+	}
+
+	// Control: without a limit reached nothing is told on either call, and
+	// the answer of the repeated call is the answer of the first.
+	TEST_CASE("a cache hit adds no warning when the first call had none") {
+		const char* sample = "ex x:sbf (x a:sbf = 0 && "
+			"all y:sbf (x y = 0 || y != 0)).";
+		tau::clear_caches();
+		auto first = normalize_non_temp<node_t>(main_of(sample));
+		auto again = normalize_non_temp<node_t>(main_of(sample));
+		tau::clear_caches();
+		REQUIRE( first.has_value() );
+		REQUIRE( again.has_value() );
+		CHECK( first.value() == again.value() );
+		CHECK( count_messages(first.report(), "limit of") == 0 );
+		CHECK( count_messages(again.report(), "limit of") == 0 );
+	}
 }
