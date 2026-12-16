@@ -62,10 +62,22 @@ int error(const string& s) { TAU_LOG_ERROR << "" << s; return 1; }
 /// @param src Receives the whole content; untouched when the file cannot be
 /// opened.
 /// @return False when @p spec_file names a directory or cannot be opened.
+/// @brief Reads @p in to its end into @p out; false on a read error, so a
+/// read that fails partway never passes for a shorter spec.
+bool read_all(std::istream& in, std::string& out) {
+	out.clear();
+	char buf[1 << 16];
+	for (;;) {
+		in.read(buf, sizeof buf);
+		out.append(buf, static_cast<size_t>(in.gcount()));
+		if (!in) break;
+	}
+	return !in.bad();
+}
+
 bool read_spec_file(const std::string& spec_file, std::string& src) {
 	if (spec_file == "-") {
-		std::ostringstream oss;
-		oss << std::cin.rdbuf(), src = oss.str();
+		if (!read_all(std::cin, src)) return false;
 		term::drop_utf8_bom(src);
 		return true;
 	}
@@ -73,14 +85,10 @@ bool read_spec_file(const std::string& spec_file, std::string& src) {
 	// A directory opens, and on ext4 its end seeks to 2^63 - 1.
 	std::error_code ec;
 	if (std::filesystem::is_directory(spec_file, ec)) return false;
-	std::ifstream ifs(spec_file, std::ios::binary | std::ios::ate);
-	if (!ifs) return false;
-	auto l = ifs.tellg();
-	// A spec file's length fits streamsize, which is 32 bits on wasm32.
-	auto len = static_cast<std::streamsize>(l);
-	// A successfully opened file's tellg is non-negative; resize takes a size_t.
-	src.resize(static_cast<size_t>(len));
-	if (len > 0) ifs.seekg(0), ifs.read(&src[0], len);
+	// Read to the end of the stream instead of sizing the file first: a pipe,
+	// a process substitution or a /proc file cannot seek or reports size 0.
+	std::ifstream ifs(spec_file, std::ios::binary);
+	if (!ifs || !read_all(ifs, src)) return false;
 	term::drop_utf8_bom(src);
 	return true;
 }
