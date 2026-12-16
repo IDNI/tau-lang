@@ -1504,10 +1504,27 @@ template <NodeType node>
 result<assignment<node>> solution_with_max_update(tref spec, int_t time_point);
 
 /**
+ * @brief Why no run can play @p fm, when it reads a stream at a fixed
+ * position before step 0 (`o1[-1]`): that position is the step before a
+ * revision, and a specification has no such step.
+ *
+ * The REPL's run and the C++ run() both ask it, so they refuse the same
+ * specifications.
+ * @return The message naming the position; empty when @p fm has none.
+ */
+template <NodeType node>
+std::string stream_before_start_message(tref fm);
+
+/**
  * @brief Run a Tau specification for at most @p steps time steps.
  *
- * Clears the global definitions<node>, builds an interpreter with
- * make_interpreter, then drives it with run_loop(@p steps).
+ * Prepares @p form as the REPL's `run` does: refuses a stream position
+ * before step 0 (stream_before_start_message), reads it under the infinite
+ * semantics a run follows (shift_forward_references), and applies the
+ * registered definitions it calls (api::add_definition), which the REPL
+ * takes from its session. Then clears the global definitions<node>, builds
+ * an interpreter with make_interpreter, and drives it with
+ * run_loop(@p steps).
  * @tparam node Tree node type.
  * @param form Tau formula, as make_interpreter takes it.
  * @param ctx I/O context for stream I/O.
