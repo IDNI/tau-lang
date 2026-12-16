@@ -1809,7 +1809,7 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 	}
 
 	TEST_CASE("a game in which env and sys do not alternate builds no "
-		"arena")
+		"arena, and the error names the move")
 	{
 		auto game = [](size_t sys_next) {
 			alg_d::synth_game g;
@@ -1826,9 +1826,99 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 			return g;
 		};
 		data_arena<node_t> a;
-		CHECK(build_data_arena<node_t>(a, game(0), {}));
+		CHECK(build_data_arena<node_t>(a, game(0), {}).has_value());
 		data_arena<node_t> b;
-		CHECK_FALSE(build_data_arena<node_t>(b, game(1), {}));
+		auto r = build_data_arena<node_t>(b, game(1), {});
+		const std::string text = report_text(r.report());
+		INFO(text);
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(text.find("env and sys do not alternate: the move from sys "
+			"vertex 1 to vertex 1") != std::string::npos);
+	}
+
+	// Each invariant of ltlsynt's games is named by its own error.
+	TEST_CASE("a game that breaks another invariant names it") {
+		auto base = [] {
+			alg_d::synth_game g;
+			g.num_states = 2;
+			g.init = 0;
+			g.player = { 0, 1 };
+			g.aps = { "p0" };
+			g.controllable = { false };
+			g.state_color = { -1, -1 };
+			g.state_priority = { 1, 1 };
+			g.trans = { { { "t", 1, -1 } }, { { "t", 0, -1 } } };
+			g.edge_priority = { { -1 }, { -1 } };
+			g.acc_known = true;
+			return g;
+		};
+		auto text_of = [&](const alg_d::synth_game& g) {
+			data_arena<node_t> a;
+			auto r = build_data_arena<node_t>(a, g, {});
+			CHECK_FALSE(r.has_value());
+			CHECK(report_has_code(r.report(), code::internal_error));
+			return report_text(r.report());
+		};
+		auto g = base();
+		g.acc_known = false;
+		CHECK(text_of(g).find("its acceptance is not a parity condition")
+			!= std::string::npos);
+		g = base();
+		g.multi_colored = true;
+		CHECK(text_of(g).find("for any order of its colours")
+			!= std::string::npos);
+		g = base();
+		g.init = 1;
+		CHECK(text_of(g).find("its initial vertex 1 is not an environment "
+			"vertex") != std::string::npos);
+		g = base();
+		g.trans[0][0] = { "t", 5, -1 };
+		CHECK(text_of(g).find("the move from env vertex 0 to vertex 5 "
+			"leads to no vertex") != std::string::npos);
+		g = base();
+		g.trans[0][0] = { "0 &", 1, -1 };
+		CHECK(text_of(g).find("the move from env vertex 0 to vertex 1 has "
+			"a label that cannot be read") != std::string::npos);
+		g = base();
+		g.trans[0][0] = { "0", 1, -1 };
+		g.controllable = { true };
+		CHECK(text_of(g).find("which the sys player owns")
+			!= std::string::npos);
+	}
+
+	// ltlsynt prints, for every construction, a game in which the
+	// environment moves to an environment vertex: no arena is read, and the
+	// game is not left undecided but fails with the invariant named.
+	TEST_CASE("a data game no construction gives an arena for is an "
+		"internal error, not undecided")
+	{
+		path_stubs stubs({{"ltlsynt", "#!/bin/sh\ncat <<'EOF'\n"
+			"HOA: v1\nStates: 2\nStart: 0\nAP: 2 \"p0\" \"p1\"\n"
+			"acc-name: all\nAcceptance: 0 t\n"
+			"spot-state-player: 0 0\ncontrollable-AP: 0\n"
+			"--BODY--\nState: 0\n[t] 1\nState: 1\n[t] 0\n--END--\n"
+			"EOF\n"}});
+		auto r = solve_data_game<node_t>("G(F(p0))", {}, { "p1" },
+			{ "p0" }, true);
+		const std::string text = report_text(r.report());
+		INFO(text);
+		CHECK_FALSE(r.has_value());
+		CHECK(report_has_code(r.report(), code::internal_error));
+		CHECK(text.find("env and sys do not alternate: the move from env "
+			"vertex 0 to vertex 1") != std::string::npos);
+		CHECK(text.find("UNKNOWN") == std::string::npos);
+		// the callers that can decide without the data game (the
+		// constants condition falls back on the abstraction) read it as
+		// the old undecided result; any other error is not that
+		CHECK(data_game_gave_no_arena(r.report()));
+		result<int> other;
+		other.with_error(code::internal_error, "another internal error");
+		CHECK_FALSE(data_game_gave_no_arena(other.report()));
+		result<int> missing;
+		missing.with_error(code::not_found, "ltlsynt is missing");
+		CHECK_FALSE(data_game_gave_no_arena(missing.report()));
+		CHECK_FALSE(data_game_gave_no_arena(report{}));
 	}
 
 	// A label is read whole, however many cubes it has. The environment
@@ -1865,7 +1955,7 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 		g.edge_priority = { { -1, -1 }, { -1 }, { -1 } };
 		g.acc_known = true;
 		data_arena<node_t> a;
-		REQUIRE(build_data_arena<node_t>(a, g, {}));
+		REQUIRE(build_data_arena<node_t>(a, g, {}).has_value());
 		CHECK(a.v[0].edges.size() == 3);
 	}
 
@@ -1881,7 +1971,7 @@ TEST_SUITE("LTL(ABA) open points: qlt fast path and data game arena") {
 			"[0] 0 {0}\n[!0] 0 {1}\n--END--\n");
 		REQUIRE(g.has_value());
 		data_arena<node_t> a;
-		REQUIRE(build_data_arena<node_t>(a, g.value(), {}));
+		REQUIRE(build_data_arena<node_t>(a, g.value(), {}).has_value());
 		int rejecting = -1, accepting = -1;
 		for (const auto& v : a.v)
 			if (v.priority > 1)
