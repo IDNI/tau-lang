@@ -4813,8 +4813,11 @@ Such a read stays in the text of a `:tau` constant, as in an update. When the ga
 decides whether such a constant is 0, or compares two of them, each output it reads at a
 fixed step before step 0 is one value the system chooses before the play: the constant
 is not 0 when some choice of those values lets the system win. So two update values are
-equal exactly when they agree for every choice of the values before step 0. The game does
-not yet decide such a constant when it also reads an input at a fixed step before step 0.
+equal exactly when they agree for every choice of the values before step 0. An input the
+constant reads at a fixed step before step 0 is the environment's, played like any other step:
+the system sees it from step 0 on and cannot choose it, and it keeps one value for the whole
+play. The game does not yet decide such a constant when it reads an input and an output at
+fixed steps before step 0; it refuses it.
 
 The restart applies to the whole revised specification, the parts it keeps from the running one
 included: an always clause that looks back `k` steps holds only from `k` steps after the
