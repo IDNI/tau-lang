@@ -326,8 +326,10 @@ def limit_names() -> list:
 
 def set_limit(name: str, value: int) -> None:
     """Set the numeric runtime limit ``name``; 0 = unlimited for a cap."""
-    if value < 0:
-        raise ValueError(f"{name}: a limit is a non-negative number")
+    if value < 0 or value >= 1 << 64:
+        # ctypes would wrap a larger value modulo 2**64 (0 is "unlimited")
+        raise ValueError(
+            f"{name}: a limit is a number from 0 to {(1 << 64) - 1}")
     if _load().tau_lang_set_limit(name.encode("utf-8"), value) != 0:
         raise KeyError(last_error())
 
