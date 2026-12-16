@@ -2527,6 +2527,14 @@ result<bool> api<node>::decide_valid(tref fm) {
 				"UNKNOWN: validity of a formula with CTL* operators "
 				"(A / E / semantic negation) cannot be decided");
 		}
+		// Deciding a counterexample can register the temporary outputs
+		// used for its inputs. A later command is free to declare those
+		// names with any type. Restore the session on every return.
+		struct counterexample_scope {
+			definitions<node>& defs = definitions<node>::instance();
+			typename definitions<node>::snapshot saved = defs.save();
+			~counterexample_scope() { defs.restore(std::move(saved)); }
+		};
 		// valid(φ) holds when no trace violates φ. sat of full LTL is
 		// realizability, a game against the inputs, so it is asked about ¬φ
 		// with every input read as an output: with no input left, realizable
@@ -2534,6 +2542,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// unsat(¬φ) alone would not (¬φ unrealizable does not make φ
 		// realizable).
 		if (sat_has_ltl_operators<node>(fm)) {
+			counterexample_scope scope;
 			// The formula sat decides of f: a spec root is unwrapped, with
 			// its definitions applied, before it is negated (sat takes a
 			// formula, and negating the spec node itself wraps it instead
@@ -2554,7 +2563,8 @@ result<bool> api<node>::decide_valid(tref fm) {
 						is_future_temporal_quantifier<node>))
 						main = always_of_bare_conjuncts<node>(main);
 				return r.with_assert_check_value(inputs_as_outputs<node>(
-					tau::build_wff_neg(main)));
+					tau::build_wff_neg(main),
+					definitions<node>::instance().get_io_context()));
 			};
 			TAU_TRY(tref negation, negation_of(fm));
 			// The negation is Tau's: a clause that keeps its warm-up
@@ -2592,7 +2602,9 @@ result<bool> api<node>::decide_valid(tref fm) {
 		// with the inputs quantified universally, which only says the
 		// system cannot force the negation; every input is read as an
 		// output, as in the full-LTL branch above.
-		nfm = inputs_as_outputs<node>(nfm);
+		counterexample_scope scope;
+		nfm = inputs_as_outputs<node>(nfm,
+			definitions<node>::instance().get_io_context());
 		// Same synthesis-failure gate as realizable() -- see the note there:
 		// is_tau_impl's own result<T> error propagates through r.
 		TAU_TRY_OR(r, is_tau_impl<node>(tau::_T(), nfm),

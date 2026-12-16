@@ -79,6 +79,27 @@ add_repl_test(valid_cmd-issue144_sometimes_input_tautology "valid sometimes (i1[
 add_repl_test(valid_cmd-issue144_sometimes_atom "valid sometimes o1[t] = 1" ": F")
 add_repl_test(valid_cmd-issue144_always_implies_sometimes "valid (always o1[t] = 1) -> (sometimes o1[t] = 1)" ": T")
 add_repl_test(valid_cmd-issue144_sometimes_implies_always "valid (sometimes o1[t] = 1) -> (always o1[t] = 1)" ": F")
+# The constant-one input refutes GF(i1 = 0). A stream outside the
+# formula cannot change that trace or impose a type on the temporary
+# output that stands for i1.
+add_multiline_repl_test(valid_cmd-fresh_output_direction
+	"%1: F[\r\n]"
+	"o_in_i1:sbf := in console" "o_in_i1_:sbf := in console"
+	"valid G F (i1[t]:sbf = 0)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T")
+add_multiline_repl_test(valid_cmd-fresh_output_type
+	"%1: F[\r\n]"
+	"o_in_i1:bv[2] := out console" "valid G F (i1[t]:sbf = 0)"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%1: T" REQUIRES bv)
+
+# The temporary output used by valid must not claim a type in the
+# session. A later command can still declare that name as an input.
+add_multiline_repl_test(valid_cmd-fresh_output_released
+	"%1: F.*%1: F[\r\n]"
+	"valid G F (i1[t]:sbf = 0)" "o_in_i1:bv[2] := in console"
+	"realizable o_in_i1[0]:bv[2] = 0"
+	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Incompatible type information|%[12]: T" REQUIRES bv)
+
 # validity is over traces: a trace whose input is never 1 violates these, so
 # the input must not be read universally when `always ¬ψ` is decided
 add_repl_test(valid_cmd-issue144_sometimes_input_atom "valid sometimes i1[t] = 1" ": F")
