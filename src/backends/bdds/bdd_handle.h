@@ -719,8 +719,11 @@ void bdd_reset() {
 	release(engine::not_memo), release(engine::ex_memo);
 	release(engine::all_memo), release(engine::and_ex_sets);
 	release(engine::and_ex_memo);
-	if constexpr (o.has_node_cap())
+	if constexpr (o.has_node_cap()) {
 		engine::node_cap = SIZE_MAX, engine::node_cap_reached = false;
+		engine::stop_hook = nullptr, engine::stopped_by_hook = false;
+		engine::poll_countdown = engine::stop_poll_interval;
+	}
 	bdd_init<B, o>();
 }
 

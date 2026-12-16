@@ -731,3 +731,87 @@ TEST_SUITE("bdd_reset") {
 		CHECK(engine::V.size() == grown);
 	}
 }
+
+TEST_SUITE("stop hook") {
+	TEST_CASE("a stop cuts an operation short and leaves the universe and "
+		"the memos exact") {
+		// An option set no other case uses: the reset reaches no other case.
+		constexpr auto o = bdd_options<INV_IN | INV_OUT | VARSHIFT
+			| NODE_CAP>::create(40, 20);
+		using engine = bdd<Bool, o>;
+		using handle = bdd_handle<Bool, o>;
+		using h = hbdd<Bool, o>;
+		bdd_init<Bool, o>();
+		auto var = [](uint_t v) {
+			return handle::get(engine::add(v, engine::T, engine::F));
+		};
+		// Under the order x1..x14, y1..y14, the disjunction of the pairs
+		// xi ∧ yi has some 2^15 nodes: far more calls of add than one poll.
+		constexpr uint_t n = 14;
+		auto pairs = [&var]() {
+			h f = handle::hfalse;
+			for (uint_t i = 1; i <= n; ++i)
+				f = f | (var(i) & var(n + i));
+			return f;
+		};
+		auto holds = [](const h& f) {
+			std::mt19937 g(20261217);
+			for (int trial = 0; trial < 2000; ++trial) {
+				std::map<int_t, Bool> m;
+				bool expected = false;
+				std::vector<bool> x(n + 1);
+				for (uint_t i = 1; i <= n; ++i) {
+					x[i] = g() % 2 == 1;
+					m.emplace(static_cast<int_t>(i), Bool(x[i]));
+				}
+				for (uint_t i = 1; i <= n; ++i) {
+					const bool y = g() % 2 == 1;
+					m.emplace(static_cast<int_t>(n + i), Bool(y));
+					expected = expected || (x[i] && y);
+				}
+				if ((f->eval(m) == true) != expected) return false;
+			}
+			return true;
+		};
+		static size_t calls = 0;
+		// No hook: nothing is polled, and the result is the disjunction.
+		const size_t seed = engine::V.size();
+		size_t grown = 0;
+		{
+			REQUIRE(engine::stop_hook == nullptr);
+			const h r = pairs();
+			CHECK(!engine::stopped_by_hook);
+			CHECK(holds(r));
+			grown = engine::V.size();
+		}
+		bdd_reset<Bool, o>();
+		REQUIRE(engine::V.size() == seed);
+		// A hook that stops at its first call.
+		engine::stop_hook = [] { return ++calls, true; };
+		{
+			const h stopped = pairs();
+			CHECK(calls == 1);
+			CHECK(engine::stopped_by_hook);
+			CHECK(engine::V.size() < grown);
+		}
+		engine::stop_hook = nullptr;
+		engine::stopped_by_hook = false;
+		// Resumed over the stopped run's universe and memos: the result of a
+		// fresh computation, and the nodes of one.
+		{
+			const h r = pairs();
+			CHECK(calls == 1);
+			CHECK(!engine::stopped_by_hook);
+			CHECK(holds(r));
+			CHECK(engine::V.size() == grown);
+		}
+		engine::stop_hook = [] { return true; };
+		engine::stopped_by_hook = true;
+		engine::poll_countdown = 1;
+		bdd_reset<Bool, o>();
+		CHECK(engine::stop_hook == nullptr);
+		CHECK(!engine::stopped_by_hook);
+		// The reseed interns hfalse and htrue, each through one call of add.
+		CHECK(engine::poll_countdown == engine::stop_poll_interval - 2);
+	}
+}

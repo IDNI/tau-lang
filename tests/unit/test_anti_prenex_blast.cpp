@@ -1146,6 +1146,39 @@ TEST_CASE("T5: a call whose question the algebra's own budget cut off warns "
 	CHECK(time_budget_exhausted().empty());
 }
 
+TEST_CASE("T6: a sweep under way stops at the call's limit, and the call "
+	"comes back partly pushed with the time-limit warning") {
+	using clock = std::chrono::steady_clock;
+	using namespace std::chrono_literals;
+	// A closed question whose sweep alone runs for seconds: only a clock
+	// read inside the sweep ends the call near its limit.
+	const tref phi = parse("ex a:bv[16] ex b:bv[16] ex c:bv[16] ex d:bv[16] "
+		"ex e:bv[16] ex f:bv[16] ex g:bv[16] ex h:bv[16] ex i:bv[16] "
+		"ex j:bv[16] ex k:bv[16] ex l:bv[16] ex m:bv[16] ex o:bv[16] "
+		"ex p:bv[16] ex q:bv[16] a < b && b < c && c < d && d < e "
+		"&& e < f && f < g && g < h && i = a + h && j = b + g "
+		"&& k = c + f && l = d + e && m = i ^ j && o = k ^ l "
+		"&& p = m ^ o && q = p + a && q > a.");
+	ap::flush_solver_dependent<node_t>();
+	const clock::time_point start = clock::now();
+	const auto r = ap::anti_prenex<node_t>(phi,
+		ap::keep_no_functional<node_t>, 500ms);
+	CHECK(clock::now() - start < 3s);
+	REQUIRE(r.has_value());
+	REQUIRE(r.value() != nullptr);
+	size_t warnings = 0;
+	for (const auto& n : r.report().nodes())
+		if (n.tag == code::warning) {
+			++warnings;
+			CHECK(node_attr_value(r.report(), n, label::limit)
+				== int64_t{ 0 });
+		}
+	CHECK(warnings == 1);
+	CHECK(tau::get(r.value()).find_top(is_child_quantifier<node_t>)
+		!= nullptr);
+	CHECK(!ap::time_limit_expired());
+}
+
 // --- the reset ---------------------------------------------------------------------
 
 TEST_CASE("R1: a sweep that finds the universe past its budget resets it, and "

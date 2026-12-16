@@ -1047,8 +1047,8 @@ private:
 	}
 };
 
-/* The node cap of a universe with NODE_CAP; a universe without it has
- * neither member.
+/* The node cap and the stop hook of a universe with NODE_CAP; a universe
+ * without it has none of these members.
  */
 template<bdd_options o, bool = o.has_node_cap()>
 struct bdd_node_cap {};
@@ -1062,6 +1062,13 @@ struct bdd_node_cap<o, true> {
 	// memo, as with a full table, so the universe and the memos stay exact.
 	// The owner of the cap lowers it.
 	inline static bool node_cap_reached = false;
+	// Called, when set, once every stop_poll_interval calls of add; a true
+	// answer raises stopped_by_hook, which acts as node_cap_reached does.
+	// Its own flag, so that lowering node_cap_reached never lifts a stop.
+	inline static bool (*stop_hook)() = nullptr;
+	inline static bool stopped_by_hook = false;
+	static constexpr uint32_t stop_poll_interval = 16384;
+	inline static uint32_t poll_countdown = stop_poll_interval;
 };
 
 /* Specialization of the BDD engine for the two-element algebra Bool:
@@ -1123,13 +1130,13 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	inline static bdd_cache<std::pair<std::array<bdd_ref, 2>, uint_t>,
 		bdd_ref> and_ex_memo;
 
-	// With a full table, or a reached node cap, every memoized operation
-	// answers F at once: the result is unknown anyway, and without memo
-	// writes the recursion would otherwise not be bounded by the memos.
+	// With a full table, a reached node cap or a stop, every memoized
+	// operation answers F at once: the result is unknown anyway, and without
+	// memo writes the recursion would otherwise not be bounded by the memos.
 	static bool memos_off() {
 		if constexpr (o.has_node_cap())
 			return bdd_node_table_exhausted
-				|| bdd::node_cap_reached;
+				|| bdd::node_cap_reached || bdd::stopped_by_hook;
 		else return bdd_node_table_exhausted;
 	}
 
@@ -1273,10 +1280,11 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		return bdd_node_table_exhausted = true;
 	}
 
-	// With NODE_CAP, a universe of node_cap entries takes no more nodes
-	// (see bdd_node_cap)
+	// With NODE_CAP, a universe of node_cap entries, or one its hook
+	// stopped, takes no more nodes (see bdd_node_cap)
 	static bool cap_reached() {
 		if constexpr (o.has_node_cap()) {
+			if (bdd::stopped_by_hook) return true;
 			if (V.size() < bdd::node_cap) return false;
 			return bdd::node_cap_reached = true;
 		} else return false;
@@ -1293,6 +1301,14 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 	}
 
 	static bdd_ref add(uint_t v, bdd_ref h, bdd_ref l) {
+		// Before the h == l test: every operation builds through add, so
+		// every call counts, even one that makes no node.
+		if constexpr (o.has_node_cap())
+			if (--bdd::poll_countdown == 0) [[unlikely]] {
+				bdd::poll_countdown = bdd::stop_poll_interval;
+				if (bdd::stop_hook && !bdd::stopped_by_hook)
+					bdd::stopped_by_hook = bdd::stop_hook();
+			}
 		if (h == l) return h;
 		if (shift_full(v)) return F;
 #ifdef DEBUG
@@ -1533,7 +1549,7 @@ struct bdd<Bool, o> : bdd_node<bdd_reference<o.has_varshift(), o.has_inv_order()
 		if (v.size() == 2) return bdd_and(v[0], v[1]);
 		// As in check_cache: a capped expansion would visit every path.
 		if constexpr (o.has_node_cap())
-			if (bdd::node_cap_reached) return F;
+			if (bdd::node_cap_reached || bdd::stopped_by_hook) return F;
 		auto it = and_many_memo.find(v);
 		if (it != and_many_memo.end()) return it->second;
 		bdd_ref res = F, h, l;

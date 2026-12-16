@@ -46,9 +46,9 @@ namespace idni::tau_lang::anti_prenexing {
 
 /// The sweep's BDD universe: variable shifters on, since under slice-major
 /// ids the slices of one pure term are shifted copies of one skeleton, which
-/// the shifters store once; the node cap on, so that the node budget stops
-/// an operation as it allocates; 2^40 nodes, so that the node budget is the
-/// only limit; 2^22 variable ids.
+/// the shifters store once; the node cap on, so that the node budget and the
+/// call's clock stop an operation as it runs; 2^40 nodes, so that the node
+/// budget is the only limit on size; 2^22 variable ids.
 inline constexpr auto sweep_options =
 	bdd_options<INV_IN | INV_OUT | VARSHIFT | NODE_CAP>::create(40, 22);
 
@@ -66,9 +66,9 @@ inline constexpr auto sweep_options =
  * taint source (§1 cache scope). A query whose bits exceed the universe's
  * 2^22 variable ids is not swept at all; neither is any query while the
  * full-table flag `bdd_node_table_exhausted` stands. The clock is read
- * before the sweep and again in `ASK` (§3 time limit); a cached verdict
- * reads none. Past the limit, or after a FAIL, nothing comes back either,
- * unswept and unrecorded.
+ * before the sweep, at regular intervals of its work, and again in `ASK`
+ * (§3 time limit); a cached verdict reads none. Past the limit, or after a
+ * FAIL, nothing comes back either, unswept and unrecorded.
  *
  * `BIT_BLAST`'s `FAIL`: a node the sweep has no rule for — arithmetic
  * outside the LINEAR operators (§1) or with a non-constant multiplier,

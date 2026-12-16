@@ -30,7 +30,8 @@
  * `ctx.qbf_open_node_max` for an open one: the insertion that would pass
  * the cap stores nothing and raises the cap's flag, every memoised
  * operation then answers at once, the walk stops at its next node, and the
- * sweep returns nothing. A FAIL stops the walk the same way.
+ * sweep returns nothing. A FAIL stops the walk the same way, and so does the
+ * call's time limit, which the universe polls through its stop hook.
  *
  * A BINDER RUN, neighbouring binders of one kind, is quantified in one
  * pass. Over a junction the quantifier meets the members: `∀` over `⋀` and
@@ -79,17 +80,28 @@ using sweep_bdd = hbdd<Bool, sweep_options>;
 /// A term's BDDs, slice `i` for its bit `i`.
 using slices    = std::vector<sweep_bdd>;
 
-/// The universe's node cap for one sweep, the previous cap restored after.
-/// The cap's flag is lowered at both ends, so each sweep starts unstopped.
-struct node_cap_scope {
-	const size_t saved = engine::node_cap;
-	explicit node_cap_scope(size_t cap) {
+/// The universe's node cap and the call's clock for one sweep, the previous
+/// cap, stop hook, stop flag and countdown restored after. The cap's flag is
+/// lowered at both ends, so each sweep starts unstopped.
+template <NodeType node>
+struct cap_and_clock_scope {
+	const size_t saved_cap = engine::node_cap;
+	bool (*const saved_hook)() = engine::stop_hook;
+	const bool saved_stop = engine::stopped_by_hook;
+	const uint32_t saved_countdown = engine::poll_countdown;
+	explicit cap_and_clock_scope(size_t cap) {
 		engine::node_cap = cap;
 		engine::node_cap_reached = false;
+		engine::stop_hook = &call_should_stop<node>;
+		engine::stopped_by_hook = false;
+		engine::poll_countdown = engine::stop_poll_interval;
 	}
-	~node_cap_scope() {
-		engine::node_cap = saved;
+	~cap_and_clock_scope() {
+		engine::node_cap = saved_cap;
 		engine::node_cap_reached = false;
+		engine::stop_hook = saved_hook;
+		engine::stopped_by_hook = saved_stop;
+		engine::poll_countdown = saved_countdown;
 	}
 };
 
@@ -244,11 +256,12 @@ struct sweeper {
 
 	explicit sweeper(const enumeration<node>& e) : e(e) {}
 
-	/// Is the walk over: a FAIL met the call, the cap is reached, or the
-	/// full-table flag stands? No result of a stopped walk is read.
+	/// Is the walk over: a FAIL met the call, the cap is reached, the call's
+	/// clock stopped the universe, or the full-table flag stands? No result
+	/// of a stopped walk is read.
 	static bool stopped() {
 		return call_failed() || engine::node_cap_reached
-			|| bdd_node_table_exhausted;
+			|| engine::stopped_by_hook || bdd_node_table_exhausted;
 	}
 
 	/// The width the type @p t is read at: 0 for one the sweep does not
@@ -408,9 +421,11 @@ sweep_bdd sweeper<node>::relational_product(std::vector<sweep_bdd> bs,
 		r = !whole ? scheduled_product(bs, bits)
 			: conjunction(bs)->is_zero() ? handle::zero() : handle::one();
 		engine::node_cap = cap;
-		// Past the sweep's own budget the flag stays up; a cut attempt
-		// leaves exact memos, so the next one resumes where it stopped.
-		if (!engine::node_cap_reached || engine::V.size() >= cap) break;
+		// Past the sweep's own budget, or on a stop, the flags stay up; a
+		// cut attempt leaves exact memos, so the next one resumes where it
+		// stopped.
+		if (engine::stopped_by_hook || !engine::node_cap_reached
+			|| engine::V.size() >= cap) break;
 		engine::node_cap_reached = false;
 		if (!whole) budget *= 2;
 	}
@@ -722,7 +737,7 @@ std::optional<swept> sweep(tref k, const ctx<node>& c, size_t open = 0) {
 	DBG(assert(open == 0 || run.size() == open);)
 	const std::vector<uint_t> bits = s.bits_of(run);
 	if (call_failed()) return std::nullopt;
-	const node_cap_scope cap(engine::V.size()
+	const cap_and_clock_scope<node> cap(engine::V.size()
 		+ (open ? c.qbf_open_node_max : c.qbf_node_max));
 	// The run needs no abstraction of its own: under ∀ it holds iff the
 	// body is 1, under ∃ unless the body is 0.
