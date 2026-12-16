@@ -184,7 +184,11 @@ bool parse_json_object(const char* json,
 	if (*p != '{') return false;
 	++p;
 	skip_ws(p);
-	if (*p == '}') return true; // empty object
+	if (*p == '}') { // empty object
+		++p;
+		skip_ws(p);
+		return *p == '\0';
+	}
 	while (true) {
 		skip_ws(p);
 		std::string key, value;
@@ -200,7 +204,9 @@ bool parse_json_object(const char* json,
 		if (*p != ',') return false;
 		++p;
 	}
-	return true;
+	++p; // the closing '}', nothing but whitespace may follow it
+	skip_ws(p);
+	return *p == '\0';
 }
 
 // Escape a string for JSON output.
