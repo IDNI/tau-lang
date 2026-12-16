@@ -727,11 +727,16 @@ struct interpreter : live_registry<interpreter<node>> {
 	result<bool> check_input_constants(tref as_written) const;
 
 	/// @brief The value of the tau-typed input whose text as written is
-	/// @p as_written, when a local definition of it reads a constant the
-	/// run has chosen: the text with the values in it and its definitions
-	/// applied. The value parsed from the line keeps its definitions apart
-	/// from its main formula, where no reader of the value finds the
-	/// constant. nullptr when no definition reads one.
+	/// @p as_written, when a local definition of it, a `{ }` block of it
+	/// or a definition of the session it calls reads a constant the run
+	/// has chosen: the text with the values in it, in its blocks too, and
+	/// its definitions and those of the session applied, their bodies at
+	/// the values. The value parsed from the line keeps its definitions
+	/// apart from its main formula, where no reader of the value finds
+	/// the constant, decides its blocks with the constant free, and calls
+	/// the definitions of the session only when the step applies them.
+	/// nullptr when none reads one, when the input reads a constant the
+	/// run has no value for, or when the text does not build.
 	tref input_definitions_at_the_values(tref as_written, size_t type) const;
 
 	/// @brief The text as written of an input of the current step that is
@@ -770,6 +775,14 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// ruled on this case; the value is 0 of its type, as for a constant
 	/// a specification leaves free. The one place that choice is made.
 	result<bool> choose_constant_at_first_sight(tref var);
+
+	/// @brief Give @p c, a constant an input names, its type's default when
+	/// the run's text names it (text_constants_) and the run has no value
+	/// of that name: construction folded it away before the run was set
+	/// up, so no part of the specification reads it, and setup gives such
+	/// a constant that default. Typed as the text types it. Whether it was
+	/// given a value now.
+	result<bool> value_text_constant(tref c);
 
 	/// @brief Whether the data game's strategy chooses this run's outputs.
 	/// Its Mealy view, when it has one, is then `cached_solution`.
@@ -987,6 +1000,9 @@ private:
 	/// order the chosen values are printed in, whatever order the solver
 	/// or a partition of the specification gives them.
 	std::vector<std::string> constant_order_;
+	/// The uninterpreted constants of the text the run was given, typed as
+	/// written there (value_text_constant).
+	std::vector<htref> text_constants_;
 	/// Per part, the index (into the part's alternatives) step() executed
 	/// last; empty until the first step and after every update (IN-M2).
 	std::vector<size_t> chosen_alt_;
