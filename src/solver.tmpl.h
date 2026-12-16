@@ -2301,6 +2301,67 @@ static tref expose_solve_guards(tref fm, const solver_options& options,
 		branch(tau::build_wff_neg(guard), tau::_F()));
 }
 
+// A block can read a parameter beside streams, with no rigid guard to split
+// on, as in `{always (o1[t] = <:c>)}`. On a path of the disjunctive form an
+// equation c = k between the parameter and a constant, written as a
+// conjunct of the path, holds wherever the path does, and c is rigid: the
+// blocks of that path read k for c. The equation stays on the path, so the
+// formula keeps its solutions and the plain solver orders c among the other
+// variables as written. The disjunction of the specialized paths is the
+// formula. An equation below a negation or a quantifier is no conjunct of a
+// path. If any path still reads a parameter inside a block, the formula is
+// declined (nullptr), and the caller keeps its other route.
+template <NodeType node>
+static tref specialize_fixed_block_parameters(tref fm,
+	const subtree_set<node>& parameters)
+{
+	using tau = tree<node>;
+	auto is_parameter = [&](tref t) {
+		return tau::get(t).child_is(tau::variable)
+			&& parameters.contains(tau::get(tau::bf, tau::trim(t)));
+	};
+	trefs alternatives;
+	for (tref path : expression_paths<node>(fm)) {
+		poll_limits();
+		solution<node> fixed;
+		for (tref clause : get_cnf_wff_clauses<node>(path)) {
+			const auto& w = tau::get(clause);
+			if (!w.is(tau::wff) || !w.child_is(tau::bf_eq)) continue;
+			tref var = w[0].first(), val = w[0].second();
+			if (!is_parameter(var)) std::swap(var, val);
+			if (!is_parameter(var)) continue;
+			const auto& value = tau::get(val);
+			const size_t type = find_ba_type<node>(var);
+			if (!value.is(tau::bf) || find_ba_type<node>(val) != type)
+				continue;
+			if (!value.child_is(tau::bf_t) && !value.child_is(tau::bf_f)
+				&& !(value.has_child() && value[0].is_ba_constant()))
+				continue;
+			// a qlt constant that is no single point (an interval) does
+			// not fix the parameter
+			if (pack_type_is_non_aba_omcat<node>(type)
+				&& !is_point_term<node>(type, val)) continue;
+			fixed.emplace(var, val);
+		}
+		subtree_map<node, tref> changes;
+		if (!fixed.empty())
+			for (tref b : tau::get(path).select_top(
+				is_child<node, tau::ba_constant>))
+			{
+				tref mapped = map_solve_block<node>(b, [&](tref inner) {
+					return bind_solve_parameters<node>(inner, fixed);
+				});
+				if (mapped != b) changes.emplace(b, mapped);
+			}
+		if (!changes.empty()) path = rewriter::replace<node>(path, changes);
+		subtree_set<node> left;
+		bind_solve_parameters<node>(path, {}, &left);
+		if (!left.empty()) return nullptr;
+		alternatives.push_back(path);
+	}
+	return alternatives.empty() ? nullptr : tau::build_wff_or(alternatives);
+}
+
 // The formula @p form whose blocks read the uninterpreted constants
 // @p parameters, which solve_form found.
 template <NodeType node>
@@ -2339,6 +2400,15 @@ static result<solution<node>> solve_parameter_form(tref form,
 		subtree_set<node> left;
 		bind_solve_parameters<node>(exposed, {}, &left);
 		if (left.empty()) return solve_plain_form<node>(exposed, options);
+		// Solving the parameters first, then the fiber, is another order
+		// than the written one of a lexicographic type; a path that fixes
+		// each parameter a block reads keeps the written order.
+		if (pack_type_is_non_aba_omcat<node>(type)
+			|| pack_type_has_arith_ops<node>(type))
+		{
+			if (tref fixed = specialize_fixed_block_parameters<node>(
+				exposed, left)) return solve_plain_form<node>(fixed, options);
+		}
 	}
 	// Eliminate the ordinary variables with the algebra coefficients held
 	// fixed. A comparison of coefficients that depends on a parameter
