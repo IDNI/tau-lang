@@ -288,8 +288,8 @@ endforeach()
 # stays beside it under its temporary name, and compile says so. The output
 # has an extension, so Windows adds no .exe to it.
 add_raw_repl_test(evaluator_paths-compile_output_is_a_directory
-	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" \"$d/prog.bin/keep\" && touch \"$d/sdk/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog.bin\"; [ -f \"$d/prog.bin.tau-build\" ] && echo BUILT_LEFT_BESIDE; rm -rf \"$d\""
-	"compile: cannot move [^\n]*prog\\.bin\\.tau-build to [^\n]*prog\\.bin .*the program is left there.*BUILT_LEFT_BESIDE"
+	"d=$(mktemp -d) && printf 'o1[t]:sbf = i1[t]:sbf.\\n' > \"$d/s.tau\" && mkdir -p \"$d/sdk/cmake\" \"$d/prog.bin/keep\" && touch \"$d/sdk/TauConfig.cmake\" && cp \"${_ep_scripts}/native.cmake\" \"$d/sdk/cmake/tau-compile.cmake\" && ${TAU_RUN} compile --sdk-dir \"$d/sdk\" \"$d/s.tau\" -o \"$d/prog.bin\"; [ -f \"$d/prog.bin.tau-build.0\" ] && echo BUILT_LEFT_BESIDE; rm -rf \"$d\""
+	"compile: cannot move [^\n]*prog\\.bin\\.tau-build\\.0 to [^\n]*prog\\.bin .*the program is left there.*BUILT_LEFT_BESIDE"
 	FAIL_REGEX "produced no" REQUIRES hostfs subprocess)
 
 # `tau compile` finds an installed box by the path of its own binary: under
