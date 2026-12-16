@@ -224,6 +224,38 @@ TEST_SUITE("program_set of a term") {
 		CHECK( x.value().args[0].op == expr::kind::intersection );
 	}
 
+	// The symmetric difference copies each operand into both sides, so a
+	// chain of terms grows exponentially in a plain tree that builds no
+	// node of the tree store: only the reading of the term itself can
+	// stop it at the limit of the command.
+	TEST_CASE("a chain of ^ ends at the limit of the command") {
+		const char* chain =
+			"{ always o1[t]:sbf = 1 }:tau ^ { always o1[t]:sbf = 0 }:tau"
+			" ^ { always o1[t]:sbf = i1[t]:sbf }:tau"
+			" ^ { always o1[t]:sbf = i2[t]:sbf }:tau";
+		const size_t saved = time_limit_param;
+		time_limit_param = 1;
+		limit_kind reached = limit_kind::none;
+		{
+			limits_scope command;
+			// a command whose time limit has passed
+			limits().deadline = limits_state::clock::now();
+			try { program_set_of_term<node_t>(term_or_fail(chain)); }
+			catch (const limit_reached& e) { reached = e.kind; }
+		}
+		time_limit_param = saved;
+		CHECK( reached == limit_kind::time );
+	}
+
+	// the control: within the limits the chain is read as before
+	TEST_CASE("a chain of ^ within the limits is read") {
+		auto r = program_set_of_term<node_t>(term_or_fail(
+			"{ always o1[t]:sbf = 1 }:tau ^ { always o1[t]:sbf = 0 }:tau"
+			" ^ { always o1[t]:sbf = i1[t]:sbf }:tau"));
+		REQUIRE( r.has_value() );
+		CHECK( r.value().op == expr::kind::set_union );
+	}
+
 	TEST_CASE("a term of another type is refused") {
 		auto r = program_set_of_term<node_t>(term_or_fail("{ x }:sbf & { y }:sbf"));
 		CHECK_FALSE( r.has_value() );

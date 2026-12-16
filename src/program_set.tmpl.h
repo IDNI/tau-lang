@@ -122,9 +122,22 @@ result<program_set_expr<node>> program_set_of_term(tref term) {
 		// a + b = (a & b') | (a' & b)
 		TAU_TRY(expr a, operand(0));
 		TAU_TRY(expr b, operand(1));
+		// Each operand is copied into both sides, so a chain of n
+		// terms grows as 2^n. The expression is a plain tree that
+		// builds no node of the tree store, whose polls would reach
+		// the limits of the command: check them here, once per
+		// level, so that the growth ends with the limit a user set
+		// instead of exhausting the memory. The check is not a
+		// poll, since there are only a few calls before the growth
+		// is large.
+		check_limits();
+		expr left = expr::intersection(a, expr::complement(b));
+		// the last use of the operands moves them: no further copy
+		expr right = expr::intersection(
+			expr::complement(std::move(a)), std::move(b));
+		check_limits();
 		return r.with_value(expr::set_union(
-			expr::intersection(a, expr::complement(b)),
-			expr::intersection(expr::complement(a), b)));
+			std::move(left), std::move(right)));
 	}
 	if (c.is_ba_constant()) {
 		if (!is_tau_type<node>(c.get_ba_type()))
