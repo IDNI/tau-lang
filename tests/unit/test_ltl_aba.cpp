@@ -129,6 +129,40 @@ TEST_SUITE("compositional output groups") {
 	}
 }
 
+TEST_SUITE("step counter sizing") {
+
+	// The counter counts 0..clamp, clamp = last position + 1. With the
+	// 32-bit `1 << w` the loop was undefined from a clamp of 2^30 on and
+	// did not end; with a clamp of 2^31 - 1 the minterm shifted past 31.
+	TEST_CASE("width and minterm at a clamp of 2^30 and 2^31 - 1") {
+		CHECK(step_counter_width(3) == 2);
+		CHECK(step_counter_width((int64_t(1) << 30) - 1) == 30);
+		CHECK(step_counter_width(int64_t(1) << 30) == 31);
+		CHECK(step_counter_width((int64_t(1) << 31) - 1) == 31);
+		CHECK(step_counter_width(int64_t(1) << 31) == 32);
+
+		auto bits_of = [](size_t w) {
+			std::vector<std::string> bits(w);
+			for (size_t b = 0; b < w; ++b) bits[b] = "c" + std::to_string(b);
+			return bits;
+		};
+		// 2^30: only bit 30 is set, of 31 bits
+		auto m30 = step_counter_minterm(bits_of(31), int64_t(1) << 30);
+		CHECK(m30.find("& c30") == m30.size() - 5);
+		CHECK(m30.find("!c30") == std::string::npos);
+		CHECK(m30.rfind("!c") == m30.find("!c29"));
+		// 2^31 - 1: every one of the 31 bits is set
+		auto mtop = step_counter_minterm(bits_of(31), (int64_t(1) << 31) - 1);
+		CHECK(mtop.find('!') == std::string::npos);
+		CHECK(mtop.find("c30") != std::string::npos);
+		// 2^31: 32 bits, only the top one set
+		auto m31 = step_counter_minterm(bits_of(32), int64_t(1) << 31);
+		CHECK(m31.find("!c31") == std::string::npos);
+		CHECK(m31.find("!c30") != std::string::npos);
+		CHECK(m31.size() > 0);
+	}
+}
+
 TEST_SUITE("LTL parser") {
 
 	TEST_CASE("F operator parses as wff_sometimes") {
