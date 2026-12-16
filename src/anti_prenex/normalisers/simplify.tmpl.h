@@ -79,18 +79,72 @@ tref pin_term(tref atom, const block& X, regime rg) {
 	return term_of<node>(atom, rg);
 }
 
-/// The pin a FREE variable `y` has in the term `f`, or `nullopt` (§3): the
-/// per-variable half of the match, which `find_strict_pin` asks of every
-/// free variable and `find_pin_for` of one.
-///
-/// ONE MATCH, two recipes by regime. On backed terms it is `COF`'s
-/// (cofactors.h): restricts, the record holding the witness and the
-/// strictness. In the plain regime the cofactors are taken by SUBSTITUTION
-/// outside arithmetic and casts and tested by `pin_from_cofactors`, the
-/// record MEMOISED in `plain_cof_memo` (§1) under `(f, y)`. The table is a
-/// cache, absent in Debug builds, so nothing here depends on a hit.
+/**
+ * @brief §3 the OBVIOUS pins of the plain ring sum `f`: the operands of its
+ * top-level exclusive-or chain, whatever the nesting, and those of them that
+ * are a variable `y` or `y′` alone, `y` free in no other operand.
+ *
+ * Gathered once per term, so a scan over the free variables reads each
+ * operand once. An obvious pin is STRICT: its cofactors are the sum `t` of
+ * the other operands and `t′`.
+ */
 template <NodeType node>
-std::optional<pin<node>> pin_of_var(tref f, tref y, regime rg) {
+struct obvious_pins {
+	explicit obvious_pins(tref f) {
+		using tau = tree<node>;
+		get_leaves<node>(f, tau::bf_xor, ops);
+		for (tref& o : ops) o = tau::trim_right_sibling(o);
+		for (size_t i = 0; i < ops.size(); ++i) {
+			const tau& t = tau::get(ops[i]);
+			const bool negated = t.child_is(tau::bf_neg);
+			const tau& v = negated ? tau::get(tau::trim2(ops[i])) : t;
+			if (v.child_is(tau::variable)) alone.push_back(
+				{ tau::trim_right_sibling(v.first()), i, negated });
+		}
+		if (alone.empty()) return;
+		subtree_unordered_map<node, size_t> operands_holding;
+		for (tref o : ops)
+			for (tref v : get_free_vars<node>(o)) ++operands_holding[v];
+		std::erase_if(alone, [&](const entry& a) {
+			return operands_holding[a.var] != 1; });
+	}
+
+	/// The obvious pin of @p y in @p f, the term these were gathered
+	/// from, or `nullopt`. Under `y` the witness is the sum of the other
+	/// operands, under `y′` its complement pushed inward; `0` or `1` when
+	/// there is no other operand.
+	std::optional<pin<node>> of(tref f, tref y) const {
+		using tau = tree<node>;
+		const auto it = std::ranges::find_if(alone, [y](const entry& a) {
+			return tau::subtree_equals(a.var, y); });
+		if (it == alone.end()) return {};
+		tref t = nullptr;
+		for (size_t i = 0; i < ops.size(); ++i)
+			if (i != it->at) t = t ? build_bf_xor<node>(t, ops[i])
+				: ops[i];
+		if (t == nullptr) t = _0<node>(find_ba_type<node>(f));
+		if (it->negated) t = push_negation_in<node, false>(
+			build_bf_neg<node>(t));
+		return pin<node>{ y, simplify_term<node>(t), true };
+	}
+
+private:
+	struct entry { tref var; size_t at; bool negated; };
+	trefs ops;
+	std::vector<entry> alone;
+};
+
+/// The pin a FREE variable `y` has in the term `f` by its cofactors, or
+/// `nullopt` (§3): the record of the pins a spelling hides.
+///
+/// Two recipes by regime. On backed terms it is `COF`'s (cofactors.h):
+/// restricts, the record holding the witness and the strictness. In the
+/// plain regime the cofactors are taken by SUBSTITUTION outside arithmetic
+/// and casts and tested by `pin_from_cofactors`, the record MEMOISED in
+/// `plain_cof_memo` (§1) under `(f, y)`. The table is a cache, absent in
+/// Debug builds, so nothing here depends on a hit.
+template <NodeType node>
+std::optional<pin<node>> cofactor_pin(tref f, tref y, regime rg) {
 	using tau = tree<node>;
 	cof_entry e;
 	if (rg == regime::backed) e = cof<node>(f, y);
@@ -111,6 +165,16 @@ std::optional<pin<node>> pin_of_var(tref f, tref y, regime rg) {
 	});
 	if (!e.pin) return {};
 	return pin<node>{ y, e.witness, e.strict };
+}
+
+/// The pin a FREE variable `y` has in the term `f`, or `nullopt` (§3): the
+/// per-variable half of the ONE match, which `find_pin_for` asks. In the
+/// plain regime the obvious pin is taken before any cofactor is formed.
+template <NodeType node>
+std::optional<pin<node>> pin_of_var(tref f, tref y, regime rg) {
+	if (rg == regime::plain)
+		if (auto p = obvious_pins<node>(f).of(f, y)) return p;
+	return cofactor_pin<node>(f, y, rg);
 }
 
 } // namespace detail
@@ -150,15 +214,22 @@ std::optional<pin<node>> find_strict_pin(tref atom, const block& X,
 	// By value: the loop builds nodes, and a reference into
 	// `get_free_vars`' table does not survive a collection (dag.h).
 	const trefs vars = get_free_vars<node>(f);
-	// A strict pin makes the cofactors complements, a Boolean identity that
-	// holds under every assignment of the leaves: one assignment breaking it
-	// rules `y` out before its plain record costs a sweep per cofactor.
+	// The plain match: the obvious pin first, then the cofactors. A strict
+	// pin makes the cofactors complements, a Boolean identity that holds
+	// under every assignment of the leaves: one assignment breaking it rules
+	// `y` out before its plain record costs a sweep per cofactor. Built at
+	// the first variable with no obvious pin.
+	std::optional<detail::obvious_pins<node>> obvious;
+	if (rg == regime::plain) obvious.emplace(f);
 	std::optional<terms_detail::cofactor_refuter<node>> refuter;
-	if (rg == regime::plain) refuter.emplace(f);
 	for (tref y : vars) {
-		if (refuter && !refuter->complementary(tau::get(tau::bf, y)))
-			continue;
-		std::optional<pin<node>> p = detail::pin_of_var<node>(f, y, rg);
+		if (obvious) {
+			if (auto p = obvious->of(f, y)) return p;
+			if (!refuter) refuter.emplace(f);
+			if (!refuter->complementary(tau::get(tau::bf, y)))
+				continue;
+		}
+		std::optional<pin<node>> p = detail::cofactor_pin<node>(f, y, rg);
 		if (p && p->strict) return p;
 	}
 	return {};
@@ -171,8 +242,9 @@ std::optional<pin<node>> find_weak_pin(tref atom, const block& X, regime rg) {
 	const trefs vars = get_free_vars<node>(f);
 	std::optional<pin<node>> best;
 	size_t best_size = 0;
+	// An obvious pin is strict, so the cofactors alone can give a weak one.
 	for (tref y : vars) {
-		std::optional<pin<node>> p = detail::pin_of_var<node>(f, y, rg);
+		std::optional<pin<node>> p = detail::cofactor_pin<node>(f, y, rg);
 		if (!p || p->strict) continue;
 		if (const size_t size = mem_size<node>(p->witness);
 			!best || size < best_size) best = p, best_size = size;

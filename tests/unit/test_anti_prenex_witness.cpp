@@ -1141,5 +1141,20 @@ TEST_CASE("WW6b: an atom grows up to the budget, and past it only if it was wide
 	CHECK(admits(wide, "y:bv[8] + { 1 }:bv[8]"));
 }
 
+
+TEST_CASE("WW7: the witness pass takes an obvious pin of a bound variable") {
+	// `x` stands alone in the ring sum, free in no other operand: its
+	// witness is `y ^ {a} ^ z`, and the binder goes.
+	const tref phi = parse_wff_or_fail("ex x:sbf (y:sbf ^ x:sbf ^ {a}:sbf "
+		"^ z:sbf = 0 && w:sbf = x:sbf & v:sbf)");
+	const tref got = ap::eliminate_by_substitution<node_t>(phi);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(!holds(got, tau::wff_ex));
+	auto bf = [](const char* s) { return parse_bf_or_fail(s); };
+	const tref t = lxor(lxor(bf("y:sbf"), bf("{a}:sbf")), bf("z:sbf"));
+	CHECK(matches_tree_mod_and_or(got,
+		eq(bf("w:sbf"), land(bf("v:sbf"), t))));
+}
+
 } // TEST_SUITE
 #endif // TAU_PACK_HAS_BA_BV

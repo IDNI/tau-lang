@@ -1139,4 +1139,74 @@ TEST_CASE("S18c: with no definition among the equations the match keeps the "
 	}
 }
 
+
+// --- the obvious pin ----------------------------------------------------------------
+
+TEST_CASE("S19: a variable alone in the ring sum is pinned as it stands") {
+	// `x` is pinned with the other operands as its witness, `y ^ {a} ^ z`;
+	// the sibling no longer holds `x`.
+	const tref sum = parse_wff_or_fail("y:sbf ^ x:sbf ^ {a}:sbf ^ z:sbf = 0");
+	const tref in = conj(sum, parse_wff_or_fail("w:sbf = x:sbf & v:sbf"));
+	auto bf = [](const char* s) { return parse_bf_or_fail(s); };
+	const tref t = lxor(lxor(bf("y:sbf"), bf("{a}:sbf")), bf("z:sbf"));
+	const tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got,
+		conj(sum, eq(bf("w:sbf"), land(bf("v:sbf"), t)))));
+}
+
+TEST_CASE("S19a: a complemented variable alone takes the complement of the "
+	"rest, pushed inward")
+{
+	// The witness of `x` is `(y ^ {a})′`, the complement on `y`.
+	const tref in = parse_wff_or_fail("x:sbf' ^ y:sbf ^ {a}:sbf = 0 "
+		"&& w:sbf = x:sbf & v:sbf");
+	const tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, parse_wff_or_fail("x:sbf' ^ y:sbf ^ "
+		"{a}:sbf = 0 && w:sbf = (y:sbf' ^ {a}:sbf) & v:sbf")));
+}
+
+#ifdef TAU_PACK_HAS_BA_BV
+TEST_CASE("S19b: an obvious pin with a non-affine witness") {
+	// `x` is pinned to `y ^ (z << 3) ^ (u % 6)`, which is not affine: the
+	// width guard refuses the rewrite of `w = x | 1`, and nothing changes.
+	const tref in = parse_wff_or_fail("x:bv[8] ^ y:bv[8] ^ (z:bv[8] << "
+		"{3}:bv[8]) ^ (u:bv[8] % {6}:bv[8]) = 0 && w:bv[8] = x:bv[8] | "
+		"{1}:bv[8]");
+	const tref got = simp(in);
+	INFO("got: ", tau::get(got).to_str());
+	CHECK(matches_tree_mod_and_or(got, in));
+}
+
+TEST_CASE("S19c: a raw chain of definitions folds to constants") {
+	// s = 215 ^ 24 ^ 53 ^ 55 = 205, l = 205, l ^ (l << 3) = 205 ^ 104 =
+	// 165, n = 165 ^ (165 >> 5) = 165 ^ 5 = 160, d = 160 % 6 + 1 = 5, and
+	// the guard reads w = 5 + 53 = 58. The equation of `s` pins `s` and is
+	// rewritten by no other pin, so it stays as written.
+	const std::string links[] = {
+		"s:bv[8] = {215}:bv[8] ^ {24}:bv[8] ^ {53}:bv[8] ^ {55}:bv[8]",
+		"l:bv[8] = {0}:bv[8] + s:bv[8]",
+		"n:bv[8] = (l:bv[8] ^ (l:bv[8] << {3}:bv[8])) ^ ((l:bv[8] ^ "
+			"(l:bv[8] << {3}:bv[8])) >> {5}:bv[8])",
+		"d:bv[8] = (n:bv[8] % {6}:bv[8]) + {1}:bv[8]" };
+	const std::string guard = "(w:bv[8] = d:bv[8] + {53}:bv[8] "
+		"|| q:bv[8] = {0}:bv[8])";
+	const tref want = parse_wff_or_fail(links[0]
+		+ " && l:bv[8] = {205}:bv[8] && n:bv[8] = {160}:bv[8] "
+		"&& d:bv[8] = {5}:bv[8] "
+		"&& (w:bv[8] = {58}:bv[8] || q:bv[8] = {0}:bv[8])");
+	for (const std::string src : {
+		links[0] + " && " + links[1] + " && " + links[2] + " && "
+			+ links[3] + " && " + guard,
+		guard + " && " + links[3] + " && " + links[2] + " && "
+			+ links[1] + " && " + links[0] })
+	{
+		const tref got = simp(parse_wff_or_fail(src));
+		INFO("in: ", src, "  got: ", tau::get(got).to_str());
+		CHECK(matches_tree_mod_and_or(got, want));
+	}
+}
+#endif // TAU_PACK_HAS_BA_BV
+
 }

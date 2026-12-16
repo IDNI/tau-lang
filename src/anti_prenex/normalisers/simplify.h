@@ -156,9 +156,11 @@ cof_entry pin_from_cofactors(tref f0, tref f1, tref y);
  * why); among several strict pins the first free variable scanned wins.
  *
  * @p rg is the regime (fwd.h). In the plain one (phases 1 and 2) nothing
- * is BDD-backed, the cofactors are substitutions and the `X` guard is
- * vacuous; in the backed one (phases 4 and 5) the record is `COF`'s, taken
- * by restricts.
+ * is BDD-backed, the `X` guard is vacuous, the OBVIOUS pin — `y` or `y′`
+ * alone an operand of the ring sum `f`, `y` free in no other — is taken
+ * before any cofactor is formed, and the cofactors are substitutions; in
+ * the backed one (phases 4 and 5) the record is `COF`'s, taken by
+ * restricts.
  */
 template <NodeType node>
 std::optional<pin<node>> find_strict_pin(tref atom, const block& X,
