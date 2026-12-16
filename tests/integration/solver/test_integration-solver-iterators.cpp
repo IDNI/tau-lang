@@ -822,6 +822,50 @@ bool quad_holds(tref atom, const solution<qnode>& s) {
 
 TEST_SUITE("the minterm loop over a finite algebra") {
 
+	TEST_CASE("a minterm keeps a ground complement and drops only its literals") {
+		tref neg, term, row;
+		const size_t type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref y = qtau::build_bf_variable("y", type);
+		const tref a = quad_bf(1);
+		{
+			// Preserve the syntax of a complement as a Tau constant does.
+			use_hooks_guard<qnode> off(false);
+			neg = qtau::build_bf_neg(a);
+			term = qtau::build_bf_and(neg,
+				qtau::build_bf_and(x, qtau::build_bf_neg(y)));
+			row = qtau::build_bf_neq_0(term);
+		}
+		REQUIRE(qtau::get(neg).child_is(qtau::bf_neg));
+		for (tref m : { term, row }) {
+			const tref c = get_constant<qnode>(m, type);
+			// The complement of {a} is {b}, whether folded or not.
+			CHECK((qtau::subtree_equals(c, neg)
+				|| qtau::subtree_equals(c, quad_bf(2))));
+			CHECK_EQ(get_exponent<qnode>(m).size(), 2u);
+		}
+	}
+
+	TEST_CASE("a retained complement and its folded value denote the same atom") {
+		const auto type = quad_type_id();
+		const tref x = qtau::build_bf_variable("x", type);
+		const tref a = quad_bf(1);
+		tref old_row;
+		{
+			use_hooks_guard<qnode> off(false);
+			old_row = qtau::build_bf_neq_0(qtau::build_bf_and(
+				qtau::build_bf_neg(a), x));
+		}
+		// Both coefficients are b. Its only point cannot witness x
+		// and its complement together, regardless of the spelling of b.
+		const auto next = quad_atom("{b}:quad (x:quad)' != 0.");
+		minterm_system<qnode> old;
+		old.insert(old_row);
+		auto answer = add_minterm_to_disjoint<qnode>(old, next, quad_options(a));
+		REQUIRE(answer.has_value());
+		CHECK_FALSE(answer.value().has_value());
+	}
+
 	TEST_CASE("quad is not atomless") {
 		CHECK_FALSE( pack_type_is_atomless<qnode>(quad_type_id()) );
 	}

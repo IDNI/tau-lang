@@ -673,21 +673,29 @@ private:
 	inequality_system<node> sys;
 };
 
+// A factor of the exponent, as opposed to a ground factor.
+template <NodeType node>
+bool is_minterm_literal(tref n) {
+	using tau = tree<node>;
+	using tt = tau::traverser;
+	return (tt(n) | tau::variable).has_value()
+		|| (tt(n) | tau::bf_neg | tau::bf | tau::variable).has_value();
+}
+
 /**
- * @brief Coefficient of a minterm: the conjunction, typed @p type_id,
- * of the BA constants occurring at the top of @p m.
+ * @brief Coefficient of a minterm m, given as a term or as m != 0.
+ * Remove just the variable literals from the product. A ground factor
+ * can retain its operations, in particular a complement of a Tau constant.
+ * Taking the constant leaves of that factor would lose the complement.
  */
 template <NodeType node>
 tref get_constant(minterm m, size_t type_id) {
 	using tau = tree<node>;
-	//auto cte = find_top(m, is_child_non_terminal<tau::ba_constant, node>);
-	//return cte ? cte.value() : _1<node>;
-	auto is_ba_constant = [](const auto& n) -> bool {
-		return is_child<node, tau::ba_constant>(n);
-	};
-	// FIXME convert vars to a set
-	trefs all_vs = tau::get(m).select_top(is_ba_constant);
-	return build_bf_and<node>(all_vs, type_id);
+	using tt = tau::traverser;
+	if (tref term = tt(m) | tau::bf_neq | tau::bf | tt::ref) m = term;
+	trefs factors = get_cnf_bf_clauses<node>(m);
+	std::erase_if(factors, is_minterm_literal<node>);
+	return build_bf_and<node>(factors, type_id);
 }
 
 /**
@@ -697,14 +705,7 @@ tref get_constant(minterm m, size_t type_id) {
 template <NodeType node>
 subtree_set<node> get_exponent(tref n) {
 	using tau = tree<node>;
-	using tt = tau::traverser;
-	auto is_bf_literal = [](tref n) -> bool {
-		return (tt(n) | tau::variable).has_value()
-			|| (tt(n) | tau::bf_neg | tau::bf | tau::variable)
-								.has_value();
-	};
-	// FIXME convert vars to a set
-	trefs all_vs = tau::get(n).select_top(is_bf_literal);
+	trefs all_vs = tau::get(n).select_top(is_minterm_literal<node>);
 	return subtree_set<node>(all_vs.begin(), all_vs.end());
 }
 
