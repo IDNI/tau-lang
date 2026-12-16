@@ -889,6 +889,9 @@ TRY_WITNESS(x, ψ, ctx = ⊥) → formula | ⊥:
     // of a Boolean algebra does; where the variables range over less than
     // the terms denote — qlt's points against its sets, for one — a pin
     // whose witness is no such value is no pin.
+    // A witness of constants alone is evaluated for this question as a
+    // node test evaluates a leaf of constants (FUSE_CONSTANTS, below);
+    // the witness is substituted as it stands.
     // THE PINNING CONJUNCT STAYS, substituted like every sibling: its image
     // f[x ← f₁′] = f₁f₀ ∪ f₁′f₁ IS p = 0, so a strict pin folds it to T
     // and no site emits a residual on its own. Several pins on x: a strict
