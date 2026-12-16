@@ -6,6 +6,7 @@
 #include <ranges>
 #include <limits.h>
 
+#include "global_limits.h"
 #include "tau_tree.h"
 #include "union_find.h"
 #include "ba_types.h"
@@ -1829,10 +1830,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// a long enough chain that has a solution).
 	size_t max_rounds = 2;
 	if (n) max_rounds += tau::get(n).select_all([](tref x) {
+		poll_limits();
 		const auto& xt = tau::get(x);
 		return xt.is(tau::bf) || is_atomic_fm<node>(x)
 			|| xt.is(tau::ref_arg); }).size();
 	for (size_t round = 0; round < max_rounds; ++round) {
+		poll_limits();
 		new_round(false);
 		type_scoped_resolver<node> resolver;
 		seeded(resolver);
@@ -1864,6 +1867,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		const type_inference_options& options) {
 	using tau = tree<node>;
 
+	check_limits();
 	// The mode is the caller's again on return: a directive in @p n holds
 	// for the rest of @p n only (a REPL session runs its directive
 	// commands itself).
@@ -3330,6 +3334,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	// After the walk, transformed is the map of the root.
 	std::vector<subtree_map<node, tref>> child_maps(1);
 	auto on_enter = [&](tref n, tref parent) {
+		poll_limits();
 		// a node typed as the walk enters it (an atom under `overflow
 		// off`) is a replacement among its parent's children
 		transformed = std::move(child_maps.back());
