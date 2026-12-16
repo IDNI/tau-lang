@@ -197,20 +197,31 @@ def main():
     ap.add_argument('binary', type=Path)
     ap.add_argument('--pairs', type=int, default=1)
     ap.add_argument('--ticks', type=int, default=16384)
+    ap.add_argument('--only', choices=[fn.__name__ for fn in CASES])
+    ap.add_argument('--control-repeats', type=int, default=1,
+                    help='repeat each short input sequence without resetting state')
     ap.add_argument('--ground', action='store_true', help='check each directed transition in Tau')
     ap.add_argument('--symbolic', action='store_true', help='also try full interpreter on large examples')
     args = ap.parse_args()
-    if args.pairs < 1 or args.ticks < 1 or not __debug__:
+    if min(args.pairs, args.ticks, args.control_repeats) < 1 or not __debug__:
         ap.error('use positive counts and enable assertions')
     writer = csv.writer(sys.stdout)
     writer.writerow(['example', 'mode', 'pair', 'events', 'changes', 'parse_ns',
                      'setup_ns', 'run_ns', 'process_ns'])
     for fn, (width, initial, prefix) in CASES.items():
         name = fn.__name__
+        if args.only and args.only != name:
+            continue
         spec = source(fn)
         small = fn in (counter, transfer, nonlinear)
         n = min(32, args.ticks) if small else args.ticks
         events, expected = trace(fn, n)
+        if small and args.control_repeats > 1:
+            events *= args.control_repeats
+            expected = [initial]
+            for event in events:
+                expected.append(fn(expected[-1], event))
+            n = len(events)
         changes = sum(a != b for a, b in zip(expected, expected[1:]))
         for k in range(args.pairs):
             modes = ['plan', 'tau'] if small else ['plan']

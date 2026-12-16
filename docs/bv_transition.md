@@ -221,3 +221,45 @@ process. The loop includes recording outputs and binding inputs. The
 interpreter uses serialized streams, while the helper takes words.
 Report both process and loop measurements. There is no transaction
 throughput or consensus cost measurement here.
+
+### Cost of starting a process versus reusing a plan
+
+The three short controls use 32 events each. To test a longer stream,
+repeat that input sequence without resetting the state. Each repetition
+extends the independent reference trace too. For instance,
+
+```sh
+for name in counter transfer nonlinear
+do
+    python3 -B "$d/replay.py" build/transition/bv_transition_replay \
+        --pairs 6 --only "$name" --control-repeats 256 > "timing-$name.csv"
+done
+```
+
+For each pair, divide the interpreter's `process_ns` by the helper's
+`process_ns`. Report the median of the six ratios, including both orders.
+Repeat with factors 1, 8 and 128 for the shorter traces.
+
+An illustrative Linux x86-64 run with Clang 19, Release BV-only and
+LTO off gave these fresh-process ratios. Each pair used the same logical
+CPU. The three longest workloads ran on separate cores concurrently.
+The host was shared. The ranges in the last column are the smallest
+and largest of all six paired ratios at 8192 events.
+
+| Control | 32 | 256 | 4096 | 8192 | Range at 8192 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 4-bit counter | 2.81× | 13.94× | 161.17× | 280.30× | 250–398× |
+| 2-bit transfer and refund | 3.47× | 12.63× | 154.03× | 301.57× | 232–331× |
+| 3-bit arithmetic | 4.58× | 13.45× | 158.35× | 323.10× | 207–363× |
+
+The first measurements used an external loop over the same replay
+driver. Repeating the 8192-event point with the option above gave
+339× for the counter (202–376×), 238× for the transfer (168–302×)
+and 328× for arithmetic (192–355×). These are observations on a
+shared machine, with no promised lower bound.
+
+The longer traces amortize parsing and process startup. This comparison
+includes general stream handling versus already bound words. The table
+says nothing about interpreter speed on the larger policy and payout
+examples. All four hit the 30-second cap in the one-event attempt.
+A hand-written payout check can be considerably faster than the helper.
