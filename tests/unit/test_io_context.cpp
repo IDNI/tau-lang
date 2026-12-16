@@ -639,6 +639,30 @@ TEST_SUITE("console_input_stream") {
 		CHECK(s.get() == std::optional<std::string>(std::string{}));
 	}
 
+	// A read that fails is no end of input: get() answers nullopt with a
+	// pending report, so a run says why it stopped instead of ending quietly.
+	TEST_CASE("a failed read leaves a report") {
+		struct failing_buffer : std::streambuf {
+			int_type underflow() override {
+				throw std::ios_base::failure("read error");
+			}
+		};
+		failing_buffer buf;
+		auto* saved = std::cin.rdbuf(&buf);
+		(void)take_pending_report();
+		console_input_stream s;
+		auto value = s.get();
+		std::cin.clear();
+		std::cin.rdbuf(saved);
+		report rep = take_pending_report();
+		CHECK_FALSE(value.has_value());
+		CHECK(report_has_code(rep, code::io_error));
+		std::stringstream os;
+		rep.print(os);
+		CHECK(os.str().find("failed to read from the standard input")
+			!= std::string::npos);
+	}
+
 	TEST_CASE("rebuild yields a usable stream") {
 		console_input_stream s;
 		auto rebuilt = s.rebuild();
