@@ -4336,6 +4336,210 @@ protected:
 	}
 };
 
+// Whether the regions that keep their quantifiers over `tid`
+// (formula_regions::closed_type) give moves to play: the owner of the type
+// decides their closed questions (pack_decide_closed) and its own `solve`
+// gives a model of a formula with quantifiers, as bv's does through cvc5.
+// An owner without both keeps such regions without moves.
+template <NodeType node>
+static bool closed_regions_give_moves(size_t tid) {
+	return pack_type_decides_closed<node>(tid)
+		&& pack_owner_apply<node>(tid, [&]<typename BA>()
+			-> std::optional<bool> {
+				if constexpr (ba_has_solve<node, BA>) return true;
+				return std::nullopt;
+			}).value_or(false);
+}
+
+// The strategy of a game won on formula_regions that keep their quantifiers,
+// played online. Its labels and moves are those regions, never normalized:
+// with the values of the window in place, each question of a step is a
+// closed formula over the type that its owner decides whole, and the
+// outputs of a move are a model the owner's solver gives of the existential
+// question "some outputs keep the move" (closed_regions_give_moves). Each
+// choice, the outputs of a step and the values before step 0, is decided
+// against its region again before it is played: a choice that does not keep
+// the region is an internal error, never an output.
+template <NodeType node>
+struct closed_formula_strategy : formula_strategy<node> {
+	using base = formula_strategy<node>;
+	using tau = tree<node>;
+	using typename base::window;
+	using typename base::values;
+	using typename base::solver_fn;
+	using base::streams;
+	using base::rep;
+	using base::moves;
+	using base::won_init;
+
+	// the type whose owner decides and solves the regions
+	size_t closed_type = 0;
+
+	explicit closed_formula_strategy(size_t tid) : closed_type(tid) {}
+
+protected:
+	using base::before;
+
+	// The truth of the closed formula `q`; nullopt when it is not closed (a
+	// value it reads is missing) or undecided. One without quantifiers the
+	// owner does not read (a comparison of 0 and 1 alone names no constant
+	// of the type) is the normalizer's.
+	std::optional<bool> decide(tref q) {
+		poll_limits();
+		const auto& t = tau::get(q);
+		if (t.equals_T()) return true;
+		if (t.equals_F()) return false;
+		if (!t.get_free_vars().empty()) return std::nullopt;
+		if (auto v = pack_decide_closed<node>(closed_type, q)) return v;
+		if (t.find_top(is_quantifier<node>)) return std::nullopt;
+		auto n = normalize_non_temp<node>(q);
+		std::optional<bool> out;
+		if (n.has_value() && n.value()) {
+			if (tau::get(n.value()).equals_T()) out = true;
+			else if (tau::get(n.value()).equals_F()) out = false;
+		}
+		rep.append(std::move(n).report());
+		return out;
+	}
+
+	// A model of `q`, whose free variables are outputs, from the solver of
+	// the owner; nullopt when `q` has none. A question that ran out of its
+	// budget, or that reached a limit of the command, is no "none".
+	result<std::optional<values>> model(tref q) {
+		result<std::optional<values>> r;
+		poll_limits();
+		if (tau::get(q).get_free_vars().empty()) {
+			auto holds = decide(q);
+			r.append(std::move(rep));
+			rep.clear();
+			if (!holds) return r.with_error(code::solver_error,
+				"the data game strategy cannot decide a question of "
+				"its regions");
+			if (!*holds) return r.with_value(std::nullopt);
+			return r.with_value(std::optional<values>(values{}));
+		}
+		auto solved = pack_solve<node, values>(closed_type, q);
+		TAU_TRY(auto sol, std::move(solved));
+		if (!sol) {
+			check_limits();
+			if (!time_budget_exhausted().empty())
+				return r.with_error(code::solver_error,
+					"the data game strategy ran out of time on a "
+					"question of its regions: "
+					+ time_budget_exhausted());
+		}
+		return r.with_value(std::move(sol));
+	}
+
+	result<std::optional<bool>> won_from(const window& win) override {
+		result<std::optional<bool>> r;
+		auto v = decide(this->at_step(won_init->get(), win, 0));
+		r.append(std::move(rep));
+		rep.clear();
+		return r.with_value(v);
+	}
+
+	result<std::optional<bool>> holds_label(size_t i, size_t j,
+		const window& win) override
+	{
+		result<std::optional<bool>> r;
+		auto v = decide(this->at_step(this->labels[i][j]->get(), win, 0));
+		r.append(std::move(rep));
+		rep.clear();
+		return r.with_value(v);
+	}
+
+	result<std::optional<bool>> holds_move(size_t i, size_t j,
+		const window& win) override
+	{
+		result<std::optional<bool>> r;
+		auto v = decide(this->at_step(moves[i][j]->get(), win, 0));
+		r.append(std::move(rep));
+		rep.clear();
+		return r.with_value(v);
+	}
+
+	// The outputs of step `t` as equalities to the values of a model of
+	// the moves of vertex `i`, which the caller's solver gives back as they
+	// are. An output the model leaves free takes the value a move leaves
+	// free, and the outputs chosen must keep the moves: the vertex is won,
+	// so some outputs do.
+	result<tref> constraint(size_t i, const window& win, int_t t) override {
+		result<tref> r;
+		tref any = tau::_F();
+		for (const auto& m : moves[i])
+			any = tau::build_wff_or(any, m->get());
+		tref q = this->at_step(any, win, t);
+		TAU_TRY(auto sol, model(q));
+		if (!sol) return r.with_error(code::internal_error,
+			"the data game strategy finds no outputs that keep the "
+			"region it has won");
+		values chosen;
+		tref cube = tau::_T();
+		for (const auto& s : streams) {
+			if (s.input) continue;
+			tref key = build_out_var_at_n<node>(s.name, t, s.tid);
+			auto it = sol->find(key);
+			tref x = it != sol->end() ? it->second
+				: free_output_value<node>(s.tid);
+			chosen.emplace(key, x);
+			cube = tau::build_wff_and(cube, tau::build_bf_eq(key, x));
+		}
+		auto kept = decide(rewriter::replace<node>(q, chosen));
+		r.append(std::move(rep));
+		rep.clear();
+		if (!kept) return r.with_error(code::solver_error,
+			"the data game strategy cannot decide whether its outputs "
+			"keep the region it has won");
+		if (!*kept) return r.with_error(code::internal_error,
+			"the outputs the data game strategy chose leave the region "
+			"it has won");
+		return r.with_value(cube);
+	}
+
+	// The values before step 0: the inputs 0, as for formula_strategy,
+	// and the outputs a model of the initial region with those inputs.
+	result<bool> choose_before(const solver_fn&) override {
+		result<bool> r;
+		const size_t n = streams.size();
+		subtree_map<node, tref> m;
+		for (tref x : tau::get(won_init->get()).select_top(
+			is_child<node, tau::io_var>))
+		{
+			const size_t s = this->index.at(get_var_name<node>(x));
+			const size_t k = (size_t)get_io_var_shift<node>(x);
+			const size_t tid = streams[s].tid;
+			m.emplace(x, tau::trim(streams[s].input
+				? input_before_start<node>(tid,
+					pack_type_is_dense_order<node>(tid))
+				: this->before_var(s, k, tid)));
+		}
+		TAU_TRY(auto sol, model(rewriter::replace<node>(won_init->get(), m)));
+		if (!sol) return r.with_value(false);
+		window win(n, std::vector<tref>(this->depth + 1, nullptr));
+		before.assign(n, {});
+		for (size_t s = 0; s < n; ++s)
+			for (size_t k = 1; k <= this->depth; ++k) {
+				const size_t tid = streams[s].tid;
+				tref x = streams[s].input
+					? input_before_start<node>(tid,
+						pack_type_is_dense_order<node>(tid))
+					: this->value_of(*sol, this->before_var(s, k, tid),
+						tid);
+				before[s].push_back(tau::geth(x));
+				win[s][k] = x;
+			}
+		TAU_TRY(auto won, won_from(win));
+		if (!won) return r.with_error(code::solver_error,
+			"the data game strategy cannot decide whether its values "
+			"before step 0 reach the region it has won");
+		if (!*won) return r.with_error(code::internal_error,
+			"the values the data game strategy chose before step 0 do "
+			"not reach the region it has won");
+		return r.with_value(true);
+	}
+};
+
 // The streams, depth and vertices of a strategy of `arena` over `atoms`.
 template <NodeType node>
 static void describe_strategy(data_game_strategy<node>& st,
@@ -4423,8 +4627,10 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // regions follow, in this call or after it (a program's strategy): no bound
 // of the method then gives the codes up, and only the limits of the command
 // end them. With `needs_strategy` too, a verdict that comes with no
-// strategy is not given: the regions that keep their quantifiers give no
-// moves to play, so only the environment's win there decides the game.
+// strategy is not given: the regions that keep their quantifiers give moves
+// only where their owner gives models of their questions (closed_regions_
+// give_moves), so elsewhere, and where those moves are not built, only the
+// environment's win there decides the game.
 template <NodeType node>
 static result<data_game_verdict> solve_data_game_once(
 	const std::string& skeleton,
@@ -4657,16 +4863,19 @@ static result<data_game_verdict> solve_data_game_once(
 	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
 	for (auto mode : modes) {
 		// a game won on the codes whose strategy did not fit them is
-		// solved on the formulas for its moves alone, which regions that
-		// keep quantifiers do not give
+		// solved on the normalized formulas for its moves alone, not on
+		// regions that keep quantifiers
 		const bool moves_only = wins && *wins && keep && !have_strategy
 			&& !constants_won;
 		if (!formulas || (wins && !moves_only) || (moves_only && mode))
 			break;
-		// The regions that keep quantifiers give no moves to play: for a
-		// caller that needs the strategy, only the environment's win there
-		// decides the game, as it decides the verdict of a caller that
-		// asks for no strategy.
+		// Regions that keep quantifiers give moves to play only where their
+		// owner gives models of their questions (closed_regions_give_moves);
+		// elsewhere, for a caller that needs the strategy, only the
+		// environment's win there decides the game, as it decides the
+		// verdict of a caller that asks for no strategy.
+		const bool closed_moves = mode
+			&& closed_regions_give_moves<node>(*mode);
 		const bool loss_only = mode && keep && needs_strategy;
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
@@ -4675,21 +4884,31 @@ static result<data_game_verdict> solve_data_game_once(
 			data_game_solver solver(regions, arena, false, deadline);
 			auto w = solver.solve_all();
 			if (w) wins = regions.reached(w->sys[arena.init]);
-			if (loss_only && wins && *wins) wins.reset();
+			if (loss_only && !closed_moves && wins && *wins) wins.reset();
 		}
-		// a region that keeps quantifiers gives no moves to play; the
-		// build reads the eliminations of the verdict's regions back
-		auto b = keep && wins && *wins && !mode
-			? build(regions, [] { return "the moves could not "
-				"be read on the formula regions"; })
+		// the build reads the eliminations of the verdict's regions back,
+		// or the closed regions as they are
+		auto b = keep && wins && *wins && (!mode || closed_moves)
+			? build(regions, [&] { return mode
+				? "the moves could not be read on the regions that "
+					"keep their quantifiers"
+				: "the moves could not be read on the formula regions"; })
 			: std::nullopt;
+		// a win on closed regions with no moves to play is no win for a
+		// caller that needs them
+		if (loss_only && closed_moves && wins && *wins && !b) wins.reset();
 		// so a game won there has no strategy, whatever stopped the codes
 		// and the regions before
-		if (keep && mode && wins && *wins)
+		if (keep && mode && !closed_moves && wins && *wins)
 			note_missing("the game was won on regions that keep their "
 				"quantifiers, which give no moves to play");
 		if (b) {
-			auto st = std::make_shared<formula_strategy<node>>();
+			// closed regions are played online, each move a model of
+			// its closed question
+			std::shared_ptr<formula_strategy<node>> st = closed_moves
+				? std::shared_ptr<formula_strategy<node>>(std::make_shared<
+					closed_formula_strategy<node>>(*mode))
+				: std::make_shared<formula_strategy<node>>();
 			describe_strategy<node>(*st, arena, atoms);
 			for (size_t i = 0; i < arena.v.size(); ++i) {
 				st->labels.emplace_back();
