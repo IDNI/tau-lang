@@ -38,6 +38,17 @@ add_multiline_repl_test(evaluator_paths-run_dropped_update_names_its_input_besid
 	STDIN "disable benchmarks\\nrun 2 steps always (u[t] = i1[t] && o1[t]:tau = this[t]:tau).\\no2[t] = 0 && o2[t] = 1.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Error|input stream this")
 
+add_multiline_repl_test(evaluator_paths-run_dropped_updates_name_all_rule_inputs
+	"on input stream i2 but the update stream u solved to 0.*on input stream i9 but the update stream u solved to 0"
+	STDIN "disable benchmarks\\nrun 1 steps always (u[t]:tau = 0 && o1[t]:tau = i9[t]:tau && o2[t]:tau = i2[t]:tau && o3[t]:tau = this[t]:tau).\\no4[t] = 1.\\no5[t] = 0.\\nq\\n"
+	FAIL_REGEX "Error|input stream this|on input stream i9 but.*on input stream i2 but")
+
+# A rule that becomes false at the chosen constants has its own warning.
+add_multiline_repl_test(evaluator_paths-run_dropped_update_beside_false_rule
+	"it is false at the values the run has chosen for its uninterpreted constants.*on input stream i2 but the update stream u solved to 0"
+	STDIN "disable benchmarks\\nrun 1 steps always (u[t]:tau = 0 && o1[t]:sbf = <:c> && o2[t]:tau = i1[t]:tau && o3[t]:tau = i2[t]:tau).\\nG(o4[t]:sbf = <:c> && <:c>:sbf != 0).\\nG(o5[t]:sbf = 1).\\nq\\n"
+	FAIL_REGEX "Error|on input stream i1 but")
+
 # A run waiting for its first input holds no binding yet.
 add_repl_test(evaluator_paths-memory_before_the_first_step
 	"run o1[t] = i1[t]. memory"
