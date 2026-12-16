@@ -576,6 +576,22 @@ TEST_SUITE("adt io defs") {
 			.has_value());
 		CHECK(!ctx.adt_streams.contains(dict("p"))); // stale layout retired
 	}
+	TEST_CASE("an un-annotated re-declaration keeps the layout for the formulas of its own spec") {
+		io_context<node_t> ctx;
+		REQUIRE(tau::get("type Point = {a: bool}. p:Point := in console. "
+			"always p[t].a = 0.", { .infer_ba_types = false, .context = &ctx })
+			.has_value());
+		REQUIRE(ctx.adt_streams.contains(dict("p")));
+		// Second parse, SAME ctx: p re-declared without an annotation in
+		// the same spec as a member access; the stream keeps its tuple
+		// type, so p[t].a resolves.
+		REQUIRE(tau::get("type Point = {a: bool}.\n"
+			"p := in file(\"x.in\").\nalways p[t].a = 0.",
+			{ .infer_ba_types = false, .context = &ctx }).has_value());
+		auto it = ctx.adt_streams.find(dict("p"));
+		REQUIRE(it != ctx.adt_streams.end());
+		CHECK(dict(it->second.stream_id) == "x.in");
+	}
 	TEST_CASE("re-declaring a tuple root is last-def-wins, like a plain stream") {
 		// NOTE the newlines between the two file() defs: two quoted file
 		// names on ONE line of a spec-start parse are a greedy-capture
