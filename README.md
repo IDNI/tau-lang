@@ -5186,8 +5186,9 @@ result can be decided with `realizable` or given to `tau gen --aiger`. As in
 SyFCo, a name is read whole, so `Go` and `grantRead` are signals. A signal
 named like a Tau operator or constant, or like the special streams `u` and
 `this`, is refused, naming it, and so is one that starts
-with `G`, `F`, `O`, `H`, `A` or `E` before more of its name, since Tau reads
-`Go[t]` as `G o[t]`, one named like a stream Tau keeps for its own (`w_a`,
+with `G`, `F`, `O`, `H`, `A` or `E`, or with the word `always`, `sometimes`,
+`once` or `historically`, before more of its name, since Tau reads `Go[t]` as
+`G o[t]` and `oncereq[t]` as `once req[t]`, one named like a stream Tau keeps for its own (`w_a`,
 as the CTL\* witnesses are named), and one declared both as an input and as
 an output.
 
