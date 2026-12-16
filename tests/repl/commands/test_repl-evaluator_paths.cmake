@@ -126,6 +126,20 @@ foreach(_case
 		"${_regex}" NO_FAIL_REGEX REQUIRES hostfs)
 endforeach()
 
+# A `tau gen` that fails after it made the output directory leaves a directory
+# the next `tau gen` into the same path accepts: the first run cannot write
+# a file of more than a kilobyte (the size limit is the failure, with the
+# signal for it ignored), the second runs without the limit.
+if(NOT EMSCRIPTEN)
+	add_raw_repl_test(evaluator_paths-gen_failed_run_leaves_a_reusable_directory
+		"d=$(mktemp -d) && printf 'G(o1[t]:sbf = i1[t]:sbf).\\n' > \"$d/s.tau\" && (trap '' XFSZ; ulimit -f 1 || exit 77; ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" >/dev/null 2>&1; [ -e \"$d/out\" ] || exit 77); r=$?; [ $r -eq 77 ] && { rm -rf \"$d\"; exit 77; }; ${TAU_RUN} gen \"$d/s.tau\" -o \"$d/out\" 2>&1; echo \"second=$? marker=$(ls -A \"$d/out\" | grep -c '^[.]tau-artifact$')\"; rm -rf \"$d\""
+		"second=0 marker=1" NO_FAIL_REGEX REQUIRES hostfs)
+endif()
+if(TEST test_repl-evaluator_paths-gen_failed_run_leaves_a_reusable_directory)
+	set_tests_properties(test_repl-evaluator_paths-gen_failed_run_leaves_a_reusable_directory
+		PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # `tau compile` refuses an SDK box with no build script, with and without a
 # preset, before it starts a build.
 foreach(_preset "" "--preset release")
