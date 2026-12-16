@@ -60,14 +60,14 @@ TEST_SUITE("parse_hoa") {
 		CHECK(aut.state_accepting[1]);
 	}
 
-	TEST_CASE("[HOA-02] text after --END-- is not spliced in (SY-4)") {
+	TEST_CASE("[HOA-02] text after --END-- is refused, not spliced in (SY-4)") {
 		std::string two = std::string(good_hoa)
 			+ "HOA: v1\nStates: 7\n--BODY--\nState: 0\n[t] 0\n--END--\n";
-		auto r = parse_hoa(two);
-		REQUIRE(r.has_value());
-		hoa_automaton aut = r.value();
-		CHECK(aut.num_states == 2);
-		CHECK(aut.edges[0].size() == 2);
+		CHECK(parse_hoa(two).has_error());
+		// blank text after it is no text
+		auto blank = parse_hoa(std::string(good_hoa) + "\n \t\r\n");
+		REQUIRE(blank.has_value());
+		CHECK(blank.value().num_states == 2);
 	}
 
 	TEST_CASE("[HOA-03] garbage state count is refused") {
@@ -245,6 +245,48 @@ TEST_SUITE("parse_hoa") {
 		// a header line with a control byte, and one after --END--
 		CHECK(parse_hoa(head + "name: \x01\n--BODY--\nState: 0\n--END--\n").has_error());
 		CHECK(parse_hoa(std::string(good_hoa) + "\x01\n").has_error());
+	}
+
+	// Malformed tool output is an error that names the problem; the old
+	// reader took the first of these and ignored the rest.
+	TEST_CASE("[HOA-17] a strategy with a missing --END--, a repeated Start: or extra AP names is refused") {
+		const std::string body = "--BODY--\nState: 0\n[0] 0\n";
+		auto parse = [&](const std::string& head, const std::string& tail) {
+			return parse_hoa("HOA: v1\nStates: 1\n" + head + body + tail);
+		};
+		auto refused = [&](const std::string& head, const std::string& tail,
+			const char* named)
+		{
+			CAPTURE(head);
+			CAPTURE(tail);
+			auto r = parse(head, tail);
+			REQUIRE(r.has_error());
+			// the scanner's message names the problem
+			auto scanned = hoa_scan::scan("HOA: v1\nStates: 1\n" + head
+				+ body + tail, "the HOA strategy");
+			REQUIRE(scanned.has_error());
+			std::string said;
+			for (size_t i = 0; i < scanned.report().nodes().size(); ++i)
+				said += scanned.report().format_message(i) + "\n";
+			CHECK(said.find(named) != std::string::npos);
+		};
+		// the control: one Start:, as many names as the count, an --END--
+		auto ok = parse("Start: 0\nAP: 1 \"p0\"\n", "--END--\n");
+		REQUIRE(ok.has_value());
+		CHECK(ok.value().aps.size() == 1);
+		CHECK(ok.value().initial_state == 0);
+		// no --END--: the output was cut short
+		refused("Start: 0\nAP: 1 \"p0\"\n", "", "not a HOA automaton");
+		// text after --END--
+		refused("Start: 0\nAP: 1 \"p0\"\n", "--END--\nnote\n",
+			"text after `--END--`");
+		// a second Start: line, equal or not
+		refused("Start: 0\nStart: 0\nAP: 1 \"p0\"\n", "--END--\n",
+			"`Start:`");
+		// more names than the count
+		refused("Start: 0\nAP: 1 \"p0\" \"p1\"\n", "--END--\n",
+			"AP count");
+		refused("Start: 0\nAP: 0 p0\n", "--END--\n", "AP count");
 	}
 
 	TEST_CASE("[HOA-15] CRLF line ends are read, and a wrapped header line is joined") {
