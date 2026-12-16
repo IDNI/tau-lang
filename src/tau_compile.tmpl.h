@@ -4,6 +4,8 @@
 #define __IDNI__TAU__TAU_COMPILE_TMPL_H__
 
 #include <algorithm>
+#include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -176,16 +178,44 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		}
 	}
 
-	// Build beside the destination and move it into place only after a zero
-	// exit, so a failed build never removes an output that already exists.
-	// The script writes a native program to TAU_OUTPUT and a wasm one to
-	// TAU_OUTPUT.js plus TAU_OUTPUT.wasm, so the temporaries add the
-	// suffix after ".tau-build".
-	const std::string temp_base = out_exe + ".tau-build";
-	std::vector<std::string> outputs = { out_exe, out_exe + ".js",
-		out_exe + ".wasm" };
-	std::vector<std::string> temps = { temp_base, temp_base + ".js",
-		temp_base + ".wasm" };
+	// Keep the program beside the destination: the SDK also copies the
+	// Windows runtime DLLs to this directory. Reserve all three names
+	// exclusively since a preset can produce either a program or a pair.
+	// Only remove files this invocation created.
+	const auto parent = fs::path(out_exe).parent_path();
+	if (!parent.empty()) fs::create_directories(parent, ec);
+	if (ec) return r.with_error(code::io_error,
+		"compile: cannot create the output directory",
+		{{label::path, parent.string()}});
+	struct temporary_files {
+		std::vector<std::string> owned;
+		void clear() {
+			std::error_code ignored;
+			for (const auto& p : owned)
+				if (!p.empty()) fs::remove(p, ignored);
+			owned.clear();
+		}
+		~temporary_files() { clear(); }
+	} stage;
+	auto& temps = stage.owned;
+	for (size_t i = 0; ; ++i) {
+		const auto base = out_exe + ".tau-build." + std::to_string(i);
+		for (const auto* suffix : { "", ".js", ".wasm" }) {
+			const auto name = base + suffix;
+			auto* file = std::fopen(name.c_str(), "wbx");
+			if (!file) {
+				if (errno == EEXIST) break;
+				return r.with_error(code::io_error,
+					"compile: cannot reserve a build output",
+					{{label::path, name}});
+			}
+			std::fclose(file);
+			temps.push_back(name);
+		}
+		if (temps.size() == 3) break;
+		stage.clear();
+	}
+	const std::string temp_base = temps.front();
 
 	std::vector<std::string> argv = { "cmake" };
 	argv.push_back("-DTAU_ARTIFACT_DIR=" + artifact_dir);
@@ -206,9 +236,6 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 	argv.push_back("-P");
 	argv.push_back(script.string());
 
-	// A stale temporary from an earlier run must not read as this run's
-	// success; the script copies only after a clean build.
-	for (const auto& t : temps) fs::remove(t, ec);
 	// cmake -P prints every message on stderr. A report keeps only the
 	// start of an output, and the cause of a failure is at its end.
 	const std::string script_log = (fs::path(artifact_dir) / "compile.log")
@@ -241,30 +268,90 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 			 {label::value, tail.empty() ? std::string("(no output)")
 				: truncate_for_message(tail, tail_len)}});
 	}
-	// false when the build left nothing at `from`; a program it left that
-	// cannot be moved is an error of its own
-	std::optional<std::string> stuck;
-	auto move_into_place = [&](const std::string& from, const std::string& to) {
-		if (!fs::exists(from, ec) || ec) return false;
-		fs::remove(to, ec);
-		fs::rename(from, to, ec);
-		if (ec) stuck = "compile: cannot move " + from + " to " + to
-			+ " (" + ec.message() + "); the program is left there";
-		return !ec;
+	// An untouched reservation is empty. Check both halves of a wasm
+	// program before publishing either one. Never unlink a destination
+	// before rename: a directory or a failed move must leave it intact.
+	auto built = [&](const std::string& path) {
+		return fs::is_regular_file(path, ec) && fs::file_size(path, ec) > 0
+			&& !ec;
 	};
-	if (move_into_place(temps[0], outputs[0]))
-		return r.with_value(out_exe);
-	if (stuck) return r.with_error(code::io_error, *stuck);
-	// A wasm program is its js loader, which loads the .wasm beside it.
-	if (!move_into_place(temps[1], outputs[1]))
-		return r.with_error(stuck ? code::io_error : code::not_found,
-			stuck ? *stuck
-				: "compile: the cmake build produced no " + out_exe);
-	if (!move_into_place(temps[2], outputs[2]))
-		return r.with_error(stuck ? code::io_error : code::not_found,
-			stuck ? *stuck
-				: "compile: the cmake build produced no " + outputs[2]);
-	return r.with_value(outputs[1]);
+	// Moves `from` to `to`; on failure `why` says why and nothing moved.
+	std::string why;
+	auto install = [&](const std::string& from, const std::string& to) {
+		const auto dest = fs::symlink_status(to, ec);
+		if (fs::exists(dest) && !fs::is_regular_file(dest)
+			&& !fs::is_symlink(dest)) {
+			why = "the destination is not a file";
+			return false;
+		}
+		fs::rename(from, to, ec);
+		if (!ec) return true;
+		why = ec.message();
+		return false;
+	};
+	auto install_error = [&](const std::string& to) {
+		r.error(code::io_error, "compile: cannot install the program",
+			{{label::path, to}, {label::value, why}});
+	};
+	if (built(temps[0])) {
+		if (install(temps[0], out_exe)) {
+			temps[0].clear();
+			return r.with_value(out_exe);
+		}
+		// Keep the program that was built: only the install failed.
+		const std::string kept = temps[0];
+		temps[0].clear();
+		return r.with_error(code::io_error, "compile: cannot move " + kept
+			+ " to " + out_exe + " (" + why + "); the program is left there");
+	}
+	const auto js = out_exe + ".js", wasm = out_exe + ".wasm";
+	if (!built(temps[1]) || !built(temps[2]))
+		return r.with_error(code::not_found,
+			"compile: the cmake build produced no "
+				+ (built(temps[1]) ? wasm : out_exe));
+
+	// Two publishers must not interleave their renames. Claim this
+	// directory only for installation and leave an existing one alone.
+	const auto installing = out_exe + ".tau-install";
+	if (!fs::create_directory(installing, ec))
+		return r.with_error(code::io_error,
+			"compile: cannot reserve the WebAssembly output pair; if no "
+			"other compile to this output is running, remove the reservation",
+			{{label::path, installing}});
+	temps.push_back(installing);
+
+	// Refuse a destination that is no file before moving anything.
+	for (const auto& to : { js, wasm }) {
+		const auto st = fs::symlink_status(to, ec);
+		if (fs::exists(st) && !fs::is_regular_file(st) && !fs::is_symlink(st))
+			return r.with_error(code::io_error,
+				"compile: the output is not a file", {{label::path, to}});
+	}
+	// The native slot is unused. Save an existing loader there until
+	// the second rename succeeds, so a failed move restores the pair.
+	const auto previous = fs::symlink_status(js, ec);
+	const bool saved = fs::exists(previous);
+	if (saved && !install(js, temps[0])) { install_error(js); return r; }
+	const bool installed = install(temps[1], js);
+	if (installed) temps[1].clear();
+	if (!installed || !install(temps[2], wasm)) {
+		install_error(installed ? wasm : js);
+		if (saved) {
+			if (!install(temps[0], js))
+				r.error(code::io_error, "compile: previous loader kept here",
+					{{label::path, temps[0]}});
+			temps[0].clear();
+		} else if (installed) {
+			std::error_code rm_ec;
+			fs::remove(js, rm_ec);
+			if (rm_ec) r.error(code::io_error,
+				"compile: the new loader is left without its module",
+				{{label::path, js}, {label::value, rm_ec.message()}});
+		}
+		return r;
+	}
+	temps[2].clear();
+	return r.with_value(js);
 }
 
 // The options set away from their defaults that decide what a program does:

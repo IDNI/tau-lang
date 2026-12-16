@@ -153,6 +153,55 @@ TEST_SUITE("run_compile_script") {
 		CHECK(!std::filesystem::exists(out));
 	}
 
+	TEST_CASE("a failed compile leaves unrelated temporary names alone") {
+		const auto sdk = fake_sdk("reserved",
+			"file(WRITE \"${TAU_OUTPUT}\" \"partial\")\n"
+			"message(FATAL_ERROR \"expected failure\")\n");
+		const auto out = cg_tmp("_tau_reserved");
+		const std::vector<std::string> names = { out, out + ".tau-build",
+			out + ".tau-build.js", out + ".tau-build.wasm",
+			out + ".tau-build.0.js" };
+		for (const auto& name : names) std::ofstream(name) << "keep";
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "", {}, sdk, true);
+		CHECK(r.has_error());
+		for (const auto& name : names) {
+			CAPTURE(name);
+			std::string value;
+			std::ifstream(name) >> value;
+			CHECK(value == "keep");
+		}
+		CHECK_FALSE(std::filesystem::exists(out + ".tau-build.0"));
+		CHECK_FALSE(std::filesystem::exists(out + ".tau-build.1"));
+	}
+
+	TEST_CASE("a compile never replaces a directory with a program") {
+		const auto sdk = fake_sdk("directory",
+			"file(WRITE \"${TAU_OUTPUT}\" \"exe\")\n");
+		const auto out = cg_tmp("_tau_keep_dir");
+		REQUIRE(std::filesystem::create_directory(out));
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "", {}, sdk, true);
+		CHECK(r.has_error());
+		CHECK(std::filesystem::is_directory(out));
+	}
+
+	TEST_CASE("a wasm pair whose module cannot be installed leaves the old loader") {
+		const auto sdk = fake_sdk("restore",
+			"file(WRITE \"${TAU_OUTPUT}.js\" \"new\")\n"
+			"file(WRITE \"${TAU_OUTPUT}.wasm\" \"module\")\n");
+		const auto out = cg_tmp("_tau_restore_pair");
+		std::ofstream(out + ".js") << "old";
+		REQUIRE(std::filesystem::create_directory(out + ".wasm"));
+		auto r = compile_detail::run_compile_script(sdk, sdk + "/artifact",
+			out, "", "release-wasm", {}, sdk, false);
+		CHECK(r.has_error());
+		std::string value;
+		std::ifstream(out + ".js") >> value;
+		CHECK(value == "old");
+		CHECK(std::filesystem::is_directory(out + ".wasm"));
+	}
+
 	TEST_CASE("the build timeout stops a build that runs too long") {
 		const std::string sdk = fake_sdk("slow",
 			"execute_process(COMMAND \"${CMAKE_COMMAND}\" -E sleep 60)\n"
