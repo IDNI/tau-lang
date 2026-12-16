@@ -68,12 +68,22 @@ template<typename B, bdd_options o = bdd_options::create()>
 auto operator>= (const hbdd<B, o>& x, const hbdd<B, o>& y) {
 	return (x <=> y) >= 0;
 }
-/// Equality of the wrapped handles; asserts that equal contents means
-/// the same interned handle.
+/// Equality of the wrapped handles. Equal contents must mean the same
+/// interned handle; a pair that breaks that is a defect of the interning,
+/// reported at the next operation boundary (as a checked error, not an
+/// assert, so a release build reports it too). The answer is the equality
+/// of the contents either way.
 template<typename B, bdd_options o = bdd_options::create()>
 auto operator== (const hbdd<B, o>& x, const hbdd<B, o>& y) {
-	assert((&*x == &*y) == (x->b == y->b));
-	return *x == *y;
+	const bool equal = *x == *y;
+	// the public handle comparison, not the private reference
+	if ((x.get() == y.get()) != equal) {
+		result<bool> r;
+		r.error(code::runtime_error, "two distinct handles denote one "
+			"BDD: the handle table is inconsistent");
+		note_pending_failure(std::move(r));
+	}
+	return equal;
 }
 /// Negation of `x == y`.
 template<typename B, bdd_options o = bdd_options::create()>
@@ -505,9 +515,11 @@ struct bdd_handle {
 			| (bit(false, static_cast<uint_t>(v)) & l);
 	}
 
-	// The splitter candidates of the engine (rm_clause,
-	// rm_all_except_one_clause, rm_half_clauses), read with the variable
-	// of the least name on top.
+	// The splitter candidates: keep one clause (lower), about half of the
+	// clauses (middle), all but one (upper) of the DNF, read with the
+	// variable of the least name on top. Names, not the engine's ids,
+	// decide which clauses go, so the answer does not depend on the order
+	// in which the session first saw the names.
 	static hbdd<B, o> rm_clause_by_name(const hbdd<B, o>& x) {
 		if (x->is_constant()) return hfalse;
 		const int_t v = x->vars_by_name().front();

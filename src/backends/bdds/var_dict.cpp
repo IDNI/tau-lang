@@ -5,6 +5,8 @@
 #include <map>
 #include <sstream>
 #include <cassert>
+#include <limits>
+#include <new>
 #include <stdexcept>
 
 #include "var_dict.h"
@@ -25,9 +27,21 @@ vector<string> v({ "dummy" });
 map<string, size_t> m;
 } // namespace
 
+/** @internal @copydoc var_dict_symbol(size_t) @endinternal */
+sym_t var_dict_symbol(size_t index) {
+	// A symbol is an int_t and a negative one is a negated literal, so an
+	// index past its maximum must not be cast: it would wrap.
+	if (index > static_cast<size_t>(numeric_limits<sym_t>::max()))
+		throw bad_alloc();
+	return static_cast<sym_t>(index);
+}
+
 /** @internal @copydoc var_dict(const char*) @endinternal */
 sym_t var_dict(const char* s) {
 	if (auto it = m.find(s); it != m.end()) return static_cast<sym_t>(it->second);
+	// The id of the new name, checked before anything is added: a full
+	// table leaves both the table and the map as they were.
+	const sym_t id = var_dict_symbol(v.size());
 	// The table first, the map second, and the table undone when the map
 	// fails: a failed allocation, which the command boundary recovers from,
 	// must leave both as they were. A name in the map with an id the table
@@ -35,7 +49,7 @@ sym_t var_dict(const char* s) {
 	v.push_back(s);
 	try { m.emplace(s, v.size() - 1); }
 	catch (...) { v.pop_back(); throw; }
-	return static_cast<sym_t>(v.size() - 1);
+	return id;
 }
 
 /** @internal @copydoc var_dict(sym_t) @endinternal */
