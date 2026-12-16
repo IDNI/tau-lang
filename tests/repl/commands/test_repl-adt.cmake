@@ -503,6 +503,29 @@ add_multiline_repl_test(adt-stream_annotation_of_an_alias_of_its_type
 	"type K={a:sbf}" "o:K:=in console" "type Q=K" "realizable o[0]:Q=0"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|%2:|conflicting")
 
+# An explicit scalar alias means the scalar, even when the tuple's
+# former name has also been declared as that scalar.
+add_multiline_repl_test(adt-stream_annotation_scalar_alias
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type K=bv[8]" "type B=bv[8]"
+	"realizable o[0]:B=0"
+	FAIL_REGEX "%1:" REQUIRES bv)
+add_multiline_repl_test(adt-stream_annotation_redefined_name
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type K=bv[8]" "realizable o[0]:K=0"
+	FAIL_REGEX "%1:" REQUIRES bv)
+
+add_multiline_repl_test(adt-stream_annotation_changed_path
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type J={b:sbf}" "type K=J"
+	"realizable o[0]:J=0"
+	FAIL_REGEX "%1:")
+add_multiline_repl_test(adt-stream_annotation_changed_member_type
+	"conflicting type annotations for a variable"
+	"type K={a:sbf}" "o:K:=in console" "type K={a:bv[8]}"
+	"realizable o[0]:K=0"
+	FAIL_REGEX "%1:" REQUIRES bv)
+
 # A tuple type and a scalar type for one name are refused, as two scalar
 # types for one constant are.
 add_repl_test(adt-tuple_and_scalar_constant_refused
