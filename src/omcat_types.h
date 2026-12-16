@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "boolean_algebras/big_int.h"
+#include "global_limits.h"
 
 namespace idni::tau_lang::omcat {
 
@@ -250,6 +251,10 @@ inline std::vector<qlt_type2> enumerate_qlt_T2(const std::vector<rational>& cons
 	std::vector<qlt_type2> out;
 	for (const auto& tm : t1) {
 		for (const auto& tx : t1) {
+			// The types are not tree nodes, so the store never polls the
+			// limits for them: the enumeration polls them itself, or a
+			// time or memory limit could not stop it.
+			poll_limits();
 			int f = forced_rel_between(tm, tx);
 			// The same interval (dense, no constant inside) admits all
 			// three relations; any other pair forces one.
@@ -318,6 +323,9 @@ inline std::vector<qlt_type3> enumerate_qlt_T3(const std::vector<rational>& cons
 	for (const auto& tm : t1) {
 		for (const auto& tx : t1) {
 			for (const auto& ty : t1) {
+				// Cubic in the constants and each type copies them (see
+				// enumerate_qlt_T2 on why the enumeration polls).
+				poll_limits();
 				int f_mx = forced_rel_between(tm, tx);
 				int f_my = forced_rel_between(tm, ty);
 				int f_xy = forced_rel_between(tx, ty);

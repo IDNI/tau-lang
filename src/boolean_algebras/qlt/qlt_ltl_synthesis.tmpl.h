@@ -405,6 +405,9 @@ static result<bool> alg_a_can_classify(
 	if (a_T3.empty()) return r.with_value(false);
 	for (auto& [f, _] : atoms)
 		for (auto& t : a_T3) {
+			// One evaluation for each (atom, type) pair, none of them a
+			// tree node: poll here so a limit can stop the loop.
+			poll_limits();
 			TAU_TRY(auto h,
 				qlt_atom_holds_in_type3<node>(f, t, a_constants));
 			if (h == atom_verdict::undecided) return r.with_value(false);
