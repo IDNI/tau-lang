@@ -10,7 +10,7 @@ def main():
 	init = tau.init_report()
 	assert not init.has_error, f"Engine init failed: {init.errors}"
 
-	r = tau.get_interpreter("o[t] = i[t].")
+	r = tau.get_interpreter("G(o[t] = i[t]).")
 	assert r, f"Failed to create interpreter: {r.report.errors}"
 	assert r.value is not None
 

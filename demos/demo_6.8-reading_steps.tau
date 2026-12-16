@@ -1,22 +1,16 @@
-# How a specification reads its steps: the implicit always and its warning,
+# How a specification reads its steps: time bound by a temporal operator,
 # the explicit and explicit_valid commands, weak reads past the end of a
 # finite trace, and fixed steps under temporal operators.
 #
 # See demos/README.md for how to run this script.
 
-# A conjunct with no future temporal operator holds at every step, as if it
-# were written under always (demo_1.1). This reading is going to change: a
-# coming release reads such a conjunct at step 0 only, as TLSF and LTL do.
-# Until then each command warns about the conjuncts it reads as always that
-# read a stream at a relative step, and writing the always keeps their
-# meaning, with no warning:
+# The time variable t of a specification must stand under a temporal
+# operator. A bare o1[t] = i1[t] is refused as too open; write the always
+# that was meant, for each conjunct, since an always over one conjunct does
+# not reach another:
 
-sat o1[t] = i1[t]
 sat always o1[t] = i1[t]
-
-# The warning names the conjunct, also beside a temporal one:
-
-sat (o2[t] = 1) && (sometimes o3[t] = 1)
+sat (always o2[t] = 1) && (sometimes o3[t] = 1)
 
 # A conjunct that reads only fixed steps, such as o4[0], has the same value
 # at every step, and gets no warning:

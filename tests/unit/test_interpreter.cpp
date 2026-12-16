@@ -313,7 +313,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		interpreter_options opts;
 		opts.input_remaps["i"] = std::make_shared<failing_input_stream>();
 		opts.output_remaps["o"] = std::make_shared<vector_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		CHECK(!tau_api::step(maybe_i.value()).has_value());
 	}
@@ -322,7 +322,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		interpreter_options opts;
 		opts.input_remaps["i"] = std::make_shared<garbage_input_stream>();
 		opts.output_remaps["o"] = std::make_shared<vector_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		CHECK(!tau_api::step(maybe_i.value()).has_value());
 	}
@@ -333,7 +333,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		opts.input_remaps["i"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "x = 0.", "T." });
 		opts.output_remaps["o"] = std::make_shared<vector_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto stepped = tau_api::step(maybe_i.value());
 		CHECK(!stepped.has_value());
@@ -383,7 +383,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		opts.input_remaps["i1"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "((", "T" });
 		opts.output_remaps["o1"] = o1;
-		auto maybe_i = tau_api::get_interpreter("o1[t] = i1[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o1[t] = i1[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		CHECK(!tau_api::step(maybe_i.value()).has_value());
 		CHECK(maybe_i.value().time_point == 0);
@@ -396,7 +396,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		opts.input_remaps["i"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "T", "F" });
 		opts.output_remaps["o"] = std::make_shared<failing_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		CHECK(!tau_api::step(maybe_i.value()).has_value());
 	}
@@ -411,7 +411,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		opts.input_remaps["i"] = std::make_shared<vector_input_stream>(
 			std::vector<std::string>{ "T", "F" });
 		opts.output_remaps["o"] = std::make_shared<failing_output_stream>();
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		// the same call repl_evaluator::continue_running makes
 		auto step_r = tau_api::step(maybe_i.value());
@@ -439,7 +439,7 @@ TEST_SUITE("interpreter: misbehaving streams") {
 		interpreter_options opts;
 		opts.input_remaps["i"] = in;
 		opts.output_remaps["o"] = out;
-		auto maybe_i = tau_api::get_interpreter("o[t] = i[t].", opts);
+		auto maybe_i = tau_api::get_interpreter("G(o[t] = i[t]).", opts);
 		REQUIRE(maybe_i.has_value());
 		auto& i = maybe_i.value();
 		// First step consumes the only value and produces an output.

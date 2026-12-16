@@ -304,3 +304,62 @@ TEST_SUITE("verdicts refuse what run refuses") {
 		refused(api<node_t>::bit_spec(text + "."), reserved("o__ltl_s173"));
 	}
 }
+
+TEST_CASE("a specification must bind its time variable") {
+	using a = api<node_t>;
+	auto check = [](const auto& result) {
+		const auto message = report_of(result.report());
+		INFO(message);
+		CHECK_FALSE(result.has_value());
+		CHECK(message.find("too open") != std::string::npos);
+		CHECK(message.find("G (...)") != std::string::npos);
+		CHECK(message.find("absolute step") != std::string::npos);
+	};
+	for (const std::string text : {
+		"!(o191[t]:sbf = 0)", "[t > 2]",
+		"T || (o191[t]:sbf = 0)",
+		"(o191[t]:sbf = 0) && G(o191[t]:sbf = 0)",
+		"(o191[t]:sbf = 0) || F(o192[t]:sbf = 0)" })
+	{
+		CAPTURE(text);
+		check(a::sat(text));
+		check(a::unsat(text));
+		check(a::valid(text));
+		check(a::realizable(text));
+		check(a::get_interpreter(text + "."));
+	}
+	auto fm = a::get_formula("o191[t]:sbf = 0");
+	REQUIRE(fm.has_value());
+	check(a::sat(fm.value()));
+	check(a::get_interpreter(fm.value()));
+	check(a::aiger("o193[t-1]:bv[1] = 0."));
+	for (const std::string text : {
+		"p(x:sbf) := x = 0.\no191 : sbf := out console.\np(o191[t]).",
+		"p(x:sbf) := x = 0.\no191 : sbf := out console.\np(o191[t]) && F(o191[t] = 0).",
+		"p(x:sbf) := x = x.\no191 : sbf := out console.\np(o191[t]).",
+		"p(x:sbf) := o191[t]:sbf = x.\no191 : sbf := out console.\np(0:sbf)." })
+	{
+		CAPTURE(text);
+		check(a::sat(text));
+		check(a::get_interpreter(text));
+	}
+	for (const std::string text : {
+		"p(x:sbf) := G(x = 0).\no191 : sbf := out console.\np(o191[t]).",
+		"p(x:sbf) := o191[t]:sbf = x.\no191 : sbf := out console.\nG (p(0:sbf))." })
+	{
+		CAPTURE(text);
+		auto program = a::get_interpreter(text);
+		INFO(report_of(program.report()));
+		CHECK(program.has_value());
+	}
+	for (const std::string text : {
+		"o191[0]:sbf = 0", "G(o191[t]:sbf = 0)",
+		"F([t > 2] && o191[t]:sbf = 0)" })
+	{
+		CAPTURE(text);
+		auto sat = a::sat(text);
+		INFO(report_of(sat.report()));
+		REQUIRE(sat.has_value());
+		CHECK(sat.value());
+	}
+}

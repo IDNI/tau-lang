@@ -1028,15 +1028,21 @@ result<tref> api<node>::get_spec(const std::string& src) {
 
 template <NodeType node>
 result<tref> api<node>::get_spec_as_written(const std::string& src) {
-	return get_spec(src, true);
+	return get_spec(src, true, true);
 }
 
 template <NodeType node>
-result<tref> api<node>::get_spec(const std::string& src, bool as_written) {
+result<bool> check_spec_time(tref spec);
+
+template <NodeType node>
+result<tref> api<node>::get_spec(const std::string& src, bool as_written,
+	bool check_time)
+{
 	return with_budget<node>([&] {
 		result<tref> r;
 		tau_spec<node> spec;
 		if (as_written) spec.keep_as_written();
+		if (check_time) spec.check_spec_time(check_spec_time<node>);
 		if (!spec.parse(src)) {
 			for (const auto& error : spec.errors())
 				r.error(code::parse_error, error);
@@ -1169,10 +1175,15 @@ result<tref> api<node>::get_spec_or_term(const std::string& expression, bool sim
 }
 
 template <NodeType node>
-result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simplified) {
+result<tref> read_formula_or_term(const std::string& expr, bool simplified,
+	bool check_time)
+{
+	using tau = tree<node>;
 	return with_budget<node>([&] {
 		result<tref> r;
-		TAU_TRY(tref e, tau::get(expr, get_options<node>(tau::fm_or_term, simplified)));
+		auto opts = get_options<node>(tau::fm_or_term, simplified);
+		if (check_time) opts.check_spec_time = check_spec_time<node>;
+		TAU_TRY(tref e, tau::get(expr, opts));
 		if (!e) {
 			return r.with_assert_check_error(code::parse_error, "Failed to parse formula or term");
 		}
@@ -1186,6 +1197,11 @@ result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simpli
 		DBG(assert(r.is_well_formed());)
 		return r;
 	});
+}
+
+template <NodeType node>
+result<tref> api<node>::get_formula_or_term(const std::string& expr, bool simplified) {
+	return read_formula_or_term<node>(expr, simplified, false);
 }
 
 // Querying
@@ -2915,6 +2931,56 @@ tref run_input_of(tref input) {
 	return input;
 }
 
+// Check occurrences, not whole conjuncts. A temporal operator binds both
+// operands, but never a sibling of the operator. A call can bind its
+// argument or omit it entirely, so inspect the expansion with hooks off.
+template <NodeType node>
+result<bool> check_spec_time(tref input) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<bool> r;
+	const tref spec = run_input_of<node>(input);
+	if (!spec || has_ctl_star_operators<node>(spec)) return r.with_value(true);
+	tref fm = tau::get(spec).is(tau::spec)
+		? (tt(spec) | tau::main | tau::wff | tt::ref) : spec;
+	if (!fm) return r.with_value(true);
+	use_hooks_guard<node> hooks_off(false);
+	if (tau::get(fm).find_top_until(is<node, tau::ref>,
+		is_temporal_quantifier<node>))
+	{
+		tref joined = join_registered_definitions<node>(spec);
+		if (has_ctl_star_operators<node>(joined)) return r.with_value(true);
+		if (tau::get(joined).is(tau::spec)) {
+			// Match the typed captures of transform_ref_args_to_captures.
+			// Rebuilding the whole call with hooks could erase a read.
+			auto type_argument = [](tref n) {
+				const auto& t = tau::get(n);
+				if (t.is(tau::ref_arg) && !t.get_ba_type() && t.has_child())
+					return t.replace_value(t.value.ba_retype(t[0].get_ba_type()));
+				return n;
+			};
+			joined = post_order<node>(joined).apply_unique(type_argument);
+			TAU_TRY(auto defs, tau_lang::get_nso_rr<node>(joined));
+			TAU_TRY(fm, nso_rr_apply<node>(defs));
+			if (!fm || has_ctl_star_operators<node>(fm))
+				return r.with_value(true);
+		}
+	}
+	const tref read = tau::get(fm).find_top_until([](tref n) {
+		return tau::get(n).is(tau::constraint)
+			|| (is_io_var<node>(n) && !is_io_initial<node>(n));
+	}, [](tref n) {
+		return is_temporal_quantifier<node>(n)
+			|| tau::get(n).is(tau::ba_constant)
+			|| tau::get(n).is(tau::ref);
+	});
+	if (read) return r.with_error(code::invalid_argument,
+		"Specification is too open. Time t occurs outside a temporal "
+		"operator. Write G (...) around the formula or use an absolute step",
+		{{label::value, truncate_for_message(TAU_TO_STR(read))}});
+	return r.with_value(true);
+}
+
 // The normal form `run` builds its program from, of @p spec (run_input_of),
 // read as `run` reads it (get_interpreter(tau_spec&)): a tau_spec of it,
 // its warm-ups kept, its definitions applied, normalized; a failure is the
@@ -2999,6 +3065,7 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 		// constraints the user wrote.
 		warn_dead_time_constraints<node>(spec, r);
 		warn_next_operator_names<node>(spec, r);
+		TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
 		warn_implicit_always<node>(spec, r);
 		if (auto names = spec_free_variables<node>(spec); !names.empty())
 			return r.with_error(code::invalid_argument,
@@ -3055,6 +3122,7 @@ result<interpreter<node>> api<node>::get_interpreter(
 		tref written = spec.main();
 		if (!written) {
 			spec.keep_as_written();
+			spec.check_spec_time(check_spec_time<node>);
 			auto w = spec.get();
 			if (w.has_error()) {
 				r.merge(std::move(w));
@@ -3062,6 +3130,13 @@ result<interpreter<node>> api<node>::get_interpreter(
 				return r;
 			}
 			if (w.has_value()) written = w.value();
+		}
+		if (spec.main()) {
+			tref whole = written;
+			if (!spec.added_definitions().empty())
+				whole = tau::get(tau::spec, tau::get(tau::definitions,
+					spec.added_definitions()), tau::get(tau::main, written));
+			TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(whole));
 		}
 		warn_dead_time_constraints<node>(written, r);
 		warn_next_operator_names<node>(written, r);
@@ -3134,6 +3209,7 @@ result<bool> api<node>::run_accepts(tref input, bool free_variables) {
 	// comes here.
 	TAU_TRY([[maybe_unused]] bool named,
 		reserved_stream_refusal<node>(spec));
+	TAU_TRY([[maybe_unused]] bool bound, check_spec_time<node>(spec));
 	if (!free_variables) return r.with_value(true);
 	// The normal form `run` builds its program from. A failure on the way
 	// is `run`'s refusal too, with its error.

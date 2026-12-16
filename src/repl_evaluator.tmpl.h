@@ -2230,6 +2230,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		.session_type_defs = &type_defs,
 		.as_written = &as_written,
 		.warn_implicit_always = true,
+		.check_spec_time = check_spec_time<node>,
 		.history_lookup = &history_lookup
 	};
 	// Type inference records the streams and types it reads in the

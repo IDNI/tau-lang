@@ -218,7 +218,7 @@ add_repl_test(limit_effect-qlt_t3_cap_default_encodes
 	FAIL_REGEX "T3-encoding cap" REQUIRES ltlsynt qlt)
 
 # lean-decide-crosscheck: the shortcut and the full normalization both decide.
-foreach(_case "T|sat o1[t] = 0" "F|sat o1[t] = 0 && o1[t] = 1")
+foreach(_case "T|sat G (o1[t] = 0)" "F|sat G (o1[t] = 0 && o1[t] = 1)")
 	string(REPLACE "|" ";" _parts "${_case}")
 	list(GET _parts 0 _verdict)
 	list(GET _parts 1 _cmd)

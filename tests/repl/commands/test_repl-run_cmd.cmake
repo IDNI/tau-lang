@@ -651,13 +651,13 @@ add_multiline_repl_test(run_cmd-bound_relative_offset_accepted
 # io_error reported before the first step; the run must surface that report
 # named with the file it could not open.
 add_repl_test(run_cmd-output_open_error
-	"o1:tau := out file(\\\"/nonexistent_dir_xyz_tau_repl_test/out.txt\\\"). run o1[t] = 1."
+	"o1:tau := out file(\\\"/nonexistent_dir_xyz_tau_repl_test/out.txt\\\"). run G (o1[t] = 1)."
 	"failed to open file.*nonexistent_dir_xyz_tau_repl_test" NO_FAIL_REGEX REQUIRES hostfs)
 
 # GitHub #136: the same failure under a step budget ends the run too. `-b
 # false` because the benchmark report would print the error anyway.
 add_repl_test(run_cmd-continue_running-genuine_step_error_finite
-	"o1:tau := out file(\\\"/nonexistent_dir_xyz_tau_repl_test/out.txt\\\"). run 3 steps o1[t] = 1."
+	"o1:tau := out file(\\\"/nonexistent_dir_xyz_tau_repl_test/out.txt\\\"). run 3 steps G (o1[t] = 1)."
 	"failed to open file.*nonexistent_dir_xyz_tau_repl_test" NO_FAIL_REGEX REQUIRES hostfs
 	FLAGS -b false)
 
@@ -697,7 +697,7 @@ add_multiline_repl_test(run_cmd-issue82_accumulated_tau_constant
 # (the default since this test) the command is eliminated by cells before any
 # block forms: 9 ms. The outputs are the ones --block-max-splits 1 gives.
 add_raw_repl_test(run_cmd-issue107_bv_command_controller
-	"printf 'set charvar off\\n%s\\n(o9[t]=0)\\n0\\nq\\n' 'run ( (o2[0]:tau = { o5[t]=1 -> o6[t]=1 }) && (o1[0]:tau = { o5[t]=1 -> o6[t]=1 }) && ( (i2[t]:bv[8] = { #x01 }:bv[8]) ? ((o2[t]:tau = o1[t-1]:tau) && (o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x05 }:bv[8])) : ( (o2[t]:tau = o2[t-1]:tau) && ( (i2[t]:bv[8] = { #x02 }:bv[8]) ? ( ((o2[t-1]:tau & i1[t]:tau) != 0) ? ((o1[t]:tau = o2[t-1]:tau & i1[t]:tau) && (o3[t]:bv[8] = { #x03 }:bv[8])) : ((o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x08 }:bv[8])) ) : ( ((o1[t-1]:tau & i1[t]:tau) != 0) ? ((o1[t]:tau = o1[t-1]:tau & i1[t]:tau) && (o3[t]:bv[8] = { #x09 }:bv[8])) : ((o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x08 }:bv[8])) ) ) ) ) )' | ${TAU_RUN} -X"
+	"printf 'set charvar off\\n%s\\n(o9[t]=0)\\n0\\nq\\n' 'run ( (o2[0]:tau = { o5[t]=1 -> o6[t]=1 }) && (o1[0]:tau = { o5[t]=1 -> o6[t]=1 }) && G( (i2[t]:bv[8] = { #x01 }:bv[8]) ? ((o2[t]:tau = o1[t-1]:tau) && (o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x05 }:bv[8])) : ( (o2[t]:tau = o2[t-1]:tau) && ( (i2[t]:bv[8] = { #x02 }:bv[8]) ? ( ((o2[t-1]:tau & i1[t]:tau) != 0) ? ((o1[t]:tau = o2[t-1]:tau & i1[t]:tau) && (o3[t]:bv[8] = { #x03 }:bv[8])) : ((o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x08 }:bv[8])) ) : ( ((o1[t-1]:tau & i1[t]:tau) != 0) ? ((o1[t]:tau = o1[t-1]:tau & i1[t]:tau) && (o3[t]:bv[8] = { #x09 }:bv[8])) : ((o1[t]:tau = o1[t-1]:tau) && (o3[t]:bv[8] = { #x08 }:bv[8])) ) ) ) ) )' | ${TAU_RUN} -X"
 	"o3\\[0\\] := 0.*o3\\[1\\] := 9"
 	FAIL_REGEX "unsat|Error" REQUIRES bv TIMEOUT 120)
 
@@ -854,7 +854,7 @@ add_multiline_repl_test(run_cmd-one_step_count_singular
 	STDIN "run 1 step G o1[t]:bv[8] = i1[t]:bv[8]\\n5\\nq\\n")
 # A free variable is refused with its reason as a message, not a metric.
 add_repl_test(run_cmd-free_variable_reason_is_a_message
-	"run o1[t]:bv[8] = x:bv[8]"
+	"run G (o1[t]:bv[8] = x:bv[8])"
 	"x is a free variable\\. A specification cannot have one: write <:x>"
 	FAIL_REGEX "free: +0" REQUIRES bv)
 
@@ -918,7 +918,7 @@ if(NOT EMSCRIPTEN)
 	set(_product_limit "bitvector time limit reached [(]bv-solve-timeout, 2 s[)]")
 	set(_next_output "o3\\[0\\] := 19[\r\n]")
 	add_repl_test(run_cmd-product_setup_reports_bv_limit_and_recovers
-		"run 3 steps (o1[t]:bv[32] * o2[t]:bv[32] = i1[t]:bv[32]) && (o1[t]:bv[32] > {1000}:bv[32]) && (o2[t]:bv[32] > {1000}:bv[32]). run 1 step G (o3[t]:bv[32] = {19}:bv[32])."
+		"run 3 steps G ((o1[t]:bv[32] * o2[t]:bv[32] = i1[t]:bv[32]) && (o1[t]:bv[32] > {1000}:bv[32]) && (o2[t]:bv[32] > {1000}:bv[32])). run 1 step G (o3[t]:bv[32] = {19}:bv[32])."
 		"${_product_limit}.*${_next_output}|${_next_output}.*${_product_limit}"
 		FLAGS --bv-widening false --bv-solve-timeout 2 --color false --benchmarks false NO_TRACE
 		FAIL_REGEX "UNKNOWN|[Uu]ninterpreted[- ]constant|unsat|unrealizable|o[12]\\[0\\] :=" TIMEOUT 120 REQUIRES bv)
@@ -931,17 +931,17 @@ endif()
 # With `o1` and `i2` the refuting part comes first (a control), and no other
 # part is checked.
 add_repl_test(run_cmd-refuting_part_after_an_undecided_part_is_unsat
-	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0"
+	"run 1 step G ((fex x (x + o1[t]:bv[4])) = 0 && i1[t]:sbf = 0)"
 	"Specification part reduces to false\nTau specification is unsat"
 	NO_TRACE REQUIRES bv sbf)
 add_repl_test(run_cmd-refuting_part_before_an_undecided_part_is_unsat
-	"run 1 step (fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0"
+	"run 1 step G ((fex x (x + o1[t]:bv[4])) = 0 && i2[t]:sbf = 0)"
 	"reduces to false.*Tau specification is unsat"
 	NO_TRACE FAIL_REGEX "could not be decided|gave up" REQUIRES bv sbf)
 # A refuted clause still makes the run unsat (a control), with no give-up
 # beside it.
 add_repl_test(run_cmd-refuted_clause_is_unsat
-	"run 3 steps o1[t]:sbf != o1[t-1]:sbf && o1[t]:sbf = i1[t]:sbf"
+	"run 3 steps G (([t > 0] -> o1[t]:sbf != o1[t-1]:sbf) && o1[t]:sbf = i1[t]:sbf)"
 	"Tau specification is unsat" NO_TRACE
 	FAIL_REGEX "UNKNOWN|could not be decided|gave up" REQUIRES sbf)
 # An undecided disjunct beside a refuted one leaves the spec undecided, in
@@ -974,6 +974,6 @@ add_multiline_repl_test(run_cmd-lost_game_predicting_an_input_is_not_unrealizabl
 # A part with one alternative is solved once a step, by the step provider:
 # the selection of alternatives does not solve it first.
 add_repl_test(run_cmd-one_solve_per_part
-	"set benchmarks true. run 1 step (o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16])"
+	"set benchmarks true. run 1 step G ((o1[t]:bv[16] * {3}:bv[16] = {6}:bv[16]))"
 	"produce_step_solution:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|select_alternatives:[^\r\n]*([\r\n]+[ \t]+[^\r\n]*)*[\r\n]+[ \t]+solution_with_max_update")

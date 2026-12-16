@@ -178,7 +178,7 @@ add_repl_test(realizable_cmd-bool-smaller_lookback_two_st_1 "realizable (always 
 add_repl_test(realizable_cmd-bool-smaller_lookback_two_st_2 "realizable (always o1[t-2] = 0 && o2[t-2] = 0) && (sometimes o1[t] = 0) && (sometimes o1[t-1] = 1)." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-mixed_lookback_two_st_1 "realizable (always o1[t-2] = 1) && (sometimes o1[t-3] = 0) && (sometimes o1[t] = 1)." ": F" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-bool-mixed_lookback_two_st_2 "realizable (always o1[t-2] = 1) && (sometimes o1[t-3] = 1) && (sometimes o1[t] = 0)." ": F" REQUIRES ltlsynt)
-add_repl_test(realizable_cmd-bool-this_stream_is_input_stream "realizable this[t] < 1." ": F")
+add_repl_test(realizable_cmd-bool-this_stream_is_input_stream "realizable G (this[t] < 1)." ": F")
 
 # satisfiability: sbf
 add_repl_test(realizable_cmd-sbf-constant_zero_always_sat "realizable (always o1[t]:sbf = 0)." ": T")
@@ -682,25 +682,25 @@ add_repl_test(realizable_cmd-ltl_correctness-equiv_12_r1_f_o_eq_1 "realizable F 
 add_repl_test(realizable_cmd-ltl_correctness-equiv_12_r2_not_not_f_o_eq_1 "realizable ! ! F (o1[t] = 1)." ": T" REQUIRES ltlsynt)
 
 # CROSS-01: ltl_r == safe_r, and CHECK(ltl_r) -> both T
-add_repl_test(realizable_cmd-ltl_correctness-cross_01_safe_o_eq_0 "realizable (o1[t] = 0)." ": T")
+add_repl_test(realizable_cmd-ltl_correctness-cross_01_safe_o_eq_0 "realizable always (o1[t] = 0)." ": T")
 # CROSS-02: ltl_r == safe_r, and CHECK(ltl_r) -> both T
-add_repl_test(realizable_cmd-ltl_correctness-cross_02_safe_o_eq_1 "realizable (o1[t] = 1)." ": T")
+add_repl_test(realizable_cmd-ltl_correctness-cross_02_safe_o_eq_1 "realizable always (o1[t] = 1)." ": T")
 # CROSS-03: ltl_r == safe_r, and CHECK(ltl_r) -> both T
-add_repl_test(realizable_cmd-ltl_correctness-cross_03_safe_o_eq_i_tau "realizable (o1[t]:tau = i1[t]:tau)." ": T")
+add_repl_test(realizable_cmd-ltl_correctness-cross_03_safe_o_eq_i_tau "realizable always (o1[t]:tau = i1[t]:tau)." ": T")
 # CROSS-04: ltl_r == safe_r, and CHECK(ltl_r) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-cross_04_ltl_g_o_eq_i_lookback_tau "realizable G (o1[t]:tau = i1[t-1]:tau)." ": T")
-add_repl_test(realizable_cmd-ltl_correctness-cross_04_safe_o_eq_i_lookback_tau "realizable (o1[t]:tau = i1[t-1]:tau)." ": T")
+add_repl_test(realizable_cmd-ltl_correctness-cross_04_safe_o_eq_i_lookback_tau "realizable G ([t > 0] -> (o1[t]:tau = i1[t-1]:tau))." ": T")
 # CROSS-05: ltl_r == safe_r, and CHECK_FALSE(ltl_r) -> both F
 add_repl_test(realizable_cmd-ltl_correctness-cross_05_ltl_g_mixed_atom_tau "realizable G ((o1[t] & i1[t]) = {T.}:tau)." ": F")
-add_repl_test(realizable_cmd-ltl_correctness-cross_05_safe_mixed_atom_tau "realizable ((o1[t] & i1[t]) = {T.}:tau)." ": F")
+add_repl_test(realizable_cmd-ltl_correctness-cross_05_safe_mixed_atom_tau "realizable always ((o1[t] & i1[t]) = {T.}:tau)." ": F")
 # CROSS-06: ltl_r == safe_r, and CHECK(ltl_r) -> both T
-add_repl_test(realizable_cmd-ltl_correctness-cross_06_safe_o_sbf_x_and_y "realizable (o1[t]:sbf = {X & Y}:sbf)." ": T")
+add_repl_test(realizable_cmd-ltl_correctness-cross_06_safe_o_sbf_x_and_y "realizable always (o1[t]:sbf = {X & Y}:sbf)." ": T")
 # CROSS-07: ltl_r == safe_r, and CHECK(ltl_r) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-cross_07_ltl_g_o_bv8_b10110101 "realizable G (o1[t]:bv[8] = {#b10110101}:bv[8])." ": T")
-add_repl_test(realizable_cmd-ltl_correctness-cross_07_safe_o_bv8_b10110101 "realizable (o1[t]:bv[8] = {#b10110101}:bv[8])." ": T")
+add_repl_test(realizable_cmd-ltl_correctness-cross_07_safe_o_bv8_b10110101 "realizable always (o1[t]:bv[8] = {#b10110101}:bv[8])." ": T")
 # CROSS-08: ltl_r == safe_r, and CHECK(ltl_r) -> both T
 add_repl_test(realizable_cmd-ltl_correctness-cross_08_ltl_g_o_and_o_eq_0 "realizable G ((o1[t] & o1[t]) = 0)." ": T")
-add_repl_test(realizable_cmd-ltl_correctness-cross_08_safe_o_and_o_eq_0 "realizable ((o1[t] & o1[t]) = 0)." ": T")
+add_repl_test(realizable_cmd-ltl_correctness-cross_08_safe_o_and_o_eq_0 "realizable always ((o1[t] & o1[t]) = 0)." ": T")
 # The adversarial-strategy TEST_SUITE is migrated in test_repl-run_cmd.cmake.
 
 # by_grammar
@@ -730,7 +730,7 @@ add_repl_test(realizable_cmd-by_grammar-shape_a_23_g_g_a1 "realizable ! (G (G (o
 add_repl_test(realizable_cmd-by_grammar-shape_a_24_g_a1 "realizable ! (G (! (o1[t]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_a_25_f_a1 "realizable ! (! (F (o1[t]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_a_26_g_a1 "realizable ! (! (G (o1[t]:qlt > {0}:qlt)))." ": T")
-add_repl_test(realizable_cmd-by_grammar-shape_a_27_a1 "realizable ! (! (! (o1[t]:qlt > {0}:qlt)))." ": T")
+add_repl_test(realizable_cmd-by_grammar-shape_a_27_a1 "realizable G (! (! (! (o1[t]:qlt > {0}:qlt))))." ": T")
 add_repl_test(realizable_cmd-by_grammar-shape_b_01_f_a1_u_a2_u_a3_left_nested_u_at_depth_3 "realizable F (((o1[t]:qlt > {0}:qlt) until (o2[t]:qlt > {0}:qlt)) until (o3[t]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_b_02_f_a1_u_a2_u_a3_right_assoc_u "realizable F ((o1[t]:qlt > {0}:qlt) until ((o2[t]:qlt > {0}:qlt) until (o3[t]:qlt > {0}:qlt)))." ": T" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-by_grammar-shape_b_03_g_a1_u_a2_u_under_g "realizable G ((o1[t]:qlt > {0}:qlt) until (o2[t]:qlt > {0}:qlt))." ": T" REQUIRES ltlsynt)
@@ -984,9 +984,8 @@ add_repl_test(realizable_cmd-ltl_qlt_bv-gf_08_multi_output_qlt_gt0_lt1 "realizab
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_09_multi_output_bv_const_and_const "realizable G (o1[t]:bv[8] = {#b11110000}:bv[8] && o2[t]:bv[8] = {#b00001111}:bv[8])." ": T")
 add_repl_test(realizable_cmd-ltl_qlt_bv-gf_10_s_nested_multi_output_qlt "realizable G ((o1[t]:qlt > {1/4}:qlt) since (o2[t]:qlt < {3/4}:qlt))." ": T" REQUIRES ltlsynt)
 
-# A spec without a temporal wrapper is implicitly `always`, and a 2-bit
-# stream cannot increase forever.
-add_repl_test(realizable_cmd-bv-bare_strict_increase_unrealizable "realizable o1[t]:bv[2] > o1[t-1]:bv[2]." ": F")
+# After the initial step a two-bit stream cannot increase forever.
+add_repl_test(realizable_cmd-bv-guarded_strict_increase_unrealizable "realizable G ([t > 0] -> o1[t]:bv[2] > o1[t-1]:bv[2])." ": F")
 
 # Initial conditions of an outputs-only spec are hoisted to a step counter;
 # the stream they fix stays free at every later step. The system owns every
@@ -1286,16 +1285,16 @@ add_repl_test(realizable_cmd-constant_keeps_a_past_formula_an_invariant
 	"sat H ([t = 0] && <:c>:sbf = 0)"
 	": F" FAIL_REGEX ": T|UNKNOWN" REQUIRES ltlsynt)
 add_repl_test(realizable_cmd-constant_keeps_a_since_formula_an_invariant
-	"sat (o1[t]:sbf = 1 S [t = 0]) && o1[t]:sbf = 0 && <:c>:sbf = 0"
+	"sat (o1[t]:sbf = 1 S [t = 0]) && G (o1[t]:sbf = 0) && <:c>:sbf = 0"
 	"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T|UNKNOWN" REQUIRES ltlsynt)
 # with c = 1 and o1 = 1 at every step; the self-check of the strategy said
 # it was violated, and the run wrote o1 = 0 at every step
 add_repl_test(realizable_cmd-constant_beside_since_is_realizable
-	"realizable (o1[t]:sbf = 1 S [t = 0]) && <:c>:sbf = o1[t]:sbf"
+	"realizable (o1[t]:sbf = 1 S [t = 0]) && G (<:c>:sbf = o1[t]:sbf)"
 	": T" FAIL_REGEX "UNKNOWN|: F" REQUIRES ltlsynt)
 add_multiline_repl_test(realizable_cmd-run_of_a_constant_beside_since
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 1.*o1\\[0\\] := 1.*o1\\[1\\] := 1.*o1\\[2\\] := 1.*o1\\[3\\] := 1"
-	STDIN "o1:sbf := out console. run 4 steps (o1[t]:sbf = 1 S [t = 0]) && <:c>:sbf = o1[t]:sbf.\\nq\\nq\\n"
+	STDIN "o1:sbf := out console. run 4 steps (o1[t]:sbf = 1 S [t = 0]) && G (<:c>:sbf = o1[t]:sbf).\\nq\\nq\\n"
 	FAIL_REGEX ":= 0|rror" REQUIRES ltlsynt)
 # The run counted the lag of the hidden output as a lookback: step 0 became
 # a warm-up step, and o1[0] := 0 broke G o1[t] = <:c> beside o1[1] := a.

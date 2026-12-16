@@ -30,12 +30,12 @@ add_repl_test(word_synonym-trigger_equals_T
 # ("_x" cannot itself start an identifier) must still parse as that one
 # whole variable, not the operator plus a dangling remainder.
 add_repl_test(word_synonym-identifier_prefix_until
-	"until_x := out console. sat until_x[t] = 1" ": T")
+	"until_x := out console. sat G (until_x[t] = 1)" ": T")
 add_repl_test(word_synonym-identifier_prefix_release
-	"release_x := out console. sat release_x[t] = 1" ": T")
+	"release_x := out console. sat G (release_x[t] = 1)" ": T")
 add_repl_test(word_synonym-identifier_prefix_weak_until
-	"weak_until_x := out console. sat weak_until_x[t] = 1" ": T")
+	"weak_until_x := out console. sat G (weak_until_x[t] = 1)" ": T")
 add_repl_test(word_synonym-identifier_prefix_since
-	"since_x := out console. sat since_x[t] = 1" ": T")
+	"since_x := out console. sat G (since_x[t] = 1)" ": T")
 add_repl_test(word_synonym-identifier_prefix_trigger
-	"trigger_x := out console. sat trigger_x[t] = 1" ": T")
+	"trigger_x := out console. sat G (trigger_x[t] = 1)" ": T")
