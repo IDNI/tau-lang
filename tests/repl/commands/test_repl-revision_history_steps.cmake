@@ -23,6 +23,9 @@ add_repl_test(revision_history_steps-set
 	"set revision-history-steps 7. get revision-history-steps"
 	"revision-history-steps: *7")
 
+# The warning for the skipped update names the stream the update reads, the
+# step and the option, so that the skip is not silent.
+#
 # o1 counts the steps, o1 = 4 at step 4. Step 0 reads no input, as o1 looks
 # back one step, so <at> - 1 inputs come before the update, which is written
 # at step <at> and takes effect at the next step: its `o1[-k]` reads step
@@ -51,10 +54,10 @@ set(_kept "Updated specification[^\n]*o2\\[t\\]:bv\\[8\\] = \\{ ")
 revision_history_steps(set_within "set revision-history-steps 3\\n" 6 3
 	"${_kept}4 \\}" "no update was performed")
 revision_history_steps(set_beyond "set revision-history-steps 3\\n" 6 4
-	"the update reads step 3, before step 4, the oldest the run keeps[^\n]*no update was performed"
+	"the update reads step 3, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*no update was performed"
 	"Updated specification")
 revision_history_steps(flag_beyond "" 6 4
-	"the update reads step 3, before step 4, the oldest the run keeps[^\n]*no update was performed"
+	"the update reads step 3, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*no update was performed"
 	"Updated specification" FLAGS --revision-history-steps 3)
 # 0 keeps every step.
 revision_history_steps(unlimited "set revision-history-steps 0\\n" 6 4
@@ -66,7 +69,7 @@ revision_history_steps(unlimited "set revision-history-steps 0\\n" 6 4
 revision_history_steps(default_within "" 34 32
 	"${_kept}3 \\}" "no update was performed")
 revision_history_steps(default_beyond "" 34 33
-	"the update reads step 2, before step 3, the oldest the run keeps[^\n]*no update was performed"
+	"the update reads step 2, before step 3, the oldest the run keeps \\(stream o1, revision-history-steps 32\\)[^\n]*no update was performed"
 	"Updated specification")
 revision_history_steps(default_unlimited "set revision-history-steps 0\\n" 34 33
 	"${_kept}2 \\}" "no update was performed")
@@ -100,7 +103,7 @@ add_multiline_repl_test(revision_history_steps-once_within
 	FAIL_REGEX "o2\\[[0-9]+\\] := 0|no update was performed|Error"
 	REQUIRES ltlsynt bv)
 add_multiline_repl_test(revision_history_steps-once_beyond
-	"the revision reads step 0, before step 2, the oldest the run keeps[^\n]*\n.*no update was performed"
+	"the revision reads step 0, before step 2, the oldest the run keeps \\(stream i2, revision-history-steps 2\\)[^\n]*\n.*no update was performed"
 	STDIN "set revision-history-steps 2\\nrun 6 steps ${_u} && ${_o1}.\\n${_once_inputs}q\\nq\\n"
 	FAIL_REGEX "Updated specification|Error"
 	REQUIRES ltlsynt bv)
