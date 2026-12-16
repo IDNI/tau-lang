@@ -2038,7 +2038,10 @@ ltl_to_safety_formula_full(tref fm,
 	// the spec. Execution is refused; the realizability verdict from
 	// `is_ltl_aba_realizable` is unaffected.
 	if (!sol.executable) {
-		if (none(); has_data()) return nothing();
+		// `none` asks the data game on formulas, which may show that no
+		// strategy exists at all: the specification is then unrealizable,
+		// and the error below, which says REALIZABLE, would be wrong.
+		if (none(); has_data() || data_unrealizable) return nothing();
 		return r.with_error(code::unsupported_operation,
 			"the specification is REALIZABLE but the synthesised "
 			"strategy cannot be encoded as a safety formula (Algorithm B "
@@ -2076,7 +2079,9 @@ ltl_to_safety_formula_full(tref fm,
 	// analogue of the edgeless-state check of encode_mealy_as_safety). Not
 	// executable.
 	if (aut.edges.empty() || aut.edges[0].empty()) {
-		if (none(); has_data()) return nothing();
+		// as above: a data game lost by the system is the verdict, not the
+		// degraded automaton
+		if (none(); has_data() || data_unrealizable) return nothing();
 		return r.with_error(code::invalid_state,
 			"the single-state strategy has no outgoing edge; the "
 			"automaton is degraded and cannot be executed");
