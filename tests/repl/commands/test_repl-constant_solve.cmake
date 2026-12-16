@@ -384,21 +384,49 @@ add_multiline_repl_test(constant_solve-run_constants_beside_an_input
 	STDIN "run 2 steps ${_cs_input}.\\n{5}:bv[8]\\n{6}:bv[8]\\nq\\nq\\n"
 	FAIL_REGEX "${_cs_fail}" REQUIRES ltlsynt bv)
 # An input that reaches a constant of the run only through a definition of
-# the session is refused and asked for again (block review, 6 December). The
-# run read its values into the input as written, and p(1) became `1 = c`
-# only after that: with c free it was read as T and wrote o1[0] := 0, where
-# at c = 0 it is F and gives 1. The next input F gives 1.
-add_multiline_repl_test(constant_solve-run_input_reaching_the_constant_through_a_session_definition_is_refused
-	"through a definition of the session.*o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
-	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\nF.\\nT.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
+# the session is read with the definition's body at the run's value. Read
+# free, p(1) became `1 = c` only after the run's values were put in the
+# input, and was read as T (o1[0] := 0); later it was refused. At c = 0,
+# p(1) is F and gives 1, and p(0) is T and gives 0.
+add_multiline_repl_test(constant_solve-run_input_reaching_the_constant_through_a_session_definition
+	"o1\\[0\\] *:= 1[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 2 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf).\\np(0:sbf).\\nq\\nq\\n"
+	FAIL_REGEX "refused|o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
 
 # The same for an input that names the constant too: p(1) && c = c is F at
-# c = 0, and it was read as T (o1[0] := 0 on 80333cd41).
-add_multiline_repl_test(constant_solve-run_input_naming_the_constant_and_reaching_it_through_a_session_definition_is_refused
-	"through a definition of the session.*o1\\[0\\] *:= 1[\r\n]"
-	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 1 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf) && <:c>:sbf = <:c>:sbf.\\nF.\\nq\\nq\\n"
-	FAIL_REGEX "o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
+# c = 0, and it was read as T (o1[0] := 0 on 80333cd41), later refused.
+add_multiline_repl_test(constant_solve-run_input_naming_the_constant_and_reaching_it_through_a_session_definition
+	"o1\\[0\\] *:= 1[\r\n]"
+	STDIN "p(x:sbf) := x = <:c>:sbf.\\nrun 1 steps G(o2[t]:sbf = <:c>:sbf && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\np(1:sbf) && <:c>:sbf = <:c>:sbf.\\nq\\nq\\n"
+	FAIL_REGEX "refused|o1\\[0\\] *:= 0|Assertion|Segmentation fault|terminate called")
+
+# A `{ }` block inside an input that reads a constant of the run is decided
+# at the run's value, also below a stream of the input (it was refused): the
+# input reads as if the value were written in place. At c = {a} the block
+# keeps its formula with {a} in it; at c = 0 it is 1.
+set(_block_input "always (o7[t]:tau = { always (o9[t]:sbf & <:c>:sbf = 0) }:tau)")
+set(_block_a "always o7\\[t\\]:tau = \\{ always \\{ a \\}:sbf o9\\[t\\]:sbf = 0 \\}:tau")
+set(_block_one "always o7\\[t\\]:tau' = 0")
+add_multiline_repl_test(constant_solve-run_input_block_below_a_stream_reads_the_value_a
+	"o2\\[0\\] *:= ${_block_a}[\r\n]"
+	STDIN "run 1 steps always o1[t]:sbf = <:c>:sbf && <:c>:sbf = {a}:sbf && o2[t]:tau = i1[t]:tau.\\n${_block_input}.\\nq\\nq\\n"
+	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf)
+add_multiline_repl_test(constant_solve-run_input_block_below_a_stream_reads_the_value_zero
+	"o2\\[0\\] *:= ${_block_one}[\r\n]"
+	STDIN "run 1 steps always o1[t]:sbf = <:c>:sbf && <:c>:sbf = 0:sbf && o2[t]:tau = i1[t]:tau.\\n${_block_input}.\\nq\\nq\\n"
+	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf)
+
+# A constant that no part of the specification reads any more (its only
+# mention folds away) still has its value, its type's default, and an input
+# that names it reads it there: `<:c> = 0` is T and gives o2 = T. The input
+# was refused, since the run chose no value for it.
+add_multiline_repl_test(constant_solve-run_constant_folded_away_has_its_default
+	"<:c>(:sbf)? := 0[\r\n].*o2\\[0\\] *:= T[\r\n]"
+	STDIN "run 1 steps always o2[t]:tau = i1[t]:tau && (o1[t]:sbf = <:c>:sbf || o1[t]:sbf != <:c>:sbf).\\n<:c>:sbf = 0.\\nq\\nq\\n"
+	FAIL_REGEX "refused|rror|Assertion|Segmentation fault|terminate called"
+	REQUIRES sbf)
 
 # Control: an input that calls a definition of the session reading no
 # constant of the run is read as before: p(1) is F and gives 1, p(0) is T

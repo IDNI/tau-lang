@@ -1770,11 +1770,13 @@ foreach(_case "default@T@0" "one@<:c>!={0}@1" "written@<:c>={2} || <:c>={3}@2" "
 	endif()
 endforeach()
 # an update is such a route too: its block was folded when the input was
-# parsed, the update was applied at <:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0, and o2[1] := 0 broke it
-add_multiline_repl_test(realizable_cmd-update_with_a_block_that_reads_a_constant_is_refused
-	"block of the input reads an uninterpreted constant of the run.*o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
+# parsed, the update was applied at <:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0, and o2[1] := 0 broke it.
+# Read at c = 0, the block is F, so the update is false at its step 1 and
+# is not performed (it was refused).
+add_multiline_repl_test(realizable_cmd-update_with_a_block_that_reads_a_constant_reads_the_value
+	"o1\\[0\\] *:= 0[\r\n].*o1\\[1\\] *:= 0[\r\n]"
 	STDIN "run 2 steps u[t] = i1[t] && G(o1[t]:sbf = <:c>)\\nG(o2[t]:sbf = <:c> && ([t = 1] -> { <:c>:sbf != 0 }:tau != 0)).\\nF\\nF\\nq\\n"
-	FAIL_REGEX "pdated specification|o2\\[[0-9]\\] *:= |rror|Assertion|Segmentation fault|terminate called")
+	FAIL_REGEX "pdated specification|o2\\[[0-9]\\] *:= |block of the input reads|rror|Assertion|Segmentation fault|terminate called")
 
 # Review round 3, found in the first build of the fixes above (round 4).
 # A history reference inside a formula, `(%) && ...`, is read as the printed
@@ -1883,22 +1885,21 @@ add_multiline_repl_test(realizable_cmd-run_input_definition_reads_the_chosen_con
 	"<:c>(:[a-z]+(\\[[0-9]+\\])?)? := 0[\r\n].*o1\\[0\\] *:= 0[\r\n]+o2\\[0\\] *:= T[\r\n]"
 	STDIN "run 1 steps G(o1[t]:sbf=<:c> && o2[t]:tau=i1[t]:tau).\\ng(x:sbf) := x=<:c>:sbf. g(0:sbf).\\nq\\n"
 	FAIL_REGEX "o2\\[0\\] *:= <:c>|<:c>(:[a-z]+(\\[[0-9]+\\])?)? := .*<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |rror|Assertion|Segmentation fault|terminate called")
-# (b) A constant the specification reads and the run has no value for (its
-# only mention folds away): an input that names it is refused with these
-# words, on the inline route and from a specification file, where the
-# folded specification no longer showed the name.
-add_multiline_repl_test(realizable_cmd-run_input_names_a_constant_without_a_value
-	"the specification reads, and the run has no value for it; the input is refused.*o1\\[0\\] *:= 1[\r\n]"
+# (b) A constant the specification reads whose only mention folds away has
+# a value all the same, its type's default: an input that names it reads it
+# there, on the inline route and from a specification file, where the
+# folded specification no longer showed the name. `<:c> != 0` is F at
+# c = 0 and gives 1. Such an input was refused, since the run had no value.
+add_multiline_repl_test(realizable_cmd-run_input_names_a_folded_constant
+	"<:c>(:sbf)? := 0[\r\n].*o1\\[0\\] *:= 1[\r\n]"
 	STDIN "run 1 steps G((<:c>:sbf = 0 || <:c>:sbf != 0) && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))).\\n<:c>:sbf != 0.\\nF.\\nq\\n"
-	FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[0\\] *:= 0|rror|Assertion|Segmentation fault|terminate called")
-# From a file the refused input ends the run, as an input that does not
-# parse does there (no one to ask again).
+	FAIL_REGEX "refused|o1\\[0\\] *:= 0|rror|Assertion|Segmentation fault|terminate called")
 # (a shell command line, add_raw_repl_test: not on Windows)
 if(NOT WIN32 AND NOT EMSCRIPTEN)
-	add_raw_repl_test(realizable_cmd-file_run_input_names_a_constant_without_a_value
+	add_raw_repl_test(realizable_cmd-file_run_input_names_a_folded_constant
 		"printf 'G((<:c>:sbf = 0 || <:c>:sbf != 0) && ((i1[t]:tau = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0))).\\n' > cnv_no_value.tau && printf '<:c>:sbf != 0.\\nF.\\n' | ${TAU_RUN} cnv_no_value.tau -q; rm -f cnv_no_value.tau"
-		"the specification reads, and the run has no value for it; the input is refused.*Execution stopped on a failed step"
-		FAIL_REGEX "<:c>(:[a-z]+(\\[[0-9]+\\])?)? := |o1\\[[0-9]\\] *:=|rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
+		"o1\\[0\\] *:= 1[\r\n]"
+		FAIL_REGEX "refused|o1\\[0\\] *:= 0|rror|Assertion|Segmentation fault|terminate called" REQUIRES hostfs)
 endif()
 # (d) An update that is false at the value the run chose arrives as F, and
 # the planner that says why an update is declined is not asked: said here.
