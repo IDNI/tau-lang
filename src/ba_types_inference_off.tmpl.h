@@ -493,8 +493,8 @@ struct off_typer {
 			&& *w > pack_type_max_width<node>(own))
 		{
 			fail("`" + off_str<node>(l.get()) + "` has width "
-				+ std::to_string(*w) + ", over the cap bv-max-width = "
-				+ std::to_string(pack_type_max_width<node>(own)));
+				+ std::to_string(*w) + ", over the widest bitvector type (width "
+				+ std::to_string(pack_type_max_width<node>(own)) + ")");
 			return false;
 		}
 		if (!off_arith_type<node>(own)) {
@@ -1240,8 +1240,8 @@ struct off_typer {
 		const size_t cap = pack_type_max_width<node>(fam);
 		if (w > cap) {
 			fail("`" + off_str<node>(itm(c.item).bf) + "` needs width "
-				+ std::to_string(w) + ", over the cap bv-max-width = "
-				+ std::to_string(cap));
+				+ std::to_string(w) + ", over the widest bitvector type (width "
+				+ std::to_string(cap) + ")");
 			return false;
 		}
 		auto t = pack_type_with_width<node>(fam,
@@ -2124,7 +2124,7 @@ struct off_typer {
 	}
 
 	/// Every arithmetic operator is of a family with arithmetic, and no
-	/// width of the term is over the cap (bv-max-width), whether written or
+	/// width of the term is over the widest type, whether written or
 	/// computed.
 	void check_arith_types() {
 		for (size_t g = 0; g < segs.size(); ++g) {
@@ -2136,8 +2136,8 @@ struct off_typer {
 			tref where = segs[g].culprit ? segs[g].culprit
 				: (top_bf ? top_bf : atom);
 			fail("`" + off_str<node>(where) + "` has width "
-				+ std::to_string(*w) + ", over the cap bv-max-width = "
-				+ std::to_string(cap));
+				+ std::to_string(*w) + ", over the widest bitvector type (width "
+				+ std::to_string(cap) + ")");
 			return;
 		}
 		for (const auto& c : cons) {

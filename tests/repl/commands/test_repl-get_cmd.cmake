@@ -74,6 +74,6 @@ add_repl_test(get_cmd-spec_size_warn_off_roundtrip
 # The bare-`get` cases below name no BA in their own command text, so the pack
 # gate names bv through REQUIRES.
 add_repl_test(get_cmd-all_lists_bv-widening "get" "bv-widening: *false" REQUIRES bv)
-add_repl_test(get_cmd-all_lists_bv-max-width "get" "bv-max-width: *1024" REQUIRES bv)
+add_repl_test(get_cmd-all_lists_bv-max-width "get" "bv-max-width: *65535" REQUIRES bv)
 add_repl_test(get_cmd-bv-widening "get bv-widening" "bv-widening: *false")
-add_repl_test(get_cmd-bv-max-width "get bv-max-width" "bv-max-width: *1024")
+add_repl_test(get_cmd-bv-max-width "get bv-max-width" "bv-max-width: *65535")

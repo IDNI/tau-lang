@@ -50,7 +50,7 @@ Windows, adjust those paths.
 | `demo_2.1-solver.tau` | `solve` and `lgrs`: satisfying assignments, splitters, Tau constants, and `lgrs` refusing arithmetic |
 | `demo_2.2-solver-min_max.tau` | `solve --min` / `--max` and their long spellings `--minimum` / `--maximum`: minimum and maximum solutions, the error when none exists, over `tau`, `sbf` and `bv` |
 | `demo_2.3-solver-bitvectors.tau` | Bitvector constants, modular arithmetic, shifts and the negated bitwise operators; the `min`/`max` builtins and their refusal on `sbf`; casts and precedence; division by zero; the negated comparisons `!<`, `!>`, `!>=`; `solve --bv[8]`; the options `lgrs-max-vars`, `bv-definitional-elimination` and `bv-solve-timeout` |
-| `demo_2.4-exact_bitvector_arithmetic.tau` | The `bv-widening` option: exact (overflow-free) bitvector arithmetic, guard-free saturating `min`, casts as boundaries, the `bv-max-width` cap and its error, and a saturating stream accumulator |
+| `demo_2.4-exact_bitvector_arithmetic.tau` | The `bv-widening` option: exact (overflow-free) bitvector arithmetic, guard-free saturating `min`, casts as boundaries, the widest-type cap and its error, and a saturating stream accumulator |
 | `demo_2.5-typed_widths_and_overflow_warnings.tau` | `overflow off` and `overflow on`: the width of a term as part of its type, casts, division by 0 in each mode, the directive inside a tau constant; the overflow warnings of `realizable` and the option `overflow-warnings` |
 | `demo_3.1-interpreter_sbf.tau` | Executing specifications over `sbf` streams: the continue prompt, uninterpreted constants and definitions in a run, console and file I/O |
 | `demo_3.2-interpreter_tau.tau` | Executing specifications whose streams carry Tau specifications |
