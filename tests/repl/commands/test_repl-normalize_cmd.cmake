@@ -131,12 +131,11 @@ add_repl_test(normalize_cmd-prior_step_recurrence_no_cvc5_error
 	"%1: 1[\r\n]"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|Failed to translate the formula to cvc5")
 
-# A definition set whose unfolding grows instead of oscillating is not covered
-# here: no revisit check can catch it, only repeat_all's round cap, which is
-# unbounded pending the runtime parameter it is marked TODO (HIGH) for. Once a
-# finite cap exists, `g(x) := h(g(x)). normalize g(1)` reports
-# "did not reach a fixpoint" and belongs here (see the matching skipped case in
-# tests/unit/test_execution.cpp).
+# g(y) & y reduces back to itself after one more pass, so the expansion
+# revisits a state and says so instead of running until a limit.
+add_repl_test(normalize_cmd-self_conjunction_definition_oscillates
+	"g(x) := g(x) & x. n g(y)"
+	"oscillates" FAIL_REGEX "%1: " FLAGS --time-limit 30 TIMEOUT 60)
 
 # A definition whose head and body are both untyped is classified as a
 # predicate relation, so its head used to be recorded as a wff reference. Every
@@ -299,11 +298,11 @@ add_repl_test(normalize_cmd-fp_patterned_long_period_rule_rounds
 	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
 	"r\\[n\\]\\(x\\) := r\\[n-1\\]\\(x\\+{ 1 }:bv\\[5\\]\\)\\. hits: +[0-9]?[0-9]?[0-9]?[0-9][\r\n]"
 	FAIL_REGEX "%1: F|rror" FLAGS --benchmarks true)
-# The calls the state holds are bounded by max-enum-steps, as the
-# enumeration is.
-add_repl_test(normalize_cmd-fp_state_bounded_by_max_enum_steps
+# The calls the state holds have no count cap: max-enum-steps is retired and
+# bounds nothing, so the loop of 32 values is found with it set to 10.
+add_repl_test(normalize_cmd-fp_state_not_bounded_by_max_enum_steps
 	"${_fp_cycle5}. normalize r({0}:bv[5]) fallback T"
-	"holds more than 10 calls" FAIL_REGEX "%1: "
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|rror|holds more than"
 	FLAGS --max-enum-steps 10)
 
 # The same hang, one step removed: a FUNCTIONAL definition's argument types
@@ -829,9 +828,10 @@ add_repl_test(normalize_cmd-typed_mutual_definitions
 add_repl_test(normalize_cmd-typed_mutual_definitions_reordered
 	"h2(x):sbf := x'. g2(x):sbf := h2(g2(x)). n g2(y:sbf) = 0"
 	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
+# max-def-passes no longer bounds the expansion: it ends as without it.
 add_repl_test(normalize_cmd-typed_mutual_definitions_capped
 	"set max-def-passes 1. g2(x):sbf := h2(g2(x)). h2(x):sbf := x'. n g2(y:sbf)"
-	"did not settle within the pass cap" NO_FAIL_REGEX TIMEOUT 30)
+	"oscillates without reaching a normal form" NO_FAIL_REGEX TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_definition_terminates
 	"h2(x):sbf := x'. g2(x):sbf := h2(h2(x)). n g2(y:sbf)" ": y" TIMEOUT 30)
 add_repl_test(normalize_cmd-typed_definition_redefined

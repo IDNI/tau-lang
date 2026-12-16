@@ -101,10 +101,6 @@ uint64_t semantic_options_fingerprint() {
 	mix(lgrs_max_vars);
 	mix(max_blast_reentry_depth);
 	mix(block_squeeze_cap);
-	mix(max_def_passes);
-	mix(max_enum_steps);
-	mix(max_probe_steps);
-	mix(max_rewrite_rounds);
 	mix(max_simplify_rounds);
 	mix(bf_dependence_max_nodes);
 	mix((size_t) preprocess_placement);
