@@ -333,6 +333,27 @@ add_repl_test(solver_paths-trailing_operator_hint
 	"sat o1[t]:bv[1] = 1 &&"
 	"hint: the input ends with '&&', which needs an operand after it"
 	FAIL_REGEX "spec terminator" NO_TRACE)
+# The '>' that closes an uninterpreted constant is not a dangling operator,
+# and the ':' inside one is not a type annotation: the error is the second
+# '=', and the hint must not name another cause.
+add_repl_test(solver_paths-uconst_end_is_no_trailing_operator
+	"sat G o1[t] = = <:c>"
+	"Syntax Error: Unexpected '='"
+	FAIL_REGEX "needs an operand|unknown type annotation" NO_TRACE)
+add_repl_test(solver_paths-uconst_colon_is_no_type_annotation
+	"sat G o1[t] = = <a:b> && T"
+	"Syntax Error: Unexpected '='"
+	FAIL_REGEX "needs an operand|unknown type annotation" NO_TRACE)
+# A type the session or the line itself declares is a valid annotation; one
+# nobody declared keeps its hint.
+add_repl_test(solver_paths-declared_type_is_no_unknown_annotation
+	"type Byte = bv[8]. sat G o1[t]:Byte = = 1"
+	"Syntax Error: Unexpected '='"
+	FAIL_REGEX "unknown type annotation" NO_TRACE)
+add_repl_test(solver_paths-undeclared_type_annotation_hint
+	"sat G o1[t]:Byte = = 1"
+	"hint: unknown type annotation ':Byte'"
+	NO_TRACE NO_FAIL_REGEX)
 # The '.' is optional, so a parse error elsewhere gets no hint that it is
 # missing.
 add_repl_test(solver_paths-no_terminator_hint
