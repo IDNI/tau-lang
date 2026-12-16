@@ -147,9 +147,9 @@ bool off_has_capture(tref n) {
 }
 
 /// True when @p n holds an arithmetic operator or a call with arguments in
-/// term position: the atoms `overflow off` types by its own rule.
+/// term position: the terms a capture beside them makes refused.
 template <NodeType node>
-bool off_needs_typing(tref n) {
+bool off_has_arith_or_call(tref n) {
 	using tau = tree<node>;
 	return tau::get(n).find_top([](tref x) {
 		const auto& t = tau::get(x);
@@ -159,6 +159,19 @@ bool off_needs_typing(tref n) {
 				tau::bf_shr, tau::bf_min, tau::bf_max)
 			|| t.is(tau::bf_ref);
 	}) != nullptr;
+}
+
+/// True when @p n holds an arithmetic operator, a call with arguments in
+/// term position or a cast: the atoms `overflow off` types by its own
+/// rule. A cast has a width of its own (`(bv) x:bv[1]` is 1 bit wide,
+/// `(bv[n]) a` n bits wide), which unifying it with the rest of its atom
+/// would lose: `(bv) x:bv[1] = {1}:bv[2]` is a comparison of widths 1
+/// and 2.
+template <NodeType node>
+bool off_needs_typing(tref n) {
+	using tau = tree<node>;
+	return off_has_arith_or_call<node>(n)
+		|| tau::get(n).find_top(is<node, tau::bf_cast>) != nullptr;
 }
 
 /// The width of the type @p type: nullopt when it names no width (no

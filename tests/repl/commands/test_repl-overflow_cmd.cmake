@@ -170,6 +170,24 @@ add_repl_test(overflow_cmd-width_back_through_a_product
 	"%1: T[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-variable_annotated_elsewhere_in_the_atom
 	"overflow off. sat x:bv[8] + x = (bv[9]) x && x = {0}:bv[8]" "%1: T[\r\n]" REQUIRES bv)
+# a cast has its width without arithmetic beside it too: `(bv) a` is as
+# wide as `a`, `(bv[n]) a` is n bits wide, at most bv-max-width
+add_repl_test(overflow_cmd-cast_side_width_refused
+	"overflow off. sat (bv) x:bv[1] = {1}:bv[2]"
+	"Incompatible type information in .*expected :bv\\[1\\], found :bv\\[2\\]"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-cast_width_over_the_cap_refused
+	"overflow off. sat (bv[2000]) x:bv[1] = y"
+	"has width 2000, over the cap bv-max-width = 1024" ${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-cast_side_width_accepted
+	"overflow off. valid (bv[2]) x:bv[1] != {2}:bv[2]. sat (bv) x:bv[1] = {1}:bv[1]"
+	"%[0-9]+: T[\r\n][^%]*%[0-9]+: T[\r\n]"
+	FAIL_REGEX "%[0-9]+: F|Error|Incompatible|over the cap" REQUIRES bv)
+# the operand of a cast typed by another atom
+add_repl_test(overflow_cmd-cast_operand_typed_by_another_atom
+	"overflow off. sat (bv[8]) x = y:bv[8] && x = {1}:bv[4]"
+	"%1: T[\r\n]" FAIL_REGEX "%1: F|Error|Incompatible|not determined"
+	REQUIRES bv)
 # division, remainder and right shift keep what they must
 add_repl_test(overflow_cmd-division_by_a_wider_divisor
 	"overflow off. sat x:bv[8] / y:bv[16] = {1}:bv[8] && x = {255}:bv[8] && y = {256}:bv[16]"
