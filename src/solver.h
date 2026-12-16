@@ -97,8 +97,8 @@ result<solution<node>> lgrs(equality equality);
  * @param options The solver options; `type_id` names the algebra, and
  * `splitter_one` is needed to split a coefficient equal to 1.
  * @return A solution; nullopt when a needed splitter is missing or
- * degenerate, or the squeezed equality has no zero; an error from a BA
- * splitter.
+ * degenerate, or the squeezed equality has no zero. Returns an error if
+ * a coefficient cannot be evaluated or a BA splitter fails.
  */
 template <NodeType node>
 result<std::optional<solution<node>>> solve_minterm_system(
