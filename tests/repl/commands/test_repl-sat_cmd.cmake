@@ -814,3 +814,37 @@ add_multiline_repl_test(run_cmd-input_tuple_row_refused_then_corrected
 	"with another type than the run's[^~]*o1\\[0\\] := 1[\r\n]"
 	STDIN "type Pair = {a:tau, b:sbf}.\\ni:Pair := in console.\\nrun 1 step G(<:c>:sbf = 0 && ((i[t].a = 0) ? (o1[t]:bv[1] = 1) : (o1[t]:bv[1] = 0)))\\n{a:\"<:c>:tau != 0.\", b:\"1\"}\\n{a:\"F.\", b:\"0\"}\\nq\\nq\\n"
 	FAIL_REGEX "o1\\[0\\] := 0|Assert|Abort" REQUIRES sbf bv)
+
+# Two tau constants that define the same name differently keep their
+# definitions apart: each reads its own. Their rules were merged into one
+# list, which gives every call to the first matching rule, so the second
+# constant read the first one's definition: G(o1 = 0) met G(o1 = 0) and the
+# conjunction of two disjoint constants was not empty.
+set(_own_defs_fail "${TAU_REPL_DEFAULT_FAIL_REGEX}|ssertion|terminate called|Segmentation|Aborted|UNKNOWN")
+set(_own_defs_zero "{ f(x:sbf) := x = 0. G f(o1[t]:sbf) }:tau")
+set(_own_defs_one "{ f(x:sbf) := x = 1. G f(o1[t]:sbf) }:tau")
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_meet
+	"sat ${_own_defs_zero} & ${_own_defs_one} != 0" ": F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: T[\r\n]" REQUIRES ltlsynt sbf)
+# the symmetric difference of the two is their union, not empty
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_difference
+	"sat ${_own_defs_zero} + ${_own_defs_one} != 0" ": T[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: F[\r\n]" REQUIRES ltlsynt sbf)
+# control: the same name defined the same way by both is one definition
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_same_rules
+	"sat ${_own_defs_zero} & ${_own_defs_zero} != 0" ": T[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: F[\r\n]" REQUIRES ltlsynt sbf)
+# control: two names, nothing to keep apart
+add_repl_test(sat_cmd-constants_keep_their_own_definitions_two_names
+	"sat ${_own_defs_zero} & { g(x:sbf) := x = 1. G g(o1[t]:sbf) }:tau != 0"
+	": F[\r\n]" NO_TRACE
+	FAIL_REGEX "${_own_defs_fail}|: T[\r\n]" REQUIRES ltlsynt sbf)
+# Both constants rename: a defines f and g, b defines f and reads the
+# session's g. The two mains are the same tree, so a rename of the first
+# must not be handed to the second: b keeps its f (o1 = 1) and the session's
+# g (o2 = 1), a keeps its own (o1 = 0, o2 = 0), and they have nothing in
+# common. With one memo for both, b read a's f and a's renamed g.
+add_multiline_repl_test(sat_cmd-constants_keep_their_own_definitions_both_renamed
+	"%[0-9]+: F[\r\n]"
+	STDIN "g(x:sbf) := x = 1.\\nsat { f(x:sbf) := x = 0. g(x:sbf) := x = 0. G(f(o1[t]:sbf) && g(o2[t]:sbf)) }:tau & { f(x:sbf) := x = 1. G(f(o1[t]:sbf) && g(o2[t]:sbf)) }:tau != 0\\nq\\n"
+	FAIL_REGEX "%[0-9]+: T|rror|Assert|Abort|terminate called|Segmentation" REQUIRES ltlsynt sbf)
