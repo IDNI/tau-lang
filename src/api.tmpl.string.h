@@ -720,6 +720,10 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 		auto written = implicit_always_update_warnings<node>(i);
 		r.merge(i.update(update));
 		for (const auto& w : written) TAU_LOG_WARNING << w;
+		// An update that failed (a file of its streams cannot be opened,
+		// say) stops the run with its error, as the interpreter's own
+		// loop does: the run does not go on under the old specification.
+		if (r.has_error()) return r;
 	}
 	else warn_if_update_dropped<node>(i, output.value());
 
