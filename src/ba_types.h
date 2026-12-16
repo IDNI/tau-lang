@@ -337,16 +337,6 @@ bool pack_owns_ba_type_name(const std::string& name);
 template <NodeType node>
 bool pack_owns_ba_type(size_t ba_type_id);
 
-/**
- * @brief Refine @p type_id to its owner's default parameter if
- * underspecified, else unchanged.
- *
- * An id at or past `get_ba_type_count()` is an out-of-range report, never a
- * throw.
- */
-template <NodeType node>
-result<size_t> pack_default_ba_type(size_t type_id);
-
 /** @brief Return the first non-zero BA type id of @p term or its descendants in pre-order; 0 if none (memoized under `TAU_CACHE`). */
 template <NodeType node>
 size_t find_ba_type (tref term);
