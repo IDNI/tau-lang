@@ -1235,6 +1235,13 @@ add_repl_test(overflow_cmd-width_back_into_the_right_factor
 	"overflow off. solve y:bv[16] = {2}:bv[8] * x && y = {400}:bv[16]"
 	"x := [{] 200 [}]:bv\\[8\\]"
 	FAIL_REGEX "Error|not determined|o solution" REQUIRES bv)
+add_repl_test(overflow_cmd-operand_requires_width_zero
+	"overflow off. sat x:bv[8] * y = {1}:bv[8]. n z << {3} = w:bv[3]"
+	"no positive width fits `y` in `x:bv\\[8\\]\\*y`[.] The operation requires width 0.*no positive width fits `z` in `z<<[{] 3 [}]`[.] The operation requires width 0"
+	${_err} REQUIRES bv)
+add_repl_test(overflow_cmd-products_with_typed_and_untyped_zero
+	"overflow off. valid x:bv[8] * 0 = 0:bv[8]. valid x:bv[8] * 0:bv[2] = 0:bv[10]"
+	"%1: T[\r\n].*%1: T[\r\n]" FAIL_REGEX "Error|: F[\r\n]" REQUIRES bv)
 add_repl_test(overflow_cmd-no_width_fits
 	"overflow off. n x * x = y:bv[3]. n {2}:bv[8] * x = y:bv[4]. n x << {5} = y:bv[3]"
 	"the width of `x` in `x\\*x = y` is not determined.*the width of `x` in `[{] 2 [}]:bv\\[8\\]\\*x = y` is not determined.*the width of `x` in `x<<[{] 5 [}] = y` is not determined"
