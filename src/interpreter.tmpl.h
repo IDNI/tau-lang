@@ -1794,6 +1794,93 @@ static void keep_flags_apart(std::vector<htrefs>& parts, size_t k) {
 		"parts: " << LOG_VAL(parts[k]);
 }
 
+/** @internal @copydoc interpreter::prepare_safety_clause @endinternal */
+template <NodeType node>
+result<interpreter<node>> interpreter<node>::prepare_safety_clause(
+	tref clause, const io_context<node>& ctx_eff,
+	std::vector<std::pair<htref, htref>> clause_constants,
+	const std::optional<ltl_aba_solution<node>>& ltl_sol,
+	const std::vector<std::string>& since_aux_anchor, bool& rejected)
+{
+	result<interpreter<node>> r;
+	union_find_with_sets<decltype(stream_comp), node> output_partition(stream_comp);
+	auto spec_partition = create_spec_partition(clause, output_partition);
+	std::vector<htrefs> ubt_ctn;
+	const int_t aw_warm_up =
+		always_lookback_of_clause<node>(clause);
+	auto failure = check_clause_parts(spec_partition,
+		[&](const auto& part) {
+			tref clause_t = part.first->get();
+			return get_executable_spec(clause_t, 0, &clause_constants,
+				aw_warm_up);
+		},
+		[&](auto&& checked) {
+			tref part = checked.value();
+			r.merge(std::move(checked));
+			ubt_ctn.push_back({ tree<node>::geth(part) });
+			keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1);
+		},
+		[](const auto& part) { return TAU_TO_STR(part.first->get()); });
+	rejected = failure.has_value();
+	if (failure) {
+		r.append(std::move(*failure));
+		return r;
+	}
+	// All parts of spec are realizable; each starts with a single
+	// alternative (I1).
+	std::vector<std::pair<htrefs, htref>> spec_parts;
+	spec_parts.reserve(spec_partition.size());
+	for (auto& [spec_part, out_rep] : spec_partition)
+		spec_parts.emplace_back(htrefs{ spec_part }, out_rep);
+	assignment<node> memory;
+	auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
+		memory, ctx_eff };
+	i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
+	i.constants_ = std::move(clause_constants);
+
+	// Cache the LTL synthesis solution (if any) for downstream
+	// introspection of the Mealy strategy. Empty for pure-safety /
+	// pure-past-LTL specs that bypassed solve_ltl_aba.
+	i.cached_solution = ltl_sol;
+
+	// LA-N3: anchor the inner-S auxiliaries of the pure-past
+	// compile-away at t = formula_time_point - 1 (S(-1) = false).
+	// Kept on the interpreter so reset() can re-seed.
+	i.since_aux_anchor_ = since_aux_anchor;
+	TAU_TRY_VOID(i.seed_since_aux_bits());
+
+	// A multi-state Mealy strategy's G body (encode_mealy_as_safety)
+	// is enforced from formula_time_point on; the warm-up steps before
+	// it get a fixed-time entry that starts the machine in its initial
+	// state and takes one transition per step. It is a bare ubt_ctn
+	// part, which get_ubt_ctn_at instantiates per step (past times from
+	// memory, future ones eliminated).
+	if constexpr (pack_can_host_bool<node>())
+	if (ltl_sol && ltl_sol->aut.num_states > 1
+			&& i.formula_time_point >= 1) {
+		const size_t k = ltl_sol->aut.num_states;
+		std::vector<std::string> sv_names;
+		for (size_t j = 0; j < k; ++j)
+			sv_names.push_back(
+				"o__ltl_ms" + std::to_string(j) + "__");
+		TAU_TRY(tref warmup, encode_mealy_warmup<node>(*ltl_sol,
+			sv_names, i.formula_time_point));
+		if (warmup)
+		{
+			// IN-N11: every ubt_ctn part needs its original_spec
+			// entry; the warm-up part is never revised, so it has
+			// no representative.
+			i.ubt_ctn.push_back(htrefs{
+				tree<node>::geth(warmup) });
+			i.original_spec.emplace_back(htrefs{
+				tree<node>::geth(warmup) }, nullptr);
+			i.compute_lookback_and_initial();
+		}
+	}
+
+	return r.with_assert_check_value(std::move(i));
+}
+
 /** @internal @copydoc interpreter::make_interpreter @endinternal */
 template <NodeType node>
 result<interpreter<node>>
@@ -2466,33 +2553,16 @@ post_normalization:
 	}
 	for (tref clause : clauses_to_try) {
 		LOG_DEBUG << "Clause to make executable: " << LOG_FM(clause);
-		union_find_with_sets<decltype(stream_comp), node> output_partition(stream_comp);
-		auto spec_partition = create_spec_partition(clause, output_partition);
-		std::vector<htrefs> ubt_ctn;
-		std::vector<std::pair<htref, htref>> clause_constants
-			= spec_constants;
-		const int_t aw_warm_up =
-			always_lookback_of_clause<node>(clause);
-		auto failure = check_clause_parts(spec_partition,
-			[&](const auto& part) {
-				tref clause_t = part.first->get();
-				return get_executable_spec(clause_t, 0, &clause_constants,
-					aw_warm_up);
-			},
-			[&](auto&& checked) {
-				tref part = checked.value();
-				r.merge(std::move(checked));
-				ubt_ctn.push_back({ tree<node>::geth(part) });
-				keep_flags_apart<node>(ubt_ctn, ubt_ctn.size() - 1);
-			},
-			[](const auto& part) { return TAU_TO_STR(part.first->get()); });
-		if (failure) {
-			// Need to try next clause
+		bool rejected = false;
+		auto prepared = prepare_safety_clause(clause, ctx_eff,
+			spec_constants, ltl_sol, since_aux_anchor, rejected);
+		if (rejected) {
 			LOG_DEBUG << "Clause rejected, a part has no executable "
 				"spec: " << LOG_FM(clause);
-			clause_failures.emplace_back(clause, std::move(*failure));
+			clause_failures.emplace_back(clause, std::move(prepared).report());
 			continue;
 		}
+		TAU_TRY(auto i, std::move(prepared));
 		// Every constant of the specification gets its value before the
 		// first step: a constant is one symbol of the signature, one value
 		// for the whole run. One that no part reads any more (folded away
@@ -2507,7 +2577,7 @@ post_normalization:
 				return u ? tau::get(u).get_string() : std::string{};
 			};
 			std::vector<std::string> valued;
-			for (const auto& cv : clause_constants)
+			for (const auto& cv : i.constants_)
 				valued.push_back(name_of(cv.first->get()));
 			trefs unvalued;
 			for (tref c : constants_deep<node>(spec_as_given)) {
@@ -2521,64 +2591,11 @@ post_normalization:
 				TAU_TRY(auto defaults, choose_constant_values<node>(
 					tau::_T(), unvalued));
 				for (const auto& cv : defaults)
-					clause_constants.push_back(cv);
+					i.constants_.push_back(cv);
 			}
 		}
-		// All parts of spec are realizable; each starts with a single
-		// alternative (I1).
-		std::vector<std::pair<htrefs, htref>> spec_parts;
-		spec_parts.reserve(spec_partition.size());
-		for (auto& [spec_part, out_rep] : spec_partition)
-			spec_parts.emplace_back(htrefs{ spec_part }, out_rep);
-		assignment<node> memory;
-		auto i = interpreter{ ubt_ctn, spec_parts, output_partition,
-			memory, ctx_eff };
-		i.bool_carrier_ = get_ba_type_id<node>(bool_carrier_type<node>());
-		// the values the run chose, in the order of the text, printed
-		// once the run is accepted
-		i.constants_ = std::move(clause_constants);
 		i.constant_order_ = constant_order;
 		i.text_constants_ = text_constants;
-
-		// Cache the LTL synthesis solution (if any) for downstream
-		// introspection of the Mealy strategy. Empty for pure-safety /
-		// pure-past-LTL specs that bypassed solve_ltl_aba.
-		i.cached_solution = ltl_sol;
-
-		// LA-N3: anchor the inner-S auxiliaries of the pure-past
-		// compile-away at t = formula_time_point - 1 (S(-1) = false).
-		// Kept on the interpreter so reset() can re-seed.
-		i.since_aux_anchor_ = since_aux_anchor;
-		TAU_TRY_VOID(i.seed_since_aux_bits());
-
-		// A multi-state Mealy strategy's G body (encode_mealy_as_safety)
-		// is enforced from formula_time_point on; the warm-up steps before
-		// it get a fixed-time entry that starts the machine in its initial
-		// state and takes one transition per step. It is a bare ubt_ctn
-		// part, which get_ubt_ctn_at instantiates per step (past times from
-		// memory, future ones eliminated).
-		if constexpr (pack_can_host_bool<node>())
-		if (ltl_sol && ltl_sol->aut.num_states > 1
-				&& i.formula_time_point >= 1) {
-			const size_t k = ltl_sol->aut.num_states;
-			std::vector<std::string> sv_names;
-			for (size_t j = 0; j < k; ++j)
-				sv_names.push_back(
-					"o__ltl_ms" + std::to_string(j) + "__");
-			TAU_TRY(tref warmup, encode_mealy_warmup<node>(*ltl_sol,
-				sv_names, i.formula_time_point));
-			if (warmup)
-			{
-				// IN-N11: every ubt_ctn part needs its original_spec
-				// entry; the warm-up part is never revised, so it has
-				// no representative.
-				i.ubt_ctn.push_back(htrefs{
-					tree<node>::geth(warmup) });
-				i.original_spec.emplace_back(htrefs{
-					tree<node>::geth(warmup) }, nullptr);
-				i.compute_lookback_and_initial();
-			}
-		}
 
 		// rebuild io streams according to the SELECTED clause:
 		// collecting from the whole spec would open (and truncate) file
@@ -3546,9 +3563,16 @@ struct data_game_step_provider : step_provider<node> {
 	bool unrealizable_after_reset = false;
 	// what solving it again reported
 	report reset_report;
-	void reset() override {
-		const bool solve_from_start = spec
-			&& (offset || unsolved_after_reset);
+	// Only the interpreter can install a safety encoding. A standalone
+	// provider has no partition or anchor memory of its own.
+	using safety_encoding = std::tuple<tref,
+		std::optional<ltl_aba_solution<node>>, std::vector<std::string>>;
+	bool needs_restart() const {
+		return spec && (offset || unsolved_after_reset);
+	}
+	void reset() override { (void)reset_from_start(needs_restart()); }
+	std::optional<safety_encoding> reset_from_start(bool solve_from_start) {
+		std::optional<safety_encoding> encoding;
 		unsolved_after_reset = unrealizable_after_reset = false;
 		reset_report = {};
 		if (solve_from_start) {
@@ -3558,6 +3582,8 @@ struct data_game_step_provider : step_provider<node> {
 				&next, true, &unrealizable);
 			if (full.has_value() && next) strategy = std::move(next);
 			else {
+				if (full.has_value() && !unrealizable && std::get<0>(*full))
+					encoding.emplace(std::move(*full));
 				unsolved_after_reset = true;
 				// The flag refutes the spec with or without a value, as
 				// make_interpreter reads it. Without it, a refutation
@@ -3571,7 +3597,8 @@ struct data_game_step_provider : step_provider<node> {
 		offset = 0;
 		found.clear();
 		ledger = fresh_element_ledger{};
-		strategy->reset();
+		if (!unsolved_after_reset) strategy->reset();
+		return encoding;
 	}
 };
 
@@ -8281,28 +8308,120 @@ tref interpreter<node>::with_played_values(tref fm) const {
 template <NodeType node>
 result<void> interpreter<node>::reset() {
 	bool_carrier_scope<node> carrier(bool_carrier_);
-	// Clear the execution snapshot; preserve spec / streams / cached_solution.
-	memory.clear();
-	history_.clear();
-	past_carry_.clear();
-	time_point = 0;
-	formula_time_point = 0;
-	final_system = false;
-	step_spec.clear();
-	step_spec_cut_.clear();
-	// The step-spec memo remembers the time point step_spec was built
-	// for; with time_point back at 0 a stale memo of 0 would make the
-	// next calculate_initial_spec return early on the EMPTY step_spec,
-	// and the "complete outputs" fallback would then emit default-zero
-	// outputs that poison every lookback read.
-	step_spec_time_point_ = -1;
-	announced_step_ = -1;
-	chosen_alt_.clear();
-	last_outputs_.clear();
-	// Recompute lookback from ubt_ctn (unchanged) so calculate_initial_spec
-	// will rebuild step_spec on the next step().
+	auto clear_snapshot = [&]() {
+		memory.clear();
+		history_.clear();
+		past_carry_.clear();
+		time_point = 0;
+		formula_time_point = 0;
+		final_system = false;
+		step_spec.clear();
+		step_spec_cut_.clear();
+		// The step-spec memo remembers the time point step_spec was built
+		// for; with time_point back at 0 a stale memo of 0 would make the
+		// next calculate_initial_spec return early on the EMPTY step_spec,
+		// and the "complete outputs" fallback would then emit default-zero
+		// outputs that poison every lookback read.
+		step_spec_time_point_ = -1;
+		announced_step_ = -1;
+		chosen_alt_.clear();
+		last_outputs_.clear();
+	};
+	using game_provider = data_game_step_provider<node>;
+	using composite = composite_step_provider<node>;
+	using game_ptr = std::shared_ptr<game_provider>;
+	game_ptr restart;
+	std::optional<typename game_provider::safety_encoding> encoding;
+	// Prepare a revised strategy before changing the current snapshot.
+	// A part that already starts at step zero can wait until commit.
+	auto prepare = [&](const game_ptr& game, tref fm) {
+		restart = std::make_shared<game_provider>(game->strategy, fm);
+		encoding = restart->reset_from_start(true);
+	};
+	if (auto game = std::dynamic_pointer_cast<game_provider>(provider_);
+		game && game->needs_restart())
+		prepare(game, game->spec->get());
+	else if (auto group = std::dynamic_pointer_cast<composite>(provider_)) {
+		auto parts = group->parts;
+		for (auto& part : parts) {
+			if (!part->needs_restart()) continue;
+			prepare(part, part->spec->get());
+			if (encoding) {
+				// A safety partition runs in the interpreter, never inside
+				// one part. Rebuild the conjunction so every other output
+				// group still contributes its obligations.
+				if (parts.size() > 1) {
+					prepare(part, provider_spec_fm<node>(provider_));
+					if (!encoding && restart->unsolved_after_reset) {
+						result<void> r;
+						r.append(std::move(restart->reset_report));
+						return r.with_error(restart->unrealizable_after_reset
+							? code::unsat : last_error_code(r.report())
+								.value_or(code::solver_error),
+							"cannot restart the revised output groups together");
+					}
+				}
+				break;
+			}
+			part = std::move(restart);
+		}
+		if (!restart) {
+			for (size_t j = 0; j < parts.size(); ++j)
+				if (parts[j] == group->parts[j]) parts[j]->reset();
+			group->parts = std::move(parts);
+		}
+	} else if (provider_) provider_->reset();
+	if (restart) {
+		if (encoding) {
+			// Synthesis gave an executable safety formula instead of a
+			// strategy. The file positions and revision count still belong
+			// to this run. Only the state used to execute it changes.
+			result<void> r;
+			r.append(std::move(restart->reset_report));
+			auto& [safety, solution, anchors] = *encoding;
+			TAU_TRY(tref normalized, normalizer<node>(safety));
+			std::vector<std::pair<tref, report>> failures;
+			for (tref clause : expression_paths<node>(normalized)) {
+				bool rejected = false;
+				auto prepared = prepare_safety_clause(clause, ctx,
+					constants_, solution, anchors, rejected);
+				if (rejected) {
+					failures.emplace_back(clause, std::move(prepared).report());
+					continue;
+				}
+				TAU_TRY(auto state, std::move(prepared));
+				for (auto& [candidate, rep] : failures)
+					append_rejected_candidate(r, "the safety clause has no "
+						"executable continuation", TAU_TO_STR(candidate),
+						std::move(rep));
+				clear_snapshot();
+				ubt_ctn = std::move(state.ubt_ctn);
+				original_spec = std::move(state.original_spec);
+				output_partition = std::move(state.output_partition);
+				memory = std::move(state.memory);
+				cached_solution = std::move(state.cached_solution);
+				cached_solution_stale_ = false;
+				since_aux_anchor_ = std::move(state.since_aux_anchor_);
+				provider_ = std::make_shared<solve_step_provider<node>>();
+				compute_lookback_and_initial();
+				return r.with_value();
+			}
+			for (auto& failure : failures) r.append(std::move(failure.second));
+			demote_errors_with_code(r.report(), code::unsat);
+			return r.with_error(last_error_code(r.report())
+				.value_or(code::solver_error), "the safety formula of the "
+				"revised specification cannot be executed after reset");
+		}
+		if (!restart->unsolved_after_reset) {
+			cached_solution.reset();
+			if (restart->strategy->view)
+				cached_solution = *restart->strategy->view;
+		}
+		provider_ = std::move(restart);
+	}
+	clear_snapshot();
+	// A new strategy can require a different lookback.
 	compute_lookback_and_initial();
-	if (provider_) provider_->reset();
 	// LA-N3: make_interpreter pre-populated `memory` with the inner-S
 	// auxiliary anchors; a reset() that only cleared `memory` lost them.
 	return seed_since_aux_bits();

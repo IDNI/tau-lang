@@ -454,6 +454,108 @@ TEST_SUITE("[IAX-MEALY: Mealy strategy]") {
 			CHECK(s.value() < k);
 		}
 	}
+
+	TEST_CASE("reset plays a safety encoding of the revised data game"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		struct node_cap {
+			size_t saved = data_game_test_max_nodes;
+			void set(size_t limit) {
+				option_change_guard<node_t> guard;
+				data_game_test_max_nodes = limit;
+			}
+			~node_cap() { set(saved); }
+		} cap;
+		cap.set(0);
+		using runtime = api<node_t>;
+		struct restore_composition {
+			bool saved = runtime::get_ltl_compositional();
+			~restore_composition() { runtime::set_ltl_compositional(saved); }
+		} composition;
+		bool split = false;
+		SUBCASE("one game") {}
+		SUBCASE("a revision of one of two output groups") { split = true; }
+		runtime::set_ltl_compositional(split);
+		interpreter_options options;
+		options.input_remaps["i119"] = std::make_shared<vector_input_stream>(
+			strings(10, "1"));
+		auto echo = std::make_shared<vector_output_stream>();
+		options.output_remaps["o119"] = echo;
+		std::string spec =
+			"(always o1[t]:bv[1] != o1[t-1]:bv[1]) "
+			"&& (sometimes o2[t]:bv[1] = 1) "
+			"&& (always o119[t]:bv[1] = i119[t]:bv[1])";
+		if (split)
+			spec += " && (G(F(o121[t]:bv[1] = 1))) "
+				"&& (G(o121[t]:bv[1] != o121[t-1]:bv[1]))";
+		auto i = runtime::get_interpreter(spec + ".", options);
+		REQUIRE_MESSAGE(i.has_value(), report_text(i));
+		REQUIRE(i->plays_data_game());
+		auto step = [&]() {
+			auto out = runtime::step_noninteractive(*i);
+			REQUIRE_MESSAGE(out.has_value(), report_text(out));
+			return std::move(out.value());
+		};
+		for (size_t t = 0; t < 2; ++t)
+			REQUIRE(step().contains({ "o1", t }));
+		// Touch the group of o2, leaving the group of o121 alone.
+		tref update = parse_formula(split
+			? "(G(o120[t]:bv[1] = 1)) && F(o2[t]:bv[1] = 1)"
+			: "always o120[t]:bv[1] = 1");
+		REQUIRE(update != nullptr);
+		auto accepted = i->update(update);
+		REQUIRE_MESSAGE(accepted.has_value(), report_text(accepted));
+		REQUIRE(accepted.value());
+		REQUIRE(runtime::spec_revision(*i) == 1);
+		REQUIRE(i->plays_data_game());
+
+		// The revised formula still has a Mealy encoding at this cap.
+		cap.set(1);
+		const std::string revised_spec = i->current_spec();
+		tref revised = parse_formula(revised_spec.c_str());
+		REQUIRE(revised != nullptr);
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		bool unrealizable = false;
+		auto full = ltl_to_safety_formula_full<node_t>(revised,
+			&strategy, true, &unrealizable);
+		REQUIRE_MESSAGE(full.has_value(), report_text(full));
+		REQUIRE_FALSE(unrealizable);
+		REQUIRE_FALSE(strategy);
+		REQUIRE(std::get<0>(full.value()) != nullptr);
+		REQUIRE(std::get<1>(full.value()).has_value());
+		CHECK(std::get<1>(full.value())->aut.num_states > 1);
+
+		for (int restart = 1; restart <= 2; ++restart) {
+			CAPTURE(restart);
+			const size_t before = echo->get_values().size();
+			auto reset = i->reset();
+			REQUIRE_MESSAGE(reset.has_value(), report_text(reset));
+			std::string previous, other;
+			for (size_t t = 0; t < 4; ++t) {
+				auto out = step();
+				auto phase = out.find({ "o1", t });
+				REQUIRE(phase != out.end());
+				CHECK(out.contains({ "o2", t }));
+				if (split) {
+					auto untouched = out.find({ "o121", t });
+					REQUIRE(untouched != out.end());
+					if (t > 0) CHECK(untouched->second != other);
+					other = untouched->second;
+				}
+				if (t > 0) {
+					CHECK(phase->second != previous);
+					REQUIRE(out.contains({ "o119", t }));
+					CHECK(out.at({ "o119", t }) == "1");
+					REQUIRE(out.contains({ "o120", t }));
+					CHECK(out.at({ "o120", t }) == "1");
+				}
+				previous = phase->second;
+			}
+			const auto values = echo->get_values();
+			REQUIRE(values.size() == before + 4);
+			CHECK(values.back() == "1");
+		}
+	}
 #endif
 
 }
