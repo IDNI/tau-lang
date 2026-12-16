@@ -4468,7 +4468,9 @@ with console input (and output) of the form:
 ```
 
 A key may be quoted (`{ "a": "1", "b": "0" }`); a member's value is always
-quoted. The wire literal is complete on its own line. Like every stream value, a
+quoted. Write a double quote inside a value twice. For example,
+`{ a: "say ""yes""" }` carries the text `say "yes"`. A backslash denotes itself.
+The wire literal is complete on its own line. Like every stream value, a
 `tau`-valued one included, it needs no terminating period. File streams work the same way, one wire
 literal per line.
 

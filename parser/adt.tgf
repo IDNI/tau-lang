@@ -8,6 +8,7 @@ member_value => member_key _ ':' _ (leaf_value | tuple_value).
 member_key   => member_name | '"' member_name '"'.
 member_name  => chars.
 leaf_value   => '"' value_chars '"'.
-value_chars  => (printable & ~'"')*.
+# Inside a value two quotes denote one quote. Backslashes stay literal.
+value_chars  => ((printable & ~'"') | '"' '"')*.
 chars        => alpha (alnum | '_')*.
 _            => space*.
