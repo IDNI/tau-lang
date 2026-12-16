@@ -3351,9 +3351,12 @@ hence, omitting the `index`. For example, using the recurrence relation `h` from
 we can call the fix point by typing into [REPL](#the-tau-repl) `normalize h(x,y,z,w)`.
 A relation with a type takes it on the call: after the `rotate` rules above,
 `rotate(x,y,z):sbf` is a fixpoint call, while `rotate(x,y,z)` is refused with "the
-call disagrees with the argument types of its definition". A call with an index and a
-`fallback` clause is refused, and so is a fixpoint call of a relation with two indexes
-or more, of one with initial conditions only, or of a cyclic one.
+call disagrees with the argument types of its definition".
+The call of a relation with several indexes follows its first index, its other
+indexes at 0: after `g[0, 0](Y) := Y = 0` and `g[n, 0](Y) := g[n-1, 0](Y)`,
+`normalize g(Y)` gives `Y = 0`, the value of `g[i, 0](Y)` at every `i`.
+A call with an index and a `fallback` clause is refused, and so is a fixpoint
+call of a relation with initial conditions only, or of a cyclic one.
 
 Not all recurrence relations have a fixpoint. The enumeration of the successive
 steps may instead enter a loop, and the optional `fallback` clause says what to
