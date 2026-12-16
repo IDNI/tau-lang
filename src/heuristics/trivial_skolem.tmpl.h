@@ -1,5 +1,7 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
+#include <limits>
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "trivial_skolem"
 
@@ -244,7 +246,8 @@ bool trivial_skolem_atom_boundary(tref n) {
  * @tparam node Tree node type.
  * @param fm Formula to scan.
  * @param var Variable to count occurrences of.
- * @return The number of syntactic occurrences of @p var in @p fm.
+ * @return The number of syntactic occurrences of @p var in @p fm,
+ * capped at the largest size_t.
  *
  * @par Example
  * @code{.cpp}
@@ -280,8 +283,14 @@ size_t trivial_skolem_count_occurrences(tref fm, tref var) {
 		}
 		// as subtrees, see trivial_skolem_invert_term
 		size_t total = tree<node>::subtree_equals(n, var) ? 1 : 0;
-		for (tref child : tree<node>::get(n).children())
-			total += memo.at(child);
+		// Shared subtrees can have exponentially many paths. Wrapping
+		// to one would allow elimination of a repeated variable.
+		constexpr auto limit = std::numeric_limits<size_t>::max();
+		for (tref child : tree<node>::get(n).children()) {
+			const size_t count = memo.at(child);
+			if (count > limit - total) { total = limit; break; }
+			total += count;
+		}
 		memo.emplace(n, total);
 		todo.pop_back();
 	}
