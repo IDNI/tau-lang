@@ -5240,7 +5240,16 @@ result<tref> interpreter<node>::read_input_constants(tref value) {
 		if (!tau::subtree_equals(built->get(), value)) continue;
 		tref m = unpack_tau_constant<node>(read);
 		if (!m && tau::get(read).equals_0()) m = tau::_F();
-		if (m) run_input_texts_.emplace_back(tau::geth(m), text);
+		if (!m) break;
+		// An input read again as the same formula from the same text
+		// adds nothing (input_texts_of finds the first such pair): kept
+		// once, so a run that reads the same input at every step does
+		// not grow this list, nor the scan of every update, with its
+		// length.
+		if (std::ranges::none_of(run_input_texts_, [&](const auto& kept) {
+			return tau::subtree_equals(kept.first->get(), m)
+				&& tau::subtree_equals(kept.second->get(), text->get());
+		})) run_input_texts_.emplace_back(tau::geth(m), text);
 		break;
 	}
 	return r.with_value(read);

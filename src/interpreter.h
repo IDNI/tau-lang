@@ -757,7 +757,7 @@ struct interpreter : live_registry<interpreter<node>> {
 	/// (with its values in), with the main formula of its text as written:
 	/// an update, at the step it arrives or later, takes the order of its
 	/// values from its own text (plan_update, input_texts_of). Kept for
-	/// the whole run.
+	/// the whole run, each pair once.
 	std::vector<std::pair<htref, htref>> run_input_texts_;
 	/// The texts as written of the inputs @p fm came from
 	/// (run_input_texts_): the one the run read as @p fm, else those that
@@ -1425,6 +1425,10 @@ private:
 	/// a rejected one. Lets a caller detect that `current_spec_fm()`
 	/// changed without diffing it.
 	size_t spec_revision() const { return spec_revision_; }
+
+	/// @brief Number of distinct input texts the run keeps for the order
+	/// of the values of its updates (run_input_texts_).
+	size_t run_input_texts_size() const { return run_input_texts_.size(); }
 
 	/// @brief Dump interpreter state (spec, step spec, memory) to @p os.
 	std::ostream& dump(std::ostream& os) const;
