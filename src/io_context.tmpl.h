@@ -855,6 +855,12 @@ inline result<void> adt_validate_collect(const adt_shape_node& shape,
 			return r.with_error(code::parse_error, "ADT wire: expected a "
 				"leaf value, got a nested object",
 				{{label::path, adt_path_str(path)}});
+		// An empty value is no value: interpreter::read() takes an empty
+		// leaf for the end of the input, as a plain stream's empty value
+		// is refused with a parse error.
+		if (wv.leaf.empty())
+			return r.with_error(code::parse_error, "ADT wire: empty "
+				"leaf value", {{label::path, adt_path_str(path)}});
 		out[path] = wv.leaf;
 		return r.with_value();
 	}

@@ -216,6 +216,14 @@ add_multiline_repl_test(adt-run_retry_on_bad_tuple_value
 	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}"
 	NO_FAIL_REGEX STDIN "type Point = {a: sbf, b: sbf}. i:Point := in console. o:Point := out console. run o[0] = i[0].\\nnot a tuple literal\\n{ a: \"1\", b: \"0\" }\\nq\\n")
 
+# An empty quoted member value is refused like a malformed tuple, and the
+# same time point is asked again. It used to reach the interpreter as an
+# empty value, which a stream's reader takes for the end of the input, so
+# the run ended quietly at step 0 and the next line was never read.
+add_multiline_repl_test(adt-run_empty_leaf_is_refused
+	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}"
+	NO_FAIL_REGEX STDIN "type Point = {a: sbf, b: sbf}. i:Point := in console. o:Point := out console. run always o[t] = i[t].\\n{ a: \"\", b: \"1\" }\\n{ a: \"1\", b: \"0\" }\\nq\\n")
+
 # ANY get_applied()-driven REPL command after an ADT-typed `run` in the
 # same session used to crash: SIGABRT (Debug) / SIGSEGV (Release).
 # repl_evaluator's `type_defs`/`rr_defs`/`io_defs` (repl_evaluator.h) stored
