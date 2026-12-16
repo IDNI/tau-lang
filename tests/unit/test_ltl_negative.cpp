@@ -308,6 +308,26 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 			"did you mean") == std::string::npos);
 	}
 
+	TEST_CASE("NEG-HINT-11: a line with a huge run still gets a hint, not a crash") {
+		// std::regex recurses once per character of a repeated run; a
+		// million-letter type name or a million spaces after an operator
+		// used to overflow the stack on a line that merely failed to parse.
+		const std::string name(1000000, 'a');
+		CHECK_NOTHROW((void) classify_parse_error<node<bas_pack>>(
+			"sat o1[t]:" + name + " = = 1"));
+		CHECK_NOTHROW((void) classify_parse_error<node<bas_pack>>(
+			"sat o1[t] = " + std::string(1000000, ' ') + "= = 1"));
+		// the checks that do not use a regex still answer
+		CHECK(classify_parse_error<node<bas_pack>>(
+			std::string(1000000, ' ') + "sat (o1[t] = 0")
+			== "the '(' at 1:1000005 is not closed");
+		// control: the same lines with short runs keep their hints
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t]:mytype = = 1")
+			.find("unknown type annotation ':mytype'") != std::string::npos);
+		CHECK(classify_parse_error<node<bas_pack>>("sat o1[t] =    ")
+			== "the input ends with '=', which needs an operand after it");
+	}
+
 	TEST_CASE("NEG-HINT-10: command words") {
 		CHECK(near_command_word("sovle") == "solve");
 		CHECK(near_command_word("normalise") == "normalize");
