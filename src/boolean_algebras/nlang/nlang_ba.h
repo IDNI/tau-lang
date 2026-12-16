@@ -483,9 +483,25 @@ inline result<nlang_ba> nlang_splitter(const nlang_ba& x,
 	result<nlang_ba> r;
 	if (x.fm->k == K::bot) return r.with_value(nlang_ba::bottom());
 	if (x.fm->k == K::or_) {
-		nlang_ba lhs;
-		lhs.fm = x.fm->lhs;
-		return r.with_value(std::move(lhs));
+		// The left operand is a proper part only when it is not empty and
+		// the right one adds to it. Decide what the structure shows: an
+		// empty operand leaves x equal to the other one, a full operand
+		// makes x full, and an operand equal to the other adds nothing.
+		auto part = [](const nlang_ba::fptr& f) {
+			nlang_ba p;
+			p.fm = f;
+			return p;
+		};
+		const auto& lhs = x.fm->lhs;
+		const auto& rhs = x.fm->rhs;
+		if (nlang_syntactic_is_constant(lhs, false))
+			return nlang_splitter(part(rhs), splitter_type::lower);
+		if (nlang_syntactic_is_constant(rhs, false)
+			|| part(lhs).to_string() == part(rhs).to_string())
+			return nlang_splitter(part(lhs), splitter_type::lower);
+		if (!nlang_syntactic_is_constant(lhs, true)
+			&& !nlang_syntactic_is_constant(rhs, true))
+			return r.with_value(part(lhs));
 	}
 	auto stronger = llm_stronger_statement(x.to_string());
 	if (stronger.has_error()) { r.merge(std::move(stronger)); return r; }
