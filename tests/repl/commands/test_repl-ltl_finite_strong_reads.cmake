@@ -226,6 +226,22 @@ edge_silent_test(silent_starred
 edge_silent_test(silent_infinite
 	"sat G(o1[t]:bv[1] = o1[t+1]:bv[1])" infinite)
 
+# A read is named once per line, not once per session: one command warns
+# once, and an equal command on a later line, also after a reset, warns again.
+set(_twice "${_asked}.*${_asked}")
+add_repl_test(ltl_finite_strong_reads-warns_once_per_command
+	"sat G(o1[t]:bv[1] = o1[t+1]:bv[1])"
+	"${_asked}" FAIL_REGEX "${_twice}" NO_TRACE ENV TAU_LTL_SEMANTICS=finite
+	REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_finite_strong_reads-warns_again_equal_command
+	"${_twice}"
+	"sat G(o1[t]:bv[1] = o1[t+1]:bv[1])" "sat G(o1[t]:bv[1] = o1[t+1]:bv[1])"
+	NO_FAIL_REGEX ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+add_multiline_repl_test(ltl_finite_strong_reads-warns_again_after_reset
+	"${_twice}"
+	"sat G(o1[t]:bv[1] = o1[t+1]:bv[1])" "reset" "sat G(o1[t]:bv[1] = o1[t+1]:bv[1])"
+	NO_FAIL_REGEX ENV TAU_LTL_SEMANTICS=finite REQUIRES ltlsynt bv)
+
 # From the third review: a comparison under a quantifier of data, whose
 # elimination folds it; a fixed and a forward read of one stream, one value
 # at step 0; a star at step 0, which marks nothing; a formula read under
