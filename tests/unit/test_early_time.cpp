@@ -327,6 +327,15 @@ TEST_SUITE("rewrite_explicit_time") {
 			"(G ([t != 5] -> o1[t] = 1)) && (G o2[t] = o2[t-1])") );
 	}
 
+	// A future operator in the formula of `-φ` is no statement of the
+	// formula around it: a top-level `-φ` is a bare conjunct, not refused
+	TEST_CASE("a semantic negation of a statement is a bare conjunct") {
+		CHECK( refusal(written("(G o1[t-1] = 0) && -(G i1[t] = 0)"))
+			.empty() );
+		CHECK( refusal(written("(G o1[t-1] = 0) && -(F i1[t] = 0)"))
+			.empty() );
+	}
+
 	TEST_CASE("a sometimes statement starts at its own lookback") {
 		CHECK( rewritten("F o1[t-2] = 1") == "F o1[t] = 1." );
 		CHECK( rewrite_round_trips("F ([t != 4] && o1[t-2] = 1)") );
