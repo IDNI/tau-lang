@@ -87,3 +87,11 @@ add_raw_repl_test(io_definition_cmd-rejected_update_keeps_output_file
 	"printf 'keep me\\n' > io_def_kept.txt && rm -f io_def_no_such_input.txt && printf 'o2 : bv[8] := out file(\"io_def_kept.txt\").\\ni2 : bv[8] := in file(\"io_def_no_such_input.txt\").\\nrun 2 steps u[t] = i1[t]\\no2[t]:bv[8] = i2[t]:bv[8]\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat io_def_kept.txt); rm -f io_def_kept.txt"
 	"failed to open file[^~]*the update cannot be performed[^~]*kept=keep me"
 	NO_FAIL_REGEX REQUIRES hostfs bv)
+
+# The label column of the console output is that of the run's own streams: a
+# later run of o1 alone prints `o1[0] := `, however long the output names of
+# an earlier run in the session were.
+add_repl_test(io_definition_cmd-label_width_is_per_run
+	"o_a_very_long_stream_name:bv[1] := out console. run 1 steps G (o_a_very_long_stream_name[t]:bv[1] = 1). stop. o1:bv[1] := out console. run 1 steps G (o1[t]:bv[1] = 1)."
+	"o_a_very_long_stream_name\\[0\\] := 1.*o1\\[0\\] := 1"
+	FAIL_REGEX "Error|o1\\[0\\]  +:=" REQUIRES bv)
