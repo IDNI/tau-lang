@@ -184,11 +184,13 @@ inline size_t data_game_mealy_max_edges = size_t{1} << 16;
 /// (default 400).
 inline size_t compile_max_table_edges = 400;
 
-/// Seconds the cmake build `tau compile` runs may take before it is stopped
-/// and the compile fails. 0 waits for it without bound. Set via
-/// `--compile-build-timeout`, REPL `compile-build-timeout` or
-/// `api::set_compile_build_timeout` (default 3600).
-inline size_t compile_build_timeout = 3600;
+/// Retired: the option `--compile-build-timeout` (REPL
+/// `set compile-build-timeout`, `TAU_COMPILE_BUILD_TIMEOUT`,
+/// `api::set_compile_build_timeout`) has no effect. The cmake build of
+/// `tau compile` ends by itself or at the `time-limit` or `memory-limit` of
+/// the command, which spawn_capture polls; no count of seconds of its own
+/// stops it. Default 0.
+inline size_t compile_build_timeout = 0;
 
 /**
  * @brief Most atomic propositions of the product game of Algorithm D

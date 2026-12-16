@@ -150,7 +150,8 @@ inline result<bool> write_artifact_presets(const std::string& out_dir,
 // script output goes to compile.log there, and a failure reports its end.
 // `native` selects the running tau's own build over a platform preset;
 // `target_sdk`, when not empty, is the SDK the configure resolves from.
-// The script is stopped after compile_build_timeout seconds (0 = never).
+// The build has no limit of its own: spawn_capture ends the script, and
+// throws limit_reached, when the command reaches its time or memory limit.
 // Returns the program path: out_exe, or out_exe.js for a wasm build.
 inline result<std::string> run_compile_script(const std::string& sdk_dir,
 	const std::string& artifact_dir, const std::string& out_exe,
@@ -242,13 +243,11 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		.string();
 	spawn_options opts;
 	opts.stderr_path = script_log;
-	const size_t timeout = std::min<size_t>(compile_build_timeout,
-		(size_t) std::numeric_limits<int>::max());
-	auto spawned = spawn_capture(argv, (int) timeout,
+	// No watchdog of its own (timeout 0): a build ends by itself or at the
+	// limits of the command, never at a count of seconds the user did not set.
+	auto spawned = spawn_capture(argv, 0,
 		[](int c) { return c == 0; }, opts);
 	if (!spawned.has_value()) {
-		const bool timed_out = report_has_attr(spawned.report(),
-			label::timeout);
 		r.merge(std::move(spawned));
 		std::ifstream log_in(script_log, std::ios::binary);
 		std::ostringstream log_text;
@@ -259,11 +258,8 @@ inline result<std::string> run_compile_script(const std::string& sdk_dir,
 		// Long enough to hold the cmake error above the call stack of tau_exit.
 		const size_t tail_len = 400;
 		if (tail.size() > tail_len) tail.remove_prefix(tail.size() - tail_len);
-		return r.with_error(code::runtime_error, timed_out
-			? "compile: the cmake build was stopped by the build timeout "
-				"(--compile-build-timeout / `set compile-build-timeout` / "
-				"TAU_COMPILE_BUILD_TIMEOUT)"
-			: "compile: the cmake build failed",
+		return r.with_error(code::runtime_error,
+			"compile: the cmake build failed",
 			{{label::path, script_log},
 			 {label::value, tail.empty() ? std::string("(no output)")
 				: truncate_for_message(tail, tail_len)}});
