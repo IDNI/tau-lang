@@ -2995,7 +2995,7 @@ result<tref> pin_written_warm_ups(tref fm) {
 // registered nowhere, and is not the name of any other stream of fm, so an
 // input is never merged with an output the user named after it.
 template <NodeType node>
-tref inputs_as_outputs(tref fm) {
+tref inputs_as_outputs(tref fm, const io_context<node>* ctx) {
 	using tau = tree<node>;
 	const trefs io_vars = tau::get(fm).select_all([](tref n) {
 		return tau::get(n).is(tau::io_var); });
@@ -3006,7 +3006,16 @@ tref inputs_as_outputs(tref fm) {
 		if (auto it = renamed.find(in); it != renamed.end())
 			return it->second;
 		std::string out = "o_in_" + in;
-		while (used.count(out)) out += "_";
+		// Validity can run in a session that already knows this name,
+		// even when the formula never mentions the other stream.
+		auto taken = [&] {
+			if (used.contains(out)) return true;
+			if (!ctx) return false;
+			tref key = build_canonized_io_var<node>(out);
+			return ctx->inputs.contains(key) || ctx->outputs.contains(key)
+				|| ctx->types.contains(key) || ctx->adt_streams.contains(dict(out));
+		};
+		while (taken()) out += "_";
 		used.insert(out);
 		return renamed[in] = out;
 	};
@@ -3021,6 +3030,11 @@ tref inputs_as_outputs(tref fm) {
 		flip.emplace(v, tau::get(node::output_variable(), ch));
 	}
 	return flip.empty() ? fm : rewriter::replace<node>(fm, flip);
+}
+
+template <NodeType node>
+tref inputs_as_outputs(tref fm) {
+	return inputs_as_outputs<node>(fm, nullptr);
 }
 
 /** @internal @copydoc temporal_layer_is_positive @endinternal */
