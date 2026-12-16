@@ -354,6 +354,49 @@ TEST_SUITE("file streams") {
 		CHECK(!in.get().has_value());
 	}
 
+	TEST_CASE("a failed read after blank rows leaves an I/O error") {
+		// Supply blank rows, then fail on the read that would normally
+		// establish EOF. The first getline must succeed.
+		struct failing_buffer : std::stringbuf {
+			std::istream& input;
+			explicit failing_buffer(std::istream& in)
+				: std::stringbuf(" \r\n\t\n", std::ios::in), input(in) {}
+			int_type underflow() override {
+				input.setstate(std::ios::badbit);
+				return traits_type::eof();
+			}
+		};
+		struct reader : file_input_stream {
+			using file_input_stream::file_input_stream;
+			std::istream& input() { return file; }
+		};
+		temp_path tf("failed_lookahead");
+		std::ofstream(tf.path).close();
+		reader in(tf.str());
+		REQUIRE(in.input().good());
+		failing_buffer buf(in.input());
+		auto* original = in.input().rdbuf(&buf);
+		(void)take_pending_report();
+		auto value = in.get();
+		in.input().rdbuf(original);
+		report rep = take_pending_report();
+		CHECK_FALSE(value.has_value());
+		CHECK(report_has_code(rep, code::io_error));
+		std::stringstream os;
+		rep.print(os);
+		CHECK(os.str().find("failed to read file") != std::string::npos);
+		CHECK(os.str().find("failed_lookahead") != std::string::npos);
+	}
+
+	TEST_CASE("only trailing blank rows end input quietly") {
+		temp_path tf("trailing_blanks");
+		std::ofstream(tf.path) << " \n\t\n";
+		file_input_stream in(tf.str());
+		(void)take_pending_report();
+		CHECK(in.get() == std::optional<std::string>(""));
+		CHECK(!report_has_code(take_pending_report(), code::io_error));
+	}
+
 #if defined(__linux__) && defined(__GLIBCXX__)
 	// A read that fails answers nullopt with a pending report naming the
 	// file, as get() promises. A directory opens here, and reading it sets
