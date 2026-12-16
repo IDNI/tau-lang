@@ -31,6 +31,11 @@ add_repl_test(output_prefer-get_trims
 	"get output-prefer"
 	"output-prefer: *o1=3,o2=prev" NO_FAIL_REGEX NO_TRACE
 	ENV "TAU_OUTPUT_PREFER= o1 = 3 , o2=prev ")
+# a comma inside a value's braces or parentheses does not split the entry
+add_repl_test(output_prefer-comma_in_value
+	"get output-prefer"
+	"output-prefer: *o1=[{] f\\(x,y\\) = 0 [}],o2=prev" NO_FAIL_REGEX NO_TRACE
+	ENV "TAU_OUTPUT_PREFER=o1={ f(x,y) = 0 } , o2=prev")
 add_env_error_test(output_prefer-without_value_is_an_error
 	TAU_OUTPUT_PREFER=o1)
 add_env_error_test(output_prefer-bad_name_is_an_error
@@ -46,3 +51,8 @@ add_repl_test(output_prefer-data_game_move
 	"run 3 steps ((o2[t]:qlt = o2[t]:qlt) U (o1[t]:qlt = o2[t]:qlt))."
 	"o1\\[1\\] := 0[^0-9].*o2\\[1\\] := -7/2[^0-9].*o1\\[2\\] := 0[^0-9].*o2\\[2\\] := -7/2[^0-9]"
 	NO_TRACE ENV "TAU_OUTPUT_PREFER=o1=5,o2=-7/2" REQUIRES qlt ltlsynt)
+# a complement value keeps the comma after it as the separator
+add_repl_test(output_prefer-complement_value_then_comma
+	"get output-prefer"
+	"output-prefer: *o1=x',o2=prev" NO_FAIL_REGEX NO_TRACE
+	ENV "TAU_OUTPUT_PREFER=o1=x',o2=prev")
