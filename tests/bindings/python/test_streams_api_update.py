@@ -36,7 +36,7 @@ STEPS = [("T.", "T"), ("F.", "F"), ("T.", "T"),
 	("F.", "F"), ("F.", "F"), ("T.", "T"), ("F.", "T")]
 
 def main():
-	spec = "u[t] = i[t]."
+	spec = "always u[t] = i[t]."
 	updater = TauStreamUpdater(spec)
 	assert updater.i.spec_revision == 0
 	for step, (value, expected) in enumerate(STEPS):

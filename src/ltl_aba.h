@@ -507,9 +507,11 @@ bool has_program_set_stream(tref fm);
  * data_quantifier::reached_before_start plays them), is the condition. A
  * run chooses its values from it once, before its first step, and then
  * plays the formula with the values in it. Where that game is undecided,
- * the condition is that of the strategy of the abstraction, played against
+ * or its condition keeps a quantifier the normalizer leaves standing, the
+ * condition is that of the strategy of the abstraction, played against
  * the data as realizable plays it: the values that strategy wins for, which
- * keep the formula, though other values may keep it too.
+ * keep the formula, though other values may keep it too; where that
+ * strategy is not shown to win, a quantified condition of the game stands.
  * @tparam node Tree node type.
  * @param fm Formula the game decides.
  * @return The condition, `F` when the game is lost for every value, or
@@ -518,6 +520,21 @@ bool has_program_set_stream(tref fm);
  */
 template <NodeType node>
 result<tref> ltl_constants_condition(tref fm);
+
+/**
+ * @brief ltl_constants_condition, given only where it is exactly the set of
+ * values of the uninterpreted constants of @p fm for which @p fm is
+ * realizable: the condition of the data game decided on class codes or on
+ * regions that hold the constants rigid, or read off its won region at the
+ * start. Never the condition of the strategy of the abstraction, which may
+ * leave out values that keep @p fm.
+ * @tparam node Tree node type.
+ * @param fm Formula the game decides.
+ * @return The condition, `F` when the game is lost for every value, or
+ * nullptr when the data game gives no exact condition.
+ */
+template <NodeType node>
+result<tref> ltl_data_game_constants_condition(tref fm);
 
 /**
  * @brief Decide realizability of a formula that may contain CTL* operators.

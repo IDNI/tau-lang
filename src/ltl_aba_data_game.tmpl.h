@@ -215,6 +215,36 @@ static result<void> build_data_arena(data_arena<node>& a,
 	return bad.with_value();
 }
 
+// `f` with each uninterpreted constant it reads bound by a quantifier, ex
+// when `exists` and all otherwise. The constants are bound in the order of
+// their printed form, each by a variable of its type.
+template <NodeType node>
+static tref close_over_constants(tref f, bool exists) {
+	using tau = tree<node>;
+	trefs cs;
+	for (tref n : tau::get(f).select_all([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::variable) && t.child_is(tau::uconst_name); }))
+		if (std::ranges::none_of(cs, [&](tref c) {
+			return tau::subtree_equals(c, n); })) cs.push_back(n);
+	std::vector<std::pair<std::string, tref>> named;
+	for (tref c : cs) named.emplace_back(tau::get(c).to_str(), c);
+	std::ranges::stable_sort(named, {},
+		&std::pair<std::string, tref>::first);
+	subtree_map<node, tref> m;
+	trefs vars;
+	for (size_t i = 0; i < named.size(); ++i) {
+		tref v = tau::build_variable("_c" + std::to_string(i),
+			find_ba_type<node>(named[i].second));
+		m.emplace(named[i].second, v);
+		vars.push_back(v);
+	}
+	tref body = rewriter::replace<node>(f, m);
+	if (vars.empty()) return body;
+	return exists ? tau::build_wff_ex_many(vars, body)
+		: tau::build_wff_all_many(vars, body);
+}
+
 // Regions as formulas over the io_vars of the window.
 //
 // With `closed_type`, a type whose owner decides closed formulas over it
@@ -223,7 +253,12 @@ static result<void> build_data_arena(data_arena<node>& a,
 // normalized: its
 // emptiness is the truth of its existential closure, and the steps before
 // step 0 are decided the same way. Every question such regions ask is one
-// such decision, whose missing answer fails the regions.
+// such decision, whose missing answer fails the regions. An uninterpreted
+// constant the atoms read stays free in every such region, as a stream
+// whose value is chosen before step 0 and that no step moves or
+// quantifies: a position is a window and a value of the constants, and
+// those closures close over the constants too. The steps before step 0
+// then reach the initial region for the values of `won_for`.
 template <NodeType node>
 struct formula_regions {
 	using tau = tree<node>;
@@ -236,6 +271,10 @@ struct formula_regions {
 	report rep;
 	std::map<tref, tref> normal;
 	std::optional<size_t> closed_type;
+	// With `closed_type`, once reached() has read a region that reads
+	// uninterpreted constants: the condition on them under which the steps
+	// before step 0 reach it, a formula over the constants alone.
+	tref won_for = nullptr;
 
 	// `closed`: the type whose closed formulas decide the regions (see
 	// above); nullopt to normalize every region instead.
@@ -306,8 +345,9 @@ struct formula_regions {
 		if (t.equals_T()) return false;
 		check_limits();
 		if (closed_type) {
-			tref q = f;
-			for (tref v : tau::get(f).get_free_vars())
+			tref q = reads_constant<node>(f)
+				? close_over_constants<node>(f, true) : f;
+			for (tref v : tau::get(q).get_free_vars())
 				q = tau::build_wff_ex(v, q, false);
 			auto sat = decide(q);
 			if (!sat) { failed = true; return true; }
@@ -338,7 +378,16 @@ struct formula_regions {
 		tref q = dq.before_start(f, true);
 		rep.append(std::move(dq.rep));
 		dq.rep.clear();
-		return q ? decide(q) : std::nullopt;
+		if (!q) return std::nullopt;
+		if (!reads_constant<node>(q)) return decide(q);
+		// The streams before step 0 are bound in q; under fresh names the
+		// condition reads no stream.
+		subtree_map<node, tref> fresh;
+		for (tref v : tau::get(q).select_top(is_child<node, tau::io_var>))
+			if (!fresh.contains(v)) fresh.emplace(v,
+				tau::build_variable(find_ba_type<node>(v)));
+		won_for = rewriter::replace<node>(q, fresh);
+		return decide(close_over_constants<node>(q, true));
 	}
 	// The positions from which the chooser of vertex `i` takes edge `j`
 	// into `Y`.
@@ -822,36 +871,6 @@ inline constexpr size_t max_constant_bits = 8;
 
 // The most comparisons a class code tells apart: 2^4 valuations.
 inline constexpr size_t max_class_shapes = 4;
-
-// `f` with each uninterpreted constant it reads bound by a quantifier, ex
-// when `exists` and all otherwise. The constants are bound in the order of
-// their printed form, each by a variable of its type.
-template <NodeType node>
-static tref close_over_constants(tref f, bool exists) {
-	using tau = tree<node>;
-	trefs cs;
-	for (tref n : tau::get(f).select_all([](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::variable) && t.child_is(tau::uconst_name); }))
-		if (std::ranges::none_of(cs, [&](tref c) {
-			return tau::subtree_equals(c, n); })) cs.push_back(n);
-	std::vector<std::pair<std::string, tref>> named;
-	for (tref c : cs) named.emplace_back(tau::get(c).to_str(), c);
-	std::ranges::stable_sort(named, {},
-		&std::pair<std::string, tref>::first);
-	subtree_map<node, tref> m;
-	trefs vars;
-	for (size_t i = 0; i < named.size(); ++i) {
-		tref v = tau::build_variable("_c" + std::to_string(i),
-			find_ba_type<node>(named[i].second));
-		m.emplace(named[i].second, v);
-		vars.push_back(v);
-	}
-	tref body = rewriter::replace<node>(f, m);
-	if (vars.empty()) return body;
-	return exists ? tau::build_wff_ex_many(vars, body)
-		: tau::build_wff_all_many(vars, body);
-}
 
 // The truth of `q`, a formula without free variables, streams or
 // constants: the normalizer's T or F, or else the closed decision of the
@@ -4574,7 +4593,8 @@ static void describe_strategy(data_game_strategy<node>& st,
 // (pack_type_decides_closed_across_types), as bv does over several widths:
 // the warm-up marker of pin_written_warm_ups, a stream of the Boolean
 // carrier type, sits beside the streams of a specification that reads an
-// earlier step.
+// earlier step. An uninterpreted constant the atoms read counts as a
+// stream of its type: the regions hold it rigid (formula_regions).
 template <NodeType node>
 static std::optional<size_t> closed_decision_type(
 	const std::vector<std::pair<tref, std::string>>& atoms)
@@ -4583,10 +4603,9 @@ static std::optional<size_t> closed_decision_type(
 	std::optional<size_t> tid, owner;
 	bool several = false;
 	for (auto& [atom, _] : atoms) {
-		// a constant is no variable these decisions close over
-		if (reads_constant<node>(atom)) return std::nullopt;
-		for (tref v : tau::get(atom).select_top(
-			is_child<node, tau::io_var>))
+		for (tref v : tau::get(atom).select_top([](tref n) {
+			return is_child<node, tau::io_var>(n)
+				|| is_child<node, tau::uconst_name>(n); }))
 		{
 			const size_t t = find_ba_type<node>(v);
 			const auto o = pack_owner_index<node>(t);
@@ -4620,8 +4639,9 @@ static std::optional<bool> some_constants_satisfy(tref cond, report& rep) {
 // verdict, so the verdict is the same whether one is asked for or not,
 // `needs_strategy` aside (below); one that does not fit leaves the verdict
 // as it is, and `unbuilt` then says what stopped it.
-// When class codes that read uninterpreted constants decide the game, it
-// has no strategy, and `constants_condition` takes the condition on the
+// When class codes that read uninterpreted constants decide the game, or
+// regions that keep their quantifiers over atoms that read them, it has no
+// strategy, and `constants_condition` takes the condition on the
 // constants it is won for: W(p), set also when the question whether some
 // value satisfies it is left undecided. With `codes_only`, no formula
 // regions follow, in this call or after it (a program's strategy): no bound
@@ -4861,6 +4881,8 @@ static result<data_game_verdict> solve_data_game_once(
 	// decides them whole
 	std::vector<std::optional<size_t>> modes{ std::nullopt };
 	if (auto t = closed_decision_type<node>(atoms)) modes.push_back(t);
+	const bool atoms_read_constants = std::ranges::any_of(atoms,
+		[](const auto& a) { return reads_constant<node>(a.first); });
 	for (auto mode : modes) {
 		// a game won on the codes whose strategy did not fit them is
 		// solved on the normalized formulas for its moves alone, not on
@@ -4874,9 +4896,13 @@ static result<data_game_verdict> solve_data_game_once(
 		// elsewhere, for a caller that needs the strategy, only the
 		// environment's win there decides the game, as it decides the
 		// verdict of a caller that asks for no strategy.
-		const bool closed_moves = mode
+		// Regions that hold constants rigid are won for the values of a
+		// condition, as class codes that read constants are: such a game
+		// has no strategy until the values are chosen.
+		const bool rigid = mode && atoms_read_constants;
+		const bool closed_moves = mode && !rigid
 			&& closed_regions_give_moves<node>(*mode);
-		const bool loss_only = mode && keep && needs_strategy;
+		const bool loss_only = mode && !rigid && keep && needs_strategy;
 		// The questions of closed regions are bounded as all others: by
 		// the limits of the command.
 		formula_regions<node> regions(arena, mode);
@@ -4884,6 +4910,27 @@ static result<data_game_verdict> solve_data_game_once(
 			data_game_solver solver(regions, arena, false, deadline);
 			auto w = solver.solve_all();
 			if (w) wins = regions.reached(w->sys[arena.init]);
+			// an initial region that reads no constant is won for every
+			// value or for none
+			if (rigid && w && (regions.won_for || wins)) {
+				tref cond = regions.won_for ? regions.won_for
+					: *wins ? tau::_T() : tau::_F();
+				// the quantifiers of the steps before step 0 are
+				// eliminated where the normalizer can, as on class codes;
+				// those it leaves stand
+				if (!tau::get(cond).equals_T()
+					&& !tau::get(cond).equals_F())
+				{
+					auto n = normalize_non_temp<node>(cond);
+					if (n.has_value() && n.value()) cond = n.value();
+					drops.append(std::move(n).report());
+				}
+				LOG_DEBUG << "Data game on regions that keep their "
+					"quantifiers and hold the constants rigid: won "
+					"exactly for " << LOG_FM(cond);
+				if (constants_condition)
+					*constants_condition = tau::geth(cond);
+			}
 			if (loss_only && !closed_moves && wins && *wins) wins.reset();
 		}
 		// the build reads the eliminations of the verdict's regions back,
@@ -4899,7 +4946,7 @@ static result<data_game_verdict> solve_data_game_once(
 		if (loss_only && closed_moves && wins && *wins && !b) wins.reset();
 		// so a game won there has no strategy, whatever stopped the codes
 		// and the regions before
-		if (keep && mode && !closed_moves && wins && *wins)
+		if (keep && mode && !rigid && !closed_moves && wins && *wins)
 			note_missing("the game was won on regions that keep their "
 				"quantifiers, which give no moves to play");
 		if (b) {
