@@ -26,10 +26,12 @@ struct gate {
 	size_t a, b;
 };
 
-// The effective caps: the option values, the atom cap clamped to
-// hard_atom_cap.
+// The effective caps: the option values, the atom cap 0 (the option's
+// "default") or above hard_atom_cap reading hard_atom_cap.
 inline size_t clause_cap() { return bv_defelim_max_clauses; }
 inline size_t atom_cap() {
+	// 0 would stop every elimination at once; the option documents 0 = 30.
+	if (bv_defelim_max_atoms == 0) return hard_atom_cap;
 	return std::min<size_t>(bv_defelim_max_atoms, hard_atom_cap);
 }
 inline size_t subset_cap() { return bv_defelim_max_subset; }
