@@ -3359,12 +3359,21 @@ result<trefs> api<node>::unsat_core(tref fm, bool realizability) {
 					spec_free_variables_message(names));
 		trefs cs;
 		collect_core_conjuncts<node>(fm, cs);
-		// sat and realizable merge every always conjunct into one always
-		// part (flatten_always_conjuncts), which starts at its deepest
-		// lookback k. Each always conjunct is checked with an anchor at k,
-		// so dropping the conjunct that reads k does not start the others
-		// earlier: without the anchors, deletion is not monotone. The core
-		// prints the conjuncts as written.
+		// A formula a decision takes over infinite traces was started at
+		// step 0 when it was read (start_reads_at_zero): each statement
+		// holds from step 0, and the parts the start writes say the same
+		// from any start up to their deepest lookback. The forward shift
+		// that follows delays the always statements as one group with one
+		// start, the deepest lookback k of the always part, which sat and
+		// realizable merge into one (flatten_always_conjuncts):
+		// `always o1[t+1] = 1` is read as `always o1[t] = 1` from step 1,
+		// with a literal that reads t-1. Each always conjunct is checked
+		// with an anchor at k, so dropping the conjunct that reads k does
+		// not start the others earlier: without the anchors a subset could
+		// conflict at a step its statements do not hold at, and deletion
+		// would not be monotone. Over finite traces and with A, E or `-`
+		// the old start stays, and the anchors keep it alike. The core
+		// prints the conjuncts of the formula as it was given.
 		auto always_body = [](tref c) -> tref {
 			const auto& t = tau::get(c);
 			return t.child_is(tau::wff_always) ? t[0].first() : nullptr;
