@@ -823,6 +823,9 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::time_point, sa.time_point}});
 			}
 			tref c = build_bf_ba_constant<node>(cnst.value().first, type_id);
+			// A parsed value its type does not hold is refused, not
+			// read as a null.
+			if (!c) return not_a_value_of_type<node>(r, type_id);
 			TAU_TRY(bool is_open, has_open_tau_fm_in_constant<node>(c));
 			if (is_open) {
 				const stream_at& sa = step_input_map[step_input];
