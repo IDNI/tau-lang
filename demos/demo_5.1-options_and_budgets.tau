@@ -294,7 +294,8 @@ ltl F(o1[t]:bv[1] = 1)
 
 # ltl-refinement-rounds and ltl-window-max-paths, retired, once bounded the
 # refinement of a strategy of the skeleton against the data, the route taken
-# when the data game cannot decide; they have no effect now. ltl-alg picks the omcat synthesis algorithm: A, B, D or
-# auto, as in demo_7.2.
+# when the data game cannot decide; they have no effect now. ltl-alg picks the
+# omcat synthesis algorithm, D or auto, as in demo_7.2; A and B are deprecated,
+# print a warning and have no effect.
 
 quit

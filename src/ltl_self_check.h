@@ -332,6 +332,10 @@ struct self_check_finding {
 	std::string text;
 	/// a stop before the first step: the program could not be built
 	bool not_made = false;
+	/// a program not built because `run` refuted the specification (it is
+	/// unsat, or unrealizable): the verdict T is then contradicted, not
+	/// merely unchecked
+	bool refuted = false;
 	/// The finding as one sentence, as `ltl_self_check` returns it.
 	std::string message() const {
 		if (!stopped) return text;
@@ -379,6 +383,24 @@ inline std::string failure_text(const report& rep) {
 		rep.format_message(*first), 240); *first != *last && cause != out)
 			out += " (first error: " + cause + ")";
 	return out;
+}
+
+/// Whether @p rep, the report of a program `run` did not build, says that
+/// `run` refuted the specification: its last error, the error of the call
+/// that refused (the errors of its parts come before it), has code unsat or
+/// says that the specification is unsat or unrealizable. An error before it
+/// (a candidate rejected on the way, whose unsat error was kept) is not
+/// that call's answer, and does not count.
+inline bool refutes_specification(const report& rep) {
+	const auto& ns = rep.nodes();
+	for (size_t k = ns.size(); k-- > 0; ) {
+		if (!is_error(ns[k].tag)) continue;
+		if (ns[k].tag == code::unsat) return true;
+		const std::string text = rep.format_message(k);
+		return text.find("is unsat") != std::string::npos
+			|| text.find("unrealizable") != std::string::npos;
+	}
+	return false;
 }
 
 /// Whether @p rep failed on a limit the user sets: time (an error with a
@@ -545,6 +567,10 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 		}
 		self_check_finding not_made{ true, 0,
 			failure_text(interp.report()) };
+		// `run` refutes the specification with its own final error: of
+		// code unsat (a refusal without a verdict leaves none), or saying
+		// that it is unsat or unrealizable
+		not_made.refuted = refutes_specification(interp.report());
 		if (not_made.text.empty()) not_made.text = "no reason was given";
 		not_made.not_made = true;
 		return r.with_value(std::move(not_made));
@@ -814,6 +840,17 @@ bool self_check_applies(tref fm) {
  * has not set up (missing_configuration) leaves the verdict as it is, with a
  * warning that it was not checked and why.
  *
+ * A T that is the satisfiability of a specification reading no input,
+ * taken because the LTL pipeline gave no verdict, rests on no strategy, and
+ * `run` may have none to play (a data quantifier under a temporal
+ * operator). @p by_satisfiability, asked only when the program of a T
+ * cannot be built, says whether the T is such a one; its error (a user
+ * limit met while asking) is the answer. A program that cannot
+ * be built is then no finding: the verdict stands, with a warning that it
+ * was not checked. A run that stops or breaks a clause still is one, and so
+ * is a program that `run` does not build because it refutes the
+ * specification (unsat, unrealizable): that contradicts the T.
+ *
  * Every answer T to realizability passes here, whatever decided it:
  * `realizable` on each of its routes, `sat`, and the folding of a semantic
  * negation `-ψ`. So `sat` and `realizable` take the same check.
@@ -825,7 +862,8 @@ bool self_check_applies(tref fm) {
  */
 template <NodeType node>
 result<bool> checked_realizable_verdict(tref program, tref fm,
-	result<bool>&& verdict)
+	result<bool>&& verdict,
+	const std::function<result<bool>()>& by_satisfiability)
 {
 	if (!verdict.has_value() || !verdict.value()
 		|| !self_check_applies<node>(fm))
@@ -855,6 +893,33 @@ result<bool> checked_realizable_verdict(tref program, tref fm,
 	// promises breaks the specification, stops before the horizon, or
 	// cannot be built. There is no verdict to give, and the user is asked
 	// to report it.
+	auto taken_from_sat = [&by_satisfiability] {
+		// asking may decide again: its trace and output are not the
+		// verdict's
+		fixpoint_trace_scope no_trace(false);
+		struct decision_output_scope {
+			bool saved = std::exchange(ltl_decision_output_on, false);
+			~decision_output_scope() { ltl_decision_output_on = saved; }
+		} quiet_decision;
+		return by_satisfiability();
+	};
+	if (*found && (*found)->not_made && !(*found)->refuted
+		&& by_satisfiability)
+	{
+		auto from_sat = taken_from_sat();
+		// a user limit met while asking: its own error
+		if (!from_sat.has_value()) {
+			r.merge(std::move(from_sat));
+			return pass_on_no_verdict(r);
+		}
+		if (from_sat.value()) {
+			r.warning("the self-check did not run, so the verdict is "
+				"not checked: the verdict is the satisfiability of a "
+				"specification that reads no input, and `run` has no "
+				"program for it (" + (*found)->text + ")");
+			return r.with_assert_check_value(true);
+		}
+	}
 	if (*found && (*found)->stopped)
 		return r.with_error(code::internal_error,
 			(*found)->contradiction());
