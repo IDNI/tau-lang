@@ -742,6 +742,48 @@ TEST_SUITE("BDD term_handle substitute") {
 		tref result_term = hbdd::U.find(result_node)->second.to_tau_term(1);
 		CHECK(tau::get(result_term).to_str() == "yz");
 	}
+
+	// U's keys are standalone nodes, but a BDD node inside a tree carries
+	// its right sibling unless it is the last child. substitute and
+	// convert_to_handle must still find it, wherever the node sits.
+	TEST_CASE("substitute and convert_to_handle find a non-last BDD child") {
+		using bdd = tau_term_bdd<node_t>;
+		using hbdd = term_handle<node_t>;
+		tau::get_options opts = { .parse = { .start = tau::bf } };
+#ifdef TAU_CACHE
+		bdd::clear_caches();
+#endif
+		tref tx = tau::trim(tau::get("x", opts).value_or(nullptr));
+		tref ty = tau::trim(tau::get("y", opts).value_or(nullptr));
+		tref tz = tau::trim(tau::get("z", opts).value_or(nullptr));
+		bdd::order o = {{tx, 0}, {ty, 1}, {tz, 2}};
+		tref w = tau::get("w", opts).value_or(nullptr);
+		hbdd with_z = hbdd::build(tau::get("z", opts).value_or(nullptr), o);
+		// The BDD term of the (single) BDD child of the term f, or ""
+		// if f has none. Hooks may reorder the operands, so look at
+		// both children instead of at a fixed position.
+		auto bdd_child = [&](tref f) -> std::string {
+			std::string str;
+			for (tref c : tau::get(tau::get(f).first()).get_children()) {
+				if (tau::get(tau::get(c).first()).is(tau::BDD_ID)) {
+					auto h = hbdd::convert_to_handle(c);
+					REQUIRE(h.has_value());
+					str += tau::get(h->to_tau_term(1)).to_str();
+				}
+			}
+			return str;
+		};
+		// Control: the BDD node as the last child (w & n).
+		tref n1 = hbdd::convert_to_tau_node(tau::get("xy", opts).value_or(nullptr), o);
+		tref last = tau::build_bf_and(w, n1);
+		REQUIRE(bdd_child(last) == "xy");
+		CHECK(bdd_child(hbdd::substitute(last, tx, with_z, o)) == "yz");
+		// The BDD node as the first child (n & w) carries its right sibling.
+		tref n2 = hbdd::convert_to_tau_node(tau::get("xy", opts).value_or(nullptr), o);
+		tref first = tau::build_bf_and(n2, w);
+		REQUIRE(bdd_child(first) == "xy");
+		CHECK(bdd_child(hbdd::substitute(first, tx, with_z, o)) == "yz");
+	}
 }
 
 // build_bdd over a DAG-shaped term (the output of a Boole
