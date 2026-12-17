@@ -445,6 +445,22 @@ TEST_CASE("anthropic reply: a refusal is no answer") {
 	CHECK(why.find("refusal") != std::string::npos);
 }
 
+// A reply cut at max_tokens met the limit nlang-max-tokens sets, which
+// llm_query reports as that limit, not as a reply without an answer.
+TEST_CASE("a reply cut at max_tokens is recognized as such") {
+	const std::string cut = R"({"content":[{"type":"text","text":"YE"}],)"
+		R"("stop_reason":"max_tokens"})";
+	CHECK(llm_reply_cut_at_max_tokens(llm_provider::anthropic, cut));
+	for (const char* r : {
+		R"({"content":[{"type":"text","text":"YES"}],)"
+			R"("stop_reason":"end_turn"})",
+		R"({"content":[],"stop_reason":"refusal"})",
+		R"({"stop_reason":7})", "{}", "not json", "" })
+		CHECK(!llm_reply_cut_at_max_tokens(llm_provider::anthropic, r));
+	// an openai request names no max_tokens, so no reply meets it
+	CHECK(!llm_reply_cut_at_max_tokens(llm_provider::openai, cut));
+}
+
 TEST_CASE("anthropic reply: a reply cut at max_tokens is no answer") {
 	std::string why;
 	const std::string r = R"({"content":[{"type":"text","text":"YE"}],)"

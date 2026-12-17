@@ -4364,10 +4364,13 @@ environment variable at start, and an empty text option takes its default:
   not every model accepts it. With the fallback on,
   the Anthropic API may answer from another model when the named one declines
   the request.
-- **A question without an answer is UNKNOWN.** No key, a refusal, a reply
-  cut at `nlang-max-tokens`, an error object, an HTTP error, a request that
-  fails or times out, and a reply that says neither yes nor no all make the
-  decision an UNKNOWN error that names the cause. Such a reply is not cached.
+- **A question without an answer is an error that names its cause, never
+  a guess.** No key is a configuration error that names `nlang-api-key`. A
+  reply cut at `nlang-max-tokens` and a request stopped by
+  `nlang-http-timeout` reached that limit, and the error names it. A
+  refusal, an error object, an HTTP error, a request that fails otherwise,
+  and a reply that says neither yes nor no are the error "the nlang oracle
+  did not answer the question", with the cause. Such a reply is not cached.
 - **What is sent.** Parsing a constant or an input value sends nothing. A
   decision sends the text of the constants it needs: normalizing one first
   asks the oracle to split its atoms into `and`, `or` and `not`, then asks
@@ -4376,13 +4379,14 @@ environment variable at start, and an empty text option takes its default:
 - **Changing the provider, endpoint, model or effort drops the cached oracle
   answers**, since an answer of one model is not another's.
 - `nlang-http-timeout` is 0 by default, so a request has no time limit; set it
-  to stop a request that takes too long. A request it stops gets no answer.
+  to stop a request that takes too long. A request it stops ends with the
+  error that this limit was reached.
   It is a time limit like the others: met during the self-check of a verdict
   (`ltl-self-check-steps`), it gives its own error.
 
 Without a key only the structural layer decides: a constant whose structure
 makes it `nothing` or `everything` (`(A) and (not (A))`, `(A) or (not (A))`)
-is decided, and any other question is UNKNOWN, a configuration error that
+is decided, and any other question is a configuration error that
 names `nlang-api-key`. A question the structure of
 the phrases settles needs no oracle and keeps its answer: `{nothing}:nlang = 0`
 and `{mammals}:nlang = {mammals}:nlang` are `T` without a key.
@@ -4404,7 +4408,8 @@ form the Boolean operations print).  Any other text is a single atom.
 the provider's own endpoint, its `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`) must
 be configured for the oracle to answer. A request has a time limit only
 when `nlang-http-timeout` (or `TAU_NLANG_HTTP_TIMEOUT`) sets one; by default
-it has none. Without a key a question the structure leaves open is UNKNOWN.
+it has none. Without a key a question the structure leaves open is a
+configuration error that names `nlang-api-key`.
 
 #### `bv` — bit width and unification
 
