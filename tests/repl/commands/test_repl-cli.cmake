@@ -63,6 +63,10 @@ add_multiline_repl_test(cli-issue16_continuation_prompt_after_status
 add_raw_repl_test(cli-nul_byte_in_a_command
 	"printf 'n x = 0\\000 && y = 0.\\nq\\n' | ${TAU_RUN} -X 2>&1 | tr -d '\\000'"
 	"a command holds a NUL byte \\(line=1 col=8\\)" NO_FAIL_REGEX)
+# its column counts characters: the `é` before it is one, not two bytes
+add_raw_repl_test(cli-nul_byte_column_counts_characters
+	"printf 'n \\303\\251\\000\\nq\\n' | ${TAU_RUN} -X 2>&1 | tr -d '\\000'"
+	"a command holds a NUL byte \\(line=1 col=4\\)" NO_FAIL_REGEX TIMEOUT 60)
 
 # --- specification file ------------------------------------------------------
 # `-` reads the specification from stdin, which exercises run_tau_spec()'s
@@ -451,9 +455,31 @@ add_repl_test(cli-no_charvar_prints_conjunction
 	FLAGS --charvar=false --color=false -S error NO_TRACE
 	FAIL_REGEX "Error|abc_|c_ab")
 
-# make_cli drops ASCII 22 (Ctrl-V) from a line: "&\026&" reads as "&&"
-add_multiline_repl_test(cli-ctrl_v_is_dropped "%1[^:]*: F"
-	NO_FAIL_REGEX STDIN "sat x = 0 &\\026& x != 0\\nq\\n")
+# A byte no rule takes is reported where it is, written \xNN, never
+# dropped: ASCII 22 (Ctrl-V) was deleted even inside a word, so `s<22>at T`
+# ran `sat T`.
+add_multiline_repl_test(cli-ctrl_v_is_reported
+	"Unexpected '\\\\x16' at 1:12 \\(12\\): sat x = 0 &\\\\x16"
+	FAIL_REGEX "%1[^:]*: F" STDIN "sat x = 0 &\\026& x != 0\\nq\\n"
+	TIMEOUT 60)
+add_multiline_repl_test(cli-ctrl_v_inside_a_word_is_reported
+	"Unexpected '\\\\x16' at 1:2 \\(2\\): s\\\\x16"
+	FAIL_REGEX "%1[^:]*: T" STDIN "s\\026at T\\nq\\n" TIMEOUT 60)
+# A character outside ASCII is quoted whole in a parse error and its excerpt
+# (the parser quotes the first byte of `é` alone, invalid UTF-8), and a byte
+# that starts no character is written as \xNN. The cases need their exact
+# bytes, which PowerShell does not pipe, so they run where bash pipes them.
+if(NOT CMAKE_HOST_WIN32)
+	add_multiline_repl_test(cli-parse_error_quotes_whole_characters
+		"Unexpected 'é' at 1:1 \\(1\\): é"
+		NO_FAIL_REGEX STDIN "\\303\\251\\nq\\n" TIMEOUT 60)
+	add_multiline_repl_test(cli-parse_error_writes_a_broken_byte
+		"Unexpected '\\\\xc3' at 1:1 \\(1\\): \\\\xc3"
+		NO_FAIL_REGEX STDIN "\\303x\\nq\\n" TIMEOUT 60)
+	add_multiline_repl_test(cli-parse_error_quotes_a_three_byte_character
+		"Unexpected '—' at 1:7 \\(7\\): sat T —"
+		NO_FAIL_REGEX STDIN "sat T \\342\\200\\224\\nq\\n" TIMEOUT 60)
+endif()
 # ltl-guard-max-cubes is gone (a HOA label is read into all its cubes): its
 # flag and the short form -U are unknown, and tau ends with exit status 1
 # before any command runs.
