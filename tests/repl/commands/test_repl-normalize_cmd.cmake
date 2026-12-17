@@ -1259,19 +1259,21 @@ add_repl_test(normalize_cmd-disjunction_syntax_error
 
 # The printed normal form keeps the start of each clause (README "Lookback
 # initialization"): o1[t-1] = o1[t-1] starts the clause at step 1, where
-# [t >= 1] holds, so the normal form is decided as the input is.
-# n % gives the same formula, which the history does not store again, so
-# the verdict is %2
+# [t >= 1] holds. Over infinite traces the normal form, a history entry a
+# command derived from a formula that reads back, is not decided: it is
+# refused, also after n % again.
 # An always part and an eventuality keep their own starts, 2 and 1.
 # Controls. Normalization merges two eventualities under a negation into
 # one, which starts at the later start: such a formula gets the plain normal
 # form, which keeps the witness at step 0 and is a fixed point.
 add_repl_test(normalize_cmd-merged_eventualities_sat
 	"n !(!(F [t = 0]) && !(F([t < 1] && o1[t-1] = o1[t-1]))). sat %"
-	"%2: T[\r\n]" FAIL_REGEX "%2: F|Error" TIMEOUT 60)
+	"derived from a formula that reads ahead or back"
+	FAIL_REGEX "%2: [TF]" TIMEOUT 60)
 add_repl_test(normalize_cmd-merged_eventualities_fixed_point
 	"n !(!(F [t = 0]) && !(F([t < 1] && o1[t-1] = o1[t-1]))). n %. sat %"
-	"%2: T[\r\n]" FAIL_REGEX "%[23]: F|Error" TIMEOUT 60)
+	"derived from a formula that reads ahead or back"
+	FAIL_REGEX "%[23]: [TF]" TIMEOUT 60)
 # Without a lookback to keep the normal form is unchanged.
 add_repl_test(normalize_cmd-no_warm_up_unchanged
 	"n G([t >= 1] && o1[t] = 0)"
