@@ -552,6 +552,35 @@ add_repl_test(definitions-fixed_point_term_call_valid
 	"g[0](x) := 0. g[n](x) := g[n-1](x)'. valid (g(y) fallback last) = 1"
 	"%[0-9]+: T[\r\n]" FAIL_REGEX "calculate_fixed_point|rror" TIMEOUT 60)
 
+# A decision reads a call at a constant index down to its base case, as
+# normalize does: the time check of the formula expands the calls with the
+# hooks off, and must still fold each index n-1 to a number, or f[1-1]
+# never meets f[0] and the expansion runs for ever.
+set(_rec_t "f[0](y) := T. f[n](y) := f[n-1](y)")
+set(_rec_x "r[0](x) := x = 0. r[n](x) := r[n-1](x)")
+add_repl_test(definitions-indexed_call_sat_reaches_base_case
+	"${_rec_t}. sat f[1](y)" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "rror|%[0-9]+: F" TIMEOUT 60)
+add_repl_test(definitions-indexed_call_valid_reaches_base_case
+	"${_rec_t}. valid f[3](y)" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "rror|%[0-9]+: F" TIMEOUT 60)
+add_repl_test(definitions-indexed_call_of_fixed_read_sat_reaches_base_case
+	"${_rec_x}. sat r[1](o1[0])" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "rror|%[0-9]+: F" TIMEOUT 60)
+add_repl_test(definitions-indexed_call_valid_as_normalized
+	"${_rec_x}. valid r[2](y) <-> y = 0" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "rror|%[0-9]+: F" TIMEOUT 60)
+add_repl_test(definitions-indexed_call_under_always_reaches_base_case
+	"${_rec_t}. sat always (o1[t] = 0 && f[1](i1[t]))" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "rror|%[0-9]+: F" TIMEOUT 60)
+# controls: the base case called directly, and normalize of the same call
+add_repl_test(definitions-indexed_call_at_base_sat
+	"${_rec_x}. sat r[0](o1[0])" "%[0-9]+: T[\r\n]"
+	FAIL_REGEX "rror|%[0-9]+: F" TIMEOUT 60)
+add_repl_test(definitions-indexed_call_normalize
+	"${_rec_x}. normalize r[1](y)" "%[0-9]+: y = 0[\r\n]"
+	FAIL_REGEX "rror" TIMEOUT 60)
+
 # A definition without arguments (issue #196): k() takes its type from its
 # atom or its definition, as a call with arguments takes it from them. Left
 # untyped, it never matched the typed head of k and was answered F.
