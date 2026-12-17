@@ -4515,63 +4515,6 @@ result<tref> refuse_undecided_calls_with_defs(tref fm) {
 	return r.with_value(given);
 }
 
-// The heads of the definitions of @p fm, a spec root; none for anything else.
-template <NodeType node>
-std::vector<rr_sig> own_definition_heads(tref fm) {
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	std::vector<rr_sig> own;
-	if (!fm || !tau::get(fm).is(tau::spec)) return own;
-	for (tref d : tt(fm) | tau::definitions || tt::children || tt::refs)
-		if (tau::get(d).is(tau::rec_relation))
-			if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
-				own.push_back(get_rr_sig<node>(h));
-	return own;
-}
-
-// The definitions of @p registered that @p fm, a formula, a term or a spec
-// root whose main is a formula, calls, and those their bodies call; none
-// for a head the spec defines itself, or when @p fm is a spec root whose
-// main is a term.
-template <NodeType node>
-rewriter::rules registered_definitions_called(tref fm,
-	const rewriter::rules& registered)
-{
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	if (!fm || registered.empty()
-		|| !tau::get(fm).find_top(is<node, tau::ref>)) return {};
-	const bool spec = tau::get(fm).is(tau::spec);
-	tref main = spec ? (tt(fm) | tau::main | tau::wff | tt::ref) : fm;
-	if (!main || !(tau::get(main).is(tau::wff)
-		|| tau::get(main).is(tau::bf))) return {};
-	const std::vector<rr_sig> own = own_definition_heads<node>(fm);
-	std::vector<bool> joined(registered.size(), false);
-	std::set<rr_sig> seen;
-	trefs todo{ fm };
-	while (!todo.empty()) {
-		tref n = todo.back();
-		todo.pop_back();
-		for (tref call : tau::get(n).select_all(is<node, tau::ref>)) {
-			const rr_sig sig = get_rr_sig<node>(call);
-			if (!seen.insert(sig).second || std::ranges::any_of(own,
-				[&](const rr_sig& h) { return defines_call(h, sig); }))
-					continue;
-			for (size_t i = 0; i < registered.size(); ++i) {
-				tref h = unwrap_to_ref<node>(registered[i].first->get());
-				if (joined[i] || !h
-					|| !defines_call(get_rr_sig<node>(h), sig)) continue;
-				joined[i] = true;
-				todo.push_back(registered[i].second->get());
-			}
-		}
-	}
-	rewriter::rules called;
-	for (size_t i = 0; i < registered.size(); ++i)
-		if (joined[i]) called.push_back(registered[i]);
-	return called;
-}
-
 // @p fm, a formula, a term or a spec root whose main is a formula, as a
 // spec root whose definitions also hold the definitions of @p registered
 // that it calls (registered_definitions_called); @p fm itself when it

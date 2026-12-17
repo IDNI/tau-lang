@@ -1714,9 +1714,12 @@ private:
 	static result<tref> parse_as_written(const std::string& expr,
 		bool check_time = true);
 	/// True, with the reason in @p r, when the revision @p psi of
-	/// can_extend() or update() has a free variable as written
-	/// (spec_free_variables); such a revision is not applied.
-	static bool has_free_revision(const std::string& psi, result<bool>& r);
+	/// can_extend() or update() has a free variable as written, with the
+	/// registered definitions @p i was built with, which the revision is
+	/// applied with (spec_free_variable_names); such a revision is not
+	/// applied.
+	static bool has_free_revision(const interpreter<node>& i,
+		const std::string& psi, result<bool>& r);
 	/// realizable()'s prefix: simplify_keeping_warm_ups() and the merge
 	/// of the top-level always statements, checked to be a formula or a
 	/// spec root.

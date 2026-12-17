@@ -395,6 +395,70 @@ TEST_SUITE("Tau API - registered definitions") {
 		tau_api::reset_definitions();
 	}
 
+	// A revision is checked for free variables with the definitions it is
+	// applied with: a body registered later with the free variable y
+	// refuses nothing, and the body the interpreter keeps with y refuses
+	// the revision although the body registered later is closed. The
+	// REPL's run of `always o1[t] = rd_f(0)` writes T after
+	// `rd_f(x) := x'.` and is refused after `rd_f(x) := x & y.`: y is a
+	// free variable.
+	TEST_CASE("a revision is checked with the definitions the interpreter was built with") {
+		auto refused = [](const result<bool>& verdict) {
+			const std::string text = printed(verdict.report());
+			INFO( text );
+			return verdict.has_value() && !verdict.value()
+				&& text.find("y is a free variable") != std::string::npos;
+		};
+		register_definitions();
+		REQUIRE( tau_api::get_definition("rd_g(x) := x & y").has_value() );
+		auto i = tau_api::get_interpreter("always o1[t] = 0.");
+		INFO( printed(i.report()) );
+		REQUIRE( i.has_value() );
+		REQUIRE( tau_api::get_definition("rd_f(x) := x & y").has_value() );
+		REQUIRE( tau_api::get_definition("rd_g(x) := x").has_value() );
+
+		const char* closed = "always o1[t]:tau = rd_f(0)";
+		auto extends = tau_api::can_extend(i.value(), closed);
+		INFO( printed(extends.report()) );
+		REQUIRE( extends.has_value() );
+		CHECK( extends.value() );
+		auto updated = tau_api::update(i.value(), closed);
+		INFO( printed(updated.report()) );
+		REQUIRE( updated.has_value() );
+		CHECK( updated.value() );
+		CHECK( step_with(i.value())["o1"] == "T" );
+
+		const char* open = "always o1[t]:tau = rd_g(1)";
+		CHECK( refused(tau_api::can_extend(i.value(), open)) );
+		CHECK( refused(tau_api::update(i.value(), open)) );
+		CHECK( step_with(i.value())["o1"] == "T" );
+		tau_api::reset_definitions();
+	}
+
+	// The value of a tau input applies the definitions the interpreter was
+	// built with, as a revision does. The REPL's `rd_z(x) := x = 0.`, then
+	// `run 2 steps always (u[t] = i1[t] && o1[t] = 1).` with the inputs
+	// `always rd_z(o1[t]).` and `F.` writes T, then F, as it does with the
+	// input `always o1[t] = 0.` (the control). The input was refused as an
+	// open formula.
+	TEST_CASE("a tau input applies the definitions the interpreter was built with") {
+		for (const char* input : { "always rd_z(o1[t]).",
+			"always o1[t] = 0." })
+		{
+			CAPTURE( input );
+			register_definitions();
+			auto i = tau_api::get_interpreter(
+				"always (u[t] = i1[t] && o1[t] = 1).");
+			INFO( printed(i.report()) );
+			REQUIRE( i.has_value() );
+			REQUIRE( tau_api::get_definition("rd_z(x) := x = 1")
+				.has_value() );
+			CHECK( step_with(i.value(), input)["o1"] == "T" );
+			CHECK( step_with(i.value(), "F.")["o1"] == "F" );
+			tau_api::reset_definitions();
+		}
+	}
+
 	// simplify, anti_prenex and the syntactic simplifications apply no
 	// definition, as the REPL keeps `rd_z(1)` and `rd_f(0)` as written. The
 	// call they give back is one apply_all_defs still applies a registered
