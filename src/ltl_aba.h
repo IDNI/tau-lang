@@ -10,9 +10,7 @@
 //
 // Pipeline (is_ltl_aba_realizable, solve_ltl_aba):
 //   - A CTL* formula is reduced to LTL first (reduce_ctl_star_to_ltl).
-//   - A BA of the pack that synthesises its own formulas propositionally
-//     (pack_try_propositional_synthesis) may claim the formula.
-//   - Otherwise the data atoms become the propositions of an LTL skeleton,
+//   - The data atoms become the propositions of an LTL skeleton,
 //     each classified as input or output, with the ABA consistency
 //     constraints conjoined; ltlsynt decides the skeleton and gives a
 //     strategy automaton, whose edges the ABA oracle checks.
@@ -690,9 +688,8 @@ bool ctn_holds_at(tref constraint, int_t time_point);
 //     is_ltl_aba_realizable reports such a solution REALIZABLE without
 //     running the ABA oracle; parse_hoa never produces it (a strategy text
 //     with fewer than one state is refused).
-//   - `atoms` carry the AP names the automaton uses (p_i on the default
-//     path, d_i on Algorithm D); the oracle and the safety encoding match
-//     by NAME, so a mismatch makes both vacuous.
+//   - `atoms` carry the AP names the automaton uses (p_i); the oracle and
+//     the safety encoding match by NAME, so a mismatch makes both vacuous.
 
 /**
  * @brief Run the whole LTL(ABA) pipeline on a (normalised) formula and
@@ -703,18 +700,22 @@ bool ctn_holds_at(tref constraint, int_t time_point);
  * a malformed HOA strategy out of ltlsynt) -- distinct from, and never
  * collapsed into, the UNREALIZABLE nullopt.
  * partial_out, when non-null, stays populated even when the return value
- * ends up std::nullopt. The default lives here: a function template cannot
+ * ends up std::nullopt. The defaults live here: a function template cannot
  * gain a default argument in a later declaration, so the definition in
- * ltl_aba_builders.tmpl.h declares the parameter without one.
+ * ltl_aba_builders.tmpl.h declares the parameters without one.
  * @tparam node Tree node type.
  * @param fm Normalised formula to solve.
  * @param partial_out Optional sink for the partial solution.
+ * @param skeleton_only Stop before ltlsynt is asked: the result is then
+ * `std::nullopt`, which is no verdict, and @p partial_out holds the
+ * skeleton and the game skeleton of the data game.
  * @return The strategy solution, `std::nullopt` when UNREALIZABLE, or an
  * error when no verdict could be obtained.
  */
 template <NodeType node>
 static result<std::optional<ltl_aba_solution<node>>> solve_ltl_aba(tref fm,
-	ltl_aba_solution<node>* partial_out = nullptr);
+	ltl_aba_solution<node>* partial_out = nullptr,
+	bool skeleton_only = false);
 
 /**
  * @brief Existential / synthesis feasibility dispatch for a data

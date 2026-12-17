@@ -9,65 +9,6 @@
 namespace idni::tau_lang {
 
 
-/**
- * @brief `true` when @p BA synthesises a strategy for its own propositional
- *        formulas. Declared here rather than in ba_descriptor.h because the
- *        result type is the LTL solution's.
- */
-template <typename Node, typename BA>
-concept ba_has_propositional_synthesis = ba_has_descriptor_v<Node, BA>
-	&& requires(tref fm,
-		const std::vector<std::pair<tref, std::string>>& atoms) {
-		{ ba_descriptor<BA, Node>::try_propositional_synthesis(fm, atoms) }
-			-> std::convertible_to<result<propositional_synthesis<Node>>>; };
-
-/** @brief How many BAs of @p Node's pack declare the capability. */
-template <typename Node>
-constexpr std::size_t pack_propositional_synthesizer_count() {
-	return []<std::size_t... Is>(std::index_sequence<Is...>) {
-		return (std::size_t{0} + ... + std::size_t{
-			ba_has_propositional_synthesis<Node,
-				std::tuple_element_t<Is, typename Node::bas_tuple>>});
-	}(std::make_index_sequence<std::tuple_size_v<typename Node::bas_tuple>>{});
-}
-
-// BA's own try_propositional_synthesis when it declares the capability, else
-// a declined synthesis.
-template <typename Node, typename BA>
-static result<propositional_synthesis<Node>> ba_try_propositional_synthesis(
-	tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	if constexpr (ba_has_propositional_synthesis<Node, BA>)
-		return ba_descriptor<BA, Node>::try_propositional_synthesis(fm, atoms);
-	// result's value constructor is explicit
-	return result<propositional_synthesis<Node>>{synthesis_declined<Node>()};
-}
-
-// Resolution: the single BA declaring the capability, which takes only the
-// formula and so must recognise its own; a second declarer is refused at
-// compile time, so no build can resolve two claimants by pack order.
-// Returns a declined synthesis when no BA claims the formula, and an error
-// when the claimant is undecided.
-template <typename Node>
-static result<propositional_synthesis<Node>> pack_try_propositional_synthesis(
-	tref fm, const std::vector<std::pair<tref, std::string>>& atoms)
-{
-	static_assert(pack_propositional_synthesizer_count<Node>() <= 1,
-		"two BAs declare try_propositional_synthesis");
-	result<propositional_synthesis<Node>> r;
-	propositional_synthesis<Node> out;
-	pack_visit_all<Node>([&]<typename BA>() {
-		// an undecided BA is not a claimant: its report is the answer
-		auto got = r.merge_take(
-			ba_try_propositional_synthesis<Node, BA>(fm, atoms));
-		if (!got) return;
-		if (*got && !out) out = std::move(*got);
-	});
-	if (r.has_error()) return r;
-	return r.with_value(std::move(out));
-}
-
-
 // X^n(inner), used by append_step_guard_drivers.
 inline std::string nest_x(std::string inner, int_t n) {
 	for (int_t i = 0; i < n; ++i) inner = "X(" + inner + ")";
@@ -191,7 +132,8 @@ inline void define_environment_testers(
 
 template <NodeType node>
 static result<std::optional<ltl_aba_solution<node>>>
-solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
+solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out,
+	bool skeleton_only)
 {
 	using tau = tree<node>;
 	result<std::optional<ltl_aba_solution<node>>> r;
@@ -278,7 +220,6 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	std::vector<int_t> hoist_starts;
 	for (tref c : hoist_conjuncts)
 		hoist_starts.push_back(clause_start_of<node>(fm, c));
-	const bool latch_positional = !latch_atoms.empty();
 
 	// Keep occurrence times in the skeleton. Intern each data proposition
 	// at the step when all its operands exist, sharing it with any ordinary
@@ -294,32 +235,8 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 	}
 	if (partial_out) partial_out->atoms = sol.atoms;
 
-	// Past operators (S, T) require the ppLTLTT temporal tester encoding
-	// in the default path. ltl_skeleton(), which the propositional fast
-	// paths use, refuses S/T -- those paths don't have the DFA
-	// state-variable machinery. Skip them when S/T are present.
+	// Past operators (S, T) require the ppLTLTT temporal tester encoding.
 	const bool has_past = has_past_operators<node>(fm);
-
-	// Ask whichever BA owns these atoms to synthesise propositionally. Past
-	// operators need the ppLTLTT temporal-tester encoding of the default path,
-	// which those fast paths do not have, so they are not offered the formula.
-	// Same for a formula needing a __step_ge guard: ltl_skeleton(), which the
-	// fast paths use, never drives one.
-	// A constant is chosen once, before step 0, which a synthesis per step
-	// does not know: such a formula takes the default path.
-	if (ltl_propositional_synthesis && !has_past && !ltl_finite_decision
-		&& !latch_positional && collect_all_step_guards<node>(fm).empty()
-		&& !reads_constant<node>(fm))
-	{
-		TAU_TRY(auto claim, pack_try_propositional_synthesis<node>(
-			fm, sol.atoms));
-		if (claim) {
-			LOG_DEBUG << "Formula synthesised propositionally by its BA, "
-				"strategy found: " << LOG_VAL(claim->has_value());
-			if (!*claim && partial_out) *partial_out = sol;
-			return r.with_value(std::move(*claim));
-		}
-	}
 
 
 	if (sol.atoms.empty()) {
@@ -340,6 +257,10 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 		append_step_guard_drivers<node>(sol, skeleton_step_guards<node>(fm));
 		define_environment_testers(environment_testers, sol.input_props,
 			{ &sol.skeleton });
+		if (skeleton_only) {
+			if (partial_out) *partial_out = sol;
+			return r.with_value(std::nullopt);
+		}
 		TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton,
 			sol.input_props, sol.output_props));
 		auto& [real, hoa] = ltlsynt_out;
@@ -470,6 +391,10 @@ solve_ltl_aba(tref fm, ltl_aba_solution<node>* partial_out)
 		<< sol.skeleton;
 	LOG_DEBUG << "Skeleton inputs: " << LOG_VAL(sol.input_props)
 		<< ", outputs: " << LOG_VAL(sol.output_props);
+	if (skeleton_only) {
+		if (partial_out) *partial_out = sol;
+		return r.with_value(std::nullopt);
+	}
 
 	TAU_TRY(auto ltlsynt_out, call_ltlsynt(sol.skeleton, sol.input_props,
 		sol.output_props, ltlsynt_legend_of<node>(sol.atoms)));
@@ -1125,29 +1050,6 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return r.with_value(false);
 	};
 
-	ltl_aba_solution<node> partial;
-	auto maybe_opt = [&] {
-		auto sc = r.open("ltl_abstraction");
-		return r.merge_take(solve_ltl_aba<node>(fm, &partial));
-	}();
-	// a refused shape is an error that names its cause
-	if (!maybe_opt) return backend_failed();
-	auto maybe = std::move(*maybe_opt);
-	LOG_DEBUG << "Abstraction solved, winning strategy found: "
-		<< LOG_VAL(maybe.has_value());
-
-	// Over independent propositions the abstraction is exact, and its
-	// verdict needs no data game, whose regions grow with every atom: a
-	// conjunction of n response properties G(a -> F b) took seconds from
-	// n = 6 on, minutes from n = 7, all of it in the data game.
-	if (abstraction_is_exact<node>(maybe ? *maybe : partial, r)) {
-		count_ltl_route("exact abstraction");
-		if (!maybe) return unrealizable("independent propositions");
-		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (independent "
-			"propositions)";
-		return r.with_value(true);
-	}
-
 	// The data game decides exactly. Over bit sets it runs first; over
 	// formulas, whose quantifier elimination can be slow, it settles an
 	// UNREALIZABLE or undecided abstraction, whose attempt is then a
@@ -1229,10 +1131,45 @@ static result<bool> decide_ltl_aba_realizable(tref fm, int_t start_time,
 		return unrealizable(how);
 	};
 
+	// `ltl-alg D` is deprecated: the data game decides first, on the game
+	// skeleton alone, and the route below decides what it leaves open.
+	if (ltl_algorithm_choice() == "D") {
+		ltl_aba_solution<node> skeleton;
+		auto built = [&] {
+			auto sc = r.open("ltl_abstraction");
+			return r.merge_take(solve_ltl_aba<node>(fm, &skeleton, true));
+		}();
+		if (!built) return backend_failed();
+		if (auto v = on_data(skeleton, true, nullptr)) return r.with_value(*v);
+	}
+
+	ltl_aba_solution<node> partial;
+	auto maybe_opt = [&] {
+		auto sc = r.open("ltl_abstraction");
+		return r.merge_take(solve_ltl_aba<node>(fm, &partial));
+	}();
+	// a refused shape is an error that names its cause
+	if (!maybe_opt) return backend_failed();
+	auto maybe = std::move(*maybe_opt);
+	LOG_DEBUG << "Abstraction solved, winning strategy found: "
+		<< LOG_VAL(maybe.has_value());
+
+	// Over independent propositions the abstraction is exact, and its
+	// verdict needs no data game, whose regions grow with every atom: a
+	// conjunction of n response properties G(a -> F b) took seconds from
+	// n = 6 on, minutes from n = 7, all of it in the data game.
+	if (abstraction_is_exact<node>(maybe ? *maybe : partial, r)) {
+		count_ltl_route("exact abstraction");
+		if (!maybe) return unrealizable("independent propositions");
+		if (output) LOG_INFO << "[ltl_aba] REALIZABLE (independent "
+			"propositions)";
+		return r.with_value(true);
+	}
+
 	if (!maybe) {
 		if (auto v = on_data(partial, true, nullptr)) return r.with_value(*v);
-		// only the default path has a game skeleton; the others decide
-		// their own abstraction
+		// a formula with no data atom has no game skeleton, and ltlsynt
+		// decides its skeleton exactly
 		if (partial.game_skeleton.empty())
 			return unrealizable("propositional");
 		return unrealizable_on_sound_abstraction("propositional", partial);
@@ -2358,9 +2295,8 @@ ltl_strategy_as_safety_formula(tref fm,
 	}
 	if (!maybe) {
 		LOG_DEBUG << "The abstraction has no winning strategy";
-		// only the default path has a game skeleton; the others decide
-		// their own abstraction exactly, as the realizability check
-		// takes them
+		// with no game skeleton the abstraction's loss is the verdict,
+		// as the realizability check takes it
 		if (unrealizable && game_source.game_skeleton.empty()
 			&& !ltl_verdict_undecided
 			&& loss_refutes)

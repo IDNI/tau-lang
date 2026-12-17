@@ -6789,16 +6789,9 @@ TEST_SUITE("LTL(ABA) hoisting of positional conjuncts") {
 
 TEST_SUITE("LTL(ABA) synthesis without data atoms") {
 
-	struct no_propositional_synthesis {
-		bool saved = ltl_propositional_synthesis;
-		no_propositional_synthesis() { ltl_propositional_synthesis = false; }
-		~no_propositional_synthesis() { ltl_propositional_synthesis = saved; }
-	};
-
 	TEST_CASE("an atom-free formula goes to ltlsynt as it is"
 		* doctest::skip(!ltlsynt_available()))
 	{
-		no_propositional_synthesis guard;
 		tref yes = parse_wff_or_fail("G(F(T))");
 		REQUIRE(yes != nullptr);
 		auto s1 = solve_ltl(yes);
