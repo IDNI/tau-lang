@@ -219,6 +219,8 @@ include(test_repl-ltl_run_past_over_future.cmake)
 # CLI entry points of the tau executable itself (not REPL commands):
 # --version, the interactive REPL loop, and the specification-file path.
 include(test_repl-cli.cmake)
+# The shell of a case fails it when a tau it started ended abnormally.
+include(test_repl-helper_abnormal_end.cmake)
 
 # Limit options that change algorithm behavior (give-up branches).
 include(test_repl-limit_effects.cmake)

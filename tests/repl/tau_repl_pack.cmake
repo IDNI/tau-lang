@@ -175,6 +175,75 @@ function(tau_repl_report_skips)
 	endforeach()
 endfunction()
 
+# What is printed when a program a case starts ends abnormally, and what fails
+# a case that shows it (tau_repl_check_case). A matching pass pattern
+# overrides the exit status of a case, so a tau that printed the expected
+# answer and then aborted would pass.
+set(TAU_REPL_ABNORMAL_END "tau-repl-test: the program ended abnormally")
+
+# The shell of a REPL case, and the recorder of how each tau it starts ends
+# (tau_repl_shell.cpp): the launcher runs tau under the recorder, which writes
+# the end as the kernel reports it to a file of the case, and the shell, which
+# runs the case's own command line in the real bash, ends itself by the
+# signal a recorded tau ended by. ctest fails a test that a signal ended,
+# whatever its output, also under WILL_FAIL; and the record holds even where
+# the case filters the output of tau or keeps its status. TAU_REPL_BASH is
+# that shell, a program named `bash`, so that a reader of the registered
+# command lines (bindings/js/tests/repl-suite-in-chrome.js) still finds
+# `bash -c <line>`. A host that cannot run a program of this build (Windows,
+# a cross or wasm build) keeps the system bash and a launcher that execs tau.
+set(TAU_REPL_RECORD "")
+set(TAU_REPL_BASH bash)
+# The prefix of a case whose command is no bash command line, such as a
+# cmake -P checker that starts tau itself: empty where there is no shell.
+set(TAU_REPL_EXEC "")
+# test_repl_pack_gate.cmake includes this file in script mode, where
+# add_executable is not scriptable.
+if(NOT CMAKE_SCRIPT_MODE_FILE AND NOT CMAKE_HOST_WIN32
+		AND NOT CMAKE_CROSSCOMPILING AND NOT EMSCRIPTEN)
+	if(NOT TARGET tau_repl_shell)
+		find_program(TAU_REPL_REAL_BASH bash REQUIRED)
+		add_executable(tau_repl_shell
+			"${CMAKE_CURRENT_LIST_DIR}/tau_repl_shell.cpp")
+		set_target_properties(tau_repl_shell PROPERTIES OUTPUT_NAME bash
+			RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tau-repl-shell")
+		target_compile_definitions(tau_repl_shell PRIVATE
+			"TAU_REPL_REAL_BASH=\"${TAU_REPL_REAL_BASH}\"")
+		# a build of tau alone keeps its REPL cases runnable
+		if(TARGET ${TAU_EXECUTABLE_NAME})
+			add_dependencies(${TAU_EXECUTABLE_NAME} tau_repl_shell)
+		endif()
+	endif()
+	set(TAU_REPL_RECORD "\"$<TARGET_FILE:tau_repl_shell>\" --record ")
+	set(TAU_REPL_BASH "$<TARGET_FILE:tau_repl_shell>")
+	set(TAU_REPL_EXEC "$<TARGET_FILE:tau_repl_shell>" --exec)
+endif()
+
+# The stand-in for a self-test of a case that ctest starts without a shell
+# (check_direct_crash.cmake), on every host that runs the programs it builds.
+if(NOT CMAKE_SCRIPT_MODE_FILE AND NOT CMAKE_CROSSCOMPILING AND NOT EMSCRIPTEN
+		AND NOT TARGET tau_repl_crash_stub)
+	add_executable(tau_repl_crash_stub
+		"${CMAKE_CURRENT_LIST_DIR}/tau_repl_crash_stub.cpp")
+	if(TARGET ${TAU_EXECUTABLE_NAME})
+		add_dependencies(${TAU_EXECUTABLE_NAME} tau_repl_crash_stub)
+	endif()
+endif()
+
+# Writes the sh launcher <path>, which runs `<prefix><command> "$@"` with
+# <command> under the recorder TAU_REPL_RECORD, or execs it where there is
+# none. The prefix (the measuring launcher) stays outside the recorder: GNU
+# time turns the signal of its program into an exit status. tau loads the
+# whole .tau_history of its working directory at start and appends to it,
+# and the cases share one directory: the launcher removes it first, so the
+# suite neither reads nor grows it.
+function(tau_repl_write_launcher path prefix command)
+	file(GENERATE OUTPUT "${path}"
+		CONTENT "#!/bin/sh\nrm -f .tau_history\nexec ${prefix}${TAU_REPL_RECORD}${command} \"$@\"\n"
+		FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+			GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+endfunction()
+
 # add_test() adds CMAKE_CROSSCOMPILING_EMULATOR only ahead of a target
 # COMMAND, and a REPL case runs tau inside a shell string, so every case goes
 # through this launcher instead.
@@ -192,13 +261,8 @@ if(NOT DEFINED TAU_RUN)
 		string(REPLACE ";" "\" \"" _tau_run_measure "${TAU_TEST_MEASURE_LAUNCHER}")
 		set(_tau_run_measure "\"${_tau_run_measure}\" ")
 	endif()
-	# tau loads the whole .tau_history of its working directory at start and
-	# appends to it, and the cases share one directory: the launcher removes
-	# it first, so the suite neither reads nor grows it.
-	file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/tau-run"
-		CONTENT "#!/bin/sh\nrm -f .tau_history\nexec ${_tau_run_measure}${_tau_run_emulator}\"$<TARGET_FILE:${TAU_EXECUTABLE_NAME}>\" \"$@\"\n"
-		FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
-			GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+	tau_repl_write_launcher("${CMAKE_BINARY_DIR}/tau-run" "${_tau_run_measure}"
+		"${_tau_run_emulator}\"$<TARGET_FILE:${TAU_EXECUTABLE_NAME}>\"")
 	set(TAU_RUN "${CMAKE_BINARY_DIR}/tau-run")
 endif()
 

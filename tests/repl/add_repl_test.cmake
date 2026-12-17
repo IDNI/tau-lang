@@ -49,6 +49,16 @@ function(tau_repl_check_case test regex)
 		set_tests_properties("${test}" PROPERTIES
 			FAIL_REGULAR_EXPRESSION "${TAU_REPL_DEFAULT_FAIL_REGEX}")
 	endif()
+	# A tau that ended abnormally fails the case whatever it printed before,
+	# under any FAIL_REGEX and under NO_FAIL_REGEX too. The pattern goes first:
+	# behind the unclosed `[` of the default pattern, a `;` would not separate.
+	get_test_property("${test}" FAIL_REGULAR_EXPRESSION _fail)
+	if(_fail)
+		set(_fail "${TAU_REPL_ABNORMAL_END};${_fail}")
+	else()
+		set(_fail "${TAU_REPL_ABNORMAL_END}")
+	endif()
+	set_tests_properties("${test}" PROPERTIES FAIL_REGULAR_EXPRESSION "${_fail}")
 	# A TIMEOUT guards the time of an optimized build. An -O0 build runs a
 	# REPL case 12 to 20 times slower, more on a 3-core macOS runner, and
 	# the address sanitizer slows an optimized build several times, so
@@ -75,6 +85,12 @@ endfunction()
 # writes a byte order mark ahead of the text when the console code page is
 # UTF-8, and tau would read it as the first character of the line.
 set(TAU_REPL_PS_NO_BOM "try { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}; $OutputEncoding = New-Object System.Text.UTF8Encoding $false;")
+
+# The end of every such block: on Windows a program that crashed or aborted
+# exits with a negative status (an NTSTATUS such as 0xC0000409), which
+# PowerShell does not pass on, so the block prints TAU_REPL_ABNORMAL_END as the
+# recorder of the sh launcher TAU_RUN does.
+set(TAU_REPL_PS_ABNORMAL_END "if ($LASTEXITCODE -lt 0) { Write-Output ('${TAU_REPL_ABNORMAL_END} (exit status ' + $LASTEXITCODE + ')') }")
 
 # Case strings escape quotes and dollar signs for `bash -c "..."` (`\"`,
 # `\$`, as a capture `$c` needs). A direct argv must see them bare, or Tau
@@ -106,7 +122,7 @@ function(add_repl_test test_name test_cmd test_regex)
 			COMMAND ${TAU_LAUNCHER} ${_tau_FLAGS} -e "${_cmd}")
 	else()
 		string(JOIN " " _line "${TAU_RUN}" ${_tau_FLAGS} -e "\"${test_cmd}\"")
-		add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${_line}")
+		add_test(NAME "test_repl-${test_name}" COMMAND ${TAU_REPL_BASH} -c "${_line}")
 	endif()
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
 endfunction()
@@ -186,7 +202,7 @@ function(add_multiline_repl_test test_name test_regex)
 		string(JOIN " " _ps_args ${_args})
 		add_test(NAME "test_repl-${test_name}"
 			COMMAND powershell -NoProfile -Command
-				"& { ${TAU_REPL_PS_NO_BOM} '${_ps_stdin}' | & '${TAU_LAUNCHER}' ${_ps_args} }")
+				"& { ${TAU_REPL_PS_NO_BOM} '${_ps_stdin}' | & '${TAU_LAUNCHER}' ${_ps_args}; ${TAU_REPL_PS_ABNORMAL_END} }")
 	else()
 		# The payload travels as printf's format inside single quotes: a %
 		# is written %%, and a single quote closes the quotes, writes one as
@@ -195,7 +211,7 @@ function(add_multiline_repl_test test_name test_regex)
 		string(REPLACE "%" "%%" _sh_payload "${_payload}")
 		string(REPLACE "'" "'\\''" _sh_payload "${_sh_payload}")
 		string(JOIN " " _line "printf '${_sh_payload}' |" "${TAU_RUN}" ${_args})
-		add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${_line}")
+		add_test(NAME "test_repl-${test_name}" COMMAND ${TAU_REPL_BASH} -c "${_line}")
 	endif()
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
 endfunction()
@@ -217,7 +233,7 @@ function(add_raw_repl_test test_name command test_regex)
 		string(APPEND _gate " ${_spec_text}")
 	endif()
 	tau_repl_gate_case("test_repl-${test_name}" _gate)
-	add_test(NAME "test_repl-${test_name}" COMMAND bash -c "${command}")
+	add_test(NAME "test_repl-${test_name}" COMMAND ${TAU_REPL_BASH} -c "${command}")
 	tau_repl_check_case("test_repl-${test_name}" "${test_regex}")
 endfunction()
 
