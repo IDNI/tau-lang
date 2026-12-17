@@ -2452,8 +2452,9 @@ requires BAsPack<BAs...>
 std::optional<std::string> repl_evaluator<BAs...>::expand_formula_history_refs(
 	const std::string& src, size_t start)
 {
-	tau_parser::result parsed = tau_parser::instance().parse(src.c_str(),
-		src.size(), { .start = start, .dynamic_ctx = &names });
+	limited_reading text(src);
+	tau_parser::result parsed = parse_tau_text(text,
+		{ .start = start, .dynamic_ctx = &names });
 	if (!parsed.found) return src; // make_cli reports it
 	// make_cli refuses a line nested too deep to shape
 	const std::optional<tref> shaped =
@@ -2607,7 +2608,7 @@ result<tref> repl_evaluator<BAs...>::make_cli(const std::string& src,
 		~planned_scope() { arith_planned_run = saved; }
 	} planned(run_mode_.has_value());
 	limited_reading text(filt, deadline_due(reading_deadline_));
-	tau_parser::result result = text.parse(tau_parser::instance(),
+	tau_parser::result result = parse_tau_text(text,
 		{ .start = tau::cli, .dynamic_ctx = &names });
 	// a line read past the time limit runs none of its commands
 	if (text.stopped()) {
@@ -3593,7 +3594,7 @@ idni::diagnostics::result<int> repl_evaluator<BAs...>::eval(
 		|| filt.find('.') < filt.find_last_not_of(" \t\r\n"))
 	{
 		filt_text.emplace(filt, deadline_due(reading_deadline_));
-		auto parsed = filt_text->parse(tau_parser::instance(),
+		auto parsed = parse_tau_text(*filt_text,
 			{ .start = tau::cli, .dynamic_ctx = &names });
 		// a line read past the limit is answered by make_cli, whose
 		// reading stops at once

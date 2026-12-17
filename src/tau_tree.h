@@ -29,7 +29,9 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <set>
 #include <string>
+#include <string_view>
 #include <initializer_list>
 #include <tuple>
 #include <type_traits>
@@ -86,6 +88,93 @@ template <NodeType node> struct tau_spec;
 /// Container for names a parse grows into type_name, keyed by whatever
 /// alphabet tau_parser uses. One instance must span all parses of a spec.
 using tau_dynamic_context = idni::dynamic_context<tau_parser::char_type>;
+
+/// Whether @p source holds a run of at least 64 letters, digits or '_': the
+/// inputs whose parse parse_tau_text makes cheaper. A shorter input is
+/// parsed with the grammar as configured, at no cost.
+inline bool has_long_ascii_word(std::string_view source) {
+	size_t run = 0;
+	for (char c : source) {
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			|| (c >= '0' && c <= '9') || c == '_')
+		{
+			if (++run == 64) return true;
+		} else run = 0;
+	}
+	return false;
+}
+
+/**
+ * @brief Parses the text of @p text with the Tau parser, leaving out the
+ * alternatives that cannot take part in an accepted parse of it.
+ *
+ * In a run of letters every position starts a possible reference name, a
+ * possible indexed stream name and, in `var` mode, an operand of a product
+ * without a separator. The first two need a `(` and a `[` to complete; the
+ * third can only win over the single variable the run spells when some
+ * punctuation is there. The grammar puts them under the guards `has_call`,
+ * `has_index` and `nosep` (parser/tau.tgf), which are on by default. For a
+ * text with a long run of letters and none of that punctuation, the parse
+ * runs with the guard off: the chart then grows linearly in the run instead
+ * of quadratically, and an accepted parse is the one the full grammar
+ * selects. A text the narrowed grammar rejects is parsed again with the
+ * grammar as configured, so that its error report (expected tokens, a line
+ * that ends too early) is the full one. The guards are restored before
+ * returning.
+ */
+inline tau_parser::result parse_tau_text(limited_reading& text,
+	tau_parser::parse_options options)
+{
+	auto& p = tau_parser::instance();
+	const std::string& source = text.text();
+	if (!has_long_ascii_word(source)) return text.parse(p, options);
+	auto& grammar = p.get_grammar();
+	const size_t start = options.start == SIZE_MAX
+		? grammar.start_literal().n() : options.start;
+	const bool ordinary_start = start == tau_parser::start
+		|| start == tau_parser::cli || start == tau_parser::fm_or_term
+		|| start == tau_parser::spec || start == tau_parser::spec_multiline;
+	const std::set<std::string> configured = grammar.opt().enabled_guards;
+	if (!ordinary_start || !configured.contains("has_call")
+		|| !configured.contains("has_index")
+		|| !configured.contains("nosep")) return text.parse(p, options);
+	const bool skip_ref = source.find('(') == source.npos;
+	const bool skip_io = source.find('[') == source.npos;
+	bool skip_product = false;
+	if (configured.contains("var") && !configured.contains("charvar")
+		&& grammar.opt().auto_disambiguate
+		&& grammar.opt().nodisambig_list.empty()
+		&& options.tree_path == idni::parse_tree_path::bintree_path)
+	{
+		// Each possible operand of a product without a separator is then
+		// a plain var_name, and their concatenation is the one variable
+		// the rule order of bf prefers.
+		std::string_view body(source);
+		const auto last = body.find_last_not_of(" \t\r\n\v\f");
+		if (last != body.npos && body[last] == '.')
+			body = body.substr(0, last);
+		skip_product = body.find_first_of("([{$<':.") == body.npos;
+	}
+	if (!skip_ref && !skip_io && !skip_product)
+		return text.parse(p, options);
+	std::set<std::string> narrowed = configured;
+	if (skip_ref) narrowed.erase("has_call");
+	if (skip_io) narrowed.erase("has_index");
+	if (skip_product) narrowed.erase("nosep");
+	{
+		struct restore {
+			decltype(grammar) g;
+			const std::set<std::string>& guards;
+			~restore() { g.set_enabled_productions(guards); }
+		} restored{ grammar, configured };
+		grammar.set_enabled_productions(narrowed);
+		auto r = text.parse(p, options);
+		// a reading cut short by a limit is answered by the caller
+		if (r.found || text.stopped()) return r;
+	}
+	text.restart();
+	return text.parse(p, options);
+}
 
 // -----------------------------------------------------------------------------
 // htref-keyed containers

@@ -130,7 +130,10 @@ option_change_guard<node>::~option_change_guard() {
 
 template <NodeType node>
 void api<node>::set_charvar(bool charvar) {
-	std::set<std::string> guards{ charvar ? "charvar" : "var" };
+	// has_call, has_index and nosep stay on: parse_tau_text turns them off
+	// for one parse only (parser/tau.tgf)
+	std::set<std::string> guards{ charvar ? "charvar" : "var",
+		"has_call", "has_index", "nosep" };
 	tau_parser::instance().get_grammar().set_enabled_productions(guards);
 	pack_set_charvar<node>(charvar);
 	pretty_printer_charvar = charvar;

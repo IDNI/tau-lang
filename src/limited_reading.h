@@ -137,7 +137,8 @@ public:
 		std::function<bool()> due = {}) : text_(text)
 	{
 		if (!due) return;
-		buf_.emplace(text_, std::move(due));
+		due_ = std::move(due);
+		buf_.emplace(text_, due_);
 		stream_.emplace(&*buf_);
 	}
 	limited_reading(const limited_reading&) = delete;
@@ -152,9 +153,20 @@ public:
 	}
 	/// Whether the parse stopped reading before the end of the text.
 	bool stopped() const { return buf_ && buf_->stopped(); }
+	/// The text this reading serves.
+	const std::string& text() const { return text_; }
+	/// Reads the text again from its start, for another parse of it. The
+	/// result of an earlier parse must not be read after this.
+	void restart() {
+		if (!buf_) return;
+		stream_.reset();
+		buf_.emplace(text_, due_);
+		stream_.emplace(&*buf_);
+	}
 
 private:
 	const std::string& text_;
+	std::function<bool()> due_;
 	std::optional<limited_reading_buf> buf_;
 	std::optional<std::istream> stream_;
 };
