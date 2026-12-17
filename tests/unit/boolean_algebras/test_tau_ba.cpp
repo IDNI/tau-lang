@@ -1092,6 +1092,57 @@ TEST_CASE("a valid DNF of minterms is one") {
 	CHECK_FALSE( v.is_zero().value() );
 }
 
+// The conjuncts of the always bodies of @p fm, and its other conjuncts.
+static trefs spec_conjuncts(tref fm) {
+	trefs out;
+	for (tref c : get_cnf_wff_clauses<node_t>(fm))
+		if (tau::get(c).child_is(tau::wff_always))
+			for (tref b : get_cnf_wff_clauses<node_t>(tau::trim2(c)))
+				out.push_back(b);
+		else out.push_back(c);
+	return out;
+}
+
+static bool has_repeat(const trefs& v) {
+	for (size_t i = 0; i < v.size(); ++i)
+		for (size_t j = i + 1; j < v.size(); ++j)
+			if (tau::subtree_equals(v[i], v[j])) return true;
+	return false;
+}
+
+// A spec and the one it grew into share their clauses; their conjunction
+// holds each once, where a copy multiplied the paths of its decisions.
+TEST_CASE("the conjunction of two specs keeps a shared clause once") {
+	auto a = from_spec("always (o1[t]:sbf != i1[t]:sbf).");
+	auto b = from_spec("always (o1[t]:sbf != i1[t]:sbf "
+		"&& o2[t]:sbf != 0).");
+	tref m = (a & b).nso_rr.main->get();
+	CHECK_FALSE( has_repeat(spec_conjuncts(m)) );
+	CHECK( tau::get(m).to_str().find("o2[t]") != std::string::npos );
+}
+
+TEST_CASE("repeated conjuncts of a spec are dropped, the first kept") {
+	tref fm = parse_wff_or_fail("always (o1[t]:sbf != 0 && o2[t]:sbf != 0) "
+		"&& always (o2[t]:sbf != 0 && o3[t]:sbf != 0 && o1[t]:sbf != 0 "
+		"&& o3[t]:sbf != 0) && o4[0]:sbf != 0 && o4[0]:sbf != 0", false);
+	trefs cs = spec_conjuncts(drop_repeated_conjuncts<node_t>(fm));
+	REQUIRE( cs.size() == 4 );
+	CHECK( tau::subtree_equals(cs[0],
+		parse_wff_or_fail("o1[t]:sbf != 0", false)) );
+	CHECK( tau::subtree_equals(cs[2],
+		parse_wff_or_fail("o3[t]:sbf != 0", false)) );
+	CHECK( tau::subtree_equals(cs[3],
+		parse_wff_or_fail("o4[0]:sbf != 0", false)) );
+}
+
+// The first body starts at step 1 (o2[t-1]); the second asks o1[0] != 0
+// as well, so it stays.
+TEST_CASE("a clause of an always body that reads less far back stays") {
+	tref fm = parse_wff_or_fail("always (o1[t]:sbf != 0 "
+		"&& o2[t-1]:sbf != 0) && always (o1[t]:sbf != 0)", false);
+	CHECK( drop_repeated_conjuncts<node_t>(fm) == fm );
+}
+
 } // TEST_SUITE simplified normal forms
 
 // The splitter and normalize memos of detail::tau_decision_cache are GC

@@ -11673,8 +11673,11 @@ result<std::optional<htrefs>> interpreter<node>::pointwise_revision(
 						shift_io_vars_in_fm<node>(
 							bodies[i], b_ios[i],
 							lb - lb_i);
-				if (u_body) bodies[i] = build_wff_and<node>(
-					bodies[i], u_body);
+				// the update repeats the clauses it shares with
+				// the spec: each is kept once
+				if (u_body) bodies[i] = drop_repeated_conjuncts<
+					node>(build_wff_and<node>(bodies[i],
+						u_body));
 				// Pointwise (non-temporal) simplification
 				// only; see the note on the alternative
 				// flattening above.
@@ -13080,9 +13083,14 @@ tref interpreter<node>::unsqueeze_always(tref cnf_expression) {
 	tref aw_body = nullptr;
 	for (tref b : aw_clauses)
 		aw_body = aw_body ? tau::build_wff_and(aw_body, b) : b;
-	return tau::build_wff_and(
+	// A spec joined from specs that share clauses (an `&` of two, a
+	// revision conjoining an update with the clauses it keeps) holds
+	// them several times; one always body holds each of them once, as
+	// the decisions of the spec (the zero test of a `this` constant
+	// among them) expand its clauses into paths.
+	return drop_repeated_conjuncts<node>(tau::build_wff_and(
 		tau::build_wff_always(aw_body ? aw_body : tau::_T()),
-		tau::build_wff_and(clauses));
+		tau::build_wff_and(clauses)));
 }
 
 /** @internal @copydoc unpack_tau_constant @endinternal */
