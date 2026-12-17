@@ -4,6 +4,7 @@
 #include "boolean_algebras/bv/parser/bitvector_parser.generated.h"
 #include "tau_diagnostics.h"
 
+#include <optional>
 #include <sstream>
 
 #undef LOG_CHANNEL_NAME
@@ -20,6 +21,21 @@ using namespace idni;
 template<NodeType node>
 result<size_t> get_bv_size(const tref t) {
 	return get_bv_width<node>(t);
+}
+
+// The constant of the digits @p str read in @p base at the width @p bv_size.
+// Both readers of a literal (the parse tree and the direct one below) give
+// it, so they agree on the value and on the report of a literal that does
+// not fit.
+inline result<bv> bv_constant_from_digits(size_t bv_size,
+		const std::string& str, size_t base) {
+	result<bv> r;
+	if (!bitvector_literal_fits(bv_size, str, base))
+		return r.with_error(code::parse_error,
+			"Error creating bitvector constant from string '" + str
+				+ "': the value does not fit in the width",
+			{{label::width, bv_size}});
+	return r.with_value(make_bitvector_value(bv_size, str, base));
 }
 
 template<typename ... BAs> requires BAsPack<BAs...>
@@ -46,16 +62,45 @@ result<bv> bv_constant_from_parse_tree(tref parse_tree, tref type_tree) {
 	DBG(assert(base > 0 );)
 	TAU_TRY(size_t bv_size, get_bv_size<node<BAs...>>(type_tree));
 	auto str = t | tt::terminals;
-	if (!bitvector_literal_fits(bv_size, str, base))
-		return r.with_error(code::parse_error,
-			"Error creating bitvector constant from string '" + str
-				+ "': the value does not fit in the width",
-			{{label::width, bv_size}});
-	return r.with_value(make_bitvector_value(bv_size, str, base));
+	return bv_constant_from_digits(bv_size, str, base);
 }
 
 // the grammar's `space`: what std::isspace accepts in the C locale
 inline constexpr const char* bv_literal_space = " \t\n\v\f\r";
+
+/**
+ * @internal
+ * @brief The parts of @p src when it is a literal of the grammar (`#b`, `#x`
+ * or decimal digits, with white space around it): its prefix (`#b`, `#x` or
+ * empty), its base and its digits as written, leading zeros included.
+ * @endinternal
+ */
+struct bv_literal_parts {
+	std::string prefix;
+	size_t base = 10;
+	std::string digits;
+};
+
+inline std::optional<bv_literal_parts> split_bv_literal(const std::string& src) {
+	const auto first = src.find_first_not_of(bv_literal_space);
+	if (first == std::string::npos) return std::nullopt;
+	const auto last = src.find_last_not_of(bv_literal_space);
+	const std::string s = src.substr(first, last - first + 1);
+	bv_literal_parts p;
+	size_t at = 0;
+	if (s.size() >= 2 && s[0] == '#' && (s[1] == 'b' || s[1] == 'x'))
+		at = 2, p.base = s[1] == 'b' ? 2 : 16, p.prefix = s.substr(0, 2);
+	if (at == s.size()) return std::nullopt;
+	for (size_t i = at; i < s.size(); ++i) {
+		const char c = s[i];
+		const bool ok = p.base == 2 ? (c == '0' || c == '1')
+			: p.base == 10 ? (c >= '0' && c <= '9')
+			: std::isxdigit(static_cast<unsigned char>(c)) != 0;
+		if (!ok) return std::nullopt;
+	}
+	p.digits = s.substr(at);
+	return p;
+}
 
 /**
  * @internal
@@ -66,32 +111,26 @@ inline constexpr const char* bv_literal_space = " \t\n\v\f\r";
  * otherwise @p src unchanged.
  *
  * The width comes from the type and the value does not depend on leading
- * zeros, so the canonical spelling denotes the same constant. The parser
- * keeps the tree of every text it reads for the rest of the process; with
- * the canonical spelling, a value read again in another spelling (`005`,
- * `0x05`, ` 5`) adds no tree.
+ * zeros, so the canonical spelling denotes the same constant. A literal of
+ * the grammar is not parsed at all (see parse_bv_spelling); the canonical
+ * spelling tells the spellings of one value apart from other values.
  * @endinternal
  */
 inline std::string canonical_bv_literal(const std::string& src) {
-	const auto first = src.find_first_not_of(bv_literal_space);
-	if (first == std::string::npos) return src;
-	const auto last = src.find_last_not_of(bv_literal_space);
-	std::string s = src.substr(first, last - first + 1);
-	size_t at = 0;
-	int base = 10;
-	if (s.size() >= 2 && s[0] == '#' && (s[1] == 'b' || s[1] == 'x'))
-		at = 2, base = s[1] == 'b' ? 2 : 16;
-	if (at == s.size()) return src;
-	for (size_t i = at; i < s.size(); ++i) {
-		const char c = s[i];
-		const bool ok = base == 2 ? (c == '0' || c == '1')
-			: base == 10 ? (c >= '0' && c <= '9')
-			: std::isxdigit(static_cast<unsigned char>(c)) != 0;
-		if (!ok) return src;
-	}
-	size_t z = at;
-	while (z + 1 < s.size() && s[z] == '0') ++z;
-	return s.substr(0, at) + s.substr(z);
+	const auto p = split_bv_literal(src);
+	if (!p) return src;
+	size_t z = 0;
+	while (z + 1 < p->digits.size() && p->digits[z] == '0') ++z;
+	return p->prefix + p->digits.substr(z);
+}
+
+// The constant of a literal of the grammar, as bv_constant_from_parse_tree
+// gives it for the tree of the same text, without building the tree.
+template<typename ... BAs> requires BAsPack<BAs...>
+result<bv> bv_constant_from_literal(const bv_literal_parts& lit, tref type_tree) {
+	result<bv> r;
+	TAU_TRY(size_t bv_size, get_bv_size<node<BAs...>>(type_tree));
+	return bv_constant_from_digits(bv_size, lit.digits, lit.base);
 }
 
 template<typename...BAs>
@@ -139,7 +178,27 @@ requires BAsPack<BAs...>
 result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
 		const std::string& src, const std::string& normalized,
 		tref type_tree) {
-	result<typename node<BAs...>::constant_with_type> r;
+	using constant_t = typename node<BAs...>::constant_with_type;
+	result<constant_t> r;
+	// The constant of the child result, or the error it reports.
+	auto finish = [&](result<bv> bv_child) -> result<constant_t> {
+		const bool bv_child_well_formed = bv_child.is_well_formed();
+		auto bv_cte_opt = r.merge_take(std::move(bv_child));
+		if (!bv_cte_opt && !bv_child_well_formed && !r.has_error()) {
+			r.error(code::parse_error,
+				"failed to parse a bitvector constant",
+				{{label::value, src}});
+		}
+		if (!bv_cte_opt) return r;
+		bv cte = std::move(*bv_cte_opt);
+		return r.with_value(constant_t{ cte, type_tree });
+	};
+	// A literal of the grammar is read directly: the parser keeps the tree
+	// of every text it is given for the rest of the process, so parsing
+	// each distinct value would grow the memory of a run with its inputs.
+	// The digits and the base are those the parse tree would give.
+	if (const auto lit = split_bv_literal(normalized))
+		return finish(bv_constant_from_literal<BAs...>(*lit, type_tree));
 	auto parsed = bitvector_parser::instance().parse(normalized.c_str(), normalized.size());
 	if (!parsed.found) {
 		r.error(code::parse_error, parsed.parse_error
@@ -149,17 +208,8 @@ result<typename node<BAs...>::constant_with_type> parse_bv_spelling(
 	// TAU_TRY_OR_ATTR evaluates its attr list before the call, so it would
 	// intern the source text on every successful parse. Attach it by hand,
 	// only in the error branch.
-	auto bv_child = bv_constant_from_parse_tree<BAs...>(
-		parsed.get_shaped_tree2(), type_tree);
-	const bool bv_child_well_formed = bv_child.is_well_formed();
-	auto bv_cte_opt = r.merge_take(std::move(bv_child));
-	if (!bv_cte_opt && !bv_child_well_formed && !r.has_error()) {
-		r.error(code::parse_error, "failed to parse a bitvector constant",
-			{{label::value, src}});
-	}
-	if (!bv_cte_opt) return r;
-	bv cte = std::move(*bv_cte_opt);
-	return r.with_value(typename node<BAs...>::constant_with_type{ cte, type_tree });
+	return finish(bv_constant_from_parse_tree<BAs...>(
+		parsed.get_shaped_tree2(), type_tree));
 }
 
 } // namespace idni::tau_lang
