@@ -57,7 +57,8 @@ template <NodeType node> size_t nlang_type_id();
 //   nlang-api-key    — required; for the provider's own endpoint only, falls
 //                       back to its OPENAI_API_KEY / ANTHROPIC_API_KEY.
 //                       Without a key no query leaves the process, and a
-//                       question the structure leaves open is UNKNOWN.
+//                       question the structure leaves open is an error
+//                       that names the missing key.
 //   nlang-endpoint   — API base URL, https or http to this machine
 //                       (default: https://api.openai.com/v1 or
 //                       https://api.anthropic.com/v1)
@@ -83,7 +84,7 @@ inline size_t nlang_cache_max_entries = 65536;
 // --- LLM API helpers (implemented in nlang_ba.cpp, linked via libTAU) ---
 // The oracles answer from a process-wide cache first. A question the oracle
 // does not answer (no API key, a failed request, a status that is not 2xx,
-// a reply without an answer) is an UNKNOWN error, never a default, and is
+// a reply without an answer) is an error that says why, never a default, and is
 // not cached. Without a key the error is also a configuration error: its
 // code is `code::not_found` and it names `nlang-api-key`
 // (missing_configuration). Each statement goes into the prompt as a JSON
@@ -96,28 +97,30 @@ inline size_t nlang_cache_max_entries = 65536;
  * running command, the smaller of the two; a request the command's limit
  * stops throws limit_reached (time) instead of returning an error.
  * @param prompt The user message.
- * @return The reply's content; an UNKNOWN error that says why when no API
+ * @return The reply's content; an error that says why when no API
  * key is set (a configuration error that names `nlang-api-key`), the
- * request fails, the status is not 2xx or the reply holds no text.
+ * request reaches nlang-http-timeout or the reply is cut at
+ * nlang-max-tokens (an error that names the limit reached), the request
+ * fails, the status is not 2xx or the reply holds no text.
  */
 result<std::string> llm_query(const std::string& prompt);
 /// @brief Ask the oracle whether @p description is a contradiction.
 /// @return true for "nothing", false for "everything", else the oracle's
-/// yes or no; an UNKNOWN error when it gives neither.
+/// yes or no; the oracle's error when it gives neither.
 result<bool> llm_is_empty(const std::string& description);
 /// @brief Ask the oracle whether @p description is a tautology.
 /// @return true for "everything", false for "nothing", else the oracle's
-/// yes or no; an UNKNOWN error when it gives neither.
+/// yes or no; the oracle's error when it gives neither.
 result<bool> llm_is_universal(const std::string& description);
 /// @brief Ask the oracle whether @p a and @p b are logically equivalent.
 /// @return true for equal strings; false when exactly one is "nothing" or
 /// "everything"; else the oracle's yes or no (cached for the unordered
-/// pair); an UNKNOWN error when it gives neither.
+/// pair); the oracle's error when it gives neither.
 result<bool> llm_equivalent(const std::string& a, const std::string& b);
 /**
  * @brief Ask the oracle for a statement strictly stronger than @p description.
  * @return "nothing" for "nothing", "it is raining" for "everything", else
- * the oracle's reply trimmed of blanks and dots; an UNKNOWN error when
+ * the oracle's reply trimmed of blanks and dots; the oracle's error when
  * there is no reply or it is empty.
  */
 result<std::string> llm_stronger_statement(const std::string& description);
@@ -430,7 +433,7 @@ inline result<bool> nlang_ba::semantically_equal(const nlang_ba& o) const {
  * @brief Whether @p f is top (@p one) or bottom (not @p one): by structure
  * where it decides, else by the oracle (llm_is_universal / llm_is_empty)
  * on the printed formula.
- * @return The answer; an UNKNOWN error when the oracle gives none.
+ * @return The answer; the oracle's error when it gives none.
  */
 inline result<bool> nlang_is_constant(const nlang_ba::fptr& f, bool one) {
 	using K = nlang_ba::formula::kind;
@@ -458,7 +461,7 @@ inline bool is_nlang_one(const nlang_ba& x) {
 /// Iterative, in the order the recursion had (left operand first, the first
 /// error stops it): a formula nested a hundred thousand deep must not
 /// overflow the stack.
-/// @return The formula; an UNKNOWN error when the oracle gives no answer.
+/// @return The formula; the oracle's error when it gives no answer.
 inline result<nlang_ba::fptr> nlang_decompose_atoms(const nlang_ba::fptr& f) {
 	using F = nlang_ba::formula;
 	using K = F::kind;
@@ -515,7 +518,7 @@ inline result<nlang_ba::fptr> nlang_decompose_atoms(const nlang_ba::fptr& f) {
 /// formula with its atoms decomposed. Structure decides first, with no
 /// oracle; then the atoms are decomposed and the oracle is asked about the
 /// rest, so a constant leaves the process only when a decision needs it.
-/// @return The normal form; an UNKNOWN error when the oracle gives no answer.
+/// @return The normal form; the oracle's error when it gives no answer.
 inline result<nlang_ba> normalize_nlang(const nlang_ba& x) {
 	result<nlang_ba> r;
 	if (nlang_syntactic_is_constant(x.fm, false))
@@ -541,7 +544,7 @@ inline tref simplify_nlang_term(tref t) { return t; }
 
 /// Splitter: return a logically stronger statement implying @p x.
 /// Bottom for bottom; the left operand of a disjunction (A <= A|B);
-/// otherwise the atom llm_stronger_statement gives, or its UNKNOWN error.
+/// otherwise the atom llm_stronger_statement gives, or its error.
 /// The splitter type is ignored.
 inline result<nlang_ba> nlang_splitter(const nlang_ba& x,
 	splitter_type /*st*/)

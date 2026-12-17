@@ -14,6 +14,9 @@
 #   nochoices          answer 200 with an openai reply that has no choices
 #   typeerror          answer 200 with {"type":"error"} and no message
 #   refusal            answer 200 with an anthropic refusal
+#   length             answer as openai does, cut at the length limit
+#                      (finish_reason "length")
+#   maxtokens          answer as anthropic does, cut at max_tokens
 #   slow               hold every request 5 seconds and close it unanswered
 #
 # The world: a statement holding "square circle" is a contradiction, one
@@ -127,7 +130,12 @@ class handler(http.server.BaseHTTPRequestHandler):
 		prompt = request["messages"][0]["content"]
 		provider = "anthropic" if self.path.endswith("/messages") \
 			else "openai"
-		self.send(200, json.dumps(reply_of(provider, ask(prompt))))
+		reply = reply_of(provider, ask(prompt))
+		if mode == "length":
+			reply["choices"][0]["finish_reason"] = "length"
+		if mode == "maxtokens":
+			reply["stop_reason"] = "max_tokens"
+		self.send(200, json.dumps(reply))
 
 
 # A client that gave up on a slow answer is not an error of the stub.
@@ -152,7 +160,8 @@ def main():
 		"http://127.0.0.1:%d/v1" % server.server_address[1]
 	env["TAU_NLANG_API_KEY"] = "stub-key"
 	env["TAU_NLANG_PROVIDER"] = \
-		"anthropic" if handler.mode in ("anthropic", "refusal") \
+		"anthropic" if handler.mode in ("anthropic", "refusal",
+			"maxtokens") \
 		else "openai"
 	env["NO_PROXY"] = env["no_proxy"] = "*"
 	status = subprocess.call(sys.argv[3:], env=env)

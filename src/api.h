@@ -1294,10 +1294,11 @@ struct api {
 	/// Merges top-level G-conjuncts before checking; a formula with a
 	/// stream variable and no temporal quantifier is read as its implicit
 	/// `always`, so a one-step solver answer only decides unsat. A closed
-	/// formula that normalization leaves undecided is an error whose
-	/// message starts with "UNKNOWN:" (`code::solver_error`, or the
-	/// configuration error `code::not_found` when the nlang oracle has no
-	/// key), never false.
+	/// formula that normalization leaves undecided is an error, never
+	/// false: one whose message starts with "UNKNOWN:"
+	/// (`code::solver_error`), the configuration error `code::not_found`
+	/// that names `nlang-api-key` when the nlang oracle has no key, or the
+	/// error of the oracle that names why it did not answer.
 	/// A stream named with a reserved internal prefix is refused with the
 	/// error `run` gives. A free variable is decided; a T of a formula with
 	/// one cannot be self-checked, since `run` refuses it: where the check
