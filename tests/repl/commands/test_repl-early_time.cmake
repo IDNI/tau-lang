@@ -810,10 +810,11 @@ add_repl_test(early_time-explicit_valid_bare_read_back_under_negation
 	FAIL_REGEX "not rewritten|must be scoped|semantic error|${_after_refusal}"
 	NO_TRACE)
 # control: valid itself still reads its formula as written, where the bare
-# read back stands beside G unscoped
+# read back stands beside G unscoped (refused as too open by the time check,
+# which runs first, or as unscoped by the scoping check)
 add_repl_test(early_time-valid_bare_read_back_conjunct_still_refused
 	"valid (o1[t-1] = 0 && (G o2[t] = 0)) -> (G o3[t] = 0)"
-	"must be scoped by a temporal quantifier \\(value=o1\\[t-1\\]"
+	"(must be scoped by a temporal quantifier|Specification is too open[^\r\n]*) \\(value=o1\\[t-1\\]"
 	FAIL_REGEX "%1: [TF]" NO_TRACE)
 # control: read as valid, a bare read back on the left of -> inside a
 # disjunction is no conjunct of the negation, so no reading scopes it: the

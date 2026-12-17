@@ -76,7 +76,7 @@ add_raw_repl_test(cli-nul_byte_column_counts_characters
 # an interactive prompt loop.
 add_multiline_repl_test(cli-spec_from_stdin
 	"No more inputs provided|Terminating"
-	NO_FAIL_REGEX STDIN "o[t] = i[t].\\n" NO_X FLAGS "-" "-q")
+	NO_FAIL_REGEX STDIN "always o[t] = i[t].\\n" NO_X FLAGS "-" "-q")
 
 # A line that starts with `&&` continues the formula of the line before it,
 # also across a blank line and a comment-only line between them.
@@ -115,7 +115,7 @@ add_raw_repl_test(cli-spec_file
 # normal end-of-input message belongs to a successful run only.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
 	add_raw_repl_test(cli-quit_on_failed_write
-		"printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = i1[t]:tau.\\n' > cli_failed_write.tau && printf 'T.\\nF.\\n' | ${TAU_RUN} -q cli_failed_write.tau 2>&1; r=$?; rm -f cli_failed_write.tau; echo status=$r"
+		"printf 'o1:tau := out file(\"/dev/full\").\\nalways o1[t] = i1[t]:tau.\\n' > cli_failed_write.tau && printf 'T.\\nF.\\n' | ${TAU_RUN} -q cli_failed_write.tau 2>&1; r=$?; rm -f cli_failed_write.tau; echo status=$r"
 		"failed to write to the output stream.*Execution stopped on a failed step.*status=1"
 		FAIL_REGEX "No more inputs provided" REQUIRES hostfs)
 endif()
@@ -220,7 +220,7 @@ add_raw_repl_test(cli-update_input_and_output_on_one_file_refused
 # The same for an update the data game plays: a U has no step-by-step
 # continuation.
 add_raw_repl_test(cli-update_by_data_game_input_and_output_on_one_file_refused
-	"printf '1\\n0\\n1\\n' > cli_upd_io2.txt && printf 'i5 : sbf := in file(\"cli_upd_io2.txt\").\\no5 : sbf := out file(\"cli_upd_io2.txt\").\\nrun 3 steps u[t] = i1[t] && o1[t]:sbf = 0\\n(o5[t]:sbf = i5[t]:sbf U o1[t]:sbf = 1)\\nF\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io2.txt | tr '\\n' ' '); rm -f cli_upd_io2.txt"
+	"printf '1\\n0\\n1\\n' > cli_upd_io2.txt && printf 'i5 : sbf := in file(\"cli_upd_io2.txt\").\\no5 : sbf := out file(\"cli_upd_io2.txt\").\\nrun 3 steps always (u[t] = i1[t] && o1[t]:sbf = 0)\\n(o5[t]:sbf = i5[t]:sbf U o1[t]:sbf = 1)\\nF\\nF\\nq\\n' | ${TAU_RUN} -X; echo kept=$(cat cli_upd_io2.txt | tr '\\n' ' '); rm -f cli_upd_io2.txt"
 	"an input and an output stream name the same file[^~]*kept=1 0 1" NO_FAIL_REGEX REQUIRES hostfs ltlsynt)
 # A refused redeclaration of a stream changes nothing: the file input stays.
 add_raw_repl_test(cli-refused_stream_redeclaration_keeps_the_stream

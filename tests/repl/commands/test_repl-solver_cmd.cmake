@@ -642,8 +642,9 @@ add_repl_test(solver_cmd-options-max_and_min "solve --max --min (x:sbf != 0)"
 	"solve got contradictory options" NO_FAIL_REGEX NO_TRACE)
 add_repl_test(solver_cmd-options-two_types "solve --sbf --tau (x = y)"
 	"solve got contradictory options" NO_FAIL_REGEX NO_TRACE)
-add_repl_test(solver_cmd-options-repeated "solve --min --minimum (x:sbf != 0)"
-	"x := " FAIL_REGEX "contradictory" NO_TRACE)
+# a formula with a minimum (x != 0 over sbf has none)
+add_repl_test(solver_cmd-options-repeated "solve --min --minimum (x:sbf | {a}:sbf = 1)"
+	"x := " FAIL_REGEX "contradictory|no minimum" NO_TRACE)
 
 # --min and --max answer an extreme of the whole formula: a path whose
 # solutions have no extreme, or another extreme of a path, is not lost.

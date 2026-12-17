@@ -226,41 +226,23 @@ TEST_SUITE("nso_ba wff operators") {
 		CHECK( tau::get(f) == false );
 	}
 
-	// Compiled only outside a debug build, where the assert is compiled
-	// out and the fallback return is the real, observable behavior.
-#ifndef DEBUG
+	// A bf against a wff T/F has no fold either: in every build the left
+	// operand is returned and an error is noted for the next boundary.
 	TEST_CASE("mixing bf and wff operands falls back to the left operand "
-	          "(nso_ba wrong types)") {
+	          "with a pending report (nso_ba wrong types)") {
 		auto pbf = parse_bf();
 		tref x = tau::get("X", pbf).value_or(nullptr);
+		REQUIRE(x != nullptr);
 		tref t = tau::_T();
 
-		CHECK( (tau::get(x) & tau::get(t)) == tau::get(x) );
-		CHECK( (tau::get(x) | tau::get(t)) == tau::get(x) );
-		CHECK( (tau::get(x) ^ tau::get(t)) == tau::get(x) );
+		auto left_and_reported = [&](auto&& op) {
+			(void) take_pending_report();
+			const bool left = op() == tau::get(x);
+			const report rep = take_pending_report();
+			return left && !rep.nodes().empty();
+		};
+		CHECK( left_and_reported([&]() -> const tau& { return tau::get(x) & tau::get(t); }) );
+		CHECK( left_and_reported([&]() -> const tau& { return tau::get(x) | tau::get(t); }) );
+		CHECK( left_and_reported([&]() -> const tau& { return tau::get(x) ^ tau::get(t); }) );
 	}
-#endif
-
-#ifdef DEBUG
-#if defined(_WIN32) || defined(__EMSCRIPTEN__)
-	constexpr bool has_fork_death_check = false;
-#else
-	constexpr bool has_fork_death_check = true;
-#endif
-
-	// A debug build's assert turns a mismatched call into a real abort;
-	// only a fork can observe that without killing the whole test process.
-	TEST_CASE("mixing bf and wff operands aborts (nso_ba wrong types)"
-	          * doctest::skip(!has_fork_death_check)) {
-#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
-		auto pbf = parse_bf();
-		tref x = tau::get("X", pbf).value_or(nullptr);
-		tref t = tau::_T();
-
-		CHECK( dies_by_sigabrt([&]{ tau::get(x) & tau::get(t); }) );
-		CHECK( dies_by_sigabrt([&]{ tau::get(x) | tau::get(t); }) );
-		CHECK( dies_by_sigabrt([&]{ tau::get(x) ^ tau::get(t); }) );
-#endif
-	}
-#endif
 }

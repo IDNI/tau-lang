@@ -376,14 +376,14 @@ add_multiline_repl_test(interpreter_paths-step_budget_rejected_value_reasks
 # With no input to read, the run of a specification file asks to continue
 # after each step; q ends it.
 add_raw_repl_test(interpreter_paths-spec_file_idle_quit
-	"d=$(mktemp -d) && printf 'o1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'always o1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} \"$d/s.tau\"; r=$?; rm -rf \"$d\"; exit $r"
 	"o1\\[2\\] := T"
 	FAIL_REGEX "Execution step: 3|Error" REQUIRES hostfs)
 
 # A tuple-typed console input of a specification file is read as one wire
 # literal from stdin and echoed back through the tuple output.
 add_raw_repl_test(interpreter_paths-spec_file_tuple_console_input
-	"d=$(mktemp -d) && printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\no[t] = i[t].\\n' > \"$d/p.tau\" && printf '{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} \"$d/p.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
+	"d=$(mktemp -d) && printf 'type Point = {a: sbf, b: sbf}.\\ni:Point := in console.\\no:Point := out console.\\nalways o[t] = i[t].\\n' > \"$d/p.tau\" && printf '{ a: \"1\", b: \"0\" }\\n' | ${TAU_RUN} \"$d/p.tau\" -q; r=$?; rm -rf \"$d\"; exit $r"
 	"o\\[0\\] := \\{ a: \"1\", b: \"0\" \\}"
 	REQUIRES hostfs)
 
@@ -516,7 +516,7 @@ add_multiline_repl_test(interpreter_paths-file_setup_without_benchmarks
 	FAIL_REGEX "µs|calculate_fixed_points|transform_to_execution")
 add_multiline_repl_test(interpreter_paths-file_input_without_benchmarks
 	"failed to open file"
-	STDIN "i1 : tau := in file(\"/nonexistent-tau-test-dir/in.txt\").\\nu[t] = i1[t] && o1[t] = 0.\\n"
+	STDIN "i1 : tau := in file(\"/nonexistent-tau-test-dir/in.txt\").\\nalways (u[t] = i1[t] && o1[t] = 0).\\n"
 	NO_X FLAGS --benchmarks false -q -
 	FAIL_REGEX "µs|calculate_fixed_points|transform_to_execution" REQUIRES hostfs)
 add_multiline_repl_test(interpreter_paths-file_setup_with_benchmarks
@@ -540,7 +540,7 @@ add_multiline_repl_test(interpreter_paths-data_game_output_file_cannot_open
 # node mount of a wasm build does not pass the refusal of /dev/full on.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
 	add_raw_repl_test(interpreter_paths-spec_file_output_write_fails
-		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\no1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} --benchmarks false \"$d/s.tau\"; r=$?; rm -rf \"$d\"; echo status=$r"
+		"d=$(mktemp -d) && printf 'o1:tau := out file(\"/dev/full\").\\nalways o1[t] = 1.\\n' > \"$d/s.tau\" && printf '\\n\\nq\\n' | ${TAU_RUN} --benchmarks false \"$d/s.tau\"; r=$?; rm -rf \"$d\"; echo status=$r"
 		"failed to write to the output stream \\(name=o1\\).*Execution stopped on a failed step.*status=1"
 		FAIL_REGEX "µs|read_step_inputs|produce_step_solution" REQUIRES hostfs)
 endif()

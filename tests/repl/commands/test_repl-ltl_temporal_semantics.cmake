@@ -507,9 +507,11 @@ add_repl_test(ltl_temporal-past_over_future_witness_of_the_exact_game
 	"none: ltlsynt found the dual game unrealizable" NO_TRACE
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|__past_s|UNKNOWN|%1: T"
 	REQUIRES ltlsynt bv)
+# explain names the route of its verdict: the data game, which decides
+# first, builds no counter-strategy either
 add_repl_test(ltl_temporal-past_over_future_explain_the_exact_game
 	"explain G ([t > 0] -> ((o1[t]:bv[1] = 1) <-> O (F (i1[t]:bv[1] = 1))))"
-	"no counter-strategy: ltlsynt found the dual game unrealizable" NO_TRACE
+	"no counter-strategy: (ltlsynt found the dual game unrealizable|the verdict rests on the data game)" NO_TRACE
 	FAIL_REGEX "__past_s|UNKNOWN|Error"
 	REQUIRES ltlsynt bv)
 # `run` plays the game of the verdict: when the system's testers give no

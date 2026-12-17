@@ -49,10 +49,12 @@ add_multiline_repl_test(evaluator_paths-run_dropped_update_beside_false_rule
 	STDIN "disable benchmarks\\nrun 1 steps always (u[t]:tau = 0 && o1[t]:sbf = <:c> && o2[t]:tau = i1[t]:tau && o3[t]:tau = i2[t]:tau).\\nG(o4[t]:sbf = <:c> && <:c>:sbf != 0).\\nG(o5[t]:sbf = 1).\\nq\\n"
 	FAIL_REGEX "Error|on input stream i1 but")
 
-# A run waiting for its first input holds no binding yet.
-add_repl_test(evaluator_paths-memory_before_the_first_step
-	"run G (o1[t] = i1[t]). memory"
-	"memory: \\{\\}\n0 bindings")
+# A run waiting for its first input holds no binding yet. The command
+# after it is on the same REPL line: -e ends a run that waits for a console
+# value before its next command.
+add_multiline_repl_test(evaluator_paths-memory_before_the_first_step
+	"memory: \\{\\}\n0 bindings"
+	STDIN "run always o1[t] = i1[t]. memory\\nq\\nq\\n")
 
 # enable, disable and toggle name an option the repository does not know.
 foreach(_cmd enable disable toggle)

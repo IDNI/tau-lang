@@ -1458,7 +1458,7 @@ foreach(_ty sbf tau bv1 bv8)
 	endif()
 	foreach(_cmd realizable sat)
 		add_repl_test(realizable_cmd-${_control}${_cmd}_constant_before_a_first_input_${_ty}
-			"${_cmd} o[t]:${_t} = <:c> && (G(i[0]:${_t} = 0 && o[0]:${_t} = 0) || G(i[0]:${_t} != 0 && o[0]:${_t} = 1))"
+			"${_cmd} always (o[t]:${_t} = <:c>) && (G(i[0]:${_t} = 0 && o[0]:${_t} = 0) || G(i[0]:${_t} != 0 && o[0]:${_t} = 1))"
 			"%[0-9]+: F" FAIL_REGEX "%[0-9]+: T" REQUIRES ltlsynt)
 	endforeach()
 endforeach()
