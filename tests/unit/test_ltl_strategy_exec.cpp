@@ -945,6 +945,74 @@ TEST_SUITE("EXEC-SCE: the self-check reads a partial trace") {
 		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 0) == tv::t);
 		CHECK(read_at("[t = 0] || o9[9]:sbf = <:c>.", 1) == tv::open);
 	}
+
+	// The formula of a source, over the one stream o9.
+	static tref wff_of(const char* src) {
+		io_context<node_t> ctx;
+		ctx.add_output("o9", sbf_type_id<node_t>(),
+			std::make_shared<vector_output_stream>());
+		auto nso = get_nso_rr<node_t>(ctx,
+			tau::get(src).value_or(nullptr));
+		REQUIRE(nso.has_value());
+		tref fm = nso.value().main->get();
+		REQUIRE(fm != nullptr);
+		if (!tau::get(fm).is(tau::wff))
+			fm = tau::get(fm).find_top(is<node_t, tau::wff>);
+		REQUIRE(fm != nullptr);
+		return fm;
+	}
+
+	// first, then n more operands joined one by one: the left-nested chain
+	// that the merge of the always rules of a long specification builds
+	static tref chain_of(tref first, size_t n, bool conj) {
+		tref a = wff_of("o9[t]:sbf = 1.");
+		tref b = wff_of("o9[t-1]:sbf = 1.");
+		tref fm = first;
+		for (size_t i = 0; i < n; ++i) {
+			tref x = i % 2 ? a : b;
+			fm = conj ? tau::build_wff_and(fm, x)
+				: tau::build_wff_or(fm, x);
+		}
+		return fm;
+	}
+
+	static self_check_detail::tv read_chain(tref fm, int_t t) {
+		self_check_detail::trace<node_t> tr;
+		tr.length = 2;
+		self_check_detail::eval_memo memo;
+		return self_check_detail::eval<node_t>(fm, t, tr, memo);
+	}
+
+	TEST_CASE("[EXEC-SCE-03] a long chain of conjuncts is read with no "
+		"frame per link")
+	{
+		using self_check_detail::tv;
+		// `[t = 0]` is false at step 1, whatever the rest says
+		tref first = wff_of("[t = 0] && o9[9]:sbf = 1.");
+		// control: a short chain reads the same
+		tref few = build_wff_always<node_t>(chain_of(first, 4, true));
+		CHECK(read_chain(few, 0) == tv::f);
+		tref few_open = build_wff_always<node_t>(chain_of(
+			wff_of("o9[9]:sbf = 1."), 4, true));
+		CHECK(read_chain(few_open, 0) == tv::open);
+		// 200000 rules overflow the stack of a call per link
+		tref many = build_wff_always<node_t>(
+			chain_of(first, 200000, true));
+		CHECK(read_chain(many, 0) == tv::f);
+		tref many_open = build_wff_always<node_t>(chain_of(
+			wff_of("o9[9]:sbf = 1."), 200000, true));
+		CHECK(read_chain(many_open, 0) == tv::open);
+	}
+
+	TEST_CASE("[EXEC-SCE-04] a long chain of disjuncts is read with no "
+		"frame per link")
+	{
+		using self_check_detail::tv;
+		tref first = wff_of("[t = 0] || o9[9]:sbf = 1.");
+		CHECK(read_chain(chain_of(first, 4, false), 0) == tv::t);
+		CHECK(read_chain(chain_of(first, 200000, false), 0) == tv::t);
+		CHECK(read_chain(chain_of(first, 200000, false), 1) == tv::open);
+	}
 }
 
 // ── EXEC-RST: a reset solves a revised data game again from step 0 ──────────
