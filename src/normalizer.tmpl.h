@@ -2778,6 +2778,19 @@ rr<node> rules_reached_by_call(const rr<node>& defs, const rr_sig& call_sig) {
  *  So is a call that no rule rewrites past the fixed-index rules: the
  *  definitions leave its value open there.
  *
+ *  A step is normalized as a formula, or reduced as a term, before it is
+ *  compared. A formula step that reads a stream outside every temporal
+ *  operator is normalized without the implicit always of a specification
+ *  (normalize_non_temp): the value stands in the caller's formula and reads
+ *  the stream at the caller's step. A term step that holds a fixed point
+ *  call of a function (an offset-free call of an indexed relation, whose
+ *  value the caller calculates later) is left as the rules gave it:
+ *  Boole's expansion over the call's arguments holds only for a Boolean
+ *  body. A relation that selects its rule by its arguments, or hands a
+ *  parameter to one, keeps the expansion: its value at a variable is not
+ *  its value at the constants the expansion puts in. A formula step is
+ *  normalized whatever calls it holds.
+ *
  *  A recurrence that neither settles nor loops runs until a limit of the
  *  command is reached (global_limits.h); the check that tells a
  *  type-blocked residual reference from an uninterpreted one always ends.
@@ -3013,6 +3026,94 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			&& ((t.is(tau::wff) && t[0].is(tau::wff_ref))
 				|| (t.is(tau::bf) && t[0].is(tau::bf_ref)));
 	};
+	// A rule head whose parameters are distinct variables (`g[n](x)`, not
+	// `g[n](0)`)
+	auto plain_head = [](tref h) {
+		tref args = tt(h) | tau::ref_args | tt::ref;
+		if (!args) return true;
+		std::set<uint64_t> ids;
+		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
+			const auto& a = tau::get(args)[k];
+			if (!a.has_child() || !a[0].has_child()
+				|| !a[0][0].is(tau::capture)
+				|| !ids.insert(a[0][0].data()).second) return false;
+		}
+		return true;
+	};
+	// A rule may call another recurrence by its fixed point (`q(x)` for
+	// `q[n](x) := x + {1}`): no rule head matches that call, so it stays
+	// in the step until the caller calculates it, and its value is not
+	// known here. Boole's expansion over its arguments (`x q(1) | x'
+	// q(0)`) holds only for a Boolean body, which an arithmetic one is
+	// not: a term step holding such a call is not reduced. The offset-free
+	// signatures of the indexed relations of @p defs are those calls,
+	// except a relation that selects its rule by its arguments
+	// (`q[n](0) := 1`), or hands a parameter of its own to one: its value
+	// at a variable is not its value at the constants the variable takes,
+	// and Boole's expansion is what puts those constants in. The
+	// signatures are kept offset-free on both sides.
+	auto offset_free = [](rr_sig s) { s.offset_arity = 0; return s; };
+	std::set<rr_sig> selects_by_args;
+	for (const auto& [head, _] : defs.rec_relations)
+		if (tref h = unwrap_to_ref<node>(head->get()); h && !plain_head(h))
+			selects_by_args.insert(offset_free(get_rr_sig<node>(h)));
+	auto hands_parameter_to_selecting = [&](tref body) {
+		for (tref rf : tau::get(body).select_all(is<node, tau::ref>))
+			if (selects_by_args.contains(offset_free(
+				get_rr_sig<node>(rf))))
+					if (tref args = tt(rf) | tau::ref_args | tt::ref;
+						args && tau::get(args).find_top(
+							is<node, tau::capture>))
+								return true;
+		return false;
+	};
+	for (bool grew = true; grew; ) {
+		grew = false;
+		for (const auto& [head, body] : defs.rec_relations)
+			if (tref h = unwrap_to_ref<node>(head->get()); h
+				&& !selects_by_args.contains(offset_free(
+					get_rr_sig<node>(h)))
+				&& hands_parameter_to_selecting(body->get()))
+			{
+				selects_by_args.insert(offset_free(
+					get_rr_sig<node>(h)));
+				grew = true;
+			}
+	}
+	std::set<rr_sig> fixed_point_sigs;
+	for (const auto& [head, _] : defs.rec_relations)
+		if (tref h = unwrap_to_ref<node>(head->get()); h) {
+			const rr_sig s = get_rr_sig<node>(h);
+			if (s.offset_arity == 0
+				|| selects_by_args.contains(offset_free(s)))
+					continue;
+			fixed_point_sigs.insert(offset_free(s));
+		}
+	// A term step is left unreduced only when it calls a plain fixed-point
+	// relation and no relation that selects its rule by its arguments: the
+	// latter needs the expansion over its arguments to pick its rule.
+	auto holds_fixed_point_term_call = [&](tref fm) {
+		if (fixed_point_sigs.empty()) return false;
+		bool plain = false;
+		for (tref call : tau::get(fm).select_all(is_call)) {
+			if (!tau::get(call).is(tau::bf)) continue;
+			const rr_sig sig = get_rr_sig<node>(tau::get(call)[0][0].get());
+			if (selects_by_args.contains(offset_free(sig))) return false;
+			if (fixed_point_sigs.contains(sig)) plain = true;
+		}
+		return plain;
+	};
+	// A step that reads a stream outside every temporal operator reads it
+	// at the step of the formula the call is in (`sometimes p(o1[t])`):
+	// normalize would quantify it by an implicit always, which put the
+	// value under an always of its own inside the caller's temporal
+	// operator. Such a step is normalized as the non-temporal formula it
+	// is, and keeps the caller's scope.
+	auto in_caller_scope = [](tref fm) {
+		const auto& t = tau::get(fm);
+		return t.find_top(is<node, tau::io_var>) != nullptr
+			&& t.find_top(is_child_temporal_quantifier<node>) == nullptr;
+	};
 
 	// The value of template @p q at index @p i: every rule applied to
 	// saturation, the residual references checked, normalized.
@@ -3143,10 +3244,20 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 			LOG_DEBUG << "Residual references left uninterpreted, no rule "
 				"matches them even untyped: " << LOG_VAL(residuals);
 
-		if (kinds[q] == tau::wff) {
+		if (kinds[q] == tau::wff && in_caller_scope(current)) {
+			TAU_TRY_OR(current, normalize_non_temp<node>(current),
+				code::internal_error, "calculate_fixed_point: "
+				"normalization of an enumeration step failed");
+		} else if (kinds[q] == tau::wff) {
 			TAU_TRY_OR(current, normalize<node>(current),
 				code::internal_error, "calculate_fixed_point: "
 				"normalization of an enumeration step failed");
+		} else if (holds_fixed_point_term_call(current)) {
+			// a term step left as the rules gave it (see
+			// fixed_point_sigs): the comparisons read the call as an
+			// opaque value (read_unresolved_calls)
+			LOG_DEBUG << "Step holds a fixed point call of a function, "
+				"left unreduced: " << LOG_FM(current);
 		} else {
 			TAU_TRY_OR(current, bf_reduced_dnf<node>(current),
 				code::internal_error, "calculate_fixed_point: "
@@ -3161,19 +3272,8 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	// fresh variables with the arguments put in: one with a rule whose
 	// parameters are not distinct variables (`g[n](0) := T`), or which
 	// hands a parameter of its own to such a relation.
+	// (plain_head above)
 	std::set<rr_sig> patterned;
-	auto plain_head = [](tref h) {
-		tref args = tt(h) | tau::ref_args | tt::ref;
-		if (!args) return true;
-		std::set<uint64_t> ids;
-		for (size_t k = 0; k != tau::get(args).children_size(); ++k) {
-			const auto& a = tau::get(args)[k];
-			if (!a.has_child() || !a[0].has_child()
-				|| !a[0][0].is(tau::capture)
-				|| !ids.insert(a[0][0].data()).second) return false;
-		}
-		return true;
-	};
 	for (const auto& [head, _] : nso_rr.rec_relations)
 		if (tref h = unwrap_to_ref<node>(head->get()); h && !plain_head(h))
 			patterned.insert(get_rr_sig<node>(h));
