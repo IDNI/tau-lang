@@ -1978,7 +1978,13 @@ Every statement of a specification starts at step 0: the formula that
 of `realizable`) takes, and the main formula of a spec file, is asked from
 step 0 on, each `always`, `sometimes` and `until` statement and each
 fixed position alike. So is the formula such a command takes through a
-history reference (`sat %1`) or a call written alone (`sat p()`). A read `x[t-k]` at a step `t < k` reads a step before
+history reference (`sat %1`) or a call written alone (`sat p()`). The
+entry stands for the formula as it was typed, not for the stored tree,
+whose reads ahead are already moved back: an entry that `n`, `dnf`, `cnf`, `nnf`, `mnf`, `onf` or
+`qelim` computed from a formula with a read ahead stands for that formula
+as typed, and one that another command, such as `subst` or `select`,
+computed from such a formula is refused there and inside a formula, since
+that formula is not kept. A read `x[t-k]` at a step `t < k` reads a step before
 step 0, which does not exist: a *missing sample*. The rule for it: each
 comparison as written gets, at each step where it reads a missing sample,
 one truth value of its own, the same wherever a temporal operator visits
